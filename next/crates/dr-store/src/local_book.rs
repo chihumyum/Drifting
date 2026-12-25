@@ -9,7 +9,8 @@
 //!   written, so no sync cycle in between can see one.
 //! - Sync's lists leave a marked book out: [`Library::docs_with_local_changes`],
 //!   [`Library::export_for_upload`], [`Library::syncable_docs`] (the documents
-//!   sync may register), [`Library::purged_docs`] and
+//!   sync may register), [`Library::docs_to_register`],
+//!   [`Library::purged_docs`], [`Library::purges_to_upload`] and
 //!   [`Library::assets_pending_upload`].
 //! - A mark is kept for good (it is small), like a purge record: purging the
 //!   book's documents records them as purged as usual, and those records

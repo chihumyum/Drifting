@@ -3,7 +3,6 @@
 //! one SQLite transaction, install every copy, then announce the changes.
 //! Dropping a reservation before commit releases it without touching live data.
 use super::*;
-use std::collections::BTreeMap;
 
 mod user;
 use user::LocalText;

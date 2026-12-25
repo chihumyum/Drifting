@@ -233,12 +233,14 @@ fn import_guard_sees_settled_state_and_rejection_changes_nothing() {
     let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let guard_calls = calls.clone();
     let mut opts = options();
-    opts.validate_import = Some(Arc::new(move |id, current, bytes| {
+    opts.validate_import = Some(Arc::new(move |id, current, updates| {
         assert_eq!(id, "node:one");
         assert!(current.get_map("guard").get("local").is_some());
         guard_calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let candidate = current.fork();
-        candidate.import(bytes)?;
+        for update in updates {
+            candidate.import(update)?;
+        }
         if candidate.get_map("guard").get("forbidden").is_some() {
             return Err(StoreError::Invalid {
                 what: "test schema",

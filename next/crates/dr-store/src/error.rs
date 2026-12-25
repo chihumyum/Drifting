@@ -55,6 +55,18 @@ pub enum StoreError {
     ReadPanicked(String),
     #[error("invalid {what}: {value}")]
     Invalid { what: &'static str, value: String },
+    /// An update from elsewhere names another document (or the same one
+    /// with another kind or book); nothing of it was imported.
+    #[error("the update belongs to another document: {0}")]
+    OtherDocument(String),
+    /// An update from elsewhere builds on operations this document does not
+    /// have, and its import guard takes only what it can judge at once.
+    #[error("the update depends on operations {0} does not have yet")]
+    MissingDependencies(String),
+    /// A document's complete history, imported into an empty document, does
+    /// not give the document back. Nothing left the device.
+    #[error("the exported history of {0} is not the document")]
+    IncompleteExport(String),
     #[error("asset: {0}")]
     Asset(String),
     /// The library's asset gate ([`crate::asset::AssetGate`]) turned a new
@@ -132,6 +144,9 @@ impl StoreError {
             Self::WritePanicked(_) => "write-panicked".into(),
             Self::ReadPanicked(_) => "read-panicked".into(),
             Self::Invalid { what, .. } => format!("invalid:{}", kebab(what)),
+            Self::OtherDocument(_) => "other-document".into(),
+            Self::MissingDependencies(_) => "missing-dependencies".into(),
+            Self::IncompleteExport(_) => "incomplete-export".into(),
             Self::Asset(_) => "asset".into(),
             Self::QuotaExceeded { .. } => "quota-exceeded".into(),
             Self::Backup { code, .. } => format!("backup:{code}"),

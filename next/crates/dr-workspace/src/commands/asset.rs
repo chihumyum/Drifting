@@ -164,7 +164,7 @@ op! {
         if let Some(have) = have {
             if callers_copy {
                 // The copy the caller stored for bytes the library has.
-                library.remove_book_asset(slot.book.as_str(), a.id.as_str())?;
+                library.discard_asset(slot.book.as_str(), a.id.as_str())?;
             }
             return restore_or_fill(cx, &slot, have, None);
         }
@@ -388,7 +388,7 @@ fn purge_files(
     for a in files {
         // Only this book's bytes: a record that arrived from elsewhere under
         // another book's id never deletes that book's file.
-        library.remove_book_asset(slot.book.as_str(), a.id.as_str())?;
+        library.purge_asset(slot.book.as_str(), a.id.as_str())?;
         // Steps whose undo would bring the record back now have nothing to
         // bring back: Undo passes over them.
         cx.workspace()

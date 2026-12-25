@@ -4,6 +4,7 @@
 //! Dispatched directly by [`crate::Workspace::call`] without altering the
 //! static Agent tool capability registry (`crate::registry`).
 
+use dr_store::UpdateOutcome;
 use serde::{Deserialize, Serialize};
 
 use crate::error::Result;
@@ -105,8 +106,142 @@ fn lazy_prose(info: &dr_store::DocInfo) -> Option<dr_model::DocId> {
         .then_some(id)
 }
 
-/// Apply a downloaded update on the local side of the network boundary.
-/// Loro may commit a prefix and keep a suffix waiting for dependencies.
+/// Apply downloaded updates of one document on the local side of the network
+/// boundary, all of them at once: one transaction, one change event, one
+/// derivation of its index, one repair. They may come in any order and
+/// overlap; the answer says of each whether it is applied, waits for
+/// operations this device lacks, or cannot be used and why. `None` stands
+/// for the version when the document is still not here (nothing could be
+/// applied: it is not created for that).
+///
+/// An empty update carries no operations: the service has the document
+/// registered, and now this device does.
+///
+/// `Err` is about the document or this library: [`Purged`] when it was
+/// deleted for good here, [`OtherDocument`] when it is another kind of
+/// document or another book's here (every update given is at odds with it
+/// then), anything else may be tried again.
+///
+/// [`Purged`]: dr_store::StoreError::Purged
+/// [`OtherDocument`]: dr_store::StoreError::OtherDocument
+pub fn apply_remote_updates(
+    workspace: Option<&crate::Workspace>,
+    lib: &dr_store::Library,
+    doc: &dr_store::DocInfo,
+    updates: Vec<Vec<u8>>,
+) -> dr_store::Result<AppliedUpdates> {
+    let doc_id = doc.doc_id.as_str();
+    let apply = || {
+        let empty: Vec<bool> = updates.iter().map(Vec::is_empty).collect();
+        let updates: Vec<Vec<u8>> = updates.into_iter().filter(|u| !u.is_empty()).collect();
+        if empty.contains(&true) {
+            lib.register(doc_id, &doc.kind, doc.book_id.as_deref())?;
+            lib.mark_uploaded(doc_id, &loro::VersionVector::default())?;
+        }
+        if updates.is_empty() {
+            return Ok(AppliedUpdates {
+                outcomes: empty.iter().map(|_| UpdateOutcome::Applied).collect(),
+                vv: lib.head(doc_id)?.map(|head| head.vv),
+            });
+        }
+        // A body the project registered and nobody opened yet starts from
+        // its genesis, as it would in an editor.
+        let _lazy = match lib.doc_info(doc_id)? {
+            Some(info) if lib.head(doc_id)?.is_none() => lazy_prose(&info)
+                .map(|id| {
+                    lib.open_doc(
+                        doc_id,
+                        dr_store::OpenDoc::CreateIfMissing {
+                            kind: &info.kind,
+                            book_id: info.book_id.as_deref(),
+                            genesis: &|doc| {
+                                doc.import(&dr_doc::prose::genesis(&id))
+                                    .expect("deterministic prose genesis");
+                            },
+                        },
+                    )
+                })
+                .transpose()?,
+            _ => None,
+        };
+        let (batch, handle) = lib.receive(doc, updates, dr_store::Origin::Sync)?;
+        let changed = batch.committed.seq.is_some();
+        if let Some(handle) = &handle
+            && changed
+            && let Err(e) = handle.reindex_now()
+        {
+            // The catch-up at the next open derives it.
+            log::warn!("indexing {doc_id} after sync failed: {e}");
+        }
+        drop(_lazy);
+        if let Some(handle) = handle {
+            handle.close();
+        }
+        if changed && let Some(ws) = workspace {
+            ws.repair_after_sync(doc_id);
+        }
+        let mut outcomes = batch.outcomes.into_iter();
+        Ok(AppliedUpdates {
+            outcomes: empty
+                .iter()
+                .map(|empty| match empty {
+                    true => UpdateOutcome::Applied,
+                    false => outcomes.next().expect("one outcome per update"),
+                })
+                .collect(),
+            vv: (!batch.vv.is_empty()).then_some(batch.vv),
+        })
+    };
+    match workspace {
+        Some(ws) => ws.with_remote_write(doc_id, doc.book_id.as_deref(), apply),
+        None => apply(),
+    }
+}
+
+/// Apply another device's deletion of a whole book: whatever this workspace
+/// only keeps cached of it is let go first. `Err` is
+/// [`AlreadyOpen`](dr_store::StoreError::AlreadyOpen), with nothing
+/// deleted, while the book is on screen or one of its documents is in use.
+pub fn apply_remote_book_purge(
+    workspace: Option<&crate::Workspace>,
+    lib: &dr_store::Library,
+    book: &dr_store::purge::PurgedBook,
+) -> dr_store::Result<dr_store::purge::BookPurge> {
+    let book_id = book.book_id.as_str();
+    let book_doc = format!("{}:{book_id}", dr_model::DocKind::Book.prefix());
+    let apply = || {
+        if let Some(ws) = workspace {
+            // The book's own document last: its slot is what says the book
+            // is in use.
+            let docs = lib.docs(Some(book_id), None)?;
+            for doc in docs.iter().filter(|d| d.doc_id != book_doc) {
+                ws.release_idle_doc_for_remote_purge(&doc.doc_id);
+            }
+            ws.release_idle_doc_for_remote_purge(&book_doc);
+        }
+        let purged = lib.apply_remote_book_purge(book)?;
+        if let Some(ws) = workspace {
+            ws.cleanup_purged_book(book_id);
+        }
+        Ok(purged)
+    };
+    match workspace {
+        Some(ws) => ws.with_remote_write(&book_doc, Some(book_id), apply),
+        None => apply(),
+    }
+}
+
+/// What became of the updates given to [`apply_remote_updates`].
+#[derive(Debug)]
+pub struct AppliedUpdates {
+    /// One per update, in the order they were given.
+    pub outcomes: Vec<UpdateOutcome>,
+    /// The document's version here now.
+    pub vv: Option<loro::VersionVector>,
+}
+
+/// [`apply_remote_updates`] for a single one: whether it waits for others.
+/// An update that cannot be used is an error.
 pub fn apply_remote_update(
     workspace: Option<&crate::Workspace>,
     lib: &dr_store::Library,
@@ -115,46 +250,16 @@ pub fn apply_remote_update(
     book_id: Option<&str>,
     bytes: Vec<u8>,
 ) -> dr_store::Result<bool> {
-    let apply = || {
-        let lazy = if lib.head(doc_id)?.is_none() {
-            lib.doc_info(doc_id)?.as_ref().and_then(lazy_prose)
-        } else {
-            None
-        };
-        let handle = lib.open_doc(
-            doc_id,
-            dr_store::OpenDoc::CreateIfMissing {
-                kind,
-                book_id,
-                genesis: &|doc| {
-                    if let Some(id) = &lazy {
-                        doc.import(&dr_doc::prose::genesis(id))
-                            .expect("deterministic prose genesis");
-                    }
-                },
-            },
-        )?;
-        let (applied, waiting) = if bytes.is_empty() {
-            (false, false)
-        } else {
-            let imported = handle.import(bytes, dr_store::Origin::Sync)?;
-            (
-                imported.committed.seq.is_some(),
-                imported.status.pending.is_some(),
-            )
-        };
-        handle.close();
-        if applied || !waiting {
-            let _ = lib.reindex_doc(doc_id);
-            if let Some(ws) = workspace {
-                ws.repair_after_sync(doc_id);
-            }
-        }
-        Ok(waiting)
+    let doc = dr_store::DocInfo {
+        doc_id: doc_id.into(),
+        kind: kind.into(),
+        book_id: book_id.map(Into::into),
     };
-    match workspace {
-        Some(ws) => ws.with_remote_write(doc_id, book_id, apply),
-        None => apply(),
+    let applied = apply_remote_updates(workspace, lib, &doc, vec![bytes])?;
+    match applied.outcomes.into_iter().next() {
+        Some(UpdateOutcome::Waiting) => Ok(true),
+        Some(UpdateOutcome::Refused { error, .. }) => Err(error),
+        _ => Ok(false),
     }
 }
 

@@ -10,6 +10,17 @@
 
 **交回状态**：第四十批已接收 `handback/track4` → `8275c95f`；第三十七批路径问题修复、永久回归及全套整合检查通过。接收范围为传输层与状态接口，生产调度边界见本文末尾。
 
+## 同步 v2 要的本地能力（2026-12-25，r1225）
+
+引擎按新协议重写时，这几件事改由书库提供；形状和取舍见 [f2-store.md](../foundations/f2-store.md) 的「同步状态」「彻底删除」「资源文件」。
+
+- 一篇文档的多条更新一次应用：`dr_workspace::sync::apply_remote_updates`，逐条给结果，坏的一条不影响别的。
+- 上传的字节：`export_for_upload` / `export_since` / `export_history`；没有操作的文档 `docs_to_register`。
+- 没上传的删除：`purges_to_upload`（整书一条顶下面所有文档和附件）；别的设备的删除：`Library::apply_remote_purge`、`apply_remote_asset_purge`、`dr_workspace::sync::apply_remote_book_purge`。
+- 用不了的记录：`quarantine`，不拦后面的。
+- 每天对账和服务器从备份恢复以后：`adopt_inventory`。
+- 传不了的附件：`assets_held_back`，不拦别的附件。
+
 ## 跟着系统代理走（NP，2026-11-24）
 
 同步的客户端（`SyncHttpClient`）加了 `dr_platform::proxy::system()`：系统设了代理（macOS 网络设置、Windows Internet 选项，或代理环境变量）就走代理，开发用的假服务在本机（`127.0.0.1`、`localhost`、`*.localhost`）或局域网时直连。以前只读环境变量，从访达或开始菜单打开的 App 开着系统代理也直连，直连线路不好时就是「登录正常、同步失败」（0.1 同一个缺口 2026-11-23 修了，`d57fb838a`）。规则、读不到的几种写法和测试在 [F7「第六轮」](../foundations/f7-platform.md#第六轮联网跟着系统代理走np2026-11-24)；同步这边的回归是 `dr-sync/tests/system_proxy.rs`。超时和重试没改。
@@ -25,7 +36,7 @@
    - 和 0.1 不同：0.1 先有一段「正在查找此账号的云端项目…」，新版一次列完，没有这一段。
 2. **稿纸角悬停卡补三句**（0.1 的 `sync-status-text.ts`、`useSyncProblemNotifications.ts`）。离线而且有东西等着上传时，悬停卡下面一行「N 项待同步」；连续失败时「错误代码：<代号> · 连续 N 次」（代号是 `SyncError::code` 那种固定代号，没有就写 `SYNC_CYCLE_FAILED`；次数取书库和打开的这本书连续失败次数里大的那个）。别的状态照旧（`dr_view_account::sync_status_reading`，App 的 `build_mark_spec` 用它）。严重问题钉在铃铛里的那一行，问题解决以后拿掉，换一行不钉住的「同步已恢复」（同时解决几个也只一行）；这时 Hosted 已经关了（退出登录、本机库）就不说。钉住改在 `reconcile_sync_problem_notifications` 里做，App 不再把同步来源的行全钉上。
 3. **加附件前查 Hosted 配额**（0.1 的 `assertHostedQuotaAllows`）。
-   - 一处查：`dr-store` 的 `AssetImport::commit`。书库可以装一个 `AssetGate`（`Library::set_asset_gate`），每个新附件存进去之前问它一次（附件所有变体的字节数）；被拒就删掉这个附件的目录，什么都不留，返回 `StoreError::QuotaExceeded { used, quota }`。素材库拖入、粘贴、选文件，正文里粘贴或拖入图片，导入书，都经过这里。不问的：同步拉下来的（已经在服务端了，`import_asset_unchecked`）、导入 0.1 的库（作者整个旧库搬过来，超了由下次同步报「存储已满」）、自带的示例插图。
+   - 一处查：`dr-store` 的 `AssetImport::commit`。书库可以装一个 `AssetGate`（`Library::set_asset_gate`），每个新附件存进去之前问它一次（附件所有变体的字节数）；被拒就删掉这个附件的目录，什么都不留，返回 `StoreError::QuotaExceeded { used, quota }`。素材库拖入、粘贴、选文件，正文里粘贴或拖入图片，导入书，都经过这里。不问的：同步拉下来的（已经在服务端了，`import_asset_unchecked`）、导入 0.1 的库（作者整个旧库搬过来，超了由下次同步报「存储已满」）、自带的示例插图、大过 64 MiB 而不会同步的附件（2026-12-25）。
    - 谁装：同步运行时连上账号时给打开的书库装上（`dr_sync::QuotaGate`），断开、退出登录、换库时拿掉。所以只有登录而且开着同步时才查；暂停同步也查。
    - 怎么算（照 0.1）：服务端用量（`GET /api/sync/v1/usage`，60 秒内用上次读的）＋本机还没传上去的附件字节＋这个附件，超过软上限就拒。读不到用量（离线、服务出错）就用上次读到的，从没读到过就放行，服务端的硬上限兜底。只在这台设备上的书（`local_book`）不传，不查。
    - 说什么：拒了以后运行时告诉 App（`SyncRuntime::set_on_asset_refused`），App 在前面的窗口弹一条「Hosted 存储空间不足（已用 x / y），这个附件没有导入。正文和结构照常同步；删除不需要的附件或项目可以释放空间。」（0.1 原句，`dr_shell::sync::show_quota_refusal`）。素材库自己的「导入失败」不再为这种情况再弹一条；导入书的对话框照旧说导入失败（书会整本撤回）。

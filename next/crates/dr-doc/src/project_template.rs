@@ -39,6 +39,7 @@ use loro::{
 
 use crate::core::{Committed, Core, Imported, check_borrowed, configured};
 use crate::error::{DocError, Result};
+use crate::incoming::{UpdateRefusal, check_headers, merged_copy};
 use crate::peer::{PeerId, genesis_peer};
 use crate::prose::{EmbedKind, EmbedView, ProseTxn, ProseView, Run};
 use crate::schema::{self, PROJECT_TEMPLATE_GENESIS_VERSION, PROJECT_TEMPLATE_SCHEMA_VERSION};
@@ -75,6 +76,16 @@ pub struct ProjectTemplateInfo {
     pub updated_at: Option<Timestamp>,
 }
 
+fn version_ok(v: &ValueOrContainer) -> bool {
+    match v {
+        ValueOrContainer::Value(LoroValue::I64(v)) => *v == PROJECT_TEMPLATE_SCHEMA_VERSION,
+        ValueOrContainer::Value(LoroValue::Double(v)) => {
+            *v == PROJECT_TEMPLATE_SCHEMA_VERSION as f64
+        }
+        _ => false,
+    }
+}
+
 fn check_identity(doc: &LoroDoc, id: &ProjectTemplateDocId) -> Result<()> {
     let doc_id = DocId::ProjectTemplate(id.clone());
     check_borrowed(doc, &doc_id, schema::meta::DOC)?;
@@ -82,68 +93,30 @@ fn check_identity(doc: &LoroDoc, id: &ProjectTemplateDocId) -> Result<()> {
         .get_map(schema::project_template::META)
         .get(schema::meta::VERSION)
     {
-        Some(ValueOrContainer::Value(LoroValue::I64(v)))
-            if v == PROJECT_TEMPLATE_SCHEMA_VERSION =>
-        {
-            Ok(())
-        }
-        Some(ValueOrContainer::Value(LoroValue::Double(v)))
-            if v == PROJECT_TEMPLATE_SCHEMA_VERSION as f64 =>
-        {
-            Ok(())
-        }
+        Some(v) if version_ok(&v) => Ok(()),
         _ => Err(DocError::NotInProfile(
             "unsupported project-template schema version",
         )),
     }
 }
 
-/// Validate an incoming Loro update's `meta` header (when present) and merged
-/// `payload.value` (when present) before importing into `project-template:<id>`.
-pub fn validate_import(
+/// Check incoming updates to `project-template:<id>` before they are
+/// imported: the header (of those that have one) is this document's, and the
+/// merged template (when there is one) passes the template validator.
+pub fn validate_updates(
     id: &ProjectTemplateDocId,
     current: &LoroDoc,
-    bytes: &[u8],
-) -> std::result::Result<(), String> {
-    let incoming = configured();
-    incoming.import(bytes).map_err(|e| e.to_string())?;
-    let meta = incoming.get_map(schema::project_template::META);
-    if let Some(version) = meta.get(schema::meta::VERSION) {
-        let valid = match version {
-            ValueOrContainer::Value(LoroValue::I64(v)) => v == PROJECT_TEMPLATE_SCHEMA_VERSION,
-            ValueOrContainer::Value(LoroValue::Double(v)) => {
-                v == PROJECT_TEMPLATE_SCHEMA_VERSION as f64
-            }
-            _ => false,
-        };
-        if !valid {
-            return Err("unsupported project-template schema version".into());
-        }
-    }
-    let want_doc = DocId::ProjectTemplate(id.clone()).to_string();
-    if let Some(doc_val) = meta.get(schema::meta::DOC)
-        && !matches!(doc_val, ValueOrContainer::Value(LoroValue::String(ref s)) if s.as_str() == want_doc)
-    {
-        return Err("project-template identity mismatch".into());
-    }
-
-    let merged = configured();
-    merged
-        .import(
-            &current
-                .export(ExportMode::Snapshot)
-                .map_err(|e| e.to_string())?,
-        )
-        .map_err(|e| e.to_string())?;
-    if let Some(waiting) = current
-        .export_pending_updates()
-        .map_err(|e| e.to_string())?
-    {
-        merged.import(&waiting).map_err(|e| e.to_string())?;
-    }
-    merged.import(bytes).map_err(|e| e.to_string())?;
+    updates: &[&[u8]],
+) -> std::result::Result<(), UpdateRefusal> {
+    check_headers(
+        updates,
+        &DocId::ProjectTemplate(id.clone()).to_string(),
+        version_ok,
+    )?;
+    let merged = merged_copy(current, updates)?;
     if let Some(raw) = (ProjectTemplateView { doc: &merged }).raw_payload() {
-        parse_project_template_json(raw.as_str()).map_err(|e| e.to_string())?;
+        parse_project_template_json(raw.as_str())
+            .map_err(|e| UpdateRefusal::Content(e.to_string()))?;
     }
     Ok(())
 }
@@ -429,7 +402,7 @@ impl ProjectTemplateDoc {
     }
 
     pub fn import(&mut self, bytes: &[u8], origin: Origin) -> Result<Imported> {
-        validate_import(&self.id, &self.core.doc, bytes)
+        validate_updates(&self.id, &self.core.doc, &[bytes])
             .map_err(|_| DocError::NotInProfile("invalid project-template update"))?;
         let pending = self.core.import(bytes, &origin)?;
         Ok(Imported {

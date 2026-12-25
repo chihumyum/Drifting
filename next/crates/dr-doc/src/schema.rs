@@ -54,6 +54,8 @@ pub const SKILL_GENESIS_VERSION: u32 = 1;
 
 /// Keys every document's `meta` map has.
 pub mod meta {
+    /// The root map of the header, the same in every kind of document.
+    pub const ROOT: &str = "meta";
     pub const VERSION: &str = "v";
     /// Prose documents: the document id string.
     pub const DOC: &str = "doc";
