@@ -12,7 +12,8 @@ use dr_ui::{
 };
 use gpui::{
     AnyElement, App, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 
 pub struct Row {
@@ -25,6 +26,10 @@ pub struct Row {
     /// Prose co-occurrence uses grains; explicit relations use a short line.
     pub sand: bool,
 }
+
+/// How high it stands on a phone, where it lies over a narrow canvas: some
+/// nine rows, and the rest under a finger.
+const PHONE_MOST: f32 = 232.0;
 
 pub type Toggle = Rc<dyn Fn(&str, &mut Window, &mut App)>;
 
@@ -55,7 +60,12 @@ pub fn render(legend: Legend, window: &mut Window, cx: &mut App) -> AnyElement {
     .flex()
     .flex_col()
     .gap(px(2.0))
-    .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation());
+    .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+    .when(theme.touch(), |el| {
+        el.max_h(px(PHONE_MOST))
+            .overflow_y_scroll()
+            .on_scroll(|_, _, cx| cx.stop_propagation())
+    });
 
     if legend.rows.is_empty() {
         surface = surface.child(
@@ -80,6 +90,7 @@ pub fn render(legend: Legend, window: &mut Window, cx: &mut App) -> AnyElement {
         surface = surface.child(
             div()
                 .id(ElementId::Name(row.id.into()))
+                .flex_none()
                 .role(gpui::Role::Button)
                 .aria_label(row.hint)
                 .px(px(6.0))

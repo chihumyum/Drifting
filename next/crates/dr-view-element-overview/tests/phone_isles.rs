@@ -1,7 +1,7 @@
 //! The islands on a phone (docs/rust-rewrite/phone.md): one finger moves
 //! them every way at once and never out of sight, a tap brings an entry's
-//! card up at the foot, a held entry is carried to another island, and
-//! buttons stand in for two fingers.
+//! card up at the foot, a held entry is carried to another island, and two
+//! fingers, or the buttons, look nearer and farther.
 //!
 //! On GPUI's test platform, with raw touches its own recognizer reads, over
 //! dr-testkit's tiny writing project.
@@ -14,8 +14,8 @@ use dr_shell::{
 use dr_view_element_overview::ElementOverview;
 use dr_workspace::{Workspace as Library, WorkspaceOptions, commands::v3::types::TabMount};
 use gpui::{
-    Bounds, Entity, Pixels, PlatformInput, Point, TestAppContext, TouchEvent, TouchId, TouchPhase,
-    VisualTestContext, point, px, size,
+    Bounds, Entity, PinchEvent, Pixels, PlatformInput, Point, TestAppContext, TouchEvent, TouchId,
+    TouchPhase, VisualTestContext, point, px, size,
 };
 use serde_json::json;
 
@@ -159,6 +159,49 @@ fn tap(cx: &mut VisualTestContext, at: Point<Pixels>) {
     touch(cx, TouchPhase::Started, at);
     touch(cx, TouchPhase::Ended, at);
     pump(cx);
+}
+
+fn pinch(cx: &mut VisualTestContext, phase: TouchPhase, at: Point<Pixels>, delta: f32) {
+    cx.update(|window, cx| {
+        window.dispatch_event(
+            PlatformInput::Pinch(PinchEvent {
+                position: at,
+                delta,
+                phase,
+                ..Default::default()
+            }),
+            cx,
+        );
+    });
+    pump(cx);
+}
+
+/// Two fingers down at `from`, their middle going to `to` while what is
+/// between them gets `times` as large, and off again.
+fn spread(cx: &mut VisualTestContext, from: Point<Pixels>, to: Point<Pixels>, times: f32) {
+    pinch(cx, TouchPhase::Started, from, 0.0);
+    let step = times.powf(1.0 / 8.0) - 1.0;
+    for i in 1..=8 {
+        let at = from + (to - from) * (i as f32 / 8.0);
+        pinch(cx, TouchPhase::Moved, at, step);
+    }
+    pinch(cx, TouchPhase::Ended, to, 0.0);
+}
+
+/// The place on the islands' own paper that is at `at` in the window.
+fn under(ov: &Entity<ElementOverview>, cx: &mut VisualTestContext, at: Point<Pixels>) -> [f32; 2] {
+    let view = cx.debug_bounds("se-viewport").unwrap();
+    let at = at - view.origin;
+    ov.read_with(cx, |v, _| {
+        [
+            (f32::from(at.x) - v.pan().x) / v.zoom(),
+            (f32::from(at.y) - v.pan().y) / v.zoom(),
+        ]
+    })
+}
+
+fn near(a: [f32; 2], b: [f32; 2]) -> bool {
+    a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.5)
 }
 
 fn bounds(cx: &mut VisualTestContext, selector: String) -> Option<Bounds<Pixels>> {
@@ -312,4 +355,82 @@ fn buttons_look_nearer_and_farther_and_back(cx: &mut TestAppContext) {
     assert!(zoom(cx) > start);
     tap(cx, at(5.0 / 6.0));
     assert_eq!((zoom(cx), ov.read_with(cx, |v, _| v.pan())), (start, pan));
+}
+
+#[gpui::test]
+fn two_fingers_look_nearer_and_farther_at_what_is_between_them(cx: &mut TestAppContext) {
+    let (_dir, ov, cx) = isles(cx);
+    let zoom = |cx: &mut VisualTestContext| ov.read_with(cx, |v, _| v.zoom());
+    let start = zoom(cx);
+    let (first, _, _) = two(&ov, cx);
+    // Over an entry's card as well: it is on the canvas.
+    let at = card(cx, &first).center();
+    let there = under(&ov, cx, at);
+    spread(cx, at, at, 1.4);
+    assert!((zoom(cx) / start - 1.4).abs() < 0.01, "{}", zoom(cx));
+    assert!(near(under(&ov, cx, at), there), "what was between them is");
+    assert!(cx.debug_bounds("entry-card").is_none(), "no card came up");
+
+    // Fingers that go on as they close take it with them.
+    let to = at + point(px(30.0), px(60.0));
+    spread(cx, at, to, 0.8);
+    assert!((zoom(cx) / start - 1.12).abs() < 0.01);
+    assert!(near(under(&ov, cx, to), there));
+
+    // Kept as the buttons keep it: they go back from it, and on from it.
+    let row = cx.debug_bounds("se-zoom").unwrap();
+    let home = point(row.left() + row.size.width * (5.0 / 6.0), row.center().y);
+    tap(cx, home);
+    assert!((zoom(cx) - start).abs() < 0.001);
+}
+
+#[gpui::test]
+fn two_fingers_go_no_further_than_the_buttons_and_lose_no_island(cx: &mut TestAppContext) {
+    let (_dir, ov, cx) = isles(cx);
+    let view = cx.debug_bounds("se-viewport").unwrap();
+    let zoom = |cx: &mut VisualTestContext| ov.read_with(cx, |v, _| v.zoom());
+    let ids: Vec<String> = ov.read_with(cx, |v, _| {
+        v.island_models()
+            .iter()
+            .map(|m| m.island_id.clone())
+            .collect()
+    });
+    let in_sight = |cx: &mut VisualTestContext| {
+        ids.iter().any(|id| {
+            bounds(cx, format!("se-category-box-{id}")).is_some_and(|b| {
+                let b = b.intersect(&view);
+                b.size.width > px(0.0) && b.size.height > px(0.0)
+            })
+        })
+    };
+    let corner = view.origin + point(px(12.0), px(12.0));
+    let far = point(view.right() - px(12.0), view.bottom() - px(90.0));
+    spread(cx, corner, far, 40.0);
+    let most = zoom(cx);
+    assert_eq!(most, 2.0);
+    assert!(in_sight(cx));
+    let row = cx.debug_bounds("se-zoom").unwrap();
+    tap(cx, point(row.center().x, row.center().y));
+    assert_eq!(zoom(cx), most, "nor does the button");
+    spread(cx, far, corner, 0.01);
+    assert_eq!(zoom(cx), 0.4);
+    assert!(in_sight(cx));
+}
+
+#[gpui::test]
+fn two_fingers_on_what_lies_over_the_islands_leave_them_alone(cx: &mut TestAppContext) {
+    let (_dir, ov, cx) = isles(cx);
+    let looks = |cx: &mut VisualTestContext| ov.read_with(cx, |v, _| (v.zoom(), v.pan()));
+    let start = looks(cx);
+    let row = cx.debug_bounds("se-zoom").unwrap().center();
+    spread(cx, row, row, 1.5);
+    assert_eq!(looks(cx), start, "its buttons");
+
+    let (first, _, _) = two(&ov, cx);
+    let at = card(cx, &first).center();
+    tap(cx, at);
+    let foot = cx.debug_bounds("entry-card").expect("its card").center();
+    spread(cx, foot, foot, 1.5);
+    spread(cx, point(px(W / 2.0), px(200.0)), foot, 1.5);
+    assert_eq!(looks(cx), start, "an entry's card, and what it covers");
 }

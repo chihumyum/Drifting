@@ -15,8 +15,8 @@ use dr_shell::{
 use dr_view_timeline::v3::{Run, Timeline, model};
 use dr_workspace::{Actor, Workspace as Library};
 use gpui::{
-    Bounds, Context, Entity, Pixels, PlatformInput, Point, Render, TestAppContext, TouchEvent,
-    TouchId, TouchPhase, VisualTestContext, Window, div, point, prelude::*, px, size,
+    Bounds, Context, Entity, PinchEvent, Pixels, PlatformInput, Point, Render, TestAppContext,
+    TouchEvent, TouchId, TouchPhase, VisualTestContext, Window, div, point, prelude::*, px, size,
 };
 use serde_json::{Value, json};
 
@@ -308,6 +308,31 @@ impl<'a> Phone<'a> {
         self.frame();
     }
 
+    /// Two fingers whose middle goes from `from` to `to`, what is between
+    /// them getting `times` as large.
+    fn pinch(&mut self, from: Point<Pixels>, to: Point<Pixels>, times: f32) {
+        let send = |phone: &mut Phone, phase, position, delta| {
+            phone.cx.update(|window, cx| {
+                window.dispatch_event(
+                    PlatformInput::Pinch(PinchEvent {
+                        position,
+                        delta,
+                        phase,
+                        ..Default::default()
+                    }),
+                    cx,
+                );
+            });
+            phone.frame();
+        };
+        send(self, TouchPhase::Started, from, 0.0);
+        for i in 1..=8 {
+            let at = from + (to - from) * (i as f32 / 8.0);
+            send(self, TouchPhase::Moved, at, times.powf(1.0 / 8.0) - 1.0);
+        }
+        send(self, TouchPhase::Ended, to, 0.0);
+    }
+
     /// A finger down on `from` until it is held there.
     fn hold(&mut self, from: Point<Pixels>) {
         self.touch(TouchPhase::Started, from);
@@ -493,9 +518,13 @@ fn a_tap_on_the_head_counts_while_the_lanes_coast(cx: &mut TestAppContext) {
 impl Phone<'_> {
     /// Whether an entry's card stands at the foot: a press off it closes it.
     fn sheet_open(&mut self) -> bool {
+        self.sheet().is_some()
+    }
+
+    /// The first card's own card, at the foot.
+    fn sheet(&mut self) -> Option<Bounds<Pixels>> {
         let (lane, card) = (self.lanes[0].clone(), self.cards[0].clone());
         self.seen(format!("v3-clip-hc-{lane}-{card}-sheet-card"))
-            .is_some()
     }
 }
 
@@ -870,4 +899,104 @@ fn the_heads_zoom_keeps_the_middle(cx: &mut TestAppContext) {
     assert!((phone.unit() - 14.0 * 1.25).abs() < 0.01);
     let after = from(&mut phone);
     assert!((before - after).abs() < 0.1, "{before} {after}");
+}
+
+/// How far along the story the first lane's card `card` is from `at`, in
+/// units of the scale.
+fn units_from(phone: &mut Phone, card: usize, at: Point<Pixels>, filled: bool) -> f32 {
+    let card = phone.card(card, 0).expect("in sight");
+    let off = if filled {
+        card.top() - at.y
+    } else {
+        card.left() - at.x
+    };
+    f32::from(off) / phone.unit()
+}
+
+/// Two fingers do what － and ＋ do, about the place between them, across
+/// the half and down the filled one, and take the story along.
+#[gpui::test]
+fn two_fingers_bring_the_story_nearer_where_they_are(cx: &mut TestAppContext) {
+    let mut phone = Phone::open(cx);
+    for filled in [false, true] {
+        if filled {
+            phone.fill(true);
+        }
+        let was = phone.unit();
+        let card = phone.card(1, 0).expect("the card at 8").center();
+        let at = card + point(px(if filled { 60.0 } else { 0.0 }), px(20.0));
+        let to = at + point(px(12.0), px(-8.0));
+        let before = units_from(&mut phone, 1, at, filled);
+        phone.pinch(at, to, 1.4);
+        assert!((phone.unit() / was - 1.4).abs() < 0.01, "filled {filled}");
+        let after = units_from(&mut phone, 1, to, filled);
+        assert!(
+            (before - after).abs() < 0.1,
+            "filled {filled}: {before} {after}"
+        );
+        assert!(!phone.sheet_open(), "no card was tapped");
+        assert_eq!(phone.stored(1), (Some(8.0), vec![0]), "nor moved");
+        phone.pinch(to, to, 1.0 / 1.4);
+        assert!((phone.unit() - was).abs() < 0.01, "and back");
+    }
+}
+
+/// The scale stops where the head's buttons stop, and a card is still in
+/// sight there.
+#[gpui::test]
+fn two_fingers_go_as_near_and_as_far_as_the_buttons(cx: &mut TestAppContext) {
+    let mut phone = Phone::open(cx);
+    for filled in [false, true] {
+        if filled {
+            phone.fill(true);
+        }
+        for (times, button) in [
+            (40.0, "v3-timeline-zoom-in"),
+            (0.01, "v3-timeline-zoom-out"),
+        ] {
+            let at = phone.card(0, 0).expect("the first card").center();
+            phone.pinch(at, at, times);
+            let end = phone.unit();
+            let more = phone.bounds(button.into()).center();
+            phone.tap(more);
+            assert_eq!(phone.unit(), end, "filled {filled}, {button}");
+            assert!(phone.card(0, 0).is_some(), "filled {filled}, {button}");
+        }
+    }
+}
+
+/// Two fingers on what stands over the lanes are not theirs, nor are two
+/// that slid onto the lanes from the head.
+#[gpui::test]
+fn two_fingers_on_a_card_or_the_head_leave_the_lanes_alone(cx: &mut TestAppContext) {
+    let mut phone = Phone::open(cx);
+    let was = phone.unit();
+    let lane = phone.lane_middle(1);
+    let head = phone.bounds("v3-timeline-zoom-in".into()).center();
+    phone.pinch(head, lane, 1.5);
+    assert_eq!(phone.unit(), was);
+    let card = phone.at_card(0, 0);
+    phone.tap(card);
+    assert!(phone.sheet_open());
+    let over = phone.sheet().expect("its card").center();
+    phone.pinch(over, over, 1.5);
+    phone.pinch(lane, lane, 1.5);
+    assert_eq!(phone.unit(), was);
+}
+
+/// The scale two fingers left is kept with the book, once they are off.
+#[gpui::test]
+fn the_scale_two_fingers_left_is_kept(cx: &mut TestAppContext) {
+    let mut phone = Phone::open(cx);
+    phone.wait("the book's memory", |phone| {
+        phone.ws.read_with(phone.cx, |ws, _| ws.book_memory_ready())
+    });
+    let at = phone.at_card(1, 0);
+    phone.pinch(at, at, 1.5);
+    let kept = phone.ws.read_with(phone.cx, |ws, _| {
+        ws.book_memory("timeline-v3-phone")
+            .map(|v| v["zoom"].clone())
+    });
+    let kept = kept.and_then(|zoom| zoom.as_f64()).expect("kept");
+    assert!((kept - 1.5).abs() < 0.01, "{kept}");
 }

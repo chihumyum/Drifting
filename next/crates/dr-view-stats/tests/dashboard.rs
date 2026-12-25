@@ -12,8 +12,8 @@ use dr_view_stats::{
 };
 use dr_workspace::{Actor, Workspace};
 use gpui::{
-    Context, Modifiers, ParentElement as _, Render, Styled as _, VisualTestContext, Window, point,
-    px, size,
+    Context, Modifiers, ParentElement as _, Pixels, Point, Render, Styled as _, TouchPhase,
+    VisualTestContext, Window, point, px, size,
 };
 use serde_json::{Value, json};
 
@@ -497,31 +497,255 @@ fn on_a_phone_a_held_bar_is_read_and_a_tapped_one_opens(cx: &mut gpui::TestAppCo
         view.read_with(cx, |v, _| v.loaded().is_some())
     });
     cx.update(|window, cx| window.draw(cx).clear(cx));
-    let bar = cx.debug_bounds(rhythm_bar_selector(1)).unwrap();
-    assert!(bar.right() <= px(341.0));
-
-    let finger = |cx: &mut gpui::VisualTestContext, phase, at| {
-        let touch = gpui::TouchEvent {
-            id: gpui::TouchId(1),
-            phase,
-            position: at,
-            ..Default::default()
-        };
-        cx.update(|window, cx| window.dispatch_event(gpui::PlatformInput::Touch(touch), cx));
-        cx.run_until_parked();
-        cx.update(|window, cx| window.draw(cx).clear(cx));
+    let plot = cx.debug_bounds("rhythm-plot").unwrap();
+    assert!(plot.right() <= px(341.0));
+    let bars = view.read_with(cx, |v, _| v.loaded().unwrap().rhythm_bars().len());
+    assert!(bars > 2);
+    let bar = |ix: usize| {
+        let along = plot.size.width * ((ix as f32 + 0.5) / bars as f32);
+        point(plot.left() + along, plot.center().y)
     };
-    let read = |cx: &mut gpui::VisualTestContext| view.read_with(cx, |v, _| v.hovered_rhythm());
-    finger(cx, gpui::TouchPhase::Started, bar.center());
-    cx.executor().advance_clock(Duration::from_millis(700));
-    cx.run_until_parked();
-    finger(cx, gpui::TouchPhase::Ended, bar.center());
+
+    let read = |cx: &mut VisualTestContext| view.read_with(cx, |v, _| v.hovered_rhythm());
+    hold(cx, bar(1), bar(1));
     let away = point(px(-1.0), px(-1.0));
     cx.simulate_mouse_move(away, None, Modifiers::none());
     assert_eq!(read(cx), Some(1), "it stays when the finger is gone");
+    // Going along the bars it reads each it comes to.
+    hold(cx, bar(1), bar(2));
+    assert_eq!(read(cx), Some(2));
     assert!(clicked.borrow().is_none(), "a held bar does not open");
 
-    finger(cx, gpui::TouchPhase::Started, bar.center());
-    finger(cx, gpui::TouchPhase::Ended, bar.center());
+    tap(cx, bar(1));
     assert!(clicked.borrow().is_some());
+    cx.update(|_, cx| dr_view_stats::release(cx));
+    ws.close();
+}
+
+fn finger(cx: &mut VisualTestContext, phase: TouchPhase, at: Point<Pixels>) {
+    let touch = gpui::TouchEvent {
+        id: gpui::TouchId(1),
+        phase,
+        position: at,
+        ..Default::default()
+    };
+    cx.update(|window, cx| window.dispatch_event(gpui::PlatformInput::Touch(touch), cx));
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+}
+
+fn tap(cx: &mut VisualTestContext, at: Point<Pixels>) {
+    finger(cx, TouchPhase::Started, at);
+    finger(cx, TouchPhase::Ended, at);
+}
+
+/// A finger held at `from`, then taken to `to` and off.
+fn hold(cx: &mut VisualTestContext, from: Point<Pixels>, to: Point<Pixels>) {
+    finger(cx, TouchPhase::Started, from);
+    cx.executor().advance_clock(Duration::from_millis(700));
+    cx.run_until_parked();
+    for i in 1..=4 {
+        finger(cx, TouchPhase::Moved, from + (to - from) * (i as f32 / 4.0));
+    }
+    finger(cx, TouchPhase::Ended, to);
+}
+
+/// The statistics of `scope` filling a phone's window, tall enough to have
+/// all of them drawn.
+fn filled_on_a_phone<'a>(
+    cx: &'a mut gpui::TestAppContext,
+    tab: &'static str,
+    ws: &Workspace,
+    book: &str,
+    scope: Scope,
+) -> (gpui::Entity<v3_panel::View>, &'a mut VisualTestContext) {
+    cx.executor().allow_parking();
+    cx.update(|cx| {
+        dr_ui::touch::set_phone(true, cx);
+        dr_view_stats::init(Some(ws.clone()), cx);
+    });
+    let book = book.to_owned();
+    let (_, cx) = cx.add_window_view(move |_, _| Root {
+        id: tab,
+        book,
+        scope,
+        fill_width: Some(PHONE),
+        open: None,
+    });
+    cx.simulate_resize(size(px(PHONE), px(5000.0)));
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let view = cx.update(|_, cx| v3_panel::view(tab, cx)).unwrap();
+    wait(cx, "the filled statistics are read", |cx| {
+        view.read_with(cx, |v, _| v.loaded().is_some())
+    });
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    (view, cx)
+}
+
+const PHONE: f32 = 393.0;
+
+/// `cards` one under the other over the width of a phone's window.
+fn stand_in_a_column(cx: &mut VisualTestContext, cards: &[&'static str]) {
+    let mut last: Option<gpui::Bounds<Pixels>> = None;
+    for &card in cards {
+        let at = cx.debug_bounds(card).unwrap_or_else(|| panic!("{card}"));
+        assert_eq!(
+            (at.left(), at.right()),
+            (px(16.0), px(PHONE - 16.0)),
+            "{card}"
+        );
+        if let Some(last) = last {
+            assert!(at.top() >= last.bottom(), "{card} is under the one before");
+        }
+        last = Some(at);
+    }
+}
+
+/// Filling a phone, the statistics are the desktop's filled ones in one
+/// column, and a finger reads every chart: a tap, held, and going along.
+#[gpui::test]
+fn on_a_phone_the_filled_dashboard_is_one_column_a_finger_reads(cx: &mut gpui::TestAppContext) {
+    let (_dir, ws, book) = fixture();
+    call(
+        &ws,
+        "project.update",
+        json!({"book": book, "word_target": 50_000, "daily_word_target": 800}),
+    );
+    let today = analytics::day_number(&dr_view_stats::clock::today().to_string());
+    for (offset, words) in [(0, 950), (3, 1400), (15, 500), (45, 1100), (200, 700)] {
+        call(
+            &ws,
+            "writing_day.record",
+            json!({
+                "book": book,
+                "device": "device-000000000000000000000009",
+                "day": analytics::day_of_number(today - offset),
+                "words": words
+            }),
+        );
+    }
+    let (view, cx) = filled_on_a_phone(cx, "stats-phone-filled", &ws, &book, Scope::Book);
+    stand_in_a_column(
+        cx,
+        &[
+            "stats-dash-header",
+            "stats-kpi-strip",
+            "dash-heatmap-card",
+            "dash-daily-trend-card",
+            "dash-cumulative-card",
+            "dash-length-rhythm",
+            "dash-length-hist-card",
+            "dash-weekday-card",
+            "dash-structure-project",
+        ],
+    );
+
+    // Each chart has the width of its card.
+    let read = |cx: &mut VisualTestContext| view.read_with(cx, |v, _| v.hovered_parts());
+    for (ix, plot) in [
+        (0, "dash-heatmap-cells"),
+        (1, "dash-daily-plot"),
+        (2, "dash-cumulative-plot"),
+        (3, "dash-hist-plot"),
+        (4, "dash-weekday-plot"),
+    ] {
+        let at = cx.debug_bounds(plot).unwrap_or_else(|| panic!("{plot}"));
+        assert!(at.size.width > px(PHONE * 0.7), "{plot}: {at:?}");
+        assert!(at.right() <= px(PHONE - 16.0), "{plot}: {at:?}");
+        let off = |across: f32| at.origin + point(at.size.width * across, at.size.height * 0.5);
+        assert_eq!(read(cx)[ix], None, "{plot}");
+        tap(cx, off(0.1));
+        let tapped = read(cx)[ix].unwrap_or_else(|| panic!("{plot} tapped"));
+        hold(cx, off(0.5), off(0.5));
+        let held = read(cx)[ix].unwrap_or_else(|| panic!("{plot} held"));
+        hold(cx, off(0.5), off(0.9));
+        let along = read(cx)[ix].unwrap_or_else(|| panic!("{plot} gone along"));
+        assert!(
+            tapped < held && held < along,
+            "{plot}: {tapped} {held} {along}"
+        );
+        // What it says while it is read moves nothing under the finger.
+        assert_eq!(cx.debug_bounds(plot), Some(at), "{plot}");
+    }
+    // The year's second half goes on from its first.
+    let late = cx.debug_bounds("dash-heatmap-cells-late").unwrap();
+    let cells = cx.debug_bounds("dash-heatmap-cells").unwrap();
+    assert!(late.top() > cells.bottom() && late.right() == cells.right());
+    tap(cx, point(late.right() - px(3.0), late.top() + px(3.0)));
+    let monday = read(cx)[0].unwrap();
+    assert!(monday > 7 * 50, "of the last weeks: {monday}");
+
+    // Further back in time the days are more, and as wide in all.
+    let plot = cx.debug_bounds("dash-daily-plot").unwrap();
+    let year = cx
+        .debug_bounds("stats-phone-filled-dash-trend-range-365d")
+        .unwrap();
+    assert!(year.right() <= px(PHONE - 16.0));
+    tap(cx, year.center());
+    assert_eq!(view.read_with(cx, |v, _| v.trend_range()), TrendRange::D365);
+    let over = cx.debug_bounds("dash-daily-plot").unwrap();
+    assert_eq!(over.size, plot.size);
+    tap(cx, over.center());
+    assert!(read(cx)[1].is_some_and(|day| (170..200).contains(&day)));
+
+    cx.update(|_, cx| dr_view_stats::release(cx));
+    ws.close();
+}
+
+/// The open entry's own, on the switch of the header.
+#[gpui::test]
+fn on_a_phone_the_filled_dashboard_of_an_entry_is_one_column(cx: &mut gpui::TestAppContext) {
+    let (_dir, ws, book) = fixture();
+    let documents = v3::load(&ws, &book, Scope::Book).unwrap().documents;
+    let scope = Scope::Entry {
+        id: documents[0].entry.clone().unwrap(),
+        module: Some("mod-prose".into()),
+    };
+    let (view, cx) = filled_on_a_phone(cx, "stats-phone-entry", &ws, &book, scope);
+    let current = cx
+        .debug_bounds("stats-phone-entry-dash-scope-switch-Current")
+        .unwrap();
+    assert!(current.left() >= px(16.0) && current.right() <= px(PHONE - 16.0));
+    tap(cx, current.center());
+    assert_eq!(
+        view.read_with(cx, |v, _| v.dashboard_scope()),
+        DashboardScope::Current
+    );
+    stand_in_a_column(
+        cx,
+        &[
+            "stats-dash-header",
+            "stats-entry-kpis",
+            "dash-entry-coords",
+            "dash-entry-refs",
+            "dash-structure-entry",
+            "dash-length-rhythm",
+        ],
+    );
+    cx.update(|_, cx| dr_view_stats::release(cx));
+    ws.close();
+}
+
+/// A project without a book fills it with what it has.
+#[gpui::test]
+fn on_a_phone_a_bookless_project_fills_it_too(cx: &mut gpui::TestAppContext) {
+    let (_dir, ws, book) = fixture();
+    call(
+        &ws,
+        "project.update",
+        json!({"book": book, "has_book": false}),
+    );
+    let (_, cx) = filled_on_a_phone(cx, "stats-phone-bookless", &ws, &book, Scope::Book);
+    stand_in_a_column(
+        cx,
+        &[
+            "stats-kpi-strip",
+            "dash-length-rhythm",
+            "dash-length-hist-card",
+            "dash-structure-vault",
+        ],
+    );
+    assert!(cx.debug_bounds("dash-heatmap-card").is_none());
+    cx.update(|_, cx| dr_view_stats::release(cx));
+    ws.close();
 }

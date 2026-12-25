@@ -2839,7 +2839,7 @@ fn on_a_phone_a_name_brings_its_card_up_at_the_foot(cx: &mut TestAppContext) {
         dr_ui::touch::set_phone(true, cx);
         dr_ui::theme::set_reduce_motion(Some(true), cx);
     });
-    // On its side: upright a phone is too narrow for the graph.
+    // On its side.
     let (rail, mut cx, _) = open_filled_at(cx, &e, 852.0);
     let cx = &mut cx;
     cx.simulate_resize(size(px(852.0), px(393.0)));
@@ -2862,4 +2862,314 @@ fn on_a_phone_a_name_brings_its_card_up_at_the_foot(cx: &mut TestAppContext) {
         peek.read_with(cx, |peek, _| peek.subject().map(str::to_owned)),
         None
     );
+}
+
+/// A phone's window, the relations filling it.
+fn phone_graph(cx: &mut TestAppContext, e: &Env) -> (Entity<RelationsRail>, VisualTestContext) {
+    cx.update(|cx| {
+        dr_ui::touch::set_phone(true, cx);
+        dr_ui::theme::set_reduce_motion(Some(true), cx);
+    });
+    let (rail, mut vcx, _) = open_filled_at(cx, e, 393.0);
+    vcx.simulate_resize(size(px(393.0), px(700.0)));
+    draw(&mut vcx);
+    until_still(&rail, &mut vcx);
+    draw(&mut vcx);
+    (rail, vcx)
+}
+
+/// Whether at least `least` by `least` of some name is in `view`.
+fn a_name_in_sight(
+    graph: &Entity<dr_view_relations::RelationGraph>,
+    view: gpui::Bounds<gpui::Pixels>,
+    least: f32,
+    cx: &mut VisualTestContext,
+) -> bool {
+    graph.read_with(cx, |g, _| {
+        g.simulation().nodes().iter().any(|n| {
+            let name = g.node_bounds(&n.id).unwrap();
+            let on = name.intersect(&view).size;
+            let enough = |on: gpui::Pixels, long: gpui::Pixels| on > px(least).min(long) - px(0.1);
+            enough(on.width, name.size.width) && enough(on.height, name.size.height)
+        })
+    })
+}
+
+/// One finger down at `from`, moved by `by` and lifted.
+fn swipe(cx: &mut VisualTestContext, from: gpui::Point<gpui::Pixels>, by: (f32, f32)) {
+    use gpui::{TouchPhase, point};
+    let to = from + point(px(by.0), px(by.1));
+    finger(cx, TouchPhase::Started, from);
+    drag_on(cx, from, to);
+    finger(cx, TouchPhase::Ended, to);
+    cx.update(dr_ui::touch::stop_coasting);
+    draw(cx);
+}
+
+/// The finger already down moves from `from` to `to`.
+fn drag_on(
+    cx: &mut VisualTestContext,
+    from: gpui::Point<gpui::Pixels>,
+    to: gpui::Point<gpui::Pixels>,
+) {
+    for i in 1..=8 {
+        finger(
+            cx,
+            gpui::TouchPhase::Moved,
+            from + (to - from) * (i as f32 / 8.0),
+        );
+    }
+}
+
+/// Two fingers down at `from`, their middle going to `to`, what is between
+/// them getting `times` as large.
+fn spread(
+    cx: &mut VisualTestContext,
+    from: gpui::Point<gpui::Pixels>,
+    to: gpui::Point<gpui::Pixels>,
+    times: f32,
+) {
+    use gpui::TouchPhase::{Ended, Moved, Started};
+    let mut send = |phase, position, delta| {
+        cx.simulate_event(gpui::PinchEvent {
+            position,
+            delta,
+            phase,
+            ..Default::default()
+        });
+        draw(cx);
+    };
+    send(Started, from, 0.0);
+    for i in 1..=8 {
+        let at = from + (to - from) * (i as f32 / 8.0);
+        send(Moved, at, times.powf(1.0 / 8.0) - 1.0);
+    }
+    send(Ended, to, 0.0);
+}
+
+/// Upright a phone has the graph over the whole window, not the list, and
+/// its names are read as it opens.
+#[gpui::test]
+fn on_a_phone_the_graph_has_the_whole_window_and_can_be_read(cx: &mut TestAppContext) {
+    let e = env();
+    for ix in 1..e.entries.len().min(9) {
+        pair(&e, &e.entries[0].0, &e.entries[ix].0, "手机", "directed");
+    }
+    let (rail, mut cx) = phone_graph(cx, &e);
+    let cx = &mut cx;
+    let view = cx.debug_bounds("relations-graph-viewport").unwrap();
+    assert_eq!((view.left(), view.size.width), (px(0.0), px(393.0)));
+    assert!(view.size.height >= px(690.0), "{view:?}");
+    let first = rail.read_with(cx, |r, _| {
+        let cards = r.cards();
+        let of = cards.iter().find_map(|c| c.relation.as_ref()).unwrap();
+        format!("relations-card-{}-head", of.id)
+    });
+    assert!(shown_at(cx, &first).is_none());
+    let graph = rail.read_with(cx, |r, _| r.graph().clone());
+    let zoom = graph.read_with(cx, |g, _| g.zoom());
+    assert!((0.9..=1.15).contains(&zoom), "{zoom}");
+    let hub = graph
+        .read_with(cx, |g, _| g.node_bounds(&e.entries[0].0))
+        .unwrap();
+    assert!(view.intersects(&hub), "the name most are tied to: {hub:?}");
+    // The relations and the buttons stand at its foot, in the window.
+    for what in ["relations-graph-legend", "relations-graph-zoom"] {
+        let at = cx.debug_bounds(what).unwrap_or_else(|| panic!("{what}"));
+        assert!(at.left() >= view.left() && at.right() <= view.right());
+        assert!(at.bottom() <= view.bottom(), "{what}: {at:?}");
+    }
+
+    // Half the window again: the list, as it was.
+    rail.update(cx, |r, cx| r.set_fill_width(None, cx));
+    draw(cx);
+    assert!(cx.debug_bounds("relations-graph-viewport").is_none());
+    assert!(shown_at(cx, &first).is_some());
+}
+
+#[gpui::test]
+fn on_a_phone_fingers_move_the_graph_and_look_nearer(cx: &mut TestAppContext) {
+    use gpui::point;
+    let e = env();
+    let [a, b] = [e.entries[0].0.clone(), e.entries[1].0.clone()];
+    pair(&e, &a, &b, "手指", "directed");
+    let (rail, mut cx) = phone_graph(cx, &e);
+    let cx = &mut cx;
+    let graph = rail.read_with(cx, |r, _| r.graph().clone());
+    let view = cx.debug_bounds("relations-graph-viewport").unwrap();
+    let looks = |cx: &mut VisualTestContext| graph.read_with(cx, |g, _| (g.pan(), g.zoom()));
+    let start = looks(cx);
+    let paper = view.origin + point(px(40.0), px(60.0));
+    swipe(cx, paper, (70.0, -30.0));
+    let ((x, y), zoom) = looks(cx);
+    assert!((x - start.0.0 - 70.0).abs() < 1.0 && (y - start.0.1 + 30.0).abs() < 1.0);
+    assert_eq!(zoom, start.1);
+
+    // The place between two fingers goes with them, whatever it is on.
+    let at = graph
+        .read_with(cx, |g, _| g.node_bounds(&a))
+        .unwrap()
+        .center();
+    let to = at + point(px(-20.0), px(25.0));
+    let under = |cx: &mut VisualTestContext, at: gpui::Point<gpui::Pixels>| {
+        let ((x, y), zoom) = looks(cx);
+        let from = at - view.center();
+        (
+            (f32::from(from.x) - x) / zoom,
+            (f32::from(from.y) - y) / zoom,
+        )
+    };
+    let there = under(cx, at);
+    spread(cx, at, to, 1.5);
+    let here = under(cx, to);
+    assert!(
+        (looks(cx).1 / start.1 - 1.5).abs() < 0.01,
+        "{:?}",
+        looks(cx)
+    );
+    assert!((here.0 - there.0).abs() < 0.5 && (here.1 - there.1).abs() < 0.5);
+    assert!(cx.debug_bounds("peek-foot-card").is_none());
+
+    // As far as the desktop's and no further, and some name is in sight.
+    for (times, end) in [(60.0, 2.4), (0.005, 0.4)] {
+        spread(cx, paper, view.center(), times);
+        assert_eq!(looks(cx).1, end);
+        assert!(a_name_in_sight(&graph, view, 40.0, cx), "at {end}");
+    }
+
+    // What stands over it is not it.
+    let before = looks(cx);
+    for what in ["relations-graph-legend", "relations-graph-zoom"] {
+        let on = cx.debug_bounds(what).unwrap().center();
+        spread(cx, on, on, 1.5);
+        swipe(cx, on, (-60.0, 0.0));
+    }
+    assert_eq!(looks(cx), before);
+    // The last button is the way back.
+    let row = cx.debug_bounds("relations-graph-zoom").unwrap();
+    let home = point(row.right() - px(20.0), row.center().y);
+    finger(cx, gpui::TouchPhase::Started, home);
+    finger(cx, gpui::TouchPhase::Ended, home);
+    let ((x, y), zoom) = looks(cx);
+    assert!((zoom - start.1).abs() < 0.001, "{zoom} {start:?}");
+    assert!((x - start.0.0).abs() < 1.0 && (y - start.0.1).abs() < 1.0);
+}
+
+#[gpui::test]
+fn on_a_phone_some_name_stays_in_sight_however_far_the_graph_is_pushed(cx: &mut TestAppContext) {
+    use gpui::point;
+    let e = env();
+    let [a, b] = [e.entries[0].0.clone(), e.entries[1].0.clone()];
+    pair(&e, &a, &b, "推远", "directed");
+    let (rail, mut cx) = phone_graph(cx, &e);
+    let cx = &mut cx;
+    let graph = rail.read_with(cx, |r, _| r.graph().clone());
+    let view = cx.debug_bounds("relations-graph-viewport").unwrap();
+    for way in [(1.0, 1.0), (-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0)] {
+        for _ in 0..8 {
+            let from = view.center() - point(px(way.0 * 150.0), px(way.1 * 200.0));
+            swipe(cx, from, (way.0 * 300.0, way.1 * 400.0));
+        }
+        assert!(a_name_in_sight(&graph, view, 40.0, cx), "pushed {way:?}");
+    }
+}
+
+#[gpui::test]
+fn on_a_phone_a_tapped_name_shows_its_card_and_a_held_one_is_carried(cx: &mut TestAppContext) {
+    use gpui::{TouchPhase, point};
+    let e = env();
+    let [a, b] = [e.entries[0].0.clone(), e.entries[1].0.clone()];
+    pair(&e, &a, &b, "拿走", "directed");
+    let (rail, mut cx) = phone_graph(cx, &e);
+    let cx = &mut cx;
+    let graph = rail.read_with(cx, |r, _| r.graph().clone());
+    let peek = rail.read_with(cx, |r, _| r.peek().cloned()).unwrap();
+    let on = |cx: &mut VisualTestContext, id: &str| {
+        graph.read_with(cx, |g, _| g.node_bounds(id)).unwrap()
+    };
+    let looks = |cx: &mut VisualTestContext| graph.read_with(cx, |g, _| (g.pan(), g.zoom()));
+    let start = looks(cx);
+
+    // A finger is not as fine as a name: just over it is on it.
+    let name = on(cx, &a);
+    let at = point(name.center().x, name.top() - px(6.0));
+    finger(cx, TouchPhase::Started, at);
+    finger(cx, TouchPhase::Ended, at);
+    let card = cx.debug_bounds("peek-foot-card").expect("its card");
+    assert!(card.left() >= px(0.0) && card.right() <= px(393.0));
+    assert!(card.bottom() <= px(700.0));
+    assert_eq!(
+        peek.read_with(cx, |peek, _| peek.subject().map(str::to_owned)),
+        Some(a.clone())
+    );
+    assert_eq!(looks(cx), start, "the graph stays under it");
+    // Two fingers on the card and beside it are not the graph's.
+    spread(cx, card.center(), card.center(), 1.5);
+    spread(cx, point(px(60.0), px(60.0)), card.center(), 1.5);
+    assert_eq!(looks(cx), start);
+    finger(cx, TouchPhase::Started, point(px(190.0), px(8.0)));
+    finger(cx, TouchPhase::Ended, point(px(190.0), px(8.0)));
+    assert!(cx.debug_bounds("peek-foot-card").is_none());
+
+    // Held, it lights with its links; then it goes where the finger goes.
+    let from = on(cx, &b).center();
+    let to = from + point(px(-50.0), px(-90.0));
+    finger(cx, TouchPhase::Started, from);
+    cx.executor().advance_clock(Duration::from_millis(700));
+    draw(cx);
+    let lit =
+        |cx: &mut VisualTestContext| graph.read_with(cx, |g, _| g.hovered().map(str::to_owned));
+    assert_eq!(lit(cx), Some(b.clone()));
+    drag_on(cx, from, to);
+    let there = on(cx, &b).center();
+    assert!((there - to).magnitude() < 4.0, "{there:?} {to:?}");
+    finger(cx, TouchPhase::Ended, to);
+    draw(cx);
+    assert_eq!(lit(cx), None, "nothing is lit once it is off");
+    assert_eq!(looks(cx), start, "the paper stood still");
+    assert!(cx.debug_bounds("peek-foot-card").is_none());
+
+    // A second finger comes down: the first is taken away, the name let go
+    // of, and the two look nearer.
+    let from = on(cx, &b).center();
+    finger(cx, TouchPhase::Started, from);
+    cx.executor().advance_clock(Duration::from_millis(700));
+    draw(cx);
+    drag_on(cx, from, from + point(px(30.0), px(20.0)));
+    finger(cx, TouchPhase::Cancelled, from + point(px(30.0), px(20.0)));
+    until_still(&rail, cx);
+    draw(cx);
+    assert_eq!((lit(cx), looks(cx)), (None, start));
+    let name = on(cx, &b);
+    spread(cx, name.center(), name.center(), 1.2);
+    assert!((looks(cx).1 / start.1 - 1.2).abs() < 0.01);
+    let near = on(cx, &b).center();
+    assert!((near - name.center()).magnitude() < 1.0, "it stays there");
+    let start = looks(cx);
+
+    // Held where there is no name, nothing happens.
+    let corner = view_corner(cx);
+    hold(cx, corner);
+    assert_eq!((lit(cx), looks(cx)), (None, start));
+}
+
+fn view_corner(cx: &mut VisualTestContext) -> gpui::Point<gpui::Pixels> {
+    let view = cx.debug_bounds("relations-graph-viewport").unwrap();
+    view.origin + gpui::point(px(12.0), px(12.0))
+}
+
+/// Nothing to draw: the page says what the desktop's says, and there is
+/// nothing to look nearer at.
+#[gpui::test]
+fn on_a_phone_a_graph_of_nothing_has_nothing_over_it(cx: &mut TestAppContext) {
+    let e = env();
+    let (rail, mut cx) = phone_graph(cx, &e);
+    let cx = &mut cx;
+    rail.update(cx, |r, cx| r.set_filter_query("没有这样的关系", cx));
+    draw(cx);
+    assert!(rail.read_with(cx, |r, _| r.cards().is_empty()));
+    assert!(cx.debug_bounds("relations-graph-viewport").is_some());
+    for what in ["relations-graph-legend", "relations-graph-zoom"] {
+        assert!(cx.debug_bounds(what).is_none(), "{what}");
+    }
 }

@@ -2,6 +2,7 @@
 //! relations) and the right sidebar's 「关系」 (RL, `kernel-v5.md` §19).
 pub mod force;
 pub mod graph_fill;
+mod graph_phone;
 pub mod legend;
 mod look;
 pub mod rail;
