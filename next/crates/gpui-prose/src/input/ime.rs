@@ -5,9 +5,15 @@
 
 use std::ops::Range;
 
-use gpui::{Bounds, Context, EntityInputHandler, Pixels, Point, UTF16Selection, Window, px, size};
+use gpui::{
+    Bounds, Context, EntityInputHandler, KeyDownEvent, Keystroke, Pixels, PlatformInput, Point,
+    UTF16Selection, Window, px, size,
+};
+use gpui_ime::TextKey;
 
+use super::actions::{Backspace, Newline};
 use super::composition::{Composition, Marked16, Marking, Virtual16};
+use super::movement::prev_cluster;
 use crate::{
     ProseEditor,
     extension::{InputRule, Typed},
@@ -154,6 +160,60 @@ impl ProseEditor {
         }
         self.log_ime(format_args!("press: the input method's commit dropped"));
         self.drop_composition_on_press(window, cx);
+        true
+    }
+
+    /// The system's keyboard sent a key as text ([`gpui_ime::keys`]: iOS):
+    /// it goes through the window's key bindings like a pressed one, so
+    /// everything that answers Enter or Backspace around the editor does
+    /// too. Returns whether the edit was a key.
+    fn edit_is_a_key(
+        &mut self,
+        range16: Option<&Range<usize>>,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !gpui_ime::keys::arrive_as_text() || self.composition.is_some() {
+            return false;
+        }
+        let range = range16.map(|range| self.virtual_range_to_doc(range.clone()));
+        let sel = self.selection;
+        let doc = &mut self.book.chapters[sel.chapter].doc;
+        let selected = if sel.spans_chapters() {
+            // The input method sees the selection's part in this chapter.
+            if sel.anchor_chapter < sel.chapter {
+                0..sel.head
+            } else {
+                sel.head..doc.max_cursor()
+            }
+        } else {
+            sel.range()
+        };
+        let previous = prev_cluster(doc, selected.end);
+        let Some(key) = gpui_ime::keys::key_behind(range.as_ref(), text, &selected, previous)
+        else {
+            return false;
+        };
+        self.log_ime(format_args!("key: {}", key.name()));
+        let editor = cx.entity();
+        window.defer(cx, move |window, cx| {
+            let pressed = PlatformInput::KeyDown(KeyDownEvent {
+                keystroke: Keystroke {
+                    key: key.name().into(),
+                    ..Keystroke::default()
+                },
+                is_held: false,
+                prefer_character_input: false,
+            });
+            if window.dispatch_event(pressed, cx).propagate {
+                // A host without the default bindings.
+                editor.update(cx, |editor, cx| match key {
+                    TextKey::Enter => editor.on_newline(&Newline, window, cx),
+                    TextKey::Backspace => editor.on_backspace(&Backspace, window, cx),
+                });
+            }
+        });
         true
     }
 
@@ -492,6 +552,9 @@ impl EntityInputHandler for ProseEditor {
             }
             return;
         }
+        if self.edit_is_a_key(range16.as_ref(), text, window, cx) {
+            return;
+        }
         // Typing with an embed selected or on a horizontal rule types after it.
         let mut range16 = range16;
         self.leave_embed_for_text(&mut range16, window, cx);
@@ -613,13 +676,36 @@ impl EntityInputHandler for ProseEditor {
     fn selection_bounds_for_range(
         &mut self,
         range16: Range<usize>,
-        element_bounds: Bounds<Pixels>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
+        _element_bounds: Bounds<Pixels>,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
     ) -> Vec<Bounds<Pixels>> {
-        self.bounds_for_range(range16, element_bounds, window, cx)
-            .into_iter()
-            .collect()
+        let chapter = self.input_chapter();
+        let (first, start) = self.display_position(range16.start);
+        let (last, end) = self.display_position(range16.end);
+        let frame = self.frame.borrow();
+        let mut rects = Vec::new();
+        // One rectangle a row, of the paragraphs on screen (UIKit asks for
+        // what it draws; the rest is not laid out).
+        for line in first..=last {
+            let Some(painted) = frame.get(chapter, line) else {
+                continue;
+            };
+            let from = if line == first { start } else { 0 };
+            let to = if line == last {
+                end
+            } else {
+                painted.text.len()
+            };
+            rects.extend(
+                painted
+                    .layout
+                    .selection_rects(from..to, line < last, painted.line_height)
+                    .into_iter()
+                    .map(|rect| Bounds::new(painted.origin + rect.origin, rect.size)),
+            );
+        }
+        rects
     }
 
     fn character_index_for_point(

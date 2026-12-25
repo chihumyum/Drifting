@@ -77,7 +77,7 @@ pub(crate) fn notify_project_created(book_id: &str, cx: &mut App) {
 /// shell's keymap.
 pub fn init(cx: &mut App) {
     dr_shell::keymap::add_bindings(cx, || {
-        let keys = if cfg!(target_os = "macos") {
+        let keys = if cfg!(target_vendor = "apple") {
             "cmd-enter"
         } else {
             "ctrl-enter"

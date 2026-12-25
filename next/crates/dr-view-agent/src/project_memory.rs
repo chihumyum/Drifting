@@ -75,7 +75,7 @@ impl ProjectMemoryView {
                     k::PLACEHOLDER,
                     &[(
                         "shortcut",
-                        &if cfg!(target_os = "macos") {
+                        &if cfg!(target_vendor = "apple") {
                             "⌘↵"
                         } else {
                             "Ctrl+Enter"

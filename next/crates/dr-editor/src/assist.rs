@@ -3032,7 +3032,7 @@ impl Assist {
             };
             (marks, blocks)
         });
-        let mac = cfg!(target_os = "macos");
+        let mac = cfg!(target_vendor = "apple");
         let block_shortcut = |choice: BlockChoice| -> Option<&'static str> {
             match (choice, mac) {
                 (BlockChoice::Body, true) => Some("⌘0"),

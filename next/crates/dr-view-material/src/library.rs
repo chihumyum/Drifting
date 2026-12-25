@@ -176,7 +176,7 @@ impl ViewMode {
 
 /// The library's shortcuts: ⌘A, Esc, ⌘V (Ctrl off macOS).
 pub fn bindings() -> Vec<KeyBinding> {
-    let (all, paste) = if cfg!(target_os = "macos") {
+    let (all, paste) = if cfg!(target_vendor = "apple") {
         ("cmd-a", "cmd-v")
     } else {
         ("ctrl-a", "ctrl-v")

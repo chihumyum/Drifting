@@ -246,7 +246,7 @@ pub fn copy_checked(
         expected,
         true,
         |temporary| {
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
             if clone_file(source, temporary).is_ok() {
                 return dr_store::file_io::sync_file(temporary);
             }
@@ -258,7 +258,7 @@ pub fn copy_checked(
     )
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 fn clone_file(from: &Path, to: &Path) -> io::Result<()> {
     use std::ffi::CString;
     use std::os::unix::ffi::OsStrExt;
@@ -378,7 +378,7 @@ fn install(
 /// operation can move a directory or symlink without following it. If the
 /// name has been occupied meanwhile, the held entry stays intact.
 fn restore_moved(held: &Path, path: &Path) -> io::Result<()> {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
     let restored = rename_with(held, path, libc::RENAME_EXCL);
     #[cfg(target_os = "linux")]
     let restored = rename_with(held, path, libc::RENAME_NOREPLACE);
@@ -439,7 +439,7 @@ fn after_exchange(temp: &Path, path: &Path, expected: &str, stat: Stat) -> io::R
     })
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 fn rename_with(from: &Path, to: &Path, flags: libc::c_uint) -> io::Result<()> {
     use std::ffi::CString;
     use std::os::unix::ffi::OsStrExt;
@@ -483,11 +483,11 @@ fn exchange(a: &Path, b: &Path) -> io::Result<()> {
     if seam::EXCHANGE_FAILS.get() {
         return Err(io::Error::from(io::ErrorKind::Unsupported));
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
     return rename_with(a, b, libc::RENAME_SWAP);
     #[cfg(target_os = "linux")]
     return rename_with(a, b, libc::RENAME_EXCHANGE);
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "linux")))]
     {
         let _ = (a, b);
         Err(io::Error::from(io::ErrorKind::Unsupported))
@@ -559,9 +559,9 @@ fn sync_published(parent: &Path) -> io::Result<()> {
 
 #[cfg(unix)]
 fn publish_new_without_link(temp: &Path, path: &Path) -> io::Result<Option<Stat>> {
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
     {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         let flag = libc::RENAME_EXCL;
         #[cfg(target_os = "linux")]
         let flag = libc::RENAME_NOREPLACE;
@@ -822,7 +822,7 @@ pub(crate) mod seam {
         }
     }
 
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
     pub(super) fn exclusive(from: &Path, to: &Path, flag: libc::c_uint) -> io::Result<()> {
         match EXCLUSIVE_FAILS.get() {
             Some(code) => Err(io::Error::from_raw_os_error(code)),

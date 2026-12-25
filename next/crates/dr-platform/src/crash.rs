@@ -18,7 +18,9 @@
 //!   re-run with `DRIFTING_CRASH_REPORTER` set) writes a minidump and uploads
 //!   it at once. It only exists while reports are on. A minidump holds the
 //!   crashed threads' stack memory, which can include fragments of whatever
-//!   the app was handling; the consent text must say so.
+//!   the app was handling; the consent text must say so. **Not on iOS**: an
+//!   app there cannot start a second process, so only Rust panics are
+//!   recorded and sent ([`with_native_crashes`]).
 //!
 //! **Follow-ups**: every report sent leaves a small record in
 //! `crashes/followups/`. [`CrashReporting::take_follow_up`] hands F6 the
@@ -191,6 +193,7 @@ fn followups_dir(crashes: &Path) -> PathBuf {
     crashes.join("followups")
 }
 
+#[cfg(not(target_os = "ios"))]
 fn minidumps_dir(crashes: &Path) -> PathBuf {
     crashes.join("minidumps")
 }
@@ -232,26 +235,6 @@ fn run_reporter(config: &CrashConfig) -> ! {
 fn client_options(config: &CrashConfig, consent: Arc<AtomicBool>) -> sentry::ClientOptions {
     #[cfg(feature = "network")]
     crate::install_tls_provider();
-    let crashes = config.crashes_dir.clone().unwrap_or_default();
-    let app_version = config.app_version.clone();
-    let followups = followups_dir(&crashes);
-    let minidump = sentry::integrations::minidump::MinidumpIntegration::new()
-        .crashes_dir(minidumps_dir(&crashes))
-        .server_env_var(REPORTER_ENV)
-        .process_name("Drifting Crash Reporter")
-        .before_capture(move |scope, _path| {
-            let id = new_id();
-            scope.set_tag(CRASH_ID_TAG, &id);
-            write_follow_up(
-                &followups,
-                &CrashFollowUp {
-                    id,
-                    kind: CrashKind::Native,
-                    occurred_at: now(),
-                    app_version: app_version.clone(),
-                },
-            );
-        });
     let mut options = sentry::ClientOptions::new();
     options.dsn = config.dsn.as_deref().and_then(|dsn| dsn.parse().ok());
     #[cfg(feature = "network")]
@@ -280,7 +263,42 @@ fn client_options(config: &CrashConfig, consent: Arc<AtomicBool>) -> sentry::Cli
         }
         Some(scrub(event))
     }));
+    with_native_crashes(options, config)
+}
+
+/// Adds the minidump integration: the crash-reporter process.
+#[cfg(not(target_os = "ios"))]
+fn with_native_crashes(
+    options: sentry::ClientOptions,
+    config: &CrashConfig,
+) -> sentry::ClientOptions {
+    let crashes = config.crashes_dir.clone().unwrap_or_default();
+    let app_version = config.app_version.clone();
+    let followups = followups_dir(&crashes);
+    let minidump = sentry::integrations::minidump::MinidumpIntegration::new()
+        .crashes_dir(minidumps_dir(&crashes))
+        .server_env_var(REPORTER_ENV)
+        .process_name("Drifting Crash Reporter")
+        .before_capture(move |scope, _path| {
+            let id = new_id();
+            scope.set_tag(CRASH_ID_TAG, &id);
+            write_follow_up(
+                &followups,
+                &CrashFollowUp {
+                    id,
+                    kind: CrashKind::Native,
+                    occurred_at: now(),
+                    app_version: app_version.clone(),
+                },
+            );
+        });
     options.add_integration(minidump)
+}
+
+/// iOS starts no second process, so there is no crash reporter.
+#[cfg(target_os = "ios")]
+fn with_native_crashes(options: sentry::ClientOptions, _: &CrashConfig) -> sentry::ClientOptions {
+    options
 }
 
 /// Sentry's own reqwest transport over a client that adds
@@ -493,6 +511,7 @@ impl CrashReporting {
             return;
         }
         self.consent.store(consent, Ordering::SeqCst);
+        #[cfg(not(target_os = "ios"))]
         sentry::with_integration(
             |minidump: &sentry::integrations::minidump::MinidumpIntegration, _| {
                 minidump.set_tag(CONSENT_TAG.into(), (!consent).then(|| "off".to_owned()));

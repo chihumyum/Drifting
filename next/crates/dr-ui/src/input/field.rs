@@ -98,7 +98,7 @@ pub fn bindings() -> Vec<KeyBinding> {
 fn own_bindings() -> Vec<KeyBinding> {
     let c = Some(KEY_CONTEXT);
     // The platform's command key: ⌘ on macOS, Ctrl elsewhere.
-    let mac = cfg!(target_os = "macos");
+    let mac = cfg!(target_vendor = "apple");
     let k = |mac_key: &'static str, other: &'static str| if mac { mac_key } else { other };
     let mut keys = vec![
         KeyBinding::new("backspace", Backspace, c),
@@ -891,6 +891,9 @@ impl EntityInputHandler for TextField {
                 let change = self.composer.replace_and_mark(None, "", None);
                 self.report(change, window, cx);
             }
+            return;
+        }
+        if ime::return_as_a_key(range16.as_ref(), text, &self.composer, window, cx) {
             return;
         }
         let before = self.snapshot();

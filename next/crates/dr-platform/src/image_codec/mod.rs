@@ -4,10 +4,10 @@
 //! the 0.1 client (`src-tauri/src/apple_image_codec.rs`,
 //! `windows_image_codec.rs`):
 //!
-//! - macOS: ImageIO, which decodes all three (AVIF from macOS 13). It turns
-//!   the picture upright (EXIF / `irot` orientation) and downsamples while
-//!   decoding, so a 12-megapixel photo asked for at 2048 px is never held at
-//!   full size.
+//! - macOS and iOS: ImageIO, which decodes all three (AVIF from macOS 13
+//!   and iOS 16). It turns the picture upright (EXIF / `irot` orientation)
+//!   and downsamples while decoding, so a 12-megapixel photo asked for at
+//!   2048 px is never held at full size.
 //! - Windows: the Windows Imaging Component, which decodes them only when the
 //!   Microsoft Store's "HEIF Image Extensions" and "HEVC Video Extensions"
 //!   (HEIC) or "AV1 Video Extension" (AVIF) are installed. Without them every
@@ -19,7 +19,7 @@
 //! showing (display copies, thumbnails). Decoding blocks: run it off the
 //! main thread.
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 mod imageio;
 #[cfg(windows)]
 mod wic;
@@ -215,12 +215,12 @@ pub fn decode(bytes: &[u8], max_side: u32) -> Result<Decoded, CodecError> {
     Ok(decoded)
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 fn platform_dimensions(bytes: &[u8], format: SystemFormat) -> Result<(u32, u32), CodecError> {
     imageio::dimensions(bytes, format)
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 fn platform_decode(bytes: &[u8], format: SystemFormat, max: u32) -> Result<Decoded, CodecError> {
     imageio::decode(bytes, format, max)
 }
@@ -235,12 +235,12 @@ fn platform_decode(bytes: &[u8], format: SystemFormat, max: u32) -> Result<Decod
     wic::decode(bytes, format, max)
 }
 
-#[cfg(not(any(target_os = "macos", windows)))]
+#[cfg(not(any(target_os = "macos", target_os = "ios", windows)))]
 fn platform_dimensions(_bytes: &[u8], format: SystemFormat) -> Result<(u32, u32), CodecError> {
     Err(CodecError::Unavailable(format))
 }
 
-#[cfg(not(any(target_os = "macos", windows)))]
+#[cfg(not(any(target_os = "macos", target_os = "ios", windows)))]
 fn platform_decode(_bytes: &[u8], format: SystemFormat, _max: u32) -> Result<Decoded, CodecError> {
     Err(CodecError::Unavailable(format))
 }

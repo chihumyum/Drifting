@@ -30,6 +30,9 @@ pub fn resolved_prose_family(cx: &App) -> Option<String> {
     match file.str(registry::FONT_SOURCE).as_deref() {
         Some("system-sans") => Some(Role::Ui.family().to_owned()),
         Some("system-mono") => Some(Role::Code.family().to_owned()),
+        // GPUI cannot load iOS's own faces ([`system_font_families`]): a
+        // choice that came from a computer reads as the default here.
+        Some("system") if cfg!(target_os = "ios") => None,
         Some("system") => file
             .str(registry::FONT_FAMILY)
             .map(|s| s.trim().to_owned())
@@ -86,7 +89,12 @@ pub fn load_persisted_custom_font(cx: &App) {
 }
 
 /// Returns sorted unique system font family names known to GPUI's text system.
+/// None on iOS: GPUI lists its faces but can load none of them
+/// (docs/rust-rewrite/phone-ios.md).
 pub fn system_font_families(cx: &App) -> Vec<String> {
+    if cfg!(target_os = "ios") {
+        return Vec::new();
+    }
     let mut names: Vec<String> = cx
         .text_system()
         .all_font_names()

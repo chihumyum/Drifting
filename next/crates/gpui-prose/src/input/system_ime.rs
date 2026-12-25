@@ -108,13 +108,12 @@ impl SystemIme {
     /// The input method of `window`; `None` for a window without a native
     /// handle (GPUI's test windows) or on a platform without support.
     pub fn for_window(window: &Window) -> Option<SystemIme> {
-        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-        let handle = HasWindowHandle::window_handle(window).ok()?;
+        let handle = raw_window_handle::HasWindowHandle::window_handle(window).ok()?;
         match handle.as_raw() {
             #[cfg(target_os = "macos")]
-            RawWindowHandle::AppKit(_) => Some(SystemIme {}),
+            raw_window_handle::RawWindowHandle::AppKit(_) => Some(SystemIme {}),
             #[cfg(target_os = "windows")]
-            RawWindowHandle::Win32(win32) => Some(SystemIme {
+            raw_window_handle::RawWindowHandle::Win32(win32) => Some(SystemIme {
                 hwnd: win32.hwnd.get(),
             }),
             _ => None,

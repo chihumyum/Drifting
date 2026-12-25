@@ -21,10 +21,44 @@ use std::{
     time::{Duration, Instant},
 };
 
-use gpui::{App, Global, Window};
+use gpui::{App, Global, KeyDownEvent, Keystroke, PlatformInput, Window};
 use gpui_ime::{Boundaries, LineComposer};
 use icu_segmenter::{WordSegmenter, WordSegmenterBorrowed, options::WordBreakInvariantOptions};
 use unicode_segmentation::UnicodeSegmentation as _;
+
+/// Return from a keyboard that sends its keys as text (iOS,
+/// [`gpui_ime::keys`]) is a pressed Enter: it goes through the window's key
+/// bindings, so the field submits, a title is confirmed or a menu around it
+/// chooses. Returns whether the edit was that. Its Delete stays the edit it
+/// is: a field gives Backspace no other meaning.
+pub(crate) fn return_as_a_key(
+    range16: Option<&Range<usize>>,
+    text: &str,
+    composer: &LineComposer,
+    window: &Window,
+    cx: &mut App,
+) -> bool {
+    if composer.is_composing() || range16.is_some() {
+        return false;
+    }
+    let Some(key) = gpui_ime::keys::key_behind(None, text, &(0..0), 0) else {
+        return false;
+    };
+    window.defer(cx, move |window, cx| {
+        window.dispatch_event(
+            PlatformInput::KeyDown(KeyDownEvent {
+                keystroke: Keystroke {
+                    key: key.name().into(),
+                    ..Keystroke::default()
+                },
+                is_held: false,
+                prefer_character_input: false,
+            }),
+            cx,
+        );
+    });
+    true
+}
 
 /// A segment between two word boundaries; `word` is true for letters,
 /// ideographs, and digits (not whitespace or punctuation).

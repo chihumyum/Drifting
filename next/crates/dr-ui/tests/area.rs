@@ -104,6 +104,35 @@ fn it_wraps_to_its_width_and_grows_a_row_at_a_time(cx: &mut TestAppContext) {
     );
 }
 
+/// iOS's keyboard sends Return as the text "\n" (`gpui_ime::keys`): it is
+/// Enter, a paragraph in a note and the confirmation of a title.
+#[gpui::test]
+fn return_that_arrives_as_text_is_enter(cx: &mut TestAppContext) {
+    let (area, events, cx) = host(cx, |a| a.with_text("甲乙"));
+    gpui_ime::keys::set_arrive_as_text(true);
+    type_in(&area, "\n", cx);
+    cx.run_until_parked();
+    type_in(&area, "丙", cx);
+    assert_eq!(area.read_with(cx, |a, _| a.text()), "甲乙\n丙");
+    assert!(
+        !events
+            .borrow()
+            .iter()
+            .any(|e| matches!(e, FieldEvent::Submitted(_)))
+    );
+    let (title, events, cx) = host(cx, |a| a.with_text("春晓").submit_on_enter());
+    type_in(&title, "\n", cx);
+    cx.run_until_parked();
+    gpui_ime::keys::set_arrive_as_text(cfg!(target_os = "ios"));
+    assert_eq!(title.read_with(cx, |a, _| a.text()), "春晓");
+    assert!(
+        events
+            .borrow()
+            .iter()
+            .any(|e| matches!(e, FieldEvent::Submitted(text) if text == "春晓"))
+    );
+}
+
 #[gpui::test]
 fn punctuation_wrap_is_opt_in_and_the_caret_follows_its_rows(cx: &mut TestAppContext) {
     for wrap in [false, true] {

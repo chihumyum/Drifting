@@ -65,7 +65,7 @@ gpui::actions!(
 pub fn key_bindings() -> Vec<KeyBinding> {
     let c = Some(KEY_CONTEXT);
     let mut keys = vec![KeyBinding::new("shift-enter", Previous, c)];
-    if cfg!(target_os = "macos") {
+    if cfg!(target_vendor = "apple") {
         keys.push(KeyBinding::new("cmd-g", Next, c));
         keys.push(KeyBinding::new("cmd-shift-g", Previous, c));
     } else {
