@@ -346,6 +346,10 @@ pub struct ReviewView {
     toolbar_menu_open: bool,
     panel_width: Cell<f32>,
     agent_flyout: Option<AgentSubFlyout>,
+    /// The note to the Agent (comment, words) that waits for the author's
+    /// consent to the provider: shown again if they said not now, let go
+    /// with Esc.
+    unsent_note: Option<(String, String)>,
     pub(crate) writing: HashSet<String>,
     command_executing: HashSet<String>,
     in_flight: Vec<InFlightWrite>,
@@ -500,6 +504,7 @@ impl ReviewView {
             toolbar_menu_open: false,
             panel_width: Cell::new(320.0),
             agent_flyout: None,
+            unsent_note: None,
             writing: HashSet::new(),
             command_executing: HashSet::new(),
             in_flight: Vec::new(),
@@ -1067,11 +1072,9 @@ impl ReviewView {
         subs.push(cx.subscribe_in(
             &agent_note,
             window,
-            move |this, field, ev: &FieldEvent, _, cx| match ev {
+            move |this, _, ev: &FieldEvent, _, cx| match ev {
                 FieldEvent::Submitted(text) => {
-                    let extra = text.clone();
-                    field.update(cx, |f, cx| f.set_text("", cx));
-                    this.hand_to_agent(&cid_note, extra, cx);
+                    this.hand_to_agent(&cid_note, text.clone(), cx);
                 }
                 FieldEvent::Cancelled => {
                     this.dismiss_sheet(cx);
@@ -2668,6 +2671,28 @@ impl ReviewView {
 
     /// Dispatches comment `id` (with optional `extra_note`) to the Agent runtime.
     pub fn hand_to_agent(&mut self, id: &str, extra_note: String, cx: &mut Context<Self>) {
+        let (this, again, note) = (cx.weak_entity(), id.to_owned(), extra_note.clone());
+        if !agent_bridge::ready(
+            move |cx| {
+                let _ = this.update(cx, |v, cx| v.hand_to_agent(&again, note, cx));
+            },
+            cx,
+        ) {
+            // Not now: the note is there when the comment is next handed over.
+            self.unsent_note = Some((id.to_owned(), extra_note));
+            return;
+        }
+        self.unsent_note = None;
+        // The sheet's note goes with it, now that it does go.
+        if let Some(field) = self
+            .sheet_draft
+            .as_ref()
+            .filter(|d| d.id == id)
+            .map(|d| d.agent_note.clone())
+            .filter(|field| field.read(cx).text() == extra_note)
+        {
+            field.update(cx, |field, cx| field.set_text("", cx));
+        }
         if self.sheet_draft.as_ref().is_some_and(|d| d.id == id) {
             self.flush_sheet_edit(false, cx);
         }
@@ -3059,6 +3084,9 @@ impl ReviewView {
         let placeholder = self.i18n.t(keys::v3_review::NOTE_FOR_AGENT).to_owned();
         let field_id = ElementId::Name(format!("{}-agent-note-{cid}", self.id).into());
         let field = cx.new(|cx| TextArea::new(field_id, window, cx).placeholder(placeholder));
+        if let Some((_, note)) = self.unsent_note.as_ref().filter(|(id, _)| id == comment_id) {
+            field.update(cx, |field, cx| field.set_text(note.clone(), cx));
+        }
         let sub_cid = cid.clone();
         let sub = cx.subscribe_in(
             &field,
@@ -3073,6 +3101,7 @@ impl ReviewView {
                         f.over_row = false;
                         f.over_box = false;
                     }
+                    this.unsent_note = None;
                     cx.notify();
                 }
                 _ => {}

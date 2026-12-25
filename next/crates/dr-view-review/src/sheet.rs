@@ -1475,7 +1475,6 @@ impl ReviewView {
                         .icon(Icon::Shikigami)
                         .on_click(move |_, _, cx| {
                             let extra = note_send.read(cx).text();
-                            note_send.update(cx, |f, cx| f.set_text("", cx));
                             e_hand.update(cx, |this, cx| this.hand_to_agent(&cid_hand, extra, cx));
                         }),
                     ),
