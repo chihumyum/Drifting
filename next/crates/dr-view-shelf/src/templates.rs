@@ -879,7 +879,7 @@ impl NewProjectModal {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = Theme::of(window, cx);
-        let p = theme.palette;
+        let (p, s) = (theme.palette, theme.scale);
         let entity = cx.entity();
         let picked = self.selected == pick;
         let selector = id.clone();
@@ -925,7 +925,7 @@ impl NewProjectModal {
             .child(
                 div()
                     .font_role(Role::Structure)
-                    .type_px(17.0, 25.0)
+                    .type_px(s.emphasis, s.line_body)
                     .text_color(p.ink(1).solid())
                     .child(name),
             )
@@ -933,7 +933,7 @@ impl NewProjectModal {
                 el.child(
                     div()
                         .font_role(Role::Ui)
-                        .type_px(14.0, 20.0)
+                        .type_px(s.caption, s.line_caption)
                         .text_color(p.muted().solid())
                         .child(dr_ui::text::wrapped(description.to_owned())),
                 )
@@ -1470,7 +1470,8 @@ fn structure_rows(val: &ProjectTemplateValue, theme: &Theme, cx: &App) -> Vec<An
     let (p, s) = (theme.palette, theme.scale);
     outline(val)
         .into_iter()
-        .map(|(depth, entry, tpl)| {
+        .enumerate()
+        .map(|(i, (depth, entry, tpl))| {
             let mark = entry
                 .mark
                 .as_deref()
@@ -1492,8 +1493,13 @@ fn structure_rows(val: &ProjectTemplateValue, theme: &Theme, cx: &App) -> Vec<An
                 .filter(|_| level)
                 .map(|display| display_name(display, cx));
             div()
+                .ml(px(depth as f32 * 18.0))
                 .min_h(px(42.0))
-                .pl(px(depth as f32 * 18.0))
+                // Between two rows, from where the lower one begins.
+                .when(i > 0, |el| {
+                    el.border_t(px(surface::HAIRLINE))
+                        .border_color(p.ink(1).alpha(0.08))
+                })
                 .flex()
                 .flex_row()
                 .items_center()
@@ -1501,7 +1507,6 @@ fn structure_rows(val: &ProjectTemplateValue, theme: &Theme, cx: &App) -> Vec<An
                 .child(div().flex_none().child(mark))
                 .child(
                     div()
-                        .flex_1()
                         .min_w_0()
                         .truncate()
                         .font_role(Role::Ui)

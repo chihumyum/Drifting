@@ -612,7 +612,7 @@ impl RenderOnce for WritingWeeks {
                     div()
                         .font_role(Role::Structure)
                         .weight(weight::MEDIUM)
-                        .type_px(18.0, 24.0)
+                        .type_px(s.heading, s.line_body)
                         .text_color(p.ink(1).solid())
                         .whitespace_nowrap()
                         .child(value),

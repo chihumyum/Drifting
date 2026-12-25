@@ -259,7 +259,7 @@ fn head(shelf: &mut Shelf, window: &mut Window, cx: &mut Context<Shelf>) -> AnyE
                     div()
                         .truncate()
                         .font_role(Role::Structure)
-                        .type_px(26.0, 34.0)
+                        .type_px(s.title + 6.0, s.line_title + 6.0)
                         .text_color(p.ink(1).solid())
                         .child(t(cx, keys::all_projects::TITLE)),
                 )
@@ -454,7 +454,7 @@ fn cover(
                 .truncate()
                 .font_role(Role::Structure)
                 .weight(weight::MEDIUM)
-                .type_px(16.0, 22.0)
+                .type_px(s.body, s.line_body)
                 .text_color(p.ink(1).solid())
                 .child(name),
         )
@@ -485,10 +485,11 @@ fn cover(
 }
 
 /// The latest weeks of every book together and the year's readings, on a
-/// slip; nothing while no project has 成书.
+/// slip; nothing before the first words, or while no project has 成书.
 fn heat(shelf: &Shelf, window: &mut Window, cx: &mut Context<Shelf>) -> Option<AnyElement> {
     let (art, data) = (shelf.art.as_ref()?, shelf.data.as_ref()?);
-    if !data.books.is_empty() && !data.books.iter().any(|b| b.has_book) {
+    let written = art.year.total.iter().any(|words| *words > 0);
+    if !written || !data.books.iter().any(|b| b.has_book) {
         return None;
     }
     let p = Theme::of(window, cx).palette;
@@ -652,7 +653,7 @@ fn row(
             .flex_none()
             .font_role(Role::Ui)
             .tabular_nums()
-            .type_px(15.0, 22.0)
+            .type_px(s.secondary, s.line_body)
             .text_color(p.ink(3).solid())
             .child(value)
     }))
@@ -929,7 +930,7 @@ fn book_card(
                     .flex_none()
                     .min_w(px(58.0))
                     .font_role(Role::Ui)
-                    .type_px(14.0, 24.0)
+                    .type_px(s.caption, s.line_body)
                     .text_color(p.muted().solid())
                     .child(key),
             )
@@ -974,7 +975,7 @@ fn book_card(
         .role(gpui::Role::Button)
         .aria_label(label.clone())
         .font_role(Role::Ui)
-        .type_px(15.0, 22.0)
+        .type_px(s.secondary, s.line_body)
         .text_color(p.ink(2).solid())
         .on_click(move |_, window, cx| {
             entity.update(cx, |shelf, cx| {
@@ -1041,7 +1042,7 @@ fn book_card(
                                 .truncate()
                                 .font_role(Role::Structure)
                                 .weight(weight::MEDIUM)
-                                .type_px(20.0, 28.0)
+                                .type_px(s.title, s.line_title)
                                 .text_color(p.ink(1).solid())
                                 .child(name_of(&book.name, cx)),
                         )
@@ -1049,7 +1050,7 @@ fn book_card(
                             div()
                                 .flex_none()
                                 .font_role(Role::Ui)
-                                .type_px(14.0, 20.0)
+                                .type_px(s.caption, s.line_caption)
                                 .text_color(p.muted().solid())
                                 .child(when)
                         })),
@@ -1061,7 +1062,7 @@ fn book_card(
                             .mt(px(6.0))
                             .mb(px(4.0))
                             .font_role(Role::Structure)
-                            .type_px(16.0, 26.0)
+                            .type_px(s.body, s.line_body + 2.0)
                             .text_color(p.ink(2).solid())
                             .child(dr_ui::text::wrapped(book.summary.clone())),
                     )
@@ -1185,7 +1186,7 @@ fn import_card(window: &mut Window, cx: &mut Context<Shelf>) -> AnyElement {
                 .pt(px(14.0))
                 .pb(px(4.0))
                 .font_role(Role::Structure)
-                .type_px(15.0, 22.0)
+                .type_px(s.secondary, s.line_body)
                 .text_color(p.ink(3).solid())
                 .child(t(cx, keys::user_menu::IMPORT)),
         )
@@ -1212,7 +1213,7 @@ fn question(
     cx: &mut Context<Shelf>,
 ) -> AnyElement {
     let theme = Theme::of(window, cx);
-    let p = theme.palette;
+    let (p, s) = (theme.palette, theme.scale);
     let busy = shelf.is_busy();
     let entity = cx.entity();
     let look = Pill {
@@ -1264,7 +1265,7 @@ fn question(
                 .mb(px(8.0))
                 .font_role(Role::Structure)
                 .weight(weight::MEDIUM)
-                .type_px(19.0, 27.0)
+                .type_px(s.title, s.line_title)
                 .text_color(p.ink(1).solid())
                 .child(dr_ui::text::wrapped(ask.title.to_string())),
         )
@@ -1272,7 +1273,7 @@ fn question(
             div()
                 .mb(px(6.0))
                 .font_role(Role::Ui)
-                .type_px(16.0, 25.0)
+                .type_px(s.body, s.line_body)
                 .text_color(p.ink(2).solid())
                 .child(dr_ui::text::wrapped(line.to_string()))
         }))
@@ -1478,13 +1479,14 @@ pub(crate) fn body(id: &'static str, cx: &App) -> gpui::Stateful<Div> {
 
 /// The words over a group of a page.
 pub(crate) fn heading(text: SharedString, first: bool, window: &Window, cx: &App) -> Div {
-    let p = Theme::of(window, cx).palette;
+    let theme = Theme::of(window, cx);
+    let (p, s) = (theme.palette, theme.scale);
     div()
         .mx(px(2.0))
         .mt(px(if first { 4.0 } else { 20.0 }))
         .mb(px(8.0))
         .font_role(Role::Structure)
-        .type_px(15.0, 22.0)
+        .type_px(s.secondary, s.line_body)
         .text_color(p.ink(3).solid())
         .child(text)
 }
@@ -1496,7 +1498,8 @@ fn edit_page(
     window: &mut Window,
     cx: &mut Context<Shelf>,
 ) -> AnyElement {
-    let p = Theme::of(window, cx).palette;
+    let theme = Theme::of(window, cx);
+    let (p, s) = (theme.palette, theme.scale);
     let busy = shelf.is_busy();
     let entity = cx.entity();
     let save = pill(
@@ -1535,7 +1538,7 @@ fn edit_page(
                     div()
                         .mx(px(2.0))
                         .font_role(Role::Ui)
-                        .type_px(14.0, 20.0)
+                        .type_px(s.caption, s.line_caption)
                         .text_color(p.ink(3).solid())
                         .child(label),
                 )
@@ -1550,7 +1553,7 @@ fn edit_page(
 /// or delete now.
 fn deleted_page(shelf: &Shelf, window: &mut Window, cx: &mut Context<Shelf>) -> AnyElement {
     let theme = Theme::of(window, cx);
-    let p = theme.palette;
+    let (p, s) = (theme.palette, theme.scale);
     let trashed = shelf
         .data
         .as_ref()
@@ -1646,7 +1649,7 @@ fn deleted_page(shelf: &Shelf, window: &mut Window, cx: &mut Context<Shelf>) -> 
                                 .truncate()
                                 .font_role(Role::Structure)
                                 .weight(weight::MEDIUM)
-                                .type_px(19.0, 26.0)
+                                .type_px(s.heading, s.line_title)
                                 .text_color(p.ink(1).solid())
                                 .child(name_of(&book.name, cx)),
                         )
@@ -1655,7 +1658,7 @@ fn deleted_page(shelf: &Shelf, window: &mut Window, cx: &mut Context<Shelf>) -> 
                                 .mt(px(2.0))
                                 .font_role(Role::Ui)
                                 .tabular_nums()
-                                .type_px(14.0, 20.0)
+                                .type_px(s.caption, s.line_caption)
                                 .text_color(p.ink(3).solid())
                                 .child(left),
                         )
@@ -1680,7 +1683,7 @@ fn deleted_page(shelf: &Shelf, window: &mut Window, cx: &mut Context<Shelf>) -> 
                 .mt(px(4.0))
                 .mb(px(12.0))
                 .font_role(Role::Ui)
-                .type_px(15.0, 23.0)
+                .type_px(s.secondary, s.line_body)
                 .text_color(p.ink(3).solid())
                 .child(lead),
         )
@@ -1709,10 +1712,11 @@ fn templates_page(shelf: &Shelf, window: &mut Window, cx: &mut Context<Shelf>) -
         .unwrap_or_default();
     let mut rows = Vec::with_capacity(templates.len());
     for template in templates {
+        // Kept in seconds.
         let when = template
             .updated_at
             .or(template.created_at)
-            .map(|at| format::ago(at, now, cx));
+            .map(|at| format::ago(at.saturating_mul(1000), now, cx));
         let name: SharedString = template.name.clone().into();
         let line = row(
             format!("shelf-template-{}", template.id),

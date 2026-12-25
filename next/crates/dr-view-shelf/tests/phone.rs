@@ -245,6 +245,26 @@ fn a_held_cover_opens_its_card_and_lifting_leaves_it_open(cx: &mut TestAppContex
     assert!(view.read_with(cx, |ws, _| ws.shelf_open));
 }
 
+/// The writing map comes with the first words written.
+#[gpui::test]
+fn the_writing_map_comes_with_the_first_words(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = library();
+    let (_view, shelf, cx) = open(cx, lib.clone());
+    wait(cx, "the covers' pictures", |cx| {
+        shelf.read_with(cx, |s, _| s.art.is_some())
+    });
+    pump(cx);
+    assert!(seen(cx, "shelf-heat").is_none());
+    let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+    call(
+        &lib,
+        "writing_day.record",
+        json!({ "book": book, "device": "synthetic", "day": today, "words": 420 }),
+    );
+    shelf.update(cx, |s, cx| s.reload(cx));
+    wait(cx, "the writing map", |cx| seen(cx, "shelf-heat").is_some());
+}
+
 /// The card shows how far a project is only when it has a goal.
 #[gpui::test]
 fn the_progress_shows_with_a_goal(cx: &mut TestAppContext) {
