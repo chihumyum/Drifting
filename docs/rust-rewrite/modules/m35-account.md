@@ -149,7 +149,26 @@
 
 **注销了又活过来的账号**（服务端恢复了备份之类）能登录时，给它一个新目录（`libraries/account-<hex>-2`），不会和已经变成本机书库的旧目录指到一处。
 
-测试在 `dr-account/src/deletion.rs`：真书库、本机假服务。验证码错、过期、猜满五次；回答丢了；服务端没有这条路；会话过期不当注销；登记表写不进去再来；停在清会话之前；连着注销两次；登出过的账号在别处注销，换个人登录，它的书库原样不动；注销时别的请求撞上 401。
+**接管以后要收拾的。** `libraries.json` 的 `settling` 里记着的两件事，由 `next/crates/dr-app/src/take_over.rs` 在后台做，条件是打开着的正是本机书库、同步已经放手（`reconcile` 配成没登录之后才开始）：
+
+1. **忘掉云端**（`dr_sync::forget_account`）：清掉这个书库里同步记下的一切（流、游标、对过的账、放一边的记录、失败次数）。这些只对原来那个账号的云端有意义，留着会让以后的同步以为早就传过。
+2. **把原来本机书库的书搬进来**（`dr_export::book_file::copy_book`，和导出再导入同一套代码，不经过文件，没有 1 GiB 上限）：书架上和最近删除里的每一本，连对话、历史和素材；作者的项目模板、模块、技能也带过来。每本书都换新 id，两个书库里有同一本书（同一个 id）也不会撞上。作者没动过的内置示例书不搬；以前格式的书和编辑模板用的工作区不搬，它们本来就不在书架上。
+
+搬一本书之前先记下「正在搬哪本、搬成哪个 id」，搬完再记「搬好了」。停在任何地方，下次启动先看那个 id：书完整就算搬好，不完整就把已经写进来的清掉，换个新 id 重来（`book_file::settle_copy`；书目那篇文档最后写，写齐了才算完整）。**原来的书库只读不改，目录一直留着。** 哪本搬不动，别的照搬，这一本留在账上、下次启动再试，并在铃铛里说原来的书库在哪儿（电脑上可以打开那个文件夹）。换库、退出时搬完手上这一本就停。
+
+登进别的账号以后打开着的不是本机书库，就不动；回到本机书库再接着做。
+
+**界面。** `dr-view-account/src/deletion.rs`。
+
+- 电脑上在「设置 → 账号」最下面，手机上在账号页最后一行：「注销账号…」，普通颜色。只有账号连着的时候才有；没登录、离线、要重新登录时没有。
+- 点开先说清楚：删什么、不能恢复、服务器备份最多再留 40 天、这台设备上的项目留在本机；有没传上去的改动就说一句它们也留在本机（不必先传完）；云端可能还有没下载到这台设备的内容（第一次同步没完、同步停着或连不上）也说一句，那些注销后就没有了。然后「发送验证码」→ 填 6 位 →「注销账号」→「账号已注销」。电脑上是一个对话框，手机上是一页。
+- 按下「注销账号」以后不能取消；窗口关了，回答来了照样接管。电脑上打开着时键盘归它，Esc 就是取消（注销完是关闭）。
+- 服务端没有这条路、发不出信、正忙：「暂时不能注销，请稍后再试。」
+- 在别的设备上注销的：铃铛里一条「账号已注销。这台设备上的项目都还在，只存在本机。」看过或移除之前，每次启动都再说一遍。
+
+**测试。** `dr-app/src/take_over/tests.rs` 用磁盘上的真书库（合成的书）：反复杀掉正在搬书的进程，直到搬完，每本书正好一份、账号的书每次都打得开；停在一本书的头一个字节之前、中间、最后一个字节之后；一本坏书不挡别的；原来的书库打不开；中途登进别的账号；连着注销两次，三个书库的书到一处；整个 App 跑着时账号在别处注销、马上又换库。`dr-sync/tests/forget_account.rs`、`dr-export/tests/copy_book.rs`、`dr-view-account/src/deletion/tests.rs`（电脑和手机各走一遍）。
+
+`dr-account` 的测试在 `dr-account/src/deletion.rs`：真书库、本机假服务。验证码错、过期、猜满五次；回答丢了；服务端没有这条路；会话过期不当注销；登记表写不进去再来；停在清会话之前；连着注销两次；登出过的账号在别处注销，换个人登录，它的书库原样不动；注销时别的请求撞上 401。
 
 ## 定下的事
 
@@ -219,7 +238,7 @@ dr_view_account::apply_account_state(state, cx);
 ## 代码位置
 
 - `next/crates/dr-account/src/`：`endpoint.rs`（服务源配置）、`profile.rs`（资料、头像裁切、密码规则）、`session.rs`（令牌存储、并发代数、脱敏资料缓存）、`oauth.rs`（PKCE S256 与深链解析）、`library_registry.rs`（多账号书库目录与隔离）、`client.rs`（HTTP 客户端与 `AccountService`）、`fake_server.rs`（本机回环假服务）、`lib.rs`（集成测试）。
-- `next/crates/dr-view-account/src/`：`lib.rs`（全局服务、`WelcomeStep`、深链与实时换库）、`dialog.rs`（`AuthDialog` 四种认证流）、`consent.rs`（同意条款那一行和它的悬停卡）、`settings_view.rs`（`AccountSettingsView` 资料、头像与改密）。
+- `next/crates/dr-view-account/src/`：`deletion.rs`（注销的对话框、铃铛那一条、会话被拒之后怎么办）、`lib.rs`（全局服务、`WelcomeStep`、深链与实时换库）、`dialog.rs`（`AuthDialog` 四种认证流）、`consent.rs`（同意条款那一行和它的悬停卡）、`settings_view.rs`（`AccountSettingsView` 资料、头像与改密）。
 - `next/crates/dr-shell/src/settings/registry.rs`：`terms_url()`、`privacy_url()`（构建时的条款链接）。
 - `next/crates/dr-platform/src/deep_link.rs`：`auth/` 深链同时接受构建 scheme 与 `drifting://`。
 - `next/app/drifting/src/`：`library.rs`（`open_active` 按 `libraries.json` 打开当前书库）、`main.rs`（接入 `dr_view_account::init`）。

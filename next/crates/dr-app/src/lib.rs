@@ -13,6 +13,7 @@ pub mod library;
 mod markdown_folder;
 pub mod probe;
 pub mod sync;
+mod take_over;
 
 use std::path::Path;
 use std::thread::JoinHandle;

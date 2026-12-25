@@ -253,7 +253,7 @@ impl LibraryRegistry {
     /// Absolute path of the currently active library directory.
     #[must_use]
     pub fn active_library_dir(&self, data_dir: &Path) -> PathBuf {
-        resolve_entry_dir(data_dir, &self.active_entry().path)
+        library_dir(data_dir, &self.active_entry().path)
     }
 
     /// Absolute path of the local library directory.
@@ -265,7 +265,7 @@ impl LibraryRegistry {
             .find(|e| matches!(e.owner, LibraryOwner::Local))
             .map(|e| e.path.as_str())
             .unwrap_or(DEFAULT_LOCAL_REL_PATH);
-        resolve_entry_dir(data_dir, rel)
+        library_dir(data_dir, rel)
     }
 
     /// Whether the currently active entry is the local library.
@@ -359,7 +359,7 @@ impl LibraryRegistry {
         (2..)
             .map(|n| format!("{first}-{n}"))
             .find(|path| {
-                !resolve_entry_dir(data_dir, path).exists()
+                !library_dir(data_dir, path).exists()
                     && !self.entries.iter().any(|e| &e.path == path)
             })
             .expect("a free name")
@@ -426,7 +426,7 @@ impl LibraryRegistry {
         {
             return Err("library directory is already registered".into());
         }
-        let dir = resolve_entry_dir(data_dir, rel_path);
+        let dir = library_dir(data_dir, rel_path);
         if !dir.is_dir() {
             return Err(format!("{} is not a library directory", dir.display()));
         }
@@ -487,7 +487,9 @@ impl LibraryRegistry {
     }
 }
 
-fn resolve_entry_dir(data_dir: &Path, rel: &str) -> PathBuf {
+/// The directory of the library at `rel`, an entry's or a [`MoveIn`]'s path.
+#[must_use]
+pub fn library_dir(data_dir: &Path, rel: &str) -> PathBuf {
     let mut out = data_dir.to_path_buf();
     for part in rel.split('/').filter(|p| !p.is_empty() && *p != ".") {
         out.push(part);

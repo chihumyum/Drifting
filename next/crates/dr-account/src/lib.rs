@@ -24,7 +24,7 @@ pub use endpoint::{HostedConfig, HostedOrigin};
 pub use library_registry::{
     DEFAULT_LOCAL_ID, DEFAULT_LOCAL_REL_PATH, LIBRARIES_FILE, LibraryEntry, LibraryOwner,
     LibraryRegistry, MoveIn, Moving, Settling, account_library_id, account_library_rel_path,
-    registry_lock,
+    library_dir, registry_lock,
 };
 pub use notices::{AccountNotice, AccountNotices, NoticeText, NoticesEndpoint};
 pub use oauth::{
