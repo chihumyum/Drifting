@@ -496,3 +496,20 @@ fn a_lifted_finger_hovers_on_nothing(cx: &mut TestAppContext) {
     let at = cx.update(|window, _| window.mouse_position());
     assert!(at.x < px(0.0) && at.y < px(0.0), "{at:?}");
 }
+
+#[gpui::test]
+fn a_tap_on_the_foot_row_counts_while_the_page_still_coasts(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    let chapter = chapters(&view, cx).remove(0);
+    show(&view, cx, &chapter);
+    // Off the row the finger only stops the coasting.
+    swipe(cx, (200.0, 600.0), (0.0, -200.0));
+    tap(cx, point(px(200.0), px(300.0)));
+    assert_eq!(stand(&view, cx), Stand::Paper);
+
+    swipe(cx, (200.0, 600.0), (0.0, -200.0));
+    let more = bounds(cx, "phone-more").center();
+    tap(cx, more);
+    assert!(seen(cx, "phone-page-card-card").is_some(), "⋯ opened");
+}

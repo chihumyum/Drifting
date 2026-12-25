@@ -20,8 +20,8 @@ use std::rc::Rc;
 use gpui::{
     AnyElement, App, Bounds, DispatchPhase, ElementId, Global, HitboxBehavior, InteractiveElement,
     IntoElement, LongPressEvent, MouseButton, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels,
-    PlatformInput, ScrollDelta, ScrollEvent, StatefulInteractiveElement as _, Styled, TouchEvent,
-    TouchId, TouchPhase, Window, canvas, div, px,
+    PlatformInput, ScrollDelta, ScrollEvent, ScrollSource, StatefulInteractiveElement as _, Styled,
+    TouchEvent, TouchId, TouchPhase, Window, canvas, div, px,
 };
 
 use crate::{
@@ -40,6 +40,8 @@ pub const SHEET_INSET: f32 = 8.0;
 pub const SHEET_RADIUS: f32 = 18.0;
 /// The room kept between a card and the window's top.
 const SHEET_TOP: f32 = 64.0;
+/// How far a finger may stray and still have tapped.
+const TAP_SLOP: f32 = 10.0;
 
 /// Draws the app for a phone (or stops): the whole window at a finger's
 /// sizes. A setting of the author's does not turn it off.
@@ -152,7 +154,57 @@ pub fn stop_coasting(window: &mut Window, cx: &mut App) {
     });
 }
 
-/// Laid once in the window's root on a phone: a lifted finger is nowhere.
+/// Where a touch that caught a coasting scroll came down on something
+/// [`fixed`], and how far it has moved since.
+#[derive(Clone, Default)]
+struct Caught(Rc<Cell<Option<(gpui::Point<Pixels>, Pixels)>>>);
+
+impl Global for Caught {}
+
+/// Laid in what does not move with the page (`relative`): the foot row, a
+/// page's head. While a flick still coasts GPUI takes the next touch,
+/// wherever it lands, for the finger that stops it, and not for a tap; one
+/// that lands here is a tap all the same ([`lifts`] sends it on).
+pub fn fixed() -> impl IntoElement {
+    canvas(
+        |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+        |_, hitbox, window, cx| {
+            if !is_phone(cx) {
+                return;
+            }
+            let caught = cx.default_global::<Caught>().0.clone();
+            window.on_mouse_event(move |e: &ScrollEvent, phase, window, _| {
+                // The catching touch starts its pan at once, unmoved.
+                if phase == DispatchPhase::Capture
+                    && e.touch_phase == TouchPhase::Started
+                    && e.source == ScrollSource::Touch
+                    && pan_delta(e) == gpui::Point::default()
+                    && hitbox.should_handle_scroll(window)
+                {
+                    caught.set(Some((e.position, px(0.0))));
+                }
+            });
+        },
+    )
+    .absolute()
+    .inset_0()
+}
+
+/// A finger that comes down and goes up again at `at`.
+fn tap(at: gpui::Point<Pixels>, window: &mut Window, cx: &mut App) {
+    for phase in [TouchPhase::Started, TouchPhase::Ended] {
+        let touch = TouchEvent {
+            id: TouchId(u64::MAX),
+            phase,
+            position: at,
+            ..Default::default()
+        };
+        window.dispatch_event(PlatformInput::Touch(touch), cx);
+    }
+}
+
+/// Laid once in the window's root on a phone: a lifted finger is nowhere,
+/// and a tap on something [`fixed`] is one.
 /// GPUI leaves its pointer where the last tap was, and what comes to lie
 /// there (a row of the card that tap opened) would look hovered.
 pub fn lifts() -> impl IntoElement {
@@ -162,6 +214,26 @@ pub fn lifts() -> impl IntoElement {
             if !is_phone(cx) {
                 return;
             }
+            let caught = cx.default_global::<Caught>().0.clone();
+            window.on_mouse_event(move |e: &ScrollEvent, phase, window, cx| {
+                if phase != DispatchPhase::Capture {
+                    return;
+                }
+                let Some((at, moved)) = caught.get() else {
+                    return;
+                };
+                let d = pan_delta(e);
+                let moved = moved + d.x.abs() + d.y.abs();
+                match e.touch_phase {
+                    _ if moved > px(TAP_SLOP) => caught.set(None),
+                    TouchPhase::Ended => {
+                        caught.set(None);
+                        window.defer(cx, move |window, cx| tap(at, window, cx));
+                    }
+                    TouchPhase::Started | TouchPhase::Cancelled => caught.set(None),
+                    _ => caught.set(Some((at, moved))),
+                }
+            });
             window.on_mouse_event(|_: &MouseUpEvent, phase, window, cx| {
                 if phase == DispatchPhase::Capture && window.last_input_was_touch() {
                     window.defer(cx, |window, cx| {

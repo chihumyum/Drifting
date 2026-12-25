@@ -135,7 +135,8 @@ pub(super) fn row(
                         .child(papers)
                         .children(timeline)
                         .child(right),
-                ),
+                )
+                .child(touch::fixed()),
         )
         .into_any_element()
 }
