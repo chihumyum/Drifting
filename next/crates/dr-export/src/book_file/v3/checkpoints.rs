@@ -35,7 +35,7 @@ fn document<'a>(
         let (_, bytes) = read
             .docs
             .iter()
-            .find(|(entry, _)| entry.id == id)
+            .find(|(doc, _)| *doc == id)
             .ok_or_else(|| damaged(format!("checkpoint document is missing: {id}")))?;
         let doc = if let Some(rw) = rewrite {
             rw.doc(id, bytes)?
@@ -78,7 +78,7 @@ pub(super) fn prepare(
             let point: api::Point = serde_json::from_value(payload.clone()).map_err(damaged)?;
             if point.format != 1
                 || point.id != *key
-                || point.book != read.manifest.book
+                || point.book != read.book
                 || api::checkpoint_manifest_checksum(&point).map_err(damaged)? != point.checksum
             {
                 return Err(damaged(

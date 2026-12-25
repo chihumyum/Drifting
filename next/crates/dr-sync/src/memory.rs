@@ -9,7 +9,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use dr_store::Library;
+use dr_store::{Library, ServiceInventory};
 
 use crate::protocol::{Channel, SyncError};
 
@@ -27,6 +27,29 @@ const FOLD: &str = "fold/";
 /// An upload that will never be taken as it is, with what it was:
 /// `refused/doc/<id>`, `refused/asset/<id>/<variant>`.
 const REFUSED: &str = "refused/";
+
+/// Forgets the account a library synced with, all of it: what the service had, the
+/// records set aside, and the stream. The documents and files stay as they are. A
+/// library whose account was deleted has nobody to sync with, and whatever account it
+/// may sync with one day starts from nothing.
+///
+/// Stopped halfway, or run twice, it ends the same. No engine may be at work on
+/// `library`.
+pub fn forget_account(library: &Library) -> Result<(), SyncError> {
+    library.adopt_inventory(&ServiceInventory::default())?;
+    let aside = library.quarantined()?;
+    let entries = library.local_entries(SYNC_STATE_SCOPE, None)?;
+    library.local_write(|tx| {
+        for record in &aside {
+            tx.release_quarantined(&record.object_id)?;
+        }
+        for entry in &entries {
+            tx.remove_state(SYNC_STATE_SCOPE, &entry.key)?;
+        }
+        Ok(())
+    })?;
+    Ok(())
+}
 
 /// The engine's memory as loaded from, and written through to, the library.
 #[derive(Clone, Debug, Default)]

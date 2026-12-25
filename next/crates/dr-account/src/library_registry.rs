@@ -14,8 +14,18 @@
 //! writes a separate directory and, when it is complete, the account's entry is
 //! pointed at it ([`LibraryRegistry::adopt_for_account`]). The entry keeps its id;
 //! the previous (empty) directory stays on disk.
+//!
+//! When the account whose library is open was deleted
+//! ([`LibraryRegistry::close_account`]), that library becomes the local library
+//! where it is: the local entry takes the account
+//! library's path, in one write of this file, so there is no moment at which the
+//! books are nobody's. What is left to do afterwards (clear what the library
+//! remembers of the service, bring in the books of the local library there was
+//! before) is [`Settling`], kept here until it is done; the directories stay on
+//! disk.
 
 use std::fs;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -52,6 +62,58 @@ pub struct LibraryRegistry {
     pub version: u32,
     pub active_id: String,
     pub entries: Vec<LibraryEntry>,
+    /// What the deletion of an account left to do ([`Self::close_account`]).
+    #[serde(default, skip_serializing_if = "Settling::is_done")]
+    pub settling: Settling,
+    /// Library ids of accounts that were deleted ([`account_library_id`]). A
+    /// session of one that is still stored is over.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub closed_accounts: Vec<String>,
+    /// The author has yet to read that an account was deleted on another
+    /// device.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub tell_closed: bool,
+}
+
+/// What is left to do in the local library after an account was deleted.
+/// Paths are entries' paths.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Settling {
+    /// Libraries that still remember the deleted account's service.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub forget: Vec<String>,
+    /// Libraries whose books are to come into the local library.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub move_in: Vec<MoveIn>,
+}
+
+impl Settling {
+    #[must_use]
+    pub fn is_done(&self) -> bool {
+        self.forget.is_empty() && self.move_in.is_empty()
+    }
+}
+
+/// A library whose books are coming into the local library, and how far that is.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct MoveIn {
+    pub path: String,
+    /// The books of it that are in.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub done: Vec<String>,
+    /// The book being brought in, written before its first byte is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub doing: Option<Moving>,
+}
+
+/// One book on its way: its id there, and the id it gets here.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Moving {
+    pub book: String,
+    pub into: String,
 }
 
 static REGISTRY_LOCK: Mutex<()> = Mutex::new(());
@@ -114,7 +176,23 @@ impl LibraryRegistry {
                 owner: LibraryOwner::Local,
                 created_at: now_ms(),
             }],
+            settling: Settling::default(),
+            closed_accounts: Vec::new(),
+            tell_closed: false,
         }
+    }
+
+    /// One read-modify-write of `<data>/libraries.json` under [`registry_lock`].
+    /// Nothing is written when `change` leaves it as it is.
+    pub fn update<R>(data_dir: &Path, change: impl FnOnce(&mut Self) -> R) -> Result<R, String> {
+        let _held = registry_lock();
+        let mut registry = Self::load_or_init(data_dir)?;
+        let before = registry.clone();
+        let result = change(&mut registry);
+        if registry != before {
+            registry.save(data_dir)?;
+        }
+        Ok(result)
     }
 
     fn ensure_local_entry(&mut self) {
@@ -143,14 +221,17 @@ impl LibraryRegistry {
         }
     }
 
-    /// Persist `<data>/libraries.json` atomically.
+    /// Persist `<data>/libraries.json` atomically: the new file is on disk
+    /// before it takes the old one's name.
     pub fn save(&self, data_dir: &Path) -> Result<(), String> {
         fs::create_dir_all(data_dir).map_err(|e| format!("create {}: {e}", data_dir.display()))?;
         let file_path = data_dir.join(LIBRARIES_FILE);
         let tmp_path = data_dir.join(format!("{LIBRARIES_FILE}.tmp"));
         let json =
             serde_json::to_string_pretty(self).map_err(|e| format!("serialize registry: {e}"))?;
-        fs::write(&tmp_path, json).map_err(|e| format!("write {}: {e}", tmp_path.display()))?;
+        fs::File::create(&tmp_path)
+            .and_then(|mut f| f.write_all(json.as_bytes()).and_then(|()| f.sync_all()))
+            .map_err(|e| format!("write {}: {e}", tmp_path.display()))?;
         fs::rename(&tmp_path, &file_path)
             .map_err(|e| format!("rename {}: {e}", file_path.display()))
     }
@@ -172,7 +253,7 @@ impl LibraryRegistry {
     /// Absolute path of the currently active library directory.
     #[must_use]
     pub fn active_library_dir(&self, data_dir: &Path) -> PathBuf {
-        resolve_entry_dir(data_dir, &self.active_entry().path)
+        library_dir(data_dir, &self.active_entry().path)
     }
 
     /// Absolute path of the local library directory.
@@ -184,7 +265,7 @@ impl LibraryRegistry {
             .find(|e| matches!(e.owner, LibraryOwner::Local))
             .map(|e| e.path.as_str())
             .unwrap_or(DEFAULT_LOCAL_REL_PATH);
-        resolve_entry_dir(data_dir, rel)
+        library_dir(data_dir, rel)
     }
 
     /// Whether the currently active entry is the local library.
@@ -212,6 +293,78 @@ impl LibraryRegistry {
         }
     }
 
+    /// Whether the account of `subject` was deleted ([`Self::close_account`]).
+    #[must_use]
+    pub fn is_closed(&self, subject: &str) -> bool {
+        self.closed_accounts.contains(&account_library_id(subject))
+    }
+
+    /// The account of `subject` is gone from the service: its library, the open one,
+    /// stays here as the local library.
+    ///
+    /// The local entry takes its path, and the library there was before is noted to be
+    /// moved in ([`Settling::move_in`]). One write of `<data>/libraries.json`: before it
+    /// everything is as it was, after it the books are in the local library. Calling it
+    /// again changes nothing.
+    ///
+    /// An account whose library is not the open one was signed out of here: it is only
+    /// remembered as deleted. Its library stays where it is and out of sight, as signing
+    /// out left it, because whoever uses the device now may be somebody else.
+    ///
+    /// `tell`: the author did not do this here and has to be told.
+    pub fn close_account(
+        &mut self,
+        data_dir: &Path,
+        subject: &str,
+        tell: bool,
+    ) -> Result<PathBuf, String> {
+        let subject = subject.trim();
+        if subject.is_empty() {
+            return Err("account subject cannot be empty".into());
+        }
+        self.ensure_local_entry();
+        let id = account_library_id(subject);
+        if self.active_id == id
+            && let Some(at) = self.entries.iter().position(|e| e.id == id)
+        {
+            let account = self.entries.remove(at);
+            let local = self
+                .entries
+                .iter_mut()
+                .find(|e| matches!(e.owner, LibraryOwner::Local))
+                .expect("LibraryRegistry always contains at least one local entry");
+            self.active_id = local.id.clone();
+            self.settling.forget.push(account.path.clone());
+            self.settling.move_in.push(MoveIn {
+                path: std::mem::replace(&mut local.path, account.path),
+                ..MoveIn::default()
+            });
+            self.tell_closed |= tell;
+        }
+        if !self.closed_accounts.contains(&id) {
+            self.closed_accounts.push(id);
+        }
+        self.save(data_dir)?;
+        Ok(self.active_library_dir(data_dir))
+    }
+
+    /// A directory for an account's library that is no library of anyone's yet:
+    /// an account that was deleted here and is there after all (its service was
+    /// put back) starts beside its old library, which is the local one now.
+    fn unused_account_path(&self, data_dir: &Path, subject: &str) -> String {
+        let first = account_library_rel_path(subject);
+        if !self.is_closed(subject) {
+            return first;
+        }
+        (2..)
+            .map(|n| format!("{first}-{n}"))
+            .find(|path| {
+                !library_dir(data_dir, path).exists()
+                    && !self.entries.iter().any(|e| &e.path == path)
+            })
+            .expect("a free name")
+    }
+
     /// Activate the isolated library for `subject`, creating its directory if needed,
     /// and persist `<data>/libraries.json`.
     pub fn activate_account(&mut self, data_dir: &Path, subject: &str) -> Result<PathBuf, String> {
@@ -220,8 +373,8 @@ impl LibraryRegistry {
             return Err("account subject cannot be empty".into());
         }
         let id = account_library_id(subject);
-        let rel_path = account_library_rel_path(subject);
         if !self.entries.iter().any(|e| e.id == id) {
+            let rel_path = self.unused_account_path(data_dir, subject);
             self.entries.push(LibraryEntry {
                 id: id.clone(),
                 path: rel_path,
@@ -231,6 +384,7 @@ impl LibraryRegistry {
                 created_at: now_ms(),
             });
         }
+        self.closed_accounts.retain(|closed| closed != &id);
         self.active_id = id;
         let dir = self.active_library_dir(data_dir);
         fs::create_dir_all(&dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
@@ -272,7 +426,7 @@ impl LibraryRegistry {
         {
             return Err("library directory is already registered".into());
         }
-        let dir = resolve_entry_dir(data_dir, rel_path);
+        let dir = library_dir(data_dir, rel_path);
         if !dir.is_dir() {
             return Err(format!("{} is not a library directory", dir.display()));
         }
@@ -306,7 +460,8 @@ impl LibraryRegistry {
 
     /// Resolve which library directory to open at application startup.
     ///
-    /// - If `has_session_token` is false, the user is signed out: switch back to the local library.
+    /// - If `has_session_token` is false, or it is a session of an account that was deleted
+    ///   ([`Self::is_closed`]), the user is signed out: switch back to the local library.
     /// - If `has_session_token` is true and `known_subject` is `Some(sub)`, ensure that account's
     ///   library is active.
     /// - If `has_session_token` is true and `known_subject` is `None`, preserve whatever entry is
@@ -318,7 +473,8 @@ impl LibraryRegistry {
     ) -> Result<(Self, PathBuf), String> {
         let _held = registry_lock();
         let mut reg = Self::load_or_init(data_dir)?;
-        let dir = if !has_session_token {
+        let closed = known_subject.is_some_and(|subject| reg.is_closed(subject));
+        let dir = if !has_session_token || closed {
             reg.activate_local(data_dir)?
         } else if let Some(subject) = known_subject.filter(|s| !s.trim().is_empty()) {
             reg.activate_account(data_dir, subject)?
@@ -331,7 +487,9 @@ impl LibraryRegistry {
     }
 }
 
-fn resolve_entry_dir(data_dir: &Path, rel: &str) -> PathBuf {
+/// The directory of the library at `rel`, an entry's or a [`MoveIn`]'s path.
+#[must_use]
+pub fn library_dir(data_dir: &Path, rel: &str) -> PathBuf {
     let mut out = data_dir.to_path_buf();
     for part in rel.split('/').filter(|p| !p.is_empty() && *p != ".") {
         out.push(part);

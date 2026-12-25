@@ -5,6 +5,7 @@
 //! network requests.
 
 pub mod client;
+pub mod deletion;
 pub mod endpoint;
 #[cfg(any(test, feature = "test-support"))]
 pub mod fake_server;
@@ -22,7 +23,8 @@ pub use client::{
 pub use endpoint::{HostedConfig, HostedOrigin};
 pub use library_registry::{
     DEFAULT_LOCAL_ID, DEFAULT_LOCAL_REL_PATH, LIBRARIES_FILE, LibraryEntry, LibraryOwner,
-    LibraryRegistry, account_library_id, account_library_rel_path, registry_lock,
+    LibraryRegistry, MoveIn, Moving, Settling, account_library_id, account_library_rel_path,
+    library_dir, registry_lock,
 };
 pub use notices::{AccountNotice, AccountNotices, NoticeText, NoticesEndpoint};
 pub use oauth::{

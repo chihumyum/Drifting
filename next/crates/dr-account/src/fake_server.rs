@@ -3,7 +3,7 @@
 //! Never connects to `api.drifting.cc` or any external host.
 
 use std::cmp::Ordering as CmpOrdering;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
+use crate::deletion::{DELETION_CODE_PATH, DELETION_PATH, DELETION_STATUS_PATH};
 use crate::endpoint::{HostedConfig, HostedOrigin};
 use crate::notices::{NOTICES_PATH, NOTICES_READ_PATH};
 use crate::oauth::pkce_s256_challenge;
@@ -33,6 +34,16 @@ struct PendingOAuthCode {
     name: String,
     code_challenge: String,
 }
+
+/// The code that deletes an account, and the guesses left at it.
+#[derive(Debug, Clone)]
+struct DeletionCode {
+    code: String,
+    guesses: u32,
+}
+
+/// The guesses a deletion code allows (the service's contract).
+const DELETION_GUESSES: u32 = 5;
 
 /// A notice the fake operator published (account notices v1).
 #[derive(Debug, Clone)]
@@ -68,6 +79,13 @@ struct ServerState {
     /// `GET /api/account/v1/notices` answers these bytes as they are.
     notices_body: Option<String>,
     notices_refresh: Option<Value>,
+    deletion_supported: bool,
+    /// Account id → the deletion code mailed last.
+    deletion_codes: HashMap<String, DeletionCode>,
+    /// The ids of the accounts deleted.
+    deleted_ids: HashSet<String>,
+    /// The answer to the next deletion never arrives; the account is gone.
+    lose_deletion_answer: bool,
     /// `"<METHOD> <path>"` → how many requests reached it.
     hits: HashMap<String, usize>,
     /// Path → the status and body every request to it answers
@@ -101,6 +119,7 @@ impl FakeAuthServer {
             google_enabled: true,
             preferences_supported: true,
             notices_supported: true,
+            deletion_supported: true,
             ..ServerState::default()
         }));
         let stop = Arc::new(AtomicBool::new(false));
@@ -203,6 +222,43 @@ impl FakeAuthServer {
             .expect("fake state")
             .sessions_by_token
             .remove(token.trim());
+    }
+
+    /// Whether the account deletion routes exist (`false`: they answer 404).
+    pub fn set_deletion_supported(&self, supported: bool) {
+        self.state.lock().expect("fake state").deletion_supported = supported;
+    }
+
+    /// The deletion code mailed last to `email`.
+    #[must_use]
+    pub fn last_deletion_code_for(&self, email: &str) -> Option<String> {
+        let guard = self.state.lock().expect("fake state");
+        let id = &guard
+            .accounts_by_email
+            .get(&email.trim().to_ascii_lowercase())?
+            .user
+            .id;
+        guard.deletion_codes.get(id).map(|c| c.code.clone())
+    }
+
+    /// Ten minutes pass for every deletion code mailed so far.
+    pub fn expire_deletion_codes(&self) {
+        self.state
+            .lock()
+            .expect("fake state")
+            .deletion_codes
+            .clear();
+    }
+
+    /// Deletes the account of `email` as another device of its author would.
+    pub fn delete_account(&self, email: &str) {
+        let mut guard = self.state.lock().expect("fake state");
+        remove_account(&mut guard, &email.trim().to_ascii_lowercase());
+    }
+
+    /// The next deletion happens, and its answer is lost on the way.
+    pub fn lose_deletion_answer(&self) {
+        self.state.lock().expect("fake state").lose_deletion_answer = true;
     }
 
     /// Configure whether `/api/account/v1/preferences` is enabled or returns `404 Not Found`.
@@ -432,6 +488,12 @@ fn handle_connection(
                 (status, extra_header, resp_body.to_string())
             }
         };
+    if path == DELETION_PATH
+        && status == 200
+        && std::mem::take(&mut state.lock().expect("fake state").lose_deletion_answer)
+    {
+        return Ok(());
+    }
     let status_text = match status {
         200 => "OK",
         400 => "Bad Request",
@@ -553,6 +615,75 @@ fn route_notices(
     }
 }
 
+/// Account deletion v1 (the service's `docs/account-deletion-v1.md`).
+fn route_deletion(
+    guard: &mut ServerState,
+    method: &str,
+    path: &str,
+    bearer: Option<&str>,
+    body: &Value,
+) -> (u16, Value) {
+    if !guard.deletion_supported || method != "POST" {
+        return (404, json!({ "code": "NOT_FOUND" }));
+    }
+    if path == DELETION_STATUS_PATH {
+        let Some(id) = body.get("userId").and_then(Value::as_str) else {
+            return (400, json!({ "code": "INVALID_DELETION_REQUEST" }));
+        };
+        return (200, json!({ "deleted": guard.deleted_ids.contains(id) }));
+    }
+    let Some((email, id)) = bearer
+        .and_then(|t| guard.sessions_by_token.get(t).cloned())
+        .and_then(|email| {
+            let id = guard.accounts_by_email.get(&email)?.user.id.clone();
+            Some((email, id))
+        })
+    else {
+        return (401, json!({ "code": "NEEDS_REAUTH" }));
+    };
+    if path == DELETION_CODE_PATH {
+        guard.next_id += 1;
+        let code = format!("{:06}", (guard.next_id * 7919) % 1_000_000);
+        guard.deletion_codes.insert(
+            id,
+            DeletionCode {
+                code,
+                guesses: DELETION_GUESSES,
+            },
+        );
+        return (200, json!({ "expiresIn": 600 }));
+    }
+    let Some(code) = body
+        .get("code")
+        .and_then(Value::as_str)
+        .filter(|c| c.len() == 6 && c.bytes().all(|b| b.is_ascii_digit()))
+    else {
+        return (400, json!({ "code": "INVALID_DELETION_REQUEST" }));
+    };
+    let Some(waiting) = guard.deletion_codes.get_mut(&id).filter(|c| c.guesses > 0) else {
+        return (400, json!({ "code": "CODE_EXPIRED" }));
+    };
+    if waiting.code != code {
+        waiting.guesses -= 1;
+        return (400, json!({ "code": "INVALID_CODE" }));
+    }
+    remove_account(guard, &email);
+    (200, json!({ "deleted": true }))
+}
+
+/// Everything the fake service holds of the account goes; its id is remembered.
+fn remove_account(guard: &mut ServerState, email: &str) {
+    if let Some(account) = guard.accounts_by_email.remove(email) {
+        guard.deletion_codes.remove(&account.user.id);
+        guard.deleted_ids.insert(account.user.id);
+    }
+    guard.sessions_by_token.retain(|_, owner| owner != email);
+    guard.otps_by_email.remove(email);
+    guard.preferences_by_email.remove(email);
+    guard.notice_read_through_by_email.remove(email);
+    guard.notices.retain(|n| n.to.as_deref() != Some(email));
+}
+
 fn route_request(
     state: &Arc<Mutex<ServerState>>,
     method: &str,
@@ -568,6 +699,11 @@ fn route_request(
 
     if path == NOTICES_PATH || path == NOTICES_READ_PATH {
         let (status, reply) = route_notices(&mut guard, method, path, bearer, body);
+        return (status, None, reply);
+    }
+
+    if path == DELETION_PATH || path == DELETION_CODE_PATH || path == DELETION_STATUS_PATH {
+        let (status, reply) = route_deletion(&mut guard, method, path, bearer, body);
         return (status, None, reply);
     }
 

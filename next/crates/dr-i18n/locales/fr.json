@@ -242,6 +242,18 @@
     "backToSignIn": "Retour à la connexion",
     "createAccount": "Créer un compte",
     "creating": "Création…",
+    "deletion": {
+      "done": "Compte supprimé. Tous les projets de cet appareil sont toujours là, sur cet appareil uniquement.",
+      "here": "Les projets de cet appareil restent ici.",
+      "incomplete": "Il peut rester dans le cloud du contenu qui n’a pas encore été téléchargé sur cet appareil. Il sera perdu.",
+      "leftBehind": "Certains projets déjà présents sur cet appareil n’ont pas pu être repris. Un nouvel essai aura lieu au prochain démarrage. Ils sont tous encore dans {{path}}",
+      "open": "Supprimer le compte…",
+      "pending": "{{count}} modifications manquent encore dans le cloud. Elles restent ici aussi.",
+      "title": "Supprimer le compte",
+      "unavailable": "Le compte ne peut pas être supprimé pour le moment. Réessayez plus tard.",
+      "what": "Le compte est supprimé immédiatement, avec les projets, les ressources, les liens de partage, les commentaires et les retours présents dans le cloud. Cette action est irréversible. Les sauvegardes du serveur sont conservées jusqu’à {{days}} jours de plus.",
+      "wrongCode": "Le code est incorrect ou a expiré."
+    },
     "dialogLabel": "Compte",
     "errors": {
       "browserFailed": "Impossible d’ouvrir le navigateur. Réessayez.",

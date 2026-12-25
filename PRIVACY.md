@@ -59,8 +59,21 @@ can sign in. When you sign in:
 Signing out or disconnecting sync keeps local projects and does not delete the
 copies on the service. Deleting a project permanently (from Recently Deleted)
 deletes it from the service too; the service keeps the deleted data
-recoverable for 30 days and then purges it. Backups, retention and account
-requests follow the service privacy policy.
+recoverable for 30 days and then purges it. Retention and account requests
+follow the service privacy policy.
+
+You can delete your account in the app: Settings → Account → Delete account….
+The service mails you a code, and with that code it deletes at once the
+account, its sessions and preferences, everything synced, your share links with
+the comments on them, your comments on other people's links, and the feedback
+and reports sent with the account or its address. This cannot be undone. Copies
+in backups, and the stored files that those backups refer to, are gone within
+40 days. The service keeps only what does not name you: a hash of the deleted
+account's id with the time, so that a restored backup does not bring the
+account back and your other devices can tell; the storage keys of the deleted
+files until those files are removed; and, for at most a day, a keyed hash of
+your address for the mail limits. The projects on your devices stay there as
+local projects.
 
 ## Share links
 

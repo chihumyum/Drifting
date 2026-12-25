@@ -9,10 +9,17 @@ description = "What the desktop app (app/drifting) and the phone app (app/drifti
 
 [dependencies]
 dr-account.workspace = true
+# M35: the books of the earlier local library move into the one a deleted
+# account leaves (`take_over`).
+dr-doc.workspace = true
 # PF: where ⌘V in a body reads other programs' formatting from
 # (`set_clipboard_html` with dr-platform's reader).
 dr-editor.workspace = true
+dr-export.workspace = true
+dr-i18n.workspace = true
+dr-model.workspace = true
 dr-platform.workspace = true
+dr-samples.workspace = true
 dr-shell.workspace = true
 # F2's device identity for the library (writing days, epochs).
 dr-store.workspace = true
@@ -40,6 +47,7 @@ dr-workspace.workspace = true
 futures.workspace = true
 gpui.workspace = true
 log.workspace = true
+loro.workspace = true
 # The library's open failure by SQLite's class of error (`library::open_failure_cause`).
 rusqlite.workspace = true
 

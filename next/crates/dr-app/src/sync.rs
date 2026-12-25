@@ -32,7 +32,8 @@ use dr_sync::{
 use dr_ui::sand::Icon;
 use dr_view_account::{
     Service as AccountUiService, apply_account_state, open_auth_dialog,
-    reconcile_sync_problem_notifications, sync_action_label, sync_status_copy, sync_status_reading,
+    reconcile_sync_problem_notifications, session_refused, sync_action_label, sync_status_copy,
+    sync_status_reading,
 };
 use futures::FutureExt as _;
 use gpui::{App, BorrowAppContext as _, Global, SharedString, Subscription, Task};
@@ -177,6 +178,8 @@ pub fn init(platform: &Identity, cx: &mut App) {
             .boxed_local()
         }
     });
+
+    crate::take_over::init(cx);
 
     // Re-attach after a library replacement finishes (or if release was aborted).
     dr_shell::release::after_release(cx, reconcile);
@@ -649,8 +652,17 @@ fn reconcile(cx: &mut App) {
 
     let runtime = Arc::clone(&cx.global::<Supervisor>().runtime);
     let target = ws.as_ref().map(|w| attach_workspace_target(w, &runtime));
+    let local = matches!(
+        desired_mode,
+        SyncSessionMode::SignedOut | SyncSessionMode::LocalOnly
+    );
     runtime.configure_async(target, desired_mode);
     cx.global_mut::<Supervisor>().last_configured = Some(key);
+    // Without the library's own handles: what a deleted account left to do in it.
+    drop(ws);
+    if local {
+        crate::take_over::begin(&runtime, cx);
+    }
 }
 
 /// Retries an account-library `dr_shell::library::replace` when an earlier
@@ -736,6 +748,7 @@ fn build_ui_status(cx: &App) -> SyncUiStatus {
             done_bytes: p.done_bytes,
             total_bytes: p.total_bytes,
         }),
+        set_aside: snap.set_aside,
     }
 }
 
@@ -763,14 +776,14 @@ fn on_runtime_snapshot(snap: SyncRuntimeSnapshot, cx: &mut App) {
         sup.snapshot = snap.clone();
     });
 
-    // Propagate 401 token expiry or offline recovery back into `AccountUiService`.
+    // Propagate a refused session (expired, or its account deleted elsewhere) or
+    // offline recovery back into `AccountUiService`.
     if snap.health.reauth_required
-        && let Some(svc) = cx.try_global::<AccountUiService>()
-        && svc.state.status == SessionStatus::Connected
+        && cx
+            .try_global::<AccountUiService>()
+            .is_some_and(|svc| svc.state.status == SessionStatus::Connected)
     {
-        let mut next = svc.state.clone();
-        next.status = SessionStatus::NeedsReauth;
-        apply_account_state(next, cx);
+        session_refused(cx);
     } else if snap.last_sync_ok_ms != prev_ok_ms
         && snap.last_sync_ok_ms.is_some()
         && let Some(svc) = cx.try_global::<AccountUiService>()

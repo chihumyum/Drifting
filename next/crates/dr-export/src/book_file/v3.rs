@@ -20,7 +20,7 @@ pub(super) struct State {
 }
 
 impl State {
-    pub(super) fn read(lib: &dr_store::Library, book: &str) -> Result<Self> {
+    pub(super) fn read(lib: &Library, book: &str) -> Result<Self> {
         let docs = lib
             .docs(Some(book), None)?
             .into_iter()
@@ -35,8 +35,8 @@ impl State {
     }
 }
 
-pub(super) fn title(ws: &Workspace, book: &str) -> Result<String> {
-    let doc = ws.library().load_copy(&format!("book:{book}"))?;
+pub(super) fn title(lib: &Library, book: &str) -> Result<String> {
+    let doc = lib.load_copy(&format!("book:{book}"))?;
     let id = book.parse().map_err(damaged)?;
     Ok(dr_doc::v3::BorrowedBookV3::new(&doc, &id)
         .map_err(damaged)?
@@ -170,13 +170,20 @@ fn fresh(rw: &mut Rewrite, id: &str) {
     rw.ids.entry(id.to_owned()).or_insert_with(new_uuid_v7);
 }
 
-pub(super) fn rewrite_for(read: &Contents, book: &LoroDoc) -> Result<Rewrite> {
-    let book_id = read.manifest.book.parse().map_err(damaged)?;
+pub(super) fn rewrite_for(
+    read: &Contents,
+    book: &LoroDoc,
+    new: Option<&BookId>,
+) -> Result<Rewrite> {
+    let book_id = read.book.parse().map_err(damaged)?;
     dr_doc::v3::BorrowedBookV3::new(book, &book_id).map_err(damaged)?;
     let mut rw = Rewrite {
         ..Default::default()
     };
-    fresh(&mut rw, &read.manifest.book);
+    if let Some(new) = new {
+        rw.ids.insert(read.book.clone(), new.to_string());
+    }
+    fresh(&mut rw, &read.book);
     let json = book
         .export_json_updates_without_peer_compression(&VersionVector::default(), &book.oplog_vv())
         .map_err(damaged)?;
@@ -204,14 +211,14 @@ pub(super) fn rewrite_for(read: &Contents, book: &LoroDoc) -> Result<Rewrite> {
             }
         }
     }
-    for (entry, _) in &read.docs {
-        match DocId::parse(&entry.id).map_err(damaged)? {
+    for (id, _) in &read.docs {
+        match DocId::parse(id).map_err(damaged)? {
             DocId::Body(body) => fresh(&mut rw, body.entry().as_str()),
             DocId::Template(t) if t.entry_module().is_some() => {}
             id => fresh(&mut rw, id.entity_id()),
         }
     }
-    for (asset, _) in &read.assets {
+    for asset in &read.assets {
         fresh(&mut rw, &asset.asset);
     }
     each_key(&json.changes, &paths, |path, key| {
@@ -224,7 +231,7 @@ pub(super) fn rewrite_for(read: &Contents, book: &LoroDoc) -> Result<Rewrite> {
     let points = read
         .docs
         .iter()
-        .find(|(entry, _)| entry.id == DocId::Checkpoints(book_id.clone()).to_string())
+        .find(|(id, _)| *id == DocId::Checkpoints(book_id.clone()).to_string())
         .map(|(_, bytes)| -> Result<_> {
             let doc = LoroDoc::new();
             doc.import(bytes).map_err(damaged)?;
@@ -248,14 +255,15 @@ pub(super) fn rewrite_for(read: &Contents, book: &LoroDoc) -> Result<Rewrite> {
     // Each kind of document keeps its own genesis version: the book its
     // format's, the documents beside it theirs, prose and conversations theirs.
     let mut seen = std::collections::HashSet::new();
-    for (entry, bytes) in &read.docs {
-        if !seen.insert(&entry.id) {
+    for (id, bytes) in &read.docs {
+        if !seen.insert(id) {
             return Err(damaged("duplicate document"));
         }
         let doc = LoroDoc::new();
         doc.import(bytes).map_err(damaged)?;
-        let kind = DocId::parse(&entry.id).map_err(damaged)?.kind();
-        match DocId::parse(&entry.id).map_err(damaged)? {
+        let doc_id = DocId::parse(id).map_err(damaged)?;
+        let kind = doc_id.kind();
+        match doc_id {
             DocId::Book(id) if id == book_id => {}
             DocId::Book(_) => return Err(damaged("foreign book document")),
             DocId::Stats(id) | DocId::Checkpoints(id) | DocId::Layout(id) if id != book_id => {
@@ -266,9 +274,9 @@ pub(super) fn rewrite_for(read: &Contents, book: &LoroDoc) -> Result<Rewrite> {
             }
             _ => {}
         }
-        if entry.id != format!("book:{book_id}")
+        if *id != format!("book:{book_id}")
             && str_value(&doc.get_map(schema::prose::META), schema::meta::DOC).as_deref()
-                != Some(entry.id.as_str())
+                != Some(id.as_str())
         {
             return Err(damaged("document identity does not match the manifest"));
         }
@@ -279,11 +287,11 @@ pub(super) fn rewrite_for(read: &Contents, book: &LoroDoc) -> Result<Rewrite> {
         };
         let (version, old) = (1..=newest)
             .rev()
-            .map(|v| (v, genesis_peer(&entry.id, v)))
+            .map(|v| (v, genesis_peer(id, v)))
             .find(|(_, p)| doc.oplog_vv().get(p).is_some())
-            .ok_or_else(|| damaged(format!("{}: missing genesis", entry.id)))?;
+            .ok_or_else(|| damaged(format!("{}: missing genesis", id)))?;
         let id = rw
-            .doc_id(&entry.id)
+            .doc_id(id)
             .ok_or_else(|| damaged("missing document identity"))?;
         rw.peers.insert(old, genesis_peer(&id, version));
     }

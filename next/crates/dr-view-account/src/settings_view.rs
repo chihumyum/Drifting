@@ -32,8 +32,8 @@ use image::{DynamicImage, Frame, GenericImageView as _, RgbaImage, imageops::Fil
 use smallvec::SmallVec;
 
 use crate::{
-    Service, apply_account_state, open_auth_dialog, request_sign_out, shown_account_state,
-    sign_out, sign_out_immediate,
+    Service, apply_account_state, open_auth_dialog, open_deletion, request_sign_out,
+    shown_account_state, sign_out, sign_out_immediate,
 };
 
 mod phone;
@@ -842,7 +842,26 @@ impl Render for AccountSettingsView {
                     )
                 });
 
-            col = col.child(profile_section).child(password_section);
+            let deletion_row = div()
+                .pt(px(page.sub_heading_top))
+                .border_t(px(surface::HAIRLINE))
+                .border_color(p.local_hairline())
+                .flex()
+                // Its words, not its hover, start where the lines above do.
+                .child(
+                    div().ml(px(-7.0)).child(
+                        Button::new("account-delete", t(cx, keys::auth::deletion::OPEN))
+                            .text()
+                            .small()
+                            .disabled(signing_out)
+                            .on_click(|_, window, cx| open_deletion(window, cx)),
+                    ),
+                );
+
+            col = col
+                .child(profile_section)
+                .child(password_section)
+                .child(deletion_row);
         }
 
         col.into_any_element()

@@ -1637,8 +1637,13 @@ name = "dr-app"
 version = "0.0.0"
 dependencies = [
  "dr-account",
+ "dr-doc",
  "dr-editor",
+ "dr-export",
+ "dr-i18n",
+ "dr-model",
  "dr-platform",
+ "dr-samples",
  "dr-shell",
  "dr-store",
  "dr-sync",
@@ -1667,6 +1672,7 @@ dependencies = [
  "gpui-prose",
  "gpui_platform",
  "log",
+ "loro",
  "rusqlite",
  "serde_json",
  "sha2 0.10.9",

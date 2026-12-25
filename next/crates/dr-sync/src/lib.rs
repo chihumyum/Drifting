@@ -30,7 +30,7 @@ pub use health::{
     SyncStatusAction, SyncStatusVisual, evaluate_paper_sync_mark, sync_corner_for,
     sync_library_corner_for, sync_problems_of, sync_status_actions_for,
 };
-pub use memory::SYNC_STATE_SCOPE;
+pub use memory::{SYNC_STATE_SCOPE, forget_account};
 pub use protocol::{
     DEFAULT_HARD_LIMIT_BYTES, DEFAULT_QUOTA_BYTES, HostedUsage, MAX_OBJECT_BYTES,
     SYNC_NAMESPACE_LORO_V2, SyncError, check_asset_quota, sha256_digest, validate_staging_path,

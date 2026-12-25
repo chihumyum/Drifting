@@ -92,6 +92,18 @@
     "trashSub": "Los proyectos se guardan aquí 30 días y después se eliminan definitivamente."
   },
   "auth": {
+    "deletion": {
+      "done": "Cuenta eliminada. Todos los proyectos de este dispositivo siguen aquí, solo en este dispositivo.",
+      "here": "Los proyectos de este dispositivo se quedan aquí.",
+      "incomplete": "Puede haber contenido en la nube que aún no se ha descargado a este dispositivo. Se perderá.",
+      "leftBehind": "Algunos proyectos que ya estaban en este dispositivo no se pudieron incorporar. Se intentará de nuevo al iniciar. Siguen todos en {{path}}",
+      "open": "Eliminar cuenta…",
+      "pending": "Hay {{count}} cambios que la nube no tiene. También se quedan aquí.",
+      "title": "Eliminar cuenta",
+      "unavailable": "Ahora no se puede eliminar la cuenta. Inténtalo más tarde.",
+      "what": "La cuenta se elimina de inmediato, junto con los proyectos, materiales, enlaces compartidos, comentarios y opiniones que hay en la nube. No se puede deshacer. Las copias de seguridad del servidor se conservan hasta {{days}} días más.",
+      "wrongCode": "El código no es correcto o ha caducado."
+    },
     "errors": {
       "rateLimited": "Demasiados intentos. Inténtalo más tarde."
     },

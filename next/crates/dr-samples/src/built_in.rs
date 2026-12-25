@@ -332,6 +332,31 @@ fn has_content(lib: &Library) -> Result<bool, String> {
     Ok(purged.iter().any(|d| d.kind == "book"))
 }
 
+/// The built-in samples in `lib` that are exactly as this build lays them out: nobody
+/// wrote a word in them. A sample an earlier build laid out otherwise is not one of them.
+pub fn untouched(lib: &Library) -> Result<Vec<String>, String> {
+    let choices = MappingChoices::default();
+    let mut untouched = Vec::new();
+    for (book, source) in crate::book_ids().into_iter().zip([
+        crate::pride_and_prejudice as fn() -> dr_doc::Result<crate::SeededBook>,
+        crate::a_q,
+    ]) {
+        let stored = lib
+            .doc_info(&format!("book:{book}"))
+            .map_err(|e| e.to_string())?;
+        if stored.is_none() {
+            continue;
+        }
+        let sample = source()
+            .and_then(|source| crate::v3::convert(&source, &choices))
+            .map_err(|e| e.to_string())?;
+        if crate::v3::is_unmodified_subset(lib, &sample)? {
+            untouched.push(book);
+        }
+    }
+    Ok(untouched)
+}
+
 fn sample_for<'a>(samples: &'a [SampleBookV3], book: &str) -> Option<&'a SampleBookV3> {
     samples.iter().find(|s| s.book_id().as_str() == book)
 }

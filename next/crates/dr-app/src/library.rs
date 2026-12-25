@@ -231,7 +231,7 @@ fn open_at(data: &Path, library_dir: &Path, app_version: &str) -> dr_workspace::
 }
 
 /// How the library is opened: this build's options with this device.
-fn options(data: &Path, app_version: &str) -> dr_store::LibraryOptions {
+pub(crate) fn options(data: &Path, app_version: &str) -> dr_store::LibraryOptions {
     let mut options = dr_workspace::library_options(app_version);
     match dr_store::Device::open(data) {
         Ok(device) => {

@@ -101,6 +101,8 @@ pub struct SyncUiStatus {
     /// sync here, a restore): the shelf, Settings › Account and the sign-in
     /// dialog's last step show it (2026-12-17 作者定, as 0.1).
     pub restore: Option<RestoreProgress>,
+    /// Records of the cloud this device cannot read yet; it has only their names.
+    pub set_aside: usize,
 }
 
 /// How much of what the account holds has come down to this device

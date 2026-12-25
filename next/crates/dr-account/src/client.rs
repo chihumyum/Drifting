@@ -7,6 +7,7 @@ use std::time::Duration;
 use dr_platform::SecretStore;
 use serde::{Deserialize, Serialize};
 
+use crate::deletion;
 use crate::endpoint::{HostedConfig, HostedOrigin};
 use crate::library_registry::{LibraryRegistry, registry_lock};
 use crate::notices::{AccountNotices, NoticesEndpoint};
@@ -821,6 +822,106 @@ impl HostedClient {
             crate::notices::parse_read_mark(&body).map(NoticesEndpoint::Supported)
         }
     }
+
+    /// Mails the account the code that deletes it ([`crate::deletion`]).
+    pub fn send_deletion_code(
+        &self,
+        origin: &HostedOrigin,
+        token: &str,
+    ) -> Result<(), AccountError> {
+        #[cfg(not(feature = "network"))]
+        {
+            let _ = (origin, token);
+            return Err(AccountError::new(
+                AccountErrorCode::HostedNotConfigured,
+                "network feature disabled",
+            ));
+        }
+        #[cfg(feature = "network")]
+        {
+            let resp = self
+                .http
+                .post(origin.endpoint(deletion::DELETION_CODE_PATH))
+                .bearer_auth(token)
+                .send()
+                .map_err(map_network_err)?;
+            if !resp.status().is_success() {
+                return Err(deletion::unsupported(parse_error_response(resp)));
+            }
+            Ok(())
+        }
+    }
+
+    /// Deletes the account with the mailed `code`. `Ok` is the service's word that
+    /// it is gone; an error may still be a deletion whose answer was lost
+    /// ([`Self::is_account_deleted`]).
+    pub fn delete_account(
+        &self,
+        origin: &HostedOrigin,
+        token: &str,
+        code: &str,
+    ) -> Result<(), AccountError> {
+        #[cfg(not(feature = "network"))]
+        {
+            let _ = (origin, token, code);
+            return Err(AccountError::new(
+                AccountErrorCode::HostedNotConfigured,
+                "network feature disabled",
+            ));
+        }
+        #[cfg(feature = "network")]
+        {
+            let resp = self
+                .http
+                .post(origin.endpoint(deletion::DELETION_PATH))
+                .timeout(deletion::DELETE_TIMEOUT)
+                .bearer_auth(token)
+                .json(&serde_json::json!({ "code": code.trim() }))
+                .send()
+                .map_err(map_network_err)?;
+            if !resp.status().is_success() {
+                return Err(deletion::unsupported(parse_error_response(resp)));
+            }
+            let body = resp.text().map_err(map_network_err)?;
+            if deletion::parse_deleted(&body)? {
+                Ok(())
+            } else {
+                Err(AccountError::new(
+                    AccountErrorCode::Unknown,
+                    "the service did not delete the account",
+                ))
+            }
+        }
+    }
+
+    /// Whether the account with this id was deleted. Needs no session.
+    pub fn is_account_deleted(
+        &self,
+        origin: &HostedOrigin,
+        user_id: &str,
+    ) -> Result<bool, AccountError> {
+        #[cfg(not(feature = "network"))]
+        {
+            let _ = (origin, user_id);
+            return Err(AccountError::new(
+                AccountErrorCode::HostedNotConfigured,
+                "network feature disabled",
+            ));
+        }
+        #[cfg(feature = "network")]
+        {
+            let resp = self
+                .http
+                .post(origin.endpoint(deletion::DELETION_STATUS_PATH))
+                .json(&serde_json::json!({ "userId": user_id }))
+                .send()
+                .map_err(map_network_err)?;
+            if !resp.status().is_success() {
+                return Err(deletion::unsupported(parse_error_response(resp)));
+            }
+            deletion::parse_deleted(&resp.text().map_err(map_network_err)?)
+        }
+    }
 }
 
 /// A notices route's body, at most [`crate::notices::MAX_RESPONSE_BYTES`]; `None`
@@ -933,6 +1034,22 @@ fn parse_error_response(resp: reqwest::blocking::Response) -> AccountError {
     }
 }
 
+/// Forgets the session of an account that no longer exists. A keychain that refuses
+/// is asked again at the next start: the account stays closed in the registry.
+fn end_session(
+    origin: &HostedOrigin,
+    tokens: &SessionTokenStore,
+    profile: &ProfileCache,
+    data_dir: &Path,
+) {
+    if let Err(error) = tokens.clear(origin) {
+        log::warn!("the deleted account's session could not be cleared: {error}");
+        return;
+    }
+    clear_pending_oauth(data_dir);
+    profile.clear();
+}
+
 /// High-level coordinator for Hosted sign-in, token persistence, profile cache,
 /// OAuth PKCE state, and per-account library switching.
 pub struct AccountService {
@@ -943,6 +1060,10 @@ pub struct AccountService {
     profile_cache: ProfileCache,
     client: HostedClient,
     state: Mutex<AccountState>,
+    /// Held while the author's own deletion waits for its answer
+    /// ([`Self::delete_account`]): the 401 every other request gets meanwhile is
+    /// that deletion, not one made on another device.
+    pub(crate) deleting: Mutex<()>,
 }
 
 impl AccountService {
@@ -958,7 +1079,7 @@ impl AccountService {
         let profile_cache = ProfileCache::new(&data_dir);
         let client = HostedClient::new();
 
-        let (has_token, cached_user) = match config.origin() {
+        let (mut has_token, mut cached_user) = match config.origin() {
             Some(origin) => {
                 let tok = token_store
                     .read(origin)
@@ -975,6 +1096,16 @@ impl AccountService {
             cached_user.as_ref().map(|u| u.id.as_str()),
         )
         .map_err(|e| AccountError::new(AccountErrorCode::Unknown, e.to_string()))?;
+
+        // The account was deleted, and the app stopped before its session here was
+        // cleared.
+        if let Some(origin) = config.origin()
+            && cached_user.as_ref().is_some_and(|u| reg.is_closed(&u.id))
+        {
+            end_session(origin, &token_store, &profile_cache, &data_dir);
+            has_token = false;
+            cached_user = None;
+        }
 
         let initial_status = if !config.is_configured() || !has_token {
             SessionStatus::SignedOut
@@ -1000,6 +1131,7 @@ impl AccountService {
             profile_cache,
             client,
             state: Mutex::new(initial_state),
+            deleting: Mutex::new(()),
         })
     }
 
@@ -1099,30 +1231,9 @@ impl AccountService {
                 }
                 self.state()
             }
-            Ok(None) => {
-                if self.token_store.revision() != rev_before {
-                    return self.state();
-                }
-                // Session expired or revoked: keep the active account library open and mark NeedsReauth.
-                let mut guard = self.state.lock().expect("account state lock");
-                guard.providers = providers;
-                guard.status = SessionStatus::NeedsReauth;
-                if guard.user.is_none() {
-                    guard.user = cached_user;
-                }
-                guard.clone()
-            }
+            Ok(None) => self.refused(rev_before, cached_user, Some(providers)),
             Err(err) if err.code == AccountErrorCode::Unauthorized => {
-                if self.token_store.revision() != rev_before {
-                    return self.state();
-                }
-                let mut guard = self.state.lock().expect("account state lock");
-                guard.providers = providers;
-                guard.status = SessionStatus::NeedsReauth;
-                if guard.user.is_none() {
-                    guard.user = cached_user;
-                }
-                guard.clone()
+                self.refused(rev_before, cached_user, Some(providers))
             }
             Err(_) => {
                 if self.token_store.revision() != rev_before {
@@ -1325,6 +1436,161 @@ impl AccountService {
         guard.status = SessionStatus::SignedOut;
         guard.user = None;
         guard.active_library_dir = local_dir;
+        guard.is_account_library = false;
+        Ok(guard.clone())
+    }
+
+    /// Mails the signed-in account the code that deletes it.
+    pub fn request_deletion_code(&self) -> Result<(), AccountError> {
+        let origin = self.require_origin()?;
+        let token = self.require_token(origin)?;
+        self.client.send_deletion_code(origin, &token)
+    }
+
+    /// Deletes the signed-in account with the mailed `code`; the books on this
+    /// device stay ([`LibraryRegistry::close_account`]).
+    ///
+    /// The answer to a deletion can be lost, and asked again the session is gone
+    /// with the account: before either is reported as a failure the service is asked
+    /// whether the account still exists.
+    pub fn delete_account(&self, code: &str) -> Result<AccountState, AccountError> {
+        let origin = self.require_origin()?;
+        let token = self.require_token(origin)?;
+        let subject = self.subject(origin).ok_or_else(|| {
+            AccountError::new(AccountErrorCode::Unauthorized, "Not signed in to Hosted")
+        })?;
+        let _deleting = self.deleting.lock().unwrap_or_else(|e| e.into_inner());
+        match self.client.delete_account(origin, &token, code) {
+            Ok(()) => {}
+            Err(error) if self.answer_says_nothing(&error) => {
+                if !self
+                    .client
+                    .is_account_deleted(origin, &subject)
+                    .unwrap_or(false)
+                {
+                    return Err(error);
+                }
+            }
+            Err(error) => return Err(error),
+        }
+        self.close_account(origin, &subject, false)
+            .map_err(|e| AccountError::new(AccountErrorCode::Unknown, e))
+    }
+
+    /// Whether a failed deletion may have deleted the account all the same.
+    fn answer_says_nothing(&self, error: &AccountError) -> bool {
+        matches!(
+            error.code,
+            AccountErrorCode::Network | AccountErrorCode::Unauthorized
+        ) || (error.code == AccountErrorCode::Unknown
+            && error.status.is_none_or(|status| status >= 500))
+    }
+
+    /// The service refused this session (401) while the app was running: the state
+    /// after asking whether the account is gone ([`Self::bootstrap`] asks the same
+    /// at startup).
+    pub fn session_refused(&self) -> AccountState {
+        let Some(origin) = self.config.origin() else {
+            return self.state();
+        };
+        let revision = self.token_store.revision();
+        let cached = self.profile_cache.read(origin);
+        self.refused(revision, cached, None)
+    }
+
+    /// A 401: the session ran out, and the account library stays open for signing in
+    /// again; or the account was deleted, on another device or by the operator, and
+    /// its library is the local one from now on. Only the service's plain word that it
+    /// was deleted counts as that.
+    fn refused(
+        &self,
+        revision: u64,
+        cached_user: Option<HostedUser>,
+        providers: Option<AuthProviders>,
+    ) -> AccountState {
+        // The author's own deletion under way: its answer settles this.
+        let _deleting = self.deleting.lock().unwrap_or_else(|e| e.into_inner());
+        if self.token_store.revision() != revision {
+            return self.state();
+        }
+        if let Some(providers) = providers {
+            self.state.lock().expect("account state lock").providers = providers;
+        }
+        if let Some(origin) = self.config.origin()
+            && let Some(subject) = self.subject(origin)
+        {
+            match self.client.is_account_deleted(origin, &subject) {
+                Ok(true) if self.token_store.revision() == revision => {
+                    match self.close_account(origin, &subject, true) {
+                        Ok(state) => return state,
+                        // Asked again at the next start.
+                        Err(error) => log::error!(
+                            "the deleted account's library could not be kept as the local one: {error}"
+                        ),
+                    }
+                }
+                Ok(_) => {}
+                Err(error) => log::info!("could not ask whether the account still exists: {error}"),
+            }
+        }
+        if self.token_store.revision() != revision {
+            return self.state();
+        }
+        let mut guard = self.state.lock().expect("account state lock");
+        guard.status = SessionStatus::NeedsReauth;
+        if guard.user.is_none() {
+            guard.user = cached_user;
+        }
+        guard.clone()
+    }
+
+    /// The id of the account this device is signed in to: the session's, the cached
+    /// profile's, or the open library's.
+    fn subject(&self, origin: &HostedOrigin) -> Option<String> {
+        let signed_in = {
+            let guard = self.state.lock().expect("account state lock");
+            guard.user.as_ref().map(|u| u.id.clone())
+        };
+        signed_in
+            .or_else(|| self.profile_cache.read(origin).map(|u| u.id))
+            .or_else(|| {
+                let _held = registry_lock();
+                LibraryRegistry::load_or_init(&self.data_dir)
+                    .ok()?
+                    .active_account_subject()
+                    .map(ToOwned::to_owned)
+            })
+            .filter(|id| !id.trim().is_empty())
+    }
+
+    /// The account is gone: its library becomes the local one, and only then is the
+    /// session here cleared. Stopped in between, the next start finds the account
+    /// closed and clears it ([`Self::new`]); stopped before, it asks the service
+    /// again.
+    fn close_account(
+        &self,
+        origin: &HostedOrigin,
+        subject: &str,
+        tell: bool,
+    ) -> Result<AccountState, String> {
+        let dir = {
+            let _held = registry_lock();
+            LibraryRegistry::load_or_init(&self.data_dir)?.close_account(
+                &self.data_dir,
+                subject,
+                tell,
+            )?
+        };
+        end_session(
+            origin,
+            &self.token_store,
+            &self.profile_cache,
+            &self.data_dir,
+        );
+        let mut guard = self.state.lock().expect("account state lock");
+        guard.status = SessionStatus::SignedOut;
+        guard.user = None;
+        guard.active_library_dir = dir;
         guard.is_account_library = false;
         Ok(guard.clone())
     }

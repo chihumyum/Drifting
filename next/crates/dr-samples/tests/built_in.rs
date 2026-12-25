@@ -9,7 +9,7 @@ use std::path::Path;
 
 use dr_samples::{
     ATTEMPTS_EXHAUSTED, MARKER_KEY, MARKER_SCOPE, MAX_ATTEMPTS, NOT_A_NEW_LIBRARY, OWNER_SCOPE,
-    Outcome, RECIPE, UNKNOWN_MARKER, book_ids, ensure_built_in,
+    Outcome, RECIPE, UNKNOWN_MARKER, book_ids, ensure_built_in, untouched,
 };
 use dr_store::OpenDoc;
 use dr_workspace::{Actor, Workspace};
@@ -468,6 +468,25 @@ fn sample_links_stop_at_latin_word_boundaries() {
         })
         .collect();
     assert_eq!(linked, ["Chapter III", "Darcy", "Meryton"]);
+}
+
+#[test]
+fn a_sample_is_untouched_until_something_is_written_in_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let ws = open(dir.path());
+    assert!(untouched(ws.library()).unwrap().is_empty());
+    ensure_built_in(&ws);
+    assert_eq!(untouched(ws.library()).unwrap(), book_ids());
+    let [pride, a_q] = book_ids().try_into().unwrap();
+    // Looking at it writes nothing in it.
+    out(&ws, "book.get", json!({"book": a_q}));
+    assert_eq!(
+        untouched(ws.library()).unwrap(),
+        [pride.clone(), a_q.clone()]
+    );
+    out(&ws, "book.update", json!({"book": pride, "name": "改了名"}));
+    assert_eq!(untouched(ws.library()).unwrap(), [a_q]);
+    ws.close();
 }
 
 #[test]
