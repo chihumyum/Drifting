@@ -11,7 +11,8 @@ use std::{
 use dr_ui::input::{FieldEvent, TextField};
 use gpui::{
     AppContext as _, Context, Entity, EntityInputHandler, Focusable as _, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, Styled as _, TestAppContext, Window, div,
+    IntoElement, MouseButton, MouseDownEvent, ParentElement as _, PlatformInput, Render,
+    Styled as _, TestAppContext, Window, div, point, px,
 };
 
 struct Host {
@@ -222,6 +223,74 @@ fn switching_apps_discards_the_composition(cx: &mut TestAppContext) {
         !seen.iter().any(|e| matches!(e, FieldEvent::Changed(_))),
         "{seen:?}"
     );
+}
+
+/// On macOS GPUI ends a composition as a mouse button goes down and asks
+/// the field to unmark it, before the press reaches the field.
+#[gpui::test]
+fn a_press_drops_the_composition_and_places_the_caret(cx: &mut TestAppContext) {
+    count_discards(cx);
+    let pressing = Rc::new(Cell::new(false));
+    let press = pressing.clone();
+    cx.update(|cx| dr_ui::input::set_pointer_press_in_flight(cx, move || press.get()));
+    let (host, cx) = cx.add_window_view(Host::new);
+    let (field, events) = host.read_with(cx, |h, _| (h.field.clone(), h.events.clone()));
+    cx.update(|window, cx| {
+        window.activate_window();
+        window.focus(&field.focus_handle(cx), cx);
+    });
+    let compose = |cx: &mut gpui::VisualTestContext| {
+        cx.update(|window, cx| {
+            field.update(cx, |f, cx| {
+                f.set_text("林中", cx);
+                f.set_selected_text_range(0..0, window, cx);
+                f.replace_and_mark_text_in_range(None, "lan", Some(3..3), window, cx);
+            })
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+    };
+    // 「lan林中」 is on screen.
+    compose(cx);
+    let at = |index: usize, cx: &mut gpui::VisualTestContext| {
+        cx.update(|window, cx| {
+            field.update(cx, |f, cx| {
+                (0..400)
+                    .map(|x| point(px(x as f32), px(12.0)))
+                    .find(|at| f.character_index_for_point(*at, window, cx) == Some(index))
+                    .expect("the character is on screen")
+            })
+        })
+    };
+    // Between 林 and 中, inside the pinyin, and past the end.
+    for (on_screen, caret) in [(4, "林".len()), (1, 0), (5, "林中".len())] {
+        let position = at(on_screen, cx);
+        pressing.set(true);
+        cx.update(|window, cx| {
+            field.update(cx, |f, cx| f.unmark_text(window, cx));
+            let press = MouseDownEvent {
+                button: MouseButton::Left,
+                position,
+                click_count: 1,
+                ..Default::default()
+            };
+            window.dispatch_event(PlatformInput::MouseDown(press), cx);
+        });
+        pressing.set(false);
+        assert_eq!(field.read_with(cx, |f, _| f.text()), "林中");
+        assert!(!field.read_with(cx, |f, _| f.is_composing()));
+        assert_eq!(
+            field.read_with(cx, |f, _| f.composer().selection()),
+            caret..caret,
+            "pressed on character {on_screen}"
+        );
+        compose(cx);
+    }
+    assert!(events.borrow().is_empty(), "{:?}", events.borrow());
+
+    // Without a press the input method means its text to stay.
+    cx.update(|window, cx| field.update(cx, |f, cx| f.unmark_text(window, cx)));
+    assert_eq!(field.read_with(cx, |f, _| f.text()), "lan林中");
 }
 
 /// A bare field and a framed one, in a 34px title's type.

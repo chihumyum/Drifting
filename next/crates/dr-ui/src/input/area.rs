@@ -164,6 +164,8 @@ pub struct TextArea {
     submit_on_enter: bool,
     overflow: prose_linebreak::Overflow,
     layout: Option<Rc<Layout>>,
+    /// Where `layout` still has a composition that a press ended.
+    pressed_out: Option<Range<usize>>,
     /// At a soft wrap, the caret is at the end of the upper row.
     upstream: bool,
     /// Where Up and Down aim, kept across a run of them.
@@ -214,6 +216,7 @@ impl TextArea {
             submit_on_enter: false,
             overflow: prose_linebreak::Overflow::Hang,
             layout: None,
+            pressed_out: None,
             upstream: false,
             goal_x: None,
             selecting: false,
@@ -907,7 +910,12 @@ impl TextArea {
         if self.composer.text().is_empty() {
             return Some((0, false));
         }
-        Some(layout.offset_at(position - layout.bounds.origin))
+        let (at, upstream) = layout.offset_at(position - layout.bounds.origin);
+        Some(match &self.pressed_out {
+            // The rows wrap anew without the composition.
+            Some(dropped) => (ime::past_dropped(at, Some(dropped)), false),
+            None => (at, upstream),
+        })
     }
 
     fn on_mouse_down(
@@ -1097,6 +1105,15 @@ impl EntityInputHandler for TextArea {
 
     fn unmark_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.input_is_late(window, cx) || !self.takes_input(window) {
+            return;
+        }
+        // The press that ended the composition: drop it, then the press
+        // places the caret in the text still on screen with it.
+        if let Some(marked) = self.composer.marked()
+            && ime::pointer_press_in_flight(window, cx)
+        {
+            self.pressed_out = Some(marked);
+            self.drop_composition(window, cx);
             return;
         }
         let before = self.snapshot();
@@ -1613,7 +1630,10 @@ impl gpui::Element for AreaElement {
             _ => Vec::new(),
         };
         let stored = layout.clone();
-        self.area.update(cx, |a, _| a.layout = Some(stored));
+        self.area.update(cx, |a, _| {
+            a.layout = Some(stored);
+            a.pressed_out = None;
+        });
         AreaPrepaint {
             layout,
             selection,

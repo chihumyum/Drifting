@@ -1,12 +1,18 @@
 //! What the single-line input adds to `gpui-ime`'s [`LineComposer`]: where
 //! the caret may stop (grapheme clusters, from `unicode-segmentation`) and
 //! the call that makes the system input method drop its marked text, which
-//! GPUI v1.27 does not offer.
+//! GPUI does not offer.
 //!
 //! Losing focus mid-composition follows [`gpui_ime::BLUR_RULE`] (the
 //! author's decision, 2026-11-07): the field clears the marked text and asks
 //! the system to discard it too, so nothing half-typed is committed or left
 //! in the candidate window.
+//!
+//! A press mid-composition ends the same way. On macOS, when the input method
+//! leaves the press alone, GPUI (since 0.3.0) has it discard its marked text
+//! and then asks the field to `unmark_text`, before the field's own
+//! mouse-down; an `unmark_text` otherwise commits. [`pointer_press_in_flight`]
+//! tells the two apart, as in the editor (`gpui-prose`'s `system_ime.rs`).
 
 use std::{
     ops::Range,
@@ -257,6 +263,68 @@ pub(crate) fn window_has_keyboard(window: &Window, cx: &App) -> bool {
     }
 }
 
+/// Overrides the query for a mouse button going down, for tests.
+struct PressHook(Rc<dyn Fn() -> bool>);
+impl Global for PressHook {}
+
+pub fn set_pointer_press_in_flight(cx: &mut App, f: impl Fn() -> bool + 'static) {
+    cx.set_global(PressHook(Rc::new(f)));
+}
+
+/// Whether the event the system is delivering to `window` is a mouse button
+/// going down.
+pub(crate) fn pointer_press_in_flight(window: &Window, cx: &App) -> bool {
+    match cx.try_global::<PressHook>() {
+        Some(hook) => (hook.0)(),
+        None => system_press_in_flight(window),
+    }
+}
+
+/// `[NSApp currentEvent]` is `NSEventTypeLeftMouseDown`, `RightMouseDown` or
+/// `OtherMouseDown`.
+#[cfg(target_os = "macos")]
+fn system_press_in_flight(window: &Window) -> bool {
+    use objc2::{
+        class, msg_send,
+        runtime::{AnyObject, MessageReceiver, Sel},
+    };
+    use raw_window_handle::HasWindowHandle;
+    if HasWindowHandle::window_handle(window).is_err() {
+        return false; // GPUI test windows have no native handle.
+    }
+    // SAFETY: the shared application and its current event, read on GPUI's
+    // UI thread (AppKit's main thread); both may be nil.
+    unsafe {
+        let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+        if app.is_null() {
+            return false;
+        }
+        let event: *mut AnyObject = msg_send![app, currentEvent];
+        if event.is_null() {
+            return false;
+        }
+        // `type` is a Rust keyword, so the selector is registered by name.
+        let kind: usize = MessageReceiver::send_message(event, Sel::register(c"type"), ());
+        matches!(kind, 1 | 3 | 25)
+    }
+}
+
+/// Elsewhere GPUI hands no press to the input method.
+#[cfg(not(target_os = "macos"))]
+fn system_press_in_flight(_window: &Window) -> bool {
+    false
+}
+
+/// The offset in the text as it is now for offset `at` of the text last laid
+/// out, which still held the composition in `dropped`.
+pub(crate) fn past_dropped(at: usize, dropped: Option<&Range<usize>>) -> usize {
+    match dropped {
+        Some(dropped) if at >= dropped.end => at - dropped.len(),
+        Some(dropped) if at > dropped.start => dropped.start,
+        _ => at,
+    }
+}
+
 #[cfg(windows)]
 fn system_has_keyboard(window: &Window) -> bool {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -392,6 +460,14 @@ mod tests {
         let cur = EditSnapshot::from_composer(&c);
         history.redo(cur).unwrap().restore_into(&mut c);
         assert_eq!(c.text(), "一二");
+    }
+
+    #[test]
+    fn an_offset_of_the_text_on_screen_moves_past_a_dropped_composition() {
+        let dropped = Some(3..8);
+        let to = |at| past_dropped(at, dropped.as_ref());
+        assert_eq!([0, 3, 5, 8, 11].map(to), [0, 3, 3, 3, 6]);
+        assert_eq!(past_dropped(5, None), 5);
     }
 
     #[test]

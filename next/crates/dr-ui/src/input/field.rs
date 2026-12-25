@@ -190,6 +190,8 @@ pub struct TextField {
     trailing: Option<crate::components::Build>,
     last_layout: Option<ShapedLine>,
     last_bounds: Option<Bounds<Pixels>>,
+    /// Where `last_layout` still has a composition that a press ended.
+    pressed_out: Option<Range<usize>>,
     scroll_x: f32,
     selecting: bool,
     caret_on: bool,
@@ -242,6 +244,7 @@ impl TextField {
             trailing: None,
             last_layout: None,
             last_bounds: None,
+            pressed_out: None,
             scroll_x: 0.0,
             selecting: false,
             caret_on: true,
@@ -771,7 +774,8 @@ impl TextField {
         if self.composer.text().is_empty() {
             return 0;
         }
-        self.source_index(line.closest_index_for_x(x - bounds.left() + px(self.scroll_x)))
+        let at = line.closest_index_for_x(x - bounds.left() + px(self.scroll_x));
+        self.source_index(ime::past_dropped(at, self.pressed_out.as_ref()))
     }
 
     fn on_mouse_down(
@@ -849,6 +853,16 @@ impl EntityInputHandler for TextField {
 
     fn unmark_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.input_is_late(window, cx) || !self.takes_input(window) {
+            return;
+        }
+        // The press that ended the composition: drop it, then the press
+        // places the caret in the text still on screen with it.
+        if let Some(marked) = self.composer.marked()
+            && ime::pointer_press_in_flight(window, cx)
+        {
+            self.pressed_out =
+                Some(self.display_index(marked.start)..self.display_index(marked.end));
+            self.drop_composition(window, cx);
             return;
         }
         let before = self.snapshot();
@@ -947,6 +961,7 @@ impl EntityInputHandler for TextField {
         let local = self.last_bounds?.localize(&at)?;
         let layout = self.last_layout.as_ref()?;
         let index = layout.closest_index_for_x(local.x + px(self.scroll_x));
+        let index = ime::past_dropped(index, self.pressed_out.as_ref());
         Some(self.composer.to_utf16(self.source_index(index)))
     }
 
@@ -1279,6 +1294,7 @@ impl gpui::Element for LineElement {
         self.field.update(cx, |f, _| {
             f.last_layout = Some(line);
             f.last_bounds = Some(bounds);
+            f.pressed_out = None;
         });
     }
 }

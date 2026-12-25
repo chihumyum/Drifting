@@ -12,8 +12,8 @@ use std::{
 use dr_ui::input::{FieldEvent, TextArea, set_discard_marked_text};
 use gpui::{
     AppContext as _, Context, Entity, EntityInputHandler, Focusable as _, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, Styled as _, TestAppContext, VisualTestContext,
-    Window, div, px,
+    IntoElement, MouseButton, MouseDownEvent, ParentElement as _, PlatformInput, Render,
+    Styled as _, TestAppContext, VisualTestContext, Window, div, point, px,
 };
 
 /// Ten characters to a row.
@@ -248,6 +248,63 @@ fn losing_focus_discards_the_composition(cx: &mut TestAppContext) {
     type_in(&area, "岚", cx);
     assert_eq!(area.read_with(cx, |a, _| a.text()), "林");
     assert_eq!(*events.borrow(), vec![FieldEvent::Blurred]);
+}
+
+/// On macOS GPUI ends a composition as a mouse button goes down and asks
+/// the field to unmark it, before the press reaches the field.
+#[gpui::test]
+fn a_press_drops_the_composition_and_places_the_caret(cx: &mut TestAppContext) {
+    let pressing = Rc::new(Cell::new(false));
+    let press = pressing.clone();
+    cx.update(|cx| {
+        set_discard_marked_text(cx, |_| {});
+        dr_ui::input::set_pointer_press_in_flight(cx, move || press.get());
+    });
+    // Ten characters to a row: 「一二三lan四五六七」, then 「八九」.
+    let text = "一二三四五六七八九";
+    let (area, events, cx) = host(cx, move |a| a.with_text(text));
+    let compose = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| {
+            area.update(cx, |a, cx| {
+                a.set_text(text, cx);
+                a.set_selected_text_range(3..3, window, cx);
+                a.replace_and_mark_text_in_range(None, "lan", Some(3..3), window, cx);
+            })
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+    };
+    compose(cx);
+    let origin = cx.debug_bounds("area").expect("drawn").origin;
+    // Column and row on screen, and the caret in the text without the pinyin.
+    for (column, row, caret) in [(1, 0, 1), (4, 0, 3), (8, 0, 5), (0, 1, 7), (5, 1, 9)] {
+        let position = origin + point(px(column as f32 * 6.0 + 1.0), px(ROW * row as f32 + 5.0));
+        pressing.set(true);
+        cx.update(|window, cx| {
+            area.update(cx, |a, cx| a.unmark_text(window, cx));
+            let press = MouseDownEvent {
+                button: MouseButton::Left,
+                position,
+                click_count: 1,
+                ..Default::default()
+            };
+            window.dispatch_event(PlatformInput::MouseDown(press), cx);
+        });
+        pressing.set(false);
+        assert_eq!(area.read_with(cx, |a, _| a.text()), text);
+        assert!(!area.read_with(cx, |a, _| a.is_composing()));
+        assert_eq!(
+            area.read_with(cx, |a, _| a.composer().selection()),
+            ch(caret)..ch(caret),
+            "pressed at column {column} of row {row}"
+        );
+        compose(cx);
+    }
+    assert!(events.borrow().is_empty(), "{:?}", events.borrow());
+
+    // Without a press the input method means its text to stay.
+    cx.update(|window, cx| area.update(cx, |a, cx| a.unmark_text(window, cx)));
+    assert_eq!(area.read_with(cx, |a, _| a.text()), "一二三lan四五六七八九");
 }
 
 #[gpui::test]
