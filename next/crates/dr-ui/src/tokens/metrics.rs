@@ -109,6 +109,7 @@ impl TypeScale {
             caption: 13.0 + k,
             line_caption: 18.0 + k,
             line_body: 24.0 + k,
+            line_title: 28.0 + k,
             control_height: 40.0 + k,
             row_height: 44.0 + k,
             menu_row: 44.0 + k,
