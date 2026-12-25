@@ -209,7 +209,7 @@ impl AccountSettingsView {
         );
         if let Some(at) = st.last_sync_ok_ms {
             said = said.child(note(
-                tf(cx, h::LAST_SYNCED, &[("time", &format_sync_time(at))]),
+                tf(cx, h::LAST_SYNCED, &[("time", &synced_ago(at, cx))]),
                 theme,
             ));
         }
@@ -260,9 +260,7 @@ impl AccountSettingsView {
                 theme,
             )
             .child(sand::icon(Icon::Rotate, 16.0, p.muted().solid()))
-            .when(!still, |el| {
-                el.on_click(|_, _, cx| dr_shell::sync::sync_now(cx))
-            })
+            .when(!still, |el| el.on_click(|_, _, cx| crate::sync_now(cx)))
             .into_any_element(),
         );
         if let Some(usage) = self.sync_usage {

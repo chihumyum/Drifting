@@ -23,7 +23,10 @@ use dr_ui::{
     components::{Button, IconButton, scroll_y},
     fonts::Role,
     glass::{self, Ground, Kind, Mode, Spec, Tone},
-    input::field::{FieldEvent, TextField},
+    input::{
+        field::{FieldEvent, TextField},
+        tab_through,
+    },
     sand::Icon,
     style::DrStyled,
     tokens::{glass as g, radius},
@@ -560,6 +563,14 @@ impl Render for FindBar {
         .p(px(g::TRAY_PADDING))
         .rounded(px(bar_radius))
         .bg(p.page.solid());
+        let bar = tab_through(
+            bar,
+            replacing
+                .then_some([&self.field, &self.replace_field])
+                .into_iter()
+                .flatten()
+                .map(|field| field.focus_handle(cx)),
+        );
         let find_row = find_row
             .child(
                 div()

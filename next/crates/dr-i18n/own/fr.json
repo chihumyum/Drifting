@@ -48,11 +48,13 @@
     "agreed": "Vous avez accepté l’envoi de contenu",
     "ask": "Accepter…",
     "body": "Quand vous utilisez l’Agent, la conversation, les images jointes et ce qu’il lit dans le projet (texte, entrées, commentaires, fichiers de la documentation, mémoire du projet, etc.) vont directement de cet appareil à {{company}}, sans passer par les serveurs de Drifting.",
+    "externalAgents": "Autorise Codex, Claude Code ou Antigravity à accéder au livre ouvert. Connectez chaque outil une fois ; il vous suit quand vous changez de livre. Ce qu’ils lisent est envoyé à leurs propres fournisseurs d’IA.",
     "notAgreed": "Vous n’avez pas encore accepté l’envoi de contenu",
     "notNow": "Pas maintenant",
     "suggestions": "Si les suggestions proactives sont activées, ce qui a changé récemment est aussi envoyé.",
     "terms": "{{company}} les traite selon ses propres conditions et sa politique de confidentialité.",
     "title": "Envoyer votre contenu à {{provider}} ?",
+    "toolArguments": "Un outil réglé sur « {{level}} » ne demande plus avant d’agir ; ce que l’Agent lui transmet peut contenir vos textes.",
     "withdraw": "Retirer le consentement"
   },
   "allProjects": {

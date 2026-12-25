@@ -9,7 +9,7 @@ use std::{
 };
 
 use dr_ui::{
-    input::{FieldEvent, TextField},
+    input::{FieldEvent, TextArea, TextField, tab_through},
     theme::ThemeSettings,
 };
 use gpui::{
@@ -520,4 +520,92 @@ fn a_phones_line_is_read_from_its_beginning(cx: &mut TestAppContext) {
     assert!(first(cx) < -40.0, "written in, it shows the caret");
     cx.update(|window, cx| window.blur(cx));
     assert!(first(cx) >= 0.0);
+}
+
+/// Tab walks a form's fields in order and round again, ⇧Tab the other way,
+/// single- and multi-line alike; no field takes a tab character, in a form or
+/// by itself.
+#[gpui::test]
+fn tab_walks_the_fields_of_a_form(cx: &mut TestAppContext) {
+    struct Form {
+        name: Entity<TextField>,
+        about: Entity<TextArea>,
+        mail: Entity<TextField>,
+        alone: Entity<TextField>,
+    }
+    impl Render for Form {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let stops = [
+                self.name.focus_handle(cx),
+                self.about.focus_handle(cx),
+                self.mail.focus_handle(cx),
+            ];
+            div()
+                .size_full()
+                .child(
+                    tab_through(div(), stops)
+                        .child(self.name.clone())
+                        .child(self.about.clone())
+                        .child(self.mail.clone()),
+                )
+                .child(self.alone.clone())
+        }
+    }
+    cx.update(|cx| cx.bind_keys(dr_ui::input::bindings()));
+    let (host, cx) = cx.add_window_view(|window, cx| Form {
+        name: cx.new(|cx| TextField::new("name", window, cx)),
+        about: cx.new(|cx| TextArea::new("about", window, cx)),
+        mail: cx.new(|cx| TextField::new("mail", window, cx)),
+        alone: cx.new(|cx| TextField::new("alone", window, cx)),
+    });
+    let handles = host.read_with(cx, |h, cx| {
+        [
+            h.name.focus_handle(cx),
+            h.about.focus_handle(cx),
+            h.mail.focus_handle(cx),
+            h.alone.focus_handle(cx),
+        ]
+    });
+    let at = |cx: &mut gpui::VisualTestContext| {
+        cx.run_until_parked();
+        cx.update(|window, _| handles.iter().position(|h| h.is_focused(window)))
+    };
+    cx.update(|window, cx| {
+        window.activate_window();
+        window.focus(&handles[0], cx);
+    });
+    cx.run_until_parked();
+    let tab = |shift: bool, cx: &mut gpui::VisualTestContext| {
+        let keystroke = gpui::Keystroke {
+            modifiers: gpui::Modifiers {
+                shift,
+                ..Default::default()
+            },
+            key: "tab".into(),
+            key_char: Some("\t".into()),
+        };
+        cx.update(|window, cx| window.dispatch_keystroke(keystroke, cx));
+    };
+    for expected in [1, 2, 0, 1] {
+        tab(false, cx);
+        assert_eq!(at(cx), Some(expected));
+    }
+    for expected in [0, 2, 1] {
+        tab(true, cx);
+        assert_eq!(at(cx), Some(expected));
+    }
+    cx.update(|window, cx| window.focus(&handles[3], cx));
+    cx.run_until_parked();
+    tab(false, cx);
+    assert_eq!(at(cx), Some(3), "a field by itself keeps the caret");
+    host.read_with(cx, |h, cx| {
+        for text in [
+            h.name.read(cx).text(),
+            h.about.read(cx).text(),
+            h.mail.read(cx).text(),
+            h.alone.read(cx).text(),
+        ] {
+            assert_eq!(text, "");
+        }
+    });
 }

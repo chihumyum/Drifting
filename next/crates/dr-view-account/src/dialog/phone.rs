@@ -12,7 +12,7 @@ use dr_ui::{
     touch,
 };
 use dr_view_sea::{Hold, HoldKind, Sea, char_sea};
-use gpui::{AnyElement, Focusable as _, StatefulInteractiveElement as _};
+use gpui::{AnyElement, StatefulInteractiveElement as _};
 
 use super::*;
 
@@ -312,10 +312,14 @@ impl AuthDialog {
                 if busy { auth::CREATING } else { auth::SIGN_UP }
             }
             PhonePage::Verify => {
-                fields.push(line(tf(cx, vf::SENT, &[("email", &email)])));
+                fields.extend(self.mail_line(cx).map(line));
                 fields.push(self.code_boxes(theme, window, cx));
                 links.push(resend(cx));
-                if busy { vf::VERIFYING } else { vf::SUBMIT }
+                if busy && self.otp_sent {
+                    vf::VERIFYING
+                } else {
+                    vf::SUBMIT
+                }
             }
             PhonePage::OtpMail => {
                 fields.push(line(t(cx, otp_k::EMAIL_SUB)));

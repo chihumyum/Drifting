@@ -13,16 +13,16 @@ use dr_i18n::{I18n, keys};
 use dr_ui::components::{
     Button, Dialog, Loading, SandCell, Segmented, Switch, paper, scroll_within,
 };
-use dr_ui::input::{FieldEvent, TextField};
+use dr_ui::input::{FieldEvent, TextField, tab_through};
 use dr_ui::sand::{self, Icon};
 use dr_ui::style::DrStyled;
 use dr_ui::tokens::{Rgb, radius};
 use dr_ui::{Theme, fonts::Role, form, touch};
 use dr_workspace::Workspace;
 use gpui::{
-    AnyElement, AppContext as _, Context, Entity, ImageFormat, InteractiveElement, IntoElement,
-    ParentElement, PathPromptOptions, SharedString, StatefulInteractiveElement, Styled, Task,
-    Window, div, img, prelude::FluentBuilder as _, px,
+    AnyElement, AppContext as _, Context, Entity, Focusable as _, ImageFormat, InteractiveElement,
+    IntoElement, ParentElement, PathPromptOptions, SharedString, StatefulInteractiveElement,
+    Styled, Task, Window, div, img, prelude::FluentBuilder as _, px,
 };
 
 use crate::ExportDialog;
@@ -1032,10 +1032,13 @@ pub(crate) fn render(
                         .on_click(move |_, _, cx| remove(cx)),
                 );
             }
-            let info = section(&theme, t(mx::BOOK_INFO))
-                .child(line(&theme, t(mx::BOOK_TITLE), m.title.clone()))
-                .child(line(&theme, t(mx::AUTHOR), m.author.clone()))
-                .child(line(&theme, t(mx::COVER), cover));
+            let info = tab_through(
+                section(&theme, t(mx::BOOK_INFO)),
+                [m.title.focus_handle(cx), m.author.focus_handle(cx)],
+            )
+            .child(line(&theme, t(mx::BOOK_TITLE), m.title.clone()))
+            .child(line(&theme, t(mx::AUTHOR), m.author.clone()))
+            .child(line(&theme, t(mx::COVER), cover));
 
             let column = div().flex().flex_col();
             if theme.touch() {

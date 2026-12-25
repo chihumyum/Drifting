@@ -3,7 +3,7 @@
 //! and Google PKCE OAuth.
 
 use dr_account::{
-    AccountError, AccountErrorCode, AccountState, MAX_PASSWORD_LENGTH, MIN_PASSWORD_BYTES,
+    AccountError, AccountErrorCode, AccountState, MAX_PASSWORD_LENGTH, MIN_NEW_PASSWORD_LENGTH,
     OtpPurpose, SignUpOutcome,
 };
 use dr_i18n::{Key, keys};
@@ -15,16 +15,19 @@ use dr_ui::{
     Theme,
     components::{Button, Dialog},
     fonts::Role,
-    input::field::{FieldEvent, TextField},
+    input::{
+        field::{FieldEvent, TextField},
+        tab_through,
+    },
     sand::{self, Icon},
     style::DrStyled,
     tokens::space,
     touch,
 };
 use gpui::{
-    App, AppContext as _, BorrowAppContext as _, Context, Entity, InteractiveElement as _,
-    IntoElement, ParentElement, Render, SharedString, Styled, Subscription, Task, Window, div,
-    prelude::FluentBuilder as _, px,
+    App, AppContext as _, BorrowAppContext as _, Context, Entity, Focusable,
+    InteractiveElement as _, IntoElement, ParentElement, Render, SharedString, Styled,
+    Subscription, Task, Window, div, prelude::FluentBuilder as _, px,
 };
 
 use crate::{Service, apply_account_state};
@@ -73,6 +76,8 @@ pub struct AuthDialog {
     /// On a phone: the page in front as last drawn, its scrolled fields, and
     /// the sea under the last step.
     page_in_front: Option<phone::PhonePage>,
+    /// On a desktop: the form the caret was last put into.
+    caret_in: Option<(AuthMode, bool)>,
     sight: dr_ui::form::Sight,
     sea: phone::SeaUnder,
     close: Close,
@@ -88,6 +93,21 @@ fn password_placeholder(mode: AuthMode, cx: &App) -> SharedString {
         AuthMode::SignUp | AuthMode::ForgotPassword => t(cx, f::PASSWORD_SIGNUP_PLACEHOLDER),
         _ => t(cx, f::PASSWORD),
     }
+}
+
+/// What is wrong with the length of a password being chosen: under what the
+/// empty field said, or over what the service takes.
+fn new_password_length(password: &str, cx: &App) -> Option<SharedString> {
+    let length = password.chars().count();
+    if length < MIN_NEW_PASSWORD_LENGTH {
+        return Some(t(cx, keys::auth::fields::PASSWORD_SIGNUP_PLACEHOLDER));
+    }
+    (length > MAX_PASSWORD_LENGTH).then(|| {
+        t(
+            cx,
+            keys::settings::hosted::account_errors::INVALID_PASSWORD_LENGTH,
+        )
+    })
 }
 
 impl AuthDialog {
@@ -149,6 +169,7 @@ impl AuthDialog {
             syncing: None,
             verify_from: AuthMode::SignIn,
             page_in_front: None,
+            caret_in: None,
             sight: dr_ui::form::Sight::default(),
             sea: None,
             close,
@@ -207,6 +228,36 @@ impl AuthDialog {
         cx.notify();
     }
 
+    /// The fields of the form in front, in order.
+    fn form_fields(&self) -> Vec<&Entity<TextField>> {
+        match self.mode {
+            AuthMode::SignIn => vec![&self.email, &self.password],
+            AuthMode::SignUp => vec![&self.pen_name, &self.email, &self.password],
+            AuthMode::VerifyEmail => vec![&self.otp],
+            AuthMode::EmailOtp if self.otp_sent => vec![&self.email, &self.otp],
+            AuthMode::ForgotPassword if self.otp_sent => vec![
+                &self.email,
+                &self.otp,
+                &self.password,
+                &self.confirm_password,
+            ],
+            AuthMode::EmailOtp | AuthMode::ForgotPassword => vec![&self.email],
+        }
+    }
+
+    /// The caret stands in a form's first field as soon as it is there, as in
+    /// 0.1: the code's once one was sent.
+    fn put_caret(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let form = (self.mode, self.otp_sent);
+        if self.caret_in.replace(form) == Some(form) {
+            return;
+        }
+        let fields = self.form_fields();
+        let code = fields.iter().find(|field| **field == &self.otp);
+        let field = code.unwrap_or(&fields[0]).focus_handle(cx);
+        window.defer(cx, move |window, cx| window.focus(&field, cx));
+    }
+
     fn on_field(
         &mut self,
         field: &Entity<TextField>,
@@ -243,6 +294,8 @@ impl AuthDialog {
         let Some(svc) = cx.try_global::<Service>().map(|s| s.inner.clone()) else {
             return;
         };
+        // What an earlier try came back with, after nobody waited for it.
+        cx.update_global::<Service, _>(|svc, _| svc.take_oauth_error());
         match svc.start_google_oauth() {
             Ok(url) => {
                 self.waiting_oauth = true;
@@ -259,9 +312,27 @@ impl AuthDialog {
     }
 
     pub fn cancel_google(&mut self, cx: &mut Context<Self>) {
+        if let Some(svc) = cx.try_global::<Service>() {
+            svc.inner.cancel_oauth();
+        }
         self.waiting_oauth = false;
         self.error = None;
         cx.notify();
+    }
+
+    /// Where the code that verifies the email is: on its way, or mailed. With
+    /// neither, the error under the field says why.
+    fn mail_line(&self, cx: &App) -> Option<SharedString> {
+        use keys::auth::verify as vf;
+        let words = if self.otp_sent {
+            vf::SENT
+        } else if self.busy {
+            vf::SENDING
+        } else {
+            return None;
+        };
+        let email = self.email.read(cx).text();
+        Some(tf(cx, words, &[("email", &email)]))
     }
 
     pub fn send_code(&mut self, cx: &mut Context<Self>) {
@@ -355,7 +426,6 @@ impl AuthDialog {
                                 d.mode = AuthMode::VerifyEmail;
                                 d.verify_from = AuthMode::SignIn;
                                 d.otp_sent = false;
-                                d.error = None;
                                 d.send_code(cx);
                             }
                             Err(err) => {
@@ -373,12 +443,8 @@ impl AuthDialog {
                     cx.notify();
                     return;
                 }
-                let pw_len = password.chars().count();
-                if !(MIN_PASSWORD_BYTES..=MAX_PASSWORD_LENGTH).contains(&pw_len) {
-                    self.error = Some(t(
-                        cx,
-                        keys::settings::hosted::account_errors::INVALID_PASSWORD_LENGTH,
-                    ));
+                if let Some(wrong) = new_password_length(&password, cx) {
+                    self.error = Some(wrong);
                     cx.notify();
                     return;
                 }
@@ -400,9 +466,8 @@ impl AuthDialog {
                             Ok(SignUpOutcome::VerificationRequired { .. }) => {
                                 d.mode = AuthMode::VerifyEmail;
                                 d.verify_from = AuthMode::SignUp;
-                                d.otp_sent = true;
-                                d.error = None;
-                                cx.notify();
+                                d.otp_sent = false;
+                                d.send_code(cx);
                             }
                             Err(err) => {
                                 d.error = Some(map_auth_error(&err, AuthStep::SignUp, cx));
@@ -486,6 +551,11 @@ impl AuthDialog {
                 }
                 if otp.is_empty() || password.is_empty() {
                     self.error = Some(t(cx, keys::auth::forgot::RESET_FAILED));
+                    cx.notify();
+                    return;
+                }
+                if let Some(wrong) = new_password_length(&password, cx) {
+                    self.error = Some(wrong);
                     cx.notify();
                     return;
                 }
@@ -739,6 +809,7 @@ impl Render for AuthDialog {
         if let Some(step) = self.syncing {
             return div().child(self.render_syncing(step, &theme, cx));
         }
+        self.put_caret(window, cx);
 
         let title_key = match self.mode {
             AuthMode::SignIn => ti::SIGNIN,
@@ -929,13 +1000,13 @@ impl Render for AuthDialog {
                 let e_resend = entity.clone();
                 let e_back = entity.clone();
                 body = body
-                    .child(
+                    .children(self.mail_line(cx).map(|words| {
                         div()
                             .font_role(Role::Ui)
                             .type_px(s.secondary, s.line_body)
                             .text_color(p.ink(2).solid())
-                            .child(tf(cx, vf::SENT, &[("email", &email_text)])),
-                    )
+                            .child(words)
+                    }))
                     .child(field_block(t(cx, f::CODE), self.otp.clone()))
                     .child(
                         div()
@@ -1061,7 +1132,7 @@ impl Render for AuthDialog {
                 }
             }
             AuthMode::VerifyEmail => {
-                if self.busy {
+                if self.busy && self.otp_sent {
                     t(cx, vf::VERIFYING)
                 } else {
                     t(cx, vf::SUBMIT)
@@ -1094,7 +1165,10 @@ impl Render for AuthDialog {
                 let close = self.close.clone();
                 move |window, cx| close(window, cx)
             })
-            .body(body);
+            .body(tab_through(
+                body,
+                self.form_fields().into_iter().map(|f| f.focus_handle(cx)),
+            ));
 
         if let Some(err) = &self.error {
             let color = p.danger.solid();
@@ -1229,6 +1303,168 @@ mod tests {
                 assert_eq!(confirm, length, "a second time, the new one");
             }
         }
+    }
+
+    /// Every form opens with the caret in its first field, the mailed code's
+    /// too; drawn again, it leaves the caret where the author put it.
+    #[gpui::test]
+    fn a_form_opens_with_the_caret_in_its_first_field(cx: &mut TestAppContext) {
+        let server = FakeAuthServer::start();
+        let tmp = TempDir::new().expect("tempdir");
+        start(service(&server, &tmp), cx);
+        let (window, mut vcx, _) = open(cx);
+        let holds = |vcx: &mut VisualTestContext| {
+            vcx.run_until_parked();
+            window
+                .update(vcx, |d, window, cx| {
+                    [&d.pen_name, &d.email, &d.password, &d.otp]
+                        .map(|field| field.read(cx).focus_handle(cx).is_focused(window))
+                })
+                .expect("dialog")
+        };
+        let [name, email, password, code] =
+            [0, 1, 2, 3].map(|field| [0, 1, 2, 3].map(|at| at == field));
+        assert_eq!(holds(&mut vcx), email, "opened to sign in");
+        for (mode, sent, expected) in [
+            (AuthMode::SignUp, false, name),
+            (AuthMode::VerifyEmail, false, code),
+            (AuthMode::SignIn, false, email),
+            (AuthMode::EmailOtp, false, email),
+            (AuthMode::EmailOtp, true, code),
+            (AuthMode::ForgotPassword, false, email),
+            (AuthMode::ForgotPassword, true, code),
+        ] {
+            window
+                .update(&mut vcx, |d, _, cx| {
+                    d.set_mode(mode, cx);
+                    d.otp_sent = sent;
+                })
+                .expect("dialog");
+            assert_eq!(holds(&mut vcx), expected, "{mode:?}, code sent: {sent}");
+        }
+        window
+            .update(&mut vcx, |d, window, cx| {
+                let field = d.password.read(cx).focus_handle(cx);
+                window.focus(&field, cx);
+                cx.notify();
+            })
+            .expect("dialog");
+        assert_eq!(holds(&mut vcx), password, "where the author put it");
+
+        // Tab walks the form in front, and only the fields it shows.
+        window
+            .update(&mut vcx, |d, _, cx| d.set_mode(AuthMode::SignUp, cx))
+            .expect("dialog");
+        assert_eq!(holds(&mut vcx), name);
+        for expected in [email, password, name] {
+            vcx.simulate_keystrokes("tab");
+            assert_eq!(holds(&mut vcx), expected);
+        }
+        vcx.simulate_keystrokes("shift-tab");
+        assert_eq!(holds(&mut vcx), password);
+    }
+
+    /// A form that says how long a new password must be keeps to it, and says
+    /// it again, before anything is sent.
+    #[gpui::test]
+    fn a_new_password_is_as_long_as_the_form_says(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        let server = FakeAuthServer::start();
+        let tmp = TempDir::new().expect("tempdir");
+        start(service(&server, &tmp), cx);
+        let (window, mut vcx, _) = open(cx);
+        let sign_up = "/api/auth/sign-up/email";
+        let reset = "/api/auth/email-otp/reset-password";
+        for (mode, route) in [
+            (AuthMode::SignUp, sign_up),
+            (AuthMode::ForgotPassword, reset),
+        ] {
+            for (password, sent) in [("九个字符的密码啊呀", 0), ("ten-chars!", 1)] {
+                window
+                    .update(&mut vcx, |d, window, cx| {
+                        d.set_mode(mode, cx);
+                        d.otp_sent = mode == AuthMode::ForgotPassword;
+                        for (field, words) in [
+                            (&d.pen_name, "林昭"),
+                            (&d.email, "length@example.test"),
+                            (&d.password, password),
+                            (&d.confirm_password, password),
+                            (&d.otp, "123456"),
+                        ] {
+                            field.update(cx, |f, cx| f.set_text(words, cx));
+                        }
+                        d.submit(window, cx);
+                    })
+                    .expect("dialog");
+                settle(window, &mut vcx);
+                assert_eq!(server.requests_to("POST", route), sent, "{mode:?}");
+                if sent == 0 {
+                    let says =
+                        vcx.update(|_, cx| t(cx, keys::auth::fields::PASSWORD_SIGNUP_PLACEHOLDER));
+                    assert_eq!(error(window, &mut vcx), Some(says), "{mode:?}");
+                }
+            }
+        }
+    }
+
+    /// The service mails no code when an account is made: the dialog asks for
+    /// one, says where it is, and says so when it could not go out (0.1's
+    /// verify step).
+    #[gpui::test]
+    fn signing_up_asks_for_the_code_and_says_when_it_could_not_go_out(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        let server = FakeAuthServer::start();
+        let tmp = TempDir::new().expect("tempdir");
+        start(service(&server, &tmp), cx);
+        let (window, mut vcx, _) = open(cx);
+        let mail = "/api/auth/email-otp/send-verification-otp";
+        let address = "code@example.test";
+        server.fail_route(
+            mail,
+            Some((502, "MAIL_DELIVERY_FAILED", "Mail provider rejected")),
+        );
+        window
+            .update(&mut vcx, |d, window, cx| {
+                d.set_mode(AuthMode::SignUp, cx);
+                for (field, words) in [
+                    (&d.pen_name, "林昭"),
+                    (&d.email, address),
+                    (&d.password, "correct-horse-battery"),
+                ] {
+                    field.update(cx, |f, cx| f.set_text(words, cx));
+                }
+                d.submit(window, cx);
+            })
+            .expect("dialog");
+        settle(window, &mut vcx);
+        let line = |vcx: &mut VisualTestContext| {
+            window
+                .update(vcx, |d, _, cx| (d.mode, d.mail_line(cx)))
+                .expect("dialog")
+        };
+        let why = vcx.update(|_, cx| t(cx, keys::auth::errors::MAIL_DELIVERY_FAILED));
+        assert_eq!(
+            line(&mut vcx),
+            (AuthMode::VerifyEmail, None),
+            "no code went out"
+        );
+        assert_eq!(error(window, &mut vcx), Some(why));
+
+        // Sent again, it is on its way and then there.
+        server.fail_route(mail, None);
+        let says = |vcx: &mut VisualTestContext, key: Key| {
+            vcx.update(|_, cx| tf(cx, key, &[("email", &address)]))
+        };
+        let on_its_way = says(&mut vcx, keys::auth::verify::SENDING);
+        let sent = says(&mut vcx, keys::auth::verify::SENT);
+        window
+            .update(&mut vcx, |d, _, cx| d.send_code(cx))
+            .expect("dialog");
+        assert_eq!(line(&mut vcx).1, Some(on_its_way));
+        settle(window, &mut vcx);
+        assert_eq!(line(&mut vcx).1, Some(sent));
+        assert_eq!(error(window, &mut vcx), None);
+        assert!(server.last_otp_for(address).is_some());
     }
 
     /// Runs until the dialog's request is answered.

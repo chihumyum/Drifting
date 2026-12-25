@@ -93,12 +93,16 @@ pub fn clear_pending_oauth(data_dir: &Path) {
     let _ = fs::remove_file(state_path(data_dir));
 }
 
+/// The page the system browser opens: `GET /api/auth/oauth-redirect/:provider`
+/// (native OAuth v1).
 #[must_use]
 pub fn build_oauth_redirect_url(origin: &HostedOrigin, pending: &PendingNativeOAuth) -> String {
-    let mut url = Url::parse(&origin.endpoint("/api/auth/native-start"))
+    let mut url = Url::parse(&origin.endpoint("/api/auth/oauth-redirect"))
         .expect("HostedOrigin is a valid URL");
+    url.path_segments_mut()
+        .expect("HostedOrigin is an http(s) URL")
+        .push(&pending.provider);
     url.query_pairs_mut()
-        .append_pair("provider", &pending.provider)
         .append_pair("nativeState", &pending.native_state)
         .append_pair("codeChallenge", &pending.code_challenge)
         .append_pair("codeChallengeMethod", "S256")

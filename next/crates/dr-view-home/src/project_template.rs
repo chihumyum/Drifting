@@ -19,7 +19,7 @@ use dr_ui::{
     Theme,
     components::{Button, Switch},
     fonts::Role,
-    input::{AreaEvent, FieldEvent, TextArea, TextField},
+    input::{AreaEvent, FieldEvent, TextArea, TextField, tab_through},
     sand::{self, Icon},
     style::DrStyled as _,
     tokens::{space, surface},
@@ -1205,12 +1205,24 @@ impl Home {
             true,
             &theme,
         ));
+        let mut stops = Vec::new();
+        if has_book {
+            stops.extend([
+                self.inline.word_target.focus_handle(cx),
+                self.inline.daily_word_target.focus_handle(cx),
+            ]);
+        }
+        stops.extend([
+            self.inline.agent_name.focus_handle(cx),
+            self.inline.agent_description.focus_handle(cx),
+            self.inline.agent_instructions.focus_handle(cx),
+        ]);
 
         crate::desk::module(
             "v3-home-project-template",
             t(cx, keys::project_home::project_template::TITLE),
             save_button.map(IntoElement::into_any_element),
-            block,
+            tab_through(block, stops),
             &theme,
         )
         .id("v3-home-project-template")

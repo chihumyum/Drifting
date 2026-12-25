@@ -61,6 +61,9 @@ pub const PREFERENCE_SYNC_DEBOUNCE: Duration = Duration::from_secs(1);
 
 /// Periodic background preference pull interval while connected (matches 0.1's 5m poll).
 pub const PREFERENCE_PULL_INTERVAL: Duration = Duration::from_secs(300);
+/// A window coming to the front pulls again only this long after the last
+/// round (0.1's).
+pub const PREFERENCE_FOCUS_INTERVAL: Duration = Duration::from_secs(30);
 
 const PREFERENCE_RETRY_BACKOFFS: [Duration; 4] = [
     Duration::from_secs(5),
@@ -86,6 +89,10 @@ pub struct Service {
     preference_pull_task: Option<gpui::Task<()>>,
     preference_retry_task: Option<gpui::Task<()>>,
     preference_retry_failures: u32,
+    /// When the last preference round began.
+    preference_last_run: Option<std::time::Instant>,
+    /// Hosted sync was paused when last looked at.
+    preference_paused: bool,
     /// How many times [`schedule_preference_sync`] queued a round.
     preference_sync_scheduled_count: usize,
     /// A sync round is writing what the server answered into the settings:
@@ -146,6 +153,8 @@ impl Service {
             preference_pull_task: None,
             preference_retry_task: None,
             preference_retry_failures: 0,
+            preference_last_run: None,
+            preference_paused: false,
             preference_sync_scheduled_count: 0,
             applying_remote_preferences: false,
             recording_preference_timestamps: false,
@@ -341,6 +350,32 @@ pub fn init(mut service: Service, cx: &mut App) {
             schedule_preference_sync(cx);
         }
     });
+
+    // Coming back to the app brings what other devices changed, and so does
+    // the end of a pause, as in 0.1.
+    cx.observe_new::<dr_shell::Workspace>(|_, window, cx| {
+        let Some(window) = window else {
+            return;
+        };
+        cx.observe_window_activation(window, |_, window, cx| {
+            if window.is_window_active() {
+                pull_preferences_in_front(cx);
+            }
+        })
+        .detach();
+    })
+    .detach();
+    cx.observe_global::<dr_shell::sync::StatusChanged>(|cx| {
+        let paused = dr_shell::sync::status(cx).paused;
+        if !cx.has_global::<Service>()
+            || std::mem::replace(&mut cx.global_mut::<Service>().preference_paused, paused)
+                == paused
+        {
+            return;
+        }
+        sync_preferences_now(cx);
+    })
+    .detach();
 
     // First-run Welcome / Account step (before M40's FolderStep when `init` runs before `dr_view_sea::shell::init`).
     first_run::add_step(cx, |_, cx| {
@@ -927,6 +962,24 @@ fn ensure_periodic_preference_pull(cx: &mut App) {
     }
 }
 
+fn pull_preferences_in_front(cx: &mut App) {
+    let now = cx.background_executor().now();
+    let due = cx.try_global::<Service>().is_some_and(|svc| {
+        svc.preference_last_run
+            .is_none_or(|at| now.duration_since(at) >= PREFERENCE_FOCUS_INTERVAL)
+    });
+    if due {
+        sync_preferences_now(cx);
+    }
+}
+
+/// 「立即同步」: the library, and the settings that go with the account. It
+/// ends a pause; the settings then follow once the pause is over.
+pub(crate) fn sync_now(cx: &mut App) {
+    dr_shell::sync::sync_now(cx);
+    sync_preferences_now(cx);
+}
+
 fn schedule_preference_retry(cx: &mut App) {
     let Some(delay) = cx.try_global::<Service>().and_then(|svc| {
         if svc.state.status != SessionStatus::Connected {
@@ -1139,15 +1192,21 @@ fn explicit_synced_snapshot(
         .collect()
 }
 
-/// Runs an M37 preference sync round immediately on the background executor when connected.
+/// Runs an M37 preference sync round immediately on the background executor
+/// when connected and not paused.
 pub fn sync_preferences_now(cx: &mut App) {
     let Some(svc) = cx.try_global::<Service>() else {
         return;
     };
-    if svc.state.status != SessionStatus::Connected || !cx.has_global::<Settings>() {
+    if svc.state.status != SessionStatus::Connected
+        || !cx.has_global::<Settings>()
+        || dr_shell::sync::status(cx).paused
+    {
         return;
     }
     let inner = svc.inner.clone();
+    let now = cx.background_executor().now();
+    cx.global_mut::<Service>().preference_last_run = Some(now);
     let (keys, local_values, ledger) = snapshot_synced_preferences(Settings::read(cx));
 
     let task = cx.spawn(async move |cx| {
@@ -1235,14 +1294,13 @@ fn snapshot_synced_preferences(
     for &key in &keys {
         let cur = read_explicit_synced_preference(file, key);
         let base = stored.baseline.get(key).cloned();
-        if cur != base {
+        // A setting changed and put back is a change too: the author settled
+        // on it after whatever another device chose before.
+        let changed_at = stored.local_changed_at.get(key);
+        if cur != base || changed_at.is_some() {
             let entry = ledger.entries.entry(key.to_owned()).or_default();
             if !entry.pending || entry.changed_at.is_empty() {
-                entry.changed_at = stored
-                    .local_changed_at
-                    .get(key)
-                    .cloned()
-                    .unwrap_or_else(|| now_iso.clone());
+                entry.changed_at = changed_at.cloned().unwrap_or_else(|| now_iso.clone());
                 entry.pending = true;
             }
         }
@@ -1295,14 +1353,23 @@ fn current_iso_timestamp() -> String {
     format!("{year:04}-{m:02}-{d:02}T{hour:02}:{min:02}:{sec:02}.{millis:03}Z")
 }
 
+/// Writes the built-in samples into the open library, when it is the local
+/// one. At start it may not be: the library opens before the session is looked
+/// for, so an account's that lost its session is open until the switch to the
+/// local one, whose samples are written then.
 fn seed_local_samples(cx: &mut App) {
-    if let Some(lib) = cx.try_global::<Services>().and_then(|s| s.library.clone()) {
-        let writer = first_run::write_samples(lib, cx);
-        let task = cx.spawn(async move |_| {
-            writer.await;
-        });
-        cx.global_mut::<Service>().sample_writer = Some(task);
+    let Some(lib) = cx.try_global::<Services>().and_then(|s| s.library.clone()) else {
+        return;
+    };
+    let state = &cx.global::<Service>().state;
+    if state.is_account_library || lib.library().paths().root != state.active_library_dir {
+        return;
     }
+    let writer = first_run::write_samples(lib, cx);
+    let task = cx.spawn(async move |_| {
+        writer.await;
+    });
+    cx.global_mut::<Service>().sample_writer = Some(task);
 }
 
 /// Starts swapping the open library for `target_dir` when it is another
@@ -1604,6 +1671,11 @@ mod tests {
         );
         svc.sign_up_email("林昭", "writer@example.test", "correct-horse-battery")
             .expect("sign up");
+        svc.send_verification_otp(
+            "writer@example.test",
+            dr_account::OtpPurpose::EmailVerification,
+        )
+        .expect("a code");
         let otp = server.last_otp_for("writer@example.test").expect("otp");
         let signed_in_state = svc
             .verify_email_otp("writer@example.test", &otp, Some("correct-horse-battery"))
@@ -2664,6 +2736,88 @@ mod tests {
         });
     }
 
+    /// The app opens the library the registry names before it looks for the
+    /// session. When an account's session is gone by then, its library is open
+    /// for a moment: the built-in samples go into the local one that takes its
+    /// place, never into the account's, whose next sync would upload them.
+    #[gpui::test]
+    fn an_account_library_open_without_its_session_gets_no_samples(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        let server = FakeAuthServer::start();
+        server.set_require_signup_verification(false);
+        let tmp = TempDir::new().expect("tempdir");
+        // Each with a keychain of its own: the second has lost the session.
+        let start = || {
+            Arc::new(
+                AccountService::new(
+                    server.config(),
+                    tmp.path(),
+                    "cc.drifting.next.dev",
+                    Arc::new(SecretStore::in_memory()),
+                )
+                .expect("hosted service"),
+            )
+        };
+        let account_dir = {
+            let before = start();
+            before
+                .sign_up_email("Author", "gone@example.test", "gone-password-123")
+                .expect("sign up");
+            before.state().active_library_dir
+        };
+        let books = |dir: &Path| {
+            let ws = dr_workspace::Workspace::open_dir(dir, "0.2.0-dev").expect("library");
+            let books = ws.library().docs(None, Some("book")).expect("books").len();
+            ws.close();
+            books
+        };
+        let open = dr_workspace::Workspace::open_dir(&account_dir, "0.2.0-dev").unwrap();
+        let svc = start();
+        let local_dir = svc.state().active_library_dir;
+        assert_ne!(local_dir, account_dir);
+
+        cx.update(|cx| {
+            let _ = dr_ui::init(cx);
+            dr_shell::init(
+                shell_info(),
+                Services {
+                    library: Some(open),
+                    ..Services::default()
+                },
+                SettingsFile::in_memory(),
+                cx,
+            );
+            init(Service::with_service(svc), cx);
+        });
+        let deadline = std::time::Instant::now() + Duration::from_secs(30);
+        loop {
+            cx.run_until_parked();
+            let written = cx.update(|cx| {
+                cx.global::<Services>().library.as_ref().is_some_and(|ws| {
+                    ws.library().paths().root == local_dir
+                        && ws
+                            .library()
+                            .docs(None, Some("book"))
+                            .is_ok_and(|b| b.len() == 2)
+                })
+            });
+            if written {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the local library with its samples"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        cx.update(|cx| {
+            if let Some(lib) = cx.global::<Services>().library.as_ref() {
+                lib.close();
+            }
+        });
+        assert_eq!(books(&account_dir), 0, "nothing in the account's");
+    }
+
     /// M35: with no library swap pending, the account bar shows `state` as
     /// it is, even one written straight into the `Service` (as a test of
     /// `dr-view-transfer` does) rather than through `apply_account_state`.
@@ -2891,6 +3045,117 @@ mod tests {
                 lib.close();
             }
         });
+    }
+
+    /// What another device changed arrives when the author comes back to the
+    /// window (not more than every 30 s), with 「立即同步」, and when a pause
+    /// ends; while Hosted sync is paused the account's settings wait too, as
+    /// in 0.1.
+    #[gpui::test]
+    fn coming_back_syncing_now_and_the_end_of_a_pause_bring_the_accounts_settings(
+        cx: &mut TestAppContext,
+    ) {
+        use dr_shell::settings::registry::THEME;
+        use serde_json::Value;
+
+        cx.executor().allow_parking();
+        let server = FakeAuthServer::start();
+        server.set_require_signup_verification(false);
+        let (here, there) = (
+            TempDir::new().expect("tempdir"),
+            TempDir::new().expect("tempdir"),
+        );
+        let device = |dir: &TempDir| {
+            Arc::new(
+                AccountService::new(
+                    server.config(),
+                    dir.path(),
+                    "cc.drifting.next.dev",
+                    Arc::new(SecretStore::in_memory()),
+                )
+                .expect("hosted service"),
+            )
+        };
+        let (svc, other) = (device(&here), device(&there));
+        let (email, password) = ("back@example.test", "prefs-password-123");
+        svc.sign_up_email("Author", email, password)
+            .expect("sign up");
+        other.sign_in_email(email, password).expect("sign in");
+        let signed_in = svc.state();
+        let account = signed_in.user.as_ref().expect("account").id.clone();
+        // The other device's author picks a theme.
+        let there_picks = |theme: &str| {
+            let ledger = dr_account::PreferenceLedger {
+                account_id: Some(account.clone()),
+                entries: BTreeMap::from([(
+                    THEME.to_owned(),
+                    dr_account::PreferenceLedgerEntry {
+                        changed_at: current_iso_timestamp(),
+                        pending: true,
+                    },
+                )]),
+            };
+            let values = BTreeMap::from([(THEME.to_owned(), Value::from(theme))]);
+            other
+                .sync_preferences(&[THEME], &values, &ledger)
+                .expect("the other device's change");
+            assert_eq!(server.preferences_for(email)[THEME].value, theme);
+        };
+        let theme = |cx: &mut TestAppContext| {
+            cx.run_until_parked();
+            cx.update(|cx| Settings::read(cx).get(THEME))
+        };
+
+        let (status, _) = cx.update(|cx| {
+            let _ = dr_ui::fonts::register(cx);
+            dr_shell::init(
+                shell_info(),
+                Services::default(),
+                SettingsFile::in_memory(),
+                cx,
+            );
+            init(Service::with_service(svc.clone()), cx);
+            let control = fake_sync_control(cx);
+            apply_account_state(signed_in, cx);
+            control
+        });
+        cx.run_until_parked();
+
+        there_picks("dark");
+        cx.update(pull_preferences_in_front);
+        assert_ne!(theme(cx), "dark", "just asked");
+        cx.executor().advance_clock(PREFERENCE_FOCUS_INTERVAL);
+        cx.update(pull_preferences_in_front);
+        assert_eq!(theme(cx), "dark", "back after a while");
+
+        there_picks("light");
+        cx.update(sync_now);
+        assert_eq!(theme(cx), "light", "立即同步");
+
+        let pause = |on: bool, cx: &mut TestAppContext| {
+            status.borrow_mut().paused = on;
+            cx.update(dr_shell::sync::notify_status_changed);
+        };
+        pause(true, cx);
+        there_picks("dark");
+        cx.executor().advance_clock(PREFERENCE_PULL_INTERVAL);
+        cx.update(pull_preferences_in_front);
+        assert_eq!(theme(cx), "light", "paused");
+        pause(false, cx);
+        assert_eq!(theme(cx), "dark", "the pause is over");
+
+        // Changed here and put back after the other device's change: what the
+        // author settled on last stays, and goes to the account.
+        there_picks("light");
+        std::thread::sleep(Duration::from_millis(5));
+        cx.update(|cx| {
+            for theme in ["light", "dark"] {
+                Settings::update(cx, |f| f.set(THEME, Value::from(theme), None).ok());
+            }
+            sync_preferences_now(cx);
+        });
+        assert_eq!(theme(cx), "dark", "put back here last");
+        assert_eq!(server.preferences_for(email)[THEME].value, "dark");
     }
 
     /// A sync control whose status the test sets, counting 「立即同步」.

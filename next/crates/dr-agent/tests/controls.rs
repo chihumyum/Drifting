@@ -12,7 +12,7 @@ use dr_model::id::{BookId, ConversationId};
 use dr_store::Library;
 use dr_testkit::seed::{self, Preset};
 use dr_workspace::{Actor, Workspace, WorkspaceOptions, library_options};
-use futures::{FutureExt, channel::oneshot, executor::block_on, future::BoxFuture};
+use futures::{FutureExt, StreamExt, channel::oneshot, executor::block_on, future::BoxFuture};
 use serde_json::{Value, json};
 
 struct Fixture {
@@ -381,6 +381,59 @@ fn abort_drops_stalled_driver_and_late_controls_return_closed() {
         .recv_timeout(Duration::from_secs(10))
         .expect("closed controls cannot wait for an absent worker");
     waiter.join().unwrap();
+}
+
+/// The driver and the mailbox hear of an abort at the same moment: a stream
+/// that ends on it before the run has read it does not make a failed run.
+#[test]
+fn an_abort_the_driver_sees_first_still_stops_the_run() {
+    type Acknowledgement = BoxFuture<'static, Result<()>>;
+    /// Aborts its own run from inside a poll, which the run makes after it
+    /// has looked into the mailbox, and ends the stream there.
+    #[derive(Default)]
+    struct Hasty {
+        control: Arc<Mutex<Option<Control>>>,
+        acknowledged: Arc<Mutex<Option<Acknowledgement>>>,
+    }
+    impl Driver for Hasty {
+        fn stream(
+            &self,
+            _: DriverRequest,
+            cancel: Cancellation,
+        ) -> futures::stream::BoxStream<'static, Result<DriverEvent>> {
+            let (control, acknowledged) = (self.control.clone(), self.acknowledged.clone());
+            futures::stream::poll_fn(move |cx| {
+                let Some(control) = control.lock().unwrap().take() else {
+                    cx.waker().wake_by_ref();
+                    std::thread::yield_now();
+                    return std::task::Poll::Pending;
+                };
+                *acknowledged.lock().unwrap() = Some(control.abort());
+                assert!(cancel.is_cancelled());
+                std::task::Poll::Ready(None)
+            })
+            .boxed()
+        }
+    }
+    let f = Fixture::new();
+    let driver = Arc::new(Hasty::default());
+    let tools = Arc::new(Tools {
+        descriptors: Vec::new(),
+        execute: Arc::new(|_, _| unreachable!()),
+    });
+    let runtime = Runtime::new(f.ws.clone(), driver.clone(), tools, Options::default()).unwrap();
+    let run = f.start(&runtime);
+    let session = run.session.clone();
+    *driver.control.lock().unwrap() = Some(run.control.clone());
+    assert_eq!(run.join().unwrap(), State::Aborted);
+    let acknowledged = driver.acknowledged.lock().unwrap().take().unwrap();
+    block_on(acknowledged).expect("the abort was taken");
+    assert!(
+        !events(f.ws.library(), &session, 0)
+            .unwrap()
+            .iter()
+            .any(|event| matches!(event.event, Event::Failed { .. }))
+    );
 }
 
 #[test]

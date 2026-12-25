@@ -192,11 +192,13 @@
     "agreed": "已同意傳送內容",
     "ask": "同意…",
     "body": "使用 Agent 時，對話、附上的圖片和它讀到的作品內容（正文、條目、批註、素材庫檔案、作品記憶等）會從這部裝置直接傳給 {{company}}，不經過 Drifting 的伺服器。",
+    "externalAgents": "允許 Codex、Claude Code、Antigravity 等工具存取你目前開啟的作品。每個工具只需連線一次，換作品後會跟著切換。它們讀到的內容會傳給各自的 AI 服務商。",
     "notAgreed": "還沒同意傳送內容",
     "notNow": "暫不",
     "suggestions": "開著主動建議時，最近改過的內容也會傳去。",
     "terms": "{{company}} 依自己的條款和隱私權政策處理這些內容。",
     "title": "把內容傳給 {{provider}}？",
+    "toolArguments": "設為「{{level}}」的工具不再先問你；Agent 傳給它的參數裡可能帶有你寫的內容。",
     "withdraw": "撤回同意"
   },
   "allProjects": {
@@ -337,6 +339,7 @@
     },
     "useOtp": "用電子郵件驗證碼登入",
     "verify": {
+      "sending": "正在寄送驗證碼至 {{email}}…",
       "sent": "已寄至 {{email}}，驗證碼有效期限 10 分鐘。",
       "submit": "驗證並登入",
       "verifying": "正在驗證…"
@@ -1477,7 +1480,6 @@
         "copied": "已複製。請將設定加入外部 Agent 的 MCP 設定。",
         "copy": "複製 MCP 設定",
         "create": "建立連線",
-        "desc": "允許 Codex、Claude Code、Antigravity 等工具存取你目前開啟的作品。每個工具只需連線一次，換作品後會跟著切換。",
         "installed": "已設定 {{client}}。請重新開啟用戶端或重新啟動其 MCP 伺服器載入連線，初次使用時依其工具核准提示操作。",
         "installedLeftover": "已設定 {{client}}，舊的按作品連線也已撤銷，但其中一條用戶端設定已變更或無法更新，請在用戶端刪除以 drifting_ 開頭的舊項目。",
         "local": "僅限本機存取。請保持 Drifting 開啟；返回書架時會暫停存取。撤銷連線會立即阻擋新請求，已提交的變更仍會保留。",

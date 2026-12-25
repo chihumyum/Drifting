@@ -34,6 +34,7 @@ use dr_ui::{
     input::{
         area::TextArea,
         field::{FieldEvent, TextField},
+        tab_through,
     },
     sand::{self, Icon},
     style::DrStyled,
@@ -703,6 +704,10 @@ impl Render for FeedbackDialog {
             dialog.action(cancel).action(send)
         };
 
-        div().key_context(KEY_CONTEXT).child(dialog)
+        tab_through(
+            div().key_context(KEY_CONTEXT),
+            [self.message.focus_handle(cx), self.contact.focus_handle(cx)],
+        )
+        .child(dialog)
     }
 }

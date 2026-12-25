@@ -1,7 +1,7 @@
 //! The Drifting phone app: the desktop app's library, sync, views and Agent
 //! in one iOS scene.
 //!
-//! [`app`] is the entry point; it exists for iOS targets only. Anywhere else
+//! `app` is the entry point; it exists for iOS targets only. Anywhere else
 //! this binary says so and stops, so that the workspace still builds as a
 //! whole on macOS and Windows.
 //! How to build and run it: `cargo xtask ios`, docs/rust-rewrite/phone-ios.md.

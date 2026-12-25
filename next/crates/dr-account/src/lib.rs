@@ -40,10 +40,10 @@ pub use preferences::{
 };
 pub use profile::{
     AVATAR_CANVAS_SIZE, AccountErrorCode, HostedUser, MAX_AVATAR_DATA_URL_BYTES,
-    MAX_AVATAR_UPLOAD_BYTES, MAX_PASSWORD_LENGTH, MAX_PROFILE_NAME_UTF16_UNITS, MIN_PASSWORD_BYTES,
-    crop_and_encode_avatar, crop_and_encode_avatar_with_transform, decode_avatar_rgba,
-    decode_avatar_source, is_allowed_avatar_data_url, normalize_avatar, validate_password_change,
-    validate_profile_name,
+    MAX_AVATAR_UPLOAD_BYTES, MAX_PASSWORD_LENGTH, MAX_PROFILE_NAME_UTF16_UNITS,
+    MIN_NEW_PASSWORD_LENGTH, MIN_PASSWORD_BYTES, crop_and_encode_avatar,
+    crop_and_encode_avatar_with_transform, decode_avatar_rgba, decode_avatar_source,
+    is_allowed_avatar_data_url, normalize_avatar, validate_password_change, validate_profile_name,
 };
 pub use session::{HOSTED_PROFILE_FILE, ProfileCache, SessionStatus, SessionTokenStore};
 
@@ -105,6 +105,9 @@ mod tests {
                 email: "lin@example.test".to_string()
             }
         );
+        assert_eq!(server.last_otp_for("lin@example.test"), None);
+        svc.send_verification_otp("lin@example.test", OtpPurpose::EmailVerification)
+            .expect("a code");
 
         // Unverified password sign-in returns EmailNotVerified and triggers OTP.
         let unverified_err = svc
@@ -203,8 +206,7 @@ mod tests {
         .expect("new service");
 
         let start_url = svc.start_google_oauth().expect("start google oauth");
-        assert!(start_url.contains("/api/auth/native-start?"));
-        assert!(start_url.contains("provider=google"));
+        assert!(start_url.contains("/api/auth/oauth-redirect/google?"));
         assert!(tmp.path().join(NATIVE_OAUTH_STATE_FILE).is_file());
 
         // Simulate browser callback arriving after cold restart (new AccountService instance).
@@ -237,6 +239,29 @@ mod tests {
             .complete_oauth_callback_url(&callback_url)
             .expect_err("replayed callback must fail");
         assert_eq!(replay_err.code, AccountErrorCode::OAuthStateMismatch);
+
+        // Cancelled while the browser is open: what still arrives is ignored.
+        let start_url = cold_svc.start_google_oauth().expect("start again");
+        let late =
+            server.simulate_google_oauth_redirect(&start_url, "google@example.test", "Google User");
+        cold_svc.cancel_oauth();
+        let late_err = cold_svc
+            .complete_oauth_callback_url(&late)
+            .expect_err("a cancelled sign-in signs nobody in");
+        assert_eq!(late_err.code, AccountErrorCode::OAuthStateMismatch);
+    }
+
+    /// `GET /api/auth/providers` names what the service offers; the welcome
+    /// screen and the dialog show Google by it.
+    #[test]
+    fn google_is_offered_when_the_service_names_it() {
+        let server = FakeAuthServer::start();
+        let config = server.config();
+        let origin = config.origin().expect("origin");
+        let client = HostedClient::new();
+        assert!(client.providers(origin).expect("providers").google);
+        server.set_google_enabled(false);
+        assert!(!client.providers(origin).expect("providers").google);
     }
 
     /// What the service says when a request fails reaches the dialog as a

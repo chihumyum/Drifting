@@ -176,6 +176,12 @@ fn the_shell_is_read_and_driven(cx: &mut TestAppContext) {
     .unwrap();
     let key = format!("entry:{}/mod-prose", first["id"].as_str().unwrap());
     assert_eq!(opened["opened"], json!(key));
+    // By its title, as `cargo drifting app open` names it.
+    assert_eq!(
+        call(cx, "nav.open", json!({ "entry": first["title"] })).unwrap()["opened"],
+        json!(format!("entry:{}", first["id"].as_str().unwrap()))
+    );
+    call(cx, "nav.open", json!({ "target": key })).unwrap();
     wait_for(&view, cx, editor_ready);
     // The shell hands the opened page's editor the keyboard (F6).
     call_until(cx, "state.get", json!({}), |s| {

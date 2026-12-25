@@ -22,6 +22,7 @@ use dr_ui::{
     input::{
         TextArea,
         field::{FieldEvent, TextField},
+        tab_through,
     },
     sand::{Icon, KindMark, Readout},
     style::DrStyled,
@@ -972,20 +973,26 @@ impl Home {
             );
         }
         body = body.child(
-            div()
-                .mt(px(rail.item_gap))
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(px(rail.card_pad_y))
-                .child(div().w(px(120.0)).flex_none().child(self.fact_key.clone()))
-                .child(div().flex_1().min_w_0().child(self.fact_value.clone()))
-                .child(
-                    Button::new("v3-home-fact-add", t(cx, keys::shell_ui::ADD_FACT))
-                        .text()
-                        .small()
-                        .on_click(cx.listener(|h, _, _, cx| h.add_fact(cx))),
-                ),
+            tab_through(
+                div(),
+                [
+                    self.fact_key.focus_handle(cx),
+                    self.fact_value.focus_handle(cx),
+                ],
+            )
+            .mt(px(rail.item_gap))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(rail.card_pad_y))
+            .child(div().w(px(120.0)).flex_none().child(self.fact_key.clone()))
+            .child(div().flex_1().min_w_0().child(self.fact_value.clone()))
+            .child(
+                Button::new("v3-home-fact-add", t(cx, keys::shell_ui::ADD_FACT))
+                    .text()
+                    .small()
+                    .on_click(cx.listener(|h, _, _, cx| h.add_fact(cx))),
+            ),
         );
         desk::module(
             "v3-home-facts",

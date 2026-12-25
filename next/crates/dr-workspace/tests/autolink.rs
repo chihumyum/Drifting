@@ -58,6 +58,12 @@ fn an_agents_text_gets_its_names_linked_and_the_authors_does_not() {
     let e = env();
     let b = e.book();
     let anna = element(&e, &b, "安娜");
+    // The new name looks through the text that is there before it, in the
+    // background (`autolink::backfill`): not through what comes below.
+    assert!(
+        e.ws()
+            .wait_for_link_backfill(std::time::Duration::from_secs(30))
+    );
     // The author's chapter: the author's words, not linked by a command.
     let id = e.out(
         "entry.create", json!({"book": b, "parent": common::acceptance::novel_root(e.ws(), &b, "tpl-manuscript"), "template": "tpl-chapter", "title": "雨夜", "bodies": {"mod-prose": "安娜站在门口。"}}),

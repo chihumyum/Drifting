@@ -20,6 +20,7 @@ use dr_ui::{
     input::{
         area::TextArea,
         field::{FieldEvent, TextField},
+        tab_through,
     },
     sand::{Icon, Readout},
     style::DrStyled,
@@ -2564,7 +2565,7 @@ fn dialog(shelf: &mut Shelf, window: &mut Window, cx: &mut Context<Shelf>) -> An
                 t(cx, keys::common::SAVE)
             };
             let submit = entity.clone();
-            Dialog::new("shelf-form", title)
+            let dialog = Dialog::new("shelf-form", title)
                 .body(section(
                     t(cx, keys::all_projects::NAME_LABEL),
                     name.clone().into_any_element(),
@@ -2588,7 +2589,9 @@ fn dialog(shelf: &mut Shelf, window: &mut Window, cx: &mut Context<Shelf>) -> An
                             submit.update(cx, |shelf, cx| shelf.submit_form(window, cx))
                         }),
                 )
-                .on_close(close)
+                .on_close(close);
+            tab_through(div(), [name.focus_handle(cx), summary.focus_handle(cx)])
+                .child(dialog)
                 .into_any_element()
         }
         DialogState::DeleteTemplate { template } => render_delete_template_dialog(

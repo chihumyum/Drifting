@@ -194,11 +194,13 @@
     "agreed": "Você concordou em enviar conteúdo",
     "ask": "Concordar…",
     "body": "Quando você usa o Agent, a conversa, as imagens anexadas e o que ele lê no projeto (texto, entradas, comentários, arquivos da biblioteca, memória do projeto etc.) vão deste dispositivo direto para {{company}}, sem passar pelos servidores do Drifting.",
+    "externalAgents": "Permita que Codex, Claude Code ou Antigravity acessem o livro aberto. Conecte cada ferramenta uma vez; ela acompanha você ao trocar de livro. O que elas leem é enviado aos próprios provedores de IA delas.",
     "notAgreed": "Você ainda não concordou em enviar conteúdo",
     "notNow": "Agora não",
     "suggestions": "Com as sugestões proativas ligadas, o que mudou há pouco também é enviado.",
     "terms": "{{company}} trata isso conforme os próprios termos e a própria política de privacidade.",
     "title": "Enviar seu conteúdo para {{provider}}?",
+    "toolArguments": "Uma ferramenta em “{{level}}” não pergunta mais antes; o que o Agent passa a ela pode conter o que você escreveu.",
     "withdraw": "Retirar o consentimento"
   },
   "allProjects": {
@@ -341,6 +343,7 @@
     },
     "useOtp": "Entrar com código por e-mail",
     "verify": {
+      "sending": "Enviando código para {{email}}…",
       "sent": "Enviado para {{email}}. O código vale por 10 minutos.",
       "submit": "Verificar e entrar",
       "verifying": "Verificando…"
@@ -1497,7 +1500,6 @@
         "copied": "Copiado. Adicione esta configuração aos ajustes MCP do agente externo.",
         "copy": "Copiar configuração MCP",
         "create": "Criar conexão",
-        "desc": "Permita que Codex, Claude Code ou Antigravity acessem o livro aberto. Conecte cada ferramenta uma vez; ela acompanha você ao trocar de livro.",
         "installed": "{{client}} configurado. Reabra o cliente ou reinicie seu servidor MCP para carregar a conexão; siga as aprovações de ferramentas no primeiro uso.",
         "installedLeftover": "{{client}} configurado e suas conexões anteriores por livro revogadas, mas uma das entradas do cliente mudou ou não pôde ser atualizada; remova no cliente a entrada antiga que começa com drifting_.",
         "local": "Apenas acesso local. Mantenha Drifting aberto; o acesso pausa enquanto você está na estante. Revogar bloqueia novas solicitações imediatamente; alterações confirmadas permanecem.",

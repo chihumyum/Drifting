@@ -192,11 +192,13 @@
     "agreed": "Du hast dem Senden von Inhalten zugestimmt",
     "ask": "Zustimmen…",
     "body": "Wenn du den Agent nutzt, gehen das Gespräch, angehängte Bilder und was er im Projekt liest (Text, Einträge, Kommentare, Dateien der Materialsammlung, Projektgedächtnis usw.) von diesem Gerät direkt an {{company}}, nicht über die Server von Drifting.",
+    "externalAgents": "Erlaube Codex, Claude Code oder Antigravity den Zugriff auf das geöffnete Buch. Verbinde jedes Werkzeug einmal; es folgt dir, wenn du das Buch wechselst. Was sie lesen, geht an ihre eigenen KI-Anbieter.",
     "notAgreed": "Du hast dem Senden von Inhalten noch nicht zugestimmt",
     "notNow": "Nicht jetzt",
     "suggestions": "Sind proaktive Vorschläge an, wird auch gesendet, was sich zuletzt geändert hat.",
     "terms": "{{company}} verarbeitet das nach eigenen Bedingungen und eigener Datenschutzerklärung.",
     "title": "Inhalte an {{provider}} senden?",
+    "toolArguments": "Ein Werkzeug auf „{{level}}“ fragt nicht mehr nach; was der Agent ihm übergibt, kann deinen Text enthalten.",
     "withdraw": "Zustimmung widerrufen"
   },
   "allProjects": {
@@ -337,6 +339,7 @@
     },
     "useOtp": "Mit E-Mail-Code anmelden",
     "verify": {
+      "sending": "Code wird an {{email}} gesendet…",
       "sent": "An {{email}} gesendet. Der Code gilt 10 Minuten.",
       "submit": "Bestätigen und anmelden",
       "verifying": "Wird geprüft…"
@@ -1485,7 +1488,6 @@
         "copied": "Kopiert. Füge die Konfiguration den MCP-Einstellungen deines externen Agent hinzu.",
         "copy": "MCP-Konfiguration kopieren",
         "create": "Verbindung erstellen",
-        "desc": "Erlaube Codex, Claude Code oder Antigravity den Zugriff auf das geöffnete Buch. Verbinde jedes Werkzeug einmal; es folgt dir, wenn du das Buch wechselst.",
         "installed": "{{client}} ist eingerichtet. Öffne den Client erneut oder starte seinen MCP-Server neu. Folge bei der ersten Nutzung seinen Werkzeugfreigaben.",
         "installedLeftover": "{{client}} ist eingerichtet und seine früheren Verbindungen pro Buch sind widerrufen, aber ein Clienteintrag wurde geändert oder konnte nicht aktualisiert werden; entferne im Client den alten Eintrag, der mit drifting_ beginnt.",
         "local": "Nur lokaler Zugriff. Drifting geöffnet lassen; im Bücherregal ruht der Zugriff. Ein Widerruf blockiert neue Anfragen sofort; bestätigte Änderungen bleiben erhalten.",

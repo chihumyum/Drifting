@@ -33,7 +33,7 @@ use dr_ui::{
     },
     fonts::Role,
     glass::{self, Kind as GlassKind, Mode, Spec, Tone},
-    input::{FieldEvent, TextArea, TextField},
+    input::{FieldEvent, TextArea, TextField, tab_through},
     sand::{self, Icon, KindMark},
     style::DrStyled,
     tokens::{Rgb, radius, surface},
@@ -1709,7 +1709,16 @@ impl Render for SaveTemplateDialog {
         .on_close(move |_, cx| {
             close_entity.update(cx, |d, cx| d.close(cx));
         })
-        .body(grid)
+        .body(tab_through(
+            grid,
+            [
+                self.name.focus_handle(cx),
+                self.description.focus_handle(cx),
+                self.agent_name.focus_handle(cx),
+                self.agent_description.focus_handle(cx),
+                self.agent_instructions.focus_handle(cx),
+            ],
+        ))
         .when_some(error_el, |d, e| d.status(e))
         .action(
             Button::new("v3-save-tpl-cancel", t(cx, keys::common::CANCEL))

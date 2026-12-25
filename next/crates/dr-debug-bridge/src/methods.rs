@@ -127,7 +127,7 @@ pub const METHODS: &[(&str, &str)] = &[
     ),
     (
         "nav.open",
-        "{target} (a page key: entry:<id>[/<module>], material:<id>, template:<id>, book), {chapter} (an id or a title) or {link} (a location link): open it as a kept tab ({preview: true} for a preview)",
+        "{target} (a page key: entry:<id>[/<module>], material:<id>, template:<id>, book:<id>), {entry} (an id or a title: the first with it in the book's order) or {link} (a location link): open it as a kept tab ({preview: true} for a preview)",
     ),
     (
         "book.open",
@@ -902,8 +902,17 @@ fn open(p: &Value, cx: &mut App) -> Out {
                     "{key} is not a page key (entry:<id>[/<module>], material:<id>, template:<id>, book:<id>)"
                 ))
             })?
+        } else if let Some(name) = p.get("entry").and_then(Value::as_str) {
+            let entries = ws.book.v3().map_or(&[][..], |b| &b.entries);
+            let id = entries
+                .iter()
+                .find(|e| e.id == name)
+                .or_else(|| entries.iter().find(|e| e.title == name))
+                .and_then(|e| e.id.parse().ok())
+                .ok_or_else(|| not_found(format!("no entry {name} in this book")))?;
+            Target::Entry { id, module: None }
         } else {
-            return Err(bad("give params.target or params.link"));
+            return Err(bad("give params.target, params.entry or params.link"));
         };
         if !ws.book.exists(&target) {
             return Err(not_found(format!("{} is not in this book", target.key())));

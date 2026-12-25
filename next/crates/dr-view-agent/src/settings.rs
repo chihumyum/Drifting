@@ -825,11 +825,8 @@ impl Render for AgentMemorySettingsView {
                 .border_color(p.hairline())
                 .child(view.clone())
                 .into_any_element(),
-            None => div()
-                .py(px(8.0))
-                .text_color(p.muted().solid())
-                .child(t(cx, keys::settings::agent_usage::NO_PROJECT_HISTORY))
-                .into_any_element(),
+            // The usage and the history next to it say to open a project.
+            None => gpui::Empty.into_any_element(),
         }
     }
 }

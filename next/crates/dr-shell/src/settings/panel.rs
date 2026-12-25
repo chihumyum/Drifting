@@ -793,15 +793,22 @@ fn rail(
     let s = theme.scale;
     let page = theme.density.page();
     let row_h = (s.menu_row - page.rail_row_less).max(24.0);
-    let back = div().debug_selector(|| "settings-close".into()).child(
-        Button::new("settings-close", t(cx, keys::shell_ui::BACK_PLAIN))
-            .text()
-            .small()
-            .icon(Icon::ArrowBack)
-            .on_click(move |_, _, cx| {
-                panel.update(cx, |_, cx| cx.emit(PanelEvent::Close));
-            }),
-    );
+    let back = div()
+        .flex_none()
+        .h(px(TITLEBAR_HEIGHT))
+        .flex()
+        .items_center()
+        .child(
+            div().debug_selector(|| "settings-close".into()).child(
+                Button::new("settings-close", t(cx, keys::shell_ui::BACK_PLAIN))
+                    .text()
+                    .small()
+                    .icon(Icon::ArrowBack)
+                    .on_click(move |_, _, cx| {
+                        panel.update(cx, |_, cx| cx.emit(PanelEvent::Close));
+                    }),
+            ),
+        );
     let mut col = div()
         .id("settings-rail")
         .flex_none()
@@ -819,15 +826,23 @@ fn rail(
                 .left(px(LEADING_INSET))
                 .right(px(8.0))
                 .h(px(TITLEBAR_HEIGHT))
+                .overflow_hidden()
                 .flex()
                 .flex_row()
-                .items_center()
-                .gap(px(6.0))
+                .flex_wrap()
+                .gap_x(px(6.0))
                 .child(back)
+                // Beside the way back where both fit; in a language where they
+                // do not (Zurück, Einstellungen) it wraps out of this one line,
+                // whole, instead of ending in an ellipsis.
                 .child(
                     div()
-                        .min_w_0()
-                        .truncate()
+                        .debug_selector(|| "settings-title".into())
+                        .flex_none()
+                        .h(px(TITLEBAR_HEIGHT))
+                        .flex()
+                        .items_center()
+                        .whitespace_nowrap()
                         .font_role(Role::Structure)
                         .weight(weight::BOLD)
                         .type_px(s.secondary, s.line_body)

@@ -331,6 +331,8 @@ Inter 的 OFL 没有保留字体名（google/fonts `86aced91` 的 `ofl/inter/OFL
 - **组字中点一下，也丢掉拼音**（macOS，2026-12-25）：GPUI `0.3.0` 起，输入法没理这一下点击时，GPUI 会在框的鼠标按下之前叫它丢掉组字、再调 `unmark_text`。平时 `unmark_text` 是「上屏」，点击途中来的（`ime::pointer_press_in_flight`，和编辑器认法一样）改成丢掉，光标落在点的地方。测试 `a_press_drops_the_composition_and_places_the_caret`（`tests/field.rs`、`tests/area.rs`）；真输入法没验过。
 - **失焦之后输入法送来的字不收**：失焦到下一帧之间，窗口还会把输入法的调用转给这个框；这时框已经没有键盘，送来的字（比如输入法迟到的上屏）一律不收。
 - 一行就是一行：粘贴和输入法送来的换行都变成空格。按字素簇移动和删除。
+- **提示字放不下就收成「…」**（2026-12-25）：以前按框的宽度硬切，德语、法语的设置搜索框会断在字中间。测试 `a_placeholder_wider_than_its_field_ends_in_an_ellipsis`。
+- **Tab 在一张表单的各格之间走**（2026-12-25）：表单的外层用 `input::tab_through(form, stops)`，⇧Tab 往回，走到头接回第一格；输入法送来的制表符不进框。测试 `tab_walks_the_fields_of_a_form`（`tests/field.rs`）。
 - 光标 530 ms 闪一次，只在有焦点时；失焦后计时器停掉。
 
 无边框的两种（第四个里程碑）：

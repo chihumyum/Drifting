@@ -22,7 +22,7 @@ use dr_ui::{
     Theme,
     components::{Button, PanelIconButton, SandCell},
     fonts::Role,
-    input::{FieldEvent, TextField},
+    input::{FieldEvent, TextField, tab_through},
     sand::{Icon, Kind},
     style::DrStyled,
     tokens::surface,
@@ -539,7 +539,11 @@ impl LocalConnectionView {
                     .child(failure_text(error, cx)),
             );
         }
-        col.into_any_element()
+        tab_through(
+            col,
+            [self.address.focus_handle(cx), self.key.focus_handle(cx)],
+        )
+        .into_any_element()
     }
 
     /// The form on a phone's settings: a card over the keyboard, a press off

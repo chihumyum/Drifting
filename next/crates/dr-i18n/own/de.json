@@ -46,11 +46,13 @@
     "agreed": "Du hast dem Senden von Inhalten zugestimmt",
     "ask": "Zustimmen…",
     "body": "Wenn du den Agent nutzt, gehen das Gespräch, angehängte Bilder und was er im Projekt liest (Text, Einträge, Kommentare, Dateien der Materialsammlung, Projektgedächtnis usw.) von diesem Gerät direkt an {{company}}, nicht über die Server von Drifting.",
+    "externalAgents": "Erlaube Codex, Claude Code oder Antigravity den Zugriff auf das geöffnete Buch. Verbinde jedes Werkzeug einmal; es folgt dir, wenn du das Buch wechselst. Was sie lesen, geht an ihre eigenen KI-Anbieter.",
     "notAgreed": "Du hast dem Senden von Inhalten noch nicht zugestimmt",
     "notNow": "Nicht jetzt",
     "suggestions": "Sind proaktive Vorschläge an, wird auch gesendet, was sich zuletzt geändert hat.",
     "terms": "{{company}} verarbeitet das nach eigenen Bedingungen und eigener Datenschutzerklärung.",
     "title": "Inhalte an {{provider}} senden?",
+    "toolArguments": "Ein Werkzeug auf „{{level}}“ fragt nicht mehr nach; was der Agent ihm übergibt, kann deinen Text enthalten.",
     "withdraw": "Zustimmung widerrufen"
   },
   "allProjects": {
