@@ -665,9 +665,10 @@ impl BookEditor {
 
     fn on_note(&mut self, chapter: usize, event: crate::embeds::NoteEvent, cx: &mut Context<Self>) {
         match event {
-            crate::embeds::NoteEvent::OpenLinkV3(link) => self
-                .assist
-                .update(cx, |a, cx| a.open_entity_link_v3(link, cx)),
+            crate::embeds::NoteEvent::OpenLinkV3(link) => {
+                self.assist
+                    .update(cx, |a, cx| a.open_entity_link_v3(link, cx));
+            }
             crate::embeds::NoteEvent::Edited => {
                 self.pages.edited(chapter, &self.editor, cx);
                 if let Some(doc) = self.chapters.get(chapter).map(|c| c.doc.clone()) {

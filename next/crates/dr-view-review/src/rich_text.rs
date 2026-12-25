@@ -10,19 +10,36 @@ use dr_ui::rich_text::{
 /// Builds a read-only [`RichTextView`] styled with the workspace's Entry Prose
 /// typography (`font_family`, `body_size`, `body_line_height`, and
 /// `paragraph_spacing`) from [`dr_editor::resolved_prose_style`].
+///
+/// With entity links switched off a name is the text around it, as in the
+/// prose.
 pub fn comment_rich_text(
     id: impl Into<gpui::ElementId>,
     doc: RichDoc,
     theme: &dr_ui::Theme,
     cx: &gpui::App,
 ) -> RichTextView {
-    let (style, _, _) = dr_editor::resolved_prose_style(theme, cx);
+    let (style, _, settings) = dr_editor::resolved_prose_style(theme, cx);
+    let doc = if settings.entity_link_interactive {
+        doc
+    } else {
+        without_entities(doc)
+    };
     dr_ui::rich_text::rich_text(id, doc)
         .font_role(Role::Prose)
         .font_family(style.font_family)
         .text_size(style.body_size)
         .line_height(gpui::relative(style.body_line_height))
         .paragraph_spacing(style.paragraph_spacing)
+}
+
+fn without_entities(mut doc: RichDoc) -> RichDoc {
+    for paragraph in &mut doc.paragraphs {
+        for span in &mut paragraph.spans {
+            span.style.entity = None;
+        }
+    }
+    doc
 }
 
 /// Converts a model [`RichText`] into a render-ready [`RichDoc`], mapping
@@ -83,6 +100,42 @@ pub fn to_ui_rich_doc(rich: &RichText) -> RichDoc {
 mod tests {
     use super::*;
     use dr_model::v3::{RichBlock, RichBlockStyle, RichMarks, RichRun};
+
+    #[test]
+    fn names_are_text_while_links_are_off() {
+        let run = |text: &str, marks: RichMarks| RichRun {
+            text: text.into(),
+            marks,
+        };
+        let doc = to_ui_rich_doc(&RichText {
+            blocks: vec![RichBlock {
+                runs: vec![
+                    run(
+                        "林岚",
+                        RichMarks {
+                            entity: Some("e-1".into()),
+                            bold: true,
+                            ..Default::default()
+                        },
+                    ),
+                    run(
+                        "网页",
+                        RichMarks {
+                            link: Some("https://example.com".into()),
+                            ..Default::default()
+                        },
+                    ),
+                ],
+                ..Default::default()
+            }],
+        });
+        let plain = without_entities(doc.clone());
+        let [name, web] = &plain.paragraphs[0].spans[..] else {
+            panic!("two spans")
+        };
+        assert!(name.style.entity.is_none() && name.style.bold);
+        assert_eq!(web, &doc.paragraphs[0].spans[1]);
+    }
 
     #[test]
     fn maps_blocks_lists_marks_and_drops_empty_runs() {

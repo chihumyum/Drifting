@@ -439,9 +439,10 @@ impl ChapterEditor {
 
     fn on_note(&mut self, event: NoteEvent, cx: &mut Context<Self>) {
         match event {
-            NoteEvent::OpenLinkV3(link) => self
-                .assist
-                .update(cx, |a, cx| a.open_entity_link_v3(link, cx)),
+            NoteEvent::OpenLinkV3(link) => {
+                self.assist
+                    .update(cx, |a, cx| a.open_entity_link_v3(link, cx));
+            }
             NoteEvent::Edited => {
                 self.pages.edited(0, &self.editor, cx);
                 cx.emit(ChapterEditorEvent::Edited);

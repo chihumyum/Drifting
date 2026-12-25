@@ -34,7 +34,7 @@ use dr_ui::{
 use gpui::{
     AnyElement, App, Context, DispatchPhase, Focusable as _, HitboxBehavior,
     InteractiveElement as _, IntoElement, MouseDownEvent, ParentElement as _, Pixels, Point,
-    ScrollDelta, ScrollEvent, ScrollSource, StatefulInteractiveElement as _, Styled as _,
+    ScrollDelta, ScrollEvent, ScrollSource, StatefulInteractiveElement as _, Styled as _, Task,
     TouchDragEvent, TouchPhase, Window, canvas, div, linear_color_stop, linear_gradient,
     prelude::FluentBuilder as _, px,
 };
@@ -77,7 +77,12 @@ pub struct Room {
     pub keyboard: f32,
 }
 
-pub fn room(window: &Window) -> Room {
+/// How high the keyboard stands over the foot of a window on a computer,
+/// which has none of its own (tests).
+pub struct StandInKeyboard(pub f32);
+impl gpui::Global for StandInKeyboard {}
+
+pub fn room(window: &Window, cx: &App) -> Room {
     let insets = window.insets();
     let (top, foot) = (
         f32::from(insets.safe_area.top),
@@ -87,7 +92,7 @@ pub fn room(window: &Window) -> Room {
         return Room {
             top: STAND_IN_INSETS.0,
             foot: STAND_IN_INSETS.1,
-            keyboard: 0.0,
+            keyboard: cx.try_global::<StandInKeyboard>().map_or(0.0, |k| k.0),
         };
     }
     Room {
@@ -98,8 +103,8 @@ pub fn room(window: &Window) -> Room {
 }
 
 /// A page over the whole window, without the foot row (All Projects).
-pub(super) fn whole_window(window: &Window, cx: &mut App) {
-    let room = room(window);
+pub(super) fn whole_window(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>) {
+    let room = ws.phone_room(window, cx);
     let foot = room.foot.max(room.keyboard);
     touch::set_room(room.top, foot, foot, cx);
 }
@@ -152,6 +157,8 @@ pub struct Phone {
     show_paper: bool,
     /// The room the window keeps clear, as last drawn.
     room: Room,
+    /// The keyboard went: what was written in lets go, unless it comes back.
+    keyboard_gone: Option<Task<()>>,
     /// How far over the window's foot the keyboard's row reaches, while it
     /// is drawn: a notice stands over it.
     pub(super) keys_top: Option<f32>,
@@ -170,6 +177,7 @@ impl Phone {
             nudge: nudge::Nudge::default(),
             show_paper: false,
             room: Room::default(),
+            keyboard_gone: None,
             keys_top: None,
         }
     }
@@ -194,6 +202,24 @@ impl Workspace {
     /// Whether the workspace is drawn for a phone.
     pub fn is_phone(&self) -> bool {
         self.phone.on
+    }
+
+    /// The room to draw in now; a keyboard that came or went since the last
+    /// frame is seen here.
+    fn phone_room(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Room {
+        let room = room(window, cx);
+        let before = std::mem::replace(&mut self.phone.room, room);
+        if room.keyboard > 0.0 {
+            self.phone.keyboard_gone = None;
+        } else if before.keyboard > 0.0 {
+            self.phone.keyboard_gone = Some(super::phone_keys::keyboard_gone(window, cx));
+        }
+        room
+    }
+
+    /// Whether the keyboard is on screen, as last drawn.
+    pub(super) fn keyboard_up(&self) -> bool {
+        self.phone.room.keyboard > 0.0
     }
 
     /// What lies over the phone's paper now.
@@ -330,7 +356,7 @@ impl Workspace {
 
     /// The keyboard is up over a page's text.
     pub(super) fn phone_writing(&self, window: &Window, cx: &App) -> bool {
-        self.phone.room.keyboard > 0.0
+        self.keyboard_up()
             || (!cfg!(target_os = "ios") && self.text_focused(window, cx))
             || self.phone_selecting(cx)
     }
@@ -513,8 +539,7 @@ pub(super) fn desk(
     let p = theme.palette;
     let size = window.viewport_size();
     let (w, h) = (f32::from(size.width), f32::from(size.height));
-    let room = room(window);
-    ws.phone.room = room;
+    let room = ws.phone_room(window, cx);
     let now = anim::now();
     if std::mem::take(&mut ws.phone.show_paper)
         && !matches!(ws.stand(cx), Stand::Paper | Stand::Foot)

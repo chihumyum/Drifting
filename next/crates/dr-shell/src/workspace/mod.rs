@@ -2397,7 +2397,7 @@ impl Render for Workspace {
             && let Some(shelf) = self.shelf.clone()
         {
             if self.phone.on {
-                phone::whole_window(window, cx);
+                phone::whole_window(self, window, cx);
             }
             return self.render_shelf(shelf, window, cx);
         }
@@ -2653,7 +2653,7 @@ impl Workspace {
         // A phone's lies on the sea, as the bookshelf it stands for.
         let phone = dr_ui::touch::is_phone(cx);
         if phone {
-            phone::whole_window(window, cx);
+            phone::whole_window(self, window, cx);
             self.sea_shelf(window, cx);
         }
         let strip = chrome::drag_region(

@@ -567,6 +567,7 @@ editor.update(cx, |editor, cx| {
 | `ProseEditor::element_at_opacity(&editor, opacity, cx)` | 叠化里用，代替每帧通知 |
 | `CommentRequested { doc, range, text }`（两个视图都发；单独的事件类型，已有的 `ChapterEditorEvent` 匹配不受影响） | 浮条的「添加批注」 |
 | `EditorSettings::auto_entity_links`（键 `editor.auto_entity_links`） | 自动链接开关 |
+| `EditorSettings::entity_link_interactive`（键 `editor.entity_link_interactive`，「启用条目链接」） | 条目链接显不显示：关掉时不画（`LinkAppearance::hidden`）、不出卡、点不开，字照旧；见 [kernel-v5.md](../kernel-v5.md) 第 16 节 |
 | `assist()` | 选择器、浮条的状态（测试和外壳自己的检查用）；`assist::{trigger, BlockChoice, MenuRow, LINK_DELAY, BAR_DELAY}` |
 | `MaterialOpened { doc, material }`（第五批） | 素材笔记里点了嵌入的素材：打开素材标签 |
 | `ChapterEditor::{note_embeds, insert_table, insert_material, toggle_highlight, focused_prose}`（第五批） | 素材笔记的表格和素材、⌘⇧H；`focused_prose` 是正文或格子里正拿着光标的那个编辑器 |
