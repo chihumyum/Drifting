@@ -237,12 +237,9 @@ async function authoring(library: Library) {
 
 /**
  * One real handoff pass at quit, with the stores' WebView storage as it is.
- * `failed`: bodies it cannot re-project (0.1 refuses to write a chapter in
- * Recently Deleted, so such a chapter whose cache bytes differ from its Yjs
- * rendering stays unstamped). `orphaned`: Yjs documents of what was deleted
- * for good (0.1 keeps them).
+ * `orphaned`: Yjs documents of what was deleted for good (0.1 keeps them).
  */
-async function handoffPass(library: Library, failed = 0, orphaned = 0) {
+async function handoffPass(library: Library, orphaned = 0) {
   const m = await modules();
   const result = await m.runV2Handoff({ liveDocuments: 'include' }, {
     ...m.defaultV2HandoffDependencies(),
@@ -251,7 +248,7 @@ async function handoffPass(library: Library, failed = 0, orphaned = 0) {
     isLive: () => false,
     yieldToUi: async () => undefined,
   });
-  expect(result).toMatchObject({ failed, orphaned, deferred: 0, skippedLive: 0 });
+  expect(result).toMatchObject({ failed: 0, orphaned, deferred: 0, skippedLive: 0 });
   return result;
 }
 
@@ -783,7 +780,7 @@ describe.skipIf(!FIXTURE_DIR)('M10 import fixtures', () => {
     let first: Awaited<ReturnType<typeof handoffPass>>;
     let left: string[];
     try {
-      first = await handoffPass(library, 1);
+      first = await handoffPass(library);
       left = (library.gateway.database.prepare('SELECT id FROM entity_snapshot_history WHERE content_json IS NULL ORDER BY id').all() as { id: string }[])
         .map((row) => row.id);
     } finally {
@@ -804,7 +801,7 @@ describe.skipIf(!FIXTURE_DIR)('M10 import fixtures', () => {
     library = await openLibrary('sample-wide');
     let second: Awaited<ReturnType<typeof handoffPass>>;
     try {
-      second = await handoffPass(library, 1);
+      second = await handoffPass(library);
     } finally {
       await closeLibrary(library);
     }
@@ -813,9 +810,8 @@ describe.skipIf(!FIXTURE_DIR)('M10 import fixtures', () => {
       ...added, handoff: [first, second],
     });
     expect(entry.history).toMatchObject({ rows: 42, previewMissing: 0 });
-    // Only the deleted chapter is left unstamped; it never changed after its
-    // creation seed, so the import still proves it fresh.
-    expect(entry.documents).toMatchObject({ textStaleCaches: 0, notStamped: 1 });
+    // Every body is stamped, the deleted chapter's too.
+    expect(entry.documents).toMatchObject({ textStaleCaches: 0, notStamped: 0 });
     manifest.push(entry);
   }, 600_000);
 
@@ -896,13 +892,18 @@ describe.skipIf(!FIXTURE_DIR)('M10 import fixtures', () => {
     } finally {
       await closeLibrary(library);
     }
-    // The last 0.1 release quits once. It cannot rewrite the deleted
-    // chapter's cache (0.1 refuses writes to Recently Deleted), so that
-    // chapter stays unproven: the gate stops on it, 「仍然导入」 carries it.
+    // The last 0.1 release quits once. Up to alpha.16 it cannot rewrite the
+    // deleted chapter's cache nor stamp it: left here as those builds leave
+    // it. The import takes it from its cache without asking.
     library = await openLibrary('sample-damaged');
     let handoff: Awaited<ReturnType<typeof handoffPass>>;
     try {
-      handoff = await handoffPass(library, 1, 1);
+      const sql = library.gateway.database;
+      const chapter = damage.editedThenDeletedChapter as string;
+      const cache = sql.prepare('SELECT content_json AS json FROM node_content WHERE node_id = ?').get(chapter) as { json: string };
+      handoff = await handoffPass(library, 1);
+      sql.prepare('UPDATE node_content SET content_json = ? WHERE node_id = ?').run(cache.json, chapter);
+      sql.prepare(`UPDATE library_state SET value_json = json_remove(value_json, '$.documents."node-content:${chapter}"') WHERE key = 'v2-handoff'`).run();
     } finally {
       await closeLibrary(library);
     }
