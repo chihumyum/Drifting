@@ -300,6 +300,10 @@
       "privacy": "Datenschutzerklärung",
       "terms": "Nutzungsbedingungen"
     },
+    "newPassword": {
+      "length": "10–128 Zeichen.",
+      "wrongLength": "Das neue Passwort muss 10–128 Zeichen enthalten."
+    },
     "noAccount": "Noch kein Konto?",
     "otp": {
       "codeSub": "An {{email}} gesendet. Der Code gilt 10 Minuten.",
@@ -1512,6 +1516,7 @@
     "agentMemory": {
       "title": "Projektgedächtnis"
     },
+    "agentProvider": "Anbieter",
     "agentUsage": {
       "all": "Gesamtzeit",
       "clearConfirm": "Gesamten Verlauf leeren? Dadurch werden {{count}} Agent-Gespräche dieses Projekts entfernt.",
@@ -1684,7 +1689,6 @@
         "CURRENT_PASSWORD_REQUIRED": "Gib dein aktuelles Passwort ein.",
         "INVALID_AVATAR": "Dieses Bild kann nicht verwendet werden. Wähle ein anderes JPG, PNG oder WebP.",
         "INVALID_PASSWORD": "Das aktuelle Passwort ist falsch.",
-        "INVALID_PASSWORD_LENGTH": "Das neue Passwort muss 8–128 Zeichen enthalten.",
         "INVALID_PROFILE_NAME": "Gib einen Anzeigenamen mit 1–80 Zeichen ein.",
         "PASSWORD_MISMATCH": "Die neuen Passwörter stimmen nicht überein.",
         "PASSWORD_UNCHANGED": "Wähle ein anderes Passwort.",
@@ -1717,7 +1721,6 @@
       "new_password": "Neues Passwort",
       "no_account": "Nicht angemeldet",
       "not_started": "Synchronisierung konnte nicht starten. Deine Texte bleiben auf dem Gerät; öffne Drifting erneut.",
-      "password_description": "8–128 Zeichen.",
       "password_saved": "Passwort geändert. Andere Geräte müssen sich neu anmelden.",
       "password_sessions": "Beim Passwortwechsel werden andere Geräte abgemeldet. Dieses Gerät bleibt angemeldet.",
       "password_title": "Passwort",
@@ -1806,9 +1809,6 @@
     "language": {
       "ui_locale": "Oberflächensprache",
       "ui_locale_desc": "Sprache für Menüs, Schaltflächen und Meldungen. Deine Texte bleiben unverändert."
-    },
-    "models": {
-      "title": "Die Dienste, mit denen sich Driftings KI-Funktionen verbinden."
     },
     "privacy": {
       "copyDiagnostics": "Zusammenfassung kopieren",

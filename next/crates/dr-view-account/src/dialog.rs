@@ -102,12 +102,7 @@ fn new_password_length(password: &str, cx: &App) -> Option<SharedString> {
     if length < MIN_NEW_PASSWORD_LENGTH {
         return Some(t(cx, keys::auth::fields::PASSWORD_SIGNUP_PLACEHOLDER));
     }
-    (length > MAX_PASSWORD_LENGTH).then(|| {
-        t(
-            cx,
-            keys::settings::hosted::account_errors::INVALID_PASSWORD_LENGTH,
-        )
-    })
+    (length > MAX_PASSWORD_LENGTH).then(|| t(cx, keys::auth::new_password::WRONG_LENGTH))
 }
 
 impl AuthDialog {

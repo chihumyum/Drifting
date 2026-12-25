@@ -108,6 +108,10 @@
     "signOut": {
       "devicePending": "{{count}} Änderungen auf diesem Gerät fehlen noch in der Cloud. Beim Abmelden bleiben sie hier und werden beim erneuten Anmelden in dieses Konto hochgeladen.",
       "deviceUploading": "Änderungen dieses Geräts werden hochgeladen: {{count}} übrig."
+    },
+    "newPassword": {
+      "length": "10–128 Zeichen.",
+      "wrongLength": "Das neue Passwort muss 10–128 Zeichen enthalten."
     }
   },
   "consentCard": {
@@ -617,7 +621,8 @@
       "refused_version": "Das geladene Update ist nicht die angegebene Version, möglicherweise eine ältere, und wurde abgelehnt. Die aktuelle Version funktioniert weiter.",
       "restart": "Neu starten und aktualisieren",
       "server_error": "Der Update-Dienst hat gerade ein Problem. Versuche es später erneut; die aktuelle Version funktioniert weiter."
-    }
+    },
+    "agentProvider": "Anbieter"
   },
   "shell_ui": {
     "add_fact": "Feld hinzufügen",

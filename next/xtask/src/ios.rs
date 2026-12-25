@@ -14,6 +14,10 @@
 //! stays). `--debug-bridge` builds the debug bridge in and gives it a folder
 //! `cargo drifting app` can be pointed at (`dr_debug_protocol::place`).
 //!
+//! `--phone` builds for a real iPhone paired with this Mac instead, signs
+//! with the developer's certificate and provisioning profile
+//! (`crate::ios_phone`), installs it (over Wi-Fi too) and starts it.
+//!
 //! Docs: docs/rust-rewrite/phone-ios.md.
 
 use std::ffi::OsStr;
@@ -26,9 +30,13 @@ use dr_testkit::seed::Preset;
 use serde_json::json;
 
 use crate::dev::{DEV_BUNDLE_ID, PROFILE_ENV, valid_instance};
+use crate::ios_phone;
 
 pub const PACKAGE: &str = "drifting-ios";
 pub const TARGET: &str = "aarch64-apple-ios-sim";
+pub const PHONE_TARGET: &str = "aarch64-apple-ios";
+/// The home screen's, 60 points at both densities a phone has.
+const ICONS: [&str; 2] = ["AppIcon60x60@2x.png", "AppIcon60x60@3x.png"];
 /// The oldest iOS GPUI's backend supports, `MinimumOSVersion` in Info.plist.
 pub const MINIMUM_IOS: &str = "15.0";
 /// The simulator used when `--device` names none.
@@ -41,12 +49,14 @@ pub const DEFAULT_DEVICE: &str = "iPhone 17 Pro";
 const SIMCTL: &str =
     "/Library/Developer/PrivateFrameworks/CoreSimulator.framework/Versions/A/Resources/bin/simctl";
 /// What simctl needs to find Xcode, when the caller has not said.
-const DEVELOPER_DIR: &str = "/Applications/Xcode.app/Contents/Developer";
+pub(crate) const DEVELOPER_DIR: &str = "/Applications/Xcode.app/Contents/Developer";
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Options {
-    /// A simulator's name or UDID.
+    /// A simulator's name or UDID; a phone's with `phone`.
     pub device: Option<String>,
+    /// A real iPhone instead of a simulator.
+    pub phone: bool,
     pub instance: Option<String>,
     pub seed: Option<String>,
     pub print_config: bool,
@@ -67,7 +77,8 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
                 .ok_or(format!("{a} needs {what}"))
         };
         match a.as_str() {
-            "--device" => o.device = Some(value("a simulator's name or UDID")?),
+            "--device" => o.device = Some(value("a simulator's or a phone's name or UDID")?),
+            "--phone" => o.phone = true,
             "--instance" => o.instance = Some(valid_instance(&value("a name")?)?),
             "--seed" => {
                 let name = value("a preset")?;
@@ -87,10 +98,19 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
             other => return Err(format!("cargo xtask ios: unknown option {other}")),
         }
     }
+    // Both write to or listen at a folder of this Mac that a simulator shares
+    // and a phone does not.
+    if o.phone && (o.seed.is_some() || o.debug_bridge) {
+        return Err("--phone takes neither --seed nor --debug-bridge".into());
+    }
     Ok(o)
 }
 
 impl Options {
+    pub fn target(&self) -> &'static str {
+        if self.phone { PHONE_TARGET } else { TARGET }
+    }
+
     fn profile_dir(&self) -> &'static str {
         if self.release { "release" } else { "debug" }
     }
@@ -102,7 +122,13 @@ impl Options {
     /// The build, `--locked` like every check.
     pub fn build_command(&self) -> Vec<String> {
         let mut c = vec![
-            "cargo", "build", "--locked", "-p", PACKAGE, "--target", TARGET,
+            "cargo",
+            "build",
+            "--locked",
+            "-p",
+            PACKAGE,
+            "--target",
+            self.target(),
         ];
         if self.release {
             c.push("--release");
@@ -115,9 +141,13 @@ impl Options {
 
     /// The bundle, in this checkout's `target/`.
     pub fn bundle(&self, next: &Path) -> PathBuf {
-        next.join("target/ios")
-            .join(self.profile_dir())
-            .join("Drifting Next.app")
+        next.join(if self.phone {
+            "target/ios-phone"
+        } else {
+            "target/ios"
+        })
+        .join(self.profile_dir())
+        .join("Drifting Next.app")
     }
 
     /// Where the bridge and its client meet: short enough for a socket's
@@ -186,14 +216,17 @@ pub fn choose(devices: &[Device], wanted: Option<&str>) -> Result<Device, String
 }
 
 /// `app/drifting-ios/Info.plist` with the build's own values.
-pub fn info_plist(template: &str, version: &str, build: &str, commit: &str) -> String {
+pub fn info_plist(template: &str, version: &str, build: &str, commit: &str, phone: bool) -> String {
     // CFBundleShortVersionString takes digits and dots only.
     let short = version.split('-').next().unwrap_or(version);
     template
         .replace("%SHORT_VERSION%", short)
         .replace("%BUILD_NUMBER%", build)
         .replace("%COMMIT%", commit)
-        .replace("%PLATFORM%", "iPhoneSimulator")
+        .replace(
+            "%PLATFORM%",
+            if phone { "iPhoneOS" } else { "iPhoneSimulator" },
+        )
 }
 
 fn simctl() -> Command {
@@ -205,7 +238,7 @@ fn simctl() -> Command {
 }
 
 /// Runs `cmd` with its output on this terminal.
-fn run_step(what: &str, cmd: &mut Command) -> Result<(), String> {
+pub(crate) fn run_step(what: &str, cmd: &mut Command) -> Result<(), String> {
     let status = cmd.status().map_err(|e| format!("{what}: {e}"))?;
     status
         .success()
@@ -214,7 +247,7 @@ fn run_step(what: &str, cmd: &mut Command) -> Result<(), String> {
 }
 
 /// Runs `cmd` and gives back what it printed.
-fn read_step(what: &str, cmd: &mut Command) -> Result<String, String> {
+pub(crate) fn read_step(what: &str, cmd: &mut Command) -> Result<String, String> {
     let out = cmd
         .stderr(Stdio::inherit())
         .output()
@@ -246,6 +279,7 @@ fn version_of(manifest: &Path) -> Result<String, String> {
         .ok_or_else(|| format!("{}: no version", manifest.display()))
 }
 
+/// The program and the bundle around it, unsigned.
 fn build(root: &Path, next: &Path, o: &Options) -> Result<PathBuf, String> {
     let commit = git(root, &["rev-parse", "--short=8", "HEAD"]).unwrap_or("unknown".into());
     let argv = o.build_command();
@@ -270,7 +304,7 @@ fn build(root: &Path, next: &Path, o: &Options) -> Result<PathBuf, String> {
     std::fs::create_dir_all(&app).map_err(io(&app))?;
     let binary = next
         .join("target")
-        .join(TARGET)
+        .join(o.target())
         .join(o.profile_dir())
         .join(PACKAGE);
     std::fs::copy(&binary, app.join(PACKAGE)).map_err(io(&binary))?;
@@ -281,8 +315,13 @@ fn build(root: &Path, next: &Path, o: &Options) -> Result<PathBuf, String> {
         &version_of(&crate_dir.join("Cargo.toml"))?,
         &git(root, &["rev-list", "--count", "HEAD"]).unwrap_or("1".into()),
         &commit,
+        o.phone,
     );
     std::fs::write(app.join("Info.plist"), plist).map_err(io(&app))?;
+    for icon in ICONS {
+        let from = crate_dir.join("icons").join(icon);
+        std::fs::copy(&from, app.join(icon)).map_err(io(&from))?;
+    }
     // dr-ui looks in `fonts` next to the executable. They are built, not
     // committed; the script says how when they are missing.
     run_step(
@@ -297,14 +336,18 @@ fn build(root: &Path, next: &Path, o: &Options) -> Result<PathBuf, String> {
             .args(["-lint", "-s"])
             .arg(app.join("Info.plist")),
     )?;
+    Ok(app)
+}
+
+/// A simulator asks for no developer: signed ad hoc.
+fn sign_ad_hoc(app: &Path) -> Result<(), String> {
     run_step(
         "signing",
         Command::new("codesign")
             .args(["--force", "--sign", "-", "--timestamp=none"])
-            .arg(&app)
+            .arg(app)
             .stderr(Stdio::null()),
-    )?;
-    Ok(app)
+    )
 }
 
 fn boot(device: &Device) -> Result<(), String> {
@@ -363,7 +406,7 @@ pub fn config(next: &Path, o: &Options, device: Option<&Device>) -> serde_json::
     let bridge = device.map(|d| Paths::under(&o.bridge_dir(&d.udid)));
     json!({
         "package": PACKAGE,
-        "target": TARGET,
+        "target": o.target(),
         "bundleId": DEV_BUNDLE_ID,
         "instanceName": o.instance_name(),
         "profile": o.instance,
@@ -404,7 +447,7 @@ pub fn run(root: &Path, next: &Path, args: &[String]) -> Result<i32, String> {
     let o = parse(args)?;
     if o.print_config {
         // Also where there is no Xcode: without a simulator then.
-        let device = find_device(&o).ok();
+        let device = if o.phone { None } else { find_device(&o).ok() };
         let config = config(next, &o, device.as_ref());
         println!(
             "{}",
@@ -415,13 +458,18 @@ pub fn run(root: &Path, next: &Path, args: &[String]) -> Result<i32, String> {
     if !cfg!(target_os = "macos") {
         return Err("cargo xtask ios needs macOS with Xcode's iOS SDK".into());
     }
+    if o.phone {
+        return run_on_phone(root, next, &o);
+    }
     if o.build_only {
         let app = build(root, next, &o)?;
+        sign_ad_hoc(&app)?;
         println!("{}", app.display());
         return Ok(0);
     }
     let device = find_device(&o)?;
     let app = build(root, next, &o)?;
+    sign_ad_hoc(&app)?;
     eprintln!(
         "cargo xtask ios: {} ({}, {})",
         device.name, device.runtime, device.udid
@@ -481,6 +529,35 @@ pub fn run(root: &Path, next: &Path, args: &[String]) -> Result<i32, String> {
     Ok(0)
 }
 
+/// `--phone`. What a build would need at its end is looked for first: a
+/// release build takes minutes.
+fn run_on_phone(root: &Path, next: &Path, o: &Options) -> Result<i32, String> {
+    let phone = match ios_phone::find(o.device.as_deref()) {
+        Ok(phone) => Some(phone),
+        // The bundle can be made without one at hand.
+        Err(_) if o.build_only && o.device.is_none() => None,
+        Err(e) => return Err(e),
+    };
+    let signing = ios_phone::signing(DEV_BUNDLE_ID, phone.as_ref())?;
+    let app = build(root, next, o)?;
+    signing.sign(&app, DEV_BUNDLE_ID)?;
+    let Some(phone) = phone.filter(|_| !o.build_only) else {
+        println!("{}", app.display());
+        return Ok(0);
+    };
+    eprintln!("cargo xtask ios: {} (iOS {})", phone.model, phone.os);
+    ios_phone::install(&phone, &app)?;
+    let mut env: Vec<(String, std::ffi::OsString)> = std::env::vars_os()
+        .filter_map(|(name, value)| Some((name.into_string().ok()?, value)))
+        .filter(|(name, _)| forwarded(name))
+        .collect();
+    if let Some(profile) = &o.instance {
+        env.push((PROFILE_ENV.into(), profile.into()));
+    }
+    ios_phone::launch(&phone, DEV_BUNDLE_ID, &o.app_args, &env)?;
+    Ok(0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -517,9 +594,23 @@ mod tests {
             &["--seed"],
             &["--instance", "Bad Name"],
             &["--what"],
+            &["--phone", "--seed", "lite"],
+            &["--phone", "--debug-bridge"],
         ] {
             assert!(parse(&args(bad)).is_err(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn a_phone_build_is_kept_apart() {
+        let next = Path::new("/next");
+        let phone = parse(&args(&["--phone", "--release"])).unwrap();
+        assert_eq!(
+            phone.build_command().join(" "),
+            "cargo build --locked -p drifting-ios --target aarch64-apple-ios --release"
+        );
+        let simulator = parse(&args(&["--release"])).unwrap();
+        assert_ne!(phone.bundle(next), simulator.bundle(next));
     }
 
     #[test]
@@ -555,11 +646,15 @@ mod tests {
         let dir = next.join("app").join(PACKAGE);
         let template = std::fs::read_to_string(dir.join("Info.plist")).unwrap();
         let version = version_of(&dir.join("Cargo.toml")).unwrap();
-        let plist = info_plist(&template, &version, "42", "0123abcd");
+        let plist = info_plist(&template, &version, "42", "0123abcd", false);
         assert!(!plist.contains('%') || !plist.contains("%<"), "{plist}");
         assert!(plist.contains(&format!("<string>{MINIMUM_IOS}</string>")));
         assert!(plist.contains("<string>iPhoneSimulator</string>"));
         assert!(plist.contains(&format!("<string>{DEV_BUNDLE_ID}</string>")));
+        let phone = info_plist(&template, &version, "42", "0123abcd", true);
+        assert!(phone.contains("<string>iPhoneOS</string>"));
+        assert!(plist.contains("<string>AppIcon60x60</string>"));
+        assert!(ICONS.iter().all(|i| dir.join("icons").join(i).is_file()));
         // Both apps are one version.
         let desktop = version_of(&next.join("app/drifting/Cargo.toml")).unwrap();
         assert_eq!(version, desktop);

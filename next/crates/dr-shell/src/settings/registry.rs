@@ -835,7 +835,7 @@ pub static REGISTRY: &[SettingDef] = &[
         scope: Scope::Account,
         section: Section::Agent,
         group: None,
-        label: keys::settings::models::TITLE,
+        label: keys::settings::AGENT_PROVIDER,
         description: None,
         search: &["provider", "模型", "API"],
     },

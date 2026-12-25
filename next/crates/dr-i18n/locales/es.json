@@ -304,6 +304,10 @@
       "privacy": "Política de privacidad",
       "terms": "Términos"
     },
+    "newPassword": {
+      "length": "Entre 10 y 128 caracteres.",
+      "wrongLength": "La nueva contraseña debe tener entre 10 y 128 caracteres."
+    },
     "noAccount": "¿Aún no tienes cuenta?",
     "otp": {
       "codeSub": "Enviado a {{email}}. Válido durante 10 minutos.",
@@ -1524,6 +1528,7 @@
     "agentMemory": {
       "title": "Memoria del proyecto"
     },
+    "agentProvider": "Proveedor",
     "agentUsage": {
       "all": "Todo el periodo",
       "clearConfirm": "¿Borrar todo el historial? Se eliminarán {{count}} conversaciones de Agent de este proyecto.",
@@ -1696,7 +1701,6 @@
         "CURRENT_PASSWORD_REQUIRED": "Introduce tu contraseña actual.",
         "INVALID_AVATAR": "No se pudo usar la imagen. Elige otra JPG, PNG o WebP.",
         "INVALID_PASSWORD": "La contraseña actual es incorrecta.",
-        "INVALID_PASSWORD_LENGTH": "La nueva contraseña debe tener entre 8 y 128 caracteres.",
         "INVALID_PROFILE_NAME": "Introduce un nombre visible de 1 a 80 caracteres.",
         "PASSWORD_MISMATCH": "Las nuevas contraseñas no coinciden.",
         "PASSWORD_UNCHANGED": "Elige una contraseña diferente.",
@@ -1729,7 +1733,6 @@
       "new_password": "Nueva contraseña",
       "no_account": "Sesión no iniciada",
       "not_started": "No se pudo iniciar la sincronización. Tu texto está guardado aquí; reabre Drifting para reintentar.",
-      "password_description": "Entre 8 y 128 caracteres.",
       "password_saved": "Contraseña cambiada. Los otros dispositivos deben volver a iniciar sesión.",
       "password_sessions": "Cambiar la contraseña cierra la sesión de otros dispositivos. Este sigue conectado.",
       "password_title": "Contraseña",
@@ -1818,9 +1821,6 @@
     "language": {
       "ui_locale": "Idioma de la interfaz",
       "ui_locale_desc": "Idioma de menús, botones y mensajes. Tu texto no se modifica."
-    },
-    "models": {
-      "title": "Los servicios a los que se conecta la IA de Drifting."
     },
     "privacy": {
       "copyDiagnostics": "Copiar resumen",

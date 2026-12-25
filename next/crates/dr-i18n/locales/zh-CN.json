@@ -296,6 +296,10 @@
       "privacy": "隐私政策",
       "terms": "服务条款"
     },
+    "newPassword": {
+      "length": "10–128 个字符。",
+      "wrongLength": "新密码需要 10–128 个字符。"
+    },
     "noAccount": "还没有账号？",
     "otp": {
       "codeSub": "验证码已发送到 {{email}}，10 分钟内有效。",
@@ -1495,6 +1499,7 @@
     "agentMemory": {
       "title": "项目记忆"
     },
+    "agentProvider": "服务商",
     "agentUsage": {
       "all": "累计",
       "clearConfirm": "清空全部对话历史？将移除本项目的 {{count}} 条 Agent 对话。",
@@ -1667,7 +1672,6 @@
         "CURRENT_PASSWORD_REQUIRED": "请输入当前密码。",
         "INVALID_AVATAR": "无法使用这张图片，请另选 JPG、PNG 或 WebP 图片。",
         "INVALID_PASSWORD": "当前密码不正确。",
-        "INVALID_PASSWORD_LENGTH": "新密码需要 8–128 个字符。",
         "INVALID_PROFILE_NAME": "请输入 1–80 个字符的昵称。",
         "PASSWORD_MISMATCH": "两次输入的新密码不一致。",
         "PASSWORD_UNCHANGED": "新密码不能与当前密码相同。",
@@ -1700,7 +1704,6 @@
       "new_password": "新密码",
       "no_account": "尚未登录",
       "not_started": "同步没能启动；正文仍保存在本机，重新打开 Drifting 会再试一次。",
-      "password_description": "8–128 个字符。",
       "password_saved": "密码已修改，其他设备需要重新登录。",
       "password_sessions": "修改密码后，其他设备需要重新登录，本机保持登录。",
       "password_title": "密码",
@@ -1789,9 +1792,6 @@
     "language": {
       "ui_locale": "界面语言",
       "ui_locale_desc": "菜单、按钮与提示文字的语言，不影响你写的内容。"
-    },
-    "models": {
-      "title": "AI 功能连接的服务。"
     },
     "privacy": {
       "copyDiagnostics": "复制摘要",

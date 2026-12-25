@@ -300,6 +300,10 @@
       "privacy": "隱私權政策",
       "terms": "服務條款"
     },
+    "newPassword": {
+      "length": "10–128 個字元。",
+      "wrongLength": "新密碼必須有 10–128 個字元。"
+    },
     "noAccount": "還沒有帳號？",
     "otp": {
       "codeSub": "已寄至 {{email}}，驗證碼有效期限 10 分鐘。",
@@ -1504,6 +1508,7 @@
     "agentMemory": {
       "title": "作品記憶"
     },
+    "agentProvider": "服務商",
     "agentUsage": {
       "all": "全部期間",
       "clearConfirm": "清除所有對話歷史？此作品的 {{count}} 個 Agent 對話將被移除。",
@@ -1676,7 +1681,6 @@
         "CURRENT_PASSWORD_REQUIRED": "請輸入目前密碼。",
         "INVALID_AVATAR": "無法使用此圖片，請改選 JPG、PNG 或 WebP。",
         "INVALID_PASSWORD": "目前密碼不正確。",
-        "INVALID_PASSWORD_LENGTH": "新密碼必須有 8–128 個字元。",
         "INVALID_PROFILE_NAME": "請輸入 1–80 個字元的顯示名稱。",
         "PASSWORD_MISMATCH": "兩次輸入的新密碼不一致。",
         "PASSWORD_UNCHANGED": "請選擇不同的密碼。",
@@ -1709,7 +1713,6 @@
       "new_password": "新密碼",
       "no_account": "尚未登入",
       "not_started": "無法啟動同步。書稿仍存於此裝置，請重新開啟 Drifting 再試。",
-      "password_description": "8–128 個字元。",
       "password_saved": "密碼已變更，其他裝置需要重新登入。",
       "password_sessions": "變更密碼會登出其他裝置，此裝置維持登入。",
       "password_title": "密碼",
@@ -1798,9 +1801,6 @@
     "language": {
       "ui_locale": "介面語言",
       "ui_locale_desc": "選單、按鈕與訊息的語言，不會影響你的寫作內容。"
-    },
-    "models": {
-      "title": "Drifting 的 AI 功能使用的服務。"
     },
     "privacy": {
       "copyDiagnostics": "複製摘要",

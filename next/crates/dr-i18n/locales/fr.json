@@ -304,6 +304,10 @@
       "privacy": "Politique de confidentialité",
       "terms": "Conditions"
     },
+    "newPassword": {
+      "length": "10 à 128 caractères.",
+      "wrongLength": "Le nouveau mot de passe doit contenir de 10 à 128 caractères."
+    },
     "noAccount": "Pas encore de compte ?",
     "otp": {
       "codeSub": "Envoyé à {{email}}. Code valable 10 minutes.",
@@ -1524,6 +1528,7 @@
     "agentMemory": {
       "title": "Mémoire du projet"
     },
+    "agentProvider": "Fournisseur",
     "agentUsage": {
       "all": "Toute la période",
       "clearConfirm": "Effacer tout l’historique ? {{count}} conversations d’Agent de ce projet seront supprimées.",
@@ -1696,7 +1701,6 @@
         "CURRENT_PASSWORD_REQUIRED": "Saisissez votre mot de passe actuel.",
         "INVALID_AVATAR": "Cette image ne peut pas être utilisée. Choisissez un autre JPG, PNG ou WebP.",
         "INVALID_PASSWORD": "Le mot de passe actuel est incorrect.",
-        "INVALID_PASSWORD_LENGTH": "Le nouveau mot de passe doit contenir de 8 à 128 caractères.",
         "INVALID_PROFILE_NAME": "Saisissez un nom affiché de 1 à 80 caractères.",
         "PASSWORD_MISMATCH": "Les nouveaux mots de passe ne correspondent pas.",
         "PASSWORD_UNCHANGED": "Choisissez un autre mot de passe.",
@@ -1729,7 +1733,6 @@
       "new_password": "Nouveau mot de passe",
       "no_account": "Non connecté",
       "not_started": "Impossible de démarrer la synchronisation. Vos écrits restent sur l’appareil ; rouvrez Drifting.",
-      "password_description": "8 à 128 caractères.",
       "password_saved": "Mot de passe modifié. Les autres appareils doivent se reconnecter.",
       "password_sessions": "Changer le mot de passe déconnecte les autres appareils. Celui-ci reste connecté.",
       "password_title": "Mot de passe",
@@ -1818,9 +1821,6 @@
     "language": {
       "ui_locale": "Langue de l’interface",
       "ui_locale_desc": "Langue des menus, boutons et messages. Vos écrits ne sont pas modifiés."
-    },
-    "models": {
-      "title": "Les services auxquels se connecte l’IA de Drifting."
     },
     "privacy": {
       "copyDiagnostics": "Copier le résumé",

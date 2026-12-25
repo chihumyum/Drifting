@@ -108,6 +108,10 @@
     "signOut": {
       "devicePending": "此裝置尚有 {{count}} 項變更未傳至雲端。現在登出會保留在此裝置，重新登入此帳號後上傳。",
       "deviceUploading": "正在上傳此裝置的變更，剩 {{count}} 項。"
+    },
+    "newPassword": {
+      "length": "10–128 個字元。",
+      "wrongLength": "新密碼必須有 10–128 個字元。"
     }
   },
   "consentCard": {
@@ -609,7 +613,8 @@
       "refused_version": "下載的更新不是它標示的版本，可能是舊版本，已拒絕。目前版本仍可繼續使用。",
       "restart": "重新啟動以更新",
       "server_error": "更新服務暫時出了問題，請稍後重試。目前版本仍可繼續使用。"
-    }
+    },
+    "agentProvider": "服務商"
   },
   "shell_ui": {
     "add_fact": "新增欄位",
