@@ -323,6 +323,36 @@ fn a_tap_on_a_line_the_keyboard_covers_brings_it_out(cx: &mut TestAppContext) {
     }
 }
 
+/// The torii asks the workspace, whatever had the caret last: a text whose
+/// keyboard was put away, or a comment that was let go.
+#[gpui::test]
+fn the_foot_row_answers_after_writing(cx: &mut TestAppContext) {
+    let e = env();
+    let (view, cx) = open(cx, &e);
+    let home = |view: &Entity<Shell>, cx: &mut VisualTestContext| {
+        view.read_with(cx, |ws, _| ws.nav.active_index().is_none())
+    };
+    let plain = on_char(&view, cx, 2);
+    tap(cx, plain);
+    assert!(writing(&view, cx));
+    press(cx, "phone-keys-hide");
+    press(cx, "phone-pill-0");
+    pump(cx);
+    assert!(home(&view, cx));
+
+    press(cx, "phone-pill-1");
+    pump(cx);
+    assert!(!home(&view, cx));
+    cx.executor().advance_clock(Duration::from_secs(1));
+    let plain = on_char(&view, cx, 2);
+    hold(cx, plain);
+    press(cx, "phone-keys-comment");
+    press(cx, "comment-composer-cancel");
+    press(cx, "phone-pill-0");
+    pump(cx);
+    assert!(home(&view, cx));
+}
+
 #[gpui::test]
 fn a_pan_over_the_text_moves_the_page_only(cx: &mut TestAppContext) {
     let e = env();

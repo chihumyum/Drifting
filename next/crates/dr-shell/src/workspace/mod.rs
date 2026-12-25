@@ -754,6 +754,14 @@ impl Workspace {
                     Notifications::mark_read(cx);
                 }
             }),
+            // On a phone the keyboard goes away by letting the text's focus
+            // go. With no focus anywhere an action stops at the window's
+            // root and the foot row is dead, so the workspace takes it.
+            cx.on_focus_lost(window, |ws, window, cx| {
+                if ws.is_phone() {
+                    ws.focus.focus(window, cx);
+                }
+            }),
         ];
         let editor_settings = editors::editor_settings(cx);
         dr_editor::set_prose_settings(editor_settings.clone(), cx);
