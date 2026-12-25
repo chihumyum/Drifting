@@ -43,6 +43,18 @@
     "unseen": "El modelo que usas no puede ver imágenes. Cambia a un modelo que pueda y vuelve a enviarlo.",
     "unsupported": "Solo se pueden enviar imágenes PNG, JPEG o WebP."
   },
+  "aiConsent": {
+    "agree": "Aceptar",
+    "agreed": "Has aceptado enviar contenido",
+    "ask": "Aceptar…",
+    "body": "Al usar el Agent, la conversación, las imágenes adjuntas y lo que lee del proyecto (texto, entradas, comentarios, archivos de la documentación, memoria del proyecto, etc.) van directamente de este dispositivo a {{company}}, sin pasar por los servidores de Drifting.",
+    "notAgreed": "Aún no has aceptado enviar contenido",
+    "notNow": "Ahora no",
+    "suggestions": "Con las sugerencias proactivas activadas, también se envía lo que cambió hace poco.",
+    "terms": "{{company}} lo trata según sus propios términos y su política de privacidad.",
+    "title": "¿Enviar tu contenido a {{provider}}?",
+    "withdraw": "Retirar el consentimiento"
+  },
   "allProjects": {
     "export": "Exportar este proyecto (.driftingproject)",
     "import": "Importar proyecto",

@@ -255,6 +255,7 @@ fn main() -> anyhow::Result<()> {
     }
     let provider = ProviderDriver::with_endpoints(
         HttpClient::new()?,
+        dr_agent_providers::consent::Consents::everyone(),
         Credentials::new(secrets),
         Endpoints {
             deepseek: format!("{base}/deepseek/chat/completions"),

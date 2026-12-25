@@ -216,11 +216,16 @@ impl CommentAgentTracker {
 
 pub type DispatchFn = Box<dyn Fn(CommentAgentRequest, &mut App) -> Result<String, String>>;
 pub type QueryRunningFn = Box<dyn Fn(&str, &mut App) -> bool>;
+/// Whether a comment may be handed over now. When the author has to be asked
+/// first (their consent to the model's provider), it asks, answers false, and
+/// runs what it was given once they agree.
+pub type ReadyFn = Box<dyn Fn(Box<dyn FnOnce(&mut App)>, &mut App) -> bool>;
 
 struct AgentBridgeGlobal {
     tracker: Entity<CommentAgentTracker>,
     dispatch: Option<DispatchFn>,
     query_running: Option<QueryRunningFn>,
+    ready: Option<ReadyFn>,
 }
 
 impl Global for AgentBridgeGlobal {}
@@ -234,6 +239,7 @@ fn ensure_global(cx: &mut App) -> Entity<CommentAgentTracker> {
         tracker: tracker.clone(),
         dispatch: None,
         query_running: None,
+        ready: None,
     });
     tracker
 }
@@ -260,6 +266,23 @@ pub fn register(
     global.dispatch = Some(dispatch);
     global.query_running = Some(query_running);
     tracker
+}
+
+/// Registers what is asked before a comment is handed over.
+pub fn set_ready(ready: ReadyFn, cx: &mut App) {
+    let _ = ensure_global(cx);
+    cx.global_mut::<AgentBridgeGlobal>().ready = Some(ready);
+}
+
+/// [`ReadyFn`]; true when nothing is registered.
+pub fn ready(then: impl FnOnce(&mut App) + 'static, cx: &mut App) -> bool {
+    let _ = ensure_global(cx);
+    let Some(ask) = cx.global_mut::<AgentBridgeGlobal>().ready.take() else {
+        return true;
+    };
+    let ready = ask(Box::new(then), cx);
+    cx.global_mut::<AgentBridgeGlobal>().ready = Some(ask);
+    ready
 }
 
 /// Clears library-scoped tracking state without dropping registered callbacks.

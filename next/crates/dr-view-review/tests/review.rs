@@ -4959,6 +4959,116 @@ fn expanded_card_hover_menu_hides_only_over_editing_body_and_exiting_edit_keeps_
     cx.update(|_, cx| dr_ui::theme::set_reduce_motion(None, cx));
 }
 
+/// The author has to be asked before the comment goes to the Agent
+/// (`agent_bridge::ready`): until then it does not go, and the note written
+/// for the Agent is there again the next time; once they agree it goes by
+/// itself, note and all.
+#[gpui::test]
+fn a_note_for_the_agent_is_kept_while_the_author_is_asked_first(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, MouseButton, point, px, size};
+
+    bind_comment_editor_keys(cx);
+    let e = env();
+    let ch = chapter(&e, "第一章", "雨夜，钟楼停了。");
+    let cid = comment(&e, Some(&ch), "comment", "先问一句再交给 Agent");
+    let dispatched: Rc<RefCell<Vec<CommentAgentRequest>>> = Rc::default();
+    let agreed = Rc::new(std::cell::Cell::new(false));
+    type Then = Box<dyn FnOnce(&mut gpui::App)>;
+    let waiting: Rc<RefCell<Option<Then>>> = Rc::default();
+    let (went, asks, waits) = (dispatched.clone(), agreed.clone(), waiting.clone());
+    cx.update(|cx| {
+        agent_bridge::register(
+            Box::new(move |req, _| {
+                went.borrow_mut().push(req);
+                Ok("conv-asked-first".to_owned())
+            }),
+            Box::new(|_, _| false),
+            cx,
+        );
+        agent_bridge::set_ready(
+            Box::new(move |then, _| {
+                if !asks.get() {
+                    *waits.borrow_mut() = Some(then);
+                }
+                asks.get()
+            }),
+            cx,
+        );
+    });
+    let (_view, _opened, cx) = open_tab(cx, &e, None);
+    cx.update(|window, _| window.activate_window());
+    cx.simulate_resize(size(px(960.0), px(800.0)));
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(Some(true), cx));
+    let card: &'static str = Box::leak(format!("review-test-comment-{cid}").into_boxed_str());
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        cx.debug_bounds(card).is_some()
+    }));
+    // The pointer to the card, to 「交给 Agent」 on it, and into the note.
+    let to_note = |cx: &mut VisualTestContext| {
+        let at = cx.debug_bounds(card).unwrap().center();
+        cx.simulate_mouse_move(at, None::<MouseButton>, Modifiers::none());
+        redraw(cx);
+        cx.executor().advance_clock(Duration::from_millis(260));
+        redraw(cx);
+        let row = cx.debug_bounds("review-hover-hand-agent").unwrap();
+        cx.simulate_mouse_move(row.center(), None::<MouseButton>, Modifiers::none());
+        redraw(cx);
+        redraw(cx);
+        let note = cx.debug_bounds("review-agent-sub-box").unwrap().center();
+        cx.simulate_mouse_move(note, None::<MouseButton>, Modifiers::none());
+        redraw(cx);
+        cx.simulate_click(note, Modifiers::none());
+        redraw(cx);
+    };
+    // The keyboard is somewhere else, and so is the pointer.
+    let away = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| window.blur(cx));
+        cx.simulate_mouse_move(
+            point(px(2.0), px(2.0)),
+            None::<MouseButton>,
+            Modifiers::none(),
+        );
+        for _ in 0..4 {
+            cx.executor().advance_clock(Duration::from_millis(400));
+            redraw(cx);
+        }
+        assert!(cx.debug_bounds("review-agent-sub-box").is_none());
+    };
+    let not_now = |cx: &mut VisualTestContext| {
+        cx.simulate_input("只看环境描写");
+        redraw(cx);
+        cx.simulate_keystrokes("secondary-enter");
+        assert!(wait_for(cx, |_| waiting.borrow().is_some()));
+        // The question has the keyboard until it is answered.
+        waiting.borrow_mut().take();
+        assert!(dispatched.borrow().is_empty());
+        away(cx);
+    };
+    to_note(cx);
+    not_now(cx);
+    // Esc in it lets a kept note go, as it does any other: written again,
+    // the words are there once.
+    to_note(cx);
+    cx.simulate_keystrokes("escape");
+    away(cx);
+    to_note(cx);
+    not_now(cx);
+
+    // The next time the note is there, and yes sends the two of them.
+    to_note(cx);
+    cx.simulate_keystrokes("secondary-enter");
+    assert!(wait_for(cx, |_| waiting.borrow().is_some()));
+    agreed.set(true);
+    let then = waiting.borrow_mut().take().unwrap();
+    cx.update(|_, cx| then(cx));
+    assert!(wait_for(cx, |_| !dispatched.borrow().is_empty()));
+    assert_eq!(dispatched.borrow().len(), 1);
+    assert_eq!(dispatched.borrow()[0].comment_id, cid);
+    assert_eq!(dispatched.borrow()[0].extra_note, "只看环境描写");
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(None, cx));
+}
+
 #[gpui::test]
 fn hover_menu_hand_to_agent_survives_gap_crossing_and_dispatches_note(cx: &mut TestAppContext) {
     use gpui::{Modifiers, MouseButton, point, px, size};

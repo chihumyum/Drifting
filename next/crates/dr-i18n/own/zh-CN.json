@@ -39,6 +39,18 @@
     "unseen": "现在用的模型看不了图片。请换一个能看图的模型再发。",
     "unsupported": "只能发送 PNG、JPEG 或 WebP 图片。"
   },
+  "aiConsent": {
+    "agree": "同意",
+    "agreed": "已同意发送内容",
+    "ask": "同意…",
+    "body": "用 Agent 时，对话、附上的图片和它读到的项目内容（正文、条目、批注、素材库文件、项目记忆等）会从这台设备直接发给 {{company}}，不经过 Drifting 的服务器。",
+    "notAgreed": "还没同意发送内容",
+    "notNow": "暂不",
+    "suggestions": "开着主动建议时，最近改过的内容也会发去。",
+    "terms": "{{company}} 按自己的条款和隐私政策处理这些内容。",
+    "title": "把内容发给 {{provider}}？",
+    "withdraw": "撤回同意"
+  },
   "allProjects": {
     "export": "导出这个项目（.driftingproject）",
     "import": "导入项目",

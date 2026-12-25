@@ -153,6 +153,7 @@ fn driver() -> ProviderDriver {
     let nowhere = "http://127.0.0.1:9";
     ProviderDriver::with_endpoints(
         HttpClient::new().unwrap(),
+        dr_agent_providers::consent::Consents::everyone(),
         Credentials::new(Arc::new(SecretStore::in_memory())),
         Endpoints {
             deepseek: nowhere.into(),

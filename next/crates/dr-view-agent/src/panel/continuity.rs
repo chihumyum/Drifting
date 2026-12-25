@@ -209,10 +209,12 @@ impl AgentPanel {
                 return;
             }
         };
-        config.system_prompt =
-            crate::prompt::system_prompt(task.snapshot.book.as_str(), &self.name);
-        let pending =
-            controller.resume_job(conversation, task.snapshot.chain.clone(), config, None);
+        let (book, chain) = (task.snapshot.book.clone(), task.snapshot.chain.clone());
+        if !self.agreed_or_ask(cx, |panel, cx| panel.resume(cx)) {
+            return;
+        }
+        config.system_prompt = crate::prompt::system_prompt(book.as_str(), &self.name);
+        let pending = controller.resume_job(conversation, chain, config, None);
         self.busy = true;
         let generation = self.generation;
         cx.spawn(async move |this, cx| {
