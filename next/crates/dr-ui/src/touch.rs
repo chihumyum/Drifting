@@ -24,8 +24,8 @@ use gpui::{
     AnyElement, App, Bounds, DispatchPhase, ElementId, Global, HitboxBehavior, InteractiveElement,
     IntoElement, LongPressEvent, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent,
     MouseUpEvent, ParentElement, Pixels, PlatformInput, Point, ScrollDelta, ScrollEvent,
-    StatefulInteractiveElement as _, Styled, TouchEvent, TouchId, TouchPhase, Window, canvas, div,
-    point, px,
+    StatefulInteractiveElement as _, Styled, TouchDragEvent, TouchEvent, TouchId, TouchPhase,
+    Window, canvas, div, point, px,
 };
 
 use crate::{
@@ -390,6 +390,123 @@ fn carry_step(bounds: Bounds<Pixels>, at: Point<Pixels>) -> f32 {
     } else {
         -near(from_foot)
     }
+}
+
+/// How long a finger rests on what it moves freely before it is held.
+const HOLD: Duration = Duration::from_millis(420);
+/// How far it goes before it moves the thing.
+const FREE_SLOP: f32 = 6.0;
+
+/// The finger on a [`moves_freely`].
+#[derive(Clone, Copy, PartialEq)]
+enum Free {
+    /// Down, and neither moved nor held yet.
+    Down,
+    Moving,
+    /// Held on something that answers to it: its hold goes on.
+    Held,
+}
+
+#[derive(Default)]
+struct FreePan(Option<(u64, Free, Point<Pixels>)>, u64);
+
+impl Global for FreePan {}
+
+/// Laid in a canvas one moves about, under what lies on it (`relative`): one
+/// finger moves it every way at once, `by` told how far and whether it was
+/// let go. GPUI's own pan keeps to the one axis it began along. A tap and a
+/// hold on what lies on it are what they are elsewhere.
+pub fn moves_freely(
+    by: impl Fn(Point<Pixels>, bool, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    canvas(
+        |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+        move |_, hitbox, window, cx| {
+            if !is_phone(cx) {
+                return;
+            }
+            window.on_mouse_event(move |e: &TouchDragEvent, phase, window, cx| {
+                if phase != DispatchPhase::Bubble {
+                    return;
+                }
+                if e.phase == TouchPhase::Started {
+                    if hitbox.is_hovered(window) {
+                        window.prevent_default();
+                        cx.stop_propagation();
+                        free_down(e.start_position, window, cx);
+                    }
+                    return;
+                }
+                let Some((id, free, last)) = cx.default_global::<FreePan>().0 else {
+                    return;
+                };
+                cx.stop_propagation();
+                free_goes_on(e, (id, free, last), &by, window, cx);
+            });
+        },
+    )
+    .absolute()
+    .inset_0()
+}
+
+fn free_down(at: Point<Pixels>, window: &mut Window, cx: &mut App) {
+    let state = cx.default_global::<FreePan>();
+    state.1 += 1;
+    let id = state.1;
+    state.0 = Some((id, Free::Down, at));
+    window
+        .spawn(cx, async move |cx| {
+            cx.background_executor().timer(HOLD).await;
+            let _ = cx.update(|window, cx| {
+                if cx.default_global::<FreePan>().0 != Some((id, Free::Down, at)) {
+                    return;
+                }
+                let held = window.dispatch_event(long_press(TouchPhase::Started, at, at), cx);
+                if held.default_prevented
+                    && let Some(state) = &mut cx.default_global::<FreePan>().0
+                {
+                    state.1 = Free::Held;
+                }
+            });
+        })
+        .detach();
+}
+
+fn free_goes_on(
+    e: &TouchDragEvent,
+    (id, free, last): (u64, Free, Point<Pixels>),
+    by: &impl Fn(Point<Pixels>, bool, &mut Window, &mut App),
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let over = matches!(e.phase, TouchPhase::Ended | TouchPhase::Cancelled);
+    let mut now = free;
+    match free {
+        Free::Held => hand_on(
+            long_press(e.phase, e.start_position, e.position),
+            window,
+            cx,
+        ),
+        Free::Down if e.phase == TouchPhase::Ended => {
+            hand_on(pressed(e.position), window, cx);
+            hand_on(released(e.position), window, cx);
+        }
+        Free::Down if (e.position - last).magnitude() < f64::from(FREE_SLOP) => {}
+        Free::Down | Free::Moving => {
+            now = Free::Moving;
+            by(e.position - last, over, window, cx);
+        }
+    }
+    let last = if now == Free::Down { last } else { e.position };
+    cx.default_global::<FreePan>().0 = (!over).then_some((id, now, last));
+}
+
+fn long_press(phase: TouchPhase, from: Point<Pixels>, at: Point<Pixels>) -> PlatformInput {
+    PlatformInput::LongPress(LongPressEvent {
+        phase,
+        start_position: from,
+        position: at,
+    })
 }
 
 /// How a card closes.
