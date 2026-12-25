@@ -5,6 +5,7 @@
 //!   desk: its title and description, the picture zoomed and panned, a
 //!   PDF's pages turned, and comments on rectangles of the picture, listed
 //!   in a column beside it.
+//! - [`full::Full`]: the picture over a phone's whole window.
 //! - [`media`]: the picture: images decoded, PDF pages rendered with hayro
 //!   (pure Rust, nothing to install; why not pdfium-render:
 //!   docs/rust-rewrite/modules/m19-materials.md).
@@ -28,6 +29,7 @@
 
 pub mod card;
 pub mod folders;
+pub mod full;
 pub mod import;
 pub mod library;
 pub mod library_data;
