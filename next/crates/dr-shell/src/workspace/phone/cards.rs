@@ -70,6 +70,8 @@ fn round(
         .absolute()
         .right(px(ROUND_RIGHT))
         .bottom(px(touch::foot(cx) + 4.0))
+        // The press is the button's, not the text's under it.
+        .occlude()
         .when(dim, |el| el.opacity(super::super::chrome::MOON_DIM))
         .child(
             glass::glass_box(

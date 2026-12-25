@@ -134,6 +134,8 @@ pub struct Phone {
     coasting: bool,
     card: Option<cards::Card>,
     fore_edge: fore_edge::ForeEdge,
+    /// A page was opened: the panel over the paper goes at the next frame.
+    show_paper: bool,
     /// The room the window keeps clear, as last drawn.
     room: Room,
 }
@@ -148,6 +150,7 @@ impl Phone {
             coasting: false,
             card: None,
             fore_edge: fore_edge::ForeEdge::default(),
+            show_paper: false,
             room: Room::default(),
         }
     }
@@ -244,6 +247,13 @@ impl Workspace {
             }
         }
         cx.notify();
+    }
+
+    /// On a phone, whatever hides the paper goes: a page was opened, or a
+    /// panel sent the author to a place in the one in front. A timeline half
+    /// up stays, with the paper over it.
+    pub fn show_paper(&mut self) {
+        self.phone.show_paper = self.phone.on;
     }
 
     /// A book's saved layout was read: a phone starts on its paper.
@@ -343,13 +353,28 @@ impl Workspace {
             }
         }
         let taken = matches!(pan.kind, Pan::Paper | Pan::Foot | Pan::Pills);
-        if e.touch_phase == TouchPhase::Ended {
-            self.phone.pan = None;
-            if taken {
-                self.phone.coasting = true;
-                self.pan_ended(pan, window, cx);
+        match e.touch_phase {
+            TouchPhase::Ended => {
+                self.phone.pan = None;
+                if taken {
+                    self.phone.coasting = true;
+                    self.pan_ended(pan, window, cx);
+                    if matches!(e.source, ScrollSource::Touch) {
+                        touch::stop_coasting(window, cx);
+                    }
+                }
+                return taken;
             }
-            return taken;
+            // The system took the finger: everything goes back.
+            TouchPhase::Cancelled => {
+                self.phone.pan = None;
+                if taken {
+                    pan.moved = (0.0, 0.0);
+                    self.pan_ended(pan, window, cx);
+                }
+                return taken;
+            }
+            _ => {}
         }
         self.phone.pan = Some(pan);
         if taken {
@@ -421,12 +446,9 @@ impl Workspace {
                 }
             }
             Pan::Pills => {
-                let papers = self.nav.tabs().len();
-                if let Some(at) = self.nav.active_index()
-                    && let Some(to) = stand::paper_beside(at, papers, pan.moved.0)
-                {
-                    self.nav.activate(to);
-                    self.changed(cx);
+                let papers = self.nav.tabs().len() + 1;
+                if let Some(to) = stand::paper_beside(self.front_paper(), papers, pan.moved.0) {
+                    self.to_paper(to, window, cx);
                 }
             }
             _ => {}
@@ -460,6 +482,11 @@ pub(super) fn desk(
     let room = room(window);
     ws.phone.room = room;
     let now = anim::now();
+    if std::mem::take(&mut ws.phone.show_paper)
+        && !matches!(ws.stand(cx), Stand::Paper | Stand::Foot)
+    {
+        ws.stand_at(Stand::Paper, window, cx);
+    }
     let stand = ws.stand(cx);
     if ws.phone.pan.is_none() {
         let rest = |tween: &mut Tween, to: f32| {
@@ -599,7 +626,8 @@ fn paper(
     let aside = x != 0.0;
     let entity = cx.entity();
     let quiet = stand == Stand::Paper && !aside && !ws.immersive && !ws.phone_writing(window, cx);
-    let edge = quiet
+    // The finger that began on it is its own until it lifts.
+    let edge = (quiet || ws.phone.fore_edge.pushing)
         .then(|| fore_edge::strip(ws, height, window, cx))
         .flatten();
     let more = quiet.then(|| cards::more_button(ws, window, cx)).flatten();

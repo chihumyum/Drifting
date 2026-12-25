@@ -29,7 +29,7 @@ pub(super) struct ForeEdge {
     /// Where the finger is on it, from the zone's top.
     at: Option<f32>,
     /// The touch went sideways, and pushes the paper.
-    pushing: bool,
+    pub(super) pushing: bool,
 }
 
 /// The chapters, in the book's order: each entry with prose in it once.
