@@ -242,6 +242,8 @@ mod mac {
 
     #[cfg(test)]
     mod tests {
+        use std::sync::Mutex;
+
         use objc2::{msg_send, rc::Retained};
         use objc2_app_kit::{
             NSPasteboard, NSPasteboardType, NSPasteboardTypeHTML, NSPasteboardTypeRTF,
@@ -250,12 +252,19 @@ mod mac {
 
         use super::read_from;
 
+        /// AppKit's pasteboards are for one thread at a time: used from
+        /// several at once, private ones too, they now and then crash.
+        static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
         /// A private pasteboard holding `items`: the general one (the
         /// author's clipboard) is never read or written.
         fn with_pasteboard(
             items: &[(&NSPasteboardType, &[u8])],
             check: impl FnOnce(&NSPasteboard),
         ) {
+            let _turn = ONE_AT_A_TIME
+                .lock()
+                .unwrap_or_else(|held| held.into_inner());
             let pasteboard: Retained<NSPasteboard> = NSPasteboard::pasteboardWithUniqueName();
             let types: Vec<&NSPasteboardType> = items.iter().map(|(t, _)| *t).collect();
             // SAFETY: no owner object.
