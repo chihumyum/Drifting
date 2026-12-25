@@ -1456,6 +1456,12 @@ impl Render for ProseEditor {
                     .rounded(px(3.))
                     .bg(self.style.muted.opacity(0.35))
             }))
+            .when(self.touch(), |root| {
+                root.child(crate::input::touch::handles(
+                    cx.entity(),
+                    self.cursor_layer.read(cx).color,
+                ))
+            })
             .child(
                 canvas(
                     |_, _, _| {},

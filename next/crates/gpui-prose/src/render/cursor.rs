@@ -7,8 +7,8 @@
 use std::{cell::Cell, rc::Rc, time::Duration};
 
 use gpui::{
-    Bounds, ContentMask, Context, Hsla, IntoElement, ParentElement, Pixels, Render, Styled, Task,
-    Window, canvas, div, fill,
+    Bounds, ContentMask, Context, FocusHandle, Hsla, IntoElement, ParentElement, Pixels, Render,
+    Styled, Task, Window, canvas, div, fill,
 };
 
 pub struct CursorLayer {
@@ -17,6 +17,9 @@ pub struct CursorLayer {
     pub(crate) blink: Option<Duration>,
     /// Where dragged text would be dropped (window coordinates).
     drop: Option<Bounds<Pixels>>,
+    /// The caret shows only while this has the keyboard (under a finger the
+    /// text can have a selection, and then a caret, without it).
+    pub(crate) only_with: Option<FocusHandle>,
     visible: bool,
     epoch: u64,
     _task: Option<Task<()>>,
@@ -39,6 +42,7 @@ impl CursorLayer {
             color,
             blink,
             drop: None,
+            only_with: None,
             visible: false,
             epoch: 0,
             _task: None,
@@ -102,8 +106,13 @@ impl CursorLayer {
 }
 
 impl Render for CursorLayer {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        let (rect, color, visible, drop) = (self.rect.clone(), self.color, self.visible, self.drop);
+    fn render(&mut self, window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        let (rect, color, drop) = (self.rect.clone(), self.color, self.drop);
+        let away = self
+            .only_with
+            .as_ref()
+            .is_some_and(|focus| !focus.is_focused(window));
+        let visible = self.visible && !away;
         div().absolute().top_0().left_0().size_full().child(
             canvas(
                 |_, _, _| {},
