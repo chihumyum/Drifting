@@ -25,9 +25,9 @@ use dr_workspace::commands::asset::{AssetFolderInfo, AssetInfo};
 use dr_workspace::dto::GroupInfo;
 use gpui::{
     AnyElement, App, AppContext as _, ClickEvent, Context, DragMoveEvent, ElementId, Entity,
-    ExternalPaths, InteractiveElement, IntoElement, ObjectFit, ParentElement, Render, SharedString,
-    StatefulInteractiveElement, Styled, StyledImage as _, Subscription, Window, canvas, div, img,
-    prelude::FluentBuilder, px,
+    ExternalPaths, InteractiveElement, IntoElement, MouseButton, ObjectFit, ParentElement, Render,
+    SharedString, StatefulInteractiveElement, Styled, StyledImage as _, Subscription, Window,
+    canvas, div, img, prelude::FluentBuilder, px,
 };
 
 use crate::card;
@@ -375,11 +375,13 @@ impl LibraryPanel {
         let card_id = ElementId::Name(format!("library-card-{id_prefix}-{key}").into());
         let entity = cx.entity();
         let card_key = key.to_owned();
+        let open = self.card_open.as_deref() == Some(key);
         HoverCard::new(card_id, target, move |window, cx| {
             entity.update(cx, |p, cx| p.card(&card_key, window, cx))
         })
         .beside()
-        .force_open(self.card_open.as_deref() == Some(key))
+        // Held shut it would not stay open under a held finger.
+        .when(open || !dr_ui::touch::is_phone(cx), |c| c.force_open(open))
         .into_any_element()
     }
 
@@ -1169,7 +1171,7 @@ impl LibraryPanel {
         }
         div()
             .id(id)
-            .min_h(px(24.0))
+            .min_h(px(if theme.touch() { 44.0 } else { 24.0 }))
             .px(px(6.0))
             .rounded(px(radius::SM))
             .cursor_pointer()
@@ -1303,12 +1305,15 @@ impl LibraryPanel {
         let move_expanded = self.move_open_for.as_deref() == Some(key);
         let toggle_entity = this.clone();
         let toggle_key = key.to_owned();
+        let touch = theme.touch();
         let mut moves: Vec<AnyElement> = vec![
             div()
                 .id(id("move-toggle"))
+                .debug_selector(|| "library-hc-move-toggle".into())
                 .mx(px(m::HOVER_CARD_PAD - 8.0))
                 .px(px(8.0))
-                .py(px(4.0))
+                .py(px(if touch { 0.0 } else { 4.0 }))
+                .when(touch, |el| el.h(px(s.menu_row)))
                 .rounded(px(radius::MENU_ROW))
                 .cursor_pointer()
                 .role(gpui::Role::MenuItem)
@@ -1345,6 +1350,15 @@ impl LibraryPanel {
                 })
                 .into_any_element(),
         ];
+        if touch {
+            // A card held open closes with a row that acts; this one unfolds.
+            moves = vec![
+                div()
+                    .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .children(moves)
+                    .into_any_element(),
+            ];
+        }
         if move_expanded {
             let root_label = t(cx, keys::v5_files::TOP_LEVEL).to_string();
             let single = sel.len() <= 1;

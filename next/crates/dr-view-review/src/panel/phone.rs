@@ -1,0 +1,1411 @@
+//! The Review tab on a phone (the prototype the author approved on
+//! 2026-12-25; `docs/rust-rewrite/phone.md`).
+//!
+//! Beside the paper it is a list as on the desktop, at a finger's sizes: one
+//! row over it (this entry or all of them, what is shown), a card tapped goes
+//! to its passage, a card held opens its actions across the foot. What a
+//! pointer needs alone (a card's fold, its resize handle) is not drawn.
+//!
+//! Filled, it is one open comment a page: the passage it sits on, the
+//! comment, and what can be done about it. A finger moves the pages up and
+//! down, past half of one or with a flick to the next.
+
+use dr_ui::components::{MenuItem, menu};
+use dr_ui::selectable::selectable;
+use dr_ui::touch;
+use gpui::{
+    DispatchPhase, HighlightStyle, HitboxBehavior, ScrollDelta, ScrollEvent, ScrollHandle,
+    TouchPhase, size,
+};
+
+use super::*;
+use crate::v3::Passage;
+
+/// What a finger hits: a button, a ring, a group's name.
+pub(super) const HIT: f32 = 44.0;
+/// A page's sides.
+const PAGE_PAD: f32 = 22.0;
+/// The passage's size and rows.
+const PASSAGE_TEXT: f32 = 19.0;
+const PASSAGE_LINE: f32 = 35.0;
+/// The most of a page the comment takes; past it, it scrolls in its place.
+const BODY_SHARE: f32 = 0.4;
+/// A finger faster than this (px a second) turns the page wherever it is.
+const FLICK: f32 = 420.0;
+/// How much of a pan is followed where there is no page to go to.
+const REBOUND: f32 = 0.3;
+
+/// What the phone's drawing keeps of its own.
+#[derive(Default)]
+pub(super) struct PhoneReview {
+    /// The panel is filled: one comment a page.
+    pub(super) fill: bool,
+    /// The card of filters is open.
+    filters: bool,
+    pages: Pages,
+    /// The passages the pages show, and when each was read.
+    passages: HashMap<String, (Instant, Option<Passage>)>,
+    asking: HashSet<String>,
+    /// The pages' size, and the panel's foot, as last drawn.
+    size: Cell<gpui::Size<f32>>,
+    bottom: Cell<f32>,
+    /// The comment in sight, scrolled when it is longer than its room.
+    body: ScrollHandle,
+}
+
+impl PhoneReview {
+    /// Another book is shown.
+    pub(super) fn forget(&mut self) {
+        self.filters = false;
+        self.pages = Pages::default();
+        self.passages.clear();
+        self.asking.clear();
+    }
+}
+
+/// A finger's pan over the pages.
+#[derive(Clone, Copy, Debug)]
+struct PagePan {
+    /// Whether it moves the pages: known once it has a direction.
+    mine: Option<bool>,
+    moved: f32,
+    speed: f32,
+    last: Instant,
+}
+
+/// Which comment is in sight and how far its page is from its place.
+struct Pages {
+    /// The pages, in order: the open comments, and one just resolved until
+    /// its page has gone.
+    order: Vec<String>,
+    at: Option<String>,
+    /// How far below its place the page in sight is, in px.
+    slide: Tween,
+    pan: Option<PagePan>,
+    /// The finger is up and its momentum still arrives: it moves nothing.
+    coasting: bool,
+    /// A comment resolved from its page, and whether its page is going.
+    leaving: Option<(String, bool)>,
+}
+
+impl Default for Pages {
+    fn default() -> Pages {
+        Pages {
+            order: Vec::new(),
+            at: None,
+            slide: Tween::still(0.0),
+            pan: None,
+            coasting: false,
+            leaving: None,
+        }
+    }
+}
+
+impl Pages {
+    fn index(&self) -> Option<usize> {
+        let at = self.at.as_deref()?;
+        self.order.iter().position(|id| id == at)
+    }
+
+    /// The open comments are now `open`, in page order: the page in sight
+    /// stays, or, gone, gives way to the one in its place.
+    fn keep(&mut self, mut open: Vec<String>) {
+        let was = self.index();
+        if let Some((id, _)) = &self.leaving
+            && !open.contains(id)
+            && let Some(ix) = self.order.iter().position(|o| o == id)
+        {
+            open.insert(ix.min(open.len()), id.clone());
+        }
+        self.order = open;
+        if self.index().is_none() {
+            let ix = was.unwrap_or(0).min(self.order.len().saturating_sub(1));
+            self.at = self.order.get(ix).cloned();
+        }
+    }
+
+    /// The page `by` pages on, if there is one.
+    fn beside(&self, by: i32) -> Option<&String> {
+        let ix = i32::try_from(self.index()?).ok()? + by;
+        self.order.get(usize::try_from(ix).ok()?)
+    }
+
+    /// Where the page in sight stands while a finger has moved `moved`.
+    fn follow(&self, moved: f32, page: f32) -> f32 {
+        let there = self.beside(if moved < 0.0 { 1 } else { -1 }).is_some();
+        if there {
+            moved.clamp(-page, page)
+        } else {
+            moved * REBOUND
+        }
+    }
+
+    /// The page a finger let go of at `moved` px and `speed` px a second
+    /// goes to: past half a page or with a flick, the one beside.
+    fn turn(moved: f32, speed: f32, page: f32) -> i32 {
+        let flick = speed.abs() > FLICK && speed.signum() == moved.signum();
+        if flick || moved.abs() > page / 2.0 {
+            if moved < 0.0 { 1 } else { -1 }
+        } else {
+            0
+        }
+    }
+
+    /// Goes to the page `by` pages on from where the one in sight now
+    /// stands, sliding (or, without motion, at once).
+    fn go(&mut self, by: i32, page: f32, now: Instant, reduce: bool) {
+        let from = self.slide.value(now);
+        let from = match self.beside(by).cloned() {
+            Some(id) if by != 0 => {
+                self.at = Some(id);
+                from + page * by as f32
+            }
+            _ => from,
+        };
+        self.slide = Tween::still(from);
+        self.slide
+            .retarget_motion(0.0, now, motion::STRUCTURAL, reduce);
+    }
+}
+
+/// How many of a passage's characters the page has rows for: `h` high and
+/// `w` wide, under a comment of `body` characters.
+fn passage_room(h: f32, w: f32, body: usize) -> usize {
+    let across = ((w - 2.0 * PAGE_PAD) / PASSAGE_TEXT).floor().max(1.0);
+    let body_rows = (body as f32 / (across + 2.0)).ceil().max(1.0);
+    let comment = (72.0 + body_rows * 24.0).min(h * BODY_SHARE);
+    let rows = ((h - 2.0 * HIT - 32.0 - comment) / PASSAGE_LINE).floor() - 1.0;
+    (rows.max(2.0) * across) as usize
+}
+
+/// `passage` cut to `room` characters: its own words first, the rest of its
+/// paragraph around them as far as there is room.
+fn cut(passage: &Passage, room: usize) -> (String, String, String) {
+    let quote = passage.quote.trim();
+    let count = quote.chars().count();
+    if count >= room {
+        let quote: String = quote.chars().take(room.saturating_sub(1)).collect();
+        return (String::new(), format!("{quote}…"), String::new());
+    }
+    let left = room - count;
+    let (before, after) = (passage.before.trim_start(), passage.after.trim_end());
+    let (b, a) = (before.chars().count(), after.chars().count());
+    // Half each; what one side does not need is the other's.
+    let half = left / 2;
+    let b_take = b.min(half.max(left.saturating_sub(a)));
+    let a_take = a.min(left - b_take);
+    let before = if b_take < b {
+        let tail: String = before.chars().skip(b - b_take).collect();
+        format!("…{tail}")
+    } else {
+        before.to_owned()
+    };
+    let after = if a_take < a {
+        let head: String = after.chars().take(a_take).collect();
+        format!("{head}…")
+    } else {
+        after.to_owned()
+    };
+    (before, quote.to_owned(), after)
+}
+
+type Choose = Rc<dyn Fn(&mut ReviewView, &mut Context<ReviewView>)>;
+type Run = Rc<dyn Fn(&mut ReviewView, &mut Window, &mut Context<ReviewView>)>;
+
+/// One of the buttons under a page's comment.
+struct Act {
+    part: &'static str,
+    label: SharedString,
+    icon: AnyElement,
+    /// Its words beside its icon, sharing the row; or the icon alone.
+    wide: bool,
+    on: bool,
+    disabled: bool,
+    run: Run,
+}
+
+impl ReviewView {
+    /// The panel filled or no longer filled, on a phone.
+    pub(super) fn set_phone_fill(&mut self, fill: bool, cx: &mut Context<Self>) {
+        if self.phone.fill == fill {
+            return;
+        }
+        self.phone.fill = fill;
+        self.phone.filters = false;
+        self.phone.pages.slide = Tween::still(0.0);
+        self.phone.pages.pan = None;
+        self.phone.pages.leaving = None;
+        cx.notify();
+    }
+
+    /// The comment whose page is in sight, while the panel is filled on a
+    /// phone.
+    pub fn page_in_sight(&self) -> Option<&str> {
+        self.phone
+            .fill
+            .then_some(self.phone.pages.at.as_deref())
+            .flatten()
+    }
+
+    fn can_jump(&self, id: &str) -> bool {
+        self.v3
+            .as_ref()
+            .and_then(|st| st.snapshot.item(id))
+            .is_some_and(|i| matches!(i.place, crate::v3::Place::On(_)) && i.target.is_some())
+    }
+
+    /// A card tapped goes to its passage; one that has none is edited.
+    fn tap_card(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.can_jump(id) {
+            self.jump(id, window, cx);
+        } else {
+            self.edit(id, window, cx);
+        }
+    }
+
+    /// The row over the list: this entry or all, what is shown, a new
+    /// comment.
+    pub(super) fn phone_toolbar(
+        &self,
+        open_count: usize,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let (p, s) = (theme.palette, theme.scale);
+        let rail = theme.density.rail();
+        let entity = cx.entity();
+        let scope = {
+            let entity = entity.clone();
+            Segmented::new(
+                ElementId::Name(format!("{}-scope", self.id).into()),
+                [
+                    self.i18n.t(keys::review_panel::scopes::CURRENT).to_owned(),
+                    self.i18n.t(keys::references_panel::filters::ALL).to_owned(),
+                ],
+                usize::from(!self.current_only),
+            )
+            .disabled(self.v3.as_ref().is_none_or(|st| st.scope.is_none()))
+            .on_change(move |ix, _, cx| {
+                entity.update(cx, |this, cx| this.set_current_only(ix == 0, cx));
+            })
+        };
+        let mut label = format!("{} {open_count}", self.i18n.t(keys::v3_review::STATUS_OPEN));
+        if self.origin_filter != OriginFilter::All {
+            label = format!("{} · {label}", self.origin_label(self.origin_filter));
+        }
+        let narrowed =
+            self.status_filter == StatusFilter::Open || self.origin_filter != OriginFilter::All;
+        let ink = p.ink(if narrowed { 1 } else { 3 }).solid();
+        let label: SharedString = label.into();
+        let filters = {
+            let entity = entity.clone();
+            div()
+                .id(ElementId::Name(format!("{}-filters", self.id).into()))
+                .debug_selector(|| "review-phone-filters".into())
+                .role(gpui::Role::Button)
+                .aria_label(label.clone())
+                .h(px(HIT))
+                .min_w_0()
+                .px(px(6.0))
+                .flex()
+                .items_center()
+                .gap(px(4.0))
+                .font_role(Role::Ui)
+                .type_px(s.secondary, s.line_body)
+                .text_color(ink)
+                .child(div().min_w_0().truncate().child(label))
+                .child(sand::icon(Icon::ChevronDown, 12.0, ink))
+                .on_click(move |_, _, cx| {
+                    entity.update(cx, |this, cx| {
+                        this.phone.filters = true;
+                        cx.notify();
+                    });
+                })
+        };
+        let new = PanelIconButton::new(
+            ElementId::Name(format!("{}-new-floating", self.id).into()),
+            Icon::Plus,
+        )
+        .label(self.i18n.t(keys::review_panel::NEW_COMMENT))
+        .on_click(move |_, window, cx| {
+            entity.update(cx, |this, cx| this.open_floating_composer(window, cx));
+        });
+        div()
+            .flex_none()
+            .h(px(rail.head_height))
+            .px(px(rail.pad_x))
+            .flex()
+            .items_center()
+            .gap(px(rail.item_gap))
+            .child(div().flex_none().child(scope))
+            .child(div().flex_1())
+            .child(filters)
+            .child(div().flex_none().child(new))
+            // A tap in it counts while the list still coasts.
+            .relative()
+            .child(dr_ui::touch::fixed())
+            .into_any_element()
+    }
+
+    fn origin_label(&self, origin: OriginFilter) -> &str {
+        self.i18n.t(match origin {
+            OriginFilter::All => keys::references_panel::filters::ALL,
+            OriginFilter::Manual => keys::v3_review::ORIGIN_MANUAL,
+            OriginFilter::Marker => keys::v3_review::ORIGIN_MARKER,
+            OriginFilter::Task => keys::v3_review::ORIGIN_TASK,
+            OriginFilter::Agent => keys::v3_review::ORIGIN_AGENT,
+            OriginFilter::Reader => keys::v3_review::ORIGIN_READER,
+        })
+    }
+
+    fn filter_row(
+        &self,
+        name: String,
+        label: String,
+        on: bool,
+        choose: Choose,
+        cx: &mut Context<Self>,
+    ) -> MenuItem {
+        let entity = cx.entity();
+        MenuItem::plain(
+            ElementId::Name(format!("{}-filter-{name}", self.id).into()),
+            label,
+        )
+        .checked(on)
+        .on_click(move |_, _, cx| {
+            entity.update(cx, |this, cx| {
+                this.phone.filters = false;
+                choose(this, cx);
+                cx.notify();
+            });
+        })
+    }
+
+    /// The card of what is shown and in which order. The groups are always
+    /// the entries': the row over the list has no room to say otherwise.
+    pub(super) fn phone_filters(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if !self.phone.filters {
+            return None;
+        }
+        let p = Theme::of(window, cx).palette;
+        let only_open = self.status_filter == StatusFilter::Open;
+        let next = if only_open {
+            StatusFilter::All
+        } else {
+            StatusFilter::Open
+        };
+        let mut list = div()
+            .py(px(6.0))
+            .flex()
+            .flex_col()
+            .child(self.filter_row(
+                "open".into(),
+                self.i18n.t(keys::v3_review::STATUS_OPEN).to_owned(),
+                only_open,
+                Rc::new(move |this, cx| this.set_status_filter(next, cx)),
+                cx,
+            ))
+            .child(menu::separator(p));
+        for origin in OriginFilter::ALL {
+            list = list.child(self.filter_row(
+                format!("origin-{}", origin.index()),
+                self.origin_label(origin).to_owned(),
+                self.origin_filter == origin,
+                Rc::new(move |this, cx| this.set_origin_filter(origin, cx)),
+                cx,
+            ));
+        }
+        list = list.child(menu::separator(p));
+        for (sort, label) in [
+            (SortOrder::Position, keys::v3_review::SORT_POSITION),
+            (SortOrder::Newest, keys::v3_review::SORT_NEWEST),
+            (SortOrder::Oldest, keys::v3_review::SORT_OLDEST),
+            (SortOrder::Updated, keys::left_sidebar::sort::UPDATED_AT),
+        ] {
+            list = list.child(self.filter_row(
+                format!("sort-{}", sort.as_str()),
+                self.i18n.t(label).to_owned(),
+                self.sort_order == sort,
+                Rc::new(move |this, cx| this.set_sort_order(sort, cx)),
+                cx,
+            ));
+        }
+        let entity = cx.entity();
+        let close: touch::Close = Rc::new(move |_, cx| {
+            entity.update(cx, |this, cx| {
+                this.phone.filters = false;
+                cx.notify();
+            });
+        });
+        Some(touch::sheet(
+            ElementId::Name(format!("{}-filter-card", self.id).into()),
+            list,
+            close,
+            window,
+            cx,
+        ))
+    }
+
+    /// A group's name over its cards: a tap opens the entry.
+    pub(super) fn phone_group(
+        &self,
+        row: &ReviewRow,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let ReviewRow::GroupHeader {
+            group_key,
+            mark,
+            mark_color,
+            title,
+            jump_target,
+            count,
+            ..
+        } = row
+        else {
+            return None;
+        };
+        let (p, s) = (theme.palette, theme.scale);
+        let entity = cx.entity();
+        let head = div()
+            .id(ElementId::Name(
+                format!("{}-gjump-{group_key}", self.id).into(),
+            ))
+            .flex_none()
+            .h(px(HIT))
+            // Its cards are nearer to it than to one another.
+            .mb(px(-8.0))
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .children(mark.map(|kind| {
+                let mark = KindMark::new(
+                    ElementId::Name(format!("{}-gmark-{group_key}", self.id).into()),
+                    kind,
+                );
+                match *mark_color {
+                    Some(c) => mark.color(c),
+                    None => mark,
+                }
+            }))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .font_role(Role::Structure)
+                    .type_px(s.body, s.line_body)
+                    .text_color(p.ink(1).solid())
+                    .child(title.clone()),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .font_role(Role::Index)
+                    .tabular_nums()
+                    .type_px(s.caption, s.line_caption)
+                    .text_color(p.ink(4).solid())
+                    .child(count.to_string()),
+            )
+            .when_some(jump_target.clone(), |el, target| {
+                el.role(gpui::Role::Button)
+                    .aria_label(title.clone())
+                    .on_click(move |_, window, cx| {
+                        entity.update(cx, |this, cx| {
+                            this.jump_to_group(target.clone(), window, cx)
+                        });
+                    })
+            });
+        Some(head.into_any_element())
+    }
+
+    /// Where a comment is and what it says. In the list its ring and its
+    /// passage's first words too; on a page those stand beside it.
+    fn phone_words(
+        &self,
+        item: &CommentInfo,
+        in_list: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let theme = Theme::of(window, cx);
+        let (p, s) = (theme.palette, theme.scale);
+        let id = |part: &str| ElementId::Name(format!("{}-{part}-{}", self.id, item.id).into());
+        let v3_item = self.v3.as_ref().and_then(|st| st.snapshot.item(&item.id));
+        let missing =
+            v3_item.is_some_and(|i| i.target_missing && i.place != crate::v3::Place::Gone);
+        let where_label = v3_item.map(|i| self.format_where(i)).unwrap_or_default();
+        let done = item.status == "resolved";
+        let quote = (in_list && item.origin != "marker")
+            .then(|| item.quote.as_deref().map(str::trim))
+            .flatten()
+            .filter(|q| !q.is_empty())
+            .map(|q| {
+                let short: String = q.chars().take(60).collect();
+                if short.len() < q.len() {
+                    format!("{short}…")
+                } else {
+                    short
+                }
+            });
+        let headless = where_label.is_empty() && self.origin_word(item).is_none();
+        let text: SharedString = if item.body.text.trim().is_empty() {
+            self.i18n.t(keys::comment_rail::card::EMPTY_COMMENT).into()
+        } else {
+            item.body.text.clone().into()
+        };
+        let body_sel = format!("{}-card-body-{}", self.id, item.id);
+        let conversation = item.agent_conversation.is_some();
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(6.0))
+            .when(in_list || !headless, |el| {
+                let meta =
+                    self.card_head_meta(item, where_label, missing && quote.is_none(), &theme);
+                let ring = in_list.then(|| {
+                    let selector = format!("{}-card-check-{}", self.id, item.id);
+                    div()
+                        .flex_none()
+                        .debug_selector(move || selector.clone())
+                        .child(self.check(item, done, true, window, cx))
+                });
+                el.child(
+                    div()
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.0))
+                        .child(meta)
+                        .children(ring),
+                )
+            })
+            .when(self.write_errors.contains_key(&item.id), |el| {
+                el.child(
+                    div()
+                        .flex_none()
+                        .text_color(p.danger.solid())
+                        .child(self.i18n.t(keys::common::SAVE_FAILED).to_owned()),
+                )
+            })
+            .children(quote.map(|q| {
+                div()
+                    .font_role(Role::Prose)
+                    .type_px(s.secondary, s.line_body)
+                    .text_color(p.ink(3).solid())
+                    .when(missing, |d| d.line_through())
+                    .child(dr_ui::text::wrapped(q))
+            }))
+            .when(missing, |el| {
+                el.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(4.0))
+                        .font_role(Role::Ui)
+                        .type_px(s.caption, s.line_caption)
+                        .text_color(p.ink(3).solid())
+                        .child(sand::icon(Icon::StatusWarning, 13.0, p.ink(3).solid()))
+                        .child(self.i18n.t(keys::v3_review::UNLOCATED).to_owned()),
+                )
+            })
+            .child(
+                div()
+                    .id(id("body"))
+                    .debug_selector(move || body_sel.clone())
+                    .w_full()
+                    .rounded(px(radius::SM))
+                    .bg(p.page.solid())
+                    .border(px(surface::HAIRLINE))
+                    .border_color(p.hairline())
+                    .role(gpui::Role::Label)
+                    .aria_label(text.clone())
+                    .px(px(12.0))
+                    .py(px(9.0))
+                    .when(conversation, |d| d.pr(px(40.0)))
+                    .text_color(if done { p.ink(3) } else { p.ink(1) }.solid())
+                    .when(item.origin == "task" && done, |d| d.line_through())
+                    .child(self.rich_body(item, id("rich-body"), text, &theme, cx)),
+            )
+    }
+
+    /// A comment's card in the list: a tap goes to its passage, a held
+    /// finger opens what can be done about it.
+    pub(super) fn phone_card(
+        &self,
+        item: &CommentInfo,
+        resolved: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        if let Some(expand) = self.inline_expand_state(&item.id, anim::now()) {
+            return self.expanded_card(item, resolved, expand, window, cx);
+        }
+        let theme = Theme::of(window, cx);
+        let rail = theme.density.rail();
+        let lit = self.is_card_lit(&item.id, cx);
+        let id = |part: &str| ElementId::Name(format!("{}-{part}-{}", self.id, item.id).into());
+        let entity = cx.entity();
+        let words = self.phone_words(item, true, window, cx);
+        let pinwheel = self.pinwheel_corner(item, window, cx);
+        let (tap, comment) = (entity.clone(), item.id.clone());
+        let card_box = glass::glass_box(
+            id("card"),
+            Kind::Surface,
+            Mode::default(),
+            lit,
+            Spec::new(Tone::Clear, radius::MD),
+            window,
+            cx,
+        )
+        .relative()
+        .w_full()
+        .px(px(rail.card_pad_x))
+        .py(px(rail.card_pad_y))
+        .on_click(move |_, window, cx| {
+            tap.update(cx, |this, cx| this.tap_card(&comment, window, cx));
+        })
+        .child(words.when(resolved, |d| d.opacity(0.58)))
+        .children(pinwheel);
+        let card = self.wrap_card(id("wrap"), &item.id, card_box, cx);
+        let done = item.status == "resolved";
+        let held = self.build_source_card_closure(item, done, item.origin == "task", entity);
+        self.with_source_card(id("source"), &item.id, card, held, false, false, cx)
+    }
+
+    /// The open comments in page order: the current entry's first, then the
+    /// others, each as the list has them.
+    fn phone_open(&self) -> Vec<CommentInfo> {
+        let Some(state) = &self.v3 else {
+            return Vec::new();
+        };
+        let listing =
+            state
+                .snapshot
+                .cards_sorted(self.origin_filter, self.filter, None, self.sort_order);
+        let (here, others): (Vec<_>, Vec<_>) = listing
+            .open
+            .into_iter()
+            .flat_map(|g| g.items)
+            .partition(|c| {
+                state.scope.as_ref().is_some_and(|scope| {
+                    state
+                        .snapshot
+                        .item(&c.id)
+                        .is_some_and(|i| i.matches_scope(scope))
+                })
+            });
+        here.into_iter().chain(others).collect()
+    }
+
+    /// Reads the passage of comment `id`, unless it was read just now.
+    fn want_passage(&mut self, id: &str, cx: &mut Context<Self>) {
+        let fresh = self
+            .phone
+            .passages
+            .get(id)
+            .is_some_and(|(at, _)| at.elapsed() < ORIGINAL_FRESH);
+        let Some(lib) = self.lib.clone() else {
+            return;
+        };
+        if fresh || !self.phone.asking.insert(id.to_owned()) {
+            return;
+        }
+        let (book, id) = (self.book.clone(), id.to_owned());
+        let (asked, comment) = (book.clone(), id.clone());
+        let task = cx.background_executor().spawn(async move {
+            crate::v3::passage(&lib, &book, &comment).map_err(|e| e.to_string())
+        });
+        cx.spawn(async move |this, cx| {
+            let found = task.await;
+            this.update(cx, |this, cx| {
+                this.phone.asking.remove(&id);
+                if this.book != asked {
+                    return;
+                }
+                let found = found.unwrap_or_else(|e| {
+                    log::warn!("review: the passage of {id}: {e}");
+                    None
+                });
+                let changed = this.phone.passages.get(&id).map(|(_, p)| p) != Some(&found);
+                this.phone.passages.insert(id, (Instant::now(), found));
+                if changed {
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Resolves the comment in sight: its check is drawn, then its page goes
+    /// and the next comes.
+    fn resolve_page(&mut self, id: &str, cx: &mut Context<Self>) {
+        if self.phone.pages.leaving.is_some() || self.writing.contains(id) {
+            return;
+        }
+        self.phone.pages.leaving = Some((id.to_owned(), false));
+        self.set_done(id, true, cx);
+        cx.notify();
+    }
+
+    /// Moves a resolved comment's page on once its check is drawn, and
+    /// forgets it once it is gone.
+    fn settle_pages(&mut self, page: f32, reduce: bool) {
+        let now = anim::now();
+        let Some((id, going)) = self.phone.pages.leaving.clone() else {
+            return;
+        };
+        if going {
+            if self.phone.pages.slide.settled(now) {
+                self.phone.pages.leaving = None;
+            }
+            return;
+        }
+        if self.writing.contains(&id) || (!reduce && self.checks.contains_key(&id)) {
+            return;
+        }
+        let resolved = self
+            .v3
+            .as_ref()
+            .and_then(|st| st.snapshot.item(&id))
+            .is_none_or(|i| i.comment.status.as_str() == "resolved");
+        let pages = &mut self.phone.pages;
+        // It was not saved (its card says so) and stays; or the finger has
+        // already gone on to another.
+        if !resolved || pages.at.as_deref() != Some(id.as_str()) {
+            pages.leaving = None;
+            return;
+        }
+        let by = match (pages.beside(1), pages.beside(-1)) {
+            (Some(_), _) => 1,
+            (None, Some(_)) => -1,
+            (None, None) => {
+                pages.leaving = None;
+                return;
+            }
+        };
+        pages.leaving = Some((id, true));
+        pages.go(by, page, now, reduce);
+        self.phone.body.set_offset(point(px(0.0), px(0.0)));
+    }
+
+    /// A pan that came by the pages, `over` them or not. Whether it is
+    /// theirs.
+    fn pan_pages(
+        &mut self,
+        e: &ScrollEvent,
+        over: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if matches!(e.delta, ScrollDelta::Lines(_)) {
+            return false;
+        }
+        let d = touch::pan_delta(e);
+        let (dx, dy) = (f32::from(d.x), f32::from(d.y));
+        let now = anim::now();
+        let page = self.phone.size.get().height;
+        if e.touch_phase == TouchPhase::Started {
+            self.phone.pages.coasting = false;
+            self.phone.pages.pan = over.then(|| PagePan {
+                mine: None,
+                moved: self.phone.pages.slide.value(now),
+                speed: 0.0,
+                last: now,
+            });
+        } else if self.phone.pages.coasting {
+            return true;
+        }
+        let Some(mut pan) = self.phone.pages.pan else {
+            return false;
+        };
+        if pan.mine.is_none() && (dx != 0.0 || dy != 0.0) {
+            // A comment longer than its room scrolls first; at its end the
+            // page moves.
+            let body = &self.phone.body;
+            let (at, most) = (f32::from(body.offset().y), f32::from(body.max_offset().y));
+            let scrolls = body.bounds().contains(&e.position)
+                && if dy < 0.0 {
+                    at > -most + 1.0
+                } else {
+                    at < -1.0
+                };
+            pan.mine = Some(dy.abs() >= dx.abs() && !scrolls);
+        }
+        let mine = pan.mine == Some(true);
+        if mine && dy != 0.0 {
+            pan.moved += dy;
+            // Over the last few movements, not the last alone.
+            let dt = now.saturating_duration_since(pan.last).as_secs_f32();
+            pan.speed = pan.speed * 0.4 + (dy / dt.max(0.004)) * 0.6;
+            pan.last = now;
+        }
+        if matches!(e.touch_phase, TouchPhase::Ended | TouchPhase::Cancelled) {
+            self.phone.pages.pan = None;
+            if mine {
+                self.phone.pages.coasting = true;
+                touch::stop_coasting(window, cx);
+                // A finger that rested before it left flicked nothing.
+                let rested = now.saturating_duration_since(pan.last) > Duration::from_millis(80);
+                let speed = if rested { 0.0 } else { pan.speed };
+                let by = Pages::turn(pan.moved, speed, page);
+                self.phone.pages.go(by, page, now, reduce_motion(cx));
+                if by != 0 {
+                    self.phone.body.set_offset(point(px(0.0), px(0.0)));
+                }
+                cx.notify();
+            }
+            return mine;
+        }
+        self.phone.pages.pan = Some(pan);
+        if mine {
+            self.phone.pages.slide = Tween::still(self.phone.pages.follow(pan.moved, page));
+            cx.notify();
+        }
+        mine
+    }
+
+    /// One open comment a page.
+    pub(super) fn phone_pages(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (AnyElement, Vec<String>) {
+        let reduce = Theme::of(window, cx).reduce_motion;
+        let page = self.phone.size.get().height;
+        self.settle_pages(page, reduce);
+        let open = self.phone_open();
+        self.phone
+            .pages
+            .keep(open.iter().map(|c| c.id.clone()).collect());
+        let now = anim::now();
+        anim::keep_going(
+            !self.phone.pages.slide.settled(now) || self.phone.pages.leaving.is_some(),
+            window,
+        );
+        let slide = self.phone.pages.slide.value(now);
+        let total = self.phone.pages.order.len();
+        let mut pages: Vec<AnyElement> = Vec::new();
+        if let Some(at) = self.phone.pages.index() {
+            for ix in at.saturating_sub(1)..=(at + 1).min(total - 1) {
+                let id = self.phone.pages.order[ix].clone();
+                // The ones beside are read ahead, and drawn once they show.
+                if self.can_jump(&id) {
+                    self.want_passage(&id, cx);
+                }
+                let y = slide + page * (ix as f32 - at as f32);
+                if ix != at && (page <= 0.0 || y.abs() >= page - 0.5) {
+                    continue;
+                }
+                // One just resolved is no longer among the open ones; its
+                // page goes on showing it until it is gone.
+                let item = open.iter().find(|c| c.id == id).cloned().or_else(|| {
+                    let state = self.v3.as_ref()?;
+                    state.snapshot.item(&id).map(|i| i.card())
+                });
+                if let Some(item) = item {
+                    let number = format!("{} / {total}", ix + 1);
+                    pages.push(self.phone_page(&item, ix == at, number, y, window, cx));
+                }
+            }
+        } else if self.loaded {
+            pages.push(
+                EmptyState::new(
+                    ElementId::Name(format!("{}-empty", self.id).into()),
+                    self.i18n.t(keys::review_panel::EMPTY).to_owned(),
+                )
+                .into_any_element(),
+            );
+        }
+        let (measured, panned) = (cx.weak_entity(), cx.weak_entity());
+        let content = div()
+            .id(ElementId::Name(format!("{}-pages", self.id).into()))
+            .debug_selector(|| "review-pages".into())
+            .relative()
+            .size_full()
+            .overflow_hidden()
+            .child(
+                canvas(
+                    move |bounds, window, cx| {
+                        let now = size(f32::from(bounds.size.width), f32::from(bounds.size.height));
+                        if let Some(view) = measured.upgrade()
+                            && view.read(cx).phone.size.replace(now) != now
+                        {
+                            cx.defer(move |cx| view.update(cx, |_, cx| cx.notify()));
+                        }
+                        window.insert_hitbox(bounds, HitboxBehavior::Normal)
+                    },
+                    move |_, hitbox, window, _| {
+                        window.on_mouse_event(move |e: &ScrollEvent, phase, window, cx| {
+                            if phase != DispatchPhase::Capture {
+                                return;
+                            }
+                            let over = hitbox.should_handle_scroll(window);
+                            let taken = panned
+                                .update(cx, |view, cx| view.pan_pages(e, over, window, cx))
+                                .unwrap_or(false);
+                            if taken {
+                                cx.stop_propagation();
+                            }
+                        });
+                    },
+                )
+                .absolute()
+                .inset_0(),
+            )
+            .children(pages)
+            .into_any_element();
+        (content, self.phone.pages.order.clone())
+    }
+
+    /// Comment `item`'s page, `y` below its place.
+    fn phone_page(
+        &self,
+        item: &CommentInfo,
+        in_sight: bool,
+        number: String,
+        y: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = Theme::of(window, cx);
+        let (p, s) = (theme.palette, theme.scale);
+        let id = |part: &str| ElementId::Name(format!("{}-{part}-{}", self.id, item.id).into());
+        let page = self.phone.size.get();
+        let source = self.source_of(item);
+        let color = self.v3.as_ref().and_then(|st| {
+            let crate::v3::Place::On(target) = &st.snapshot.item(&item.id)?.place else {
+                return None;
+            };
+            st.mark_colors.as_ref()?(target)
+        });
+        let from = div()
+            .flex_none()
+            .h(px(HIT))
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .children(source.mark.map(|kind| {
+                let mark = KindMark::new(id("page-mark"), kind);
+                match color {
+                    Some(c) => mark.color(c),
+                    None => mark,
+                }
+            }))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .font_role(Role::Structure)
+                    .type_px(s.body, s.line_body)
+                    .text_color(p.ink(1).solid())
+                    .child(source.title.clone()),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .font_role(Role::Ui)
+                    .tabular_nums()
+                    .type_px(s.caption, s.line_caption)
+                    .text_color(p.ink(4).solid())
+                    .child(number),
+            );
+        let editing = self.inline_expand_state(&item.id, anim::now()).is_some();
+        let main = if editing {
+            // Being edited it is the list's own open card, its passage in it.
+            scroll_y(id("page-edit"))
+                .flex_1()
+                .min_h_0()
+                .child(self.phone_card(item, false, window, cx))
+                .into_any_element()
+        } else {
+            self.phone_page_words(item, &source, in_sight, window, cx)
+        };
+        div()
+            .id(id("page"))
+            .debug_selector(move || {
+                if in_sight {
+                    "review-page".into()
+                } else {
+                    "review-page-beside".into()
+                }
+            })
+            .absolute()
+            .left_0()
+            .right_0()
+            .top(px(y))
+            .map(|el| match page.height > 0.0 {
+                true => el.h(px(page.height)),
+                false => el.h_full(),
+            })
+            .px(px(PAGE_PAD))
+            .pt(px(4.0))
+            .pb(px(8.0))
+            .flex()
+            .flex_col()
+            .child(from)
+            .child(main)
+            .child(self.phone_acts(item, window, cx))
+            .into_any_element()
+    }
+
+    /// The passage of comment `item`, and the comment under it.
+    fn phone_page_words(
+        &self,
+        item: &CommentInfo,
+        source: &Source,
+        in_sight: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = Theme::of(window, cx);
+        let p = theme.palette;
+        let rail = theme.density.rail();
+        let id = |part: &str| ElementId::Name(format!("{}-{part}-{}", self.id, item.id).into());
+        let page = self.phone.size.get();
+        let passage = self
+            .phone
+            .passages
+            .get(&item.id)
+            .and_then(|(_, found)| found.clone())
+            .or_else(|| {
+                // A field or a cell, or a passage not read yet: its own words.
+                let quote = source.quote.as_ref()?.to_string();
+                (!quote.trim().is_empty()).then_some(Passage {
+                    quote,
+                    ..Passage::default()
+                })
+            })
+            .map(|found| {
+                let body = item.body.text.chars().count();
+                let (before, quote, after) =
+                    cut(&found, passage_room(page.height, page.width, body));
+                let (b, q) = (before.len(), before.len() + quote.len());
+                let dim = HighlightStyle {
+                    color: Some(p.ink(4).solid()),
+                    ..HighlightStyle::default()
+                };
+                let held = HighlightStyle {
+                    background_color: Some(p.comment.alpha(0.2)),
+                    ..HighlightStyle::default()
+                };
+                let marks = [(0..b, dim), (b..q, held), (q..q + after.len(), dim)]
+                    .into_iter()
+                    .filter(|(r, _)| !r.is_empty());
+                div()
+                    .debug_selector(|| "review-page-passage".into())
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_hidden()
+                    .flex()
+                    .flex_col()
+                    .justify_center()
+                    .font_role(Role::Prose)
+                    .type_px(PASSAGE_TEXT, PASSAGE_LINE)
+                    .text_color(p.ink(1).solid())
+                    .child(
+                        selectable(id("page-passage"), format!("{before}{quote}{after}"))
+                            .highlights(marks),
+                    )
+            });
+        let words = self.phone_words(item, false, window, cx);
+        let pinwheel = self.pinwheel_corner(item, window, cx);
+        let card_box = glass::glass_box(
+            id("page-card"),
+            Kind::Surface,
+            Mode::default(),
+            false,
+            Spec::new(Tone::Clear, radius::MD),
+            window,
+            cx,
+        )
+        .relative()
+        .w_full()
+        .max_h(px((page.height * BODY_SHARE).max(120.0)))
+        .flex()
+        .flex_col()
+        .child(
+            scroll_y(id("page-words"))
+                .min_h_0()
+                .px(px(rail.card_pad_x))
+                .py(px(rail.card_pad_y))
+                .when(in_sight, |el| el.track_scroll(&self.phone.body))
+                .child(words),
+        )
+        .children(pinwheel);
+        let card = self.wrap_card(id("page-wrap"), &item.id, card_box, cx);
+        let held = self.build_source_card_closure(item, false, item.origin == "task", cx.entity());
+        let card = self.with_source_card(id("page-source"), &item.id, card, held, false, false, cx);
+        div()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .when(passage.is_none(), |el| el.justify_center())
+            .children(passage)
+            .child(div().flex_none().w_full().child(card))
+            .into_any_element()
+    }
+
+    /// Under a comment: resolve it, hand it to the Agent, go to its place.
+    fn phone_acts(
+        &self,
+        item: &CommentInfo,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        const ICON: f32 = 18.0;
+        let p = Theme::of(window, cx).palette;
+        let ink = p.ink(2).solid();
+        let leaving = matches!(&self.phone.pages.leaving, Some((id, _)) if *id == item.id);
+        let drawn = match self.checks.get(&item.id) {
+            Some(t) if leaving => t.value(anim::now()),
+            _ => 1.0,
+        };
+        let stroke = div()
+            .flex_none()
+            .relative()
+            .size(px(ICON))
+            .child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .top_0()
+                    .h_full()
+                    .w(px(ICON * drawn))
+                    .overflow_hidden()
+                    .child(sand::icon(Icon::Check, ICON, ink)),
+            )
+            .into_any_element();
+        let words = |key: dr_i18n::Key| SharedString::from(self.i18n.t(key).to_owned());
+        let linked = item.agent_conversation.is_some();
+        let nowhere = !self.can_jump(&item.id);
+        let (done, handed, gone_to) = (item.id.clone(), item.id.clone(), item.id.clone());
+        let acts = [
+            Act {
+                part: "resolve",
+                label: words(keys::comment_rail::actions::RESOLVE),
+                icon: stroke,
+                wide: true,
+                on: leaving,
+                disabled: false,
+                run: Rc::new(move |this, _, cx| this.resolve_page(&done, cx)),
+            },
+            Act {
+                part: "agent",
+                label: words(if linked {
+                    keys::v3_review::OPEN_CONVERSATION
+                } else {
+                    keys::v3_review::HAND_TO_AGENT
+                }),
+                icon: sand::icon(Icon::Shikigami, ICON, ink).into_any_element(),
+                wide: true,
+                on: false,
+                disabled: false,
+                run: Rc::new(move |this, window, cx| {
+                    if linked {
+                        this.open_agent_conversation(&handed, window, cx);
+                    } else {
+                        this.hand_to_agent(&handed, String::new(), cx);
+                    }
+                }),
+            },
+            Act {
+                part: "original",
+                label: words(keys::v3_review::VIEW_ORIGINAL),
+                icon: sand::icon(
+                    Icon::Locate,
+                    ICON,
+                    if nowhere { p.ink(5).solid() } else { ink },
+                )
+                .into_any_element(),
+                wide: false,
+                on: false,
+                disabled: nowhere,
+                run: Rc::new(move |this, window, cx| this.jump(&gone_to, window, cx)),
+            },
+        ];
+        let mut row = div()
+            .flex_none()
+            .mt(px(12.0))
+            .flex()
+            .items_center()
+            .gap(px(8.0));
+        for act in acts {
+            row = row.child(self.phone_act(item, act, window, cx));
+        }
+        row.into_any_element()
+    }
+
+    fn phone_act(
+        &self,
+        item: &CommentInfo,
+        act: Act,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = Theme::of(window, cx);
+        let (p, s) = (theme.palette, theme.scale);
+        let entity = cx.entity();
+        let Act {
+            part,
+            label,
+            icon,
+            wide,
+            on,
+            disabled,
+            run,
+        } = act;
+        glass::glass_box(
+            ElementId::Name(format!("{}-page-{part}-{}", self.id, item.id).into()),
+            Kind::Rest,
+            Mode {
+                disabled,
+                ..Mode::default()
+            },
+            on,
+            Spec::new(Tone::Clear, HIT / 2.0).ground(Ground::Uneven),
+            window,
+            cx,
+        )
+        .debug_selector(move || format!("review-page-{part}"))
+        .role(gpui::Role::Button)
+        .aria_label(label.clone())
+        .h(px(HIT))
+        .rounded_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .gap(px(8.0))
+        .font_role(Role::Ui)
+        .type_px(s.secondary, s.line_body)
+        .text_color(p.ink(if disabled { 5 } else { 1 }).solid())
+        .map(|el| match wide {
+            true => el
+                .flex_1()
+                .min_w_0()
+                .px(px(10.0))
+                .child(icon)
+                .child(div().min_w_0().truncate().child(label)),
+            false => el.flex_none().w(px(HIT)).child(icon),
+        })
+        .when(!disabled, |el| {
+            el.on_click(move |_, window, cx| {
+                entity.update(cx, |this, cx| run(this, window, cx));
+            })
+        })
+        .into_any_element()
+    }
+
+    /// What the keyboard covers of the panel past the shell's foot row.
+    pub(super) fn phone_lift(&self, window: &Window, cx: &gpui::App) -> f32 {
+        let bottom = self.phone.bottom.get();
+        if bottom <= 0.0 || !touch::is_phone(cx) {
+            return 0.0;
+        }
+        let below = f32::from(window.viewport_size().height) - bottom;
+        (touch::foot(cx) - below).max(0.0)
+    }
+
+    pub(super) fn set_phone_bottom(&self, bottom: Pixels) {
+        self.phone.bottom.set(f32::from(bottom));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pages(ids: &[&str], at: &str) -> Pages {
+        Pages {
+            order: ids.iter().map(|s| s.to_string()).collect(),
+            at: Some(at.into()),
+            ..Pages::default()
+        }
+    }
+
+    #[test]
+    fn a_page_turns_past_half_or_with_a_flick() {
+        assert_eq!(Pages::turn(-250.0, 0.0, 600.0), 0);
+        assert_eq!(Pages::turn(-301.0, 0.0, 600.0), 1);
+        assert_eq!(Pages::turn(301.0, 0.0, 600.0), -1);
+        assert_eq!(Pages::turn(-40.0, -900.0, 600.0), 1);
+        // Flicked back the way it came: it stays.
+        assert_eq!(Pages::turn(-40.0, 900.0, 600.0), 0);
+    }
+
+    #[test]
+    fn a_pan_past_the_last_page_is_followed_a_little() {
+        let p = pages(&["a", "b"], "b");
+        assert!((p.follow(-100.0, 600.0) + 30.0).abs() < 0.01);
+        assert_eq!(p.follow(100.0, 600.0), 100.0);
+        assert_eq!(p.follow(900.0, 600.0), 600.0);
+    }
+
+    #[test]
+    fn a_turned_page_slides_on_from_under_the_finger() {
+        let mut p = pages(&["a", "b"], "a");
+        p.slide = Tween::still(-200.0);
+        let now = anim::now();
+        p.go(1, 600.0, now, false);
+        assert_eq!(p.at.as_deref(), Some("b"));
+        assert_eq!((p.slide.from, p.slide.to), (400.0, 0.0));
+        p.go(1, 600.0, now, true);
+        assert_eq!(p.at.as_deref(), Some("b"), "there is no page after it");
+        assert_eq!(p.slide.value(now), 0.0);
+    }
+
+    #[test]
+    fn the_page_in_sight_stays_as_others_come_and_go() {
+        let mut p = pages(&["a", "b", "c"], "b");
+        p.keep(vec!["x".into(), "b".into(), "c".into()]);
+        assert_eq!(p.at.as_deref(), Some("b"));
+        // Gone, the one in its place.
+        p.keep(vec!["x".into(), "c".into()]);
+        assert_eq!(p.at.as_deref(), Some("c"));
+        p.keep(vec!["x".into()]);
+        assert_eq!(p.at.as_deref(), Some("x"));
+        p.keep(Vec::new());
+        assert_eq!(p.at, None);
+        // A resolved one keeps its place until its page has gone.
+        let mut p = pages(&["a", "b", "c"], "b");
+        p.leaving = Some(("b".into(), false));
+        p.keep(vec!["a".into(), "c".into()]);
+        assert_eq!(p.order, ["a", "b", "c"]);
+        assert_eq!(p.at.as_deref(), Some("b"));
+    }
+
+    #[test]
+    fn a_passage_is_cut_to_its_room_around_its_own_words() {
+        let words = |b: &str, q: &str, a: &str| Passage {
+            before: b.into(),
+            quote: q.into(),
+            after: a.into(),
+        };
+        let whole = words("前面。", "这一句", "，后面。");
+        assert_eq!(
+            cut(&whole, 40),
+            ("前面。".into(), "这一句".into(), "，后面。".into())
+        );
+        let long = words(&"前".repeat(50), "这一句", &"后".repeat(50));
+        let (b, q, a) = cut(&long, 23);
+        assert_eq!(q, "这一句");
+        assert_eq!(b, format!("…{}", "前".repeat(10)));
+        assert_eq!(a, format!("{}…", "后".repeat(10)));
+        // One side short: the other has its room.
+        let (b, _, a) = cut(&words("前", "这一句", &"后".repeat(50)), 23);
+        assert_eq!(b, "前");
+        assert_eq!(a.chars().count(), 20);
+        // Its own words past the room.
+        let (b, q, a) = cut(&words("前", &"句".repeat(50), "后"), 20);
+        assert_eq!((b.as_str(), a.as_str()), ("", ""));
+        assert_eq!(q.chars().count(), 20);
+        assert!(q.ends_with('…'));
+    }
+}

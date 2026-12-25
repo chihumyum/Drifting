@@ -694,7 +694,8 @@ pub fn sheet(
                     .inset_0()
                     .occlude()
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(move |_, window, cx| close(window, cx)),
+                    .on_click(move |_, window, cx| close(window, cx))
+                    .child(fixed()),
             )
             .child(surface),
     )

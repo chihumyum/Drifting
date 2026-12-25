@@ -1147,13 +1147,11 @@ pub fn prose_doc(comment: &CommentV3) -> Option<DocId> {
     }
 }
 
-/// A source card's original passage, resolved against exactly its module.
-/// Missing prose is reported as changed without creating an empty document.
-pub fn original(ws: &Workspace, book: &str, comment: &str) -> Result<Option<Original>> {
+/// Comment `comment` of book `book`, as the book document holds it.
+fn stored(ws: &Workspace, book: &str, comment: &str) -> Result<Option<CommentV3>> {
     let id = CommentId::parse(comment).map_err(invalid)?;
     let book_id = BookId::parse(book).map_err(invalid)?;
-    let found = ws
-        .library()
+    ws.library()
         .open_doc(&format!("book:{book}"), OpenDoc::Existing)?
         .read(move |doc| {
             if !dr_doc::v3::is_book_doc(doc) {
@@ -1164,8 +1162,84 @@ pub fn original(ws: &Workspace, book: &str, comment: &str) -> Result<Option<Orig
                 return Err(invalid("book is in the trash"));
             }
             Ok(b.view().comment(&id))
-        })??;
-    let Some(c) = found else {
+        })?
+}
+
+/// A comment's words in the prose as it is now, with what its paragraph says
+/// before and after them (the phone's one-comment pages).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Passage {
+    pub before: String,
+    pub quote: String,
+    pub after: String,
+}
+
+/// The passage comment `comment` sits on. Where its words are gone from the
+/// prose, or it sits on no prose, the words it kept, alone; `None` when it
+/// kept none.
+pub fn passage(ws: &Workspace, book: &str, comment: &str) -> Result<Option<Passage>> {
+    let Some(c) = stored(ws, book, comment)? else {
+        return Ok(None);
+    };
+    if let (Some(anchor), Some(doc)) = (c.anchor.clone(), prose_doc(&c)) {
+        let doc = doc.to_string();
+        if ws
+            .library()
+            .docs(Some(book), None)?
+            .iter()
+            .any(|d| d.doc_id == doc)
+        {
+            let live = ws
+                .library()
+                .open_doc(&doc, OpenDoc::Existing)?
+                .read(move |doc| {
+                    let range = dr_editor::anchors::decode(&anchor)
+                        .and_then(|a| a.resolve(doc))
+                        .filter(|r| !r.collapsed)?
+                        .range;
+                    let text = doc
+                        .get_text(dr_doc::schema::prose::BODY)
+                        .to_string()
+                        .chars()
+                        .collect::<Vec<_>>();
+                    around(&text, range)
+                })?;
+            if live.is_some() {
+                return Ok(live);
+            }
+        }
+    }
+    Ok(original(ws, book, comment)?.map(|o| Passage {
+        quote: o.text,
+        ..Passage::default()
+    }))
+}
+
+/// `range` of `text`, with the rest of the paragraphs it begins and ends in.
+fn around(text: &[char], range: std::ops::Range<usize>) -> Option<Passage> {
+    let quoted = text.get(range.clone())?;
+    if quoted.iter().all(|c| c.is_whitespace()) {
+        return None;
+    }
+    let from = text[..range.start]
+        .iter()
+        .rposition(|&c| c == '\n')
+        .map_or(0, |i| i + 1);
+    let to = text[range.end..]
+        .iter()
+        .position(|&c| c == '\n')
+        .map_or(text.len(), |i| range.end + i);
+    Some(Passage {
+        before: text[from..range.start].iter().collect(),
+        quote: quoted.iter().collect(),
+        after: text[range.end..to].iter().collect(),
+    })
+}
+
+/// A source card's original passage, resolved against exactly its module.
+/// Missing prose is reported as changed without creating an empty document.
+pub fn original(ws: &Workspace, book: &str, comment: &str) -> Result<Option<Original>> {
+    let Some(c) = stored(ws, book, comment)? else {
         return Ok(None);
     };
     let quote = c.quote.as_deref().map(str::trim).filter(|q| !q.is_empty());

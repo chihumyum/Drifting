@@ -17,7 +17,30 @@ pub(super) struct Took {
     pub more: Option<String>,
 }
 
+/// Which ways lead on from a reply's end.
+pub(super) struct Ends {
+    /// Another conversation from there, and a question on the side.
+    pub branch: bool,
+    /// Back to it.
+    pub rewind: bool,
+}
+
 impl AgentPanel {
+    /// What the end of the turn `turn` of `session` offers.
+    pub(super) fn reply_ends(&self, session: &str, turn: u32) -> Ends {
+        let side = self.beside.is_some() || self.main_of().is_some();
+        let last = self
+            .snapshot
+            .as_ref()
+            .and_then(|s| s.messages.last())
+            .is_none_or(|m| m.session == session && m.turn == turn);
+        let still = self.active().is_none() && !self.busy;
+        Ends {
+            branch: !side,
+            rewind: !last && still,
+        }
+    }
+
     /// The row at the end of the turn `turn` of `session`, which is over.
     pub(super) fn reply_foot(
         &self,
@@ -29,15 +52,13 @@ impl AgentPanel {
     ) -> AnyElement {
         let theme = Theme::of(window, cx);
         let (p, s, r) = (theme.palette, theme.scale, theme.density.rail());
+        // No pointer comes near it on a phone: a held message has a card.
+        if dr_ui::touch::is_phone(cx) {
+            return div().h(px(r.section_gap - r.row_gap)).into_any_element();
+        }
         let of = format!("{session}-{turn}");
         let group = SharedString::from(format!("agent-reply-end-{of}"));
-        let side = self.beside.is_some() || self.main_of().is_some();
-        let last = self
-            .snapshot
-            .as_ref()
-            .and_then(|s| s.messages.last())
-            .is_none_or(|m| m.session == session && m.turn == turn);
-        let still = self.active().is_none() && !self.busy;
+        let ends = self.reply_ends(session, turn);
         let at = || (session.to_owned(), turn);
         let button = |name: &str, icon, label| {
             let id = format!("agent-reply-{name}-{of}");
@@ -58,21 +79,21 @@ impl AgentPanel {
             .gap(px(r.row_gap))
             .opacity(0.0)
             .group_hover(group.clone(), |st| st.opacity(1.0));
-        if !side {
+        if ends.branch {
             let (session, turn) = at();
             let (place, branch) = button("branch", sand::Icon::SealFork, ka::BRANCH_HERE);
             row = row.child(place.child(branch.on_click(
                 cx.listener(move |panel, _, _, cx| panel.branch_here(session.clone(), turn, cx)),
             )));
         }
-        if !last && still {
+        if ends.rewind {
             let (session, turn) = at();
             let (place, rewind) = button("rewind", sand::Icon::Rotate, ka::REWIND_HERE);
             row = row.child(place.child(rewind.on_click(
                 cx.listener(move |panel, _, _, cx| panel.rewind_here(session.clone(), turn, cx)),
             )));
         }
-        if !side {
+        if ends.branch {
             let at = at();
             let (place, ask) = button("side", sand::Icon::CommentPlus, ka::ASK_SIDE);
             row = row.child(
@@ -136,7 +157,7 @@ impl AgentPanel {
     /// 「撤回到这里」: the conversation goes back to the end of this turn. The
     /// first question taken back is in the composer again, when nothing else
     /// is there.
-    fn rewind_here(&mut self, session: String, turn: u32, cx: &mut Context<Self>) {
+    pub(super) fn rewind_here(&mut self, session: String, turn: u32, cx: &mut Context<Self>) {
         let asked = self.snapshot.as_ref().and_then(|snapshot| {
             let at =
                 (snapshot.messages.iter()).rposition(|m| m.session == session && m.turn == turn)?;

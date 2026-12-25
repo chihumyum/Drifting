@@ -52,6 +52,17 @@
 - 头上一行：视图名（换视图）、缩放、定位、「＋」、「…」。「＋」先选泳道，再选放进去的条目或新建；新建泳道、新建标尺钉也在里面。通读视图、打散、缩略图、标尺钉的分层和视图自己的操作都在「…」里。缩略图默认不出，铺满时没有。
 - 缩放、滚到哪儿、缩略图出不出，手机单独记，不动桌面那份。
 
+## 右栏的几块面板
+
+数据和命令都是桌面那几块面板的；桌面上停着才出的，手机上按住出。
+
+- **审阅**半开：头上一行是 当前 / 全部、一颗说着现在筛成什么的按钮（点开一张卡：未解决、来源、排序）、「＋」。没选过的时候只列没解决的。点一条去那一处，按住出它的卡，右上的圈解决它。「＋」的输入框出现在列表最上面，列表自己回到头上。
+- **审阅**铺满：一屏一条没解决的，当前条目的在前。上面是那句话在的那一段，那句标出来；下面是批注、解决、交给 Agent、查看原文，右上「3 / 12」。上下划换一条：跟手，过半或甩一下才换，头尾弹回来。查看原文收回铺满，稿纸滚到那句。
+- **Agent**：头上是对话的药丸（横滑，点一颗换过去）、「＋」和圆环；输入框一行，压在脚下一行或键盘之上。半开和铺满是同一种摆法。桌面铺满时右边那一栏在圆环的卡里，一项一行，点进去是一页，左上角返回；「模型与推理」和「转为正式对话」也在里面。按住一条消息出 从这里分支 / 撤回到这里 / 旁聊里问，和这次的用量。
+- **关系**：点名字打开条目；按住一行出 移出、加一个条目、左右对调、删掉这一行，按住一种关系的头出 加一行、描述。「＋」的名单贴着键盘。
+- **素材库**：瀑布流两列。点一份文件在稿纸上打开，按住出它的卡，「移到素材夹」在卡里展开。
+- **统计**：没有铺满。图上的一条，按住读它，点了打开它。
+
 ## 工作区以外
 
 - 搜索是一整页：结果在上，输入框贴着键盘；点中的那一句打开后，稿纸推回来。
@@ -84,6 +95,10 @@
 触摸测试在 `next/crates/dr-shell/tests/phone.rs`、`next/crates/dr-view-page/tests/v5_phone.rs`（读与写）和 `next/crates/dr-view-timeline/tests/phone.rs`：真的触摸事件走 GPUI 的识别器。
 
 触摸测试在 `next/crates/dr-shell/tests/phone.rs`，左栏的在 `dr-view-elements/tests/phone_left.rs`，岛屿的在 `dr-view-element-overview/tests/phone_isles.rs`，时间线的在 `dr-view-timeline/tests/phone.rs`：真的触摸事件走 GPUI 的识别器。
+
+右栏的几块在 `dr-view-review/src/panel/phone.rs`、`dr-view-agent/src/panel/phone.rs`、`dr-view-relations/src/rail_phone.rs`；素材库和统计只差几处，写在原处。
+
+触摸测试在 `next/crates/dr-shell/tests/phone.rs`、`next/crates/dr-view-timeline/tests/phone.rs`、`next/crates/dr-view-review/tests/phone.rs`，和 `dr-view-agent`、`dr-view-relations`、`dr-view-material`、`dr-view-stats` 各自测试里 `on_a_phone_` 开头的几条：真的触摸事件走 GPUI 的识别器。
 
 ## 在 Mac 上看
 

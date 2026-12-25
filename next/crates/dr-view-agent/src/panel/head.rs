@@ -89,12 +89,19 @@ impl Pills {
     /// Brings the pill of the conversation shown into view, once for each
     /// width: the author may scroll it out again. `trailing`: the `+` is at
     /// the row's end.
-    fn reveal(&mut self, now: Revealed, pill: Bounds<Pixels>, trailing: bool, window: &mut Window) {
+    fn reveal(
+        &mut self,
+        now: Revealed,
+        pill: Bounds<Pixels>,
+        trailing: bool,
+        window: &mut Window,
+        cx: &App,
+    ) {
         if self.glide.is_some() || now.row <= px(0.0) || self.revealed.as_ref() == Some(&now) {
             return;
         }
         self.revealed = Some(now);
-        if reveal_pill(&self.scroll, pill, false, trailing) {
+        if reveal_pill(&self.scroll, pill, false, trailing, cx) {
             window.request_animation_frame();
         }
     }
@@ -168,9 +175,11 @@ impl AgentPanel {
                     .flex_1()
                     .min_w_0()
                     .ml(px(-before))
+                    .relative()
                     .flex()
                     .items_center()
                     .child(self.pills(before, window, cx))
+                    .child(dr_ui::touch::pans_sideways())
                     .into_any_element()
             }
         };
@@ -183,7 +192,10 @@ impl AgentPanel {
             .gap(px(r.item_gap))
             .children(back)
             .child(name)
-            .children(self.promote_button(cx))
+            // A phone's row is the pills'; the ring's card has it.
+            .when(!dr_ui::touch::is_phone(cx), |el| {
+                el.children(self.promote_button(cx))
+            })
             .into_any_element()
     }
 
@@ -223,7 +235,8 @@ impl AgentPanel {
     /// Another conversation is about to be shown in a filled panel: what was
     /// written for the new one stays with its pill.
     pub(super) fn keep_unsent(&mut self, cx: &mut Context<Self>) {
-        if self.selected.is_some() || self.side_of.is_some() || self.fill_width.is_none() {
+        let pills = self.fill_width.is_some() || dr_ui::touch::is_phone(cx);
+        if self.selected.is_some() || self.side_of.is_some() || !pills {
             return;
         }
         let draft = self.composer_draft(cx);
@@ -476,7 +489,7 @@ impl AgentPanel {
                         el.child(
                             gpui::canvas(
                                 move |bounds, window, cx| {
-                                    let _ = panel.update(cx, |panel, _| {
+                                    let _ = panel.update(cx, |panel, cx| {
                                         panel.pills.reveal(
                                             Revealed {
                                                 of: panel.selected.clone(),
@@ -486,6 +499,7 @@ impl AgentPanel {
                                             bounds,
                                             !new,
                                             window,
+                                            cx,
                                         )
                                     });
                                 },
@@ -542,7 +556,10 @@ impl Render for PanelHead {
         let state = self.panel.read(cx);
         let metrics = state.context_metrics();
         let aside_shown = state.columns(cx).map(|columns| columns.aside.is_some());
-        let conversations = aside_shown.map(|_| {
+        // A phone's head has the pills beside the paper too, and the ring,
+        // whose card has the rest.
+        let phone = theme.touch();
+        let conversations = (phone || aside_shown.is_some()).then(|| {
             self.panel
                 .update(cx, |panel, cx| panel.conversations_row(window, cx))
         });
@@ -555,6 +572,7 @@ impl Render for PanelHead {
             .read(cx)
             .map_or(f32::MAX, |b| f32::from(b.size.width));
 
+        let metrics = metrics.or(phone.then_some((0, 32_768, 0, 4_096, 3_276)));
         let ring_el: Option<AnyElement> =
             metrics.map(|(used, limit, percent, output_res, safety)| {
                 let ring_color = if percent >= 88 {
@@ -581,16 +599,19 @@ impl Render for PanelHead {
                     .role(gpui::Role::Button)
                     .aria_label(t(cx, k::context::PROGRESS_ARIA))
                     .flex_none()
-                    .size(px(24.0))
+                    .size(px(if phone { HIT } else { 24.0 }))
                     .rounded_full()
                     .flex()
                     .items_center()
                     .justify_center()
                     .cursor_pointer()
                     .hover(move |st| st.bg(p.wash_hover()))
-                    .tooltip(tooltip(tip))
-                    .on_click(move |_, _, cx| {
-                        ring_panel.update(cx, |p, cx| p.toggle_context(cx));
+                    .when(!phone, |el| el.tooltip(tooltip(tip)))
+                    .on_click(move |_, window, cx| {
+                        ring_panel.update(cx, |p, cx| match phone {
+                            true => p.open_phone_card(phone::Card::Index, window, cx),
+                            false => p.toggle_context(cx),
+                        });
                     })
                     .child(paint_context_ring(percent, p.hairline(), ring_color))
                     .into_any_element()
@@ -624,23 +645,25 @@ impl Render for PanelHead {
         // A filled one's pills keep room for one of them.
         let pills = aside_shown.map_or(0.0, |_| PILLS_LEAST + rail.item_gap);
         let fits = words + ring_width + toggle_width + pills - rail.item_gap <= room;
-        let memories = memories.map(|(working, id, name, icon)| {
-            let panel = self.panel.clone();
-            let open = move |window: &mut Window, cx: &mut App| {
-                panel.update(cx, |p, cx| p.toggle_memory(working, window, cx));
-            };
-            if fits {
-                Button::new(id, name)
-                    .text()
-                    .small()
-                    .on_click(move |_, window, cx| open(window, cx))
-                    .into_any_element()
-            } else {
-                PanelIconButton::new(id, icon)
-                    .label(name)
-                    .on_click(move |_, window, cx| open(window, cx))
-                    .into_any_element()
-            }
+        let memories = (!phone).then(|| {
+            memories.map(|(working, id, name, icon)| {
+                let panel = self.panel.clone();
+                let open = move |window: &mut Window, cx: &mut App| {
+                    panel.update(cx, |p, cx| p.toggle_memory(working, window, cx));
+                };
+                if fits {
+                    Button::new(id, name)
+                        .text()
+                        .small()
+                        .on_click(move |_, window, cx| open(window, cx))
+                        .into_any_element()
+                } else {
+                    PanelIconButton::new(id, icon)
+                        .label(name)
+                        .on_click(move |_, window, cx| open(window, cx))
+                        .into_any_element()
+                }
+            })
         });
         div()
             .debug_selector(|| "agent-panel-head".into())
@@ -661,21 +684,27 @@ impl Render for PanelHead {
                 div()
                     .debug_selector(|| "agent-head-buttons".into())
                     .flex_none()
-                    .mr(px(if aside_shown.is_some() { -4.0 } else { -7.0 }))
+                    .mr(px(match aside_shown {
+                        _ if phone => -rail.pad_x,
+                        Some(_) => -4.0,
+                        None => -7.0,
+                    }))
                     .flex()
                     .items_center()
                     .gap(px(rail.item_gap))
                     .children(ring_el)
-                    .children(memories)
-                    .child(
-                        Button::new("agent-chat-list", history)
-                            .text()
-                            .small()
-                            .tooltip(history_tip)
-                            .on_click(move |_, _, cx| {
-                                panel.update(cx, |p, cx| p.show_history(!p.show_list, cx))
-                            }),
-                    )
+                    .children(memories.into_iter().flatten())
+                    .when(!phone, |el| {
+                        el.child(
+                            Button::new("agent-chat-list", history)
+                                .text()
+                                .small()
+                                .tooltip(history_tip)
+                                .on_click(move |_, _, cx| {
+                                    panel.update(cx, |p, cx| p.show_history(!p.show_list, cx))
+                                }),
+                        )
+                    })
                     // The right column of a filled panel.
                     .when_some(aside_shown, |el, shown| {
                         el.child(

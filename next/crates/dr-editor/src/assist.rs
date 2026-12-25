@@ -55,7 +55,8 @@ use dr_store::asset::Variant;
 use dr_text::autolink::LinkTarget;
 use dr_ui::components::menu::{float_shadow, slab_edge};
 use dr_ui::components::{
-    Align, IconButton, Layer, Menu, MenuItem, MenuWidth, Place, RowIcon, paper, scroll_y,
+    Align, IconButton, Layer, Menu, MenuItem, MenuWidth, Place, RowIcon, menu::room_by, paper,
+    scroll_y,
 };
 use dr_ui::fonts::{Role, weight};
 use dr_ui::input::{FieldEvent, TextField};
@@ -2623,12 +2624,7 @@ impl Assist {
 
     // ----- drawing ------------------------------------------------------------------
 
-    fn menu_element(
-        &self,
-        menu: &OpenMenu,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    fn menu_element(&self, menu: &OpenMenu, window: &Window, cx: &mut Context<Self>) -> Menu {
         use entity_links::NameGroup;
         let this = cx.entity();
         let theme = Theme::of(window, cx);
@@ -3266,15 +3262,23 @@ impl Render for Assist {
                 .range_bounds(menu.chapter, menu.at..menu.at + 1)
                 .or_else(|| e.caret_bounds());
             if let Some(rect) = anchor {
-                let place = Place::Rect {
-                    rect,
-                    align: Align::Start,
-                    gap: 2.,
+                // A phone's list stays clear of the keyboard, on the side of
+                // the line that has more room.
+                let phone = room_by(rect, window, cx);
+                let (align, gap) = (Align::Start, 2.);
+                let place = match phone {
+                    Some((true, _)) => Place::Above { rect, align, gap },
+                    _ => Place::Rect { rect, align, gap },
                 };
                 let popup = if menu.kind == MenuKind::Material {
                     self.material_picker_element(&menu, window, cx)
                 } else {
-                    self.menu_element(&menu, window, cx).into_any_element()
+                    let list = self.menu_element(&menu, window, cx);
+                    match phone {
+                        Some((_, most)) => list.at_most(most),
+                        None => list,
+                    }
+                    .into_any_element()
                 };
                 root = root.child(dr_ui::components::float(place, Layer::Popover, popup));
             }

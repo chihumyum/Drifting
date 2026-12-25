@@ -2408,6 +2408,7 @@
     "pairs_one": "{{count}} par",
     "pairs_other": "{{count}} pares",
     "removeEntry": "Remover “{{name}}”",
+    "swapSides": "Trocar os dois lados",
     "tab": "Relações"
   },
   "v5RelationsProse": {

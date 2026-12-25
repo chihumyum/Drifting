@@ -305,7 +305,7 @@ impl TextArea {
         self.told.news()
     }
 
-    /// The composer, for tests.
+    /// The composer: the text, its selection and its caret.
     pub fn composer(&self) -> &LineComposer {
         &self.composer
     }
@@ -1330,7 +1330,8 @@ impl Render for TextArea {
                     .child(area),
                 Some(rows) => el
                     .px(px(12.0))
-                    .py(px(8.0))
+                    // One row is as high as a finger's button.
+                    .py(px(if theme.touch() { 10.0 } else { 8.0 }))
                     .rounded(px(radius::SHEET))
                     .bg(if self.disabled {
                         p.page.alpha(0.45)

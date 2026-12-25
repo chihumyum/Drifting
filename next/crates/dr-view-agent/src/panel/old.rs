@@ -361,6 +361,9 @@ impl AgentPanel {
     /// 「历史」, as its button opens and closes it.
     pub fn show_history(&mut self, show: bool, cx: &mut Context<Self>) {
         self.show_list = show;
+        if dr_ui::touch::is_phone(cx) {
+            self.phone_history(show);
+        }
         self.old.opened = None;
         if show {
             // At its search box and the latest ones.
@@ -495,6 +498,7 @@ impl AgentPanel {
         };
         self.old.opening += 1;
         let serial = self.old.opening;
+        self.phone = Default::default();
         self.expanded.retain(|key| !key.starts_with("old:"));
         self.old.opened = Some(Opened {
             conversation: conversation.clone(),
@@ -541,6 +545,9 @@ impl AgentPanel {
     pub fn close_old(&mut self, cx: &mut Context<Self>) {
         self.old.opened = None;
         self.show_list = true;
+        if dr_ui::touch::is_phone(cx) {
+            self.phone_history(true);
+        }
         cx.notify();
     }
 
@@ -978,8 +985,10 @@ impl AgentPanel {
                             .flex()
                             .items_center()
                             .gap(px(2.0))
-                            .opacity(0.0)
-                            .group_hover(row_group, |st| st.opacity(1.0))
+                            // No pointer rests on a row of a phone's.
+                            .when(!theme.touch(), |el| {
+                                el.opacity(0.0).group_hover(row_group, |st| st.opacity(1.0))
+                            })
                             .child(
                                 div().debug_selector(move || rename_sel.clone()).child(
                                     PanelIconButton::new(

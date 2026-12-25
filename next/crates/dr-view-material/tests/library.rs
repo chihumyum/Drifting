@@ -945,3 +945,120 @@ fn fill_and_unfill_flip_animation_has_zero_end_snap_including_from_beside_the_sh
         );
     }
 }
+
+/// A phone's filled library is the same column, wider: two columns of cards
+/// inside the window, and a tap opens the file on the paper, no sheet beside
+/// (docs/rust-rewrite/phone.md).
+#[gpui::test]
+fn on_a_phone_a_tapped_card_opens_the_file_and_no_sheet(cx: &mut TestAppContext) {
+    use dr_shell::Workspace as Shell;
+    use dr_shell::nav::Target;
+    use dr_shell::workspace::{FillPlace, RightTab};
+    use dr_view_material::library::ViewMode;
+
+    cx.executor().allow_parking();
+    let e = env();
+    let made: Vec<String> = [
+        (600, 200, "长卷风景"),
+        (300, 300, "方图草稿"),
+        (200, 400, "立绘草图"),
+    ]
+    .into_iter()
+    .map(|(w, h, name)| {
+        let bytes = dr_testkit::media::png(w, h);
+        dr_view_material::import::import_bytes(&e.ws, &e.book, None, bytes, name)
+            .unwrap()
+            .material
+    })
+    .collect();
+    cx.update(|cx| {
+        let services = Services {
+            library: Some(e.ws.clone()),
+            book: Some(e.book.clone()),
+            ..Default::default()
+        };
+        dr_shell::init(info(), services, SettingsFile::in_memory(), cx);
+        dr_shell::strings::Strings::install(dr_i18n::Locale::ZhCn, cx);
+        dr_view_material::init(cx);
+        dr_ui::touch::set_phone(true, cx);
+        dr_ui::theme::set_reduce_motion(Some(true), cx);
+    });
+    let (shell, cx) = cx.add_window_view(Shell::new);
+    cx.update(|window, _| window.activate_window());
+    cx.simulate_resize(size(px(393.0), px(852.0)));
+    wait_for(cx, |cx| shell.read_with(cx, |ws, _| ws.book.id == e.book));
+    shell.update_in(cx, |ws, window, cx| {
+        if !ws.right.open {
+            ws.toggle_right(window, cx);
+        }
+        ws.right.panes.reveal(RightTab::Library);
+        assert!(ws.enter_fill(FillPlace::Right, window, cx));
+    });
+    wait_for(cx, |cx| {
+        !cx.update(|_, cx| dr_view_material::library::panels(cx))
+            .is_empty()
+    });
+    let panel = cx
+        .update(|_, cx| dr_view_material::library::panels(cx))
+        .remove(0);
+    panel.update(cx, |p, cx| p.set_view_mode(ViewMode::Masonry, cx));
+    let cards: Vec<&'static str> = (made.iter())
+        .map(|id| &*Box::leak(format!("library-card-{id}").into_boxed_str()))
+        .collect();
+    wait_for(cx, |cx| {
+        cards.iter().all(|card| cx.debug_bounds(card).is_some())
+    });
+    let at: Vec<_> = cards.iter().map(|c| cx.debug_bounds(c).unwrap()).collect();
+    let mut lefts: Vec<i32> = at.iter().map(|b| f32::from(b.left()) as i32).collect();
+    lefts.sort_unstable();
+    lefts.dedup();
+    assert_eq!(lefts.len(), 2, "two columns: {at:?}");
+    assert!(
+        at.iter()
+            .all(|b| b.left() >= px(0.0) && b.right() <= px(393.0))
+    );
+
+    let finger = |cx: &mut VisualTestContext, phase, position| {
+        let touch = gpui::TouchEvent {
+            id: gpui::TouchId(1),
+            phase,
+            position,
+            ..Default::default()
+        };
+        cx.update(|window, cx| window.dispatch_event(gpui::PlatformInput::Touch(touch), cx));
+        draw(cx);
+    };
+    // Held, it has its card; a press off that closes it.
+    let sheet = |cx: &mut VisualTestContext| {
+        let card = format!("library-card-main-i:{}-sheet-card", made[1]);
+        cx.debug_bounds(Box::leak(card.into_boxed_str()))
+    };
+    finger(cx, gpui::TouchPhase::Started, at[1].center());
+    cx.executor().advance_clock(Duration::from_millis(700));
+    draw(cx);
+    finger(cx, gpui::TouchPhase::Ended, at[1].center());
+    let card = sheet(cx).expect("a held card has its actions");
+    assert!(card.left() >= px(0.0) && card.right() <= px(393.0));
+    // The folders to move it to unfold in it.
+    let folders = cx.debug_bounds("library-hc-move-toggle").unwrap();
+    assert!(folders.size.height >= px(44.0));
+    finger(cx, gpui::TouchPhase::Started, folders.center());
+    finger(cx, gpui::TouchPhase::Ended, folders.center());
+    let unfolded = sheet(cx).expect("the card stays for its folders");
+    assert!(unfolded.size.height > card.size.height);
+    let off = gpui::point(px(20.0), px(60.0));
+    finger(cx, gpui::TouchPhase::Started, off);
+    finger(cx, gpui::TouchPhase::Ended, off);
+    assert!(sheet(cx).is_none());
+
+    finger(cx, gpui::TouchPhase::Started, at[1].center());
+    finger(cx, gpui::TouchPhase::Ended, at[1].center());
+    wait_for(cx, |cx| {
+        matches!(
+            shell.read_with(cx, |ws, _| ws.nav.current().cloned()),
+            Some(Target::Material(ref id)) if id.as_str() == made[1]
+        )
+    });
+    assert!(panel.read_with(cx, |p, _| p.sheet_asset().is_none()));
+    assert!(cx.debug_bounds("peek-sheet").is_none());
+}
