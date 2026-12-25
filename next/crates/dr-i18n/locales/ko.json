@@ -1056,6 +1056,11 @@
     "search": "검색",
     "yesterday": "어제"
   },
+  "phoneSettings": {
+    "autoImmersiveDesc": "본문을 쓰기 시작하면 도구를 접고 페이지만 남깁니다.",
+    "entityLinkHighlightDesc": "색 띠, 글자색 또는 둘 다로 개체 링크를 강조합니다.",
+    "entityLinkStyleDesc": "소속 대상 색, 유형별 사용자 색, 또는 본문색과 색 띠를 사용합니다."
+  },
   "plotGrid": {
     "addColumnShort": "열",
     "addRowShort": "행",

@@ -554,6 +554,53 @@ fn fill_settings(cx: &mut TestAppContext) {
     });
 }
 
+/// 编辑器 on a phone: no row for the Tab key, no 「仅 Hover」 among the link
+/// colours (and none of them on when a computer has picked it); the other rows
+/// stay. A window has them all.
+#[gpui::test]
+fn the_editor_settings_leave_out_what_needs_a_keyboard_or_a_pointer(cx: &mut TestAppContext) {
+    const TAB: &str = "settings-row-editor.tab_indent_width";
+    const HOVER: &str = "editor.entity_link_color_mode-仅 Hover";
+    let (_dir, lib, id) = seed();
+    fill_settings(cx);
+    let (view, cx) = open(cx, &lib, &id);
+    cx.update(|window, cx| view.update(cx, |ws, cx| ws.open_settings(window, cx)));
+    let row = bounds(cx, "rail-editor").center();
+    tap(cx, row);
+    assert!(seen(cx, TAB).is_none(), "no Tab key");
+    assert!(seen(cx, HOVER).is_none(), "nothing hovers");
+    for kept in [
+        "settings-row-editor.paragraph_indent",
+        "settings-row-editor.auto_immersive-control",
+        "settings-row-editor.entity_link_color_mode-control",
+        "settings-row-editor.entity_link_highlight_mode-control",
+        "editor.entity_link_color_mode-随归属",
+        "editor.entity_link_color_mode-按类型",
+        "editor.entity_link_color_mode-正文",
+    ] {
+        bounds(cx, kept);
+    }
+    // Picked on a computer: it stays picked, and is drawn as none of these.
+    let stored = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| Settings::read(cx).str(registry::ENTITY_LINK_COLOR_MODE))
+    };
+    cx.update(|_, cx| {
+        Settings::update(cx, |f| {
+            f.set(registry::ENTITY_LINK_COLOR_MODE, json!("hover"), None)
+        })
+        .unwrap();
+    });
+    pump(cx);
+    assert!(seen(cx, HOVER).is_none());
+    assert_eq!(stored(cx).as_deref(), Some("hover"));
+
+    let (view, cx) = open_desktop(cx, &lib, &id);
+    cx.update(|window, cx| view.update(cx, |ws, cx| ws.open_settings(window, cx)));
+    pump(cx);
+    bounds(cx, TAB);
+    bounds(cx, HOVER);
+}
+
 /// Every section a phone has: nothing it draws leaves the window's width.
 #[gpui::test]
 fn no_settings_line_is_wider_than_the_phone(cx: &mut TestAppContext) {

@@ -484,6 +484,11 @@
     "search": "Suchen",
     "yesterday": "Gestern"
   },
+  "phoneSettings": {
+    "autoImmersiveDesc": "Sobald du im Text schreibst, treten die Werkzeuge zurück und nur die Seite bleibt.",
+    "entityLinkHighlightDesc": "Entitätslinks mit Farbstreifen, Textfarbe oder beidem hervorheben.",
+    "entityLinkStyleDesc": "Verwende Zuordnungsfarben, eine eigene Farbe pro Entitätstyp oder Text in der normalen Schriftfarbe mit einem Farbstreifen."
+  },
   "positionLink": {
     "copied": "Positionslink kopiert"
   },

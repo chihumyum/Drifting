@@ -1071,6 +1071,11 @@
     "search": "Rechercher",
     "yesterday": "Hier"
   },
+  "phoneSettings": {
+    "autoImmersiveDesc": "Dès que vous écrivez dans le texte, les outils se retirent et il ne reste que la page.",
+    "entityLinkHighlightDesc": "Soulignez les liens par une bande, du texte coloré ou les deux.",
+    "entityLinkStyleDesc": "Utilisez les couleurs d’appartenance, une couleur par type d’entité ou la couleur du texte avec une bande."
+  },
   "plotGrid": {
     "addColumnShort": "Colonne",
     "addRowShort": "Ligne",

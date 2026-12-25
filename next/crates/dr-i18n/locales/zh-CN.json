@@ -1051,6 +1051,11 @@
     "search": "搜索",
     "yesterday": "昨天"
   },
+  "phoneSettings": {
+    "autoImmersiveDesc": "开始写正文就收起工具，只留稿纸。",
+    "entityLinkHighlightDesc": "选择用色带、文字变色，或两者同时标记实体链接。",
+    "entityLinkStyleDesc": "选择正文实体链接使用归属色、按实体类型统一配色，或保持正文文字颜色并显示色带。"
+  },
   "plotGrid": {
     "addColumnShort": "列",
     "addRowShort": "行",

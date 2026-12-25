@@ -1064,6 +1064,11 @@
     "search": "Search",
     "yesterday": "Yesterday"
   },
+  "phoneSettings": {
+    "autoImmersiveDesc": "Writing in the paper tucks away the tools and leaves only the paper.",
+    "entityLinkHighlightDesc": "Highlight entity links with a color band, colored text, or both.",
+    "entityLinkStyleDesc": "Use owner colors, one custom color per entity type, or keep prose-colored text with a band."
+  },
   "plotGrid": {
     "addColumnShort": "Column",
     "addRowShort": "Row",

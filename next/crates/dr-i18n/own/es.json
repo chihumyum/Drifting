@@ -489,6 +489,11 @@
     "search": "Buscar",
     "yesterday": "Ayer"
   },
+  "phoneSettings": {
+    "autoImmersiveDesc": "Al escribir en el texto se recogen las herramientas y solo queda la página.",
+    "entityLinkHighlightDesc": "Resalta enlaces con una banda, texto de color o ambos.",
+    "entityLinkStyleDesc": "Usa colores según la pertenencia, un color por tipo de entidad o texto del color del cuerpo con una banda."
+  },
   "positionLink": {
     "copied": "Enlace de posición copiado"
   },

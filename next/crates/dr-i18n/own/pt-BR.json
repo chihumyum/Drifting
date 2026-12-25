@@ -489,6 +489,11 @@
     "search": "Pesquisar",
     "yesterday": "Ontem"
   },
+  "phoneSettings": {
+    "autoImmersiveDesc": "Ao escrever no texto, as ferramentas se recolhem e fica só a página.",
+    "entityLinkHighlightDesc": "Destaque links com faixa, texto colorido ou ambos.",
+    "entityLinkStyleDesc": "Use cores por vínculo, uma cor por tipo de entidade ou texto na cor normal com uma faixa."
+  },
   "positionLink": {
     "copied": "Link de posição copiado"
   },

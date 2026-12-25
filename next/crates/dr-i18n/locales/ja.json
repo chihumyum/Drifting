@@ -1056,6 +1056,11 @@
     "search": "検索",
     "yesterday": "昨日"
   },
+  "phoneSettings": {
+    "autoImmersiveDesc": "本文を書き始めるとツールを収め、ページだけを残します。",
+    "entityLinkHighlightDesc": "色帯、文字色、または両方でリンクを強調します。",
+    "entityLinkStyleDesc": "所属先の色、種類別の色、または本文色と色帯を使います。"
+  },
   "plotGrid": {
     "addColumnShort": "列",
     "addRowShort": "行",

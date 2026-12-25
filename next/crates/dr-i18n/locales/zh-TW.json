@@ -1056,6 +1056,11 @@
     "search": "搜尋",
     "yesterday": "昨天"
   },
+  "phoneSettings": {
+    "autoImmersiveDesc": "開始寫正文就收起工具，只留稿紙。",
+    "entityLinkHighlightDesc": "以色帶、文字色或兩者標示實體連結。",
+    "entityLinkStyleDesc": "使用歸屬對象的顏色、依實體類型自訂單一顏色，或保留正文色搭配色帶。"
+  },
   "plotGrid": {
     "addColumnShort": "欄",
     "addRowShort": "列",
