@@ -36,6 +36,13 @@ gpui.workspace = true
 gpui_platform.workspace = true
 gpui_platform_ios.workspace = true
 log.workspace = true
+# `pinch`: UIKit's recognizer on GPUI's view. All what GPUI's iOS backend
+# builds already.
+objc2.workspace = true
+objc2-core-foundation = { workspace = true, features = ["CFCGTypes"] }
+objc2-foundation = { workspace = true, features = ["NSGeometry"] }
+objc2-ui-kit = { workspace = true, features = ["UIGestureRecognizer", "UIPinchGestureRecognizer", "UIResponder", "UIView", "objc2-core-foundation"] }
+raw-window-handle.workspace = true
 
 [dev-dependencies]
 dr-platform.workspace = true
