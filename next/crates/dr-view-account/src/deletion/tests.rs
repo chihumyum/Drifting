@@ -142,7 +142,7 @@ fn answered(window: WindowHandle<DeletionDialog>, vcx: &mut VisualTestContext) {
 
 /// The author's own keys, in the field the dialog put them in.
 fn type_code(vcx: &mut VisualTestContext, code: &str) {
-    vcx.simulate_keystrokes("cmd-a backspace");
+    vcx.simulate_keystrokes("secondary-a backspace");
     vcx.simulate_input(code);
     vcx.run_until_parked();
 }

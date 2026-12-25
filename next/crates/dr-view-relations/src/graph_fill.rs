@@ -24,6 +24,9 @@
 //! Everything is painted on one canvas; each name also has an empty
 //! element with its title for assistive technology, the debug bridge and
 //! the tests.
+//!
+//! On a phone the graph is alone in the window and a finger moves it
+//! ([`crate::graph_phone`]).
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -51,6 +54,7 @@ use gpui::{
 };
 
 use crate::force::{Node, NodeSpec, Simulation};
+use crate::graph_phone;
 use crate::rail::{Card, OpenEntry, RelationsRail};
 
 /// Calm ink-wash relation hues (RGB) used to distinguish relation types on the
@@ -250,6 +254,8 @@ pub struct RelationGraph {
     lit: Vec<String>,
     bold_node: Option<String>,
     node_glass: HashMap<String, glass::GlassState>,
+    /// Drawn for a finger, alone in a phone's window.
+    phone: bool,
 }
 
 impl RelationGraph {
@@ -279,6 +285,7 @@ impl RelationGraph {
             lit: Vec::new(),
             bold_node: None,
             node_glass: HashMap::new(),
+            phone: false,
         }
     }
 
@@ -362,6 +369,15 @@ impl RelationGraph {
         self.hits.iter().find(|(n, _)| n == id).map(|(_, b)| *b)
     }
 
+    /// Each name the last frame laid out, with its box, in paint order.
+    pub(crate) fn names_drawn(&self) -> impl Iterator<Item = (&str, &Bounds<Pixels>)> {
+        self.hits.iter().map(|(id, b)| (id.as_str(), b))
+    }
+
+    pub(crate) fn kinds(&self) -> &[GraphKind] {
+        &self.input.kinds
+    }
+
     pub fn hidden_kinds(&self) -> &HashSet<String> {
         &self.hidden
     }
@@ -376,11 +392,23 @@ impl RelationGraph {
     /// Zooms by `factor` keeping the world point under `at` (window
     /// coordinates) where it is, as the islands do.
     pub fn zoom_at(&mut self, factor: f32, at: Point<Pixels>, cx: &mut Context<Self>) {
+        self.let_go_of_view();
+        if self.scale_about(factor, at) {
+            cx.notify();
+        }
+    }
+
+    /// The view is the author's from here on.
+    pub(crate) fn let_go_of_view(&mut self) {
         self.follow = false;
+    }
+
+    /// Whether the zoom changed: it does not past its range.
+    pub(crate) fn scale_about(&mut self, factor: f32, at: Point<Pixels>) -> bool {
         let old = self.zoom;
         let new = (old * factor).clamp(ZOOM_MIN, ZOOM_MAX);
         if (new - old).abs() <= f32::EPSILON {
-            return;
+            return false;
         }
         let b = self.viewport.get();
         let (lx, ly) = (
@@ -390,7 +418,12 @@ impl RelationGraph {
         let (wx, wy) = ((lx - self.pan.0) / old, (ly - self.pan.1) / old);
         self.pan = (lx - wx * new, ly - wy * new);
         self.zoom = new;
-        cx.notify();
+        true
+    }
+
+    pub(crate) fn move_by(&mut self, by: Point<Pixels>) {
+        self.pan.0 += f32::from(by.x);
+        self.pan.1 += f32::from(by.y);
     }
 
     /// Whether the view still follows the whole graph.
@@ -406,7 +439,9 @@ impl RelationGraph {
     }
 
     /// Every name in view with [`FIT_MARGIN`] round it, at 100 % or less
-    /// (not below [`ZOOM_MIN`]), the middle of the graph in the middle.
+    /// (not below [`ZOOM_MIN`]), the middle of the graph in the middle. On a
+    /// phone never so small that the names cannot be read
+    /// ([`graph_phone::OPENS`]): it is then where most of them are.
     fn fit(&mut self) {
         let mut nodes = self.sim.nodes().iter();
         let Some(first) = nodes.next() else {
@@ -421,21 +456,37 @@ impl RelationGraph {
             )
         };
         let (mut x0, mut y0, mut x1, mut y1) = edges(first);
+        let (mut sum, mut count) = ((first.x, first.y), 1.0);
         for n in nodes {
             let (a, b, c, d) = edges(n);
             (x0, y0, x1, y1) = (x0.min(a), y0.min(b), x1.max(c), y1.max(d));
+            sum = (sum.0 + n.x, sum.1 + n.y);
+            count += 1.0;
         }
         let vb = self.viewport.get();
+        let ((least, most), foot) = if self.phone {
+            (graph_phone::OPENS, graph_phone::FOOT)
+        } else {
+            ((ZOOM_MIN, 1.0), 0.0)
+        };
         let room_w = f32::from(vb.size.width) - 2.0 * FIT_MARGIN;
-        let room_h = f32::from(vb.size.height) - 2.0 * FIT_MARGIN;
+        let room_h = f32::from(vb.size.height) - 2.0 * FIT_MARGIN - foot;
         if room_w <= 0.0 || room_h <= 0.0 {
             return;
         }
         let zoom = (room_w / (x1 - x0).max(1.0))
             .min(room_h / (y1 - y0).max(1.0))
-            .clamp(ZOOM_MIN, 1.0);
+            .clamp(least, most);
         self.zoom = zoom;
-        self.pan = (-(x0 + x1) * 0.5 * zoom, -(y0 + y1) * 0.5 * zoom);
+        let middle = if self.phone {
+            (
+                RelationGraph::opens_at((x0, x1), sum.0 / count, room_w / zoom),
+                RelationGraph::opens_at((y0, y1), sum.1 / count, room_h / zoom),
+            )
+        } else {
+            ((x0 + x1) * 0.5, (y0 + y1) * 0.5)
+        };
+        self.pan = (-middle.0 * zoom, -middle.1 * zoom - foot * 0.5);
     }
 
     /// The viewport was `old` until this frame. The pan is from its middle,
@@ -477,7 +528,11 @@ impl RelationGraph {
         });
     }
 
-    fn viewport_middle(&self) -> Point<Pixels> {
+    pub(crate) fn viewport_bounds(&self) -> Bounds<Pixels> {
+        self.viewport.get()
+    }
+
+    pub(crate) fn viewport_middle(&self) -> Point<Pixels> {
         self.viewport.get().center()
     }
 
@@ -492,7 +547,7 @@ impl RelationGraph {
 
     /// A name's box in window coordinates under the current pan and zoom
     /// (what the next frame draws).
-    fn name_box(&self, id: &str) -> Option<Bounds<Pixels>> {
+    pub(crate) fn name_box(&self, id: &str) -> Option<Bounds<Pixels>> {
         let ((x, y), m) = (self.sim.position(id)?, self.names.get(id)?);
         let vb = self.viewport.get();
         let zoom = self.zoom;
@@ -523,6 +578,9 @@ impl RelationGraph {
     }
 
     fn node_under(&self, at: Point<Pixels>) -> Option<String> {
+        if self.phone {
+            return self.name_by(at);
+        }
         self.hits
             .iter()
             .rev()
@@ -531,10 +589,14 @@ impl RelationGraph {
     }
 
     fn on_down(&mut self, e: &MouseDownEvent, cx: &mut Context<Self>) {
-        // From the first press the view is the author's.
-        self.follow = false;
+        // From the first press the view is the author's. A finger's tap
+        // only brings a card up.
+        self.follow &= self.phone;
         self.press = Some(match self.node_under(e.position) {
             Some(id) => {
+                if self.phone {
+                    self.hover = Some(id.clone());
+                }
                 let (wx, wy) = self.to_world(e.position);
                 let (nx, ny) = self.sim.position(&id).unwrap_or((wx, wy));
                 Press::Node {
@@ -572,6 +634,7 @@ impl RelationGraph {
             }) => {
                 let far = f32::from(e.position.x - down.x).hypot(f32::from(e.position.y - down.y));
                 if moved || far >= DRAG_SLOP {
+                    self.follow = false;
                     let (wx, wy) = self.to_world(e.position);
                     self.sim.hold(&id, wx - grab.0, wy - grab.1);
                     self.press = Some(Press::Node {
@@ -599,6 +662,11 @@ impl RelationGraph {
     fn finish(&mut self, at: Option<Point<Pixels>>, cx: &mut Context<Self>) -> Option<String> {
         let press = self.press.take()?;
         cx.notify();
+        // A finger that is off is over nothing.
+        let at = at.filter(|_| !self.phone);
+        if self.phone {
+            self.hover = None;
+        }
         match press {
             Press::Pan { .. } => None,
             Press::Node { id, moved, .. } => {
@@ -911,6 +979,7 @@ struct PaintLabel {
 
 impl Render for RelationGraph {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.phone = Theme::of(window, cx).touch();
         self.sync(window);
         // One step a frame while it moves; none once it has stopped.
         if self.sim.running() {
@@ -1003,6 +1072,9 @@ impl Render for RelationGraph {
                 0.0
             };
             let (from, to) = (to_screen(a), to_screen(b));
+            if self.phone && out_of_sight(from, to, offset, vb.size) {
+                continue;
+            }
             let incident = hover.as_deref().is_some_and(|h| e.from == h || e.to == h);
             let alpha = match hover {
                 Some(_) if incident => 0.88,
@@ -1061,6 +1133,11 @@ impl Render for RelationGraph {
                 continue;
             };
             let local = Bounds::new(window_box.origin - origin, window_box.size);
+            hits.push((n.id.clone(), window_box));
+            // What is out of a phone's sight is most of a large graph.
+            if self.phone && !vb.intersects(&window_box) {
+                continue;
+            }
             // The card's entry stays un-dimmed with medium weight and accent;
             // hovering lights border and mark while keeping regular weight.
             let selected = peeked.as_deref() == Some(n.id.as_str());
@@ -1101,7 +1178,6 @@ impl Render for RelationGraph {
                 mark_level: if dim { 0.4 } else { 1.0 },
                 glass: *glass_state,
             });
-            hits.push((n.id.clone(), window_box));
             let selector = format!("relations-graph-node-{}", n.id);
             overlays.push(
                 div()
@@ -1278,7 +1354,7 @@ impl Render for RelationGraph {
         let dragging = matches!(self.press, Some(Press::Node { moved: true, .. }))
             || matches!(self.press, Some(Press::Pan { .. }));
         let on_name = hover.is_some();
-        let empty = self.input.nodes.is_empty();
+        let (empty, phone) = (self.input.nodes.is_empty(), self.phone);
         let viewport = div()
             .id("relations-graph-viewport")
             .debug_selector(|| "relations-graph-viewport".into())
@@ -1311,7 +1387,7 @@ impl Render for RelationGraph {
                             return;
                         }
                         graph.pick.clone()(&id, window, cx);
-                        if graph.peek.is_some() {
+                        if graph.peek.is_some() && !graph.phone {
                             let open = graph.open.clone();
                             on_second_click(move |window, cx| open(&id, window, cx), cx);
                         }
@@ -1344,13 +1420,17 @@ impl Render for RelationGraph {
                 graph.rehover(e.position);
                 cx.stop_propagation();
             }))
-            .on_pinch(cx.listener(|graph, e: &PinchEvent, _, cx| {
-                graph.zoom_at((1.0 + e.delta).clamp(0.7, 1.4), e.position, cx);
-                graph.rehover(e.position);
-                cx.stop_propagation();
-            }))
+            .when(!phone, |d| {
+                d.on_pinch(cx.listener(|graph, e: &PinchEvent, _, cx| {
+                    graph.zoom_at((1.0 + e.delta).clamp(0.7, 1.4), e.position, cx);
+                    graph.rehover(e.position);
+                    cx.stop_propagation();
+                }))
+            })
+            .when(phone, |d| d.children(RelationGraph::under_fingers(cx)))
             .child(painter)
             .children(overlays)
+            .when(phone && !empty, |d| d.child(self.over_paper(window, cx)))
             .when(empty, |d| {
                 d.flex().items_center().justify_center().child(
                     div()
@@ -1375,9 +1455,18 @@ impl Render for RelationGraph {
             .h_full()
             .flex()
             .flex_col()
-            .child(self.toolbar(window, cx))
+            .when(!phone, |el| el.child(self.toolbar(window, cx)))
             .child(div().flex_1().min_h_0().w_full().child(body))
     }
+}
+
+/// Whether a link bent aside by `offset` lies wholly past one side of a
+/// canvas of `room`.
+fn out_of_sight(a: (f32, f32), b: (f32, f32), offset: f32, room: gpui::Size<Pixels>) -> bool {
+    let bend = offset.abs() + LABEL_LINE;
+    let past =
+        |a: f32, b: f32, room: Pixels| a.max(b) + bend < 0.0 || a.min(b) - bend > f32::from(room);
+    past(a.0, b.0, room.width) || past(a.1, b.1, room.height)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1466,14 +1555,19 @@ fn paint_edge(o: Point<Pixels>, edge: &PaintEdge, window: &mut Window) {
 }
 
 impl RelationsRail {
-    /// The graph beside the cards while the rail fills the workspace: the
-    /// cards shown, handed over as names and links.
-    pub(crate) fn render_graph_fill(
+    /// The graph while the rail fills the workspace, beside the cards or, on
+    /// a phone, alone.
+    pub(crate) fn render_graph_fill(&self) -> AnyElement {
+        self.graph.clone().into_any_element()
+    }
+
+    /// The cards shown, handed to the graph as names and links.
+    pub(crate) fn hand_to_graph(
         &mut self,
         cards: &[Card],
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
+    ) {
         let accent = Theme::of(window, cx).palette.accent;
         let input = GraphInput::of(cards, accent, |id| {
             self.entry_look(id).map(|look| (look.title, look.mark))
@@ -1485,6 +1579,5 @@ impl RelationsRail {
             graph.set_input(input, open, cx);
             graph.set_peek(peek, pick, cx);
         });
-        self.graph.clone().into_any_element()
     }
 }

@@ -1470,6 +1470,14 @@ impl MediaPage {
         cx.stop_propagation();
     }
 
+    /// Two fingers on a phone: about what is between them, which goes along
+    /// with them.
+    fn pinched(&mut self, e: touch::Pinch, cx: &mut Context<Self>) {
+        self.zoom_by(e.by, Some(e.from), cx);
+        let along = e.to - e.from;
+        self.pan_by(along.x.into(), along.y.into(), cx);
+    }
+
     fn key_down(&mut self, e: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         let k = &e.keystroke;
         let command = k.modifiers.platform || k.modifiers.control;
@@ -1952,7 +1960,14 @@ impl MediaPage {
                 }
             }))
             .on_scroll(cx.listener(Self::wheel))
-            .on_pinch(cx.listener(Self::pinch))
+            // On a phone `pinches` hears of two fingers.
+            .when(!phone, |el| el.on_pinch(cx.listener(Self::pinch)))
+            .when(phone, |el| {
+                let two = cx.weak_entity();
+                el.child(touch::pinches("material-stage", move |e, _, cx| {
+                    two.update(cx, |page, cx| page.pinched(e, cx)).ok();
+                }))
+            })
             .child(probe)
             // Moving a picture larger than the stage is not a push on the
             // paper.

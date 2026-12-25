@@ -502,6 +502,201 @@ fn a_link_to_an_entry_switched_off_reads_as_text_until_it_is_on_again(cx: &mut T
     assert_eq!(stored(&e), before);
 }
 
+/// How each character of a paragraph is drawn: its colour and whether it is
+/// underlined.
+fn drawn(editor: &Entity<ProseEditor>, cx: &mut VisualTestContext, at: (usize, usize)) -> Drawn {
+    editor.read_with(cx, |e, _| {
+        let text = e.book().chapters[at.0].doc.line(at.1).text.to_string();
+        let mut runs = e.text_runs(at.0, at.1).into_iter();
+        let mut run = runs.next().unwrap();
+        let mut left = run.len;
+        text.chars()
+            .map(|c| {
+                while left == 0 {
+                    run = runs.next().unwrap();
+                    left = run.len;
+                }
+                left -= c.len_utf8();
+                (run.color, run.underline.is_some())
+            })
+            .collect()
+    })
+}
+
+type Drawn = Vec<(gpui::Hsla, bool)>;
+
+/// Where the last frame has the characters of `chapter`'s first paragraph.
+fn places(
+    editor: &Entity<ProseEditor>,
+    cx: &mut VisualTestContext,
+    chapter: usize,
+) -> Vec<gpui::Bounds<gpui::Pixels>> {
+    draw(cx);
+    let len = editor.read_with(cx, |e, _| e.book().chapters[chapter].doc.line(0).chars);
+    editor.update_in(cx, |e, window, cx| {
+        // The input method asks in the caret's chapter.
+        e.select(chapter, 0..0, window, cx);
+        (0..len)
+            .filter_map(|at| e.bounds_for_range(at..at + 1, gpui::Bounds::default(), window, cx))
+            .collect()
+    })
+}
+
+fn draw(cx: &mut VisualTestContext) {
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        window.simulate_next_frame(cx);
+        window.draw(cx).clear(cx);
+    });
+    cx.run_until_parked();
+}
+
+/// How many decorations of `group` are painted once those that go have
+/// faded.
+fn painted(editor: &Entity<ProseEditor>, cx: &mut VisualTestContext, group: &str) -> usize {
+    cx.executor().advance_clock(Duration::from_secs(1));
+    draw(cx);
+    editor.read_with(cx, |e, _| e.painted_group(group).len())
+}
+
+fn links_shown(on: bool) -> EditorSettings {
+    EditorSettings {
+        entity_link_interactive: on,
+        ..EditorSettings::default()
+    }
+}
+
+/// The page's 「链接」 switch: off, linked names and the grains under names
+/// not linked yet are drawn as the text around them, in the chapter and in
+/// the whole book, with a web link's look, the TODO mark and every
+/// character's place left as they were; on, all of it is back. Nothing is
+/// written.
+#[gpui::test]
+fn links_switched_off_look_like_the_text_around_them(cx: &mut TestAppContext) {
+    let e = env();
+    let entry = |name: &str| {
+        dr_testkit::seed::acceptance::novel_entry(&e.ws, &e.book, "tpl-character", name, None)["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let person = entry("林岚");
+    entry("钟楼");
+    let doc = chapter(&e, "林岚上了楼，看见钟楼。\nTODO 查钟楼的年代");
+    let stored = |e: &Env| {
+        let d = e.ws.library().load_copy(&doc).unwrap();
+        (d.get_deep_value(), d.oplog_frontiers())
+    };
+    // The first name is linked by hand; two characters after it go to a web
+    // page.
+    let link = |editor: &Entity<ProseEditor>, cx: &mut VisualTestContext| {
+        editor.update(cx, |e, cx| {
+            let doc = &mut e.book_mut().chapters[0].doc;
+            doc.mark(
+                0..2,
+                &format!("entity:{person}"),
+                dr_editor::convert::entity_value(&dr_model::prose::EntityLink {
+                    target: person.clone(),
+                    kind: dr_model::kind::EntityKind::Entry,
+                    block: None,
+                    end_block: None,
+                    manual: true,
+                }),
+                gpui_prose::text::ORIGIN_USER,
+            );
+            doc.mark(
+                3..5,
+                gpui_prose::schema::inline::LINK,
+                loro::LoroValue::from("https://example.com"),
+                gpui_prose::text::ORIGIN_USER,
+            );
+            e.refresh_chapter(0, cx);
+            cx.emit(gpui_prose::EditorEvent::Edited { chapter: 0 });
+        })
+    };
+
+    let (view, cx) = open(cx, &e, &doc);
+    let editor = prose(&view, cx);
+    link(&editor, cx);
+    // The other name of that paragraph is linked by itself, the one in the
+    // next is not. That is all that is written.
+    assert!(wait_for(cx, |cx| group(&view, cx, "links") == vec![0..2, 8..10]));
+    assert!(wait_for(cx, |cx| group(&view, cx, "suggestions").len() == 1));
+    let linked = drawn(&editor, cx, (0, 0));
+    let (text, url) = (linked[2], linked[3]);
+    assert_ne!(linked[0].0, text.0);
+    assert!(url.1 && url != text);
+    let place = places(&editor, cx, 0);
+    assert_eq!(place.len(), 11);
+    let before = stored(&e);
+
+    view.update(cx, |v, cx| v.set_settings(links_shown(false), cx));
+    let plain = drawn(&editor, cx, (0, 0));
+    assert_eq!(plain[..3], [text, text, text], "the name is text");
+    assert_eq!(plain[3..8], linked[3..8], "a web link is not one of them");
+    assert_eq!(plain[8..], [text, text, text]);
+    // None is one any more, at once; what is painted of them fades.
+    assert!(group(&view, cx, "links").is_empty());
+    assert!(group(&view, cx, "suggestions").is_empty());
+    assert_eq!(painted(&editor, cx, "links"), 0);
+    assert_eq!(painted(&editor, cx, "suggestions"), 0);
+    assert_eq!(painted(&editor, cx, "todo-marks"), 1);
+    assert_eq!(places(&editor, cx, 0), place);
+    // Typing and the book's changes do not bring them back.
+    editor.update(cx, |e, cx| {
+        e.refresh_chapter(0, cx);
+        cx.emit(gpui_prose::EditorEvent::Edited { chapter: 0 });
+    });
+    assert_eq!(painted(&editor, cx, "links"), 0);
+    assert_eq!(painted(&editor, cx, "suggestions"), 0);
+    assert_eq!(stored(&e), before, "the links stay in the text");
+
+    view.update(cx, |v, cx| v.set_settings(links_shown(true), cx));
+    assert_eq!(drawn(&editor, cx, (0, 0)), linked);
+    assert_eq!(painted(&editor, cx, "links"), 2);
+    assert_eq!(painted(&editor, cx, "suggestions"), 1);
+    assert_eq!(places(&editor, cx, 0), place);
+}
+
+#[gpui::test]
+fn links_switched_off_look_like_text_in_the_whole_book(cx: &mut TestAppContext) {
+    let e = env();
+    dr_testkit::seed::acceptance::novel_entry(&e.ws, &e.book, "tpl-character", "林岚", None);
+    for text in ["林岚上了楼。", "他在楼下等林岚。"] {
+        out(
+            &e.ws,
+            &Actor::agent("s", 1, "c"),
+            "entry.create",
+            json!({"book": e.book, "parent": dr_testkit::seed::acceptance::novel_root(&e.ws, &e.book, "tpl-manuscript"), "template": "tpl-chapter", "title": "一", "bodies": {"mod-prose": text}}),
+        );
+    }
+    let (view, cx) = open_book(cx, &e);
+    let editor = view.read_with(cx, |v, _| v.editor().clone());
+    assert!(wait_for(cx, |cx| painted(&editor, cx, "links") == 2));
+    let linked = [drawn(&editor, cx, (0, 0)), drawn(&editor, cx, (1, 0))];
+    assert_ne!(linked[0][0], linked[0][3]);
+    assert_ne!(linked[1][5], linked[1][0]);
+    let place = places(&editor, cx, 1);
+
+    view.update(cx, |v, cx| v.set_settings(links_shown(false), cx));
+    editor.read_with(cx, |e, _| {
+        for chapter in [0, 1] {
+            assert!(e.decoration_range(chapter, "links", "l0").is_none());
+        }
+    });
+    assert_eq!(painted(&editor, cx, "links"), 0);
+    for chapter in [0, 1] {
+        let plain = drawn(&editor, cx, (chapter, 0));
+        assert!(plain.iter().all(|c| *c == linked[0][3]), "{plain:?}");
+    }
+    assert_eq!(places(&editor, cx, 1), place);
+
+    view.update(cx, |v, cx| v.set_settings(links_shown(true), cx));
+    assert!(wait_for(cx, |cx| painted(&editor, cx, "links") == 2));
+    assert_eq!(drawn(&editor, cx, (0, 0)), linked[0]);
+    assert_eq!(drawn(&editor, cx, (1, 0)), linked[1]);
+}
+
 /// `kernel-v5.md` §16: turning an entry on links its names already written,
 /// in the chapter open in the editor too: the links come in at once, the
 /// selection stays where it was and the author's undo gains no step; while

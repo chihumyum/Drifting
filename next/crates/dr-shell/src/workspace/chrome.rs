@@ -32,6 +32,10 @@ use dr_i18n::keys;
 /// the toggles, the dock and the sidebars' tab rows share its centre line.
 pub const TITLEBAR_HEIGHT: f32 = 42.0;
 
+/// The row of projects dropped from the window's top edge: the title row, the
+/// row's head and one row of cards.
+pub const PROJECTS_H: f32 = TITLEBAR_HEIGHT + 284.0;
+
 /// The close button's top-left corner. GPUI centres the 14pt buttons in a
 /// strip `2 * y` taller, so `y = 14` centres them on the 42pt row.
 pub const TRAFFIC_LIGHT_POSITION: Point<Pixels> = point(px(18.), px(14.));

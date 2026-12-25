@@ -10,6 +10,10 @@
 mod app;
 #[cfg(target_os = "ios")]
 mod files;
+#[cfg(target_os = "ios")]
+mod frame_rate;
+#[cfg(target_os = "ios")]
+mod pinch;
 
 #[cfg(target_os = "ios")]
 fn main() {
@@ -65,6 +69,14 @@ mod tests {
         for key in ["application-identifier", "keychain-access-groups"] {
             assert_eq!(string_in(ENTITLEMENTS, key), id.bundle_id, "{key}");
         }
+    }
+
+    /// Without it iOS holds every app on an iPhone to 60 frames a second.
+    #[test]
+    fn the_screen_may_run_at_its_full_rate() {
+        let key = "<key>CADisableMinimumFrameDurationOnPhone</key>";
+        let at = INFO_PLIST.find(key).expect("the key") + key.len();
+        assert!(INFO_PLIST[at..].trim_start().starts_with("<true/>"));
     }
 
     #[test]

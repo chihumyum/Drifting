@@ -15,9 +15,15 @@
 //!   a card.
 //! - **A held thing carried off** ([`carried`]): the finger that held it
 //!   moves on, and the thing goes with it as under a pointer's drag.
+//! - **A chart under a finger** ([`reads`]): tapped or held it says what is
+//!   there, and goes on saying it as the finger goes along it.
+//! - **Two fingers on a canvas** ([`pinches`]): it is drawn larger or
+//!   smaller, what is between them staying there.
 //! - **A page over the window** ([`Page`]), which a finger takes off again.
 
 mod moving;
+mod pinch;
+mod reading;
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -33,6 +39,8 @@ use gpui::{
     TouchEvent, TouchId, TouchPhase, Window, canvas, div, point, prelude::FluentBuilder as _, px,
 };
 use moving::{Lift, Moving, leave, taken_along};
+pub use pinch::{Fingers, Pinch, pinches};
+pub use reading::reads;
 
 use crate::{
     Theme, anim,
@@ -571,16 +579,23 @@ impl Global for Carrying {}
 /// the finger only held it, closes as it goes
 /// ([`crate::components::HoverCard`]).
 pub fn carried() -> impl IntoElement {
+    carried_if(|_, _| true)
+}
+
+/// [`carried`], laid in a canvas whose things are painted, each no element of
+/// its own: `holds` says whether one is under the finger. Where none is, the
+/// hold is no one's.
+pub fn carried_if(holds: impl Fn(Point<Pixels>, &App) -> bool + 'static) -> impl IntoElement {
     canvas(
         |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
-        |_, hitbox, window, cx| {
+        move |_, hitbox, window, cx| {
             if !is_phone(cx) {
                 return;
             }
             window.on_mouse_event(move |e: &LongPressEvent, phase, window, cx| {
                 match (phase, e.phase) {
                     (DispatchPhase::Bubble, TouchPhase::Started) => {
-                        if !hitbox.is_hovered(window) {
+                        if !hitbox.is_hovered(window) || !holds(e.start_position, cx) {
                             return;
                         }
                         window.prevent_default();

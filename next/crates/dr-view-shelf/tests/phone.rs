@@ -568,3 +568,97 @@ fn import_is_a_card_at_the_foot(cx: &mut TestAppContext) {
     assert_eq!(*asked.borrow(), 1);
     assert!(shelf.read_with(cx, |s, _| s.foot_card().is_none()));
 }
+
+/// A finger from `from`, by `by`, not lifted yet.
+fn push(cx: &mut VisualTestContext, from: Point<Pixels>, by: (f32, f32)) -> Point<Pixels> {
+    let at = |t: f32| from + point(px(by.0 * t), px(by.1 * t));
+    touch(cx, TouchPhase::Started, from);
+    for i in 1..=8 {
+        touch(cx, TouchPhase::Moved, at(i as f32 / 8.0));
+    }
+    at(1.0)
+}
+
+/// The row of projects over an open project, more of them than fit.
+fn dropped_row(
+    cx: &mut TestAppContext,
+) -> (
+    tempfile::TempDir,
+    Entity<Workspace>,
+    String,
+    &mut VisualTestContext,
+) {
+    let (dir, lib, first) = library();
+    for n in 0..4 {
+        call(
+            &lib,
+            "project.create",
+            json!({ "name": format!("项目{n}") }),
+        );
+    }
+    let (view, shelf, cx) = open(cx, lib);
+    until(&shelf, cx, "six projects", |d| d.books.len() == 6);
+    cx.update(|window, cx| shelf.update(cx, |s, cx| s.open(&first, window, cx)));
+    wait(cx, "the project", |cx| {
+        view.read_with(cx, |ws, _| ws.book.id == first && !ws.shelf_open)
+    });
+    cx.dispatch_action(dr_shell::actions::ToggleProjects);
+    let card = format!("projects-card-{first}");
+    wait(cx, "the row", |cx| seen(cx, &card).is_some());
+    (dir, view, card, cx)
+}
+
+fn row_open(view: &Entity<Workspace>, cx: &mut VisualTestContext) -> bool {
+    view.read_with(cx, |ws, _| ws.projects_open)
+}
+
+/// The author, 2026-12-26: a push up on the cards moved them sideways.
+#[gpui::test]
+fn the_row_of_projects_goes_up_with_a_finger_and_its_cards_go_sideways(cx: &mut TestAppContext) {
+    let (_dir, view, card, cx) = dropped_row(cx);
+    let from = bounds(cx, &card);
+
+    // Up: the whole sheet, by as much as the finger, and no card sideways.
+    let at = push(cx, from.center(), (-6.0, -80.0));
+    let moved = bounds(cx, &card);
+    assert_eq!(moved.left(), from.left());
+    assert!((moved.top() - from.top() + px(80.0)).abs() < px(1.0));
+    touch(cx, TouchPhase::Ended, at);
+    assert!(!row_open(&view, cx));
+    assert!(seen(cx, &card).is_none());
+    // Nothing coasts on: the next tap is a tap.
+    cx.dispatch_action(dr_shell::actions::ToggleProjects);
+    wait(cx, "the row again", |cx| seen(cx, &card).is_some());
+    assert_eq!(bounds(cx, &card), from);
+
+    // Not far enough, or down: it comes back.
+    for by in [-20.0, 70.0] {
+        let at = push(cx, from.center(), (0.0, by));
+        touch(cx, TouchPhase::Ended, at);
+        assert!(row_open(&view, cx), "{by}");
+        assert_eq!(bounds(cx, &card), from, "{by}");
+    }
+
+    // Sideways: the cards, the sheet where it was.
+    let at = push(cx, from.center(), (-90.0, 6.0));
+    let moved = bounds(cx, &card);
+    assert!(moved.left() < from.left() - px(60.0), "{moved:?}");
+    assert_eq!(moved.top(), from.top());
+    touch(cx, TouchPhase::Ended, at);
+    assert!(row_open(&view, cx));
+}
+
+#[gpui::test]
+fn a_push_up_or_a_tap_below_the_row_of_projects_puts_it_away(cx: &mut TestAppContext) {
+    let (_dir, view, card, cx) = dropped_row(cx);
+    let below = point(px(W / 2.0), px(700.0));
+    let at = push(cx, below, (0.0, -60.0));
+    touch(cx, TouchPhase::Ended, at);
+    assert!(!row_open(&view, cx));
+
+    cx.dispatch_action(dr_shell::actions::ToggleProjects);
+    wait(cx, "the row again", |cx| seen(cx, &card).is_some());
+    touch(cx, TouchPhase::Started, below);
+    touch(cx, TouchPhase::Ended, below);
+    assert!(!row_open(&view, cx));
+}

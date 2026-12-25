@@ -113,7 +113,7 @@ impl RenderOnce for PillRow {
             .when(before, |el| el.pl(px(under)))
             .when(after, |el| el.pr(px(under)))
             .child(
-                scroll_x(scrolled)
+                scroll_x(scrolled, cx)
                     // Where the pills show (tests).
                     .debug_selector(move || selector)
                     .track_scroll(&self.scroll)

@@ -71,6 +71,8 @@ pub trait Sheets {
 struct Installed {
     sheets: Rc<dyn Sheets>,
     folder: PathBuf,
+    /// One clone for each sheet asked for and not answered.
+    up: Rc<()>,
 }
 
 impl Global for Installed {}
@@ -80,7 +82,15 @@ impl Global for Installed {}
 /// now.
 pub fn set_sheets(sheets: Rc<dyn Sheets>, folder: PathBuf, cx: &mut App) {
     remove(&folder);
-    cx.set_global(Installed { sheets, folder });
+    let up = Rc::new(());
+    cx.set_global(Installed { sheets, folder, up });
+}
+
+/// Whether one of a phone's sheets is over the window, or about to be: it
+/// has taken the keyboard, which comes back once it is answered.
+pub fn sheet_up(cx: &App) -> bool {
+    cx.try_global::<Installed>()
+        .is_some_and(|installed| Rc::strong_count(&installed.up) > 1)
 }
 
 fn installed(cx: &App) -> Option<Installed> {
@@ -209,12 +219,13 @@ impl Destination {
 /// Shows `file`, in `folder`, to the author; the folder goes afterwards.
 fn hand_over(installed: &Installed, folder: Passing, file: PathBuf, cx: &mut App) -> Task<bool> {
     let taken = installed.sheets.share(file, cx);
+    let up = installed.up.clone();
     let (tx, rx) = oneshot::channel();
     // On its own: a view that goes away does not take the file from under
     // the sheet.
     cx.spawn(async move |_| {
         let taken = taken.await.unwrap_or(false);
-        drop(folder);
+        drop((folder, up));
         tx.send(taken).ok();
     })
     .detach();
@@ -250,8 +261,10 @@ pub fn choose(
         reads,
     };
     let chosen = installed.sheets.choose(ask, copies.0.clone(), cx);
+    let up = installed.up;
     async move {
         let paths = chosen.await.unwrap_or_default();
+        drop(up);
         Ok(Ok((!paths.is_empty()).then_some(Chosen {
             paths,
             copies: Some(copies),
@@ -447,7 +460,9 @@ mod tests {
         };
         let chosen = cx.update(|cx| choose(options, &["md", "txt"], cx));
         assert!(!cx.did_prompt_for_paths());
+        assert!(cx.update(|cx| sheet_up(cx)));
         let chosen = chosen.await.unwrap().unwrap().unwrap();
+        assert!(!cx.update(|cx| sheet_up(cx)));
         assert_eq!(
             *sheets.asked.borrow(),
             [Ask {
@@ -494,8 +509,10 @@ mod tests {
             cx.run_until_parked();
             let (file, answer) = sheets.shown.borrow_mut().pop().unwrap();
             assert_eq!(std::fs::read_to_string(&file).unwrap(), "whole");
+            assert!(cx.update(|cx| sheet_up(cx)));
             answer.send(taken).unwrap();
             assert_eq!(finished.await, taken);
+            assert!(!cx.update(|cx| sheet_up(cx)));
             assert_eq!(left(&dir), 0);
         }
     }

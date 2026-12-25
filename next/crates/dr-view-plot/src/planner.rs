@@ -1537,7 +1537,7 @@ impl PlotPlanner {
             .h(px(44.0))
             .flex_none()
             .child(
-                scroll_x("plot-bar")
+                scroll_x("plot-bar", cx)
                     .debug_selector(|| "plot-bar".into())
                     .restrict_scroll_to_axis()
                     .size_full()
@@ -1693,7 +1693,7 @@ impl PlotPlanner {
                 .flex_none()
                 .child(overlay::probe(self.body.clone()))
                 .child(
-                    scroll_x("plot-scroll")
+                    scroll_x("plot-scroll", cx)
                         .debug_selector(|| "plot-scroll".into())
                         .restrict_scroll_to_axis()
                         .w_full()

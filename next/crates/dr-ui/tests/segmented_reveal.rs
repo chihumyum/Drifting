@@ -47,9 +47,9 @@ struct StripHost {
 }
 
 impl Render for StripHost {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div().size_full().p(px(20.0)).child(
-            scroll_x("strip")
+            scroll_x("strip", cx)
                 .debug_selector(|| "strip".into())
                 .w(px(STRIP_WIDTH))
                 .flex()
@@ -352,4 +352,34 @@ fn selecting_already_visible_tab_cancels_in_flight_scroll(cx: &mut TestAppContex
         "selecting an already-visible tab should cancel prior scroll: expected {early_x}, got {}",
         offset_x(&scroll)
     );
+}
+
+/// A wheel that only turns up and down moves a strip sideways; a finger
+/// that goes up and down over one does not (the author, 2026-12-26).
+#[gpui::test]
+fn a_finger_going_up_leaves_a_strip_where_it_is(cx: &mut TestAppContext) {
+    let (_view, scroll, cx) = mount(cx, 0);
+    let pan = |cx: &mut VisualTestContext, by: (f32, f32)| {
+        let before = offset_x(&scroll);
+        for (touch_phase, by) in [
+            (TouchPhase::Started, (0.0, 0.0)),
+            (TouchPhase::Moved, by),
+            (TouchPhase::Ended, (0.0, 0.0)),
+        ] {
+            cx.simulate_event(ScrollEvent {
+                position: point(px(80.0), px(30.0)),
+                delta: ScrollDelta::Pixels(point(px(by.0), px(by.1))),
+                touch_phase,
+                ..Default::default()
+            });
+        }
+        frame(cx);
+        offset_x(&scroll) - before
+    };
+    assert_eq!(pan(cx, (0.0, -40.0)), -40.0);
+    cx.update(|_, cx| dr_ui::touch::set_phone(true, cx));
+    frame(cx);
+    assert_eq!(pan(cx, (0.0, -40.0)), 0.0);
+    assert_eq!(pan(cx, (-3.0, -40.0)), 0.0);
+    assert_eq!(pan(cx, (-40.0, -3.0)), -40.0);
 }

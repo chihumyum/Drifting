@@ -3788,7 +3788,7 @@ pub mod v3 {
                             }),
                         )
                 });
-                let sorts = scroll_x(SharedString::from(sort_sel.clone()))
+                let sorts = scroll_x(SharedString::from(sort_sel.clone()), cx)
                     .debug_selector(move || sort_sel.clone())
                     .restrict_scroll_to_axis()
                     .flex_shrink_0()

@@ -4,12 +4,13 @@
 //! window. The real workspace, page and editors on GPUI's test platform,
 //! with raw touches its own recognizer reads.
 
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use dr_editor::ChapterEditor;
 use dr_shell::nav::{Open, Target};
 use dr_shell::settings::registry;
-use dr_shell::workspace::phone::stand::Stand;
+use dr_shell::workspace::phone::{StandInKeyboard, stand::Stand};
 use dr_shell::workspace::{RightTab, Side};
 use dr_shell::{Services, Settings, SettingsFile, ShellInfo, Workspace as Shell};
 use dr_workspace::{Actor, Workspace, WorkspaceOptions, library_options};
@@ -23,6 +24,7 @@ use serde_json::{Value, json};
 
 const W: f32 = 393.0;
 const H: f32 = 852.0;
+const KEYBOARD: f32 = 336.0;
 /// The body's first paragraph: 阿Q打了王胡 is one sentence of it.
 const FIRST: &str = "天亮了。阿Q打了王胡，又看见小尼姑。没有人说话。";
 
@@ -203,6 +205,28 @@ fn hold(cx: &mut VisualTestContext, at: Point<Pixels>) {
     cx.executor().advance_clock(Duration::from_millis(700));
     pump(cx);
     touch(cx, TouchPhase::Ended, at);
+}
+
+/// The keyboard as the system has it: how much of the window's foot it
+/// covers from now on, 0 once it is gone.
+fn keyboard(cx: &mut VisualTestContext, height: f32) {
+    keyboard_moves(cx, height);
+    wait(cx);
+}
+
+fn keyboard_moves(cx: &mut VisualTestContext, height: f32) {
+    cx.update(|window, cx| {
+        cx.set_global(StandInKeyboard(height));
+        window.refresh();
+    });
+    pump(cx);
+}
+
+/// Longer than two taps are one, and than the workspace waits for a
+/// keyboard to come back.
+fn wait(cx: &mut VisualTestContext) {
+    cx.executor().advance_clock(Duration::from_secs(1));
+    pump(cx);
 }
 
 fn seen(cx: &mut VisualTestContext, selector: &'static str) -> Option<Bounds<Pixels>> {
@@ -434,39 +458,460 @@ fn a_pan_over_the_text_moves_the_page_only(cx: &mut TestAppContext) {
     assert_eq!(selected(&view, cx), "");
 }
 
+/// The keyboard goes without the row's own button too (a finger that comes
+/// down over it, the system): the text is then only read.
 #[gpui::test]
-fn a_name_has_its_card_until_the_author_writes(cx: &mut TestAppContext) {
+fn the_text_is_only_read_once_the_keyboard_is_gone(cx: &mut TestAppContext) {
+    let e = env();
+    let (view, cx) = open(cx, &e);
+    let at = on_char(&view, cx, 2);
+    for _ in 0..2 {
+        tap(cx, at);
+        keyboard(cx, KEYBOARD);
+        assert!(writing(&view, cx));
+        let row = seen(cx, "phone-keys").expect("the row over the keyboard");
+        assert_eq!(row.bottom(), px(H - KEYBOARD - 8.0));
+        // Another height of it (the candidates' row) is not its going.
+        keyboard(cx, KEYBOARD - 40.0);
+        assert!(writing(&view, cx));
+
+        keyboard(cx, 0.0);
+        assert!(!writing(&view, cx), "no caret is left in it");
+        assert!(seen(cx, "phone-keys").is_none());
+        assert!(seen(cx, "phone-foot").is_some());
+    }
+    // The workspace has the focus again: its buttons answer.
+    press(cx, "phone-pill-0");
+    pump(cx);
+    assert!(view.read_with(cx, |ws, _| ws.nav.active_index().is_none()));
+}
+
+/// The system takes the keyboard while the app is away and brings it back
+/// with it: the caret waits. One that does not come back is gone.
+#[gpui::test]
+fn the_caret_waits_while_the_app_is_away(cx: &mut TestAppContext) {
+    let e = env();
+    let (view, cx) = open(cx, &e);
+    let at = on_char(&view, cx, 2);
+    tap(cx, at);
+    keyboard(cx, KEYBOARD);
+    let leave = |cx: &mut VisualTestContext| {
+        cx.deactivate_window();
+        keyboard(cx, 0.0);
+    };
+    let back = |cx: &mut VisualTestContext| {
+        cx.update(|window, _| window.activate_window());
+        pump(cx);
+    };
+    leave(cx);
+    assert!(writing(&view, cx));
+    back(cx);
+    keyboard(cx, KEYBOARD);
+    assert!(writing(&view, cx), "the author goes on where they were");
+
+    leave(cx);
+    back(cx);
+    wait(cx);
+    assert!(!writing(&view, cx));
+}
+
+/// So it does under the sheet a file is chosen in.
+#[gpui::test]
+fn the_caret_waits_under_the_systems_sheet(cx: &mut TestAppContext) {
+    use dr_ui::files::{Ask, Sheets, choose, set_sheets};
+    type Answer = futures::channel::oneshot::Sender<Vec<PathBuf>>;
+    #[derive(Default)]
+    struct Unanswered(std::cell::RefCell<Vec<Answer>>);
+    impl Sheets for Unanswered {
+        fn choose(
+            &self,
+            _: Ask,
+            _: PathBuf,
+            _: &mut gpui::App,
+        ) -> futures::channel::oneshot::Receiver<Vec<PathBuf>> {
+            let (tx, rx) = futures::channel::oneshot::channel();
+            self.0.borrow_mut().push(tx);
+            rx
+        }
+
+        fn share(
+            &self,
+            _: PathBuf,
+            _: &mut gpui::App,
+        ) -> futures::channel::oneshot::Receiver<bool> {
+            unreachable!("nothing is handed out")
+        }
+    }
+
+    let e = env();
+    let (view, cx) = open(cx, &e);
+    let sheets = std::rc::Rc::new(Unanswered::default());
+    let passing = e._dir.path().join("passing");
+    cx.update(|_, cx| set_sheets(sheets.clone(), passing, cx));
+    let at = on_char(&view, cx, 2);
+    tap(cx, at);
+    keyboard(cx, KEYBOARD);
+    let options = gpui::PathPromptOptions {
+        files: true,
+        directories: false,
+        multiple: false,
+        prompt: None,
+    };
+    let chosen = cx.update(|_, cx| {
+        let chosen = choose(options, &[], cx);
+        cx.spawn(async move |_| chosen.await.is_ok())
+    });
+    keyboard(cx, 0.0);
+    assert!(writing(&view, cx));
+    sheets.0.borrow_mut().pop().unwrap().send(Vec::new()).ok();
+    pump(cx);
+    keyboard(cx, KEYBOARD);
+    assert!(writing(&view, cx));
+    drop(chosen);
+}
+
+/// Keys of its own (a keyboard joined to the phone): none on screen, so none
+/// that goes.
+#[gpui::test]
+fn a_keyboard_that_is_not_on_screen_leaves_the_caret(cx: &mut TestAppContext) {
+    let e = env();
+    let (view, cx) = open(cx, &e);
+    let at = on_char(&view, cx, 2);
+    tap(cx, at);
+    wait(cx);
+    keyboard(cx, 0.0);
+    assert!(writing(&view, cx));
+    cx.simulate_input("又");
+    pump(cx);
+    assert!(writing(&view, cx));
+}
+
+/// The comment's field takes the text's keyboard over: while it does, the
+/// keyboard may be gone for a moment, and the field keeps the focus. Gone
+/// for good, the words stay in the open card, without a caret.
+#[gpui::test]
+fn a_field_over_the_text_lets_go_with_the_keyboard_too(cx: &mut TestAppContext) {
+    let e = env();
+    let (view, cx) = open(cx, &e);
+    let at = on_char(&view, cx, 2);
+    tap(cx, at);
+    keyboard(cx, KEYBOARD);
+    press(cx, "phone-keys-comment");
+    keyboard_moves(cx, 0.0);
+    keyboard(cx, KEYBOARD);
+    let field = |view: &Entity<Shell>, cx: &mut VisualTestContext| {
+        let composer = view.read_with(cx, |ws, _| ws.composer.as_ref().unwrap().view().clone());
+        let field = composer.read_with(cx, |c, _| c.editor().clone());
+        cx.update(|window, cx| {
+            let field = field.read(cx);
+            (field.is_focused(window, cx), field.text(cx).to_string())
+        })
+    };
+    assert_eq!(field(&view, cx), (true, String::new()));
+    cx.simulate_input("他为什么要打");
+    pump(cx);
+    keyboard(cx, 0.0);
+    assert!(seen(cx, "phone-comment-card").is_some());
+    assert_eq!(field(&view, cx), (false, "他为什么要打".to_owned()));
+}
+
+/// The page in front.
+fn front(view: &Entity<Shell>, cx: &mut VisualTestContext) -> Option<String> {
+    view.read_with(cx, |ws, _| ws.nav.current().map(Target::key))
+}
+
+/// The person's page is in front, only read, as is the chapter one goes back
+/// to.
+fn jumped(view: &Entity<Shell>, cx: &mut VisualTestContext, e: &Env) {
+    let person = format!("entry:{}", e.person);
+    until(cx, "the person's page", |cx| {
+        front(view, cx).as_deref() == Some(person.as_str())
+    });
+    assert!(seen(cx, "dr-editor-phone-card-card").is_none());
+    assert!(seen(cx, "phone-keys").is_none());
+    let typing = |view: &Entity<Shell>, cx: &mut VisualTestContext| {
+        view.update_in(cx, |ws, window, cx| {
+            !gpui::Focusable::focus_handle(ws, cx).is_focused(window)
+        })
+    };
+    assert!(!typing(view, cx), "the page that opens is only read");
+    show(view, cx, &e.chapter);
+    pump(cx);
+    assert!(!typing(view, cx) && !writing(view, cx));
+}
+
+#[gpui::test]
+fn a_tap_on_a_name_opens_its_page(cx: &mut TestAppContext) {
     let e = env();
     let (view, cx) = open(cx, &e);
     let name = on_char(&view, cx, at_word("王胡"));
     tap(cx, name);
+    jumped(&view, cx, &e);
+
+    // While the author writes too.
+    wait(cx);
+    let plain = on_char(&view, cx, 2);
+    tap(cx, plain);
+    keyboard(cx, KEYBOARD);
+    assert!(writing(&view, cx));
+    let name = on_char(&view, cx, at_word("王胡"));
+    tap(cx, name);
+    keyboard(cx, 0.0);
+    jumped(&view, cx, &e);
+}
+
+#[gpui::test]
+fn a_held_name_has_its_card(cx: &mut TestAppContext) {
+    let e = env();
+    let (view, cx) = open(cx, &e);
+    let chapter = front(&view, cx);
+    let name = on_char(&view, cx, at_word("王胡"));
+    hold(cx, name);
     let card = seen(cx, "dr-editor-phone-card-card").expect("the name's card");
     assert_eq!((card.left(), card.right()), (px(8.0), px(W - 8.0)));
     assert!(!writing(&view, cx));
-    // A tap off it puts it away and does nothing to the text.
-    tap(cx, point(px(200.0), px(60.0)));
-    assert!(seen(cx, "dr-editor-phone-card-card").is_none());
-    assert!(!writing(&view, cx));
-
-    // Writing, the name is text like the rest; held, it still has its card.
-    let plain = on_char(&view, cx, 2);
-    tap(cx, plain);
-    cx.executor().advance_clock(Duration::from_secs(1));
+    assert_eq!(selected(&view, cx), "");
+    // A tap off it puts it away and does nothing to the text under it, not
+    // even on the name.
+    wait(cx);
     tap(cx, name);
     assert!(seen(cx, "dr-editor-phone-card-card").is_none());
-    assert!(writing(&view, cx));
-    press(cx, "phone-keys-hide");
+    wait(cx);
+    assert!(!writing(&view, cx));
+    assert_eq!(front(&view, cx), chapter);
+
+    // Writing, it is the same; the card stays when the keyboard goes.
+    let plain = on_char(&view, cx, 2);
+    tap(cx, plain);
+    keyboard(cx, KEYBOARD);
+    let name = on_char(&view, cx, at_word("王胡"));
     hold(cx, name);
     assert!(seen(cx, "dr-editor-phone-card-card").is_some());
-    assert_eq!(selected(&view, cx), "");
-
+    keyboard(cx, 0.0);
+    assert!(!writing(&view, cx));
+    assert!(seen(cx, "dr-editor-phone-card-card").is_some());
     press(cx, "dr-editor-phone-card-open");
-    until(cx, "the person's page", |cx| {
-        view.read_with(cx, |ws, _| {
-            ws.nav.current().map(Target::key) == Some(format!("entry:{}", e.person))
-        })
+    jumped(&view, cx, &e);
+}
+
+/// Where a click opens nothing on the desktop, a tap is one on the text.
+#[gpui::test]
+fn a_name_in_recently_deleted_opens_nothing(cx: &mut TestAppContext) {
+    let e = env();
+    call_as(
+        &Actor::User,
+        &e.ws,
+        "entry.trash",
+        json!({"book": e.book, "id": e.person}),
+    );
+    let (view, cx) = open(cx, &e);
+    let chapter = front(&view, cx);
+    let name = on_char(&view, cx, at_word("王胡"));
+    tap(cx, name);
+    wait(cx);
+    assert_eq!(front(&view, cx), chapter);
+    assert!(writing(&view, cx));
+}
+
+#[gpui::test]
+fn a_tap_on_a_name_lets_held_words_go_first(cx: &mut TestAppContext) {
+    let e = env();
+    let (view, cx) = open(cx, &e);
+    let chapter = front(&view, cx);
+    let at = on_char(&view, cx, at_word("看见"));
+    hold(cx, at);
+    assert_ne!(selected(&view, cx), "");
+    wait(cx);
+    let name = on_char(&view, cx, at_word("王胡"));
+    tap(cx, name);
+    assert_eq!(selected(&view, cx), "");
+    wait(cx);
+    assert_eq!(front(&view, cx), chapter);
+    assert!(!writing(&view, cx));
+}
+
+/// What the author is choosing from comes first: a tap beside it is on the
+/// text.
+#[gpui::test]
+fn a_tap_on_a_name_under_an_open_list_opens_nothing(cx: &mut TestAppContext) {
+    let e = env();
+    let (view, cx) = open(cx, &e);
+    let chapter = front(&view, cx);
+    let at = on_char(&view, cx, 2);
+    tap(cx, at);
+    cx.simulate_input("@");
+    let list = |view: &Entity<Shell>, cx: &mut VisualTestContext| {
+        page(view, cx)
+            .unwrap()
+            .read_with(cx, |page, cx| page.assist().read(cx).has_overlay())
+    };
+    until(cx, "the list of names", |cx| list(&view, cx));
+    wait(cx);
+    let words: String =
+        body(&view, cx).read_with(cx, |p, _| p.book().chapters[0].doc.line(0).text.to_string());
+    let name = words[..words.find("王胡").unwrap()].chars().count();
+    let name = on_char(&view, cx, name);
+    tap(cx, name);
+    wait(cx);
+    assert_eq!(front(&view, cx), chapter);
+    assert!(writing(&view, cx));
+}
+
+/// A press off the comment's card is about the card, over a name too.
+#[gpui::test]
+fn a_tap_on_a_name_under_the_comments_card_opens_nothing(cx: &mut TestAppContext) {
+    let e = env();
+    let (view, cx) = open(cx, &e);
+    let chapter = front(&view, cx);
+    let at = on_char(&view, cx, 2);
+    tap(cx, at);
+    keyboard(cx, KEYBOARD);
+    press(cx, "phone-keys-comment");
+    keyboard(cx, KEYBOARD);
+    assert!(seen(cx, "phone-comment-card").is_some());
+    let name = on_char(&view, cx, at_word("王胡"));
+    tap(cx, name);
+    wait(cx);
+    assert!(seen(cx, "phone-comment-card").is_none());
+    assert_eq!(front(&view, cx), chapter);
+}
+
+/// A name in a table's cell, which is a text of its own, does the same.
+#[gpui::test]
+fn a_tap_on_a_name_in_a_cell_opens_its_page(cx: &mut TestAppContext) {
+    let e = env();
+    let (view, cx) = open(cx, &e);
+    let chapter = page(&view, cx).unwrap();
+    assert!(chapter.update_in(cx, |c, window, cx| c.insert_table(window, cx)));
+    pump(cx);
+    let table = chapter.read_with(cx, |c, _| c.note_embeds().unwrap().tables()[0].clone());
+    let cell = table.read_with(cx, |t, _| t.cell_editor(0, 1).unwrap().clone());
+    table.update_in(cx, |t, window, cx| {
+        t.paste_grid(0, 1, vec![vec!["王胡王胡王胡".to_owned()]], window, cx);
+        window.blur(cx);
     });
+    cell.update(cx, |c, cx| {
+        c.book_mut().chapters[0].doc.mark(
+            0..6,
+            &format!("entity:{}", e.person),
+            dr_editor::convert::entity_value(&dr_model::prose::EntityLink {
+                target: e.person.clone(),
+                kind: dr_model::kind::EntityKind::Entry,
+                block: None,
+                end_block: None,
+                manual: true,
+            }),
+            gpui_prose::text::ORIGIN_USER,
+        );
+        c.refresh_chapter(0, cx);
+    });
+    wait(cx);
+    let name = cell.update_in(cx, |c, window, cx| {
+        use gpui::EntityInputHandler as _;
+        c.bounds_for_range(1..2, Bounds::default(), window, cx)
+    });
+    let name = name.expect("the cell is drawn").center();
+    tap(cx, name);
+    keyboard(cx, KEYBOARD);
+    jumped(&view, cx, &e);
+    let cell_writes =
+        cx.update(|window, cx| gpui::Focusable::focus_handle(cell.read(cx), cx).is_focused(window));
+    assert!(!cell_writes, "no caret is left in the cell");
+}
+
+#[gpui::test]
+fn a_tap_on_a_web_link_opens_it(cx: &mut TestAppContext) {
+    let e = env();
+    let (view, cx) = open(cx, &e);
+    let word = at_word("天亮");
+    body(&view, cx).update(cx, |p, cx| {
+        p.book_mut().chapters[0].doc.mark(
+            word..word + 2,
+            gpui_prose::schema::inline::LINK,
+            loro::LoroValue::from("https://example.com/a"),
+            gpui_prose::text::ORIGIN_USER,
+        );
+        p.refresh_chapter(0, cx);
+    });
+    pump(cx);
+    let link = on_char(&view, cx, word);
+    tap(cx, link);
+    assert_eq!(cx.opened_url().as_deref(), Some("https://example.com/a"));
+    assert!(!writing(&view, cx));
+
+    wait(cx);
+    cx.update(|_, cx| cx.open_url("https://example.com/other"));
+    let plain = on_char(&view, cx, at_word("没有"));
+    tap(cx, plain);
+    assert!(writing(&view, cx));
+    wait(cx);
+    tap(cx, link);
+    assert_eq!(cx.opened_url().as_deref(), Some("https://example.com/a"));
+}
+
+/// How the body's character `offset` of its first paragraph is drawn: its
+/// colour, and whether it is underlined.
+fn drawn(view: &Entity<Shell>, cx: &mut VisualTestContext, offset: usize) -> (gpui::Hsla, bool) {
+    body(view, cx).read_with(cx, |p, _| {
+        let mut at: usize = FIRST.chars().take(offset).map(char::len_utf8).sum();
+        let run = p
+            .text_runs(0, 0)
+            .into_iter()
+            .find(|run| {
+                let here = at < run.len;
+                at = at.saturating_sub(run.len);
+                here
+            })
+            .unwrap();
+        (run.color, run.underline.is_some())
+    })
+}
+
+/// The ⋯ card's switch: off, the names are the text around them, to the eye
+/// and to a finger; on, links again.
+#[gpui::test]
+fn names_are_plain_text_while_links_are_off(cx: &mut TestAppContext) {
+    let e = env();
+    let (view, cx) = open(cx, &e);
+    let chapter = front(&view, cx);
+    let switch = |cx: &mut VisualTestContext| {
+        wait(cx);
+        press(cx, "phone-more");
+        press(cx, "phone-tool-links");
+        wait(cx);
+        tap(cx, point(px(200.0), px(60.0)));
+        wait(cx);
+    };
+    let links = |view: &Entity<Shell>, cx: &mut VisualTestContext| {
+        body(view, cx).read_with(cx, |p, _| p.painted_group("links").len())
+    };
+    let word = at_word("王胡");
+    let plain = drawn(&view, cx, 2);
+    let linked = drawn(&view, cx, word);
+    assert_ne!(linked.0, plain.0);
+    assert_eq!(links(&view, cx), 1);
+    let place = on_char(&view, cx, word);
+
+    switch(cx);
+    assert_eq!(drawn(&view, cx, word), plain);
+    assert_eq!(links(&view, cx), 0);
+    assert_eq!(on_char(&view, cx, word), place, "no word moves");
+    hold(cx, place);
     assert!(seen(cx, "dr-editor-phone-card-card").is_none());
+    assert_eq!(selected(&view, cx), "阿Q打了王胡，又看见小尼姑。");
+    press(cx, "phone-keys-clear");
+    wait(cx);
+    tap(cx, place);
+    wait(cx);
+    assert_eq!(front(&view, cx), chapter);
+    assert!(writing(&view, cx));
+    press(cx, "phone-keys-hide");
+
+    switch(cx);
+    assert_eq!(drawn(&view, cx, word), linked);
+    assert_eq!(links(&view, cx), 1);
+    tap(cx, place);
+    jumped(&view, cx, &e);
 }
 
 #[gpui::test]

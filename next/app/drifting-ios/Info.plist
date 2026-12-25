@@ -5,6 +5,10 @@
      only: app/drifting-ios has no release build. -->
 <plist version="1.0">
 <dict>
+	<!-- Without this iOS holds an app on an iPhone to 60 frames a second,
+	     whatever its screen can do. -->
+	<key>CADisableMinimumFrameDurationOnPhone</key>
+	<true/>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>

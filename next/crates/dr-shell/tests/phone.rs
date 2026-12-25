@@ -12,13 +12,16 @@ use dr_shell::{
     pages::{self, BottomPanel},
     settings::registry,
     v3::{self, Rendered},
-    workspace::{RightTab, Side, phone::stand::Stand},
+    workspace::{
+        RightTab, Side,
+        phone::{StandInKeyboard, stand::Stand},
+    },
 };
 use dr_workspace::Workspace;
 use gpui::{
-    App, AppContext as _, Bounds, Context, Entity, IntoElement, Pixels, PlatformInput, Point,
-    Render, TestAppContext, TouchEvent, TouchId, TouchPhase, VisualTestContext, Window, div, point,
-    px, size,
+    App, AppContext as _, Bounds, Context, Entity, Focusable, IntoElement, Pixels, PlatformInput,
+    Point, Render, TestAppContext, TouchEvent, TouchId, TouchPhase, VisualTestContext, Window, div,
+    point, px, size,
 };
 use serde_json::json;
 
@@ -240,18 +243,84 @@ fn an_open_panel_pushed_on_fills_the_window(cx: &mut TestAppContext) {
     swipe(cx, (300.0, 700.0), (-70.0, 0.0));
     assert_eq!(stand(&view, cx), Stand::Paper);
 
-    // The statistics have nothing more to show: they do not fill.
-    cx.update(|_, cx| {
+    // The panel on the right as well, whichever of its Tabs is on it.
+    for (i, tab) in RightTab::ORDER.into_iter().enumerate() {
+        cx.update(|_, cx| {
+            view.update(cx, |ws, cx| {
+                let pane = ws.right.panes.focused;
+                ws.right.panes.click(pane, tab);
+                cx.notify();
+            })
+        });
+        swipe(cx, (300.0, 700.0), (-120.0, 0.0));
+        assert_eq!(stand(&view, cx), Stand::Side(Side::Right), "Tab {i}");
+        assert!(seen(cx, "phone-fill-right").is_some(), "Tab {i}: its moon");
+        swipe(cx, (300.0, 700.0), (-60.0, 0.0));
+        assert_eq!(stand(&view, cx), Stand::SideFull(Side::Right), "Tab {i}");
+        assert_eq!(bounds(cx, "phone-right").size.width, px(W));
+        // Over the foot row it goes back a step at a time, whatever a finger
+        // moves in the panel itself.
+        let foot = f32::from(bounds(cx, "phone-fill-right").center().y);
+        for back in [Stand::Side(Side::Right), Stand::Paper] {
+            swipe(cx, (90.0, foot), (120.0, 0.0));
+            assert_eq!(stand(&view, cx), back, "Tab {i}");
+        }
+    }
+}
+
+#[gpui::test]
+fn the_statistics_fill_with_the_whole_dashboard(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    cx.update(|window, cx| {
         view.update(cx, |ws, cx| {
             let pane = ws.right.panes.focused;
             ws.right.panes.click(pane, RightTab::Stats);
-            cx.notify();
+            ws.stand_at(Stand::Side(Side::Right), window, cx);
         })
     });
-    swipe(cx, (300.0, 400.0), (-120.0, 0.0));
+    pump(cx);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while seen(cx, "rhythm-plot").is_none() {
+        assert!(Instant::now() < deadline, "the numbers are read");
+        std::thread::sleep(Duration::from_millis(5));
+        pump(cx);
+    }
+    assert!(seen(cx, "stats-filled-root").is_none());
+    let full = bounds(cx, "phone-fill-right").center();
+    tap(cx, full);
+    assert_eq!(stand(&view, cx), Stand::SideFull(Side::Right));
+    let page = bounds(cx, "stats-filled-root");
+    assert_eq!(page.size.width, px(W));
+    for card in [
+        "dash-heatmap-card",
+        "dash-daily-trend-card",
+        "dash-length-rhythm",
+    ] {
+        let card_at = bounds(cx, card);
+        assert!(
+            card_at.left() >= page.left() && card_at.right() <= page.right(),
+            "{card}: {card_at:?}"
+        );
+    }
+    // Another Tab and back, and they are still filled.
+    for tab in [RightTab::Relations, RightTab::Stats] {
+        cx.update(|_, cx| {
+            view.update(cx, |ws, cx| {
+                let pane = ws.right.panes.focused;
+                ws.right.panes.click(pane, tab);
+                cx.notify();
+            })
+        });
+        pump(cx);
+        assert_eq!(stand(&view, cx), Stand::SideFull(Side::Right));
+    }
+    assert!(seen(cx, "stats-filled-root").is_some());
+    // Its moon again, and it is half the window.
+    let full = bounds(cx, "phone-fill-right").center();
+    tap(cx, full);
     assert_eq!(stand(&view, cx), Stand::Side(Side::Right));
-    swipe(cx, (300.0, 400.0), (-120.0, 0.0));
-    assert_eq!(stand(&view, cx), Stand::Side(Side::Right));
+    assert!(seen(cx, "stats-filled-root").is_none());
 }
 
 #[gpui::test]
@@ -925,6 +994,39 @@ fn a_finger_takes_the_search_page_off_the_workspace(cx: &mut TestAppContext) {
     assert!(seen(cx, "search-page").is_none());
     assert!(view.read_with(cx, |ws, _| ws.search.is_none()));
     assert_eq!(stand(&view, cx), Stand::Side(Side::Left));
+}
+
+/// The search's own field: once its keyboard is gone nothing blinks in it,
+/// and the page stays with what was typed.
+#[gpui::test]
+fn the_search_field_lets_go_with_the_keyboard(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    swipe(cx, (100.0, 400.0), (120.0, 0.0));
+    let search = bounds(cx, "phone-search").center();
+    tap(cx, search);
+    let keyboard = |cx: &mut VisualTestContext, height: f32| {
+        cx.update(|window, cx| {
+            cx.set_global(StandInKeyboard(height));
+            window.refresh();
+        });
+        pump(cx);
+        cx.executor().advance_clock(Duration::from_secs(1));
+        pump(cx);
+    };
+    let panel = view.read_with(cx, |ws, _| ws.search.clone().unwrap());
+    let typing = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| panel.focus_handle(cx).is_focused(window))
+    };
+    keyboard(cx, 336.0);
+    assert!(typing(cx));
+    cx.simulate_input("灯");
+    keyboard(cx, 0.0);
+    assert!(!typing(cx));
+    assert!(seen(cx, "search-page").is_some());
+    // A tap on it at the window's foot goes on.
+    tap(cx, point(px(150.0), px(H - 34.0 - 26.0)));
+    assert!(typing(cx));
 }
 
 #[gpui::test]

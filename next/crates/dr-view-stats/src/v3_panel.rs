@@ -25,7 +25,8 @@ use crate::{
     charts,
     model::Live,
     sections::Ui,
-    v3::{self, Loaded, RefEntry, Scope, StructureSummary},
+    v3::{self, Document, Loaded, RefEntry, Scope, StructureSummary},
+    worked::{From, Worked},
 };
 
 pub type Open = Rc<dyn Fn(Scope, &mut Window, &mut App)>;
@@ -55,6 +56,10 @@ impl DashboardScope {
     }
 }
 
+/// From this width on the filled statistics are the wide dashboard; a phone's
+/// are the same in one column.
+const WIDE: f32 = 620.0;
+
 /// How long the author stays on a page before its numbers are read behind a
 /// tab that does not show: going through chapters reads none of them.
 const WARM_REST: std::time::Duration = std::time::Duration::from_secs(1);
@@ -68,8 +73,10 @@ pub struct View {
     open: Option<Open>,
     open_history: Option<OpenHistory>,
     fill_width: Option<f32>,
-    loaded: Option<Loaded>,
-    cache: std::collections::HashMap<(String, Scope), Loaded>,
+    loaded: Option<Rc<Loaded>>,
+    cache: std::collections::HashMap<(String, Scope), Rc<Loaded>>,
+    /// What the filled charts show of `loaded` ([`Worked`]).
+    worked: RefCell<Option<Rc<Worked>>>,
     mine: Option<i64>,
     task: Option<Task<()>>,
     /// Kept ready behind another tab or a closed column ([`warm`]), not
@@ -105,6 +112,7 @@ impl View {
             fill_width: None,
             loaded: None,
             cache: std::collections::HashMap::new(),
+            worked: RefCell::new(None),
             mine: None,
             task: None,
             hidden: false,
@@ -126,7 +134,25 @@ impl View {
     }
 
     pub fn loaded(&self) -> Option<&Loaded> {
-        self.loaded.as_ref()
+        self.loaded.as_deref()
+    }
+
+    /// What the charts show of `data`: worked out again when anything it
+    /// comes from changed, not for a page scrolled.
+    fn worked(&self, data: &Rc<Loaded>, live: &Live) -> Rc<Worked> {
+        let from = From {
+            data: data.clone(),
+            live: live.clone(),
+            mine: self.mine,
+            range: self.trend_range,
+            locale: self.i18n.locale(),
+        };
+        let mut worked = self.worked.borrow_mut();
+        if let Some(worked) = worked.as_ref().filter(|worked| worked.from == from) {
+            return worked.clone();
+        }
+        let project = self.live_project_structure(data, live);
+        worked.insert(Rc::new(Worked::new(from, project))).clone()
     }
 
     /// How many times the tab asked for its numbers (for tests).
@@ -136,6 +162,18 @@ impl View {
 
     pub fn hovered_rhythm(&self) -> Option<usize> {
         self.hovered_rhythm
+    }
+
+    /// Which part of the filled dashboard's heat map, daily, cumulative,
+    /// word count and weekday charts is being read.
+    pub fn hovered_parts(&self) -> [Option<usize>; 5] {
+        [
+            self.hovered_heatmap,
+            self.hovered_daily,
+            self.hovered_cumulative,
+            self.hovered_hist,
+            self.hovered_weekday,
+        ]
     }
 
     pub fn rendered_rhythm_readout(&self) -> String {
@@ -441,6 +479,7 @@ impl View {
                 v.task = None;
                 match result {
                     Ok(data) => {
+                        let data = Rc::new(data);
                         if v.cache.len() >= 32
                             && !v.cache.contains_key(&(book_key.clone(), scope_key.clone()))
                         {
@@ -505,6 +544,13 @@ impl View {
             s.chars = m.chars;
         }
         s
+    }
+
+    /// The words of each of `bars`, the editor's own where it has them open.
+    fn bar_words(bars: &[v3::ChapterBar], docs: &[Document], live: &Live) -> Vec<u64> {
+        bars.iter()
+            .map(|bar| bar.effective_words(live, docs))
+            .collect()
     }
 
     fn ref_rows(&self, ui: &Ui<'_>, prefix: &str, items: &[RefEntry]) -> Vec<AnyElement> {
@@ -775,8 +821,7 @@ impl View {
             sections.push(charts::render_length_rhythm(
                 ui,
                 bars,
-                &data.manuscript,
-                live,
+                &Self::bar_words(bars, &data.manuscript, live),
                 &[],
                 self.hovered_rhythm,
                 None,
@@ -1055,7 +1100,7 @@ impl View {
     fn render_filled_dashboard(
         &self,
         ui: &Ui<'_>,
-        data: &Loaded,
+        data: &Rc<Loaded>,
         live: &Live,
         fill_width: f32,
         cx: &mut Context<Self>,
@@ -1064,20 +1109,29 @@ impl View {
         let p = ui.theme.palette;
         let s = ui.theme.scale;
         let two_col = fill_width >= 820.0;
+        // A phone's page ends where its foot row begins.
+        let (side, foot) = if ui.narrow {
+            (16.0, 24.0)
+        } else {
+            (28.0, 40.0)
+        };
+        let page = |el: gpui::Stateful<gpui::Div>| {
+            el.debug_selector(|| "stats-filled-root".into())
+                .size_full()
+                .child(dr_ui::touch::settles(self.id.clone()))
+        };
 
         // Material scope in filled mode: centered paper slips.
         if matches!(data.scope, Scope::Material(_)) {
-            return scroll_y(ElementId::Name(self.id.clone()))
-                .debug_selector(|| "stats-filled-root".into())
-                .size_full()
+            return page(scroll_y(ElementId::Name(self.id.clone())))
                 .child(
                     div()
                         .w_full()
                         .max_w(px(760.0))
                         .mx_auto()
-                        .px(px(28.0))
-                        .pt(px(24.0))
-                        .pb(px(40.0))
+                        .px(px(side))
+                        .pt(px(if ui.narrow { side } else { 24.0 }))
+                        .pb(px(foot))
                         .flex()
                         .flex_col()
                         .gap(px(16.0))
@@ -1093,6 +1147,7 @@ impl View {
                 .into_any_element();
         }
 
+        let worked = self.worked(data, live);
         let has_active_entry = matches!(data.scope, Scope::Entry { .. });
         let effective_scope = if has_active_entry {
             self.dashboard_scope
@@ -1143,14 +1198,20 @@ impl View {
             .border_b(px(surface::HAIRLINE))
             .border_color(p.hairline())
             .flex()
-            .flex_row()
-            .items_end()
-            .justify_between()
-            .gap(px(rail.section_gap))
+            // In a phone's column the name has the whole width, the switch
+            // under it.
+            .map(|el| {
+                if ui.narrow {
+                    el.flex_col().items_start()
+                } else {
+                    el.flex_row().items_end().justify_between()
+                }
+            })
+            .gap(px(if ui.narrow { 10.0 } else { rail.section_gap }))
             .child(
                 div()
                     .min_w_0()
-                    .flex_1()
+                    .when(!ui.narrow, |el| el.flex_1())
                     .flex()
                     .flex_col()
                     .gap(px(2.0))
@@ -1161,9 +1222,9 @@ impl View {
                             .weight(weight::BOLD)
                             .type_px(s.heading, s.heading * 1.35)
                             .text_color(p.ink(1).solid())
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_ellipsis()
+                            .when(!ui.narrow, |el| {
+                                el.overflow_hidden().whitespace_nowrap().text_ellipsis()
+                            })
                             .child(header_title),
                     ),
             )
@@ -1254,9 +1315,7 @@ impl View {
                 ));
 
                 if data.has_book {
-                    let daily_series =
-                        analytics::build_daily_series(&data.days, &data.today, self.mine);
-                    let writing_kpis = analytics::compute_writing_kpis(&daily_series);
+                    let writing_kpis = &worked.kpis;
                     let days_unit = ui.t(keys::project_picker::heat::DAYS_UNIT);
 
                     kpis.push(charts::kpi_tile(
@@ -1319,14 +1378,9 @@ impl View {
                     );
 
                     // 365-Day Writing Activity Heatmap
-                    let heatmap = analytics::build_heatmap(
-                        &daily_series,
-                        data.daily_word_target,
-                        self.i18n.locale(),
-                    );
                     stack.push(charts::render_activity_heatmap(
                         ui,
-                        &heatmap,
+                        &worked.heatmap,
                         data.daily_word_target,
                         self.hovered_heatmap,
                         self.heatmap_bounds.clone(),
@@ -1334,20 +1388,9 @@ impl View {
                     ));
 
                     // Daily Output + 7-day rolling avg + Daily Target | Cumulative Growth + Word Target + ETA
-                    let daily_trend = analytics::build_daily_trend(
-                        &daily_series,
-                        self.trend_range,
-                        data.daily_word_target,
-                    );
-                    let cumulative = analytics::build_cumulative_series(
-                        &daily_series,
-                        total_words,
-                        self.trend_range,
-                        data.word_target,
-                    );
                     let trend_card = charts::render_daily_trend(
                         ui,
-                        &daily_trend,
+                        &worked.trend,
                         self.trend_range,
                         data.daily_word_target,
                         self.hovered_daily,
@@ -1356,7 +1399,7 @@ impl View {
                     );
                     let cumulative_card = charts::render_cumulative_growth(
                         ui,
-                        &cumulative,
+                        &worked.cumulative,
                         self.trend_range,
                         data.word_target,
                         self.hovered_cumulative,
@@ -1371,8 +1414,7 @@ impl View {
                         stack.push(charts::render_length_rhythm(
                             ui,
                             bars,
-                            &data.manuscript,
-                            live,
+                            &worked.words,
                             &data.group_rhythm,
                             self.hovered_rhythm,
                             None,
@@ -1385,17 +1427,11 @@ impl View {
                     }
 
                     // Document Length Distribution Histogram | Weekday Distribution (Mon–Sun)
-                    let bar_words: Vec<u64> = bars
-                        .iter()
-                        .map(|b| b.effective_words(live, &data.manuscript))
-                        .collect();
-                    let length_dist = analytics::build_length_distribution(&bar_words);
-                    let weekday_stats = analytics::build_weekday_stats(&daily_series);
                     stack.push(pair_row(
-                        charts::render_length_histogram(ui, &length_dist, self.hovered_hist, cx),
+                        charts::render_length_histogram(ui, &worked.lengths, self.hovered_hist, cx),
                         charts::render_weekday_distribution(
                             ui,
-                            &weekday_stats,
+                            &worked.weekdays,
                             self.hovered_weekday,
                             cx,
                         ),
@@ -1481,8 +1517,7 @@ impl View {
                         stack.push(charts::render_length_rhythm(
                             ui,
                             bars,
-                            &data.documents,
-                            live,
+                            &worked.words,
                             &[],
                             self.hovered_rhythm,
                             None,
@@ -1494,10 +1529,8 @@ impl View {
                         ));
                     }
 
-                    let bar_words: Vec<u64> = bars.iter().map(|b| b.words).collect();
-                    let length_dist = analytics::build_length_distribution(&bar_words);
                     let hist_card =
-                        charts::render_length_histogram(ui, &length_dist, self.hovered_hist, cx);
+                        charts::render_length_histogram(ui, &worked.lengths, self.hovered_hist, cx);
                     let struct_card = charts::render_structure_reading(
                         ui,
                         "vault",
@@ -1725,8 +1758,7 @@ impl View {
                     stack.push(charts::render_length_rhythm(
                         ui,
                         bars,
-                        &data.manuscript,
-                        live,
+                        &worked.words,
                         &[],
                         self.hovered_rhythm,
                         entry_id,
@@ -1740,20 +1772,18 @@ impl View {
             }
         }
 
-        scroll_y(ElementId::Name(self.id.clone()))
-            .debug_selector(|| "stats-filled-root".into())
-            .size_full()
+        page(scroll_y(ElementId::Name(self.id.clone())))
             .child(
                 div()
                     .w_full()
                     .max_w(px(1080.0))
                     .mx_auto()
-                    .px(px(28.0))
-                    .pt(px(20.0))
-                    .pb(px(40.0))
+                    .px(px(side))
+                    .pt(px(if ui.narrow { side } else { 20.0 }))
+                    .pb(px(foot))
                     .flex()
                     .flex_col()
-                    .gap(px(20.0))
+                    .gap(px(if ui.narrow { 16.0 } else { 20.0 }))
                     .children(stack),
             )
             .into_any_element()
@@ -1769,12 +1799,13 @@ impl Render for View {
             theme,
             i18n: &self.i18n,
             id: self.id.clone(),
+            narrow: theme.touch() && self.fill_width.is_none_or(|w| w < WIDE),
         };
         let live = LiveWords::read(cx).clone();
         let data = self.loaded.clone();
 
-        // Wide filled dashboard mode.
-        if let Some(fill_w) = self.fill_width.filter(|&w| w >= 620.0)
+        // The filled dashboard.
+        if let Some(fill_w) = self.fill_width.filter(|&w| w >= WIDE || theme.touch())
             && let Some(data) = data.as_ref()
         {
             return self.render_filled_dashboard(&ui, data, &live, fill_w, cx);
@@ -1792,6 +1823,7 @@ impl Render for View {
                 .flex()
                 .flex_col()
                 .gap(px(r.section_gap))
+                .child(dr_ui::touch::settles(self.id.clone()))
                 .children(self.render_material(&ui, data))
                 .into_any_element();
         }
@@ -1808,6 +1840,7 @@ impl Render for View {
                 .flex()
                 .flex_col()
                 .gap(px(r.section_gap))
+                .child(dr_ui::touch::settles(self.id.clone()))
                 .child(
                     ui.section(Some(ui.t(v5_stats::PROJECT_OVERVIEW)))
                         .child(ui.row(
@@ -1830,8 +1863,7 @@ impl Render for View {
                     body = body.child(charts::render_length_rhythm(
                         &ui,
                         bars,
-                        &data.documents,
-                        &live,
+                        &Self::bar_words(bars, &data.documents, &live),
                         &[],
                         self.hovered_rhythm,
                         None,

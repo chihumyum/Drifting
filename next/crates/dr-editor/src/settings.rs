@@ -44,7 +44,8 @@ pub const CARET_COLOR: &str = "editor.caret_color";
 pub const TAB_INDENT_WIDTH: &str = "editor.tab_indent_width";
 /// Text wrapping style (`"stable"` | `"pretty"`, default `"stable"`).
 pub const TEXT_WRAP: &str = "editor.text_wrap";
-/// Whether hovering/clicking entity links shows cards and opens targets.
+/// Whether entity links show: their look, their cards on hovering and what a
+/// click opens. Off, they read as the text around them.
 pub const ENTITY_LINK_INTERACTIVE: &str = "editor.entity_link_interactive";
 /// Whether comment highlights and ticks are visible in the editor.
 pub const COMMENT_MARKS_VISIBLE: &str = "editor.comment_marks_visible";
@@ -159,6 +160,9 @@ pub struct LinkAppearance {
     pub highlight_mode: EntityLinkHighlightMode,
     pub band_style: EntityLinkBandStyle,
     pub kind_colors: BTreeMap<String, String>,
+    /// Entity links are drawn as the text around them
+    /// ([`ENTITY_LINK_INTERACTIVE`] is off).
+    pub hidden: bool,
 }
 
 /// Parses a `#rrggbb` or `rrggbb` colour string into `Hsla`.
@@ -209,7 +213,7 @@ pub struct EditorSettings {
     pub caret_color: Option<String>,
     /// Tab indent width (1–4).
     pub tab_indent_width: u8,
-    /// Whether hovering/clicking entity links opens cards & targets.
+    /// Whether entity links show, and open cards & targets.
     pub entity_link_interactive: bool,
     /// Whether comment sand marks and ticks are displayed.
     pub comment_marks_visible: bool,
@@ -256,6 +260,7 @@ impl EditorSettings {
             highlight_mode: self.entity_link_highlight_mode,
             band_style: self.entity_link_band_style,
             kind_colors: self.entity_link_kind_colors.clone(),
+            hidden: !self.entity_link_interactive,
         }
     }
 

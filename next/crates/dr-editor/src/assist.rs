@@ -2360,15 +2360,25 @@ impl Assist {
 
     /// The target of link decoration `id` in chapter `chapter`.
     fn link_target(&self, chapter: usize, id: &str, cx: &App) -> Option<LinkTarget> {
+        let link = self.painted_link(chapter, id, cx)?;
+        Some(LinkTarget::new(link.kind, link.target))
+    }
+
+    /// The link the decoration `id` is painted for, as the text has it.
+    fn painted_link(
+        &self,
+        chapter: usize,
+        id: &str,
+        cx: &App,
+    ) -> Option<dr_model::v3::EntityLinkV3> {
         let e = self.editor.read(cx);
         let range = e.decoration_range(chapter, "links", id)?;
         let doc = &e.book().chapters.get(chapter)?.doc;
         let marks = doc.marks_before(range.start + 1);
         // The first mark there that reads as a link (`kernel-v5.md` §16).
         marks.entities().find_map(|(target, value)| {
-            let link = dr_doc::prose::v3::decode_entity_link(target, value)?;
-            self.shows_as_link(&link, value)
-                .then(|| LinkTarget::new(link.kind, link.target))
+            dr_doc::prose::v3::decode_entity_link(target, value)
+                .filter(|link| self.shows_as_link(link, value))
         })
     }
 
@@ -2416,32 +2426,13 @@ impl Assist {
         let Some((chapter, id)) = self.pointed_link.clone() else {
             return false;
         };
-        {
-            let link = self
-                .editor
-                .read(cx)
-                .decoration_range(chapter, "links", &id)
-                .and_then(|r| {
-                    self.editor
-                        .read(cx)
-                        .book()
-                        .chapters
-                        .get(chapter)
-                        .map(|c| c.doc.marks_before(r.start + 1))
-                })
-                .and_then(|m| {
-                    m.entities().find_map(|(t, v)| {
-                        dr_doc::prose::v3::decode_entity_link(t, v)
-                            .filter(|link| self.shows_as_link(link, v))
-                    })
-                });
-            self.close_card();
-            if let Some(link) = link {
-                self.open_entity_link_v3(link, cx);
-                return true;
-            }
-        }
-        false
+        let link = self.painted_link(chapter, &id, cx);
+        self.close_card();
+        let Some(link) = link else {
+            return false;
+        };
+        self.open_entity_link_v3(link, cx);
+        true
     }
 
     /// Opens an external `http://` or `https://` URL link under the caret, if any.
@@ -2473,29 +2464,26 @@ impl Assist {
     }
 
     /// Body and table clicks share the versioned endpoint and raw mark reader.
+    /// Whether there was something to open.
     pub fn open_entity_link_v3(
         &mut self,
         link: dr_model::v3::EntityLinkV3,
         cx: &mut Context<Self>,
-    ) {
-        let Some(ws) = self.ws.as_ref() else {
-            return;
+    ) -> bool {
+        let Some(ws) = self.ws.as_ref().filter(|_| self.entity_link_interactive) else {
+            return false;
         };
         // An automatic link whose entry's 「自动链接」 is off (or any while
         // the setting is off) reads as text and opens nothing
         // (`kernel-v5.md` §16); so does a trashed file's.
-        if !crate::v3::link_show(ws, &self.book, &link).is_link() {
-            return;
-        }
-        if crate::link_card::card_facts(
-            ws,
-            &self.book,
-            &LinkTarget::new(link.kind.clone(), link.target.clone()),
-        )
-        .is_some()
-        {
-            crate::links::open_v3(ws, &self.book, link, cx);
-        }
+        crate::v3::link_show(ws, &self.book, &link).is_link()
+            && crate::link_card::card_facts(
+                ws,
+                &self.book,
+                &LinkTarget::new(link.kind.clone(), link.target.clone()),
+            )
+            .is_some()
+            && crate::links::open_v3(ws, &self.book, link, cx)
     }
 
     fn hide_bar(&mut self) {

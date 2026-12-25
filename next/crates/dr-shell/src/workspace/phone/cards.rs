@@ -340,6 +340,7 @@ fn page_card(
                 name,
                 values,
                 &theme,
+                cx,
             )));
             continue;
         }

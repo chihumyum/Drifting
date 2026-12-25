@@ -70,7 +70,7 @@ pub enum State {
     Running(Running),
     Switching(Done),
     /// The gate stopped it; nothing was written.
-    Blocked(Blocked),
+    Blocked(Box<Blocked>),
     Done(Done),
     Failed(Failed),
 }
@@ -993,11 +993,11 @@ impl LegacyImport {
                     "the 0.1 library import stopped at the gate: {:?}",
                     gate.reasons
                 );
-                self.state = State::Blocked(Blocked {
+                self.state = State::Blocked(Box::new(Blocked {
                     folder: folder.to_owned(),
                     picked: picked.clone(),
                     gate,
-                });
+                }));
             }
             Msg::Cancelled => {
                 log::info!("the 0.1 library import was cancelled before writing anything");

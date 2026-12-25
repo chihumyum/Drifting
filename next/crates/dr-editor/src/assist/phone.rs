@@ -1,9 +1,9 @@
 //! The assist under a finger (docs/rust-rewrite/phone.md).
 //!
-//! - A tap on a linked name, while the text does not have the keyboard,
-//!   opens the name's card at the window's foot: what it is, and 打开,
-//!   批注, 交给 Agent. Once the author writes, a tap there is a tap in the
-//!   text. A name held opens it at any time.
+//! - A tap on a linked name opens what it links to, as a click does on the
+//!   desktop, whether the text is read or written; it is only read
+//!   afterwards. A name held opens its card at the window's foot: what it
+//!   is, and 打开, 批注, 交给 Agent.
 //! - A finger held on the text selects the sentence
 //!   ([`gpui_prose::input::touch`]).
 //! - The selection bar does not float: the shell's row over the keyboard
@@ -291,23 +291,47 @@ impl Assist {
         Some((chapter, id))
     }
 
-    /// A tap at `event`, before the text hears of it: on a name, or a web
-    /// link, of a text the author is only reading. Whether it was taken.
+    /// Opens what the link painted as `id` goes to; whether it did. The
+    /// text left behind is only read, and so is the page that opens.
+    fn go_to_link(
+        &mut self,
+        chapter: usize,
+        id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(link) = self.painted_link(chapter, id, cx) else {
+            return false;
+        };
+        let opened = self.open_entity_link_v3(link, cx);
+        if opened {
+            window.blur(cx);
+            window.dismiss_virtual_keyboard();
+        }
+        opened
+    }
+
+    /// A tap at `event`, before the text hears of it: on a name, or on a web
+    /// link. Whether it was taken: words held selected, and what is open over
+    /// the text, come first.
     pub(super) fn phone_tap(
         &mut self,
         event: &MouseDownEvent,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let e = self.editor.read(cx);
         if event.click_count != 1
-            || gpui::Focusable::focus_handle(e, cx).is_focused(window)
-            || e.holds_selection()
+            || self.editor.read(cx).holds_selection()
+            || self.menu.is_some()
+            || self.card.is_some()
+            || self.relate.composing()
         {
             return false;
         }
         if let Some((chapter, id)) = self.link_under(event.position, cx) {
-            return self.show_card(chapter, id, cx);
+            // One whose entry is in Recently Deleted opens nothing: the tap
+            // is on the text.
+            return self.go_to_link(chapter, &id, window, cx);
         }
         let url = self.editor.update(cx, |e, _| {
             let at = e.text_at(event.position)?;
@@ -458,11 +482,10 @@ impl Assist {
                 Icon::OpenBook,
                 strings.open,
                 &theme,
-                move |_, cx| {
+                move |window, cx| {
                     open.update(cx, |a, cx| {
-                        a.pointed_link = Some((chapter, id.clone()));
-                        a.link_clicked(cx);
-                        a.pointed_link = None;
+                        a.close_card();
+                        a.go_to_link(chapter, &id, window, cx);
                         cx.notify();
                     })
                 },

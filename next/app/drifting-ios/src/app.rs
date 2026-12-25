@@ -90,6 +90,8 @@ pub fn run() {
         }
         dr_app::views(platform, dirs.as_ref(), VERSION, cx);
         crate::files::init(cx);
+        crate::pinch::init(cx);
+        crate::frame_rate::init(cx);
         save_when_put_away(cx);
         write_status_bar_in_the_themes_ink(cx);
         // F8's debug bridge, in `--features debug-bridge` builds only.
