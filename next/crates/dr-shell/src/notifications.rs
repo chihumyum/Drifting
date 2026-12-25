@@ -46,8 +46,6 @@ pub enum Source {
     PersonalNotice,
     /// The 0.1 library import (M10): a book it left unfinished.
     Import,
-    /// Files to read or write.
-    Files,
 }
 
 impl Source {
@@ -62,7 +60,6 @@ impl Source {
             Source::Notice => n::notice::SOURCE,
             Source::PersonalNotice => n::notice::PERSONAL,
             Source::Import => keys::user_menu::IMPORT,
-            Source::Files => keys::v3_transfer::FILES_TITLE,
         }
     }
 }
@@ -344,33 +341,6 @@ pub fn check_crash_follow_up(cx: &mut App) {
     }
 }
 
-/// For an app on a platform with no file panels (iOS): choosing a file, or
-/// where one goes, posts a notice saying it cannot be done, and does nothing
-/// else ([`dr_ui::files`]).
-pub fn tell_of_missing_file_panels(cx: &mut App) {
-    dr_ui::files::set_missing(
-        |panel, cx| {
-            let text = strings::t(
-                cx,
-                match panel {
-                    dr_ui::files::Panel::Open => keys::phone::CANNOT_CHOOSE_FILES,
-                    dr_ui::files::Panel::Save => keys::phone::CANNOT_EXPORT_FILES,
-                },
-            );
-            // Pressed again, it is said again: once in the list.
-            let said = Notifications::items(cx)
-                .iter()
-                .find(|n| n.source == Source::Files && n.text == text)
-                .map(|n| n.id);
-            if let Some(id) = said {
-                Notifications::remove(id, cx);
-            }
-            Notifications::post(Source::Files, text, cx);
-        },
-        cx,
-    );
-}
-
 /// 「刚刚」, 「3 分钟前」, … as the 0.1 client wrote them.
 pub fn ago(at: SystemTime, now: SystemTime, cx: &App) -> SharedString {
     use keys::notifications::time;
@@ -388,46 +358,6 @@ pub fn ago(at: SystemTime, now: SystemTime, cx: &App) -> SharedString {
 mod tests {
     use super::*;
     use gpui::TestAppContext;
-
-    #[gpui::test]
-    async fn without_file_panels_the_author_is_told_and_the_view_hears_a_cancel(
-        cx: &mut TestAppContext,
-    ) {
-        let options = || gpui::PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: None,
-        };
-        let (chosen, again, new) = cx.update(|cx| {
-            install(cx);
-            tell_of_missing_file_panels(cx);
-            (
-                dr_ui::files::choose(options(), cx),
-                dr_ui::files::choose(options(), cx),
-                dr_ui::files::choose_new(std::path::Path::new("/tmp"), Some("a.epub"), cx),
-            )
-        });
-        assert_eq!(chosen.await.unwrap().unwrap(), None);
-        assert_eq!(again.await.unwrap().unwrap(), None);
-        assert_eq!(new.await.unwrap().unwrap(), None);
-        assert!(!cx.did_prompt_for_new_path());
-        cx.update(|cx| {
-            // Newest first, each said once.
-            let said: Vec<_> = Notifications::items(cx)
-                .iter()
-                .map(|n| (n.source, n.text.clone()))
-                .collect();
-            let text = |key| (Source::Files, strings::t(cx, key));
-            assert_eq!(
-                said,
-                [
-                    text(keys::phone::CANNOT_EXPORT_FILES),
-                    text(keys::phone::CANNOT_CHOOSE_FILES),
-                ]
-            );
-        });
-    }
 
     #[gpui::test]
     fn pinned_sync_notices_stay_first_and_survive_clear(cx: &mut TestAppContext) {

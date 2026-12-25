@@ -90,7 +90,7 @@ pub fn run() {
         }
         dr_app::views(platform, dirs.as_ref(), VERSION, cx);
         // GPUI has no file panels on iOS.
-        dr_shell::notifications::tell_of_missing_file_panels(cx);
+        dr_shell::workspace::toast::tell_of_missing_file_panels(cx);
         save_when_put_away(cx);
         write_status_bar_in_the_themes_ink(cx);
         // F8's debug bridge, in `--features debug-bridge` builds only.

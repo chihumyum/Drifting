@@ -67,3 +67,46 @@ pub fn choose_new(
     }
     cx.prompt_for_new_path(directory, suggested_name)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::TestAppContext;
+
+    #[derive(Default)]
+    struct Said(Vec<Panel>);
+
+    impl Global for Said {}
+
+    #[gpui::test]
+    async fn without_panels_the_author_is_told_and_the_view_hears_a_cancel(
+        cx: &mut TestAppContext,
+    ) {
+        let (chosen, new) = cx.update(|cx| {
+            cx.set_global(Said::default());
+            set_missing(|panel, cx| cx.global_mut::<Said>().0.push(panel), cx);
+            let options = PathPromptOptions {
+                files: true,
+                directories: false,
+                multiple: false,
+                prompt: None,
+            };
+            (
+                choose(options, cx),
+                choose_new(Path::new("/"), Some("a.epub"), cx),
+            )
+        });
+        assert_eq!(chosen.await.unwrap().unwrap(), None);
+        assert_eq!(new.await.unwrap().unwrap(), None);
+        cx.update(|cx| assert_eq!(cx.global::<Said>().0, [Panel::Open, Panel::Save]));
+        assert!(!cx.did_prompt_for_new_path());
+    }
+
+    #[gpui::test]
+    async fn with_panels_the_system_is_asked(cx: &mut TestAppContext) {
+        let new = cx.update(|cx| choose_new(Path::new("/"), Some("a.epub"), cx));
+        assert!(cx.did_prompt_for_new_path());
+        cx.simulate_new_path_selection(|dir| Some(dir.join("a.epub")));
+        assert_eq!(new.await.unwrap().unwrap(), Some("/a.epub".into()));
+    }
+}
