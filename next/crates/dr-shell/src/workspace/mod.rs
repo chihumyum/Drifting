@@ -1893,6 +1893,7 @@ impl Workspace {
 
     pub fn open(&mut self, target: Target, how: Open, cx: &mut Context<Self>) {
         self.exit_fill_in_cx(cx);
+        self.show_paper();
         self.open_page(target, how, cx);
     }
 
@@ -2273,6 +2274,7 @@ impl Workspace {
         }))
         .on_action(cx.listener(|ws, _: &ShowProjectHome, window, cx| {
             ws.exit_fill(window, cx);
+            ws.show_paper();
             ws.nav.go_home();
             ws.changed(cx);
         }))
