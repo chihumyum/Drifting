@@ -1043,7 +1043,8 @@
     "format": "格式",
     "hideKeyboard": "收起键盘",
     "links": "链接",
-    "search": "搜索"
+    "search": "搜索",
+    "yesterday": "昨天"
   },
   "plotGrid": {
     "addColumnShort": "列",

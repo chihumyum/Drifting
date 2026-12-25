@@ -1048,7 +1048,8 @@
     "format": "書式",
     "hideKeyboard": "キーボードを閉じる",
     "links": "リンク",
-    "search": "検索"
+    "search": "検索",
+    "yesterday": "昨日"
   },
   "plotGrid": {
     "addColumnShort": "列",

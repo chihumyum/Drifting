@@ -1063,7 +1063,8 @@
     "format": "Formatar",
     "hideKeyboard": "Ocultar teclado",
     "links": "Links",
-    "search": "Pesquisar"
+    "search": "Pesquisar",
+    "yesterday": "Ontem"
   },
   "plotGrid": {
     "addColumnShort": "Coluna",

@@ -464,7 +464,8 @@
     "format": "格式",
     "hideKeyboard": "收起鍵盤",
     "links": "連結",
-    "search": "搜尋"
+    "search": "搜尋",
+    "yesterday": "昨天"
   },
   "positionLink": {
     "copied": "已複製位置連結"

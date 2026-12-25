@@ -1056,7 +1056,8 @@
     "format": "Format",
     "hideKeyboard": "Tastatur ausblenden",
     "links": "Links",
-    "search": "Suchen"
+    "search": "Suchen",
+    "yesterday": "Gestern"
   },
   "plotGrid": {
     "addColumnShort": "Spalte",

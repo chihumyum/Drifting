@@ -477,7 +477,8 @@
     "format": "Formato",
     "hideKeyboard": "Ocultar teclado",
     "links": "Enlaces",
-    "search": "Buscar"
+    "search": "Buscar",
+    "yesterday": "Ayer"
   },
   "positionLink": {
     "copied": "Enlace de posición copiado"

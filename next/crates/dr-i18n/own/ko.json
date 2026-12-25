@@ -464,7 +464,8 @@
     "format": "서식",
     "hideKeyboard": "키보드 숨기기",
     "links": "링크",
-    "search": "검색"
+    "search": "검색",
+    "yesterday": "어제"
   },
   "positionLink": {
     "copied": "위치 링크를 복사했습니다"

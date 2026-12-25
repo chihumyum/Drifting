@@ -477,7 +477,8 @@
     "format": "Format",
     "hideKeyboard": "Masquer le clavier",
     "links": "Liens",
-    "search": "Rechercher"
+    "search": "Rechercher",
+    "yesterday": "Hier"
   },
   "positionLink": {
     "copied": "Lien de position copié"
