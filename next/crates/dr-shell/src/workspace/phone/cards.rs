@@ -315,32 +315,40 @@ fn page_card(
     };
     let mut sections = page_actions::page_actions(&entity, &host, &target, cx);
     sections.retain(|section| !section.items.is_empty());
-    // The card's foot comes up where ⋯ was tapped, so it reads from the hand
-    // up: what deletes the page and the status it has stand furthest from a
-    // second tap there.
-    sections.reverse();
+    // The order of the entry's own card (`v3/card/phone.rs`): the status it
+    // has in one line, what can be done, last what deletes.
+    sections.sort_by_key(|section| section.title.is_none());
     for section in sections {
         card = card.child(hairline(&theme));
-        let mut rows = div().px(px(8.0)).py(px(4.0)).flex().flex_col();
         if let Some(name) = section.title {
-            rows = rows.child(
-                div()
-                    .px(px(12.0))
-                    .pt(px(8.0))
-                    .font_role(Role::Index)
-                    .type_px(theme.scale.caption, theme.scale.line_caption)
-                    .text_color(theme.palette.muted().solid())
-                    .child(name),
-            );
+            let values = section
+                .items
+                .into_iter()
+                .map(|item| (item.label, item.checked, Some(item.run)))
+                .collect();
+            card = card.child(div().py(px(4.0)).child(crate::v3::card::choice_line(
+                "phone-page-card",
+                name,
+                values,
+                &theme,
+            )));
+            continue;
         }
+        let mut rows = div().px(px(8.0)).py(px(4.0)).flex().flex_col();
         for item in section.items {
             let entity = entity.clone();
             let run = item.run.clone();
+            let danger = item.danger;
             let row = MenuItem::new(ElementId::Name(item.id.clone()), item.icon, item.label)
                 .checked(item.checked)
-                .on_click(move |_, window, cx| {
+                .on_click(move |e, window, cx| {
                     entity.update(cx, |ws, cx| ws.show_card(None, cx));
-                    run(window, cx);
+                    // The card's foot came up over ⋯: a second tap there puts
+                    // the card away, and never deletes the page.
+                    let more = window.viewport_size().width - px(ROUND_RIGHT + ROUND);
+                    if !(danger && e.position().x >= more) {
+                        run(window, cx);
+                    }
                 });
             rows = rows.child(if item.danger { row.danger() } else { row });
         }

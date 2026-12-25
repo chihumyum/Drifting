@@ -131,6 +131,9 @@ pub struct Shape {
     pub id: u64,
     /// In window coordinates.
     pub bounds: Bounds<Pixels>,
+    /// What it is scrolled in, when that cuts it: the sea draws under the
+    /// whole page, and would draw its line on past the list's edge.
+    pub clip: Option<Bounds<Pixels>>,
     pub radius: f32,
     /// Strength of the resting line: the app's resting glass is 0.85; 0
     /// shows only what the water brings; below 0 no line at all, only the

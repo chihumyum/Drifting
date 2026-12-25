@@ -123,9 +123,11 @@ impl Element for OnSea {
             return;
         }
         let hover = self.glass.hover && bounds.contains(&window.mouse_position());
+        let mask = window.content_mask().bounds;
         let shape = Shape {
             id: shape_id(&self.id),
             bounds,
+            clip: (mask.intersect(&bounds) != bounds).then_some(mask),
             radius: self.glass.radius,
             rest: self.glass.rest,
             hover,

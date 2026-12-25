@@ -56,6 +56,56 @@ fn hairline(theme: &Theme) -> Div {
         .bg(theme.palette.local_hairline())
 }
 
+/// The values of a status in one line after its name, the one held pressed:
+/// on the entry's card and on its page's.
+pub(crate) fn choice_line(
+    id: &str,
+    name: SharedString,
+    values: Vec<(SharedString, bool, Option<RunRow>)>,
+    theme: &Theme,
+) -> Div {
+    let (p, s) = (theme.palette, theme.scale);
+    let held = values
+        .iter()
+        .position(|(_, held, _)| *held)
+        .unwrap_or(usize::MAX);
+    let labels: Vec<SharedString> = values.iter().map(|(label, ..)| label.clone()).collect();
+    let runs: Vec<Option<RunRow>> = values.into_iter().map(|(.., run)| run).collect();
+    let values = Segmented::new(SharedString::from(format!("{id}-choice")), labels, held)
+        .on_change(move |index, window, cx| {
+            if let Some(Some(run)) = runs.get(index) {
+                run(window, cx);
+            }
+        });
+    div()
+        .debug_selector(|| "entry-card-choice".into())
+        .pl(px(PAD))
+        .py(px(2.0))
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(8.0))
+        .child(
+            div()
+                .flex_none()
+                .w(px(LABEL))
+                .truncate()
+                .font_role(Role::Ui)
+                .type_px(s.secondary, s.line_body)
+                .text_color(p.ink(3).solid())
+                .child(name),
+        )
+        .child(
+            scroll_x(SharedString::from(format!("{id}-choice-strip")))
+                .flex_1()
+                .min_w_0()
+                // From under the first value's own padding, so its words
+                // begin where the other fields' do.
+                .ml(px(-10.0))
+                .child(values),
+        )
+}
+
 /// A field and what it holds.
 fn field(name: SharedString, value: AnyElement, theme: &Theme) -> Div {
     let (p, s) = (theme.palette, theme.scale);
@@ -300,47 +350,11 @@ pub(super) fn body(
     // The status's values in one line under its name, the one held pressed.
     let choices: Vec<&Row> = all.iter().filter(|r| r.choice.is_some()).collect();
     if let Some(name) = choices.first().and_then(|r| r.choice.clone()) {
-        let held = choices.iter().position(|r| r.checked).unwrap_or(usize::MAX);
-        let runs: Vec<Option<RunRow>> = choices.iter().map(|r| r.run.clone()).collect();
-        let values = Segmented::new(
-            SharedString::from(format!("{id}-choice")),
-            choices.iter().map(|r| r.label.clone()),
-            held,
-        )
-        .on_change(move |index, window, cx| {
-            if let Some(Some(run)) = runs.get(index) {
-                run(window, cx);
-            }
-        });
-        card = card.child(
-            div()
-                .debug_selector(|| "entry-card-choice".into())
-                .pl(px(PAD))
-                .py(px(2.0))
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(px(8.0))
-                .child(
-                    div()
-                        .flex_none()
-                        .w(px(LABEL))
-                        .truncate()
-                        .font_role(Role::Ui)
-                        .type_px(s.secondary, s.line_body)
-                        .text_color(p.ink(3).solid())
-                        .child(name),
-                )
-                .child(
-                    scroll_x(SharedString::from(format!("{id}-choice-strip")))
-                        .flex_1()
-                        .min_w_0()
-                        // From under the first value's own padding, so its
-                        // words begin where the other fields' do.
-                        .ml(px(-10.0))
-                        .child(values),
-                ),
-        );
+        let values = choices
+            .iter()
+            .map(|r| (r.label.clone(), r.checked, r.run.clone()))
+            .collect();
+        card = card.child(choice_line(id, name, values, &theme));
     }
     let find = |row: &str| {
         all.iter()

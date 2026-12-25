@@ -45,10 +45,12 @@ impl Ui<'_> {
         div()
             .flex()
             .flex_row()
-            .items_baseline()
+            // GPUI's text has no baseline of its own: by it the smaller name
+            // hung below its value. As high as the value, they stand level.
+            .items_start()
             .justify_between()
             .gap(px(r.pad_x))
-            .child(self.small(key).flex_none())
+            .child(self.small(key).line_height(px(s.line_body)).flex_none())
             .child(
                 div()
                     .min_w_0()

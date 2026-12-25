@@ -1264,7 +1264,14 @@ impl Render for TextArea {
                     disabled: self.disabled,
                     ..Mode::default()
                 };
-                let spec = Spec::new(Tone::Clear, radius::SHEET).filled(p.page);
+                // On a phone the two kinds of field stand one over the other
+                // across the page: one shape.
+                let corner = if theme.touch() {
+                    radius::SM
+                } else {
+                    radius::SHEET
+                };
+                let spec = Spec::new(Tone::Clear, corner).filled(p.page);
                 self.glass = Some(glass::use_state(
                     self.id.clone(),
                     Kind::Rest,

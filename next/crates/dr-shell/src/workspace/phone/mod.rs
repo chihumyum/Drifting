@@ -654,6 +654,9 @@ fn side_panel(
         .pt(px(room.top))
         .pb(px(foot_h))
         .overflow_hidden()
+        // Its own ground: a book just opened, the sea is still going out
+        // under the paper, and its characters would stand among the words.
+        .bg(Theme::of(window, cx).palette.desk.solid())
         .child(body)
         .into_any_element()
 }

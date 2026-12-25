@@ -581,16 +581,14 @@ impl Home {
                                     .child(entry.title.clone()),
                             ),
                     )
-                    .when(count > 0, |el| {
-                        el.child(
-                            div()
-                                .font_role(Role::Structure)
-                                .tabular_nums()
-                                .type_px(s.title + 3.0, s.line_title + 4.0)
-                                .text_color(p.ink(2).solid())
-                                .child(count.to_string()),
-                        )
-                    }),
+                    .child(
+                        div()
+                            .font_role(Role::Structure)
+                            .tabular_nums()
+                            .type_px(s.title + 3.0, s.line_title + 4.0)
+                            .text_color(p.ink(if count > 0 { 2 } else { 4 }).solid())
+                            .child(count.to_string()),
+                    ),
             ));
         }
         div()

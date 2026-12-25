@@ -1114,6 +1114,8 @@ impl Sidebar {
         // The paper is not pushed by a finger that slides the Tabs, as long
         // as there are more of them than the row shows.
         let slides = touch && self.tab_scroll.max_offset().x > px(0.0);
+        let more_tabs =
+            slides && -self.tab_scroll.offset().x < self.tab_scroll.max_offset().x - px(1.0);
         let row =
             div()
                 .id(self.id_of("v3-tab-row"))
@@ -1217,6 +1219,30 @@ impl Sidebar {
                                         }),
                                 ),
                         )
+                        // More Tabs than the row shows go out before the
+                        // button, not cut by it.
+                        .when(more_tabs, |el| {
+                            el.child(
+                                div()
+                                    .relative()
+                                    .w_0()
+                                    .h(px(theme.scale.control_height))
+                                    .ml(px(-4.0))
+                                    .child(
+                                        div()
+                                            .absolute()
+                                            .top_0()
+                                            .bottom_0()
+                                            .right_0()
+                                            .w(px(28.0))
+                                            .bg(gpui::linear_gradient(
+                                                90.0,
+                                                gpui::linear_color_stop(p.desk.alpha(0.0), 0.0),
+                                                gpui::linear_color_stop(p.desk.solid(), 1.0),
+                                            )),
+                                    ),
+                            )
+                        })
                         .child(self.manage_button(cx)),
                 )
                 // Smoke #6/#10: clearly separate fill layout switcher from project tabs.

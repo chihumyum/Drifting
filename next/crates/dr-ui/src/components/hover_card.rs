@@ -996,7 +996,9 @@ impl RenderOnce for CardAction {
             Some((keys, index)) => keyed_row(self.id, self.current, spec, keys, index, window, cx),
         };
         let touch = theme.touch();
-        row.mx(px(m::HOVER_CARD_PAD - 8.0))
+        // On a phone the card's words stand 18 px in (its three buttons, its
+        // fields): the marks stand under them.
+        row.mx(px(if touch { 11.0 } else { m::HOVER_CARD_PAD - 8.0 }))
             .px(px(8.0))
             .py(px(if touch { 0.0 } else { 4.0 }))
             .when(touch, |el| el.h(px(s.menu_row)))

@@ -19,6 +19,7 @@ use gpui::{prelude::*, *};
 use std::rc::Rc;
 
 mod phone;
+pub(crate) use phone::choice_line;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum EntryAction {

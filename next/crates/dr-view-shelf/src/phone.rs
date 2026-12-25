@@ -67,6 +67,8 @@ const GRID_INSET: f32 = 4.0;
 const COVER_RATIO: f32 = 4.0 / 3.0;
 /// The room round a cover its line of glass runs in.
 const RIM: f32 = 3.0;
+/// What stands clear over the rows under the covers.
+const ROWS_TOP: f32 = 20.0;
 /// The weeks of writing across the page.
 const WEEKS: usize = 16;
 /// The rounds and the pill over the foot.
@@ -183,7 +185,9 @@ pub(crate) fn desk(shelf: &mut Shelf, window: &mut Window, cx: &mut Context<Shel
                     )
                 })
                 .children(heat)
-                .when(ready, |el| el.child(rows)),
+                .when(ready, |el| {
+                    el.child(div().mt(px(ROWS_TOP)).mx(px(GRID_INSET)).child(rows))
+                }),
         )
         .child(foot)
         .into_any_element()
@@ -501,14 +505,14 @@ fn heat(shelf: &Shelf, window: &mut Window, cx: &mut Context<Shelf>) -> Option<A
         return None;
     }
     let p = Theme::of(window, cx).palette;
-    let width = f32::from(window.viewport_size().width) - 2.0 * (SIDE + 14.0);
+    let width = f32::from(window.viewport_size().width) - 2.0 * (SIDE + GRID_INSET + 14.0);
     Some(
         glass::surface(
             Ground::flat(p.paper),
             paper::slip_box("shelf-heat", p)
                 .debug_selector(|| "shelf-heat".into())
                 .mt(px(24.0))
-                .mb(px(12.0))
+                .mx(px(GRID_INSET))
                 .px(px(14.0 - surface::HAIRLINE))
                 .pt(px(14.0))
                 .pb(px(12.0))

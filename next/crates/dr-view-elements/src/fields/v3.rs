@@ -912,6 +912,7 @@ impl TypedFields {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let p = Theme::of(window, cx).palette;
+        let phone = dr_ui::touch::is_phone(cx);
         let kind = def.field_type.as_str();
         let blank = !focused && input.area.read(cx).text().is_empty();
         let ((size, line), role) = match kind {
@@ -936,7 +937,20 @@ impl TypedFields {
         .font_role(role)
         .type_px(size, line)
         .text_color(p.ink(1).solid())
-        .when(blank, |el| {
+        // Between a phone's rows a hairline stands already: the rule is the
+        // same short one for every kind, and all of the row takes the tap.
+        .when(blank && phone, |el| {
+            el.relative().child(
+                div()
+                    .absolute()
+                    .left(px(4.0))
+                    .bottom_0()
+                    .w(px(BLANK_WIDTH))
+                    .h(px(surface::HAIRLINE))
+                    .bg(p.ink(6).solid()),
+            )
+        })
+        .when(blank && !phone, |el| {
             let el = el
                 .border_b(px(surface::HAIRLINE))
                 .border_color(p.ink(6).solid());

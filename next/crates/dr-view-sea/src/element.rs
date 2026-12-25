@@ -25,9 +25,9 @@ use dr_ui::{
     tokens::{Palette, Rgb},
 };
 use gpui::{
-    App, Bounds, Corners, Element, ElementId, GlobalElementId, Hitbox, InspectorElementId,
-    LayoutId, MouseMoveEvent, Pixels, Point, SharedString, Style, TextRun, Window, font, point, px,
-    size,
+    App, Bounds, ContentMask, Corners, Element, ElementId, GlobalElementId, Hitbox,
+    InspectorElementId, LayoutId, MouseMoveEvent, Pixels, Point, SharedString, Style, TextRun,
+    Window, font, point, px, size,
 };
 
 use crate::model::{WATER_CELL, Water, bilinear};
@@ -451,18 +451,20 @@ fn paint_glass(
             size: shape.bounds.size,
         };
         let r = px(shape.radius);
-        window.paint_drop_shadows(
-            b,
-            Corners::all(r),
-            &[gpui::BoxShadow {
-                color: colors.ground.alpha(1.0 - VEIL),
-                offset: point(px(0.0), px(0.0)),
-                blur_radius: px(VEIL_FADE),
-                spread_radius: px(VEIL_FADE / 2.0),
-                inset: false,
-            }],
-        );
-        window.paint_quad(gpui::fill(b, colors.ground.alpha(1.0 - VEIL)).corner_radii(r));
+        window.with_content_mask(shape.clip.map(|bounds| ContentMask { bounds }), |window| {
+            window.paint_drop_shadows(
+                b,
+                Corners::all(r),
+                &[gpui::BoxShadow {
+                    color: colors.ground.alpha(1.0 - VEIL),
+                    offset: point(px(0.0), px(0.0)),
+                    blur_radius: px(VEIL_FADE),
+                    spread_radius: px(VEIL_FADE / 2.0),
+                    inset: false,
+                }],
+            );
+            window.paint_quad(gpui::fill(b, colors.ground.alpha(1.0 - VEIL)).corner_radii(r));
+        });
     }
     for (order, shape) in shapes.iter().enumerate() {
         let rest = inner
@@ -482,19 +484,21 @@ fn paint_glass(
         look.g = rest.max(hover);
         look.sp = hover;
         look.flow = inner.flow.get(&shape.id).copied().unwrap_or(0.0);
-        if look.g > 0.003 {
-            glass::paint_rim(
-                shape.bounds,
-                shape.radius,
-                &look,
-                Ground::Uneven,
-                window,
-                cx,
-            );
-        }
-        if let Some(water) = &inner.water {
-            paint_wet_rim(shape, look, water, bounds.origin, window, cx);
-        }
+        window.with_content_mask(shape.clip.map(|bounds| ContentMask { bounds }), |window| {
+            if look.g > 0.003 {
+                glass::paint_rim(
+                    shape.bounds,
+                    shape.radius,
+                    &look,
+                    Ground::Uneven,
+                    window,
+                    cx,
+                );
+            }
+            if let Some(water) = &inner.water {
+                paint_wet_rim(shape, look, water, bounds.origin, window, cx);
+            }
+        });
     }
 }
 

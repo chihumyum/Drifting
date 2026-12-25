@@ -619,6 +619,11 @@ impl Render for CommentComposer {
                                     div()
                                         .flex_1()
                                         .min_w_0()
+                                        // Its first line level with the button.
+                                        .pt(px(((theme.scale.control_height
+                                            - theme.scale.line_body)
+                                            / 2.0)
+                                            .max(0.0)))
                                         .font_role(Role::Structure)
                                         .type_px(theme.scale.body, theme.scale.line_body)
                                         .text_color(p.ink(3).solid())
