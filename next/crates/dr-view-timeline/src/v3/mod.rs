@@ -2,10 +2,12 @@
 mod interaction;
 pub mod minimap;
 pub mod model;
+mod phone;
 mod render;
 mod write;
 pub use dr_shell::v3::EntryDrag;
 pub use interaction::PinEdit;
+pub use phone::{Run, Sheet};
 
 use dr_i18n::keys;
 use dr_shell::{
@@ -33,6 +35,10 @@ enum MenuOf {
     Entries(String),
     Pin(String),
     Bind(String),
+    /// The phone's plus: which lane an entry goes on, a new lane, a pin.
+    Place,
+    /// The phone's: one layer of the ruler, by its name.
+    Layer(usize),
 }
 struct Popup {
     of: MenuOf,
@@ -145,6 +151,12 @@ pub struct Timeline {
     /// Last laid-out `(scroll_w, scroll_max_x, v_h, v_max_y)` observed after
     /// prepaint so first layout, resizes, and zooms sync the header minimap.
     last_viewport: Rc<Cell<(f32, f32, f32, f32)>>,
+    /// Drawn for a phone (`phone`), with scales and a memory of its own.
+    phone: bool,
+    /// The phone's timeline as last laid out.
+    sheet: Option<phone::Sheet>,
+    /// What a held finger has.
+    held: Option<phone::Held>,
 }
 
 pub fn init(cx: &mut App) {
@@ -204,6 +216,9 @@ impl Timeline {
             minimap_bounds: Rc::default(),
             minimap_drag: None,
             last_viewport: Rc::new(Cell::new((0.0, 0.0, 0.0, 0.0))),
+            phone: false,
+            sheet: None,
+            held: None,
         }
     }
     pub fn refresh(&mut self, host: &BottomHost, cx: &mut Context<Self>) {
@@ -218,8 +233,9 @@ impl Timeline {
             self.pin_drag_x = None;
             self.rail_resize = None;
             self.ruler_layers.clear();
-            self.show_minimap = true;
+            self.show_minimap = !self.phone;
             self.minimap_drag = None;
+            self.held = None;
         }
         self.book = host.book.clone();
         self.reconcile_pending();
@@ -268,22 +284,45 @@ impl Timeline {
             !arrived && !(p.settled && book.revision != p.base)
         });
     }
+    /// Drawn for a phone, or not: each starts from its own scales.
+    fn follow_phone(&mut self, cx: &App) {
+        let phone = dr_ui::touch::is_phone(cx);
+        if phone != self.phone {
+            self.phone = phone;
+            self.bar = self.first_of(false);
+            self.filled_scale = self.first_of(true);
+            self.show_minimap = !phone;
+            self.sheet = None;
+            self.held = None;
+        }
+    }
+    /// Where the book keeps how the timeline was left. The phone's is not
+    /// the desktop's: their scales start from different ones.
+    fn memory_key(&self) -> &'static str {
+        if self.phone {
+            "timeline-v3-phone"
+        } else {
+            "timeline-v3"
+        }
+    }
     fn read_memory(&mut self, cx: &mut Context<Self>) {
+        self.follow_phone(cx);
         // This is a different memory key from v2.2's axis and synthetic lanes.
         if let Some(ws) = self.ws.upgrade() {
             let ws = ws.read(cx);
             if ws.book_memory_ready() && self.kept_for.as_deref() != Some(self.book.id.as_str()) {
-                if let Some(v) = ws.book_memory("timeline-v3") {
+                if let Some(v) = ws.book_memory(self.memory_key()) {
                     self.selected = v["view"].as_str().map(str::to_owned);
                     let kept = |key: &str, of: f32| v[key].as_f64().map_or(of, |f| of * f as f32);
+                    let (bar, filled) = (self.first_of(false), self.first_of(true));
                     self.bar = model::Scale {
-                        step: kept("zoom", model::BAR.step),
-                        band: kept("zoomY", model::BAR.band),
+                        step: kept("zoom", bar.step),
+                        band: kept("zoomY", bar.band),
                     }
                     .clamped();
                     self.filled_scale = model::Scale {
-                        step: kept("fillZoom", model::FILLED.step),
-                        band: kept("fillZoomY", model::FILLED.band),
+                        step: kept("fillZoom", filled.step),
+                        band: kept("fillZoomY", filled.band),
                     }
                     .clamped();
                     let rail = |key: &str, of: f32| {
@@ -302,7 +341,7 @@ impl Timeline {
                             })
                             .collect();
                     }
-                    self.show_minimap = v["minimap"].as_bool().unwrap_or(true);
+                    self.show_minimap = v["minimap"].as_bool().unwrap_or(!self.phone);
                     self.scroll.set_offset(point(
                         px(-v["scroll"].as_f64().unwrap_or(0.0).max(0.0) as f32),
                         px(0.0),
@@ -384,6 +423,11 @@ impl Timeline {
                 ws.fill_progress(FillPlace::Bottom),
             )
         });
+        // The phone's story turns as it fills, and goes on from the same
+        // place in it.
+        let from = (filled != self.filled && self.phone)
+            .then(|| self.first_shown())
+            .flatten();
         if filled != self.filled {
             self.scroll.set_offset(point(px(0.0), px(0.0)));
             self.v_scroll.set_offset(point(px(0.0), px(0.0)));
@@ -392,6 +436,9 @@ impl Timeline {
         }
         self.filled = filled;
         self.fill_t = t;
+        if let Some(from) = from {
+            self.go_on_from(from);
+        }
     }
     /// The shown state's horizontal scale against its first one (1: as
     /// `W9Bottom` draws it).
@@ -418,10 +465,14 @@ impl Timeline {
         }
     }
     fn first(&self) -> model::Scale {
-        if self.filled {
-            model::FILLED
-        } else {
-            model::BAR
+        self.first_of(self.filled)
+    }
+    /// The scale the bar (or the filled panel) starts from.
+    fn first_of(&self, filled: bool) -> model::Scale {
+        match (self.phone, filled) {
+            (true, _) => model::PHONE,
+            (false, true) => model::FILLED,
+            (false, false) => model::BAR,
         }
     }
     /// The scale drawn now at `dock`: between the bar's and the filled
@@ -458,6 +509,9 @@ impl Timeline {
     /// filled, at first; the author drags it, 2026-12-06), between the two
     /// while the panel grows or shrinks.
     pub fn rail_width(&self) -> f32 {
+        if self.phone {
+            return self.sheet.map_or(model::RAIL, |sheet| sheet.corner().0);
+        }
         self.bar_rail + (self.fill_rail - self.bar_rail) * self.fill_t
     }
     pub fn min_height(&self) -> f32 {
@@ -637,10 +691,10 @@ impl Timeline {
     fn remember(&self, cx: &mut Context<Self>) {
         let mut value = serde_json::json!({
             "view": self.selected.as_ref().or_else(|| self.view().map(|v| &v.id)),
-            "zoom": self.bar.step / model::BAR.step,
-            "zoomY": self.bar.band / model::BAR.band,
-            "fillZoom": self.filled_scale.step / model::FILLED.step,
-            "fillZoomY": self.filled_scale.band / model::FILLED.band,
+            "zoom": self.bar.step / self.first_of(false).step,
+            "zoomY": self.bar.band / self.first_of(false).band,
+            "fillZoom": self.filled_scale.step / self.first_of(true).step,
+            "fillZoomY": self.filled_scale.band / self.first_of(true).band,
             "rail": self.bar_rail,
             "fillRail": self.fill_rail,
             "rulerLayers": self.ruler_layers,
@@ -648,16 +702,17 @@ impl Timeline {
             "scroll": -f32::from(self.scroll.offset().x),
         });
         let filled = self.filled;
+        let key = self.memory_key();
         self.ws
             .update(cx, |ws, cx| {
                 if ws.book_id == self.book.id {
                     // The kept scroll is the bar's: the fill is not kept.
                     if filled {
                         value["scroll"] = ws
-                            .book_memory("timeline-v3")
+                            .book_memory(key)
                             .map_or(serde_json::json!(0.0), |old| old["scroll"].clone());
                     }
-                    ws.set_book_memory("timeline-v3", value, cx);
+                    ws.set_book_memory(key, value, cx);
                 }
             })
             .ok();
@@ -760,6 +815,14 @@ impl Timeline {
         let Some(placement) = view.placements.iter().find(|p| p.entry == entry_id) else {
             return;
         };
+        if self.phone {
+            let at = placement.at;
+            self.popup = None;
+            self.show_at(at);
+            self.remember(cx);
+            cx.notify();
+            return;
+        }
         let (min, _) = model::extent(view);
         let unit = self.scale().unit();
         let x = (placement.at - min) as f32 * unit;
