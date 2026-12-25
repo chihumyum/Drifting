@@ -204,13 +204,16 @@ pub fn init(platform: &Identity, cx: &mut App) {
     });
 
     // Wake the runtime immediately if an open document or active book that was
-    // blocking a remote `DocPurge` (`StoreError::AlreadyOpen`) is closed.
+    // blocking a remote `DocPurge` (`StoreError::AlreadyOpen`) is closed. What
+    // was written there goes up now, not when the typing would have paused.
     dr_shell::sync::set_holder_released_hook(cx, {
         let runtime = Arc::clone(&runtime);
         move |_| {
             runtime.notify_holder_released();
+            runtime.flush_edits();
         }
     });
+    follow_foreground(&runtime, cx);
 
     // Paper corner mark & hover card evaluator.
     dr_shell::sync::set_mark_hook(cx, build_mark_spec);
@@ -307,6 +310,27 @@ pub fn register_final_drain(cx: &mut App) {
         }
         .boxed_local()
     });
+}
+
+/// Other devices' changes are listened for while the App is in front. Left for
+/// another one, it uploads what is waiting and keeps still.
+fn follow_foreground(runtime: &Arc<SyncRuntime>, cx: &mut App) {
+    cx.observe_new::<dr_shell::Workspace>({
+        let runtime = Arc::clone(runtime);
+        move |_, window, cx| {
+            let Some(window) = window else { return };
+            let runtime = Arc::clone(&runtime);
+            cx.observe_window_activation(window, move |_, window, cx| {
+                // Another window of the App may be the one in front.
+                runtime.set_foreground(window.is_window_active() || cx.active_window().is_some());
+            })
+            .detach();
+        }
+    })
+    .detach();
+    let runtime = Arc::clone(runtime);
+    cx.on_window_closed(move |cx, _| runtime.set_foreground(cx.active_window().is_some()))
+        .detach();
 }
 
 fn retry_action_callback() -> MarkActionCallback {
@@ -702,7 +726,7 @@ fn build_ui_status(cx: &App) -> SyncUiStatus {
         offline: h.offline,
         reauth_required: h.reauth_required,
         quota_blocked: h.quota_exceeded,
-        init_failed: h.init_failed,
+        init_failed: h.init_failed || h.stopped,
         pending_count: snap.pending_docs + snap.pending_assets + snap.pending_purges,
         completed_cycles: snap.completed_cycles,
         cursor: snap.cursor,
@@ -1199,6 +1223,71 @@ mod tests {
             ids.contains(&created_book_id.as_str()),
             "expected peer shelf {ids:?} to contain drained book {created_book_id}"
         );
+    }
+
+    #[gpui::test]
+    fn an_app_left_for_another_uploads_at_once_and_stops_listening(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        let token = "synthetic-foreground-token-006".to_owned();
+        let server = FakeSyncServer::start(&token);
+        let origin = HostedOrigin::parse(server.base_url()).unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let secrets = Arc::new(SecretStore::in_memory());
+        SessionTokenStore::new(Arc::clone(&secrets))
+            .write(&origin, &token)
+            .unwrap();
+        let platform = Identity::current();
+        let acct = Arc::new(
+            AccountService::new(
+                HostedConfig::with_origin(origin),
+                tmp.path(),
+                platform.url_scheme,
+                secrets,
+            )
+            .unwrap(),
+        );
+        let settled = acct.bootstrap();
+        let ws = Workspace::open_dir(&settled.active_library_dir, "0.2.0-test").unwrap();
+        cx.update(|cx| {
+            install_shell(ws.clone(), cx);
+            dr_view_account::init(AccountUiService::with_service(acct), cx);
+            init(platform, cx);
+            register_final_drain(cx);
+        });
+        let (_shell, cx) = cx.add_window_view(dr_shell::Workspace::new);
+        let until = |cx: &mut gpui::VisualTestContext, what: &str, done: &dyn Fn() -> bool| {
+            let start = Instant::now();
+            while !done() {
+                assert!(
+                    start.elapsed() < Duration::from_secs(15),
+                    "waiting for {what}"
+                );
+                cx.run_until_parked();
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            start.elapsed()
+        };
+        cx.update(|window, _| window.activate_window());
+        until(cx, "the listener", &|| server.waiting() == 1);
+
+        ws.call(
+            &Actor::User,
+            "project.create",
+            json!({ "name": "切走以前" }),
+        )
+        .unwrap();
+        let before = server.stored_object_count();
+        cx.deactivate_window();
+        let took = until(cx, "the upload", &|| server.stored_object_count() > before);
+        assert!(
+            took < Duration::from_secs(3),
+            "sooner than the pause: {took:?}"
+        );
+        until(cx, "the end of listening", &|| server.waiting() == 0);
+
+        cx.update(|window, _| window.activate_window());
+        until(cx, "the listener again", &|| server.waiting() == 1);
+        drop(ws);
     }
 
     #[gpui::test]
