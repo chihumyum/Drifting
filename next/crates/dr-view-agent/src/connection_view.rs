@@ -145,13 +145,12 @@ impl ConnectionView {
             if matches!(event, FieldEvent::Submitted(_)) {
                 view.connect(cx);
             }
-            if matches!(event, FieldEvent::Cancelled | FieldEvent::Blurred) && !view.pending_connect
-            {
+            // Not when the field loses the keyboard: the press on 「连接」 takes
+            // it, before the click is one.
+            if matches!(event, FieldEvent::Cancelled) && !view.pending_connect {
                 view.open = None;
                 view.field.update(cx, |field, cx| field.set_text("", cx));
-                if matches!(event, FieldEvent::Cancelled) {
-                    window.blur(cx);
-                }
+                window.blur(cx);
                 cx.notify();
             }
         });

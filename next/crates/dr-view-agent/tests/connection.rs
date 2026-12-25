@@ -819,3 +819,109 @@ fn companion_connect_a_model_rows_have_compact_spacing(cx: &mut TestAppContext) 
         );
     }
 }
+
+/// The workspace around the view, which takes the keyboard when what is
+/// pressed does not.
+struct Around {
+    focus: gpui::FocusHandle,
+    view: Entity<ConnectionView>,
+}
+
+impl gpui::Render for Around {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        _: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        use gpui::{InteractiveElement as _, ParentElement as _, Styled as _};
+        gpui::div()
+            .size_full()
+            .track_focus(&self.focus)
+            .child(self.view.clone())
+    }
+}
+
+/// A press of the mouse is two events with frames in between. The press takes
+/// the keyboard out of the key's field, and the form has to be there still
+/// when the button is let go.
+#[gpui::test]
+fn the_buttons_of_the_key_form_answer_the_mouse(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    cx.update(|cx| {
+        let _ = dr_ui::init(cx);
+        dr_shell::init(
+            dr_shell::ShellInfo {
+                app_name: "Drifting Next",
+                bundle_id: "cc.drifting.next.dev",
+                version: "test",
+                url_scheme: "drifting-next-dev",
+                forced_appearance: None,
+            },
+            dr_shell::Services::default(),
+            SettingsFile::in_memory(),
+            cx,
+        );
+    });
+    for settings in [false, true] {
+        let store = Arc::new(SecretStore::in_memory());
+        let mut server = Service::new(200, complete("OK"));
+        let service = ConnectionService::new(server.driver(Credentials::new(store.clone())))
+            .with_catalog_endpoint(Provider::Deepseek, "http://127.0.0.1:1/models".into());
+        let connections = cx.new(|cx| Connections::with_service(service, cx));
+        settle(cx, &connections, |connections| {
+            connections.readiness(Provider::Deepseek) == Readiness::Missing
+        });
+        let shared = connections.clone();
+        let (_view, vcx) = cx.add_window_view(move |window, cx| Around {
+            focus: cx.focus_handle(),
+            view: cx.new(|cx| {
+                if settings {
+                    ConnectionView::for_settings(shared, Provider::Deepseek, window, cx)
+                } else {
+                    ConnectionView::new_companion(shared, window, cx)
+                }
+            }),
+        });
+        let draw = |vcx: &mut gpui::VisualTestContext| {
+            vcx.run_until_parked();
+            vcx.update(|window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            });
+        };
+        let press = |vcx: &mut gpui::VisualTestContext, at: &'static str| {
+            let bounds = vcx
+                .debug_bounds(at)
+                .unwrap_or_else(|| panic!("{at} is not on screen (settings: {settings})"));
+            // The row's own cell is at its top; the form opens under it.
+            let at = gpui::point(bounds.center().x, bounds.top() + gpui::px(12.0));
+            vcx.simulate_mouse_down(at, gpui::MouseButton::Left, gpui::Modifiers::none());
+            draw(vcx);
+            vcx.simulate_mouse_up(at, gpui::MouseButton::Left, gpui::Modifiers::none());
+            draw(vcx);
+        };
+        vcx.update(|window, _| window.activate_window());
+        draw(vcx);
+        press(vcx, "connection-row-deepseek");
+        vcx.simulate_input("synthetic-typed");
+        draw(vcx);
+        press(vcx, "key-cancel-deepseek");
+        assert!(
+            vcx.debug_bounds("key-connect-deepseek").is_none(),
+            "「取消」 closes the form"
+        );
+        press(vcx, "connection-row-deepseek");
+        vcx.simulate_input("synthetic-typed");
+        draw(vcx);
+        press(vcx, "key-connect-deepseek");
+        settle(vcx, &connections, |connections| {
+            connections.operation.is_none()
+                && connections.readiness(Provider::Deepseek) == Readiness::Ready
+        });
+        server.join();
+        assert_eq!(
+            store.get("byok.deepseek").unwrap().as_deref(),
+            Some("synthetic-typed")
+        );
+    }
+}

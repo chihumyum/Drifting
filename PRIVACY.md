@@ -156,10 +156,10 @@ version history.
   HTTP URLs. The Agent sends them the arguments of tools you allow, which can
   include project content.
 - **External agent access** lets Codex, Claude Code, Antigravity or another MCP
-  client read, and if you allow it change, the open project through a private
-  local socket. What such a client reads goes to its own model provider under
-  its own terms. You choose the permission per client and can revoke it in
-  Settings. See [local MCP access](docs/agent-runtime/local-mcp.md).
+  client that you connect in Settings read and change the open project through
+  a private local socket. What such a client reads goes to its own model
+  provider under its own terms. You can revoke each connection in Settings. See
+  [local MCP access](docs/agent-runtime/local-mcp.md).
 
 ## Update checks
 
