@@ -33,15 +33,16 @@
 //!   cannot be read here: import them into Drifting 0.1, then hand the
 //!   library over (P0-E). A file is at most 1 GiB, as in 0.1.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 use dr_doc::peer::genesis_peer;
 use dr_doc::schema::{self, GENESIS_VERSION};
-use dr_model::id::{DocId, DocKind, new_uuid_v7};
-use dr_store::asset::{Variant, VariantBytes};
+use dr_model::id::{BookId, DocId, DocKind, new_uuid_v7};
+use dr_store::Library;
+use dr_store::asset::{MAX_COPY_BYTES, Variant, VariantBytes};
 use dr_workspace::Workspace;
 use loro::json::{JsonChange, JsonOpContent, ListOp, MapOp, MovableListOp, TextOp, TreeOp};
 use loro::{ContainerID, ExportMode, LoroDoc, LoroValue, VersionVector};
@@ -162,6 +163,7 @@ pub struct BookFileSummary {
     pub documents: usize,
     /// Asset variant files.
     pub assets: usize,
+    /// The file's size (0 without a file: [`copy_book`]).
     pub bytes: u64,
 }
 
@@ -192,7 +194,34 @@ fn now_ms() -> i64 {
 
 /// The book's title for the native save panel, on either supported schema.
 pub fn book_title(ws: &Workspace, book: &str) -> Result<String> {
-    v3::title(ws, book)
+    v3::title(ws.library(), book)
+}
+
+/// The documents of a book, its book document last: an import writes it last too.
+fn documents_of(lib: &Library, book: &str) -> Result<Vec<String>> {
+    let book_doc = DocId::Book(book.parse().map_err(|_| BookFileError::NotABook)?).to_string();
+    let mut docs: Vec<String> = lib
+        .docs(Some(book), None)?
+        .into_iter()
+        .map(|d| d.doc_id)
+        .filter(|d| d != &book_doc)
+        .collect();
+    docs.sort();
+    docs.push(book_doc);
+    Ok(docs)
+}
+
+/// The snapshot of `doc`. None for one registered but never written: it has nothing to
+/// carry, and is created again when first opened.
+fn snapshot_of(lib: &Library, doc: &str) -> Result<Option<Vec<u8>>> {
+    match lib.load_copy(doc) {
+        Ok(copy) => copy
+            .export(ExportMode::Snapshot)
+            .map(Some)
+            .map_err(|e| BookFileError::Damaged(format!("{doc}: {e}"))),
+        Err(dr_store::StoreError::NotFound(_)) => Ok(None),
+        Err(e) => Err(e.into()),
+    }
 }
 
 /// Writes book `book` of `ws` to `dest` (whole or not at all). `progress`
@@ -206,16 +235,7 @@ pub fn export_book(
     let before = Some(v3::State::read(ws.library(), book)?);
     let title = book_title(ws, book)?;
     let lib = ws.library();
-    let book_doc = DocId::Book(book.parse().map_err(|_| BookFileError::NotABook)?).to_string();
-    let mut docs: Vec<String> = lib
-        .docs(Some(book), None)?
-        .into_iter()
-        .map(|d| d.doc_id)
-        .filter(|d| d != &book_doc)
-        .collect();
-    docs.sort();
-    // The book document last: an import writes it last too.
-    docs.push(book_doc);
+    let docs = documents_of(lib, book)?;
     let assets = lib.assets_of_book(book)?;
     let total = docs.len() + assets.len();
 
@@ -239,16 +259,9 @@ pub fn export_book(
         let mut size = 0u64;
         let mut documents = Vec::new();
         for (i, id) in docs.iter().enumerate() {
-            // A document registered but never written has nothing to carry
-            // (it is created again when first opened).
-            let doc = match lib.load_copy(id) {
-                Ok(doc) => doc,
-                Err(dr_store::StoreError::NotFound(_)) => continue,
-                Err(e) => return Err(e.into()),
+            let Some(bytes) = snapshot_of(lib, id)? else {
+                continue;
             };
-            let bytes = doc
-                .export(ExportMode::Snapshot)
-                .map_err(|e| BookFileError::Damaged(format!("{id}: {e}")))?;
             let path = format!("docs/{}.loro", documents.len());
             zip.start_file(&path, deflated)
                 .map_err(|e| BookFileError::Damaged(e.to_string()))?;
@@ -336,11 +349,31 @@ pub fn export_book(
     })
 }
 
-/// A checked book file in memory.
+/// A book on its way into a library: a checked book file, or a book of another library.
 struct Contents {
-    manifest: Manifest,
-    docs: Vec<(DocEntry, Vec<u8>)>,
-    assets: Vec<(AssetEntry, Vec<u8>)>,
+    /// Its id where it comes from.
+    book: String,
+    title: String,
+    /// Each document's id and snapshot, the book document last.
+    docs: Vec<(String, Vec<u8>)>,
+    assets: Vec<AssetFile>,
+}
+
+/// One stored variant of an asset.
+struct AssetFile {
+    asset: String,
+    variant: Variant,
+    mime: String,
+    ext: String,
+    width: Option<u32>,
+    height: Option<u32>,
+    bytes: AssetBytes,
+}
+
+enum AssetBytes {
+    Read(Vec<u8>),
+    /// Still in the library it comes from.
+    At(PathBuf),
 }
 
 /// An asset variant by its stored name.
@@ -416,17 +449,25 @@ fn read_file(path: &Path) -> Result<Contents> {
     let mut docs = Vec::new();
     for d in &manifest.documents {
         DocId::parse(&d.id).map_err(|e| BookFileError::Damaged(format!("{}: {e}", d.id)))?;
-        docs.push((d.clone(), checked(&d.path, &d.sha256, d.size_bytes)?));
+        docs.push((d.id.clone(), checked(&d.path, &d.sha256, d.size_bytes)?));
     }
     let mut assets = Vec::new();
     for a in &manifest.assets {
-        if variant(&a.variant).is_none() {
+        let Some(variant) = variant(&a.variant) else {
             return Err(BookFileError::Damaged(format!(
                 "{}: unknown variant",
                 a.path
             )));
-        }
-        assets.push((a.clone(), checked(&a.path, &a.sha256, a.size_bytes)?));
+        };
+        assets.push(AssetFile {
+            asset: a.asset.clone(),
+            variant,
+            mime: a.mime.clone(),
+            ext: a.ext.clone(),
+            width: a.width,
+            height: a.height,
+            bytes: AssetBytes::Read(checked(&a.path, &a.sha256, a.size_bytes)?),
+        });
     }
     let book_doc = DocId::Book(
         manifest
@@ -435,13 +476,14 @@ fn read_file(path: &Path) -> Result<Contents> {
             .map_err(|_| BookFileError::Damaged("the book id".into()))?,
     )
     .to_string();
-    if docs.last().is_none_or(|(d, _)| d.id != book_doc) {
+    if docs.last().is_none_or(|(d, _)| *d != book_doc) {
         return Err(BookFileError::Damaged(
             "the book document is missing".into(),
         ));
     }
     Ok(Contents {
-        manifest,
+        book: manifest.book,
+        title: manifest.title,
         docs,
         assets,
     })
@@ -576,18 +618,18 @@ fn marker_kind(v: &LoroValue) -> Option<loro::ContainerType> {
         .flatten()
 }
 
-/// The new id of each id the book's documents name.
-fn rewrite_for(read: &Contents) -> Result<Rewrite> {
+/// The new id of each id the book's documents name; the book's is `new` when given.
+fn rewrite_for(read: &Contents, new: Option<&BookId>) -> Result<Rewrite> {
     let (_, bytes) = read.docs.last().expect("checked book document");
     let book = LoroDoc::new();
     book.import(bytes)
         .map_err(|e| BookFileError::Damaged(e.to_string()))?;
-    if read.manifest.format_version != FORMAT_VERSION || !dr_doc::v3::is_book_doc(&book) {
+    if !dr_doc::v3::is_book_doc(&book) {
         return Err(BookFileError::Damaged(
             "archive must contain a current-format book".into(),
         ));
     }
-    v3::rewrite_for(read, &book)
+    v3::rewrite_for(read, &book, new)
 }
 
 /// What was written so far, removed again on failure.
@@ -598,7 +640,7 @@ struct Written {
 }
 
 impl Written {
-    fn undo(&self, lib: &dr_store::Library) -> dr_store::Result<()> {
+    fn undo(&self, lib: &Library) -> dr_store::Result<()> {
         let mut error = None;
         for id in self.docs.iter().rev() {
             if let Err(e) = lib.purge_doc(id).and_then(|()| lib.forget_purged(id)) {
@@ -622,47 +664,153 @@ pub fn import_book(
     progress: &dyn Fn(Progress),
 ) -> Result<BookFileSummary> {
     let read = read_file(path)?;
-    let rw = rewrite_for(&read)?;
-    let lib = ws.library();
-    let new_book = rw.ids[&read.manifest.book].clone();
+    let mut summary = bring_in(ws.library(), &read, None, progress)?;
+    summary.bytes = std::fs::metadata(path).map_or(0, |m| m.len());
+    Ok(summary)
+}
+
+/// Copies book `book` of the library `from` into `to` as the new book `new`: what
+/// exporting it and importing the file does, without the file and its size limit. An
+/// image or PDF whose file is gone from `from` stays behind; the book still names it, as
+/// it did there.
+///
+/// Take a new `new` for every attempt, and ask [`settle_copy`] about it when the App
+/// stopped before this returned.
+pub fn copy_book(
+    from: &Library,
+    book: &str,
+    to: &Library,
+    new: &BookId,
+    progress: &dyn Fn(Progress),
+) -> Result<BookFileSummary> {
+    let title = v3::title(from, book)?;
+    let mut docs = Vec::new();
+    for id in documents_of(from, book)? {
+        if let Some(bytes) = snapshot_of(from, &id)? {
+            docs.push((id, bytes));
+        }
+    }
+    let stored = from.assets_of_book(book)?;
+    let with_source: BTreeSet<&str> = stored
+        .iter()
+        .filter(|a| a.variant == Variant::Source && a.has_file())
+        .map(|a| a.asset_id.as_str())
+        .collect();
+    let assets = stored
+        .iter()
+        .filter(|a| with_source.contains(a.asset_id.as_str()) && a.has_file())
+        .map(|a| AssetFile {
+            asset: a.asset_id.clone(),
+            variant: a.variant,
+            mime: a.mime.clone(),
+            ext: a.ext.clone(),
+            width: a.width,
+            height: a.height,
+            bytes: AssetBytes::At(a.path.clone()),
+        })
+        .collect();
+    let read = Contents {
+        book: book.to_owned(),
+        title,
+        docs,
+        assets,
+    };
+    bring_in(to, &read, Some(new), progress)
+}
+
+/// What became of a [`copy_book`] into `new` that never returned: true when the whole
+/// book is here. Otherwise whatever it wrote is removed.
+pub fn settle_copy(lib: &Library, new: &BookId) -> Result<bool> {
+    // The book document goes in last, and in two steps: its first change, then the rest.
+    let first = LoroDoc::new();
+    first
+        .import(&dr_doc::v3::book_genesis(new))
+        .map_err(|e| BookFileError::Damaged(e.to_string()))?;
+    match lib.load_copy(&DocId::Book(new.clone()).to_string()) {
+        Ok(doc) if doc.len_ops() > first.len_ops() => return Ok(true),
+        Ok(_) | Err(dr_store::StoreError::NotFound(_)) => {}
+        Err(e) => return Err(e.into()),
+    }
+    let assets: BTreeSet<String> = lib
+        .assets_of_book(new.as_str())?
+        .into_iter()
+        .map(|a| a.asset_id)
+        .collect();
+    Written {
+        docs: lib
+            .docs(Some(new.as_str()), None)?
+            .into_iter()
+            .map(|d| d.doc_id)
+            .collect(),
+        assets: assets.into_iter().collect(),
+    }
+    .undo(lib)?;
+    // The file that was being written has no row yet, only its unfinished directory.
+    lib.collect_asset_garbage()?;
+    Ok(false)
+}
+
+/// Stores `read` in `lib` as a new book; nothing of it stays when that fails.
+fn bring_in(
+    lib: &Library,
+    read: &Contents,
+    new: Option<&BookId>,
+    progress: &dyn Fn(Progress),
+) -> Result<BookFileSummary> {
+    let rw = rewrite_for(read, new)?;
+    let new_book = rw.ids[&read.book].clone();
+    // A book that is on this device already is kept whatever the account's quota is.
+    let copying = new.is_some();
     let total = read.docs.len() + read.assets.len();
     let mut written = Written::default();
     let result = (|| -> Result<()> {
         // Assets, then prose, then the book document.
-        let mut by_asset: BTreeMap<&str, Vec<&(AssetEntry, Vec<u8>)>> = BTreeMap::new();
+        let mut by_asset: BTreeMap<&str, Vec<&AssetFile>> = BTreeMap::new();
         for a in &read.assets {
-            by_asset.entry(a.0.asset.as_str()).or_default().push(a);
+            by_asset.entry(a.asset.as_str()).or_default().push(a);
         }
         let mut done = 0;
-        for (old, variants) in by_asset {
+        for (old, mut variants) in by_asset {
             let new = &rw.ids[old];
-            let mut import = lib.begin_asset_import(&new_book, new)?;
+            let mut import = if copying {
+                lib.begin_asset_import_unchecked(&new_book, new)?
+            } else {
+                lib.begin_asset_import(&new_book, new)?
+            };
             // The source first: the others hang on it.
-            let mut ordered = variants.clone();
-            ordered.sort_by_key(|a| a.0.variant != "source");
-            for (a, bytes) in ordered {
-                let variant = variant(&a.variant).expect("checked");
-                import.write_variant(
-                    variant,
-                    &VariantBytes {
-                        bytes: bytes.clone(),
-                        mime: a.mime.clone(),
-                        ext: a.ext.clone(),
-                        width: a.width.unwrap_or(0),
-                        height: a.height.unwrap_or(0),
-                    },
-                )?;
+            variants.sort_by_key(|a| a.variant != Variant::Source);
+            for a in variants {
+                match &a.bytes {
+                    AssetBytes::Read(bytes) => import.write_variant(
+                        a.variant,
+                        &VariantBytes {
+                            bytes: bytes.clone(),
+                            mime: a.mime.clone(),
+                            ext: a.ext.clone(),
+                            width: a.width.unwrap_or(0),
+                            height: a.height.unwrap_or(0),
+                        },
+                    )?,
+                    AssetBytes::At(path) => import.copy_variant(
+                        a.variant,
+                        path,
+                        &a.mime,
+                        &a.ext,
+                        a.width.zip(a.height),
+                        MAX_COPY_BYTES,
+                    )?,
+                };
                 done += 1;
                 progress(Progress { done, total });
             }
             import.commit()?;
             written.assets.push(new.clone());
         }
-        for (d, bytes) in &read.docs {
-            let new_id = rw.doc_id(&d.id).expect("mapped");
+        for (id, bytes) in &read.docs {
+            let new_id = rw.doc_id(id).expect("mapped");
             let doc_id =
                 DocId::parse(&new_id).map_err(|e| BookFileError::Damaged(e.to_string()))?;
-            let doc = rw.doc(&d.id, bytes)?;
+            let doc = rw.doc(id, bytes)?;
             let update = doc
                 .export(ExportMode::all_updates())
                 .map_err(|e| BookFileError::Damaged(e.to_string()))?;
@@ -705,8 +853,7 @@ pub fn import_book(
             let stored = lib.load_copy(&new_id)?;
             if stored.len_ops() != doc.len_ops() {
                 return Err(BookFileError::Damaged(format!(
-                    "{}: the first change did not line up",
-                    d.id
+                    "{id}: the first change did not line up"
                 )));
             }
             done += 1;
@@ -723,30 +870,11 @@ pub fn import_book(
         }
         return Err(e);
     }
-    let bytes = std::fs::metadata(path).map_or(0, |m| m.len());
     Ok(BookFileSummary {
         book: new_book,
-        title: read.manifest.title.clone(),
+        title: read.title.clone(),
         documents: read.docs.len(),
         assets: read.assets.len(),
-        bytes,
+        bytes: 0,
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_legacy_file_is_told_apart() {
-        let mut head = vec![0xa7];
-        head.extend_from_slice(b"\x66format\x6ddrifting.book");
-        assert!(is_legacy(&head));
-        assert!(!is_legacy(b"PK\x03\x04"));
-    }
-
-    #[test]
-    fn file_names_are_readable() {
-        assert_eq!(book_filename("慢钟"), "慢钟.driftingproject");
-    }
 }

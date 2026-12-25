@@ -1,5 +1,7 @@
 # M41 导出
 
+**2026-12-25，注销账号。** `book_file::copy_book(from, to, …)` 把一本书从一个书库直接搬到另一个，走的就是书文件导入那一套改写（`bring_in`），没有中间文件，也就没有书文件的大小上限；素材直接从那边的文件夹读。书目那篇文档最后写，所以 `settle_copy` 能在下次启动时说清停在半路的那一本是搬齐了还是要清掉重来。用在账号书库变成本机书库的时候，见 [M35 注销账号](m35-account.md#注销账号2026-12-25)。测试：`dr-export/tests/copy_book.rs`。
+
 **2026-11-17，RD。** 书文件仍为格式 5，读入时核对书目 `meta.relation_rows`。导入为新项目时，关系行的 `members` 键及描述、批注的条目链接随新 id 重写。成稿随条目模块输出，旧「关联」段已移除。项目模板只带关系定义。参见 [书文件测试](../../../next/crates/dr-export/tests/book_file_v3.rs)及 [项目模板格式](../project-template-format.md#6-自定义关系类型relation_types)。
 
 > 2026-11-15 夜里（内核 v5 DW）：成书没有起点，导出的成书序列一律从根读（`book_sequence()` 接口不变）；不再拿到章节序号，章节标题的编号归任务书 T3b。书文件的重写器不再改写 `project.book.root`，旧书文件里带着的照样读进来、不管它。回归见 `dr-export/tests/v3.rs` 的 `export_reads_the_book_from_the_root_and_is_empty_when_the_book_is_off`。
