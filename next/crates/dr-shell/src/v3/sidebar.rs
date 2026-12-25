@@ -2254,12 +2254,18 @@ impl Render for Sidebar {
         } else {
             Theme::of(window, cx).density.column()
         };
+        // On a phone the islands' canvas goes to the screen's edges.
+        let to_the_edges = Theme::of(window, cx).touch()
+            && self
+                .selected
+                .as_deref()
+                .is_some_and(|tab| self.shows_canvas(tab, FillLayout::Island));
         content
             .child(
                 div()
                     .flex_1()
                     .min_h_0()
-                    .px(px(room.tree_pad_x))
+                    .when(!to_the_edges, |el| el.px(px(room.tree_pad_x)))
                     .py(px(room.tree_pad_y))
                     // A press round the tree that nothing in it took: the
                     // tree's blank space too, the keyboard landing in it.

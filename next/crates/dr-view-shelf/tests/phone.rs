@@ -245,6 +245,64 @@ fn a_held_cover_opens_its_card_and_lifting_leaves_it_open(cx: &mut TestAppContex
     assert!(view.read_with(cx, |ws, _| ws.shelf_open));
 }
 
+/// GPUI's coasting goes by time alone and takes the next touch for the finger
+/// that stops it: a flick to the shelf's end went on for seconds after the
+/// shelf had stood still, and a tap there did nothing.
+#[gpui::test]
+fn a_tap_after_a_flick_to_the_end_is_a_tap(cx: &mut TestAppContext) {
+    let (_dir, lib, _) = library();
+    for n in 1..=9 {
+        call(
+            &lib,
+            "project.create",
+            json!({ "name": format!("短篇{n}") }),
+        );
+    }
+    let (view, shelf, cx) = open(cx, lib);
+    until(&shelf, cx, "ten projects and the sample", |d| {
+        d.books.len() == 11
+    });
+    pump(cx);
+    let last = shelf.read_with(cx, |s, _| {
+        s.data.as_deref().unwrap().books.last().unwrap().id.clone()
+    });
+    let push = |cx: &mut VisualTestContext| {
+        touch(cx, TouchPhase::Started, point(px(196.0), px(700.0)));
+        for step in 1..=8 {
+            std::thread::sleep(Duration::from_millis(4));
+            let y = 700.0 - 30.0 * step as f32;
+            touch(cx, TouchPhase::Moved, point(px(196.0), px(y)));
+        }
+        touch(cx, TouchPhase::Ended, point(px(196.0), px(460.0)));
+    };
+    // Far less than the seconds the coasting has left.
+    let frames = |cx: &mut VisualTestContext| {
+        for _ in 0..40 {
+            std::thread::sleep(Duration::from_millis(8));
+            cx.update(|window, cx| {
+                window.simulate_next_frame(cx);
+            });
+            pump(cx);
+        }
+    };
+    let start = bounds(cx, &cover(&last)).top();
+    push(cx);
+    frames(cx);
+    let coasted = start - bounds(cx, &cover(&last)).top();
+    assert!(coasted > px(300.0), "it goes on by itself: {coasted:?}");
+    // The end is reached with most of the speed left.
+    push(cx);
+    push(cx);
+    push(cx);
+    frames(cx);
+    let at = bounds(cx, &cover(&last));
+    assert!(at.top() < start && at.bottom() < px(H), "the shelf's end");
+    tap(cx, &cover(&last));
+    wait(cx, "the last project", |cx| {
+        view.read_with(cx, |ws, _| !ws.shelf_open && ws.book_id == last)
+    });
+}
+
 /// The writing map comes with the first words written.
 #[gpui::test]
 fn the_writing_map_comes_with_the_first_words(cx: &mut TestAppContext) {

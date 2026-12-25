@@ -19,7 +19,8 @@
 
 mod moving;
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -304,6 +305,74 @@ pub fn stop_coasting(window: &mut Window, cx: &mut App) {
     });
 }
 
+/// What coasts is at rest when it stayed where it is through this many steps
+/// in a row, and they would have taken it this far: a slow end moves less
+/// than a pixel at a time.
+const RESTS_AFTER: (u8, Pixels) = (3, px(2.0));
+
+/// A pan let go at speed, as [`settles`] watches it.
+#[derive(Clone, Default)]
+struct Coasting(Rc<RefCell<Coast>>);
+
+impl Global for Coasting {}
+
+#[derive(Default)]
+struct Coast {
+    /// The finger is off: what moves now moves by itself.
+    on: bool,
+    /// Where each thing that [`settles`] stood at the last step.
+    stood: HashMap<SharedString, Pixels>,
+    /// Whether the last step moved any of them; none may have heard it.
+    moved: Option<bool>,
+    /// How far the last step was to go.
+    step: Pixels,
+    /// The steps that moved nothing, and how far they were to go.
+    still: (u8, Pixels),
+}
+
+/// Laid first in what a page scrolls. GPUI's coasting goes by time alone: a
+/// flick to a list's end goes on for seconds after the list has stood still,
+/// and the next touch only stops it, so that a tap there does nothing. Once
+/// the page has stood through a few steps the coasting ends ([`lifts`]).
+pub fn settles(name: impl Into<SharedString>) -> impl IntoElement {
+    let name = name.into();
+    canvas(
+        |bounds, window, cx| {
+            let seen = window.content_mask().bounds;
+            is_phone(cx).then(|| {
+                let under = window.insert_hitbox(seen, HitboxBehavior::Normal);
+                (bounds.top(), under)
+            })
+        },
+        move |_, laid, window, cx| {
+            let Some((top, hitbox)) = laid else {
+                return;
+            };
+            let coast = cx.default_global::<Coasting>().0.clone();
+            // Bubbling: a step that something inside took is not the page's.
+            window.on_mouse_event(move |e: &ScrollEvent, phase, window, _| {
+                let d = pan_delta(e);
+                if phase != DispatchPhase::Bubble
+                    || e.touch_phase != TouchPhase::Moved
+                    || d.y.abs() < d.x.abs()
+                    || !hitbox.should_handle_scroll(window)
+                {
+                    return;
+                }
+                let mut coast = coast.borrow_mut();
+                if coast.on {
+                    let moved = coast.stood.insert(name.clone(), top) != Some(top);
+                    coast.moved = Some(moved || coast.moved == Some(true));
+                }
+            });
+        },
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_0()
+}
+
 /// Where a touch came down, and how far it has moved since.
 type Down = (gpui::Point<Pixels>, Pixels);
 
@@ -375,10 +444,34 @@ pub fn lifts() -> impl IntoElement {
             }
             let caught = cx.default_global::<Caught>().0.clone();
             let sideways = cx.default_global::<Sideways>().0.clone();
+            let coast = cx.default_global::<Coasting>().0.clone();
             window.on_mouse_event(move |e: &ScrollEvent, phase, window, cx| {
                 if phase != DispatchPhase::Capture {
                     return;
                 }
+                let mut coasts = coast.borrow_mut();
+                match e.touch_phase {
+                    TouchPhase::Moved if coasts.on => {
+                        let (steps, far) = coasts.still;
+                        coasts.still = match coasts.moved.take() {
+                            Some(false) => (steps.saturating_add(1), far + coasts.step),
+                            _ => (0, px(0.0)),
+                        };
+                        coasts.step = pan_delta(e).y.abs();
+                        if coasts.still.0 >= RESTS_AFTER.0 && coasts.still.1 >= RESTS_AFTER.1 {
+                            *coasts = Coast::default();
+                            stop_coasting(window, cx);
+                        }
+                    }
+                    TouchPhase::Moved => {}
+                    phase => {
+                        *coasts = Coast {
+                            on: phase == TouchPhase::Ended,
+                            ..Coast::default()
+                        }
+                    }
+                }
+                drop(coasts);
                 // Nothing said of the last pan is taken for this one's.
                 if e.touch_phase == TouchPhase::Started {
                     sideways.set(false);
@@ -914,6 +1007,7 @@ fn sheet_at(
                     .relative()
                     .max_h(px(most))
                     .overflow_y_scroll()
+                    .child(settles("sheet"))
                     .child(content),
             ),
     );

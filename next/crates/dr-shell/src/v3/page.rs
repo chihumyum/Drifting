@@ -1555,6 +1555,7 @@ impl Render for EntryPage {
                         paper::aside(
                             div()
                                 .debug_selector(|| "v3-entry-head".into())
+                                .child(dr_ui::touch::settles("v3-entry-page"))
                                 .flex()
                                 .flex_row()
                                 .items_start()

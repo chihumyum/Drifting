@@ -301,6 +301,7 @@ impl Home {
             .size_full()
             .bg(p.page.solid())
             .track_scroll(&self.scroll)
+            .child(dr_ui::touch::settles("project-home-v3"))
             .child(glass::surface(Ground::flat(p.page), column))
             .children(card)
             .into_any_element()

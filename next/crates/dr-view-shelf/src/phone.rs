@@ -153,6 +153,7 @@ pub(crate) fn desk(shelf: &mut Shelf, window: &mut Window, cx: &mut Context<Shel
                 .px(px(SIDE))
                 .pt(px(6.0))
                 .pb(px(foot_room(cx)))
+                .child(touch::settles("shelf-phone"))
                 .children(restore)
                 .when(preparing && empty, |el| {
                     el.child(
@@ -1502,6 +1503,7 @@ pub(crate) fn body(id: &'static str, cx: &App) -> gpui::Stateful<Div> {
         .px(px(SIDE))
         .pt(px(6.0))
         .pb(px(touch::edge(cx) + 10.0))
+        .child(touch::settles(id))
 }
 
 /// The words over a group of a page.

@@ -2009,6 +2009,7 @@ impl Render for View {
             .flex()
             .flex_col()
             .gap(px(r.section_gap))
+            .child(dr_ui::touch::settles(self.id.clone()))
             .children(sections)
             .into_any_element()
     }
