@@ -225,8 +225,7 @@ pub fn card(
     let mut slip = paper::slip_box(id, p)
         .px(px(CARD_PAD))
         .py(px(2.0))
-        .flex()
-        .flex_col();
+        .gap(px(0.0));
     for (index, line) in lines.into_iter().enumerate() {
         if index > 0 {
             slip = slip.child(div().h(px(surface::HAIRLINE)).bg(p.hairline()));

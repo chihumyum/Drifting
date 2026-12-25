@@ -379,6 +379,17 @@ impl TextField {
         cx.notify();
     }
 
+    /// Puts the caret at `offset` of the committed text; a field too narrow
+    /// for its text shows the part the caret is in.
+    pub fn move_caret(&mut self, offset: usize, cx: &mut Context<Self>) {
+        if self.composer.is_composing() {
+            return;
+        }
+        self.composer
+            .move_to(offset.min(self.composer.text().len()));
+        cx.notify();
+    }
+
     /// The composer, for tests.
     pub fn composer(&self) -> &LineComposer {
         &self.composer

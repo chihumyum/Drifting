@@ -533,14 +533,18 @@ fn a_pages_words_wait_in_an_empty_composer_and_are_taken_back(cx: &mut TestAppCo
             })
             .unwrap();
     };
-    offer(Some("「伏笔追踪」 "), cx);
-    let panel = cx
-        .update(|_, cx| {
+    let own = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
             dr_view_agent::panels(cx)
                 .into_iter()
                 .find(|p| p.entity_id() != views.panel.entity_id())
         })
-        .expect("the window's own 「Agent」");
+    };
+    // The panel is made for them, and takes its book up after they are in.
+    assert!(own(cx).is_none());
+    offer(Some("「伏笔追踪」 "), cx);
+    let panel = own(cx).expect("the window's own 「Agent」");
+    cx.run_until_parked();
     let text =
         |cx: &mut VisualTestContext| panel.read_with(cx, |p, cx| p.composer().read(cx).text());
     assert_eq!(text(cx), "「伏笔追踪」 ");

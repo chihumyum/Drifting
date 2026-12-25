@@ -514,6 +514,8 @@ impl AgentPanel {
         };
         // So is the turn one not begun yet is asked about.
         let side_at = self.side_at.take().filter(|_| self.book.is_none());
+        // And what a page put in the composer of a panel made for it.
+        self.offered = self.offered.take().filter(|_| self.book.is_none());
         self.close_memory(cx);
         self.continuity = Default::default();
         self.forget_pages();
@@ -531,7 +533,9 @@ impl AgentPanel {
         self.aside.leave();
         self.drop_tabs(true, cx);
         self.starters = None;
-        self.linked.update(cx, |field, cx| field.set_text("", cx));
+        let words = self.offered.clone().unwrap_or_default();
+        self.linked
+            .update(cx, |field, cx| field.set_text(words, cx));
         self.clear_attached();
         self.thumbs.clear();
         self.reset_old(cx);

@@ -31,8 +31,6 @@ use std::rc::Rc;
 
 use crate::state::{Bench, Content};
 
-/// The preview while the module fills a page.
-const FULL_MIN: f32 = 300.0;
 /// The most of the window's room the preview takes: the conversation has the
 /// rest, over the keyboard too.
 const PREVIEW_PART: f32 = 0.5;
@@ -186,9 +184,6 @@ impl Render for PhoneBench {
             .max_h(px(room * PREVIEW_PART))
             .px(px(PAGE_PAD))
             .pb(px(PAGE_PAD))
-            .when(size == LookSize::Full, |el| {
-                el.min_h(px(FULL_MIN.min(room * PREVIEW_PART)))
-            })
             .child(crate::page::preview(&self.bench, false, window, cx));
 
         let agent = ws

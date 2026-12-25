@@ -634,10 +634,17 @@ impl TemplateEditor {
                 );
                 Input::Area(field, sub)
             } else {
+                let from_start = self.on_phone(cx);
                 let field = cx.new(|cx| {
-                    TextField::new(id, window, cx)
+                    let mut line = TextField::new(id, window, cx)
                         .bare()
-                        .with_text(value.clone())
+                        .with_text(value.clone());
+                    // A phone's line is shorter than most of these: it is
+                    // read from its beginning.
+                    if from_start {
+                        line.move_caret(0, cx);
+                    }
+                    line
                 });
                 let sub = cx.subscribe_in(
                     &field,
