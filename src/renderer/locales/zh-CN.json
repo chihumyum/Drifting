@@ -121,7 +121,7 @@
   },
   "preAlphaGuide": {
     "title": "欢迎使用 Drifting Alpha",
-    "crashReports": "应用会自动发送不含正文的故障报告，方便排查问题；可以在 设置 → 隐私 中关闭。"
+    "crashReports": "应用会自动发送不含正文的故障报告，方便排查问题；可以在 设定 → 隐私 中关闭。"
   },
   "firstRun": {
     "email": "用邮箱继续",

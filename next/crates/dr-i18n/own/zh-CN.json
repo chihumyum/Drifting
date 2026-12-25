@@ -80,6 +80,9 @@
       "deviceUploading": "正在把这台设备上的改动传上去，还剩 {{count}} 条。"
     }
   },
+  "consentCard": {
+    "crashReports": "应用会自动发送不含正文的故障报告，方便排查问题；可以在 设置 → 本地数据 → 数据使用 中关闭。"
+  },
   "customModule": {
     "countOf": "{{count}} 个{{name}}"
   },

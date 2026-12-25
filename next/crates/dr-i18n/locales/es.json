@@ -367,6 +367,9 @@
     "words": "palabras",
     "wordsCount": "{{count}} palabras"
   },
+  "consentCard": {
+    "crashReports": "La aplicación envía informes de fallos sin texto del manuscrito para corregir problemas. Puedes desactivarlos en Ajustes → Datos locales → Uso de datos."
+  },
   "customModule": {
     "countOf": "{{name}}: {{count}}"
   },
@@ -1097,7 +1100,6 @@
     "copied": "Enlace de posición copiado"
   },
   "preAlphaGuide": {
-    "crashReports": "La aplicación envía informes de fallos sin texto del manuscrito para corregir problemas. Puedes desactivarlos en Ajustes → Privacidad.",
     "title": "Bienvenido a Drifting Alpha"
   },
   "projectAgent": {

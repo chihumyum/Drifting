@@ -363,6 +363,9 @@
     "words": "文字",
     "wordsCount": "{{count}}文字"
   },
+  "consentCard": {
+    "crashReports": "問題の修正に役立てるため、原稿を含まない障害レポートを送信します。「設定 → ローカルデータ → データの利用」で無効にできます。"
+  },
   "customModule": {
     "countOf": "{{name}} {{count}} 件"
   },
@@ -1082,7 +1085,6 @@
     "copied": "位置リンクをコピーしました"
   },
   "preAlphaGuide": {
-    "crashReports": "問題の修正に役立てるため、原稿を含まない障害レポートを送信します。「設定 → プライバシー」で無効にできます。",
     "title": "Drifting Alphaへようこそ"
   },
   "projectAgent": {

@@ -410,7 +410,6 @@ plotGrid.moveUp
 plotGrid.rename
 plotGrid.rowPlaceholder
 plotGrid.title
-preAlphaGuide.crashReports
 preAlphaGuide.title
 projectAgent.checkinFailed
 projectAgent.checkinRunning

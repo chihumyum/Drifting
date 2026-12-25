@@ -84,6 +84,9 @@
       "deviceUploading": "Uploading this device's changes: {{count}} left."
     }
   },
+  "consentCard": {
+    "crashReports": "The app sends fault reports without manuscript text so problems can be fixed; turn this off in Settings → Local data → Data use."
+  },
   "customModule": {
     "countOf": "{{name}}: {{count}}"
   },

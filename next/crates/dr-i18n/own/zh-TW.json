@@ -84,6 +84,9 @@
       "deviceUploading": "正在上傳此裝置的變更，剩 {{count}} 項。"
     }
   },
+  "consentCard": {
+    "crashReports": "應用程式會傳送不含書稿文字的故障報告，協助修正問題；可在「設定 → 本機資料 → 資料使用」關閉。"
+  },
   "customModule": {
     "countOf": "{{count}} 個{{name}}"
   },

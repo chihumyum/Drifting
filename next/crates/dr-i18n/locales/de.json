@@ -363,6 +363,9 @@
     "words": "Wörter",
     "wordsCount": "{{count}} Wörter"
   },
+  "consentCard": {
+    "crashReports": "Die App sendet Fehlerberichte ohne Manuskripttext, damit Probleme behoben werden können. Abschaltbar unter Einstellungen → Lokale Daten → Datennutzung."
+  },
   "customModule": {
     "countOf": "{{name}}: {{count}}"
   },
@@ -1090,7 +1093,6 @@
     "copied": "Positionslink kopiert"
   },
   "preAlphaGuide": {
-    "crashReports": "Die App sendet Fehlerberichte ohne Manuskripttext, damit Probleme behoben werden können. Abschaltbar unter Einstellungen → Datenschutz.",
     "title": "Willkommen bei Drifting Alpha"
   },
   "projectAgent": {

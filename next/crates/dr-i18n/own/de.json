@@ -84,6 +84,9 @@
       "deviceUploading": "Änderungen dieses Geräts werden hochgeladen: {{count}} übrig."
     }
   },
+  "consentCard": {
+    "crashReports": "Die App sendet Fehlerberichte ohne Manuskripttext, damit Probleme behoben werden können. Abschaltbar unter Einstellungen → Lokale Daten → Datennutzung."
+  },
   "customModule": {
     "countOf": "{{name}}: {{count}}"
   },

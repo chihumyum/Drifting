@@ -363,6 +363,9 @@
     "words": "words",
     "wordsCount": "{{count}} words"
   },
+  "consentCard": {
+    "crashReports": "The app sends fault reports without manuscript text so problems can be fixed; turn this off in Settings → Local data → Data use."
+  },
   "customModule": {
     "countOf": "{{name}}: {{count}}"
   },
@@ -1090,7 +1093,6 @@
     "copied": "Location link copied"
   },
   "preAlphaGuide": {
-    "crashReports": "The app sends fault reports without manuscript text so problems can be fixed; turn this off in Settings → Privacy.",
     "title": "Welcome to Drifting Alpha"
   },
   "projectAgent": {

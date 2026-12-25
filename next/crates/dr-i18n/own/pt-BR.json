@@ -88,6 +88,9 @@
       "deviceUploading": "Enviando alterações deste dispositivo: faltam {{count}}."
     }
   },
+  "consentCard": {
+    "crashReports": "O aplicativo envia relatórios de falha sem o texto do manuscrito para ajudar a corrigir problemas. Desative em Configurações → Dados locais → Uso de dados."
+  },
   "customModule": {
     "countOf": "{{name}}: {{count}}"
   },

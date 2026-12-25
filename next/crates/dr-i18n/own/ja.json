@@ -84,6 +84,9 @@
       "deviceUploading": "この端末の変更を送信中、残り{{count}}件。"
     }
   },
+  "consentCard": {
+    "crashReports": "問題の修正に役立てるため、原稿を含まない障害レポートを送信します。「設定 → ローカルデータ → データの利用」で無効にできます。"
+  },
   "customModule": {
     "countOf": "{{name}} {{count}} 件"
   },

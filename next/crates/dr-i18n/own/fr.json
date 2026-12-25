@@ -88,6 +88,9 @@
       "deviceUploading": "Envoi des modifications de cet appareil : {{count}} restantes."
     }
   },
+  "consentCard": {
+    "crashReports": "L’application envoie des rapports d’erreur sans texte du manuscrit pour corriger les problèmes. Désactivez-les dans Réglages → Données locales → Utilisation des données."
+  },
   "customModule": {
     "countOf": "{{name}} : {{count}}"
   },

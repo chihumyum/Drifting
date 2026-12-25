@@ -359,6 +359,9 @@
     "words": "字",
     "wordsCount": "{{count}} 字"
   },
+  "consentCard": {
+    "crashReports": "应用会自动发送不含正文的故障报告，方便排查问题；可以在 设置 → 本地数据 → 数据使用 中关闭。"
+  },
   "customModule": {
     "countOf": "{{count}} 个{{name}}"
   },
@@ -1077,7 +1080,6 @@
     "copied": "已复制位置链接"
   },
   "preAlphaGuide": {
-    "crashReports": "应用会自动发送不含正文的故障报告，方便排查问题；可以在 设置 → 隐私 中关闭。",
     "title": "欢迎使用 Drifting Alpha"
   },
   "projectAgent": {

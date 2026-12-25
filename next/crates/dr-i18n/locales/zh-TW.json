@@ -363,6 +363,9 @@
     "words": "字",
     "wordsCount": "{{count}} 字"
   },
+  "consentCard": {
+    "crashReports": "應用程式會傳送不含書稿文字的故障報告，協助修正問題；可在「設定 → 本機資料 → 資料使用」關閉。"
+  },
   "customModule": {
     "countOf": "{{count}} 個{{name}}"
   },
@@ -1082,7 +1085,6 @@
     "copied": "已複製位置連結"
   },
   "preAlphaGuide": {
-    "crashReports": "應用程式會傳送不含書稿文字的故障報告，協助修正問題；可在「設定 → 隱私」關閉。",
     "title": "歡迎使用 Drifting Alpha"
   },
   "projectAgent": {
