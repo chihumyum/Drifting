@@ -33,13 +33,28 @@ pub struct BookArt {
 /// Everything the shelf's pictures are drawn from.
 pub struct ShelfArt {
     pub books: HashMap<String, BookArt>,
+    /// The covers of the books in Recently Deleted (a phone's page of them).
+    pub trashed: HashMap<String, Rc<CoverRequest>>,
     pub year: Rc<WritingYear>,
 }
 
 /// What [`ShelfArt::load`] reads off the main thread (no `Rc` yet).
 pub struct Loaded {
     books: Vec<(String, CoverRequest, Option<String>)>,
+    trashed: Vec<(String, CoverRequest)>,
     year: WritingYear,
+}
+
+impl Loaded {
+    /// Reads the covers of `trashed` too (id and name). Off the main thread,
+    /// as [`ShelfArt::load`].
+    pub fn with_trashed(mut self, lib: &Library, trashed: &[(String, String)]) -> Loaded {
+        self.trashed = trashed
+            .iter()
+            .map(|(id, name)| (id.clone(), cover_request(lib, id, name)))
+            .collect();
+        self
+    }
 }
 
 impl ShelfArt {
@@ -52,6 +67,7 @@ impl ShelfArt {
                 .iter()
                 .map(|(id, name)| (id.clone(), cover_request(lib, id, name), genre(lib, id)))
                 .collect(),
+            trashed: Vec::new(),
             year: WritingYear::load(lib, &ids, today),
         }
     }
@@ -70,6 +86,11 @@ impl ShelfArt {
                         },
                     )
                 })
+                .collect(),
+            trashed: loaded
+                .trashed
+                .into_iter()
+                .map(|(id, cover)| (id, Rc::new(cover)))
                 .collect(),
             year: Rc::new(loaded.year),
         }

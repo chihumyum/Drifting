@@ -15,7 +15,8 @@ use std::rc::Rc;
 use dr_i18n::keys;
 use dr_model::{
     project_template::{
-        ProjectTemplateValue, TemplateEntry, TemplateEntryTemplate, TemplateTabMount,
+        ProjectTemplateValue, TemplateDisplayMode, TemplateEntry, TemplateEntryTemplate,
+        TemplateTabMount,
     },
     v3::FieldValue,
 };
@@ -27,11 +28,10 @@ use dr_shell::{
 use dr_ui::{
     Theme,
     components::{
-        Button, CardAction, CardBody, Dialog, HoverCard, color::parse_hex, paper, scroll_within,
-        scroll_y,
+        Button, CardAction, CardBody, Dialog, HoverCard, color::parse_hex, paper, scroll_y,
     },
     fonts::{Role, weight},
-    glass::{self, Kind as GlassKind, Mode, Spec, Tone},
+    glass::{self, Ground, Kind as GlassKind, Mode, Spec, Tone},
     sand::{self, Icon, KindMark},
     style::DrStyled,
     tokens::{Rgb, radius, surface},
@@ -57,6 +57,7 @@ use gpui::{
 };
 
 use crate::jobs::Jobs;
+use crate::phone;
 use crate::view::{ExportTemplate, Shelf, SubmitDialog};
 
 /// The 「新建项目」 dialog's key context: it holds the keyboard from wherever
@@ -398,15 +399,10 @@ impl NewProjectModal {
             .child(div().flex_1().min_w_0().truncate().child(builtin_name))
         };
 
-        let mut pane = scroll_within("shelf-new-left-pane", PICK_PANE_HEIGHT, cx)
+        let mut pane = scroll_y("shelf-new-left-pane")
             .debug_selector(|| "shelf-new-left-pane".into())
-            .map(|el| {
-                if dr_ui::touch::is_phone(cx) {
-                    el.w_full()
-                } else {
-                    el.w(px(PICK_PANE_WIDTH)).h(px(PICK_PANE_HEIGHT))
-                }
-            })
+            .w(px(PICK_PANE_WIDTH))
+            .h(px(PICK_PANE_HEIGHT))
             .flex_none()
             .p(px(6.0))
             .border(px(surface::HAIRLINE))
@@ -595,9 +591,10 @@ impl NewProjectModal {
         let desc = (!val.description.trim().is_empty()).then(|| val.description.clone());
 
         let tree_rows = build_preview_tree_rows(val, &theme);
-        let tree_box = scroll_within("shelf-new-preview-tree", STRUCTURE_MAX_HEIGHT, cx)
+        let tree_box = scroll_y("shelf-new-preview-tree")
             .debug_selector(|| "shelf-new-preview-tree".into())
             .w_full()
+            .max_h(px(STRUCTURE_MAX_HEIGHT))
             .px(px(10.0))
             .py(px(8.0))
             .border(px(surface::HAIRLINE))
@@ -673,10 +670,11 @@ impl NewProjectModal {
             t(cx, keys::project_templates::BOOK_OFF)
         };
 
-        scroll_within("shelf-new-right-pane", PICK_PANE_HEIGHT, cx)
+        scroll_y("shelf-new-right-pane")
             .debug_selector(|| "shelf-new-right-pane".into())
-            .when(!dr_ui::touch::is_phone(cx), |el| el.flex_1())
+            .flex_1()
             .min_w_0()
+            .max_h(px(PICK_PANE_HEIGHT))
             .pr(px(4.0))
             .flex()
             .flex_col()
@@ -760,8 +758,204 @@ impl Focusable for NewProjectModal {
     }
 }
 
+impl NewProjectModal {
+    /// A new project on a phone: the templates one under another, the picked
+    /// one's structure under them, and 「新建」 over the foot.
+    fn phone_page(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let theme = Theme::of(window, cx);
+        let p = theme.palette;
+        let entity = cx.entity();
+        let builtin = self.phone_pick(
+            TemplatePick::Builtin,
+            "shelf-new-pick-builtin".into(),
+            &self.builtin.name,
+            &self.builtin.description,
+            window,
+            cx,
+        );
+        let own: Vec<AnyElement> = if dr_shell::v3::custom_templates_enabled(cx) {
+            self.my_templates
+                .iter()
+                .map(|tpl| {
+                    self.phone_pick(
+                        TemplatePick::Library(tpl.id.clone()),
+                        format!("shelf-new-pick-{}", tpl.id),
+                        &tpl.name,
+                        &tpl.description,
+                        window,
+                        cx,
+                    )
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let structure = self.selected_value().map(|value| {
+            glass::surface(
+                Ground::flat(p.paper),
+                paper::slip_box("shelf-new-preview-tree", p)
+                    .debug_selector(|| "shelf-new-preview-tree".into())
+                    .gap_0()
+                    .px(px(14.0))
+                    .py(px(6.0))
+                    .children(structure_rows(value, &theme, cx)),
+            )
+        });
+        let heading =
+            |key, first, window: &Window, cx: &App| phone::heading(t(cx, key), first, window, cx);
+        let list = phone::body("shelf-new-body", cx)
+            .pb(px(phone::foot_room(cx)))
+            .child(heading(keys::project_templates::BUILTIN, true, window, cx))
+            .child(builtin)
+            .when(!own.is_empty(), |el| {
+                el.child(heading(
+                    keys::project_templates::MY_TEMPLATES,
+                    false,
+                    window,
+                    cx,
+                ))
+                .children(own)
+            })
+            .when_some(structure, |el, structure| {
+                el.child(heading(
+                    keys::project_templates::STRUCTURE,
+                    false,
+                    window,
+                    cx,
+                ))
+                .child(structure)
+            })
+            .children(self.error.map(|key| {
+                div()
+                    .debug_selector(|| "shelf-new-error".into())
+                    .mt(px(10.0))
+                    .child(phone::failure(t(cx, key), window, cx))
+            }));
+        let off = self.busy || self.selected_value().is_none();
+        let create = entity.clone();
+        let submit = phone::pill(
+            "shelf-new-submit",
+            None,
+            if self.busy {
+                t(cx, keys::common::CREATING)
+            } else {
+                t(cx, keys::project_picker::form::CREATE_SUBMIT)
+            },
+            phone::Pill {
+                main: true,
+                ink: Some(p.accent),
+                off,
+                ..phone::Pill::default()
+            },
+            window,
+            cx,
+        )
+        .when(!off, |el| {
+            el.on_click(move |_, window, cx| create.update(cx, |m, cx| m.submit(window, cx)))
+        })
+        .into_any_element();
+        let foot = phone::foot_bar(vec![submit], window, cx);
+        dr_ui::touch::Page::new(
+            "shelf-new-page",
+            t(cx, keys::all_projects::NEW_PROJECT),
+            t(cx, keys::shell_ui::BACK_PLAIN),
+            move |window, cx| entity.update(cx, |m, cx| m.close(window, cx)),
+        )
+        .render(
+            div().relative().size_full().child(list).child(foot),
+            window,
+            cx,
+        )
+    }
+
+    /// One template of the page: its name over what it is for.
+    fn phone_pick(
+        &self,
+        pick: TemplatePick,
+        id: String,
+        name: &str,
+        description: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = Theme::of(window, cx);
+        let p = theme.palette;
+        let entity = cx.entity();
+        let picked = self.selected == pick;
+        let selector = id.clone();
+        let name: SharedString = name.to_owned().into();
+        glass::surface(
+            Ground::flat(p.paper),
+            glass::glass_box(
+                ElementId::Name(id.into()),
+                GlassKind::Hidden,
+                Mode {
+                    disabled: self.busy,
+                    ..Mode::default()
+                },
+                picked,
+                Spec::new(Tone::Clear, 4.0),
+                window,
+                cx,
+            )
+            .debug_selector(move || selector)
+            .mb(px(8.0))
+            .min_h(px(66.0))
+            .px(px(14.0))
+            .py(px(10.0))
+            .rounded(px(4.0))
+            .bg(p.paper.solid())
+            .border(px(surface::HAIRLINE))
+            .border_color(if picked {
+                p.ink(1).alpha(0.0)
+            } else {
+                p.hairline()
+            })
+            .flex()
+            .flex_col()
+            .justify_center()
+            .role(gpui::Role::Button)
+            .aria_label(name.clone())
+            .aria_selected(picked)
+            .when(!self.busy, |el| {
+                el.on_click(move |_, _, cx| {
+                    entity.update(cx, |m, cx| m.select(pick.clone(), cx));
+                })
+            })
+            .child(
+                div()
+                    .font_role(Role::Structure)
+                    .type_px(17.0, 25.0)
+                    .text_color(p.ink(1).solid())
+                    .child(name),
+            )
+            .when(!description.trim().is_empty(), |el| {
+                el.child(
+                    div()
+                        .font_role(Role::Ui)
+                        .type_px(14.0, 20.0)
+                        .text_color(p.muted().solid())
+                        .child(dr_ui::text::wrapped(description.to_owned())),
+                )
+            }),
+        )
+        .into_any_element()
+    }
+}
+
 impl Render for NewProjectModal {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if dr_ui::touch::is_phone(cx) {
+            return div()
+                .id("shelf-new-dialog-keys")
+                .absolute()
+                .inset_0()
+                .key_context(NEW_PROJECT_CONTEXT)
+                .track_focus(&self.focus)
+                .on_action(cx.listener(|m, _: &SubmitDialog, window, cx| m.submit(window, cx)))
+                .on_action(cx.listener(|m, _: &Dismiss, window, cx| m.close(window, cx)))
+                .child(self.phone_page(window, cx));
+        }
         let theme = Theme::of(window, cx);
         let p = theme.palette;
         let entity = cx.entity();
@@ -772,14 +966,8 @@ impl Render for NewProjectModal {
         let grid = div()
             .w_full()
             .flex()
-            // On a phone the picked one's preview stands under the list.
-            .map(|el| {
-                if dr_ui::touch::is_phone(cx) {
-                    el.flex_col()
-                } else {
-                    el.flex_row().items_start()
-                }
-            })
+            .flex_row()
+            .items_start()
             .gap(px(20.0))
             .child(left)
             .child(right);
@@ -999,6 +1187,121 @@ fn build_preview_tree_rows(val: &ProjectTemplateValue, theme: &Theme) -> Vec<Any
     out
 }
 
+/// A saved template's card: its name, author and description, then 编辑 and
+/// 导出, then 删除.
+pub(crate) fn template_card(
+    tpl: &ProjectTemplateSummary,
+    shelf: &gpui::Entity<Shelf>,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    let p = Theme::of(window, cx).palette;
+    let tid = tpl.id.clone();
+    let author = tpl
+        .credit
+        .as_ref()
+        .map(|c| c.author.trim())
+        .filter(|a| !a.is_empty())
+        .map(str::to_owned);
+
+    let edit_id = tid.clone();
+    let edit_entity = shelf.clone();
+    let export_id = tid.clone();
+    let delete_tpl = tpl.clone();
+    let delete_entity = shelf.clone();
+
+    let edit_sel = format!("shelf-template-edit-{tid}");
+    let export_sel = format!("shelf-template-export-{tid}");
+    let delete_sel = format!("shelf-template-delete-{tid}");
+
+    let mut card = CardBody::new(
+        ElementId::Name(format!("shelf-template-card-{tid}").into()),
+        tpl.name.clone(),
+    );
+    if let Some(a) = author {
+        let author_sel = format!("shelf-template-author-{tid}");
+        card = card.meta(
+            div()
+                .id(ElementId::Name(author_sel.clone().into()))
+                .debug_selector(move || author_sel.clone())
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(5.0))
+                .child(sand::icon(Icon::NameSeal, 14.0, p.ink(3).solid()))
+                .child(a),
+        );
+    }
+    if !tpl.description.trim().is_empty() {
+        card = card.summary(tpl.description.clone());
+    }
+    card = card
+        .section(vec![
+            div()
+                .debug_selector({
+                    let s = edit_sel.clone();
+                    move || s.clone()
+                })
+                .child(
+                    CardAction::new(
+                        ElementId::Name(edit_sel.into()),
+                        Icon::Edit,
+                        t(cx, keys::common::EDIT),
+                    )
+                    .on_click(move |_, window, cx| {
+                        edit_entity.update(cx, |s, cx| {
+                            s.edit_template(&edit_id, window, cx);
+                        });
+                    }),
+                )
+                .into_any_element(),
+            div()
+                .debug_selector({
+                    let s = export_sel.clone();
+                    move || s.clone()
+                })
+                .child(
+                    CardAction::new(
+                        ElementId::Name(export_sel.into()),
+                        Icon::ArrowOut,
+                        t(cx, keys::project_templates::EXPORT_FILE),
+                    )
+                    .on_click(move |_, window, cx| {
+                        window.dispatch_action(
+                            Box::new(ExportTemplate {
+                                template: export_id.clone(),
+                            }),
+                            cx,
+                        );
+                    }),
+                )
+                .into_any_element(),
+        ])
+        .section(vec![
+            div()
+                .debug_selector({
+                    let s = delete_sel.clone();
+                    move || s.clone()
+                })
+                .child(
+                    CardAction::new(
+                        ElementId::Name(delete_sel.into()),
+                        Icon::Trash,
+                        t(cx, keys::common::DELETE),
+                    )
+                    .danger()
+                    .on_click(move |_, window, cx| {
+                        delete_entity.update(cx, |s, cx| {
+                            s.ask_delete_template(delete_tpl.clone(), window, cx);
+                        });
+                    }),
+                )
+                .into_any_element(),
+        ]);
+
+    card.into_any_element()
+}
+
 /// Renders the left-rail 「我的模板」 header and rows when `templates` is non-empty.
 pub(crate) fn render_rail_templates(
     templates: &[ProjectTemplateSummary],
@@ -1065,112 +1368,7 @@ pub(crate) fn render_rail_templates(
         let hc_id = format!("shelf-template-hc-{tid}");
         let row_with_hc =
             HoverCard::new(ElementId::Name(hc_id.into()), target_row, move |w, cx| {
-                let p = Theme::of(w, cx).palette;
-                let tpl = &tpl_for_card;
-                let tid = tpl.id.clone();
-                let author = tpl
-                    .credit
-                    .as_ref()
-                    .map(|c| c.author.trim())
-                    .filter(|a| !a.is_empty())
-                    .map(str::to_owned);
-
-                let edit_id = tid.clone();
-                let edit_entity = card_entity.clone();
-                let export_id = tid.clone();
-                let delete_tpl = tpl.clone();
-                let delete_entity = card_entity.clone();
-
-                let edit_sel = format!("shelf-template-edit-{tid}");
-                let export_sel = format!("shelf-template-export-{tid}");
-                let delete_sel = format!("shelf-template-delete-{tid}");
-
-                let mut card = CardBody::new(
-                    ElementId::Name(format!("shelf-template-card-{tid}").into()),
-                    tpl.name.clone(),
-                );
-                if let Some(a) = author {
-                    let author_sel = format!("shelf-template-author-{tid}");
-                    card = card.meta(
-                        div()
-                            .id(ElementId::Name(author_sel.clone().into()))
-                            .debug_selector(move || author_sel.clone())
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap(px(5.0))
-                            .child(sand::icon(Icon::NameSeal, 14.0, p.ink(3).solid()))
-                            .child(a),
-                    );
-                }
-                if !tpl.description.trim().is_empty() {
-                    card = card.summary(tpl.description.clone());
-                }
-                card = card
-                    .section(vec![
-                        div()
-                            .debug_selector({
-                                let s = edit_sel.clone();
-                                move || s.clone()
-                            })
-                            .child(
-                                CardAction::new(
-                                    ElementId::Name(edit_sel.into()),
-                                    Icon::Edit,
-                                    t(cx, keys::common::EDIT),
-                                )
-                                .on_click(move |_, window, cx| {
-                                    edit_entity.update(cx, |s, cx| {
-                                        s.edit_template(&edit_id, window, cx);
-                                    });
-                                }),
-                            )
-                            .into_any_element(),
-                        div()
-                            .debug_selector({
-                                let s = export_sel.clone();
-                                move || s.clone()
-                            })
-                            .child(
-                                CardAction::new(
-                                    ElementId::Name(export_sel.into()),
-                                    Icon::ArrowOut,
-                                    t(cx, keys::project_templates::EXPORT_FILE),
-                                )
-                                .on_click(move |_, window, cx| {
-                                    window.dispatch_action(
-                                        Box::new(ExportTemplate {
-                                            template: export_id.clone(),
-                                        }),
-                                        cx,
-                                    );
-                                }),
-                            )
-                            .into_any_element(),
-                    ])
-                    .section(vec![
-                        div()
-                            .debug_selector({
-                                let s = delete_sel.clone();
-                                move || s.clone()
-                            })
-                            .child(
-                                CardAction::new(
-                                    ElementId::Name(delete_sel.into()),
-                                    Icon::Trash,
-                                    t(cx, keys::common::DELETE),
-                                )
-                                .danger()
-                                .on_click(move |_, window, cx| {
-                                    delete_entity.update(cx, |s, cx| {
-                                        s.ask_delete_template(delete_tpl.clone(), window, cx);
-                                    });
-                                }),
-                            )
-                            .into_any_element(),
-                    ]);
-
-                card.into_any_element()
+                template_card(&tpl_for_card, &card_entity, w, cx)
             })
             .beside();
 
@@ -1264,4 +1462,99 @@ pub(crate) fn render_delete_template_dialog(
     )
     .on_close(close)
     .into_any_element()
+}
+
+/// The template's entries as they nest, each with its mark and, where entries
+/// can live under it, how they are laid out: the page's 「结构」 on a phone.
+fn structure_rows(val: &ProjectTemplateValue, theme: &Theme, cx: &App) -> Vec<AnyElement> {
+    let (p, s) = (theme.palette, theme.scale);
+    outline(val)
+        .into_iter()
+        .map(|(depth, entry, tpl)| {
+            let mark = entry
+                .mark
+                .as_deref()
+                .or_else(|| tpl.and_then(|t| t.mark.as_deref()));
+            let mark = KindMark::new(
+                ElementId::Name(format!("shelf-new-preview-mark-{}", entry.sym_ref).into()),
+                dr_shell::book::v3::mark(mark, &entry.sym_ref),
+            );
+            let mark = match template_entry_color(entry, tpl) {
+                Some(color) => mark.color(color),
+                None => mark,
+            };
+            let level = entry.level || tpl.is_some_and(|t| t.level);
+            let laid = entry
+                .overrides
+                .as_ref()
+                .and_then(|o| o.display)
+                .or_else(|| tpl.and_then(|t| t.settings.display))
+                .filter(|_| level)
+                .map(|display| display_name(display, cx));
+            div()
+                .min_h(px(42.0))
+                .pl(px(depth as f32 * 18.0))
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(10.0))
+                .child(div().flex_none().child(mark))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .font_role(Role::Ui)
+                        .type_px(s.body, s.line_body)
+                        .text_color(p.ink(1).solid())
+                        .child(entry.title.clone()),
+                )
+                .children(laid.map(|laid| {
+                    div()
+                        .flex_none()
+                        .font_role(Role::Ui)
+                        .type_px(s.caption, s.line_caption)
+                        .text_color(p.muted().solid())
+                        .child(laid)
+                }))
+                .into_any_element()
+        })
+        .collect()
+}
+
+fn display_name(display: TemplateDisplayMode, cx: &App) -> SharedString {
+    t(
+        cx,
+        match display {
+            TemplateDisplayMode::List => keys::v3_shell::LIST,
+            TemplateDisplayMode::Grid => keys::v3_shell::GRID,
+            TemplateDisplayMode::Board => keys::v3_shell::BOARD,
+            TemplateDisplayMode::Island => keys::v3_shell::ISLANDS,
+        },
+    )
+}
+
+/// The template's entries in the order they show, how deep each lives, and
+/// the template it is made from.
+fn outline(
+    val: &ProjectTemplateValue,
+) -> Vec<(usize, &TemplateEntry, Option<&TemplateEntryTemplate>)> {
+    fn walk<'a>(
+        parent: Option<&str>,
+        depth: usize,
+        val: &'a ProjectTemplateValue,
+        out: &mut Vec<(usize, &'a TemplateEntry, Option<&'a TemplateEntryTemplate>)>,
+    ) {
+        for entry in val.entries.iter().filter(|e| e.parent.as_deref() == parent) {
+            let made_from = entry
+                .template
+                .as_deref()
+                .and_then(|id| val.templates.iter().find(|t| t.id == id));
+            out.push((depth, entry, made_from));
+            walk(Some(&entry.sym_ref), depth + 1, val, out);
+        }
+    }
+    let mut out = Vec::with_capacity(val.entries.len());
+    walk(None, 0, val, &mut out);
+    out
 }

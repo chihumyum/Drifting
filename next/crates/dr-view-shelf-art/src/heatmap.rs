@@ -17,7 +17,7 @@ use dr_shell::strings::{Strings, t, tf};
 use dr_ui::{
     Theme,
     components::{CardBody, overlay},
-    fonts::Role,
+    fonts::{Role, weight},
     glass::{self, GlassState, Held, Kind as GlassKind, Mode, Spec, Tone},
     sand::{self, KindMark},
     style::DrStyled as _,
@@ -520,5 +520,157 @@ impl RenderOnce for WritingHeatmap {
             .child(map)
             .child(nums)
             .children(card)
+    }
+}
+
+/// The latest weeks of the year alone, across the width they are given, with
+/// the year's four readings under them: the map on a phone, where nothing
+/// rests under a pointer.
+#[derive(IntoElement)]
+pub struct WritingWeeks {
+    id: ElementId,
+    year: Rc<WritingYear>,
+    weeks: usize,
+    width: f32,
+}
+
+impl WritingWeeks {
+    /// The last `weeks` weeks of `year`, `width` px across.
+    pub fn new(
+        id: impl Into<ElementId>,
+        year: Rc<WritingYear>,
+        weeks: usize,
+        width: f32,
+    ) -> WritingWeeks {
+        WritingWeeks {
+            id: id.into(),
+            year,
+            weeks,
+            width,
+        }
+    }
+}
+
+impl RenderOnce for WritingWeeks {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let theme = Theme::of(window, cx);
+        let p = theme.palette;
+        let s = theme.scale;
+        let locale = Strings::get(cx).locale();
+        let state = window.use_keyed_state(self.id.clone(), cx, |_, _| HeatState::default());
+        let year = self.year.clone();
+        let summary = summarize(&year.total);
+        let levels_of = thresholds(&year.total);
+        let weeks = self.weeks.clamp(1, year.columns().max(1));
+        let first = (year.columns() - weeks.min(year.columns())) * 7;
+        let levels: Vec<u8> = year.total[first..]
+            .iter()
+            .map(|&w| level(w, levels_of))
+            .collect();
+        let (natural, tall) = heat_size(weeks);
+        let scale = self.width / natural;
+        // On the slip's paper, not the desk.
+        let ink = p.sand_on(p.ink(3), p.paper);
+        let (pigment, year_ptr) = (p.pigment, Rc::as_ptr(&year) as usize);
+        let sand = canvas(
+            |_, _, _| (),
+            move |bounds: Bounds<Pixels>, _, window, cx| {
+                let dpr = window.scale_factor().min(2.0) * scale;
+                let [a, b, c] = tag(ink);
+                let want = (
+                    year_ptr,
+                    None,
+                    (dpr * 100.0) as u32,
+                    [a, b, c, weeks as u32, 0, 0],
+                );
+                let fresh = state.read(cx).made_for.as_ref().is_none_or(|m| *m != want);
+                if fresh {
+                    let (dabs, grains) = paint_heatmap(&levels, weeks, dpr);
+                    let [loose, dabs] = [&grains, &dabs]
+                        .map(|m| images::tinted(&m.alpha, m.width, m.height, ink, pigment));
+                    let old = state.update(cx, |s, _| {
+                        s.made_for = Some(want);
+                        (s.loose.replace(loose), s.dabs.replace(dabs))
+                    });
+                    for image in [old.0, old.1].into_iter().flatten() {
+                        let _ = window.drop_image(image);
+                    }
+                }
+                let st = state.read(cx);
+                for image in [st.loose.clone(), st.dabs.clone()].into_iter().flatten() {
+                    let _ = window.paint_image(bounds, bounds, Corners::default(), image, 0, false);
+                }
+            },
+        )
+        .size_full();
+        let days = |n: usize| format!("{n} {}", t(cx, keys::project_picker::heat::DAYS_UNIT));
+        let reading = |value: String, name: SharedString| {
+            div()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .font_role(Role::Structure)
+                        .weight(weight::MEDIUM)
+                        .type_px(18.0, 24.0)
+                        .text_color(p.ink(1).solid())
+                        .whitespace_nowrap()
+                        .child(value),
+                )
+                .child(
+                    div()
+                        .font_role(Role::Ui)
+                        .type_px(s.caption, s.line_caption)
+                        .text_color(p.muted().solid())
+                        .child(name),
+                )
+        };
+        div()
+            .id(self.id)
+            .flex()
+            .flex_col()
+            .gap(px(12.0))
+            .child(
+                div()
+                    .debug_selector(|| "heat-cells".into())
+                    .id("heat-weeks")
+                    .w(px(self.width))
+                    .h(px(tall * scale))
+                    .role(gpui::Role::Image)
+                    .aria_label(tf(
+                        cx,
+                        keys::project_picker::heat::SUMMARY,
+                        &[
+                            ("words", &dr_i18n::number::compact(summary.words, locale)),
+                            ("days", &summary.days_written),
+                        ],
+                    ))
+                    .child(sand),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .justify_between()
+                    .gap_x(px(12.0))
+                    .gap_y(px(8.0))
+                    .child(reading(
+                        dr_i18n::number::grouped(summary.words, locale),
+                        t(cx, keys::project_picker::heat::YEAR),
+                    ))
+                    .child(reading(
+                        days(summary.days_written),
+                        t(cx, keys::project_picker::heat::DAYS_WRITTEN),
+                    ))
+                    .child(reading(
+                        days(summary.streak),
+                        t(cx, keys::project_picker::heat::STREAK),
+                    ))
+                    .child(reading(
+                        dr_i18n::number::grouped(summary.today, locale),
+                        t(cx, keys::project_picker::heat::TODAY),
+                    )),
+            )
     }
 }

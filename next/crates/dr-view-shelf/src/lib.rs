@@ -33,11 +33,13 @@ pub mod data;
 pub mod format;
 mod jobs;
 mod modules;
+mod phone;
 pub mod projects;
 pub mod templates;
 mod view;
 
 pub use modules::{PREVIEW_ZOOM, zoom_plan, zoom_scale};
+pub use phone::FootCard;
 pub use templates::{NewProjectModal, TemplatePick};
 pub use view::{
     ExportBook, ExportModule, ExportTemplate, ImportBook, ImportLegacyLibrary, ImportModule,

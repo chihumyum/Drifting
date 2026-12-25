@@ -1,0 +1,475 @@
+//! All Projects under a finger (docs/rust-rewrite/phone.md): the covers two
+//! to a row, a tap that opens a project, a hold that opens its card, and
+//! where each act of the card leads; the pages it leads to.
+//!
+//! On GPUI's test platform, with raw touches its own recognizer reads.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use dr_shell::{Services, Settings, SettingsFile, ShellInfo, Workspace, settings::registry};
+use dr_view_shelf::{
+    ExportBook, FootCard, ImportBook, Shelf, ShelfDialog, TemplatePick, data::ShelfData,
+};
+use dr_workspace::{Actor, Workspace as Library, WorkspaceOptions};
+use gpui::{
+    Bounds, Entity, Pixels, PlatformInput, Point, TestAppContext, TouchEvent, TouchId, TouchPhase,
+    VisualTestContext, point, px, size,
+};
+use serde_json::{Value, json};
+
+const VERSION: &str = "0.2.0-dev";
+const W: f32 = 393.0;
+const H: f32 = 852.0;
+
+fn call(lib: &Library, name: &str, input: Value) -> Value {
+    lib.call(&Actor::User, name, input)
+        .unwrap_or_else(|e| panic!("{name}: {e}"))["output"]
+        .clone()
+}
+
+/// The two sample books, 《慢钟》 with a summary and a goal.
+fn library() -> (tempfile::TempDir, Library, String) {
+    let dir = tempfile::tempdir().unwrap();
+    let store =
+        dr_store::Library::open(dir.path(), dr_workspace::library_options(VERSION)).unwrap();
+    let mut first = String::new();
+    for book in [
+        dr_testkit::samples::a_q().unwrap(),
+        dr_testkit::samples::slow_clock().unwrap(),
+    ] {
+        let book = dr_testkit::seed::book_to_v3(&book).unwrap();
+        first = book.book_id().to_string();
+        dr_testkit::seed::write_book_v3(&store, &book).unwrap();
+    }
+    store.rebuild_stale_indexes().unwrap();
+    let lib = Library::open(store, WorkspaceOptions::default()).unwrap();
+    (dir, lib, first)
+}
+
+/// A phone's window on All Projects, motion reduced, once it has been read.
+fn open(
+    cx: &mut TestAppContext,
+    lib: Library,
+) -> (Entity<Workspace>, Entity<Shelf>, &mut VisualTestContext) {
+    cx.executor().allow_parking();
+    cx.update(|cx| {
+        dr_shell::init(
+            ShellInfo {
+                app_name: "Drifting Next",
+                bundle_id: "cc.drifting.next.dev",
+                version: VERSION,
+                url_scheme: "drifting-next-dev",
+                forced_appearance: None,
+            },
+            Services {
+                library: Some(lib),
+                ..Services::default()
+            },
+            SettingsFile::in_memory(),
+            cx,
+        );
+        Settings::update(cx, |s| {
+            s.set(registry::UI_LOCALE, "zh-CN".into(), None).unwrap();
+            s.set(registry::REDUCE_MOTION, json!(true), None).unwrap();
+        });
+        dr_ui::touch::set_phone(true, cx);
+        dr_shell::v3::set_custom_templates_enabled(true, cx);
+        dr_view_shelf::init(cx);
+    });
+    let (view, cx) = cx.add_window_view(Workspace::new);
+    cx.update(|window, _| window.activate_window());
+    cx.simulate_resize(size(px(W), px(H)));
+    wait(cx, "All Projects", |cx| {
+        view.read_with(cx, |ws, _| ws.shelf.is_some())
+    });
+    let shelf = view
+        .read_with(cx, |ws, _| ws.shelf.clone())
+        .unwrap()
+        .view
+        .downcast::<Shelf>()
+        .unwrap();
+    until(&shelf, cx, "the covers", |d| !d.books.is_empty());
+    (view, shelf, cx)
+}
+
+fn pump(cx: &mut VisualTestContext) {
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        window.refresh();
+        window.draw(cx).clear(cx)
+    });
+    cx.run_until_parked();
+}
+
+fn wait(cx: &mut VisualTestContext, what: &str, done: impl Fn(&mut VisualTestContext) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        pump(cx);
+        if done(cx) {
+            return;
+        }
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        std::thread::sleep(Duration::from_millis(3));
+    }
+}
+
+fn until(
+    shelf: &Entity<Shelf>,
+    cx: &mut VisualTestContext,
+    what: &str,
+    done: impl Fn(&ShelfData) -> bool,
+) {
+    wait(cx, what, |cx| {
+        shelf.read_with(cx, |s, _| s.data.as_deref().is_some_and(&done))
+    });
+    pump(cx);
+}
+
+fn seen(cx: &mut VisualTestContext, selector: &str) -> Option<Bounds<Pixels>> {
+    cx.debug_bounds(Box::leak(selector.to_owned().into_boxed_str()))
+}
+
+fn bounds(cx: &mut VisualTestContext, selector: &str) -> Bounds<Pixels> {
+    seen(cx, selector).unwrap_or_else(|| panic!("{selector} is not drawn"))
+}
+
+fn touch(cx: &mut VisualTestContext, phase: TouchPhase, at: Point<Pixels>) {
+    cx.update(|window, cx| {
+        window.dispatch_event(
+            PlatformInput::Touch(TouchEvent {
+                id: TouchId(1),
+                phase,
+                position: at,
+                ..Default::default()
+            }),
+            cx,
+        );
+    });
+    pump(cx);
+}
+
+fn tap(cx: &mut VisualTestContext, selector: &str) {
+    let at = bounds(cx, selector).center();
+    touch(cx, TouchPhase::Started, at);
+    touch(cx, TouchPhase::Ended, at);
+    pump(cx);
+}
+
+/// A finger rests on `selector` and lifts.
+fn hold(cx: &mut VisualTestContext, selector: &str) {
+    let at = bounds(cx, selector).center();
+    touch(cx, TouchPhase::Started, at);
+    cx.executor().advance_clock(Duration::from_millis(700));
+    pump(cx);
+    touch(cx, TouchPhase::Ended, at);
+    pump(cx);
+}
+
+fn dialog(shelf: &Entity<Shelf>, cx: &mut VisualTestContext) -> Option<ShelfDialog> {
+    shelf.read_with(cx, |s, _| s.dialog())
+}
+
+fn cover(book: &str) -> String {
+    format!("shelf-card-{book}")
+}
+
+#[gpui::test]
+fn the_covers_stand_two_to_a_row(cx: &mut TestAppContext) {
+    let (_dir, lib, _) = library();
+    for name in ["旧稿", "短篇集"] {
+        call(&lib, "project.create", json!({ "name": name }));
+    }
+    let (_view, shelf, cx) = open(cx, lib);
+    until(&shelf, cx, "four projects", |d| d.books.len() == 4);
+    let ids: Vec<String> = shelf.read_with(cx, |s, _| {
+        let data = s.data.as_deref().unwrap();
+        data.books.iter().map(|b| b.id.clone()).collect()
+    });
+    let at: Vec<Bounds<Pixels>> = ids.iter().map(|id| bounds(cx, &cover(id))).collect();
+    assert_eq!(at[0].top(), at[1].top(), "the first two share a row");
+    assert_eq!(at[2].top(), at[3].top(), "and so do the next");
+    assert_eq!(at[0].left(), at[2].left());
+    assert_eq!(at[1].left(), at[3].left());
+    assert_eq!(at[0].size.width, at[1].size.width);
+    assert!(at[2].top() >= at[0].bottom() && at[1].left() >= at[0].right());
+    assert_eq!(
+        at[0].left(),
+        px(W) - at[1].right(),
+        "the two stand in the middle"
+    );
+    // One paper, no rail: the desktop's cells are not here.
+    assert!(seen(cx, "shelf-import-label").is_none());
+    assert!(seen(cx, "shelf-new-card").is_none());
+}
+
+#[gpui::test]
+fn a_tap_on_a_cover_opens_the_project(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = library();
+    let (view, _shelf, cx) = open(cx, lib);
+    tap(cx, &cover(&book));
+    wait(cx, "the project", |cx| {
+        view.read_with(cx, |ws, _| !ws.shelf_open && ws.book_id == book)
+    });
+}
+
+#[gpui::test]
+fn a_held_cover_opens_its_card_and_lifting_leaves_it_open(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = library();
+    let (view, shelf, cx) = open(cx, lib);
+    let held = Some(FootCard::Book(book.clone()));
+    hold(cx, &cover(&book));
+    assert_eq!(shelf.read_with(cx, |s, _| s.foot_card().cloned()), held);
+    assert!(
+        view.read_with(cx, |ws, _| ws.shelf_open),
+        "holding a cover does not open the project"
+    );
+    let card = bounds(cx, "shelf-held-card");
+    assert!(card.bottom() <= px(H) && card.top() > px(H / 2.0));
+    for part in [
+        "shelf-held-summary",
+        "shelf-held-recent",
+        "shelf-held-edit",
+        "shelf-held-export",
+        "shelf-held-trash",
+    ] {
+        let part = bounds(cx, part);
+        assert!(part.left() >= card.left() && part.right() <= card.right());
+    }
+    // A press off the card closes it, and does nothing else.
+    let off = bounds(cx, &cover(&book)).origin + point(px(20.0), px(20.0));
+    touch(cx, TouchPhase::Started, off);
+    touch(cx, TouchPhase::Ended, off);
+    assert!(shelf.read_with(cx, |s, _| s.foot_card().is_none()));
+    assert!(view.read_with(cx, |ws, _| ws.shelf_open));
+}
+
+/// The card shows how far a project is only when it has a goal.
+#[gpui::test]
+fn the_progress_shows_with_a_goal(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = library();
+    let (_view, shelf, cx) = open(cx, lib);
+    let goal = shelf.read_with(cx, |s, _| {
+        let data = s.data.as_deref().unwrap();
+        let book = data.books.iter().find(|b| b.id == book).unwrap();
+        book.word_target.filter(|t| *t > 0)
+    });
+    hold(cx, &cover(&book));
+    assert_eq!(seen(cx, "shelf-held-progress").is_some(), goal.is_some());
+}
+
+#[gpui::test]
+fn editing_from_the_card_is_a_page_that_saves(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = library();
+    let (_view, shelf, cx) = open(cx, lib);
+    hold(cx, &cover(&book));
+    tap(cx, "shelf-held-edit");
+    assert_eq!(dialog(&shelf, cx), Some(ShelfDialog::Edit(book.clone())));
+    assert!(shelf.read_with(cx, |s, _| s.foot_card().is_none()));
+    let page = bounds(cx, "shelf-form");
+    assert_eq!(page.size, size(px(W), px(H)), "a page, not a dialog");
+    let (name, _) = shelf.read_with(cx, |s, _| s.form_fields()).unwrap();
+    name.update(cx, |field, cx| field.set_text("停摆", cx));
+    tap(cx, "shelf-form-submit");
+    until(&shelf, cx, "the new name", |d| {
+        d.books.iter().any(|b| b.id == book && b.name == "停摆")
+    });
+    assert_eq!(dialog(&shelf, cx), None, "saving closes the page");
+
+    // The way back leaves the project as it was.
+    hold(cx, &cover(&book));
+    tap(cx, "shelf-held-edit");
+    tap(cx, "shelf-form-back");
+    assert_eq!(dialog(&shelf, cx), None);
+}
+
+#[gpui::test]
+fn exporting_from_the_card_asks_for_that_project(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = library();
+    let (_view, shelf, cx) = open(cx, lib);
+    let asked: Rc<RefCell<Vec<String>>> = Rc::default();
+    cx.update(|_, cx| {
+        let asked = Rc::clone(&asked);
+        cx.on_action(move |a: &ExportBook, _| asked.borrow_mut().push(a.book.clone()));
+    });
+    hold(cx, &cover(&book));
+    tap(cx, "shelf-held-export");
+    assert_eq!(*asked.borrow(), [book]);
+    assert!(shelf.read_with(cx, |s, _| s.foot_card().is_none()));
+}
+
+#[gpui::test]
+fn a_project_goes_to_recently_deleted_and_comes_back(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = library();
+    let (_view, shelf, cx) = open(cx, lib);
+    // Asked first, at the foot; 取消 keeps it.
+    hold(cx, &cover(&book));
+    tap(cx, "shelf-held-trash");
+    assert_eq!(dialog(&shelf, cx), Some(ShelfDialog::Trash(book.clone())));
+    bounds(cx, "shelf-trash-card");
+    tap(cx, "shelf-trash-cancel");
+    assert_eq!(dialog(&shelf, cx), None);
+    assert!(seen(cx, &cover(&book)).is_some());
+
+    hold(cx, &cover(&book));
+    tap(cx, "shelf-held-trash");
+    tap(cx, "shelf-trash-confirm");
+    until(&shelf, cx, "the project to go", |d| {
+        d.trashed.iter().any(|b| b.id == book)
+    });
+    assert_eq!(dialog(&shelf, cx), None);
+    assert!(seen(cx, &cover(&book)).is_none());
+
+    // Its page: 恢复 brings it back.
+    tap(cx, "shelf-deleted");
+    assert_eq!(dialog(&shelf, cx), Some(ShelfDialog::RecentlyDeleted));
+    bounds(cx, &format!("shelf-trashed-{book}"));
+    tap(cx, &format!("shelf-restore-{book}"));
+    until(&shelf, cx, "the project back", |d| {
+        d.books.iter().any(|b| b.id == book) && d.trashed.is_empty()
+    });
+    tap(cx, "shelf-deleted-back");
+    assert_eq!(dialog(&shelf, cx), None);
+    assert!(seen(cx, &cover(&book)).is_some());
+}
+
+/// Deleting for good is asked over the page, which stays under the question
+/// and after it.
+#[gpui::test]
+fn deleting_for_good_is_asked_over_its_page(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = library();
+    call(&lib, "book.trash", json!({ "book": book }));
+    let (_view, shelf, cx) = open(cx, lib);
+    until(&shelf, cx, "Recently Deleted", |d| d.trashed.len() == 1);
+    tap(cx, "shelf-deleted");
+    tap(cx, &format!("shelf-purge-{book}"));
+    assert_eq!(dialog(&shelf, cx), Some(ShelfDialog::Purge(book.clone())));
+    bounds(cx, "shelf-deleted");
+    bounds(cx, "shelf-purge-card");
+    tap(cx, "shelf-purge-cancel");
+    assert_eq!(dialog(&shelf, cx), Some(ShelfDialog::RecentlyDeleted));
+    tap(cx, &format!("shelf-purge-{book}"));
+    tap(cx, "shelf-purge-confirm");
+    until(&shelf, cx, "the project gone", |d| d.trashed.is_empty());
+    assert_eq!(dialog(&shelf, cx), Some(ShelfDialog::RecentlyDeleted));
+}
+
+#[gpui::test]
+fn a_new_project_is_a_page_that_opens_what_it_makes(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = library();
+    let template = template(&lib, &book);
+    let (view, shelf, cx) = open(cx, lib);
+    until(&shelf, cx, "the template", |d| d.templates.len() == 1);
+    tap(cx, "shelf-new");
+    assert_eq!(dialog(&shelf, cx), Some(ShelfDialog::Create));
+    assert_eq!(bounds(cx, "shelf-new-page").size, size(px(W), px(H)));
+    bounds(cx, "shelf-new-preview-tree");
+    let page = shelf.read_with(cx, |s, _| s.new_project_dialog()).unwrap();
+    tap(cx, &format!("shelf-new-pick-{template}"));
+    assert_eq!(
+        page.read_with(cx, |m, _| m.selected().clone()),
+        TemplatePick::Library(template)
+    );
+    wait(cx, "the template's structure", |cx| {
+        page.read_with(cx, |m, _| m.selected_value().is_some())
+    });
+    // Back and again: nothing was made.
+    tap(cx, "shelf-new-page-back");
+    assert_eq!(dialog(&shelf, cx), None);
+    tap(cx, "shelf-new");
+    tap(cx, "shelf-new-submit");
+    wait(cx, "the new project", |cx| {
+        view.read_with(cx, |ws, _| {
+            !ws.shelf_open && !ws.book_id.is_empty() && ws.book_id != book
+        })
+    });
+}
+
+/// `book` saved as a template of mine.
+fn template(lib: &Library, book: &str) -> String {
+    call(
+        lib,
+        "project_template.save",
+        json!({ "book": book, "name": "短篇集" }),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+/// Of my templates one card has what can be done with each; the page is
+/// under the question of deleting it, and goes with the last of them.
+#[gpui::test]
+fn my_templates_have_a_page(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = library();
+    let template = template(&lib, &book);
+    let (_view, shelf, cx) = open(cx, lib);
+    until(&shelf, cx, "the template", |d| d.templates.len() == 1);
+    tap(cx, "shelf-my-templates");
+    assert_eq!(dialog(&shelf, cx), Some(ShelfDialog::Templates));
+    let delete = format!("shelf-template-delete-{template}");
+    tap(cx, &format!("shelf-template-{template}"));
+    bounds(cx, &format!("shelf-template-edit-{template}"));
+    bounds(cx, &format!("shelf-template-export-{template}"));
+    tap(cx, &delete);
+    let asked = Some(ShelfDialog::DeleteTemplate(template.clone()));
+    assert_eq!(dialog(&shelf, cx), asked);
+    bounds(cx, "shelf-templates");
+    assert!(seen(cx, &delete).is_none(), "the act closed its card");
+    tap(cx, "shelf-delete-template-cancel");
+    assert_eq!(dialog(&shelf, cx), Some(ShelfDialog::Templates));
+    tap(cx, &format!("shelf-template-{template}"));
+    tap(cx, &delete);
+    tap(cx, "shelf-delete-template-confirm");
+    until(&shelf, cx, "the template gone", |d| d.templates.is_empty());
+    assert_eq!(dialog(&shelf, cx), None);
+    assert!(seen(cx, "shelf-my-templates").is_none(), "its row went too");
+}
+
+#[gpui::test]
+fn my_modules_have_a_page_that_leads_to_the_workbench(cx: &mut TestAppContext) {
+    let (_dir, lib, _) = library();
+    let (_, raw) = dr_testkit::samples::MODULE_FILES[0];
+    let value: Value = serde_json::from_str(raw).unwrap();
+    let id = call(&lib, "custom_module.create", json!({ "value": value }))["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let (view, shelf, cx) = open(cx, lib);
+    until(&shelf, cx, "the module", |d| d.modules.len() == 1);
+    tap(cx, "shelf-my-modules");
+    assert_eq!(dialog(&shelf, cx), Some(ShelfDialog::Modules));
+    // Held, it has its card; tapped, it opens.
+    hold(cx, &format!("shelf-module-{id}"));
+    bounds(cx, &format!("shelf-module-export-{id}"));
+    assert!(view.read_with(cx, |ws, _| ws.shelf_open));
+    let off = point(px(200.0), px(60.0));
+    touch(cx, TouchPhase::Started, off);
+    touch(cx, TouchPhase::Ended, off);
+    tap(cx, &format!("shelf-module-{id}"));
+    wait(cx, "the workbench's project", |cx| {
+        view.read_with(cx, |ws, _| !ws.shelf_open)
+    });
+}
+
+#[gpui::test]
+fn import_is_a_card_at_the_foot(cx: &mut TestAppContext) {
+    let (_dir, lib, _) = library();
+    let (_view, shelf, cx) = open(cx, lib);
+    let asked: Rc<RefCell<usize>> = Rc::default();
+    cx.update(|_, cx| {
+        let asked = Rc::clone(&asked);
+        cx.on_action(move |_: &ImportBook, _| *asked.borrow_mut() += 1);
+    });
+    tap(cx, "shelf-import");
+    assert_eq!(
+        shelf.read_with(cx, |s, _| s.foot_card().cloned()),
+        Some(FootCard::Import)
+    );
+    bounds(cx, "shelf-import-template");
+    bounds(cx, "shelf-import-module");
+    tap(cx, "shelf-import-book");
+    assert_eq!(*asked.borrow(), 1);
+    assert!(shelf.read_with(cx, |s, _| s.foot_card().is_none()));
+}
