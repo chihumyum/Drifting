@@ -63,6 +63,7 @@ pub(crate) fn choice_line(
     name: SharedString,
     values: Vec<(SharedString, bool, Option<RunRow>)>,
     theme: &Theme,
+    cx: &App,
 ) -> Div {
     let (p, s) = (theme.palette, theme.scale);
     let held = values
@@ -96,7 +97,7 @@ pub(crate) fn choice_line(
                 .child(name),
         )
         .child(
-            scroll_x(SharedString::from(format!("{id}-choice-strip")))
+            scroll_x(SharedString::from(format!("{id}-choice-strip")), cx)
                 .flex_1()
                 .min_w_0()
                 // From under the first value's own padding, so its words
@@ -354,7 +355,7 @@ pub(super) fn body(
             .iter()
             .map(|r| (r.label.clone(), r.checked, r.run.clone()))
             .collect();
-        card = card.child(choice_line(id, name, values, &theme));
+        card = card.child(choice_line(id, name, values, &theme, cx));
     }
     let find = |row: &str| {
         all.iter()

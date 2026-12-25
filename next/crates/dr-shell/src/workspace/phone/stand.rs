@@ -14,7 +14,7 @@ pub const SLOP: f32 = 9.0;
 /// A pan this far opens or shuts a panel.
 const TURN: f32 = 56.0;
 /// A pan this far fills a panel that is open, or takes it back to its half.
-const NUDGE: f32 = 30.0;
+pub const NUDGE: f32 = 30.0;
 /// A pan this far over the pills goes to the paper beside.
 const NEXT_PAPER: f32 = 34.0;
 /// The paper's share of the window over the timeline's half.

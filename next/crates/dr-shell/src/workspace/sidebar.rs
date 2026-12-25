@@ -575,7 +575,7 @@ pub(super) fn phone_right(
                 .h(px(PHONE_TABS))
                 .w_full()
                 .child(
-                    scroll_x("phone-right-tab-row")
+                    scroll_x("phone-right-tab-row", cx)
                         .debug_selector(|| "phone-right-tab-row".into())
                         .size_full()
                         .track_scroll(&scroll)

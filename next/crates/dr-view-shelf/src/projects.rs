@@ -64,13 +64,11 @@ use crate::format;
 use crate::templates::NewProjectModal;
 use crate::view::{ImportBook, ImportLegacyLibrary};
 
-/// The row's height: its head and one row of cards.
-pub const ROW_H: f32 = 284.0;
 /// The whole sheet: the window's title row (the traffic lights and the
 /// buttons beside them stay on top of it), then the row. It comes down
 /// from the window's top edge as one piece, so nothing of the page shows
 /// above it.
-pub const SHEET_H: f32 = dr_shell::workspace::TITLEBAR_HEIGHT + ROW_H;
+pub const SHEET_H: f32 = dr_shell::workspace::PROJECTS_H;
 /// A card's cover (126 × 226 on the shelf, scaled).
 const COVER_W: f32 = 80.0;
 const COVER_H: f32 = 143.0;
@@ -409,12 +407,17 @@ impl Render for Projects {
         let theme = Theme::of(window, cx);
         let p = theme.palette;
         let now = anim::now();
-        let down = self.drop.value(now);
+        // On a phone the shell moves the sheet: a finger may be on it.
+        let down = if dr_ui::touch::is_phone(cx) {
+            1.0
+        } else {
+            self.drop.value(now)
+        };
         anim::keep_going(!self.drop.settled(now), window);
 
         let head = head(self, window, cx);
         let current = self.current(cx);
-        let mut row = scroll_x("projects-row")
+        let mut row = scroll_x("projects-row", cx)
             .track_scroll(&self.scroll)
             .flex_1()
             .min_h_0()

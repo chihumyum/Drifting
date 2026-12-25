@@ -80,7 +80,7 @@ use crate::{Services, Settings, ShellInfo, keymap, menus};
 
 pub use bottom::{BottomLayout, BottomResize};
 pub use chrome::{
-    CaptionLog, LEADING_INSET, MOON_DIM, MOON_DISABLED_DIM, MoonLook, TITLEBAR_HEIGHT,
+    CaptionLog, LEADING_INSET, MOON_DIM, MOON_DISABLED_DIM, MoonLook, PROJECTS_H, TITLEBAR_HEIGHT,
     TRAFFIC_LIGHT_POSITION, moon_look, place_traffic_lights,
 };
 pub use dock::{DOCK_NEW, DOCK_ROW, DockDrag};
@@ -667,6 +667,8 @@ pub struct Workspace {
     pub projects_open: bool,
     /// Smooth open/close reveal for the row of projects (Smoke #19).
     projects_reveal: Tween,
+    /// A finger on the row of projects, on a phone.
+    projects_push: phone::ProjectsPush,
     /// How many times the row of projects has dropped (it starts afresh
     /// each time).
     pub projects_dropped: u64,
@@ -878,6 +880,7 @@ impl Workspace {
             projects: None,
             projects_open: false,
             projects_reveal: Tween::still(0.0),
+            projects_push: phone::ProjectsPush::default(),
             projects_dropped: 0,
             shelf_if_unread: has_shelf && !shelf_first && named.is_none() && !failed,
             shelf_wanted: false,
@@ -2592,7 +2595,10 @@ impl Workspace {
         let away = cx.listener(|ws, _: &gpui::MouseDownEvent, window, cx| {
             ws.set_projects_open(false, window, cx);
         });
-        let sheet_h = (326.0 * reveal).round();
+        let sheet_h = (PROJECTS_H * reveal).round();
+        // On a phone the sheet goes up as it came down, under a finger too;
+        // on the desktop its view brings it down and the layer cuts it off.
+        let up = dr_ui::touch::is_phone(cx).then(|| sheet_h - PROJECTS_H);
         Some(
             div()
                 .absolute()
@@ -2615,8 +2621,20 @@ impl Workspace {
                         .right_0()
                         .h(px(sheet_h))
                         .overflow_hidden()
-                        .child(view),
+                        .map(|el| match up {
+                            Some(up) => el.child(
+                                div()
+                                    .absolute()
+                                    .top(px(up))
+                                    .left_0()
+                                    .right_0()
+                                    .h(px(PROJECTS_H))
+                                    .child(view),
+                            ),
+                            None => el.child(view),
+                        }),
                 )
+                .children(up.filter(|_| open).map(|_| phone::pushes_projects(cx)))
                 .into_any_element(),
         )
     }

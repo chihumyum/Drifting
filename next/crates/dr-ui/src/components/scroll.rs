@@ -3,7 +3,7 @@
 
 use gpui::{
     App, Div, ElementId, InteractiveElement as _, Stateful, StatefulInteractiveElement as _,
-    Styled as _, div, px,
+    Styled as _, div, prelude::FluentBuilder as _, px,
 };
 
 /// Vertical scroll container that stops wheel propagation.
@@ -28,10 +28,15 @@ pub fn scroll_within(id: impl Into<ElementId>, most: f32, cx: &App) -> Stateful<
 /// Horizontal scroll container that stops wheel propagation. Under a
 /// finger it keeps only what goes sideways: a pan up or down that began on
 /// it is the page's.
-pub fn scroll_x(id: impl Into<ElementId>) -> Stateful<Div> {
+pub fn scroll_x(id: impl Into<ElementId>, cx: &App) -> Stateful<Div> {
     div()
         .id(id.into())
         .overflow_x_scroll()
+        // A wheel that only turns up and down still moves it sideways; a
+        // finger that goes up and down does not mean to.
+        .when(crate::touch::is_phone(cx), |el| {
+            el.restrict_scroll_to_axis()
+        })
         .on_scroll(|e, window, cx| {
             let by = e.delta.pixel_delta(window.line_height());
             if !crate::touch::is_phone(cx) || by.x.abs() > by.y.abs() {

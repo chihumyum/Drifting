@@ -22,6 +22,7 @@ mod cards;
 mod foot;
 mod fore_edge;
 mod nudge;
+mod projects;
 pub mod stand;
 
 use dr_ui::{
@@ -44,6 +45,8 @@ use super::sidebar::{self, LeftTab, RightTab, Side};
 use super::{Workspace, stage};
 use crate::nav::{Page, Target};
 use stand::Stand;
+
+pub(super) use projects::{ProjectsPush, pushes_projects};
 
 /// The switch that draws the app for a phone on a computer (development).
 pub const PHONE_ENV: &str = "DRIFTING_PHONE";

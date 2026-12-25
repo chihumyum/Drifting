@@ -5275,16 +5275,19 @@ impl ReviewView {
                     .child(row1_right),
             )
             .child(
-                scroll_x(ElementId::Name(format!("{}-origin-scroll", self.id).into()))
-                    .w_full()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(rail.item_gap))
-                    .child(origin_seg)
-                    .when(!narrow, |el| {
-                        el.child(div().flex_1()).child(sort_btn).child(group_btn)
-                    }),
+                scroll_x(
+                    ElementId::Name(format!("{}-origin-scroll", self.id).into()),
+                    cx,
+                )
+                .w_full()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(rail.item_gap))
+                .child(origin_seg)
+                .when(!narrow, |el| {
+                    el.child(div().flex_1()).child(sort_btn).child(group_btn)
+                }),
             );
         if narrow && self.toolbar_menu_open {
             let e_sort = entity.clone();

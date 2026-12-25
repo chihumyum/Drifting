@@ -660,7 +660,7 @@ impl AgentPanel {
             .border_b(px(surface::HAIRLINE))
             .border_color(p.hairline())
             .child(
-                scroll_x("agent-aside-strip")
+                scroll_x("agent-aside-strip", cx)
                     .debug_selector(|| "agent-aside-strip".into())
                     // The tabs are as wide as they are, not as this.
                     .flex()

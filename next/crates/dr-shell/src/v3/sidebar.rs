@@ -1175,7 +1175,7 @@ impl Sidebar {
                         .child(
                             // A row, not a block: a block stretches the Tabs to the
                             // strip's width, so nothing would be left over to scroll.
-                            scroll_x(self.id_of("v3-tab-strip"))
+                            scroll_x(self.id_of("v3-tab-strip"), cx)
                                 .debug_selector({
                                     let sel = self.id_of("v3-tab-strip");
                                     move || sel.to_string()
@@ -1259,7 +1259,7 @@ impl Sidebar {
                         .gap(px(6.0))
                         .child(div().w(px(0.5)).h(px(16.0)).bg(p.local_hairline()))
                         .child(
-                            scroll_x(self.id_of("v5-fill-layout-scroll"))
+                            scroll_x(self.id_of("v5-fill-layout-scroll"), cx)
                                 .px(px(3.0))
                                 .py(px(1.0))
                                 .rounded(px(radius::SM))
@@ -1643,7 +1643,7 @@ impl Sidebar {
         let weak = cx.weak_entity();
         let scroll = self.id_of("v5-tab-unfilled-layout-scroll");
         let selector = scroll.clone();
-        scroll_x(scroll)
+        scroll_x(scroll, cx)
             .debug_selector(move || selector.to_string())
             .min_w_0()
             .child(
