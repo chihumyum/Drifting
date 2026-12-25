@@ -298,6 +298,16 @@ fn the_row_over_the_list_holds_the_filters_in_a_card(cx: &mut TestAppContext) {
         .debug_bounds("review-new-comment")
         .expect("the field is in sight");
     assert!(field.top() >= filters.bottom() && field.bottom() <= px(HALF.1));
+
+    // The names 「@」 offers stand clear of the line and of the keyboard, and
+    // scroll there.
+    cx.update(|_, cx| dr_ui::touch::set_room(47.0, 336.0, 336.0, cx));
+    pump(cx);
+    cx.simulate_input("@");
+    until(cx, |cx| cx.debug_bounds("dr-editor-picker-rows").is_some());
+    let names = cx.debug_bounds("dr-editor-picker-rows").unwrap();
+    assert!(names.size.height >= px(44.0));
+    assert!(names.top() > field.top() && names.bottom() <= px(HALF.1 - 336.0));
     f.ws.close();
 }
 
