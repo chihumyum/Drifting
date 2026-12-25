@@ -1972,8 +1972,13 @@ impl Sidebar {
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.browsing_templates = false;
                         if in_structure {
-                            let _ = ws_back.update(cx, |ws, cx| {
-                                ws.exit_fill(window, cx);
+                            // Once this column is let go of: leaving the
+                            // fill reads and updates it.
+                            let ws = ws_back.clone();
+                            window.defer(cx, move |window, cx| {
+                                let _ = ws.update(cx, |ws, cx| {
+                                    ws.exit_fill(window, cx);
+                                });
                             });
                         }
                         cx.notify();

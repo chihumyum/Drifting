@@ -1,0 +1,358 @@
+//! A phone's left panel (docs/rust-rewrite/phone.md), under a finger: a tap
+//! on a row opens its page on the paper, a held row shows its card at the
+//! foot, a held row that is carried off changes place, the Tabs slide, and
+//! the filled board stands two cards wide.
+//!
+//! On GPUI's test platform, with raw touches its own recognizer reads.
+use std::time::{Duration, Instant};
+
+use dr_shell::{
+    Services, Settings, SettingsFile, ShellInfo, Workspace as Shell,
+    nav::Target,
+    settings::registry,
+    workspace::{Side, phone::stand::Stand},
+};
+use dr_workspace::{Actor, Workspace, WorkspaceOptions, library_options};
+use gpui::{
+    Bounds, Entity, Pixels, PlatformInput, Point, TestAppContext, TouchEvent, TouchId, TouchPhase,
+    VisualTestContext, point, px, size,
+};
+use serde_json::{Value, json};
+
+const W: f32 = 393.0;
+const H: f32 = 852.0;
+
+fn call(ws: &Workspace, name: &str, input: Value) -> Value {
+    ws.call(&Actor::User, name, input)
+        .unwrap_or_else(|e| panic!("{name}: {e}"))["output"]
+        .clone()
+}
+
+/// A book of one level 「样张」 with `cards` entries on it, each with a
+/// status, shown by the 「全部」 Tab.
+struct Sample {
+    _dir: tempfile::TempDir,
+    lib: Workspace,
+    book: String,
+    level: String,
+    entries: Vec<String>,
+}
+
+fn sample(cards: usize) -> Sample {
+    let dir = tempfile::tempdir().unwrap();
+    let store =
+        dr_store::Library::open(dir.path().join("lib"), library_options("0.2.0-dev")).unwrap();
+    let lib = Workspace::open(store, WorkspaceOptions::default()).unwrap();
+    let id_of = |v: Value| v["id"].as_str().expect("an id").to_owned();
+    let book = id_of(call(&lib, "project.create", json!({"name": "手机样张"})));
+    let level = id_of(call(
+        &lib,
+        "entry.create",
+        json!({"book": book, "parent": null, "level": true, "title": "样张"}),
+    ));
+    let entries = (1..=cards)
+        .map(|n| {
+            id_of(call(
+                &lib,
+                "entry.create",
+                json!({"book": book, "parent": level, "title": format!("条目{n}")}),
+            ))
+        })
+        .collect();
+    Sample {
+        _dir: dir,
+        lib,
+        book,
+        level,
+        entries,
+    }
+}
+
+/// A phone's window on the sample, motion reduced, its left panel out.
+fn open<'a>(cx: &'a mut TestAppContext, s: &Sample) -> (Entity<Shell>, &'a mut VisualTestContext) {
+    cx.executor().allow_parking();
+    cx.update(|cx| {
+        dr_shell::init(
+            ShellInfo {
+                app_name: "Drifting Next",
+                bundle_id: "cc.drifting.next.dev",
+                version: "0.2.0-dev",
+                url_scheme: "drifting-next-dev",
+                forced_appearance: None,
+            },
+            Services {
+                library: Some(s.lib.clone()),
+                book: Some(s.book.clone()),
+                ..Services::default()
+            },
+            SettingsFile::in_memory(),
+            cx,
+        );
+        dr_shell::strings::Strings::install(dr_i18n::Locale::ZhCn, cx);
+        dr_view_page::init(cx);
+        dr_view_elements::init(cx);
+        dr_ui::touch::set_phone(true, cx);
+        Settings::update(cx, |f| f.set(registry::REDUCE_MOTION, json!(true), None)).unwrap();
+    });
+    let (ws, cx) = cx.add_window_view(Shell::new);
+    cx.update(|window, _| window.activate_window());
+    cx.simulate_resize(size(px(W), px(H)));
+    wait(cx, "the book", |cx| {
+        ws.read_with(cx, |w, _| w.book.v3().is_some() && w.book_memory_ready())
+    });
+    stand_at(&ws, cx, Stand::Side(Side::Left));
+    let sidebar = ws.read_with(cx, |w, _| w.v3_sidebar.clone().expect("the left panel"));
+    sidebar.update(cx, |s, cx| s.select("tab-all", cx));
+    wait(cx, "the tree", |cx| row_of(cx, s, 0).is_some());
+    (ws, cx)
+}
+
+fn stand_at(ws: &Entity<Shell>, cx: &mut VisualTestContext, stand: Stand) {
+    ws.update_in(cx, |w, window, cx| w.stand_at(stand, window, cx));
+    pump(cx);
+    pump(cx);
+}
+
+fn pump(cx: &mut VisualTestContext) {
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.run_until_parked();
+}
+
+fn wait(cx: &mut VisualTestContext, what: &str, done: impl Fn(&mut VisualTestContext) -> bool) {
+    let until = Instant::now() + Duration::from_secs(15);
+    loop {
+        pump(cx);
+        if done(cx) {
+            return;
+        }
+        assert!(Instant::now() < until, "timed out waiting for {what}");
+        std::thread::sleep(Duration::from_millis(4));
+    }
+}
+
+fn touch(cx: &mut VisualTestContext, phase: TouchPhase, at: Point<Pixels>) {
+    cx.update(|window, cx| {
+        window.dispatch_event(
+            PlatformInput::Touch(TouchEvent {
+                id: TouchId(1),
+                phase,
+                position: at,
+                ..Default::default()
+            }),
+            cx,
+        );
+    });
+    pump(cx);
+}
+
+fn drag(cx: &mut VisualTestContext, from: Point<Pixels>, to: Point<Pixels>) {
+    for i in 1..=8 {
+        let t = i as f32 / 8.0;
+        touch(cx, TouchPhase::Moved, from + (to - from) * t);
+    }
+}
+
+fn tap(cx: &mut VisualTestContext, at: Point<Pixels>) {
+    touch(cx, TouchPhase::Started, at);
+    touch(cx, TouchPhase::Ended, at);
+    pump(cx);
+}
+
+/// A finger down on `at` until it holds.
+fn hold(cx: &mut VisualTestContext, at: Point<Pixels>) {
+    touch(cx, TouchPhase::Started, at);
+    cx.executor().advance_clock(Duration::from_millis(700));
+    pump(cx);
+}
+
+fn bounds(cx: &mut VisualTestContext, selector: String) -> Option<Bounds<Pixels>> {
+    cx.debug_bounds(Box::leak(selector.into_boxed_str()))
+}
+
+/// The row of the `n`th entry of the sample's level.
+fn row_of(cx: &mut VisualTestContext, s: &Sample, n: usize) -> Option<Bounds<Pixels>> {
+    bounds(cx, format!("kb-row-{}/{}", s.level, s.entries[n]))
+}
+
+/// The tree as 「列表」: the first of the two ways its second line switches.
+fn as_list(cx: &mut VisualTestContext, s: &Sample) {
+    let ways = cx.debug_bounds("v5-tab-unfilled-layout-scroll").unwrap();
+    tap(
+        cx,
+        point(ways.left() + ways.size.width / 4.0, ways.center().y),
+    );
+    wait(cx, "the list", |cx| {
+        row_of(cx, s, 0).is_some_and(|row| row.size.width > px(W / 2.0))
+    });
+}
+
+fn front(ws: &Entity<Shell>, cx: &mut VisualTestContext) -> Option<String> {
+    ws.read_with(cx, |w, _| w.nav.current().map(Target::key))
+}
+
+fn order(ws: &Entity<Shell>, s: &Sample, cx: &mut VisualTestContext) -> Vec<String> {
+    ws.read_with(cx, |w, _| {
+        w.book.v3().unwrap().levels[&s.level].children.clone()
+    })
+}
+
+#[gpui::test]
+fn a_tap_on_a_row_opens_its_page_on_the_paper(cx: &mut TestAppContext) {
+    let s = sample(4);
+    let (ws, cx) = open(cx, &s);
+    let tile = row_of(cx, &s, 1).unwrap();
+    assert!(tile.size.height >= px(44.0), "a tile to hit: {tile:?}");
+    as_list(cx, &s);
+    let row = row_of(cx, &s, 1).unwrap();
+    assert!(row.size.height >= px(44.0), "a row to hit: {row:?}");
+    tap(cx, row.center());
+    assert_eq!(front(&ws, cx), Some(format!("entry:{}", s.entries[1])));
+    assert_eq!(ws.read_with(cx, |w, cx| w.stand(cx)), Stand::Paper);
+}
+
+#[gpui::test]
+fn a_held_row_shows_its_card_and_opens_nothing(cx: &mut TestAppContext) {
+    let s = sample(4);
+    let (ws, cx) = open(cx, &s);
+    let before = front(&ws, cx);
+    let at = row_of(cx, &s, 1).unwrap().center();
+    hold(cx, at);
+    touch(cx, TouchPhase::Ended, at);
+    let card = cx.debug_bounds("entry-card").expect("its card");
+    assert!(card.bottom() > px(H / 2.0) && card.size.width > px(W * 0.8));
+    assert_eq!(front(&ws, cx), before, "held, not tapped");
+    assert_eq!(
+        ws.read_with(cx, |w, cx| w.stand(cx)),
+        Stand::Side(Side::Left)
+    );
+    for button in ["entry-card-open", "entry-card-comment", "entry-card-agent"] {
+        let at = cx.debug_bounds(button).expect("one of its three");
+        assert!(at.size.height >= px(44.0));
+    }
+    // Its 「打开」 is the row's tap.
+    let open = cx.debug_bounds("entry-card-open").unwrap().center();
+    tap(cx, open);
+    assert_eq!(front(&ws, cx), Some(format!("entry:{}", s.entries[1])));
+    assert_eq!(ws.read_with(cx, |w, cx| w.stand(cx)), Stand::Paper);
+    assert!(cx.debug_bounds("entry-card").is_none());
+}
+
+#[gpui::test]
+fn a_held_row_carried_off_changes_place(cx: &mut TestAppContext) {
+    let s = sample(4);
+    let (ws, cx) = open(cx, &s);
+    as_list(cx, &s);
+    let e = &s.entries;
+    assert_eq!(&order(&ws, &s, cx), e);
+    let from = row_of(cx, &s, 0).unwrap().center();
+    let onto = row_of(cx, &s, 2).unwrap();
+    let to = point(from.x, onto.bottom() - px(4.0));
+    hold(cx, from);
+    drag(cx, from, to);
+    assert!(cx.debug_bounds("entry-card").is_none(), "its card went");
+    touch(cx, TouchPhase::Ended, to);
+    let moved = vec![e[1].clone(), e[2].clone(), e[0].clone(), e[3].clone()];
+    wait(cx, "the row in its new place", |cx| {
+        order(&ws, &s, cx) == moved
+    });
+    assert_eq!(
+        ws.read_with(cx, |w, cx| w.stand(cx)),
+        Stand::Side(Side::Left)
+    );
+}
+
+#[gpui::test]
+fn a_finger_the_system_takes_moves_nothing(cx: &mut TestAppContext) {
+    let s = sample(4);
+    let (ws, cx) = open(cx, &s);
+    let from = row_of(cx, &s, 0).unwrap().center();
+    let to = row_of(cx, &s, 3).unwrap().center();
+    hold(cx, from);
+    drag(cx, from, to);
+    touch(cx, TouchPhase::Cancelled, to);
+    pump(cx);
+    assert_eq!(order(&ws, &s, cx), s.entries);
+    assert!(!cx.update(|_, cx| cx.has_active_drag()));
+}
+
+#[gpui::test]
+fn a_pan_over_the_rows_scrolls_and_neither_holds_nor_opens(cx: &mut TestAppContext) {
+    let s = sample(40);
+    let (ws, cx) = open(cx, &s);
+    let before = front(&ws, cx);
+    let row = row_of(cx, &s, 8).unwrap();
+    let (from, to) = (row.center(), row.center() - point(px(0.0), px(160.0)));
+    touch(cx, TouchPhase::Started, from);
+    drag(cx, from, to);
+    touch(cx, TouchPhase::Ended, to);
+    let now = row_of(cx, &s, 8).unwrap();
+    assert!(now.top() < row.top() - px(100.0), "{row:?} {now:?}");
+    assert_eq!(front(&ws, cx), before);
+    assert!(cx.debug_bounds("entry-card").is_none());
+}
+
+#[gpui::test]
+fn the_filled_board_stands_two_cards_wide_and_a_tap_opens_one(cx: &mut TestAppContext) {
+    let s = sample(4);
+    let (ws, cx) = open(cx, &s);
+    stand_at(&ws, cx, Stand::SideFull(Side::Left));
+    let first = s.entries[0].clone();
+    wait(cx, "the board", |cx| {
+        bounds(cx, format!("v3-board-card-{first}")).is_some()
+    });
+    let card = |cx: &mut VisualTestContext, n: usize| {
+        bounds(cx, format!("v3-board-card-{}", s.entries[n])).unwrap()
+    };
+    wait(cx, "the cards measured", |cx| {
+        card(cx, 0).size.height < px(120.0)
+    });
+    let (a, b) = (card(cx, 0), card(cx, 1));
+    assert!(
+        (a.top() - b.top()).abs() < px(1.0),
+        "side by side: {a:?} {b:?}"
+    );
+    assert!(b.left() > a.right());
+    assert!(a.left() >= px(12.0) && b.right() <= px(W - 12.0));
+    assert!(
+        a.left() <= px(32.0) && b.right() >= px(W - 32.0),
+        "no wide margin"
+    );
+    // The switch between its ways stands under the Tabs, not beside them.
+    let tabs = cx.debug_bounds("v3-tab-strip").unwrap();
+    let ways = cx.debug_bounds("v5-left-fill-controls").unwrap();
+    assert!(ways.top() >= tabs.bottom() - px(1.0), "{tabs:?} {ways:?}");
+
+    tap(cx, b.center());
+    assert_eq!(front(&ws, cx), Some(format!("entry:{}", s.entries[1])));
+    assert_eq!(ws.read_with(cx, |w, cx| w.stand(cx)), Stand::Paper);
+}
+
+/// The project's structure, where templates of one's own are switched on:
+/// its foot row stands inside a phone's window, and leads back out of it.
+#[gpui::test]
+fn the_structure_view_leads_back_out_on_a_phone(cx: &mut TestAppContext) {
+    let s = sample(4);
+    let (ws, cx) = open(cx, &s);
+    cx.update(|window, cx| {
+        dr_shell::v3::set_custom_templates_enabled(true, cx);
+        ws.update(cx, |w, cx| w.open_template_structure(window, cx));
+    });
+    wait(cx, "the structure", |cx| {
+        cx.debug_bounds("v5-template-collection-count").is_some()
+    });
+    let sidebar = ws.read_with(cx, |w, _| w.v3_sidebar.clone().unwrap());
+    assert!(sidebar.read_with(cx, |s, _| s.is_in_structure()));
+    let panel = cx.debug_bounds("v3-sidebar").unwrap();
+    let count = cx.debug_bounds("v5-template-collection-count").unwrap();
+    assert!(panel.right() <= px(W) && count.size.width > px(40.0));
+    // 「返回」, at the end of that row.
+    tap(cx, point(px(W - 24.0), count.center().y));
+    wait(cx, "out of the structure", |cx| {
+        !sidebar.read_with(cx, |s, _| s.is_in_structure())
+    });
+    assert_ne!(
+        ws.read_with(cx, |w, cx| w.stand(cx)),
+        Stand::SideFull(Side::Left)
+    );
+}

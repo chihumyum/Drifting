@@ -168,13 +168,7 @@ pub fn lifts() -> impl IntoElement {
             }
             window.on_mouse_event(|_: &MouseUpEvent, phase, window, cx| {
                 if phase == DispatchPhase::Capture && window.last_input_was_touch() {
-                    window.defer(cx, |window, cx| {
-                        let away = MouseMoveEvent {
-                            position: gpui::point(px(-1.0), px(-1.0)),
-                            ..Default::default()
-                        };
-                        window.dispatch_event(PlatformInput::MouseMove(away), cx);
-                    });
+                    hand_on(nowhere(), window, cx);
                 }
             });
         },
@@ -296,6 +290,19 @@ fn moved(at: Point<Pixels>) -> PlatformInput {
     })
 }
 
+/// A lifted finger's place: off the window, over nothing.
+const NOWHERE: Point<Pixels> = Point {
+    x: px(-1.0),
+    y: px(-1.0),
+};
+
+fn nowhere() -> PlatformInput {
+    PlatformInput::MouseMove(MouseMoveEvent {
+        position: NOWHERE,
+        ..Default::default()
+    })
+}
+
 fn released(at: Point<Pixels>) -> PlatformInput {
     PlatformInput::MouseUp(MouseUpEvent {
         button: MouseButton::Left,
@@ -318,8 +325,6 @@ fn carry_on(e: &LongPressEvent, window: &mut Window, cx: &mut App) {
     let Some(mut carry) = cx.default_global::<Carrying>().0 else {
         return;
     };
-    // Off the window, where nothing is: the press ends without a click.
-    let nowhere = point(px(-1.0), px(-1.0));
     match e.phase {
         TouchPhase::Started => {}
         TouchPhase::Moved => {
@@ -341,14 +346,16 @@ fn carry_on(e: &LongPressEvent, window: &mut Window, cx: &mut App) {
             if carry.away {
                 cx.stop_propagation();
                 hand_on(released(e.position), window, cx);
+                hand_on(nowhere(), window, cx);
             } else {
-                hand_on(released(nowhere), window, cx);
+                // Off the window: the press ends without a click.
+                hand_on(released(NOWHERE), window, cx);
             }
         }
         TouchPhase::Cancelled => {
             cx.default_global::<Carrying>().0 = None;
             cx.stop_active_drag(window);
-            hand_on(released(nowhere), window, cx);
+            hand_on(released(NOWHERE), window, cx);
         }
     }
 }
@@ -525,6 +532,7 @@ fn free_goes_on(
         Free::Down if e.phase == TouchPhase::Ended => {
             hand_on(pressed(e.position), window, cx);
             hand_on(released(e.position), window, cx);
+            hand_on(nowhere(), window, cx);
         }
         Free::Down if (e.position - last).magnitude() < f64::from(FREE_SLOP) => {}
         Free::Down | Free::Moving => {
@@ -615,4 +623,24 @@ pub fn sheet(
 /// Whether `bounds` hold a finger at `at`.
 pub fn holds(bounds: Option<Bounds<Pixels>>, at: gpui::Point<Pixels>) -> bool {
     bounds.is_some_and(|b| b.contains(&at))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::size;
+
+    #[test]
+    fn what_is_carried_near_an_edge_scrolls_that_way_the_nearer_the_faster() {
+        let list = Bounds::new(point(px(0.0), px(100.0)), size(px(300.0), px(600.0)));
+        let at = |y: f32| carry_step(list, point(px(150.0), px(y)));
+        // Toward the top: what is above comes down.
+        assert!(at(110.0) > at(140.0) && at(140.0) > 0.0);
+        assert!(at(690.0) < at(660.0) && at(660.0) < 0.0);
+        assert_eq!(at(400.0), 0.0);
+        assert_eq!(at(101.0) + at(699.0), 0.0);
+        // Off the list it is not the list's.
+        assert_eq!((at(90.0), at(710.0)), (0.0, 0.0));
+        assert!(at(100.0) <= CARRY_STEP);
+    }
 }

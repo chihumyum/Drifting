@@ -506,10 +506,9 @@ pub struct ElementOverview {
     /// On a phone: the entry whose card is up at the window's foot, in the
     /// place of `peek`.
     foot_card: Option<String>,
-    /// The canvas remembers where it stood; `settled`: a phone has looked at
-    /// it once, with its window measured.
-    placed: bool,
-    settled: bool,
+    /// On a phone the canvas opens fitted to its width, wherever it was
+    /// left: it has been, once its window was measured.
+    fitted: bool,
 
     // Canonical v3 relations, shared legend & linking
     pub(crate) relations: Vec<GraphRelation>,
@@ -608,8 +607,7 @@ impl ElementOverview {
             isle_island: None,
             peek,
             foot_card: None,
-            placed: false,
-            settled: false,
+            fitted: false,
             relations: Vec::new(),
             relation_types: Vec::new(),
             hidden_relation_type_ids: HashSet::new(),
@@ -725,6 +723,8 @@ impl ElementOverview {
 
         if id_changed {
             self.cancel_relation(cx);
+            self.fitted = false;
+            self.foot_card = None;
             self.book_id = book_id;
             self.book = book;
             self.memory_loaded_for = None;
@@ -780,7 +780,6 @@ impl ElementOverview {
             if let (Some([px, py]), Some(z)) = (parsed.pan, parsed.zoom) {
                 self.pan = point(px, py);
                 self.zoom = z.clamp(ZOOM_MIN, ZOOM_MAX);
-                self.placed = true;
             }
         }
         cx.notify();
@@ -1074,8 +1073,6 @@ impl ElementOverview {
         cx.notify();
     }
 
-    /// A tap on an entry or on an island's name, on a phone: its card comes
-    /// up at the foot, over the lines it has.
     /// However far a finger pushes, some of the nearest island stays in
     /// sight: a phone shows too little round them to find the way back.
     fn keep_in_sight(&mut self) {
@@ -1107,6 +1104,8 @@ impl ElementOverview {
         }
     }
 
+    /// A tap on an entry or on an island's name, on a phone: its card comes
+    /// up at the foot, over the lines it has.
     fn show_foot_card(&mut self, id: Option<String>, cx: &mut Context<Self>) {
         self.foot_card = id.filter(|id| self.book.v3().is_some_and(|v| v.entry(id).is_some()));
         // The entries nothing holds are an island of no entry: no card.
@@ -2682,16 +2681,12 @@ impl Render for ElementOverview {
             move |bounds, _, cx| {
                 let moved = entity.update(cx, |this, cx| {
                     this.viewport_bounds = Some(bounds);
-                    if !this.settled
+                    if !this.fitted
                         && this.memory_loaded_for.is_some()
                         && dr_ui::touch::is_phone(cx)
                     {
-                        this.settled = true;
-                        if this.placed {
-                            this.keep_in_sight();
-                        } else {
-                            this.reset_phone_view(cx);
-                        }
+                        this.fitted = true;
+                        this.reset_phone_view(cx);
                         return true;
                     }
                     let reveal = std::mem::take(&mut this.reveal_subject);

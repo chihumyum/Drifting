@@ -108,7 +108,8 @@ fn button(
         cx,
     )
     .debug_selector(move || selector)
-    .flex_1()
+    // As wide as its words ask, the rest shared out.
+    .flex_auto()
     .min_w_0()
     .h(px(ACT))
     .rounded(px(radius::MD))

@@ -1037,7 +1037,11 @@ pub(super) fn preview(
     window: &mut Window,
     cx: &mut App,
 ) -> Div {
-    let z = Sizes::of(&theme.scale);
+    let mut z = Sizes::of(&theme.scale);
+    if theme.touch() {
+        // Four characters, no more: a phone's card is half its window.
+        z.name_width = 4.0 * z.name.0 + 2.0;
+    }
     let mut col = div()
         .flex()
         .flex_col()
