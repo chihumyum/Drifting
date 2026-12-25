@@ -6,7 +6,7 @@
 use super::*;
 use crate::workspace::phone::stand::Stand;
 use dr_ui::{
-    components::Segmented,
+    components::{Segmented, scroll_x},
     fonts::weight,
     glass::{self, Kind, Mode, Spec, Tone},
     sand::KindMark,
@@ -98,10 +98,14 @@ fn button(
     let theme = Theme::of(window, cx);
     let (p, s) = (theme.palette, theme.scale);
     let selector = id.to_string();
+    let off = run.is_none();
     glass::glass_box(
         id,
         Kind::Hidden,
-        Mode::default(),
+        Mode {
+            disabled: off,
+            ..Mode::default()
+        },
         false,
         Spec::new(Tone::Clear, radius::MD),
         window,
@@ -119,18 +123,21 @@ fn button(
     .gap(px(6.0))
     .role(gpui::Role::Button)
     .aria_label(label.clone())
-    .when(run.is_none(), |el| el.opacity(0.4))
     .when_some(run, |el, run| {
         el.on_click(move |_, window, cx| run(window, cx))
     })
-    .child(sand::icon(icon, 18.0, p.ink(2).solid()))
+    .child(sand::icon(
+        icon,
+        18.0,
+        p.ink(if off { 5 } else { 2 }).solid(),
+    ))
     .child(
         div()
             .min_w_0()
             .truncate()
             .font_role(Role::Ui)
             .type_px(s.secondary, s.line_body)
-            .text_color(p.ink(1).solid())
+            .text_color(p.ink(if off { 5 } else { 1 }).solid())
             .child(label),
     )
     .into_any_element()
@@ -206,7 +213,7 @@ pub(super) fn body(
                     .min_w_0()
                     .font_role(Role::Structure)
                     .weight(weight::MEDIUM)
-                    .type_px(20.0, 28.0)
+                    .type_px(s.title, s.line_title)
                     .text_color(p.ink(1).solid())
                     .line_clamp(2)
                     .text_ellipsis()
@@ -325,11 +332,9 @@ pub(super) fn body(
                         .child(name),
                 )
                 .child(
-                    div()
-                        .id(SharedString::from(format!("{id}-choice-strip")))
+                    scroll_x(SharedString::from(format!("{id}-choice-strip")))
                         .flex_1()
                         .min_w_0()
-                        .overflow_x_scroll()
                         // From under the first value's own padding, so its
                         // words begin where the other fields' do.
                         .ml(px(-10.0))

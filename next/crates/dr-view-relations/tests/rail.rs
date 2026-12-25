@@ -2780,7 +2780,7 @@ fn on_a_phone_a_held_row_and_head_open_their_cards(cx: &mut TestAppContext) {
     let chip = format!("relations-row-{row}-{a}-chip");
     assert!(shown_at(cx, &chip).unwrap().size.height >= px(40.));
     tap(cx, &chip);
-    assert_eq!(*opened.borrow(), [a.clone()]);
+    assert_eq!(*opened.borrow(), std::slice::from_ref(&a));
 
     // ＋ on the right, from the row's card: the list is whole over the
     // keyboard.

@@ -13,7 +13,7 @@ use std::cell::Cell;
 use super::*;
 
 use dr_i18n::keys::agent_aside as ka;
-use dr_ui::components::{MenuItem, menu};
+use dr_ui::components::{MenuItem, menu, scroll_y};
 use dr_ui::touch;
 
 /// A page of the ring's card.
@@ -476,13 +476,11 @@ impl AgentPanel {
             },
             |_, _, _, _| {},
         );
-        div()
-            .id(SharedString::from(self.sel("agent-composer-scroll")))
+        scroll_y(SharedString::from(self.sel("agent-composer-scroll")))
             .w_full()
             .min_h(px(HIT))
             .max_h(px(row * FIELD_ROWS + FIELD_PAD * 2.0))
             .rounded(px(radius::SHEET))
-            .overflow_y_scroll()
             .track_scroll(&self.phone.field)
             .child(self.linked.clone())
             .child(follow.absolute().size_0())

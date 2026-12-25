@@ -35,7 +35,6 @@ use dr_ui::{
 use dr_workspace::commands::v3::types::TimelinePin;
 use hand::Thing;
 use sheet::Slab;
-use std::time::{Duration, Instant};
 
 /// One press of the zoom.
 const ZOOM: f32 = 1.25;
