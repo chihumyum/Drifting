@@ -250,11 +250,11 @@ pub async fn call(method: &str, params: Value, cx: &mut AsyncApp) -> Out {
             in_window(cx, |_, window, _| window.remove_window())?;
             Ok(json!({ "closed": true }))
         }),
-        "window.open" => cx.update(|cx| {
-            let handle = dr_shell::open_workspace(cx, |_, _| {}).map_err(window_error)?;
-            let any: AnyWindowHandle = handle.into();
+        "window.open" => {
+            let opened = cx.update(|cx| dr_shell::open_workspace(cx, |_, _| {}));
+            let any: AnyWindowHandle = opened.await.map_err(window_error)?.into();
             Ok(json!({ "window": any.window_id().as_u64() }))
-        }),
+        }
         "command.call" => command(&p, cx).await,
         "action.list" => cx.update(|cx| Ok(json!(cx.all_action_names()))),
         "action.dispatch" => cx.update(|cx| dispatch(&p, cx)),

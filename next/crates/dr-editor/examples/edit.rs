@@ -223,7 +223,7 @@ fn window(root: PathBuf, query: String) -> Result<(), String> {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 ..Default::default()
             },
-            |window, cx| {
+            move |window, cx| {
                 let editor = cx.new(|cx| {
                     ChapterEditor::open(
                         ws.clone(),
@@ -260,10 +260,13 @@ fn window(root: PathBuf, query: String) -> Result<(), String> {
                 })
             },
         );
-        if let Err(e) = opened {
-            eprintln!("open the window: {e}");
-            cx.quit();
-        }
+        cx.spawn(async move |cx| {
+            if let Err(e) = opened.await {
+                eprintln!("open the window: {e}");
+                cx.update(|cx| cx.quit());
+            }
+        })
+        .detach();
         cx.on_window_closed(|cx, _| cx.quit()).detach();
         cx.activate(true);
     });

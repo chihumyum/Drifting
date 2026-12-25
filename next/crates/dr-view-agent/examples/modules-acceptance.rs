@@ -244,26 +244,29 @@ fn main() -> anyhow::Result<()> {
             cx.set_global(Fixture {
                 _directory: directory,
             });
-            let handle =
-                dr_shell::open_workspace(cx, |window, _| window.activate_window()).unwrap();
-            handle
-                .update(cx, |workspace, _, cx| {
-                    workspace.open(
-                        Target::Entry {
-                            id: entry,
-                            module: None,
-                        },
-                        Open::KEEP,
-                        cx,
-                    );
-                    workspace
-                        .right
-                        .panes
-                        .click(PaneId::Primary, RightTab::Companion);
-                    cx.notify();
-                })
-                .unwrap();
-            dr_debug_bridge::start(cx);
+            let opened = dr_shell::open_workspace(cx, |window, _| window.activate_window());
+            cx.spawn(async move |cx| {
+                let handle = opened.await.unwrap();
+                handle
+                    .update(cx, |workspace, _, cx| {
+                        workspace.open(
+                            Target::Entry {
+                                id: entry,
+                                module: None,
+                            },
+                            Open::KEEP,
+                            cx,
+                        );
+                        workspace
+                            .right
+                            .panes
+                            .click(PaneId::Primary, RightTab::Companion);
+                        cx.notify();
+                    })
+                    .unwrap();
+                cx.update(dr_debug_bridge::start);
+            })
+            .detach();
         });
     Ok(())
 }

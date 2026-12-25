@@ -357,14 +357,17 @@ fn main() -> anyhow::Result<()> {
             theme::force_appearance(Some(Appearance::Light), cx);
             theme::set_density(Density::Standard, cx);
             let bounds = Bounds::centered(None, size(px(WINDOW_W), px(WINDOW_H)), cx);
-            cx.open_window(
+            let opened = cx.open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
                     ..Default::default()
                 },
                 |window, cx| cx.new(|cx| Gallery::new(window, cx)),
-            )
-            .expect("open the gallery window");
+            );
+            cx.spawn(async move |_| {
+                opened.await.expect("open the gallery window");
+            })
+            .detach();
             cx.activate(true);
         });
     Ok(())

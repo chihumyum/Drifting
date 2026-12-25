@@ -176,8 +176,7 @@ pub fn line_starts(prose: &Prose) -> Vec<usize> {
 /// an old (line, char).
 fn old_position(prose: &Prose, first: usize, last: usize, utf16: usize) -> Option<(usize, usize)> {
     let mut remaining = utf16;
-    for line_index in first..=last {
-        let line = &prose.lines[line_index];
+    for (line_index, line) in (first..).zip(&prose.lines[first..=last]) {
         for (ch, c) in line.text.chars().enumerate() {
             if c == HARD_BREAK || c == INLINE_OBJECT {
                 continue;

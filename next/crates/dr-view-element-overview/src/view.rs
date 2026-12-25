@@ -45,7 +45,7 @@ use dr_workspace::commands::v3::types::TabMount;
 use dr_workspace::{Actor, EntryCooccurrenceGraph, Workspace as Library};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, AppContext as _, Bounds, Canvas, Context, DragMoveEvent, ElementId, Entity,
+    AnyElement, AppContext as _, Bounds, Canvas, Context, DragMoveEvent, ElementId, Entity, Hsla,
     InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ParentElement, PinchEvent,
     Pixels, Point, Render, ScrollDelta, ScrollEvent, SharedString, StatefulInteractiveElement,
     Styled, Subscription, WeakEntity, Window, canvas, div, point, px,
@@ -2315,13 +2315,23 @@ impl ElementOverview {
                         .is_none_or(|s| s.contains(a) && s.contains(b))
                 };
 
-                // 1. Prose shared-paragraph sand lines (`正文同段`), batched into quantized
-                //    `(strength_bucket, touches_active)` strokes to avoid per-pair tessellation.
-                //    r1206 P2: the curves in sight and their strokes first, so that each
-                //    stroke is made with room for all its pieces.
+                // 1. Prose shared-paragraph sand lines (`正文同段`), as wide and as dark as
+                //    their `(strength_bucket, touches_active)`.
                 let has_active = active_id.is_some();
-                let mut in_sight = Vec::with_capacity(sand.len());
-                let mut room = [0usize; SAND_BUCKETS * 2];
+                let looks: [(Pixels, Hsla); SAND_BUCKETS * 2] = std::array::from_fn(|slot| {
+                    let strength = ((slot / 2) as f32) / ((SAND_BUCKETS - 1) as f32);
+                    let touches = slot % 2 == 1;
+                    let mut alpha = 0.18 + strength * 0.42;
+                    if has_active {
+                        alpha = if touches {
+                            (alpha * 1.7).min(0.90)
+                        } else {
+                            alpha * 0.15
+                        };
+                    }
+                    let stroke_w = (1.2 + strength * 2.0).clamp(1.0, 3.2);
+                    (px(stroke_w), sand_color.alpha(alpha))
+                });
                 for curve in sand.iter() {
                     let pair = &sand_pairs[curve.pair];
                     if !seen(&pair.a, &pair.b) {
@@ -2333,43 +2343,16 @@ impl ElementOverview {
                     if off_screen(p0, ctrl, p2) {
                         continue;
                     }
-                    let touches = active_id.as_deref().is_some_and(|aid| {
-                        let pair = &sand_pairs[curve.pair];
-                        pair.a == aid || pair.b == aid
-                    });
-                    let slot = curve.bucket * 2 + usize::from(touches);
-                    room[slot] += strokes::pieces(p0, ctrl, p2);
-                    in_sight.push((slot, p0, ctrl, p2));
-                }
-                let mut sand_batches: [Option<(strokes::Strokes, f32)>; SAND_BUCKETS * 2] =
-                    std::array::from_fn(|_| None);
-                for (slot, p0, ctrl, p2) in in_sight {
-                    let (builder, _) = sand_batches[slot].get_or_insert_with(|| {
-                        let strength = ((slot / 2) as f32) / ((SAND_BUCKETS - 1) as f32);
-                        let touches = slot % 2 == 1;
-                        let mut alpha = 0.18 + strength * 0.42;
-                        if has_active {
-                            alpha = if touches {
-                                (alpha * 1.7).min(0.90)
-                            } else {
-                                alpha * 0.15
-                            };
-                        }
-                        let stroke_w = (1.2 + strength * 2.0).clamp(1.0, 3.2);
-                        (strokes::Strokes::with_room(px(stroke_w), room[slot]), alpha)
-                    });
-                    builder.curve(p0, ctrl, p2);
-                }
-
-                for (builder, alpha) in sand_batches.into_iter().flatten() {
-                    if let Some(path) = builder.into_path() {
-                        window.paint_path(path, sand_color.alpha(alpha));
+                    let touches = active_id
+                        .as_deref()
+                        .is_some_and(|aid| pair.a == aid || pair.b == aid);
+                    let (width, color) = looks[curve.bucket * 2 + usize::from(touches)];
+                    if let Some(path) = strokes::stroked(width, p0, ctrl, p2) {
+                        window.paint_path(path, color);
                     }
                 }
 
-                // 2. Canonical relation arcs, each its own path: drawn as
-                //    one, overlapping arcs came out a few levels different
-                //    where they cross (r1206 P2 tried it).
+                // 2. Canonical relation arcs.
                 for edge in curves.iter().filter(|e| seen(&e.from_id, &e.to_id)) {
                     let is_selected = active_id
                         .as_deref()
@@ -2385,10 +2368,7 @@ impl ElementOverview {
                     let from = to_screen(edge.p0.x_f32(), edge.p0.y_f32());
                     let ctrl = to_screen(edge.ctrl.x_f32(), edge.ctrl.y_f32());
                     let to = to_screen(edge.p2.x_f32(), edge.p2.y_f32());
-                    let mut builder =
-                        strokes::Strokes::with_room(px(stroke_w), strokes::pieces(from, ctrl, to));
-                    builder.curve(from, ctrl, to);
-                    if let Some(path) = builder.into_path() {
+                    if let Some(path) = strokes::stroked(px(stroke_w), from, ctrl, to) {
                         window.paint_path(path, edge.color.alpha(alpha));
                     }
                 }

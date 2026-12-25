@@ -245,8 +245,12 @@ fn main() -> anyhow::Result<()> {
             });
             cx.on_action(hold_writer);
             cx.on_action(release_writer);
-            dr_shell::open_workspace(cx, |window, _| window.activate_window()).unwrap();
-            dr_debug_bridge::start(cx);
+            let opened = dr_shell::open_workspace(cx, |window, _| window.activate_window());
+            cx.spawn(async move |cx| {
+                opened.await.unwrap();
+                cx.update(dr_debug_bridge::start);
+            })
+            .detach();
         });
     Ok(())
 }

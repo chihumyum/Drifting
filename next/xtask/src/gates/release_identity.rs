@@ -40,7 +40,7 @@ pub const DEVELOPMENT_MARKER: &str = "drifting-build-identity:development";
 /// (`dr_platform::identity::RELEASE_MARKER`).
 pub const RELEASE_MARKER: &str = "drifting-build-identity:release";
 /// GPUI's error context when it compiles the Metal shaders at run time
-/// (`gpui_apple`'s `metal_renderer.rs`, `runtime_shaders`).
+/// (`gpui_platform_apple`'s `metal_renderer.rs`, `runtime_shaders`).
 pub const RUNTIME_SHADERS_MARKER: &str = "building Metal library";
 /// Its context when it loads the precompiled library instead.
 pub const PRECOMPILED_SHADERS_MARKER: &str = "loading Metal library";

@@ -90,12 +90,12 @@ fn main() {
             doc,
         }]);
         let bounds = Bounds::centered(None, size(px(900.), px(700.)), cx);
-        cx.open_window(
+        let opened = cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 ..Default::default()
             },
-            |window, cx| {
+            move |window, cx| {
                 let editor = cx.new(|cx| {
                     ProseEditor::with_options(book, ProseStyle::default(), options(), window, cx)
                 });
@@ -121,8 +121,11 @@ fn main() {
                 window.focus(&focus, cx);
                 cx.new(|_| Demo { editor, other })
             },
-        )
-        .expect("open the window");
+        );
+        cx.spawn(async move |_| {
+            opened.await.expect("open the window");
+        })
+        .detach();
         // Closing the window ends the demo (Windows keeps running otherwise).
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {

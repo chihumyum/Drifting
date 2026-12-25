@@ -73,7 +73,7 @@ members = [
 
 [workspace.package]
 edition = "2024"
-rust-version = "1.98"
+rust-version = "1.100"
 license = "AGPL-3.0-or-later"
 publish = false
 
@@ -89,13 +89,14 @@ dr-agent-tools = { path = "crates/dr-agent-tools" }
 dr-mcp = { path = "crates/dr-mcp" }
 dr-view-agent = { path = "crates/dr-view-agent" }
 url = "2.5"
-# GPUI is pinned to a Zed stable release tag (decision D1). It carries no
-# patch since v1.29.3: upstream stops the idle display link itself
-# (zed#65472), which `patches/gpui/0001` did on v1.27.0. A patch the author
-# chooses to carry goes on the fork's tag `v<Zed tag>-drifting.<n>`
-# (patches/gpui/README.md). Upgrade on a schedule: bump the three entries
-# together, then rerun the spike benchmarks.
-gpui = { git = "https://github.com/zed-industries/zed", tag = "v1.29.3" }
+# GPUI is pinned to an exact release on crates.io, published from
+# github.com/zed-industries/gpui (decision D1). It carries no patch; one the
+# author chooses to carry goes on a fork's tag `v<release>-drifting.<n>`,
+# with all three entries pointing at that tag (patches/gpui/README.md): a
+# second gpui from another source compiles and then mismatches its own
+# traits. Upgrade on a schedule: bump the three entries together, then rerun
+# the spike benchmarks.
+gpui = "=0.3.0"
 # `font-kit` rasterizes glyphs on macOS; without it GPUI lays text out but
 # draws none (Windows uses DirectWrite either way). `runtime_shaders` (compile
 # the Metal shaders when the app starts, so a build needs no Metal Toolchain)
@@ -104,7 +105,7 @@ gpui = { git = "https://github.com/zed-industries/zed", tag = "v1.29.3" }
 # executable asks for it itself: the app through its default feature
 # `runtime-shaders` (the release build passes `--no-default-features`), every
 # test, example and capture dependency in its own line.
-gpui_platform = { git = "https://github.com/zed-industries/zed", tag = "v1.29.3", features = ["font-kit"] }
+gpui_platform = { version = "=0.3.0", features = ["font-kit"] }
 
 # Loro is pinned exactly; its Rust API still has breaking changes.
 loro = "=1.18.0"
@@ -117,7 +118,7 @@ gpui-prose = { path = "crates/gpui-prose" }
 gpui-ime = { path = "crates/gpui-ime" }
 prose-linebreak = { path = "crates/prose-linebreak", default-features = false }
 # GPUI's own B-tree (Apache-2.0), for gpui-prose's paragraph index.
-sum_tree = { git = "https://github.com/zed-industries/zed", tag = "v1.29.3" }
+sum_tree = { package = "gpui_sum_tree", version = "=0.3.0" }
 # gpui-prose (F4): word and grapheme-cluster boundaries, Chinese words from the
 # dictionary. Same 2.4 line as the icu_* crates GPUI already pulls in; no LSTM.
 icu_segmenter = { version = "2.4", default-features = false, features = ["compiled_data"] }
@@ -386,14 +387,6 @@ png = "0.18"
 # is mozillazg's pinyin-data (MIT, from Unihan). Only the plain spellings
 # and every reading of a polyphone.
 pinyin = { version = "0.11.0", default-features = false, features = ["plain", "heteronym"] }
-
-# Zed patches these crates.io crates in its own workspace; a git dependency
-# does not inherit [patch], so GPUI's consumers repeat the ones it needs.
-[patch.crates-io]
-async-process = { git = "https://github.com/zed-industries/async-process.git", rev = "0b6d6713570af61806e1e5cb40e0f757cb93fd9d" }
-async-task = { git = "https://github.com/zed-industries/async-task.git", rev = "015845a19fc31752c02367567d3b8900a406f9da" }
-calloop = { git = "https://github.com/zed-industries/calloop", rev = "3759371fee14c40066d64777e2a36b6ffcc22590" }
-windows-capture = { git = "https://github.com/zed-industries/windows-capture.git", rev = "f0d6c1b6691db75461b732f6d5ff56eed002eeb9" }
 
 [profile.dev]
 # Line tables only: panics, backtraces and breakpoints keep file and line,

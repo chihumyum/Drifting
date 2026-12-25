@@ -1,6 +1,6 @@
 //! Telling the system input method to drop its marked text, which GPUI
-//! v1.27 has no call for (G3 in the F4 patch ledger would add one), and
-//! telling input that arrives too late.
+//! has no call for (G3 in the F4 patch ledger would add one), and telling
+//! input that arrives too late.
 //!
 //! When the editor loses focus mid-composition it drops the marked text and
 //! asks the input method to drop it too (the author's rule,
@@ -13,10 +13,11 @@
 //!   `ImmNotifyIME(himc, NI_COMPOSITIONSTR, CPS_CANCEL, 0)` →
 //!   `ImmReleaseContext`.
 //!
-//! # How GPUI v1.27's Windows backend drives the editor
+//! # How GPUI's Windows backend drives the editor
 //!
-//! `gpui_windows` speaks IMM32 only (input methods built on TSF, Microsoft
-//! Pinyin among them, reach it through Windows' IMM32 compatibility layer):
+//! `gpui_platform_windows` (read at 0.3.0; the same since v1.27) speaks IMM32
+//! only (input methods built on TSF, Microsoft Pinyin among them, reach it
+//! through Windows' IMM32 compatibility layer):
 //!
 //! - `WM_IME_COMPOSITION` with `GCS_RESULTSTR` → `replace_text_in_range(None,
 //!   result)`; with `GCS_COMPSTR` → `replace_and_mark_text_in_range(None,
@@ -72,9 +73,11 @@
 //!    the editor's mouse-down: [`SystemIme::pointer_press_in_flight`] reads
 //!    `[NSApp currentEvent]`, and a commit that arrives while it is a
 //!    button going down is dropped with the marked text (`input/ime.rs`).
-//!    An input method that leaves its marked text alone gets the same end
-//!    from the mouse-down. Not verified with a real input method: see the
-//!    manual tests in `docs/rust-rewrite/foundations/f4c-input.md`.
+//!    When the input method leaves the press alone, GPUI (since 0.3.0) has
+//!    it discard its marked text and calls `unmark_text`, still before the
+//!    editor's mouse-down: that too arrives during the press and drops the
+//!    marked text. Not verified with a real input method: see the manual
+//!    tests in `docs/rust-rewrite/foundations/f4c-input.md`.
 //!
 //! # Drawing an edit at once (macOS)
 //!

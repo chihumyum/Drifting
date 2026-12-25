@@ -30,7 +30,8 @@ shell = ["dep:gpui_platform", "gpui_platform/runtime_shaders", "dep:libc", "dep:
 gpui.workspace = true
 loro.workspace = true
 
-# Without `font-kit`, gpui_macos renders no text at all (it logs a warning).
+# Without `font-kit`, gpui_platform_macos renders no text at all (it
+# logs a warning).
 gpui_platform = { workspace = true, optional = true, features = ["font-kit"] }
 log = { workspace = true, optional = true }
 rusqlite = { workspace = true, optional = true }

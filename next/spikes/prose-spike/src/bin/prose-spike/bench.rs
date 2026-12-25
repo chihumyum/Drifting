@@ -174,7 +174,7 @@ fn build_json() -> J {
                 "release"
             }),
         ),
-        ("gpui", J::str("zed v1.29.3 (git tag), runtime_shaders")),
+        ("gpui", J::str("0.3.0 (crates.io), runtime_shaders")),
         ("loro", J::str("=1.17.1")),
     ])
 }
@@ -211,6 +211,7 @@ pub fn run_window(out: Option<String>, quick: bool) {
         let (window, display) = shell::open_window(cx, titles, true, true, true);
         let out = out.clone();
         cx.spawn(async move |cx| {
+            let window = window.await;
             let report = window_scenarios(window, &book, &chapter, display, quick, cx).await;
             let text = report.to_pretty();
             match &out {

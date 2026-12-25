@@ -389,9 +389,13 @@ fn mcp_v1_owner(root: &Path) -> Option<dr_mcp::v1::Owner> {
 }
 
 fn open_workspace(cx: &mut App) {
-    if let Err(error) = dr_shell::open_workspace(cx, probe::window_opened) {
-        log::error!("could not open the workspace: {error:#}");
-    }
+    let opened = dr_shell::open_workspace(cx, probe::window_opened);
+    cx.spawn(async move |_| {
+        if let Err(error) = opened.await {
+            log::error!("could not open the workspace: {error:#}");
+        }
+    })
+    .detach();
 }
 
 #[cfg(test)]

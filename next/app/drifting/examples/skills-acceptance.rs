@@ -405,19 +405,22 @@ fn main() -> anyhow::Result<()> {
                 _directory: directory,
                 _server: server,
             });
-            let handle =
-                dr_shell::open_workspace(cx, |window, _| window.activate_window()).unwrap();
-            // The right column, when shown, shows the Agent.
-            handle
-                .update(cx, |workspace, _, cx| {
-                    workspace
-                        .right
-                        .panes
-                        .click(PaneId::Primary, RightTab::Companion);
-                    cx.notify();
-                })
-                .unwrap();
-            dr_debug_bridge::start(cx);
+            let opened = dr_shell::open_workspace(cx, |window, _| window.activate_window());
+            cx.spawn(async move |cx| {
+                let handle = opened.await.unwrap();
+                // The right column, when shown, shows the Agent.
+                handle
+                    .update(cx, |workspace, _, cx| {
+                        workspace
+                            .right
+                            .panes
+                            .click(PaneId::Primary, RightTab::Companion);
+                        cx.notify();
+                    })
+                    .unwrap();
+                cx.update(dr_debug_bridge::start);
+            })
+            .detach();
         });
     Ok(())
 }

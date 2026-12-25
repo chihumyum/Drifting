@@ -66,7 +66,7 @@ fn close_library(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn inert_controller_leaves_macos_window_close_unchanged(cx: &mut TestAppContext) {
+async fn inert_controller_leaves_macos_window_close_unchanged(cx: &mut TestAppContext) {
     let (_dir, book_id) = setup_shell(cx);
     let controller = TrayController::with_platform(&DEVELOPMENT, TrayLabels::default(), false);
     // Do not install the Windows controller: default shell matches macOS.
@@ -74,6 +74,7 @@ fn inert_controller_leaves_macos_window_close_unchanged(cx: &mut TestAppContext)
 
     let handle = cx
         .update(|cx| dr_shell::open_workspace(cx, |_, _| {}))
+        .await
         .unwrap();
     cx.run_until_parked();
 
@@ -96,7 +97,7 @@ fn inert_controller_leaves_macos_window_close_unchanged(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
-fn windows_tray_hides_an_open_book_restores_it_and_tracks_locale(cx: &mut TestAppContext) {
+async fn windows_tray_hides_an_open_book_restores_it_and_tracks_locale(cx: &mut TestAppContext) {
     let (_dir, book_id) = setup_shell(cx);
     let controller = TrayController::with_platform(&DEVELOPMENT, TrayLabels::default(), true);
     cx.update(|cx| {
@@ -107,6 +108,7 @@ fn windows_tray_hides_an_open_book_restores_it_and_tracks_locale(cx: &mut TestAp
 
     let handle = cx
         .update(|cx| dr_shell::open_workspace(cx, |_, _| {}))
+        .await
         .unwrap();
     let weak = cx.update(|cx| handle.entity(cx).unwrap().downgrade());
     cx.run_until_parked();
@@ -171,7 +173,7 @@ fn windows_tray_hides_an_open_book_restores_it_and_tracks_locale(cx: &mut TestAp
 }
 
 #[gpui::test]
-fn windows_without_notification_icon_quits_instead_of_hiding_and_cancels_on_failed_release(
+async fn windows_without_notification_icon_quits_instead_of_hiding_and_cancels_on_failed_release(
     cx: &mut TestAppContext,
 ) {
     let (_dir, _book_id) = setup_shell(cx);
@@ -201,6 +203,7 @@ fn windows_without_notification_icon_quits_instead_of_hiding_and_cancels_on_fail
 
     let handle = cx
         .update(|cx| dr_shell::open_workspace(cx, |_, _| {}))
+        .await
         .unwrap();
     let weak = cx.update(|cx| handle.entity(cx).unwrap().downgrade());
     cx.run_until_parked();

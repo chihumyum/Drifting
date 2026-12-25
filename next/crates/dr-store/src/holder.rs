@@ -1154,7 +1154,7 @@ impl Holder {
         }
         if let Some(faults) = &self.lib.options.append_faults
             && faults
-                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1))
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1))
                 .is_ok()
         {
             return Err(StoreError::Io(std::io::Error::other(

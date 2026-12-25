@@ -1,4 +1,4 @@
-//! What the editor needs from the platform that GPUI v1.27 does not offer.
+//! What the editor needs from the platform that GPUI does not offer.
 
 use gpui::Window;
 

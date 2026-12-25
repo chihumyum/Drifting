@@ -22,7 +22,7 @@
 //! application().with_assets(dr_ui::Assets::new()).run(|cx| {
 //!     dr_ui::init(cx)?;
 //!     dr_shell::init(ShellInfo { .. }, Services { .. }, settings_file, cx);
-//!     dr_shell::open_workspace(cx, |window, cx| { /* first-frame probe */ })?;
+//!     dr_shell::open_workspace(cx, |window, cx| { /* first-frame probe */ }).detach();
 //! });
 //! ```
 
@@ -54,7 +54,8 @@ use std::sync::Arc;
 
 use dr_platform::DeepLinks;
 use dr_platform::crash::CrashReporting;
-use gpui::{App, AppContext as _, Global, Window, WindowHandle};
+use futures::{FutureExt as _, future::Shared};
+use gpui::{App, AppContext as _, Global, Task, Window, WindowHandle};
 
 pub use dr_editor::decor::ReviewFocus;
 pub use dr_view_review::NewComment;
@@ -165,30 +166,53 @@ pub fn init(info: ShellInfo, services: Services, file: SettingsFile, cx: &mut Ap
     // M40: the Markdown folder over the library, when one is chosen.
 }
 
+/// The workspace window on its way: GPUI opens a window on a later turn of
+/// the main thread (since 0.3.0), so a second request before that (the Dock
+/// icon, the notification area) waits for this one instead of opening
+/// another window.
+struct Opening(Shared<Task<Result<WindowHandle<Workspace>, Arc<anyhow::Error>>>>);
+
+impl Global for Opening {}
+
 /// Opens the workspace window, or brings the open one forward.
 /// `on_open` runs once the window exists (the app's first-frame probe).
+/// The window opens whether or not the caller keeps the task.
 pub fn open_workspace(
     cx: &mut App,
     on_open: impl FnOnce(&mut Window, &mut App) + 'static,
-) -> anyhow::Result<WindowHandle<Workspace>> {
+) -> Task<anyhow::Result<WindowHandle<Workspace>>> {
     if let Some(handle) = cx
         .windows()
         .into_iter()
         .find_map(|window| window.downcast::<Workspace>())
     {
-        handle.update(cx, |_, window, _| {
+        let shown = handle.update(cx, |_, window, _| {
             tray::restore_window(window);
             window.activate_window();
-        })?;
-        return Ok(handle);
+        });
+        return Task::ready(shown.map(|()| handle));
     }
-    let options = workspace::window_options(cx);
-    let handle = cx.open_window(options, |window, cx| {
-        let view = cx.new(|cx| Workspace::new(window, cx));
-        on_open(window, cx);
-        view
-    })?;
-    Ok(handle)
+    let opening = match cx.try_global::<Opening>() {
+        Some(opening) => opening.0.clone(),
+        None => {
+            let options = workspace::window_options(cx);
+            let window = cx.open_window(options, |window, cx| {
+                let view = cx.new(|cx| Workspace::new(window, cx));
+                on_open(window, cx);
+                view
+            });
+            let opening = cx
+                .spawn(async move |cx| {
+                    let window = window.await.map_err(Arc::new);
+                    cx.update(|cx| cx.remove_global::<Opening>());
+                    window
+                })
+                .shared();
+            cx.set_global(Opening(opening.clone()));
+            opening
+        }
+    };
+    cx.spawn(async move |_| opening.await.map_err(|error| anyhow::anyhow!("{error:#}")))
 }
 
 pub mod v3;

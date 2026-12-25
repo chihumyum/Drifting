@@ -3,8 +3,9 @@
 use dr_shell::{actions::About, menus};
 use dr_ui::{Theme, fonts::Role, style::DrStyled};
 use gpui::{
-    App, AppContext, Bounds, Context, IntoElement, ParentElement, Render, Styled, Subscription,
-    TitlebarOptions, Window, WindowBounds, WindowHandle, WindowOptions, div, px, size,
+    App, AppContext, Bounds, Context, Global, IntoElement, ParentElement, Render, Styled,
+    Subscription, Task, TitlebarOptions, Window, WindowBounds, WindowHandle, WindowOptions, div,
+    px, size,
 };
 
 use crate::identity::{self, APP_NAME, BUNDLE_ID};
@@ -50,6 +51,12 @@ impl Render for AboutWindow {
     }
 }
 
+/// The window is on its way: GPUI opens it on a later turn of the main
+/// thread, and a second request before that must not open another.
+struct Opening;
+
+impl Global for Opening {}
+
 pub fn open(_: &About, cx: &mut App) {
     menus::after_dispatch(cx, |cx| {
         let existing = cx
@@ -57,16 +64,28 @@ pub fn open(_: &About, cx: &mut App) {
             .into_iter()
             .find_map(|window| window.downcast::<AboutWindow>());
         let shown = match existing {
-            Some(handle) => handle.update(cx, |_, window, _| window.activate_window()),
-            None => open_window(cx).map(|_| ()),
+            Some(handle) => Task::ready(handle.update(cx, |_, window, _| window.activate_window())),
+            None if cx.has_global::<Opening>() => return,
+            None => {
+                cx.set_global(Opening);
+                let window = open_window(cx);
+                cx.spawn(async move |cx| {
+                    let window = window.await;
+                    cx.update(|cx| cx.remove_global::<Opening>());
+                    window.map(|_| ())
+                })
+            }
         };
-        if let Err(error) = shown {
-            log::error!("could not show the About window: {error:#}");
-        }
+        cx.spawn(async move |_| {
+            if let Err(error) = shown.await {
+                log::error!("could not show the About window: {error:#}");
+            }
+        })
+        .detach();
     });
 }
 
-fn open_window(cx: &mut App) -> anyhow::Result<WindowHandle<AboutWindow>> {
+fn open_window(cx: &mut App) -> Task<anyhow::Result<WindowHandle<AboutWindow>>> {
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
             None,

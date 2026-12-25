@@ -6,8 +6,8 @@ use std::{cell::Cell, rc::Rc, time::Instant};
 
 use gpui::{
     App, AppContext, Bounds, Context, DisplayId, Entity, Focusable, FontWeight, KeyBinding,
-    MouseButton, Render, SharedString, Window, WindowBounds, WindowHandle, WindowOptions, actions,
-    div, prelude::*, px, size, uniform_list,
+    MouseButton, Render, SharedString, Task, Window, WindowBounds, WindowHandle, WindowOptions,
+    actions, div, prelude::*, px, size, uniform_list,
 };
 use gpui_prose::{Book, EditorOptions, ProseEditor, ProseStyle};
 
@@ -188,9 +188,12 @@ impl Render for Root {
     }
 }
 
+/// A display, whether it is the built-in panel, and its refresh rate in Hz.
+type ProbeDisplay = (DisplayId, bool, f64);
+
 /// The display to put a measurement window on: the built-in panel (120 Hz on
 /// the reference machine) when there is one, else the primary display.
-pub fn pick_display(cx: &App, prefer_builtin: bool) -> Option<(DisplayId, bool, f64)> {
+pub fn pick_display(cx: &App, prefer_builtin: bool) -> Option<ProbeDisplay> {
     let displays = cx.displays();
     let facts = |d: &Rc<dyn gpui::PlatformDisplay>| {
         let id = d.id();
@@ -214,38 +217,37 @@ pub fn open_window(
     sidebar: bool,
     prefer_builtin: bool,
     on_top: bool,
-) -> (WindowHandle<Root>, Option<(DisplayId, bool, f64)>) {
+) -> (Task<WindowHandle<Root>>, Option<ProbeDisplay>) {
     cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
     cx.on_action(|_: &Quit, cx| cx.quit());
     gpui_prose::bind_keys(cx);
     let display = pick_display(cx, prefer_builtin);
     let display_id = display.map(|(id, _, _)| id);
     let bounds = Bounds::centered(display_id, size(px(1180.), px(820.)), cx);
-    let window = cx
-        .open_window(
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                display_id,
-                kind: if on_top {
-                    gpui::WindowKind::PopUp
-                } else {
-                    gpui::WindowKind::Normal
-                },
-                // GPUI caps frames of a window that is not the key window at
-                // 30 fps, but only frames that carry next-frame callbacks — the
-                // very hook the measurements use. The author types in the key
-                // window, which is never capped, so the measurement window
-                // turns the cap off to match.
-                inactive_frame_interval: if on_top {
-                    None
-                } else {
-                    WindowOptions::default().inactive_frame_interval
-                },
-                ..Default::default()
+    let opened = cx.open_window(
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            display_id,
+            kind: if on_top {
+                gpui::WindowKind::PopUp
+            } else {
+                gpui::WindowKind::Normal
             },
-            |_, cx| cx.new(|_| Root::new(titles, sidebar)),
-        )
-        .expect("open the probe window");
+            // GPUI caps frames of a window that is not the key window at
+            // 30 fps, but only frames that carry next-frame callbacks — the
+            // very hook the measurements use. The author types in the key
+            // window, which is never capped, so the measurement window
+            // turns the cap off to match.
+            inactive_frame_interval: if on_top {
+                None
+            } else {
+                WindowOptions::default().inactive_frame_interval
+            },
+            ..Default::default()
+        },
+        move |_, cx| cx.new(|_| Root::new(titles, sidebar)),
+    );
+    let window = cx.spawn(async move |_| opened.await.expect("open the probe window"));
     cx.activate(true);
     (window, display)
 }
@@ -261,19 +263,23 @@ pub fn run(book_mode: bool, builtin: bool, on_top: bool) {
             vec![corpus.chapter_title()]
         };
         let (window, _) = open_window(cx, titles, book_mode, builtin, on_top);
-        window
-            .update(cx, |root, window, cx| {
-                let book = if book_mode {
-                    corpus.book()
-                } else {
-                    corpus.chapter()
-                };
-                root.stored_len = true;
-                root.corpus = Some(corpus.clone());
-                let editor = root.open(book, window, cx);
-                let focus = editor.read(cx).focus_handle(cx);
-                window.focus(&focus, cx);
-            })
-            .ok();
+        cx.spawn(async move |cx| {
+            let window = window.await;
+            window
+                .update(cx, |root, window, cx| {
+                    let book = if book_mode {
+                        corpus.book()
+                    } else {
+                        corpus.chapter()
+                    };
+                    root.stored_len = true;
+                    root.corpus = Some(corpus.clone());
+                    let editor = root.open(book, window, cx);
+                    let focus = editor.read(cx).focus_handle(cx);
+                    window.focus(&focus, cx);
+                })
+                .ok();
+        })
+        .detach();
     });
 }

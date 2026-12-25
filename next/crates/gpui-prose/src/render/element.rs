@@ -354,7 +354,7 @@ impl Element for ParagraphElement {
             (lo.max(0.) as usize)..(hi.max(0.) as usize).min(rows)
         };
 
-        window.paint_layer(layer_bounds, |window| {
+        window.paint_layer(|window| {
             self.paint_block_washes(bounds, shaped, origin, rows, window);
             self.paint_quote_wash(bounds, shaped.left, origin, rows, window);
             for deco in &self.decos {
@@ -416,7 +416,7 @@ impl Element for ParagraphElement {
         });
 
         let mut task_box = None;
-        window.paint_layer(layer_bounds, |window| {
+        window.paint_layer(|window| {
             if let Some((range, past_end)) = self.selection.clone() {
                 for rect in lay.selection_rects(range, past_end, lh) {
                     window.paint_quad(fill(
@@ -531,7 +531,7 @@ impl Element for ParagraphElement {
             .iter()
             .any(|d| matches!(d.kind, ParaKind::Underline { .. }))
         {
-            window.paint_layer(layer_bounds, |window| {
+            window.paint_layer(|window| {
                 for deco in &self.decos {
                     let ParaKind::Underline {
                         brush,

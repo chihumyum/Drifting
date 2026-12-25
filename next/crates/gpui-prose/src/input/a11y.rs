@@ -37,7 +37,7 @@
 //!
 //! Only built while a screen reader is connected ([`Window::is_a11y_active`]);
 //! paragraphs that did not change reuse their runs. While one is connected
-//! the editor is drawn uncached ([`editor_view`]): GPUI v1.27 drops the
+//! the editor is drawn uncached ([`editor_view`]): GPUI drops the
 //! accessibility nodes of a cached view on frames that reuse it.
 
 use std::{
@@ -595,7 +595,7 @@ fn offset_of(doc: &ProseDoc, line: usize, runs: &ParagraphRuns, ch: usize) -> us
 
 /// The editor as a view element: cached (replayed untouched when nothing in
 /// it changed) unless a screen reader was connected at its last render.
-/// GPUI v1.27 builds accessibility nodes only while prepainting, and a
+/// GPUI (0.3.0 too) builds accessibility nodes only while prepainting, and a
 /// cached view that is replayed is not prepainted, so its nodes would drop
 /// out of the tree on every frame something else redraws (the caret
 /// blinking); drawn uncached, the text field stays in the tree. A GPUI patch

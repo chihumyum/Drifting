@@ -1,5 +1,6 @@
 [toolchain]
-# Matches the toolchain of the pinned Zed tag (see Cargo.toml).
-channel = "1.98.1"
+# Matches the toolchain of the pinned GPUI release (`rust-toolchain.toml` at
+# its tag, see Cargo.toml). GPUI promises no minimum Rust version.
+channel = "1.100.0"
 profile = "minimal"
 components = ["rustfmt", "clippy", "rust-src"]

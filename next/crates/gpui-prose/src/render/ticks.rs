@@ -177,7 +177,7 @@ impl ProseEditor {
                     .collect();
                 // The lanes, then comments over them: one ordering each.
                 for span in [false, true] {
-                    window.paint_layer(bounds, |window| {
+                    window.paint_layer(|window| {
                         for (tick, &(ix, level, _)) in painted.iter().zip(&levels) {
                             let spot = &spots[ix];
                             if matches!(spot.lane, TickLane::Span) != span {

@@ -351,14 +351,18 @@ fn main() -> Result<()> {
         .with_assets(SvgAssets::new(svgs))
         .run(move |cx: &mut App| {
             let bounds = Bounds::centered(None, size(px(WINDOW_W), px(WINDOW_H)), cx);
-            cx.open_window(
+            let (assets, start) = (assets.clone(), start.clone());
+            let opened = cx.open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
                     ..Default::default()
                 },
-                |_, cx| cx.new(|_| make_spike(assets.clone(), start.clone())),
-            )
-            .expect("open the prototype window");
+                move |_, cx| cx.new(|_| make_spike(assets, start)),
+            );
+            cx.spawn(async move |_| {
+                opened.await.expect("open the prototype window");
+            })
+            .detach();
             cx.activate(true);
         });
     Ok(())

@@ -110,6 +110,7 @@ pub fn run_traced_typing(present_now: bool, keys: usize, report_path: Option<Str
         let report_path = report_path.clone();
         let corpus = corpus.clone();
         cx.spawn(async move |cx| {
+            let window = window.await;
             let _ = window.update(cx, |root, window, cx| {
                 let editor = root.open(corpus.chapter(), window, cx);
                 let focus = gpui::Focusable::focus_handle(editor.read(cx), cx);

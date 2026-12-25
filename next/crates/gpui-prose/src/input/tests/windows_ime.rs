@@ -1,4 +1,4 @@
-//! Input as GPUI v1.27's Windows backend sends it (`gpui_windows`,
+//! Input as GPUI's Windows backend sends it (`gpui_platform_windows`,
 //! `handle_ime_composition_inner` and `WM_CHAR`), and the input method told
 //! to drop its marked text: when the editor loses focus inside the window,
 //! when the window loses the keyboard, when input arrives after that, and

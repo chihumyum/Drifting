@@ -19,7 +19,7 @@
 //! cargo run -p gpui-prose --example a11y-probe -- --stock-cache   # without the workaround
 //! ```
 //!
-//! `--stock-cache` embeds the editor as a plain cached view, as GPUI v1.27
+//! `--stock-cache` embeds the editor as a plain cached view, as GPUI
 //! would without gpui-prose's workaround (`input::a11y::editor_view`).
 
 #[cfg(not(target_os = "macos"))]
@@ -297,13 +297,12 @@ mod probe {
                 doc,
             }]);
             let bounds = Bounds::centered(None, size(px(520.), px(320.)), cx);
-            let handle = cx
-                .open_window(
+            let opened = cx.open_window(
                     WindowOptions {
                         window_bounds: Some(WindowBounds::Windowed(bounds)),
                         ..Default::default()
                     },
-                    |window, cx| {
+                    move |window, cx| {
                         let editor =
                             cx.new(|cx| ProseEditor::new(book, ProseStyle::default(), window, cx));
                         let focus = editor.read(cx).focus_handle(cx);
@@ -314,8 +313,7 @@ mod probe {
                             ticks: 0,
                         })
                     },
-                )
-                .expect("open the window");
+                );
             cx.activate(true);
             println!(
                 r#"{{"mode":{:?}}}"#,
@@ -326,6 +324,7 @@ mod probe {
                 }
             );
             cx.spawn(async move |cx| {
+                let handle = opened.await.expect("open the window");
                 let executor = cx.background_executor().clone();
                 let pause = |ms| executor.timer(Duration::from_millis(ms));
                 pause(300).await;

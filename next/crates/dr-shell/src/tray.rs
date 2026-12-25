@@ -130,9 +130,13 @@ fn win32_hwnd(window: &Window) -> Option<isize> {
 fn dispatch(command: TrayCommand, cx: &mut App) {
     match command {
         TrayCommand::RestoreWindow => {
-            if let Err(error) = crate::open_workspace(cx, |_, _| {}) {
-                log::error!("could not restore workspace from notification area: {error:#}");
-            }
+            let opened = crate::open_workspace(cx, |_, _| {});
+            cx.spawn(async move |_| {
+                if let Err(error) = opened.await {
+                    log::error!("could not restore workspace from notification area: {error:#}");
+                }
+            })
+            .detach();
             cx.activate(true);
         }
         TrayCommand::QuitApp => {

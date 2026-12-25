@@ -177,6 +177,7 @@ pub fn run_window(write: bool, quick: bool) {
         let (window, display) = shell::open_window(cx, corpus.titles(), true, true, true);
         let corpus = corpus.clone();
         cx.spawn(async move |cx| {
+            let window = window.await;
             let load_start = report::load();
             let (results, held) = window_scenarios(window, &corpus, display, quick, cx).await;
             let load_end = report::load();
@@ -668,6 +669,7 @@ pub fn run_idle(write: bool, seconds: u64) {
             shell::open_window(cx, vec![corpus.chapter_title()], false, true, true);
         let corpus = corpus.clone();
         cx.spawn(async move |cx| {
+        let window = window.await;
             let _ = window.update(cx, |root, window, cx| {
                 let editor = root.open(corpus.chapter(), window, cx);
                 let focus = gpui::Focusable::focus_handle(editor.read(cx), cx);
