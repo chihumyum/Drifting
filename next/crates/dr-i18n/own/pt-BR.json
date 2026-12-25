@@ -112,6 +112,10 @@
     "signOut": {
       "devicePending": "Há {{count}} alterações deste dispositivo ausentes na nuvem. Se sair agora, ficam aqui e serão enviadas ao entrar novamente nesta conta.",
       "deviceUploading": "Enviando alterações deste dispositivo: faltam {{count}}."
+    },
+    "newPassword": {
+      "length": "De 10 a 128 caracteres.",
+      "wrongLength": "A nova senha deve ter de 10 a 128 caracteres."
     }
   },
   "consentCard": {
@@ -622,7 +626,8 @@
       "refused_version": "A atualização baixada não é a versão que diz ser, talvez uma mais antiga, e foi recusada. Esta versão continua funcionando.",
       "restart": "Reiniciar para atualizar",
       "server_error": "O serviço de atualização está com problema agora. Tente mais tarde; esta versão continua funcionando."
-    }
+    },
+    "agentProvider": "Provedor"
   },
   "shell_ui": {
     "add_fact": "Adicionar campo",

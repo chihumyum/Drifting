@@ -304,6 +304,10 @@
       "privacy": "Política de privacidade",
       "terms": "Termos"
     },
+    "newPassword": {
+      "length": "De 10 a 128 caracteres.",
+      "wrongLength": "A nova senha deve ter de 10 a 128 caracteres."
+    },
     "noAccount": "Ainda não tem conta?",
     "otp": {
       "codeSub": "Enviado para {{email}}. O código vale por 10 minutos.",
@@ -1524,6 +1528,7 @@
     "agentMemory": {
       "title": "Memória do projeto"
     },
+    "agentProvider": "Provedor",
     "agentUsage": {
       "all": "Todo o período",
       "clearConfirm": "Limpar todo o histórico? Isso removerá {{count}} conversas do Agent deste projeto.",
@@ -1696,7 +1701,6 @@
         "CURRENT_PASSWORD_REQUIRED": "Digite sua senha atual.",
         "INVALID_AVATAR": "Não foi possível usar a imagem. Escolha outra JPG, PNG ou WebP.",
         "INVALID_PASSWORD": "A senha atual está incorreta.",
-        "INVALID_PASSWORD_LENGTH": "A nova senha deve ter de 8 a 128 caracteres.",
         "INVALID_PROFILE_NAME": "Digite um nome de exibição de 1 a 80 caracteres.",
         "PASSWORD_MISMATCH": "As novas senhas não coincidem.",
         "PASSWORD_UNCHANGED": "Escolha uma senha diferente.",
@@ -1729,7 +1733,6 @@
       "new_password": "Nova senha",
       "no_account": "Não conectado",
       "not_started": "Não foi possível iniciar a sincronização. Seu texto está salvo aqui; reabra o Drifting para tentar novamente.",
-      "password_description": "De 8 a 128 caracteres.",
       "password_saved": "Senha alterada. Outros dispositivos precisam entrar novamente.",
       "password_sessions": "Alterar a senha desconecta outros dispositivos. Este continua conectado.",
       "password_title": "Senha",
@@ -1818,9 +1821,6 @@
     "language": {
       "ui_locale": "Idioma da interface",
       "ui_locale_desc": "Idioma dos menus, botões e mensagens. Seu texto não é alterado."
-    },
-    "models": {
-      "title": "Os serviços aos quais a IA do Drifting se conecta."
     },
     "privacy": {
       "copyDiagnostics": "Copiar resumo",

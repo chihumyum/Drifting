@@ -300,6 +300,10 @@
       "privacy": "개인정보 처리방침",
       "terms": "이용약관"
     },
+    "newPassword": {
+      "length": "10~128자.",
+      "wrongLength": "새 비밀번호는 10~128자여야 합니다."
+    },
     "noAccount": "아직 계정이 없나요?",
     "otp": {
       "codeSub": "{{email}}로 보냈습니다. 코드는 10분간 유효합니다.",
@@ -1504,6 +1508,7 @@
     "agentMemory": {
       "title": "작품 메모리"
     },
+    "agentProvider": "제공업체",
     "agentUsage": {
       "all": "전체 기간",
       "clearConfirm": "모든 대화 기록을 지울까요? 이 작품의 Agent 대화 {{count}}개가 제거됩니다.",
@@ -1676,7 +1681,6 @@
         "CURRENT_PASSWORD_REQUIRED": "현재 비밀번호를 입력하세요.",
         "INVALID_AVATAR": "이 이미지는 사용할 수 없습니다. 다른 JPG, PNG 또는 WebP를 선택하세요.",
         "INVALID_PASSWORD": "현재 비밀번호가 올바르지 않습니다.",
-        "INVALID_PASSWORD_LENGTH": "새 비밀번호는 8~128자여야 합니다.",
         "INVALID_PROFILE_NAME": "표시 이름은 1~80자로 입력하세요.",
         "PASSWORD_MISMATCH": "새 비밀번호가 일치하지 않습니다.",
         "PASSWORD_UNCHANGED": "다른 비밀번호를 선택하세요.",
@@ -1709,7 +1713,6 @@
       "new_password": "새 비밀번호",
       "no_account": "로그인 안 됨",
       "not_started": "동기화를 시작할 수 없습니다. 원고는 이 기기에 저장되어 있습니다. Drifting을 다시 열어 시도하세요.",
-      "password_description": "8~128자.",
       "password_saved": "비밀번호가 변경되었습니다. 다른 기기에서 다시 로그인해야 합니다.",
       "password_sessions": "비밀번호를 변경하면 다른 기기에서 로그아웃됩니다. 이 기기는 로그인 상태를 유지합니다.",
       "password_title": "비밀번호",
@@ -1798,9 +1801,6 @@
     "language": {
       "ui_locale": "인터페이스 언어",
       "ui_locale_desc": "메뉴, 버튼, 메시지의 언어입니다. 집필 내용에는 영향을 주지 않습니다."
-    },
-    "models": {
-      "title": "Drifting의 AI 기능이 연결하는 서비스."
     },
     "privacy": {
       "copyDiagnostics": "요약 복사",

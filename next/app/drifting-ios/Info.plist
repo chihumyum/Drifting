@@ -11,6 +11,19 @@
 	<string>Drifting Next</string>
 	<key>CFBundleExecutable</key>
 	<string>drifting-ios</string>
+	<!-- `icons/`, drawn from src/assets/icon-master.png without its rounded
+	     plate: the system cuts the corners. Loose files, no asset catalog,
+	     which only Xcode's own tools compile. -->
+	<key>CFBundleIcons</key>
+	<dict>
+		<key>CFBundlePrimaryIcon</key>
+		<dict>
+			<key>CFBundleIconFiles</key>
+			<array>
+				<string>AppIcon60x60</string>
+			</array>
+		</dict>
+	</dict>
 	<key>CFBundleIdentifier</key>
 	<string>cc.drifting.next.dev</string>
 	<key>CFBundleInfoDictionaryVersion</key>

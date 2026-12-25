@@ -112,6 +112,10 @@
     "signOut": {
       "devicePending": "Hay {{count}} cambios de este dispositivo que la nube no tiene. Si sales ahora, quedarán aquí y se subirán cuando vuelvas a esta cuenta.",
       "deviceUploading": "Subiendo cambios de este dispositivo: quedan {{count}}."
+    },
+    "newPassword": {
+      "length": "Entre 10 y 128 caracteres.",
+      "wrongLength": "La nueva contraseña debe tener entre 10 y 128 caracteres."
     }
   },
   "consentCard": {
@@ -622,7 +626,8 @@
       "refused_version": "La actualización descargada no es la versión que dice ser, quizá una anterior, y se rechazó. Esta versión sigue funcionando.",
       "restart": "Reiniciar para actualizar",
       "server_error": "El servicio de actualizaciones tiene un problema ahora. Inténtalo más tarde. Esta versión sigue funcionando."
-    }
+    },
+    "agentProvider": "Proveedor"
   },
   "shell_ui": {
     "add_fact": "Añadir campo",

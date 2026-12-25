@@ -17,10 +17,8 @@ pub const MAX_PROFILE_NAME_UTF16_UNITS: usize = 80;
 pub const MAX_AVATAR_UPLOAD_BYTES: usize = 5 * 1024 * 1024;
 pub const AVATAR_CANVAS_SIZE: u32 = 256;
 pub const MAX_AVATAR_DATA_URL_BYTES: usize = 128 * 1024;
-pub const MIN_PASSWORD_BYTES: usize = 8;
-/// The shortest password a form takes that says how long one must be
-/// (registering, setting a new one with a code), as in 0.1. The service
-/// itself takes [`MIN_PASSWORD_BYTES`], which changing one goes by.
+/// The shortest password that can be chosen: registering, setting one with a
+/// code, changing it. The service itself takes 8, which 0.1's settings do.
 pub const MIN_NEW_PASSWORD_LENGTH: usize = 10;
 pub const MAX_PASSWORD_LENGTH: usize = 128;
 
@@ -321,8 +319,8 @@ pub fn validate_password_change(
     if current_password.is_empty() {
         return Err(AccountErrorCode::InvalidCurrentPassword);
     }
-    let len = new_password.len();
-    if !(MIN_PASSWORD_BYTES..=MAX_PASSWORD_LENGTH).contains(&len) {
+    let len = new_password.chars().count();
+    if !(MIN_NEW_PASSWORD_LENGTH..=MAX_PASSWORD_LENGTH).contains(&len) {
         return Err(AccountErrorCode::PasswordTooShort);
     }
     Ok(())

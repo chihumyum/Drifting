@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use dr_account::{
-    AccountError, AccountErrorCode, MAX_PASSWORD_LENGTH, MIN_PASSWORD_BYTES, SessionStatus,
+    AccountError, AccountErrorCode, MAX_PASSWORD_LENGTH, MIN_NEW_PASSWORD_LENGTH, SessionStatus,
     crop_and_encode_avatar_with_transform, decode_avatar_source, validate_profile_name,
 };
 use dr_i18n::{Key, keys};
@@ -339,8 +339,8 @@ impl AccountSettingsView {
             return;
         }
         let char_len = next.chars().count();
-        if !(MIN_PASSWORD_BYTES..=MAX_PASSWORD_LENGTH).contains(&char_len) {
-            self.password_error = Some(t(cx, ae::INVALID_PASSWORD_LENGTH));
+        if !(MIN_NEW_PASSWORD_LENGTH..=MAX_PASSWORD_LENGTH).contains(&char_len) {
+            self.password_error = Some(t(cx, keys::auth::new_password::WRONG_LENGTH));
             cx.notify();
             return;
         }
@@ -402,7 +402,7 @@ fn map_account_error_code(code: AccountErrorCode, cx: &App) -> SharedString {
         AccountErrorCode::UnsupportedAvatarFormat => ae::AVATAR_FILE_TYPE,
         AccountErrorCode::AvatarTooLarge => ae::AVATAR_FILE_SIZE,
         AccountErrorCode::InvalidCurrentPassword => ae::INVALID_PASSWORD,
-        AccountErrorCode::PasswordTooShort => ae::INVALID_PASSWORD_LENGTH,
+        AccountErrorCode::PasswordTooShort => keys::auth::new_password::WRONG_LENGTH,
         AccountErrorCode::Unauthorized => ae::UNAUTHORIZED,
         AccountErrorCode::RateLimited => keys::auth::errors::RATE_LIMITED,
         _ => ae::GENERIC,
@@ -812,8 +812,8 @@ impl Render for AccountSettingsView {
                         .type_px(s.secondary, s.line_body)
                         .text_color(p.muted().solid())
                         .child({
-                            let (length, sessions) =
-                                (t(cx, h::PASSWORD_DESCRIPTION), t(cx, h::PASSWORD_SESSIONS));
+                            let length = t(cx, keys::auth::new_password::LENGTH);
+                            let sessions = t(cx, h::PASSWORD_SESSIONS);
                             // No space after a Chinese or Japanese full stop.
                             let gap = if length.ends_with('。') { "" } else { " " };
                             format!("{length}{gap}{sessions}")

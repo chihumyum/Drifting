@@ -300,6 +300,10 @@
       "privacy": "Privacy Policy",
       "terms": "Terms"
     },
+    "newPassword": {
+      "length": "10–128 characters.",
+      "wrongLength": "The new password must contain 10–128 characters."
+    },
     "noAccount": "No account yet?",
     "otp": {
       "codeSub": "Sent to {{email}}. The code is valid for 10 minutes.",
@@ -1512,6 +1516,7 @@
     "agentMemory": {
       "title": "Project memory"
     },
+    "agentProvider": "Provider",
     "agentUsage": {
       "all": "All time",
       "clearConfirm": "Clear all conversation history? This will remove {{count}} Agent conversations from this project.",
@@ -1684,7 +1689,6 @@
         "CURRENT_PASSWORD_REQUIRED": "Enter your current password.",
         "INVALID_AVATAR": "This image could not be used. Choose another JPG, PNG or WebP.",
         "INVALID_PASSWORD": "The current password is incorrect.",
-        "INVALID_PASSWORD_LENGTH": "The new password must contain 8–128 characters.",
         "INVALID_PROFILE_NAME": "Enter a display name of 1–80 characters.",
         "PASSWORD_MISMATCH": "The new passwords do not match.",
         "PASSWORD_UNCHANGED": "Choose a different password.",
@@ -1717,7 +1721,6 @@
       "new_password": "New password",
       "no_account": "Not signed in",
       "not_started": "Sync could not start. Your writing stays saved on this device; reopen Drifting to try again.",
-      "password_description": "8–128 characters.",
       "password_saved": "Password changed. Other devices need to sign in again.",
       "password_sessions": "Changing your password signs out other devices. This device stays signed in.",
       "password_title": "Password",
@@ -1806,9 +1809,6 @@
     "language": {
       "ui_locale": "UI language",
       "ui_locale_desc": "The language of menus, buttons and messages. Your writing is not affected."
-    },
-    "models": {
-      "title": "The services Drifting's AI features connect to."
     },
     "privacy": {
       "copyDiagnostics": "Copy summary",

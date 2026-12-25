@@ -804,7 +804,6 @@ settings.hosted.account_errors.AVATAR_FILE_TYPE
 settings.hosted.account_errors.CURRENT_PASSWORD_REQUIRED
 settings.hosted.account_errors.INVALID_AVATAR
 settings.hosted.account_errors.INVALID_PASSWORD
-settings.hosted.account_errors.INVALID_PASSWORD_LENGTH
 settings.hosted.account_errors.INVALID_PROFILE_NAME
 settings.hosted.account_errors.PASSWORD_MISMATCH
 settings.hosted.account_errors.PASSWORD_UNCHANGED
@@ -831,7 +830,6 @@ settings.hosted.last_synced
 settings.hosted.new_password
 settings.hosted.no_account
 settings.hosted.not_started
-settings.hosted.password_description
 settings.hosted.password_saved
 settings.hosted.password_sessions
 settings.hosted.password_title
@@ -885,7 +883,6 @@ settings.keys.reset
 settings.keys.resetAll
 settings.language.ui_locale
 settings.language.ui_locale_desc
-settings.models.title
 settings.privacy.copyDiagnostics
 settings.privacy.crashLogs
 settings.privacy.crashLogsDesc

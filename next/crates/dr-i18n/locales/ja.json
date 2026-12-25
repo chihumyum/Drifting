@@ -300,6 +300,10 @@
       "privacy": "プライバシーポリシー",
       "terms": "利用規約"
     },
+    "newPassword": {
+      "length": "10〜128文字。",
+      "wrongLength": "新しいパスワードは10〜128文字にしてください。"
+    },
     "noAccount": "アカウントをお持ちでない方",
     "otp": {
       "codeSub": "{{email}}へ送信済み。コードは10分間有効です。",
@@ -1504,6 +1508,7 @@
     "agentMemory": {
       "title": "作品の記憶"
     },
+    "agentProvider": "プロバイダー",
     "agentUsage": {
       "all": "全期間",
       "clearConfirm": "履歴をすべて消去しますか？この作品のAgent会話{{count}}件を削除します。",
@@ -1676,7 +1681,6 @@
         "CURRENT_PASSWORD_REQUIRED": "現在のパスワードを入力してください。",
         "INVALID_AVATAR": "この画像は使えません。別のJPG、PNG、WebPを選んでください。",
         "INVALID_PASSWORD": "現在のパスワードが正しくありません。",
-        "INVALID_PASSWORD_LENGTH": "新しいパスワードは8〜128文字にしてください。",
         "INVALID_PROFILE_NAME": "表示名は1〜80文字で入力してください。",
         "PASSWORD_MISMATCH": "新しいパスワードが一致しません。",
         "PASSWORD_UNCHANGED": "別のパスワードを選んでください。",
@@ -1709,7 +1713,6 @@
       "new_password": "新しいパスワード",
       "no_account": "未ログイン",
       "not_started": "同期を開始できません。原稿は端末に保存されています。Driftingを開き直してください。",
-      "password_description": "8〜128文字。",
       "password_saved": "パスワードを変更しました。他の端末では再ログインが必要です。",
       "password_sessions": "パスワードを変えると他の端末からログアウトします。この端末はログインを保ちます。",
       "password_title": "パスワード",
@@ -1798,9 +1801,6 @@
     "language": {
       "ui_locale": "表示言語",
       "ui_locale_desc": "メニュー、ボタン、メッセージの言語です。執筆内容には影響しません。"
-    },
-    "models": {
-      "title": "DriftingのAI機能が接続するサービス。"
     },
     "privacy": {
       "copyDiagnostics": "概要をコピー",

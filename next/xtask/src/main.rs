@@ -6,7 +6,7 @@
 //! cargo xtask check-binary [--release-identity] [--precompiled-shaders] <file>…
 //!                                                         no debug bridge or hot reload built in; which identity; which shaders
 //! cargo xtask dev [--instance N] [--debug-bridge] [--hot] [--print-config] [--release] [-- app args]
-//! cargo xtask ios [--device D] [--seed P] [--debug-bridge] [--print-config] [--release] [-- app args]
+//! cargo xtask ios [--phone] [--device D] [--seed P] [--debug-bridge] [--print-config] [--release] [-- app args]
 //!                                                         the phone app in the iOS Simulator
 //! ```
 //!
@@ -15,6 +15,7 @@
 mod dev;
 mod gates;
 mod ios;
+mod ios_phone;
 mod repo;
 
 use std::process::ExitCode;
@@ -23,7 +24,7 @@ const USAGE: &str = "usage: cargo xtask check [--only a,b] [--skip a,b] [--list]
        cargo xtask evidence --check
        cargo xtask check-binary [--release-identity] [--precompiled-shaders] <file>…
        cargo xtask dev [--instance NAME] [--debug-bridge] [--hot] [--print-config] [--release] [-- app args]
-       cargo xtask ios [--device NAME|UDID] [--instance NAME] [--seed PRESET] [--debug-bridge] [--build-only] [--print-config] [--release] [-- app args]";
+       cargo xtask ios [--phone] [--device NAME|UDID] [--instance NAME] [--seed PRESET] [--debug-bridge] [--build-only] [--print-config] [--release] [-- app args]";
 
 fn list_arg(args: &[String], name: &str) -> Vec<String> {
     args.iter()

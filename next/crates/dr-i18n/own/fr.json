@@ -112,6 +112,10 @@
     "signOut": {
       "devicePending": "{{count}} modifications de cet appareil manquent dans le cloud. En vous déconnectant, elles restent ici et seront envoyées à votre retour sur ce compte.",
       "deviceUploading": "Envoi des modifications de cet appareil : {{count}} restantes."
+    },
+    "newPassword": {
+      "length": "10 à 128 caractères.",
+      "wrongLength": "Le nouveau mot de passe doit contenir de 10 à 128 caractères."
     }
   },
   "consentCard": {
@@ -622,7 +626,8 @@
       "refused_version": "La mise à jour téléchargée n'est pas la version annoncée, peut-être une plus ancienne, et a été refusée. Cette version reste utilisable.",
       "restart": "Redémarrer pour mettre à jour",
       "server_error": "Le service de mise à jour rencontre un problème. Réessayez plus tard ; cette version reste utilisable."
-    }
+    },
+    "agentProvider": "Fournisseur"
   },
   "shell_ui": {
     "add_fact": "Ajouter un champ",

@@ -104,6 +104,10 @@
     "signOut": {
       "devicePending": "这台设备上还有 {{count}} 条改动没传上去。直接登出的话，它们留在这台设备上，下次登录同一个账号时接着传。",
       "deviceUploading": "正在把这台设备上的改动传上去，还剩 {{count}} 条。"
+    },
+    "newPassword": {
+      "length": "10–128 个字符。",
+      "wrongLength": "新密码需要 10–128 个字符。"
     }
   },
   "consentCard": {
@@ -604,7 +608,8 @@
       "refused_version": "下载的更新不是它标明的版本，可能是旧版本，已拒绝。当前版本照常可用。",
       "restart": "重启以更新",
       "server_error": "更新服务暂时出了问题，稍后再试。当前版本照常可用。"
-    }
+    },
+    "agentProvider": "服务商"
   },
   "shell_ui": {
     "add_fact": "添加字段",

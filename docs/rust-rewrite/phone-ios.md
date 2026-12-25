@@ -26,7 +26,22 @@ cargo xtask ios --print-config          # 只打印这一套配置
 - 数据在模拟器给应用的容器里：`Library/Application Support/cc.drifting.next.dev/`，不碰这台 Mac 的库。同一台模拟器只有一份应用，两个 worktree 同时跑要各用一台（`--device`）。
 - 本机环境里以 `DRIFTING_` 开头的开发开关会带给应用（`DRIFTING_BOOK`、`DRIFTING_APPEARANCE` 等）。
 - 截图用 `simctl io <UDID> screenshot <文件>`；命令会把整行打印出来。桥自己的截图在 iOS 上没有。
-- 真机：代码过了 `cargo check --target aarch64-apple-ios`。装到真机要开发者账号的证书和描述文件，没做过。
+
+### 装到真的 iPhone
+
+```bash
+cd next
+cargo xtask ios --phone --release               # 构建、签名、装进配对过的那台 iPhone、启动
+cargo xtask ios --phone --release --build-only  # 只出签好名的包（手机不在也行）
+```
+
+- **无线就能装。** 手机用数据线和这台 Mac 配对过一次、开着「开发者模式」（设置 → 隐私与安全性），以后在同一个 Wi-Fi 里、亮着屏解了锁就装得上。配对了几台时用 `--device` 说是哪一台。
+- **签名要两样，都在开始构建以前就查好**（`xtask/src/ios_phone.rs`）：钥匙串里的 Apple Development 证书，和一份描述文件——同一个团队、写着 `cc.drifting.next.dev`、列着这台手机、没过期。命令不会替你去申请；缺哪样、过没过期，它直接说。
+- **描述文件怎么来：** 在 Xcode 里随便建一个 iOS App 工程，Bundle Identifier 填 `cc.drifting.next.dev`，Team 选自己，勾着 Automatically manage signing，选中手机，Signing 那一栏不再报错就有了。一年到期，到期再开一次。
+- 别拿 `cc.drifting.client` 的描述文件顶替：那是正式版的身份，装上去会盖掉手机上的正式版和它的数据。
+- 和 `simctl` 一样，`devicectl` 直接调系统目录里的，不走 `xcrun`。
+- `--seed`、`--debug-bridge` 只在模拟器上有：它们用的是 Mac 上的文件夹，手机够不着。
+- 数据在手机上应用自己的容器里，再装一次是覆盖升级，书还在；删掉应用就没了。
 
 ### 用桥操作
 
@@ -99,6 +114,6 @@ iOS 的软键盘不发按键事件，它改的是一段文字。四处为它做�
 - 选中文字的把手和拷贝是自己做的（见 [phone.md](phone.md)），没有系统的放大镜和「拷贝 / 粘贴」浮条。
 - 接上实体键盘时快捷键不起作用（GPUI 在 iOS 上不发按键）。
 - 日志只到标准错误，手机上看不到；要文件就在模拟器里带 `DRIFTING_LOG_FILE=1`。
-- 没有应用图标、启动画面是系统底色。
+- 启动画面是系统底色。图标有了（`app/drifting-ios/icons`），没有深色和染色的样子：那要 Xcode 编的图标资源。
 - 只有竖屏。横过来排得开（试过），但左右两边的刘海没有让开，也没人设计过，所以先在 `Info.plist` 里关了。只装 iPhone 形态，iPad 上是放大的手机窗口。
 - 同步、登录、Agent 的网络请求没有在手机上用真账号试过。
