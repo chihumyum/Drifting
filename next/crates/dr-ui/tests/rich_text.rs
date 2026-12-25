@@ -1111,21 +1111,28 @@ fn entry_prose_block_and_inline_styling_matches_palette_in_light_and_dark(cx: &m
         let expected_code_bg = Background::from(p.desk.solid());
         let expected_list_bg = Background::from(p.ink(2).solid());
 
-        let quote_quad = quads.iter().find(|q| q.background == expected_quote_bg);
-        let quote_quad = quote_quad.unwrap_or_else(|| {
-            panic!(
-                "missing blockquote wash quad (dark={}): expected {expected_quote_bg:?}",
-                p.dark
-            )
-        });
-        assert_eq!(
-            quote_quad.corner_radii, expected_quote_radius,
-            "blockquote should use radius::MD (dark={})",
+        // GPUI paints a rounded box as its plain middle and, around it,
+        // strips shaded as the whole box: the corners are on the strips.
+        let quote: Vec<_> = quads
+            .iter()
+            .filter(|q| q.background == expected_quote_bg)
+            .collect();
+        assert!(
+            !quote.is_empty(),
+            "missing blockquote wash quad (dark={}): expected {expected_quote_bg:?}",
             p.dark
         );
-        assert_eq!(
-            quote_quad.border_widths,
-            gpui::Edges::all(gpui::ScaledPixels(0.0)),
+        assert!(
+            quote
+                .iter()
+                .any(|q| q.corner_radii == expected_quote_radius),
+            "blockquote should use radius::MD (dark={}): {quote:?}",
+            p.dark
+        );
+        assert!(
+            quote
+                .iter()
+                .all(|q| q.border_widths == gpui::Edges::all(gpui::ScaledPixels(0.0))),
             "blockquote must stay a soft wash with no border/accent bar (dark={})",
             p.dark
         );
