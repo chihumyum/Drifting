@@ -75,10 +75,10 @@
 | `pending.changeSets` | `pending_docs + pending_purges`：有没传上去的改动的文档数，加上没传上去的删除 | 近似：旧版数改动集，一篇文档可以有好几个；新版一篇文档算一个 |
 | `pending.segments` | 0 | 新版没有：Loro 的增量一批传，不分段 |
 | `pending.transfers` | `pending_assets`：等着上传的图片等资源 | 近似：旧版还数正在下载的；新版下载在一轮里做完，不排队 |
-| `pending.gaps` | 0 | 新版没有：收到缺依赖的更新时停下、从头重放，不留缺口计数；碰上时有代号 `sync.missing-dependencies` |
+| `pending.gaps` | 0 | 新版没有单独的计数：缺依赖的更新放一边等，算在 `quarantined` 里 |
 | `pending.conflicts` | 0 | 新版没有：Loro 自己合并，没有冲突要处理 |
-| `pending.quarantined` | 0 | 新版没有：不隔离坏对象，校验不过就算这一轮失败（代号 `sync.integrity-mismatch`） |
-| `pending.failed` | 书库上一轮失败了算 1（没能启动不算，那时一轮也没跑），再加上一轮失败了的书 | 近似：旧版按项目数，新版整库算一个 |
+| `pending.quarantined` | `set_aside`：放在一边、还用不了的记录数（更高的格式、字节坏了、缺依赖、要删的文档正开着；[m36](m36-sync-v2.md#用不了的记录)） | 准确 |
+| `pending.failed` | 书库上一轮失败了算 1（没能启动不算，那时一轮也没跑），再加上一轮失败了的书，再加 `not_taken`：服务端不收的上传、超过 64 MiB 或在磁盘上丢了的附件 | 近似：旧版按项目数，新版整库算一个 |
 | `errorCodes` | 运行时的几个标志各一个代号，加上一次失败的种类（`SyncError::code`）；成功一轮就清掉。只有下面这些固定的标识符，不带错误原文、路径、id、书名；`summary()` 照旧再过一遍 `sanitize::error_code` | 准确（新版自己的代号表） |
 
 代号（都以 `sync.` 开头）：
@@ -90,10 +90,15 @@
 | `sync.quota-exceeded` | 云端空间满了（标志 `quota_exceeded`，或上一次请求 413） |
 | `sync.offline` | 连不上服务器，或账号本身离线（标志 `offline`） |
 | `sync.failing` | 连续失败 3 轮或持续 5 分钟（离线时不算），书库或某本书 |
+| `sync.refused` | 服务端不收某一篇的内容，它只在本机；别的照常同步 |
 | `sync.http-<状态码>` | 上一次失败是服务器报错，比如 `sync.http-503` |
 | `sync.invalid-origin`、`sync.invalid-path` | 服务地址或对象路径不合规 |
 | `sync.integrity-mismatch`、`sync.object-too-large` | 下载的对象校验不过、对象超过 64 MiB |
-| `sync.missing-dependencies` | 收到的更新缺本机没有的改动（随后会重放） |
+| `sync.interrupted` | 应答断在半路、超时没进展、字节在路上坏了 |
+| `sync.upgrade-required` | 服务端不再接这个版本，自动同步停下 |
+| `sync.stream-reset` | 账号的新版同步数据在服务端被清空了，自动同步停下，本机不动 |
+| `sync.stream-restored` | 服务端恢复了旧备份（正常情况下同一轮里就对账补好了，不会留下这个代号） |
+| `sync.stream-not-empty` | 首次导入时账号里已经有内容 |
 | `sync.cancelled` | 传到一半被取消（换库、退出） |
 | `sync.store-already-open`、`sync.store-sqlite`、`sync.store-io`、`sync.store` | 本机书库出错：文档正开着挡住了远端删除、数据库、读写、其他 |
 | `sync.loro`、`sync.loro-encode`、`sync.io`、`sync.json` | 合并、导出、文件读写、解析出错 |

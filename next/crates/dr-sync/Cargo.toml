@@ -9,11 +9,13 @@ description = "M36 Hosted Sync v2 object-log transport, Loro/asset engine and sy
 
 [dependencies]
 base64.workspace = true
-dr-account.workspace = true
+bytes.workspace = true
 # The diagnostic summary's sync part (M39's feedback).
 dr-platform.workspace = true
 dr-store.workspace = true
 dr-workspace.workspace = true
+futures.workspace = true
+getrandom.workspace = true
 log.workspace = true
 loro.workspace = true
 reqwest.workspace = true
@@ -22,7 +24,9 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
+tokio.workspace = true
 url.workspace = true
+zstd.workspace = true
 
 [dev-dependencies]
 dr-doc.workspace = true

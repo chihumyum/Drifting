@@ -19,6 +19,7 @@ use loro::{
 
 use crate::core::{Committed, Core, Imported, check_borrowed, configured};
 use crate::error::{DocError, Result};
+use crate::incoming::{UpdateRefusal, check_headers, merged_copy};
 use crate::peer::{PeerId, genesis_peer};
 use crate::schema::{self, SKILL_GENESIS_VERSION, SKILL_SCHEMA_VERSION};
 
@@ -65,46 +66,20 @@ fn check_identity(doc: &LoroDoc, id: &SkillId) -> Result<()> {
     }
 }
 
-/// Check an incoming update to `skill:<id>` before it is imported: the
-/// header (when it has one) is this document's, and the merged Skill (when
-/// there is one) passes the validator.
-pub fn validate_import(
+/// Check incoming updates to `skill:<id>` before they are imported: the
+/// header (of those that have one) is this document's, and the merged Skill
+/// (when there is one) passes the validator.
+pub fn validate_updates(
     id: &SkillId,
     current: &LoroDoc,
-    bytes: &[u8],
-) -> std::result::Result<(), String> {
-    let incoming = configured();
-    incoming.import(bytes).map_err(|e| e.to_string())?;
-    let meta = incoming.get_map(schema::skill::META);
-    if let Some(v) = meta.get(schema::meta::VERSION)
-        && !version_ok(&v)
-    {
-        return Err("unsupported skill schema version".into());
-    }
-    let want_doc = DocId::Skill(id.clone()).to_string();
-    if let Some(doc_val) = meta.get(schema::meta::DOC)
-        && !matches!(doc_val, ValueOrContainer::Value(LoroValue::String(ref s)) if s.as_str() == want_doc)
-    {
-        return Err("skill identity mismatch".into());
-    }
-    let merged = configured();
-    merged
-        .import(
-            &current
-                .export(ExportMode::Snapshot)
-                .map_err(|e| e.to_string())?,
-        )
-        .map_err(|e| e.to_string())?;
-    if let Some(waiting) = current
-        .export_pending_updates()
-        .map_err(|e| e.to_string())?
-    {
-        merged.import(&waiting).map_err(|e| e.to_string())?;
-    }
-    merged.import(bytes).map_err(|e| e.to_string())?;
+    updates: &[&[u8]],
+) -> std::result::Result<(), UpdateRefusal> {
+    check_headers(updates, &DocId::Skill(id.clone()).to_string(), version_ok)?;
+    let merged = merged_copy(current, updates)?;
     let view = SkillDocView { doc: &merged };
     if view.record().is_some() {
-        view.value().map_err(|e| e.to_string())?;
+        view.value()
+            .map_err(|e| UpdateRefusal::Content(e.to_string()))?;
     }
     Ok(())
 }
@@ -259,7 +234,7 @@ impl SkillDoc {
     }
 
     pub fn import(&mut self, bytes: &[u8], origin: Origin) -> Result<Imported> {
-        validate_import(&self.id, &self.core.doc, bytes)
+        validate_updates(&self.id, &self.core.doc, &[bytes])
             .map_err(|_| DocError::NotInProfile("invalid skill update"))?;
         let pending = self.core.import(bytes, &origin)?;
         Ok(Imported {

@@ -16,6 +16,7 @@ capture = ["dep:anyhow", "dep:gpui_platform", "gpui_platform/runtime_shaders", "
 anyhow = { workspace = true, optional = true }
 color_quant = { workspace = true, optional = true }
 dr-account.workspace = true
+dr-doc.workspace = true
 dr-i18n.workspace = true
 dr-import-v1.workspace = true
 # Where the 0.1 client keeps its libraries (the release identity's data folder).
@@ -40,7 +41,6 @@ tempfile.workspace = true
 [dev-dependencies]
 # Each book's working memory, read back after the import.
 dr-agent.workspace = true
-dr-doc.workspace = true
 dr-testkit.workspace = true
 gpui = { workspace = true, features = ["test-support"] }
 # The synthetic 0.1 library of dr-import-v1's tests (`tests/common`).

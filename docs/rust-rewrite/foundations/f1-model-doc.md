@@ -178,7 +178,7 @@ BorrowedBook::new(&loro_doc, &book_id)       借来的书目文档：.view() / .
 | `TextPos` / `Unit` / `PosError` | 三种单位一起带；`TextPos::in_str`（段内，线性）、`ProseView::pos`（全文，经 Loro 索引）；字符中间、越界都报错 | 稳定 |
 | `Committed` / `Imported` | 交给存储的一次提交；导入结果（有没有在等依赖、导入后修了什么） | 稳定 |
 | `peer` | `genesis_peer`、`seed_peer`（第五轮，种子变更的写入者）、`import_peer`、`is_device_peer`、`random_device_peer`（测试用；正式的由 F2 分配） | 稳定 |
-| `conversation`（M27 加，第七轮审） | `genesis(id)`；`ConversationDoc`（`create` / `load` / `append(来源, 记录)` / `entries` / `problems` / `import` / 导出）；`BorrowedConversation`（持有者文档上的 `append` / `entries` / `problems`）；`validate_update(文档, 字节)`（导入前的校验，见 loro-schema.md「对话文档」）；`ConversationProblems`（读不懂的位置、内容冲突的身份） | 稳定；`entries` 留着 `Result` 只为不改调用方，它不会因内容失败 |
+| `conversation`（M27 加，第七轮审） | `genesis(id)`；`ConversationDoc`（`create` / `load` / `append(来源, 记录)` / `entries` / `problems` / `import` / 导出）；`BorrowedConversation`（持有者文档上的 `append` / `entries` / `problems`）；`validate_updates(id, 文档, 几条更新)`（导入前的校验，见 loro-schema.md「对话文档」）；`ConversationProblems`（读不懂的位置、内容冲突的身份） | 稳定；`entries` 留着 `Result` 只为不改调用方，它不会因内容失败 |
 | `schema` | 容器名、标记键、`SCHEMA_VERSION = 2`、`GENESIS_VERSION = 2`；样式表的唯一来源 `STYLE_TABLE` + `DEFAULT_EXPAND`，`style_config()`、`configure(doc)`，以及给别处对拍用的 `style_table_mismatches(表, 默认值)`、第四轮新增的 `style_config_mismatches(&配置表)`（直接比 `gpui_prose::schema::style_config()` 那样的 Loro 配置表） | 稳定（就是 loro-schema.md） |
 | `loro_types` | 重新导出 `VersionVector`、`Frontiers`、`Subscription`、`Cursor`、`UndoManager`，下游用同一个钉住的 Loro | 稳定 |
 

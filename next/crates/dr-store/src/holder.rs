@@ -27,6 +27,7 @@
 mod atomic;
 pub use atomic::{AtomicNewDocument, AtomicScope};
 
+use std::collections::BTreeMap;
 use std::panic::AssertUnwindSafe;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -47,10 +48,13 @@ use crate::events::{LocalChange, LocalChangeKind, StoreEvent};
 use crate::history::{self, labels};
 use crate::index::{DeriveInput, DerivedUpdate, DocIndex, DocPatch, write_index, write_patch};
 use crate::library::{
-    CompactStats, Inner, LoadStats, export_snapshot, merge_remote_vv, record_append, store_snapshot,
+    CompactStats, DocInfo, Inner, LoadStats, export_snapshot, merge_remote_vv, record_append,
+    store_snapshot,
 };
 use crate::now_ms;
 use crate::origin::Origin;
+use crate::quarantine::QuarantineReason;
+use crate::vv;
 
 /// An Agent write and what its settlement record says about it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -143,6 +147,61 @@ pub struct Imported {
     /// must fetch the rest again.
     pub status: ImportStatus,
     pub committed: Committed,
+}
+
+/// What became of one update of a batch ([`DocHandle::import_batch`]).
+#[derive(Debug)]
+pub enum UpdateOutcome {
+    /// The document has every operation it carries (some or all of them it
+    /// may have had before), and they are stored.
+    Applied,
+    /// Some of its operations build on others this device does not have.
+    /// Those that could be applied are stored; import it again once the
+    /// others have arrived.
+    Waiting,
+    /// It cannot be used, and nothing of it was imported. The other updates
+    /// of its batch were not held up by it.
+    Refused {
+        reason: QuarantineReason,
+        error: StoreError,
+    },
+}
+
+impl UpdateOutcome {
+    pub fn is_applied(&self) -> bool {
+        matches!(self, Self::Applied)
+    }
+
+    /// Why the update must be set aside for now; `None` when it is applied.
+    pub fn quarantine_reason(&self) -> Option<QuarantineReason> {
+        match self {
+            Self::Applied => None,
+            Self::Waiting => Some(QuarantineReason::MissingBase),
+            Self::Refused { reason, .. } => Some(*reason),
+        }
+    }
+}
+
+/// The result of importing a batch of updates.
+#[derive(Debug)]
+pub struct ImportedBatch {
+    /// One per update, in the order they were given.
+    pub outcomes: Vec<UpdateOutcome>,
+    /// The one row everything new went into (`seq` is `None` when the
+    /// document had it all).
+    pub committed: Committed,
+    /// The document's version afterwards.
+    pub vv: VersionVector,
+}
+
+/// An update of a batch, as its own header describes it.
+struct Incoming<'a> {
+    bytes: &'a [u8],
+    /// Where its operations end, by peer: a document covering this has them
+    /// all.
+    ends: VersionVector,
+    /// How many changes it holds when it builds on nothing outside itself.
+    whole: Option<u32>,
 }
 
 /// Counters of one holder.
@@ -241,6 +300,11 @@ enum Msg {
         origin: Origin,
         bytes: Vec<u8>,
         done: Sender<Result<Imported>>,
+    },
+    ImportBatch {
+        origin: Origin,
+        updates: Vec<Vec<u8>>,
+        done: Sender<Result<ImportedBatch>>,
     },
     /// A read; returns false if the closure panicked.
     Run(Box<dyn FnOnce(&LoroDoc) -> bool + Send>),
@@ -547,6 +611,23 @@ impl DocHandle {
             .unwrap_or_else(|_| Err(StoreError::Closed(self.shared.doc_id.to_string())))
     }
 
+    /// Import many updates of this document from elsewhere, in any order and
+    /// overlapping as they may (a complete history among them, say): one
+    /// SQLite transaction, one row, one [`DocEvent`] for all of them. An
+    /// update that cannot be used, or not yet, never holds up the others:
+    /// the answer says what became of each. An `Err` is about the document
+    /// or the library, not about an update, and may be tried again.
+    pub fn import_batch(&self, updates: Vec<Vec<u8>>, origin: Origin) -> Result<ImportedBatch> {
+        let (done, rx) = mpsc::channel();
+        self.send(Msg::ImportBatch {
+            origin,
+            updates,
+            done,
+        })?;
+        rx.recv()
+            .unwrap_or_else(|_| Err(StoreError::Closed(self.shared.doc_id.to_string())))
+    }
+
     /// Run `f` on the holder thread, between queued writes: a consistent
     /// view, and the place for exports, cursor positions and history walks.
     /// `f` must not edit.
@@ -645,10 +726,18 @@ impl DocHandle {
     }
 }
 
-struct Holder {
+pub(crate) struct Holder {
     lib: Arc<Inner>,
     doc_id: Arc<str>,
     doc: LoroDoc,
+    /// The document has its `loro_doc` row. False only for one that arrived
+    /// from elsewhere and is not stored yet ([`crate::Library::receive`]):
+    /// its first append writes the row too.
+    registered: bool,
+    /// Events wait until the holder has its thread: whoever hears one may
+    /// open the document, which is not in the registry before that.
+    started: bool,
+    undelivered: Option<(i64, Origin, Frontiers)>,
     last_vv: VersionVector,
     next_seq: i64,
     /// The latest history label: (time, encoded frontiers, label).
@@ -674,100 +763,34 @@ struct Holder {
     counters: Arc<Counters>,
 }
 
+/// Start the holder of a stored document.
 pub(crate) fn spawn(
     lib: Arc<Inner>,
     doc_id: &str,
     doc: LoroDoc,
     stats: LoadStats,
 ) -> Result<DocHandle> {
-    let doc_id: Arc<str> = Arc::from(doc_id);
-    let latest_label = history::latest(&lib.reader(), &doc_id)?;
-    let (kind, book_id): (String, Option<String>) = lib
+    let info: Option<(String, Option<String>)> = lib
         .reader()
         .query_row(
             "SELECT kind, book_id FROM loro_doc WHERE doc_id = ?1",
-            [&*doc_id],
+            [doc_id],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
-        .optional()?
-        .unwrap_or_else(|| (String::new(), None));
-    let indexed_seq: Option<i64> = lib
-        .reader()
-        .query_row(
-            "SELECT indexed_seq FROM index_state WHERE doc_id = ?1",
-            [&*doc_id],
-            |r| r.get(0),
-        )
         .optional()?;
-    let index_dirty = indexed_seq.is_none_or(|s| s < stats.last_seq);
-    let book_doc = book_id.as_ref().map(|b| format!("book:{b}"));
-    let (pending_updates, pending_bytes): (i64, i64) = lib.reader().query_row(
-        "SELECT count(*), coalesce(sum(length(bytes)), 0) FROM loro_update WHERE doc_id = ?1",
-        [&*doc_id],
-        |r| Ok((r.get(0)?, r.get(1)?)),
-    )?;
-    let counters = Arc::new(Counters::default());
-    counters
-        .pending_updates
-        .store(pending_updates as usize, Ordering::Relaxed);
-    counters
-        .pending_bytes
-        .store(pending_bytes as usize, Ordering::Relaxed);
-    let buffer: EventBuffer = Arc::default();
-    let sink = buffer.clone();
-    let loro_subscription = doc.subscribe_root(Arc::new(move |e: DiffEvent<'_>| {
-        if matches!(e.triggered_by, EventTriggerKind::Checkout) {
-            return;
-        }
-        let changes = e
-            .events
-            .into_iter()
-            .map(|c| ContainerChange {
-                target: c.target.clone(),
-                path: c.path.to_vec(),
-                diff: owned_diff(c.diff),
-            })
-            .collect();
-        sink.lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .push((e.triggered_by, changes));
-    }));
-    let listeners: Arc<Mutex<Listeners>> = Arc::default();
-    let holder = Holder {
-        lib: lib.clone(),
-        doc_id: doc_id.clone(),
-        doc: doc.clone(),
-        last_vv: doc.oplog_vv(),
-        next_seq: stats.last_seq + 1,
-        latest_label,
-        labelled_writes: false,
-        import_since_idle: false,
-        unpersisted: None,
-        kind,
-        book_id,
-        book_doc,
-        index_dirty,
-        changes_since_index: None,
-        buffer,
-        _loro_subscription: loro_subscription,
-        listeners: listeners.clone(),
-        counters: counters.clone(),
-    };
-    let (tx, rx) = mpsc::channel();
-    let thread = std::thread::Builder::new()
-        .name(format!("dr-store:{doc_id}"))
-        .spawn(move || holder.run(rx))?;
-    Ok(DocHandle {
-        shared: Arc::new(Shared {
-            doc_id,
-            view: DocView(doc),
-            tx,
-            thread: Mutex::new(Some(thread)),
-            closing: lib.closing.clone(),
-            listeners,
-            counters,
-        }),
-    })
+    let (kind, book_id) = info.unwrap_or_default();
+    Holder::new(
+        lib,
+        DocInfo {
+            doc_id: doc_id.into(),
+            kind,
+            book_id,
+        },
+        true,
+        doc,
+        stats,
+    )?
+    .start()
 }
 
 /// Frees the document's slot in the library when the holder thread ends,
@@ -781,8 +804,118 @@ impl Drop for ReleaseSlot {
 }
 
 impl Holder {
+    /// A holder without a thread yet ([`Self::start`]). `registered`: `info`
+    /// is in the library's registry already.
+    pub(crate) fn new(
+        lib: Arc<Inner>,
+        info: DocInfo,
+        registered: bool,
+        doc: LoroDoc,
+        stats: LoadStats,
+    ) -> Result<Self> {
+        let DocInfo {
+            doc_id,
+            kind,
+            book_id,
+        } = info;
+        let doc_id: Arc<str> = Arc::from(doc_id);
+        let latest_label = history::latest(&lib.reader(), &doc_id)?;
+        let indexed_seq: Option<i64> = lib
+            .reader()
+            .query_row(
+                "SELECT indexed_seq FROM index_state WHERE doc_id = ?1",
+                [&*doc_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let index_dirty = indexed_seq.is_none_or(|s| s < stats.last_seq);
+        let book_doc = book_id.as_ref().map(|b| format!("book:{b}"));
+        let (pending_updates, pending_bytes): (i64, i64) = lib.reader().query_row(
+            "SELECT count(*), coalesce(sum(length(bytes)), 0) FROM loro_update WHERE doc_id = ?1",
+            [&*doc_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let counters = Arc::new(Counters::default());
+        counters
+            .pending_updates
+            .store(pending_updates as usize, Ordering::Relaxed);
+        counters
+            .pending_bytes
+            .store(pending_bytes as usize, Ordering::Relaxed);
+        let buffer: EventBuffer = Arc::default();
+        let sink = buffer.clone();
+        let loro_subscription = doc.subscribe_root(Arc::new(move |e: DiffEvent<'_>| {
+            if matches!(e.triggered_by, EventTriggerKind::Checkout) {
+                return;
+            }
+            let changes = e
+                .events
+                .into_iter()
+                .map(|c| ContainerChange {
+                    target: c.target.clone(),
+                    path: c.path.to_vec(),
+                    diff: owned_diff(c.diff),
+                })
+                .collect();
+            sink.lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push((e.triggered_by, changes));
+        }));
+        Ok(Self {
+            lib,
+            doc_id,
+            last_vv: doc.oplog_vv(),
+            doc,
+            registered,
+            started: false,
+            undelivered: None,
+            next_seq: stats.last_seq + 1,
+            latest_label,
+            labelled_writes: false,
+            import_since_idle: false,
+            unpersisted: None,
+            kind,
+            book_id,
+            book_doc,
+            index_dirty,
+            changes_since_index: None,
+            buffer,
+            _loro_subscription: loro_subscription,
+            listeners: Arc::default(),
+            counters,
+        })
+    }
+
+    /// Give the holder its thread and hand out its first handle.
+    pub(crate) fn start(mut self) -> Result<DocHandle> {
+        self.started = true;
+        let doc_id = self.doc_id.clone();
+        let view = DocView(self.doc.clone());
+        let closing = self.lib.closing.clone();
+        let listeners = self.listeners.clone();
+        let counters = self.counters.clone();
+        let (tx, rx) = mpsc::channel();
+        let thread = std::thread::Builder::new()
+            .name(format!("dr-store:{doc_id}"))
+            .spawn(move || self.run(rx))?;
+        Ok(DocHandle {
+            shared: Arc::new(Shared {
+                doc_id,
+                view,
+                tx,
+                thread: Mutex::new(Some(thread)),
+                closing,
+                listeners,
+                counters,
+            }),
+        })
+    }
+
     fn run(mut self, rx: Receiver<Msg>) {
         let _release = ReleaseSlot(self.lib.clone(), self.doc_id.clone());
+        if let Some((seq, origin, frontiers)) = self.undelivered.take() {
+            self.deliver(seq, &origin, &frontiers);
+        }
         let derive_idle = self.lib.options.derive_idle;
         let idle = self.lib.options.compaction.idle;
         // Idle work waits for a quiet spell after the last job: deriving the
@@ -847,6 +980,13 @@ impl Holder {
                     done,
                 } => {
                     let _ = done.send(self.import(&origin, &bytes));
+                }
+                Msg::ImportBatch {
+                    origin,
+                    updates,
+                    done,
+                } => {
+                    let _ = done.send(self.import_batch(&origin, &updates));
                 }
                 Msg::Run(f) => {
                     let _ = self.settle();
@@ -1056,26 +1196,36 @@ impl Holder {
         Ok(committed)
     }
 
-    fn import(&mut self, origin: &Origin, bytes: &[u8]) -> Result<Imported> {
-        self.settle()?;
-        if let Some(validate) = self.lib.options.validate_import.clone() {
-            let verdict = std::panic::catch_unwind(AssertUnwindSafe(|| {
-                validate(&self.doc_id, &self.doc, bytes)
-            }));
-            // A validator must only read; whatever it wrote anyway is
-            // stored apart, as any write outside the holder.
-            self.absorb_outside()?;
-            match verdict {
-                Ok(verdict) => verdict?,
-                Err(_) => {
-                    log::error!("{}: the import validator panicked", self.doc_id);
-                    return Err(StoreError::invalid(
+    /// Ask the import guard about `updates`. The outer error is the
+    /// holder's own (the guard wrote something that could not be stored).
+    fn guard(&mut self, updates: &[&[u8]]) -> Result<Result<(), (QuarantineReason, StoreError)>> {
+        let Some(validate) = self.lib.options.validate_import.clone() else {
+            return Ok(Ok(()));
+        };
+        let verdict = std::panic::catch_unwind(AssertUnwindSafe(|| {
+            validate(&self.doc_id, &self.doc, updates)
+        }));
+        // A validator must only read; whatever it wrote anyway is
+        // stored apart, as any write outside the holder.
+        self.absorb_outside()?;
+        Ok(match verdict {
+            Ok(verdict) => verdict.map_err(|e| (QuarantineReason::of(&e), e)),
+            Err(_) => {
+                log::error!("{}: the import validator panicked", self.doc_id);
+                Err((
+                    QuarantineReason::Damaged,
+                    StoreError::invalid(
                         "import",
                         "the import validator panicked; nothing was imported",
-                    ));
-                }
+                    ),
+                ))
             }
-        }
+        })
+    }
+
+    fn import(&mut self, origin: &Origin, bytes: &[u8]) -> Result<Imported> {
+        self.settle()?;
+        self.guard(&[bytes])?.map_err(|(_, e)| e)?;
         let status = self.doc.import_with(bytes, &origin.to_string())?;
         self.import_since_idle = true;
         // Everything in a blob from the server is on the server, including
@@ -1098,6 +1248,140 @@ impl Holder {
             },
         )?;
         Ok(Imported { status, committed })
+    }
+
+    pub(crate) fn import_batch(
+        &mut self,
+        origin: &Origin,
+        updates: &[Vec<u8>],
+    ) -> Result<ImportedBatch> {
+        self.settle()?;
+        let mut refused = BTreeMap::new();
+        let mut incoming = BTreeMap::new();
+        for (i, bytes) in updates.iter().enumerate() {
+            match LoroDoc::decode_import_blob_meta(bytes, true) {
+                Ok(meta) => {
+                    let update = Incoming {
+                        bytes,
+                        ends: meta.partial_end_vv,
+                        whole: meta.start_frontiers.is_empty().then_some(meta.change_num),
+                    };
+                    incoming.insert(i, update);
+                }
+                Err(e) => {
+                    let e = StoreError::from(e);
+                    refused.insert(i, (QuarantineReason::of(&e), e));
+                }
+            }
+        }
+        // The longest complete history first: what it covers need not be
+        // read again. Then as they came; Loro holds one back until what it
+        // builds on arrives.
+        let mut todo: Vec<usize> = incoming.keys().copied().collect();
+        todo.sort_by_key(|i| std::cmp::Reverse(incoming[i].whole));
+        loop {
+            let before = self.doc.oplog_vv();
+            // What the guard held back may be taken once the rest is in.
+            todo = self.import_some(origin, &incoming, &todo, &mut refused)?;
+            if todo.is_empty() || self.doc.oplog_vv() == before {
+                break;
+            }
+        }
+        self.import_since_idle = true;
+        let vv = self.doc.oplog_vv();
+        // What of these the document now has came from the server, or was
+        // there too. What still waits is not counted until it is here.
+        let remote = (*origin == Origin::Sync).then(|| {
+            let mut remote = VersionVector::default();
+            let taken = incoming.iter().filter(|(i, _)| !refused.contains_key(i));
+            for (peer, end) in taken.flat_map(|(_, u)| u.ends.iter()) {
+                let have = (*end).min(vv.get(peer).copied().unwrap_or(0));
+                if have > remote.get(peer).copied().unwrap_or(0) {
+                    remote.insert(*peer, have);
+                }
+            }
+            remote
+        });
+        let committed = self.persist(
+            origin,
+            Extras {
+                remote: remote.clone(),
+                ..Extras::default()
+            },
+        )?;
+        if committed.seq.is_none()
+            && self.registered
+            && let Some(remote) = remote.filter(|vv| !vv.is_empty())
+        {
+            // Nothing new to store, but the server has these.
+            merge_remote_vv(&self.lib.writer(), &self.doc_id, &remote)?;
+        }
+        let outcomes = (0..updates.len())
+            .map(|i| match refused.remove(&i) {
+                Some((reason, error)) => UpdateOutcome::Refused { reason, error },
+                None if vv::covers(&vv, &incoming[&i].ends) => UpdateOutcome::Applied,
+                None => UpdateOutcome::Waiting,
+            })
+            .collect();
+        Ok(ImportedBatch {
+            outcomes,
+            committed,
+            vv,
+        })
+    }
+
+    /// Import those of `set` the guard lets in, halving the set to find the
+    /// ones it does not. Returns the ones it holds back for others.
+    fn import_some(
+        &mut self,
+        origin: &Origin,
+        incoming: &BTreeMap<usize, Incoming<'_>>,
+        set: &[usize],
+        refused: &mut BTreeMap<usize, (QuarantineReason, StoreError)>,
+    ) -> Result<Vec<usize>> {
+        let known = self.doc.oplog_vv();
+        let set: Vec<usize> = set
+            .iter()
+            .copied()
+            .filter(|i| !vv::covers(&known, &incoming[i].ends))
+            .collect();
+        if set.is_empty() {
+            return Ok(Vec::new());
+        }
+        let bytes: Vec<&[u8]> = set.iter().map(|i| incoming[i].bytes).collect();
+        match self.guard(&bytes)? {
+            Ok(()) => {
+                // One by one, attached: `import_batch` would check the open
+                // document out and build its whole history cache
+                // (`load_into`).
+                for i in set {
+                    if vv::covers(&self.doc.oplog_vv(), &incoming[&i].ends) {
+                        continue;
+                    }
+                    if let Err(e) = self
+                        .doc
+                        .import_with(incoming[&i].bytes, &origin.to_string())
+                    {
+                        let e = StoreError::from(e);
+                        refused.insert(i, (QuarantineReason::of(&e), e));
+                    }
+                }
+                Ok(Vec::new())
+            }
+            Err((reason, error)) if set.len() == 1 => {
+                if reason == QuarantineReason::MissingBase {
+                    return Ok(set);
+                }
+                refused.insert(set[0], (reason, error));
+                Ok(Vec::new())
+            }
+            Err(_) => {
+                let (first, second) = set.split_at(set.len() / 2);
+                let mut held = self.import_some(origin, incoming, first, refused)?;
+                held.extend(self.import_some(origin, incoming, second, refused)?);
+                Ok(held)
+            }
+        }
     }
 
     /// Append everything since the last append as one row (with any history
@@ -1164,6 +1448,13 @@ impl Holder {
         {
             let conn = self.lib.writer();
             let tx = conn.unchecked_transaction()?;
+            if !self.registered {
+                crate::purge::check_creatable(&tx, &self.doc_id, self.book_id.as_deref())?;
+                tx.execute(
+                    "INSERT OR IGNORE INTO loro_doc (doc_id, kind, book_id, created_ms) VALUES (?1, ?2, ?3, ?4)",
+                    params![&*self.doc_id, self.kind, self.book_id, now],
+                )?;
+            }
             record_append(&tx, &self.doc_id, seq, &bytes, origin, now, &vv, &frontiers)?;
             if let Some(checkpoint) = &self.lib.options.append_checkpoint {
                 checkpoint();
@@ -1200,6 +1491,7 @@ impl Holder {
             }
             tx.commit()?;
         }
+        self.registered = true;
         self.next_seq += 1;
         self.last_vv = vv;
         self.latest_label = latest;
@@ -1212,7 +1504,11 @@ impl Holder {
             .pending_bytes
             .fetch_add(bytes.len(), Ordering::Relaxed);
         self.index_dirty = true;
-        self.deliver(seq, origin, &frontiers);
+        if self.started {
+            self.deliver(seq, origin, &frontiers);
+        } else {
+            self.undelivered = Some((seq, origin.clone(), frontiers.clone()));
+        }
         if settled {
             self.lib.publish(&StoreEvent::Local(LocalChange::new(
                 "agent_settlement",

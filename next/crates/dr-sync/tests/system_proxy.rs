@@ -14,7 +14,10 @@ fn sync_takes_the_system_proxy_except_to_this_computer() {
         let local = SyncHttpClient::new(service.base.clone()).unwrap();
         let _ = local.fetch_usage("synthetic-token");
         let received = service.next().expect("the stand-in itself got the request");
-        assert_eq!(received.request_line, "GET /api/sync/v1/usage HTTP/1.1");
+        assert_eq!(
+            received.request_line,
+            "GET /api/sync/v1/loro-v2/usage HTTP/1.1"
+        );
         let remote = SyncHttpClient::new("https://hosted.drifting.invalid").unwrap();
         assert!(remote.fetch_usage("synthetic-token").is_err());
         return;

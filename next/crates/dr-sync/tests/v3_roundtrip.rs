@@ -5,9 +5,11 @@
 //! reopen persistence, and permanent book purge isolation (`book.trash` ->
 //! `book.purge`) without touching the second book or files outside the library.
 
-use std::{collections::BTreeMap, fs, path::Path, sync::atomic::Ordering};
+mod common;
 
-use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use std::{collections::BTreeMap, fs, path::Path};
+
+use common::{count, covers, doc_info, doc_purge, insert_doc, update};
 use dr_doc::{
     prose::{ProseDoc, ProseReader},
     v3::{
@@ -25,15 +27,13 @@ use dr_store::{
     asset::{AssetRecord, MAX_COPY_BYTES, SourceImport, Variant, VariantBytes},
     index::DOC_KIND_TEMPLATE,
 };
-use dr_sync::{
-    FakeSyncServer, RemoteObjectPayload, SYNC_STATE_SCOPE, SyncEngine, SyncError, SyncHttpClient,
-};
+use dr_sync::{FakeSyncServer, SyncEngine, SyncError};
 use dr_testkit::{
     media,
     seed::{self, DEFAULT_SEED, Preset},
 };
 use dr_workspace::{Actor, Workspace, WorkspaceOptions, WritePreconditions};
-use loro::{ExportMode, LoroDoc, ToJson};
+use loro::{LoroDoc, ToJson, VersionVector};
 use serde_json::{Value, json};
 
 const TOKEN: &str = "synthetic-v3-token";
@@ -344,34 +344,17 @@ fn reject_conflicting_document_identity(change: RemoteDocumentChange, already_pu
         }
         let remote_vv = remote.oplog_vv();
         let head = lib.head(&info.doc_id).unwrap().unwrap();
-        let covered = remote_vv
-            .iter()
-            .all(|(peer, end)| head.vv.get(peer).copied().unwrap_or(0) >= *end);
-        assert_eq!(covered, !matches!(change, RemoteDocumentChange::NewUpdate));
-        let bytes = remote.export(ExportMode::all_updates()).unwrap();
+        assert_eq!(
+            covers(&head.vv, &remote_vv),
+            !matches!(change, RemoteDocumentChange::NewUpdate)
+        );
         let (kind, book_id) = match conflict {
-            "other-book" => (info.kind.clone(), Some(book_a.clone())),
-            "missing-book" => (info.kind.clone(), None),
-            "kind" => ("future-opaque-kind".into(), info.book_id.clone()),
+            "other-book" => (info.kind.as_str(), Some(book_a.as_str())),
+            "missing-book" => (info.kind.as_str(), None),
+            "kind" => ("future-opaque-kind", info.book_id.as_deref()),
             _ => unreachable!(),
         };
-        let payload = match change {
-            RemoteDocumentChange::Purge => RemoteObjectPayload::DocPurge {
-                doc_id: info.doc_id.clone(),
-                kind,
-                book_id,
-                purged_ms: 1,
-            },
-            RemoteDocumentChange::CoveredUpdate | RemoteDocumentChange::NewUpdate => {
-                RemoteObjectPayload::LoroUpdate {
-                    doc_id: info.doc_id.clone(),
-                    kind,
-                    book_id,
-                    vv_base64: URL_SAFE_NO_PAD.encode(remote_vv.encode()),
-                    is_snapshot: false,
-                }
-            }
-        };
+        let claimed = doc_info(&info.doc_id, kind, book_id);
         let server = FakeSyncServer::start(TOKEN);
         let mut engine = SyncEngine::new(server.base_url(), &lib).unwrap();
         engine.sync_once(&lib, TOKEN).unwrap();
@@ -379,61 +362,44 @@ fn reject_conflicting_document_identity(change: RemoteDocumentChange, already_pu
             lib.purge_doc(&info.doc_id).unwrap();
             engine.sync_once(&lib, TOKEN).unwrap();
         }
-        // With no uploads pending, only the changes request may succeed. An
-        // import-path download before identity validation would return Offline.
         assert!(lib.docs_with_local_changes().unwrap().is_empty());
-        let cursor = engine.cursor();
         let images = [book_image(&lib, &book_a), book_image(&lib, &book_b)];
         let tombstones = lib.purged_docs(None).unwrap();
         let confirmed_vv = lib.remote_vv(&info.doc_id).unwrap();
-        let state = lib.local_entries(SYNC_STATE_SCOPE, None).unwrap();
-        assert!(!state.is_empty(), "the engine's state lives in the library");
-        let record = SyncHttpClient::new(server.base_url())
-            .unwrap()
-            .put_object(
-                TOKEN,
-                "synthetic-conflicting-identity",
-                &payload,
-                &bytes,
-                None,
-            )
-            .unwrap();
-        assert_eq!(record.seq, cursor + 1);
+        let seq = match change {
+            RemoteDocumentChange::Purge => server.insert_record(doc_purge(&claimed), None),
+            _ => insert_doc(&server, &claimed, &remote),
+        };
 
-        // First attempt and a real disk reopen must reject the same record,
-        // preserve both books, and retain its retry position/acknowledgements.
+        // Neither the first attempt nor one after a real disk reopen takes
+        // the record, asks for its bytes, or changes either book. It is set
+        // aside and the feed goes on.
         let check_rejection = |lib: &Library, engine: &mut SyncEngine, stage: &str| {
-            server.set_fail_after_requests(Some(1));
-            let result = engine.sync_once(lib, TOKEN);
+            let stage = format!("{change:?}/{conflict}/purged={already_purged}/{stage}");
+            server.forget_requests();
+            engine
+                .sync_once(lib, TOKEN)
+                .unwrap_or_else(|e| panic!("{stage}: {e}"));
+            assert_eq!(count(&server, "fetch") + count(&server, "objects"), 0);
             for (book, image) in [(&book_a, &images[0]), (&book_b, &images[1])] {
-                unchanged(lib, book, image, stage);
+                unchanged(lib, book, image, &stage);
             }
-            let error = result.unwrap_err();
-            assert!(
-                matches!(error, SyncError::IntegrityMismatch { .. }),
-                "{change:?}/{conflict}/purged={already_purged}/{stage}: {error:?}"
-            );
+            assert_eq!(engine.set_aside_counts(lib).unwrap(), (1, 0), "{stage}");
+            assert_eq!(engine.cursor(), seq, "{stage}");
             assert_eq!(lib.purged_docs(None).unwrap(), tombstones);
             assert_eq!(lib.remote_vv(&info.doc_id).unwrap(), confirmed_vv);
-            assert_eq!(engine.cursor(), cursor);
-            assert_eq!(lib.local_entries(SYNC_STATE_SCOPE, None).unwrap(), state);
             sentinel(&sentinel_path, b"synthetic sentinel");
             assert_eq!(
                 fs::metadata(&sentinel_path).unwrap().modified().unwrap(),
                 sentinel_modified
             );
         };
-        check_rejection(&lib, &mut engine, "refused contradictory document identity");
+        check_rejection(&lib, &mut engine, "first attempt");
         drop(engine);
         lib.close().unwrap();
         let lib = Library::open(&path, seed::library_options("0.2.0-test")).unwrap();
         let mut engine = SyncEngine::new(server.base_url(), &lib).unwrap();
-        assert_eq!(engine.cursor(), cursor);
-        check_rejection(
-            &lib,
-            &mut engine,
-            "reopen/retry contradictory document identity",
-        );
+        check_rejection(&lib, &mut engine, "after a reopen");
         lib.close().unwrap();
     }
 }
@@ -465,7 +431,7 @@ fn contradictory_metadata_cannot_acknowledge_existing_v3_tombstones() {
 }
 
 #[test]
-fn a_held_v3_document_blocks_remote_purge_without_consuming_its_cursor() {
+fn a_held_v3_document_keeps_a_remote_purge_waiting_until_it_closes() {
     let root = tempfile::tempdir().unwrap();
     let (lib, book, body) = canonical_library(&root.path().join("library"));
     let sentinel_path = root.path().join("outside-sentinel.txt");
@@ -475,29 +441,13 @@ fn a_held_v3_document_blocks_remote_purge_without_consuming_its_cursor() {
     let held = lib.open_doc(&body, OpenDoc::Existing).unwrap();
     let info = lib.doc_info(&body).unwrap().unwrap();
     let server = FakeSyncServer::start(TOKEN);
-    let payload = RemoteObjectPayload::DocPurge {
-        doc_id: body.clone(),
-        kind: info.kind.clone(),
-        book_id: Some(book.clone()),
-        purged_ms: 1,
-    };
-    SyncHttpClient::new(server.base_url())
-        .unwrap()
-        .put_object(
-            TOKEN,
-            "synthetic-held-purge",
-            &payload,
-            &serde_json::to_vec(&payload).unwrap(),
-            None,
-        )
-        .unwrap();
     let mut engine = SyncEngine::new(server.base_url(), &lib).unwrap();
-    let result = engine.sync_once(&lib, TOKEN);
-    assert!(
-        matches!(result,Err(SyncError::Store(dr_store::StoreError::AlreadyOpen(ref id))) if id == &body),
-        "{result:?}"
-    );
-    assert_eq!(engine.cursor(), 0, "failed deletion must be retried");
+    engine.sync_once(&lib, TOKEN).unwrap();
+    server.insert_record(doc_purge(&info), None);
+    let report = engine.sync_once(&lib, TOKEN).unwrap();
+    assert!(report.blocked_on_open_doc);
+    assert_eq!(report.applied_purges, 0);
+    assert_eq!(engine.set_aside_counts(&lib).unwrap(), (1, 0));
     assert!(lib.purged(&body).unwrap().is_none());
     unchanged(&lib, &book, &original, "refused remote purge");
     sentinel(&sentinel_path, b"synthetic sentinel");
@@ -506,6 +456,8 @@ fn a_held_v3_document_blocks_remote_purge_without_consuming_its_cursor() {
     let mut engine = SyncEngine::new(server.base_url(), &lib).unwrap();
     let report = engine.sync_once(&lib, TOKEN).unwrap();
     assert_eq!(report.applied_purges, 1);
+    assert!(!report.blocked_on_open_doc);
+    assert_eq!(engine.set_aside_counts(&lib).unwrap(), (0, 0));
     assert!(lib.doc_info(&body).unwrap().is_none());
     assert!(lib.head(&body).unwrap().is_none());
     let tombstone = lib.purged(&body).unwrap().unwrap();
@@ -546,26 +498,16 @@ fn damaged_remote_loro_preserves_real_v3_author_data_and_reopen_state() {
     advertised.commit();
     let info = lib.doc_info(&body).unwrap().unwrap();
     let server = FakeSyncServer::start(TOKEN);
-    SyncHttpClient::new(server.base_url())
-        .unwrap()
-        .put_object(
-            TOKEN,
-            "synthetic-damaged-loro",
-            &RemoteObjectPayload::LoroUpdate {
-                doc_id: body.clone(),
-                kind: info.kind,
-                book_id: info.book_id,
-                vv_base64: URL_SAFE_NO_PAD.encode(advertised.oplog_vv().encode()),
-                is_snapshot: false,
-            },
-            b"synthetic invalid Loro bytes",
-            None,
-        )
-        .unwrap();
     let mut engine = SyncEngine::new(server.base_url(), &lib).unwrap();
-    let error = engine.sync_once(&lib, TOKEN).unwrap_err();
-    assert!(matches!(error, SyncError::Store(_)), "{error:?}");
-    assert_eq!(engine.cursor(), 0, "damaged input must not be acknowledged");
+    engine.sync_once(&lib, TOKEN).unwrap();
+    server.insert_record(
+        update(&info, &VersionVector::default(), &advertised.oplog_vv()),
+        Some(b"synthetic invalid Loro bytes".to_vec()),
+    );
+    // Reported, set aside, and nothing of it believed.
+    engine.sync_once(&lib, TOKEN).unwrap();
+    assert_eq!(engine.set_aside_counts(&lib).unwrap(), (1, 0));
+    assert_eq!(count(&server, "damaged"), 1);
     assert!(
         lib.remote_vv(&body).unwrap().get(&(u64::MAX - 1)).is_none(),
         "damaged advertised version must not be confirmed"
@@ -577,8 +519,11 @@ fn damaged_remote_loro_preserves_real_v3_author_data_and_reopen_state() {
     let lib = Library::open(&path, seed::library_options("0.2.0-test")).unwrap();
     unchanged(&lib, &book, &before, "reopen after damaged remote Loro");
     assert_eq!(
-        SyncEngine::new(server.base_url(), &lib).unwrap().cursor(),
-        0
+        SyncEngine::new(server.base_url(), &lib)
+            .unwrap()
+            .set_aside_counts(&lib)
+            .unwrap(),
+        (1, 0)
     );
     sentinel(&sentinel_path, b"synthetic sentinel");
     lib.close().unwrap();
@@ -1064,14 +1009,14 @@ fn v3_books_assets_hidden_fields_checkpoints_and_book_purge_round_trip_over_fake
     assert_eq!(ws_a.library().docs_with_local_changes().unwrap(), pending);
     sentinel(&outside_sentinel, &sentinel_bytes);
     server.set_offline(false);
-    engine_a.cancel_handle().store(true, Ordering::SeqCst);
+    engine_a.cancel_handle().cancel();
     assert!(matches!(
         engine_a.sync_once(ws_a.library(), TOKEN),
         Err(SyncError::Cancelled)
     ));
     unchanged(ws_a.library(), &book_a, &initial_a, "cancelled upload");
     assert_eq!(ws_a.library().docs_with_local_changes().unwrap(), pending);
-    engine_a.cancel_handle().store(false, Ordering::SeqCst);
+    engine_a.cancel_handle().reset();
     sentinel(&outside_sentinel, &sentinel_bytes);
 
     let push_a = engine_a.sync_once(ws_a.library(), TOKEN).unwrap();
@@ -1559,7 +1504,8 @@ fn v3_books_assets_hidden_fields_checkpoints_and_book_purge_round_trip_over_fake
         "local permanent purge",
     );
     let push = engine_a.sync_once(ws_a.library(), TOKEN).unwrap();
-    assert_eq!(push.uploaded_purges, expected_docs.len());
+    // The whole book is one tombstone.
+    assert_eq!(push.uploaded_purges, 1);
     // Remote deletion cannot bypass F2's held-document protection. Closing
     // Workspace slots is an explicit coordinator boundary, not an engine hack.
     ws_b.close();
@@ -1606,7 +1552,7 @@ fn v3_books_assets_hidden_fields_checkpoints_and_book_purge_round_trip_over_fake
     let mut engine_a = SyncEngine::new(server.base_url(), ws_a.library()).unwrap();
     let mut engine_b = SyncEngine::new(server.base_url(), ws_b.library()).unwrap();
     engine_a.sync_once(ws_a.library(), TOKEN).unwrap();
-    // The public restore path resets B's cursor to zero and replays old Loro
+    // The public restore path has B read the feed from its start: old Loro
     // updates, blobs and purges. Existing tombstones must keep documents and
     // purged-book assets out.
     let replay = engine_b.restore_library(ws_b.library(), TOKEN).unwrap();
@@ -1627,7 +1573,7 @@ fn v3_books_assets_hidden_fields_checkpoints_and_book_purge_round_trip_over_fake
     for asset in &remote_files {
         assert!(
             !asset.path.exists(),
-            "cursor-0 replay resurrected purged {} file",
+            "the replay resurrected purged {} file",
             asset.variant.as_str()
         );
     }

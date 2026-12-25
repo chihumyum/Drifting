@@ -7,7 +7,10 @@ use std::path::Path;
 
 use common::*;
 use dr_store::StoreError;
-use dr_store::asset::{Derived, ImageDeriver, SourceImport, Variant, VariantBytes};
+use dr_store::asset::{
+    AssetHold, Derived, ImageDeriver, MAX_COPY_BYTES, MAX_SYNC_BYTES, SourceImport, Variant,
+    VariantBytes,
+};
 
 fn source<'a>(book: &'a str, asset: &'a str, path: &'a Path, limit: u64) -> SourceImport<'a> {
     SourceImport {
@@ -273,4 +276,116 @@ fn imports_follow_the_marker_protocol() {
     // An import without a source cannot commit.
     let pending = lib.begin_asset_import("book/1", "asset-3").unwrap();
     assert!(pending.commit().is_err());
+}
+
+/// Before 2026-12-25 a missing file stopped every upload after it, and a file
+/// between the two limits was retried for ever.
+#[test]
+fn an_attachment_that_cannot_be_sent_holds_up_no_other() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("photo.png");
+    fs::write(&file, b"synthetic photo bytes").unwrap();
+    let lib = open(&dir.path().join("lib"));
+    for id in ["gone", "sent", "whole"] {
+        lib.import_asset(&source("book-1", id, &file, 1024))
+            .unwrap();
+        lib.derive_variants(id, &FakeDeriver).unwrap();
+    }
+    for v in [Variant::Source, Variant::Display, Variant::Thumbnail] {
+        lib.mark_asset_uploaded("sent", v).unwrap();
+    }
+    // A sparse file: over the sync limit, nothing written.
+    let video = dir.path().join("scan.pdf");
+    fs::File::create(&video)
+        .unwrap()
+        .set_len(MAX_SYNC_BYTES + 1)
+        .unwrap();
+    let asked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let count = asked.clone();
+    lib.set_asset_gate(Some(std::sync::Arc::new(move |_, _, _| {
+        count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Ok(())
+    })));
+    lib.import_asset(&SourceImport {
+        dimensions: None,
+        mime: "application/pdf",
+        ext: "pdf",
+        ..source("book-1", "large", &video, MAX_COPY_BYTES)
+    })
+    .unwrap();
+    assert_eq!(
+        asked.load(std::sync::atomic::Ordering::Relaxed),
+        0,
+        "what never syncs takes no hosted storage"
+    );
+
+    let assets = lib.paths().assets.clone();
+    let lost = [
+        assets.join("book-1/gone/source.png"),
+        assets.join("book-1/sent/source.png"),
+    ];
+    for path in &lost {
+        fs::remove_file(path).unwrap();
+    }
+    // A file cut short is no better than none.
+    fs::write(assets.join("book-1/whole/thumbnail.jpg"), b"cut").unwrap();
+
+    let pending = |lib: &dr_store::Library| -> Vec<String> {
+        lib.assets_pending_upload()
+            .unwrap()
+            .into_iter()
+            .map(|a| format!("{}/{}", a.asset_id, a.variant.as_str()))
+            .collect()
+    };
+    let held = |lib: &dr_store::Library| -> Vec<(String, AssetHold)> {
+        lib.assets_held_back()
+            .unwrap()
+            .into_iter()
+            .map(|h| {
+                let r = h.record;
+                (format!("{}/{}", r.asset_id, r.variant.as_str()), h.hold)
+            })
+            .collect()
+    };
+    assert_eq!(pending(&lib), ["whole/display", "whole/source"]);
+    assert_eq!(
+        held(&lib),
+        [
+            ("gone/display".to_owned(), AssetHold::MissingFile),
+            ("gone/source".to_owned(), AssetHold::MissingFile),
+            ("gone/thumbnail".to_owned(), AssetHold::MissingFile),
+            ("large/source".to_owned(), AssetHold::TooLarge),
+            ("whole/thumbnail".to_owned(), AssetHold::MissingFile),
+        ]
+    );
+    let missing: Vec<String> = lib
+        .assets_missing_files()
+        .unwrap()
+        .into_iter()
+        .map(|a| format!("{}/{}", a.asset_id, a.variant.as_str()))
+        .collect();
+    assert_eq!(missing, ["gone/source", "sent/source", "whole/thumbnail"]);
+
+    // Found again: only the very file that was recorded.
+    let other = dir.path().join("other.png");
+    fs::write(&other, b"synthetic other bytes").unwrap();
+    assert!(matches!(
+        lib.restore_asset_file("gone", Variant::Source, &other),
+        Err(StoreError::Asset(_))
+    ));
+    fs::remove_dir_all(assets.join("book-1/sent")).unwrap();
+    for id in ["gone", "sent"] {
+        let back = lib.restore_asset_file(id, Variant::Source, &file).unwrap();
+        assert_eq!(fs::read(&back.path).unwrap(), b"synthetic photo bytes");
+    }
+    assert_eq!(
+        pending(&lib),
+        [
+            "gone/display",
+            "gone/source",
+            "gone/thumbnail",
+            "whole/display",
+            "whole/source"
+        ]
+    );
 }

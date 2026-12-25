@@ -2,12 +2,12 @@
 //! library's [`dr_store::asset::AssetGate`] while it syncs with Hosted
 //! (2026-12-17 作者定, 0.1's `assertHostedQuotaAllows`).
 //!
-//! The service refuses objects only at its hard limit, and one refused
-//! object holds back every later change, so the quota speaks when the asset
-//! comes in: what Hosted stores, plus what waits to upload, plus the new
-//! asset must stay within the quota. A book kept on this device uploads
-//! nothing and is not asked. Usage that cannot be read (offline, the service
-//! down) lets the asset in; the service's hard limit stays the backstop.
+//! The service refuses attachments past the quota, and the author should
+//! hear of it while adding one, not later: what Hosted stores, plus what
+//! waits to upload, plus the new asset must stay within the quota. A book
+//! kept on this device uploads nothing and is not asked. Usage that cannot
+//! be read (offline, the service down) lets the asset in; the service still
+//! has the last word.
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -15,7 +15,8 @@ use std::time::{Duration, Instant};
 use dr_store::asset::AssetGate;
 use dr_store::{Library, StoreError};
 
-use crate::protocol::{HostedUsage, SyncError, SyncHttpClient};
+use crate::client::SyncHttpClient;
+use crate::protocol::{HostedUsage, SyncError};
 
 /// How long a usage reading answers before it is asked again (0.1's
 /// `USAGE_MAX_AGE_MS`).

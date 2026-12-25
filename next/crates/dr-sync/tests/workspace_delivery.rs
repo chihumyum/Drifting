@@ -43,9 +43,9 @@ fn purge_before_first_upload() {
         .clone();
     left.sync_once(a.library(), TOKEN).unwrap();
     let report = right.sync_once(b.library(), TOKEN).unwrap();
-    assert_eq!(report.applied_purges, purged.len());
+    // One tombstone for the whole book, of which this device had nothing.
+    assert_eq!(report.applied_purges, 1);
     assert_eq!(right.cursor(), left.cursor());
-    assert_eq!(b.library().purged_docs(None).unwrap(), purged);
     assert!(b.library().book_purged(book.as_str().unwrap()).unwrap());
     assert!(!right.has_pending_uploads(b.library()).unwrap());
     drop(right);
@@ -54,7 +54,7 @@ fn purge_before_first_upload() {
     let mut right = SyncEngine::new(server.base_url(), b.library()).unwrap();
     right.restore_library(b.library(), TOKEN).unwrap();
     assert_eq!(right.cursor(), left.cursor());
-    assert_eq!(b.library().purged_docs(None).unwrap(), purged);
+    assert!(b.library().book_purged(book.as_str().unwrap()).unwrap());
     b.call(&Actor::User, "book.get", json!({"book":later}))
         .unwrap();
     for d in purged {
