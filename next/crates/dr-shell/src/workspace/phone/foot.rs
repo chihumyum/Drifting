@@ -24,6 +24,7 @@ use super::cards::Card;
 use super::stand::{self, Stand};
 use super::{FOOT_RADIUS, FOOT_ROW, GRAB, Room};
 use crate::actions::ShowProjectHome;
+use crate::nav::Page;
 use crate::strings::t;
 
 /// A button of the row, and a paper's mark in it.
@@ -60,14 +61,15 @@ pub(super) fn row(
 ) -> AnyElement {
     let p = Theme::of(window, cx).palette;
     let height = room.foot_height();
-    // Over a page of prose the row stands on the white paper it covers;
-    // anywhere else on the desk.
-    let on_prose = stand == Stand::Paper
-        && ws
-            .nav
-            .current()
-            .is_some_and(|t| t.is_book() || crate::book::doc_of(t).is_some());
-    let ground = if on_prose { p.page } else { p.desk };
+    // Over a page of prose, or Project Home, the row stands on the white
+    // paper it covers; anywhere else on the desk.
+    let on_paper = stand == Stand::Paper
+        && match ws.nav.page() {
+            Page::Home => true,
+            Page::New => false,
+            Page::Target(t) => t.is_book() || crate::book::doc_of(&t).is_some(),
+        };
+    let ground = if on_paper { p.page } else { p.desk };
     let papers = papers(ws, window, cx);
     let timeline = ws.has_bottom_view(cx).then(|| {
         let shown = matches!(stand, Stand::Foot | Stand::FootFull);
