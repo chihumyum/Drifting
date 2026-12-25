@@ -95,7 +95,8 @@ pub fn room(window: &Window) -> Room {
 /// A page over the whole window, without the foot row (All Projects).
 pub(super) fn whole_window(window: &Window, cx: &mut App) {
     let room = room(window);
-    touch::set_room(room.top, room.foot.max(room.keyboard), cx);
+    let foot = room.foot.max(room.keyboard);
+    touch::set_room(room.top, foot, foot, cx);
 }
 
 impl Room {
@@ -522,6 +523,7 @@ pub(super) fn desk(
         } else {
             foot_h
         },
+        room.foot.max(room.keyboard),
         cx,
     );
 

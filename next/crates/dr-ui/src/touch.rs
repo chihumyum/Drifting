@@ -68,12 +68,15 @@ pub fn is_phone(cx: &App) -> bool {
 struct Room {
     head: f32,
     foot: f32,
+    edge: f32,
 }
 
 impl Global for Room {}
 
-pub fn set_room(head: f32, foot: f32, cx: &mut App) {
-    let room = Room { head, foot };
+/// `foot` is what lies over the page's foot, `edge` what of it is the
+/// system's own: the home indicator's room, or the keyboard.
+pub fn set_room(head: f32, foot: f32, edge: f32, cx: &mut App) {
+    let room = Room { head, foot, edge };
     if cx.try_global::<Room>() != Some(&room) {
         cx.set_global(room);
     }
@@ -87,6 +90,12 @@ pub fn head(cx: &App) -> f32 {
 /// The room at the window's foot (0 off a phone).
 pub fn foot(cx: &App) -> f32 {
     cx.try_global::<Room>().map_or(0.0, |r| r.foot)
+}
+
+/// The system's own room at the window's foot, for what covers the shell's
+/// foot row as well (a dialog).
+pub fn edge(cx: &App) -> f32 {
+    cx.try_global::<Room>().map_or(0.0, |r| r.edge)
 }
 
 /// A sideways pan that began over a thing which moves sideways itself.
