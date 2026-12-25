@@ -62,6 +62,7 @@ use gpui::{
     Window, anchored, canvas, deferred, div, img, point, prelude::FluentBuilder, px,
 };
 
+use crate::full::{self, Shows};
 use crate::library_data::{self, ResolvedUsage, UsageChange};
 use crate::media::{self, PdfDoc, Picture, Trouble};
 use crate::regions::{self, Listed, UnitRect};
@@ -203,6 +204,69 @@ fn seed_of(id: &str) -> u32 {
     hash
 }
 
+/// Turns a PDF's pages by so many.
+pub(crate) type Turn = Rc<dyn Fn(i32, &mut Window, &mut App)>;
+
+/// The pill that turns a PDF's pages: back, `page` (from 1) of `count`, on.
+/// Its ids begin with `of`.
+pub(crate) fn page_turner(
+    of: &str,
+    page: usize,
+    count: usize,
+    turn: Turn,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    let theme = Theme::of(window, cx);
+    let (p, s) = (theme.palette, theme.scale);
+    let id = |part: &str| SharedString::from(format!("{of}-{part}"));
+    let (back, on) = (turn.clone(), turn);
+    let pill = glass::glass_box(
+        id("pager"),
+        GlassKind::Surface,
+        Mode::default(),
+        false,
+        Spec::new(Tone::Clear, (g::PILL_HEIGHT + 2.0 * g::TRAY_PADDING) / 2.0)
+            .filled(p.page)
+            .ground(glass::Ground::Uneven),
+        window,
+        cx,
+    )
+    .occlude()
+    .flex()
+    .flex_row()
+    .items_center()
+    .gap(px(2.0))
+    .p(px(g::TRAY_PADDING))
+    .rounded(px((g::PILL_HEIGHT + 2.0 * g::TRAY_PADDING) / 2.0))
+    .bg(p.page.solid())
+    .child(
+        IconButton::new(id("page-back"), Icon::ChevronLeft)
+            .in_tray()
+            .disabled(page <= 1)
+            .label(t(cx, keys::memo_material::preview::PREVIOUS_PAGE))
+            .on_click(move |_, window, cx| back(-1, window, cx)),
+    )
+    .child(
+        div()
+            .min_w(px(44.0))
+            .flex()
+            .justify_center()
+            .font_role(Role::Index)
+            .type_px(s.caption, s.line_caption)
+            .text_color(p.ink(2).solid())
+            .child(format!("{page} / {count}")),
+    )
+    .child(
+        IconButton::new(id("page-on"), Icon::ChevronRight)
+            .in_tray()
+            .disabled(page >= count)
+            .label(t(cx, keys::memo_material::preview::NEXT_PAGE))
+            .on_click(move |_, window, cx| on(1, window, cx)),
+    );
+    glass::surface(Ground::flat(p.page), pill).into_any_element()
+}
+
 impl MediaPage {
     pub fn new(
         id: String,
@@ -300,8 +364,12 @@ impl MediaPage {
     /// 0.1 client's `LibraryItemPreview`. The same page drawn alone on the
     /// desk: zoomed, panned and turned as here, on the page shown here; no
     /// toolbar, rectangles or column. Esc, its close button or a click that
-    /// does not drag closes it.
+    /// does not drag closes it. On a phone it is [`crate::full`].
     pub fn open_lightbox(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if touch::is_phone(cx) {
+            self.open_full(window, cx);
+            return;
+        }
         let host = PageViewHost {
             workspace: self.workspace.clone(),
             library: self.lib.clone(),
@@ -330,6 +398,24 @@ impl MediaPage {
             page
         });
         dr_shell::dialogs::show_in(window.window_handle(), cx, lightbox.into());
+    }
+
+    /// The picture over a phone's whole window, once there is one.
+    fn open_full(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (shows, first) = match &self.media {
+            Media::Image(picture) => (Shows::Picture(picture.clone()), 0),
+            Media::Pdf { doc, page, .. } => (Shows::Pdf(doc.clone()), *page),
+            _ => return,
+        };
+        let name = self
+            .info()
+            .map(|m| m.title.clone())
+            .filter(|title| !title.is_empty())
+            .map_or_else(
+                || t(cx, keys::top_timeline::untitled::LIBRARY_ITEM),
+                Into::into,
+            );
+        full::open(cx.weak_entity(), name, shows, first, window, cx);
     }
 
     /// Whether this is the page over the whole window.
@@ -1091,6 +1177,15 @@ impl MediaPage {
             dr_shell::ReviewFocus::point_prose(vec![id], cx);
             return;
         }
+        // A finger's tap on the picture: over the whole window.
+        if touch::is_phone(cx)
+            && self
+                .local(e.position)
+                .is_some_and(|local| frame.contains(local))
+        {
+            self.open_full(window, cx);
+            return;
+        }
         if self.viewport.zoomed() {
             self.gesture = Some(Gesture::Pan {
                 from: e.position,
@@ -1705,53 +1800,10 @@ impl MediaPage {
         if count <= 1 {
             return None;
         }
-        let theme = Theme::of(window, cx);
-        let (p, s) = (theme.palette, theme.scale);
         let this = cx.entity();
-        let (back, on) = (this.clone(), this);
-        let pill = glass::glass_box(
-            "material-pager",
-            GlassKind::Surface,
-            Mode::default(),
-            false,
-            Spec::new(Tone::Clear, (g::PILL_HEIGHT + 2.0 * g::TRAY_PADDING) / 2.0)
-                .filled(p.page)
-                .ground(glass::Ground::Uneven),
-            window,
-            cx,
-        )
-        .occlude()
-        .flex()
-        .flex_row()
-        .items_center()
-        .gap(px(2.0))
-        .p(px(g::TRAY_PADDING))
-        .rounded(px((g::PILL_HEIGHT + 2.0 * g::TRAY_PADDING) / 2.0))
-        .bg(p.page.solid())
-        .child(
-            IconButton::new("material-page-back", Icon::ChevronLeft)
-                .in_tray()
-                .disabled(page <= 1)
-                .label(t(cx, keys::memo_material::preview::PREVIOUS_PAGE))
-                .on_click(move |_, _, cx| back.update(cx, |p, cx| p.turn_by(-1, cx))),
-        )
-        .child(
-            div()
-                .min_w(px(44.0))
-                .flex()
-                .justify_center()
-                .font_role(Role::Index)
-                .type_px(s.caption, s.line_caption)
-                .text_color(p.ink(2).solid())
-                .child(format!("{page} / {count}")),
-        )
-        .child(
-            IconButton::new("material-page-on", Icon::ChevronRight)
-                .in_tray()
-                .disabled(page as usize >= count)
-                .label(t(cx, keys::memo_material::preview::NEXT_PAGE))
-                .on_click(move |_, _, cx| on.update(cx, |p, cx| p.turn_by(1, cx))),
-        );
+        let turn = Rc::new(move |step, _: &mut Window, cx: &mut App| {
+            this.update(cx, |p, cx| p.turn_by(step, cx));
+        });
         Some(
             div()
                 .absolute()
@@ -1760,7 +1812,14 @@ impl MediaPage {
                 .right_0()
                 .flex()
                 .justify_center()
-                .child(glass::surface(Ground::flat(p.page), pill))
+                .child(page_turner(
+                    "material",
+                    page as usize,
+                    count,
+                    turn,
+                    window,
+                    cx,
+                ))
                 .into_any_element(),
         )
     }

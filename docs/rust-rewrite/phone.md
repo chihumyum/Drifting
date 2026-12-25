@@ -24,6 +24,13 @@
 
 哪一栏能铺满、推多远算数，都是 `phone/stand.rs` 里的纯函数，单元测试直接测它。站在哪一格（`Stand`）不另存：由原来的 `left.open`、`right.open`、铺满和时间线开没开算出来，所以存过的布局、快捷动作和桥都照旧。
 
+### 第一次打开书
+
+工作区站定半秒以后，稿纸自己往右让 50 px 再回来，再往左让 50 px 再回来，一共 3.4 秒，露出两栏的边，不出字（作者 12-25 选的甲）。这台设备只做一次，和桌面的导览记在一处（设备值 `guides.seen`，名字 `phone-paper`）。
+
+- 手指一落下就停：点按、按住照常算在它落下的地方，稿纸过 0.4 秒回原位；横推从稿纸当时的位置接着推。
+- 前面有东西（搜索、设置、卡、打字、字海、首次启动）时不做，等它们走了再说；半秒里手指先动了，留到下次打开书；减少动态效果时不做。
+
 ## 读与写
 
 - 滑动只滚页面，不落光标、不选字。点一个名字出它的卡（描述，打开 / 批注 / 交给 Agent）；点别处落光标，开始写。写着的时候名字就是普通的字，按住它才出卡。
@@ -65,7 +72,10 @@
 
 ## 工作区以外
 
+盖住工作区的整页都是同一种（`touch::Page`）：从右边进来；手指在页上任何地方往右拖，页跟着走，拖过 84 px 或快速一甩就离开，不到就回去，和点左上角的返回是同一个收法；上下推是页里在滚。几页叠着时只动最上面那页，底下那页在拖的时候看得见。
+
 - 搜索是一整页：结果在上，输入框贴着键盘；点中的那一句打开后，稿纸推回来。
+- 图片和 PDF 全屏：在素材页上点一下图就盖满屏幕，名字和返回在上，PDF 的页码在下。点一下收起上下，再点一下出来，图不挪地方。连点两下放大到图的一个像素对屏幕的一个像素（素材页用的那份图，最长边 2048；PDF 是纸的实际大小；都至少放大一倍），再连点两下回到原样；放大后手指拖着走，松手滑一段。PDF 一页接一页往下滚，返回后素材页停在刚看到的那一页。只有从左边沿 30 px 以内起手才把它拖走。两指缩放没有：GPUI 0.3.0 的触摸识别只跟一根手指。
 - 设置一组一页：先是列表，点一组进去，左上角返回。名字在上、控件在下，开关留在一行的右头。快捷键、界面字号、紧凑度、纸张宽度、Markdown 文件夹、外部 Agent 访问、检查更新、重看导览手机上没有。
 - 全部项目两本一行：封面，下面是名字、字数（没开成书的是条目数）和上次写的时间；再往下是最近十六周的热力图，和「我的模板」「我的模块」「最近删除」三行。右上是铃铛和账号；脚下是换封面画风、新建项目、导入（一张卡，三种文件）。点封面打开；按住出它的卡：梗概、近 30 天、进度、编辑、导出、移到最近删除。没有「从 0.1 导入」。
 - 新建项目、编辑、最近删除、我的模板、我的模块各是一整页（`touch::Page`）；移到最近删除、立即删除这些要问一句的，从脚下出一张卡，底下那一页还在。
@@ -89,8 +99,10 @@
 
 - `touch::is_phone(cx)`：是不是手机形态。
 - `touch::head(cx)`、`touch::foot(cx)`：头上状态栏、脚下一行（或键盘）占去多少，页面自己滚过去，但头尾留出这些。盖住脚下一行的（对话框、整页）用 `touch::edge(cx)`，只算系统自己的那一截。
-- `touch::pans_sideways()`：铺在自己会横着动的东西上（时间线、横排的 Tab），从它身上起的横推归它，不推稿纸。
-- `touch::on_hold(f)`、`touch::sheet(…)`：按住，和从脚下升起的卡。
+- `touch::Page`：工作区以外的一整页。`Page::new(id, 名字, 返回叫什么, 收掉它)`，`.act(…)` 右上角那一样，`.paper()` 底是稿纸，`.from_edge(px)` 只从左边沿拖（图片），`.over(露出多少)` 页头盖在内容上、能收起，`.stays()` 没有地方可回。用它的人要守三条：`id` 和它在元素里的位置，开着的时候别变（变了就又从右边进来一次）；它底下的东西接着画；`back` 只管把页拿走，动画和「只叫一次」是页自己的事。`back` 没拿走它，它会自己回来。
+- `touch::pans_sideways()`：铺在自己会横着动的东西上（时间线、横排的 Tab、滑块），从它身上起的横推归它，不推稿纸，也不拖走一页。
+- `touch::on_hold(f)`、`touch::sheet(…)`：按住，和从脚下升起的卡。工作区上的卡站在脚下一行之上，一页上的卡站在屏幕的脚上，卡自己知道，`touch::foot(cx)` 在页里也直接给对的数。连点两下、第一下点出卡来，第二下不算在卡上。
+- 滑块（`components::Range`）高 44，手指横着拖哪儿都跟，上下推是页面在滚。
 - `touch::carried()`：铺在有 `on_drag` 的东西里，按住再走就是桌面那套拖放，落点和规则不另写；会滚的那一块里再铺 `touch::scrolls_under_carry()`，拖到边上它自己滚。
 - `touch::moves_freely(f)`：铺在画布底下，一根手指四面八方地推。GPUI 自己的横推竖推一开始就锁在一个方向上。上面的东西照样能点、能按住。
 - `scroll_within(id, most, cx)`：滚动区里又有一块要滚的，用它。手机上里面那块不滚，整张一起滚；不然手指下的那块会把每一推都吃掉。
@@ -108,8 +120,9 @@
 - 作品主页在 `dr-view-home/src/phone.rs`，它打开的页在 `phone_pages.rs`；项目记忆那一页在 `dr-view-agent/src/project_memory.rs`。
 - 全部项目和它的几页在 `dr-view-shelf/src/phone.rs`：状态和每一步做什么都是桌面那一份，这里只管怎么画。
 - 历史快照在 `dr-view-history/src/`：`strip.rs`（刻度怎么摆、手指在哪一格）、`phone.rs`（读旧版、画）。旧版在后台读，手指附近留着几版；列出、保存、恢复和桌面的对话框是同一份代码。
+- 图片和 PDF 的全屏在 `dr-view-material/src/full.rs`；第一次打开书的那一下在 `workspace/phone/nudge.rs`。
 
-触摸测试是真的触摸事件走 GPUI 的识别器。外壳的在 `dr-shell/tests/phone.rs`，读与写在 `dr-view-page/tests/v5_phone.rs`，左栏在 `dr-view-elements/tests/phone_left.rs`，岛屿在 `dr-view-element-overview/tests/phone_isles.rs`，历史快照在 `dr-view-history/src/phone_tests.rs`，时间线、审阅、作品主页、全部项目在各自 crate 的 `tests/phone.rs`；`dr-view-agent`、`dr-view-relations`、`dr-view-material`、`dr-view-stats` 的是各自测试里 `on_a_phone_` 开头的几条。
+触摸测试是真的触摸事件走 GPUI 的识别器。外壳的在 `dr-shell/tests/phone.rs`，一整页和滑块在 `dr-ui/tests/page.rs`、`dr-ui/tests/touch_range.rs`，图片和 PDF 的全屏在 `dr-view-material/tests/full.rs`，读与写在 `dr-view-page/tests/v5_phone.rs`，左栏在 `dr-view-elements/tests/phone_left.rs`，岛屿在 `dr-view-element-overview/tests/phone_isles.rs`，历史快照在 `dr-view-history/src/phone_tests.rs`，时间线、审阅、作品主页、全部项目在各自 crate 的 `tests/phone.rs`；`dr-view-agent`、`dr-view-relations`、`dr-view-material`、`dr-view-stats` 的是各自测试里 `on_a_phone_` 开头的几条。
 
 ## 在 Mac 上看
 
