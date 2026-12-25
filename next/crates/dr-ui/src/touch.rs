@@ -46,9 +46,7 @@ use crate::{
     tokens::surface,
 };
 
-/// How much of what moves under it a head that lies over its page's body
-/// covers, and how far below it the ground fades out.
-const PAGE_HEAD_GROUND: f32 = 0.96;
+/// How far below a head that lies over its page's body the ground fades out.
 const PAGE_HEAD_FADE: f32 = 12.0;
 
 /// How far a card at the foot stands from the window's sides.
@@ -782,7 +780,7 @@ impl Page {
                                         .top_0()
                                         .left_0()
                                         .right_0()
-                                        .bg(ground.alpha(PAGE_HEAD_GROUND))
+                                        .bg(ground.solid())
                                         .child(
                                             div()
                                                 .absolute()
@@ -792,10 +790,7 @@ impl Page {
                                                 .h(px(PAGE_HEAD_FADE))
                                                 .bg(gpui::linear_gradient(
                                                     180.0,
-                                                    gpui::linear_color_stop(
-                                                        ground.alpha(PAGE_HEAD_GROUND),
-                                                        0.0,
-                                                    ),
+                                                    gpui::linear_color_stop(ground.solid(), 0.0),
                                                     gpui::linear_color_stop(ground.alpha(0.0), 1.0),
                                                 )),
                                         )
