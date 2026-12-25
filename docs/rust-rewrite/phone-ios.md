@@ -100,7 +100,7 @@ iOS 的软键盘不发按键事件，它改的是一段文字。四处为它做�
 
 GPUI 0.3.0 只跟一根手指，不认捏合，但它有捏合这个事件（Mac 的触控板会发）。`src/pinch.rs` 在 GPUI 的那个 `UIView` 上挂系统自己的 `UIPinchGestureRecognizer`，把每一步转成同一个事件（`PlatformInput::Pinch`）：两指的中点，和这一步变大变小的比例。认出来的那一刻，系统会取消 GPUI 手里的单指触摸，所以推到一半的平移就停在那里。两根手指很少同时抬起，先抬一根时中点会跳到另一根上，所以少于两根就算这次结束，停在最后的中点；再放下算新的一次（`dr_ui::touch::Fingers`）。画布用 `touch::pinches` 接（[phone](phone.md)）。
 
-iOS 在识别器要开始的那一刻，会去问手指按着的那个视图同不同意（`gestureRecognizerShouldBegin:`），不管识别器挂在哪一层。GPUI 的视图只替自己的返回手势答话，别的一律答不行，所以捏合起初一次都没开始过，图只跟着一根手指走。`src/pinch.rs` 接在那个方法前面：捏合放行，其余照旧问 GPUI。
+iOS 在识别器要开始的那一刻，会去问手指按着的那个视图同不同意（`gestureRecognizerShouldBegin:`），不管识别器挂在哪一层。GPUI 的视图只替自己的返回手势答话，别的一律答不行，所以捏合起初一次都没开始过，图只跟着一根手指走。`src/pinch.rs` 接在那个方法前面：捏合放行，其余照旧问 GPUI。上游报在 [zed-industries/gpui#1035](https://github.com/zed-industries/gpui/issues/1035)。
 
 这一段电脑上的测试碰不到，要在模拟器里用两根手指试（岛屿、关系图、时间线 2026-12-26 都试过：手指中间那一处不动，捏完单指照常）。
 
