@@ -528,9 +528,10 @@ impl ColumnSpace {
     }
 
     /// What a tile spends round its name: its padding, its mark and the
-    /// gap to the name (36 standard, 32 dense).
+    /// gap on either side of it (38 standard, 34 dense). Any less and a
+    /// line just full cuts its widest name.
     pub fn tile_chrome(&self) -> f32 {
-        2.0 * self.tile_pad_x + 10.0 + 6.0 + 4.0
+        2.0 * self.tile_pad_x + 6.0 + 10.0 + 6.0
     }
 }
 
@@ -655,7 +656,7 @@ mod tests {
             ),
             (38.0, 30.0)
         );
-        assert_eq!((std.tile_chrome(), dense.tile_chrome()), (36.0, 32.0));
+        assert_eq!((std.tile_chrome(), dense.tile_chrome()), (38.0, 34.0));
         assert_eq!(Density::default(), Density::Standard);
         assert_eq!(Density::from_value("dense"), Density::Dense);
         assert_eq!(Density::from_value("anything"), Density::Standard);

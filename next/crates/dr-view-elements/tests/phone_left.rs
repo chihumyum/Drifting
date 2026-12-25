@@ -360,3 +360,35 @@ fn the_filled_board_stands_two_cards_wide_and_a_tap_opens_one(cx: &mut TestAppCo
     assert_eq!(front(&ws, cx), Some(format!("entry:{}", s.entries[1])));
     assert_eq!(ws.read_with(cx, |w, cx| w.stand(cx)), Stand::Paper);
 }
+
+/// A line of name tiles just full gives each name the room it was counted
+/// for: at some widths the widest of three was cut with an ellipsis.
+#[gpui::test]
+fn no_width_of_the_window_cuts_a_tiles_name(cx: &mut TestAppContext) {
+    let s = sample(12);
+    let (_ws, cx) = open(cx, &s);
+    // 「条目1」 and 「条目12」 in the interface's body size.
+    let wants = |n: usize| 16.0 * (2.0 + 0.62 * n.to_string().len() as f32);
+    let mut most = 0;
+    for w in 360..=430 {
+        cx.simulate_resize(size(px(w as f32), px(H)));
+        pump(cx);
+        pump(cx);
+        let mut lines = std::collections::BTreeMap::<i32, usize>::new();
+        for (i, id) in s.entries.iter().enumerate() {
+            let selector: &'static str = format!("g2-tile-name-{id}").leak();
+            let Some(name) = cx.debug_bounds(selector) else {
+                continue;
+            };
+            let (has, wants) = (f32::from(name.size.width), wants(i + 1));
+            assert!(
+                has + 0.01 >= wants,
+                "at {w}: 条目{} has {has} of {wants}",
+                i + 1
+            );
+            *lines.entry(f32::from(name.top()) as i32).or_default() += 1;
+        }
+        most = most.max(lines.values().copied().max().unwrap_or(0));
+    }
+    assert!(most >= 3, "three names shared a line at some width: {most}");
+}
