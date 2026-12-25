@@ -177,7 +177,7 @@ fn title(name: SharedString, theme: &Theme) -> gpui::Div {
         .pb(px(8.0))
         .truncate()
         .font_role(Role::Structure)
-        .type_px(20.0, 28.0)
+        .type_px(theme.scale.title, theme.scale.line_title)
         .text_color(theme.palette.ink(1).solid())
         .child(name)
 }
