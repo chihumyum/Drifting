@@ -68,15 +68,20 @@ mod head;
 mod middle;
 mod old;
 mod opened;
+mod phone;
 mod plus;
 mod reply;
 mod rewind;
 pub mod skills;
 mod turn;
 
+/// A phone's least button.
+const HIT: f32 = 44.0;
+
 pub use aside::Tab as AsideTab;
 pub use head::PanelHead;
 pub use old::{EYEBROW, Results as HistoryResults};
+pub use phone::Card as PhoneCard;
 
 /// The conversation a book's Agent panel shows (the workspace's book memory).
 pub(crate) const MEMORY: &str = "agent.conversation";
@@ -198,6 +203,8 @@ pub struct AgentPanel {
     fill_width: Option<f32>,
     /// The composer's 「模型与推理」 menu.
     config: config::Config,
+    /// What a phone's panel keeps for its cards.
+    phone: phone::PhoneAgent,
     /// What the pointer selected in the transcript's words (2026-12-17):
     /// ⌘C copies it.
     selection: TextSelection,
@@ -268,6 +275,8 @@ impl AgentPanel {
         let on_skills = skills::OnSkills::default();
         let side_offer = skills::SideOffer::default();
         let placeholder = t(cx, dr_i18n::keys::agent_aside::ASK);
+        // One row on a phone, taller as it is written in.
+        let rows = if dr_ui::touch::is_phone(cx) { 1.0 } else { 3.0 };
         let linked = cx.new(|cx| {
             LinkedArea::new(
                 if side {
@@ -277,7 +286,7 @@ impl AgentPanel {
                 },
                 Draft::default(),
                 on_skills.candidates(),
-                |a| a.framed(3.0).placeholder(placeholder),
+                move |a| a.framed(rows).placeholder(placeholder),
                 window,
                 cx,
             )
@@ -345,6 +354,7 @@ impl AgentPanel {
             visible_limit: 40,
             fill_width: None,
             config: Default::default(),
+            phone: Default::default(),
             aside: aside::Aside::new(cx),
             beside,
             side_of: None,
@@ -706,6 +716,7 @@ impl AgentPanel {
     pub fn new_conversation(&mut self, cx: &mut Context<Self>) {
         self.leave_page();
         self.selected = None;
+        self.phone = Default::default();
         self.return_to_review = None;
         self.fresh = true;
         self.snapshot = None;
@@ -739,6 +750,7 @@ impl AgentPanel {
         self.keep_unsent(cx);
         self.leave_page();
         self.selected = Some(id);
+        self.phone = Default::default();
         self.fresh = false;
         self.show_list = false;
         self.show_context_modal = false;
@@ -1025,6 +1037,8 @@ impl AgentPanel {
     }
 
     pub fn set_fill_width(&mut self, width: Option<f32>, cx: &mut Context<Self>) {
+        // A phone's filled panel is the same one column, wider.
+        let width = width.filter(|_| !dr_ui::touch::is_phone(cx));
         if self.fill_width == width {
             return;
         }
@@ -1784,6 +1798,8 @@ impl AgentPanel {
         // At most half of a filled panel's transcript, most of a narrow one.
         let most = if self.beside.is_none() && self.fill_width.is_some() {
             0.5
+        } else if theme.touch() {
+            0.84
         } else {
             0.9
         };
@@ -1902,13 +1918,16 @@ impl AgentPanel {
         let keyboard = key.clone();
         let accessible = key.clone();
         let panel = cx.entity().downgrade();
-        let p = Theme::of(window, cx).palette;
+        let theme = Theme::of(window, cx);
+        let p = theme.palette;
         div()
             .id(SharedString::from(key.clone()))
             .debug_selector(|| key)
             .role(gpui::Role::Button)
             .aria_label(label)
             .aria_expanded(open)
+            // A row of these on a phone: a finger tells one from the next.
+            .when(theme.touch(), |el| el.min_h(px(34.)))
             .tab_index(0)
             .cursor_pointer()
             .flex()
@@ -2736,6 +2755,9 @@ impl AgentPanel {
                         })
                         .aria_label(label.clone())
                         .cursor_pointer()
+                        .when(theme.touch(), |el| {
+                            el.min_h(px(s.control_height)).flex().items_center()
+                        })
                         .px(px(8.))
                         .py(px(4.))
                         .rounded(px(radius::SM))
@@ -2785,88 +2807,95 @@ impl AgentPanel {
                     .child(t(cx, dr_i18n::keys::agent_aside::NO_REPLY)),
             );
         }
-        let mut took = None;
-        if turn == run.turn && run.state.is_terminal() {
-            let u = run.usage;
-            let total_in = u.input_tokens.saturating_add(
-                if run
-                    .config
-                    .as_ref()
-                    .is_some_and(|c| c.route.provider == dr_agent::Provider::Anthropic)
-                {
-                    u.cached_input_tokens.saturating_add(u.cache_write_tokens)
-                } else {
-                    0
-                },
-            );
-            let duration_label = run
-                .started_ms
-                .zip(run.finished_ms)
-                .filter(|(s, f)| f > s)
-                .map(|(s, f)| format_duration_ms((f - s) as u64));
-            let has_stats = total_in > 0
-                || u.output_tokens > 0
-                || duration_label.is_some()
-                || !run.tools.is_empty();
-            if has_stats {
-                let mut parts: Vec<String> = Vec::new();
-                if let Some(dur) = duration_label {
-                    parts.push(tf(cx, k::usage::WORKED_FOR, &[("duration", &dur)]).to_string());
-                }
-                if !run.tools.is_empty() {
-                    parts.push(
-                        tf(cx, k::usage::TOOLS_COUNT, &[("count", &run.tools.len())]).to_string(),
-                    );
-                }
-                // The tokens stand on the line where it has room for them, in
-                // the filled panel; elsewhere under the pointer.
-                let brief = parts.join(" · ");
-                let roomy = self.beside.is_none() && self.columns(cx).is_some();
-                if total_in > 0 || u.output_tokens > 0 {
-                    let net = total_in.saturating_sub(u.cached_input_tokens);
-                    parts.push(
-                        tf(
-                            cx,
-                            k::usage::INPUT_DETAIL,
-                            &[
-                                ("input", &format_compact_tokens(total_in)),
-                                ("cacheRead", &format_compact_tokens(u.cached_input_tokens)),
-                                ("cacheWrite", &format_compact_tokens(u.cache_write_tokens)),
-                                ("net", &format_compact_tokens(net)),
-                            ],
-                        )
-                        .to_string(),
-                    );
-                    parts.push(
-                        tf(
-                            cx,
-                            k::usage::OUTPUT_TURNS,
-                            &[
-                                ("output", &format_compact_tokens(u.output_tokens)),
-                                ("turns", &run.rounds.max(1)),
-                            ],
-                        )
-                        .to_string(),
-                    );
-                }
-                let full = parts.join(" · ");
-                took = Some(if roomy || brief.is_empty() || brief == full {
-                    reply::Took {
-                        line: full,
-                        more: None,
-                    }
-                } else {
-                    reply::Took {
-                        line: brief,
-                        more: Some(full),
-                    }
-                });
-            }
-        }
+        // The tokens stand on the line where it has room for them, in the
+        // filled panel; elsewhere under the pointer.
+        let roomy = self.beside.is_none() && self.columns(cx).is_some();
+        let took = (turn == run.turn)
+            .then(|| self.took(run, roomy, cx))
+            .flatten();
         if turn != run.turn || run.state.is_terminal() {
             column = column.child(self.reply_foot(&run.session, turn, took, window, cx));
         }
         column.into_any_element()
+    }
+
+    /// What the end of `run` says it took, `None` before it is over. `full_line`:
+    /// the tokens stand on the line, not under the pointer.
+    fn took(&self, run: &RunSnapshot, full_line: bool, cx: &App) -> Option<reply::Took> {
+        if !run.state.is_terminal() {
+            return None;
+        }
+        let u = run.usage;
+        let total_in = u.input_tokens.saturating_add(
+            if run
+                .config
+                .as_ref()
+                .is_some_and(|c| c.route.provider == dr_agent::Provider::Anthropic)
+            {
+                u.cached_input_tokens.saturating_add(u.cache_write_tokens)
+            } else {
+                0
+            },
+        );
+        let duration_label = run
+            .started_ms
+            .zip(run.finished_ms)
+            .filter(|(s, f)| f > s)
+            .map(|(s, f)| format_duration_ms((f - s) as u64));
+        let has_stats = total_in > 0
+            || u.output_tokens > 0
+            || duration_label.is_some()
+            || !run.tools.is_empty();
+        if !has_stats {
+            return None;
+        }
+        let mut parts: Vec<String> = Vec::new();
+        if let Some(dur) = duration_label {
+            parts.push(tf(cx, k::usage::WORKED_FOR, &[("duration", &dur)]).to_string());
+        }
+        if !run.tools.is_empty() {
+            parts.push(tf(cx, k::usage::TOOLS_COUNT, &[("count", &run.tools.len())]).to_string());
+        }
+        let brief = parts.join(" · ");
+        if total_in > 0 || u.output_tokens > 0 {
+            let net = total_in.saturating_sub(u.cached_input_tokens);
+            parts.push(
+                tf(
+                    cx,
+                    k::usage::INPUT_DETAIL,
+                    &[
+                        ("input", &format_compact_tokens(total_in)),
+                        ("cacheRead", &format_compact_tokens(u.cached_input_tokens)),
+                        ("cacheWrite", &format_compact_tokens(u.cache_write_tokens)),
+                        ("net", &format_compact_tokens(net)),
+                    ],
+                )
+                .to_string(),
+            );
+            parts.push(
+                tf(
+                    cx,
+                    k::usage::OUTPUT_TURNS,
+                    &[
+                        ("output", &format_compact_tokens(u.output_tokens)),
+                        ("turns", &run.rounds.max(1)),
+                    ],
+                )
+                .to_string(),
+            );
+        }
+        let full = parts.join(" · ");
+        Some(if full_line || brief.is_empty() || brief == full {
+            reply::Took {
+                line: full,
+                more: None,
+            }
+        } else {
+            reply::Took {
+                line: brief,
+                more: Some(full),
+            }
+        })
     }
 
     fn change_target_label(&self, target: &data::ChangeTarget, cx: &App) -> SharedString {
@@ -3168,11 +3197,13 @@ impl AgentPanel {
                     return div().into_any_element();
                 }
                 div()
+                    .relative()
                     .w_full()
                     .px(px(r.pad_x))
                     .pb(px(gap))
                     .children(words)
                     .children(foot)
+                    .children(self.hold_turn(&message.session, message.turn, cx))
                     .into_any_element()
             }
             TranscriptRow::Run { run_ix, turn, id } => {
@@ -3186,10 +3217,12 @@ impl AgentPanel {
                     r.section_gap
                 };
                 div()
+                    .relative()
                     .w_full()
                     .px(px(r.pad_x))
                     .pb(px(gap))
                     .child(self.run(run, *turn, id, window, cx))
+                    .children(self.hold_turn(&run.session, *turn, cx))
                     .into_any_element()
             }
             TranscriptRow::Continuation => div()
@@ -3573,6 +3606,7 @@ impl Render for AgentPanel {
                 panel.attach_paths(paths.paths().to_vec(), cx)
             }));
         let active = self.active().cloned();
+        let phone = theme.touch();
         let columns = self.columns(cx);
         let filled = columns.is_some();
         self.let_pages_go();
@@ -3592,6 +3626,8 @@ impl Render for AgentPanel {
             .gap(px(r.item_gap))
             .px(px(r.pad_x))
             .py(px(r.pad_y))
+            // Over the keyboard, when it is up.
+            .when(phone, |el| el.pb(px(r.pad_y + self.phone_lift(window, cx))))
             .flex_none();
         if let Some(run) = &active {
             let status_text = match run.state {
@@ -3636,10 +3672,9 @@ impl Render for AgentPanel {
         // outside the field now).
         let config_bounds =
             dr_ui::components::overlay::use_bounds(config::ENTRY_BOUNDS, window, cx);
-        // A side chat runs with what its conversation is set to.
-        let config_entry = self
-            .beside
-            .is_none()
+        // A side chat runs with what its conversation is set to; a phone
+        // has the entry in its card.
+        let config_entry = (self.beside.is_none() && !phone)
             .then(|| self.config_entry(config_bounds.clone(), window, cx))
             .flatten();
         // No entry (no model to choose any more): no menu either.
@@ -3682,16 +3717,26 @@ impl Render for AgentPanel {
                 || dr_shell::release::is_releasing(cx),
         )
         .on_click(cx.listener(|panel, _, window, cx| panel.submit(window, cx)));
-        let stop = active.is_some().then(|| {
-            dr_ui::components::IconButton::new(
-                SharedString::from(self.sel("agent-stop")),
-                sand::Icon::Stop,
-            )
-            .label(t(cx, k::composer::STOP))
-            .tooltip(t(cx, k::composer::STOP_AFTER_TOOL_TITLE))
-            .disabled(self.busy)
-            .on_click(cx.listener(|panel, _, _, cx| panel.stop(cx)))
-        });
+        let send = if phone { send.across(HIT) } else { send };
+        let stop = active
+            .is_some()
+            .then(|| {
+                dr_ui::components::IconButton::new(
+                    SharedString::from(self.sel("agent-stop")),
+                    sand::Icon::Stop,
+                )
+                .label(t(cx, k::composer::STOP))
+                .tooltip(t(cx, k::composer::STOP_AFTER_TOOL_TITLE))
+                .disabled(self.busy)
+                .on_click(cx.listener(|panel, _, _, cx| panel.stop(cx)))
+            })
+            .map(|stop| if phone { stop.across(HIT) } else { stop });
+        // A phone's composer is one row, its buttons beside the field.
+        let (stop, send, beside) = if phone {
+            (None, None, stop.into_iter().chain([send]).collect())
+        } else {
+            (stop, Some(send), Vec::new())
+        };
         let bar = div()
             .id("agent-composer-bar")
             .debug_selector({
@@ -3711,15 +3756,15 @@ impl Render for AgentPanel {
                     .items_center()
                     .gap(px(r.item_gap))
                     .children(stop)
-                    .child(send),
+                    .children(send),
             )
             .children(config_menu);
         footer = footer
             .when(!self.attached.is_empty(), |el| {
                 el.child(self.tray(window, cx))
             })
-            .child(
-                div()
+            .child({
+                let field = div()
                     .debug_selector({
                         let selector = self.sel("agent-composer-field");
                         move || selector
@@ -3732,14 +3777,31 @@ impl Render for AgentPanel {
                             cx.stop_propagation();
                         }
                     }))
-                    .child(self.linked.clone()),
-            )
-            .child(bar);
+                    .map(|el| match phone {
+                        true => el.child(self.phone_field(window, cx)),
+                        false => el.child(self.linked.clone()),
+                    });
+                match phone {
+                    true => div()
+                        .flex()
+                        .items_end()
+                        .gap(px(r.item_gap))
+                        .child(field.flex_1().min_w_0())
+                        .children(beside)
+                        .into_any_element(),
+                    false => field.into_any_element(),
+                }
+            })
+            .when(!phone, |el| el.child(bar));
         let context_modal = self.context_modal(window, cx);
-        let memory = self.memory_float(window, cx);
+        // A phone has the memories in its card.
+        let memory = match phone {
+            true => self.phone_sheet(window, cx),
+            false => self.memory_float(window, cx),
+        };
         let title = if self.beside.is_some() {
             self.side_header(window, cx)
-        } else if filled {
+        } else if filled || phone {
             // It is in the head.
             None
         } else {
@@ -3793,7 +3855,10 @@ impl Render for AgentPanel {
             return root.child(row).children(context_modal).children(memory);
         }
 
-        root.children(title)
+        let probe = phone.then(|| self.phone_probe(cx));
+        root.when(phone, |el| el.relative())
+            .children(probe)
+            .children(title)
             .child(transcript_area)
             .when_some(error, |el, error| {
                 el.child(

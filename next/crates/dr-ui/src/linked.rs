@@ -662,6 +662,11 @@ pub type Candidates = Rc<dyn Fn(&str, &App) -> Vec<AtItem>>;
 
 /// How many rows the `@` list shows.
 pub const AT_ROWS: usize = 7;
+/// On a phone, what the list keeps of the room it stands in: its gap to the
+/// field, its own padding, and the window's margin.
+const PHONE_GAPS: f32 = 28.0;
+/// The least of it there: one row a finger hits.
+const HIT: f32 = 44.0;
 
 /// What a [`LinkedArea`] says to its owner.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -977,9 +982,21 @@ impl Render for LinkedArea {
                 .read(cx)
                 .offset_bounds(at.range.start)
                 .unwrap_or_default();
+            let most = Theme::of(window, cx).scale.menu_row * AT_ROWS as f32;
+            // On a phone it stands over the field, or under it where there is
+            // more room, clear of the status bar and the keyboard.
+            let phone = (*bounds.read(cx))
+                .filter(|_| crate::touch::is_phone(cx))
+                .map(|field| {
+                    let window = f32::from(window.viewport_size().height);
+                    let over = f32::from(field.top()) - crate::touch::head(cx);
+                    let under = window - crate::touch::foot(cx) - f32::from(field.bottom());
+                    (field, over >= under, over.max(under) - PHONE_GAPS)
+                });
+            let most = phone.map_or(most, |(_, _, room)| most.min(room.max(HIT)));
             let mut rows = div()
                 .id(crate::style::child_id(&self.id, "at-scroll"))
-                .max_h(px(Theme::of(window, cx).scale.menu_row * AT_ROWS as f32))
+                .max_h(px(most))
                 .overflow_y_scroll()
                 .on_scroll(|_, _, cx| cx.stop_propagation())
                 .track_scroll(&at.scroll);
@@ -1005,9 +1022,9 @@ impl Render for LinkedArea {
             }
             let menu = Menu::new(crate::style::child_id(&self.id, "at"));
             let menu = match self.trigger {
-                Trigger::At => menu.exactly(220.0),
+                Trigger::At if phone.is_none() => menu.exactly(220.0),
                 // As wide as the field it stands on, up to a wide menu.
-                Trigger::Slash => {
+                _ => {
                     let field = bounds.read(cx).map(|b| f32::from(b.size.width));
                     let wide = MenuWidth::Wide.px();
                     menu.exactly(field.map_or(wide, |w| w.clamp(220.0, wide)))
@@ -1015,6 +1032,21 @@ impl Render for LinkedArea {
             }
             .child(rows);
             let place = match (self.trigger, *bounds.read(cx)) {
+                _ if let Some((field, over, _)) = phone => {
+                    let (align, gap) = (Align::Start, 6.0);
+                    match over {
+                        true => Place::Above {
+                            rect: field,
+                            align,
+                            gap,
+                        },
+                        false => Place::Rect {
+                            rect: field,
+                            align,
+                            gap,
+                        },
+                    }
+                }
                 (Trigger::Slash, Some(field)) => Place::Above {
                     rect: field,
                     align: Align::Start,

@@ -68,6 +68,11 @@ impl AgentPanel {
             }
         }
         self.continuity.shown = Some(working);
+        if dr_ui::touch::is_phone(cx) {
+            // In the panel's card; the keyboard comes with a field.
+            cx.notify();
+            return;
+        }
         let focus = self
             .continuity
             .focus
