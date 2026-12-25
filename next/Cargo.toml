@@ -10,6 +10,7 @@ members = [
     "crates/dr-agent",
     "crates/dr-agent-providers",
     "crates/dr-agent-tools",
+    "crates/dr-app",
     "crates/dr-cli",
     "crates/dr-corpus",
     "crates/dr-debug-bridge",
@@ -81,6 +82,8 @@ publish = false
 # M35: Hosted account, session, PKCE OAuth and account-isolated library registry.
 dr-account = { path = "crates/dr-account" }
 dr-sync = { path = "crates/dr-sync" }
+# What the desktop and the phone app put together the same way.
+dr-app = { path = "crates/dr-app" }
 dr-view-account = { path = "crates/dr-view-account" }
 # M27: provider-neutral, in-process Agent runtime (no GPUI).
 dr-agent = { path = "crates/dr-agent" }

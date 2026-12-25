@@ -98,7 +98,7 @@ heavy 种子（一本书 100 章），release 构建，每项 15 次，机器负
 
 ## 待协调
 
-1. ~~**F7 / 应用（`app/drifting`）：打开库时带上设备身份。**~~ 已做（2026-11-08，F7）：`app/drifting/src/library.rs` 打开库时带上 `Device::open(<应用本机数据目录>)`，应用里的写作日从此存进书目文档。见 [m39-feedback.md 的「设备身份」](m39-feedback.md#设备身份m07-待协调-1)。
+1. ~~**F7 / 应用（`app/drifting`）：打开库时带上设备身份。**~~ 已做（2026-11-08，F7）：`crates/dr-app/src/library.rs` 打开库时带上 `Device::open(<应用本机数据目录>)`，应用里的写作日从此存进书目文档。见 [m39-feedback.md 的「设备身份」](m39-feedback.md#设备身份m07-待协调-1)。
 2. **F4e：编辑器接进外壳时报实时字数和选区字数**（`LiveWords`，接法见上）。没接之前统计标签用的是索引的数，停手约 150 毫秒后跟上。表格那一段要交表格的文字（`dr_text::table_text`），不然会比索引少。
 3. ~~**F6：账户格里的两个读数。**~~ 2026-12-17 作者定：「常驻字数放projecthome」。不搬回账户格，常驻的字数就是作品主页上那几个：全书字数和进度、今天对目标、连续天数（`dr-view-home/src/v3.rs`，作品主页的数字那一块）。统计标签里的「本章 · 今日」照旧。
 4. **M25（书架热力图）：** 读 `book.writing_days`（`days` 最多 400 天，一年多一点）或直接读书目文档的 `writing_days`。旧版本机更早的写作史（`writing-stats-storage`）旧版 11-03 已经回填进它的 `writing_day` 表，M10 导入时一起搬过来了。
