@@ -353,13 +353,28 @@ impl Workspace {
             }
         }
         let taken = matches!(pan.kind, Pan::Paper | Pan::Foot | Pan::Pills);
-        if e.touch_phase == TouchPhase::Ended {
-            self.phone.pan = None;
-            if taken {
-                self.phone.coasting = true;
-                self.pan_ended(pan, window, cx);
+        match e.touch_phase {
+            TouchPhase::Ended => {
+                self.phone.pan = None;
+                if taken {
+                    self.phone.coasting = true;
+                    self.pan_ended(pan, window, cx);
+                    if matches!(e.source, ScrollSource::Touch) {
+                        touch::stop_coasting(window, cx);
+                    }
+                }
+                return taken;
             }
-            return taken;
+            // The system took the finger: everything goes back.
+            TouchPhase::Cancelled => {
+                self.phone.pan = None;
+                if taken {
+                    pan.moved = (0.0, 0.0);
+                    self.pan_ended(pan, window, cx);
+                }
+                return taken;
+            }
+            _ => {}
         }
         self.phone.pan = Some(pan);
         if taken {
@@ -431,12 +446,9 @@ impl Workspace {
                 }
             }
             Pan::Pills => {
-                let papers = self.nav.tabs().len();
-                if let Some(at) = self.nav.active_index()
-                    && let Some(to) = stand::paper_beside(at, papers, pan.moved.0)
-                {
-                    self.nav.activate(to);
-                    self.changed(cx);
+                let papers = self.nav.tabs().len() + 1;
+                if let Some(to) = stand::paper_beside(self.front_paper(), papers, pan.moved.0) {
+                    self.to_paper(to, window, cx);
                 }
             }
             _ => {}
@@ -614,7 +626,8 @@ fn paper(
     let aside = x != 0.0;
     let entity = cx.entity();
     let quiet = stand == Stand::Paper && !aside && !ws.immersive && !ws.phone_writing(window, cx);
-    let edge = quiet
+    // The finger that began on it is its own until it lifts.
+    let edge = (quiet || ws.phone.fore_edge.pushing)
         .then(|| fore_edge::strip(ws, height, window, cx))
         .flatten();
     let more = quiet.then(|| cards::more_button(ws, window, cx)).flatten();

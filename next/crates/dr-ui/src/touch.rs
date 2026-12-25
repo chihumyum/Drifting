@@ -19,8 +19,9 @@ use std::rc::Rc;
 
 use gpui::{
     AnyElement, App, Bounds, DispatchPhase, ElementId, Global, HitboxBehavior, InteractiveElement,
-    IntoElement, LongPressEvent, MouseButton, ParentElement, Pixels, ScrollDelta, ScrollEvent,
-    StatefulInteractiveElement as _, Styled, TouchPhase, Window, canvas, div, px,
+    IntoElement, LongPressEvent, MouseButton, ParentElement, Pixels, PlatformInput, ScrollDelta,
+    ScrollEvent, StatefulInteractiveElement as _, Styled, TouchEvent, TouchId, TouchPhase, Window,
+    canvas, div, px,
 };
 
 use crate::{
@@ -121,6 +122,25 @@ pub fn pans_sideways() -> impl IntoElement {
 /// Whether the pan being dispatched began over [`pans_sideways`]; asks once.
 pub fn take_sideways(cx: &mut App) -> bool {
     cx.default_global::<Sideways>().0.take()
+}
+
+/// Ends the coasting GPUI gives a pan let go at speed. What a pan moved by
+/// steps (the shell's paper, a page of one comment) has none, but while GPUI
+/// counts it as coasting the next touch only stops it: a tap on the panel
+/// just pushed out would do nothing. Call it when such a pan ends.
+pub fn stop_coasting(window: &mut Window, cx: &mut App) {
+    window.defer(cx, |window, cx| {
+        // A finger that comes down and is taken away, off the window.
+        for phase in [TouchPhase::Started, TouchPhase::Cancelled] {
+            let touch = TouchEvent {
+                id: TouchId(u64::MAX),
+                phase,
+                position: gpui::point(px(-1.0), px(-1.0)),
+                ..Default::default()
+            };
+            window.dispatch_event(PlatformInput::Touch(touch), cx);
+        }
+    });
 }
 
 /// The pan's own movement, in px.
