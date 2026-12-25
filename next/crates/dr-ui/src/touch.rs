@@ -20,17 +20,23 @@ use std::rc::Rc;
 use gpui::{
     AnyElement, App, Bounds, DispatchPhase, ElementId, Global, HitboxBehavior, InteractiveElement,
     IntoElement, LongPressEvent, MouseButton, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels,
-    PlatformInput, ScrollDelta, ScrollEvent, ScrollSource, StatefulInteractiveElement as _, Styled,
-    TouchEvent, TouchId, TouchPhase, Window, canvas, div, px,
+    PlatformInput, ScrollDelta, ScrollEvent, ScrollSource, SharedString,
+    StatefulInteractiveElement as _, Styled, TouchEvent, TouchId, TouchPhase, Window, canvas, div,
+    px,
 };
 
 use crate::{
     Theme,
     components::{
+        IconButton,
         menu::{float_shadow, slab_edge},
         overlay::{self, Layer, Place},
+        paper,
     },
+    fonts::{Role, weight},
     glass::{self, Ground},
+    sand::Icon,
+    style::DrStyled as _,
     theme::ThemeSettings,
 };
 
@@ -40,6 +46,8 @@ pub const SHEET_INSET: f32 = 8.0;
 pub const SHEET_RADIUS: f32 = 18.0;
 /// The room kept between a card and the window's top.
 const SHEET_TOP: f32 = 64.0;
+/// How far a page's head stands from the window's sides.
+const PAGE_HEAD_INSET: f32 = 12.0;
 /// How far a finger may stray and still have tapped.
 const TAP_SLOP: f32 = 10.0;
 
@@ -347,6 +355,102 @@ pub fn sheet(
             .child(surface),
     )
     .into_any_element()
+}
+
+/// A page over the whole window: a round way back and its name at the head,
+/// one thing to do at the right, its body under them. Everything a phone
+/// shows outside the workspace that is not a card at the foot is one of
+/// these; one opened from another is drawn after it, over it.
+///
+/// The body fills what is left and scrolls itself; it leaves [`edge`] free
+/// at its foot.
+pub struct Page {
+    id: ElementId,
+    name: SharedString,
+    label: SharedString,
+    back: Close,
+    act: Option<AnyElement>,
+}
+
+impl Page {
+    /// `label` is what the way back is called, `back` what it does.
+    pub fn new(
+        id: impl Into<ElementId>,
+        name: impl Into<SharedString>,
+        label: impl Into<SharedString>,
+        back: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> Page {
+        Page {
+            id: id.into(),
+            name: name.into(),
+            label: label.into(),
+            back: Rc::new(back),
+            act: None,
+        }
+    }
+
+    /// What stands at the head's right: a word that saves, a round button.
+    pub fn act(mut self, act: impl IntoElement) -> Page {
+        self.act = Some(act.into_any_element());
+        self
+    }
+
+    pub fn render(self, body: impl IntoElement, window: &mut Window, cx: &mut App) -> AnyElement {
+        let theme = Theme::of(window, cx);
+        let p = theme.palette;
+        let Page {
+            id,
+            name,
+            label,
+            back,
+            act,
+        } = self;
+        let way_back = crate::style::child_id(&id, "back");
+        let (page, button) = (id.to_string(), way_back.to_string());
+        let head = div()
+            .relative()
+            .flex_none()
+            .pt(px(head(cx)))
+            .px(px(PAGE_HEAD_INSET))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(8.0))
+            .child(
+                div().debug_selector(move || button).flex_none().child(
+                    IconButton::new(way_back, Icon::ArrowBack)
+                        .label(label)
+                        .on_click(move |_, window, cx| back(window, cx)),
+                ),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .font_role(Role::Structure)
+                    .weight(weight::BOLD)
+                    .type_px(20.0, 28.0)
+                    .text_color(p.ink(1).solid())
+                    .child(name),
+            )
+            .children(act.map(|act| div().flex_none().child(act)))
+            .child(fixed());
+        paper::flat_surface(
+            p.desk,
+            div()
+                .id(id)
+                .debug_selector(move || page)
+                .absolute()
+                .inset_0()
+                .occlude()
+                .flex()
+                .flex_col()
+                .child(head)
+                .child(div().flex_1().min_h_0().child(body)),
+        )
+        .into_any_element()
+    }
 }
 
 /// Whether `bounds` hold a finger at `at`.
