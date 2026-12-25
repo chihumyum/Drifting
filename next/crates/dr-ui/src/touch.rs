@@ -46,8 +46,10 @@ use crate::{
     tokens::surface,
 };
 
-/// How far under a head that lies over its page's body the ground fades out.
-const PAGE_HEAD_FADE: f32 = 20.0;
+/// How much of what moves under it a head that lies over its page's body
+/// covers, and how far below it the ground fades out.
+const PAGE_HEAD_GROUND: f32 = 0.96;
+const PAGE_HEAD_FADE: f32 = 12.0;
 
 /// How far a card at the foot stands from the window's sides.
 pub const SHEET_INSET: f32 = 8.0;
@@ -772,19 +774,31 @@ impl Page {
                     Some(shown) => {
                         el.child(div().absolute().inset_0().child(body))
                             .when(shown > 0.0, |el| {
-                                // The ground fades out under the head, so its name
-                                // is read over whatever has moved there.
+                                // The head is read over whatever has moved
+                                // under it: the ground lies under all of it
+                                // and only fades out below it.
                                 el.child(
                                     head.absolute()
                                         .top_0()
                                         .left_0()
                                         .right_0()
-                                        .pb(px(PAGE_HEAD_FADE))
-                                        .bg(gpui::linear_gradient(
-                                            180.0,
-                                            gpui::linear_color_stop(ground.alpha(0.92), 0.55),
-                                            gpui::linear_color_stop(ground.alpha(0.0), 1.0),
-                                        ))
+                                        .bg(ground.alpha(PAGE_HEAD_GROUND))
+                                        .child(
+                                            div()
+                                                .absolute()
+                                                .top_full()
+                                                .left_0()
+                                                .right_0()
+                                                .h(px(PAGE_HEAD_FADE))
+                                                .bg(gpui::linear_gradient(
+                                                    180.0,
+                                                    gpui::linear_color_stop(
+                                                        ground.alpha(PAGE_HEAD_GROUND),
+                                                        0.0,
+                                                    ),
+                                                    gpui::linear_color_stop(ground.alpha(0.0), 1.0),
+                                                )),
+                                        )
                                         .opacity(shown),
                                 )
                             })
