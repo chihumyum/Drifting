@@ -19,7 +19,8 @@ use std::collections::BTreeMap;
 
 use dr_agent::Provider;
 use dr_agent_providers::consent::Recipient;
-use dr_i18n::{Locale, keys, keys::ai_consent as k};
+use dr_i18n::keys::ai_consent as k;
+use dr_i18n::{Locale, keys};
 use dr_shell::{
     Settings,
     actions::Dismiss,
