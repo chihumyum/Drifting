@@ -445,3 +445,41 @@ fn settings_open_one_section_at_a_time(cx: &mut TestAppContext) {
     tap(cx, back);
     assert!(view.read_with(cx, |ws, _| ws.settings.is_none()));
 }
+
+#[gpui::test]
+fn a_searched_line_opens_its_page_on_the_paper(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    let chapter = chapters(&view, cx).remove(1);
+    let title = view.read_with(cx, |ws, _| {
+        let Target::Entry { id, .. } = &chapter else {
+            unreachable!()
+        };
+        ws.book
+            .v3()
+            .unwrap()
+            .entry(&id.to_string())
+            .unwrap()
+            .title
+            .clone()
+    });
+    swipe(cx, (100.0, 400.0), (120.0, 0.0));
+    let search = bounds(cx, "phone-search").center();
+    tap(cx, search);
+    // The page covers the window, its field at the foot.
+    let page = bounds(cx, "search-page");
+    assert_eq!(page.size, size(px(W), px(H)));
+    let panel = view.read_with(cx, |ws, _| ws.search.clone().unwrap());
+    panel.update(cx, |p, cx| p.set_query(&title, cx));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while seen(cx, "search-line-0").is_none() {
+        assert!(Instant::now() < deadline, "timed out waiting for the hits");
+        std::thread::sleep(Duration::from_millis(5));
+        pump(cx);
+    }
+    let first = bounds(cx, "search-line-0").center();
+    tap(cx, first);
+    assert!(view.read_with(cx, |ws, _| ws.search.is_none()));
+    assert_eq!(stand(&view, cx), Stand::Paper);
+    assert_eq!(front(&view, cx), Some(chapter.key()));
+}
