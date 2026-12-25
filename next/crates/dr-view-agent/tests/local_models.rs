@@ -14,7 +14,9 @@ use std::time::{Duration, Instant};
 
 use dr_agent::{Provider, ThinkingLevel};
 use dr_agent_providers::{
-    Endpoints, HttpClient, ProviderDriver, RetryPolicy, credentials::Credentials,
+    Endpoints, HttpClient, ProviderDriver, RetryPolicy,
+    consent::{Consents, Recipient},
+    credentials::Credentials,
     oauth::OAuthEndpoints,
 };
 use dr_platform::SecretStore;
@@ -236,9 +238,18 @@ fn internet(store: Arc<SecretStore>, fake: &Fake) -> ConnectionService {
 const INTERNET: &str = "https://api.example.com";
 
 fn service_on(store: Arc<SecretStore>, http: HttpClient) -> ConnectionService {
+    service_with(store, http, Consents::everyone())
+}
+
+fn service_with(
+    store: Arc<SecretStore>,
+    http: HttpClient,
+    consents: Consents,
+) -> ConnectionService {
     let nowhere = "http://127.0.0.1:9";
     let driver = ProviderDriver::with_endpoints(
         http,
+        consents,
         Credentials::new(store),
         Endpoints {
             deepseek: nowhere.into(),
@@ -1176,6 +1187,80 @@ fn an_address_on_the_internet_shows_the_key_field_by_itself(cx: &mut TestAppCont
             "自定义服务"
         );
     });
+}
+
+/// The author's writing goes to a service on the internet only once they
+/// agree to its host (`dr_view_agent::consent`); one on this computer is not
+/// a third party. The consent lasts as long as a connection to that host
+/// does, and another address is asked about again. 「测试连接」 holds nothing
+/// of the author's, so it works before that.
+#[gpui::test]
+fn a_service_on_the_internet_is_agreed_to_by_its_host(cx: &mut TestAppContext) {
+    shell(cx);
+    let fake = service_listing();
+    let http = HttpClient::new()
+        .unwrap()
+        .with_stand_in(INTERNET, &fake.url);
+    let store = Arc::new(SecretStore::in_memory());
+    let service = service_with(store.clone(), http, Consents::new());
+    let (connections, _view, vcx) = open_with(cx, service, true);
+    let server = |id: &str, base_url: &str| LocalServer {
+        id: id.into(),
+        base_url: base_url.into(),
+        label: id.into(),
+        has_key: true,
+        manual: true,
+        models: vec![LocalServerModel::new("example-chat-large", None)],
+    };
+    let (one, two, here) = (
+        "11111111-1111-4111-8111-111111111111",
+        "22222222-2222-4222-8222-222222222222",
+        "33333333-3333-4333-8333-333333333333",
+    );
+    store
+        .set(&format!("byok.local.{one}"), "synthetic-service-key")
+        .unwrap();
+    let host = Recipient::Service("api.example.com".into());
+    let put = |vcx: &mut VisualTestContext, server: LocalServer| {
+        connections.update(vcx, |c, cx| c.put_local(server, true, cx))
+    };
+    let wanted = |vcx: &VisualTestContext| connections.read_with(vcx, |c, _| c.consent_wanted());
+    let agreed = |vcx: &VisualTestContext| connections.read_with(vcx, |c, _| c.consented(&host));
+    let kept = |vcx: &VisualTestContext| {
+        vcx.read(|cx| {
+            Settings::read(cx)
+                .device_memory(dr_view_agent::consent::KEEP)
+                .cloned()
+        })
+    };
+
+    put(vcx, server(here, "http://127.0.0.1:9"));
+    assert_eq!(wanted(vcx), None, "this computer is not a third party");
+    put(vcx, server(one, INTERNET));
+    assert_eq!(wanted(vcx), Some(host.clone()));
+    assert_eq!(tested(&connections, vcx, one), Some(Ok(())));
+    assert_eq!(chat_requests(&fake).len(), 1);
+    assert_eq!(wanted(vcx), Some(host.clone()), "a test agrees to nothing");
+
+    connections.update(vcx, |c, cx| c.agree(host.clone(), cx));
+    assert_eq!(wanted(vcx), None);
+    assert!(kept(vcx).unwrap()["service:api.example.com"]["at"].is_i64());
+    // A second connection to the same host: the consent goes with the last.
+    put(vcx, server(two, INTERNET));
+    assert_eq!(wanted(vcx), None);
+    put(vcx, server(two, "https://other.example.com"));
+    assert_eq!(
+        wanted(vcx),
+        Some(Recipient::Service("other.example.com".into())),
+        "another address is somebody else"
+    );
+    assert!(agreed(vcx), "the first connection is still there");
+    connections.update(vcx, |c, cx| c.disconnect_local(one, cx));
+    wait(vcx, |vcx| {
+        connections.read_with(vcx, |c, _| c.local_server(one).is_none())
+    });
+    assert!(!agreed(vcx));
+    assert_eq!(kept(vcx), None);
 }
 
 /// On a phone's settings the form is a card at the window's foot: one press

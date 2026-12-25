@@ -202,6 +202,11 @@ pub(crate) fn install(
         }),
         cx,
     );
+    let connections = connections.clone();
+    review_agent::set_ready(
+        Box::new(move |then, cx| crate::consent::agreed_or_ask(&connections, cx, then)),
+        cx,
+    );
     let hub_w = hub.clone();
     cx.new(|cx| BridgeWatcher::new(hub_w, tracker, cx))
 }

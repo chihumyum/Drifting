@@ -4,10 +4,14 @@ use std::sync::OnceLock;
 use std::task::{Context, Poll};
 use std::time::{Duration, SystemTime};
 
-use dr_agent::{Cancellation, Driver, DriverEvent, DriverRequest, Provider, Usage};
+use dr_agent::{
+    Cancellation, Driver, DriverEvent, DriverRequest, Provider, RequestPurpose, RunConfig, Usage,
+};
+use dr_model::conversation::{ConversationEntry, ConversationEntryKind};
 use futures::{SinkExt, Stream, StreamExt, channel::mpsc, stream::BoxStream};
 use serde_json::{Value, json};
 
+use crate::consent::Consents;
 use crate::credentials::Credentials;
 use crate::oauth::{OAuth, OAuthCancellation, OAuthEndpoints};
 use crate::{ProviderError, Result, SseParser, anthropic, chat, deepseek, local, responses};
@@ -179,13 +183,29 @@ impl RetryPolicy {
     }
 }
 
+/// The one way out to the models. Everything that can carry the author's
+/// words (a turn, the look at a picture, a conversation's title, a check-in)
+/// is a [`DriverRequest`] given to [`Driver::stream`], and it leaves only for
+/// a recipient in [`Consents`]. [`ProviderDriver::check`] alone goes without,
+/// and nobody can put words of theirs in it.
 #[derive(Clone)]
 pub struct ProviderDriver {
     http: HttpClient,
+    consents: Consents,
     credentials: Credentials,
     oauth: OAuth,
     endpoints: Endpoints,
     retry: RetryPolicy,
+}
+
+/// What a request carries, which decides whether its recipient has to have
+/// been agreed to.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Carries {
+    /// Possibly the author's words, or what the Agent read of the project.
+    Content,
+    /// The fixed words of [`ProviderDriver::check`].
+    Nothing,
 }
 
 /// What one attempt at a response has done with its events.
@@ -198,9 +218,11 @@ struct Sent {
 }
 
 impl ProviderDriver {
-    pub fn new(http: HttpClient, credentials: Credentials) -> Self {
+    /// `consents`: whom the author has agreed to send content to.
+    pub fn new(http: HttpClient, consents: Consents, credentials: Credentials) -> Self {
         Self::with_endpoints(
             http,
+            consents,
             credentials,
             Endpoints::default(),
             OAuthEndpoints::default(),
@@ -212,6 +234,7 @@ impl ProviderDriver {
     /// service. Credentials never follow HTTP redirects.
     pub fn with_endpoints(
         http: HttpClient,
+        consents: Consents,
         credentials: Credentials,
         endpoints: Endpoints,
         oauth_endpoints: OAuthEndpoints,
@@ -220,6 +243,7 @@ impl ProviderDriver {
         let oauth = OAuth::new(credentials.clone(), oauth_endpoints);
         Self {
             http,
+            consents,
             credentials,
             oauth,
             endpoints,
@@ -235,6 +259,52 @@ impl ProviderDriver {
     }
     pub fn credentials(&self) -> &Credentials {
         &self.credentials
+    }
+    /// Whom this driver, and every clone of it, may send content to.
+    pub fn consents(&self) -> &Consents {
+        &self.consents
+    }
+
+    /// The connection check: one short exchange over `config`'s route, to see
+    /// that the key and the model answer. It says only "Return exactly OK.",
+    /// whatever `config` holds, so it needs no consent.
+    pub fn check(
+        &self,
+        mut config: RunConfig,
+        max_output_tokens: u32,
+        cancel: Cancellation,
+    ) -> BoxStream<'static, dr_agent::Result<DriverEvent>> {
+        const WORDS: &str = "Return exactly OK.";
+        const SESSION: &str = "connectivity-check";
+        config.system_prompt = WORDS.into();
+        config.web_search = false;
+        config.max_model_rounds = Some(1);
+        config.max_output_tokens = Some(max_output_tokens);
+        let request = DriverRequest {
+            purpose: RequestPurpose::Chat,
+            config: std::sync::Arc::new(config),
+            session: SESSION.into(),
+            turn: 1,
+            round: 1,
+            conversation: vec![ConversationEntry {
+                id: format!("{SESSION}:1"),
+                session: SESSION.into(),
+                turn: 1,
+                kind: ConversationEntryKind::User,
+                payload: json!({"text": WORDS}),
+            }],
+            tools: Vec::new(),
+            images: Default::default(),
+        };
+        self.send(request, Carries::Nothing, cancel)
+    }
+
+    /// Whether the author still agrees to `request`'s recipient.
+    fn allowed(&self, request: &DriverRequest, carries: Carries) -> Result<()> {
+        match carries {
+            Carries::Content => self.consents.allow(&request.config.route),
+            Carries::Nothing => Ok(()),
+        }
     }
 
     /// Uses candidate BYOK credentials with the same HTTP client and endpoints.
@@ -272,8 +342,10 @@ impl ProviderDriver {
     async fn run(
         &self,
         request: DriverRequest,
+        carries: Carries,
         sender: &mut mpsc::Sender<dr_agent::Result<DriverEvent>>,
     ) -> Result<()> {
+        self.allowed(&request, carries)?;
         let endpoint = self.endpoint(&request)?;
         let single = single_request(&request)?;
         // With tools, what the runtime acts on (calls, usage, replay, the end)
@@ -290,7 +362,15 @@ impl ProviderDriver {
         for attempt in 0..attempts {
             let mut sent = Sent::default();
             match self
-                .attempt(&request, &endpoint, checked, sender, &mut sent, &mut search)
+                .attempt(
+                    &request,
+                    carries,
+                    &endpoint,
+                    checked,
+                    sender,
+                    &mut sent,
+                    &mut search,
+                )
                 .await
             {
                 Ok(()) => {
@@ -311,9 +391,11 @@ impl ProviderDriver {
         unreachable!("at least one provider attempt")
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn attempt(
         &self,
         request: &DriverRequest,
+        carries: Carries,
         endpoint: &str,
         checked: bool,
         sender: &mut mpsc::Sender<dr_agent::Result<DriverEvent>>,
@@ -372,6 +454,10 @@ impl ProviderDriver {
                     http.bearer_auth(key)
                 };
             }
+            // Every way through this loop posts here: the first time, again
+            // after a refreshed sign-in, without a refused search tool, and
+            // to go on after a pause.
+            self.allowed(request, carries)?;
             let response = http.send().await?;
             let status = response.status().as_u16();
             if !(200..300).contains(&status) {
@@ -506,14 +592,44 @@ impl Driver for ProviderDriver {
         request: DriverRequest,
         cancel: Cancellation,
     ) -> BoxStream<'static, dr_agent::Result<DriverEvent>> {
+        self.send(request, Carries::Content, cancel)
+    }
+}
+
+impl ProviderDriver {
+    fn send(
+        &self,
+        request: DriverRequest,
+        carries: Carries,
+        cancel: Cancellation,
+    ) -> BoxStream<'static, dr_agent::Result<DriverEvent>> {
         let driver = self.clone();
+        let watched = self.clone();
+        let route = request.config.clone();
         let (mut tx, rx) = mpsc::channel(64);
         let task = self.http.spawn(async move {
-            let result = tokio::select! {
-                result = driver.run(request, &mut tx) => result,
-                _ = async { loop { if cancel.is_cancelled() { break; } tokio::time::sleep(Duration::from_millis(25)).await; } } => Err(ProviderError::cancelled()),
+            // Cancelled, or the author took their consent back: the request
+            // under way ends with it.
+            let stopped = async {
+                loop {
+                    if cancel.is_cancelled() {
+                        return ProviderError::cancelled();
+                    }
+                    if carries == Carries::Content
+                        && let Err(error) = watched.consents.allow(&route.route)
+                    {
+                        return error;
+                    }
+                    tokio::time::sleep(Duration::from_millis(25)).await;
+                }
             };
-            if let Err(error) = result { let _ = tx.send(Err(error.into())).await; }
+            let result = tokio::select! {
+                result = driver.run(request, carries, &mut tx) => result,
+                error = stopped => Err(error),
+            };
+            if let Err(error) = result {
+                let _ = tx.send(Err(error.into())).await;
+            }
         });
         Box::pin(TransportStream {
             receiver: rx,

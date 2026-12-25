@@ -8,6 +8,8 @@
 >
 > 2026-11-24（CA 自定义服务地址）：作者 11-23 改了主意，11-24 在整窗原型「第五版 网上的地址」上照推荐定完（[chihumyum/Drifting#3](https://github.com/chihumyum/Drifting/issues/3)）。同一条路线也收网上的第三方服务（中转站、聚合服务），只认 `https` 和 OpenAI 兼容的 Chat Completions；界面上这一格改叫「自定义服务」。见本页末一节。
 
+> 2026-12-25（先问同意）：作者没同意把内容发给某一家以前，发给它的请求一个都出不去，谁来调都一样。见本页末「先问作者同意（2026-12-25）」。
+
 ## 做了什么（大白话）
 
 - DeepSeek、Anthropic、OpenAI API Key 和 ChatGPT 订阅四条路线共用一个 HTTP 客户端、一个 SSE 解析器；OpenAI 和 ChatGPT 共用 Responses 协议适配器。
@@ -59,7 +61,7 @@
 - `catalog::ModelInfo::run_config(thinking)`：检查模型所支持的档位并冻结能力；调用方填入系统指令、显式输出上限及偏好中的 `max_model_rounds`。M37 后续同步偏好，不改变进行中的配置。
 - `HttpClient::new()`：应用持有一份，传给 `ProviderDriver`；`raw()` 给模型目录和 OAuth 复用，`spawn()` 让 GPUI 调用方把网络任务放进共享执行器。不要为每家另建客户端。它的两个客户端（云端、登录、目录用的和本机模型长等待用的）都加了 `dr_platform::proxy::system()`（NP，2026-11-24）：四家提供商、订阅登录和网上的自定义服务（CA）走系统设的代理，本机和局域网的模型服务（`local` 认成本机和局域网的地址）一律直连，每个请求各自判断。见 [F7「第六轮」](../foundations/f7-platform.md#第六轮联网跟着系统代理走np2026-11-24)，回归 `tests/system_proxy.rs`。
 - `Credentials::new(Arc<SecretStore>)`：由外壳当前身份创建 SecretStore。登录信息不放进 `RunConfig` 或会话。
-- `ProviderDriver::new(http, credentials)`：作为 M27 唯一驱动实现，按请求内的 provider 分派。`oauth()`、`credentials()` 给 M31 连接流程使用；API Key 应先检验成功再保留。密钥管理的界面范围仍按 M31 任务书。
+- `ProviderDriver::new(http, consents, credentials)`：作为 M27 唯一驱动实现，按请求内的 provider 分派；`consents` 是作者同意过的那几家（见本页末「先问作者同意」）。`oauth()`、`credentials()` 给 M31 连接流程使用；API Key 应先检验成功再保留。密钥管理的界面范围仍按 M31 任务书。
 - `CatalogCache::list`／`list_chatgpt`：模型选择器读取目录，缓存隔离凭据、提供商、地址和订阅账号；ChatGPT 支持 ETag、304 及受五分钟限制的服务端缓存策略。
 - M31 接真实窗口、连接按钮和设置。M28 没有新增 UI 文案、路由或应用启动代码。
 
@@ -200,3 +202,15 @@
 3. **网上的服务一家真的都没连过**（CA）：中转站、聚合服务在工具调用、流式分块、用量字段上的差别，要到真连上才知道；自动测试只对着回环上的替身。
 4. **网上的服务走系统代理**（NP 的规则，`dr_platform::proxy`）：本机和局域网直连，别的走系统代理；网上的自定义服务的清单和对话都走代理（`tests/system_proxy.rs` 用假代理守住：`api.example.com` 的两次请求都是 `CONNECT api.example.com:443`）。2026-12-02 已按作者决定统一为 `dr_platform::proxy::reach`，两边均将 `*.localhost` 归为本机（`dr-agent-providers` 单元测试覆盖 `ollama.localhost`、`API.LOCALHOST.` 与 `.localhost`）。
 5. 网上的服务的对话和「测试连接」沿用本地的 5 分钟读超时（`local::MODEL_WAIT`，「测试连接」等候上限照旧），没另设。
+
+## 先问作者同意（2026-12-25）
+
+App Store 审核指南 5.1.2(i) 要求：个人数据交给第三方（点名包括第三方 AI）以前说清楚交给谁，并取得明确同意。指南没说作者自己填 Key 就不用问，所以四家和网上的自定义服务都问；本机和局域网的模型服务是作者自己的机器，不问。问的那张卡、设置里的那一行在 [M31](m31-agent-panel.md)「先问同意」。
+
+**关口在最底下。** 带内容的请求全都从 `ProviderDriver` 发，`transport.rs` 的 `Consents::allow` 在每次发 HTTP 请求以前看一次（重试、换令牌重发、搜索降级、`pause_turn` 续接也各看一次），没同意就报 `ModelErrorCategory::Consent`，不建连接。标题、主页签到、看图、长任务续跑这些后台请求走的是同一个驱动，新加的调用者也绕不开。发送途中同意被撤回，请求当场断掉。
+
+**唯一不看同意的是 `ProviderDriver::check`**：测试连接的那一句，内容写死是「Return exactly OK.」，调用者给的系统提示词、工具都不带。模型清单、登录、换令牌本来就不带作者的内容，不经过这里。
+
+**按收件人记**（`dr_agent_providers::consent::Recipient`）：`openai-codex`、`openai`、`anthropic`、`deepseek` 各一个；网上的自定义服务按 `主机[:端口]`，两个服务指着同一处只问一次，改到别的地址要重新问。`ProviderDriver::new` 必须给 `Consents`，正式程序从空的开始，由界面照设备上记的填进去；`Consents::everyone()` 只在测试里有（`test-support`）。
+
+**测试**：`tests/transport.rs` 的 `a_provider_the_author_has_not_agreed_to_gets_no_request`（四家、三种用途，假服务收到 0 个请求；同意一家只放行一家）、`consent_taken_back_ends_the_request_under_way`、`the_connection_check_needs_no_consent_and_carries_nothing`；`src/internet_tests.rs` 的 `a_service_on_the_internet_is_agreed_to_first`；`src/consent.rs` 的单元测试。从界面的每一处试在 `dr-view-agent/tests/consent.rs`。

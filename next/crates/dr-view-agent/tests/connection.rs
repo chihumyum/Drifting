@@ -106,6 +106,7 @@ impl Service {
     fn driver(&self, credentials: Credentials) -> ProviderDriver {
         ProviderDriver::with_endpoints(
             HttpClient::new().unwrap(),
+            dr_agent_providers::consent::Consents::everyone(),
             credentials,
             Endpoints {
                 deepseek: self.url.clone(),
@@ -217,6 +218,7 @@ async fn empty_candidate_does_not_change_the_store_or_need_http() {
     let credentials = Credentials::new(Arc::new(SecretStore::in_memory()));
     let service = ConnectionService::new(ProviderDriver::new(
         HttpClient::new().unwrap(),
+        dr_agent_providers::consent::Consents::everyone(),
         credentials.clone(),
     ));
     let model = catalog::bundled_models(Provider::Deepseek).remove(0);
@@ -730,6 +732,7 @@ fn a_round_limit_written_into_the_settings_is_followed(cx: &mut TestAppContext) 
     });
     let service = ConnectionService::new(ProviderDriver::new(
         HttpClient::new().unwrap(),
+        dr_agent_providers::consent::Consents::everyone(),
         Credentials::new(Arc::new(SecretStore::in_memory())),
     ));
     let connections = cx.new(|cx| Connections::with_service(service, cx));
@@ -781,6 +784,7 @@ fn companion_connect_a_model_rows_have_compact_spacing(cx: &mut TestAppContext) 
     });
     let service = ConnectionService::new(ProviderDriver::new(
         HttpClient::new().unwrap(),
+        dr_agent_providers::consent::Consents::everyone(),
         Credentials::new(Arc::new(SecretStore::in_memory())),
     ));
     let connections = cx.new(|cx| Connections::with_service(service, cx));

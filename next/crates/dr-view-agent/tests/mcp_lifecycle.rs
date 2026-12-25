@@ -94,7 +94,11 @@ fn setup_with(cx: &mut TestAppContext, v1: Option<mcp::V1>) -> (tempfile::TempDi
     // Publishing AgentViews must attach MCP even after its own init returned.
     cx.run_until_parked();
     cx.update(|cx| {
-        let provider = ProviderDriver::new(HttpClient::new().unwrap(), Credentials::new(secrets));
+        let provider = ProviderDriver::new(
+            HttpClient::new().unwrap(),
+            dr_agent_providers::consent::Consents::everyone(),
+            Credentials::new(secrets),
+        );
         // As production: the companion's book tools are the endpoint's.
         let global = cx.global::<McpGlobal>();
         let tools = Arc::new(CompanionTools::shared(

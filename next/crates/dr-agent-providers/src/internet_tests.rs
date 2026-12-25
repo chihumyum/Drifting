@@ -208,11 +208,20 @@ fn request(server: &str, base_url: &str) -> DriverRequest {
 }
 
 fn driver(http: HttpClient, store: Arc<SecretStore>) -> ProviderDriver {
+    driver_for(http, store, crate::consent::Consents::everyone())
+}
+
+fn driver_for(
+    http: HttpClient,
+    store: Arc<SecretStore>,
+    consents: crate::consent::Consents,
+) -> ProviderDriver {
     // The four providers' endpoints point nowhere: a custom route must not
     // fall back to any of them.
     let nowhere = "http://127.0.0.1:9";
     ProviderDriver::with_endpoints(
         http,
+        consents,
         Credentials::new(store),
         Endpoints {
             deepseek: nowhere.into(),
@@ -419,4 +428,32 @@ async fn a_key_goes_only_to_its_own_service_and_never_along_a_redirect() {
     assert_eq!(sent.len(), 1);
     assert!(sent[0].headers.contains("Bearer synthetic-key-b"));
     assert!(!sent[0].headers.contains("synthetic-key-a"));
+}
+
+/// A custom service on the internet is a third party like the four: nothing
+/// is sent to it until the author agrees to that host.
+#[tokio::test]
+async fn a_service_on_the_internet_is_agreed_to_first() {
+    use crate::consent::{Consents, Recipient};
+    let fake = Fake::new(Box::new(|_| (200, chat("Answered from the service."))));
+    let http = HttpClient::new()
+        .unwrap()
+        .with_stand_in("https://api.example.com", &fake.url);
+    let consents = Consents::new();
+    consents.agree(Recipient::Service("other.example.com".into()));
+    let driver = driver_for(http, Arc::new(SecretStore::in_memory()), consents.clone());
+    let asked = || request("synthetic-server", "https://api.example.com");
+    let got = events(&driver, asked()).await;
+    assert!(
+        matches!(
+            got.last(),
+            Some(Err(dr_agent::Error::Provider(failure)))
+                if failure.category == ModelErrorCategory::Consent
+        ),
+        "{got:?}"
+    );
+    assert!(fake.seen().is_empty());
+    consents.agree(Recipient::Service("api.example.com".into()));
+    let got = events(&driver, asked()).await;
+    assert_eq!(text_of(&got), "Answered from the service.");
 }

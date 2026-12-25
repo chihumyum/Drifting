@@ -24,7 +24,7 @@
 作者 2026-11-17 在整窗原型上选完、说了迁（kernel-v5 第 15 节第 46、47 条，任务书 HC）。没改建议生成：卡的数据、点卡、×、触发都走 controller 现成的接口。
 
 **作者会看到的。**
-- 打开项目落在作品主页（或关掉最后一个标签、点项目主页、窗口回到前台而主页在前面）时，Agent 看一眼最近的改动；同一个项目在同一台电脑上 90 分钟最多一次，「主动建议」关着或没连模型时什么都不跑。看完的卡排在主页「继续写」下面，没有小标题、不能收起（2026-12-04 r1204 H 起主页摆到桌面上：卡在左列「继续写」纸片下面、一张卡一行；以前是新建那一行上面、两列，新建那一行也去掉了）。开着、没开成书的项目一样；编辑模板的工作区里不出卡、不看。
+- 打开项目落在作品主页（或关掉最后一个标签、点项目主页、窗口回到前台而主页在前面）时，Agent 看一眼最近的改动；同一个项目在同一台电脑上 90 分钟最多一次，「主动建议」关着、没连模型、或还没同意把内容发给选中的那一家时（[M31](m31-agent-panel.md)「先问同意」，2026-12-25）什么都不跑，也不弹出来问。看完的卡排在主页「继续写」下面，没有小标题、不能收起（2026-12-04 r1204 H 起主页摆到桌面上：卡在左列「继续写」纸片下面、一张卡一行；以前是新建那一行上面、两列，新建那一行也去掉了）。开着、没开成书的项目一样；编辑模板的工作区里不出卡、不看。
 - 正在看时卡上面一行转圈的记号加「Agent 正在看你最近的改动……」，上一次的卡照旧摆着，看完再换；没看成时一行「没能看完最近的改动：…」，卡照旧。看完没卡、关着、没连模型时这一处什么都不画。
 - 主页只摆最近一次看完的那几张卡（最多四张，点过的也在、写「查看对话」）；以前那几次点过的卡，新的一次看完以后主页上就不摆了，存储里照旧留着（存储最多 12 张，没改）。原型没画，2026-11-17 审阅修补时按「这一次看完再换」「Started 的卡留着」最保守地定的，等作者看。
 - 正在看或有一张卡正在开始时，所有卡和 × 都点不了（HC2）。从接下查看请求开始，包括算 90 分钟和读取最近改动的时间，都会出「正在看」那一行。
@@ -38,7 +38,7 @@
 **接法。**
 - 卡：`dr_view_agent::home_cards::HomeCards`（`new(workspace, cx)`、`drawn`、`shown`），应用初始化处交给 `dr_view_home::set_agent_cards`（`app/drifting/src/main.rs`，[M02](m02-home.md) 最上面一节）。主页在前面时调 `shown`；`HomeCards` 在 controller 和模型连接都就绪以后才调 `trigger_suggestions`（应用一打开就落在主页时，controller 还在初始化，看的请求先记着，就绪时补上）。
 - 读卡：`suggestions`；controller 的唤醒信号到了就后台重读，只留最近一次看完的卡（`created_ms == last_checkin_ms`）。controller 接下查看或开卡的操作时唤醒订阅者。主页用当前项目的操作和已读到的状态更新提示，并用同一个忙态拦点卡和 ×。
-- controller 的其他补丁（2026-11-17 审阅修补，不改生成）：「主动建议」关掉或 App 关掉时停下的那一次走 `ProactiveStore::cancel_checkin`（不记错，`last_attempt_ms` 放回开始前的值）；是不是作者停的看 controller 另记的标记（`SuggestionStop::stop` 只在这两处设），不看取消信号，因为请求自己失败时也会把取消信号设上。请求没成由 `fail_checkin` 存查看失败的种类；`set_proactive_enabled` 值没变时什么都不做、不唤醒；`has_conversation(book, conversation)` 给「查看对话」先看那段对话还在不在。
+- controller 的其他补丁（2026-11-17 审阅修补，不改生成）：「主动建议」关掉或 App 关掉时停下的那一次走 `ProactiveStore::cancel_checkin`（不记错，`last_attempt_ms` 放回开始前的值）；是不是作者停的看 controller 另记的标记（`SuggestionStop::stop` 只在这两处设），不看取消信号，因为请求自己失败时也会把取消信号设上。请求没成由 `fail_checkin` 存查看失败的种类；作者没同意或中途撤回同意（`CheckinFailure::NotAgreed`）也走 `cancel_checkin`，不算没看成；`set_proactive_enabled` 值没变时什么都不做、不唤醒；`has_conversation(book, conversation)` 给「查看对话」先看那段对话还在不在。
 - 点卡：`Open` 的卡调 `open_suggestion`（系统提示词照面板的写法），成了以后把这段对话记成这本书的当前对话（工作区的书记忆 `agent.conversation`），调外壳新加的 `Workspace::reveal_companion` 把右栏打开到 Agent（铺满着时先退出铺满，照 `reveal_library`），已经在的 Agent 面板选中这段对话（`AgentPanel::show_card_conversation`）。`Started` 的卡先在后台问 `has_conversation`：还在就直接打开那段对话，不再请求；没了就只 `reveal_companion`，不记、不选。
 - ×：`dismiss_suggestion`，controller 写入后更新主页；正在看或开卡时点 × 不先移走卡。
 - 开关：设置登记表一条 `SettingDef`（`registry::AGENT_PROACTIVE`，`Kind::Switch`、`Scope::Device`）；`HomeCards` 绑定 controller、每次看之前把它交给 `set_proactive_enabled`，设置变化时只在这一项变了才交（别的设置写入，比如书的布局，不再让每个 Agent 面板和卡重读数据库）。场景里写在设置文件 `device` 下（`dr-cli/scenarios/k5-shared-preview.json`），不在 `device.modules`。

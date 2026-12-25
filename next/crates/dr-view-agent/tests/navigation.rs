@@ -158,6 +158,7 @@ fn open<'a>(
         let local = "http://127.0.0.1:9";
         let provider = ProviderDriver::with_endpoints(
             HttpClient::new().unwrap(),
+            dr_agent_providers::consent::Consents::everyone(),
             Credentials::candidate(dr_agent::Provider::Deepseek, "synthetic-navigation-key")
                 .unwrap(),
             Endpoints {

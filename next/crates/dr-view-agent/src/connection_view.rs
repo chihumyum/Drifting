@@ -2,6 +2,7 @@
 //! edit/delete actions; those actions are never present in the companion.
 
 use dr_agent::{ModelErrorCategory, Provider, ThinkingLevel};
+use dr_agent_providers::consent::Recipient;
 use dr_i18n::{Key, keys};
 use dr_shell::strings::t;
 use dr_ui::{
@@ -117,6 +118,12 @@ impl ConnectionView {
                 }
             });
             if succeeded {
+                let made = if view.pending_connect {
+                    view.open
+                } else {
+                    Some(Provider::Chatgpt)
+                };
+                crate::consent::connected(&connections, made.map(Recipient::Provider), window, cx);
                 view.open = None;
                 if view.settings_provider.is_some()
                     && view.field.focus_handle(cx).is_focused(window)
@@ -376,7 +383,12 @@ impl ConnectionView {
                     })
                 }),
             );
-            col = col.child(actions);
+            col = col.child(actions).child(crate::consent::settings_row(
+                &self.connections,
+                Recipient::Provider(provider),
+                window,
+                cx,
+            ));
         }
         let opened = self.open == Some(provider) && provider != Provider::Chatgpt;
         if opened && settings && theme.touch() {
