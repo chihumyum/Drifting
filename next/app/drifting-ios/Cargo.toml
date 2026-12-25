@@ -32,6 +32,7 @@ dr-shell.workspace = true
 dr-ui.workspace = true
 gpui.workspace = true
 gpui_platform.workspace = true
+gpui_platform_ios.workspace = true
 log.workspace = true
 
 [dev-dependencies]

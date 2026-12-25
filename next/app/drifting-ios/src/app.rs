@@ -10,8 +10,10 @@
 use dr_app::{OpeningLibrary, library, open_workspace, probe};
 use dr_platform::DeepLinks;
 use dr_platform::crash::CrashConfig;
-use dr_shell::{Services, SettingsFile, ShellInfo};
-use gpui::{App, AppLifecyclePhase};
+use dr_shell::{Services, SettingsFile, ShellInfo, Workspace};
+use dr_ui::{Theme, ThemeSettings};
+use gpui::{App, AppLifecyclePhase, Window};
+use gpui_platform_ios::StatusBarContentStyle;
 
 // The phone app has no release build yet: the release identity owns the 0.1
 // client's keychain items and URL scheme.
@@ -88,6 +90,7 @@ pub fn run() {
         }
         dr_app::views(platform, dirs.as_ref(), VERSION, cx);
         save_when_put_away(cx);
+        write_status_bar_in_the_themes_ink(cx);
         // F8's debug bridge, in `--features debug-bridge` builds only.
         #[cfg(feature = "debug-bridge")]
         dr_debug_bridge::start(cx);
@@ -108,6 +111,30 @@ fn save_when_put_away(cx: &mut App) {
             dr_shell::workspace::save_all_layouts(cx);
             dr_shell::Settings::flush(cx);
         }
+    })
+    .detach();
+}
+
+/// The clock and the battery stand on our own ground, which is dark when the
+/// system is or when the author chose it; GPUI writes them in black unless it
+/// is told.
+fn write_status_bar_in_the_themes_ink(cx: &mut App) {
+    fn write(window: &Window, cx: &App) {
+        gpui_platform_ios::ios::set_status_bar_style(if Theme::of(window, cx).dark() {
+            StatusBarContentStyle::Light
+        } else {
+            StatusBarContentStyle::Dark
+        });
+    }
+    cx.observe_new(|_: &mut Workspace, window, cx| {
+        let Some(window) = window else {
+            return;
+        };
+        write(window, cx);
+        cx.observe_window_appearance(window, |_, window, cx| write(window, cx))
+            .detach();
+        cx.observe_global_in::<ThemeSettings>(window, |_, window, cx| write(window, cx))
+            .detach();
     })
     .detach();
 }

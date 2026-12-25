@@ -110,6 +110,8 @@ gpui = "=0.3.0"
 # `runtime-shaders` (the release build passes `--no-default-features`), every
 # test, example and capture dependency in its own line.
 gpui_platform = { version = "=0.3.0", features = ["font-kit"] }
+# The status bar's ink, the one thing of iOS's that gpui_platform does not pass on.
+gpui_platform_ios = "=0.3.0"
 
 # Loro is pinned exactly; its Rust API still has breaking changes.
 loro = "=1.18.0"
