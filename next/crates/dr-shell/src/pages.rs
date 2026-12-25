@@ -440,6 +440,8 @@ pub struct LibraryPaneGeometry {
 
 /// Hands images to the 「Agent」 tab's body (the [`set_companion`] panel).
 type TakeImages = Rc<dyn Fn(&AnyView, AgentImages, &mut App)>;
+/// Puts a page's words in the 「Agent」 tab's composer.
+type OfferWords = Rc<dyn Fn(&AnyView, Option<String>, &mut App)>;
 /// Notifies a right-sidebar panel body of its current Fill width (`None` when narrow).
 type SetFillWidth = Rc<dyn Fn(&AnyView, Option<f32>, &mut App)>;
 type SetLibraryPaneGeometry = Rc<dyn Fn(&AnyView, LibraryPaneGeometry, &mut App)>;
@@ -480,8 +482,14 @@ struct Pages {
     panels: Vec<MakePanels>,
     titles: Vec<PageTitle>,
     agent_images: Option<TakeImages>,
+    agent_words: Option<OfferWords>,
     bare_corners: Vec<BareCorner>,
+    phone: Vec<MakePhonePage>,
 }
+
+/// Builds the page a phone lays over the workspace for a target.
+type MakePhonePage =
+    Rc<dyn Fn(&Target, PageViewHost, RunRow, &mut Window, &mut App) -> Option<crate::v3::Rendered>>;
 
 /// Whether a page draws without the tools in the paper's corner.
 type BareCorner = Rc<dyn Fn(&Target) -> bool>;
@@ -714,6 +722,32 @@ pub(crate) fn page_panels_for(
     makers
         .iter()
         .find_map(|make| make(target, host.clone(), window, cx))
+}
+
+/// Registers what a phone lays over the workspace for a target that has a
+/// paper and side columns of its own on a desktop (a module's workbench):
+/// its target, a [`PageViewHost`] and the way back, which the page's own
+/// head (`dr_ui::touch::Page`) runs.
+pub fn add_phone_page(
+    cx: &mut App,
+    make: impl Fn(&Target, PageViewHost, RunRow, &mut Window, &mut App) -> Option<crate::v3::Rendered>
+    + 'static,
+) {
+    cx.default_global::<Pages>().phone.push(Rc::new(make));
+}
+
+/// The page a module lays over a phone's workspace for `target`, if any.
+pub(crate) fn phone_page_for(
+    target: &Target,
+    host: PageViewHost,
+    back: RunRow,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<crate::v3::Rendered> {
+    let makers = cx.try_global::<Pages>()?.phone.clone();
+    makers
+        .iter()
+        .find_map(|make| make(target, host.clone(), back.clone(), window, cx))
 }
 
 /// Registers the name a pill, a page or a link shows for a target the book
@@ -957,6 +991,18 @@ pub fn set_agent_images(cx: &mut App, take: impl Fn(&AnyView, AgentImages, &mut 
 
 pub(crate) fn agent_images(cx: &App) -> Option<TakeImages> {
     cx.try_global::<Pages>()?.agent_images.clone()
+}
+
+/// Registers what puts a page's words in the 「Agent」 tab's composer
+/// ([`crate::Workspace::offer_agent_words`]): given that tab's body, the
+/// words, or `None` to take them back. Only where the author has written
+/// nothing.
+pub fn set_agent_words(cx: &mut App, offer: impl Fn(&AnyView, Option<String>, &mut App) + 'static) {
+    cx.default_global::<Pages>().agent_words = Some(Rc::new(offer));
+}
+
+pub(crate) fn agent_words(cx: &App) -> Option<OfferWords> {
+    cx.try_global::<Pages>()?.agent_words.clone()
 }
 
 /// Registers pages drawn without the tools in the paper's corner (the
