@@ -10,6 +10,7 @@
 //! head has no room for is in its 「…」.
 
 mod hand;
+mod menus;
 mod sheet;
 
 pub(super) use hand::Held;
@@ -34,11 +35,14 @@ use dr_ui::{
 use dr_workspace::commands::v3::types::TimelinePin;
 use hand::Thing;
 use sheet::Slab;
+use std::time::{Duration, Instant};
 
 /// One press of the zoom.
 const ZOOM: f32 = 1.25;
 /// The corners of what lies flat on the lanes.
 const FLAT: f32 = 3.0;
+/// From this many rows a card also says what its entry is about.
+const ABOUT_ROWS: f32 = 4.0;
 /// The longest a pin's name runs: along its line at the half, and down the
 /// pins' column filled (five rows of it).
 const PIN_ACROSS: f32 = model::PIN_PILL_MAX;
@@ -63,6 +67,40 @@ fn at(slab: Slab) -> Div {
         .top(px(slab.top))
         .w(px(slab.width))
         .h(px(slab.height))
+}
+
+/// How long after a card came up the second of two quick taps still belongs
+/// to what the first one was on.
+const FRESH: Duration = Duration::from_millis(400);
+
+/// The rows of a card a tap brings up under the finger. Two quick taps are
+/// how a lane is written in, and the second on a card or a pin would press
+/// whichever row came up on that spot.
+fn settled(id: &'static str, rows: impl IntoElement, window: &mut Window, cx: &mut App) -> Div {
+    let up = *window
+        .use_keyed_state(id, cx, |_, _| Instant::now())
+        .read(cx);
+    div()
+        .capture_any_mouse_down(move |e, _, cx| {
+            if e.click_count > 1 && up.elapsed() < FRESH {
+                cx.stop_propagation();
+            }
+        })
+        // Nor does letting go of it close the card, as a row's press does.
+        .capture_any_mouse_up(move |e, _, cx| {
+            if e.click_count > 1 && up.elapsed() < FRESH {
+                cx.stop_propagation();
+            }
+        })
+        .child(rows)
+}
+
+/// A head's button, to be found by its name in a test.
+fn spotted(name: &'static str, button: PanelIconButton) -> gpui::Div {
+    div()
+        .flex_none()
+        .debug_selector(move || name.into())
+        .child(button)
 }
 
 impl Timeline {
@@ -237,13 +275,14 @@ impl Timeline {
                             .border(px(surface::HAIRLINE))
                             .border_color(p.hairline()),
                     )
-                    .child(
+                    .child(spotted(
+                        "v3-timeline-zoom-out",
                         PanelIconButton::new("v3-timeline-zoom-out", Icon::Minus)
                             .label(t(cx, keys::material_editor::ZOOM_OUT))
                             .on_click(
                                 cx.listener(|this, _, _, cx| this.zoom_press(1.0 / ZOOM, cx)),
                             ),
-                    )
+                    ))
                     .child(
                         div()
                             .id("v3-timeline-zoom")
@@ -264,31 +303,35 @@ impl Timeline {
                                 this.zoom_press(back, cx);
                             })),
                     )
-                    .child(
+                    .child(spotted(
+                        "v3-timeline-zoom-in",
                         PanelIconButton::new("v3-timeline-zoom-in", Icon::Plus)
                             .label(t(cx, keys::material_editor::ZOOM_IN))
                             .on_click(cx.listener(|this, _, _, cx| this.zoom_press(ZOOM, cx))),
-                    ),
+                    )),
             )
         })
-        .child(
+        .child(spotted(
+            "v3-timeline-locate",
             PanelIconButton::new("v3-timeline-locate", Icon::Locate)
                 .label(t(cx, keys::v3_timeline::LOCATE_CURRENT))
                 .disabled(self.active_entry_id(cx).is_none())
                 .on_click(cx.listener(|this, _, _, cx| this.locate_current_entry(cx))),
-        )
-        .child(
+        ))
+        .child(spotted(
+            "v3-timeline-place",
             PanelIconButton::new("v3-timeline-place", Icon::Plus)
                 .label(t(cx, keys::v3_timeline::PLACE_ENTRY))
                 .disabled(!has_view)
                 .on_click(place),
-        )
-        .child(
+        ))
+        .child(spotted(
+            "v3-timeline-view-actions",
             PanelIconButton::new("v3-timeline-view-actions", Icon::More)
                 .label(t(cx, keys::v3_timeline::VIEW_ACTIONS))
                 .disabled(!has_view)
                 .on_click(more),
-        )
+        ))
         .into_any_element()
     }
 
@@ -321,7 +364,7 @@ impl Timeline {
                 .relative()
                 .px(px(theme.density.dock().pad_x))
                 .pb(px(space::S3))
-                .on_scroll(cx.listener(|this, e: &ScrollEvent, _, cx| {
+                .on_scroll(cx.listener(|this, e: &ScrollEvent, window, cx| {
                     let Some(map) = this.minimap_bounds.get() else {
                         return;
                     };
@@ -332,11 +375,14 @@ impl Timeline {
                     let (along, across) = this.gone_by(Run::Across);
                     let to = along + f32::from(touch::pan_delta(e).x) * by;
                     let end = f32::from(this.scroll.max_offset().x).max(0.0);
-                    this.scroll_sheet_to(Run::Across, to.min(end), across);
+                    let to = to.clamp(0.0, end);
+                    this.scroll_sheet_to(Run::Across, to, across);
                     cx.stop_propagation();
                     this.remember(cx);
                     cx.notify();
+                    this.panned(e, to != along, window, cx);
                 }))
+                .child(touch::pans_sideways())
                 .child(map)
                 .into_any_element(),
         )
@@ -622,7 +668,8 @@ impl Timeline {
         let host = PageMenuHost::of(&ws, cx);
         let body = id.clone();
         HoverCard::new(SharedString::from(id), el, move |window, cx| {
-            card::body(&body, &target, &host, &rows, window, cx)
+            let rows = card::body(&body, &target, &host, &rows, window, cx);
+            settled("v3-clip-card", rows, window, cx).into_any_element()
         })
         .pressable(title)
         .into_any_element()
@@ -977,8 +1024,11 @@ impl Timeline {
         // up again once it has.
         let can_move = self.can_edit_placement(&lane.id, &id);
         let selector = format!("v3-clip-{}-{id}", lane.id);
-        let face =
-            clip_face(title.clone(), slab, current, theme).debug_selector(move || selector.clone());
+        let about = book
+            .filter(|_| clip_rows(slab, theme) >= ABOUT_ROWS)
+            .and_then(|b| model::entry_summary(b, &id));
+        let face = clip_face(title.clone(), about, slab, current, theme)
+            .debug_selector(move || selector.clone());
         let rows = self.clip_card_rows_for(&cx.weak_entity(), &lane.id, &id, can_move, cx);
         let card = self.phone_card(
             format!("v3-clip-hc-{}-{id}", lane.id),
@@ -1030,239 +1080,9 @@ impl Timeline {
                 .debug_selector(|| "v3-drag-slab".into())
                 .rounded(px(FLAT))
                 .shadow(float_shadow(theme.palette))
-                .child(clip_face(drag.title.clone(), slab, true, theme))
+                .child(clip_face(drag.title.clone(), None, slab, true, theme))
                 .into_any_element(),
         )
-    }
-
-    /// The open menu, on the card at the window's foot.
-    fn phone_popup(
-        &self,
-        theme: &Theme,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let popup = self.popup.as_ref()?;
-        let title = match &popup.of {
-            MenuOf::Views => t(cx, keys::v3_timeline::VIEWS),
-            MenuOf::ViewActions => self.view()?.name.clone().into(),
-            MenuOf::Entries(lane) => self.book.v3()?.entry(lane)?.title.clone().into(),
-            MenuOf::Pin(id) => {
-                let pin = self.view()?.pins.iter().find(|pin| &pin.id == id)?;
-                pin.label.clone().into()
-            }
-            MenuOf::Bind(_) => t(cx, keys::v3_timeline::BIND_ENTRY),
-            MenuOf::NewViewMenu => t(cx, keys::v3_timeline::NEW_VIEW),
-            MenuOf::NewViewFromLanes => t(cx, keys::v3_timeline::NEW_VIEW_FROM_LANES),
-            MenuOf::Place => t(cx, keys::v3_timeline::PLACE_ENTRY),
-            MenuOf::Layer(layer) => Self::ruler_layer_label(self.view()?, *layer, cx),
-        };
-        let rows = match &popup.of {
-            MenuOf::Place => self.place_rows(theme, cx),
-            MenuOf::Layer(layer) => self.layer_rows(*layer, cx),
-            MenuOf::Views => self
-                .popup_rows(&MenuOf::Views, theme, cx)?
-                .child(separator(theme.palette))
-                .children(self.popup_rows(&MenuOf::NewViewMenu, theme, cx)),
-            MenuOf::ViewActions => self
-                .more_rows(theme, cx)
-                .child(separator(theme.palette))
-                .children(self.popup_rows(&MenuOf::ViewActions, theme, cx)),
-            of => self.popup_rows(of, theme, cx)?,
-        };
-        let (s, close) = (theme.scale, cx.weak_entity());
-        let content = div()
-            .py(px(space::S3))
-            .font_role(FontRole::Ui)
-            .type_px(s.menu_text, s.menu_line)
-            .child(section_label(title, theme))
-            .child(rows);
-        Some(touch::sheet(
-            "v3-timeline-menu",
-            content,
-            Rc::new(move |_, cx| {
-                close
-                    .update(cx, |this, cx| {
-                        this.popup = None;
-                        cx.notify();
-                    })
-                    .ok();
-            }),
-            window,
-            cx,
-        ))
-    }
-
-    /// The plus: the lane an entry goes on, then a lane or a pin of its own.
-    fn place_rows(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
-        let mut menu = div().flex().flex_col().flex_none();
-        let lanes = self.lanes();
-        for lane in &lanes {
-            let (kind, color) = mark_of(&self.book, &lane.id);
-            let id = lane.id.clone();
-            menu = menu.child(
-                MenuItem::new(
-                    SharedString::from(format!("v3-place-on-{id}")),
-                    RowIcon::Mark(kind, color),
-                    lane.title.clone(),
-                )
-                .opens()
-                .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
-                    this.popup = Some(Popup::new(MenuOf::Entries(id.clone()), e.position()));
-                    cx.notify();
-                })),
-            );
-        }
-        menu.when(!lanes.is_empty(), |menu| {
-            menu.child(separator(theme.palette))
-        })
-        .child(
-            MenuItem::new(
-                "v3-place-new-lane",
-                Icon::Plus,
-                t(cx, keys::v3_timeline::NEW_LANE),
-            )
-            .disabled(self.view().is_none_or(|view| view.level.is_none()))
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.popup = None;
-                this.create_lane_entry(cx);
-            })),
-        )
-        .child(
-            MenuItem::new(
-                "v3-place-new-pin",
-                Icon::Plus,
-                t(cx, keys::v3_timeline::NEW_PIN),
-            )
-            .on_click(cx.listener(|this, _, window, cx| {
-                // In sight, where a card is scrolled to as well.
-                let Some(sheet) = this.sheet else { return };
-                let (gone, _) = this.gone_by(sheet.run);
-                let (room, _) = this.sheet_room(sheet.run);
-                let at = sheet.at(gone + room * 0.35).round();
-                this.new_pin_on_layer(at, 0, window, cx);
-            })),
-        )
-    }
-
-    /// What the head has no room for.
-    fn more_rows(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
-        let placed = self.has_placed_entries();
-        let mut menu = div()
-            .flex()
-            .flex_col()
-            .flex_none()
-            .child(
-                MenuItem::new(
-                    "v3-view-open-book",
-                    Icon::OpenBook,
-                    t(cx, keys::v3_shell::BOOK_VIEW),
-                )
-                .disabled(!placed)
-                .on_click(cx.listener(|this, _, _, cx| this.open_book_view(cx))),
-            )
-            .child(
-                MenuItem::new(
-                    "v3-timeline-spread",
-                    Icon::LanesStagger,
-                    t(cx, keys::story_graph::SPREAD),
-                )
-                .disabled(!placed)
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.popup = None;
-                    this.spread_overlaps(cx);
-                    cx.notify();
-                })),
-            );
-        if self.run() == Run::Across {
-            menu = menu.child(
-                MenuItem::new(
-                    "v3-timeline-minimap-toggle",
-                    Icon::OvFolding,
-                    t(
-                        cx,
-                        if self.show_minimap {
-                            keys::v3_timeline::HIDE_MINIMAP
-                        } else {
-                            keys::v3_timeline::SHOW_MINIMAP
-                        },
-                    ),
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.popup = None;
-                    this.toggle_minimap(cx);
-                })),
-            );
-        }
-        let Some(view) = self.view() else {
-            return menu;
-        };
-        let layers = self.ruler_layer_count(view);
-        menu = menu.child(separator(theme.palette)).child(section_label(
-            t(cx, keys::project_templates::TIME_PINS),
-            theme,
-        ));
-        for layer in 0..layers {
-            menu = menu.child(
-                MenuItem::new(
-                    SharedString::from(format!("v3-more-layer-{layer}")),
-                    Icon::Layers,
-                    Self::ruler_layer_label(view, layer, cx),
-                )
-                .opens()
-                .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
-                    this.popup = Some(Popup::new(MenuOf::Layer(layer), e.position()));
-                    cx.notify();
-                })),
-            );
-        }
-        menu.child(
-            MenuItem::new(
-                "v3-add-ruler-layer",
-                Icon::Plus,
-                t(cx, keys::v3_timeline::ADD_RULER_LAYER),
-            )
-            .disabled(layers >= MAX_RULER_LAYERS)
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.popup = None;
-                this.add_ruler_layer(cx);
-            })),
-        )
-    }
-
-    /// One layer of the pins: its name, and away with it once it is empty.
-    fn layer_rows(&self, layer: usize, cx: &mut Context<Self>) -> Div {
-        let empty = self.view().is_some_and(|view| {
-            view.pins
-                .iter()
-                .all(|pin| !pin.at.is_finite() || model::pin_layer(pin) != layer)
-        });
-        div()
-            .flex()
-            .flex_col()
-            .flex_none()
-            .child(
-                MenuItem::new(
-                    "v3-ruler-layer-rename",
-                    Icon::Edit,
-                    t(cx, keys::v3_timeline::RENAME_RULER_LAYER),
-                )
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.rename_ruler_layer(layer, window, cx);
-                })),
-            )
-            .child(
-                MenuItem::new(
-                    "v3-ruler-layer-remove",
-                    Icon::Minus,
-                    t(cx, keys::v3_timeline::REMOVE_RULER_LAYER),
-                )
-                .disabled(layer == 0 || !empty)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.popup = None;
-                    this.remove_ruler_layer(layer, cx);
-                })),
-            )
     }
 }
 
@@ -1277,13 +1097,18 @@ fn pin_line(color: Option<Rgb>, moving: bool, theme: &Theme) -> Hsla {
 }
 
 /// A card's face: paper, its title in whole rows and whole characters.
-fn clip_face(title: SharedString, slab: Slab, ringed: bool, theme: &Theme) -> Div {
+/// With room for more, what the entry is about goes under it.
+fn clip_face(
+    title: SharedString,
+    about: Option<String>,
+    slab: Slab,
+    ringed: bool,
+    theme: &Theme,
+) -> Div {
     let (p, s) = (theme.palette, theme.scale);
     let pad_x = if slab.width < 44.0 { 2.0 } else { 5.0 };
     let pad_y = if slab.height < 40.0 { 2.0 } else { 4.0 };
-    let rows = ((slab.height - 2.0 * (pad_y + 1.0)) / s.line_caption)
-        .floor()
-        .max(1.0);
+    let rows = clip_rows(slab, theme);
     div()
         .w(px(slab.width))
         .h(px(slab.height))
@@ -1304,6 +1129,19 @@ fn clip_face(title: SharedString, slab: Slab, ringed: bool, theme: &Theme) -> Di
             div()
                 .max_h(px(rows * s.line_caption))
                 .overflow_hidden()
-                .child(dr_ui::text::wrapped(title)),
+                .child(dr_ui::text::wrapped(title))
+                .children(about.map(|about| {
+                    div()
+                        .text_color(p.ink(3).solid())
+                        .child(dr_ui::text::wrapped(about))
+                })),
         )
+}
+
+/// How many whole rows of a card's words `slab` is tall enough for.
+fn clip_rows(slab: Slab, theme: &Theme) -> f32 {
+    let pad = if slab.height < 40.0 { 3.0 } else { 5.0 };
+    ((slab.height - 2.0 * pad) / theme.scale.line_caption)
+        .floor()
+        .max(1.0)
 }

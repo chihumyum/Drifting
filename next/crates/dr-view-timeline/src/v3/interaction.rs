@@ -745,10 +745,12 @@ impl Timeline {
             return;
         }
         cx.stop_propagation();
-        if self.scroll_by(e.position, delta) {
+        let moved = self.scroll_by(e.position, delta);
+        if moved {
             self.remember(cx);
             cx.notify();
         }
+        self.panned(e, moved, window, cx);
     }
     /// Scrolls by `delta` at `at`: the whole panel moves as one 2D sheet, so
     /// horizontal and vertical trackpad deltas apply together across the ruler,

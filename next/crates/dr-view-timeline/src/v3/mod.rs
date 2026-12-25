@@ -157,6 +157,9 @@ pub struct Timeline {
     sheet: Option<phone::Sheet>,
     /// What a held finger has.
     held: Option<phone::Held>,
+    /// The finger that panned the sheet is up; what still comes is its
+    /// coasting.
+    coasting: bool,
 }
 
 pub fn init(cx: &mut App) {
@@ -219,6 +222,7 @@ impl Timeline {
             phone: false,
             sheet: None,
             held: None,
+            coasting: false,
         }
     }
     pub fn refresh(&mut self, host: &BottomHost, cx: &mut Context<Self>) {

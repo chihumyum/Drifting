@@ -224,11 +224,45 @@ impl Timeline {
                 self.follow_hand();
                 self.let_go(cx);
             }
-            TouchPhase::Cancelled => {
-                self.held = None;
-                self.clip_drag = None;
-                self.pin_drag_x = None;
-                cx.notify();
+            TouchPhase::Cancelled => self.put_back(cx),
+        }
+    }
+
+    /// What is held goes back where it was: the finger was taken away.
+    fn put_back(&mut self, cx: &mut Context<Self>) {
+        if self.held.take().is_some() {
+            self.clip_drag = None;
+            self.pin_drag_x = None;
+            cx.notify();
+        }
+    }
+
+    /// A step of a finger's pan came, and the sheet `moved` with it or was
+    /// at its end. What a pan let go still coasts for at an end is nothing
+    /// to see, but until it is over GPUI takes the next tap for stopping it.
+    pub(in super::super) fn panned(
+        &mut self,
+        e: &ScrollEvent,
+        moved: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !matches!(e.source, ScrollSource::Touch) {
+            return;
+        }
+        match e.touch_phase {
+            TouchPhase::Started => {
+                self.coasting = false;
+                // Another finger is on the sheet: whatever was held is not.
+                self.put_back(cx);
+            }
+            TouchPhase::Ended | TouchPhase::Cancelled => self.coasting = true,
+            TouchPhase::Moved => {
+                let still = dr_ui::touch::pan_delta(e).is_zero();
+                if self.coasting && !moved && !still {
+                    self.coasting = false;
+                    dr_ui::touch::stop_coasting(window, cx);
+                }
             }
         }
     }
