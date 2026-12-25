@@ -346,6 +346,18 @@ fn the_fore_edge_goes_through_the_chapters(cx: &mut TestAppContext) {
     swipe(cx, (x, f32::from(edge.center().y)), (-120.0, 0.0));
     assert_eq!(stand(&view, cx), Stand::Side(Side::Right));
     assert_eq!(front(&view, cx), Some(chapters[0].key()));
+    swipe(cx, (20.0, 400.0), (120.0, 0.0));
+    assert_eq!(stand(&view, cx), Stand::Paper);
+    // Under a page that covers it, it is not there.
+    cx.dispatch_action(dr_shell::actions::OpenSettings);
+    cx.run_until_parked();
+    let (y, dy) = (
+        f32::from(edge.top()) + 4.0,
+        f32::from(edge.size.height) - 8.0,
+    );
+    swipe(cx, (x, y), (0.0, dy));
+    assert_eq!(front(&view, cx), Some(chapters[0].key()));
+    assert_eq!(stand(&view, cx), Stand::Paper);
 }
 
 #[gpui::test]
@@ -458,7 +470,7 @@ fn a_searched_line_opens_its_page_on_the_paper(cx: &mut TestAppContext) {
         ws.book
             .v3()
             .unwrap()
-            .entry(&id.to_string())
+            .entry(id.as_str())
             .unwrap()
             .title
             .clone()
