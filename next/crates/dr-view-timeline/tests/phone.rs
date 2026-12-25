@@ -667,6 +667,50 @@ fn the_plus_reaches_every_lane_and_a_new_pin(cx: &mut TestAppContext) {
     );
 }
 
+/// An entry already on the timeline, picked for one more lane, keeps its
+/// place there; for a lane it is on, nothing moves and nothing is written.
+#[gpui::test]
+fn an_entry_picked_for_another_lane_keeps_its_place(cx: &mut TestAppContext) {
+    let mut phone = Phone::open(cx);
+    let pick = |phone: &mut Phone, lane: usize| {
+        let plus = phone.bounds("v3-timeline-place".into()).center();
+        phone.tap(plus);
+        let row = phone.bounds(format!("v3-place-on-{}", phone.lanes[lane]));
+        phone.tap(row.center());
+        let row = format!("v3-entry-picker-{}", phone.cards[0]);
+        for _ in 0..80 {
+            let at = phone.bounds(row.clone()).center();
+            if at.y < px(H - 40.0) {
+                phone.tap(at);
+                return;
+            }
+            phone.swipe(point(px(W / 2.0), px(H - 60.0)), (0.0, -120.0));
+        }
+        panic!("the entry is not in the list");
+    };
+    let revision = |phone: &Phone| {
+        let book = Book::load(&phone.lib, &phone.book).unwrap();
+        book.v3().unwrap().revision.clone()
+    };
+    assert_eq!(phone.stored(0), (Some(1.0), vec![0]));
+    pick(&mut phone, 1);
+    phone.wait("the hanging", |phone| phone.stored(0).1 == [0, 1]);
+    assert_eq!(phone.stored(0).0, Some(1.0));
+    phone.reload();
+    let (a, b) = (phone.card(0, 0).unwrap(), phone.card(0, 1).unwrap());
+    assert_eq!((a.left(), a.size.width), (b.left(), b.size.width));
+
+    let before = revision(&phone);
+    pick(&mut phone, 1);
+    assert!(phone.seen("v3-lane-new-entry".into()).is_none());
+    std::thread::sleep(Duration::from_millis(200));
+    phone.frame();
+    assert_eq!(revision(&phone), before);
+
+    phone.lib.undo(&Actor::User).unwrap().expect("one step");
+    assert_eq!(phone.stored(0), (Some(1.0), vec![0]));
+}
+
 /// A new lane comes after the others, and is scrolled to where they leave
 /// it no room.
 #[gpui::test]

@@ -116,6 +116,43 @@ impl Timeline {
         };
         self.place_at(entry, lane, None, at, span, book.guard(), cx);
     }
+    /// An entry picked for `lane` from the plus's list. One not on the
+    /// timeline goes after the story's last card. One already on it stays
+    /// where it is, its length too, and is hung on this lane as well; on
+    /// this lane already, nothing is written.
+    pub fn place_picked(&mut self, entry: String, lane: String, cx: &mut Context<Self>) {
+        let lanes = self.lanes();
+        let here = |lane: &model::Lane| lane.clips.iter().find(|c| c.entry == entry).cloned();
+        let on = lanes.iter().find_map(here);
+        let at = match on {
+            Some(card) => {
+                let hung = lanes.iter().any(|l| l.id == lane && here(l).is_some());
+                if hung {
+                    self.popup = None;
+                    cx.notify();
+                } else {
+                    self.place(entry, Some(lane), card.at, card.span, cx);
+                }
+                card.at
+            }
+            None => {
+                let end = self
+                    .view()
+                    .map(|v| {
+                        v.placements
+                            .iter()
+                            .map(|p| p.at + p.span.unwrap_or(model::DEFAULT_SPAN))
+                            .fold(0., f64::max)
+                    })
+                    .unwrap_or(0.);
+                self.place(entry, Some(lane), end + 1., None, cx);
+                end + 1.
+            }
+        };
+        if self.phone {
+            self.show_at(at);
+        }
+    }
     #[allow(clippy::too_many_arguments)]
     fn place_at(
         &mut self,
