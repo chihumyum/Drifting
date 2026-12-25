@@ -1454,7 +1454,7 @@ impl MediaModule {
             div().flex().flex_row().flex_wrap().gap(px(12.0))
         };
         let tile = if phone {
-            Length::Definite(relative(1.0))
+            gpui::Length::Definite(gpui::relative(1.0))
         } else {
             px(176.0).into()
         };

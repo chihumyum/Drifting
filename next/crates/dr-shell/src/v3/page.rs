@@ -1116,8 +1116,15 @@ impl EntryPage {
                     .child(label),
             )
             .children(view_tag)
-            .child(div().flex_1())
-            .children(create)
+            .map(|head| {
+                if theme.touch() {
+                    // Too much for one row on a phone.
+                    head.flex_wrap()
+                        .children(create.map(|create| div().ml_auto().child(create)))
+                } else {
+                    head.child(div().flex_1()).children(create)
+                }
+            })
             .into_any_element()
     }
 
