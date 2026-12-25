@@ -580,6 +580,33 @@ fn a_searched_line_opens_its_page_on_the_paper(cx: &mut TestAppContext) {
     assert_eq!(front(&view, cx), Some(chapter.key()));
 }
 
+/// The page over the workspace takes the pan; the paper under it stays.
+#[gpui::test]
+fn a_finger_takes_the_search_page_off_the_workspace(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    swipe(cx, (100.0, 400.0), (120.0, 0.0));
+    let search = bounds(cx, "phone-search").center();
+    tap(cx, search);
+    let at = |x: f32| point(px(x), px(400.0));
+    touch(cx, 1, TouchPhase::Started, at(100.0));
+    touch(cx, 1, TouchPhase::Moved, at(180.0));
+    touch(cx, 1, TouchPhase::Moved, at(160.0));
+    assert_eq!(bounds(cx, "search-page").left(), px(60.0));
+    assert_eq!(
+        bounds(cx, "phone-paper").left(),
+        px(W - 52.0),
+        "what is under it shows as it was"
+    );
+    std::thread::sleep(Duration::from_millis(80));
+    touch(cx, 1, TouchPhase::Ended, at(160.0));
+    assert_eq!(bounds(cx, "search-page").left(), px(0.0), "not far enough");
+    swipe(cx, (100.0, 400.0), (120.0, 0.0));
+    assert!(seen(cx, "search-page").is_none());
+    assert!(view.read_with(cx, |ws, _| ws.search.is_none()));
+    assert_eq!(stand(&view, cx), Stand::Side(Side::Left));
+}
+
 #[gpui::test]
 fn a_lifted_finger_hovers_on_nothing(cx: &mut TestAppContext) {
     let (_dir, lib, id) = seed();
