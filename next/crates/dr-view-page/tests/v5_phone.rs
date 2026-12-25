@@ -414,6 +414,28 @@ fn a_held_sentence_has_its_own_row(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_row_takes_a_tap_while_the_page_still_coasts(cx: &mut TestAppContext) {
+    let e = env();
+    let (view, cx) = open(cx, &e);
+    let at = on_char(&view, cx, at_word("看见"));
+    hold(cx, at);
+    let clear = seen(cx, "phone-keys-clear").expect("×").center();
+    let from = point(px(W / 2.0), px(520.0));
+    touch(cx, TouchPhase::Started, from);
+    for step in 1..6 {
+        touch(
+            cx,
+            TouchPhase::Moved,
+            from - point(px(0.0), px(24.0 * step as f32)),
+        );
+    }
+    touch(cx, TouchPhase::Ended, from - point(px(0.0), px(120.0)));
+    assert_ne!(selected(&view, cx), "", "a pan leaves the words held");
+    tap(cx, clear);
+    assert_eq!(selected(&view, cx), "");
+}
+
+#[gpui::test]
 fn a_press_off_the_comment_keeps_what_is_written(cx: &mut TestAppContext) {
     let e = env();
     let (view, cx) = open(cx, &e);

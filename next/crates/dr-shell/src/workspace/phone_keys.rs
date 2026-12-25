@@ -141,6 +141,8 @@ pub(super) fn row(
             .flex_row()
             .items_center()
             .child(slab_edge(p, HEIGHT / 2.0))
+            // A page still coasting under it does not take its taps.
+            .child(touch::fixed())
             .children(buttons),
     );
     Some(surface.into_any_element())
