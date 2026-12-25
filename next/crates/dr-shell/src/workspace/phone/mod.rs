@@ -27,19 +27,20 @@ use dr_ui::{
     Theme,
     anim::{self, Tween},
     glass::{self, Ground},
-    tokens::{motion, surface},
+    tokens::{Palette, Rgb, motion, surface},
     touch,
 };
 use gpui::{
-    AnyElement, App, Context, DispatchPhase, Focusable as _, InteractiveElement as _,
-    IntoElement as _, ParentElement as _, Pixels, Point, ScrollDelta, ScrollEvent, ScrollSource,
+    AnyElement, App, Context, DispatchPhase, Focusable as _, InteractiveElement as _, IntoElement,
+    ParentElement as _, Pixels, Point, ScrollDelta, ScrollEvent, ScrollSource,
     StatefulInteractiveElement as _, Styled as _, TouchPhase, Window, canvas, div,
-    prelude::FluentBuilder as _, px,
+    linear_color_stop, linear_gradient, prelude::FluentBuilder as _, px,
 };
 
 use super::fill::FillPlace;
 use super::sidebar::{self, LeftTab, RightTab, Side};
 use super::{Workspace, stage};
+use crate::nav::{Page, Target};
 use stand::Stand;
 
 /// The switch that draws the app for a phone on a computer (development).
@@ -54,6 +55,8 @@ const STAND_IN_INSETS: (f32, f32) = (47.0, 34.0);
 pub const FOOT_ROW: f32 = 52.0;
 /// The timeline's round top corners, lying over the paper's foot.
 const FOOT_RADIUS: f32 = 14.0;
+/// How far a page fades out under the system's line at the top.
+const CLOCK_FADE: f32 = 12.0;
 /// The strip at the timeline's top a finger takes it by.
 const GRAB: f32 = 22.0;
 
@@ -617,6 +620,36 @@ fn side_panel(
         .into_any_element()
 }
 
+/// What the paper in front is drawn on: an entry, a whole book and Project
+/// Home are white pages, anything else lies on the desk.
+fn paper_ground(ws: &Workspace, p: &Palette) -> Rgb {
+    let white = match ws.nav.page() {
+        Page::Home => true,
+        Page::New => false,
+        Page::Target(target) => target.is_book() || matches!(target, Target::Entry { .. }),
+    };
+    if white { p.page } else { p.desk }
+}
+
+/// The system's own line over the paper: a page scrolls away under it, not
+/// through the clock.
+fn under_the_clock(top: f32, ground: Rgb) -> Option<impl IntoElement> {
+    (top > 0.0).then(|| {
+        div()
+            .debug_selector(|| "phone-clock".into())
+            .absolute()
+            .top_0()
+            .left_0()
+            .right_0()
+            .child(div().h(px(top - CLOCK_FADE / 2.0)).bg(ground.solid()))
+            .child(div().h(px(CLOCK_FADE)).bg(linear_gradient(
+                180.0,
+                linear_color_stop(ground.solid(), 0.0),
+                linear_color_stop(ground.alpha(0.0), 1.0),
+            )))
+    })
+}
+
 /// The paper and what lies on it: pushed `x` aside, `height` tall.
 #[allow(clippy::too_many_arguments)]
 fn paper(
@@ -640,6 +673,7 @@ fn paper(
         .flatten();
     let more = quiet.then(|| cards::more_button(ws, window, cx)).flatten();
     let leave = ws.immersive.then(|| cards::leave_immersion(ws, window, cx));
+    let head = under_the_clock(ws.phone.room.top, paper_ground(ws, &p));
     let sheet = div()
         .id("phone-paper")
         .debug_selector(|| "phone-paper".into())
@@ -652,6 +686,7 @@ fn paper(
         .occlude()
         .bg(p.desk.solid())
         .child(page)
+        .children(head)
         .children(edge)
         .children(more)
         .children(leave)
