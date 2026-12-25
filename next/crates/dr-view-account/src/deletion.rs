@@ -401,9 +401,10 @@ impl Render for DeletionDialog {
 }
 
 /// Whether the cloud may hold something this device has never had: the account's books
-/// are still coming down, or sync is not running to know.
+/// are still coming down, some of it cannot be read here, or sync is not running to know.
 fn cloud_may_have_more(sync: &SyncUiStatus) -> bool {
     sync.restore.is_some()
+        || sync.set_aside > 0
         || sync.last_sync_ok_ms.is_none()
         || sync.paused
         || sync.retrying

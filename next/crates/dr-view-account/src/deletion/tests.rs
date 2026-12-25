@@ -337,6 +337,7 @@ fn it_says_what_is_not_uploaded_and_what_is_not_downloaded(cx: &mut TestAppConte
     );
     assert_eq!(says(0, &|s| s.last_sync_ok_ms = None), [false, true]);
     assert_eq!(says(1, &|s| s.paused = true), [true, true]);
+    assert_eq!(says(0, &|s| s.set_aside = 1), [false, true]);
 }
 
 /// Once the account is being deleted the dialog cannot be left, and it is deleted here
