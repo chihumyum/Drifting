@@ -80,12 +80,23 @@ pub struct AuthDialog {
     _subscriptions: Vec<Subscription>,
 }
 
+/// What the empty password field says: how long a new one must be where one is
+/// chosen (registering, resetting); signing in, only that it is the password.
+fn password_placeholder(mode: AuthMode, cx: &App) -> SharedString {
+    use keys::auth::fields as f;
+    match mode {
+        AuthMode::SignUp | AuthMode::ForgotPassword => t(cx, f::PASSWORD_SIGNUP_PLACEHOLDER),
+        _ => t(cx, f::PASSWORD),
+    }
+}
+
 impl AuthDialog {
     pub fn new(close: Close, window: &mut Window, cx: &mut Context<Self>) -> Self {
         use keys::auth::fields as f;
         let pen_name_ph = t(cx, f::PEN_NAME_PLACEHOLDER);
         let email_ph = t(cx, f::EMAIL_PLACEHOLDER);
-        let password_ph = t(cx, f::PASSWORD_SIGNUP_PLACEHOLDER);
+        let password_ph = password_placeholder(AuthMode::SignIn, cx);
+        let new_password_ph = t(cx, f::PASSWORD_SIGNUP_PLACEHOLDER);
         let code_ph = t(cx, f::CODE_PLACEHOLDER);
 
         let pen_name = cx.new(|cx| {
@@ -100,13 +111,13 @@ impl AuthDialog {
         });
         let password = cx.new(|cx| {
             TextField::new("auth-password", window, cx)
-                .placeholder(password_ph.clone())
+                .placeholder(password_ph)
                 .secure(true)
                 .tall()
         });
         let confirm_password = cx.new(|cx| {
             TextField::new("auth-confirm-password", window, cx)
-                .placeholder(password_ph)
+                .placeholder(new_password_ph)
                 .secure(true)
                 .tall()
         });
@@ -190,6 +201,9 @@ impl AuthDialog {
         if mode != AuthMode::EmailOtp && mode != AuthMode::ForgotPassword {
             self.otp_sent = false;
         }
+        let words = password_placeholder(mode, cx);
+        self.password
+            .update(cx, |field, cx| field.set_placeholder(words, cx));
         cx.notify();
     }
 
@@ -1174,6 +1188,47 @@ mod tests {
         let window = cx.add_window(|window, cx| AuthDialog::new(close, window, cx));
         let vcx = VisualTestContext::from_window(*window, cx);
         (window, vcx, closed)
+    }
+
+    /// The empty password field says how long a password must be only where
+    /// one is chosen: registering and setting a new one. On a phone too (one
+    /// dialog, one field).
+    #[gpui::test]
+    fn only_a_new_password_says_how_long_it_must_be(cx: &mut TestAppContext) {
+        let server = FakeAuthServer::start();
+        let tmp = TempDir::new().expect("tempdir");
+        start(service(&server, &tmp), cx);
+        for phone in [false, true] {
+            cx.update(|cx| touch::set_phone(phone, cx));
+            let (window, mut vcx, _) = open(cx);
+            let says = |vcx: &mut VisualTestContext| {
+                window
+                    .update(vcx, |d, _, cx| {
+                        [&d.password, &d.confirm_password]
+                            .map(|field| field.read(cx).placeholder_text().clone())
+                    })
+                    .expect("dialog")
+            };
+            let (plain, length) = vcx.update(|_, cx| {
+                use keys::auth::fields as f;
+                (t(cx, f::PASSWORD), t(cx, f::PASSWORD_SIGNUP_PLACEHOLDER))
+            });
+            assert_ne!(plain, length);
+            assert_eq!(says(&mut vcx)[0], plain, "opened to sign in");
+            for (mode, expected) in [
+                (AuthMode::SignUp, &length),
+                (AuthMode::SignIn, &plain),
+                (AuthMode::ForgotPassword, &length),
+                (AuthMode::SignIn, &plain),
+            ] {
+                window
+                    .update(&mut vcx, |d, _, cx| d.set_mode(mode, cx))
+                    .expect("dialog");
+                let [password, confirm] = says(&mut vcx);
+                assert_eq!(&password, expected, "{mode:?}, phone: {phone}");
+                assert_eq!(confirm, length, "a second time, the new one");
+            }
+        }
     }
 
     /// Runs until the dialog's request is answered.
