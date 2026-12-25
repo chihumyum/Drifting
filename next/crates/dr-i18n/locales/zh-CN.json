@@ -1039,6 +1039,7 @@
   },
   "phone": {
     "links": "链接",
+    "noteMemory": "记下一条……",
     "search": "搜索"
   },
   "plotGrid": {

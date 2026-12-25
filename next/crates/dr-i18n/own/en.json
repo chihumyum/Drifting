@@ -468,6 +468,7 @@
   },
   "phone": {
     "links": "Links",
+    "noteMemory": "Write something to remember…",
     "search": "Search"
   },
   "positionLink": {

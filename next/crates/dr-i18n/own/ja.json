@@ -460,6 +460,7 @@
   },
   "phone": {
     "links": "リンク",
+    "noteMemory": "覚えておくことを入力…",
     "search": "検索"
   },
   "positionLink": {

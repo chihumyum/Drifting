@@ -1044,6 +1044,7 @@
   },
   "phone": {
     "links": "링크",
+    "noteMemory": "기억할 내용 작성…",
     "search": "검색"
   },
   "plotGrid": {

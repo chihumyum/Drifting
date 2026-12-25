@@ -7,9 +7,7 @@ use dr_model::id::{BookId, MemoryId};
 use dr_shell::strings::{t, tf};
 use dr_ui::{
     Theme,
-    components::{
-        Button, Dialog, EmptyState, IconButton, Layer, Place, float, paper, scroll_within, scroll_y,
-    },
+    components::{Button, Dialog, EmptyState, IconButton, Layer, Place, float, paper, scroll_y},
     fonts::{Role, weight},
     input::{FieldEvent, TextArea},
     sand,
@@ -31,7 +29,7 @@ use gpui::{
 };
 use keys::project_memory as k;
 use serde_json::json;
-use std::rc::Rc;
+use std::{collections::HashMap, rc::Rc};
 
 /// A finger's target.
 const TARGET: f32 = 44.0;
@@ -57,6 +55,12 @@ struct Page {
     noting: bool,
     _input: Subscription,
 }
+/// What was typed at the foot of a phone's page and not written down when it
+/// was left: it is there when the page is opened again.
+#[derive(Default)]
+struct Unsent(HashMap<BookId, String>);
+impl gpui::Global for Unsent {}
+
 pub struct ProjectMemoryView {
     controller: AgentController,
     book: BookId,
@@ -160,9 +164,21 @@ impl ProjectMemoryView {
         view
     }
 
-    /// On a phone: a page over the window, wherever the view is drawn;
-    /// `back` takes it away.
-    pub fn page(
+    /// On a phone: a page over the window, in the workspace's dialog slot.
+    /// `back` runs once it is gone; [`Self::close`] takes it away.
+    pub fn open_page(
+        controller: AgentController,
+        book: BookId,
+        back: touch::Close,
+        window: &mut Window,
+        cx: &mut gpui::App,
+    ) -> Entity<Self> {
+        let view = cx.new(|cx| Self::page(controller, book, back, window, cx));
+        dr_shell::dialogs::show_in(window.window_handle(), cx, view.clone().into());
+        view
+    }
+
+    fn page(
         controller: AgentController,
         book: BookId,
         back: touch::Close,
@@ -175,6 +191,9 @@ impl ProjectMemoryView {
                 .framed(1.0)
                 .placeholder(t(cx, keys::phone::NOTE_MEMORY))
         });
+        if let Some(text) = cx.default_global::<Unsent>().0.remove(&view.book) {
+            note.update(cx, |note, cx| note.set_text(&text, cx));
+        }
         let input = cx.subscribe(&note, |view, _, event, cx| match event {
             FieldEvent::Submitted(_) => view.note(cx),
             FieldEvent::Changed(_) => cx.notify(),
@@ -271,6 +290,15 @@ impl ProjectMemoryView {
         self.cancel_reveal();
         self.confirm = None;
         self.subscription = None;
+        if let Some(page) = &self.page {
+            let text = page.note.read(cx).text();
+            if !text.trim().is_empty() {
+                let unsent = cx.default_global::<Unsent>();
+                unsent.0.insert(self.book.clone(), text);
+            }
+            let id = cx.entity_id();
+            cx.defer(move |cx| dr_shell::dialogs::hide(cx, id));
+        }
         cx.notify();
     }
     fn cancel_reveal(&mut self) {
@@ -445,8 +473,7 @@ impl ProjectMemoryView {
                 let noted = view
                     .page
                     .as_mut()
-                    .filter(|page| std::mem::take(&mut page.noting))
-                    .map(|page| page.note.clone());
+                    .and_then(|page| std::mem::take(&mut page.noting).then(|| page.note.clone()));
                 match (result, noted) {
                     (Ok(()), Some(note)) => note.update(cx, |note, cx| note.set_text("", cx)),
                     (Ok(()), None) => view.draft = None,
@@ -513,6 +540,69 @@ impl ProjectMemoryView {
             )
             .into_any_element(),
         )
+    }
+
+    /// The same question on a phone: a card at the window's foot.
+    fn delete_card(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let (id, guard) = self.confirm.clone()?;
+        let theme = Theme::of(window, cx);
+        let (p, s) = (theme.palette, theme.scale);
+        let view = cx.entity();
+        let close: touch::Close = Rc::new(move |_, cx| {
+            view.update(cx, |view, cx| {
+                view.confirm = None;
+                cx.notify();
+            })
+        });
+        let no = close.clone();
+        let half = || div().flex_1().min_w_0();
+        let content = div()
+            .p(px(16.0))
+            .flex()
+            .flex_col()
+            .gap(px(14.0))
+            .child(
+                div()
+                    .px(px(2.0))
+                    .font_role(Role::Ui)
+                    .type_px(s.body, s.line_body)
+                    .text_color(p.ink(1).solid())
+                    .child(text::wrapped(t(cx, k::DELETE_CONFIRM))),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap(px(8.0))
+                    .child(
+                        half().child(
+                            Button::new("project-memory-delete-cancel", t(cx, k::CANCEL))
+                                .full_width()
+                                .on_click(move |_, window, cx| no(window, cx)),
+                        ),
+                    )
+                    .child(
+                        half().child(
+                            Button::new("project-memory-delete-yes", t(cx, k::DELETE))
+                                .danger()
+                                .full_width()
+                                .on_click(cx.listener(move |view, _, _, cx| {
+                                    view.mutate(
+                                        "memory.remove",
+                                        json!({"book":view.book,"id":id}),
+                                        guard.clone(),
+                                        cx,
+                                    )
+                                })),
+                        ),
+                    ),
+            );
+        Some(touch::sheet(
+            "project-memory-delete",
+            content,
+            close,
+            window,
+            cx,
+        ))
     }
 
     /// An entry on a phone: a slip with its words, and what can be done to
@@ -602,23 +692,19 @@ impl ProjectMemoryView {
         };
         let (p, s) = (theme.palette, theme.scale);
         let (back, note) = (page.back.clone(), page.note.clone());
-        // The foot row is under this page, so its cards lie at the window's
-        // own foot.
-        let (head, edge) = (touch::head(cx), touch::edge(cx));
-        touch::set_room(head, edge, edge, cx);
-        let error = |selector: &'static str| {
-            self.error.as_ref().map(|error| {
-                div()
-                    .debug_selector(move || selector.into())
-                    .font_role(Role::Ui)
-                    .type_px(s.caption, s.line_caption)
-                    .text_color(p.danger.solid())
-                    .child(text::wrapped(format!(
-                        "{}: {error}",
-                        t(cx, keys::common::SAVE_FAILED)
-                    )))
-            })
-        };
+        let edge = touch::edge(cx);
+        // Under the words it was about.
+        let mut refused = self.error.as_ref().map(|error| {
+            div()
+                .debug_selector(|| "project-memory-error".into())
+                .font_role(Role::Ui)
+                .type_px(s.caption, s.line_caption)
+                .text_color(p.danger.solid())
+                .child(text::wrapped(format!(
+                    "{}: {error}",
+                    t(cx, keys::common::SAVE_FAILED)
+                )))
+        });
         let editing = self.draft.is_some();
         let list = scroll_y("project-memory-list")
             .flex_1()
@@ -646,7 +732,7 @@ impl ProjectMemoryView {
             .flex()
             .flex_col()
             .gap(px(8.0))
-            .children((!editing).then(|| error("project-memory-error")).flatten())
+            .children(refused.take_if(|_| !editing))
             .child(
                 div()
                     .flex()
@@ -655,7 +741,8 @@ impl ProjectMemoryView {
                     .gap(px(8.0))
                     .child(
                         // A long one scrolls in the field.
-                        scroll_within("project-memory-note-scroll", px(160.0), cx)
+                        scroll_y("project-memory-note-scroll")
+                            .max_h(px(160.0))
                             .flex_1()
                             .min_w_0()
                             .child(
@@ -699,7 +786,7 @@ impl ProjectMemoryView {
                         .debug_selector(|| "project-memory-editor".into())
                         .child(self.editor.clone()),
                 )
-                .children(error("project-memory-edit-error"))
+                .children(refused)
                 .child(
                     div()
                         .flex()
@@ -738,7 +825,9 @@ impl ProjectMemoryView {
             },
         )
         .render(body, window, cx);
+        // Over the Agent's card it was opened from, which floats.
         let viewport = window.viewport_size();
+        let delete = self.delete_card(window, cx);
         float(
             Place::Window,
             Layer::Popover,
@@ -748,7 +837,7 @@ impl ProjectMemoryView {
                 .h(viewport.height)
                 .child(page)
                 .children(card)
-                .children(self.confirm_delete(cx)),
+                .children(delete),
         )
         .into_any_element()
     }

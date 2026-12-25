@@ -43,6 +43,16 @@
 - 新建项目、导出、导入、历史、反馈还是桌面那几张卡，留出状态栏、Home 条和键盘，装不下就整张滚。
 - 第一次打开不问 Markdown 文件夹放哪。
 
+### 作品主页和它打开的页
+
+- 作品主页是一张白稿纸，一栏往下：书名、梗概、三个数（总字数、今天、连续天数）、继续写、Agent 的卡、全书、作品设定、「项目模板」一行。书名和梗概在这里只读，打开主页不出键盘；改名去全部项目。脚下一行压在这张纸上，底色跟着是稿纸的白。
+- 全书两个一排：在左栏有 Tab 的，点一下左栏打开在那个 Tab；没有的打开条目自己的页。
+- 作品设定：「添加字段」出一张卡填两格；点一行出它的卡，里面能删。
+- Agent 的卡：字是给人看的，下面两颗按钮「忽略」「交给 Agent」，做的就是桌面上角上那个 × 和点整张卡。
+- 「项目模板」是一页：来源、成书、每日目标、全书目标、主动建议；结构、写给 Agent；另存为项目模板。两个目标在脚下的卡里填，点「取消」才不存；「写给 Agent」和「另存为项目模板」盖在它上面，返回还是它。结构打开的是桌面打开的那个。后两行和桌面一样，要自定义模板开着才有。
+- 项目记忆是一页，从 Agent 的圆环卡里打开：一条一张纸片，下面「编辑」「删除」；脚下的输入框记一条新的。编辑在脚下的卡里，改过字以后点旁边不会收走。
+- 桌面上铺满的画布旁边那张条目卡（`dr-view-peek`），手机上是条目自己的卡，从脚下升起，不在旁边开一页。竖着的手机放不下关系图，横过来才有。
+
 ## 尺寸
 
 `dr_ui::touch` 是手机版的尺寸和公共件，`theme.density == Density::Touch` 时生效：控件 40–48，列表一行至少 44，字 16 / 15 / 13，正文 18 / 33。页面要读：
@@ -62,7 +72,9 @@
 
 时间线在 `next/crates/dr-view-timeline/src/v3/phone/`：`sheet.rs`（横竖换算）、`hand.rs`（滚、按住、挪）、`menus.rs`（几张卡）、`mod.rs`（画）。数据、落点和写入都是桌面那一套。
 
-触摸测试在 `next/crates/dr-shell/tests/phone.rs` 和 `next/crates/dr-view-timeline/tests/phone.rs`：真的触摸事件走 GPUI 的识别器。
+作品主页在 `next/crates/dr-view-home/src/phone.rs`，它打开的页在 `phone_pages.rs`；项目记忆那一页在 `next/crates/dr-view-agent/src/project_memory.rs`。
+
+触摸测试在 `next/crates/dr-shell/tests/phone.rs`、`next/crates/dr-view-home/tests/phone.rs` 和 `next/crates/dr-view-timeline/tests/phone.rs`：真的触摸事件走 GPUI 的识别器。
 
 ## 在 Mac 上看
 

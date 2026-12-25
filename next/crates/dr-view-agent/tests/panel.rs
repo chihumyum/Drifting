@@ -2116,7 +2116,7 @@ fn on_a_phone_the_rings_card_has_what_stands_beside_the_conversation(cx: &mut Te
             "context",
             "references",
             "side",
-            "project",
+            // 「项目记忆」 is a page over the window (`home_cards.rs`).
             "working",
             "history",
         ] {

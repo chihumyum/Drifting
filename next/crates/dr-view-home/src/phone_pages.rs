@@ -486,10 +486,6 @@ impl Render for HomePages {
         let Some(home) = self.home.upgrade() else {
             return div().into_any_element();
         };
-        // The foot row is under these pages, so a card on one lies at the
-        // window's own foot.
-        let (head, edge) = (touch::head(cx), touch::edge(cx));
-        touch::set_room(head, edge, edge, cx);
         let theme = Theme::of(window, cx);
         let over = match &self.over {
             None => None,

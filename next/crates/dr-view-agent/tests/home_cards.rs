@@ -33,7 +33,7 @@ use dr_shell::{
     Services, Settings, SettingsFile, ShellInfo, Workspace,
     nav::{Open, Target},
     settings::registry,
-    workspace::RightTab,
+    workspace::{RightTab, Side, phone::stand::Stand},
 };
 use dr_testkit::seed::{self, Preset};
 use dr_view_agent::{
@@ -1355,5 +1355,266 @@ fn a_card_whose_conversation_is_gone_opens_agent_with_nothing_chosen(cx: &mut Te
         "Home stays"
     );
     assert!(driver.requests().is_empty());
+    close(&w, cx, &f);
+}
+
+// ----- on a phone (docs/rust-rewrite/phone.md) ----------------------------
+
+const PHONE: (f32, f32) = (393.0, 852.0);
+
+fn open_on_a_phone<'a>(
+    cx: &'a mut TestAppContext,
+    f: &Fixture,
+    driver: Arc<dyn Driver>,
+) -> (Opened, &'a mut VisualTestContext) {
+    cx.update(|cx| {
+        dr_ui::touch::set_phone(true, cx);
+        dr_ui::theme::set_reduce_motion(Some(true), cx);
+    });
+    let (w, cx) = open(cx, f, driver, true, true);
+    cx.simulate_resize(size(px(PHONE.0), px(PHONE.1)));
+    (w, cx)
+}
+
+fn finger(cx: &mut VisualTestContext, phase: gpui::TouchPhase, at: gpui::Point<gpui::Pixels>) {
+    let touch = gpui::TouchEvent {
+        id: gpui::TouchId(1),
+        phase,
+        position: at,
+        ..Default::default()
+    };
+    cx.update(|window, cx| window.dispatch_event(gpui::PlatformInput::Touch(touch), cx));
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+}
+
+/// A finger on `selector`, once it is there and under nothing.
+fn tap(cx: &mut VisualTestContext, selector: &'static str) {
+    wait(cx, selector, |cx| cx.debug_bounds(selector).is_some());
+    let at = cx.debug_bounds(selector).unwrap().center();
+    finger(cx, gpui::TouchPhase::Started, at);
+    finger(cx, gpui::TouchPhase::Ended, at);
+}
+
+fn leak(text: String) -> &'static str {
+    Box::leak(text.into_boxed_str())
+}
+
+fn fits(cx: &mut VisualTestContext, selector: &'static str) {
+    let at = cx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} is not drawn"));
+    assert!(
+        at.left() >= px(0.0) && at.right() <= px(PHONE.0),
+        "{selector}: {at:?}"
+    );
+}
+
+/// A card is read, and 忽略 and 交给 Agent under it do what the corner and
+/// the card do on a desktop; the words themselves are no button.
+#[gpui::test]
+fn on_a_phone_a_card_has_its_two_buttons_under_it(cx: &mut TestAppContext) {
+    let f = Fixture::new();
+    f.recent_cards(&[
+        "第一张合成卡，名字长到一行放不下，要折到第二行去才看得完",
+        "第二张合成卡",
+    ]);
+    let driver = Arc::new(ScriptedDriver::new(vec![reply("好。")]));
+    let (w, cx) = open_on_a_phone(cx, &f, driver.clone());
+    wait(cx, "two cards", |cx| {
+        w.settled(cx) && cx.debug_bounds("home-agent-card-1").is_some()
+    });
+    for part in [
+        "home-agent-card-0",
+        "home-agent-card-dismiss-0",
+        "home-agent-card-start-0",
+    ] {
+        fits(cx, part);
+    }
+    for button in ["home-agent-card-dismiss-0", "home-agent-card-start-0"] {
+        assert!(
+            cx.debug_bounds(button).unwrap().size.height >= px(40.0),
+            "{button}"
+        );
+    }
+    let first = cx.debug_bounds("home-agent-card-0").unwrap();
+    let words = point(first.left() + px(40.0), first.top() + px(24.0));
+    finger(cx, gpui::TouchPhase::Started, words);
+    finger(cx, gpui::TouchPhase::Ended, words);
+    assert!(w.statuses(cx).iter().all(|s| matches!(s, CardStatus::Open)));
+
+    let gone = f.stored().cards[1].card.id.clone();
+    let foot = cx.update(|_, cx| dr_ui::touch::foot(cx));
+    if cx
+        .debug_bounds("home-agent-card-dismiss-1")
+        .unwrap()
+        .bottom()
+        > px(PHONE.1 - foot)
+    {
+        let from = point(px(200.0), px(600.0));
+        finger(cx, gpui::TouchPhase::Started, from);
+        for by in 1..=20 {
+            finger(
+                cx,
+                gpui::TouchPhase::Moved,
+                point(px(200.0), px(600.0 - 15.0 * by as f32)),
+            );
+        }
+        finger(cx, gpui::TouchPhase::Ended, point(px(200.0), px(300.0)));
+        cx.update(dr_ui::touch::stop_coasting);
+    }
+    tap(cx, "home-agent-card-dismiss-1");
+    wait(cx, "忽略: gone from the store", |_| {
+        f.stored().cards.iter().all(|c| c.card.id != gone)
+    });
+    assert!(driver.requests().is_empty(), "忽略 starts nothing");
+    tap(cx, "home-agent-card-start-0");
+    wait(cx, "交给 Agent: its conversation", |cx| {
+        w.companion(cx).is_some() && w.agent_idle(cx)
+    });
+    assert_eq!(driver.requests().len(), 1);
+    close(&w, cx, &f);
+}
+
+/// 项目记忆 is a page over the window: entries to read, 编辑 in a card,
+/// 删除 asked about, and a new one written at the foot. Going back leaves
+/// the ring's card it was opened from.
+#[gpui::test]
+fn on_a_phone_project_memory_is_a_page_of_its_own(cx: &mut TestAppContext) {
+    let f = Fixture::new();
+    let bodies = |f: &Fixture| -> Vec<String> {
+        let list = out(&f.lib, "memory.list", json!({ "book": f.book.as_str() }));
+        let list = list
+            .as_array()
+            .cloned()
+            .unwrap_or_else(|| list["entries"].as_array().cloned().expect("a list"));
+        list.iter()
+            .map(|e| e["body"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let before = bodies(&f);
+    out(
+        &f.lib,
+        "memory.add",
+        json!({ "book": f.book.as_str(), "body": "主角左手有旧伤，写字用右手。".repeat(6) }),
+    );
+    let driver = Arc::new(ScriptedDriver::new(vec![]));
+    let (w, cx) = open_on_a_phone(cx, &f, driver);
+    cx.update(|window, cx| {
+        w.ws.update(cx, |ws, cx| {
+            ws.right.panes.reveal(RightTab::Companion);
+            ws.stand_at(Stand::Side(Side::Right), window, cx);
+        })
+    });
+    tap(cx, "agent-context-ring");
+    tap(cx, "agent-card-project");
+    wait(cx, "the page and its entries", |cx| {
+        cx.debug_bounds("project-memory-page")
+            .is_some_and(|p| p.left() == px(0.0) && p.size.width == px(PHONE.0))
+            && w.ws.read_with(cx, |ws, _| ws.dialog.is_some())
+    });
+    let id = {
+        let list = out(&f.lib, "memory.list", json!({ "book": f.book.as_str() }));
+        let list = list
+            .as_array()
+            .or_else(|| list["entries"].as_array())
+            .unwrap()
+            .clone();
+        list.last().unwrap()["id"].as_str().unwrap().to_owned()
+    };
+    let row = leak(format!("project-memory-{id}"));
+    wait(cx, "its entry", |cx| cx.debug_bounds(row).is_some());
+    let (edit, remove) = (
+        leak(format!("memory-edit-{id}")),
+        leak(format!("memory-delete-{id}")),
+    );
+    for part in [
+        row,
+        edit,
+        remove,
+        "project-memory-note",
+        "project-memory-add",
+    ] {
+        fits(cx, part);
+    }
+    let head = cx.update(|_, cx| dr_ui::touch::head(cx));
+    assert!(cx.debug_bounds(row).unwrap().top() >= px(head));
+    for finger_high in [edit, remove, "project-memory-note", "project-memory-add"] {
+        assert!(
+            cx.debug_bounds(finger_high).unwrap().size.height >= px(40.0),
+            "{finger_high}"
+        );
+    }
+    let edge = cx.update(|_, cx| dr_ui::touch::edge(cx));
+    assert!(cx.debug_bounds("project-memory-add").unwrap().bottom() <= px(PHONE.1 - edge));
+
+    // A new one, written at the foot; the field is empty again after it.
+    tap(cx, "project-memory-note");
+    cx.simulate_input("灯塔停了十年。");
+    tap(cx, "project-memory-add");
+    wait(cx, "written", |_| {
+        bodies(&f).last().map(String::as_str) == Some("灯塔停了十年。")
+    });
+    assert_eq!(bodies(&f).len(), before.len() + 2);
+
+    // 编辑 is a card: a tap off it keeps words written over.
+    tap(cx, edit);
+    wait(cx, "the card", |cx| {
+        cx.debug_bounds("project-memory-card-card").is_some()
+    });
+    fits(cx, "project-memory-card-card");
+    tap(cx, "project-memory-editor");
+    cx.simulate_input("改过：");
+    let off = point(px(200.0), px(70.0));
+    finger(cx, gpui::TouchPhase::Started, off);
+    finger(cx, gpui::TouchPhase::Ended, off);
+    assert!(cx.debug_bounds("project-memory-card-card").is_some());
+    tap(cx, "project-memory-save");
+    wait(cx, "written over", |cx| {
+        bodies(&f).iter().any(|b| b.contains("改过："))
+            && cx.debug_bounds("project-memory-card-card").is_none()
+    });
+
+    // 删除 asks in a card at the foot, and a tap off it is a no.
+    tap(cx, remove);
+    wait(cx, "the question", |cx| {
+        cx.debug_bounds("project-memory-delete-card").is_some()
+    });
+    fits(cx, "project-memory-delete-card");
+    finger(cx, gpui::TouchPhase::Started, off);
+    finger(cx, gpui::TouchPhase::Ended, off);
+    wait(cx, "no", |cx| {
+        cx.debug_bounds("project-memory-delete-card").is_none()
+    });
+    assert!(cx.debug_bounds(row).is_some());
+    tap(cx, remove);
+    tap(cx, "project-memory-delete-yes");
+    wait(cx, "removed", |cx| {
+        !bodies(&f).iter().any(|b| b.contains("改过：")) && cx.debug_bounds(row).is_none()
+    });
+
+    // Words not written down are still there the next time.
+    tap(cx, "project-memory-note");
+    cx.simulate_input("写到一半");
+    tap(cx, "project-memory-page-back");
+    wait(cx, "back at the ring's card", |cx| {
+        cx.debug_bounds("project-memory-page").is_none()
+            && w.ws.read_with(cx, |ws, _| ws.dialog.is_none())
+    });
+    let count = bodies(&f).len();
+    tap(cx, "agent-card-project");
+    wait(cx, "the page again", |cx| {
+        cx.debug_bounds("project-memory-add").is_some()
+    });
+    wait(cx, "its entries", |cx| {
+        tap(cx, "project-memory-add");
+        bodies(&f).len() > count
+    });
+    assert_eq!(bodies(&f).last().map(String::as_str), Some("写到一半"));
+    tap(cx, "project-memory-page-back");
+    wait(cx, "back again", |cx| {
+        cx.debug_bounds("project-memory-page").is_none()
+    });
+    assert!(cx.debug_bounds("agent-card-project").is_some());
     close(&w, cx, &f);
 }
