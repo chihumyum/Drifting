@@ -37,7 +37,10 @@
 
 ## 读与写
 
-- 滑动只滚页面，不落光标、不选字。点一个名字出它的卡（描述，打开 / 批注 / 交给 Agent）；点别处落光标，开始写。写着的时候名字就是普通的字，按住它才出卡。
+- 滑动只滚页面，不落光标、不选字。点一个名字就打开它，和桌面点一下一样，读着、写着都是（作者 12-26 在真机上提的；原来是读着时点出卡、写着时点了没反应）；打开的那一页和留下的这一页都只是读，不出键盘、不留光标。按住一个名字出它的卡（描述，打开 / 批注 / 交给 Agent）。点别处落光标，开始写。
+- 点了打不开的（条目在最近删除里）就是点在字上。网页链接点了打开网页。选着一句话时先放下那一句；正文上开着卡或名单时，点不到底下的名字。
+- 键盘不在了就只是读：点「收起键盘」、手指从键盘上缘往下带、系统自己收，都一样，正文不再有光标，脚下一行回来。键盘换到升起的卡里去不算；切到别的应用、在系统的选择页里挑文件时光标等着，回来键盘还在就接着写。接着实体键盘、屏幕上没出过键盘的不受影响。搜索框、批注、Agent 的输入框和别的填空也都这样，写了的字留着。
+- ⋯ 里的「链接」关掉，名字和旁边的字一模一样，没有颜色和线，点了、按住了也只当是字；打开就都回来。桌面同一个开关，规矩在 [kernel-v5.md](kernel-v5.md) 第 16 节。
 - 正文有光标时，键盘上沿有一行：格式、撤销、批注、交给 Agent，右边是沉浸写作和收起键盘。「格式」把这一行换成格式，再点左头的箭头换回来。桌面的浮条手机上不出。
 - 按住一句话选中整句，两头有柄可以拖；这一行变成拷贝、批注、交给 Agent，右边是格式和 ×。这时不出键盘。
 - 批注从脚下升起，上面写着批的是哪一句（或哪个条目）。写了字以后点卡外面只收键盘，不丢字；× 才丢。「交给 Agent」把那一句和写的字一起放进 Agent 的输入框，不发出去，也不留批注。
@@ -125,7 +128,7 @@
 
 ## 代码
 
-外壳在 `next/crates/dr-shell/src/workspace/phone/`：`mod.rs`（状态、手势、怎么摆）、`stand.rs`（规则）、`foot.rs`（脚下一行、时间线）、`cards.rs`（⋯、大纲、药丸的卡）、`fore_edge.rs`（书口）。键盘上沿那一行在 `workspace/phone_keys.rs`；按住选句、拖柄在 `gpui-prose` 的 `input/touch.rs`；名字的卡在 `dr-editor` 的 `assist/phone.rs`。面板和页面仍在各自的 crate 里，手机上的不同写在原处的分支里。
+外壳在 `next/crates/dr-shell/src/workspace/phone/`：`mod.rs`（状态、手势、怎么摆）、`stand.rs`（规则）、`foot.rs`（脚下一行、时间线）、`cards.rs`（⋯、大纲、药丸的卡）、`fore_edge.rs`（书口）。键盘上沿那一行、键盘没了以后放下光标在 `workspace/phone_keys.rs`；按住选句、拖柄在 `gpui-prose` 的 `input/touch.rs`；点名字和名字的卡在 `dr-editor` 的 `assist/phone.rs`。面板和页面仍在各自的 crate 里，手机上的不同写在原处的分支里。
 
 盖在工作区上的几页归 `dr-shell/src/workspace/over.rs` 管：哪几页开着、谁在谁上面、谁没了就关掉谁。结构和层级在 `v3/template_structure/phone.rs`，模板在 `dr-view-templates/src/view/phone.rs`，工作台在 `dr-view-module-bench/src/phone.rs`（用 `pages::add_phone_page` 登记）。设置那种一张张卡、一行行的页，行、开关、从脚下出来的几选一都用 `v3/touch_form.rs`。
 
@@ -137,7 +140,7 @@
 - 历史快照在 `dr-view-history/src/`：`strip.rs`（刻度怎么摆、手指在哪一格）、`phone.rs`（读旧版、画）。旧版在后台读，手指附近留着几版；列出、保存、恢复和桌面的对话框是同一份代码。
 - 图片和 PDF 的全屏在 `dr-view-material/src/full.rs`；第一次打开书的那一下在 `workspace/phone/nudge.rs`。
 
-触摸测试是真的触摸事件走 GPUI 的识别器。外壳的在 `dr-shell/tests/phone.rs`，结构在 `dr-shell/tests/phone_structure.rs`，模板在 `dr-view-templates/tests/phone.rs`，一整页和滑块在 `dr-ui/tests/page.rs`、`dr-ui/tests/touch_range.rs`，图片和 PDF 的全屏在 `dr-view-material/tests/full.rs`，读与写在 `dr-view-page/tests/v5_phone.rs`，左栏在 `dr-view-elements/tests/phone_left.rs`，岛屿在 `dr-view-element-overview/tests/phone_isles.rs`，历史快照在 `dr-view-history/src/phone_tests.rs`，时间线、审阅、作品主页、全部项目在各自 crate 的 `tests/phone.rs`；`dr-view-agent`、`dr-view-relations`、`dr-view-material`、`dr-view-stats` 的是各自测试里 `on_a_phone_` 开头的几条。
+触摸测试是真的触摸事件走 GPUI 的识别器。外壳的在 `dr-shell/tests/phone.rs`，结构在 `dr-shell/tests/phone_structure.rs`，模板在 `dr-view-templates/tests/phone.rs`，一整页和滑块在 `dr-ui/tests/page.rs`、`dr-ui/tests/touch_range.rs`，图片和 PDF 的全屏在 `dr-view-material/tests/full.rs`，读与写在 `dr-view-page/tests/v5_phone.rs`（电脑上没有键盘，用 `phone::StandInKeyboard` 当作它的高度），左栏在 `dr-view-elements/tests/phone_left.rs`，岛屿在 `dr-view-element-overview/tests/phone_isles.rs`，历史快照在 `dr-view-history/src/phone_tests.rs`，时间线、审阅、作品主页、全部项目在各自 crate 的 `tests/phone.rs`；`dr-view-agent`、`dr-view-relations`、`dr-view-material`、`dr-view-stats` 的是各自测试里 `on_a_phone_` 开头的几条。
 
 ## 在 Mac 上看
 

@@ -381,6 +381,9 @@ impl DriftingExtension {
 
 impl ProseExtension for DriftingExtension {
     fn style_run(&self, marks: &Marks, run: &mut RunStyle, style: &ProseStyle) {
+        if self.appearance.borrow().hidden {
+            return;
+        }
         let mut linked: Option<(bool, Option<gpui::Hsla>)> = None;
         for (key, value) in marks.iter() {
             if let Some(id) = inline::entity_target(key) {

@@ -105,6 +105,20 @@ pub fn line_runs(
 }
 
 impl ProseEditor {
+    /// The runs paragraph `line` of `chapter` is drawn with now (faces,
+    /// colours, underlines); none when there is no such paragraph.
+    pub fn text_runs(&self, chapter: usize, line: usize) -> Vec<TextRun> {
+        let Some(text) = self
+            .book
+            .chapters
+            .get(chapter)
+            .and_then(|c| c.doc.lines().get(line))
+        else {
+            return Vec::new();
+        };
+        self.paragraph_runs(text, &self.block_look(chapter, line))
+    }
+
     /// A paragraph's text runs: its marks, and a code line's monospace
     /// face (bold and italic kept).
     pub(crate) fn paragraph_runs(&self, line: &Line, look: &BlockLook) -> Vec<TextRun> {

@@ -7,6 +7,8 @@
 //! they do is the editor's own ([`dr_editor::assist::phone`]); the desktop's
 //! floating bar has the same.
 
+use std::time::Duration;
+
 use dr_editor::assist::{Assist, phone::Keys};
 use dr_i18n::keys;
 use dr_ui::{
@@ -20,8 +22,8 @@ use dr_ui::{
 };
 use gpui::{
     AnyElement, App, Context, Entity, InteractiveElement as _, IntoElement as _, MouseButton,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
-    prelude::FluentBuilder as _, px,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Task, Window,
+    div, prelude::FluentBuilder as _, px,
 };
 
 use super::Workspace;
@@ -94,6 +96,56 @@ impl Workspace {
 fn put_keyboard_away(window: &mut Window, cx: &mut App) {
     window.blur(cx);
     window.dismiss_virtual_keyboard();
+}
+
+/// How long the keyboard may be gone while it passes from one text to the
+/// next: a card's field takes the focus a frame after the text let it go.
+const PASSING: Duration = Duration::from_millis(150);
+/// How long it may take to come back with the app, or from under one of the
+/// system's sheets.
+const RETURNING: Duration = Duration::from_millis(400);
+
+/// The keyboard went, and nobody asked the text to let go: GPUI puts it away
+/// under a finger that comes down over it, and so may the system. The page's
+/// text or the field that had it would keep the focus and its caret blink.
+/// Gone for good, it is only read again.
+///
+/// While the author is elsewhere (another app, the system's sheet choosing
+/// a file) the caret waits: the keyboard comes back with them.
+pub(super) fn keyboard_gone(window: &Window, cx: &mut Context<Workspace>) -> Task<()> {
+    cx.spawn_in(window, async move |ws, cx| {
+        let mut wait = PASSING;
+        let mut were_elsewhere = false;
+        loop {
+            cx.background_executor().timer(wait).await;
+            let done = ws.update_in(cx, |ws, window, cx| {
+                let elsewhere = !window.is_window_active() || dr_ui::files::sheet_up(cx);
+                if ws.keyboard_up() {
+                    return true;
+                }
+                // Just back: the keyboard is still on its way.
+                if elsewhere || std::mem::take(&mut were_elsewhere) {
+                    were_elsewhere = elsewhere;
+                    return false;
+                }
+                if typed_into(window, cx) {
+                    put_keyboard_away(window, cx);
+                }
+                true
+            });
+            if done.unwrap_or(true) {
+                return;
+            }
+            wait = RETURNING;
+        }
+    })
+}
+
+/// Whether what has the focus takes text: the prose, or a field. (A menu's
+/// or a page's own focus stays.)
+fn typed_into(window: &Window, cx: &App) -> bool {
+    window.is_action_available(&gpui_prose::input::actions::Backspace, cx)
+        || window.is_action_available(&dr_ui::input::field::Backspace, cx)
 }
 
 /// How far over the window's foot the row reaches.

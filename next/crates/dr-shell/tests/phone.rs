@@ -12,13 +12,16 @@ use dr_shell::{
     pages::{self, BottomPanel},
     settings::registry,
     v3::{self, Rendered},
-    workspace::{RightTab, Side, phone::stand::Stand},
+    workspace::{
+        RightTab, Side,
+        phone::{StandInKeyboard, stand::Stand},
+    },
 };
 use dr_workspace::Workspace;
 use gpui::{
-    App, AppContext as _, Bounds, Context, Entity, IntoElement, Pixels, PlatformInput, Point,
-    Render, TestAppContext, TouchEvent, TouchId, TouchPhase, VisualTestContext, Window, div, point,
-    px, size,
+    App, AppContext as _, Bounds, Context, Entity, Focusable, IntoElement, Pixels, PlatformInput,
+    Point, Render, TestAppContext, TouchEvent, TouchId, TouchPhase, VisualTestContext, Window, div,
+    point, px, size,
 };
 use serde_json::json;
 
@@ -925,6 +928,39 @@ fn a_finger_takes_the_search_page_off_the_workspace(cx: &mut TestAppContext) {
     assert!(seen(cx, "search-page").is_none());
     assert!(view.read_with(cx, |ws, _| ws.search.is_none()));
     assert_eq!(stand(&view, cx), Stand::Side(Side::Left));
+}
+
+/// The search's own field: once its keyboard is gone nothing blinks in it,
+/// and the page stays with what was typed.
+#[gpui::test]
+fn the_search_field_lets_go_with_the_keyboard(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    swipe(cx, (100.0, 400.0), (120.0, 0.0));
+    let search = bounds(cx, "phone-search").center();
+    tap(cx, search);
+    let keyboard = |cx: &mut VisualTestContext, height: f32| {
+        cx.update(|window, cx| {
+            cx.set_global(StandInKeyboard(height));
+            window.refresh();
+        });
+        pump(cx);
+        cx.executor().advance_clock(Duration::from_secs(1));
+        pump(cx);
+    };
+    let panel = view.read_with(cx, |ws, _| ws.search.clone().unwrap());
+    let typing = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| panel.focus_handle(cx).is_focused(window))
+    };
+    keyboard(cx, 336.0);
+    assert!(typing(cx));
+    cx.simulate_input("灯");
+    keyboard(cx, 0.0);
+    assert!(!typing(cx));
+    assert!(seen(cx, "search-page").is_some());
+    // A tap on it at the window's foot goes on.
+    tap(cx, point(px(150.0), px(H - 34.0 - 26.0)));
+    assert!(typing(cx));
 }
 
 #[gpui::test]

@@ -318,6 +318,82 @@ fn the_slash_menu_of_a_note_has_its_own_entries(cx: &mut TestAppContext) {
     );
 }
 
+/// A linked name in a table's cell follows the page's 「链接」 switch as the
+/// body's do: off, it is text to the eye and to a click.
+#[gpui::test]
+fn a_name_in_a_cell_is_text_while_links_are_off(cx: &mut TestAppContext) {
+    let e = env();
+    let person = out(
+        &e.ws,
+        "entry.create",
+        json!({"book": e.book, "template": "tpl-note", "title": "乙"}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let doc = note(&e, "");
+    let mut o = open(cx, &e, &doc);
+    o.filled_table();
+    let opened = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let received = opened.clone();
+    o.cx.update(|_, cx| {
+        dr_editor::links::set_v3_opener(cx, move |_, _, link, _| {
+            received.borrow_mut().push(link.target)
+        })
+    });
+    let table = o.table();
+    let cell = table.read_with(o.cx, |t, _| t.cell_editor(0, 1).unwrap().clone());
+    cell.update(o.cx, |c, cx| {
+        c.book_mut().chapters[0].doc.mark(
+            0..1,
+            &format!("entity:{person}"),
+            dr_editor::convert::entity_value(&dr_model::prose::EntityLink {
+                target: person.clone(),
+                kind: dr_model::kind::EntityKind::Entry,
+                block: None,
+                end_block: None,
+                manual: true,
+            }),
+            gpui_prose::text::ORIGIN_USER,
+        );
+        c.refresh_chapter(0, cx);
+    });
+    draw(o.cx);
+    let colour = |o: &mut Open| cell.read_with(o.cx, |c, _| c.text_runs(0, 0)[0].color);
+    let text = cell.read_with(o.cx, |c, _| c.style().text);
+    let show = |o: &mut Open, on: bool| {
+        o.view.update(o.cx, |v, cx| {
+            v.set_settings(
+                EditorSettings {
+                    entity_link_interactive: on,
+                    ..EditorSettings::default()
+                },
+                cx,
+            )
+        });
+        draw(o.cx);
+    };
+    let click = |o: &mut Open| {
+        o.cx.executor()
+            .advance_clock(std::time::Duration::from_secs(1));
+        let at = o.cell_point(0, 1);
+        o.cx.simulate_click(at, Modifiers::default());
+        // On the word itself, not after it.
+        cell.update_in(o.cx, |c, window, cx| c.select(0, 0..0, window, cx));
+        o.cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::default());
+        draw(o.cx);
+    };
+    assert_ne!(colour(&mut o), text);
+    show(&mut o, false);
+    assert_eq!(colour(&mut o), text);
+    click(&mut o);
+    assert!(opened.borrow().is_empty());
+    show(&mut o, true);
+    assert_ne!(colour(&mut o), text);
+    click(&mut o);
+    assert!(opened.borrow().contains(&person));
+}
+
 #[gpui::test]
 fn a_table_from_the_slash_menu_and_tab_through_its_cells(cx: &mut TestAppContext) {
     let e = env();

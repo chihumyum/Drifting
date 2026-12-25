@@ -8,8 +8,8 @@
 //! | --- | --- | --- |
 //! | `comments` | each open comment's and TODO's dry swash, with a tick | the book document's comments, anchors resolved on each prose document's holder thread |
 //! | `agent` | the Agent's words in green (new) or purple (rewritten), another editor's in blue; the pointer's touch lets them go | [`ledger::AgentMarks`] (settlement records) |
-//! | `links` | entity links' dry underline (gone targets in grey; none for a link that reads as text: an automatic one whose entry's 「自动链接」 is off, or any while the author's setting is off, `kernel-v5.md` §16) | the entity marks on the text, through [`DriftingExtension::show`] |
-//! | `suggestions` | names [`dr_text`]'s matcher finds that are not linked yet: grains only, none while the author's setting is off | `book_link_names` of the book (the entries whose switch is on) |
+//! | `links` | entity links' dry underline (gone targets in grey; none for a link that reads as text: an automatic one whose entry's 「自动链接」 is off, or any while the author's setting is off, `kernel-v5.md` §16; none at all while the page's 「链接」 switch is off) | the entity marks on the text, through [`DriftingExtension::show`] |
+//! | `suggestions` | names [`dr_text`]'s matcher finds that are not linked yet: grains only, none while the author's setting or the 「链接」 switch is off | `book_link_names` of the book (the entries whose switch is on) |
 //! | `todo-marks` | the `TODO` / `待办` keyword in the TODO colour | the TODO markers |
 //! | find | F4c's matches, the current one stronger | gpui-prose reads them itself ([`DecorLooks::find_wash`]) |
 //!
@@ -1035,18 +1035,35 @@ impl Layers {
 
     // ----- links, suggestions, TODO keywords ---------------------------------------------
 
-    /// The author's setting `editor.auto_entity_links` changed: every
-    /// automatic link and the grains are drawn again under it at once
-    /// (`kernel-v5.md` §16), nothing in the text changes.
+    /// The author's setting `editor.auto_entity_links`, or what links look
+    /// like, changed: every link and the grains are drawn again under it at
+    /// once (`kernel-v5.md` §16), nothing in the text changes.
     pub fn refresh_links(&mut self, cx: &mut Context<Layers>) {
         self.extension.invalidate();
         for part in &mut self.parts {
             part.links_dirty = true;
         }
+        if self.extension.appearance().hidden {
+            self.hide_links(cx);
+        }
         self.run_links_now(cx);
         if let Some(editor) = self.editor.upgrade() {
             editor.update(cx, |_, cx| cx.notify());
         }
+    }
+
+    /// The links of the whole book go at once, not a slice at a time.
+    fn hide_links(&mut self, cx: &mut Context<Layers>) {
+        let Some(editor) = self.editor.upgrade() else {
+            return;
+        };
+        editor.update(cx, |e, cx| {
+            for chapter in 0..self.parts.len() {
+                self.extension.set_file_link_badges(chapter, Vec::new());
+                e.set_decorations(chapter, "links", Vec::new(), cx);
+                e.set_decorations(chapter, "suggestions", Vec::new(), cx);
+            }
+        });
     }
 
     fn load_names(&mut self, cx: &mut Context<Layers>) {
@@ -1646,12 +1663,14 @@ pub(crate) fn find_links(
     type ShowKey = (dr_model::kind::EntityKind, String, bool);
     let show_memo: RefCell<std::collections::HashMap<ShowKey, dr_model::v3::LinkShow>> =
         RefCell::default();
+    // With links switched off a name is the text around it, linked or not.
+    let hidden = extension.appearance().hidden;
     // The dotted grains follow the author's setting too (`kernel-v5.md` §16).
-    let names = names.filter(|_| extension.auto_links());
+    let names = names.filter(|_| !hidden && extension.auto_links());
     for line in &doc.lines()[..doc.visible_lines()] {
         let mut linked: Vec<Range<usize>> = Vec::new();
         let mut prev_file_id: Option<String> = None;
-        for span in line.spans.iter() {
+        for span in line.spans.iter().take_while(|_| !hidden) {
             let mut target = None;
             let mut file_link: Option<(String, bool)> = None;
             let mut resolved_color: Option<gpui::Hsla> = None;
