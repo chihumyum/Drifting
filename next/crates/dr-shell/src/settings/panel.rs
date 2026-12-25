@@ -1724,7 +1724,7 @@ pub fn reset_editor_style(cx: &mut App) {
 /// How high the preview is on a phone, whatever it is set in: a slider under
 /// it stays under the finger that drags it. At a phone's own type it holds
 /// the first paragraph and the second one's first line.
-const PHONE_PREVIEW_H: f32 = 320.0;
+const PHONE_PREVIEW_H: f32 = 312.0;
 
 /// The editor section's preview: a heading and two paragraphs (the 0.1
 /// client's sample) set in the editor's settings.
@@ -2106,7 +2106,14 @@ impl Slip {
                 .flex_row()
                 .items_end()
                 .child(heading.flex_1().min_w_0())
-                .child(div().flex_none().child(act))
+                // It takes no room of its own: what is under the line stays
+                // where it is when this comes or goes.
+                .child(
+                    div()
+                        .flex_none()
+                        .relative()
+                        .child(div().absolute().right_0().bottom_0().child(act)),
+                )
                 .into_any_element(),
             None => heading.into_any_element(),
         });
