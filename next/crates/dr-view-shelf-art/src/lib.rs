@@ -19,6 +19,6 @@ pub mod year;
 
 pub use art::{CoverRequest, CoverStyle, cover_seed};
 pub use cover::{CoverTurn, ShelfCover, cover_is_dark, cover_key, cover_request, style_name};
-pub use heatmap::{HeatmapBook, WritingHeatmap};
+pub use heatmap::{HeatmapBook, WritingHeatmap, WritingWeeks};
 pub use strip::SandStrip;
 pub use year::WritingYear;

@@ -95,6 +95,10 @@ impl Motion {
 /// opens, a pane splits, the place under the paper opens).
 pub const STRUCTURAL: Motion = Motion::new(ms(420), Easing::new(0.32, 0.72, 0.0, 1.0));
 
+/// A phone's page goes back out of the window, or back to its place when
+/// the finger let it go too soon (it comes in as [`STRUCTURAL`]).
+pub const PAGE_AWAY: Motion = Motion::new(ms(300), STRUCTURAL.easing);
+
 /// Heavy-ice push: a whole block of content is pushed away for another,
 /// slow to start, then fast (a sidebar's panels, the Panel Tab square).
 pub const PUSH: Motion = Motion::new(ms(265), Easing::new(0.8, 0.0, 0.66, 1.0));

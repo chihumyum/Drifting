@@ -21,6 +21,7 @@
 mod cards;
 mod foot;
 mod fore_edge;
+mod nudge;
 pub mod stand;
 
 use dr_ui::{
@@ -31,10 +32,11 @@ use dr_ui::{
     touch,
 };
 use gpui::{
-    AnyElement, App, Context, DispatchPhase, Focusable as _, InteractiveElement as _, IntoElement,
-    ParentElement as _, Pixels, Point, ScrollDelta, ScrollEvent, ScrollSource,
-    StatefulInteractiveElement as _, Styled as _, TouchPhase, Window, canvas, div,
-    linear_color_stop, linear_gradient, prelude::FluentBuilder as _, px,
+    AnyElement, App, Context, DispatchPhase, Focusable as _, HitboxBehavior,
+    InteractiveElement as _, IntoElement, MouseDownEvent, ParentElement as _, Pixels, Point,
+    ScrollDelta, ScrollEvent, ScrollSource, StatefulInteractiveElement as _, Styled as _,
+    TouchDragEvent, TouchPhase, Window, canvas, div, linear_color_stop, linear_gradient,
+    prelude::FluentBuilder as _, px,
 };
 
 use super::fill::FillPlace;
@@ -144,6 +146,8 @@ pub struct Phone {
     coasting: bool,
     card: Option<cards::Card>,
     fore_edge: fore_edge::ForeEdge,
+    /// What the first book opened shows of the panels ([`nudge`]).
+    pub(super) nudge: nudge::Nudge,
     /// A page was opened: the panel over the paper goes at the next frame.
     show_paper: bool,
     /// The room the window keeps clear, as last drawn.
@@ -160,6 +164,7 @@ impl Phone {
             coasting: false,
             card: None,
             fore_edge: fore_edge::ForeEdge::default(),
+            nudge: nudge::Nudge::default(),
             show_paper: false,
             room: Room::default(),
         }
@@ -322,8 +327,15 @@ impl Workspace {
     }
 
     /// A pan anywhere in the window, before whatever lies under it hears of
-    /// it (capture). Whether the shell took it.
-    fn phone_pan(&mut self, e: &ScrollEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    /// it (capture); `covered` when something over the workspace was under
+    /// the finger. Whether the shell took it.
+    fn phone_pan(
+        &mut self,
+        e: &ScrollEvent,
+        covered: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         // A wheel's notches push nothing.
         if matches!(e.delta, ScrollDelta::Lines(_)) {
             return false;
@@ -339,7 +351,7 @@ impl Workspace {
                 } else {
                     Pan::Waiting { at: e.position }
                 };
-                self.phone.pan = (!self.phone_held(window, cx)).then_some(Panning {
+                self.phone.pan = (!covered && !self.phone_held(window, cx)).then_some(Panning {
                     kind,
                     moved: (0.0, 0.0),
                 });
@@ -360,6 +372,9 @@ impl Workspace {
             };
             if pan.moved.0.hypot(pan.moved.1) > slop {
                 pan.kind = self.pan_kind(at, pan.moved, window, cx);
+                if pan.kind == Pan::Paper {
+                    pan.moved.0 += self.take_nudged();
+                }
             }
         }
         let taken = matches!(pan.kind, Pan::Paper | Pan::Foot | Pan::Pills);
@@ -497,8 +512,9 @@ pub(super) fn desk(
     {
         ws.stand_at(Stand::Paper, window, cx);
     }
+    ws.nudge(window, cx);
     let stand = ws.stand(cx);
-    if ws.phone.pan.is_none() {
+    if ws.phone.pan.is_none() && !ws.nudged() {
         let rest = |tween: &mut Tween, to: f32| {
             if tween.to != to {
                 tween.retarget_motion(to, now, motion::STRUCTURAL, theme.reduce_motion);
@@ -555,7 +571,7 @@ pub(super) fn desk(
         Some(foot::row(ws, stand, room, window, cx))
     };
     let entity = cx.entity();
-    div()
+    let desk = div()
         .absolute()
         .inset_0()
         .overflow_hidden()
@@ -570,22 +586,37 @@ pub(super) fn desk(
         // themselves have said so, and before anything scrolls.
         .child(
             canvas(
-                |_, _, _| (),
-                move |_, _, window, _| {
+                |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+                move |_, hitbox, window, _| {
+                    // GPUI offers every finger that comes down as a drag.
+                    let down = entity.clone();
+                    window.on_mouse_event(move |e: &TouchDragEvent, phase, _, cx| {
+                        if phase == DispatchPhase::Capture && e.phase == TouchPhase::Started {
+                            down.update(cx, |ws, cx| ws.touched_while_nudged(cx));
+                        }
+                    });
+                    let down = entity.clone();
+                    window.on_mouse_event(move |_: &MouseDownEvent, phase, _, cx| {
+                        if phase == DispatchPhase::Capture {
+                            down.update(cx, |ws, cx| ws.touched_while_nudged(cx));
+                        }
+                    });
                     window.on_mouse_event(move |e: &ScrollEvent, phase, window, cx| {
-                        if phase == DispatchPhase::Capture
-                            && entity.update(cx, |ws, cx| ws.phone_pan(e, window, cx))
-                        {
+                        if phase != DispatchPhase::Capture {
+                            return;
+                        }
+                        let covered = !hitbox.should_handle_scroll(window);
+                        if entity.update(cx, |ws, cx| ws.phone_pan(e, covered, window, cx)) {
                             cx.stop_propagation();
                         }
                     });
                 },
             )
             .absolute()
-            .size_0(),
+            .inset_0(),
         )
-        .bg(p.desk.solid())
-        .into_any_element()
+        .bg(p.desk.solid());
+    touch::in_workspace(desk).into_any_element()
 }
 
 fn side_panel(
@@ -672,6 +703,8 @@ fn paper(
     let p = theme.palette;
     let page = stage::phone_page(ws, window_w, window, cx);
     let aside = x != 0.0;
+    // Aside by itself: a tap on it is the page's own.
+    let nudged = ws.nudged();
     let entity = cx.entity();
     let quiet = stand == Stand::Paper && !aside && !ws.immersive && !ws.phone_writing(window, cx);
     // The finger that began on it is its own until it lifts.
@@ -710,7 +743,9 @@ fn paper(
                     .w(px(surface::HAIRLINE))
                     .bg(p.local_hairline()),
             )
-            .child(
+        })
+        .when(aside && !nudged, |el| {
+            el.child(
                 div()
                     .id("phone-paper-back")
                     .debug_selector(|| "phone-paper-back".into())

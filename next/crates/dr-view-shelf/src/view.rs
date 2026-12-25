@@ -11,7 +11,7 @@ use dr_shell::{Services, Settings, Workspace, t};
 use dr_ui::{
     Theme,
     components::{
-        Button, Choice, Dialog, IconButton, MenuItem, PanelIconButton, Select,
+        Button, Choice, Dialog, IconButton, PanelIconButton, Select,
         overlay::{self},
         scroll_y,
     },
@@ -52,6 +52,7 @@ use dr_view_shelf_art::{
 use crate::art::{self, ShelfArt};
 use crate::data::{ShelfBook, ShelfData, Status, TrashedBook, is_template_store_event, progress};
 use crate::format;
+use crate::phone::{self, FootCard};
 use crate::templates::{NewProjectModal, render_delete_template_dialog, render_rail_templates};
 use dr_i18n::number::{compact, grouped};
 
@@ -129,9 +130,13 @@ pub enum ShelfDialog {
     DeleteTemplate(String),
     /// Deleting a module of mine for good (CM3).
     DeleteModule(String),
+    /// My templates, my modules: pages of their own on a phone (the rail has
+    /// them on the desktop).
+    Templates,
+    Modules,
 }
 
-enum DialogState {
+pub(crate) enum DialogState {
     Create(Entity<NewProjectModal>),
     Edit {
         book: ShelfBook,
@@ -152,6 +157,8 @@ enum DialogState {
     DeleteModule {
         module: dr_workspace::commands::v3::custom_module::ModuleSummary,
     },
+    Templates,
+    Modules,
 }
 
 pub struct Shelf {
@@ -169,9 +176,8 @@ pub struct Shelf {
     art_task: Option<Task<()>>,
     /// The book whose card the pointer is on: the heat map shows it alone.
     pub pointed: Option<String>,
-    /// The book held on a phone: its card at the foot has what the pointer
-    /// finds on the book's card on the desktop.
-    held: Option<String>,
+    /// The card open at a phone's foot (`phone.rs`).
+    pub(crate) card: Option<FootCard>,
     /// A press this frame landed on something of the desk's (a card, the
     /// map, a button), not the bare desk: no ring of its own (M24).
     press_taken: Rc<Cell<bool>>,
@@ -222,7 +228,7 @@ impl Shelf {
             dialog: None,
             busy: false,
             error: None,
-            held: None,
+            card: None,
             menu_open: false,
             bell: cx.new(|_| None),
             account: cx.new(|_| None),
@@ -363,7 +369,40 @@ impl Shelf {
                 ShelfDialog::DeleteTemplate(template.id.clone())
             }
             DialogState::DeleteModule { module } => ShelfDialog::DeleteModule(module.id.clone()),
+            DialogState::Templates => ShelfDialog::Templates,
+            DialogState::Modules => ShelfDialog::Modules,
         })
+    }
+
+    pub(crate) fn open_dialog(&self) -> Option<&DialogState> {
+        self.dialog.as_ref()
+    }
+
+    /// A write of the open dialog is running.
+    pub(crate) fn is_busy(&self) -> bool {
+        self.busy
+    }
+
+    /// What went wrong with the open dialog's last write.
+    pub(crate) fn failure(&self) -> Option<dr_i18n::Key> {
+        self.error
+    }
+
+    /// The account cell's bounds, for its menu.
+    pub(crate) fn account_cell(&self) -> Entity<Option<Bounds<Pixels>>> {
+        self.account.clone()
+    }
+
+    /// The card open at a phone's foot, for tests.
+    pub fn foot_card(&self) -> Option<&FootCard> {
+        self.card.as_ref()
+    }
+
+    /// Opens a card at a phone's foot.
+    pub(crate) fn show_card(&mut self, card: FootCard, cx: &mut Context<Self>) {
+        self.menu_open = false;
+        self.card = Some(card);
+        cx.notify();
     }
 
     /// The open template-picker creation dialog, for tests.
@@ -480,6 +519,15 @@ impl Shelf {
                             let tpls = data.templates.clone();
                             modal.update(cx, |m, cx| m.set_templates(tpls, cx));
                         }
+                        // The last one of a page's list went: so does the
+                        // page (its row on the shelf is gone too).
+                        if match &shelf.dialog {
+                            Some(DialogState::Templates) => data.templates.is_empty(),
+                            Some(DialogState::Modules) => data.modules.is_empty(),
+                            _ => false,
+                        } {
+                            shelf.dialog = None;
+                        }
                         shelf.data = Some(Rc::new(data));
                         shelf.load_art(cx);
                     }
@@ -505,14 +553,23 @@ impl Shelf {
             .iter()
             .map(|b| (b.id.clone(), b.name.clone()))
             .collect();
+        // Only a phone draws the covers of what is in Recently Deleted.
+        let trashed: Vec<(String, String)> = data
+            .trashed
+            .iter()
+            .filter(|_| touch::is_phone(cx))
+            .map(|b| (b.id.clone(), b.name.clone()))
+            .collect();
         let today = art::today(cx);
         let lib = self.jobs.enter(lib);
         self.art_task = Some(cx.spawn(async move |this, cx| {
             let started = Instant::now();
-            let loaded = cx
-                .background_executor()
-                .spawn(async move { ShelfArt::load(&lib, &books, &today) })
-                .await;
+            let loaded =
+                cx.background_executor()
+                    .spawn(async move {
+                        ShelfArt::load(&lib, &books, &today).with_trashed(&lib, &trashed)
+                    })
+                    .await;
             this.update(cx, |shelf, cx| {
                 log::debug!(
                     "shelf pictures read in {:.1} ms",
@@ -626,7 +683,13 @@ impl Shelf {
                 _ => {}
             }),
         ];
-        name.focus_handle(cx).focus(window, cx);
+        // A finger says itself what it writes in; the keyboard would cover
+        // half the page it opens on.
+        if touch::is_phone(cx) {
+            self.focus.focus(window, cx);
+        } else {
+            name.focus_handle(cx).focus(window, cx);
+        }
         self.dialog = Some(DialogState::Edit {
             book,
             name,
@@ -851,6 +914,24 @@ impl Shelf {
         cx.notify();
     }
 
+    /// My templates, on a page of their own (a phone).
+    pub(crate) fn open_templates(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_page(DialogState::Templates, window, cx);
+    }
+
+    /// My modules, on a page of their own (a phone).
+    pub(crate) fn open_modules(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_page(DialogState::Modules, window, cx);
+    }
+
+    fn open_page(&mut self, page: DialogState, window: &mut Window, cx: &mut Context<Self>) {
+        self.dialog = Some(page);
+        self.error = None;
+        self.menu_open = false;
+        self.focus.focus(window, cx);
+        cx.notify();
+    }
+
     /// Asks before deleting a book in Recently Deleted for good.
     pub fn ask_purge(&mut self, book: TrashedBook, window: &mut Window, cx: &mut Context<Self>) {
         self.dialog = Some(DialogState::Purge { book });
@@ -861,7 +942,7 @@ impl Shelf {
 
     /// Esc and the mist step back from the confirmation to Recently
     /// Deleted before they close it (the 0.1 shelf).
-    fn step_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn step_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.busy {
             return;
         }
@@ -932,7 +1013,16 @@ impl Shelf {
 
     /// Also called by the picker after it has handled its own busy state.
     fn dismiss_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.dialog = None;
+        // A question asked from a page of a phone's gives way to that page.
+        self.dialog = match self.dialog {
+            Some(DialogState::DeleteTemplate { .. }) if touch::is_phone(cx) => {
+                Some(DialogState::Templates)
+            }
+            Some(DialogState::DeleteModule { .. }) if touch::is_phone(cx) => {
+                Some(DialogState::Modules)
+            }
+            _ => None,
+        };
         self._fields.clear();
         self.error = None;
         self.focus.focus(window, cx);
@@ -1112,29 +1202,45 @@ impl Render for Shelf {
         let p = theme.palette;
         // On the sea of characters (M24) the shelf leaves its ground clear.
         let on_sea = Sea::of(window, cx).is_on();
-        let wide = f32::from(window.viewport_size().width) >= ONE_COLUMN_BELOW;
-        // A phone has one column: the heading, the books, then the rail's
-        // cells under them.
-        let phone = touch::is_phone(cx);
-        let (rail, cells) = rail(self, phone, window, cx);
-        let books = books(self, wide, phone, window, cx);
-        let dialog = self.dialog.is_some().then(|| dialog(self, window, cx));
         let menu = self.menu_open.then(|| account_menu(self, window, cx));
-        let held = held_card(self, window, cx);
+        let phone = touch::is_phone(cx);
+        let page = if phone {
+            let desk = phone::desk(self, window, cx);
+            let dialog = phone::dialog(self, window, cx);
+            let card = phone::foot_card(self, window, cx);
+            div()
+                .relative()
+                .size_full()
+                .child(desk)
+                .children(dialog)
+                .children(card)
+                .into_any_element()
+        } else {
+            let wide = f32::from(window.viewport_size().width) >= ONE_COLUMN_BELOW;
+            let rail = rail(self, window, cx);
+            let books = books(self, wide, window, cx);
+            let dialog = self.dialog.is_some().then(|| dialog(self, window, cx));
+            div()
+                .size_full()
+                .flex()
+                .flex_row()
+                .child(rail)
+                .child(books)
+                .children(dialog)
+                .into_any_element()
+        };
         let root = div()
             .id("shelf")
             .key_context("Shelf")
             .track_focus(&self.focus)
             .size_full()
-            .flex()
-            .flex_row()
             .when(!on_sea, |el| el.bg(p.desk.solid()))
             .text_color(p.ink(1).solid())
             .on_action(
                 cx.listener(|shelf, _: &SubmitDialog, window, cx| shelf.submit_form(window, cx)),
             )
             .on_action(cx.listener(|shelf, _: &Dismiss, window, cx| {
-                if shelf.held.take().is_some() || std::mem::take(&mut shelf.menu_open) {
+                if shelf.card.take().is_some() || std::mem::take(&mut shelf.menu_open) {
                     cx.notify();
                 } else if shelf.dialog.is_some() {
                     shelf.step_back(window, cx);
@@ -1142,21 +1248,8 @@ impl Render for Shelf {
                     cx.propagate();
                 }
             }))
-            .map(|el| match cells {
-                None => el.child(rail).child(books),
-                Some(cells) => el.child(
-                    scroll_y("shelf-phone")
-                        .size_full()
-                        .pt(px(touch::head(cx)))
-                        .pb(px(touch::foot(cx)))
-                        .child(rail)
-                        .child(books)
-                        .child(cells),
-                ),
-            })
-            .children(dialog)
-            .children(menu)
-            .children(held);
+            .child(page)
+            .children(menu);
         if on_sea {
             glass::surface(Ground::Uneven, root)
         } else {
@@ -1167,19 +1260,11 @@ impl Render for Shelf {
 
 // The rail.
 
-/// The rail; on a phone its heading, and apart from it the cells that go
-/// under the books.
-fn rail(
-    shelf: &mut Shelf,
-    phone: bool,
-    window: &mut Window,
-    cx: &mut Context<Shelf>,
-) -> (AnyElement, Option<AnyElement>) {
-    let theme = Theme::of(window, cx);
-    let p = theme.palette;
-    let s = theme.scale;
+/// How many projects the library holds, and their words together when any of
+/// them is a book.
+pub(crate) fn library_line(data: Option<&ShelfData>, cx: &App) -> SharedString {
     let locale = Settings::locale(cx);
-    let library = match &shelf.data {
+    match data {
         Some(data) if !data.books.is_empty() && !data.books.iter().any(|b| b.has_book) => tp(
             cx,
             keys::all_projects::LIBRARY_PROJECTS,
@@ -1202,7 +1287,15 @@ fn rail(
             ],
         ),
         None => SharedString::default(),
-    };
+    }
+}
+
+fn rail(shelf: &mut Shelf, window: &mut Window, cx: &mut Context<Shelf>) -> AnyElement {
+    let theme = Theme::of(window, cx);
+    let p = theme.palette;
+    let s = theme.scale;
+    let locale = Settings::locale(cx);
+    let library = library_line(shelf.data.as_deref(), cx);
     let trashed = shelf.data.as_ref().map_or(0, |d| d.trashed.len());
     let custom_templates = dr_shell::v3::custom_templates_enabled(cx);
     let my_templates = custom_templates
@@ -1253,11 +1346,18 @@ fn rail(
             entity.update(cx, |shelf, cx| shelf.open_deleted(window, cx))
         }
     };
-    let heading = div()
+    div()
+        .id("shelf-rail")
         .flex_none()
+        .w(px(RAIL_W))
+        .h_full()
+        .pt(px(if can_return { 46.0 } else { 52.0 }))
+        .pr(px(12.0))
+        .pb(px(14.0))
+        .pl(px(16.0))
         .flex()
         .flex_col()
-        .children(back_btn.map(|b| b.flex().flex_row()))
+        .children(back_btn)
         .child(
             div()
                 .px(px(10.0))
@@ -1276,11 +1376,10 @@ fn rail(
                 .type_px(s.caption, s.caption * 1.4)
                 .text_color(p.muted().solid())
                 .child(library),
-        );
-    let cells = div()
-        .flex_none()
-        .flex()
-        .flex_col()
+        )
+        .children(my_templates)
+        .children(my_modules)
+        .child(div().flex_1())
         .child(rail_cell(
             "shelf-import-book",
             Icon::ArrowIn,
@@ -1321,19 +1420,16 @@ fn rail(
                     )),
             )
         })
-        // 0.1 never ran on a phone.
-        .when(!phone, |el| {
-            el.child(rail_cell(
-                "shelf-import-library",
-                Icon::GateIn,
-                t(cx, keys::user_menu::IMPORT),
-                RailMeta::Subtitle("Drifting 0.1"),
-                t(cx, keys::user_menu::IMPORT),
-                |_, window, cx| window.dispatch_action(Box::new(ImportLegacyLibrary), cx),
-                window,
-                cx,
-            ))
-        })
+        .child(rail_cell(
+            "shelf-import-library",
+            Icon::GateIn,
+            t(cx, keys::user_menu::IMPORT),
+            RailMeta::Subtitle("Drifting 0.1"),
+            t(cx, keys::user_menu::IMPORT),
+            |_, window, cx| window.dispatch_action(Box::new(ImportLegacyLibrary), cx),
+            window,
+            cx,
+        ))
         .child(rail_cell(
             "shelf-deleted",
             Icon::Trash,
@@ -1345,41 +1441,8 @@ fn rail(
             cx,
         ))
         .child(rail_language(window, cx))
-        .child(rail_foot(shelf, window, cx));
-    if phone {
-        return (
-            heading.px(px(8.0)).pt(px(14.0)).into_any_element(),
-            Some(
-                div()
-                    .px(px(8.0))
-                    .pb(px(14.0))
-                    .flex()
-                    .flex_col()
-                    .children(my_templates)
-                    .children(my_modules)
-                    .child(cells)
-                    .into_any_element(),
-            ),
-        );
-    }
-    let rail = div()
-        .id("shelf-rail")
-        .flex_none()
-        .w(px(RAIL_W))
-        .h_full()
-        .pt(px(if can_return { 46.0 } else { 52.0 }))
-        .pr(px(12.0))
-        .pb(px(14.0))
-        .pl(px(16.0))
-        .flex()
-        .flex_col()
-        .child(heading)
-        .children(my_templates)
-        .children(my_modules)
-        .child(div().flex_1())
-        .child(cells)
-        .into_any_element();
-    (rail, None)
+        .child(rail_foot(shelf, window, cx))
+        .into_any_element()
 }
 
 /// Smoke #2: standalone interface language selector in the All Projects rail
@@ -1615,7 +1678,6 @@ fn account_menu(shelf: &mut Shelf, window: &mut Window, cx: &mut Context<Shelf>)
 fn books(
     shelf: &mut Shelf,
     wide: bool,
-    phone: bool,
     window: &mut Window,
     cx: &mut Context<Shelf>,
 ) -> AnyElement {
@@ -1726,9 +1788,9 @@ fn books(
     let taken = shelf.press_taken.clone();
     let list = div()
         .w_full()
-        .when(!phone, |el| el.min_h_full())
+        .min_h_full()
         .max_w(px(BOOKS_MAX_W))
-        .pt(px(if phone { 18.0 } else { 44.0 }))
+        .pt(px(44.0))
         .pr(px(theme.density.page().page_inset))
         .pb(px(32.0))
         .pl(px(16.0))
@@ -1783,9 +1845,6 @@ fn books(
                 ),
             )
         });
-    if phone {
-        return list.into_any_element();
-    }
     scroll_y("shelf-books")
         .flex_1()
         .min_w_0()
@@ -1808,81 +1867,6 @@ fn books(
         })
         .child(list)
         .into_any_element()
-}
-
-/// The card of the book held on a phone: edit, export, Recently Deleted.
-fn held_card(shelf: &Shelf, window: &mut Window, cx: &mut Context<Shelf>) -> Option<AnyElement> {
-    let id = shelf.held.as_ref()?;
-    let book = shelf.data.as_ref()?.books.iter().find(|b| b.id == *id)?;
-    let theme = Theme::of(window, cx);
-    let name: SharedString = if book.name.trim().is_empty() {
-        t(cx, keys::project_picker::desk::UNTITLED)
-    } else {
-        book.name.clone().into()
-    };
-    let entity = cx.entity();
-    type Act = Box<dyn Fn(&mut Shelf, ShelfBook, &mut Window, &mut Context<Shelf>)>;
-    let act = |f: Act| {
-        let (entity, book) = (entity.clone(), book.clone());
-        move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
-            entity.update(cx, |shelf, cx| {
-                shelf.held = None;
-                f(shelf, book.clone(), window, cx);
-                cx.notify();
-            })
-        }
-    };
-    let rows = div()
-        .px(px(8.0))
-        .pb(px(8.0))
-        .child(
-            MenuItem::new("shelf-held-edit", Icon::Edit, t(cx, keys::common::EDIT)).on_click(act(
-                Box::new(|shelf, book, window, cx| shelf.start_edit(book, window, cx)),
-            )),
-        )
-        .child(
-            MenuItem::new(
-                "shelf-held-export",
-                Icon::ArrowOut,
-                t(cx, keys::all_projects::EXPORT),
-            )
-            .on_click(act(Box::new(|_, book, window, cx| {
-                window.dispatch_action(Box::new(ExportBook { book: book.id }), cx)
-            }))),
-        )
-        .child(
-            MenuItem::new(
-                "shelf-held-trash",
-                Icon::Trash,
-                t(cx, keys::project_picker::desk::MOVE_TO_TRASH),
-            )
-            .danger()
-            .on_click(act(Box::new(|shelf, book, window, cx| {
-                shelf.ask_trash(book, window, cx)
-            }))),
-        );
-    let content = div()
-        .flex()
-        .flex_col()
-        .child(
-            div()
-                .px(px(20.0))
-                .pt(px(16.0))
-                .pb(px(8.0))
-                .truncate()
-                .font_role(Role::Structure)
-                .type_px(20.0, 28.0)
-                .text_color(theme.palette.ink(1).solid())
-                .child(name),
-        )
-        .child(rows);
-    let close: touch::Close = Rc::new(move |_, cx| {
-        entity.update(cx, |shelf, cx| {
-            shelf.held = None;
-            cx.notify();
-        })
-    });
-    Some(touch::sheet("shelf-held", content, close, window, cx))
 }
 
 /// One book: a card with only a resting line of glass. The whole card opens
@@ -2274,16 +2258,7 @@ fn card(
                     )
                 }),
         )
-        .when(!touch::is_phone(cx), |el| el.child(acts));
-    let hold = touch::is_phone(cx).then(|| {
-        let (entity, id) = (entity.clone(), book.id.clone());
-        touch::on_hold(move |_, _, cx| {
-            entity.update(cx, |shelf, cx| {
-                shelf.held = Some(id.clone());
-                cx.notify();
-            })
-        })
-    });
+        .child(acts);
     // The cover: a slip of paper until its picture is drawn (M25).
     let cover = div()
         .flex_none()
@@ -2355,8 +2330,6 @@ fn card(
     ))
     .on_click(open)
     .on_mouse_down(gpui::MouseButton::Left, move |_, _, _| taken.set(true))
-    .relative()
-    .children(hold)
     .child(cover)
     .child(
         div()
@@ -2489,6 +2462,41 @@ fn new_card(
     }
 }
 
+/// What moving `book` to Recently Deleted takes from All Projects.
+pub(crate) fn trash_body(book: &ShelfBook, cx: &App) -> SharedString {
+    let locale = Settings::locale(cx);
+    if book.has_book {
+        tf(
+            cx,
+            keys::project_picker::trash::BODY_WITHOUT_CHAPTERS,
+            &[
+                (
+                    "words",
+                    &book
+                        .words
+                        .map(|n| grouped(n, locale))
+                        .unwrap_or_else(|| t(cx, keys::workspace_word_tally::COUNTING).to_string()),
+                ),
+                ("elements", &book.elements),
+            ],
+        )
+    } else {
+        tf(
+            cx,
+            keys::project_picker::trash::BODY_WITHOUT_BOOK,
+            &[(
+                "entries",
+                &tp(
+                    cx,
+                    keys::k4_book::ENTRY_COUNT,
+                    book.entry_count as u64,
+                    &[("count", &grouped(book.entry_count as u64, locale))],
+                ),
+            )],
+        )
+    }
+}
+
 // The dialogs.
 
 fn dialog(shelf: &mut Shelf, window: &mut Window, cx: &mut Context<Shelf>) -> AnyElement {
@@ -2521,7 +2529,6 @@ fn dialog(shelf: &mut Shelf, window: &mut Window, cx: &mut Context<Shelf>) -> An
             ))
             .child(t(cx, key))
     });
-    let locale = Settings::locale(cx);
     let section = |label: SharedString, field: AnyElement| {
         div()
             .flex()
@@ -2538,6 +2545,8 @@ fn dialog(shelf: &mut Shelf, window: &mut Window, cx: &mut Context<Shelf>) -> An
     };
     match shelf.dialog.as_ref().expect("a dialog is open") {
         DialogState::Create(modal) => modal.clone().into_any_element(),
+        // Pages of a phone's (`phone.rs`); the rail has both on the desktop.
+        DialogState::Templates | DialogState::Modules => div().into_any_element(),
         DialogState::Edit {
             book,
             name,
@@ -2597,35 +2606,7 @@ fn dialog(shelf: &mut Shelf, window: &mut Window, cx: &mut Context<Shelf>) -> An
         ),
         DialogState::Trash { book } => {
             let confirm = entity.clone();
-            let body = if book.has_book {
-                tf(
-                    cx,
-                    keys::project_picker::trash::BODY_WITHOUT_CHAPTERS,
-                    &[
-                        (
-                            "words",
-                            &book.words.map(|n| grouped(n, locale)).unwrap_or_else(|| {
-                                t(cx, keys::workspace_word_tally::COUNTING).to_string()
-                            }),
-                        ),
-                        ("elements", &book.elements),
-                    ],
-                )
-            } else {
-                tf(
-                    cx,
-                    keys::project_picker::trash::BODY_WITHOUT_BOOK,
-                    &[(
-                        "entries",
-                        &tp(
-                            cx,
-                            keys::k4_book::ENTRY_COUNT,
-                            book.entry_count as u64,
-                            &[("count", &grouped(book.entry_count as u64, locale))],
-                        ),
-                    )],
-                )
-            };
+            let body = trash_body(book, cx);
             let note = if dr_shell::account::is_signed_in(cx) {
                 t(cx, keys::shell_ui::HOSTED_TRASH_NOTE)
             } else {
