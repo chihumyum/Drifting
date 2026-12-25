@@ -473,7 +473,8 @@
     "hideKeyboard": "Tastatur ausblenden",
     "links": "Links",
     "search": "Suchen",
-    "yesterday": "Gestern"
+    "yesterday": "Gestern",
+    "noteMemory": "Etwas zum Merken schreiben…"
   },
   "positionLink": {
     "copied": "Positionslink kopiert"

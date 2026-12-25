@@ -465,7 +465,8 @@
     "hideKeyboard": "키보드 숨기기",
     "links": "링크",
     "search": "검색",
-    "yesterday": "어제"
+    "yesterday": "어제",
+    "noteMemory": "기억할 내용 작성…"
   },
   "positionLink": {
     "copied": "위치 링크를 복사했습니다"

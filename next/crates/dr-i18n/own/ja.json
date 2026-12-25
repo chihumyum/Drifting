@@ -465,7 +465,8 @@
     "hideKeyboard": "キーボードを閉じる",
     "links": "リンク",
     "search": "検索",
-    "yesterday": "昨日"
+    "yesterday": "昨日",
+    "noteMemory": "覚えておくことを入力…"
   },
   "positionLink": {
     "copied": "位置リンクをコピーしました"

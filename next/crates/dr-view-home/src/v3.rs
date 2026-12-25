@@ -97,13 +97,15 @@ pub struct Home {
     pub(crate) source: Option<Rc<Book>>,
     pub loaded: Option<Loaded>,
     recent: Vec<RecentPage>,
-    facts: Vec<FieldInfo>,
-    fact_key: Entity<TextField>,
-    fact_value: Entity<TextField>,
+    pub(crate) facts: Vec<FieldInfo>,
+    pub(crate) fact_key: Entity<TextField>,
+    pub(crate) fact_value: Entity<TextField>,
+    /// What lies over Home at the foot of a phone's window (`phone.rs`).
+    pub(crate) card: Option<crate::phone::HomeCard>,
     task: Option<Task<()>>,
     generation: u64,
-    stale: bool,
-    error: bool,
+    pub(crate) stale: bool,
+    pub(crate) error: bool,
     pub(crate) inline: crate::project_template::InlineState,
     pub(crate) agent_cards: crate::agent_cards::HomeAgentCards,
     /// Home's width as last drawn (0 before its first frame), for how the
@@ -192,19 +194,19 @@ impl Home {
         });
         let fact_key_ph = t(cx, keys::shell_ui::FACT_KEY_PLACEHOLDER);
         let fact_val_ph = t(cx, keys::shell_ui::FACT_VALUE_PLACEHOLDER);
+        // A finger's fields are full size.
+        let phone = dr_ui::touch::is_phone(cx);
+        let sized = move |field: TextField| if phone { field } else { field.small() };
         let fact_key = cx.new(|cx| {
-            TextField::new("v3-home-fact-key", window, cx)
-                .placeholder(fact_key_ph)
-                .small()
+            sized(TextField::new("v3-home-fact-key", window, cx).placeholder(fact_key_ph))
         });
         let fact_value = cx.new(|cx| {
-            TextField::new("v3-home-fact-value", window, cx)
-                .placeholder(fact_val_ph)
-                .small()
+            sized(TextField::new("v3-home-fact-value", window, cx).placeholder(fact_val_ph))
         });
         live.push(cx.subscribe_in(&fact_value, window, |h, _, ev, _, cx| {
             if matches!(ev, FieldEvent::Submitted(_)) {
                 h.add_fact(cx);
+                h.card = None;
             }
         }));
         let mut this = Self {
@@ -216,6 +218,7 @@ impl Home {
             facts: Vec::new(),
             fact_key,
             fact_value,
+            card: None,
             task: None,
             generation: 0,
             stale: false,
@@ -347,7 +350,7 @@ impl Home {
         }));
     }
 
-    fn add_fact(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn add_fact(&mut self, cx: &mut Context<Self>) {
         let Some(lib) = self.lib.clone() else {
             return;
         };
@@ -384,7 +387,7 @@ impl Home {
         .detach();
     }
 
-    fn remove_fact(&mut self, id: String, cx: &mut Context<Self>) {
+    pub(crate) fn remove_fact(&mut self, id: String, cx: &mut Context<Self>) {
         let Some(lib) = self.lib.clone() else {
             return;
         };
@@ -416,9 +419,18 @@ impl Home {
     }
 }
 
+/// What the project says of itself, as Home shows it now: a book or not,
+/// and its two goals.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Shown {
+    pub has_book: bool,
+    pub word_target: Option<i64>,
+    pub daily_target: Option<i64>,
+}
+
 /// Where a page lives (the level it is filed under), written at the end of
 /// its 继续写 row; nothing for a page at the top or a material.
-fn lives_in(book: &Book, target: &Target) -> Option<SharedString> {
+pub(crate) fn lives_in(book: &Book, target: &Target) -> Option<SharedString> {
     let Target::Entry { id, .. } = target else {
         return None;
     };
@@ -490,6 +502,40 @@ impl Home {
     /// one column.
     fn room(&self, cx: &gpui::App) -> (f32, bool) {
         desk::room(self.width.get(), EditorLook::read(cx).page_width)
+    }
+
+    fn shown(&self, book: &Book) -> Shown {
+        let synced_this_book = !book.id.is_empty() && self.inline.synced_book_id == book.id;
+        let has_book = if synced_this_book {
+            self.inline.has_book
+        } else {
+            self.loaded
+                .as_ref()
+                .map(|d| d.has_book)
+                .or_else(|| book.v3().map(|v| v.project.book.is_some()))
+                .unwrap_or(true)
+        };
+        let word_target = if synced_this_book {
+            (self.inline.targets_base[0] > 0).then_some(self.inline.targets_base[0])
+        } else {
+            self.loaded
+                .as_ref()
+                .and_then(|s| s.word_target)
+                .filter(|n| *n > 0)
+        };
+        let daily_target = if synced_this_book {
+            (self.inline.targets_base[1] > 0).then_some(self.inline.targets_base[1])
+        } else {
+            self.loaded
+                .as_ref()
+                .and_then(|s| s.daily_word_target)
+                .filter(|n| *n > 0)
+        };
+        Shown {
+            has_book,
+            word_target,
+            daily_target,
+        }
     }
 
     /// 字数 (with a stroke for the book's progress), 今日, 连续.
@@ -623,7 +669,7 @@ impl Home {
 
     /// The pages to continue: the ones last opened here, or else the page
     /// last written.
-    fn pages(&self, book: &Book, loaded: &Loaded) -> Vec<RecentPage> {
+    pub(crate) fn pages(&self, book: &Book, loaded: &Loaded) -> Vec<RecentPage> {
         let mut pages = self.recent.clone();
         if pages.is_empty() {
             let first = loaded
@@ -960,11 +1006,14 @@ impl Render for Home {
             .map(|ws| ws.read(cx).book.clone())
             .unwrap_or_default();
         self.sync_book(&book, cx);
+        let phone = dr_ui::touch::is_phone(cx);
         // PT3's new project: its title takes the caret, selected, on the
-        // first frame Home shows it (also when it shows it already).
+        // first frame Home shows it (also when it shows it already). Not on
+        // a phone, whose keyboard would cover the page.
         if !book.id.is_empty()
             && self.inline.synced_book_id == book.id
             && crate::take_pending_title_focus(&book.id, cx)
+            && !phone
         {
             let field = self.inline.title.clone();
             window.defer(cx, move |window, cx| {
@@ -982,32 +1031,17 @@ impl Render for Home {
         let p = theme.palette;
         let s = theme.scale;
         let locale = Settings::locale(cx);
-        let synced_this_book = !book.id.is_empty() && self.inline.synced_book_id == book.id;
-        let has_book = if synced_this_book {
-            self.inline.has_book
-        } else {
-            self.loaded
-                .as_ref()
-                .map(|d| d.has_book)
-                .or_else(|| book.v3().map(|v| v.project.book.is_some()))
-                .unwrap_or(true)
-        };
-        let effective_word_target = if synced_this_book {
-            (self.inline.targets_base[0] > 0).then_some(self.inline.targets_base[0])
-        } else {
-            self.loaded
-                .as_ref()
-                .and_then(|s| s.word_target)
-                .filter(|n| *n > 0)
-        };
-        let effective_daily_target = if synced_this_book {
-            (self.inline.targets_base[1] > 0).then_some(self.inline.targets_base[1])
-        } else {
-            self.loaded
-                .as_ref()
-                .and_then(|s| s.daily_word_target)
-                .filter(|n| *n > 0)
-        };
+        let shown = self.shown(&book);
+        if phone {
+            return self
+                .render_phone(&book, shown, window, cx)
+                .into_any_element();
+        }
+        let Shown {
+            has_book,
+            word_target: effective_word_target,
+            daily_target: effective_daily_target,
+        } = shown;
         let book_words_count = self
             .loaded
             .as_ref()
@@ -1145,5 +1179,6 @@ impl Render for Home {
             .track_scroll(&self.scroll)
             .child(probe)
             .child(glass::surface(Ground::flat(p.desk), column))
+            .into_any_element()
     }
 }

@@ -43,6 +43,20 @@ impl AgentPanel {
         let (Some(controller), Some(book)) = (self.controller.clone(), self.book.clone()) else {
             return;
         };
+        if !working && dr_ui::touch::is_phone(cx) {
+            // A page over the window; the ring's card stays under it.
+            if self.continuity.project.is_none() {
+                let panel = cx.weak_entity();
+                let back: dr_ui::touch::Close = Rc::new(move |_, cx| {
+                    let _ = panel.update(cx, |panel, cx| panel.close_memory(cx));
+                });
+                self.continuity.project =
+                    Some(crate::project_memory::ProjectMemoryView::open_page(
+                        controller, book, back, window, cx,
+                    ));
+            }
+            return;
+        }
         if working {
             self.navigation.retain(|_, req| !req.project_memory);
             if let Some(project) = &self.continuity.project {

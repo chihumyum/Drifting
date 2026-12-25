@@ -478,7 +478,8 @@
     "hideKeyboard": "Ocultar teclado",
     "links": "Links",
     "search": "Pesquisar",
-    "yesterday": "Ontem"
+    "yesterday": "Ontem",
+    "noteMemory": "Escreva algo para lembrar…"
   },
   "positionLink": {
     "copied": "Link de posição copiado"

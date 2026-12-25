@@ -2827,3 +2827,39 @@ fn on_a_phone_a_held_row_and_head_open_their_cards(cx: &mut TestAppContext) {
         (r.describe.as_ref()).is_some_and(|d| d.relation == relation_id)
     }));
 }
+
+/// On a phone there is no room beside the graph: a tap on a name brings its
+/// own card up at the window's foot, and no page opens in a sheet.
+#[gpui::test]
+fn on_a_phone_a_name_brings_its_card_up_at_the_foot(cx: &mut TestAppContext) {
+    let e = env();
+    let [a, b] = [e.entries[0].0.clone(), e.entries[1].0.clone()];
+    pair(&e, &a, &b, "RL 手机", "directed");
+    cx.update(|cx| {
+        dr_ui::touch::set_phone(true, cx);
+        dr_ui::theme::set_reduce_motion(Some(true), cx);
+    });
+    // On its side: upright a phone is too narrow for the graph.
+    let (rail, mut cx, _) = open_filled_at(cx, &e, 852.0);
+    let cx = &mut cx;
+    cx.simulate_resize(size(px(852.0), px(393.0)));
+    let peek = rail.read_with(cx, |r, _| r.peek().cloned()).unwrap();
+    rail.update(cx, |r, cx| r.toggle_peek(&a, cx));
+    draw(cx);
+    let card = cx.debug_bounds("peek-foot-card").expect("its card");
+    assert!(card.left() >= px(0.0) && card.right() <= px(852.0));
+    assert!(card.top() >= px(0.0) && card.bottom() <= px(393.0));
+    assert!(cx.debug_bounds("peek-card").is_none());
+    peek.read_with(cx, |peek, _| {
+        assert!(!peek.is_beside() && !peek.sheet_active());
+        assert_eq!(peek.subject(), Some(a.as_str()));
+    });
+    // A tap off it puts it away.
+    cx.simulate_click(gpui::point(px(426.0), px(6.0)), gpui::Modifiers::none());
+    draw(cx);
+    assert!(cx.debug_bounds("peek-foot-card").is_none());
+    assert_eq!(
+        peek.read_with(cx, |peek, _| peek.subject().map(str::to_owned)),
+        None
+    );
+}

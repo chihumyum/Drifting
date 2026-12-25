@@ -465,7 +465,8 @@
     "hideKeyboard": "收起鍵盤",
     "links": "連結",
     "search": "搜尋",
-    "yesterday": "昨天"
+    "yesterday": "昨天",
+    "noteMemory": "記下一條……"
   },
   "positionLink": {
     "copied": "已複製位置連結"

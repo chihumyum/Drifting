@@ -473,7 +473,8 @@
     "hideKeyboard": "Hide keyboard",
     "links": "Links",
     "search": "Search",
-    "yesterday": "Yesterday"
+    "yesterday": "Yesterday",
+    "noteMemory": "Write something to remember…"
   },
   "positionLink": {
     "copied": "Location link copied"
