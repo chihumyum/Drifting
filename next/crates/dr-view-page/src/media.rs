@@ -1446,14 +1446,25 @@ impl MediaModule {
         let p = theme.palette;
         let mod_key = self.module_key();
         let wash = p.wash_accent();
-        let mut grid = div().flex().flex_row().flex_wrap().gap(px(12.0));
+        // Two to a row on a phone, sharing it.
+        let phone = theme.touch();
+        let mut grid = if phone {
+            div().grid().grid_cols(2).gap(px(12.0))
+        } else {
+            div().flex().flex_row().flex_wrap().gap(px(12.0))
+        };
+        let tile = if phone {
+            Length::Definite(relative(1.0))
+        } else {
+            px(176.0).into()
+        };
         for item in &self.items {
             let hovered = self.hovered_item.as_deref() == Some(item.id.as_str());
             let lit = self.flash_active(item, window, cx);
             if item.missing {
                 grid = grid.child(
                     div()
-                        .w(px(176.0))
+                        .w(tile)
                         .child(self.render_gone_box(item, false, window, cx)),
                 );
                 continue;
@@ -1483,7 +1494,7 @@ impl MediaModule {
                 cx,
             )
             .relative()
-            .w(px(176.0))
+            .w(tile)
             .p(px(6.0))
             .rounded(px(radius::SM))
             .cursor_pointer()
@@ -1595,7 +1606,7 @@ impl MediaModule {
                 window,
                 cx,
             )
-            .w(px(176.0))
+            .w(tile)
             .min_h(px(136.0))
             .rounded(px(radius::SM))
             .cursor_pointer()
@@ -1840,7 +1851,7 @@ impl MediaModule {
     fn render_toolbar(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = Theme::of(window, cx);
         let p = theme.palette;
-        let show = self.hovered_module || self.add_menu_open || self.picker_open;
+        let show = theme.touch() || self.hovered_module || self.add_menu_open || self.picker_open;
         if !show {
             return div().into_any_element();
         }
@@ -2259,7 +2270,9 @@ impl MediaModule {
 
 impl Render for MediaModule {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = Theme::of(window, cx).palette;
+        let theme = Theme::of(window, cx);
+        let p = theme.palette;
+        let phone = theme.touch();
         let wash = p.wash_accent();
         let ring = p.accent.alpha(0.45);
         let root_id = format!("v3-media-{}-{}", self.host.entry, self.host.module.id);
@@ -2295,19 +2308,32 @@ impl Render for MediaModule {
             .on_drop(cx.listener(|v, paths: &ExternalPaths, _, cx| {
                 v.import_and_put_paths(paths.paths().to_vec(), cx);
             }))
-            .child(
-                div()
-                    .absolute()
-                    .top(px(-32.0))
-                    .left_0()
-                    .right_0()
-                    .h(px(32.0))
-                    .flex()
-                    .items_center()
-                    .justify_end()
-                    .child(self.render_toolbar(window, cx)),
-            )
+            .when(!phone, |el| {
+                el.child(
+                    div()
+                        .absolute()
+                        .top(px(-32.0))
+                        .left_0()
+                        .right_0()
+                        .h(px(32.0))
+                        .flex()
+                        .items_center()
+                        .justify_end()
+                        .child(self.render_toolbar(window, cx)),
+                )
+            })
             .child(body)
+            // On a phone nothing rests over the pictures to call their tools
+            // up: they stand under them.
+            .when(phone && !self.items.is_empty(), |el| {
+                el.child(
+                    div()
+                        .pt(px(8.0))
+                        .flex()
+                        .justify_end()
+                        .child(self.render_toolbar(window, cx)),
+                )
+            })
             .children(self.render_add_menu(window, cx))
             .children(self.render_picker(window, cx))
     }

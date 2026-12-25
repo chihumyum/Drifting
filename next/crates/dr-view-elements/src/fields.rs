@@ -66,6 +66,8 @@ const ROW_PAD_RIGHT: f32 = 6.0;
 const ROW_GAP: f32 = 10.0;
 /// The comment button and the ×, each this wide.
 const ROW_BUTTON: f32 = 18.0;
+/// On a phone.
+const PHONE_BUTTON: f32 = 36.0;
 /// A row with all it holds at their widths ([`KEY_WIDTH`], [`VALUE_ROOM`]):
 /// below this the column's gutters give way before the row does.
 pub const ROW_ROOM: f32 =
@@ -458,6 +460,10 @@ impl Render for Fields {
         let entity = cx.entity();
         let remove_label = t(cx, keys::kv_editor::REMOVE_ROW);
         let key_least = self.key_least(window, cx);
+        // On a phone a row's name has the line over its value, with the
+        // row's buttons at its end.
+        let phone = theme.touch();
+        let button = if phone { PHONE_BUTTON } else { ROW_BUTTON };
         let mut list = div().flex().flex_col().gap(px(6.0));
         for (ix, row) in self.rows.iter().enumerate() {
             let focused = Self::row_focused(row, window, cx);
@@ -497,7 +503,7 @@ impl Render for Fields {
                 let label = t(cx, keys::v3_review::WRITE_COMMENT);
                 div()
                     .id(ElementId::Name(format!("{group}-comment").into()))
-                    .size(px(ROW_BUTTON))
+                    .size(px(button))
                     .flex_none()
                     .flex()
                     .items_center()
@@ -533,14 +539,39 @@ impl Render for Fields {
                             });
                         }
                     })
-                    .child(sand::icon(Icon::CommentPlus, 11.0, p.ink(4).solid()))
+                    .child(sand::icon(
+                        Icon::CommentPlus,
+                        if phone { 17.0 } else { 11.0 },
+                        p.ink(4).solid(),
+                    ))
+            });
+            // Its buttons show while the caret is in the row; a finger held
+            // on the row writes the comment whether it is or not.
+            let held = kv_target.clone().filter(|_| phone).map(|target| {
+                let ws = self.ws.clone();
+                dr_ui::touch::on_hold(move |e, window, cx| {
+                    let (entry, module, row) = target.clone();
+                    let at = e.start_position;
+                    ws.update(cx, |ws, cx| {
+                        ws.open_part_composer(
+                            &entry,
+                            &module,
+                            dr_workspace::dto::CommentPartDto::KvRow { row },
+                            Some(at),
+                            None,
+                            window,
+                            cx,
+                        );
+                    })
+                    .ok();
+                })
             });
             let ws_action = self.ws.clone();
             let kv_action = kv_target;
             let focus_action = value_focus;
             let x = div()
                 .id(ElementId::Name(format!("{group}-remove").into()))
-                .size(px(ROW_BUTTON))
+                .size(px(button))
                 .flex_none()
                 .flex()
                 .items_center()
@@ -556,7 +587,88 @@ impl Render for Fields {
                     }
                 })
                 .on_click(remove)
-                .child(sand::icon(Icon::Close, 10.0, p.ink(4).solid()));
+                .child(sand::icon(
+                    Icon::Close,
+                    if phone { 15.0 } else { 10.0 },
+                    p.ink(4).solid(),
+                ));
+            let key = // The key column gives way before the value does
+                    // (r1206 FH): KEY_WIDTH while the row has room for both,
+                    // down to `key_least` on a narrow slip.
+                    div()
+                        .id(ElementId::Name(format!("field-key-group-{}", row.n).into()))
+                        .debug_selector({
+                            let selector = format!("{selector}-key");
+                            move || selector
+                        })
+                        .map(|el| {
+                            if phone {
+                                el.flex_1().min_w_0()
+                            } else {
+                                el.flex_basis(px(KEY_WIDTH))
+                                    .flex_grow(0.0)
+                                    .flex_shrink(GIVES_WAY_FIRST)
+                                    .min_w(px(key_least))
+                                    .pt(px(2.0))
+                            }
+                        })
+                        .font_role(Role::Index)
+                        .map(|el| {
+                            if phone {
+                                el.type_px(s.label, s.line_body)
+                            } else {
+                                el.type_px(KEY_TYPE, 18.0)
+                            }
+                        })
+                        .text_color(p.ink(3).solid())
+                        .when(matches!(self.owner, Owner::Module { .. }), |d| {
+                            d.role(gpui::Role::Group)
+                                .aria_label(t(cx, keys::kv_editor::KEY_PLACEHOLDER))
+                        })
+                        .child(row.key.clone());
+            let value = div()
+                .id(ElementId::Name(
+                    format!("field-value-group-{}", row.n).into(),
+                ))
+                .debug_selector({
+                    let selector = format!("{selector}-value");
+                    move || selector
+                })
+                .map(|el| {
+                    if phone {
+                        el.w_full()
+                    } else {
+                        el.flex_basis(px(VALUE_ROOM))
+                            .flex_grow(1.0)
+                            .flex_shrink(1.0)
+                    }
+                })
+                .min_w_0()
+                .font_role(Role::Prose)
+                .map(|el| {
+                    if phone {
+                        el.type_px(s.body, s.body * 1.6)
+                    } else {
+                        el.type_px(s.caption, s.caption * 1.6)
+                    }
+                })
+                .text_color(p.ink(1).solid())
+                .when(matches!(self.owner, Owner::Module { .. }), |d| {
+                    d.role(gpui::Role::Group)
+                        .aria_label(t(cx, keys::kv_editor::VALUE_PLACEHOLDER))
+                })
+                .child(row.value.clone())
+                .children(kv_ul)
+                .children(row.failed.then(|| t(cx, keys::k4_pages::SAVE_FAILED)))
+                .children(row.failed.then(|| {
+                    dr_ui::components::Button::new(
+                        ElementId::Name(format!("retry-kv-{retry_n}").into()),
+                        t(cx, keys::markdown_share::RETRY),
+                    )
+                    .on_click(cx.listener(move |v, _, window, cx| {
+                        v.commit_module(retry_n, true, window, cx)
+                    }))
+                }));
             list = list.child(
                 glass::glass_box(
                     ElementId::Name(group.clone()),
@@ -602,65 +714,26 @@ impl Render for Fields {
                 .flex_row()
                 .items_start()
                 .gap(px(ROW_GAP))
-                .child(
-                    // The key column gives way before the value does
-                    // (r1206 FH): KEY_WIDTH while the row has room for both,
-                    // down to `key_least` on a narrow slip.
-                    div()
-                        .id(ElementId::Name(format!("field-key-group-{}", row.n).into()))
-                        .debug_selector({
-                            let selector = format!("{selector}-key");
-                            move || selector
-                        })
-                        .flex_basis(px(KEY_WIDTH))
-                        .flex_grow(0.0)
-                        .flex_shrink(GIVES_WAY_FIRST)
-                        .min_w(px(key_least))
-                        .pt(px(2.0))
-                        .font_role(Role::Index)
-                        .type_px(KEY_TYPE, 18.0)
-                        .text_color(p.ink(3).solid())
-                        .when(matches!(self.owner, Owner::Module { .. }), |d| {
-                            d.role(gpui::Role::Group)
-                                .aria_label(t(cx, keys::kv_editor::KEY_PLACEHOLDER))
-                        })
-                        .child(row.key.clone()),
-                )
-                .child(
-                    div()
-                        .id(ElementId::Name(
-                            format!("field-value-group-{}", row.n).into(),
-                        ))
-                        .debug_selector({
-                            let selector = format!("{selector}-value");
-                            move || selector
-                        })
-                        .flex_basis(px(VALUE_ROOM))
-                        .flex_grow(1.0)
-                        .flex_shrink(1.0)
-                        .min_w_0()
-                        .font_role(Role::Prose)
-                        .type_px(s.caption, s.caption * 1.6)
-                        .text_color(p.ink(1).solid())
-                        .when(matches!(self.owner, Owner::Module { .. }), |d| {
-                            d.role(gpui::Role::Group)
-                                .aria_label(t(cx, keys::kv_editor::VALUE_PLACEHOLDER))
-                        })
-                        .child(row.value.clone())
-                        .children(kv_ul)
-                        .children(row.failed.then(|| t(cx, keys::k4_pages::SAVE_FAILED)))
-                        .children(row.failed.then(|| {
-                            dr_ui::components::Button::new(
-                                ElementId::Name(format!("retry-kv-{retry_n}").into()),
-                                t(cx, keys::markdown_share::RETRY),
+                .children(held)
+                .map(|el| {
+                    if phone {
+                        el.flex_col()
+                            .gap(px(2.0))
+                            .child(
+                                div()
+                                    .w_full()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .child(key)
+                                    .children(comment_btn)
+                                    .child(x),
                             )
-                            .on_click(cx.listener(
-                                move |v, _, window, cx| v.commit_module(retry_n, true, window, cx),
-                            ))
-                        })),
-                )
-                .children(comment_btn)
-                .child(x),
+                            .child(value)
+                    } else {
+                        el.child(key).child(value).children(comment_btn).child(x)
+                    }
+                }),
             );
         }
         page::column(look, ROW_ROOM, div().flex().flex_col().child(list))

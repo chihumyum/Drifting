@@ -61,6 +61,37 @@ pub const PAGE_GUTTER: f32 = 40.0;
 /// The 0.1 client's page title (`.page__title`: 42 px).
 pub const TITLE_SIZE: f32 = 42.0;
 
+/// The same on a phone (the phone prototype's `.doc`): 26 px at the sides, a
+/// page's title at 25 on 34.
+pub const PHONE_GUTTER: f32 = dr_ui::components::paper::PHONE_INSET;
+pub const PHONE_TITLE: (f32, f32) = (25.0, 34.0);
+/// The prose as it stands on a phone until the author sets it: 18 on 33, 14
+/// under a paragraph, justified.
+const PHONE_PROSE: [(&str, f64); 3] = [
+    (dr_editor::settings::FONT_SIZE, 18.0),
+    (dr_editor::settings::LINE_HEIGHT, 33.0 / 18.0),
+    (dr_editor::settings::PARAGRAPH_SPACING, 14.0 / 18.0),
+];
+/// H1, H2 and H3 on a phone (22, 20 and 19 over 18): under the page's title,
+/// which is smaller there too.
+const PHONE_HEADINGS: [f32; 3] = [22.0 / 18.0, 20.0 / 18.0, 19.0 / 18.0];
+
+/// A page's title on a phone, at the interface's text size.
+pub fn phone_title(theme: &Theme) -> (f32, f32) {
+    let more = theme.scale.body - 16.0;
+    (PHONE_TITLE.0 + more, PHONE_TITLE.1 + more)
+}
+
+/// How far in from the paper's edges the text stands: [`PAGE_GUTTER`], or
+/// the phone's.
+pub fn page_gutter(cx: &App) -> f32 {
+    if dr_ui::touch::is_phone(cx) {
+        PHONE_GUTTER
+    } else {
+        PAGE_GUTTER
+    }
+}
+
 /// A page's editor: one prose document, or the whole book.
 #[derive(Clone)]
 pub enum PageView {
@@ -284,8 +315,25 @@ impl From<&SavedPosition> for ReadingPosition {
 /// width, so this keeps the title over the text.
 pub fn editor_settings(cx: &App) -> EditorSettings {
     let file = Settings::read(cx);
-    let mut settings = EditorSettings::from_values(|key| Some(file.get(key)));
-    settings.page_width -= 2.0 * PAGE_GUTTER;
+    let phone = dr_ui::touch::is_phone(cx);
+    let mut settings = EditorSettings::from_values(|key| {
+        let kept = || {
+            crate::settings::registry::find(key).is_some_and(|def| file.stored(def, None).is_some())
+        };
+        if phone && !kept() {
+            if key == dr_editor::settings::JUSTIFY {
+                return Some(true.into());
+            }
+            if let Some((_, value)) = PHONE_PROSE.iter().find(|(k, _)| *k == key) {
+                return Some((*value).into());
+            }
+        }
+        Some(file.get(key))
+    });
+    if phone {
+        settings.heading_scale = PHONE_HEADINGS;
+    }
+    settings.page_width -= 2.0 * page_gutter(cx);
     settings.font_family = crate::settings::fonts::resolved_prose_family(cx);
     settings
 }
@@ -294,7 +342,12 @@ pub fn editor_settings(cx: &App) -> EditorSettings {
 /// editor draws no ground of its own: the paper under it is the page, with
 /// its rounded corners.
 pub fn base_style(theme: &Theme) -> ProseStyle {
-    dr_editor::prose_base_style(theme, px(PAGE_GUTTER), px(TITLE_SIZE))
+    let (gutter, title) = if theme.touch() {
+        (PHONE_GUTTER, PHONE_TITLE.0)
+    } else {
+        (PAGE_GUTTER, TITLE_SIZE)
+    };
+    dr_editor::prose_base_style(theme, px(gutter), px(title))
 }
 
 pub(crate) fn block_style_for(theme: &Theme, settings: &EditorSettings) -> BlockStyle {
