@@ -430,6 +430,19 @@ fn notice(ws: &Shell) -> Option<(String, bool)> {
     Some((toast.text.to_string(), toast.offer.as_ref()?.redo))
 }
 
+/// Whether the notice's button is drawn, whichever notice it is by now.
+fn offer_drawn(cx: &mut VisualTestContext) -> bool {
+    [
+        "workspace-toast-offer-1",
+        "workspace-toast-offer-2",
+        "workspace-toast-offer-3",
+        "workspace-toast-offer-4",
+        "workspace-toast-offer-5",
+    ]
+    .into_iter()
+    .any(|selector| seen(cx, selector).is_some())
+}
+
 #[gpui::test]
 fn the_page_card_takes_back_the_last_step(cx: &mut TestAppContext) {
     let (_dir, lib, id) = seed();
@@ -493,19 +506,16 @@ fn the_page_card_takes_back_the_last_step(cx: &mut TestAppContext) {
     });
     assert_eq!(chapters(&view, cx), before);
     until(&view, cx, "the notice", |ws| {
-        notice(ws).is_some_and(|n| n.0.starts_with("移动 · "))
+        notice(ws).is_some_and(|n| n.0.starts_with("移动 · ") && n.1)
     });
-    assert!(seen(cx, "workspace-toast-offer-1").is_some());
+    assert!(offer_drawn(cx));
 
     tap(cx, more);
     bounds(cx, "phone-page-card-card");
     assert!(seen(cx, "phone-page-undo").is_none(), "nothing is left");
-    assert!(
-        seen(cx, "workspace-toast-offer-1").is_none(),
-        "the notice is not over the card"
-    );
+    assert!(!offer_drawn(cx), "the notice is not over the card");
     tap(cx, away);
-    assert!(seen(cx, "workspace-toast-offer-1").is_some());
+    assert!(offer_drawn(cx));
 }
 
 /// Deleting the last open paper leads to Project Home, which has no ⋯.
