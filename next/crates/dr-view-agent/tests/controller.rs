@@ -149,6 +149,45 @@ fn wait(mut ready: impl FnMut() -> bool) {
     }
 }
 
+/// A turn is over for its reader a moment before its worker is let go. What
+/// is sent in that moment is not refused; what is sent while the turn is
+/// still answered is.
+#[test]
+fn a_message_sent_as_a_turn_ends_waits_for_it() {
+    const TURNS: usize = 24;
+    let f = Fixture::new();
+    let (release, gate) = oneshot::channel();
+    let mut turns = vec![vec![Step::Wait(gate), finish(FinishReason::Complete)]];
+    turns.resize_with(TURNS, || {
+        vec![
+            event(DriverEvent::TextDelta {
+                index: 0,
+                text: f.text(),
+            }),
+            finish(FinishReason::Complete),
+        ]
+    });
+    let driver = Arc::new(ScriptedDriver::new(turns));
+    let controller = AgentController::new(f.ws.clone(), driver, no_tools()).unwrap();
+    let conversation = ConversationId::new_v7();
+    let send = || block_on(controller.start_job(f.start(conversation.clone())));
+    send().unwrap();
+    assert!(send().is_err());
+    release.send(()).unwrap();
+    for sent in 1..TURNS {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let runs = controller.snapshot(&f.book, &conversation).unwrap().runs;
+            if runs.len() == sent && runs.iter().all(|run| run.state.is_terminal()) {
+                break;
+            }
+            assert!(Instant::now() < deadline, "turn {sent} does not end");
+        }
+        send().unwrap_or_else(|error| panic!("after turn {sent}: {error}"));
+    }
+    block_on(controller.close()).unwrap();
+}
+
 #[test]
 fn accepted_workspace_job_outlives_its_waiter_and_close_waits_for_the_write() {
     let f = Fixture::new();

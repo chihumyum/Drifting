@@ -302,14 +302,29 @@ impl AgentController {
         self.start_job_with_images(start, dr_agent::ImageAttachments::default())
     }
 
+    /// The conversation's last turn is over for its reader a moment before
+    /// its worker is let go: a message sent in that moment waits for it.
     pub fn start_job_with_images(
         &self,
         start: Start,
         images: dr_agent::ImageAttachments,
     ) -> BoxFuture<'static, Result<String, String>> {
-        long_tasks::spawn_start(
-            self.prepare_start(long_tasks::StartRequest::Author(start, images), None),
-        )
+        let ending = {
+            let state = self.inner.state.lock().expect("Agent service");
+            (state.runs.values())
+                .find(|run| run.conversation == start.conversation && run.control.is_over())
+                .map(|run| run.completion.clone())
+        };
+        let request = long_tasks::StartRequest::Author(start, images);
+        let Some(ending) = ending else {
+            return long_tasks::spawn_start(self.prepare_start(request, None));
+        };
+        let controller = self.clone();
+        async move {
+            let _ = ending.await;
+            long_tasks::spawn_start(controller.prepare_start(request, None)).await
+        }
+        .boxed()
     }
 
     /// The bytes of `image` in `conversation`, when this device holds them

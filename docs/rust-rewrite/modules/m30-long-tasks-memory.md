@@ -71,7 +71,7 @@ cargo drifting workspace scenario crates/dr-view-agent/scenarios/home-cards.json
 - `ToolContext::observe_read`：只给本地成功读取的执行管线。M29 原目录不变，`prose.read` 成功后绑定规范段落和 frontier；观察与 ToolFinished 同事务保存。
 - `dr_agent::context`：固定事实、完整组裁剪、检查点验证及宿主历史分页读取。
 - `dr_agent::memory`：`project / load / read_page / edit / replace / clear / edit_once`；读写都验证书仍存在且未回收。
-- `AgentController::{start_job,resume_job,stop_conversation,task_view,workspace_job}`：在返回 future 前预留关闭租约，独立 worker 持有至 ACK；取消等待者不丢已接受的操作。
+- `AgentController::{start_job,resume_job,stop_conversation,task_view,workspace_job}`：在返回 future 前预留关闭租约，独立 worker 持有至 ACK；取消等待者不丢已接受的操作。一个对话同时只有一轮：正在回答时再开一轮会被拒；上一轮已经写完、worker 还没放手的那一小会儿里作者发出的消息（`start_job`、`start_job_with_images`）等它放手再开始。
 - `AgentController::{suggestions,trigger_suggestions,open_suggestion,dismiss_suggestion,set_proactive_enabled}`：模型任务与本机游标均由 controller 拥有，不依赖面板存活。（`skip_organize` 随整理卡去掉了。）作品主页的建议卡（`dr_view_agent::home_cards`，HC）是它们现在唯一的调用方。
 - `ProjectMemoryView::reveal`：按 memory id 滚动，绘制目标后 ACK；读取失败、目标移除、关闭／切书取消定位。
 
