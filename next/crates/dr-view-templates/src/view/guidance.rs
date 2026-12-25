@@ -61,34 +61,10 @@ impl TemplateEditor {
                 } else {
                     Icon::ChevronRight
                 })
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.preview_open = !this.preview_open;
-                    if !this.preview_open {
-                        this.preview_task = None;
-                        this.preview_cache = crate::preview::Cache::default();
-                    }
-                    cx.notify();
-                })),
+                .on_click(cx.listener(|this, _, _, cx| this.toggle_preview(cx))),
         );
         if self.preview_open {
-            self.ensure_preview(cx);
-            let body = match &self.preview_cache.text {
-                Some(Ok(text)) => div()
-                    .id("k5-preview-text")
-                    .role(gpui::Role::Label)
-                    .aria_label(text.clone())
-                    .child(dr_ui::text::wrapped(text.clone()))
-                    .into_any_element(),
-                Some(Err(())) => t(cx, k::PREVIEW_FAILED).into_any_element(),
-                None if self.preview_request().is_some() => {
-                    dr_ui::components::Loading::new("k5-preview-loading")
-                        .inline()
-                        .immediate()
-                        .label(t(cx, k::PREVIEW_LOADING))
-                        .into_any_element()
-                }
-                None => t(cx, k::PREVIEW_FAILED).into_any_element(),
-            };
+            let body = self.preview_body(cx);
             section = section.child(
                 div()
                     .id("k5-preview")
@@ -101,6 +77,37 @@ impl TemplateEditor {
             );
         }
         section.into_any_element()
+    }
+
+    pub(super) fn toggle_preview(&mut self, cx: &mut Context<Self>) {
+        self.preview_open = !self.preview_open;
+        if !self.preview_open {
+            self.preview_task = None;
+            self.preview_cache = crate::preview::Cache::default();
+        }
+        cx.notify();
+    }
+
+    /// The template as the Agent sees it, read again as the draft changes.
+    pub(super) fn preview_body(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        self.ensure_preview(cx);
+        match &self.preview_cache.text {
+            Some(Ok(text)) => div()
+                .id("k5-preview-text")
+                .role(gpui::Role::Label)
+                .aria_label(text.clone())
+                .child(dr_ui::text::wrapped(text.clone()))
+                .into_any_element(),
+            Some(Err(())) => t(cx, k::PREVIEW_FAILED).into_any_element(),
+            None if self.preview_request().is_some() => {
+                dr_ui::components::Loading::new("k5-preview-loading")
+                    .inline()
+                    .immediate()
+                    .label(t(cx, k::PREVIEW_LOADING))
+                    .into_any_element()
+            }
+            None => t(cx, k::PREVIEW_FAILED).into_any_element(),
+        }
     }
 
     fn ensure_preview(&mut self, cx: &mut Context<Self>) {

@@ -338,135 +338,150 @@ impl BenchPage {
             .into_any_element()
     }
 
-    /// The preview: the module at the size shown, with the values chosen,
-    /// in the shade chosen, as wide as chosen.
     fn preview(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let window_theme = Theme::of(window, cx);
-        let bench = self.bench.read(cx);
-        let Some(value) = bench.value.clone() else {
-            return div().into_any_element();
-        };
-        let dark = bench.dark.unwrap_or(window_theme.dark());
-        let appearance = if dark {
-            Appearance::Dark
-        } else {
-            Appearance::Light
-        };
-        let theme = Theme {
-            appearance,
-            palette: appearance.palette(),
-            ..window_theme
-        };
-        let p = theme.palette;
-        if value.blocks.is_empty() {
-            let wp = window_theme.palette;
-            return div()
-                .id("module-bench-empty")
-                .debug_selector(|| "module-bench-empty".into())
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap(px(12.0))
-                .py(px(60.0))
-                .px(px(20.0))
-                .rounded(px(radius::MD))
-                .border(px(surface::HAIRLINE))
-                .border_color(wp.hairline())
-                .text_color(wp.ink(4).solid())
-                .type_px(window_theme.scale.caption, window_theme.scale.line_caption)
-                .child(sand::icon(Icon::ImagePlus, 24.0, wp.ink(4).solid()))
-                .child(t(cx, k::DROP_SKETCH))
-                .into_any_element();
-        }
-        let size = bench.size;
-        let (scope, blanks) = match bench.content {
-            Content::Sample => (Scope::sample(&value), Blanks::Dash),
-            Content::Blank => (Scope::blank(&value), Blanks::Names),
-            Content::Real => match &bench.real {
-                Some(real) => {
-                    let names = BookNames(bench.book().cloned());
-                    (Scope::read(&real.values, &names), Blanks::Dash)
-                }
-                None => (Scope::empty(), Blanks::Dash),
-            },
-        };
-        let laid = plan::plan(&value, &scope, size, &AppWords(cx));
-        let e = self.bench.clone();
-        let picking = laid.own.then(|| Picking {
-            picked: bench.sel_node.clone(),
-            on_pick: Rc::new(move |path: &[u16], _: &mut Window, cx: &mut App| {
-                let path = path.to_vec();
-                e.update(cx, |b, cx| b.pick_node(path, cx));
-            }),
-        });
-        let look = paint::paint_with(
-            "module-bench-look",
-            &laid,
-            blanks,
-            None,
-            theme,
-            picking,
-            window,
-            cx,
-        );
-        let bench = self.bench.read(cx);
-        let width = if size == LookSize::Full {
-            None
-        } else {
-            bench.breadth.px()
-        };
-        let frame = div()
-            .id("module-bench-preview")
-            .debug_selector(|| "module-bench-preview".into())
-            .w_full()
-            .self_center()
-            .when_some(width, |el, w| el.max_w(px(w)));
-        let s = theme.scale;
-        let body = match size {
-            LookSize::Line => div()
-                .w(px(300.0))
-                .mx_auto()
-                .p(px(12.0))
-                .rounded(px(radius::MD))
-                .border(px(surface::HAIRLINE))
-                .border_color(p.hairline())
-                .flex()
-                .flex_col()
-                .gap(px(6.0))
-                .when_some(bench.real.as_ref(), |el, real| {
-                    el.child(
-                        div()
-                            .font_role(Role::Ui)
-                            .type_px(s.body, s.line_body)
-                            .text_color(p.ink(1).solid())
-                            .child(real.title.clone()),
-                    )
-                })
-                .child(look),
-            _ => div()
-                .w_full()
-                .rounded(px(radius::MD))
-                .border(px(surface::HAIRLINE))
-                .border_color(p.hairline())
-                .pt(px(22.0))
-                .px(px(24.0))
-                .pb(px(26.0))
-                .flex()
-                .flex_col()
-                .gap(px(8.0))
-                .child(
-                    div()
-                        .font_role(Role::Structure)
-                        .type_px(s.caption, s.line_caption)
-                        .text_color(p.ink(3).solid())
-                        .child(value.name.clone()),
-                )
-                .child(look),
-        };
-        frame
-            .child(paper::flat_surface(p.page, body))
-            .into_any_element()
+        preview(&self.bench, true, window, cx)
     }
+}
+
+/// The preview: the module at the size shown, with the values chosen, in
+/// the shade chosen, as wide as chosen. `by_hand`: there are columns to lay
+/// it out in, so a press on a part picks it, and a sketch can be dropped
+/// where there is nothing yet.
+pub(crate) fn preview(
+    bench_entity: &Entity<Bench>,
+    by_hand: bool,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    let window_theme = Theme::of(window, cx);
+    let bench = bench_entity.read(cx);
+    let Some(value) = bench.value.clone() else {
+        return div().into_any_element();
+    };
+    let dark = bench.dark.unwrap_or(window_theme.dark());
+    let appearance = if dark {
+        Appearance::Dark
+    } else {
+        Appearance::Light
+    };
+    let theme = Theme {
+        appearance,
+        palette: appearance.palette(),
+        ..window_theme
+    };
+    let p = theme.palette;
+    if value.blocks.is_empty() {
+        let wp = window_theme.palette;
+        return div()
+            .id("module-bench-empty")
+            .debug_selector(|| "module-bench-empty".into())
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(px(12.0))
+            .py(px(60.0))
+            .px(px(20.0))
+            .rounded(px(radius::MD))
+            .border(px(surface::HAIRLINE))
+            .border_color(wp.hairline())
+            .text_color(wp.ink(4).solid())
+            .type_px(window_theme.scale.caption, window_theme.scale.line_caption)
+            .map(|el| match by_hand {
+                true => el
+                    .child(sand::icon(Icon::ImagePlus, 24.0, wp.ink(4).solid()))
+                    .child(t(cx, k::DROP_SKETCH)),
+                false => el.child(sand::icon(Icon::Stitched, 24.0, wp.ink(4).solid())),
+            })
+            .into_any_element();
+    }
+    let size = bench.size;
+    let (scope, blanks) = match bench.content {
+        Content::Sample => (Scope::sample(&value), Blanks::Dash),
+        Content::Blank => (Scope::blank(&value), Blanks::Names),
+        Content::Real => match &bench.real {
+            Some(real) => {
+                let names = BookNames(bench.book().cloned());
+                (Scope::read(&real.values, &names), Blanks::Dash)
+            }
+            None => (Scope::empty(), Blanks::Dash),
+        },
+    };
+    let laid = plan::plan(&value, &scope, size, &AppWords(cx));
+    let e = bench_entity.clone();
+    let picking = (by_hand && laid.own).then(|| Picking {
+        picked: bench.sel_node.clone(),
+        on_pick: Rc::new(move |path: &[u16], _: &mut Window, cx: &mut App| {
+            let path = path.to_vec();
+            e.update(cx, |b, cx| b.pick_node(path, cx));
+        }),
+    });
+    let look = paint::paint_with(
+        "module-bench-look",
+        &laid,
+        blanks,
+        None,
+        theme,
+        picking,
+        window,
+        cx,
+    );
+    let bench = bench_entity.read(cx);
+    let width = if size == LookSize::Full {
+        None
+    } else {
+        bench.breadth.px()
+    };
+    let frame = div()
+        .id("module-bench-preview")
+        .debug_selector(|| "module-bench-preview".into())
+        .w_full()
+        .self_center()
+        .when_some(width, |el, w| el.max_w(px(w)));
+    let s = theme.scale;
+    let body = match size {
+        LookSize::Line => div()
+            .w(px(300.0))
+            .mx_auto()
+            .p(px(12.0))
+            .rounded(px(radius::MD))
+            .border(px(surface::HAIRLINE))
+            .border_color(p.hairline())
+            .flex()
+            .flex_col()
+            .gap(px(6.0))
+            .when_some(bench.real.as_ref(), |el, real| {
+                el.child(
+                    div()
+                        .font_role(Role::Ui)
+                        .type_px(s.body, s.line_body)
+                        .text_color(p.ink(1).solid())
+                        .child(real.title.clone()),
+                )
+            })
+            .child(look),
+        _ => div()
+            .w_full()
+            .rounded(px(radius::MD))
+            .border(px(surface::HAIRLINE))
+            .border_color(p.hairline())
+            .pt(px(22.0))
+            .px(px(24.0))
+            .pb(px(26.0))
+            .flex()
+            .flex_col()
+            .gap(px(8.0))
+            .child(
+                div()
+                    .font_role(Role::Structure)
+                    .type_px(s.caption, s.line_caption)
+                    .text_color(p.ink(3).solid())
+                    .child(value.name.clone()),
+            )
+            .child(look),
+    };
+    frame
+        .child(paper::flat_surface(p.page, body))
+        .into_any_element()
 }
 
 /// Entry titles from the book in front; a picture is drawn as its empty

@@ -1056,6 +1056,15 @@ impl Workspace {
     /// Whether this cached companion body is still shown in its own pane.
     /// Used to cancel UI-owned operations when a tab closes or is covered.
     pub fn companion_visible(&self, body: gpui::EntityId) -> bool {
+        // A phone's workbench holds the same conversation under its preview.
+        if self.bench_on_top() && self.settings.is_none() && !self.modal() {
+            return self
+                .companion
+                .borrow()
+                .get(pane_slug(PaneId::Primary))
+                .and_then(Option::as_ref)
+                .is_some_and(|panel| panel.body.entity_id() == body);
+        }
         if !self.right.open || self.immersive || self.covered() {
             return false;
         }
@@ -2152,6 +2161,9 @@ fn right_body(
 ) -> AnyElement {
     let fill_width = right_pane_fill_width(ws, pane, window);
     match tab {
+        // The workbench over a phone's window holds the conversation; one
+        // view is drawn in one place.
+        RightTab::Companion if ws.bench_on_top() => div().size_full().into_any_element(),
         // M31: the 帮手 panel, when the app has one.
         RightTab::Companion => match companion_panel(ws, pane, window, cx) {
             Some(panel) => {

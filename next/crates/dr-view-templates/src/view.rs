@@ -33,6 +33,7 @@ use crate::model;
 mod custom;
 mod guidance;
 mod levels;
+mod phone;
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Binding {
@@ -202,6 +203,8 @@ pub struct TemplateEditor {
     /// In the structure's floating panel (`kernel-v5.md` §9).
     compact: Option<dr_shell::v3::CompactTemplate>,
     full_after_save: Option<gpui::AnyWindowHandle>,
+    /// What a phone shows of it (`view/phone.rs`).
+    phone: phone::Phone,
     host: PageViewHost,
     base: Option<EntryTemplate>,
     draft: EntryTemplate,
@@ -281,6 +284,7 @@ impl TemplateEditor {
         let mut this = Self {
             compact: None,
             full_after_save: None,
+            phone: phone::Phone::default(),
             host,
             base: template,
             draft,
@@ -606,10 +610,11 @@ impl TemplateEditor {
             let id: SharedString = format!("k5-{:?}", binding).into();
             let which = binding.clone();
             let input = if multiline {
+                let framed = !self.on_phone(cx);
                 let field = cx.new(|cx| {
-                    TextArea::new(id, window, cx)
-                        .with_text(value.clone())
-                        .framed(2.)
+                    let area = TextArea::new(id, window, cx).with_text(value.clone());
+                    // A phone writes on the card itself.
+                    if framed { area.framed(2.) } else { area }
                 });
                 let sub = cx.subscribe_in(
                     &field,
@@ -779,12 +784,14 @@ impl TemplateEditor {
                             this.base = Some(saved.clone());
                             this.finish_create(cx);
                             this.open_full_if_asked(cx);
+                            this.close_if_asked(cx);
                             if std::mem::take(&mut this.settle_after_save) {
                                 this.settle(cx);
                             }
                         }
                         Err(error) => {
                             this.full_after_save = None;
+                            this.phone.close_after_save = None;
                             this.settle_after_save = false;
                             this.error = Some(matches!(error, dr_workspace::WsError::Conflict(_)))
                         }
@@ -807,16 +814,39 @@ impl TemplateEditor {
         self.picker = Some((picker, window.mouse_position()));
         cx.notify();
     }
+    /// What can be added: any template takes any module, 「下面的条目」 once.
+    fn addable(&self) -> Vec<&'static str> {
+        model::MODULES
+            .iter()
+            .chain(model::FIELDS)
+            .copied()
+            .filter(|kind| *kind != "children" || !model::has_children_module(&self.draft))
+            .collect()
+    }
+    fn add_module(&mut self, kind: &str, cx: &App) {
+        model::add_module(
+            &mut self.draft,
+            model::module(kind, type_label(kind, cx).to_string()),
+        );
+    }
+    fn set_field_type(&mut self, module: &str, field: &str, kind: &str) {
+        let Some(module) = self.draft.modules.iter_mut().find(|m| m.id == module) else {
+            return;
+        };
+        let Some(def) = module.config.defs.iter_mut().find(|f| f.id == field) else {
+            return;
+        };
+        def.field_type = kind.to_owned();
+        if kind == "aliases" {
+            module.config.aliases_field = Some(field.to_owned());
+        } else if module.config.aliases_field.as_deref() == Some(field) {
+            module.config.aliases_field = None;
+        }
+    }
     fn picker(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (which, at) = self.picker.clone()?;
         let values: Vec<&str> = match which {
-            // Any template takes any module, 「下面的条目」 once.
-            Picker::Add => model::MODULES
-                .iter()
-                .chain(model::FIELDS)
-                .copied()
-                .filter(|kind| *kind != "children" || !model::has_children_module(&self.draft))
-                .collect(),
+            Picker::Add => self.addable(),
         };
         let mut menu = Menu::new("k5-picker");
         for value in values {
@@ -831,10 +861,7 @@ impl TemplateEditor {
                     label,
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    model::add_module(
-                        &mut this.draft,
-                        model::module(&value, type_label(&value, cx).to_string()),
-                    );
+                    this.add_module(&value, cx);
                     this.picker = None;
                     cx.notify();
                 })),
@@ -861,10 +888,11 @@ impl TemplateEditor {
     /// §8). A template has no mark to fall back to, so it offers none.
     fn show_marks(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let at = window.mouse_position();
+        let on_phone = self.on_phone(cx);
         let pick = cx.entity().downgrade();
         let dismiss = cx.entity().downgrade();
         let picker = cx.new(|cx| {
-            dr_shell::v3::mark::MarkPicker::new(
+            let picker = dr_shell::v3::mark::MarkPicker::new(
                 self.draft.id.clone(),
                 self.draft.mark.clone(),
                 false,
@@ -885,7 +913,8 @@ impl TemplateEditor {
                 },
                 window,
                 cx,
-            )
+            );
+            if on_phone { picker.on_sheet() } else { picker }
         });
         self.marks = Some((picker, at));
         cx.notify();
@@ -897,6 +926,18 @@ impl TemplateEditor {
         } else {
             overlay::float(Place::Point(at), Layer::Popover, picker).into_any_element()
         })
+    }
+
+    /// Whether the save button takes a press.
+    fn can_save(&self) -> bool {
+        !self.saving
+            && self.dirty()
+            && !self.draft.name.trim().is_empty()
+            && self
+                .host
+                .book
+                .v3()
+                .is_some_and(|book| model::validate_actions(&self.draft, &book.templates).is_ok())
     }
 
     /// While creating, the editor sits in the 「新建模板」 dialog: its menus
@@ -1108,18 +1149,7 @@ impl TemplateEditor {
                         )
                         .on_change(move |ix, _, cx| {
                             entity.update(cx, |this, cx| {
-                                if let Some(module) =
-                                    this.draft.modules.iter_mut().find(|x| x.id == m)
-                                    && let Some(field) =
-                                        module.config.defs.iter_mut().find(|x| x.id == f)
-                                {
-                                    field.field_type = types[ix].clone();
-                                    if field.field_type == "aliases" {
-                                        module.config.aliases_field = Some(f.clone());
-                                    } else if module.config.aliases_field.as_deref() == Some(&f) {
-                                        module.config.aliases_field = None;
-                                    }
-                                }
+                                this.set_field_type(&m, &f, &types[ix]);
                                 cx.notify();
                             })
                         }),
@@ -1172,6 +1202,9 @@ impl TemplateEditor {
 
 impl Render for TemplateEditor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.on_phone(cx) {
+            return self.render_phone(window, cx);
+        }
         let theme = Theme::of(window, cx);
         let p = theme.palette;
         let (page_space, rail) = (theme.density.page(), theme.density.rail());
@@ -1185,14 +1218,7 @@ impl Render for TemplateEditor {
             .small()
             .primary()
             .busy(self.saving)
-            .disabled(
-                self.saving
-                    || !self.dirty()
-                    || self.draft.name.trim().is_empty()
-                    || self.host.book.v3().is_none_or(|book| {
-                        model::validate_actions(&self.draft, &book.templates).is_err()
-                    }),
-            )
+            .disabled(!self.can_save())
             .on_click(cx.listener(|this, _, _, cx| this.save(cx)));
         let mut mark_symbol = sand::KindMark::new("k5-mark-symbol", mark).scale(1.5);
         if let Some(rgb) = parsed_color {

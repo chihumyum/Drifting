@@ -79,6 +79,10 @@
 - 设置一组一页：先是列表，点一组进去，左上角返回。名字在上、控件在下，开关留在一行的右头。快捷键、界面字号、紧凑度、纸张宽度、Markdown 文件夹、外部 Agent 访问、检查更新、重看导览手机上没有。
 - 全部项目两本一行：封面，下面是名字、字数（没开成书的是条目数）和上次写的时间；再往下是最近十六周的热力图，和「我的模板」「我的模块」「最近删除」三行。右上是铃铛和账号；脚下是换封面画风、新建项目、导入（一张卡，三种文件）。点封面打开；按住出它的卡：梗概、近 30 天、进度、编辑、导出、移到最近删除。没有「从 0.1 导入」。
 - 新建项目、编辑、最近删除、我的模板、我的模块各是一整页（`touch::Page`）；移到最近删除、立即删除这些要问一句的，从脚下出一张卡，底下那一页还在。
+- 结构、一个层级、一个模板、模块工作台：桌面上是左栏铺满、浮着的面板和稿纸，手机上各是盖住整个窗口的一页，从一页打开的盖在它上面，返回一页一页退；底下的稿纸一直没动。读哪些数据、怎么写进去，都是桌面那一套。
+  - 结构：头上换「层级 / 模板」。层级是一列缩进的行，点一行是它的设置：两个开关、它下面新条目的几样默认、它的模板。模板按条目住在哪一块分开，脚下一颗「新建模板」。
+  - 模板：名字、记号、说明，三个开关，它的模块。点一个模块进它自己那一页，按住一个可以删；「保存」存了就退，直接返回也存（和桌面浮着的面板一样）。
+  - 模块工作台：上面是预览（一行、一块、铺满；示例或这本书里用着它的一个条目），下面就是这个项目和 Agent 的对话，一个输入框。积木、长什么样、写给 Agent 这三栏手机上没有。打开时输入框是空的，就先放好这个模块的名字，看得见、删得掉；没动过就返回，名字跟着收走；已经写着字的，一个字不碰。
 - 历史快照不是一张表：稿纸就是那个时候的样子，脚下一排刻度，一格一个快照，新的在右边，每天的第一格高一点、下面写着哪天。按住左右滑，稿纸跟着一格一格变；要的那一版还没读好时，稿纸先不动，不会空一下。换一版时停在正读着的那一段。一屏放得下 58 格；再多，手指停在头上，更早的一格一格进来，不合并、不跳过。「恢复…」先问一句，确认后回到稿纸，换掉的内容另存成一个快照。没有正文的条目，这里是它当时的字段。
 - 导出、反馈还是桌面那几张卡，留出状态栏、Home 条和键盘，装不下就整张滚。
 - 第一次打开不问 Markdown 文件夹放哪。
@@ -114,6 +118,8 @@
 
 外壳在 `next/crates/dr-shell/src/workspace/phone/`：`mod.rs`（状态、手势、怎么摆）、`stand.rs`（规则）、`foot.rs`（脚下一行、时间线）、`cards.rs`（⋯、大纲、药丸的卡）、`fore_edge.rs`（书口）。键盘上沿那一行在 `workspace/phone_keys.rs`；按住选句、拖柄在 `gpui-prose` 的 `input/touch.rs`；名字的卡在 `dr-editor` 的 `assist/phone.rs`。面板和页面仍在各自的 crate 里，手机上的不同写在原处的分支里。
 
+盖在工作区上的几页归 `dr-shell/src/workspace/over.rs` 管：哪几页开着、谁在谁上面、谁没了就关掉谁。结构和层级在 `v3/template_structure/phone.rs`，模板在 `dr-view-templates/src/view/phone.rs`，工作台在 `dr-view-module-bench/src/phone.rs`（用 `pages::add_phone_page` 登记）。设置那种一张张卡、一行行的页，行、开关、从脚下出来的几选一都用 `v3/touch_form.rs`。
+
 时间线在 `next/crates/dr-view-timeline/src/v3/phone/`：`sheet.rs`（横竖换算）、`hand.rs`（滚、按住、挪）、`menus.rs`（几张卡）、`mod.rs`（画）。数据、落点和写入都是桌面那一套。
 
 - 右栏的几块在 `dr-view-review/src/panel/phone.rs`、`dr-view-agent/src/panel/phone.rs`、`dr-view-relations/src/rail_phone.rs`；素材库和统计只差几处，写在原处。
@@ -122,7 +128,7 @@
 - 历史快照在 `dr-view-history/src/`：`strip.rs`（刻度怎么摆、手指在哪一格）、`phone.rs`（读旧版、画）。旧版在后台读，手指附近留着几版；列出、保存、恢复和桌面的对话框是同一份代码。
 - 图片和 PDF 的全屏在 `dr-view-material/src/full.rs`；第一次打开书的那一下在 `workspace/phone/nudge.rs`。
 
-触摸测试是真的触摸事件走 GPUI 的识别器。外壳的在 `dr-shell/tests/phone.rs`，一整页和滑块在 `dr-ui/tests/page.rs`、`dr-ui/tests/touch_range.rs`，图片和 PDF 的全屏在 `dr-view-material/tests/full.rs`，读与写在 `dr-view-page/tests/v5_phone.rs`，左栏在 `dr-view-elements/tests/phone_left.rs`，岛屿在 `dr-view-element-overview/tests/phone_isles.rs`，历史快照在 `dr-view-history/src/phone_tests.rs`，时间线、审阅、作品主页、全部项目在各自 crate 的 `tests/phone.rs`；`dr-view-agent`、`dr-view-relations`、`dr-view-material`、`dr-view-stats` 的是各自测试里 `on_a_phone_` 开头的几条。
+触摸测试是真的触摸事件走 GPUI 的识别器。外壳的在 `dr-shell/tests/phone.rs`，结构在 `dr-shell/tests/phone_structure.rs`，模板在 `dr-view-templates/tests/phone.rs`，一整页和滑块在 `dr-ui/tests/page.rs`、`dr-ui/tests/touch_range.rs`，图片和 PDF 的全屏在 `dr-view-material/tests/full.rs`，读与写在 `dr-view-page/tests/v5_phone.rs`，左栏在 `dr-view-elements/tests/phone_left.rs`，岛屿在 `dr-view-element-overview/tests/phone_isles.rs`，历史快照在 `dr-view-history/src/phone_tests.rs`，时间线、审阅、作品主页、全部项目在各自 crate 的 `tests/phone.rs`；`dr-view-agent`、`dr-view-relations`、`dr-view-material`、`dr-view-stats` 的是各自测试里 `on_a_phone_` 开头的几条。
 
 ## 在 Mac 上看
 
@@ -136,5 +142,6 @@ DRIFTING_PHONE=1 cargo xtask dev --debug-bridge
 
 - 双指捏合缩放时间线：GPUI 0.3.0 还不认触摸的捏合，现在用头上的 − 和 ＋。
 - 时间线上用手指把一张卡拖到第二条泳道又留在原来那条（桌面的 ⌥ 拖）：手机上拖就是换过去，要两条都挂，用卡里的「归属到」。改卡片长短也还没有。
+- 在手机上给模板里的模块换先后：桌面用鼠标拖，手机上还不行。
 - iPad 走手机形态，没有单独设计。
 - Android 没做。

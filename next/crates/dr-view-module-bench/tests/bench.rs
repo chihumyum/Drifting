@@ -6,7 +6,8 @@
 //! node and only the vocabulary's steps offered for it; ⌘Z and ⇧⌘Z; a
 //! change made elsewhere shown at once, and a write over it refused; the
 //! wheel over the desk beside its paper scrolls it (r1205 F2). The
-//! modules are dr-testkit's samples (`fixtures/modules/`).
+//! modules are dr-testkit's samples (`fixtures/modules/`). On a phone the
+//! workbench is one page over the workspace, the preview over the Agent.
 
 use std::time::{Duration, Instant};
 
@@ -201,6 +202,22 @@ fn workspace<'a>(
     cx: &'a mut TestAppContext,
     e: &Env,
 ) -> (Entity<dr_shell::Workspace>, &'a mut VisualTestContext) {
+    let (view, cx) = window(cx, e, size(px(1440.0), px(900.0)));
+    // Both columns open (a new layout keeps them closed).
+    view.update_in(cx, |ws, window, cx| {
+        ws.toggle_left(window, cx);
+        ws.toggle_right(window, cx);
+    });
+    draw(cx);
+    (view, cx)
+}
+
+/// The app's window with the book of `e` in it.
+fn window<'a>(
+    cx: &'a mut TestAppContext,
+    e: &Env,
+    of: gpui::Size<gpui::Pixels>,
+) -> (Entity<dr_shell::Workspace>, &'a mut VisualTestContext) {
     cx.executor().allow_parking();
     let lib = e.ws.clone();
     cx.update(|cx| {
@@ -227,19 +244,13 @@ fn workspace<'a>(
             .unwrap();
     });
     let (view, cx) = cx.add_window_view(dr_shell::Workspace::new);
-    cx.simulate_resize(size(px(1440.0), px(900.0)));
+    cx.simulate_resize(of);
     let deadline = Instant::now() + Duration::from_secs(10);
     while view.read_with(cx, |ws, _| ws.book.v3().is_none()) {
         assert!(Instant::now() < deadline, "the book did not open");
         draw(cx);
         std::thread::sleep(Duration::from_millis(5));
     }
-    // Both columns open (a new layout keeps them closed).
-    view.update_in(cx, |ws, window, cx| {
-        ws.toggle_left(window, cx);
-        ws.toggle_right(window, cx);
-    });
-    draw(cx);
     (view, cx)
 }
 
@@ -897,4 +908,161 @@ fn the_wheel_over_the_desk_beside_the_workbench_scrolls_it(cx: &mut TestAppConte
         px(-50.0),
         "a sideways swipe over the desk, as over the paper"
     );
+}
+
+/// What an 「Agent」 tab's composer holds, for a stand-in of it: a page's
+/// words go in and out as the panel takes them.
+type Composer = std::rc::Rc<std::cell::RefCell<String>>;
+
+struct Conversation;
+
+impl gpui::Render for Conversation {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        _: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        use gpui::{InteractiveElement as _, Styled as _};
+        gpui::div()
+            .debug_selector(|| "stand-in-agent".into())
+            .size_full()
+    }
+}
+
+fn phone<'a>(
+    cx: &'a mut TestAppContext,
+    e: &Env,
+    wrote: &str,
+) -> (
+    Entity<dr_shell::Workspace>,
+    Composer,
+    &'a mut VisualTestContext,
+) {
+    let composer: Composer = std::rc::Rc::new(std::cell::RefCell::new(wrote.to_owned()));
+    let held = composer.clone();
+    cx.update(|cx| {
+        dr_ui::touch::set_phone(true, cx);
+        dr_shell::pages::set_companion(cx, |_, _, cx| dr_shell::pages::LeftPanel {
+            head: cx.new(|_| Blank).into(),
+            body: cx.new(|_| Conversation).into(),
+        });
+        let offered = std::cell::RefCell::new(None::<String>);
+        dr_shell::pages::set_agent_offer(cx, move |_, words, _| {
+            let mut text = held.borrow_mut();
+            let last = offered.replace(words.clone());
+            if text.is_empty() || Some(&*text) == last.as_ref() {
+                *text = words.unwrap_or_default();
+            }
+        });
+    });
+    let (view, cx) = window(cx, e, size(px(390.0), px(844.0)));
+    (view, composer, cx)
+}
+
+/// On a phone the workbench is one page: the three sizes, a sample or an
+/// entry of the book, the preview and the Agent under it. The blocks and the
+/// look are laid out by hand, so they are not on it. A change made by the
+/// Agent shows in the preview.
+#[gpui::test]
+fn a_phones_workbench_is_the_preview_over_the_agent(cx: &mut TestAppContext) {
+    let e = env();
+    let (view, _, cx) = phone(cx, &e, "");
+    let pages = view.read_with(cx, |ws, _| ws.nav.tabs().len());
+    let bench = open_bench(&view, &e, cx);
+    until(cx, "the page", |cx| shown(cx, "phone-bench"));
+    // A page over the workspace, not a pill, and none of the desktop's
+    // columns.
+    assert_eq!(view.read_with(cx, |ws, _| ws.nav.tabs().len()), pages);
+    assert!(!view.read_with(cx, |ws, _| ws.page_panels_shown()));
+    for gone in [
+        "module-bench",
+        "module-bench-controls",
+        "right-page-tab-row",
+    ] {
+        assert!(!shown(cx, gone), "{gone} is not on a phone");
+    }
+    let preview = bounds(cx, "phone-bench-preview").unwrap();
+    let agent = bounds(cx, "stand-in-agent").expect("the Agent's conversation");
+    assert!(agent.top() >= preview.bottom() - px(0.5));
+    assert!(agent.size.height > px(200.0));
+
+    click(cx, "phone-bench-size-full");
+    assert_eq!(bench.read_with(cx, |b, _| b.size), LookSize::Full);
+    click(cx, "phone-bench-size-line");
+    assert_eq!(bench.read_with(cx, |b, _| b.size), LookSize::Line);
+    // An entry of the book that keeps something for it.
+    until(cx, "an entry to borrow", |cx| {
+        bench.read_with(cx, |b, _| b.real.is_some())
+    });
+    click(cx, "phone-bench-content");
+    click(cx, "phone-bench-choice-1");
+    assert_eq!(bench.read_with(cx, |b, _| b.content), Content::Real);
+    assert!(!shown(cx, "phone-bench-choice-card"), "the card is gone");
+
+    // A press on the preview picks nothing: there is no column to set it in.
+    click(cx, "phone-bench-size-block");
+    click(cx, "phone-bench-preview");
+    assert_eq!(bench.read_with(cx, |b, _| b.sel_node.clone()), None);
+
+    // The Agent makes something else of it: the preview is drawn again.
+    let tall = bounds(cx, "module-bench-preview").unwrap().size.height;
+    let mut next: ModuleValue = serde_json::from_str(include_str!(
+        "../../dr-testkit/fixtures/modules/magic-rule.driftingmodule"
+    ))
+    .unwrap();
+    next.name = "伏笔".to_owned();
+    agent_writes(&e, 1, &next);
+    until(cx, "the page to follow", |cx| {
+        bench.read_with(cx, |b, _| b.name() == Some("伏笔"))
+    });
+    draw(cx);
+    let now = bounds(cx, "module-bench-preview").unwrap().size.height;
+    assert_ne!(now, tall, "another module, another height");
+
+    click(cx, "phone-bench-back");
+    assert!(!shown(cx, "phone-bench"));
+    assert!(!view.read_with(cx, |ws, _| ws.has_over()));
+}
+
+/// The Agent hears which module is meant where the author sees it: its name
+/// waits in an empty composer, goes with the page if nothing was added, and
+/// never takes the place of what was written there.
+#[gpui::test]
+fn a_phones_workbench_names_the_module_in_an_empty_composer(cx: &mut TestAppContext) {
+    let e = env();
+    let (view, composer, cx) = phone(cx, &e, "");
+    let named = format!("「{}」 ", mine(&e).name);
+    open_bench(&view, &e, cx);
+    until(cx, "the name", |_| *composer.borrow() == named);
+    click(cx, "phone-bench-back");
+    assert_eq!(*composer.borrow(), "", "taken back with the page");
+
+    // Something was added: it is the author's now.
+    open_bench(&view, &e, cx);
+    until(cx, "the name again", |_| *composer.borrow() == named);
+    composer.borrow_mut().push_str("每条一行");
+    let wrote = composer.borrow().clone();
+    click(cx, "phone-bench-back");
+    assert_eq!(*composer.borrow(), wrote);
+    open_bench(&view, &e, cx);
+    draw(cx);
+    assert_eq!(*composer.borrow(), wrote, "a draft is never written over");
+}
+
+/// 「另存一份」 on a phone: the new module's page takes the old one's place.
+#[gpui::test]
+fn a_phone_saves_a_copy_and_shows_it(cx: &mut TestAppContext) {
+    use dr_shell::workspace::over::Over;
+    let e = env();
+    let (view, _, cx) = phone(cx, &e, "");
+    open_bench(&view, &e, cx);
+    until(cx, "the page", |cx| shown(cx, "phone-bench-save-as"));
+    click(cx, "phone-bench-save-as");
+    let old = Over::Module(e.module.parse().unwrap());
+    until(cx, "the copy's page", |cx| {
+        view.read_with(cx, |ws, _| {
+            let pages: Vec<_> = ws.overs().cloned().collect();
+            pages.len() == 1 && pages[0] != old
+        })
+    });
 }

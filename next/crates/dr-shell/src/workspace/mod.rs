@@ -26,6 +26,7 @@ mod left_keys;
 mod links;
 mod mounted;
 pub mod outline;
+pub mod over;
 pub mod page_actions;
 mod page_panels;
 pub mod phone;
@@ -533,6 +534,8 @@ pub struct Workspace {
     /// The phone's own: where its paper is, the pan under the finger
     /// (`phone/mod.rs`).
     phone: phone::Phone,
+    /// A phone's pages over the workspace ([`over`]).
+    overs: over::Overs,
     /// ⌘⇧L asked for the keyboard in the left column: the column takes it
     /// once it is drawn (KB).
     want_left_keyboard: bool,
@@ -831,6 +834,7 @@ impl Workspace {
             corner_menu: None,
             fill: Default::default(),
             phone: phone::Phone::new(dr_ui::touch::is_phone(cx)),
+            overs: Default::default(),
             module_fill: None,
             tab_fill_layouts: BTreeMap::new(),
             tab_unfilled_layouts: BTreeMap::new(),
@@ -1475,6 +1479,7 @@ impl Workspace {
         self.release_words(cx);
         self.focused_editor = None;
         self.set_immersive(false, cx);
+        self.clear_overs(cx);
         self.set_projects_open(false, window, cx);
         self.shelf_open = true;
         self.guide_layer(true, window, cx);
@@ -1556,6 +1561,7 @@ impl Workspace {
         self.exit_fill(window, cx);
         self.focus.focus(window, cx);
         if book != self.book_id || self.book.is_empty() {
+            self.clear_overs(cx);
             self.store_layout(cx);
             // A read of the book shown before is dropped, not applied.
             self.book_task = None;
@@ -1643,6 +1649,7 @@ impl Workspace {
         self.companion.borrow_mut().clear();
         self.library_panel.borrow_mut().clear();
         self.relations_panel.borrow_mut().clear();
+        self.overs = Default::default();
         self.fill.reset();
         self.left.release_room(true);
         self.right.release_room(true);
@@ -1901,6 +1908,9 @@ impl Workspace {
     // Navigation.
 
     pub fn open(&mut self, target: Target, how: Open, cx: &mut Context<Self>) {
+        if self.open_over(&target, cx) {
+            return;
+        }
         self.exit_fill_in_cx(cx);
         self.show_paper();
         self.open_page(target, how, cx);
@@ -2088,7 +2098,7 @@ impl Workspace {
     /// Settings, the shelf or a dialog covers the workspace: nothing
     /// under it answers the keyboard (the 0.1 client made it `inert`).
     pub fn covered(&self) -> bool {
-        self.settings.is_some() || self.shelf_open || self.modal()
+        self.settings.is_some() || self.shelf_open || self.modal() || self.has_over()
     }
 
     /// A modal dialog is open (another crate's, or M09's snapshot history):
@@ -2162,6 +2172,9 @@ impl Workspace {
         if self.top_layer().is_none() && self.immersive {
             self.set_immersive(false, cx);
             self.refocus(window, cx);
+            return true;
+        }
+        if self.over_back(window, cx) {
             return true;
         }
         match self.top_layer() {
@@ -2377,6 +2390,7 @@ impl Render for Workspace {
         }
         self.ensure_pages(window, cx);
         self.ensure_page_panels(window, cx);
+        self.ensure_overs(window, cx);
         if self.library.is_some() && !self.book.is_empty() {
             sidebar::warm_stats(self, window, cx);
         }
@@ -2406,6 +2420,7 @@ impl Render for Workspace {
         } else {
             self.desktop(ebbing, window, cx)
         };
+        let overs = self.over_views();
         let root = div()
             .id("workspace")
             .key_context(keymap::WORKSPACE)
@@ -2446,6 +2461,7 @@ impl Render for Workspace {
             .children(self.toggles_while_immersing(window, cx))
             .when_some(self.settings.clone(), |el, panel| el.child(panel))
             .when_some(self.search.clone(), |el, panel| el.child(panel))
+            .children(overs)
             .children(self.composer_overlay(window, cx))
             .when_some(self.dialog.clone(), |el, dialog| el.child(dialog))
             .children(self.toast_overlay(cx))

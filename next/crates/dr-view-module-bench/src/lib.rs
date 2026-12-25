@@ -9,6 +9,7 @@
 //! - [`state`]: one workbench: the module, its writes, what it shows.
 //! - [`page`]: the paper (name, what it is, the preview's four rows, the
 //!   preview); [`panels`]: the side columns.
+//! - [`phone`]: the whole of it on a phone, the preview over the Agent.
 //!
 //! Three ways in, one workbench: 「新建模块…」 and a module row's 「改」 in
 //! the entry template editor (`dr-view-templates`), the Agent's
@@ -18,6 +19,7 @@
 pub mod edit;
 pub mod page;
 pub mod panels;
+pub mod phone;
 pub mod state;
 
 use std::cell::RefCell;
@@ -29,11 +31,13 @@ use dr_shell::{
     Workspace,
     nav::{Open, Target},
     pages::{ModulePage, PagePanels, PageTab},
+    v3::Rendered,
 };
 use gpui::{App, AppContext as _, Entity, EntityId, Global, SharedString, WeakEntity};
 
 pub use page::BenchPage;
 pub use panels::{BlocksPanel, GuidePanel, LookPanel};
+pub use phone::PhoneBench;
 pub use state::{Bench, Breadth, Content, GUIDE_TAB, LOOK_TAB};
 
 /// The workbenches open in every window (by the window's workspace and the
@@ -91,6 +95,19 @@ pub fn init(cx: &mut App) {
                 },
             ],
         })
+    });
+    dr_shell::pages::add_phone_page(cx, |target, host, back, window, cx| {
+        let Target::Module(id) = target else {
+            return None;
+        };
+        let bench = state::bench_for(id, &host, window, cx);
+        let page = cx.new(|cx| PhoneBench::new(bench, back, window, cx));
+        let left = page.clone();
+        Some(Rendered::new(page).on_leave(move |cx| {
+            let left = left.clone();
+            // Not while the workspace closes the page.
+            cx.defer(move |cx| left.update(cx, |page, cx| page.leave(cx)));
+        }))
     });
     // The prototype's paper has no timeline, outline or incense in its
     // corner (CW).

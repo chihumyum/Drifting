@@ -8,7 +8,10 @@ use std::{
     rc::Rc,
 };
 
-use dr_ui::input::{FieldEvent, TextField};
+use dr_ui::{
+    input::{FieldEvent, TextField},
+    theme::ThemeSettings,
+};
 use gpui::{
     AppContext as _, Context, Entity, EntityInputHandler, Focusable as _, InteractiveElement as _,
     IntoElement, MouseButton, MouseDownEvent, ParentElement as _, PlatformInput, Render,
@@ -467,4 +470,54 @@ fn native_focus_loss_rejects_each_ime_entry_before_gpui_blur(cx: &mut TestAppCon
         events.borrow().last(),
         Some(&FieldEvent::Changed("林岚".into()))
     );
+}
+
+/// A line longer than its field shows the part the caret is in. On a phone,
+/// where most are, that is only while it is written in: otherwise it is read
+/// from its beginning.
+#[gpui::test]
+fn a_phones_line_is_read_from_its_beginning(cx: &mut TestAppContext) {
+    struct Narrow(Entity<TextField>);
+    impl Render for Narrow {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().w(px(120.0)).child(self.0.clone())
+        }
+    }
+    let (host, cx) = cx.add_window_view(|window, cx| {
+        Narrow(cx.new(|cx| {
+            TextField::new("about", window, cx)
+                .bare()
+                .with_text("小说的一章，包含梗概、写作状态、正文和情节规划。")
+        }))
+    });
+    let field = host.read_with(cx, |h, _| h.0.clone());
+    // Where the first character is, from the field's left edge.
+    let first = |cx: &mut gpui::VisualTestContext| {
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            let at = gpui::Bounds::new(point(px(0.0), px(0.0)), gpui::size(px(120.0), px(20.0)));
+            let first = field.update(cx, |f, cx| f.bounds_for_range(0..1, at, window, cx));
+            f32::from(first.unwrap().left())
+        })
+    };
+    assert!(first(cx) < -40.0, "a desktop's shows its end, as it did");
+    let phone = |on: bool, cx: &mut gpui::VisualTestContext| {
+        cx.update(|window, cx| {
+            cx.set_global(ThemeSettings {
+                phone: on,
+                ..Default::default()
+            });
+            window.refresh();
+        });
+    };
+    phone(true, cx);
+    assert!(first(cx) >= 0.0);
+    cx.update(|window, cx| {
+        window.activate_window();
+        window.focus(&field.focus_handle(cx), cx);
+    });
+    assert!(first(cx) < -40.0, "written in, it shows the caret");
+    cx.update(|window, cx| window.blur(cx));
+    assert!(first(cx) >= 0.0);
 }

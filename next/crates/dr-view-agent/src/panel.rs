@@ -207,6 +207,8 @@ pub struct AgentPanel {
     config: config::Config,
     /// What a phone's panel keeps for its cards.
     phone: phone::PhoneAgent,
+    /// What a page put in the composer ([`AgentPanel::offer_words`]).
+    offered: Option<String>,
     /// What the pointer selected in the transcript's words (2026-12-17):
     /// ⌘C copies it.
     selection: TextSelection,
@@ -358,6 +360,7 @@ impl AgentPanel {
             fill_width: None,
             config: Default::default(),
             phone: Default::default(),
+            offered: None,
             aside: aside::Aside::new(cx),
             beside,
             side_of: None,
@@ -517,6 +520,8 @@ impl AgentPanel {
         };
         // So is the turn one not begun yet is asked about.
         let side_at = self.side_at.take().filter(|_| self.book.is_none());
+        // And what a page put in the composer of a panel made for it.
+        self.offered = self.offered.take().filter(|_| self.book.is_none());
         self.close_memory(cx);
         self.continuity = Default::default();
         self.forget_pages();
@@ -534,7 +539,9 @@ impl AgentPanel {
         self.aside.leave();
         self.drop_tabs(true, cx);
         self.starters = None;
-        self.linked.update(cx, |field, cx| field.set_text("", cx));
+        let words = self.offered.clone().unwrap_or_default();
+        self.linked
+            .update(cx, |field, cx| field.set_text(words, cx));
         self.clear_attached();
         self.thumbs.clear();
         self.reset_old(cx);
@@ -1072,6 +1079,23 @@ impl AgentPanel {
     /// The composer with its `/` list (the Skills it names).
     pub fn composer_links(&self) -> Entity<LinkedArea> {
         self.linked.clone()
+    }
+    /// Puts a page's words in the composer ([`dr_shell::Workspace::offer_agent_words`]),
+    /// or takes them back (`None`), where the author has written and
+    /// attached nothing.
+    pub fn offer_words(&mut self, words: Option<String>, cx: &mut Context<Self>) {
+        let last = std::mem::replace(&mut self.offered, words.clone());
+        let field = self.composer.read(cx);
+        let text = field.text();
+        if field.is_composing()
+            || !self.attached.is_empty()
+            || !(text.is_empty() || Some(text) == last)
+        {
+            return;
+        }
+        let words = words.unwrap_or_default();
+        self.linked.update(cx, |f, cx| f.set_text(words, cx));
+        cx.notify();
     }
     /// The words the pointer selected in the transcript, if any.
     pub fn selected_words(&self) -> Option<String> {

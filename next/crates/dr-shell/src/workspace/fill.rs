@@ -729,6 +729,10 @@ impl Workspace {
         if !crate::v3::custom_templates_enabled(cx) {
             return;
         }
+        if self.phone.on {
+            self.lay_over(super::over::Over::Structure, cx);
+            return;
+        }
         if !self.enter_fill(FillPlace::Left, window, cx) {
             return;
         }
@@ -745,6 +749,10 @@ impl Workspace {
     /// stored once the author changes something in it.
     pub fn new_template_in_structure(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !crate::v3::custom_templates_enabled(cx) {
+            return;
+        }
+        if self.phone.on {
+            self.lay_over(super::over::Over::Template(None), cx);
             return;
         }
         if !self.is_filled(FillPlace::Left) {
@@ -821,6 +829,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.open_over(&target, cx) {
+            return;
+        }
         if self.is_filled(FillPlace::Left) {
             let window_w = f32::from(window.viewport_size().width);
             let max_w = self.max_fill_width(Side::Left, window_w);

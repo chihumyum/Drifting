@@ -1227,6 +1227,11 @@ impl gpui::Element for LineElement {
         if cursor_x - scroll < 0.0 {
             scroll = cursor_x;
         }
+        // A phone's lines are short: one nobody writes in is read from its
+        // beginning, wherever its caret was left.
+        if !self.focused && crate::touch::is_phone(cx) {
+            scroll = 0.0;
+        }
         scroll = scroll.max(0.0);
         let shift = px(scroll);
         let selection = composer.selection();

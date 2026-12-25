@@ -1,6 +1,7 @@
 //! The template graph and level table in the filled left sidebar
 //! (`W12Template`, `kernel-v5.md` §9).
 mod graph;
+pub mod phone;
 
 pub use graph::{
     Below, CARD_W, Edge, EdgeKind, Graph, GraphLayout, Route, Stroke, below, card_height, line_ink,

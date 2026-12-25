@@ -14,7 +14,7 @@
 
 use std::collections::HashSet;
 
-use gpui::{Context, SharedString, Window};
+use gpui::{AnyView, Context, SharedString, Window};
 
 use super::Workspace;
 use crate::nav::Target;
@@ -59,7 +59,10 @@ impl Workspace {
     /// The panels the side columns hold now, if the page in front brought
     /// some and shows on the paper.
     pub fn page_panels(&self) -> Option<&PagePanels> {
-        if self.immersive
+        // A phone has no room for them: its workbench is one page
+        // ([`super::over`]).
+        if self.phone.on
+            || self.immersive
             || self.shelf_open
             || self.filled().is_some()
             || self.filled_module().is_some()
@@ -133,5 +136,43 @@ impl Workspace {
             take(&panel.body, images, cx);
         }
         self.changed(cx);
+    }
+    /// The 「Agent」 tab's conversation, for a phone's workbench
+    /// ([`pages::add_phone_page`]) to hold under its preview while it is the
+    /// page on top.
+    pub fn bench_agent(
+        &self,
+        target: &Target,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyView> {
+        if !self.is_over_on_top(target) {
+            return None;
+        }
+        self.agent_body(window, cx)
+    }
+
+    fn agent_body(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyView> {
+        super::sidebar::companion_panel(self, crate::panes::PaneId::Primary, window, cx)
+            .map(|panel| panel.body)
+    }
+
+    /// Puts `words` in that conversation's composer, where the author can
+    /// see them and take them out. Whatever the author wrote there stays.
+    pub fn offer_agent_words(&self, words: String, window: &mut Window, cx: &mut Context<Self>) {
+        if let (Some(offer), Some(body)) = (pages::agent_offer(cx), self.agent_body(window, cx)) {
+            offer(&body, Some(words), cx);
+        }
+    }
+
+    /// Takes back what [`Self::offer_agent_words`] put there, if nothing was
+    /// added to it.
+    pub fn take_back_agent_words(&self, cx: &mut Context<Self>) {
+        let body = (self.companion.borrow())
+            .get(super::sidebar::pane_slug(crate::panes::PaneId::Primary))
+            .and_then(|panel| panel.as_ref().map(|panel| panel.body.clone()));
+        if let (Some(offer), Some(body)) = (pages::agent_offer(cx), body) {
+            offer(&body, None, cx);
+        }
     }
 }
