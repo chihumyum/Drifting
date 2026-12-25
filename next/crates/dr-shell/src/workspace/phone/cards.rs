@@ -315,9 +315,10 @@ fn page_card(
     };
     let mut sections = page_actions::page_actions(&entity, &host, &target, cx);
     sections.retain(|section| !section.items.is_empty());
-    // The card's foot comes up where ⋯ was tapped: a second tap there must
-    // not delete the page, so what deletes stands at the far end.
-    sections.sort_by_key(|section| !section.items.iter().any(|item| item.danger));
+    // The card's foot comes up where ⋯ was tapped, so it reads from the hand
+    // up: what deletes the page and the status it has stand furthest from a
+    // second tap there.
+    sections.reverse();
     for section in sections {
         card = card.child(hairline(&theme));
         let mut rows = div().px(px(8.0)).py(px(4.0)).flex().flex_col();

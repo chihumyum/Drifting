@@ -634,7 +634,9 @@ impl Home {
                     .py(px(10.0))
                     .flex()
                     .flex_row()
-                    .items_baseline()
+                    // One line height in both: a name on two lines starts
+                    // level with its value.
+                    .items_start()
                     .gap(px(14.0))
                     .on_click(move |_, window, cx| open(window, cx))
                     .child(

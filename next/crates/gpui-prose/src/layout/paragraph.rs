@@ -391,8 +391,8 @@ impl ProseLayout {
 
 /// The spare width of a justified row, spread over its gaps: the extra x of
 /// each stop in `first..end` and of the row end. Trailing spaces and a
-/// hanging mark stay outside the column; gaps inside Latin words and before
-/// a combining sequence are not widened; a row that would need more than an
+/// hanging mark stay outside the column; in Latin text only the spaces
+/// widen, never a word or its punctuation ("don’t,"); a row that would need more than an
 /// em per gap (a long word pushed to the next row) is left as it is.
 #[allow(clippy::too_many_arguments)]
 fn justify(
@@ -420,9 +420,9 @@ fn justify(
     if spare <= 0.01 || content_end <= first + 1 {
         return none;
     }
-    let latin = |c: char| c.is_alphanumeric() && c.is_ascii();
+    let tight = |c: char| !c.is_whitespace() && !full_width(c);
     let stretchable: Vec<bool> = (first..content_end - 1)
-        .map(|k| !(latin(char_at(k)) && latin(char_at(k + 1))))
+        .map(|k| !(tight(char_at(k)) && tight(char_at(k + 1))))
         .collect();
     let gaps = stretchable.iter().filter(|s| **s).count();
     if gaps == 0 || spare / gaps as f32 > em {
@@ -438,6 +438,19 @@ fn justify(
         extra.push(if k < content_end { so_far } else { spare });
     }
     (extra, spare)
+}
+
+/// Han, kana, hangul and their full-width marks, which are set one by one.
+fn full_width(c: char) -> bool {
+    matches!(c,
+        '\u{1100}'..='\u{11ff}'
+        | '\u{2e80}'..='\u{9fff}'
+        | '\u{a960}'..='\u{a97f}'
+        | '\u{ac00}'..='\u{d7ff}'
+        | '\u{f900}'..='\u{faff}'
+        | '\u{fe30}'..='\u{fe4f}'
+        | '\u{ff00}'..='\u{ffef}'
+        | '\u{20000}'..='\u{3ffff}')
 }
 
 /// Column geometry: wrap width and the text's left offset inside the item.
@@ -611,6 +624,25 @@ mod tests {
         let layout = set(text, 100., justify);
         let row = xs(&layout, text, 0);
         assert!((row[1] - row[0] - 6.).abs() < 0.01, "{row:?}");
+        // Nor between a word and its marks, in ASCII or not.
+        for text in [
+            "I don’t, Mr. Bingley said",
+            "“Où est-il?” dit Élise tout bas",
+        ] {
+            let layout = set(text, 100., justify);
+            let (row, plain) = (
+                xs(&layout, text, 0),
+                xs(&set(text, 100., RowSetting::default()), text, 0),
+            );
+            let first: Vec<char> = text[layout.rows[0].clone()].chars().collect();
+            let spread = |k: usize| row[k + 1] - row[k] > plain[k + 1] - plain[k] + 0.01;
+            assert!((0..first.len() - 1).any(spread), "{text}: {row:?}");
+            for k in 0..first.len() - 1 {
+                if first[k] != ' ' && first[k + 1] != ' ' {
+                    assert!(!spread(k), "{text}: {:?} {row:?}", &first[k..=k + 1]);
+                }
+            }
+        }
     }
 
     #[test]
