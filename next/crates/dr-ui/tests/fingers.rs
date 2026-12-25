@@ -238,3 +238,37 @@ fn a_chart_says_what_is_under_the_finger_that_is_held(cx: &mut TestAppContext) {
         assert_eq!((host.read.len(), host.tapped.len()), (3, 1));
     });
 }
+
+/// The middle of the fingers jumps to the other one when the first lifts:
+/// the picture must not go with it.
+#[test]
+fn fingers_that_lift_one_after_the_other_leave_the_picture_where_it_is() {
+    let at = |x: f32| point(px(x), px(100.0));
+    let mut fingers = touch::Fingers::default();
+    let mut step = |phase, down, scale, x| {
+        fingers
+            .step(phase, down, scale, at(x))
+            .map(|e| (e.phase, e.position, (e.delta * 100.0).round()))
+    };
+    use TouchPhase::*;
+    assert_eq!(
+        step(Started, 2, 1.0, 100.0),
+        Some((Started, at(100.0), 0.0))
+    );
+    assert_eq!(step(Moved, 2, 1.5, 110.0), Some((Moved, at(110.0), 50.0)));
+    assert_eq!(step(Moved, 2, 3.0, 120.0), Some((Moved, at(120.0), 100.0)));
+    // One is off: it is over where the two of them were.
+    assert_eq!(step(Moved, 1, 3.0, 220.0), Some((Ended, at(120.0), 0.0)));
+    assert_eq!(step(Moved, 1, 3.0, 230.0), None);
+    // It comes down again: another one, from there.
+    assert_eq!(step(Moved, 2, 3.0, 200.0), Some((Started, at(200.0), 0.0)));
+    assert_eq!(step(Moved, 2, 1.5, 200.0), Some((Moved, at(200.0), -50.0)));
+    assert_eq!(step(Ended, 0, 1.5, 20.0), Some((Ended, at(200.0), 0.0)));
+    assert_eq!(step(Ended, 0, 1.5, 20.0), None);
+    // The system takes them.
+    step(Started, 2, 1.0, 50.0);
+    assert_eq!(
+        step(Cancelled, 2, 1.0, 60.0),
+        Some((Cancelled, at(50.0), 0.0))
+    );
+}

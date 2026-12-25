@@ -39,7 +39,7 @@ use gpui::{
     TouchEvent, TouchId, TouchPhase, Window, canvas, div, point, prelude::FluentBuilder as _, px,
 };
 use moving::{Lift, Moving, leave, taken_along};
-pub use pinch::{Pinch, pinches};
+pub use pinch::{Fingers, Pinch, pinches};
 pub use reading::reads;
 
 use crate::{

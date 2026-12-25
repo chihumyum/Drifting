@@ -28,6 +28,50 @@ pub struct Pinch {
     pub over: bool,
 }
 
+/// What a phone's host makes of the system's own pinch: the steps a trackpad
+/// would send. The system says how far apart the fingers are against how far
+/// they were at the start, and where the middle of those still down is.
+///
+/// Two fingers hardly ever lift together, and once one is off that middle is
+/// the other finger: the pinch is over there, where the middle of the two was
+/// last. A finger put down again begins another.
+#[derive(Default)]
+pub struct Fingers(Option<(f64, Point<Pixels>)>);
+
+impl Fingers {
+    /// `scale` and `at` as the system gives them, with how many fingers are
+    /// down; `phase` is the system's.
+    pub fn step(
+        &mut self,
+        phase: TouchPhase,
+        down: usize,
+        scale: f64,
+        at: Point<Pixels>,
+    ) -> Option<PinchEvent> {
+        let going = matches!(phase, TouchPhase::Started | TouchPhase::Moved) && down >= 2;
+        let (phase, position, delta) = match (self.0, going) {
+            (None, true) => (TouchPhase::Started, at, 0.0),
+            (Some((before, _)), true) => (
+                TouchPhase::Moved,
+                at,
+                scale / before.max(f64::EPSILON) - 1.0,
+            ),
+            (Some((_, last)), false) if phase == TouchPhase::Cancelled => {
+                (TouchPhase::Cancelled, last, 0.0)
+            }
+            (Some((_, last)), false) => (TouchPhase::Ended, last, 0.0),
+            (None, false) => return None,
+        };
+        self.0 = going.then_some((scale, at));
+        Some(PinchEvent {
+            position,
+            delta: delta as f32,
+            modifiers: Default::default(),
+            phase,
+        })
+    }
+}
+
 /// The canvas two fingers were put down on, and where their middle was last.
 #[derive(Default)]
 struct Pinching(Option<(SharedString, Point<Pixels>)>);

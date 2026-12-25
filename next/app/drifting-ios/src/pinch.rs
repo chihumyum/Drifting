@@ -7,13 +7,11 @@
 //! fingers over, and UIKit tells the view that its touches are cancelled, so
 //! what one finger had begun (a pan, a hold) ends there.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 
 use dr_shell::Workspace;
-use gpui::{
-    AnyWindowHandle, App, AppContext as _, AsyncApp, PinchEvent, PlatformInput, TouchPhase, point,
-    px,
-};
+use dr_ui::touch::Fingers;
+use gpui::{AnyWindowHandle, App, AppContext as _, AsyncApp, PlatformInput, TouchPhase, point, px};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol};
 use objc2::{DefinedClass as _, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
@@ -59,9 +57,7 @@ pub fn init(cx: &mut App) {
 struct Ivars {
     window: AnyWindowHandle,
     cx: AsyncApp,
-    /// The recognizer's scale when it last spoke: it counts from the start
-    /// of the pinch, GPUI from the last step.
-    scale: Cell<f64>,
+    fingers: RefCell<Fingers>,
 }
 
 define_class!(
@@ -88,7 +84,7 @@ impl Target {
         let this = Self::alloc(main).set_ivars(Ivars {
             window,
             cx,
-            scale: Cell::new(1.0),
+            fingers: RefCell::default(),
         });
         // SAFETY: NSObject's plain initializer.
         unsafe { msg_send![super(this), init] }
@@ -105,27 +101,20 @@ impl Target {
             }
             _ => return,
         };
-        if phase == TouchPhase::Started {
-            ivars.scale.set(1.0);
-        }
-        // A finger lifted: what is left is where the other one is.
-        if phase == TouchPhase::Moved && recognizer.numberOfTouches() < 2 {
-            return;
-        }
-        let scale = recognizer.scale();
-        let delta = scale / ivars.scale.replace(scale).max(f64::EPSILON) - 1.0;
         let at = recognizer.locationInView(recognizer.view().as_deref());
-        let event = PlatformInput::Pinch(PinchEvent {
-            position: point(px(at.x as f32), px(at.y as f32)),
-            delta: delta as f32,
-            modifiers: Default::default(),
+        let Some(event) = ivars.fingers.borrow_mut().step(
             phase,
-        });
+            recognizer.numberOfTouches(),
+            recognizer.scale(),
+            point(px(at.x as f32), px(at.y as f32)),
+        ) else {
+            return;
+        };
         let sent = ivars
             .cx
             .clone()
             .update_window(ivars.window, |_, window, cx| {
-                window.dispatch_event(event, cx);
+                window.dispatch_event(PlatformInput::Pinch(event), cx);
             });
         if let Err(gone) = sent {
             log::debug!("a pinch after its window: {gone}");
