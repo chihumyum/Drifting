@@ -1416,10 +1416,10 @@ impl AgentPanel {
             cx.notify();
             return;
         }
-        let mut config = match self.connections.read(cx).run_config() {
+        let mut config = match self.connections.read(cx).run_config_or_say(cx) {
             Ok(config) => config,
             Err(error) => {
-                self.error = Some(error.to_string());
+                self.error = Some(error);
                 cx.notify();
                 return;
             }

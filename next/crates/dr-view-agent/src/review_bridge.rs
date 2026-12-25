@@ -114,10 +114,7 @@ pub(crate) fn install(
                 .controller
                 .clone()
                 .ok_or_else(|| "Agent runtime is still starting".to_owned())?;
-            let mut config = connections_dispatch
-                .read(cx)
-                .run_config()
-                .map_err(|e| e.to_string())?;
+            let mut config = connections_dispatch.read(cx).run_config_or_say(cx)?;
             let book = BookId::parse(&req.book_id).map_err(|e| e.to_string())?;
             config.system_prompt = crate::prompt::system_prompt(book.as_str(), &req.book_name);
             let reused = req

@@ -202,10 +202,10 @@ impl AgentPanel {
         ) else {
             return;
         };
-        let mut config = match self.connections.read(cx).run_config() {
+        let mut config = match self.connections.read(cx).run_config_or_say(cx) {
             Ok(c) => c,
             Err(e) => {
-                self.error = Some(e.to_string());
+                self.error = Some(e);
                 return;
             }
         };

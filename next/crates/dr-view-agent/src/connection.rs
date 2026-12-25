@@ -580,6 +580,27 @@ impl Connections {
         config.max_model_rounds = self.preferences.max_model_rounds;
         Ok(config)
     }
+    /// [`Self::run_config`], for a run the author asked for: that nothing is
+    /// connected, or that the model is not on the list, in their language.
+    pub fn run_config_or_say(&self, cx: &App) -> Result<RunConfig, String> {
+        use dr_i18n::keys::agent_panel as k;
+        self.run_config().map_err(|error| {
+            let local = self.preferences.route.provider == Provider::Local;
+            let connected = if local {
+                self.selected_local().is_some()
+            } else {
+                self.usable() == Some(true)
+            };
+            let key = if !connected {
+                k::onboarding::CONNECT
+            } else if !local && self.selected_model().is_none() {
+                k::config::MODEL_UNAVAILABLE
+            } else {
+                return error.to_string();
+            };
+            dr_shell::strings::t(cx, key).to_string()
+        })
+    }
 
     fn save(&self, cx: &mut App) {
         if !cx.has_global::<Settings>() {

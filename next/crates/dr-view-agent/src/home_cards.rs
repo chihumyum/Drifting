@@ -473,10 +473,10 @@ impl HomeCards {
         ) else {
             return;
         };
-        let mut config = match connections.read(cx).run_config() {
+        let mut config = match connections.read(cx).run_config_or_say(cx) {
             Ok(config) => config,
             Err(error) => {
-                self.failed.insert(card, error.to_string().into());
+                self.failed.insert(card, error.into());
                 cx.notify();
                 return;
             }

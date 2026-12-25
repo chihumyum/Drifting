@@ -875,6 +875,11 @@ fn a_list_with_no_tool_model_stays_unconnected_and_says_why(cx: &mut TestAppCont
     );
     assert!(connections.read_with(vcx, |c, _| c.local_servers().is_empty()));
     assert_eq!(connections.read_with(vcx, |c, _| c.usable()), Some(false));
+    // A message sent now is refused in the author's language.
+    assert_eq!(
+        connections.read_with(vcx, |c, cx| c.run_config_or_say(cx).err()),
+        Some("连接模型".into())
+    );
     assert!(device_list(vcx).is_none());
     assert!(
         !fake
