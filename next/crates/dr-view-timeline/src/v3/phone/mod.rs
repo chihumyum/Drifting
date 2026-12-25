@@ -1117,6 +1117,9 @@ fn clip_face(
         .border(px(1.0))
         .border_color(if ringed {
             p.ink(3).solid()
+        } else if p.dark {
+            // Paper and lane are nearly one tone in the dark.
+            p.hairline()
         } else {
             p.page.solid()
         })

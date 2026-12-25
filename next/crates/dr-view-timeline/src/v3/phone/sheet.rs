@@ -24,8 +24,8 @@ const COLUMN_FITS: f32 = 80.0;
 /// … and past that they are this wide, so the one at the edge is cut and
 /// says there is more.
 const COLUMN: f32 = 92.0;
-/// What is kept free right of the last column.
-const COLUMN_END: f32 = 10.0;
+/// What is kept free after the last lane.
+const LANES_END: f32 = 10.0;
 /// The narrowest a card is drawn along the story, however far the scale is
 /// drawn together: a finger still finds it.
 pub const CARD_MIN: f32 = 24.0;
@@ -76,7 +76,7 @@ pub struct Sheet {
 impl Sheet {
     /// How wide the lanes' columns are in `room` px.
     pub fn column(lanes: usize, room: f32) -> f32 {
-        let even = (room - COLUMN_END) / lanes.max(1) as f32;
+        let even = (room - LANES_END) / lanes.max(1) as f32;
         if even >= COLUMN_FITS { even } else { COLUMN }
     }
 
@@ -116,16 +116,15 @@ impl Sheet {
 
     /// The whole scrolled content, (its width, its height), in a window of
     /// `room`: along the story the scale and half a window past its end, so
-    /// a card can be put after the last one; across it the lanes.
+    /// a card can be put after the last one; across it the lanes, and the last
+    /// one clear of the edge.
     pub fn content(&self, room: (f32, f32)) -> (f32, f32) {
         let (along, across) = self.run.turn(room);
-        let end = match self.run {
-            Run::Across => 0.0,
-            Run::Down => COLUMN_END,
-        };
         let along = (self.units as f32 * self.unit + along * 0.5).max(along);
-        self.run
-            .turn((along, (self.lanes as f32 * self.lane + end).max(across)))
+        self.run.turn((
+            along,
+            (self.lanes as f32 * self.lane + LANES_END).max(across),
+        ))
     }
 
     fn slab(&self, (along, across): (f32, f32), (length, width): (f32, f32)) -> Slab {
@@ -287,6 +286,8 @@ mod tests {
         let across = sheet(Run::Across);
         assert_eq!(across.corner(), (NAMES_ACROSS, model::RULER));
         assert_eq!(across.content(room), (1400.0 + 148.5, 260.0));
+        // Too low for the lanes: the last scrolls clear of the edge.
+        assert_eq!(across.content((297.0, 200.0)).1, 4.0 * 62.0 + LANES_END);
         let down = Sheet {
             layers: 2,
             ..sheet(Run::Down)
