@@ -720,7 +720,10 @@ fn shelf_import_labels_are_two_lines_and_the_new_project_card_has_no_subtitle(
             let label = vcx.debug_bounds(label).unwrap();
             let suffix = vcx.debug_bounds(suffix).unwrap();
             assert_eq!(suffix.origin.x, label.origin.x);
-            assert_eq!(suffix.top() - label.bottom(), px(2.0));
+            assert_eq!(suffix.top(), label.bottom());
+            // It clips to its line, which holds the letters' descenders.
+            let line = vcx.update(|window, cx| dr_ui::Theme::of(window, cx).scale.line_caption);
+            assert_eq!(suffix.size.height, px(line));
             let two_lines = suffix.bottom() - label.top();
             assert_eq!(*height.get_or_insert(two_lines), two_lines);
         }
