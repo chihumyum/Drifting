@@ -437,6 +437,7 @@ fn open_desktop<'a>(
 #[gpui::test]
 fn settings_open_one_section_at_a_time(cx: &mut TestAppContext) {
     let (_dir, lib, id) = seed();
+    fill_settings(cx);
     let (view, cx) = open(cx, &lib, &id);
     cx.update(|window, cx| view.update(cx, |ws, cx| ws.open_settings(window, cx)));
     pump(cx);
@@ -459,6 +460,14 @@ fn settings_open_one_section_at_a_time(cx: &mut TestAppContext) {
     let back = bounds(cx, "settings-editor-page-back").center();
     tap(cx, back);
     assert!(seen(cx, "settings-editor-page").is_none());
+    // What a section opens lies over it: the way back is the section.
+    let row = bounds(cx, "rail-local-data").center();
+    tap(cx, row);
+    let backup = bounds(cx, "open-backup").center();
+    tap(cx, backup);
+    let back = bounds(cx, "settings-local-data-page-back").center();
+    tap(cx, back);
+    assert!(seen(cx, "settings-local-data-page").is_none());
     let back = bounds(cx, "settings-list-page-back").center();
     tap(cx, back);
     assert!(view.read_with(cx, |ws, _| ws.settings.is_none()));
@@ -499,6 +508,13 @@ fn the_editor_settings_show_the_phones_own_defaults(cx: &mut TestAppContext) {
         Settings::update(cx, |f| f.set(registry::FONT_SIZE, json!(17.0), None)).unwrap();
     });
     assert_eq!(used(cx, registry::FONT_SIZE), json!(17.0));
+    // The preview is as high in any size: the sliders under it stay where
+    // the finger is.
+    let preview = bounds(cx, "settings-editor-preview");
+    cx.update(|_, cx| {
+        Settings::update(cx, |f| f.set(registry::FONT_SIZE, json!(24.0), None)).unwrap();
+    });
+    assert_eq!(bounds(cx, "settings-editor-preview"), preview);
     let reset = bounds(cx, "editor-reset-style").center();
     tap(cx, reset);
     assert_eq!(used(cx, registry::FONT_SIZE), json!(18.0));
@@ -514,11 +530,32 @@ fn the_editor_settings_show_the_phones_own_defaults(cx: &mut TestAppContext) {
     }
 }
 
+/// The sections other modules fill, each with an empty row of theirs.
+fn fill_settings(cx: &mut TestAppContext) {
+    use dr_shell::settings::set_module_row;
+    cx.update(|cx| {
+        for def in registry::Section::ALL
+            .into_iter()
+            .flat_map(registry::in_section)
+        {
+            if matches!(def.kind, registry::Kind::Module(_)) {
+                set_module_row(cx, def.key, |_, _| div().into_any_element());
+            }
+        }
+        for row in registry::INFO_ROWS {
+            if row.action == registry::RowAction::Module {
+                set_module_row(cx, row.id, |_, _| div().into_any_element());
+            }
+        }
+    });
+}
+
 /// Every section a phone has: nothing it draws leaves the window's width.
 #[gpui::test]
 fn no_settings_line_is_wider_than_the_phone(cx: &mut TestAppContext) {
     use dr_shell::settings::registry::Section;
     let (_dir, lib, id) = seed();
+    fill_settings(cx);
     let (view, cx) = open(cx, &lib, &id);
     cx.update(|window, cx| view.update(cx, |ws, cx| ws.open_settings(window, cx)));
     pump(cx);

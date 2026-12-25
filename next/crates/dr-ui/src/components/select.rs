@@ -271,6 +271,8 @@ impl RenderOnce for Select {
         .debug_selector(move || sel_dbg.to_string())
         .h(px(s.control_height))
         .min_w(px(160.0))
+        // A long choice is cut short at the window's side.
+        .when(theme.touch(), |el| el.max_w_full())
         .px(px(10.0))
         .flex()
         .flex_row()
@@ -565,6 +567,10 @@ impl RenderOnce for Select {
                 overlay::float(Place::below(b, 4.0), Layer::Popover, floated).into_any_element()
             }
         });
-        div().relative().child(trigger).children(list)
+        div()
+            .relative()
+            .when(theme.touch(), |el| el.min_w_0().max_w_full())
+            .child(trigger)
+            .children(list)
     }
 }

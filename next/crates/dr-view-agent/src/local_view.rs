@@ -449,7 +449,11 @@ impl LocalConnectionView {
         let Some(form) = &self.form else {
             return div().into_any_element();
         };
-        let p = Theme::of(window, cx).palette;
+        let theme = Theme::of(window, cx);
+        if self.settings && theme.touch() {
+            return self.form_card(form, &theme, window, cx);
+        }
+        let p = theme.palette;
         let mut col = div().w_full().flex().flex_col().gap(px(6.0));
         if form.pending.is_some() {
             col = col
@@ -534,6 +538,97 @@ impl LocalConnectionView {
             );
         }
         col.into_any_element()
+    }
+
+    /// The form on a phone's settings: a card over the keyboard, a press off
+    /// it lets the form go.
+    fn form_card(
+        &self,
+        form: &Form,
+        theme: &Theme,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        use dr_ui::form as fm;
+        use keys::v3_settings::local_models as lm;
+        let entity = cx.entity();
+        let close: dr_ui::touch::Close =
+            std::rc::Rc::new(move |window: &mut Window, cx: &mut App| {
+                entity.update(cx, |view, cx| {
+                    if !view.form.as_ref().is_some_and(|form| form.busy) {
+                        view.close(window, cx);
+                    }
+                })
+            });
+        let title = form
+            .editing
+            .as_deref()
+            .and_then(|id| self.connections.read(cx).local_server(id))
+            .map(|server| SharedString::from(server.label.clone()))
+            .unwrap_or_else(|| t(cx, lm::NAME));
+        let naming = form.pending.is_some();
+        let key_shown = self.key_shown(cx);
+        let open_key = cx.entity();
+        let about = div()
+            .pt(px(8.0))
+            .flex()
+            .flex_col()
+            .gap(px(10.0))
+            .map(|el| {
+                if naming {
+                    el.child(self.model_name.clone())
+                } else {
+                    el.child(self.address.clone())
+                        .when(key_shown, |el| el.child(self.key.clone()))
+                        .when(!key_shown, |el| {
+                            el.child(div().flex().child(fm::link(
+                                "local-model-add-key",
+                                t(cx, lm::ADD_KEY),
+                                form.busy,
+                                move |window, cx| {
+                                    open_key.update(cx, |view, cx| view.open_key(window, cx))
+                                },
+                                theme,
+                            )))
+                        })
+                }
+            })
+            .children(form.error.map(|error| {
+                fm::said(failure_text(error, cx), theme.palette.danger.solid(), theme).pb(px(0.0))
+            }));
+        let cancel = close.clone();
+        let go = Button::new(
+            if naming {
+                "local-model-name-add"
+            } else {
+                "local-model-connect"
+            },
+            t(
+                cx,
+                if naming {
+                    lm::ADD
+                } else {
+                    keys::settings::common::CONNECT
+                },
+            ),
+        )
+        .primary()
+        .disabled(form.busy)
+        .busy(form.busy)
+        .on_click(cx.listener(move |view, _, window, cx| {
+            if naming {
+                view.add_pending_model(window, cx)
+            } else {
+                view.connect(window, cx)
+            }
+        }));
+        let answers = [
+            Button::new("local-model-cancel", t(cx, keys::settings::common::CANCEL))
+                .on_click(move |_, window, cx| cancel(window, cx)),
+            go,
+        ]
+        .map(|button| button.wide().into_any_element());
+        fm::question("local-model-card", title, about, answers, close, window, cx)
     }
 
     /// A server's cell: its name, and its `host:port` in the index face.

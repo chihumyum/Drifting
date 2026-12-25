@@ -1263,7 +1263,7 @@ impl SkillsView {
                     .into_any_element(),
                 cx,
             ))
-            .child(div().h(px(4.0)))
+            .when(!stacked, |el| el.child(div().h(px(4.0))))
             .child(line(k::BODY, body, cx))
             .when(!detail.files.is_empty(), |el| {
                 el.child(line(k::FILES, paths(&detail.files, p.ink(2).solid()), cx))

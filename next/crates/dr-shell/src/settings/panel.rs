@@ -431,6 +431,15 @@ impl Render for SettingsPanel {
     }
 }
 
+/// Settings closes before a dialog comes up over the page. On a phone what
+/// comes up is a page or a card over this one, and the way back from it is
+/// here.
+fn make_way(panel: &Entity<SettingsPanel>, cx: &mut App) {
+    if !touch::is_phone(cx) {
+        panel.update(cx, |_, cx| cx.emit(PanelEvent::Close));
+    }
+}
+
 /// What a phone has no use for: the window's own sizes, and what runs beside
 /// the app on a computer.
 fn off_the_phone(id: &str) -> bool {
@@ -972,15 +981,20 @@ impl SettingsPanel {
                 // Rows under no heading open the section (本地数据's backup
                 // and restore).
                 let mut heading: Option<Key> = None;
-                self.info_rows(
-                    &mut slip,
-                    section,
-                    &|r| r.group.is_none(),
-                    &mut heading,
-                    &wanted,
-                    window,
-                    cx,
-                );
+                // On a phone the Agent's page opens with its model, as the
+                // rest of it is a long way down.
+                let settings_first = phone && section == Section::Agent;
+                if !settings_first {
+                    self.info_rows(
+                        &mut slip,
+                        section,
+                        &|r| r.group.is_none(),
+                        &mut heading,
+                        &wanted,
+                        window,
+                        cx,
+                    );
+                }
                 // The settings under no heading come before the headed ones
                 // (r1206: 界面字号 sat after 强调色 and read as part of it).
                 let (loose, headed): (Vec<&'static SettingDef>, Vec<&'static SettingDef>) =
@@ -1017,6 +1031,17 @@ impl SettingsPanel {
                         row.under.push(detail);
                     }
                     slip.row(row, &theme);
+                }
+                if settings_first {
+                    self.info_rows(
+                        &mut slip,
+                        section,
+                        &|r| r.group.is_none(),
+                        &mut heading,
+                        &wanted,
+                        window,
+                        cx,
+                    );
                 }
                 // Under the settings' last heading when they share it (数据使用).
                 self.info_rows(
@@ -1183,8 +1208,8 @@ impl SettingsPanel {
         }
     }
 
-    /// Settings closes and `action` is asked of the window: its page or
-    /// dialog comes up over what was under Settings.
+    /// [`make_way`], then `action` is asked of the window: its page or
+    /// dialog comes up over what is there.
     fn leave_for(
         &self,
         action: impl gpui::Action + Clone,
@@ -1192,7 +1217,7 @@ impl SettingsPanel {
     ) -> impl Fn(&mut Window, &mut App) + 'static {
         let panel = cx.entity();
         move |window, cx| {
-            panel.update(cx, |_, cx| cx.emit(PanelEvent::Close));
+            make_way(&panel, cx);
             window.dispatch_action(Box::new(action.clone()), cx);
         }
     }
@@ -1236,8 +1261,8 @@ impl SettingsPanel {
                 Button::new("open-feedback", t(cx, keys::settings::about::FEEDBACK))
                     .small()
                     .on_click(move |_, window, cx| {
-                        // Settings closes; the dialog comes up over the page.
-                        panel.update(cx, |_, cx| cx.emit(PanelEvent::Close));
+                        // The dialog comes up over the page.
+                        make_way(&panel, cx);
                         window.dispatch_action(Box::new(crate::actions::SendFeedback), cx);
                     })
                     .into_any_element()
@@ -1254,8 +1279,8 @@ impl SettingsPanel {
                     Button::new(id, t(cx, label))
                         .small()
                         .on_click(move |_, window, cx| {
-                            // Settings closes; the dialog comes up over the page.
-                            panel.update(cx, |_, cx| cx.emit(PanelEvent::Close));
+                            // The dialog comes up over the page.
+                            make_way(&panel, cx);
                             if backup {
                                 window.dispatch_action(Box::new(crate::actions::BackupLibrary), cx);
                             } else {
@@ -1297,7 +1322,7 @@ impl SettingsPanel {
                 )
                 .small()
                 .on_click(move |_, window, cx| {
-                    panel.update(cx, |_, cx| cx.emit(PanelEvent::Close));
+                    make_way(&panel, cx);
                     window
                         .dispatch_action(Box::new(crate::actions::ExportAllRelationalMarkdown), cx);
                 })
@@ -1312,7 +1337,7 @@ impl SettingsPanel {
                     .small()
                     .disabled(!has_lib)
                     .on_click(move |_, window, cx| {
-                        panel.update(cx, |_, cx| cx.emit(PanelEvent::Close));
+                        make_way(&panel, cx);
                         window.dispatch_action(Box::new(crate::actions::ImportDocuments), cx);
                     })
                     .into_any_element()
@@ -1693,6 +1718,11 @@ pub fn reset_editor_style(cx: &mut App) {
     });
 }
 
+/// How high the preview is on a phone, whatever it is set in: a slider under
+/// it stays under the finger that drags it. At a phone's own type it holds
+/// the first paragraph and the second one's first line.
+const PHONE_PREVIEW_H: f32 = 320.0;
+
 /// The editor section's preview: a heading and two paragraphs (the 0.1
 /// client's sample) set in the editor's settings.
 fn editor_preview(theme: &Theme, cx: &App) -> AnyElement {
@@ -1753,6 +1783,9 @@ fn editor_preview(theme: &Theme, cx: &App) -> AnyElement {
             .p(px(28.0))
             .w(px(look.page_width))
             .max_w_full()
+            .when(theme.touch(), |el| {
+                el.h(px(PHONE_PREVIEW_H)).overflow_hidden()
+            })
             .rounded(px(radius::SHEET))
             .shadow(paper::sheet_shadow(p))
             .child(header)
