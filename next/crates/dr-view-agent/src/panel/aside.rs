@@ -809,9 +809,12 @@ impl AgentPanel {
                 )
             };
         }
-        let mut list = scroll_y("agent-references")
-            .flex_1()
-            .min_h_0()
+        // In a phone's card the card scrolls.
+        let list = match theme.touch() {
+            true => div().id("agent-references"),
+            false => scroll_y("agent-references").flex_1().min_h_0(),
+        };
+        let mut list = list
             .px(px(r.pad_x))
             .py(px(r.pad_y))
             .flex()

@@ -3870,7 +3870,8 @@ impl Render for AgentPanel {
                         .child(text::wrapped(error)),
                 )
             })
-            .child(footer)
+            // A tap in it counts while the conversation still coasts.
+            .child(footer.when(phone, |el| el.relative().child(dr_ui::touch::fixed())))
             .children(context_modal)
             .children(memory)
     }
