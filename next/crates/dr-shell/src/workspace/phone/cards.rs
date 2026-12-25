@@ -56,6 +56,7 @@ fn has_actions(target: Option<&Target>, cx: &App) -> bool {
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 fn round(
     id: &'static str,
     icon: Icon,
@@ -114,7 +115,7 @@ pub(super) fn more_button(
             "phone-more",
             Icon::More,
             false,
-            super::paper_ground(ws, &Theme::of(window, cx).palette),
+            super::paper_ground(ws, Theme::of(window, cx).palette),
             t(cx, keys::editor_top_bar::actions::MORE),
             move |_, cx| entity.update(cx, |ws, cx| ws.show_card(Some(Card::Page), cx)),
             window,
@@ -133,7 +134,7 @@ pub(super) fn leave_immersion(
         "phone-leave-immersion",
         Icon::Incense,
         true,
-        super::paper_ground(ws, &Theme::of(window, cx).palette),
+        super::paper_ground(ws, Theme::of(window, cx).palette),
         t(cx, keys::immersive_writing::LEAVE),
         |window, cx| window.dispatch_action(Box::new(ToggleImmersiveWriting), cx),
         window,

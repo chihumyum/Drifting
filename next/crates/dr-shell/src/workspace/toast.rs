@@ -30,8 +30,10 @@ pub const SHOWN: Duration = Duration::from_millis(1600);
 pub const OFFERED: Duration = Duration::from_secs(6);
 /// How long its fade takes before it is gone.
 const FADE: Duration = Duration::from_millis(400);
-/// Above the bottom of the window.
+/// Above the bottom of the window; on a phone, above the foot row, and its
+/// room at the window's sides.
 const BOTTOM: f32 = 28.0;
+const PHONE_GAP: f32 = 8.0;
 
 /// The notice on screen.
 #[derive(Clone, Debug, PartialEq)]
@@ -203,13 +205,19 @@ impl Workspace {
                 .on_click(cx.listener(|ws, _, _, cx| ws.press_toast_offer(cx))),
             );
         }
+        let (bottom, sides) = if dr_ui::touch::is_phone(cx) {
+            (dr_ui::touch::foot(cx) + PHONE_GAP, PHONE_GAP)
+        } else {
+            (BOTTOM, 0.0)
+        };
         Some(
             deferred(
                 div()
                     .absolute()
                     .left_0()
                     .right_0()
-                    .bottom(px(BOTTOM))
+                    .bottom(px(bottom))
+                    .px(px(sides))
                     .flex()
                     .justify_center()
                     .child(pill),

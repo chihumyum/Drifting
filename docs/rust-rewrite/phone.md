@@ -1,6 +1,6 @@
 # 手机版
 
-2026-12-25 起。作者当天看过交互原型，说「你的实现原型我觉得很好，可以直接开始落地」；原型里的五处甲乙都按推荐的甲做。
+2026-12-25 起。作者当天看过交互原型，说「你的实现原型我觉得很好，可以直接开始落地」；原型里的五处甲乙都按推荐的甲做。工作区以外的几页同一天另出了原型，四处选择他答「都按推荐」：全部项目只摆封面、两本一行；历史快照在稿纸上翻；模块工作台是预览加一句话交给 Agent；第一次打开一本书，稿纸自己往两边各让一下，不写字。
 
 手机版和桌面版是同一个程序：同一套库、编辑器、面板和页面，只有外壳换一种摆法，控件换一档尺寸。没有第二份界面代码，也没有网页层。
 
@@ -69,11 +69,8 @@
 - 设置一组一页：先是列表，点一组进去，左上角返回。名字在上、控件在下，开关留在一行的右头。快捷键、界面字号、紧凑度、纸张宽度、Markdown 文件夹、外部 Agent 访问、检查更新、重看导览手机上没有。
 - 全部项目两本一行：封面，下面是名字、字数（没开成书的是条目数）和上次写的时间；再往下是最近十六周的热力图，和「我的模板」「我的模块」「最近删除」三行。右上是铃铛和账号；脚下是换封面画风、新建项目、导入（一张卡，三种文件）。点封面打开；按住出它的卡：梗概、近 30 天、进度、编辑、导出、移到最近删除。没有「从 0.1 导入」。
 - 新建项目、编辑、最近删除、我的模板、我的模块各是一整页（`touch::Page`）；移到最近删除、立即删除这些要问一句的，从脚下出一张卡，底下那一页还在。
-- 导出、历史、反馈还是桌面那几张卡，留出状态栏、Home 条和键盘，装不下就整张滚。
-
-- 全部项目一列；按住一本书出它的卡：编辑、导出、移到最近删除。没有「从 0.1 导入」。
 - 历史快照不是一张表：稿纸就是那个时候的样子，脚下一排刻度，一格一个快照，新的在右边，每天的第一格高一点、下面写着哪天。按住左右滑，稿纸跟着一格一格变；要的那一版还没读好时，稿纸先不动，不会空一下。换一版时停在正读着的那一段。一屏放得下 58 格；再多，手指停在头上，更早的一格一格进来，不合并、不跳过。「恢复…」先问一句，确认后回到稿纸，换掉的内容另存成一个快照。没有正文的条目，这里是它当时的字段。
-- 新建项目、导出、导入、反馈还是桌面那几张卡，留出状态栏、Home 条和键盘，装不下就整张滚。
+- 导出、反馈还是桌面那几张卡，留出状态栏、Home 条和键盘，装不下就整张滚。
 - 第一次打开不问 Markdown 文件夹放哪。
 
 ### 作品主页和它打开的页
@@ -107,23 +104,12 @@
 
 时间线在 `next/crates/dr-view-timeline/src/v3/phone/`：`sheet.rs`（横竖换算）、`hand.rs`（滚、按住、挪）、`menus.rs`（几张卡）、`mod.rs`（画）。数据、落点和写入都是桌面那一套。
 
-触摸测试在 `next/crates/dr-shell/tests/phone.rs`、`next/crates/dr-view-page/tests/v5_phone.rs`（读与写）和 `next/crates/dr-view-timeline/tests/phone.rs`：真的触摸事件走 GPUI 的识别器。
+- 右栏的几块在 `dr-view-review/src/panel/phone.rs`、`dr-view-agent/src/panel/phone.rs`、`dr-view-relations/src/rail_phone.rs`；素材库和统计只差几处，写在原处。
+- 作品主页在 `dr-view-home/src/phone.rs`，它打开的页在 `phone_pages.rs`；项目记忆那一页在 `dr-view-agent/src/project_memory.rs`。
+- 全部项目和它的几页在 `dr-view-shelf/src/phone.rs`：状态和每一步做什么都是桌面那一份，这里只管怎么画。
+- 历史快照在 `dr-view-history/src/`：`strip.rs`（刻度怎么摆、手指在哪一格）、`phone.rs`（读旧版、画）。旧版在后台读，手指附近留着几版；列出、保存、恢复和桌面的对话框是同一份代码。
 
-触摸测试在 `next/crates/dr-shell/tests/phone.rs`，左栏的在 `dr-view-elements/tests/phone_left.rs`，岛屿的在 `dr-view-element-overview/tests/phone_isles.rs`，时间线的在 `dr-view-timeline/tests/phone.rs`：真的触摸事件走 GPUI 的识别器。
-
-右栏的几块在 `dr-view-review/src/panel/phone.rs`、`dr-view-agent/src/panel/phone.rs`、`dr-view-relations/src/rail_phone.rs`；素材库和统计只差几处，写在原处。
-
-作品主页在 `next/crates/dr-view-home/src/phone.rs`，它打开的页在 `phone_pages.rs`；项目记忆那一页在 `next/crates/dr-view-agent/src/project_memory.rs`。
-
-触摸测试在 `next/crates/dr-shell/tests/phone.rs`、`next/crates/dr-view-home/tests/phone.rs`、`next/crates/dr-view-timeline/tests/phone.rs`、`next/crates/dr-view-review/tests/phone.rs`，和 `dr-view-agent`、`dr-view-relations`、`dr-view-material`、`dr-view-stats` 各自测试里 `on_a_phone_` 开头的几条：真的触摸事件走 GPUI 的识别器。
-
-全部项目和它的几页在 `next/crates/dr-view-shelf/src/phone.rs`：状态和每一步做什么都是桌面那一份，这里只管怎么画。
-
-触摸测试在 `next/crates/dr-shell/tests/phone.rs`、`next/crates/dr-view-timeline/tests/phone.rs` 和 `next/crates/dr-view-shelf/tests/phone.rs`：真的触摸事件走 GPUI 的识别器。
-
-历史快照在 `next/crates/dr-view-history/src/`：`strip.rs`（刻度怎么摆、手指在哪一格）、`phone.rs`（读旧版、画）。旧版在后台读，手指附近留着几版；列出、保存、恢复和桌面的对话框是同一份代码。
-
-触摸测试在 `next/crates/dr-shell/tests/phone.rs`、`next/crates/dr-view-timeline/tests/phone.rs` 和 `next/crates/dr-view-history/src/phone_tests.rs`：真的触摸事件走 GPUI 的识别器。
+触摸测试是真的触摸事件走 GPUI 的识别器。外壳的在 `dr-shell/tests/phone.rs`，读与写在 `dr-view-page/tests/v5_phone.rs`，左栏在 `dr-view-elements/tests/phone_left.rs`，岛屿在 `dr-view-element-overview/tests/phone_isles.rs`，历史快照在 `dr-view-history/src/phone_tests.rs`，时间线、审阅、作品主页、全部项目在各自 crate 的 `tests/phone.rs`；`dr-view-agent`、`dr-view-relations`、`dr-view-material`、`dr-view-stats` 的是各自测试里 `on_a_phone_` 开头的几条。
 
 ## 在 Mac 上看
 
@@ -137,8 +123,5 @@ DRIFTING_PHONE=1 cargo xtask dev --debug-bridge
 
 - 双指捏合缩放时间线：GPUI 0.3.0 还不认触摸的捏合，现在用头上的 − 和 ＋。
 - 时间线上用手指把一张卡拖到第二条泳道又留在原来那条（桌面的 ⌥ 拖）：手机上拖就是换过去，要两条都挂，用卡里的「归属到」。改卡片长短也还没有。
-- 工作区以外的页面出了原型，上面写的是先能用的样子；历史在稿纸上翻、模块工作台、第一次打开的引导等作者在原型里选。
-
-- 工作区以外的页面出了原型，上面写的是先能用的样子；全部项目两本一行、模块工作台、第一次打开的引导等作者在原型里选。
 - iPad 走手机形态，没有单独设计。
 - Android 没做。

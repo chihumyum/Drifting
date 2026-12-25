@@ -200,6 +200,12 @@ impl RenderOnce for Button {
             (Variant::Secondary, _) => p.ink(2).solid(),
             (Variant::Text, _) => p.ink(3).solid(),
         };
+        // Under a finger a button is a pill (the phone prototype's).
+        let round = if theme.touch() {
+            height / 2.0
+        } else {
+            radius::SM
+        };
         let interactive = !self.disabled;
         let text_small = self.variant == Variant::Text && self.size == Size::Small;
         let text_group = (self.variant == Variant::Text && interactive)
@@ -226,7 +232,7 @@ impl RenderOnce for Button {
                 .items_center()
                 .justify_center()
                 .gap(px(if text_small { 5.0 } else { 6.0 }))
-                .rounded(px(radius::SM))
+                .rounded(px(round))
                 .font_role(Role::Ui)
                 .type_px(font_px, line_px)
                 .weight(weight::MEDIUM)
@@ -272,7 +278,7 @@ impl RenderOnce for Button {
                 Kind::Rest,
                 mode,
                 false,
-                Spec::new(tone, radius::SM),
+                Spec::new(tone, round),
                 window,
                 cx,
             );

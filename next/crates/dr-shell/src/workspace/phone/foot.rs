@@ -62,7 +62,7 @@ pub(super) fn row(
     let height = room.foot_height();
     // Over the paper the row stands on it; anywhere else on the desk.
     let ground = match stand {
-        Stand::Paper => super::paper_ground(ws, &p),
+        Stand::Paper => super::paper_ground(ws, p),
         _ => p.desk,
     };
     let papers = papers(ws, window, cx);

@@ -87,32 +87,6 @@ fn at(slab: Slab) -> Div {
         .h(px(slab.height))
 }
 
-/// How long after a card came up the second of two quick taps still belongs
-/// to what the first one was on.
-const FRESH: Duration = Duration::from_millis(400);
-
-/// The rows of a card a tap brings up under the finger. Two quick taps are
-/// how a lane is written in, and the second on a card or a pin would press
-/// whichever row came up on that spot.
-fn settled(id: &'static str, rows: impl IntoElement, window: &mut Window, cx: &mut App) -> Div {
-    let up = *window
-        .use_keyed_state(id, cx, |_, _| Instant::now())
-        .read(cx);
-    div()
-        .capture_any_mouse_down(move |e, _, cx| {
-            if e.click_count > 1 && up.elapsed() < FRESH {
-                cx.stop_propagation();
-            }
-        })
-        // Nor does letting go of it close the card, as a row's press does.
-        .capture_any_mouse_up(move |e, _, cx| {
-            if e.click_count > 1 && up.elapsed() < FRESH {
-                cx.stop_propagation();
-            }
-        })
-        .child(rows)
-}
-
 /// A head's button, to be found by its name in a test.
 fn spotted(name: &'static str, button: PanelIconButton) -> gpui::Div {
     div()
@@ -714,7 +688,7 @@ impl Timeline {
         let body = id.clone();
         HoverCard::new(SharedString::from(id), el, move |window, cx| {
             let rows = card::body(&body, &target, &host, &rows, window, cx);
-            settled("v3-clip-card", rows, window, cx).into_any_element()
+            rows.into_any_element()
         })
         .pressable(title)
         .into_any_element()

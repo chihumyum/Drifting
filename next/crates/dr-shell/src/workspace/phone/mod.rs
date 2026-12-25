@@ -713,7 +713,7 @@ fn paper(
         .flatten();
     let more = quiet.then(|| cards::more_button(ws, window, cx)).flatten();
     let leave = ws.immersive.then(|| cards::leave_immersion(ws, window, cx));
-    let head = under_the_clock(ws.phone.room.top, paper_ground(ws, &p));
+    let head = under_the_clock(ws.phone.room.top, paper_ground(ws, p));
     let sheet = div()
         .id("phone-paper")
         .debug_selector(|| "phone-paper".into())
