@@ -1948,6 +1948,7 @@ version = "0.2.0-dev"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
+ "block2 0.6.2",
  "chrono",
  "dirs",
  "flate2",
@@ -1965,6 +1966,7 @@ dependencies = [
  "objc2-image-io",
  "objc2-security",
  "objc2-ui-kit",
+ "objc2-uniform-type-identifiers",
  "regex",
  "reqwest",
  "rustls",
@@ -2130,6 +2132,7 @@ dependencies = [
  "raw-window-handle",
  "rustybuzz",
  "smallvec",
+ "tempfile",
  "unicode-segmentation",
  "windows 0.62.2",
 ]
@@ -2270,6 +2273,7 @@ dependencies = [
  "dr-testkit",
  "dr-ui",
  "dr-workspace",
+ "futures",
  "gpui",
  "log",
  "serde_json",
@@ -2841,9 +2845,11 @@ version = "0.2.0-dev"
 dependencies = [
  "dr-app",
  "dr-debug-bridge",
+ "dr-i18n",
  "dr-platform",
  "dr-shell",
  "dr-ui",
+ "futures",
  "gpui",
  "gpui_platform",
  "gpui_platform_ios",
@@ -6393,6 +6399,7 @@ dependencies = [
  "objc2-core-text",
  "objc2-foundation 0.3.2",
  "objc2-quartz-core 0.3.2",
+ "objc2-uniform-type-identifiers",
  "objc2-user-notifications",
 ]
 

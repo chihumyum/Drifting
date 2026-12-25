@@ -13,10 +13,11 @@
 //!   a file that fails is skipped, and one 「无法导入」 at the end says which
 //!   and why, in the template's own words (`allProjects.templateTransfer.*`).
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use dr_export::template_file::{self, TemplateFileError};
 use dr_i18n::{Key, keys};
+use dr_ui::files::{Chosen, Destination};
 use dr_workspace::Workspace;
 use gpui::{App, Entity, PathPromptOptions};
 
@@ -63,14 +64,11 @@ pub fn import(cx: &mut App) {
                 multiple: false,
                 prompt: Some(dr_shell::t(cx, keys::all_projects::IMPORT_TEMPLATE_FILE)),
             },
+            &[template_file::EXTENSION],
             cx,
         );
         cx.spawn(async move |_, cx| {
-            let path = match paths.await {
-                Ok(Ok(Some(paths))) => paths.into_iter().next(),
-                _ => None,
-            };
-            if let Some(path) = path {
+            if let Ok(Ok(Some(path))) = paths.await {
                 cx.update(|cx| {
                     import_path(lib, path, cx);
                 });
@@ -82,8 +80,12 @@ pub fn import(cx: &mut App) {
 
 /// Imports the `.driftingtemplate` at `path` into `lib`'s saved templates
 /// (`project_template.list`, `origin = "file"`), never creating a project.
-pub fn import_path(lib: Workspace, path: PathBuf, cx: &mut App) -> Entity<TransferDialog> {
-    import_paths(lib, vec![path], cx).expect("single path is non-empty")
+pub fn import_path(
+    lib: Workspace,
+    path: impl Into<Chosen>,
+    cx: &mut App,
+) -> Entity<TransferDialog> {
+    import_paths(lib, path, cx).expect("single path is non-empty")
 }
 
 /// Imports one or more `.driftingtemplate` files into `lib`'s saved
@@ -93,9 +95,10 @@ pub fn import_path(lib: Workspace, path: PathBuf, cx: &mut App) -> Entity<Transf
 /// the name of each file not imported with its reason under it, in order.
 pub fn import_paths(
     lib: Workspace,
-    paths: Vec<PathBuf>,
+    paths: impl Into<Chosen>,
     cx: &mut App,
 ) -> Option<Entity<TransferDialog>> {
+    let paths = paths.into();
     let first = paths.first()?;
     let dialog = TransferDialog::show(
         State::Working {
@@ -163,29 +166,33 @@ pub fn export(template: String, cx: &mut App) {
             cx,
         );
         cx.spawn(async move |_, cx| {
-            if let Ok(Ok(Some(path))) = path.await {
-                cx.update(|cx| export_path(lib, template, author, path, cx));
+            if let Ok(Ok(Some(to))) = path.await {
+                cx.update(|cx| export_path(lib, template, author, to, cx));
             }
         })
         .detach();
     });
 }
 
-/// Writes saved template `template` of `lib` to `path` with attribution
+/// Writes saved template `template` of `lib` to `to` with attribution
 /// `author`; silent on success, or opens a failure dialog on error.
 pub fn export_path(
     lib: Workspace,
     template: String,
     author: Option<String>,
-    path: PathBuf,
+    to: impl Into<Destination>,
     cx: &mut App,
 ) {
+    let to = to.into();
+    let path = to.path().to_owned();
     let job = cx.background_executor().spawn(async move {
         template_file::export_template(&lib, &template, author.as_deref(), &path)
     });
     cx.spawn(async move |cx| {
-        if let Err(e) = job.await {
-            cx.update(|cx| {
+        let result = job.await;
+        cx.update(|cx| match result {
+            Ok(_) => to.finish(cx).detach(),
+            Err(e) => {
                 let d = TransferDialog::show(
                     State::Working {
                         title: reason::EXPORT_FAILED_TITLE,
@@ -202,8 +209,8 @@ pub fn export_path(
                         cx,
                     )
                 });
-            });
-        }
+            }
+        });
     })
     .detach();
 }

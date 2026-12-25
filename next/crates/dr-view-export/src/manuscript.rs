@@ -103,7 +103,12 @@ impl ManuscriptState {
             i18n,
             outline: None,
             load_failed: false,
-            format: mine.format,
+            // One this build cannot write may still be remembered.
+            format: if Format::OFFERED.contains(&mine.format) {
+                mine.format
+            } else {
+                Format::OFFERED[0]
+            },
             only_book_prose: false,
             selected: BTreeSet::new(),
             selected_hung: BTreeSet::new(),
@@ -382,7 +387,8 @@ impl ManuscriptState {
         Prefs::set(prefs, cx);
     }
 
-    /// Asks where to save, then reads, lays out and writes the file.
+    /// Asks where to save, then reads, lays out and writes the file (on a
+    /// phone it asks last, and not taken is a cancel).
     pub fn export(&mut self, cx: &mut Context<ExportDialog>) {
         if !self.can_export(cx) {
             return;
@@ -403,16 +409,11 @@ impl ManuscriptState {
         self.busy = Some(Busy::Export);
         self.feedback = None;
         self.task = Some(cx.spawn(async move |this, cx| {
-            let path = match path.await {
-                Ok(Ok(Some(path))) => Some(Ok(path)),
-                Ok(Err(error)) => Some(Err(error.to_string())),
-                _ => None,
-            };
-            let result = match path {
-                None => None,
-                Some(Err(error)) => Some(Err(error)),
-                Some(Ok(path)) => Some(
-                    cx.background_executor()
+            let result = match path.await {
+                Ok(Ok(Some(to))) => {
+                    let path = to.path().to_owned();
+                    let written = cx
+                        .background_executor()
                         .spawn(async move {
                             write(
                                 &lib,
@@ -425,8 +426,14 @@ impl ManuscriptState {
                                 &path,
                             )
                         })
-                        .await,
-                ),
+                        .await;
+                    match written {
+                        Ok(()) => cx.update(|cx| to.finish(cx)).await.then_some(Ok(())),
+                        Err(error) => Some(Err(error)),
+                    }
+                }
+                Ok(Err(error)) => Some(Err(error.to_string())),
+                _ => None,
             };
             this.update(cx, |d, cx| {
                 if let Some(m) = d.manuscript_mut() {
@@ -459,22 +466,19 @@ impl ManuscriptState {
                 multiple: false,
                 prompt: None,
             },
+            dr_ui::files::PICTURES,
             cx,
         );
         self.busy = Some(Busy::Cover);
         self.feedback = None;
         self.task = Some(cx.spawn(async move |this, cx| {
-            let path = match paths.await {
-                Ok(Ok(Some(paths))) => paths.into_iter().next(),
-                _ => None,
-            };
-            let read = match path {
-                Some(path) => Some(
+            let read = match paths.await {
+                Ok(Ok(Some(paths))) if !paths.is_empty() => Some(
                     cx.background_executor()
-                        .spawn(async move { dr_export::cover_from_path(&path) })
+                        .spawn(async move { dr_export::cover_from_path(&paths[0]) })
                         .await,
                 ),
-                None => None,
+                _ => None,
             };
             this.update(cx, |d, cx| {
                 if let Some(m) = d.manuscript_mut() {
@@ -768,19 +772,22 @@ pub(crate) fn render(
             .label(t(mx::LOADING))
             .into_any_element(),
         Some(outline) => {
-            let format_index = Format::ALL.iter().position(|f| *f == m.format).unwrap_or(0);
+            let format_index = Format::OFFERED
+                .iter()
+                .position(|f| *f == m.format)
+                .unwrap_or(0);
             let set_format = this.clone();
             let format = section(&theme, t(mx::FORMAT)).child(
                 Segmented::new(
                     "export-format",
-                    Format::ALL.iter().map(|f| f.label()),
+                    Format::OFFERED.iter().map(|f| f.label()),
                     format_index,
                 )
                 .disabled(running)
                 .on_change(move |i, _, cx| {
                     set_format.update(cx, |d, cx| {
                         if let Some(m) = d.manuscript_mut() {
-                            m.format = Format::ALL[i.min(Format::ALL.len() - 1)];
+                            m.format = Format::OFFERED[i.min(Format::OFFERED.len() - 1)];
                         }
                         cx.notify();
                     })

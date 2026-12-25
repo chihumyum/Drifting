@@ -175,13 +175,14 @@ pub fn choose_for_project(book: String, cx: &mut App) {
             multiple: false,
             prompt: Some(prompt),
         },
+        &[],
         cx,
     );
     cx.spawn(async move |cx| {
         let Ok(Ok(Some(paths))) = pending.await else {
             return;
         };
-        if let Some(folder) = paths.into_iter().next() {
+        if let Some(folder) = paths.first().cloned() {
             cx.update(|cx| set_project_folder(book, Some(folder), cx));
         }
     })
@@ -201,13 +202,14 @@ pub fn choose(cx: &mut App) {
             multiple: false,
             prompt: Some(prompt),
         },
+        &[],
         cx,
     );
     cx.spawn(async move |cx| {
         let Ok(Ok(Some(paths))) = pending.await else {
             return;
         };
-        if let Some(folder) = paths.into_iter().next() {
+        if let Some(folder) = paths.first().cloned() {
             cx.update(|cx| set_folder(folder, cx));
         }
     })

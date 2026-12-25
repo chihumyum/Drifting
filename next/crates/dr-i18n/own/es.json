@@ -481,8 +481,6 @@
     "wide": "Ancho"
   },
   "phone": {
-    "cannotChooseFiles": "La versión para teléfono aún no puede elegir archivos",
-    "cannotExportFiles": "La versión para teléfono aún no puede exportar archivos",
     "format": "Formato",
     "hideKeyboard": "Ocultar teclado",
     "links": "Enlaces",

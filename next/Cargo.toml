@@ -180,8 +180,12 @@ objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSAppearance", "NSApplication", "NSButton", "NSControl", "NSResponder", "NSView", "NSWindow", "objc2-core-foundation"] }
 
 # UIKit calls GPUI's iOS backend does not wrap: the pasteboard's HTML
-# (dr-platform's `clipboard`). The version that backend builds.
+# (dr-platform's `clipboard`), the document picker and the share sheet
+# (`file_sheets`). The versions that backend builds, and the types a picker
+# is asked for by (declarations over the system framework, no code).
+block2 = "0.6"
 objc2-ui-kit = { version = "0.3", default-features = false, features = ["std"] }
+objc2-uniform-type-identifiers = { version = "0.3", default-features = false, features = ["std", "UTType"] }
 
 proptest = "1.12"
 # SQLite for the Loro update log and snapshots (P0-C); bundled so every

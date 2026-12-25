@@ -1056,8 +1056,6 @@
     "signIn": "Erneut anmelden"
   },
   "phone": {
-    "cannotChooseFiles": "Die Telefonversion kann noch keine Dateien auswählen",
-    "cannotExportFiles": "Die Telefonversion kann noch keine Dateien exportieren",
     "format": "Format",
     "hideKeyboard": "Tastatur ausblenden",
     "links": "Links",

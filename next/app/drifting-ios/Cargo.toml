@@ -27,9 +27,11 @@ debug-bridge = ["dep:dr-debug-bridge"]
 [target.'cfg(target_os = "ios")'.dependencies]
 dr-app.workspace = true
 dr-debug-bridge = { workspace = true, optional = true }
+dr-i18n.workspace = true
 dr-platform.workspace = true
 dr-shell.workspace = true
 dr-ui.workspace = true
+futures.workspace = true
 gpui.workspace = true
 gpui_platform.workspace = true
 gpui_platform_ios.workspace = true

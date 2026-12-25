@@ -21,12 +21,11 @@ pub fn export_all(cx: &mut App) {
     let suggested = dr_export::relational_markdown::relational_markdown_filename(SystemTime::now());
     let prompt = dr_ui::files::choose_new(&start_dir(), Some(&suggested), cx);
     cx.spawn(async move |cx| {
-        let Ok(Ok(Some(mut path))) = prompt.await else {
+        let Ok(Ok(Some(to))) = prompt.await else {
             return;
         };
-        if path.extension().is_none() {
-            path.set_extension("zip");
-        }
+        let to = to.or_extension("zip");
+        let path = to.path().to_owned();
         let dialog = cx.update(|cx| {
             let working = dr_shell::Strings::get(cx).t(k::EXPORTING).to_owned();
             TransferDialog::show(
@@ -44,6 +43,10 @@ pub fn export_all(cx: &mut App) {
                 dr_export::relational_markdown::export_all_to_zip(&lib, &path, SystemTime::now())
             })
             .await;
+        if result.is_ok() && !cx.update(|cx| to.finish(cx)).await {
+            dialog.update(cx, |d, cx| d.done(cx));
+            return;
+        }
         cx.update(|cx| {
             dialog.update(cx, |d, cx| match result {
                 Ok(summary) => {

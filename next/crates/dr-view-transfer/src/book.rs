@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use dr_export::book_file::{self, BookFileError};
 use dr_i18n::{Key, keys};
+use dr_ui::files::{Chosen, Destination};
 use dr_workspace::Workspace;
 use futures::StreamExt as _;
 use gpui::{App, Entity, PathPromptOptions};
@@ -55,14 +56,11 @@ pub fn import(cx: &mut App) {
                 multiple: false,
                 prompt: Some(dr_shell::t(cx, keys::all_projects::IMPORT_FILE)),
             },
+            &[book_file::EXTENSION, book_file::LEGACY_EXTENSION],
             cx,
         );
         cx.spawn(async move |_, cx| {
-            let path = match paths.await {
-                Ok(Ok(Some(paths))) => paths.into_iter().next(),
-                _ => None,
-            };
-            if let Some(path) = path {
+            if let Ok(Ok(Some(path))) = paths.await {
                 cx.update(|cx| {
                     import_path(lib, path, cx);
                 });
@@ -75,9 +73,15 @@ pub fn import(cx: &mut App) {
 /// Imports the book at `path` into `lib` as a new book, showing how far it
 /// is; the dialog goes when the book is in (the bookshelf reads again as it
 /// lands) or says why it is not.
-pub fn import_path(lib: Workspace, path: PathBuf, cx: &mut App) -> Entity<TransferDialog> {
-    let name = path
-        .file_name()
+pub fn import_path(
+    lib: Workspace,
+    path: impl Into<Chosen>,
+    cx: &mut App,
+) -> Entity<TransferDialog> {
+    let chosen = path.into();
+    let name = chosen
+        .first()
+        .and_then(|path| path.file_name())
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     let dialog = TransferDialog::show(
@@ -90,7 +94,8 @@ pub fn import_path(lib: Workspace, path: PathBuf, cx: &mut App) -> Entity<Transf
     );
     let (tx, mut rx) = futures::channel::mpsc::unbounded::<book_file::Progress>();
     let job = cx.background_executor().spawn(async move {
-        book_file::import_book(&lib, &path, &move |p| {
+        let path = chosen.first().map_or(Path::new(""), PathBuf::as_path);
+        book_file::import_book(&lib, path, &move |p| {
             let _ = tx.unbounded_send(p);
         })
     });
@@ -136,24 +141,22 @@ pub fn export(book: String, cx: &mut App) {
         let path =
             dr_ui::files::choose_new(&start_dir(), Some(&book_file::book_filename(&title)), cx);
         cx.spawn(async move |_, cx| {
-            if let Ok(Ok(Some(path))) = path.await {
-                cx.update(|cx| export_path(lib, book, path, cx));
+            if let Ok(Ok(Some(to))) = path.await {
+                cx.update(|cx| export_path(lib, book, to, cx));
             }
         })
         .detach();
     });
 }
 
-/// Writes book `book` of `lib` to `path` (whole or not at all); shows progress
+/// Writes book `book` of `lib` to `to` (whole or not at all); shows progress
 /// in a transfer dialog and reports any failure.
-pub fn export_path(lib: Workspace, book: String, path: PathBuf, cx: &mut App) {
+pub fn export_path(lib: Workspace, book: String, to: impl Into<Destination>, cx: &mut App) {
     if !cx.default_global::<Exporting>().0.insert(book.clone()) {
         return;
     }
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    let to = to.into();
+    let (name, path) = (to.name(), to.path().to_owned());
     let dialog = TransferDialog::show(
         State::Working {
             title: keys::manuscript_export::EXPORTING,
@@ -180,15 +183,20 @@ pub fn export_path(lib: Workspace, book: String, path: PathBuf, cx: &mut App) {
         let result = job.await;
         cx.update(|cx| {
             cx.default_global::<Exporting>().0.remove(&book_key);
-            dialog.update(cx, |d, cx| match result {
-                Ok(_) => d.done(cx),
-                Err(e) => d.fail(
-                    reason::EXPORT_FAILED_TITLE,
-                    project::EXPORT_FAILED,
-                    e.to_string(),
-                    cx,
-                ),
-            });
+            match result {
+                Ok(_) => {
+                    dialog.update(cx, |d, cx| d.done(cx));
+                    to.finish(cx).detach();
+                }
+                Err(e) => dialog.update(cx, |d, cx| {
+                    d.fail(
+                        reason::EXPORT_FAILED_TITLE,
+                        project::EXPORT_FAILED,
+                        e.to_string(),
+                        cx,
+                    )
+                }),
+            }
         });
     })
     .detach();

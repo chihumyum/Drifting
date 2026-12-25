@@ -475,6 +475,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn everything_a_file_panel_offers_has_a_kind() {
+        for ext in dr_ui::files::PICTURES_AND_PDFS {
+            let kind = kind_of_path(&Path::new("a").with_extension(ext));
+            assert_eq!(
+                kind.is_some_and(|k| k.kind == "image"),
+                dr_ui::files::PICTURES.contains(ext),
+                "{ext}: {kind:?}"
+            );
+            assert!(kind.is_some(), "{ext}");
+        }
+    }
+
+    #[test]
     fn kinds_by_extension_and_by_first_bytes() {
         assert_eq!(
             kind_of_path(Path::new("a/Map.PNG")).unwrap().mime,

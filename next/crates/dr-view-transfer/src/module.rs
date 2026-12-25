@@ -11,10 +11,11 @@
 //!   question first; a file that fails is skipped, and one 「无法导入」 at the
 //!   end says which and why, in the template import's words with 「模块」.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use dr_export::module_file::{self, ModuleFileError};
 use dr_i18n::{Key, keys};
+use dr_ui::files::{Chosen, Destination};
 use dr_workspace::Workspace;
 use gpui::{App, Entity, PathPromptOptions};
 
@@ -57,14 +58,11 @@ pub fn import(cx: &mut App) {
                 multiple: false,
                 prompt: Some(dr_shell::t(cx, keys::module_bench::IMPORT_MODULE_FILE)),
             },
+            &[module_file::EXTENSION],
             cx,
         );
         cx.spawn(async move |_, cx| {
-            let path = match paths.await {
-                Ok(Ok(Some(paths))) => paths.into_iter().next(),
-                _ => None,
-            };
-            if let Some(path) = path {
+            if let Ok(Ok(Some(path))) = paths.await {
                 cx.update(|cx| {
                     import_path(lib, path, cx);
                 });
@@ -75,8 +73,12 @@ pub fn import(cx: &mut App) {
 }
 
 /// Imports the `.driftingmodule` at `path` into `lib`'s modules.
-pub fn import_path(lib: Workspace, path: PathBuf, cx: &mut App) -> Entity<TransferDialog> {
-    import_paths(lib, vec![path], cx).expect("single path is non-empty")
+pub fn import_path(
+    lib: Workspace,
+    path: impl Into<Chosen>,
+    cx: &mut App,
+) -> Entity<TransferDialog> {
+    import_paths(lib, path, cx).expect("single path is non-empty")
 }
 
 /// Imports one or more `.driftingmodule` files into `lib`'s modules, one
@@ -84,9 +86,10 @@ pub fn import_path(lib: Workspace, path: PathBuf, cx: &mut App) -> Entity<Transf
 /// skipped and the rest go on; at the end one 「无法导入」 says why.
 pub fn import_paths(
     lib: Workspace,
-    paths: Vec<PathBuf>,
+    paths: impl Into<Chosen>,
     cx: &mut App,
 ) -> Option<Entity<TransferDialog>> {
+    let paths = paths.into();
     let first = paths.first()?;
     let dialog = TransferDialog::show(
         State::Working {
@@ -161,29 +164,33 @@ pub fn export(id: String, cx: &mut App) {
         let path =
             dr_ui::files::choose_new(&start_dir(), Some(&module_file::module_filename(&name)), cx);
         cx.spawn(async move |_, cx| {
-            if let Ok(Ok(Some(path))) = path.await {
-                cx.update(|cx| export_path(lib, id, author, path, cx));
+            if let Ok(Ok(Some(to))) = path.await {
+                cx.update(|cx| export_path(lib, id, author, to, cx));
             }
         })
         .detach();
     });
 }
 
-/// Writes module `id` of `lib` to `path`, credited to `author`; silent on
+/// Writes module `id` of `lib` to `to`, credited to `author`; silent on
 /// success, a failure dialog otherwise.
 pub fn export_path(
     lib: Workspace,
     id: String,
     author: Option<String>,
-    path: PathBuf,
+    to: impl Into<Destination>,
     cx: &mut App,
 ) {
+    let to = to.into();
+    let path = to.path().to_owned();
     let job = cx
         .background_executor()
         .spawn(async move { module_file::export_module(&lib, &id, author.as_deref(), &path) });
     cx.spawn(async move |cx| {
-        if let Err(e) = job.await {
-            cx.update(|cx| {
+        let result = job.await;
+        cx.update(|cx| match result {
+            Ok(_) => to.finish(cx).detach(),
+            Err(e) => {
                 let d = TransferDialog::show(
                     State::Working {
                         title: reason::EXPORT_FAILED_TITLE,
@@ -200,8 +207,8 @@ pub fn export_path(
                         cx,
                     )
                 });
-            });
-        }
+            }
+        });
     })
     .detach();
 }

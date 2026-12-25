@@ -36,6 +36,13 @@ impl Format {
     /// In the order the 0.1 dialog offers them.
     pub const ALL: [Format; 3] = [Format::Epub, Format::Pdf, Format::Docx];
 
+    /// Those this build can write. A PDF is set with the computer's own
+    /// fonts, which a phone keeps to itself.
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+    pub const OFFERED: &[Format] = &Self::ALL;
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+    pub const OFFERED: &[Format] = &[Format::Epub, Format::Docx];
+
     pub fn extension(self) -> &'static str {
         match self {
             Self::Epub => "epub",

@@ -637,7 +637,12 @@ impl MediaModule {
         .detach();
     }
 
-    pub fn import_and_put_paths(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+    pub fn import_and_put_paths(
+        &mut self,
+        paths: impl Into<dr_ui::files::Chosen>,
+        cx: &mut Context<Self>,
+    ) {
+        let paths = paths.into();
         if paths.is_empty() {
             return;
         }
@@ -689,6 +694,7 @@ impl MediaModule {
                 multiple: true,
                 prompt: None,
             },
+            dr_ui::files::PICTURES_AND_PDFS,
             cx,
         );
         cx.spawn(async move |this, cx| {
@@ -2025,7 +2031,7 @@ impl MediaModule {
                     .type_px(s.secondary, s.line_body)
                     .text_color(p.ink(1).solid())
                     .child(sand::icon(Icon::ImagePlus, 14.0, p.ink(2).solid()))
-                    .child(t(cx, keys::v5_files::PICK_FROM_COMPUTER))
+                    .child(from_outside(cx))
                     .on_click(cx.listener(|v, _, _, cx| v.pick_from_computer(cx))),
             );
         Some(
@@ -2253,7 +2259,7 @@ impl MediaModule {
                     .text_color(p.ink(2).solid())
                     .weight(weight::MEDIUM)
                     .child(sand::icon(Icon::ImagePlus, 14.0, p.ink(2).solid()))
-                    .child(t(cx, keys::v5_files::PICK_FROM_COMPUTER))
+                    .child(from_outside(cx))
                     .on_click(cx.listener(|v, _, _, cx| v.pick_from_computer(cx))),
             );
         Some(
@@ -2339,6 +2345,16 @@ impl Render for MediaModule {
             })
             .children(self.render_add_menu(window, cx))
             .children(self.render_picker(window, cx))
+    }
+}
+
+/// What the row says that takes files from outside the app: a phone has no
+/// computer to take them from.
+pub(crate) fn from_outside(cx: &App) -> SharedString {
+    if cfg!(target_os = "ios") {
+        t(cx, keys::import_dialog::CHOOSE_FILES)
+    } else {
+        t(cx, keys::v5_files::PICK_FROM_COMPUTER)
     }
 }
 

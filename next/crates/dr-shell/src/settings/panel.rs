@@ -240,16 +240,17 @@ impl SettingsPanel {
                 multiple: false,
                 prompt: None,
             },
+            fonts::FONT_EXTENSIONS,
             cx,
         );
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = prompt.await else {
                 return;
             };
-            let Some(path) = paths.into_iter().next() else {
+            let Some(path) = paths.first() else {
                 return;
             };
-            let _ = this.update(cx, |panel, cx| match fonts::import_font_file(&path, cx) {
+            let _ = this.update(cx, |panel, cx| match fonts::import_font_file(path, cx) {
                 Ok(_family) => {
                     panel.font_status =
                         Some((true, t(cx, keys::settings::editor::FONT_IMPORT_DONE)));

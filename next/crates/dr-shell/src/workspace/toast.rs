@@ -231,26 +231,6 @@ impl Workspace {
     }
 }
 
-/// For an app on a platform with no file panels (iOS): choosing a file, or
-/// where one goes, says it cannot be done, and does nothing else
-/// ([`dr_ui::files`]).
-pub fn tell_of_missing_file_panels(cx: &mut App) {
-    use dr_ui::files::{Panel, set_missing};
-    set_missing(
-        |panel, cx| {
-            let text = crate::t(
-                cx,
-                match panel {
-                    Panel::Open => keys::phone::CANNOT_CHOOSE_FILES,
-                    Panel::Save => keys::phone::CANNOT_EXPORT_FILES,
-                },
-            );
-            super::with_workspace(cx, move |ws, _, cx| ws.toast_error(text, cx));
-        },
-        cx,
-    );
-}
-
 /// `label · name` for a notice, or the label alone without a name.
 pub fn offer_text(label: SharedString, name: &str) -> SharedString {
     let name = name.trim();

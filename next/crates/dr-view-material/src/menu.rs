@@ -90,11 +90,18 @@ pub fn source_path(
     book: &str,
     material: &str,
 ) -> Result<PathBuf, String> {
+    source(lib, book, material).map(|(path, _)| path)
+}
+
+/// [`source_path`], and the file's name in the material library.
+fn source(
+    lib: &dr_workspace::Workspace,
+    book: &str,
+    material: &str,
+) -> Result<(PathBuf, String), String> {
     let loaded = dr_shell::book::Book::load(lib, book).map_err(|e| e.to_string())?;
-    let asset = loaded
-        .material_info(material)
-        .and_then(|m| m.asset.as_deref())
-        .unwrap_or(material);
+    let info = loaded.material_info(material);
+    let asset = info.and_then(|m| m.asset.as_deref()).unwrap_or(material);
     let record = lib
         .library()
         .asset(asset, dr_store::asset::Variant::Source)
@@ -103,7 +110,8 @@ pub fn source_path(
     if !record.path.is_file() {
         return Err("missing source file".into());
     }
-    Ok(record.path)
+    let name = info.map(|m| m.title.clone()).unwrap_or_default();
+    Ok((record.path, name))
 }
 
 #[derive(Clone)]
@@ -118,9 +126,9 @@ fn show(mut action: Action, host: PageMenuHost, id: String, window: &mut Window,
     match action {
         Action::Open => {
             let Some(lib) = &host.library else { return };
-            match source_path(lib, &host.book_id, &id) {
-                Ok(path) => {
-                    cx.open_with_system(&path);
+            match source(lib, &host.book_id, &id) {
+                Ok((path, name)) => {
+                    dr_ui::files::open(&path, &name, cx);
                     return;
                 }
                 Err(error) => {

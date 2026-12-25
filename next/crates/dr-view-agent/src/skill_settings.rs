@@ -33,6 +33,7 @@ use dr_shell::{
 use dr_ui::{
     Theme,
     components::{Button, paper, scroll_y, toggles::Switch},
+    files::Chosen,
     fonts::Role,
     form,
     input::{FieldEvent, TextArea, TextField},
@@ -168,14 +169,14 @@ pub enum Note {
     },
     /// Under Skill `existing`, whose name the one at `path` has:
     /// 「替换」「都留着」「取消」.
-    SameName { existing: String, path: PathBuf },
+    SameName { existing: String, path: Chosen },
     /// Where `skill` was (its place in the list, `at`): 「撤销」「好」.
     Removed { skill: SkillSummary, at: usize },
 }
 
 /// What the page shows after `skill.import` answered `outcome` for the
 /// folder or `.zip` at `path`: a note, or the Skill to light.
-pub fn after_import(outcome: ImportOutcome, path: PathBuf) -> (Option<Note>, Option<String>) {
+pub fn after_import(outcome: ImportOutcome, path: Chosen) -> (Option<Note>, Option<String>) {
     match outcome {
         ImportOutcome::Imported { skill } => (None, Some(skill.id)),
         ImportOutcome::SameName { existing } => (
@@ -394,12 +395,11 @@ impl SkillsView {
                 multiple: false,
                 prompt: Some(t(cx, k::IMPORT_PROMPT)),
             },
+            &["zip"],
             cx,
         );
         cx.spawn(async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = paths.await
-                && let Some(path) = paths.into_iter().next()
-            {
+            if let Ok(Ok(Some(path))) = paths.await {
                 this.update(cx, |view, cx| view.import_path(path, None, cx))
                     .ok();
             }
@@ -411,13 +411,17 @@ impl SkillsView {
     /// 「替换」 or 「都留着」).
     pub fn import_path(
         &mut self,
-        path: PathBuf,
+        path: impl Into<Chosen>,
         on_same_name: Option<OnSameName>,
         cx: &mut Context<Self>,
     ) {
         self.note = None;
+        let path = path.into();
         let input = ImportIn {
-            path: path.to_string_lossy().into_owned(),
+            path: path
+                .first()
+                .map(|path| path.to_string_lossy().into_owned())
+                .unwrap_or_default(),
             book: self.book.as_ref().map(|b| b.to_string()),
             on_same_name,
         };
@@ -540,10 +544,10 @@ impl SkillsView {
             .unwrap_or_else(|| PathBuf::from("."));
         let path = dr_ui::files::choose_new(&start, Some(&skill_zip_filename(&name)), cx);
         cx.spawn(async move |this, cx| {
-            if let Ok(Ok(Some(path))) = path.await {
+            if let Ok(Ok(Some(to))) = path.await {
                 this.update(cx, |view, cx| {
-                    let path = path.to_string_lossy().into_owned();
-                    view.run(
+                    let path = to.path().to_string_lossy().into_owned();
+                    view.run_then(
                         move |lib| {
                             lib.run::<SkillExport>(
                                 &Actor::User,
@@ -551,6 +555,7 @@ impl SkillsView {
                             )
                             .map(drop)
                         },
+                        |cx| to.finish(cx).detach(),
                         cx,
                     );
                 })
@@ -566,9 +571,20 @@ impl SkillsView {
         job: impl FnOnce(&Workspace) -> dr_workspace::Result<()> + Send + 'static,
         cx: &mut Context<Self>,
     ) {
+        self.run_then(job, |_| (), cx);
+    }
+
+    /// [`Self::run`], and `then` once it went well.
+    fn run_then(
+        &mut self,
+        job: impl FnOnce(&Workspace) -> dr_workspace::Result<()> + Send + 'static,
+        then: impl FnOnce(&mut App) + 'static,
+        cx: &mut Context<Self>,
+    ) {
         let task = self.job(true, job, cx);
-        cx.spawn(async move |this, cx| {
-            if let Err(error) = task.await {
+        cx.spawn(async move |this, cx| match task.await {
+            Ok(()) => cx.update(then),
+            Err(error) => {
                 log::warn!("a Skill could not be changed: {error}");
                 this.update(cx, |view, cx| {
                     failed(cx);
@@ -1076,7 +1092,7 @@ impl SkillsView {
 
     fn same_name_note(
         &self,
-        path: PathBuf,
+        path: Chosen,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -1409,7 +1425,7 @@ mod tests {
 
     #[test]
     fn an_import_s_answer_is_a_note_or_a_lit_row() {
-        let path = PathBuf::from("/tmp/去 AI 味");
+        let path = Chosen::from(PathBuf::from("/tmp/去 AI 味"));
         assert_eq!(
             after_import(
                 ImportOutcome::Imported {

@@ -442,10 +442,15 @@ pub fn export(cx: &mut App) {
                 return;
             }
         };
+        let path = to.path().to_owned();
         let written = cx
             .background_executor()
-            .spawn(async move { (recovery.export)(&id, &to) })
+            .spawn(async move { (recovery.export)(&id, &path) })
             .await;
+        if written.is_ok() && !cx.update(|cx| to.finish(cx)).await {
+            cx.update(|cx| set_progress(cx, None, None));
+            return;
+        }
         cx.update(|cx| {
             let said = match written {
                 Ok(()) => Said::Exported,

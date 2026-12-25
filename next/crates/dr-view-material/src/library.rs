@@ -1643,10 +1643,11 @@ impl LibraryPanel {
     /// sand-flashes duplicate-byte hits (`v5-tracks.md` lines 398, 416).
     pub fn import_paths(
         &mut self,
-        paths: Vec<PathBuf>,
+        paths: impl Into<dr_ui::files::Chosen>,
         folder: Option<String>,
         cx: &mut Context<Self>,
     ) {
+        let paths = paths.into();
         if paths.is_empty() {
             return;
         }
@@ -1807,6 +1808,7 @@ impl LibraryPanel {
                 multiple: true,
                 prompt: None,
             },
+            dr_ui::files::PICTURES_AND_PDFS,
             cx,
         );
         let folder = self.target_folder();
@@ -1834,7 +1836,7 @@ impl LibraryPanel {
             .asset(&asset, dr_store::asset::Variant::Source)
         {
             Ok(Some(record)) if record.path.exists() => {
-                cx.open_with_system(&record.path);
+                dr_ui::files::open(&record.path, &self.name_of(material), cx);
             }
             Ok(_) => {
                 let text = tf(
