@@ -3788,33 +3788,43 @@ pub mod v3 {
                             }),
                         )
                 });
-                root = root.child(
-                    scroll_x(SharedString::from(sort_sel.clone()))
-                        .debug_selector(move || sort_sel.clone())
-                        .restrict_scroll_to_axis()
-                        .flex_shrink_0()
-                        .flex()
-                        .flex_row()
-                        .gap(px(dr_ui::tokens::space::S2))
-                        .child(
-                            Segmented::new(
-                                SharedString::from(format!("g2-sort-{}", self.host.level)),
-                                [
-                                    t(cx, keys::v3_levels::SORT_MANUAL),
-                                    t(cx, keys::v3_levels::SORT_UPDATED),
-                                    t(cx, keys::v3_levels::SORT_CREATED),
-                                    t(cx, keys::v3_levels::SORT_NAME),
-                                ],
-                                self.sort.index(),
-                            )
-                            .on_change(move |index, _, cx| {
-                                let _ = weak.update(cx, |this, cx| {
-                                    this.set_sort(SortOrder::from_index(index), cx);
-                                });
-                            }),
+                let sorts = scroll_x(SharedString::from(sort_sel.clone()))
+                    .debug_selector(move || sort_sel.clone())
+                    .restrict_scroll_to_axis()
+                    .flex_shrink_0()
+                    .flex()
+                    .flex_row()
+                    .gap(px(dr_ui::tokens::space::S2))
+                    .child(
+                        Segmented::new(
+                            SharedString::from(format!("g2-sort-{}", self.host.level)),
+                            [
+                                t(cx, keys::v3_levels::SORT_MANUAL),
+                                t(cx, keys::v3_levels::SORT_UPDATED),
+                                t(cx, keys::v3_levels::SORT_CREATED),
+                                t(cx, keys::v3_levels::SORT_NAME),
+                            ],
+                            self.sort.index(),
                         )
-                        .children(filter),
-                );
+                        .on_change(move |index, _, cx| {
+                            let _ = weak.update(cx, |this, cx| {
+                                this.set_sort(SortOrder::from_index(index), cx);
+                            });
+                        }),
+                    )
+                    .children(filter);
+                // Its own under a finger: it does not push the paper.
+                root = root.child(if dr_ui::touch::is_phone(cx) {
+                    div()
+                        .relative()
+                        .flex_none()
+                        .px(px(8.0))
+                        .child(dr_ui::touch::pans_sideways())
+                        .child(sorts)
+                        .into_any_element()
+                } else {
+                    sorts.into_any_element()
+                });
             }
             let body = if self.display == Display::Board {
                 self.board(window, cx)
