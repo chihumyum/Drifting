@@ -376,7 +376,47 @@ pub(crate) fn touches_autolink_names(changes: &[ContainerChange]) -> bool {
     false
 }
 
-/// Changed body ranges (after the change) and whether embeds changed.
+/// Where position `p` of a text is after `delta`. Text inserted right there
+/// comes before it (`after`) or not.
+fn moved(p: usize, delta: &[TextDelta], after: bool) -> usize {
+    let (mut old, mut new) = (0, 0);
+    for d in delta {
+        match d {
+            TextDelta::Retain { retain, .. } if p < old + retain => break,
+            TextDelta::Retain { retain, .. } => {
+                old += retain;
+                new += retain;
+            }
+            TextDelta::Insert { insert, .. } => {
+                if p == old && !after {
+                    return new;
+                }
+                new += insert.chars().count();
+            }
+            TextDelta::Delete { delete } if p < old + delete => return new,
+            TextDelta::Delete { delete } => old += delete,
+        }
+    }
+    new + (p - old)
+}
+
+/// Sorted, the overlapping and touching ones joined.
+fn merged(mut ranges: Vec<Range<usize>>) -> Vec<Range<usize>> {
+    ranges.sort_by_key(|r| (r.start, r.end));
+    let mut merged: Vec<Range<usize>> = Vec::new();
+    for r in ranges {
+        match merged.last_mut() {
+            Some(last) if r.start <= last.end => last.end = last.end.max(r.end),
+            _ => merged.push(r),
+        }
+    }
+    merged
+}
+
+/// Changed body ranges (after the change) and whether embeds changed. One
+/// event may hold several deltas of the body, each on the text the one
+/// before it left (a batch of remote updates is one event): the ranges of
+/// the earlier ones follow the later.
 pub(crate) fn prose_ranges(changes: &[ContainerChange]) -> (Vec<Range<usize>>, bool) {
     let mut ranges: Vec<Range<usize>> = Vec::new();
     let mut embeds = false;
@@ -389,6 +429,9 @@ pub(crate) fn prose_ranges(changes: &[ContainerChange]) -> (Vec<Range<usize>>, b
         match root {
             Some(r) if r == dr_doc::schema::prose::BODY => {
                 if let Diff::Text(delta) = &c.diff {
+                    for r in &mut ranges {
+                        *r = moved(r.start, delta, false)..moved(r.end, delta, true);
+                    }
                     let mut pos = 0usize;
                     for d in delta {
                         match d {
@@ -406,21 +449,14 @@ pub(crate) fn prose_ranges(changes: &[ContainerChange]) -> (Vec<Range<usize>>, b
                             TextDelta::Delete { .. } => ranges.push(pos..pos),
                         }
                     }
+                    ranges = merged(ranges);
                 }
             }
             Some(r) if r == dr_doc::schema::prose::EMBEDS => embeds = true,
             _ => {}
         }
     }
-    ranges.sort_by_key(|r| (r.start, r.end));
-    let mut merged: Vec<Range<usize>> = Vec::new();
-    for r in ranges {
-        match merged.last_mut() {
-            Some(last) if r.start <= last.end => last.end = last.end.max(r.end),
-            _ => merged.push(r),
-        }
-    }
-    (merged, embeds)
+    (ranges, embeds)
 }
 
 /// The stored block ids of the paragraphs `ranges` (sorted, merged, as
@@ -572,6 +608,41 @@ mod tests {
             "body:e1/mod-prose",
             Update
         )));
+    }
+
+    #[test]
+    fn ranges_of_earlier_deltas_follow_the_later_ones() {
+        let doc = loro::LoroDoc::new();
+        let text = doc.get_text("body");
+        text.insert(0, "0123456789").unwrap();
+        doc.commit();
+        let seen = std::sync::Arc::new(Mutex::new(Vec::new()));
+        let sink = seen.clone();
+        let _sub = doc.subscribe_root(std::sync::Arc::new(move |e| {
+            for c in &e.events {
+                if let Diff::Text(delta) = &c.diff {
+                    lock(&sink).push(ContainerChange {
+                        target: c.target.clone(),
+                        path: c.path.to_vec(),
+                        diff: Diff::Text(delta.clone()),
+                    });
+                }
+            }
+        }));
+        let edit = |f: &dyn Fn()| {
+            f();
+            doc.commit();
+        };
+        edit(&|| text.insert(8, "ab").unwrap());
+        edit(&|| text.insert(0, "xyz").unwrap());
+        assert_eq!(text.to_string(), "xyz01234567ab89");
+        assert_eq!(prose_ranges(&lock(&seen)).0, [0..3, 11..13]);
+        // Deleting around a change leaves the place; text put right before
+        // one joins it.
+        edit(&|| text.delete(10, 4).unwrap());
+        edit(&|| text.insert(0, "w").unwrap());
+        assert_eq!(text.to_string(), "wxyz01234569");
+        assert_eq!(prose_ranges(&lock(&seen)).0, [0..4, 11..11]);
     }
 
     #[test]
