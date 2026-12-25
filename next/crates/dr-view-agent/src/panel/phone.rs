@@ -119,7 +119,8 @@ impl AgentPanel {
         Some(touch::sheet(id, content, close, window, cx))
     }
 
-    fn phone_index(&mut self, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn phone_index(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let p = Theme::of(window, cx).palette;
         self.want_references(cx);
         let percent = (self.context_metrics()).map(|(_, _, percent, _, _)| format!("{percent}%"));
         let count = |n: usize| (n > 0).then(|| n.to_string());
@@ -189,6 +190,19 @@ impl AgentPanel {
                 panel.open_phone_card(Card::Model, window, cx);
             }));
             list = list.child(row);
+        }
+        if self.promotable().is_some() {
+            let row = MenuItem::new(
+                "agent-card-promote",
+                sand::Icon::SealFork,
+                t(cx, ka::PROMOTE),
+            )
+            .disabled(self.busy)
+            .on_click(cx.listener(|panel, _, _, cx| {
+                panel.close_phone_card(cx);
+                panel.promote(cx);
+            }));
+            list = list.child(menu::separator(p)).child(row);
         }
         list.into_any_element()
     }

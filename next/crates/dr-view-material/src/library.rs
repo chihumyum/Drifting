@@ -1062,10 +1062,14 @@ impl LibraryPanel {
         cx.notify();
     }
 
+    /// Whether a file opens beside the library here. A phone's has one
+    /// column filled too: a file opens on the paper.
     pub(crate) fn is_filled(&self, cx: &App) -> bool {
-        self.shell
-            .upgrade()
-            .is_some_and(|ws| ws.read(cx).is_filled(FillPlace::Right))
+        !dr_ui::touch::is_phone(cx)
+            && self
+                .shell
+                .upgrade()
+                .is_some_and(|ws| ws.read(cx).is_filled(FillPlace::Right))
     }
 
     pub fn sheet_asset(&self) -> Option<&str> {

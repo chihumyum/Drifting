@@ -328,7 +328,12 @@ impl ReviewView {
         )
         .label(self.i18n.t(keys::review_panel::NEW_COMMENT))
         .on_click(move |_, window, cx| {
-            entity.update(cx, |this, cx| this.open_floating_composer(window, cx));
+            entity.update(cx, |this, cx| {
+                this.open_floating_composer(window, cx);
+                // Its field is the list's first row.
+                this.list.scroll_to(ListOffset::default());
+                cx.notify();
+            });
         });
         div()
             .flex_none()
@@ -341,6 +346,9 @@ impl ReviewView {
             .child(div().flex_1())
             .child(filters)
             .child(div().flex_none().child(new))
+            // A tap in it counts while the list still coasts.
+            .relative()
+            .child(dr_ui::touch::fixed())
             .into_any_element()
     }
 

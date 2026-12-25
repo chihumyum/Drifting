@@ -5,6 +5,7 @@ pub mod graph_fill;
 pub mod legend;
 mod look;
 pub mod rail;
+mod rail_phone;
 mod rail_view;
 
 pub use graph_fill::RelationGraph;

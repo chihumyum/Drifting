@@ -89,12 +89,19 @@ impl Pills {
     /// Brings the pill of the conversation shown into view, once for each
     /// width: the author may scroll it out again. `trailing`: the `+` is at
     /// the row's end.
-    fn reveal(&mut self, now: Revealed, pill: Bounds<Pixels>, trailing: bool, window: &mut Window) {
+    fn reveal(
+        &mut self,
+        now: Revealed,
+        pill: Bounds<Pixels>,
+        trailing: bool,
+        window: &mut Window,
+        cx: &App,
+    ) {
         if self.glide.is_some() || now.row <= px(0.0) || self.revealed.as_ref() == Some(&now) {
             return;
         }
         self.revealed = Some(now);
-        if reveal_pill(&self.scroll, pill, false, trailing) {
+        if reveal_pill(&self.scroll, pill, false, trailing, cx) {
             window.request_animation_frame();
         }
     }
@@ -185,7 +192,10 @@ impl AgentPanel {
             .gap(px(r.item_gap))
             .children(back)
             .child(name)
-            .children(self.promote_button(cx))
+            // A phone's row is the pills'; the ring's card has it.
+            .when(!dr_ui::touch::is_phone(cx), |el| {
+                el.children(self.promote_button(cx))
+            })
             .into_any_element()
     }
 
@@ -479,7 +489,7 @@ impl AgentPanel {
                         el.child(
                             gpui::canvas(
                                 move |bounds, window, cx| {
-                                    let _ = panel.update(cx, |panel, _| {
+                                    let _ = panel.update(cx, |panel, cx| {
                                         panel.pills.reveal(
                                             Revealed {
                                                 of: panel.selected.clone(),
@@ -489,6 +499,7 @@ impl AgentPanel {
                                             bounds,
                                             !new,
                                             window,
+                                            cx,
                                         )
                                     });
                                 },
