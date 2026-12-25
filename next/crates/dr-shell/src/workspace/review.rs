@@ -275,6 +275,23 @@ impl Workspace {
         self.changed(cx);
     }
 
+    /// Opens `target` with the Agent beside it, which reads the page in
+    /// front (「交给 Agent」 on an entry's card at a phone's foot). Not
+    /// [`Workspace::open`]: on a phone that ends with the paper over the
+    /// Agent.
+    pub fn open_with_companion(
+        &mut self,
+        target: Target,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.is_phone() {
+            self.stand_at(super::phone::stand::Stand::Paper, window, cx);
+        }
+        self.open_page(target, Open::KEEP, cx);
+        self.reveal_companion(window, cx);
+    }
+
     /// ⌘⌥M: the composer comes up beside the selection of the editor that
     /// has focus (one chapter's or the whole book's).
     pub(super) fn on_new_comment(

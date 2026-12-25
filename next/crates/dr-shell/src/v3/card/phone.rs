@@ -21,42 +21,29 @@ const LABEL: f32 = 72.0;
 const ACT: f32 = 46.0;
 /// The row the review registers on every entry's card.
 const WRITE_COMMENT: &str = "entry-write-comment";
-/// The rows that leave for a page, which the paper then shows.
-const TO_PAGE: [&str; 4] = [
-    OPEN,
-    WRITE_COMMENT,
-    "entry-open-book",
-    "entry-edit-template",
-];
 
-/// Runs a row of the card. One that goes to a page brings the paper back
-/// over the panel the card was opened in; so does any other that leaves the
-/// workspace on another page (a new entry).
-fn act(run: RunRow, to_page: bool, host: &PageMenuHost) -> RunRow {
+/// A comment is written on the entry's page, which is under the panel the
+/// card was opened in: the paper comes back over it (a page the row opens
+/// brings it back itself).
+fn on_paper(run: RunRow, host: &PageMenuHost) -> RunRow {
     let weak = host.workspace.clone();
     Rc::new(move |window, cx| {
-        let Some(ws) = weak.upgrade() else { return };
-        let before = ws.read(cx).nav.current().cloned();
-        if to_page {
+        if let Some(ws) = weak.upgrade() {
             ws.update(cx, |ws, cx| ws.stand_at(Stand::Paper, window, cx));
         }
         run(window, cx);
-        if !to_page && ws.read(cx).nav.current() != before.as_ref() {
-            ws.update(cx, |ws, cx| ws.stand_at(Stand::Paper, window, cx));
-        }
     })
 }
 
 /// Opens the entry and, beside it, the Agent, which reads the page in front.
 fn to_agent(target: &Target, host: &PageMenuHost) -> RunRow {
-    let open = open(host, target.clone());
-    let weak = host.workspace.clone();
+    let (weak, book, target) = (host.workspace.clone(), host.book_id.clone(), target.clone());
     Rc::new(move |window, cx| {
         let Some(ws) = weak.upgrade() else { return };
-        open(window, cx);
         ws.update(cx, |ws, cx| {
-            ws.stand_at(Stand::Paper, window, cx);
-            ws.reveal_companion(window, cx);
+            if ws.book_id == book && ws.book.exists(&target) {
+                ws.open_with_companion(target.clone(), window, cx);
+            }
         });
     })
 }
@@ -353,7 +340,6 @@ pub(super) fn body(
         all.iter()
             .find(|r| r.id.as_ref() == row)
             .and_then(|r| r.run.clone())
-            .map(|run| act(run, true, host))
     };
     card = card.child(hairline(&theme)).child(
         div()
@@ -372,7 +358,7 @@ pub(super) fn body(
                 "entry-card-comment".into(),
                 Icon::Comment,
                 t(cx, keys::v3_review::COMMENT_BUTTON),
-                find(WRITE_COMMENT),
+                find(WRITE_COMMENT).map(|run| on_paper(run, host)),
                 window,
                 cx,
             ))
@@ -394,20 +380,7 @@ pub(super) fn body(
         let mut any = false;
         for row in more.iter().filter(|r| r.danger == danger) {
             any = true;
-            let run = row
-                .run
-                .clone()
-                .map(|run| act(run, TO_PAGE.contains(&row.id.as_ref()), host));
-            let shown = Row {
-                id: row.id.clone(),
-                label: row.label.clone(),
-                icon: row.icon,
-                danger: row.danger,
-                checked: row.checked,
-                run,
-                choice: None,
-            };
-            section = section.child(render_card_action(id, &shown, None));
+            section = section.child(render_card_action(id, row, None));
         }
         if any {
             card = card.child(hairline(&theme)).child(section);

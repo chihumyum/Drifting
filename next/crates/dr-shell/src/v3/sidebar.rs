@@ -1992,18 +1992,6 @@ impl Sidebar {
     }
 }
 
-/// On a phone, brings the paper back over the left column: a page opened
-/// from the column is on the paper, which the column has pushed aside.
-/// Nothing anywhere else, where both show.
-pub fn paper_back(ws: &Entity<crate::Workspace>, window: &mut Window, cx: &mut App) {
-    if !dr_ui::touch::is_phone(cx) {
-        return;
-    }
-    ws.update(cx, |ws, cx| {
-        ws.stand_at(crate::workspace::phone::stand::Stand::Paper, window, cx);
-    });
-}
-
 impl Render for Sidebar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let book = self.host.book.clone();

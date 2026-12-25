@@ -2479,9 +2479,6 @@ pub mod v3 {
                         window.focus(focus, cx);
                     }
                 }
-                if in_column {
-                    dr_shell::v3::sidebar::paper_back(&ws, window, cx);
-                }
             };
             let cell_id: SharedString = format!("g2-entry-{}-{scope}-{id}", self.host.level).into();
             let room = self.room_in(window, cx);
