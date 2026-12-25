@@ -2351,6 +2351,9 @@ impl Render for Workspace {
         if self.shelf_open
             && let Some(shelf) = self.shelf.clone()
         {
+            if self.phone.on {
+                phone::whole_window(window, cx);
+            }
             return self.render_shelf(shelf, window, cx);
         }
         let viewport = window.viewport_size();

@@ -92,6 +92,12 @@ pub fn room(window: &Window) -> Room {
     }
 }
 
+/// A page over the whole window, without the foot row (All Projects).
+pub(super) fn whole_window(window: &Window, cx: &mut App) {
+    let room = room(window);
+    touch::set_room(room.top, room.foot.max(room.keyboard), cx);
+}
+
 impl Room {
     /// The foot row's whole height: the row, and what of the home
     /// indicator's room the row does not already clear.
@@ -448,7 +454,7 @@ impl Workspace {
             Pan::Pills => {
                 let papers = self.nav.tabs().len() + 1;
                 if let Some(to) = stand::paper_beside(self.front_paper(), papers, pan.moved.0) {
-                    self.to_paper(to, window, cx);
+                    self.bring_paper(to, window, cx);
                 }
             }
             _ => {}

@@ -421,3 +421,27 @@ fn open_desktop<'a>(
     pump(cx);
     (view, cx)
 }
+
+#[gpui::test]
+fn settings_open_one_section_at_a_time(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    cx.update(|window, cx| view.update(cx, |ws, cx| ws.open_settings(window, cx)));
+    pump(cx);
+    let row = bounds(cx, "rail-editor").center();
+    assert!(seen(cx, "rail-keys").is_none(), "a phone has no shortcuts");
+    tap(cx, row);
+    assert!(seen(cx, "rail-editor").is_none());
+    // A name stands over its control; a switch at its line's end.
+    let at = |cx: &mut VisualTestContext, s: &'static str| bounds(cx, s);
+    let name = at(cx, "settings-row-editor.font_size-name");
+    let control = at(cx, "settings-row-editor.font_size-control");
+    assert!(name.bottom() <= control.top());
+    assert!(control.right() <= px(W));
+    assert!(seen(cx, "settings-row-editor.page_width").is_none());
+    let back = bounds(cx, "settings-close").center();
+    tap(cx, back);
+    bounds(cx, "rail-editor");
+    tap(cx, back);
+    assert!(view.read_with(cx, |ws, _| ws.settings.is_none()));
+}

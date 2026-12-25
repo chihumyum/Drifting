@@ -33,8 +33,8 @@ use dr_platform::diagnostics::{SummaryInput, UpdateSnapshot};
 use dr_ui::{
     Theme,
     components::{
-        Button, Choice, ColorSwatch, NumberField, Range, SectionHeader, Segmented, Select, Switch,
-        color, menu::section_label, paper, scroll_y,
+        Button, Choice, ColorSwatch, IconButton, NumberField, Range, SectionHeader, Segmented,
+        Select, Switch, color, menu::section_label, paper, scroll_y,
     },
     fonts::{Role, weight},
     glass::{self, Ground, Kind as GlassKind, Mode, Spec, Tone},
@@ -42,6 +42,7 @@ use dr_ui::{
     sand::{self, Icon},
     style::DrStyled,
     tokens::{menu as m, radius, space, surface},
+    touch,
 };
 use gpui::{
     AnyElement, App, AppContext as _, Context, ElementId, Entity, EventEmitter, FocusHandle,
@@ -72,6 +73,9 @@ pub struct SettingsPanel {
     replayed_guides: bool,
     query: String,
     scroll: ScrollHandle,
+    /// The section open on a phone, which shows one at a time; `None` shows
+    /// their list.
+    opened: Option<Section>,
     /// The shortcut being recorded, and the keystroke interceptor doing it.
     recording: Option<&'static str>,
     interceptor: Option<Subscription>,
@@ -205,6 +209,7 @@ impl SettingsPanel {
             replayed_guides: false,
             query: String::new(),
             scroll: ScrollHandle::new(),
+            opened: None,
             recording: None,
             interceptor: None,
             conflict: None,
@@ -214,6 +219,11 @@ impl SettingsPanel {
     }
 
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
+        // On a phone the search field would bring the keyboard up.
+        if touch::is_phone(cx) {
+            self.focus.focus(window, cx);
+            return;
+        }
         self.search.read(cx).focus_handle(cx).focus(window, cx);
     }
 
@@ -322,6 +332,7 @@ impl SettingsPanel {
 
 impl Render for SettingsPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let phone = touch::is_phone(cx);
         let requested = super::take_requested_section(window, cx);
         if requested.is_some_and(|(_, clear)| clear) {
             self.query.clear();
@@ -339,7 +350,14 @@ impl Render for SettingsPanel {
                     Section::Account | Section::Models | Section::Agent | Section::Skill
                 ) || super::has_module_section(*section, cx)
             })
+            .filter(|(section, _)| !phone || *section != Section::Keys)
             .collect();
+        if phone {
+            if requested.is_some() {
+                self.opened = requested;
+            }
+            return self.phone(&found, window, cx);
+        }
         if let Some(section) = requested
             && let Some(index) = found
                 .iter()
@@ -404,6 +422,165 @@ impl Render for SettingsPanel {
                         .child(sections),
                 ),
         )
+        .into_any_element()
+    }
+}
+
+/// What a phone has no use for: the window's own sizes, and what runs beside
+/// the app on a computer.
+fn off_the_phone(id: &str) -> bool {
+    matches!(
+        id,
+        registry::TEXT_SIZE
+            | registry::DENSITY
+            | registry::PAGE_WIDTH
+            | "agent.mcpAccess"
+            | "local.markdown_folder"
+            | "appearance.replay_guides"
+            | "about.update"
+    )
+}
+
+impl SettingsPanel {
+    /// On a phone: the list of sections, or the one opened from it.
+    fn phone(
+        &mut self,
+        found: &[(Section, Option<Vec<&'static str>>)],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = Theme::of(window, cx);
+        let p = theme.palette;
+        let opened = self
+            .opened
+            .and_then(|open| found.iter().find(|(section, _)| *section == open));
+        let entity = cx.entity();
+        let name = match opened {
+            Some((section, _)) => t(cx, section.label()),
+            None => t(cx, keys::v3_shell::SETTINGS),
+        };
+        let inside = opened.is_some();
+        let head = div()
+            .flex_none()
+            .pt(px(touch::head(cx)))
+            .px(px(12.0))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(8.0))
+            .child(
+                div().debug_selector(|| "settings-close".into()).child(
+                    IconButton::new("settings-close", Icon::ArrowBack)
+                        .label(t(cx, keys::shell_ui::BACK_PLAIN))
+                        .on_click(move |_, _, cx| {
+                            entity.update(cx, |panel, cx| {
+                                if inside {
+                                    panel.opened = None;
+                                    cx.notify();
+                                } else {
+                                    cx.emit(PanelEvent::Close);
+                                }
+                            })
+                        }),
+                ),
+            )
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .font_role(Role::Structure)
+                    .weight(weight::BOLD)
+                    .type_px(20.0, 28.0)
+                    .text_color(p.ink(1).solid())
+                    .child(name),
+            );
+        let body = match opened.cloned() {
+            Some((section, only)) => scroll_y(ElementId::Name(
+                format!("settings-page-{}", section.slug()).into(),
+            ))
+            .px(px(16.0))
+            .child(self.section(section, only.as_deref(), window, cx)),
+            None => scroll_y("settings-list")
+                .px(px(m::ROW_INSET))
+                .child(self.phone_list(found, window, cx)),
+        }
+        .flex_1()
+        .min_h_0()
+        .pb(px(touch::foot(cx) + 24.0));
+        paper::flat_surface(
+            p.desk,
+            div()
+                .id("settings")
+                .track_focus(&self.focus)
+                .absolute()
+                .inset_0()
+                .occlude()
+                .flex()
+                .flex_col()
+                .child(head)
+                .child(body),
+        )
+        .into_any_element()
+    }
+
+    fn phone_list(
+        &self,
+        found: &[(Section, Option<Vec<&'static str>>)],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let theme = Theme::of(window, cx);
+        let p = theme.palette;
+        let s = theme.scale;
+        let mut list = div()
+            .flex()
+            .flex_col()
+            .child(div().px(px(8.0)).pt(px(12.0)).child(self.search.clone()));
+        let mut group: Option<Key> = None;
+        for (section, _) in found {
+            if group != Some(section.group()) {
+                group = Some(section.group());
+                list = list.child(
+                    div()
+                        .pt(px(16.0))
+                        .child(section_label(t(cx, section.group()), &theme)),
+                );
+            }
+            let (entity, to) = (cx.entity(), *section);
+            list = list.child(
+                glass::glass_box(
+                    ElementId::Name(format!("rail-{}", section.slug()).into()),
+                    GlassKind::Hidden,
+                    Mode::default(),
+                    false,
+                    Spec::new(Tone::Clear, radius::MENU_ROW),
+                    window,
+                    cx,
+                )
+                .debug_selector(move || format!("rail-{}", to.slug()))
+                .h(px(s.menu_row.max(48.0)))
+                .px(px(m::ROW_PAD_X))
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(m::ICON_GAP))
+                .cursor_pointer()
+                .font_role(Role::Ui)
+                .type_px(s.menu_text, s.menu_line)
+                .text_color(p.ink(1).solid())
+                .child(sand::icon(section_icon(to), 18.0, p.muted().solid()))
+                .child(div().flex_1().child(t(cx, section.label())))
+                .child(sand::icon(Icon::ChevronRight, 14.0, p.muted().solid()))
+                .on_click(move |_, window, cx| {
+                    window.blur(cx);
+                    entity.update(cx, |panel, cx| {
+                        panel.opened = Some(to);
+                        cx.notify();
+                    })
+                }),
+            );
+        }
+        list
     }
 }
 
@@ -587,11 +764,18 @@ impl SettingsPanel {
             .flex()
             .flex_row()
             .items_center();
-        let mut head = match super::section_head(section, window, cx) {
+        // A phone's page is already under its name; only what the line does
+        // is left of it.
+        let named = touch::is_phone(cx);
+        let own = super::section_head(section, window, cx);
+        let mut bare = named && own.is_none();
+        let mut head = match own {
             Some(own) => head.child(div().flex_1().child(own)),
+            None if named => head.child(div().flex_1()),
             None => head.child(paper::label(t(cx, section.label()), &theme).flex_1()),
         };
         if section == Section::Editor && editor_changed(cx) {
+            bare = false;
             head = head.child(
                 Button::new(
                     "editor-reset-style",
@@ -615,7 +799,10 @@ impl SettingsPanel {
             );
         }
         let mut slip = Slip::default();
-        let wanted = |key: &str| only.is_none_or(|keys| keys.contains(&key));
+        let phone = touch::is_phone(cx);
+        let wanted = |key: &str| {
+            only.is_none_or(|keys| keys.contains(&key)) && !(phone && off_the_phone(key))
+        };
         let mut tagline = None;
         match section {
             Section::Keys => {
@@ -705,6 +892,7 @@ impl SettingsPanel {
                     row.description = def.description.map(|d| t(cx, d));
                     // A row of swatches is the slip's width, under its name.
                     row.wide = matches!(def.kind, Kind::ColorMap(_));
+                    row.beside = matches!(def.kind, Kind::Switch | Kind::OptionalColor);
                     if def.key == registry::FONT_SOURCE
                         && let Some(detail) = self.font_detail_row(window, cx)
                     {
@@ -747,7 +935,9 @@ impl SettingsPanel {
             .flex()
             .flex_col()
             .items_center()
-            .child(div().w_full().max_w(px(COLUMN_MAX)).child(head))
+            .when(!bare, |el| {
+                el.child(div().w_full().max_w(px(COLUMN_MAX)).child(head))
+            })
             .children(standalone_preview)
             .children(
                 slip.paper(slug, &theme)
@@ -1507,6 +1697,9 @@ pub(crate) struct Row {
     /// release notes, what recording a shortcut says.
     pub under: Vec<AnyElement>,
     pub wide: bool,
+    /// On a phone, a control that stands at the line's end (a switch), its
+    /// words left of it; any other goes under the name.
+    pub beside: bool,
     /// The hairline above it, when it comes right after another row.
     pub rule: bool,
 }
@@ -1520,6 +1713,7 @@ impl Row {
             description: None,
             under: Vec::new(),
             wide: false,
+            beside: false,
             rule: false,
         }
     }
@@ -1559,6 +1753,35 @@ impl Row {
                 .text_color(p.muted().solid())
                 .child(d)
         });
+        let rule = self.rule;
+        let el = div()
+            .id(ElementId::Name(format!("row-{id}").into()))
+            .debug_selector(move || row_selector)
+            .py(px(theme.density.page().row_pad_y))
+            .when(rule, |el| {
+                el.border_t(px(surface::HAIRLINE))
+                    .border_color(p.subtle_hairline())
+            });
+        if theme.touch() && self.beside {
+            return el
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(16.0))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap(px(4.0))
+                        .child(name)
+                        .children(description)
+                        .children(self.under),
+                )
+                .child(control.flex_none())
+                .into_any_element();
+        }
         let value = div()
             .min_w_0()
             .flex()
@@ -1568,15 +1791,7 @@ impl Row {
             .child(control)
             .children(self.under)
             .children(description);
-        let el = div()
-            .id(ElementId::Name(format!("row-{id}").into()))
-            .debug_selector(move || row_selector)
-            .py(px(theme.density.page().row_pad_y))
-            .when(self.rule, |el| {
-                el.border_t(px(surface::HAIRLINE))
-                    .border_color(p.subtle_hairline())
-            });
-        if self.wide {
+        if self.wide || theme.touch() {
             el.flex()
                 .flex_col()
                 .gap(px(4.0))
