@@ -1,0 +1,38 @@
+# Drifting on the iPhone: the same library, sync, views and Agent as the
+# desktop app (app/drifting), put together by dr-app, without what only a
+# desktop has. Built, installed and started by `cargo xtask ios`.
+# Design: docs/rust-rewrite/phone-ios.md.
+[package]
+name = "drifting-ios"
+version = "0.2.0-dev"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "The Drifting phone app (the Rust + GPUI rewrite), for iOS targets only"
+
+[features]
+default = ["runtime-shaders"]
+# As on the desktop: GPUI compiles its Metal shaders when the first window
+# opens, so a build needs no Metal Toolchain.
+runtime-shaders = ["gpui_platform/runtime_shaders"]
+# F8's debug bridge (`cargo xtask ios --debug-bridge`). Development builds
+# only; `cargo xtask check` (gate `debug-bridge`) keeps it out of the
+# default features. Without the desktop's in-app screenshots, which need
+# GPUI's test support: a simulator's screen is taken with `simctl io`.
+debug-bridge = ["dep:dr-debug-bridge"]
+
+# On any other target the binary only says where it runs, so the workspace
+# still builds and lints as a whole on macOS and Windows.
+[target.'cfg(target_os = "ios")'.dependencies]
+dr-app.workspace = true
+dr-debug-bridge = { workspace = true, optional = true }
+dr-platform.workspace = true
+dr-shell.workspace = true
+dr-ui.workspace = true
+gpui.workspace = true
+gpui_platform.workspace = true
+log.workspace = true
+
+[dev-dependencies]
+dr-platform.workspace = true

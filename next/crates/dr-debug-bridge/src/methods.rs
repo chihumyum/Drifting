@@ -20,11 +20,11 @@ use dr_workspace::Actor;
 use gpui::{
     AnyWindowHandle, App, AsyncApp, Context, Entity, EntityInputHandler as _, Focusable as _,
     Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput,
-    Window, WindowHandle, WindowVisibility, point, px,
+    TouchEvent, TouchId, TouchPhase, Window, WindowHandle, WindowVisibility, point, px,
 };
 use serde_json::{Value, json};
 
-type Out = Result<Value, BridgeError>;
+pub(crate) type Out = Result<Value, BridgeError>;
 
 /// How long a screenshot waits for motion to end: dr-ui's longest
 /// transition (the structural one, sidebars) is 420 ms.
@@ -34,7 +34,7 @@ const SETTLE_MS: u64 = 500;
 pub const METHODS: &[(&str, &str)] = &[
     (
         "app.info",
-        "version, profile, pid, whether there is a library, and each window: active, visible (a covered window draws no frames), bounds",
+        "version, profile, pid, whether there is a library, and each window: active, visible (a covered window draws no frames), bounds, and what the system covers of it (safeArea, keyboard)",
     ),
     (
         "app.quit",
@@ -96,6 +96,18 @@ pub const METHODS: &[(&str, &str)] = &[
     (
         "input.scroll",
         "{x, y, dy, dx?, cmd?}: scroll at a window position by pixels (positive dy scrolls the content up, towards the end), as a trackpad would; `cmd: true` holds ⌘ (a canvas zooms)",
+    ),
+    (
+        "input.touch",
+        "{from: [x, y], to?: [x, y], hold_ms?, ms?}: one finger, through GPUI's touch events as the iOS backend sends them: down at from, resting there hold_ms (default 60: a tap; 600 is a long press), moved to to over ms (default 200) when it is given, and up",
+    ),
+    (
+        "keyboard.state",
+        "what the system's keyboard sees of the focused text: whether it is up, the document's length, the selection and marked text (UTF-16) with the text in them, the text around the caret and their rectangles; iOS",
+    ),
+    (
+        "keyboard.insert / delete / mark / unmark / select",
+        "{text} for insert and mark, {start, end} for select: the UITextInput message UIKit sends the focused text for a key (insertText:, \"\\n\" for Return), Delete, a composition's letters, accepting them as they stand, a new selection; answers keyboard.state; iOS",
     ),
     (
         "ui.find",
@@ -184,7 +196,7 @@ pub const METHODS: &[(&str, &str)] = &[
     ("methods", "this list"),
 ];
 
-fn bad(msg: impl Into<String>) -> BridgeError {
+pub(crate) fn bad(msg: impl Into<String>) -> BridgeError {
     BridgeError::new(codes::BAD_REQUEST, msg)
 }
 
@@ -233,6 +245,10 @@ fn update_workspace<R>(
 /// Runs one method.
 pub async fn call(method: &str, params: Value, cx: &mut AsyncApp) -> Out {
     let p = if params.is_null() { json!({}) } else { params };
+    if let Some(op) = method.strip_prefix("keyboard.") {
+        cx.update(pump)?;
+        return crate::uikit::call(op, &p, cx).await;
+    }
     match method {
         "methods" => Ok(json!(
             METHODS
@@ -297,6 +313,7 @@ pub async fn call(method: &str, params: Value, cx: &mut AsyncApp) -> Out {
             pump(cx)?;
             drag(&p, cx)
         }),
+        "input.touch" => touch(&p, cx).await,
         "input.drop" => cx.update(|cx| {
             pump(cx)?;
             drop_files(&p, cx)
@@ -471,6 +488,13 @@ fn info(cx: &mut App) -> Out {
         let workspace = handle.downcast::<Workspace>().is_some();
         let w = handle.update(cx, |_, window, cx| {
             let b = window.bounds();
+            let insets = window.insets();
+            let edges = |e: gpui::Edges<gpui::Pixels>| {
+                json!({
+                    "top": f32::from(e.top), "right": f32::from(e.right),
+                    "bottom": f32::from(e.bottom), "left": f32::from(e.left),
+                })
+            };
             let on_primary = window
                 .display(cx)
                 .zip(cx.primary_display())
@@ -486,6 +510,8 @@ fn info(cx: &mut App) -> Out {
                     "width": f32::from(b.size.width), "height": f32::from(b.size.height),
                 },
                 "scale": window.scale_factor(),
+                "safeArea": edges(insets.safe_area),
+                "keyboard": edges(insets.ime),
                 "appearance": format!("{:?}", window.appearance()),
                 "primaryDisplay": on_primary,
             })
@@ -721,21 +747,72 @@ fn drop_files(p: &Value, cx: &mut App) -> Out {
     })
 }
 
-fn drag(p: &Value, cx: &mut App) -> Out {
-    let pair = |k: &str| -> Result<(f32, f32), BridgeError> {
-        let a = p
-            .get(k)
-            .and_then(Value::as_array)
-            .filter(|a| a.len() == 2)
-            .ok_or_else(|| bad(format!("params.{k}: [x, y]")))?;
-        let n = |v: &Value| {
-            v.as_f64()
-                .map(|v| v as f32)
-                .ok_or_else(|| bad(format!("params.{k}: numbers")))
-        };
-        Ok((n(&a[0])?, n(&a[1])?))
+/// A window position given as `[x, y]`.
+fn pair(p: &Value, k: &str) -> Result<(f32, f32), BridgeError> {
+    let a = p
+        .get(k)
+        .and_then(Value::as_array)
+        .filter(|a| a.len() == 2)
+        .ok_or_else(|| bad(format!("params.{k}: [x, y]")))?;
+    let n = |v: &Value| {
+        v.as_f64()
+            .map(|v| v as f32)
+            .ok_or_else(|| bad(format!("params.{k}: numbers")))
     };
-    let (from, to) = (pair("from")?, pair("to")?);
+    Ok((n(&a[0])?, n(&a[1])?))
+}
+
+/// One finger down, resting, moving and up, in real time: GPUI tells a tap,
+/// a long press, a scroll and a flick apart by when things happen.
+async fn touch(p: &Value, cx: &mut AsyncApp) -> Out {
+    // A frame's length: how often a finger that moves is reported.
+    const FRAME_MS: u64 = 8;
+    static LAST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1 << 40);
+
+    let from = pair(p, "from")?;
+    let to = match p.get("to") {
+        None | Some(Value::Null) => None,
+        Some(_) => Some(pair(p, "to")?),
+    };
+    let ms = |key: &str, default: u64| {
+        p.get(key)
+            .and_then(Value::as_u64)
+            .unwrap_or(default)
+            .min(10_000)
+    };
+    let (hold, travel) = (ms("hold_ms", 60), ms("ms", 200));
+    let id = TouchId(LAST.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    let send = |phase: TouchPhase, at: (f32, f32), cx: &mut AsyncApp| {
+        let event = PlatformInput::Touch(TouchEvent {
+            id,
+            phase,
+            position: point(px(at.0), px(at.1)),
+            ..TouchEvent::default()
+        });
+        cx.update(|cx| in_window(cx, |_, window, cx| window.dispatch_event(event, cx)))
+            .map(drop)
+    };
+    cx.update(pump)?;
+    send(TouchPhase::Started, from, cx)?;
+    pause(hold, cx).await;
+    if let Some(to) = to {
+        let steps = (travel / FRAME_MS).max(1);
+        for i in 1..=steps {
+            let t = i as f32 / steps as f32;
+            let at = (from.0 + (to.0 - from.0) * t, from.1 + (to.1 - from.1) * t);
+            send(TouchPhase::Moved, at, cx)?;
+            cx.background_executor()
+                .timer(Duration::from_millis(FRAME_MS))
+                .await;
+        }
+    }
+    let end = to.unwrap_or(from);
+    send(TouchPhase::Ended, end, cx)?;
+    Ok(json!({ "touched": [[from.0, from.1], [end.0, end.1]] }))
+}
+
+fn drag(p: &Value, cx: &mut App) -> Out {
+    let (from, to) = (pair(p, "from")?, pair(p, "to")?);
     let steps = p
         .get("steps")
         .and_then(Value::as_u64)

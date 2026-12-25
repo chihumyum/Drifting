@@ -1633,6 +1633,47 @@ dependencies = [
 ]
 
 [[package]]
+name = "dr-app"
+version = "0.0.0"
+dependencies = [
+ "dr-account",
+ "dr-editor",
+ "dr-platform",
+ "dr-shell",
+ "dr-store",
+ "dr-sync",
+ "dr-testkit",
+ "dr-ui",
+ "dr-view-account",
+ "dr-view-agent",
+ "dr-view-element-overview",
+ "dr-view-elements",
+ "dr-view-feedback",
+ "dr-view-home",
+ "dr-view-import",
+ "dr-view-material",
+ "dr-view-module-bench",
+ "dr-view-page",
+ "dr-view-plot",
+ "dr-view-relations",
+ "dr-view-sea",
+ "dr-view-shelf",
+ "dr-view-templates",
+ "dr-view-timeline",
+ "dr-view-transfer",
+ "dr-workspace",
+ "futures",
+ "gpui",
+ "gpui-prose",
+ "gpui_platform",
+ "log",
+ "rusqlite",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+]
+
+[[package]]
 name = "dr-cli"
 version = "0.0.0"
 dependencies = [
@@ -1686,6 +1727,8 @@ dependencies = [
  "gpui_platform",
  "log",
  "objc2 0.6.5",
+ "objc2-core-foundation",
+ "objc2-foundation 0.3.2",
  "png 0.18.1",
  "raw-window-handle",
  "serde_json",
@@ -1921,6 +1964,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "objc2-image-io",
  "objc2-security",
+ "objc2-ui-kit",
  "regex",
  "reqwest",
  "rustls",
@@ -2748,26 +2792,21 @@ dependencies = [
  "dr-agent",
  "dr-agent-providers",
  "dr-agent-tools",
+ "dr-app",
  "dr-debug-bridge",
- "dr-editor",
  "dr-import-v1",
  "dr-mcp",
  "dr-model",
  "dr-platform",
  "dr-shell",
  "dr-store",
- "dr-sync",
  "dr-testkit",
  "dr-ui",
- "dr-view-account",
  "dr-view-agent",
- "dr-view-element-overview",
  "dr-view-elements",
- "dr-view-feedback",
  "dr-view-home",
  "dr-view-import",
  "dr-view-material",
- "dr-view-module-bench",
  "dr-view-page",
  "dr-view-plot",
  "dr-view-relations",
@@ -2781,7 +2820,6 @@ dependencies = [
  "dr-workspace",
  "futures",
  "gpui",
- "gpui-prose",
  "gpui_platform",
  "libc",
  "log",
@@ -2792,6 +2830,20 @@ dependencies = [
  "tempfile",
  "tokio",
  "toml_edit 0.25.19+spec-1.1.0",
+]
+
+[[package]]
+name = "drifting-ios"
+version = "0.2.0-dev"
+dependencies = [
+ "dr-app",
+ "dr-debug-bridge",
+ "dr-platform",
+ "dr-shell",
+ "dr-ui",
+ "gpui",
+ "gpui_platform",
+ "log",
 ]
 
 [[package]]

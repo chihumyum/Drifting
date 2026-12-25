@@ -461,6 +461,8 @@ cargo drifting app quit
 | `input.key` | 按键，空格隔开可以连按：`secondary-z`、`enter escape`；`times` 把整串按几遍 |
 | `input.click` | 在窗口坐标（逻辑像素）上点一下，可以连点 |
 | `input.move` / `input.drag` / `input.scroll` | 指针移过去（悬停）；按住左键从一点拖到另一点再松开（用鼠标选字），`alt: true` 时一路按着 ⌥（只在事件里，不按系统的键；r1205 B 为看板的「按住 ⌥ 放下=挂上去」加）；在某处滚动若干像素，`cmd: true` 时滚轮带着 ⌘（同样只在事件里；画布上是缩放，r1206 P 为量群岛缩放加） |
+| `input.touch` | 一根手指：`from` 按下，停 `hold_ms`（默认 60，是一次轻点；600 是长按），给了 `to` 就在 `ms`（默认 200）里移过去，再抬起。走 GPUI 的触摸事件，轻点、长按、滚动、甩动由 GPUI 自己按时间认（手机版用） |
+| `keyboard.state` / `.insert` / `.delete` / `.mark` / `.unmark` / `.select` | 只在 iOS。直接给系统键盘面对的那个视图发 UIKit 发的消息（`insertText:`、`deleteBackward`、`setMarkedText:selectedRange:`、`unmarkText`、改选区），答系统这时看到的文字、选区、组字和光标的框。见 [phone-ios.md](../phone-ios.md) |
 | `ui.find` | 窗口无障碍树里的节点：角色、名字、值、位置、中心点。按 `label`（名字全等）、`contains`（名字、值、说明里含）、`role`（去掉 AX 前缀：Button、RadioButton、Slider、PopUpButton、MenuItem、TextArea…）挑；`within`（同样几个键）只要落在第一个符合它的节点里面的（中心点在它的框里）：比如某一张书卡上的导出箭头。等到有一个（`count` 等到正好几个，`absent` 等到一个都没有）。只在 macOS |
 | `ui.press` | 按第几个（`nth`）符合的节点：默认指针移到它中心（`dx`、`dy` 可以挪开一点），停 120 ms 再点，和手一样，只在悬停时才出现的按钮（别名的 ×）也点得到；中心在窗口外、但节点有一部分在窗口里（随页铺开的正文，几千像素高），点它在窗口里那部分的中心（2026-11-13 起；中心在窗口里的照旧点中心）；整个在窗口外就报错，叫先滚进来。`via: "a11y"` 改让 AccessKit 按，`increment` / `decrement` 拨滑杆 |
 | `ui.hover` | 指针停到符合的节点上 |
@@ -502,6 +504,7 @@ cargo drifting app quit
   - macOS 用 Unix socket，放在 `$TMPDIR/drifting-<实例名的哈希>.sock`（不超过 104 字节），权限 0600；
   - Windows 用本机回环 TCP，端口由系统分配。设计里写的是命名管道，改成回环 TCP 是因为标准库就够，令牌照样挡住别的程序。Windows 那一份由 CI 的 Windows 那一条编译，还没在 Windows 上跑过；
   - 连接文件 `debug-bridge.json`（0600）放在开发版的**数据文件夹**里，写明地址、进程号和令牌。客户端按 profile 就能找到它，不受 `TMPDIR` 影响；应用退出时删掉。
+  - 环境变量 `DRIFTING_DEBUG_BRIDGE_DIR` 给了一个文件夹时，两个文件都放那里，应用和客户端各设一次：iOS 模拟器里应用自己的文件夹路径太长，放不下 socket，`cargo xtask ios --debug-bridge` 用的就是它；
 - **每个请求一个主线程任务**：一个长的 `ui.wait` 不挡别的请求。打字、按键、点击走 `Window::dispatch_keystroke` 和 `dispatch_event`，而且是在任何实体的更新之外调用的，所以外壳自己的动作处理器、输入框的输入处理器，收到的和真实按键一样。测试里就看得出来：设置的搜索框里有字时，第一次 Esc 先清空，第二次才关掉设置，和外壳的规则一致。
 - **系统的打开、存储面板**：GPUI 在 macOS 上用 AppKit 的 `NSOpenPanel` / `NSSavePanel`（`beginWithCompletionHandler:`），作者选好以后它的回调读面板的 `URLs` / `URL`。这一版 macOS 上面板的内容在系统服务的进程里，应用里谁也按不了它的按钮（第一次试，调 `-[NSSavePanel ok:]`，AppKit 抛「not implemented」，应用直接退出），调试桥的指针也够不着。所以在 AppKit 把答案交回来的地方答：场景先 `panel.answer {path}`（或 `panel.cancel`）想好答什么，再按应用自己的按钮；应用开始下一个面板时，调试桥换上的 `beginWithCompletionHandler:`（`NSOpenPanel` 继承它）记下应用要的是什么（打开还是存储、哪个文件夹、建议的文件名、按钮上的字），什么也不显示，马上用「好」调应用的回调，回调读到的 `URL` / `URLs` 就是想好的路径。之后全是应用自己的路，和作者点完一样。没想好答案时直接交给 AppKit 原来的实现，真面板照常出来（`panel.state` 的 `shown`）。这三个方法只在第一次 `panel.answer` 时换上，只在带调试桥的构建里有；不用系统权限：换的是应用进程里自己的类。
 - **截图在应用里画**：GPUI 的 `Window::render_to_image` 把最后一帧画进一张纹理，不用屏幕录制权限，窗口被挡着也能拍。这个调用在 GPUI 的 test-support 后面，所以 `dr-debug-bridge/screenshot` 特性只在带调试桥的构建里打开。截图前默认等 500 ms（dr-ui 最长的结构动画是 420 ms）：第一次在真窗口上拍的时候，拍到了翻页叠化到一半、两章的字叠在一起。

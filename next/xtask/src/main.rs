@@ -6,12 +6,15 @@
 //! cargo xtask check-binary [--release-identity] [--precompiled-shaders] <file>…
 //!                                                         no debug bridge or hot reload built in; which identity; which shaders
 //! cargo xtask dev [--instance N] [--debug-bridge] [--hot] [--print-config] [--release] [-- app args]
+//! cargo xtask ios [--device D] [--seed P] [--debug-bridge] [--print-config] [--release] [-- app args]
+//!                                                         the phone app in the iOS Simulator
 //! ```
 //!
 //! See `docs/rust-rewrite/foundations/f8-testkit.md`.
 
 mod dev;
 mod gates;
+mod ios;
 mod repo;
 
 use std::process::ExitCode;
@@ -19,7 +22,8 @@ use std::process::ExitCode;
 const USAGE: &str = "usage: cargo xtask check [--only a,b] [--skip a,b] [--list]
        cargo xtask evidence --check
        cargo xtask check-binary [--release-identity] [--precompiled-shaders] <file>…
-       cargo xtask dev [--instance NAME] [--debug-bridge] [--hot] [--print-config] [--release] [-- app args]";
+       cargo xtask dev [--instance NAME] [--debug-bridge] [--hot] [--print-config] [--release] [-- app args]
+       cargo xtask ios [--device NAME|UDID] [--instance NAME] [--seed PRESET] [--debug-bridge] [--build-only] [--print-config] [--release] [-- app args]";
 
 fn list_arg(args: &[String], name: &str) -> Vec<String> {
     args.iter()
@@ -141,9 +145,14 @@ fn main() -> ExitCode {
                 }
             }
         }
-        Some("dev") => {
+        Some(launcher @ ("dev" | "ios")) => {
             let repo = repo::Repo::locate();
-            match dev::run(&repo.root, &repo.next, &args[1..]) {
+            let run = if launcher == "dev" {
+                dev::run
+            } else {
+                ios::run
+            };
+            match run(&repo.root, &repo.next, &args[1..]) {
                 Ok(0) => ExitCode::SUCCESS,
                 Ok(code) => ExitCode::from(code.clamp(1, 255) as u8),
                 Err(e) => {

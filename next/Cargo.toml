@@ -6,6 +6,7 @@ resolver = "3"
 # One member per line, kept sorted, so parallel branches merge cleanly.
 members = [
     "app/drifting",
+    "app/drifting-ios",
     "crates/dr-account",
     "crates/dr-agent",
     "crates/dr-agent-providers",
