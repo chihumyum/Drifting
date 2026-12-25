@@ -292,7 +292,7 @@ pub const MIGRATIONS: &[Migration] = &[
 // here is registered there too.
 
 const RECORD_TABLE: &str = "schema_migration";
-const SAFETY_SNAPSHOTS_PER_VERSION: usize = 3;
+const SAFETY_SNAPSHOTS_KEPT: usize = 3;
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Where a migration attempt stopped.
@@ -639,11 +639,15 @@ fn version_segment(version: &str) -> Result<&str> {
 static SNAPSHOT_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 /// Write a `VACUUM INTO` safety snapshot of `conn`'s database under
-/// `<dir>/<app_version>/` and keep the newest few there. The snapshot is
-/// written under a temporary name and renamed when complete, so a crash
-/// never leaves a partial file that looks like a snapshot.
-pub(crate) fn safety_snapshot(conn: &Connection, dir: &Path, app_version: &str) -> Result<PathBuf> {
-    let dir = dir.join(version_segment(app_version)?);
+/// `<dir>/<app_version>/` and keep the newest few of every version. The
+/// snapshot is written under a temporary name and renamed when complete, so
+/// a crash never leaves a partial file that looks like a snapshot.
+pub(crate) fn safety_snapshot(
+    conn: &Connection,
+    snapshots_dir: &Path,
+    app_version: &str,
+) -> Result<PathBuf> {
+    let dir = snapshots_dir.join(version_segment(app_version)?);
     fs::create_dir_all(&dir)?;
     let n = SNAPSHOT_COUNTER.fetch_add(1, Ordering::Relaxed);
     let name = format!("library-{:013}-{:04}.sqlite", now_ms(), n % 10_000);
@@ -662,34 +666,92 @@ pub(crate) fn safety_snapshot(conn: &Connection, dir: &Path, app_version: &str) 
         let _ = fs::remove_file(&partial);
     }
     written?;
-    retain_newest(&dir, SAFETY_SNAPSHOTS_PER_VERSION, &name)?;
+    check_complete(&path)?;
+    // The older ones are only space; the library opens without the tidying.
+    if let Err(e) = retain_newest(snapshots_dir, SAFETY_SNAPSHOTS_KEPT, &path) {
+        log::warn!("older safety snapshots could not be tidied: {e}");
+    }
     Ok(path)
 }
 
-/// Keep `keep` snapshots in `dir`: the one just written and the newest
-/// others by name. Partial files left by a crash are removed.
-fn retain_newest(dir: &Path, keep: usize, just_written: &str) -> Result<()> {
-    let mut names: Vec<String> = Vec::new();
-    for entry in fs::read_dir(dir)? {
-        let entry = entry?;
-        if !entry.file_type()?.is_file() {
+/// Whether the file is a database as long as its own header says.
+fn check_complete(path: &Path) -> Result<()> {
+    use std::io::Read;
+    let mut header = [0u8; 32];
+    let mut file = fs::File::open(path)?;
+    file.read_exact(&mut header)?;
+    // <https://www.sqlite.org/fileformat.html#the_database_header>
+    let page_size = match u16::from_be_bytes([header[16], header[17]]) {
+        1 => 65_536,
+        n => u64::from(n),
+    };
+    let pages = u32::from_be_bytes([header[28], header[29], header[30], header[31]]);
+    if !header.starts_with(b"SQLite format 3\0")
+        || pages == 0
+        || file.metadata()?.len() != page_size * u64::from(pages)
+    {
+        return Err(StoreError::invalid(
+            "safety snapshot",
+            path.display().to_string(),
+        ));
+    }
+    Ok(())
+}
+
+/// Keep `keep` snapshots of all versions together: the one just written and
+/// the newest others by name, plus any a recovery receipt still needs. With
+/// a receipt that cannot be read, all of them. Partial files left by a crash
+/// and the directories of versions with nothing left are removed.
+fn retain_newest(snapshots_dir: &Path, keep: usize, just_written: &Path) -> Result<()> {
+    let needed: Vec<PathBuf> = recovery_receipts(snapshots_dir)?
+        .into_iter()
+        .map(|r| snapshots_dir.join(r.snapshot_file))
+        .collect();
+    let mut snapshots: Vec<(String, PathBuf)> = Vec::new();
+    let mut versions = Vec::new();
+    for version in fs::read_dir(snapshots_dir)? {
+        let version = version?;
+        let name = version.file_name();
+        let other = [
+            "recovery",
+            crate::SET_ASIDE_DIR,
+            crate::backup::PRE_RESTORE_DIR,
+        ];
+        if !version.file_type()?.is_dir() || other.iter().any(|o| name == *o) {
             continue;
         }
-        let Ok(name) = entry.file_name().into_string() else {
-            continue;
-        };
-        if name.starts_with(".library-") && name.ends_with(".part") {
-            fs::remove_file(entry.path())?;
-        } else if name.starts_with("library-") && name.ends_with(".sqlite") && name != just_written
-        {
-            names.push(name);
+        for entry in fs::read_dir(version.path())? {
+            let entry = entry?;
+            if !entry.file_type()?.is_file() {
+                continue;
+            }
+            let Ok(name) = entry.file_name().into_string() else {
+                continue;
+            };
+            if name.starts_with(".library-") && name.ends_with(".part") {
+                fs::remove_file(entry.path())?;
+            } else if name.starts_with("library-")
+                && name.ends_with(".sqlite")
+                && entry.path() != just_written
+            {
+                snapshots.push((name, entry.path()));
+            }
+        }
+        versions.push(version.path());
+    }
+    snapshots.sort_unstable_by(|a, b| b.cmp(a));
+    for (_, path) in snapshots.into_iter().skip(keep.saturating_sub(1)) {
+        if !needed.contains(&path) {
+            fs::remove_file(path)?;
         }
     }
-    names.sort_unstable_by(|a, b| b.cmp(a));
-    for name in names.into_iter().skip(keep.saturating_sub(1)) {
-        fs::remove_file(dir.join(name))?;
+    for version in versions {
+        // Fails, as it should, while anything is left in it.
+        if fs::remove_dir(&version).is_err() {
+            sync_directory(&version)?;
+        }
     }
-    sync_directory(dir)?;
+    sync_directory(snapshots_dir)?;
     Ok(())
 }
 
@@ -1007,31 +1069,132 @@ pub(crate) fn open_database(
 mod tests {
     use super::*;
 
+    fn library(dir: &Path) -> Connection {
+        let conn = Connection::open(dir.join("db.sqlite")).unwrap();
+        conn.execute_batch("CREATE TABLE t (x); INSERT INTO t VALUES (1);")
+            .unwrap();
+        conn
+    }
+
+    /// `<version>/<name>` of every file under the version directories.
+    fn files(snapshots: &Path) -> Vec<String> {
+        let mut left: Vec<String> = fs::read_dir(snapshots)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.is_dir())
+            .flat_map(|p| {
+                let version = p.file_name().unwrap().to_str().unwrap().to_owned();
+                fs::read_dir(p).unwrap().map(move |e| {
+                    format!(
+                        "{version}/{}",
+                        e.unwrap().file_name().into_string().unwrap()
+                    )
+                })
+            })
+            .collect();
+        left.sort();
+        left
+    }
+
+    fn put(snapshots: &Path, file: &str) {
+        let path = snapshots.join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, b"x").unwrap();
+    }
+
     #[test]
     fn a_new_safety_snapshot_survives_retention_even_with_a_clock_set_back() {
         let dir = tempfile::tempdir().unwrap();
-        let versions = dir.path().join("v");
-        std::fs::create_dir_all(&versions).unwrap();
+        let snapshots = dir.path().join("snapshots");
         // Three snapshots from "the future" and a partial file from a crash.
         for i in 0..3 {
-            std::fs::write(
-                versions.join(format!("library-9999999999999-000{i}.sqlite")),
-                b"x",
-            )
-            .unwrap();
+            put(
+                &snapshots,
+                &format!("v/library-9999999999999-000{i}.sqlite"),
+            );
         }
-        std::fs::write(versions.join(".library-1-0000.sqlite.part"), b"x").unwrap();
-        let conn = Connection::open(dir.path().join("db.sqlite")).unwrap();
-        conn.execute_batch("CREATE TABLE t (x); INSERT INTO t VALUES (1);")
-            .unwrap();
-        let snap = safety_snapshot(&conn, dir.path(), "v").unwrap();
+        put(&snapshots, "v/.library-1-0000.sqlite.part");
+        let snap = safety_snapshot(&library(dir.path()), &snapshots, "v").unwrap();
         assert!(snap.exists(), "the snapshot just taken is kept");
-        let mut left: Vec<String> = std::fs::read_dir(&versions)
-            .unwrap()
-            .map(|e| e.unwrap().file_name().into_string().unwrap())
-            .collect();
-        left.sort();
-        assert_eq!(left.len(), SAFETY_SNAPSHOTS_PER_VERSION);
+        let left = files(&snapshots);
+        assert_eq!(left.len(), SAFETY_SNAPSHOTS_KEPT);
         assert!(left.iter().all(|n| !n.ends_with(".part")));
+    }
+
+    /// Before 2026-12-25 each version kept three of its own, so a library
+    /// upgraded often carried a full copy of itself for every one of them.
+    #[test]
+    fn safety_snapshots_of_all_versions_together_keep_the_newest_three() {
+        let dir = tempfile::tempdir().unwrap();
+        let snapshots = dir.path().join("snapshots");
+        for file in [
+            "0.1/library-0000000000001-0000.sqlite",
+            "0.1/library-0000000000002-0000.sqlite",
+            "0.2/library-0000000000003-0000.sqlite",
+            "0.3/library-0000000000004-0000.sqlite",
+            "0.3/library-0000000000005-0000.sqlite",
+            "pre-restore/library-0000000000000-0000.sqlite",
+            "set-aside/library-0000000000000-0000.sqlite",
+        ] {
+            put(&snapshots, file);
+        }
+        // An upgrade that failed needs its snapshot, however old.
+        let mut receipt = new_receipt(
+            &dir.path().join("db.sqlite"),
+            &snapshots,
+            &snapshots.join("0.1/library-0000000000001-0000.sqlite"),
+            None,
+            "0.1",
+            1,
+            2,
+        )
+        .unwrap();
+        write_receipt(&snapshots, &receipt).unwrap();
+        let conn = library(dir.path());
+        let new = safety_snapshot(&conn, &snapshots, "0.4").unwrap();
+        let new = format!("0.4/{}", new.file_name().unwrap().to_str().unwrap());
+        let kept = |extra: &[&str]| {
+            let mut kept: Vec<String> = extra.iter().map(|f| (*f).to_owned()).collect();
+            kept.extend([
+                format!("recovery/{}.json", receipt.recovery_id),
+                "pre-restore/library-0000000000000-0000.sqlite".into(),
+                "set-aside/library-0000000000000-0000.sqlite".into(),
+            ]);
+            kept.sort();
+            kept
+        };
+        assert_eq!(
+            files(&snapshots),
+            kept(&[
+                "0.1/library-0000000000001-0000.sqlite",
+                "0.3/library-0000000000004-0000.sqlite",
+                "0.3/library-0000000000005-0000.sqlite",
+                &new,
+            ])
+        );
+        assert!(!snapshots.join("0.2").exists());
+
+        // Settled, it goes with the next one. A receipt nobody can read may
+        // need any of them.
+        receipt.snapshot_file = "0.4/none.sqlite".into();
+        write_receipt(&snapshots, &receipt).unwrap();
+        fs::write(snapshots.join("recovery/broken.json"), b"{").unwrap();
+        safety_snapshot(&conn, &snapshots, "0.4").unwrap();
+        assert!(snapshots.join("0.1").exists());
+        fs::remove_file(snapshots.join("recovery/broken.json")).unwrap();
+        safety_snapshot(&conn, &snapshots, "0.4").unwrap();
+        let left = files(&snapshots);
+        assert_eq!(left.iter().filter(|f| f.starts_with("0.4/")).count(), 3);
+        assert_eq!(left.len(), 3 + kept(&[]).len());
+    }
+
+    #[test]
+    fn a_snapshot_cut_short_is_not_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let snap = safety_snapshot(&library(dir.path()), dir.path(), "v").unwrap();
+        check_complete(&snap).unwrap();
+        let file = fs::OpenOptions::new().write(true).open(&snap).unwrap();
+        file.set_len(4096).unwrap();
+        assert!(check_complete(&snap).is_err());
     }
 }

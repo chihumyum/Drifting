@@ -189,7 +189,7 @@ match lib.try_close() { Err(CloseRefused { error, library }) => /* 还有文档�
 <root>/library.sqlite
 <root>/library.lock                    打开期间加排他锁（std 的 File::try_lock）
 <root>/assets/<书>/<资源>/{source,display,thumbnail}.<扩展名>
-<root>/safety-snapshots/<版本>/library-*.sqlite      每个版本留最新 3 份
+<root>/safety-snapshots/<版本>/library-*.sqlite      所有版本合计留最新 3 份
 <root>/safety-snapshots/recovery/<回执 id>.json
 <设备目录>/sync-installation-v2.json   本机安装身份（与 0.1 同一个文件、同一个格式）
 <设备目录>/device-machine-v1.json      这个身份属于哪台机器（机器 id 的加盐摘要）
@@ -243,7 +243,8 @@ match lib.try_close() { Err(CloseRefused { error, library }) => /* 还有文档�
 - **下次打开先结清回执**（照旧版）：读不出的回执 → 停（`recovery-receipt-invalid`），不猜；快照哈希或大小对不上 → 停（`safety-snapshot-invalid`）；没到「替换中」、或影子还在 → 替换没发生，删影子和回执、照常打开（有待跑的迁移就重试）；「替换中」且影子已不在 → 替换已发生，库必须完整、迁移条数等于回执的目标，否则停（`activated-database-invalid`），不在半成品上继续迁移。停下时界面用 `Library::recovery_receipts` 读回执，`restore_from_receipt` 校验哈希后恢复。
 - **「原库不变」的确切含义**：原库正常关闭过（WAL 为空）时逐字节不变，测试按这个校验；上次是崩溃退出时，升级前的 checkpoint 会把 WAL 写回主文件，内容不变、字节会变。
 - **换版本也拍快照**：没有待跑的迁移、但打开它的应用版本变了，也先拍一张。
-- **已合进 `main` 的迁移**：基线随 `main` 的 `e0a9e964` 合入，从此不再改；之后的表一律追加。现在有八条：
+- **快照合计留 3 份**（2026-12-25）：以前每个版本各留 3 份，升级几次就攒下十几份整库副本。现在所有版本放在一起按时间留最新 3 份，空了的版本目录一起删。刚写的那份必在其中（时钟倒过也一样），删旧的之前先核对它的长度和文件头写的页数一致；没结清的回执引用的那份另外留着，不占名额；有回执读不出时一份都不删。删旧的失败只记日志，不挡打开。`pre-restore/`、`set-aside/` 不归这里管。
+- **已合进 `main` 的迁移**：基线随 `main` 的 `e0a9e964` 合入，从此不再改；之后的表一律追加。现在有十一条：
   - `0000_baseline`；
   - `0001_import_receipts`：导入回执表（见「本机表」）；
   - `0002_history_label_keep`：历史标签加 `keep` 列，`1` 表示不参与修剪；
