@@ -6,9 +6,9 @@
 
 **1. 新版不懂 Yjs，也能把旧书完整读出来。**
 
-旧库里，除了正文的「真身」存在 Yjs 里，别的东西全在普通的 SQLite 表和文件里：章、幕、故事线、要素、分类、关系、时间钉、情节规划、构想、批注、待办、补丁、素材、写作日、项目事实、Project Memory、资源文件。正文本身在 SQLite 里还有一份副本（`content_json`，以下叫「缓存」），格式就是编辑器用的 JSON，块 ID、人物链接、加粗斜体都在里面。批注和补丁的锚点存的是「块 ID + 偏移 + 原文」，不是 Yjs 的位置；快照历史每一行除了 Yjs 状态，还存了一份渲染好的正文。
+旧库里，除了正文的「真身」存在 Yjs 里，别的东西全在普通的 SQLite 表和文件里：章、幕、故事线、要素、分类、关系、时间钉、情节规划、构想、批注、待办、补丁、素材、写作日、项目事实、Project Memory、资源文件。正文本身在 SQLite 里还有一份副本（`content_json`，以下叫「缓存」），格式就是编辑器用的 JSON，块 ID、人物链接、加粗斜体都在里面。批注和补丁的锚点存的是「块 ID + 偏移 + 原文」，不是 Yjs 的位置；历史快照每一行除了 Yjs 状态，还存了一份渲染好的正文。
 
-探针只读这些，就把内置样书、两份合成库、一份「用旧了」的样书副本全部转成了新版的书目文档和 Loro 正文文档：正文往返 0 处差错，锚点全部变成 Loro 光标，快照历史全部回放成可以检出的版本。
+探针只读这些，就把内置样书、两份合成库、一份「用旧了」的样书副本全部转成了新版的书目文档和 Loro 正文文档：正文往返 0 处差错，锚点全部变成 Loro 光标，历史快照全部回放成可以检出的版本。
 
 **2. 唯一的坑：缓存可能比真正文少最后几秒的字。**
 
@@ -54,7 +54,7 @@
 | Loro 往返（成功/总数） | 156/156 | 80/80 | 679/679 | 156/156 | 156/156 |
 | 锚点 → 光标（成功/总数） | 19/19 | 2/2 | 10/10 | 20/20 | 20/20 |
 | 锚点：原文已改、退回整块 | 0 | 0 | 0 | 2 | 2 |
-| 快照历史行 / 有预览 / 回放一致 | 0 | 0 | 0 | 5/5/是 | 5/5/是 |
+| 历史快照行 / 有预览 / 回放一致 | 0 | 0 | 0 | 5/5/是 | 5/5/是 |
 | 资源文件（行 / 校验通过） | 7 / 未写字节 | 6 / 6 | 36 / 36 | 7 / 未写字节 | 7 / 未写字节 |
 | 未知的表 | 0 | 0 | 0 | 0 | 0 |
 
@@ -105,7 +105,7 @@
 3. **书目文档**：每本书（`project` 一行）一个，见下文逐表映射。最近删除里的书、各表里 `deleted_at` 不为空的对象，照样导入并保持「已删除」。
 4. **正文文档**：每个有正文的对象一个（章节和构想 `node-content`、要素、故事线、分类、素材笔记）。
 5. **锚点**：批注、补丁换成一对 Loro 光标，见下文。
-6. **快照历史**：回放成历史标签，见下文。
+6. **历史快照**：回放成历史标签，见下文。
 7. **资源文件**：`assets/<书>/<资源>/source.*` 按 `project_asset.source_sha256` 校验后复制进 `dr-store`；`display`、`thumbnail` 可以重建，缺了不算错。
 8. **帮手对话**：`agent-archive` 那 7 张表只读导入，按对话分组，能看能搜，不能续聊；其余帮手表不导入。
 9. **本机状态**：设置文件（交接导出）、`library_state` 的内置样书标记（删掉的样书不能回来）、MCP 扩展配置、工作记忆；钥匙串条目不用搬，新版用同一个服务名 `Drifting` 读（F7）。
@@ -116,7 +116,7 @@
 
 旧库在迁移 0018 之后正好 100 张表，每张都有去向。这张表由 `cargo run -p import-v1-spike --release -- --mapping-md` 从 `tables.rs` 生成；测试保证它和真实旧库的表、和仓库里 `drizzle/*.sql` 建出来的表完全一致，多一张少一张都会失败。
 
-去向：`book-doc` 书目文档，`prose-doc` 正文文档，`prose-evidence` 只用来判断缓存新鲜度，`assets` 资源文件，`history` 快照历史，`local` 新版本机 SQLite，`agent-archive` 帮手对话，只读导入，`rebuild` 导入后重建，`drop` 不导入（旧机制，或留在旧库里的记录）。
+去向：`book-doc` 书目文档，`prose-doc` 正文文档，`prose-evidence` 只用来判断缓存新鲜度，`assets` 资源文件，`history` 历史快照，`local` 新版本机 SQLite，`agent-archive` 帮手对话，只读导入，`rebuild` 导入后重建，`drop` 不导入（旧机制，或留在旧库里的记录）。
 
 | 旧表 | 去向 | 落到哪里 / 为什么 |
 | --- | --- | --- |
@@ -165,7 +165,7 @@
 | `entity_relation` | book-doc | 书目文档：关系 |
 | `entity_relation_type` | book-doc | 书目文档：关系类型 |
 | `entity_relation_type_endpoint_kind` | book-doc | 书目文档：端点种类，并入所属关系类型 |
-| `entity_snapshot_history` | history | 快照历史：按渲染好的预览回放成历史标签 |
+| `entity_snapshot_history` | history | 历史快照：按渲染好的预览回放成历史标签 |
 | `inline_mention` | rebuild | 引用索引，按人物链接标记重建 |
 | `library_item` | book-doc | 书目文档：素材；笔记正文成为正文文档 |
 | `library_state` | local | 库级标记：内置样书标记、交接清单 |
@@ -276,9 +276,9 @@ v4 的偏移有三个陷阱，单元测试都覆盖了：
 
 光标用 `LoroText::get_cursor` 取，取完立刻用 `get_cursor_pos` 解析回来核对位置，五份库共 71 个锚点全部一致。
 
-### 快照历史
+### 历史快照
 
-- `entity_snapshot_history` 每行有 `state_blob`（完整 Yjs 状态）、`content_json`（捕获时从这个状态渲染出的正文）、`meta_json`（当时的标题、摘要等）、`created_at`。「用旧」副本里 5 行全部有预览，预览和 Yjs 状态的渲染逐篇语义一致（一次性对照）。所以**快照历史也不需要读 Yjs**，modules.md 原来写的「state_blob 也要转换」不必做。
+- `entity_snapshot_history` 每行有 `state_blob`（完整 Yjs 状态）、`content_json`（捕获时从这个状态渲染出的正文）、`meta_json`（当时的标题、摘要等）、`created_at`。「用旧」副本里 5 行全部有预览，预览和 Yjs 状态的渲染逐篇语义一致（一次性对照）。所以**历史快照也不需要读 Yjs**，modules.md 原来写的「state_blob 也要转换」不必做。
 - 导入时按对象把预览从旧到新排好，最后接上当前正文，依次写进同一个 Loro 文档：第一版直接写入，后面每一版用 `LoroText::update` 做文字差分，再重放标记。每一版留下一个版本点（frontiers），写进 `history_label`，时间用旧行的 `created_at`，`meta_json` 跟着标签走。探针逐个版本检出核对，全部和预览一致。
 - 预览为空的行（代码允许为空，五份库里没有遇到）由交接补上。
 - 旧版只保留 30 天、24 小时内每小时一份、更早每天一份，所以每个对象最多几十个版本，回放成本可以忽略。
@@ -308,7 +308,7 @@ v4 的偏移有三个陷阱，单元测试都覆盖了：
 
 1. 对库里每个有 Yjs 的文档（跳过已无主的），只处理版本号和清单不一致的：在同一个 SQLite 读边界里取 Yjs 状态和缓存，按章节投影和同步内核同样的方式渲染，缓存不同就写回。章节走 `materializeCanonicalNodeProse`（大纲、字数、字数依据一起），要素、故事线、分类、笔记只改缓存那一列、不动 `updated_at`。全部是派生事务，不进同步日志。
 2. 再在一个读边界里核对版本号没变、缓存和渲染逐字节相同，才盖章：清单里每篇记 `revision` 和缓存 UTF-8 字节的 `sha256`。
-3. 补上快照历史里缺的预览。
+3. 补上历史快照里缺的预览。
 4. 设置：白名单里的偏好和界面布局键原样记进清单的 `settings`。会话令牌、账号资料、诊断、更新器状态、偏好同步记录不拷。原计划是写成应用数据目录下的文件；改进清单是因为导入本来就读这个库文件，省掉一段原生代码和路径约定。
 5. 时机：库打开 20 秒后在后台跑一次（跳过编辑器里开着的文档）；退出前在刷新屏障里再跑一次（编辑器已保存、Yjs 队列已清空），限时 1.5 秒，超时就留给下次，失败也不拖住退出。重型种子库第一次 0.68 秒，没有改动时 14 毫秒。
 
@@ -316,7 +316,7 @@ v4 的偏移有三个陷阱，单元测试都覆盖了：
 
 ## 四、和计划不一致的地方
 
-- **快照历史不用转换 Yjs**：每行自带渲染好的预览（见上）。
+- **历史快照不用转换 Yjs**：每行自带渲染好的预览（见上）。
 - **人物链接的键**：modules.md 写「标记键是 `entityLink--<6 字节哈希>`」，那是 Yjs 内部的写法；缓存里是普通的 `entityLink` 加属性，导入不用碰哈希。
 - **D3 需要容器路径**：F1 列的块属性（H1/H2/H3、引用、缩进、对齐、块 ID）不够。引用块、列表项、任务项有自己的块 ID，批注可以锚在它们上面；表格行没有 ID，需要序号区分。交给 P0-C。
 - **人物链接可以重叠**，一个 Loro 键装不下，需要按目标分键。交给 P0-C。
@@ -340,7 +340,7 @@ v4 的偏移有三个陷阱，单元测试都覆盖了：
 
 - `make-sample.test.ts`：照 `built-in-sample.integration.test.ts` 的依赖，调用 `ensureBuiltInSampleProject` 生成两本样书；
 - `unflushed.test.ts`：用 `createAuthoredYjsUpdateWriter` 追加「缓存未誊」的编辑，并压缩一章；
-- `compare-yjs.test.ts`：用旧版的 `yjs` + `y-prosemirror` 渲染每篇正文和每行快照历史，写出对照文件（JSON lines，每行 `documentId`、`revision`、`prose`）；
+- `compare-yjs.test.ts`：用旧版的 `yjs` + `y-prosemirror` 渲染每篇正文和每行历史快照，写出对照文件（JSON lines，每行 `documentId`、`revision`、`prose`）；
 - `run-handoff.test.ts`：在副本上跑真实的 `runV2Handoff`。「交接后又改缓存」是在它的结果上用 `sqlite3` 改一个要素的 `content_json`。
 
 「用旧」副本里的 Agent 写入用旧版开发命令行（`DRIFTING_CLI_ALLOW_NON_USERDATA_WRITE=1`，只用于这些一次性副本）：`revise_chapter`、`replace_chapter_body`、`replace_storyline_body`、`replace_material_note_body`、`create_comment`、`delete_element`。
@@ -362,7 +362,7 @@ cargo test -p import-v1-spike
 | 文件 | 内容 |
 | --- | --- |
 | `tables.rs` | 100 张表的去向，和真实旧库、`drizzle/*.sql` 的一致性测试 |
-| `legacy.rs` | 只读打开、迁移级别、正文对象和新鲜度、快照历史、锚点行、资源文件校验、阻断项 |
+| `legacy.rs` | 只读打开、迁移级别、正文对象和新鲜度、历史快照、锚点行、资源文件校验、阻断项 |
 | `prose.rs` | 编辑器 JSON ⇄ 扁平行（D3），语义比较 |
 | `loro_body.rs` | 行 ⇄ `LoroText`，光标，历史回放 |
 | `anchors.rs` | `anchor_json` v1–v4、UTF-16 偏移换算、按旧版规则重新定位 |

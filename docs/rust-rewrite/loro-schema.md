@@ -120,7 +120,7 @@
 
 ### 时间戳、来源和提交信息
 
-- 每次载入后调用 `set_record_timestamp(true)`，提交时间按秒记。快照历史（`history_label`）靠它。
+- 每次载入后调用 `set_record_timestamp(true)`，提交时间按秒记。历史快照（`history_label`）靠它。
 - 提交来源（origin）只在本机生效，不进 Loro 历史：本机备注在 SQLite `loro_update.origin`，取值 `user`、`user:command`（作者的命令：命令面板、帮手代作者执行、对象级撤销；F2 的 `Origin::Command`）、`agent:<会话>/<轮>`、`mirror`、`sync`、`import`、`genesis`、`repair`（`dr-doc` 自己写的确定性修复，比如导入后修重复的块 ID；v1 新增）。压缩会删这些行，所以它不是来源的正式记录。编辑器的撤销管理器排除 `user` 以外的全部来源，`user:command` 也排除（`UNDO_EXCLUDED_ORIGIN_PREFIXES`，v2.1）：作者的命令由工作区的日志撤。种子变更是导入进来的，没有本机来源。
 - **Agent、Markdown 文件夹、导入的提交带提交信息** `agent:<会话>/<轮>`、`mirror`、`import`（F2 由文档持有者自动写上）；作者自己的提交不带。提交信息会存进 Loro 历史，并随快照和同步走（探针已测快照往返后仍在）。「谁改了什么」一律从 Loro 变更自带的对等方、时间和提交信息读。
 
@@ -523,7 +523,7 @@ sync_doc (doc_id, remote_vv, updated_ms)                   -- 服务器已有到
 - **就地写入**：Agent 的改动是打开的文档上的一次本机提交，origin 和提交信息都是 `agent:<会话>/<轮>`；编辑器的 `UndoManager` 用 `add_exclude_origin_prefix("agent:")` 排除它。作者撤销时不会撤掉 Agent 的字，Agent 的操作会像远端操作一样被合进撤销栈。
 - 所有写入都排进文档持有者的队列，一次提交只含一个来源，作者的按键和 Agent 的操作不会落进同一次提交。
 - 不用分叉副本写入：它慢约 100 倍（在 Loro 1.17.1 上还会触发 #1228）。
-- Agent 改动的撤销照旧走对象快照历史：书目只恢复选定对象，独立正文在自己的文档里恢复；不 `revert_to` 整本书目（见「快照恢复是按对象的」）。
+- Agent 改动的撤销照旧走对象历史快照：书目只恢复选定对象，独立正文在自己的文档里恢复；不 `revert_to` 整本书目（见「快照恢复是按对象的」）。
 
 ## 撤销（给编辑器的约束）
 

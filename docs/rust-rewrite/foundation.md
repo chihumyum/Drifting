@@ -112,7 +112,7 @@
 **要定下来的：**
 
 - 交换格式要不要做（决定 D5）。
-- 如果做，它长什么样：每篇正文的段落、标记、块 ID、批注锚点，以及快照历史。
+- 如果做，它长什么样：每篇正文的段落、标记、块 ID、批注锚点，以及历史快照。
 
 **交付物**：导入规格的草稿，之后进 [M10](modules.md#阶段-2写作闭环)。
 
@@ -193,7 +193,7 @@
 | 类别 | 表 |
 | --- | --- |
 | Loro | `loro_update(doc_id, seq, bytes, origin, ts)`、`loro_snapshot(doc_id, upto_seq, vv, frontiers, bytes, ts)`、`loro_peer(doc_id, peer_id, epoch)`；库的换代号放在 `library_meta`，从备份恢复或复制库时必须换代（DDL 见 [loro-schema.md](loro-schema.md)） |
-| 快照历史 | `history_label(doc_id, frontiers, label, ts)`：保留 30 天，每 15 分钟最多一条 |
+| 历史快照 | `history_label(doc_id, frontiers, label, ts)`：保留 30 天，每 15 分钟最多一条 |
 | 派生索引 | 搜索（FTS5 trigram，1–2 个字的中文查询退回 LIKE）、引用与提及、大纲、字数 |
 | 只在本机 | 帮手的运行记录、扩展、权限、工作记忆、生图收件箱 |
 | 资源文件 | `asset`：source / display / thumbnail 三种版本 |
@@ -246,7 +246,7 @@
 | --- | --- |
 | 编辑器内 | 用 UndoManager，只撤作者自己的输入 |
 | 对象级（删章、移动） | 执行命令的反向操作 |
-| Agent 改动 | 快照历史：先查 `history_label`，再 `revert_to`。回看历史时从 SQLite 另载一份副本再 `checkout`，用完就丢；不要在打开的文档上 `fork_at` 或 `checkout`（P0-C 实测会在打开的文档里留下展开的历史，不释放） |
+| Agent 改动 | 历史快照：先查 `history_label`，再 `revert_to`。回看历史时从 SQLite 另载一份副本再 `checkout`，用完就丢；不要在打开的文档上 `fork_at` 或 `checkout`（P0-C 实测会在打开的文档里留下展开的历史，不释放） |
 
 #### 写入来源
 

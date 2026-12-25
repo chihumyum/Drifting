@@ -212,9 +212,9 @@
       "params": {
         "label": "第一章 序",
         "within": { "role": "Group", "label": "Entries" },
-        "role": "Button"
+        "role": "Group"
       },
-      "note": "2026-12-05 作者定（r1205 左栏）：没铺满的左栏只剩紧凑索引，章是名字小格（Button），它的悬停卡和原来的行一样；限在紧凑索引（Group「Entries」）里找，别处同名的 Button 不算。"
+      "note": "没铺满的左栏先出「列表」，章是一行（Group），也有「紧凑」（名字小格，Button）；限在左栏的「Entries」里找。"
     },
     {
       "app": "ui.find",

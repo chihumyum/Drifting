@@ -1,5 +1,5 @@
 //! The 0.1 snapshot history's metadata, replayed into the book document
-//! (`m10-import.md` "快照历史的元数据").
+//! (`m10-import.md` "历史快照的元数据").
 //!
 //! Every 0.1 history row kept, beside the body, a JSON bag of the entity's
 //! restorable fields at that moment (`snapshot-history.service.ts`
