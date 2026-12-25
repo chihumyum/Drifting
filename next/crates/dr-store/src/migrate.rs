@@ -659,6 +659,7 @@ pub(crate) fn safety_snapshot(
     let written = (|| -> Result<()> {
         conn.execute("VACUUM INTO ?1", [target])?;
         sync_file(&partial)?;
+        check_complete(&partial)?;
         durable_replace_file(&partial, &path)?;
         Ok(())
     })();
@@ -666,7 +667,6 @@ pub(crate) fn safety_snapshot(
         let _ = fs::remove_file(&partial);
     }
     written?;
-    check_complete(&path)?;
     // The older ones are only space; the library opens without the tidying.
     if let Err(e) = retain_newest(snapshots_dir, SAFETY_SNAPSHOTS_KEPT, &path) {
         log::warn!("older safety snapshots could not be tidied: {e}");
