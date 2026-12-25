@@ -321,10 +321,18 @@ pub struct IconButton {
     tooltip: Option<SharedString>,
     shortcut: Option<SharedString>,
     suppress_tooltip: bool,
+    across: Option<f32>,
     on_click: Option<OnClick>,
 }
 
 impl IconButton {
+    /// As wide as `px` instead of the round buttons' own size: under a
+    /// finger, beside a field as high.
+    pub fn across(mut self, px: f32) -> Self {
+        self.across = Some(px);
+        self
+    }
+
     pub fn new(id: impl Into<ElementId>, icon: Icon) -> IconButton {
         IconButton {
             id: id.into(),
@@ -337,6 +345,7 @@ impl IconButton {
             tooltip: None,
             shortcut: None,
             suppress_tooltip: false,
+            across: None,
             on_click: None,
         }
     }
@@ -426,7 +435,8 @@ impl RenderOnce for IconButton {
             primary: self.tone == Tone::Accent,
             ..Mode::default()
         };
-        let size = theme.density.controls();
+        let mut size = theme.density.controls();
+        size.round = self.across.unwrap_or(size.round);
         let spec = round_spec(self.seat, self.tone, size.round);
         let ink = if self.disabled {
             p.ink(4).solid()

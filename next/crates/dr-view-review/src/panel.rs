@@ -68,6 +68,8 @@ use crate::model::{
 use crate::sheet::{SheetDraft, SheetSaveError};
 use crate::v3::PartWhere;
 
+mod phone;
+
 /// Trailing debounce delay before an open comment body edit auto-saves.
 pub const AUTOSAVE_AFTER: Duration = Duration::from_millis(600);
 
@@ -368,6 +370,8 @@ pub struct ReviewView {
     /// card it is.
     card_keys: Entity<CardKeys>,
     keyed_card: Option<String>,
+    /// What the tab keeps for its drawing on a phone.
+    phone: phone::PhoneReview,
 }
 
 const PREFS_SCOPE: &str = "review_prefs";
@@ -508,6 +512,7 @@ impl ReviewView {
             card_focus: RefCell::new(HashMap::new()),
             card_keys: CardKeys::make(cx),
             keyed_card: None,
+            phone: phone::PhoneReview::default(),
         }
     }
 
@@ -590,6 +595,7 @@ impl ReviewView {
             self.writing.clear();
             self.command_executing.clear();
             self.write_errors.clear();
+            self.phone.forget();
             self.reveal = None;
             self.loaded = false;
             let prev_open_agent = self.v3.as_ref().and_then(|s| s.open_agent.clone());
@@ -651,6 +657,11 @@ impl ReviewView {
     }
 
     pub(crate) fn set_fill_width(&mut self, width: Option<f32>, cx: &mut Context<Self>) {
+        if dr_ui::touch::is_phone(cx) {
+            // A phone's filled panel is one comment a page, not columns.
+            self.set_phone_fill(width.is_some(), cx);
+            return;
+        }
         let Some(w) = width else {
             let was_filled = self.is_filled;
             let changed = was_filled || self.columns != 1;
@@ -3794,7 +3805,9 @@ impl ReviewView {
             } => (progress, false, Some(body_rich)),
         };
         let is_editing = interactive && self.sheet_id.as_deref() == Some(item.id.as_str());
-        let show_retarget = self.hovered_card.as_deref() == Some(item.id.as_str());
+        // A finger rests on nothing: they are in the held card.
+        let show_retarget =
+            !theme.touch() && self.hovered_card.as_deref() == Some(item.id.as_str());
         let detail_body = self.build_inline_expand_body(
             item,
             closing_rich,
@@ -4582,7 +4595,7 @@ impl ReviewView {
         } else {
             p.ink(1).solid()
         };
-        let size = 20.0;
+        let size = if theme.touch() { 22.0 } else { 20.0 };
         let entity = cx.entity();
         let hover_entity = entity.clone();
         let comment = item.id.clone();
@@ -4604,9 +4617,20 @@ impl ReviewView {
         } else {
             ElementId::Name(format!("{}-check-closing-{}", self.id, item.id).into())
         };
+        // A finger's ring takes the room around it too.
+        let around = theme.touch().then_some((phone::HIT - size) / 2.0);
         div()
             .id(wrap_id)
             .flex_none()
+            .when_some(around, |d, around| {
+                let (entity, comment) = (entity.clone(), item.id.clone());
+                d.m(px(-around)).p(px(around)).when(interactive, |d| {
+                    d.on_click(move |_, _, cx| {
+                        cx.stop_propagation();
+                        entity.update(cx, |this, cx| this.set_done(&comment, !done, cx));
+                    })
+                })
+            })
             .when(clickable, |d| d.cursor_pointer())
             .when(interactive, |d| {
                 d.on_hover(move |on, _, cx| {
@@ -4649,7 +4673,7 @@ impl ReviewView {
                         .overflow_hidden()
                         .child(sand::icon(Icon::Check, size - 6.0, icon_color)),
                 )
-                .when(interactive, |d| {
+                .when(interactive && around.is_none(), |d| {
                     d.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .on_click(move |_, _, cx| {
                             cx.stop_propagation();
@@ -4755,6 +4779,11 @@ impl ReviewView {
                 count,
                 collapsed,
             } => {
+                if theme.touch()
+                    && let Some(head) = self.phone_group(row, &theme, cx)
+                {
+                    return head;
+                }
                 let fold_entity = entity.clone();
                 let fold_gk = group_key.clone();
                 let jump_entity = entity.clone();
@@ -4827,7 +4856,9 @@ impl ReviewView {
                 is_resolved,
                 indented,
             } => {
-                let el = if item.origin == "task" {
+                let el = if theme.touch() {
+                    self.phone_card(item, *is_resolved, window, cx)
+                } else if item.origin == "task" {
                     self.task_row(item, *is_resolved, window, cx)
                 } else {
                     self.card(item, *is_resolved, window, cx)
@@ -4858,6 +4889,7 @@ impl ReviewView {
                     .aria_expanded(*open)
                     .flex_none()
                     .py(px(2.0))
+                    .when(theme.touch(), |d| d.h(px(phone::HIT)).flex().items_center())
                     .cursor_pointer()
                     .child(SectionHeader::new(fold_label).leading(sand::icon(
                         if *open {
@@ -5240,6 +5272,12 @@ impl ReviewView {
             );
         }
 
+        let toolbar = if theme.touch() {
+            self.phone_toolbar(open_count, theme, cx)
+        } else {
+            toolbar.into_any_element()
+        };
+
         let mut pinned_ids: Vec<&str> = Vec::new();
         if !theme.reduce_motion {
             pinned_ids.extend(self.checks.keys().map(String::as_str));
@@ -5316,7 +5354,7 @@ impl ReviewView {
         let mut tiles: Vec<(String, Vec<ReviewRow>)> = Vec::new();
         let mut reveal_tile = None;
         let mut auto_scroll_tile = None;
-        if self.group_mode == GroupMode::Flat {
+        if self.group_mode == GroupMode::Flat && !theme.touch() {
             let mut flat_items: Vec<&CommentInfo> =
                 visible_groups.iter().flat_map(|g| g.items.iter()).collect();
             flat_items.sort_by(|a, b| match self.sort_order {
@@ -5357,8 +5395,9 @@ impl ReviewView {
                         .sheet_id
                         .as_deref()
                         .is_some_and(|sid| group.items.iter().any(|i| i.id == sid));
-                let group_collapsed =
-                    !has_errored_sheet && self.collapsed_groups.contains(&group_key);
+                let group_collapsed = !has_errored_sheet
+                    && !theme.touch()
+                    && self.collapsed_groups.contains(&group_key);
                 if !(self.current_only && visible_groups.len() == 1) {
                     let (mark, title, jump_target) = self.group_header(group);
                     let mark_color = self.group_color(group);
@@ -5585,11 +5624,17 @@ impl Render for ReviewView {
             let (list_el, nav_ids) = self.build_list_content(&theme, cx);
             let sheet = self.render_side_sheet(window, cx);
             (with_side_sheet(list_el, sheet), nav_ids)
+        } else if self.phone.fill {
+            self.settle_motion(&theme, window);
+            self.phone_pages(window, cx)
         } else {
             self.settle_motion(&theme, window);
             self.build_list_content(&theme, cx)
         };
+        let lift = self.phone_lift(window, cx);
         self.frame(content, nav_ids, window, cx)
+            .when(lift > 0.0, |el| el.pb(px(lift)))
+            .children(self.phone_filters(window, cx))
     }
 }
 
@@ -5672,7 +5717,7 @@ impl ReviewView {
                             format!("{}-retarget-{eid}", self.id).into(),
                         ))
                         .px(px(8.0))
-                        .py(px(5.0))
+                        .py(px(if theme.touch() { 10.0 } else { 5.0 }))
                         .rounded(px(radius::SM))
                         .cursor_pointer()
                         .hover(move |st| st.bg(p.wash_hover()))
@@ -5821,6 +5866,7 @@ impl ReviewView {
                 if w > 0.0
                     && let Some(v) = width_probe_view.upgrade()
                 {
+                    v.read(cx).set_phone_bottom(bounds.bottom());
                     let (prev_total, prev_eff, next_eff, is_filled, cols) = {
                         let rv = v.read(cx);
                         let prev = rv.panel_width.get();
@@ -6212,7 +6258,10 @@ fn source_card(
 ) -> AnyElement {
     let rid = |part: &str| ElementId::Name(format!("{id}-{part}").into());
     // The rows the keyboard walks, in order (a card the keyboard opened).
-    let has_original = !is_marker && (has_snapshots || original.is_some());
+    // A phone's card has the words in it already, and it goes to them by a
+    // tap: no row of its own.
+    let phone = dr_ui::touch::is_phone(cx);
+    let has_original = !phone && !is_marker && (has_snapshots || original.is_some());
     let rows: Vec<&'static str> = if readonly {
         Vec::new()
     } else {
@@ -6420,6 +6469,23 @@ fn source_card(
             }),
         )
         .into_any_element();
+
+    // A finger has no pointer to rest on the row: it hands the comment over
+    // at once, without the note beside it.
+    let hand_row = if phone {
+        let (view, comment) = (view.clone(), comment.clone());
+        CardAction::new(
+            rid("hand-agent"),
+            Icon::Shikigami,
+            labels.hand_to_agent.clone(),
+        )
+        .on_click(move |_, _, cx| {
+            view.update(cx, |rv, cx| rv.hand_to_agent(&comment, String::new(), cx));
+        })
+        .into_any_element()
+    } else {
+        hand_row
+    };
 
     let mut middle_rows = vec![
         keyed(

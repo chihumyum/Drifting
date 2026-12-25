@@ -585,7 +585,7 @@ impl AgentPanel {
     }
 
     /// Reads 「引用」 off the main thread when what it was read from moved on.
-    fn want_references(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn want_references(&mut self, cx: &mut Context<Self>) {
         let (Some(controller), Some(book), Some(snapshot), Some(from)) = (
             &self.controller,
             &self.book,
@@ -621,6 +621,8 @@ impl AgentPanel {
     }
 
     fn open_reference(&mut self, row: &Row, window: &mut Window, cx: &mut Context<Self>) {
+        // It opens on the paper, or in the conversation's place.
+        self.phone = Default::default();
         match &row.subject {
             Subject::Draft(id) => self.open_draft(id.clone(), cx),
             Subject::Change(change) => self.change(&change.clone(), false, window, cx),
@@ -786,7 +788,11 @@ impl AgentPanel {
         }
     }
 
-    fn render_references(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_references(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         self.want_references(cx);
         let theme = Theme::of(window, cx);
         let (p, s, r) = (theme.palette, theme.scale, theme.density.rail());

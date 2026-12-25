@@ -135,13 +135,17 @@ impl AgentPanel {
     /// (0.1 asks its catalogs when this list opens).
     fn show_models(&mut self, cx: &mut Context<Self>) {
         self.config.view = View::Models;
+        self.ask_models(cx);
+        cx.notify();
+    }
+
+    pub(super) fn ask_models(&mut self, cx: &mut Context<Self>) {
         self.connections.update(cx, |connections, cx| {
             for provider in PROVIDERS {
                 connections.load_catalog(provider, cx);
             }
             connections.load_local_catalogs(cx);
         });
-        cx.notify();
     }
 
     /// The entry under the composer, at its start; `None` while no model
@@ -218,16 +222,42 @@ impl AgentPanel {
         )
     }
 
-    fn config_main(&self, theme: &Theme, cx: &mut Context<Self>) -> Menu {
+    /// The model the next message goes to; `None` while none can be chosen.
+    pub(super) fn model_name(&self, cx: &App) -> Option<String> {
         let state = self.connections.read(cx);
         let routes = groups(state);
+        if routes.is_empty() {
+            return None;
+        }
         let current = routes
             .iter()
             .flat_map(|group| &group.routes)
             .find(|route| is_current(state, route))
-            .map(|route| route.label.clone())
-            // A saved model gone from the catalog is still named.
-            .unwrap_or_else(|| state.preferences().route.model.clone());
+            .map(|route| route.label.clone());
+        // A saved model gone from the catalog is still named.
+        Some(current.unwrap_or_else(|| state.preferences().route.model.clone()))
+    }
+
+    /// 「模型与推理」 as a page of a phone's card: how hard it thinks, and the
+    /// models under their providers' names.
+    pub(super) fn model_page(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let effort = local_view::has_reasoning(self.connections.read(cx));
+        div()
+            .pb(px(6.0))
+            .flex()
+            .flex_col()
+            .when(effort, |el| {
+                el.child(self.effort_row(theme, cx))
+                    .child(dr_ui::components::menu::separator(theme.palette))
+            })
+            .child(self.models(div().flex().flex_col(), theme, cx))
+            .into_any_element()
+    }
+
+    fn config_main(&self, theme: &Theme, cx: &mut Context<Self>) -> Menu {
+        let state = self.connections.read(cx);
+        let current =
+            (self.model_name(cx)).unwrap_or_else(|| state.preferences().route.model.clone());
         let panel = cx.entity();
         let switch = MenuItem::plain("agent-config-switch-model", t(cx, k::config::SWITCH_MODEL))
             .opens()
@@ -269,7 +299,13 @@ impl AgentPanel {
             .map(|level| Choice::plain(thinking_label(*level, cx)))
             .collect();
         let connections = self.connections.clone();
-        let select = Select::new(EFFORT, choices, selected)
+        let select = Select::new(EFFORT, choices, selected);
+        let select = match theme.touch() {
+            // Over the card it is in.
+            true => select.in_dialog(),
+            false => select,
+        };
+        let select = select
             .disabled(busy || levels.is_empty())
             .on_change(move |index, _, cx| {
                 if let Some(level) = levels.get(index) {
@@ -302,7 +338,13 @@ impl AgentPanel {
             .into_any_element()
     }
 
-    fn config_models(&self, theme: &Theme, cx: &mut Context<Self>) -> Menu {
+    /// `list` with every model that can be chosen in it.
+    fn models<L: gpui::ParentElement>(
+        &self,
+        mut list: L,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> L {
         let (p, s) = (theme.palette, theme.scale);
         let state = self.connections.read(cx);
         let busy = state.operation.is_some();
@@ -311,11 +353,6 @@ impl AgentPanel {
             .iter()
             .flat_map(|group| &group.routes)
             .any(|route| is_current(state, route));
-        let mut list = scroll_y("agent-config-models")
-            .debug_selector(|| "agent-config-models".into())
-            .max_h(px(MODELS_MAX_HEIGHT))
-            .flex()
-            .flex_col();
         if !found {
             list = list.child(
                 div()
@@ -355,6 +392,16 @@ impl AgentPanel {
                 );
             }
         }
+        list
+    }
+
+    fn config_models(&self, theme: &Theme, cx: &mut Context<Self>) -> Menu {
+        let list = scroll_y("agent-config-models")
+            .debug_selector(|| "agent-config-models".into())
+            .max_h(px(MODELS_MAX_HEIGHT))
+            .flex()
+            .flex_col();
+        let list = self.models(list, theme, cx);
         let panel = cx.entity();
         Menu::new("agent-config-menu")
             .width(MenuWidth::Wide)
