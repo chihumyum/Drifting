@@ -372,6 +372,7 @@ pub struct Page {
     label: SharedString,
     back: Close,
     act: Option<AnyElement>,
+    paper: bool,
 }
 
 impl Page {
@@ -388,7 +389,15 @@ impl Page {
             label: label.into(),
             back: Rc::new(back),
             act: None,
+            paper: false,
         }
+    }
+
+    /// The page is the paper itself, not the desk: what it shows is written
+    /// on it (an old version of a page).
+    pub fn paper(mut self) -> Page {
+        self.paper = true;
+        self
     }
 
     /// What stands at the head's right: a word that saves, a round button.
@@ -406,6 +415,7 @@ impl Page {
             label,
             back,
             act,
+            paper,
         } = self;
         let way_back = crate::style::child_id(&id, "back");
         let (page, button) = (id.to_string(), way_back.to_string());
@@ -439,7 +449,7 @@ impl Page {
             .children(act.map(|act| div().flex_none().child(act)))
             .child(fixed());
         paper::flat_surface(
-            p.desk,
+            if paper { p.page } else { p.desk },
             div()
                 .id(id)
                 .debug_selector(move || page)
