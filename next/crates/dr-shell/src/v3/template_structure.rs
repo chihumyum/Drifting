@@ -1556,6 +1556,7 @@ fn module_kind(kind: &str, cx: &App) -> SharedString {
         "children" => k5::CHILDREN,
         "members" => keys::v3_shell::ATTACHED_ENTRIES,
         "media" => k5::MEDIA,
+        "custom" => keys::module_bench::MY_MODULE,
         _ => return kind.to_owned().into(),
     };
     t(cx, key)

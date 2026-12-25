@@ -489,8 +489,9 @@ pub fn menu(
             Icon::Wen,
             t(cx, keys::user_menu::LANGUAGE),
             Some(
+                // As narrow as a select gets: it ends where the other rows do.
                 div()
-                    .w(px(150.0))
+                    .w(px(160.0))
                     .flex_none()
                     .child(languages)
                     .into_any_element(),
