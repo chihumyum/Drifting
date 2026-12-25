@@ -594,7 +594,7 @@ fn slip(id: &'static str, rows: Vec<AnyElement>, window: &Window, cx: &App) -> A
         Ground::flat(p.paper),
         paper::slip_box(id, p)
             .debug_selector(move || id.into())
-            .gap_0()
+            .gap(px(0.0))
             .children(rows.into_iter().enumerate().map(|(i, row)| {
                 div()
                     .when(i > 0, |el| {

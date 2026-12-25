@@ -795,7 +795,7 @@ impl NewProjectModal {
                 Ground::flat(p.paper),
                 paper::slip_box("shelf-new-preview-tree", p)
                     .debug_selector(|| "shelf-new-preview-tree".into())
-                    .gap_0()
+                    .gap(px(0.0))
                     .px(px(14.0))
                     .py(px(6.0))
                     .children(structure_rows(value, &theme, cx)),
