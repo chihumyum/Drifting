@@ -378,45 +378,55 @@ impl Timeline {
         cx: &mut Context<Self>,
     ) {
         self.clip_drag = None;
+        if let Some(at) = self.order_at(window.mouse_position().x - px(drag.grab())) {
+            self.hang_at(drag, lane, at, window.modifiers().alt, cx);
+        }
+    }
+    /// Puts what was dragged at `at` on `lane`. A card that came from
+    /// another lane leaves it, unless it is to `stay` there too (⌥).
+    pub(super) fn hang_at(
+        &mut self,
+        drag: &EntryDrag,
+        lane: String,
+        at: f64,
+        stay: bool,
+        cx: &mut Context<Self>,
+    ) {
         let Some(page) = self.page_host() else {
             return;
         };
         if !drag.matches(&page) || !drag.is_current(cx) || drag.entry == lane {
             return;
         }
-        if let Some(at) = self.order_at(window.mouse_position().x - px(drag.grab())) {
-            let span = drag
-                .span
-                .or_else(|| {
-                    self.pending
-                        .get(&drag.entry)
-                        .filter(|p| self.view().is_some_and(|v| v.id == p.view))
-                        .and_then(|p| p.place.span)
-                })
-                .or_else(|| {
-                    self.view()
-                        .and_then(|v| v.placements.iter().find(|p| p.entry == drag.entry))
-                        .and_then(|p| p.span)
-                });
-            let source = drag
-                .timeline_clip
-                .as_ref()
-                .map(|clip| &clip.lane)
-                .or(drag.hung_host.as_ref());
-            let detach_from = source
-                .filter(|host| *host != &lane && !window.modifiers().alt)
-                .cloned();
-            let guard = drag.page().book.v3().unwrap().guard();
-            self.place_at(
-                drag.entry.clone(),
-                Some(lane),
-                detach_from,
-                at,
-                span,
-                guard,
-                cx,
-            );
-        }
+        let span = drag
+            .span
+            .or_else(|| {
+                self.pending
+                    .get(&drag.entry)
+                    .filter(|p| self.view().is_some_and(|v| v.id == p.view))
+                    .and_then(|p| p.place.span)
+            })
+            .or_else(|| {
+                self.view()
+                    .and_then(|v| v.placements.iter().find(|p| p.entry == drag.entry))
+                    .and_then(|p| p.span)
+            });
+        let source = drag
+            .timeline_clip
+            .as_ref()
+            .map(|clip| &clip.lane)
+            .or(drag.hung_host.as_ref());
+        let detach_from = source.filter(|host| *host != &lane && !stay).cloned();
+        let guard = drag.page().book.v3().unwrap().guard();
+        self.place_at(
+            drag.entry.clone(),
+            Some(lane),
+            detach_from,
+            at,
+            span,
+            guard,
+            cx,
+        );
     }
     #[allow(clippy::too_many_arguments)]
     pub(super) fn start_clip_spring_drag(
@@ -718,6 +728,11 @@ impl Timeline {
             && self.scroll.bounds().contains(&e.position)
         {
             let delta = f32::from(delta.y);
+            if self.phone {
+                cx.stop_propagation();
+                self.zoom_under(e.position, 1. + delta * 0.002, cx);
+                return;
+            }
             if e.modifiers.alt || e.modifiers.shift {
                 self.zoom_lanes(1. + delta * 0.002);
             } else {
@@ -730,10 +745,12 @@ impl Timeline {
             return;
         }
         cx.stop_propagation();
-        if self.scroll_by(e.position, delta) {
+        let moved = self.scroll_by(e.position, delta);
+        if moved {
             self.remember(cx);
             cx.notify();
         }
+        self.panned(e, moved, window, cx);
     }
     /// Scrolls by `delta` at `at`: the whole panel moves as one 2D sheet, so
     /// horizontal and vertical trackpad deltas apply together across the ruler,
@@ -819,7 +836,7 @@ const EDGE_STEP: f32 = 16.0;
 /// [`EDGE_STEP`] at the band's inner side, all of it at the end and up to
 /// [`EDGE_SLACK`] past it); 0 elsewhere. The sideways edge since M14's
 /// third round, the lanes' top and bottom since 2026-12-03.
-fn edge_push(at: f32, start: f32, end: f32) -> f32 {
+pub(super) fn edge_push(at: f32, start: f32, end: f32) -> f32 {
     if at < start + EDGE && at >= start - EDGE_SLACK {
         -EDGE_STEP * ((start + EDGE - at) / EDGE).clamp(0.2, 1.0)
     } else if at > end - EDGE && at <= end + EDGE_SLACK {
