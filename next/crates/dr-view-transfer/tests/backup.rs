@@ -466,10 +466,7 @@ fn on_a_phone_the_question_is_a_card_at_the_foot(cx: &mut TestAppContext) {
     const W: f32 = 393.0;
     const H: f32 = 852.0;
     let (dir, lib) = library();
-    cx.update(|cx| {
-        touch::set_phone(true, cx);
-        touch::set_room(47.0, 34.0, 34.0, cx);
-    });
+    cx.update(|cx| touch::set_phone(true, cx));
     let (view, cx) = setup(cx, lib.clone());
     cx.simulate_resize(size(px(W), px(H)));
     let file = dir.path().join("Drifting-2026-11-08.drifting");
@@ -492,7 +489,12 @@ fn on_a_phone_the_question_is_a_card_at_the_foot(cx: &mut TestAppContext) {
     };
     let card = at(cx, "transfer-dialog-card");
     assert!(card.left() > px(0.0) && card.right() < px(W), "{card:?}");
-    assert!(card.top() > px(H / 2.0) && card.bottom() <= px(H - 34.0));
+    // Right over the foot row, whose room the workspace gives each frame, and
+    // clear of the window's head however long the question is.
+    let (head, foot) = cx.update(|_, cx| (touch::head(cx), touch::foot(cx)));
+    assert!(foot > 0.0);
+    assert_eq!(card.bottom(), px(H - foot - 4.0));
+    assert!(card.top() > px(head), "{card:?}");
     for button in ["transfer-close", "transfer-confirm"] {
         let button = at(cx, button);
         assert!(button.size.height >= px(44.0));
