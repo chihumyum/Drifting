@@ -503,6 +503,8 @@ fn the_editor_settings_show_the_phones_own_defaults(cx: &mut TestAppContext) {
         "nothing is set yet"
     );
 
+    // What stands under the preview, before anything is set.
+    let slider = bounds(cx, "settings-row-editor.font_size-control");
     // A window's own default, set by hand, is a change on a phone.
     cx.update(|_, cx| {
         Settings::update(cx, |f| f.set(registry::FONT_SIZE, json!(17.0), None)).unwrap();
@@ -515,6 +517,8 @@ fn the_editor_settings_show_the_phones_own_defaults(cx: &mut TestAppContext) {
         Settings::update(cx, |f| f.set(registry::FONT_SIZE, json!(24.0), None)).unwrap();
     });
     assert_eq!(bounds(cx, "settings-editor-preview"), preview);
+    let now = bounds(cx, "settings-row-editor.font_size-control");
+    assert_eq!(now.origin, slider.origin);
     let reset = bounds(cx, "editor-reset-style").center();
     tap(cx, reset);
     assert_eq!(used(cx, registry::FONT_SIZE), json!(18.0));
