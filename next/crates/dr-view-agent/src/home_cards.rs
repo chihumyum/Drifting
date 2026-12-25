@@ -73,7 +73,7 @@ pub fn checkin_error(error: &CheckinError, cx: &App) -> SharedString {
     t(cx, key)
 }
 
-fn start_error(error: &SuggestionStartError, cx: &App) -> SharedString {
+pub(crate) fn start_error(error: &SuggestionStartError, cx: &App) -> SharedString {
     let key = match error {
         SuggestionStartError::CardUnavailable => k::ERROR_CARD_UNAVAILABLE,
         SuggestionStartError::Disabled => k::ERROR_DISABLED,

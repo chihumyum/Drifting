@@ -30,7 +30,7 @@
     { "app": "ui.screenshot", "png": "06-changed-ink-and-search.png" },
     {"app": "ui.find", "params": {"label": "思考过程", "role": "Button", "count": 1}},
     {"app": "ui.find", "params": {"contains": "prose.read", "role": "Button", "count": 1}},
-    {"app": "ui.find", "params": {"label": "结果 · read", "role": "Button", "count": 1}},
+    {"app": "ui.find", "params": {"contains": "结果", "role": "Button", "absent": true}, "note": "What came of a call is on its line."},
     {"app": "ui.press", "params": {"label": "思考过程", "role": "Button", "via": "a11y"}, "note": "The native accessibility action operates the disclosure."},
     {"app": "ui.press", "params": {"label": "思考过程", "role": "Button", "via": "a11y"}},
     { "app": "ui.press", "params": { "label": "版本历史", "role": "Button" } },

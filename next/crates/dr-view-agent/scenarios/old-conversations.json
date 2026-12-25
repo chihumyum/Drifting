@@ -71,7 +71,7 @@
     { "app": "ui.find", "params": { "label": "返回", "role": "Button", "timeout_ms": 10000 }, "note": "The head: the back arrow and the title." },
     { "app": "ui.find", "params": { "label": "发送", "role": "Button", "absent": true }, "note": "No input block at all." },
     { "app": "ui.find", "params": { "label": "历史", "role": "Button", "absent": true } },
-    { "app": "ui.find", "params": { "label": "新对话", "role": "Button", "absent": true } },
+    { "app": "ui.find", "params": { "label": "开始新对话", "role": "Button", "absent": true } },
     { "app": "ui.find", "params": { "label": "思考过程", "role": "Button", "count": 1 }, "note": "Its reasoning folds as a new conversation's; the tool lines are no buttons." },
     { "app": "ui.find", "params": { "label": "read_chapter", "role": "Button", "absent": true } },
     { "app": "ui.screenshot", "png": "light-02-old-conversation.png" },

@@ -14,8 +14,8 @@
 //!   double press selects a word (a drag then goes by words), a triple press
 //!   the piece; Shift and a press extend the selection.
 //! - [`TextSelection::copy`] puts plain text on the clipboard: pieces joined
-//!   by their [`Joint`], icons left out. The host binds the key and takes
-//!   the focus handle into its tree (`track_focus`), so the key reaches it.
+//!   by their [`Joint`]. The host binds the key and takes the focus handle
+//!   into its tree (`track_focus`), so the key reaches it.
 //! - A press on a link opens it and selects nothing.
 //! - The selection is an input's: the accent's wash, fainter while the
 //!   host's focus is elsewhere.
@@ -27,17 +27,16 @@ use std::{cell::RefCell, collections::BTreeMap, ops::Range, rc::Rc};
 
 use gpui::{
     App, AvailableSpace, Bounds, ClipboardItem, CursorStyle, DispatchPhase, ElementId, FocusHandle,
-    GlobalElementId, HighlightStyle, Hitbox, HitboxBehavior, Hsla, InspectorElementId, LayoutId,
+    GlobalElementId, HighlightStyle, Hitbox, HitboxBehavior, InspectorElementId, LayoutId,
     MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, ShapedLine,
-    SharedString, Style, TextAlign, TextRun, TextStyle, TransformationMatrix, Window, fill, point,
-    px, relative, size,
+    SharedString, Style, TextAlign, TextRun, TextStyle, Window, fill, point, px, relative, size,
 };
 use prose_linebreak as linebreak;
 
 use crate::{
     input::ime::word_range,
     linked::stroke_under,
-    sand::{self, Icon, SandMask},
+    sand::{self, SandMask},
     text::{Paragraph, shape},
     theme::Theme,
     tokens::radius,
@@ -301,8 +300,6 @@ struct Row {
 struct Laid {
     text: SharedString,
     joint: Joint,
-    /// Byte ranges drawn as icons: not words, not copied.
-    skip: Vec<Range<usize>>,
     bounds: Bounds<Pixels>,
     line_height: Pixels,
     /// Each paragraph's start and its line.
@@ -359,18 +356,9 @@ impl Laid {
         out
     }
 
-    /// `range` of the text without the icons, onto `out`.
+    /// `range` of the text, onto `out`.
     fn copy_into(&self, range: Range<usize>, out: &mut String) {
-        let end = range.end.min(self.text.len());
-        let mut at = range.start.min(end);
-        for skip in &self.skip {
-            if skip.end <= at || skip.start >= end {
-                continue;
-            }
-            out.push_str(text_slice(&self.text, at..skip.start.max(at)));
-            at = skip.end.min(end);
-        }
-        out.push_str(text_slice(&self.text, at..end));
+        out.push_str(text_slice(&self.text, range));
     }
 }
 
@@ -411,7 +399,6 @@ pub fn selectable(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Se
         text: text.into(),
         highlights: Vec::new(),
         links: Vec::new(),
-        icons: Vec::new(),
         strokes: Vec::new(),
         member: None,
     }
@@ -422,7 +409,6 @@ pub struct SelectableText {
     text: SharedString,
     highlights: Vec<(Range<usize>, HighlightStyle)>,
     links: Vec<TextLink>,
-    icons: Vec<(Range<usize>, Icon, Hsla)>,
     strokes: Vec<Range<usize>>,
     member: Option<Member>,
 }
@@ -449,13 +435,6 @@ impl SelectableText {
             range,
             open: Rc::new(open),
         });
-        self
-    }
-
-    /// `icon` in `color` drawn over `range` (spaces that hold its room):
-    /// not copied.
-    pub fn icon(mut self, range: Range<usize>, icon: Icon, color: Hsla) -> Self {
-        self.icons.push((range, icon, color));
         self
     }
 
@@ -532,7 +511,6 @@ pub struct Drawn {
     /// Each link's stretch on each row.
     segments: Vec<(usize, Bounds<Pixels>, Hitbox)>,
     strokes: Vec<Bounds<Pixels>>,
-    icons: Vec<(Bounds<Pixels>, Icon, Hsla)>,
 }
 
 impl gpui::Element for SelectableText {
@@ -625,7 +603,6 @@ impl gpui::Element for SelectableText {
         let mut rows = Vec::new();
         let mut segments = Vec::new();
         let mut strokes = Vec::new();
-        let mut icons = Vec::new();
         let mut y = bounds.origin.y;
         for (pi, para) in paragraphs.iter().enumerate() {
             let mut cursor = para.line.cursor();
@@ -651,19 +628,6 @@ impl gpui::Element for SelectableText {
                         strokes.push(stroke_under(para, xa, xb, y, line_height));
                     }
                 }
-                for (slot, icon, color) in &self.icons {
-                    if let Some((xa, xb)) = span(slot) {
-                        let side = px(11.).min(xb - xa).min(line_height);
-                        icons.push((
-                            Bounds::new(
-                                point(xa + px(1.), y + (line_height - side) / 2.),
-                                size(side, side),
-                            ),
-                            *icon,
-                            *color,
-                        ));
-                    }
-                }
                 pieces.push((cursor.take_until(range.end), y));
                 rows.push(Row {
                     top: y,
@@ -677,7 +641,6 @@ impl gpui::Element for SelectableText {
         let laid = Rc::new(Laid {
             text: self.text.clone(),
             joint: self.member.as_ref().map(|m| m.joint).unwrap_or_default(),
-            skip: self.icons.iter().map(|(r, _, _)| r.clone()).collect(),
             bounds,
             line_height,
             lines: paragraphs
@@ -698,7 +661,6 @@ impl gpui::Element for SelectableText {
             hitbox,
             segments,
             strokes,
-            icons,
         }
     }
 
@@ -762,16 +724,6 @@ impl gpui::Element for SelectableText {
         }
         for stroke in &drawn.strokes {
             sand::paint_mask(SandMask::Ul, *stroke, p.accent.alpha(0.7), window, cx);
-        }
-        for (bounds, icon, color) in &drawn.icons {
-            let _ = window.paint_svg(
-                *bounds,
-                icon.shared_path(),
-                None,
-                TransformationMatrix::unit(),
-                *color,
-                cx,
-            );
         }
         if self.member.is_some() {
             window.set_cursor_style(CursorStyle::IBeam, &drawn.hitbox);

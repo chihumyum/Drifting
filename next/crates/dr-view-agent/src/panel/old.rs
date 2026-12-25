@@ -362,6 +362,10 @@ impl AgentPanel {
     pub fn show_history(&mut self, show: bool, cx: &mut Context<Self>) {
         self.show_list = show;
         self.old.opened = None;
+        if show {
+            // At its search box and the latest ones.
+            self.scroll.set_offset(gpui::point(px(0.), px(0.)));
+        }
         self.refresh(cx);
         cx.notify();
     }
@@ -638,11 +642,12 @@ impl AgentPanel {
             .debug_selector(move || selector)
             .role(gpui::Role::Button)
             .aria_label(row.title.clone())
-            .w_full()
             .min_w_0()
             .flex()
             .flex_col()
             .gap(px(2.))
+            // Its words on the line of the panel's; the wash hangs over it.
+            .mx(px(-6.))
             .px(px(6.))
             .py(px(5.))
             .rounded(px(radius::SM))
@@ -723,6 +728,7 @@ impl AgentPanel {
             .when(folds, |el| el.aria_expanded(!collapsed))
             .mt(px(10.))
             .min_h(px(24.))
+            .mx(px(-6.))
             .px(px(6.))
             .rounded(px(radius::SM))
             .flex()
@@ -858,7 +864,10 @@ impl AgentPanel {
                     self.selected.as_ref() == Some(&item.id),
                     !item.active.is_empty(),
                     item.last_created_ms,
-                    item.origin.as_ref().map(|origin| origin.side),
+                    item.origin
+                        .as_ref()
+                        .filter(|origin| origin.side || origin.is_branch())
+                        .map(|origin| origin.side),
                 )
             })
             .collect();
@@ -878,12 +887,12 @@ impl AgentPanel {
                 t(cx, key).to_string()
             });
             let when = (last_ms > 0).then(|| date(Some(last_ms))).flatten();
-            let date_label = [when.map(|d| d.to_string()), begun]
-                .into_iter()
-                .flatten()
-                .collect::<Vec<_>>()
-                .join(" · ");
-            let date_label = (!date_label.is_empty()).then_some(date_label);
+            // Two pieces: in one, the date takes the face of the words.
+            let begun = begun.map(|kind| match when {
+                Some(_) => format!("· {kind}"),
+                None => kind,
+            });
+            let date_label: Vec<String> = when.into_iter().chain(begun).collect();
             let open_id = id.clone();
             let rename_id = id.clone();
             let rename_title = title.clone();
@@ -897,8 +906,8 @@ impl AgentPanel {
                     .id(SharedString::from(selector.clone()))
                     .debug_selector(move || selector)
                     .group(row_group.clone())
-                    .w_full()
                     .min_w_0()
+                    .mx(px(-r.item_gap))
                     .flex()
                     .flex_row()
                     .items_center()
@@ -951,14 +960,15 @@ impl AgentPanel {
                                             .child(display_title),
                                     ),
                             )
-                            .when_some(date_label, |el, d| {
+                            .when(!date_label.is_empty(), |el| {
                                 el.child(
                                     div()
+                                        .flex()
+                                        .gap(px(4.0))
                                         .font_role(Role::Index)
-                                        .tabular_nums()
                                         .type_px(s.caption, s.line_caption)
                                         .text_color(p.ink(4).solid())
-                                        .child(d),
+                                        .children(date_label),
                                 )
                             }),
                     )
