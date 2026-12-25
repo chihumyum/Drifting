@@ -5,7 +5,7 @@ use std::{cell::RefCell, collections::HashMap, rc::Rc, time::Duration};
 
 use dr_ui::{
     anim,
-    components::scroll_y,
+    components::{Layer, Place, float, scroll_y},
     theme::ThemeSettings,
     touch::{self, Page},
 };
@@ -51,6 +51,8 @@ impl RenderOnce for Reads {
 struct Host {
     open: Vec<(&'static str, Kind)>,
     card: bool,
+    /// Over the card, as a page opened from it is.
+    upper: bool,
     refuses: bool,
     log: Log,
     feet: Feet,
@@ -132,6 +134,22 @@ impl Render for Host {
             };
             el.child(touch::sheet("card", card, Rc::new(close), window, cx))
         })
+        .when(self.upper, |el| {
+            let log = self.log.clone();
+            let words = div().id("words").size_full().on_click(move |e, _, _| {
+                log.borrow_mut().push(match e.click_count() {
+                    1 => "one",
+                    2 => "two",
+                    _ => "more",
+                })
+            });
+            let page = Page::new("upper", "upper", "返回", |_, _| {}).render(words, window, cx);
+            el.child(float(
+                Place::Window,
+                Layer::Dialog,
+                div().w(px(W)).h(px(H)).child(page),
+            ))
+        })
     }
 }
 
@@ -152,6 +170,7 @@ fn host<'a>(
     let (view, cx) = cx.add_window_view(move |_, _| Host {
         open: Vec::new(),
         card: false,
+        upper: false,
         refuses: false,
         log: seen,
         feet: Feet::default(),
@@ -495,6 +514,24 @@ fn the_second_tap_on_what_opened_a_card_does_nothing(cx: &mut TestAppContext) {
         ["row", "row"],
         "two on the card are both its"
     );
+}
+
+/// The guard is the card's own: over it, on a page opened from it, two taps
+/// are two (a word is picked with them).
+#[gpui::test]
+fn two_quick_taps_reach_a_page_over_a_card(cx: &mut TestAppContext) {
+    let (view, log, cx) = host(cx, &[], true);
+    view.update(cx, |host, cx| {
+        (host.card, host.upper) = (true, true);
+        cx.notify();
+    });
+    pump(cx);
+    for y in [400.0, H - ROOM.1 - 50.0] {
+        tap_at(cx, 200.0, y);
+        tap_at(cx, 200.0, y);
+        assert_eq!(*log.borrow(), ["one", "two"], "at {y}");
+        log.borrow_mut().clear();
+    }
 }
 
 #[gpui::test]

@@ -844,24 +844,29 @@ impl RenderOnce for Sheet {
 
 /// Laid over a card and its veil, last: a press that goes on from a tap
 /// elsewhere (`click_count` past 1, and the first was not `ours`) goes no
-/// further.
+/// further. What lies over the card (a page opened from it) keeps its own.
 fn begun_elsewhere(ours: Rc<Cell<bool>>) -> impl IntoElement {
     canvas(
         |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
         move |_, hitbox, window, _| {
-            let tapped = ours.clone();
+            let (tapped, here) = (ours.clone(), hitbox.clone());
             window.on_mouse_event(move |e: &MouseDownEvent, phase, window, cx| {
                 if phase != DispatchPhase::Capture {
                     return;
                 }
+                let on_card = here.is_hovered(window);
                 if e.click_count <= 1 {
-                    tapped.set(hitbox.is_hovered(window));
-                } else if !tapped.get() {
+                    tapped.set(on_card);
+                } else if on_card && !tapped.get() {
                     cx.stop_propagation();
                 }
             });
-            window.on_mouse_event(move |e: &MouseUpEvent, phase, _, cx| {
-                if phase == DispatchPhase::Capture && e.click_count > 1 && !ours.get() {
+            window.on_mouse_event(move |e: &MouseUpEvent, phase, window, cx| {
+                if phase == DispatchPhase::Capture
+                    && e.click_count > 1
+                    && !ours.get()
+                    && hitbox.is_hovered(window)
+                {
                     cx.stop_propagation();
                 }
             });

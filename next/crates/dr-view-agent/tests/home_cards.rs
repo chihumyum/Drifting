@@ -1367,11 +1367,11 @@ fn open_on_a_phone<'a>(
     f: &Fixture,
     driver: Arc<dyn Driver>,
 ) -> (Opened, &'a mut VisualTestContext) {
-    cx.update(|cx| {
-        dr_ui::touch::set_phone(true, cx);
-        dr_ui::theme::set_reduce_motion(Some(true), cx);
-    });
+    cx.update(|cx| dr_ui::touch::set_phone(true, cx));
     let (w, cx) = open(cx, f, driver, true, true);
+    // Opening reads the settings anew. A finger here does not wait for what
+    // is still moving: the paper on its way aside would take the tap.
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(Some(true), cx));
     cx.simulate_resize(size(px(PHONE.0), px(PHONE.1)));
     (w, cx)
 }
@@ -1506,6 +1506,14 @@ fn on_a_phone_project_memory_is_a_page_of_its_own(cx: &mut TestAppContext) {
             ws.stand_at(Stand::Side(Side::Right), window, cx);
         })
     });
+    // Until it has read the book, the panel is on no conversation yet.
+    wait(cx, "the panel settled on the book", |cx| {
+        w.agent_idle(cx)
+            && cx.update(|_, cx| {
+                let panels = dr_view_agent::panels(cx);
+                !panels.is_empty() && panels.iter().all(|p| p.read(cx).is_settled())
+            })
+    });
     tap(cx, "agent-context-ring");
     tap(cx, "agent-card-project");
     wait(cx, "the page and its entries", |cx| {
@@ -1602,14 +1610,20 @@ fn on_a_phone_project_memory_is_a_page_of_its_own(cx: &mut TestAppContext) {
             && w.ws.read_with(cx, |ws, _| ws.dialog.is_none())
     });
     let count = bodies(&f).len();
+    let kept = {
+        let list = out(&f.lib, "memory.list", json!({ "book": f.book.as_str() }));
+        let list = list.as_array().or_else(|| list["entries"].as_array());
+        let id = list.unwrap().last().unwrap()["id"].clone();
+        leak(format!("project-memory-{}", id.as_str().unwrap()))
+    };
     tap(cx, "agent-card-project");
-    wait(cx, "the page again", |cx| {
-        cx.debug_bounds("project-memory-add").is_some()
+    wait(cx, "the page and its entries again", |cx| {
+        cx.debug_bounds("project-memory-page")
+            .is_some_and(|p| p.left() == px(0.0))
+            && cx.debug_bounds(kept).is_some()
     });
-    wait(cx, "its entries", |cx| {
-        tap(cx, "project-memory-add");
-        bodies(&f).len() > count
-    });
+    tap(cx, "project-memory-add");
+    wait(cx, "written the next time", |_| bodies(&f).len() > count);
     assert_eq!(bodies(&f).last().map(String::as_str), Some("写到一半"));
     tap(cx, "project-memory-page-back");
     wait(cx, "back again", |cx| {
