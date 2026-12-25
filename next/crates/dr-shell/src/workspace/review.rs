@@ -368,11 +368,20 @@ impl Workspace {
                 .and_then(|g| g.0.get(entry))
                 .map(|b| point(b.left(), b.bottom() + px(8.0)))
         });
+        let name = self.entry_name(entry);
         let entry = entry.to_owned();
         let pos = composer_at(at, window);
         let composer =
             cx.new(|cx| CommentComposer::for_entry(lib, book, entry, pos, locale, window, cx));
+        composer.update(cx, |c, _| c.set_quote(name));
         self.show_composer_with_focus(composer, return_focus, window, cx);
+    }
+
+    /// What a comment on `entry` names over its field on a phone.
+    fn entry_name(&self, entry: &str) -> String {
+        crate::v3::entry_target(entry)
+            .and_then(|target| Some(self.book.title(&target)?.to_owned()))
+            .unwrap_or_default()
     }
 
     /// Opens a comment composer on an entire `module` of `entry`.
@@ -393,12 +402,14 @@ impl Workspace {
         }
         let locale = crate::Strings::get(cx).locale();
         let book = self.book_id.clone();
+        let name = self.entry_name(entry);
         let entry = entry.to_owned();
         let module = module.to_owned();
         let pos = composer_at(at, window);
         let composer = cx.new(|cx| {
             CommentComposer::for_module(lib, book, entry, module, pos, locale, window, cx)
         });
+        composer.update(cx, |c, _| c.set_quote(name));
         self.show_composer_with_focus(composer, return_focus, window, cx);
     }
 
@@ -422,12 +433,14 @@ impl Workspace {
         }
         let locale = crate::Strings::get(cx).locale();
         let book = self.book_id.clone();
+        let name = self.entry_name(entry);
         let entry = entry.to_owned();
         let module = module.to_owned();
         let pos = composer_at(at, window);
         let composer = cx.new(|cx| {
             CommentComposer::for_part(lib, book, entry, module, part, pos, locale, window, cx)
         });
+        composer.update(cx, |c, _| c.set_quote(name));
         self.show_composer_with_focus(composer, return_focus, window, cx);
     }
 
@@ -448,10 +461,16 @@ impl Workspace {
         }
         let locale = crate::Strings::get(cx).locale();
         let book = self.book_id.clone();
+        let name = self
+            .book
+            .material_info(asset)
+            .map(|m| m.title.clone())
+            .unwrap_or_default();
         let asset = asset.to_owned();
         let pos = composer_at(at, window);
         let composer = cx
             .new(|cx| CommentComposer::for_asset(lib, book, asset, None, pos, locale, window, cx));
+        composer.update(cx, |c, _| c.set_quote(name));
         self.show_composer_with_focus(composer, return_focus, window, cx);
     }
 
@@ -494,6 +513,13 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if dr_ui::touch::is_phone(cx) {
+            // The words are in the comment now, and nothing brings the
+            // keyboard back when it is done: the page is only read.
+            prose.update(cx, |e, cx| e.drop_selection(cx));
+            self.show_composer_with_focus(view, None, window, cx);
+            return;
+        }
         let focus = prose.read(cx).focus_handle(cx);
         self.show_composer_with_focus(view, Some(focus), window, cx);
     }
@@ -509,6 +535,9 @@ impl Workspace {
             &view,
             window,
             move |ws, _, e: &ComposerEvent, window, cx| {
+                if let ComposerEvent::Agent(words) = e {
+                    ws.give_agent_words(words.clone(), window, cx);
+                }
                 if *e == ComposerEvent::Done {
                     ws.composer = None;
                     if let Some(focus) = &return_focus {
@@ -527,9 +556,23 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The composer over everything, where the selection ends.
-    pub(super) fn composer_overlay(&self) -> Option<AnyElement> {
+    /// The composer over everything, where the selection ends (on a phone,
+    /// at the window's foot).
+    pub(super) fn composer_overlay(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let c = self.composer.as_ref()?;
+        if dr_ui::touch::is_phone(cx) {
+            let view = c.view.clone();
+            return Some(dr_view_review::composer::sheet(
+                "phone-comment",
+                &view,
+                window,
+                cx,
+            ));
+        }
         Some(
             deferred(
                 anchored()
@@ -558,6 +601,7 @@ fn composer_at(at: Option<Point<Pixels>>, window: &Window) -> Point<Pixels> {
 /// [`crate::pages::add_page_menu`]) and at the top (`lead`) of v3 entry hover
 /// cards in the left sidebar.
 pub fn register_entry_comment_card(cx: &mut App) {
+    super::phone_keys::register(cx);
     use crate::pages::{CardRows, PageMenuItem, PageMenuSection};
     use dr_i18n::keys;
     use dr_ui::sand::Icon;

@@ -214,8 +214,12 @@ fn prepare_from(
 }
 struct ModuleView(Entity<PlotPlanner>);
 impl Render for ModuleView {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().h(px(400.)).w_full().child(self.0.clone())
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // On a phone it is as tall as its rows, and the page moves it.
+        div()
+            .when(!dr_ui::touch::is_phone(cx), |el| el.h(px(400.)))
+            .w_full()
+            .child(self.0.clone())
     }
 }
 pub fn register(cx: &mut App) {

@@ -467,6 +467,8 @@
     "wide": "Breit"
   },
   "phone": {
+    "format": "Format",
+    "hideKeyboard": "Tastatur ausblenden",
     "links": "Links",
     "search": "Suchen"
   },

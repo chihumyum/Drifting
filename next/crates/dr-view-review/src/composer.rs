@@ -8,21 +8,28 @@
 //! image or a PDF page (M19, [`CommentComposer::for_region`]); that comment
 //! marks the rectangle.
 
+use std::rc::Rc;
+
+use dr_editor::assist::phone::card_button;
 use dr_editor::decor::ReviewFocus;
 use dr_editor::{ChapterEditor, CommentEditor, CommentEditorEvent, CommentEditorOptions};
 use dr_i18n::{I18n, Locale, Platform, keys};
 use dr_model::v3::RichText;
 use dr_ui::Theme;
-use dr_ui::components::Button;
+use dr_ui::components::{Button, IconButton};
+use dr_ui::fonts::Role;
 use dr_ui::glass::{self, Ground};
+use dr_ui::sand::Icon;
+use dr_ui::style::DrStyled as _;
 use dr_ui::tokens::{radius, surface};
+use dr_ui::touch;
 use dr_workspace::commands::comment::CommentCreateIn;
 use dr_workspace::dto::{AnchorBytes, CommentBodyIn, CommentPartDto, Region, Target};
 use dr_workspace::{Actor, Workspace};
 use gpui::{
-    AppContext, Bounds, Context, Entity, EntityInputHandler, EventEmitter, InteractiveElement as _,
-    IntoElement, ParentElement, Pixels, Point, Render, SharedString, Styled, Subscription, Window,
-    div, point, px,
+    AnyElement, AppContext, Bounds, Context, Entity, EntityInputHandler, EventEmitter,
+    InteractiveElement as _, IntoElement, ParentElement, Pixels, Point, Render, SharedString,
+    Styled, Subscription, Window, div, point, prelude::FluentBuilder as _, px,
 };
 use gpui_prose::ProseEditor;
 
@@ -32,6 +39,9 @@ pub enum ComposerEvent {
     Done,
     /// Saved as this comment.
     Saved(String),
+    /// On a phone: what it is about and what was written, for the Agent
+    /// instead.
+    Agent(String),
 }
 
 /// What the new comment is on, beyond its target.
@@ -61,6 +71,9 @@ pub struct CommentComposer {
     /// the selected characters. A capture failure never falls back to offsets.
     source_anchor: Option<Result<AnchorBytes, String>>,
     field: Entity<CommentEditor>,
+    /// The words it is about, shown over the field on a phone (where the
+    /// card is not beside them).
+    quote: SharedString,
     at: Point<Pixels>,
     i18n: I18n,
     saving: bool,
@@ -168,9 +181,11 @@ impl CommentComposer {
             _ => window.mouse_position(),
         };
         let book = book.to_owned();
+        let quote = prose.read(cx).selected_text().trim().to_owned();
         Some(cx.new(|cx| {
             let mut composer =
                 CommentComposer::new(ws, book, target, range, below, locale, window, cx);
+            composer.quote = format!("「{quote}」").into();
             if composer.source_anchor.is_some() {
                 composer.source_anchor =
                     Some(source_anchor.ok_or_else(|| "selection cannot be anchored".into()));
@@ -433,6 +448,7 @@ impl CommentComposer {
             saving: false,
             error: None,
             _field: sub,
+            quote: SharedString::default(),
         }
     }
 
@@ -448,6 +464,30 @@ impl CommentComposer {
 
     pub fn set_text(&mut self, text: &str, cx: &mut Context<Self>) {
         self.field.update(cx, |f, cx| f.set_text(text, cx));
+    }
+
+    /// Names what the comment is on (a phone shows it over the field).
+    pub fn set_quote(&mut self, quote: impl Into<SharedString>) {
+        self.quote = quote.into();
+    }
+
+    /// Nothing is written in it yet.
+    pub fn is_blank(&self, cx: &gpui::App) -> bool {
+        self.field.read(cx).text(cx).trim().is_empty()
+    }
+
+    /// 交给 Agent on a phone: what it is about and what was written go to
+    /// the Agent's composer; no comment is made.
+    fn hand_over(&mut self, cx: &mut Context<Self>) {
+        let mut words = String::new();
+        for part in [self.quote.trim(), self.field.read(cx).text(cx).trim()] {
+            if !part.is_empty() {
+                words.push_str(part);
+                words.push('\n');
+            }
+        }
+        cx.emit(ComposerEvent::Agent(words));
+        cx.emit(ComposerEvent::Done);
     }
 
     pub fn editor(&self) -> &Entity<CommentEditor> {
@@ -554,8 +594,7 @@ impl Render for CommentComposer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::of(window, cx);
         let p = theme.palette;
-        let entity = cx.entity();
-        let (cancel, save) = (entity.clone(), entity);
+        let phone = touch::is_phone(cx);
         glass::surface(
             Ground::flat(p.desk),
             div()
@@ -563,52 +602,159 @@ impl Render for CommentComposer {
                 // press on it is the composer's alone. Let through, the stage
                 // or editor under it takes the keyboard back on the same press.
                 .occlude()
-                .w(px(WIDTH))
-                .p(px(12.0))
                 .flex()
                 .flex_col()
                 .gap(px(10.0))
-                .bg(p.desk.solid())
-                .rounded(px(radius::SHEET))
-                .border(px(surface::HAIRLINE))
-                .border_color(p.hairline())
-                .shadow_md()
+                .map(|el| {
+                    if phone {
+                        // The sheet it stands in is its card.
+                        let drop = cx.entity();
+                        return el.w_full().p(px(16.0)).child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .items_start()
+                                .gap(px(8.0))
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .font_role(Role::Structure)
+                                        .type_px(theme.scale.body, theme.scale.line_body)
+                                        .text_color(p.ink(3).solid())
+                                        .line_clamp(3)
+                                        .child(self.quote.clone()),
+                                )
+                                .child(
+                                    IconButton::new("comment-composer-cancel", Icon::Close)
+                                        .label(self.i18n.t(keys::common::CANCEL).to_owned())
+                                        .on_click(move |_, _, cx| {
+                                            drop.update(cx, |_, cx| cx.emit(ComposerEvent::Done))
+                                        }),
+                                ),
+                        );
+                    }
+                    el.w(px(WIDTH))
+                        .p(px(12.0))
+                        .bg(p.desk.solid())
+                        .rounded(px(radius::SHEET))
+                        .border(px(surface::HAIRLINE))
+                        .border_color(p.hairline())
+                        .shadow_md()
+                })
                 .children(self.error.as_ref().map(|_| {
                     div()
                         .text_color(p.danger.solid())
                         .child(self.i18n.t(keys::common::SAVE_FAILED).to_owned())
                 }))
                 .child(self.field.clone())
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .justify_end()
-                        .gap(px(8.0))
-                        .child(
-                            Button::new(
-                                "comment-composer-cancel",
-                                self.i18n.t(keys::common::CANCEL).to_owned(),
-                            )
-                            .text()
-                            .disabled(self.saving)
-                            .on_click(move |_, _, cx| {
-                                cancel.update(cx, |_, cx| cx.emit(ComposerEvent::Done))
-                            }),
-                        )
-                        .child(
-                            Button::new(
-                                "comment-composer-save",
-                                self.i18n.t(keys::common::SAVE).to_owned(),
-                            )
-                            .primary()
-                            .busy(self.saving)
-                            .disabled(self.saving)
-                            .on_click(move |_, _, cx| save.update(cx, |c, cx| c.save(cx))),
-                        ),
-                ),
+                .map(|el| {
+                    if phone {
+                        el.child(self.phone_buttons(&theme, cx))
+                    } else {
+                        el.child(self.buttons(cx))
+                    }
+                }),
         )
     }
+}
+
+impl CommentComposer {
+    fn buttons(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let entity = cx.entity();
+        let (cancel, save) = (entity.clone(), entity);
+        div()
+            .flex()
+            .flex_row()
+            .justify_end()
+            .gap(px(8.0))
+            .child(
+                Button::new(
+                    "comment-composer-cancel",
+                    self.i18n.t(keys::common::CANCEL).to_owned(),
+                )
+                .text()
+                .disabled(self.saving)
+                .on_click(move |_, _, cx| cancel.update(cx, |_, cx| cx.emit(ComposerEvent::Done))),
+            )
+            .child(
+                Button::new(
+                    "comment-composer-save",
+                    self.i18n.t(keys::common::SAVE).to_owned(),
+                )
+                .primary()
+                .busy(self.saving)
+                .disabled(self.saving)
+                .on_click(move |_, _, cx| save.update(cx, |c, cx| c.save(cx))),
+            )
+    }
+
+    /// 批注 and 交给 Agent, along the card's foot.
+    fn phone_buttons(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let entity = cx.entity();
+        let (save, agent) = (entity.clone(), entity);
+        div()
+            .mx(px(-8.0))
+            .mb(px(-10.0))
+            .pt(px(4.0))
+            .border_t(px(surface::HAIRLINE))
+            .border_color(theme.palette.local_hairline())
+            .flex()
+            .flex_row()
+            .child(card_button(
+                "comment-composer-save",
+                Icon::Comment,
+                self.i18n
+                    .t(keys::v3_review::COMMENT_BUTTON)
+                    .to_owned()
+                    .into(),
+                theme,
+                move |_, cx| {
+                    save.update(cx, |c, cx| {
+                        // Nothing written makes no comment, as at a desk.
+                        if !c.saving {
+                            c.save(cx)
+                        }
+                    })
+                },
+            ))
+            .child(card_button(
+                "comment-composer-agent",
+                Icon::Shikigami,
+                self.i18n
+                    .t(keys::v3_review::HAND_TO_AGENT)
+                    .to_owned()
+                    .into(),
+                theme,
+                move |_, cx| agent.update(cx, |c, cx| c.hand_over(cx)),
+            ))
+    }
+}
+
+/// The composer as a phone's card at the window's foot. A press off it puts
+/// it away while nothing is written; what is written stays, and × lets it
+/// go.
+pub fn sheet(
+    id: &'static str,
+    view: &Entity<CommentComposer>,
+    window: &mut Window,
+    cx: &mut gpui::App,
+) -> AnyElement {
+    let close = view.clone();
+    touch::sheet(
+        id,
+        view.clone(),
+        Rc::new(move |window, cx| {
+            if close.read(cx).is_blank(cx) {
+                close.update(cx, |_, cx| cx.emit(ComposerEvent::Done));
+            } else {
+                window.blur(cx);
+                window.dismiss_virtual_keyboard();
+            }
+        }),
+        window,
+        cx,
+    )
 }
 
 #[cfg(test)]

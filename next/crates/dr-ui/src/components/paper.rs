@@ -59,6 +59,13 @@ pub const STACK_GAP: f32 = 18.0;
 /// even in the dark palette.
 pub const SHEET_REACH: f32 = 32.0;
 
+/// A phone's page is one paper from edge to edge (the phone prototype's
+/// `.doc`): the text and the slips on it stand this far in from the
+/// window's sides, and there is no sheet of its own under the text.
+pub const PHONE_INSET: f32 = 26.0;
+/// A slip's side padding there, and from a module's name down to it.
+pub const PHONE_SLIP_PAD_X: f32 = 16.0;
+
 /// The raised page's elevation (`--page-elevation`): a one-pixel edge and
 /// a soft fall under it.
 pub fn sheet_shadow(p: &Palette) -> Vec<BoxShadow> {
@@ -82,9 +89,16 @@ pub fn sheet_shadow(p: &Palette) -> Vec<BoxShadow> {
 }
 
 /// The raised white page `child` is written on, the whole column wide:
-/// glass inside it rims against the page.
+/// glass inside it rims against the page. On a phone the page itself is
+/// that paper, and this adds nothing to it.
 pub fn sheet(id: impl Into<ElementId>, theme: &Theme, child: impl IntoElement) -> GroundScope {
     let p = theme.palette;
+    if theme.touch() {
+        return glass::surface(
+            Ground::flat(p.page),
+            div().id(id.into()).w_full().min_w_0().child(child),
+        );
+    }
     glass::surface(
         Ground::flat(p.page),
         div()
@@ -109,7 +123,11 @@ pub fn slip(id: impl Into<ElementId>, theme: &Theme, child: impl IntoElement) ->
     glass::surface(
         Ground::flat(p.paper),
         slip_box(id, p)
-            .px(px(SLIP_PAD_X))
+            .px(px(if theme.touch() {
+                PHONE_SLIP_PAD_X
+            } else {
+                SLIP_PAD_X
+            }))
             .py(px(SLIP_PAD_Y))
             .child(child),
     )
@@ -199,6 +217,16 @@ pub fn narrow<E: Styled>(el: E) -> E {
     el.w(relative(SLIP_SHARE)).mx_auto()
 }
 
+/// `el` as wide as what is not the sheet is on `theme`'s page: [`narrow`],
+/// or on a phone over the text ([`PHONE_INSET`]).
+pub fn aside<E: Styled>(el: E, theme: &Theme) -> E {
+    if theme.touch() {
+        el.w_full().px(px(PHONE_INSET))
+    } else {
+        narrow(el)
+    }
+}
+
 /// A module's name on the desk above its paper: the structure face, ink 3.
 pub fn label(name: impl Into<SharedString>, theme: &Theme) -> Div {
     let (p, s) = (theme.palette, theme.scale);
@@ -206,6 +234,6 @@ pub fn label(name: impl Into<SharedString>, theme: &Theme) -> Div {
         .font_role(Role::Structure)
         .type_px(s.secondary, s.secondary + 5.0)
         .text_color(p.ink(3).solid())
-        .px(px(2.0))
+        .when(!theme.touch(), |el| el.px(px(2.0)))
         .child(name.into())
 }

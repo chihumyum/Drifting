@@ -45,6 +45,7 @@ use dr_ui::sand::{self, Icon, KindMark, SandFrame, SandMask};
 use dr_ui::style::DrStyled;
 use dr_ui::tokens::color::Rgb;
 use dr_ui::tokens::{Story, TypeScale, glass as g, radius, surface};
+use dr_ui::touch;
 use dr_view_review::v3::Target as ReviewTarget;
 use dr_view_review::{CommentComposer, ComposerEvent, ReviewView};
 use dr_workspace::commands::asset::{AssetRename, AssetRenameIn};
@@ -54,11 +55,11 @@ use dr_workspace::dto::Target;
 use dr_workspace::{Actor, Workspace as Library, WsEvent};
 use gpui::{
     AnyElement, App, AppContext, Bounds, BoxShadow, ClickEvent, Context, CursorStyle,
-    DispatchPhase, ElementId, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement,
-    KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement,
-    PinchEvent, Pixels, Point, Render, ScrollEvent, SharedString, StatefulInteractiveElement,
-    Styled, Subscription, Task, WeakEntity, Window, anchored, canvas, deferred, div, img, point,
-    prelude::FluentBuilder, px,
+    DispatchPhase, ElementId, Entity, FocusHandle, Focusable, HitboxBehavior, InteractiveElement,
+    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    ParentElement, PinchEvent, Pixels, Point, Render, ScrollEvent, SharedString,
+    StatefulInteractiveElement, Styled, Subscription, Task, TouchDragEvent, TouchPhase, WeakEntity,
+    Window, anchored, canvas, deferred, div, img, point, prelude::FluentBuilder, px,
 };
 
 use crate::library_data::{self, ResolvedUsage, UsageChange};
@@ -1099,6 +1100,48 @@ impl MediaPage {
         }
     }
 
+    /// A finger on the stage while drawing: it drags the rectangle out.
+    /// Whether it was taken.
+    fn finger_draws(
+        &mut self,
+        e: &TouchDragEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let drawn = matches!(self.gesture, Some(Gesture::Draw { .. }));
+        match e.phase {
+            TouchPhase::Started => {
+                let from = self
+                    .drawing
+                    .then(|| self.frame().zip(self.local(e.start_position)))
+                    .flatten()
+                    .filter(|(frame, local)| frame.contains(*local))
+                    .map(|(frame, local)| viewport::to_unit(local, frame));
+                let Some(from) = from else {
+                    return false;
+                };
+                self.gesture = Some(Gesture::Draw { from, to: from });
+                cx.notify();
+                true
+            }
+            TouchPhase::Moved if drawn => {
+                self.gesture_move(e.position, cx);
+                true
+            }
+            TouchPhase::Ended if drawn => {
+                self.gesture_end(e.position, window, cx);
+                touch::stop_coasting(window, cx);
+                true
+            }
+            TouchPhase::Cancelled if drawn => {
+                self.gesture = None;
+                cx.notify();
+                true
+            }
+            _ => false,
+        }
+    }
+
     fn gesture_move(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
         match self.gesture {
             Some(Gesture::Pan { from, pan }) => {
@@ -1244,6 +1287,9 @@ impl MediaPage {
                 cx,
             ),
         });
+        if let Some(name) = self.info().map(|m| m.title.clone()) {
+            view.update(cx, |c, _| c.set_quote(name));
+        }
         let sub = cx.subscribe_in(&view, window, |page, _, e: &ComposerEvent, window, cx| {
             match e {
                 ComposerEvent::Saved(id) => {
@@ -1255,6 +1301,12 @@ impl MediaPage {
                     page.composer = None;
                     page.pending = None;
                     window.focus(&page.focus, cx);
+                }
+                ComposerEvent::Agent(words) => {
+                    let words = words.clone();
+                    if let Some(shell) = window.root::<dr_shell::Workspace>().flatten() {
+                        shell.update(cx, |ws, cx| ws.give_agent_words(words, window, cx));
+                    }
                 }
             }
             cx.notify();
@@ -1634,6 +1686,7 @@ impl MediaPage {
             .flex_col()
             .items_end()
             .gap(px(6.0))
+            .when(theme.touch(), |el| el.occlude())
             .child(glass::surface(Ground::flat(p.page), pill))
             .when(drawing, |d| {
                 d.child(
@@ -1749,8 +1802,10 @@ impl MediaPage {
         let (moves, ups) = (this.clone(), this.clone());
         // The stage is measured as it is laid out; its size fits the
         // picture on the next frame.
+        let phone = theme.touch();
+        let finger = this.clone();
         let probe = canvas(
-            move |bounds, _, cx| {
+            move |bounds, window, cx| {
                 measure.update(cx, |page, cx| {
                     let resized = page.stage.is_some_and(|old| old.size != bounds.size);
                     if page.stage != Some(bounds) {
@@ -1768,8 +1823,21 @@ impl MediaPage {
                         cx.notify();
                     }
                 });
+                phone.then(|| window.insert_hitbox(bounds, HitboxBehavior::Normal))
             },
-            move |_, _, window, _| {
+            move |_, hitbox, window, _| {
+                // A finger draws the rectangle before it can move the page.
+                if let Some(hitbox) = hitbox {
+                    window.on_mouse_event(move |e: &TouchDragEvent, phase, window, cx| {
+                        if phase == DispatchPhase::Bubble
+                            && (e.phase != TouchPhase::Started || hitbox.is_hovered(window))
+                            && finger.update(cx, |page, cx| page.finger_draws(e, window, cx))
+                        {
+                            window.prevent_default();
+                            cx.stop_propagation();
+                        }
+                    });
+                }
                 // Install before mouse-down: a full drag can arrive in one
                 // frame. Inactive gestures are no-ops; active ones continue
                 // outside the stage.
@@ -1804,7 +1872,13 @@ impl MediaPage {
             .relative()
             .flex_1()
             .min_w_0()
-            .h_full()
+            .map(|el| {
+                if phone {
+                    el.w_full().min_h_0()
+                } else {
+                    el.h_full()
+                }
+            })
             .overflow_hidden()
             .cursor(cursor)
             .on_mouse_down(MouseButton::Left, cx.listener(Self::stage_down))
@@ -1820,7 +1894,12 @@ impl MediaPage {
             }))
             .on_scroll(cx.listener(Self::wheel))
             .on_pinch(cx.listener(Self::pinch))
-            .child(probe);
+            .child(probe)
+            // Moving a picture larger than the stage is not a push on the
+            // paper.
+            .when(phone && self.viewport.zoomed(), |el| {
+                el.child(touch::pans_sideways())
+            });
 
         if let Some(frame) = self.frame() {
             let lightbox = self.lightbox;
@@ -2006,10 +2085,20 @@ impl MediaPage {
             .flex_col()
             .gap(px(8.0));
         let column = div()
-            .w(px(COLUMN_WIDTH))
+            .debug_selector(|| "material-comments".into())
             .flex_none()
-            .h_full()
-            .border_l(px(surface::HAIRLINE))
+            .map(|el| {
+                if theme.touch() {
+                    // Under the picture.
+                    el.w_full()
+                        .h(gpui::relative(0.42))
+                        .border_t(px(surface::HAIRLINE))
+                } else {
+                    el.w(px(COLUMN_WIDTH))
+                        .h_full()
+                        .border_l(px(surface::HAIRLINE))
+                }
+            })
             .border_color(p.local_hairline());
         let review = self.review.clone().filter(|_| !self.comments.is_empty());
         let Some(review) = review else {
@@ -2376,14 +2465,19 @@ impl Render for MediaPage {
         self.consume_frame_intent(cx);
         self.keep_rendered(window, cx);
         self.ensure_review(cx);
-        let column = !self.comments.is_empty() || self.drawing;
+        let phone = touch::is_phone(cx);
+        let column = !self.comments.is_empty() || (self.drawing && !phone);
         let composer = self.composer.as_ref().map(|(view, at, _)| {
+            if phone {
+                return dr_view_review::composer::sheet("material-comment", view, window, cx);
+            }
             deferred(
                 anchored()
                     .position(*at)
                     .snap_to_window_with_margin(px(12.0))
                     .child(view.clone()),
             )
+            .into_any_element()
         });
         div()
             .id(ElementId::Name(format!("material-page-{}", self.id).into()))
@@ -2398,7 +2492,13 @@ impl Render for MediaPage {
                     .flex_1()
                     .min_h_0()
                     .flex()
-                    .flex_row()
+                    .map(|el| {
+                        if phone {
+                            el.flex_col().pb(px(touch::foot(cx)))
+                        } else {
+                            el.flex_row()
+                        }
+                    })
                     .child(self.stage(window, cx))
                     .when(column, |d| d.child(self.column(window, cx))),
             )

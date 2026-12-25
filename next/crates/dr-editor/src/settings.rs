@@ -188,6 +188,8 @@ pub struct EditorSettings {
     pub line_height: f32,
     /// Space after a paragraph, em.
     pub paragraph_spacing: f32,
+    /// H1, H2 and H3's sizes, multiples of the body's.
+    pub heading_scale: [f32; 3],
     /// Paper width, px.
     pub page_width: f32,
     /// First-line indent of body paragraphs, in characters (0, 1, 2).
@@ -226,6 +228,7 @@ impl Default for EditorSettings {
             font_size: 17.0,
             line_height: 1.5,
             paragraph_spacing: 1.0,
+            heading_scale: HEADING_SCALE,
             page_width: 720.0,
             paragraph_indent: 0,
             typewriter: false,
@@ -294,6 +297,7 @@ impl EditorSettings {
             font_size: num(FONT_SIZE, 12.0, 28.0, d.font_size),
             line_height: num(LINE_HEIGHT, 1.0, 2.0, d.line_height),
             paragraph_spacing: num(PARAGRAPH_SPACING, 0.0, 2.5, d.paragraph_spacing),
+            heading_scale: d.heading_scale,
             page_width: num(PAGE_WIDTH, 480.0, PAGE_WIDTH_MAX, d.page_width),
             paragraph_indent: match get(PARAGRAPH_INDENT).as_ref().and_then(Value::as_str) {
                 Some("one") => 1,
@@ -360,7 +364,7 @@ impl EditorSettings {
         }
         style.body_size = px(self.font_size);
         style.body_line_height = self.line_height;
-        style.heading_sizes = HEADING_SCALE.map(|s| px((self.font_size * s).round()));
+        style.heading_sizes = self.heading_scale.map(|s| px((self.font_size * s).round()));
         style.paragraph_spacing = self.paragraph_spacing;
         style.max_width = px(self.page_width);
         style.first_line_indent = f32::from(self.paragraph_indent);

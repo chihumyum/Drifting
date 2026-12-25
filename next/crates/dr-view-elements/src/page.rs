@@ -23,6 +23,8 @@ use gpui::{
 /// editor's size and line height).
 #[derive(Clone, Copy, Debug)]
 pub struct Look {
+    /// The text's margins on the paper, px.
+    pub gutter: f32,
     /// The text's widest, px.
     pub width: f32,
 }
@@ -30,6 +32,12 @@ pub struct Look {
 pub fn look(cx: &App) -> Look {
     let settings = editor_settings(cx);
     Look {
+        // On a phone the module's slip already stands over the text.
+        gutter: if dr_ui::touch::is_phone(cx) {
+            0.0
+        } else {
+            PAGE_GUTTER
+        },
         width: settings.page_width,
     }
 }
@@ -43,7 +51,7 @@ pub fn look(cx: &App) -> Look {
 pub fn column(look: Look, least: f32, content: impl IntoElement) -> Div {
     let gutter = || {
         div()
-            .flex_basis(px(PAGE_GUTTER))
+            .flex_basis(px(look.gutter))
             .flex_grow(0.0)
             .flex_shrink(crate::fields::GIVES_WAY_FIRST)
             .min_w_0()
@@ -83,7 +91,7 @@ pub fn danger_word(
         .id(id.clone())
         .debug_selector(move || id.to_string())
         .flex_none()
-        .h(px(24.0))
+        .h(px(if theme.touch() { 40.0 } else { 24.0 }))
         .px(px(4.0))
         .flex()
         .items_center()
@@ -115,8 +123,8 @@ pub fn text_action(
         .id(id)
         .group(id)
         .flex_none()
-        .h(px(24.0))
-        .px(px(4.0))
+        .h(px(if theme.touch() { 40.0 } else { 24.0 }))
+        .px(px(if theme.touch() { 0.0 } else { 4.0 }))
         .flex()
         .flex_row()
         .items_center()
@@ -130,7 +138,11 @@ pub fn text_action(
         .text_color(p.ink(3).solid())
         .group_hover(id, move |st| st.text_color(p.ink(1).solid()))
         .on_click(on_click)
-        .child(sand::icon(Icon::Plus, 10.0, p.ink(3).solid()))
+        .child(sand::icon(
+            Icon::Plus,
+            if theme.touch() { 14.0 } else { 10.0 },
+            p.ink(3).solid(),
+        ))
         .child(label)
         .into_any_element()
 }

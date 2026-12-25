@@ -316,9 +316,9 @@ impl Workspace {
 
     /// The keyboard is up over a page's text.
     pub(super) fn phone_writing(&self, window: &Window, cx: &App) -> bool {
-        let _ = cx;
         self.phone.room.keyboard > 0.0
             || (!cfg!(target_os = "ios") && self.text_focused(window, cx))
+            || self.phone_selecting(cx)
     }
 
     /// A pan anywhere in the window, before whatever lies under it hears of
@@ -546,7 +546,11 @@ pub(super) fn desk(
     let gone = x.abs() >= w || (foot_view.is_some() && foot_top <= 0.0);
     let paper = (!gone).then(|| paper(ws, x, w, paper_h, stand, window, cx));
 
-    let row = (!bare).then(|| foot::row(ws, stand, room, window, cx));
+    let row = if bare {
+        super::phone_keys::row(ws, (room.foot, room.keyboard), window, cx)
+    } else {
+        Some(foot::row(ws, stand, room, window, cx))
+    };
     let entity = cx.entity();
     div()
         .absolute()

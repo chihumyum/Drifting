@@ -4,7 +4,7 @@
 //! actions, the mouse (word and paragraph drags), find and replace, the
 //! text exposed to screen readers, the system input-method hooks,
 //! selections across chapters, list items (Enter, Tab, ticks), and the caret
-//! around embeds (`objects.rs`).
+//! around embeds (`objects.rs`), and a finger on the text (`touch.rs`).
 
 pub mod a11y;
 pub mod actions;
@@ -19,6 +19,7 @@ mod objects;
 pub mod selection;
 mod span;
 pub mod system_ime;
+pub mod touch;
 
 pub use actions::{KEY_CONTEXT, KeyScheme, bind_keys, bind_keys_for, key_bindings};
 pub use composition::{Composition, Marked16, Marking, Overlay, Virtual16};
@@ -40,6 +41,8 @@ pub(crate) struct InputState {
     pub edit_groups: u64,
     /// Whether typed Markdown list markers make list items (`lists.rs`).
     pub list_shortcuts: bool,
+    /// A finger's selection and its handles (`touch.rs`).
+    pub touch: touch::TouchState,
 }
 
 impl crate::ProseEditor {

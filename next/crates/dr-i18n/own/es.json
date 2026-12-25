@@ -472,6 +472,8 @@
     "wide": "Ancho"
   },
   "phone": {
+    "format": "Formato",
+    "hideKeyboard": "Ocultar teclado",
     "links": "Enlaces",
     "search": "Buscar"
   },

@@ -502,7 +502,7 @@ impl Render for Patches {
                 let label = t(cx, dr_i18n::keys::v3_review::WRITE_COMMENT);
                 div()
                     .id(SharedString::from(format!("patch-comment-{id}")))
-                    .size(px(20.0))
+                    .size(px(if theme.touch() { 36.0 } else { 20.0 }))
                     .flex_none()
                     .flex()
                     .items_center()
@@ -512,7 +512,7 @@ impl Render for Patches {
                     .role(gpui::Role::Button)
                     .aria_label(label)
                     .map(|el| {
-                        if row_focused {
+                        if row_focused || theme.touch() {
                             el
                         } else {
                             el.invisible()
@@ -543,7 +543,7 @@ impl Render for Patches {
                     })
                     .child(dr_ui::sand::icon(
                         dr_ui::sand::Icon::CommentPlus,
-                        12.0,
+                        if theme.touch() { 17.0 } else { 12.0 },
                         theme.palette.ink(4).solid(),
                     ))
             });

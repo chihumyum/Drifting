@@ -1058,6 +1058,8 @@
     "signIn": "Volver a iniciar sesión"
   },
   "phone": {
+    "format": "Formato",
+    "hideKeyboard": "Ocultar teclado",
     "links": "Enlaces",
     "search": "Buscar"
   },

@@ -3759,6 +3759,7 @@ pub mod v3 {
                             }),
                         )
                 });
+                let phone = dr_ui::touch::is_phone(cx);
                 root = root.child(
                     scroll_x(SharedString::from(sort_sel.clone()))
                         .debug_selector(move || sort_sel.clone())
@@ -3784,7 +3785,10 @@ pub mod v3 {
                                 });
                             }),
                         )
-                        .children(filter),
+                        .children(filter)
+                        .when(phone, |el| {
+                            el.relative().child(dr_ui::touch::pans_sideways())
+                        }),
                 );
             }
             let body = if self.display == Display::Board {

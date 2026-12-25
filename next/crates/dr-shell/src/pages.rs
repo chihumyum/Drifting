@@ -440,6 +440,8 @@ pub struct LibraryPaneGeometry {
 
 /// Hands images to the 「Agent」 tab's body (the [`set_companion`] panel).
 type TakeImages = Rc<dyn Fn(&AnyView, AgentImages, &mut App)>;
+/// Hands words to the 「Agent」 tab's body.
+type TakeWords = Rc<dyn Fn(&AnyView, String, &mut App)>;
 /// Notifies a right-sidebar panel body of its current Fill width (`None` when narrow).
 type SetFillWidth = Rc<dyn Fn(&AnyView, Option<f32>, &mut App)>;
 type SetLibraryPaneGeometry = Rc<dyn Fn(&AnyView, LibraryPaneGeometry, &mut App)>;
@@ -480,6 +482,7 @@ struct Pages {
     panels: Vec<MakePanels>,
     titles: Vec<PageTitle>,
     agent_images: Option<TakeImages>,
+    agent_words: Option<TakeWords>,
     bare_corners: Vec<BareCorner>,
 }
 
@@ -953,6 +956,17 @@ pub(crate) fn notify_companion_fill_width(body: &AnyView, width: Option<f32>, cx
 /// as if they were dropped or pasted there (M31, CM4a).
 pub fn set_agent_images(cx: &mut App, take: impl Fn(&AnyView, AgentImages, &mut App) + 'static) {
     cx.default_global::<Pages>().agent_images = Some(Rc::new(take));
+}
+
+/// Registers what takes words handed to the Agent (a phone's selection,
+/// [`crate::Workspace::give_agent_words`]): put in that panel's composer,
+/// not sent.
+pub fn set_agent_words(cx: &mut App, take: impl Fn(&AnyView, String, &mut App) + 'static) {
+    cx.default_global::<Pages>().agent_words = Some(Rc::new(take));
+}
+
+pub(crate) fn agent_words(cx: &App) -> Option<TakeWords> {
+    cx.try_global::<Pages>()?.agent_words.clone()
 }
 
 pub(crate) fn agent_images(cx: &App) -> Option<TakeImages> {
