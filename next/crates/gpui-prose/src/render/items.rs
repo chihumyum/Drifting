@@ -342,6 +342,7 @@ impl ProseEditor {
             cursor: if show_cursor { display.cursor } else { None },
             cursor_out: self.cursor_rect.clone(),
             autoscroll: self.autoscroll && show_cursor,
+            covered: self.input.touch.covered,
             comp: display.comp,
             selection_color: self.style.selection,
             text_color: self.style.text,

@@ -40,7 +40,7 @@ use crate::{
     tokens::radius,
 };
 
-use gpui_ime::{Change, LineComposer};
+use gpui_ime::{Change, LineComposer, Told};
 
 use super::ime::{self, EditHistory, EditKind, EditSnapshot, Graphemes};
 
@@ -98,7 +98,7 @@ pub fn bindings() -> Vec<KeyBinding> {
 fn own_bindings() -> Vec<KeyBinding> {
     let c = Some(KEY_CONTEXT);
     // The platform's command key: ⌘ on macOS, Ctrl elsewhere.
-    let mac = cfg!(target_os = "macos");
+    let mac = cfg!(target_vendor = "apple");
     let k = |mac_key: &'static str, other: &'static str| if mac { mac_key } else { other };
     let mut keys = vec![
         KeyBinding::new("backspace", Backspace, c),
@@ -178,6 +178,8 @@ impl std::fmt::Debug for FieldEvent {
 pub struct TextField {
     focus: FocusHandle,
     composer: LineComposer,
+    /// What the system's keyboard knows of the text (iOS, [`gpui_ime::told`]).
+    told: Told<LineComposer>,
     history: EditHistory,
     placeholder: SharedString,
     icon: Option<Icon>,
@@ -245,6 +247,7 @@ impl TextField {
             last_layout: None,
             last_bounds: None,
             pressed_out: None,
+            told: Told::default(),
             scroll_x: 0.0,
             selecting: false,
             caret_on: true,
@@ -376,17 +379,6 @@ impl TextField {
         self.composer.set_text(text);
         self.history.clear();
         self.scroll_x = 0.0;
-        cx.notify();
-    }
-
-    /// Puts the caret at `offset` of the committed text; a field too narrow
-    /// for its text shows the part the caret is in.
-    pub fn move_caret(&mut self, offset: usize, cx: &mut Context<Self>) {
-        if self.composer.is_composing() {
-            return;
-        }
-        self.composer
-            .move_to(offset.min(self.composer.text().len()));
         cx.notify();
     }
 
@@ -877,7 +869,9 @@ impl EntityInputHandler for TextField {
             return;
         }
         let before = self.snapshot();
+        let typed_over = ime::typed_over(&self.composer);
         let change = self.composer.unmark();
+        ime::typed(&mut self.told, typed_over, &self.composer);
         if change == Change::Committed {
             self.record_commit(before, EditKind::Insert, true);
         }
@@ -904,11 +898,16 @@ impl EntityInputHandler for TextField {
             }
             return;
         }
+        if ime::return_as_a_key(range16.as_ref(), text, &self.composer, window, cx) {
+            return;
+        }
         let before = self.snapshot();
         let was_composing = self.composer.is_composing();
         let had_sel = !self.composer.selection().is_empty();
         let text = text.replace(['\r', '\n'], " ");
+        let typed_over = ime::typed_over(&self.composer);
         let change = self.composer.replace(range16, &text);
+        ime::typed(&mut self.told, typed_over, &self.composer);
         if change == Change::Committed {
             let kind = if text.is_empty() {
                 EditKind::Delete
@@ -934,7 +933,9 @@ impl EntityInputHandler for TextField {
             return;
         }
         let before = self.snapshot();
+        let typed_over = ime::typed_over(&self.composer);
         let change = self.composer.replace_and_mark(range16, text, selected16);
+        ime::typed(&mut self.told, typed_over, &self.composer);
         if change == Change::Committed {
             self.record_commit(before, EditKind::Other, true);
         }
@@ -986,7 +987,9 @@ impl EntityInputHandler for TextField {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let typed_over = ime::typed_over(&self.composer);
         self.composer.set_selected_utf16(range16);
+        ime::typed(&mut self.told, typed_over, &self.composer);
         self.moved(window, cx);
     }
 }
@@ -1224,6 +1227,11 @@ impl gpui::Element for LineElement {
         if cursor_x - scroll < 0.0 {
             scroll = cursor_x;
         }
+        // A phone's lines are short: one nobody writes in is read from its
+        // beginning, wherever its caret was left.
+        if !self.focused && crate::touch::is_phone(cx) {
+            scroll = 0.0;
+        }
         scroll = scroll.max(0.0);
         let shift = px(scroll);
         let selection = composer.selection();
@@ -1283,6 +1291,9 @@ impl gpui::Element for LineElement {
             ElementInputHandler::new(bounds, self.field.clone()),
             cx,
         );
+        self.field.update(cx, |field, _| {
+            ime::tell_the_keyboard(&mut field.told, &field.composer, &focus, window);
+        });
         if let Some(selection) = prepaint.selection.take() {
             window.paint_quad(selection);
         }

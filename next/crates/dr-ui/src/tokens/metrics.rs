@@ -498,7 +498,7 @@ impl ColumnSpace {
         row_less: 0.0,
         cell_pad: 10.0,
         cell_gap: 10.0,
-        tile_pad_y: 9.0,
+        tile_pad_y: 10.0,
         tile_pad_x: 12.0,
         tile_gap: 8.0,
         line_pad_y: 4.0,
@@ -676,6 +676,7 @@ mod tests {
         let s = TypeScale::STANDARD.touch();
         assert_eq!((s.body, s.secondary, s.caption), (16.0, 15.0, 13.0));
         assert_eq!((s.row_height, s.menu_row), (44.0, 44.0));
+        assert_eq!(Density::Touch.column().tile(&s), s.row_height);
         assert_eq!(Density::Touch.controls().round, 40.0);
         assert_eq!(Density::Standard.controls().round, glass::ROUND);
         // Never one of the setting's choices, nor written into it.

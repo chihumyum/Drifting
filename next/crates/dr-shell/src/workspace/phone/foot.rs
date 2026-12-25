@@ -60,14 +60,11 @@ pub(super) fn row(
 ) -> AnyElement {
     let p = Theme::of(window, cx).palette;
     let height = room.foot_height();
-    // Over a page of prose the row stands on the white paper it covers;
-    // anywhere else on the desk.
-    let on_prose = stand == Stand::Paper
-        && ws
-            .nav
-            .current()
-            .is_some_and(|t| t.is_book() || crate::book::doc_of(t).is_some());
-    let ground = if on_prose { p.page } else { p.desk };
+    // Over the paper the row stands on it; anywhere else on the desk.
+    let ground = match stand {
+        Stand::Paper => super::paper_ground(ws, &p),
+        _ => p.desk,
+    };
     let papers = papers(ws, window, cx);
     let timeline = ws.has_bottom_view(cx).then(|| {
         let shown = matches!(stand, Stand::Foot | Stand::FootFull);

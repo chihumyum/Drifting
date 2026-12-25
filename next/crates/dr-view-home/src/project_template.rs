@@ -239,8 +239,10 @@ impl InlineState {
         let agent_name = cx.new(|cx| TextField::new("v3-home-agent-name", window, cx));
         let agent_description =
             cx.new(|cx| TextField::new("v3-home-agent-description", window, cx));
+        // On a phone it is a page of its own (`phone_pages.rs`).
+        let rows = if dr_ui::touch::is_phone(cx) { 6.0 } else { 3.0 };
         let agent_instructions =
-            cx.new(|cx| TextArea::new("v3-home-agent-instructions", window, cx).framed(3.0));
+            cx.new(|cx| TextArea::new("v3-home-agent-instructions", window, cx).framed(rows));
 
         let subs = vec![
             cx.subscribe_in(&title, window, Home::on_title_event),
@@ -586,7 +588,7 @@ impl Home {
     /// Esc: the field (`part` of 写给 Agent) shows what is stored again.
     /// A write already on its way, or one refused, stays for retry: Esc
     /// cannot take it back.
-    fn revert(&mut self, field: Field, part: usize, cx: &mut Context<Self>) -> bool {
+    pub(crate) fn revert(&mut self, field: Field, part: usize, cx: &mut Context<Self>) -> bool {
         let save = self.inline.saves[field.index()];
         if save.writing || save.failed {
             return false;
@@ -1244,7 +1246,7 @@ impl Drafts for Home {
     }
 }
 
-fn format_source_parts(
+pub(crate) fn format_source_parts(
     book: &Book,
     cx: &gpui::App,
 ) -> Option<(SharedString, Option<String>, String)> {

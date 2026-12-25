@@ -450,7 +450,21 @@ impl Render for EntryHead {
             };
             overlay::float(place, Layer::Popover, picker)
         });
-        let size = theme.scale.heading;
+        let phone = theme.touch();
+        let (size, line) = if phone {
+            dr_shell::workspace::editors::phone_title(&theme)
+        } else {
+            (theme.scale.heading, theme.scale.heading + 12.0)
+        };
+        // The mark's slot, the gap to the title, and so where the template's
+        // name stands under it (a phone's: the prototype's 18, 10 and 28).
+        let (slot, gap, under) = if phone {
+            (18.0, 10.0, 28.0)
+        } else {
+            (21.0, 8.0, 29.0)
+        };
+        // A finger's room round the mark, which takes none of the row's.
+        let reach = if phone { 10.0 } else { 0.0 };
         // Comments on the title (T6): a sand underline under it, and where it
         // is, for the composer opened from a menu or a hover card.
         let title_ul = dr_shell::comment_underline(
@@ -482,14 +496,17 @@ impl Render for EntryHead {
                     .flex()
                     .flex_row()
                     .items_start()
-                    .gap(px(8.0))
+                    .gap(px(gap))
                     .child(
                         div()
                             .id("v3-entry-mark")
                             .role(gpui::Role::Button)
                             .aria_label(t(cx, keys::v3_shell::MARK))
                             .flex_none()
-                            .mt(px((size + 12.0 - 21.0).max(0.0) / 2.0))
+                            .mt(px((line - slot).max(0.0) / 2.0 - reach))
+                            .when(phone, |el| {
+                                el.p(px(reach)).ml(px(-reach)).mb(px(-reach)).mr(px(-reach))
+                            })
                             .cursor_pointer()
                             .child(overlay::probe(bounds))
                             .child(
@@ -497,7 +514,7 @@ impl Render for EntryHead {
                                     SharedString::from(format!("v3-entry-mark-{id}")),
                                     mark,
                                 )
-                                .scale(1.5)
+                                .scale(slot / 14.0)
                                 .when_some(color, |m, c| m.color(c)),
                             )
                             .on_click(cx.listener(|head, _, window, cx| {
@@ -515,7 +532,7 @@ impl Render for EntryHead {
                             .flex_1()
                             .min_w_0()
                             .font_role(Role::Structure)
-                            .type_px(size, size + 12.0)
+                            .type_px(size, line)
                             .text_color(theme.palette.ink(1).solid())
                             .child(title_probe)
                             .child(self.title.clone())
@@ -527,7 +544,8 @@ impl Render for EntryHead {
                     .id("v3-entry-template-name")
                     .role(gpui::Role::Label)
                     .aria_label(name.clone())
-                    .pl(px(29.0))
+                    .pl(px(under))
+                    .when(phone, |el| el.mt(px(4.0)))
                     .font_role(Role::Ui)
                     .type_px(theme.scale.caption, theme.scale.line_caption)
                     .text_color(theme.palette.muted().solid())
@@ -536,7 +554,7 @@ impl Render for EntryHead {
             .when(self.draft.failed, |el| {
                 el.child(
                     div()
-                        .pl(px(29.0))
+                        .pl(px(under))
                         .flex()
                         .flex_row()
                         .items_center()

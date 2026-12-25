@@ -2728,3 +2728,138 @@ fn filled_graph_node_hover_keeps_regular_weight_while_selected_uses_medium(
         "selected node stays medium when another node is hovered"
     );
 }
+
+// ----- on a phone (docs/rust-rewrite/phone.md) ------------------------------
+
+fn finger(cx: &mut VisualTestContext, phase: gpui::TouchPhase, at: gpui::Point<gpui::Pixels>) {
+    let touch = gpui::TouchEvent {
+        id: gpui::TouchId(1),
+        phase,
+        position: at,
+        ..Default::default()
+    };
+    cx.update(|window, cx| window.dispatch_event(gpui::PlatformInput::Touch(touch), cx));
+    draw(cx);
+}
+
+fn tap(cx: &mut VisualTestContext, what: &str) {
+    let at = shown_at(cx, what).unwrap_or_else(|| panic!("no {what}"));
+    finger(cx, gpui::TouchPhase::Started, at.center());
+    finger(cx, gpui::TouchPhase::Ended, at.center());
+}
+
+fn hold(cx: &mut VisualTestContext, at: gpui::Point<gpui::Pixels>) {
+    finger(cx, gpui::TouchPhase::Started, at);
+    cx.executor().advance_clock(Duration::from_millis(700));
+    draw(cx);
+    finger(cx, gpui::TouchPhase::Ended, at);
+}
+
+/// Nothing hovers on a phone: a row or a head held opens a card with what a
+/// pointer brings up, the ＋ list is a card over the keyboard, and a tap on
+/// a name opens it.
+#[gpui::test]
+fn on_a_phone_a_held_row_and_head_open_their_cards(cx: &mut TestAppContext) {
+    let e = env();
+    let [a, b, c] = [0, 1, 2].map(|ix| e.entries[ix].0.clone());
+    pair(&e, &a, &b, "师徒", "directed");
+    let made = relation(&e, "师徒").unwrap();
+    let relation_id = made["id"].as_str().unwrap().to_owned();
+    let row = made["rows"][0]["id"].as_str().unwrap().to_owned();
+    let (rail, mut vcx, opened) = open(cx, &e);
+    let cx = &mut vcx;
+    cx.update(|_, cx| {
+        dr_ui::touch::set_phone(true, cx);
+        dr_ui::theme::set_reduce_motion(Some(true), cx);
+        dr_ui::touch::set_room(47.0, 336.0, 336.0, cx);
+    });
+    cx.simulate_resize(size(px(341.), px(852.)));
+    draw(cx);
+    let row_at = shown_at(cx, &format!("relations-row-{row}")).unwrap();
+    assert!(row_at.size.height >= px(44.) && row_at.right() <= px(341.));
+    let chip = format!("relations-row-{row}-{a}-chip");
+    assert!(shown_at(cx, &chip).unwrap().size.height >= px(40.));
+    tap(cx, &chip);
+    assert_eq!(*opened.borrow(), [a.clone()]);
+
+    // ＋ on the right, from the row's card: the list is whole over the
+    // keyboard.
+    hold(cx, row_at.center());
+    assert_eq!(opened.borrow().len(), 1, "the finger lifted opens nothing");
+    assert!(shown_at(cx, "relations-held-swap").is_some());
+    tap(cx, "relations-held-add-right");
+    assert!(shown_at(cx, "relations-held-card").is_none());
+    assert_eq!(
+        rail.read_with(cx, |r, _| r.picking().map(|(_, side)| side)),
+        Some(RelationSide::Right)
+    );
+    let card = shown_at(cx, "relations-pick-card").unwrap();
+    assert!(card.top() >= px(47.) && card.bottom() <= px(852. - 336.));
+    rail.update_in(cx, |r, window, cx| r.pick(&c, window, cx));
+    settle(&rail, cx);
+    wait_for(cx, "the entry on the right", |cx| {
+        rail.read_with(cx, |r, _| {
+            rail_relation(r, "师徒").is_some_and(|r| r.rows[0].right.contains(&c))
+        })
+    });
+
+    // Out of it again, then the row itself.
+    hold(cx, row_at.center());
+    tap(cx, &format!("relations-held-remove-{c}"));
+    wait_for(cx, "the entry gone", |cx| {
+        rail.read_with(cx, |r, _| {
+            rail_relation(r, "师徒").is_some_and(|r| r.rows[0].right == [b.clone()])
+        })
+    });
+
+    // The head's card adds a row, which shows its two ＋ at once.
+    let head = shown_at(cx, &format!("relations-card-{relation_id}-head")).unwrap();
+    assert!(head.size.height >= px(44.) && head.right() <= px(341.));
+    let head = gpui::point(head.right() - px(8.), head.center().y);
+    hold(cx, head);
+    tap(cx, "relations-held-add-row");
+    let draft = rail.read_with(cx, |r, _| r.drafts()[0].key);
+    let add = shown_at(cx, &format!("relations-row-draft-{draft}-add-left")).unwrap();
+    assert!(add.size.width >= px(40.));
+    hold(cx, head);
+    tap(cx, "relations-held-describe");
+    assert!(rail.read_with(cx, |r, _| {
+        (r.describe.as_ref()).is_some_and(|d| d.relation == relation_id)
+    }));
+}
+
+/// On a phone there is no room beside the graph: a tap on a name brings its
+/// own card up at the window's foot, and no page opens in a sheet.
+#[gpui::test]
+fn on_a_phone_a_name_brings_its_card_up_at_the_foot(cx: &mut TestAppContext) {
+    let e = env();
+    let [a, b] = [e.entries[0].0.clone(), e.entries[1].0.clone()];
+    pair(&e, &a, &b, "RL 手机", "directed");
+    cx.update(|cx| {
+        dr_ui::touch::set_phone(true, cx);
+        dr_ui::theme::set_reduce_motion(Some(true), cx);
+    });
+    // On its side: upright a phone is too narrow for the graph.
+    let (rail, mut cx, _) = open_filled_at(cx, &e, 852.0);
+    let cx = &mut cx;
+    cx.simulate_resize(size(px(852.0), px(393.0)));
+    let peek = rail.read_with(cx, |r, _| r.peek().cloned()).unwrap();
+    rail.update(cx, |r, cx| r.toggle_peek(&a, cx));
+    draw(cx);
+    let card = cx.debug_bounds("peek-foot-card").expect("its card");
+    assert!(card.left() >= px(0.0) && card.right() <= px(852.0));
+    assert!(card.top() >= px(0.0) && card.bottom() <= px(393.0));
+    assert!(cx.debug_bounds("peek-card").is_none());
+    peek.read_with(cx, |peek, _| {
+        assert!(!peek.is_beside() && !peek.sheet_active());
+        assert_eq!(peek.subject(), Some(a.as_str()));
+    });
+    // A tap off it puts it away.
+    cx.simulate_click(gpui::point(px(426.0), px(6.0)), gpui::Modifiers::none());
+    draw(cx);
+    assert!(cx.debug_bounds("peek-foot-card").is_none());
+    assert_eq!(
+        peek.read_with(cx, |peek, _| peek.subject().map(str::to_owned)),
+        None
+    );
+}

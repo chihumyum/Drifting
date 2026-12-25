@@ -56,14 +56,62 @@ pub const CARD_GAP: f32 = 12.0;
 /// How much further in a section is drawn for each level it is under (6 甲,
 /// 「套着」).
 pub const SECTION_INDENT: f32 = 22.0;
-/// The room round the board: above it, at its sides, under it.
+/// The room round the board: above it, under it.
 const PAD_TOP: f32 = 14.0;
-const PAD_X: f32 = 24.0;
 const PAD_BOTTOM: f32 = 80.0;
+
+/// A board's own measures: a window's column and a phone's window.
+struct BoardMeasure {
+    /// The room at its sides.
+    pad_x: f32,
+    /// See [`SECTION_INDENT`].
+    indent: f32,
+    /// See [`CARD_LEAST`].
+    least: f32,
+    /// How tall a card gets.
+    cap: f32,
+    /// A section's head.
+    head: f32,
+}
+
+impl BoardMeasure {
+    fn of(theme: &Theme) -> Self {
+        if theme.touch() {
+            // Two columns, however far in a section is; a card is a few
+            // lines of its page (the phone's prototype).
+            return Self {
+                pad_x: 12.0,
+                indent: 10.0,
+                least: 120.0,
+                cap: 196.0,
+                head: theme.scale.row_height,
+            };
+        }
+        Self {
+            pad_x: 24.0,
+            indent: SECTION_INDENT,
+            least: CARD_LEAST,
+            cap: CARD_CAP,
+            head: 42.0,
+        }
+    }
+
+    /// As [`board_columns`]; on a phone two, never more.
+    fn columns(&self, width: f32, touch: bool) -> (usize, f32) {
+        if !touch {
+            return board_columns(width);
+        }
+        let card = ((width - CARD_GAP) / 2.0).floor();
+        if card < self.least {
+            (1, width.max(0.0))
+        } else {
+            (2, card)
+        }
+    }
+}
 /// Above a section right under the Tab, and above one further in.
 const SECTION_GAP: f32 = 22.0;
 const NESTED_GAP: f32 = 12.0;
-const HEAD_HEIGHT: f32 = 42.0;
 /// Gap between a section's level card and its masonry cards below (each card
 /// wrapper already includes `CARD_GAP / 2.0` top padding).
 const HEAD_CARD_GAP: f32 = CARD_GAP / 2.0;
@@ -176,6 +224,8 @@ struct HeadLayout {
 /// One section's cards, placed.
 struct SectionLayout {
     head: Option<HeadLayout>,
+    /// How tall the head is.
+    head_h: f32,
     columns: Vec<Vec<usize>>,
     cards: Vec<CardLayout>,
     card_w: f32,
@@ -192,7 +242,7 @@ impl SectionLayout {
         let head = self
             .head
             .as_ref()
-            .map_or(0.0, |_| HEAD_HEIGHT + HEAD_CARD_GAP);
+            .map_or(0.0, |_| self.head_h + HEAD_CARD_GAP);
         self.columns.iter().flat_map(move |column| {
             let mut y = self.top + head;
             column.iter().map(move |&i| {
@@ -218,7 +268,7 @@ impl SectionLayout {
     /// Where `id`, the section's level or a card in it, stands.
     fn place(&self, section: &BoardSection, id: &str) -> Option<Placed> {
         if self.head.is_some() && section.level == id {
-            return Some((self.top, self.top + HEAD_HEIGHT));
+            return Some((self.top, self.top + self.head_h));
         }
         let at = section.cards.iter().position(|c| c.id == id)?;
         self.places()
@@ -636,7 +686,8 @@ impl LevelDisplay {
                 None::<f32>
             });
         let drawn = *measured.read(cx);
-        let inner = drawn.unwrap_or(UNMEASURED) - 2.0 * PAD_X;
+        let m = BoardMeasure::of(&Theme::of(window, cx));
+        let inner = drawn.unwrap_or(UNMEASURED) - 2.0 * m.pad_x;
         let shown = preview::card_previews(&self.host.page, cx);
         // No card is drawn before the board's width is known (a frame) and
         // the book's cards were first read: a card drawn then would be drawn
@@ -679,7 +730,7 @@ impl LevelDisplay {
             .w_full()
             .pt(px(PAD_TOP))
             .pb(px(PAD_BOTTOM))
-            .px(px(PAD_X))
+            .px(px(m.pad_x))
             .when_some(coming, |el, level| el.opacity(level));
         let mut y = PAD_TOP;
         let mut laid = Vec::with_capacity(sections.len());
@@ -689,7 +740,7 @@ impl LevelDisplay {
                 (_, 0) => SECTION_GAP,
                 _ => NESTED_GAP,
             };
-            let width = inner - section.depth as f32 * SECTION_INDENT;
+            let width = inner - section.depth as f32 * m.indent;
             y += gap;
             let layout = self.lay_out_section(
                 section,
@@ -777,6 +828,7 @@ impl LevelDisplay {
             // whole board out once more to find its least height (r1206 P2:
             // that was half a heavy book's layout every frame of a scroll).
             .min_h_0()
+            .child(dr_ui::touch::scrolls_under_carry())
             .child(
                 canvas(
                     move |bounds, _, cx| {
@@ -904,7 +956,8 @@ impl LevelDisplay {
         cx: &mut App,
     ) -> SectionLayout {
         let (shown, settled) = shown;
-        let (count, card_w) = board_columns(width);
+        let m = BoardMeasure::of(theme);
+        let (count, card_w) = m.columns(width, theme.touch());
         let v = self.host.page.book.v3();
         let head_layout = section.headed.then(|| HeadLayout {
             preview: level_own_preview(shown, &section.level),
@@ -939,22 +992,21 @@ impl LevelDisplay {
             cards.push(CardLayout {
                 preview,
                 width: card_w,
-                height: natural.min(CARD_CAP),
-                clipped: natural > CARD_CAP + 0.5,
+                height: natural.min(m.cap),
+                clipped: natural > m.cap + 0.5,
                 near: false,
             });
         }
         let cells: Vec<f32> = cards.iter().map(|c| c.height + CARD_GAP).collect();
         let columns = masonry(&cells, count);
-        let head = head_layout
-            .as_ref()
-            .map_or(0.0, |_| HEAD_HEIGHT + HEAD_CARD_GAP);
+        let head = head_layout.as_ref().map_or(0.0, |_| m.head + HEAD_CARD_GAP);
         let tallest = columns
             .iter()
             .map(|column| column.iter().map(|&i| cells[i]).sum::<f32>())
             .fold(0.0, f32::max);
         SectionLayout {
             head: head_layout,
+            head_h: m.head,
             columns,
             cards,
             card_w,
@@ -1192,7 +1244,7 @@ impl LevelDisplay {
                 section.level
             )))
             .debug_selector(move || sel.clone())
-            .ml(px(section.depth as f32 * SECTION_INDENT))
+            .ml(px(section.depth as f32 * BoardMeasure::of(&theme).indent))
             .mt(px(gap))
             // The board's column is as tall as what it holds: nothing in it
             // is ever shrunk, so a section, its row of columns and a card
@@ -1324,7 +1376,7 @@ impl LevelDisplay {
                 .as_ref()
                 .is_some_and(|ws| ws.read(cx).nav.is_selected(&target));
         let ws = self.host.page.workspace.clone();
-        let peek = self.board_peek().is_some().then(|| self.me.clone());
+        let peek = (self.board_peek().is_some() && !theme.touch()).then(|| self.me.clone());
         let peek_id = level.to_owned();
         let open_target = target.clone();
         let on_click = move |event: &ClickEvent, _: &mut Window, cx: &mut App| {
@@ -1355,7 +1407,9 @@ impl LevelDisplay {
             .unwrap_or_else(|| p.rule.alpha(0.65));
         let arriving = self.arriving(level, layout.preview.as_deref());
         dr_ui::anim::keep_going(arriving.is_some(), window);
-        let preview_strip = layout.preview.as_ref().and_then(|pv| {
+        // A phone's head is its name and its count alone.
+        let of_level = layout.preview.as_ref().filter(|_| !theme.touch());
+        let preview_strip = of_level.and_then(|pv| {
             let psel = format!("v3-board-head-preview-{level}");
             head_preview_strip(
                 pv,
@@ -1379,7 +1433,7 @@ impl LevelDisplay {
         .items_center()
         .gap(px(10.0))
         .px(px(TITLE_PAD.1))
-        .h(px(HEAD_HEIGHT))
+        .h(px(BoardMeasure::of(&theme).head))
         .aria_label(entry.title.clone())
         .aria_selected(selected)
         .on_click(on_click)
@@ -1482,7 +1536,7 @@ impl LevelDisplay {
         let weak = self.host.page.workspace.clone();
         // On the filled board a click opens the card's detail card, as on
         // the islands; a double click opens the entry in a tab.
-        let peek = self.board_peek().is_some().then(|| self.me.clone());
+        let peek = (self.board_peek().is_some() && !theme.touch()).then(|| self.me.clone());
         let peek_id = card.id.clone();
         let on_click = move |event: &ClickEvent, _: &mut Window, cx: &mut App| {
             if let Some(me) = &peek
@@ -1769,6 +1823,7 @@ impl LevelDisplay {
             })
             .child(overlay::probe(bounds))
             .child(cell)
+            .child(dr_ui::touch::carried())
             .into_any_element()
     }
 }

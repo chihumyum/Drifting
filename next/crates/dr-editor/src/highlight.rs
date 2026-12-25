@@ -37,10 +37,10 @@ gpui::actions!(
     [ToggleHighlight, ToggleInlineCode, ToggleCodeBlock]
 );
 
-/// ⌘⇧H / ⌘⇧E / ⌘⌥C (Ctrl+Shift+H / Ctrl+Shift+E / Ctrl+Alt+C off macOS) in
+/// ⌘⇧H / ⌘⇧E / ⌘⌥C (Ctrl+Shift+H / Ctrl+Shift+E / Ctrl+Alt+C off Apple's systems) in
 /// the editor's key context, for the shell's key registry.
 pub fn key_bindings() -> Vec<gpui::KeyBinding> {
-    let (hl, code, code_block) = if cfg!(target_os = "macos") {
+    let (hl, code, code_block) = if cfg!(target_vendor = "apple") {
         ("cmd-shift-h", "cmd-shift-e", "cmd-alt-c")
     } else {
         ("ctrl-shift-h", "ctrl-shift-e", "ctrl-alt-c")

@@ -2116,7 +2116,7 @@ fn on_a_phone_the_rings_card_has_what_stands_beside_the_conversation(cx: &mut Te
             "context",
             "references",
             "side",
-            "project",
+            // 「项目记忆」 is a page over the window (`home_cards.rs`).
             "working",
             "history",
         ] {
@@ -2170,6 +2170,13 @@ fn on_a_phone_the_rings_card_has_what_stands_beside_the_conversation(cx: &mut Te
         snapshot(&views.panel, cx).is_some_and(|s| s.conversation == side)
     });
     assert!(cx.debug_bounds("agent-card-card").is_none());
+    // The head keeps its room for the pills: a conversation of its own is
+    // made of it in the card.
+    assert!(cx.debug_bounds("agent-promote").is_none());
+    tap(cx, "agent-context-ring");
+    tap(cx, "agent-card-promote");
+    wait(cx, |cx| cx.debug_bounds("agent-back-to-main").is_none());
+    assert_eq!(snapshot(&views.panel, cx).unwrap().conversation, side);
     close(&views, &fixture, cx);
 }
 

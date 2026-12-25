@@ -467,8 +467,14 @@
     "wide": "Breit"
   },
   "phone": {
+    "cannotChooseFiles": "Die Telefonversion kann noch keine Dateien auswählen",
+    "cannotExportFiles": "Die Telefonversion kann noch keine Dateien exportieren",
+    "format": "Format",
+    "hideKeyboard": "Tastatur ausblenden",
     "links": "Links",
-    "search": "Suchen"
+    "search": "Suchen",
+    "yesterday": "Gestern",
+    "noteMemory": "Etwas zum Merken schreiben…"
   },
   "positionLink": {
     "copied": "Positionslink kopiert"
@@ -1000,6 +1006,7 @@
     "pairs_one": "{{count}} Paar",
     "pairs_other": "{{count}} Paare",
     "removeEntry": "„{{name}}“ entfernen",
+    "swapSides": "Beide Seiten tauschen",
     "tab": "Beziehungen"
   },
   "v5RelationsProse": {

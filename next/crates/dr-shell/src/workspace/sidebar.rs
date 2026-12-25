@@ -551,6 +551,7 @@ pub(super) fn phone_right(
     let header_h = r.header_height(theme.scale);
     let header = right_header(tab, ws, pane, window, cx).map(|head| {
         div()
+            .relative()
             .flex_none()
             .h(px(header_h))
             .px(px(r.pad_x))
@@ -559,6 +560,7 @@ pub(super) fn phone_right(
             .flex()
             .items_center()
             .child(head)
+            .child(dr_ui::touch::fixed())
     });
     let body = right_body(tab, ws, pane, window, cx);
     let has_header = header.is_some();
@@ -582,7 +584,8 @@ pub(super) fn phone_right(
                         .items_center()
                         .child(div().flex_none().child(tabs)),
                 )
-                .child(dr_ui::touch::pans_sideways()),
+                .child(dr_ui::touch::pans_sideways())
+                .child(dr_ui::touch::fixed()),
         )
         .children(header)
         .child(

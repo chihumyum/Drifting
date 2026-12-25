@@ -442,6 +442,8 @@ pub struct LibraryPaneGeometry {
 type TakeImages = Rc<dyn Fn(&AnyView, AgentImages, &mut App)>;
 /// Puts a page's words in the 「Agent」 tab's composer.
 type OfferWords = Rc<dyn Fn(&AnyView, Option<String>, &mut App)>;
+/// Hands words to the 「Agent」 tab's body.
+type TakeWords = Rc<dyn Fn(&AnyView, String, &mut App)>;
 /// Notifies a right-sidebar panel body of its current Fill width (`None` when narrow).
 type SetFillWidth = Rc<dyn Fn(&AnyView, Option<f32>, &mut App)>;
 type SetLibraryPaneGeometry = Rc<dyn Fn(&AnyView, LibraryPaneGeometry, &mut App)>;
@@ -482,7 +484,8 @@ struct Pages {
     panels: Vec<MakePanels>,
     titles: Vec<PageTitle>,
     agent_images: Option<TakeImages>,
-    agent_words: Option<OfferWords>,
+    agent_offer: Option<OfferWords>,
+    agent_words: Option<TakeWords>,
     bare_corners: Vec<BareCorner>,
     phone: Vec<MakePhonePage>,
 }
@@ -989,6 +992,17 @@ pub fn set_agent_images(cx: &mut App, take: impl Fn(&AnyView, AgentImages, &mut 
     cx.default_global::<Pages>().agent_images = Some(Rc::new(take));
 }
 
+/// Registers what takes words handed to the Agent (a phone's selection,
+/// [`crate::Workspace::give_agent_words`]): put in that panel's composer,
+/// not sent.
+pub fn set_agent_words(cx: &mut App, take: impl Fn(&AnyView, String, &mut App) + 'static) {
+    cx.default_global::<Pages>().agent_words = Some(Rc::new(take));
+}
+
+pub(crate) fn agent_words(cx: &App) -> Option<TakeWords> {
+    cx.try_global::<Pages>()?.agent_words.clone()
+}
+
 pub(crate) fn agent_images(cx: &App) -> Option<TakeImages> {
     cx.try_global::<Pages>()?.agent_images.clone()
 }
@@ -997,12 +1011,12 @@ pub(crate) fn agent_images(cx: &App) -> Option<TakeImages> {
 /// ([`crate::Workspace::offer_agent_words`]): given that tab's body, the
 /// words, or `None` to take them back. Only where the author has written
 /// nothing.
-pub fn set_agent_words(cx: &mut App, offer: impl Fn(&AnyView, Option<String>, &mut App) + 'static) {
-    cx.default_global::<Pages>().agent_words = Some(Rc::new(offer));
+pub fn set_agent_offer(cx: &mut App, offer: impl Fn(&AnyView, Option<String>, &mut App) + 'static) {
+    cx.default_global::<Pages>().agent_offer = Some(Rc::new(offer));
 }
 
-pub(crate) fn agent_words(cx: &App) -> Option<OfferWords> {
-    cx.try_global::<Pages>()?.agent_words.clone()
+pub(crate) fn agent_offer(cx: &App) -> Option<OfferWords> {
+    cx.try_global::<Pages>()?.agent_offer.clone()
 }
 
 /// Registers pages drawn without the tools in the paper's corner (the

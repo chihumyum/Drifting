@@ -383,12 +383,15 @@ impl SkillsView {
 
     /// 「导入…」: a folder or a `.zip`, then [`Self::import_path`].
     fn import(&mut self, cx: &mut Context<Self>) {
-        let paths = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: true,
-            multiple: false,
-            prompt: Some(t(cx, k::IMPORT_PROMPT)),
-        });
+        let paths = dr_ui::files::choose(
+            PathPromptOptions {
+                files: true,
+                directories: true,
+                multiple: false,
+                prompt: Some(t(cx, k::IMPORT_PROMPT)),
+            },
+            cx,
+        );
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(paths))) = paths.await
                 && let Some(path) = paths.into_iter().next()
@@ -531,7 +534,7 @@ impl SkillsView {
             .or_else(|| std::env::var_os("USERPROFILE"))
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("."));
-        let path = cx.prompt_for_new_path(&start, Some(&skill_zip_filename(&name)));
+        let path = dr_ui::files::choose_new(&start, Some(&skill_zip_filename(&name)), cx);
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(path))) = path.await {
                 this.update(cx, |view, cx| {

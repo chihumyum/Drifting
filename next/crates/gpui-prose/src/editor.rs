@@ -68,6 +68,10 @@ pub struct ProseEditor {
     pub(crate) options: EditorOptions,
     pub(crate) selection: Selection,
     pub(crate) composition: Option<Composition>,
+    /// What the system's keyboard knows of the text (iOS, `input/told.rs`).
+    pub(crate) told: gpui_ime::Told<crate::input::told::Known>,
+    /// The text before the edit the keyboard is asking for (iOS).
+    pub(crate) typing_over: Option<crate::input::told::Known>,
     pub(crate) playback: crate::playback::PlaybackState,
     /// Marks a bare caret's toggles (⌘B before typing) put on the next text.
     pub(crate) pending_marks: Vec<MarkOverride>,
@@ -173,6 +177,8 @@ impl ProseEditor {
             options,
             selection: Selection::caret(0, 0),
             composition: None,
+            told: Default::default(),
+            typing_over: None,
             playback: Default::default(),
             pending_marks: Vec::new(),
             frame: Rc::default(),
@@ -694,6 +700,7 @@ impl ProseEditor {
 
     fn after_paint(&mut self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         self.autoscroll = false;
+        self.tell_the_keyboard(window);
         // Typewriter scrolling keeps the caret on its line when the line
         // moves or the view's height changes (the 0.1 client's), for the
         // editor with the focus and a caret only.
@@ -1456,6 +1463,12 @@ impl Render for ProseEditor {
                     .rounded(px(3.))
                     .bg(self.style.muted.opacity(0.35))
             }))
+            .when(self.touch(), |root| {
+                root.child(crate::input::touch::handles(
+                    cx.entity(),
+                    self.cursor_layer.read(cx).color,
+                ))
+            })
             .child(
                 canvas(
                     |_, _, _| {},

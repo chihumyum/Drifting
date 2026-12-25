@@ -14,6 +14,11 @@
 //!   socket path may be at most 104 bytes on macOS; the data folder's path
 //!   can be longer, the temporary folder's is short. Windows listens on the
 //!   loopback interface instead (see `transport`).
+//! - **A folder of its own**: [`DIR_ENV`] puts both files in the folder it
+//!   names, for the app and the client alike. An app in the iOS Simulator
+//!   keeps its data and its temporary folder deep inside a container, past
+//!   what a socket path may be, while it can open any file its user can:
+//!   `cargo xtask ios --debug-bridge` names a short folder for both sides.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -25,6 +30,9 @@ use crate::wire::{BridgeError, codes};
 
 /// The connection file's name inside the data folder.
 pub const CONNECTION_FILE: &str = "debug-bridge.json";
+/// The folder that holds the connection file and the socket instead of the
+/// usual ones, set for the app and for its client.
+pub const DIR_ENV: &str = "DRIFTING_DEBUG_BRIDGE_DIR";
 /// macOS's limit on a Unix socket path, in bytes (`sun_path`).
 pub const MAX_SOCKET_PATH: usize = 104;
 const MAX_PROFILE: usize = 32;
@@ -70,8 +78,11 @@ pub struct Paths {
 }
 
 impl Paths {
-    /// The paths of a running instance.
+    /// The paths of a running instance ([`DIR_ENV`]'s folder, when set).
     pub fn for_instance(instance: &str) -> Result<Paths, BridgeError> {
+        if let Some(dir) = std::env::var_os(DIR_ENV).filter(|dir| !dir.is_empty()) {
+            return Ok(Paths::under(Path::new(&dir)));
+        }
         let data = data_dir(instance).ok_or_else(|| {
             BridgeError::new(
                 codes::IO,
@@ -92,7 +103,7 @@ impl Paths {
         }
     }
 
-    /// Everything in one folder (tests).
+    /// Everything in one folder ([`DIR_ENV`], tests).
     pub fn under(dir: &Path) -> Paths {
         Paths {
             connection: dir.join(CONNECTION_FILE),

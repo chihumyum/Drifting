@@ -393,7 +393,12 @@ impl ReviewView {
         lib: Option<Workspace>,
         cx: &mut Context<Self>,
     ) -> ReviewView {
-        let mut status_filter = StatusFilter::All;
+        // On a phone what is settled is out of the way until it is asked for.
+        let mut status_filter = if dr_ui::touch::is_phone(cx) {
+            StatusFilter::Open
+        } else {
+            StatusFilter::All
+        };
         let mut origin_filter = OriginFilter::All;
         let mut sort_order = SortOrder::Position;
         let mut group_mode = GroupMode::ByTarget;
@@ -3546,29 +3551,32 @@ impl ReviewView {
                 .left_0()
                 .size_full(),
             )
-            .on_hover(move |hovered, _, cx| {
-                let ids = if *hovered {
-                    vec![pointed.clone()]
-                } else {
-                    Vec::new()
-                };
-                ReviewFocus::point_cards(ids, cx);
-                if let Some(v) = hover_view.upgrade() {
-                    v.update(cx, |this, cx| {
-                        if *hovered {
-                            if this.hovered_card.as_deref() != Some(hover_cid.as_str()) {
-                                this.hovered_card = Some(hover_cid.clone());
+            // A finger that went by points at nothing.
+            .when(!dr_ui::touch::is_phone(cx), |d| {
+                d.on_hover(move |hovered, _, cx| {
+                    let ids = if *hovered {
+                        vec![pointed.clone()]
+                    } else {
+                        Vec::new()
+                    };
+                    ReviewFocus::point_cards(ids, cx);
+                    if let Some(v) = hover_view.upgrade() {
+                        v.update(cx, |this, cx| {
+                            if *hovered {
+                                if this.hovered_card.as_deref() != Some(hover_cid.as_str()) {
+                                    this.hovered_card = Some(hover_cid.clone());
+                                    cx.notify();
+                                }
+                            } else if this.hovered_card.as_deref() == Some(hover_cid.as_str()) {
+                                this.hovered_card = None;
+                                if this.over_editing_body.as_deref() == Some(hover_cid.as_str()) {
+                                    this.over_editing_body = None;
+                                }
                                 cx.notify();
                             }
-                        } else if this.hovered_card.as_deref() == Some(hover_cid.as_str()) {
-                            this.hovered_card = None;
-                            if this.over_editing_body.as_deref() == Some(hover_cid.as_str()) {
-                                this.over_editing_body = None;
-                            }
-                            cx.notify();
-                        }
-                    });
-                }
+                        });
+                    }
+                })
             })
             .child(inner)
             .when_some(
@@ -4705,6 +4713,7 @@ impl ReviewView {
                 glass::surface(
                     Ground::flat(p.page),
                     div()
+                        .debug_selector(|| "review-new-comment".into())
                         .flex_none()
                         .p(px(10.0))
                         .rounded(px(radius::MD))
@@ -5540,6 +5549,14 @@ impl ReviewView {
             {
                 top = held;
             }
+            // A phone's new comment is written over the list's first row,
+            // whichever row was at the top.
+            let writes = |keys: &[ReviewRowKey]| {
+                matches!(keys.first(), Some(ReviewRowKey::FloatingComposer))
+            };
+            if dr_ui::touch::is_phone(cx) && writes(&next_keys) && !writes(&self.list_keys) {
+                top = ListOffset::default();
+            }
             self.list.reset(row_specs.len());
             self.list.scroll_to(top);
             self.list_keys = next_keys;
@@ -5697,12 +5714,11 @@ impl ReviewView {
             let e_close = entity.clone();
             let e_unbind = entity.clone();
             let cid_unbind = cid.clone();
-            let mut list_box =
-                scroll_y(ElementId::Name(format!("{}-retarget-list", self.id).into()))
-                    .max_h(px(260.0))
-                    .flex()
-                    .flex_col()
-                    .gap(px(4.0));
+            let list_id = ElementId::Name(format!("{}-retarget-list", self.id).into());
+            let mut list_box = dr_ui::components::scroll_within(list_id, 260.0, cx)
+                .flex()
+                .flex_col()
+                .gap(px(4.0));
             for (eid, etitle) in entries {
                 let e_pick = entity.clone();
                 let cid_pick = cid.clone();
@@ -5790,8 +5806,8 @@ impl ReviewView {
                 .i18n
                 .t(keys::comment_rail::snapshot::EMPTY_BLOCK)
                 .to_owned();
-            let mut body_col = scroll_y(ElementId::Name(format!("{}-snap-scroll", self.id).into()))
-                .max_h(px(320.0))
+            let snap_id = ElementId::Name(format!("{}-snap-scroll", self.id).into());
+            let mut body_col = dr_ui::components::scroll_within(snap_id, 320.0, cx)
                 .flex()
                 .flex_col()
                 .gap(px(8.0));

@@ -13,9 +13,9 @@ use dr_model::kind::CommentStatus;
 use dr_view_review::{ReviewView, v3::Target, v3_panel};
 use dr_workspace::{Actor, Workspace};
 use gpui::{
-    AppContext as _, Bounds, Context, Entity, InteractiveElement, IntoElement, ParentElement,
-    Pixels, PlatformInput, Point, Render, Styled, TestAppContext, TouchEvent, TouchId, TouchPhase,
-    VisualTestContext, Window, div, point, px, size,
+    Bounds, Context, Entity, InteractiveElement, IntoElement, ParentElement, Pixels, PlatformInput,
+    Point, Render, Styled, TestAppContext, TouchEvent, TouchId, TouchPhase, VisualTestContext,
+    Window, div, point, px, size,
 };
 use serde_json::{Value, json};
 
@@ -266,6 +266,11 @@ fn a_card_tapped_goes_to_its_place_and_a_held_one_opens_its_actions(cx: &mut Tes
 fn the_row_over_the_list_holds_the_filters_in_a_card(cx: &mut TestAppContext) {
     let f = fixture();
     let (view, _, cx) = open(cx, &f);
+    assert_eq!(
+        view.read_with(cx, |v, _| v.status_filter()),
+        dr_view_review::StatusFilter::Open,
+        "what is settled is out of the way"
+    );
     let filters = cx.debug_bounds("review-phone-filters").expect("the row");
     assert!(filters.right() <= px(HALF.0));
     assert!(filters.size.height >= px(44.0));
@@ -282,6 +287,27 @@ fn the_row_over_the_list_holds_the_filters_in_a_card(cx: &mut TestAppContext) {
     view.update(cx, |v, cx| v.set_current_only(false, cx));
     pump(cx);
     assert!(body(cx, &f.other).is_some());
+
+    // A new comment is written at the list's head: wherever the list is,
+    // its field comes into sight.
+    swipe(cx, (200.0, 600.0), (0.0, -300.0));
+    let plus = point(px(HALF.0) - px(30.0), filters.center().y);
+    tap(cx, plus);
+    pump(cx);
+    let field = cx
+        .debug_bounds("review-new-comment")
+        .expect("the field is in sight");
+    assert!(field.top() >= filters.bottom() && field.bottom() <= px(HALF.1));
+
+    // The names 「@」 offers stand clear of the line and of the keyboard, and
+    // scroll there.
+    cx.update(|_, cx| dr_ui::touch::set_room(47.0, 336.0, 336.0, cx));
+    pump(cx);
+    cx.simulate_input("@");
+    until(cx, |cx| cx.debug_bounds("dr-editor-picker-rows").is_some());
+    let names = cx.debug_bounds("dr-editor-picker-rows").unwrap();
+    assert!(names.size.height >= px(44.0));
+    assert!(names.top() > field.top() && names.bottom() <= px(HALF.1 - 336.0));
     f.ws.close();
 }
 

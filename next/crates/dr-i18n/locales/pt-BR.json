@@ -1058,8 +1058,14 @@
     "signIn": "Entrar novamente"
   },
   "phone": {
+    "cannotChooseFiles": "A versão para celular ainda não pode escolher arquivos",
+    "cannotExportFiles": "A versão para celular ainda não pode exportar arquivos",
+    "format": "Formatar",
+    "hideKeyboard": "Ocultar teclado",
     "links": "Links",
-    "search": "Pesquisar"
+    "noteMemory": "Escreva algo para lembrar…",
+    "search": "Pesquisar",
+    "yesterday": "Ontem"
   },
   "plotGrid": {
     "addColumnShort": "Coluna",
@@ -2404,6 +2410,7 @@
     "pairs_one": "{{count}} par",
     "pairs_other": "{{count}} pares",
     "removeEntry": "Remover “{{name}}”",
+    "swapSides": "Trocar os dois lados",
     "tab": "Relações"
   },
   "v5RelationsProse": {

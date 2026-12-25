@@ -25,12 +25,13 @@ use dr_shell::{
 };
 use dr_ui::{
     Theme,
-    components::{PanelIconButton, button::spinner},
+    components::{Button, PanelIconButton, button::spinner, paper},
     fonts::{Role, weight},
     glass,
     sand::{Icon, KindMark},
     style::DrStyled as _,
     tokens::radius,
+    touch,
 };
 use futures::{StreamExt as _, channel::mpsc};
 use gpui::{
@@ -607,6 +608,9 @@ impl HomeCards {
         } else {
             (t(cx, k::START), format!("home-agent-card-start-{index}"))
         };
+        if touch::is_phone(cx) {
+            return self.phone_card(index, stored, target, (go, go_selector), locked, &theme, cx);
+        }
         let stored_card = stored.clone();
         let label = tf(
             cx,
@@ -688,7 +692,26 @@ impl HomeCards {
                 .disabled(locked)
                 .on_click(cx.listener(move |cards, _, _, cx| cards.dismiss(dismiss.clone(), cx))),
             );
-        let failed = self.failed.get(&id).map(|error| {
+        let failed = self.failed_start(index, &id, &theme, cx);
+        div()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .child(div().relative().flex_1().child(body).child(close))
+            .children(failed)
+            .into_any_element()
+    }
+
+    /// Why the card did not start, under it.
+    fn failed_start(
+        &self,
+        index: usize,
+        card: &str,
+        theme: &Theme,
+        cx: &App,
+    ) -> Option<gpui::AnyElement> {
+        let (p, s) = (theme.palette, theme.scale);
+        self.failed.get(card).map(|error| {
             let text = tf(cx, k::START_FAILED, &[("error", &start_error(error, cx))]);
             div()
                 .id(ElementId::Name(
@@ -702,14 +725,83 @@ impl HomeCards {
                 .type_px(s.secondary, s.line_caption)
                 .text_color(p.ink(3).solid())
                 .child(text)
-        });
-        div()
-            .min_w_0()
-            .flex()
-            .flex_col()
-            .child(div().relative().flex_1().child(body).child(close))
-            .children(failed)
-            .into_any_element()
+                .into_any_element()
+        })
+    }
+
+    /// On a phone a card is a slip to read, and what the desktop's card and
+    /// its corner do are two buttons under the words: 忽略, and 交给 Agent
+    /// (or 查看对话, once it was).
+    #[allow(clippy::too_many_arguments)]
+    fn phone_card(
+        &self,
+        index: usize,
+        stored: &StoredCard,
+        target: Option<gpui::Div>,
+        (go, go_selector): (SharedString, String),
+        locked: bool,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let (p, s) = (theme.palette, theme.scale);
+        let id = stored.card.id.clone();
+        let started = matches!(stored.status, CardStatus::Started { .. });
+        let failed = self.failed_start(index, &id, theme, cx);
+        let card = stored.clone();
+        let open = Button::new(SharedString::from(go_selector), go)
+            .disabled(locked)
+            .on_click(cx.listener(move |cards, _, window, cx| cards.open(&card, window, cx)));
+        let open = if started {
+            open
+        } else {
+            open.icon(Icon::Shikigami)
+        };
+        glass::surface(
+            glass::Ground::flat(p.paper),
+            paper::slip_box(SharedString::from(format!("home-agent-card-{index}")), p)
+                .debug_selector(move || format!("home-agent-card-{index}"))
+                .gap(px(6.0))
+                .px(px(16.0))
+                .py(px(14.0))
+                .children(target)
+                .child(
+                    div()
+                        .font_role(Role::Ui)
+                        .type_px(s.emphasis, s.line_body + 1.0)
+                        .text_color(p.ink(1).solid())
+                        .child(stored.card.title.clone()),
+                )
+                .when(!stored.card.detail.is_empty(), |el| {
+                    el.child(
+                        div()
+                            .font_role(Role::Ui)
+                            .type_px(s.secondary, s.line_body)
+                            .text_color(p.ink(3).solid())
+                            .child(stored.card.detail.clone()),
+                    )
+                })
+                .child(
+                    div()
+                        .pt(px(4.0))
+                        .flex()
+                        .flex_row()
+                        .flex_wrap()
+                        .gap(px(8.0))
+                        .child(
+                            Button::new(
+                                SharedString::from(format!("home-agent-card-dismiss-{index}")),
+                                t(cx, k::DISMISS),
+                            )
+                            .disabled(locked)
+                            .on_click(
+                                cx.listener(move |cards, _, _, cx| cards.dismiss(id.clone(), cx)),
+                            ),
+                        )
+                        .child(open),
+                )
+                .children(failed),
+        )
+        .into_any_element()
     }
 }
 

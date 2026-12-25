@@ -459,8 +459,14 @@
     "wide": "広い"
   },
   "phone": {
+    "cannotChooseFiles": "スマートフォン版ではまだファイルを選べません",
+    "cannotExportFiles": "スマートフォン版ではまだファイルを書き出せません",
+    "format": "書式",
+    "hideKeyboard": "キーボードを閉じる",
     "links": "リンク",
-    "search": "検索"
+    "search": "検索",
+    "yesterday": "昨日",
+    "noteMemory": "覚えておくことを入力…"
   },
   "positionLink": {
     "copied": "位置リンクをコピーしました"
@@ -981,6 +987,7 @@
     "newRelation": "新しい関係",
     "pairs_other": "{{count}} 組",
     "removeEntry": "「{{name}}」を外す",
+    "swapSides": "左右を入れ替え",
     "tab": "関係"
   },
   "v5RelationsProse": {

@@ -48,8 +48,8 @@ actions!(
 /// The key context the composer's shortcut lives in (gpui-prose's editor).
 pub const EDITOR_CONTEXT: &str = gpui_prose::input::KEY_CONTEXT;
 
-/// The composer's shortcut: ⌘⌥M (Ctrl+Alt+M off macOS).
-pub const NEW_COMMENT_KEYS: &str = if cfg!(target_os = "macos") {
+/// The composer's shortcut: ⌘⌥M (Ctrl+Alt+M on Windows).
+pub const NEW_COMMENT_KEYS: &str = if cfg!(target_vendor = "apple") {
     "cmd-alt-m"
 } else {
     "ctrl-alt-m"

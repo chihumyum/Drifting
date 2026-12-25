@@ -346,6 +346,18 @@ fn the_fore_edge_goes_through_the_chapters(cx: &mut TestAppContext) {
     swipe(cx, (x, f32::from(edge.center().y)), (-120.0, 0.0));
     assert_eq!(stand(&view, cx), Stand::Side(Side::Right));
     assert_eq!(front(&view, cx), Some(chapters[0].key()));
+    swipe(cx, (20.0, 400.0), (120.0, 0.0));
+    assert_eq!(stand(&view, cx), Stand::Paper);
+    // Under a page that covers it, it is not there.
+    cx.dispatch_action(dr_shell::actions::OpenSettings);
+    cx.run_until_parked();
+    let (y, dy) = (
+        f32::from(edge.top()) + 4.0,
+        f32::from(edge.size.height) - 8.0,
+    );
+    swipe(cx, (x, y), (0.0, dy));
+    assert_eq!(front(&view, cx), Some(chapters[0].key()));
+    assert_eq!(stand(&view, cx), Stand::Paper);
 }
 
 #[gpui::test]
@@ -458,7 +470,7 @@ fn a_searched_line_opens_its_page_on_the_paper(cx: &mut TestAppContext) {
         ws.book
             .v3()
             .unwrap()
-            .entry(&id.to_string())
+            .entry(id.as_str())
             .unwrap()
             .title
             .clone()
@@ -539,4 +551,158 @@ fn a_tap_on_the_foot_row_counts_while_the_page_still_coasts(cx: &mut TestAppCont
     let more = bounds(cx, "phone-more").center();
     tap(cx, more);
     assert!(seen(cx, "phone-page-card-card").is_some(), "⋯ opened");
+}
+
+#[gpui::test]
+fn a_second_tap_on_the_more_button_never_deletes_the_page(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    let chapter = chapters(&view, cx).remove(0);
+    show(&view, cx, &chapter);
+    let more = bounds(cx, "phone-more").center();
+    tap(cx, more);
+    bounds(cx, "phone-page-card-card");
+    // The card is up for a while: this is no double tap.
+    std::thread::sleep(Duration::from_millis(600));
+    pump(cx);
+    tap(cx, more);
+    assert_eq!(chapters(&view, cx).first(), Some(&chapter));
+}
+
+/// Time stands still but for what a test lets pass.
+fn wait(cx: &mut VisualTestContext, ms: u64) {
+    dr_ui::anim::freeze(Some(dr_ui::anim::now() + Duration::from_millis(ms)));
+    pump(cx);
+}
+
+fn with_motion(cx: &mut VisualTestContext) {
+    dr_ui::anim::freeze(Some(dr_ui::anim::now()));
+    cx.update(|_, cx| {
+        Settings::update(cx, |f| f.set(registry::REDUCE_MOTION, json!(false), None)).unwrap();
+    });
+    pump(cx);
+}
+
+fn nudge_seen(cx: &mut VisualTestContext) -> bool {
+    cx.update(|_, cx| {
+        Settings::device_memory(cx, "guides.seen")
+            .is_some_and(|v| v.to_string().contains("phone-paper"))
+    })
+}
+
+/// The first book opened on a device: the paper goes a little to both sides
+/// by itself, and never again.
+#[gpui::test]
+fn the_first_book_shows_what_lies_under_its_paper_once(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    with_motion(cx);
+    let x = |cx: &mut VisualTestContext| f32::from(bounds(cx, "phone-paper").left());
+    wait(cx, 400);
+    assert_eq!(x(cx), 0.0, "the workspace stands still first");
+    assert!(!nudge_seen(cx));
+    wait(cx, 100);
+    assert!(nudge_seen(cx));
+    wait(cx, 1000);
+    assert_eq!(x(cx), 50.0);
+    assert!(seen(cx, "phone-left").is_some());
+    assert_eq!(stand(&view, cx), Stand::Paper, "nothing is open");
+    wait(cx, 1450);
+    assert_eq!(x(cx), -50.0);
+    assert!(seen(cx, "phone-right").is_some());
+    wait(cx, 1000);
+    assert_eq!(x(cx), 0.0);
+    wait(cx, 5000);
+    assert_eq!(x(cx), 0.0);
+
+    // Another window of the same device.
+    let (view, cx) = cx.add_window_view(Shell::new);
+    cx.simulate_resize(size(px(W), px(H)));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while view.read_with(cx, |ws, _| ws.book.v3().is_none()) {
+        assert!(Instant::now() < deadline, "timed out waiting for the book");
+        std::thread::sleep(Duration::from_millis(2));
+        pump(cx);
+    }
+    pump(cx);
+    for _ in 0..10 {
+        wait(cx, 400);
+        assert_eq!(bounds(cx, "phone-paper").left(), px(0.0));
+    }
+    dr_ui::anim::freeze(None);
+}
+
+/// A finger stops it where it is and does what it does.
+#[gpui::test]
+fn a_finger_stops_the_paper_that_moves_by_itself(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    with_motion(cx);
+    wait(cx, 500);
+    wait(cx, 1000);
+    assert_eq!(bounds(cx, "phone-paper").left(), px(50.0));
+
+    // The finger comes down: the paper stays under it, then goes back.
+    let at = |x: f32| point(px(x), px(400.0));
+    touch(cx, 1, TouchPhase::Started, at(200.0));
+    wait(cx, 300);
+    assert_eq!(bounds(cx, "phone-paper").left(), px(50.0));
+    // It pushes the paper on from where it is.
+    touch(cx, 1, TouchPhase::Moved, at(260.0));
+    touch(cx, 1, TouchPhase::Moved, at(300.0));
+    assert_eq!(bounds(cx, "phone-paper").left(), px(150.0));
+    touch(cx, 1, TouchPhase::Ended, at(300.0));
+    wait(cx, 1000);
+    assert_eq!(stand(&view, cx), Stand::Side(Side::Left));
+
+    tap(cx, point(px(W - 20.0), px(400.0)));
+    wait(cx, 1000);
+    for _ in 0..10 {
+        wait(cx, 400);
+        assert_eq!(bounds(cx, "phone-paper").left(), px(0.0));
+    }
+    dr_ui::anim::freeze(None);
+}
+
+/// One that only touches it sends it back.
+#[gpui::test]
+fn the_paper_goes_back_after_a_touch(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (_view, cx) = open(cx, &lib, &id);
+    with_motion(cx);
+    wait(cx, 500);
+    wait(cx, 1000);
+    tap(cx, point(px(200.0), px(400.0)));
+    assert_eq!(bounds(cx, "phone-paper").left(), px(50.0));
+    wait(cx, 1000);
+    for _ in 0..10 {
+        wait(cx, 400);
+        assert_eq!(bounds(cx, "phone-paper").left(), px(0.0));
+    }
+    dr_ui::anim::freeze(None);
+}
+
+/// Not over or under anything else that asks for the author.
+#[gpui::test]
+fn the_paper_waits_until_nothing_is_in_front_of_it(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    cx.update(|window, cx| {
+        view.update(cx, |ws, cx| ws.toggle_search(window, cx));
+    });
+    with_motion(cx);
+    for _ in 0..10 {
+        wait(cx, 400);
+        assert_eq!(bounds(cx, "phone-paper").left(), px(0.0));
+    }
+    assert!(!nudge_seen(cx));
+    cx.update(|window, cx| {
+        view.update(cx, |ws, cx| ws.toggle_search(window, cx));
+    });
+    pump(cx);
+    wait(cx, 0);
+    wait(cx, 500);
+    wait(cx, 1000);
+    assert_eq!(bounds(cx, "phone-paper").left(), px(50.0));
+    dr_ui::anim::freeze(None);
 }

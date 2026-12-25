@@ -525,6 +525,11 @@ fn held(
     {
         state.update(cx, |s, _| if open { s.open_now() } else { s.dismiss() });
     }
+    // What was held is being carried off ([`crate::touch::carried`]): its
+    // card closes under it.
+    if cx.has_active_drag() && state.read(cx).phase == Phase::Open {
+        state.update(cx, |s, _| s.dismiss());
+    }
     let hold = state.clone();
     let press = card.press.is_some().then(|| state.clone());
     let target = div()

@@ -15,6 +15,7 @@
 - [loro-schema.md](loro-schema.md)：Loro 文档结构
 - [foundation.md](foundation.md)：阶段 0 的探针与基座 F1–F8 的原始计划；各自的结论在 `spikes/`、`foundations/`
 - [phone.md](phone.md)：手机版的外壳：一张稿纸压着左右栏和时间线，手势、尺寸、在 Mac 上怎么看
+- [phone-ios.md](phone-ios.md)：iPhone 应用：怎么构建和在模拟器里跑，手机上关着什么、为什么，键盘怎么接，量过的数，还缺什么
 - [modules.md](modules.md)：功能模块 M01–M43 的清单和对应的旧代码；各自的结论在 `modules/`
 - [k4-ui.md](k4-ui.md)：界面接回 v3 时的分组（G1–G4、K5）和共同的规矩
 - [handoff/README.md](handoff/README.md)：开一路工作、真窗口验收、整合时别处没写的规矩

@@ -9,6 +9,7 @@
 //! every dialog: it settles and closes the ones open when the release begins.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
 use dr_i18n::{
@@ -36,6 +37,7 @@ use dr_ui::{
     sand::{self, Icon, KindMark},
     style::DrStyled,
     tokens::{Rgb, radius, surface},
+    touch,
 };
 use dr_workspace::{
     Actor, Workspace as Library, WsError,
@@ -285,7 +287,8 @@ fn track(dialog: WeakEntity<SaveTemplateDialog>, cx: &mut App) {
                 d.overwrite_open = false;
                 d.jobs.drained()
             }));
-            dr_shell::dialogs::hide(cx, dialog.entity_id());
+            let leave = dialog.read(cx).leave.clone();
+            go(leave, dialog.entity_id(), cx);
         }
         async move {
             futures::future::join_all(drained)
@@ -296,6 +299,13 @@ fn track(dialog: WeakEntity<SaveTemplateDialog>, cx: &mut App) {
         }
         .boxed_local()
     });
+}
+
+fn go(leave: Option<Leave>, dialog: gpui::EntityId, cx: &mut App) {
+    match leave {
+        Some(leave) => leave(cx),
+        None => dr_shell::dialogs::hide(cx, dialog),
+    }
 }
 
 /// Opens the 「另存为项目模板」 modal over the active window.
@@ -311,8 +321,33 @@ pub fn open(host: SaveProjectTemplateHost, window: &mut Window, cx: &mut App) {
     dr_shell::dialogs::show_in(handle, cx, view.into());
 }
 
+/// What closes the dialog when it is not the shell's own (a phone's page
+/// over 「项目模板」).
+pub(crate) type Leave = Rc<dyn Fn(&mut App)>;
+
+/// The same, for a page that shows it itself: `leave` takes it away.
+pub(crate) fn inside(
+    host: SaveProjectTemplateHost,
+    leave: Leave,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<Entity<SaveTemplateDialog>> {
+    if dr_shell::release::is_releasing(cx)
+        || host.book_id.is_empty()
+        || host.library.upgrade().is_none()
+    {
+        return None;
+    }
+    Some(cx.new(|cx| {
+        let mut dialog = SaveTemplateDialog::new(host, window, cx);
+        dialog.leave = Some(leave);
+        dialog
+    }))
+}
+
 pub struct SaveTemplateDialog {
     host: SaveProjectTemplateHost,
+    leave: Option<Leave>,
     jobs: Jobs,
     releasing: bool,
     focus: FocusHandle,
@@ -382,6 +417,7 @@ impl SaveTemplateDialog {
 
         let mut dialog = Self {
             host,
+            leave: None,
             jobs: Jobs::default(),
             releasing: false,
             focus: focus.clone(),
@@ -688,8 +724,7 @@ impl SaveTemplateDialog {
             cx.notify();
         } else if !self.busy {
             let _ = window;
-            let id = cx.entity_id();
-            dr_shell::dialogs::hide(cx, id);
+            self.go(cx);
         }
     }
 
@@ -698,8 +733,12 @@ impl SaveTemplateDialog {
             return;
         }
         self.overwrite_open = false;
-        let id = cx.entity_id();
-        dr_shell::dialogs::hide(cx, id);
+        self.go(cx);
+    }
+
+    /// Takes the dialog away.
+    fn go(&self, cx: &mut Context<Self>) {
+        go(self.leave.clone(), cx.entity_id(), cx);
     }
 
     pub fn submit_new(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -787,7 +826,6 @@ impl SaveTemplateDialog {
         cx.notify();
 
         let lease = self.jobs.enter(lib);
-        let entity_id = cx.entity_id();
         self.task = Some(cx.spawn(async move |this, cx| {
             let res = cx
                 .background_executor()
@@ -797,9 +835,7 @@ impl SaveTemplateDialog {
                 d.set_busy(false, cx);
                 d.task = None;
                 match res {
-                    Ok(_) => {
-                        dr_shell::dialogs::hide(cx, entity_id);
-                    }
+                    Ok(_) => d.go(cx),
                     Err(err) => {
                         log::warn!("project_template.save failed: {err}");
                         d.error = Some(keys::project_templates::SAVE_FAILED);
@@ -871,6 +907,12 @@ impl SaveTemplateDialog {
         let s = theme.scale;
         let (page, rail) = (theme.density.page(), theme.density.rail());
         let entity = cx.entity();
+        // A finger folds and ticks on the whole height of a line.
+        let (row_h, disc_w, disc_h) = if theme.touch() {
+            (crate::phone::TARGET, 28.0, crate::phone::TARGET)
+        } else {
+            (30.0 - page.rail_row_less, 16.0, 16.0)
+        };
 
         for id in ids {
             let Some(node) = snap.entries.get(id) else {
@@ -894,8 +936,8 @@ impl SaveTemplateDialog {
                 div()
                     .id(ElementId::Name(disc_sel.clone().into()))
                     .debug_selector(move || disc_sel.clone())
-                    .w(px(16.0))
-                    .h(px(16.0))
+                    .w(px(disc_w))
+                    .h(px(disc_h))
                     .flex_none()
                     .flex()
                     .items_center()
@@ -917,7 +959,11 @@ impl SaveTemplateDialog {
                     ))
                     .into_any_element()
             } else {
-                div().w(px(16.0)).h(px(16.0)).flex_none().into_any_element()
+                div()
+                    .w(px(disc_w))
+                    .h(px(16.0))
+                    .flex_none()
+                    .into_any_element()
             };
 
             let mark_el = {
@@ -973,7 +1019,7 @@ impl SaveTemplateDialog {
                 cx,
             )
             .debug_selector(move || row_sel.clone())
-            .min_h(px(30.0 - page.rail_row_less))
+            .min_h(px(row_h))
             .pl(px(rail.row_gap + depth as f32 * 16.0))
             .pr(px(rail.card_pad_y))
             .flex()
@@ -1020,6 +1066,83 @@ impl SaveTemplateDialog {
         }
     }
 
+    /// The project's views, each with whether its 「标尺钉」 go into the
+    /// template.
+    fn render_pin_rows(&self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let theme = Theme::of(window, cx);
+        let (p, s) = (theme.palette, theme.scale);
+        let (page, rail) = (theme.density.page(), theme.density.rail());
+        let entity = cx.entity();
+        let views = self
+            .snapshot
+            .as_ref()
+            .map(|s| s.views.clone())
+            .unwrap_or_default();
+
+        let mut pin_rows = Vec::with_capacity(views.len());
+        for view in &views {
+            let vid = view.id.clone();
+            let checked = self.view_pins.contains(&vid);
+            let entity = entity.clone();
+            let pin_id = format!("v3-save-tpl-pin-{vid}");
+            let pin_sel = pin_id.clone();
+            let vname: SharedString = view.name.clone().into();
+            pin_rows.push(
+                glass::glass_box(
+                    ElementId::Name(pin_id.into()),
+                    GlassKind::Hidden,
+                    Mode {
+                        disabled: self.busy,
+                        ..Mode::default()
+                    },
+                    false,
+                    Spec::new(Tone::Clear, radius::MENU_ROW),
+                    window,
+                    cx,
+                )
+                .debug_selector(move || pin_sel.clone())
+                .min_h(px(if theme.touch() {
+                    crate::phone::TARGET
+                } else {
+                    30.0 - page.rail_row_less
+                }))
+                .px(px(rail.card_pad_y))
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(rail.card_pad_y))
+                .rounded(px(radius::MENU_ROW))
+                .font_role(Role::Ui)
+                .type_px(s.secondary, s.line_body)
+                .text_color(p.ink(1).solid())
+                .role(gpui::Role::CheckBox)
+                .aria_label(vname.clone())
+                .aria_selected(checked)
+                .when(!self.busy, |el| {
+                    el.cursor_pointer().on_click(move |_, _, cx| {
+                        entity.update(cx, |d, cx| d.toggle_view_pin(&vid, cx));
+                    })
+                })
+                .child(div().flex_1().min_w_0().truncate().child(vname))
+                .child(if checked {
+                    div()
+                        .w(px(16.0))
+                        .h(px(16.0))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(sand::icon(Icon::Check, 16.0, p.ink(2).solid()))
+                        .into_any_element()
+                } else {
+                    div().w(px(16.0)).h(px(16.0)).flex_none().into_any_element()
+                })
+                .into_any_element(),
+            );
+        }
+        pin_rows
+    }
+
     fn render_overwrite_menu(
         &self,
         window: &mut Window,
@@ -1060,6 +1183,235 @@ impl SaveTemplateDialog {
             None => Place::Center,
         };
         Some(overlay::float_in_dialog(place, menu).into_any_element())
+    }
+
+    /// On a phone: a page over 「项目模板」, the dialog's two columns one
+    /// under the other and its two actions at the foot.
+    fn page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let theme = Theme::of(window, cx);
+        let (p, s, rail) = (theme.palette, theme.scale, theme.density.rail());
+        let entity = cx.entity();
+        let mut tree = Vec::new();
+        if let Some(roots) = self.snapshot.as_ref().map(|s| s.roots.clone()) {
+            self.render_tree_rows(&roots, 0, &mut tree, window, cx);
+        }
+        let pins = self.render_pin_rows(window, cx);
+        let field = |id: &'static str, input: AnyElement| {
+            div()
+                .id(id)
+                .debug_selector(move || id.into())
+                .child(input)
+                .into_any_element()
+        };
+        let said = |id: &'static str, text: String| {
+            div()
+                .id(id)
+                .debug_selector(move || id.into())
+                .font_role(Role::Ui)
+                .type_px(s.body, s.line_body)
+                .text_color(p.ink(2).solid())
+                .child(text)
+                .into_any_element()
+        };
+        let rows = |id: &'static str, rows: Vec<AnyElement>| {
+            glass::surface(
+                glass::Ground::flat(p.paper),
+                paper::slip_box(id, p)
+                    .debug_selector(move || id.into())
+                    .gap(px(0.0))
+                    .p(px(4.0))
+                    .children(rows),
+            )
+            .into_any_element()
+        };
+        let form = div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(rail.card_gap + 6.0))
+            .child(label_above(
+                t(cx, keys::template_editor::NAME),
+                field("v3-save-tpl-name", self.name.clone().into_any_element()),
+                &theme,
+            ))
+            .child(label_above(
+                t(cx, keys::project_templates::DESCRIPTION),
+                field(
+                    "v3-save-tpl-description",
+                    self.description.clone().into_any_element(),
+                ),
+                &theme,
+            ))
+            .child(label_above(
+                t(cx, keys::k4_pages::ENTRIES),
+                rows("v3-save-tpl-tree", tree),
+                &theme,
+            ))
+            .when(!pins.is_empty(), |el| {
+                el.child(label_above(
+                    t(cx, keys::project_templates::TIME_PINS),
+                    rows("v3-save-tpl-pins", pins),
+                    &theme,
+                ))
+            })
+            .child(label_above(
+                t(cx, keys::project_home::project_template::BOOK),
+                said("v3-save-tpl-book-summary", self.book_summary_text(cx)),
+                &theme,
+            ))
+            .child(label_above(
+                t(cx, keys::project_templates::LEFT_RAIL),
+                said("v3-save-tpl-rail-summary", self.rail_summary_text(cx)),
+                &theme,
+            ))
+            .child(
+                paper::label(t(cx, keys::template_editor::FOR_AGENT), &theme).mt(px(rail.item_gap)),
+            )
+            .child(label_above(
+                t(cx, keys::template_editor::NAME),
+                field(
+                    "v3-save-tpl-agent-name",
+                    self.agent_name.clone().into_any_element(),
+                ),
+                &theme,
+            ))
+            .child(label_above(
+                t(cx, keys::template_editor::DESCRIPTION),
+                field(
+                    "v3-save-tpl-agent-description",
+                    self.agent_description.clone().into_any_element(),
+                ),
+                &theme,
+            ))
+            .child(label_above(
+                t(cx, keys::template_editor::INSTRUCTIONS),
+                field(
+                    "v3-save-tpl-agent-instructions",
+                    self.agent_instructions.clone().into_any_element(),
+                ),
+                &theme,
+            ));
+        let ready =
+            !self.busy && self.snapshot.is_some() && !self.name.read(cx).text().trim().is_empty();
+        let over = !self.busy && !self.overwrite_templates().is_empty();
+        let (list, submit) = (entity.clone(), entity.clone());
+        let foot = crate::phone::buttons(vec![
+            Button::new(
+                "v3-save-tpl-overwrite",
+                t(cx, keys::project_templates::OVERWRITE),
+            )
+            .full_width()
+            .disabled(!over)
+            .on_click(move |_, window, cx| {
+                window.blur(cx);
+                list.update(cx, |d, cx| {
+                    d.overwrite_open = true;
+                    cx.notify();
+                });
+            })
+            .into_any_element(),
+            Button::new(
+                "v3-save-tpl-submit",
+                if self.busy {
+                    t(cx, keys::common::SAVING)
+                } else {
+                    t(cx, keys::template_editor::NEW_TEMPLATE)
+                },
+            )
+            .primary()
+            .full_width()
+            .disabled(!ready)
+            .on_click(move |_, window, cx| {
+                window.blur(cx);
+                submit.update(cx, |d, cx| d.submit_new(window, cx));
+            })
+            .into_any_element(),
+        ]);
+        let error = self.error.map(|key| {
+            div()
+                .id("v3-save-tpl-error")
+                .debug_selector(|| "v3-save-tpl-error".into())
+                .font_role(Role::Ui)
+                .type_px(s.caption, s.line_caption)
+                .text_color(p.danger.solid())
+                .child(t(cx, key))
+        });
+        let body = div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(
+                scroll_y("v3-save-tpl-form-scroll")
+                    .debug_selector(|| "v3-save-tpl-form-scroll".into())
+                    .flex_1()
+                    .min_h_0()
+                    .px(px(16.0))
+                    .pt(px(6.0))
+                    .pb(px(24.0))
+                    .child(form),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .px(px(16.0))
+                    .pt(px(8.0))
+                    .pb(px(touch::edge(cx) + 8.0))
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.0))
+                    .children(error)
+                    .child(foot),
+            );
+        let menu = self.overwrite_open.then(|| {
+            let close = entity.clone();
+            let rows = self.overwrite_templates().iter().map(|tpl| {
+                let (entity, id) = (entity.clone(), tpl.id.clone());
+                MenuItem::plain(
+                    ElementId::Name(format!("v3-save-tpl-overwrite-item-{id}").into()),
+                    tpl.name.clone(),
+                )
+                .on_click(move |_, window, cx| {
+                    entity.update(cx, |d, cx| d.submit_overwrite(&id, window, cx));
+                })
+            });
+            touch::sheet(
+                "v3-save-tpl-overwrite-menu",
+                div()
+                    .py(px(6.0))
+                    .flex()
+                    .flex_col()
+                    .children(rows.collect::<Vec<_>>()),
+                Rc::new(move |_, cx| {
+                    close.update(cx, |d, cx| {
+                        d.overwrite_open = false;
+                        cx.notify();
+                    })
+                }),
+                window,
+                cx,
+            )
+        });
+        let page = touch::Page::new(
+            "v3-save-template-page",
+            t(cx, keys::project_home::project_template::SAVE_AS),
+            t(cx, keys::shell_ui::BACK_PLAIN),
+            move |window, cx| {
+                window.blur(cx);
+                entity.update(cx, |d, cx| d.close(cx));
+            },
+        )
+        .render(body, window, cx);
+        div()
+            .id("v3-save-template-root")
+            .track_focus(&self.focus)
+            .absolute()
+            .inset_0()
+            .on_action(cx.listener(|this, _: &Dismiss, window, cx| {
+                this.cancel_or_close_menu(window, cx);
+            }))
+            .child(page)
+            .children(menu)
+            .into_any_element()
     }
 }
 
@@ -1102,6 +1454,9 @@ fn agent_subrow(label: SharedString, field: AnyElement, top: bool, theme: &Theme
 
 impl Render for SaveTemplateDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if touch::is_phone(cx) {
+            return self.page(window, cx);
+        }
         let theme = Theme::of(window, cx);
         let p = theme.palette;
         let s = theme.scale;
@@ -1150,69 +1505,7 @@ impl Render for SaveTemplateDialog {
 
         let book_summary = self.book_summary_text(cx);
         let rail_summary = self.rail_summary_text(cx);
-        let views = self
-            .snapshot
-            .as_ref()
-            .map(|s| s.views.clone())
-            .unwrap_or_default();
-
-        let mut pin_rows = Vec::with_capacity(views.len());
-        for view in &views {
-            let vid = view.id.clone();
-            let checked = self.view_pins.contains(&vid);
-            let entity = entity.clone();
-            let pin_id = format!("v3-save-tpl-pin-{vid}");
-            let pin_sel = pin_id.clone();
-            let vname: SharedString = view.name.clone().into();
-            pin_rows.push(
-                glass::glass_box(
-                    ElementId::Name(pin_id.into()),
-                    GlassKind::Hidden,
-                    Mode {
-                        disabled: self.busy,
-                        ..Mode::default()
-                    },
-                    false,
-                    Spec::new(Tone::Clear, radius::MENU_ROW),
-                    window,
-                    cx,
-                )
-                .debug_selector(move || pin_sel.clone())
-                .min_h(px(30.0 - page.rail_row_less))
-                .px(px(rail.card_pad_y))
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(px(rail.card_pad_y))
-                .rounded(px(radius::MENU_ROW))
-                .font_role(Role::Ui)
-                .type_px(s.secondary, s.line_body)
-                .text_color(p.ink(1).solid())
-                .role(gpui::Role::CheckBox)
-                .aria_label(vname.clone())
-                .aria_selected(checked)
-                .when(!self.busy, |el| {
-                    el.cursor_pointer().on_click(move |_, _, cx| {
-                        entity.update(cx, |d, cx| d.toggle_view_pin(&vid, cx));
-                    })
-                })
-                .child(div().flex_1().min_w_0().truncate().child(vname))
-                .child(if checked {
-                    div()
-                        .w(px(16.0))
-                        .h(px(16.0))
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(sand::icon(Icon::Check, 16.0, p.ink(2).solid()))
-                        .into_any_element()
-                } else {
-                    div().w(px(16.0)).h(px(16.0)).flex_none().into_any_element()
-                })
-                .into_any_element(),
-            );
-        }
+        let pin_rows = self.render_pin_rows(window, cx);
 
         let agent_box = div()
             .flex()
@@ -1448,5 +1741,6 @@ impl Render for SaveTemplateDialog {
             }))
             .child(dialog)
             .children(overwrite_menu)
+            .into_any_element()
     }
 }

@@ -381,7 +381,7 @@ impl RenderOnce for TabDock {
                 el.child(
                     gpui::canvas(
                         move |bounds, window, cx| {
-                            if reveal_pill(&sc, bounds, leads, trails) {
+                            if reveal_pill(&sc, bounds, leads, trails, cx) {
                                 window.request_animation_frame();
                             }
                             if sc.bounds().size.width > px(0.0) && !growing {

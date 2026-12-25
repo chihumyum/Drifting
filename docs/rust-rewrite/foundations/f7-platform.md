@@ -41,7 +41,7 @@ let crash_reports = dr_platform::crash::init(CrashConfig::for_build(platform, di
                                                            // 必须第一个：在崩溃上报子进程里它不返回
 dr_platform::logging::init(&LogConfig::for_build(dirs.as_ref().map(|d| d.logs.as_path())));
 let Some(instance) = dr_platform::single_instance::acquire(platform, &args).primary() else { return };
-let library = library::open_active(&dirs.own, version);   // 另一个线程：带设备身份打开库（app/drifting/src/library.rs）；新版自己的东西都在 dirs.own
+let library = library::open_active(&dirs.own, version);   // 另一个线程：带设备身份打开库（crates/dr-app/src/library.rs）；新版自己的东西都在 dirs.own
 let deep_links = DeepLinks::new(platform.url_scheme);
 deep_links.push_args(&args);                               // Windows：链接是命令行参数
 instance.listen(move |args| deep_links.push_args(args));   // Windows：后来的进程转过来的
@@ -418,7 +418,7 @@ M3 Pro，release 构建，机器负载 15–18（其他会话在编译）。
 
 2026-11-08，监管会话交的两件事，详细都在 [m39-feedback.md](../modules/m39-feedback.md)：
 
-- **设备身份**：`app/drifting/src/library.rs` 打开库时把 `dr_store::Device::open(<应用本机数据目录>)` 放进 `LibraryOptions::device`。身份文件和 `library/` 同级、不在库里面；开发构建的数据目录本来就不是正式版的，`DRIFTING_PROFILE` 再把每个 worktree 分开。身份文件坏了库照样打开，只是写作日不存。三个单测证明打开后 `writing_device()` 有值，真机用临时 profile 跑过一次。
+- **设备身份**：`crates/dr-app/src/library.rs` 打开库时把 `dr_store::Device::open(<应用本机数据目录>)` 放进 `LibraryOptions::device`。身份文件和 `library/` 同级、不在库里面；开发构建的数据目录本来就不是正式版的，`DRIFTING_PROFILE` 再把每个 worktree 分开。身份文件坏了库照样打开，只是写作日不存。三个单测证明打开后 `writing_device()` 有值，真机用临时 profile 跑过一次。
 - **M39 客户端**：`dr-platform` 加了 `diagnostics`、`feedback`，`sanitize` 补全成旧版整套；对话框是新 crate `dr-view-feedback`；外壳只加挂接点（`dialogs.rs`、`SendFeedback`、工作区的 `dialog` 栏位、通知行可点），逐条列在 m39-feedback.md。测试只对本机 `127.0.0.1` 上的假服务发。
 
 ## 第三轮：反馈对话框收尾、导入退出等待、符号与上报的本机验收

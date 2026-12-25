@@ -45,49 +45,25 @@ hot-reload = ["gpui/hot-reload"]
 [dependencies]
 anyhow.workspace = true
 dr-account.workspace = true
+# The library, sync and the views, put together as in app/drifting-ios.
+dr-app.workspace = true
 dr-debug-bridge = { workspace = true, optional = true }
-# PF: where ⌘V in a body reads other programs' formatting from
-# (`set_clipboard_html` with dr-platform's reader).
-dr-editor.workspace = true
 dr-mcp.workspace = true
 dr-platform.workspace = true
 dr-shell.workspace = true
-# F2's device identity for the library (writing days, epochs).
-dr-store.workspace = true
-dr-sync.workspace = true
 dr-ui.workspace = true
-dr-view-account.workspace = true
 dr-view-agent.workspace = true
-dr-view-element-overview.workspace = true
-dr-view-elements.workspace = true
-dr-view-feedback.workspace = true
-dr-view-home.workspace = true
 dr-view-import.workspace = true
-dr-view-material.workspace = true
-dr-view-module-bench.workspace = true
-dr-view-transfer.workspace = true
 # M42: automatic updates.
 dr-view-update.workspace = true
-dr-view-page.workspace = true
-dr-view-plot.workspace = true
-dr-view-relations.workspace = true
-dr-view-sea.workspace = true
-dr-view-shelf.workspace = true
-dr-view-timeline.workspace = true
-dr-view-templates.workspace = true
 dr-workspace.workspace = true
-# M41's restore waits on the shell's library swap.
-futures.workspace = true
 gpui.workspace = true
 gpui_platform.workspace = true
 log.workspace = true
-# The library's open failure by SQLite's class of error (`library::open_failure_cause`).
-rusqlite.workspace = true
 # DRIFTING_CHECK (development builds): F3's queries the self-check reads.
 serde_json.workspace = true
 
 [dev-dependencies]
-dr-agent.workspace = true
 # `custom-service-acceptance`: a stand-in for a service on the internet.
 dr-agent-providers = { workspace = true, features = ["test-support"] }
 # The 0.1 clients' MCP connections through the real executable
@@ -95,14 +71,27 @@ dr-agent-providers = { workspace = true, features = ["test-support"] }
 # (`data_folder_tests`): a Runtime with the book tools, an MCP client that
 # starts the configured command (rmcp), the reactor, Codex's format.
 dr-agent-tools.workspace = true
+dr-agent.workspace = true
 # The release identity's folders on a synthetic 0.1 data folder
 # (`data_folder_tests`, with dr-import-v1's test library).
 dr-import-v1.workspace = true
 dr-model.workspace = true
+dr-store.workspace = true
 dr-testkit.workspace = true
+dr-view-elements.workspace = true
+dr-view-home.workspace = true
+dr-view-material.workspace = true
+dr-view-page.workspace = true
+dr-view-plot.workspace = true
+dr-view-relations.workspace = true
+dr-view-sea.workspace = true
 dr-view-search.workspace = true
+dr-view-shelf.workspace = true
+dr-view-templates.workspace = true
+dr-view-timeline.workspace = true
+dr-view-transfer.workspace = true
+futures.workspace = true
 gpui = { workspace = true, features = ["test-support"] }
-gpui-prose.workspace = true
 gpui_platform = { workspace = true, features = ["runtime_shaders", "test-support"] }
 rmcp.workspace = true
 rusqlite.workspace = true

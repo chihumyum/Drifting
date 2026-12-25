@@ -947,7 +947,7 @@ fn phone<'a>(
             body: cx.new(|_| Conversation).into(),
         });
         let offered = std::cell::RefCell::new(None::<String>);
-        dr_shell::pages::set_agent_words(cx, move |_, words, _| {
+        dr_shell::pages::set_agent_offer(cx, move |_, words, _| {
             let mut text = held.borrow_mut();
             let last = offered.replace(words.clone());
             if text.is_empty() || Some(&*text) == last.as_ref() {

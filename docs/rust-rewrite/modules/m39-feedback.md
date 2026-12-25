@@ -57,7 +57,7 @@
 
 **为什么要接**：之前不管作者登没登录、书库在不在同步，摘要的同步那段一律是 `authorityStatus: local`、`providerMode: local`、什么都没排队、没有错误代号。维护者靠这段判断一份反馈是不是同步出了问题，错报一个「本机库」比什么都不报还糟。
 
-**怎么接的**：同步运行时归 App（`app/drifting/src/sync.rs`），它像登记稿纸角记号那样，用 `dr_shell::sync::set_diagnostics_hook` 登记一个「现在同步是什么状态」；对话框打开时用 `dr_shell::sync::diagnostics(cx)` 取一次（和更新那段一样，只在打开时取一次，预览的就是发出去的），没人登记时就是原来的 `local`。运行时的状态怎么翻成摘要的字段，在 `dr-sync` 的 `diagnostics_snapshot` 里（服务层，不碰界面）；对话框只依赖外壳，依赖方向照旧往下指。
+**怎么接的**：同步运行时归 App（`crates/dr-app/src/sync.rs`），它像登记稿纸角记号那样，用 `dr_shell::sync::set_diagnostics_hook` 登记一个「现在同步是什么状态」；对话框打开时用 `dr_shell::sync::diagnostics(cx)` 取一次（和更新那段一样，只在打开时取一次，预览的就是发出去的），没人登记时就是原来的 `local`。运行时的状态怎么翻成摘要的字段，在 `dr-sync` 的 `diagnostics_snapshot` 里（服务层，不碰界面）；对话框只依赖外壳，依赖方向照旧往下指。
 
 **不同步的库**：本机库、没登录（运行时的 `local_only`、`signed_out`）还是 `SyncSnapshot::local()`，整份摘要和以前逐字相同（测试逐字比对）。**启动时还在核对登录**（打开的是账号书库、会话还没核完，运行时这时按没登录等着）：报 `authorityStatus: loading`、`providerMode: hosted`，其余是默认值，不报 `local`；`loading` 是旧版「还不知道」的说法。
 
@@ -188,11 +188,11 @@ F6 也在改 dr-shell，逐条列出，合并时好对：
 
 ## 设备身份（M07 待协调 1）
 
-- **做法**：`app/drifting/src/library.rs` 的 `open(data, version)`：`dr_store::Device::open(<应用本机数据目录>)` 放进 `LibraryOptions::device`，再在 `<数据目录>/library` 打开库。`main` 原来调 `Workspace::open_dir`，现在调它。
+- **做法**：`crates/dr-app/src/library.rs` 的 `open(data, version)`：`dr_store::Device::open(<应用本机数据目录>)` 放进 `LibraryOptions::device`，再在 `<数据目录>/library` 打开库。`main` 原来调 `Workspace::open_dir`，现在调它。
 - **身份文件放哪**：应用本机数据目录，和 `library/` 同级、不在库里面：`sync-installation-v2.json`（和旧版同一个文件、同一个格式，交接后正式版身份找到的就是旧版那份，写作日里还是同一台设备）、`device-machine-v1.json`（这个身份属于哪台机器：macOS `IOPlatformUUID`、Windows `MachineGuid` 的加盐摘要，F2 已做）、`library-watermarks.json`。
 - **开发 profile 隔离**：开发构建的数据目录是 `cc.drifting.next.dev`，永远不是正式版的；`cargo xtask dev` 在每个 worktree 设 `DRIFTING_PROFILE`，数据目录变成 `cc.drifting.next.dev.<profile>`，所以每个 worktree 各有一份设备身份，互不相同，也不和正式版共用。
 - **身份读不出来时**（文件损坏，F2 不会自己改写它）：库照样打开，只是不带设备，写作日只数不存，日志里写明原因。不因为这个打不开书。
-- **测试**：`app/drifting/src/library.rs` 三个单测——打开后 `writing_device()` 有值、等于这台设备的键、身份文件在数据目录而不在库目录、重开还是同一台；两个数据目录是两台设备；身份文件损坏时库照样打开、`writing_device()` 为空、坏文件原样不动。另外真机跑了一次：用临时 profile 启动应用，身份文件和机器绑定出现在该 profile 自己的数据目录、和 `library/` 同级，启动时不生成诊断 id；跑完删掉了这个临时 profile。
+- **测试**：`crates/dr-app/src/library.rs` 三个单测——打开后 `writing_device()` 有值、等于这台设备的键、身份文件在数据目录而不在库目录、重开还是同一台；两个数据目录是两台设备；身份文件损坏时库照样打开、`writing_device()` 为空、坏文件原样不动。另外真机跑了一次：用临时 profile 启动应用，身份文件和机器绑定出现在该 profile 自己的数据目录、和 `library/` 同级，启动时不生成诊断 id；跑完删掉了这个临时 profile。
 
 ## 代码位置
 
@@ -208,6 +208,6 @@ next/crates/dr-view-feedback/
 next/crates/dr-shell/src/dialogs.rs   挂接点（见「改了外壳的地方」）
 next/crates/dr-shell/src/sync.rs      摘要里同步那段的挂接点（set_diagnostics_hook、diagnostics）
 next/crates/dr-sync/src/diagnostics.rs 运行时状态翻成摘要的同步那段、代号
-next/app/drifting/src/sync.rs         登记摘要里的同步那段
-next/app/drifting/src/library.rs      带设备身份打开库
+next/crates/dr-app/src/sync.rs         登记摘要里的同步那段
+next/crates/dr-app/src/library.rs      带设备身份打开库
 ```

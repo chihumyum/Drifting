@@ -179,6 +179,10 @@ impl ElementOverview {
 
     /// Hands the card what it should say now, after the islands reloaded.
     pub(crate) fn sync_peek_facts(&mut self, cx: &mut Context<Self>) {
+        // A phone has the card at its foot in the sheet's place.
+        if dr_ui::touch::is_phone(cx) {
+            return;
+        }
         let facts = match self.island_subject() {
             Some(IslandSubject::Element(id)) => self.element_facts(&id, cx),
             Some(IslandSubject::Island(id)) if self.peek.read(cx).is_open() => {

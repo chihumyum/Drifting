@@ -472,8 +472,14 @@
     "wide": "Ancho"
   },
   "phone": {
+    "cannotChooseFiles": "La versión para teléfono aún no puede elegir archivos",
+    "cannotExportFiles": "La versión para teléfono aún no puede exportar archivos",
+    "format": "Formato",
+    "hideKeyboard": "Ocultar teclado",
     "links": "Enlaces",
-    "search": "Buscar"
+    "search": "Buscar",
+    "yesterday": "Ayer",
+    "noteMemory": "Escribe algo para recordar…"
   },
   "positionLink": {
     "copied": "Enlace de posición copiado"
@@ -1005,6 +1011,7 @@
     "pairs_one": "{{count}} par",
     "pairs_other": "{{count}} pares",
     "removeEntry": "Quitar «{{name}}»",
+    "swapSides": "Intercambiar los dos lados",
     "tab": "Relaciones"
   },
   "v5RelationsProse": {

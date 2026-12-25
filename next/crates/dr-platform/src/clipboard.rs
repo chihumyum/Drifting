@@ -10,6 +10,9 @@
 //!   fetched and nothing runs: RTF in, HTML text out.
 //! - **Windows**: the clipboard's `HTML Format` (CF_HTML), from where its
 //!   header says the HTML starts.
+//! - **iOS**: the general pasteboard's `public.html`. GPUI's iOS backend
+//!   carries plain text only (no custom metadata), so this is also how a
+//!   copy inside Drifting keeps its formatting there.
 //! - Elsewhere: none.
 //!
 //! Reading never fails: anything unreadable, or larger than [`MAX_BYTES`],
@@ -29,13 +32,17 @@ pub fn read_html() -> Option<String> {
     {
         win::read_html()
     }
-    #[cfg(not(any(target_os = "macos", windows)))]
+    #[cfg(target_os = "ios")]
+    {
+        ios::read_html()
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "ios", windows)))]
     {
         None
     }
 }
 
-/// Appends `html` (`public.html` on macOS, `HTML Format` / CF_HTML on Windows)
+/// Appends `html` (`public.html` on macOS and iOS, `HTML Format` / CF_HTML on Windows)
 /// to the system clipboard alongside what GPUI just wrote (plain text and
 /// custom metadata), so pasting into Word, Pages, browsers, or Notion preserves
 /// formatting while Drifting's own paste still reads GPUI's metadata.
@@ -51,7 +58,11 @@ pub fn write_html(html: &str) {
     {
         win::write_html(html);
     }
-    #[cfg(not(any(target_os = "macos", windows)))]
+    #[cfg(target_os = "ios")]
+    {
+        ios::write_html(html);
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "ios", windows)))]
     {
         let _ = html;
     }
@@ -323,6 +334,46 @@ mod mac {
                 );
             });
         }
+    }
+}
+
+#[cfg(target_os = "ios")]
+mod ios {
+    use objc2::runtime::AnyObject;
+    use objc2_foundation::{NSArray, NSData, NSDictionary, NSString};
+    use objc2_ui_kit::UIPasteboard;
+
+    use super::{MAX_BYTES, decode_html};
+
+    const HTML: &str = "public.html";
+    const TEXT: &str = "public.utf8-plain-text";
+
+    pub(super) fn read_html() -> Option<String> {
+        let kind = NSString::from_str(HTML);
+        let pasteboard = UIPasteboard::generalPasteboard();
+        if !pasteboard.containsPasteboardTypes(&NSArray::from_slice(&[&*kind])) {
+            return None;
+        }
+        let data = pasteboard.dataForPasteboardType(&kind)?;
+        (data.length() <= MAX_BYTES).then(|| decode_html(&data.to_vec()))
+    }
+
+    /// The plain text GPUI just wrote and `html`, as one item: UIKit's
+    /// `setData:forPasteboardType:` alone would replace the text.
+    pub(super) fn write_html(html: &str) {
+        let pasteboard = UIPasteboard::generalPasteboard();
+        // SAFETY: the shared pasteboard, on GPUI's UI thread (UIKit's main
+        // thread).
+        let Some(text) = (unsafe { pasteboard.string() }) else {
+            return;
+        };
+        let data = NSData::with_bytes(html.as_bytes());
+        let (text_kind, html_kind) = (NSString::from_str(TEXT), NSString::from_str(HTML));
+        let (text, data): (&AnyObject, &AnyObject) = (text.as_ref(), data.as_ref());
+        let item = NSDictionary::from_slices(&[&*text_kind, &*html_kind], &[text, data]);
+        // SAFETY: an item maps uniform type identifiers to the types UIKit
+        // takes for them: a string for plain text, data for HTML.
+        unsafe { pasteboard.setItems(&NSArray::from_slice(&[&*item])) };
     }
 }
 

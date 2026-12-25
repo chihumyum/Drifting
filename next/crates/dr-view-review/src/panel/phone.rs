@@ -341,6 +341,9 @@ impl ReviewView {
             .child(div().flex_1())
             .child(filters)
             .child(div().flex_none().child(new))
+            // A tap in it counts while the list still coasts.
+            .relative()
+            .child(dr_ui::touch::fixed())
             .into_any_element()
     }
 

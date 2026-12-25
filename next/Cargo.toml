@@ -6,10 +6,12 @@ resolver = "3"
 # One member per line, kept sorted, so parallel branches merge cleanly.
 members = [
     "app/drifting",
+    "app/drifting-ios",
     "crates/dr-account",
     "crates/dr-agent",
     "crates/dr-agent-providers",
     "crates/dr-agent-tools",
+    "crates/dr-app",
     "crates/dr-cli",
     "crates/dr-corpus",
     "crates/dr-debug-bridge",
@@ -81,6 +83,8 @@ publish = false
 # M35: Hosted account, session, PKCE OAuth and account-isolated library registry.
 dr-account = { path = "crates/dr-account" }
 dr-sync = { path = "crates/dr-sync" }
+# What the desktop and the phone app put together the same way.
+dr-app = { path = "crates/dr-app" }
 dr-view-account = { path = "crates/dr-view-account" }
 # M27: provider-neutral, in-process Agent runtime (no GPUI).
 dr-agent = { path = "crates/dr-agent" }
@@ -106,6 +110,8 @@ gpui = "=0.3.0"
 # `runtime-shaders` (the release build passes `--no-default-features`), every
 # test, example and capture dependency in its own line.
 gpui_platform = { version = "=0.3.0", features = ["font-kit"] }
+# The status bar's ink, the one thing of iOS's that gpui_platform does not pass on.
+gpui_platform_ios = "=0.3.0"
 
 # Loro is pinned exactly; its Rust API still has breaking changes.
 loro = "=1.18.0"
@@ -172,6 +178,10 @@ uuid = { version = "1.29", default-features = false, features = ["std", "v4", "v
 # versions GPUI's macOS backend already builds, so they add nothing new.
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSAppearance", "NSApplication", "NSButton", "NSControl", "NSResponder", "NSView", "NSWindow", "objc2-core-foundation"] }
+
+# UIKit calls GPUI's iOS backend does not wrap: the pasteboard's HTML
+# (dr-platform's `clipboard`). The version that backend builds.
+objc2-ui-kit = { version = "0.3", default-features = false, features = ["std"] }
 
 proptest = "1.12"
 # SQLite for the Loro update log and snapshots (P0-C); bundled so every

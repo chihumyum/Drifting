@@ -506,8 +506,8 @@ mod tests {
         cx.update(|cx| {
             dr_shell::init(
                 ShellInfo {
-                    app_name: crate::identity::APP_NAME,
-                    bundle_id: crate::identity::BUNDLE_ID,
+                    app_name: dr_platform::Identity::current().product_name,
+                    bundle_id: dr_platform::Identity::current().bundle_id,
                     version: VERSION,
                     url_scheme: "drifting-next-dev",
                     forced_appearance: None,
@@ -616,8 +616,8 @@ mod tests {
         cx.update(|cx| {
             dr_shell::init(
                 ShellInfo {
-                    app_name: crate::identity::APP_NAME,
-                    bundle_id: crate::identity::BUNDLE_ID,
+                    app_name: dr_platform::Identity::current().product_name,
+                    bundle_id: dr_platform::Identity::current().bundle_id,
                     version: VERSION,
                     url_scheme: "drifting-next-dev",
                     forced_appearance: None,

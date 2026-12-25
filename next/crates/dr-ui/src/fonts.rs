@@ -180,6 +180,72 @@ fn map(path: &Path) -> Result<&'static [u8], String> {
     Ok(&mapped[..])
 }
 
+/// The family iOS's last resort is registered as: the first of the faces
+/// GPUI tries for a family it cannot load (`.ZedMono`, which it looks up
+/// under this name).
+#[cfg(any(target_os = "ios", test))]
+const LAST_RESORT: &str = "Lilex";
+
+/// Drifting Sans under [`LAST_RESORT`]'s name, for iOS alone. For a family it
+/// cannot load GPUI tries a list of system faces and panics when none loads,
+/// and on iOS none does: Core Text there gives a trait that is 0 as a
+/// CFBoolean (a regular face's weight, an upright one's slant), which
+/// `gpui_platform_apple` 0.3.0 takes for a broken font (iOS 26.5; on macOS
+/// the same traits are CFNumbers). With this in the list, a family that is
+/// not there (an author's font from another device, a piece of text with no
+/// family set) is drawn in the interface's face instead of ending the app.
+#[cfg(target_os = "ios")]
+fn last_resort(dir: &Path) -> Result<&'static [u8], String> {
+    let path = dir.join(FACES[0]);
+    let file = std::fs::File::open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    // SAFETY: as in [`map`]. The mapping is this process's own copy: only
+    // the pages the new names are written to take memory.
+    let mut mapped = unsafe { memmap2::MmapOptions::new().map_copy(&file) }
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    rename(&mut mapped, LAST_RESORT)
+        .ok_or_else(|| format!("{} has no name table to change", path.display()))?;
+    let mapped: &'static memmap2::MmapMut = Box::leak(Box::new(mapped));
+    Ok(&mapped[..])
+}
+
+/// Gives a TrueType face another name, in place: its family, full and
+/// PostScript names (name IDs 1, 16, 4 and 6) become `name`, which must not
+/// be longer than any of them.
+#[cfg(any(target_os = "ios", test))]
+fn rename(face: &mut [u8], name: &str) -> Option<()> {
+    let u16_at = |face: &[u8], at: usize| -> Option<usize> {
+        let bytes = face.get(at..at + 2)?;
+        Some(u16::from_be_bytes([bytes[0], bytes[1]]) as usize)
+    };
+    let tables = u16_at(face, 4)?;
+    let table = (0..tables).map(|i| 12 + i * 16).find_map(|record| {
+        (face.get(record..record + 4)? == b"name").then(|| {
+            let offset = face.get(record + 8..record + 12)?;
+            Some(u32::from_be_bytes(offset.try_into().ok()?) as usize)
+        })?
+    })?;
+    let (count, strings) = (u16_at(face, table + 2)?, table + u16_at(face, table + 4)?);
+    let mut renamed = false;
+    for record in (0..count).map(|i| table + 6 + i * 12) {
+        if !matches!(u16_at(face, record + 6)?, 1 | 4 | 6 | 16) {
+            continue;
+        }
+        // Macintosh records are one byte a letter, the others UTF-16.
+        let text: Vec<u8> = match u16_at(face, record)? {
+            1 => name.bytes().collect(),
+            _ => name.encode_utf16().flat_map(u16::to_be_bytes).collect(),
+        };
+        if text.len() > u16_at(face, record + 8)? {
+            return None;
+        }
+        let at = strings + u16_at(face, record + 10)?;
+        face.get_mut(at..at + text.len())?.copy_from_slice(&text);
+        face[record + 8..record + 10].copy_from_slice(&(text.len() as u16).to_be_bytes());
+        renamed = true;
+    }
+    renamed.then_some(())
+}
+
 /// Finds the faces, maps them and hands them to GPUI's text system.
 pub fn register(cx: &App) -> Result<PathBuf, FontsMissing> {
     let dir = locate()?;
@@ -191,6 +257,13 @@ pub fn register(cx: &App) -> Result<PathBuf, FontsMissing> {
         })?;
         faces.push(Cow::Borrowed(bytes));
     }
+    #[cfg(target_os = "ios")]
+    faces.push(Cow::Borrowed(last_resort(&dir).map_err(|problem| {
+        FontsMissing {
+            looked_in: vec![dir.clone()],
+            problem: Some(problem),
+        }
+    })?));
     cx.text_system()
         .add_fonts(faces)
         .map_err(|e| FontsMissing {
@@ -327,6 +400,62 @@ mod tests {
                 &face[offset..offset + length]
             })
         })
+    }
+
+    /// A face's name records: (platform, name ID, text).
+    fn names(face: &[u8]) -> Vec<(u16, u16, String)> {
+        let table = table(face, b"name").unwrap();
+        let u16_at = |at: usize| u16::from_be_bytes([table[at], table[at + 1]]);
+        let strings = u16_at(4) as usize;
+        (0..u16_at(2) as usize)
+            .map(|i| 6 + i * 12)
+            .map(|r| {
+                let at = strings + u16_at(r + 10) as usize;
+                let text = &table[at..at + u16_at(r + 8) as usize];
+                let text = match u16_at(r) {
+                    1 => text.iter().map(|b| *b as char).collect(),
+                    _ => {
+                        char::decode_utf16(text.chunks(2).map(|c| u16::from_be_bytes([c[0], c[1]])))
+                            .map(Result::unwrap)
+                            .collect()
+                    }
+                };
+                (u16_at(r), u16_at(r + 6), text)
+            })
+            .collect()
+    }
+
+    /// iOS's last resort answers to GPUI's fallback name and to nothing the
+    /// app asks for: another face under Drifting Sans's own names would take
+    /// its place.
+    #[test]
+    fn the_last_resort_is_the_interfaces_face_under_another_name() {
+        assert_eq!(
+            gpui::font_name_with_fallbacks(".ZedMono", ""),
+            LAST_RESORT,
+            "GPUI looks for its first fallback under another name now"
+        );
+        let Ok(dir) = locate() else {
+            eprintln!("fonts not built here; skipped (run {BUILD_COMMAND})");
+            return;
+        };
+        let original = std::fs::read(dir.join(FACES[0])).unwrap();
+        let mut face = original.clone();
+        rename(&mut face, LAST_RESORT).unwrap();
+        let (before, after) = (names(&original), names(&face));
+        assert_eq!(before.len(), after.len());
+        for (was, is) in before.iter().zip(&after) {
+            assert_eq!((was.0, was.1), (is.0, is.1));
+            match is.1 {
+                1 | 4 | 6 | 16 => assert_eq!(is.2, LAST_RESORT),
+                _ => assert_eq!(is.2, was.2),
+            }
+        }
+        assert!(before.iter().any(|n| n.1 == 1 && n.2 == SANS));
+        // Everything outside the name table is the same face.
+        assert_eq!(table(&original, b"cmap"), table(&face, b"cmap"));
+        assert_eq!(table(&original, b"glyf"), table(&face, b"glyf"));
+        assert_eq!(rename(&mut face, "a name longer than the one there"), None);
     }
 
     /// [`SYNTHESIZES_ITALIC`] leaves italic requests out on Windows because

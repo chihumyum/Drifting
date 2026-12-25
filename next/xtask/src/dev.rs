@@ -50,15 +50,7 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
         match a.as_str() {
             "--instance" => {
                 let v = it.next().ok_or("--instance needs a name")?;
-                if v.is_empty()
-                    || v.len() > 20
-                    || !v
-                        .chars()
-                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
-                {
-                    return Err("--instance: 1–20 lowercase letters, digits or hyphens".into());
-                }
-                o.instance = Some(v.clone());
+                o.instance = Some(valid_instance(v)?);
             }
             "--print-config" => o.print_config = true,
             "--release" => o.release = true,
@@ -75,6 +67,16 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
         return Err("--hot patches debug builds only; leave out --release".into());
     }
     Ok(o)
+}
+
+/// `name` if it can be an instance's (a part of dr-platform's profile).
+pub fn valid_instance(name: &str) -> Result<String, String> {
+    let ok = (1..=20).contains(&name.len())
+        && name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+    ok.then(|| name.to_owned())
+        .ok_or_else(|| "--instance: 1–20 lowercase letters, digits or hyphens".into())
 }
 
 /// dx's name for this system's desktop platform.

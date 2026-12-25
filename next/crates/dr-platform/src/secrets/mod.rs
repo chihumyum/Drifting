@@ -1,5 +1,5 @@
-//! Secrets in the operating system's credential store: the Keychain on macOS,
-//! Credential Manager on Windows.
+//! Secrets in the operating system's credential store: the Keychain on macOS
+//! and iOS, Credential Manager on Windows.
 //!
 //! The layout is the 0.1 client's, byte for byte, so the release identity reads
 //! every login and API key the Tauri client wrote, and the Tauri client still
@@ -19,7 +19,7 @@
 //! macOS read may raise a password prompt. See the F7 doc for the decision.
 
 mod chunked;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 mod macos;
 #[cfg(windows)]
 mod windows;
@@ -190,7 +190,7 @@ fn check_key(key: &str) -> Result<()> {
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 fn system_store(service: &str) -> Box<dyn RawStore> {
     Box::new(macos::Keychain::new(service))
 }
@@ -202,15 +202,15 @@ fn system_store(service: &str) -> Box<dyn RawStore> {
     )))
 }
 
-#[cfg(not(any(target_os = "macos", windows)))]
+#[cfg(not(any(target_os = "macos", target_os = "ios", windows)))]
 fn system_store(_service: &str) -> Box<dyn RawStore> {
     Box::new(Unsupported)
 }
 
-#[cfg(not(any(target_os = "macos", windows)))]
+#[cfg(not(any(target_os = "macos", target_os = "ios", windows)))]
 struct Unsupported;
 
-#[cfg(not(any(target_os = "macos", windows)))]
+#[cfg(not(any(target_os = "macos", target_os = "ios", windows)))]
 impl RawStore for Unsupported {
     fn get(&self, _key: &str) -> Result<Option<String>> {
         Err(SecretError::Unsupported)

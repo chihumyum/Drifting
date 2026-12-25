@@ -222,6 +222,14 @@ pub(crate) fn render_length_rhythm(
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                 this.set_hovered_rhythm(i, *hovered, cx);
             }))
+            // A tap opens it: a finger held on it asks what a pointer over it
+            // does.
+            .when(ui.theme.touch(), |el| {
+                let this = cx.weak_entity();
+                el.relative().child(dr_ui::touch::on_hold(move |_, _, cx| {
+                    let _ = this.update(cx, |this, cx| this.set_hovered_rhythm(i, true, cx));
+                }))
+            })
             .when_some(open_click, move |el, open| {
                 el.cursor_pointer().on_click(move |_, window, cx| {
                     open(

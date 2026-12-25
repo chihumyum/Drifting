@@ -30,6 +30,7 @@ pub mod over;
 pub mod page_actions;
 mod page_panels;
 pub mod phone;
+mod phone_keys;
 mod recent;
 pub mod review;
 mod sea;
@@ -754,6 +755,14 @@ impl Workspace {
                 if ws.notifications_open != ws.notifications_were_open {
                     ws.notifications_were_open = ws.notifications_open;
                     Notifications::mark_read(cx);
+                }
+            }),
+            // On a phone the keyboard goes away by letting the text's focus
+            // go. With no focus anywhere an action stops at the window's
+            // root and the foot row is dead, so the workspace takes it.
+            cx.on_focus_lost(window, |ws, window, cx| {
+                if ws.is_phone() {
+                    ws.focus.focus(window, cx);
                 }
             }),
         ];
@@ -2453,7 +2462,7 @@ impl Render for Workspace {
             .when_some(self.settings.clone(), |el, panel| el.child(panel))
             .when_some(self.search.clone(), |el, panel| el.child(panel))
             .children(overs)
-            .children(self.composer_overlay())
+            .children(self.composer_overlay(window, cx))
             .when_some(self.dialog.clone(), |el, dialog| el.child(dialog))
             .children(self.toast_overlay(cx))
             .when_some(self.history.clone(), |el, dialog| el.child(dialog))

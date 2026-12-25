@@ -48,12 +48,15 @@ pub fn import(cx: &mut App) {
         let Some(lib) = ws.library.clone() else {
             return;
         };
-        let paths = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some(dr_shell::t(cx, keys::all_projects::IMPORT_FILE)),
-        });
+        let paths = dr_ui::files::choose(
+            PathPromptOptions {
+                files: true,
+                directories: false,
+                multiple: false,
+                prompt: Some(dr_shell::t(cx, keys::all_projects::IMPORT_FILE)),
+            },
+            cx,
+        );
         cx.spawn(async move |_, cx| {
             let path = match paths.await {
                 Ok(Ok(Some(paths))) => paths.into_iter().next(),
@@ -130,7 +133,8 @@ pub fn export(book: String, cx: &mut App) {
             return;
         };
         let title = book_file::book_title(&lib, &book).unwrap_or_default();
-        let path = cx.prompt_for_new_path(&start_dir(), Some(&book_file::book_filename(&title)));
+        let path =
+            dr_ui::files::choose_new(&start_dir(), Some(&book_file::book_filename(&title)), cx);
         cx.spawn(async move |_, cx| {
             if let Ok(Ok(Some(path))) = path.await {
                 cx.update(|cx| export_path(lib, book, path, cx));

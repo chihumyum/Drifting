@@ -157,9 +157,15 @@ pub fn init_with_service(
         }
     });
     // The module a phone's workbench shows, named in the composer under it.
-    dr_shell::pages::set_agent_words(cx, |body, words, cx| {
+    dr_shell::pages::set_agent_offer(cx, |body, words, cx| {
         if let Ok(panel) = body.clone().downcast::<AgentPanel>() {
             panel.update(cx, |panel, cx| panel.offer_words(words, cx));
+        }
+    });
+    // Words a phone's page hands over (a selection, a name) wait there too.
+    dr_shell::pages::set_agent_words(cx, |body, words, cx| {
+        if let Ok(panel) = body.clone().downcast::<AgentPanel>() {
+            panel.update(cx, |panel, cx| panel.take_words(words, cx));
         }
     });
     // Esc takes the sheet beside the filled panel's conversation first; a

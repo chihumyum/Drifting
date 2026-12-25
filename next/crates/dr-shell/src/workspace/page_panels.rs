@@ -160,7 +160,7 @@ impl Workspace {
     /// Puts `words` in that conversation's composer, where the author can
     /// see them and take them out. Whatever the author wrote there stays.
     pub fn offer_agent_words(&self, words: String, window: &mut Window, cx: &mut Context<Self>) {
-        if let (Some(offer), Some(body)) = (pages::agent_words(cx), self.agent_body(window, cx)) {
+        if let (Some(offer), Some(body)) = (pages::agent_offer(cx), self.agent_body(window, cx)) {
             offer(&body, Some(words), cx);
         }
     }
@@ -171,7 +171,7 @@ impl Workspace {
         let body = (self.companion.borrow())
             .get(super::sidebar::pane_slug(crate::panes::PaneId::Primary))
             .and_then(|panel| panel.as_ref().map(|panel| panel.body.clone()));
-        if let (Some(offer), Some(body)) = (pages::agent_words(cx), body) {
+        if let (Some(offer), Some(body)) = (pages::agent_offer(cx), body) {
             offer(&body, None, cx);
         }
     }

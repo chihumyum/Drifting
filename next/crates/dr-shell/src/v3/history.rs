@@ -68,14 +68,20 @@ impl crate::Workspace {
         };
         let previous_focus = window.focused(cx);
         let clear_lib = lib.clone();
+        let mark = super::entry_target(&target.entry).map(|t| self.book.mark(&t));
         let dialog = cx.new(|cx| {
-            dr_view_history::EntryHistoryDialog::new(lib, target, title, locale, platform, cx)
+            let mut dialog =
+                dr_view_history::EntryHistoryDialog::new(lib, target, title, locale, platform, cx);
+            if let Some((kind, color)) = mark {
+                dialog.set_mark(kind, color);
+            }
+            dialog
         });
         gpui::Focusable::focus_handle(dialog.read(cx), cx).focus(window, cx);
         cx.subscribe_in(
             &dialog,
             window,
-            move |ws, _, event, window, cx| match event {
+            move |ws, dialog, event, window, cx| match event {
                 dr_view_history::HistoryEvent::Close => {
                     ws.dialog = None;
                     previous_focus
@@ -88,6 +94,10 @@ impl crate::Workspace {
                     if let Some(entry_id) = doc.strip_prefix("entry:") {
                         let marks = dr_editor::decor::AgentMarks::of(&clear_lib, cx);
                         marks.update(cx, |m, cx| m.clear_entry(entry_id, cx));
+                    }
+                    // The dialog says so itself; a phone's page closes.
+                    if dialog.read(cx).is_page() {
+                        ws.toast(t(cx, keys::snapshot_history::RESTORE_SUCCESS), cx);
                     }
                 }
             },

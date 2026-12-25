@@ -28,6 +28,16 @@ use gpui::{
 };
 
 use crate::rail::{Card, DraftRow, RelItemKey, RelationsRail, RowKey, shown_text};
+use crate::rail_phone::Held;
+
+/// A phone's least button, and the line its names stand on.
+const HIT: f32 = 44.0;
+
+/// How high a row's line of names is; a finger's row is one of them and 2
+/// at each side.
+fn line_height(touch: bool) -> f32 {
+    if touch { HIT - 4.0 } else { 24.0 }
+}
 
 /// Cards with more than this many rows are flattened into row-level items in
 /// `gpui::list` so a single relation type with hundreds of rows still renders
@@ -298,7 +308,11 @@ impl Render for RelationsRail {
 
         let r = theme.density.rail();
         let pad_x = r.pad_x;
-        let picker = self.picker_float(window, cx);
+        let picker = if theme.touch() {
+            self.phone_sheet(window, cx)
+        } else {
+            self.picker_float(window, cx)
+        };
         let cards_rc = Rc::new(cards_data);
         let items_rc = Rc::new(items);
         let total_items = items_rc.len();
@@ -446,7 +460,10 @@ impl RelationsRail {
                     .border_color(flat_border(hovered))
                     .text_color(p.ink(1).solid())
                     .on_hover(cx.listener(move |rail, hovered: &bool, _, cx| {
-                        if *hovered && dr_ui::scroll_activity::is_scrolling(cx) {
+                        if *hovered
+                            && (dr_ui::touch::is_phone(cx)
+                                || dr_ui::scroll_activity::is_scrolling(cx))
+                        {
                             return;
                         }
                         let now = hovered.then(|| hover_key.to_string());
@@ -566,6 +583,9 @@ impl RelationsRail {
             .id(id("wrap"))
             .w_full()
             .on_hover(cx.listener(move |rail, hovered: &bool, _, cx| {
+                if *hovered && dr_ui::touch::is_phone(cx) {
+                    return;
+                }
                 let now = hovered.then(|| hover_key.to_string());
                 if *hovered || rail.hover_card.as_deref() == Some(hover_key.as_ref()) {
                     rail.hover_card = now;
@@ -658,8 +678,8 @@ impl RelationsRail {
             window,
             cx,
         )
-        .min_w(px(30.0))
-        .h(px(26.0))
+        .min_w(px(if theme.touch() { 44.0 } else { 30.0 }))
+        .h(px(if theme.touch() { 36.0 } else { 26.0 }))
         .px(px(6.0))
         .flex()
         .items_center()
@@ -680,7 +700,12 @@ impl RelationsRail {
             .flex_row()
             .items_center()
             .gap(px(6.0))
-            .min_h(px(26.0))
+            .min_h(px(if theme.touch() { 44.0 } else { 26.0 }))
+            .relative()
+            .debug_selector({
+                let head = id("head");
+                move || head.to_string()
+            })
             .child(name)
             .child(dir)
             .child(
@@ -700,7 +725,11 @@ impl RelationsRail {
                     .child(SharedString::from(count.to_string())),
             )
             .child(div().flex_1());
-        if hovered && let Some(relation) = relation {
+        // On a phone these are in the held head's card.
+        if hovered
+            && !theme.touch()
+            && let Some(relation) = relation
+        {
             // No description yet: its pencil sits on this line with the
             // card's other buttons, so nothing below moves.
             let describing = self
@@ -738,6 +767,9 @@ impl RelationsRail {
                         }
                     })),
             );
+        }
+        if let Some(id) = rel_id.filter(|_| renaming.is_none()) {
+            head = head.children(self.holds(Held::Card(id), cx));
         }
         let failed = renaming.is_some_and(|r| r.failed);
         div()
@@ -881,7 +913,10 @@ impl RelationsRail {
         // move under the pointer.
         let (level, fading) = self.row_controls_level(&key, theme.reduce_motion);
         anim::keep_going(fading, window);
-        let controls = level > 0.003;
+        // No pointer comes near a phone's row: its card has them.
+        let touch = theme.touch();
+        let controls = level > 0.003 && !touch;
+        let line = line_height(touch);
         let flash = match &key {
             RowKey::Stored(row) => self.flash_of(row),
             RowKey::Draft(_) => None,
@@ -922,7 +957,7 @@ impl RelationsRail {
                             .absolute()
                             .top_0()
                             .right_0()
-                            .h(px(24.0))
+                            .h(px(line))
                             .pl(px(WASH_FADE))
                             .flex()
                             .items_center()
@@ -952,8 +987,13 @@ impl RelationsRail {
             .pl(px(6.0))
             // The bin's (and a one-way row's swap button's) room is kept
             // whether the pointer is on the row or not.
-            .pr(px(if swappable { 44.0 } else { 22.0 }))
-            .py(px(4.0))
+            .pr(px(match (touch, bare, swappable) {
+                (true, true, _) => HIT,
+                (true, false, _) => 6.0,
+                (false, _, true) => 44.0,
+                (false, _, false) => 22.0,
+            }))
+            .py(px(if touch { 2.0 } else { 4.0 }))
             .mx(px(-6.0))
             .rounded(px(3.0))
             .role(gpui::Role::Group)
@@ -961,7 +1001,7 @@ impl RelationsRail {
             .when_some(flash, |d, t| d.bg(p.accent.alpha(flash_alpha(t))))
             .on_hover(cx.listener(move |rail, hovered: &bool, _, cx| {
                 if *hovered {
-                    if dr_ui::scroll_activity::is_scrolling(cx) {
+                    if touch || dr_ui::scroll_activity::is_scrolling(cx) {
                         return;
                     }
                     rail.set_hover(Some(hover_key.clone()), cx);
@@ -975,7 +1015,7 @@ impl RelationsRail {
                 div()
                     .debug_selector(move || arrow_selector)
                     .flex_none()
-                    .h(px(24.0))
+                    .h(px(line))
                     .px(px(2.0))
                     .flex()
                     .items_center()
@@ -1016,8 +1056,8 @@ impl RelationsRail {
                     .id(id("delete"))
                     .absolute()
                     .right(px(0.0))
-                    .top(px(6.0))
-                    .size(px(20.0))
+                    .top(px(if touch { 2.0 } else { 6.0 }))
+                    .size(px(if touch { line } else { 20.0 }))
                     .rounded_full()
                     .flex()
                     .items_center()
@@ -1027,12 +1067,17 @@ impl RelationsRail {
                     .hover(|s| s.bg(p.wash_hover()))
                     .role(gpui::Role::Button)
                     .aria_label(t(cx, keys::v5_relations::DELETE_ROW))
-                    .child(sand::icon(Icon::Trash, 11.0, p.ink(4).solid()))
+                    .child(sand::icon(
+                        Icon::Trash,
+                        if touch { 16.0 } else { 11.0 },
+                        p.ink(4).solid(),
+                    ))
                     .on_click(cx.listener(move |rail, _, _, cx| {
                         rail.delete_row(&delete_key, cx);
                     })),
             );
         }
+        row = row.children(self.holds(Held::Row(key.clone()), cx));
         row.into_any_element()
     }
 
@@ -1141,7 +1186,7 @@ impl RelationsRail {
             .flex_row()
             .items_center()
             .gap(px(4.0))
-            .h(px(24.0))
+            .h(px(line_height(theme.touch())))
             .px(px(2.0))
             .rounded(px(radius::MD))
             .child(
@@ -1226,7 +1271,11 @@ impl RelationsRail {
         div()
             .id(ElementId::Name(selector.clone().into()))
             .debug_selector(move || selector)
-            .size(px(20.0))
+            .size(px(if theme.touch() {
+                line_height(true)
+            } else {
+                20.0
+            }))
             .rounded_full()
             .flex()
             .items_center()
@@ -1235,7 +1284,11 @@ impl RelationsRail {
             .hover(|s| s.bg(p.wash_hover()))
             .role(gpui::Role::Button)
             .aria_label(t(cx, keys::v5_relations::ADD_ENTRY))
-            .child(sand::icon(Icon::Plus, 11.0, p.ink(4).solid()))
+            .child(sand::icon(
+                Icon::Plus,
+                if theme.touch() { 16.0 } else { 11.0 },
+                p.ink(4).solid(),
+            ))
             .on_click(cx.listener(move |rail, e: &ClickEvent, window, cx| {
                 // It may lie over the end of a name: that name does not open.
                 cx.stop_propagation();
@@ -1244,6 +1297,27 @@ impl RelationsRail {
                 rail.open_picker(row.clone(), &relation, side, anchor, window, cx);
             }))
             .into_any_element()
+    }
+
+    /// The entries of the open ＋ list.
+    pub(crate) fn pick_rows(&self, cx: &mut Context<Self>) -> Vec<MenuItem> {
+        (self.picker_items().into_iter().take(60).enumerate())
+            .map(|(ix, item)| {
+                let target = item.target.clone();
+                let id = ElementId::Name(format!("relations-pick-{ix}").into());
+                let row = match item.mark {
+                    Some(mark) => MenuItem::new(id, RowIcon::Mark(mark, None), item.label.clone()),
+                    None => MenuItem::plain(id, item.label.clone()),
+                }
+                .on_click(cx.listener(move |rail, _, window, cx| {
+                    rail.pick(&target, window, cx);
+                }));
+                match item.detail {
+                    Some(d) => row.trailing(d),
+                    None => row,
+                }
+            })
+            .collect()
     }
 
     /// The open ＋ list, floating under the ＋.
@@ -1279,20 +1353,8 @@ impl RelationsRail {
             .max_h(px(196.0))
             .flex()
             .flex_col();
-        for (ix, item) in self.picker_items().into_iter().take(60).enumerate() {
-            let target = item.target.clone();
-            let id = ElementId::Name(format!("relations-pick-{ix}").into());
-            let row = match item.mark {
-                Some(mark) => MenuItem::new(id, RowIcon::Mark(mark, None), item.label.clone()),
-                None => MenuItem::plain(id, item.label.clone()),
-            }
-            .on_click(cx.listener(move |rail, _, window, cx| {
-                rail.pick(&target, window, cx);
-            }));
-            list = list.child(match item.detail {
-                Some(d) => row.trailing(d),
-                None => row,
-            });
+        for row in self.pick_rows(cx) {
+            list = list.child(row);
         }
         let menu = Menu::new("relations-pick")
             .exactly(220.0)

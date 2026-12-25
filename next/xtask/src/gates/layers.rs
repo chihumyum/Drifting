@@ -79,6 +79,9 @@ pub const LAYERS: &[(&str, Layer)] = &[
     ("dr-view-elements", Layer::Interface),
     ("dr-view-templates", Layer::Interface),
     ("drifting", Layer::App),
+    ("drifting-ios", Layer::App),
+    // What the two apps put together the same way.
+    ("dr-app", Layer::App),
     ("dr-testkit", Layer::Tools),
     ("dr-cli", Layer::Tools),
     ("xtask", Layer::Tools),

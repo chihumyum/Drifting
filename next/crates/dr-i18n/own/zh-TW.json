@@ -459,8 +459,14 @@
     "wide": "寬"
   },
   "phone": {
+    "cannotChooseFiles": "手機版還不能選擇檔案",
+    "cannotExportFiles": "手機版還不能匯出檔案",
+    "format": "格式",
+    "hideKeyboard": "收起鍵盤",
     "links": "連結",
-    "search": "搜尋"
+    "search": "搜尋",
+    "yesterday": "昨天",
+    "noteMemory": "記下一條……"
   },
   "positionLink": {
     "copied": "已複製位置連結"
@@ -981,6 +987,7 @@
     "newRelation": "新的關係",
     "pairs_other": "{{count}} 對",
     "removeEntry": "移出「{{name}}」",
+    "swapSides": "左右對調",
     "tab": "關係"
   },
   "v5RelationsProse": {

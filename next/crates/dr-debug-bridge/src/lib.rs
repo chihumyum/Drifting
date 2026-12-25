@@ -18,6 +18,8 @@
 //! - The system's open and save panels (`panel.answer`): `panel`, which
 //!   answers the app's next panel where AppKit hands the author's choice
 //!   back (macOS).
+//! - The system's keyboard on iOS (`keyboard.*`): `uikit`, which sends
+//!   GPUI's text view what UIKit sends it.
 //! - The shell is read through dr-shell's public interface
 //!   (`with_workspace`, `Workspace`'s fields, `nav`, `quit`); the app adds
 //!   one call after `dr_shell::init`:
@@ -45,6 +47,7 @@ mod a11y;
 pub mod frames;
 mod methods;
 mod panel;
+mod uikit;
 
 use std::sync::Arc;
 
