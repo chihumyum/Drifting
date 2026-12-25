@@ -96,6 +96,16 @@ iOS 的软键盘不发按键事件，它改的是一段文字。四处为它做�
 - **光标在最前面时，删除键到不了应用。** 它的 `deleteBackward` 在开头直接返回，所以一章第一段的标题级别、列表不能用删除键去掉。
 - 文件选择、在访达里显示、用别的应用打开、系统对话框，在 iOS 上是空的或者直接报错。选文件和用别的应用打开自己接了（见「选文件和交文件」）。
 
+## 两指缩放
+
+GPUI 0.3.0 只跟一根手指，不认捏合，但它有捏合这个事件（Mac 的触控板会发）。`src/pinch.rs` 在 GPUI 的那个 `UIView` 上挂系统自己的 `UIPinchGestureRecognizer`，把每一步转成同一个事件（`PlatformInput::Pinch`）：两指的中点，和这一步变大变小的比例。认出来的那一刻，系统会取消 GPUI 手里的单指触摸，所以推到一半的平移就停在那里。凡是桌面上认触控板捏合的地方，手机上不用另写。
+
+## 帧率
+
+`Info.plist` 里要有 `CADisableMinimumFrameDurationOnPhone`，没有它，iPhone 会把应用锁在每秒 60 帧，屏幕能到 120 也没用。`main.rs` 有一条测试看着它。
+
+量法：启动时带 `DRIFTING_DEV_FRAMES=<秒>` 和 `DRIFTING_DEV_PROBE=-`。打开三秒以后，先空转那么久（屏幕多久来要一帧，`frames_asked`），再每一帧都把整个窗口重画那么久（`frames_drawn`），各报中位、95%、99% 和最长的间隔。
+
 ## 量过的
 
 2026-12-25，发布配置（`cargo xtask ios --release`），iPhone 17 Pro 模拟器（iOS 26.5），这台 Mac 上，示例库 showcase，打开着「夜车」的一章。模拟器用的是 Mac 的处理器，数字只能用来跟以后的自己比，不能当真机的数。
