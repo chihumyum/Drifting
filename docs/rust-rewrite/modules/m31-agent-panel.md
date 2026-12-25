@@ -388,6 +388,8 @@ cargo drifting workspace scenario crates/dr-view-agent/scenarios/custom-service.
 
 验收记录（2026-11-24，`DRIFTING_WINDOW_DISPLAY=secondary`，在合进 CM4a、CM1、PF 之前的 CA 提交上）：**49 步、0 pending 全过**，九张图逐张看过，和原型「第五版」选推荐项的样子一致；截图是记录，不进仓库。合进 `main` 以后屏幕已经睡了，没有重跑。
 
+2026-12-25：场景里加上「先问同意」（连上就问、「暂不」留着字、再发时「同意」自己发出去、设置里有「撤回同意」），**55 步、0 pending 全过**。例程里 DeepSeek 也接到同一个替身，用来看有名字的服务商那张卡；`DRIFTING_APPEARANCE=dark`、`DRIFTING_ACCEPTANCE_LOCALE=de` 换深色和语言，`DRIFTING_PHONE=1` 看手机。
+
 **11-16 三处修改里原型没画、按最保守的做法先做的。**
 - 「测试连接」发给哪个模型：选中的路线在这台服务上就发选中的模型，否则发这台清单上的第一个（原型的「测试连接」不分模型）。
 - 清单是空的（`data: []`，比如刚装好、一个模型都没拉的 Ollama）也算「问到了清单、滤完一个不剩」，出「这台服务上没有能用工具的模型」，不转手填框（原型的模拟世界里每台都有模型）。

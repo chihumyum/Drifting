@@ -305,7 +305,8 @@ impl ConsentDialog {
             .child(line(k::TERMS));
         if let Some(url) = privacy_page(&self.recipient, Strings::get(cx).locale()) {
             about = about.child(
-                div().flex().child(
+                // Its words line up with the ones above.
+                div().flex().ml(px(-7.0)).child(
                     Button::new("ai-consent-privacy", t(cx, keys::auth::legal::PRIVACY))
                         .text()
                         .small()
