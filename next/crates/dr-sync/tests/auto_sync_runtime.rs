@@ -303,6 +303,10 @@ fn two_devices_auto_sync_offline_recovery_drain_switch_and_book_purge_asset_recl
         "A auto-receives B's coalesced edits",
         || prose_text(&ws_a, &ch_1_doc) == prose_text(&ws_b, &ch_1_doc),
     );
+    // A has the edits before B's cycle is through and counted.
+    wait_until(Duration::from_secs(5), "B's cycle ends", || {
+        rt_b.snapshot().completed_cycles > cycles_b_before
+    });
     let cycles_b_delta = rt_b
         .snapshot()
         .completed_cycles

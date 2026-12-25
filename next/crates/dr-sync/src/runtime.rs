@@ -214,6 +214,9 @@ struct SharedQueue {
     commands: VecDeque<WorkerCommand>,
     local_dirty_first_at: Option<Instant>,
     local_dirty_due_at: Option<Instant>,
+    /// The upload was asked for at once: no later edit, and no cycle that ends
+    /// meanwhile, puts it off.
+    flushed: bool,
     manual_retry_requested: bool,
     holder_released: bool,
     /// Another device committed something.
@@ -232,6 +235,7 @@ impl Default for SharedQueue {
             commands: VecDeque::new(),
             local_dirty_first_at: None,
             local_dirty_due_at: None,
+            flushed: false,
             manual_retry_requested: false,
             holder_released: false,
             news: false,
@@ -248,12 +252,14 @@ impl SharedQueue {
     fn take_edits(&mut self) {
         self.local_dirty_first_at = None;
         self.local_dirty_due_at = None;
+        self.flushed = false;
     }
 
     /// Upload what waits for the typing to pause now.
     fn flush(&mut self) {
         if self.local_dirty_due_at.is_some() {
             self.local_dirty_due_at = Some(Instant::now());
+            self.flushed = true;
         }
     }
 }
@@ -643,10 +649,12 @@ fn mark_local_dirty(
     let now = Instant::now();
     let (lock, cvar) = &**queue;
     let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
-    let first = *q.local_dirty_first_at.get_or_insert(now);
-    let max_deadline = first + max_debounce_wait;
-    let candidate = now + edit_debounce;
-    q.local_dirty_due_at = Some(candidate.min(max_deadline));
+    if !q.flushed {
+        let first = *q.local_dirty_first_at.get_or_insert(now);
+        let max_deadline = first + max_debounce_wait;
+        let candidate = now + edit_debounce;
+        q.local_dirty_due_at = Some(candidate.min(max_deadline));
+    }
     cvar.notify_one();
 }
 

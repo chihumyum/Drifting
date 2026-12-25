@@ -153,6 +153,33 @@ fn in_the_background_it_uploads_at_once_and_then_keeps_still() {
     listening(&server);
 }
 
+/// A book closes, or the App goes behind, while a cycle is under way: what that cycle
+/// did not see goes up right after it, not when the typing pauses.
+#[test]
+fn an_upload_asked_for_during_a_cycle_is_not_put_off() {
+    let server = FakeSyncServer::start(TOKEN);
+    let a = Running::start(
+        &server,
+        SyncScheduleConfig {
+            edit_debounce: Duration::from_secs(600),
+            max_debounce_wait: Duration::from_secs(600),
+            ..patient()
+        },
+    );
+    listening(&server);
+    server.set_request_delay(Duration::from_millis(150));
+    a.device.write("doc:one", "一。");
+    a.runtime.flush_edits();
+    until("a cycle under way", || {
+        a.runtime.snapshot().health.library_busy
+    });
+    // Two edits: one before the upload is asked for, one after.
+    a.device.write("doc:two", "二。");
+    a.runtime.flush_edits();
+    a.device.write("doc:three", "三。");
+    until("all of it", || server.stored_object_count() == 3);
+}
+
 #[test]
 fn leaving_does_not_wait_for_the_service_to_speak() {
     let server = FakeSyncServer::start(TOKEN);
