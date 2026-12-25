@@ -548,6 +548,7 @@ pub(super) fn desk(
     let row = if bare {
         super::phone_keys::row(ws, (room.foot, room.keyboard), window, cx)
     } else {
+        super::phone_keys::cleared(room.foot, ws, window, cx);
         Some(foot::row(ws, stand, room, window, cx))
     };
     let entity = cx.entity();

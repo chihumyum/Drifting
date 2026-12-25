@@ -146,6 +146,17 @@ pub(super) fn row(
     Some(surface.into_any_element())
 }
 
+/// The foot row is back in the row's place: only what the system keeps there
+/// covers the text. The next keyboard then covers more than this one, and
+/// the caret comes out from under it.
+pub(super) fn cleared(foot: f32, ws: &Workspace, window: &Window, cx: &mut Context<Workspace>) {
+    let (head, foot) = (px(touch::head(cx)), px(foot));
+    for assist in ws.front_assists(cx) {
+        let prose = assist.read(cx).prose().clone();
+        prose.update(cx, |e, cx| e.set_covered(head, foot, window, cx));
+    }
+}
+
 type Buttons = Vec<AnyElement>;
 
 fn writing(assist: &Entity<Assist>, window: &mut Window, cx: &mut Context<Workspace>) -> Buttons {
