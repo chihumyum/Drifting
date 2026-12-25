@@ -105,7 +105,7 @@ GPUI 0.3.0 只跟一根手指，不认捏合，但它有捏合这个事件（Mac
 屏幕能到 120 的 iPhone，要两样都做才给 120，少一样就是整整 60：
 
 - `Info.plist` 里有 `CADisableMinimumFrameDurationOnPhone`。`main.rs` 有一条测试看着它。
-- 要帧的那个 `CADisplayLink` 说清楚自己要多少。GPUI 0.3.0 建它的时候没说，也不给外面；但系统每一帧都把它交给场景代理的 `renderFrame:`，`src/frame_rate.rs` 接在那个方法前面，给它设成 80–120、要 120，再照原样往下走。没有东西要画时它本来就停着，不多耗电。升级 GPUI 时看一眼：上游自己设了，就把这个文件删掉；方法改了名字，日志里会有一行警告，帧率退回 60。
+- 要帧的那个 `CADisplayLink` 说清楚自己要多少。GPUI 0.3.0 建它的时候没说，也不给外面；但系统每一帧都把它交给场景代理的 `renderFrame:`，`src/frame_rate.rs` 接在那个方法前面，给它设成 80–120、要 120，再照原样往下走。没有东西要画时它本来就停着，不多耗电。已报上游（[zed-industries/gpui#1032](https://github.com/zed-industries/gpui/issues/1032)）。升级 GPUI 时看一眼：上游自己设了，就把这个文件删掉；方法改了名字，日志里会有一行警告，帧率退回 60。
 
 低电量模式、机身太热、「限制帧速率」打开时，系统照样只给 60。
 
