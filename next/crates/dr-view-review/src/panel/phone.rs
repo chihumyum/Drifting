@@ -3,8 +3,9 @@
 //!
 //! Beside the paper it is a list as on the desktop, at a finger's sizes: one
 //! row over it (this entry or all of them, what is shown), a card tapped goes
-//! to its passage, a card held opens its actions across the foot. What a
-//! pointer needs alone (a card's fold, its resize handle) is not drawn.
+//! to its passage, its words tapped are written in as they stand, a card held
+//! opens its actions across the foot. What a pointer needs alone (a card's
+//! fold, its resize handle) is not drawn.
 //!
 //! Filled, it is one open comment a page: the passage it sits on, the
 //! comment, and what can be done about it. A finger moves the pages up and
@@ -29,6 +30,8 @@ const BODY_SHARE: f32 = 0.4;
 const WRITTEN_SHARE: f32 = 0.6;
 /// How far from its box's ends the line written in stays.
 const CARET_CLEAR: f32 = 12.0;
+/// How far from the ends of the list's room a card written in stays.
+const CARD_CLEAR: f32 = 8.0;
 /// A finger faster than this (px a second) turns the page wherever it is.
 const FLICK: f32 = 420.0;
 /// How much of a pan is followed where there is no page to go to.
@@ -39,22 +42,24 @@ const REBOUND: f32 = 0.3;
 pub(super) struct PhoneReview {
     /// The panel is filled: one comment a page.
     pub(super) fill: bool,
-    /// The panel has asked for the column to fill, and it has not yet.
-    pub(super) asked: bool,
     /// The card of filters is open.
     filters: bool,
     pages: Pages,
     /// The passages the pages show, and when each was read.
     passages: HashMap<String, (Instant, Option<Passage>)>,
     asking: HashSet<String>,
-    /// The pages' size, and the panel's foot, as last drawn.
+    /// The pages' size as last drawn.
     size: Cell<gpui::Size<f32>>,
-    bottom: Cell<f32>,
     /// The comment in sight, scrolled when it is longer than its room.
     body: ScrollHandle,
-    /// The line written in last brought into that room, and how high the
-    /// room was then.
-    line: Rc<Cell<Option<(i32, i32)>>>,
+    /// The caret last brought into that room (its left, its line's top), and
+    /// how high the room was then.
+    line: Rc<Cell<Option<(i32, i32, i32)>>>,
+    /// The list's row a comment is written in, and the comment: kept drawn
+    /// while it is out of the window, or the keyboard would go.
+    pub(super) held: Option<(usize, String)>,
+    /// A comment was being written in as the finger came down on a card.
+    wrote: Cell<bool>,
 }
 
 impl PhoneReview {
@@ -64,6 +69,14 @@ impl PhoneReview {
         self.pages = Pages::default();
         self.passages.clear();
         self.asking.clear();
+        self.held = None;
+    }
+
+    /// The list's rows are other ones, and know nothing of what is written.
+    pub(super) fn rows_moved(&mut self) {
+        if let Some((row, _)) = &mut self.held {
+            *row = usize::MAX;
+        }
     }
 }
 
@@ -90,9 +103,6 @@ struct Pages {
     coasting: bool,
     /// A comment resolved from its page, and whether its page is going.
     leaving: Option<(String, bool)>,
-    /// A resolved comment gone to from the list, to be written in: the last
-    /// page, for as long as it is in sight.
-    resolved: Option<String>,
 }
 
 impl Default for Pages {
@@ -104,7 +114,6 @@ impl Default for Pages {
             pan: None,
             coasting: false,
             leaving: None,
-            resolved: None,
         }
     }
 }
@@ -119,14 +128,6 @@ impl Pages {
     /// stays, or, gone, gives way to the one in its place.
     fn keep(&mut self, mut open: Vec<String>) {
         let was = self.index();
-        if self.resolved.is_some() && self.resolved != self.at && self.still() {
-            self.resolved = None;
-        }
-        if let Some(id) = &self.resolved
-            && !open.contains(id)
-        {
-            open.push(id.clone());
-        }
         if let Some((id, _)) = &self.leaving
             && !open.contains(id)
             && let Some(ix) = self.order.iter().position(|o| o == id)
@@ -138,11 +139,6 @@ impl Pages {
             let ix = was.unwrap_or(0).min(self.order.len().saturating_sub(1));
             self.at = self.order.get(ix).cloned();
         }
-    }
-
-    /// Nothing moves the pages.
-    fn still(&self) -> bool {
-        self.pan.is_none() && self.slide.settled(anim::now())
     }
 
     /// The page `by` pages on, if there is one.
@@ -189,6 +185,12 @@ impl Pages {
     }
 }
 
+/// Done with the comment written in: it is stored as the keyboard goes.
+pub(super) fn written(window: &mut Window, cx: &mut gpui::App) {
+    window.blur(cx);
+    window.dismiss_virtual_keyboard();
+}
+
 type Choose = Rc<dyn Fn(&mut ReviewView, &mut Context<ReviewView>)>;
 type Run = Rc<dyn Fn(&mut ReviewView, &mut Window, &mut Context<ReviewView>)>;
 
@@ -226,45 +228,6 @@ impl ReviewView {
             .fill
             .then_some(self.phone.pages.at.as_deref())
             .flatten()
-    }
-
-    /// A comment written in has its page: the panel fills if it does not
-    /// yet, and the page comes in sight. In the list its card would have the
-    /// keyboard over it.
-    pub(super) fn go_to_page(
-        &mut self,
-        item: &CommentInfo,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.phone.fill && self.phone.pages.at.as_deref() == Some(item.id.as_str()) {
-            return;
-        }
-        if !self.phone.fill {
-            let Some(fill) = self.v3.as_ref().and_then(|state| state.fill.clone()) else {
-                return;
-            };
-            self.set_phone_fill(true, cx);
-            // Until the column has done so, a frame drawn in between still
-            // says it is not filled.
-            self.phone.asked = true;
-            let this = cx.weak_entity();
-            window.defer(cx, move |window, cx| {
-                fill(window, cx);
-                this.update(cx, |this, cx| {
-                    this.phone.asked = false;
-                    cx.notify();
-                })
-                .ok();
-            });
-        }
-        let pages = &mut self.phone.pages;
-        pages.slide = Tween::still(0.0);
-        pages.pan = None;
-        pages.leaving = None;
-        pages.resolved = (item.status == "resolved").then(|| item.id.clone());
-        pages.at = Some(item.id.clone());
-        cx.notify();
     }
 
     fn can_jump(&self, id: &str) -> bool {
@@ -543,9 +506,35 @@ impl ReviewView {
         Some(head.into_any_element())
     }
 
+    /// The row of the comment written in stays drawn wherever the list is
+    /// scrolled to, and is brought into sight as writing in it begins.
+    pub(super) fn hold_written_row(&mut self, cx: &gpui::App) {
+        if !touch::is_phone(cx) {
+            return;
+        }
+        let row = self.editing_id().and_then(|id| {
+            let at = |key: &ReviewRowKey| matches!(key, ReviewRowKey::Item(row) if row == id);
+            Some((self.list_keys.iter().position(at)?, id.to_owned()))
+        });
+        if self.phone.held == row {
+            return;
+        }
+        let began = row.as_ref().map(|(_, id)| id);
+        if began.is_some() && began != self.phone.held.as_ref().map(|(_, id)| id) {
+            self.phone.line.set(None);
+        }
+        if let (Some((ix, _)), Some(editor)) = (&row, self.sheet_editor()) {
+            let top = self.list.logical_scroll_top();
+            let focus = gpui::Focusable::focus_handle(editor.read(cx), cx);
+            self.list.splice_focusable(*ix..*ix + 1, [Some(focus)]);
+            self.list.scroll_to(top);
+        }
+        self.phone.held = row;
+    }
+
     /// Where a comment is and what it says. In the list its ring and its
     /// passage's first words too; on a page those stand beside it. A tap on
-    /// what it says writes in it, on its page.
+    /// what it says writes in it, there.
     fn phone_words(
         &self,
         item: &CommentInfo,
@@ -634,7 +623,7 @@ impl ReviewView {
                         .child(self.i18n.t(keys::v3_review::UNLOCATED).to_owned()),
                 )
             })
-            .child(if !in_list && self.editing_id() == Some(item.id.as_str()) {
+            .child(if self.editing_id() == Some(item.id.as_str()) {
                 self.page_field(item, &theme, cx)
             } else {
                 let (view, comment) = (cx.entity(), item.id.clone());
@@ -648,22 +637,19 @@ impl ReviewView {
                     .border_color(p.hairline())
                     .role(gpui::Role::Label)
                     .aria_label(text.clone())
-                    .map(|el| match in_list {
-                        true => el.px(px(12.0)).py(px(9.0)),
-                        // As it is while it is written in.
-                        false => el.px(px(PAPER_PAD_X)).py(px(PAPER_PAD_Y)),
-                    })
+                    // As it is while it is written in.
+                    .px(px(PAPER_PAD_X))
+                    .py(px(PAPER_PAD_Y))
                     .when(conversation, |d| d.pr(px(40.0)))
                     .text_color(if done { p.ink(3) } else { p.ink(1) }.solid())
                     .when(item.origin == "task" && done, |d| d.line_through())
                     // A checklist item's words are the text's own.
                     .when(item.origin != "task", |el| {
                         el.on_click(move |e: &ClickEvent, window, cx| {
-                            // From the list the words go to the page first.
-                            let at = (!in_list).then(|| e.position());
                             cx.stop_propagation();
+                            let at = e.position();
                             view.update(cx, |this, cx| {
-                                this.open_sheet_at(&comment, at, window, cx);
+                                this.open_sheet_at(&comment, Some(at), window, cx);
                             });
                         })
                     })
@@ -674,7 +660,8 @@ impl ReviewView {
 
     /// A comment's card in the list: a tap on its words writes in it, one
     /// beside them goes to its passage, a held finger opens what can be done
-    /// about it.
+    /// about it. While one is written in, a tap on a card is only done with
+    /// it.
     pub(super) fn phone_card(
         &self,
         item: &CommentInfo,
@@ -690,9 +677,13 @@ impl ReviewView {
         let lit = self.is_card_lit(&item.id, cx);
         let id = |part: &str| ElementId::Name(format!("{}-{part}-{}", self.id, item.id).into());
         let entity = cx.entity();
+        let writing = self.editing_id() == Some(item.id.as_str());
         let words = self.phone_words(item, true, window, cx);
-        let pinwheel = self.pinwheel_corner(item, window, cx);
-        let (tap, comment) = (entity.clone(), item.id.clone());
+        let pinwheel = (!writing)
+            .then(|| self.pinwheel_corner(item, window, cx))
+            .flatten();
+        let follow = writing.then(|| self.follow_row(cx)).flatten();
+        let (press, tap, comment) = (entity.clone(), entity.clone(), item.id.clone());
         let card_box = glass::glass_box(
             id("card"),
             Kind::Surface,
@@ -706,15 +697,28 @@ impl ReviewView {
         .w_full()
         .px(px(rail.card_pad_x))
         .py(px(rail.card_pad_y))
-        .on_click(move |_, window, cx| {
-            tap.update(cx, |this, cx| this.tap_card(&comment, window, cx));
+        // The press itself takes the keyboard from the text.
+        .capture_any_mouse_down(move |_, _, cx| {
+            let this = press.read(cx);
+            this.phone.wrote.set(this.editing_id().is_some());
         })
-        .child(words.when(resolved, |d| d.opacity(0.58)))
-        .children(pinwheel);
+        .on_click(move |_, window, cx| {
+            tap.update(cx, |this, cx| {
+                if this.phone.wrote.take() {
+                    written(window, cx);
+                } else {
+                    this.tap_card(&comment, window, cx);
+                }
+            });
+        })
+        .child(words.when(resolved && !writing, |d| d.opacity(0.58)))
+        .children(pinwheel)
+        .children(follow);
         let card = self.wrap_card(id("wrap"), &item.id, card_box, cx);
         let done = item.status == "resolved";
         let held = self.build_source_card_closure(item, done, item.origin == "task", entity);
-        self.with_source_card(id("source"), &item.id, card, held, false, false, cx)
+        // Held while it is written in, its words are what is held.
+        self.with_source_card(id("source"), &item.id, card, held, false, writing, cx)
     }
 
     /// The open comments in page order: the current entry's first, then the
@@ -1086,10 +1090,7 @@ impl ReviewView {
             .flex_col()
             .when(writing, |el| {
                 // Off the comment: it is written.
-                el.on_click(|_, window, cx| {
-                    window.blur(cx);
-                    window.dismiss_virtual_keyboard();
-                })
+                el.on_click(|_, window, cx| written(window, cx))
             })
             .child(from)
             .child(main)
@@ -1174,6 +1175,59 @@ impl ReviewView {
             .into_any_element()
     }
 
+    /// Keeps the card being written in inside the list's room over the
+    /// keyboard, as it comes up and as the text goes on; of one longer than
+    /// the room, the line. A finger that scrolls it on has it, until more is
+    /// written.
+    fn follow_row(&self, cx: &gpui::App) -> Option<AnyElement> {
+        let editor = self.sheet_editor()?.read(cx).prose_editor().clone();
+        let ix = self.phone.held.as_ref()?.0;
+        let (list, kept) = (self.list.clone(), self.phone.line.clone());
+        let follow = canvas(
+            |_, _, _| {},
+            move |card, _, window, cx| {
+                let Some(line) = editor.read(cx).caret_bounds() else {
+                    return;
+                };
+                let room = list.viewport_bounds();
+                let now = (
+                    f32::from(line.left()).round() as i32,
+                    f32::from(line.top() - card.top()).round() as i32,
+                    f32::from(room.size.height).round() as i32,
+                );
+                if kept.replace(Some(now)) == Some(now) {
+                    return;
+                }
+                let Some(row) = list.bounds_for_item(ix) else {
+                    // Over the window, the first time it is known where.
+                    list.scroll_to_reveal_item(ix);
+                    kept.set(None);
+                    window.request_animation_frame();
+                    return;
+                };
+                // Under the window it is drawn right after the last in
+                // sight, short of its place.
+                let short = match row.top() < room.bottom() {
+                    true => px(0.0),
+                    false => row.top() - card.top(),
+                };
+                let whole = card.size.height + px(2.0 * CARD_CLEAR) <= room.size.height;
+                let (what, clear) = if whole {
+                    (card, CARD_CLEAR)
+                } else {
+                    (line, CARET_CLEAR)
+                };
+                let under = (what.bottom() + short + px(clear) - room.bottom()).max(px(0.0));
+                let over = (room.top() + px(clear) - what.top() - short).max(px(0.0));
+                if under != over {
+                    list.scroll_by(under - over);
+                    window.request_animation_frame();
+                }
+            },
+        );
+        Some(follow.absolute().inset_0().size_full().into_any_element())
+    }
+
     /// Keeps the line being written in inside the comment's box, when that
     /// is longer than its room. A finger that scrolls it on has it.
     fn follow_line(&self, cx: &gpui::App) -> Option<AnyElement> {
@@ -1187,6 +1241,7 @@ impl ReviewView {
                 };
                 let (room, at) = (body.bounds(), body.offset());
                 let now = (
+                    f32::from(line.left()).round() as i32,
                     f32::from(line.top() - room.top() - at.y).round() as i32,
                     f32::from(room.size.height).round() as i32,
                 );
@@ -1239,27 +1294,16 @@ impl ReviewView {
         let words = |key: dr_i18n::Key| SharedString::from(self.i18n.t(key).to_owned());
         let linked = item.agent_conversation.is_some();
         let nowhere = !self.can_jump(&item.id);
-        let resolved = item.status == "resolved" && !leaving;
         let (done, handed, gone_to) = (item.id.clone(), item.id.clone(), item.id.clone());
         let acts = [
             Act {
                 part: "resolve",
-                label: words(if resolved {
-                    keys::comment_rail::actions::REOPEN
-                } else {
-                    keys::comment_rail::actions::RESOLVE
-                }),
+                label: words(keys::comment_rail::actions::RESOLVE),
                 icon: stroke,
                 wide: true,
-                on: leaving || resolved,
+                on: leaving,
                 disabled: false,
-                run: Rc::new(move |this, _, cx| {
-                    if resolved {
-                        this.set_done(&done, false, cx);
-                    } else {
-                        this.resolve_page(&done, cx);
-                    }
-                }),
+                run: Rc::new(move |this, _, cx| this.resolve_page(&done, cx)),
             },
             Act {
                 part: "agent",
@@ -1365,20 +1409,6 @@ impl ReviewView {
             })
         })
         .into_any_element()
-    }
-
-    /// What the keyboard covers of the panel past the shell's foot row.
-    pub(super) fn phone_lift(&self, window: &Window, cx: &gpui::App) -> f32 {
-        let bottom = self.phone.bottom.get();
-        if bottom <= 0.0 || !touch::is_phone(cx) {
-            return 0.0;
-        }
-        let below = f32::from(window.viewport_size().height) - bottom;
-        (touch::foot(cx) - below).max(0.0)
-    }
-
-    pub(super) fn set_phone_bottom(&self, bottom: Pixels) {
-        self.phone.bottom.set(f32::from(bottom));
     }
 }
 

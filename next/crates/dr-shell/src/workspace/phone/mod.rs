@@ -65,6 +65,12 @@ const STAND_IN_INSETS: (f32, f32) = (47.0, 34.0);
 
 /// The foot row's height, without the home indicator's room under it.
 pub const FOOT_ROW: f32 = 52.0;
+/// The shell's round buttons, all of one size wherever they stand (the foot
+/// row's, the paper's corners): how far from the window's sides, and how far
+/// from each other. One over another is right over it.
+const ROUND: f32 = 44.0;
+const ROUND_SIDE: f32 = 10.0;
+const ROUND_APART: f32 = 8.0;
 /// The timeline's round top corners, lying over the paper's foot.
 const FOOT_RADIUS: f32 = 14.0;
 /// How far a page fades out under the system's line at the top.
@@ -744,7 +750,9 @@ pub(super) fn desk(
     ws.phone.foot_up = paper_h - (h - foot).min(foot_top.max(half));
     // Off the window, or all under the timeline: nothing of it to draw.
     let gone = x.abs() >= w.round() || (foot_view.is_some() && foot_top <= 0.0);
-    let paper = (!gone).then(|| paper(ws, (x, w), (paper_h, h), stand, window, cx));
+    let (paper, rounds) = (!gone)
+        .then(|| paper(ws, (x, w), (paper_h, h), stand, window, cx))
+        .unzip();
 
     let keys_top = super::phone_keys::top(room.foot, room.keyboard);
     ws.phone.keys_top = (commenting > 0.0).then_some(keys_top);
@@ -760,6 +768,10 @@ pub(super) fn desk(
         super::phone_keys::cleared(room.foot, ws, window, cx);
         Some(foot::row(ws, stand, room, window, cx))
     };
+    let own_row = !bare && commenting <= 0.0;
+    let fade = own_row.then(|| foot::fade(ws, stand, room, 0.0, h, window, cx));
+    let foot_fade = (own_row && foot_view.is_some())
+        .then(|| foot::fade(ws, stand, room, foot_top, h, window, cx));
     if bare && row.is_some() {
         ws.phone.keys_top = Some(keys_top);
     }
@@ -771,7 +783,10 @@ pub(super) fn desk(
         .children(left)
         .children(right)
         .children(paper)
+        .children(fade)
+        .children(rounds)
         .children(foot_view)
+        .children(foot_fade)
         .children(row)
         .children(spread)
         .children(cards::layer(ws, window, cx))
@@ -919,8 +934,9 @@ fn under_the_clock(top: f32, ground: Rgb) -> Option<impl IntoElement> {
     })
 }
 
-/// The paper and what lies on it: pushed `x` aside, `height` tall in a window
-/// `window_h` high.
+/// The paper and what lies on it, pushed `x` aside, `height` tall in a window
+/// `window_h` high; and the round buttons at its corners, which stand on what
+/// fades out over the foot row.
 fn paper(
     ws: &mut Workspace,
     (x, window_w): (f32, f32),
@@ -928,7 +944,7 @@ fn paper(
     stand: Stand,
     window: &mut Window,
     cx: &mut Context<Workspace>,
-) -> AnyElement {
+) -> (AnyElement, AnyElement) {
     let theme = Theme::of(window, cx);
     let p = theme.palette;
     let page = stage::phone_page(ws, window_w, window, cx);
@@ -971,10 +987,6 @@ fn paper(
         .child(page)
         .children(head)
         .children(edge)
-        .children(corner)
-        .children(leave)
-        .children(back)
-        .children(close)
         // Pushed aside, the paper has its own edge, and a tap on what is
         // left of it brings it back.
         .when(aside, |el| {
@@ -1002,5 +1014,19 @@ fn paper(
                     }),
             )
         });
-    glass::surface(Ground::flat(p.desk), sheet).into_any_element()
+    let rounds = div()
+        .absolute()
+        .top_0()
+        .left(px(x))
+        .w(px(window_w))
+        .h(px(height))
+        .children(corner)
+        .children(leave)
+        .children(back)
+        .children(close);
+    let on_desk = |el: AnyElement| glass::surface(Ground::flat(p.desk), el).into_any_element();
+    (
+        on_desk(sheet.into_any_element()),
+        on_desk(rounds.into_any_element()),
+    )
 }

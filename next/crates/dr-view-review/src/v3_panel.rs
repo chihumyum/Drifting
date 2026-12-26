@@ -10,8 +10,6 @@ use crate::v3::{Snapshot, Target};
 
 pub type Open = Rc<dyn Fn(Target, &mut Window, &mut App)>;
 pub type OpenAgent = Rc<dyn Fn(CompanionFocusRequest, &mut Window, &mut App)>;
-/// Asks the host to fill the column the panel is in ([`set_fill`]).
-pub type Fill = Rc<dyn Fn(&mut Window, &mut App)>;
 pub type Marks = Rc<dyn Fn(&Target) -> Option<dr_ui::sand::Kind>>;
 pub type MarkColors = Rc<dyn Fn(&Target) -> Option<dr_ui::tokens::Rgb>>;
 
@@ -20,7 +18,6 @@ pub(crate) struct State {
     pub snapshot: Snapshot,
     pub open: Open,
     pub open_agent: Option<OpenAgent>,
-    pub fill: Option<Fill>,
     pub marks: Marks,
     pub mark_colors: Option<MarkColors>,
 }
@@ -36,14 +33,6 @@ pub fn set_mark_colors(id: &str, mark_colors: Option<MarkColors>, cx: &mut App) 
 pub fn set_open_agent(id: &str, open_agent: Option<OpenAgent>, cx: &mut App) {
     if let Some(view) = crate::ensure_view(id, cx) {
         view.update(cx, |v, _| v.set_open_agent(open_agent));
-    }
-}
-
-/// Wires the host callback that fills the column: a phone's list has a
-/// comment written in on its page ([`crate::ReviewView::edit`]).
-pub fn set_fill(id: &str, fill: Option<Fill>, cx: &mut App) {
-    if let Some(view) = crate::ensure_view(id, cx) {
-        view.update(cx, |v, _| v.set_fill(fill));
     }
 }
 

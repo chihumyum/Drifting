@@ -458,7 +458,6 @@ impl ReviewView {
                 snapshot: crate::v3::Snapshot::default(),
                 open: Rc::new(|_, _, _| {}),
                 open_agent: None,
-                fill: None,
                 marks: Rc::new(|_| None),
                 mark_colors: None,
             }),
@@ -614,14 +613,12 @@ impl ReviewView {
             self.reveal = None;
             self.loaded = false;
             let prev_open_agent = self.v3.as_ref().and_then(|s| s.open_agent.clone());
-            let prev_fill = self.v3.as_ref().and_then(|s| s.fill.clone());
             let prev_mark_colors = self.v3.as_ref().and_then(|s| s.mark_colors.clone());
             self.v3 = Some(crate::v3_panel::State {
                 scope: target.clone(),
                 snapshot: crate::v3::Snapshot::default(),
                 open: open.clone(),
                 open_agent: prev_open_agent,
-                fill: prev_fill,
                 marks: marks.clone(),
                 mark_colors: prev_mark_colors,
             });
@@ -676,9 +673,7 @@ impl ReviewView {
     pub(crate) fn set_fill_width(&mut self, width: Option<f32>, cx: &mut Context<Self>) {
         if dr_ui::touch::is_phone(cx) {
             // A phone's filled panel is one comment a page, not columns.
-            if width.is_some() || !self.phone.asked {
-                self.set_phone_fill(width.is_some(), cx);
-            }
+            self.set_phone_fill(width.is_some(), cx);
             return;
         }
         let Some(w) = width else {
@@ -998,10 +993,10 @@ impl ReviewView {
     }
 
     /// Whether a comment that is edited opens its card out in the list: not
-    /// in columns, which have the sheet beside them, nor on a phone's page,
-    /// which is the comment's already.
-    fn opens_in_list(&self) -> bool {
-        !self.is_filled && !self.phone.fill
+    /// in columns, which have the sheet beside them, nor on a phone, where
+    /// its words are written in as they stand.
+    fn opens_in_list(&self, cx: &gpui::App) -> bool {
+        !self.is_filled && !dr_ui::touch::is_phone(cx)
     }
 
     pub(crate) fn open_sheet_at(
@@ -1014,10 +1009,6 @@ impl ReviewView {
         let Some(item) = self.items.iter().find(|i| i.id == id).cloned() else {
             return;
         };
-        // A checklist item's words are the text's own: nothing to write in.
-        if dr_ui::touch::is_phone(cx) && item.origin != "task" {
-            self.go_to_page(&item, window, cx);
-        }
         self.selected_id = Some(id.to_owned());
         if click_pos.is_none() {
             self.auto_scroll_id = Some(id.to_owned());
@@ -1043,7 +1034,7 @@ impl ReviewView {
             } else if !self.is_filled {
                 window.focus(&self.focus, cx);
             }
-            if self.opens_in_list() {
+            if self.opens_in_list(cx) {
                 let reduce = Theme::of(window, cx).reduce_motion;
                 self.expanded_ids.insert(id.to_owned());
                 if let Some(tw) = self.expanding.get_mut(id) {
@@ -1055,9 +1046,9 @@ impl ReviewView {
         }
         let now = anim::now();
         let reduce = Theme::of(window, cx).reduce_motion;
-        let already_expanded = self.opens_in_list() && self.expanded_ids.contains(id);
+        let already_expanded = self.opens_in_list(cx) && self.expanded_ids.contains(id);
         let resume_from = self
-            .opens_in_list()
+            .opens_in_list(cx)
             .then(|| {
                 self.collapsing
                     .remove(id)
@@ -1267,7 +1258,7 @@ impl ReviewView {
         });
         self.data_rev += 1;
         self.sync_sheet_error(id, cx);
-        if self.opens_in_list() {
+        if self.opens_in_list(cx) {
             self.expanded_ids.insert(id.to_owned());
             if !already_expanded && !reduce {
                 let mut tw = Tween::still(resume_from.unwrap_or(0.0));
@@ -1696,12 +1687,6 @@ impl ReviewView {
     pub(crate) fn set_open_agent(&mut self, open_agent: Option<crate::v3_panel::OpenAgent>) {
         if let Some(state) = &mut self.v3 {
             state.open_agent = open_agent;
-        }
-    }
-
-    pub(crate) fn set_fill(&mut self, fill: Option<crate::v3_panel::Fill>) {
-        if let Some(state) = &mut self.v3 {
-            state.fill = fill;
         }
     }
 
@@ -5624,7 +5609,9 @@ impl ReviewView {
             self.list.reset(row_specs.len());
             self.list.scroll_to(top);
             self.list_keys = next_keys;
+            self.phone.rows_moved();
         }
+        self.hold_written_row(cx);
         self.list_columns = self.columns;
         self.list_subject = self.sheet_id.clone();
         let composer_due = std::mem::take(&mut self.composer_due);
@@ -5652,11 +5639,16 @@ impl ReviewView {
                 let pad_x = rail.pad_x;
                 let card_gap = rail.card_gap;
                 let end_pad = rail.section_gap + 2.0;
+                let writing = theme.touch() && self.editing_id().is_some();
                 div()
                     .id(ElementId::Name(format!("{}-list", self.id).into()))
+                    .debug_selector(|| format!("{}-list", self.id))
                     .flex_1()
                     .min_h_0()
                     .size_full()
+                    .when(writing, |el| {
+                        el.on_click(|_, window, cx| phone::written(window, cx))
+                    })
                     .child(
                         list(self.list.clone(), move |ix, window, cx| {
                             let pb = if ix + 1 == total_rows {
@@ -5715,9 +5707,7 @@ impl Render for ReviewView {
             self.settle_motion(&theme, window);
             self.build_list_content(&theme, cx)
         };
-        let lift = self.phone_lift(window, cx);
         self.frame(content, nav_ids, window, cx)
-            .when(lift > 0.0, |el| el.pb(px(lift)))
             .children(self.phone_filters(window, cx))
     }
 }
@@ -5949,7 +5939,6 @@ impl ReviewView {
                 if w > 0.0
                     && let Some(v) = width_probe_view.upgrade()
                 {
-                    v.read(cx).set_phone_bottom(bounds.bottom());
                     let (prev_total, prev_eff, next_eff, is_filled, cols) = {
                         let rv = v.read(cx);
                         let prev = rv.panel_width.get();

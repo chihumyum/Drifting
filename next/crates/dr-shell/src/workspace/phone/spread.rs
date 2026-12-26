@@ -28,7 +28,7 @@ use gpui::{
 
 use super::super::Workspace;
 use super::papers::{Face, centered};
-use super::{FOOT_ROW, Room, foot, stand};
+use super::{FOOT_ROW, ROUND_SIDE, Room, foot, stand};
 use crate::pages::PageViewHost;
 use crate::strings::t;
 
@@ -496,7 +496,7 @@ fn bar(
                 .child(
                     div()
                         .h(px(FOOT_ROW))
-                        .px(px(SIDE - 4.0))
+                        .px(px(ROUND_SIDE))
                         .flex()
                         .flex_row()
                         .items_center()

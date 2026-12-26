@@ -24,22 +24,19 @@ use gpui::{
 
 use super::super::{Workspace, outline, page_actions, title_of, undo};
 use super::stand::Stand;
+use super::{ROUND, ROUND_APART, ROUND_SIDE};
 use crate::actions::ToggleImmersiveWriting;
 use crate::nav::Target;
 use crate::settings::registry as r;
 use crate::strings::t;
 
-/// The rounds over the paper's foot: how large, how far from its side and
-/// from what is under them, and how far from each other.
-pub(super) const ROUND: f32 = 48.0;
-pub(super) const ROUND_RIGHT: f32 = 12.0;
+/// How far the rounds over the paper's foot are from what is under them.
 pub(super) const ROUND_UP: f32 = 4.0;
-const ROUND_APART: f32 = 8.0;
 
 /// How far from the paper's right the round at `place` stands, the corner's
-/// first.
+/// first: over the foot row's own.
 fn round_right(place: usize) -> f32 {
-    ROUND_RIGHT + place as f32 * (ROUND + ROUND_APART)
+    ROUND_SIDE + place as f32 * (ROUND + ROUND_APART)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
