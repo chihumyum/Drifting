@@ -159,16 +159,34 @@ pub fn estimate_indented(
     estimate_height(&padded, metrics, wrap)
 }
 
+/// Where typewriter scrolling keeps the middle of the caret's row, in a view
+/// of which nothing is covered.
+pub fn typewriter_line(view: Bounds<Pixels>, position: f32) -> Pixels {
+    view.top() + view.size.height * position.clamp(0.25, 0.75)
+}
+
+/// What is left of `view` when something covers its top and its bottom (the
+/// status bar; the keyboard and what stands on it).
+pub(crate) fn clear_of(view: Bounds<Pixels>, (top, bottom): (Pixels, Pixels)) -> Bounds<Pixels> {
+    let height = (view.size.height - top - bottom).max(px(0.));
+    Bounds::new(
+        point(view.left(), view.top() + top),
+        size(view.size.width, height),
+    )
+}
+
 /// What to ask the list to reveal so the caret's row sits at `position`
 /// (0.25–0.75) of the viewport's height: a box as tall as the viewport,
-/// placed so that showing it whole puts the caret there. `None` when the
-/// caret is already within a pixel of the line.
+/// placed so that showing it whole puts the caret there. Something may cover
+/// the viewport's top and bottom: the line is in what is left. `None` when
+/// the caret is already within a pixel of the line.
 pub fn typewriter_bounds(
     caret: Bounds<Pixels>,
     viewport: Bounds<Pixels>,
+    covered: (Pixels, Pixels),
     position: f32,
 ) -> Option<Bounds<Pixels>> {
-    let line = viewport.top() + viewport.size.height * position.clamp(0.25, 0.75);
+    let line = typewriter_line(clear_of(viewport, covered), position);
     let off = caret.center().y - line;
     (off.abs() >= px(1.)).then(|| {
         Bounds::new(
@@ -193,14 +211,20 @@ mod tests {
         let viewport = Bounds::new(point(px(0.), px(100.)), size(px(800.), px(600.)));
         // A caret 400 px down the view, line at half: move up by 100 px.
         let caret = Bounds::new(point(px(50.), px(490.)), size(px(2.), px(20.)));
-        let b = typewriter_bounds(caret, viewport, 0.5).unwrap();
+        let whole = (px(0.), px(0.));
+        let b = typewriter_bounds(caret, viewport, whole, 0.5).unwrap();
         assert_eq!(b.size.height, px(600.));
         // Revealing the box whole aligns its bottom with the view's bottom:
         // the view scrolls down 100 px and the caret's centre is at 400.
         assert_eq!(b.top() - viewport.top(), px(100.));
         // Already on the line: nothing to do.
         let on = Bounds::new(point(px(50.), px(390.)), size(px(2.), px(20.)));
-        assert!(typewriter_bounds(on, viewport, 0.5).is_none());
+        assert!(typewriter_bounds(on, viewport, whole, 0.5).is_none());
+        // A keyboard over the lower 300 px: the line is in the middle of the
+        // 300 px over it, and the box is still as tall as the whole view.
+        let b = typewriter_bounds(on, viewport, (px(0.), px(300.)), 0.5).unwrap();
+        assert_eq!(b.size.height, px(600.));
+        assert_eq!(b.top() - viewport.top(), px(150.));
         // Positions outside the old editor's range are clamped.
         assert_eq!(typewriter_tail(px(600.), 0.9), px(150. + 24.));
     }

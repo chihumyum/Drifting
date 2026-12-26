@@ -409,6 +409,7 @@ pub(crate) fn bind_links<T: 'static>(
         window.defer(cx, move |_, cx| {
             workspace
                 .update(cx, |ws, cx| {
+                    ws.name_followed(&target, cx);
                     ws.open(target, dr_shell::nav::Open::PREVIEW, cx)
                 })
                 .ok();

@@ -700,6 +700,7 @@ impl Assist {
         let undo_counts = Self::counts(&editor, cx);
         let line_counts = Self::lines(&editor, cx);
         let auto_links = ws.as_ref().is_some_and(Workspace::auto_links);
+        phone::is_a_comment(cx);
         Assist {
             ws,
             book: book.unwrap_or_default(),

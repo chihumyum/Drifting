@@ -396,6 +396,11 @@ fn a_tap_on_a_pages_comment_writes_in_it_and_the_page_stays(cx: &mut TestAppCont
         Some(id.clone())
     );
     assert!(opened.borrow().is_empty(), "it goes nowhere");
+    // The row over the keyboard is for it.
+    let has_row = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| dr_editor::assist::phone::comment_written(window, cx).is_some())
+    };
+    assert!(has_row(cx));
     let editor = cx.debug_bounds("review-sheet-editor").expect("the field");
     assert!(words.contains(&editor.center()), "where the words were");
     assert_eq!(cx.debug_bounds("review-page-passage"), Some(was));
@@ -437,6 +442,7 @@ fn a_tap_on_a_pages_comment_writes_in_it_and_the_page_stays(cx: &mut TestAppCont
     pump(cx);
     pump(cx);
     assert!(view.read_with(cx, |v, _| v.editing_id().is_none()));
+    assert!(!has_row(cx));
     assert_eq!(page(&view, cx), Some(id.clone()));
     let shown = cx.debug_bounds("review-page").unwrap();
     assert_eq!(shown.size, size(px(FULL.0), px(FULL.1)));

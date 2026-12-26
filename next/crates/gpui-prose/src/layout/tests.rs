@@ -2,7 +2,12 @@
 //! first-line indent, justification, alignment as the input method and
 //! vertical movement see it, typewriter scrolling and the estimates.
 
-use gpui::{Entity, EntityInputHandler, Pixels, TestAppContext, VisualTestContext, px, size};
+use std::time::Duration;
+
+use gpui::{
+    Entity, EntityInputHandler, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, Point,
+    ScrollEvent, TestAppContext, VisualTestContext, point, px, size,
+};
 
 use crate::{
     ProseEditor, ProseStyle,
@@ -36,6 +41,15 @@ fn draw(cx: &mut VisualTestContext) {
         window.draw(cx).clear(cx);
     });
     cx.run_until_parked();
+}
+
+/// Draws until the caret's row has gone to its line.
+fn settle(cx: &mut VisualTestContext) {
+    draw(cx);
+    for _ in 0..14 {
+        cx.executor().advance_clock(Duration::from_millis(16));
+        draw(cx);
+    }
 }
 
 /// Where paragraph `line`'s rows start, in window x.
@@ -198,8 +212,7 @@ fn typewriter_scrolling_keeps_the_caret_on_its_line(cx: &mut TestAppContext) {
             e.select(0, at..at, window, cx);
             e.replace_text_in_range(None, "字", window, cx);
         });
-        draw(cx);
-        draw(cx);
+        settle(cx);
         let debug = editor.update(cx, |e, _| {
             let frame = e.frame.borrow();
             (
@@ -244,8 +257,7 @@ fn typewriter_scrolling_follows_its_line_and_waits_for_the_input_method(cx: &mut
     let focus = editor.update(cx, |e, cx| e.focus_handle(cx));
     cx.update(|window, cx| window.focus(&focus, cx));
     let caret_y = |editor: &Entity<ProseEditor>, cx: &mut VisualTestContext| {
-        draw(cx);
-        draw(cx);
+        settle(cx);
         editor
             .update(cx, |e, _| e.cursor_rect.get().map(|c| c.center().y))
             .expect("the caret is painted")
@@ -306,6 +318,148 @@ fn typewriter_scrolling_follows_its_line_and_waits_for_the_input_method(cx: &mut
         (y - line(&editor, cx, 0.5)).abs() < px(2.),
         "confirmed: {y:?}"
     );
+}
+
+/// The caret's middle and the height of its line, as drawn now.
+fn caret_and_line(editor: &Entity<ProseEditor>, cx: &mut VisualTestContext) -> (f32, f32) {
+    editor.update(cx, |e, _| {
+        let view = e.list_state().viewport_bounds();
+        let caret = e.cursor_rect.get().expect("the caret is painted");
+        (
+            f32::from(caret.center().y),
+            f32::from(view.top() + view.size.height * 0.5),
+        )
+    })
+}
+
+/// An editor of long paragraphs with typewriter scrolling, the caret on its
+/// line in the thirtieth, and the keyboard.
+fn on_the_line(cx: &mut TestAppContext) -> (Entity<ProseEditor>, &mut VisualTestContext) {
+    let paragraphs: Vec<(BlockKind, &str)> = (0..60).map(|_| (BlockKind::Body, LONG)).collect();
+    let style = ProseStyle {
+        typewriter: Some(0.5),
+        ..ProseStyle::default()
+    };
+    let (editor, cx) = editor(cx, ProseDoc::from_paragraphs(paragraphs), style);
+    editor.update_in(cx, |e, window, cx| {
+        let focus = gpui::Focusable::focus_handle(e, cx);
+        window.focus(&focus, cx);
+        let at = e.book().chapters[0].doc.line_start(30) + 3;
+        e.select(0, at..at, window, cx);
+        e.replace_text_in_range(None, "字", window, cx);
+    });
+    settle(cx);
+    let (caret, line) = caret_and_line(&editor, cx);
+    assert!((caret - line).abs() < 2.);
+    (editor, cx)
+}
+
+/// A place in the text two rows' worth and more over the caret.
+fn above_the_caret(editor: &Entity<ProseEditor>, cx: &mut VisualTestContext) -> Point<Pixels> {
+    editor.update(cx, |e, _| {
+        let caret = e.cursor_rect.get().expect("the caret is painted");
+        point(caret.left() + px(60.), caret.center().y - px(130.))
+    })
+}
+
+#[gpui::test]
+fn a_click_on_another_row_takes_it_to_the_line_gently(cx: &mut TestAppContext) {
+    let (editor, cx) = on_the_line(cx);
+    let at = above_the_caret(&editor, cx);
+    cx.simulate_click(at, Default::default());
+    draw(cx);
+    // Nothing jumps: the row starts from where it was pressed ...
+    let (start, line) = caret_and_line(&editor, cx);
+    assert!(line - start > 90., "{start} {line}");
+    // ... is on its way for some frames ...
+    let mut last = start;
+    for _ in 0..5 {
+        cx.executor().advance_clock(Duration::from_millis(16));
+        draw(cx);
+        let (now, _) = caret_and_line(&editor, cx);
+        assert!(now >= last - 0.5 && now <= line + 1., "{last} {now}");
+        assert!(now - last < 60., "a step, not a jump: {last} {now}");
+        last = now;
+    }
+    assert!(last > start + 20. && last < line - 1., "{start} {last}");
+    // ... and stays on the line.
+    settle(cx);
+    let (there, _) = caret_and_line(&editor, cx);
+    assert!((there - line).abs() < 2., "{there} {line}");
+    // A click where the caret already is leaves the page as it is scrolled.
+    editor.update(cx, |e, cx| {
+        e.scroll_by_estimate(80., cx);
+    });
+    settle(cx);
+    let (scrolled, _) = caret_and_line(&editor, cx);
+    assert!((line - scrolled - 80.).abs() < 2., "{scrolled} {line}");
+    let caret = editor.update(cx, |e, _| e.cursor_rect.get().unwrap().center());
+    cx.simulate_click(caret, Default::default());
+    settle(cx);
+    let (stays, _) = caret_and_line(&editor, cx);
+    assert!((stays - scrolled).abs() < 1., "{stays} {scrolled}");
+}
+
+#[gpui::test]
+fn a_row_goes_to_the_line_at_once_with_reduced_motion(cx: &mut TestAppContext) {
+    let (editor, cx) = on_the_line(cx);
+    editor.update(cx, |e, cx| e.set_reduce_motion(true, cx));
+    let at = above_the_caret(&editor, cx);
+    cx.simulate_click(at, Default::default());
+    draw(cx);
+    draw(cx);
+    let (caret, line) = caret_and_line(&editor, cx);
+    assert!((caret - line).abs() < 2., "{caret} {line}");
+}
+
+#[gpui::test]
+fn a_second_click_is_for_the_word_under_the_first(cx: &mut TestAppContext) {
+    let (editor, cx) = on_the_line(cx);
+    let at = above_the_caret(&editor, cx);
+    cx.simulate_click(at, Default::default());
+    let pressed = editor.update(cx, |e, _| e.selection().head);
+    // The text has moved under the pointer by the second press.
+    settle(cx);
+    cx.simulate_event(MouseDownEvent {
+        position: at,
+        button: MouseButton::Left,
+        click_count: 2,
+        ..Default::default()
+    });
+    cx.simulate_event(MouseUpEvent {
+        position: at,
+        button: MouseButton::Left,
+        click_count: 2,
+        ..Default::default()
+    });
+    let word = editor.update(cx, |e, _| e.selection().range());
+    assert!(
+        !word.is_empty() && word.start <= pressed && pressed <= word.end,
+        "{pressed} {word:?}"
+    );
+}
+
+#[gpui::test]
+fn whoever_scrolls_on_the_way_to_the_line_has_the_page(cx: &mut TestAppContext) {
+    let (editor, cx) = on_the_line(cx);
+    let at = above_the_caret(&editor, cx);
+    cx.simulate_click(at, Default::default());
+    draw(cx);
+    for _ in 0..3 {
+        cx.executor().advance_clock(Duration::from_millis(16));
+        draw(cx);
+    }
+    cx.simulate_event(ScrollEvent {
+        position: at,
+        delta: gpui::ScrollDelta::Pixels(point(px(0.), px(-4.))),
+        ..Default::default()
+    });
+    draw(cx);
+    let (stopped, line) = caret_and_line(&editor, cx);
+    settle(cx);
+    let (still, _) = caret_and_line(&editor, cx);
+    assert!((still - stopped).abs() < 1., "{stopped} {still}");
+    assert!(line - still > 5., "{still} {line}");
 }
 
 #[gpui::test]

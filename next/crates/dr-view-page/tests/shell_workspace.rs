@@ -2566,6 +2566,48 @@ fn typing_enters_immersive_writing_and_a_press_off_the_paper_leaves(cx: &mut Tes
     );
 }
 
+/// The caret's paragraph is the only clear one while the author writes; with
+/// the keyboard elsewhere the whole page is, and immersive writing goes on.
+/// In or out by its shortcut, whoever writes keeps the keyboard.
+#[gpui::test]
+fn immersive_writing_fades_the_page_only_while_it_is_written_in(cx: &mut TestAppContext) {
+    let (_dir, lib) = slow_clock();
+    let (view, cx) = setup_with(cx, SettingsFile::in_memory(), None, Some(lib));
+    wait_for(&view, cx, |ws| !ws.book.is_empty());
+    let first = view.read_with(cx, |ws, _| chapter_of(ws, 0));
+    view.update(cx, |ws, cx| ws.open(first.clone(), Open::KEEP, cx));
+    let page = open_editor(&view, cx, &first);
+    let prose = page.read_with(cx, |page, _| page.editor().clone());
+    let state = |cx: &mut VisualTestContext| {
+        draw(cx);
+        let writes = cx.update(|window, cx| {
+            gpui::Focusable::focus_handle(prose.read(cx), cx).is_focused(window)
+        });
+        let fades = prose.read_with(cx, |e, _| e.paragraph_focus());
+        (view.read_with(cx, |ws, _| ws.immersive), writes, fades)
+    };
+    cx.update(|window, cx| {
+        let handle = gpui::Focusable::focus_handle(prose.read(cx), cx);
+        window.focus(&handle, cx);
+    });
+    assert_eq!(state(cx), (false, true, false));
+    keys(cx, "cmd-shift-enter");
+    assert_eq!(state(cx), (true, true, true));
+    cx.update(|window, cx| window.blur(cx));
+    assert_eq!(
+        state(cx),
+        (true, false, false),
+        "only read: all of it clear"
+    );
+    cx.update(|window, cx| {
+        let handle = gpui::Focusable::focus_handle(prose.read(cx), cx);
+        window.focus(&handle, cx);
+    });
+    assert_eq!(state(cx), (true, true, true));
+    keys(cx, "cmd-shift-enter");
+    assert_eq!(state(cx), (false, true, false));
+}
+
 /// Opening a v3 book onto an entry page while M24's sea wait covers `stage::mid`
 /// still mounts all template modules immediately and settles without waiting
 /// for the 2-second `OPENING_LIMIT` fallback.

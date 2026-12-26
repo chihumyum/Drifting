@@ -28,8 +28,9 @@ use crate::settings::registry as r;
 use crate::strings::t;
 
 /// The round over the paper's foot.
-const ROUND: f32 = 48.0;
-const ROUND_RIGHT: f32 = 12.0;
+pub(super) const ROUND: f32 = 48.0;
+pub(super) const ROUND_RIGHT: f32 = 12.0;
+pub(super) const ROUND_UP: f32 = 4.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Card {
@@ -75,7 +76,7 @@ fn round(
     div()
         .absolute()
         .right(px(ROUND_RIGHT))
-        .bottom(px(touch::foot(cx) + 4.0))
+        .bottom(px(touch::foot(cx) + ROUND_UP))
         // The press is the button's, not the text's under it, and the text
         // does not show through it.
         .occlude()

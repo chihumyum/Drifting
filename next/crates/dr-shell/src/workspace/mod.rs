@@ -2199,7 +2199,7 @@ impl Workspace {
     pub fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.top_layer().is_none() && self.immersive {
             self.set_immersive(false, cx);
-            self.refocus(window, cx);
+            self.go_on_writing(window, cx);
             return true;
         }
         if self.over_back(window, cx) {
@@ -2347,7 +2347,7 @@ impl Workspace {
         .on_action(cx.listener(|ws, _: &ToggleBottomTimeline, _, cx| ws.toggle_timeline(cx)))
         .on_action(cx.listener(|ws, _: &ToggleImmersiveWriting, window, cx| {
             ws.set_immersive(!ws.immersive, cx);
-            ws.refocus(window, cx);
+            ws.go_on_writing(window, cx);
         }))
         .on_action(cx.listener(|ws, _: &FindInEditor, window, cx| {
             if let Some(settings) = ws.settings.clone() {

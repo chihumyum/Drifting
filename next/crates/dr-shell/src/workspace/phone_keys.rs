@@ -1,12 +1,15 @@
 //! The row over a phone's keyboard, in the foot row's place while the author
 //! writes or a finger holds words selected (docs/rust-rewrite/phone.md).
 //!
-//! With the caret in the text: 格式, 撤销, 批注, 交给 Agent; 沉浸写作 and
-//! 收起键盘 at the right. With words selected: 格式, and × at the right; the
-//! rest is in the system's own menu over the words ([`dr_ui::text_menu`]),
-//! and where it has none, here: 拷贝, 批注, 交给 Agent. 格式 turns the row
-//! into the formats, and back. What they do is the editor's own
-//! ([`dr_editor::assist::phone`]); the desktop's floating bar has the same.
+//! 格式, 撤销, 重做; 沉浸写作 and 收起键盘 at the right. Words selected, the
+//! same in the same places and × beside them, which lets the words go; what
+//! can be done with the words is in the system's own menu over them
+//! ([`dr_ui::text_menu`]), and where it has none, here: 拷贝, 批注, 交给
+//! Agent. 格式 turns the row into the formats, and back. What they do is the
+//! editor's own ([`dr_editor::assist::phone`]).
+//!
+//! A comment being written has the same row but 沉浸写作, whether it is in
+//! the comments' panel or in the card at the foot, which then stands on it.
 
 use std::time::Duration;
 
@@ -22,9 +25,9 @@ use dr_ui::{
     touch,
 };
 use gpui::{
-    AnyElement, App, Context, Entity, InteractiveElement as _, IntoElement as _, MouseButton,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Task, Window,
-    div, prelude::FluentBuilder as _, px,
+    AnyElement, App, Context, Entity, Hsla, InteractiveElement as _, IntoElement as _, MouseButton,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Svg, Task,
+    Transformation, Window, div, prelude::FluentBuilder as _, px, size,
 };
 
 use super::Workspace;
@@ -48,17 +51,38 @@ pub fn row_bottom(foot: f32, keyboard: f32) -> f32 {
     }
 }
 
+/// Room between the row and a card or a panel that stands on it.
+const OVER: f32 = 4.0;
+
+/// The text a row is for.
+struct Writer {
+    assist: Entity<Assist>,
+    keys: Keys,
+    /// It is a comment, not the page's own text.
+    comment: bool,
+}
+
 impl Workspace {
-    /// The text in front whose words a finger holds selected, or which has
-    /// the keyboard; with what its row is for.
-    fn phone_writer(&self, window: &Window, cx: &App) -> Option<(Entity<Assist>, Keys)> {
+    /// The comment that has the keyboard; else the text in front that has
+    /// it, or whose words a finger holds selected. With what its row is for.
+    fn phone_writer(&self, window: &Window, cx: &App) -> Option<Writer> {
+        let writer = |assist: Entity<Assist>, comment: bool| {
+            let keys = assist.read(cx).keys(window, cx)?;
+            Some(Writer {
+                assist,
+                keys,
+                comment,
+            })
+        };
+        if let Some(comment) = dr_editor::assist::phone::comment_written(window, cx) {
+            return writer(comment, true);
+        }
         if self.composer.is_some() {
             return None;
         }
-        self.front_assists(cx).into_iter().find_map(|assist| {
-            let keys = assist.read(cx).keys(window, cx)?;
-            Some((assist, keys))
-        })
+        self.front_assists(cx)
+            .into_iter()
+            .find_map(|assist| writer(assist, false))
     }
 
     /// The page in front has words a finger holds selected (the keyboard may
@@ -167,6 +191,17 @@ pub(super) fn top(foot: f32, keyboard: f32) -> f32 {
     row_bottom(foot, keyboard) + HEIGHT
 }
 
+/// What the keyboard and the row on it take of the window's foot while a
+/// comment is written: what it is written in stands over them both. `None`
+/// while none is.
+pub(super) fn under_a_comment(
+    (foot, keyboard): (f32, f32),
+    window: &Window,
+    cx: &App,
+) -> Option<f32> {
+    dr_editor::assist::phone::comment_written(window, cx).map(|_| top(foot, keyboard) + OVER)
+}
+
 /// The row, if a text wants it. `(foot, keyboard)` is what the system and the
 /// keyboard take of the window's foot.
 pub(super) fn row(
@@ -175,19 +210,22 @@ pub(super) fn row(
     window: &mut Window,
     cx: &mut Context<Workspace>,
 ) -> Option<AnyElement> {
-    let (assist, keys) = ws.phone_writer(window, cx)?;
+    let writer = ws.phone_writer(window, cx)?;
     let theme = Theme::of(window, cx);
     let p = theme.palette;
     let bottom = row_bottom(foot, keyboard);
-    // The caret stays clear of the row and what it stands on.
-    let (head, foot) = (px(touch::head(cx)), px(top(foot, keyboard)));
-    let prose = assist.read(cx).prose().clone();
-    prose.update(cx, |e, cx| e.set_covered(head, foot, window, cx));
+    if !writer.comment {
+        // The caret stays clear of the row and what it stands on. (What a
+        // comment is written in does so itself.)
+        let (head, foot) = (px(touch::head(cx)), px(top(foot, keyboard)));
+        let prose = writer.assist.read(cx).prose().clone();
+        prose.update(cx, |e, cx| e.set_covered(head, foot, window, cx));
+    }
 
-    let buttons = match keys {
-        Keys::Writing => writing(&assist, window, cx),
-        Keys::Selected => selected(&assist, window, cx),
-        Keys::Formats => formats(&assist, window, cx),
+    let buttons = match writer.keys {
+        Keys::Formats => formats(&writer.assist, window, cx),
+        Keys::Selected if !dr_ui::text_menu::has(cx) => words(&writer, window, cx),
+        Keys::Writing | Keys::Selected => tools(&writer, ws.immersive, window, cx),
     };
     let surface = glass::surface(
         Ground::flat(p.desk),
@@ -232,57 +270,65 @@ pub(super) fn cleared(foot: f32, ws: &Workspace, window: &Window, cx: &mut Conte
 
 type Buttons = Vec<AnyElement>;
 
-fn writing(assist: &Entity<Assist>, window: &mut Window, cx: &mut Context<Workspace>) -> Buttons {
-    vec![
+/// The row as it always is; with words selected, × beside what is at its
+/// right, and nothing of it moves.
+fn tools(
+    writer: &Writer,
+    immersive: bool,
+    window: &mut Window,
+    cx: &mut Context<Workspace>,
+) -> Buttons {
+    let assist = &writer.assist;
+    let step = |again: bool| {
+        let assist = assist.clone();
+        move |window: &mut Window, cx: &mut App| {
+            dr_editor::assist::phone::step(&assist, again, window, cx)
+        }
+    };
+    let mut row = vec![
         format_button(assist, window, cx),
         icon_button(
             "phone-keys-undo",
             Icon::Rotate,
             t(cx, keys::shell_ui::MENU_UNDO),
             false,
-            |window, cx| {
-                window.dispatch_action(Box::new(gpui_prose::input::actions::Undo), cx);
-            },
+            step(false),
             window,
             cx,
         ),
-        {
-            let label = t(cx, keys::v3_review::COMMENT_BUTTON);
-            let press = comment(assist, cx);
-            icon_button(
-                "phone-keys-comment",
-                Icon::CommentPlus,
-                label,
-                false,
-                press,
-                window,
-                cx,
-            )
-        },
-        {
-            let label = t(cx, keys::v3_review::HAND_TO_AGENT);
-            let press = hand_over(assist, cx);
-            icon_button(
-                "phone-keys-agent",
-                Icon::Shikigami,
-                label,
-                false,
-                press,
-                window,
-                cx,
-            )
-        },
+        glyph_button(
+            "phone-keys-redo",
+            mirrored(Icon::Rotate),
+            t(cx, keys::shell_ui::MENU_REDO),
+            false,
+            step(true),
+            window,
+            cx,
+        ),
         div().flex_1().into_any_element(),
-        icon_button(
+    ];
+    if writer.keys == Keys::Selected {
+        row.push(clear_button(assist, window, cx));
+    }
+    if !writer.comment {
+        let label = if immersive {
+            keys::immersive_writing::LEAVE
+        } else {
+            keys::immersive_writing::ENTER
+        };
+        row.push(icon_button(
             "phone-keys-immerse",
             Icon::Incense,
-            t(cx, keys::immersive_writing::ENTER),
-            false,
+            t(cx, label),
+            immersive,
             |window, cx| window.dispatch_action(Box::new(ToggleImmersiveWriting), cx),
             window,
             cx,
-        ),
-        icon_button(
+        ));
+    }
+    // Words held without the keyboard: there is none to put away.
+    if assist.read(cx).writes(window, cx) {
+        row.push(icon_button(
             "phone-keys-hide",
             Icon::ChevronDown,
             t(cx, keys::phone::HIDE_KEYBOARD),
@@ -290,31 +336,30 @@ fn writing(assist: &Entity<Assist>, window: &mut Window, cx: &mut Context<Worksp
             put_keyboard_away,
             window,
             cx,
-        ),
-    ]
+        ));
+    }
+    row
 }
 
-fn selected(assist: &Entity<Assist>, window: &mut Window, cx: &mut Context<Workspace>) -> Buttons {
+/// With words selected where the system has no menu for them (the phone's
+/// layout on a computer): what that menu would hold.
+fn words(writer: &Writer, window: &mut Window, cx: &mut Context<Workspace>) -> Buttons {
     let theme = Theme::of(window, cx);
-    let clear = assist.clone();
-    let mut row = Vec::new();
-    if dr_ui::text_menu::has(cx) {
-        row.push(format_button(assist, window, cx));
-        row.push(div().flex_1().into_any_element());
-    } else {
-        let copy = assist.clone();
+    let assist = &writer.assist;
+    let copy = assist.clone();
+    let mut row = vec![word_button(
+        "phone-keys-copy",
+        t(cx, keys::shell_ui::MENU_COPY),
+        &theme,
+        move |window, cx| copy.update(cx, |a, cx| a.copy_selection(window, cx)),
+    )];
+    if !writer.comment {
         row.extend([
-            word_button(
-                "phone-keys-copy",
-                t(cx, keys::shell_ui::MENU_COPY),
-                &theme,
-                move |window, cx| copy.update(cx, |a, cx| a.copy_selection(window, cx)),
-            ),
             word_button(
                 "phone-keys-comment",
                 t(cx, keys::v3_review::COMMENT_BUTTON),
                 &theme,
-                comment(assist, cx),
+                comment(assist),
             ),
             word_button(
                 "phone-keys-agent",
@@ -322,11 +367,24 @@ fn selected(assist: &Entity<Assist>, window: &mut Window, cx: &mut Context<Works
                 &theme,
                 hand_over(assist, cx),
             ),
-            div().flex_1().into_any_element(),
-            format_button(assist, window, cx),
         ]);
     }
-    row.push(icon_button(
+    row.extend([
+        div().flex_1().into_any_element(),
+        format_button(assist, window, cx),
+        clear_button(assist, window, cx),
+    ]);
+    row
+}
+
+/// × : the words selected are let go.
+fn clear_button(
+    assist: &Entity<Assist>,
+    window: &mut Window,
+    cx: &mut Context<Workspace>,
+) -> AnyElement {
+    let clear = assist.clone();
+    icon_button(
         "phone-keys-clear",
         Icon::Close,
         t(cx, keys::common::CLOSE),
@@ -338,8 +396,7 @@ fn selected(assist: &Entity<Assist>, window: &mut Window, cx: &mut Context<Works
         },
         window,
         cx,
-    ));
-    row
+    )
 }
 
 fn formats(assist: &Entity<Assist>, window: &mut Window, cx: &mut Context<Workspace>) -> Buttons {
@@ -393,23 +450,11 @@ fn format_button(
     )
 }
 
-/// 批注: on the words selected, or on the entry the caret is in.
-fn comment(
-    assist: &Entity<Assist>,
-    cx: &mut Context<Workspace>,
-) -> impl Fn(&mut Window, &mut App) + 'static {
-    let (assist, ws) = (assist.clone(), cx.weak_entity());
-    move |window, cx| {
-        if assist.update(cx, |a, cx| a.comment_selection(cx)) {
-            return;
-        }
-        let Some(entry) = assist.read(cx).entry(cx) else {
-            return;
-        };
-        ws.update(cx, |ws, cx| {
-            ws.open_entry_composer(&entry, None, None, window, cx)
-        })
-        .ok();
+/// 批注 on the words selected.
+fn comment(assist: &Entity<Assist>) -> impl Fn(&mut Window, &mut App) + 'static {
+    let assist = assist.clone();
+    move |_, cx| {
+        assist.update(cx, |a, cx| a.comment_selection(cx));
     }
 }
 
@@ -433,9 +478,29 @@ fn hand_over(
     }
 }
 
+/// `icon` the other way round: the arrow back is the arrow on.
+fn mirrored(icon: Icon) -> impl Fn(Hsla) -> Svg {
+    move |ink| {
+        sand::icon(icon, GLYPH, ink).with_transformation(Transformation::scale(size(-1.0, 1.0)))
+    }
+}
+
 fn icon_button(
     id: impl Into<gpui::ElementId>,
     icon: Icon,
+    label: SharedString,
+    on: bool,
+    press: impl Fn(&mut Window, &mut App) + 'static,
+    window: &mut Window,
+    cx: &mut Context<Workspace>,
+) -> AnyElement {
+    let glyph = move |ink| sand::icon(icon, GLYPH, ink);
+    glyph_button(id, glyph, label, on, press, window, cx)
+}
+
+fn glyph_button(
+    id: impl Into<gpui::ElementId>,
+    glyph: impl Fn(Hsla) -> Svg,
     label: SharedString,
     on: bool,
     press: impl Fn(&mut Window, &mut App) + 'static,
@@ -450,7 +515,8 @@ fn icon_button(
         Kind::Hidden,
         Mode::default(),
         on,
-        Spec::new(Tone::Clear, BUTTON / 2.0),
+        // The row's round end is behind the last one: no corners to fill.
+        Spec::new(Tone::Clear, BUTTON / 2.0).ground(Ground::Uneven),
         window,
         cx,
     )
@@ -465,7 +531,7 @@ fn icon_button(
     .aria_label(label)
     .when(on, |el| el.aria_selected(true))
     .on_click(move |_, window, cx| press(window, cx))
-    .child(sand::icon(icon, GLYPH, p.ink(1).solid()))
+    .child(glyph(p.ink(1).solid()))
     .into_any_element()
 }
 

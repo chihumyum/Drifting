@@ -10,18 +10,24 @@ use std::{
 };
 
 use gpui::{
-    App, AppContext, Bounds, Context, CursorStyle, ElementInputHandler, Entity, EventEmitter,
-    FocusHandle, Focusable, InteractiveElement, IntoElement, ListAlignment, ListOffset, ListState,
-    MouseButton, ParentElement, Pixels, Point, Render, StyleRefinement, Styled, Subscription, Task,
-    Window, canvas, div, list, prelude::FluentBuilder as _, px,
+    App, AppContext, Bounds, Context, CursorStyle, DispatchPhase, ElementInputHandler, Entity,
+    EventEmitter, FocusHandle, Focusable, InteractiveElement, IntoElement, ListAlignment,
+    ListOffset, ListState, MouseButton, ParentElement, Pixels, Point, Render, ScrollEvent,
+    StyleRefinement, Styled, Subscription, Task, Window, canvas, div, list,
+    prelude::FluentBuilder as _, px,
 };
 
 use crate::{
     extension::ProseExtension,
     input::{Composition, KEY_CONTEXT, Selection},
-    layout::{BlockMetrics, Book, HeightIndex, ProseLayout, column},
+    layout::{
+        BlockMetrics, Book, BookPos, HeightIndex, ProseLayout, clear_of, column, typewriter_line,
+    },
     platform::PlatformHooks,
-    render::{CursorLayer, FlowItems, FlowState, FrameCache, LayoutCache, PaintedLine},
+    render::{
+        CursorLayer, FlowItems, FlowState, FrameCache, LayoutCache, PaintedLine,
+        motion::{self, Level},
+    },
     style::{EditorOptions, ProseStyle},
     text::{AnchorChange, BlockKind, MarkOverride, Marks, ProseDoc, segment},
 };
@@ -99,6 +105,9 @@ pub struct ProseEditor {
     /// The view's height at the last frame (typewriter scrolling realigns
     /// when it changes).
     drawn_height: Option<Pixels>,
+    /// Typewriter scrolling under way: how far the caret's row still is
+    /// from its line, going to nothing.
+    pub(crate) to_line: Option<Level>,
     pub(crate) selecting: bool,
     pub(crate) undo_chapters: Vec<usize>,
     pub(crate) redo_chapters: Vec<usize>,
@@ -195,6 +204,7 @@ impl ProseEditor {
             cursor_rect,
             autoscroll: false,
             realign_typewriter: false,
+            to_line: None,
             drawn_height: None,
             selecting: false,
             undo_chapters: Vec::new(),
@@ -562,7 +572,58 @@ impl ProseEditor {
         let (chapter, at) = (self.selection.chapter, self.selection.range().start);
         let line = self.book.chapters[chapter].doc.locate(at).0;
         let item = self.book.line_item(chapter, line);
-        self.flow.borrow_mut().hold(item);
+        self.flow.borrow_mut().hold(item, None);
+        cx.notify();
+    }
+
+    /// The first paragraph in view, and how far below the view's top its own
+    /// top is (over it: less than nothing): where the author reads, for
+    /// [`Self::go_to_place`]. `None` when none of the text is in view.
+    pub fn place(&self) -> Option<(BookPos, f32)> {
+        let view = if self.is_flow() {
+            self.flow.borrow().view?
+        } else {
+            self.list.viewport_bounds()
+        };
+        let frame = self.frame.borrow();
+        let first = frame
+            .lines
+            .iter()
+            .filter(|l| l.bounds.bottom() > view.top() && l.bounds.top() < view.bottom())
+            .min_by_key(|l| (l.chapter, l.line))?;
+        let doc = &self.book.chapters.get(first.chapter)?.doc;
+        let at = BookPos {
+            chapter: first.chapter,
+            offset: doc.line_start(first.line),
+        };
+        // The paragraph's own place: what is painted of it leaves out the
+        // room before its text.
+        let item = self.book.line_item(first.chapter, first.line);
+        let top = if self.is_flow() {
+            let bounds = self.flow.borrow().bounds?;
+            f32::from(bounds.top() - view.top()) + self.flow_doc_top(item)
+        } else {
+            f32::from(self.list.bounds_for_item(item)?.top() - view.top())
+        };
+        Some((at, top))
+    }
+
+    /// Goes to a place the author was at ([`Self::place`]) and stays there
+    /// while the page settles, until they scroll.
+    pub fn go_to_place(&mut self, (at, top): (BookPos, f32), cx: &mut Context<Self>) {
+        let Some(chapter) = self.book.chapters.get(at.chapter) else {
+            return;
+        };
+        let line = chapter.doc.line_of(at.offset.min(chapter.doc.max_cursor()));
+        let item = self.book.line_item(at.chapter, line);
+        if self.is_flow() {
+            self.flow.borrow_mut().hold(item, Some(top));
+        } else {
+            self.list.scroll_to(ListOffset {
+                item_ix: item,
+                offset_in_item: px((-top).max(0.)),
+            });
+        }
         cx.notify();
     }
 
@@ -701,8 +762,75 @@ impl ProseEditor {
 
     // ----- frame ------------------------------------------------------------------
 
+    /// Whether typewriter scrolling takes the caret's row to its line a
+    /// little each frame. The input method composing, the row only stays in
+    /// sight; with reduced motion it is there at once. Both are asked of the
+    /// page by the caret's paragraph (`render::element`).
+    pub(crate) fn glides_to_line(&self) -> bool {
+        self.style.typewriter.is_some()
+            && self.composition.is_none()
+            && !self.paint.reduce_motion
+            && !self.options.fit_content
+    }
+
+    /// Typewriter scrolling: the caret's row goes to its line. `asked` when
+    /// the caret moved in this frame; the row goes on from where it is.
+    fn glide_to_line(&mut self, asked: bool, cx: &mut Context<Self>) {
+        let position = self.style.typewriter.filter(|_| self.glides_to_line());
+        let view = match self.is_flow() {
+            true => self.flow.borrow().view,
+            false => Some(self.list.viewport_bounds()),
+        };
+        let (Some(position), Some(view), Some(caret), true) = (
+            position,
+            view,
+            self.cursor_rect.get(),
+            self.selection.is_empty(),
+        ) else {
+            self.to_line = None;
+            return;
+        };
+        let line = typewriter_line(clear_of(view, self.input.touch.covered), position);
+        let off = f32::from(caret.center().y - line);
+        let now = cx.background_executor().now();
+        let level = match self.to_line {
+            // The same row, still on its way there.
+            Some(level) if !asked || (off - level.value(now)).abs() < 1. => level,
+            _ if asked && off.abs() >= 1. => {
+                let mut level = Level::still(off, now);
+                level.retarget(0., now, motion::TO_LINE);
+                level
+            }
+            _ => return,
+        };
+        let step = off - level.value(now);
+        if step.abs() >= 0.5 {
+            self.scroll_by_estimate(f64::from(step), cx);
+        }
+        self.to_line = (!level.settled(now)).then_some(level);
+        if self.to_line.is_some() {
+            cx.notify();
+        }
+    }
+
+    /// Whoever scrolls the page, or presses on it, has it.
+    pub(crate) fn stop_gliding(&mut self) {
+        self.to_line = None;
+    }
+
     fn after_paint(&mut self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
-        self.autoscroll = false;
+        let asked = std::mem::take(&mut self.autoscroll);
+        if asked || self.to_line.is_some() {
+            self.glide_to_line(asked, cx);
+        }
+        if self.to_line.is_some() {
+            let this = cx.weak_entity();
+            window.on_mouse_event(move |_: &ScrollEvent, phase, _, cx| {
+                if phase == DispatchPhase::Capture {
+                    this.update(cx, |this, _| this.stop_gliding()).ok();
+                }
+            });
+        }
         self.tell_the_keyboard(window);
         // Typewriter scrolling keeps the caret on its line when the line
         // moves or the view's height changes (the 0.1 client's), for the

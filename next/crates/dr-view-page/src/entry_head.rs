@@ -528,9 +528,13 @@ impl Render for EntryHead {
                     )
                     .child(
                         div()
+                            .debug_selector(|| "v3-entry-title".into())
                             .relative()
                             .flex_1()
                             .min_w_0()
+                            .when(phone, |el| {
+                                el.mr(px(dr_shell::workspace::phone::TITLE_CLEAR))
+                            })
                             .font_role(Role::Structure)
                             .type_px(size, line)
                             .text_color(theme.palette.ink(1).solid())

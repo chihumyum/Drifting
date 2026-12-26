@@ -360,6 +360,7 @@ impl ProseEditor {
             settle_on_click: self.paint.any_unsettled_drawn(),
             setting,
             typewriter: self.style.typewriter,
+            glides: self.glides_to_line(),
             last,
         }
     }

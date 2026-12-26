@@ -495,7 +495,8 @@ pub(super) fn phone_page(
     };
     let target = ws.nav.active_tab().map(|t| t.focused().target.clone());
     let creating = target.is_none() && ws.nav.creating();
-    let foot = dr_ui::touch::foot(cx);
+    // Over the way back, when that has the paper's corner.
+    let foot = dr_ui::touch::foot(cx) + if ws.came_by_name() { 52.0 } else { 0.0 };
     let find = ws.find.clone().map(|bar| {
         div()
             .absolute()

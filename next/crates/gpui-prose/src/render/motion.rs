@@ -29,6 +29,9 @@ pub const TICK_IN: Duration = Duration::from_millis(340);
 /// Immersive writing: the paragraph the caret leaves fading, the one it
 /// enters coming back (the glass bleed, `--motion-glass-bleed`).
 pub const FOCUS_SHIFT: Duration = Duration::from_millis(240);
+/// Typewriter scrolling: the caret's row going to its line. Short enough to
+/// be there before the next character is typed.
+pub const TO_LINE: Duration = Duration::from_millis(200);
 
 /// Ease-out cubic: fast start, gentle landing.
 pub fn ease_out(t: f32) -> f32 {

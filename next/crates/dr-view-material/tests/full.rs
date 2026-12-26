@@ -425,3 +425,48 @@ fn two_fingers_enlarge_a_picture_on_its_page(cx: &mut TestAppContext) {
     assert!((part.0 - now.0).abs() < 5e-3 && (part.1 - now.1).abs() < 5e-3);
     assert!(full(&shell, cx).is_none(), "it was not tapped");
 }
+
+/// A comment about a part of the picture is written in a card of the page's
+/// own: it stands on the row over the keyboard, whose buttons answer over
+/// the card's veil.
+#[gpui::test]
+fn a_comment_on_the_picture_has_the_row_over_the_keyboard(cx: &mut TestAppContext) {
+    use dr_shell::workspace::phone::StandInKeyboard;
+    let dir = tempfile::tempdir().unwrap();
+    let picture = dr_testkit::media::png(640, 400);
+    let (_shell, page, cx) = page(cx, &dir, "海岸图", picture);
+    page.update(cx, |p, cx| p.set_drawing(true, cx));
+    draw(cx);
+    let (from, to) = page.read_with(cx, |p, _| {
+        let (frame, origin) = (p.frame().unwrap(), p.stage_origin().unwrap());
+        let at = |t: f32| {
+            (
+                origin.0 + frame.x + frame.w * t,
+                origin.1 + frame.y + frame.h * t,
+            )
+        };
+        (at(0.2), at(0.7))
+    });
+    drag(cx, from, (to.0 - from.0, to.1 - from.1));
+    cx.update(|window, cx| {
+        cx.set_global(StandInKeyboard(336.0));
+        window.refresh();
+    });
+    let card = at(cx, "material-comment-card");
+    let row = at(cx, "phone-keys");
+    assert_eq!(row.bottom(), px(H - 336.0 - 8.0));
+    assert!(card.bottom() < row.top(), "{card:?} {row:?}");
+
+    cx.simulate_input("潮位");
+    let words = |cx: &mut VisualTestContext| {
+        let composer = page.read_with(cx, |p, _| p.composer().unwrap().clone());
+        composer.read_with(cx, |c, cx| c.editor().read(cx).text(cx).to_string())
+    };
+    assert_eq!(words(cx), "潮位");
+    alone(cx);
+    tap_on(cx, "phone-keys-undo");
+    assert_eq!(words(cx), "");
+    alone(cx);
+    tap_on(cx, "phone-keys-redo");
+    assert_eq!(words(cx), "潮位");
+}

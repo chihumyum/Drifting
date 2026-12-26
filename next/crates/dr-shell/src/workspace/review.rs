@@ -574,21 +574,18 @@ impl Workspace {
     }
 
     /// The composer over everything, where the selection ends (on a phone,
-    /// at the window's foot).
+    /// at the window's foot, on the row over the keyboard).
     pub(super) fn composer_overlay(
-        &self,
+        &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let c = self.composer.as_ref()?;
         if dr_ui::touch::is_phone(cx) {
             let view = c.view.clone();
-            return Some(dr_view_review::composer::sheet(
-                "phone-comment",
-                &view,
-                window,
-                cx,
-            ));
+            let card = dr_view_review::composer::sheet("phone-comment", &view, window, cx);
+            let row = super::phone::row_over_a_card(self, window, cx);
+            return Some(div().child(card).children(row).into_any_element());
         }
         Some(
             deferred(

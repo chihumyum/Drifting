@@ -66,6 +66,19 @@ pub(crate) struct TextDrag {
     pub drop: Option<BookPos>,
 }
 
+/// The last press on the text. With typewriter scrolling a click takes its
+/// row to the line (`ProseEditor::glide_to_line`), so the text has moved by
+/// the time the click's second press comes: that one is for what the first
+/// was on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Press {
+    /// The text under the first press of the click.
+    pub at: BookPos,
+    /// Where the caret stood before it; `None` when words were selected or
+    /// the text did not have the keyboard.
+    pub caret: Option<BookPos>,
+}
+
 /// What a drag selects by.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Granularity {
@@ -103,6 +116,9 @@ impl ProseEditor {
             window.prevent_default();
             return;
         }
+        self.stop_gliding();
+        let caret = (self.focus.is_focused(window) && self.selection.is_empty())
+            .then(|| self.selection.head_pos());
         window.focus(&self.focus, cx);
         if self.touch() {
             // The author may have put the keyboard away with the caret still
@@ -120,6 +136,14 @@ impl ProseEditor {
         self.drop_composition_on_press(window, cx);
         let Some((chapter, offset)) = hit else {
             return;
+        };
+        let BookPos { chapter, offset } = match self.input.press {
+            Some(press) if event.click_count > 1 && self.style.typewriter.is_some() => press.at,
+            _ => {
+                let at = BookPos { chapter, offset };
+                self.input.press = Some(Press { at, caret });
+                at
+            }
         };
         self.input.text_drag = None;
         if event.click_count == 1 && !event.modifiers.shift && self.on_selected_text(event.position)
@@ -538,6 +562,20 @@ impl ProseEditor {
             } else if let Some(to) = drag.drop {
                 self.move_selection_to(to, event.modifiers.alt, window, cx);
             }
+        }
+        // A click that put the caret elsewhere takes its row to the line, as
+        // a key that moves it does. One where the caret already stood leaves
+        // the page as the author scrolled it.
+        if std::mem::take(&mut self.selecting)
+            && self.style.typewriter.is_some()
+            && self.selection.is_empty()
+            && self
+                .input
+                .press
+                .is_some_and(|press| press.caret != Some(self.selection.head_pos()))
+        {
+            self.autoscroll = true;
+            cx.notify();
         }
         self.release();
     }

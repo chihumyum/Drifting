@@ -990,7 +990,7 @@ impl Workspace {
         self.sync_mounted_editors(window, cx);
         self.keep_find_on_page(window, cx);
         self.focus_page(window, cx);
-        self.dim_for_immersive(cx);
+        self.dim_for_immersive(window, cx);
         self.repaint_turning(shown, cx);
     }
 
@@ -1236,8 +1236,9 @@ impl Workspace {
     }
 
     /// Immersive writing fades every paragraph but the caret's, in the
-    /// focused page's editor only.
-    fn dim_for_immersive(&mut self, cx: &mut Context<Self>) {
+    /// focused page's editor and only while that is written in: a page that
+    /// is read is all as clear as ever.
+    fn dim_for_immersive(&mut self, window: &Window, cx: &mut Context<Self>) {
         // M26: every open editor (both pages of a split, new ones too) runs
         // its typewriter line while the window is immersed.
         let on = self.immersive;
@@ -1252,11 +1253,12 @@ impl Workspace {
                 _ => {}
             }
         }
-        let want = if self.immersive {
-            self.focused_prose(cx).map(|p| p.entity_id())
-        } else {
-            None
-        };
+        let want = self
+            .immersive
+            .then(|| self.focused_prose(cx))
+            .flatten()
+            .filter(|p| p.focus_handle(cx).is_focused(window))
+            .map(|p| p.entity_id());
         if want == self.dimmed {
             return;
         }
@@ -1267,6 +1269,19 @@ impl Workspace {
                 prose.update(cx, |p, cx| p.set_paragraph_focus(on, cx));
             }
         }
+    }
+
+    /// Immersive writing began or ended by hand: whoever was writing goes on,
+    /// and on a phone a page that was only read gets no keyboard. On a
+    /// desktop the page has it again if it was elsewhere.
+    pub(super) fn go_on_writing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let on_page = window
+            .focused(cx)
+            .is_some_and(|handle| self.front_page_holds(&handle, window, cx));
+        if !self.is_phone() && !on_page {
+            self.refocus(window, cx);
+        }
+        cx.notify();
     }
 
     /// The keyboard back to the page (closing Settings or a fill).
@@ -1354,6 +1369,7 @@ where
     [
         cx.subscribe(editor, |ws, _, e: &dr_editor::EntityLinkOpened, cx| {
             if let Some(target) = link_target(&ws.book, &e.kind, &e.id) {
+                ws.name_followed(&target, cx);
                 ws.open(target, crate::nav::Open::PREVIEW, cx);
             }
         }),
