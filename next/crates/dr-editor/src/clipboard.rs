@@ -559,8 +559,19 @@ pub(crate) fn copy(
     window: &mut Window,
     cx: &mut App,
 ) -> bool {
+    editor.read(cx).focus_handle(cx).is_focused(window) && copy_selected(editor, cut, window, cx)
+}
+
+/// [`copy`] whether or not the body has the keyboard: on a phone words are
+/// selected and copied without it.
+pub(crate) fn copy_selected(
+    editor: &Entity<ProseEditor>,
+    cut: bool,
+    window: &mut Window,
+    cx: &mut App,
+) -> bool {
     let e = editor.read(cx);
-    if !e.focus_handle(cx).is_focused(window) || e.selection().is_empty() {
+    if e.selection().is_empty() {
         return false;
     }
     if e.composition().is_some() {

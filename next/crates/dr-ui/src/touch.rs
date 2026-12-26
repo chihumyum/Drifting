@@ -20,10 +20,12 @@
 //! - **Two fingers on a canvas** ([`pinches`]): it is drawn larger or
 //!   smaller, what is between them staying there.
 //! - **A page over the window** ([`Page`]), which a finger takes off again.
+//! - **The line being written in** ([`in_sight`]): it stays over the keyboard.
 
 mod moving;
 mod pinch;
 mod reading;
+mod writing;
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -41,6 +43,8 @@ use gpui::{
 use moving::{Lift, Moving, leave, taken_along};
 pub use pinch::{Fingers, Pinch, pinches};
 pub use reading::reads;
+pub(crate) use writing::here as writes_here;
+pub use writing::{InSight, in_sight};
 
 use crate::{
     Theme, anim,

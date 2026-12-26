@@ -1028,7 +1028,7 @@ impl Worker {
                     checkpoint,
                 } = prepared
                 else {
-                    self.checkpoint("context_capacity")?;
+                    self.checkpoint(crate::context::CONTEXT_CAPACITY)?;
                     return Ok(None);
                 };
                 crate::context::save_checkpoint(&self.journal.lib, &snapshot, &checkpoint)?;

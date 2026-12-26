@@ -175,6 +175,8 @@ struct Sent {
     chats: Vec<usize>,
     /// The run's state when it ended.
     state: Value,
+    /// Whether it ended because the request did not fit.
+    over_context: Value,
     /// How the request was counted (`dr_agent::context::Checkpoint`): none
     /// when it did not fit.
     counted: Option<Checkpoint>,
@@ -231,12 +233,12 @@ fn first_message(context_window: u64) -> Sent {
         })
         .unwrap();
     let deadline = Instant::now() + Duration::from_secs(30);
-    let state = loop {
+    let (state, over_context) = loop {
         let snapshot = controller.snapshot(&book, &conversation).unwrap();
         if let Some(run) = snapshot.runs.first() {
             let seen = serde_json::to_value(run).unwrap();
             if run.state.is_terminal() {
-                break seen["state"].clone();
+                break (seen["state"].clone(), seen["over_context"].clone());
             }
             assert!(Instant::now() < deadline, "the run did not end: {seen}");
         }
@@ -262,6 +264,7 @@ fn first_message(context_window: u64) -> Sent {
     Sent {
         chats: fake.chats(),
         state,
+        over_context,
         counted,
     }
 }
@@ -308,4 +311,7 @@ fn a_small_local_context_sends_the_sample_books_first_message() {
     assert!(sent.chats.is_empty(), "{:?}", sent.chats);
     assert_eq!(sent.state, json!("checkpointed"));
     assert!(sent.counted.is_none());
+    // And the conversation knows why it stopped, to say so.
+    assert_eq!(sent.over_context, json!(true));
+    assert_eq!(first.over_context, json!(false));
 }

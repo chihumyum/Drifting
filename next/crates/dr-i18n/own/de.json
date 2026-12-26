@@ -41,6 +41,10 @@
     "unseen": "Das verwendete Modell kann keine Bilder sehen. Wechsle zu einem Modell, das es kann, und sende es noch einmal.",
     "unsupported": "Es können nur PNG-, JPEG- oder WebP-Bilder gesendet werden."
   },
+  "agentStopped": {
+    "overContext": "Was das Modell bekommen muss, passt nicht in seinen Kontext ({{limit}}); es wurde nichts gesendet. Wechsle zu einem Modell mit längerem Kontext und fahre dann fort.",
+    "overContextOwn": "Was das Modell bekommen muss, passt nicht in seinen Kontext ({{limit}}); es wurde nichts gesendet. Wenn das Modell mehr verarbeiten kann, trage in den Einstellungen unter „{{field}}“ die tatsächliche Länge ein; sonst wechsle zu einem Modell mit längerem Kontext. Fahre dann fort."
+  },
   "aiConsent": {
     "agree": "Zustimmen",
     "agreed": "Du hast dem Senden von Inhalten zugestimmt",

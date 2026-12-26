@@ -214,7 +214,7 @@ cargo test -p dr-account --test real_server -- --ignored
 - **分层**：协议、状态机、OAuth PKCE、书库注册表与本机假服务全部放在服务层 crate `next/crates/dr-account`（`Layer::Services`，不依赖 GPUI）；界面弹窗、首次运行步骤、设置页与书库切换挂接放在界面层 crate `next/crates/dr-view-account`（`Layer::Interface`）。
 - **凭据按服务源隔离**：会话令牌通过 `dr_platform::SecretStore` 存在 `dr_platform::secrets::keys::hosted_session(origin)` 下；`<数据目录>/hosted-profile.json` 只存脱敏的展示资料（显示名、邮箱、头像 Data URL、服务源），绝不存令牌。
 - **并发请求防覆盖**：`SessionTokenStore` 维护单调递增的会话代数（`revision`），后台 `get-session` 刷新若跨越了用户的登录、退出或改密，旧请求返回时通过 `capture_if_revision` 自动丢弃，不会把已退出的会话写回。
-- **深链兼容**：OAuth 回调统一走 `drifting://auth/callback`，`dr_platform::DeepLinks` 对 `auth/` 路径同时接受构建自身的 scheme（如 `drifting-next-dev`）和正式的 `drifting`，而 `open/` 仍严格只认构建自身的 scheme，避免开发版与正式版互相抢书。
+- **深链兼容**：OAuth 回调统一走 `drifting://auth/callback`，`dr_platform::DeepLinks` 对 `auth/` 路径同时接受构建自身的 scheme（如 `drifting-next-dev`）和正式的 `drifting`，而 `open/` 仍严格只认构建自身的 scheme，避免开发版与正式版互相抢书。iPhone 例外：登录走系统的登录小窗，回调直接交给开它的应用，不经过系统的链接登记，见 [phone-ios.md「用浏览器登录」](../phone-ios.md#用浏览器登录)。
 
 ## 接口
 

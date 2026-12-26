@@ -1634,6 +1634,10 @@ impl gpui::Element for AreaElement {
             .into_iter()
             .map(|b| fill(b + bounds.origin, wash))
             .collect();
+        let written = self.focused.then(|| {
+            let at = layout.point_of(composer.cursor(), area.upstream);
+            Bounds::new(bounds.origin + at, size(px(1.5), line_height))
+        });
         let caret =
             (composer.selection().is_empty() && self.focused && area.caret_on && !area.disabled)
                 .then(|| {
@@ -1667,6 +1671,9 @@ impl gpui::Element for AreaElement {
             a.layout = Some(stored);
             a.pressed_out = None;
         });
+        if let Some(line) = written {
+            crate::touch::writes_here(line, cx);
+        }
         AreaPrepaint {
             layout,
             selection,

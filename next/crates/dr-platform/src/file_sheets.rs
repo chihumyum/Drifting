@@ -45,6 +45,8 @@ fn copy_tree(from: &Path, to: &Path, only: &[&str]) -> io::Result<()> {
 }
 
 #[cfg(target_os = "ios")]
+pub(crate) use ios::key_window;
+#[cfg(target_os = "ios")]
 pub use ios::{Picked, Request, busy, pick, share};
 
 #[cfg(target_os = "ios")]
@@ -68,7 +70,7 @@ mod ios {
     };
     use objc2_ui_kit::{
         UIActivityType, UIActivityViewController, UIApplication, UIDocumentPickerDelegate,
-        UIDocumentPickerViewController, UIViewController, UIWindowScene,
+        UIDocumentPickerViewController, UIViewController, UIWindow, UIWindowScene,
     };
     use objc2_uniform_type_identifiers::UTType;
 
@@ -90,14 +92,18 @@ mod ios {
         }
     }
 
-    /// The controller of the app's window.
-    fn window(main: MainThreadMarker) -> Option<Retained<UIViewController>> {
+    /// The app's window.
+    pub(crate) fn key_window(main: MainThreadMarker) -> Option<Retained<UIWindow>> {
         let app = UIApplication::sharedApplication(main);
         app.connectedScenes()
             .iter()
             .filter_map(|scene| scene.downcast::<UIWindowScene>().ok())
-            .find_map(|scene| scene.keyWindow())?
-            .rootViewController()
+            .find_map(|scene| scene.keyWindow())
+    }
+
+    /// Its controller.
+    fn window(main: MainThreadMarker) -> Option<Retained<UIViewController>> {
+        key_window(main)?.rootViewController()
     }
 
     /// Whether something is shown over the window, or on its way in or out.

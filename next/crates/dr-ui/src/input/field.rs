@@ -1330,6 +1330,9 @@ impl gpui::Element for LineElement {
         if (scroll - field.scroll_x).abs() > 0.01 {
             self.field.update(cx, |f, _| f.scroll_x = scroll);
         }
+        if self.focused {
+            crate::touch::writes_here(bounds, cx);
+        }
         LinePrepaint {
             line,
             selection: selection_quad,

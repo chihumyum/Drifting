@@ -43,6 +43,10 @@
     "unseen": "Le modèle utilisé ne peut pas voir les images. Passez à un modèle qui le peut, puis renvoyez le message.",
     "unsupported": "Seules les images PNG, JPEG ou WebP peuvent être envoyées."
   },
+  "agentStopped": {
+    "overContext": "Ce qu’il faut envoyer au modèle ne tient pas dans son contexte ({{limit}}) ; rien n’a été envoyé. Passez à un modèle au contexte plus long, puis continuez.",
+    "overContextOwn": "Ce qu’il faut envoyer au modèle ne tient pas dans son contexte ({{limit}}) ; rien n’a été envoyé. Si le modèle accepte davantage, indiquez sa longueur réelle dans « {{field}} », dans les réglages ; sinon, passez à un modèle au contexte plus long. Puis continuez."
+  },
   "aiConsent": {
     "agree": "Accepter",
     "agreed": "Vous avez accepté l’envoi de contenu",

@@ -857,12 +857,14 @@ impl Render for SkillPage {
             },
         )
         .render(
-            scroll_y("skill-page-body")
-                .size_full()
-                .px(px(form::INSET))
-                .pt(px(8.0))
-                .pb(px(touch::edge(cx) + 24.0))
-                .child(body),
+            touch::in_sight(
+                scroll_y("skill-page-body")
+                    .size_full()
+                    .px(px(form::INSET))
+                    .pt(px(8.0))
+                    .pb(px(touch::edge(cx) + 24.0))
+                    .child(body),
+            ),
             window,
             cx,
         )
