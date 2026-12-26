@@ -390,21 +390,67 @@ impl AgentPanel {
                         })
             });
         if resumable {
+            let full = self.over_context(cx);
+            let settings = full.is_some().then(|| {
+                Button::new("agent-context-settings", t(cx, k::setup::OPEN_SETTINGS))
+                    .text()
+                    .small()
+                    .on_click(|_, window, cx| {
+                        dr_shell::settings::open_section(
+                            dr_shell::settings::registry::Section::Models,
+                            window,
+                            cx,
+                        )
+                    })
+            });
+            let ink = if full.is_some() { p.ink(2) } else { p.ink(3) };
             row = row
                 .child(
                     div()
+                        .debug_selector(|| "agent-paused".into())
                         .type_px(s.caption, s.line_caption)
-                        .text_color(p.ink(3).solid())
-                        .child(t(cx, k::slice::PAUSED)),
+                        .text_color(ink.solid())
+                        .child(text::wrapped(
+                            full.unwrap_or_else(|| t(cx, k::slice::PAUSED)),
+                        )),
                 )
                 .child(
-                    Button::new("agent-resume", t(cx, k::budget::CONTINUE))
-                        .text()
-                        .small()
-                        .disabled(self.busy)
-                        .on_click(cx.listener(|p, _, _, cx| p.resume(cx))),
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap(px(r.item_gap))
+                        .children(settings)
+                        .child(
+                            Button::new("agent-resume", t(cx, k::budget::CONTINUE))
+                                .text()
+                                .small()
+                                .disabled(self.busy)
+                                .on_click(cx.listener(|p, _, _, cx| p.resume(cx))),
+                        ),
                 );
         }
         row.into_any_element()
+    }
+
+    /// What the last run stopped at, when what the model must be sent does
+    /// not fit its context: how long that is, and what makes going on work.
+    /// The author writes the context of a model on their own server; one that
+    /// wrote none is taken for 32K, which a whole project may not fit.
+    fn over_context(&self, cx: &App) -> Option<SharedString> {
+        let run = self.snapshot.as_ref()?.runs.last()?;
+        let config = run.config.as_ref().filter(|_| run.over_context)?;
+        // In the figures the settings' field is written in.
+        let limit = dr_agent::context::context_window(config);
+        Some(if config.route.provider == dr_agent::Provider::Local {
+            let field = t(cx, keys::v3_settings::local_models::CONTEXT);
+            tf(
+                cx,
+                keys::agent_stopped::OVER_CONTEXT_OWN,
+                &[("limit", &limit), ("field", &field)],
+            )
+        } else {
+            tf(cx, keys::agent_stopped::OVER_CONTEXT, &[("limit", &limit)])
+        })
     }
 }

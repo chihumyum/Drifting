@@ -2,7 +2,8 @@
 //! folders, logs, crash reports, the keychain, deep links and the single
 //! running copy, automatic updates, and the feedback the author sends with
 //! its diagnostic summary (M39), the clipboard's HTML for pasting with
-//! formatting (PF), and iOS's sheets for picking and sharing files.
+//! formatting (PF), and iOS's sheets for picking and sharing files and its
+//! window for signing in on a web page.
 //!
 //! None of it depends on GPUI, so every piece is tested without a window; the
 //! app (`app/drifting`) wires the few calls that need one, such as
@@ -48,6 +49,7 @@ pub mod secrets;
 pub mod single_instance;
 pub mod tray;
 pub mod update;
+pub mod web_sign_in;
 
 pub use deep_link::DeepLinks;
 pub use identity::{Channel, Identity};

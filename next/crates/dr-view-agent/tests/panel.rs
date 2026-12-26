@@ -24,6 +24,7 @@ use dr_testkit::seed::{self, Preset};
 use dr_view_agent::{
     connection::{Connections, PROVIDERS},
     hub::AgentHub,
+    local::{LocalServer, LocalServerModel},
     panel::{AgentPanel, AsideTab, PanelHead},
     state::ChatSnapshot,
     tools::CompanionTools,
@@ -1949,6 +1950,48 @@ fn a_run_goes_back_to_the_middle(cx: &mut TestAppContext) {
     say(&views.panel, "另问", 2, cx);
     let asked = serde_json::to_string(&driver.requests()[2].conversation).unwrap();
     assert!(asked.contains("答一") && !asked.contains("追问") && !asked.contains("答二"));
+    close(&views, &fixture, cx);
+}
+
+/// What the model must be sent does not fit its context: nothing is sent, the
+/// conversation says so and leads to the settings. With the model's real
+/// context written there, going on goes on.
+#[gpui::test]
+fn a_context_too_small_says_so_and_goes_on_once_it_is_set(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let driver = Arc::new(ScriptedDriver::new(vec![reply("答一")]));
+    let (views, cx) = open(cx, &fixture, driver.clone());
+    views.connections.update(cx, |connections, cx| {
+        let server = LocalServer {
+            id: "synthetic-server".into(),
+            base_url: "http://127.0.0.1:9".into(),
+            label: "Synthetic".into(),
+            has_key: false,
+            manual: true,
+            models: vec![LocalServerModel::new("example-chat", Some(8_192))],
+        };
+        connections.put_local(server, true, cx);
+    });
+    send(&views.panel, "问一", cx);
+    wait(cx, |cx| {
+        snapshot(&views.panel, cx)
+            .is_some_and(|s| s.runs.iter().any(|r| r.state == State::Checkpointed))
+            && cx.debug_bounds("agent-context-settings").is_some()
+    });
+    assert!(driver.requests().is_empty());
+    assert!(snapshot(&views.panel, cx).unwrap().runs[0].over_context);
+
+    views.connections.update(cx, |connections, cx| {
+        connections.set_local_context("synthetic-server", "example-chat", Some(131_072), cx)
+    });
+    click_on(cx, "agent-resume");
+    wait(cx, |cx| {
+        snapshot(&views.panel, cx)
+            .is_some_and(|s| s.runs.last().is_some_and(|r| r.state == State::Completed))
+    });
+    draw(cx);
+    assert_eq!(driver.requests().len(), 1);
+    assert!(cx.debug_bounds("agent-context-settings").is_none());
     close(&views, &fixture, cx);
 }
 

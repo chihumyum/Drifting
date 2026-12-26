@@ -7,6 +7,7 @@ use dr_account::{
     OtpPurpose, SignUpOutcome,
 };
 use dr_i18n::{Key, keys};
+use dr_platform::web_sign_in::Answer;
 use dr_shell::dialogs::Close;
 use dr_shell::settings::registry;
 use dr_shell::strings::tf;
@@ -295,7 +296,7 @@ impl AuthDialog {
             Ok(url) => {
                 self.waiting_oauth = true;
                 self.error = None;
-                cx.open_url(&url);
+                self.browse(url, cx);
                 cx.notify();
             }
             Err(err) => {
@@ -304,6 +305,34 @@ impl AuthDialog {
                 cx.notify();
             }
         }
+    }
+
+    /// Opens the sign-in page: in the app's own window for it where there is
+    /// one ([`crate::set_browser`]), which also says when the author closed
+    /// it, else in the author's browser.
+    fn browse(&mut self, page: String, cx: &mut Context<Self>) {
+        let Some(browser) = cx.try_global::<crate::OwnBrowser>().map(|b| b.0.clone()) else {
+            cx.open_url(&page);
+            return;
+        };
+        let answer = browser(page, dr_account::oauth::REDIRECT_SCHEME, cx);
+        cx.spawn(async move |this, cx| {
+            let answer = answer.await.unwrap_or(Answer::Failed);
+            if let Answer::Came(address) = answer {
+                cx.update(|cx| crate::handle_oauth_deep_link(address, cx));
+                return;
+            }
+            this.update(cx, |d, cx| {
+                if d.waiting_oauth {
+                    d.cancel_google(cx);
+                    if answer == Answer::Failed {
+                        d.error = Some(t(cx, keys::auth::errors::BROWSER_FAILED));
+                    }
+                }
+            })
+            .ok();
+        })
+        .detach();
     }
 
     pub fn cancel_google(&mut self, cx: &mut Context<Self>) {
@@ -1630,6 +1659,66 @@ mod tests {
             assert_eq!(error(window, &mut vcx), Some(expected), "{error_param}");
         }
         assert!(!closed.get());
+    }
+
+    /// Where the app has a window of its own for the sign-in page (iOS), the
+    /// page opens there and not in the author's browser. What it leads back
+    /// to is taken from it, not from a link; closed, the dialog is back at
+    /// its form without a word; and a page that cannot be shown says so.
+    #[gpui::test]
+    fn a_browser_sign_in_goes_through_the_apps_own_window(cx: &mut TestAppContext) {
+        use futures::channel::oneshot;
+        type Up = Rc<std::cell::RefCell<Vec<(String, oneshot::Sender<Answer>)>>>;
+
+        cx.executor().allow_parking();
+        let server = FakeAuthServer::start();
+        let tmp = TempDir::new().expect("tempdir");
+        start(service(&server, &tmp), cx);
+        let up = Up::default();
+        cx.update(|cx| {
+            let up = up.clone();
+            crate::set_browser(
+                move |page, scheme, _| {
+                    assert_eq!(scheme, "drifting");
+                    let (tx, rx) = oneshot::channel();
+                    up.borrow_mut().push((page, tx));
+                    rx
+                },
+                cx,
+            );
+        });
+        let (window, mut vcx, closed) = open(cx);
+        let mut ends = |answer: Answer, error_key: Option<Key>| {
+            window
+                .update(&mut vcx, |d, _, cx| d.start_google(cx))
+                .expect("dialog");
+            let waiting = |vcx: &mut _| {
+                window
+                    .update(vcx, |d, _, _| d.waiting_oauth)
+                    .expect("dialog")
+            };
+            assert!(waiting(&mut vcx));
+            let (page, answers) = up.borrow_mut().pop().expect("the page is up");
+            assert!(page.contains("/api/auth/oauth-redirect/google?"), "{page}");
+            answers.send(answer).expect("the dialog waits for it");
+            let deadline = std::time::Instant::now() + Duration::from_secs(5);
+            vcx.run_until_parked();
+            while waiting(&mut vcx) {
+                assert!(std::time::Instant::now() < deadline, "timed out");
+                std::thread::sleep(Duration::from_millis(10));
+                vcx.run_until_parked();
+            }
+            let expected = error_key.map(|key| vcx.update(|_, cx| t(cx, key)));
+            assert_eq!(error(window, &mut vcx), expected);
+        };
+        ends(Answer::Closed, None);
+        ends(Answer::Failed, Some(keys::auth::errors::BROWSER_FAILED));
+        ends(
+            Answer::Came("drifting://auth/callback?error=access_denied&state=synthetic".into()),
+            Some(keys::auth::errors::OAUTH_CANCELLED),
+        );
+        assert!(!closed.get());
+        assert!(cx.opened_url().is_none());
     }
 
     /// 2026-12-17 作者定 (0.1's last sign-in step): signed in, the dialog

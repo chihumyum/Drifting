@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "Drifting's platform services: logs, crash reports, keychain, deep links and single instance, updates, feedback, the system's image codecs, the clipboard's HTML, iOS's file sheets"
+description = "Drifting's platform services: logs, crash reports, keychain, deep links and single instance, updates, feedback, the system's image codecs, the clipboard's HTML, iOS's file sheets and sign-in page"
 
 [features]
 default = ["network"]
@@ -75,7 +75,9 @@ objc2-app-kit = { workspace = true, features = ["NSAttributedString", "NSPastebo
 # what GPUI's iOS backend builds; the features add declarations, and
 # `objc2-uniform-type-identifiers` is its sibling binding (file types).
 block2.workspace = true
-objc2-foundation = { workspace = true, features = ["NSEnumerator", "NSError", "NSFileCoordinator", "NSSet", "NSURL", "block2"] }
+# `web_sign_in`: the system's window for signing in on a web page.
+objc2-authentication-services.workspace = true
+objc2-foundation = { workspace = true, features = ["NSEnumerator", "NSError", "NSFileCoordinator", "NSOperation", "NSSet", "NSURL", "block2"] }
 objc2-ui-kit = { workspace = true, features = ["UIActivity", "UIActivityViewController", "UIApplication", "UIDocumentPickerViewController", "UIPasteboard", "UIResponder", "UIScene", "UIView", "UIViewController", "UIWindow", "UIWindowScene", "block2", "objc2-uniform-type-identifiers"] }
 objc2-uniform-type-identifiers.workspace = true
 

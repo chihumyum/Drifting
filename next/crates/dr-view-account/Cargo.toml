@@ -17,6 +17,7 @@ dr-sync.workspace = true
 dr-ui.workspace = true
 dr-view-feedback.workspace = true
 dr-view-sea.workspace = true
+futures.workspace = true
 gpui.workspace = true
 image.workspace = true
 log.workspace = true

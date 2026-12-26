@@ -535,13 +535,15 @@ impl SettingsPanel {
                 },
             )
             .render(
-                scroll_y(ElementId::Name(
-                    format!("settings-page-{}", section.slug()).into(),
-                ))
-                .size_full()
-                .px(px(PHONE_INSET))
-                .pb(px(touch::edge(cx) + PHONE_FOOT))
-                .child(body),
+                touch::in_sight(
+                    scroll_y(ElementId::Name(
+                        format!("settings-page-{}", section.slug()).into(),
+                    ))
+                    .size_full()
+                    .px(px(PHONE_INSET))
+                    .pb(px(touch::edge(cx) + PHONE_FOOT))
+                    .child(body),
+                ),
                 window,
                 cx,
             )

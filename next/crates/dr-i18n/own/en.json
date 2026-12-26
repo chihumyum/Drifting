@@ -41,6 +41,10 @@
     "unseen": "The model in use can’t look at images. Switch to a model that can, then send again.",
     "unsupported": "Only PNG, JPEG or WebP images can be sent."
   },
+  "agentStopped": {
+    "overContext": "What the model has to be sent doesn’t fit its context ({{limit}}), so nothing was sent. Switch to a model with a longer context, then continue.",
+    "overContextOwn": "What the model has to be sent doesn’t fit its context ({{limit}}), so nothing was sent. If the model takes more than that, set “{{field}}” to its real length in Settings; if not, switch to a model with a longer context. Then continue."
+  },
   "aiConsent": {
     "agree": "Agree",
     "agreed": "You agreed to send content",

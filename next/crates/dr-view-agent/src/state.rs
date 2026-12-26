@@ -248,6 +248,9 @@ pub struct RunSnapshot {
     pub unapplied_steering: Vec<Steering>,
     pub error: Option<String>,
     pub model_failure: Option<ModelFailure>,
+    /// It stopped because what the model must be sent does not fit its
+    /// context: going on with the same model and context stops again.
+    pub over_context: bool,
     pub last_seq: i64,
     pub started_ms: Option<i64>,
     pub finished_ms: Option<i64>,
@@ -281,6 +284,7 @@ impl ChatState {
                 unapplied_steering: Vec::new(),
                 error: None,
                 model_failure: None,
+                over_context: false,
                 last_seq: 0,
                 started_ms: None,
                 finished_ms: None,
@@ -479,6 +483,9 @@ impl ChatState {
             Event::SteeringApplied { id } => self.run.unapplied_steering.retain(|s| s.id != *id),
             Event::Failed { error } => self.run.error = Some(error.clone()),
             Event::ModelFailed { failure } => self.run.model_failure = Some(failure.clone()),
+            Event::Checkpoint { reason } => {
+                self.run.over_context = reason == dr_agent::context::CONTEXT_CAPACITY;
+            }
             _ => {}
         }
         let projected = match &row.event {

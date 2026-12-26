@@ -39,6 +39,10 @@
     "unseen": "现在用的模型看不了图片。请换一个能看图的模型再发。",
     "unsupported": "只能发送 PNG、JPEG 或 WebP 图片。"
   },
+  "agentStopped": {
+    "overContext": "要发给模型的内容超过了它的上下文（{{limit}}），没有发出去。换一个上下文更长的模型再继续。",
+    "overContextOwn": "要发给模型的内容超过了它的上下文（{{limit}}），没有发出去。模型其实支持更长的话，在设置里把「{{field}}」改成实际长度；不支持就换一个上下文更长的模型，再继续。"
+  },
   "aiConsent": {
     "agree": "同意",
     "agreed": "已同意发送内容",

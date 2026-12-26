@@ -329,9 +329,9 @@ pub fn body(
     button: bool,
     parts: impl IntoIterator<Item = AnyElement>,
     cx: &App,
-) -> Stateful<Div> {
+) -> touch::InSight {
     let under = if button { FOOT_H + 48.0 } else { 28.0 };
-    scroll_y(id)
+    let scroller = scroll_y(id)
         .size_full()
         .pt(px(6.0))
         .px(px(PAGE_PAD))
@@ -339,7 +339,8 @@ pub fn body(
         .flex()
         .flex_col()
         .gap(px(CARD_GAP))
-        .children(parts.into_iter().map(|part| div().flex_none().child(part)))
+        .children(parts.into_iter().map(|part| div().flex_none().child(part)));
+    touch::in_sight(scroller).covered(if button { FOOT_H + 8.0 } else { 0.0 })
 }
 
 /// The one thing to do on a page, at its foot, over what scrolls there.

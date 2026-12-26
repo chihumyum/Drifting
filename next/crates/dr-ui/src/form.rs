@@ -146,7 +146,7 @@ pub fn over_foot(
         .flex()
         .flex_col()
         .pb(px(touch::edge(cx) + 10.0))
-        .child(
+        .child(touch::in_sight(
             div()
                 .id(id.into())
                 .flex_1()
@@ -156,7 +156,7 @@ pub fn over_foot(
                 .pt(px(8.0))
                 .pb(px(24.0))
                 .child(content),
-        )
+        ))
         .child(div().flex_none().px(px(INSET)).pt(px(8.0)).child(foot))
 }
 

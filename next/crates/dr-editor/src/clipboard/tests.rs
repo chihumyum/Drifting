@@ -987,3 +987,39 @@ fn internal_copy_paste_preserves_block_attributes_and_exports_html(cx: &mut Test
         );
     });
 }
+
+/// On a phone words are selected by a held finger, without the keyboard: the
+/// row's Copy keeps their formatting all the same. A shortcut without the
+/// body in front of it is not the body's.
+#[gpui::test]
+fn a_phones_copy_keeps_the_formatting_without_the_keyboard(cx: &mut TestAppContext) {
+    let e = env();
+    let (_view, editor, cx) = open(cx, &e, &e.doc);
+    editor.update_in(cx, |p, w, cx| {
+        p.edit_chapter(0, HostStep::Own, w, cx, |doc| {
+            let max = doc.max_cursor();
+            doc.replace(0..max, "主标题\n正文", ORIGIN_USER);
+            doc.set_kind(0, gpui_prose::text::BlockKind::H1, ORIGIN_USER);
+            Some(0)
+        });
+    });
+    draw(cx);
+    let html = std::rc::Rc::new(std::cell::RefCell::new(String::new()));
+    let sink = html.clone();
+    cx.update(|w, cx| {
+        set_clipboard_html_writer(cx, move |html| *sink.borrow_mut() = html.to_owned());
+        w.blur(cx);
+    });
+    let end = editor.read_with(cx, |p, _| p.book().chapters[0].doc.max_cursor());
+    editor.update_in(cx, |p, w, cx| p.select(0, 0..end, w, cx));
+    draw(cx);
+    cx.update(|w, cx| {
+        assert!(!copy(&editor, false, w, cx), "the shortcut is not its own");
+        assert!(copy_selected(&editor, false, w, cx));
+    });
+    assert!(
+        html.borrow().contains("<h1>主标题</h1>"),
+        "{}",
+        html.borrow()
+    );
+}
