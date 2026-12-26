@@ -644,7 +644,9 @@ pub(super) fn desk(
     let left = (x > 0.0).then(|| side_panel(ws, Side::Left, w, room, panel_foot, window, cx));
     let right = (x < 0.0).then(|| side_panel(ws, Side::Right, w, room, panel_foot, window, cx));
 
-    let foot_view = (foot_top < h)
+    // In whole points, as the places are: a window may be a broken number of
+    // them high, and what rests at its foot is not on its way up.
+    let foot_view = (foot_top < h.round())
         .then(|| foot::timeline(ws, foot_top, h, foot_h, window, cx))
         .flatten();
     let paper_h = if foot_view.is_some() {
@@ -653,7 +655,7 @@ pub(super) fn desk(
         h
     };
     // Off the window, or all under the timeline: nothing of it to draw.
-    let gone = x.abs() >= w || (foot_view.is_some() && foot_top <= 0.0);
+    let gone = x.abs() >= w.round() || (foot_view.is_some() && foot_top <= 0.0);
     let paper = (!gone).then(|| paper(ws, x, w, paper_h, stand, window, cx));
 
     let keys_top = super::phone_keys::top(room.foot, room.keyboard);
