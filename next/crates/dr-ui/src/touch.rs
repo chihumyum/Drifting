@@ -177,6 +177,13 @@ pub fn edge(cx: &App) -> f32 {
     cx.try_global::<Room>().map_or(0.0, |r| r.edge)
 }
 
+/// Whether the on-screen keyboard is up: nothing else the system has at the
+/// window's foot is as high.
+pub fn keyboard_up(cx: &App) -> bool {
+    const LEAST: f32 = 120.0;
+    edge(cx) >= LEAST
+}
+
 /// The workspace, from its ground to its foot row: what keeps clear of the
 /// row whatever lies over them both.
 pub fn in_workspace(child: impl IntoElement) -> impl IntoElement {

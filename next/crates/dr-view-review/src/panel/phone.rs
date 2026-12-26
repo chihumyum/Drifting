@@ -11,11 +11,9 @@
 //! down, past half of one or with a flick to the next.
 
 use dr_ui::components::{MenuItem, menu};
-use dr_ui::selectable::selectable;
 use dr_ui::touch;
 use gpui::{
-    DispatchPhase, HighlightStyle, HitboxBehavior, ScrollDelta, ScrollEvent, ScrollHandle,
-    TouchPhase, size,
+    DispatchPhase, HitboxBehavior, ScrollDelta, ScrollEvent, ScrollHandle, TouchPhase, size,
 };
 
 use super::*;
@@ -25,11 +23,12 @@ use crate::v3::Passage;
 pub(super) const HIT: f32 = 44.0;
 /// A page's sides.
 const PAGE_PAD: f32 = 22.0;
-/// The passage's size and rows.
-const PASSAGE_TEXT: f32 = 19.0;
-const PASSAGE_LINE: f32 = 35.0;
 /// The most of a page the comment takes; past it, it scrolls in its place.
 const BODY_SHARE: f32 = 0.4;
+/// The same while it is written in and the keyboard has the page's foot.
+const WRITTEN_SHARE: f32 = 0.6;
+/// How far from its box's ends the line written in stays.
+const CARET_CLEAR: f32 = 12.0;
 /// A finger faster than this (px a second) turns the page wherever it is.
 const FLICK: f32 = 420.0;
 /// How much of a pan is followed where there is no page to go to.
@@ -51,6 +50,9 @@ pub(super) struct PhoneReview {
     bottom: Cell<f32>,
     /// The comment in sight, scrolled when it is longer than its room.
     body: ScrollHandle,
+    /// The line written in last brought into that room, and how high the
+    /// room was then.
+    line: Rc<Cell<Option<(i32, i32)>>>,
 }
 
 impl PhoneReview {
@@ -168,47 +170,6 @@ impl Pages {
     }
 }
 
-/// How many of a passage's characters the page has rows for: `h` high and
-/// `w` wide, under a comment of `body` characters.
-fn passage_room(h: f32, w: f32, body: usize) -> usize {
-    let across = ((w - 2.0 * PAGE_PAD) / PASSAGE_TEXT).floor().max(1.0);
-    let body_rows = (body as f32 / (across + 2.0)).ceil().max(1.0);
-    let comment = (72.0 + body_rows * 24.0).min(h * BODY_SHARE);
-    let rows = ((h - 2.0 * HIT - 32.0 - comment) / PASSAGE_LINE).floor() - 1.0;
-    (rows.max(2.0) * across) as usize
-}
-
-/// `passage` cut to `room` characters: its own words first, the rest of its
-/// paragraph around them as far as there is room.
-fn cut(passage: &Passage, room: usize) -> (String, String, String) {
-    let quote = passage.quote.trim();
-    let count = quote.chars().count();
-    if count >= room {
-        let quote: String = quote.chars().take(room.saturating_sub(1)).collect();
-        return (String::new(), format!("{quote}…"), String::new());
-    }
-    let left = room - count;
-    let (before, after) = (passage.before.trim_start(), passage.after.trim_end());
-    let (b, a) = (before.chars().count(), after.chars().count());
-    // Half each; what one side does not need is the other's.
-    let half = left / 2;
-    let b_take = b.min(half.max(left.saturating_sub(a)));
-    let a_take = a.min(left - b_take);
-    let before = if b_take < b {
-        let tail: String = before.chars().skip(b - b_take).collect();
-        format!("…{tail}")
-    } else {
-        before.to_owned()
-    };
-    let after = if a_take < a {
-        let head: String = after.chars().take(a_take).collect();
-        format!("{head}…")
-    } else {
-        after.to_owned()
-    };
-    (before, quote.to_owned(), after)
-}
-
 type Choose = Rc<dyn Fn(&mut ReviewView, &mut Context<ReviewView>)>;
 type Run = Rc<dyn Fn(&mut ReviewView, &mut Window, &mut Context<ReviewView>)>;
 
@@ -230,6 +191,7 @@ impl ReviewView {
         if self.phone.fill == fill {
             return;
         }
+        self.exit_inline_edit(cx);
         self.phone.fill = fill;
         self.phone.filters = false;
         self.phone.pages.slide = Tween::still(0.0);
@@ -524,7 +486,8 @@ impl ReviewView {
     }
 
     /// Where a comment is and what it says. In the list its ring and its
-    /// passage's first words too; on a page those stand beside it.
+    /// passage's first words too; on a page those stand beside it, and a tap
+    /// on what it says writes in it, there.
     fn phone_words(
         &self,
         item: &CommentInfo,
@@ -613,7 +576,10 @@ impl ReviewView {
                         .child(self.i18n.t(keys::v3_review::UNLOCATED).to_owned()),
                 )
             })
-            .child(
+            .child(if !in_list && self.editing_id() == Some(item.id.as_str()) {
+                self.page_field(item, &theme, cx)
+            } else {
+                let (view, comment) = (cx.entity(), item.id.clone());
                 div()
                     .id(id("body"))
                     .debug_selector(move || body_sel.clone())
@@ -624,13 +590,26 @@ impl ReviewView {
                     .border_color(p.hairline())
                     .role(gpui::Role::Label)
                     .aria_label(text.clone())
-                    .px(px(12.0))
-                    .py(px(9.0))
+                    .map(|el| match in_list {
+                        true => el.px(px(12.0)).py(px(9.0)),
+                        // As it is while it is written in.
+                        false => el.px(px(PAPER_PAD_X)).py(px(PAPER_PAD_Y)),
+                    })
                     .when(conversation, |d| d.pr(px(40.0)))
                     .text_color(if done { p.ink(3) } else { p.ink(1) }.solid())
                     .when(item.origin == "task" && done, |d| d.line_through())
-                    .child(self.rich_body(item, id("rich-body"), text, &theme, cx)),
-            )
+                    // A checklist item's words are the text's own.
+                    .when(!in_list && item.origin != "task", |el| {
+                        el.on_click(move |e: &ClickEvent, window, cx| {
+                            let at = e.position();
+                            view.update(cx, |this, cx| {
+                                this.open_sheet_at(&comment, Some(at), window, cx);
+                            });
+                        })
+                    })
+                    .child(self.rich_body(item, id("rich-body"), text, &theme, cx))
+                    .into_any_element()
+            })
     }
 
     /// A comment's card in the list: a tap goes to its passage, a held
@@ -812,7 +791,9 @@ impl ReviewView {
         let page = self.phone.size.get().height;
         if e.touch_phase == TouchPhase::Started {
             self.phone.pages.coasting = false;
-            self.phone.pages.pan = over.then(|| PagePan {
+            // While its comment is written in, a page stays.
+            let turns = over && self.editing_id().is_none();
+            self.phone.pages.pan = turns.then(|| PagePan {
                 mine: None,
                 moved: self.phone.pages.slide.value(now),
                 speed: 0.0,
@@ -1016,17 +997,10 @@ impl ReviewView {
                     .text_color(p.ink(4).solid())
                     .child(number),
             );
-        let editing = self.inline_expand_state(&item.id, anim::now()).is_some();
-        let main = if editing {
-            // Being edited it is the list's own open card, its passage in it.
-            scroll_y(id("page-edit"))
-                .flex_1()
-                .min_h_0()
-                .child(self.phone_card(item, false, window, cx))
-                .into_any_element()
-        } else {
-            self.phone_page_words(item, &source, in_sight, window, cx)
-        };
+        let writing = self.editing_id() == Some(item.id.as_str());
+        let main = self.phone_page_words(item, &source, in_sight, window, cx);
+        // The keyboard leaves a page less: what can be done waits for it.
+        let acts = !(writing && touch::keyboard_up(cx));
         div()
             .id(id("page"))
             .debug_selector(move || {
@@ -1049,9 +1023,16 @@ impl ReviewView {
             .pb(px(8.0))
             .flex()
             .flex_col()
+            .when(writing, |el| {
+                // Off the comment: it is written.
+                el.on_click(|_, window, cx| {
+                    window.blur(cx);
+                    window.dismiss_virtual_keyboard();
+                })
+            })
             .child(from)
             .child(main)
-            .child(self.phone_acts(item, window, cx))
+            .when(acts, |el| el.child(self.phone_acts(item, window, cx)))
             .into_any_element()
     }
 
@@ -1065,7 +1046,6 @@ impl ReviewView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = Theme::of(window, cx);
-        let p = theme.palette;
         let rail = theme.density.rail();
         let id = |part: &str| ElementId::Name(format!("{}-{part}-{}", self.id, item.id).into());
         let page = self.phone.size.get();
@@ -1082,40 +1062,17 @@ impl ReviewView {
                     ..Passage::default()
                 })
             })
-            .map(|found| {
-                let body = item.body.text.chars().count();
-                let (before, quote, after) =
-                    cut(&found, passage_room(page.height, page.width, body));
-                let (b, q) = (before.len(), before.len() + quote.len());
-                let dim = HighlightStyle {
-                    color: Some(p.ink(4).solid()),
-                    ..HighlightStyle::default()
-                };
-                let held = HighlightStyle {
-                    background_color: Some(p.comment.alpha(0.2)),
-                    ..HighlightStyle::default()
-                };
-                let marks = [(0..b, dim), (b..q, held), (q..q + after.len(), dim)]
-                    .into_iter()
-                    .filter(|(r, _)| !r.is_empty());
-                div()
-                    .debug_selector(|| "review-page-passage".into())
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_hidden()
-                    .flex()
-                    .flex_col()
-                    .justify_center()
-                    .font_role(Role::Prose)
-                    .type_px(PASSAGE_TEXT, PASSAGE_LINE)
-                    .text_color(p.ink(1).solid())
-                    .child(
-                        selectable(id("page-passage"), format!("{before}{quote}{after}"))
-                            .highlights(marks),
-                    )
-            });
+            .map(|found| super::passage::passage(id("page-passage"), &found, &theme));
+        let writing = self.editing_id() == Some(item.id.as_str());
         let words = self.phone_words(item, false, window, cx);
-        let pinwheel = self.pinwheel_corner(item, window, cx);
+        let pinwheel = (!writing)
+            .then(|| self.pinwheel_corner(item, window, cx))
+            .flatten();
+        let share = if writing && touch::keyboard_up(cx) {
+            WRITTEN_SHARE
+        } else {
+            BODY_SHARE
+        };
         let card_box = glass::glass_box(
             id("page-card"),
             Kind::Surface,
@@ -1127,7 +1084,7 @@ impl ReviewView {
         )
         .relative()
         .w_full()
-        .max_h(px((page.height * BODY_SHARE).max(120.0)))
+        .max_h(px((page.height * share).max(120.0)))
         .flex()
         .flex_col()
         .child(
@@ -1138,10 +1095,13 @@ impl ReviewView {
                 .when(in_sight, |el| el.track_scroll(&self.phone.body))
                 .child(words),
         )
-        .children(pinwheel);
+        .children(pinwheel)
+        .children(writing.then(|| self.follow_line(cx)).flatten());
         let card = self.wrap_card(id("page-wrap"), &item.id, card_box, cx);
         let held = self.build_source_card_closure(item, false, item.origin == "task", cx.entity());
-        let card = self.with_source_card(id("page-source"), &item.id, card, held, false, false, cx);
+        // Held while it is written in, its words are what is held.
+        let card =
+            self.with_source_card(id("page-source"), &item.id, card, held, false, writing, cx);
         div()
             .flex_1()
             .min_h_0()
@@ -1151,6 +1111,38 @@ impl ReviewView {
             .children(passage)
             .child(div().flex_none().w_full().child(card))
             .into_any_element()
+    }
+
+    /// Keeps the line being written in inside the comment's box, when that
+    /// is longer than its room. A finger that scrolls it on has it.
+    fn follow_line(&self, cx: &gpui::App) -> Option<AnyElement> {
+        let editor = self.sheet_editor()?.read(cx).prose_editor().clone();
+        let (body, kept) = (self.phone.body.clone(), self.phone.line.clone());
+        let follow = canvas(
+            |_, _, _| {},
+            move |_, _, window, cx| {
+                let Some(line) = editor.read(cx).caret_bounds() else {
+                    return;
+                };
+                let (room, at) = (body.bounds(), body.offset());
+                let now = (
+                    f32::from(line.top() - room.top() - at.y).round() as i32,
+                    f32::from(room.size.height).round() as i32,
+                );
+                if kept.replace(Some(now)) == Some(now) {
+                    return;
+                }
+                let clear = px(CARET_CLEAR);
+                let under = (line.bottom() + clear - room.bottom()).max(px(0.0));
+                let over = (room.top() + clear - line.top()).max(px(0.0));
+                let to = (at.y - under + over).clamp(-body.max_offset().y, px(0.0));
+                if to != at.y {
+                    body.set_offset(point(at.x, to));
+                    window.request_animation_frame();
+                }
+            },
+        );
+        Some(follow.absolute().size_0().into_any_element())
     }
 
     /// Under a comment: resolve it, hand it to the Agent, go to its place.
@@ -1379,33 +1371,5 @@ mod tests {
         p.keep(vec!["a".into(), "c".into()]);
         assert_eq!(p.order, ["a", "b", "c"]);
         assert_eq!(p.at.as_deref(), Some("b"));
-    }
-
-    #[test]
-    fn a_passage_is_cut_to_its_room_around_its_own_words() {
-        let words = |b: &str, q: &str, a: &str| Passage {
-            before: b.into(),
-            quote: q.into(),
-            after: a.into(),
-        };
-        let whole = words("前面。", "这一句", "，后面。");
-        assert_eq!(
-            cut(&whole, 40),
-            ("前面。".into(), "这一句".into(), "，后面。".into())
-        );
-        let long = words(&"前".repeat(50), "这一句", &"后".repeat(50));
-        let (b, q, a) = cut(&long, 23);
-        assert_eq!(q, "这一句");
-        assert_eq!(b, format!("…{}", "前".repeat(10)));
-        assert_eq!(a, format!("{}…", "后".repeat(10)));
-        // One side short: the other has its room.
-        let (b, _, a) = cut(&words("前", "这一句", &"后".repeat(50)), 23);
-        assert_eq!(b, "前");
-        assert_eq!(a.chars().count(), 20);
-        // Its own words past the room.
-        let (b, q, a) = cut(&words("前", &"句".repeat(50), "后"), 20);
-        assert_eq!((b.as_str(), a.as_str()), ("", ""));
-        assert_eq!(q.chars().count(), 20);
-        assert!(q.ends_with('…'));
     }
 }

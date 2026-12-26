@@ -68,6 +68,7 @@ use crate::model::{
 use crate::sheet::{SheetDraft, SheetSaveError};
 use crate::v3::PartWhere;
 
+mod passage;
 mod phone;
 
 /// Trailing debounce delay before an open comment body edit auto-saves.
@@ -991,6 +992,13 @@ impl ReviewView {
         self.open_sheet_at(id, None, window, cx);
     }
 
+    /// Whether a comment that is edited opens its card out in the list: not
+    /// in columns, which have the sheet beside them, nor on a phone's page,
+    /// which is the comment's already.
+    fn opens_in_list(&self) -> bool {
+        !self.is_filled && !self.phone.fill
+    }
+
     pub(crate) fn open_sheet_at(
         &mut self,
         id: &str,
@@ -1026,7 +1034,7 @@ impl ReviewView {
             } else if !self.is_filled {
                 window.focus(&self.focus, cx);
             }
-            if !self.is_filled {
+            if self.opens_in_list() {
                 let reduce = Theme::of(window, cx).reduce_motion;
                 self.expanded_ids.insert(id.to_owned());
                 if let Some(tw) = self.expanding.get_mut(id) {
@@ -1038,8 +1046,9 @@ impl ReviewView {
         }
         let now = anim::now();
         let reduce = Theme::of(window, cx).reduce_motion;
-        let already_expanded = !self.is_filled && self.expanded_ids.contains(id);
-        let resume_from = (!self.is_filled)
+        let already_expanded = self.opens_in_list() && self.expanded_ids.contains(id);
+        let resume_from = self
+            .opens_in_list()
             .then(|| {
                 self.collapsing
                     .remove(id)
@@ -1249,7 +1258,7 @@ impl ReviewView {
         });
         self.data_rev += 1;
         self.sync_sheet_error(id, cx);
-        if !self.is_filled {
+        if self.opens_in_list() {
             self.expanded_ids.insert(id.to_owned());
             if !already_expanded && !reduce {
                 let mut tw = Tween::still(resume_from.unwrap_or(0.0));
