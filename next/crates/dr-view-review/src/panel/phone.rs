@@ -39,6 +39,8 @@ const REBOUND: f32 = 0.3;
 pub(super) struct PhoneReview {
     /// The panel is filled: one comment a page.
     pub(super) fill: bool,
+    /// The panel has asked for the column to fill, and it has not yet.
+    pub(super) asked: bool,
     /// The card of filters is open.
     filters: bool,
     pages: Pages,
@@ -88,6 +90,9 @@ struct Pages {
     coasting: bool,
     /// A comment resolved from its page, and whether its page is going.
     leaving: Option<(String, bool)>,
+    /// A resolved comment gone to from the list, to be written in: the last
+    /// page, for as long as it is in sight.
+    resolved: Option<String>,
 }
 
 impl Default for Pages {
@@ -99,6 +104,7 @@ impl Default for Pages {
             pan: None,
             coasting: false,
             leaving: None,
+            resolved: None,
         }
     }
 }
@@ -113,6 +119,14 @@ impl Pages {
     /// stays, or, gone, gives way to the one in its place.
     fn keep(&mut self, mut open: Vec<String>) {
         let was = self.index();
+        if self.resolved.is_some() && self.resolved != self.at && self.still() {
+            self.resolved = None;
+        }
+        if let Some(id) = &self.resolved
+            && !open.contains(id)
+        {
+            open.push(id.clone());
+        }
         if let Some((id, _)) = &self.leaving
             && !open.contains(id)
             && let Some(ix) = self.order.iter().position(|o| o == id)
@@ -124,6 +138,11 @@ impl Pages {
             let ix = was.unwrap_or(0).min(self.order.len().saturating_sub(1));
             self.at = self.order.get(ix).cloned();
         }
+    }
+
+    /// Nothing moves the pages.
+    fn still(&self) -> bool {
+        self.pan.is_none() && self.slide.settled(anim::now())
     }
 
     /// The page `by` pages on, if there is one.
@@ -207,6 +226,45 @@ impl ReviewView {
             .fill
             .then_some(self.phone.pages.at.as_deref())
             .flatten()
+    }
+
+    /// A comment written in has its page: the panel fills if it does not
+    /// yet, and the page comes in sight. In the list its card would have the
+    /// keyboard over it.
+    pub(super) fn go_to_page(
+        &mut self,
+        item: &CommentInfo,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.phone.fill && self.phone.pages.at.as_deref() == Some(item.id.as_str()) {
+            return;
+        }
+        if !self.phone.fill {
+            let Some(fill) = self.v3.as_ref().and_then(|state| state.fill.clone()) else {
+                return;
+            };
+            self.set_phone_fill(true, cx);
+            // Until the column has done so, a frame drawn in between still
+            // says it is not filled.
+            self.phone.asked = true;
+            let this = cx.weak_entity();
+            window.defer(cx, move |window, cx| {
+                fill(window, cx);
+                this.update(cx, |this, cx| {
+                    this.phone.asked = false;
+                    cx.notify();
+                })
+                .ok();
+            });
+        }
+        let pages = &mut self.phone.pages;
+        pages.slide = Tween::still(0.0);
+        pages.pan = None;
+        pages.leaving = None;
+        pages.resolved = (item.status == "resolved").then(|| item.id.clone());
+        pages.at = Some(item.id.clone());
+        cx.notify();
     }
 
     fn can_jump(&self, id: &str) -> bool {
@@ -486,8 +544,8 @@ impl ReviewView {
     }
 
     /// Where a comment is and what it says. In the list its ring and its
-    /// passage's first words too; on a page those stand beside it, and a tap
-    /// on what it says writes in it, there.
+    /// passage's first words too; on a page those stand beside it. A tap on
+    /// what it says writes in it, on its page.
     fn phone_words(
         &self,
         item: &CommentInfo,
@@ -599,11 +657,13 @@ impl ReviewView {
                     .text_color(if done { p.ink(3) } else { p.ink(1) }.solid())
                     .when(item.origin == "task" && done, |d| d.line_through())
                     // A checklist item's words are the text's own.
-                    .when(!in_list && item.origin != "task", |el| {
+                    .when(item.origin != "task", |el| {
                         el.on_click(move |e: &ClickEvent, window, cx| {
-                            let at = e.position();
+                            // From the list the words go to the page first.
+                            let at = (!in_list).then(|| e.position());
+                            cx.stop_propagation();
                             view.update(cx, |this, cx| {
-                                this.open_sheet_at(&comment, Some(at), window, cx);
+                                this.open_sheet_at(&comment, at, window, cx);
                             });
                         })
                     })
@@ -612,8 +672,9 @@ impl ReviewView {
             })
     }
 
-    /// A comment's card in the list: a tap goes to its passage, a held
-    /// finger opens what can be done about it.
+    /// A comment's card in the list: a tap on its words writes in it, one
+    /// beside them goes to its passage, a held finger opens what can be done
+    /// about it.
     pub(super) fn phone_card(
         &self,
         item: &CommentInfo,
@@ -1178,16 +1239,27 @@ impl ReviewView {
         let words = |key: dr_i18n::Key| SharedString::from(self.i18n.t(key).to_owned());
         let linked = item.agent_conversation.is_some();
         let nowhere = !self.can_jump(&item.id);
+        let resolved = item.status == "resolved" && !leaving;
         let (done, handed, gone_to) = (item.id.clone(), item.id.clone(), item.id.clone());
         let acts = [
             Act {
                 part: "resolve",
-                label: words(keys::comment_rail::actions::RESOLVE),
+                label: words(if resolved {
+                    keys::comment_rail::actions::REOPEN
+                } else {
+                    keys::comment_rail::actions::RESOLVE
+                }),
                 icon: stroke,
                 wide: true,
-                on: leaving,
+                on: leaving || resolved,
                 disabled: false,
-                run: Rc::new(move |this, _, cx| this.resolve_page(&done, cx)),
+                run: Rc::new(move |this, _, cx| {
+                    if resolved {
+                        this.set_done(&done, false, cx);
+                    } else {
+                        this.resolve_page(&done, cx);
+                    }
+                }),
             },
             Act {
                 part: "agent",
