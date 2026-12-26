@@ -1116,6 +1116,41 @@ fn a_second_tap_on_the_caret_offers_to_paste(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn writing_puts_the_systems_menu_away(cx: &mut TestAppContext) {
+    let e = env();
+    let shown = Shown::default();
+    cx.update(|cx| text_menu::set_system(std::rc::Rc::new(shown.clone()), cx));
+    let (view, cx) = open(cx, &e);
+    let at = on_char(&view, cx, 1);
+    let ask = |cx: &mut VisualTestContext| {
+        std::thread::sleep(Duration::from_millis(420));
+        tap(cx, at);
+        assert!(shown.0.borrow().is_some(), "the menu");
+    };
+    tap(cx, at);
+    keyboard(cx, KEYBOARD);
+    ask(cx);
+    cx.simulate_input("雨");
+    assert!(shown.take().is_none(), "a word written");
+
+    // Pinyin that is not a word yet, on a system that shows it in the text.
+    // The first tap takes the caret back to where the second asks.
+    std::thread::sleep(Duration::from_millis(420));
+    tap(cx, at);
+    ask(cx);
+    let prose = body(&view, cx);
+    cx.update(|window, cx| {
+        prose.update(cx, |p, cx| {
+            gpui::EntityInputHandler::replace_and_mark_text_in_range(
+                p, None, "yu", None, window, cx,
+            );
+        });
+    });
+    cx.run_until_parked();
+    assert!(shown.take().is_none(), "pinyin");
+}
+
+#[gpui::test]
 fn the_row_takes_a_tap_while_the_page_still_coasts(cx: &mut TestAppContext) {
     let e = env();
     let (view, cx) = open(cx, &e);
