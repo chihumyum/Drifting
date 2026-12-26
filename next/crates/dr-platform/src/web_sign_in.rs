@@ -58,10 +58,9 @@ mod ios {
 
         unsafe impl NSObjectProtocol for Anchor {}
 
-        // The bindings leave the protocol's one method out on iOS.
-        unsafe impl ASWebAuthenticationPresentationContextProviding for Anchor {}
-
-        impl Anchor {
+        // The bindings leave the protocol's one method out on iOS, so nothing
+        // but the runtime holds it to its place here.
+        unsafe impl ASWebAuthenticationPresentationContextProviding for Anchor {
             #[unsafe(method_id(presentationAnchorForWebAuthenticationSession:))]
             fn window(&self, _: &ASWebAuthenticationSession) -> Retained<UIWindow> {
                 self.ivars().clone()
