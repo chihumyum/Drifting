@@ -1,0 +1,38 @@
+# Drifting on an Android phone, a trial (docs/rust-rewrite/android-spike.md):
+# the same library, sync, views and Agent as the desktop app (app/drifting),
+# put together by dr-app, in the phone form of app/drifting-ios. Built into an
+# APK by script/bundle-android.
+[package]
+name = "drifting-android"
+version = "0.2.0-dev"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "The Drifting phone app (the Rust + GPUI rewrite), for Android targets only"
+
+# Android loads a library into the activity's process; there is no executable.
+[lib]
+crate-type = ["cdylib"]
+
+# On any other target the library is empty, so the workspace still builds and
+# lints as a whole on macOS and Windows.
+[target.'cfg(target_os = "android")'.dependencies]
+android-activity.workspace = true
+dr-app.workspace = true
+dr-platform.workspace = true
+dr-shell.workspace = true
+dr-ui.workspace = true
+futures.workspace = true
+gpui.workspace = true
+gpui_platform.workspace = true
+gpui_platform_android.workspace = true
+jni.workspace = true
+libc.workspace = true
+log.workspace = true
+# The TLS stack asks the system whether a server's certificate is good, and on
+# Android it must be told how to reach the system first.
+rustls-platform-verifier.workspace = true
+
+[dev-dependencies]
+dr-platform.workspace = true

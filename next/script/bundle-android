@@ -1,0 +1,187 @@
+#!/usr/bin/env bash
+# Builds the Android trial (app/drifting-android) into an APK signed with a
+# key of this computer's own. No Gradle, no Android Studio project.
+#
+#   script/bundle-android [--debug] [--output <file.apk>]
+#
+#   --debug    the dev profile. For a phone only: the emulator's Vulkan driver
+#              ends on the object names wgpu gives in debug builds
+#   --output   where the APK goes
+#              (default: next/target/android/<profile>/Drifting Next.apk)
+#
+# It carries the development identity (cc.drifting.next.dev) and never the
+# release client's. arm64 only: every phone, and an emulator on Apple silicon.
+#
+# It needs, and takes from where they are installed:
+#   - the Android SDK (ANDROID_HOME, default ~/Library/Android/sdk): build-tools
+#     31 or later, platforms/android-35 (ANDROID_PLATFORM), an NDK
+#     (ANDROID_NDK_HOME, default the newest under the SDK's ndk/)
+#   - a JDK 11 or later (javac, keytool)
+#   - rustup target add aarch64-linux-android
+#   - the interface's faces in next/.cache/fonts
+#     (crates/dr-ui/script/build-fonts.py)
+#   - two small Java libraries, which are downloaded once and checked against
+#     the sums below (DRIFTING_ANDROID_DEPS names a folder that has them):
+#     what the TLS stack asks Android about a certificate with, from its own
+#     repository, and the Kotlin library that is written against
+#
+# The key is made on the first run, outside the repository
+# (~/.android/drifting-next-dev.keystore, or DRIFTING_ANDROID_KEYSTORE). It is no
+# release key: it says only that two builds came from the same computer.
+#
+# Docs: docs/rust-rewrite/android-spike.md.
+set -euo pipefail
+
+readonly PACKAGE=drifting-android
+readonly LIBRARY=libdrifting_android.so
+readonly TARGET=aarch64-linux-android
+readonly ABI=arm64-v8a
+# The oldest Android the backend supports, `minSdkVersion` in the manifest.
+readonly MIN_API=26
+
+readonly VERIFIER=rustls-platform-verifier-0.2.0.aar
+readonly VERIFIER_URL=https://github.com/rustls/rustls-platform-verifier/raw/maven-archive/android-release-support/maven/org/rustls/rustls-platform-verifier/0.2.0/$VERIFIER
+readonly VERIFIER_SHA256=aa021794230fbc2f0be355999e2cf67398dd563de066a2e17001ffbd0b69101b
+readonly KOTLIN=kotlin-stdlib-2.3.0.jar
+readonly KOTLIN_URL=https://repo1.maven.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.3.0/$KOTLIN
+readonly KOTLIN_SHA256=887587c91713250ad52fe14ad9166d042c33835049890e9437f355ffc5a195b1
+
+fail() {
+    echo "bundle-android: $*" >&2
+    exit 1
+}
+
+profile=release
+output=
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --debug) profile=debug ;;
+        --output)
+            [[ $# -gt 1 ]] || fail "--output needs a file"
+            output="$2"
+            shift
+            ;;
+        *) fail "unknown option $1" ;;
+    esac
+    shift
+done
+
+next="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+app="$next/app/$PACKAGE"
+target="${CARGO_TARGET_DIR:-$next/target}"
+out="$target/android/$profile"
+output="${output:-$out/Drifting Next.apk}"
+
+# --- the tools ------------------------------------------------------------
+
+sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
+newest() { find "$1" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort -V | tail -n 1; }
+tools="$(newest "$sdk/build-tools")"
+ndk="${ANDROID_NDK_HOME:-$(newest "$sdk/ndk")}"
+android_jar="$sdk/platforms/${ANDROID_PLATFORM:-android-35}/android.jar"
+[[ -n "$tools" ]] || fail "no build-tools under $sdk/build-tools"
+for tool in aapt2 zipalign apksigner d8; do
+    [[ -x "$tools/$tool" ]] || fail "missing $tools/$tool"
+done
+[[ -f "$android_jar" ]] || fail "missing $android_jar"
+for tool in javac keytool; do
+    command -v "$tool" >/dev/null || fail "$tool is not on PATH; install a JDK"
+done
+case "$(uname -s)" in
+    Darwin) host=darwin-x86_64 ;;
+    *) host=linux-x86_64 ;;
+esac
+llvm="$ndk/toolchains/llvm/prebuilt/$host/bin"
+[[ -x "$llvm/$TARGET$MIN_API-clang" ]] || fail "no NDK (ANDROID_NDK_HOME: '$ndk')"
+
+fonts="${DRIFTING_FONTS_DIR:-$next/.cache/fonts}"
+faces=(DriftingSans-Regular DriftingSans-Medium DriftingSans-SemiBold
+    DriftingSerif-Regular DriftingSerif-Bold SarasaMonoSC-Regular)
+for face in "${faces[@]}"; do
+    [[ -f "$fonts/$face.ttf" ]] || fail "missing $fonts/$face.ttf (python3 crates/dr-ui/script/build-fonts.py)"
+done
+
+deps="${DRIFTING_ANDROID_DEPS:-$target/android/deps}"
+mkdir -p "$out" "$deps"
+fetch() { # name url sha256
+    local file="$deps/$1"
+    if [[ ! -f "$file" ]]; then
+        curl -fsSL --retry 5 --retry-all-errors --max-time 120 -o "$file.part" "$2"
+        mv "$file.part" "$file"
+    fi
+    echo "$3  $file" | shasum -a 256 -c - >/dev/null || fail "$file is not the file it should be"
+}
+fetch "$VERIFIER" "$VERIFIER_URL" "$VERIFIER_SHA256"
+fetch "$KOTLIN" "$KOTLIN_URL" "$KOTLIN_SHA256"
+
+# --- the library ----------------------------------------------------------
+
+cd "$next"
+commit="$(git rev-parse --short=8 HEAD 2>/dev/null || echo unknown)"
+flags=()
+[[ "$profile" == release ]] && flags+=(--release)
+env \
+    CC_aarch64_linux_android="$llvm/$TARGET$MIN_API-clang" \
+    CXX_aarch64_linux_android="$llvm/$TARGET$MIN_API-clang++" \
+    AR_aarch64_linux_android="$llvm/llvm-ar" \
+    RANLIB_aarch64_linux_android="$llvm/llvm-ranlib" \
+    CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$llvm/$TARGET$MIN_API-clang" \
+    ANDROID_HOME="$sdk" ANDROID_NDK_HOME="$ndk" ANDROID_NDK_ROOT="$ndk" \
+    DRIFTING_BUILD_COMMIT="$commit" \
+    cargo build --locked -p "$PACKAGE" --target "$TARGET" ${flags[@]+"${flags[@]}"}
+
+work="$(mktemp -d "$out/work.XXXXXX")"
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$work/apk/lib/$ABI" "$work/apk/assets/fonts" "$work/classes"
+# The symbols stay in target/ for a stack from logcat (ndk-stack).
+"$llvm/llvm-strip" --strip-unneeded -o "$work/apk/lib/$ABI/$LIBRARY" \
+    "$target/$TARGET/$profile/$LIBRARY"
+for face in "${faces[@]}"; do
+    ln "$fonts/$face.ttf" "$work/apk/assets/fonts/" 2>/dev/null ||
+        cp "$fonts/$face.ttf" "$work/apk/assets/fonts/"
+done
+
+# --- the Java side --------------------------------------------------------
+
+# GPUI's activity, out of the very source the library was built from.
+gpui="$(cargo metadata --locked --format-version 1 --filter-platform "$TARGET" |
+    python3 -c 'import json, os, sys
+for p in json.load(sys.stdin)["packages"]:
+    if p["name"] == "gpui_platform_android":
+        print(os.path.dirname(p["manifest_path"]))')"
+[[ -d "$gpui/java" ]] || fail "gpui_platform_android has no java/"
+unzip -q -o "$deps/$VERIFIER" classes.jar -d "$work"
+mv "$work/classes.jar" "$work/verifier.jar"
+javac --release 11 -Xlint:all -Xlint:-options -Werror -classpath "$android_jar" -d "$work/classes" \
+    "$gpui/java/dev/zed/gpui/GpuiActivity.java" \
+    "$app/java/cc/drifting/next/MainActivity.java"
+(cd "$work/classes" && zip -q -X -r "$work/ours.jar" .)
+"$tools/d8" --release --min-api "$MIN_API" --lib "$android_jar" --output "$work/apk" \
+    "$work/ours.jar" "$work/verifier.jar" "$deps/$KOTLIN" 2>"$work/d8.log" ||
+    { cat "$work/d8.log" >&2; fail "d8 failed"; }
+
+# --- the APK --------------------------------------------------------------
+
+version="$(sed -n 's/^version = "\(.*\)"$/\1/p' "$app/Cargo.toml" | head -n 1)"
+number="$(git rev-list --count HEAD 2>/dev/null || echo 1)"
+"$tools/aapt2" compile --dir "$app/res" -o "$work/res.zip"
+"$tools/aapt2" link -o "$work/base.apk" --manifest "$app/AndroidManifest.xml" \
+    -I "$android_jar" --version-code "$number" --version-name "$version+$commit" \
+    "$work/res.zip"
+# Stored, not packed: Android maps the library out of the APK as it lies.
+(cd "$work/apk" && zip -q -X -0 -r "$work/base.apk" .)
+"$tools/zipalign" -f -P 16 4 "$work/base.apk" "$work/aligned.apk"
+
+keystore="${DRIFTING_ANDROID_KEYSTORE:-$HOME/.android/drifting-next-dev.keystore}"
+if [[ ! -f "$keystore" ]]; then
+    mkdir -p "$(dirname "$keystore")"
+    keytool -genkeypair -keystore "$keystore" -storepass android -keypass android \
+        -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+        -dname "CN=Android Debug,O=Android,C=US" >/dev/null 2>&1
+fi
+mkdir -p "$(dirname "$output")"
+"$tools/apksigner" sign --ks "$keystore" --ks-pass pass:android --key-pass pass:android \
+    --ks-key-alias androiddebugkey --v4-signing-enabled false \
+    --out "$output" "$work/aligned.apk"
+"$tools/apksigner" verify "$output"
+echo "$output ($(du -h "$output" | cut -f1 | tr -d ' '))"

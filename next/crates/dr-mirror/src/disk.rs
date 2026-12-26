@@ -384,6 +384,11 @@ fn restore_moved(held: &Path, path: &Path) -> io::Result<()> {
     let restored = rename_with(held, path, libc::RENAME_NOREPLACE);
     #[cfg(windows)]
     let restored = dr_store::file_io::windows_move_write_through(held, path, false);
+    #[cfg(target_os = "android")]
+    let restored: io::Result<()> = {
+        let _ = path;
+        Err(io::Error::from(io::ErrorKind::Unsupported))
+    };
     restored.map_err(|err| {
         io::Error::new(
             io::ErrorKind::PermissionDenied,

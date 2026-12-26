@@ -2005,7 +2005,13 @@ fn screenshot(cx: &mut App) -> Out {
     let hidden = pump(cx)?;
     let image = in_window(cx, |_, window, _| window.render_to_image())?
         .map_err(|e| BridgeError::new(codes::IO, format!("render_to_image: {e:#}")))?;
-    let (width, height) = (image.width(), image.height());
+    let size = image.size();
+    let (width, height) = (i32::from(size.width) as u32, i32::from(size.height) as u32);
+    // PNG has red first.
+    let mut pixels = image.into_bytes();
+    for pixel in pixels.chunks_exact_mut(4) {
+        pixel.swap(0, 2);
+    }
     let mut png_bytes = Vec::new();
     {
         let mut encoder = png::Encoder::new(&mut png_bytes, width, height);
@@ -2015,7 +2021,7 @@ fn screenshot(cx: &mut App) -> Out {
             .write_header()
             .map_err(|e| BridgeError::new(codes::IO, e.to_string()))?;
         writer
-            .write_image_data(image.as_raw())
+            .write_image_data(&pixels)
             .map_err(|e| BridgeError::new(codes::IO, e.to_string()))?;
     }
     Ok(json!({

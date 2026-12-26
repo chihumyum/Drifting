@@ -2,7 +2,7 @@
 
 use std::sync::{Arc, OnceLock};
 
-use gpui::{ElementId, FontFeatures, FontWeight, SharedString, Styled, px};
+use gpui::{ElementId, FontFeatureTag, FontFeatures, FontWeight, SharedString, Styled, px};
 
 use crate::fonts::{self, Role};
 
@@ -43,7 +43,7 @@ pub trait DrStyled: Styled + Sized {
     fn tabular_nums(mut self) -> Self {
         static TNUM: OnceLock<FontFeatures> = OnceLock::new();
         let features = TNUM
-            .get_or_init(|| FontFeatures(Arc::new(vec![("tnum".into(), 1)])))
+            .get_or_init(|| FontFeatures::new([(FontFeatureTag::expect_valid(*b"tnum"), 1)]))
             .clone();
         self.text_style().font_features = Some(features);
         self

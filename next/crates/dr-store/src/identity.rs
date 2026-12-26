@@ -211,7 +211,7 @@ fn publish_installation_id(dir: &Path, wanted: Option<&str>) -> Result<(String, 
         file.write_all(&bytes)?;
         file.sync_all()?;
         // Publish a complete file without replacing a competing process's marker.
-        let wrote = match fs::hard_link(&temporary, &path) {
+        let wrote = match publish_new(&temporary, &path) {
             Ok(()) => true,
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => false,
             Err(e) => return Err(e.into()),
@@ -223,6 +223,23 @@ fn publish_installation_id(dir: &Path, wanted: Option<&str>) -> Result<(String, 
     })();
     let _ = fs::remove_file(temporary);
     result
+}
+
+/// Give the complete file at `from` the name `to`, never replacing one.
+#[cfg(not(target_os = "android"))]
+fn publish_new(from: &Path, to: &Path) -> std::io::Result<()> {
+    fs::hard_link(from, to)
+}
+
+/// Android's rules forbid an app every hard link. Its folder is its own and
+/// it runs as one process, so nothing comes between the look and the rename.
+#[cfg(target_os = "android")]
+fn publish_new(from: &Path, to: &Path) -> std::io::Result<()> {
+    match fs::symlink_metadata(to) {
+        Ok(_) => Err(std::io::ErrorKind::AlreadyExists.into()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => fs::rename(from, to),
+        Err(e) => Err(e),
+    }
 }
 
 /// The key this device signs its writing days with: a digest of the

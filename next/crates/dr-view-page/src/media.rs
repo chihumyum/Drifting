@@ -2351,7 +2351,7 @@ impl Render for MediaModule {
 /// What the row says that takes files from outside the app: a phone has no
 /// computer to take them from.
 pub(crate) fn from_outside(cx: &App) -> SharedString {
-    if cfg!(target_os = "ios") {
+    if cfg!(any(target_os = "ios", target_os = "android")) {
         t(cx, keys::import_dialog::CHOOSE_FILES)
     } else {
         t(cx, keys::v5_files::PICK_FROM_COMPUTER)

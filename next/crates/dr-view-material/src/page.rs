@@ -1453,8 +1453,8 @@ impl MediaPage {
         cx.notify();
     }
 
-    fn wheel(&mut self, e: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let delta = e.delta.pixel_delta(px(16.0));
+    fn wheel(&mut self, e: &ScrollEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let delta = e.delta.pixel_delta(px(16.0), window.viewport_size());
         let (dx, dy) = (f32::from(delta.x), f32::from(delta.y));
         if e.modifiers.platform || e.modifiers.control {
             self.zoom_by((dy * WHEEL_ZOOM).exp(), Some(e.position), cx);

@@ -912,7 +912,9 @@ impl LevelDisplay {
                             cx.stop_propagation();
                             return;
                         }
-                        let delta = event.delta.pixel_delta(window.line_height());
+                        let delta = event
+                            .delta
+                            .pixel_delta(window.line_height(), window.viewport_size());
                         if !delta.y.is_zero() && scroll.max_offset().y > px(0.0) {
                             cx.stop_propagation();
                         }

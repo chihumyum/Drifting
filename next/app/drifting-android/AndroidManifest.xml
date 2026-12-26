@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Android trial's manifest (docs/rust-rewrite/android-spike.md).
+     script/bundle-android fills in the version. The development identity
+     only: app/drifting-android has no release build. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="cc.drifting.next.dev">
+
+    <!-- 35, not 36: from 36 on the system no longer calls onBackPressed. -->
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <!-- No system backup: a copy of the library taken while it is open is
+         not a library. `debuggable` lets adb put synthetic books into the
+         app's own folder. The configuration changes are the app's to answer,
+         all of them: the system would end the activity and start another. -->
+    <application
+        android:label="Drifting Next"
+        android:icon="@mipmap/ic_launcher"
+        android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar"
+        android:allowBackup="false"
+        android:debuggable="true"
+        android:extractNativeLibs="false"
+        android:hasCode="true">
+        <activity
+            android:name="cc.drifting.next.MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:screenOrientation="portrait"
+            android:configChanges="colorMode|density|fontScale|keyboard|keyboardHidden|layoutDirection|locale|mcc|mnc|navigation|orientation|screenLayout|screenSize|smallestScreenSize|touchscreen|uiMode"
+            android:windowSoftInputMode="adjustResize">
+            <meta-data
+                android:name="android.app.lib_name"
+                android:value="drifting_android" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

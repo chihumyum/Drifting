@@ -65,10 +65,32 @@ const CLOCK_FADE: f32 = 12.0;
 /// The strip at the timeline's top a finger takes it by.
 const GRAB: f32 = 22.0;
 
-/// Whether this program draws for a phone: always on iOS, and on a computer
-/// when [`PHONE_ENV`] asks.
+/// Built for a system that runs on phones alone, where the keyboard and the
+/// room around the window are the system's to say.
+const ON_A_PHONE: bool = cfg!(any(target_os = "ios", target_os = "android"));
+
+/// Whether this program draws for a phone: always on iOS and Android, and on
+/// a computer when [`PHONE_ENV`] asks.
 pub fn wanted() -> bool {
-    cfg!(target_os = "ios") || std::env::var(PHONE_ENV).is_ok_and(|v| v == "1")
+    ON_A_PHONE || std::env::var(PHONE_ENV).is_ok_and(|v| v == "1")
+}
+
+/// The system's Back (Android's): one step out of whatever is on top. A card
+/// or a page closes first, then what Esc closes, then what lies over the
+/// paper. False when the paper stands alone: there is nothing of the app's
+/// left to close.
+pub fn back(ws: &gpui::Entity<Workspace>, window: &mut Window, cx: &mut App) -> bool {
+    dr_ui::touch::back(window, cx)
+        || ws.update(cx, |ws, cx| {
+            if ws.dismiss(window, cx) {
+                return true;
+            }
+            let covered = ws.stand(cx) != Stand::Paper;
+            if covered {
+                ws.stand_at(Stand::Paper, window, cx);
+            }
+            covered
+        })
 }
 
 /// The room the window keeps clear: the status bar's at the top, the home
@@ -91,7 +113,7 @@ pub fn room(window: &Window, cx: &App) -> Room {
         f32::from(insets.safe_area.top),
         f32::from(insets.safe_area.bottom),
     );
-    if !cfg!(target_os = "ios") && top == 0.0 && foot == 0.0 {
+    if !ON_A_PHONE && top == 0.0 && foot == 0.0 {
         return Room {
             top: STAND_IN_INSETS.0,
             foot: STAND_IN_INSETS.1,
@@ -365,7 +387,7 @@ impl Workspace {
     /// The keyboard is up over a page's text.
     pub(super) fn phone_writing(&self, window: &Window, cx: &App) -> bool {
         self.keyboard_up()
-            || (!cfg!(target_os = "ios") && self.text_focused(window, cx))
+            || (!ON_A_PHONE && self.text_focused(window, cx))
             || self.phone_selecting(cx)
     }
 

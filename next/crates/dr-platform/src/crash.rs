@@ -193,7 +193,7 @@ fn followups_dir(crashes: &Path) -> PathBuf {
     crashes.join("followups")
 }
 
-#[cfg(not(target_os = "ios"))]
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 fn minidumps_dir(crashes: &Path) -> PathBuf {
     crashes.join("minidumps")
 }
@@ -267,7 +267,7 @@ fn client_options(config: &CrashConfig, consent: Arc<AtomicBool>) -> sentry::Cli
 }
 
 /// Adds the minidump integration: the crash-reporter process.
-#[cfg(not(target_os = "ios"))]
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 fn with_native_crashes(
     options: sentry::ClientOptions,
     config: &CrashConfig,
@@ -296,7 +296,7 @@ fn with_native_crashes(
 }
 
 /// iOS starts no second process, so there is no crash reporter.
-#[cfg(target_os = "ios")]
+#[cfg(any(target_os = "ios", target_os = "android"))]
 fn with_native_crashes(options: sentry::ClientOptions, _: &CrashConfig) -> sentry::ClientOptions {
     options
 }
@@ -511,7 +511,7 @@ impl CrashReporting {
             return;
         }
         self.consent.store(consent, Ordering::SeqCst);
-        #[cfg(not(target_os = "ios"))]
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
         sentry::with_integration(
             |minidump: &sentry::integrations::minidump::MinidumpIntegration, _| {
                 minidump.set_tag(CONSENT_TAG.into(), (!consent).then(|| "off".to_owned()));

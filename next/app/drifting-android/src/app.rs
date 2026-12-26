@@ -1,0 +1,148 @@
+//! The entry point on Android.
+//!
+//! The same start as the iPhone's (`app/drifting-ios/src/app.rs`), step for
+//! step, after what Android wants first: the environment that says where the
+//! app may write, the faces out of the APK, and a way to the system for the
+//! TLS stack.
+
+use std::path::{Path, PathBuf};
+
+use android_activity::AndroidApp;
+use dr_app::{OpeningLibrary, library, open_workspace, probe};
+use dr_platform::DeepLinks;
+use dr_platform::crash::CrashConfig;
+use dr_shell::{Services, SettingsFile, ShellInfo};
+use gpui::{App, AppLifecyclePhase};
+
+use crate::{activity, fonts};
+
+// The phone app has no release build: the release identity owns the 0.1
+// client's keychain items and URL scheme.
+const _: () = assert!(!dr_platform::identity::RELEASE_BUILD);
+
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// Android calls it on a thread of the app's own once the activity is there,
+/// and gives the thread back when the activity is gone.
+#[unsafe(no_mangle)]
+fn android_main(app: AndroidApp) {
+    probe::start();
+    match app.internal_data_path() {
+        Some(files) => {
+            keep_to_the_apps_folder(&files);
+            match fonts::unpack(&app, &files) {
+                // SAFETY: as in `keep_to_the_apps_folder`.
+                Ok(dir) => unsafe { std::env::set_var(dr_ui::fonts::DIR_ENV, dir) },
+                Err(e) => eprintln!("the faces could not be written: {e}"),
+            }
+        }
+        None => eprintln!("Android names no folder for the app"),
+    }
+    gpui_platform_android::init(app.clone());
+    run(app);
+    // The logger, the library's lock and what else is made once per process
+    // are not made to start again, and Android may keep the process and start
+    // the next activity in it. `_exit`: the system's own threads still run.
+    // SAFETY: ends the process at once, whatever its state.
+    unsafe { libc::_exit(0) }
+}
+
+/// Every folder the app asks the system for comes from these (`dirs`,
+/// `std::env::temp_dir`): its own, which no other app sees.
+fn keep_to_the_apps_folder(files: &Path) {
+    let cache: PathBuf = files.parent().unwrap_or(files).join("cache");
+    if let Err(e) = std::fs::create_dir_all(&cache) {
+        eprintln!("{}: {e}", cache.display());
+    }
+    // SAFETY: first thing in the process, before this library starts a
+    // thread; Android's own threads do not read these.
+    unsafe {
+        std::env::set_var("HOME", files);
+        std::env::set_var("XDG_DATA_HOME", files);
+        std::env::set_var("TMPDIR", &cache);
+    }
+}
+
+fn run(android: AndroidApp) {
+    let platform = dr_platform::Identity::current();
+    // Inside the app's folder: `files/<instance>`.
+    let dirs = dr_platform::AppDirs::for_identity(platform).ok();
+    let settings = match &dirs {
+        Some(dirs) => SettingsFile::open(&dirs.own),
+        None => SettingsFile::in_memory(),
+    };
+    let consent = settings.bool(dr_shell::settings::registry::CRASH_REPORTS);
+    let crash_reports = dr_platform::crash::init(CrashConfig::for_build(
+        platform,
+        dirs.as_ref(),
+        VERSION,
+        option_env!("DRIFTING_BUILD_COMMIT"),
+        consent,
+    ));
+    // `android-activity` sends what is printed to logcat.
+    dr_platform::logging::init(&dr_platform::logging::LogConfig::for_build(
+        dirs.as_ref().map(|dirs| dirs.logs.as_path()),
+    ));
+    crash_reports.log_status();
+    activity::init_tls(&android);
+
+    let opening = OpeningLibrary::start(dirs.as_ref(), VERSION);
+    let deep_links = DeepLinks::new(platform.url_scheme);
+
+    let app = gpui_platform::application().with_assets(dr_ui::Assets::new());
+    probe::platform_created();
+    app.run(move |cx: &mut App| {
+        probe::app_ready();
+        if let Err(missing) = dr_ui::init(cx) {
+            // dr-ui never falls back to system fonts. `script/bundle-android`
+            // puts the fonts in the APK.
+            log::error!("{missing}");
+            return;
+        }
+        let info = ShellInfo {
+            app_name: platform.product_name,
+            bundle_id: platform.bundle_id,
+            version: VERSION,
+            url_scheme: platform.url_scheme,
+            forced_appearance: dr_app::forced_appearance(),
+        };
+        let data = dirs.as_ref().map(|dirs| dirs.own.as_path());
+        let (library, library_failure) = opening.finish(data, &crash_reports);
+        let services = Services {
+            deep_links: Some(deep_links),
+            crash_reports: Some(crash_reports),
+            library,
+            library_failure,
+            book: dr_app::book_from_env(),
+        };
+        dr_shell::init(info, services, settings, cx);
+        if let Some(dirs) = dirs.as_ref() {
+            dr_shell::library_failure::set_recovery(
+                cx,
+                library::recovery(dirs.own.clone(), VERSION),
+            );
+        }
+        dr_app::views(platform, dirs.as_ref(), VERSION, cx);
+        activity::answer_back(android.clone(), cx);
+        activity::write_bars_in_the_themes_ink(android, cx);
+        save_when_put_away(cx);
+        probe::shell_ready();
+        open_workspace(cx);
+        cx.activate(true);
+    });
+}
+
+/// Android may end an app it has put away at any moment and tells it nothing:
+/// the quit hooks never run. Every edit is on disk already (each commit is its
+/// own transaction); what waits for a pause is the open tabs and the settings
+/// file, so they are written when the app leaves the screen.
+fn save_when_put_away(cx: &mut App) {
+    cx.on_app_lifecycle(|phase, cx| {
+        log::info!("app lifecycle: {phase:?}");
+        if phase == AppLifecyclePhase::Background {
+            dr_shell::workspace::save_all_layouts(cx);
+            dr_shell::Settings::flush(cx);
+        }
+    })
+    .detach();
+}

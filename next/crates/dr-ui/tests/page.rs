@@ -18,6 +18,8 @@ use gpui::{
 
 const W: f32 = 393.0;
 const H: f32 = 852.0;
+/// How far a finger goes before a pan begins; what it moves lags by that.
+const SLOP: f32 = 8.0;
 /// The status bar's room, the foot row's, the home indicator's.
 const ROOM: (f32, f32, f32) = (47.0, 72.0, 34.0);
 
@@ -176,6 +178,7 @@ fn host<'a>(
         feet: Feet::default(),
         scroll: ScrollHandle::new(),
     });
+    let cx: &mut VisualTestContext = Box::leak(Box::new(cx));
     cx.simulate_resize(size(px(W), px(H)));
     view.update(cx, |host, cx| {
         host.open = open;
@@ -250,11 +253,11 @@ fn a_page_let_go_past_the_line_leaves_and_goes_back_once(cx: &mut TestAppContext
     let (_view, log, cx) = host(cx, &[("one", Kind::Plain)], true);
     assert_eq!(left(cx, "one"), 0.0);
     // Anywhere on it.
-    press(cx, (250.0, 500.0), (90.0, 10.0));
+    press(cx, (250.0, 500.0), (90.0 + SLOP, 10.0));
     assert_eq!(left(cx, "one"), 90.0, "it is under the finger");
     assert!(log.borrow().is_empty(), "not before the finger lifts");
     std::thread::sleep(Duration::from_millis(60));
-    touch_at(cx, TouchPhase::Ended, 340.0, 510.0);
+    touch_at(cx, TouchPhase::Ended, 340.0 + SLOP, 510.0);
     assert!(at(cx, "one").is_none());
     assert_eq!(*log.borrow(), ["one"]);
 }
@@ -303,7 +306,7 @@ fn a_pan_up_scrolls_the_body_and_lifts_nothing(cx: &mut TestAppContext) {
     std::thread::sleep(Duration::from_millis(60));
     touch_at(cx, TouchPhase::Ended, 380.0, 400.0);
     let y = view.read_with(cx, |host, _| f32::from(host.scroll.offset().y));
-    assert_eq!(y, -300.0);
+    assert_eq!(y, SLOP - 300.0);
     assert!(log.borrow().is_empty());
 }
 
@@ -324,7 +327,7 @@ fn a_thing_that_moves_sideways_keeps_its_pan(cx: &mut TestAppContext) {
 fn of_two_pages_only_the_top_one_moves(cx: &mut TestAppContext) {
     let (_view, log, cx) = host(cx, &[("one", Kind::Plain), ("two", Kind::Plain)], true);
     press(cx, (100.0, 500.0), (120.0, 0.0));
-    assert_eq!(left(cx, "two"), 120.0);
+    assert_eq!(left(cx, "two"), 120.0 - SLOP);
     assert_eq!(left(cx, "one"), 0.0, "what is under it stays, and is drawn");
     std::thread::sleep(Duration::from_millis(60));
     touch_at(cx, TouchPhase::Ended, 220.0, 500.0);
@@ -352,7 +355,7 @@ fn a_card_over_a_page_keeps_it_in_its_place(cx: &mut TestAppContext) {
 fn a_finger_the_system_takes_puts_the_page_back(cx: &mut TestAppContext) {
     let (_view, log, cx) = host(cx, &[("one", Kind::Plain)], true);
     press(cx, (100.0, 500.0), (200.0, 0.0));
-    assert_eq!(left(cx, "one"), 200.0);
+    assert_eq!(left(cx, "one"), 200.0 - SLOP);
     touch_at(cx, TouchPhase::Cancelled, 300.0, 500.0);
     assert_eq!(left(cx, "one"), 0.0);
     assert!(log.borrow().is_empty());
@@ -402,7 +405,7 @@ fn a_page_comes_in_and_goes_out_at_the_right(cx: &mut TestAppContext) {
     let (view, log, cx) = host(cx, &[("one", Kind::Plain)], false);
     let after = |cx: &mut VisualTestContext, ms: u64| {
         anim::freeze(Some(anim::now() + Duration::from_millis(ms)));
-        cx.executor().advance_clock(Duration::from_millis(ms));
+        cx.advance_clock(Duration::from_millis(ms));
         pump(cx);
     };
     let x = left(cx, "one");
@@ -453,6 +456,7 @@ fn a_page_comes_in_and_goes_out_at_the_right(cx: &mut TestAppContext) {
         host.open.clear();
         cx.notify();
     });
+    pump(cx);
     after(cx, 500);
     assert_eq!(*log.borrow(), ["one", "two"]);
     anim::freeze(None);
@@ -562,4 +566,34 @@ fn a_head_over_the_body_can_be_put_away(cx: &mut TestAppContext) {
     assert!(log.borrow().is_empty());
     drag(cx, (100.0, 500.0), (120.0, 0.0));
     assert_eq!(*log.borrow(), ["one"], "a finger still lifts it");
+}
+
+/// Android's Back is at no place in the window: what was drawn last goes,
+/// one thing at a time, and a page with nowhere to go back to is not asked.
+#[gpui::test]
+fn the_systems_back_closes_what_lies_on_top(cx: &mut TestAppContext) {
+    let open = [
+        ("root", Kind::Stays),
+        ("one", Kind::Plain),
+        ("two", Kind::Plain),
+    ];
+    let (view, log, cx) = host(cx, &open, true);
+    view.update(cx, |host, cx| {
+        host.card = true;
+        cx.notify();
+    });
+    pump(cx);
+    let back = |cx: &mut VisualTestContext| {
+        let closed = cx.update(touch::back);
+        pump(cx);
+        closed
+    };
+    for (gone, left) in [("close", 3), ("two", 2), ("one", 1)] {
+        assert!(back(cx));
+        assert_eq!(log.borrow_mut().pop(), Some(gone));
+        assert!(log.borrow().is_empty(), "one press, one thing");
+        assert_eq!(view.read_with(cx, |host, _| host.open.len()), left);
+    }
+    assert!(!back(cx));
+    assert!(log.borrow().is_empty());
 }

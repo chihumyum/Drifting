@@ -35,11 +35,15 @@ impl TextKey {
     }
 }
 
+/// Android's keyboards send a line break as text to a field of many lines,
+/// and Delete as the deletion of what is before the caret, as UIKit does.
+const BY_SYSTEM: bool = cfg!(any(target_os = "ios", target_os = "android"));
+
 thread_local! {
-    static AS_TEXT: Cell<bool> = const { Cell::new(cfg!(target_os = "ios")) };
+    static AS_TEXT: Cell<bool> = const { Cell::new(BY_SYSTEM) };
 }
 
-/// Whether the system's keyboard sends its keys as text (iOS).
+/// Whether the system's keyboard sends its keys as text (iOS and Android).
 pub fn arrive_as_text() -> bool {
     AS_TEXT.get()
 }
@@ -87,7 +91,7 @@ mod tests {
     fn on_ios<T>(f: impl FnOnce() -> T) -> T {
         set_arrive_as_text(true);
         let result = f();
-        set_arrive_as_text(cfg!(target_os = "ios"));
+        set_arrive_as_text(BY_SYSTEM);
         result
     }
 
@@ -120,7 +124,7 @@ mod tests {
 
     #[test]
     fn where_keys_arrive_as_keys_every_edit_is_text() {
-        if cfg!(target_os = "ios") {
+        if BY_SYSTEM {
             return;
         }
         assert_eq!(key_behind(None, "\n", &(3..3), 2), None);

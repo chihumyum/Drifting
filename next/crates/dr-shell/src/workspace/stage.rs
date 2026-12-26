@@ -22,7 +22,7 @@ use dr_ui::{
 use gpui::{
     AnyElement, AnyView, App, AppContext as _, Context, DragMoveEvent, ElementId, Entity, EntityId,
     InteractiveElement, IntoElement, MouseButton, ParentElement, Pixels, Point, ScrollDelta,
-    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled, Window, div, point,
+    ScrollHandle, SharedString, Size, StatefulInteractiveElement as _, Styled, Window, div, point,
     prelude::FluentBuilder as _, px, relative,
 };
 
@@ -707,8 +707,15 @@ fn paper(
         .justify_center()
         .on_scroll(move |event, window, cx| {
             cx.stop_propagation();
-            let line = window.line_height();
-            wheel_page(&wheel_ws, wheel_target.as_ref(), event.delta, line, cx);
+            let (line, page) = (window.line_height(), window.viewport_size());
+            wheel_page(
+                &wheel_ws,
+                wheel_target.as_ref(),
+                event.delta,
+                line,
+                page,
+                cx,
+            );
         })
         .child(glass::surface(Ground::flat(ground), column))
         .into_any_element()
@@ -748,6 +755,7 @@ fn wheel_page(
     target: Option<&Target>,
     delta: ScrollDelta,
     line_height: Pixels,
+    page_size: Size<Pixels>,
     cx: &mut App,
 ) {
     let wheel = {
@@ -780,7 +788,7 @@ fn wheel_page(
     };
     match wheel {
         PageWheel::Entry(page) => {
-            let dy = div_scroll(delta.pixel_delta(line_height));
+            let dy = div_scroll(delta.pixel_delta(line_height, page_size));
             if dy != px(0.0) {
                 page.update(cx, |page, cx| page.wheel(dy, cx));
             }
@@ -790,16 +798,16 @@ fn wheel_page(
         // own `list()`, which takes the vertical part alone.
         PageWheel::Prose(editor) => editor.update(cx, |editor, cx| {
             let dy = if editor.is_flow() {
-                div_scroll(delta.pixel_delta(line_height))
+                div_scroll(delta.pixel_delta(line_height, page_size))
             } else {
-                delta.pixel_delta(px(LIST_NOTCH)).y
+                delta.pixel_delta(px(LIST_NOTCH), page_size).y
             };
             if dy != px(0.0) {
                 editor.scroll_by_estimate(-f64::from(f32::from(dy)), cx);
             }
         }),
         PageWheel::Module(view, scroll) => {
-            let dy = div_scroll(delta.pixel_delta(line_height));
+            let dy = div_scroll(delta.pixel_delta(line_height, page_size));
             if dy != px(0.0) {
                 // Kept within the page by its next layout, as GPUI's own
                 // wheel is.
