@@ -288,7 +288,8 @@ impl AgentController {
         config: RunConfig,
         input: Option<String>,
     ) -> BoxFuture<'static, Result<String, String>> {
-        spawn_start(self.prepare_start(
+        self.start_after_the_last(
+            &conversation.clone(),
             StartRequest::Resume {
                 start: ResumeStart {
                     chain,
@@ -297,8 +298,7 @@ impl AgentController {
                 },
                 conversation,
             },
-            None,
-        ))
+        )
     }
 
     /// Revoke before enqueueing Stop. Even the gap between settled slices is

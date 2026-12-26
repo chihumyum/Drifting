@@ -302,20 +302,32 @@ impl AgentController {
         self.start_job_with_images(start, dr_agent::ImageAttachments::default())
     }
 
-    /// The conversation's last turn is over for its reader a moment before
-    /// its worker is let go: a message sent in that moment waits for it.
     pub fn start_job_with_images(
         &self,
         start: Start,
         images: dr_agent::ImageAttachments,
     ) -> BoxFuture<'static, Result<String, String>> {
+        let conversation = start.conversation.clone();
+        self.start_after_the_last(
+            &conversation,
+            long_tasks::StartRequest::Author(start, images),
+        )
+    }
+
+    /// Starts what the author asks for in `conversation`. Its last turn is
+    /// over for its reader a moment before its worker is let go: what is
+    /// asked in that moment waits for it.
+    fn start_after_the_last(
+        &self,
+        conversation: &ConversationId,
+        request: long_tasks::StartRequest,
+    ) -> BoxFuture<'static, Result<String, String>> {
         let ending = {
             let state = self.inner.state.lock().expect("Agent service");
             (state.runs.values())
-                .find(|run| run.conversation == start.conversation && run.control.is_over())
+                .find(|run| &run.conversation == conversation && run.control.is_over())
                 .map(|run| run.completion.clone())
         };
-        let request = long_tasks::StartRequest::Author(start, images);
         let Some(ending) = ending else {
             return long_tasks::spawn_start(self.prepare_start(request, None));
         };

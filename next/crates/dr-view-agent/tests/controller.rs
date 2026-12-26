@@ -188,6 +188,39 @@ fn a_message_sent_as_a_turn_ends_waits_for_it() {
     block_on(controller.close()).unwrap();
 }
 
+/// So does going on with it: here from a run that its model's context stops
+/// each time, before anything is sent.
+#[test]
+fn going_on_as_a_turn_ends_waits_for_it() {
+    let f = Fixture::new();
+    let driver = Arc::new(ScriptedDriver::new(vec![]));
+    let controller = AgentController::new(f.ws.clone(), driver, no_tools()).unwrap();
+    let conversation = ConversationId::new_v7();
+    let mut start = f.start(conversation.clone());
+    start.config.capabilities.as_mut().unwrap().context_window = Some(1_024);
+    let config = start.config.clone();
+    let session = block_on(controller.start_job(start)).unwrap();
+    for gone_on in 1..24 {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let runs = controller.snapshot(&f.book, &conversation).unwrap().runs;
+            if runs.len() == gone_on && runs.iter().all(|run| run.state == State::Checkpointed) {
+                break;
+            }
+            assert!(Instant::now() < deadline, "run {gone_on} does not end");
+        }
+        let chain = controller.task_view(&session).unwrap().unwrap();
+        block_on(controller.resume_job(
+            conversation.clone(),
+            chain.snapshot.chain,
+            config.clone(),
+            None,
+        ))
+        .unwrap_or_else(|error| panic!("after run {gone_on}: {error}"));
+    }
+    block_on(controller.close()).unwrap();
+}
+
 #[test]
 fn accepted_workspace_job_outlives_its_waiter_and_close_waits_for_the_write() {
     let f = Fixture::new();
