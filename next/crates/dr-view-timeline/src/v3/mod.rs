@@ -129,6 +129,9 @@ pub struct Timeline {
     lane_rows: Rc<RefCell<Vec<(String, f32, f32)>>>,
     writer: Option<futures::channel::mpsc::UnboundedSender<write::Job>>,
     pending: std::collections::BTreeMap<String, interaction::Pending>,
+    pending_pins: std::collections::BTreeMap<String, interaction::PendingPin>,
+    /// The views as those pins have them ([`Self::view`]).
+    redrawn: Vec<TimelineView>,
     resize: Option<interaction::Resizing>,
     clip_drag: Option<interaction::ClipSpringDrag>,
     pin_drag_x: Option<f32>,
@@ -211,6 +214,8 @@ impl Timeline {
             lane_rows: Rc::default(),
             writer: None,
             pending: Default::default(),
+            pending_pins: Default::default(),
+            redrawn: Vec::new(),
             resize: None,
             clip_drag: None,
             pin_drag_x: None,
@@ -257,8 +262,18 @@ impl Timeline {
     fn reconcile_pending(&mut self) {
         let Some(book) = self.book.v3() else {
             self.pending.clear();
+            self.pending_pins.clear();
+            self.redrawn.clear();
             return;
         };
+        self.pending_pins.retain(|id, p| {
+            let there = book
+                .timeline_views
+                .iter()
+                .find(|v| v.id == p.view && v.deleted_at.is_none())
+                .and_then(|v| v.pins.iter().find(|pin| &pin.id == id));
+            there.is_some_and(|pin| *pin != p.pin) && !(p.settled && book.revision != p.base)
+        });
         self.pending.retain(|entry, p| {
             if !book.entry(entry).is_some_and(|e| e.deleted_at.is_none()) {
                 return false;
@@ -291,6 +306,7 @@ impl Timeline {
                 && still_detached;
             !arrived && !(p.settled && book.revision != p.base)
         });
+        self.redraw_views();
     }
     /// Drawn for a phone, or not: each starts from its own scales.
     fn follow_phone(&mut self, cx: &App) {
@@ -360,12 +376,20 @@ impl Timeline {
         }
         cx.notify();
     }
+    /// The view in front, its pins where the author's hand put them.
     pub fn view(&self) -> Option<&TimelineView> {
         let views = &self.book.v3()?.timeline_views;
-        self.selected
+        let view = self
+            .selected
             .as_ref()
             .and_then(|id| views.iter().find(|v| &v.id == id && v.deleted_at.is_none()))
-            .or_else(|| views.iter().find(|v| v.deleted_at.is_none()))
+            .or_else(|| views.iter().find(|v| v.deleted_at.is_none()))?;
+        Some(
+            self.redrawn
+                .iter()
+                .find(|v| v.id == view.id)
+                .unwrap_or(view),
+        )
     }
     /// Live entries living in the active view's bound level that are currently
     /// hidden from this view.

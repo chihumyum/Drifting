@@ -1,4 +1,4 @@
-use super::*;
+use super::{interaction::Receipt, *};
 use dr_model::pos::PosKey;
 use dr_workspace::{
     Actor, RecordKey, RecordObservation, WritePreconditions, WsError,
@@ -219,7 +219,7 @@ impl Timeline {
     pub(super) fn write_tag(
         &mut self,
         cx: &mut Context<Self>,
-        receipt: Option<(String, dr_workspace::commands::v3::types::TimelinePlacement)>,
+        receipt: Option<Receipt>,
         f: impl FnOnce(Library, String) -> Result<(), WsError> + Send + 'static,
     ) {
         let draft = self.submitting.take();
@@ -255,23 +255,9 @@ impl Timeline {
                         timeline.latest_edit = None;
                     }
                 }
-                if let Some((view, place)) = &receipt
-                    && let Some(p) = timeline.pending.get_mut(&place.entry)
-                    && &p.view == view
-                    && p.place == *place
-                {
-                    p.settled = true;
-                }
+                timeline.settle(receipt.as_ref(), result.is_err());
                 if let Err(error) = result {
                     log::warn!("v3 timeline write failed: {error}");
-                    if let Some((view, place)) = receipt
-                        && timeline
-                            .pending
-                            .get(&place.entry)
-                            .is_some_and(|p| p.view == view && p.place == place)
-                    {
-                        timeline.pending.remove(&place.entry);
-                    }
                     let text = t(cx, keys::common::SAVE_FAILED);
                     timeline
                         .ws
@@ -284,6 +270,35 @@ impl Timeline {
             .ok();
         })
         .detach();
+    }
+    /// What was drawn ahead of a write is in the book, or `failed` and is
+    /// drawn no more. A later change of the same thing is left alone.
+    fn settle(&mut self, receipt: Option<&Receipt>, failed: bool) {
+        match receipt {
+            Some(Receipt::Place(view, place)) => {
+                if let Some(p) = self.pending.get_mut(&place.entry)
+                    && p.view == *view
+                    && p.place == *place
+                {
+                    p.settled = true;
+                    if failed {
+                        self.pending.remove(&place.entry);
+                    }
+                }
+            }
+            Some(Receipt::Pin(view, pin)) => {
+                if let Some(p) = self.pending_pins.get_mut(&pin.id)
+                    && p.view == *view
+                    && p.pin == *pin
+                {
+                    p.settled = true;
+                    if failed {
+                        self.pending_pins.remove(&pin.id);
+                    }
+                }
+            }
+            None => {}
+        }
     }
     pub fn create_view(&mut self, id: String, name: String, cx: &mut Context<Self>) {
         let level = self.view().and_then(|v| v.level.clone());
