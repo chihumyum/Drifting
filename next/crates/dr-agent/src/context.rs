@@ -367,8 +367,13 @@ pub fn image_tokens(config: &RunConfig, conversation: &[ConversationEntry]) -> u
         .sum()
 }
 
+/// Why a run stopped when what the model must be sent does not fit its
+/// context ([`Prepared::TooLarge`]), as [`crate::Event::Checkpoint`] keeps
+/// it: nothing was sent, and going on with the same model stops here again.
+pub const CONTEXT_CAPACITY: &str = "context_capacity";
+
 /// The model's context, or 32 768 when it told none.
-pub(crate) fn context_window(config: &RunConfig) -> u64 {
+pub fn context_window(config: &RunConfig) -> u64 {
     config
         .capabilities
         .as_ref()

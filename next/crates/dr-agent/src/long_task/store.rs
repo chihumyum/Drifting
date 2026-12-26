@@ -521,7 +521,7 @@ impl Store {
             |row| matches!(&row.event,Event::Checkpoint{reason} if reason!="model_round_limit"),
         ) {
             Decision::Pause {
-                reason: "context_capacity".into(),
+                reason: crate::context::CONTEXT_CAPACITY.into(),
             }
         } else {
             match &snapshot.plan {
