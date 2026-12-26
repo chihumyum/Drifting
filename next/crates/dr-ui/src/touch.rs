@@ -33,12 +33,13 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::{
-    AnyElement, App, Bounds, BoxShadow, DispatchPhase, Element, ElementId, Empty, Global,
-    GlobalElementId, HitboxBehavior, InspectorElementId, InteractiveElement, IntoElement, LayoutId,
-    LongPressEvent, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    ParentElement, Pixels, PlatformInput, Point, RenderOnce, ScrollDelta, ScrollEvent,
-    ScrollSource, SharedString, StatefulInteractiveElement as _, Styled, TouchDragEvent,
-    TouchEvent, TouchId, TouchPhase, Window, canvas, div, point, prelude::FluentBuilder as _, px,
+    AnyElement, App, BackGestureEvent, BackGesturePhase, Bounds, BoxShadow, DispatchPhase, Element,
+    ElementId, Empty, Global, GlobalElementId, HitboxBehavior, InspectorElementId,
+    InteractiveElement, IntoElement, LayoutId, LongPressEvent, Modifiers, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, PlatformInput, Point,
+    RenderOnce, ScrollDelta, ScrollEvent, ScrollSource, SharedString,
+    StatefulInteractiveElement as _, Styled, TouchDragEvent, TouchEvent, TouchId, TouchPhase,
+    Window, canvas, div, point, prelude::FluentBuilder as _, px,
 };
 use moving::{Lift, Moving, leave, taken_along};
 pub use pinch::{Fingers, Pinch, pinches};
@@ -174,6 +175,13 @@ pub fn foot(cx: &App) -> f32 {
 /// foot row as well (a dialog).
 pub fn edge(cx: &App) -> f32 {
     cx.try_global::<Room>().map_or(0.0, |r| r.edge)
+}
+
+/// Whether the on-screen keyboard is up: nothing else the system has at the
+/// window's foot is as high.
+pub fn keyboard_up(cx: &App) -> bool {
+    const LEAST: f32 = 120.0;
+    edge(cx) >= LEAST
 }
 
 /// The workspace, from its ground to its foot row: what keeps clear of the
@@ -914,6 +922,38 @@ fn long_press(phase: TouchPhase, from: Point<Pixels>, at: Point<Pixels>) -> Plat
 /// How a card closes.
 pub type Close = Rc<dyn Fn(&mut Window, &mut App)>;
 
+/// The system's Back (Android's key, or its swipe from an edge), which is at
+/// no place in the window: the card or page drawn last over the others
+/// closes. False when there is none.
+pub fn back(window: &mut Window, cx: &mut App) -> bool {
+    let middle = window.viewport_size() / 2.0;
+    let asked = window.dispatch_event(
+        PlatformInput::BackGesture(BackGestureEvent {
+            phase: BackGesturePhase::Committed,
+            start_position: point(middle.width, middle.height),
+            progress: 1.0,
+        }),
+        cx,
+    );
+    !asked.propagate
+}
+
+/// Laid in what [`back`] closes.
+fn closes_on_back(close: impl Fn(&mut Window, &mut App) + 'static) -> impl IntoElement {
+    canvas(
+        |_, _, _| {},
+        move |_, (), window, _| {
+            window.on_mouse_event(move |e: &BackGestureEvent, phase, window, cx| {
+                if phase == DispatchPhase::Bubble && e.phase == BackGesturePhase::Committed {
+                    cx.stop_propagation();
+                    close(window, cx);
+                }
+            });
+        },
+    )
+    .absolute()
+}
+
 /// One card across the window's foot, above the foot row (or, over a
 /// [`Page`], at the window's own foot), over a clear veil: a press off the
 /// card runs `close`. A card taller than the window scrolls. The second of
@@ -1004,6 +1044,7 @@ fn sheet_at(
     cx: &App,
 ) -> AnyElement {
     let Sheet { id, content, close } = sheet;
+    let on_back = close.clone();
     let theme = Theme::of(window, cx);
     let p = theme.palette;
     let viewport = window.viewport_size();
@@ -1056,7 +1097,8 @@ fn sheet_at(
                     .child(fixed()),
             )
             .child(surface)
-            .child(begun_elsewhere(ours)),
+            .child(begun_elsewhere(ours))
+            .child(closes_on_back(move |window, cx| on_back(window, cx))),
     )
     .into_any_element()
 }
@@ -1277,6 +1319,12 @@ impl Page {
             .occlude()
             .child(Come(|lies| lies.page.set(true)))
             .child(page)
+            .when(!stays, |el| {
+                let (state, back) = (state.downgrade(), back.clone());
+                el.child(closes_on_back(move |window, cx| {
+                    leave(&state, &back, window, cx)
+                }))
+            })
             .child(taken_along(lift, state.downgrade(), back))
             .into_any_element()
     }

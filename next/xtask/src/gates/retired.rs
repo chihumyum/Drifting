@@ -57,10 +57,12 @@ pub fn patterns() -> Vec<(&'static str, Regex)> {
         ("retired Claude SDK session", p(&["sdk_", "session_id"])),
         (
             "retired dictation",
+            // The recording crate's name in its own case: `CPAL` in capitals
+            // is a font's table of colours.
             p(&[
                 "qwen3?-",
-                "asr|\\bcp",
-                "al\\b|NSMicrophone",
+                "asr|\\b(?-i:cp",
+                "al)\\b|NSMicrophone",
                 "UsageDescription|byok\\.dash",
                 "scope",
             ]),
@@ -155,6 +157,7 @@ mod tests {
             "goal",
             "r2d2",
             "pilot",
+            "b\"CPAL\"",
         ] {
             assert!(!hit(ok), "{ok}");
         }

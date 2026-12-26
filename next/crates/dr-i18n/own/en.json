@@ -169,6 +169,9 @@
     "save": "Save snapshot",
     "title": "History snapshots"
   },
+  "fileSheet": {
+    "save": "Save to file"
+  },
   "findPanel": {
     "replace": "Replace",
     "replaceAll": "Replace all",

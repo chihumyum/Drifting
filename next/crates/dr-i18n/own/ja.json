@@ -169,6 +169,9 @@
     "save": "スナップショットを保存",
     "title": "履歴スナップショット"
   },
+  "fileSheet": {
+    "save": "ファイルに保存"
+  },
   "findPanel": {
     "replace": "置換",
     "replaceAll": "すべて置換",

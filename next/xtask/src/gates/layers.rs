@@ -64,6 +64,7 @@ pub const LAYERS: &[(&str, Layer)] = &[
     ("dr-samples", Layer::Services),
     ("gpui-prose", Layer::Interface),
     ("gpui-ime", Layer::Interface),
+    ("gpui-android", Layer::Interface),
     ("dr-editor", Layer::Interface),
     ("dr-ui", Layer::Interface),
     ("dr-shell", Layer::Interface),
@@ -79,6 +80,7 @@ pub const LAYERS: &[(&str, Layer)] = &[
     ("dr-view-elements", Layer::Interface),
     ("dr-view-templates", Layer::Interface),
     ("drifting", Layer::App),
+    ("drifting-android", Layer::App),
     ("drifting-ios", Layer::App),
     // What the two apps put together the same way.
     ("dr-app", Layer::App),

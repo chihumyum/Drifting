@@ -248,3 +248,21 @@ fn a_secret_is_not_offered_for_copying(cx: &mut TestAppContext) {
     take(cx, &menu, Edit::SelectAll);
     assert_eq!(shown.offers(), Some(vec![Edit::Paste]));
 }
+
+#[gpui::test]
+fn writing_puts_the_menu_away(cx: &mut TestAppContext) {
+    let (view, shown, cx) = form(cx);
+    for name in ["line", "words"] {
+        let row = at(cx, name);
+        let end = point(row.right() - px(20.0), row.center().y);
+        tap(cx, end);
+        tap(cx, end);
+        assert!(shown.menu.borrow().is_some(), "{name}: the menu");
+        cx.simulate_input("雨");
+        assert!(shown.offers().is_none(), "{name}: written past");
+    }
+    let (line, words) = view.read_with(cx, |form, cx| {
+        (form.line.read(cx).text(), form.words.read(cx).text())
+    });
+    assert_eq!((line.as_str(), words.as_str()), ("雨", "月色真好雨"));
+}

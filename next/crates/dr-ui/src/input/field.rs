@@ -410,6 +410,8 @@ impl TextField {
     }
 
     fn report(&mut self, change: Change, window: &mut Window, cx: &mut Context<Self>) {
+        // The menu over the text was for what stood there.
+        crate::text_menu::hide(cx);
         self.caret_on = true;
         window.notify_text_input_changed(&self.focus);
         if change == Change::Committed {

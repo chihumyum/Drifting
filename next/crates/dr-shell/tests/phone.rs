@@ -577,6 +577,48 @@ fn the_page_card_opens_at_the_foot(cx: &mut TestAppContext) {
     assert!(seen(cx, "phone-page-card-card").is_none());
 }
 
+/// The system's Back, as Android asks for it: whether the app stays.
+fn back(view: &Entity<Shell>, cx: &mut VisualTestContext) -> bool {
+    let ws = view.clone();
+    let stays = cx.update(|window, cx| dr_shell::workspace::phone::back(&ws, window, cx));
+    pump(cx);
+    stays
+}
+
+/// A card first, then what is over the paper, a filled panel by way of its
+/// half; with the paper alone there is nothing left to close.
+#[gpui::test]
+fn the_systems_back_goes_one_step_out(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    assert_eq!(stand(&view, cx), Stand::Paper);
+    assert!(!back(&view, cx), "nothing to close");
+
+    view.update_in(cx, |ws, window, cx| {
+        ws.stand_at(Stand::SideFull(Side::Left), window, cx)
+    });
+    pump(cx);
+    assert!(back(&view, cx));
+    assert_eq!(stand(&view, cx), Stand::Side(Side::Left));
+    assert!(back(&view, cx));
+    assert_eq!(stand(&view, cx), Stand::Paper);
+
+    view.update_in(cx, |ws, window, cx| ws.stand_at(Stand::Foot, window, cx));
+    pump(cx);
+    assert!(back(&view, cx));
+    assert_eq!(stand(&view, cx), Stand::Paper);
+
+    let first = chapters(&view, cx)[0].clone();
+    show(&view, cx, &first);
+    let more = bounds(cx, "phone-more").center();
+    tap(cx, more);
+    assert!(seen(cx, "phone-page-card-card").is_some(), "the card is up");
+    assert!(back(&view, cx));
+    assert!(seen(cx, "phone-page-card-card").is_none(), "and gone");
+    assert_eq!(stand(&view, cx), Stand::Paper);
+    assert!(!back(&view, cx));
+}
+
 /// Until the author's commands from outside the window have reached it.
 fn until(
     view: &Entity<Shell>,

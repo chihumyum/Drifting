@@ -13,6 +13,9 @@
 //!   (HEIC) or "AV1 Video Extension" (AVIF) are installed. Without them every
 //!   call fails with [`CodecError::Unavailable`]. As in 0.1, the orientation
 //!   is not applied there.
+//! - Android: `ImageDecoder`, through the app's Java side
+//!   (`crate::android`): HEIC and HEIF from Android 9, AVIF from 12, upright
+//!   and downsampled while decoding.
 //! - Elsewhere: always [`CodecError::Unavailable`].
 //!
 //! Callers keep the original bytes as they are; what comes out is for
@@ -235,12 +238,23 @@ fn platform_decode(bytes: &[u8], format: SystemFormat, max: u32) -> Result<Decod
     wic::decode(bytes, format, max)
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "ios", windows)))]
+#[cfg(target_os = "android")]
+fn platform_dimensions(bytes: &[u8], format: SystemFormat) -> Result<(u32, u32), CodecError> {
+    crate::android::picture_size(bytes, format)
+}
+
+#[cfg(target_os = "android")]
+fn platform_decode(bytes: &[u8], format: SystemFormat, max: u32) -> Result<Decoded, CodecError> {
+    crate::android::picture_size(bytes, format)?;
+    crate::android::picture(bytes, format, max)
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "android", windows)))]
 fn platform_dimensions(_bytes: &[u8], format: SystemFormat) -> Result<(u32, u32), CodecError> {
     Err(CodecError::Unavailable(format))
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "ios", windows)))]
+#[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "android", windows)))]
 fn platform_decode(_bytes: &[u8], format: SystemFormat, _max: u32) -> Result<Decoded, CodecError> {
     Err(CodecError::Unavailable(format))
 }

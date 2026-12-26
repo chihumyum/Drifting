@@ -53,7 +53,7 @@ pub struct Ask {
     pub reads: &'static [&'static str],
 }
 
-/// The system's sheets, where GPUI has no panels (iOS): the app's own
+/// The system's sheets, where GPUI has no panels (iOS, Android): the app's own
 /// ([`set_sheets`]).
 pub trait Sheets {
     /// Lets the author choose, and copies what was chosen into `into` (an
@@ -65,6 +65,12 @@ pub trait Sheets {
     /// Hands `file` to the author to put somewhere; answers whether it was
     /// taken. The file stays as it is until then.
     fn share(&self, file: PathBuf, cx: &mut App) -> oneshot::Receiver<bool>;
+
+    /// Hands `file` to the author to read in another app. Where the system
+    /// has one sheet for both (iOS), that is [`Self::share`].
+    fn open(&self, file: PathBuf, cx: &mut App) -> oneshot::Receiver<bool> {
+        self.share(file, cx)
+    }
 }
 
 #[derive(Clone)]
@@ -212,13 +218,19 @@ impl Destination {
         let Some((folder, installed)) = self.out.zip(installed(cx)) else {
             return Task::ready(true);
         };
-        hand_over(&installed, folder, self.path, cx)
+        let taken = installed.sheets.share(self.path, cx);
+        hand_over(&installed, folder, taken, cx)
     }
 }
 
-/// Shows `file`, in `folder`, to the author; the folder goes afterwards.
-fn hand_over(installed: &Installed, folder: Passing, file: PathBuf, cx: &mut App) -> Task<bool> {
-    let taken = installed.sheets.share(file, cx);
+/// Waits until the author has `taken` a file that is in `folder`, or not; the
+/// folder goes afterwards.
+fn hand_over(
+    installed: &Installed,
+    folder: Passing,
+    taken: oneshot::Receiver<bool>,
+    cx: &mut App,
+) -> Task<bool> {
     let up = installed.up.clone();
     let (tx, rx) = oneshot::channel();
     // On its own: a view that goes away does not take the file from under
@@ -325,7 +337,10 @@ pub fn open(file: &Path, name: &str, cx: &mut App) {
     });
     cx.spawn(async move |cx| match copied.await {
         Ok((folder, copy)) => {
-            cx.update(|cx| hand_over(&installed, folder, copy, cx).detach());
+            cx.update(|cx| {
+                let taken = installed.sheets.open(copy, cx);
+                hand_over(&installed, folder, taken, cx).detach();
+            });
         }
         Err(e) => log::warn!("a file could not be handed over: {e}"),
     })

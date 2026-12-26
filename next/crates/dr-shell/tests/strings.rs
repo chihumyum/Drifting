@@ -76,6 +76,13 @@ fn every_copied_key_is_used() {
             sources(&path.join("src"), &mut source);
         }
     }
+    // And the phones' apps, for what their systems leave to the app to word.
+    for entry in std::fs::read_dir(here.join("../../app")).unwrap() {
+        let path = entry.unwrap().path().join("src");
+        if path.is_dir() {
+            sources(&path, &mut source);
+        }
+    }
     let aliases = aliases(&source);
     let names = dr_i18n::Key::all()
         .map(|k| k.name())

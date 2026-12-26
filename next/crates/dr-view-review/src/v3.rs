@@ -1165,8 +1165,9 @@ fn stored(ws: &Workspace, book: &str, comment: &str) -> Result<Option<CommentV3>
         })?
 }
 
-/// A comment's words in the prose as it is now, with what its paragraph says
-/// before and after them (the phone's one-comment pages).
+/// A comment's words in the prose as it is now, with what is written before
+/// and after them (the phone's one-comment pages): their paragraph and the
+/// ones around it, as far as a page could show.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Passage {
     pub before: String,
@@ -1215,20 +1216,18 @@ pub fn passage(ws: &Workspace, book: &str, comment: &str) -> Result<Option<Passa
     }))
 }
 
-/// `range` of `text`, with the rest of the paragraphs it begins and ends in.
+/// More characters than a page has room for, before a comment's words and
+/// after them.
+const AROUND: usize = 1500;
+
+/// `range` of `text`, with [`AROUND`] of the text before and after it.
 fn around(text: &[char], range: std::ops::Range<usize>) -> Option<Passage> {
     let quoted = text.get(range.clone())?;
     if quoted.iter().all(|c| c.is_whitespace()) {
         return None;
     }
-    let from = text[..range.start]
-        .iter()
-        .rposition(|&c| c == '\n')
-        .map_or(0, |i| i + 1);
-    let to = text[range.end..]
-        .iter()
-        .position(|&c| c == '\n')
-        .map_or(text.len(), |i| range.end + i);
+    let from = range.start.saturating_sub(AROUND);
+    let to = (range.end + AROUND).min(text.len());
     Some(Passage {
         before: text[from..range.start].iter().collect(),
         quote: quoted.iter().collect(),

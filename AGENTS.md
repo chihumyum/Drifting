@@ -37,10 +37,11 @@ Guidance for coding agents working in this standalone Drifting client repository
   Apple platform adapters and Tauri iOS are not the removed front-end. See
   `docs/hosted-sync/README.md`.
 - `packages/prose-metrics` and its Rust port `next/crates/prose-metrics` are
-  independently licensed under Apache-2.0; `next/crates/gpui-prose`,
-  `next/crates/gpui-ime` and `next/crates/prose-linebreak` under MIT OR
-  Apache-2.0. The remaining project-owned client source is
-  AGPL-3.0-or-later.
+  independently licensed under Apache-2.0, as is `next/crates/gpui-android`
+  (GPUI's Android backend, from an upstream pull request; see its README);
+  `next/crates/gpui-prose`, `next/crates/gpui-ime` and
+  `next/crates/prose-linebreak` under MIT OR Apache-2.0. The remaining
+  project-owned client source is AGPL-3.0-or-later.
 - Keep service integration behind versioned network contracts. Do not import or
   mirror private service source.
 
@@ -57,6 +58,9 @@ Guidance for coding agents working in this standalone Drifting client repository
   tag `v<release>-drifting.<n>` of a fork of that repository instead: the
   release tag with `next/patches/gpui` patches applied; the patch files stay
   the source of truth. Never mix GPUI sources: `Cargo.lock` holds one `gpui`.
+  GPUI has no Android backend: `next/crates/gpui-android` is our copy of an
+  unmerged upstream one, fitted to that release. It is no patch, and GPUI
+  stays as published.
   Loro is pinned exactly; other dependencies go in
   `[workspace.dependencies]`, pinned at least to a minor version. One
   workspace member per line, sorted. See `next/README.md`.

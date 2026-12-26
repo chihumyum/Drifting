@@ -563,3 +563,33 @@ fn a_head_over_the_body_can_be_put_away(cx: &mut TestAppContext) {
     drag(cx, (100.0, 500.0), (120.0, 0.0));
     assert_eq!(*log.borrow(), ["one"], "a finger still lifts it");
 }
+
+/// Android's Back is at no place in the window: what was drawn last goes,
+/// one thing at a time, and a page with nowhere to go back to is not asked.
+#[gpui::test]
+fn the_systems_back_closes_what_lies_on_top(cx: &mut TestAppContext) {
+    let open = [
+        ("root", Kind::Stays),
+        ("one", Kind::Plain),
+        ("two", Kind::Plain),
+    ];
+    let (view, log, cx) = host(cx, &open, true);
+    view.update(cx, |host, cx| {
+        host.card = true;
+        cx.notify();
+    });
+    pump(cx);
+    let back = |cx: &mut VisualTestContext| {
+        let closed = cx.update(touch::back);
+        pump(cx);
+        closed
+    };
+    for (gone, left) in [("close", 3), ("two", 2), ("one", 1)] {
+        assert!(back(cx));
+        assert_eq!(log.borrow_mut().pop(), Some(gone));
+        assert!(log.borrow().is_empty(), "one press, one thing");
+        assert_eq!(view.read_with(cx, |host, _| host.open.len()), left);
+    }
+    assert!(!back(cx));
+    assert!(log.borrow().is_empty());
+}

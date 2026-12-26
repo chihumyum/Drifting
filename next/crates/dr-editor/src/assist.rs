@@ -848,6 +848,9 @@ impl Assist {
         self.tell_composing(self.composing, false, cx);
         self.tell_composing(now, true, cx);
         self.composing = now;
+        if now.is_some() {
+            dr_ui::text_menu::hide(cx);
+        }
     }
 
     fn tell_composing(&self, chapter: Option<usize>, on: bool, cx: &App) {
@@ -1080,6 +1083,8 @@ impl Assist {
         match event {
             EditorEvent::Edited { chapter } => {
                 let chapter = *chapter;
+                // The system's menu was for what stood there.
+                dr_ui::text_menu::hide(cx);
                 self.close_card();
                 let now = self.editor.read(cx).book().chapters[chapter]
                     .doc

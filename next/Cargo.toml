@@ -6,6 +6,7 @@ resolver = "3"
 # One member per line, kept sorted, so parallel branches merge cleanly.
 members = [
     "app/drifting",
+    "app/drifting-android",
     "app/drifting-ios",
     "crates/dr-account",
     "crates/dr-agent",
@@ -60,6 +61,7 @@ members = [
     "crates/dr-view-transfer",
     "crates/dr-view-update",
     "crates/dr-workspace",
+    "crates/gpui-android",
     "crates/gpui-ime",
     "crates/gpui-prose",
     "crates/prose-linebreak",
@@ -112,6 +114,13 @@ gpui = "=0.3.0"
 gpui_platform = { version = "=0.3.0", features = ["font-kit"] }
 # The status bar's ink, the one thing of iOS's that gpui_platform does not pass on.
 gpui_platform_ios = "=0.3.0"
+# GPUI's Android backend, our copy of it (crates/gpui-android/README.md), and
+# what it alone draws and reads with: upstream's versions.
+gpui-android = { path = "crates/gpui-android" }
+gpui_renderer_wgpu = "=0.3.0"
+ndk = { version = "0.9", features = ["nativewindow"] }
+ndk-sys = "0.6"
+parking_lot = "0.12"
 
 # Loro is pinned exactly; its Rust API still has breaking changes.
 loro = "=1.18.0"
@@ -185,6 +194,13 @@ objc2-app-kit = { version = "0.3", default-features = false, features = ["std", 
 # is asked for by (declarations over the system framework, no code).
 block2 = "0.6"
 objc2-ui-kit = { version = "0.3", default-features = false, features = ["std"] }
+# Android's activity and its Java side (`app/drifting-android`): the versions
+# GPUI's Android backend builds.
+android-activity = { version = "0.6.2", features = ["native-activity"] }
+jni = "0.22.4"
+# What reqwest asks about a server's certificate; Android's must be told where
+# the system is.
+rustls-platform-verifier = "0.7.1"
 # The display link that asks for a phone's frames (`app/drifting-ios`).
 objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "CADisplayLink", "CAFrameRateRange", "objc2-core-foundation"] }
 # The system's window for signing in on a web page (dr-platform's

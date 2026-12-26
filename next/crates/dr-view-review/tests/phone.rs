@@ -374,3 +374,153 @@ fn a_comment_resolved_from_its_page_gives_way_to_the_next(cx: &mut TestAppContex
     assert_eq!(page(&view, cx), None);
     f.ws.close();
 }
+
+/// What is written in the comment open on its page.
+fn written(view: &Entity<ReviewView>, cx: &mut VisualTestContext) -> Option<String> {
+    let editor = view.read_with(cx, |v, _| v.sheet_editor())?;
+    Some(editor.read_with(cx, |e, cx| e.text(cx)))
+}
+
+#[gpui::test]
+fn a_tap_on_a_pages_comment_writes_in_it_and_the_page_stays(cx: &mut TestAppContext) {
+    let f = fixture();
+    let (view, opened, cx) = open(cx, &f);
+    fill(cx, true);
+    let id = page(&view, cx).unwrap();
+    let was = cx.debug_bounds("review-page-passage").expect("its passage");
+    let words = body(cx, &id).unwrap();
+    tap(cx, words.center());
+    pump(cx);
+    assert_eq!(
+        view.read_with(cx, |v, _| v.editing_id().map(str::to_owned)),
+        Some(id.clone())
+    );
+    assert!(opened.borrow().is_empty(), "it goes nowhere");
+    let editor = cx.debug_bounds("review-sheet-editor").expect("the field");
+    assert!(words.contains(&editor.center()), "where the words were");
+    assert_eq!(cx.debug_bounds("review-page-passage"), Some(was));
+
+    // The keyboard takes the page's foot: the comment is over it, the
+    // passage still over the comment, and the page's buttons wait.
+    cx.update(|_, cx| dr_ui::touch::set_room(47.0, 336.0, 336.0, cx));
+    pump(cx);
+    pump(cx);
+    let editor = cx.debug_bounds("review-sheet-editor").unwrap();
+    assert!(editor.bottom() <= px(FULL.1 - 336.0));
+    let passage = cx.debug_bounds("review-page-passage").unwrap();
+    assert!(passage.size.height >= px(70.0) && passage.bottom() <= editor.top());
+    assert!(cx.debug_bounds("review-page-resolve").is_none());
+
+    // A push does not take the page from under what is written.
+    swipe(cx, (200.0, 330.0), (0.0, -300.0));
+    assert_eq!(page(&view, cx), Some(id.clone()));
+    assert!(view.read_with(cx, |v, _| v.editing_id().is_some()));
+    cx.simulate_input("!");
+    let now = written(&view, cx).unwrap();
+    assert!(now.contains('!') && now.len() > 1);
+
+    // A finger held on it has its words, not the comment's actions.
+    let selected = |cx: &mut VisualTestContext| {
+        let editor = view.read_with(cx, |v, _| v.sheet_editor()).unwrap();
+        let prose = editor.read_with(cx, |e, _| e.prose_editor().clone());
+        prose.read_with(cx, |e, _| !e.selection().is_empty())
+    };
+    assert!(!selected(cx));
+    let editor = cx.debug_bounds("review-sheet-editor").unwrap();
+    hold(cx, editor.origin + point(px(12.0), px(12.0)));
+    pump(cx);
+    assert!(selected(cx), "the words under it");
+
+    // Off it, it is written: the page as it was, with the new words.
+    tap(cx, point(px(200.0), px(20.0)));
+    cx.update(|_, cx| dr_ui::touch::set_room(0.0, 0.0, 0.0, cx));
+    pump(cx);
+    pump(cx);
+    assert!(view.read_with(cx, |v, _| v.editing_id().is_none()));
+    assert_eq!(page(&view, cx), Some(id.clone()));
+    let shown = cx.debug_bounds("review-page").unwrap();
+    assert_eq!(shown.size, size(px(FULL.0), px(FULL.1)));
+    assert!(cx.debug_bounds("review-page-resolve").is_some());
+    assert!(cx.debug_bounds("review-page-passage").is_some());
+    assert!(!view.read_with(cx, |v, _| v.is_card_expanded(&id)));
+    until(cx, |_| {
+        let all = call(&f.ws, "comment.list", json!({"book":f.book}));
+        all.as_array().unwrap().iter().any(|c| {
+            c["id"] == json!(id) && c["body"]["text"].as_str().is_some_and(|t| t.contains('!'))
+        })
+    });
+    f.ws.close();
+}
+
+#[gpui::test]
+fn a_comment_edited_from_its_actions_stays_a_page_too(cx: &mut TestAppContext) {
+    let f = fixture();
+    let (view, _, cx) = open(cx, &f);
+    fill(cx, true);
+    let id = page(&view, cx).unwrap();
+    cx.update(|window, cx| view.update(cx, |v, cx| v.edit(&id, window, cx)));
+    pump(cx);
+    assert!(cx.debug_bounds("review-sheet-editor").is_some());
+    assert!(cx.debug_bounds("review-page-passage").is_some());
+    assert!(!view.read_with(cx, |v, _| v.is_card_expanded(&id)));
+    // Back beside the paper, nothing is left open.
+    fill(cx, false);
+    assert!(view.read_with(cx, |v, _| v.editing_id().is_none()));
+    assert!(cx.debug_bounds("review-sheet-editor").is_none());
+    f.ws.close();
+}
+
+#[gpui::test]
+fn a_page_shows_the_paragraphs_around_the_comments_own(cx: &mut TestAppContext) {
+    let f = fixture();
+    let (view, _, cx) = open(cx, &f);
+    fill(cx, true);
+    until(cx, |cx| cx.debug_bounds("review-passage-1").is_some());
+    let room = cx.debug_bounds("review-page-passage").unwrap();
+    let own = cx.debug_bounds("review-passage-0").expect("its own");
+    let next = cx.debug_bounds("review-passage-1").unwrap();
+    // These comments are on the text's first words: it starts there.
+    assert!(cx.debug_bounds("review-passage--1").is_none());
+    assert!(own.top() >= room.top() - px(1.0));
+    assert!(next.top() >= own.bottom());
+    assert_eq!(own.left(), next.left());
+    assert!(page(&view, cx).is_some());
+    f.ws.close();
+}
+
+#[gpui::test]
+fn the_line_written_in_stays_in_sight_in_a_long_comment(cx: &mut TestAppContext) {
+    let f = fixture();
+    let lines: Vec<String> = (0..40).map(|i| format!("line {i}")).collect();
+    for id in &f.own {
+        let input = json!({"book":f.book,"id":id,"body":lines.join("\n")});
+        call(&f.ws, "comment.update", input);
+    }
+    let (view, _, cx) = open(cx, &f);
+    fill(cx, true);
+    let id = page(&view, cx).unwrap();
+    let box_ = bounds(cx, format!("{ID}-comment-{id}")).unwrap();
+    assert!(box_.size.height <= px(FULL.1 * 0.4 + 1.0), "it scrolls");
+    // Edited from its actions the caret is at its end.
+    cx.update(|window, cx| view.update(cx, |v, cx| v.edit(&id, window, cx)));
+    let seen = |cx: &mut VisualTestContext, what: &str| {
+        for _ in 0..4 {
+            pump(cx);
+        }
+        let editor = view.read_with(cx, |v, _| v.sheet_editor()).unwrap();
+        let line = editor.read_with(cx, |e, cx| e.prose_editor().read(cx).caret_bounds());
+        let line = line.unwrap_or_else(|| panic!("{what}: the caret is drawn"));
+        let room = bounds(cx, format!("{ID}-comment-{id}")).unwrap();
+        assert!(
+            line.top() >= room.top() && line.bottom() <= room.bottom(),
+            "{what}: {line:?} in {room:?}"
+        );
+    };
+    seen(cx, "opened");
+    cx.update(|_, cx| dr_ui::touch::set_room(47.0, 336.0, 336.0, cx));
+    seen(cx, "over the keyboard");
+    cx.simulate_input("one\n");
+    cx.simulate_input("two\n");
+    seen(cx, "written on");
+    f.ws.close();
+}

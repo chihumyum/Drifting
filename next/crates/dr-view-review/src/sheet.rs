@@ -1189,6 +1189,18 @@ impl ReviewView {
         )
     }
 
+    /// The field comment `item` is written in, on its page on a phone.
+    pub(crate) fn page_field(
+        &self,
+        item: &CommentInfo,
+        theme: &Theme,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let ctx = self.sheet_context(item, true);
+        self.sheet_body_section(&ctx, None, true, &cx.entity(), theme, cx)
+            .into_any_element()
+    }
+
     fn sheet_body_section(
         &self,
         ctx: &SheetContext<'_>,

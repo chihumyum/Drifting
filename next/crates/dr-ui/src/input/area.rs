@@ -402,6 +402,8 @@ impl TextArea {
     }
 
     fn report(&mut self, change: Change, window: &mut Window, cx: &mut Context<Self>) {
+        // The menu over the text was for what stood there.
+        crate::text_menu::hide(cx);
         self.caret_on = true;
         self.upstream = false;
         self.goal_x = None;

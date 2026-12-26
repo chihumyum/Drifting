@@ -13,6 +13,8 @@
 //! - **iOS**: the general pasteboard's `public.html`. GPUI's iOS backend
 //!   carries plain text only (no custom metadata), so this is also how a
 //!   copy inside Drifting keeps its formatting there.
+//! - **Android**: the clip's HTML, through the app's Java side
+//!   (`crate::android`). GPUI's backend there carries plain text only as well.
 //! - Elsewhere: none.
 //!
 //! Reading never fails: anything unreadable, or larger than [`MAX_BYTES`],
@@ -36,7 +38,13 @@ pub fn read_html() -> Option<String> {
     {
         ios::read_html()
     }
-    #[cfg(not(any(target_os = "macos", target_os = "ios", windows)))]
+    #[cfg(target_os = "android")]
+    {
+        crate::android::system()?
+            .clipboard_html()
+            .filter(|html| html.len() <= MAX_BYTES)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "android", windows)))]
     {
         None
     }
@@ -62,7 +70,11 @@ pub fn write_html(html: &str) {
     {
         ios::write_html(html);
     }
-    #[cfg(not(any(target_os = "macos", target_os = "ios", windows)))]
+    #[cfg(target_os = "android")]
+    if let Some(system) = crate::android::system() {
+        system.add_clipboard_html(html);
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "android", windows)))]
     {
         let _ = html;
     }
