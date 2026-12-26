@@ -187,6 +187,9 @@ block2 = "0.6"
 objc2-ui-kit = { version = "0.3", default-features = false, features = ["std"] }
 # The display link that asks for a phone's frames (`app/drifting-ios`).
 objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "CADisplayLink", "CAFrameRateRange", "objc2-core-foundation"] }
+# The system's window for signing in on a web page (dr-platform's
+# `web_sign_in`): declarations over the system framework, no code.
+objc2-authentication-services = { version = "0.3", default-features = false, features = ["std", "ASWebAuthenticationSession", "block2"] }
 objc2-uniform-type-identifiers = { version = "0.3", default-features = false, features = ["std", "UTType"] }
 
 proptest = "1.12"

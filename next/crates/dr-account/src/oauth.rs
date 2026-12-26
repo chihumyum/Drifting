@@ -24,6 +24,8 @@ use crate::profile::AccountErrorCode;
 
 pub const NATIVE_OAUTH_STATE_FILE: &str = "native-oauth-state.json";
 pub const OAUTH_STATE_TTL_MS: u64 = 10 * 60 * 1000;
+/// The scheme of [`DEFAULT_REDIRECT_URI`], every build's.
+pub const REDIRECT_SCHEME: &str = "drifting";
 pub const DEFAULT_REDIRECT_URI: &str = "drifting://auth/callback";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

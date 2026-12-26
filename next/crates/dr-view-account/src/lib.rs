@@ -19,7 +19,7 @@ use dr_account::{
     decode_avatar_rgba,
 };
 use dr_i18n::keys;
-use dr_platform::{Identity, SecretStore};
+use dr_platform::{Identity, SecretStore, web_sign_in};
 use dr_shell::{
     Services, Settings,
     account::{AccountMenuAction, AccountViewInfo},
@@ -35,6 +35,7 @@ use dr_ui::{
     tokens::space,
 };
 use dr_view_sea::first_run::{self, Done, Step};
+use futures::channel::oneshot;
 use gpui::{
     AnyElement, App, AppContext as _, BorrowAppContext as _, Context, Global,
     InteractiveElement as _, IntoElement, ParentElement, Render, RenderImage, SharedString, Styled,
@@ -829,6 +830,25 @@ fn sign_out_task(drain: bool, cx: &mut App) -> Option<gpui::Task<()>> {
             cx.refresh_windows();
         });
     }))
+}
+
+/// Shows a sign-in page (its address, and the scheme of the address it leads
+/// back to) and says how it went.
+type Browser = Rc<dyn Fn(String, &'static str, &mut App) -> oneshot::Receiver<web_sign_in::Answer>>;
+
+struct OwnBrowser(Browser);
+
+impl Global for OwnBrowser {}
+
+/// The browser sign-in goes through `browser` from now on, where the system
+/// has a window for it that hands the way back to this app alone (iOS).
+/// Without one the page opens in the author's browser and the callback comes
+/// as a link ([`handle_oauth_deep_link`]).
+pub fn set_browser(
+    browser: impl Fn(String, &'static str, &mut App) -> oneshot::Receiver<web_sign_in::Answer> + 'static,
+    cx: &mut App,
+) {
+    cx.set_global(OwnBrowser(Rc::new(browser)));
 }
 
 /// Handles a `drifting://auth/callback?...` deep link off the main thread.

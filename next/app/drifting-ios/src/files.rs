@@ -93,7 +93,7 @@ const TURNS: usize = 60;
 /// Everything UIKit is asked for happens between GPUI's updates: showing a
 /// sheet lays the window out and moves the first responder, and GPUI hears
 /// of both at once.
-async fn shown<T: 'static>(
+pub(crate) async fn shown<T: 'static>(
     cx: &mut AsyncApp,
     show: impl FnOnce(Box<dyn FnOnce(T)>) -> Result<(), &'static str>,
 ) -> Option<T> {
@@ -103,7 +103,7 @@ async fn shown<T: 'static>(
     if let Err(why) = show(Box::new(move |answer| {
         tx.send(answer).ok();
     })) {
-        log::warn!("a file sheet could not be shown: {why}");
+        log::warn!("a sheet could not be shown: {why}");
     }
     let answer = rx.await.ok();
     if let Some(window) = writing {
