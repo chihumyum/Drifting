@@ -1340,7 +1340,7 @@ impl SaveTemplateDialog {
             .size_full()
             .flex()
             .flex_col()
-            .child(
+            .child(touch::in_sight(
                 scroll_y("v3-save-tpl-form-scroll")
                     .debug_selector(|| "v3-save-tpl-form-scroll".into())
                     .flex_1()
@@ -1349,7 +1349,7 @@ impl SaveTemplateDialog {
                     .pt(px(6.0))
                     .pb(px(24.0))
                     .child(form),
-            )
+            ))
             .child(
                 div()
                     .flex_none()
