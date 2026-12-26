@@ -242,7 +242,6 @@ impl RelationGraph {
                     .relative()
                     .min_w_0()
                     .occlude()
-                    .child(touch::pans_sideways())
                     .child(list),
             )
             .child(buttons)
