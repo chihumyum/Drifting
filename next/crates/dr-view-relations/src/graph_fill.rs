@@ -398,9 +398,10 @@ impl RelationGraph {
         }
     }
 
-    /// The view is the author's from here on.
+    /// The view is the author's from here on. While there is no name to look
+    /// at it is nobody's: the first ones still come into it.
     pub(crate) fn let_go_of_view(&mut self) {
-        self.follow = false;
+        self.follow &= self.sim.nodes().is_empty();
     }
 
     /// Whether the zoom changed: it does not past its range.
@@ -591,7 +592,9 @@ impl RelationGraph {
     fn on_down(&mut self, e: &MouseDownEvent, cx: &mut Context<Self>) {
         // From the first press the view is the author's. A finger's tap
         // only brings a card up.
-        self.follow &= self.phone;
+        if !self.phone {
+            self.let_go_of_view();
+        }
         self.press = Some(match self.node_under(e.position) {
             Some(id) => {
                 if self.phone {
@@ -1413,7 +1416,7 @@ impl Render for RelationGraph {
                 if e.modifiers.platform || e.modifiers.control {
                     graph.zoom_at((1.0 - dy * 0.003).clamp(0.8, 1.25), e.position, cx);
                 } else {
-                    graph.follow = false;
+                    graph.let_go_of_view();
                     graph.pan = (graph.pan.0 + dx, graph.pan.1 + dy);
                     cx.notify();
                 }

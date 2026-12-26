@@ -1545,7 +1545,10 @@ impl Workspace {
     /// Drops 全部项目's row of projects from the top of the workspace, or puts
     /// it away. Without one registered, 全部项目 itself shows.
     pub fn toggle_projects(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.exit_fill(window, cx);
+        // On a phone the row drops over whatever is there and leaves it.
+        if !self.phone.on {
+            self.exit_fill(window, cx);
+        }
         if self.projects_open {
             self.set_projects_open(false, window, cx);
             return;

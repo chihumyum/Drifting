@@ -129,7 +129,7 @@ enum Pan {
     Paper,
     /// From the foot row or the timeline's top edge.
     Foot,
-    /// Over the pills, with nothing open.
+    /// Over the pills, with nothing open and all of them in the row.
     Pills,
     /// Someone else's (a scroll, a timeline's lanes).
     Elsewhere,
@@ -154,6 +154,10 @@ pub struct Phone {
     coasting: bool,
     card: Option<cards::Card>,
     fore_edge: fore_edge::ForeEdge,
+    /// The finger on the fore-edge has not moved yet: soon it rests there.
+    fore_edge_rest: Option<Task<()>>,
+    /// The open papers' row, and the paper it was last brought to.
+    pills: foot::Pills,
     /// What the first book opened shows of the panels ([`nudge`]).
     pub(super) nudge: nudge::Nudge,
     /// A page was opened: the panel over the paper goes at the next frame.
@@ -177,6 +181,8 @@ impl Phone {
             coasting: false,
             card: None,
             fore_edge: fore_edge::ForeEdge::default(),
+            fore_edge_rest: None,
+            pills: foot::Pills::default(),
             nudge: nudge::Nudge::default(),
             show_paper: false,
             room: Room::default(),
@@ -466,7 +472,12 @@ impl Workspace {
         let foot = self.at_foot(at, window);
         if moved.0.abs() > moved.1.abs() {
             if foot && stand == Stand::Paper && self.on_pills(at, window) {
-                Pan::Pills
+                // More of them than the row holds: it slides along.
+                if self.phone.pills.slide() {
+                    Pan::Elsewhere
+                } else {
+                    Pan::Pills
+                }
             } else if matches!(stand, Stand::Foot | Stand::FootFull) {
                 Pan::Elsewhere
             } else {

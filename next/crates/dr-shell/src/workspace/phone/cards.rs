@@ -452,15 +452,31 @@ fn paper_card(
     cx: &mut Context<Workspace>,
 ) -> Option<AnyElement> {
     let theme = Theme::of(window, cx);
-    let target = ws.nav.tabs().get(index)?.focused().target.clone();
+    let leaf = ws.nav.tabs().get(index)?.focused().clone();
+    let (target, preview) = (leaf.target, leaf.preview);
     let entity = cx.entity();
+    let keep = preview.then(|| {
+        let entity = cx.entity();
+        MenuItem::new(
+            "phone-paper-keep",
+            Icon::StoneSunk,
+            t(cx, keys::phone::KEEP_TAB),
+        )
+        .on_click(move |_, _, cx| {
+            entity.update(cx, |ws, cx| {
+                ws.phone.card = None;
+                ws.keep_paper(index + 1, cx);
+                cx.notify();
+            })
+        })
+    });
     Some(
         div()
             .flex()
             .flex_col()
             .child(title(title_of(&ws.book, &target, cx), &theme))
             .child(
-                div().px(px(8.0)).pb(px(8.0)).child(
+                div().px(px(8.0)).pb(px(8.0)).children(keep).child(
                     MenuItem::new(
                         "phone-paper-close",
                         Icon::Close,

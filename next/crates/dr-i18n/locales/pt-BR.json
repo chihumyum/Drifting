@@ -1096,6 +1096,7 @@
   "phone": {
     "format": "Formatar",
     "hideKeyboard": "Ocultar teclado",
+    "keepTab": "Manter aba",
     "links": "Links",
     "noteMemory": "Escreva algo para lembrar…",
     "search": "Pesquisar",

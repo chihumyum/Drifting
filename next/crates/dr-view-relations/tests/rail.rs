@@ -3055,6 +3055,43 @@ fn on_a_phone_fingers_move_the_graph_and_look_nearer(cx: &mut TestAppContext) {
     assert!((x - start.0.0).abs() < 1.0 && (y - start.0.1).abs() < 1.0);
 }
 
+/// Pushed about while it is empty, the graph still shows the first names that
+/// come.
+#[gpui::test]
+fn on_a_phone_the_first_names_come_into_an_empty_graph_that_was_pushed(cx: &mut TestAppContext) {
+    use gpui::point;
+    let e = env();
+    for kind in call(&e.ws, "relation_type.list", json!({"book": e.book}))
+        .as_array()
+        .unwrap()
+    {
+        call(
+            &e.ws,
+            "relation_type.delete",
+            json!({"book": e.book, "id": kind["id"]}),
+        );
+    }
+    let (rail, mut cx) = phone_graph(cx, &e);
+    let cx = &mut cx;
+    let graph = rail.read_with(cx, |r, _| r.graph().clone());
+    let view = cx.debug_bounds("relations-graph-viewport").unwrap();
+    assert!(graph.read_with(cx, |g, _| g.simulation().nodes().is_empty()));
+    for _ in 0..3 {
+        swipe(cx, view.origin + point(px(40.0), px(60.0)), (300.0, 200.0));
+    }
+    let [a, b] = [e.entries[0].0.clone(), e.entries[1].0.clone()];
+    pair(&e, &a, &b, "手指", "directed");
+    wait_for(cx, "the names", |cx| {
+        graph.read_with(cx, |g, _| g.simulation().nodes().len() == 2)
+    });
+    until_still(&rail, cx);
+    draw(cx);
+    for id in [&a, &b] {
+        let name = graph.read_with(cx, |g, _| g.node_bounds(id)).unwrap();
+        assert!(view.contains(&name.center()), "{name:?} {view:?}");
+    }
+}
+
 #[gpui::test]
 fn on_a_phone_some_name_stays_in_sight_however_far_the_graph_is_pushed(cx: &mut TestAppContext) {
     use gpui::point;

@@ -19,7 +19,11 @@ use super::{
     choice::{PILL_GAP, reveal_x_between},
     scroll_x,
 };
-use crate::{style::child_id, theme::Theme, tokens::Density};
+use crate::{
+    style::child_id,
+    theme::Theme,
+    tokens::{Density, Rgb},
+};
 
 /// How far the scrolled box reaches under a round button: to its middle.
 fn under(cx: &App) -> f32 {
@@ -42,6 +46,7 @@ pub struct PillRow {
     leading: Option<AnyElement>,
     trailing: Option<AnyElement>,
     before: f32,
+    ground: Option<Rgb>,
 }
 
 impl PillRow {
@@ -58,6 +63,7 @@ impl PillRow {
             leading: None,
             trailing: None,
             before: 0.0,
+            ground: None,
         }
     }
 
@@ -79,6 +85,12 @@ impl PillRow {
         self.before = room;
         self
     }
+
+    /// What the row stands on, where that is not the desk.
+    pub fn ground(mut self, ground: Rgb) -> Self {
+        self.ground = Some(ground);
+        self
+    }
 }
 
 /// [`super::reveal_x`] for a pill of a [`PillRow`]: clear of the buttons it
@@ -96,7 +108,9 @@ pub fn reveal_pill(
 
 impl RenderOnce for PillRow {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let desk = Theme::of(window, cx).palette.desk;
+        let desk = self
+            .ground
+            .unwrap_or_else(|| Theme::of(window, cx).palette.desk);
         let covers = covered(&self.scroll);
         let buttons = [self.leading, self.trailing];
         let [before, after] = [0, 1].map(|end| buttons[end].is_some());
@@ -161,7 +175,7 @@ impl RenderOnce for PillRow {
     }
 }
 
-fn fade(end: usize, desk: crate::tokens::Rgb) -> impl IntoElement {
+fn fade(end: usize, desk: Rgb) -> impl IntoElement {
     let (near, far) = (desk.alpha(0.0), desk.solid());
     div()
         .absolute()
