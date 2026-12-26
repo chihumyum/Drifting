@@ -1081,6 +1081,7 @@
   "phone": {
     "format": "書式",
     "hideKeyboard": "キーボードを閉じる",
+    "keepTab": "タブを残す",
     "links": "リンク",
     "noteMemory": "覚えておくことを入力…",
     "search": "検索",

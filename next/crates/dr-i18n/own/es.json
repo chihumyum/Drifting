@@ -513,6 +513,7 @@
   "phone": {
     "format": "Formato",
     "hideKeyboard": "Ocultar teclado",
+    "keepTab": "Conservar pestaña",
     "links": "Enlaces",
     "noteMemory": "Escribe algo para recordar…",
     "search": "Buscar",

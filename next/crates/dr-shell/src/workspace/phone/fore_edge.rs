@@ -1,9 +1,17 @@
 //! The book's fore-edge on the paper's right: one line for each chapter.
-//! A finger that comes down on it and slides goes through the chapters by
-//! name; lifted, the one under it opens. A finger that goes sideways from
-//! it pushes the paper, as anywhere else.
+//! A finger that rests on it is told the chapter there; one that slides along
+//! it goes through them by name, and lifted opens the one under it. Lifted
+//! where it rested it opens nothing: a thumb often lies on the window's edge.
+//! A finger that goes sideways from it pushes the paper, as anywhere else.
 
-use dr_ui::{Theme, components::menu::float_shadow, fonts::Role, style::DrStyled};
+use std::time::Duration;
+
+use dr_ui::{
+    Theme,
+    components::{menu::float_shadow, paper::PHONE_INSET},
+    fonts::Role,
+    style::DrStyled,
+};
 use gpui::{
     AnyElement, Bounds, Context, DispatchPhase, HitboxBehavior, InteractiveElement as _,
     IntoElement as _, ParentElement as _, Pixels, SharedString, Styled as _, TouchDragEvent,
@@ -15,8 +23,11 @@ use super::stand;
 use super::{Pan, Panning};
 use crate::nav::{Open, Target};
 
-/// How far in from the paper's edge the finger is the fore-edge's.
-const WIDTH: f32 = 22.0;
+/// How far in from the paper's edge the finger is the fore-edge's: up to
+/// the text.
+const WIDTH: f32 = PHONE_INSET;
+/// A finger that rests on it this long is told the chapter there.
+const RESTS: Duration = Duration::from_millis(160);
 /// The room over it (the page's head) and under it (⋯ and the foot row).
 const HEAD: f32 = 57.0;
 const TAIL: f32 = 60.0;
@@ -31,6 +42,8 @@ pub(super) struct ForeEdge {
     taken: bool,
     /// Where the finger is on it, from the zone's top.
     at: Option<f32>,
+    /// It went along the chapters, and does not only rest there.
+    slid: bool,
     /// The touch went sideways, and pushes the paper.
     pub(super) pushing: bool,
 }
@@ -100,7 +113,7 @@ pub(super) fn strip(
     }
     let under = ws.phone.fore_edge.at.map(|y| at(y, n, height));
     let entity = cx.entity();
-    let (quiet, here, held) = (p.ink(5).solid(), p.ink(2).solid(), p.ink(1).solid());
+    let (quiet, here, held) = (p.ink(4).solid(), p.ink(1).solid(), p.ink(1).solid());
     let lines = canvas(
         |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
         move |bounds: Bounds<Pixels>, hitbox, window, _| {
@@ -121,11 +134,11 @@ pub(super) fn strip(
                 ));
             };
             for line in 0..shown {
-                mark(line * n / shown, 5.0, quiet, window);
+                mark(line * n / shown, 7.0, quiet, window);
             }
-            mark(current, 7.0, here, window);
+            mark(current, 11.0, here, window);
             if let Some(under) = under {
-                mark(under, 11.0, held, window);
+                mark(under, 16.0, held, window);
             }
             window.on_mouse_event(move |e: &TouchDragEvent, phase, window, cx| {
                 if phase != DispatchPhase::Bubble {
@@ -152,6 +165,7 @@ pub(super) fn strip(
         let y = (first + step * (i as f32 + 0.5)).clamp(18.0, height - 18.0);
         Some(
             div()
+                .debug_selector(|| "phone-fore-edge-name".into())
                 .absolute()
                 .right(px(34.0))
                 .top(px(y - 18.0))
@@ -200,28 +214,39 @@ impl Workspace {
             moved: (dx, dy),
         };
         match e.phase {
-            TouchPhase::Started => {}
+            TouchPhase::Started => {
+                self.phone.fore_edge_rest = Some(cx.spawn(async move |ws, cx| {
+                    cx.background_executor().timer(RESTS).await;
+                    ws.update(cx, |ws, cx| {
+                        let edge = &mut ws.phone.fore_edge;
+                        if edge.taken && !edge.pushing && edge.at.is_none() {
+                            edge.at = Some(y);
+                            cx.notify();
+                        }
+                    })
+                    .ok();
+                }));
+            }
             TouchPhase::Moved => {
                 let edge = &mut self.phone.fore_edge;
                 if edge.pushing {
                     self.phone.pan = Some(pan);
                     self.pan_moved(pan, window, cx);
-                } else if edge.at.is_some() {
+                } else if edge.slid {
                     edge.at = Some(y);
                 } else if dx.hypot(dy) > stand::SLOP {
-                    if dx.abs() > dy.abs() {
-                        edge.pushing = true;
-                    } else {
-                        edge.at = Some(y);
-                    }
+                    edge.pushing = dx.abs() > dy.abs();
+                    edge.slid = !edge.pushing;
+                    edge.at = edge.slid.then_some(y);
                 }
             }
             TouchPhase::Ended => {
+                self.phone.fore_edge_rest = None;
                 let edge = std::mem::take(&mut self.phone.fore_edge);
                 if edge.pushing {
                     self.phone.pan = None;
                     self.pan_ended(pan, window, cx);
-                } else if edge.at.is_some() {
+                } else if edge.slid {
                     let chapters = chapters(self);
                     let i = at(y, chapters.len(), f32::from(bounds.size.height));
                     if let Some(target) = chapters
@@ -233,6 +258,7 @@ impl Workspace {
                 }
             }
             TouchPhase::Cancelled => {
+                self.phone.fore_edge_rest = None;
                 self.phone.fore_edge = ForeEdge::default();
                 self.phone.pan = None;
             }

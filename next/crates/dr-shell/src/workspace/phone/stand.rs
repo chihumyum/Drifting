@@ -6,6 +6,7 @@
 //! panel or the timeline from the foot, each at its half or filled.
 
 use super::super::sidebar::Side;
+use super::foot::{MARK_W, PILL_MAX};
 
 /// How much of the paper stays in the window beside an open side panel.
 pub const STRIP: f32 = 52.0;
@@ -15,6 +16,9 @@ pub const SLOP: f32 = 9.0;
 const TURN: f32 = 56.0;
 /// A pan this far fills a panel that is open, or takes it back to its half.
 pub const NUDGE: f32 = 30.0;
+/// A filled panel pushed out rests at its half while the finger goes this
+/// much further; only past that does the paper come along again.
+const REST: f32 = 48.0;
 /// A pan this far over the pills goes to the paper beside.
 const NEXT_PAPER: f32 = 34.0;
 /// The paper's share of the window over the timeline's half.
@@ -80,7 +84,8 @@ impl Stand {
             }
             Stand::SideFull(side) => {
                 let s = sign(side);
-                s * (w + (dx * s).clamp(-STRIP, 0.0))
+                let out = (-dx * s).max(0.0);
+                s * (w - out.min(STRIP) - (out - STRIP - REST).clamp(0.0, half))
             }
             _ => 0.0,
         }
@@ -101,7 +106,16 @@ impl Stand {
                     self
                 }
             }
-            Stand::SideFull(side) if dx * sign(side) < -NUDGE => Stand::Side(side),
+            Stand::SideFull(side) => {
+                let out = -dx * sign(side);
+                if out > STRIP + REST + TURN {
+                    Stand::Paper
+                } else if out > NUDGE {
+                    Stand::Side(side)
+                } else {
+                    self
+                }
+            }
             _ => self,
         }
     }
@@ -152,15 +166,12 @@ pub fn paper_beside(at: usize, papers: usize, dx: f32) -> Option<usize> {
     }
 }
 
-/// The pills the foot row has room for beside the front paper's: `room` of
-/// them, the nearest first, an even number at each side while there are.
-pub fn pills_shown(at: usize, papers: usize, room: usize) -> std::ops::Range<usize> {
-    if papers == 0 {
-        return 0..0;
-    }
-    let shown = (room + 1).min(papers);
-    let start = at.saturating_sub(room.div_ceil(2)).min(papers - shown);
-    start..start + shown
+/// How far along the row of pills goes for the one in `front` of `count` to
+/// stand in the middle of a row `room` wide, never past either end.
+pub fn pills_along(front: usize, count: usize, room: f32) -> f32 {
+    let all = count.saturating_sub(1) as f32 * MARK_W + PILL_MAX;
+    let middle = front as f32 * MARK_W + PILL_MAX / 2.0;
+    (middle - room / 2.0).clamp(0.0, (all - room).max(0.0))
 }
 
 #[cfg(test)]
@@ -180,11 +191,16 @@ mod tests {
         assert_eq!(Stand::Paper.after_x(40.0, true), Stand::Paper);
         assert_eq!(L.after_x(31.0, true), LF);
         assert_eq!(L.after_x(-57.0, true), Stand::Paper);
-        // One pan never takes a filled panel past its half.
-        assert_eq!(LF.after_x(-300.0, true), L);
+        // A filled one stops at its half, and goes on when the finger does.
+        assert_eq!(LF.after_x(-29.0, true), LF);
+        assert_eq!(LF.after_x(-31.0, true), L);
+        assert_eq!(LF.after_x(-(STRIP + REST + TURN), true), L);
+        assert_eq!(LF.after_x(-(STRIP + REST + TURN) - 1.0, true), Stand::Paper);
+        assert_eq!(LF.after_x(300.0, true), LF);
         assert_eq!(R.after_x(-31.0, true), RF);
         assert_eq!(R.after_x(57.0, true), Stand::Paper);
-        assert_eq!(RF.after_x(300.0, true), R);
+        assert_eq!(RF.after_x(120.0, true), R);
+        assert_eq!(RF.after_x(300.0, true), Stand::Paper);
         // A page's own columns never fill.
         assert_eq!(R.after_x(-200.0, false), R);
     }
@@ -200,7 +216,13 @@ mod tests {
         assert_eq!(L.follow_x(90.0, W, false), W - STRIP);
         assert_eq!(R.follow_x(-90.0, W, true), -W);
         assert_eq!(R.follow_x(1000.0, W, true), 0.0);
-        assert_eq!(LF.follow_x(-900.0, W, true), W - STRIP);
+        // Out of the full window: to its half, held there, then on.
+        assert_eq!(LF.follow_x(-20.0, W, true), W - 20.0);
+        assert_eq!(LF.follow_x(-STRIP, W, true), W - STRIP);
+        assert_eq!(LF.follow_x(-STRIP - REST, W, true), W - STRIP);
+        assert_eq!(LF.follow_x(-STRIP - REST - 30.0, W, true), W - STRIP - 30.0);
+        assert_eq!(LF.follow_x(-900.0, W, true), 0.0);
+        assert_eq!(RF.follow_x(STRIP + REST + 30.0, W, true), 30.0 + STRIP - W);
         assert_eq!(RF.follow_x(-20.0, W, true), -W);
     }
 
@@ -230,12 +252,14 @@ mod tests {
     }
 
     #[test]
-    fn the_front_paper_keeps_its_neighbours_beside_it() {
-        assert_eq!(pills_shown(0, 1, 2), 0..1);
-        assert_eq!(pills_shown(0, 5, 2), 0..3);
-        assert_eq!(pills_shown(2, 5, 2), 1..4);
-        assert_eq!(pills_shown(4, 5, 2), 2..5);
-        assert_eq!(pills_shown(1, 5, 0), 1..2);
-        assert_eq!(pills_shown(0, 0, 2), 0..0);
+    fn the_front_paper_stands_in_the_middle_of_a_row_that_slides() {
+        // All of them fit.
+        assert_eq!(pills_along(0, 3, 260.0), 0.0);
+        assert_eq!(pills_along(2, 3, 260.0), 0.0);
+        // Ten: the first and the last stand at their ends.
+        assert_eq!(pills_along(0, 10, 260.0), 0.0);
+        assert_eq!(pills_along(9, 10, 260.0), 9.0 * MARK_W + PILL_MAX - 260.0);
+        assert_eq!(pills_along(5, 10, 260.0), 5.0 * MARK_W + 74.0 - 130.0);
+        assert_eq!(pills_along(0, 0, 260.0), 0.0);
     }
 }

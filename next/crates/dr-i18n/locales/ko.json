@@ -1081,6 +1081,7 @@
   "phone": {
     "format": "서식",
     "hideKeyboard": "키보드 숨기기",
+    "keepTab": "탭 유지",
     "links": "링크",
     "noteMemory": "기억할 내용 작성…",
     "search": "검색",

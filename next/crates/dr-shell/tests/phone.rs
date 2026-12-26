@@ -79,6 +79,7 @@ fn open<'a>(
         for display in ["list", "board", "grid", "island", "compact"] {
             v3::add_level_display(cx, display, |_, _, cx| Rendered::new(cx.new(|_| DummyPart)));
         }
+        pages::set_projects(cx, |_, _, cx| cx.new(|_| DummyPart).into());
         v3::add_level_settings(cx, |_, _, cx| Rendered::new(cx.new(|_| DummyPart)));
         pages::add_v3_bottom_panel(cx, |_, _, cx| Some(BottomPanel::new(cx.new(|_| DummyPart))));
         dr_ui::touch::set_phone(true, cx);
@@ -237,7 +238,30 @@ fn an_open_panel_pushed_on_fills_the_window(cx: &mut TestAppContext) {
         "the paper is off the window"
     );
     assert_eq!(bounds(cx, "phone-left").size.width, px(W));
-    // Back one step at a time.
+    // The projects drop over it and leave it as it is.
+    for open in [true, false] {
+        cx.dispatch_action(dr_shell::actions::ToggleProjects);
+        pump(cx);
+        assert_eq!(view.read_with(cx, |ws, _| ws.projects_open), open);
+        assert_eq!(stand(&view, cx), Stand::SideFull(Side::Left));
+    }
+    // Pushed out it rests at its half, and goes on when the finger does.
+    let at = |x: f32| point(px(x), px(700.0));
+    touch(cx, 1, TouchPhase::Started, at(380.0));
+    touch(cx, 1, TouchPhase::Moved, at(360.0));
+    touch(cx, 1, TouchPhase::Moved, at(320.0));
+    assert_eq!(bounds(cx, "phone-paper").left(), px(W - 52.0));
+    touch(cx, 1, TouchPhase::Moved, at(290.0));
+    assert_eq!(bounds(cx, "phone-paper").left(), px(W - 52.0));
+    touch(cx, 1, TouchPhase::Moved, at(180.0));
+    assert_eq!(bounds(cx, "phone-paper").left(), px(W - 52.0 - 100.0));
+    touch(cx, 1, TouchPhase::Ended, at(180.0));
+    pump(cx);
+    assert_eq!(stand(&view, cx), Stand::Paper);
+    swipe(cx, (100.0, 400.0), (120.0, 0.0));
+    swipe(cx, (100.0, 700.0), (60.0, 0.0));
+    assert_eq!(stand(&view, cx), Stand::SideFull(Side::Left));
+    // Or one step at a time.
     swipe(cx, (300.0, 700.0), (-40.0, 0.0));
     assert_eq!(stand(&view, cx), Stand::Side(Side::Left));
     swipe(cx, (300.0, 700.0), (-70.0, 0.0));
@@ -375,6 +399,82 @@ fn the_foot_row_holds_the_open_papers(cx: &mut TestAppContext) {
     assert_eq!(stand(&view, cx), Stand::Paper);
 }
 
+/// More papers than the row holds: all of them are in it, it slides under a
+/// finger without another coming forward, and goes to the one in front.
+#[gpui::test]
+fn more_papers_than_fit_slide_along_the_foot_row(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    let papers: Vec<Target> = view.read_with(cx, |ws, _| {
+        let book = ws.book.v3().unwrap();
+        let ids = book.entries.iter().map(|e| format!("entry:{}", e.id));
+        ids.filter_map(|key| Target::from_key(&key))
+            .take(12)
+            .collect()
+    });
+    assert_eq!(papers.len(), 12);
+    for paper in &papers {
+        show(&view, cx, paper);
+    }
+    let row = bounds(cx, "phone-papers-scroll");
+    let inside = |b: Bounds<Pixels>| b.left() >= row.left() && b.right() <= row.right();
+    assert!(inside(bounds(cx, "phone-pill-12")), "the one in front");
+    assert!(!inside(bounds(cx, "phone-pill-1")));
+    let y = f32::from(row.center().y);
+    let from = f32::from(row.left()) + 60.0;
+    swipe(cx, (from, y), (160.0, 0.0));
+    swipe(cx, (from, y), (160.0, 0.0));
+    assert_eq!(front(&view, cx), Some(papers[11].key()), "it only slid");
+    assert_eq!(stand(&view, cx), Stand::Paper);
+    let first = bounds(cx, "phone-pill-1");
+    assert!(inside(first), "{first:?} {row:?}");
+    tap(cx, first.center());
+    assert_eq!(front(&view, cx), Some(papers[0].key()));
+    assert!(inside(bounds(cx, "phone-pill-1")));
+}
+
+/// A page opened by a tap is a preview, as on the desktop: the next one takes
+/// its place. A second tap on its pill keeps it, and so does its card.
+#[gpui::test]
+fn a_second_tap_on_a_previews_pill_keeps_it(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    let chapters = chapters(&view, cx);
+    let preview = |cx: &mut VisualTestContext, target: &Target| {
+        cx.update(|_, cx| view.update(cx, |ws, cx| ws.open(target.clone(), Open::PREVIEW, cx)));
+        pump(cx);
+    };
+    let kept = |cx: &mut VisualTestContext| -> Vec<bool> {
+        view.read_with(cx, |ws, _| {
+            let tabs = ws.nav.tabs().iter();
+            tabs.map(|tab| !tab.focused().preview).collect()
+        })
+    };
+    preview(cx, &chapters[0]);
+    preview(cx, &chapters[1]);
+    assert_eq!(kept(cx), [false], "the second took the first one's place");
+    let pill = bounds(cx, "phone-pill-1").center();
+    let twice = |cx: &mut VisualTestContext, at: Point<Pixels>| {
+        tap(cx, at);
+        tap(cx, at);
+    };
+    twice(cx, pill);
+    assert_eq!(kept(cx), [true]);
+    preview(cx, &chapters[2]);
+    assert_eq!(kept(cx), [true, false]);
+    // From its card.
+    let pill = bounds(cx, "phone-pill-2").center();
+    touch(cx, 1, TouchPhase::Started, pill);
+    cx.executor().advance_clock(Duration::from_millis(700));
+    pump(cx);
+    touch(cx, 1, TouchPhase::Ended, pill);
+    let keep = bounds(cx, "phone-paper-keep").center();
+    tap(cx, keep);
+    assert_eq!(kept(cx), [true, true]);
+    assert!(seen(cx, "phone-paper-card-card").is_none());
+    assert_eq!(front(&view, cx), Some(chapters[2].key()));
+}
+
 #[gpui::test]
 fn a_page_opened_from_a_panel_shows_its_paper(cx: &mut TestAppContext) {
     let (_dir, lib, id) = seed();
@@ -410,6 +510,20 @@ fn the_fore_edge_goes_through_the_chapters(cx: &mut TestAppContext) {
         (x, f32::from(edge.center().y)),
         (0.0, f32::from(edge.top() - edge.center().y)),
     );
+    assert_eq!(front(&view, cx), Some(chapters[0].key()));
+    // A finger that rests there is told the chapter; lifted, nothing opens.
+    let last = point(px(x), edge.bottom() - px(4.0));
+    touch(cx, 1, TouchPhase::Started, last);
+    assert!(seen(cx, "phone-fore-edge-name").is_none());
+    cx.executor().advance_clock(Duration::from_millis(200));
+    assert!(seen(cx, "phone-fore-edge-name").is_some());
+    touch(cx, 1, TouchPhase::Ended, last);
+    assert!(seen(cx, "phone-fore-edge-name").is_none());
+    assert_eq!(front(&view, cx), Some(chapters[0].key()));
+    // Nor does a tap.
+    tap(cx, last);
+    cx.executor().advance_clock(Duration::from_millis(200));
+    assert!(seen(cx, "phone-fore-edge-name").is_none());
     assert_eq!(front(&view, cx), Some(chapters[0].key()));
     // Sideways from it pushes the paper, as anywhere else.
     swipe(cx, (x, f32::from(edge.center().y)), (-120.0, 0.0));
@@ -640,6 +754,23 @@ fn a_desktop_window_has_its_columns(cx: &mut TestAppContext) {
     assert!(seen(cx, dr_shell::workspace::DOCK_ROW).is_some());
 }
 
+/// The search stands at the top of the desktop's left column as well.
+#[gpui::test]
+fn the_desktops_left_column_has_the_search_at_its_top(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open_desktop(cx, &lib, &id);
+    if !view.read_with(cx, |ws, _| ws.left.open) {
+        cx.dispatch_action(dr_shell::actions::ToggleLeftSidebar);
+        pump(cx);
+    }
+    let field = bounds(cx, "left-search");
+    assert!(field.top() >= px(42.0), "under the title band: {field:?}");
+    assert!(field.size.width > px(200.0), "{field:?}");
+    cx.simulate_click(field.center(), gpui::Modifiers::default());
+    pump(cx);
+    assert!(view.read_with(cx, |ws, cx| ws.search_state(cx).is_some()));
+}
+
 fn open_desktop<'a>(
     cx: &'a mut TestAppContext,
     lib: &Workspace,
@@ -650,7 +781,7 @@ fn open_desktop<'a>(
     cx.update(|_, cx: &mut App| dr_ui::touch::set_phone(false, cx));
     let (view, cx) = cx.add_window_view(Shell::new);
     cx.simulate_resize(size(px(1440.0), px(900.0)));
-    pump(cx);
+    until(&view, cx, "the book", |ws| ws.book.v3().is_some());
     (view, cx)
 }
 

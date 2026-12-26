@@ -508,6 +508,7 @@
   "phone": {
     "format": "Format",
     "hideKeyboard": "Hide keyboard",
+    "keepTab": "Keep Tab",
     "links": "Links",
     "noteMemory": "Write something to remember…",
     "search": "Search",
