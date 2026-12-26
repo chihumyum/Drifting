@@ -21,7 +21,7 @@ use gpui::{
 use super::Selection;
 use super::actions::{Copy, SetBody, SetH1, SetH2, SetH3};
 use crate::{
-    ProseEditor,
+    EditorEvent, ProseEditor,
     layout::{Affinity, BookPos},
     text::{BlockKind, segment},
 };
@@ -269,6 +269,75 @@ impl ProseEditor {
         ]
     }
 
+    /// The selected words as painted, a box per row, in the window.
+    fn selection_boxes(&self) -> Vec<Bounds<Pixels>> {
+        let (from, to) = (self.selection.start(), self.selection.end());
+        let frame = self.frame.borrow();
+        let mut boxes = Vec::new();
+        for painted in &frame.lines {
+            let Some(chapter) = self.book.chapters.get(painted.chapter) else {
+                continue;
+            };
+            let line = chapter.doc.line(painted.line);
+            let start = chapter.doc.line_start(painted.line);
+            let at = |offset| BookPos {
+                chapter: painted.chapter,
+                offset,
+            };
+            let first = at(start).max(from);
+            let last = at(start + line.chars).min(to);
+            if first.chapter != last.chapter || first >= last {
+                continue;
+            }
+            let bytes =
+                line.byte_of_char(first.offset - start)..line.byte_of_char(last.offset - start);
+            boxes.extend(
+                painted
+                    .layout
+                    .selection_rects(bytes, false, painted.line_height)
+                    .into_iter()
+                    .map(|row| row + painted.origin),
+            );
+        }
+        boxes
+    }
+
+    /// Whether a window position is on the selected words.
+    pub fn is_selected_at(&self, position: Point<Pixels>) -> bool {
+        self.selection_boxes()
+            .iter()
+            .any(|row| row.contains(&position))
+    }
+
+    /// Where the selected words (with their handles) or the caret stand, as
+    /// far as the page shows them: what is said about them stands clear of
+    /// it. `None` when they are scrolled away.
+    pub fn selection_place(&self, window: &Window) -> Option<Bounds<Pixels>> {
+        let place = if self.selection.is_empty() {
+            self.edge_at(self.selection.start(), Affinity::Downstream)?
+        } else {
+            let words = self
+                .selection_boxes()
+                .into_iter()
+                .reduce(|all, row| all.union(&row))?;
+            words.extend(gpui::Edges {
+                top: px(KNOB),
+                bottom: px(KNOB),
+                ..Default::default()
+            })
+        };
+        let (head, foot) = self.input.touch.covered;
+        let shown = Bounds::from_corners(
+            point(px(0.), head),
+            point(
+                window.viewport_size().width,
+                window.viewport_size().height - foot,
+            ),
+        );
+        let place = place.intersect(&shown);
+        (place.size.height > px(0.)).then_some(place)
+    }
+
     /// The handle a finger landing at `position` takes: 0 the start's, 1 the
     /// end's (the nearer one where both are in reach).
     fn handle_under(&self, position: Point<Pixels>, window: &Window) -> Option<usize> {
@@ -387,6 +456,7 @@ pub(crate) fn handles(editor: Entity<ProseEditor>, color: Hsla) -> impl IntoElem
                             p.drag_handle(e.position, cx);
                         } else {
                             p.input.touch.handle = None;
+                            cx.emit(EditorEvent::HandleLeft);
                         }
                     });
                     cx.stop_propagation();

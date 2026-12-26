@@ -221,6 +221,8 @@ impl Workspace {
         if room.keyboard > 0.0 {
             self.phone.keyboard_gone = None;
         } else if before.keyboard > 0.0 {
+            // What it is for moves.
+            dr_ui::text_menu::hide(cx);
             self.phone.keyboard_gone = Some(super::phone_keys::keyboard_gone(window, cx));
         }
         room

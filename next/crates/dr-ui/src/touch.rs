@@ -444,6 +444,14 @@ pub fn lifts() -> impl IntoElement {
     let listens = canvas(
         |_, _, _| (),
         |_, _, window, cx| {
+            if crate::text_menu::has(cx) {
+                // Every touch is first offered as a drag.
+                window.on_mouse_event(|e: &TouchDragEvent, phase, _, cx| {
+                    if phase == DispatchPhase::Capture && e.phase == TouchPhase::Started {
+                        crate::text_menu::touched(cx);
+                    }
+                });
+            }
             if !is_phone(cx) {
                 return;
             }

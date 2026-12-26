@@ -1026,6 +1026,7 @@ impl BookEditor {
                     cx.emit(BookEditorEvent::AnchorsChanged { doc, changes });
                 }
             }
+            EditorEvent::HandleLeft => {}
         }
     }
 

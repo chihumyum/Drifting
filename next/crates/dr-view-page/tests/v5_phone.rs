@@ -13,6 +13,7 @@ use dr_shell::settings::registry;
 use dr_shell::workspace::phone::{StandInKeyboard, stand::Stand};
 use dr_shell::workspace::{RightTab, Side};
 use dr_shell::{Services, Settings, SettingsFile, ShellInfo, Workspace as Shell};
+use dr_ui::text_menu::{self, Edit, Item, Menu, System};
 use dr_workspace::{Actor, Workspace, WorkspaceOptions, library_options};
 use gpui::{
     Bounds, Entity, Focusable as _, Pixels, PlatformInput, Point, TestAppContext, TouchEvent,
@@ -967,6 +968,131 @@ fn a_held_sentence_has_its_own_row(cx: &mut TestAppContext) {
     press(cx, "phone-keys-clear");
     assert_eq!(selected(&view, cx), "");
     assert!(!writing(&view, cx));
+}
+
+/// The system's menu over text, as last asked for.
+#[derive(Clone, Default)]
+struct Shown(std::rc::Rc<std::cell::RefCell<Option<Menu>>>);
+
+impl System for Shown {
+    fn show(&self, menu: Menu, _: &mut gpui::Window, _: &mut gpui::App) {
+        self.0.replace(Some(menu));
+    }
+
+    fn hide(&self, _: &mut gpui::App) {
+        self.0.take();
+    }
+
+    fn up(&self) -> bool {
+        false
+    }
+}
+
+impl Shown {
+    fn take(&self) -> Option<Menu> {
+        self.0.take()
+    }
+}
+
+fn take_item(cx: &mut VisualTestContext, menu: &Menu, item: Item) {
+    let ix = menu
+        .items
+        .iter()
+        .position(|it| *it == item)
+        .unwrap_or_else(|| panic!("{item:?} is in the menu"));
+    cx.update(|window, cx| (menu.take)(ix, window, cx));
+    pump(cx);
+}
+
+/// Where the system has a menu for text it comes over the words, and the
+/// row keeps what the menu has not.
+#[gpui::test]
+fn the_systems_menu_comes_over_held_words(cx: &mut TestAppContext) {
+    let e = env();
+    let shown = Shown::default();
+    cx.update(|cx| text_menu::set_system(std::rc::Rc::new(shown.clone()), cx));
+    let (view, cx) = open(cx, &e);
+    let at = on_char(&view, cx, at_word("看见"));
+    touch(cx, TouchPhase::Started, at);
+    cx.executor().advance_clock(Duration::from_millis(700));
+    pump(cx);
+    assert!(shown.take().is_none(), "not under the finger");
+    touch(cx, TouchPhase::Ended, at);
+    let menu = shown.take().expect("the menu as the finger lifts");
+    let labels = [
+        Item::Edit(Edit::Copy),
+        Item::Edit(Edit::Paste),
+        Item::Own("批注".into()),
+        Item::Own("交给 Agent".into()),
+    ];
+    assert_eq!(menu.items, labels);
+    assert!(menu.over.contains(&at), "it is for the words");
+    for gone in ["phone-keys-copy", "phone-keys-comment", "phone-keys-agent"] {
+        assert!(seen(cx, gone).is_none(), "{gone} is in the menu");
+    }
+    assert!(seen(cx, "phone-keys-formats").is_some());
+
+    // Put away, a tap on the words brings it back; they stay.
+    wait(cx);
+    tap(cx, at);
+    let menu = shown.take().expect("the menu again");
+    assert_eq!(selected(&view, cx), "阿Q打了王胡，又看见小尼姑。");
+    take_item(cx, &menu, Item::Edit(Edit::Copy));
+    assert_eq!(
+        cx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
+        Some("阿Q打了王胡，又看见小尼姑。")
+    );
+    assert_eq!(selected(&view, cx), "", "copied, it is let go");
+
+    // In place of words held without the keyboard.
+    hold(cx, at);
+    let menu = shown.take().expect("the menu");
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string("他走了。".into()));
+    take_item(cx, &menu, Item::Edit(Edit::Paste));
+    let first =
+        body(&view, cx).read_with(cx, |p, _| p.book().chapters[0].doc.line(0).text.to_string());
+    assert_eq!(first, "天亮了。他走了。没有人说话。");
+
+    // 批注 opens the comment's card.
+    let at = on_char(&view, cx, 1);
+    hold(cx, at);
+    let menu = shown.take().expect("the menu");
+    take_item(cx, &menu, Item::Own("批注".into()));
+    assert!(seen(cx, "phone-comment-card").is_some());
+}
+
+/// A tap where the caret already stands: 粘贴, 全选.
+#[gpui::test]
+fn a_second_tap_on_the_caret_offers_to_paste(cx: &mut TestAppContext) {
+    let e = env();
+    let shown = Shown::default();
+    cx.update(|cx| text_menu::set_system(std::rc::Rc::new(shown.clone()), cx));
+    let (view, cx) = open(cx, &e);
+    let at = on_char(&view, cx, 1);
+    tap(cx, at);
+    keyboard(cx, KEYBOARD);
+    assert!(writing(&view, cx));
+    assert!(shown.take().is_none(), "the first tap is for writing");
+    // GPUI counts the taps of a double tap by the real clock.
+    std::thread::sleep(Duration::from_millis(420));
+    tap(cx, at);
+    let menu = shown.take().expect("the menu");
+    assert_eq!(
+        menu.items,
+        [Item::Edit(Edit::Paste), Item::Edit(Edit::SelectAll)]
+    );
+    // Elsewhere the caret goes, and no menu.
+    let away = on_char(&view, cx, at_word("没有"));
+    tap(cx, away);
+    assert!(shown.take().is_none());
+
+    take_item(cx, &menu, Item::Edit(Edit::SelectAll));
+    let menu = shown.take().expect("for what is selected");
+    assert_eq!(menu.items.first(), Some(&Item::Edit(Edit::Copy)));
+    assert!(
+        f32::from(menu.over.bottom()) <= H - KEYBOARD,
+        "over what the keyboard leaves of the page"
+    );
 }
 
 #[gpui::test]

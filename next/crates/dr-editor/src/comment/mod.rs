@@ -223,7 +223,7 @@ impl CommentEditor {
             EditorEvent::SelectionChanged => {
                 cx.notify();
             }
-            EditorEvent::AnchorsChanged { .. } => {}
+            EditorEvent::AnchorsChanged { .. } | EditorEvent::HandleLeft => {}
         });
 
         let decor_events = cx.subscribe_in(

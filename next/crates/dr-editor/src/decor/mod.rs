@@ -351,6 +351,7 @@ impl Layers {
                             .collect();
                         this.reanchor(&changes, cx);
                     }
+                    EditorEvent::HandleLeft => {}
                 },
             ),
             cx.subscribe(&marks, |this, _, e: &ledger::MarksChanged, cx| {

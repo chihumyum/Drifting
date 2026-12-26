@@ -2853,6 +2853,7 @@ dependencies = [
 name = "drifting-ios"
 version = "0.2.0-dev"
 dependencies = [
+ "block2 0.6.2",
  "dr-app",
  "dr-debug-bridge",
  "dr-i18n",

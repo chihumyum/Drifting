@@ -554,7 +554,7 @@ impl TableView {
                 self.cell_selection_moved(key, cx);
                 cx.notify()
             }
-            EditorEvent::AnchorsChanged { .. } => {}
+            EditorEvent::AnchorsChanged { .. } | EditorEvent::HandleLeft => {}
         }
     }
 

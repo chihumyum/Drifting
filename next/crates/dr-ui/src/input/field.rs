@@ -198,6 +198,7 @@ pub struct TextField {
     pressed_out: Option<Range<usize>>,
     scroll_x: f32,
     selecting: bool,
+    held: super::menu::Held,
     caret_on: bool,
     blink: Option<Task<()>>,
     glass: Option<Entity<GlassState>>,
@@ -253,6 +254,7 @@ impl TextField {
             told: Told::default(),
             scroll_x: 0.0,
             selecting: false,
+            held: Default::default(),
             caret_on: true,
             blink: None,
             glass: None,
@@ -807,7 +809,7 @@ impl TextField {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.disabled {
+        if self.disabled || super::menu::tapped(self, event, window, cx) {
             return;
         }
         window.focus(&self.focus, cx);
@@ -842,6 +844,51 @@ impl TextField {
             self.composer.select_to(at);
             self.moved(window, cx);
         }
+    }
+}
+
+impl super::menu::Field for TextField {
+    fn focus(&self) -> &FocusHandle {
+        &self.focus
+    }
+
+    fn held(&mut self) -> &mut super::menu::Held {
+        &mut self.held
+    }
+
+    fn composer(&self) -> &LineComposer {
+        &self.composer
+    }
+
+    fn is_secret(&self) -> bool {
+        self.secure
+    }
+
+    fn is_locked(&self) -> bool {
+        self.disabled
+    }
+
+    fn offset_under(&self, position: Point<Pixels>) -> Option<usize> {
+        self.last_bounds.map(|_| self.index_for_x(position.x))
+    }
+
+    fn place(&self, range: Range<usize>) -> Option<Bounds<Pixels>> {
+        let (bounds, line) = (self.last_bounds?, self.last_layout.as_ref()?);
+        // An empty field's line is its placeholder.
+        let x = |at: usize| match self.composer.text().is_empty() {
+            true => bounds.left(),
+            false => (bounds.left() + line.x_for_index(self.display_index(at)) - px(self.scroll_x))
+                .clamp(bounds.left(), bounds.right()),
+        };
+        Some(Bounds::from_corners(
+            point(x(range.start), bounds.top()),
+            point(x(range.end), bounds.bottom()),
+        ))
+    }
+
+    fn put_caret(&mut self, offset: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.composer.move_to(offset);
+        self.moved(window, cx);
     }
 }
 
@@ -1141,6 +1188,9 @@ impl Render for TextField {
                         .text_color(p.ink(3).solid())
                         .child(meta),
                 )
+            })
+            .when(crate::text_menu::has(cx), |el| {
+                el.relative().child(super::menu::held(cx.entity()))
             })
             .when_some(self.trailing.clone(), |el, build| {
                 el.child(build(window, cx))
