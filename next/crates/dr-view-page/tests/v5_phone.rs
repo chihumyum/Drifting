@@ -1846,12 +1846,11 @@ fn a_comment_written_on_its_page_has_the_row_too(cx: &mut TestAppContext) {
     assert!(seen(cx, "phone-keys").is_none());
 }
 
-/// Beside the page, in the list of comments, one is not written in: its
-/// words tapped, 「审阅」 fills with its page and the caret is in it, over the
-/// keyboard, which stays (the author, 2026-12-26: 「让右栏变为铺满，然后把被
-/// Edit的那个批注全屏显示出来，并进入编辑态吧」).
+/// A comment's words tapped in the right column are written in there: the
+/// column is no wider for it, the field is over the keyboard and its row, and
+/// a tap in the field leaves the keyboard up.
 #[gpui::test]
-fn a_comment_tapped_in_the_list_fills_the_window_to_be_written_in(cx: &mut TestAppContext) {
+fn a_comment_tapped_in_the_list_is_written_in_there(cx: &mut TestAppContext) {
     let e = env();
     let comment = id_of(&call_as(
         &Actor::User,
@@ -1860,27 +1859,41 @@ fn a_comment_tapped_in_the_list_fills_the_window_to_be_written_in(cx: &mut TestA
         json!({"book": e.book, "target": {"kind": "entry", "id": e.chapter}, "body": "写得太快"}),
     ));
     let (view, cx) = open(cx, &e);
+    let right = Stand::Side(Side::Right);
     view.update_in(cx, |ws, window, cx| {
         ws.right.panes.reveal(RightTab::Review);
-        ws.stand_at(Stand::Side(Side::Right), window, cx);
+        ws.stand_at(right, window, cx);
     });
     let words: &'static str = format!("review-primary-card-body-{comment}").leak();
     until(cx, "the comment's card", |cx| seen(cx, words).is_some());
     let at = seen(cx, words).unwrap();
     assert!(at.left() > px(20.0), "beside the page: {at:?}");
     tap(cx, at.center());
-    let right = Stand::SideFull(Side::Right);
-    assert_eq!(view.read_with(cx, |ws, cx| ws.stand(cx)), right);
+    // From the first frame with it the list has all the room over the
+    // keyboard: for a few it had none, and nothing was drawn.
+    cx.update(|window, cx| {
+        cx.set_global(StandInKeyboard(KEYBOARD));
+        window.refresh();
+        window.draw(cx).clear(cx);
+    });
+    let list = cx.debug_bounds("review-primary-list").expect("the list");
+    assert!(list.size.height > px(300.0), "{list:?}");
     keyboard(cx, KEYBOARD);
     let field = seen(cx, "review-sheet-editor").expect("the comment is written in");
     let row = seen(cx, "phone-keys").expect("the row over the keyboard");
     assert!(field.bottom() <= row.top(), "{field:?} {row:?}");
     assert!(keyboard_stays(&view, cx));
-    // Let go, it is there to be read, and the page is not left.
+    // Away from the first: two taps on one spot select its word.
+    tap(cx, field.center() + point(px(40.0), px(0.0)));
+    assert!(seen(cx, "review-sheet-editor").is_some());
+    assert!(keyboard_stays(&view, cx));
+    assert_eq!(view.read_with(cx, |ws, cx| ws.stand(cx)), right);
+    // Let go, it is there to be read, and the column is as it was.
     press(cx, "phone-keys-hide");
     keyboard(cx, 0.0);
     assert!(seen(cx, "review-sheet-editor").is_none());
     assert_eq!(view.read_with(cx, |ws, cx| ws.stand(cx)), right);
+    assert_eq!(seen(cx, words), Some(at));
 }
 
 /// A long name breaks its line before ×.

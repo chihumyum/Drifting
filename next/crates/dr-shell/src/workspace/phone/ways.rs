@@ -31,16 +31,16 @@ use gpui_prose::layout::BookPos;
 
 use super::super::editors::PageView;
 use super::super::{Workspace, title_of};
-use super::cards::{self, ROUND, ROUND_RIGHT, ROUND_UP};
+use super::cards::{self, ROUND_UP};
+use super::{ROUND, ROUND_SIDE};
 use crate::nav::{Leaf, Open, Page, Target};
 use crate::strings::t;
 
-/// The close button: its size, and how far it stands under the clock.
-const CLOSE: f32 = 40.0;
-const CLOSE_DOWN: f32 = 6.0;
+/// How far the close button stands under the clock.
+const CLOSE_DOWN: f32 = 4.0;
 /// What a page's title keeps free for × at its right, inside the page's own
 /// margin.
-pub const TITLE_CLEAR: f32 = 28.0;
+pub const TITLE_CLEAR: f32 = 30.0;
 /// A page no further on than this shows its head.
 const HEAD: f32 = 24.0;
 /// How far a page is read on before × goes, and brought back before it
@@ -294,7 +294,7 @@ pub(super) fn back_button(
     let label = format!("{} {name}", t(cx, keys::shell_ui::BACK_PLAIN));
     let ground = super::paper_ground(ws, p);
     let entity = cx.entity();
-    let room = window_w - ROUND_RIGHT - cards::corner_width(ws, cx) - 4.0;
+    let room = window_w - ROUND_SIDE - cards::corner_width(ws, cx) - 4.0;
     let button = glass::glass_box(
         "phone-back-along-name",
         Kind::Rest,
@@ -334,7 +334,7 @@ pub(super) fn back_button(
     Some(
         div()
             .absolute()
-            .left(px(ROUND_RIGHT))
+            .left(px(ROUND_SIDE))
             .bottom(px(ws.phone.foot_up + ROUND_UP))
             .occlude()
             .rounded(px(ROUND / 2.0))
@@ -369,12 +369,12 @@ pub(super) fn close_button(
         Kind::Rest,
         Mode::default(),
         false,
-        Spec::new(Tone::Clear, CLOSE / 2.0).ground(Ground::Uneven),
+        Spec::new(Tone::Clear, ROUND / 2.0).ground(Ground::Uneven),
         window,
         cx,
     )
     .debug_selector(|| "phone-close-page".into())
-    .size(px(CLOSE))
+    .size(px(ROUND))
     .rounded_full()
     .flex()
     .items_center()
@@ -382,11 +382,11 @@ pub(super) fn close_button(
     .role(gpui::Role::Button)
     .aria_label(t(cx, keys::top_timeline::CLOSE_TAB))
     .on_click(move |_, _, cx| entity.update(cx, |ws, cx| ws.close_front(cx)))
-    .child(sand::icon(Icon::Close, 18.0, p.ink(2).solid()));
+    .child(sand::icon(Icon::Close, 20.0, p.ink(2).solid()));
     Some(
         div()
             .absolute()
-            .right(px(ROUND_RIGHT))
+            .right(px(ROUND_SIDE))
             .top(px(touch::head(cx) + CLOSE_DOWN))
             .occlude()
             .rounded_full()

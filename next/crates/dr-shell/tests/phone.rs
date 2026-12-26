@@ -433,6 +433,32 @@ fn the_rounds_ride_on_the_timeline(cx: &mut TestAppContext) {
     assert_eq!(bounds(cx, "phone-more"), low);
 }
 
+/// The shell's round buttons are one size, and stand one over another (the
+/// author, 2026-12-27: 「我看起来它们的尺寸好像有些区别」).
+#[gpui::test]
+fn the_rounds_are_all_of_one_size(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    let chapter = chapters(&view, cx).remove(0);
+    show(&view, cx, &chapter);
+    let [left, new, right, more, timeline, close] = [
+        "phone-moon-left",
+        "phone-new",
+        "phone-moon-right",
+        "phone-more",
+        "phone-timeline-toggle",
+        "phone-close-page",
+    ]
+    .map(|round| bounds(cx, round));
+    for round in [left, new, right, more, timeline, close] {
+        assert_eq!(round.size, size(px(44.0), px(44.0)), "{round:?}");
+    }
+    assert_eq!(left.left(), px(W) - right.right());
+    assert_eq!(timeline.left(), right.left());
+    assert_eq!(close.left(), right.left());
+    assert_eq!(more.left(), new.left());
+}
+
 /// Many a phone's window is no whole number of points high. The timeline is
 /// down all the same, the paper as high as the window, and what stands on
 /// its foot clear of the row.

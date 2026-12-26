@@ -12,7 +12,7 @@ use dr_ui::{
     glass::{self, Ground, Kind, Mode, Spec, Tone},
     sand::{self, Icon},
     style::DrStyled,
-    tokens::motion,
+    tokens::{Palette, Rgb, motion},
     touch,
 };
 use gpui::{
@@ -26,18 +26,15 @@ use super::super::sidebar::Side;
 use super::super::{Workspace, chrome};
 use super::papers::{Face, centered};
 use super::stand::{self, Stand};
-use super::{FOOT_RADIUS, FOOT_ROW, GRAB, Room};
+use super::{FOOT_RADIUS, FOOT_ROW, GRAB, ROUND, ROUND_APART, ROUND_SIDE, Room};
 use crate::strings::t;
 
-/// A button of the row, and a paper's mark in it.
-const BUTTON: f32 = 44.0;
+/// A paper's mark in the row.
 const MARK_W: f32 = 34.0;
 /// Half of a pair of moons: its two buttons overlap a little.
 const HALF_MOON: f32 = 34.0;
 const MOON: f32 = 24.0;
 const PILL_H: f32 = 40.0;
-/// The row's room at the window's sides.
-const PAD: f32 = 10.0;
 /// Room between the pills and the rounds they go on under.
 const PILL_PAD: f32 = 4.0;
 /// An open pill: its room before the mark, the mark, the room between it and
@@ -129,7 +126,7 @@ impl Workspace {
         let w = f32::from(window.viewport_size().width);
         let x = f32::from(at.x);
         let [left, right] = [Side::Left, Side::Right].map(|side| moons_width(self, side, stand));
-        x > PAD + left && x < w - PAD - right - BUTTON
+        x > ROUND_SIDE + left && x < w - ROUND_SIDE - right - ROUND_APART - ROUND
     }
 
     /// Every pill with its name, or the front one alone: a finger held on one
@@ -141,6 +138,50 @@ impl Workspace {
     }
 }
 
+/// What the row stands on: over the paper on it, anywhere else on the desk.
+fn ground_of(ws: &Workspace, stand: Stand, p: &Palette) -> Rgb {
+    match stand {
+        Stand::Paper => super::paper_ground(ws, p),
+        _ => p.desk,
+    }
+}
+
+/// What scrolls away under the row goes out over it. The paper's rounds
+/// stand on this, so the timeline, which goes over them, has its own: as
+/// much of it as is under `from` in a window `h` high.
+pub(super) fn fade(
+    ws: &Workspace,
+    stand: Stand,
+    room: Room,
+    from: f32,
+    h: f32,
+    window: &Window,
+    cx: &App,
+) -> AnyElement {
+    let ground = ground_of(ws, stand, Theme::of(window, cx).palette);
+    div()
+        .absolute()
+        .left_0()
+        .right_0()
+        .bottom_0()
+        .h(px((h - from).max(0.0)))
+        .overflow_hidden()
+        .child(
+            div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .bottom(px(room.foot_height()))
+                .h(px(stand::BAR_FADE))
+                .bg(linear_gradient(
+                    180.0,
+                    linear_color_stop(ground.alpha(0.0), 0.0),
+                    linear_color_stop(ground.solid(), 1.0),
+                )),
+        )
+        .into_any_element()
+}
+
 /// The row at the window's foot, over whatever scrolls under it.
 pub(super) fn row(
     ws: &mut Workspace,
@@ -149,13 +190,8 @@ pub(super) fn row(
     window: &mut Window,
     cx: &mut Context<Workspace>,
 ) -> AnyElement {
-    let p = Theme::of(window, cx).palette;
     let height = room.foot_height();
-    // Over the paper the row stands on it; anywhere else on the desk.
-    let ground = match stand {
-        Stand::Paper => super::paper_ground(ws, p),
-        _ => p.desk,
-    };
+    let ground = ground_of(ws, stand, Theme::of(window, cx).palette);
     let entity = cx.entity();
     let new = button(
         "phone-new",
@@ -169,57 +205,38 @@ pub(super) fn row(
     let left = moons(ws, Side::Left, stand, window, cx);
     let right = moons(ws, Side::Right, stand, window, cx);
     let [left_w, right_w] = [Side::Left, Side::Right].map(|side| moons_width(ws, side, stand));
-    let between = left_w + right_w + BUTTON;
-    let room = f32::from(window.viewport_size().width) - 2.0 * PAD - between - 2.0 * PILL_PAD;
+    let between = left_w + right_w + ROUND_APART + ROUND;
+    let room =
+        f32::from(window.viewport_size().width) - 2.0 * ROUND_SIDE - between - 2.0 * PILL_PAD;
     let papers = papers(ws, room, window, cx);
     // The pills go on under the rounds beside them.
     let papers = PillRow::new("phone-papers", &ws.phone.pills.scroll, papers)
-        .before(left_w - BUTTON)
+        .before(left_w - ROUND)
         .leading(Some(left))
         .trailing(Some(new))
         .ground(ground);
     div()
+        .id("phone-foot")
+        .debug_selector(|| "phone-foot".into())
         .absolute()
         .left_0()
         .right_0()
         .bottom_0()
-        .h(px(height + stand::BAR_FADE))
+        .h(px(height))
+        .occlude()
+        .bg(ground.solid())
         .child(
             div()
-                .absolute()
-                .left_0()
-                .right_0()
-                .top_0()
-                .h(px(stand::BAR_FADE))
-                .bg(linear_gradient(
-                    180.0,
-                    linear_color_stop(ground.alpha(0.0), 0.0),
-                    linear_color_stop(ground.solid(), 1.0),
-                )),
+                .h(px(FOOT_ROW))
+                .px(px(ROUND_SIDE))
+                .gap(px(ROUND_APART))
+                .flex()
+                .flex_row()
+                .items_center()
+                .child(div().flex_1().min_w_0().child(papers))
+                .child(right),
         )
-        .child(
-            div()
-                .id("phone-foot")
-                .debug_selector(|| "phone-foot".into())
-                .absolute()
-                .left_0()
-                .right_0()
-                .bottom_0()
-                .h(px(height))
-                .occlude()
-                .bg(ground.solid())
-                .child(
-                    div()
-                        .h(px(FOOT_ROW))
-                        .px(px(PAD))
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .child(div().flex_1().min_w_0().child(papers))
-                        .child(right),
-                )
-                .child(touch::fixed()),
-        )
+        .child(touch::fixed())
         .into_any_element()
 }
 
@@ -240,13 +257,13 @@ pub(super) fn button(
         Kind::Rest,
         Mode::default(),
         selected,
-        Spec::new(Tone::Clear, BUTTON / 2.0).ground(Ground::Uneven),
+        Spec::new(Tone::Clear, ROUND / 2.0).ground(Ground::Uneven),
         window,
         cx,
     )
     .debug_selector(move || id.into())
     .flex_none()
-    .size(px(BUTTON))
+    .size(px(ROUND))
     .rounded_full()
     .flex()
     .items_center()
@@ -267,7 +284,7 @@ fn moons_width(ws: &Workspace, side: Side, stand: Stand) -> f32 {
     if paired(ws, side, stand) {
         2.0 * HALF_MOON
     } else {
-        BUTTON
+        ROUND
     }
 }
 
@@ -326,7 +343,7 @@ fn moons(
             .id(id)
             .debug_selector(move || id.into())
             .w(px(HALF_MOON))
-            .h(px(BUTTON))
+            .h(px(ROUND))
             .flex()
             .items_center()
             .justify_center()
@@ -339,13 +356,13 @@ fn moons(
             Kind::Rest,
             Mode::default(),
             open,
-            Spec::new(Tone::Clear, BUTTON / 2.0).ground(Ground::Uneven),
+            Spec::new(Tone::Clear, ROUND / 2.0).ground(Ground::Uneven),
             window,
             cx,
         )
         .debug_selector(move || id.into())
         .flex_none()
-        .size(px(BUTTON))
+        .size(px(ROUND))
         .rounded_full()
         .flex()
         .items_center()
@@ -386,12 +403,12 @@ fn moons(
         Kind::Rest,
         Mode::default(),
         false,
-        Spec::new(Tone::Clear, BUTTON / 2.0).ground(Ground::Uneven),
+        Spec::new(Tone::Clear, ROUND / 2.0).ground(Ground::Uneven),
         window,
         cx,
     )
     .flex_none()
-    .h(px(BUTTON))
+    .h(px(ROUND))
     .px(px(4.0))
     .rounded_full()
     .flex()
@@ -467,7 +484,7 @@ fn papers(
     let mut row = div()
         .flex_none()
         .min_w(px(room))
-        .h(px(BUTTON))
+        .h(px(ROUND))
         .mx(px(PILL_PAD))
         .flex()
         .flex_row()

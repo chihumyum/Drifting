@@ -2109,28 +2109,6 @@ fn v3_review_open_agent(
     }))
 }
 
-/// Fills the right column for the comments of `pane`.
-fn v3_review_fill(
-    ws: &Workspace,
-    pane: PaneId,
-    cx: &mut Context<Workspace>,
-) -> Option<dr_view_review::v3_panel::Fill> {
-    let owner = V3PanelOwner::of(ws)?;
-    let shell = cx.weak_entity();
-    Some(Rc::new(move |window, cx| {
-        shell
-            .update(cx, |ws, cx| {
-                if owner.matches(ws) {
-                    ws.right.panes.focused = pane;
-                    let reduce = ws.reduce_motion(window, cx);
-                    // The keyboard is the comment's: not to be put back.
-                    ws.enter_fill_with_motion(FillPlace::Right, reduce, cx);
-                }
-            })
-            .ok();
-    }))
-}
-
 /// Whether any of the right column is on the window: its panes are built
 /// even while it is closed.
 fn right_drawn(ws: &Workspace, window: &Window) -> bool {
@@ -2360,7 +2338,6 @@ fn right_body(
                 return div().into_any_element();
             };
             let open_agent = v3_review_open_agent(ws, pane, cx);
-            let fill = v3_review_fill(ws, pane, cx);
             let book = ws.book.clone();
             let marks = Rc::new(move |target: &dr_view_review::v3::Target| {
                 v3_review_target(target.clone()).map(|t| book.mark(&t).0)
@@ -2382,7 +2359,6 @@ fn right_body(
             });
             dr_view_review::v3_panel::set_fill_width(&review_id, fill_width, cx);
             dr_view_review::v3_panel::set_open_agent(&review_id, open_agent, cx);
-            dr_view_review::v3_panel::set_fill(&review_id, fill, cx);
             dr_view_review::v3_panel::set_mark_colors(&review_id, Some(mark_colors), cx);
             div()
                 .id(SharedString::from(format!("v3-review-{}", pane_slug(pane))))
