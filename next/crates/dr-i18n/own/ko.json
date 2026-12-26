@@ -165,6 +165,9 @@
     "save": "스냅샷 저장",
     "title": "기록 스냅샷"
   },
+  "fileSheet": {
+    "save": "파일로 저장"
+  },
   "findPanel": {
     "replace": "바꾸기",
     "replaceAll": "모두 바꾸기",

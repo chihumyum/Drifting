@@ -1,0 +1,32 @@
+# GPUI's Android backend, taken over from upstream's unmerged pull request
+# (README.md says which, and what is changed), so that GPUI itself needs no
+# patch. Apache-2.0, as it came.
+[package]
+name = "gpui-android"
+version = "0.1.0"
+description = "The Android platform backend for GPUI, from zed-industries/gpui pull request 861"
+license = "Apache-2.0"
+readme = "README.md"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+android-activity.workspace = true
+anyhow.workspace = true
+futures.workspace = true
+gpui.workspace = true
+gpui_renderer_wgpu.workspace = true
+jni.workspace = true
+libc.workspace = true
+log.workspace = true
+memmap2.workspace = true
+ndk.workspace = true
+ndk-sys.workspace = true
+parking_lot.workspace = true
+raw-window-handle.workspace = true
+uuid = { workspace = true, features = ["v5"] }
+
+# `pinch` is tested wherever the workspace is.
+[dev-dependencies]
+gpui.workspace = true

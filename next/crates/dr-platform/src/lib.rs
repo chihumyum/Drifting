@@ -27,6 +27,8 @@
 //! [`proxy::system`]: the proxy the system is set to use, never for this
 //! computer or the local network.
 
+#[cfg(target_os = "android")]
+pub mod android;
 pub mod cli;
 pub mod clipboard;
 pub mod crash;

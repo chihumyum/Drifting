@@ -64,6 +64,7 @@ pub const LAYERS: &[(&str, Layer)] = &[
     ("dr-samples", Layer::Services),
     ("gpui-prose", Layer::Interface),
     ("gpui-ime", Layer::Interface),
+    ("gpui-android", Layer::Interface),
     ("dr-editor", Layer::Interface),
     ("dr-ui", Layer::Interface),
     ("dr-shell", Layer::Interface),

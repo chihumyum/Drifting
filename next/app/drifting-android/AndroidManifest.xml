@@ -11,6 +11,19 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <!-- Without these Android 11 and later do not say which apps there are to
+         open a file or a page with. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="content" android:mimeType="*/*" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" />
+        </intent>
+    </queries>
+
     <!-- No system backup: a copy of the library taken while it is open is
          not a library. `debuggable` lets adb put synthetic books into the
          app's own folder. The configuration changes are the app's to answer,
@@ -37,6 +50,32 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="drifting-next-dev" />
+            </intent-filter>
+            <!-- Where a sign-in in the browser ends. No other link of the
+                 release client's scheme, and not this one either once there is
+                 a release app: two would ask which. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="drifting" android:host="auth" android:path="/callback" />
+            </intent-filter>
         </activity>
+        <!-- "Save to file" in the share sheet; it only asks the system where. -->
+        <activity
+            android:name="cc.drifting.next.SaveActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:configChanges="colorMode|density|fontScale|keyboard|keyboardHidden|layoutDirection|locale|mcc|mnc|navigation|orientation|screenLayout|screenSize|smallestScreenSize|touchscreen|uiMode" />
+        <provider
+            android:name="cc.drifting.next.HandedOut"
+            android:authorities="cc.drifting.next.dev.handed-out"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>

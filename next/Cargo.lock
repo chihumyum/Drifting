@@ -2730,7 +2730,6 @@ dependencies = [
  "gpui_platform",
  "image",
  "log",
- "memmap2",
  "serde",
  "serde_json",
  "smallvec",
@@ -2935,13 +2934,13 @@ version = "0.2.0-dev"
 dependencies = [
  "android-activity",
  "dr-app",
+ "dr-i18n",
  "dr-platform",
  "dr-shell",
  "dr-ui",
  "futures",
  "gpui",
- "gpui_platform",
- "gpui_platform_android",
+ "gpui-android",
  "jni",
  "libc",
  "log",
@@ -3854,6 +3853,26 @@ dependencies = [
  "uuid",
  "waker-fn",
  "windows",
+]
+
+[[package]]
+name = "gpui-android"
+version = "0.1.0"
+dependencies = [
+ "android-activity",
+ "anyhow",
+ "futures",
+ "gpui",
+ "gpui_renderer_wgpu",
+ "jni",
+ "libc",
+ "log",
+ "memmap2",
+ "ndk",
+ "ndk-sys",
+ "parking_lot 0.13.0",
+ "raw-window-handle",
+ "uuid",
 ]
 
 [[package]]

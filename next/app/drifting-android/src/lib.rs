@@ -12,7 +12,11 @@ mod activity;
 #[cfg(target_os = "android")]
 mod app;
 #[cfg(target_os = "android")]
+mod files;
+#[cfg(target_os = "android")]
 mod fonts;
+#[cfg(target_os = "android")]
+mod system;
 
 #[cfg(test)]
 mod tests {
@@ -44,6 +48,26 @@ mod tests {
     fn the_manifest_names_this_library() {
         let library = env!("CARGO_PKG_NAME").replace('-', "_");
         assert!(MANIFEST.contains(&format!("android:value=\"{library}\"")));
+    }
+
+    /// A browser hands these to the app: its own scheme, and the one page the
+    /// account service sends a sign-in back to (`dr_account::oauth`). No
+    /// other `drifting:` link: that scheme is the release client's.
+    #[test]
+    fn links_come_back_to_the_app() {
+        let scheme = format!("android:scheme=\"{}\"", Identity::current().url_scheme);
+        assert!(MANIFEST.contains(&scheme));
+        assert!(MANIFEST.contains(
+            "android:scheme=\"drifting\" android:host=\"auth\" android:path=\"/callback\""
+        ));
+        assert_eq!(MANIFEST.matches("android:scheme=\"drifting\"").count(), 1);
+    }
+
+    /// What the app hands out is asked for under this name.
+    #[test]
+    fn the_files_handed_out_have_their_own_address() {
+        let address = format!("{}.handed-out", Identity::current().bundle_id);
+        assert!(MANIFEST.contains(&format!("android:authorities=\"{address}\"")));
     }
 
     /// From 36 on Android keeps Back from `onBackPressed`.

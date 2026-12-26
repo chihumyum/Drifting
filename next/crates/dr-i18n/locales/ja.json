@@ -504,6 +504,9 @@
     "sent": "送信済み",
     "title": "フィードバックを送る"
   },
+  "fileSheet": {
+    "save": "ファイルに保存"
+  },
   "findPanel": {
     "bookPlaceholder": "全編を検索…",
     "closeTitle": "閉じる（Esc）",

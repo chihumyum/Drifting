@@ -504,6 +504,9 @@
     "sent": "已傳送",
     "title": "傳送意見回饋"
   },
+  "fileSheet": {
+    "save": "儲存到檔案"
+  },
   "findPanel": {
     "bookPlaceholder": "搜尋全書…",
     "closeTitle": "關閉（Esc）",

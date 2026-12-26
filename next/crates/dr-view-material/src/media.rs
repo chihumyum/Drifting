@@ -249,8 +249,7 @@ fn interpreter() -> &'static InterpreterSettings {
 fn cjk_face() -> Option<FontData> {
     static FACE: OnceLock<Option<FontData>> = OnceLock::new();
     FACE.get_or_init(|| {
-        let dir = dr_ui::fonts::locate().ok()?;
-        let bytes = std::fs::read(dir.join("DriftingSans-Regular.ttf")).ok()?;
+        let bytes = dr_ui::fonts::bytes("DriftingSans-Regular.ttf")?;
         Some(Arc::new(bytes) as FontData)
     })
     .clone()

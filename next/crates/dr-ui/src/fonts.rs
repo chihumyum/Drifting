@@ -246,8 +246,45 @@ fn rename(face: &mut [u8], name: &str) -> Option<()> {
     renamed.then_some(())
 }
 
-/// Finds the faces, maps them and hands them to GPUI's text system.
+/// Faces an app has in memory already, by file name ([`give`]).
+static GIVEN: OnceLock<Vec<(&'static str, &'static [u8])>> = OnceLock::new();
+
+/// The faces, where they are no files: an Android app maps them out of its
+/// package. Before [`register`]; without all of [`FACES`] it says which is
+/// missing and gives none.
+pub fn give(faces: Vec<(&'static str, &'static [u8])>) -> Result<(), String> {
+    let missing = FACES
+        .iter()
+        .find(|face| !faces.iter().any(|(name, _)| name == *face));
+    match missing {
+        Some(face) => Err(format!("no {face} among the faces")),
+        None => GIVEN.set(faces).map_err(|_| "given twice".to_owned()),
+    }
+}
+
+/// One of [`FACES`], for whoever draws with a face and not through GPUI; kept
+/// for the life of the process.
+pub fn bytes(face: &str) -> Option<&'static [u8]> {
+    if let Some(given) = GIVEN.get() {
+        return Some(given.iter().find(|(name, _)| *name == face)?.1);
+    }
+    let dir = locate().ok()?;
+    map(&dir.join(face)).ok()
+}
+
+/// Finds the faces, maps them and hands them to GPUI's text system. Gives the
+/// folder they are in; none when the app gave them.
 pub fn register(cx: &App) -> Result<PathBuf, FontsMissing> {
+    if let Some(given) = GIVEN.get() {
+        let faces = given.iter().map(|(_, bytes)| Cow::Borrowed(*bytes));
+        cx.text_system()
+            .add_fonts(faces.collect())
+            .map_err(|e| FontsMissing {
+                looked_in: Vec::new(),
+                problem: Some(format!("GPUI could not load them: {e:#}")),
+            })?;
+        return Ok(PathBuf::new());
+    }
     let dir = locate()?;
     let mut faces = Vec::with_capacity(FACES.len());
     for face in FACES {

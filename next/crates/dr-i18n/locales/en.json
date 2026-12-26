@@ -504,6 +504,9 @@
     "sent": "Sent",
     "title": "Send feedback"
   },
+  "fileSheet": {
+    "save": "Save to file"
+  },
   "findPanel": {
     "bookPlaceholder": "Find in whole book…",
     "closeTitle": "Close (Esc)",

@@ -20,10 +20,12 @@
 #   - rustup target add aarch64-linux-android
 #   - the interface's faces in next/.cache/fonts
 #     (crates/dr-ui/script/build-fonts.py)
-#   - two small Java libraries, which are downloaded once and checked against
-#     the sums below (DRIFTING_ANDROID_DEPS names a folder that has them):
-#     what the TLS stack asks Android about a certificate with, from its own
-#     repository, and the Kotlin library that is written against
+#   - what is downloaded once and checked against the sums below
+#     (DRIFTING_ANDROID_DEPS names a folder that has it): two small Java
+#     libraries, what the TLS stack asks Android about a certificate with, from
+#     its own repository, and the Kotlin library that is written against; and
+#     Noto Color Emoji 2.057 as bitmaps (SIL OFL 1.1), because GPUI draws no
+#     emoji in the format Android 13 and later have them in
 #
 # The key is made on the first run, outside the repository
 # (~/.android/drifting-next-dev.keystore, or DRIFTING_ANDROID_KEYSTORE). It is no
@@ -45,6 +47,9 @@ readonly VERIFIER_SHA256=aa021794230fbc2f0be355999e2cf67398dd563de066a2e17001ffb
 readonly KOTLIN=kotlin-stdlib-2.3.0.jar
 readonly KOTLIN_URL=https://repo1.maven.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.3.0/$KOTLIN
 readonly KOTLIN_SHA256=887587c91713250ad52fe14ad9166d042c33835049890e9437f355ffc5a195b1
+readonly EMOJI=NotoColorEmoji-2.057.ttf
+readonly EMOJI_URL=https://github.com/googlefonts/noto-emoji/raw/v2026-09-24-unicode18_0/2D/fonts/NotoColorEmoji.ttf
+readonly EMOJI_SHA256=15671215ab769fdc7162a045d56fd7d7e477c51b04e6b3c761d914d8fdd6cc44
 
 fail() {
     echo "bundle-android: $*" >&2
@@ -113,6 +118,7 @@ fetch() { # name url sha256
 }
 fetch "$VERIFIER" "$VERIFIER_URL" "$VERIFIER_SHA256"
 fetch "$KOTLIN" "$KOTLIN_URL" "$KOTLIN_SHA256"
+fetch "$EMOJI" "$EMOJI_URL" "$EMOJI_SHA256"
 
 # --- the library ----------------------------------------------------------
 
@@ -140,21 +146,16 @@ for face in "${faces[@]}"; do
     ln "$fonts/$face.ttf" "$work/apk/assets/fonts/" 2>/dev/null ||
         cp "$fonts/$face.ttf" "$work/apk/assets/fonts/"
 done
+cp "$deps/$EMOJI" "$work/apk/assets/fonts/NotoColorEmoji.ttf"
+cp "$next/crates/dr-ui/assets/fonts/OFL-1.1.txt" "$work/apk/assets/fonts/"
 
 # --- the Java side --------------------------------------------------------
 
-# GPUI's activity, out of the very source the library was built from.
-gpui="$(cargo metadata --locked --format-version 1 --filter-platform "$TARGET" |
-    python3 -c 'import json, os, sys
-for p in json.load(sys.stdin)["packages"]:
-    if p["name"] == "gpui_platform_android":
-        print(os.path.dirname(p["manifest_path"]))')"
-[[ -d "$gpui/java" ]] || fail "gpui_platform_android has no java/"
 unzip -q -o "$deps/$VERIFIER" classes.jar -d "$work"
 mv "$work/classes.jar" "$work/verifier.jar"
 javac --release 11 -Xlint:all -Xlint:-options -Werror -classpath "$android_jar" -d "$work/classes" \
-    "$gpui/java/dev/zed/gpui/GpuiActivity.java" \
-    "$app/java/cc/drifting/next/MainActivity.java"
+    "$next/crates/gpui-android/java/dev/zed/gpui/GpuiActivity.java" \
+    "$app"/java/cc/drifting/next/*.java
 (cd "$work/classes" && zip -q -X -r "$work/ours.jar" .)
 "$tools/d8" --release --min-api "$MIN_API" --lib "$android_jar" --output "$work/apk" \
     "$work/ours.jar" "$work/verifier.jar" "$deps/$KOTLIN" 2>"$work/d8.log" ||
@@ -168,7 +169,8 @@ number="$(git rev-list --count HEAD 2>/dev/null || echo 1)"
 "$tools/aapt2" link -o "$work/base.apk" --manifest "$app/AndroidManifest.xml" \
     -I "$android_jar" --version-code "$number" --version-name "$version+$commit" \
     "$work/res.zip"
-# Stored, not packed: Android maps the library out of the APK as it lies.
+# Stored, not packed: Android maps the library and the faces out of the APK as
+# they lie.
 (cd "$work/apk" && zip -q -X -0 -r "$work/base.apk" .)
 "$tools/zipalign" -f -P 16 4 "$work/base.apk" "$work/aligned.apk"
 

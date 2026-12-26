@@ -1,5 +1,6 @@
 //! Secrets in the operating system's credential store: the Keychain on macOS
-//! and iOS, Credential Manager on Windows.
+//! and iOS, Credential Manager on Windows, files sealed by the Keystore on
+//! Android (see `sealed`; no 0.1 client was ever there).
 //!
 //! The layout is the 0.1 client's, byte for byte, so the release identity reads
 //! every login and API key the Tauri client wrote, and the Tauri client still
@@ -21,6 +22,8 @@
 mod chunked;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 mod macos;
+#[cfg(any(target_os = "android", test))]
+mod sealed;
 #[cfg(windows)]
 mod windows;
 
@@ -28,6 +31,8 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use crate::identity::Identity;
+#[cfg(any(target_os = "android", test))]
+pub use sealed::Seal;
 
 /// The 0.1 client's limits, kept so a key or value one client accepts the
 /// other accepts too.
@@ -202,7 +207,21 @@ fn system_store(service: &str) -> Box<dyn RawStore> {
     )))
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "ios", windows)))]
+/// In the folder every other folder of the app's is in, but in none of them:
+/// a library that is moved away or reset takes no sign-in with it.
+#[cfg(target_os = "android")]
+fn system_store(service: &str) -> Box<dyn RawStore> {
+    match dirs::data_dir() {
+        Some(files) => Box::new(sealed::SealedFiles::new(
+            files.join("secrets"),
+            service,
+            crate::android::Keystore,
+        )),
+        None => Box::new(Unsupported),
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "android", windows)))]
 fn system_store(_service: &str) -> Box<dyn RawStore> {
     Box::new(Unsupported)
 }

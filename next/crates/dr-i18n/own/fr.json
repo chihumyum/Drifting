@@ -169,6 +169,9 @@
     "save": "Enregistrer un instantané",
     "title": "Instantanés historiques"
   },
+  "fileSheet": {
+    "save": "Enregistrer dans un fichier"
+  },
   "findPanel": {
     "replace": "Remplacer",
     "replaceAll": "Tout remplacer",

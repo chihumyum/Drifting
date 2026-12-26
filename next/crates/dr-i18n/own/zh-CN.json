@@ -161,6 +161,9 @@
     "save": "保存快照",
     "title": "历史快照"
   },
+  "fileSheet": {
+    "save": "保存到文件"
+  },
   "findPanel": {
     "replace": "替换",
     "replaceAll": "全部替换",

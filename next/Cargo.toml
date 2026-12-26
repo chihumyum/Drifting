@@ -61,6 +61,7 @@ members = [
     "crates/dr-view-transfer",
     "crates/dr-view-update",
     "crates/dr-workspace",
+    "crates/gpui-android",
     "crates/gpui-ime",
     "crates/gpui-prose",
     "crates/prose-linebreak",
@@ -116,8 +117,13 @@ gpui = { git = "https://github.com/zed-industries/gpui", rev = "036fc7063e0a79d5
 gpui_platform = { git = "https://github.com/zed-industries/gpui", rev = "036fc7063e0a79d535a34f17baeb87d36eceac0a", features = ["font-kit"] }
 # The status bar's ink, the one thing of iOS's that gpui_platform does not pass on.
 gpui_platform_ios = { git = "https://github.com/zed-industries/gpui", rev = "036fc7063e0a79d535a34f17baeb87d36eceac0a" }
-# The entry point and the activity's Java class (app/drifting-android).
-gpui_platform_android = { git = "https://github.com/zed-industries/gpui", rev = "036fc7063e0a79d535a34f17baeb87d36eceac0a" }
+# GPUI's Android backend, our copy of it (crates/gpui-android/README.md), and
+# what it alone draws and reads with: upstream's versions.
+gpui-android = { path = "crates/gpui-android" }
+gpui_renderer_wgpu = { git = "https://github.com/zed-industries/gpui", rev = "036fc7063e0a79d535a34f17baeb87d36eceac0a" }
+ndk = { version = "0.9", features = ["nativewindow"] }
+ndk-sys = "0.6"
+parking_lot = "0.13.0"
 
 # Loro is pinned exactly; its Rust API still has breaking changes.
 loro = "=1.18.0"

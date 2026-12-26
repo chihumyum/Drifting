@@ -508,6 +508,9 @@
     "sent": "Enviado",
     "title": "Enviar feedback"
   },
+  "fileSheet": {
+    "save": "Salvar em arquivo"
+  },
   "findPanel": {
     "bookPlaceholder": "Buscar no livro inteiro…",
     "closeTitle": "Fechar (Esc)",

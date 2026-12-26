@@ -165,6 +165,9 @@
     "save": "Schnappschuss speichern",
     "title": "Verlaufsschnappschüsse"
   },
+  "fileSheet": {
+    "save": "In Datei speichern"
+  },
   "findPanel": {
     "replace": "Ersetzen",
     "replaceAll": "Alle ersetzen",

@@ -20,7 +20,10 @@
 //!   crashed threads' stack memory, which can include fragments of whatever
 //!   the app was handling; the consent text must say so. **Not on iOS**: an
 //!   app there cannot start a second process, so only Rust panics are
-//!   recorded and sent ([`with_native_crashes`]).
+//!   recorded and sent ([`with_native_crashes`]). **On Android** neither, but
+//!   the system itself remembers what ended an app: the app asks it at the
+//!   next launch and hands that in ([`record_exits`]), and it goes the way of
+//!   a panic. Of the memory in the system's own report nothing is read.
 //!
 //! **Follow-ups**: every report sent leaves a small record in
 //! `crashes/followups/`. [`CrashReporting::take_follow_up`] hands F6 the
@@ -42,6 +45,11 @@ use serde::{Deserialize, Serialize};
 use crate::identity::{Channel, Identity};
 use crate::paths::AppDirs;
 use crate::sanitize;
+
+#[cfg(any(target_os = "android", test))]
+mod exits;
+#[cfg(any(target_os = "android", test))]
+pub use exits::{Exit, last_exit, record_exits};
 
 /// Compile-time: the public DSN of the client's Sentry project.
 pub const DSN_ENV: &str = "DRIFTING_SENTRY_DSN";
@@ -157,6 +165,18 @@ struct PanicRecord {
     stacktrace: Option<Stacktrace>,
     #[serde(default)]
     debug_images: Vec<DebugImage>,
+    /// What the system calls it (`SIGSEGV`), when it was no panic.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    system: Option<String>,
+}
+
+impl PanicRecord {
+    fn kind(&self) -> CrashKind {
+        match self.system {
+            Some(_) => CrashKind::Native,
+            None => CrashKind::Panic,
+        }
+    }
 }
 
 pub struct CrashReporting {
@@ -402,6 +422,7 @@ fn install_panic_hook(crashes: PathBuf, config: &CrashConfig) {
             thread: std::thread::current().name().map(str::to_owned),
             stacktrace: sentry::integrations::backtrace::current_stacktrace(),
             debug_images: sentry::integrations::debug_images::debug_images(),
+            system: None,
         };
         tracing::error!(
             target: "panic",
@@ -470,11 +491,15 @@ fn panic_event(record: &PanicRecord) -> Event<'static> {
         ..Default::default()
     };
     event.exception = vec![Exception {
-        ty: "panic".into(),
+        ty: record.system.clone().unwrap_or_else(|| "panic".into()),
         value: Some(record.message.clone()),
         stacktrace: record.stacktrace.clone(),
         mechanism: Some(Mechanism {
-            ty: "panic".into(),
+            ty: if record.system.is_some() {
+                "app-exit-info".into()
+            } else {
+                "panic".into()
+            },
             handled: Some(false),
             ..Default::default()
         }),
@@ -562,7 +587,7 @@ impl CrashReporting {
                     &followups_dir(crashes),
                     &CrashFollowUp {
                         id: record.id.clone(),
-                        kind: CrashKind::Panic,
+                        kind: record.kind(),
                         occurred_at: record.occurred_at,
                         app_version: record.app_version.clone(),
                     },
@@ -710,6 +735,7 @@ mod tests {
             thread: Some("main".into()),
             stacktrace: sentry::integrations::backtrace::current_stacktrace(),
             debug_images: Vec::new(),
+            system: None,
         };
         let event = scrub(panic_event(&record));
         assert_eq!(event.level, sentry::Level::Fatal);
@@ -800,6 +826,7 @@ mod tests {
             thread: None,
             stacktrace: None,
             debug_images: Vec::new(),
+            system: None,
         };
         write_panic_record(dir.path(), &record);
         assert_eq!(
@@ -829,6 +856,7 @@ mod tests {
                 thread: None,
                 stacktrace: None,
                 debug_images: Vec::new(),
+                system: None,
             };
             write_panic_record(dir.path(), &record);
         }

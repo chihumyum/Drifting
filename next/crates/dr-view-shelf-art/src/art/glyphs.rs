@@ -20,13 +20,8 @@ pub struct Faces {
     pub mono: Face,
 }
 
-fn open(dir: &std::path::Path, file: &str) -> Option<Face> {
-    let file = std::fs::File::open(dir.join(file)).ok()?;
-    // SAFETY: the fonts are build products nothing writes while the app
-    // runs (as dr-ui maps them).
-    let mapped = unsafe { memmap2::Mmap::map(&file) }.ok()?;
-    let mapped: &'static memmap2::Mmap = Box::leak(Box::new(mapped));
-    let face = ttf_parser::Face::parse(&mapped[..], 0).ok()?;
+fn open(file: &str) -> Option<Face> {
+    let face = ttf_parser::Face::parse(dr_ui::fonts::bytes(file)?, 0).ok()?;
     Some(Face { face })
 }
 
@@ -35,11 +30,10 @@ pub fn faces() -> Option<&'static Faces> {
     static FACES: OnceLock<Option<Faces>> = OnceLock::new();
     FACES
         .get_or_init(|| {
-            let dir = dr_ui::fonts::locate().ok()?;
             Some(Faces {
-                serif: open(&dir, "DriftingSerif-Regular.ttf")?,
-                serif_bold: open(&dir, "DriftingSerif-Bold.ttf")?,
-                mono: open(&dir, "SarasaMonoSC-Regular.ttf")?,
+                serif: open("DriftingSerif-Regular.ttf")?,
+                serif_bold: open("DriftingSerif-Bold.ttf")?,
+                mono: open("SarasaMonoSC-Regular.ttf")?,
             })
         })
         .as_ref()

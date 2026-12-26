@@ -2,8 +2,9 @@
 //!
 //! The same start as the iPhone's (`app/drifting-ios/src/app.rs`), step for
 //! step, after what Android wants first: the environment that says where the
-//! app may write, the faces out of the APK, and a way to the system for the
-//! TLS stack.
+//! app may write, the faces out of the APK, what the system remembers of the
+//! last end, and a way to its Java side for the TLS stack, the Keystore and
+//! the clipboard.
 
 use std::path::{Path, PathBuf};
 
@@ -14,7 +15,8 @@ use dr_platform::crash::CrashConfig;
 use dr_shell::{Services, SettingsFile, ShellInfo};
 use gpui::{App, AppLifecyclePhase};
 
-use crate::{activity, fonts};
+use crate::system::Android;
+use crate::{activity, files, fonts};
 
 // The phone app has no release build: the release identity owns the 0.1
 // client's keychain items and URL scheme.
@@ -28,17 +30,13 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 fn android_main(app: AndroidApp) {
     probe::start();
     match app.internal_data_path() {
-        Some(files) => {
-            keep_to_the_apps_folder(&files);
-            match fonts::unpack(&app, &files) {
-                // SAFETY: as in `keep_to_the_apps_folder`.
-                Ok(dir) => unsafe { std::env::set_var(dr_ui::fonts::DIR_ENV, dir) },
-                Err(e) => eprintln!("the faces could not be written: {e}"),
-            }
-        }
+        Some(files) => keep_to_the_apps_folder(&files),
         None => eprintln!("Android names no folder for the app"),
     }
-    gpui_platform_android::init(app.clone());
+    if let Err(e) = fonts::give(&app) {
+        eprintln!("the faces could not be read: {e}");
+    }
+    gpui_android::init(app.clone());
     run(app);
     // The logger, the library's lock and what else is made once per process
     // are not made to start again, and Android may keep the process and start
@@ -72,24 +70,31 @@ fn run(android: AndroidApp) {
         None => SettingsFile::in_memory(),
     };
     let consent = settings.bool(dr_shell::settings::registry::CRASH_REPORTS);
-    let crash_reports = dr_platform::crash::init(CrashConfig::for_build(
+    let crash = CrashConfig::for_build(
         platform,
         dirs.as_ref(),
         VERSION,
         option_env!("DRIFTING_BUILD_COMMIT"),
         consent,
-    ));
+    );
+    // An app here starts no second process to watch it, but the system does.
+    let since = dr_platform::crash::last_exit(&crash);
+    dr_platform::crash::record_exits(&crash, &activity::crashes_since(&android, since));
+    let crash_reports = dr_platform::crash::init(crash);
     // `android-activity` sends what is printed to logcat.
     dr_platform::logging::init(&dr_platform::logging::LogConfig::for_build(
         dirs.as_ref().map(|dirs| dirs.logs.as_path()),
     ));
     crash_reports.log_status();
     activity::init_tls(&android);
+    dr_platform::android::set_system(Android(android.clone()));
 
     let opening = OpeningLibrary::start(dirs.as_ref(), VERSION);
     let deep_links = DeepLinks::new(platform.url_scheme);
+    activity::follow_links(&android, deep_links.clone());
 
-    let app = gpui_platform::application().with_assets(dr_ui::Assets::new());
+    let app = gpui::Application::with_platform(gpui_android::current_platform(false))
+        .with_assets(dr_ui::Assets::new());
     probe::platform_created();
     app.run(move |cx: &mut App| {
         probe::app_ready();
@@ -123,6 +128,7 @@ fn run(android: AndroidApp) {
             );
         }
         dr_app::views(platform, dirs.as_ref(), VERSION, cx);
+        files::init(android.clone(), cx);
         activity::answer_back(android.clone(), cx);
         activity::write_bars_in_the_themes_ink(android, cx);
         save_when_put_away(cx);

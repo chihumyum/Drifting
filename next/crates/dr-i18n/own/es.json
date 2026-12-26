@@ -169,6 +169,9 @@
     "save": "Guardar captura",
     "title": "Capturas del historial"
   },
+  "fileSheet": {
+    "save": "Guardar en un archivo"
+  },
   "findPanel": {
     "replace": "Reemplazar",
     "replaceAll": "Reemplazar todo",

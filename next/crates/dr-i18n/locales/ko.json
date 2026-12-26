@@ -504,6 +504,9 @@
     "sent": "전송됨",
     "title": "피드백 보내기"
   },
+  "fileSheet": {
+    "save": "파일로 저장"
+  },
   "findPanel": {
     "bookPlaceholder": "작품 전체에서 찾기…",
     "closeTitle": "닫기(Esc)",
