@@ -11,7 +11,7 @@
 //! from another phone) nothing can read the values any more: they count as not
 //! there, and the author signs in again.
 
-use std::io;
+use std::io::{self, Write as _};
 use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 
@@ -101,9 +101,11 @@ impl<S: Seal> RawStore for SealedFiles<S> {
         std::fs::create_dir_all(&self.folder).map_err(&write)?;
         // Whole or not at all: the old value stays until the new one is on
         // the disk.
-        std::fs::write(&part, sealed).map_err(&write)?;
-        std::fs::File::open(&part)
-            .and_then(|file| file.sync_all())
+        std::fs::File::create(&part)
+            .and_then(|mut file| {
+                file.write_all(&sealed)?;
+                file.sync_all()
+            })
             .map_err(&write)?;
         std::fs::rename(&part, &path).map_err(&write)
     }
