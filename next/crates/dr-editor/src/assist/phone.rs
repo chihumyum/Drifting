@@ -88,7 +88,7 @@ pub struct FormatKey {
 type Comment = Rc<dyn Fn(&str, &mut Window, &mut App)>;
 type HandOver = Rc<dyn Fn(String, &mut Window, &mut App)>;
 
-/// What a name's card asks of the shell.
+/// What a name's card and the system's menu ask of the shell.
 struct Host {
     comment: Comment,
     agent: HandOver,
@@ -687,7 +687,14 @@ fn take_item(assist: &Entity<Assist>, taken: Taken, window: &mut Window, cx: &mu
             });
         }
         Taken::Comment => {
-            assist.update(cx, |a, cx| a.comment_selection(cx));
+            // Words of two entries at once have no comment of their own: it
+            // is for the entry the caret is in, as from the row.
+            if !assist.update(cx, |a, cx| a.comment_selection(cx))
+                && let Some(entry) = assist.read(cx).entry(cx)
+                && let Some(comment) = cx.try_global::<Host>().map(|host| host.comment.clone())
+            {
+                comment(&entry, window, cx);
+            }
         }
         Taken::Agent => assist.update(cx, |a, cx| a.hand_over_selection(window, cx)),
     }
