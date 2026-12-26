@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use dr_editor::ChapterEditor;
 use dr_shell::nav::{Open, Target};
+use dr_shell::pages;
 use dr_shell::settings::registry;
 use dr_shell::workspace::phone::{StandInKeyboard, stand::Stand};
 use dr_shell::workspace::{RightTab, Side};
@@ -16,8 +17,8 @@ use dr_shell::{Services, Settings, SettingsFile, ShellInfo, Workspace as Shell};
 use dr_ui::text_menu::{self, Edit, Item, Menu, System};
 use dr_workspace::{Actor, Workspace, WorkspaceOptions, library_options};
 use gpui::{
-    Bounds, Entity, Focusable as _, Pixels, PlatformInput, Point, TestAppContext, TouchEvent,
-    TouchId, TouchPhase, VisualTestContext, point, px, size,
+    AppContext as _, Bounds, Entity, Focusable as _, Pixels, PlatformInput, Point, TestAppContext,
+    TouchEvent, TouchId, TouchPhase, VisualTestContext, point, px, size,
 };
 use gpui_prose::ProseEditor;
 use gpui_prose::text::BlockKind;
@@ -1528,6 +1529,87 @@ fn a_comment_has_the_row_over_the_keyboard(cx: &mut TestAppContext) {
     assert!(seen(cx, "phone-keys").is_none());
 }
 
+/// Whether a finger that moves the page leaves the keyboard up.
+fn keyboard_stays(view: &Entity<Shell>, cx: &mut VisualTestContext) -> bool {
+    pump(cx);
+    let ws = view.clone();
+    cx.update(|window, cx| ws.read(cx).keeps_keyboard(window, cx))
+}
+
+/// Reading back while writing: the page goes under the finger, the caret and
+/// the keyboard stay (the author, 2026-12-26: 「向上滚动会自动把键盘收起来，
+/// 这个不太合理吧」).
+#[gpui::test]
+fn reading_back_while_writing_keeps_the_keyboard(cx: &mut TestAppContext) {
+    let e = env();
+    let (view, cx) = open(cx, &e);
+    assert!(!keyboard_stays(&view, cx), "none is up");
+    pan(cx, -600.0);
+    tap(cx, point(px(200.0), px(300.0)));
+    keyboard(cx, KEYBOARD);
+    assert!(writing(&view, cx));
+    assert!(keyboard_stays(&view, cx));
+    let before = scrolled(&view, cx);
+    pan(cx, 180.0);
+    assert!(scrolled(&view, cx) < before - 100.0, "the page went along");
+    assert!(writing(&view, cx));
+    assert!(keyboard_stays(&view, cx));
+    press(cx, "phone-keys-hide");
+    keyboard(cx, 0.0);
+    assert!(!keyboard_stays(&view, cx));
+}
+
+/// The text tapped over the half-open timeline: the timeline makes room for
+/// the keyboard, the caret's line stands over it, and the timeline is back
+/// once the keyboard goes (the author, 2026-12-26: 「编辑时那个input cursor
+/// 区域好像会被隐藏掉」).
+#[gpui::test]
+fn the_timeline_makes_room_for_writing(cx: &mut TestAppContext) {
+    let e = env();
+    let (view, cx) = open(cx, &e);
+    cx.update(|_, cx| {
+        pages::add_v3_bottom_panel(cx, |_, _, cx| {
+            Some(pages::BottomPanel::new(cx.new(|_| Nothing)))
+        })
+    });
+    view.update_in(cx, |ws, window, cx| ws.stand_at(Stand::Foot, window, cx));
+    let timeline = seen(cx, "phone-timeline").expect("the timeline is up");
+    // The last line over it.
+    let at = point(px(200.0), timeline.top() - px(24.0));
+    tap(cx, at);
+    assert!(writing(&view, cx));
+    keyboard(cx, KEYBOARD);
+    assert!(writing(&view, cx), "still, with the keyboard up");
+    let row = seen(cx, "phone-keys").expect("the row over the keyboard");
+    let paper = seen(cx, "phone-paper").unwrap();
+    assert_eq!(paper.bottom(), px(H), "the paper has the window");
+    let head = body(&view, cx).read_with(cx, |p, _| p.selection().head);
+    let caret = on_char(&view, cx, head);
+    assert!(
+        caret.y > px(0.0) && caret.y + px(16.0) <= row.top(),
+        "{caret:?} {row:?}"
+    );
+    if let Some(timeline) = seen(cx, "phone-timeline") {
+        assert!(timeline.top() >= row.top(), "{timeline:?} {row:?}");
+    }
+    press(cx, "phone-keys-hide");
+    keyboard(cx, 0.0);
+    assert_eq!(view.read_with(cx, |ws, cx| ws.stand(cx)), Stand::Foot);
+    let back = seen(cx, "phone-timeline").expect("the timeline is back");
+    assert_eq!(back.top(), timeline.top());
+}
+
+struct Nothing;
+impl gpui::Render for Nothing {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        _: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        gpui::div()
+    }
+}
+
 /// How far the page in front is scrolled.
 fn scrolled(view: &Entity<Shell>, cx: &mut VisualTestContext) -> f32 {
     pump(cx);
@@ -1762,6 +1844,43 @@ fn a_comment_written_on_its_page_has_the_row_too(cx: &mut TestAppContext) {
     press(cx, "phone-keys-hide");
     keyboard(cx, 0.0);
     assert!(seen(cx, "phone-keys").is_none());
+}
+
+/// Beside the page, in the list of comments, one is not written in: its
+/// words tapped, 「审阅」 fills with its page and the caret is in it, over the
+/// keyboard, which stays (the author, 2026-12-26: 「让右栏变为铺满，然后把被
+/// Edit的那个批注全屏显示出来，并进入编辑态吧」).
+#[gpui::test]
+fn a_comment_tapped_in_the_list_fills_the_window_to_be_written_in(cx: &mut TestAppContext) {
+    let e = env();
+    let comment = id_of(&call_as(
+        &Actor::User,
+        &e.ws,
+        "comment.create",
+        json!({"book": e.book, "target": {"kind": "entry", "id": e.chapter}, "body": "写得太快"}),
+    ));
+    let (view, cx) = open(cx, &e);
+    view.update_in(cx, |ws, window, cx| {
+        ws.right.panes.reveal(RightTab::Review);
+        ws.stand_at(Stand::Side(Side::Right), window, cx);
+    });
+    let words: &'static str = format!("review-primary-card-body-{comment}").leak();
+    until(cx, "the comment's card", |cx| seen(cx, words).is_some());
+    let at = seen(cx, words).unwrap();
+    assert!(at.left() > px(20.0), "beside the page: {at:?}");
+    tap(cx, at.center());
+    let right = Stand::SideFull(Side::Right);
+    assert_eq!(view.read_with(cx, |ws, cx| ws.stand(cx)), right);
+    keyboard(cx, KEYBOARD);
+    let field = seen(cx, "review-sheet-editor").expect("the comment is written in");
+    let row = seen(cx, "phone-keys").expect("the row over the keyboard");
+    assert!(field.bottom() <= row.top(), "{field:?} {row:?}");
+    assert!(keyboard_stays(&view, cx));
+    // Let go, it is there to be read, and the page is not left.
+    press(cx, "phone-keys-hide");
+    keyboard(cx, 0.0);
+    assert!(seen(cx, "review-sheet-editor").is_none());
+    assert_eq!(view.read_with(cx, |ws, cx| ws.stand(cx)), right);
 }
 
 /// A long name breaks its line before ×.

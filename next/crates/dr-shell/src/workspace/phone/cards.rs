@@ -1,5 +1,6 @@
-//! The cards the phone's shell opens across the window's foot: what can be
-//! done to the page in front (⋯), its outline, an open paper's own.
+//! The rounds at the paper's lower right (the timeline's, and ⋯ left of it),
+//! and the cards the phone's shell opens across the window's foot: what can
+//! be done to the page in front (⋯), and its outline.
 
 use std::rc::Rc;
 
@@ -11,7 +12,7 @@ use dr_ui::{
     glass::{self, Ground, Kind, Mode, Spec, Tone},
     sand::{self, Icon},
     style::DrStyled,
-    tokens::{Rgb, surface},
+    tokens::surface,
     touch,
 };
 use dr_workspace::journal::JournalEntry;
@@ -22,23 +23,30 @@ use gpui::{
 };
 
 use super::super::{Workspace, outline, page_actions, title_of, undo};
+use super::stand::Stand;
 use crate::actions::ToggleImmersiveWriting;
 use crate::nav::Target;
 use crate::settings::registry as r;
 use crate::strings::t;
 
-/// The round over the paper's foot.
+/// The rounds over the paper's foot: how large, how far from its side and
+/// from what is under them, and how far from each other.
 pub(super) const ROUND: f32 = 48.0;
 pub(super) const ROUND_RIGHT: f32 = 12.0;
 pub(super) const ROUND_UP: f32 = 4.0;
+const ROUND_APART: f32 = 8.0;
+
+/// How far from the paper's right the round at `place` stands, the corner's
+/// first.
+fn round_right(place: usize) -> f32 {
+    ROUND_RIGHT + place as f32 * (ROUND + ROUND_APART)
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Card {
     /// ⋯: the page's toggles and actions.
     Page,
     Outline,
-    /// The open paper at this tab, held in the foot row.
-    Paper(usize),
 }
 
 impl Workspace {
@@ -61,34 +69,43 @@ fn has_actions(target: Option<&Target>, cx: &App) -> bool {
     })
 }
 
-#[allow(clippy::too_many_arguments)]
-fn round(
+/// How one of the rounds looks.
+struct Look {
     id: &'static str,
     icon: Icon,
-    dim: bool,
-    ground: Rgb,
     label: SharedString,
+    /// Which it is from the corner.
+    place: usize,
+    selected: bool,
+    dim: bool,
+}
+
+fn round(
+    ws: &Workspace,
+    look: Look,
     on_click: impl Fn(&mut Window, &mut App) + 'static,
     window: &mut Window,
     cx: &mut Context<Workspace>,
 ) -> AnyElement {
     let p = Theme::of(window, cx).palette;
+    let ground = super::paper_ground(ws, p);
+    let id = look.id;
     div()
         .absolute()
-        .right(px(ROUND_RIGHT))
-        .bottom(px(touch::foot(cx) + ROUND_UP))
+        .right(px(round_right(look.place)))
+        .bottom(px(ws.phone.foot_up + ROUND_UP))
         // The press is the button's, not the text's under it, and the text
         // does not show through it.
         .occlude()
         .rounded_full()
         .bg(ground.solid())
-        .when(dim, |el| el.opacity(super::super::chrome::MOON_DIM))
+        .when(look.dim, |el| el.opacity(super::super::chrome::MOON_DIM))
         .child(
             glass::glass_box(
                 id,
                 Kind::Rest,
                 Mode::default(),
-                false,
+                look.selected,
                 Spec::new(Tone::Clear, ROUND / 2.0).ground(Ground::Uneven),
                 window,
                 cx,
@@ -100,51 +117,93 @@ fn round(
             .items_center()
             .justify_center()
             .role(gpui::Role::Button)
-            .aria_label(label)
+            .aria_label(look.label)
             .on_click(move |_, window, cx| on_click(window, cx))
-            .child(sand::icon(icon, 22.0, p.ink(2).solid())),
+            .child(sand::icon(
+                look.icon,
+                22.0,
+                p.ink(if look.selected { 1 } else { 2 }).solid(),
+            )),
         )
         .child(touch::fixed())
         .into_any_element()
 }
 
-/// ⋯ over the paper's foot, on a page that has something to do.
-pub(super) fn more_button(
+/// What stands at the paper's lower right: the timeline's button, and left of
+/// it ⋯ on a page that has something to do. They stand on the timeline as it
+/// comes up.
+pub(super) fn corner(
     ws: &Workspace,
+    stand: Stand,
     window: &mut Window,
     cx: &mut Context<Workspace>,
-) -> Option<AnyElement> {
-    has_actions(ws.nav.current(), cx).then(|| {
+) -> Vec<AnyElement> {
+    let mut rounds = Vec::new();
+    if ws.has_bottom_view(cx) {
+        let shown = matches!(stand, Stand::Foot | Stand::FootFull);
+        let label = if shown {
+            keys::v3_shell::COLLAPSE_TIMELINE
+        } else {
+            keys::v3_shell::EXPAND_TIMELINE
+        };
         let entity = cx.entity();
-        round(
-            "phone-more",
-            Icon::More,
-            false,
-            super::paper_ground(ws, Theme::of(window, cx).palette),
-            t(cx, keys::editor_top_bar::actions::MORE),
-            move |_, cx| entity.update(cx, |ws, cx| ws.show_card(Some(Card::Page), cx)),
-            window,
-            cx,
-        )
-    })
+        let look = Look {
+            id: "phone-timeline-toggle",
+            icon: Icon::Bamboo,
+            label: t(cx, label),
+            place: 0,
+            selected: shown,
+            dim: false,
+        };
+        let turn = move |window: &mut Window, cx: &mut App| {
+            let to = if shown { Stand::Paper } else { Stand::Foot };
+            entity.update(cx, |ws, cx| ws.stand_at(to, window, cx))
+        };
+        rounds.push(round(ws, look, turn, window, cx));
+    }
+    if has_actions(ws.nav.current(), cx) {
+        let entity = cx.entity();
+        let look = Look {
+            id: "phone-more",
+            icon: Icon::More,
+            label: t(cx, keys::editor_top_bar::actions::MORE),
+            place: rounds.len(),
+            selected: false,
+            dim: false,
+        };
+        let open = move |_: &mut Window, cx: &mut App| {
+            entity.update(cx, |ws, cx| ws.show_card(Some(Card::Page), cx))
+        };
+        rounds.push(round(ws, look, open, window, cx));
+    }
+    rounds
 }
 
-/// The way out of immersive writing, where ⋯ stood.
+/// How much of the paper's foot the rounds at its right take.
+pub(super) fn corner_width(ws: &Workspace, cx: &App) -> f32 {
+    let rounds =
+        usize::from(ws.has_bottom_view(cx)) + usize::from(has_actions(ws.nav.current(), cx));
+    round_right(rounds)
+}
+
+/// The way out of immersive writing, in the rounds' corner.
 pub(super) fn leave_immersion(
     ws: &Workspace,
     window: &mut Window,
     cx: &mut Context<Workspace>,
 ) -> AnyElement {
-    round(
-        "phone-leave-immersion",
-        Icon::Incense,
-        true,
-        super::paper_ground(ws, Theme::of(window, cx).palette),
-        t(cx, keys::immersive_writing::LEAVE),
-        |window, cx| window.dispatch_action(Box::new(ToggleImmersiveWriting), cx),
-        window,
-        cx,
-    )
+    let look = Look {
+        id: "phone-leave-immersion",
+        icon: Icon::Incense,
+        label: t(cx, keys::immersive_writing::LEAVE),
+        place: 0,
+        selected: false,
+        dim: true,
+    };
+    let leave = |window: &mut Window, cx: &mut App| {
+        window.dispatch_action(Box::new(ToggleImmersiveWriting), cx)
+    };
+    round(ws, look, leave, window, cx)
 }
 
 /// The open card, if one is.
@@ -157,7 +216,6 @@ pub(super) fn layer(
     let content = match card {
         Card::Page => page_card(ws, window, cx),
         Card::Outline => outline_card(ws, window, cx),
-        Card::Paper(index) => paper_card(ws, index, window, cx),
     };
     let Some(content) = content else {
         ws.phone.card = None;
@@ -169,7 +227,6 @@ pub(super) fn layer(
     let id = match card {
         Card::Page => "phone-page-card",
         Card::Outline => "phone-outline-card",
-        Card::Paper(_) => "phone-paper-card",
     };
     Some(touch::sheet(id, content, close, window, cx))
 }
@@ -312,6 +369,8 @@ fn page_card(
             cx,
         ));
     let mut card = div().pb(px(8.0)).flex().flex_col().child(tools);
+    // Where ⋯ was tapped.
+    let more = round_right(usize::from(ws.has_bottom_view(cx)));
     if let Some(last) = ws.next_undo(cx) {
         card = card
             .child(hairline(&theme))
@@ -356,8 +415,8 @@ fn page_card(
                     entity.update(cx, |ws, cx| ws.show_card(None, cx));
                     // The card's foot came up over ⋯: a second tap there puts
                     // the card away, and never deletes the page.
-                    let more = window.viewport_size().width - px(ROUND_RIGHT + ROUND);
-                    if !(danger && e.position().x >= more) {
+                    let from_right = f32::from(window.viewport_size().width - e.position().x);
+                    if !(danger && (more..=more + ROUND).contains(&from_right)) {
                         run(window, cx);
                     }
                 });
@@ -441,57 +500,6 @@ fn outline_card(
             .flex_col()
             .child(title(name, &theme))
             .child(list)
-            .into_any_element(),
-    )
-}
-
-/// An open paper held in the foot row: its name, and closing it.
-fn paper_card(
-    ws: &mut Workspace,
-    index: usize,
-    window: &mut Window,
-    cx: &mut Context<Workspace>,
-) -> Option<AnyElement> {
-    let theme = Theme::of(window, cx);
-    let leaf = ws.nav.tabs().get(index)?.focused().clone();
-    let (target, preview) = (leaf.target, leaf.preview);
-    let entity = cx.entity();
-    let keep = preview.then(|| {
-        let entity = cx.entity();
-        MenuItem::new(
-            "phone-paper-keep",
-            Icon::StoneSunk,
-            t(cx, keys::phone::KEEP_TAB),
-        )
-        .on_click(move |_, _, cx| {
-            entity.update(cx, |ws, cx| {
-                ws.phone.card = None;
-                ws.keep_paper(index + 1, cx);
-                cx.notify();
-            })
-        })
-    });
-    Some(
-        div()
-            .flex()
-            .flex_col()
-            .child(title(title_of(&ws.book, &target, cx), &theme))
-            .child(
-                div().px(px(8.0)).pb(px(8.0)).children(keep).child(
-                    MenuItem::new(
-                        "phone-paper-close",
-                        Icon::Close,
-                        t(cx, keys::top_timeline::CLOSE_TAB),
-                    )
-                    .on_click(move |_, _, cx| {
-                        entity.update(cx, |ws, cx| {
-                            ws.phone.card = None;
-                            ws.nav.close(index);
-                            ws.changed(cx);
-                        })
-                    }),
-                ),
-            )
             .into_any_element(),
     )
 }

@@ -6,7 +6,6 @@
 //! panel or the timeline from the foot, each at its half or filled.
 
 use super::super::sidebar::Side;
-use super::foot::{MARK_W, PILL_MAX};
 
 /// How much of the paper stays in the window beside an open side panel.
 pub const STRIP: f32 = 52.0;
@@ -23,6 +22,10 @@ const REST: f32 = 48.0;
 const NEXT_PAPER: f32 = 34.0;
 /// The paper's share of the window over the timeline's half.
 pub const PAPER_SHARE: f32 = 0.46;
+
+/// What scrolls under the foot row fades into the desk over this much above
+/// it.
+pub const BAR_FADE: f32 = 24.0;
 
 /// What lies over (or beside) the paper.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -166,12 +169,28 @@ pub fn paper_beside(at: usize, papers: usize, dx: f32) -> Option<usize> {
     }
 }
 
-/// How far along the row of pills goes for the one in `front` of `count` to
-/// stand in the middle of a row `room` wide, never past either end.
-pub fn pills_along(front: usize, count: usize, room: f32) -> f32 {
-    let all = count.saturating_sub(1) as f32 * MARK_W + PILL_MAX;
-    let middle = front as f32 * MARK_W + PILL_MAX / 2.0;
+/// How far along the row of pills goes for the one in `front` to stand in
+/// the middle of a row `room` wide, never past either end. `widths` are the
+/// pills', in the row's order.
+pub fn pills_along(widths: &[f32], front: usize, room: f32) -> f32 {
+    let all: f32 = widths.iter().sum();
+    let before: f32 = widths.iter().take(front).sum();
+    let middle = before + widths.get(front).copied().unwrap_or(0.0) / 2.0;
     (middle - room / 2.0).clamp(0.0, (all - room).max(0.0))
+}
+
+/// How many of the open tabs stand before Project Home's paper, once the
+/// tabs that were `were` are `now`: it stays between its neighbours as tabs
+/// before it close, and one opened comes after everything.
+pub fn home_among(home: usize, were: &[String], now: &[String]) -> usize {
+    let gone = if now.len() < were.len() {
+        let before = were.iter().take(home);
+        before.filter(|key| !now.contains(key)).count()
+    } else {
+        // Another tab in the place of one is a preview's.
+        0
+    };
+    (home - gone.min(home)).min(now.len())
 }
 
 #[cfg(test)]
@@ -253,13 +272,33 @@ mod tests {
 
     #[test]
     fn the_front_paper_stands_in_the_middle_of_a_row_that_slides() {
+        let row = |count: usize, front: usize| {
+            let mut widths = vec![34.0; count];
+            widths[front] = 148.0;
+            pills_along(&widths, front, 260.0)
+        };
         // All of them fit.
-        assert_eq!(pills_along(0, 3, 260.0), 0.0);
-        assert_eq!(pills_along(2, 3, 260.0), 0.0);
+        assert_eq!(row(3, 0), 0.0);
+        assert_eq!(row(3, 2), 0.0);
         // Ten: the first and the last stand at their ends.
-        assert_eq!(pills_along(0, 10, 260.0), 0.0);
-        assert_eq!(pills_along(9, 10, 260.0), 9.0 * MARK_W + PILL_MAX - 260.0);
-        assert_eq!(pills_along(5, 10, 260.0), 5.0 * MARK_W + 74.0 - 130.0);
-        assert_eq!(pills_along(0, 0, 260.0), 0.0);
+        assert_eq!(row(10, 0), 0.0);
+        assert_eq!(row(10, 9), 9.0 * 34.0 + 148.0 - 260.0);
+        assert_eq!(row(10, 5), 5.0 * 34.0 + 74.0 - 130.0);
+        // All open, each as wide as its name.
+        assert_eq!(pills_along(&[90.0, 148.0, 60.0, 120.0], 1, 260.0), 34.0);
+        assert_eq!(pills_along(&[], 0, 260.0), 0.0);
+    }
+
+    #[test]
+    fn project_home_keeps_its_place_among_the_papers() {
+        let keys = |keys: &str| -> Vec<String> { keys.chars().map(String::from).collect() };
+        let among = |home, were: &str, now: &str| home_among(home, &keys(were), &keys(now));
+        assert_eq!(among(0, "", "a"), 0, "one opened comes after it");
+        assert_eq!(among(1, "ab", "abc"), 1);
+        assert_eq!(among(2, "abc", "bc"), 1, "one before it closed");
+        assert_eq!(among(1, "abc", "ab"), 1, "one after it closed");
+        assert_eq!(among(2, "abc", "axc"), 2, "a preview in another's place");
+        assert_eq!(among(2, "abc", ""), 0, "all of them closed");
+        assert_eq!(among(5, "ab", "ab"), 2, "never past the last");
     }
 }

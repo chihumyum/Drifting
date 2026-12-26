@@ -472,6 +472,18 @@ pub struct BookLayout {
         deserialize_with = "crate::v3::tab_fill::lenient_choices"
     )]
     pub tab_unfilled_layouts: BTreeMap<String, crate::v3::tab_fill::UnfilledLayout>,
+    /// How many tabs stand before Project Home among a phone's papers; null
+    /// while it is closed. The first of them unless the author moved on.
+    #[serde(default = "home_first", skip_serializing_if = "is_home_first")]
+    pub phone_home: Option<usize>,
+}
+
+fn home_first() -> Option<usize> {
+    Some(0)
+}
+
+fn is_home_first(home: &Option<usize>) -> bool {
+    *home == home_first()
 }
 
 /// Where [`Workspace::book_memory`] lives: F2's `local_state` (scope
@@ -965,6 +977,7 @@ impl Workspace {
             .as_ref()
             .map(|layout| layout.tab_unfilled_layouts.clone())
             .unwrap_or_default();
+        let home = saved.as_ref().map_or_else(home_first, |l| l.phone_home);
         self.bottom.layout = saved.map(|l| l.bottom).unwrap_or_default();
         self.bottom.forget();
         self.read_book_memory(cx);
@@ -983,6 +996,7 @@ impl Workspace {
         self.focused_editor = None;
         self.touched = None;
         self.title_first = None;
+        self.papers_restored(home);
         self.phone_restored();
     }
 
@@ -1823,6 +1837,7 @@ impl Workspace {
             bottom: self.bottom.layout.clone(),
             tab_fill_layouts: self.tab_fill_layouts.clone(),
             tab_unfilled_layouts: self.tab_unfilled_layouts.clone(),
+            phone_home: self.phone.papers.home,
         }
     }
 

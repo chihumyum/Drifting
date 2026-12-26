@@ -1101,12 +1101,15 @@
     "signIn": "Volver a iniciar sesión"
   },
   "phone": {
+    "closeAllTabs": "Cerrar todas",
     "format": "Formato",
     "hideKeyboard": "Ocultar teclado",
-    "keepTab": "Conservar pestaña",
     "links": "Enlaces",
     "noteMemory": "Escribe algo para recordar…",
     "search": "Buscar",
+    "tabsClosed_many": "{{count}} pestañas cerradas",
+    "tabsClosed_one": "{{count}} pestaña cerrada",
+    "tabsClosed_other": "{{count}} pestañas cerradas",
     "yesterday": "Ayer"
   },
   "phoneSettings": {

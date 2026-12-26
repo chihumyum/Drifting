@@ -939,7 +939,7 @@ pub fn back(window: &mut Window, cx: &mut App) -> bool {
 }
 
 /// Laid in what [`back`] closes.
-fn closes_on_back(close: impl Fn(&mut Window, &mut App) + 'static) -> impl IntoElement {
+pub fn closes_on_back(close: impl Fn(&mut Window, &mut App) + 'static) -> impl IntoElement {
     canvas(
         |_, _, _| {},
         move |_, (), window, _| {

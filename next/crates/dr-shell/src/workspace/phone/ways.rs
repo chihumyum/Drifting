@@ -9,8 +9,8 @@
 //!
 //! × is at the paper's upper right while the page's head shows, and as soon
 //! as a finger brings the page back down; read on, or come back to where it
-//! was read, it is out of the way. The page's own card in the foot row (`cards::Card::Paper`)
-//! closes it as well.
+//! was read, it is out of the way. Every page has it but Project Home while
+//! nothing else is open; on the 「新建」 page it goes back to the one before.
 
 use dr_i18n::keys;
 use dr_ui::{
@@ -31,8 +31,8 @@ use gpui_prose::layout::BookPos;
 
 use super::super::editors::PageView;
 use super::super::{Workspace, title_of};
-use super::cards::{ROUND, ROUND_RIGHT, ROUND_UP};
-use crate::nav::{Leaf, Open, Target};
+use super::cards::{self, ROUND, ROUND_RIGHT, ROUND_UP};
+use crate::nav::{Leaf, Open, Page, Target};
 use crate::strings::t;
 
 /// The close button: its size, and how far it stands under the clock.
@@ -223,24 +223,28 @@ impl Workspace {
     /// Closes the page in front. One a name led to gives way to the page the
     /// name was in, if that is still open.
     pub(super) fn close_front(&mut self, cx: &mut Context<Self>) {
-        let Some(index) = self.nav.active_index() else {
+        let Some(front) = self.front_paper() else {
+            self.leave_new(cx);
             return;
         };
         self.keep_steps();
         let from = self.phone.ways.steps.pop().map(|step| step.from.target);
-        self.nav.close(index);
         let open = from.and_then(|from| self.nav.tabs().iter().position(|t| t.contains(&from)));
         if let Some(open) = open {
             self.nav.activate(open);
         }
-        self.changed(cx);
+        self.close_paper(front, cx);
     }
 
     /// How far on the page in front is, in px; nothing for one that does not
     /// say.
     fn front_scrolled(&self, cx: &App) -> f32 {
+        let desk = |view| {
+            crate::pages::desk_scroll(view, cx).map_or(0.0, |scroll| -f32::from(scroll.offset().y))
+        };
         let Some(target) = self.nav.current() else {
-            return 0.0;
+            let home = self.v3_home.as_ref().filter(|_| !self.nav.creating());
+            return home.map_or(0.0, |home| desk(home.entity_id()));
         };
         let Some(page) = self.editors.get(&target.key()) else {
             return 0.0;
@@ -248,8 +252,7 @@ impl Workspace {
         if let Some(entry) = &page.v3 {
             -f32::from(entry.read(cx).scroll_handle().offset().y)
         } else if let Some(module) = &page.module {
-            crate::pages::desk_scroll(module.view.entity_id(), cx)
-                .map_or(0.0, |scroll| -f32::from(scroll.offset().y))
+            desk(module.view.entity_id())
         } else {
             page.view
                 .as_ref()
@@ -263,9 +266,14 @@ impl Workspace {
 pub(super) fn keep(ws: &mut Workspace, window: &Window, cx: &mut Context<Workspace>) {
     ws.keep_steps();
     ws.arrive(cx);
-    let Some(page) = ws.nav.current().map(Target::key) else {
+    if !ws.front_closes() {
         ws.phone.ways.close.page = None;
         return;
+    }
+    let page = match ws.nav.page() {
+        Page::Target(target) => target.key(),
+        Page::Home => "home".to_owned(),
+        Page::New => "new".to_owned(),
     };
     let y = ws.front_scrolled(cx);
     let reduce = Theme::of(window, cx).reduce_motion;
@@ -286,6 +294,7 @@ pub(super) fn back_button(
     let label = format!("{} {name}", t(cx, keys::shell_ui::BACK_PLAIN));
     let ground = super::paper_ground(ws, p);
     let entity = cx.entity();
+    let room = window_w - ROUND_RIGHT - cards::corner_width(ws, cx) - 4.0;
     let button = glass::glass_box(
         "phone-back-along-name",
         Kind::Rest,
@@ -297,7 +306,7 @@ pub(super) fn back_button(
     )
     .debug_selector(|| "phone-back-along-name".into())
     .h(px(ROUND))
-    .max_w(px((window_w - 2.0 * ROUND_RIGHT - ROUND - 12.0).min(240.0)))
+    .max_w(px(room.min(240.0)))
     .pl(px(10.0))
     .pr(px(18.0))
     .rounded(px(ROUND / 2.0))
@@ -326,7 +335,7 @@ pub(super) fn back_button(
         div()
             .absolute()
             .left(px(ROUND_RIGHT))
-            .bottom(px(touch::foot(cx) + ROUND_UP))
+            .bottom(px(ws.phone.foot_up + ROUND_UP))
             .occlude()
             .rounded(px(ROUND / 2.0))
             .bg(ground.solid())

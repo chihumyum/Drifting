@@ -1081,12 +1081,14 @@
     "signIn": "重新登录"
   },
   "phone": {
+    "closeAllTabs": "全部关闭",
     "format": "格式",
     "hideKeyboard": "收起键盘",
-    "keepTab": "保留标签页",
     "links": "链接",
     "noteMemory": "记下一条……",
     "search": "搜索",
+    "tabsClosed_one": "已关闭 {{count}} 个标签页",
+    "tabsClosed_other": "已关闭 {{count}} 个标签页",
     "yesterday": "昨天"
   },
   "phoneSettings": {

@@ -1086,12 +1086,14 @@
     "signIn": "再ログイン"
   },
   "phone": {
+    "closeAllTabs": "すべて閉じる",
     "format": "書式",
     "hideKeyboard": "キーボードを閉じる",
-    "keepTab": "タブを残す",
     "links": "リンク",
     "noteMemory": "覚えておくことを入力…",
     "search": "検索",
+    "tabsClosed_one": "{{count}}個のタブを閉じました",
+    "tabsClosed_other": "{{count}}個のタブを閉じました",
     "yesterday": "昨日"
   },
   "phoneSettings": {

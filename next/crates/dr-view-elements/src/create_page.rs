@@ -33,6 +33,7 @@ use dr_ui::{
     sand::{self, Icon, Kind},
     style::DrStyled,
     tokens::radius,
+    touch,
 };
 use dr_workspace::commands::v3::types::{ProjectTab, TabMount};
 use gpui::{prelude::*, *};
@@ -399,6 +400,12 @@ impl Render for CreatePage {
                     .child(menu),
             )
         });
+        // A phone's paper goes under the status bar and the foot row, and to
+        // the window's sides; × is in its corner.
+        let (head, foot, side) = match touch::is_phone(cx) {
+            true => (touch::head(cx) + 64.0, touch::foot(cx) + 24.0, 22.0),
+            false => (96.0, 120.0, 0.0),
+        };
         scroll_y("v5-new-page")
             .size_full()
             .child(
@@ -406,8 +413,9 @@ impl Render for CreatePage {
                     .w(px(576.0))
                     .max_w(relative(1.0))
                     .mx_auto()
-                    .pt(px(96.0))
-                    .pb(px(120.0))
+                    .pt(px(head))
+                    .pb(px(foot))
+                    .px(px(side))
                     .flex()
                     .flex_col()
                     .gap(px(22.0))

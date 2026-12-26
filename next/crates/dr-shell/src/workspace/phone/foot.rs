@@ -1,54 +1,67 @@
-//! The phone's foot: the row under the thumb (the moons, the open papers,
-//! the timeline's button), and the timeline that rises from it.
+//! The phone's foot: the row under the thumb (the moons, the open papers, a
+//! new one), and the timeline that rises from it.
+
+use std::collections::HashMap;
 
 use dr_i18n::keys;
 use dr_ui::{
     Theme,
+    anim::{self, Tween},
     components::{PillRow, menu::float_shadow},
-    fonts::Role,
+    fonts::{Role, weight},
     glass::{self, Ground, Kind, Mode, Spec, Tone},
-    sand::{self, Icon, KindMark},
+    sand::{self, Icon},
     style::DrStyled,
-    tokens::color::Rgb,
+    tokens::motion,
     touch,
 };
 use gpui::{
-    AnyElement, Context, ElementId, InteractiveElement as _, IntoElement as _, ParentElement as _,
-    Pixels, Point, ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Window, div, linear_color_stop, linear_gradient, prelude::FluentBuilder as _, px,
+    AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, Pixels, Point, ScrollHandle, SharedString, StatefulInteractiveElement as _,
+    Styled as _, TextRun, Window, div, linear_color_stop, linear_gradient,
+    prelude::FluentBuilder as _, px,
 };
 
 use super::super::sidebar::Side;
-use super::super::{Workspace, chrome, title_of};
-use super::cards::Card;
+use super::super::{Workspace, chrome};
+use super::papers::{Face, centered};
 use super::stand::{self, Stand};
 use super::{FOOT_RADIUS, FOOT_ROW, GRAB, Room};
-use crate::actions::ShowProjectHome;
 use crate::strings::t;
 
 /// A button of the row, and a paper's mark in it.
 const BUTTON: f32 = 44.0;
-pub(super) const MARK_W: f32 = 34.0;
+const MARK_W: f32 = 34.0;
 /// Half of a pair of moons: its two buttons overlap a little.
 const HALF_MOON: f32 = 34.0;
 const MOON: f32 = 24.0;
 const PILL_H: f32 = 40.0;
 /// The row's room at the window's sides.
 const PAD: f32 = 10.0;
-/// What scrolls under the row fades into the desk over this much above it.
-const FADE: f32 = 24.0;
 /// Room between the pills and the rounds they go on under.
 const PILL_PAD: f32 = 4.0;
-/// The front paper's pill, at most.
-pub(super) const PILL_MAX: f32 = 148.0;
+/// An open pill: its room before the mark, the mark, the room between it and
+/// the name, the room after the name; at most this wide; and between two.
+const PILL_BEFORE: f32 = 11.0;
+const PILL_MARK: f32 = 18.0;
+const PILL_GAP: f32 = 7.0;
+const PILL_AFTER: f32 = 14.0;
+const PILL_MAX: f32 = 148.0;
+const PILL_APART: f32 = 6.0;
 
 /// The row of open papers: all of them, sliding along under a finger once
 /// they are more than fit.
 #[derive(Default)]
 pub(super) struct Pills {
     scroll: ScrollHandle,
-    /// The front paper and how many there were when the row last went to it.
-    shown: Option<(usize, usize)>,
+    /// How far each paper's pill is open, from its mark alone to its name
+    /// beside it.
+    open: HashMap<String, Tween>,
+    /// The front paper, how many there were, and whether all were open when
+    /// the row last went to the front one.
+    shown: Option<(Option<usize>, usize, bool)>,
+    /// The row keeps the front one in its middle while the pills open.
+    following: bool,
 }
 
 impl Pills {
@@ -57,27 +70,74 @@ impl Pills {
         self.scroll.max_offset().x > px(0.5)
     }
 
+    /// How far each of `faces` is open now, all of them or the one in
+    /// `front`; whether one is on its way.
+    fn opened(
+        &mut self,
+        faces: &[Face],
+        front: Option<usize>,
+        all: bool,
+        reduce: bool,
+    ) -> (Vec<f32>, bool) {
+        let now = anim::now();
+        // One paper more grows out of its mark; one in another's place (a
+        // preview's) is there as that was.
+        let more = faces.len() > self.open.len() && !self.open.is_empty();
+        let mut open = HashMap::with_capacity(faces.len());
+        let mut moving = false;
+        let opened = faces
+            .iter()
+            .enumerate()
+            .map(|(i, face)| {
+                let to = if all || front == Some(i) { 1.0 } else { 0.0 };
+                let new = || Tween::still(if more { 0.0 } else { to });
+                let mut tween = self.open.remove(&face.key).unwrap_or_else(new);
+                tween.retarget_motion(to, now, motion::DOCK_PILL, reduce);
+                moving |= !tween.settled(now);
+                let value = tween.value(now);
+                open.insert(face.key.clone(), tween);
+                value
+            })
+            .collect();
+        self.open = open;
+        (opened, moving)
+    }
+
     /// Brings the paper in front into the middle of a row `room` wide, when
-    /// it is another one than before or papers came or went.
-    fn bring(&mut self, front: usize, count: usize, room: f32) {
-        if self.shown == Some((front, count)) {
+    /// it is another one than before, papers came or went, or their pills
+    /// opened.
+    fn bring(&mut self, front: Option<usize>, all: bool, widths: &[f32], moving: bool, room: f32) {
+        let shown = Some((front, widths.len(), all));
+        if self.shown != shown {
+            self.shown = shown;
+            self.following = true;
+        }
+        if !self.following {
             return;
         }
-        self.shown = Some((front, count));
-        self.scroll.set_offset(gpui::point(
-            px(-stand::pills_along(front, count, room)),
-            px(0.0),
-        ));
+        self.following = moving;
+        // The 「新建」 page stands after the last.
+        let front = front.unwrap_or(widths.len());
+        let along = stand::pills_along(widths, front, room);
+        self.scroll.set_offset(gpui::point(px(-along), px(0.0)));
     }
 }
 
 impl Workspace {
-    /// Whether `at` is over the papers between the moon and the timeline's
-    /// button, with no panel open.
-    pub(super) fn on_pills(&self, at: Point<Pixels>, window: &Window) -> bool {
+    /// Whether `at` is over the papers between the rounds of the row.
+    pub(super) fn on_pills(&self, at: Point<Pixels>, stand: Stand, window: &Window) -> bool {
         let w = f32::from(window.viewport_size().width);
         let x = f32::from(at.x);
-        x > PAD + BUTTON && x < w - PAD - 2.0 * BUTTON
+        let [left, right] = [Side::Left, Side::Right].map(|side| moons_width(self, side, stand));
+        x > PAD + left && x < w - PAD - right - BUTTON
+    }
+
+    /// Every pill with its name, or the front one alone: a finger held on one
+    /// turns it over. It is the desktop dock's own lock, kept with the book's
+    /// layout.
+    pub(super) fn turn_pills(&mut self, cx: &mut Context<Self>) {
+        self.dock_locked = !self.dock_locked;
+        self.changed(cx);
     }
 }
 
@@ -96,58 +156,41 @@ pub(super) fn row(
         Stand::Paper => super::paper_ground(ws, p),
         _ => p.desk,
     };
-    let timeline = ws.has_bottom_view(cx).then(|| {
-        let shown = matches!(stand, Stand::Foot | Stand::FootFull);
-        let entity = cx.entity();
-        button(
-            "phone-timeline-toggle",
-            Icon::Bamboo,
-            shown,
-            t(
-                cx,
-                if shown {
-                    keys::v3_shell::COLLAPSE_TIMELINE
-                } else {
-                    keys::v3_shell::EXPAND_TIMELINE
-                },
-            ),
-            move |window, cx| {
-                let to = if shown { Stand::Paper } else { Stand::Foot };
-                entity.update(cx, |ws, cx| ws.stand_at(to, window, cx))
-            },
-            window,
-            cx,
-        )
-    });
+    let entity = cx.entity();
+    let new = button(
+        "phone-new",
+        Icon::Plus,
+        ws.nav.creating() && stand == Stand::Paper,
+        t(cx, keys::shell_ui::NEW_ENTRY_PLAIN),
+        move |window, cx| entity.update(cx, |ws, cx| ws.new_paper(window, cx)),
+        window,
+        cx,
+    );
     let left = moons(ws, Side::Left, stand, window, cx);
     let right = moons(ws, Side::Right, stand, window, cx);
     let [left_w, right_w] = [Side::Left, Side::Right].map(|side| moons_width(ws, side, stand));
-    let between = left_w + right_w + if timeline.is_some() { BUTTON } else { 0.0 };
+    let between = left_w + right_w + BUTTON;
     let room = f32::from(window.viewport_size().width) - 2.0 * PAD - between - 2.0 * PILL_PAD;
     let papers = papers(ws, room, window, cx);
     // The pills go on under the rounds beside them.
-    let (after, last) = match timeline {
-        Some(timeline) => (timeline, Some(right)),
-        None => (right, None),
-    };
     let papers = PillRow::new("phone-papers", &ws.phone.pills.scroll, papers)
         .before(left_w - BUTTON)
         .leading(Some(left))
-        .trailing(Some(after))
+        .trailing(Some(new))
         .ground(ground);
     div()
         .absolute()
         .left_0()
         .right_0()
         .bottom_0()
-        .h(px(height + FADE))
+        .h(px(height + stand::BAR_FADE))
         .child(
             div()
                 .absolute()
                 .left_0()
                 .right_0()
                 .top_0()
-                .h(px(FADE))
+                .h(px(stand::BAR_FADE))
                 .bg(linear_gradient(
                     180.0,
                     linear_color_stop(ground.alpha(0.0), 0.0),
@@ -173,7 +216,7 @@ pub(super) fn row(
                         .flex_row()
                         .items_center()
                         .child(div().flex_1().min_w_0().child(papers))
-                        .children(last),
+                        .child(right),
                 )
                 .child(touch::fixed()),
         )
@@ -181,12 +224,12 @@ pub(super) fn row(
 }
 
 /// A round of the row.
-fn button(
+pub(super) fn button(
     id: &'static str,
     icon: Icon,
     selected: bool,
     label: SharedString,
-    on_click: impl Fn(&mut Window, &mut gpui::App) + 'static,
+    on_click: impl Fn(&mut Window, &mut App) + 'static,
     window: &mut Window,
     cx: &mut Context<Workspace>,
 ) -> AnyElement {
@@ -360,11 +403,39 @@ fn moons(
     .into_any_element()
 }
 
-/// The open papers: Project Home, then each tab; the front one by name, the
-/// others by their marks, in the middle of a row at least `room` wide. A
-/// preview, whose place the next page opened takes, has a hollow mark and a
-/// paler name, and a second tap on it keeps it, as a double click does in the
-/// desktop's dock.
+/// How wide `face`'s pill is with its name: as wide as the name is, up to
+/// [`PILL_MAX`].
+fn pill_width(face: &Face, theme: &Theme, window: &Window) -> f32 {
+    if face.name.is_empty() {
+        return MARK_W;
+    }
+    // One line, whatever was typed.
+    let name: SharedString = match face.name.find('\n') {
+        Some(end) => face.name[..end].to_owned().into(),
+        None => face.name.clone(),
+    };
+    let run = TextRun {
+        len: name.len(),
+        font: Role::Structure.font(weight::REGULAR),
+        color: theme.palette.ink(1).solid(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    let words = window
+        .text_system()
+        .shape_line(name, px(theme.scale.body), &[run], None)
+        .width();
+    let around = PILL_BEFORE + PILL_MARK + PILL_GAP + PILL_AFTER;
+    // A little over: a name is not cut by a fraction.
+    (around + f32::from(words).ceil() + 1.0).min(PILL_MAX)
+}
+
+/// The open papers, in the middle of a row at least `room` wide: the front
+/// one by name, the others by their marks, or all of them by name
+/// ([`Workspace::turn_pills`]). A preview, whose place the next page opened
+/// takes, has a hollow mark and a paler name, and a second tap on it keeps
+/// it, as a double click does in the desktop's dock.
 fn papers(
     ws: &mut Workspace,
     room: f32,
@@ -374,9 +445,24 @@ fn papers(
     let theme = Theme::of(window, cx);
     let (p, s) = (theme.palette, theme.scale);
     let book = ws.book.clone();
+    let faces = ws.faces(cx);
     let front = ws.front_paper();
-    let count = ws.nav.tabs().len() + 1;
-    ws.phone.pills.bring(front, count, room);
+    let all = ws.dock_locked;
+    let (opened, moving) = ws
+        .phone
+        .pills
+        .opened(&faces, front, all, theme.reduce_motion);
+    anim::keep_going(moving, window);
+    let full: Vec<f32> = faces
+        .iter()
+        .map(|face| pill_width(face, &theme, window))
+        .collect();
+    let cells: Vec<f32> = full
+        .iter()
+        .zip(&opened)
+        .map(|(full, open)| MARK_W + (full + PILL_APART - MARK_W) * open)
+        .collect();
+    ws.phone.pills.bring(front, all, &cells, moving, room);
     let entity = cx.entity();
     let mut row = div()
         .flex_none()
@@ -387,142 +473,74 @@ fn papers(
         .flex_row()
         .items_center()
         .justify_center();
-    for index in 0..count {
-        let leaf = index
-            .checked_sub(1)
-            .and_then(|i| ws.nav.tabs().get(i))
-            .map(|tab| tab.focused());
-        let preview = leaf.is_some_and(|leaf| leaf.preview);
-        let target = leaf.map(|leaf| leaf.target.clone());
-        let name = match &target {
-            Some(target) => title_of(&book, target, cx),
-            None => t(cx, keys::project_home::KICKER),
-        };
-        let mark = |ink: gpui::Hsla| match &target {
-            None => sand::icon(Icon::Torii, 18.0, ink).into_any_element(),
-            Some(target) => {
-                let (kind, color): (sand::Kind, Option<Rgb>) = book.mark(target);
-                let mark = KindMark::new(
-                    ElementId::Name(format!("phone-paper-mark-{index}").into()),
-                    kind,
-                )
-                .hollow(preview);
-                match color {
-                    Some(c) => mark.color(c),
-                    None => mark,
-                }
-                .into_any_element()
-            }
-        };
-        let on = index == front;
-        let id = ElementId::Name(format!("phone-pill-{index}").into());
-        let selector = format!("phone-pill-{index}");
-        let go = entity.clone();
-        let held = entity.clone();
-        let hold = target.is_some().then(|| {
-            touch::on_hold(move |_, _, cx| {
-                held.update(cx, |ws, cx| {
-                    ws.phone.card = Some(Card::Paper(index - 1));
-                    cx.notify();
-                })
-            })
-        });
-        let pill = if on {
-            glass::glass_box(
-                id,
-                Kind::Rest,
-                Mode::default(),
-                false,
-                Spec::new(Tone::Clear, PILL_H / 2.0).ground(Ground::Uneven),
-                window,
-                cx,
-            )
-            .flex_none()
-            .h(px(PILL_H))
-            .max_w(px(PILL_MAX))
-            .min_w_0()
-            .pl(px(11.0))
-            .pr(px(14.0))
-            .rounded_full()
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap(px(7.0))
-            .child(div().flex_none().child(mark(p.ink(1).solid())))
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .font_role(Role::Structure)
-                    .type_px(s.body, s.line_body)
-                    .text_color(p.ink(if preview { 3 } else { 1 }).solid())
-                    .child(name.clone()),
-            )
-        } else {
-            div()
-                .id(id)
-                .relative()
-                .flex_none()
-                .w(px(MARK_W))
-                .h(px(BUTTON))
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(mark(p.ink(3).solid()))
-        };
-        row = row.child(
-            pill.debug_selector(move || selector)
-                .role(gpui::Role::Button)
-                .aria_label(name)
-                .on_click(move |e, window, cx| {
-                    go.update(cx, |ws, cx| {
-                        if e.click_count() > 1 && ws.front_paper() == index {
-                            ws.keep_paper(index, cx);
-                        } else {
-                            ws.bring_paper(index, window, cx);
-                        }
-                    })
-                })
-                .children(hold),
+    for (index, face) in faces.into_iter().enumerate() {
+        let on = front == Some(index);
+        let open = opened[index];
+        let ink = |on: bool| if on { 1 } else { 3 };
+        let mark = face.mark(
+            format!("phone-paper-mark-{index}"),
+            &book,
+            p.ink(ink(on)).solid(),
         );
+        let selector = format!("phone-pill-{index}");
+        let (go, held) = (entity.clone(), entity.clone());
+        let apart = PILL_APART * open;
+        let width = cells[index] - apart;
+        let words = full[index] - PILL_BEFORE - PILL_MARK - PILL_GAP - PILL_AFTER;
+        let name = (open > 0.0).then(|| {
+            div()
+                .flex_none()
+                .w(px(words.max(0.0)))
+                .truncate()
+                .font_role(Role::Structure)
+                .type_px(s.body, s.line_body)
+                .text_color(p.ink(if face.preview { 3 } else { ink(on) }).solid())
+                .when(open < 1.0, |el| el.opacity(open))
+                .child(face.name.clone())
+        });
+        let pill = glass::glass_box(
+            ElementId::Name(format!("phone-pill-{}", face.key).into()),
+            if on || all { Kind::Rest } else { Kind::Hidden },
+            Mode::default(),
+            on && all,
+            Spec::new(Tone::Clear, PILL_H / 2.0).ground(Ground::Uneven),
+            window,
+            cx,
+        )
+        .debug_selector(move || selector)
+        .flex_none()
+        .w(px(width))
+        .h(px(PILL_H))
+        .mx(px(apart / 2.0))
+        // Its mark stays in the middle of what a mark alone takes.
+        .pl(px(
+            (MARK_W - PILL_MARK) / 2.0 + (PILL_BEFORE - (MARK_W - PILL_MARK) / 2.0) * open
+        ))
+        .rounded_full()
+        .overflow_hidden()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(PILL_GAP))
+        .child(centered(mark, PILL_MARK))
+        .children(name)
+        .role(gpui::Role::Button)
+        .aria_label(face.name)
+        .on_click(move |e, window, cx| {
+            go.update(cx, |ws, cx| {
+                if e.click_count() > 1 && ws.front_paper() == Some(index) {
+                    ws.keep_paper(index, cx);
+                } else {
+                    ws.bring_paper(index, window, cx);
+                }
+            })
+        })
+        .child(touch::on_hold(move |_, _, cx| {
+            held.update(cx, |ws, cx| ws.turn_pills(cx))
+        }));
+        row = row.child(pill);
     }
     row.into_any_element()
-}
-
-impl Workspace {
-    /// The front paper among the open ones: Project Home is the first.
-    pub(super) fn front_paper(&self) -> usize {
-        self.nav.active_index().map_or(0, |i| i + 1)
-    }
-
-    /// Keeps paper `index` (0 is Project Home, always there): the next page
-    /// opened comes beside it, not in its place.
-    pub(super) fn keep_paper(&mut self, index: usize, cx: &mut Context<Self>) {
-        let target = index
-            .checked_sub(1)
-            .and_then(|i| self.nav.tabs().get(i))
-            .map(|tab| tab.focused().target.clone());
-        if let Some(target) = target {
-            self.promote(&target, cx);
-        }
-    }
-
-    /// Brings paper `index` forward (0 is Project Home), alone.
-    pub(super) fn bring_paper(
-        &mut self,
-        index: usize,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.stand_at(Stand::Paper, window, cx);
-        match index.checked_sub(1) {
-            None => window.dispatch_action(Box::new(ShowProjectHome), cx),
-            Some(i) => {
-                self.nav.activate(i);
-                self.changed(cx);
-            }
-        }
-    }
 }
 
 /// The timeline from the foot, its top at `top`.
@@ -537,6 +555,13 @@ pub(super) fn timeline(
     let p = Theme::of(window, cx).palette;
     let view = super::super::bottom::phone_view(ws, window, cx)?;
     let head = ws.foot_head();
+    // A tap on its grip: the whole window, or its half again.
+    let (to, turn) = match ws.stand(cx) {
+        Stand::FootFull => (Stand::Foot, keys::v5_fill::EXIT_FILL),
+        _ => (Stand::FootFull, keys::v3_shell::EXPAND_TIMELINE),
+    };
+    let turn = t(cx, turn);
+    let entity = cx.entity();
     // Rising, it is laid out as tall as its half at once, and only shows
     // as much as has risen.
     let height = (window_h - top).max((window_h * (1.0 - stand::PAPER_SHARE)).round());
@@ -563,6 +588,13 @@ pub(super) fn timeline(
                 .pb(px(foot_h))
                 .child(
                     div()
+                        .id("phone-timeline-grip")
+                        .debug_selector(|| "phone-timeline-grip".into())
+                        .role(gpui::Role::Button)
+                        .aria_label(turn)
+                        .on_click(move |_, window, cx| {
+                            entity.update(cx, |ws, cx| ws.stand_at(to, window, cx))
+                        })
                         .flex_none()
                         .h(px(GRAB))
                         .w_full()

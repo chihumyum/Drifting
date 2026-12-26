@@ -513,12 +513,14 @@
     "wide": "Wide"
   },
   "phone": {
+    "closeAllTabs": "Close All",
     "format": "Format",
     "hideKeyboard": "Hide keyboard",
-    "keepTab": "Keep Tab",
     "links": "Links",
     "noteMemory": "Write something to remember…",
     "search": "Search",
+    "tabsClosed_one": "{{count}} tab closed",
+    "tabsClosed_other": "{{count}} tabs closed",
     "yesterday": "Yesterday"
   },
   "phoneSettings": {
