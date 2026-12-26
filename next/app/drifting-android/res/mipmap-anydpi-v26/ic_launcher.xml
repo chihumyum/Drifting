@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- `ic_launcher_front` is src/assets/icon-master.png without its rounded
-     plate, the mark inside the circle every launcher leaves of an icon, on
-     the plate's own ground: one layer is enough. -->
+     plate, on the plate's own ground: one layer is enough. The mark is 240 of
+     its 432 px: the circle every launcher leaves of an icon is 288, and the
+     ground shows all round it (the author, 2026-12-26). -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@mipmap/ic_launcher_front" />
     <foreground android:drawable="@android:color/transparent" />
