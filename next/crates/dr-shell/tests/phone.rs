@@ -374,6 +374,29 @@ fn the_timeline_comes_up_from_the_foot(cx: &mut TestAppContext) {
     assert_eq!(stand(&view, cx), Stand::Paper);
 }
 
+/// Many a phone's window is no whole number of points high. The timeline is
+/// down all the same, the paper as high as the window, and what stands on
+/// its foot clear of the row.
+#[gpui::test]
+fn a_window_of_broken_points_has_its_timeline_down(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    let (w, h) = (1080.0 / 2.625, 2400.0 / 2.625);
+    cx.simulate_resize(size(px(w), px(h)));
+    let chapter = chapters(&view, cx).remove(0);
+    show(&view, cx, &chapter);
+    assert_eq!(stand(&view, cx), Stand::Paper);
+    assert!(seen(cx, "phone-timeline").is_none());
+    let paper = bounds(cx, "phone-paper");
+    assert!(
+        (f32::from(paper.bottom()) - h).abs() < 1.0,
+        "{paper:?} in {h}"
+    );
+    let more = bounds(cx, "phone-more");
+    let row = bounds(cx, "phone-foot");
+    assert!(more.bottom() <= row.top(), "{more:?} {row:?}");
+}
+
 #[gpui::test]
 fn the_foot_row_holds_the_open_papers(cx: &mut TestAppContext) {
     let (_dir, lib, id) = seed();
