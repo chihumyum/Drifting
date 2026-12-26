@@ -36,6 +36,9 @@ pub enum EditorEvent {
     Edited { chapter: usize },
     /// The selection or caret moved.
     SelectionChanged,
+    /// The finger that moved an end of the selection by its handle lifted
+    /// (`input/touch.rs`).
+    HandleLeft,
     /// An undo brought anchored text back and re-anchored these anchors on
     /// the restored characters. This is an edit of the anchors themselves
     /// (new cursors, which live outside the body text), so the host stores

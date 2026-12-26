@@ -2,10 +2,11 @@
 //! writes or a finger holds words selected (docs/rust-rewrite/phone.md).
 //!
 //! With the caret in the text: 格式, 撤销, 批注, 交给 Agent; 沉浸写作 and
-//! 收起键盘 at the right. With words selected: 拷贝, 批注, 交给 Agent; 格式
-//! and × at the right. 格式 turns the row into the formats, and back. What
-//! they do is the editor's own ([`dr_editor::assist::phone`]); the desktop's
-//! floating bar has the same.
+//! 收起键盘 at the right. With words selected: 格式, and × at the right; the
+//! rest is in the system's own menu over the words ([`dr_ui::text_menu`]),
+//! and where it has none, here: 拷贝, 批注, 交给 Agent. 格式 turns the row
+//! into the formats, and back. What they do is the editor's own
+//! ([`dr_editor::assist::phone`]); the desktop's floating bar has the same.
 
 use std::time::Duration;
 
@@ -282,43 +283,50 @@ fn writing(assist: &Entity<Assist>, window: &mut Window, cx: &mut Context<Worksp
 
 fn selected(assist: &Entity<Assist>, window: &mut Window, cx: &mut Context<Workspace>) -> Buttons {
     let theme = Theme::of(window, cx);
-    let copy = assist.clone();
     let clear = assist.clone();
-    vec![
-        word_button(
-            "phone-keys-copy",
-            t(cx, keys::shell_ui::MENU_COPY),
-            &theme,
-            move |window, cx| copy.update(cx, |a, cx| a.copy_selection(window, cx)),
-        ),
-        word_button(
-            "phone-keys-comment",
-            t(cx, keys::v3_review::COMMENT_BUTTON),
-            &theme,
-            comment(assist, cx),
-        ),
-        word_button(
-            "phone-keys-agent",
-            t(cx, keys::v3_review::HAND_TO_AGENT),
-            &theme,
-            hand_over(assist, cx),
-        ),
-        div().flex_1().into_any_element(),
-        format_button(assist, window, cx),
-        icon_button(
-            "phone-keys-clear",
-            Icon::Close,
-            t(cx, keys::common::CLOSE),
-            false,
-            move |_, cx| {
-                clear.update(cx, |a, cx| {
-                    a.prose().clone().update(cx, |e, cx| e.drop_selection(cx))
-                })
-            },
-            window,
-            cx,
-        ),
-    ]
+    let mut row = Vec::new();
+    if dr_ui::text_menu::has(cx) {
+        row.push(format_button(assist, window, cx));
+        row.push(div().flex_1().into_any_element());
+    } else {
+        let copy = assist.clone();
+        row.extend([
+            word_button(
+                "phone-keys-copy",
+                t(cx, keys::shell_ui::MENU_COPY),
+                &theme,
+                move |window, cx| copy.update(cx, |a, cx| a.copy_selection(window, cx)),
+            ),
+            word_button(
+                "phone-keys-comment",
+                t(cx, keys::v3_review::COMMENT_BUTTON),
+                &theme,
+                comment(assist, cx),
+            ),
+            word_button(
+                "phone-keys-agent",
+                t(cx, keys::v3_review::HAND_TO_AGENT),
+                &theme,
+                hand_over(assist, cx),
+            ),
+            div().flex_1().into_any_element(),
+            format_button(assist, window, cx),
+        ]);
+    }
+    row.push(icon_button(
+        "phone-keys-clear",
+        Icon::Close,
+        t(cx, keys::common::CLOSE),
+        false,
+        move |_, cx| {
+            clear.update(cx, |a, cx| {
+                a.prose().clone().update(cx, |e, cx| e.drop_selection(cx))
+            })
+        },
+        window,
+        cx,
+    ));
+    row
 }
 
 fn formats(assist: &Entity<Assist>, window: &mut Window, cx: &mut Context<Workspace>) -> Buttons {

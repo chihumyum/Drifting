@@ -1107,6 +1107,7 @@ impl Assist {
                 self.schedule_bar(window, cx);
                 self.phone_changed(window, cx);
             }
+            EditorEvent::HandleLeft => self.offer_menu(window, cx),
             _ => {}
         }
     }

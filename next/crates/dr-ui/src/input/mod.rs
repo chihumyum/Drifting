@@ -7,6 +7,7 @@
 pub mod area;
 pub mod field;
 pub mod ime;
+mod menu;
 
 use gpui::{FocusHandle, InteractiveElement};
 
