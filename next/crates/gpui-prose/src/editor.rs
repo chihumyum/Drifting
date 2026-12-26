@@ -20,9 +20,7 @@ use gpui::{
 use crate::{
     extension::ProseExtension,
     input::{Composition, KEY_CONTEXT, Selection},
-    layout::{
-        BlockMetrics, Book, BookPos, HeightIndex, ProseLayout, clear_of, column, typewriter_line,
-    },
+    layout::{BlockMetrics, Book, BookPos, HeightIndex, ProseLayout, column, typewriter_line},
     platform::PlatformHooks,
     render::{
         CursorLayer, FlowItems, FlowState, FrameCache, LayoutCache, PaintedLine,
@@ -775,7 +773,7 @@ impl ProseEditor {
 
     /// Typewriter scrolling: the caret's row goes to its line. `asked` when
     /// the caret moved in this frame; the row goes on from where it is.
-    fn glide_to_line(&mut self, asked: bool, cx: &mut Context<Self>) {
+    fn glide_to_line(&mut self, asked: bool, window: &Window, cx: &mut Context<Self>) {
         let position = self.style.typewriter.filter(|_| self.glides_to_line());
         let view = match self.is_flow() {
             true => self.flow.borrow().view,
@@ -790,7 +788,8 @@ impl ProseEditor {
             self.to_line = None;
             return;
         };
-        let line = typewriter_line(clear_of(view, self.input.touch.covered), position);
+        let covered = self.input.touch.covered;
+        let line = typewriter_line(view, covered, caret.size.height, position);
         let off = f32::from(caret.center().y - line);
         let now = cx.background_executor().now();
         let level = match self.to_line {
@@ -809,8 +808,18 @@ impl ProseEditor {
         }
         self.to_line = (!level.settled(now)).then_some(level);
         if self.to_line.is_some() {
-            cx.notify();
+            Self::draw_again(window, cx);
         }
+    }
+
+    /// Draws the editor in the next frame too. Asked while a frame is being
+    /// painted, where a `notify` marks the view but asks for no frame: the
+    /// page then waited for whatever drew next (the caret's blink).
+    fn draw_again(window: &Window, cx: &mut Context<Self>) {
+        let this = cx.weak_entity();
+        window.on_next_frame(move |_, cx| {
+            this.update(cx, |_, cx| cx.notify()).ok();
+        });
     }
 
     /// Whoever scrolls the page, or presses on it, has it.
@@ -821,7 +830,7 @@ impl ProseEditor {
     fn after_paint(&mut self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let asked = std::mem::take(&mut self.autoscroll);
         if asked || self.to_line.is_some() {
-            self.glide_to_line(asked, cx);
+            self.glide_to_line(asked, window, cx);
         }
         if self.to_line.is_some() {
             let this = cx.weak_entity();
@@ -849,7 +858,7 @@ impl ProseEditor {
             && self.focus.is_focused(window)
         {
             self.autoscroll = true;
-            cx.notify();
+            Self::draw_again(window, cx);
         }
         // The candidate window follows the marked text when it moves (scroll,
         // reflow); macOS re-asks `firstRectForCharacterRange` after this.

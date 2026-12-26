@@ -400,6 +400,28 @@ fn a_click_on_another_row_takes_it_to_the_line_gently(cx: &mut TestAppContext) {
     assert!((stays - scrolled).abs() < 1., "{stays} {scrolled}");
 }
 
+/// The page has to go on moving by itself: a row pressed in the paragraph
+/// being written in once waited for the caret's next blink.
+#[gpui::test]
+fn a_row_on_its_way_asks_for_each_next_frame(cx: &mut TestAppContext) {
+    let (editor, cx) = on_the_line(cx);
+    let at = above_the_caret(&editor, cx);
+    cx.simulate_click(at, Default::default());
+    draw(cx);
+    let (start, line) = caret_and_line(&editor, cx);
+    for frame in 0..8 {
+        cx.executor().advance_clock(Duration::from_millis(16));
+        let asked = cx.update(|window, cx| {
+            let asked = window.simulate_next_frame(cx);
+            window.draw(cx).clear(cx);
+            asked
+        });
+        assert!(asked > 0, "frame {frame} was not asked for");
+    }
+    let (caret, _) = caret_and_line(&editor, cx);
+    assert!(caret > start + 60. && line - caret < 40., "{start} {caret}");
+}
+
 #[gpui::test]
 fn a_row_goes_to_the_line_at_once_with_reduced_motion(cx: &mut TestAppContext) {
     let (editor, cx) = on_the_line(cx);
