@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Looks into an APK of script/bundle-android for what an install would find
+# wrong only on a phone.
+#
+#   script/check-android-package <file.apk>
+#
+# - its identity is the development one, and only that
+# - it is for the Android versions the manifest promises, and signed
+# - it has one library, arm64, that lies on a 16 KB page in the package and has
+#   its own segments on such pages: a phone with 16 KB pages opens no other
+# - it carries no debug bridge, hot reload or release identity
+#   (`cargo xtask check-binary`)
+# - the faces are there
+#
+# Docs: docs/rust-rewrite/phone-android.md.
+set -euo pipefail
+
+fail() {
+    echo "check-android-package: $*" >&2
+    exit 1
+}
+
+[[ $# -eq 1 && -f "$1" ]] || fail "give it one .apk"
+apk="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
+next="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+readonly LIBRARY=lib/arm64-v8a/libdrifting_android.so
+
+sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
+newest() { find "$1" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort -V | tail -n 1; }
+tools="$(newest "$sdk/build-tools")"
+ndk="${ANDROID_NDK_HOME:-$(newest "$sdk/ndk")}"
+readelf="$(find "$ndk/toolchains/llvm/prebuilt" -name llvm-readelf | head -n 1)"
+[[ -x "$tools/aapt2" && -x "$readelf" ]] || fail "no build-tools or no NDK"
+
+about="$("$tools/aapt2" dump badging "$apk")"
+says() { grep -qF -- "$1" <<<"$about" || fail "the manifest does not say $1"; }
+says "package: name='cc.drifting.next.dev'"
+says "minSdkVersion:'26'"
+says "native-code: 'arm64-v8a'"
+"$tools/apksigner" verify "$apk" || fail "it is not signed"
+"$tools/zipalign" -c -P 16 4 "$apk" >/dev/null || fail "what is in it does not lie on 16 KB pages"
+
+names="$(unzip -Z1 "$apk")"
+[[ "$(grep -c '\.so$' <<<"$names")" == 1 ]] || fail "it has more than the one library"
+for face in DriftingSans-Regular DriftingSans-Medium DriftingSans-SemiBold \
+    DriftingSerif-Regular DriftingSerif-Bold SarasaMonoSC-Regular NotoColorEmoji; do
+    grep -qxF "assets/fonts/$face.ttf" <<<"$names" || fail "no $face"
+done
+
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+unzip -q -j "$apk" "$LIBRARY" -d "$work"
+library="$work/$(basename "$LIBRARY")"
+while read -r align; do
+    ((align >= 0x4000)) || fail "a segment of the library is on $align, less than 16 KB"
+done < <("$readelf" -lW "$library" | awk '$1 == "LOAD" { print $NF }')
+
+(cd "$next" && cargo xtask check-binary "$library")
+echo "$(basename "$apk"): $(sed -n "s/^package:.*versionCode='\([0-9]*\)' versionName='\([^']*\)'.*/\2 (\1)/p" <<<"$about")"

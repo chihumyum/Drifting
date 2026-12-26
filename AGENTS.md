@@ -85,6 +85,7 @@ Guidance for coding agents working in this standalone Drifting client repository
   copy from them. `gpui`, its platform crates and
   `gpui_sum_tree` are Apache-2.0.
 - Checks, run in `next/` (CI: `.github/workflows/next.yml`, macOS and Windows,
+  and on Linux the Android app: `script/bundle-android --lint` and its package,
   when `next/`, `docs/rust-rewrite/` or the old resources `next/` still uses
   change):
 

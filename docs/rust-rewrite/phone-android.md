@@ -214,11 +214,13 @@ adb shell run-as cc.drifting.next.dev cp -r /data/local/tmp/library files/cc.dri
 
 ## 检查
 
-`gpui-android`、`drifting-android` 是工作区的成员，`next/README.md` 里那几道检查都带着它们；在 Mac 和 Windows 上编的只是和安卓无关的那部分（`pinch`、`queue`、文件夹怎么抄这些）和它们的测试。安卓自己的代码要另外编：
+`gpui-android`、`drifting-android` 是工作区的成员，`next/README.md` 里那几道检查都带着它们；在 Mac 和 Windows 上编的只是和安卓无关的那部分（`pinch`、`queue`、文件夹怎么抄这些）和它们的测试。安卓自己的代码要另外编，改了共用的平台代码以后在本机跑一次：
 
 ```bash
-cargo clippy --target aarch64-linux-android -p drifting-android --locked -- \
-  -D warnings -A clippy::missing_const_for_thread_local
+script/bundle-android --lint
+script/check-android-package "target/android/release/Drifting Next.apk"
 ```
 
-它要 NDK 的编译器（`script/bundle-android` 里那几个环境变量），CI 不跑，改了共用的平台代码以后在本机跑一次。放过的那一条只在安卓目标上误报：那行本来就写成了 const。
+第一条是对安卓那部分的 Clippy，编译器从 NDK 里取。它放过 `missing_const_for_thread_local`：这一条只在安卓目标上误报，那行本来就写成了 const。第二条看打好的包：身份只是开发版，签过名，只有一个 arm64 的库，库和字体都按 16 KB 的页对齐（页是 16 KB 的手机不认别的），库里没有调试桥和热重载。
+
+CI 是 `next.yml` 里的 `next / android`，在 Linux 上从头跑这两条，中间打一次 release 包。包不留下来：签名是当场生成、用完就扔的，已经装着这个应用的手机不收别的签名。它不启动应用，手感和系统界面还是要在手机上看。
