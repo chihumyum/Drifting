@@ -505,12 +505,14 @@
     "wide": "넓게"
   },
   "phone": {
+    "closeAllTabs": "모두 닫기",
     "format": "서식",
     "hideKeyboard": "키보드 숨기기",
-    "keepTab": "탭 유지",
     "links": "링크",
     "noteMemory": "기억할 내용 작성…",
     "search": "검색",
+    "tabsClosed_one": "탭 {{count}}개를 닫았습니다",
+    "tabsClosed_other": "탭 {{count}}개를 닫았습니다",
     "yesterday": "어제"
   },
   "phoneSettings": {

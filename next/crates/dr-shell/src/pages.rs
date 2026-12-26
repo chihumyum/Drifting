@@ -488,7 +488,13 @@ struct Pages {
     agent_words: Option<TakeWords>,
     bare_corners: Vec<BareCorner>,
     phone: Vec<MakePhonePage>,
+    paper_preview: Option<PaperPreview>,
 }
+
+/// Draws what a page begins with at a width, for its slip among a phone's
+/// open papers.
+type PaperPreview =
+    Rc<dyn Fn(&Target, &PageViewHost, f32, &mut Window, &mut App) -> Option<gpui::AnyElement>>;
 
 /// Builds the page a phone lays over the workspace for a target.
 type MakePhonePage =
@@ -751,6 +757,29 @@ pub(crate) fn phone_page_for(
     makers
         .iter()
         .find_map(|make| make(target, host.clone(), back.clone(), window, cx))
+}
+
+/// Registers what a phone's open papers show of a page when they are spread
+/// out: what it begins with, laid out at the width given and cut where the
+/// slip ends; none for a page that has nothing to show yet.
+pub fn set_paper_preview(
+    cx: &mut App,
+    draw: impl Fn(&Target, &PageViewHost, f32, &mut Window, &mut App) -> Option<gpui::AnyElement>
+    + 'static,
+) {
+    cx.default_global::<Pages>().paper_preview = Some(Rc::new(draw));
+}
+
+/// What `target`'s page begins with, `width` wide ([`set_paper_preview`]).
+pub(crate) fn paper_preview(
+    target: &Target,
+    host: &PageViewHost,
+    width: f32,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<gpui::AnyElement> {
+    let draw = cx.try_global::<Pages>()?.paper_preview.clone()?;
+    draw(target, host, width, window, cx)
 }
 
 /// Registers the name a pill, a page or a link shows for a target the book

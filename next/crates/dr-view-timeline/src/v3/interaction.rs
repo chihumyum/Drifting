@@ -86,12 +86,46 @@ pub(super) struct Pending {
     pub base: String,
     pub settled: bool,
 }
+/// A pin as the author's hand left it, drawn like this until the book says
+/// the same: without it a pin let go went back to where it was for as long
+/// as the write took, and only then to where it was put.
+pub(super) struct PendingPin {
+    pub view: String,
+    pub pin: TimelinePin,
+    /// The book's revision it was changed on.
+    pub base: String,
+    pub settled: bool,
+}
+/// What a write is waited for by ([`Timeline::write_tag`]).
+pub(super) enum Receipt {
+    Place(String, TimelinePlacement),
+    Pin(String, TimelinePin),
+}
+#[derive(Clone)]
 pub enum PinEdit {
     Label(String),
     Color(Option<String>),
     Bind(Option<String>),
     At(f64),
     Move { at: f64, row: Option<u32> },
+}
+impl PinEdit {
+    fn apply(self, pin: &mut TimelinePin) {
+        match self {
+            PinEdit::Label(s) => pin.label = s,
+            PinEdit::Color(s) => pin.color = s,
+            PinEdit::Bind(s) => pin.entry = s,
+            PinEdit::At(at) => {
+                pin.at = at;
+                pin.span = None;
+            }
+            PinEdit::Move { at, row } => {
+                pin.at = at;
+                pin.span = None;
+                pin.row = row.filter(|&r| r > 0);
+            }
+        }
+    }
 }
 
 impl Timeline {
@@ -193,7 +227,7 @@ impl Timeline {
         let receipt = self
             .pending
             .get(&entry)
-            .map(|p| (p.view.clone(), p.place.clone()));
+            .map(|p| Receipt::Place(p.view.clone(), p.place.clone()));
         self.write_tag(cx, receipt, move |lib, book| {
             lib.call_guarded(
                 &Actor::User,
@@ -311,7 +345,9 @@ impl Timeline {
             return;
         };
         self.popup = None;
-        self.write(cx, move |lib, book| {
+        let receipt = self.pin_as(&view, &id, edit.clone());
+        cx.notify();
+        self.write_tag(cx, receipt, move |lib, book| {
             // Merge one field into the latest pin, so rename/colour/binding
             // and dragging cannot clobber one another while a snapshot lags.
             // Observe the stored pin before reading the list: the replacement
@@ -328,20 +364,7 @@ impl Timeline {
                     id: id.clone(),
                 })?;
             write::complete_pin(Some(&stored.value).filter(|pin| !pin.is_null()), &pin)?;
-            match edit {
-                PinEdit::Label(s) => pin.label = s,
-                PinEdit::Color(s) => pin.color = s,
-                PinEdit::Bind(s) => pin.entry = s,
-                PinEdit::At(at) => {
-                    pin.at = at;
-                    pin.span = None;
-                }
-                PinEdit::Move { at, row } => {
-                    pin.at = at;
-                    pin.span = None;
-                    pin.row = row.filter(|&r| r > 0);
-                }
-            }
+            edit.apply(&mut pin);
             write::replace(
                 &lib,
                 "timeline_view.put_pin",
@@ -349,6 +372,53 @@ impl Timeline {
                 stored,
             )
         });
+    }
+    /// Draws pin `id` of `view` as `edit` leaves it, from now on (see
+    /// [`PendingPin`]).
+    fn pin_as(&mut self, view: &str, id: &str, edit: PinEdit) -> Option<Receipt> {
+        let mut pin = self
+            .view()
+            .filter(|v| v.id == view)?
+            .pins
+            .iter()
+            .find(|p| p.id == id)?
+            .clone();
+        edit.apply(&mut pin);
+        let base = self.book.v3()?.revision.clone();
+        self.pending_pins.insert(
+            id.to_owned(),
+            PendingPin {
+                view: view.to_owned(),
+                pin: pin.clone(),
+                base,
+                settled: false,
+            },
+        );
+        self.redraw_views();
+        Some(Receipt::Pin(view.to_owned(), pin))
+    }
+    /// The views with a pin that is not yet in the book as it is drawn.
+    pub(super) fn redraw_views(&mut self) {
+        let Some(book) = self.book.v3().filter(|_| !self.pending_pins.is_empty()) else {
+            self.redrawn.clear();
+            return;
+        };
+        self.redrawn = book
+            .timeline_views
+            .iter()
+            .filter(|v| self.pending_pins.values().any(|p| p.view == v.id))
+            .cloned()
+            .map(|mut view| {
+                for pin in &mut view.pins {
+                    if let Some(p) = self.pending_pins.get(&pin.id)
+                        && p.view == view.id
+                    {
+                        *pin = p.pin.clone();
+                    }
+                }
+                view
+            })
+            .collect();
     }
     pub fn delete_pin(&mut self, pin: String, cx: &mut Context<Self>) {
         let Some(view) = self.view().map(|v| v.id.clone()) else {

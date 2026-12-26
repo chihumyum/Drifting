@@ -351,7 +351,9 @@ fn the_statistics_fill_with_the_whole_dashboard(cx: &mut TestAppContext) {
 fn the_timeline_comes_up_from_the_foot(cx: &mut TestAppContext) {
     let (_dir, lib, id) = seed();
     let (view, cx) = open(cx, &lib, &id);
-    let foot = (W / 2.0, H - 50.0);
+    // From a round of the row: the pills between them are the papers'.
+    let foot = bounds(cx, "phone-new").center();
+    let foot = (f32::from(foot.x), f32::from(foot.y));
     swipe(cx, foot, (4.0, -120.0));
     assert_eq!(stand(&view, cx), Stand::Foot);
     let sheet = bounds(cx, "phone-timeline");
@@ -372,6 +374,63 @@ fn the_timeline_comes_up_from_the_foot(cx: &mut TestAppContext) {
     assert_eq!(stand(&view, cx), Stand::Foot);
     swipe(cx, foot, (0.0, 100.0));
     assert_eq!(stand(&view, cx), Stand::Paper);
+    // A tap on its button, on its edge, and on its button again.
+    let toggle = bounds(cx, "phone-timeline-toggle").center();
+    tap(cx, toggle);
+    assert_eq!(stand(&view, cx), Stand::Foot);
+    let grip = bounds(cx, "phone-timeline-grip").center();
+    tap(cx, grip);
+    assert_eq!(stand(&view, cx), Stand::FootFull);
+    let grip = bounds(cx, "phone-timeline-grip").center();
+    tap(cx, grip);
+    assert_eq!(stand(&view, cx), Stand::Foot);
+    let toggle = bounds(cx, "phone-timeline-toggle").center();
+    tap(cx, toggle);
+    assert_eq!(stand(&view, cx), Stand::Paper);
+}
+
+/// The rounds at the paper's lower right stand on the timeline while a
+/// finger brings it up or down, and go nowhere else in between: neither
+/// leaves, and neither jumps when the timeline is down (the author,
+/// 2026-12-26: 「三点按钮也会抽动一下」).
+#[gpui::test]
+fn the_rounds_ride_on_the_timeline(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    let chapter = chapters(&view, cx).remove(0);
+    show(&view, cx, &chapter);
+    let foot = bounds(cx, "phone-new").center();
+    let low = bounds(cx, "phone-more");
+    let toggle = bounds(cx, "phone-timeline-toggle");
+    assert_eq!(low.top(), toggle.top(), "beside each other");
+    assert!(low.right() < toggle.left(), "⋯ is left of the timeline's");
+    view.update_in(cx, |ws, window, cx| ws.stand_at(Stand::Foot, window, cx));
+    pump(cx);
+    let edge = bounds(cx, "phone-timeline").top();
+    let over = |b: Bounds<Pixels>, edge: Pixels| f32::from(edge - b.bottom());
+    assert_eq!(over(bounds(cx, "phone-more"), edge), 4.0);
+    // Pulled down step by step.
+    let at = point(px(f32::from(foot.x)), edge + px(8.0));
+    touch(cx, 1, TouchPhase::Started, at);
+    let mut last = bounds(cx, "phone-more").top();
+    for i in 1..=60 {
+        let by = px(i as f32 * 8.0);
+        touch(cx, 1, TouchPhase::Moved, at + point(px(0.0), by));
+        let more = bounds(cx, "phone-more");
+        assert!(more.top() >= last, "step {i}: {more:?}");
+        assert!(more.top() - last <= px(24.0), "step {i}: {more:?} {last:?}");
+        assert!(more.bottom() <= low.bottom(), "step {i}");
+        if let Some(edge) = seen(cx, "phone-timeline").map(|b| b.top())
+            && more.bottom() < low.bottom()
+        {
+            assert!((over(more, edge) - 4.0).abs() <= 1.0, "step {i}");
+        }
+        last = more.top();
+    }
+    touch(cx, 1, TouchPhase::Ended, at + point(px(0.0), px(480.0)));
+    pump(cx);
+    assert_eq!(stand(&view, cx), Stand::Paper);
+    assert_eq!(bounds(cx, "phone-more"), low);
 }
 
 /// Many a phone's window is no whole number of points high. The timeline is
@@ -457,7 +516,7 @@ fn more_papers_than_fit_slide_along_the_foot_row(cx: &mut TestAppContext) {
 }
 
 /// A page opened by a tap is a preview, as on the desktop: the next one takes
-/// its place. A second tap on its pill keeps it, and so does its card.
+/// its place. A second tap on its pill keeps it.
 #[gpui::test]
 fn a_second_tap_on_a_previews_pill_keeps_it(cx: &mut TestAppContext) {
     let (_dir, lib, id) = seed();
@@ -485,17 +544,6 @@ fn a_second_tap_on_a_previews_pill_keeps_it(cx: &mut TestAppContext) {
     assert_eq!(kept(cx), [true]);
     preview(cx, &chapters[2]);
     assert_eq!(kept(cx), [true, false]);
-    // From its card.
-    let pill = bounds(cx, "phone-pill-2").center();
-    touch(cx, 1, TouchPhase::Started, pill);
-    cx.executor().advance_clock(Duration::from_millis(700));
-    pump(cx);
-    touch(cx, 1, TouchPhase::Ended, pill);
-    let keep = bounds(cx, "phone-paper-keep").center();
-    tap(cx, keep);
-    assert_eq!(kept(cx), [true, true]);
-    assert!(seen(cx, "phone-paper-card-card").is_none());
-    assert_eq!(front(&view, cx), Some(chapters[2].key()));
 }
 
 #[gpui::test]
@@ -640,6 +688,18 @@ fn the_systems_back_goes_one_step_out(cx: &mut TestAppContext) {
     assert!(seen(cx, "phone-page-card-card").is_none(), "and gone");
     assert_eq!(stand(&view, cx), Stand::Paper);
     assert!(!back(&view, cx));
+
+    // The papers spread out go together again, the 「新建」 page back to the
+    // one it was opened over.
+    spread(cx);
+    assert!(back(&view, cx));
+    assert!(seen(cx, "phone-spread").is_none());
+    let new = bounds(cx, "phone-new").center();
+    tap(cx, new);
+    assert!(view.read_with(cx, |ws, _| ws.nav.creating()));
+    assert!(back(&view, cx));
+    assert_eq!(front(&view, cx), Some(first.key()));
+    assert!(!back(&view, cx));
 }
 
 /// Until the author's commands from outside the window have reached it.
@@ -678,8 +738,13 @@ fn notice(ws: &Shell) -> Option<(String, bool)> {
     Some((toast.text.to_string(), toast.offer.as_ref()?.redo))
 }
 
-/// Whether the notice's button is drawn, whichever notice it is by now.
+/// Whether the notice's button is drawn.
 fn offer_drawn(cx: &mut VisualTestContext) -> bool {
+    offer(cx).is_some()
+}
+
+/// The notice's button, whichever notice it is by now.
+fn offer(cx: &mut VisualTestContext) -> Option<Bounds<Pixels>> {
     [
         "workspace-toast-offer-1",
         "workspace-toast-offer-2",
@@ -688,7 +753,7 @@ fn offer_drawn(cx: &mut VisualTestContext) -> bool {
         "workspace-toast-offer-5",
     ]
     .into_iter()
-    .any(|selector| seen(cx, selector).is_some())
+    .find_map(|selector| seen(cx, selector))
 }
 
 #[gpui::test]
@@ -793,21 +858,176 @@ fn deleting_an_entry_on_a_phone_can_be_taken_back(cx: &mut TestAppContext) {
     assert_eq!(chapters(&view, cx), before);
 }
 
+/// Pulls the row of pills up.
+fn spread(cx: &mut VisualTestContext) {
+    let row = bounds(cx, "phone-papers-scroll").center();
+    swipe(cx, (f32::from(row.x), f32::from(row.y)), (3.0, -140.0));
+    assert!(seen(cx, "phone-spread").is_some(), "the papers are out");
+}
+
+fn tabs(view: &Entity<Shell>, cx: &mut VisualTestContext) -> Vec<String> {
+    view.read_with(cx, |ws, _| ws.nav.tabs().iter().map(|t| t.key()).collect())
+}
+
+/// Held, a pill opens all of them, held again it leaves the front one's
+/// alone; none is closed by it.
 #[gpui::test]
-fn a_held_pill_closes_its_paper(cx: &mut TestAppContext) {
+fn a_held_pill_opens_them_all(cx: &mut TestAppContext) {
     let (_dir, lib, id) = seed();
     let (view, cx) = open(cx, &lib, &id);
     let chapters = chapters(&view, cx);
     show(&view, cx, &chapters[0]);
+    show(&view, cx, &chapters[1]);
+    let hold = |cx: &mut VisualTestContext, at: Point<Pixels>| {
+        touch(cx, 1, TouchPhase::Started, at);
+        cx.executor().advance_clock(Duration::from_millis(700));
+        pump(cx);
+        touch(cx, 1, TouchPhase::Ended, at);
+    };
+    let width = |cx: &mut VisualTestContext, pill| bounds(cx, pill).size.width;
+    let mark = width(cx, "phone-pill-1");
+    let named = width(cx, "phone-pill-2");
+    assert!(mark < px(40.0) && named > px(60.0), "{mark:?} {named:?}");
     let pill = bounds(cx, "phone-pill-1").center();
-    touch(cx, 1, TouchPhase::Started, pill);
-    cx.executor().advance_clock(Duration::from_millis(700));
-    pump(cx);
-    touch(cx, 1, TouchPhase::Ended, pill);
-    bounds(cx, "phone-paper-card-card");
-    let close = bounds(cx, "phone-paper-close").center();
+    hold(cx, pill);
+    assert!(width(cx, "phone-pill-0") > px(60.0));
+    assert!(width(cx, "phone-pill-1") > px(60.0));
+    assert_eq!(width(cx, "phone-pill-2"), named);
+    assert_eq!(front(&view, cx), Some(chapters[1].key()), "and stays");
+    let pill = bounds(cx, "phone-pill-2").center();
+    hold(cx, pill);
+    assert_eq!(width(cx, "phone-pill-1"), mark);
+    assert_eq!(width(cx, "phone-pill-2"), named);
+    assert_eq!(tabs(&view, cx).len(), 2);
+}
+
+/// Project Home is a paper like any other (the author, 2026-12-26: 「它应该
+/// 和其他药丸一样，都是Tab可以关闭的那种吧」): closed by the button at the
+/// paper's corner, it is in the row no more, and comes back after the last
+/// one; alone it stays.
+#[gpui::test]
+fn project_home_closes_like_any_paper(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    assert!(
+        seen(cx, "phone-close-page").is_none(),
+        "nothing else is open"
+    );
+    let chapters = chapters(&view, cx);
+    show(&view, cx, &chapters[0]);
+    show(&view, cx, &chapters[1]);
+    let home = bounds(cx, "phone-pill-0").center();
+    tap(cx, home);
+    assert_eq!(front(&view, cx), None);
+    let close = bounds(cx, "phone-close-page").center();
     tap(cx, close);
-    assert_eq!(view.read_with(cx, |ws, _| ws.nav.tabs().len()), 0);
+    // The one after it is in front.
+    assert_eq!(front(&view, cx), Some(chapters[0].key()));
+    assert_eq!(tabs(&view, cx).len(), 2);
+    assert!(seen(cx, "phone-pill-1").is_some());
+    assert!(seen(cx, "phone-pill-2").is_none());
+    // It is kept so with the book.
+    let kept = view.read_with(cx, |ws, _| serde_json::to_value(ws.layout()).unwrap());
+    assert_eq!(kept["phone_home"], json!(null));
+    assert!(kept.as_object().unwrap().contains_key("phone_home"));
+    cx.update(|_, cx| {
+        view.update(cx, |ws, cx| {
+            ws.nav.go_home();
+            cx.notify();
+        })
+    });
+    pump(cx);
+    assert_eq!(front(&view, cx), None);
+    assert!(seen(cx, "phone-pill-2").is_some(), "after the last");
+    // Both others closed, it is what is left.
+    for _ in 0..2 {
+        let first = bounds(cx, "phone-pill-0").center();
+        tap(cx, first);
+        let close = bounds(cx, "phone-close-page").center();
+        tap(cx, close);
+    }
+    assert!(tabs(&view, cx).is_empty());
+    assert_eq!(front(&view, cx), None);
+    assert!(seen(cx, "phone-close-page").is_none());
+}
+
+/// The pills pulled up spread the open papers out, as a browser's tabs: a
+/// tap goes to one, × closes one, all of them go at once and can be had
+/// back, and a new one is begun.
+#[gpui::test]
+fn the_pills_pulled_up_spread_the_papers(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    let chapters = chapters(&view, cx);
+    for chapter in &chapters[..3] {
+        show(&view, cx, chapter);
+    }
+    spread(cx);
+    assert_eq!(stand(&view, cx), Stand::Paper, "the timeline stays down");
+    assert!(seen(cx, "phone-foot").is_none(), "nothing else is drawn");
+    for slip in [
+        "phone-slip-0",
+        "phone-slip-1",
+        "phone-slip-2",
+        "phone-slip-3",
+    ] {
+        let b = bounds(cx, slip);
+        assert!(b.left() >= px(0.0) && b.right() <= px(W), "{slip}: {b:?}");
+    }
+    // Two beside each other, in the row's order.
+    let at = |cx: &mut VisualTestContext, slip| bounds(cx, slip).origin;
+    assert_eq!(at(cx, "phone-slip-0").y, at(cx, "phone-slip-1").y);
+    assert!(at(cx, "phone-slip-2").y > at(cx, "phone-slip-1").y);
+    // × closes one and opens none; the next takes its place.
+    let place = at(cx, "phone-slip-1");
+    let close = bounds(cx, "phone-slip-close-1").center();
+    tap(cx, close);
+    assert_eq!(tabs(&view, cx), [chapters[1].key(), chapters[2].key()]);
+    assert_eq!(front(&view, cx), Some(chapters[2].key()));
+    assert!(seen(cx, "phone-spread").is_some());
+    assert_eq!(at(cx, "phone-slip-1"), place);
+    assert!(seen(cx, "phone-slip-3").is_none());
+    // A tap goes to one.
+    let slip = bounds(cx, "phone-slip-1").center();
+    tap(cx, slip);
+    assert!(seen(cx, "phone-spread").is_none());
+    assert_eq!(front(&view, cx), Some(chapters[1].key()));
+    // All of them, a panel over them too, and back again.
+    view.update_in(cx, |ws, window, cx| {
+        ws.stand_at(Stand::Side(Side::Right), window, cx)
+    });
+    spread(cx);
+    let all = bounds(cx, "phone-spread-close-all").center();
+    tap(cx, all);
+    assert!(seen(cx, "phone-spread").is_none());
+    assert!(tabs(&view, cx).is_empty());
+    assert_eq!(front(&view, cx), None, "Project Home is what is left");
+    assert_eq!(stand(&view, cx), Stand::Paper, "and in sight");
+    let said = view.read_with(cx, |ws, _| ws.toast.as_ref().unwrap().text.to_string());
+    assert_eq!(said, "已关闭 2 个标签页");
+    let undo = offer(cx).expect("the notice has 「撤销」").center();
+    tap(cx, undo);
+    assert_eq!(tabs(&view, cx), [chapters[1].key(), chapters[2].key()]);
+    assert_eq!(front(&view, cx), Some(chapters[1].key()));
+    assert!(seen(cx, "phone-pill-2").is_some());
+    // With Project Home alone there is nothing to close.
+    for _ in 0..2 {
+        let close = bounds(cx, "phone-close-page").center();
+        tap(cx, close);
+    }
+    spread(cx);
+    assert!(seen(cx, "phone-slip-0").is_some());
+    assert!(seen(cx, "phone-slip-close-0").is_none());
+    // A new one.
+    let new = bounds(cx, "phone-spread-new").center();
+    tap(cx, new);
+    assert!(view.read_with(cx, |ws, _| ws.nav.creating()));
+    assert!(seen(cx, "phone-spread").is_none());
+    // A small pull does nothing.
+    let row = bounds(cx, "phone-papers-scroll").center();
+    let row = (f32::from(row.x), f32::from(row.y));
+    swipe(cx, row, (0.0, -30.0));
+    assert!(seen(cx, "phone-spread").is_none());
 }
 
 /// Off a phone nothing of this is drawn.

@@ -1,6 +1,7 @@
 //! The Review tab on a phone (docs/rust-rewrite/phone.md), under a finger:
-//! beside the paper a card tapped goes to its passage and a held one opens
-//! its actions; filled, one open comment a page, turned by a finger.
+//! beside the paper a card's words tapped are written in on its page, beside
+//! them it goes to its passage, and a held one opens its actions; filled, one
+//! open comment a page, turned by a finger.
 //!
 //! On GPUI's test platform, with raw touches its own recognizer reads.
 use std::{
@@ -31,12 +32,16 @@ struct Root {
     book: String,
     target: Option<Target>,
     opened: Rc<RefCell<Vec<Target>>>,
+    filling: Filling,
 }
+
+/// The panel asked for the column to fill.
+type Filling = Rc<std::cell::Cell<bool>>;
 
 impl Render for Root {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let opened = self.opened.clone();
-        div().id("root").size_full().child(v3_panel::panel(
+        let panel = v3_panel::panel(
             ID,
             &self.book,
             self.target.clone(),
@@ -45,7 +50,10 @@ impl Render for Root {
             Rc::new(move |t, _, _| opened.borrow_mut().push(t)),
             Rc::new(|_| Some(dr_ui::sand::Kind::Element)),
             cx,
-        ))
+        );
+        let filling = self.filling.clone();
+        v3_panel::set_fill(ID, Some(Rc::new(move |_, _| filling.set(true))), cx);
+        div().id("root").size_full().child(panel)
     }
 }
 
@@ -204,6 +212,7 @@ fn open<'a>(
             book,
             target,
             opened,
+            filling: Rc::default(),
         }
     };
     let (_root, cx) = cx.add_window_view(root);
@@ -237,15 +246,18 @@ fn a_card_tapped_goes_to_its_place_and_a_held_one_opens_its_actions(cx: &mut Tes
     let (view, opened, cx) = open(cx, &f);
     view.update(cx, |v, cx| v.set_current_only(true, cx));
     pump(cx);
-    let at = body(cx, &f.own[0]).expect("the current entry's comment is listed");
+    let words = body(cx, &f.own[0]).expect("the current entry's comment is listed");
     assert!(body(cx, &f.other).is_none(), "another entry's is not");
-    assert!(at.right() <= px(HALF.0));
+    assert!(words.right() <= px(HALF.0));
 
-    tap(cx, at.center());
+    // Beside its words: over them stand its place and the passage's.
+    let at = point(words.left() + px(20.0), words.top() - px(12.0));
+    tap(cx, at);
     assert_eq!(opened.borrow().len(), 1);
+    assert!(view.read_with(cx, |v, _| v.editing_id().is_none()));
 
     // Held: what can be done about it, and the lift taps nothing.
-    hold(cx, at.center());
+    hold(cx, words.center());
     assert!(cx.debug_bounds("review-hover-card").is_some());
     assert_eq!(opened.borrow().len(), 1);
     tap(cx, point(px(20.0), px(4.0)));
@@ -473,6 +485,65 @@ fn a_comment_edited_from_its_actions_stays_a_page_too(cx: &mut TestAppContext) {
     fill(cx, false);
     assert!(view.read_with(cx, |v, _| v.editing_id().is_none()));
     assert!(cx.debug_bounds("review-sheet-editor").is_none());
+    f.ws.close();
+}
+
+/// In the list a comment is not written in: it goes to its page, which has
+/// the window, and is written in there. A resolved one has a page as well,
+/// for as long as it is in sight.
+#[gpui::test]
+fn a_comments_words_tapped_in_the_list_are_written_in_on_its_page(cx: &mut TestAppContext) {
+    let f = fixture();
+    let (view, opened, cx) = open(cx, &f);
+    let words = body(cx, &f.own[1]).unwrap();
+    tap(cx, words.center());
+    fill(cx, true);
+    let editing =
+        |cx: &mut VisualTestContext| view.read_with(cx, |v, _| v.editing_id().map(str::to_owned));
+    assert_eq!(page(&view, cx), Some(f.own[1].clone()));
+    assert_eq!(editing(cx), Some(f.own[1].clone()));
+    assert!(opened.borrow().is_empty(), "it goes nowhere");
+    let editor = cx.debug_bounds("review-sheet-editor").expect("the field");
+    assert!(editor.right() <= px(FULL.0));
+    let focused = cx.update(|window, cx| {
+        let editor = view.read(cx).sheet_editor().unwrap();
+        gpui::Focusable::focus_handle(editor.read(cx), cx).contains_focused(window, cx)
+    });
+    assert!(focused);
+    cx.simulate_input("!");
+    assert!(written(&view, cx).unwrap().contains('!'));
+
+    // From its actions it is the same.
+    fill(cx, false);
+    assert_eq!(editing(cx), None);
+    let id = f.other.clone();
+    cx.update(|window, cx| view.update(cx, |v, cx| v.edit(&id, window, cx)));
+    fill(cx, true);
+    assert_eq!(page(&view, cx), Some(f.other.clone()));
+    assert_eq!(editing(cx), Some(f.other.clone()));
+
+    // A resolved one is the last page, until another is turned to.
+    fill(cx, false);
+    let id = f.own[0].clone();
+    view.update(cx, |v, cx| v.set_done(&id, true, cx));
+    until(cx, |cx| {
+        view.read_with(cx, |v, _| v.listing().resolved_count == 1)
+    });
+    cx.update(|window, cx| view.update(cx, |v, cx| v.edit(&id, window, cx)));
+    fill(cx, true);
+    assert_eq!(page(&view, cx), Some(id.clone()));
+    assert_eq!(editing(cx), Some(id.clone()));
+    tap(cx, point(px(200.0), px(20.0)));
+    pump(cx);
+    assert_eq!(editing(cx), None);
+    assert_eq!(page(&view, cx), Some(id.clone()));
+    swipe(cx, (200.0, 200.0), (0.0, 400.0));
+    assert!(page(&view, cx).is_some_and(|at| at != id));
+    pump(cx);
+    for _ in 0..4 {
+        swipe(cx, (200.0, 600.0), (0.0, -400.0));
+        assert!(page(&view, cx).is_some_and(|at| at != id));
+    }
     f.ws.close();
 }
 

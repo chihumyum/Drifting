@@ -518,12 +518,15 @@
     "wide": "Largo"
   },
   "phone": {
+    "closeAllTabs": "Fechar todas",
     "format": "Formatar",
     "hideKeyboard": "Ocultar teclado",
-    "keepTab": "Manter aba",
     "links": "Links",
     "noteMemory": "Escreva algo para lembrar…",
     "search": "Pesquisar",
+    "tabsClosed_many": "{{count}} abas fechadas",
+    "tabsClosed_one": "{{count}} aba fechada",
+    "tabsClosed_other": "{{count}} abas fechadas",
     "yesterday": "Ontem"
   },
   "phoneSettings": {

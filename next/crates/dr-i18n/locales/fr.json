@@ -1101,12 +1101,15 @@
     "signIn": "Se reconnecter"
   },
   "phone": {
+    "closeAllTabs": "Tout fermer",
     "format": "Format",
     "hideKeyboard": "Masquer le clavier",
-    "keepTab": "Garder l’onglet",
     "links": "Liens",
     "noteMemory": "Écrivez quelque chose à retenir…",
     "search": "Rechercher",
+    "tabsClosed_many": "{{count}} onglets fermés",
+    "tabsClosed_one": "{{count}} onglet fermé",
+    "tabsClosed_other": "{{count}} onglets fermés",
     "yesterday": "Hier"
   },
   "phoneSettings": {

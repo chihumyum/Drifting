@@ -48,6 +48,8 @@ pub struct Toast {
     pub icon: Icon,
     /// The step its button undoes or redoes, if it has one.
     pub offer: Option<Offer>,
+    /// Its button opens a phone's papers again (「全部关闭」).
+    pub papers: bool,
     serial: u64,
 }
 
@@ -69,7 +71,13 @@ impl Workspace {
 
     /// Shows a failure at the bottom of the window.
     pub fn toast_error(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
-        self.show_toast(text.into(), Icon::StatusWarning, None, cx);
+        self.show_toast(text.into(), Icon::StatusWarning, None, false, cx);
+    }
+
+    /// Shows `text` with 「撤销」 for the papers just closed
+    /// ([`Workspace::reopen_papers`]).
+    pub(super) fn offer_papers(&mut self, text: SharedString, cx: &mut Context<Self>) {
+        self.show_toast(text, Icon::Check, None, true, cx);
     }
 
     /// Shows `text` with 「撤销」 for the author's step that journal row
@@ -95,7 +103,7 @@ impl Workspace {
         offer: Option<Offer>,
         cx: &mut Context<Self>,
     ) {
-        self.show_toast(text, Icon::Check, offer, cx);
+        self.show_toast(text, Icon::Check, offer, false, cx);
     }
 
     fn show_toast(
@@ -103,15 +111,21 @@ impl Workspace {
         text: SharedString,
         icon: Icon,
         offer: Option<Offer>,
+        papers: bool,
         cx: &mut Context<Self>,
     ) {
         let serial = self.toast.as_ref().map_or(0, |t| t.serial) + 1;
-        let stays = if offer.is_some() { OFFERED } else { SHOWN };
+        let stays = if offer.is_some() || papers {
+            OFFERED
+        } else {
+            SHOWN
+        };
         self.toast = Some(Toast {
             text,
             shown: true,
             icon,
             offer,
+            papers,
             serial,
         });
         self.toast_timer = Some(cx.spawn(async move |this, cx| {
@@ -164,6 +178,14 @@ impl Workspace {
         }
     }
 
+    /// The notice's 「撤销」 for the papers it says were closed.
+    pub fn press_toast_papers(&mut self, cx: &mut Context<Self>) {
+        if self.toast.take_if(|toast| toast.papers).is_some() {
+            self.toast_timer = None;
+            self.reopen_papers(cx);
+        }
+    }
+
     /// The offer of the notice on screen, while its book is the open one.
     fn live_offer(&self) -> Option<&Offer> {
         let offer = self.toast.as_ref()?.offer.as_ref()?;
@@ -189,6 +211,7 @@ impl Workspace {
     pub(super) fn toast_overlay(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let toast = self.toast.as_ref().filter(|toast| {
             let of_this_book = toast.offer.is_none() || self.live_offer().is_some();
+            let of_this_book = of_this_book && !(toast.papers && self.shelf_open);
             of_this_book && !self.phone.card_up()
         })?;
         let mut pill = NotificationPill::new(
@@ -200,19 +223,24 @@ impl Workspace {
         if toast.icon == Icon::StatusWarning {
             pill = pill.danger();
         }
+        let undo = keys::mobile_workspace::editor_accessory::UNDO;
+        let button = |label| {
+            Button::new(
+                gpui::ElementId::Name(format!("workspace-toast-offer-{}", toast.serial).into()),
+                crate::t(cx, label),
+            )
+        };
         if let Some(offer) = self.live_offer() {
             let label = if offer.redo {
                 keys::mobile_workspace::editor_accessory::REDO
             } else {
-                keys::mobile_workspace::editor_accessory::UNDO
+                undo
             };
-            pill = pill.action(
-                Button::new(
-                    gpui::ElementId::Name(format!("workspace-toast-offer-{}", toast.serial).into()),
-                    crate::t(cx, label),
-                )
-                .on_click(cx.listener(|ws, _, _, cx| ws.press_toast_offer(cx))),
-            );
+            let press = cx.listener(|ws, _, _, cx| ws.press_toast_offer(cx));
+            pill = pill.action(button(label).on_click(press));
+        } else if toast.papers {
+            let press = cx.listener(|ws, _, _, cx| ws.press_toast_papers(cx));
+            pill = pill.action(button(undo).on_click(press));
         }
         let (bottom, sides) = if dr_ui::touch::is_phone(cx) {
             let foot = dr_ui::touch::foot(cx);

@@ -458,6 +458,7 @@ impl ReviewView {
                 snapshot: crate::v3::Snapshot::default(),
                 open: Rc::new(|_, _, _| {}),
                 open_agent: None,
+                fill: None,
                 marks: Rc::new(|_| None),
                 mark_colors: None,
             }),
@@ -613,12 +614,14 @@ impl ReviewView {
             self.reveal = None;
             self.loaded = false;
             let prev_open_agent = self.v3.as_ref().and_then(|s| s.open_agent.clone());
+            let prev_fill = self.v3.as_ref().and_then(|s| s.fill.clone());
             let prev_mark_colors = self.v3.as_ref().and_then(|s| s.mark_colors.clone());
             self.v3 = Some(crate::v3_panel::State {
                 scope: target.clone(),
                 snapshot: crate::v3::Snapshot::default(),
                 open: open.clone(),
                 open_agent: prev_open_agent,
+                fill: prev_fill,
                 marks: marks.clone(),
                 mark_colors: prev_mark_colors,
             });
@@ -673,7 +676,9 @@ impl ReviewView {
     pub(crate) fn set_fill_width(&mut self, width: Option<f32>, cx: &mut Context<Self>) {
         if dr_ui::touch::is_phone(cx) {
             // A phone's filled panel is one comment a page, not columns.
-            self.set_phone_fill(width.is_some(), cx);
+            if width.is_some() || !self.phone.asked {
+                self.set_phone_fill(width.is_some(), cx);
+            }
             return;
         }
         let Some(w) = width else {
@@ -1009,6 +1014,10 @@ impl ReviewView {
         let Some(item) = self.items.iter().find(|i| i.id == id).cloned() else {
             return;
         };
+        // A checklist item's words are the text's own: nothing to write in.
+        if dr_ui::touch::is_phone(cx) && item.origin != "task" {
+            self.go_to_page(&item, window, cx);
+        }
         self.selected_id = Some(id.to_owned());
         if click_pos.is_none() {
             self.auto_scroll_id = Some(id.to_owned());
@@ -1687,6 +1696,12 @@ impl ReviewView {
     pub(crate) fn set_open_agent(&mut self, open_agent: Option<crate::v3_panel::OpenAgent>) {
         if let Some(state) = &mut self.v3 {
             state.open_agent = open_agent;
+        }
+    }
+
+    pub(crate) fn set_fill(&mut self, fill: Option<crate::v3_panel::Fill>) {
+        if let Some(state) = &mut self.v3 {
+            state.fill = fill;
         }
     }
 

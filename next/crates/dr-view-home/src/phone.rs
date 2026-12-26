@@ -239,6 +239,7 @@ impl Home {
             .child(
                 div()
                     .debug_selector(|| "v3-home-title".into())
+                    .pr(px(dr_shell::workspace::phone::TITLE_CLEAR))
                     .font_role(Role::Structure)
                     .type_px(s.title + 14.0, s.line_title + 18.0)
                     .text_color(p.ink(1).solid())

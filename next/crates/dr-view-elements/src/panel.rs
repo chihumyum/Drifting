@@ -571,6 +571,7 @@ pub mod v3 {
     };
     mod peek;
     mod preview;
+    mod slip;
     pub use preview::{
         CARD_CAP, CardPreviews, CustomPart, FADE, PART_GAP, PREVIEW_PAD, Part, Pic, Preview, Shown,
         Value as PreviewValue, card_previews,
@@ -925,6 +926,7 @@ pub mod v3 {
         ] {
             dr_shell::v3::add_level_display(cx, name, move |host, _, cx| make(host, kind, cx));
         }
+        slip::register(cx);
     }
 
     pub fn make(host: LevelHost, display: Display, cx: &mut App) -> Rendered {

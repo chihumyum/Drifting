@@ -390,10 +390,10 @@ fn a_held_paragraph_stays_in_view_while_the_page_settles(cx: &mut TestAppContext
     assert!(!shown(top(cx)), "{:?}", top(cx));
 }
 
-/// Typewriter scrolling in a page: the row clicked goes to the middle of what
-/// the keyboard leaves of it, a little each frame, and the page takes it.
+/// Typewriter scrolling in a page: the row clicked goes to the middle of the
+/// page, clear of the keyboard, a little each frame, and the page takes it.
 #[gpui::test]
-fn a_row_goes_to_the_middle_of_what_the_keyboard_leaves(cx: &mut TestAppContext) {
+fn a_row_goes_to_its_line_over_the_keyboard(cx: &mut TestAppContext) {
     let (editor, scroll, cx) = page(cx, true);
     let covered = (px(40.), px(260.));
     editor.update_in(cx, |e, window, cx| {
@@ -406,8 +406,8 @@ fn a_row_goes_to_the_middle_of_what_the_keyboard_leaves(cx: &mut TestAppContext)
         f32::from(e.flow.borrow().bounds.expect("drawn").size.height)
     });
     scroll_to(&scroll, height / 2., cx);
-    let line = 40. + (HEIGHT - 300.) / 2.;
-    let at = point(px(420.), px(HEIGHT - 280.));
+    let line = HEIGHT / 2.;
+    let at = point(px(420.), px(HEIGHT - 270.));
     let from = f32::from(scroll.offset().y);
     cx.simulate_click(at, Default::default());
     draw(cx);
@@ -417,7 +417,7 @@ fn a_row_goes_to_the_middle_of_what_the_keyboard_leaves(cx: &mut TestAppContext)
         })
     };
     let start = caret(&editor, cx);
-    assert!(start - line > 60., "{start} {line}");
+    assert!(start - line > 50., "{start} {line}");
     for _ in 0..4 {
         cx.executor()
             .advance_clock(std::time::Duration::from_millis(16));

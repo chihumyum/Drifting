@@ -624,7 +624,22 @@ fn a_held_pin_goes_along_the_scale_both_ways(cx: &mut TestAppContext) {
     let line = phone.bounds("v3-pin-guide-pin-a".into());
     assert_eq!(pin.left(), line.left(), "its name begins at its line");
     phone.carry(pin.center(), (4.0 * unit, 0.0));
+    // It is there at once and stays, whatever the book still says.
+    let along = pin.left() + px(4.0 * unit);
+    phone.frame();
+    let there = phone.bounds("v3-pin-pin-a".into());
+    let line = phone.bounds("v3-pin-guide-pin-a".into());
+    assert!(
+        (there.left() - along).abs() < px(1.0),
+        "{there:?} {along:?}"
+    );
+    assert_eq!(there.left(), line.left());
     phone.wait("the pin to be put", |phone| stored(phone) > 6.0);
+    let there = phone.bounds("v3-pin-pin-a".into());
+    assert!(
+        (there.left() - along).abs() < px(1.0),
+        "{there:?} {along:?}"
+    );
     assert!((stored(&phone) - 7.0).abs() < 0.05);
     phone.reload();
 

@@ -1094,12 +1094,14 @@
     "signIn": "Erneut anmelden"
   },
   "phone": {
+    "closeAllTabs": "Alle schließen",
     "format": "Format",
     "hideKeyboard": "Tastatur ausblenden",
-    "keepTab": "Tab behalten",
     "links": "Links",
     "noteMemory": "Etwas zum Merken schreiben…",
     "search": "Suchen",
+    "tabsClosed_one": "{{count}} Tab geschlossen",
+    "tabsClosed_other": "{{count}} Tabs geschlossen",
     "yesterday": "Gestern"
   },
   "phoneSettings": {

@@ -98,5 +98,6 @@ F6 已有：一炷香按钮和 ⌘⇧↩ 进出；Esc 退出；两侧栏、标�
 - **不在写就都清楚**：光标不在正文里（桌面上键盘去了别处，手机上收起了键盘），段落不再变淡，也不滚；仍在沉浸里，别的东西还收着，光标回来又变淡。`Workspace::dim_for_immersive` 看的是编辑器有没有焦点。
 - **进出不动键盘**：按钮、⌘⇧↩、Esc 进出时，光标在正文里就留着。桌面上焦点在别处的，照旧回到正文；手机上从不因此出键盘（`Workspace::go_on_writing`）。
 - **滑到那条线**：打字机滚动要挪的距离用 0.2 秒滑过去（`render/motion.rs` 的 `TO_LINE`），打字、换行、点别的一行都是；滑着时再挪，从当时的位置接着滑。手指、滚轮一动，或者又按下去，就停在那里。「减少动效」开着时一下到位。点按、双击选词等手抬起来才滑，第二下仍按第一下点到的那个字算。
-- **「输入行位置」按看得见的部分算**：手机上扣掉顶上的状态栏和脚下的键盘、键盘上沿那一行，一半高就是剩下那块的正中。桌面上没有盖住正文的东西，不变。
-- 测试：`gpui-prose` 的 `layout::tests`（滑动过程、减少动效、滚动时停、双击）、`render::flow_tests`（键盘剩下的正中）；`dr-view-page/tests/shell_workspace.rs` 的 `immersive_writing_fades_the_page_only_while_it_is_written_in`（桌面）、`v5_phone.rs` 的 `immersive_writing_leaves_the_keyboard_as_it_is`（手机）。
+- **「输入行位置」按整个窗口算**：手机上也是窗口一半高的地方，键盘挡着时最多让到键盘上沿那一行再往上一行半，不再按剩下那块的正中算（那样太靠上，作者 12-26：「固定位置好像有点靠上，我希望你能继续把它恢复到原先偏下的位置」）。剩下不到三行时才取正中。桌面上没有盖住正文的东西，不变。
+- **一帧接一帧地滑**：在画的时候 `cx.notify()` 只记一笔，不会要下一帧；滑动要用 `window.on_next_frame`（`ProseEditor::draw_again`）。少了它，点同一段里的另一行要等光标下一次闪才动。
+- 测试：`gpui-prose` 的 `layout::tests`（滑动过程、减少动效、滚动时停、双击）、`a_row_on_its_way_asks_for_each_next_frame`（每一帧都要下一帧）、`render::flow_tests`（键盘挡着时的位置）；`dr-view-page/tests/shell_workspace.rs` 的 `immersive_writing_fades_the_page_only_while_it_is_written_in`（桌面）、`v5_phone.rs` 的 `immersive_writing_leaves_the_keyboard_as_it_is`（手机）。
