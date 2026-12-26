@@ -23,10 +23,11 @@ const TEXT: f32 = 19.0;
 const LINE: f32 = 35.0;
 /// Between two paragraphs.
 const GAP: f32 = 14.0;
-/// How high the text goes out at an edge, and how much of that is nothing
-/// but the ground: a row cut by the edge is not seen.
-const FADE: f32 = 76.0;
-const GONE: f32 = 0.7;
+/// How high the text goes out at an edge, and how far out it is by there.
+const FADE: f32 = 66.0;
+const GONE: f32 = 0.86;
+/// What of a row may be past an edge with its words still whole.
+const LEADING: f32 = 6.0;
 
 /// One paragraph: its text, and which bytes of it are the comment's.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -73,22 +74,32 @@ fn start(total: f32, held: (f32, f32), room: f32) -> f32 {
     want.clamp(0.0, total - room)
 }
 
-/// How high the text goes out at an edge it goes on past, `clear` of which
-/// is not the comment's own words: not over those, as far as they leave
-/// anything.
-fn fade(more: bool, clear: f32) -> f32 {
-    if more {
-        clear.clamp(LINE * 0.4, FADE)
+/// How the text ends at one edge of the room, in px from it: `cut`, of a row
+/// the edge goes through, is not shown, and over the next `fade` it goes out.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct End {
+    cut: f32,
+    fade: f32,
+}
+
+/// The text's end at an edge with `cut` of a row inside it. `clear` from the
+/// edge begin the comment's own words, which stay as they are; less than
+/// nothing, they go on past it themselves.
+fn end(cut: f32, clear: f32) -> End {
+    let cut = if cut > LINE - LEADING { 0.0 } else { cut };
+    let fade = if clear < 0.0 {
+        LINE
     } else {
-        0.0
-    }
+        (clear - cut).clamp(0.0, FADE)
+    };
+    End { cut, fade }
 }
 
 /// What is drawn of it, laid out.
 struct Laid {
     paragraphs: Vec<AnyElement>,
-    /// How high it goes out at the top, and at the bottom.
-    fades: [f32; 2],
+    /// Its ends at the top and at the bottom, where it goes on.
+    ends: [Option<End>; 2],
 }
 
 /// `passage`, in all the room it is given.
@@ -96,22 +107,26 @@ pub(super) fn passage(id: ElementId, passage: &Passage, theme: &Theme) -> impl I
     let p = theme.palette;
     let paragraphs = paragraphs(passage);
     let desk = p.desk;
-    let ground = move |bounds: Bounds<Pixels>, h: f32, top: bool| {
-        let h = px(h);
+    // From `from` to `to` px in from the edge.
+    let band = |bounds: Bounds<Pixels>, top: bool, from: f32, to: f32| {
         let y = if top {
-            bounds.top()
+            bounds.top() + px(from)
         } else {
-            bounds.bottom() - h
+            bounds.bottom() - px(to)
         };
-        let at = Bounds::new(point(bounds.left(), y), size(bounds.size.width, h));
-        gpui::fill(
-            at,
-            linear_gradient(
-                if top { 0.0 } else { 180.0 },
-                linear_color_stop(desk.alpha(0.0), 0.0),
-                linear_color_stop(desk.solid(), GONE),
-            ),
-        )
+        let high = size(bounds.size.width, px(to - from));
+        Bounds::new(point(bounds.left(), y), high)
+    };
+    let ground = move |bounds: Bounds<Pixels>, end: End, top: bool| {
+        let out = linear_gradient(
+            if top { 0.0 } else { 180.0 },
+            linear_color_stop(desk.alpha(0.0), 0.0),
+            linear_color_stop(desk.alpha(GONE), 1.0),
+        );
+        [
+            gpui::fill(band(bounds, top, 0.0, end.cut), desk.solid()),
+            gpui::fill(band(bounds, top, end.cut, end.cut + end.fade), out),
+        ]
     };
     let laid = move |bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App| {
         lay(&id, &paragraphs, p, bounds, window, cx)
@@ -128,9 +143,9 @@ pub(super) fn passage(id: ElementId, passage: &Passage, theme: &Theme) -> impl I
                     for mut paragraph in laid.paragraphs {
                         paragraph.paint(window, cx);
                     }
-                    for (high, top) in laid.fades.into_iter().zip([true, false]) {
-                        if high > 0.0 {
-                            window.paint_quad(ground(bounds, high, top));
+                    for (end, top) in laid.ends.into_iter().zip([true, false]) {
+                        for quad in end.into_iter().flat_map(|end| ground(bounds, end, top)) {
+                            window.paint_quad(quad);
                         }
                     }
                 });
@@ -149,7 +164,7 @@ fn lay(
 ) -> Laid {
     let none = Laid {
         paragraphs: Vec::new(),
-        fades: [0.0; 2],
+        ends: [None; 2],
     };
     let (width, room) = (bounds.size.width, f32::from(bounds.size.height));
     let first = paragraphs.iter().position(|it| it.held.is_some());
@@ -206,18 +221,26 @@ fn lay(
     let from = start(total, held, room).round();
     let mut y = -from;
     let mut out = Vec::new();
+    // What is inside of the rows the two edges go through.
+    let mut cut = [0.0_f32; 2];
     for (mut el, high) in before.into_iter().rev().chain(own).chain(after) {
         if y + high > 0.0 && y < room {
             el.prepaint_at(bounds.origin + point(px(0.0), px(y)), window, cx);
             out.push(el);
+            if y < 0.0 {
+                cut[0] = y.rem_euclid(LINE);
+            }
+            if y + high > room {
+                cut[1] = (room - y).rem_euclid(LINE);
+            }
         }
         y += high + GAP;
     }
     Laid {
         paragraphs: out,
-        fades: [
-            fade(from > 0.0, held.0 - from),
-            fade(from + room < total, from + room - held.1),
+        ends: [
+            (from > 0.0).then(|| end(cut[0], held.0 - from)),
+            (from + room < total).then(|| end(cut[1], from + room - held.1)),
         ],
     }
 }
@@ -319,12 +342,17 @@ mod tests {
     }
 
     #[test]
-    fn the_text_goes_out_beside_what_is_held_and_not_over_it() {
-        assert_eq!(fade(false, 300.0), 0.0);
-        assert_eq!(fade(true, 300.0), FADE);
-        assert_eq!(fade(true, 20.0), 20.0);
-        // It is cut itself: a little of it.
-        assert_eq!(fade(true, -400.0), 14.0);
+    fn the_text_ends_on_whole_rows_and_goes_out_beside_what_is_held() {
+        let of = |cut, fade| End { cut, fade };
+        assert_eq!(end(0.0, 300.0), of(0.0, FADE));
+        assert_eq!(end(20.0, 300.0), of(20.0, FADE));
+        // All of the row's words are inside.
+        assert_eq!(end(32.0, 300.0), of(0.0, FADE));
+        // No more than up to the comment's own words.
+        assert_eq!(end(20.0, 40.0), of(20.0, 20.0));
+        assert_eq!(end(20.0, 20.0), of(20.0, 0.0));
+        // They go on past the edge themselves.
+        assert_eq!(end(20.0, -400.0), of(20.0, LINE));
     }
 
     #[test]
