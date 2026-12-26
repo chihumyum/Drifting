@@ -276,3 +276,64 @@ jobs:
           path: next/target/bundle/*-setup.exe
           if-no-files-found: error
           retention-days: 7
+
+  # The Android app (docs/rust-rewrite/phone-android.md): the jobs above
+  # compile it without the code that is Android's own. Clippy over that, then
+  # the package itself, as a phone gets it. Linux, whose image has the SDK, an
+  # NDK and a JDK.
+  # The package is not kept: it is signed with a key made here and thrown
+  # away, and a phone that has the app takes no other key's.
+  android:
+    name: next / android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: next
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # The package's number is how many commits there are.
+          fetch-depth: 0
+          filter: blob:none
+      # Keep in step with next/rust-toolchain.toml.
+      - uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de # master, toolchain input
+        with:
+          toolchain: 1.100.0
+          targets: aarch64-linux-android
+          components: clippy
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          workspaces: next
+          key: android
+      # The package carries dr-ui's fonts, as the installers do.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: fonts
+        with:
+          path: next/.cache/fonts
+          key: dr-ui-fonts-android-${{ hashFiles('next/crates/dr-ui/assets/fonts/provenance.json', 'next/crates/dr-ui/script/build-fonts.py') }}
+      - if: steps.fonts.outputs.cache-hit != 'true'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - if: steps.fonts.outputs.cache-hit != 'true'
+        run: |
+          python -m pip install fonttools==4.60.1
+          python crates/dr-ui/script/build-fonts.py
+      # The image's own default is NDK 27, whose libraries do not start on a
+      # phone with 16 KB pages unless told to. 29 is what the app is built
+      # with elsewhere.
+      - name: Choose the NDK
+        run: |
+          ndk=$(find "$ANDROID_HOME/ndk" -mindepth 1 -maxdepth 1 -name '29.*' | sort -V | tail -n 1)
+          test -n "$ndk"
+          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
+      - run: script/bundle-android --lint
+      - if: ${{ !cancelled() }}
+        run: script/bundle-android --output "$RUNNER_TEMP/drifting-next.apk"
+      # What a phone reads of it: the development identity, one arm64 library,
+      # everything where Android maps it from (16 KB pages); and nothing in the
+      # library that never ships.
+      - if: ${{ !cancelled() }}
+        name: Check the package
+        run: script/check-android-package "$RUNNER_TEMP/drifting-next.apk"

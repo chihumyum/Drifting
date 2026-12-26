@@ -3,7 +3,10 @@
 # key of this computer's own. No Gradle, no Android Studio project.
 #
 #   script/bundle-android [--debug] [--output <file.apk>]
+#   script/bundle-android --lint
 #
+#   --lint     only Clippy over the Android code, which the workspace's own
+#              run does not reach (it is compiled for this computer)
 #   --debug    the dev profile. For a phone only: the emulator's Vulkan driver
 #              ends on the object names wgpu gives in debug builds
 #   --output   where the APK goes
@@ -58,9 +61,11 @@ fail() {
 
 profile=release
 output=
+lint=
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --debug) profile=debug ;;
+        --lint) lint=1 ;;
         --output)
             [[ $# -gt 1 ]] || fail "--output needs a file"
             output="$2"
@@ -99,6 +104,28 @@ esac
 llvm="$ndk/toolchains/llvm/prebuilt/$host/bin"
 [[ -x "$llvm/$TARGET$MIN_API-clang" ]] || fail "no NDK (ANDROID_NDK_HOME: '$ndk')"
 
+cd "$next"
+commit="$(git rev-parse --short=8 HEAD 2>/dev/null || echo unknown)"
+cargo_for_android() {
+    env \
+        CC_aarch64_linux_android="$llvm/$TARGET$MIN_API-clang" \
+        CXX_aarch64_linux_android="$llvm/$TARGET$MIN_API-clang++" \
+        AR_aarch64_linux_android="$llvm/llvm-ar" \
+        RANLIB_aarch64_linux_android="$llvm/llvm-ranlib" \
+        CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$llvm/$TARGET$MIN_API-clang" \
+        ANDROID_HOME="$sdk" ANDROID_NDK_HOME="$ndk" ANDROID_NDK_ROOT="$ndk" \
+        DRIFTING_BUILD_COMMIT="$commit" \
+        cargo "$@"
+}
+
+if [[ -n "$lint" ]]; then
+    # The lint let through is wrong on this target alone: the line it names is
+    # `const` already.
+    cargo_for_android clippy --locked -p "$PACKAGE" --target "$TARGET" -- \
+        -D warnings -A clippy::missing_const_for_thread_local
+    exit
+fi
+
 fonts="${DRIFTING_FONTS_DIR:-$next/.cache/fonts}"
 faces=(DriftingSans-Regular DriftingSans-Medium DriftingSans-SemiBold
     DriftingSerif-Regular DriftingSerif-Bold SarasaMonoSC-Regular)
@@ -122,19 +149,9 @@ fetch "$EMOJI" "$EMOJI_URL" "$EMOJI_SHA256"
 
 # --- the library ----------------------------------------------------------
 
-cd "$next"
-commit="$(git rev-parse --short=8 HEAD 2>/dev/null || echo unknown)"
 flags=()
 [[ "$profile" == release ]] && flags+=(--release)
-env \
-    CC_aarch64_linux_android="$llvm/$TARGET$MIN_API-clang" \
-    CXX_aarch64_linux_android="$llvm/$TARGET$MIN_API-clang++" \
-    AR_aarch64_linux_android="$llvm/llvm-ar" \
-    RANLIB_aarch64_linux_android="$llvm/llvm-ranlib" \
-    CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$llvm/$TARGET$MIN_API-clang" \
-    ANDROID_HOME="$sdk" ANDROID_NDK_HOME="$ndk" ANDROID_NDK_ROOT="$ndk" \
-    DRIFTING_BUILD_COMMIT="$commit" \
-    cargo build --locked -p "$PACKAGE" --target "$TARGET" ${flags[@]+"${flags[@]}"}
+cargo_for_android build --locked -p "$PACKAGE" --target "$TARGET" ${flags[@]+"${flags[@]}"}
 
 work="$(mktemp -d "$out/work.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
