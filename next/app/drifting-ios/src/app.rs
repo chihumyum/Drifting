@@ -92,6 +92,7 @@ pub fn run() {
         crate::files::init(cx);
         crate::browser::init(cx);
         crate::pinch::init(cx);
+        crate::text_menu::init(cx);
         crate::frame_rate::init(cx);
         save_when_put_away(cx);
         write_status_bar_in_the_themes_ink(cx);

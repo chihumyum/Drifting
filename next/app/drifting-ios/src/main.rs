@@ -16,6 +16,8 @@ mod files;
 mod frame_rate;
 #[cfg(target_os = "ios")]
 mod pinch;
+#[cfg(target_os = "ios")]
+mod text_menu;
 
 #[cfg(target_os = "ios")]
 fn main() {
