@@ -180,11 +180,9 @@ pub fn init(cx: &mut App) {
                         {
                             return;
                         }
-                        ws.open(
-                            dr_shell::nav::Target::Material(id),
-                            dr_shell::nav::Open::PREVIEW,
-                            cx,
-                        );
+                        let target = dr_shell::nav::Target::Material(id);
+                        ws.name_followed(&target, cx);
+                        ws.open(target, dr_shell::nav::Open::PREVIEW, cx);
                     })
                 });
             })
@@ -213,6 +211,8 @@ pub fn init(cx: &mut App) {
                         return;
                     }
                     let href = address.format("drifting");
+                    let dr_editor::v3_link::Endpoint::Entry { id, module } = address.endpoint;
+                    ws.name_followed(&dr_shell::nav::Target::Entry { id, module }, cx);
                     ws.open_link(&href, window, cx);
                 })
             });

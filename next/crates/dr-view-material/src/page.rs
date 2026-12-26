@@ -1676,6 +1676,9 @@ impl MediaPage {
                     .type_px(s.title, s.line_title)
                     .weight(weight::MEDIUM)
                     .text_color(p.ink(1).solid())
+                    .when(theme.touch() && !self.in_sheet, |el| {
+                        el.pr(px(dr_shell::workspace::phone::TITLE_CLEAR))
+                    })
                     .child(self.title.clone()),
             )
             .when(has_description, |d| {

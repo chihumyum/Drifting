@@ -24,10 +24,12 @@ mod fore_edge;
 mod nudge;
 mod projects;
 pub mod stand;
+mod ways;
 
 use dr_ui::{
     Theme,
     anim::{self, Tween},
+    components::overlay,
     glass::{self, Ground},
     tokens::{Palette, Rgb, motion, surface},
     touch,
@@ -47,6 +49,7 @@ use crate::nav::{Page, Target};
 use stand::Stand;
 
 pub(super) use projects::{ProjectsPush, pushes_projects};
+pub use ways::TITLE_CLEAR;
 
 /// The switch that draws the app for a phone on a computer (development).
 pub const PHONE_ENV: &str = "DRIFTING_PHONE";
@@ -77,8 +80,9 @@ pub fn wanted() -> bool {
 
 /// The system's Back (Android's): one step out of whatever is on top. A card
 /// or a page closes first, then what Esc closes, then what lies over the
-/// paper, and words held selected on it are let go. False when the paper
-/// stands alone: there is nothing of the app's left to close.
+/// paper, words held selected on it are let go, and a page a name led to
+/// gives way to the one the name was in. False when the paper stands alone:
+/// there is nothing of the app's left to close.
 pub fn back(ws: &gpui::Entity<Workspace>, window: &mut Window, cx: &mut App) -> bool {
     dr_ui::touch::back(window, cx)
         || ws.update(cx, |ws, cx| {
@@ -89,7 +93,7 @@ pub fn back(ws: &gpui::Entity<Workspace>, window: &mut Window, cx: &mut App) -> 
             if covered {
                 ws.stand_at(Stand::Paper, window, cx);
             }
-            covered || ws.let_words_go(cx)
+            covered || ws.let_words_go(cx) || ws.back_along_name(cx)
         })
 }
 
@@ -181,6 +185,7 @@ pub struct Phone {
     /// What is left of a pan the shell took: the fling after the finger went.
     coasting: bool,
     card: Option<cards::Card>,
+    ways: ways::Ways,
     fore_edge: fore_edge::ForeEdge,
     /// The finger on the fore-edge has not moved yet: soon it rests there.
     fore_edge_rest: Option<Task<()>>,
@@ -208,6 +213,7 @@ impl Phone {
             pan: None,
             coasting: false,
             card: None,
+            ways: ways::Ways::default(),
             fore_edge: fore_edge::ForeEdge::default(),
             fore_edge_rest: None,
             pills: foot::Pills::default(),
@@ -392,10 +398,12 @@ impl Workspace {
             || self.phone_writing(window, cx)
     }
 
-    /// The keyboard is up over a page's text.
+    /// The keyboard is up over a page's text, or a comment.
     pub(super) fn phone_writing(&self, window: &Window, cx: &App) -> bool {
         self.keyboard_up()
-            || (!ON_A_PHONE && self.text_focused(window, cx))
+            || (!ON_A_PHONE
+                && (self.text_focused(window, cx)
+                    || dr_editor::assist::phone::comment_written(window, cx).is_some()))
             || self.phone_selecting(cx)
     }
 
@@ -607,25 +615,32 @@ pub(super) fn desk(
     let x = ws.phone.paper.value(now).round();
     let foot_top = (ws.phone.foot.value(now) * h).round();
 
+    ways::keep(ws, window, cx);
     let writing = ws.phone_writing(window, cx);
     let foot_h = room.foot_height();
     let bare = ws.immersive || writing;
+    // What a comment is written in stands on the row for it.
+    let commenting = bare
+        .then(|| super::phone_keys::under_a_comment((room.foot, room.keyboard), window, cx))
+        .flatten()
+        .unwrap_or(0.0);
+    let foot = if room.keyboard > 0.0 {
+        room.keyboard
+    } else if bare {
+        room.foot
+    } else {
+        foot_h
+    };
     touch::set_room(
         room.top,
-        if room.keyboard > 0.0 {
-            room.keyboard
-        } else if bare {
-            room.foot
-        } else {
-            foot_h
-        },
-        room.foot.max(room.keyboard),
+        foot.max(commenting),
+        room.foot.max(room.keyboard).max(commenting),
         cx,
     );
 
     // The panels lie under the paper, at the window's edges; what is typed at
     // the foot of one (the Agent's box) stands on the keyboard.
-    let panel_foot = room.keyboard.max(foot_h);
+    let panel_foot = room.keyboard.max(foot_h).max(commenting);
     let left = (x > 0.0).then(|| side_panel(ws, Side::Left, w, room, panel_foot, window, cx));
     let right = (x < 0.0).then(|| side_panel(ws, Side::Right, w, room, panel_foot, window, cx));
 
@@ -641,14 +656,23 @@ pub(super) fn desk(
     let gone = x.abs() >= w || (foot_view.is_some() && foot_top <= 0.0);
     let paper = (!gone).then(|| paper(ws, x, w, paper_h, stand, window, cx));
 
-    let row = if bare {
+    let keys_top = super::phone_keys::top(room.foot, room.keyboard);
+    ws.phone.keys_top = (commenting > 0.0).then_some(keys_top);
+    let row = if commenting > 0.0 && ws.composer.is_some() {
+        // Over the card's veil, with the card (`Workspace::composer_overlay`).
+        None
+    } else if commenting > 0.0 {
+        // Its card may be the page's own (a material's), veil and all.
+        row_over_a_card(ws, window, cx)
+    } else if bare {
         super::phone_keys::row(ws, (room.foot, room.keyboard), window, cx)
     } else {
         super::phone_keys::cleared(room.foot, ws, window, cx);
         Some(foot::row(ws, stand, room, window, cx))
     };
-    ws.phone.keys_top =
-        (bare && row.is_some()).then(|| super::phone_keys::top(room.foot, room.keyboard));
+    if bare && row.is_some() {
+        ws.phone.keys_top = Some(keys_top);
+    }
     let entity = cx.entity();
     let desk = div()
         .absolute()
@@ -696,6 +720,30 @@ pub(super) fn desk(
         )
         .bg(p.desk.solid());
     touch::in_workspace(desk).into_any_element()
+}
+
+/// The row over the keyboard for the comment written in the card at the
+/// window's foot: over the card's veil, under the card. None while the desk
+/// has no row (keys of the author's own, and no keyboard on screen).
+pub(super) fn row_over_a_card(
+    ws: &mut Workspace,
+    window: &mut Window,
+    cx: &mut Context<Workspace>,
+) -> Option<AnyElement> {
+    ws.phone.keys_top?;
+    let room = ws.phone.room;
+    let row = super::phone_keys::row(ws, (room.foot, room.keyboard), window, cx)?;
+    let viewport = window.viewport_size();
+    let over = overlay::float(
+        overlay::Place::Window,
+        overlay::Layer::Popover,
+        div()
+            .relative()
+            .w(viewport.width)
+            .h(viewport.height)
+            .child(row),
+    );
+    Some(over.into_any_element())
 }
 
 fn side_panel(
@@ -788,13 +836,20 @@ fn paper(
     // Aside by itself: a tap on it is the page's own.
     let nudged = ws.nudged();
     let entity = cx.entity();
-    let quiet = stand == Stand::Paper && !aside && !ws.immersive && !ws.phone_writing(window, cx);
+    let writing = ws.phone_writing(window, cx);
+    let alone = stand == Stand::Paper && !aside && !writing;
+    let quiet = alone && !ws.immersive;
     // The finger that began on it is its own until it lifts.
     let edge = (quiet || ws.phone.fore_edge.pushing)
         .then(|| fore_edge::strip(ws, height, window, cx))
         .flatten();
     let more = quiet.then(|| cards::more_button(ws, window, cx)).flatten();
-    let leave = ws.immersive.then(|| cards::leave_immersion(ws, window, cx));
+    // The row over the keyboard has its own.
+    let leave = (ws.immersive && !writing).then(|| cards::leave_immersion(ws, window, cx));
+    let back = alone
+        .then(|| ways::back_button(ws, window_w, window, cx))
+        .flatten();
+    let close = quiet.then(|| ways::close_button(ws, window, cx)).flatten();
     let head = under_the_clock(ws.phone.room.top, paper_ground(ws, p));
     let sheet = div()
         .id("phone-paper")
@@ -812,6 +867,8 @@ fn paper(
         .children(edge)
         .children(more)
         .children(leave)
+        .children(back)
+        .children(close)
         // Pushed aside, the paper has its own edge, and a tap on what is
         // left of it brings it back.
         .when(aside, |el| {

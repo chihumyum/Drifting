@@ -7,7 +7,8 @@
 //! - A finger held on the text selects the sentence
 //!   ([`gpui_prose::input::touch`]).
 //! - The selection bar does not float: the shell's row over the keyboard
-//!   draws its buttons ([`Assist::keys`], [`Assist::format_keys`]).
+//!   draws its buttons ([`Assist::keys`], [`Assist::format_keys`]), for a
+//!   comment being written as for a page's text ([`comment_written`]).
 //! - Where the system has a menu for text ([`dr_ui::text_menu`]) the words
 //!   selected get it as the finger lifts: 拷贝, 粘贴, 批注, 交给 Agent. A tap
 //!   where the caret already stands gets 粘贴 and 全选.
@@ -25,7 +26,8 @@ use gpui::{
     AnyElement, App, Context, DispatchPhase, Entity, Global, HitboxBehavior,
     InteractiveElement as _, IntoElement, LongPressEvent, MouseDownEvent, ObjectFit,
     ParentElement as _, Pixels, Point, SharedString, StatefulInteractiveElement as _, Styled as _,
-    StyledImage as _, TouchPhase, Window, canvas, div, img, prelude::FluentBuilder as _, px,
+    StyledImage as _, TouchPhase, WeakEntity, Window, canvas, div, img,
+    prelude::FluentBuilder as _, px,
 };
 use gpui_prose::input::actions;
 use gpui_prose::schema::{block, inline};
@@ -109,17 +111,45 @@ pub fn set_host(
     });
 }
 
+/// The comments open to be written in, wherever they are drawn.
+#[derive(Default)]
+struct Comments(Vec<WeakEntity<Assist>>);
+
+impl Global for Comments {}
+
+/// Notes that `cx`'s assist is a comment's.
+pub(super) fn is_a_comment(cx: &mut Context<Assist>) {
+    let this = cx.weak_entity();
+    let comments = &mut cx.default_global::<Comments>().0;
+    comments.retain(|comment| comment.upgrade().is_some());
+    comments.push(this);
+}
+
+/// The comment that has the keyboard in `window`, if one has: the row over
+/// it is drawn for this one, whichever panel or card it is in.
+pub fn comment_written(window: &Window, cx: &App) -> Option<Entity<Assist>> {
+    let comments = &cx.try_global::<Comments>()?.0;
+    comments
+        .iter()
+        .filter_map(WeakEntity::upgrade)
+        .find(|assist| assist.read(cx).writes(window, cx))
+}
+
 impl Assist {
     pub fn prose(&self) -> &Entity<ProseEditor> {
         &self.editor
+    }
+
+    /// Whether the text has the keyboard.
+    pub fn writes(&self, window: &Window, cx: &App) -> bool {
+        gpui::Focusable::focus_handle(self.editor.read(cx), cx).is_focused(window)
     }
 
     /// What the row over the keyboard is for now; `None` when the text has
     /// neither the caret nor a held selection.
     pub fn keys(&self, window: &Window, cx: &App) -> Option<Keys> {
         let e = self.editor.read(cx);
-        let writing = gpui::Focusable::focus_handle(e, cx).is_focused(window);
-        if !writing && !e.holds_selection() {
+        if !self.writes(window, cx) && !e.holds_selection() {
             None
         } else if self.phone.formats {
             Some(Keys::Formats)
@@ -141,7 +171,7 @@ impl Assist {
         cx.notify();
     }
 
-    /// The row's formats, in its order.
+    /// The row's formats, in its order. A comment has no headings.
     pub fn format_keys(&self, cx: &mut Context<Self>) -> Vec<FormatKey> {
         let (marks, blocks) = self.active_formats(cx);
         let strings = crate::file_host::strings(cx);
@@ -151,10 +181,16 @@ impl Assist {
             label: self.block_label(choice),
             on,
         };
-        vec![
+        let headings = [
             block(BlockChoice::H1, blocks.h1),
             block(BlockChoice::H2, blocks.h2),
             block(BlockChoice::H3, blocks.h3),
+        ];
+        let mut keys: Vec<FormatKey> = match self.profile {
+            AssistProfile::Full => headings.into(),
+            AssistProfile::Comment => Vec::new(),
+        };
+        keys.extend([
             FormatKey {
                 format: Format::Mark(inline::BOLD),
                 icon: Icon::FmtBold,
@@ -174,7 +210,8 @@ impl Assist {
                 label: strings.slash_bullet_list,
                 on: blocks.list,
             },
-        ]
+        ]);
+        keys
     }
 
     /// Puts `format` on the selected words (or the caret's paragraph), or
@@ -664,6 +701,17 @@ impl Assist {
     fn put_card_away(&mut self, cx: &mut Context<Self>) {
         self.close_card();
         cx.notify();
+    }
+}
+
+/// Takes the last step of `assist`'s text back, or makes it `again`: as ⌘Z
+/// over it does, whether it has the keyboard or only words held selected.
+pub fn step(assist: &Entity<Assist>, again: bool, window: &mut Window, cx: &mut App) {
+    let focus = gpui::Focusable::focus_handle(assist.read(cx).editor.read(cx), cx);
+    if again {
+        focus.dispatch_action(&actions::Redo, window, cx);
+    } else {
+        focus.dispatch_action(&actions::Undo, window, cx);
     }
 }
 

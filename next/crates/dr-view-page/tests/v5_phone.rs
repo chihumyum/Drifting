@@ -279,6 +279,15 @@ fn first_kind(view: &Entity<Shell>, cx: &mut VisualTestContext) -> BlockKind {
     body(view, cx).read_with(cx, |p, _| p.book().chapters[0].doc.line(0).block.kind())
 }
 
+/// The row over the keyboard, from the left.
+const TOOLS: [&str; 5] = [
+    "phone-keys-formats",
+    "phone-keys-undo",
+    "phone-keys-redo",
+    "phone-keys-immerse",
+    "phone-keys-hide",
+];
+
 #[gpui::test]
 fn an_opened_page_is_read_until_its_text_is_tapped(cx: &mut TestAppContext) {
     let e = env();
@@ -296,17 +305,14 @@ fn an_opened_page_is_read_until_its_text_is_tapped(cx: &mut TestAppContext) {
     assert_eq!((row.left(), row.right()), (px(8.0), px(W - 8.0)));
     assert_eq!(row.size.height, px(48.0));
     assert!(row.bottom() < px(H));
-    for tool in [
-        "phone-keys-formats",
-        "phone-keys-undo",
-        "phone-keys-comment",
-        "phone-keys-agent",
-        "phone-keys-immerse",
-        "phone-keys-hide",
-    ] {
+    for tool in TOOLS {
         let button = seen(cx, tool).unwrap_or_else(|| panic!("{tool} is drawn"));
         assert!(button.size.height >= px(42.0) && button.size.width >= px(42.0));
         assert!(row.left() <= button.left() && button.right() <= row.right());
+    }
+    // What is for words, or for the whole entry, is not.
+    for none in ["phone-keys-comment", "phone-keys-agent", "phone-keys-clear"] {
+        assert!(seen(cx, none).is_none(), "{none}");
     }
 
     // It leaves the caret: the formats act where it is, and undo.
@@ -318,6 +324,10 @@ fn an_opened_page_is_read_until_its_text_is_tapped(cx: &mut TestAppContext) {
     assert_eq!(first_kind(&view, cx), BlockKind::Body, "again: off");
     press(cx, "phone-keys-format-0");
     press(cx, "phone-keys-back");
+    press(cx, "phone-keys-undo");
+    assert_eq!(first_kind(&view, cx), BlockKind::Body);
+    press(cx, "phone-keys-redo");
+    assert_eq!(first_kind(&view, cx), BlockKind::H1);
     press(cx, "phone-keys-undo");
     assert_eq!(first_kind(&view, cx), BlockKind::Body);
 
@@ -597,6 +607,7 @@ fn a_field_over_the_text_lets_go_with_the_keyboard_too(cx: &mut TestAppContext) 
     let at = on_char(&view, cx, 2);
     tap(cx, at);
     keyboard(cx, KEYBOARD);
+    hold(cx, at);
     press(cx, "phone-keys-comment");
     keyboard_moves(cx, 0.0);
     keyboard(cx, KEYBOARD);
@@ -767,6 +778,7 @@ fn a_tap_on_a_name_under_the_comments_card_opens_nothing(cx: &mut TestAppContext
     let at = on_char(&view, cx, 2);
     tap(cx, at);
     keyboard(cx, KEYBOARD);
+    hold(cx, at);
     press(cx, "phone-keys-comment");
     keyboard(cx, KEYBOARD);
     assert!(seen(cx, "phone-comment-card").is_some());
@@ -1030,7 +1042,16 @@ fn the_systems_menu_comes_over_held_words(cx: &mut TestAppContext) {
     for gone in ["phone-keys-copy", "phone-keys-comment", "phone-keys-agent"] {
         assert!(seen(cx, gone).is_none(), "{gone} is in the menu");
     }
-    assert!(seen(cx, "phone-keys-formats").is_some());
+    for kept in [
+        "phone-keys-formats",
+        "phone-keys-undo",
+        "phone-keys-redo",
+        "phone-keys-clear",
+        "phone-keys-immerse",
+    ] {
+        assert!(seen(cx, kept).is_some(), "{kept}");
+    }
+    assert!(seen(cx, "phone-keys-hide").is_none(), "no keyboard to hide");
 
     // Put away, a tap on the words brings it back; they stay.
     wait(cx);
@@ -1222,7 +1243,6 @@ fn held_words_are_commented_and_handed_over(cx: &mut TestAppContext) {
     press(cx, "phone-keys-comment");
     let card = seen(cx, "phone-comment-card").expect("the comment's card");
     assert_eq!((card.left(), card.right()), (px(8.0), px(W - 8.0)));
-    assert!(seen(cx, "phone-keys").is_none(), "one thing at the foot");
     cx.simulate_input("他为什么要打");
     pump(cx);
     press(cx, "comment-composer-save");
@@ -1361,4 +1381,406 @@ fn the_only_text_of_a_page_stands_without_its_name(cx: &mut TestAppContext) {
     until(cx, "the line with its comment", |cx| {
         seen(cx, "v3-mod-comment-m-body").is_some()
     });
+}
+
+/// Words selected while the author writes: the row stays as it is, × beside
+/// what is at its right. A step is taken back from there too.
+#[gpui::test]
+fn the_row_keeps_its_buttons_where_they_are_for_selected_words(cx: &mut TestAppContext) {
+    let e = env();
+    let shown = Shown::default();
+    cx.update(|cx| text_menu::set_system(std::rc::Rc::new(shown.clone()), cx));
+    let (view, cx) = open(cx, &e);
+    let at = on_char(&view, cx, 2);
+    tap(cx, at);
+    keyboard(cx, KEYBOARD);
+    let before: Vec<_> = TOOLS.map(|tool| seen(cx, tool).expect(tool)).to_vec();
+    let at = on_char(&view, cx, at_word("看见"));
+    hold(cx, at);
+    assert_eq!(selected(&view, cx), "阿Q打了王胡，又看见小尼姑。");
+    let after: Vec<_> = TOOLS.map(|tool| seen(cx, tool).expect(tool)).to_vec();
+    assert_eq!(before, after);
+    let clear = seen(cx, "phone-keys-clear").expect("×");
+    assert!(clear.right() <= after[3].left(), "beside them");
+
+    press(cx, "phone-keys-formats");
+    press(cx, "phone-keys-format-3");
+    press(cx, "phone-keys-back");
+    let bold = |view: &Entity<Shell>, cx: &mut VisualTestContext| {
+        body(view, cx).read_with(cx, |p, _| {
+            let doc = &p.book().chapters[0].doc;
+            doc.marks_before(at_word("看见") + 1).bold()
+        })
+    };
+    assert!(bold(&view, cx));
+    press(cx, "phone-keys-undo");
+    assert!(!bold(&view, cx));
+    press(cx, "phone-keys-redo");
+    assert!(bold(&view, cx));
+}
+
+/// Immersive writing begins and ends without a word about the keyboard:
+/// whoever writes goes on, a page that is read stays one. Only what is
+/// written in fades around the caret.
+#[gpui::test]
+fn immersive_writing_leaves_the_keyboard_as_it_is(cx: &mut TestAppContext) {
+    let e = env();
+    let (view, cx) = open(cx, &e);
+    let fades = |view: &Entity<Shell>, cx: &mut VisualTestContext| {
+        pump(cx);
+        body(view, cx).read_with(cx, |p, _| p.paragraph_focus())
+    };
+    let immersed =
+        |view: &Entity<Shell>, cx: &mut VisualTestContext| view.read_with(cx, |ws, _| ws.immersive);
+    let at = on_char(&view, cx, 2);
+    tap(cx, at);
+    keyboard(cx, KEYBOARD);
+    press(cx, "phone-keys-immerse");
+    wait(cx);
+    assert!(immersed(&view, cx) && writing(&view, cx));
+    assert!(fades(&view, cx));
+    assert!(seen(cx, "phone-keys").is_some(), "with its row");
+    assert!(
+        seen(cx, "phone-leave-immersion").is_none(),
+        "the row has the way out"
+    );
+
+    // Read again, the whole page is clear; it is still immersed.
+    press(cx, "phone-keys-hide");
+    keyboard(cx, 0.0);
+    assert!(immersed(&view, cx) && !writing(&view, cx));
+    assert!(!fades(&view, cx));
+    press(cx, "phone-leave-immersion");
+    wait(cx);
+    assert!(!immersed(&view, cx) && !writing(&view, cx));
+
+    // In from the page's card, reading: no keyboard comes.
+    press(cx, "phone-more");
+    press(cx, "phone-tool-immersive");
+    wait(cx);
+    assert!(immersed(&view, cx) && !writing(&view, cx) && !fades(&view, cx));
+    let at = on_char(&view, cx, 2);
+    tap(cx, at);
+    keyboard(cx, KEYBOARD);
+    assert!(fades(&view, cx));
+    press(cx, "phone-keys-immerse");
+    wait(cx);
+    assert!(!immersed(&view, cx) && writing(&view, cx) && !fades(&view, cx));
+}
+
+/// A comment is written with the same row, but 沉浸写作 and headings, and
+/// its card stands on it.
+#[gpui::test]
+fn a_comment_has_the_row_over_the_keyboard(cx: &mut TestAppContext) {
+    let e = env();
+    let shown = Shown::default();
+    cx.update(|cx| text_menu::set_system(std::rc::Rc::new(shown.clone()), cx));
+    let (view, cx) = open(cx, &e);
+    let at = on_char(&view, cx, at_word("看见"));
+    hold(cx, at);
+    let menu = shown.take().expect("the menu");
+    take_item(cx, &menu, Item::Own("批注".into()));
+    keyboard(cx, KEYBOARD);
+    let row = seen(cx, "phone-keys").expect("the row");
+    let card = seen(cx, "phone-comment-card").expect("the card");
+    assert_eq!(row.bottom(), px(H - KEYBOARD - 8.0));
+    assert!(card.bottom() < row.top(), "{card:?} {row:?}");
+    assert!(card.bottom() > row.top() - px(16.0), "{card:?} {row:?}");
+    assert!(seen(cx, "phone-keys-immerse").is_none());
+
+    cx.simulate_input("他为什么要打");
+    pump(cx);
+    let comment = view.read_with(cx, |ws, cx| {
+        let composer = ws.composer.as_ref().unwrap().view().read(cx);
+        composer.editor().clone()
+    });
+    let words = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| {
+            let field = comment.read(cx);
+            (field.is_focused(window, cx), field.text(cx).to_string())
+        })
+    };
+    press(cx, "phone-keys-undo");
+    assert_eq!(words(cx), (true, String::new()));
+    press(cx, "phone-keys-redo");
+    assert_eq!(words(cx), (true, "他为什么要打".to_owned()));
+
+    // Bold, italic, quote, list.
+    press(cx, "phone-keys-formats");
+    assert!(seen(cx, "phone-keys-format-3").is_some());
+    assert!(seen(cx, "phone-keys-format-4").is_none(), "no headings");
+    let rich = |cx: &mut VisualTestContext| comment.read_with(cx, |c, cx| c.rich_value(cx));
+    let plain = rich(cx);
+    press(cx, "phone-keys-format-2");
+    let quoted = rich(cx);
+    assert_ne!(quoted, plain);
+    press(cx, "phone-keys-format-2");
+    assert_eq!(rich(cx), plain, "again: off");
+    press(cx, "phone-keys-format-3");
+    assert_ne!(rich(cx), plain);
+    assert!(words(cx).0, "it keeps the keyboard");
+    press(cx, "phone-keys-back");
+
+    // Put away with its keyboard, the card stays, and the row goes.
+    press(cx, "phone-keys-hide");
+    keyboard(cx, 0.0);
+    assert!(seen(cx, "phone-comment-card").is_some());
+    assert!(seen(cx, "phone-keys").is_none());
+}
+
+/// How far the page in front is scrolled.
+fn scrolled(view: &Entity<Shell>, cx: &mut VisualTestContext) -> f32 {
+    pump(cx);
+    view.read_with(cx, |ws, cx| {
+        let key = ws.nav.current().unwrap().key();
+        let page = ws.editors[&key].v3.as_ref().unwrap().read(cx);
+        -f32::from(page.scroll_handle().offset().y)
+    })
+}
+
+/// A finger moves the page by `by` px (up the page: more than nothing).
+fn pan(cx: &mut VisualTestContext, by: f32) {
+    let from = point(px(200.0), px(if by < 0.0 { 700.0 } else { 300.0 }));
+    touch(cx, TouchPhase::Started, from);
+    for step in 1..=10 {
+        touch(
+            cx,
+            TouchPhase::Moved,
+            from + point(px(0.0), px(by * step as f32 / 10.0)),
+        );
+    }
+    // It rests before it lifts: nothing coasts on.
+    std::thread::sleep(Duration::from_millis(120));
+    touch(cx, TouchPhase::Moved, from + point(px(0.0), px(by)));
+    touch(cx, TouchPhase::Ended, from + point(px(0.0), px(by)));
+    pump(cx);
+}
+
+/// Back to the text a name was in, to where it was read.
+#[gpui::test]
+fn a_followed_name_has_a_way_back(cx: &mut TestAppContext) {
+    let e = env();
+    let (view, cx) = open(cx, &e);
+    let chapter = front(&view, cx);
+    let person = Some(format!("entry:{}", e.person));
+    assert!(seen(cx, "phone-back-along-name").is_none());
+    pan(cx, -40.0);
+    let read = scrolled(&view, cx);
+    assert!(read > 20.0, "{read}");
+
+    let follow = |cx: &mut VisualTestContext| {
+        wait(cx);
+        // GPUI counts the taps of a double tap by the real clock.
+        std::thread::sleep(Duration::from_millis(420));
+        let name = on_char(&view, cx, at_word("王胡"));
+        tap(cx, name);
+        until(cx, "the person's page", |cx| front(&view, cx) == person);
+    };
+    follow(cx);
+    let back = seen(cx, "phone-back-along-name").expect("the way back");
+    let more = seen(cx, "phone-more").expect("⋯");
+    assert_eq!((back.top(), back.bottom()), (more.top(), more.bottom()));
+    assert!(back.left() >= px(8.0) && back.right() < more.left());
+    press(cx, "phone-back-along-name");
+    until(cx, "the chapter", |cx| front(&view, cx) == chapter);
+    assert!(!writing(&view, cx), "it is only read");
+    assert!(seen(cx, "phone-back-along-name").is_none());
+    assert!((scrolled(&view, cx) - read).abs() < 1.0);
+
+    // The system's Back is the same way.
+    follow(cx);
+    let stays = |cx: &mut VisualTestContext| {
+        let ws = view.clone();
+        let stays = cx.update(|window, cx| dr_shell::workspace::phone::back(&ws, window, cx));
+        pump(cx);
+        stays
+    };
+    assert!(stays(cx));
+    assert_eq!(front(&view, cx), chapter);
+    assert!(!stays(cx));
+
+    // Another way to another page: that way back is over.
+    follow(cx);
+    let target = Target::from_key(chapter.as_deref().unwrap()).unwrap();
+    view.update(cx, |ws, cx| ws.open(target, Open::KEEP, cx));
+    pump(cx);
+    let target = Target::from_key(person.as_deref().unwrap()).unwrap();
+    view.update(cx, |ws, cx| ws.open(target, Open::KEEP, cx));
+    pump(cx);
+    assert!(seen(cx, "phone-back-along-name").is_none());
+}
+
+/// The page with the name was closed meanwhile: it comes back, made anew,
+/// where it was read.
+#[gpui::test]
+fn a_page_closed_meanwhile_comes_back_where_it_was(cx: &mut TestAppContext) {
+    let e = env();
+    // The name again, far down the text.
+    let mut paragraphs = vec![json!({"text": FIRST})];
+    for i in 0..60 {
+        let text = if i == 30 {
+            "王胡没有来。"
+        } else {
+            "雨还在下，灯一直亮着，谁也没有先走。门外的脚步声近了又远，桌上的茶早就凉透。"
+        };
+        paragraphs.push(json!({"text": text}));
+    }
+    let second = id_of(&call_as(
+        &Actor::User,
+        &e.ws,
+        "entry.create",
+        json!({"book": e.book, "template": "tpl-chapter", "title": "恋爱的悲剧"}),
+    ));
+    call_as(
+        &Actor::Mirror,
+        &e.ws,
+        "module.set_prose",
+        json!({"book": e.book, "owner": second, "module": "mod-prose", "paragraphs": paragraphs}),
+    );
+    let (view, cx) = open(cx, &e);
+    let target = Target::from_key(&format!("entry:{second}")).unwrap();
+    until(cx, "the second chapter", |cx| {
+        view.read_with(cx, |ws, _| ws.book.exists(&target))
+    });
+    view.update(cx, |ws, cx| ws.open(target.clone(), Open::PREVIEW, cx));
+    until(cx, "its body", |cx| {
+        prose(&view, cx).is_some_and(|p| p.read_with(cx, |p, _| p.place().is_some()))
+    });
+    let names = |cx: &mut VisualTestContext| {
+        body(&view, cx).read_with(cx, |p, _| {
+            p.painted_group("links")
+                .iter()
+                .map(|l| l.boxes[0])
+                .collect::<Vec<_>>()
+        })
+    };
+    for _ in 0..12 {
+        if names(cx).iter().any(|b| b.top() > px(200.0)) && scrolled(&view, cx) > 400.0 {
+            break;
+        }
+        pan(cx, -380.0);
+    }
+    let (read, name) = (scrolled(&view, cx), names(cx)[0]);
+    assert!(read > 400.0, "{read}");
+    wait(cx);
+    tap(cx, name.center());
+    let person = Some(format!("entry:{}", e.person));
+    until(cx, "the person's page", |cx| front(&view, cx) == person);
+    wait(cx);
+    view.update(cx, |ws, cx| {
+        let tabs = ws.nav.tabs();
+        let index = tabs.iter().position(|t| t.contains(&target)).unwrap();
+        ws.nav.close(index);
+        cx.notify();
+    });
+    until(cx, "its page is gone", |cx| {
+        view.read_with(cx, |ws, _| !ws.editors.contains_key(&target.key()))
+    });
+    press(cx, "phone-back-along-name");
+    until(cx, "the name where it was", |cx| {
+        front(&view, cx) == Some(target.key())
+            && prose(&view, cx).is_some()
+            && names(cx)
+                .first()
+                .is_some_and(|b| (b.top() - name.top()).abs() < px(1.0))
+    });
+}
+
+/// × is there as a page opens, goes as it is read on, comes as a finger
+/// brings it back down, and closes it.
+#[gpui::test]
+fn the_close_button_comes_as_the_page_is_brought_back(cx: &mut TestAppContext) {
+    let e = env();
+    let (view, cx) = open(cx, &e);
+    let close = seen(cx, "phone-close-page").expect("×");
+    assert!(close.right() <= px(W - 8.0) && close.top() >= px(0.0));
+    pan(cx, -300.0);
+    assert!(seen(cx, "phone-close-page").is_none(), "read on");
+    pan(cx, 60.0);
+    assert!(seen(cx, "phone-close-page").is_some(), "brought back");
+    // Nothing over the text while it is written.
+    let at = on_char(&view, cx, 2 + FIRST.chars().count() * 3);
+    tap(cx, at);
+    assert!(writing(&view, cx));
+    assert!(seen(cx, "phone-close-page").is_none());
+    press(cx, "phone-keys-hide");
+    wait(cx);
+
+    // Closed after a name was followed from it, a page gives way to the one
+    // the name was in.
+    pan(cx, 700.0);
+    let chapter = front(&view, cx);
+    let name = on_char(&view, cx, at_word("王胡"));
+    tap(cx, name);
+    let person = Some(format!("entry:{}", e.person));
+    until(cx, "the person's page", |cx| front(&view, cx) == person);
+    press(cx, "phone-close-page");
+    assert_eq!(front(&view, cx), chapter);
+    assert!(seen(cx, "phone-back-along-name").is_none());
+    wait(cx);
+    press(cx, "phone-close-page");
+    assert!(view.read_with(cx, |ws, _| ws.nav.tabs().is_empty()));
+    assert!(seen(cx, "phone-close-page").is_none(), "Project Home stays");
+}
+
+/// 「审阅」 filled: the comment of the page is written in on it, with the row
+/// over the keyboard and the comment over the row.
+#[gpui::test]
+fn a_comment_written_on_its_page_has_the_row_too(cx: &mut TestAppContext) {
+    let e = env();
+    let comment = id_of(&call_as(
+        &Actor::User,
+        &e.ws,
+        "comment.create",
+        json!({"book": e.book, "target": {"kind": "entry", "id": e.chapter}, "body": "写得太快"}),
+    ));
+    let (view, cx) = open(cx, &e);
+    view.update_in(cx, |ws, window, cx| {
+        ws.right.panes.reveal(RightTab::Review);
+        ws.stand_at(Stand::SideFull(Side::Right), window, cx);
+    });
+    until(cx, "the comment's page", |cx| {
+        seen(cx, "review-page").is_some()
+    });
+    assert!(seen(cx, "phone-keys").is_none());
+    let words: &'static str = format!("review-primary-card-body-{comment}").leak();
+    let words = seen(cx, words).expect("its words").center();
+    tap(cx, words);
+    keyboard(cx, KEYBOARD);
+    let row = seen(cx, "phone-keys").expect("the row");
+    let field = seen(cx, "review-sheet-editor").expect("the comment is written in");
+    assert_eq!(row.bottom(), px(H - KEYBOARD - 8.0));
+    assert!(field.bottom() <= row.top(), "{field:?} {row:?}");
+    assert!(seen(cx, "phone-keys-immerse").is_none());
+    press(cx, "phone-keys-formats");
+    assert!(seen(cx, "phone-keys-format-3").is_some());
+    assert!(
+        seen(cx, "review-sheet-editor").is_some(),
+        "a press on the row does not end it"
+    );
+    press(cx, "phone-keys-back");
+    press(cx, "phone-keys-hide");
+    keyboard(cx, 0.0);
+    assert!(seen(cx, "phone-keys").is_none());
+}
+
+/// A long name breaks its line before ×.
+#[gpui::test]
+fn a_long_name_keeps_clear_of_the_close_button(cx: &mut TestAppContext) {
+    let e = env();
+    let long = id_of(&call_as(
+        &Actor::User,
+        &e.ws,
+        "entry.create",
+        json!({"book": e.book, "template": "tpl-chapter",
+            "title": "一个长得在手机上一行放不下、两行也未必放得下的条目名字"}),
+    ));
+    let (view, cx) = open(cx, &e);
+    show(&view, cx, &long);
+    until(cx, "its title", |cx| {
+        seen(cx, "v3-entry-title").is_some_and(|title| title.size.height > px(50.0))
+    });
+    let title = seen(cx, "v3-entry-title").unwrap();
+    let close = seen(cx, "phone-close-page").expect("×");
+    assert!(title.right() <= close.left(), "{title:?} {close:?}");
 }

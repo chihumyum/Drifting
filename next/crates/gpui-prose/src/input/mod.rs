@@ -37,6 +37,8 @@ pub(crate) struct InputState {
     pub drag: Option<mouse::DragUnit>,
     /// A press on the selected text, which may become a text drag.
     pub text_drag: Option<mouse::TextDrag>,
+    /// The last press on the text, for what follows it.
+    pub press: Option<mouse::Press>,
     pub a11y: a11y::A11yState,
     /// The last edit group handed out (`span.rs`): edits across chapters.
     pub edit_groups: u64,

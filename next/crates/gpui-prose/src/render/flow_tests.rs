@@ -389,3 +389,84 @@ fn a_held_paragraph_stays_in_view_while_the_page_settles(cx: &mut TestAppContext
     assert_eq!(scroll.offset().y, left);
     assert!(!shown(top(cx)), "{:?}", top(cx));
 }
+
+/// Typewriter scrolling in a page: the row clicked goes to the middle of what
+/// the keyboard leaves of it, a little each frame, and the page takes it.
+#[gpui::test]
+fn a_row_goes_to_the_middle_of_what_the_keyboard_leaves(cx: &mut TestAppContext) {
+    let (editor, scroll, cx) = page(cx, true);
+    let covered = (px(40.), px(260.));
+    editor.update_in(cx, |e, window, cx| {
+        let mut style = e.style().clone();
+        style.typewriter = Some(0.5);
+        e.set_style(style, cx);
+        e.set_covered(covered.0, covered.1, window, cx);
+    });
+    let height = editor.read_with(cx, |e, _| {
+        f32::from(e.flow.borrow().bounds.expect("drawn").size.height)
+    });
+    scroll_to(&scroll, height / 2., cx);
+    let line = 40. + (HEIGHT - 300.) / 2.;
+    let at = point(px(420.), px(HEIGHT - 280.));
+    let from = f32::from(scroll.offset().y);
+    cx.simulate_click(at, Default::default());
+    draw(cx);
+    let caret = |editor: &Entity<ProseEditor>, cx: &mut VisualTestContext| {
+        editor.read_with(cx, |e, _| {
+            f32::from(e.cursor_rect.get().expect("painted").center().y)
+        })
+    };
+    let start = caret(&editor, cx);
+    assert!(start - line > 60., "{start} {line}");
+    for _ in 0..4 {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(16));
+        draw(cx);
+    }
+    let part = f32::from(scroll.offset().y);
+    assert!(
+        part < from - 5. && part > from - (start - line) + 2.,
+        "{from} {part}"
+    );
+    for _ in 0..14 {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(16));
+        draw(cx);
+    }
+    let there = caret(&editor, cx);
+    assert!((there - line).abs() < 2., "{there} {line}");
+}
+
+/// Back at a page that was closed: the text stands where the author left it,
+/// though what is above it has never been laid out.
+#[gpui::test]
+fn a_place_is_gone_back_to(cx: &mut TestAppContext) {
+    let (editor, scroll, inner) = page(cx, true);
+    scroll_to(&scroll, 5200., inner);
+    let place = editor
+        .read_with(inner, |e, _| e.place())
+        .expect("text in view");
+    assert!(place.1 <= 0. && place.1 > -400., "{place:?}");
+    let top = |editor: &Entity<ProseEditor>, line: usize, cx: &mut VisualTestContext| {
+        painted(editor, cx)
+            .into_iter()
+            .find(|(l, _)| *l == line)
+            .map(|(_, top)| top)
+    };
+    let line = editor.read_with(inner, |e, _| {
+        e.book().chapters[0].doc.line_of(place.0.offset)
+    });
+    let was = top(&editor, line, inner).expect("painted");
+
+    let mut other = cx.clone();
+    let (again, scroll, inner) = page_with(&mut other, true, move |e, _, cx| {
+        e.go_to_place(place, cx);
+    });
+    let now = top(&again, line, inner).expect("painted");
+    assert!((now - was).abs() < 1., "{now} {was}");
+    // It is the author's as soon as they scroll.
+    let y = -f32::from(scroll.offset().y);
+    scroll_to(&scroll, y + 300., inner);
+    let on = top(&again, line, inner).map_or(-300., |t| t - was);
+    assert!(on < -200., "{on}");
+}

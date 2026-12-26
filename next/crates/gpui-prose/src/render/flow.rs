@@ -61,12 +61,15 @@ impl PageScroll {
 /// How long a paragraph the page was sent to is held in view.
 const HOLD: Duration = Duration::from_secs(3);
 
-/// A paragraph the page was sent to ([`crate::ProseEditor::hold_selection`]):
-/// kept in view while the parts of the page above it take their real height
-/// (a picture that loads, a field that wraps), which would push it off
-/// again.
+/// A paragraph the page was sent to ([`crate::ProseEditor::hold_selection`],
+/// [`crate::ProseEditor::go_to_place`]): kept in view while the parts of the
+/// page above it take their real height (a picture that loads, a field that
+/// wraps), which would push it off again.
 struct Hold {
     item: usize,
+    /// How far below the top of what the page shows its top stands; `None`
+    /// anywhere it can be read.
+    top: Option<f32>,
     until: Instant,
     /// The page's scroll as the last frame left it: any other means the
     /// author scrolled, and the page is theirs.
@@ -130,12 +133,14 @@ impl FlowState {
         self.laid_out = 0..0;
     }
 
-    /// Brings `item` to the upper part of what the page shows and holds it
-    /// there while the page settles.
-    pub fn hold(&mut self, item: usize) {
+    /// Brings `item` to the upper part of what the page shows (or its top to
+    /// `top` below what the page shows) and holds it there while the page
+    /// settles.
+    pub fn hold(&mut self, item: usize, top: Option<f32>) {
         self.reveal = None;
         self.hold = Some(Hold {
             item,
+            top,
             until: Instant::now() + HOLD,
             offset: None,
         });
@@ -147,8 +152,8 @@ impl FlowState {
 
     /// The held item, unless its time is over or the page was scrolled by
     /// anything else since the last frame (a page that became shorter is
-    /// moved by GPUI, not by the author).
-    fn held(&mut self) -> Option<usize> {
+    /// moved by GPUI, not by the author); and where its top is to stand.
+    fn held(&mut self) -> Option<(usize, Option<f32>)> {
         let hold = self.hold.as_ref()?;
         let page = self.page.as_ref()?;
         let moved = hold.offset.is_some_and(|left| {
@@ -159,7 +164,7 @@ impl FlowState {
             self.hold = None;
             return None;
         }
-        Some(hold.item)
+        Some((hold.item, hold.top))
     }
 
     /// Notes where this frame left the page.
@@ -201,6 +206,16 @@ impl FlowState {
             page.for_author.set(true);
         }
         moved
+    }
+
+    /// [`FlowState::scroll_page_for_author`], no further than the page goes.
+    fn scroll_page_within(&self, dy: f32) -> f32 {
+        let Some(page) = &self.page else {
+            return 0.;
+        };
+        let at = page.handle.offset().y;
+        let end = -page.handle.max_offset().y;
+        self.scroll_page_for_author(f32::from((at + px(dy)).max(end) - at))
     }
 
     /// Scrolls the page so that document pixel `y` of the editor shows
@@ -311,7 +326,8 @@ impl Element for FlowItems {
             // the caret went to is brought into view by its estimate.
             let mut state = self.state.borrow_mut();
             state.laid_out = 0..0;
-            if let Some(item) = state.reveal.or(held).filter(|&item| item < self.count) {
+            let item = state.reveal.or(held.map(|(item, _)| item));
+            if let Some(item) = item.filter(|&item| item < self.count) {
                 let y = {
                     let mut index = self.heights.borrow_mut();
                     index.top(item) as f32 + state.shift(&mut index)
@@ -376,7 +392,7 @@ impl Element for FlowItems {
         } else {
             0.
         };
-        let reveal = self.state.borrow().reveal.or(held);
+        let reveal = self.state.borrow().reveal.or(held.map(|(item, _)| item));
         let reveal = reveal.filter(|&item| item < self.count);
         let mut reveal_y = None;
         let mut items = Vec::with_capacity(above.len() + below.len());
@@ -416,12 +432,18 @@ impl Element for FlowItems {
             let at = bounds.top() + px(y);
             // A held paragraph is there to be read: its first line at the
             // bottom edge is not enough.
-            let low = if held == Some(item) {
+            let low = if held.is_some_and(|(held, _)| held == item) {
                 view.bottom() - view.size.height / 3.
             } else {
                 view.bottom()
             };
-            if at >= view.top() && at < low {
+            if let Some((_, Some(top))) = held.filter(|&(held, _)| held == item) {
+                let off = f32::from(view.top() + px(top) - at);
+                if off.abs() >= 0.5 {
+                    moved += state.scroll_page_within(off);
+                    revealing = true;
+                }
+            } else if at >= view.top() && at < low {
                 state.reveal = None;
             } else {
                 let wanted = view.top() + view.size.height / 3.;

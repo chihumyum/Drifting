@@ -81,6 +81,8 @@ pub struct ParagraphElement {
     pub(crate) setting: RowSetting,
     /// Typewriter scrolling's line (a fraction of the view), if on.
     pub(crate) typewriter: Option<f32>,
+    /// The editor takes the caret's row there itself.
+    pub(crate) glides: bool,
     /// The book's last paragraph (room after it for typewriter scrolling).
     pub(crate) last: bool,
 }
@@ -249,10 +251,13 @@ impl Element for ParagraphElement {
             // Not while the input method composes (the candidate window
             // would move under the pinyin); the confirmed text realigns.
             match self.typewriter.filter(|_| self.comp.is_none()) {
-                // Typewriter scrolling: the caret's row to the line.
+                // Typewriter scrolling: the caret's row to the line, by the
+                // editor once this frame is painted
+                // ([`ProseEditor::glides_to_line`]), or at once.
+                Some(_) if self.glides => {}
                 Some(position) => {
                     let view = window.content_mask().bounds;
-                    if let Some(wanted) = typewriter_bounds(cursor, view, position) {
+                    if let Some(wanted) = typewriter_bounds(cursor, view, self.covered, position) {
                         window.request_autoscroll(wanted);
                     }
                 }
