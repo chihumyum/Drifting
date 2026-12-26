@@ -214,7 +214,7 @@ impl Assist {
     /// and lets them go.
     pub fn copy_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let editor = self.editor.clone();
-        let copied = crate::clipboard::copy(&editor, false, window, cx);
+        let copied = crate::clipboard::copy_selected(&editor, false, window, cx);
         editor.update(cx, |e, cx| {
             if !copied {
                 e.copy_selection(window, cx);
