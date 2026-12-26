@@ -173,6 +173,7 @@ pub struct TextArea {
     /// Where Up and Down aim, kept across a run of them.
     goal_x: Option<Pixels>,
     selecting: bool,
+    held: super::menu::Held,
     caret_on: bool,
     blink: Option<Task<()>>,
     id: ElementId,
@@ -223,6 +224,7 @@ impl TextArea {
             upstream: false,
             goal_x: None,
             selecting: false,
+            held: Default::default(),
             caret_on: true,
             blink: None,
             id: id.into(),
@@ -934,7 +936,7 @@ impl TextArea {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.disabled {
+        if self.disabled || super::menu::tapped(self, event, window, cx) {
             return;
         }
         window.focus(&self.focus, cx);
@@ -1082,6 +1084,46 @@ fn paragraph_at(text: &str, at: usize) -> Range<usize> {
     let start = text[..at].rfind('\n').map_or(0, |i| i + 1);
     let end = text[at..].find('\n').map_or(text.len(), |i| at + i);
     start..end
+}
+
+impl super::menu::Field for TextArea {
+    fn focus(&self) -> &FocusHandle {
+        &self.focus
+    }
+
+    fn held(&mut self) -> &mut super::menu::Held {
+        &mut self.held
+    }
+
+    fn composer(&self) -> &LineComposer {
+        &self.composer
+    }
+
+    fn is_secret(&self) -> bool {
+        false
+    }
+
+    fn is_locked(&self) -> bool {
+        self.disabled
+    }
+
+    fn offset_under(&self, position: Point<Pixels>) -> Option<usize> {
+        self.offset_at(position).map(|(at, _)| at)
+    }
+
+    fn place(&self, range: Range<usize>) -> Option<Bounds<Pixels>> {
+        let layout = self.layout.as_ref()?;
+        let rows = layout.selection(range.clone(), px(0.0));
+        let Some(rows) = rows.into_iter().reduce(|all, row| all.union(&row)) else {
+            return self.offset_bounds(range.start);
+        };
+        Some(rows + layout.bounds.origin)
+    }
+
+    fn put_caret(&mut self, offset: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.composer.move_to(offset);
+        self.moved(window, cx);
+    }
 }
 
 impl EntityInputHandler for TextArea {
@@ -1335,6 +1377,9 @@ impl Render for TextArea {
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .w_full()
+            .when(crate::text_menu::has(cx), |el| {
+                el.relative().child(super::menu::held(cx.entity()))
+            })
             .map(|el| match self.frame {
                 None => el
                     .when(self.disabled, |el| el.text_color(p.ink(4).solid()))

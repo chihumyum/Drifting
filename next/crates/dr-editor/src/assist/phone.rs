@@ -8,12 +8,16 @@
 //!   ([`gpui_prose::input::touch`]).
 //! - The selection bar does not float: the shell's row over the keyboard
 //!   draws its buttons ([`Assist::keys`], [`Assist::format_keys`]).
+//! - Where the system has a menu for text ([`dr_ui::text_menu`]) the words
+//!   selected get it as the finger lifts: 拷贝, 粘贴, 批注, 交给 Agent. A tap
+//!   where the caret already stands gets 粘贴 and 全选.
 
 use std::rc::Rc;
 
 use dr_ui::fonts::Role;
 use dr_ui::sand::{self, Icon, KindMark};
 use dr_ui::style::DrStyled as _;
+use dr_ui::text_menu::{self, Edit, Item, Menu};
 use dr_ui::theme::Theme;
 use dr_ui::tokens::surface;
 use dr_ui::touch;
@@ -23,12 +27,24 @@ use gpui::{
     ParentElement as _, Pixels, Point, SharedString, StatefulInteractiveElement as _, Styled as _,
     StyledImage as _, TouchPhase, Window, canvas, div, img, prelude::FluentBuilder as _, px,
 };
+use gpui_prose::input::actions;
 use gpui_prose::schema::{block, inline};
 use gpui_prose::text::{BlockKind, ORIGIN_USER};
 use gpui_prose::{HostStep, ProseEditor};
 use loro::LoroValue;
 
-use super::{Assist, BlockChoice, NoteChoice, OpenCard};
+use super::{Assist, AssistProfile, BlockChoice, NoteChoice, OpenCard};
+
+/// What an item of the system's menu does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Taken {
+    Cut,
+    Copy,
+    Paste,
+    SelectAll,
+    Comment,
+    Agent,
+}
 
 /// What only the phone keeps.
 #[derive(Default)]
@@ -273,6 +289,106 @@ impl Assist {
         }
     }
 
+    // ----- the system's menu ------------------------------------------------------------
+
+    /// Asks the system for its menu over the selected words, or the caret.
+    pub(super) fn offer_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !text_menu::has(cx) || !touch::is_phone(cx) {
+            return;
+        }
+        let e = self.editor.read(cx);
+        let Some(over) = e.selection_place(window) else {
+            return;
+        };
+        let strings = crate::file_host::strings(cx);
+        let caret = e.selection().is_empty();
+        let (items, takes): (Vec<Item>, Vec<Taken>) = if caret {
+            let doc = e.book().chapters.get(e.selection().chapter);
+            let empty = doc.is_none_or(|chapter| chapter.doc.max_cursor() == 0);
+            let mut all = vec![(Item::Edit(Edit::Paste), Taken::Paste)];
+            if !empty {
+                all.push((Item::Edit(Edit::SelectAll), Taken::SelectAll));
+            }
+            all
+        } else if self.profile == AssistProfile::Comment {
+            // A comment being written, or a cell: a field like any other.
+            vec![
+                (Item::Edit(Edit::Cut), Taken::Cut),
+                (Item::Edit(Edit::Copy), Taken::Copy),
+                (Item::Edit(Edit::Paste), Taken::Paste),
+            ]
+        } else {
+            vec![
+                (Item::Edit(Edit::Copy), Taken::Copy),
+                (Item::Edit(Edit::Paste), Taken::Paste),
+                (Item::Own(strings.slash_comment), Taken::Comment),
+                (Item::Own(strings.hand_to_agent), Taken::Agent),
+            ]
+        }
+        .into_iter()
+        .unzip();
+        let this = cx.weak_entity();
+        let take = Rc::new(move |ix: usize, window: &mut Window, cx: &mut App| {
+            if let (Some(&taken), Some(this)) = (takes.get(ix), this.upgrade()) {
+                take_item(&this, taken, window, cx);
+            }
+        });
+        text_menu::show(Menu { items, over, take }, window, cx);
+    }
+
+    /// 交给 Agent: the selected words quoted in its composer; they are let
+    /// go, and the text is only read again.
+    fn hand_over_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(words) = self.selected_words(cx) else {
+            return;
+        };
+        let Some(agent) = cx.try_global::<Host>().map(|host| host.agent.clone()) else {
+            return;
+        };
+        self.editor.update(cx, |e, cx| e.drop_selection(cx));
+        window.blur(cx);
+        window.dismiss_virtual_keyboard();
+        window.defer(cx, move |window, cx| agent(words, window, cx));
+    }
+
+    /// A tap that is for the menu: on the words selected, or where the caret
+    /// stands with the keyboard up. The one that puts the menu away does no
+    /// more than that.
+    fn menu_tap(
+        &mut self,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !text_menu::has(cx) || self.menu.is_some() || self.card.is_some() {
+            return false;
+        }
+        if event.click_count > 1 {
+            // The text selects a word first.
+            cx.defer_in(window, |a, window, cx| {
+                if !a.editor.read(cx).selection().is_empty() {
+                    a.offer_menu(window, cx);
+                }
+            });
+            return false;
+        }
+        let e = self.editor.read(cx);
+        let writing = gpui::Focusable::focus_handle(e, cx).is_focused(window);
+        let sel = e.selection();
+        let ours = if e.composition().is_some() {
+            false
+        } else if sel.is_empty() {
+            let caret = sel.start();
+            writing && self.editor.update(cx, |e, _| e.text_at(event.position)) == Some(caret)
+        } else {
+            (writing || e.holds_selection()) && e.is_selected_at(event.position)
+        };
+        if ours && !text_menu::up(cx) {
+            self.offer_menu(window, cx);
+        }
+        ours
+    }
+
     // ----- a finger ------------------------------------------------------------------
 
     /// The link painted at a window position.
@@ -320,6 +436,11 @@ impl Assist {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        let on_name = self.editor.read(cx).selection().is_empty()
+            && self.link_under(event.position, cx).is_some();
+        if !on_name && self.menu_tap(event, window, cx) {
+            return true;
+        }
         if event.click_count != 1
             || self.editor.read(cx).holds_selection()
             || self.menu.is_some()
@@ -546,6 +667,32 @@ impl Assist {
     }
 }
 
+/// What an item of the system's menu does. The edits are the text's own
+/// commands, heard on the way by whatever hears them from a keyboard.
+fn take_item(assist: &Entity<Assist>, taken: Taken, window: &mut Window, cx: &mut App) {
+    let focus = gpui::Focusable::focus_handle(assist.read(cx).editor.read(cx), cx);
+    match taken {
+        Taken::Cut => focus.dispatch_action(&actions::Cut, window, cx),
+        Taken::Copy => assist.update(cx, |a, cx| a.copy_selection(window, cx)),
+        Taken::Paste => {
+            // Over words held without the keyboard: the author writes here
+            // from now on.
+            window.focus(&focus, cx);
+            focus.dispatch_action(&actions::Paste, window, cx);
+        }
+        Taken::SelectAll => {
+            focus.dispatch_action(&actions::SelectAll, window, cx);
+            assist.update(cx, |_, cx| {
+                cx.defer_in(window, |a, window, cx| a.offer_menu(window, cx));
+            });
+        }
+        Taken::Comment => {
+            assist.update(cx, |a, cx| a.comment_selection(cx));
+        }
+        Taken::Agent => assist.update(cx, |a, cx| a.hand_over_selection(window, cx)),
+    }
+}
+
 /// One of the equal buttons along a phone card's foot.
 pub fn card_button(
     id: &'static str,
@@ -608,6 +755,9 @@ pub(super) fn finger(assist: Entity<Assist>) -> impl IntoElement {
                                 p.hold_moved(e.position, cx);
                             }
                         });
+                        if e.phase == TouchPhase::Ended {
+                            a.offer_menu(window, cx);
+                        }
                     });
                     cx.stop_propagation();
                 }

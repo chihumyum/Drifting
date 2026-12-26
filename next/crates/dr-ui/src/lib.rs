@@ -37,6 +37,7 @@ pub mod scroll_activity;
 pub mod selectable;
 pub mod style;
 pub mod text;
+pub mod text_menu;
 pub mod theme;
 pub mod tokens;
 pub mod touch;
