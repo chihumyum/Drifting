@@ -73,20 +73,31 @@ fn start(total: f32, held: (f32, f32), room: f32) -> f32 {
     want.clamp(0.0, total - room)
 }
 
+/// How high the text goes out at an edge it goes on past, `clear` of which
+/// is not the comment's own words: not over those, as far as they leave
+/// anything.
+fn fade(more: bool, clear: f32) -> f32 {
+    if more {
+        clear.clamp(LINE * 0.4, FADE)
+    } else {
+        0.0
+    }
+}
+
 /// What is drawn of it, laid out.
 struct Laid {
     paragraphs: Vec<AnyElement>,
-    /// The text goes on over the room, and under it.
-    more: [bool; 2],
+    /// How high it goes out at the top, and at the bottom.
+    fades: [f32; 2],
 }
 
 /// `passage`, in all the room it is given.
 pub(super) fn passage(id: ElementId, passage: &Passage, theme: &Theme) -> impl IntoElement + use<> {
     let p = theme.palette;
     let paragraphs = paragraphs(passage);
-    let ground = p.desk;
-    let fade = move |bounds: Bounds<Pixels>, top: bool| {
-        let h = px(FADE).min(bounds.size.height / 2.0);
+    let desk = p.desk;
+    let ground = move |bounds: Bounds<Pixels>, h: f32, top: bool| {
+        let h = px(h);
         let y = if top {
             bounds.top()
         } else {
@@ -97,8 +108,8 @@ pub(super) fn passage(id: ElementId, passage: &Passage, theme: &Theme) -> impl I
             at,
             linear_gradient(
                 if top { 0.0 } else { 180.0 },
-                linear_color_stop(ground.alpha(0.0), 0.0),
-                linear_color_stop(ground.solid(), GONE),
+                linear_color_stop(desk.alpha(0.0), 0.0),
+                linear_color_stop(desk.solid(), GONE),
             ),
         )
     };
@@ -117,9 +128,9 @@ pub(super) fn passage(id: ElementId, passage: &Passage, theme: &Theme) -> impl I
                     for mut paragraph in laid.paragraphs {
                         paragraph.paint(window, cx);
                     }
-                    for (more, top) in laid.more.into_iter().zip([true, false]) {
-                        if more {
-                            window.paint_quad(fade(bounds, top));
+                    for (high, top) in laid.fades.into_iter().zip([true, false]) {
+                        if high > 0.0 {
+                            window.paint_quad(ground(bounds, high, top));
                         }
                     }
                 });
@@ -138,7 +149,7 @@ fn lay(
 ) -> Laid {
     let none = Laid {
         paragraphs: Vec::new(),
-        more: [false; 2],
+        fades: [0.0; 2],
     };
     let (width, room) = (bounds.size.width, f32::from(bounds.size.height));
     let first = paragraphs.iter().position(|it| it.held.is_some());
@@ -204,7 +215,10 @@ fn lay(
     }
     Laid {
         paragraphs: out,
-        more: [from > 0.0, from + room < total],
+        fades: [
+            fade(from > 0.0, held.0 - from),
+            fade(from + room < total, from + room - held.1),
+        ],
     }
 }
 
@@ -302,6 +316,15 @@ mod tests {
             of(&passage("", "只有这句", "")),
             [line("只有这句", Some("只有这句"))]
         );
+    }
+
+    #[test]
+    fn the_text_goes_out_beside_what_is_held_and_not_over_it() {
+        assert_eq!(fade(false, 300.0), 0.0);
+        assert_eq!(fade(true, 300.0), FADE);
+        assert_eq!(fade(true, 20.0), 20.0);
+        // It is cut itself: a little of it.
+        assert_eq!(fade(true, -400.0), 14.0);
     }
 
     #[test]

@@ -419,6 +419,18 @@ fn a_tap_on_a_pages_comment_writes_in_it_and_the_page_stays(cx: &mut TestAppCont
     let now = written(&view, cx).unwrap();
     assert!(now.contains('!') && now.len() > 1);
 
+    // A finger held on it has its words, not the comment's actions.
+    let selected = |cx: &mut VisualTestContext| {
+        let editor = view.read_with(cx, |v, _| v.sheet_editor()).unwrap();
+        let prose = editor.read_with(cx, |e, _| e.prose_editor().clone());
+        prose.read_with(cx, |e, _| !e.selection().is_empty())
+    };
+    assert!(!selected(cx));
+    let editor = cx.debug_bounds("review-sheet-editor").unwrap();
+    hold(cx, editor.origin + point(px(12.0), px(12.0)));
+    pump(cx);
+    assert!(selected(cx), "the words under it");
+
     // Off it, it is written: the page as it was, with the new words.
     tap(cx, point(px(200.0), px(20.0)));
     cx.update(|_, cx| dr_ui::touch::set_room(0.0, 0.0, 0.0, cx));

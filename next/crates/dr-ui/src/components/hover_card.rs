@@ -547,12 +547,16 @@ fn held(
                 })
             })
         })
-        .child(crate::touch::on_hold(move |_, _, cx| {
-            hold.update(cx, |s, cx| {
-                s.open_now();
-                cx.notify();
-            })
-        }));
+        // Kept shut, it has no use for a held finger: what is in the thing
+        // may have.
+        .when(forced != Some(false), |el| {
+            el.child(crate::touch::on_hold(move |_, _, cx| {
+                hold.update(cx, |s, cx| {
+                    s.open_now();
+                    cx.notify();
+                })
+            }))
+        });
     let sheet = (state.read(cx).phase == Phase::Open).then(|| {
         // A row that acts closes the card with it.
         let done = state.clone();
