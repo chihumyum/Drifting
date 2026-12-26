@@ -1,4 +1,4 @@
-# Drifting on an Android phone, a trial (docs/rust-rewrite/android-spike.md):
+# Drifting on an Android phone (docs/rust-rewrite/phone-android.md):
 # the same library, sync, views and Agent as the desktop app (app/drifting),
 # put together by dr-app, in the phone form of app/drifting-ios. Built into an
 # APK by script/bundle-android.

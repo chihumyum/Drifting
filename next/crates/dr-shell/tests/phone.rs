@@ -20,15 +20,13 @@ use dr_shell::{
 use dr_workspace::Workspace;
 use gpui::{
     App, AppContext as _, Bounds, Context, Entity, Focusable, IntoElement, Pixels, PlatformInput,
-    Point, Render, TestAppContext, TestBackgroundExecutorExt as _, TouchEvent, TouchId, TouchPhase,
-    VisualTestContext, Window, div, point, px, size,
+    Point, Render, TestAppContext, TouchEvent, TouchId, TouchPhase, VisualTestContext, Window, div,
+    point, px, size,
 };
 use serde_json::json;
 
 const W: f32 = 393.0;
 const H: f32 = 852.0;
-/// How far a finger goes before a pan begins; what it moves lags by that.
-const SLOP: f32 = 8.0;
 
 fn seed() -> (tempfile::TempDir, Workspace, String) {
     let dir = tempfile::tempdir().unwrap();
@@ -88,7 +86,6 @@ fn open<'a>(
         Settings::update(cx, |f| f.set(registry::REDUCE_MOTION, json!(true), None)).unwrap();
     });
     let (view, cx) = cx.add_window_view(Shell::new);
-    let cx: &mut VisualTestContext = Box::leak(Box::new(cx));
     cx.update(|window, _| window.activate_window());
     cx.simulate_resize(size(px(W), px(H)));
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -257,10 +254,7 @@ fn an_open_panel_pushed_on_fills_the_window(cx: &mut TestAppContext) {
     touch(cx, 1, TouchPhase::Moved, at(290.0));
     assert_eq!(bounds(cx, "phone-paper").left(), px(W - 52.0));
     touch(cx, 1, TouchPhase::Moved, at(180.0));
-    assert_eq!(
-        bounds(cx, "phone-paper").left(),
-        px(W - 52.0 - 100.0 + SLOP)
-    );
+    assert_eq!(bounds(cx, "phone-paper").left(), px(W - 52.0 - 100.0));
     touch(cx, 1, TouchPhase::Ended, at(180.0));
     pump(cx);
     assert_eq!(stand(&view, cx), Stand::Paper);
@@ -471,7 +465,7 @@ fn a_second_tap_on_a_previews_pill_keeps_it(cx: &mut TestAppContext) {
     // From its card.
     let pill = bounds(cx, "phone-pill-2").center();
     touch(cx, 1, TouchPhase::Started, pill);
-    cx.advance_clock(Duration::from_millis(700));
+    cx.executor().advance_clock(Duration::from_millis(700));
     pump(cx);
     touch(cx, 1, TouchPhase::Ended, pill);
     let keep = bounds(cx, "phone-paper-keep").center();
@@ -521,14 +515,14 @@ fn the_fore_edge_goes_through_the_chapters(cx: &mut TestAppContext) {
     let last = point(px(x), edge.bottom() - px(4.0));
     touch(cx, 1, TouchPhase::Started, last);
     assert!(seen(cx, "phone-fore-edge-name").is_none());
-    cx.advance_clock(Duration::from_millis(200));
+    cx.executor().advance_clock(Duration::from_millis(200));
     assert!(seen(cx, "phone-fore-edge-name").is_some());
     touch(cx, 1, TouchPhase::Ended, last);
     assert!(seen(cx, "phone-fore-edge-name").is_none());
     assert_eq!(front(&view, cx), Some(chapters[0].key()));
     // Nor does a tap.
     tap(cx, last);
-    cx.advance_clock(Duration::from_millis(200));
+    cx.executor().advance_clock(Duration::from_millis(200));
     assert!(seen(cx, "phone-fore-edge-name").is_none());
     assert_eq!(front(&view, cx), Some(chapters[0].key()));
     // Sideways from it pushes the paper, as anywhere else.
@@ -539,7 +533,7 @@ fn the_fore_edge_goes_through_the_chapters(cx: &mut TestAppContext) {
     assert_eq!(stand(&view, cx), Stand::Paper);
     // Under a page that covers it, it is not there.
     cx.dispatch_action(dr_shell::actions::OpenSettings);
-    pump(cx);
+    cx.run_until_parked();
     let (y, dy) = (
         f32::from(edge.top()) + 4.0,
         f32::from(edge.size.height) - 8.0,
@@ -784,7 +778,7 @@ fn a_held_pill_closes_its_paper(cx: &mut TestAppContext) {
     show(&view, cx, &chapters[0]);
     let pill = bounds(cx, "phone-pill-1").center();
     touch(cx, 1, TouchPhase::Started, pill);
-    cx.advance_clock(Duration::from_millis(700));
+    cx.executor().advance_clock(Duration::from_millis(700));
     pump(cx);
     touch(cx, 1, TouchPhase::Ended, pill);
     bounds(cx, "phone-paper-card-card");
@@ -828,7 +822,6 @@ fn open_desktop<'a>(
     let _ = view;
     cx.update(|_, cx: &mut App| dr_ui::touch::set_phone(false, cx));
     let (view, cx) = cx.add_window_view(Shell::new);
-    let cx: &mut VisualTestContext = Box::leak(Box::new(cx));
     cx.simulate_resize(size(px(1440.0), px(900.0)));
     until(&view, cx, "the book", |ws| ws.book.v3().is_some());
     (view, cx)
@@ -1161,7 +1154,7 @@ fn a_finger_takes_the_search_page_off_the_workspace(cx: &mut TestAppContext) {
     touch(cx, 1, TouchPhase::Started, at(100.0));
     touch(cx, 1, TouchPhase::Moved, at(180.0));
     touch(cx, 1, TouchPhase::Moved, at(160.0));
-    assert_eq!(bounds(cx, "search-page").left(), px(60.0 - SLOP));
+    assert_eq!(bounds(cx, "search-page").left(), px(60.0));
     assert_eq!(
         bounds(cx, "phone-paper").left(),
         px(W - 52.0),
@@ -1191,7 +1184,7 @@ fn the_search_field_lets_go_with_the_keyboard(cx: &mut TestAppContext) {
             window.refresh();
         });
         pump(cx);
-        cx.advance_clock(Duration::from_secs(1));
+        cx.executor().advance_clock(Duration::from_secs(1));
         pump(cx);
     };
     let panel = view.read_with(cx, |ws, _| ws.search.clone().unwrap());
@@ -1303,7 +1296,6 @@ fn the_first_book_shows_what_lies_under_its_paper_once(cx: &mut TestAppContext) 
 
     // Another window of the same device.
     let (view, cx) = cx.add_window_view(Shell::new);
-    let cx: &mut VisualTestContext = Box::leak(Box::new(cx));
     cx.simulate_resize(size(px(W), px(H)));
     let deadline = Instant::now() + Duration::from_secs(10);
     while view.read_with(cx, |ws, _| ws.book.v3().is_none()) {
@@ -1337,7 +1329,7 @@ fn a_finger_stops_the_paper_that_moves_by_itself(cx: &mut TestAppContext) {
     // It pushes the paper on from where it is.
     touch(cx, 1, TouchPhase::Moved, at(260.0));
     touch(cx, 1, TouchPhase::Moved, at(300.0));
-    assert_eq!(bounds(cx, "phone-paper").left(), px(150.0 - SLOP));
+    assert_eq!(bounds(cx, "phone-paper").left(), px(150.0));
     touch(cx, 1, TouchPhase::Ended, at(300.0));
     wait(cx, 1000);
     assert_eq!(stand(&view, cx), Stand::Side(Side::Left));

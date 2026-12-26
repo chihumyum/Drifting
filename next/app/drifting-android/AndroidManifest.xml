@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The Android trial's manifest (docs/rust-rewrite/android-spike.md).
+<!-- The Android app's manifest (docs/rust-rewrite/phone-android.md).
      script/bundle-android fills in the version. The development identity
      only: app/drifting-android has no release build. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"

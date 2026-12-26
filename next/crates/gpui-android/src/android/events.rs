@@ -10,10 +10,9 @@
 use super::keymap::{self, AKEY_EVENT_ACTION_DOWN, AKEY_EVENT_ACTION_UP};
 use crate::pinch::{Change, Finger};
 use gpui::{
-    DispatchEventResult, Instant, KeyDownEvent, KeyUpEvent, Modifiers, PlatformInput, Point,
-    TouchEvent, TouchId, TouchPhase, px,
+    DispatchEventResult, KeyDownEvent, KeyUpEvent, Modifiers, PlatformInput, Point, TouchEvent,
+    TouchId, TouchPhase, px,
 };
-use std::time::Duration;
 
 /// The kind of an Android `MotionEvent`, as touch input uses it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,8 +44,6 @@ pub(super) struct Motion {
     pub(super) action_index: usize,
     /// Every pointer of the event, in index order.
     pub(super) pointers: Vec<Pointer>,
-    /// When the event was sampled, in nanoseconds on `CLOCK_MONOTONIC`.
-    pub(super) event_time_ns: i64,
 }
 
 impl Motion {
@@ -86,49 +83,6 @@ pub(super) struct Key {
     pub(super) unicode_char: u32,
 }
 
-/// One moment on the event clock and on [`Instant`].
-#[derive(Clone, Copy, Debug)]
-pub(super) struct Clock {
-    pub(super) monotonic_ns: i64,
-    pub(super) instant: Instant,
-}
-
-impl Clock {
-    /// The current moment on both clocks.
-    pub(super) fn now() -> Self {
-        Self {
-            monotonic_ns: monotonic_ns(),
-            instant: Instant::now(),
-        }
-    }
-
-    /// The [`Instant`] of a sample taken at `event_time_ns`, found from the
-    /// sample's age on the event clock. `None` if the age does not fit in an
-    /// [`Instant`].
-    fn sampled_at(&self, event_time_ns: i64) -> Option<Instant> {
-        let age = self.monotonic_ns.saturating_sub(event_time_ns).max(0);
-        self.instant.checked_sub(Duration::from_nanos(age as u64))
-    }
-}
-
-/// `CLOCK_MONOTONIC` in nanoseconds, the clock that event times are read on.
-/// Zero if the clock cannot be read, so every sample then has no age.
-fn monotonic_ns() -> i64 {
-    let mut time = libc::timespec {
-        tv_sec: 0,
-        tv_nsec: 0,
-    };
-    // SAFETY: `time` is a valid, writable timespec.
-    if unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut time) } != 0 {
-        return 0;
-    }
-    let elapsed = Duration::new(
-        u64::try_from(time.tv_sec).unwrap_or(0),
-        u32::try_from(time.tv_nsec).unwrap_or(0),
-    );
-    i64::try_from(elapsed.as_nanos()).unwrap_or(0)
-}
-
 /// Turns pointer samples into [`TouchEvent`]s.
 ///
 /// Android reuses pointer ids from one touch to the next, but GPUI needs a
@@ -147,12 +101,7 @@ impl Touches {
     ///
     /// A pointer-down or pointer-up event changes one pointer, so only that
     /// pointer sends an event. A pointer without a touch in progress is dropped.
-    pub(super) fn motion_events(
-        &mut self,
-        motion: &Motion,
-        scale: f32,
-        clock: &Clock,
-    ) -> Vec<TouchEvent> {
+    pub(super) fn motion_events(&mut self, motion: &Motion, scale: f32) -> Vec<TouchEvent> {
         let phase = match motion.kind {
             MotionKind::Down | MotionKind::PointerDown => TouchPhase::Started,
             MotionKind::Move => TouchPhase::Moved,
@@ -162,13 +111,12 @@ impl Touches {
         };
         let only_action_pointer =
             matches!(motion.kind, MotionKind::PointerDown | MotionKind::PointerUp);
-        let timestamp = clock.sampled_at(motion.event_time_ns);
         let mut events = Vec::with_capacity(motion.pointers.len());
         for (index, pointer) in motion.pointers.iter().enumerate() {
             if only_action_pointer && index != motion.action_index {
                 continue;
             }
-            if let Some(event) = self.touch(*pointer, phase, scale, timestamp) {
+            if let Some(event) = self.touch(*pointer, phase, scale) {
                 events.push(event);
             }
         }
@@ -181,17 +129,11 @@ impl Touches {
         motion
             .pointers
             .iter()
-            .filter_map(|pointer| self.touch(*pointer, TouchPhase::Cancelled, scale, None))
+            .filter_map(|pointer| self.touch(*pointer, TouchPhase::Cancelled, scale))
             .collect()
     }
 
-    fn touch(
-        &mut self,
-        pointer: Pointer,
-        phase: TouchPhase,
-        scale: f32,
-        timestamp: Option<Instant>,
-    ) -> Option<TouchEvent> {
+    fn touch(&mut self, pointer: Pointer, phase: TouchPhase, scale: f32) -> Option<TouchEvent> {
         let id = match phase {
             TouchPhase::Started => {
                 self.last_id += 1;
@@ -219,7 +161,6 @@ impl Touches {
             position: Point::new(px(pointer.x / scale), px(pointer.y / scale)),
             predicted_position: None,
             force: None,
-            timestamp,
         })
     }
 }
@@ -366,13 +307,6 @@ mod tests {
 
     const SCALE: f32 = 2.;
 
-    fn clock() -> Clock {
-        Clock {
-            monotonic_ns: 1_000_000_000,
-            instant: Instant::now(),
-        }
-    }
-
     fn pointer(id: i32, x: f32, y: f32) -> Pointer {
         Pointer { id, x, y }
     }
@@ -382,12 +316,11 @@ mod tests {
             kind,
             action_index,
             pointers: pointers.to_vec(),
-            event_time_ns: 1_000_000_000,
         }
     }
 
     fn send(touches: &mut Touches, motion: Motion) -> Vec<TouchEvent> {
-        touches.motion_events(&motion, SCALE, &clock())
+        touches.motion_events(&motion, SCALE)
     }
 
     fn phases(events: &[TouchEvent]) -> Vec<(u64, TouchPhase)> {
@@ -569,35 +502,8 @@ mod tests {
         let events = touches.motion_events(
             &motion(MotionKind::Down, 0, &[pointer(0, 262.5, 525.)]),
             2.625,
-            &clock(),
         );
         assert_eq!(events[0].position, Point::new(px(100.), px(200.)));
-    }
-
-    #[test]
-    fn sample_time_is_its_age_on_the_event_clock() {
-        let clock = clock();
-        let mut touches = Touches::default();
-        let sampled = Motion {
-            event_time_ns: clock.monotonic_ns - 5_000_000,
-            ..motion(MotionKind::Down, 0, &[pointer(0, 0., 0.)])
-        };
-        let events = touches.motion_events(&sampled, SCALE, &clock);
-        assert_eq!(
-            events[0].timestamp,
-            clock.instant.checked_sub(Duration::from_millis(5))
-        );
-    }
-
-    #[test]
-    fn sample_time_after_now_is_now() {
-        let clock = clock();
-        let future = Motion {
-            event_time_ns: clock.monotonic_ns + 5_000_000,
-            ..motion(MotionKind::Down, 0, &[pointer(0, 0., 0.)])
-        };
-        let events = Touches::default().motion_events(&future, SCALE, &clock);
-        assert_eq!(events[0].timestamp, Some(clock.instant));
     }
 
     fn key(key_code: i32, action: i32, repeat_count: i32, unicode_char: u32) -> Key {

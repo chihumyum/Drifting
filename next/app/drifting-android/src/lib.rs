@@ -1,11 +1,11 @@
-//! The Drifting phone app on Android, a trial: the desktop app's library,
+//! The Drifting phone app on Android: the desktop app's library,
 //! sync, views and Agent in one activity, in the phone form the iPhone has.
 //!
 //! `app` holds `android_main`; it exists for Android targets only. Anywhere
 //! else this library is empty, so that the workspace still builds as a whole
 //! on macOS and Windows.
 //! How to build and run it: `script/bundle-android`,
-//! docs/rust-rewrite/android-spike.md.
+//! docs/rust-rewrite/phone-android.md.
 
 #[cfg(target_os = "android")]
 mod activity;

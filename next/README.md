@@ -121,6 +121,7 @@ cargo xtask dev                                   # 按 worktree 设 DRIFTING_PR
 cargo xtask dev --instance two --print-config     # 同一 checkout 的第二个实例；只打印配置
 cargo xtask dev --hot                             # 热重载：经 dx serve --hot-patch 起，界面代码存盘即换（要 dx 0.7.10）
 cargo xtask ios --seed showcase                   # iPhone 应用：构建、装进模拟器、启动（docs/rust-rewrite/phone-ios.md）
+script/bundle-android                             # 安卓应用：打一个调试签名的 APK（docs/rust-rewrite/phone-android.md）
 cargo drifting workspace describe                  # F3 的命令和查询（--json 带 Schema）
 cargo drifting workspace call chapter.list --library <目录> --input '{"book": "…"}'
 cargo drifting workspace scenario 验收.json --library <目录> --yes   # 脚本化的一串调用
@@ -180,7 +181,8 @@ next/
   .cargo/config.toml    别名：cargo xtask、cargo drifting
   app/drifting/         桌面的可执行程序：窗口、标题栏、菜单、单实例、MCP、更新
   app/drifting-ios/     iPhone 的可执行程序（cargo xtask ios）
-  crates/dr-app/        两个程序一样的装配：开库、同步、挂界面、开发开关和探针
+  app/drifting-android/ 安卓的可执行程序（script/bundle-android）
+  crates/dr-app/        三个程序一样的装配：开库、同步、挂界面、开发开关和探针
   crates/dr-cli/        F8：开发命令行（cargo drifting workspace …、cargo drifting app …）和验收场景
   crates/dr-debug-bridge/, crates/dr-debug-protocol/
                         F8：调试桥（只在 --features debug-bridge 的开发版里）和它的协议、客户端

@@ -1262,7 +1262,7 @@ impl Render for AvatarCropDialog {
                     return;
                 }
                 let dy = match ev.delta {
-                    ScrollDelta::Lines(pt) | ScrollDelta::Pages(pt) => pt.y * 0.1,
+                    ScrollDelta::Lines(pt) => pt.y * 0.1,
                     ScrollDelta::Pixels(pt) => f32::from(pt.y) / 160.0,
                 };
                 this.set_zoom(this.zoom + dy, cx);

@@ -1,29 +1,36 @@
-# 安卓试验版
+# 安卓应用
 
-2026-12-26。只在分支 `spike/android` 上，不进 `main`、不推送。`main` 上 GPUI 仍是 crates.io 的 `=0.3.0`、不带补丁。
+2026-12-26 起在 `main` 上（作者：「安卓的也合到main，以后都在main上干。」），原来在分支 `spike/android`。手机版长什么样、手势怎么算在 [phone.md](phone.md)；这一页讲它怎么在安卓上跑起来。
 
-GPUI 官方还没有安卓后端。这个分支把上游一个还没人评审的 PR 搬进我们自己的仓库，看我们的手机版在安卓上能走到哪一步。
+`next/app/drifting-android` 是第三个可执行程序，和桌面、iPhone 用同一套库、同步、编辑器和界面。只有开发身份（`cc.drifting.next.dev`），没有发布版。
 
-**结论：能走通，日常用得上的都有了。** 手机版整个装进一台安卓 16 的真机，写字、翻章、开左右栏、按返回都正常，滚动每秒 120 帧。第一轮缺的八样（存密钥、选文件和分享、登录跳回、崩溃报告、双指缩放、剪贴板带格式、表情、字体只放一份）都补上了，逐项在真机上试过。离能交给别人用还差的，是 GPUI 换回正式版，和上架要的那些。
+写字、翻章、开左右栏、按返回都能用，在一台安卓 16 的真机上逐项试过。还不能交给别人用，差的在下面「离正式版还差什么」。
 
 ## 用的是哪份代码
 
+GPUI 官方还没有安卓后端。我们把上游一个还没人评审的 PR 抄进自己的仓库，改到配得上正式版的 GPUI；GPUI 本体仍是 crates.io 的 `=0.3.0`，不带补丁，和桌面、iPhone 是同一份。
+
 | 项 | 值 |
 | --- | --- |
-| 放在哪 | `next/crates/gpui-android`：后端那个 crate 原样抄进我们仓库，加了双指，改了一处日志，差别写在它的 README 里 |
-| 仓库 | `zed-industries/gpui` |
-| PR | 861「gpui_platform_android: Add an Android backend」，开着，没有评审，没有评论 |
-| 钉住的提交 | `036fc7063e0a79d535a34f17baeb87d36eceac0a`（2026-12-24 的最新一版） |
-| 它的底 | `main` 上的 `cdd4e3f8a47e338e8a0f0142f8072668e9612cc6`，比 `v0.3.0` 多 60 个已合并的提交 |
+| 放在哪 | `next/crates/gpui-android`，和上游的差别写在它的 README 里 |
+| 来源 | `zed-industries/gpui` 的 PR 861「gpui_platform_android: Add an Android backend」，开着，没有评审 |
+| 抄的提交 | `036fc7063e0a79d535a34f17baeb87d36eceac0a`（2026-12-24） |
+| 从哪进 | `gpui::Application::with_platform(gpui_android::current_platform(false))`，0.3.0 里就是公开的 |
 | 参照过的 | PR 330（只有硬件键盘，没有输入法组字）、PR 581（草稿，只有触摸） |
 
 选 861：三个里只有它接了软键盘的输入法组字、安全区和剪贴板。
+
+**改到 0.3.0。** 它是照比 0.3.0 新 60 个提交的上游 `main` 写的，差 23 处接口，多数只是名字和形状。有三处要自己补：
+
+- GPUI 的任务队列在 0.3.0 里不给安卓编，我们写了一个小的（`src/queue.rs`），先后的分法和 GPUI 一样。
+- 0.3.0 的触摸不带「手指什么时候到那里」，甩动的快慢按收到的那一刻算，和 iPhone 一样。
+- 0.3.0 不管那一帧有没有真的显示出来，没显示出来的由我们自己再要一帧。
 
 ## 编译之前的通读
 
 31 个文件、8166 行逐个看完：Rust 源码、那一个 Java 类、示例、打包脚本、CI、`Cargo.toml` 和 `Cargo.lock` 的改动。
 
-**结论：没有可疑的地方，可以在试验分支里编译和运行。**
+**结论：没有可疑的地方，可以编译和运行。**
 
 | 看什么 | 结果 |
 | --- | --- |
@@ -109,10 +116,6 @@ adb shell run-as cc.drifting.next.dev cp -r /data/local/tmp/library files/cc.dri
 
 共用的代码里改了这些，桌面和 iPhone 的行为不变：手机形态、键盘的回车和退格按「文字」送来、「从文件选」的说法、没有系统字体可选，这几处原来只认 iOS，现在也认安卓；安卓上没有的（原子改名）给了「不支持」；字体可以由应用从内存里给（`dr_ui::fonts::give`），PDF 和封面画字也从那里拿；「用别的应用打开」和「分享」分成了两个，iPhone 上仍是同一张面板。
 
-上游 `main` 比 0.3.0 多出来的接口变化，我们跟着改了 11 处：滚动多了「按页」一种单位，字体特性换了写法。读写剪贴板、`ImageFormat` 的几个老名字标了「将废弃」，还能用，没有改。
-
-有一处手感会跟着变：上游 #753 起，手指先移动 8 个像素，画面才开始跟手，和安卓系统自己一样；0.3.0 是一动就连这 8 个像素一起跳过去。桌面和 iPhone 升到这版 GPUI 时也会有。
-
 ## 真的跑过什么
 
 2026-12-26，release 包。
@@ -159,13 +162,15 @@ adb shell run-as cc.drifting.next.dev cp -r /data/local/tmp/library files/cc.dri
 | 复制带加粗的字再贴回来，用键盘快捷键、用手指点「拷贝」各一次 | 加粗还在 |
 | 表情，包括一家人、国旗、肤色 | 都画得出来 |
 
-同日又装了一版，带着从这轮试用里修掉的四处（在 `main` 上修，合进这个分支）：
+同日又装了一版，带着从这轮试用里修掉的四处：
 
 | 试了什么 | 结果 |
 | --- | --- |
 | 设置里靠下的输入框（自定义服务的「上下文」） | 键盘升起时页面自己滚上去，整格露着 |
 | 模型的上下文太小，问 Agent 一句 | 说清装不下、按多少算的，给「前往设置」 |
 | 从那里改大，点「继续此任务」 | 接着把那一句答完 |
+
+以上都是配着没发布的那版 GPUI 跑的。换到 0.3.0 以后，同日在模拟器上又过了一遍会受影响的：启动、打开原来的书库、软键盘点字、复制、选字和光标的菜单、点名字打开条目、返回键、深色、左右栏、时间线、双指缩放、甩动后的惯性，都和原来一样。Java 那边的（选文件、分享、密钥、链接、崩溃报告）没有动，没有重试。
 
 占内存约 190 MB，其中 87 MB 是直接从安装包里映射的字体，系统缺内存时能随时收回。安装包 221 MB（多了 11 MB 表情字体），装好后应用自己的文件夹从 87 MB 降到 14 MB。
 
@@ -186,9 +191,8 @@ adb shell run-as cc.drifting.next.dev cp -r /data/local/tmp/library files/cc.dri
 
 ## 离正式版还差什么
 
-1. **GPUI 换回正式版。** 后端已经在我们自己的仓库里，但它照着比 0.3.0 新 60 个提交的 `main` 写，GPUI 本体也就钉在那个提交上，`main` 分支不接受这样的来源。等下一个正式版，或者把后端改到 0.3.0 上（下面「上游的情况」）。
-2. **上架要的：** 正式签名、发布身份、商店账号和资料。目标版本要跟着商店的要求走；升到 36 以前，得先换掉返回键的接法。
-3. **没有验的那几样**，尤其是真的登录和同步。
+1. **上架要的：** 正式签名、发布身份、商店账号和资料。目标版本要跟着商店的要求走；升到 36 以前，得先换掉返回键的接法。
+2. **没有验的那几样**，尤其是真的登录和同步。
 
 ## 上游的情况
 
@@ -201,31 +205,20 @@ adb shell run-as cc.drifting.next.dev cp -r /data/local/tmp/library files/cc.dri
 
 所以瓶颈不在代码，在 Zed 要不要安卓。再交一份没有意义。
 
-**不必等它。** 861 的后端是一个独立的 crate，GPUI 本体一行没改，只在 `gpui_platform` 里多一行选择。`gpui::Application::with_platform` 和 `Platform`、`PlatformWindow` 都是公开的，0.3.0 里也是。后端那个 crate 已经照这个结构放进我们自己的仓库（`crates/gpui-android`，Apache-2.0，写明出处），从 `with_platform` 进去。还没做的一半，是让它在 crates.io 的正式版上编过：它是照 `main` 写的，要等下一个正式版，或者先往 0.3.0 上改，这一步没有试过。
+**不必等它。** 后端是一个独立的 crate，GPUI 本体不用改。升级 GPUI 时，这个 crate 跟着改接口，和 `gpui-ime`、`gpui-prose` 一样；上游自己有了安卓后端，就换过去。
 
 ## 作者定下的
 
 - 从屏幕边缘往里滑就是安卓的「返回」，在稿纸上退到桌面，不另外处理（2026-12-26）。
 - 图标里的冰山比第一版小 7.5%，周围多露一点底色（2026-12-26）。图是 `src/assets/icon-master.png` 去掉圆角板、缩小后放在同一种底色上；安卓各家的桌面只留中间一个圆，冰山的高是那个圆的 84%。
 
-## 建议
-
-先不进 `main`，这个分支留着，可以装在自己手机上用。等 GPUI 发下一个正式版，就把 `crates/gpui-android`、`app/drifting-android`、`script/bundle-android` 和共用代码里的那几处一起搬过去，GPUI 仍用正式版、不带补丁。
-
 ## 检查
 
-2026-12-26，在这个分支上跑的：
+`gpui-android`、`drifting-android` 是工作区的成员，`next/README.md` 里那几道检查都带着它们；在 Mac 和 Windows 上编的只是和安卓无关的那部分（`pinch`、`queue`、文件夹怎么抄这些）和它们的测试。安卓自己的代码要另外编：
 
-| 检查 | 结果 |
-| --- | --- |
-| `cargo fmt --all --check` | 过 |
-| `cargo xtask check` | 全过。没有一道检查 GPUI 的来源，这条规矩靠人守。`retired` 那道原来把字体的 `CPAL` 表认成录音库，改成只认小写的库名 |
-| Mac：`cargo clippy --workspace --lib --bins -- -D warnings -A deprecated` | 过 |
-| iPhone 模拟器目标：`cargo clippy -p drifting-ios`，同样的参数 | 过 |
-| 手机形态和整页手势的测试（`dr-shell` 的 `phone`、`dr-ui` 的 `page`） | 32 个、17 个，全过 |
-| `dr-platform`、`gpui-android`、`dr-i18n`、`dr-store`、`dr-mirror`、`gpui-ime`、`xtask`、`drifting-android` 的测试 | 540 个，全过；`dr-platform` 的 `crash_report` 要带调试符号，另外按默认配置跑，过 |
+```bash
+cargo clippy --target aarch64-linux-android -p drifting-android --locked -- \
+  -D warnings -A clippy::missing_const_for_thread_local
+```
 
-没有照平常的标准跑的两处：
-
-- Clippy 放过了「将废弃」的警告（剪贴板那些老名字，约 88 处），也没有带测试代码。
-- 其余 GPUI 界面测试在这个分支上编不过，约 200 个文件。原因都是上游改了测试用的工具：开测试窗口的函数不再借给你、推进时钟换了地方、模拟选文件和剪贴板换了名字。应用代码没有这个问题。等 GPUI 正式出新版、`main` 升级时一起改。
+它要 NDK 的编译器（`script/bundle-android` 里那几个环境变量），CI 不跑，改了共用的平台代码以后在本机跑一次。放过的那一条只在安卓目标上误报：那行本来就写成了 const。

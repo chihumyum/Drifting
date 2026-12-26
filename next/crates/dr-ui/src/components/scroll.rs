@@ -38,9 +38,7 @@ pub fn scroll_x(id: impl Into<ElementId>, cx: &App) -> Stateful<Div> {
             el.restrict_scroll_to_axis()
         })
         .on_scroll(|e, window, cx| {
-            let by = e
-                .delta
-                .pixel_delta(window.line_height(), window.viewport_size());
+            let by = e.delta.pixel_delta(window.line_height());
             if !crate::touch::is_phone(cx) || by.x.abs() > by.y.abs() {
                 cx.stop_propagation();
             }

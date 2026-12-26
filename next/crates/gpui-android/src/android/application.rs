@@ -302,7 +302,6 @@ fn motion_of(event: &MotionEvent) -> events::Motion {
         kind,
         action_index: event.pointer_index(),
         pointers,
-        event_time_ns: event.event_time(),
     }
 }
 

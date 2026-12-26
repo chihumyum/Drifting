@@ -2835,7 +2835,7 @@ impl Render for ElementOverview {
             .on_scroll(cx.listener(|this, event: &ScrollEvent, _window, cx| {
                 let delta = match event.delta {
                     ScrollDelta::Pixels(p) => point(f32::from(p.x), f32::from(p.y)),
-                    ScrollDelta::Lines(l) | ScrollDelta::Pages(l) => point(l.x * 24.0, l.y * 24.0),
+                    ScrollDelta::Lines(l) => point(l.x * 24.0, l.y * 24.0),
                 };
                 if event.modifiers.platform || event.modifiers.control {
                     let factor = (1.0 - delta.y * 0.003).clamp(0.8, 1.25);

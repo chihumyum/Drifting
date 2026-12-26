@@ -102,10 +102,7 @@ url = "2.5"
 # second gpui from another source compiles and then mismatches its own
 # traits. Upgrade on a schedule: bump the three entries together, then rerun
 # the spike benchmarks.
-# ON `spike/android` ONLY: every GPUI entry points at upstream's unreviewed
-# Android backend (PR 861, this one commit; read through first, see
-# docs/rust-rewrite/android-spike.md). Never merge this into main.
-gpui = { git = "https://github.com/zed-industries/gpui", rev = "036fc7063e0a79d535a34f17baeb87d36eceac0a" }
+gpui = "=0.3.0"
 # `font-kit` rasterizes glyphs on macOS; without it GPUI lays text out but
 # draws none (Windows uses DirectWrite either way). `runtime_shaders` (compile
 # the Metal shaders when the app starts, so a build needs no Metal Toolchain)
@@ -114,16 +111,16 @@ gpui = { git = "https://github.com/zed-industries/gpui", rev = "036fc7063e0a79d5
 # executable asks for it itself: the app through its default feature
 # `runtime-shaders` (the release build passes `--no-default-features`), every
 # test, example and capture dependency in its own line.
-gpui_platform = { git = "https://github.com/zed-industries/gpui", rev = "036fc7063e0a79d535a34f17baeb87d36eceac0a", features = ["font-kit"] }
+gpui_platform = { version = "=0.3.0", features = ["font-kit"] }
 # The status bar's ink, the one thing of iOS's that gpui_platform does not pass on.
-gpui_platform_ios = { git = "https://github.com/zed-industries/gpui", rev = "036fc7063e0a79d535a34f17baeb87d36eceac0a" }
+gpui_platform_ios = "=0.3.0"
 # GPUI's Android backend, our copy of it (crates/gpui-android/README.md), and
 # what it alone draws and reads with: upstream's versions.
 gpui-android = { path = "crates/gpui-android" }
-gpui_renderer_wgpu = { git = "https://github.com/zed-industries/gpui", rev = "036fc7063e0a79d535a34f17baeb87d36eceac0a" }
+gpui_renderer_wgpu = "=0.3.0"
 ndk = { version = "0.9", features = ["nativewindow"] }
 ndk-sys = "0.6"
-parking_lot = "0.13.0"
+parking_lot = "0.12"
 
 # Loro is pinned exactly; its Rust API still has breaking changes.
 loro = "=1.18.0"
@@ -136,7 +133,7 @@ gpui-prose = { path = "crates/gpui-prose" }
 gpui-ime = { path = "crates/gpui-ime" }
 prose-linebreak = { path = "crates/prose-linebreak", default-features = false }
 # GPUI's own B-tree (Apache-2.0), for gpui-prose's paragraph index.
-sum_tree = { package = "gpui_sum_tree", git = "https://github.com/zed-industries/gpui", rev = "036fc7063e0a79d535a34f17baeb87d36eceac0a" }
+sum_tree = { package = "gpui_sum_tree", version = "=0.3.0" }
 # gpui-prose (F4): word and grapheme-cluster boundaries, Chinese words from the
 # dictionary. Same 2.4 line as the icu_* crates GPUI already pulls in; no LSTM.
 icu_segmenter = { version = "2.4", default-features = false, features = ["compiled_data"] }

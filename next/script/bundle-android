@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the Android trial (app/drifting-android) into an APK signed with a
+# Builds the Android app (app/drifting-android) into an APK signed with a
 # key of this computer's own. No Gradle, no Android Studio project.
 #
 #   script/bundle-android [--debug] [--output <file.apk>]
@@ -31,7 +31,7 @@
 # (~/.android/drifting-next-dev.keystore, or DRIFTING_ANDROID_KEYSTORE). It is no
 # release key: it says only that two builds came from the same computer.
 #
-# Docs: docs/rust-rewrite/android-spike.md.
+# Docs: docs/rust-rewrite/phone-android.md.
 set -euo pipefail
 
 readonly PACKAGE=drifting-android

@@ -759,9 +759,7 @@ impl Timeline {
     /// (`overflow_*_hidden`), so pure vertical mouse wheels never convert into
     /// sideways scrolling and scroll events never bleed out to outer panes.
     pub(super) fn wheel(&mut self, e: &ScrollEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let delta = e
-            .delta
-            .pixel_delta(window.line_height(), window.viewport_size());
+        let delta = e.delta.pixel_delta(window.line_height());
         if (e.modifiers.platform || e.modifiers.control)
             && let Some(bounds) = self.bounds.get()
             && self.scroll.bounds().contains(&e.position)

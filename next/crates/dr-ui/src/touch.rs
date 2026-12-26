@@ -533,9 +533,7 @@ pub fn lifts() -> impl IntoElement {
 pub fn pan_delta(e: &ScrollEvent) -> gpui::Point<Pixels> {
     match e.delta {
         ScrollDelta::Pixels(d) => d,
-        ScrollDelta::Lines(l) | ScrollDelta::Pages(l) => {
-            gpui::point(px(l.x * 20.0), px(l.y * 20.0))
-        }
+        ScrollDelta::Lines(l) => gpui::point(px(l.x * 20.0), px(l.y * 20.0)),
     }
 }
 

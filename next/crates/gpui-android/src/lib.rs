@@ -8,12 +8,21 @@
 //!
 //! It is `gpui_platform_android` of zed-industries/gpui's pull request 861,
 //! kept here with the changes README.md lists. On any other target it is
-//! empty but for the tests of `pinch`.
+//! empty but for the tests of `pinch` and `queue`.
 
+// Upstream writes these its own way, and its files stay as they came.
+#[allow(
+    clippy::collapsible_if,
+    clippy::redundant_closure,
+    clippy::single_match,
+    clippy::type_complexity
+)]
 #[cfg(target_os = "android")]
 mod android;
 #[cfg(any(target_os = "android", test))]
 mod pinch;
+#[cfg(any(target_os = "android", test))]
+mod queue;
 
 #[cfg(target_os = "android")]
 pub use android::{current_platform, init};

@@ -58,6 +58,9 @@ Guidance for coding agents working in this standalone Drifting client repository
   tag `v<release>-drifting.<n>` of a fork of that repository instead: the
   release tag with `next/patches/gpui` patches applied; the patch files stay
   the source of truth. Never mix GPUI sources: `Cargo.lock` holds one `gpui`.
+  GPUI has no Android backend: `next/crates/gpui-android` is our copy of an
+  unmerged upstream one, fitted to that release. It is no patch, and GPUI
+  stays as published.
   Loro is pinned exactly; other dependencies go in
   `[workspace.dependencies]`, pinned at least to a minor version. One
   workspace member per line, sorted. See `next/README.md`.

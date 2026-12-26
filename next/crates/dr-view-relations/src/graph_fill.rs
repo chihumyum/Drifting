@@ -1411,7 +1411,7 @@ impl Render for RelationGraph {
             .on_scroll(cx.listener(|graph, e: &ScrollEvent, _, cx| {
                 let (dx, dy) = match e.delta {
                     ScrollDelta::Pixels(d) => (f32::from(d.x), f32::from(d.y)),
-                    ScrollDelta::Lines(l) | ScrollDelta::Pages(l) => (l.x * 24.0, l.y * 24.0),
+                    ScrollDelta::Lines(l) => (l.x * 24.0, l.y * 24.0),
                 };
                 if e.modifiers.platform || e.modifiers.control {
                     graph.zoom_at((1.0 - dy * 0.003).clamp(0.8, 1.25), e.position, cx);

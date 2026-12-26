@@ -16,10 +16,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use gpui::{
-    PlatformDispatcher, Priority, PriorityQueueReceiver, PriorityQueueSender, RunnableVariant,
-    ThreadPriority, profiler,
-};
+use crate::queue::Queue;
+use gpui::{PlatformDispatcher, Priority, RunnableVariant, profiler};
 use ndk::looper::{ForeignLooper, ThreadLooper};
 use parking_lot::{Condvar, Mutex};
 
@@ -39,11 +37,9 @@ pub(crate) struct AndroidDispatcher {
     /// The main thread's looper. `None` for the headless dispatcher, which has
     /// no activity to wake.
     looper: Option<ForeignLooper>,
-    main_sender: PriorityQueueSender<Task>,
-    /// The dispatcher keeps a receiver alive so the queue stays open. Only
-    /// [`AndroidDispatcher::flush_main_thread_tasks`] pops from it.
-    main_receiver: Mutex<PriorityQueueReceiver<Task>>,
-    background_sender: PriorityQueueSender<Task>,
+    /// Only [`AndroidDispatcher::flush_main_thread_tasks`] takes from it.
+    main: Queue<Task>,
+    background: Arc<Queue<Task>>,
     timers: Arc<Timers>,
 }
 
@@ -68,18 +64,17 @@ impl AndroidDispatcher {
     }
 
     fn with_looper(looper: Option<ForeignLooper>) -> Self {
-        let (main_sender, main_receiver) = PriorityQueueReceiver::<Task>::new();
-        let (background_sender, background_receiver) = PriorityQueueReceiver::<Task>::new();
+        let background = Arc::new(Queue::<Task>::default());
 
         let thread_count = thread::available_parallelism()
             .map_or(MIN_THREADS, |count| count.get().max(MIN_THREADS));
         for index in 0..thread_count {
-            let receiver = background_receiver.clone();
+            let queue = background.clone();
             thread::Builder::new()
                 .name(format!("Worker-{index}"))
                 .spawn(move || {
-                    for task in receiver.iter() {
-                        task();
+                    loop {
+                        queue.pop()();
                     }
                 })
                 .expect("failed to spawn a background worker");
@@ -95,9 +90,8 @@ impl AndroidDispatcher {
         Self {
             main_thread_id: thread::current().id(),
             looper,
-            main_sender,
-            main_receiver: Mutex::new(main_receiver),
-            background_sender,
+            main: Queue::default(),
+            background,
             timers,
         }
     }
@@ -111,14 +105,10 @@ impl AndroidDispatcher {
     ///
     /// The activity's main loop calls this each time its looper wakes.
     pub(crate) fn flush_main_thread_tasks(&self) {
-        let queued: Vec<Task> = {
-            let mut receiver = self.main_receiver.lock();
-            std::iter::from_fn(|| receiver.try_pop().ok().flatten()).collect()
-        };
-        for task in queued {
+        for task in self.main.take_all() {
             task();
         }
-        if !self.main_receiver.lock().is_empty() {
+        if !self.main.is_empty() {
             self.wake_looper();
         }
     }
@@ -127,7 +117,7 @@ impl AndroidDispatcher {
     /// when called on the main thread: a task queued while input or drawing is
     /// in progress must not wait for an unrelated wakeup.
     fn queue_main(&self, priority: Priority, task: Task) {
-        enqueue(&self.main_sender, priority, task);
+        self.main.push(priority, task);
         self.wake_looper();
     }
 
@@ -138,7 +128,7 @@ impl AndroidDispatcher {
     }
 
     fn queue_background(&self, priority: Priority, task: Task) {
-        enqueue(&self.background_sender, priority, task);
+        self.background.push(priority, task);
     }
 
     fn queue_after(&self, delay: Duration, task: Task) {
@@ -149,16 +139,6 @@ impl AndroidDispatcher {
 impl Drop for AndroidDispatcher {
     fn drop(&mut self) {
         self.timers.close();
-    }
-}
-
-/// Queues `task`. The queue only closes when all of its receivers are gone,
-/// and the dispatcher keeps its receivers alive, so a failed send is not
-/// expected. If it happens, the task is forgotten rather than dropped: it may
-/// wrap a future that is not `Send`, and dropping that here is unsound.
-fn enqueue(sender: &PriorityQueueSender<Task>, priority: Priority, task: Task) {
-    if let Err(error) = sender.send(priority, task) {
-        std::mem::forget(error);
     }
 }
 
@@ -191,15 +171,9 @@ impl PlatformDispatcher for AndroidDispatcher {
         self.queue_after(duration, run_task(runnable));
     }
 
-    fn spawn_dedicated_thread(
-        &self,
-        name: String,
-        _priority: ThreadPriority,
-        body: Box<dyn FnOnce() + Send>,
-    ) -> anyhow::Result<()> {
+    fn spawn_realtime(&self, body: Box<dyn FnOnce() + Send>) {
         // Thread priorities are not applied on Android yet.
-        thread::Builder::new().name(name).spawn(body)?;
-        Ok(())
+        thread::spawn(body);
     }
 }
 

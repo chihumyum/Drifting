@@ -11,9 +11,8 @@ use std::{borrow::Cow, path::Path, sync::Arc};
 
 use anyhow::Result;
 use gpui::{
-    Bounds, DevicePixels, Font, FontData, FontId, FontMetrics, FontRun, GenericFontFamily, GlyphId,
-    Hsla, LineLayout, MissingGlyphSink, Pixels, PlatformTextSystem, RenderGlyphParams,
-    SharedString, Size, TextRenderingMode,
+    Bounds, DevicePixels, Font, FontId, FontMetrics, FontRun, GlyphId, Hsla, LineLayout,
+    MissingGlyphSink, Pixels, PlatformTextSystem, RenderGlyphParams, Size, TextRenderingMode,
 };
 use gpui_renderer_wgpu::CosmicTextSystem;
 use memmap2::Mmap;
@@ -156,23 +155,6 @@ impl PlatformTextSystem for SystemFontFallback {
             }
             Err(error) => Err(error),
         }
-    }
-
-    fn generic_font_family(&self, family: GenericFontFamily) -> Option<SharedString> {
-        self.0.generic_font_family(family)
-    }
-
-    fn font_data(&self, font_id: FontId) -> Option<FontData> {
-        self.0.font_data(font_id)
-    }
-
-    fn fallback_font(
-        &self,
-        font_id: FontId,
-        character: char,
-        excluded: &[FontId],
-    ) -> Option<FontId> {
-        self.0.fallback_font(font_id, character, excluded)
     }
 
     fn prewarm_fonts(&self, font_ids: &[FontId]) {

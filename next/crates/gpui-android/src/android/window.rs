@@ -8,7 +8,7 @@
 use super::{
     CallbackSlot,
     display::{self, AndroidDisplay},
-    events::{self, BackStep, Clock, Consumer, Key, KeyPresses, Motion, Touches},
+    events::{self, BackStep, Consumer, Key, KeyPresses, Motion, Touches},
     insets::{self, RawInsets},
     jni, keymap, platform,
     text_input::TextInputState,
@@ -18,11 +18,11 @@ use anyhow::{Context as _, Result};
 use futures::channel::oneshot;
 use gpui::{
     AnyWindowHandle, AppLifecyclePhase, Bounds, Capslock, DevicePixels, DispatchEventResult,
-    DrawOutcome, GpuSpecs, Modifiers, ModifiersChangedEvent, Pixels, PlatformAtlas,
-    PlatformDisplay, PlatformInput, PlatformInputHandler, PlatformWindow, Point, PromptButton,
-    PromptLevel, RequestFrameOptions, Scene, Size, TextInputConfiguration, TextInputStateChange,
-    WindowAppearance, WindowBackgroundAppearance, WindowBounds, WindowInsets, WindowVisibility,
-    size,
+    GpuSpecs, Modifiers, ModifiersChangedEvent, Pixels, PlatformAtlas, PlatformDisplay,
+    PlatformInput, PlatformInputHandler, PlatformWindow, Point, PromptButton, PromptLevel,
+    RequestFrameOptions, Scene, Size, TextInputConfiguration, TextInputStateChange,
+    WindowAppearance, WindowBackgroundAppearance, WindowBounds, WindowControlArea, WindowInsets,
+    WindowVisibility, size,
 };
 use gpui_renderer_wgpu::{GpuContext, WgpuRenderer, WgpuSurfaceConfig, wgpu};
 use ndk::native_window::NativeWindow;
@@ -33,6 +33,7 @@ use raw_window_handle::{
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
+    sync::Arc,
 };
 
 /// An `ANativeWindow` as the handle that wgpu takes. The clone keeps the native
@@ -331,12 +332,7 @@ impl AndroidWindowState {
             None => Reading::Touches,
         };
         let (touches, pinch) = match reading {
-            Reading::Touches => (
-                self.touches
-                    .borrow_mut()
-                    .motion_events(motion, scale, &Clock::now()),
-                None,
-            ),
+            Reading::Touches => (self.touches.borrow_mut().motion_events(motion, scale), None),
             Reading::Pinch(pinch) => {
                 let begun = pinch.phase == gpui::TouchPhase::Started;
                 let touches = begun.then(|| self.touches.borrow_mut().cancel(motion, scale));
@@ -710,6 +706,10 @@ impl PlatformWindow for AndroidWindow {
         // The user cannot close the window. Destroying the activity closes it.
     }
 
+    fn on_hit_test_window_control(&self, _callback: Box<dyn FnMut() -> Option<WindowControlArea>>) {
+        // A phone window has no controls of its own.
+    }
+
     fn on_close(&self, callback: Box<dyn FnOnce()>) {
         self.state.close_callback.set(callback);
     }
@@ -718,7 +718,7 @@ impl PlatformWindow for AndroidWindow {
         self.state.appearance_changed_callback.set(callback);
     }
 
-    fn draw(&self, scene: &Scene) -> DrawOutcome {
+    fn draw(&self, scene: &Scene) {
         let mut renderer = self.state.renderer.borrow_mut();
         if renderer.device_lost() {
             if let Some(surface) = self.state.surface() {
@@ -727,10 +727,12 @@ impl PlatformWindow for AndroidWindow {
                 }
             }
             self.state.force_next_frame.set(true);
-            return DrawOutcome::Deferred;
+            return;
         }
         let presented = renderer.draw(scene);
-        if renderer.needs_redraw() {
+        // GPUI 0.3.0 is not told whether the frame was shown, so a surface that
+        // had no room for it is asked again here.
+        if renderer.needs_redraw() || (!presented && self.state.native_window.borrow().is_some()) {
             self.state.force_next_frame.set(true);
         }
         if presented {
@@ -738,13 +740,10 @@ impl PlatformWindow for AndroidWindow {
             if !self.state.first_frame_presented.replace(true) {
                 log::info!("the window presented its first frame");
             }
-            DrawOutcome::Presented
-        } else {
-            DrawOutcome::Deferred
         }
     }
 
-    fn sprite_atlas(&self) -> Rc<dyn PlatformAtlas> {
+    fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {
         self.state.renderer.borrow().sprite_atlas().clone()
     }
 

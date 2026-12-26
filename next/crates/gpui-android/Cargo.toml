@@ -27,6 +27,7 @@ parking_lot.workspace = true
 raw-window-handle.workspace = true
 uuid = { workspace = true, features = ["v5"] }
 
-# `pinch` is tested wherever the workspace is.
+# `pinch` and `queue` are tested wherever the workspace is.
 [dev-dependencies]
 gpui.workspace = true
+parking_lot.workspace = true
