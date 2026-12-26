@@ -87,6 +87,7 @@ adb shell run-as cc.drifting.next.dev cp -r /data/local/tmp/library files/cc.dri
 | `src/files.rs` | 选文件、选文件夹、分享、存到文件（`dr_ui::files` 的那一套，和 iPhone 同一个入口） |
 | `src/system.rs` | 交给 `dr-platform` 用的：Keystore、剪贴板的格式、HEIC 照片解码 |
 | `java/…/MainActivity.java` | GPUI 那个类的子类：返回键、状态栏墨色、向系统申请屏幕的最高刷新率（不申请只给 60 帧），和上面各项的系统调用 |
+| `src/text_menu.rs`、`java/…/TextMenu.java` | 选字菜单（`dr_ui::text_menu`，和 iPhone 同一个入口）用安卓的浮动工具条：系统的词，系统的样子。它不会自己收，手指在别处一落下、键盘下去、按返回，由我们收。选着字时按返回先放下那些字，再按才退出去 |
 | `java/…/Vault.java` | 用 Keystore 里的钥匙封、拆密钥 |
 | `java/…/Documents.java` | 系统的选文件界面，把选中的抄进应用自己的文件夹 |
 | `java/…/HandedOut.java`、`SaveActivity.java` | 交给别的应用的文件（只读，一份一份授权）；分享面板里我们自己的「保存到文件」 |

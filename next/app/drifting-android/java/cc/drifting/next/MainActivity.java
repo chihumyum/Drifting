@@ -12,12 +12,14 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.LabeledIntent;
+import android.graphics.Rect;
 import android.hardware.display.DisplayManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.util.Log;
 import android.util.SparseArray;
+import android.view.ActionMode;
 import android.view.Display;
 import android.view.View;
 import android.view.Window;
@@ -48,8 +50,8 @@ import java.util.List;
  * <p>The bars' ink. The clock and the battery stand on the app's ground, light or dark.
  *
  * <p>Links ({@code drifting-next-dev:} and a sign-in's way back from the browser), the document
- * picker and the share sheet, the clipboard's formatting, the Keystore, and what ended the app the
- * last time. What takes long, or waits for the author, answers through a native method; the app's
+ * picker and the share sheet, the menu over text, the clipboard's formatting, the Keystore, and what
+ * ended the app the last time. What takes long, or waits for the author, answers through a native method; the app's
  * side of each is in {@code src/activity.rs} and {@code src/files.rs}.
  */
 public final class MainActivity extends GpuiActivity {
@@ -146,9 +148,17 @@ public final class MainActivity extends GpuiActivity {
         runOnUiThread(() -> moveTaskToBack(true));
     }
 
-    /** Writes the status and navigation bars in light ink on a dark ground, or in dark ink. */
+    /**
+     * Says which ground the app draws: the status and navigation bars are written in light ink on a
+     * dark one, or in dark ink, and what the system draws over the app (the menu over text) is dark
+     * or light with it.
+     */
     public void setGroundDark(boolean dark) {
-        runOnUiThread(() -> writeBars(dark));
+        runOnUiThread(() -> {
+            setTheme(dark ? android.R.style.Theme_DeviceDefault_NoActionBar
+                    : android.R.style.Theme_DeviceDefault_Light_NoActionBar);
+            writeBars(dark);
+        });
     }
 
     @SuppressWarnings("deprecation")
@@ -345,6 +355,42 @@ public final class MainActivity extends GpuiActivity {
         super.onDestroy();
     }
 
+    // The menu over text.
+
+    /** The one that is up, if any. Main thread. */
+    private ActionMode textMenu;
+
+    /**
+     * Shows the system's toolbar over the words at these pixels, in place of the one before. {@link
+     * #nativeTextMenu} hears once what became of it. See {@link TextMenu}. Any thread.
+     */
+    public void showTextMenu(int number, int[] items, String[] words, int left, int top, int right,
+            int bottom) {
+        runOnUiThread(() -> {
+            putTextMenuAway();
+            // Whether there is something, not what: the system tells the author when an app reads it.
+            boolean paste = getSystemService(ClipboardManager.class).hasPrimaryClip();
+            TextMenu menu = new TextMenu(items, words, paste, new Rect(left, top, right, bottom),
+                    item -> nativeTextMenu(number, item));
+            textMenu = getWindow().getDecorView().startActionMode(menu, ActionMode.TYPE_FLOATING);
+            if (textMenu == null) {
+                menu.answer(-1);
+            }
+        });
+    }
+
+    /** Any thread. */
+    public void hideTextMenu() {
+        runOnUiThread(this::putTextMenuAway);
+    }
+
+    private void putTextMenuAway() {
+        if (textMenu != null) {
+            textMenu.finish();
+            textMenu = null;
+        }
+    }
+
     // The clipboard's formatting. Any thread.
 
     /** The HTML another app copied with its text, or null. */
@@ -435,4 +481,6 @@ public final class MainActivity extends GpuiActivity {
     private static native void nativePicked(int number, String[] copies, String[] leftOut);
 
     private static native void nativeHandedOut(int number, int how);
+
+    private static native void nativeTextMenu(int number, int item);
 }

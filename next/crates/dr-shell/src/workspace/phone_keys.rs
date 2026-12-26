@@ -71,6 +71,19 @@ impl Workspace {
                 .any(|assist| assist.read(cx).holds_selection(cx))
     }
 
+    /// Lets those words go, as the row's × does; whether there were any.
+    pub(super) fn let_words_go(&self, cx: &mut Context<Self>) -> bool {
+        let assists = self.front_assists(cx);
+        let holding = assists
+            .iter()
+            .find(|assist| assist.read(cx).holds_selection(cx));
+        if let Some(assist) = holding {
+            let prose = assist.read(cx).prose().clone();
+            prose.update(cx, |e, cx| e.drop_selection(cx));
+        }
+        holding.is_some()
+    }
+
     fn front_assists(&self, cx: &App) -> Vec<Entity<Assist>> {
         let Some(target) = self.nav.active_tab().map(|t| t.focused().target.clone()) else {
             return Vec::new();

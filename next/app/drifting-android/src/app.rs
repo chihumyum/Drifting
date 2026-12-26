@@ -16,7 +16,7 @@ use dr_shell::{Services, SettingsFile, ShellInfo};
 use gpui::{App, AppLifecyclePhase};
 
 use crate::system::Android;
-use crate::{activity, files, fonts};
+use crate::{activity, files, fonts, text_menu};
 
 // The phone app has no release build: the release identity owns the 0.1
 // client's keychain items and URL scheme.
@@ -129,6 +129,7 @@ fn run(android: AndroidApp) {
         }
         dr_app::views(platform, dirs.as_ref(), VERSION, cx);
         files::init(android.clone(), cx);
+        text_menu::init(android.clone(), cx);
         activity::answer_back(android.clone(), cx);
         activity::write_bars_in_the_themes_ink(android, cx);
         save_when_put_away(cx);

@@ -192,7 +192,7 @@ fn lay_out(file: &Path, out: &Path) -> std::io::Result<PathBuf> {
     Ok(to)
 }
 
-fn strings<'local>(
+pub fn strings<'local>(
     env: &mut Env<'local>,
     strings: &[&str],
 ) -> jni::errors::Result<JObjectArray<'local, JString<'local>>> {

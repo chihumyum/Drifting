@@ -77,8 +77,8 @@ pub fn wanted() -> bool {
 
 /// The system's Back (Android's): one step out of whatever is on top. A card
 /// or a page closes first, then what Esc closes, then what lies over the
-/// paper. False when the paper stands alone: there is nothing of the app's
-/// left to close.
+/// paper, and words held selected on it are let go. False when the paper
+/// stands alone: there is nothing of the app's left to close.
 pub fn back(ws: &gpui::Entity<Workspace>, window: &mut Window, cx: &mut App) -> bool {
     dr_ui::touch::back(window, cx)
         || ws.update(cx, |ws, cx| {
@@ -89,7 +89,7 @@ pub fn back(ws: &gpui::Entity<Workspace>, window: &mut Window, cx: &mut App) -> 
             if covered {
                 ws.stand_at(Stand::Paper, window, cx);
             }
-            covered
+            covered || ws.let_words_go(cx)
         })
 }
 
@@ -139,6 +139,12 @@ impl Room {
     /// indicator's room the row does not already clear.
     pub fn foot_height(self) -> f32 {
         FOOT_ROW + (self.foot - 14.0).max(8.0)
+    }
+
+    /// How far over the window's foot the row for writing reaches, on the
+    /// keyboard or at the foot.
+    pub fn writing_row_top(self) -> f32 {
+        super::phone_keys::top(self.foot, self.keyboard)
     }
 }
 

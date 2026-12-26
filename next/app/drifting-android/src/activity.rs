@@ -109,6 +109,7 @@ pub fn answer_back(app: AndroidApp, cx: &mut App) {
     cx.spawn(async move |cx| {
         while presses.next().await.is_some() {
             let stayed = cx.update(|cx| {
+                dr_ui::text_menu::hide(cx);
                 let mut windows = cx.windows().into_iter();
                 let window = windows.find_map(|w| w.downcast::<Workspace>())?;
                 let workspace = window.entity(cx).ok()?;

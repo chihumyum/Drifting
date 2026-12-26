@@ -17,6 +17,8 @@ mod files;
 mod fonts;
 #[cfg(target_os = "android")]
 mod system;
+#[cfg(target_os = "android")]
+mod text_menu;
 
 #[cfg(test)]
 mod tests {

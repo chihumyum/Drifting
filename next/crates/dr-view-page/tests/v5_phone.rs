@@ -1061,6 +1061,26 @@ fn the_systems_menu_comes_over_held_words(cx: &mut TestAppContext) {
     assert!(seen(cx, "phone-comment-card").is_some());
 }
 
+/// The system's Back lets the words go first, and puts the app away only when
+/// pressed again.
+#[gpui::test]
+fn back_lets_held_words_go_before_it_leaves(cx: &mut TestAppContext) {
+    let e = env();
+    let (view, cx) = open(cx, &e);
+    let back = |cx: &mut VisualTestContext| {
+        let ws = view.clone();
+        let stays = cx.update(|window, cx| dr_shell::workspace::phone::back(&ws, window, cx));
+        pump(cx);
+        stays
+    };
+    let at = on_char(&view, cx, at_word("看见"));
+    hold(cx, at);
+    assert_eq!(selected(&view, cx), "阿Q打了王胡，又看见小尼姑。");
+    assert!(back(cx));
+    assert_eq!(selected(&view, cx), "");
+    assert!(!back(cx), "nothing to close");
+}
+
 /// A tap where the caret already stands: 粘贴, 全选.
 #[gpui::test]
 fn a_second_tap_on_the_caret_offers_to_paste(cx: &mut TestAppContext) {
