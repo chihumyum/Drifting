@@ -622,7 +622,8 @@ impl Workspace {
                 // More of them than the row holds: it slides along. Never
                 // what is over the paper (the author, 2026-12-27:
                 // 「药丸行的左右横滑不应该穿透到左右栏里面」).
-                if stand == Stand::Paper && !self.phone.pills.slide() {
+                let whole = self.phone.ways.around.there() >= 0.5;
+                if stand == Stand::Paper && !(whole && self.phone.pills.slide()) {
                     Pan::Pills
                 } else {
                     Pan::Elsewhere

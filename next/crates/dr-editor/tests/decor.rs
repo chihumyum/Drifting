@@ -582,6 +582,9 @@ fn links_switched_off_look_like_the_text_around_them(cx: &mut TestAppContext) {
     };
     let person = entry("林岚");
     entry("钟楼");
+    // A new name is looked for in what was written before, in the background:
+    // the chapter is not to be there yet.
+    assert!(e.ws.wait_for_link_backfill(Duration::from_secs(30)));
     let doc = chapter(&e, "林岚上了楼，看见钟楼。\nTODO 查钟楼的年代");
     let stored = |e: &Env| {
         let d = e.ws.library().load_copy(&doc).unwrap();

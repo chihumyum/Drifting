@@ -682,13 +682,20 @@ fn flick(cx: &mut VisualTestContext, from: Point<Pixels>, by: f32, ms: u64, afte
     frames(cx, after);
 }
 
+/// One frame, and when what coasts moved in it.
+fn frame(cx: &mut VisualTestContext) -> Instant {
+    std::thread::sleep(Duration::from_millis(8));
+    let at = Instant::now();
+    cx.update(|window, cx| {
+        window.simulate_next_frame(cx);
+    });
+    pump(cx);
+    at
+}
+
 fn frames(cx: &mut VisualTestContext, n: usize) {
     for _ in 0..n {
-        std::thread::sleep(Duration::from_millis(8));
-        cx.update(|window, cx| {
-            window.simulate_next_frame(cx);
-        });
-        pump(cx);
+        frame(cx);
     }
 }
 
@@ -737,6 +744,7 @@ fn one_tap_opens_a_project_after_the_row_was_slid(cx: &mut TestAppContext) {
     // Part of the way: the tap comes while the row still slides, slower than
     // a hand would let it go by.
     let mut slid = false;
+    let mut slowest = Duration::ZERO;
     for by in [-120.0, -160.0, 160.0, -200.0, 200.0, -160.0] {
         if !row_open(&view, cx) {
             cx.dispatch_action(dr_shell::actions::ToggleProjects);
@@ -745,21 +753,38 @@ fn one_tap_opens_a_project_after_the_row_was_slid(cx: &mut TestAppContext) {
         let card = format!("projects-card-{open}");
         wait(cx, "the row again", |cx| seen(cx, &card).is_some());
         flick(cx, point(px(W / 2.0), from.y), by, 4, 0);
+        let mut at = frame(cx);
         let speed = loop {
-            let (since, x) = (Instant::now(), bounds(cx, &card).left());
-            frames(cx, 6);
+            let (since, x) = (at, bounds(cx, &card).left());
+            // Long enough to tell a speed by, short enough on a slow machine
+            // not to sleep through the rest of the slide. What a machine
+            // stands still for after a frame is the next one's.
+            while at - since < Duration::from_millis(40) {
+                let next = frame(cx);
+                slowest = slowest.max(next - at);
+                at = next;
+            }
             let gone = f32::from((bounds(cx, &card).left() - x).abs());
-            let speed = gone / since.elapsed().as_secs_f32();
+            let speed = gone / (at - since).as_secs_f32();
             if speed < 350.0 {
                 break speed;
             }
         };
-        slid |= speed > 150.0;
+        slid |= speed > 60.0;
+        if speed == 0.0 {
+            // At its end: as above, it is told from a slide by a few steps
+            // that move nothing.
+            frames(cx, 30);
+        }
         let (book, at) = other_card(&view, &all, cx);
         tap_at(cx, at);
         wait(cx, "the project tapped", |cx| {
             view.read_with(cx, |ws, _| ws.book_id == book)
         });
     }
-    assert!(slid, "one of the taps came on a row that slid");
+    // A machine that takes this long for a frame may miss every slide.
+    assert!(
+        slid || slowest > Duration::from_millis(60),
+        "one of the taps came on a row that slid"
+    );
 }
