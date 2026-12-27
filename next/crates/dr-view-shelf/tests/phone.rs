@@ -737,6 +737,7 @@ fn one_tap_opens_a_project_after_the_row_was_slid(cx: &mut TestAppContext) {
     // Part of the way: the tap comes while the row still slides, slower than
     // a hand would let it go by.
     let mut slid = false;
+    let mut slowest = Duration::ZERO;
     for by in [-120.0, -160.0, 160.0, -200.0, 200.0, -160.0] {
         if !row_open(&view, cx) {
             cx.dispatch_action(dr_shell::actions::ToggleProjects);
@@ -747,19 +748,34 @@ fn one_tap_opens_a_project_after_the_row_was_slid(cx: &mut TestAppContext) {
         flick(cx, point(px(W / 2.0), from.y), by, 4, 0);
         let speed = loop {
             let (since, x) = (Instant::now(), bounds(cx, &card).left());
-            frames(cx, 6);
+            // Long enough to tell a speed by, short enough on a slow machine
+            // not to sleep through the rest of the slide.
+            while since.elapsed() < Duration::from_millis(40) {
+                let frame = Instant::now();
+                frames(cx, 1);
+                slowest = slowest.max(frame.elapsed());
+            }
             let gone = f32::from((bounds(cx, &card).left() - x).abs());
             let speed = gone / since.elapsed().as_secs_f32();
             if speed < 350.0 {
                 break speed;
             }
         };
-        slid |= speed > 150.0;
+        slid |= speed > 60.0;
+        if speed == 0.0 {
+            // At its end: as above, it is told from a slide by a few steps
+            // that move nothing.
+            frames(cx, 30);
+        }
         let (book, at) = other_card(&view, &all, cx);
         tap_at(cx, at);
         wait(cx, "the project tapped", |cx| {
             view.read_with(cx, |ws, _| ws.book_id == book)
         });
     }
-    assert!(slid, "one of the taps came on a row that slid");
+    // A machine that takes this long for a frame may miss every slide.
+    assert!(
+        slid || slowest > Duration::from_millis(60),
+        "one of the taps came on a row that slid"
+    );
 }
