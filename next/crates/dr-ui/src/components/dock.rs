@@ -95,6 +95,15 @@ impl DockMark {
         self.icon = Some(icon);
         self
     }
+
+    /// The room its slot leaves clear on either side of what it shows.
+    pub fn clear(&self) -> f32 {
+        let ink = match self.icon {
+            Some(icon) => icon.ink_width(sand::MARK_SLOT),
+            None => self.kind.ink_width(self.hollow),
+        };
+        ((sand::MARK_SLOT - ink) / 2.0).max(0.0)
+    }
 }
 
 /// One open document: its pill when the dock is open, its marks at rest.
@@ -470,6 +479,7 @@ fn resting(id: &ElementId, tab: DockTab, last: &mut Option<u8>) -> Pill {
     let rest = Rest {
         width: width * marks.len() as f32,
         before,
+        clear: first.clear(),
         plain: !pair && !loading && first.icon.is_none(),
         pair,
         build: std::rc::Rc::new({

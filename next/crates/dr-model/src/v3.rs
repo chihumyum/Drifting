@@ -13,6 +13,7 @@
 //! switch and `accept` setting, and timeline views (`timeline_views`) place
 //! entries that belong to at least one swimlane in the view.
 
+use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
@@ -1251,15 +1252,290 @@ pub fn timeline_scale_end(placements: &[TimelinePlacement]) -> f64 {
     placements
         .iter()
         .filter(|p| p.at.is_finite())
-        .map(|p| {
-            let span = p
-                .span
-                .filter(|s| s.is_finite() && *s >= 0.0)
-                .unwrap_or(DEFAULT_PLACEMENT_SPAN);
-            p.at + span
-        })
+        .map(|p| p.at + timeline_span_width(p.span))
         .reduce(f64::max)
         .map_or(0.0, |m| m + PLACEMENT_GAP)
+}
+
+/// Room a placement takes on the scale: its span, or
+/// [`DEFAULT_PLACEMENT_SPAN`] when it has no usable one (none, negative or
+/// not finite), as the view draws it.
+pub fn timeline_span_width(span: Option<f64>) -> f64 {
+    span.filter(|s| s.is_finite() && *s >= 0.0)
+        .unwrap_or(DEFAULT_PLACEMENT_SPAN)
+}
+
+/// Two places on a scale this close are one place: it is what sums of
+/// coordinates lose, no distance anyone sees.
+const SAME_PLACE: f64 = 1e-6;
+
+/// A card on a timeline scale as the rule that keeps the cards of a lane
+/// apart sees it ([`settle_timeline_cards`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct TimelineCard<Id> {
+    pub id: Id,
+    pub at: f64,
+    pub span: Option<f64>,
+    /// The lanes of the view it hangs on: an entry has one place in a view
+    /// however many of its lanes it is on. On none, it takes no room.
+    pub lanes: Vec<Id>,
+}
+
+impl<Id> TimelineCard<Id> {
+    /// Where the card ends on the scale; always finite for a finite `at`.
+    pub fn end(&self) -> f64 {
+        (self.at + timeline_span_width(self.span)).min(f64::MAX)
+    }
+}
+
+/// The card a write just moved, for [`settle_timeline_cards`].
+#[derive(Debug, PartialEq, Eq)]
+pub enum MovedCard<'a, Id> {
+    /// Put down at its `at`. Where that falls inside another card of one of
+    /// its lanes, the middle of that card decides: before it, that card
+    /// comes after this one and makes way; past it, this one lands right
+    /// after that card.
+    Dropped(&'a Id),
+    /// Its `at` was worked out from the cards around it (an order named by
+    /// a neighbour): it stays there, and all it falls inside comes after it.
+    Held(&'a Id),
+}
+
+// By hand: a derive would ask it of `Id`, of which this holds a reference.
+impl<Id> Clone for MovedCard<'_, Id> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<Id> Copy for MovedCard<'_, Id> {}
+
+/// Cards in the order they stand along the scale. One without any width
+/// stands before what starts where it is, so both keep their place.
+fn cmp_cards<Id: Ord>(a: &TimelineCard<Id>, b: &TimelineCard<Id>) -> Ordering {
+    let wide = |c: &TimelineCard<Id>| timeline_span_width(c.span) > 0.0;
+    // Not `total_cmp`: -0.0 and 0.0 are one place.
+    a.at.partial_cmp(&b.at)
+        .unwrap_or(Ordering::Equal)
+        .then_with(|| wide(a).cmp(&wide(b)))
+        .then_with(|| a.id.cmp(&b.id))
+}
+
+/// Each card's lanes as small numbers, so the sweeps below can move cards
+/// while they keep each lane's end.
+fn card_lanes<Id: Ord>(cards: &[TimelineCard<Id>]) -> (Vec<Vec<usize>>, usize) {
+    let mut seen: BTreeMap<&Id, usize> = BTreeMap::new();
+    let lanes = cards
+        .iter()
+        .map(|card| {
+            card.lanes
+                .iter()
+                .map(|lane| {
+                    let next = seen.len();
+                    *seen.entry(lane).or_insert(next)
+                })
+                .collect()
+        })
+        .collect();
+    (lanes, seen.len())
+}
+
+/// Keep the cards of a lane apart (`VIEW-LANE-CARDS-APART`,
+/// `kernel-v5.md` §4 「视图：刻度」): in every lane a card starts where the one
+/// before it ends, or later. What a card runs into makes way to the right,
+/// only as far as it has to; nothing goes left, and the order in a lane
+/// stays. A card on several lanes has one place in all of them, so one
+/// sweep along the scale takes the lanes together.
+///
+/// Only `at` changes; the slice keeps its order. Cards already apart stay
+/// exactly as they are (touching is apart), and settling twice is settling
+/// once.
+/// A card whose `at` is not finite is not on the scale: it is left alone and
+/// takes no room.
+pub fn settle_timeline_cards<Id: Ord>(
+    cards: &mut [TimelineCard<Id>],
+    moved: Option<MovedCard<'_, Id>>,
+) {
+    let (lanes, count) = card_lanes(cards);
+    let mut order: Vec<usize> = (0..cards.len())
+        .filter(|&i| cards[i].at.is_finite())
+        .collect();
+    let sweep = |cards: &mut [TimelineCard<Id>], order: &[usize]| {
+        let mut ends = vec![f64::NEG_INFINITY; count];
+        for &i in order {
+            let clear = lanes[i]
+                .iter()
+                .map(|&lane| ends[lane])
+                .fold(f64::NEG_INFINITY, f64::max);
+            cards[i].at = cards[i].at.max(clear);
+            let end = cards[i].end();
+            for &lane in &lanes[i] {
+                ends[lane] = ends[lane].max(end);
+            }
+        }
+    };
+    order.sort_by(|&a, &b| cmp_cards(&cards[a], &cards[b]));
+    let (id, holds) = match moved {
+        Some(MovedCard::Dropped(id)) => (id, false),
+        Some(MovedCard::Held(id)) => (id, true),
+        None => return sweep(cards, &order),
+    };
+    let Some(place) = order.iter().position(|&i| &cards[i].id == id) else {
+        return sweep(cards, &order);
+    };
+    let own = order.remove(place);
+    // The others stand apart first: what the moved card falls on is the
+    // cards as they are drawn.
+    sweep(cards, &order);
+    order.sort_by(|&a, &b| cmp_cards(&cards[a], &cards[b]));
+    let shares = |i: usize| lanes[i].iter().any(|lane| lanes[own].contains(lane));
+    let mut at = cards[own].at;
+    if !holds {
+        // Past the middle of a card: right after it, which may be inside
+        // the next one, or inside one of another lane.
+        while let Some(end) = order
+            .iter()
+            .filter(|&&i| shares(i))
+            .map(|&i| &cards[i])
+            .filter(|c| {
+                let half = timeline_span_width(c.span) / 2.0;
+                c.at < at && at < c.end() - SAME_PLACE && at - c.at >= half
+            })
+            .map(TimelineCard::end)
+            .reduce(f64::max)
+        {
+            at = end;
+        }
+        cards[own].at = at;
+    }
+    let (mut before, after): (Vec<usize>, Vec<usize>) = order.into_iter().partition(|&i| {
+        cmp_cards(&cards[i], &cards[own]).is_lt()
+            && !(shares(i) && cards[i].end() > at + SAME_PLACE)
+    });
+    before.push(own);
+    before.extend(after);
+    sweep(cards, &before);
+}
+
+/// Open a scale that was filled without the rule of
+/// [`settle_timeline_cards`] (the import from 0.1): where cards of a lane
+/// are too close, everything later on the scale moves on by what is missing,
+/// the cards of the other lanes and `points` (where pins start and end)
+/// too. So all of them keep their order to each other across the lanes, and
+/// a card that stood before a pin still does. A scale without crowding stays
+/// exactly as it is.
+pub fn open_timeline_scale<Id: Ord>(cards: &mut [TimelineCard<Id>], points: &mut [f64]) {
+    let (lanes, count) = card_lanes(cards);
+    let mut order: Vec<usize> = (0..cards.len())
+        .filter(|&i| cards[i].at.is_finite())
+        .collect();
+    order.sort_by(|&a, &b| cmp_cards(&cards[a], &cards[b]));
+    let mut marks: Vec<usize> = (0..points.len())
+        .filter(|&i| points[i].is_finite())
+        .collect();
+    marks.sort_by(|&a, &b| points[a].total_cmp(&points[b]));
+
+    let mut ends = vec![f64::NEG_INFINITY; count];
+    let clear = |ends: &[f64], i: usize| {
+        lanes[i]
+            .iter()
+            .map(|&lane| ends[lane])
+            .fold(f64::NEG_INFINITY, f64::max)
+    };
+    // Where `from` goes with `shift`, and the shift once nothing may start
+    // before `clear`.
+    let raise = |shift: &mut f64, from: f64, clear: f64| {
+        if from + *shift < clear - SAME_PLACE {
+            *shift = clear - from;
+        }
+    };
+    let (mut shift, mut next, mut mark) = (0.0_f64, 0, 0);
+    while next < order.len() || mark < marks.len() {
+        let from = match (order.get(next), marks.get(mark)) {
+            (Some(&i), Some(&m)) => cards[i].at.min(points[m]),
+            (Some(&i), None) => cards[i].at,
+            (None, Some(&m)) => points[m],
+            (None, None) => break,
+        };
+        // What starts at one coordinate moves on together first, so a pin
+        // stays with the cards that start under it.
+        let group = order[next..]
+            .iter()
+            .take_while(|&&i| cards[i].at == from)
+            .count();
+        let group = &order[next..next + group];
+        for &i in group {
+            raise(&mut shift, from, clear(&ends, i));
+        }
+        while mark < marks.len() && points[marks[mark]] == from {
+            points[marks[mark]] = (from + shift).min(f64::MAX);
+            mark += 1;
+        }
+        for &i in group {
+            let clear = clear(&ends, i);
+            raise(&mut shift, from, clear);
+            cards[i].at = (from + shift).max(clear).min(f64::MAX);
+            let end = cards[i].end();
+            for &lane in &lanes[i] {
+                ends[lane] = ends[lane].max(end);
+            }
+        }
+        next += group.len();
+    }
+}
+
+/// The cards `view` draws ([`effective_timeline_placements`]), each with
+/// the lanes of this view it hangs on.
+pub fn timeline_view_cards(
+    view: &TimelineView,
+    memberships: &[Membership],
+    entries: &BTreeMap<EntryId, Entry>,
+    templates: &BTreeMap<EntryTemplateId, EntryTemplate>,
+) -> Vec<TimelineCard<EntryId>> {
+    let hosts: BTreeSet<EntryId> = view_lane_ids(view, entries)
+        .into_iter()
+        .filter(|id| entries[id].accepts_members(templates))
+        .collect();
+    let mut lanes: BTreeMap<&EntryId, BTreeSet<EntryId>> = BTreeMap::new();
+    for m in memberships {
+        if m.host != m.member && hosts.contains(&m.host) {
+            lanes.entry(&m.member).or_default().insert(m.host.clone());
+        }
+    }
+    view.placements
+        .iter()
+        .filter(|p| p.at.is_finite() && entries.get(&p.entry).is_some_and(|e| !e.is_trashed()))
+        .filter_map(|p| {
+            Some(TimelineCard {
+                id: p.entry.clone(),
+                at: p.at,
+                span: p.span.filter(|s| s.is_finite() && *s >= 0.0),
+                lanes: lanes.get(&p.entry)?.iter().cloned().collect(),
+            })
+        })
+        .collect()
+}
+
+/// [`effective_timeline_placements`] where the view draws them: apart
+/// ([`settle_timeline_cards`]), whatever a book has stored (two devices'
+/// edits merged, or a book from before the rule).
+pub fn settled_timeline_placements(
+    view: &TimelineView,
+    memberships: &[Membership],
+    entries: &BTreeMap<EntryId, Entry>,
+    templates: &BTreeMap<EntryTemplateId, EntryTemplate>,
+) -> Vec<TimelinePlacement> {
+    let mut cards = timeline_view_cards(view, memberships, entries, templates);
+    settle_timeline_cards(&mut cards, None);
+    let mut out: Vec<TimelinePlacement> = cards
+        .into_iter()
+        .map(|card| TimelinePlacement {
+            entry: card.id,
+            at: card.at,
+            span: card.span,
+        })
+        .collect();
+    sort_timeline_placements(&mut out);
+    out
 }
 
 /// A pin on a [`TimelineView`]'s scale (`pins` sub-map; 「标尺钉」): a
@@ -4863,6 +5139,323 @@ mod tests {
             [1.0, 6.0, 11.0, 16.0]
         );
         assert_eq!(timeline_scale_end(&placements), 21.0);
+    }
+
+    /// A card on lanes `a`, `b`, … of its view.
+    fn card(id: &str, at: f64, span: Option<f64>, lanes: &str) -> TimelineCard<String> {
+        TimelineCard {
+            id: id.into(),
+            at,
+            span,
+            lanes: lanes.chars().map(String::from).collect(),
+        }
+    }
+
+    fn places(cards: &[TimelineCard<String>]) -> Vec<f64> {
+        cards.iter().map(|c| c.at).collect()
+    }
+
+    fn settled(
+        mut cards: Vec<TimelineCard<String>>,
+        moved: Option<MovedCard<'_, String>>,
+    ) -> Vec<f64> {
+        settle_timeline_cards(&mut cards, moved);
+        places(&cards)
+    }
+
+    /// The cards of each lane, along the scale.
+    fn by_lane(cards: &[TimelineCard<String>]) -> BTreeMap<String, Vec<TimelineCard<String>>> {
+        let mut lanes: BTreeMap<String, Vec<TimelineCard<String>>> = BTreeMap::new();
+        for c in cards.iter().filter(|c| c.at.is_finite()) {
+            for lane in &c.lanes {
+                lanes.entry(lane.clone()).or_default().push(c.clone());
+            }
+        }
+        for cards in lanes.values_mut() {
+            cards.sort_by(cmp_cards);
+        }
+        lanes
+    }
+
+    fn assert_apart(cards: &[TimelineCard<String>], what: &str) {
+        for (lane, cards) in by_lane(cards) {
+            for pair in cards.windows(2) {
+                assert!(
+                    pair[1].at >= pair[0].end(),
+                    "{what}: {} runs into {} in lane {lane}: {cards:?}",
+                    pair[0].id,
+                    pair[1].id
+                );
+            }
+        }
+    }
+
+    /// In every lane the cards still stand in the order they had. (Two
+    /// without any width may share one place.)
+    fn assert_order_kept(
+        before: &[TimelineCard<String>],
+        after: &[TimelineCard<String>],
+        what: &str,
+    ) {
+        let at = |id: &str| after.iter().find(|c| c.id == id).unwrap().at;
+        for (lane, cards) in by_lane(before) {
+            for pair in cards.windows(2) {
+                let (a, b) = (&pair[0].id, &pair[1].id);
+                assert!(at(a) <= at(b), "{what}: {b} passed {a} in lane {lane}");
+            }
+        }
+    }
+
+    /// Scales from a small fixed generator: cards on one to three of four
+    /// lanes, crowded, some at one coordinate, some with a span of their own
+    /// or none at all.
+    fn generated_scales() -> impl Iterator<Item = Vec<TimelineCard<String>>> {
+        let mut state = 0x9e37_79b9_u64;
+        let mut next = move |below: u64| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1);
+            (state >> 33) % below
+        };
+        (0..400).map(move |_| {
+            (0..1 + next(14))
+                .map(|i| {
+                    let span = match next(5) {
+                        0 => Some(0.0),
+                        1 => Some(0.25),
+                        2 => Some(next(80) as f64 / 7.0),
+                        _ => None,
+                    };
+                    let lanes: String = "abcd".chars().filter(|_| next(3) == 0).collect();
+                    let lanes = if lanes.is_empty() { "a" } else { &lanes };
+                    let at = next(120) as f64 / 3.0 - 10.0;
+                    card(&format!("e{i:02}"), at, span, lanes)
+                })
+                .collect()
+        })
+    }
+
+    #[test]
+    fn cards_of_a_lane_never_overlap_and_only_make_way_to_the_right() {
+        // The one it runs into goes just past it, and the push ends where
+        // there is room.
+        let crowded = vec![
+            card("a", 0.0, None, "x"),
+            card("b", 0.5, None, "x"),
+            card("c", 1.0, Some(2.0), "x"),
+            card("d", 12.0, None, "x"),
+        ];
+        assert_eq!(settled(crowded, None), [0.0, 4.0, 8.0, 12.0]);
+        // Touching is no overlap; what a sum of floats lost is no push.
+        let touching = vec![
+            card("a", 0.0, None, "x"),
+            card("b", 4.0, Some(0.2), "x"),
+            card("c", 4.2 - 1e-12, None, "x"),
+        ];
+        assert_eq!(settled(touching, None), [0.0, 4.0, 4.2]);
+        // Lanes do not push each other…
+        let apart = vec![card("a", 0.0, None, "x"), card("b", 1.0, None, "y")];
+        assert_eq!(settled(apart, None), [0.0, 1.0]);
+        // …but a card on both has one place, and passes the push on.
+        let shared = vec![
+            card("a", 0.0, None, "x"),
+            card("b", 1.0, None, "xy"),
+            card("c", 2.0, None, "y"),
+        ];
+        assert_eq!(settled(shared, None), [0.0, 4.0, 8.0]);
+        // Equal places: by id, whatever order they come in.
+        let tied = vec![card("b", 3.0, None, "x"), card("a", 3.0, None, "x")];
+        assert_eq!(settled(tied, None), [7.0, 3.0]);
+    }
+
+    #[test]
+    fn settling_is_the_same_twice_and_nothing_on_a_scale_already_apart() {
+        for (i, cards) in generated_scales().enumerate() {
+            let mut once = cards.clone();
+            settle_timeline_cards(&mut once, None);
+            assert_apart(&once, &format!("scale {i}"));
+            assert_order_kept(&cards, &once, &format!("scale {i}"));
+            for (before, after) in cards.iter().zip(&once) {
+                assert!(after.at >= before.at, "scale {i}: {} went left", after.id);
+            }
+            let mut twice = once.clone();
+            settle_timeline_cards(&mut twice, None);
+            assert_eq!(twice, once, "scale {i}: twice");
+            // Nothing moves either when a card is put down where it was.
+            for c in &once {
+                for moved in [MovedCard::Dropped(&c.id), MovedCard::Held(&c.id)] {
+                    let mut again = once.clone();
+                    settle_timeline_cards(&mut again, Some(moved));
+                    assert_eq!(again, once, "scale {i}: {moved:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_card_put_down_stays_and_the_middle_of_the_one_under_it_decides_the_order() {
+        let row = |at: f64| {
+            vec![
+                card("a", 0.0, None, "x"),
+                card("b", 4.0, None, "x"),
+                card("c", 10.0, None, "x"),
+                card("m", at, None, "x"),
+            ]
+        };
+        let m = "m".to_owned();
+        let drop = |at: f64| settled(row(at), Some(MovedCard::Dropped(&m)));
+        // Before the middle of `b`: it stays there, `b` comes after it.
+        assert_eq!(drop(5.0), [0.0, 9.0, 13.0, 5.0]);
+        // Past the middle: right after `b`, which has not moved.
+        assert_eq!(drop(6.0), [0.0, 4.0, 12.0, 8.0]);
+        // Where a card starts: that card makes way.
+        assert_eq!(drop(4.0), [0.0, 8.0, 12.0, 4.0]);
+        // Clear of all of them: nothing moves.
+        assert_eq!(drop(20.0), [0.0, 4.0, 10.0, 20.0]);
+        assert_eq!(drop(-8.0), [0.0, 4.0, 10.0, -8.0]);
+        // Held, it stays past the middle too.
+        assert_eq!(
+            settled(row(7.0), Some(MovedCard::Held(&m))),
+            [0.0, 11.0, 15.0, 7.0]
+        );
+        // On two lanes, past the middle of a card in one can be inside the
+        // next in the other: that one decides by its own middle.
+        let two = |at: f64| {
+            vec![
+                card("a", 0.0, None, "x"),
+                card("b", 3.5, None, "y"),
+                card("m", at, None, "xy"),
+            ]
+        };
+        let drop = |at: f64| settled(two(at), Some(MovedCard::Dropped(&m)));
+        assert_eq!(drop(3.0), [0.0, 8.0, 4.0]);
+        let two_past = vec![
+            card("a", 0.0, None, "x"),
+            card("b", 1.0, None, "y"),
+            card("m", 3.0, None, "xy"),
+        ];
+        assert_eq!(
+            settled(two_past, Some(MovedCard::Dropped(&m))),
+            [0.0, 1.0, 5.0]
+        );
+        // The generated scales, with a card put down anywhere.
+        for (i, mut cards) in generated_scales().enumerate() {
+            settle_timeline_cards(&mut cards, None);
+            for own in 0..cards.len() {
+                let at = (i as f64 * 1.7 + own as f64 * 3.1) % 40.0 - 10.0;
+                let mut dropped = cards.clone();
+                dropped[own].at = at;
+                let mut held = dropped.clone();
+                let id = cards[own].id.clone();
+                settle_timeline_cards(&mut dropped, Some(MovedCard::Dropped(&id)));
+                settle_timeline_cards(&mut held, Some(MovedCard::Held(&id)));
+                let what = format!("scale {i}, {id} at {at}");
+                assert_apart(&dropped, &what);
+                assert_apart(&held, &what);
+                assert_eq!(held[own].at, at, "{what}: held");
+                assert!(dropped[own].at >= at, "{what}: dropped went left");
+                for (k, before) in cards.iter().enumerate().filter(|(k, _)| *k != own) {
+                    assert!(
+                        dropped[k].at >= before.at,
+                        "{what}: {} went left",
+                        before.id
+                    );
+                }
+                // The others keep their order in every lane.
+                let mut others = cards.clone();
+                others.remove(own);
+                assert_order_kept(&others, &dropped, &what);
+                assert_order_kept(&others, &held, &what);
+            }
+        }
+    }
+
+    #[test]
+    fn settling_leaves_what_is_not_on_the_scale_alone() {
+        let mut cards = vec![
+            card("nan", f64::NAN, None, "x"),
+            card("inf", f64::INFINITY, None, "x"),
+            card("low", f64::NEG_INFINITY, None, "x"),
+            card("bad", 0.0, Some(f64::NAN), "x"),
+            card("neg", 1.0, Some(-3.0), "x"),
+            card("loose", 1.0, None, ""),
+        ];
+        for moved in ["nan", "neg", "gone"] {
+            let moved = moved.to_owned();
+            settle_timeline_cards(&mut cards, Some(MovedCard::Dropped(&moved)));
+        }
+        assert!(cards[0].at.is_nan());
+        assert_eq!(
+            places(&cards)[1..],
+            [f64::INFINITY, f64::NEG_INFINITY, 0.0, 4.0, 1.0]
+        );
+        // The far end of what a float holds gives a finite place still.
+        let far = f64::MAX;
+        let mut cards = vec![
+            card("a", far, Some(far), "x"),
+            card("b", far, Some(far), "x"),
+            card("c", -far, Some(far), "x"),
+        ];
+        settle_timeline_cards(&mut cards, None);
+        assert!(cards.iter().all(|c| c.at.is_finite()));
+        open_timeline_scale(&mut cards, &mut [far, f64::NAN]);
+        assert!(cards.iter().all(|c| c.at.is_finite()));
+        settle_timeline_cards::<String>(&mut [], None);
+    }
+
+    #[test]
+    fn a_crowded_scale_opens_and_keeps_every_order_across_lanes_and_pins() {
+        // Two lanes and a pin between: all that is later moves on together.
+        let mut cards = vec![
+            card("a", 0.0, None, "x"),
+            card("b", 1.0, None, "x"),
+            card("c", 2.0, None, "y"),
+            card("d", 9.0, None, "x"),
+        ];
+        let mut pins = [1.5, 0.0, 3.0];
+        open_timeline_scale(&mut cards, &mut pins);
+        assert_eq!(places(&cards), [0.0, 4.0, 5.0, 12.0]);
+        assert_eq!(pins, [4.5, 0.0, 6.0]);
+        // A pin on the first of several cards at one place stays with it.
+        let mut cards = vec![
+            card("a", 0.0, None, "x"),
+            card("b", 2.0, None, "y"),
+            card("c", 2.0, None, "x"),
+            card("d", 2.0, None, "x"),
+        ];
+        let mut pins = [2.0];
+        open_timeline_scale(&mut cards, &mut pins);
+        assert_eq!(places(&cards), [0.0, 4.0, 4.0, 8.0]);
+        assert_eq!(pins, [4.0]);
+
+        for (i, cards) in generated_scales().enumerate() {
+            let pins: Vec<f64> = (0..5)
+                .map(|k| (i * 7 + k * 11) as f64 % 40.0 - 10.0)
+                .collect();
+            let (mut opened, mut moved) = (cards.clone(), pins.clone());
+            open_timeline_scale(&mut opened, &mut moved);
+            assert_apart(&opened, &format!("scale {i}"));
+            // Nothing passes anything: cards of all lanes and pins alike.
+            let before: Vec<f64> = places(&cards).into_iter().chain(pins).collect();
+            let after: Vec<f64> = places(&opened).into_iter().chain(moved.clone()).collect();
+            for a in 0..before.len() {
+                for b in 0..before.len() {
+                    if before[a] < before[b] {
+                        assert!(after[a] <= after[b], "scale {i}: {a} passed {b}");
+                        assert!(
+                            after[b] - after[a] >= before[b] - before[a] - SAME_PLACE,
+                            "scale {i}: {a} and {b} came closer"
+                        );
+                    }
+                }
+            }
+            // Opened once, there is nothing left to open or settle.
+            let (mut again, mut pins) = (opened.clone(), moved.clone());
+            open_timeline_scale(&mut again, &mut pins);
+            assert_eq!((&again, &pins), (&opened, &moved), "scale {i}: twice");
+            settle_timeline_cards(&mut again, None);
+            assert_eq!(again, opened, "scale {i}: settled");
+        }
     }
 
     #[test]

@@ -1768,8 +1768,10 @@
     "keys": {
       "actions": {
         "closeActiveTab": {
-          "desc": "Schließt den aktiven Tab im unteren Dock",
           "label": "Aktiven Tab schließen"
+        },
+        "closePage": {
+          "desc": "Schließt den aktiven Tab"
         },
         "findInEditor": {
           "desc": "Sucht Text im geöffneten Editor",
@@ -2012,8 +2014,7 @@
     "edge": {
       "hideKind": "„{{label}}“ ausblenden",
       "showKind": "„{{label}}“ anzeigen"
-    },
-    "spread": "Verteilen"
+    }
   },
   "storylineEditor": {
     "filters": {

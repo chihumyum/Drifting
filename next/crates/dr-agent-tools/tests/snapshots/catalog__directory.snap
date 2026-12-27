@@ -128,7 +128,7 @@ tab.remove [write] Remove a left-sidebar tab (not what it mounts); 「全部」 
 tab.select [write] Remember the left-sidebar tab the project is on, for every device (kept in `layout:<book>`; not undoable; leaves the book document untouched).
 timeline_view.delete [write] Delete a timeline view while retaining lane entries and memberships; lanes leaving their last live view save the scale order of what is hung on them back to the memberships' manual order in the same commit.
 timeline_view.list [read] List timeline views with the level each binds, its lanes (the entries living in that level, in the left column's order), placements and scale pins.
-timeline_view.place [write] Place or move an entry in a timeline, optionally joining a lane in the same commit. A lane that takes nothing from elsewhere yet has its 「收别处的条目」 turned on by the entry joining it.
+timeline_view.place [write] Place or move an entry in a timeline, optionally joining a lane in the same commit. Cards of one lane never overlap (one without a span is 4 wide): those it lands on make way to the right, so to put several in an order, start each where the one before it ends or later. A lane that takes nothing from elsewhere yet has its 「收别处的条目」 turned on by the entry joining it.
 timeline_view.put [write] Create or edit a timeline view: its name, the level it binds (its lanes are the entries living in that level, in the left column's order; `lanes` is read only), placements and scale pins. Whole-view replacement requires a complete timeline_view.list at the guarded version. Hidden placements or pin data prevent replacement; use supported item commands instead.
 timeline_view.put_pin [write] Add or edit a scale pin (标尺钉), optionally bound to any live entry. With a `span` it marks a stretch of the scale from `at` (an act, say) instead of one point.
 timeline_view.remove [write] Remove an entry from a timeline lane and prune positions where it has no remaining lane. Requires a complete timeline_view.list at the guarded version; hidden timeline data prevents removal until the kernel cascade preserves it.
@@ -248,7 +248,7 @@ tab.remove book 90d9b01d82dbef8c8ad02786dfbd2c7f049cb4f32b8ee2fd44c1944ed6430fdb
 tab.select book c933d5b670c7ee7c993e72556e0e9c651943aeb204603a04d05cb906672dbd01
 timeline_view.delete book b9b820e998c15766620aab69cd316e35a73232e71898c52804f7995cf76f078c
 timeline_view.list shared 554f58adfb8115b9ceeb3d20992ca8fd834b6ee0fc25f38385b4d5ba655f950d
-timeline_view.place book e748a0a7ff55a4525fc2793f4f9c36a9eb3e3aa4f26a40c8cbe061b4d9d7a6b5
+timeline_view.place book f669f71f9b883b253aab194d041521f448f98ff6aee141df56ad448a34d6c079
 timeline_view.put book 9969c924552d8db0592eea8cd92df2f0331c4af8fc97db43eca42b449b87cef5
 timeline_view.put_pin book e306943b5a3d43a38f1ab15c4de0c70c06d619da2b7f1cc65d29145eaafe1cf9
 timeline_view.remove book 3f4bd9722c0357dde8b16cc87079f5b1070812d11434661261d3755cbac1f707

@@ -24,7 +24,6 @@ mod cards;
 mod foot;
 mod fore_edge;
 mod nudge;
-mod papers;
 mod projects;
 mod spread;
 pub mod stand;
@@ -50,7 +49,7 @@ use super::fill::FillPlace;
 use super::sidebar::{self, LeftTab, RightTab, Side};
 use super::{Workspace, stage};
 use crate::nav::{Page, Target};
-use stand::Stand;
+pub(super) use stand::Stand;
 
 pub(super) use projects::{ProjectsPush, pushes_projects};
 pub use ways::TITLE_CLEAR;
@@ -213,9 +212,7 @@ pub struct Phone {
     fore_edge: fore_edge::ForeEdge,
     /// The finger on the fore-edge has not moved yet: soon it rests there.
     fore_edge_rest: Option<Task<()>>,
-    /// The open papers beside the tabs: where Project Home is among them.
-    pub(super) papers: papers::Papers,
-    /// Their row, and the paper it was last brought to.
+    /// The row of open papers, and the one it was last brought to.
     pills: foot::Pills,
     /// Where the formats of the row over the keyboard are scrolled to.
     pub(super) formats: ScrollHandle,
@@ -258,7 +255,6 @@ impl Phone {
             ways: ways::Ways::default(),
             fore_edge: fore_edge::ForeEdge::default(),
             fore_edge_rest: None,
-            papers: papers::Papers::default(),
             pills: foot::Pills::default(),
             formats: ScrollHandle::new(),
             spread: spread::Spread::default(),
@@ -752,7 +748,6 @@ pub(super) fn desk(
     let to = if ws.search.is_some() { 1.0 } else { 0.0 };
     (ws.phone.search).retarget_motion(to, now, motion::STRUCTURAL, theme.reduce_motion);
     ws.nudge(window, cx);
-    ws.settle_papers();
     let stand = ws.stand(cx);
     // The page is written in while the timeline is half up: with the
     // keyboard under it there is no room for the page, and the timeline goes

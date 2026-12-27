@@ -10,6 +10,7 @@ pub use interaction::PinEdit;
 pub use phone::{Run, Sheet};
 
 use dr_i18n::keys;
+use dr_model::v3::TimelineCard;
 use dr_shell::{
     Workspace,
     book::Book,
@@ -103,6 +104,24 @@ struct Editing {
     _sub: Subscription,
 }
 
+/// A view as it is drawn.
+struct Drawn {
+    /// The book's, its pins and placements where they are drawn.
+    view: TimelineView,
+    /// The placements with the lanes they are on.
+    cards: Vec<TimelineCard<String>>,
+    /// The cards that made way for one the book does not have there yet.
+    displaced: std::collections::BTreeSet<String>,
+}
+
+/// How the cards stood when they were last drawn ([`Timeline::arrange`]).
+#[derive(Default)]
+struct Arranged {
+    view: String,
+    cards: u64,
+    times: u64,
+}
+
 pub struct Timeline {
     ws: WeakEntity<Workspace>,
     lib: Option<Library>,
@@ -130,9 +149,15 @@ pub struct Timeline {
     writer: Option<futures::channel::mpsc::UnboundedSender<write::Job>>,
     pending: std::collections::BTreeMap<String, interaction::Pending>,
     pending_pins: std::collections::BTreeMap<String, interaction::PendingPin>,
-    /// The views as those pins have them ([`Self::view`]).
-    redrawn: Vec<TimelineView>,
+    /// The views as they are drawn ([`Self::view`]): those pins and cards
+    /// where the hand put them, and the cards of a lane apart.
+    redrawn: Vec<Drawn>,
+    /// Counts what was put down, so it is drawn in that order.
+    put_down: u64,
     resize: Option<interaction::Resizing>,
+    /// Where the card dragged over the lanes would land.
+    dropping: Option<model::Moved>,
+    arranged: Arranged,
     clip_drag: Option<interaction::ClipSpringDrag>,
     pin_drag_x: Option<f32>,
     /// The lane-name column's width in the bar and in the filled panel,
@@ -216,7 +241,10 @@ impl Timeline {
             pending: Default::default(),
             pending_pins: Default::default(),
             redrawn: Vec::new(),
+            put_down: 0,
             resize: None,
+            dropping: None,
+            arranged: Arranged::default(),
             clip_drag: None,
             pin_drag_x: None,
             bar_rail: model::RAIL,
@@ -243,6 +271,7 @@ impl Timeline {
             self.latest_edit = None;
             self.popup = None;
             self.clip_drag = None;
+            self.dropping = None;
             self.pin_drag_x = None;
             self.rail_resize = None;
             self.ruler_layers.clear();
@@ -285,20 +314,24 @@ impl Timeline {
             else {
                 return false;
             };
-            if p.lane
+            if p.moved
+                .lane
                 .as_ref()
                 .is_some_and(|lane| !view.lanes.iter().any(|l| l == lane))
             {
                 return false;
             }
-            let still_detached = p.detach_from.as_ref().is_none_or(|old_host| {
+            let still_detached = p.moved.detach_from.as_ref().is_none_or(|old_host| {
                 !book
                     .memberships
                     .iter()
                     .any(|m| &m.host == old_host && &m.member == entry)
             });
-            let arrived = view.placements.iter().any(|x| x == &p.place)
-                && p.lane.as_ref().is_none_or(|lane| {
+            let arrived = view
+                .placements
+                .iter()
+                .any(|x| &x.entry == entry && x.at == p.lands && x.span == p.moved.span)
+                && p.moved.lane.as_ref().is_none_or(|lane| {
                     book.memberships
                         .iter()
                         .any(|m| &m.host == lane && &m.member == entry)
@@ -376,7 +409,8 @@ impl Timeline {
         }
         cx.notify();
     }
-    /// The view in front, its pins where the author's hand put them.
+    /// The view in front as it is drawn: its pins and cards where the
+    /// author's hand put them, the cards of a lane apart.
     pub fn view(&self) -> Option<&TimelineView> {
         let views = &self.book.v3()?.timeline_views;
         let view = self
@@ -387,8 +421,8 @@ impl Timeline {
         Some(
             self.redrawn
                 .iter()
-                .find(|v| v.id == view.id)
-                .unwrap_or(view),
+                .find(|drawn| drawn.view.id == view.id)
+                .map_or(view, |drawn| &drawn.view),
         )
     }
     /// Live entries living in the active view's bound level that are currently
@@ -405,44 +439,85 @@ impl Timeline {
             .filter(|id| level.children.iter().any(|child| child == *id))
             .count()
     }
+    /// The lanes of the view in front, their cards where they are drawn:
+    /// apart, with what the hand did that the book does not have yet, and
+    /// the edge of a card in the hand where it is.
     pub fn lanes(&self) -> Vec<model::Lane> {
-        match (self.book.v3(), self.view()) {
-            (Some(b), Some(v)) => {
-                let mut lanes = model::lanes(b, v);
-                for (entry, p) in self.pending.iter().filter(|(_, p)| p.view == v.id) {
-                    for lane in &mut lanes {
-                        lane.clips.retain(|c| &c.entry != entry);
-                        if p.detach_from.as_deref() == Some(&lane.id) {
-                            continue;
-                        }
-                        let is_member = b
-                            .memberships
-                            .iter()
-                            .any(|m| m.host == lane.id && &m.member == entry);
-                        if p.lane.as_deref() == Some(&lane.id) || is_member {
-                            lane.clips.push(p.place.clone());
-                            lane.clips.sort_by(|a, b| {
-                                a.at.total_cmp(&b.at).then_with(|| a.entry.cmp(&b.entry))
-                            });
-                        }
-                    }
-                }
-                if let Some(resize) = &self.resize
-                    && resize.view == v.id
-                {
-                    for lane in &mut lanes {
-                        for clip in &mut lane.clips {
-                            if clip.entry == resize.entry {
-                                clip.at = resize.at;
-                                clip.span = Some((resize.end - resize.at).max(0.25));
-                            }
-                        }
-                    }
-                }
-                lanes
-            }
-            _ => Vec::new(),
+        self.lanes_with(
+            self.resize
+                .as_ref()
+                .map(interaction::Resizing::moved)
+                .as_ref(),
+        )
+    }
+    /// [`Self::lanes`] while a card is dragged over them: it stands where it
+    /// would land, and the others have made way for it.
+    pub(super) fn drawn_lanes(&self) -> Vec<model::Lane> {
+        match &self.dropping {
+            Some(moved) => self.lanes_with(Some(moved)),
+            None => self.lanes(),
         }
+    }
+    fn lanes_with(&self, moved: Option<&model::Moved>) -> Vec<model::Lane> {
+        let (Some(book), Some(view)) = (self.book.v3(), self.view()) else {
+            return Vec::new();
+        };
+        let mut cards = self.cards(book, view);
+        if let Some(moved) = moved {
+            let hung = || model::hung_on(book, view, &moved.entry);
+            model::put_down(&mut cards, moved, hung);
+        }
+        model::lanes_of(book, view, &cards)
+    }
+    /// How often the cards were arranged anew, `lanes` being how they are
+    /// drawn now: they slide to a new arrangement ([`glide`]), and stay
+    /// under the hand while they only follow it. A card another lands on or
+    /// leaves is one that makes way or comes back; the numbers they rest at
+    /// change once something is put down, or in the book.
+    ///
+    /// [`glide`]: dr_ui::components::reorder::glide
+    pub(super) fn arrange(&mut self, lanes: &[model::Lane]) -> u64 {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let Some(view) = self.view() else {
+            return self.arranged.times;
+        };
+        let rest: std::collections::BTreeMap<&str, f64> = view
+            .placements
+            .iter()
+            .map(|p| (p.entry.as_str(), p.at))
+            .collect();
+        let mut hash = DefaultHasher::new();
+        let hand = self.dropping.as_ref();
+        hand.map(|moved| (&moved.entry, &moved.lane))
+            .hash(&mut hash);
+        for lane in lanes {
+            lane.id.hash(&mut hash);
+            for clip in &lane.clips {
+                let at = rest.get(clip.entry.as_str()).copied();
+                let wanted = hand
+                    .filter(|moved| moved.entry == clip.entry)
+                    .map(|moved| moved.at)
+                    .or(at);
+                (&clip.entry, at.map(f64::to_bits), wanted != Some(clip.at)).hash(&mut hash);
+            }
+        }
+        let (view, cards) = (view.id.clone(), hash.finish());
+        if self.arranged.view == view && self.arranged.cards != cards {
+            self.arranged.times += 1;
+        }
+        (self.arranged.view, self.arranged.cards) = (view, cards);
+        self.arranged.times
+    }
+    /// The cards of `view` as they are drawn at rest.
+    fn cards(
+        &self,
+        book: &dr_shell::book::v3::BookV3,
+        view: &TimelineView,
+    ) -> Vec<TimelineCard<String>> {
+        self.redrawn
+            .iter()
+            .find(|drawn| drawn.view.id == view.id)
+            .map_or_else(|| model::cards(book, view, []), |drawn| drawn.cards.clone())
     }
     /// Reads whether the bottom panel fills and how far it has grown. On
     /// the way in or out the scale starts from the beginning again, as
@@ -864,73 +939,6 @@ impl Timeline {
         let target_left = (x - visible * 0.35).max(0.0);
         self.scroll.set_offset(point(px(-target_left), px(0.0)));
         self.remember(cx);
-        cx.notify();
-    }
-    pub fn spread_overlaps(&mut self, cx: &mut Context<Self>) {
-        let Some(book) = self.book.v3() else {
-            return;
-        };
-        let guard = book.guard();
-        let lanes = self.lanes();
-        let mut updates: std::collections::BTreeMap<String, (f64, Option<f64>)> =
-            std::collections::BTreeMap::new();
-        const GAP: f64 = 0.5;
-        for lane in &lanes {
-            let mut clips = lane.clips.clone();
-            clips.sort_by(|a, b| a.at.total_cmp(&b.at).then_with(|| a.entry.cmp(&b.entry)));
-            let mut cursor: Option<f64> = None;
-            for clip in clips {
-                let effective_at = updates
-                    .get(&clip.entry)
-                    .map(|(at, _)| *at)
-                    .unwrap_or(clip.at);
-                let span = clip.span.unwrap_or(model::DEFAULT_SPAN);
-                let next_at = match cursor {
-                    Some(end) if effective_at < end + GAP => end + GAP,
-                    _ => effective_at,
-                };
-                if (next_at - clip.at).abs() > 1e-4 {
-                    updates
-                        .entry(clip.entry.clone())
-                        .and_modify(|(at, _)| *at = at.max(next_at))
-                        .or_insert((next_at, clip.span));
-                }
-                cursor = Some(next_at + span);
-            }
-        }
-        if updates.is_empty() {
-            return;
-        }
-        let Some(view_id) = self.view().map(|v| v.id.clone()) else {
-            return;
-        };
-        self.popup = None;
-        self.write(cx, move |lib, book| {
-            let mut first = true;
-            for (entry, (at, span)) in updates {
-                let payload = serde_json::json!({
-                    "book": book,
-                    "view": view_id,
-                    "entry": entry,
-                    "lane": serde_json::Value::Null,
-                    "from_host": serde_json::Value::Null,
-                    "at": at,
-                    "span": span,
-                });
-                if first {
-                    lib.call_guarded(
-                        &dr_workspace::Actor::User,
-                        "timeline_view.place",
-                        payload,
-                        guard.clone(),
-                    )?;
-                    first = false;
-                } else {
-                    lib.call(&dr_workspace::Actor::User, "timeline_view.place", payload)?;
-                }
-            }
-            Ok(())
-        });
         cx.notify();
     }
     pub fn open_book_view(&mut self, cx: &mut Context<Self>) {

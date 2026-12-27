@@ -1799,3 +1799,326 @@ fn the_panels_top_edge_over_the_minimap_drags_the_height_and_not_the_lanes(
     assert!(scrolled(cx).0 > 1.0, "the minimap jumped sideways");
     assert_eq!(height(cx), first);
 }
+
+// ---- the cards of a lane stand apart (2026-12-28) --------------------------
+//
+// 「之前底栏lane里面，0.1放了一堆挨得很近的Entry；……都重叠了。Hover它们重叠的
+// 地方，会让所有重叠Entry的浮动菜单都显示出来。……也许应该禁止同一个lane里的node
+// 相互重叠。」 The rule is the kernel's (`VIEW-LANE-CARDS-APART`); the timeline
+// draws by the same one.
+
+/// A view with one lane and `at.len()` chapters on it, at `at`.
+fn chapters_at(lib: &Library, id: &str, at: &[f64]) -> (String, Vec<String>) {
+    let home = lanes_home(lib, id);
+    let manuscript = root_of(lib, id, "tpl-manuscript");
+    let line = create(lib, id, Some(&home), TPL_STORYLINE, "甲线");
+    view_on(lib, id, &home);
+    let chapters = at
+        .iter()
+        .enumerate()
+        .map(|(i, at)| {
+            let chapter = create(
+                lib,
+                id,
+                Some(&manuscript),
+                TPL_CHAPTER,
+                &format!("第{}章", i + 1),
+            );
+            call(
+                lib,
+                "timeline_view.place",
+                json!({"book": id, "view": VIEW, "entry": chapter, "lane": line, "at": at}),
+            );
+            chapter
+        })
+        .collect();
+    (line, chapters)
+}
+
+/// Stores `entry` at `at` as an older build or a merge of two devices left
+/// it, without anything making way.
+fn store_at(lib: &Library, id: &str, entry: &str, at: f64) {
+    let entry = entry.to_owned();
+    lib.library()
+        .open_doc(&format!("book:{id}"), dr_store::OpenDoc::Existing)
+        .unwrap()
+        .write(dr_store::Origin::Import, move |doc| {
+            doc.get_map("timeline_views")
+                .ensure_mergeable_map(VIEW)
+                .unwrap()
+                .ensure_mergeable_map("placements")
+                .unwrap()
+                .ensure_mergeable_map(&entry)
+                .unwrap()
+                .insert("at", at)
+                .unwrap();
+        })
+        .unwrap();
+}
+
+/// Where the book has each of `entries` on the scale.
+fn stored_at(lib: &Library, id: &str, entries: &[String]) -> Vec<f64> {
+    let book = lib.observe(&format!("book:{id}")).unwrap().value;
+    let places = &book["timeline_views"][VIEW]["placements"];
+    entries
+        .iter()
+        .map(|entry| places[entry]["at"].as_f64().unwrap())
+        .collect()
+}
+
+/// Where the timeline has each of `entries` on the scale.
+fn drawn_at(host: &Entity<Host>, entries: &[String], cx: &mut VisualTestContext) -> Vec<f64> {
+    let timeline = host.read_with(cx, |h, _| h.timeline.clone());
+    let lanes = timeline.read_with(cx, |t, _| t.lanes());
+    entries
+        .iter()
+        .map(|entry| {
+            let clip = lanes
+                .iter()
+                .flat_map(|lane| &lane.clips)
+                .find(|clip| &clip.entry == entry);
+            clip.expect("on the scale").at
+        })
+        .collect()
+}
+
+fn clips_of(cx: &mut VisualTestContext, line: &str, entries: &[String]) -> Vec<Bounds<Pixels>> {
+    entries
+        .iter()
+        .map(|entry| bounds(cx, leak(format!("v3-clip-{line}-{entry}"))))
+        .collect()
+}
+
+fn unit_of(host: &Entity<Host>, cx: &mut VisualTestContext) -> f32 {
+    host.read_with(cx, |h, cx| h.timeline.read(cx).scale().unit())
+}
+
+/// Two cards a book has on each other are drawn apart, and only looking
+/// writes nothing. Whatever the scale, one ends short of the next, so the
+/// pointer is over one of them and opens one hover card.
+#[gpui::test]
+fn cards_stored_on_each_other_are_drawn_apart_and_open_one_hover_card(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (line, chapters) = chapters_at(&lib, &id, &[0.0, 10.0, 20.0]);
+    store_at(&lib, &id, &chapters[1], 1.0);
+    let (host, cx) = visual(cx, &lib, &id);
+    open_view(&host, &lib, &id, cx);
+    assert_eq!(drawn_at(&host, &chapters, cx), [0.0, 4.0, 20.0]);
+    let unit = unit_of(&host, cx);
+    let clips = clips_of(cx, &line, &chapters);
+    assert!((f32::from(clips[1].left() - clips[0].left()) - 4.0 * unit).abs() < 0.5);
+    let gap = clips[1].left() - clips[0].right();
+    assert!(gap > px(1.5) && gap < px(3.5), "{gap:?} between the two");
+    assert_eq!(stored_at(&lib, &id, &chapters), [0.0, 1.0, 20.0]);
+
+    // Where the second used to lie on the first.
+    let over = point(clips[0].left() + px(1.5 * unit), clips[0].center().y);
+    cx.simulate_mouse_move(over, None, Modifiers::none());
+    frame(cx);
+    cx.executor().advance_clock(Duration::from_millis(400));
+    // It is placed by where its card was drawn: a frame more.
+    for _ in 0..3 {
+        frame(cx);
+    }
+    let open: Vec<&String> = chapters
+        .iter()
+        .filter(|chapter| {
+            cx.debug_bounds(leak(format!("v3-clip-hc-{line}-{chapter}-card-popup")))
+                .is_some()
+        })
+        .collect();
+    assert_eq!(
+        open,
+        [&chapters[0]],
+        "one card open, the one under the hand"
+    );
+    cx.simulate_mouse_move(point(px(4.), px(4.)), None, Modifiers::none());
+    frame(cx);
+
+    // Pinched as far in as it goes a card would be wider than its place.
+    let timeline = host.read_with(cx, |h, _| h.timeline.clone());
+    for _ in 0..12 {
+        wheel_zoom(cx, clips[0].center(), -400.0);
+    }
+    let unit = timeline.read_with(cx, |t, _| t.scale().unit());
+    assert!(4.0 * unit < 14.0, "{unit}");
+    let clips = clips_of(cx, &line, &chapters);
+    assert!(clips[0].size.width > px(1.0));
+    assert!(clips[0].right() < clips[1].left(), "{clips:?}");
+}
+
+/// ⌘ and the wheel over the lanes: the scale by `by`.
+fn wheel_zoom(cx: &mut VisualTestContext, at: gpui::Point<Pixels>, by: f32) {
+    cx.simulate_event(ScrollEvent {
+        position: at,
+        delta: ScrollDelta::Pixels(point(px(0.0), px(by))),
+        modifiers: Modifiers {
+            platform: true,
+            ..Modifiers::none()
+        },
+        ..ScrollEvent::default()
+    });
+    frame(cx);
+}
+
+/// A card dragged along its lane: it shows where it would land and the
+/// others have made way for it already. Let go, nothing jumps: not before
+/// the write, and not when the book has it.
+#[gpui::test]
+fn the_others_make_way_under_the_hand_and_stay_there_when_it_lets_go(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (line, chapters) = chapters_at(&lib, &id, &[0.0, 5.0, 40.0]);
+    let (host, cx) = visual(cx, &lib, &id);
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(Some(true), cx));
+    open_view(&host, &lib, &id, cx);
+    let unit = unit_of(&host, cx);
+    let rest = clips_of(cx, &line, &chapters);
+    // The third, 11 px in from its start once it is taken, to a unit after
+    // the first's start.
+    let from = point(rest[2].left() + px(20.), rest[2].center().y);
+    let to = point(rest[0].left() + px(11. + unit), rest[0].center().y);
+    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(
+        from - point(px(9.), px(0.)),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    frame(cx);
+    cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
+    frame(cx);
+    frame(cx);
+    let held = clips_of(cx, &line, &chapters);
+    let near = |a: Pixels, b: Pixels| (a - b).abs() < px(1.0);
+    assert!(near(held[2].left(), rest[0].left() + px(unit)), "{held:?}");
+    assert!(near(held[0].left(), held[2].left() + px(4.0 * unit)));
+    assert!(near(held[1].left(), held[0].left() + px(4.0 * unit)));
+    assert_eq!(stored_at(&lib, &id, &chapters), [0.0, 5.0, 40.0]);
+
+    // Out of the lanes they are back; over them again they make way again.
+    let header = point(to.x, bounds(cx, "v3-lane-rail").top() - px(10.));
+    cx.simulate_mouse_move(header, MouseButton::Left, Modifiers::none());
+    frame(cx);
+    assert_eq!(clips_of(cx, &line, &chapters)[..2], rest[..2]);
+    cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
+    frame(cx);
+    assert_eq!(clips_of(cx, &line, &chapters), held);
+
+    cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+    cx.update(|w, cx| w.draw(cx).clear(cx));
+    let near_all = |now: &[Bounds<Pixels>]| {
+        now.iter()
+            .zip(&held)
+            .all(|(now, held)| near(now.left(), held.left()) && near(now.right(), held.right()))
+    };
+    let dropped = clips_of(cx, &line, &chapters);
+    assert!(near_all(&dropped), "{held:?} → {dropped:?}");
+    let shown = drawn_at(&host, &chapters, cx);
+    wait(cx, |_| stored_at(&lib, &id, &chapters)[2] != 40.0);
+    assert_eq!(stored_at(&lib, &id, &chapters), shown);
+    sync(&host, &lib, &id, cx);
+    assert!(near_all(&clips_of(cx, &line, &chapters)));
+    assert_eq!(drawn_at(&host, &chapters, cx), shown);
+    // One undo takes the card and what made way back.
+    lib.undo(&Actor::User).unwrap().unwrap();
+    assert_eq!(stored_at(&lib, &id, &chapters), [0.0, 5.0, 40.0]);
+}
+
+/// What makes way slides there (the dock's pills do), and follows the hand
+/// without lagging behind it.
+#[gpui::test]
+fn a_card_that_makes_way_slides_to_its_new_place(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (line, chapters) = chapters_at(&lib, &id, &[0.0, 40.0]);
+    let (host, cx) = visual(cx, &lib, &id);
+    open_view(&host, &lib, &id, cx);
+    let start = Instant::now();
+    dr_ui::anim::freeze(Some(start));
+    frame(cx);
+    let unit = unit_of(&host, cx);
+    let rest = clips_of(cx, &line, &chapters);
+    let from = point(rest[1].left() + px(20.), rest[1].center().y);
+    let to = point(rest[0].left() + px(11. + unit), rest[0].center().y);
+    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(
+        from - point(px(9.), px(0.)),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    frame(cx);
+    cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
+    frame(cx);
+    let first = clips_of(cx, &line, &chapters)[0].left();
+    assert!(
+        (first - rest[0].left()).abs() < px(1.0),
+        "it starts where it was"
+    );
+    dr_ui::anim::freeze(Some(start + Duration::from_millis(120)));
+    frame(cx);
+    let on_its_way = clips_of(cx, &line, &chapters)[0].left();
+    let there = rest[0].left() + px(5.0 * unit);
+    assert!(
+        on_its_way > first + px(1.0) && on_its_way < there,
+        "{on_its_way:?}"
+    );
+    dr_ui::anim::freeze(Some(start + Duration::from_secs(2)));
+    frame(cx);
+    assert!((clips_of(cx, &line, &chapters)[0].left() - there).abs() < px(1.0));
+    // Pushed on by the hand, it stays at the hand's card's end.
+    cx.simulate_mouse_move(
+        to + point(px(0.5 * unit), px(0.)),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    frame(cx);
+    let pushed = clips_of(cx, &line, &chapters)[0].left();
+    assert!((pushed - there - px(0.5 * unit)).abs() < px(1.0));
+    cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+    dr_ui::anim::freeze(None);
+}
+
+/// Pulled longer by its right edge a card pushes the ones after it; its left
+/// edge stops where the card before it ends.
+#[gpui::test]
+fn a_cards_edges_push_what_is_after_it_and_stop_at_what_is_before(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (line, chapters) = chapters_at(&lib, &id, &[0.0, 6.0, 11.0]);
+    let (host, cx) = visual(cx, &lib, &id);
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(Some(true), cx));
+    open_view(&host, &lib, &id, cx);
+    let unit = unit_of(&host, cx);
+    let edge = |which: &str| leak(format!("v3-resize-{which}{line}-{}", chapters[1]));
+    let pull = |cx: &mut VisualTestContext, edge: &'static str, by: f32| {
+        let at = bounds(cx, edge).center();
+        cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
+        frame(cx);
+        let to = at + point(px(by), px(0.));
+        cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
+        frame(cx);
+        to
+    };
+
+    // Pressed and let go, an edge moves nothing.
+    let at = pull(cx, edge(""), 0.0);
+    assert_eq!(drawn_at(&host, &chapters, cx), [0.0, 6.0, 11.0]);
+    cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+    frame(cx);
+
+    sync(&host, &lib, &id, cx);
+    let at = pull(cx, edge(""), 3.0 * unit);
+    let while_held = drawn_at(&host, &chapters, cx);
+    assert_eq!(while_held[..2], [0.0, 6.0]);
+    assert!((while_held[2] - 13.0).abs() < 0.01, "{while_held:?}");
+    cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+    frame(cx);
+    assert_eq!(drawn_at(&host, &chapters, cx), while_held, "nothing jumps");
+    wait(cx, |_| stored_at(&lib, &id, &chapters)[2] != 11.0);
+    assert_eq!(stored_at(&lib, &id, &chapters), while_held);
+    sync(&host, &lib, &id, cx);
+
+    let at = pull(cx, edge("start-"), -5.0 * unit);
+    assert_eq!(drawn_at(&host, &chapters, cx)[..2], [0.0, 4.0]);
+    cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+    frame(cx);
+    wait(cx, |_| stored_at(&lib, &id, &chapters)[1] != 6.0);
+    assert_eq!(stored_at(&lib, &id, &chapters)[..2], [0.0, 4.0]);
+}

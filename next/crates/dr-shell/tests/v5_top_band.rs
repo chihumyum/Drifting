@@ -9,6 +9,9 @@
 //! - 「现在打开某个编辑器，药丸行也不会定位露出当前编辑器所在的药丸」: the pill
 //!   row brings the open tab's pill into view, and the left column's Tab
 //!   row the selected Tab.
+//! - Project Home is a pill among the others, as on a phone (the author,
+//!   2026-12-28: 「移动端好像作品主页只有在有别的Entry tab的时候才可以关闭，桌面端
+//!   应该也这样搞吧？」).
 //!
 //! On GPUI's test platform over dr-testkit's tiny writing project.
 use std::time::{Duration, Instant};
@@ -733,4 +736,197 @@ fn the_keyboard_is_not_lost_with_the_right_column(cx: &mut TestAppContext) {
     }
     let lost: Vec<_> = out.iter().filter(|(.., answers)| !answers).collect();
     assert!(lost.is_empty(), "{lost:?}");
+}
+
+const HOME: &str = "dock-pill-home";
+
+fn seen(cx: &mut VisualTestContext, selector: &str) -> bool {
+    pump(cx);
+    cx.debug_bounds(leak(selector.to_owned())).is_some()
+}
+
+/// The pills from left to right.
+fn row(cx: &mut VisualTestContext, pills: &[&str]) -> Vec<usize> {
+    let mut at = Vec::new();
+    for (n, pill) in pills.iter().enumerate() {
+        if seen(cx, pill) {
+            at.push((n, bounds(cx, pill).left()));
+        }
+    }
+    at.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap());
+    at.into_iter().map(|(n, _)| n).collect()
+}
+
+fn front(view: &Entity<Shell>, cx: &mut VisualTestContext) -> Option<Target> {
+    view.read_with(cx, |ws, _| ws.nav.current().cloned())
+}
+
+fn click(cx: &mut VisualTestContext, selector: &str) {
+    let at = bounds(cx, selector).center();
+    cx.simulate_mouse_move(at, None, Modifiers::none());
+    pump(cx);
+    press(cx, at, 1);
+    release(cx, at, 1);
+}
+
+/// With nothing else open Project Home's pill is there and cannot be closed;
+/// among others it goes like one of them, by its close stroke, the middle
+/// button or ⌘W, and the torii brings it back after the last.
+#[gpui::test]
+fn project_home_is_a_pill_that_closes_once_another_is_open(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    hover_dock(cx);
+    assert!(seen(cx, HOME));
+    assert!(!seen(cx, "dock-pill-home-close"), "it is all there is");
+    cx.dispatch_action(dr_shell::actions::CloseActiveTab);
+    let at = bounds(cx, HOME).center();
+    cx.simulate_mouse_down(at, MouseButton::Middle, Modifiers::none());
+    cx.simulate_mouse_up(at, MouseButton::Middle, Modifiers::none());
+    assert!(seen(cx, HOME), "neither closes it");
+
+    let ids = entries(&view, cx);
+    let (a, b) = (entry(&ids[0]), entry(&ids[1]));
+    view.update(cx, |ws, cx| {
+        ws.open(a.clone(), Open::KEEP, cx);
+        ws.open(b.clone(), Open::KEEP, cx);
+    });
+    hover_dock(cx);
+    let (pill_a, pill_b) = (pill(&a), pill(&b));
+    let pills = [HOME, pill_a.as_str(), pill_b.as_str()];
+    assert_eq!(row(cx, &pills), [0, 1, 2], "the first of them");
+    click(cx, HOME);
+    assert_eq!(front(&view, cx), None);
+    // ⌘W: the one after it comes forward.
+    cx.dispatch_action(dr_shell::actions::CloseActiveTab);
+    assert_eq!(row(cx, &pills), [1, 2]);
+    assert_eq!(front(&view, cx), Some(a.clone()));
+    let kept = view.read_with(cx, |ws, _| serde_json::to_value(ws.layout()).unwrap());
+    assert_eq!(kept["home"], json!(null), "kept so with the book");
+
+    cx.dispatch_action(dr_shell::actions::ShowProjectHome);
+    assert_eq!(row(cx, &pills), [1, 2, 0], "the torii brings it back");
+    assert_eq!(front(&view, cx), None);
+    hover_dock(cx);
+    click(cx, "dock-pill-home-close");
+    assert_eq!(row(cx, &pills), [1, 2]);
+    assert_eq!(front(&view, cx), Some(b.clone()), "the one before it");
+
+    // Every other closed, it is what is left.
+    for _ in 0..2 {
+        cx.dispatch_action(dr_shell::actions::CloseActiveTab);
+    }
+    assert_eq!(row(cx, &pills), [0]);
+    assert!(!seen(cx, "dock-pill-home-close"));
+}
+
+/// The author, 2026-12-28: 「应该记号前面和文字最后边，相对于药丸外侧空白都
+/// 一样吧？」. What a pill holds begins where its mark shows and ends with its
+/// name: its close stroke, in the mark's place under the hand, takes no room.
+#[gpui::test]
+fn a_pill_holds_its_mark_and_its_name_and_no_room_for_more(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    let ids = entries(&view, cx);
+    let a = entry(&ids[0]);
+    view.update(cx, |ws, cx| ws.open(a.clone(), Open::KEEP, cx));
+    hover_dock(cx);
+    let near = |a: Pixels, b: Pixels| (a - b).abs() < px(0.6);
+    for of in [HOME.to_owned(), pill(&a)] {
+        let held = bounds(cx, &of);
+        let mark = bounds(cx, &format!("{of}-mark"));
+        let name = bounds(cx, &format!("{of}-name"));
+        let close = bounds(cx, &format!("{of}-close"));
+        assert!(near(name.right(), held.right()), "{of}: {name:?} {held:?}");
+        assert!(mark.left() <= held.left() && mark.right() < name.left());
+        assert!(near(close.center().x, mark.center().x), "{of}: {close:?}");
+        assert!(near(close.center().y, name.center().y), "{of}: {close:?}");
+        assert!(close.right() <= name.left(), "{of}: clear of the name");
+    }
+}
+
+/// The author, 2026-12-28: 「药丸应该沿整个窗口宽度居中，而不是沿左栏那些按钮到
+/// 右栏按钮之间的空白区域宽度居中」: at rest, grown and beside an open column.
+/// Only a column that reaches it moves it.
+#[gpui::test]
+fn the_pill_row_is_in_the_middle_of_the_window(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    let ids = entries(&view, cx);
+    view.update(cx, |ws, cx| ws.open(entry(&ids[0]), Open::KEEP, cx));
+    pump(cx);
+    let middle = |cx: &mut VisualTestContext| {
+        let window = cx.update(|window, _| window.viewport_size().width);
+        (bounds(cx, DOCK_ROW).center().x - window / 2.0).abs()
+    };
+    assert!(middle(cx) < px(0.6), "at rest");
+    hover_dock(cx);
+    assert!(middle(cx) < px(0.6), "grown");
+    view.update_in(cx, |ws, window, cx| {
+        ws.toggle_left(window, cx);
+        ws.left.width = 300.0;
+    });
+    pump(cx);
+    assert!(middle(cx) < px(0.6), "beside a column");
+    view.update(cx, |ws, cx| {
+        ws.left.width = 640.0;
+        cx.notify();
+    });
+    pump(cx);
+    let (row, new) = (bounds(cx, DOCK_ROW), bounds(cx, DOCK_NEW));
+    assert!(row.left() >= px(640.0), "clear of the column: {row:?}");
+    assert!(new.right() <= row.right() + px(0.6), "whole: {new:?}");
+}
+
+/// ⌃Tab goes round with it, and a pill put down before it stands there.
+#[gpui::test]
+fn project_home_has_its_turn_and_its_place(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    let ids = entries(&view, cx);
+    let (a, b) = (entry(&ids[0]), entry(&ids[1]));
+    view.update(cx, |ws, cx| {
+        ws.open(a.clone(), Open::KEEP, cx);
+        ws.open(b.clone(), Open::KEEP, cx);
+    });
+    let (pill_a, pill_b) = (pill(&a), pill(&b));
+    let pills = [HOME, pill_a.as_str(), pill_b.as_str()];
+    for at in [None, Some(&a), Some(&b)] {
+        cx.dispatch_action(dr_shell::actions::NextTab);
+        assert_eq!(front(&view, cx).as_ref(), at);
+    }
+    cx.dispatch_action(dr_shell::actions::PreviousTab);
+    assert_eq!(front(&view, cx).as_ref(), Some(&a));
+
+    hover_dock(cx);
+    let from = bounds(cx, HOME).center();
+    let to = bounds(cx, &pill_a);
+    press(cx, from, 1);
+    for at in [
+        from + point(px(4.0), px(0.0)),
+        from + point(px(30.0), px(0.0)),
+        point(to.right() + px(6.0), from.y),
+    ] {
+        cx.simulate_mouse_move(at, MouseButton::Left, Modifiers::none());
+        pump(cx);
+    }
+    release(cx, point(to.right() + px(6.0), from.y), 1);
+    pump(cx);
+    let kept = view.read_with(cx, |ws, _| ws.layout().home);
+    assert_eq!(kept, Some(1), "after the first");
+    assert_eq!(front(&view, cx).as_ref(), Some(&a), "the page stays");
+    // It is no half of a page.
+    let tabs = view.read_with(cx, |ws, _| ws.nav.tabs().len());
+    let from = bounds(cx, HOME).center();
+    press(cx, from, 1);
+    for at in [from + point(px(4.0), px(0.0)), point(px(400.0), px(500.0))] {
+        cx.simulate_mouse_move(at, MouseButton::Left, Modifiers::none());
+        pump(cx);
+    }
+    release(cx, point(px(400.0), px(500.0)), 1);
+    view.read_with(cx, |ws, _| {
+        assert_eq!(ws.nav.tabs().len(), tabs);
+        assert!(ws.nav.tabs().iter().all(|tab| matches!(tab, Tab::Leaf(_))));
+    });
+    assert_eq!(row(cx, &pills), [1, 0, 2]);
 }

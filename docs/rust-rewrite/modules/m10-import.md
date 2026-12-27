@@ -1201,6 +1201,14 @@ Agent 的结算记录、读取回执、检查点、事件流、长任务状态�
 - 导入校验不再拒绝重名：0.1 允许章名和要素名、两章同名，导入后它们都开着，读的时候照合并后的规则让先建的那个配名字（`resolve_autolink_name_conflicts`）。示例书另外检查名字不重（`validate_names`），并且照写书模板关掉章和构想（`samples.rs`）。
 - 永久测试 `dr-import-v1/tests/v3_import.rs` 的 `imported_entries_keep_linking_as_0_1_linked_them`：用现成夹具，正文、表格格子和笔记清单项投影出的 TODO 里，指向笔记、故事线、分类的链接带手动标记、照常显示（总开关关着也显示），指向要素、章、构想的不带；源库的字节和修改时间不变。
 
+## 挨得太近的章：刻度拉开（2026-12-28）
+
+- 0.1 让一条故事线上的章叠在一起，这边一条泳道上的卡片不叠（`VIEW-LANE-CARDS-APART`，`kernel-v5.md` 第 4 节「视图：刻度」）。导入时按位置从左到右走一遍（`dr_model::v3::open_timeline_scale`，在 `dr-samples` 的 `sync_catalog_with_relation_times` 里）：一张卡会压到它某条故事线上的前一张时，从它起整条刻度往后挪够为止，后面别的故事线上的卡、时间钉和幕跟着挪同样多。章和章、章和钉子的先后都不变；同一条故事线上位置相同的两章，前后按 id。
+- 没有叠的书，每个位置照抄。没有叙事位置的章和没有章的幕照旧排在刻度末尾，末尾从拉开以后的算。
+- 历史版本各自照自己那时候的位置拉开。映射的指纹加了 `timeline-cards-apart-v1`，旧映射留下的半程导入不接着用。
+- 导入校验（`dr_samples::v3::validate`）加一条：每个视图的泳道里没有重叠。
+- 测试：`dr-import-v1/tests/v3_import.rs` 的 `a_crowded_storyline_opens_the_scale_for_everything_after_it`、`a_timeline_without_crowding_comes_over_as_it_was`。
+
 ## 测试数据（可重复的生成步骤）
 
 全是合成数据，生成在会话的临时目录，不进仓库；**不读也不拷作者的真实库**。阶段 7 冻结测试库时，照下面再跑一遍，把五份库作为发布附件、在测试里钉住 SHA-256。

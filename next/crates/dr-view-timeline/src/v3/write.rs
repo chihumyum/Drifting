@@ -275,14 +275,13 @@ impl Timeline {
     /// drawn no more. A later change of the same thing is left alone.
     fn settle(&mut self, receipt: Option<&Receipt>, failed: bool) {
         match receipt {
-            Some(Receipt::Place(view, place)) => {
-                if let Some(p) = self.pending.get_mut(&place.entry)
-                    && p.view == *view
-                    && p.place == *place
+            Some(Receipt::Place(turn, entry)) => {
+                if let Some(p) = self.pending.get_mut(entry)
+                    && p.turn == *turn
                 {
                     p.settled = true;
                     if failed {
-                        self.pending.remove(&place.entry);
+                        self.pending.remove(entry);
                     }
                 }
             }

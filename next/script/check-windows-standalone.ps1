@@ -4,7 +4,7 @@
   Windows: no Visual C++ redistributable, no build tree.
 
 .DESCRIPTION
-  script/check-windows-standalone.ps1 -Exe <drifting.exe>
+  script/check-windows-standalone.ps1 -Exe <drifting.exe> [-Packaged]
   script/check-windows-standalone.ps1 -Installer <...-setup.exe>
                                       [-Product <name>] [-BundleId <id>]
                                       [-StartSeconds <n>]
@@ -13,11 +13,12 @@
   Windows has none, and an executable that imports VCRUNTIME140.dll does not
   start there (0xC0000135). A CI runner has the redistributable installed,
   so only the import table shows it (next/.cargo/config.toml links the
-  runtime statically).
+  runtime statically). -Packaged: it is one built for a package (`dist`), so
+  it opens no console window beside its own either.
 
   -Installer, for CI runners (it installs into the current user's profile
   and changes HKCU; do not run it on a machine you use): installs silently,
-  checks the installed executable's imports, starts it and looks at it after
+  checks the installed executable as above, starts it and looks at it after
   -StartSeconds, then uninstalls. The app must still be running then: a
   hosted runner can show a GPUI window (the first run of this check, on
   windows-11-arm on 2026-11-21, found the window up after 30 s), so an exit
@@ -30,6 +31,7 @@
 #>
 param(
   [string]$Exe = '',
+  [switch]$Packaged,
   [string]$Installer = '',
   [string]$Product = 'Drifting Next',
   [string]$BundleId = 'cc.drifting.next.dev',
@@ -101,7 +103,20 @@ function Assert-Standalone([string]$Path) {
   Write-Output 'ok: no Visual C++ runtime library among the imports'
 }
 
-if ($Exe) { Assert-Standalone (Resolve-Path $Exe).Path }
+# An executable of the console subsystem (3) gets a black console window of
+# its own each time it is opened; a window's is 2.
+function Assert-NoConsole([string]$Path) {
+  $bytes = [System.IO.File]::ReadAllBytes($Path)
+  $pe = [BitConverter]::ToInt32($bytes, 0x3C)
+  $subsystem = [BitConverter]::ToUInt16($bytes, $pe + 24 + 68)
+  Assert ($subsystem -eq 2) "$(Split-Path -Leaf $Path) opens no console window (subsystem $subsystem)"
+}
+
+if ($Exe) {
+  $exePath = (Resolve-Path $Exe).Path
+  Assert-Standalone $exePath
+  if ($Packaged) { Assert-NoConsole $exePath }
+}
 if (-not $Installer) { return }
 
 $installerPath = (Resolve-Path $Installer).Path
@@ -113,6 +128,7 @@ $installed = Join-Path $dir 'drifting.exe'
 Assert (Test-Path $installed) "the installer put drifting.exe in $dir"
 try {
   Assert-Standalone $installed
+  Assert-NoConsole $installed
 
   $app = Start-Process -FilePath $installed -WorkingDirectory $dir -PassThru
   $null = $app.Handle

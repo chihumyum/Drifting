@@ -13,6 +13,7 @@
 pub mod frame_box;
 pub mod hung;
 mod icon_names;
+mod ink;
 pub mod line;
 mod mask_names;
 pub mod stroke;
@@ -507,9 +508,10 @@ impl Kind {
         }
     }
 
-    /// Where the mark sits in its 14px slot: (left, top, width, height).
-    fn placement(self) -> (f32, f32, f32, f32) {
-        match self {
+    /// Where the mark's mask is laid in its 14px slot: (left, top, width,
+    /// height). What it shows is then in the slot's middle ([`ink`]).
+    fn placement(self, hollow: bool) -> (f32, f32, f32, f32) {
+        let (l, t, w, h) = match self {
             Kind::Chapter(_) => (2.0, 2.0, 10.0, 10.0),
             Kind::Element => (2.5, 2.5, 9.0, 9.0),
             Kind::Storyline => (-1.0, 4.0, 16.0, 6.0),
@@ -518,7 +520,9 @@ impl Kind {
             Kind::Drift { .. } => (0.0, 1.5, 14.0, 11.0),
             Kind::Material => (4.0, 0.0, 6.0, 14.0),
             Kind::All | Kind::Glyph(_) => (0.0, 0.0, 14.0, 14.0),
-        }
+        };
+        let (x, y) = self.ink(hollow).off;
+        (l - x, t - y, w, h)
     }
 }
 
@@ -723,7 +727,7 @@ pub fn paint_kind_mark(
         return;
     }
     let mask = look.kind.mask(look.hollow);
-    let (l, t, w, h) = look.kind.placement();
+    let (l, t, w, h) = look.kind.placement(look.hollow);
     let k = scale;
     let (bw, bh) = (w * k * look.stretch.0, h * k * look.stretch.1);
     let cx_ = l * k + w * k / 2.0;

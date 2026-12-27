@@ -8,6 +8,10 @@
 //! phone app `app/drifting-ios`) and the updater.
 //! See docs/rust-rewrite/foundations/f6-shell.md.
 
+// A package on Windows opens its window and no console beside it (as 0.1's
+// does). An Agent that runs it with pipes is answered through them as ever.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod about;
 mod check;
 #[cfg(test)]

@@ -879,6 +879,9 @@ pub(super) struct Rest {
     pub width: f32,
     /// Room before it, more than a mark has by itself.
     pub before: f32,
+    /// How far the pill's mark is drawn out over its padding: the room its
+    /// slot leaves clear beside what it shows.
+    pub clear: f32,
     /// It is the pill's own mark and nothing else.
     pub plain: bool,
     /// Two marks, which are not where the pill has them.
@@ -963,31 +966,31 @@ impl Pill {
     /// The mark and the name, as a pill shows them.
     /// `phone`: as the open papers' pills at a phone's foot are, a long name
     /// cut at the same width.
-    fn face(&self, id: &ElementId, p: &Palette, phone: bool) -> impl IntoElement + use<> {
+    fn face(&self, id: &ElementId, theme: &Theme, window: &Window) -> impl IntoElement + use<> {
+        let (p, phone) = (theme.palette, theme.touch());
         let mark = self.mark.map(|(kind, color)| {
             let mark = KindMark::new(crate::style::child_id(id, "mark"), kind).hollow(self.preview);
             let mark = match color {
                 Some(c) => mark.color(c),
                 None => mark,
             };
-            div()
-                .flex_none()
-                .when(phone, |el| {
-                    el.w(px(pill::MARK)).flex().items_center().justify_center()
-                })
-                .child(mark)
+            // What it shows stands in from the edge as the name does.
+            let clear = (sand::MARK_SLOT - kind.ink_width(self.preview)) / 2.0;
+            div().flex_none().mx(px(-clear)).child(mark)
         });
-        const NAME: f32 = pill::MAX - pill::BEFORE - pill::MARK - pill::GAP - pill::AFTER;
+        const NAME: f32 = pill::MAX - 2.0 * pill::SIDE - sand::MARK_SLOT - pill::GAP;
+        let cut = phone.then(|| pill::name_width(&self.label, theme.scale.body, NAME, window));
         div()
             .flex()
             .flex_row()
             .items_center()
-            .gap(px(if phone { pill::GAP } else { 6.0 }))
+            .gap(px(if phone { pill::GAP } else { MARK_GAP }))
             .children(mark)
             .child(
                 div()
                     .whitespace_nowrap()
-                    .when(phone, |el| el.max_w(px(NAME)).truncate())
+                    // A little over: a name is not cut by a fraction.
+                    .when_some(cut, |el, w| el.w(px(w + 1.0)).mr(px(-1.0)).truncate())
                     .when(self.preview, |el| el.text_color(p.ink(3).solid()))
                     .child(self.label.clone()),
             )
@@ -1270,7 +1273,7 @@ impl gpui::Render for DraggedPill {
         let id: ElementId = "dr-ui-dragged-pill".into();
         let face = match &self.pill.content {
             Some(build) => build(1.0, window, cx),
-            None => self.pill.face(&id, p, theme.touch()).into_any_element(),
+            None => self.pill.face(&id, &theme, window).into_any_element(),
         };
         glass::surface(
             Ground::flat(p.page),
@@ -1526,7 +1529,7 @@ impl RenderOnce for PillGroup {
             let open = open[i];
             let face = (open > 0.0).then(|| match &pill.content {
                 Some(build) => build(whole, window, cx),
-                None => pill.face(&pid, p, phone).into_any_element(),
+                None => pill.face(&pid, &theme, window).into_any_element(),
             });
             // Growing: the words at their own width, measured, fading in
             // behind the glass as it widens; the mark it grew from spreading
@@ -1584,7 +1587,8 @@ impl RenderOnce for PillGroup {
                             let own = own.unwrap_or(rest.width);
                             // Its mark from where it rests to where it leads.
                             let from = (rest.width - sand::MARK_SLOT) / 2.0;
-                            let at = from + (before - from) * open;
+                            let leads = before - rest.clear;
+                            let at = from + (leads - from) * open;
                             let over = match pill.mark {
                                 Some((kind, color)) if rest.plain => div()
                                     .absolute()
@@ -1696,8 +1700,10 @@ impl RenderOnce for PillGroup {
     }
 }
 
-/// A pill's padding either side of its words.
+/// A pill's padding either side of what is in it, and from what its mark
+/// shows to its words.
 const PILL_PAD: f32 = 10.0;
+const MARK_GAP: f32 = 8.0;
 
 /// The chosen pill while the row rests: its height, and its padding.
 pub(super) const REST_HEIGHT: f32 = 22.0;
@@ -1706,7 +1712,7 @@ const REST_PAD: f32 = 8.0;
 /// A pill's room before and after what is in it, and how large its words are.
 fn pill_measures(theme: &Theme) -> (f32, f32, f32) {
     if theme.touch() {
-        (pill::BEFORE, pill::AFTER, theme.scale.body)
+        (pill::SIDE, pill::SIDE, theme.scale.body)
     } else {
         (PILL_PAD, PILL_PAD, theme.scale.secondary)
     }

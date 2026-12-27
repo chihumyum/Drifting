@@ -1781,8 +1781,10 @@
     "keys": {
       "actions": {
         "closeActiveTab": {
-          "desc": "Cierra la pestaña activa del dock inferior",
           "label": "Cerrar pestaña actual"
+        },
+        "closePage": {
+          "desc": "Cierra la pestaña activa"
         },
         "findInEditor": {
           "desc": "Busca texto en el editor abierto",
@@ -2025,8 +2027,7 @@
     "edge": {
       "hideKind": "Ocultar «{{label}}»",
       "showKind": "Mostrar «{{label}}»"
-    },
-    "spread": "Distribuir"
+    }
   },
   "storylineEditor": {
     "filters": {

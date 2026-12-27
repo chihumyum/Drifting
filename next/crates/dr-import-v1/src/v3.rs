@@ -25,10 +25,11 @@ use crate::{ImportError, Result};
 pub use dr_samples::v3::{MappingChoices, Pending, category_template};
 
 pub(crate) fn mapping_key(options: &Options) -> Result<String> {
-    // A cached catalog predating relation associations or rich comment bodies
-    // cannot share history frontiers with the current mapping.
+    // A cached catalog predating relation associations, rich comment bodies
+    // or a timeline whose cards stand apart cannot share history frontiers
+    // with the current mapping.
     let mut mapping = Sha256::new();
-    mapping.update(b"relation-association-v1\0rich-comment-bodies-v1\0");
+    mapping.update(b"relation-association-v1\0rich-comment-bodies-v1\0timeline-cards-apart-v1\0");
     mapping.update(serde_json::to_vec(&options.v3)?);
     Ok(format!(
         "{}-g{}:{:x}",

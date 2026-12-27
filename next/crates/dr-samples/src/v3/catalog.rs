@@ -492,8 +492,8 @@ fn roots(txn: &mut BookTxnV3<'_>) -> Result<Roots> {
     })
 }
 
-/// One 0.1 act as a span pin of the narrative view (2026-12-04 作者定：
-/// 幕变成标尺钉): no 幕 entry and no act track.
+/// One 0.1 act as a pin of the narrative view (2026-12-04 作者定：幕变成标尺
+/// 钉): no 幕 entry and no act track.
 struct PlannedAct {
     /// The pin's id: the act's own id.
     id: ActId,
@@ -501,18 +501,18 @@ struct PlannedAct {
     color: Option<String>,
     /// The idea bound to the pin, when the act had one.
     idea: Option<NodeId>,
-    /// `[min_at, max_end]` computed from live placed chapters in this act.
-    interval: Option<(f64, f64)>,
+    /// Where the first of its live placed chapters starts.
+    starts_at: Option<f64>,
 }
 
-/// The acts of `source` as span pins, in source order.
+/// The acts of `source` as pins, in source order.
 fn plan_acts(source: &BookView<'_>) -> Vec<PlannedAct> {
     let acts = source.acts();
     if acts.is_empty() {
         return Vec::new();
     }
     let live_drifts: BTreeSet<NodeId> = source.drifts().into_iter().map(|n| n.id).collect();
-    let mut intervals: Vec<Option<(f64, f64)>> = vec![None; acts.len()];
+    let mut starts: Vec<Option<f64>> = vec![None; acts.len()];
     for ch in source.chapters() {
         let Some(idx) = acts.iter().rposition(|a| {
             a.start_order.is_none()
@@ -523,21 +523,17 @@ fn plan_acts(source: &BookView<'_>) -> Vec<PlannedAct> {
             continue;
         };
         if let Some(at) = ch.narrative_order {
-            let end = at + DEFAULT_PLACEMENT_SPAN;
-            intervals[idx] = Some(match intervals[idx] {
-                Some((min_at, max_end)) => (min_at.min(at), max_end.max(end)),
-                None => (at, end),
-            });
+            starts[idx] = Some(starts[idx].map_or(at, |first| first.min(at)));
         }
     }
     acts.into_iter()
-        .zip(intervals)
-        .map(|(act, interval)| PlannedAct {
+        .zip(starts)
+        .map(|(act, starts_at)| PlannedAct {
             id: act.id,
             name: act.name,
             color: act.color,
             idea: act.drift.filter(|d| live_drifts.contains(d)),
-            interval,
+            starts_at,
         })
         .collect()
 }
@@ -668,7 +664,7 @@ pub fn sync_catalog_with_relation_times(
         }
         txn.template(&template.id)?.set_full(&template)?;
     }
-    let planned_acts = plan_acts(source);
+    let mut planned_acts = plan_acts(source);
 
     let categories = source.categories();
     let nodes = source.nodes();
@@ -1090,6 +1086,46 @@ pub fn sync_catalog_with_relation_times(
         if needs_unaffiliated && let Some(u) = &unaffiliated {
             live_lanes.insert(u.clone());
         }
+        // 0.1 let the chapters of a storyline stand on each other; here a
+        // lane's cards never do (`VIEW-LANE-CARDS-APART`). Where they are
+        // too close the scale opens: what comes later moves on by as much,
+        // the other lanes and the pins too, so every order the author sees
+        // along it stays (2026-12-28).
+        let mut cards: Vec<TimelineCard<EntryId>> = nodes
+            .iter()
+            .filter_map(|n| {
+                let id = eid(n.id.as_str());
+                let at = *places.get(&id)?;
+                let mut lanes: Vec<EntryId> =
+                    n.storylines.iter().map(|h| eid(h.as_str())).collect();
+                if lanes.is_empty() {
+                    lanes.extend(unaffiliated.clone());
+                }
+                lanes.retain(|lane| live_lanes.contains(lane));
+                Some(TimelineCard {
+                    id,
+                    at,
+                    span: None,
+                    lanes,
+                })
+            })
+            .collect();
+        let mut points: Vec<f64> = pins
+            .values()
+            .map(|pin| pin.at)
+            .chain(planned_acts.iter().filter_map(|act| act.starts_at))
+            .collect();
+        open_timeline_scale(&mut cards, &mut points);
+        for card in cards {
+            places.insert(card.id, card.at);
+        }
+        let mut points = points.into_iter();
+        for pin in pins.values_mut() {
+            pin.at = points.next().expect("a point for every pin");
+        }
+        for act in &mut planned_acts {
+            act.starts_at = act.starts_at.and_then(|_| points.next());
+        }
         let kept: Vec<_> = places
             .iter()
             .map(|(entry, at)| TimelinePlacement {
@@ -1118,8 +1154,8 @@ pub fn sync_catalog_with_relation_times(
         // first placed chapter (2026-12-09: ruler pins are unified to single
         // points); an act with no placed chapter goes at the end of the scale.
         for act in &planned_acts {
-            let at = match act.interval {
-                Some((min_at, _)) => min_at,
+            let at = match act.starts_at {
+                Some(at) => at,
                 None => {
                     let at = next_at;
                     next_at += dr_model::v3::PLACEMENT_STEP;
@@ -1841,6 +1877,11 @@ pub fn validate(view: &BookViewV3<'_>) -> std::result::Result<(), String> {
                 &entries,
                 &templates,
             ))?;
+        }
+        if settled_timeline_placements(&timeline, &memberships, &entries, &templates)
+            != effective_timeline_placements(&timeline, &memberships, &entries, &templates)
+        {
+            return Err(format!("cards of a lane of {} overlap", timeline.id));
         }
         for pin in &timeline.pins {
             if let Some(entry) = &pin.entry {

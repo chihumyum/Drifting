@@ -285,13 +285,40 @@ fn a_tap_after_a_flick_to_the_end_is_a_tap(cx: &mut TestAppContext) {
             pump(cx);
         }
     };
+    // Back to the head, the finger resting before it lifts.
+    let back = |cx: &mut VisualTestContext| {
+        for _ in 0..4 {
+            touch(cx, TouchPhase::Started, point(px(196.0), px(200.0)));
+            touch(cx, TouchPhase::Moved, point(px(196.0), px(260.0)));
+            touch(cx, TouchPhase::Moved, point(px(196.0), px(700.0)));
+            std::thread::sleep(Duration::from_millis(150));
+            touch(cx, TouchPhase::Ended, point(px(196.0), px(700.0)));
+        }
+        pump(cx);
+    };
     let start = bounds(cx, &cover(&last)).top();
-    push(cx);
-    frames(cx);
-    let coasted = start - bounds(cx, &cover(&last)).top();
+    // GPUI tells the finger's speed by the clock: on a machine that stopped
+    // between two of its moves it had none (240 px and no more, on GitHub's
+    // Mac, 2026-12-27). Pushed again then.
+    let mut coasted = px(0.0);
+    for _ in 0..6 {
+        push(cx);
+        frames(cx);
+        coasted = start - bounds(cx, &cover(&last)).top();
+        if coasted > px(300.0) {
+            break;
+        }
+        back(cx);
+        assert_eq!(bounds(cx, &cover(&last)).top(), start, "at the head again");
+    }
     assert!(coasted > px(300.0), "it goes on by itself: {coasted:?}");
     // The end is reached with most of the speed left.
-    push(cx);
+    for _ in 0..12 {
+        push(cx);
+        if bounds(cx, &cover(&last)).bottom() < px(H) {
+            break;
+        }
+    }
     push(cx);
     push(cx);
     frames(cx);

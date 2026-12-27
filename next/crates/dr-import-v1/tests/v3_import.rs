@@ -3718,6 +3718,162 @@ fn chapters_without_a_narrative_position_are_placed_a_card_apart_after_the_last_
     }
 }
 
+/// The sample book, its first chapters put on two storylines at `at` and
+/// every pin of its own replaced by `pins`, as format 5 has it.
+fn timeline_of(chapters: &[(f64, &[usize])], pins: &[(&str, f64)]) -> (BookDocV3, Vec<EntryId>) {
+    let mut seeded = dr_samples::a_q().unwrap();
+    let view = seeded.book.view();
+    let nodes: Vec<_> = view.nodes();
+    let ids: Vec<_> = view.chapters().into_iter().map(|c| c.id).collect();
+    let mut lines: Vec<_> = view.storylines().into_iter().map(|s| s.id).collect();
+    let old_pins: Vec<_> = view.time_pins().into_iter().map(|p| p.id).collect();
+    if lines.len() < 2 {
+        lines.push(
+            dr_model::import_v1::StorylineId::parse("01900000-0000-7000-8000-00000000a0b1")
+                .unwrap(),
+        );
+    }
+    seeded
+        .book
+        .edit(dr_model::Origin::Import, |t| {
+            t.storyline(&lines[1])?.name("支线")?;
+            for node in &nodes {
+                t.node(&node.id)?.narrative_order(None)?;
+                for line in &node.storylines {
+                    t.node(&node.id)?.remove_storyline(line)?;
+                }
+            }
+            for (id, (at, on)) in ids.iter().zip(chapters) {
+                t.node(id)?.narrative_order(Some(*at))?;
+                for line in *on {
+                    t.node(id)?.add_storyline(&lines[*line])?;
+                }
+            }
+            for id in &old_pins {
+                t.purge(dr_doc::import_v1::Collection::TimePins, id.as_str())?;
+            }
+            for (label, at) in pins {
+                t.time_pin(&TimePinId::parse(&format!("pin-{label}")).unwrap())?
+                    .label(label)?
+                    .narrative_order(*at)?;
+            }
+            Ok(())
+        })
+        .0
+        .unwrap();
+    let mut doc = BookDocV3::create(seeded.book.book_id().clone(), random_device_peer()).unwrap();
+    doc.edit(dr_model::Origin::Import, |t| {
+        adapter::sync_catalog(
+            t,
+            &seeded.book.view(),
+            &MappingChoices::default(),
+            &adapter::ProjectedLines::default(),
+        )
+    })
+    .0
+    .unwrap();
+    adapter::validate(&doc.view()).unwrap();
+    let placed = ids
+        .iter()
+        .take(chapters.len())
+        .map(|id| eid(id.as_str()))
+        .collect();
+    (doc, placed)
+}
+
+fn cards_at(doc: &BookDocV3, entries: &[EntryId]) -> Vec<f64> {
+    let timeline = &doc.view().timeline_views_raw()[0];
+    entries
+        .iter()
+        .map(|id| {
+            let card = timeline.placements.iter().find(|p| &p.entry == id);
+            card.unwrap_or_else(|| panic!("{id} is on the scale")).at
+        })
+        .collect()
+}
+
+fn pin_at(doc: &BookDocV3, label: &str) -> f64 {
+    let timeline = &doc.view().timeline_views_raw()[0];
+    let pin = timeline.pins.iter().find(|p| p.label == label);
+    pin.unwrap_or_else(|| panic!("pin {label}")).at
+}
+
+/// 0.1 let chapters of one storyline stand on each other; here a lane's
+/// cards never do (`VIEW-LANE-CARDS-APART`). The scale opens where they are
+/// too close, and everything after moves on by as much: the other lanes and
+/// the pins keep their order to them (2026-12-28).
+#[test]
+fn a_crowded_storyline_opens_the_scale_for_everything_after_it() {
+    const A: &[usize] = &[0];
+    const B: &[usize] = &[1];
+    let (doc, placed) = timeline_of(
+        &[
+            (0.0, A),
+            // Three within a card's length of the first, the last two at
+            // the same place.
+            (1.0, A),
+            (1.5, A),
+            (1.5, A),
+            // On the other storyline, before and after the crowd.
+            (0.5, B),
+            (6.0, B),
+            // On both.
+            (7.0, &[0, 1]),
+        ],
+        &[("在挤的中间", 1.25), ("一年后", 5.0), ("最早", -3.0)],
+    );
+    let at = cards_at(&doc, &placed);
+    assert_eq!(at[..2], [0.0, 4.0]);
+    let tied = [at[2].min(at[3]), at[2].max(at[3])];
+    assert_eq!(tied, [8.0, 12.0], "two at one place, one after the other");
+    // The second card opened the scale by 3, the third by 6.5, the fourth by
+    // 10.5: what comes after has moved by that too.
+    assert_eq!(at[4], 0.5, "what comes before the crowd stays");
+    assert_eq!(at[5], 6.0 + 10.5);
+    // `7` on both lanes: 1 after the card at 6 on the other storyline.
+    assert_eq!(at[6], at[5] + 4.0);
+    assert_eq!(pin_at(&doc, "最早"), -3.0);
+    assert_eq!(pin_at(&doc, "在挤的中间"), 1.25 + 3.0);
+    assert_eq!(pin_at(&doc, "一年后"), 5.0 + 10.5);
+    // Everything along the scale is in the order it had.
+    let was = [0.0, 1.0, 1.5, 1.5, 0.5, 6.0, 7.0];
+    let old_pins = [("在挤的中间", 1.25), ("一年后", 5.0), ("最早", -3.0)];
+    for (i, a) in was.iter().enumerate() {
+        for (j, b) in was.iter().enumerate() {
+            assert!(a >= b || at[i] < at[j], "{a} before {b}");
+        }
+        for (label, pin) in old_pins {
+            assert_eq!(*a < pin, at[i] < pin_at(&doc, label), "{a} and {label}");
+        }
+    }
+    // An act starts where its first placed chapter does.
+    let acts: Vec<f64> = doc.view().timeline_views_raw()[0]
+        .pins
+        .iter()
+        .filter(|p| p.label.starts_with('上') || p.label.starts_with('下'))
+        .map(|p| p.at)
+        .collect();
+    assert!(acts.contains(&0.0), "{acts:?}");
+}
+
+/// A timeline without crowding comes over number for number, also where two
+/// cards touch or stand at one place on different storylines.
+#[test]
+fn a_timeline_without_crowding_comes_over_as_it_was() {
+    let was: [(f64, &[usize]); 6] = [
+        (-2.5, &[0]),
+        (1.5, &[0]),
+        (1.5, &[1]),
+        (5.5, &[0, 1]),
+        (100.25, &[1]),
+        (100.25, &[0]),
+    ];
+    let (doc, placed) = timeline_of(&was, &[("一年后", 50.125), ("同处", 1.5)]);
+    assert_eq!(cards_at(&doc, &placed), was.map(|(at, _)| at));
+    assert_eq!(pin_at(&doc, "一年后"), 50.125);
+    assert_eq!(pin_at(&doc, "同处"), 1.5);
+}
+
 #[test]
 fn unified_entry_v4_side_documents_summary_copy_and_format3_resume_guard() {
     // 1. Even when a 0.1 book has zero writing_day rows and zero snapshot

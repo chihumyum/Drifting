@@ -49,8 +49,12 @@ pub const SPLIT_SEAM: &str = "split-seam";
 pub const SPLIT_SEAM_CONTROLS: &str = "split-seam-controls";
 /// The pill's inset round its buttons, and between them.
 const SEAM_GRIP_INSET: f32 = 2.0;
-/// The pill's height: two round buttons, an inset round and between them.
+/// The pill: two round buttons, an inset round and between them.
+const SEAM_GRIP_WIDTH: f32 = g::ROUND + 2.0 * SEAM_GRIP_INSET;
 const SEAM_GRIP_HEIGHT: f32 = 2.0 * g::ROUND + 3.0 * SEAM_GRIP_INSET;
+/// What a hand is on: the seam, or its buttons.
+const SEAM: &str = "split-divider";
+const SEAM_GRIP: &str = "split-seam-grip";
 
 pub fn on_split_resize(
     ws: &mut Workspace,
@@ -340,50 +344,63 @@ pub fn mid(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>)
             // The seam's line, broken under the clear buttons while they
             // show, or it would run through the two of them.
             let line = |el: gpui::Div| el.w(px(surface::HAIRLINE)).bg(p.local_hairline());
-            let seam = div()
-                .id("split-divider")
-                .debug_selector(|| SPLIT_SEAM.into())
-                .group("split-divider")
+            // The buttons show under a hand on the seam, and stay under one
+            // on them: they are four times as wide as it.
+            let buttons = div()
+                .group(SEAM_GRIP)
+                // What is under them is not pressed with them.
+                .block_mouse_except_scroll()
                 .relative()
                 .flex_none()
-                .w(px(7.0))
-                .mx(px(-3.0))
-                .h_full()
-                .cursor_col_resize()
+                .w(px(SEAM_GRIP_WIDTH))
+                .h(px(SEAM_GRIP_HEIGHT))
                 .flex()
-                .items_center()
                 .justify_center()
-                .on_drag(SplitResizeDrag(index), |_, _, _, cx| cx.new(|_| NoPreview))
                 .child(
                     div()
                         .h_full()
-                        .flex()
-                        .flex_col()
-                        .items_center()
-                        .child(line(div().flex_1()))
-                        .child(
-                            line(div().flex_none().h(px(SEAM_GRIP_HEIGHT)))
-                                .group_hover("split-divider", |st| {
-                                    st.bg(gpui::transparent_black())
-                                }),
-                        )
-                        .child(line(div().flex_1())),
+                        .group_hover(SEAM_GRIP, |st| st.invisible())
+                        .child(line(div().h_full()).group_hover(SEAM, |st| st.invisible())),
                 )
                 .child(
                     div()
+                        .id("split-seam-grip")
                         .absolute()
+                        .inset_0()
                         .invisible()
-                        .group_hover("split-divider", |st| st.visible())
+                        .group_hover(SEAM, |st| st.visible())
+                        .hover(|st| st.visible())
                         .child(grip),
                 );
+            // Over both halves: laid between them, the right one covered
+            // half of the buttons (the author, 2026-12-28).
+            let seam = div()
+                .id("split-divider")
+                .debug_selector(|| SPLIT_SEAM.into())
+                .group(SEAM)
+                .absolute()
+                .top_0()
+                .left(relative(ratio))
+                .w(px(7.0))
+                .ml(px(-3.0))
+                .h_full()
+                .cursor_col_resize()
+                .flex()
+                .flex_col()
+                .items_center()
+                .on_drag(SplitResizeDrag(index), |_, _, _, cx| cx.new(|_| NoPreview))
+                .child(line(div().flex_1()))
+                .child(buttons)
+                .child(line(div().flex_1()));
             div()
+                .relative()
                 .size_full()
                 .flex()
                 .flex_row()
                 .overflow_hidden()
                 .child(left)
-                .child(seam)
                 .child(right)
+                .child(seam)
                 .into_any_element()
         }
         tab => {
@@ -547,9 +564,14 @@ fn drop_zones(window: &mut Window, cx: &mut Context<Workspace>) -> impl IntoElem
             .w(relative(0.5))
             .when(side == PageSide::Left, |el| el.left_0())
             .when(side == PageSide::Right, |el| el.right_0())
+            // Project Home is no half of a page.
+            .can_drop(|drag, _, _| {
+                let pill = drag.downcast_ref::<DockDrag>();
+                pill.is_some_and(|pill| pill.tab.is_some())
+            })
             .drag_over::<DockDrag>(move |style, _, _, _| style.bg(wash))
             .on_drop(cx.listener(move |ws, drag: &DockDrag, _, cx| {
-                if ws.nav.split_with(drag.from, side) {
+                if drag.tab.is_some_and(|tab| ws.nav.split_with(tab, side)) {
                     ws.changed(cx);
                 }
             }))

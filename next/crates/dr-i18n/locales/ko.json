@@ -1760,8 +1760,10 @@
     "keys": {
       "actions": {
         "closeActiveTab": {
-          "desc": "하단 Dock의 현재 탭을 닫습니다",
           "label": "현재 탭 닫기"
+        },
+        "closePage": {
+          "desc": "현재 탭을 닫습니다"
         },
         "findInEditor": {
           "desc": "현재 열린 편집기에서 텍스트를 찾습니다",
@@ -2004,8 +2006,7 @@
     "edge": {
       "hideKind": "“{{label}}” 숨기기",
       "showKind": "“{{label}}” 표시"
-    },
-    "spread": "분산"
+    }
   },
   "storylineEditor": {
     "filters": {

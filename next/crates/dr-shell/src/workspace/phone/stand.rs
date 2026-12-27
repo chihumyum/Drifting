@@ -179,20 +179,6 @@ pub fn pills_along(widths: &[f32], front: usize, room: f32) -> f32 {
     (middle - room / 2.0).clamp(0.0, (all - room).max(0.0))
 }
 
-/// How many of the open tabs stand before Project Home's paper, once the
-/// tabs that were `were` are `now`: it stays between its neighbours as tabs
-/// before it close, and one opened comes after everything.
-pub fn home_among(home: usize, were: &[String], now: &[String]) -> usize {
-    let gone = if now.len() < were.len() {
-        let before = were.iter().take(home);
-        before.filter(|key| !now.contains(key)).count()
-    } else {
-        // Another tab in the place of one is a preview's.
-        0
-    };
-    (home - gone.min(home)).min(now.len())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -287,18 +273,5 @@ mod tests {
         // All open, each as wide as its name.
         assert_eq!(pills_along(&[90.0, 148.0, 60.0, 120.0], 1, 260.0), 34.0);
         assert_eq!(pills_along(&[], 0, 260.0), 0.0);
-    }
-
-    #[test]
-    fn project_home_keeps_its_place_among_the_papers() {
-        let keys = |keys: &str| -> Vec<String> { keys.chars().map(String::from).collect() };
-        let among = |home, were: &str, now: &str| home_among(home, &keys(were), &keys(now));
-        assert_eq!(among(0, "", "a"), 0, "one opened comes after it");
-        assert_eq!(among(1, "ab", "abc"), 1);
-        assert_eq!(among(2, "abc", "bc"), 1, "one before it closed");
-        assert_eq!(among(1, "abc", "ab"), 1, "one after it closed");
-        assert_eq!(among(2, "abc", "axc"), 2, "a preview in another's place");
-        assert_eq!(among(2, "abc", ""), 0, "all of them closed");
-        assert_eq!(among(5, "ab", "ab"), 2, "never past the last");
     }
 }

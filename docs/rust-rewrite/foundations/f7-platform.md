@@ -210,7 +210,7 @@ dr_view_feedback::init(Service::for_build(platform, Some(&dirs.data), version), 
 - 参数规则照旧版 `run_stdio_cli`：第一个参数是 `--mcp` 才算；恰好是 `--mcp --connection <文件>` 时进桥接，其他写法报 `Usage: Drifting --mcp --connection <connection-file>`；所有错误都写成 `Drifting MCP: <原因>` 打到 stderr、以 1 退出。`dr_platform::cli` 实现了这套解析（有测试），`app/drifting` 的 `main` 在第一行分流，桥接本身 `run_mcp_bridge` 现在只返回「这个版本还没有 MCP 桥接」，由 M32 实现：读连接文件（`version: 1`）、连运行中的 Drifting、转发帧，和旧版 `local::cli` 一致。
 - 本机冒烟：开发构建 `drifting --mcp --connection <不存在的文件>` 和 `drifting --mcp` 都立刻在 stderr 报错、以 1 退出，没开窗口、没留进程。
 - 连接文件放在**正在用的书库**的根下的 `mcp/`：旧版注册表以前的那个书库（`legacy`）的根就是应用数据目录，其他书库（`local`、`account-<hex>`）的根是 `libraries/<id>`，连接文件在 `libraries/<id>/mcp/`。正式版身份把前一个当自己的文件夹，后一种由 M32 照原样一并接上（2026-11-21，见 [m32 的「0.1 各书库的外部 Agent 连接」](../modules/m32-mcp.md#01-各书库的外部-agent-连接2026-11-21)）；桥接要连的是一个开着的 Drifting，所以 Windows 上关窗后程序是否还在（见「Windows 托盘」）直接影响外部 Agent。
-- Windows 正式包如果用 GUI 子系统（不弹控制台），被 Agent 以管道启动时标准输入输出照样能用，旧版就是这样；F6 加 `windows_subsystem` 时保持这一点。
+- Windows 的包用窗口子系统，打开时不带出黑色的命令行窗口（`app/drifting/src/main.rs`，和旧版一样；调试版仍带控制台）；被 Agent 以管道启动时标准输入输出照样能用。`script/check-windows-standalone.ps1` 看装好的程序是不是这样。
 
 ## 退出时能做多少
 

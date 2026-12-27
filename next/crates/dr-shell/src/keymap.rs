@@ -99,7 +99,7 @@ pub static REGISTRY: &[Shortcut] = &[
         "workspace::CloseActiveTab",
         &["secondary-w"],
         a::close_active_tab::LABEL,
-        a::close_active_tab::DESC,
+        a::close_page::DESC,
     ),
     listed(
         "findInEditor",

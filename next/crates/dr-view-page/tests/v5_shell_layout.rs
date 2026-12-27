@@ -359,9 +359,10 @@ fn a_side_fill_lies_over_the_paper_and_moves_neither_it_nor_the_pill_row(cx: &mu
             paper,
             "{place:?} filled: the paper neither moves nor rewraps"
         );
+        // The pills stand in the middle of it; its room may reach further.
         assert_eq!(
-            bounds(cx, DOCK_ROW),
-            row,
+            bounds(cx, DOCK_ROW).center(),
+            row.center(),
             "{place:?} filled: the pills stay"
         );
         let over = bounds(cx, column);

@@ -1,4 +1,5 @@
 pub use super::novel_book::ProjectCreate;
+use super::timeline::{Scales, add_view_keys, scale_end};
 use super::*;
 
 pub(crate) fn register(r: &mut Registry) {
@@ -368,7 +369,7 @@ op! {
         let mut auto_views: Vec<(TimelineViewId, f64)> = Vec::new();
         for lane in host.iter() {
             for tv in membership::live_views_with_lane(&v, lane) {
-                let end = m::timeline_scale_end(&m::effective_timeline_placements(
+                let end = m::timeline_scale_end(&m::settled_timeline_placements(
                     &tv,
                     &before.memberships,
                     &before.entries,
@@ -386,7 +387,8 @@ op! {
             .filter(|_| accept_on)
             .map(|h| rec(CollectionV3::Entries, h).at(["overrides", "accept"]))
             .collect();
-        let (placed_back, at) = cx.write_book_v3(&slot, Replaces::records(replaced), move |t| {
+        let (also_placed, at) = cx.write_book_v3(&slot, Replaces::records(replaced), move |t| {
+            let scales = h.is_some().then(|| Scales::read(&t.view()));
             let w = t.entries().create(
                 &saved.id,
                 saved.parent.as_ref(),
@@ -417,12 +419,16 @@ op! {
             for (vid, end) in &placed_views {
                 t.timeline_view(vid)?.put_placement(&saved.id, *end, None)?;
             }
+            let mut written = match scales {
+                Some(scales) => scales.settle(t, None)?,
+                None => Vec::new(),
+            };
             // What was hung on the lane while its switch was off comes back
             // onto it (`VIEW-LANE-MEMBERS-PLACED`).
-            match h.as_ref().filter(|_| accept_on) {
-                Some(h) => membership::place_unplaced_lane_entries(t, h),
-                None => Ok(Vec::new()),
+            if let Some(h) = h.as_ref().filter(|_| accept_on) {
+                written.extend(membership::place_unplaced_lane_members(t, h)?);
             }
+            Ok(written)
         })?;
         let mut keys = vec![key("entries", &id)];
         if let Some(h) = &host {
@@ -431,15 +437,8 @@ op! {
                 keys.push(key("entries", h));
             }
         }
-        let mut views: Vec<TimelineViewId> = auto_views.iter().map(|(vid, _)| vid.clone()).collect();
-        for vid in placed_back {
-            if !views.contains(&vid) {
-                views.push(vid);
-            }
-        }
-        for vid in &views {
-            keys.push(key("timeline_views", vid));
-        }
+        keys.extend(auto_views.iter().map(|(vid, _)| key("timeline_views", vid)));
+        add_view_keys(&mut keys, &also_placed);
         undo(cx, &slot, &at, keys);
         cx.effect(EffectAction::Created, "entry", id.as_str(), Some(&e.title));
         convert(slot.reader_v3.view().entry(&id).expect("created entry"))
@@ -555,6 +554,7 @@ op! {
         .filter(|(_, named)| *named)
         .map(|(field, _)| rec(CollectionV3::Entries, &e.id).at([field]));
         let (placed, at) = cx.write_book_v3(&slot, Replaces::records(replaced), move |t| {
+            let scales = lane_may_change.then(|| Scales::read(&t.view()));
             let w = t.entries().entry(&e.id)?;
             if set.0 {
                 w.title(&e.title)?;
@@ -568,13 +568,15 @@ op! {
             if set.3 {
                 w.mark(e.mark.as_deref())?;
             }
-            if lane_may_change {
-                return membership::place_unplaced_lane_entries(t, &e.id);
-            }
-            Ok(Vec::new())
+            let Some(scales) = scales else {
+                return Ok(Vec::new());
+            };
+            let mut written = scales.settle(t, None)?;
+            written.extend(membership::place_unplaced_lane_members(t, &e.id)?);
+            Ok(written)
         })?;
         let mut keys = vec![key("entries", &id)];
-        keys.extend(placed.iter().map(|vid| key("timeline_views", vid)));
+        add_view_keys(&mut keys, &placed);
         undo(cx, &slot, &at, keys);
         cx.effect(EffectAction::Updated, "entry", id.as_str(), Some(&name));
         Ok(Done { id: input.id })
@@ -644,6 +646,7 @@ op! {
             return Err(WsError::invalid("index exceeds sibling count"));
         }
         let (placed, at) = cx.write_book_v3(&slot, moved, move |t| {
+            let scales = Scales::read(&t.view());
             t.entries().move_to_at(&e.id, parent.as_ref(), index)?;
             for (member, pos) in &writeback {
                 t.restore_membership_pos(
@@ -654,10 +657,13 @@ op! {
             }
             // A lane now in a view it was not in: what is hung on it and has
             // no place there yet goes to the scale's end
-            // (`VIEW-LANE-MEMBERS-PLACED`).
-            membership::place_unplaced_lane_entries(t, &e.id)
+            // (`VIEW-LANE-MEMBERS-PLACED`), and what has one stands apart
+            // from the rest of the lane.
+            let mut written = scales.settle(t, None)?;
+            written.extend(membership::place_unplaced_lane_members(t, &e.id)?);
+            Ok(written)
         })?;
-        keys.extend(placed.iter().map(|vid| key("timeline_views", vid)));
+        add_view_keys(&mut keys, &placed);
         undo(cx, &slot, &at, keys);
         cx.effect(EffectAction::Moved, "entry", id.as_str(), None);
         Ok(Done { id: input.id })
@@ -685,7 +691,7 @@ fn trash(cx: &Cx<'_>, input: EntityIn, trashed: bool) -> Result<Done> {
         entries.get_mut(id).unwrap().deleted_at = stamp;
     }
     let mut relocated: Vec<(EntryId, Option<EntryId>)> = Vec::new();
-    let mut auto_placements: Vec<(TimelineViewId, EntryId, f64)> = Vec::new();
+    let mut unplaced: Vec<(TimelineViewId, EntryId)> = Vec::new();
     if !trashed {
         // If a restored entry's stored parent can no longer hold entries
         // (missing, trashed, or `level == false`), relocate it to the nearest
@@ -720,7 +726,6 @@ fn trash(cx: &Cx<'_>, input: EntityIn, trashed: bool) -> Result<Done> {
             .into_iter()
             .filter(|tv| !tv.is_trashed())
         {
-            let mut next = None;
             for rid in &restored {
                 let placed = v.timeline_placement_snapshot(&tv.id, rid)?.is_some();
                 let in_lanes = m::is_entry_in_view_lanes(
@@ -731,42 +736,37 @@ fn trash(cx: &Cx<'_>, input: EntityIn, trashed: bool) -> Result<Done> {
                     &after.templates,
                 );
                 if in_lanes && !placed {
-                    let at = next.get_or_insert_with(|| {
-                        m::timeline_scale_end(&m::effective_timeline_placements(
-                            &tv,
-                            &after.memberships,
-                            &after.entries,
-                            &after.templates,
-                        ))
-                    });
-                    auto_placements.push((tv.id.clone(), rid.clone(), *at));
-                    *at += m::PLACEMENT_STEP;
+                    unplaced.push((tv.id.clone(), rid.clone()));
                 }
             }
         }
     }
     let changed = ids.clone();
     let reloc_writes = relocated;
-    let place_writes = auto_placements.clone();
     // The named entry; the subtree that follows it is planned above.
     let named = rec(CollectionV3::Entries, &input.id).at(["deleted_at"]);
-    let (_, at) = cx.write_book_v3(&slot, Replaces::records([named]), move |t| {
+    let (placed, at) = cx.write_book_v3(&slot, Replaces::records([named]), move |t| {
+        let scales = (!trashed).then(|| Scales::read(&t.view()));
         for (rid, new_parent) in &reloc_writes {
             t.entries().move_to(rid, new_parent.as_ref())?;
         }
         for id in changed {
             t.entries().entry(&id)?.deleted_at(stamp)?;
         }
-        for (vid, rid, end) in &place_writes {
-            t.timeline_view(vid)?.put_placement(rid, *end, None)?;
+        // A place an entry kept while it was away may be taken by now.
+        let mut written = match scales {
+            Some(scales) => scales.settle(t, None)?,
+            None => Vec::new(),
+        };
+        for (vid, rid) in unplaced {
+            let end = scale_end(&t.view(), &vid)?;
+            t.timeline_view(&vid)?.put_placement(&rid, end, None)?;
+            written.push((vid, rid));
         }
-        Ok(())
+        Ok(written)
     })?;
     let mut keys: Vec<_> = ids.iter().map(|id| key("entries", id)).collect();
-    let placed_vids: BTreeSet<_> = auto_placements.into_iter().map(|(vid, _, _)| vid).collect();
-    for vid in placed_vids {
-        keys.push(key("timeline_views", vid));
-    }
+    add_view_keys(&mut keys, &placed);
     undo(cx, &slot, &at, keys);
     for id in ids {
         cx.effect(

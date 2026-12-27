@@ -163,17 +163,19 @@ impl Sheet {
         )
     }
 
-    /// A card on lane `index`, from `at` for `span` units.
-    pub fn card(&self, index: usize, at: f64, span: f64) -> Slab {
+    /// A card on lane `index`, from `at` for `span` units; the `next` card
+    /// in its lane starts there, and this one ends short of it.
+    pub fn card(&self, index: usize, at: f64, span: f64, next: Option<f64>) -> Slab {
+        let length = model::drawn_length(
+            (span as f32 * self.unit).max(CARD_MIN),
+            next.map(|next| (next - at) as f32 * self.unit),
+        );
         self.slab(
             (
                 self.along(at),
                 index as f32 * self.lane + CARD_INSET + self.lean(),
             ),
-            (
-                (span as f32 * self.unit).max(CARD_MIN),
-                self.lane - 2.0 * (CARD_INSET + self.lean()),
-            ),
+            (length, self.lane - 2.0 * (CARD_INSET + self.lean())),
         )
     }
 
@@ -260,14 +262,17 @@ mod tests {
     fn a_card_lies_at_the_same_place_along_the_story_both_ways() {
         let (across, down) = (sheet(Run::Across), sheet(Run::Down));
         for (lane, at, span) in [(0, 0.0, 4.0), (3, 41.5, 4.0), (2, -5.0, 12.0)] {
-            let (a, d) = (across.card(lane, at, span), down.card(lane, at, span));
+            let (a, d) = (
+                across.card(lane, at, span, None),
+                down.card(lane, at, span, None),
+            );
             assert_eq!((a.left, a.width), (d.top, d.height), "along the story");
             assert_eq!(across.lane_at(a.top + a.height / 2.0), Some(lane));
             assert_eq!(down.lane_at(d.left + d.width / 2.0), Some(lane));
             assert_eq!(across.at(a.left), at);
             assert_eq!(down.at(d.top), at);
         }
-        let a = across.card(1, 0.0, 4.0);
+        let a = across.card(1, 0.0, 4.0, None);
         assert_eq!((a.left, a.top, a.width, a.height), (70.0, 66.0, 56.0, 54.0));
     }
 
@@ -275,8 +280,25 @@ mod tests {
     fn a_card_is_never_too_small_for_a_finger_to_find() {
         let mut far = sheet(Run::Down);
         far.unit = 2.4;
-        assert_eq!(far.card(0, 0.0, 4.0).height, CARD_MIN);
-        assert_eq!(far.card(0, 0.0, 40.0).height, 96.0);
+        assert_eq!(far.card(0, 0.0, 4.0, None).height, CARD_MIN);
+        assert_eq!(far.card(0, 0.0, 40.0, None).height, 96.0);
+    }
+
+    /// Nor does what a finger can find reach over the next card: under one
+    /// finger there is one card.
+    #[test]
+    fn a_card_ends_short_of_the_next_one_in_its_lane() {
+        let mut far = sheet(Run::Down);
+        far.unit = 2.4;
+        for run in [Run::Across, Run::Down] {
+            let s = Sheet { run, ..far };
+            for (at, next) in [(0.0, 4.0), (4.0, 9.0), (9.0, 30.0)] {
+                let card = s.card(0, at, 4.0, Some(next));
+                let (along, _) = run.turn((card.left, card.top));
+                let (length, _) = run.turn((card.width, card.height));
+                assert!(length > 0.0 && along + length < s.along(next), "{at}");
+            }
+        }
     }
 
     /// Four lanes share a phone's width; five are wider than it, the fourth
@@ -356,7 +378,7 @@ mod tests {
     #[test]
     fn what_is_scrolled_out_of_the_window_is_not_drawn() {
         let s = sheet(Run::Across);
-        let card = s.card(0, 10.0, 4.0);
+        let card = s.card(0, 10.0, 4.0, None);
         assert!(s.shows(card, (0.0, 0.0), (297.0, 260.0)));
         assert!(!s.shows(card, (300.0, 0.0), (297.0, 260.0)));
         assert!(!s.shows(card, (0.0, 80.0), (297.0, 260.0)));

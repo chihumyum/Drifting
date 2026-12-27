@@ -1781,8 +1781,10 @@
     "keys": {
       "actions": {
         "closeActiveTab": {
-          "desc": "Fecha a aba ativa no dock inferior",
           "label": "Fechar aba ativa"
+        },
+        "closePage": {
+          "desc": "Fecha a aba ativa"
         },
         "findInEditor": {
           "desc": "Busca texto no editor aberto",
@@ -2025,8 +2027,7 @@
     "edge": {
       "hideKind": "Ocultar “{{label}}”",
       "showKind": "Mostrar “{{label}}”"
-    },
-    "spread": "Distribuir"
+    }
   },
   "storylineEditor": {
     "filters": {

@@ -1760,8 +1760,10 @@
     "keys": {
       "actions": {
         "closeActiveTab": {
-          "desc": "關閉底部 Dock 中的目前分頁",
           "label": "關閉目前分頁"
+        },
+        "closePage": {
+          "desc": "關閉目前的分頁"
         },
         "findInEditor": {
           "desc": "尋找目前開啟編輯器中的文字",
@@ -2004,8 +2006,7 @@
     "edge": {
       "hideKind": "隱藏「{{label}}」",
       "showKind": "顯示「{{label}}」"
-    },
-    "spread": "分散排列"
+    }
   },
   "storylineEditor": {
     "filters": {

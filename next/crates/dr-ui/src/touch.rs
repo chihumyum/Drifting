@@ -99,13 +99,51 @@ pub fn set_phone(on: bool, cx: &mut App) {
 /// mark, the room between it and the name, and the room after the name; at
 /// most how wide it is; and how far two are apart.
 pub mod pill {
+    use gpui::{SharedString, TextRun, TruncateFrom, Window, black, px};
+
+    use crate::fonts::{Role, weight};
+
     pub const HEIGHT: f32 = 40.0;
-    pub const BEFORE: f32 = 11.0;
+    /// From its edges to what is in it: to what its mark shows, not the
+    /// mark's slot.
+    pub const SIDE: f32 = 14.0;
+    /// The slot of its mark.
     pub const MARK: f32 = 18.0;
-    pub const GAP: f32 = 7.0;
-    pub const AFTER: f32 = 14.0;
+    /// From what the mark shows to the name.
+    pub const GAP: f32 = 10.0;
     pub const MAX: f32 = 148.0;
     pub const APART: f32 = 6.0;
+
+    /// How wide `name` shows at `size` in at most `most`: cut, it ends with
+    /// its 「…」, not with the room for a character that did not fit, so the
+    /// pill has as much after it as before its mark.
+    pub fn name_width(name: &SharedString, size: f32, most: f32, window: &Window) -> f32 {
+        // One line, whatever was typed.
+        let name: SharedString = match name.find('\n') {
+            Some(end) => name[..end].to_owned().into(),
+            None => name.clone(),
+        };
+        let run = TextRun {
+            len: name.len(),
+            font: Role::Structure.font(weight::REGULAR),
+            color: black(),
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
+        let text = window.text_system();
+        let shaped = |name: SharedString, runs: &[TextRun]| {
+            f32::from(text.shape_line(name, px(size), runs, None).width())
+        };
+        let runs = [run];
+        let whole = shaped(name.clone(), &runs);
+        if whole <= most {
+            return whole;
+        }
+        let mut wrapper = text.line_wrapper(runs[0].font.clone(), px(size));
+        let (cut, runs) = wrapper.truncate_line(name, px(most), "…", &runs, TruncateFrom::End);
+        shaped(cut, &runs).min(most)
+    }
 }
 
 /// Whether the app is drawn for a phone.

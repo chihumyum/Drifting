@@ -26,7 +26,7 @@
 
 - **`next/script/bundle-windows.ps1` 与 `next/script/windows/drifting.nsi`**：
   - 支持 `-Target x86_64-pc-windows-msvc`（产物后缀 `_windows_x64-setup.exe`）与 `-Target aarch64-pc-windows-msvc`（产物后缀 `_windows_arm64-setup.exe`），以及未传 `-Target` 时按构建机 `PROCESSOR_ARCHITECTURE` 自动识别 `x64` / `arm64`。
-  - 自动检测 `DRIFTING_FONTS_DIR` 或 `next/.cache/fonts` 下的 6 个内置字面与 `OFL-1.1.txt`，传入 `/DFONTS_DIR` 由 NSIS 安装到 `$INSTDIR\fonts\`（与 `dr_ui::fonts::candidates()` 在 Windows 安装包下查找 `exe_dir.join("fonts")` 的路径对齐），卸载时一并清理 `$INSTDIR\fonts`。
+  - 自动检测 `DRIFTING_FONTS_DIR` 或 `next/.cache/fonts` 下的 8 个内置字面（2026-12-27 加了衬线的两个斜体）与 `OFL-1.1.txt`，传入 `/DFONTS_DIR` 由 NSIS 安装到 `$INSTDIR\fonts\`（与 `dr_ui::fonts::candidates()` 在 Windows 安装包下查找 `exe_dir.join("fonts")` 的路径对齐），卸载时一并清理 `$INSTDIR\fonts`。
 - **`next/script/check-windows-installer.ps1` 与 `.github/workflows/next.yml`**：
   - `check-windows-installer.ps1` 新增可选 `-Target` 参数，校验生成的安装包架构后缀与内置字体文件安装／卸载；
   - `.github/workflows/next.yml` 矩阵拆分为 `macos`（`macos-26`）、`windows-x64`（`windows-latest`，`x86_64-pc-windows-msvc`）和 `windows-arm64`（`windows-11-arm`，`aarch64-pc-windows-msvc`），在两台 Windows 构建机上分别构建对应架构的 NSIS 安装包并完整跑一遍静默安装、`/P /UPDATE` 原地升级、自定义目录安装与卸载检查。
@@ -85,13 +85,36 @@
 
 新的包（2026-11-21 下午的 `30cb94dfa`）已经装在虚拟机里（开始菜单里的 Drifting Next）：双击安装时不弹 UAC、安装界面的语言；通知区图标、左键和菜单、菜单语言、「退出」；微软拼音打字；凭据管理器；字体和整体观感。卸载、从 0.1 原位升级（第一节第 5、6 条）也还没做。
 
+## 能自动点的都走了一遍（2026-12-28）
+
+同一台 ARM64 虚拟机（Windows 11 26300，系统语言英文，旁边是 0.1.0-alpha.15），装的是 `main` 的 `c8aabf9b6`（GitHub 出的 arm64 安装包）。全用脚本从 Mac 发进去点，数据都是合成的。
+
+| 项 | 结果 |
+| --- | --- |
+| 静默覆盖安装、程序开着时 `/P /UPDATE` 原地更新、静默卸载再装回 | 过：21 秒、32 秒；更新时旧进程关掉、快捷方式没重写；卸载后资料 9 个文件没动，旁边的 0.1 还在 |
+| 单实例、关窗收进通知区、再启动唤回、深链接唤回 | 过；日志里没有链接的参数 |
+| 通知区图标左键唤回，菜单「打开」「退出」 | 过；「退出」后进程没了 |
+| 全新资料第一次启动的语言 | 英文，和系统一致 |
+| 从 0.1 书库导入（合成的两本书、133,141 字） | 过，字数一样 |
+| 密钥 | 存在「凭据管理器」里（一条），资料文件里搜不到明文；重启后还能用，断开后那一条删掉 |
+| 代理 | 设了代理变量时，请求先到代理，没有直连；互联网地址不是 https 的不让连。Internet 选项里的系统代理没改，还照清单第六节由作者点 |
+| 中文字体、微软拼音 | 过：正文和界面都是自带字体；候选框在光标下面，空格上屏；切到别的窗口时半截拼音丢掉（[f4c 的规则](../foundations/f4c-input.md)） |
+
+查到并修了三处：
+
+- **每次打开都带出一个黑色的命令行窗口**：程序被编成了控制台程序。`app/drifting/src/main.rs` 写明用窗口子系统（调试版不变），`check-windows-standalone.ps1` 装完就看这一项，发布工作流草稿用 `-Packaged` 也看。把装好的程序改成窗口子系统再开，黑窗口没了；按新代码编的安装包还要等 GitHub 出来再装一次。
+- **英文界面里热力图左边的星期折成两行**（Mon、Wed）：那一列原来固定 16 px，现在按字宽。九种语言有测试。
+- **快捷键说明还写「底部标签」**：标签早就在顶上了，九种语言都改成「关闭当前的标签页」。
+
+还差要人手的：双击安装时不弹 UAC 和安装界面的语言、界面语言切换后通知区菜单的语言、1200 字符以上的真登录令牌、Internet 选项里的系统代理、罕见字，以及正式身份的 0.1 原位升级（要发布工作流的包）。
+
 ## Windows 实机／虚拟机验收清单
 
 供作者在 Windows 11（含 Apple Silicon 上的 Windows 11 ARM 虚拟机或 x64 实机）上按步骤点验。**`0.2.0` macOS 和 Windows 一起发（作者 2026-11-20 定），这份清单挡发布。** 开发身份的安装包从 GitHub 上 `next` 工作流那次运行的产物里下（`windows-installer` 任务打的 `drifting-next-windows-arm64-<提交号>`，解压出 `Drifting_Next_<version>_windows_arm64-setup.exe`；`dist` 档，和正式发布同一档）；第一节最后一条要正式身份的安装包，见那一条。
 
 ### 一、安装器与升级（x64 与 arm64）
 1. **首次普通用户安装**：双击 `Drifting_Next_<version>_windows_arm64-setup.exe`（ARM 虚拟机）或 `x64-setup.exe`（x64 机器），确认无需管理员权限（不弹 UAC），界面语言随系统显示简体中文或英文。
-2. **安装目录与字体文件**：安装完成后检查 `%LOCALAPPDATA%\Drifting Next\` 下有 `drifting.exe`、`uninstall.exe` 以及 `fonts\` 目录（内含 6 个 `.ttf` 字体文件与 `OFL-1.1.txt`），开始菜单已生成 `Drifting Next` 快捷方式。
+2. **安装目录与字体文件**：安装完成后检查 `%LOCALAPPDATA%\Drifting Next\` 下有 `drifting.exe`、`uninstall.exe` 以及 `fonts\` 目录（内含 8 个 `.ttf` 字体文件与 `OFL-1.1.txt`），开始菜单已生成 `Drifting Next` 快捷方式。
 3. **注册表与卸载项**：在「设置 › 应用 › 已安装的应用」能看到 `Drifting Next`；注册表 `HKCU\Software\drifting\Drifting Next` 记录了安装目录，`HKCU\Software\Classes\drifting-next-dev\shell\open\command` 指向 `"%LOCALAPPDATA%\Drifting Next\drifting.exe" "%1"`。
 4. **原地更新保留快捷方式**：在 PowerShell 运行 `.\Drifting_Next_<version>_windows_<arch>-setup.exe /P /UPDATE`，确认只显示进度条、自动覆盖可执行文件，且不重置已有快捷方式。
 5. **卸载保留作者数据**：运行 `%LOCALAPPDATA%\Drifting Next\uninstall.exe`，确认程序目录、开始菜单快捷方式和注册表协议键被清理，但 `%LOCALAPPDATA%\cc.drifting.next.dev\` 下的书库与日志完好保留。

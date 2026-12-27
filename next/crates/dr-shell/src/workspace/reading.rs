@@ -5,7 +5,7 @@
 //! 时，让药丸自动展开；向下滚动时，让药丸自动收起，变成那个记号小点」). A phone's
 //! goes with the finger instead ([`super::phone`]).
 
-use gpui::{App, Context};
+use gpui::{App, Context, ScrollHandle, px};
 
 use super::Workspace;
 use super::editors::PageView;
@@ -139,21 +139,33 @@ impl Workspace {
         let Some(page) = self.editors.get(&target.key()) else {
             return 0.0;
         };
-        let on = if let Some(entry) = &page.v3 {
-            -f32::from(entry.read(cx).scroll_handle().offset().y)
+        if let Some(entry) = &page.v3 {
+            read_to(entry.read(cx).scroll_handle())
         } else if let Some(module) = &page.module {
             desk_read(module.view.entity_id(), cx)
         } else {
             page.view.as_ref().map_or(0.0, |view: &PageView| {
-                view.prose(cx).read(cx).scroll_y().0 as f32
+                view.prose(cx).read(cx).scroll_y().0.max(0.0) as f32
             })
-        };
-        on.max(0.0)
+        }
     }
 }
 
 fn desk_read(view: gpui::EntityId, cx: &App) -> f32 {
-    crate::pages::desk_scroll(view, cx).map_or(0.0, |scroll| -f32::from(scroll.offset().y))
+    crate::pages::desk_scroll(view, cx).map_or(0.0, |scroll| read_to(&scroll))
+}
+
+/// How far on `scroll` is, no further than it goes. A push against either end
+/// takes the offset past it until the next layout brings it back: nothing was
+/// read on, nor back again (the author, 2026-12-28: 「尽管滑不动，底部的药丸行也会
+/// 抽动」).
+fn read_to(scroll: &ScrollHandle) -> f32 {
+    let y = -f32::from(scroll.offset().y);
+    if scroll.bounds().size.height <= px(0.0) {
+        // Not laid out yet: there is no end to it.
+        return y.max(0.0);
+    }
+    y.clamp(0.0, f32::from(scroll.max_offset().y).max(0.0))
 }
 
 #[cfg(test)]
