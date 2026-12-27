@@ -1037,6 +1037,117 @@ fn the_foot_row_folds_as_the_page_is_read_on(cx: &mut TestAppContext) {
     stands(cx, true);
 }
 
+/// Between the whole row and the small one every pill goes in a straight line
+/// from its place in the one to its place in the other (the author,
+/// 2026-12-27: 「直接知道最终目标位置来计算放大缩小，而不是一边向上滑的时候，让
+/// 药丸一边变大，一边重新左右调整定位」), wherever the front one is and however
+/// far the row was slid along.
+#[gpui::test]
+fn the_pills_fold_and_open_in_straight_lines(cx: &mut TestAppContext) {
+    const PILLS: [&str; 5] = [
+        "phone-pill-0",
+        "phone-pill-1",
+        "phone-pill-2",
+        "phone-pill-3",
+        "phone-pill-4",
+    ];
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    let chapters = chapters(&view, cx);
+    let papers = &chapters[..chapters.len().min(PILLS.len() - 1)];
+    cx.update(|_, cx| {
+        v3::add_module_view(cx, "prose", |_, _, cx| Rendered::new(cx.new(|_| Long)));
+    });
+    with_motion(cx);
+    for paper in papers {
+        show(&view, cx, paper);
+    }
+    for _ in 0..10 {
+        wait(cx, 500);
+    }
+    let pills = &PILLS[..=papers.len()];
+    // How high the row is, and where its pills are.
+    let row = |cx: &mut VisualTestContext| {
+        let foot = f32::from(bounds(cx, "phone-foot").size.height);
+        let at: Vec<[f32; 3]> = pills
+            .iter()
+            .map(|pill| {
+                let b = bounds(cx, pill);
+                [b.center().x, b.center().y, b.size.width].map(f32::from)
+            })
+            .collect();
+        (foot, at)
+    };
+    let last = papers.len();
+    let cases = [
+        (W, 1, 0.0),
+        (W, last, 0.0),
+        (W, 2, 0.0),
+        (W, 2, -90.0),
+        // They all fit.
+        (900.0, 1, 0.0),
+        (900.0, last, 0.0),
+    ];
+    for (width, front, slid) in cases {
+        cx.simulate_resize(size(px(width), px(H)));
+        show(&view, cx, &papers[front - 1]);
+        wait(cx, 1000);
+        wait(cx, 1000);
+        // The whole row is at the top of its room.
+        let top = bounds(cx, "phone-foot").top();
+        assert_eq!(bounds(cx, pills[front]).center().y - top, px(26.0));
+        if slid != 0.0 {
+            let at = bounds(cx, pills[front]).center();
+            swipe(cx, (f32::from(at.x), f32::from(at.y)), (slid, 0.0));
+            wait(cx, 1000);
+        }
+        let whole = row(cx);
+        let at = |y: f32| point(px(180.0), px(y));
+        let mut seen = Vec::new();
+        touch(cx, 1, TouchPhase::Started, at(600.0));
+        let mut y = 600.0;
+        for step in [-6.0; 20].into_iter().chain([6.0; 20]) {
+            y += step;
+            touch(cx, 1, TouchPhase::Moved, at(y));
+            seen.push(row(cx));
+        }
+        touch(cx, 1, TouchPhase::Ended, at(y));
+        wait(cx, 1000);
+        let small = seen
+            .iter()
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .unwrap()
+            .clone();
+        assert!(small.0 < whole.0 - 10.0, "{small:?} {whole:?}");
+        assert!((small.1[front][0] - width / 2.0).abs() < 1.0, "{small:?}");
+        // How far it is, by the pill that has the longest way.
+        let way = |pill: usize| whole.1[pill][0] - small.1[pill][0];
+        let far = (0..pills.len())
+            .max_by(|a, b| way(*a).abs().total_cmp(&way(*b).abs()))
+            .unwrap();
+        assert!(way(far).abs() > 60.0, "{}", way(far));
+        let mut between = 0;
+        for (_, now) in &seen {
+            let there = (now[far][0] - small.1[far][0]) / way(far);
+            between += usize::from(there > 0.1 && there < 0.9);
+            for (pill, now) in now.iter().enumerate() {
+                for (i, now) in now.iter().enumerate() {
+                    let (from, to) = (small.1[pill][i], whole.1[pill][i]);
+                    let line = from + (to - from) * there;
+                    assert!(
+                        (now - line).abs() < 1.5,
+                        "{pill}.{i} is at {now}, not {line}, {there} of the way \
+                         ({front} in front, slid {slid}, {width} wide)"
+                    );
+                }
+            }
+        }
+        assert!(between > 8, "{between} on the way");
+        assert_eq!(row(cx), whole, "it is back where it was");
+    }
+    dr_ui::anim::freeze(None);
+}
+
 /// Every pill has its name. A finger held on one opens what ⋯ does, for that
 /// paper, which comes to the front; whatever is over the paper goes.
 #[gpui::test]
