@@ -128,7 +128,7 @@ fn initial_mount_snaps_without_fly_in_and_selection_glides_smoothly(cx: &mut Tes
     );
 
     let target_tab = 4;
-    let duration = motion::wave::duration(target_tab as u32);
+    let duration = motion::wave::TABS.duration(target_tab as u32);
     select(&view, vcx, target_tab);
     assert!(
         offset_x(&scroll).abs() < 0.5,
@@ -176,7 +176,7 @@ fn reduce_motion_enabled_mid_flight_snaps_to_target(cx: &mut TestAppContext) {
     let (view, scroll, vcx) = mount(cx, 0);
 
     let target_tab = 5;
-    let duration = motion::wave::duration(target_tab as u32);
+    let duration = motion::wave::TABS.duration(target_tab as u32);
     select(&view, vcx, target_tab);
 
     clock.set(t0 + duration / 4);
@@ -209,7 +209,7 @@ fn external_offset_change_cancels_active_scroll_animation(cx: &mut TestAppContex
     let (view, scroll, vcx) = mount(cx, 0);
 
     let target_tab = 6;
-    let duration = motion::wave::duration(target_tab as u32);
+    let duration = motion::wave::TABS.duration(target_tab as u32);
     select(&view, vcx, target_tab);
 
     clock.set(t0 + duration / 3);
@@ -246,7 +246,7 @@ fn manual_wheel_scroll_cancels_animation_and_still_scrolls_parent(cx: &mut TestA
     let strip = vcx.debug_bounds("strip").expect("strip bounds");
     let over_tabs = strip.center();
     let target_tab = 6;
-    let duration = motion::wave::duration(target_tab as u32);
+    let duration = motion::wave::TABS.duration(target_tab as u32);
 
     select(&view, vcx, target_tab);
     assert!(offset_x(&scroll).abs() < 0.5);
@@ -314,7 +314,7 @@ fn selecting_already_visible_tab_cancels_in_flight_scroll(cx: &mut TestAppContex
     let clock = FreezeGuard::at(t0);
     let (view, scroll, vcx) = mount(cx, 0);
 
-    let duration = motion::wave::duration((TAB_COUNT - 1) as u32);
+    let duration = motion::wave::TABS.duration((TAB_COUNT - 1) as u32);
     select(&view, vcx, TAB_COUNT - 1);
     clock.set(t0 + duration / 5);
     frame(vcx);

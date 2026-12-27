@@ -30,10 +30,11 @@ use gpui::{
 use gpui_prose::layout::BookPos;
 
 use super::super::editors::PageView;
+use super::super::reading::Reading;
 use super::super::{Workspace, title_of};
 use super::cards::{self, ROUND_UP};
 use super::{ROUND, ROUND_SIDE};
-use crate::nav::{Leaf, Open, Page, Target};
+use crate::nav::{Leaf, Open, Target};
 use crate::strings::t;
 
 /// How far the close button stands under the clock.
@@ -41,12 +42,6 @@ const CLOSE_DOWN: f32 = 4.0;
 /// What a page's title keeps free for × at its right, inside the page's own
 /// margin.
 pub const TITLE_CLEAR: f32 = 30.0;
-/// A page no further on than this shows its head.
-const HEAD: f32 = 24.0;
-/// How far a page is read on before × goes, and brought back before it
-/// comes: more than a finger resting on it moves it.
-const ON: f32 = 14.0;
-const BACK: f32 = 28.0;
 /// × coming and going.
 const FADE: std::time::Duration = std::time::Duration::from_millis(160);
 
@@ -73,18 +68,14 @@ pub(super) struct Ways {
 
 /// Whether × shows, as the page in front moves.
 struct Closing {
-    page: Option<String>,
-    /// Where the page last turned: the furthest it was read on while × is
-    /// away, the least while it is there.
-    turn: f32,
+    reading: Reading,
     shown: Tween,
 }
 
 impl Default for Closing {
     fn default() -> Closing {
         Closing {
-            page: None,
-            turn: 0.0,
+            reading: Reading::default(),
             shown: Tween::still(1.0),
         }
     }
@@ -93,36 +84,14 @@ impl Default for Closing {
 impl Closing {
     /// The page `page` is `y` px on.
     fn at(&mut self, page: &str, y: f32, reduce: bool) {
-        if self.page.as_deref() != Some(page) {
-            *self = Closing {
-                page: Some(page.to_owned()),
-                turn: y,
-                shown: Tween::still(if y <= HEAD { 1.0 } else { 0.0 }),
-            };
-            return;
-        }
-        let there = self.shown.to > 0.0;
-        self.turn = if there {
-            self.turn.min(y)
+        let another = self.reading.at(page, y);
+        let to = if self.reading.back() { 1.0 } else { 0.0 };
+        if another {
+            self.shown = Tween::still(to);
         } else {
-            self.turn.max(y)
-        };
-        let show = if y <= HEAD {
-            true
-        } else if there {
-            y - self.turn < ON
-        } else {
-            self.turn - y > BACK
-        };
-        if show != there {
-            self.turn = y;
             let duration = if reduce { Default::default() } else { FADE };
-            self.shown.retarget(
-                if show { 1.0 } else { 0.0 },
-                anim::now(),
-                duration,
-                Easing::EASE_OUT,
-            );
+            let now = anim::now();
+            self.shown.retarget(to, now, duration, Easing::EASE_OUT);
         }
     }
 }
@@ -235,30 +204,6 @@ impl Workspace {
         }
         self.close_paper(front, cx);
     }
-
-    /// How far on the page in front is, in px; nothing for one that does not
-    /// say.
-    fn front_scrolled(&self, cx: &App) -> f32 {
-        let desk = |view| {
-            crate::pages::desk_scroll(view, cx).map_or(0.0, |scroll| -f32::from(scroll.offset().y))
-        };
-        let Some(target) = self.nav.current() else {
-            let home = self.v3_home.as_ref().filter(|_| !self.nav.creating());
-            return home.map_or(0.0, |home| desk(home.entity_id()));
-        };
-        let Some(page) = self.editors.get(&target.key()) else {
-            return 0.0;
-        };
-        if let Some(entry) = &page.v3 {
-            -f32::from(entry.read(cx).scroll_handle().offset().y)
-        } else if let Some(module) = &page.module {
-            desk(module.view.entity_id())
-        } else {
-            page.view
-                .as_ref()
-                .map_or(0.0, |view| view.prose(cx).read(cx).scroll_y().0 as f32)
-        }
-    }
 }
 
 /// What of these the page in front has now; asked once a frame, before the
@@ -267,15 +212,10 @@ pub(super) fn keep(ws: &mut Workspace, window: &Window, cx: &mut Context<Workspa
     ws.keep_steps();
     ws.arrive(cx);
     if !ws.front_closes() {
-        ws.phone.ways.close.page = None;
+        ws.phone.ways.close.reading.leave();
         return;
     }
-    let page = match ws.nav.page() {
-        Page::Target(target) => target.key(),
-        Page::Home => "home".to_owned(),
-        Page::New => "new".to_owned(),
-    };
-    let y = ws.front_scrolled(cx);
+    let (page, y) = ws.front_read(cx);
     let reduce = Theme::of(window, cx).reduce_motion;
     ws.phone.ways.close.at(&page, y, reduce);
 }
@@ -358,7 +298,7 @@ pub(super) fn close_button(
     let close = &ws.phone.ways.close;
     let shown = close.shown.value(now);
     anim::keep_going(!close.shown.settled(now), window);
-    if shown <= 0.0 || close.page.is_none() || ws.find.is_some() {
+    if shown <= 0.0 || close.reading.away() || ws.find.is_some() {
         return None;
     }
     let p = Theme::of(window, cx).palette;

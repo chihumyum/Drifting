@@ -270,12 +270,9 @@ fn six_steps_follow_real_controls_fallbacks_and_keyboard_focus(cx: &mut TestAppC
     // Home has no row of 「新建……」 buttons any more (r1204 H): the 新建
     // step points at the pill row's 「＋」, which opens the 「新建」 page
     // (2026-12-04). The dock shows it only while it is open, so it is held
-    // open for this step; Next no longer walks past it.
+    // open for this step wherever Home was read to; Next no longer walks
+    // past it.
     assert!(cx.debug_bounds("v3-home-create-row").is_none());
-    assert!(
-        !ws.read_with(cx, |ws, _| ws.dock_locked),
-        "an unlocked dock"
-    );
     click(cx, "tour-next");
     let create = step(cx, "create");
     assert!(!create.fallback);
@@ -289,10 +286,6 @@ fn six_steps_follow_real_controls_fallbacks_and_keyboard_focus(cx: &mut TestAppC
     assert_eq!(
         timeline.target,
         cx.debug_bounds("corner-timeline-home").unwrap()
-    );
-    assert!(
-        cx.debug_bounds(DOCK_NEW).is_none(),
-        "the dock is at rest again past the 新建 step"
     );
     // Back lands on it again rather than passing over it.
     click(cx, "tour-back");

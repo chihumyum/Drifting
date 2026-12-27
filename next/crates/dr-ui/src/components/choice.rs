@@ -10,11 +10,17 @@
 //!   (`.panel_tabs()`) and report clicks on the selected tab too
 //!   (`.report_selected()`).
 //! - [`PillGroup`]: glass pills (a resting line, flowing under the pointer)
-//!   as the phone's row of open papers draws them (the author, 2026-12-27:
-//!   「移动端的样式现在反而看起来更好看」): clear glass whatever a pill's
-//!   mark is coloured, its name in the structure face, the chosen one's in
-//!   full ink and the others' pale. Choosing another moves nothing across
-//!   the row: the one lets go of its glass as the other takes it. Picked
+//!   in the colour of what each opens, its name in the structure face, on
+//!   enough of the ground they lie on for a name to be read over a text
+//!   ([`PILL_COVER`]). They pass the selection between them as a wave: the
+//!   selected bleed travels from the old pill to the new one as one band of
+//!   water, a little longer for each pill it crosses, wider and fainter
+//!   mid-way with softer edges; the new pill keeps its resting line until the
+//!   band lands, then its own bleed comes in as the band fades. (Colour and
+//!   wave were gone for a day; the author, 2026-12-27: 「看起来有点单调，是不
+//!   是可以把颜色也加回来？……把波动也加回来吧。改为让移动端底部的药丸对齐桌面
+//!   端吧」. A phone's row of open papers draws its own pills and has the same
+//!   wave between them, [`PillWave`].) Picked
 //!   up, a pill's still copy follows the hand on the weighted spring while the others make
 //!   way on the same spring; taken a row's height away its slot closes; on
 //!   the drop every pill springs from where it was shown into its new place
@@ -51,6 +57,11 @@ pub struct ChoiceState {
     from: Option<(f32, f32)>,
     start: Option<Instant>,
     crossed: u32,
+    /// How long the wave takes to cross and to settle.
+    pace: motion::wave::Pace,
+    /// Who the selected pill is: a pill that only moved (a drag reordered
+    /// the row) sends no wave.
+    selected_key: Option<ElementId>,
     /// Who each pill is, in order.
     keys: Vec<ElementId>,
     /// Each pill's words at their own width (a dock pill grows to it).
@@ -106,6 +117,8 @@ impl ChoiceState {
             from: None,
             start: None,
             crossed: 0,
+            pace: motion::wave::TABS,
+            selected_key: None,
             keys: Vec::new(),
             natural: vec![None; n],
             drag: None,
@@ -314,31 +327,30 @@ pub(crate) fn reveal_x_offset(
 /// if it moved: the new offset shows from the next frame on. Nothing happens
 /// before the box has been laid out.
 pub fn reveal_x(scroll: &gpui::ScrollHandle, item: Bounds<Pixels>) -> bool {
-    reveal_x_between(scroll, item, 0.0, 0.0)
+    let Some(x) = reveal_x_at(scroll, item, 0.0, 0.0) else {
+        return false;
+    };
+    scroll.set_offset(gpui::point(px(x), scroll.offset().y));
+    true
 }
 
-/// [`reveal_x`] in a box whose ends lie under something: clear of the first
-/// `before` and the last `after` of it.
-pub(super) fn reveal_x_between(
+/// Where [`reveal_x`] scrolls to, if anywhere, in a box whose ends lie under
+/// something: clear of the first `before` and the last `after` of it.
+pub(super) fn reveal_x_at(
     scroll: &gpui::ScrollHandle,
     item: Bounds<Pixels>,
     before: f32,
     after: f32,
-) -> bool {
+) -> Option<f32> {
     let view = scroll.bounds();
-    let off = scroll.offset();
-    let Some(x) = reveal_x_offset(
+    reveal_x_offset(
         f32::from(view.left()) + before,
         f32::from(view.right()) - after,
         f32::from(item.left()),
         f32::from(item.right()),
-        f32::from(off.x),
+        f32::from(scroll.offset().x),
         f32::from(scroll.max_offset().x),
-    ) else {
-        return false;
-    };
-    scroll.set_offset(gpui::point(px(x), off.y));
-    true
+    )
 }
 
 fn clamp_scroll_x(x: f32, max_x: f32) -> f32 {
@@ -383,7 +395,7 @@ fn reveal_here(state: Entity<ChoiceState>, scroll: gpui::ScrollHandle) -> impl I
                                 from: cur_x,
                                 to: target_x,
                                 start: anim::now(),
-                                duration: motion::wave::duration(s.crossed),
+                                duration: s.pace.duration(s.crossed),
                                 easing: motion::Easing::EASE_OUT,
                             },
                             last_x: cur_x,
@@ -838,6 +850,7 @@ impl RenderOnce for Segmented {
 pub struct Pill {
     pub label: SharedString,
     pub mark: Option<(sand::Kind, Option<Rgb>)>,
+    pub tone: Tone,
     /// Who the pill is, when two could share a label (an open tab's key).
     pub key: Option<SharedString>,
     /// A preview: pale name, hollow mark.
@@ -869,6 +882,7 @@ impl Pill {
         Pill {
             label: label.into(),
             mark: None,
+            tone: Tone::Clear,
             key: None,
             preview: false,
             loading: false,
@@ -949,9 +963,12 @@ impl Pill {
             )
     }
 
-    /// Its kind mark, in its own colour.
+    /// Its kind mark, and the glass in the mark's colour.
     pub fn mark(mut self, kind: sand::Kind, color: Option<Rgb>) -> Pill {
         self.mark = Some((kind, color));
+        if let Some(color) = color {
+            self.tone = Tone::Color(color);
+        }
         self
     }
 }
@@ -988,6 +1005,8 @@ pub struct PillGroup {
     map_pill: Option<EachPill>,
     grown_since: Option<Instant>,
     on_lift: Option<OnLift>,
+    ground: Option<Rgb>,
+    scroll: Option<gpui::ScrollHandle>,
 }
 
 impl PillGroup {
@@ -1001,7 +1020,23 @@ impl PillGroup {
             map_pill: None,
             grown_since: None,
             on_lift: None,
+            ground: None,
+            scroll: None,
         }
+    }
+
+    /// What the pills lie on, where that is not the desk: a pill covers what
+    /// passes under it with this ([`PILL_COVER`]).
+    pub fn ground(mut self, ground: Rgb) -> Self {
+        self.ground = Some(ground);
+        self
+    }
+
+    /// What scrolls the row: the wave leaves from where the old pill has
+    /// gone to since.
+    pub fn scrolled_by(mut self, scroll: &gpui::ScrollHandle) -> Self {
+        self.scroll = Some(scroll.clone());
+        self
     }
 
     /// Called with the chosen index when the author picks another.
@@ -1195,7 +1230,7 @@ impl gpui::Render for DraggedPill {
         } else {
             0.0
         };
-        let spec = Spec::new(Tone::Clear, pill_h / 2.0).ground(Ground::Uneven);
+        let spec = Spec::new(self.pill.tone, pill_h / 2.0).ground(Ground::Uneven);
         let rim = glass::held_layer(
             glass::GlassState::new(Kind::Rest, Mode::default(), true),
             spec,
@@ -1232,7 +1267,7 @@ impl gpui::Render for DraggedPill {
 /// The band at `at`: (a0, a1, b0, b1) in window x and its strength, or
 /// `None` once it has landed and faded.
 fn band_at(s: &ChoiceState, at: Instant) -> Option<(Band, f32, bool)> {
-    let travel = motion::wave::duration(s.crossed);
+    let travel = s.pace.duration(s.crossed);
     let start = s.start?;
     let (fx, fw) = s.from?;
     // The strip may have scrolled on since.
@@ -1248,7 +1283,7 @@ fn band_at(s: &ChoiceState, at: Instant) -> Option<(Band, f32, bool)> {
             motion::wave::EDGE_FROM + (motion::wave::EDGE_TO - motion::wave::EDGE_FROM) * mid;
         (center, width, edge, 1.0 - motion::wave::FADE * mid, true)
     } else {
-        let settle = (elapsed - travel).as_secs_f32() / motion::wave::SETTLE.as_secs_f32();
+        let settle = (elapsed - travel).as_secs_f32() / s.pace.settle.as_secs_f32();
         if settle >= 1.0 {
             return None;
         }
@@ -1265,6 +1300,102 @@ fn band_at(s: &ChoiceState, at: Instant) -> Option<(Band, f32, bool)> {
     Some(((a1 - edge, a1, b0, b0 + edge), k, travelling))
 }
 
+/// How much of its ground a pill lies on: what scrolls under a name shows
+/// through only faintly (the author, 2026-12-27: 「药丸现在基本是透明背景，
+/// 可读性有点差，应该增加一下它的不透明度吧」).
+pub const PILL_COVER: f32 = 0.96;
+
+/// The wave between the pills of a row, for this frame: [`PillGroup`]'s, and
+/// of a row whose owner draws the pills itself.
+pub struct PillWave {
+    state: Entity<ChoiceState>,
+    travelling: bool,
+}
+
+impl PillWave {
+    /// `keys` are the pills in order, `selected` the chosen one's place, and
+    /// `scroll` what the row is scrolled by.
+    pub fn between(
+        id: impl Into<ElementId>,
+        keys: Vec<ElementId>,
+        selected: Option<usize>,
+        scroll: Option<&gpui::ScrollHandle>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> PillWave {
+        let n = keys.len();
+        let selected = selected.unwrap_or(usize::MAX);
+        let reduce = Theme::of(window, cx).reduce_motion;
+        let state = use_choice(&id.into(), selected, n, window, cx);
+        let now = anim::now();
+        let along = scroll.map_or(0.0, |scroll| f32::from(scroll.offset().x));
+        let travelling = state.update(cx, |st, _| {
+            st.pace = motion::wave::PILLS;
+            st.natural.resize(n, None);
+            let key = keys.get(selected).cloned();
+            let same = key.is_some() && st.selected_key == key;
+            if !same && st.selected_key.is_some() && !reduce {
+                // Where it was among the pills there were.
+                st.from = st.rect(st.selected);
+                st.crossed = st.selected.abs_diff(selected).min(n) as u32;
+                st.start = Some(now);
+                st.from_scroll_x = along;
+            } else if !same || reduce {
+                st.from = None;
+                st.start = None;
+            }
+            st.rects.resize(n, None);
+            st.selected = selected;
+            st.selected_key = key;
+            st.keys = keys;
+            st.cur_scroll_x = along;
+            band_at(st, now).is_some_and(|(_, _, travelling)| travelling)
+        });
+        PillWave { state, travelling }
+    }
+
+    /// Whether it is on its way: the chosen pill has its resting line until
+    /// it is there.
+    pub fn travelling(&self) -> bool {
+        self.travelling
+    }
+
+    /// What of it passes over pill `i`, drawn over the pill's own glass.
+    pub fn over(&self, i: usize, spec: Spec, p: &'static Palette) -> impl IntoElement + use<> {
+        let (measured, state) = (self.state.clone(), self.state.clone());
+        canvas(
+            move |bounds, _, cx| {
+                measured.update(cx, |s, _| {
+                    if let Some(slot) = s.rects.get_mut(i) {
+                        *slot = Some(bounds);
+                    }
+                });
+            },
+            move |bounds, _, window, cx| {
+                let st = state.read(cx);
+                let Some((band, k, _)) = band_at(st, anim::now()) else {
+                    return;
+                };
+                let left = f32::from(bounds.origin.x);
+                let first = st.rect(0).map_or(left, |(x, _)| x);
+                let travelled = st.from.map_or(0.0, |(from, _)| (band.1 - from).abs() * 1.2);
+                let look = Look {
+                    origin: (travelled - (left - first), -46.0),
+                    bleed_lift: p.bleed_lift,
+                    ..Look::new(spec.tone.rgb(p), DENSE)
+                };
+                let ground = spec.resolve_ground(p);
+                glass::paint_band(bounds, spec.radius, &look, ground, band, k, window, cx);
+                window.request_animation_frame();
+            },
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+    }
+}
+
 impl RenderOnce for PillGroup {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = Theme::of(window, cx);
@@ -1276,16 +1407,21 @@ impl RenderOnce for PillGroup {
         let (before, after, words) = pill_measures(&theme);
         let n = self.pills.len();
         let selected = self.selected;
-        let state = use_choice(&self.id, selected, n, window, cx);
         let reduce = theme.reduce_motion;
         let keys: Vec<ElementId> = self.pills.iter().map(|p| p.id_in(&self.id)).collect();
+        let wave = PillWave::between(
+            self.id.clone(),
+            keys.clone(),
+            (selected < n).then_some(selected),
+            self.scroll.as_ref(),
+            window,
+            cx,
+        );
+        let state = wave.state.clone();
+        let cover = self.ground.unwrap_or(p.desk).alpha(PILL_COVER);
         let now = anim::now();
         let dragging = cx.has_active_drag();
         let (offsets, lifted, moving, natural, let_go) = state.update(cx, |st, cx| {
-            st.rects.resize(n, None);
-            st.natural.resize(n, None);
-            st.selected = selected;
-            st.keys = keys.clone();
             // Let go anywhere but on the row: everything springs home.
             let let_go = !dragging && st.drag.is_some();
             if let_go && let Some(d) = st.drag.take() {
@@ -1326,10 +1462,10 @@ impl RenderOnce for PillGroup {
         for (i, pill) in self.pills.into_iter().enumerate() {
             let on = i == selected;
             let pid = keys[i].clone();
-            let spec = Spec::new(Tone::Clear, pill_h / 2.0)
+            let spec = Spec::new(pill.tone, pill_h / 2.0)
                 .origin(glass::SAMPLE_ORIGINS[i % 4])
                 .ground(Ground::Uneven);
-            let ink = p.ink(if on { 1 } else { 3 });
+            let ink = p.ink(if on { 1 } else { 2 });
             let f = self.on_change.clone();
             let face = match &pill.content {
                 Some(build) => build(window, cx),
@@ -1407,12 +1543,13 @@ impl RenderOnce for PillGroup {
                     loading: pill.loading,
                     ..Mode::default()
                 },
-                on,
+                on && !wave.travelling(),
                 spec,
                 window,
                 cx,
             )
             .relative()
+            .bg(cover)
             .h(px(pill_h))
             .pl(px(before))
             .pr(px(after))
@@ -1428,7 +1565,7 @@ impl RenderOnce for PillGroup {
             .when(dx != 0.0 || dy != 0.0, |el| el.left(px(dx)).top(px(dy)))
             // Its copy is in the hand; its slot stays.
             .when(lifted.as_ref() == Some(&pid), |el| el.opacity(0.0))
-            .child(measure(state.clone(), i))
+            .child(wave.over(i, spec, p))
             .children(spread)
             .child(face)
             .role(gpui::Role::Tab)
@@ -1521,10 +1658,13 @@ mod tests {
         assert!(mid.is_some_and(|(_, _, travelling)| travelling));
         let settling = band_at(
             &s,
-            start + motion::wave::duration(1) + Duration::from_millis(20),
+            start + motion::wave::TABS.duration(1) + Duration::from_millis(20),
         );
         assert!(settling.is_some_and(|(_, k, travelling)| !travelling && k > 0.0 && k < 1.0));
-        let done = band_at(&s, start + motion::wave::duration(1) + motion::wave::SETTLE);
+        let done = band_at(
+            &s,
+            start + motion::wave::TABS.duration(1) + motion::wave::TABS.settle,
+        );
         assert!(done.is_none());
     }
 

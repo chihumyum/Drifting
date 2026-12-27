@@ -358,7 +358,6 @@ fn layout(ws: &mut Workspace, window: &mut gpui::Window, cx: &mut Context<Worksp
     ws.left.reveal.set(1.0);
     ws.right.reveal.set(0.0);
     ws.left.panes = dr_shell::panes::Panes::single(LeftTab::Structure);
-    ws.dock_locked = true;
 }
 
 /// The chapters on the left, the 素材库 tab on the right.

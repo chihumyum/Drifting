@@ -2127,8 +2127,6 @@
   },
   "topTimeline": {
     "closeTab": "關閉分頁",
-    "dockLock": "保持展開",
-    "dockUnlock": "收回為圓點",
     "newEntity": "建立實體",
     "untitled": {
       "library_item": "未命名素材"

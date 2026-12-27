@@ -1419,7 +1419,7 @@ fn the_left_tabs_peel_off_and_wave_to_the_new_tab(cx: &mut TestAppContext) {
         tab_block(cx).is_none(),
         "while the wave travels the destination tab waits un-lit"
     );
-    let travel = dr_ui::tokens::motion::wave::duration(2);
+    let travel = dr_ui::tokens::motion::wave::TABS.duration(2);
     at_time(t0 + travel / 2, cx);
     assert!(
         tab_block(cx).is_none(),

@@ -2148,8 +2148,6 @@
   },
   "topTimeline": {
     "closeTab": "Cerrar pestaña",
-    "dockLock": "Mantener abierto",
-    "dockUnlock": "Plegar a puntos",
     "newEntity": "Crear entidad",
     "untitled": {
       "library_item": "Material sin título"

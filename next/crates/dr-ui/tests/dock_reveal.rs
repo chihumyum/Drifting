@@ -50,7 +50,7 @@ const AWAY: (f32, f32) = (700.0, 500.0);
 struct Host {
     names: Vec<String>,
     active: usize,
-    locked: bool,
+    kept_open: bool,
     /// Presses and double clicks that reached the strip under the dock.
     under: Rc<Cell<(usize, usize)>>,
 }
@@ -114,7 +114,7 @@ impl Render for Host {
                     .flex_row()
                     .child(
                         TabDock::new("dock", tabs, Some(self.active))
-                            .locked(self.locked)
+                            .open(self.kept_open)
                             .on_change(|_, _, _| {})
                             // As the shell's dock adds its double and middle
                             // clicks: the dock's own work on its pills stays.
@@ -128,7 +128,7 @@ fn host(cx: &mut TestAppContext, active: usize) -> (gpui::Entity<Host>, &mut Vis
     let (view, cx) = cx.add_window_view(move |_, _| Host {
         names: (0..10).map(|i| format!("t{i}")).collect(),
         active,
-        locked: false,
+        kept_open: false,
         under: Rc::default(),
     });
     cx.update(|window, _| window.activate_window());
@@ -163,6 +163,11 @@ fn open_it(cx: &mut VisualTestContext) {
         Modifiers::default(),
     );
     frame(cx);
+    settle(cx);
+}
+
+/// The pills are grown and the row is where it goes.
+fn settle(cx: &mut VisualTestContext) {
     for _ in 0..8 {
         pass(cx, Duration::from_millis(60));
     }
@@ -186,7 +191,7 @@ fn the_open_pill_shows_once_the_pills_have_grown(cx: &mut TestAppContext) {
 }
 
 /// Another open tab while the dock is folded comes into view when it opens;
-/// another one while it is open, at once; and a preview replaced in the open
+/// another one while it is open, slid there; and a preview replaced in the open
 /// tab's place (the same place, another tab) too. Before, only a change of
 /// place counted, and nothing came into view while the dock was folded.
 #[gpui::test]
@@ -206,14 +211,23 @@ fn a_new_open_tab_comes_into_view(cx: &mut TestAppContext) {
     open_it(cx);
     assert!(shows(cx, "t9"), "the open tab once the dock opened");
 
-    // Open, another tab: at once.
+    // Open, another tab: the row slides there.
+    let at = |cx: &mut VisualTestContext| bounds(cx, "pill-t9").expect("pill").left();
+    let from = at(cx);
     view.update(cx, |h, cx| {
         h.active = 1;
         cx.notify();
     });
     frame(cx);
-    frame(cx);
+    pass(cx, Duration::from_millis(100));
+    let part = at(cx);
+    settle(cx);
     assert!(shows(cx, "t1"), "another open tab, while open");
+    let there = at(cx);
+    assert!(
+        from + px(20.0) < part && part + px(20.0) < there,
+        "{from:?} {part:?} {there:?}"
+    );
 
     // Scrolled away by hand, then a preview replaced in the open tab's
     // place: it comes back into view.
@@ -221,8 +235,7 @@ fn a_new_open_tab_comes_into_view(cx: &mut TestAppContext) {
         h.active = 9;
         cx.notify();
     });
-    frame(cx);
-    frame(cx);
+    settle(cx);
     assert!(shows(cx, "t9"));
     let over = point(px(ORIGIN + WIDTH / 2.0), px(ORIGIN + 10.0));
     cx.simulate_event(ScrollEvent {
@@ -239,8 +252,7 @@ fn a_new_open_tab_comes_into_view(cx: &mut TestAppContext) {
         h.names[9] = "t9-replaced".into();
         cx.notify();
     });
-    frame(cx);
-    frame(cx);
+    settle(cx);
     assert!(
         shows(cx, "t9-replaced"),
         "the preview in the open tab's place"
@@ -254,7 +266,7 @@ fn a_new_open_tab_comes_into_view(cx: &mut TestAppContext) {
 fn a_press_on_the_dock_stays_the_docks(cx: &mut TestAppContext) {
     let (view, cx) = host(cx, 0);
     view.update(cx, |h, cx| {
-        h.locked = true;
+        h.kept_open = true;
         cx.notify();
     });
     frame(cx);

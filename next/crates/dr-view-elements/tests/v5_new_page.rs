@@ -409,10 +409,7 @@ fn cmd_n_and_the_docks_plus_open_the_new_page_and_never_go_home(cx: &mut TestApp
     wait(&ws, cx, "the chapter again", |w, _| {
         w.nav.page() == Page::Target(entry(&ids.chapter))
     });
-    ws.update(cx, |w, cx| {
-        w.dock_locked = true;
-        cx.notify();
-    });
+    // At the page's head the row is open by itself.
     press(cx, DOCK_NEW);
     wait(&ws, cx, "the 「新建」 page from the dock", |w, _| {
         w.nav.page() == Page::New

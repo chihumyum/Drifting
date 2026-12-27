@@ -31,6 +31,7 @@ pub mod page_actions;
 mod page_panels;
 pub mod phone;
 mod phone_keys;
+mod reading;
 mod recent;
 pub mod review;
 mod sea;
@@ -439,15 +440,17 @@ pub struct SideLayout<T> {
 }
 
 /// A book's local layout (loro-schema.md, 「不进书目文档的：本机布局」):
-/// the tab tree, the sidebars, the dock lock. Kept in the settings file
+/// the tab tree, the sidebars. Kept in the settings file
 /// under the book's id; never in the book document.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct BookLayout {
     pub nav: Navigator,
     pub left: SideLayout<LeftTab>,
     pub right: SideLayout<RightTab>,
+    /// A phone's papers all have their names in the row at its foot, not
+    /// the one in front alone.
     #[serde(default)]
-    pub dock_locked: bool,
+    pub papers_named: bool,
     /// The outline rail in the page's left margin is hidden.
     #[serde(default)]
     pub outline_hidden: bool,
@@ -617,7 +620,10 @@ pub struct Workspace {
     pub nav: Navigator,
     pub left: Sidebar<LeftTab>,
     pub right: Sidebar<RightTab>,
-    pub dock_locked: bool,
+    /// The page in front as it is read, for the row of open documents.
+    reading: reading::Reading,
+    /// See [`BookLayout::papers_named`].
+    pub papers_named: bool,
     /// The outline rail is hidden (the corner's outline button).
     pub outline_hidden: bool,
     /// Immersive writing: only the paper (the incense stick, ⌘⇧↩).
@@ -861,7 +867,8 @@ impl Workspace {
             pending_v3_links: Vec::new(),
             left: Sidebar::new(None, LeftTab::Structure, |_| true),
             right: Sidebar::new(None, RightTab::Review, |_| true),
-            dock_locked: false,
+            reading: Default::default(),
+            papers_named: false,
             outline_hidden: false,
             immersive: false,
             immersion: Default::default(),
@@ -939,17 +946,17 @@ impl Workspace {
     }
 
     /// The saved layout of the book shown: its tabs (checked against the
-    /// book once its lists arrive), the sidebars, the dock lock.
+    /// book once its lists arrive), the sidebars.
     fn restore_layout(&mut self, cx: &mut Context<Self>) {
         let saved: Option<BookLayout> = Settings::read(cx)
             .layout(&self.book_id)
             .and_then(|v| serde_json::from_value(v.clone()).ok());
-        let (nav, left, right, dock_locked, outline_hidden, positions) = match &saved {
+        let (nav, left, right, papers_named, outline_hidden, positions) = match &saved {
             Some(l) => (
                 Navigator::restored(l.nav.clone(), |_| true),
                 Some(l.left.clone()),
                 Some(l.right.clone()),
-                l.dock_locked,
+                l.papers_named,
                 l.outline_hidden,
                 l.book_positions.clone(),
             ),
@@ -984,7 +991,7 @@ impl Workspace {
         self.nav = nav;
         self.left = Sidebar::new(left, LeftTab::Structure, |_| true);
         self.right = Sidebar::new(right, RightTab::Review, |_| true);
-        self.dock_locked = dock_locked;
+        self.papers_named = papers_named;
         self.outline_hidden = outline_hidden;
         self.book_positions = positions;
         self.editors.clear();
@@ -1831,7 +1838,7 @@ impl Workspace {
             nav: self.nav.clone(),
             left: self.left.saved(),
             right: self.right.saved(),
-            dock_locked: self.dock_locked,
+            papers_named: self.papers_named,
             outline_hidden: self.outline_hidden,
             book_positions: self.book_positions.clone(),
             bottom: self.bottom.layout.clone(),

@@ -1185,7 +1185,6 @@ fn the_shell_draws_every_layer(cx: &mut TestAppContext) {
         ws.open(chapter(2), Open::PREVIEW, cx);
         ws.nav.activate(0);
         ws.nav.split_with(1, dr_shell::nav::Side::Right);
-        ws.dock_locked = true;
     });
     cx.run_until_parked();
     cx.update(|window, cx| window.draw(cx).clear(cx));

@@ -2127,8 +2127,6 @@
   },
   "topTimeline": {
     "closeTab": "탭 닫기",
-    "dockLock": "열린 상태 유지",
-    "dockUnlock": "점으로 접기",
     "newEntity": "개체 만들기",
     "untitled": {
       "library_item": "이름 없는 자료"
