@@ -296,7 +296,9 @@ impl ConnectionView {
                 if ready && !settings {
                     entity.update(cx, |view, cx| {
                         let selected = view.connections.update(cx, |connections, cx| {
-                            connections.select_provider(provider, cx)
+                            let selected = connections.select_provider(provider, cx);
+                            connections.load_catalog(provider, cx);
+                            selected
                         });
                         if selected {
                             cx.emit(ConnectionEvent::Connected);

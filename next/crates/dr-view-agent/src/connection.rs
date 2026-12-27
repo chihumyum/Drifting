@@ -76,7 +76,8 @@ pub struct Preferences {
 
 impl Default for Preferences {
     fn default() -> Self {
-        let model = catalog::bundled_models(Provider::Deepseek).remove(0);
+        let models = catalog::bundled_models(Provider::Deepseek);
+        let model = catalog::newest(&models).expect("a bundled model").clone();
         Self {
             route: ModelRoute {
                 provider: model.provider,
@@ -110,6 +111,23 @@ impl Preferences {
             })
             .unwrap_or_default()
     }
+}
+
+/// Device memory: what the provider's list said of the selected model, where
+/// the bundled list has not got it. Until that list is read again the model
+/// is known by this.
+pub const KNOWN_MODEL_KEY: &str = "agent.known_model";
+
+fn known_model(route: &ModelRoute, cx: &App) -> Option<ModelInfo> {
+    Settings::device_memory(cx, KNOWN_MODEL_KEY)
+        .and_then(|value| serde_json::from_value::<ModelInfo>(value).ok())
+        .filter(|model| model.provider == route.provider && model.id == route.model)
+        .filter(is_unbundled)
+}
+
+fn is_unbundled(model: &ModelInfo) -> bool {
+    let bundled = catalog::bundled_models(model.provider);
+    !bundled.iter().any(|m| m.id == model.id)
 }
 
 pub fn thinking_levels(model: &ModelInfo) -> Vec<ThinkingLevel> {
@@ -406,6 +424,9 @@ pub struct Connections {
     generation: u64,
     refresh_generation: u64,
     catalog_generation: HashMap<Provider, u64>,
+    /// The model a provider was begun with, nobody's choice: the newest of
+    /// its own list takes its place once that is read.
+    begun: Option<(Provider, String)>,
     login_cancel: Option<LoginCancellation>,
     task: Option<Task<()>>,
     local: Vec<LocalServer>,
@@ -432,6 +453,7 @@ impl Connections {
                 service.driver.consents().agree(recipient);
             }
         }
+        let known = known_model(&preferences.route, cx);
         let mut connections = Self {
             service,
             preferences,
@@ -442,10 +464,13 @@ impl Connections {
             catalogs: PROVIDERS
                 .into_iter()
                 .map(|provider| {
+                    let known = known.iter().filter(|m| m.provider == provider);
+                    let mut models = catalog::bundled_models(provider);
+                    models.extend(known.cloned());
                     (
                         provider,
                         Catalog {
-                            models: catalog::bundled_models(provider),
+                            models,
                             source: CatalogSource::Bundled,
                             refresh_after_ms: 0,
                             failure: None,
@@ -462,6 +487,7 @@ impl Connections {
             generation: 0,
             refresh_generation: 0,
             catalog_generation: HashMap::new(),
+            begun: None,
             login_cancel: None,
             task: None,
             local: local::read(cx),
@@ -666,20 +692,51 @@ impl Connections {
             }
         });
         local::write_selected(self.preferences.local_server.as_deref(), cx);
+        let known = self.selected_model().filter(|model| is_unbundled(model));
+        let known = known.map(|model| serde_json::to_value(model).expect("a model is JSON"));
+        Settings::set_device_memory(cx, KNOWN_MODEL_KEY, known);
         cx.refresh_windows();
     }
 
+    /// Goes on with `provider`: the model the author chose of it, or the
+    /// newest it has ([`catalog::newest`]). The bundled list says which that
+    /// is until the provider's own is here.
     pub fn select_provider(&mut self, provider: Provider, cx: &mut Context<Self>) -> bool {
-        if self.operation.is_some() || self.readiness(provider) != Readiness::Ready {
+        let route = &self.preferences.route;
+        let models = catalog::bundled_models(provider);
+        let bundled = catalog::newest(&models).map(|model| model.id.as_str());
+        let chosen = route.provider == provider
+            && Some(route.model.as_str()) != bundled
+            && self.models(provider).iter().any(|m| m.id == route.model);
+        let id = if chosen {
+            Some(route.model.clone())
+        } else {
+            catalog::newest(self.models(provider)).map(|model| model.id.clone())
+        };
+        let Some(id) = id.filter(|id| self.select_model(provider, id, cx)) else {
             return false;
+        };
+        self.begun = (!chosen).then_some((provider, id));
+        true
+    }
+
+    /// The list of `provider` came in: a model it was only begun with gives
+    /// way to the newest there.
+    fn begin_with_newest(&mut self, provider: Provider, cx: &mut Context<Self>) {
+        let live = self
+            .catalog(provider)
+            .is_some_and(|catalog| catalog.source != CatalogSource::Bundled);
+        let Some((_, begun)) = self.begun.take_if(|(of, _)| live && *of == provider) else {
+            return;
+        };
+        let route = &self.preferences.route;
+        let newest = catalog::newest(self.models(provider)).map(|model| model.id.clone());
+        if route.provider == provider
+            && route.model == begun
+            && let Some(newest) = newest.filter(|id| *id != begun)
+        {
+            self.select_model(provider, &newest, cx);
         }
-        let id = self
-            .models(provider)
-            .iter()
-            .find(|model| model.id == self.preferences.route.model)
-            .or_else(|| self.models(provider).first())
-            .map(|model| model.id.clone());
-        id.is_some_and(|id| self.select_model(provider, &id, cx))
     }
 
     pub fn select_model(&mut self, provider: Provider, id: &str, cx: &mut Context<Self>) -> bool {
@@ -701,6 +758,7 @@ impl Connections {
             local: None,
         };
         self.preferences.local_server = None;
+        self.begun = None;
         self.failure = None;
         self.save(cx);
         cx.notify();
@@ -797,12 +855,22 @@ impl Connections {
         let http = service.driver.http().clone();
         let task = http.spawn(async move { service.list(provider).await });
         cx.spawn(async move |this, cx| {
-            if let Ok(catalog) = task.await {
+            if let Ok(mut catalog) = task.await {
                 this.update(cx, |this, cx| {
                     if this.catalog_generation.get(&provider) == Some(&generation)
                         && this.readiness(provider) == Readiness::Ready
                     {
+                        // The list could not be had: the one selected is
+                        // still what it was.
+                        if catalog.source == CatalogSource::Bundled
+                            && let Some(known) = this.selected_model()
+                            && known.provider == provider
+                            && is_unbundled(known)
+                        {
+                            catalog.models.push(known.clone());
+                        }
                         this.catalogs.insert(provider, catalog);
+                        this.begin_with_newest(provider, cx);
                         cx.notify();
                     }
                 })
@@ -887,7 +955,7 @@ impl Connections {
             .models(provider)
             .iter()
             .find(|model| model.id == self.preferences.route.model)
-            .or_else(|| self.models(provider).first())
+            .or_else(|| catalog::newest(self.models(provider)))
             .cloned()
         else {
             return;
@@ -927,7 +995,7 @@ impl Connections {
             .models(provider)
             .iter()
             .find(|model| model.id == self.preferences.route.model)
-            .or_else(|| self.models(provider).first())
+            .or_else(|| catalog::newest(self.models(provider)))
             .cloned()
         else {
             return;
