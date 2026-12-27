@@ -95,7 +95,7 @@ fn another_device_sees_a_change_at_once() {
 fn a_deletion_alone_goes_up_by_itself() {
     let server = FakeSyncServer::start(TOKEN);
     let a = Running::start(&server, patient());
-    let deleted = |kind: &str| {
+    let sent = |kind: &str| {
         let records = server.records();
         records
             .iter()
@@ -104,17 +104,18 @@ fn a_deletion_alone_goes_up_by_itself() {
     };
     // Nothing of these is on this device: the deletion is all there is.
     a.device.lib.purge_asset("b2", "asset-elsewhere").unwrap();
-    until("the attachment's tombstone", || deleted("assetPurge") == 1);
+    until("the attachment's tombstone", || sent("assetPurge") == 1);
     a.device.lib.purge_book("b3").unwrap();
-    until("the book's tombstone", || deleted("bookPurge") == 1);
+    until("the book's tombstone", || sent("bookPurge") == 1);
 
     a.device.write("doc:one", "一。");
     a.device.attach("asset-one", b"synthetic");
-    until("the uploads", || server.stored_object_count() == 2);
+    // By kind: the two tombstones above are stored objects too.
+    until("the uploads", || sent("update") == 1 && sent("asset") == 1);
     a.device.lib.purge_asset(common::BOOK, "asset-one").unwrap();
-    until("the attachment's tombstone", || deleted("assetPurge") == 2);
+    until("the attachment's tombstone", || sent("assetPurge") == 2);
     a.device.lib.purge_book(common::BOOK).unwrap();
-    until("the book's tombstone", || deleted("bookPurge") == 2);
+    until("the book's tombstone", || sent("bookPurge") == 2);
 }
 
 #[test]
