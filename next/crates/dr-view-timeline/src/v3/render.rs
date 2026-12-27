@@ -1033,7 +1033,6 @@ impl Timeline {
             )
             .mark(mark)
             .color_opt(color)
-            .italic(true)
             .on_click(cx.listener({
                 let id = id.clone();
                 move |this, e, _, cx| this.open(&id, e, cx)

@@ -43,7 +43,8 @@ says "native-code: 'arm64-v8a'"
 names="$(unzip -Z1 "$apk")"
 [[ "$(grep -c '\.so$' <<<"$names")" == 1 ]] || fail "it has more than the one library"
 for face in DriftingSans-Regular DriftingSans-Medium DriftingSans-SemiBold \
-    DriftingSerif-Regular DriftingSerif-Bold SarasaMonoSC-Regular NotoColorEmoji; do
+    DriftingSerif-Regular DriftingSerif-Bold DriftingSerif-Italic DriftingSerif-BoldItalic \
+    SarasaMonoSC-Regular NotoColorEmoji; do
     grep -qxF "assets/fonts/$face.ttf" <<<"$names" || fail "no $face"
 done
 

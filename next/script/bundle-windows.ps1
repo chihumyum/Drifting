@@ -94,6 +94,8 @@ $faces = @(
   'DriftingSans-SemiBold.ttf',
   'DriftingSerif-Regular.ttf',
   'DriftingSerif-Bold.ttf',
+  'DriftingSerif-Italic.ttf',
+  'DriftingSerif-BoldItalic.ttf',
   'SarasaMonoSC-Regular.ttf',
   'OFL-1.1.txt'
 )

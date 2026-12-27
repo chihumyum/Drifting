@@ -157,6 +157,22 @@
       "sha256": "344e9014917489fed562b5cf421f6872d3a531216568576907c7e19f4aa5196e"
     },
     {
+      "file": "DriftingSerif-Italic.ttf",
+      "family": "Drifting Serif",
+      "weight": 400,
+      "slant_of": "DriftingSerif-Regular.ttf",
+      "slant": 12,
+      "sha256": "79a83d817178bcaa9bd91a16c3b5cdbfb0f40f312338f23417f7b8b45fb29433"
+    },
+    {
+      "file": "DriftingSerif-BoldItalic.ttf",
+      "family": "Drifting Serif",
+      "weight": 700,
+      "slant_of": "DriftingSerif-Bold.ttf",
+      "slant": 12,
+      "sha256": "8f0de01be28459c7d3918c35b93cca2df8df2895ca22e234f2007abaefe1aec9"
+    },
+    {
       "file": "SarasaMonoSC-Regular.ttf",
       "copy": "sarasa-mono-sc",
       "sha256": "8c8a032ef20b5db2e0ecb08f87cd4e427b4cf4752168507b026d70e8c699fc58"

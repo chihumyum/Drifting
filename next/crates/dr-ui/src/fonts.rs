@@ -9,7 +9,7 @@
 //! | Role | Family | Built from | Faces |
 //! | --- | --- | --- | --- |
 //! | Interface, entities | Drifting Sans | Inter 14pt + Noto Sans SC | 400 500 600 |
-//! | Structure, prose | Drifting Serif | Newsreader 16pt + Noto Serif SC | 400 700 |
+//! | Structure, prose | Drifting Serif | Newsreader 16pt + Noto Serif SC | 400 700, and both slanted |
 //! | Index | Sarasa Mono SC | unchanged | 400 |
 //!
 //! Drifting Sans' Latin was Source Sans 3 until 2026-12-06, when the author
@@ -17,6 +17,11 @@
 //! may ship) that draws the same on macOS and Windows: Inter. Its line box
 //! is still the one Source Sans 3 gave, so no line moved
 //! ([`tests::the_sans_line_box_stayed_put`]).
+//!
+//! Only the serif has an italic: the words an author, or an answer, made so.
+//! Neither Chinese face has one of its own and GPUI on macOS, iOS and Android
+//! slants nothing itself, so it is the upright face leaning over, built like
+//! the others. The interface itself asks for no italic anywhere.
 //!
 //! Text that names no role is drawn in Drifting Sans because every root GPUI
 //! draws under names it ([`crate::style::DrStyled::ui_root`]); GPUI's own
@@ -46,27 +51,16 @@ pub const SERIF: &str = "Drifting Serif";
 pub const MONO: &str = "Sarasa Mono SC";
 
 /// Every face dr-ui loads, by file name.
-pub const FACES: [&str; 6] = [
+pub const FACES: [&str; 8] = [
     "DriftingSans-Regular.ttf",
     "DriftingSans-Medium.ttf",
     "DriftingSans-SemiBold.ttf",
     "DriftingSerif-Regular.ttf",
     "DriftingSerif-Bold.ttf",
+    "DriftingSerif-Italic.ttf",
+    "DriftingSerif-BoldItalic.ttf",
     "SarasaMonoSC-Regular.ttf",
 ];
-
-/// Whether the platform's text system answers an italic request on a family
-/// that has no italic face by slanting the upright one. None of [`FACES`] is
-/// italic, so for the interface every italic request is such a request.
-///
-/// GPUI on macOS picks among a family's own faces and never slants one: an
-/// italic request on any bundled family at any weight draws the very face,
-/// glyphs and raster of the upright request (checked 2026-11-24), Latin
-/// and Chinese alike. DirectWrite on Windows answers it with an oblique
-/// simulation of the upright face, Chinese included. The author
-/// (2026-11-23): Windows draws what macOS draws, so there the interface
-/// does not ask ([`crate::style::DrStyled::italic_face`]).
-pub const SYNTHESIZES_ITALIC: bool = cfg!(windows);
 
 /// Points dr-ui at a folder of fonts, before anything else is tried.
 pub const DIR_ENV: &str = "DRIFTING_FONTS_DIR";
@@ -165,7 +159,7 @@ pub fn locate() -> Result<PathBuf, FontsMissing> {
 
 /// Maps one face into memory for the life of the process. GPUI reads it in
 /// place: pages come in as glyphs are drawn, so starting costs nothing
-/// like reading 72 MB.
+/// like reading 102 MB.
 fn map(path: &Path) -> Result<&'static [u8], String> {
     let file = std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
     // SAFETY: the fonts are build products in a cache or a bundle; nothing
@@ -495,12 +489,12 @@ mod tests {
         assert_eq!(rename(&mut face, "a name longer than the one there"), None);
     }
 
-    /// [`SYNTHESIZES_ITALIC`] leaves italic requests out on Windows because
-    /// no bundled face has italic glyphs to draw: every one is upright
-    /// (`OS/2` neither italic nor oblique, `head` not italic, `post` with no
-    /// slant). A bundle that gains an italic face has to look at that again.
+    /// The two italics say so everywhere a platform looks (`OS/2`, `head`,
+    /// `post`), and no other face does: a family's upright and italic faces
+    /// are told apart by that alone. Leaning moves nothing on a line: every
+    /// glyph is as wide as the upright one.
     #[test]
-    fn no_bundled_face_is_italic() {
+    fn the_serifs_italics_lean_and_are_as_wide() {
         let dir = match locate() {
             Ok(dir) => dir,
             Err(missing) if std::env::var_os("DR_UI_REQUIRE_FONTS").is_some() => {
@@ -510,15 +504,33 @@ mod tests {
         };
         for face in FACES {
             let bytes = std::fs::read(dir.join(face)).expect("readable");
+            let italic = face.contains("Italic");
             let os2 = table(&bytes, b"OS/2").expect("an OS/2 table");
             let fs_selection = u16::from_be_bytes([os2[62], os2[63]]);
-            assert_eq!(fs_selection & 0x0001, 0, "{face}: OS/2 says italic");
+            assert_eq!(fs_selection & 0x0001 != 0, italic, "{face}: OS/2");
             assert_eq!(fs_selection & 0x0200, 0, "{face}: OS/2 says oblique");
             let head = table(&bytes, b"head").expect("a head table");
             let mac_style = u16::from_be_bytes([head[44], head[45]]);
-            assert_eq!(mac_style & 0x0002, 0, "{face}: head says italic");
+            assert_eq!(mac_style & 0x0002 != 0, italic, "{face}: head");
             let post = table(&bytes, b"post").expect("a post table");
-            assert_eq!(&post[4..8], &[0, 0, 0, 0], "{face}: post has a slant");
+            let slant = i16::from_be_bytes([post[4], post[5]]);
+            assert_eq!(slant, if italic { -12 } else { 0 }, "{face}: post");
+            if italic {
+                let upright = face
+                    .replace("BoldItalic", "Bold")
+                    .replace("Italic", "Regular");
+                let upright = std::fs::read(dir.join(upright)).expect("readable");
+                let widths = |face: &[u8]| -> Vec<[u8; 2]> {
+                    let hmtx = table(face, b"hmtx").expect("an hmtx table");
+                    // Past these the table holds side bearings alone.
+                    let hhea = table(face, b"hhea").expect("an hhea table");
+                    let many = u16::from_be_bytes([hhea[34], hhea[35]]).into();
+                    let wide = hmtx.as_chunks::<4>().0.iter().take(many);
+                    wide.map(|m| [m[0], m[1]]).collect()
+                };
+                assert_eq!(widths(&bytes), widths(&upright), "{face}: widths");
+                assert_eq!(table(&bytes, b"GSUB"), table(&upright, b"GSUB"), "{face}");
+            }
         }
     }
 

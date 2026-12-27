@@ -128,7 +128,8 @@ fi
 
 fonts="${DRIFTING_FONTS_DIR:-$next/.cache/fonts}"
 faces=(DriftingSans-Regular DriftingSans-Medium DriftingSans-SemiBold
-    DriftingSerif-Regular DriftingSerif-Bold SarasaMonoSC-Regular)
+    DriftingSerif-Regular DriftingSerif-Bold DriftingSerif-Italic DriftingSerif-BoldItalic
+    SarasaMonoSC-Regular)
 for face in "${faces[@]}"; do
     [[ -f "$fonts/$face.ttf" ]] || fail "missing $fonts/$face.ttf (python3 crates/dr-ui/script/build-fonts.py)"
 done

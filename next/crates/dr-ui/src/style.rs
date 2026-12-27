@@ -4,7 +4,7 @@ use std::sync::{Arc, OnceLock};
 
 use gpui::{ElementId, FontFeatures, FontWeight, SharedString, Styled, px};
 
-use crate::fonts::{self, Role};
+use crate::fonts::Role;
 
 pub trait DrStyled: Styled + Sized {
     /// The family of a text role, and the fallback chain it names
@@ -48,19 +48,6 @@ pub trait DrStyled: Styled + Sized {
         self.text_style().font_features = Some(features);
         self
     }
-
-    /// Italic as the face draws it, never a slant made up for glyphs that
-    /// have no italic (a preview's name, a lane's name): on macOS this is
-    /// GPUI's `italic()` unchanged; where the platform would slant the
-    /// upright face instead ([`fonts::SYNTHESIZES_ITALIC`], Windows) it asks
-    /// for nothing, so the text stays as macOS draws it.
-    fn italic_face(self) -> Self {
-        if fonts::SYNTHESIZES_ITALIC {
-            self
-        } else {
-            self.italic()
-        }
-    }
 }
 
 impl<T: Styled> DrStyled for T {}
@@ -68,23 +55,4 @@ impl<T: Styled> DrStyled for T {}
 /// The id of a part of `parent` (its mark, its card, its list).
 pub fn child_id(parent: &ElementId, name: impl Into<SharedString>) -> ElementId {
     ElementId::NamedChild(Arc::new(parent.clone()), name.into())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use gpui::FontStyle;
-
-    /// On macOS `italic_face` is GPUI's `italic()` as it was; on Windows,
-    /// where an italic request on the bundled faces is a made-up slant, it
-    /// asks for nothing (the macOS half runs on macOS CI, the Windows half
-    /// on Windows CI).
-    #[test]
-    fn italic_face_asks_for_italic_only_where_none_is_made_up() {
-        let mut asked = gpui::div().italic_face();
-        let plain = gpui::div().italic().text_style().font_style;
-        assert_eq!(plain, Some(FontStyle::Italic));
-        let expected = if cfg!(windows) { None } else { plain };
-        assert_eq!(asked.text_style().font_style, expected);
-    }
 }
