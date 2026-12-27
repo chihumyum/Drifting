@@ -1760,8 +1760,10 @@
     "keys": {
       "actions": {
         "closeActiveTab": {
-          "desc": "현재 탭을 닫습니다",
           "label": "현재 탭 닫기"
+        },
+        "closePage": {
+          "desc": "현재 탭을 닫습니다"
         },
         "findInEditor": {
           "desc": "현재 열린 편집기에서 텍스트를 찾습니다",

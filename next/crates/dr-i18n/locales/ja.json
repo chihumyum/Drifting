@@ -1760,8 +1760,10 @@
     "keys": {
       "actions": {
         "closeActiveTab": {
-          "desc": "現在のタブを閉じます",
           "label": "現在のタブを閉じる"
+        },
+        "closePage": {
+          "desc": "現在のタブを閉じます"
         },
         "findInEditor": {
           "desc": "現在開いているエディタのテキストを検索します",

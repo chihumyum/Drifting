@@ -610,6 +610,9 @@
     },
     "keys": {
       "actions": {
+        "closePage": {
+          "desc": "Ferme l’onglet actif"
+        },
         "focusLeftSidebar": {
           "desc": "Parcourez la barre latérale gauche avec les flèches ; appuyez à nouveau ou sur Échap pour revenir à la page",
           "label": "Aller dans la barre latérale gauche"

@@ -1768,8 +1768,10 @@
     "keys": {
       "actions": {
         "closeActiveTab": {
-          "desc": "Close the active tab",
           "label": "Close active tab"
+        },
+        "closePage": {
+          "desc": "Close the active tab"
         },
         "findInEditor": {
           "desc": "Find text in the currently open editor",

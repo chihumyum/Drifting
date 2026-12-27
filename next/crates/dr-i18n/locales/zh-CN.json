@@ -1751,8 +1751,10 @@
     "keys": {
       "actions": {
         "closeActiveTab": {
-          "desc": "关闭当前的标签页",
           "label": "关闭当前标签页"
+        },
+        "closePage": {
+          "desc": "关闭当前的标签页"
         },
         "findInEditor": {
           "desc": "在当前打开的编辑器中查找文本",

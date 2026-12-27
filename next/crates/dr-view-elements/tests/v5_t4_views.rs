@@ -267,7 +267,7 @@ fn lane_page_orders_members_by_the_scale_and_keeps_residents_in_manual_order() {
     let manual = vec![r_c.clone(), r_a.clone(), r_b.clone()];
 
     // Order in View A: Members [m_y, m_z, m_x].
-    for (entry, at) in [(&m_y, 4.0), (&m_z, 5.0), (&m_x, 6.0)] {
+    for (entry, at) in [(&m_y, 10.0), (&m_z, 20.0), (&m_x, 30.0)] {
         call(
             &ws,
             "timeline_view.place",

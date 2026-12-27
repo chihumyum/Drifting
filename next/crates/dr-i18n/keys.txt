@@ -858,7 +858,6 @@ settings.hosted.sync_now
 settings.hosted.sync_title
 settings.hosted.title
 settings.hosted.working
-settings.keys.actions.closeActiveTab.desc
 settings.keys.actions.closeActiveTab.label
 settings.keys.actions.findInEditor.desc
 settings.keys.actions.findInEditor.label

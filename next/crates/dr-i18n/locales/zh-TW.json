@@ -1760,8 +1760,10 @@
     "keys": {
       "actions": {
         "closeActiveTab": {
-          "desc": "關閉目前的分頁",
           "label": "關閉目前分頁"
+        },
+        "closePage": {
+          "desc": "關閉目前的分頁"
         },
         "findInEditor": {
           "desc": "尋找目前開啟編輯器中的文字",

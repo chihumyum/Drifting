@@ -1781,8 +1781,10 @@
     "keys": {
       "actions": {
         "closeActiveTab": {
-          "desc": "Cierra la pestaña activa",
           "label": "Cerrar pestaña actual"
+        },
+        "closePage": {
+          "desc": "Cierra la pestaña activa"
         },
         "findInEditor": {
           "desc": "Busca texto en el editor abierto",

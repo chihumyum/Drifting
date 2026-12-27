@@ -1781,8 +1781,10 @@
     "keys": {
       "actions": {
         "closeActiveTab": {
-          "desc": "Ferme l’onglet actif",
           "label": "Fermer l’onglet actif"
+        },
+        "closePage": {
+          "desc": "Ferme l’onglet actif"
         },
         "findInEditor": {
           "desc": "Recherche du texte dans l’éditeur ouvert",

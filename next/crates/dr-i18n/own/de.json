@@ -604,6 +604,9 @@
     },
     "keys": {
       "actions": {
+        "closePage": {
+          "desc": "Schließt den aktiven Tab"
+        },
         "focusLeftSidebar": {
           "desc": "Die linke Seitenleiste mit den Pfeiltasten durchgehen; erneut drücken oder Esc, um zur Seite zurückzukehren",
           "label": "In die linke Seitenleiste"

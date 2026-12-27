@@ -596,6 +596,9 @@
     },
     "keys": {
       "actions": {
+        "closePage": {
+          "desc": "關閉目前的分頁"
+        },
         "focusLeftSidebar": {
           "desc": "鍵盤到左欄裡用方向鍵走；再按一次或按 Esc 回到頁面",
           "label": "進出左欄"

@@ -1781,8 +1781,10 @@
     "keys": {
       "actions": {
         "closeActiveTab": {
-          "desc": "Fecha a aba ativa",
           "label": "Fechar aba ativa"
+        },
+        "closePage": {
+          "desc": "Fecha a aba ativa"
         },
         "findInEditor": {
           "desc": "Busca texto no editor aberto",
