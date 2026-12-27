@@ -1549,22 +1549,39 @@ fn undoing_a_rehang_or_an_order_keeps_later_edits_to_the_entry_and_the_view() {
     }
 }
 
-/// Item 3: "after X" where X and the next entry share a position on the
-/// scale lands between them, moving what is tied after it by the smallest
-/// steps (nothing visibly moves); undo puts every moved position back.
+/// "After X" where X and the next card touch lands between them: the ones
+/// after it make way (`VIEW-LANE-CARDS-APART`), also in a book that has X
+/// and the next one stored at the same place, which the author sees apart.
+/// Undo puts every stored position back.
 #[test]
 fn an_order_beside_a_tie_on_the_scale_lands_between_the_tied_entries() {
     let e = env();
     let h = hung(&e);
     let (b, a, m, n) = (&h.b, &h.a, &h.m, &h.n);
-    let x = create(&e, b, "tpl-chapter", "Tied X");
-    let y = create(&e, b, "tpl-chapter", "Tied Y");
-    for entry in [&x, &y] {
-        e.call(
-            "timeline_view.place",
-            json!({"book":b,"view":"t9","entry":entry,"lane":a,"at":5}),
-        );
-    }
+    let hang = |title: &str| {
+        let entry = create(&e, b, "tpl-chapter", title);
+        e.call("membership.add", json!({"book":b,"host":a,"member":entry}));
+        entry
+    };
+    let (x, y) = (hang("Tied X"), hang("Tied Y"));
+    let store_at_5 = |tied: Vec<String>| {
+        imported(&e, b, move |d| {
+            let placements = d
+                .get_map("timeline_views")
+                .ensure_mergeable_map("t9")
+                .unwrap()
+                .ensure_mergeable_map("placements")
+                .unwrap();
+            for entry in tied {
+                placements
+                    .ensure_mergeable_map(&entry)
+                    .unwrap()
+                    .insert("at", 5.0)
+                    .unwrap();
+            }
+        });
+    };
+    store_at_5(vec![x.clone(), y.clone()]);
     // Along the scale: the tie at 5 (by id), then `m` at 10, `n` at 20.
     let order = members_in_order(&e, b, a);
     let (first, second) = (order[0].clone(), order[1].clone());
@@ -1584,19 +1601,18 @@ fn an_order_beside_a_tie_on_the_scale_lands_between_the_tied_entries() {
             vec![first.clone(), n.clone(), second.clone(), m.clone()],
             "after {first} / before {second}"
         );
+        // 4 long each, one right after the other.
         let at = |id: &str| placement(&e, b, "t9", id)["at"].as_f64().unwrap();
-        assert_eq!(at(&first), 5.0, "the entry before the slot stays put");
-        assert!(5.0 < at(n) && at(n) < at(&second) && at(&second) - 5.0 < 1e-9);
-        assert_eq!(at(m), 10.0);
+        assert_eq!(
+            [&first, n, &second, m].map(|id| at(id)),
+            [5.0, 9.0, 13.0, 17.0]
+        );
         e.ws().undo(&Actor::User).unwrap().expect("one undo step");
         assert_eq!(raw(&e, b), before);
     }
     // Three tied: what is tied after the slot keeps its order.
-    let z = create(&e, b, "tpl-chapter", "Tied Z");
-    e.call(
-        "timeline_view.place",
-        json!({"book":b,"view":"t9","entry":z,"lane":a,"at":5}),
-    );
+    let z = hang("Tied Z");
+    store_at_5(vec![z]);
     let tied: Vec<String> = members_in_order(&e, b, a)[..3].to_vec();
     let before = raw(&e, b);
     e.call(

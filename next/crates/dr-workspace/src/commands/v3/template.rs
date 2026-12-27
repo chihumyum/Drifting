@@ -1,3 +1,4 @@
+use super::timeline::{Scales, add_view_keys};
 use super::*;
 pub(crate) fn register(r: &mut Registry) {
     r.add::<TemplateList>()
@@ -215,6 +216,7 @@ fn put(
         }
     }
     let (placed, at) = cx.write_book_v3(&slot, Replaces::records(replaces), move |tx| {
+        let scales = (!lanes.is_empty()).then(|| Scales::read(&tx.view()));
         if draft && tx.view().template(&t.id).is_some() {
             return Err(WsError::Conflict("template draft id already exists".into()));
         }
@@ -222,15 +224,18 @@ fn put(
             tx.put_module_copy(id, value, &dr_doc::v3::modules::CopySource::Library)?;
         }
         tx.template(&t.id)?.set_full(&t)?;
-        let mut placed = BTreeSet::new();
+        let mut placed = Vec::new();
+        if let Some(scales) = scales {
+            placed = scales.settle(tx, None)?;
+        }
         for lane in &lanes {
-            placed.extend(membership::place_unplaced_lane_entries(tx, lane)?);
+            placed.extend(membership::place_unplaced_lane_members(tx, lane)?);
         }
         Ok(placed)
     })?;
     if !draft {
         let mut keys = vec![key("templates", &id)];
-        keys.extend(placed.iter().map(|vid| key("timeline_views", vid)));
+        add_view_keys(&mut keys, &placed);
         undo(cx, &slot, &at, keys);
         cx.effect(
             EffectAction::Updated,

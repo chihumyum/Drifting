@@ -2004,8 +2004,7 @@
     "edge": {
       "hideKind": "隱藏「{{label}}」",
       "showKind": "顯示「{{label}}」"
-    },
-    "spread": "分散排列"
+    }
   },
   "storylineEditor": {
     "filters": {

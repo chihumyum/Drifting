@@ -1,4 +1,4 @@
-use super::interaction::{MIN_SPAN, PinDrag, PinEdit, PinEnd, Resizing};
+use super::interaction::{PinDrag, PinEdit, PinEnd};
 use super::*;
 use dr_shell::{
     book::color_of,
@@ -12,7 +12,9 @@ use dr_ui::{
         PanelIconButton, RowIcon, SandCell,
         menu::{section_label, separator},
         overlay::{self, Place},
-        paper, scroll_y, tooltip,
+        paper,
+        reorder::{glide, use_glide},
+        scroll_y, tooltip,
     },
     fonts::Role as FontRole,
     glass::{self, Kind, Mode, Spec, Tone},
@@ -47,11 +49,12 @@ impl Timeline {
                 .and_then(color_of)
                 .unwrap_or(palette.accent);
             lane_colors.push(color);
-            for clip in &lane.clips {
+            for (i, clip) in lane.clips.iter().enumerate() {
                 clips.push(minimap::MinimapClip {
                     lane_idx,
                     at: clip.at,
                     span: clip.span.unwrap_or(model::DEFAULT_SPAN),
+                    next: lane.clips.get(i + 1).map(|next| next.at),
                     color,
                     active: active_entry.as_deref() == Some(clip.entry.as_str()),
                 });
@@ -266,12 +269,6 @@ impl Timeline {
                             .disabled(!has_placed)
                             .on_click(cx.listener(|this, _, _, cx| this.open_book_view(cx))),
                     ),
-            )
-            .child(
-                PanelIconButton::new("v3-timeline-spread", Icon::LanesStagger)
-                    .label(t(cx, keys::story_graph::SPREAD))
-                    .disabled(!has_placed)
-                    .on_click(cx.listener(|this, _, _, cx| this.spread_overlaps(cx))),
             )
             .child(
                 PanelIconButton::new("v3-timeline-locate", Icon::Locate)
@@ -801,6 +798,7 @@ impl Timeline {
 
     pub(super) fn can_edit_placement(&self, lane_id: &str, entry_id: &str) -> bool {
         !self.pending.contains_key(entry_id)
+            && !self.is_displaced(entry_id)
             && self.book.v3().is_some_and(|b| {
                 b.memberships
                     .iter()
@@ -1133,6 +1131,7 @@ impl Timeline {
         ruler_h: f32,
         layer_count: usize,
         pin_rows: &std::collections::BTreeMap<String, usize>,
+        arranged: u64,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -1547,7 +1546,7 @@ impl Timeline {
                 palette,
                 &format!("v3-pin-guide-{}", lane.id),
             ));
-            for clip in &lane.clips {
+            for (i, clip) in lane.clips.iter().enumerate() {
                 let effective_span = clip.span.unwrap_or(model::DEFAULT_SPAN);
                 let x = (clip.at - min) as f32 * unit;
                 let span_w = effective_span as f32 * unit;
@@ -1561,8 +1560,9 @@ impl Timeline {
                     .map(|e| e.title.clone())
                     .unwrap_or_default();
                 // However far the scale is pinched in, a card keeps the
-                // title's first whole character (`kernel-v5.md` §17).
-                let w = if span_w >= NARROW_CARD {
+                // title's first whole character (`kernel-v5.md` §17), as
+                // long as that does not reach over the next card.
+                let wish = if span_w >= NARROW_CARD {
                     span_w
                 } else {
                     span_w.max(model::card_min_width(
@@ -1573,6 +1573,9 @@ impl Timeline {
                         window,
                     ))
                 };
+                let next = lane.clips.get(i + 1);
+                let w =
+                    model::drawn_length(wish, next.map(|next| (next.at - clip.at) as f32 * unit));
                 let summary = (w >= 104. && lane_h >= 68.)
                     .then(|| {
                         self.book
@@ -1587,10 +1590,16 @@ impl Timeline {
                 let finished_clip =
                     self.book.v3().and_then(|b| b.entry_status(&clip.entry)) == Some("finished");
                 let is_active = active_entry.as_deref() == Some(clip.entry.as_str());
-                let is_dragging_self = self
-                    .clip_drag
-                    .as_ref()
-                    .is_some_and(|d| d.entry == clip.entry && d.source_lane == lane.id);
+                // Where what is in the hand would land, or came from.
+                let in_hand = match &self.dropping {
+                    Some(moved) => {
+                        moved.entry == clip.entry && moved.lane.as_ref() == Some(&lane.id)
+                    }
+                    None => self
+                        .clip_drag
+                        .as_ref()
+                        .is_some_and(|d| d.entry == clip.entry && d.source_lane == lane.id),
+                };
                 let id = clip.entry.clone();
                 // A preview can arrive before its hang is in the book.
                 // Wait for the committed placement before editing it again.
@@ -1601,24 +1610,16 @@ impl Timeline {
                     drag.span = clip.span;
                     drag
                 });
-                // Either edge of a card makes it longer or shorter, the
-                // other edge staying put (2026-12-06, the author: 「底栏里面
-                // 的node左侧不能resize了，补回去。」).
-                let resize = |side: PinEnd| Resizing {
-                    book: self.book.clone(),
-                    entry: id.clone(),
-                    side,
-                    at: clip.at,
-                    view: view.id.clone(),
-                    end: clip.at + effective_span,
-                };
-                let resizes = [resize(PinEnd::Start), resize(PinEnd::End)];
                 let drop_lane = lane.id.clone();
                 let can_drop_clip_lane = lane.id.clone();
                 let page = self.page_host();
                 let clip_selector = format!("v3-clip-{}-{id}", lane.id);
                 let narrow_card = w < NARROW_CARD;
-                let pad_x = if narrow_card { NARROW_PAD } else { 8.0 };
+                let pad_x = if narrow_card {
+                    NARROW_PAD.min(w / 4.0)
+                } else {
+                    8.0
+                };
                 let title_font_px = if narrow_card {
                     narrow_font(&theme)
                 } else {
@@ -1733,12 +1734,14 @@ impl Timeline {
                         })
                     })
                 });
-                // The right edge keeps the selector it always had; the
-                // left one is `v3-resize-start-…`.
-                let handles: Vec<AnyElement> = resizes
+                // Either edge of a card makes it longer or shorter, the
+                // other edge staying put (2026-12-06, the author: 「底栏里面
+                // 的node左侧不能resize了，补回去。」). The right edge keeps
+                // the selector it always had; the left one is
+                // `v3-resize-start-…`.
+                let handles: Vec<AnyElement> = [PinEnd::Start, PinEnd::End]
                     .into_iter()
-                    .map(|resize| {
-                        let side = resize.side;
+                    .map(|side| {
                         let which = if side == PinEnd::Start { "start-" } else { "" };
                         let resize_selector =
                             format!("v3-resize-{which}{}-{}", lane.id, clip.entry);
@@ -1753,8 +1756,7 @@ impl Timeline {
                             )
                             .read(cx)
                             .clone();
-                        let nudge_entry = id.clone();
-                        let (nudge_at, nudge_end) = (clip.at, clip.at + effective_span);
+                        let (taken, nudged) = (id.clone(), id.clone());
                         div()
                             .id(SharedString::from(resize_selector.clone()))
                             .debug_selector(move || resize_selector.clone())
@@ -1765,16 +1767,15 @@ impl Timeline {
                             .when(side == PinEnd::End, |el| el.right_0())
                             .top_0()
                             .bottom_0()
-                            .w(px(6.))
+                            .w(px(6.0_f32.min(w / 3.0)))
                             .cursor_col_resize()
                             .role(gpui::Role::Slider)
                             .aria_label(t(cx, keys::v3_timeline::RESIZE))
                             .on_mouse_down(
                                 MouseButton::Left,
-                                cx.listener(move |this, _, _, cx| {
-                                    this.resize = Some(resize.clone());
+                                cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                                    this.start_resize(&taken, side, e.position.x, cx);
                                     cx.stop_propagation();
-                                    cx.notify();
                                 }),
                             )
                             .on_key_down(cx.listener(move |this, e: &KeyDownEvent, _, cx| {
@@ -1790,13 +1791,7 @@ impl Timeline {
                                 };
                                 cx.stop_propagation();
                                 // The arrows move the edge they are on.
-                                let (at, end) = match side {
-                                    PinEnd::Start => {
-                                        ((nudge_at + delta).min(nudge_end - MIN_SPAN), nudge_end)
-                                    }
-                                    PinEnd::End => (nudge_at, nudge_end + delta),
-                                };
-                                this.nudge_span(nudge_entry.clone(), at, end - at, cx);
+                                this.nudge_edge(&nudged, side, delta, cx);
                             }))
                             .into_any_element()
                     })
@@ -1835,15 +1830,22 @@ impl Timeline {
                     .top(px(3.))
                     .bottom(px(3.))
                     .w(px(w))
-                    .when(is_dragging_self, |el| el.opacity(0.25))
-                    .when(!is_dragging_self && muted_clip, |el| el.opacity(0.55))
+                    .when(in_hand, |el| el.opacity(0.25))
+                    .when(!in_hand && muted_clip, |el| el.opacity(0.55))
                     .role(gpui::Role::Group)
                     .aria_label(title)
                     .child(div().relative().size_full().child(clip_hover));
                 if can_edit_placement {
                     slab = slab.children(handles);
                 }
-                row = row.child(slab);
+                // Its length is part of what glides: made longer or shorter,
+                // a card's other edge stays put instead of sliding along.
+                let gliding = use_glide(
+                    SharedString::from(format!("v3-clip-glide-{}-{id}-{effective_span}", lane.id)),
+                    window,
+                    cx,
+                );
+                row = row.child(glide(gliding, arranged, slab));
             }
             tracks_col = tracks_col.child(paper::flat_surface(palette.paper, row));
         }
@@ -1992,7 +1994,12 @@ impl Render for Timeline {
         if self.phone {
             return self.phone_view(&theme, window, cx);
         }
-        let lanes = self.lanes();
+        // Let go somewhere that told nobody here: nothing lands any more.
+        if !cx.has_active_drag() {
+            self.dropping = None;
+        }
+        let lanes = self.drawn_lanes();
+        let arranged = self.arrange(&lanes);
         let body = self.bounds.clone();
         let mouse = cx.weak_entity();
         let lane_h = self.scale_for(dock).band.round();
@@ -2085,6 +2092,7 @@ impl Render for Timeline {
                         ruler_h,
                         layer_count,
                         &pin_rows,
+                        arranged,
                         window,
                         cx,
                     ))
@@ -2181,6 +2189,9 @@ impl Render for Timeline {
                                             .update(cx, |this, cx| {
                                                 let mut changed = false;
                                                 if this.clip_drag.take().is_some() {
+                                                    changed = true;
+                                                }
+                                                if this.dropping.take().is_some() {
                                                     changed = true;
                                                 }
                                                 if this.pin_drag_x.take().is_some() {

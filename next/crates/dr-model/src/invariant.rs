@@ -978,11 +978,24 @@ pub const INVARIANTS: &[Invariant] = &[
         "VIEW-LANE-MEMBERS-PLACED",
         "视图里每条泳道上的每个条目（挂着的；2026-11-16 起住着的不算）都有刻度位置：命令层在条目挂上来、泳道进视图（搬进绑着的层级、视图改绑这一层、新建绑这一层的视图）或泳道打开「收别处的条目」时自动落到刻度末尾，且泳道在视图里时不读不写归属上的 pos；读取时没有刻度位置的排在最后，泳道页按参考视图刻度排",
         [Command, Read],
-        "membership.add、entry.create（带 host）、entry.move、entry.update、timeline_view.place、timeline_view.set_level、timeline_view.put 用 timeline_scale_end 给未落位的挂名成员补在刻度末尾（membership::place_unplaced_lane_entries），对在视图里的宿主不写 pos；BookStructureV3::lane_members_order 按它所在的第一个视图的刻度排，无位置的排在最后",
+        "membership.add、entry.create（带 host）、entry.move、entry.update、timeline_view.place、timeline_view.set_level、timeline_view.put 用 timeline_scale_end 给未落位的挂名成员补在刻度末尾（membership::place_unplaced_lane_members），对在视图里的宿主不写 pos；BookStructureV3::lane_members_order 按它所在的第一个视图的刻度排，无位置的排在最后",
         [
             "lane_members_order_follows_reference_view_scale_and_places_unpositioned_last",
             "joining_a_lane_or_adding_a_lane_to_a_view_places_members_at_scale_end_without_pos",
             "binding_a_level_on_an_empty_view_undo_redo_and_reopen_agree"
+        ]
+    ),
+    inv!(
+        "VIEW-LANE-CARDS-APART",
+        "同一条泳道上的卡片不叠在一起：后一张的起点不早于前一张的末尾（起点加长度，没记长度的算 4；挨着可以）。命令把一张卡放下、拉长、挂到又一条泳道上，或让条目、泳道回到视图里时，被它压到的卡往右让，让到有空为止，同一次提交、一步撤销；落在一张卡前半的排在它前面，落在后半的紧跟在它后面。书里已经存着的重叠（两台设备合并出来的、旧数据）读的时候照同一条规则错开画，不写回，等下一次改这个视图时一起落好。导入 0.1 时整条刻度一起拉开",
+        [Command, Read],
+        "dr_model::v3::settle_timeline_cards 是唯一的规则：命令层在 timeline_view.place/put/create_from_level/set_level/set_lane_hidden/restore_hidden_lanes、membership.add、entry.create/update/move/restore 与 template 打开「收别处的条目」的同一次提交里用它（timeline::apart::Scales），底栏画卡片、缩略图和落点也用它（dr-view-timeline 的 model::cards）；0.1 导入用 open_timeline_scale，刻度上靠后的卡和标尺钉一起后移",
+        [
+            "cards_of_a_lane_never_overlap_and_only_make_way_to_the_right",
+            "a_card_put_on_another_makes_it_and_the_ones_it_reaches_make_way",
+            "a_card_on_two_lanes_carries_the_push_across",
+            "an_overlap_in_the_book_is_put_right_by_the_next_edit_of_its_view",
+            "a_crowded_storyline_opens_the_scale_for_everything_after_it"
         ]
     ),
     inv!(
@@ -1082,7 +1095,7 @@ pub const DIVERGENCES: &[Divergence] = &[
 ];
 
 /// How many contracts [`INVARIANTS`] lists.
-pub const ACTIVE_CONTRACTS: usize = 93;
+pub const ACTIVE_CONTRACTS: usize = 94;
 
 /// Invariants nothing tests yet, and why. The checklist's test keeps this
 /// list exact: an untested rule must be named here, and a rule that gains a

@@ -721,7 +721,6 @@ impl RenderOnce for HoverCard {
             (state.clone(), state.clone(), state.clone(), state.clone());
         let pressable = self.press.is_some();
         let expanded = matches!(state.read(cx).phase, Phase::Open | Phase::Leaving);
-        let in_sidebar = self.sidebar.is_some();
         let edge = self.sidebar.as_ref().and_then(|s| s.edge);
         let (hover_sidebar, move_sidebar) = (self.sidebar.clone(), self.sidebar);
         let target = div()
@@ -855,9 +854,9 @@ impl RenderOnce for HoverCard {
                 Layer::Popover,
                 div()
                     .id(crate::style::child_id(&self.id.clone(), "card"))
-                    .when(in_sidebar, |el| {
+                    .debug_selector({
                         let id = self.id.clone();
-                        el.debug_selector(move || format!("{id}-popup"))
+                        move || format!("{id}-popup")
                     })
                     .occlude()
                     .when_some(keys, |el, keys| {

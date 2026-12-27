@@ -23,14 +23,34 @@ pub struct RestoreIn {
     /// writes its other members): each record alone.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub memberships: Vec<(String, String)>,
-    /// Further `(view, entry)` placements the same write changed (an order
-    /// beside a tie on the scale moves what is tied after it): each alone.
+    /// Further `(view, entry)` placements the same write changed (the cards
+    /// that made way, `VIEW-LANE-CARDS-APART`): each alone.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub placements: Vec<(String, String)>,
     /// Lanes whose own 「收别处的条目」 the same write turned on (hanging the
     /// first card on a lane, 2026-12-04): only that override, each alone.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub accept: Vec<String>,
+}
+
+impl RestoreIn {
+    /// Further placements the write changed (the cards that made way, what
+    /// came back onto a lane), each named once.
+    pub(in crate::commands::v3) fn add_placements(
+        &mut self,
+        written: &[(TimelineViewId, EntryId)],
+    ) {
+        for (view, entry) in written {
+            let (view, entry) = (view.to_string(), entry.to_string());
+            if entry == self.member {
+                if !self.views.contains(&view) {
+                    self.views.push(view);
+                }
+            } else if !self.placements.contains(&(view.clone(), entry.clone())) {
+                self.placements.push((view, entry));
+            }
+        }
+    }
 }
 
 /// The entry's own 「收别处的条目」 override as stored (`None`: not set).

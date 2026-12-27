@@ -25,6 +25,7 @@ use dr_ui::{
         Button, HoverCard, InlineEdit, MenuItem, PanelIconButton, RowIcon,
         menu::{float_shadow, section_label, separator},
         paper,
+        reorder::{glide, use_glide},
     },
     fonts::{Role as FontRole, weight},
     sand::{self, Icon},
@@ -168,7 +169,8 @@ impl Timeline {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         self.hand_frame(window);
-        let lanes = self.lanes();
+        let lanes = self.drawn_lanes();
+        let arranged = self.arrange(&lanes);
         let edit_focus = self.editing.as_ref().map(|e| e.field.focus_handle(cx));
         let room = self.bounds.get().map_or_else(
             || {
@@ -177,9 +179,11 @@ impl Timeline {
             },
             |body| (f32::from(body.size.width), f32::from(body.size.height)),
         );
+        // As long as the story is at rest: a card carried along the sheet's
+        // end must not make more of it to be carried along.
         let sheet = self
             .view()
-            .map(|view| self.lay_out(view, &lanes, room, theme, window));
+            .map(|view| self.lay_out(view, &self.lanes(), room, theme, window));
         self.sheet = sheet;
         self.follow_new_lane(lanes.len());
         let mut panel = InlineEdit::wrap_outside_blur(
@@ -196,7 +200,7 @@ impl Timeline {
         if let (Some(sheet), Some(view)) = (sheet, self.view()) {
             panel = panel
                 .children(self.phone_minimap(&sheet, view, &lanes, theme, cx))
-                .child(self.phone_body(&sheet, view, &lanes, room, theme, window, cx));
+                .child(self.phone_body(&sheet, view, &lanes, room, arranged, theme, window, cx));
         }
         let popup = self.phone_popup(theme, window, cx);
         paper::flat_surface(theme.palette.desk, panel.children(popup)).into_any_element()
@@ -415,8 +419,9 @@ impl Timeline {
         view: &TimelineView,
         lanes: &[model::Lane],
         room: (f32, f32),
+        arranged: u64,
         theme: &Theme,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let p = theme.palette;
@@ -480,7 +485,8 @@ impl Timeline {
                             .overflow_y_hidden()
                             .track_scroll(&self.v_scroll)
                             .child(self.phone_lanes(
-                                sheet, view, lanes, content, offset, shown, theme, cx,
+                                sheet, view, lanes, content, offset, shown, arranged, theme,
+                                window, cx,
                             )),
                     ),
             );
@@ -907,7 +913,9 @@ impl Timeline {
         content: (f32, f32),
         offset: (f32, f32),
         shown: (f32, f32),
+        arranged: u64,
         theme: &Theme,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let p = theme.palette;
@@ -961,11 +969,19 @@ impl Timeline {
         }
         let active = self.active_entry_id(cx);
         for (i, lane) in lanes.iter().enumerate() {
-            for clip in &lane.clips {
-                let slab = sheet.card(i, clip.at, clip.span.unwrap_or(model::DEFAULT_SPAN));
+            for (n, clip) in lane.clips.iter().enumerate() {
+                let span = clip.span.unwrap_or(model::DEFAULT_SPAN);
+                let next = lane.clips.get(n + 1).map(|next| next.at);
+                let slab = sheet.card(i, clip.at, span, next);
                 if sheet.shows(slab, offset, shown) {
                     let current = active.as_deref() == Some(clip.entry.as_str());
-                    lay = lay.child(self.phone_clip(view, lane, clip, slab, current, theme, cx));
+                    let gliding = use_glide(
+                        SharedString::from(format!("v3-clip-glide-{}-{}", lane.id, clip.entry)),
+                        window,
+                        cx,
+                    );
+                    let card = self.phone_clip(view, lane, clip, slab, current, theme, cx);
+                    lay = lay.child(glide(gliding, arranged, card));
                 }
             }
         }
@@ -1034,10 +1050,14 @@ impl Timeline {
             .unwrap_or_default()
             .into();
         let muted = book.is_some_and(|b| b.is_resting_or_discarded(&id));
-        let taken = self
-            .clip_drag
-            .as_ref()
-            .is_some_and(|drag| drag.entry == id && drag.source_lane == lane.id);
+        // Where the card in the hand would land, or came from.
+        let taken = match &self.dropping {
+            Some(moved) => moved.entry == id && moved.lane.as_ref() == Some(&lane.id),
+            None => self
+                .clip_drag
+                .as_ref()
+                .is_some_and(|drag| drag.entry == id && drag.source_lane == lane.id),
+        };
         // A preview can arrive before its hang is in the book: it is taken
         // up again once it has.
         let can_move = self.can_edit_placement(&lane.id, &id);
@@ -1114,8 +1134,9 @@ fn pin_line(color: Option<Rgb>, moving: bool, theme: &Theme) -> Hsla {
     }
 }
 
-/// A card's face: paper, its title in whole rows and whole characters.
-/// With room for more, what the entry is about goes under it.
+/// A card's face: paper, its title in whole rows and whole characters, none
+/// where not one fits. With room for more, what the entry is about goes
+/// under it.
 fn clip_face(
     title: SharedString,
     about: Option<String>,
@@ -1127,6 +1148,7 @@ fn clip_face(
     let pad_x = if slab.width < 44.0 { 2.0 } else { 5.0 };
     let pad_y = if slab.height < 40.0 { 2.0 } else { 4.0 };
     let rows = clip_rows(slab, theme);
+    let fits = slab.width >= s.caption + 2.0 * pad_x && slab.height >= s.line_caption;
     div()
         .w(px(slab.width))
         .h(px(slab.height))
@@ -1141,12 +1163,11 @@ fn clip_face(
         } else {
             p.page.solid()
         })
-        .px(px(pad_x))
-        .py(px(pad_y))
+        .when(fits, |el| el.px(px(pad_x)).py(px(pad_y)))
         .overflow_hidden()
         .type_px(s.caption, s.line_caption)
         .text_color(p.ink(1).solid())
-        .child(
+        .children(fits.then(|| {
             div()
                 .max_h(px(rows * s.line_caption))
                 .overflow_hidden()
@@ -1155,8 +1176,8 @@ fn clip_face(
                     div()
                         .text_color(p.ink(3).solid())
                         .child(dr_ui::text::wrapped(about))
-                })),
-        )
+                }))
+        }))
 }
 
 /// How many whole rows of a card's words `slab` is tall enough for.

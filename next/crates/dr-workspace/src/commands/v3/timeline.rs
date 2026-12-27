@@ -1,5 +1,7 @@
 use super::*;
+mod apart;
 mod edit;
+pub(super) use apart::{Scales, add_view_keys, scale_end};
 pub use edit::{
     Field, LaneHiddenIn, LayerNameIn, LevelIn, RenameIn, RestoreFields, RestoreFieldsIn,
     RestoreHiddenLanesIn, ViewRename, ViewRestoreHiddenLanes, ViewSetLaneHidden, ViewSetLayerName,
@@ -171,6 +173,9 @@ op! {
         }
         let snapshot = v.structure_snapshot();
         let lanes = v.timeline_view_lanes(&tv);
+        // The cards named may stand on each other: they land apart
+        // (`VIEW-LANE-CARDS-APART`).
+        tv.placements = m::settled_timeline_placements(&tv, &ms, &entries, &templates);
         let mut placed_ids: BTreeSet<EntryId> =
             tv.placements.iter().map(|p| p.entry.clone()).collect();
         let mut next_at = m::timeline_scale_end(&tv.placements);
@@ -361,7 +366,7 @@ op! {
                                 .any(|(vid, eid, _)| vid == &other_tv.id && eid == dweller)
                         {
                             let end = other_view_ends.entry(other_tv.id.clone()).or_insert_with(|| {
-                                m::timeline_scale_end(&m::effective_timeline_placements(
+                                m::timeline_scale_end(&m::settled_timeline_placements(
                                     &other_tv,
                                     &before.memberships,
                                     &graph.entries,
@@ -425,7 +430,8 @@ op! {
         let level_w = level.clone();
         let name_w = view_name.clone();
         let accept_w = accept_lanes.clone();
-        let (extra_views, at) = cx.write_book_v3(&s, Replaces::records(replaced_records), move |tx| {
+        let (made_way, at) = cx.write_book_v3(&s, Replaces::records(replaced_records), move |tx| {
+            let scales = Scales::read(&tx.view());
             for lane in &accept_w {
                 tx.entries().entry(lane)?.accept(Some(true))?;
             }
@@ -445,21 +451,15 @@ op! {
             for (vid, entry_id, place_at) in &other_views {
                 tx.timeline_view(vid)?.put_placement(entry_id, *place_at, None)?;
             }
-            let mut extra_views: Vec<TimelineViewId> = Vec::new();
+            // An entry hung on one more lane may stand in the way there, in
+            // a view it has its place in already.
+            let mut written = scales.settle(tx, None)?;
             for lane in &accept_w {
-                for (vid, _) in membership::place_unplaced_lane_members(tx, lane)? {
-                    if !extra_views.contains(&vid) {
-                        extra_views.push(vid);
-                    }
-                }
+                written.extend(membership::place_unplaced_lane_members(tx, lane)?);
             }
-            Ok(extra_views)
+            Ok(written)
         })?;
-        for vid in extra_views {
-            if vid != new_id && touched_other_views.insert(vid.clone()) {
-                keys.push(key("timeline_views", &vid));
-            }
-        }
+        add_view_keys(&mut keys, &made_way);
         undo(cx, &s, &at, keys);
         cx.effect(EffectAction::Created, "timeline_view", new_id.as_str(), None);
         Ok(Done { id: new_id.to_string() })
@@ -530,7 +530,7 @@ pub struct PlaceIn {
     pub span: Option<f64>,
 }
 op! {
-    Place="timeline_view.place",Write,Book,"Place or move an entry in a timeline, optionally joining a lane in the same commit. A lane that takes nothing from elsewhere yet has its 「收别处的条目」 turned on by the entry joining it.",fn(cx,input:PlaceIn)->Done {
+    Place="timeline_view.place",Write,Book,"Place or move an entry in a timeline, optionally joining a lane in the same commit. Cards of one lane never overlap (one without a span is 4 wide): those it lands on make way to the right. A lane that takes nothing from elsewhere yet has its 「收别处的条目」 turned on by the entry joining it.",fn(cx,input:PlaceIn)->Done {
         // `from_host` is the workspace UI's drag (T9), hidden from the
         // Agent's and MCP's schema and refused for any other caller.
         if input.from_host.is_some() && !matches!(cx.actor(), crate::Actor::User) {
@@ -594,7 +594,7 @@ op! {
                 if other_tv.id != tv.id
                     && v.timeline_placement_snapshot(&other_tv.id, &e.id)?.is_none()
                 {
-                    let end = m::timeline_scale_end(&m::effective_timeline_placements(
+                    let end = m::timeline_scale_end(&m::settled_timeline_placements(
                         &other_tv,
                         &before.memberships,
                         entries,
@@ -627,7 +627,8 @@ op! {
                     .map(|l| rec(CollectionV3::Entries, l).at(["overrides", "accept"])),
             )
             .collect();
-        let ((receipt, placed_back), at) = cx.write_book_v3(&s, Replaces::records(replaced), move |t| {
+        let ((receipt, also_placed), at) = cx.write_book_v3(&s, Replaces::records(replaced), move |t| {
+            let scales = Scales::read(&t.view()).place(&tv.id, &e.id);
             // A re-hang is planned again against the live document (a
             // source membership gone since the read refuses the whole
             // write), and undoes as narrowly as `membership.add`/`remove`:
@@ -670,18 +671,16 @@ op! {
             if let Some(transfer) = transfer {
                 transfer.apply(t)?;
             }
+            // The cards it lands on make way, here and in the other views
+            // where joining the lane puts it beside new ones.
+            let mut also_placed = scales.settle(t, Some(m::MovedCard::Dropped(&e.id)))?;
             // What was hung on the lane before its switch was off comes back
             // onto it, each at the scale's end (`VIEW-LANE-MEMBERS-PLACED`).
-            let placed_back = match lane.as_ref().filter(|_| accept_on) {
-                Some(lane) => membership::place_unplaced_lane_members(t, lane)?,
-                None => Vec::new(),
-            };
+            if let Some(lane) = lane.as_ref().filter(|_| accept_on) {
+                also_placed.extend(membership::place_unplaced_lane_members(t, lane)?);
+            }
             let receipt = receipt.map(|mut receipt| {
-                receipt.placements.extend(
-                    placed_back
-                        .iter()
-                        .map(|(view, entry)| (view.to_string(), entry.to_string())),
-                );
+                receipt.add_placements(&also_placed);
                 if let Some(lane) = lane.as_ref().filter(|_| accept_on) {
                     receipt.accept.push(lane.to_string());
                 }
@@ -690,14 +689,9 @@ op! {
                     ..receipt
                 }
             });
-            Ok((receipt, placed_back))
+            Ok((receipt, also_placed))
         })?;
-        for (vid, _) in &placed_back {
-            let k = key("timeline_views", vid);
-            if !keys.iter().any(|x| x.collection == k.collection && x.id == k.id) {
-                keys.push(k);
-            }
-        }
+        add_view_keys(&mut keys, &also_placed);
         match receipt {
             Some(mut receipt) => {
                 receipt.at = frontiers_hex(&at);

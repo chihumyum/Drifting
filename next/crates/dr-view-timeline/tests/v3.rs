@@ -442,14 +442,14 @@ fn placement_is_one_undo_preserves_residence_and_removes_only_orphaned_view_posi
     lib.redo(&Actor::User).unwrap().unwrap();
     refresh(&host, &lib, &id, cx);
     t.update(cx, |t, cx| {
-        t.place(entry.id.clone(), Some(second.clone()), 33., Some(12.), cx)
+        t.place(entry.id.clone(), Some(second.clone()), 333., Some(12.), cx)
     });
     wait(cx, |_| {
         call(&lib, "timeline_view.list", json!({"book":id}))[0]["placements"]
             .as_array()
             .unwrap()
             .iter()
-            .any(|p| p["entry"] == entry.id && p["at"] == 33.)
+            .any(|p| p["entry"] == entry.id && p["at"] == 333.)
     });
     refresh(&host, &lib, &id, cx);
     let copies = t.read_with(cx, |t, _| {
@@ -460,7 +460,7 @@ fn placement_is_one_undo_preserves_residence_and_removes_only_orphaned_view_posi
             .collect::<Vec<_>>()
     });
     assert_eq!(copies.len(), 2);
-    assert!(copies.iter().all(|p| p.at == 33. && p.span == Some(12.)));
+    assert!(copies.iter().all(|p| p.at == 333. && p.span == Some(12.)));
     // A second view of its own: it binds a level of its own, so its one lane
     // is a storyline living there and nothing the first view shows
     // (2026-12-04 作者定：视图绑一个层级). The idea is hung on that lane too,
@@ -1274,6 +1274,8 @@ fn independently_successful_controls_merge_pin_fields_and_preserve_external_plac
         "timeline_view.place",
         json!({"book":id,"view":view.id,"entry":view.placements[0].entry,"at":42.,"span":9.}),
     );
+    // Off the card it was put on (`VIEW-LANE-CARDS-APART`).
+    let (landed, _) = placed(&lib, &id, &view.placements[0].entry).unwrap();
     // Moving a lane up or down writes where the entry lives in the level the
     // view binds, not the view itself (2026-12-04 作者定：视图绑一个层级), so a
     // control whose view snapshot is behind the outside placement moves it all
@@ -1288,7 +1290,7 @@ fn independently_successful_controls_merge_pin_fields_and_preserve_external_plac
     let raw = lib.observe(&format!("book:{id}")).unwrap().value["timeline_views"][&view.id].clone();
     assert_eq!(raw["pins"][&pin]["label"], "Synthetic independent rename");
     assert_eq!(raw["pins"][&pin]["color"], "#456789");
-    assert_eq!(raw["placements"][&view.placements[0].entry]["at"], 42.);
+    assert_eq!(raw["placements"][&view.placements[0].entry]["at"], landed);
     assert_eq!(raw["placements"][&view.placements[0].entry]["span"], 9.);
 }
 
@@ -2166,24 +2168,25 @@ fn a_card_resizes_from_its_left_edge_as_from_its_right(cx: &mut TestAppContext) 
         "one handle at each edge: {left:?} {right:?} on {clip:?}"
     );
 
-    // Pulled left: it starts earlier and still ends where it ended.
-    pull_from(cx, left.center(), -100.0);
+    // Pulled left, short of the card before it: it starts earlier and still
+    // ends where it ended.
+    pull_from(cx, left.center(), -30.0);
     wait(cx, |_| {
         placed(&lib, &id, &source.id).is_some_and(|(a, _)| a < at - 1.0)
     });
     let (at2, end2) = placed(&lib, &id, &source.id).unwrap();
     assert!(
-        (at - at2 - 100.0 / unit).abs() < 0.2,
-        "100 px earlier: {at} → {at2} at {unit} px a unit"
+        (at - at2 - 30.0 / unit).abs() < 0.01,
+        "30 px earlier: {at} → {at2} at {unit} px a unit"
     );
     assert!((end2 - end).abs() < 0.01, "the end stays: {end} → {end2}");
     refresh(&host, &lib, &id, cx);
     frame(cx);
-    // The edge goes where the pointer is (as the right one does), the
-    // handle's middle 3 px in from it.
+    // The edge goes as far as the pointer does, wherever on the handle it
+    // was taken.
     let longer = cx.debug_bounds(clip_sel).unwrap();
     assert!(
-        (longer.left() - (clip.left() - gpui::px(100.0))).abs() < gpui::px(4.0)
+        (longer.left() - (clip.left() - gpui::px(30.0))).abs() < gpui::px(1.0)
             && (longer.right() - clip.right()).abs() < gpui::px(1.0),
         "drawn from its new start to its old end: {clip:?} → {longer:?}"
     );

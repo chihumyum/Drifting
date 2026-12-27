@@ -1,4 +1,5 @@
 //! A v3 timeline has no manuscript axis or synthetic lanes.
+use dr_model::v3::{MovedCard, TimelineCard, settle_timeline_cards};
 use dr_shell::book::v3::BookV3;
 use dr_workspace::commands::v3::types::{FieldValue, TimelinePin, TimelinePlacement, TimelineView};
 use gpui::{Font, Hsla, Pixels, SharedString, TextRun, Window};
@@ -122,42 +123,190 @@ pub struct Lane {
     pub clips: Vec<TimelinePlacement>,
 }
 
+/// A card as a hand put it, where the book does not have it yet: where it
+/// goes, the lane it goes on, and the one it leaves.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Moved {
+    pub entry: String,
+    pub at: f64,
+    pub span: Option<f64>,
+    pub lane: Option<String>,
+    pub detach_from: Option<String>,
+}
+
+/// The cards of `view`, each with the lanes it is on, where they are drawn:
+/// apart in every lane (`VIEW-LANE-CARDS-APART`), whatever the book has
+/// stored, and nothing is written by looking. Each of `moves` is put down on
+/// them in its turn, the way the kernel does it (`timeline_view.place`), so
+/// what is drawn before the book has a move is what it then says.
+pub fn cards<'a>(
+    book: &BookV3,
+    view: &TimelineView,
+    moves: impl IntoIterator<Item = &'a Moved>,
+) -> Vec<TimelineCard<String>> {
+    let hosts = live_lanes(book, view);
+    let mut lanes: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for m in &book.memberships {
+        if hosts.contains(m.host.as_str()) {
+            lanes.entry(&m.member).or_default().insert(&m.host);
+        }
+    }
+    let mut cards: Vec<TimelineCard<String>> = view
+        .placements
+        .iter()
+        .map(|p| TimelineCard {
+            id: p.entry.clone(),
+            at: p.at,
+            span: p.span,
+            lanes: lanes
+                .get(p.entry.as_str())
+                .into_iter()
+                .flatten()
+                .map(|lane| (*lane).to_owned())
+                .collect(),
+        })
+        .collect();
+    settle_timeline_cards(&mut cards, None);
+    for moved in moves {
+        put_down(&mut cards, moved, || hung_on(book, view, &moved.entry));
+    }
+    cards
+}
+
+fn live_lanes<'a>(book: &BookV3, view: &'a TimelineView) -> BTreeSet<&'a str> {
+    view.lanes
+        .iter()
+        .map(String::as_str)
+        .filter(|lane| book.entry(lane).is_some_and(|e| e.deleted_at.is_none()))
+        .collect()
+}
+
+/// The lanes of `view` that `entry` is hung on.
+pub fn hung_on(book: &BookV3, view: &TimelineView, entry: &str) -> Vec<String> {
+    let hosts = live_lanes(book, view);
+    let on: BTreeSet<&str> = book
+        .memberships
+        .iter()
+        .filter(|m| m.member == entry && hosts.contains(m.host.as_str()))
+        .map(|m| m.host.as_str())
+        .collect();
+    on.into_iter().map(str::to_owned).collect()
+}
+
+/// Where the cards before `entry` end, in any lane it is on: how far left
+/// its own start can go. `NEG_INFINITY` with none before it.
+pub fn room_before(cards: &[TimelineCard<String>], entry: &str) -> f64 {
+    let Some(own) = cards.iter().find(|c| c.id == entry) else {
+        return f64::NEG_INFINITY;
+    };
+    cards
+        .iter()
+        .filter(|c| {
+            c.id != own.id
+                && c.end() <= own.at
+                && c.lanes.iter().any(|lane| own.lanes.contains(lane))
+        })
+        .map(TimelineCard::end)
+        .fold(f64::NEG_INFINITY, f64::max)
+}
+
+/// `moved` put down among `cards`, which make way for it.
+pub fn put_down(
+    cards: &mut Vec<TimelineCard<String>>,
+    moved: &Moved,
+    hung: impl FnOnce() -> Vec<String>,
+) {
+    let i = match cards.iter().position(|c| c.id == moved.entry) {
+        Some(i) => i,
+        None => {
+            cards.push(TimelineCard {
+                id: moved.entry.clone(),
+                at: moved.at,
+                span: moved.span,
+                lanes: hung(),
+            });
+            cards.len() - 1
+        }
+    };
+    let card = &mut cards[i];
+    (card.at, card.span) = (moved.at, moved.span);
+    if let Some(from) = &moved.detach_from {
+        card.lanes.retain(|lane| lane != from);
+    }
+    if let Some(lane) = moved.lane.as_ref().filter(|l| !card.lanes.contains(l)) {
+        card.lanes.push(lane.clone());
+    }
+    settle_timeline_cards(cards, Some(MovedCard::Dropped(&moved.entry)));
+}
+
+/// `cards` as the view's placements, along the scale.
+pub fn placements(cards: &[TimelineCard<String>]) -> Vec<TimelinePlacement> {
+    let mut out: Vec<TimelinePlacement> = cards
+        .iter()
+        .map(|card| TimelinePlacement {
+            entry: card.id.clone(),
+            at: card.at,
+            span: card.span,
+        })
+        .collect();
+    out.sort_by(|a, b| a.at.total_cmp(&b.at).then_with(|| a.entry.cmp(&b.entry)));
+    out
+}
+
 /// The view's lanes: the entries living in the level it binds, in the left
 /// column's order, whether or not they take entries from elsewhere
 /// (2026-12-04 作者定：视图绑一个层级; the kernel's `lanes`). A lane holds
-/// what is hung on it, not what lives under it (DV, 2026-11-16).
+/// what is hung on it, not what lives under it (DV, 2026-11-16), and its
+/// cards stand apart ([`cards`]).
 pub fn lanes(book: &BookV3, view: &TimelineView) -> Vec<Lane> {
-    let mut membership: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    lanes_of(book, view, &cards(book, view, []))
+}
+
+/// [`lanes`] with `cards` on them.
+pub fn lanes_of(book: &BookV3, view: &TimelineView, cards: &[TimelineCard<String>]) -> Vec<Lane> {
+    let mut members: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
     for m in &book.memberships {
-        membership.entry(&m.host).or_default().insert(&m.member);
+        if book
+            .entry(&m.member)
+            .is_some_and(|e| e.deleted_at.is_none())
+        {
+            members.entry(&m.host).or_default().insert(&m.member);
+        }
+    }
+    let mut clips: BTreeMap<&str, Vec<TimelineCard<String>>> = BTreeMap::new();
+    for card in cards {
+        for lane in &card.lanes {
+            clips.entry(lane).or_default().push(card.clone());
+        }
     }
     view.lanes
         .iter()
         .filter_map(|lane| {
             let e = book.entry(lane).filter(|e| e.deleted_at.is_none())?;
-            let mut in_lane: BTreeSet<&str> = BTreeSet::new();
-            if let Some(ms) = membership.get(lane.as_str()) {
-                for &m in ms {
-                    if book.entry(m).is_some_and(|me| me.deleted_at.is_none()) {
-                        in_lane.insert(m);
-                    }
-                }
-            }
-            let clips = view
-                .placements
-                .iter()
-                .filter(|p| in_lane.contains(p.entry.as_str()))
-                .cloned()
-                .collect();
             Some(Lane {
                 id: lane.clone(),
                 title: e.title.clone(),
                 color: book.appearance(&e.id).and_then(|a| a.color),
-                members: in_lane.len(),
-                clips,
+                members: members.get(lane.as_str()).map_or(0, BTreeSet::len),
+                clips: placements(clips.get(lane.as_str()).map_or(&[], Vec::as_slice)),
             })
         })
         .collect()
+}
+
+/// Between two cards that touch, px: taken off the right edge of the first,
+/// so each reads as one card.
+pub const CARD_GAP: f32 = 3.0;
+
+/// How long a card is drawn that would like to be `wish` px: never as far
+/// as the next card in its lane, which starts `room` px after it.
+pub fn drawn_length(wish: f32, room: Option<f32>) -> f32 {
+    let Some(room) = room else {
+        return wish;
+    };
+    // Drawn together so far that the gap would eat the card, half of what
+    // there is stays for each.
+    wish.min((room - CARD_GAP).max(room / 2.0)).max(0.0)
 }
 
 /// Explicit 0-based ruler layer of `pin` (omitted or `0` is layer `0`).
@@ -251,10 +400,11 @@ pub fn entry_summary(book: &BookV3, entry_id: &str) -> Option<String> {
     None
 }
 
-/// The narrowest a card titled `title` may be drawn: its first whole
+/// The narrowest a card titled `title` would be drawn: its first whole
 /// character with `pad_x` on each side, and never under [`MIN_CARD`]
 /// (`kernel-v5.md` §17: the narrowest card still shows the title's first
-/// whole characters).
+/// whole characters). The next card in its lane goes before that
+/// ([`drawn_length`]).
 pub fn card_min_width(
     title: &str,
     pad_x: f32,
@@ -378,6 +528,21 @@ mod tests {
         assert_eq!(BAR.band, 48.0);
         assert_eq!(FILLED.band, 76.0);
         assert!(BAR.band >= BAND_RANGE.0 && BAR.band <= BAND_RANGE.1);
+    }
+
+    /// Two cards that touch have a little desk between them; pinched far in,
+    /// a card is as short as it takes to stay off the next one.
+    #[test]
+    fn a_card_is_never_drawn_as_far_as_the_next_one() {
+        assert_eq!(drawn_length(80.0, None), 80.0);
+        assert_eq!(drawn_length(80.0, Some(200.0)), 80.0);
+        assert_eq!(drawn_length(80.0, Some(80.0)), 77.0);
+        assert_eq!(drawn_length(14.0, Some(9.6)), 9.6 - CARD_GAP);
+        for room in [0.0, 0.5, 2.0, 5.0, 6.0, 9.6] {
+            let drawn = drawn_length(24.0, Some(room));
+            assert!((0.0..=room).contains(&drawn), "{room}: {drawn}");
+            assert!(room == 0.0 || (drawn > 0.0 && drawn < room), "{room}");
+        }
     }
 
     /// 「底栏node默认宽度太窄了。」(2026-12-04): a card without a span

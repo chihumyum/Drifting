@@ -2012,8 +2012,7 @@
     "edge": {
       "hideKind": "Hide \"{{label}}\"",
       "showKind": "Show \"{{label}}\""
-    },
-    "spread": "Spread"
+    }
   },
   "storylineEditor": {
     "filters": {

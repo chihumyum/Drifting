@@ -970,7 +970,6 @@ snapshotHistory.restoring
 snapshotHistory.title
 storyGraph.edge.hideKind
 storyGraph.edge.showKind
-storyGraph.spread
 storylineEditor.filters.all
 storylineEditor.filters.unwritten
 storylineEditor.filters.written
