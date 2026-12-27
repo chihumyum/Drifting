@@ -24,12 +24,13 @@ use gpui::{
 
 use super::super::sidebar::Side;
 use super::super::{Workspace, chrome};
+use super::cards::{self, Card};
 use super::papers::{Face, centered};
 use super::stand::{self, Stand};
 use super::{FOOT_RADIUS, FOOT_ROW, GRAB, ROUND, ROUND_APART, ROUND_SIDE, Room};
 use crate::strings::t;
 
-/// A paper's mark in the row.
+/// A paper's mark in the row, before its name is out.
 const MARK_W: f32 = 34.0;
 /// Half of a pair of moons: its two buttons overlap a little.
 const HALF_MOON: f32 = 34.0;
@@ -42,13 +43,12 @@ const PILL_PAD: f32 = 4.0;
 #[derive(Default)]
 pub(super) struct Pills {
     scroll: ScrollHandle,
-    /// How far each paper's pill is open, from its mark alone to its name
-    /// beside it.
+    /// How far each paper's pill is open: a new one grows out of its mark.
     open: HashMap<String, Tween>,
     /// The front paper, the width of each open pill (its name is read after
-    /// the first frames), whether all were open, and the row's own width, when
-    /// it last went to the front one.
-    shown: Option<(Option<usize>, Vec<i32>, bool, i32)>,
+    /// the first frames) and the row's own width, when it last went to the
+    /// front one.
+    shown: Option<(Option<usize>, Vec<i32>, i32)>,
     /// The row keeps the front one in its middle while the pills open.
     following: bool,
     /// On its way there.
@@ -61,15 +61,8 @@ impl Pills {
         self.scroll.max_offset().x > px(0.5)
     }
 
-    /// How far each of `faces` is open now, all of them or the one in
-    /// `front`; whether one is on its way.
-    fn opened(
-        &mut self,
-        faces: &[Face],
-        front: Option<usize>,
-        all: bool,
-        reduce: bool,
-    ) -> (Vec<f32>, bool) {
+    /// How far each of `faces` is open now; whether one is on its way.
+    fn opened(&mut self, faces: &[Face], reduce: bool) -> (Vec<f32>, bool) {
         let now = anim::now();
         // One paper more grows out of its mark; one in another's place (a
         // preview's) is there as that was.
@@ -78,12 +71,10 @@ impl Pills {
         let mut moving = false;
         let opened = faces
             .iter()
-            .enumerate()
-            .map(|(i, face)| {
-                let to = if all || front == Some(i) { 1.0 } else { 0.0 };
-                let new = || Tween::still(if more { 0.0 } else { to });
+            .map(|face| {
+                let new = || Tween::still(if more { 0.0 } else { 1.0 });
                 let mut tween = self.open.remove(&face.key).unwrap_or_else(new);
-                tween.retarget_motion(to, now, motion::DOCK_PILL, reduce);
+                tween.retarget_motion(1.0, now, motion::DOCK_PILL, reduce);
                 moving |= !tween.settled(now);
                 let value = tween.value(now);
                 open.insert(face.key.clone(), tween);
@@ -96,14 +87,12 @@ impl Pills {
 
     /// Brings the paper in front into the middle of a row `room` wide, when
     /// it is another one than before, papers came or went or got another name
-    /// (`full` are their open pills' widths) or their pills opened: the row
-    /// slides there. Drawn for the first time or turned with the window, it
-    /// is there at once. Whether it is on its way.
-    #[allow(clippy::too_many_arguments)]
+    /// (`full` are their open pills' widths): the row slides there. Drawn for
+    /// the first time or turned with the window, it is there at once. Whether
+    /// it is on its way.
     fn bring(
         &mut self,
         front: Option<usize>,
-        all: bool,
         full: &[f32],
         widths: &[f32],
         moving: bool,
@@ -111,12 +100,12 @@ impl Pills {
         reduce: bool,
     ) -> bool {
         let full = full.iter().map(|w| w.round() as i32).collect();
-        let shown = Some((front, full, all, room.round() as i32));
+        let shown = Some((front, full, room.round() as i32));
         // The 「新建」 page stands after the last.
         let front = front.unwrap_or(widths.len());
         let along = -stand::pills_along(widths, front, room);
         if self.shown != shown {
-            let turned = self.shown.as_ref().map(|was| was.3) != Some(room.round() as i32);
+            let turned = self.shown.as_ref().map(|was| was.2) != Some(room.round() as i32);
             self.shown = shown;
             self.glide.stop();
             self.following = turned || reduce;
@@ -143,12 +132,12 @@ impl Workspace {
         x > ROUND_SIDE + left && x < w - ROUND_SIDE - right - ROUND_APART - ROUND
     }
 
-    /// Every pill with its name, as they are at first (the author,
-    /// 2026-12-27: 「要不直接让底部药丸默认全都展开得了」), or the front one
-    /// alone: a finger held on one turns it over. Kept with the book's layout.
-    pub(super) fn turn_pills(&mut self, cx: &mut Context<Self>) {
-        self.papers_marked = !self.papers_marked;
-        self.changed(cx);
+    /// A finger held on the pill at `index`: what ⋯ opens, for that paper,
+    /// which comes to the front for it (the author, 2026-12-27: 「长按哪个药丸
+    /// 改为和点三点按钮一样，唤出那个菜单来」).
+    fn paper_card(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.bring_paper(index, window, cx);
+        self.show_card(Some(Card::Page), cx);
     }
 }
 
@@ -446,11 +435,10 @@ fn pill_width(face: &Face, theme: &Theme, window: &Window) -> f32 {
     (around + f32::from(words).ceil() + 1.0).min(pill::MAX)
 }
 
-/// The open papers, in the middle of a row at least `room` wide: the front
-/// one by name, the others by their marks, or all of them by name
-/// ([`Workspace::turn_pills`]). A preview, whose place the next page opened
-/// takes, has a hollow mark and a paler name, and a second tap on it keeps
-/// it, as a double click does in the desktop's dock.
+/// The open papers by name, in the middle of a row at least `room` wide. A
+/// preview, whose place the next page opened takes, has a hollow mark and a
+/// paler name, and a second tap on it keeps it, as a double click does in the
+/// desktop's dock.
 fn papers(
     ws: &mut Workspace,
     room: f32,
@@ -462,11 +450,8 @@ fn papers(
     let book = ws.book.clone();
     let faces = ws.faces(cx);
     let front = ws.front_paper();
-    let all = !ws.papers_marked;
-    let (opened, moving) = ws
-        .phone
-        .pills
-        .opened(&faces, front, all, theme.reduce_motion);
+    let reduce = theme.reduce_motion;
+    let (opened, moving) = ws.phone.pills.opened(&faces, reduce);
     anim::keep_going(moving, window);
     let full: Vec<f32> = faces
         .iter()
@@ -477,11 +462,10 @@ fn papers(
         .zip(&opened)
         .map(|(full, open)| MARK_W + (full + pill::APART - MARK_W) * open)
         .collect();
-    let reduce = theme.reduce_motion;
     let going = ws
         .phone
         .pills
-        .bring(front, all, &full, &cells, moving, room, reduce);
+        .bring(front, &full, &cells, moving, room, reduce);
     anim::keep_going(going, window);
     let cover = super::cover(ws, p);
     let keys = faces
@@ -511,9 +495,6 @@ fn papers(
         let on = front == Some(index);
         let open = opened[index];
         let ink = |on: bool| if on { 1 } else { 2 };
-        // A mark alone lies on the paper as it is (the author, 2026-12-27:
-        // 「为什么没展开的药丸需要加小圆药丸底？不加也行吧」).
-        let named = on || all;
         let tone = face.color(&book).map_or(Tone::Clear, Tone::Color);
         let spec = Spec::new(tone, pill::HEIGHT / 2.0)
             .ground(Ground::Uneven)
@@ -525,6 +506,7 @@ fn papers(
         );
         let selector = format!("phone-pill-{index}");
         let (go, held) = (entity.clone(), entity.clone());
+        let does = cards::has_actions(face.target.as_ref(), cx);
         let words = full[index] - pill::BEFORE - pill::MARK - pill::GAP - pill::AFTER;
         let apart = pill::APART * open;
         let name = (open > 0.0).then(|| {
@@ -540,7 +522,7 @@ fn papers(
         });
         let pill = glass::glass_box(
             ElementId::Name(format!("phone-pill-{}", face.key).into()),
-            if named { Kind::Rest } else { Kind::Hidden },
+            Kind::Rest,
             Mode::default(),
             on && !wave.travelling(),
             spec,
@@ -557,7 +539,7 @@ fn papers(
             (MARK_W - pill::MARK) / 2.0 + (pill::BEFORE - (MARK_W - pill::MARK) / 2.0) * open
         ))
         .rounded_full()
-        .when(named, |el| el.bg(cover))
+        .bg(cover)
         .overflow_hidden()
         .flex()
         .flex_row()
@@ -577,9 +559,11 @@ fn papers(
                 }
             })
         })
-        .child(touch::on_hold(move |_, _, cx| {
-            held.update(cx, |ws, cx| ws.turn_pills(cx))
-        }));
+        .when(does, |el| {
+            el.child(touch::on_hold(move |_, window, cx| {
+                held.update(cx, |ws, cx| ws.paper_card(index, window, cx))
+            }))
+        });
         row = row.child(pill);
     }
     row.into_any_element()

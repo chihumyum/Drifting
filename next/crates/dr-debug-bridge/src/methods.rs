@@ -1094,7 +1094,6 @@ fn state_of(owner: gpui::EntityId, ws: &Workspace, window: &Window, cx: &App) ->
             "open": ws.right.open, "width": ws.right.width,
             "panes": serde_json::to_value(&ws.right.panes).unwrap_or(Value::Null),
         },
-        "papersMarked": ws.papers_marked,
         // The Bottom Panel under the paper (M14's timeline).
         "bottom": {
             "pane": ws.bottom_open(cx).then_some("timeline"),

@@ -447,10 +447,6 @@ pub struct BookLayout {
     pub nav: Navigator,
     pub left: SideLayout<LeftTab>,
     pub right: SideLayout<RightTab>,
-    /// Of a phone's papers only the one in front has its name in the row at
-    /// the foot, the others their marks.
-    #[serde(default)]
-    pub papers_marked: bool,
     /// The outline rail in the page's left margin is hidden.
     #[serde(default)]
     pub outline_hidden: bool,
@@ -622,8 +618,6 @@ pub struct Workspace {
     pub right: Sidebar<RightTab>,
     /// The page in front as it is read, for the row of open documents.
     reading: reading::Reading,
-    /// See [`BookLayout::papers_marked`].
-    pub papers_marked: bool,
     /// The outline rail is hidden (the corner's outline button).
     pub outline_hidden: bool,
     /// Immersive writing: only the paper (the incense stick, ⌘⇧↩).
@@ -868,7 +862,6 @@ impl Workspace {
             left: Sidebar::new(None, LeftTab::Structure, |_| true),
             right: Sidebar::new(None, RightTab::Review, |_| true),
             reading: Default::default(),
-            papers_marked: false,
             outline_hidden: false,
             immersive: false,
             immersion: Default::default(),
@@ -951,12 +944,11 @@ impl Workspace {
         let saved: Option<BookLayout> = Settings::read(cx)
             .layout(&self.book_id)
             .and_then(|v| serde_json::from_value(v.clone()).ok());
-        let (nav, left, right, papers_marked, outline_hidden, positions) = match &saved {
+        let (nav, left, right, outline_hidden, positions) = match &saved {
             Some(l) => (
                 Navigator::restored(l.nav.clone(), |_| true),
                 Some(l.left.clone()),
                 Some(l.right.clone()),
-                l.papers_marked,
                 l.outline_hidden,
                 l.book_positions.clone(),
             ),
@@ -966,7 +958,6 @@ impl Workspace {
                 Navigator::default(),
                 None,
                 None,
-                false,
                 Settings::device_memory(cx, crate::settings::v1::OUTLINE_HIDDEN)
                     == Some(serde_json::Value::Bool(true)),
                 BTreeMap::new(),
@@ -991,7 +982,6 @@ impl Workspace {
         self.nav = nav;
         self.left = Sidebar::new(left, LeftTab::Structure, |_| true);
         self.right = Sidebar::new(right, RightTab::Review, |_| true);
-        self.papers_marked = papers_marked;
         self.outline_hidden = outline_hidden;
         self.book_positions = positions;
         self.editors.clear();
@@ -1838,7 +1828,6 @@ impl Workspace {
             nav: self.nav.clone(),
             left: self.left.saved(),
             right: self.right.saved(),
-            papers_marked: self.papers_marked,
             outline_hidden: self.outline_hidden,
             book_positions: self.book_positions.clone(),
             bottom: self.bottom.layout.clone(),

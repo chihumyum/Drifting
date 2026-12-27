@@ -57,7 +57,7 @@ impl Workspace {
 }
 
 /// Whether the page has prose or an entry of its own to act on.
-fn has_actions(target: Option<&Target>, cx: &App) -> bool {
+pub(super) fn has_actions(target: Option<&Target>, cx: &App) -> bool {
     target.is_some_and(|target| {
         !crate::pages::without_corner_tools(target, cx)
             && (crate::book::doc_of(target).is_some()

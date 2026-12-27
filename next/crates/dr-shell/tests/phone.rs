@@ -505,12 +505,9 @@ fn a_window_of_broken_points_has_its_timeline_down(cx: &mut TestAppContext) {
     assert!(more.bottom() <= row.top(), "{more:?} {row:?}");
 }
 
-/// The front paper alone by its name: a few of them fit in the row.
-fn marks_alone(view: &Entity<Shell>, cx: &mut VisualTestContext) {
-    view.update(cx, |ws, cx| {
-        ws.papers_marked = true;
-        cx.notify();
-    });
+/// A phone wide enough for a few pills beside each other.
+fn wide(cx: &mut VisualTestContext) {
+    cx.simulate_resize(size(px(640.0), px(H)));
     pump(cx);
 }
 
@@ -523,7 +520,7 @@ fn the_foot_row_holds_the_open_papers(cx: &mut TestAppContext) {
     show(&view, cx, &chapters[1]);
     assert_eq!(front(&view, cx), Some(chapters[1].key()));
     // Along the pills, where they all fit: the paper beside.
-    marks_alone(&view, cx);
+    wide(cx);
     let at = bounds(cx, "phone-pill-2").center();
     let at = (f32::from(at.x), f32::from(at.y));
     swipe(cx, at, (60.0, 0.0));
@@ -563,15 +560,18 @@ fn more_papers_than_fit_slide_along_the_foot_row(cx: &mut TestAppContext) {
     for paper in &papers {
         show(&view, cx, paper);
     }
-    marks_alone(&view, cx);
     let row = bounds(cx, "phone-papers-scroll");
     let inside = |b: Bounds<Pixels>| b.left() >= row.left() && b.right() <= row.right();
     assert!(inside(bounds(cx, "phone-pill-12")), "the one in front");
     assert!(!inside(bounds(cx, "phone-pill-1")));
     let y = f32::from(row.center().y);
     let from = f32::from(row.left()) + 60.0;
-    swipe(cx, (from, y), (160.0, 0.0));
-    swipe(cx, (from, y), (160.0, 0.0));
+    for _ in 0..12 {
+        if inside(bounds(cx, "phone-pill-1")) {
+            break;
+        }
+        swipe(cx, (from, y), (160.0, 0.0));
+    }
     assert_eq!(front(&view, cx), Some(papers[11].key()), "it only slid");
     assert_eq!(stand(&view, cx), Stand::Paper);
     let first = bounds(cx, "phone-pill-1");
@@ -961,35 +961,65 @@ fn tabs(view: &Entity<Shell>, cx: &mut VisualTestContext) -> Vec<String> {
     view.read_with(cx, |ws, _| ws.nav.tabs().iter().map(|t| t.key()).collect())
 }
 
-/// All of them have their names. Held, a pill leaves the front one's alone,
-/// held again it opens them; none is closed by it.
+/// Every pill has its name. A finger held on one opens what ⋯ does, for that
+/// paper, which comes to the front; whatever is over the paper goes.
 #[gpui::test]
-fn a_held_pill_leaves_the_front_ones_name(cx: &mut TestAppContext) {
+fn a_held_pill_opens_its_papers_card(cx: &mut TestAppContext) {
     let (_dir, lib, id) = seed();
     let (view, cx) = open(cx, &lib, &id);
+    wide(cx);
     let chapters = chapters(&view, cx);
     show(&view, cx, &chapters[0]);
     show(&view, cx, &chapters[1]);
-    let hold = |cx: &mut VisualTestContext, at: Point<Pixels>| {
+    let hold = |cx: &mut VisualTestContext, pill: &'static str| {
+        let at = bounds(cx, pill).center();
         touch(cx, 1, TouchPhase::Started, at);
         cx.executor().advance_clock(Duration::from_millis(700));
         pump(cx);
         touch(cx, 1, TouchPhase::Ended, at);
+        pump(cx);
     };
-    let width = |cx: &mut VisualTestContext, pill| bounds(cx, pill).size.width;
+    let card = |cx: &mut VisualTestContext| seen(cx, "phone-page-card-card").is_some();
+    // Each time somewhere else, or it is one tap twice.
+    let mut x = 100.0;
+    let mut close = |cx: &mut VisualTestContext| {
+        x += 60.0;
+        tap(cx, point(px(x), px(120.0)));
+        assert!(seen(cx, "phone-page-card-card").is_none());
+    };
     let pills = ["phone-pill-0", "phone-pill-1", "phone-pill-2"];
-    let named = pills.map(|pill| width(cx, pill));
+    let named = pills.map(|pill| bounds(cx, pill).size.width);
     assert!(named.iter().all(|w| *w > px(60.0)), "{named:?}");
-    let pill = bounds(cx, "phone-pill-1").center();
-    hold(cx, pill);
-    assert!(width(cx, "phone-pill-0") < px(40.0));
-    assert!(width(cx, "phone-pill-1") < px(40.0));
-    assert_eq!(width(cx, "phone-pill-2"), named[2]);
-    assert_eq!(front(&view, cx), Some(chapters[1].key()), "and stays");
-    let pill = bounds(cx, "phone-pill-2").center();
-    hold(cx, pill);
-    assert_eq!(pills.map(|pill| width(cx, pill)), named);
-    assert_eq!(tabs(&view, cx).len(), 2);
+    // The one in front, and one that is not.
+    hold(cx, "phone-pill-2");
+    assert!(card(cx));
+    assert_eq!(front(&view, cx), Some(chapters[1].key()));
+    close(cx);
+    hold(cx, "phone-pill-1");
+    assert!(card(cx));
+    assert_eq!(front(&view, cx), Some(chapters[0].key()));
+    close(cx);
+    assert_eq!(pills.map(|pill| bounds(cx, pill).size.width), named);
+    // From under a panel, and from under the timeline.
+    swipe(cx, (200.0, 400.0), (160.0, 0.0));
+    assert_eq!(stand(&view, cx), Stand::Side(Side::Left));
+    hold(cx, "phone-pill-2");
+    assert!(card(cx));
+    assert_eq!(stand(&view, cx), Stand::Paper);
+    assert_eq!(front(&view, cx), Some(chapters[1].key()));
+    close(cx);
+    let timeline = bounds(cx, "phone-timeline-toggle").center();
+    tap(cx, timeline);
+    assert_eq!(stand(&view, cx), Stand::Foot);
+    hold(cx, "phone-pill-1");
+    assert!(card(cx));
+    assert_eq!(stand(&view, cx), Stand::Paper);
+    close(cx);
+    // Project Home has no ⋯: it only comes to the front.
+    hold(cx, "phone-pill-0");
+    assert!(!card(cx));
+    assert_eq!(front(&view, cx), None);
+    assert_eq!(tabs(&view, cx).len(), 2, "none is closed by it");
 }
 
 /// Project Home is a paper like any other (the author, 2026-12-26: 「它应该
@@ -1007,7 +1037,7 @@ fn project_home_closes_like_any_paper(cx: &mut TestAppContext) {
     let chapters = chapters(&view, cx);
     show(&view, cx, &chapters[0]);
     show(&view, cx, &chapters[1]);
-    marks_alone(&view, cx);
+    wide(cx);
     let home = bounds(cx, "phone-pill-0").center();
     tap(cx, home);
     assert_eq!(front(&view, cx), None);
@@ -1190,7 +1220,7 @@ fn a_held_slip_is_carried_to_another_place(cx: &mut TestAppContext) {
     // The pills are in the same order.
     let slip = at(cx, "phone-slip-1");
     tap(cx, slip);
-    marks_alone(&view, cx);
+    wide(cx);
     assert_eq!(front(&view, cx), Some(key(0)));
     let pill = bounds(cx, "phone-pill-0").center();
     tap(cx, pill);
