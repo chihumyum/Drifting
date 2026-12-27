@@ -966,7 +966,8 @@ impl Pill {
     /// The mark and the name, as a pill shows them.
     /// `phone`: as the open papers' pills at a phone's foot are, a long name
     /// cut at the same width.
-    fn face(&self, id: &ElementId, p: &Palette, phone: bool) -> impl IntoElement + use<> {
+    fn face(&self, id: &ElementId, theme: &Theme, window: &Window) -> impl IntoElement + use<> {
+        let (p, phone) = (theme.palette, theme.touch());
         let mark = self.mark.map(|(kind, color)| {
             let mark = KindMark::new(crate::style::child_id(id, "mark"), kind).hollow(self.preview);
             let mark = match color {
@@ -978,6 +979,7 @@ impl Pill {
             div().flex_none().mx(px(-clear)).child(mark)
         });
         const NAME: f32 = pill::MAX - 2.0 * pill::SIDE - sand::MARK_SLOT - pill::GAP;
+        let cut = phone.then(|| pill::name_width(&self.label, theme.scale.body, NAME, window));
         div()
             .flex()
             .flex_row()
@@ -987,7 +989,8 @@ impl Pill {
             .child(
                 div()
                     .whitespace_nowrap()
-                    .when(phone, |el| el.max_w(px(NAME)).truncate())
+                    // A little over: a name is not cut by a fraction.
+                    .when_some(cut, |el, w| el.w(px(w + 1.0)).mr(px(-1.0)).truncate())
                     .when(self.preview, |el| el.text_color(p.ink(3).solid()))
                     .child(self.label.clone()),
             )
@@ -1270,7 +1273,7 @@ impl gpui::Render for DraggedPill {
         let id: ElementId = "dr-ui-dragged-pill".into();
         let face = match &self.pill.content {
             Some(build) => build(1.0, window, cx),
-            None => self.pill.face(&id, p, theme.touch()).into_any_element(),
+            None => self.pill.face(&id, &theme, window).into_any_element(),
         };
         glass::surface(
             Ground::flat(p.page),
@@ -1526,7 +1529,7 @@ impl RenderOnce for PillGroup {
             let open = open[i];
             let face = (open > 0.0).then(|| match &pill.content {
                 Some(build) => build(whole, window, cx),
-                None => pill.face(&pid, p, phone).into_any_element(),
+                None => pill.face(&pid, &theme, window).into_any_element(),
             });
             // Growing: the words at their own width, measured, fading in
             // behind the glass as it widens; the mark it grew from spreading

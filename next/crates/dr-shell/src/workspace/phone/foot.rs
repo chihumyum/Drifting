@@ -8,7 +8,7 @@ use dr_ui::{
     Theme,
     anim::{self, Tween},
     components::{PillRow, PillWave, RowGlide, menu::float_shadow},
-    fonts::{Role, weight},
+    fonts::Role,
     glass::{self, Ground, Kind, Mode, Spec, Tone},
     sand::{self, Icon},
     style::DrStyled,
@@ -18,8 +18,8 @@ use dr_ui::{
 use gpui::{
     AnyElement, App, Context, Div, ElementId, InteractiveElement as _, IntoElement,
     ParentElement as _, Pixels, Point, ScrollHandle, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled as _, TextRun, Window, div, linear_color_stop,
-    linear_gradient, prelude::FluentBuilder as _, px,
+    StatefulInteractiveElement as _, Styled as _, Window, div, linear_color_stop, linear_gradient,
+    prelude::FluentBuilder as _, px,
 };
 
 use super::super::papers::{Face, centered};
@@ -140,7 +140,8 @@ impl Lay {
             apart: pill::APART * open,
             lead: alone + (cut.side - cut.clear(ink) - alone) * open,
             gap: cut.gap - cut.clear(ink),
-            words: (full - cut.around(ink)).max(0.0),
+            // A little over: a name is not cut by a fraction.
+            words: (full - cut.around(ink)).max(0.0) + 1.0,
         }
     }
 
@@ -610,26 +611,11 @@ fn pill_width(face: &Face, ink: f32, cut: Cut, theme: &Theme, window: &Window) -
     if face.name.is_empty() {
         return MARK_W;
     }
-    // One line, whatever was typed.
-    let name: SharedString = match face.name.find('\n') {
-        Some(end) => face.name[..end].to_owned().into(),
-        None => face.name.clone(),
-    };
-    let run = TextRun {
-        len: name.len(),
-        font: Role::Structure.font(weight::REGULAR),
-        color: theme.palette.ink(1).solid(),
-        background_color: None,
-        underline: None,
-        strikethrough: None,
-    };
-    let words = window
-        .text_system()
-        .shape_line(name, px(theme.scale.body), &[run], None)
-        .width();
-    let words = f32::from(words) * cut.words / theme.scale.body;
-    // A little over: a name is not cut by a fraction.
-    (cut.around(ink) + words.ceil() + 1.0).min(pill::MAX)
+    // Measured at one size: on the way to another it keeps its proportions.
+    let small = cut.words / theme.scale.body;
+    let around = cut.around(ink);
+    let most = (pill::MAX - around) / small;
+    around + pill::name_width(&face.name, theme.scale.body, most, window) * small
 }
 
 /// The open papers, in the middle of the row's `rooms`: all of them by name,
@@ -733,6 +719,7 @@ fn papers(
             cut.mark,
         );
         let selector = format!("phone-pill-{index}");
+        let (mark_at, name_at) = (format!("{selector}-mark"), format!("{selector}-name"));
         let (go, held) = (entity.clone(), entity.clone());
         // In the small row a tap is the row's, and nothing is held.
         let small = there < 0.5;
@@ -741,6 +728,7 @@ fn papers(
         let clear = ((open - 0.45) / 0.55).clamp(0.0, 1.0);
         let name = (clear > 0.0).then(|| {
             div()
+                .debug_selector(move || name_at)
                 .flex_none()
                 .ml(px(lay.gap))
                 .w(px(lay.words))
@@ -785,7 +773,7 @@ fn papers(
             .flex_row()
             .items_center()
             .child(wave.over(index, spec, p))
-            .child(centered(mark, pill::MARK))
+            .child(centered(mark, pill::MARK).debug_selector(move || mark_at))
             .children(name)
             .role(gpui::Role::Button)
             .aria_label(face.name)
