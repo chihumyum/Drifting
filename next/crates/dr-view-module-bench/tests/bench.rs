@@ -811,21 +811,8 @@ impl gpui::Render for Blank {
 
 /// CW 3 and 4: the workbench's paper has no tools in its corner (an entry
 /// page keeps them), and its pill rests as 「线装」 in the dock.
-#[gpui::test]
-fn the_paper_has_no_corner_tools_and_the_pill_rests_stitched(cx: &mut TestAppContext) {
-    let e = env();
-    let (view, cx) = workspace(cx, &e);
-    let entry = Target::Entry {
-        id: e.entry.parse().unwrap(),
-        module: None,
-    };
-    view.update(cx, |ws, cx| ws.open(entry, Open::KEEP, cx));
-    until(cx, "an entry page's corner", |cx| shown(cx, "paper-corner"));
-    let _bench = open_bench(&view, &e, cx);
-    until(cx, "the paper", |cx| shown(cx, "module-bench"));
-    assert!(!shown(cx, "paper-corner"), "no tools in the paper's corner");
-    // The dock at rest, the page read on: the workbench's mark is 「线装」.
-    cx.simulate_resize(size(px(1440.0), px(300.0)));
+/// The page in front scrolled down under the pointer.
+fn read_on(cx: &mut VisualTestContext) {
     draw(cx);
     let at = gpui::point(px(700.0), px(200.0));
     cx.simulate_mouse_move(at, None, Modifiers::none());
@@ -836,8 +823,32 @@ fn the_paper_has_no_corner_tools_and_the_pill_rests_stitched(cx: &mut TestAppCon
         touch_phase: gpui::TouchPhase::Moved,
         source: gpui::ScrollSource::Pointer,
     });
+    draw(cx);
+}
+
+#[gpui::test]
+fn the_paper_has_no_corner_tools_and_the_pill_rests_stitched(cx: &mut TestAppContext) {
+    let e = env();
+    let (view, cx) = workspace(cx, &e);
+    let entry = Target::Entry {
+        id: e.entry.parse().unwrap(),
+        module: None,
+    };
+    view.update(cx, |ws, cx| ws.open(entry.clone(), Open::KEEP, cx));
+    until(cx, "an entry page's corner", |cx| shown(cx, "paper-corner"));
+    let _bench = open_bench(&view, &e, cx);
+    until(cx, "the paper", |cx| shown(cx, "module-bench"));
+    assert!(!shown(cx, "paper-corner"), "no tools in the paper's corner");
+    // The page read on, its own pill keeps its name in the folded row.
+    cx.simulate_resize(size(px(1440.0), px(300.0)));
     let icon = format!("dock-icon-{}", module_target(&e).key());
     let entry_icon = format!("dock-icon-entry:{}", e.entry);
+    read_on(cx);
+    assert!(!shown(cx, &icon), "the open page is no mark");
+    // From another page read on, the workbench's mark is 「线装」.
+    view.update(cx, |ws, cx| ws.open(entry, Open::KEEP, cx));
+    until(cx, "the entry's page again", |cx| shown(cx, "paper-corner"));
+    read_on(cx);
     until(cx, "the resting dock", move |cx| shown(cx, &icon));
     assert!(!shown(cx, &entry_icon), "an entry rests as its own mark");
 }
