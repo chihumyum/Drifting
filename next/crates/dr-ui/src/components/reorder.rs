@@ -302,11 +302,6 @@ impl Element for Glide {
 
 /// A dock mark's width: a pill grows from it.
 pub const MARK_WIDTH: f32 = 20.0;
-/// How long a growing pill's words take to show (`dock-pill-content`).
-pub const CONTENT_IN: Duration = Duration::from_millis(360);
-/// How long the mark a pill grew from takes to spread away
-/// (`dock-sand-spread`).
-pub const SPREAD: Duration = Duration::from_millis(300);
 const SPREAD_EASING: motion::Easing = motion::Easing::new(0.2, 0.6, 0.3, 1.0);
 /// How far the spreading mark grows, across and up.
 pub const SPREAD_SCALE: (f32, f32) = (2.8, 1.6);
@@ -316,23 +311,22 @@ fn progress(elapsed: Duration, over: Duration) -> f32 {
 }
 
 /// A pill's width `elapsed` after the dock opened: from a mark's width to its
-/// own on the dock pill's curve (340 ms).
+/// own ([`motion::dock::GROW`]).
 pub fn grown_width(natural: f32, elapsed: Duration) -> f32 {
-    let t = motion::DOCK_PILL
-        .easing
-        .at(progress(elapsed, motion::DOCK_PILL.duration));
+    let grow = motion::dock::GROW;
+    let t = grow.easing.at(progress(elapsed, grow.duration));
     MARK_WIDTH + (natural - MARK_WIDTH) * t
 }
 
 /// Whether a pill that appeared `elapsed` ago is still growing.
 pub fn growing(elapsed: Duration) -> bool {
-    elapsed < CONTENT_IN.max(motion::DOCK_PILL.duration)
+    elapsed < motion::dock::WORDS.max(motion::dock::GROW.duration)
 }
 
 /// How much of a growing pill's words show: nothing for the first 45%, then
 /// easing out (the same keyframes as the 0.1 client).
 pub fn content_opacity(elapsed: Duration) -> f32 {
-    let t = progress(elapsed, CONTENT_IN);
+    let t = progress(elapsed, motion::dock::WORDS);
     if t <= 0.45 {
         0.0
     } else {
@@ -342,7 +336,7 @@ pub fn content_opacity(elapsed: Duration) -> f32 {
 
 /// How far the mark a pill grew from has spread away, 0 to 1 (gone).
 pub fn spread(elapsed: Duration) -> f32 {
-    SPREAD_EASING.at(progress(elapsed, SPREAD))
+    SPREAD_EASING.at(progress(elapsed, motion::dock::SPREAD))
 }
 
 #[cfg(test)]
@@ -429,20 +423,22 @@ mod tests {
     #[test]
     fn a_pill_grows_out_of_its_mark_and_its_words_come_last() {
         assert_eq!(grown_width(120.0, Duration::ZERO), MARK_WIDTH);
-        assert_eq!(grown_width(120.0, Duration::from_millis(340)), 120.0);
+        let grow = motion::dock::GROW.duration;
+        assert_eq!(grown_width(120.0, grow), 120.0);
         let mut last = MARK_WIDTH;
-        for ms in (0..=340).step_by(10) {
+        for ms in (0..=grow.as_millis() as u64).step_by(10) {
             let w = grown_width(120.0, Duration::from_millis(ms));
             assert!(w >= last && w <= 120.0, "{ms}ms: {w}");
             last = w;
         }
-        // The words are still hidden at 45% of 360 ms, there at the end.
-        assert_eq!(content_opacity(Duration::from_millis(160)), 0.0);
-        assert!(content_opacity(Duration::from_millis(250)) > 0.3);
-        assert_eq!(content_opacity(CONTENT_IN), 1.0);
+        // The words are still hidden at 45% of their time, there at the end.
+        let words = motion::dock::WORDS;
+        assert_eq!(content_opacity(words.mul_f32(0.44)), 0.0);
+        assert!(content_opacity(words.mul_f32(0.7)) > 0.3);
+        assert_eq!(content_opacity(words), 1.0);
         assert_eq!(spread(Duration::ZERO), 0.0);
-        assert_eq!(spread(SPREAD), 1.0);
-        assert!(growing(Duration::from_millis(350)));
-        assert!(!growing(Duration::from_millis(360)));
+        assert_eq!(spread(motion::dock::SPREAD), 1.0);
+        assert!(growing(words.mul_f32(0.98)));
+        assert!(!growing(words));
     }
 }

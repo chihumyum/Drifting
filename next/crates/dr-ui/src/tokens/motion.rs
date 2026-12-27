@@ -115,8 +115,25 @@ pub const PUSH_OUTLINE_FADE: Duration = ms(340);
 /// front, which stays whole underneath until it is covered.
 pub const PAGE_BLEND: Motion = Motion::new(ms(180), Easing::new(0.4, 0.0, 0.2, 1.0));
 
-/// A dock mark grows into its pill, a closed pill folds away.
+/// A pill opens to its name or folds away, and a row of them slides to one.
 pub const DOCK_PILL: Motion = Motion::new(ms(340), Easing::new(0.3, 0.7, 0.2, 1.0));
+
+/// The marks of the row on the paper's top edge grow into pills, and come
+/// back. Quicker than one pill opening: they come and go as a page is read
+/// (the author, 2026-12-27: 「略微提高一下桌面端药丸和记号状态随滚动切换的
+/// 速度」).
+pub mod dock {
+    use super::*;
+
+    /// The glass widens from the mark to the pill.
+    pub const GROW: Motion = Motion::new(ms(240), DOCK_PILL.easing);
+    /// A growing pill's words show, the last of it (`dock-pill-content`).
+    pub const WORDS: Duration = ms(250);
+    /// The mark it grew from spreads away (`dock-sand-spread`).
+    pub const SPREAD: Duration = ms(210);
+    /// The marks come back in the pills' place.
+    pub const MARKS: Duration = ms(200);
+}
 
 /// A tool floats up from what it serves (the selection bar): 160ms, 3px.
 pub const FLOAT_IN: Motion = Motion::new(ms(160), Easing::new(0.3, 0.7, 0.2, 1.0));

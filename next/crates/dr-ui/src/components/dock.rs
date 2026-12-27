@@ -6,8 +6,8 @@
 //! being prepared has a small ring of glass drifting round its mark. Under
 //! the hand, while its owner keeps it open (the shell: at a page's head and
 //! as the page is brought back down), or while one of its pills is in the
-//! hand, each mark grows in place into its glass pill on the dock pill's
-//! curve (340 ms): the glass widens out of the mark's width, the words come
+//! hand, each mark grows in place into its glass pill
+//! ([`crate::tokens::motion::dock`]): the glass widens out of the mark's width, the words come
 //! in last, the mark spreads away under the glass. Leaving, the dock waits
 //! [`dwell::DOCK_COLLAPSE`] and the pills give way to marks that arrive like
 //! sand. The `+` (the owner's) stands after the pills and only the pills
@@ -46,7 +46,10 @@ use crate::{
     sand::{self, KindMark},
     style::child_id,
     theme::Theme,
-    tokens::{Rgb, motion::dwell},
+    tokens::{
+        Rgb,
+        motion::{self, dwell},
+    },
 };
 
 /// A mark of a split tab's pair is a little narrower.
@@ -500,6 +503,7 @@ fn marks_row(
                 None => {
                     let mark = KindMark::new(mid.clone(), m.kind)
                         .hollow(m.hollow)
+                        .fades_in(motion::dock::MARKS)
                         .scale(scale);
                     match m.color {
                         Some(c) => mark.color(c),

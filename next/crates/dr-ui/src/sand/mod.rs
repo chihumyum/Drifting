@@ -539,13 +539,13 @@ impl Presence {
         }
     }
 
-    fn aim(&mut self, to: f32, reduce: bool) {
+    fn aim(&mut self, to: f32, fade: Duration, reduce: bool) {
         let at = anim::now();
         let fading = self.level.to == 0.0 || to == 0.0;
         let d = if reduce {
             Duration::ZERO
         } else if fading {
-            motion::sand::FADE
+            fade
         } else {
             motion::sand::SHIFT
         };
@@ -556,6 +556,7 @@ impl Presence {
 fn use_presence(
     id: ElementId,
     level: f32,
+    fade: Duration,
     theme: Theme,
     window: &mut Window,
     cx: &mut App,
@@ -565,7 +566,7 @@ fn use_presence(
     // a mark that stays as it was is only read (r1206 P2: a heavy book's
     // islands drew three hundred marks a frame).
     if presence.read(cx).level.to != level {
-        presence.update(cx, |p, _| p.aim(level, theme.reduce_motion));
+        presence.update(cx, |p, _| p.aim(level, fade, theme.reduce_motion));
     }
     presence
 }
@@ -590,6 +591,7 @@ pub struct KindMark {
     shown: bool,
     strength: f32,
     scale: f32,
+    fade: Duration,
 }
 
 impl KindMark {
@@ -602,7 +604,15 @@ impl KindMark {
             shown: true,
             strength: 1.0,
             scale: 1.0,
+            fade: motion::sand::FADE,
         }
+    }
+
+    /// How long it takes to come and to go, where that is not a mark's usual
+    /// time.
+    pub fn fades_in(mut self, fade: Duration) -> Self {
+        self.fade = fade;
+        self
     }
 
     /// The storyline's or category's colour; without one, neutral ink.
@@ -643,6 +653,7 @@ impl RenderOnce for KindMark {
         let presence = use_presence(
             self.id.clone(),
             if self.shown { self.strength } else { 0.0 },
+            self.fade,
             theme,
             window,
             cx,
