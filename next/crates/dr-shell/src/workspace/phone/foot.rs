@@ -7,17 +7,17 @@ use dr_i18n::keys;
 use dr_ui::{
     Theme,
     anim::{self, Tween},
-    components::{PILL_COVER, PillRow, PillWave, RowGlide, menu::float_shadow},
+    components::{PillRow, PillWave, RowGlide, menu::float_shadow},
     fonts::{Role, weight},
     glass::{self, Ground, Kind, Mode, Spec, Tone},
     sand::{self, Icon},
     style::DrStyled,
-    tokens::{Palette, Rgb, motion, surface},
+    tokens::{Palette, motion},
     touch::{self, pill},
 };
 use gpui::{
-    AnyElement, App, Background, Context, ElementId, Hsla, InteractiveElement as _,
-    IntoElement as _, ParentElement as _, Pixels, Point, ScrollHandle, SharedString,
+    AnyElement, App, Context, Div, ElementId, InteractiveElement as _, IntoElement,
+    ParentElement as _, Pixels, Point, ScrollHandle, SharedString, Stateful,
     StatefulInteractiveElement as _, Styled as _, TextRun, Window, div, linear_color_stop,
     linear_gradient, prelude::FluentBuilder as _, px,
 };
@@ -143,170 +143,46 @@ impl Workspace {
         x > ROUND_SIDE + left && x < w - ROUND_SIDE - right - ROUND_APART - ROUND
     }
 
-    /// Every pill with its name, or the front one alone: a finger held on one
-    /// turns it over. Kept with the book's layout.
+    /// Every pill with its name, as they are at first (the author,
+    /// 2026-12-27: 「要不直接让底部药丸默认全都展开得了」), or the front one
+    /// alone: a finger held on one turns it over. Kept with the book's layout.
     pub(super) fn turn_pills(&mut self, cx: &mut Context<Self>) {
-        self.papers_named = !self.papers_named;
+        self.papers_marked = !self.papers_marked;
         self.changed(cx);
     }
 }
 
-/// What the row and what fades out over it stand on: the paper, as far as it
-/// reaches across the window where it is now, and the desk a side panel lies
-/// on beside it (the author, 2026-12-27: 「药丸行那行的背景颜色，在左右栏划出来
-/// 的时候，应该受到左右栏当前位置的影响」). The timeline rising over the paper
-/// takes it to the desk's.
-#[derive(Clone, Copy)]
-pub(super) struct Floor {
-    paper: Rgb,
-    desk: Rgb,
-    /// The paper's own edges across the window.
-    from: f32,
-    to: f32,
-    /// The line along the edge of a paper pushed aside.
-    line: Hsla,
-}
-
-impl Floor {
-    /// The paper `x` aside in a window `w` wide, `risen` (0 to 1) of the row
-    /// taken by the timeline.
-    pub(super) fn new(ws: &Workspace, (x, w): (f32, f32), risen: f32, p: &Palette) -> Floor {
-        Floor {
-            paper: super::paper_ground(ws, p).mix(p.desk, risen.clamp(0.0, 1.0)),
-            desk: p.desk,
-            from: x,
-            to: x + w,
-            line: p.local_hairline(),
-        }
-    }
-
-    /// The desk alone.
-    pub(super) fn desk(p: &Palette) -> Floor {
-        Floor {
-            paper: p.desk,
-            desk: p.desk,
-            from: 0.0,
-            to: 0.0,
-            line: p.local_hairline(),
-        }
-    }
-
-    /// What is under a round `width` wide at `left`: both, with the paper's
-    /// edge between them, where that is under it.
-    fn round(&self, left: f32, width: f32) -> Background {
-        // A paper pushed right begins somewhere in the window, one pushed
-        // left ends there.
-        let (edge, before, after) = if self.from > 0.0 {
-            (self.from, self.desk, self.paper)
-        } else {
-            (self.to, self.paper, self.desk)
-        };
-        let share = (edge - left) / width;
-        if share <= 0.0 {
-            after.solid().into()
-        } else if share >= 1.0 {
-            before.solid().into()
-        } else {
-            let soft = 0.5 / width;
-            linear_gradient(
-                90.0,
-                linear_color_stop(before.solid(), share - soft),
-                linear_color_stop(after.solid(), share + soft),
-            )
-        }
-    }
-
-    /// The desk across a box as wide as the window, and the paper on it.
-    /// `fill` is how each is laid on: all of it, or going out.
-    fn across(&self, fill: impl Fn(Rgb) -> Background) -> [Option<AnyElement>; 2] {
-        let paper = (self.to > self.from).then(|| {
-            div()
-                .absolute()
-                .top_0()
-                .bottom_0()
-                .left(px(self.from))
-                .w(px(self.width()))
-                .bg(fill(self.paper))
-                .when(self.from != 0.0, |el| {
-                    el.child(
-                        div()
-                            .absolute()
-                            .top_0()
-                            .bottom_0()
-                            .when(self.from > 0.0, |el| el.left_0())
-                            .when(self.from < 0.0, |el| el.right_0())
-                            .w(px(surface::HAIRLINE))
-                            .bg(self.line),
-                    )
-                })
-                .into_any_element()
-        });
-        // A paper in its place leaves nothing of it to see.
-        let whole = self.from == 0.0 && self.to > 0.0;
-        let desk = (!whole).then(|| {
-            div()
-                .absolute()
-                .inset_0()
-                .bg(fill(self.desk))
-                .into_any_element()
-        });
-        [desk, paper]
-    }
-
-    fn width(&self) -> f32 {
-        self.to - self.from
-    }
-
-    /// What is under `x`.
-    fn under(&self, x: f32) -> Rgb {
-        if (self.from..self.to).contains(&x) {
-            self.paper
-        } else {
-            self.desk
-        }
-    }
-}
-
-/// What scrolls away under the row goes out over it. The paper's rounds
-/// stand on this, so the timeline, which goes over them, has its own: as
-/// much of it as is under `from` in a window `h` high.
-pub(super) fn fade(floor: Floor, room: Room, from: f32, h: f32) -> AnyElement {
-    let out = |ground: Rgb| {
-        linear_gradient(
-            180.0,
-            linear_color_stop(ground.alpha(0.0), 0.0),
-            linear_color_stop(ground.solid(), 1.0),
-        )
-    };
+/// What a panel or the timeline scrolls goes out over the row's room, which
+/// they keep clear: on their own ground, so it goes where they go. A paper
+/// scrolls on under the row.
+pub(super) fn fade(p: &Palette, up: f32) -> impl IntoElement {
     div()
         .absolute()
         .left_0()
         .right_0()
-        .bottom_0()
-        .h(px((h - from).max(0.0)))
-        .overflow_hidden()
-        .child(
-            div()
-                .absolute()
-                .left_0()
-                .right_0()
-                .bottom(px(room.foot_height()))
-                .h(px(stand::BAR_FADE))
-                .children(floor.across(out).into_iter().flatten()),
-        )
-        .into_any_element()
+        .bottom(px(up))
+        .h(px(stand::BAR_FADE))
+        .bg(linear_gradient(
+            180.0,
+            linear_color_stop(p.desk.alpha(0.0), 0.0),
+            linear_color_stop(p.desk.solid(), 1.0),
+        ))
 }
 
-/// The row at the window's foot, over whatever scrolls under it.
+/// The row at the window's foot. It has no ground of its own: its rounds and
+/// pills lie on whatever is under them, each on as much of the paper's as the
+/// desktop's pills (the author, 2026-12-27: 「那些按钮也和桌面端底部药丸有同样
+/// 的不透明度，然后移除它们的实色背景」).
 pub(super) fn row(
     ws: &mut Workspace,
     stand: Stand,
     room: Room,
-    floor: Floor,
     window: &mut Window,
     cx: &mut Context<Workspace>,
 ) -> AnyElement {
     let height = room.foot_height();
+    let p = Theme::of(window, cx).palette;
+    let (ground, cover) = (super::paper_ground(ws, p), super::cover(ws, p));
     let entity = cx.entity();
     let new = button(
         "phone-new",
@@ -322,15 +198,18 @@ pub(super) fn row(
     let [left_w, right_w] = [Side::Left, Side::Right].map(|side| moons_width(ws, side, stand));
     let between = left_w + right_w + ROUND_APART + ROUND;
     let w = f32::from(window.viewport_size().width);
-    let room = w - 2.0 * ROUND_SIDE - between - 2.0 * PILL_PAD;
-    let papers = papers(ws, room, floor.under(w / 2.0), window, cx);
-    let new_at = w - ROUND_SIDE - right_w - ROUND_APART - ROUND;
+    let papers = papers(
+        ws,
+        w - 2.0 * ROUND_SIDE - between - 2.0 * PILL_PAD,
+        window,
+        cx,
+    );
     // The pills go on under the rounds beside them.
     let papers = PillRow::new("phone-papers", &ws.phone.pills.scroll, papers)
         .before(left_w - ROUND)
+        .ground(ground)
         .leading(Some(left))
-        .trailing(Some(new))
-        .rounds([floor.round(ROUND_SIDE, left_w), floor.round(new_at, ROUND)]);
+        .trailing(Some(new.bg(cover).into_any_element()));
     div()
         .id("phone-foot")
         .debug_selector(|| "phone-foot".into())
@@ -341,12 +220,6 @@ pub(super) fn row(
         .h(px(height))
         .occlude()
         .overflow_hidden()
-        .children(
-            floor
-                .across(|ground| ground.solid().into())
-                .into_iter()
-                .flatten(),
-        )
         .child(
             div()
                 .h(px(FOOT_ROW))
@@ -362,7 +235,8 @@ pub(super) fn row(
         .into_any_element()
 }
 
-/// A round of the row.
+/// A round of the row, and of the one the spread papers have in its place.
+/// What it lies on is the caller's to say.
 pub(super) fn button(
     id: &'static str,
     icon: Icon,
@@ -371,7 +245,7 @@ pub(super) fn button(
     on_click: impl Fn(&mut Window, &mut App) + 'static,
     window: &mut Window,
     cx: &mut Context<Workspace>,
-) -> AnyElement {
+) -> Stateful<Div> {
     let p = Theme::of(window, cx).palette;
     let ink = p.ink(if selected { 1 } else { 2 }).solid();
     glass::glass_box(
@@ -394,7 +268,6 @@ pub(super) fn button(
     .aria_label(label)
     .on_click(move |_, window, cx| on_click(window, cx))
     .child(sand::icon(icon, 22.0, ink))
-    .into_any_element()
 }
 
 /// Whether the moon of `side` is a pair.
@@ -424,6 +297,7 @@ fn moons(
     use keys::v5_fill as vf;
     let p = Theme::of(window, cx).palette;
     let ink = p.ink(2).solid();
+    let cover = super::cover(ws, p);
     let look = chrome::moon_look(ws, side);
     let (crescent, full) = if look.crescent_in_front {
         (look.front, look.back)
@@ -486,6 +360,7 @@ fn moons(
         .flex_none()
         .size(px(ROUND))
         .rounded_full()
+        .bg(cover)
         .flex()
         .items_center()
         .justify_center()
@@ -533,6 +408,7 @@ fn moons(
     .h(px(ROUND))
     .px(px(4.0))
     .rounded_full()
+    .bg(cover)
     .flex()
     .flex_row()
     .map(|el| match side {
@@ -578,7 +454,6 @@ fn pill_width(face: &Face, theme: &Theme, window: &Window) -> f32 {
 fn papers(
     ws: &mut Workspace,
     room: f32,
-    floor: Rgb,
     window: &mut Window,
     cx: &mut Context<Workspace>,
 ) -> AnyElement {
@@ -587,7 +462,7 @@ fn papers(
     let book = ws.book.clone();
     let faces = ws.faces(cx);
     let front = ws.front_paper();
-    let all = ws.papers_named;
+    let all = !ws.papers_marked;
     let (opened, moving) = ws
         .phone
         .pills
@@ -608,7 +483,7 @@ fn papers(
         .pills
         .bring(front, all, &full, &cells, moving, room, reduce);
     anim::keep_going(going, window);
-    let cover = floor.alpha(PILL_COVER);
+    let cover = super::cover(ws, p);
     let keys = faces
         .iter()
         .map(|face| ElementId::Name(face.key.clone().into()))
@@ -636,6 +511,8 @@ fn papers(
         let on = front == Some(index);
         let open = opened[index];
         let ink = |on: bool| if on { 1 } else { 2 };
+        // A mark alone lies on the paper as it is (the author, 2026-12-27:
+        // 「为什么没展开的药丸需要加小圆药丸底？不加也行吧」).
         let named = on || all;
         let tone = face.color(&book).map_or(Tone::Clear, Tone::Color);
         let spec = Spec::new(tone, pill::HEIGHT / 2.0)
@@ -648,9 +525,8 @@ fn papers(
         );
         let selector = format!("phone-pill-{index}");
         let (go, held) = (entity.clone(), entity.clone());
-        let apart = pill::APART * open;
-        let width = cells[index] - apart;
         let words = full[index] - pill::BEFORE - pill::MARK - pill::GAP - pill::AFTER;
+        let apart = pill::APART * open;
         let name = (open > 0.0).then(|| {
             div()
                 .flex_none()
@@ -673,7 +549,7 @@ fn papers(
         )
         .debug_selector(move || selector)
         .flex_none()
-        .w(px(width))
+        .w(px(cells[index] - apart))
         .h(px(pill::HEIGHT))
         .mx(px(apart / 2.0))
         // Its mark stays in the middle of what a mark alone takes.
@@ -775,43 +651,9 @@ pub(super) fn timeline(
                                 .bg(p.ink(1).alpha(0.18)),
                         ),
                 )
-                .child(div().flex_1().min_h_0().w_full().child(view)),
+                .child(div().flex_1().min_h_0().w_full().child(view))
+                .child(fade(p, foot_h)),
         )
         .into_any_element(),
     )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The rounds stand on what is under them: the paper's strip beside an
-    /// open panel, the panel's own ground, or both where its edge is.
-    #[test]
-    fn a_round_stands_on_what_is_under_it() {
-        let p = &Palette::LIGHT;
-        let (w, strip) = (390.0, stand::STRIP);
-        let floor = |x: f32| Floor {
-            from: x,
-            to: x + w,
-            paper: p.page,
-            ..Floor::desk(p)
-        };
-        let (page, desk): (Background, Background) = (p.page.solid().into(), p.desk.solid().into());
-        let left = |floor: Floor| floor.round(ROUND_SIDE, ROUND);
-        let right = |floor: Floor| floor.round(w - ROUND_SIDE - ROUND, ROUND);
-        assert_eq!((left(floor(0.0)), right(floor(0.0))), (page, page));
-        // The left panel open: the paper's strip is at the right.
-        let open = floor(w - strip);
-        assert_eq!(left(open), desk);
-        assert!(![page, desk].contains(&right(open)), "its edge is under it");
-        // The right one: at the left.
-        let open = floor(strip - w);
-        assert_eq!(right(open), desk);
-        assert_ne!(left(open), desk);
-        // One that fills the window leaves nothing of the paper.
-        for x in [w, -w] {
-            assert_eq!((left(floor(x)), right(floor(x))), (desk, desk));
-        }
-    }
 }

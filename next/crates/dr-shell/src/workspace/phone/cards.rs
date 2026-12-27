@@ -85,7 +85,7 @@ fn round(
     cx: &mut Context<Workspace>,
 ) -> AnyElement {
     let p = Theme::of(window, cx).palette;
-    let ground = super::paper_ground(ws, p);
+    let cover = super::cover(ws, p);
     let id = look.id;
     div()
         .absolute()
@@ -95,7 +95,7 @@ fn round(
         // does not show through it.
         .occlude()
         .rounded_full()
-        .bg(ground.solid())
+        .bg(cover)
         .when(look.dim, |el| el.opacity(super::super::chrome::MOON_DIM))
         .child(
             glass::glass_box(

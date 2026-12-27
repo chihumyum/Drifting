@@ -232,7 +232,7 @@ pub(super) fn back_button(
     let (p, s) = (theme.palette, theme.scale);
     let name = title_of(&ws.book, from, cx);
     let label = format!("{} {name}", t(cx, keys::shell_ui::BACK_PLAIN));
-    let ground = super::paper_ground(ws, p);
+    let cover = super::cover(ws, p);
     let entity = cx.entity();
     let room = window_w - ROUND_SIDE - cards::corner_width(ws, cx) - 4.0;
     let button = glass::glass_box(
@@ -278,7 +278,7 @@ pub(super) fn back_button(
             .bottom(px(ws.phone.foot_up + ROUND_UP))
             .occlude()
             .rounded(px(ROUND / 2.0))
-            .bg(ground.solid())
+            .bg(cover)
             .when(ws.immersive, |el| {
                 el.opacity(super::super::chrome::MOON_DIM)
             })
@@ -302,7 +302,7 @@ pub(super) fn close_button(
         return None;
     }
     let p = Theme::of(window, cx).palette;
-    let ground = super::paper_ground(ws, p);
+    let cover = super::cover(ws, p);
     let entity = cx.entity();
     let button = glass::glass_box(
         "phone-close-page",
@@ -330,7 +330,7 @@ pub(super) fn close_button(
             .top(px(touch::head(cx) + CLOSE_DOWN))
             .occlude()
             .rounded_full()
-            .bg(ground.solid())
+            .bg(cover)
             .when(shown < 1.0, |el| el.opacity(shown))
             .child(button)
             .child(touch::fixed())

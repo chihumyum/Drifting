@@ -505,6 +505,15 @@ fn a_window_of_broken_points_has_its_timeline_down(cx: &mut TestAppContext) {
     assert!(more.bottom() <= row.top(), "{more:?} {row:?}");
 }
 
+/// The front paper alone by its name: a few of them fit in the row.
+fn marks_alone(view: &Entity<Shell>, cx: &mut VisualTestContext) {
+    view.update(cx, |ws, cx| {
+        ws.papers_marked = true;
+        cx.notify();
+    });
+    pump(cx);
+}
+
 #[gpui::test]
 fn the_foot_row_holds_the_open_papers(cx: &mut TestAppContext) {
     let (_dir, lib, id) = seed();
@@ -513,7 +522,8 @@ fn the_foot_row_holds_the_open_papers(cx: &mut TestAppContext) {
     show(&view, cx, &chapters[0]);
     show(&view, cx, &chapters[1]);
     assert_eq!(front(&view, cx), Some(chapters[1].key()));
-    // Along the pills: the paper beside.
+    // Along the pills, where they all fit: the paper beside.
+    marks_alone(&view, cx);
     let at = bounds(cx, "phone-pill-2").center();
     let at = (f32::from(at.x), f32::from(at.y));
     swipe(cx, at, (60.0, 0.0));
@@ -553,6 +563,7 @@ fn more_papers_than_fit_slide_along_the_foot_row(cx: &mut TestAppContext) {
     for paper in &papers {
         show(&view, cx, paper);
     }
+    marks_alone(&view, cx);
     let row = bounds(cx, "phone-papers-scroll");
     let inside = |b: Bounds<Pixels>| b.left() >= row.left() && b.right() <= row.right();
     assert!(inside(bounds(cx, "phone-pill-12")), "the one in front");
@@ -582,10 +593,7 @@ fn the_row_goes_to_the_paper_it_was_left_at(cx: &mut TestAppContext, again: &mut
         for paper in &entries(&view, cx, 8) {
             show(&view, cx, paper);
         }
-        view.update(cx, |ws, cx| {
-            ws.papers_named = true;
-            ws.store_layout(cx);
-        });
+        view.update(cx, |ws, cx| ws.store_layout(cx));
         cx.update(|_, cx| Settings::flush(cx));
     }
     let (view, cx) = open_with(again, &lib, &id, SettingsFile::open(&file));
@@ -953,10 +961,10 @@ fn tabs(view: &Entity<Shell>, cx: &mut VisualTestContext) -> Vec<String> {
     view.read_with(cx, |ws, _| ws.nav.tabs().iter().map(|t| t.key()).collect())
 }
 
-/// Held, a pill opens all of them, held again it leaves the front one's
-/// alone; none is closed by it.
+/// All of them have their names. Held, a pill leaves the front one's alone,
+/// held again it opens them; none is closed by it.
 #[gpui::test]
-fn a_held_pill_opens_them_all(cx: &mut TestAppContext) {
+fn a_held_pill_leaves_the_front_ones_name(cx: &mut TestAppContext) {
     let (_dir, lib, id) = seed();
     let (view, cx) = open(cx, &lib, &id);
     let chapters = chapters(&view, cx);
@@ -969,19 +977,18 @@ fn a_held_pill_opens_them_all(cx: &mut TestAppContext) {
         touch(cx, 1, TouchPhase::Ended, at);
     };
     let width = |cx: &mut VisualTestContext, pill| bounds(cx, pill).size.width;
-    let mark = width(cx, "phone-pill-1");
-    let named = width(cx, "phone-pill-2");
-    assert!(mark < px(40.0) && named > px(60.0), "{mark:?} {named:?}");
+    let pills = ["phone-pill-0", "phone-pill-1", "phone-pill-2"];
+    let named = pills.map(|pill| width(cx, pill));
+    assert!(named.iter().all(|w| *w > px(60.0)), "{named:?}");
     let pill = bounds(cx, "phone-pill-1").center();
     hold(cx, pill);
-    assert!(width(cx, "phone-pill-0") > px(60.0));
-    assert!(width(cx, "phone-pill-1") > px(60.0));
-    assert_eq!(width(cx, "phone-pill-2"), named);
+    assert!(width(cx, "phone-pill-0") < px(40.0));
+    assert!(width(cx, "phone-pill-1") < px(40.0));
+    assert_eq!(width(cx, "phone-pill-2"), named[2]);
     assert_eq!(front(&view, cx), Some(chapters[1].key()), "and stays");
     let pill = bounds(cx, "phone-pill-2").center();
     hold(cx, pill);
-    assert_eq!(width(cx, "phone-pill-1"), mark);
-    assert_eq!(width(cx, "phone-pill-2"), named);
+    assert_eq!(pills.map(|pill| width(cx, pill)), named);
     assert_eq!(tabs(&view, cx).len(), 2);
 }
 
@@ -1000,6 +1007,7 @@ fn project_home_closes_like_any_paper(cx: &mut TestAppContext) {
     let chapters = chapters(&view, cx);
     show(&view, cx, &chapters[0]);
     show(&view, cx, &chapters[1]);
+    marks_alone(&view, cx);
     let home = bounds(cx, "phone-pill-0").center();
     tap(cx, home);
     assert_eq!(front(&view, cx), None);
@@ -1182,6 +1190,7 @@ fn a_held_slip_is_carried_to_another_place(cx: &mut TestAppContext) {
     // The pills are in the same order.
     let slip = at(cx, "phone-slip-1");
     tap(cx, slip);
+    marks_alone(&view, cx);
     assert_eq!(front(&view, cx), Some(key(0)));
     let pill = bounds(cx, "phone-pill-0").center();
     tap(cx, pill);
