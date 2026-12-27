@@ -83,7 +83,7 @@ struct Framed {
 }
 
 /// How much of a phone the keyboard covers. As the shell does, the frame
-/// says so each time it is drawn: the shell's own window, open beside it in
+/// keeps the panel clear of it and says so each time it is drawn: the shell's own window, open beside it in
 /// these tests, says that nothing is covered.
 struct Keyboard(f32);
 
@@ -91,11 +91,14 @@ impl gpui::Global for Keyboard {}
 
 impl Render for Framed {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut foot = 0.;
         if let Some(&Keyboard(up)) = cx.try_global::<Keyboard>() {
             dr_ui::touch::set_room(0., up, up, cx);
+            foot = up;
         }
         div()
             .size_full()
+            .pb(px(foot))
             .flex()
             .flex_col()
             .child(div().flex_none().h(px(41.)).child(self.head.clone()))
@@ -2172,7 +2175,6 @@ fn on_a_phone_the_rings_card_has_what_stands_beside_the_conversation(cx: &mut Te
             "side",
             // 「项目记忆」 is a page over the window (`home_cards.rs`).
             "working",
-            "history",
         ] {
             let row = leak(format!("agent-card-{name}"));
             assert!(cx.debug_bounds(row).unwrap().size.height >= px(44.));
@@ -2234,6 +2236,82 @@ fn on_a_phone_the_rings_card_has_what_stands_beside_the_conversation(cx: &mut Te
     close(&views, &fixture, cx);
 }
 
+/// 「历史」 and the model are a press away beside the ring, not in its card;
+/// each opens its page, which has nothing to go back to.
+#[gpui::test]
+fn on_a_phone_history_and_the_model_stand_beside_the_ring(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let driver = Arc::new(ScriptedDriver::new(vec![reply("答一")]));
+    let (views, cx) = open_on_a_phone(cx, &fixture, driver);
+    say(&views.panel, "问一", 1, cx);
+    let ring = cx.debug_bounds("agent-context-ring").unwrap();
+    let marks = ["agent-head-history", "agent-head-model"];
+    let [history, model] = marks.map(|name| cx.debug_bounds(name).unwrap());
+    assert!(history.right() <= model.left() && model.right() <= ring.left());
+    assert!(history.size.width >= px(44.) && model.size.width >= px(44.));
+    for (mark, page) in marks.into_iter().zip(["history", "model"]) {
+        tap(cx, mark);
+        let page = leak(format!("agent-card-{page}-page"));
+        wait(cx, |cx| cx.debug_bounds(page).is_some());
+        assert!(cx.debug_bounds("agent-card-back").is_none());
+        let off = gpui::point(px(20.), px(60.));
+        finger(cx, gpui::TouchPhase::Started, off);
+        finger(cx, gpui::TouchPhase::Ended, off);
+        assert!(cx.debug_bounds(page).is_none());
+    }
+    tap(cx, "agent-context-ring");
+    for gone in ["agent-card-history", "agent-card-model"] {
+        assert!(cx.debug_bounds(gone).is_none(), "{gone} is in the head");
+    }
+    close(&views, &fixture, cx);
+}
+
+/// The `+` has nothing to read before it turns to the new conversation: that
+/// one is there with the next frame, and the one left goes out under it.
+#[gpui::test]
+fn a_new_conversation_is_shown_at_once(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let driver = Arc::new(ScriptedDriver::new(vec![reply("答一")]));
+    let (views, cx) = open_on_a_phone(cx, &fixture, driver);
+    say(&views.panel, "问一", 1, cx);
+    let said = leak(format!(
+        "agent-message-{}",
+        snapshot(&views.panel, cx).unwrap().messages[0].id
+    ));
+    assert!(cx.debug_bounds(said).is_some());
+    // One frame, before anything is read in the background.
+    cx.update(|window, cx| {
+        views
+            .panel
+            .update(cx, |panel, cx| panel.new_conversation(cx));
+        window.draw(cx).clear(cx);
+    });
+    assert!(cx.debug_bounds("agent-empty").is_some());
+    wait(cx, |cx| cx.debug_bounds(said).is_none());
+    close(&views, &fixture, cx);
+}
+
+/// A name is written at the panel's head: what stands on the keyboard for
+/// the composer stays at the foot for it.
+#[gpui::test]
+fn on_a_phone_a_rename_leaves_the_composer_where_it_is(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let driver = Arc::new(ScriptedDriver::new(vec![reply("答一")]));
+    let (views, cx) = open_on_a_phone(cx, &fixture, driver);
+    say(&views.panel, "问一", 1, cx);
+    let id = snapshot(&views.panel, cx).unwrap().conversation;
+    let at_head = |cx: &mut VisualTestContext| cx.update(|_, cx| dr_ui::touch::writes_at_head(cx));
+    // Only a window in front says where the focus went.
+    cx.update(|window, _| window.activate_window());
+    draw(cx);
+    tap(cx, leak(format!("agent-session-{id}")));
+    assert!(at_head(cx));
+    // The caret goes on to the composer while the keyboard is up.
+    tap(cx, "agent-composer-area");
+    assert!(!at_head(cx));
+    close(&views, &fixture, cx);
+}
+
 /// No pointer comes near a reply's end: a finger held on the turn opens a
 /// card with the ways on from it.
 #[gpui::test]
@@ -2283,8 +2361,13 @@ fn on_a_phone_the_composer_stands_over_the_keyboard(cx: &mut TestAppContext) {
     for keyboard in [0., 336.] {
         cx.update(|_, cx| cx.set_global(Keyboard(keyboard)));
         draw(cx);
-        draw(cx);
         let foot = px(PHONE.1 - keyboard);
+        let once = cx.debug_bounds("agent-composer-field").unwrap();
+        draw(cx);
+        // It comes to the keyboard in one step: the panel does not lift it
+        // over what the shell has kept clear already (until 2026-12-27 it
+        // stood twice as high for a frame).
+        assert_eq!(cx.debug_bounds("agent-composer-field"), Some(once));
         let field = cx.debug_bounds("agent-composer-field").unwrap();
         let send = cx.debug_bounds("agent-send").unwrap();
         assert!(field.bottom() <= foot && send.bottom() <= foot);

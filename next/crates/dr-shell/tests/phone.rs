@@ -306,9 +306,10 @@ fn an_open_panel_pushed_on_fills_the_window(cx: &mut TestAppContext) {
         assert_eq!(bounds(cx, "phone-right").size.width, px(W));
         // Over the foot row it goes back a step at a time, whatever a finger
         // moves in the panel itself.
-        let foot = f32::from(bounds(cx, "phone-fill-right").center().y);
+        let moon = bounds(cx, "phone-moon-left").center();
+        let (x, foot) = (f32::from(moon.x), f32::from(moon.y));
         for back in [Stand::Side(Side::Right), Stand::Paper] {
-            swipe(cx, (90.0, foot), (120.0, 0.0));
+            swipe(cx, (x, foot), (120.0, 0.0));
             assert_eq!(stand(&view, cx), back, "Tab {i}");
         }
     }
@@ -521,6 +522,19 @@ fn the_foot_row_holds_the_open_papers(cx: &mut TestAppContext) {
     assert_eq!(front(&view, cx), None, "Project Home is the first paper");
     swipe(cx, at, (60.0, 0.0));
     assert_eq!(front(&view, cx), None);
+    // With a panel over the paper a finger along them moves neither.
+    for (by, side) in [(120.0, Side::Left), (-120.0, Side::Right)] {
+        swipe(cx, (200.0, 400.0), (by, 0.0));
+        let pill = bounds(cx, "phone-pill-1").center();
+        let (x, y) = (f32::from(pill.x), f32::from(pill.y));
+        for along in [-by, by] {
+            swipe(cx, (x, y), (along, 0.0));
+            assert_eq!(stand(&view, cx), Stand::Side(side));
+            assert_eq!(front(&view, cx), None);
+        }
+        swipe(cx, (200.0, 400.0), (-by, 0.0));
+        assert_eq!(stand(&view, cx), Stand::Paper);
+    }
     // A tap goes to one, and what is over the paper goes.
     swipe(cx, (100.0, 400.0), (120.0, 0.0));
     let pill = bounds(cx, "phone-pill-2").center();
@@ -1100,6 +1114,166 @@ fn the_pills_pulled_up_spread_the_papers(cx: &mut TestAppContext) {
     assert!(seen(cx, "phone-spread").is_none());
 }
 
+/// A slip held a while comes along with the finger; the others make way for
+/// it, and it stays where it is let go, Project Home like any other (the
+/// author, 2026-12-27: 「总览页的那些卡片应该可以支持拖着来调整它们的顺序」).
+#[gpui::test]
+fn a_held_slip_is_carried_to_another_place(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    let chapters = chapters(&view, cx);
+    for chapter in &chapters[..3] {
+        show(&view, cx, chapter);
+    }
+    let key = |i: usize| chapters[i].key();
+    spread(cx);
+    let at = |cx: &mut VisualTestContext, slip| bounds(cx, slip).center();
+    let hold = |cx: &mut VisualTestContext, at: Point<Pixels>| {
+        touch(cx, 1, TouchPhase::Started, at);
+        cx.executor().advance_clock(Duration::from_millis(700));
+        pump(cx);
+    };
+    let carry = |cx: &mut VisualTestContext, from: Point<Pixels>, to: Point<Pixels>| {
+        hold(cx, from);
+        for step in 1..=5 {
+            touch(
+                cx,
+                1,
+                TouchPhase::Moved,
+                from + (to - from) * (step as f32 / 5.0),
+            );
+        }
+        pump(cx);
+    };
+    // Project Home, chapters 0, 1 and 2: the last to where chapter 0 is.
+    let (home, first, last) = (
+        at(cx, "phone-slip-0"),
+        at(cx, "phone-slip-1"),
+        at(cx, "phone-slip-3"),
+    );
+    carry(cx, last, first);
+    assert_eq!(at(cx, "phone-slip-3"), first, "it is under the finger");
+    assert!(at(cx, "phone-slip-1").y > first.y, "that one makes way");
+    assert_eq!(at(cx, "phone-slip-0"), home);
+    assert_eq!(tabs(&view, cx), [key(0), key(1), key(2)], "nothing yet");
+    touch(cx, 1, TouchPhase::Ended, first);
+    pump(cx);
+    assert_eq!(tabs(&view, cx), [key(2), key(0), key(1)]);
+    assert!(seen(cx, "phone-spread").is_some(), "it was no tap");
+    assert_eq!(front(&view, cx), Some(key(2)), "the same one in front");
+    assert_eq!(at(cx, "phone-slip-1"), first);
+    // Project Home goes to the end, and is kept there with the book.
+    let end = at(cx, "phone-slip-3");
+    carry(cx, home, end);
+    touch(cx, 1, TouchPhase::Ended, end);
+    pump(cx);
+    assert_eq!(tabs(&view, cx), [key(2), key(0), key(1)]);
+    let kept = view.read_with(cx, |ws, _| serde_json::to_value(ws.layout()).unwrap());
+    assert_eq!(kept["phone_home"], json!(3));
+    // Only held, or taken by the system: they stay as they were.
+    hold(cx, home);
+    touch(cx, 1, TouchPhase::Ended, home);
+    pump(cx);
+    carry(cx, home, end);
+    touch(cx, 1, TouchPhase::Cancelled, end);
+    pump(cx);
+    assert_eq!(tabs(&view, cx), [key(2), key(0), key(1)]);
+    assert_eq!(at(cx, "phone-slip-0"), home);
+    // The pills are in the same order.
+    let slip = at(cx, "phone-slip-1");
+    tap(cx, slip);
+    assert_eq!(front(&view, cx), Some(key(0)));
+    let pill = bounds(cx, "phone-pill-0").center();
+    tap(cx, pill);
+    assert_eq!(front(&view, cx), Some(key(2)));
+}
+
+/// More slips than the window holds scroll under one carried to the edge.
+#[gpui::test]
+fn slips_scroll_under_a_carried_one(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    let all = entries(&view, cx, 11);
+    for entry in &all {
+        show(&view, cx, entry);
+    }
+    let first = view.read_with(cx, |ws, _| ws.nav.tabs()[0].key());
+    view.update(cx, |ws, cx| {
+        ws.nav.activate(0);
+        cx.notify();
+    });
+    pump(cx);
+    spread(cx);
+    let n = tabs(&view, cx).len();
+    let from = bounds(cx, "phone-slip-1").center();
+    touch(cx, 1, TouchPhase::Started, from);
+    cx.executor().advance_clock(Duration::from_millis(700));
+    pump(cx);
+    // Down to the foot, and resting there until the last is in the window.
+    let foot = point(from.x, px(H - 20.0));
+    touch(cx, 1, TouchPhase::Moved, foot);
+    for _ in 0..200 {
+        std::thread::sleep(Duration::from_millis(8));
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+    }
+    touch(cx, 1, TouchPhase::Ended, foot);
+    pump(cx);
+    let now = tabs(&view, cx);
+    let place = now.iter().position(|key| *key == first).unwrap();
+    assert!(place + 2 >= n, "it is {place} of {n}");
+}
+
+/// A finger down puts the papers together again: beside the slips, and on
+/// one while the first of them is in the window. A small push does not.
+#[gpui::test]
+fn a_finger_down_puts_the_papers_together(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    let chapters = chapters(&view, cx);
+    show(&view, cx, &chapters[0]);
+    spread(cx);
+    let slip = bounds(cx, "phone-slip-0");
+    let on = (f32::from(slip.center().x), f32::from(slip.center().y));
+    let beside = (W / 2.0, f32::from(slip.bottom()) + 120.0);
+    for at in [beside, on] {
+        swipe(cx, at, (0.0, 20.0));
+        assert!(seen(cx, "phone-spread").is_some(), "a small push");
+        swipe(cx, at, (0.0, -120.0));
+        assert!(seen(cx, "phone-spread").is_some(), "up");
+        swipe(cx, at, (4.0, 120.0));
+        assert!(seen(cx, "phone-spread").is_none());
+        assert_eq!(front(&view, cx), Some(chapters[0].key()));
+        spread(cx);
+    }
+    // From the row at the foot too, where the pills were pulled up.
+    let bar = bounds(cx, "phone-spread-new").center();
+    let bar = (f32::from(bar.x) + 60.0, f32::from(bar.y) - 10.0);
+    swipe(cx, bar, (0.0, 60.0));
+    assert!(seen(cx, "phone-spread").is_none());
+}
+
+/// Many of them, scrolled on: a finger down on a slip scrolls back.
+#[gpui::test]
+fn papers_scrolled_on_scroll_back_first(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    for entry in &entries(&view, cx, 11) {
+        show(&view, cx, entry);
+    }
+    // The last is in front, and they are scrolled on to it.
+    spread(cx);
+    let slip = |cx: &mut VisualTestContext| bounds(cx, "phone-slip-8");
+    let (from, first) = (slip(cx).center(), slip(cx).top());
+    swipe(cx, (f32::from(from.x), f32::from(from.y)), (0.0, 120.0));
+    assert!(seen(cx, "phone-spread").is_some());
+    assert!(
+        slip(cx).top() > first + px(60.0),
+        "{first:?} {:?}",
+        slip(cx)
+    );
+}
+
 /// Off a phone nothing of this is drawn.
 #[gpui::test]
 fn a_desktop_window_has_its_columns(cx: &mut TestAppContext) {
@@ -1452,9 +1626,13 @@ fn a_searched_line_opens_its_page_on_the_paper(cx: &mut TestAppContext) {
     swipe(cx, (100.0, 400.0), (120.0, 0.0));
     let search = bounds(cx, "phone-search").center();
     tap(cx, search);
-    // The page covers the window, its field at the foot.
-    let page = bounds(cx, "search-page");
-    assert_eq!(page.size, size(px(W), px(H)));
+    // Its bar has the whole of the row, and what is found the column's place.
+    let (panel, bar) = (bounds(cx, "phone-left"), bounds(cx, "phone-search"));
+    assert_eq!(bar.left(), px(12.0));
+    assert_eq!(bar.right(), panel.right() - px(12.0));
+    let found = bounds(cx, "search-panel");
+    assert!(found.top() >= bar.bottom(), "{found:?} {bar:?}");
+    assert_eq!(found.size.width, panel.size.width);
     let panel = view.read_with(cx, |ws, _| ws.search.clone().unwrap());
     panel.update(cx, |p, cx| p.set_query(&title, cx));
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -1470,35 +1648,48 @@ fn a_searched_line_opens_its_page_on_the_paper(cx: &mut TestAppContext) {
     assert_eq!(front(&view, cx), Some(chapter.key()));
 }
 
-/// The page over the workspace takes the pan; the paper under it stays.
+/// Leaving the search, its bar goes back to its place beside the buttons and
+/// the column comes back; so it does as the panel goes, and with a tap where
+/// nothing is found yet.
 #[gpui::test]
-fn a_finger_takes_the_search_page_off_the_workspace(cx: &mut TestAppContext) {
+fn the_search_goes_back_to_its_place(cx: &mut TestAppContext) {
     let (_dir, lib, id) = seed();
     let (view, cx) = open(cx, &lib, &id);
     swipe(cx, (100.0, 400.0), (120.0, 0.0));
-    let search = bounds(cx, "phone-search").center();
-    tap(cx, search);
-    let at = |x: f32| point(px(x), px(400.0));
-    touch(cx, 1, TouchPhase::Started, at(100.0));
-    touch(cx, 1, TouchPhase::Moved, at(180.0));
-    touch(cx, 1, TouchPhase::Moved, at(160.0));
-    assert_eq!(bounds(cx, "search-page").left(), px(60.0));
-    assert_eq!(
-        bounds(cx, "phone-paper").left(),
-        px(W - 52.0),
-        "what is under it shows as it was"
-    );
-    std::thread::sleep(Duration::from_millis(80));
-    touch(cx, 1, TouchPhase::Ended, at(160.0));
-    assert_eq!(bounds(cx, "search-page").left(), px(0.0), "not far enough");
-    swipe(cx, (100.0, 400.0), (120.0, 0.0));
-    assert!(seen(cx, "search-page").is_none());
-    assert!(view.read_with(cx, |ws, _| ws.search.is_none()));
+    let rest = bounds(cx, "phone-search");
+    assert!(rest.left() > px(150.0), "the four buttons are beside it");
+    let open_it = |cx: &mut VisualTestContext| {
+        let search = bounds(cx, "phone-search").center();
+        tap(cx, search);
+        assert_eq!(bounds(cx, "phone-search").left(), px(12.0));
+    };
+    let shut = |cx: &mut VisualTestContext| {
+        assert!(view.read_with(cx, |ws, _| ws.search.is_none()));
+        assert!(seen(cx, "search-panel").is_none());
+    };
+    open_it(cx);
+    let back = bounds(cx, "phone-search-back").center();
+    tap(cx, back);
+    shut(cx);
+    assert_eq!(bounds(cx, "phone-search"), rest);
     assert_eq!(stand(&view, cx), Stand::Side(Side::Left));
+    open_it(cx);
+    tap(cx, point(px(150.0), px(500.0)));
+    shut(cx);
+    open_it(cx);
+    // A finger brings the paper back over it.
+    swipe(cx, (300.0, 400.0), (-120.0, 0.0));
+    shut(cx);
+    assert_eq!(stand(&view, cx), Stand::Paper);
+    // Asked for from the paper, it comes with its panel.
+    cx.update(|window, cx| view.update(cx, |ws, cx| ws.toggle_search(window, cx)));
+    pump(cx);
+    assert_eq!(stand(&view, cx), Stand::Side(Side::Left));
+    assert_eq!(bounds(cx, "phone-search").left(), px(12.0));
 }
 
 /// The search's own field: once its keyboard is gone nothing blinks in it,
-/// and the page stays with what was typed.
+/// and what was typed stays.
 #[gpui::test]
 fn the_search_field_lets_go_with_the_keyboard(cx: &mut TestAppContext) {
     let (_dir, lib, id) = seed();
@@ -1519,14 +1710,28 @@ fn the_search_field_lets_go_with_the_keyboard(cx: &mut TestAppContext) {
     let typing = |cx: &mut VisualTestContext| {
         cx.update(|window, cx| panel.focus_handle(cx).is_focused(window))
     };
+    let foot = |cx: &mut VisualTestContext| bounds(cx, "search-panel").bottom();
+    let down = foot(cx);
     keyboard(cx, 336.0);
     assert!(typing(cx));
     cx.simulate_input("灯");
+    // The panel ends where the keyboard begins, unless what is written
+    // stands at its head and nothing at its foot is for it.
+    let height = cx.update(|window, _| window.viewport_size().height);
+    assert_eq!(foot(cx), height - px(336.0));
+    for (at_head, at) in [(true, down), (false, height - px(336.0))] {
+        cx.update(|_, cx| dr_ui::touch::write_at_head(at_head, cx));
+        keyboard(cx, 336.0);
+        assert_eq!(foot(cx), at);
+    }
+    cx.update(|_, cx| dr_ui::touch::write_at_head(true, cx));
     keyboard(cx, 0.0);
+    assert!(!cx.update(|_, cx| dr_ui::touch::writes_at_head(cx)));
     assert!(!typing(cx));
-    assert!(seen(cx, "search-page").is_some());
-    // A tap on it at the window's foot goes on.
-    tap(cx, point(px(150.0), px(H - 34.0 - 26.0)));
+    assert!(seen(cx, "search-panel").is_some());
+    // A tap on its bar goes on.
+    let bar = bounds(cx, "phone-search").center();
+    tap(cx, bar);
     assert!(typing(cx));
 }
 
@@ -1695,7 +1900,7 @@ fn the_paper_waits_until_nothing_is_in_front_of_it(cx: &mut TestAppContext) {
     let (_dir, lib, id) = seed();
     let (view, cx) = open(cx, &lib, &id);
     cx.update(|window, cx| {
-        view.update(cx, |ws, cx| ws.toggle_search(window, cx));
+        view.update(cx, |ws, cx| ws.open_settings(window, cx));
     });
     with_motion(cx);
     for _ in 0..10 {
@@ -1704,12 +1909,45 @@ fn the_paper_waits_until_nothing_is_in_front_of_it(cx: &mut TestAppContext) {
     }
     assert!(!nudge_seen(cx));
     cx.update(|window, cx| {
-        view.update(cx, |ws, cx| ws.toggle_search(window, cx));
+        view.update(cx, |ws, cx| assert!(ws.dismiss(window, cx)));
     });
     pump(cx);
     wait(cx, 0);
     wait(cx, 500);
     wait(cx, 1000);
     assert_eq!(bounds(cx, "phone-paper").left(), px(50.0));
+    dr_ui::anim::freeze(None);
+}
+
+/// The system says at once where the keyboard will be, and takes a moment to
+/// bring it there: what stands on it comes up and goes down with it.
+#[gpui::test]
+fn what_stands_on_the_keyboard_comes_with_it(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (_view, cx) = open(cx, &lib, &id);
+    with_motion(cx);
+    wait(cx, 2000);
+    let edge = |cx: &mut VisualTestContext| cx.update(|_, cx| dr_ui::touch::edge(cx));
+    let keyboard = |cx: &mut VisualTestContext, height: f32| {
+        cx.update(|window, cx| {
+            cx.set_global(StandInKeyboard(height));
+            window.refresh();
+        });
+        pump(cx);
+    };
+    let rest = edge(cx);
+    for (to, end) in [(336.0, 336.0), (0.0, rest)] {
+        let from = edge(cx);
+        keyboard(cx, to);
+        assert_eq!(edge(cx), from, "not yet, to {to}");
+        wait(cx, 90);
+        let on = edge(cx);
+        assert!(
+            on > from.min(end) && on < from.max(end),
+            "{from} {on} {end}"
+        );
+        wait(cx, 400);
+        assert_eq!(edge(cx), end);
+    }
     dr_ui::anim::freeze(None);
 }

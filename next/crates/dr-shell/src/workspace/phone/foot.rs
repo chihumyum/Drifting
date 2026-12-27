@@ -12,14 +12,14 @@ use dr_ui::{
     glass::{self, Ground, Kind, Mode, Spec, Tone},
     sand::{self, Icon},
     style::DrStyled,
-    tokens::{Palette, Rgb, motion},
-    touch,
+    tokens::{Palette, Rgb, motion, surface},
+    touch::{self, pill},
 };
 use gpui::{
-    AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, Pixels, Point, ScrollHandle, SharedString, StatefulInteractiveElement as _,
-    Styled as _, TextRun, Window, div, linear_color_stop, linear_gradient,
-    prelude::FluentBuilder as _, px,
+    AnyElement, App, Background, Context, ElementId, Hsla, InteractiveElement as _,
+    IntoElement as _, ParentElement as _, Pixels, Point, ScrollHandle, SharedString,
+    StatefulInteractiveElement as _, Styled as _, TextRun, Window, div, linear_color_stop,
+    linear_gradient, prelude::FluentBuilder as _, px,
 };
 
 use super::super::sidebar::Side;
@@ -34,17 +34,8 @@ const MARK_W: f32 = 34.0;
 /// Half of a pair of moons: its two buttons overlap a little.
 const HALF_MOON: f32 = 34.0;
 const MOON: f32 = 24.0;
-const PILL_H: f32 = 40.0;
 /// Room between the pills and the rounds they go on under.
 const PILL_PAD: f32 = 4.0;
-/// An open pill: its room before the mark, the mark, the room between it and
-/// the name, the room after the name; at most this wide; and between two.
-const PILL_BEFORE: f32 = 11.0;
-const PILL_MARK: f32 = 18.0;
-const PILL_GAP: f32 = 7.0;
-const PILL_AFTER: f32 = 14.0;
-const PILL_MAX: f32 = 148.0;
-const PILL_APART: f32 = 6.0;
 
 /// The row of open papers: all of them, sliding along under a finger once
 /// they are more than fit.
@@ -149,27 +140,124 @@ impl Workspace {
     }
 }
 
-/// What the row stands on: over the paper on it, anywhere else on the desk.
-fn ground_of(ws: &Workspace, stand: Stand, p: &Palette) -> Rgb {
-    match stand {
-        Stand::Paper => super::paper_ground(ws, p),
-        _ => p.desk,
+/// What the row and what fades out over it stand on: the paper, as far as it
+/// reaches across the window where it is now, and the desk a side panel lies
+/// on beside it (the author, 2026-12-27: 「药丸行那行的背景颜色，在左右栏划出来
+/// 的时候，应该受到左右栏当前位置的影响」). The timeline rising over the paper
+/// takes it to the desk's.
+#[derive(Clone, Copy)]
+pub(super) struct Floor {
+    paper: Rgb,
+    desk: Rgb,
+    /// The paper's own edges across the window.
+    from: f32,
+    to: f32,
+    /// The line along the edge of a paper pushed aside.
+    line: Hsla,
+}
+
+impl Floor {
+    /// The paper `x` aside in a window `w` wide, `risen` (0 to 1) of the row
+    /// taken by the timeline.
+    pub(super) fn new(ws: &Workspace, (x, w): (f32, f32), risen: f32, p: &Palette) -> Floor {
+        Floor {
+            paper: super::paper_ground(ws, p).mix(p.desk, risen.clamp(0.0, 1.0)),
+            desk: p.desk,
+            from: x,
+            to: x + w,
+            line: p.local_hairline(),
+        }
+    }
+
+    /// The desk alone.
+    pub(super) fn desk(p: &Palette) -> Floor {
+        Floor {
+            paper: p.desk,
+            desk: p.desk,
+            from: 0.0,
+            to: 0.0,
+            line: p.local_hairline(),
+        }
+    }
+
+    /// What is under a round `width` wide at `left`: both, with the paper's
+    /// edge between them, where that is under it.
+    fn round(&self, left: f32, width: f32) -> Background {
+        // A paper pushed right begins somewhere in the window, one pushed
+        // left ends there.
+        let (edge, before, after) = if self.from > 0.0 {
+            (self.from, self.desk, self.paper)
+        } else {
+            (self.to, self.paper, self.desk)
+        };
+        let share = (edge - left) / width;
+        if share <= 0.0 {
+            after.solid().into()
+        } else if share >= 1.0 {
+            before.solid().into()
+        } else {
+            let soft = 0.5 / width;
+            linear_gradient(
+                90.0,
+                linear_color_stop(before.solid(), share - soft),
+                linear_color_stop(after.solid(), share + soft),
+            )
+        }
+    }
+
+    /// The desk across a box as wide as the window, and the paper on it.
+    /// `fill` is how each is laid on: all of it, or going out.
+    fn across(&self, fill: impl Fn(Rgb) -> Background) -> [Option<AnyElement>; 2] {
+        let paper = (self.to > self.from).then(|| {
+            div()
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .left(px(self.from))
+                .w(px(self.width()))
+                .bg(fill(self.paper))
+                .when(self.from != 0.0, |el| {
+                    el.child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .bottom_0()
+                            .when(self.from > 0.0, |el| el.left_0())
+                            .when(self.from < 0.0, |el| el.right_0())
+                            .w(px(surface::HAIRLINE))
+                            .bg(self.line),
+                    )
+                })
+                .into_any_element()
+        });
+        // A paper in its place leaves nothing of it to see.
+        let whole = self.from == 0.0 && self.to > 0.0;
+        let desk = (!whole).then(|| {
+            div()
+                .absolute()
+                .inset_0()
+                .bg(fill(self.desk))
+                .into_any_element()
+        });
+        [desk, paper]
+    }
+
+    fn width(&self) -> f32 {
+        self.to - self.from
     }
 }
 
 /// What scrolls away under the row goes out over it. The paper's rounds
 /// stand on this, so the timeline, which goes over them, has its own: as
 /// much of it as is under `from` in a window `h` high.
-pub(super) fn fade(
-    ws: &Workspace,
-    stand: Stand,
-    room: Room,
-    from: f32,
-    h: f32,
-    window: &Window,
-    cx: &App,
-) -> AnyElement {
-    let ground = ground_of(ws, stand, Theme::of(window, cx).palette);
+pub(super) fn fade(floor: Floor, room: Room, from: f32, h: f32) -> AnyElement {
+    let out = |ground: Rgb| {
+        linear_gradient(
+            180.0,
+            linear_color_stop(ground.alpha(0.0), 0.0),
+            linear_color_stop(ground.solid(), 1.0),
+        )
+    };
     div()
         .absolute()
         .left_0()
@@ -184,11 +272,7 @@ pub(super) fn fade(
                 .right_0()
                 .bottom(px(room.foot_height()))
                 .h(px(stand::BAR_FADE))
-                .bg(linear_gradient(
-                    180.0,
-                    linear_color_stop(ground.alpha(0.0), 0.0),
-                    linear_color_stop(ground.solid(), 1.0),
-                )),
+                .children(floor.across(out).into_iter().flatten()),
         )
         .into_any_element()
 }
@@ -198,11 +282,11 @@ pub(super) fn row(
     ws: &mut Workspace,
     stand: Stand,
     room: Room,
+    floor: Floor,
     window: &mut Window,
     cx: &mut Context<Workspace>,
 ) -> AnyElement {
     let height = room.foot_height();
-    let ground = ground_of(ws, stand, Theme::of(window, cx).palette);
     let entity = cx.entity();
     let new = button(
         "phone-new",
@@ -217,15 +301,16 @@ pub(super) fn row(
     let right = moons(ws, Side::Right, stand, window, cx);
     let [left_w, right_w] = [Side::Left, Side::Right].map(|side| moons_width(ws, side, stand));
     let between = left_w + right_w + ROUND_APART + ROUND;
-    let room =
-        f32::from(window.viewport_size().width) - 2.0 * ROUND_SIDE - between - 2.0 * PILL_PAD;
+    let w = f32::from(window.viewport_size().width);
+    let room = w - 2.0 * ROUND_SIDE - between - 2.0 * PILL_PAD;
     let papers = papers(ws, room, window, cx);
+    let new_at = w - ROUND_SIDE - right_w - ROUND_APART - ROUND;
     // The pills go on under the rounds beside them.
     let papers = PillRow::new("phone-papers", &ws.phone.pills.scroll, papers)
         .before(left_w - ROUND)
         .leading(Some(left))
         .trailing(Some(new))
-        .ground(ground);
+        .rounds([floor.round(ROUND_SIDE, left_w), floor.round(new_at, ROUND)]);
     div()
         .id("phone-foot")
         .debug_selector(|| "phone-foot".into())
@@ -235,7 +320,13 @@ pub(super) fn row(
         .bottom_0()
         .h(px(height))
         .occlude()
-        .bg(ground.solid())
+        .overflow_hidden()
+        .children(
+            floor
+                .across(|ground| ground.solid().into())
+                .into_iter()
+                .flatten(),
+        )
         .child(
             div()
                 .h(px(FOOT_ROW))
@@ -432,7 +523,7 @@ fn moons(
 }
 
 /// How wide `face`'s pill is with its name: as wide as the name is, up to
-/// [`PILL_MAX`].
+/// [`pill::MAX`].
 fn pill_width(face: &Face, theme: &Theme, window: &Window) -> f32 {
     if face.name.is_empty() {
         return MARK_W;
@@ -454,9 +545,9 @@ fn pill_width(face: &Face, theme: &Theme, window: &Window) -> f32 {
         .text_system()
         .shape_line(name, px(theme.scale.body), &[run], None)
         .width();
-    let around = PILL_BEFORE + PILL_MARK + PILL_GAP + PILL_AFTER;
+    let around = pill::BEFORE + pill::MARK + pill::GAP + pill::AFTER;
     // A little over: a name is not cut by a fraction.
-    (around + f32::from(words).ceil() + 1.0).min(PILL_MAX)
+    (around + f32::from(words).ceil() + 1.0).min(pill::MAX)
 }
 
 /// The open papers, in the middle of a row at least `room` wide: the front
@@ -488,7 +579,7 @@ fn papers(
     let cells: Vec<f32> = full
         .iter()
         .zip(&opened)
-        .map(|(full, open)| MARK_W + (full + PILL_APART - MARK_W) * open)
+        .map(|(full, open)| MARK_W + (full + pill::APART - MARK_W) * open)
         .collect();
     ws.phone
         .pills
@@ -514,9 +605,9 @@ fn papers(
         );
         let selector = format!("phone-pill-{index}");
         let (go, held) = (entity.clone(), entity.clone());
-        let apart = PILL_APART * open;
+        let apart = pill::APART * open;
         let width = cells[index] - apart;
-        let words = full[index] - PILL_BEFORE - PILL_MARK - PILL_GAP - PILL_AFTER;
+        let words = full[index] - pill::BEFORE - pill::MARK - pill::GAP - pill::AFTER;
         let name = (open > 0.0).then(|| {
             div()
                 .flex_none()
@@ -533,26 +624,26 @@ fn papers(
             if on || all { Kind::Rest } else { Kind::Hidden },
             Mode::default(),
             on && all,
-            Spec::new(Tone::Clear, PILL_H / 2.0).ground(Ground::Uneven),
+            Spec::new(Tone::Clear, pill::HEIGHT / 2.0).ground(Ground::Uneven),
             window,
             cx,
         )
         .debug_selector(move || selector)
         .flex_none()
         .w(px(width))
-        .h(px(PILL_H))
+        .h(px(pill::HEIGHT))
         .mx(px(apart / 2.0))
         // Its mark stays in the middle of what a mark alone takes.
         .pl(px(
-            (MARK_W - PILL_MARK) / 2.0 + (PILL_BEFORE - (MARK_W - PILL_MARK) / 2.0) * open
+            (MARK_W - pill::MARK) / 2.0 + (pill::BEFORE - (MARK_W - pill::MARK) / 2.0) * open
         ))
         .rounded_full()
         .overflow_hidden()
         .flex()
         .flex_row()
         .items_center()
-        .gap(px(PILL_GAP))
-        .child(centered(mark, PILL_MARK))
+        .gap(px(pill::GAP))
+        .child(centered(mark, pill::MARK))
         .children(name)
         .role(gpui::Role::Button)
         .aria_label(face.name)
@@ -643,4 +734,39 @@ pub(super) fn timeline(
         )
         .into_any_element(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The rounds stand on what is under them: the paper's strip beside an
+    /// open panel, the panel's own ground, or both where its edge is.
+    #[test]
+    fn a_round_stands_on_what_is_under_it() {
+        let p = &Palette::LIGHT;
+        let (w, strip) = (390.0, stand::STRIP);
+        let floor = |x: f32| Floor {
+            from: x,
+            to: x + w,
+            paper: p.page,
+            ..Floor::desk(p)
+        };
+        let (page, desk): (Background, Background) = (p.page.solid().into(), p.desk.solid().into());
+        let left = |floor: Floor| floor.round(ROUND_SIDE, ROUND);
+        let right = |floor: Floor| floor.round(w - ROUND_SIDE - ROUND, ROUND);
+        assert_eq!((left(floor(0.0)), right(floor(0.0))), (page, page));
+        // The left panel open: the paper's strip is at the right.
+        let open = floor(w - strip);
+        assert_eq!(left(open), desk);
+        assert!(![page, desk].contains(&right(open)), "its edge is under it");
+        // The right one: at the left.
+        let open = floor(strip - w);
+        assert_eq!(right(open), desk);
+        assert_ne!(left(open), desk);
+        // One that fills the window leaves nothing of the paper.
+        for x in [w, -w] {
+            assert_eq!((left(floor(x)), right(floor(x))), (desk, desk));
+        }
+    }
 }

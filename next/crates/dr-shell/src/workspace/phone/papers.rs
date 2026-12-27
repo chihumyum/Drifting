@@ -183,6 +183,25 @@ impl Workspace {
         }
     }
 
+    /// Puts the paper at `from` where the one at `to` is; the ones between
+    /// give way.
+    pub(super) fn move_paper(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
+        self.settle_papers();
+        let mut papers = self.papers();
+        if from == to || from.max(to) >= papers.len() {
+            return;
+        }
+        let paper = papers.remove(from);
+        papers.insert(to, paper);
+        if let Paper::Tab(i) = paper {
+            let before = papers[..to].iter().filter(|p| **p != Paper::Home);
+            self.nav.reorder(i, before.count());
+        }
+        self.phone.papers.home = papers.iter().position(|p| *p == Paper::Home);
+        self.settle_papers();
+        self.changed(cx);
+    }
+
     /// Whether the page in front can be closed: Project Home alone cannot.
     pub(super) fn front_closes(&self) -> bool {
         self.papers() != [Paper::Home] || self.nav.creating()

@@ -99,8 +99,11 @@ pub const STRUCTURAL: Motion = Motion::new(ms(420), Easing::new(0.32, 0.72, 0.0,
 /// the finger let it go too soon (it comes in as [`STRUCTURAL`]).
 pub const PAGE_AWAY: Motion = Motion::new(ms(300), STRUCTURAL.easing);
 
-/// A phone's page makes way for the keyboard: as long as it takes to come up.
-pub const KEYBOARD: Motion = Motion::new(ms(250), STRUCTURAL.easing);
+/// A phone's page makes way for the keyboard, and what stands on the keyboard
+/// comes up with it, the way iOS brings it up: a critically damped spring of
+/// 24/s (filmed in the simulator, 2026-12-27), which this is within 2% of.
+/// Off sooner than the keyboard, a box or a row hung over nothing.
+pub const KEYBOARD: Motion = Motion::new(ms(280), Easing::new(0.26, 0.18, 0.12, 0.95));
 
 /// Heavy-ice push: a whole block of content is pushed away for another,
 /// slow to start, then fast (a sidebar's panels, the Panel Tab square).
@@ -161,14 +164,10 @@ pub mod glass {
 pub mod wave {
     use super::*;
 
-    pub const BASE: Duration = ms(230);
-    pub const PER_ITEM: Duration = ms(70);
+    pub const BASE: Duration = ms(150);
+    pub const PER_ITEM: Duration = ms(40);
     pub const MAX_ITEMS: u32 = 4;
-    pub const SETTLE: Duration = ms(300);
-    /// Faster wave for tabs and in-panel segmented switches.
-    pub const FAST_BASE: Duration = ms(150);
-    pub const FAST_PER_ITEM: Duration = ms(40);
-    pub const FAST_SETTLE: Duration = ms(180);
+    pub const SETTLE: Duration = ms(180);
     /// Midway the band is this much wider, this much fainter, and its soft
     /// edges go from 2px to 16px.
     pub const WIDEN: f32 = 1.35;
@@ -179,11 +178,6 @@ pub mod wave {
     /// How long a wave across `items` items takes.
     pub fn duration(items: u32) -> Duration {
         BASE + PER_ITEM * items.min(MAX_ITEMS)
-    }
-
-    /// How long a fast segmented wave across `items` items takes.
-    pub fn fast_duration(items: u32) -> Duration {
-        FAST_BASE + FAST_PER_ITEM * items.min(MAX_ITEMS)
     }
 
     /// `outCubic`.
@@ -282,8 +276,8 @@ mod tests {
 
     #[test]
     fn waves_take_longer_for_each_item_up_to_four() {
-        assert_eq!(wave::duration(1), ms(300));
-        assert_eq!(wave::duration(4), ms(510));
-        assert_eq!(wave::duration(9), ms(510));
+        assert_eq!(wave::duration(1), ms(190));
+        assert_eq!(wave::duration(4), ms(310));
+        assert_eq!(wave::duration(9), ms(310));
     }
 }

@@ -5,29 +5,37 @@
 //! same in the same places and × beside them, which lets the words go; what
 //! can be done with the words is in the system's own menu over them
 //! ([`dr_ui::text_menu`]), and where it has none, here: 拷贝, 批注, 交给
-//! Agent. 格式 turns the row into the formats, and back. What they do is the
-//! editor's own ([`dr_editor::assist::phone`]).
+//! Agent. 格式 turns the row into the formats, and back: all the desktop's
+//! floating bar has, scrolled sideways past the arrow back. What they do is
+//! the editor's own ([`dr_editor::assist::phone`]).
 //!
 //! A comment being written has the same row but 沉浸写作, whether it is in
 //! the comments' panel or in the card at the foot, which then stands on it.
 
 use std::time::Duration;
 
-use dr_editor::assist::{Assist, phone::Keys};
+use dr_editor::assist::{
+    Assist,
+    phone::{Format, Keys},
+};
 use dr_i18n::keys;
 use dr_ui::{
     Theme,
-    components::menu::{float_shadow, slab_edge},
+    components::{
+        PillRow,
+        menu::{float_shadow, slab_edge},
+    },
     fonts::Role,
     glass::{self, Ground, Kind, Mode, Spec, Tone},
     sand::{self, Icon},
     style::DrStyled,
+    tokens::surface,
     touch,
 };
 use gpui::{
     AnyElement, App, Context, Entity, Hsla, InteractiveElement as _, IntoElement as _, MouseButton,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Svg, Task,
-    Transformation, Window, div, prelude::FluentBuilder as _, px, size,
+    ParentElement as _, Point, ScrollHandle, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Svg, Task, Transformation, Window, div, prelude::FluentBuilder as _, px, size,
 };
 
 use super::Workspace;
@@ -35,11 +43,14 @@ use crate::actions::ToggleImmersiveWriting;
 use crate::strings::t;
 
 /// The row, its room at the window's sides and under it, and a button in it.
-const HEIGHT: f32 = 48.0;
+pub(super) const HEIGHT: f32 = 48.0;
 const INSET: f32 = 8.0;
 const BUTTON: f32 = 44.0;
 const BUTTON_MIN: f32 = 42.0;
 const GLYPH: f32 = 22.0;
+/// The formats stop this far before the last button's place: what fades them
+/// out has corners, and the row's end has none.
+const ROUND_END: f32 = 10.0;
 
 /// How far the row stands from the window's foot: on the keyboard's top
 /// edge, or, with none on screen, clear of what the system keeps there.
@@ -52,7 +63,7 @@ pub fn row_bottom(foot: f32, keyboard: f32) -> f32 {
 }
 
 /// Room between the row and a card or a panel that stands on it.
-const OVER: f32 = 4.0;
+pub(super) const OVER: f32 = 4.0;
 
 /// The text a row is for.
 struct Writer {
@@ -213,20 +224,31 @@ pub(super) fn row(
     let writer = ws.phone_writer(window, cx)?;
     let theme = Theme::of(window, cx);
     let p = theme.palette;
-    let bottom = row_bottom(foot, keyboard);
+    let bottom = ws.phone.row_bottom(foot);
     if !writer.comment {
-        // The caret stays clear of the row and what it stands on. (What a
-        // comment is written in does so itself.)
-        let (head, foot) = (px(touch::head(cx)), px(top(foot, keyboard)));
+        // The caret stays clear of the row and what it stands on: the row
+        // carries the text up as it comes. Kept on a line of its own, the
+        // text goes to where that will be. (What a comment is written in
+        // does so itself.)
         let prose = writer.assist.read(cx).prose().clone();
-        prose.update(cx, |e, cx| e.set_covered(head, foot, window, cx));
+        prose.update(cx, |e, cx| {
+            let foot = match e.style().typewriter {
+                Some(_) => top(foot, keyboard),
+                None => bottom + HEIGHT,
+            };
+            e.set_covered(px(touch::head(cx)), px(foot), window, cx);
+        });
     }
 
     let buttons = match writer.keys {
-        Keys::Formats => formats(&writer.assist, window, cx),
+        Keys::Formats => formats(&writer.assist, &ws.phone.formats, window, cx),
         Keys::Selected if !dr_ui::text_menu::has(cx) => words(&writer, window, cx),
         Keys::Writing | Keys::Selected => tools(&writer, ws.immersive, window, cx),
     };
+    if writer.keys != Keys::Formats {
+        // Opened again, they begin at their first.
+        ws.phone.formats.set_offset(Point::default());
+    }
     let surface = glass::surface(
         Ground::flat(p.desk),
         div()
@@ -399,9 +421,17 @@ fn clear_button(
     )
 }
 
-fn formats(assist: &Entity<Assist>, window: &mut Window, cx: &mut Context<Workspace>) -> Buttons {
+/// All the formats there are, more than fit beside each other: they scroll
+/// on under the arrow that brings the row back.
+fn formats(
+    assist: &Entity<Assist>,
+    scroll: &ScrollHandle,
+    window: &mut Window,
+    cx: &mut Context<Workspace>,
+) -> Buttons {
+    let p = Theme::of(window, cx).palette;
     let back = assist.clone();
-    let mut row = vec![icon_button(
+    let back = icon_button(
         "phone-keys-back",
         Icon::ChevronLeft,
         t(cx, keys::shell_ui::BACK_PLAIN),
@@ -412,13 +442,25 @@ fn formats(assist: &Entity<Assist>, window: &mut Window, cx: &mut Context<Worksp
         },
         window,
         cx,
-    )];
-    let formats = assist.update(cx, |a, cx| a.format_keys(cx));
-    for (ix, key) in formats.into_iter().enumerate() {
+    );
+    let mut keys = div().flex().flex_row().items_center();
+    let mut of_words = true;
+    for key in assist.update(cx, |a, cx| a.format_keys(cx)) {
         let assist = assist.clone();
         let format = key.format;
-        row.push(icon_button(
-            ("phone-keys-format", ix),
+        // What is for words, then what is for a paragraph.
+        if std::mem::replace(&mut of_words, matches!(format, Format::Mark(_))) && !of_words {
+            keys = keys.child(
+                div()
+                    .flex_none()
+                    .w(px(surface::HAIRLINE))
+                    .h(px(GLYPH))
+                    .mx(px(4.0))
+                    .bg(p.hairline()),
+            );
+        }
+        keys = keys.child(icon_button(
+            SharedString::from(format!("phone-keys-format-{}", format.name())),
             key.icon,
             key.label,
             key.on,
@@ -427,7 +469,18 @@ fn formats(assist: &Entity<Assist>, window: &mut Window, cx: &mut Context<Worksp
             cx,
         ));
     }
-    row
+    // Beside the way back, not under it: it has no round of its own to go
+    // under, and what is scrolled there fades.
+    let row = PillRow::new("phone-keys-format-row", scroll, keys).ground(p.desk);
+    vec![
+        back,
+        div()
+            .flex_1()
+            .min_w_0()
+            .mr(px(ROUND_END))
+            .child(row)
+            .into_any_element(),
+    ]
 }
 
 fn format_button(

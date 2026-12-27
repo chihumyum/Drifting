@@ -144,6 +144,8 @@ pub struct AgentPanel {
     snapshot: Option<ChatSnapshot>,
     conversations: Vec<ConversationSummary>,
     starters: Option<StarterSource>,
+    /// They are read again for the new conversation begun.
+    starters_due: bool,
     book_view: Option<std::rc::Rc<dr_shell::book::Book>>,
     show_list: bool,
     return_to_review: Option<ReturnToReview>,
@@ -318,6 +320,7 @@ impl AgentPanel {
             snapshot: None,
             conversations: Vec::new(),
             starters: None,
+            starters_due: false,
             book_view: None,
             show_list: false,
             return_to_review: None,
@@ -379,6 +382,12 @@ impl AgentPanel {
                 },
             ),
         );
+        panel._subs.push({
+            let field = panel.composer.focus_handle(cx);
+            cx.on_focus(&field, window, |_, _, cx| {
+                dr_ui::touch::write_at_head(false, cx);
+            })
+        });
         let linked = panel.linked.clone();
         panel._subs.push(
             cx.subscribe_in(&linked, window, |panel, _, event, window, cx| {
@@ -605,7 +614,7 @@ impl AgentPanel {
         // A conversation comes in with its 「引用」.
         let with_rows = self.turning.waiting && self.columns(cx).is_some();
         let need_starters = self.beside.is_none()
-            && self.starters.is_none()
+            && (self.starters_due || self.starters.is_none())
             && self.snapshot.as_ref().is_none_or(|s| s.messages.is_empty());
         self.loading = true;
         cx.spawn(async move |this, cx| {
@@ -684,6 +693,7 @@ impl AgentPanel {
                             panel.transcript_pin_bottom = true;
                         }
                         if let Some(starters) = starters {
+                            panel.starters_due = false;
                             panel.starters = Some(starters);
                         }
                         if panel.selected.is_none()
@@ -728,6 +738,10 @@ impl AgentPanel {
 
     pub fn new_conversation(&mut self, cx: &mut Context<Self>) {
         self.leave_page();
+        // There is nothing of it to read: it is turned to at once, with what
+        // the last new one began with until that has been read again.
+        self.turning.waiting = false;
+        self.starters_due = true;
         self.selected = None;
         self.phone = Default::default();
         self.return_to_review = None;
@@ -738,7 +752,6 @@ impl AgentPanel {
         self.renaming = None;
         self.visible_limit = 40;
         self.old.leave();
-        self.starters = None;
         self.error = None;
         self.expanded.clear();
         self.side_of = None;
@@ -804,6 +817,8 @@ impl AgentPanel {
         });
         field.update(cx, |f, cx| f.select_all_text(cx));
         window.focus(&field.focus_handle(cx), cx);
+        // The composer stays where it is (the author, 2026-12-27).
+        dr_ui::touch::write_at_head(true, cx);
         self.renaming = Some(Renaming {
             id,
             field,
@@ -3699,8 +3714,6 @@ impl Render for AgentPanel {
             .gap(px(r.item_gap))
             .px(px(r.pad_x))
             .py(px(r.pad_y))
-            // Over the keyboard, when it is up.
-            .when(phone, |el| el.pb(px(r.pad_y + self.phone_lift(window, cx))))
             .flex_none();
         if let Some(run) = &active {
             let status_text = match run.state {
@@ -3928,9 +3941,7 @@ impl Render for AgentPanel {
             return root.child(row).children(context_modal).children(memory);
         }
 
-        let probe = phone.then(|| self.phone_probe(cx));
         root.when(phone, |el| el.relative())
-            .children(probe)
             .children(title)
             .child(transcript_area)
             .when_some(error, |el, error| {

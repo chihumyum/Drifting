@@ -13,8 +13,7 @@ use dr_i18n::{I18n, Key, Locale, Platform, keys};
 use dr_ui::{
     Theme,
     components::{
-        Align, IconButton, Layer, PanelIconButton, Place, float, menu::float_shadow,
-        menu::slab_edge,
+        Align, Layer, PanelIconButton, Place, float, menu::float_shadow, menu::slab_edge,
     },
     fonts::{Role, weight},
     glass::{self, Ground, Kind as GlassKind, Mode, Spec, Tone},
@@ -134,10 +133,15 @@ impl SearchPanel {
     ) -> SearchPanel {
         let i18n = I18n::new(locale, platform);
         let placeholder: SharedString = i18n.t(keys::shell_ui::SEARCH_PLACEHOLDER).into();
+        let phone = touch::is_phone(cx);
         let field = cx.new(|cx| {
-            TextField::new("search-field", window, cx)
-                .icon(Icon::Search)
-                .placeholder(placeholder)
+            let field = TextField::new("search-field", window, cx);
+            if phone {
+                // The head it stands in says so already ([`Self::head`]).
+                field.bare().placeholder(i18n.t(keys::phone::SEARCH))
+            } else {
+                field.icon(Icon::Search).placeholder(placeholder)
+            }
         });
         let sub = cx.subscribe(&field, |panel, _, event, cx| match event {
             FieldEvent::Changed(text) => panel.query_changed(text.clone(), cx),
@@ -755,7 +759,7 @@ impl Render for SearchPanel {
         };
 
         if phone {
-            return self.page(body, window, cx);
+            return self.found(body, cx);
         }
 
         let close = entity.clone();
@@ -798,50 +802,48 @@ impl Render for SearchPanel {
 }
 
 impl SearchPanel {
-    /// On a phone the search is a page of its own: what was found above, and
-    /// the field at the foot, over the keyboard.
-    fn page(&self, body: AnyElement, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let entity = cx.entity();
-        let clear = entity.clone();
-        let body = div()
-            .id("search-panel")
+    /// On a phone the field stands in the left panel's head, whose own bar
+    /// spreads over the buttons beside it, and what was found takes the
+    /// column's place under it (the author, 2026-12-27). This is what the bar
+    /// holds after its icon: the field, and × once something is typed.
+    pub fn head(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let clear = cx.entity();
+        div()
             .key_context(KEY_CONTEXT)
-            .size_full()
             .on_action(cx.listener(|panel, _: &SelectPrevious, _, cx| panel.step(-1, cx)))
             .on_action(cx.listener(|panel, _: &SelectNext, _, cx| panel.step(1, cx)))
-            .pt(px(8.0))
-            .pb(px(touch::edge(cx) + 8.0))
+            .flex_1()
+            .min_w_0()
             .flex()
-            .flex_col()
-            .child(div().flex_1().min_h_0().child(body))
-            .child(
-                div()
-                    .relative()
-                    .flex_none()
-                    .px(px(12.0))
-                    .pt(px(8.0))
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(8.0))
-                    .child(div().flex_1().min_w_0().child(self.field.clone()))
-                    .when(!self.query.is_empty(), |el| {
-                        el.child(
-                            IconButton::new("search-clear", Icon::Close)
-                                .label(self.i18n.t(keys::notifications::CLEAR))
-                                .on_click(move |_, _, cx| {
-                                    clear.update(cx, |panel, cx| panel.set_query("", cx))
-                                }),
-                        )
-                    })
-                    .child(touch::fixed()),
-            );
-        touch::Page::new(
-            "search-page",
-            self.i18n.t(keys::phone::SEARCH),
-            self.i18n.t(keys::shell_ui::BACK_PLAIN),
-            move |_, cx| entity.update(cx, |_, cx| cx.emit(SearchEvent::Close)),
-        )
-        .render(body, window, cx)
+            .flex_row()
+            .items_center()
+            .child(div().flex_1().min_w_0().child(self.field.clone()))
+            .when(!self.query.is_empty(), |el| {
+                el.child(
+                    PanelIconButton::new("search-clear", Icon::Close)
+                        .label(self.i18n.t(keys::notifications::CLEAR))
+                        .on_click(move |_, window, cx| {
+                            clear.update(cx, |panel, cx| {
+                                panel.set_query("", cx);
+                                panel.focus(window, cx);
+                            })
+                        }),
+                )
+            })
+    }
+
+    /// What was found, on a phone. A tap where there is nothing yet leaves
+    /// the search.
+    fn found(&self, body: AnyElement, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .id("search-panel")
+            .debug_selector(|| "search-panel".into())
+            .size_full()
+            .pt(px(8.0))
+            .when(self.query.is_empty(), |el| {
+                el.on_click(cx.listener(|_, _, _, cx| cx.emit(SearchEvent::Close)))
+            })
+            .child(body)
+            .into_any_element()
     }
 }

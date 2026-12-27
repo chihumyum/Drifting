@@ -4,10 +4,11 @@
 //! conversation, the composer in one row.
 //!
 //! What stands beside the conversation on a desktop is in the ring's card:
-//! the context, what the conversation points at, its side chats, the two
-//! memories, 「历史」 and the model. A row opens its page in the card, with
-//! a way back. What shows at a reply's end under a pointer is in the card of
-//! a held message.
+//! the context, what the conversation points at, its side chats and the two
+//! memories. A row opens its page in the card, with a way back. 「历史」 and
+//! the model have a button each beside the ring, and open in the same card.
+//! What shows at a reply's end under a pointer is in the card of a held
+//! message.
 use std::cell::Cell;
 
 use super::*;
@@ -34,8 +35,6 @@ pub(super) struct PhoneAgent {
     card: Option<Card>,
     /// The turn whose message is held.
     held: Option<(String, u32)>,
-    /// The panel's foot, as last drawn.
-    bottom: Cell<f32>,
     /// The composer past [`FIELD_ROWS`], and where its caret was brought
     /// into view last.
     field: ScrollHandle,
@@ -119,6 +118,40 @@ impl AgentPanel {
         Some(touch::sheet(id, content, close, window, cx))
     }
 
+    /// 「历史」 and 「模型与推理」, before the ring: a side chat runs with what
+    /// its conversation is set to, and there is none while no model is
+    /// connected.
+    pub(super) fn phone_marks(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let mut cards = vec![(Card::History, sand::Icon::Rotate, k::toolbar::HISTORY)];
+        if self.beside.is_none() && self.model_name(cx).is_some() {
+            cards.push((Card::Model, sand::Icon::DharmaWheel, k::config::TITLE));
+        }
+        let mark = |(card, icon, name)| {
+            let id = match card {
+                Card::Model => "agent-head-model",
+                _ => "agent-head-history",
+            };
+            div()
+                .debug_selector(move || id.into())
+                .flex_none()
+                .child(
+                    // Bare, as the ring beside them is.
+                    dr_ui::components::IconButton::new(id, icon)
+                        .in_tray()
+                        .across(HIT)
+                        .label(t(cx, name))
+                        .on_click(cx.listener(move |panel, _, window, cx| {
+                            if card == Card::Model {
+                                panel.ask_models(cx);
+                            }
+                            panel.open_phone_card(card, window, cx);
+                        })),
+                )
+                .into_any_element()
+        };
+        cards.into_iter().map(mark).collect()
+    }
+
     fn phone_index(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let p = Theme::of(window, cx).palette;
         self.want_references(cx);
@@ -158,12 +191,6 @@ impl AgentPanel {
                 t(cx, k::working_memory::TITLE),
                 None,
             ),
-            (
-                Card::History,
-                sand::Icon::Rotate,
-                t(cx, k::toolbar::HISTORY),
-                None,
-            ),
         ];
         let mut list = div().py(px(6.0)).flex().flex_col();
         for (card, icon, name, trailing) in rows {
@@ -176,20 +203,6 @@ impl AgentPanel {
                 Some(words) => row.trailing(words),
                 None => row,
             });
-        }
-        // A side chat runs with what its conversation is set to.
-        if let Some(model) = self.model_name(cx).filter(|_| self.beside.is_none()) {
-            let row = MenuItem::new(
-                card_id(Card::Model),
-                sand::Icon::DharmaWheel,
-                t(cx, k::config::TITLE),
-            )
-            .trailing(model)
-            .on_click(cx.listener(|panel, _, window, cx| {
-                panel.ask_models(cx);
-                panel.open_phone_card(Card::Model, window, cx);
-            }));
-            list = list.child(row);
         }
         if self.promotable().is_some() {
             let row = MenuItem::new(
@@ -227,19 +240,23 @@ impl AgentPanel {
                 Card::Model => k::config::TITLE,
             },
         );
+        // Opened by a button of its own, it has nothing to go back to.
+        let back = !matches!(card, Card::History | Card::Model);
         let head = div()
             .flex_none()
             .h(px(r.head_height))
-            .px(px(6.0))
+            .px(px(if back { 6.0 } else { r.pad_x }))
             .flex()
             .items_center()
             .gap(px(r.item_gap))
-            .child(
-                dr_ui::components::IconButton::new("agent-card-back", sand::Icon::ArrowBack)
-                    .across(HIT)
-                    .label(t(cx, dr_i18n::keys::auth::BACK))
-                    .on_click(cx.listener(|panel, _, _, cx| panel.phone_back(cx))),
-            )
+            .when(back, |el| {
+                el.child(
+                    dr_ui::components::IconButton::new("agent-card-back", sand::Icon::ArrowBack)
+                        .across(HIT)
+                        .label(t(cx, dr_i18n::keys::auth::BACK))
+                        .on_click(cx.listener(|panel, _, _, cx| panel.phone_back(cx))),
+                )
+            })
             .child(
                 div()
                     .flex_1()
@@ -485,31 +502,6 @@ impl AgentPanel {
             .child(self.linked.clone())
             .child(follow.absolute().size_0())
             .into_any_element()
-    }
-
-    /// What the keyboard covers of the panel past the shell's foot row.
-    pub(super) fn phone_lift(&self, window: &Window, cx: &App) -> f32 {
-        let bottom = self.phone.bottom.get();
-        if bottom <= 0.0 || !touch::is_phone(cx) {
-            return 0.0;
-        }
-        let below = f32::from(window.viewport_size().height) - bottom;
-        (touch::foot(cx) - below).max(0.0)
-    }
-
-    /// Watches where the panel's foot is.
-    pub(super) fn phone_probe(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let panel = cx.weak_entity();
-        canvas(
-            move |bounds, _, cx| {
-                let _ = panel.update(cx, |panel, _| {
-                    panel.phone.bottom.set(f32::from(bounds.bottom()));
-                });
-            },
-            |_, _, _, _| {},
-        )
-        .absolute()
-        .inset_0()
     }
 }
 

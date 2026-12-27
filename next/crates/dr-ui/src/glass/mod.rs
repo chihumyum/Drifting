@@ -376,12 +376,16 @@ pub fn wire(
             }
         });
     })
-    .on_mouse_up(MouseButton::Left, move |_, _, cx| {
-        up.update(cx, |s, cx| {
-            if s.set_pressed(false) {
-                cx.notify();
-            }
-        });
+    // On its way in: a control inside that takes the click keeps the rest of
+    // it to itself, and this one would stay pressed.
+    .capture_any_mouse_up(move |e, _, cx| {
+        if e.button == MouseButton::Left {
+            up.update(cx, |s, cx| {
+                if s.set_pressed(false) {
+                    cx.notify();
+                }
+            });
+        }
     })
     .on_mouse_up_out(MouseButton::Left, move |_, _, cx| {
         out.update(cx, |s, cx| {

@@ -30,7 +30,7 @@ use gpui::{
     prelude::FluentBuilder as _, px,
 };
 use gpui_prose::input::actions;
-use gpui_prose::schema::{block, inline};
+use gpui_prose::schema::block;
 use gpui_prose::text::{BlockKind, ORIGIN_USER};
 use gpui_prose::{HostStep, ProseEditor};
 use loro::LoroValue;
@@ -76,6 +76,22 @@ pub enum Format {
     Block(BlockChoice),
     Mark(&'static str),
     List,
+}
+
+impl Format {
+    /// What its button is called where nobody reads it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Format::Mark(key) => key,
+            Format::Block(BlockChoice::Body) => "body",
+            Format::Block(BlockChoice::H1) => "h1",
+            Format::Block(BlockChoice::H2) => "h2",
+            Format::Block(BlockChoice::H3) => "h3",
+            Format::Block(BlockChoice::Quote) => "quote",
+            Format::Block(BlockChoice::Rule) => "rule",
+            Format::List => "list",
+        }
+    }
 }
 
 /// One of the row's formats, as it is where the author is.
@@ -171,38 +187,35 @@ impl Assist {
         cx.notify();
     }
 
-    /// The row's formats, in its order. A comment has no headings.
+    /// The row's formats, in its order: the marks the desktop's bar has, then
+    /// what a whole paragraph can be. A comment has no headings.
     pub fn format_keys(&self, cx: &mut Context<Self>) -> Vec<FormatKey> {
         let (marks, blocks) = self.active_formats(cx);
         let strings = crate::file_host::strings(cx);
+        let mut keys: Vec<FormatKey> = super::marks(&strings)
+            .into_iter()
+            .zip(marks)
+            .map(|((key, icon, label), on)| FormatKey {
+                format: Format::Mark(key),
+                icon,
+                label,
+                on,
+            })
+            .collect();
         let block = |choice: BlockChoice, on: bool| FormatKey {
             format: Format::Block(choice),
             icon: choice.icon(),
             label: self.block_label(choice),
             on,
         };
-        let headings = [
-            block(BlockChoice::H1, blocks.h1),
-            block(BlockChoice::H2, blocks.h2),
-            block(BlockChoice::H3, blocks.h3),
-        ];
-        let mut keys: Vec<FormatKey> = match self.profile {
-            AssistProfile::Full => headings.into(),
-            AssistProfile::Comment => Vec::new(),
-        };
+        if self.profile == AssistProfile::Full {
+            keys.extend([
+                block(BlockChoice::H1, blocks.h1),
+                block(BlockChoice::H2, blocks.h2),
+                block(BlockChoice::H3, blocks.h3),
+            ]);
+        }
         keys.extend([
-            FormatKey {
-                format: Format::Mark(inline::BOLD),
-                icon: Icon::FmtBold,
-                label: strings.fmt_bold,
-                on: marks[0],
-            },
-            FormatKey {
-                format: Format::Mark(inline::ITALIC),
-                icon: Icon::FmtItalic,
-                label: strings.fmt_italic,
-                on: marks[1],
-            },
             block(BlockChoice::Quote, blocks.quote),
             FormatKey {
                 format: Format::List,

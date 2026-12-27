@@ -318,12 +318,12 @@ fn an_opened_page_is_read_until_its_text_is_tapped(cx: &mut TestAppContext) {
 
     // It leaves the caret: the formats act where it is, and undo.
     press(cx, "phone-keys-formats");
-    press(cx, "phone-keys-format-1");
-    assert_eq!(first_kind(&view, cx), BlockKind::H2);
+    press(cx, "phone-keys-format-h1");
+    assert_eq!(first_kind(&view, cx), BlockKind::H1);
     assert!(writing(&view, cx), "the text keeps the keyboard");
-    press(cx, "phone-keys-format-1");
+    press(cx, "phone-keys-format-h1");
     assert_eq!(first_kind(&view, cx), BlockKind::Body, "again: off");
-    press(cx, "phone-keys-format-0");
+    press(cx, "phone-keys-format-h1");
     press(cx, "phone-keys-back");
     press(cx, "phone-keys-undo");
     assert_eq!(first_kind(&view, cx), BlockKind::Body);
@@ -336,6 +336,66 @@ fn an_opened_page_is_read_until_its_text_is_tapped(cx: &mut TestAppContext) {
     assert!(!writing(&view, cx));
     assert!(seen(cx, "phone-keys").is_none());
     assert!(seen(cx, "phone-foot").is_some());
+}
+
+/// A finger slides the row's formats to their last.
+fn slide_formats(cx: &mut VisualTestContext) {
+    let row = seen(cx, "phone-keys").expect("the row");
+    let from = point(px(300.0), row.center().y);
+    let along = |step: i32| from - point(px(26.0 * step as f32), px(0.0));
+    touch(cx, TouchPhase::Started, from);
+    for step in 1..=10 {
+        touch(cx, TouchPhase::Moved, along(step));
+    }
+    // It rests before it lifts: nothing coasts on.
+    std::thread::sleep(Duration::from_millis(120));
+    touch(cx, TouchPhase::Moved, along(10));
+    touch(cx, TouchPhase::Ended, along(10));
+    pump(cx);
+}
+
+/// The row has every format the desktop's floating bar has, for a page's
+/// text and for a comment (the author, 2026-12-27: 「应该都对齐一下吧」), more
+/// than fit beside each other: they slide on under the arrow back.
+#[gpui::test]
+fn the_formats_are_the_desktops_and_slide(cx: &mut TestAppContext) {
+    let e = env();
+    let (view, cx) = open(cx, &e);
+    let at = on_char(&view, cx, 2);
+    tap(cx, at);
+    press(cx, "phone-keys-formats");
+    let names = |cx: &mut VisualTestContext| {
+        let assist = page(&view, cx)
+            .unwrap()
+            .read_with(cx, |p, _| p.assist().clone());
+        assist.update(cx, |a, cx| {
+            let keys = a.format_keys(cx);
+            keys.iter().map(|key| key.format.name()).collect::<Vec<_>>()
+        })
+    };
+    let marks = ["bold", "italic", "underline", "strike", "code", "highlight"];
+    let blocks = ["h1", "h2", "h3", "quote", "list"];
+    assert_eq!(names(cx), [&marks[..], &blocks[..]].concat());
+
+    let row = seen(cx, "phone-keys").expect("the row");
+    let back = seen(cx, "phone-keys-back").expect("the arrow back");
+    assert!(seen(cx, "phone-keys-format-highlight").unwrap().right() < row.right());
+    let last = seen(cx, "phone-keys-format-list").expect("laid out");
+    assert!(last.left() > row.right(), "{last:?} is past {row:?}");
+    // A finger along the row brings it; the arrow and the keyboard stay.
+    slide_formats(cx);
+    assert_eq!(seen(cx, "phone-keys-back"), Some(back));
+    let last = seen(cx, "phone-keys-format-list").unwrap();
+    assert!(last.right() <= row.right() && last.left() > back.right());
+    assert!(writing(&view, cx));
+    press(cx, "phone-keys-format-h3");
+    assert_eq!(first_kind(&view, cx), BlockKind::H3);
+
+    // Opened again it begins at its first.
+    press(cx, "phone-keys-back");
+    press(cx, "phone-keys-formats");
+    let first = seen(cx, "phone-keys-format-bold").unwrap();
+    assert!(first.left() >= back.right() && first.left() < back.right() + px(12.0));
 }
 
 /// A notice lies over the text: a finger on its button is not one on the
@@ -958,7 +1018,7 @@ fn a_held_sentence_has_its_own_row(cx: &mut TestAppContext) {
 
     // A format keeps the words.
     press(cx, "phone-keys-formats");
-    press(cx, "phone-keys-format-3");
+    press(cx, "phone-keys-format-bold");
     press(cx, "phone-keys-back");
     assert_eq!(selected(&view, cx), "阿Q打了王胡，又看见小尼姑。");
     assert!(body(&view, cx).read_with(cx, |p, _| {
@@ -1405,7 +1465,7 @@ fn the_row_keeps_its_buttons_where_they_are_for_selected_words(cx: &mut TestAppC
     assert!(clear.right() <= after[3].left(), "beside them");
 
     press(cx, "phone-keys-formats");
-    press(cx, "phone-keys-format-3");
+    press(cx, "phone-keys-format-bold");
     press(cx, "phone-keys-back");
     let bold = |view: &Entity<Shell>, cx: &mut VisualTestContext| {
         body(view, cx).read_with(cx, |p, _| {
@@ -1506,18 +1566,21 @@ fn a_comment_has_the_row_over_the_keyboard(cx: &mut TestAppContext) {
     press(cx, "phone-keys-redo");
     assert_eq!(words(cx), (true, "他为什么要打".to_owned()));
 
-    // Bold, italic, quote, list.
+    // The marks a page's text has, quote and list.
     press(cx, "phone-keys-formats");
-    assert!(seen(cx, "phone-keys-format-3").is_some());
-    assert!(seen(cx, "phone-keys-format-4").is_none(), "no headings");
+    assert!(seen(cx, "phone-keys-format-strike").is_some());
+    assert!(seen(cx, "phone-keys-format-highlight").is_some());
+    assert!(seen(cx, "phone-keys-format-list").is_some());
+    assert!(seen(cx, "phone-keys-format-h1").is_none(), "no headings");
     let rich = |cx: &mut VisualTestContext| comment.read_with(cx, |c, cx| c.rich_value(cx));
     let plain = rich(cx);
-    press(cx, "phone-keys-format-2");
+    press(cx, "phone-keys-format-quote");
     let quoted = rich(cx);
     assert_ne!(quoted, plain);
-    press(cx, "phone-keys-format-2");
+    press(cx, "phone-keys-format-quote");
     assert_eq!(rich(cx), plain, "again: off");
-    press(cx, "phone-keys-format-3");
+    slide_formats(cx);
+    press(cx, "phone-keys-format-list");
     assert_ne!(rich(cx), plain);
     assert!(words(cx).0, "it keeps the keyboard");
     press(cx, "phone-keys-back");
@@ -1835,7 +1898,7 @@ fn a_comment_written_on_its_page_has_the_row_too(cx: &mut TestAppContext) {
     assert!(field.bottom() <= row.top(), "{field:?} {row:?}");
     assert!(seen(cx, "phone-keys-immerse").is_none());
     press(cx, "phone-keys-formats");
-    assert!(seen(cx, "phone-keys-format-3").is_some());
+    assert!(seen(cx, "phone-keys-format-bold").is_some());
     assert!(
         seen(cx, "review-sheet-editor").is_some(),
         "a press on the row does not end it"

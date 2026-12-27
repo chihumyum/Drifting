@@ -1,7 +1,7 @@
 //! The value controls under GPUI's test platform: Panel Tabs report a click
 //! on the open tab, the number slider follows the hand and the keys, the
 //! number field previews and settles what is typed, and pills are dragged
-//! onto one another.
+//! onto one another. Glass is let go with whatever is in it.
 
 use std::{cell::RefCell, rc::Rc};
 
@@ -9,9 +9,11 @@ use dr_ui::components::{
     NumberField, Pill, PillGroup, Range, Segmented,
     range::{WIDTH, knob_x},
 };
+use dr_ui::glass::{self, GlassState, Kind, Mode};
 use gpui::{
-    Context, IntoElement, Modifiers, MouseButton, ParentElement as _, Render, Styled as _,
-    TestAppContext, VisualTestContext, Window, div, point, px,
+    AppContext as _, Context, InteractiveElement as _, IntoElement, Modifiers, MouseButton,
+    ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, TestAppContext,
+    VisualTestContext, Window, div, point, px,
 };
 
 fn frame(cx: &mut VisualTestContext) {
@@ -285,4 +287,38 @@ fn a_pill_dropped_on_another_takes_its_place(cx: &mut TestAppContext) {
         view.read_with(cx, |p, _| p.order.clone()),
         vec!["二", "三", "一", "四"]
     );
+}
+
+// ── Glass with a control inside it ───────────────────────────────────────
+
+struct Held {
+    glass: gpui::Entity<GlassState>,
+}
+
+impl Render for Held {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let inside = div()
+            .id("inside")
+            .size(px(20.0))
+            .on_click(|_, _, cx| cx.stop_propagation());
+        let outside = div().id("outside").w(px(100.0)).h(px(20.0)).child(inside);
+        glass::wire(outside, &self.glass, true)
+    }
+}
+
+/// A control inside that keeps its click to itself (the phone's search bar
+/// and the arrow at its left) does not leave the glass around it pressed.
+#[gpui::test]
+fn glass_is_let_go_with_what_is_in_it(cx: &mut TestAppContext) {
+    let (view, cx) = cx.add_window_view(|_, cx| Held {
+        glass: cx.new(|_| GlassState::new(Kind::Rest, Mode::default(), false)),
+    });
+    frame(cx);
+    let glass = view.read_with(cx, |v, _| v.glass.clone());
+    let depth = |cx: &mut VisualTestContext| glass.read_with(cx, |g, _| g.target().g);
+    let at = point(px(10.0), px(10.0));
+    cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::default());
+    let held = depth(cx);
+    cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::default());
+    assert!(depth(cx) < held, "{} of {held}", depth(cx));
 }
