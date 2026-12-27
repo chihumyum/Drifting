@@ -1214,21 +1214,22 @@ fn comment_editor_tracks_shared_prose_settings_and_updates_live_on_redraw(cx: &m
     assert_eq!(updated_block.indent_step, 1.0);
 }
 
+/// A page the editor lies on, as tall as it is itself.
+struct Host {
+    editor: Entity<CommentEditor>,
+}
+impl Render for Host {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(self.editor.clone())
+    }
+}
+
 #[gpui::test]
 fn borderless_comment_editor_fits_single_line_prose_without_box_padding(cx: &mut TestAppContext) {
-    struct Host {
-        editor: Entity<CommentEditor>,
-    }
-    impl Render for Host {
-        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            div()
-                .size_full()
-                .flex()
-                .flex_col()
-                .child(self.editor.clone())
-        }
-    }
-
     cx.executor().allow_parking();
     let (host, cx) = cx.add_window_view(|window, cx| {
         let editor = cx.new(|cx| {
@@ -1281,14 +1282,24 @@ fn borderless_comment_editor_fits_single_line_prose_without_box_padding(cx: &mut
 /// the caret went on under its foot, out of sight.
 #[gpui::test]
 fn a_comment_longer_than_its_box_keeps_the_caret_in_sight(cx: &mut TestAppContext) {
-    let (view, _events, cx) = mount_editor(
-        cx,
-        CommentEditorOptions {
+    cx.executor().allow_parking();
+    cx.update(gpui_prose::bind_keys);
+    let (host, cx) = cx.add_window_view(|window, cx| {
+        let opts = CommentEditorOptions {
             min_height: px(76.0),
             max_height: Some(px(160.0)),
             ..Default::default()
-        },
-    );
+        };
+        let editor = cx.new(|cx| {
+            CommentEditor::new(opts, window, cx).with_debug_selector("comment-composer-field")
+        });
+        Host { editor }
+    });
+    cx.simulate_resize(size(px(520.0), px(420.0)));
+    cx.update(|window, _| window.activate_window());
+    draw(cx);
+    let view = host.read_with(cx, |h, _| h.editor.clone());
+    cx.update(|window, cx| view.update(cx, |v, cx| v.focus(window, cx)));
     let prose = view.read_with(cx, |v, _| v.prose_editor().clone());
     let in_sight = |cx: &mut VisualTestContext, when: &str| {
         for _ in 0..3 {
