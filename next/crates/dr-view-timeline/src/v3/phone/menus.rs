@@ -119,32 +119,15 @@ impl Timeline {
     /// What the head has no room for.
     fn more_rows(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
         let placed = self.has_placed_entries();
-        let mut menu = div()
-            .flex()
-            .flex_col()
-            .flex_none()
-            .child(
-                MenuItem::new(
-                    "v3-view-open-book",
-                    Icon::OpenBook,
-                    t(cx, keys::v3_shell::BOOK_VIEW),
-                )
-                .disabled(!placed)
-                .on_click(cx.listener(|this, _, _, cx| this.open_book_view(cx))),
+        let mut menu = div().flex().flex_col().flex_none().child(
+            MenuItem::new(
+                "v3-view-open-book",
+                Icon::OpenBook,
+                t(cx, keys::v3_shell::BOOK_VIEW),
             )
-            .child(
-                MenuItem::new(
-                    "v3-timeline-spread",
-                    Icon::LanesStagger,
-                    t(cx, keys::story_graph::SPREAD),
-                )
-                .disabled(!placed)
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.popup = None;
-                    this.spread_overlaps(cx);
-                    cx.notify();
-                })),
-            );
+            .disabled(!placed)
+            .on_click(cx.listener(|this, _, _, cx| this.open_book_view(cx))),
+        );
         if self.run() == Run::Across {
             menu = menu.child(
                 MenuItem::new(

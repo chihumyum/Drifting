@@ -293,6 +293,7 @@ impl Timeline {
     fn put_back(&mut self, cx: &mut Context<Self>) {
         if self.held.take().is_some() {
             self.clip_drag = None;
+            self.dropping = None;
             self.pin_drag_x = None;
             cx.notify();
         }
@@ -357,10 +358,28 @@ impl Timeline {
             drag.target_lane = drag.spring.aim(finger, drag.grab, &rows, drag.start_y, now);
             settling = drag.spring.step(now);
         }
+        self.dropping = self.carried(sheet.at((finger.0 - origin.0 - grab).max(0.0)));
         if let Some(line) = &mut self.pin_drag_x {
             *line = (finger.0 - origin.0 - grab).max(0.0);
         }
         settling
+    }
+
+    /// The card in the hand, let go at `at` on the lane it aims at: it shows
+    /// there and the others make way for it already.
+    fn carried(&self, at: f64) -> Option<model::Moved> {
+        let Thing::Card(drag) = &self.held.as_ref()?.thing else {
+            return None;
+        };
+        let lane = self.aimed_lane()?;
+        (lane != drag.entry).then(|| self.moved_onto(drag, lane, at, false))
+    }
+
+    /// The lane the card in the hand aims at; none when it is carried clear
+    /// of them.
+    fn aimed_lane(&self) -> Option<String> {
+        let lane = self.clip_drag.as_ref()?.target_lane?;
+        self.lanes().get(lane).map(|lane| lane.id.clone())
     }
 
     /// One frame of a thing in the hand: the sheet scrolls while the finger
@@ -428,7 +447,9 @@ impl Timeline {
     }
 
     fn let_go(&mut self, cx: &mut Context<Self>) {
-        let (held, slab) = (self.held.take(), self.clip_drag.take());
+        let (held, lane) = (self.held.take(), self.aimed_lane());
+        self.clip_drag = None;
+        self.dropping = None;
         self.pin_drag_x = None;
         cx.notify();
         let Some(held) = held.filter(|held| held.moved) else {
@@ -441,9 +462,6 @@ impl Timeline {
         match held.thing {
             Thing::Card(drag) => {
                 // Carried clear of the lanes it goes back where it was.
-                let lane = slab
-                    .and_then(|slab| slab.target_lane)
-                    .and_then(|lane| self.lanes().get(lane).map(|lane| lane.id.clone()));
                 if let Some(lane) = lane {
                     self.hang_at(&drag, lane, at, false, cx);
                 }

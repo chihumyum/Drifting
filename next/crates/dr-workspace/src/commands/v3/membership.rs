@@ -1,3 +1,4 @@
+use super::timeline::{Scales, scale_end};
 use super::*;
 mod restore;
 pub use restore::{MembershipRestore, RestoreIn};
@@ -85,22 +86,8 @@ pub(super) fn turn_accept_on(entries: &mut BTreeMap<EntryId, m::Entry>, lane: &E
 /// a position at the end of the scale of each live view `lane` is in, where
 /// it has none yet (`VIEW-LANE-MEMBERS-PLACED`), in the memberships' manual
 /// order. What only lives under `lane` is not on it (DV, 2026-11-16). Reads
-/// the document as it is inside the write `t`. Returns the views written.
-pub(super) fn place_unplaced_lane_entries(
-    t: &mut dr_doc::v3::BookTxnV3<'_>,
-    lane: &EntryId,
-) -> Result<Vec<TimelineViewId>> {
-    let placed = place_unplaced_lane_members(t, lane)?;
-    let mut views: Vec<TimelineViewId> = Vec::new();
-    for (view, _) in placed {
-        if !views.contains(&view) {
-            views.push(view);
-        }
-    }
-    Ok(views)
-}
-
-/// [`place_unplaced_lane_entries`], returning each `(view, entry)` written.
+/// the document as it is inside the write `t`, after the cards already there
+/// made way ([`Scales::settle`]). Returns each `(view, entry)` written.
 pub(super) fn place_unplaced_lane_members(
     t: &mut dr_doc::v3::BookTxnV3<'_>,
     lane: &EntryId,
@@ -129,7 +116,7 @@ pub(super) fn place_unplaced_lane_members(
     items.retain(|id| seen.insert(id.clone()));
     let mut written = Vec::new();
     for tv in live_views_with_lane(&v, lane) {
-        let mut at = m::timeline_scale_end(&m::effective_timeline_placements(
+        let mut at = m::timeline_scale_end(&m::settled_timeline_placements(
             &tv,
             &graph.memberships,
             &graph.entries,
@@ -192,12 +179,7 @@ fn add(cx: &Cx<'_>, input: AddIn) -> Result<Done> {
             let mut auto_views = Vec::new();
             for tv in live_views_with_lane(&v, &host) {
                 if v.timeline_placement_snapshot(&tv.id, &member)?.is_none() {
-                    let end = m::timeline_scale_end(&m::effective_timeline_placements(
-                        &tv,
-                        &before.memberships,
-                        &before.entries,
-                        &before.templates,
-                    ));
+                    let end = scale_end(&v, &tv.id)?;
                     auto_views.push((tv.id, end));
                 }
             }
@@ -225,13 +207,17 @@ fn add(cx: &Cx<'_>, input: AddIn) -> Result<Done> {
             for (vid, _) in &auto_views {
                 v.check_timeline_placement_restore(vid, &member)?;
             }
+            let scales = Scales::read(&v);
             if !had_membership {
                 t.put_membership(&host, &member, None, Some(now()))?;
             }
             for (vid, end) in &auto_views {
                 t.timeline_view(vid)?.put_placement(&member, *end, None)?;
             }
-            Ok(Some(RestoreIn {
+            // Where it has its place in a view already, it may stand on a
+            // card of the lane it joins.
+            let made_way = scales.settle(t, Some(m::MovedCard::Dropped(&member)))?;
+            let mut receipt = RestoreIn {
                 book: book_id,
                 host: host.to_string(),
                 member: member.to_string(),
@@ -246,7 +232,9 @@ fn add(cx: &Cx<'_>, input: AddIn) -> Result<Done> {
                 memberships: Vec::new(),
                 placements: Vec::new(),
                 accept: Vec::new(),
-            }))
+            };
+            receipt.add_placements(&made_way);
+            Ok(Some(receipt))
         })?;
         if let Some(mut receipt) = receipt {
             receipt.at = frontiers_hex(&at);
@@ -330,42 +318,30 @@ fn reorder(
         accept: Vec::new(),
     };
     if let Some(view) = live_views_with_lane(v, host).into_iter().next() {
-        let Some(writes) = scale_order(&view, &current, member, &anchor, order.after)? else {
+        let Some(place) = scale_order(v, &view, &current, member, &anchor, order.after)? else {
             cx.undo_nothing();
             return Ok(Done { id: member_key });
         };
-        for (entry, _, _) in &writes {
-            v.check_timeline_placement_restore(&view.id, entry)?;
-        }
-        let replaced = Replaces::records(writes.iter().map(|(entry, _, _)| {
-            rec(CollectionV3::TimelineViews, &view.id).at(["placements", entry.as_str()])
-        }));
-        let moved: Vec<EntryId> = writes.iter().map(|(entry, _, _)| entry.clone()).collect();
-        let view_id = view.id.clone();
-        let (expected, at) = cx.write_book_v3(slot, replaced, move |t| {
-            {
-                let w = t.timeline_view(&view_id)?;
-                for (entry, at, span) in &writes {
-                    w.put_placement(entry, *at, *span)?;
-                }
-            }
-            Ok(frontiers_hex(&t.view().state_frontiers()))
+        v.check_timeline_placement_restore(&view.id, member)?;
+        // The place of the one dragged; the cards that make way for it are
+        // found in the write itself.
+        let replaced = Replaces::records([
+            rec(CollectionV3::TimelineViews, &view.id).at(["placements", member.as_str()])
+        ]);
+        let (view_id, entry) = (view.id.clone(), member.clone());
+        let ((made_way, expected), at) = cx.write_book_v3(slot, replaced, move |t| {
+            let scales = Scales::read(&t.view()).place(&view_id, &entry);
+            t.timeline_view(&view_id)?.move_placement(&entry, place)?;
+            let made_way = scales.settle(t, Some(m::MovedCard::Held(&entry)))?;
+            Ok((made_way, frontiers_hex(&t.view().state_frontiers())))
         })?;
-        cx.undo_with(Invocation::new(
-            "membership.restore",
-            RestoreIn {
-                views: vec![view.id.to_string()],
-                placements: moved
-                    .iter()
-                    .filter(|entry| *entry != member)
-                    .map(|entry| (view.id.to_string(), entry.to_string()))
-                    .collect(),
-                ..receipt(&at, expected)
-            },
-        ));
-        for entry in &moved {
-            cx.effect(EffectAction::Moved, "entry", entry.as_str(), None);
-        }
+        let mut receipt = RestoreIn {
+            views: vec![view.id.to_string()],
+            ..receipt(&at, expected)
+        };
+        receipt.add_placements(&made_way);
+        cx.undo_with(Invocation::new("membership.restore", receipt));
+        cx.effect(EffectAction::Moved, "entry", member.as_str(), None);
         return Ok(Done { id: member_key });
     }
 
@@ -452,88 +428,51 @@ fn reorder(
     Ok(Done { id: member_key })
 }
 
-/// An entry, where it is on a view's scale, and its span.
-type ScalePosition = (EntryId, f64, Option<f64>);
-
-/// What an order beside `anchor` writes on `view`'s scale: `member`'s new
-/// position and anything it moves, each with its span; `None` when `member`
-/// is there already. Between the two neighbours it goes to their midpoint;
-/// after the last one (or before the first) it goes a card's drawn width and
-/// [`m::PLACEMENT_GAP`] clear of it, so the two do not overlap as drawn.
-/// When they are tied (or no number lies between them) it goes just after
-/// the left one and what is tied after it moves up by the smallest steps
-/// there are, in its order, so nothing shifts visibly (T9 review).
+/// Where an order beside `anchor` puts `member` on `view`'s scale; `None`
+/// when it is there already. Between two cards it goes to the middle of the
+/// room there is, or right after the left one, and the right one makes way
+/// ([`Scales::settle`]). After the last one (or before the first) it stands
+/// [`m::PLACEMENT_GAP`] clear of it, as an entry placed at the end of the
+/// scale does.
 fn scale_order(
+    v: &BookViewV3<'_>,
     view: &m::TimelineView,
     current: &[m::Membership],
     member: &EntryId,
     anchor: &EntryId,
     after: bool,
-) -> Result<Option<Vec<ScalePosition>>> {
-    let mut positions: Vec<ScalePosition> = current
-        .iter()
-        .filter_map(|entry| {
-            let placement = view
-                .placements
-                .iter()
-                .find(|p| p.entry == entry.member && p.at.is_finite())?;
-            Some((entry.member.clone(), placement.at, placement.span))
-        })
-        .collect();
+) -> Result<Option<f64>> {
+    let graph = v.graph();
+    let mut cards: Vec<m::TimelineCard<EntryId>> =
+        m::timeline_view_cards(view, &graph.memberships, &graph.entries, &graph.templates);
+    m::settle_timeline_cards(&mut cards, None);
+    cards.retain(|card| current.iter().any(|m| m.member == card.id));
     // The order the lists read (`sort_ids_along_view`): ties by entry id.
-    positions.sort_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
-    let old = positions.iter().position(|(entry, _, _)| entry == member);
-    let span = old.and_then(|i| positions[i].2);
-    positions.retain(|(entry, _, _)| entry != member);
-    let slot = positions
+    cards.sort_by(|a, b| a.at.total_cmp(&b.at).then_with(|| a.id.cmp(&b.id)));
+    let old = cards.iter().position(|card| &card.id == member);
+    let span = old.and_then(|i| cards[i].span);
+    let width = m::timeline_span_width(span);
+    cards.retain(|card| &card.id != member);
+    let slot = cards
         .iter()
-        .position(|(entry, _, _)| entry == anchor)
+        .position(|card| &card.id == anchor)
         .ok_or_else(|| WsError::invalid("the anchor has no timeline placement"))?
         + usize::from(after);
     if old == Some(slot) {
         return Ok(None);
     }
-    // How wide the view draws a card: its span, or the default one.
-    let drawn = |span: Option<f64>| {
-        span.filter(|s| s.is_finite() && *s >= 0.0)
-            .unwrap_or(m::DEFAULT_PLACEMENT_SPAN)
-    };
-    let left = slot
-        .checked_sub(1)
-        .map(|i| (positions[i].1, positions[i].2));
-    let right = positions.get(slot).map(|p| p.1);
-    let mut writes = Vec::new();
-    match (left, right) {
-        (Some((a, _)), Some(b)) if a < b && a.midpoint(b) > a && a.midpoint(b) < b => {
-            writes.push((member.clone(), a.midpoint(b), span));
-        }
-        (Some((a, _)), Some(_)) => {
-            let mut last = a.next_up();
-            writes.push((member.clone(), last, span));
-            for (entry, at, span) in &positions[slot..] {
-                if *at > last {
-                    break;
-                }
-                last = last.next_up();
-                writes.push((entry.clone(), last, *span));
-            }
-        }
-        // Past either end the card stands clear of its neighbour as drawn,
-        // with the same air as an entry placed at the end of the scale.
-        (Some((a, a_span)), None) => {
-            let at = a + drawn(a_span) + m::PLACEMENT_GAP;
-            writes.push((member.clone(), at.max(a.next_up()), span));
-        }
-        (None, Some(b)) => {
-            let at = b - drawn(span) - m::PLACEMENT_GAP;
-            writes.push((member.clone(), at.min(b.next_down()), span));
-        }
+    let left = slot.checked_sub(1).map(|i| cards[i].end());
+    let right = cards.get(slot).map(|card| card.at);
+    let at = match (left, right) {
+        (Some(left), Some(right)) => left.midpoint((right - width).max(left)),
+        (Some(left), None) => left + m::PLACEMENT_GAP,
+        (None, Some(right)) => right - width - m::PLACEMENT_GAP,
         (None, None) => unreachable!("there is an anchor"),
-    }
-    if writes.iter().any(|(_, at, _)| !at.is_finite()) {
+    };
+    if !at.is_finite() {
         return Err(WsError::invalid("the scale has no room for this order"));
     }
-    Ok(Some(writes))
+    Ok(Some(at))
 }
 
 /// The part of a transfer that leaves its old host. The destination is
@@ -697,22 +636,18 @@ fn transfer(
         for view in live_views_with_lane(&v, &host) {
             if v.timeline_placement_snapshot(&view.id, &member)?.is_none() {
                 v.check_timeline_placement_restore(&view.id, &member)?;
-                let at = m::timeline_scale_end(&m::effective_timeline_placements(
-                    &view,
-                    &before.memberships,
-                    &before.entries,
-                    &before.templates,
-                ));
+                let at = scale_end(&v, &view.id)?;
                 placed.push((view.id, at));
             }
         }
-        let receipt = transfer.receipt(
+        let mut receipt = transfer.receipt(
             &book,
             &host,
             join,
             placed.iter().map(|(id, _)| id.clone()),
             String::new(),
         );
+        let scales = Scales::read(&v);
         if join {
             t.put_membership(&host, &member, None, Some(now()))?;
         }
@@ -720,6 +655,7 @@ fn transfer(
             t.timeline_view(view)?.put_placement(&member, *at, None)?;
         }
         transfer.apply(t)?;
+        receipt.add_placements(&scales.settle(t, Some(m::MovedCard::Dropped(&member)))?);
         Ok(RestoreIn {
             expected: frontiers_hex(&t.view().state_frontiers()),
             ..receipt

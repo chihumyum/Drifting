@@ -2004,8 +2004,7 @@
     "edge": {
       "hideKind": "“{{label}}” 숨기기",
       "showKind": "“{{label}}” 표시"
-    },
-    "spread": "분산"
+    }
   },
   "storylineEditor": {
     "filters": {

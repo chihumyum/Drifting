@@ -579,6 +579,52 @@ fn filled_a_held_card_goes_down_the_story_and_across_the_lanes(cx: &mut TestAppC
     assert!((at.unwrap() - 6.0).abs() < 0.05, "{at:?}");
 }
 
+/// Both ways: carried onto another card, that one makes way under the finger
+/// already, and it all stays there when the finger lets go.
+#[gpui::test]
+fn a_card_makes_way_for_the_one_the_finger_carries(cx: &mut TestAppContext) {
+    let mut phone = Phone::open(cx);
+    phone
+        .cx
+        .update(|_, cx| dr_ui::theme::set_reduce_motion(Some(true), cx));
+    for filled in [false, true] {
+        if filled {
+            phone.fill(true);
+        }
+        let unit = phone.unit();
+        let along = |b: Bounds<Pixels>| f32::from(if filled { b.top() } else { b.left() });
+        let (first, second) = (phone.card(0, 0).unwrap(), phone.card(1, 0).unwrap());
+        let (from, was) = (phone.stored(0).0.unwrap(), phone.stored(1).0.unwrap());
+        // To a little before the second card's start.
+        let by = (was - from - 1.0) as f32 * unit;
+        let by = if filled { (0.0, by) } else { (by, 0.0) };
+        phone.hold(first.center());
+        let to = first.center() + point(px(by.0), px(by.1));
+        phone.touch(TouchPhase::Moved, to);
+        let (held, pushed) = (phone.card(0, 0).unwrap(), phone.card(1, 0).unwrap());
+        assert!((along(held) - along(second) + unit).abs() < 1.0, "{filled}");
+        assert!(
+            (along(pushed) - along(second) - 3.0 * unit).abs() < 1.0,
+            "{filled}: {pushed:?} {second:?}"
+        );
+        assert_eq!(phone.stored(1).0, Some(was), "nothing is written yet");
+        phone.touch(TouchPhase::Ended, to);
+        assert_eq!(
+            phone.card(1, 0).unwrap(),
+            pushed,
+            "{filled}: it stays there"
+        );
+        phone.wait("the cards to be put", |phone| {
+            phone.stored(1).0 != Some(was)
+        });
+        let (at, next) = (phone.stored(0).0.unwrap(), phone.stored(1).0.unwrap());
+        assert!((at - was + 1.0).abs() < 0.05, "{at}");
+        assert_eq!(next, at + 4.0);
+        phone.reload();
+        assert_eq!(phone.card(1, 0).unwrap(), pushed);
+    }
+}
+
 /// The system takes the finger away (a call, a gesture of its own): what it
 /// held goes back, and nothing is written.
 #[gpui::test]

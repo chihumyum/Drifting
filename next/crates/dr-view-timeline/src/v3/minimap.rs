@@ -64,6 +64,8 @@ pub struct MinimapClip {
     pub lane_idx: usize,
     pub at: f64,
     pub span: f64,
+    /// Where the next clip in its lane starts: it is painted no further.
+    pub next: Option<f64>,
     pub color: Rgb,
     pub active: bool,
 }
@@ -150,24 +152,18 @@ impl MinimapMetrics {
     }
 
     /// Projects a single placed entry onto the minimap inner coordinate space.
-    pub fn clip_rect(
-        &self,
-        lane_idx: usize,
-        at: f64,
-        span: f64,
-        inner_w: f32,
-        inner_h: f32,
-    ) -> MinimapRect {
+    pub fn clip_rect(&self, clip: &MinimapClip, inner_w: f32, inner_h: f32) -> MinimapRect {
         let total_w = self.total_w.max(1.0);
         let total_h = self.total_h.max(1.0);
-        let world_x = ((at - self.scale_min) as f32 * self.unit).max(0.0);
-        let world_w = (span.max(0.25) as f32 * self.unit).max(1.0);
+        let world_x = ((clip.at - self.scale_min) as f32 * self.unit).max(0.0);
+        let world_w = (clip.span.max(0.25) as f32 * self.unit).max(1.0);
         let rx = (world_x / total_w) * inner_w;
+        let end = clip.next.map_or(inner_w, |next| self.pin_x(next, inner_w));
         let rw = ((world_w / total_w) * inner_w)
             .max(MIN_CLIP_W)
-            .min((inner_w - rx).max(0.0));
+            .min((end - rx).max(0.0));
 
-        let band_top = (lane_idx as f32 * self.lane_h / total_h) * inner_h;
+        let band_top = (clip.lane_idx as f32 * self.lane_h / total_h) * inner_h;
         let band_h = (self.lane_h / total_h) * inner_h;
         let rh = (band_h * 0.70).clamp(1.5, 6.5).min(band_h.max(1.5));
         let ry = band_top + (band_h - rh) * 0.5;
@@ -276,7 +272,7 @@ pub fn paint_minimap(
 
     // 3. Miniature clips in each lane's color (active open entry emphasized).
     for clip in &scene.clips {
-        let r = m.clip_rect(clip.lane_idx, clip.at, clip.span, inner_w, inner_h);
+        let r = m.clip_rect(clip, inner_w, inner_h);
         if r.w <= 0.25 || r.y >= inner_h {
             continue;
         }

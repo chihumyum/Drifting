@@ -1186,6 +1186,14 @@ impl TimelineViewWriterV3 {
         Ok(self)
     }
 
+    /// A placement's `at` alone: a card that makes way keeps its span, so
+    /// another device's change of that span is not written over.
+    pub fn move_placement(&self, entry: &EntryId, at: f64) -> Result<&Self> {
+        let placements = self.map.ensure_mergeable_map("placements")?;
+        set(&placements.ensure_mergeable_map(entry.as_str())?, "at", at)?;
+        Ok(self)
+    }
+
     pub fn remove_placement(&self, entry: &EntryId) -> Result<&Self> {
         let placements = self.map.ensure_mergeable_map("placements")?;
         if placements.get(entry.as_str()).is_some() {

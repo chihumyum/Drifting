@@ -89,6 +89,8 @@ impl Fixture {
                 );
             }
         }
+        // 2 long each and named one apart, they land at 0, 2, 4 and 6
+        // (`VIEW-LANE-CARDS-APART`).
         for id in ["edit-view", "other-view"] {
             e.call("timeline_view.put",json!({"book":book,"view":{"id":id,"name":"Original",
                 "level":lines,
@@ -173,10 +175,10 @@ impl Fixture {
             self.leaves[4].clone(),
             after["timeline_views"]["edit-view"]["placements"][&self.leaves[4]].clone(),
         );
-        // `Shared` is at 1 and 2 long: one unit after it.
+        // `Shared` is at 2 and 2 long: one unit after it.
         assert_eq!(
             after["timeline_views"]["edit-view"]["placements"][&self.leaves[4]]["at"],
-            4.0
+            5.0
         );
     }
 }
@@ -938,7 +940,7 @@ fn hide_lane_is_scoped_to_one_view_and_restoring_replaces_unplaced_members() {
     );
     assert_eq!(
         mid["timeline_views"]["edit-view"]["placements"][&f.leaves[1]]["at"],
-        json!(1.0)
+        json!(2.0)
     );
     assert_eq!(
         mid["timeline_views"]["edit-view"]["placements"][&f.leaves[1]]["span"],
@@ -962,14 +964,14 @@ fn hide_lane_is_scoped_to_one_view_and_restoring_replaces_unplaced_members() {
     let orphan_at = restored_raw["timeline_views"]["edit-view"]["placements"][&f.leaves[0]]["at"]
         .as_f64()
         .expect("Orphan placed on restore");
-    assert_eq!(orphan_at, 4.0 + dr_model::v3::PLACEMENT_GAP);
+    assert_eq!(orphan_at, 6.0 + dr_model::v3::PLACEMENT_GAP);
     assert_eq!(
         restored_raw["timeline_views"]["edit-view"]["placements"][&f.leaves[1]]["at"],
-        json!(1.0)
+        json!(2.0)
     );
     assert_eq!(
         restored_raw["timeline_views"]["edit-view"]["placements"][&f.leaves[2]]["at"],
-        json!(2.0)
+        json!(4.0)
     );
 
     f.undo();
@@ -1088,8 +1090,8 @@ fn restore_hidden_lanes_unhides_all_places_unplaced_and_undoes_in_one_step() {
     assert!(shown.get("hidden_lanes").is_none());
 
     let placements = &after_restore["timeline_views"]["edit-view"]["placements"];
-    assert_eq!(placements[&f.leaves[2]]["at"], json!(2.0));
-    let scale_end = 4.0 + dr_model::v3::PLACEMENT_GAP;
+    assert_eq!(placements[&f.leaves[2]]["at"], json!(4.0));
+    let scale_end = 6.0 + dr_model::v3::PLACEMENT_GAP;
     assert_eq!(placements[&f.leaves[0]]["at"], json!(scale_end));
     assert_eq!(
         placements[&f.leaves[1]]["at"],

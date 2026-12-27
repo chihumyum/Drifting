@@ -70,7 +70,7 @@
 | `membership.primary` | `entries/<成员>/primary` |
 | `timeline_view.put` | `timeline_views/<视图>` |
 | `timeline_view.delete` | `timeline_views/<视图>/deleted_at` |
-| `timeline_view.place` | `timeline_views/<视图>/placements/<条目>` |
+| `timeline_view.place` | `timeline_views/<视图>/placements/<条目>`；给它让位的别的卡（`VIEW-LANE-CARDS-APART`）在写任务里对着当时的文档规划，不守卫 |
 | `timeline_view.put_pin`、`timeline_view.remove_pin` | `timeline_views/<视图>/pins/<时间钉>` |
 | `timeline_view.rename` | `timeline_views/<视图>/name` |
 | `timeline_view.set_level` | `timeline_views/<视图>/level`（2026-12-04 作者定：视图绑一个层级。它连带改的位置和写回的挂名先后在同一个写任务里规划，照 `timeline_view.place`、`membership.add` 的那两行） |

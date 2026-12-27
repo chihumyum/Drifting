@@ -2025,8 +2025,7 @@
     "edge": {
       "hideKind": "Ocultar «{{label}}»",
       "showKind": "Mostrar «{{label}}»"
-    },
-    "spread": "Distribuir"
+    }
   },
   "storylineEditor": {
     "filters": {

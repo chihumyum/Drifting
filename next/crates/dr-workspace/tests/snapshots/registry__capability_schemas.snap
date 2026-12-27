@@ -10980,7 +10980,7 @@ expression: json
           "type": "array"
         },
         "placements": {
-          "description": "Further `(view, entry)` placements the same write changed (an order\nbeside a tie on the scale moves what is tied after it): each alone.",
+          "description": "Further `(view, entry)` placements the same write changed (the cards\nthat made way, `VIEW-LANE-CARDS-APART`): each alone.",
           "items": {
             "maxItems": 2,
             "minItems": 2,
@@ -20143,7 +20143,7 @@ expression: json
       "title": "Done",
       "type": "object"
     },
-    "summary": "Place or move an entry in a timeline, optionally joining a lane in the same commit. A lane that takes nothing from elsewhere yet has its 「收别处的条目」 turned on by the entry joining it."
+    "summary": "Place or move an entry in a timeline, optionally joining a lane in the same commit. Cards of one lane never overlap (one without a span is 4 wide): those it lands on make way to the right. A lane that takes nothing from elsewhere yet has its 「收别处的条目」 turned on by the entry joining it."
   },
   {
     "access": "write",

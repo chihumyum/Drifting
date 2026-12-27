@@ -2004,8 +2004,7 @@
     "edge": {
       "hideKind": "「{{label}}」を非表示",
       "showKind": "「{{label}}」を表示"
-    },
-    "spread": "分散"
+    }
   },
   "storylineEditor": {
     "filters": {

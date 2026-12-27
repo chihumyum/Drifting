@@ -97,6 +97,32 @@ struct UndoExtra {
     membership_pos: Vec<(String, String)>,
 }
 
+/// After a view's lanes changed: the cards that run into each other make way
+/// (`VIEW-LANE-CARDS-APART`), then `unplaced` goes to the scale's end
+/// (`VIEW-LANE-MEMBERS-PLACED`). Names in `fields` each card that moved.
+fn settle(
+    tx: &mut dr_doc::v3::BookTxnV3<'_>,
+    scales: &Scales,
+    id: &TimelineViewId,
+    unplaced: &[EntryId],
+    fields: &mut Vec<Field>,
+) -> Result<()> {
+    for (_, entry) in scales.settle(tx, None)? {
+        fields.push(Field::Placement {
+            entry: entry.to_string(),
+        });
+    }
+    if unplaced.is_empty() {
+        return Ok(());
+    }
+    let end = scale_end(&tx.view(), id)?;
+    let w = tx.timeline_view(id)?;
+    for (i, entry) in unplaced.iter().enumerate() {
+        w.put_placement(entry, end + m::PLACEMENT_STEP * (i as f64), None)?;
+    }
+    Ok(())
+}
+
 fn finish(
     cx: &Cx<'_>,
     slot: &BookSlot,
@@ -277,16 +303,9 @@ op! {
                 for field in &fields {
                     v.timeline_field_restore_state(&id, &field.key()?)?;
                 }
-                let start_at = m::timeline_scale_end(&m::effective_timeline_placements(
-                    &bound, &ms, &entries, &templates,
-                ));
-                {
-                    let w = tx.timeline_view(&id)?;
-                    w.set_lane_hidden(&lane, false)?;
-                    for (i, member) in unplaced.iter().enumerate() {
-                        w.put_placement(member, start_at + m::PLACEMENT_STEP * (i as f64), None)?;
-                    }
-                }
+                let scales = Scales::read(&v);
+                tx.timeline_view(&id)?.set_lane_hidden(&lane, false)?;
+                settle(tx, &scales, &id, &unplaced, &mut fields)?;
                 Ok((
                     fields,
                     UndoExtra::default(),
@@ -312,9 +331,6 @@ op! {
                     return Ok((vec![], frontiers_hex(&tx.view().state_frontiers())));
                 }
                 let lanes: Vec<EntryId> = tv.hidden_lanes.iter().cloned().collect();
-                let entries = v.entries_map();
-                let templates = v.templates_map();
-                let ms = v.memberships_raw();
                 let snapshot = v.structure_snapshot();
                 let mut bound = tv.clone();
                 bound.hidden_lanes.clear();
@@ -350,18 +366,14 @@ op! {
                 for field in &fields {
                     v.timeline_field_restore_state(&id, &field.key()?)?;
                 }
-                let start_at = m::timeline_scale_end(&m::effective_timeline_placements(
-                    &bound, &ms, &entries, &templates,
-                ));
+                let scales = Scales::read(&v);
                 {
                     let w = tx.timeline_view(&id)?;
                     for lane in &lanes {
                         w.set_lane_hidden(lane, false)?;
                     }
-                    for (i, member) in unplaced.iter().enumerate() {
-                        w.put_placement(member, start_at + m::PLACEMENT_STEP * (i as f64), None)?;
-                    }
                 }
+                settle(tx, &scales, &id, &unplaced, &mut fields)?;
                 Ok((fields, frontiers_hex(&tx.view().state_frontiers())))
             })?;
         finish(
@@ -447,9 +459,7 @@ op! {
                     v.membership_pos_restore_state(lane, member)?;
                 }
             }
-            let start_at = m::timeline_scale_end(&m::effective_timeline_placements(
-                &bound, &ms, &entries, &templates,
-            ));
+            let scales = Scales::read(&v);
             {
                 let w = tx.timeline_view(&id)?;
                 w.level(Some(&level))?;
@@ -459,10 +469,8 @@ op! {
                 for entry in &prune {
                     w.remove_placement(entry)?;
                 }
-                for (i, member) in unplaced.iter().enumerate() {
-                    w.put_placement(member, start_at + m::PLACEMENT_STEP * (i as f64), None)?;
-                }
             }
+            settle(tx, &scales, &id, &unplaced, &mut fields)?;
             let mut membership_pos = Vec::new();
             for (lane, wb) in writebacks {
                 for (member, pos) in wb.member_pos {

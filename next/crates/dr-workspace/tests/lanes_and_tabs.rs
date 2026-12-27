@@ -206,7 +206,7 @@ fn a_storyline_is_a_lane_and_its_hung_chapters_follow_the_scale() {
         assert!(shown_at(&e, &b, &view, c).is_some(), "{c} is on the scale");
     }
     // Along the scale: 第三章, 第一章, 第二章.
-    for (c, at) in [(&c3, 1.0), (&c1, 2.0), (&c2, 3.0)] {
+    for (c, at) in [(&c3, 1.0), (&c1, 11.0), (&c2, 21.0)] {
         e.call(
             "timeline_view.place",
             json!({"book": b, "view": view, "entry": c, "lane": line, "at": at}),

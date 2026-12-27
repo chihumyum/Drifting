@@ -1,12 +1,10 @@
 use super::*;
+use dr_model::v3::{PLACEMENT_GAP, timeline_span_width};
 use dr_workspace::{
     Actor, WritePreconditions, WsError,
     commands::{
         BookIn,
-        v3::{
-            timeline,
-            types::{TimelinePin, TimelinePlacement},
-        },
+        v3::{timeline, types::TimelinePin},
     },
 };
 
@@ -20,21 +18,36 @@ pub(super) struct Resizing {
     pub book: Rc<Book>,
     pub view: String,
     pub entry: String,
-    /// Which edge the hand has.
+    /// Which edge the hand has, and how far from it the hand is.
     pub side: PinEnd,
+    pub grab: f64,
     pub at: f64,
     pub end: f64,
+    /// Where the card before it ends: its start goes no further left.
+    pub floor: f64,
 }
 
 /// The shortest a card is made by either of its edges, in units.
 pub(super) const MIN_SPAN: f64 = 0.25;
 
 impl Resizing {
-    /// Where the card starts and ends with the edge in the hand at `x`.
+    /// Where the card starts and ends with the hand at `x`.
     pub fn moved_to(&self, x: f64) -> (f64, f64) {
+        let x = x - self.grab;
         match self.side {
-            PinEnd::Start => (x.min(self.end - MIN_SPAN), self.end),
+            PinEnd::Start => (x.max(self.floor).min(self.end - MIN_SPAN), self.end),
             PinEnd::End => (self.at, x.max(self.at + MIN_SPAN)),
+        }
+    }
+
+    /// The card as it is now, in the hand.
+    pub fn moved(&self) -> model::Moved {
+        model::Moved {
+            entry: self.entry.clone(),
+            at: self.at,
+            span: Some((self.end - self.at).max(MIN_SPAN)),
+            lane: None,
+            detach_from: None,
         }
     }
 }
@@ -78,11 +91,15 @@ pub(super) struct PinDrag {
     pub source_layer: usize,
     pub grab: Rc<Cell<f32>>,
 }
+/// A card put down, drawn there until the book says the same.
 pub(super) struct Pending {
     pub view: String,
-    pub place: TimelinePlacement,
-    pub lane: Option<String>,
-    pub detach_from: Option<String>,
+    pub moved: model::Moved,
+    /// Where it stands once put down: right after a card it was let go on
+    /// past the middle of ([`Timeline::redraw_views`]).
+    pub lands: f64,
+    /// Which put-down it was ([`Timeline::put_down`]).
+    pub turn: u64,
     pub base: String,
     pub settled: bool,
 }
@@ -98,7 +115,7 @@ pub(super) struct PendingPin {
 }
 /// What a write is waited for by ([`Timeline::write_tag`]).
 pub(super) enum Receipt {
-    Place(String, TimelinePlacement),
+    Place(u64, String),
     Pin(String, TimelinePin),
 }
 #[derive(Clone)]
@@ -148,7 +165,15 @@ impl Timeline {
         let Some(book) = self.book.v3() else {
             return;
         };
-        self.place_at(entry, lane, None, at, span, book.guard(), cx);
+        let guard = book.guard();
+        let moved = model::Moved {
+            entry,
+            at,
+            span,
+            lane,
+            detach_from: None,
+        };
+        self.place_at(moved, guard, cx);
     }
     /// An entry picked for `lane` from the plus's list. One not on the
     /// timeline goes after the story's last card. One already on it stays
@@ -175,64 +200,46 @@ impl Timeline {
                     .map(|v| {
                         v.placements
                             .iter()
-                            .map(|p| p.at + p.span.unwrap_or(model::DEFAULT_SPAN))
+                            .map(|p| p.at + timeline_span_width(p.span))
                             .fold(0., f64::max)
                     })
                     .unwrap_or(0.);
-                self.place(entry, Some(lane), end + 1., None, cx);
-                end + 1.
+                self.place(entry, Some(lane), end + PLACEMENT_GAP, None, cx);
+                end + PLACEMENT_GAP
             }
         };
         if self.phone {
             self.show_at(at);
         }
     }
-    #[allow(clippy::too_many_arguments)]
-    fn place_at(
-        &mut self,
-        entry: String,
-        lane: Option<String>,
-        detach_from: Option<String>,
-        at: f64,
-        span: Option<f64>,
-        guard: WritePreconditions,
-        cx: &mut Context<Self>,
-    ) {
-        if !at.is_finite() || span.is_some_and(|n| !n.is_finite() || n < 0.) {
+    fn place_at(&mut self, moved: model::Moved, guard: WritePreconditions, cx: &mut Context<Self>) {
+        if !moved.at.is_finite() || moved.span.is_some_and(|n| !n.is_finite() || n < 0.) {
             return;
         }
-        let Some(view) = self.view().map(|v| v.id.clone()) else {
+        let (Some(book), Some(view)) = (self.book.v3(), self.view()) else {
             return;
         };
+        let (base, view) = (book.revision.clone(), view.id.clone());
+        self.put_down += 1;
+        let receipt = Receipt::Place(self.put_down, moved.entry.clone());
         self.pending.insert(
-            entry.clone(),
+            moved.entry.clone(),
             Pending {
                 view: view.clone(),
-                place: TimelinePlacement {
-                    entry: entry.clone(),
-                    at,
-                    span,
-                },
-                lane: lane.clone(),
-                detach_from: detach_from.clone(),
-                base: self
-                    .book
-                    .v3()
-                    .map(|b| b.revision.clone())
-                    .unwrap_or_default(),
+                moved: moved.clone(),
+                lands: moved.at,
+                turn: self.put_down,
+                base,
                 settled: false,
             },
         );
         self.popup = None;
-        let receipt = self
-            .pending
-            .get(&entry)
-            .map(|p| Receipt::Place(p.view.clone(), p.place.clone()));
-        self.write_tag(cx, receipt, move |lib, book| {
+        self.redraw_views();
+        self.write_tag(cx, Some(receipt), move |lib, book| {
             lib.call_guarded(
                 &Actor::User,
                 "timeline_view.place",
-                serde_json::json!({"book":book,"view":view,"entry":entry,"lane":lane,"from_host":detach_from,"at":at,"span":span}),
+                serde_json::json!({"book":book,"view":view,"entry":moved.entry,"lane":moved.lane,"from_host":moved.detach_from,"at":moved.at,"span":moved.span}),
                 guard,
             )?;
             Ok(())
@@ -245,6 +252,7 @@ impl Timeline {
         };
         self.popup = None;
         self.pending.remove(&entry);
+        self.redraw_views();
         cx.notify();
         self.write(cx, move |lib, book| {
             lib.run::<timeline::Remove>(
@@ -397,28 +405,61 @@ impl Timeline {
         self.redraw_views();
         Some(Receipt::Pin(view.to_owned(), pin))
     }
-    /// The views with a pin that is not yet in the book as it is drawn.
+    /// The views as they are drawn from here on: the pins and cards the
+    /// hand put somewhere the book does not have yet, and the cards of a
+    /// lane apart ([`model::cards`]).
     pub(super) fn redraw_views(&mut self) {
-        let Some(book) = self.book.v3().filter(|_| !self.pending_pins.is_empty()) else {
-            self.redrawn.clear();
+        self.redrawn.clear();
+        let Some(book) = self.book.v3() else {
             return;
         };
-        self.redrawn = book
+        let mut pending: Vec<&mut Pending> = self.pending.values_mut().collect();
+        pending.sort_by_key(|p| p.turn);
+        for view in book
             .timeline_views
             .iter()
-            .filter(|v| self.pending_pins.values().any(|p| p.view == v.id))
-            .cloned()
-            .map(|mut view| {
-                for pin in &mut view.pins {
-                    if let Some(p) = self.pending_pins.get(&pin.id)
-                        && p.view == view.id
-                    {
-                        *pin = p.pin.clone();
-                    }
+            .filter(|v| v.deleted_at.is_none())
+        {
+            let mut view = view.clone();
+            for pin in &mut view.pins {
+                if let Some(p) = self.pending_pins.get(&pin.id)
+                    && p.view == view.id
+                {
+                    *pin = p.pin.clone();
                 }
-                view
-            })
-            .collect();
+            }
+            let stored = model::cards(book, &view, []);
+            let mut cards = stored.clone();
+            for p in pending.iter_mut().filter(|p| p.view == view.id) {
+                let hung = || model::hung_on(book, &view, &p.moved.entry);
+                model::put_down(&mut cards, &p.moved, hung);
+                if let Some(card) = cards.iter().find(|c| c.id == p.moved.entry) {
+                    p.lands = card.at;
+                }
+            }
+            // Putting down adds to them and moves them, in the same order.
+            let displaced = cards
+                .iter()
+                .zip(&stored)
+                .filter(|(card, was)| card.at != was.at)
+                .map(|(card, _)| card.id.clone())
+                .collect();
+            view.placements = model::placements(&cards);
+            self.redrawn.push(Drawn {
+                view,
+                cards,
+                displaced,
+            });
+        }
+    }
+    /// Whether `entry` made way for a card the book does not have there
+    /// yet: it is edited again once the book says where it stands.
+    pub(super) fn is_displaced(&self, entry: &str) -> bool {
+        self.view().is_some_and(|view| {
+            self.redrawn
+                .iter()
+                .any(|drawn| drawn.view.id == view.id && drawn.displaced.contains(entry))
+        })
     }
     pub fn delete_pin(&mut self, pin: String, cx: &mut Context<Self>) {
         let Some(view) = self.view().map(|v| v.id.clone()) else {
@@ -485,6 +526,7 @@ impl Timeline {
         cx: &mut Context<Self>,
     ) {
         self.clip_drag = None;
+        self.dropping = None;
         if let Some(at) = self.order_at(window.mouse_position().x - px(drag.grab())) {
             self.hang_at(drag, lane, at, window.modifiers().alt, cx);
         }
@@ -505,35 +547,61 @@ impl Timeline {
         if !drag.matches(&page) || !drag.is_current(cx) || drag.entry == lane {
             return;
         }
-        let span = drag
-            .span
-            .or_else(|| {
-                self.pending
-                    .get(&drag.entry)
-                    .filter(|p| self.view().is_some_and(|v| v.id == p.view))
-                    .and_then(|p| p.place.span)
-            })
-            .or_else(|| {
-                self.view()
-                    .and_then(|v| v.placements.iter().find(|p| p.entry == drag.entry))
-                    .and_then(|p| p.span)
-            });
+        let moved = self.moved_onto(drag, lane, at, stay);
+        let guard = drag.page().book.v3().unwrap().guard();
+        self.place_at(moved, guard, cx);
+    }
+    /// What letting go of `drag` at `at` on `lane` does.
+    pub(super) fn moved_onto(
+        &self,
+        drag: &EntryDrag,
+        lane: String,
+        at: f64,
+        stay: bool,
+    ) -> model::Moved {
+        let span = drag.span.or_else(|| {
+            self.view()
+                .and_then(|v| v.placements.iter().find(|p| p.entry == drag.entry))
+                .and_then(|p| p.span)
+        });
         let source = drag
             .timeline_clip
             .as_ref()
             .map(|clip| &clip.lane)
             .or(drag.hung_host.as_ref());
-        let detach_from = source.filter(|host| *host != &lane && !stay).cloned();
-        let guard = drag.page().book.v3().unwrap().guard();
-        self.place_at(
-            drag.entry.clone(),
-            Some(lane),
-            detach_from,
+        model::Moved {
+            entry: drag.entry.clone(),
             at,
             span,
-            guard,
-            cx,
-        );
+            detach_from: source.filter(|host| *host != &lane && !stay).cloned(),
+            lane: Some(lane),
+        }
+    }
+    /// Where `drag` would land if it were let go at `pointer`: its card
+    /// shows there, and the others make way for it already.
+    fn landing(
+        &self,
+        drag: &EntryDrag,
+        pointer: Point<Pixels>,
+        stay: bool,
+    ) -> Option<model::Moved> {
+        if !self.scroll.bounds().contains(&pointer) || !self.v_scroll.bounds().contains(&pointer) {
+            return None;
+        }
+        let y = f32::from(pointer.y);
+        let lane = {
+            let view = self.view()?;
+            let rows = self.lane_rows.borrow();
+            let (lane, ..) = rows.iter().find(|(lane, top, height)| {
+                y >= *top && y < top + height && view.lanes.contains(lane)
+            })?;
+            lane.clone()
+        };
+        if lane == drag.entry {
+            return None;
+        }
+        let at = self.order_at(pointer.x - px(drag.grab()))?;
+        Some(self.moved_onto(drag, lane, at, stay))
     }
     #[allow(clippy::too_many_arguments)]
     pub(super) fn start_clip_spring_drag(
@@ -568,7 +636,7 @@ impl Timeline {
     pub(super) fn clip_drag_moved(
         &mut self,
         event: &DragMoveEvent<EntryDrag>,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.auto_scroll_edge(event.event.position.x, cx);
@@ -578,6 +646,13 @@ impl Timeline {
             && event.drag(cx).is_current(cx);
         if taken {
             self.auto_scroll_lanes(event.event.position, cx);
+        }
+        let dropping = taken
+            .then(|| self.landing(event.drag(cx), event.event.position, window.modifiers().alt))
+            .flatten();
+        if self.dropping != dropping {
+            self.dropping = dropping;
+            cx.notify();
         }
         let rows: Vec<crate::spring::Row> = self
             .lane_rows
@@ -668,12 +743,59 @@ impl Timeline {
             cx.notify();
         }
     }
-    pub(super) fn nudge_span(&mut self, entry: String, at: f64, span: f64, cx: &mut Context<Self>) {
-        let Some(book) = self.book.v3() else {
+    /// An edge of `entry`'s card in the hand, which is `grab` from it.
+    fn edge_of(&self, entry: &str, side: PinEnd) -> Option<Resizing> {
+        let (book, view) = (self.book.v3()?, self.view()?);
+        let cards = self.cards(book, view);
+        let card = cards.iter().find(|c| c.id == entry)?;
+        Some(Resizing {
+            book: self.book.clone(),
+            view: view.id.clone(),
+            entry: card.id.clone(),
+            side,
+            grab: 0.0,
+            at: card.at,
+            end: card.end(),
+            floor: model::room_before(&cards, entry),
+        })
+    }
+    /// The hand took an edge of `entry`'s card at `x`.
+    pub(super) fn start_resize(
+        &mut self,
+        entry: &str,
+        side: PinEnd,
+        x: Pixels,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(mut resize) = self.edge_of(entry, side) else {
+            return;
+        };
+        let edge = match side {
+            PinEnd::Start => resize.at,
+            PinEnd::End => resize.end,
+        };
+        resize.grab = self.order_at(x).map_or(0.0, |x| x - edge);
+        self.resize = Some(resize);
+        cx.notify();
+    }
+    /// The edge of `entry`'s card `by` units along.
+    pub(super) fn nudge_edge(
+        &mut self,
+        entry: &str,
+        side: PinEnd,
+        by: f64,
+        cx: &mut Context<Self>,
+    ) {
+        let (Some(book), Some(mut edge)) = (self.book.v3(), self.edge_of(entry, side)) else {
             return;
         };
         let guard = book.guard();
-        self.place_at(entry, None, None, at, Some(span.max(0.25)), guard, cx);
+        let from = match side {
+            PinEnd::Start => edge.at,
+            PinEnd::End => edge.end,
+        };
+        (edge.at, edge.end) = edge.moved_to(from + by);
+        self.place_at(edge.moved(), guard, cx);
     }
     pub(super) fn resize_moved(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
         self.auto_scroll_edge(position.x, cx);
@@ -687,23 +809,15 @@ impl Timeline {
     }
     pub(super) fn resize_ended(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
         let x = self.order_at(position.x);
-        if let Some(resize) = self.resize.take()
+        if let Some(mut resize) = self.resize.take()
             && resize.book.id == self.book.id
             && let Some(guard) = resize.book.v3().map(|b| b.guard())
             && self.view().is_some_and(|v| v.id == resize.view)
             && self.bounds.get().is_some_and(|b| b.contains(&position))
             && let Some(x) = x
         {
-            let (at, end) = resize.moved_to(x);
-            self.place_at(
-                resize.entry,
-                None,
-                None,
-                at,
-                Some((end - at).max(MIN_SPAN)),
-                guard,
-                cx,
-            );
+            (resize.at, resize.end) = resize.moved_to(x);
+            self.place_at(resize.moved(), guard, cx);
         }
         cx.notify();
     }
