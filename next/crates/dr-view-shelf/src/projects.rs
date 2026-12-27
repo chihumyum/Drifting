@@ -39,7 +39,7 @@ use dr_ui::{
     Theme,
     anim::{self, Tween},
     components::{
-        Menu, MenuItem, MenuWidth,
+        Menu, MenuItem, MenuWidth, before_items,
         overlay::{self, Align, Place},
         paper, scroll_x,
     },
@@ -63,6 +63,10 @@ use crate::data::{ShelfBook, ShelfData, Status, is_template_store_event, progres
 use crate::format;
 use crate::templates::NewProjectModal;
 use crate::view::{ImportBook, ImportLegacyLibrary};
+
+/// How fast the row may still slide, in px a second, for a finger to have
+/// meant the card it comes down on: a card is some 300 px wide.
+const CARD_CAUGHT: f32 = 700.0;
 
 /// The whole sheet: the window's title row (the traffic lights and the
 /// buttons beside them stay on top of it), then the row. It comes down
@@ -147,7 +151,7 @@ impl Projects {
     pub fn widen_immediately(&mut self, book: &str, cx: &mut Context<Self>) {
         self.drop = Tween::still(1.0);
         if let Some(index) = self.books(cx).iter().position(|b| b.id == book) {
-            self.scroll.scroll_to_item(index);
+            self.scroll.scroll_to_item(before_items(cx) + index);
         }
         cx.notify();
     }
@@ -455,7 +459,16 @@ impl Render for Projects {
                         .h(px(dr_shell::workspace::TITLEBAR_HEIGHT)),
                 )
                 .child(head)
-                .child(row),
+                .child(
+                    div()
+                        .relative()
+                        .flex_1()
+                        .min_h_0()
+                        .flex()
+                        .flex_col()
+                        .child(row)
+                        .child(dr_ui::touch::tapped_below(CARD_CAUGHT)),
+                ),
         );
         let menu = self.menu_open.then(|| import_menu(self, window, cx));
         let form = self.form.clone();

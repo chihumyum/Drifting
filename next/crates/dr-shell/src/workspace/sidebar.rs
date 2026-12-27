@@ -158,17 +158,6 @@ impl Render for NoPreview {
 /// A Panel Tab's padding on each side (`Segmented`'s).
 const TAB_PAD: f32 = 10.0;
 
-/// The width of a tab row: the labels with their padding, 6px at each end,
-/// and the toggle's slot for the half by the window edge.
-fn row_width(labels: &[Key], with_toggle: bool, side: Side, window: &Window, cx: &App) -> f32 {
-    let toggle = match (with_toggle, side) {
-        (false, _) => 0.0,
-        (true, Side::Left) => chrome::CLUSTER_END + TOGGLE_GAP,
-        (true, Side::Right) => RIGHT_TOGGLE_END + TOGGLE_GAP,
-    };
-    tabs_width(labels, window, cx) + 12.0 + toggle
-}
-
 /// How wide the Tabs at the right column's window edge are drawn: the
 /// moons and the split toggle stand left of them (`chrome.rs`).
 pub(super) fn right_edge_tabs_width(ws: &Workspace, window: &Window, cx: &App) -> f32 {
@@ -214,20 +203,24 @@ fn tabs_width(labels: &[Key], window: &Window, cx: &App) -> f32 {
         .sum()
 }
 
-/// The narrowest a sidebar may be: one tab row (`split` false), or the
-/// width at which it holds two halves.
+/// The narrowest a sidebar may be (`split` false), or the width at which it
+/// holds two halves: what its title band has to hold. The left one's holds
+/// the buttons by the traffic lights, its Tabs being under it; the right
+/// one's its Tabs and its moons.
 pub fn min_width(side: Side, split: bool, window: &Window, cx: &App) -> f32 {
-    let labels: Vec<Key> = match side {
-        Side::Left => LeftTab::ORDER.iter().map(|t| t.label()).collect(),
-        Side::Right => RightTab::ORDER.iter().map(|t| t.label()).collect(),
-    };
-    let outer = row_width(&labels, true, side, window, cx);
-    match (split, side) {
-        (false, _) => outer,
-        // Split, the right column's outer half also holds the split toggle
-        // left of the moons (`chrome.rs`): each half has room for it.
-        (true, Side::Right) => (outer + chrome::SPLIT_SLOT) * 2.0 + 1.0,
-        (true, Side::Left) => outer * 2.0 + 1.0,
+    match side {
+        // Split, the half by the window's edge also holds the split toggle.
+        Side::Left if split => (chrome::CLUSTER_END + chrome::SPLIT_SLOT) * 2.0 + 1.0,
+        Side::Left => chrome::CLUSTER_END + 2.0 * TOGGLE_GAP,
+        Side::Right => {
+            let labels: Vec<Key> = RightTab::ORDER.iter().map(|t| t.label()).collect();
+            let outer = tabs_width(&labels, window, cx) + 12.0 + RIGHT_TOGGLE_END + TOGGLE_GAP;
+            match split {
+                false => outer,
+                // As on the left (`chrome.rs`): each half has room for it.
+                true => (outer + chrome::SPLIT_SLOT) * 2.0 + 1.0,
+            }
+        }
     }
 }
 
@@ -272,23 +265,7 @@ pub fn left(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>
     let window_w = f32::from(window.viewport_size().width);
     let (inner_w, visible) = ws.sidebar_drawn_widths(Side::Left, window_w);
     let can_resize = !ws.is_filled(FillPlace::Left) || ws.can_drag_fill_edge(Side::Left);
-    // A page's own column (the workbench's) keeps its top to itself.
-    let search = (ws.page_panels().is_none() && ws.book.v3().is_some()).then(|| {
-        div()
-            .absolute()
-            .top(px(TITLEBAR_HEIGHT))
-            .left_0()
-            .right_0()
-            .h(px(SEARCH_ROW))
-            .px(px(10.0))
-            .child(
-                search_field("left-search", SEARCH_H, 14.0, window, cx)
-                    .w_full()
-                    .max_w(px(SEARCH_MAX)),
-            )
-    });
-    let head = TITLEBAR_HEIGHT + if search.is_some() { SEARCH_ROW } else { 0.0 };
-    let body = left_body(ws, head, window, cx);
+    let body = left_body(ws, TITLEBAR_HEIGHT, window, cx);
     // The column's Tabs lie under the title bar's band (v5), which the
     // buttons by the traffic lights and the moons share with nothing else:
     // its bare stretch moves the window as the rest of the band does
@@ -308,8 +285,7 @@ pub fn left(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>
                 .h(px(TITLEBAR_HEIGHT)),
             cx,
         ))
-        .child(body)
-        .children(search);
+        .child(body);
 
     column(
         Side::Left,
@@ -462,58 +438,9 @@ fn left_body(
     }
 }
 
-/// The desktop's search row under the title band: the field, the room under
-/// it, and the widest the field goes in a filled column.
-const SEARCH_H: f32 = 28.0;
-const SEARCH_ROW: f32 = SEARCH_H + 6.0;
-const SEARCH_MAX: f32 = 420.0;
-
 /// How tall the first row of a phone's side panel is, and its row of Tabs.
 const PHONE_HEAD: f32 = 48.0;
 const PHONE_TABS: f32 = 44.0;
-
-/// The library's search as a field to press at the top of the left column:
-/// on a phone beside the window's buttons, on the desktop in a row of its own
-/// under them (the author, 2026-12-26). Pressing it opens the search.
-fn search_field(
-    id: &'static str,
-    height: f32,
-    icon: f32,
-    window: &mut Window,
-    cx: &mut Context<Workspace>,
-) -> gpui::Stateful<gpui::Div> {
-    let theme = Theme::of(window, cx);
-    let (p, s) = (theme.palette, theme.scale);
-    glass::glass_box(
-        id,
-        glass::Kind::Rest,
-        glass::Mode::default(),
-        false,
-        glass::Spec::new(glass::Tone::Clear, height / 2.0).ground(glass::Ground::Uneven),
-        window,
-        cx,
-    )
-    .debug_selector(move || id.into())
-    .min_w_0()
-    .h(px(height))
-    .rounded_full()
-    .px(px(height * 0.35))
-    .flex()
-    .items_center()
-    .gap(px(8.0))
-    .role(gpui::Role::Button)
-    .aria_label(t(cx, keys::settings::keys::actions::global_search::LABEL))
-    .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::actions::GlobalSearch), cx))
-    .child(dr_ui::sand::icon(Icon::Search, icon, p.ink(3).solid()))
-    .child(
-        div()
-            .truncate()
-            .font_role(Role::Ui)
-            .type_px(s.secondary, s.line_body)
-            .text_color(p.ink(3).solid())
-            .child(t(cx, keys::phone::SEARCH)),
-    )
-}
 
 /// The left panel on a phone: the window's own buttons and the search along
 /// its top, then the column as it is.
@@ -522,8 +449,39 @@ pub(super) fn phone_left(
     window: &mut Window,
     cx: &mut Context<Workspace>,
 ) -> AnyElement {
+    let theme = Theme::of(window, cx);
+    let (p, s) = (theme.palette, theme.scale);
     let cluster = chrome::cluster(ws, window, cx);
-    let search = search_field("phone-search", 40.0, 18.0, window, cx).flex_1();
+    let search = glass::glass_box(
+        "phone-search",
+        glass::Kind::Rest,
+        glass::Mode::default(),
+        false,
+        glass::Spec::new(glass::Tone::Clear, 20.0).ground(glass::Ground::Uneven),
+        window,
+        cx,
+    )
+    .debug_selector(|| "phone-search".into())
+    .flex_1()
+    .min_w_0()
+    .h(px(40.0))
+    .rounded_full()
+    .px(px(14.0))
+    .flex()
+    .items_center()
+    .gap(px(8.0))
+    .role(gpui::Role::Button)
+    .aria_label(t(cx, keys::settings::keys::actions::global_search::LABEL))
+    .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::actions::GlobalSearch), cx))
+    .child(dr_ui::sand::icon(Icon::Search, 18.0, p.ink(3).solid()))
+    .child(
+        div()
+            .truncate()
+            .font_role(Role::Ui)
+            .type_px(s.secondary, s.line_body)
+            .text_color(p.ink(3).solid())
+            .child(t(cx, keys::phone::SEARCH)),
+    );
     let body = left_body(ws, 0.0, window, cx);
     div()
         .size_full()

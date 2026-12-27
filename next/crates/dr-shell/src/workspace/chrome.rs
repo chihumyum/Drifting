@@ -1,7 +1,7 @@
 //! The window's own chrome: where the traffic lights sit, which strips move
 //! the window, the buttons fixed right of the traffic lights (全部项目, the
-//! Project Home, the notification center, the account menu and the left
-//! sidebar's overlapping moon pair), the right sidebar's overlapping moon pair
+//! Project Home, the notification center, the account menu, the search and the
+//! left sidebar's overlapping moon pair), the right sidebar's overlapping moon pair
 //! (`W25Final`, `kernel-v5.md` §17 「栏开关」: in the other corner while the
 //! right column is shut, just left of its Tabs while it is open), each
 //! column's split toggle beside its moons, and the Windows caption pill.
@@ -49,8 +49,8 @@ pub const LEADING_INSET: f32 = if cfg!(target_os = "windows") {
 };
 
 /// Round buttons before the left moon pair: 全部项目, Project Home,
-/// Notifications, Account.
-pub const CLUSTER_ROUND_BUTTONS: usize = 4;
+/// Notifications, Account, the search.
+pub const CLUSTER_ROUND_BUTTONS: usize = 5;
 
 /// Overlapping moon glyph size (`W25Final`: `size = 18`).
 pub const MOON_SIZE: f32 = 18.0;
@@ -726,6 +726,19 @@ pub(super) fn cluster(
         .when(Notifications::has_pinned(cx), |el| {
             el.child(crate::sync::bell_danger_seal(*p))
         });
+    // A phone has the search's field in this place.
+    let search = (!dr_ui::touch::is_phone(cx)).then(|| {
+        puts_projects_away(div().flex_none().flex(), cx).child(
+            seat(
+                IconButton::new("search", Icon::Search)
+                    .label(t(cx, keys::settings::keys::actions::global_search::LABEL))
+                    .selected(ws.search.is_some()),
+            )
+            .on_click(|_, window, cx| {
+                window.dispatch_action(Box::new(crate::actions::GlobalSearch), cx)
+            }),
+        )
+    });
     div()
         .flex()
         .flex_row()
@@ -738,6 +751,7 @@ pub(super) fn cluster(
             puts_projects_away(div().flex_none().flex(), cx)
                 .child(account_button(ws, account, window, cx)),
         )
+        .children(search)
         .into_any_element()
 }
 

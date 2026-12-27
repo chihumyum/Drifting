@@ -57,6 +57,15 @@ fn open<'a>(
     lib: &Workspace,
     id: &str,
 ) -> (Entity<Shell>, &'a mut VisualTestContext) {
+    open_with(cx, lib, id, SettingsFile::in_memory())
+}
+
+fn open_with<'a>(
+    cx: &'a mut TestAppContext,
+    lib: &Workspace,
+    id: &str,
+    settings: SettingsFile,
+) -> (Entity<Shell>, &'a mut VisualTestContext) {
     cx.executor().allow_parking();
     cx.update(|cx| {
         dr_shell::init(
@@ -72,7 +81,7 @@ fn open<'a>(
                 book: Some(id.to_owned()),
                 ..Default::default()
             },
-            SettingsFile::in_memory(),
+            settings,
             cx,
         );
         dr_shell::strings::Strings::install(dr_i18n::Locale::ZhCn, cx);
@@ -150,6 +159,19 @@ fn seen(cx: &mut VisualTestContext, selector: &'static str) -> Option<Bounds<Pix
 
 fn bounds(cx: &mut VisualTestContext, selector: &'static str) -> Bounds<Pixels> {
     seen(cx, selector).unwrap_or_else(|| panic!("{selector} is drawn"))
+}
+
+/// The first `n` entries of the book.
+fn entries(view: &Entity<Shell>, cx: &mut VisualTestContext, n: usize) -> Vec<Target> {
+    let papers: Vec<Target> = view.read_with(cx, |ws, _| {
+        let book = ws.book.v3().unwrap();
+        let ids = book.entries.iter().map(|e| format!("entry:{}", e.id));
+        ids.filter_map(|key| Target::from_key(&key))
+            .take(n)
+            .collect()
+    });
+    assert_eq!(papers.len(), n);
+    papers
 }
 
 /// The chapters: the entries with prose, in the book's order.
@@ -513,14 +535,7 @@ fn the_foot_row_holds_the_open_papers(cx: &mut TestAppContext) {
 fn more_papers_than_fit_slide_along_the_foot_row(cx: &mut TestAppContext) {
     let (_dir, lib, id) = seed();
     let (view, cx) = open(cx, &lib, &id);
-    let papers: Vec<Target> = view.read_with(cx, |ws, _| {
-        let book = ws.book.v3().unwrap();
-        let ids = book.entries.iter().map(|e| format!("entry:{}", e.id));
-        ids.filter_map(|key| Target::from_key(&key))
-            .take(12)
-            .collect()
-    });
-    assert_eq!(papers.len(), 12);
+    let papers = entries(&view, cx, 12);
     for paper in &papers {
         show(&view, cx, paper);
     }
@@ -539,6 +554,35 @@ fn more_papers_than_fit_slide_along_the_foot_row(cx: &mut TestAppContext) {
     tap(cx, first.center());
     assert_eq!(front(&view, cx), Some(papers[0].key()));
     assert!(inside(bounds(cx, "phone-pill-1")));
+}
+
+/// The app started again has the paper it was left at whole in the row: the
+/// names, and with them the pills' widths, come after the first frames.
+#[gpui::test]
+fn the_row_goes_to_the_paper_it_was_left_at(cx: &mut TestAppContext, again: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("settings.json");
+    {
+        let (view, cx) = open_with(cx, &lib, &id, SettingsFile::open(&file));
+        for paper in &entries(&view, cx, 8) {
+            show(&view, cx, paper);
+        }
+        view.update(cx, |ws, cx| {
+            ws.dock_locked = true;
+            ws.store_layout(cx);
+        });
+        cx.update(|_, cx| Settings::flush(cx));
+    }
+    let (view, cx) = open_with(again, &lib, &id, SettingsFile::open(&file));
+    assert_eq!(tabs(&view, cx).len(), 8);
+    // Project Home's is before them.
+    let pill = bounds(cx, "phone-pill-8");
+    let row = bounds(cx, "phone-papers-scroll");
+    assert!(
+        pill.left() >= row.left() && pill.right() <= row.right(),
+        "{pill:?} in {row:?}"
+    );
 }
 
 /// A page opened by a tap is a preview, as on the desktop: the next one takes
@@ -1065,19 +1109,34 @@ fn a_desktop_window_has_its_columns(cx: &mut TestAppContext) {
     assert!(seen(cx, dr_shell::workspace::DOCK_ROW).is_some());
 }
 
-/// The search stands at the top of the desktop's left column as well.
+/// Off a phone the search is a round button between the avatar and the left
+/// moons; it opens the same floating search as its shortcut.
 #[gpui::test]
-fn the_desktops_left_column_has_the_search_at_its_top(cx: &mut TestAppContext) {
+fn the_desktops_search_is_a_round_button_by_the_avatar(cx: &mut TestAppContext) {
     let (_dir, lib, id) = seed();
     let (view, cx) = open_desktop(cx, &lib, &id);
-    if !view.read_with(cx, |ws, _| ws.left.open) {
-        cx.dispatch_action(dr_shell::actions::ToggleLeftSidebar);
+    let search = bounds(cx, "search");
+    let account = bounds(cx, "account");
+    assert_eq!(search.size, account.size);
+    assert!(search.left() > account.right());
+    assert!(search.right() < bounds(cx, "toggle-left").left());
+    assert_eq!(search.center().y, account.center().y);
+    // The column holds the buttons at its narrowest, and is no wider for
+    // them than it was when there were four (332).
+    view.update(cx, |ws, _| ws.left.width = 100.0);
+    cx.dispatch_action(dr_shell::actions::ToggleLeftSidebar);
+    for _ in 0..200 {
+        if seen(cx, "left-drag-strip").is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
         pump(cx);
     }
-    let field = bounds(cx, "left-search");
-    assert!(field.top() >= px(42.0), "under the title band: {field:?}");
-    assert!(field.size.width > px(200.0), "{field:?}");
-    cx.simulate_click(field.center(), gpui::Modifiers::default());
+    let column = bounds(cx, "left-drag-strip");
+    assert!(bounds(cx, "toggle-left").right() <= column.right());
+    #[cfg(not(target_os = "windows"))]
+    assert!(column.size.width <= px(332.0), "{column:?}");
+    cx.simulate_click(search.center(), gpui::Modifiers::default());
     pump(cx);
     assert!(view.read_with(cx, |ws, cx| ws.search_state(cx).is_some()));
 }

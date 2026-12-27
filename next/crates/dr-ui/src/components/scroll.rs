@@ -2,8 +2,9 @@
 //! scrollers never bleed into outer pages, sidebars, or sheets.
 
 use gpui::{
-    App, Div, ElementId, InteractiveElement as _, Stateful, StatefulInteractiveElement as _,
-    Styled as _, div, prelude::FluentBuilder as _, px,
+    App, Bounds, Div, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
+    ScrollHandle, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, canvas,
+    div, point, prelude::FluentBuilder as _, px,
 };
 
 /// Vertical scroll container that stops wheel propagation.
@@ -12,6 +13,37 @@ pub fn scroll_y(id: impl Into<ElementId>) -> Stateful<Div> {
         .id(id.into())
         .overflow_y_scroll()
         .on_scroll(|_, _, cx| cx.stop_propagation())
+}
+
+/// Keeps the caret of an editor inside the scroller `scroll` tracks in sight:
+/// it goes right after that scroller, as its sibling. A row typed past the
+/// scroller's foot, or a caret put half out of it, scrolls it there.
+pub fn keeps_caret(scroll: &ScrollHandle) -> impl IntoElement + use<> {
+    let scroll = scroll.clone();
+    canvas(
+        move |_, window, _| {
+            let Some(caret) = window.take_autoscroll() else {
+                return;
+            };
+            let by = caret_push(scroll.bounds(), caret);
+            let at = scroll.offset();
+            let y = (at.y + by).clamp(-scroll.max_offset().y, px(0.0));
+            if (y - at.y).abs() > px(0.5) {
+                scroll.set_offset(point(at.x, y));
+                window.request_animation_frame();
+            }
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .size_0()
+}
+
+/// How far what is in `view` moves for `caret` to be whole in it: its foot
+/// first, then its head, which counts when both do not fit.
+fn caret_push(view: Bounds<Pixels>, caret: Bounds<Pixels>) -> Pixels {
+    let up = (view.bottom() - caret.bottom()).min(px(0.0));
+    up + (view.top() - (caret.top() + up)).max(px(0.0))
 }
 
 /// A [`scroll_y`] no higher than `most` inside something that scrolls. On a
@@ -27,10 +59,15 @@ pub fn scroll_within(id: impl Into<ElementId>, most: f32, cx: &App) -> Stateful<
 
 /// Horizontal scroll container that stops wheel propagation. Under a
 /// finger it keeps only what goes sideways: a pan up or down that began on
-/// it is the page's.
+/// it is the page's. On a phone its first child is its own
+/// ([`before_items`]): it sees that a flick to the row's end is over there.
 pub fn scroll_x(id: impl Into<ElementId>, cx: &App) -> Stateful<Div> {
+    let id = id.into();
+    let settles = crate::touch::is_phone(cx)
+        .then(|| crate::touch::settles_sideways(SharedString::from(id.to_string())));
     div()
-        .id(id.into())
+        .id(id)
+        .children(settles)
         .overflow_x_scroll()
         // A wheel that only turns up and down still moves it sideways; a
         // finger that goes up and down does not mean to.
@@ -45,10 +82,32 @@ pub fn scroll_x(id: impl Into<ElementId>, cx: &App) -> Stateful<Div> {
         })
 }
 
+/// How many children of a [`scroll_x`] come before its items, for
+/// `ScrollHandle::scroll_to_item`.
+pub fn before_items(cx: &App) -> usize {
+    usize::from(crate::touch::is_phone(cx))
+}
+
 /// Two-axis scroll container that stops wheel propagation.
 pub fn scroll_both(id: impl Into<ElementId>) -> Stateful<Div> {
     div()
         .id(id.into())
         .overflow_scroll()
         .on_scroll(|_, _, cx| cx.stop_propagation())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::size;
+
+    #[test]
+    fn a_caret_out_of_the_view_moves_it_just_enough() {
+        let at = |top: f32, h: f32| Bounds::new(point(px(0.0), px(top)), size(px(2.0), px(h)));
+        let view = at(100.0, 80.0);
+        assert_eq!(caret_push(view, at(120.0, 24.0)), px(0.0));
+        assert_eq!(caret_push(view, at(170.0, 24.0)), px(-14.0));
+        assert_eq!(caret_push(view, at(90.0, 24.0)), px(10.0));
+        assert_eq!(caret_push(view, at(120.0, 90.0)), px(-20.0), "its head");
+    }
 }
