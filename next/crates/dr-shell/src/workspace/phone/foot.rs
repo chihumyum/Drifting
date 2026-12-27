@@ -16,9 +16,10 @@ use dr_ui::{
     touch::{self, pill},
 };
 use gpui::{
-    AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
-    Pixels, Point, ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _,
-    TextRun, Window, div, linear_color_stop, linear_gradient, prelude::FluentBuilder as _, px,
+    AnyElement, App, Context, Div, ElementId, InteractiveElement as _, IntoElement,
+    ParentElement as _, Pixels, Point, ScrollHandle, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, TextRun, Window, div, linear_color_stop,
+    linear_gradient, prelude::FluentBuilder as _, px,
 };
 
 use super::super::sidebar::Side;
@@ -180,10 +181,10 @@ pub(super) fn row(
     cx: &mut Context<Workspace>,
 ) -> AnyElement {
     let height = room.foot_height();
-    let ground = super::paper_ground(ws, Theme::of(window, cx).palette);
+    let p = Theme::of(window, cx).palette;
+    let (ground, cover) = (super::paper_ground(ws, p), super::cover(ws, p));
     let entity = cx.entity();
     let new = button(
-        ws,
         "phone-new",
         Icon::Plus,
         ws.nav.creating() && stand == Stand::Paper,
@@ -208,7 +209,7 @@ pub(super) fn row(
         .before(left_w - ROUND)
         .ground(ground)
         .leading(Some(left))
-        .trailing(Some(new));
+        .trailing(Some(new.bg(cover).into_any_element()));
     div()
         .id("phone-foot")
         .debug_selector(|| "phone-foot".into())
@@ -234,9 +235,9 @@ pub(super) fn row(
         .into_any_element()
 }
 
-/// A round of the row.
+/// A round of the row, and of the one the spread papers have in its place.
+/// What it lies on is the caller's to say.
 pub(super) fn button(
-    ws: &Workspace,
     id: &'static str,
     icon: Icon,
     selected: bool,
@@ -244,10 +245,9 @@ pub(super) fn button(
     on_click: impl Fn(&mut Window, &mut App) + 'static,
     window: &mut Window,
     cx: &mut Context<Workspace>,
-) -> AnyElement {
+) -> Stateful<Div> {
     let p = Theme::of(window, cx).palette;
     let ink = p.ink(if selected { 1 } else { 2 }).solid();
-    let cover = super::cover(ws, p);
     glass::glass_box(
         id,
         Kind::Rest,
@@ -261,7 +261,6 @@ pub(super) fn button(
     .flex_none()
     .size(px(ROUND))
     .rounded_full()
-    .bg(cover)
     .flex()
     .items_center()
     .justify_center()
@@ -269,7 +268,6 @@ pub(super) fn button(
     .aria_label(label)
     .on_click(move |_, window, cx| on_click(window, cx))
     .child(sand::icon(icon, 22.0, ink))
-    .into_any_element()
 }
 
 /// Whether the moon of `side` is a pair.
