@@ -30,14 +30,14 @@ mod writing;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::{
-    AnyElement, App, BackGestureEvent, BackGesturePhase, Bounds, BoxShadow, DispatchPhase, Element,
-    ElementId, Empty, Global, GlobalElementId, HitboxBehavior, InspectorElementId,
-    InteractiveElement, IntoElement, LayoutId, LongPressEvent, Modifiers, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, PlatformInput, Point,
-    RenderOnce, ScrollDelta, ScrollEvent, ScrollSource, SharedString,
+    Along as _, AnyElement, App, Axis, BackGestureEvent, BackGesturePhase, Bounds, BoxShadow,
+    DispatchPhase, Element, ElementId, Empty, Global, GlobalElementId, HitboxBehavior,
+    InspectorElementId, InteractiveElement, IntoElement, LayoutId, LongPressEvent, Modifiers,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels,
+    PlatformInput, Point, RenderOnce, ScrollDelta, ScrollEvent, ScrollSource, SharedString,
     StatefulInteractiveElement as _, Styled, TouchDragEvent, TouchEvent, TouchId, TouchPhase,
     Window, canvas, div, point, prelude::FluentBuilder as _, px,
 };
@@ -330,6 +330,11 @@ pub fn stop_coasting(window: &mut Window, cx: &mut App) {
 /// than a pixel at a time.
 const RESTS_AFTER: (u8, Pixels) = (3, px(2.0));
 
+/// What coasts slower than this (px a second) is as good as at rest: the
+/// finger that comes down on it taps the row it meant. GPUI goes on for more
+/// than a second after. ([`tapped_below`] says otherwise for one scroller.)
+const AS_AT_REST: f32 = 120.0;
+
 /// A pan let go at speed, as [`settles`] watches it.
 #[derive(Clone, Default)]
 struct Coasting(Rc<RefCell<Coast>>);
@@ -348,6 +353,44 @@ struct Coast {
     step: Pixels,
     /// The steps that moved nothing, and how far they were to go.
     still: (u8, Pixels),
+    /// When the last step came, and how fast they go, in px a second.
+    at: Option<Instant>,
+    speed: Option<f32>,
+    /// How fast it went as it ended. The finger that catches it ends it and
+    /// starts its own pan at once.
+    ended: Option<f32>,
+}
+
+impl Coast {
+    /// A step of `far` px came at `now`.
+    fn hear(&mut self, far: f32, now: Instant) {
+        if let Some(at) = self.at.replace(now) {
+            // Steps come unevenly, two to a frame at times: over some 50 ms.
+            let dt = now.saturating_duration_since(at).as_secs_f32().max(1e-4);
+            let speed = far / dt;
+            let weight = 1.0 - (-dt / 0.05).exp();
+            self.speed = Some(self.speed.map_or(speed, |was| was + (speed - was) * weight));
+        }
+    }
+
+    /// A pan starts or ends: what is kept of the coasting before it.
+    fn turn(&mut self, phase: TouchPhase) {
+        *self = Self {
+            // Let go. (While it coasts, the end is the coasting's own.)
+            on: phase == TouchPhase::Ended && !self.on,
+            ended: match phase {
+                TouchPhase::Ended if self.on => self.speed,
+                TouchPhase::Started => self.ended,
+                _ => None,
+            },
+            ..Self::default()
+        };
+    }
+
+    /// Whether the finger that comes down now caught it slower than `speed`.
+    fn was_below(&self, speed: f32) -> bool {
+        self.ended.is_some_and(|ended| ended < speed)
+    }
 }
 
 /// Laid first in what a page scrolls. GPUI's coasting goes by time alone: a
@@ -355,17 +398,25 @@ struct Coast {
 /// and the next touch only stops it, so that a tap there does nothing. Once
 /// the page has stood through a few steps the coasting ends ([`lifts`]).
 pub fn settles(name: impl Into<SharedString>) -> impl IntoElement {
-    let name = name.into();
+    settles_along(name.into(), Axis::Vertical)
+}
+
+/// [`settles`] in a row that scrolls sideways (`scroll_x` has it).
+pub(crate) fn settles_sideways(name: impl Into<SharedString>) -> impl IntoElement {
+    settles_along(name.into(), Axis::Horizontal)
+}
+
+fn settles_along(name: SharedString, axis: Axis) -> impl IntoElement {
     canvas(
-        |bounds, window, cx| {
+        move |bounds, window, cx| {
             let seen = window.content_mask().bounds;
             is_phone(cx).then(|| {
                 let under = window.insert_hitbox(seen, HitboxBehavior::Normal);
-                (bounds.top(), under)
+                (bounds.origin.along(axis), under)
             })
         },
         move |_, laid, window, cx| {
-            let Some((top, hitbox)) = laid else {
+            let Some((stands, hitbox)) = laid else {
                 return;
             };
             let coast = cx.default_global::<Coasting>().0.clone();
@@ -374,14 +425,14 @@ pub fn settles(name: impl Into<SharedString>) -> impl IntoElement {
                 let d = pan_delta(e);
                 if phase != DispatchPhase::Bubble
                     || e.touch_phase != TouchPhase::Moved
-                    || d.y.abs() < d.x.abs()
+                    || d.along(axis).abs() < d.along(axis.invert()).abs()
                     || !hitbox.should_handle_scroll(window)
                 {
                     return;
                 }
                 let mut coast = coast.borrow_mut();
                 if coast.on {
-                    let moved = coast.stood.insert(name.clone(), top) != Some(top);
+                    let moved = coast.stood.insert(name.clone(), stands) != Some(stands);
                     coast.moved = Some(moved || coast.moved == Some(true));
                 }
             });
@@ -407,19 +458,33 @@ impl Global for Caught {}
 /// wherever it lands, for the finger that stops it, and not for a tap; one
 /// that lands here is a tap all the same ([`lifts`] sends it on).
 pub fn fixed() -> impl IntoElement {
+    catches(None)
+}
+
+/// Laid over a scroller (`relative`, not in what it scrolls) whose items are
+/// large enough to be hit while they still slide: a finger that comes down
+/// on one going slower than `speed`, in px a second, taps it. Faster, the
+/// first touch only stops it.
+pub fn tapped_below(speed: f32) -> impl IntoElement {
+    catches(Some(speed))
+}
+
+fn catches(below: Option<f32>) -> impl IntoElement {
     canvas(
         |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
-        |_, hitbox, window, cx| {
+        move |_, hitbox, window, cx| {
             if !is_phone(cx) {
                 return;
             }
             let caught = cx.default_global::<Caught>().0.clone();
+            let coast = cx.default_global::<Coasting>().0.clone();
             window.on_mouse_event(move |e: &ScrollEvent, phase, window, _| {
                 // The catching touch starts its pan at once, unmoved.
                 if phase == DispatchPhase::Capture
                     && e.touch_phase == TouchPhase::Started
                     && e.source == ScrollSource::Touch
                     && pan_delta(e) == gpui::Point::default()
+                    && below.is_none_or(|speed| coast.borrow().was_below(speed))
                     && hitbox.should_handle_scroll(window)
                 {
                     caught.set(Some((e.position, px(0.0))));
@@ -478,6 +543,13 @@ pub fn lifts() -> impl IntoElement {
                     return;
                 }
                 let mut coasts = coast.borrow_mut();
+                let d = pan_delta(e);
+                // The touch that catches what coasts starts its pan at once,
+                // unmoved ([`fixed`]).
+                let taps = e.touch_phase == TouchPhase::Started
+                    && e.source == ScrollSource::Touch
+                    && d == gpui::Point::default()
+                    && coasts.was_below(AS_AT_REST);
                 match e.touch_phase {
                     TouchPhase::Moved if coasts.on => {
                         let (steps, far) = coasts.still;
@@ -485,29 +557,29 @@ pub fn lifts() -> impl IntoElement {
                             Some(false) => (steps.saturating_add(1), far + coasts.step),
                             _ => (0, px(0.0)),
                         };
-                        coasts.step = pan_delta(e).y.abs();
+                        let step = d.x.abs().max(d.y.abs());
+                        coasts.step = step;
+                        coasts.hear(f32::from(step), Instant::now());
                         if coasts.still.0 >= RESTS_AFTER.0 && coasts.still.1 >= RESTS_AFTER.1 {
                             *coasts = Coast::default();
                             stop_coasting(window, cx);
                         }
                     }
                     TouchPhase::Moved => {}
-                    phase => {
-                        *coasts = Coast {
-                            on: phase == TouchPhase::Ended,
-                            ..Coast::default()
-                        }
-                    }
+                    phase => coasts.turn(phase),
                 }
                 drop(coasts);
                 // Nothing said of the last pan is taken for this one's.
                 if e.touch_phase == TouchPhase::Started {
                     sideways.set(false);
                 }
+                if taps {
+                    caught.set(Some((e.position, px(0.0))));
+                    return;
+                }
                 let Some((at, moved)) = caught.get() else {
                     return;
                 };
-                let d = pan_delta(e);
                 let moved = moved + d.x.abs() + d.y.abs();
                 match e.touch_phase {
                     _ if moved > px(TAP_SLOP) => caught.set(None),
@@ -1339,6 +1411,31 @@ pub fn holds(bounds: Option<Bounds<Pixels>>, at: gpui::Point<Pixels>) -> bool {
 mod tests {
     use super::*;
     use gpui::size;
+
+    #[test]
+    fn a_finger_on_what_still_slides_knows_how_fast_it_went() {
+        let mut coast = Coast::default();
+        let mut now = Instant::now();
+        let mut slides = |coast: &mut Coast, step: f32| {
+            coast.turn(TouchPhase::Started);
+            coast.turn(TouchPhase::Ended);
+            assert!(coast.on && !coast.was_below(f32::MAX), "just let go");
+            for _ in 0..12 {
+                now += Duration::from_millis(16);
+                coast.hear(step, now);
+            }
+            // The finger comes down.
+            coast.turn(TouchPhase::Ended);
+            coast.turn(TouchPhase::Started);
+            assert!(!coast.on);
+        };
+        slides(&mut coast, 8.0);
+        assert!(!coast.was_below(AS_AT_REST) && !coast.was_below(450.0) && coast.was_below(550.0));
+        slides(&mut coast, 1.0);
+        assert!(coast.was_below(AS_AT_REST), "62 px a second");
+        coast.turn(TouchPhase::Ended);
+        assert!(!coast.was_below(f32::MAX), "its own pan is over");
+    }
 
     #[test]
     fn what_is_carried_near_an_edge_scrolls_that_way_the_nearer_the_faster() {

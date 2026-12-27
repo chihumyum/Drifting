@@ -11,7 +11,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use dr_model::v3::RichText;
-use dr_ui::components::scroll_y;
+use dr_ui::components::{keeps_caret, scroll_y};
 use dr_ui::fonts::Role;
 use dr_ui::style::{DrStyled as _, child_id};
 use dr_ui::theme::Theme;
@@ -23,8 +23,8 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, AppContext as _, Bounds, Context, CursorStyle, ElementId, Entity, EventEmitter,
     FocusHandle, Focusable, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton,
-    MouseDownEvent, ParentElement as _, Pixels, Point, Render, SharedString, Styled as _,
-    Subscription, Window, canvas, div, px,
+    MouseDownEvent, ParentElement as _, Pixels, Point, Render, ScrollHandle, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, canvas, div, px,
 };
 use gpui_prose::ProseStyle;
 use gpui_prose::input::actions::{Cut, Paste, SetH1, SetH2, SetH3};
@@ -107,6 +107,8 @@ pub struct CommentEditor {
     placeholder: SharedString,
     min_height: Pixels,
     max_height: Option<Pixels>,
+    /// Where the words are scrolled to, under `max_height`.
+    scroll: ScrollHandle,
     borderless: bool,
     debug_selector: Option<SharedString>,
     disabled: bool,
@@ -256,6 +258,7 @@ impl CommentEditor {
             placeholder: opts.placeholder,
             min_height: opts.min_height,
             max_height: opts.max_height,
+            scroll: ScrollHandle::new(),
             borderless: opts.borderless,
             debug_selector: None,
             disabled: false,
@@ -652,11 +655,18 @@ impl Render for CommentEditor {
             } else {
                 (max_h - px(16.0)).max(inner_min_h)
             };
-            scroll_y(child_id(&self.id, "scroll"))
+            div()
                 .w_full()
-                .min_h(inner_min_h)
-                .max_h(inner_max_h)
-                .child(editor_box)
+                .relative()
+                .child(
+                    scroll_y(child_id(&self.id, "scroll"))
+                        .w_full()
+                        .min_h(inner_min_h)
+                        .max_h(inner_max_h)
+                        .track_scroll(&self.scroll)
+                        .child(editor_box),
+                )
+                .child(keeps_caret(&self.scroll))
                 .into_any_element()
         } else {
             div()

@@ -1276,3 +1276,39 @@ fn borderless_comment_editor_fits_single_line_prose_without_box_padding(cx: &mut
         boxed_bounds.size.height
     );
 }
+
+/// A box that grows no higher scrolls with what is typed: past its height
+/// the caret went on under its foot, out of sight.
+#[gpui::test]
+fn a_comment_longer_than_its_box_keeps_the_caret_in_sight(cx: &mut TestAppContext) {
+    let (view, _events, cx) = mount_editor(
+        cx,
+        CommentEditorOptions {
+            min_height: px(76.0),
+            max_height: Some(px(160.0)),
+            ..Default::default()
+        },
+    );
+    let prose = view.read_with(cx, |v, _| v.prose_editor().clone());
+    let in_sight = |cx: &mut VisualTestContext, when: &str| {
+        for _ in 0..3 {
+            draw(cx);
+        }
+        let field = cx.debug_bounds("comment-composer-field").unwrap();
+        let caret = prose.read_with(cx, |e, _| e.caret_bounds()).unwrap();
+        assert!(field.size.height <= px(162.0), "{when}: {field:?}");
+        assert!(
+            caret.top() >= field.top() && caret.bottom() <= field.bottom(),
+            "{when}: {caret:?} in {field:?}"
+        );
+    };
+    for line in 0..14 {
+        type_chars(&view, cx, "潮位要核对。");
+        cx.simulate_keystrokes("enter");
+        in_sight(cx, &format!("line {line}"));
+    }
+    for _ in 0..14 {
+        cx.simulate_keystrokes("up");
+    }
+    in_sight(cx, "back at its head");
+}

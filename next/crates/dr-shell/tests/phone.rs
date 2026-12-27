@@ -1065,19 +1065,34 @@ fn a_desktop_window_has_its_columns(cx: &mut TestAppContext) {
     assert!(seen(cx, dr_shell::workspace::DOCK_ROW).is_some());
 }
 
-/// The search stands at the top of the desktop's left column as well.
+/// Off a phone the search is a round button between the avatar and the left
+/// moons; it opens the same floating search as its shortcut.
 #[gpui::test]
-fn the_desktops_left_column_has_the_search_at_its_top(cx: &mut TestAppContext) {
+fn the_desktops_search_is_a_round_button_by_the_avatar(cx: &mut TestAppContext) {
     let (_dir, lib, id) = seed();
     let (view, cx) = open_desktop(cx, &lib, &id);
-    if !view.read_with(cx, |ws, _| ws.left.open) {
-        cx.dispatch_action(dr_shell::actions::ToggleLeftSidebar);
+    let search = bounds(cx, "search");
+    let account = bounds(cx, "account");
+    assert_eq!(search.size, account.size);
+    assert!(search.left() > account.right());
+    assert!(search.right() < bounds(cx, "toggle-left").left());
+    assert_eq!(search.center().y, account.center().y);
+    // The column holds the buttons at its narrowest, and is no wider for
+    // them than it was when there were four (332).
+    view.update(cx, |ws, _| ws.left.width = 100.0);
+    cx.dispatch_action(dr_shell::actions::ToggleLeftSidebar);
+    for _ in 0..200 {
+        if seen(cx, "left-drag-strip").is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
         pump(cx);
     }
-    let field = bounds(cx, "left-search");
-    assert!(field.top() >= px(42.0), "under the title band: {field:?}");
-    assert!(field.size.width > px(200.0), "{field:?}");
-    cx.simulate_click(field.center(), gpui::Modifiers::default());
+    let column = bounds(cx, "left-drag-strip");
+    assert!(bounds(cx, "toggle-left").right() <= column.right());
+    #[cfg(not(target_os = "windows"))]
+    assert!(column.size.width <= px(332.0), "{column:?}");
+    cx.simulate_click(search.center(), gpui::Modifiers::default());
     pump(cx);
     assert!(view.read_with(cx, |ws, cx| ws.search_state(cx).is_some()));
 }

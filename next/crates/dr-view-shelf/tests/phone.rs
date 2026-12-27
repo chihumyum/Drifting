@@ -579,13 +579,15 @@ fn push(cx: &mut VisualTestContext, from: Point<Pixels>, by: (f32, f32)) -> Poin
     at(1.0)
 }
 
-/// The row of projects over an open project, more of them than fit.
+/// The row of projects over an open project, more of them than fit, with
+/// the open one's card and every project's id.
 fn dropped_row(
     cx: &mut TestAppContext,
 ) -> (
     tempfile::TempDir,
     Entity<Workspace>,
     String,
+    Vec<String>,
     &mut VisualTestContext,
 ) {
     let (dir, lib, first) = library();
@@ -598,6 +600,10 @@ fn dropped_row(
     }
     let (view, shelf, cx) = open(cx, lib);
     until(&shelf, cx, "six projects", |d| d.books.len() == 6);
+    let all = shelf.read_with(cx, |s, _| {
+        let data = s.data.as_deref().unwrap();
+        data.books.iter().map(|b| b.id.clone()).collect()
+    });
     cx.update(|window, cx| shelf.update(cx, |s, cx| s.open(&first, window, cx)));
     wait(cx, "the project", |cx| {
         view.read_with(cx, |ws, _| ws.book.id == first && !ws.shelf_open)
@@ -605,7 +611,7 @@ fn dropped_row(
     cx.dispatch_action(dr_shell::actions::ToggleProjects);
     let card = format!("projects-card-{first}");
     wait(cx, "the row", |cx| seen(cx, &card).is_some());
-    (dir, view, card, cx)
+    (dir, view, card, all, cx)
 }
 
 fn row_open(view: &Entity<Workspace>, cx: &mut VisualTestContext) -> bool {
@@ -615,7 +621,7 @@ fn row_open(view: &Entity<Workspace>, cx: &mut VisualTestContext) -> bool {
 /// The author, 2026-12-26: a push up on the cards moved them sideways.
 #[gpui::test]
 fn the_row_of_projects_goes_up_with_a_finger_and_its_cards_go_sideways(cx: &mut TestAppContext) {
-    let (_dir, view, card, cx) = dropped_row(cx);
+    let (_dir, view, card, _, cx) = dropped_row(cx);
     let from = bounds(cx, &card);
 
     // Up: the whole sheet, by as much as the finger, and no card sideways.
@@ -650,7 +656,7 @@ fn the_row_of_projects_goes_up_with_a_finger_and_its_cards_go_sideways(cx: &mut 
 
 #[gpui::test]
 fn a_push_up_or_a_tap_below_the_row_of_projects_puts_it_away(cx: &mut TestAppContext) {
-    let (_dir, view, card, cx) = dropped_row(cx);
+    let (_dir, view, card, _, cx) = dropped_row(cx);
     let below = point(px(W / 2.0), px(700.0));
     let at = push(cx, below, (0.0, -60.0));
     touch(cx, TouchPhase::Ended, at);
@@ -661,4 +667,99 @@ fn a_push_up_or_a_tap_below_the_row_of_projects_puts_it_away(cx: &mut TestAppCon
     touch(cx, TouchPhase::Started, below);
     touch(cx, TouchPhase::Ended, below);
     assert!(!row_open(&view, cx));
+}
+
+/// A finger drags the row by `by` in eight moves of `ms` each and lets go
+/// at speed; `after` frames go by.
+fn flick(cx: &mut VisualTestContext, from: Point<Pixels>, by: f32, ms: u64, after: usize) {
+    touch(cx, TouchPhase::Started, from);
+    let at = |step: usize| from + point(px(by * step as f32 / 8.0), px(0.0));
+    for step in 1..=8 {
+        std::thread::sleep(Duration::from_millis(ms));
+        touch(cx, TouchPhase::Moved, at(step));
+    }
+    touch(cx, TouchPhase::Ended, at(8));
+    frames(cx, after);
+}
+
+fn frames(cx: &mut VisualTestContext, n: usize) {
+    for _ in 0..n {
+        std::thread::sleep(Duration::from_millis(8));
+        cx.update(|window, cx| {
+            window.simulate_next_frame(cx);
+        });
+        pump(cx);
+    }
+}
+
+/// A project other than the open one, and a point in sight on its card.
+fn other_card(
+    view: &Entity<Workspace>,
+    all: &[String],
+    cx: &mut VisualTestContext,
+) -> (String, Point<Pixels>) {
+    let open = view.read_with(cx, |ws, _| ws.book_id.clone());
+    all.iter()
+        .filter(|id| **id != open)
+        .find_map(|id| {
+            let card = seen(cx, &format!("projects-card-{id}"))?;
+            let (left, right) = (card.left().max(px(0.0)), card.right().min(px(W)));
+            let at = point((left + right) / 2.0, card.center().y);
+            (right - left > px(60.0)).then(|| (id.clone(), at))
+        })
+        .expect("another card is in sight")
+}
+
+fn tap_at(cx: &mut VisualTestContext, at: Point<Pixels>) {
+    touch(cx, TouchPhase::Started, at);
+    touch(cx, TouchPhase::Ended, at);
+}
+
+/// The author, 2026-12-26: after a slide along the row it sometimes took two
+/// taps to go to a project. GPUI still coasted, over a row that stood at its
+/// end or as good as still, and took the first for the finger that stops it.
+#[gpui::test]
+fn one_tap_opens_a_project_after_the_row_was_slid(cx: &mut TestAppContext) {
+    let (_dir, view, card, all, cx) = dropped_row(cx);
+    let from = bounds(cx, &card).center();
+    let right = point(px(W - 20.0), from.y);
+    // To the row's end, with most of the speed left.
+    for _ in 0..8 {
+        flick(cx, right, -340.0, 4, 6);
+    }
+    flick(cx, right, -340.0, 4, 30);
+    let (book, at) = other_card(&view, &all, cx);
+    tap_at(cx, at);
+    wait(cx, "the project at the end", |cx| {
+        view.read_with(cx, |ws, _| ws.book_id == book)
+    });
+
+    // Part of the way: the tap comes while the row still slides, slower than
+    // a hand would let it go by.
+    let mut slid = false;
+    for by in [-120.0, -160.0, 160.0, -200.0, 200.0, -160.0] {
+        if !row_open(&view, cx) {
+            cx.dispatch_action(dr_shell::actions::ToggleProjects);
+        }
+        let open = view.read_with(cx, |ws, _| ws.book_id.clone());
+        let card = format!("projects-card-{open}");
+        wait(cx, "the row again", |cx| seen(cx, &card).is_some());
+        flick(cx, point(px(W / 2.0), from.y), by, 4, 0);
+        let speed = loop {
+            let (since, x) = (Instant::now(), bounds(cx, &card).left());
+            frames(cx, 6);
+            let gone = f32::from((bounds(cx, &card).left() - x).abs());
+            let speed = gone / since.elapsed().as_secs_f32();
+            if speed < 350.0 {
+                break speed;
+            }
+        };
+        slid |= speed > 150.0;
+        let (book, at) = other_card(&view, &all, cx);
+        tap_at(cx, at);
+        wait(cx, "the project tapped", |cx| {
+            view.read_with(cx, |ws, _| ws.book_id == book)
+        });
+    }
+    assert!(slid, "one of the taps came on a row that slid");
 }
