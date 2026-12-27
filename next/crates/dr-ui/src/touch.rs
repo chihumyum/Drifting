@@ -34,7 +34,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     Along as _, AnyElement, App, Axis, BackGestureEvent, BackGesturePhase, Bounds, BoxShadow,
-    DispatchPhase, Element, ElementId, Empty, Global, GlobalElementId, HitboxBehavior,
+    DispatchPhase, Element, ElementId, Empty, FocusHandle, Global, GlobalElementId, HitboxBehavior,
     InspectorElementId, InteractiveElement, IntoElement, LayoutId, LongPressEvent, Modifiers,
     MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels,
     PlatformInput, Point, RenderOnce, ScrollDelta, ScrollEvent, ScrollSource, SharedString,
@@ -92,6 +92,20 @@ pub fn set_phone(on: bool, cx: &mut App) {
     settings.phone = on;
     cx.set_global(settings);
     cx.refresh_windows();
+}
+
+/// A pill on a phone, the open papers' at the foot and the conversations' at
+/// the head of the Agent alike: its height, its room before the mark, the
+/// mark, the room between it and the name, and the room after the name; at
+/// most how wide it is; and how far two are apart.
+pub mod pill {
+    pub const HEIGHT: f32 = 40.0;
+    pub const BEFORE: f32 = 11.0;
+    pub const MARK: f32 = 18.0;
+    pub const GAP: f32 = 7.0;
+    pub const AFTER: f32 = 14.0;
+    pub const MAX: f32 = 148.0;
+    pub const APART: f32 = 6.0;
 }
 
 /// Whether the app is drawn for a phone.
@@ -159,6 +173,27 @@ pub fn set_room(head: f32, foot: f32, edge: f32, cx: &mut App) {
     room.lies.workspace.set(true);
 }
 
+#[derive(Default)]
+struct WritingAtHead(bool);
+
+impl Global for WritingAtHead {}
+
+/// What is written in now stands at a panel's head, clear of the keyboard:
+/// what stands at the panel's foot stays there, under the keyboard, and does
+/// not come up to it. Whoever puts the caret in such a field says so; that it
+/// is over is said by what the caret goes to at the foot, or by the shell
+/// once the keyboard is gone.
+pub fn write_at_head(at_head: bool, cx: &mut App) {
+    if writes_at_head(cx) != at_head {
+        cx.set_global(WritingAtHead(at_head));
+        cx.refresh_windows();
+    }
+}
+
+pub fn writes_at_head(cx: &App) -> bool {
+    cx.try_global::<WritingAtHead>().is_some_and(|w| w.0)
+}
+
 /// The room at the window's head (0 off a phone).
 pub fn head(cx: &App) -> f32 {
     cx.try_global::<Room>().map_or(0.0, |r| r.head)
@@ -167,21 +202,52 @@ pub fn head(cx: &App) -> f32 {
 /// The room at the window's foot (0 off a phone): the shell's foot row, or,
 /// for what is on a [`Page`], [`edge`], since the page covers the row.
 pub fn foot(cx: &App) -> f32 {
-    cx.try_global::<Room>()
-        .map_or(0.0, |r| if r.over_the_row() { r.edge } else { r.foot })
+    match cx.try_global::<Room>() {
+        Some(r) if !r.over_the_row() => r.foot - behind(cx).foot,
+        _ => edge(cx),
+    }
 }
 
 /// The system's own room at the window's foot, for what covers the shell's
-/// foot row as well (a dialog).
+/// foot row as well (a dialog): what stands on it comes up with the keyboard
+/// and goes down with it ([`set_behind`]).
 pub fn edge(cx: &App) -> f32 {
+    edge_to_be(cx) - behind(cx).edge
+}
+
+/// What [`edge`] is once the keyboard is where it goes.
+fn edge_to_be(cx: &App) -> f32 {
     cx.try_global::<Room>().map_or(0.0, |r| r.edge)
+}
+
+#[derive(Clone, Copy, Default, PartialEq)]
+struct Behind {
+    foot: f32,
+    edge: f32,
+}
+
+impl Global for Behind {}
+
+fn behind(cx: &App) -> Behind {
+    cx.try_global::<Behind>().copied().unwrap_or_default()
+}
+
+/// How far [`set_room`]'s `foot` and `edge` are still over the keyboard on
+/// its way up (under it, on its way down). The system says at once where the
+/// keyboard will be, and takes a moment to bring it there: a card already
+/// there hung over nothing. Said by the shell with the room, each frame.
+pub fn set_behind(foot: f32, edge: f32, cx: &mut App) {
+    let by = Behind { foot, edge };
+    if behind(cx) != by {
+        cx.set_global(by);
+    }
 }
 
 /// Whether the on-screen keyboard is up: nothing else the system has at the
 /// window's foot is as high.
 pub fn keyboard_up(cx: &App) -> bool {
     const LEAST: f32 = 120.0;
-    edge(cx) >= LEAST
+    edge_to_be(cx) >= LEAST
 }
 
 /// The workspace, from its ground to its foot row: what keeps clear of the
@@ -535,6 +601,7 @@ pub fn lifts() -> impl IntoElement {
             {
                 window.request_animation_frame();
             }
+            tell_the_keyboard_of_the_focus(window, cx);
             let caught = cx.default_global::<Caught>().0.clone();
             let sideways = cx.default_global::<Sideways>().0.clone();
             let coast = cx.default_global::<Coasting>().0.clone();
@@ -608,6 +675,30 @@ pub fn lifts() -> impl IntoElement {
         .child(listens)
 }
 
+/// The input the system's keyboard types into.
+#[derive(Default)]
+struct TypedInto(Option<FocusHandle>);
+
+impl Global for TypedInto {}
+
+/// The keyboard hears of a first input that gains the focus, and of the last
+/// one that loses it, but not of the focus going from one straight to
+/// another. It would go on with what it was composing: half-typed pinyin
+/// came along into the next field, and that field's own was what it lost.
+fn tell_the_keyboard_of_the_focus(window: &mut Window, cx: &mut App) {
+    if !gpui_ime::keys::arrive_as_text() {
+        return;
+    }
+    let now = window.focused(cx);
+    let before = std::mem::replace(&mut cx.default_global::<TypedInto>().0, now.clone());
+    if let Some(now) = now
+        && before.is_some_and(|before| before != now)
+    {
+        // GPUI takes it for the one typed into once this frame is drawn.
+        window.on_next_frame(move |window, _| window.notify_text_input_changed(&now));
+    }
+}
+
 /// The pan's own movement, in px.
 pub fn pan_delta(e: &ScrollEvent) -> gpui::Point<Pixels> {
     match e.delta {
@@ -645,7 +736,7 @@ const CARRY_SLOP: f32 = 10.0;
 const CARRY_EDGE: f32 = 56.0;
 /// How far that scrolls at most at a time, and how often.
 const CARRY_STEP: f32 = 9.0;
-const CARRY_TICK: Duration = Duration::from_millis(16);
+pub const CARRY_TICK: Duration = Duration::from_millis(16);
 /// How far above the finger the copy it carries floats: clear of the finger.
 pub const CARRY_LIFT: f32 = 40.0;
 
@@ -857,9 +948,9 @@ fn scroll_under(window: &mut Window, cx: &mut App) {
         .detach();
 }
 
-/// How far a thing carried at `at` scrolls `bounds` at a time: the nearer
-/// the edge the further, nothing away from it.
-fn carry_step(bounds: Bounds<Pixels>, at: Point<Pixels>) -> f32 {
+/// How far a thing carried at `at` scrolls `bounds` at a time, one every
+/// [`CARRY_TICK`]: the nearer the edge the further, nothing away from it.
+pub fn carry_step(bounds: Bounds<Pixels>, at: Point<Pixels>) -> f32 {
     if !bounds.contains(&at) {
         return 0.0;
     }
@@ -1057,13 +1148,10 @@ struct Sheet {
 
 impl RenderOnce for Sheet {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let foot = cx.try_global::<Room>().map_or(0.0, |r| {
-            if r.lies.page.get() && !r.lies.workspace.get() {
-                r.edge
-            } else {
-                r.foot
-            }
-        });
+        let foot = match cx.try_global::<Room>() {
+            Some(r) if !r.lies.page.get() || r.lies.workspace.get() => r.foot - behind(cx).foot,
+            _ => edge(cx),
+        };
         let ours = window
             .use_keyed_state(crate::style::child_id(&self.id, "tapped"), cx, |_, _| {
                 Rc::new(Cell::new(false))

@@ -271,8 +271,8 @@ mod headless {
             settle(&mut h)?;
             h.save(&dir, &format!("dialog-{}.png", appearance.slug()))?;
             anim::freeze(None);
-            // Transitions caught mid-way: the wave between pills, the page
-            // dissolving, the panel being pushed, a sand frame being drawn.
+            // Transitions caught mid-way: the page dissolving, the panel being
+            // pushed, a sand frame being drawn.
             h.set(|g, cx| {
                 g.page = Page::Motion;
                 g.dialog_open = false;

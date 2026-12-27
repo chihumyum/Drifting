@@ -2256,13 +2256,13 @@ pub fn motion(g: &mut Gallery, window: &mut Window, cx: &mut Context<Gallery>) -
     let ew = e.clone();
     // The selected pill is a chapter; dragging reorders the row and the
     // selection stays with its chapter.
-    let order = g.wave_order.clone();
+    let order = g.pill_order.clone();
     let chosen = g.pill.min(5);
     let selected = order.iter().position(|c| *c == chosen).unwrap_or(0);
     let pick = order.clone();
     let ed = e.clone();
-    let wave = PillGroup::new(
-        "wave",
+    let row_of_pills = PillGroup::new(
+        "pill-row",
         order
             .iter()
             .map(|&c| {
@@ -2280,10 +2280,10 @@ pub fn motion(g: &mut Gallery, window: &mut Window, cx: &mut Context<Gallery>) -
             cx.notify();
         })
     })
-    .draggable(WaveDrag, move |drag: &WaveDrag, to, _, cx| {
+    .draggable(PillDrag, move |drag: &PillDrag, to, _, cx| {
         ed.update(cx, |g, cx| {
-            let c = g.wave_order.remove(drag.0);
-            g.wave_order.insert(to, c);
+            let c = g.pill_order.remove(drag.0);
+            g.pill_order.insert(to, c);
             cx.notify();
         })
     });
@@ -2293,7 +2293,7 @@ pub fn motion(g: &mut Gallery, window: &mut Window, cx: &mut Context<Gallery>) -
         .flex()
         .flex_col()
         .gap(px(28.0))
-        .child(wave)
+        .child(row_of_pills)
         .child(row().gap(px(48.0)).items_start().child(turn).child(push))
         .child(
             row()
@@ -2303,8 +2303,8 @@ pub fn motion(g: &mut Gallery, window: &mut Window, cx: &mut Context<Gallery>) -
         )
 }
 
-/// A wave pill in the hand: where it was picked up.
-struct WaveDrag(usize);
+/// A pill in the hand: where it was picked up.
+struct PillDrag(usize);
 
 /// A dock pill in the hand.
 struct DockDrag(usize);

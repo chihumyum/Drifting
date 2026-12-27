@@ -111,8 +111,8 @@ pub struct Gallery {
     pub panel: usize,
     /// The pushed panel is open (a click on its selected tab closes it).
     pub panel_open: bool,
-    /// The wave's pills in their dragged order (chapter numbers).
-    pub wave_order: Vec<usize>,
+    /// The pills in their dragged order (chapter numbers).
+    pub pill_order: Vec<usize>,
     /// The tab dock's tabs in their dragged order, the open one and the lock.
     pub dock_order: Vec<usize>,
     pub dock_active: usize,
@@ -209,7 +209,7 @@ impl Gallery {
             sheet: 0,
             panel: 0,
             panel_open: true,
-            wave_order: (0..6).collect(),
+            pill_order: (0..6).collect(),
             dock_order: (0..5).collect(),
             dock_active: 0,
             dock_locked: false,
