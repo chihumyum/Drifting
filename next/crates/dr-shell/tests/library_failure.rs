@@ -211,6 +211,10 @@ fn expected_lines(cause: Cause) -> (Option<&'static str>, &'static str) {
             Some(UNCHANGED),
             "磁盘已满，请腾出一些空间后重新打开 Drifting。",
         ),
+        Cause::InUse => (
+            Some(UNCHANGED),
+            "另一个 Drifting 正开着这份资料库，请先退出它，再重新打开 Drifting。",
+        ),
         Cause::Unknown => (None, "请提交反馈。"),
     }
 }

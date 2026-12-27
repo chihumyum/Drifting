@@ -337,6 +337,7 @@
       "damaged": "資料庫檔案已損壞，請傳送意見回饋，先別刪除這個資料夾。",
       "damagedOnPhone": "資料庫檔案已損壞，請傳送意見回饋。",
       "diskFull": "磁碟已滿，請騰出一些空間後重新開啟 Drifting。",
+      "inUse": "另一個 Drifting 正開著這份資料庫，請先結束它，再重新開啟 Drifting。",
       "newer": "它曾被較新版本的 Drifting 開啟，請先更新 Drifting。",
       "noPermission": "Drifting 無法讀寫這個資料夾，請檢查它的權限。",
       "unknown": "請傳送意見回饋。",

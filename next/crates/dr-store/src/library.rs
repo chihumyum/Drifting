@@ -566,10 +566,7 @@ pub(crate) fn take_lock(paths: &LibraryPaths) -> Result<LibraryLock> {
         .open(&paths.lock)?;
     match file.try_lock() {
         Ok(()) => Ok(LibraryLock(file)),
-        Err(fs::TryLockError::WouldBlock) => Err(StoreError::invalid(
-            "library",
-            "already open in another process or handle",
-        )),
+        Err(fs::TryLockError::WouldBlock) => Err(StoreError::LibraryInUse),
         Err(fs::TryLockError::Error(e)) => Err(e.into()),
     }
 }

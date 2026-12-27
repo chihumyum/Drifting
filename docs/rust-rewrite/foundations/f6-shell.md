@@ -18,9 +18,10 @@
 | `Migration`，阶段是 reopen | 升级后打不开 | `migration:reopen` |
 | SQLite `PermissionDenied`、`ReadOnly`；系统 `PermissionDenied`、`ReadOnlyFilesystem` | 没有权限 | `io:permission-denied` |
 | SQLite `DiskFull`；系统 `StorageFull`、`QuotaExceeded` | 磁盘满了 | `sqlite:disk-full` |
-| 其余：`SchemaMismatch`、`Recovery`（有核对过的安全快照时出「恢复安全副本」「导出安全副本」，见下）、另一个 Drifting 占着库（`invalid:library`）、别的 SQLite 和系统错误、工作区自己的错误、打开时崩了（`panicked`）、线程没起来（`not-started`）、根本没有数据文件夹（`no-data-folder`） | 认不出 | `schema-mismatch`、`recovery:…` |
+| `LibraryInUse`（另一个 Drifting 正开着这份库；2026-12-28 从「认不出」里分出来） | 另一个正开着 | `library-in-use` |
+| 其余：`SchemaMismatch`、`Recovery`（有核对过的安全快照时出「恢复安全副本」「导出安全副本」，见下）、别的 SQLite 和系统错误、工作区自己的错误、打开时崩了（`panicked`）、线程没起来（`not-started`）、根本没有数据文件夹（`no-data-folder`） | 认不出 | `schema-mismatch`、`recovery:…` |
 
-**三行字**（`libraryOpenFailed.*`，九种语言）：第一行总是「没能打开资料库」；第二行「资料库没有改动。」，「升级后打不开」换成「升级前的资料库另外存了一份。」，「认不出」没有第二行；第三行按原因：「它被更新版本的 Drifting 打开过，请先更新 Drifting。」「资料库文件已损坏，请提交反馈，先别删这个文件夹。」（手机上没有文件夹，只到「请提交反馈。」）「这一版没能把它升级，请先用上一版 Drifting，并提交反馈。」「升级后的资料库打不开，请提交反馈。」「Drifting 不能读写这个文件夹，请检查它的权限。」「磁盘已满，请腾出一些空间后重新打开 Drifting。」「请提交反馈。」代号从不出现在页面上。
+**三行字**（`libraryOpenFailed.*`，九种语言）：第一行总是「没能打开资料库」；第二行「资料库没有改动。」，「升级后打不开」换成「升级前的资料库另外存了一份。」，「认不出」没有第二行；第三行按原因：「它被更新版本的 Drifting 打开过，请先更新 Drifting。」「资料库文件已损坏，请提交反馈，先别删这个文件夹。」（手机上没有文件夹，只到「请提交反馈。」）「这一版没能把它升级，请先用上一版 Drifting，并提交反馈。」「升级后的资料库打不开，请提交反馈。」「Drifting 不能读写这个文件夹，请检查它的权限。」「磁盘已满，请腾出一些空间后重新打开 Drifting。」「另一个 Drifting 正开着这份资料库，请先退出它，再重新打开 Drifting。」「请提交反馈。」代号从不出现在页面上。
 
 **按钮**，从左到右，都是 dr-ui 的 `Button`（读屏看到的是叫这几个字的按钮），字都是现成的：
 
@@ -37,7 +38,7 @@
 
 关掉换库所需的放手和收尾（`release::begin` / `finish`）和换库那条路一样；`after_drain` 落盘和退出前的钩子改成不管启动时有没有库都登记，这样从这一页接上的库退出时也会落盘。
 
-**测试和验收。** 原因表每一行：`crates/dr-app/src/library.rs` 的 `each_open_failure_is_one_of_the_pages_causes`；标成更新版本写的库、不是数据库的文件，各自以对的原因和代号到壳里、窗口不出书架：同一文件的 `a_refused_library_reaches_the_shell_as_its_cause_and_code`。页面：`dr-shell/tests/library_failure.rs`（七种原因的三行字和按钮、没有书架和首次引导和导入弹窗、首次引导做没做过都一样、「提交反馈」带着那一行、「退出」走退出流程、有资料库时不出这一页；`every_word_on_the_page_is_in_each_of_the_nine_languages` 核对七种原因的每一行字、七颗按钮、反馈那一行在九种语言里都有，除英文外没有一句是英文；2026-12-17 起 `the_recovery_buttons_follow_the_cause_and_the_safety_copy`、`a_retry_that_fails_shows_the_new_failure_and_a_restore_that_opens_takes_the_library_up`、`the_safety_copy_is_exported_where_the_dialog_says` 核对三颗恢复按钮什么时候有、失败换成新原因、成了接上书架、导出写到面板选的地方）；真的升级中断后导出和恢复：`crates/dr-app/src/library.rs` 的 `a_stopped_upgrades_safety_copy_is_exported_and_restored_in_this_run`，存储层：`dr-store/tests/migrate.rs` 的 `a_failed_upgrades_snapshot_is_exported_and_restored_with_the_library_set_aside`；真的反馈对话框没有资料库也能开、预填、能发：`dr-view-feedback/tests/dialog.rs`；「检查更新」一直走到「重启以更新」并装上：`dr-view-update/tests/updates.rs`。真窗口（带调试桥的开发构建、一次性 profile）里两种原因、深浅色、中英文各截了图，按钮在读屏树里都找得到。仓库里的场景格式没有改坏库文件的步骤，这次没加场景。
+**测试和验收。** 原因表每一行：`crates/dr-app/src/library.rs` 的 `each_open_failure_is_one_of_the_pages_causes`；标成更新版本写的库、不是数据库的文件，各自以对的原因和代号到壳里、窗口不出书架：同一文件的 `a_refused_library_reaches_the_shell_as_its_cause_and_code`。页面：`dr-shell/tests/library_failure.rs`（八种原因的三行字和按钮、没有书架和首次引导和导入弹窗、首次引导做没做过都一样、「提交反馈」带着那一行、「退出」走退出流程、有资料库时不出这一页；`every_word_on_the_page_is_in_each_of_the_nine_languages` 核对八种原因的每一行字、七颗按钮、反馈那一行在九种语言里都有，除英文外没有一句是英文；2026-12-17 起 `the_recovery_buttons_follow_the_cause_and_the_safety_copy`、`a_retry_that_fails_shows_the_new_failure_and_a_restore_that_opens_takes_the_library_up`、`the_safety_copy_is_exported_where_the_dialog_says` 核对三颗恢复按钮什么时候有、失败换成新原因、成了接上书架、导出写到面板选的地方）；真的升级中断后导出和恢复：`crates/dr-app/src/library.rs` 的 `a_stopped_upgrades_safety_copy_is_exported_and_restored_in_this_run`，存储层：`dr-store/tests/migrate.rs` 的 `a_failed_upgrades_snapshot_is_exported_and_restored_with_the_library_set_aside`；真的反馈对话框没有资料库也能开、预填、能发：`dr-view-feedback/tests/dialog.rs`；「检查更新」一直走到「重启以更新」并装上：`dr-view-update/tests/updates.rs`。真窗口（带调试桥的开发构建、一次性 profile）里两种原因、深浅色、中英文各截了图，按钮在读屏树里都找得到。仓库里的场景格式没有改坏库文件的步骤，这次没加场景。
 
 ### 内核 v5：UP 第三版视觉打磨（2026-11-17）
 
