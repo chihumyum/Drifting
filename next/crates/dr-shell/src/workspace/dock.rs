@@ -21,8 +21,8 @@
 //! that grow into pills under the hand and stay so until the panel is
 //! scrolled on; a click on a pill leaves the fill and shows that document. A side fill passes under
 //! the row without moving it; pills too many for the room over the paper
-//! may reach on over the fill (2026-12-03). Immersed, with the top band
-//! showing, the row is centred on the whole window. The row keeps its own
+//! may reach on over the fill (2026-12-03). The row is centred on the whole
+//! window (2026-12-28). The row keeps its own
 //! wheel: scrolling it never scrolls the page under it.
 //!
 //! Pills drag: dropped on another pill a tab takes its place; dropped on the
@@ -317,15 +317,16 @@ struct DockPlace {
     centre: f32,
 }
 
-/// Where the pill row lies. Over the paper's room between the columns,
-/// clear of the controls by the moons, about its middle. A fill lies over
-/// the paper and moves nothing under it, the row neither (the author,
+/// Where the pill row lies. About the middle of the window whatever stands
+/// either side of it (the author, 2026-12-28: 「药丸应该沿整个窗口宽度居中，
+/// 而不是沿左栏那些按钮到右栏按钮之间的空白区域宽度居中」), within the
+/// paper's room between the columns, clear of the controls by the moons. A
+/// fill lies over the paper and moves nothing under it, the row neither (the author,
 /// 2026-12-03: 「应该让左右栏直接从药丸底下穿过去，药丸不动。除非药丸能变得
 /// 更宽」): pills too many for the room over the paper may then reach on
 /// over the fill up to the controls on its side (a right fill's Tabs and
-/// moons). Immersed, the sidebars and the toggles are not drawn, so the row
-/// is centred on the whole window, clear of the window controls on both
-/// sides alike.
+/// moons). Immersed, the sidebars and the toggles are not drawn: the row is
+/// clear of the window controls on both sides alike.
 fn dock_place(ws: &Workspace, window_w: f32, window: &Window, cx: &App) -> DockPlace {
     if ws.immersive {
         return DockPlace {
@@ -344,16 +345,18 @@ fn dock_place(ws: &Workspace, window_w: f32, window: &Window, cx: &App) -> DockP
         lead = left_end;
         trail = right_end;
     }
-    let centre = (lead + window_w - trail) / 2.0;
     let (from, to) = match ws.filled() {
         Some(FillPlace::Left) => (left_end, window_w - trail),
         Some(FillPlace::Right) => (lead, window_w - right_fill_end(ws, right_end, window, cx)),
         _ => (lead, window_w - trail),
     };
+    let to = to.max(from);
     DockPlace {
-        from: from.min(centre),
-        to: to.max(centre),
-        centre,
+        from,
+        to,
+        // A column past the middle of a narrow window leaves the row beside
+        // it.
+        centre: (window_w / 2.0).clamp(from, to),
     }
 }
 
@@ -380,6 +383,9 @@ struct Half {
     side: Option<PageSide>,
 }
 
+/// How far past the mark's slot its close stroke answers.
+const CLOSE_REACH: f32 = 3.0;
+
 /// The hover group a pill's close stroke shows in.
 fn pill_group(pill: &Pill) -> SharedString {
     format!(
@@ -390,8 +396,10 @@ fn pill_group(pill: &Pill) -> SharedString {
 }
 
 /// One paper as a pill: its mark and name (italic while a preview), a split
-/// tab's two halves joined by a short line, the close stroke under the
-/// hand. Drifts while its page takes longer than the loading delay.
+/// tab's two halves joined by a short line. Under the hand the close stroke
+/// stands where the mark does (as in Safari), so the pill keeps no room for
+/// it: what is before its mark is as wide as what is after its name. Drifts
+/// while its page takes longer than the loading delay.
 fn pill(
     place: usize,
     paper: Paper,
@@ -477,19 +485,30 @@ fn pill(
                     Some(side) => format!("dock-pill-{pill_key}-{side:?}"),
                 }
                 .into();
+                // The hand anywhere on a pill shows its stroke; on a split
+                // tab, that of the half it is on.
+                let under: SharedString = match side {
+                    None => group.clone(),
+                    Some(side) => format!("{group}-{side:?}").into(),
+                };
+                let part = under.clone();
                 let close_selector = selector.clone();
-                let close = closes.then(|| {
+                // A row still growing has nothing to press by mistake.
+                let close = (closes && whole >= 1.0).then(|| {
                     div()
                         .id(ElementId::Name(format!("{pill_key}-close-{side:?}").into()))
                         .debug_selector(move || format!("{close_selector}-close"))
                         .role(gpui::Role::Button)
                         .aria_label(close_label.clone())
+                        .absolute()
+                        .inset(px(-CLOSE_REACH))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded_full()
                         .opacity(0.0)
-                        .group_hover(group.clone(), |st| st.opacity(1.0))
-                        // No room for it in the small pill of a row at rest.
-                        .ml(px(6.0 * whole))
-                        .w(px(12.0 * whole))
-                        .overflow_hidden()
+                        .group_hover(under.clone(), |st| st.opacity(1.0))
+                        .hover(|st| st.bg(p.wash_active()))
                         .child(sand::icon(Icon::Close, 12.0, p.ink(3).solid()))
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .on_click(move |_, _, cx| {
@@ -503,6 +522,10 @@ fn pill(
                             })
                         })
                 });
+                let shows = DockMark {
+                    icon: *icon,
+                    ..DockMark::new(m.0, m.1).hollow(*preview)
+                };
                 let lead = match icon {
                     Some(icon) => {
                         let tint = m.1.map_or_else(|| p.ink(2).solid(), Rgb::solid);
@@ -511,6 +534,24 @@ fn pill(
                     None => mark(format!("{pill_key}-mark-{side:?}").into(), *m, *preview)
                         .into_any_element(),
                 };
+                let lead = div()
+                    .when(close.is_some(), |el| {
+                        el.group_hover(under.clone(), |st| st.opacity(0.0))
+                    })
+                    .child(lead);
+                let (mark_selector, name_selector) =
+                    (format!("{selector}-mark"), format!("{selector}-name"));
+                let lead = div()
+                    .debug_selector(move || mark_selector.clone())
+                    .relative()
+                    .flex_none()
+                    .size(px(sand::MARK_SLOT))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .mx(px(-shows.clear()))
+                    .child(lead)
+                    .children(close);
                 let mut half = div()
                     .id(ElementId::Name(format!("{pill_key}-half-{side:?}").into()))
                     .debug_selector(move || selector.to_string())
@@ -520,13 +561,14 @@ fn pill(
                     .child(lead)
                     .child(
                         div()
-                            .ml(px(4.0 + 2.0 * whole))
+                            .debug_selector(move || name_selector.clone())
+                            .ml(px(6.0 + 2.0 * whole))
                             .whitespace_nowrap()
                             .when(*preview, |el| el.text_color(p.ink(3).solid()))
                             .child(name.clone()),
-                    )
-                    .children(close);
+                    );
                 if let Some(side) = side {
+                    half = half.group(part);
                     let focus = entity.clone();
                     let mid_close = entity.clone();
                     half = half

@@ -879,8 +879,8 @@ pub(super) struct Rest {
     pub width: f32,
     /// Room before it, more than a mark has by itself.
     pub before: f32,
-    /// How far the pill's mark is drawn out over its padding while the row
-    /// rests: the room its slot leaves clear beside what it shows.
+    /// How far the pill's mark is drawn out over its padding: the room its
+    /// slot leaves clear beside what it shows.
     pub clear: f32,
     /// It is the pill's own mark and nothing else.
     pub plain: bool,
@@ -1584,7 +1584,7 @@ impl RenderOnce for PillGroup {
                             let own = own.unwrap_or(rest.width);
                             // Its mark from where it rests to where it leads.
                             let from = (rest.width - sand::MARK_SLOT) / 2.0;
-                            let leads = before - rest.clear * (1.0 - whole);
+                            let leads = before - rest.clear;
                             let at = from + (leads - from) * open;
                             let over = match pill.mark {
                                 Some((kind, color)) if rest.plain => div()

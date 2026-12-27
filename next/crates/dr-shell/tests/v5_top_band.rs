@@ -820,6 +820,64 @@ fn project_home_is_a_pill_that_closes_once_another_is_open(cx: &mut TestAppConte
     assert!(!seen(cx, "dock-pill-home-close"));
 }
 
+/// The author, 2026-12-28: 「应该记号前面和文字最后边，相对于药丸外侧空白都
+/// 一样吧？」. What a pill holds begins where its mark shows and ends with its
+/// name: its close stroke, in the mark's place under the hand, takes no room.
+#[gpui::test]
+fn a_pill_holds_its_mark_and_its_name_and_no_room_for_more(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    let ids = entries(&view, cx);
+    let a = entry(&ids[0]);
+    view.update(cx, |ws, cx| ws.open(a.clone(), Open::KEEP, cx));
+    hover_dock(cx);
+    let near = |a: Pixels, b: Pixels| (a - b).abs() < px(0.6);
+    for of in [HOME.to_owned(), pill(&a)] {
+        let held = bounds(cx, &of);
+        let mark = bounds(cx, &format!("{of}-mark"));
+        let name = bounds(cx, &format!("{of}-name"));
+        let close = bounds(cx, &format!("{of}-close"));
+        assert!(near(name.right(), held.right()), "{of}: {name:?} {held:?}");
+        assert!(mark.left() <= held.left() && mark.right() < name.left());
+        assert!(near(close.center().x, mark.center().x), "{of}: {close:?}");
+        assert!(near(close.center().y, name.center().y), "{of}: {close:?}");
+        assert!(close.right() <= name.left(), "{of}: clear of the name");
+    }
+}
+
+/// The author, 2026-12-28: 「药丸应该沿整个窗口宽度居中，而不是沿左栏那些按钮到
+/// 右栏按钮之间的空白区域宽度居中」: at rest, grown and beside an open column.
+/// Only a column that reaches it moves it.
+#[gpui::test]
+fn the_pill_row_is_in_the_middle_of_the_window(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    let ids = entries(&view, cx);
+    view.update(cx, |ws, cx| ws.open(entry(&ids[0]), Open::KEEP, cx));
+    pump(cx);
+    let middle = |cx: &mut VisualTestContext| {
+        let window = cx.update(|window, _| window.viewport_size().width);
+        (bounds(cx, DOCK_ROW).center().x - window / 2.0).abs()
+    };
+    assert!(middle(cx) < px(0.6), "at rest");
+    hover_dock(cx);
+    assert!(middle(cx) < px(0.6), "grown");
+    view.update_in(cx, |ws, window, cx| {
+        ws.toggle_left(window, cx);
+        ws.left.width = 300.0;
+    });
+    pump(cx);
+    assert!(middle(cx) < px(0.6), "beside a column");
+    view.update(cx, |ws, cx| {
+        ws.left.width = 640.0;
+        cx.notify();
+    });
+    pump(cx);
+    let (row, new) = (bounds(cx, DOCK_ROW), bounds(cx, DOCK_NEW));
+    assert!(row.left() >= px(640.0), "clear of the column: {row:?}");
+    assert!(new.right() <= row.right() + px(0.6), "whole: {new:?}");
+}
+
 /// ⌃Tab goes round with it, and a pill put down before it stands there.
 #[gpui::test]
 fn project_home_has_its_turn_and_its_place(cx: &mut TestAppContext) {
