@@ -20,8 +20,8 @@ use dr_shell::{
 use dr_workspace::Workspace;
 use gpui::{
     App, AppContext as _, Bounds, Context, Entity, Focusable, IntoElement, Pixels, PlatformInput,
-    Point, Render, TestAppContext, TouchEvent, TouchId, TouchPhase, VisualTestContext, Window, div,
-    point, px, size,
+    Point, Render, Styled as _, TestAppContext, TouchEvent, TouchId, TouchPhase, VisualTestContext,
+    Window, div, point, px, size,
 };
 use serde_json::json;
 
@@ -45,6 +45,15 @@ fn seed() -> (tempfile::TempDir, Workspace, String) {
 }
 
 struct DummyPart;
+
+/// A text a few windows long.
+struct Long;
+
+impl Render for Long {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().w_full().h(px(4000.0))
+    }
+}
 impl Render for DummyPart {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         div()
@@ -959,6 +968,73 @@ fn spread(cx: &mut VisualTestContext) {
 
 fn tabs(view: &Entity<Shell>, cx: &mut VisualTestContext) -> Vec<String> {
     view.read_with(cx, |ws, _| ws.nav.tabs().iter().map(|t| t.key()).collect())
+}
+
+/// Read on, a page has the row of papers alone over its foot, small and low:
+/// the one in front by name, the others by their marks. Brought back, or with
+/// a tap on the row, everything is there again, × with it.
+#[gpui::test]
+fn the_foot_row_folds_as_the_page_is_read_on(cx: &mut TestAppContext) {
+    const AROUND: [&str; 6] = [
+        "phone-moon-left",
+        "phone-new",
+        "phone-moon-right",
+        "phone-more",
+        "phone-timeline-toggle",
+        "phone-close-page",
+    ];
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    let chapters = chapters(&view, cx);
+    cx.update(|_, cx| {
+        v3::add_module_view(cx, "prose", |_, _, cx| Rendered::new(cx.new(|_| Long)));
+    });
+    show(&view, cx, &chapters[0]);
+    show(&view, cx, &chapters[1]);
+    let stands = |cx: &mut VisualTestContext, all: bool| {
+        for round in AROUND {
+            assert_eq!(seen(cx, round).is_some(), all, "{round}");
+        }
+    };
+    let read = |cx: &mut VisualTestContext, by: f32| swipe(cx, (180.0, 500.0), (0.0, by));
+    stands(cx, true);
+    let low = bounds(cx, "phone-pill-2");
+    let whole = low.size;
+    read(cx, -300.0);
+    stands(cx, false);
+    let small = bounds(cx, "phone-pill-2");
+    assert!(small.size.height < whole.height && small.size.width < whole.width);
+    assert!(small.size.width > px(50.0), "its name is there: {small:?}");
+    for mark in ["phone-pill-0", "phone-pill-1"] {
+        assert_eq!(bounds(cx, mark).size.width, px(24.0), "{mark}");
+    }
+    assert!(small.top() > low.top(), "{small:?} {low:?}");
+    // They have the whole window, and the one in front its middle.
+    let middle = f32::from(small.center().x);
+    assert!((middle - W / 2.0).abs() < 1.0, "{middle}");
+    read(cx, 100.0);
+    stands(cx, true);
+    assert_eq!(bounds(cx, "phone-pill-2").size, whole);
+    // Too small to be told apart by a finger: a tap anywhere on the row
+    // brings the rest, and goes nowhere.
+    for pill in ["phone-pill-2", "phone-pill-1"] {
+        read(cx, -200.0);
+        stands(cx, false);
+        let at = bounds(cx, pill).center();
+        tap(cx, at);
+        stands(cx, true);
+        assert_eq!(front(&view, cx), Some(chapters[1].key()));
+    }
+    // With something over the page it is all there.
+    read(cx, -300.0);
+    stands(cx, false);
+    swipe(cx, (100.0, 400.0), (160.0, 0.0));
+    assert_eq!(stand(&view, cx), Stand::Side(Side::Left));
+    assert!(seen(cx, "phone-moon-left").is_some());
+    assert!(seen(cx, "phone-new").is_some());
+    swipe(cx, (300.0, 400.0), (-160.0, 0.0));
+    assert_eq!(stand(&view, cx), Stand::Paper);
+    stands(cx, true);
 }
 
 /// Every pill has its name. A finger held on one opens what ⋯ does, for that

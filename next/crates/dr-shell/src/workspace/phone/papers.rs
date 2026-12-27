@@ -69,13 +69,15 @@ impl Face {
         book.mark(self.target.as_ref()?).1
     }
 
-    /// Its mark: hollow for a preview.
-    pub fn mark(&self, id: String, book: &Book, ink: Hsla) -> AnyElement {
+    /// Its mark, `scale` times its size: hollow for a preview.
+    pub fn mark(&self, id: String, book: &Book, ink: Hsla, scale: f32) -> AnyElement {
         let Some(target) = &self.target else {
-            return sand::icon(Icon::Torii, 18.0, ink).into_any_element();
+            return sand::icon(Icon::Torii, 18.0 * scale, ink).into_any_element();
         };
         let (kind, color): (sand::Kind, Option<Rgb>) = book.mark(target);
-        let mark = KindMark::new(ElementId::Name(id.into()), kind).hollow(self.preview);
+        let mark = KindMark::new(ElementId::Name(id.into()), kind)
+            .hollow(self.preview)
+            .scale(scale);
         match color {
             Some(color) => mark.color(color),
             None => mark,

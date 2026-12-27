@@ -421,7 +421,12 @@ impl Slip<'_> {
         let (p, s) = (theme.palette, theme.scale);
         let (face, index) = (self.face, self.index);
         let key = &face.key;
-        let mark = face.mark(format!("phone-slip-mark-{key}"), &ws.book, p.ink(2).solid());
+        let mark = face.mark(
+            format!("phone-slip-mark-{key}"),
+            &ws.book,
+            p.ink(2).solid(),
+            1.0,
+        );
         let shown = face.target.as_ref().zip(host).and_then(|(target, host)| {
             crate::pages::paper_preview(target, host, self.width - 2.0 * EDGE, window, cx)
         });

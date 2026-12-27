@@ -206,6 +206,8 @@ pub struct Phone {
     pan: Option<Panning>,
     /// What is left of a pan the shell took: the fling after the finger went.
     coasting: bool,
+    /// A finger is moving something.
+    finger: bool,
     card: Option<cards::Card>,
     ways: ways::Ways,
     fore_edge: fore_edge::ForeEdge,
@@ -251,6 +253,7 @@ impl Phone {
             foot: Tween::still(1.0),
             pan: None,
             coasting: false,
+            finger: false,
             card: None,
             ways: ways::Ways::default(),
             fore_edge: fore_edge::ForeEdge::default(),
@@ -490,9 +493,23 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        // A wheel's notches push nothing.
+        // A wheel's notches push nothing, but read on as a finger does.
         if matches!(e.delta, ScrollDelta::Lines(_)) {
+            self.phone.ways.around.let_go();
             return false;
+        }
+        // What it goes on by itself after is no finger's.
+        match e.touch_phase {
+            TouchPhase::Started => self.phone.finger = true,
+            TouchPhase::Ended | TouchPhase::Cancelled => {
+                self.phone.finger = false;
+                // What it left on its way goes on, also where nothing else
+                // is drawn for the finger going.
+                if self.phone.ways.around.on_its_way() {
+                    cx.notify();
+                }
+            }
+            _ => {}
         }
         let d = touch::pan_delta(e);
         let d = (f32::from(d.x), f32::from(d.y));
@@ -570,7 +587,7 @@ impl Workspace {
     /// Whether `at` is on the foot row.
     fn on_row(&self, at: Point<Pixels>, window: &Window) -> bool {
         let h = f32::from(window.viewport_size().height);
-        f32::from(at.y) >= h - self.phone.room.foot_height()
+        f32::from(at.y) >= h - self.row_height()
     }
 
     /// Whether `at` is on the foot row, or on the open timeline's top edge.
@@ -766,10 +783,15 @@ pub(super) fn desk(
     let x = ws.phone.paper.value(now).round();
     let foot_top = (ws.phone.foot.value(now) * h).round();
 
-    ways::keep(ws, window, cx);
     let writing = ws.phone_writing(window, cx);
     let foot_h = room.foot_height();
     let bare = ws.immersive || writing;
+    let alone = stand == Stand::Paper && x == 0.0 && foot_top >= h.round();
+    let hold = ways::Hold {
+        all: !alone || bare,
+        finger: ws.phone.finger,
+    };
+    ways::keep(ws, hold, window, cx);
     // What a comment is written in stands on the row for it.
     let commenting = bare
         .then(|| super::phone_keys::under_a_comment((room.foot, room.keyboard), window, cx))
