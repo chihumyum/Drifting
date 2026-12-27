@@ -591,7 +591,6 @@ pub struct KindMark {
     shown: bool,
     strength: f32,
     scale: f32,
-    fade: Duration,
 }
 
 impl KindMark {
@@ -604,15 +603,7 @@ impl KindMark {
             shown: true,
             strength: 1.0,
             scale: 1.0,
-            fade: motion::sand::FADE,
         }
-    }
-
-    /// How long it takes to come and to go, where that is not a mark's usual
-    /// time.
-    pub fn fades_in(mut self, fade: Duration) -> Self {
-        self.fade = fade;
-        self
     }
 
     /// The storyline's or category's colour; without one, neutral ink.
@@ -653,7 +644,7 @@ impl RenderOnce for KindMark {
         let presence = use_presence(
             self.id.clone(),
             if self.shown { self.strength } else { 0.0 },
-            self.fade,
+            motion::sand::FADE,
             theme,
             window,
             cx,

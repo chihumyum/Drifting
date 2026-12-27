@@ -46,6 +46,9 @@ pub struct PillRow {
     leading: Option<AnyElement>,
     trailing: Option<AnyElement>,
     before: f32,
+    end: f32,
+    there: f32,
+    faded: f32,
     ground: Option<Rgb>,
 }
 
@@ -63,6 +66,9 @@ impl PillRow {
             leading: None,
             trailing: None,
             before: 0.0,
+            end: 0.0,
+            there: 1.0,
+            faded: 1.0,
             ground: None,
         }
     }
@@ -83,6 +89,21 @@ impl PillRow {
     /// Room before the first pill that scrolls away with it.
     pub fn before(mut self, room: f32) -> Self {
         self.before = room;
+        self
+    }
+
+    /// What its owner has at the row's end past the button there: the pills
+    /// go no further than that button.
+    pub fn end(mut self, taken: f32) -> Self {
+        self.end = taken;
+        self
+    }
+
+    /// How far its buttons, and what is past them, are there: at 0 the pills
+    /// have the whole row. They show `faded`.
+    pub fn there(mut self, there: f32, faded: f32) -> Self {
+        self.there = there;
+        self.faded = faded;
         self
     }
 
@@ -114,8 +135,15 @@ impl RenderOnce for PillRow {
         let covers = covered(&self.scroll);
         let buttons = [self.leading, self.trailing];
         let [before, after] = [0, 1].map(|end| buttons[end].is_some());
-        let under = under(cx);
-        let room = |button: bool| if button { under + PILL_GAP } else { 0.0 };
+        let there = self.there;
+        let under = under(cx) * there;
+        let room = |button: bool| {
+            if button {
+                under + PILL_GAP * there
+            } else {
+                0.0
+            }
+        };
         let scrolled = child_id(&self.id, "scroll");
         let selector = scrolled.to_string();
         let mut row = div()
@@ -125,7 +153,7 @@ impl RenderOnce for PillRow {
             .flex_row()
             .items_center()
             .when(before, |el| el.pl(px(under)))
-            .when(after, |el| el.pr(px(under)))
+            .when(after, |el| el.pr(px(under + self.end * there)))
             .child(
                 scroll_x(scrolled, cx)
                     // Where the pills show (tests).
@@ -139,7 +167,7 @@ impl RenderOnce for PillRow {
                         child: Some(
                             div()
                                 .flex_none()
-                                .pl(px(room(before) + self.before))
+                                .pl(px(room(before) + self.before * there))
                                 .pr(px(room(after)))
                                 .child(self.pills)
                                 .into_any_element(),
@@ -150,6 +178,9 @@ impl RenderOnce for PillRow {
                     }),
             );
         for (end, button) in buttons.into_iter().enumerate() {
+            if button.is_some() && self.faded <= 0.0 {
+                continue;
+            }
             let Some(button) = button else {
                 row = row.when(covers[end], |el| el.child(fade(end, desk)));
                 continue;
@@ -159,9 +190,13 @@ impl RenderOnce for PillRow {
                     .absolute()
                     .top_0()
                     .bottom_0()
-                    .map(|el| if end == 0 { el.left_0() } else { el.right_0() })
+                    .map(|el| match end {
+                        0 => el.left_0(),
+                        _ => el.right(px(self.end)),
+                    })
                     .flex()
                     .items_center()
+                    .opacity(self.faded)
                     .child(
                         div()
                             .flex_none()

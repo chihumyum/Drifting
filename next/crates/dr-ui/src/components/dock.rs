@@ -2,16 +2,19 @@
 //!
 //! At rest the open documents are a row of sand marks, one per page (a
 //! split tab's two side by side), with a wider space where the kind of
-//! thing changes; the open tab's mark is drawn a size up, and a page still
-//! being prepared has a small ring of glass drifting round its mark. Under
-//! the hand, while its owner keeps it open (the shell: at a page's head and
-//! as the page is brought back down), or while one of its pills is in the
-//! hand, each mark grows in place into its glass pill
-//! ([`crate::tokens::motion::dock`]): the glass widens out of the mark's width, the words come
-//! in last, the mark spreads away under the glass. Leaving, the dock waits
-//! [`dwell::DOCK_COLLAPSE`] and the pills give way to marks that arrive like
-//! sand. The `+` (the owner's) stands after the pills and only the pills
-//! scroll, on under it ([`PillRow`]). The open tab's pill is brought into
+//! thing changes, and the open tab among them a small pill by its name, its
+//! words small too (the author, 2026-12-27: 「保留当前打开的Entry药丸，只让其他
+//! 药丸变成记号……当前药丸也应该缩小，里面的文字也应该缩小」); a page still being
+//! prepared has a small ring of glass drifting round its mark. Under the
+//! hand, while its owner keeps it open (the shell: at a page's head and as
+//! the page is brought back down), or while one of its pills is in the hand,
+//! each mark grows in place into its glass pill
+//! ([`motion::dock::GROW`]): the glass widens out of the mark's width, the
+//! words come in last, the mark spreads away under the glass, and the open
+//! tab's pill grows to its size. Leaving, the dock waits
+//! [`dwell::DOCK_COLLAPSE`] and it all goes back the same way. The `+` (the
+//! owner's) stands after the pills and only the pills scroll, on under it
+//! ([`PillRow`]); it goes with them. The open tab's pill is brought into
 //! view when the dock opens (kept in view while the pills grow) and glides
 //! there whenever another tab becomes the open one, a preview replaced in its
 //! place too (the author, 2026-12-06: 「现在打开某个编辑器，药丸行也不会定位
@@ -27,8 +30,6 @@
 //! the others making way, the slot closing far from the row and the landing
 //! spring.
 
-use std::time::Instant;
-
 use gpui::{
     AnyElement, App, Context, ElementId, InteractiveElement, IntoElement, MouseButton,
     ParentElement, RenderOnce, SharedString, StatefulInteractiveElement, Styled, Task, Window, div,
@@ -38,12 +39,14 @@ use smallvec::SmallVec;
 
 use super::{
     Build, PILL_COVER, Pill, PillGroup, PillRow, RowGlide,
-    reorder::{self, MARK_WIDTH},
+    choice::{REST_HEIGHT, Rest, leaving_mark},
+    reorder::MARK_WIDTH,
     reveal_pill_at,
 };
 use crate::{
+    anim::{self, Tween},
     glass::{self, Kind, Mode, Spec, Tone},
-    sand::{self, KindMark},
+    sand,
     style::child_id,
     theme::Theme,
     tokens::{
@@ -56,12 +59,8 @@ use crate::{
 const PAIR_MARK_WIDTH: f32 = 17.0;
 /// The extra space where the kind of thing changes.
 const CLUSTER_BREAK: f32 = 8.0;
-/// The open tab's mark, a size up.
-const ACTIVE_SCALE: f32 = 1.35;
 /// The glass ring round a mark whose page is still being prepared.
 const LOADING_RING: f32 = 18.0;
-/// The row of marks is this tall.
-const MARK_ROW_HEIGHT: f32 = 22.0;
 
 /// One page's mark in the resting dock.
 #[derive(Clone, Copy, Debug)]
@@ -151,8 +150,8 @@ pub struct DockState {
     /// One of its pills is in the hand.
     holding: bool,
     collapse: Option<Task<()>>,
-    open: bool,
-    opened_at: Option<Instant>,
+    /// How far it is open, from its marks to its pills.
+    whole: Tween,
     scroll: gpui::ScrollHandle,
     glide: RowGlide,
     /// The open tab, by place and by who it is: a preview replaced in its
@@ -198,8 +197,11 @@ pub struct TabDock {
     ground: Option<Rgb>,
     trailing: Option<Build>,
     on_change: Option<super::OnIndex>,
+    on_hover: Option<OnHover>,
     shape: Vec<ShapePills>,
 }
+
+type OnHover = std::rc::Rc<dyn Fn(&mut Window, &mut App)>;
 
 impl TabDock {
     pub fn new(id: impl Into<ElementId>, tabs: Vec<DockTab>, active: Option<usize>) -> TabDock {
@@ -211,6 +213,7 @@ impl TabDock {
             ground: None,
             trailing: None,
             on_change: None,
+            on_hover: None,
             shape: Vec::new(),
         }
     }
@@ -245,6 +248,13 @@ impl TabDock {
         self
     }
 
+    /// The pointer came over the dock: an owner that keeps it open from
+    /// then on has it stay open once the pointer has left.
+    pub fn on_hover(mut self, f: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_hover = Some(std::rc::Rc::new(f));
+        self
+    }
+
     /// The pills can be picked up and reordered: see
     /// [`PillGroup::draggable`].
     pub fn draggable<T: 'static>(
@@ -270,7 +280,7 @@ impl TabDock {
 }
 
 impl RenderOnce for TabDock {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = Theme::of(window, cx);
         let initially = self.open;
         let active = (
@@ -287,8 +297,7 @@ impl RenderOnce for TabDock {
             hovered: false,
             holding: false,
             collapse: None,
-            open: initially,
-            opened_at: None,
+            whole: Tween::still(if initially { 1.0 } else { 0.0 }),
             scroll: gpui::ScrollHandle::new(),
             glide: RowGlide::default(),
             last_active: first,
@@ -299,23 +308,27 @@ impl RenderOnce for TabDock {
             let s = state.read(cx);
             s.hovered || s.holding || self.open
         };
-        let (opened_at, scroll_handle, need_reveal) = state.update(cx, |s, _| {
-            if open && !s.open {
-                s.opened_at = Some(crate::anim::now());
+        let reduce = theme.reduce_motion;
+        let now = anim::now();
+        let (whole, moving, scroll_handle, need_reveal) = state.update(cx, |s, _| {
+            let to = if open { 1.0 } else { 0.0 };
+            if s.whole.to != to {
                 s.need_reveal = true;
             }
+            (s.whole).retarget_motion(to, now, motion::dock::GROW, reduce);
             if s.last_active != active {
                 s.last_active = active;
                 s.need_reveal = true;
                 s.glide.stop();
             }
-            s.open = open;
             let scroll = s.scroll.clone();
             let most = f32::from(scroll.max_offset().x);
-            crate::anim::keep_going(s.glide.step(&scroll, most), window);
-            (s.opened_at, scroll, s.need_reveal)
+            let moving = !s.whole.settled(now);
+            let gliding = s.glide.step(&scroll, most);
+            anim::keep_going(moving || gliding, window);
+            (s.whole.value(now), moving, scroll, s.need_reveal)
         });
-        let hover = state.clone();
+        let (hover, on_hover) = (state.clone(), self.on_hover.take());
         let root = div()
             .id(self.id.clone())
             .min_w(px(40.0))
@@ -323,7 +336,12 @@ impl RenderOnce for TabDock {
             .flex_row()
             .items_center()
             .justify_center()
-            .on_hover(move |hovered, _, cx| hover.update(cx, |s, cx| s.hover(*hovered, cx)))
+            .on_hover(move |hovered, window, cx| {
+                hover.update(cx, |s, cx| s.hover(*hovered, cx));
+                if let Some(f) = on_hover.as_ref().filter(|_| *hovered) {
+                    f(window, cx);
+                }
+            })
             // The wheel over the dock is the dock's: its pills scroll (the
             // inner row's own listener runs first), and nothing under it
             // does (a page under the dock scrolled with it, 2026-12-03).
@@ -332,26 +350,19 @@ impl RenderOnce for TabDock {
             // listeners run first): the caption strip under the row never
             // hears it (2026-12-06).
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
-        if !open {
-            return root.child(marks_row(
-                &self.id,
-                &self.tabs,
-                self.active,
-                theme,
-                window,
-                cx,
-            ));
-        }
         let n = self.tabs.len();
         let active_idx = self.active;
         let trails = self.trailing.is_some();
-        let pills: Vec<Pill> = self.tabs.into_iter().map(|t| t.pill).collect();
+        let mut last = None;
+        let pills: Vec<Pill> = (self.tabs.into_iter())
+            .map(|tab| resting(&self.id, tab, &mut last))
+            .collect();
         let holding = state.clone();
         let reveal_state = state.clone();
         let reveal_scroll = scroll_handle.clone();
         let mut group =
             PillGroup::new(child_id(&self.id, "pills"), pills, self.active.unwrap_or(n))
-                .grown_since(opened_at)
+                .whole(whole)
                 .scrolled_by(&scroll_handle)
                 .when_some(self.ground, |group, ground| group.ground(ground))
                 .on_lift(move |held, _, cx| {
@@ -369,12 +380,10 @@ impl RenderOnce for TabDock {
                     })
                 });
         // While the pills grow out of their marks the open one keeps moving
-        // and widening: it is kept in view until they have grown.
-        let reduce = theme.reduce_motion;
-        let growing = !reduce
-            && opened_at.is_some_and(|since| {
-                reorder::growing(crate::anim::now().saturating_duration_since(since))
-            });
+        // and widening: it is kept in view until they have grown. On their
+        // way back the row is left to come to rest first.
+        let growing = moving && open;
+        let folding = moving && !open;
         if need_reveal && let Some(active) = active_idx {
             group = group.map_pill(move |i, _, el| {
                 if i != active {
@@ -385,10 +394,10 @@ impl RenderOnce for TabDock {
                 el.child(
                     gpui::canvas(
                         move |bounds, window, cx| {
-                            if sc.bounds().size.width <= px(0.0) {
+                            if folding || sc.bounds().size.width <= px(0.0) {
                                 return;
                             }
-                            let to = reveal_pill_at(&sc, bounds, false, trails, cx);
+                            let to = reveal_pill_at(&sc, bounds, false, trails && open, cx);
                             st.update(cx, |s, _| {
                                 s.need_reveal = growing;
                                 match to {
@@ -418,7 +427,11 @@ impl RenderOnce for TabDock {
         }
         let ground = self.ground.unwrap_or(theme.palette.desk);
         // The `+` lies over the same text the pills do.
+        let faded = ((whole - 0.3) / 0.7).clamp(0.0, 1.0);
         let trailing = self.trailing.map(|build| {
+            if faded <= 0.0 {
+                return div().into_any_element();
+            }
             div()
                 .rounded_full()
                 .bg(ground.alpha(PILL_COVER))
@@ -428,130 +441,118 @@ impl RenderOnce for TabDock {
         root.child(
             PillRow::new(self.id.clone(), &scroll_handle, group)
                 .ground(ground)
+                .there(whole, faded)
                 .trailing(trailing),
         )
     }
 }
 
-/// The resting row: a mark per page, a wider space between families.
-fn marks_row(
-    id: &ElementId,
-    tabs: &[DockTab],
-    active: Option<usize>,
+/// `tab`'s pill, and what stands in its place at rest: a mark per page, with
+/// a wider space before it where the family is not the `last` one's.
+fn resting(id: &ElementId, tab: DockTab, last: &mut Option<u8>) -> Pill {
+    let DockTab {
+        pill,
+        marks,
+        focused,
+    } = tab;
+    let Some(first) = marks.first() else {
+        return pill;
+    };
+    let family = kind_family(first.kind);
+    let before = match last.replace(family) {
+        Some(last) if last != family => CLUSTER_BREAK,
+        _ => 0.0,
+    };
+    let pair = marks.len() > 1;
+    let width = if pair { PAIR_MARK_WIDTH } else { MARK_WIDTH };
+    let key: SharedString = pill.key.clone().unwrap_or_else(|| pill.label.clone());
+    let loading = pill.loading;
+    let rest = Rest {
+        width: width * marks.len() as f32,
+        before,
+        plain: !pair && !loading && first.icon.is_none(),
+        pair,
+        build: std::rc::Rc::new({
+            let id = id.clone();
+            move |window, cx| {
+                let theme = Theme::of(window, cx);
+                let mut slot = div().flex_none().flex().flex_row().items_center();
+                for (j, m) in marks.iter().enumerate() {
+                    let mid = child_id(&child_id(&id, "mark"), format!("{key}-{j}"));
+                    let loading = loading && j == focused;
+                    slot = slot.child(resting_mark(
+                        mid, &key, *m, width, loading, theme, window, cx,
+                    ));
+                }
+                slot.into_any_element()
+            }
+        }),
+    };
+    pill.rest(rest)
+}
+
+/// One page's mark at rest, in a glass ring while the page is `loading`.
+#[allow(clippy::too_many_arguments)]
+fn resting_mark(
+    id: ElementId,
+    key: &SharedString,
+    m: DockMark,
+    width: f32,
+    loading: bool,
     theme: Theme,
     window: &mut Window,
     cx: &mut App,
-) -> AnyElement {
-    let mut row = div()
-        .id(child_id(id, "marks"))
-        .role(gpui::Role::TabList)
-        .h(px(MARK_ROW_HEIGHT))
-        .flex()
-        .flex_row()
-        .items_center();
-    let mut last = None;
-    for (i, tab) in tabs.iter().enumerate() {
-        let Some(first) = tab.marks.first() else {
-            continue;
-        };
-        let family = kind_family(first.kind);
-        let gap = match last {
-            Some(f) if f != family => CLUSTER_BREAK,
-            _ => 0.0,
-        };
-        last = Some(family);
-        let pair = tab.marks.len() > 1;
-        let width = if pair { PAIR_MARK_WIDTH } else { MARK_WIDTH };
-        let is_active = active == Some(i);
-        let key: SharedString = tab
-            .pill
-            .key
-            .clone()
-            .unwrap_or_else(|| tab.pill.label.clone());
-        let mut slot = div()
-            .id(child_id(&child_id(id, "tab"), key.clone()))
-            .ml(px(gap))
-            .flex()
-            .flex_row()
-            .items_center()
-            .role(gpui::Role::Tab)
-            .aria_label(tab.pill.label.clone())
-            .aria_selected(is_active);
-        for (j, m) in tab.marks.iter().enumerate() {
-            let focused = is_active && j == tab.focused;
-            let loading = tab.pill.loading && j == tab.focused;
-            let mid = child_id(&child_id(id, "mark"), format!("{key}-{j}"));
-            let scale = if focused { ACTIVE_SCALE } else { 1.0 };
-            let mark = match m.icon {
-                Some(icon) => div()
-                    .id(mid.clone())
-                    .debug_selector({
-                        let key = key.clone();
-                        move || format!("dock-icon-{key}")
-                    })
-                    .size(px(sand::MARK_SLOT * scale))
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(sand::icon(
-                        icon,
-                        sand::MARK_SLOT * scale,
-                        theme.palette.ink(2).solid(),
-                    ))
-                    .into_any_element(),
-                None => {
-                    let mark = KindMark::new(mid.clone(), m.kind)
-                        .hollow(m.hollow)
-                        .fades_in(motion::dock::MARKS)
-                        .scale(scale);
-                    match m.color {
-                        Some(c) => mark.color(c),
-                        None => mark,
-                    }
-                    .into_any_element()
-                }
-            };
-            let ring = loading.then(|| {
-                let ring = glass::use_state(
-                    child_id(&mid, "ring"),
-                    Kind::Rest,
-                    Mode {
-                        loading: true,
-                        ..Mode::default()
-                    },
-                    false,
-                    theme,
-                    window,
-                    cx,
-                );
-                let tone = m.color.map_or(Tone::Clear, Tone::Color);
-                div()
-                    .absolute()
-                    .left(px((width - LOADING_RING) / 2.0))
-                    .top(px((MARK_ROW_HEIGHT - LOADING_RING) / 2.0))
-                    .size(px(LOADING_RING))
-                    .child(glass::layer(
-                        ring,
-                        Spec::new(tone, LOADING_RING / 2.0).ground(glass::Ground::Uneven),
-                        theme,
-                    ))
-            });
-            slot = slot.child(
-                div()
-                    .relative()
-                    .w(px(width))
-                    .h(px(MARK_ROW_HEIGHT))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .children(ring)
-                    .child(mark),
-            );
+) -> impl IntoElement {
+    let mark = match m.icon {
+        Some(icon) => {
+            let key = key.clone();
+            div()
+                .id(id.clone())
+                .debug_selector(move || format!("dock-icon-{key}"))
+                .flex_none()
+                .child(sand::icon(
+                    icon,
+                    sand::MARK_SLOT,
+                    theme.palette.ink(2).solid(),
+                ))
+                .into_any_element()
         }
-        row = row.child(slot);
-    }
-    row.into_any_element()
+        None => leaving_mark((m.kind, m.color), m.hollow, 0.0, theme.palette).into_any_element(),
+    };
+    let ring = loading.then(|| {
+        let ring = glass::use_state(
+            child_id(&id, "ring"),
+            Kind::Rest,
+            Mode {
+                loading: true,
+                ..Mode::default()
+            },
+            false,
+            theme,
+            window,
+            cx,
+        );
+        let tone = m.color.map_or(Tone::Clear, Tone::Color);
+        div()
+            .absolute()
+            .left(px((width - LOADING_RING) / 2.0))
+            .top(px((REST_HEIGHT - LOADING_RING) / 2.0))
+            .size(px(LOADING_RING))
+            .child(glass::layer(
+                ring,
+                Spec::new(tone, LOADING_RING / 2.0).ground(glass::Ground::Uneven),
+                theme,
+            ))
+    });
+    div()
+        .relative()
+        .w(px(width))
+        .h(px(REST_HEIGHT))
+        .flex()
+        .items_center()
+        .justify_center()
+        .children(ring)
+        .child(mark)
 }
 
 #[cfg(test)]

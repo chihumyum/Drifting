@@ -57,7 +57,7 @@ impl Workspace {
 }
 
 /// Whether the page has prose or an entry of its own to act on.
-fn has_actions(target: Option<&Target>, cx: &App) -> bool {
+pub(super) fn has_actions(target: Option<&Target>, cx: &App) -> bool {
     target.is_some_and(|target| {
         !crate::pages::without_corner_tools(target, cx)
             && (crate::book::doc_of(target).is_some()
@@ -90,13 +90,19 @@ fn round(
     div()
         .absolute()
         .right(px(round_right(look.place)))
-        .bottom(px(ws.phone.foot_up + ROUND_UP))
+        .bottom(px(
+            ws.phone.foot_up + ROUND_UP - ws.phone.ways.around.aside()
+        ))
         // The press is the button's, not the text's under it, and the text
         // does not show through it.
         .occlude()
         .rounded_full()
         .bg(cover)
-        .when(look.dim, |el| el.opacity(super::super::chrome::MOON_DIM))
+        .opacity(if look.dim {
+            super::super::chrome::MOON_DIM
+        } else {
+            ws.phone.ways.around.faded()
+        })
         .child(
             glass::glass_box(
                 id,
@@ -136,6 +142,9 @@ pub(super) fn corner(
     cx: &mut Context<Workspace>,
 ) -> Vec<AnyElement> {
     let mut rounds = Vec::new();
+    if ws.phone.ways.around.faded() <= 0.0 {
+        return rounds;
+    }
     if ws.has_bottom_view(cx) {
         let shown = matches!(stand, Stand::Foot | Stand::FootFull);
         let label = if shown {

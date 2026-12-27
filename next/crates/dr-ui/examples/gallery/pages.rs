@@ -2326,7 +2326,7 @@ fn dock(g: &Gallery, window: &mut Window, cx: &mut Context<Gallery>) -> impl Int
                     Pill::new("守塔人　旧港")
                         .key("split")
                         .mark(sand::Kind::Element, story(1))
-                        .content(move |window, cx| {
+                        .content(move |_, window, cx| {
                             let p = Theme::of(window, cx).palette;
                             let mut both = row().gap(px(8.0));
                             for (n, (name, color)) in halves.into_iter().enumerate() {

@@ -12,7 +12,10 @@ use dr_ui::{
     anim,
     components::{DockTab, Pill, TabDock},
     sand,
-    tokens::{glass::PILL_HEIGHT, motion::dwell::DOCK_COLLAPSE},
+    tokens::{
+        glass::PILL_HEIGHT,
+        motion::{dock::GROW, dwell::DOCK_COLLAPSE},
+    },
 };
 use gpui::{
     Context, IntoElement, Modifiers, MouseButton, ParentElement as _, Render, Styled as _,
@@ -42,7 +45,8 @@ impl Render for Host {
         let me = cx.entity();
         let drops = self.drops.clone();
         // Pills of fixed width (60px inside, 10px either side): pill i spans
-        // 84 i .. 84 i + 80 once the dock is open.
+        // 84 i .. 84 i + 80 once the dock is open. At rest the first is a
+        // small pill, the others marks of 20 after it.
         let tabs = self
             .order
             .iter()
@@ -50,7 +54,7 @@ impl Render for Host {
                 DockTab::new(
                     Pill::new(*name)
                         .mark(sand::Kind::Element, None)
-                        .content(|_, _| div().w(px(60.0)).h(px(20.0)).into_any_element()),
+                        .content(|_, _, _| div().w(px(60.0)).h(px(20.0)).into_any_element()),
                 )
             })
             .collect();
@@ -119,7 +123,7 @@ fn is_open(view: &gpui::Entity<Host>, cx: &mut VisualTestContext) -> bool {
 
 /// Where the dock starts.
 const ORIGIN: f32 = 40.0;
-/// Over the resting marks (three marks of 20 in a 22px row).
+/// Over the row at rest (22px high).
 const MARKS: (f32, f32) = (10.0, 11.0);
 const AWAY: (f32, f32) = (600.0, 400.0);
 
@@ -144,6 +148,9 @@ fn the_dock_opens_under_the_hand_and_folds_after_its_wait(cx: &mut TestAppContex
     pass(cx, DOCK_COLLAPSE - Duration::from_millis(60));
     assert!(is_open(&view, cx), "still waiting");
     pass(cx, Duration::from_millis(120));
+    pass(cx, GROW.duration / 8);
+    assert!(is_open(&view, cx), "on its way back");
+    pass(cx, GROW.duration);
     assert!(!is_open(&view, cx), "folded back");
     // Kept open by its owner, with no one there; and let go again.
     view.update(cx, |h, cx| {
@@ -151,12 +158,14 @@ fn the_dock_opens_under_the_hand_and_folds_after_its_wait(cx: &mut TestAppContex
         cx.notify();
     });
     frame(cx);
+    pass(cx, GROW.duration);
     assert!(is_open(&view, cx));
     view.update(cx, |h, cx| {
         h.kept_open = false;
         cx.notify();
     });
     frame(cx);
+    pass(cx, GROW.duration);
     assert!(!is_open(&view, cx));
 }
 
@@ -206,6 +215,7 @@ fn let_go_off_the_row_nothing_moves_and_the_dock_folds(cx: &mut TestAppContext) 
     // Let go away from it, it waits as if just left.
     assert!(is_open(&view, cx), "waits once let go");
     pass(cx, DOCK_COLLAPSE + Duration::from_millis(60));
+    pass(cx, GROW.duration);
     let (drops, order) = view.read_with(cx, |h, _| (h.drops.borrow().clone(), h.order.clone()));
     assert!(drops.is_empty(), "{drops:?}");
     assert_eq!(order, vec!["一", "二", "三"]);

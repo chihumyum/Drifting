@@ -66,6 +66,8 @@ pub struct ChoiceState {
     keys: Vec<ElementId>,
     /// Each pill's words at their own width (a dock pill grows to it).
     natural: Vec<Option<f32>>,
+    /// How far each pill of a row that rests is named there, by who they are.
+    named: HashMap<ElementId, anim::Tween>,
     /// The pill in the hand, while it is.
     drag: Option<Session>,
     /// Pills making way or landing, by who they are.
@@ -121,6 +123,7 @@ impl ChoiceState {
             selected_key: None,
             keys: Vec::new(),
             natural: vec![None; n],
+            named: HashMap::new(),
             drag: None,
             slides: HashMap::new(),
             reveal: Some(RevealMode::Snap),
@@ -859,9 +862,28 @@ pub struct Pill {
     pub loading: bool,
     /// What the pill holds instead of its mark and name (a split tab's two
     /// halves); the name still names it and its copy in the hand.
-    pub content: Option<super::Build>,
+    pub content: Option<Content>,
     /// The round button it opens out of, and how far it has.
     opened: Option<(sand::Icon, f32)>,
+    /// What stands in its place while the row rests.
+    rest: Option<Rest>,
+}
+
+/// What a pill holds, for how far its row is whole: at 0 it rests, small.
+type Content = Rc<dyn Fn(f32, &mut Window, &mut App) -> AnyElement>;
+
+/// What stands in a pill's place while the row rests
+/// ([`PillGroup::whole`]), unless it is the chosen one.
+#[derive(Clone)]
+pub(super) struct Rest {
+    pub width: f32,
+    /// Room before it, more than a mark has by itself.
+    pub before: f32,
+    /// It is the pill's own mark and nothing else.
+    pub plain: bool,
+    /// Two marks, which are not where the pill has them.
+    pub pair: bool,
+    pub build: super::Build,
 }
 
 impl std::fmt::Debug for Pill {
@@ -888,7 +910,14 @@ impl Pill {
             loading: false,
             content: None,
             opened: None,
+            rest: None,
         }
+    }
+
+    /// What stands in its place while the row rests.
+    pub(super) fn rest(mut self, rest: Rest) -> Pill {
+        self.rest = Some(rest);
+        self
     }
 
     /// The pill opens out of a round button with `icon` (a row's `+`): at
@@ -914,10 +943,11 @@ impl Pill {
         self
     }
 
-    /// Draw `build` inside the pill instead of the mark and name.
+    /// Draw `build` inside the pill instead of the mark and name. It is told
+    /// how far the row is whole: at 0 the pill is as small as it rests.
     pub fn content(
         mut self,
-        build: impl Fn(&mut Window, &mut App) -> AnyElement + 'static,
+        build: impl Fn(f32, &mut Window, &mut App) -> AnyElement + 'static,
     ) -> Pill {
         self.content = Some(Rc::new(build));
         self
@@ -1003,7 +1033,7 @@ pub struct PillGroup {
     on_change: Option<OnSelect>,
     drag: Option<Drag>,
     map_pill: Option<EachPill>,
-    grown_since: Option<Instant>,
+    whole: Option<f32>,
     on_lift: Option<OnLift>,
     ground: Option<Rgb>,
     scroll: Option<gpui::ScrollHandle>,
@@ -1018,7 +1048,7 @@ impl PillGroup {
             on_change: None,
             drag: None,
             map_pill: None,
-            grown_since: None,
+            whole: None,
             on_lift: None,
             ground: None,
             scroll: None,
@@ -1121,12 +1151,13 @@ impl PillGroup {
         self
     }
 
-    /// The row has just appeared out of a row of marks (the tab dock
-    /// opening): each pill grows from a mark's width to its own on the dock
-    /// pill's curve, its words come in last and the mark it grew from
-    /// spreads away under the glass.
-    pub fn grown_since(mut self, since: Option<Instant>) -> Self {
-        self.grown_since = since;
+    /// How far the row is whole (the tab dock): at 0 it rests, the chosen
+    /// pill small, by its name, and every other one as what it rests as
+    /// (its mark); on the way each grows from that to its own width, its
+    /// words come in last and the mark it grew from spreads away under the
+    /// glass. Back is the same way.
+    pub(super) fn whole(mut self, whole: f32) -> Self {
+        self.whole = Some(whole);
         self
     }
 
@@ -1238,7 +1269,7 @@ impl gpui::Render for DraggedPill {
         );
         let id: ElementId = "dr-ui-dragged-pill".into();
         let face = match &self.pill.content {
-            Some(build) => build(window, cx),
+            Some(build) => build(1.0, window, cx),
             None => self.pill.face(&id, p, theme.touch()).into_any_element(),
         };
         glass::surface(
@@ -1403,9 +1434,13 @@ impl RenderOnce for PillGroup {
         let p = theme.palette;
         let s = theme.scale;
         let size = theme.density.controls();
-        let pill_h = size.round;
         let phone = theme.touch();
+        let whole = self.whole.unwrap_or(1.0);
+        let between = |small: f32, full: f32| small + (full - small) * whole;
+        let pill_h = between(REST_HEIGHT, size.round);
         let (before, after, words) = pill_measures(&theme);
+        let (before, after) = (between(REST_PAD, before), between(REST_PAD, after));
+        let words = between(s.caption - 1.0, words);
         let n = self.pills.len();
         let selected = self.selected;
         let reduce = theme.reduce_motion;
@@ -1443,19 +1478,39 @@ impl RenderOnce for PillGroup {
             f(false, window, cx);
         }
         anim::keep_going(moving, window);
-        let grow = self
-            .grown_since
-            .filter(|_| !reduce)
-            .map(|since| now.saturating_duration_since(since))
-            .filter(|e| reorder::growing(*e));
-        anim::keep_going(grow.is_some(), window);
+        // How far each is a pill: all of them as far as the row is whole,
+        // the chosen one wherever that is.
+        let open: Vec<f32> = match self.whole {
+            None => vec![1.0; n],
+            Some(whole) => {
+                let (open, naming) = state.update(cx, |st, _| {
+                    let mut named = HashMap::with_capacity(n);
+                    let mut naming = false;
+                    let open = keys.iter().enumerate().map(|(i, key)| {
+                        let to = if i == selected { 1.0 } else { 0.0 };
+                        let still = || anim::Tween::still(to);
+                        let mut one = st.named.remove(key).unwrap_or_else(still);
+                        one.retarget_motion(to, now, motion::dock::GROW, reduce);
+                        naming |= !one.settled(now);
+                        let is = one.value(now);
+                        named.insert(key.clone(), one);
+                        is + (1.0 - is) * whole
+                    });
+                    let open = open.collect();
+                    st.named = named;
+                    (open, naming)
+                });
+                anim::keep_going(naming, window);
+                open
+            }
+        };
         let mut row = div()
             .id(self.id.clone())
             .role(gpui::Role::TabList)
             .flex()
             .flex_row()
             .flex_none()
-            .gap(px(if phone { pill::APART } else { PILL_GAP }))
+            .gap(px(if phone { pill::APART } else { PILL_GAP * whole }))
             .items_center();
         if let Some(drag) = &self.drag {
             row = (drag.row)(state.clone(), self.on_lift.clone(), row);
@@ -1468,27 +1523,28 @@ impl RenderOnce for PillGroup {
                 .ground(Ground::Uneven);
             let ink = p.ink(if on { 1 } else { 2 });
             let f = self.on_change.clone();
-            let face = match &pill.content {
-                Some(build) => build(window, cx),
+            let open = open[i];
+            let face = (open > 0.0).then(|| match &pill.content {
+                Some(build) => build(whole, window, cx),
                 None => pill.face(&pid, p, phone).into_any_element(),
-            };
+            });
             // Growing: the words at their own width, measured, fading in
             // behind the glass as it widens; the mark it grew from spreading
             // away where the pill's own mark leads. Out of a round button the
             // same way, the button's icon going.
-            let opacity = match (pill.opened, grow) {
+            let opacity = match (pill.opened, self.whole) {
                 (Some((_, t)), _) => Some(t),
-                (None, Some(elapsed)) => Some(reorder::content_opacity(elapsed)),
+                (None, Some(_)) => Some(reorder::content_opacity(open)),
                 (None, None) => None,
             };
-            let (face, width, spread) = match opacity {
+            let (face, width, spread) = match opacity.filter(|_| face.is_some()) {
                 Some(opacity) => {
                     let measured = state.clone();
                     let words = div()
                         .flex_none()
                         .relative()
-                        .opacity(opacity)
-                        .child(face)
+                        .when(opacity < 1.0, |el| el.opacity(opacity))
+                        .children(face)
                         .child(
                             canvas(
                                 move |b, _, cx| {
@@ -1506,7 +1562,7 @@ impl RenderOnce for PillGroup {
                             .size_full(),
                         );
                     let own = natural[i].map(|w| before + w + after);
-                    let (width, over) = match (pill.opened, grow) {
+                    let (width, over) = match (pill.opened, &pill.rest) {
                         (Some((icon, t)), _) => {
                             let own = own.unwrap_or(pill_h);
                             let button = div()
@@ -1519,25 +1575,64 @@ impl RenderOnce for PillGroup {
                                 .justify_center()
                                 .opacity(1.0 - t)
                                 .child(sand::icon(icon, size.round_icon, p.ink(2).solid()));
-                            (pill_h + (own - pill_h) * t, Some(button.into_any_element()))
-                        }
-                        (None, elapsed) => {
-                            let elapsed = elapsed.unwrap_or_default();
-                            let sp = reorder::spread(elapsed);
                             (
-                                reorder::grown_width(own.unwrap_or(reorder::MARK_WIDTH), elapsed),
-                                pill.mark.filter(|_| sp < 1.0).map(|(kind, color)| {
-                                    spreading_mark(kind, color, sp, p).into_any_element()
-                                }),
+                                Some(pill_h + (own - pill_h) * t),
+                                Some(button.into_any_element()),
                             )
                         }
+                        (None, Some(rest)) if open < 1.0 => {
+                            let own = own.unwrap_or(rest.width);
+                            // Its mark from where it rests to where it leads.
+                            let from = (rest.width - sand::MARK_SLOT) / 2.0;
+                            let at = from + (before - from) * open;
+                            let over = match pill.mark {
+                                Some((kind, color)) if rest.plain => div()
+                                    .absolute()
+                                    .top_0()
+                                    .bottom_0()
+                                    .left(px(at))
+                                    .flex()
+                                    .items_center()
+                                    .child(leaving_mark((kind, color), pill.preview, open, p))
+                                    .into_any_element(),
+                                _ => div()
+                                    .absolute()
+                                    .top_0()
+                                    .bottom_0()
+                                    .left(px(at - from))
+                                    .flex()
+                                    .items_center()
+                                    .opacity(if rest.pair {
+                                        (1.0 - open / 0.6).max(0.0)
+                                    } else {
+                                        1.0 - opacity
+                                    })
+                                    .child((rest.build)(window, cx))
+                                    .into_any_element(),
+                            };
+                            let width = rest.width + (own - rest.width) * open;
+                            (Some(width), Some(over))
+                        }
+                        (None, _) => (None, None),
                     };
-                    (words.into_any_element(), Some(width), over)
+                    (Some(words.into_any_element()), width, over)
                 }
-                None => (face, None, None),
+                None => match &pill.rest {
+                    Some(rest) if face.is_none() => {
+                        let resting = (rest.build)(window, cx);
+                        (None, Some(rest.width), Some(resting))
+                    }
+                    _ => (face, None, None),
+                },
             };
+            let (before, after) = if open > 0.0 {
+                (before, after)
+            } else {
+                (0.0, 0.0)
+            };
+            let apart = pill.rest.as_ref().map_or(0.0, |rest| rest.before) * (1.0 - whole);
             let (dx, dy) = offsets[i];
-            let el = glass::glass_box(
+            let glass = glass::use_state(
                 pid.clone(),
                 Kind::Rest,
                 Mode {
@@ -1545,12 +1640,26 @@ impl RenderOnce for PillGroup {
                     ..Mode::default()
                 },
                 on && !wave.travelling(),
-                spec,
+                theme,
                 window,
                 cx,
+            );
+            // What rests as its mark alone has nothing under it.
+            let under = (open > 0.0).then(|| {
+                div()
+                    .absolute()
+                    .inset_0()
+                    .rounded_full()
+                    .bg(cover)
+                    .when(open < 1.0, |el| el.opacity(open))
+                    .child(glass::layer(glass.clone(), spec, theme))
+            });
+            let el = glass::wire(
+                div().id(pid.clone()).relative().children(under),
+                &glass,
+                true,
             )
-            .relative()
-            .bg(cover)
+            .when(apart > 0.0, |el| el.ml(px(apart)))
             .h(px(pill_h))
             .pl(px(before))
             .pr(px(after))
@@ -1566,9 +1675,9 @@ impl RenderOnce for PillGroup {
             .when(dx != 0.0 || dy != 0.0, |el| el.left(px(dx)).top(px(dy)))
             // Its copy is in the hand; its slot stays.
             .when(lifted.as_ref() == Some(&pid), |el| el.opacity(0.0))
-            .child(wave.over(i, spec, p))
+            .when(open > 0.0, |el| el.child(wave.over(i, spec, p)))
             .children(spread)
-            .child(face)
+            .children(face)
             .role(gpui::Role::Tab)
             .aria_label(pill.label.clone())
             .aria_selected(on)
@@ -1590,6 +1699,10 @@ impl RenderOnce for PillGroup {
 /// A pill's padding either side of its words.
 const PILL_PAD: f32 = 10.0;
 
+/// The chosen pill while the row rests: its height, and its padding.
+pub(super) const REST_HEIGHT: f32 = 22.0;
+const REST_PAD: f32 = 8.0;
+
 /// A pill's room before and after what is in it, and how large its words are.
 fn pill_measures(theme: &Theme) -> (f32, f32, f32) {
     if theme.touch() {
@@ -1599,39 +1712,28 @@ fn pill_measures(theme: &Theme) -> (f32, f32, f32) {
     }
 }
 
-/// The mark a dock pill grew from, `t` of the way to gone: wider and taller
-/// and fainter where the pill's own mark leads its words.
-fn spreading_mark(
-    kind: sand::Kind,
-    color: Option<Rgb>,
+/// The mark a dock pill grows from, `t` of the way to gone: wider and taller
+/// and fainter. At 0 it is as it rests.
+pub(super) fn leaving_mark(
+    (kind, color): (sand::Kind, Option<Rgb>),
+    hollow: bool,
     t: f32,
-    palette: &'static crate::tokens::Palette,
+    palette: &'static Palette,
 ) -> impl IntoElement {
     let (sx, sy) = reorder::SPREAD_SCALE;
     let look = sand::MarkLook {
         kind,
         color,
-        hollow: false,
+        hollow,
         level: 1.0 - t,
         stretch: (1.0 + (sx - 1.0) * t, 1.0 + (sy - 1.0) * t),
     };
-    div()
-        .absolute()
-        .top_0()
-        .bottom_0()
-        .left(px(PILL_PAD))
-        .w(px(sand::MARK_SLOT))
-        .flex()
-        .items_center()
-        .child(
-            canvas(
-                |_, _, _| (),
-                move |bounds, _, window, cx| {
-                    sand::paint_kind_mark(bounds, 1.0, look, palette, window, cx)
-                },
-            )
-            .size(px(sand::MARK_SLOT)),
-        )
+    canvas(
+        |_, _, _| (),
+        move |bounds, _, window, cx| sand::paint_kind_mark(bounds, 1.0, look, palette, window, cx),
+    )
+    .size(px(sand::MARK_SLOT))
+    .flex_none()
 }
 
 #[cfg(test)]

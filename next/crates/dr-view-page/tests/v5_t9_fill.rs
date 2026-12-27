@@ -20,7 +20,8 @@ use dr_ui::sand::Icon;
 use dr_workspace::{Actor, Workspace as Library};
 use gpui::{
     App, AppContext as _, Context, Entity, IntoElement, Modifiers, MouseButton, Render,
-    TestAppContext, VisualTestContext, Window, div, point, px, size,
+    ScrollDelta, ScrollEvent, ScrollSource, TestAppContext, TouchPhase, VisualTestContext, Window,
+    div, point, px, size,
 };
 use serde_json::json;
 
@@ -425,6 +426,23 @@ fn above_a_fill_the_pill_row_is_dots_that_grow_under_the_hand(cx: &mut TestAppCo
         assert!(
             cx.debug_bounds(DOCK_NEW).is_some(),
             "{place:?} filled: under the hand the dots grow into pills"
+        );
+        leave_dock(cx);
+        assert!(
+            cx.debug_bounds(DOCK_NEW).is_some(),
+            "{place:?} filled: they stay when the hand leaves"
+        );
+        cx.simulate_event(ScrollEvent {
+            position: point(px(640.0), px(560.0)),
+            delta: ScrollDelta::Pixels(point(px(0.0), px(-20.0))),
+            modifiers: Modifiers::none(),
+            touch_phase: TouchPhase::Moved,
+            source: ScrollSource::Pointer,
+        });
+        draw(cx);
+        assert!(
+            cx.debug_bounds(DOCK_NEW).is_none(),
+            "{place:?} filled: until the panel is scrolled on"
         );
         view.update_in(cx, |ws, window, cx| {
             ws.exit_fill(window, cx);

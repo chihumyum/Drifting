@@ -12,7 +12,7 @@ use dr_ui::{
     glass::{self, Ground, Kind, Mode, Spec, Tone},
     sand::{self, Icon},
     style::DrStyled,
-    tokens::{Palette, motion},
+    tokens::{Palette, TypeScale, motion},
     touch::{self, pill},
 };
 use gpui::{
@@ -24,12 +24,13 @@ use gpui::{
 
 use super::super::sidebar::Side;
 use super::super::{Workspace, chrome};
+use super::cards::{self, Card};
 use super::papers::{Face, centered};
 use super::stand::{self, Stand};
 use super::{FOOT_RADIUS, FOOT_ROW, GRAB, ROUND, ROUND_APART, ROUND_SIDE, Room};
 use crate::strings::t;
 
-/// A paper's mark in the row.
+/// A paper's mark in the row, before its name is out.
 const MARK_W: f32 = 34.0;
 /// Half of a pair of moons: its two buttons overlap a little.
 const HALF_MOON: f32 = 34.0;
@@ -37,20 +38,71 @@ const MOON: f32 = 24.0;
 /// Room between the pills and the rounds they go on under.
 const PILL_PAD: f32 = 4.0;
 
+/// The row's measures: the whole of it, and as small as it is once the page
+/// is read on, the front one by its name and the others by their marks (the
+/// author, 2026-12-27: 「当前打开的药丸向下收、变小，字也变小，居中；别的药丸变
+/// 成记号，也变小」).
+#[derive(Clone, Copy)]
+struct Cut {
+    height: f32,
+    /// The room a mark alone has.
+    alone: f32,
+    /// A mark's size, of its own.
+    mark: f32,
+    before: f32,
+    gap: f32,
+    after: f32,
+    words: f32,
+    line: f32,
+}
+
+/// The front pill's height in the small row, and what is left over it.
+const SMALL: f32 = 26.0;
+const SMALL_OVER: f32 = 10.0;
+
+impl Cut {
+    /// `whole` of the way from the small one to the whole one.
+    fn at(whole: f32, s: &TypeScale) -> Cut {
+        let between = |small: f32, full: f32| small + (full - small) * whole;
+        Cut {
+            height: between(SMALL, pill::HEIGHT),
+            alone: between(24.0, MARK_W),
+            mark: between(0.8, 1.0),
+            before: between(4.0, pill::BEFORE),
+            gap: between(1.0, pill::GAP),
+            after: between(10.0, pill::AFTER),
+            words: between(s.caption - 1.0, s.body),
+            line: between(s.line_caption, s.line_body),
+        }
+    }
+
+    fn around(&self) -> f32 {
+        self.before + pill::MARK + self.gap + self.after
+    }
+}
+
+/// One paper's pill, as it comes to be what it is.
+struct Opening {
+    /// A new one grows out of its mark.
+    grown: Tween,
+    /// It is the front one, whose name stays.
+    front: Tween,
+}
+
 /// The row of open papers: all of them, sliding along under a finger once
 /// they are more than fit.
 #[derive(Default)]
 pub(super) struct Pills {
     scroll: ScrollHandle,
-    /// How far each paper's pill is open, from its mark alone to its name
-    /// beside it.
-    open: HashMap<String, Tween>,
+    open: HashMap<String, Opening>,
     /// The front paper, the width of each open pill (its name is read after
-    /// the first frames), whether all were open, and the row's own width, when
-    /// it last went to the front one.
-    shown: Option<(Option<usize>, Vec<i32>, bool, i32)>,
+    /// the first frames) and the row's own width, when it last went to the
+    /// front one.
+    shown: Option<(Option<usize>, Vec<i32>, i32)>,
     /// The row keeps the front one in its middle while the pills open.
     following: bool,
+    /// Where that is.
+    along: f32,
     /// On its way there.
     glide: RowGlide,
 }
@@ -61,13 +113,14 @@ impl Pills {
         self.scroll.max_offset().x > px(0.5)
     }
 
-    /// How far each of `faces` is open now, all of them or the one in
-    /// `front`; whether one is on its way.
+    /// How far each of `faces` is open now, from its mark alone to its name
+    /// beside it: the one in `front`, and the others as far as the row is
+    /// `whole`. Whether one is on its way.
     fn opened(
         &mut self,
         faces: &[Face],
         front: Option<usize>,
-        all: bool,
+        whole: f32,
         reduce: bool,
     ) -> (Vec<f32>, bool) {
         let now = anim::now();
@@ -80,13 +133,18 @@ impl Pills {
             .iter()
             .enumerate()
             .map(|(i, face)| {
-                let to = if all || front == Some(i) { 1.0 } else { 0.0 };
-                let new = || Tween::still(if more { 0.0 } else { to });
-                let mut tween = self.open.remove(&face.key).unwrap_or_else(new);
-                tween.retarget_motion(to, now, motion::DOCK_PILL, reduce);
-                moving |= !tween.settled(now);
-                let value = tween.value(now);
-                open.insert(face.key.clone(), tween);
+                let to = if front == Some(i) { 1.0 } else { 0.0 };
+                let new = || Opening {
+                    grown: Tween::still(if more { 0.0 } else { 1.0 }),
+                    front: Tween::still(to),
+                };
+                let mut one = self.open.remove(&face.key).unwrap_or_else(new);
+                (one.grown).retarget_motion(1.0, now, motion::DOCK_PILL, reduce);
+                (one.front).retarget_motion(to, now, motion::DOCK_PILL, reduce);
+                moving |= !one.grown.settled(now) || !one.front.settled(now);
+                let named = one.front.value(now);
+                let value = one.grown.value(now) * (named + (1.0 - named) * whole);
+                open.insert(face.key.clone(), one);
                 value
             })
             .collect();
@@ -96,14 +154,13 @@ impl Pills {
 
     /// Brings the paper in front into the middle of a row `room` wide, when
     /// it is another one than before, papers came or went or got another name
-    /// (`full` are their open pills' widths) or their pills opened: the row
-    /// slides there. Drawn for the first time or turned with the window, it
-    /// is there at once. Whether it is on its way.
-    #[allow(clippy::too_many_arguments)]
+    /// (`full` are their open pills' widths): the row slides there. Drawn for
+    /// the first time, or made wider or narrower while it was there (by the
+    /// window, or as the page is read), it is there at once. Whether it is on
+    /// its way.
     fn bring(
         &mut self,
         front: Option<usize>,
-        all: bool,
         full: &[f32],
         widths: &[f32],
         moving: bool,
@@ -111,12 +168,16 @@ impl Pills {
         reduce: bool,
     ) -> bool {
         let full = full.iter().map(|w| w.round() as i32).collect();
-        let shown = Some((front, full, all, room.round() as i32));
+        let shown = Some((front, full, room.round() as i32));
         // The 「新建」 page stands after the last.
         let front = front.unwrap_or(widths.len());
         let along = -stand::pills_along(widths, front, room);
         if self.shown != shown {
-            let turned = self.shown.as_ref().map(|was| was.3) != Some(room.round() as i32);
+            let at = f32::from(self.scroll.offset().x);
+            let turned = self
+                .shown
+                .as_ref()
+                .is_none_or(|was| was.2 != room.round() as i32 && (at - self.along).abs() < 1.0);
             self.shown = shown;
             self.glide.stop();
             self.following = turned || reduce;
@@ -128,6 +189,7 @@ impl Pills {
             self.following = moving;
             self.scroll.set_offset(gpui::point(px(along), px(0.0)));
         }
+        self.along = along;
         self.glide.aim(along);
         let most = widths.iter().sum::<f32>() - room;
         self.glide.step(&self.scroll, most)
@@ -139,16 +201,31 @@ impl Workspace {
     pub(super) fn on_pills(&self, at: Point<Pixels>, stand: Stand, window: &Window) -> bool {
         let w = f32::from(window.viewport_size().width);
         let x = f32::from(at.x);
-        let [left, right] = [Side::Left, Side::Right].map(|side| moons_width(self, side, stand));
-        x > ROUND_SIDE + left && x < w - ROUND_SIDE - right - ROUND_APART - ROUND
+        let there = self.phone.ways.around.there();
+        let [left, right] =
+            [Side::Left, Side::Right].map(|side| moons_width(self, side, stand) * there);
+        let new = (ROUND_APART + ROUND) * there;
+        x > ROUND_SIDE + left && x < w - ROUND_SIDE - right - new
     }
 
-    /// Every pill with its name, as they are at first (the author,
-    /// 2026-12-27: 「要不直接让底部药丸默认全都展开得了」), or the front one
-    /// alone: a finger held on one turns it over. Kept with the book's layout.
-    pub(super) fn turn_pills(&mut self, cx: &mut Context<Self>) {
-        self.papers_marked = !self.papers_marked;
-        self.changed(cx);
+    /// How much of the window's foot is the row's.
+    pub(super) fn row_height(&self) -> f32 {
+        let small = self.small_row_up() + SMALL + SMALL_OVER;
+        small + (self.phone.room.foot_height() - small) * self.phone.ways.around.there()
+    }
+
+    /// How far over the window's foot the small row stands: just clear of the
+    /// system's own line.
+    fn small_row_up(&self) -> f32 {
+        (self.phone.room.foot - 9.0).max(6.0)
+    }
+
+    /// A finger held on the pill at `index`: what ⋯ opens, for that paper,
+    /// which comes to the front for it (the author, 2026-12-27: 「长按哪个药丸
+    /// 改为和点三点按钮一样，唤出那个菜单来」).
+    fn paper_card(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.bring_paper(index, window, cx);
+        self.show_card(Some(Card::Page), cx);
     }
 }
 
@@ -172,7 +249,9 @@ pub(super) fn fade(p: &Palette, up: f32) -> impl IntoElement {
 /// The row at the window's foot. It has no ground of its own: its rounds and
 /// pills lie on whatever is under them, each on as much of the paper's as the
 /// desktop's pills (the author, 2026-12-27: 「那些按钮也和桌面端底部药丸有同样
-/// 的不透明度，然后移除它们的实色背景」).
+/// 的不透明度，然后移除它们的实色背景」). As a page is read on, its rounds
+/// go and the papers alone are left, small and low in the window's middle; a
+/// tap anywhere on it brings it all back.
 pub(super) fn row(
     ws: &mut Workspace,
     stand: Stand,
@@ -180,7 +259,7 @@ pub(super) fn row(
     window: &mut Window,
     cx: &mut Context<Workspace>,
 ) -> AnyElement {
-    let height = room.foot_height();
+    let height = ws.row_height();
     let p = Theme::of(window, cx).palette;
     let (ground, cover) = (super::paper_ground(ws, p), super::cover(ws, p));
     let entity = cx.entity();
@@ -193,10 +272,11 @@ pub(super) fn row(
         window,
         cx,
     );
+    let (there, faded) = (ws.phone.ways.around.there(), ws.phone.ways.around.faded());
     let left = moons(ws, Side::Left, stand, window, cx);
-    let right = moons(ws, Side::Right, stand, window, cx);
+    let right = (faded > 0.0).then(|| moons(ws, Side::Right, stand, window, cx));
     let [left_w, right_w] = [Side::Left, Side::Right].map(|side| moons_width(ws, side, stand));
-    let between = left_w + right_w + ROUND_APART + ROUND;
+    let between = (left_w + right_w + ROUND_APART + ROUND) * there;
     let w = f32::from(window.viewport_size().width);
     let papers = papers(
         ws,
@@ -207,9 +287,18 @@ pub(super) fn row(
     // The pills go on under the rounds beside them.
     let papers = PillRow::new("phone-papers", &ws.phone.pills.scroll, papers)
         .before(left_w - ROUND)
+        .end(ROUND_APART + right_w)
+        .there(there, faded)
         .ground(ground)
         .leading(Some(left))
         .trailing(Some(new.bg(cover).into_any_element()));
+    // Where the middle of it is over the window's foot.
+    let up = {
+        let small = ws.small_row_up() + SMALL / 2.0;
+        small + (room.foot + FOOT_ROW / 2.0 - small) * there
+    };
+    let top = height - up - FOOT_ROW / 2.0;
+    let whole = cx.entity();
     div()
         .id("phone-foot")
         .debug_selector(|| "phone-foot".into())
@@ -219,18 +308,35 @@ pub(super) fn row(
         .bottom_0()
         .h(px(height))
         .occlude()
-        .overflow_hidden()
+        .when(there < 0.5, |el| {
+            el.on_click(move |_, _, cx| {
+                whole.update(cx, |ws, cx| {
+                    ws.phone.ways.around.come();
+                    cx.notify();
+                })
+            })
+        })
         .child(
             div()
+                .absolute()
+                .top(px(top))
+                .left_0()
+                .right_0()
                 .h(px(FOOT_ROW))
                 .px(px(ROUND_SIDE))
-                .gap(px(ROUND_APART))
                 .flex()
                 .flex_row()
                 .items_center()
-                .child(div().flex_1().min_w_0().child(papers))
-                .child(right),
+                .child(div().flex_1().min_w_0().child(papers)),
         )
+        .children(right.map(|right| {
+            div()
+                .absolute()
+                .top(px(top + (FOOT_ROW - ROUND) / 2.0))
+                .right(px(ROUND_SIDE))
+                .opacity(faded)
+                .child(right)
+        }))
         .child(touch::fixed())
         .into_any_element()
 }
@@ -420,7 +526,7 @@ fn moons(
 
 /// How wide `face`'s pill is with its name: as wide as the name is, up to
 /// [`pill::MAX`].
-fn pill_width(face: &Face, theme: &Theme, window: &Window) -> f32 {
+fn pill_width(face: &Face, cut: Cut, theme: &Theme, window: &Window) -> f32 {
     if face.name.is_empty() {
         return MARK_W;
     }
@@ -441,16 +547,17 @@ fn pill_width(face: &Face, theme: &Theme, window: &Window) -> f32 {
         .text_system()
         .shape_line(name, px(theme.scale.body), &[run], None)
         .width();
-    let around = pill::BEFORE + pill::MARK + pill::GAP + pill::AFTER;
+    let words = f32::from(words) * cut.words / theme.scale.body;
     // A little over: a name is not cut by a fraction.
-    (around + f32::from(words).ceil() + 1.0).min(pill::MAX)
+    (cut.around() + words.ceil() + 1.0).min(pill::MAX)
 }
 
-/// The open papers, in the middle of a row at least `room` wide: the front
-/// one by name, the others by their marks, or all of them by name
-/// ([`Workspace::turn_pills`]). A preview, whose place the next page opened
-/// takes, has a hollow mark and a paler name, and a second tap on it keeps
-/// it, as a double click does in the desktop's dock.
+/// The open papers, in the middle of a row at least `room` wide: all of them
+/// by name, or, while the page is read on, the front one alone and small, the
+/// others by their marks (the author, 2026-12-27: 「当前entry药丸依然展示全名，
+/// 只有其他药丸变成记号」). A preview, whose place the next page opened takes, has a hollow mark and a
+/// paler name, and a second tap on it keeps it, as a double click does in the
+/// desktop's dock.
 fn papers(
     ws: &mut Workspace,
     room: f32,
@@ -462,27 +569,33 @@ fn papers(
     let book = ws.book.clone();
     let faces = ws.faces(cx);
     let front = ws.front_paper();
-    let all = !ws.papers_marked;
-    let (opened, moving) = ws
-        .phone
-        .pills
-        .opened(&faces, front, all, theme.reduce_motion);
+    let reduce = theme.reduce_motion;
+    let there = ws.phone.ways.around.there();
+    let cut = Cut::at(there, &s);
+    let (opened, moving) = ws.phone.pills.opened(&faces, front, there, reduce);
     anim::keep_going(moving, window);
     let full: Vec<f32> = faces
         .iter()
-        .map(|face| pill_width(face, &theme, window))
+        .map(|face| pill_width(face, cut, &theme, window))
         .collect();
     let cells: Vec<f32> = full
         .iter()
         .zip(&opened)
-        .map(|(full, open)| MARK_W + (full + pill::APART - MARK_W) * open)
+        .map(|(full, open)| cut.alone + (full + pill::APART - cut.alone) * open)
         .collect();
-    let reduce = theme.reduce_motion;
     let going = ws
         .phone
         .pills
-        .bring(front, all, &full, &cells, moving, room, reduce);
+        .bring(front, &full, &cells, moving, room, reduce);
     anim::keep_going(going, window);
+    // The small row has the front one in its very middle, however many are
+    // on either side.
+    let aside = front.map_or(0.0, |front| {
+        let start = ((room - cells.iter().sum::<f32>()) / 2.0).max(0.0);
+        let middle = start + cells[..front].iter().sum::<f32>() + cells[front] / 2.0;
+        let at = middle + f32::from(ws.phone.pills.scroll.offset().x);
+        (room / 2.0 - at) * (1.0 - there)
+    });
     let cover = super::cover(ws, p);
     let keys = faces
         .iter()
@@ -500,6 +613,8 @@ fn papers(
     let entity = cx.entity();
     let mut row = div()
         .flex_none()
+        .relative()
+        .left(px(aside))
         .min_w(px(room))
         .h(px(ROUND))
         .mx(px(PILL_PAD))
@@ -511,75 +626,93 @@ fn papers(
         let on = front == Some(index);
         let open = opened[index];
         let ink = |on: bool| if on { 1 } else { 2 };
-        // A mark alone lies on the paper as it is (the author, 2026-12-27:
-        // 「为什么没展开的药丸需要加小圆药丸底？不加也行吧」).
-        let named = on || all;
         let tone = face.color(&book).map_or(Tone::Clear, Tone::Color);
-        let spec = Spec::new(tone, pill::HEIGHT / 2.0)
+        let spec = Spec::new(tone, cut.height / 2.0)
             .ground(Ground::Uneven)
             .origin(glass::SAMPLE_ORIGINS[index % 4]);
         let mark = face.mark(
             format!("phone-paper-mark-{index}"),
             &book,
             p.ink(ink(on)).solid(),
+            cut.mark,
         );
         let selector = format!("phone-pill-{index}");
         let (go, held) = (entity.clone(), entity.clone());
-        let words = full[index] - pill::BEFORE - pill::MARK - pill::GAP - pill::AFTER;
+        // In the small row a tap is the row's, and nothing is held.
+        let small = there < 0.5;
+        let does = !small && cards::has_actions(face.target.as_ref(), cx);
+        let words = full[index] - cut.around();
         let apart = pill::APART * open;
-        let name = (open > 0.0).then(|| {
+        // Going, it is out of the way before its glass is.
+        let clear = ((open - 0.45) / 0.55).clamp(0.0, 1.0);
+        let name = (clear > 0.0).then(|| {
             div()
                 .flex_none()
                 .w(px(words.max(0.0)))
                 .truncate()
                 .font_role(Role::Structure)
-                .type_px(s.body, s.line_body)
+                .type_px(cut.words, cut.line)
                 .text_color(p.ink(if face.preview { 3 } else { ink(on) }).solid())
-                .when(open < 1.0, |el| el.opacity(open))
+                .when(clear < 1.0, |el| el.opacity(clear))
                 .child(face.name.clone())
         });
-        let pill = glass::glass_box(
-            ElementId::Name(format!("phone-pill-{}", face.key).into()),
-            if named { Kind::Rest } else { Kind::Hidden },
+        let id = ElementId::Name(format!("phone-pill-{}", face.key).into());
+        let state = glass::use_state(
+            id.clone(),
+            Kind::Rest,
             Mode::default(),
             on && !wave.travelling(),
-            spec,
+            theme,
             window,
             cx,
-        )
-        .debug_selector(move || selector)
-        .flex_none()
-        .w(px(cells[index] - apart))
-        .h(px(pill::HEIGHT))
-        .mx(px(apart / 2.0))
-        // Its mark stays in the middle of what a mark alone takes.
-        .pl(px(
-            (MARK_W - pill::MARK) / 2.0 + (pill::BEFORE - (MARK_W - pill::MARK) / 2.0) * open
-        ))
-        .rounded_full()
-        .when(named, |el| el.bg(cover))
-        .overflow_hidden()
-        .flex()
-        .flex_row()
-        .items_center()
-        .gap(px(pill::GAP))
-        .child(wave.over(index, spec, p))
-        .child(centered(mark, pill::MARK))
-        .children(name)
-        .role(gpui::Role::Button)
-        .aria_label(face.name)
-        .on_click(move |e, window, cx| {
-            go.update(cx, |ws, cx| {
-                if e.click_count() > 1 && ws.front_paper() == Some(index) {
-                    ws.keep_paper(index, cx);
-                } else {
-                    ws.bring_paper(index, window, cx);
-                }
+        );
+        // A mark alone lies on the paper as it is (the author, 2026-12-27:
+        // 「为什么没展开的药丸需要加小圆药丸底？不加也行吧」).
+        let glass = (open > 0.0).then(|| {
+            div()
+                .absolute()
+                .inset_0()
+                .rounded_full()
+                .bg(cover)
+                .opacity(open * open)
+                .child(glass::layer(state.clone(), spec, theme))
+        });
+        let pill = glass::wire(div().id(id).relative().children(glass), &state, true)
+            .debug_selector(move || selector)
+            .flex_none()
+            .w(px(cells[index] - apart))
+            .h(px(cut.height))
+            .mx(px(apart / 2.0))
+            // Its mark stays in the middle of what a mark alone takes.
+            .pl(px((cut.alone - pill::MARK) / 2.0
+                + (cut.before - (cut.alone - pill::MARK) / 2.0) * open))
+            .rounded_full()
+            .overflow_hidden()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(cut.gap))
+            .child(wave.over(index, spec, p))
+            .child(centered(mark, pill::MARK))
+            .children(name)
+            .role(gpui::Role::Button)
+            .aria_label(face.name)
+            .when(!small, |el| {
+                el.on_click(move |e, window, cx| {
+                    go.update(cx, |ws, cx| {
+                        if e.click_count() > 1 && ws.front_paper() == Some(index) {
+                            ws.keep_paper(index, cx);
+                        } else {
+                            ws.bring_paper(index, window, cx);
+                        }
+                    })
+                })
             })
-        })
-        .child(touch::on_hold(move |_, _, cx| {
-            held.update(cx, |ws, cx| ws.turn_pills(cx))
-        }));
+            .when(does, |el| {
+                el.child(touch::on_hold(move |_, window, cx| {
+                    held.update(cx, |ws, cx| ws.paper_card(index, window, cx))
+                }))
+            });
         row = row.child(pill);
     }
     row.into_any_element()

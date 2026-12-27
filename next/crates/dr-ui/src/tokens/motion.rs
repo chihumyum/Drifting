@@ -125,14 +125,8 @@ pub const DOCK_PILL: Motion = Motion::new(ms(340), Easing::new(0.3, 0.7, 0.2, 1.
 pub mod dock {
     use super::*;
 
-    /// The glass widens from the mark to the pill.
+    /// The glass widens from the mark to the pill, and back.
     pub const GROW: Motion = Motion::new(ms(240), DOCK_PILL.easing);
-    /// A growing pill's words show, the last of it (`dock-pill-content`).
-    pub const WORDS: Duration = ms(250);
-    /// The mark it grew from spreads away (`dock-sand-spread`).
-    pub const SPREAD: Duration = ms(210);
-    /// The marks come back in the pills' place.
-    pub const MARKS: Duration = ms(200);
 }
 
 /// A tool floats up from what it serves (the selection bar): 160ms, 3px.
