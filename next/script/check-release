@@ -75,6 +75,7 @@ for needle in \
   "cargo xtask check-binary --release-identity --precompiled-shaders" \
   "-ReleaseIdentity" \
   "cargo xtask check-binary --release-identity target/" \
+  "/dist/drifting.exe -Packaged" \
   '(.platforms | keys) == ["darwin-aarch64","windows-aarch64","windows-x86_64"]'; do
   grep -qF -- "$needle" "$workflow" || fail "$(basename "$workflow") never runs \`$needle\`"
 done
