@@ -947,6 +947,8 @@ fn the_row_of_open_documents_follows_the_reading(cx: &mut TestAppContext) {
     let settle = |cx: &mut VisualTestContext| {
         cx.executor().advance_clock(Duration::from_millis(400));
         wait(cx, |_| true);
+        // The row comes and goes in its own time.
+        dr_ui::anim::freeze(Some(dr_ui::anim::now() + Duration::from_millis(400)));
         wait(cx, |_| true);
     };
     // The `+` is drawn only while the pills are.
@@ -977,14 +979,19 @@ fn the_row_of_open_documents_follows_the_reading(cx: &mut TestAppContext) {
     assert!(named(cx), "brought back down");
     on(cx, 40.0);
     assert!(!named(cx), "and on");
-    // Under the hand, and let go again.
+    // Under the hand, and it stays when that leaves, until the page is read
+    // on.
     let row = cx.debug_bounds(dr_shell::workspace::DOCK_ROW).unwrap();
     cx.simulate_mouse_move(row.center(), None, gpui::Modifiers::none());
     assert!(named(cx), "under the hand");
     cx.simulate_mouse_move(away, None, gpui::Modifiers::none());
-    assert!(!named(cx), "it waits, then folds");
-    // Another page opens at its head; back in this one, it is where it was
-    // read.
+    assert!(named(cx), "with the hand gone");
+    on(cx, -5.0);
+    assert!(named(cx));
+    on(cx, 20.0);
+    assert!(!named(cx), "read on from there");
+    // Another page opens at its head; back in this one, in its middle, it is
+    // as it was.
     view.update(cx, |w, cx| {
         w.nav.go_home();
         cx.notify();
@@ -994,5 +1001,7 @@ fn the_row_of_open_documents_follows_the_reading(cx: &mut TestAppContext) {
         w.nav.activate(0);
         cx.notify();
     });
-    assert!(!named(cx), "come back to in its middle");
+    assert!(named(cx), "come back to in its middle");
+    on(cx, 20.0);
+    assert!(!named(cx));
 }

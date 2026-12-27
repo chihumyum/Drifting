@@ -236,7 +236,7 @@ impl Render for Pills {
             .order
             .iter()
             .map(|name| {
-                Pill::new(*name).content(|_, _| div().w(px(60.0)).h(px(20.0)).into_any_element())
+                Pill::new(*name).content(|_, _, _| div().w(px(60.0)).h(px(20.0)).into_any_element())
             })
             .collect();
         div()

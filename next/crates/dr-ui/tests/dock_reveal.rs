@@ -21,7 +21,7 @@ use dr_ui::{
     anim,
     components::{DockTab, Pill, TabDock},
     sand,
-    tokens::motion::dwell::DOCK_COLLAPSE,
+    tokens::motion::{dock::GROW, dwell::DOCK_COLLAPSE},
 };
 use gpui::{
     Bounds, Context, InteractiveElement as _, IntoElement, Modifiers, MouseButton, MouseDownEvent,
@@ -66,7 +66,7 @@ impl Render for Host {
                     Pill::new(name.clone())
                         .key(name.clone())
                         .mark(sand::Kind::Element, None)
-                        .content(move |_, _| {
+                        .content(move |_, _, _| {
                             let selector = selector.clone();
                             div()
                                 .debug_selector(move || selector.clone())
@@ -257,6 +257,60 @@ fn a_new_open_tab_comes_into_view(cx: &mut TestAppContext) {
         shows(cx, "t9-replaced"),
         "the preview in the open tab's place"
     );
+}
+
+/// At rest the open tab is a small pill by its name and the others their
+/// marks (the author, 2026-12-27: 「保留当前打开的Entry药丸，只让其他药丸变成记
+/// 号」); another open tab has its name come and the last one's go. Opened, it
+/// grows, and it goes back the way it came.
+#[gpui::test]
+fn at_rest_the_open_tab_keeps_its_name(cx: &mut TestAppContext) {
+    let (view, cx) = host(cx, 1);
+    pass(cx, GROW.duration);
+    let named = |cx: &mut VisualTestContext| {
+        (0..10)
+            .filter(|i| bounds(cx, &format!("pill-t{i}")).is_some())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(named(cx), [1]);
+    let rest = bounds(cx, "pill-t1").expect("its name");
+    // One mark before it, and its own padding.
+    let row = bounds(cx, "dock-scroll").expect("the row");
+    assert_eq!(rest.left() - row.left(), px(20.0 + 8.0));
+    assert_eq!(row.size, gpui::size(px(9.0 * 20.0 + 76.0), px(22.0)));
+
+    view.update(cx, |h, cx| {
+        h.active = 4;
+        cx.notify();
+    });
+    frame(cx);
+    pass(cx, GROW.duration / 4);
+    assert_eq!(named(cx), [1, 4], "one comes as the other goes");
+    pass(cx, GROW.duration);
+    frame(cx);
+    assert_eq!(named(cx), [4]);
+    assert_eq!(bounds(cx, "dock-scroll").unwrap().size, row.size);
+
+    // Opened and let go again: from one to the other and back, through what
+    // is between.
+    let mut heights = vec![];
+    for open in [true, false] {
+        view.update(cx, |h, cx| {
+            h.kept_open = open;
+            cx.notify();
+        });
+        frame(cx);
+        for _ in 0..4 {
+            heights.push(f32::from(bounds(cx, "dock-scroll").unwrap().size.height));
+            pass(cx, GROW.duration / 4);
+        }
+    }
+    heights.push(f32::from(bounds(cx, "dock-scroll").unwrap().size.height));
+    assert_eq!((heights[0], heights[4], heights[8]), (22.0, 28.0, 22.0));
+    assert!(heights[..5].is_sorted(), "{heights:?}");
+    assert!(heights[4..].is_sorted_by(|a, b| a >= b), "{heights:?}");
+    assert!(heights[1] < 28.0 && heights[5] > 22.0, "{heights:?}");
+    assert_eq!(named(cx), [4]);
 }
 
 /// A press on a pill, even a double click, is the dock's: the strip under it

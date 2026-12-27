@@ -7,7 +7,7 @@
 //! things go by itself: each is a [`Glide`], laid out where it now belongs
 //! and shown sliding there on the same spring.
 
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use gpui::{
     AnyElement, App, Bounds, Element, ElementId, Entity, GlobalElementId, InspectorElementId,
@@ -302,45 +302,19 @@ impl Element for Glide {
 
 /// A dock mark's width: a pill grows from it.
 pub const MARK_WIDTH: f32 = 20.0;
-const SPREAD_EASING: motion::Easing = motion::Easing::new(0.2, 0.6, 0.3, 1.0);
 /// How far the spreading mark grows, across and up.
 pub const SPREAD_SCALE: (f32, f32) = (2.8, 1.6);
 
-fn progress(elapsed: Duration, over: Duration) -> f32 {
-    (elapsed.as_secs_f32() / over.as_secs_f32()).clamp(0.0, 1.0)
-}
-
-/// A pill's width `elapsed` after the dock opened: from a mark's width to its
-/// own ([`motion::dock::GROW`]).
-pub fn grown_width(natural: f32, elapsed: Duration) -> f32 {
-    let grow = motion::dock::GROW;
-    let t = grow.easing.at(progress(elapsed, grow.duration));
-    MARK_WIDTH + (natural - MARK_WIDTH) * t
-}
-
-/// Whether a pill that appeared `elapsed` ago is still growing.
-pub fn growing(elapsed: Duration) -> bool {
-    elapsed < motion::dock::WORDS.max(motion::dock::GROW.duration)
-}
-
-/// How much of a growing pill's words show: nothing for the first 45%, then
-/// easing out (the same keyframes as the 0.1 client).
-pub fn content_opacity(elapsed: Duration) -> f32 {
-    let t = progress(elapsed, motion::dock::WORDS);
-    if t <= 0.45 {
-        0.0
-    } else {
-        motion::Easing::EASE_OUT.at((t - 0.45) / 0.55)
-    }
-}
-
-/// How far the mark a pill grew from has spread away, 0 to 1 (gone).
-pub fn spread(elapsed: Duration) -> f32 {
-    SPREAD_EASING.at(progress(elapsed, motion::dock::SPREAD))
+/// How much of a growing pill's words show, `whole` of the way from its mark
+/// to itself: nothing for the first 45%.
+pub fn content_opacity(whole: f32) -> f32 {
+    ((whole - 0.45) / 0.55).clamp(0.0, 1.0)
 }
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
 
     /// Four pills 80 wide with a 4px gap: slots of 84.
@@ -421,24 +395,10 @@ mod tests {
     }
 
     #[test]
-    fn a_pill_grows_out_of_its_mark_and_its_words_come_last() {
-        assert_eq!(grown_width(120.0, Duration::ZERO), MARK_WIDTH);
-        let grow = motion::dock::GROW.duration;
-        assert_eq!(grown_width(120.0, grow), 120.0);
-        let mut last = MARK_WIDTH;
-        for ms in (0..=grow.as_millis() as u64).step_by(10) {
-            let w = grown_width(120.0, Duration::from_millis(ms));
-            assert!(w >= last && w <= 120.0, "{ms}ms: {w}");
-            last = w;
-        }
-        // The words are still hidden at 45% of their time, there at the end.
-        let words = motion::dock::WORDS;
-        assert_eq!(content_opacity(words.mul_f32(0.44)), 0.0);
-        assert!(content_opacity(words.mul_f32(0.7)) > 0.3);
-        assert_eq!(content_opacity(words), 1.0);
-        assert_eq!(spread(Duration::ZERO), 0.0);
-        assert_eq!(spread(motion::dock::SPREAD), 1.0);
-        assert!(growing(words.mul_f32(0.98)));
-        assert!(!growing(words));
+    fn a_growing_pills_words_come_last() {
+        assert_eq!(content_opacity(0.0), 0.0);
+        assert_eq!(content_opacity(0.44), 0.0);
+        assert!(content_opacity(0.7) > 0.3);
+        assert_eq!(content_opacity(1.0), 1.0);
     }
 }

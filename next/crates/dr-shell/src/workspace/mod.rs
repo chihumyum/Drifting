@@ -618,6 +618,9 @@ pub struct Workspace {
     pub right: Sidebar<RightTab>,
     /// The page in front as it is read, for the row of open documents.
     reading: reading::Reading,
+    /// The row of open documents, brought by the pointer over this fill, and
+    /// how far that has been read on since.
+    row_over: Option<(fill::FillPlace, f32)>,
     /// The outline rail is hidden (the corner's outline button).
     pub outline_hidden: bool,
     /// Immersive writing: only the paper (the incense stick, ⌘⇧↩).
@@ -862,6 +865,7 @@ impl Workspace {
             left: Sidebar::new(None, LeftTab::Structure, |_| true),
             right: Sidebar::new(None, RightTab::Review, |_| true),
             reading: Default::default(),
+            row_over: None,
             outline_hidden: false,
             immersive: false,
             immersion: Default::default(),

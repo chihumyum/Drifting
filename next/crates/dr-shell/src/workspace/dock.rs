@@ -2,13 +2,13 @@
 //! drawn by F5's `TabDock`.
 //!
 //! At rest the open documents are a row of sand marks on the window-controls
-//! line (a split tab's two side by side, the open one a size up). Each mark
-//! grows into a glass pill with its title at the head of the page in front
-//! and as that page is brought back down, and falls back as it is read on
-//! ([`Reading`](super::reading::Reading), a phone's × the same; the author,
-//! 2026-12-27, instead of the lock there was at the row's start). Under the
-//! hand they are pills wherever the page is, and fall back 260 ms after it
-//! leaves. A preview's title is italic and its mark hollow. A split tab's
+//! line (a split tab's two side by side), the open one a small pill by its
+//! name. Each mark grows into a glass pill with its title at the head of the
+//! page in front and as that page is brought back down, and falls back as it
+//! is read on ([`Reading`](super::reading::Reading); the author, 2026-12-27,
+//! instead of the lock there was at the row's start). Under the hand they
+//! grow wherever the page is, and stay so once it leaves, until the page is
+//! read on from there. A preview's title is italic and its mark hollow. A split tab's
 //! pill is two halves joined by a short line. The `+` is at the end: it opens
 //! the 「新建」 page, and is lit while that page shows (r1204; that page takes
 //! no pill, and the `+` no longer goes home). The shell gives the tabs, the
@@ -18,8 +18,8 @@
 //!
 //! While a panel fills (`W11Right`) the row stays above it and looks and
 //! answers the same, but for the page under it, which is not read then: dots
-//! that grow into pills under the hand; a click on a
-//! pill leaves the fill and shows that document. A side fill passes under
+//! that grow into pills under the hand and stay so until the panel is
+//! scrolled on; a click on a pill leaves the fill and shows that document. A side fill passes under
 //! the row without moving it; pills too many for the room over the paper
 //! may reach on over the fill (2026-12-03). Immersed, with the top band
 //! showing, the row is centred on the whole window. The row keeps its own
@@ -36,9 +36,9 @@ use dr_ui::{
     tokens::Rgb,
 };
 use gpui::{
-    AnyElement, App, Context, ElementId, InteractiveElement, IntoElement, MouseButton,
-    ParentElement, SharedString, StatefulInteractiveElement, Styled, Window, div,
-    prelude::FluentBuilder as _, px,
+    AnyElement, App, Context, DispatchPhase, ElementId, Entity, InteractiveElement, IntoElement,
+    MouseButton, ParentElement, ScrollEvent, SharedString, StatefulInteractiveElement, Styled,
+    Window, canvas, div, prelude::FluentBuilder as _, px,
 };
 
 use super::chrome::{self, LEADING_INSET, TITLEBAR_HEIGHT, TOGGLE_GAP};
@@ -140,13 +140,13 @@ pub fn dock(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>
     let on_change = cx.entity();
     let on_drop = cx.entity();
     let on_each = cx.entity();
+    let on_hover = cx.entity();
     // The tour's 「新建」 step points at the `+`, which shows only while the
     // dock is open: held open for that step.
     let shown_for_tour =
         crate::pages::tour_points_at(crate::pages::anchors::DOCK_CREATE, window, cx);
     let filled = ws.filled().is_some();
-    let (page, y) = ws.front_read(cx);
-    ws.reading.at(&page, y);
+    let stays = ws.row_stays(cx);
     let p = Theme::of(window, cx).palette;
     let ground = if filled {
         p.desk
@@ -154,7 +154,8 @@ pub fn dock(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>
         super::phone::paper_ground(ws, p)
     };
     let tab_dock = TabDock::new("dock", docked, active)
-        .open(shown_for_tour || (!filled && ws.reading.back()))
+        .open(shown_for_tour || stays)
+        .on_hover(move |_, cx| on_hover.update(cx, |ws, cx| ws.bring_row(cx)))
         .ground(ground)
         .trailing(move |_, cx| {
             // Only drawn while the dock is open (tests look for it). The
@@ -260,7 +261,28 @@ pub fn dock(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>
                 .child(tab_dock),
         )
         .child(gap(trail))
+        .when(filled && stays, |el| el.child(fill_read(cx.entity())))
         .into_any_element()
+}
+
+/// Hears the panel under the row being read on: which of its lists moves is
+/// the panel's own.
+fn fill_read(ws: Entity<Workspace>) -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        move |row, _, window, _| {
+            window.on_mouse_event(move |e: &ScrollEvent, phase, window, cx| {
+                // The row's own wheel moves the row.
+                if phase != DispatchPhase::Capture || e.position.y < row.bottom() {
+                    return;
+                }
+                let by = -f32::from(e.delta.pixel_delta(window.line_height()).y);
+                ws.update(cx, |ws, cx| ws.read_fill(by, cx));
+            });
+        },
+    )
+    .absolute()
+    .size_full()
 }
 
 /// The dock row's debug selector (tests).
@@ -389,7 +411,7 @@ fn pill(tab: &Tab, ws: &Workspace, book: &Book, cx: &mut Context<Workspace>) -> 
         .mark(kind, color)
         .preview(focused.preview)
         .loading(slow)
-        .content(move |window, cx| {
+        .content(move |whole, window, cx| {
             let theme = Theme::of(window, cx);
             let p = theme.palette;
             let mut row = div().flex().flex_row().items_center().gap(px(8.0));
@@ -415,6 +437,10 @@ fn pill(tab: &Tab, ws: &Workspace, book: &Book, cx: &mut Context<Workspace>) -> 
                     .aria_label(close_label.clone())
                     .opacity(0.0)
                     .group_hover(group.clone(), |st| st.opacity(1.0))
+                    // No room for it in the small pill of a row at rest.
+                    .ml(px(6.0 * whole))
+                    .w(px(12.0 * whole))
+                    .overflow_hidden()
                     .child(sand::icon(Icon::Close, 12.0, p.ink(3).solid()))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(move |_, _, cx| {
@@ -448,10 +474,10 @@ fn pill(tab: &Tab, ws: &Workspace, book: &Book, cx: &mut Context<Workspace>) -> 
                     .flex()
                     .flex_row()
                     .items_center()
-                    .gap(px(6.0))
                     .child(lead)
                     .child(
                         div()
+                            .ml(px(4.0 + 2.0 * whole))
                             .whitespace_nowrap()
                             .when(*preview, |el| el.text_color(p.ink(3).solid()))
                             .child(name.clone()),
