@@ -435,7 +435,7 @@ impl AgentPanel {
         let mut pills = Vec::with_capacity(shown.len() + 1);
         let mut ids: Vec<Option<(ConversationId, String)>> = Vec::new();
         let mark = |pill: Pill, depth: f32| {
-            let color = p.page.mix(p.accent, 0.3 + 0.7 * depth);
+            let color = p.page.mix(p.ink(2), 0.3 + 0.7 * depth);
             pill.mark(sand::Kind::Chapter(0), Some(color))
         };
         for conversation in shown {
@@ -632,6 +632,12 @@ impl Render for PanelHead {
             ),
         ];
         let history = t(cx, k::toolbar::HISTORY);
+        // On a phone 「历史」 and the model are a press away, beside the ring
+        // (the author, 2026-12-27).
+        let marks = phone
+            .then(|| self.panel.update(cx, |panel, cx| panel.phone_marks(cx)))
+            .into_iter()
+            .flatten();
         // Where the words of the row do not fit (a narrow column in a
         // language of long ones), the memories are their marks.
         let words: f32 = memories
@@ -691,7 +697,9 @@ impl Render for PanelHead {
                     }))
                     .flex()
                     .items_center()
-                    .gap(px(rail.item_gap))
+                    // A phone's are as wide as a finger each.
+                    .gap(px(if phone { 0.0 } else { rail.item_gap }))
+                    .children(marks)
                     .children(ring_el)
                     .children(memories.into_iter().flatten())
                     .when(!phone, |el| {

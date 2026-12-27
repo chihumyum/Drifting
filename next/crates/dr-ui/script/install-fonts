@@ -13,7 +13,8 @@ src=${DRIFTING_FONTS_DIR:-"$next/.cache/fonts"}
 dest=${1:?usage: install-fonts <resources dir>}/fonts
 
 faces="DriftingSans-Regular.ttf DriftingSans-Medium.ttf DriftingSans-SemiBold.ttf
-DriftingSerif-Regular.ttf DriftingSerif-Bold.ttf SarasaMonoSC-Regular.ttf"
+DriftingSerif-Regular.ttf DriftingSerif-Bold.ttf DriftingSerif-Italic.ttf
+DriftingSerif-BoldItalic.ttf SarasaMonoSC-Regular.ttf"
 
 for face in $faces; do
   if [ ! -f "$src/$face" ]; then

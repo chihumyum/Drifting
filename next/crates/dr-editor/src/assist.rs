@@ -171,6 +171,35 @@ impl BlockChoice {
     }
 }
 
+/// The marks of the selection bar, in its order. A phone's row over the
+/// keyboard has the same ones.
+const MARKS: [(&str, Icon); 6] = [
+    (inline::BOLD, Icon::FmtBold),
+    (inline::ITALIC, Icon::FmtItalic),
+    (inline::UNDERLINE, Icon::FmtUnderline),
+    (inline::STRIKE, Icon::FmtStrike),
+    (inline::CODE, Icon::Code),
+    (crate::highlight::KEY, Icon::Highlight),
+];
+
+/// [`MARKS`] with their names.
+fn marks(
+    strings: &crate::file_host::EditorFileStrings,
+) -> [(&'static str, Icon, SharedString); MARKS.len()] {
+    let names = [
+        &strings.fmt_bold,
+        &strings.fmt_italic,
+        &strings.fmt_underline,
+        &strings.fmt_strike,
+        &strings.fmt_inline_code,
+        &strings.fmt_highlight,
+    ];
+    std::array::from_fn(|ix| {
+        let (key, icon) = MARKS[ix];
+        (key, icon, names[ix].clone())
+    })
+}
+
 /// A paragraph alignment of the slash menu, among the formats after 引用
 /// (2026-12-17 作者定: 居中 and 右对齐, no shortcut). As in 0.1 it sets any
 /// paragraph's alignment (headings, quotes, list items and callouts too),
@@ -2981,17 +3010,7 @@ impl Assist {
     fn active_formats(&self, cx: &mut Context<Self>) -> (Vec<bool>, ActiveBlocks) {
         let comment_only = self.profile == AssistProfile::Comment;
         self.editor.update(cx, |e, _| {
-            let marks = [
-                inline::BOLD,
-                inline::ITALIC,
-                inline::UNDERLINE,
-                inline::STRIKE,
-                inline::CODE,
-                crate::highlight::KEY,
-            ]
-            .iter()
-            .map(|k| e.mark_active(k))
-            .collect();
+            let marks = MARKS.iter().map(|(k, _)| e.mark_active(k)).collect();
             let sel = e.selection();
             let parts = if sel.spans_chapters() {
                 e.book().split_range(sel.book_range())
@@ -3086,39 +3105,19 @@ impl Assist {
             }
             btn
         };
-        let marks: [(&'static str, Icon, SharedString, Option<&'static str>); 6] = [
-            (
-                inline::BOLD,
-                Icon::FmtBold,
-                strings.fmt_bold,
-                Some(if mac { "⌘B" } else { "Ctrl+B" }),
-            ),
-            (
-                inline::ITALIC,
-                Icon::FmtItalic,
-                strings.fmt_italic,
-                Some(if mac { "⌘I" } else { "Ctrl+I" }),
-            ),
-            (
-                inline::UNDERLINE,
-                Icon::FmtUnderline,
-                strings.fmt_underline,
-                Some(if mac { "⌘U" } else { "Ctrl+U" }),
-            ),
-            (
-                inline::STRIKE,
-                Icon::FmtStrike,
-                strings.fmt_strike,
-                Some(if mac { "⇧⌘X" } else { "Ctrl+Shift+X" }),
-            ),
-            (inline::CODE, Icon::Code, strings.fmt_inline_code, None),
-            (
-                crate::highlight::KEY,
-                Icon::Highlight,
-                strings.fmt_highlight,
-                None,
-            ),
-        ];
+        let mark_shortcut = |key: &str| -> Option<&'static str> {
+            match (key, mac) {
+                (inline::BOLD, true) => Some("⌘B"),
+                (inline::BOLD, false) => Some("Ctrl+B"),
+                (inline::ITALIC, true) => Some("⌘I"),
+                (inline::ITALIC, false) => Some("Ctrl+I"),
+                (inline::UNDERLINE, true) => Some("⌘U"),
+                (inline::UNDERLINE, false) => Some("Ctrl+U"),
+                (inline::STRIKE, true) => Some("⇧⌘X"),
+                (inline::STRIKE, false) => Some("Ctrl+Shift+X"),
+                _ => None,
+            }
+        };
         let rule = || div().w(px(0.5)).h(px(18.)).mx(px(2.)).bg(p.hairline());
         let mut row = div().flex().flex_row().items_center().p(px(BAR_PAD));
         if comment_only {
@@ -3139,7 +3138,7 @@ impl Assist {
             }
         }
         row = row.child(rule());
-        for (ix, (key, icon, label, shortcut)) in marks.into_iter().enumerate() {
+        for (ix, (key, icon, label)) in marks(&strings).into_iter().enumerate() {
             let this = this.clone();
             let mut btn = IconButton::new(("dr-editor-bar-mark", ix), icon)
                 .label(label)
@@ -3148,7 +3147,7 @@ impl Assist {
                 .on_click(move |_, window, cx| {
                     this.update(cx, |a, cx| a.bar_mark(key, window, cx))
                 });
-            if let Some(sc) = shortcut {
+            if let Some(sc) = mark_shortcut(key) {
                 btn = btn.shortcut(sc);
             }
             row = row.child(btn);

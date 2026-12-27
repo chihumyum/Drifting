@@ -14,13 +14,19 @@ only: a variable font always draws its default instance. So every face
 carries both its Latin and its Chinese glyphs and nothing relies on fallback.
 
     Drifting Sans   Inter 14pt (Latin) + Noto Sans SC         400 500 600
-    Drifting Serif  Newsreader 16pt (Latin) + Noto Serif SC   400 700
+    Drifting Serif  Newsreader 16pt (Latin) + Noto Serif SC   400 700, and
+                    both slanted, as the family's italic
     Sarasa Mono SC  unchanged                                400
 
 Drifting Sans' Latin was Source Sans 3 until 2026-12-06; the author chose a
 face close to the system's own interface font that ships on every platform.
 Its line box (`line_box` in provenance.json) stays the one Source Sans 3 and
 Noto Sans SC made, so no text in the interface moves up or down.
+
+GPUI on macOS, iOS and Android slants nothing itself: words an author made
+italic were drawn upright (the author, 2026-12-27: 「好像Italic现在渲染没有
+实际效果，并没有斜体」). Chinese has no italic of its own, so the italic is the
+upright face leaning over, Latin and Chinese alike, as a browser draws it.
 
 The merged families are Modified Versions under the SIL OFL 1.1: a new name
 (no Reserved Font Name), every upstream copyright notice kept, still OFL.
@@ -37,6 +43,7 @@ failing that, `7z`.
 import argparse
 import hashlib
 import json
+import math
 import pathlib
 import shutil
 import subprocess
@@ -143,12 +150,14 @@ def static(path, location, scratch):
     return out
 
 
-def set_names(font, family, weight, notices):
+def set_names(font, family, weight, notices, italic=False):
     style = WEIGHT_NAMES[weight]
     ribbi = style in ("Regular", "Bold")
+    if italic:
+        style = "Italic" if style == "Regular" else f"{style} Italic"
     legacy_family = family if ribbi else f"{family} {style}"
     legacy_style = style if ribbi else "Regular"
-    ps = f"{family.replace(' ', '')}-{style}"
+    ps = f"{family.replace(' ', '')}-{style.replace(' ', '')}"
     name = font["name"]
     keep = {0, 7, 8, 9, 11, 12, 13, 14}
     name.names = [n for n in name.names if n.nameID in keep]
@@ -167,14 +176,17 @@ def set_names(font, family, weight, notices):
         put(17, style)
     os2 = font["OS/2"]
     os2.usWeightClass = weight
-    # fsSelection: REGULAR (bit 6), BOLD (bit 5); USE_TYPO_METRICS (bit 7) kept.
+    # fsSelection: REGULAR (bit 6), BOLD (bit 5), ITALIC (bit 0);
+    # USE_TYPO_METRICS (bit 7) kept.
     sel = os2.fsSelection & ~0b1100001
     if weight == 700:
         sel |= 1 << 5
-    elif weight == 400:
+    elif weight == 400 and not italic:
         sel |= 1 << 6
+    if italic:
+        sel |= 1
     os2.fsSelection = sel
-    font["head"].macStyle = 1 if weight == 700 else 0
+    font["head"].macStyle = (1 if weight == 700 else 0) | (2 if italic else 0)
 
 
 # The scripts whose runs keep the Chinese face's own forms of what both
@@ -306,6 +318,45 @@ def merged(spec, sources, out_dir, scratch):
     return target
 
 
+def slanted(spec, out_dir):
+    """An upright face built above, every glyph leaning `slant` degrees.
+
+    The lean is about the baseline: advances, the line box and the shaping
+    stay the upright face's, so making words italic moves nothing on the line.
+    """
+    font = TTFont(out_dir / spec["slant_of"])
+    lean = math.tan(math.radians(spec["slant"]))
+    glyf = font["glyf"]
+    hmtx = font["hmtx"]
+    for name in font.getGlyphOrder():
+        glyph = glyf[name]
+        glyph.removeHinting()
+        if glyph.isComposite():
+            # Its parts lean already; each moves over by how high it stands.
+            for part in glyph.components:
+                if hasattr(part, "transform") or not hasattr(part, "y"):
+                    sys.exit(f"{spec['file']}: {name} is made of turned or pinned parts")
+                part.x = round(part.x + part.y * lean)
+        elif glyph.numberOfContours > 0:
+            glyph.coordinates.transform(((1, 0), (lean, 1)))
+            glyph.coordinates.toInt()
+    for name in font.getGlyphOrder():
+        glyph = glyf[name]
+        glyph.recalcBounds(glyf)
+        hmtx[name] = (hmtx[name][0], getattr(glyph, "xMin", 0))
+    for tag in ("fpgm", "prep", "cvt ", "gasp"):
+        if tag in font:
+            del font[tag]
+    font["post"].italicAngle = -spec["slant"]
+    font["hhea"].caretSlopeRise = 1000
+    font["hhea"].caretSlopeRun = round(1000 * lean)
+    set_names(font, spec["family"], spec["weight"], [font["name"].getDebugName(0)], italic=True)
+    font.recalcTimestamp = False
+    target = out_dir / spec["file"]
+    font.save(target)
+    return target
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", type=pathlib.Path, default=DEFAULT_OUT)
@@ -334,6 +385,8 @@ def main():
             if "copy" in spec:
                 target = out / spec["file"]
                 shutil.copyfile(sources[spec["copy"]], target)
+            elif "slant_of" in spec:
+                target = slanted(spec, out)
             else:
                 target = merged(spec, sources, out, scratch)
             got = sha256(target)

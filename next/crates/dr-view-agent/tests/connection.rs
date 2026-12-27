@@ -77,7 +77,8 @@ impl Service {
                                     .strip_prefix("content-length: ")
                                     .map(str::to_owned)
                             })
-                            .unwrap()
+                            // A list is asked for with no body.
+                            .unwrap_or_else(|| "0".into())
                             .parse()
                             .unwrap();
                         if bytes.len() >= end + 4 + length {
@@ -416,6 +417,87 @@ fn cancelling_device_login_keeps_route_and_persists_no_oauth_tokens(cx: &mut Tes
         Some(Failure::Provider(ModelErrorCategory::Cancelled))
     );
     assert!(store.get("oauth.openai-codex").unwrap().is_none());
+}
+
+/// A provider begins with the newest model its own list has, one newer than
+/// the app knows among them; that model is known after a restart too, and a
+/// model the author chose is left alone by every later list.
+#[gpui::test]
+fn a_provider_begins_with_the_newest_of_its_own_list(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    cx.update(|cx| {
+        let _ = dr_ui::init(cx);
+        dr_shell::init(
+            dr_shell::ShellInfo {
+                app_name: "Drifting Next",
+                bundle_id: "cc.drifting.next.dev",
+                version: "test",
+                url_scheme: "drifting-next-dev",
+                forced_appearance: None,
+            },
+            dr_shell::Services::default(),
+            SettingsFile::in_memory(),
+            cx,
+        );
+    });
+    let store = Arc::new(SecretStore::in_memory());
+    store.set("byok.openai", "synthetic-existing").unwrap();
+    let list = |ids: &[&str]| {
+        let rows: Vec<_> = ids.iter().map(|id| json!({"id": id})).collect();
+        (200, json!({ "data": rows }).to_string())
+    };
+    let start = |cx: &mut TestAppContext, server: &Service| {
+        let service = ConnectionService::new(server.driver(Credentials::new(store.clone())))
+            .with_catalog_endpoint(Provider::Openai, format!("{}/models", server.url));
+        let connections = cx.new(|cx| Connections::with_service(service, cx));
+        settle(cx, &connections, |connections| {
+            connections.readiness(Provider::Openai) == Readiness::Ready
+        });
+        connections
+    };
+    let model = |cx: &mut TestAppContext, connections: &Entity<Connections>| {
+        connections.read_with(cx, |c, _| {
+            c.run_config().unwrap();
+            c.preferences().route.model.clone()
+        })
+    };
+    let listed = |connections: &Connections| {
+        let catalog = connections.catalog(Provider::Openai).unwrap();
+        catalog.source == catalog::CatalogSource::Live
+    };
+
+    let mut server = Service::sequence(vec![list(&["gpt-6-astra", "gpt-7-sol", "gpt-6.1-sol"])]);
+    let connections = start(cx, &server);
+    connections.update(cx, |c, cx| {
+        assert!(c.select_provider(Provider::Openai, cx));
+        assert_eq!(
+            c.preferences().route.model,
+            "gpt-6.1-sol",
+            "the newest known"
+        );
+        c.load_catalog(Provider::Openai, cx);
+    });
+    settle(cx, &connections, listed);
+    server.join();
+    assert_eq!(model(cx, &connections), "gpt-7-sol");
+
+    // The next start has only the bundled list, and knows it all the same.
+    let mut server = Service::sequence(vec![list(&["gpt-8-sol", "gpt-7-sol", "gpt-6-astra"])]);
+    let connections = start(cx, &server);
+    assert_eq!(model(cx, &connections), "gpt-7-sol");
+    connections.update(cx, |c, cx| c.load_catalog(Provider::Openai, cx));
+    settle(cx, &connections, listed);
+    server.join();
+    assert_eq!(
+        model(cx, &connections),
+        "gpt-7-sol",
+        "a later list moves nothing"
+    );
+    connections.update(cx, |c, cx| {
+        assert!(c.select_model(Provider::Openai, "gpt-6-astra", cx));
+        assert!(c.select_provider(Provider::Openai, cx));
+    });
+    assert_eq!(model(cx, &connections), "gpt-6-astra", "the author's own");
 }
 
 struct LoginHost {

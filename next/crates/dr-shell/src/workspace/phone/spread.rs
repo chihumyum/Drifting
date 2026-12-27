@@ -4,15 +4,20 @@
 //! them are closed at once, a new one is begun, or the desk is left as it was.
 //!
 //! The slips come up along with the finger, and are in the row's order, two
-//! beside each other. One closed, the ones after it glide into its place.
+//! beside each other. One closed, the ones after it glide into its place; one
+//! held comes along with the finger and is put down somewhere else in the
+//! order, the others making way. A finger down where no slip is puts them all
+//! back together (the author, 2026-12-27: 「总览页空白的位置，如果下滑，应该
+//! 可以快速收起总览页」).
 
 use std::collections::HashMap;
+use std::time::Instant;
 
 use dr_i18n::keys;
 use dr_ui::{
     Theme,
     anim::{self, Tween},
-    components::scroll_y,
+    components::{menu::float_shadow, scroll_y},
     fonts::{Role, weight},
     glass::{self, Ground, Kind, Mode, Spec, Tone},
     sand::{self, Icon, KindMark},
@@ -21,9 +26,10 @@ use dr_ui::{
     touch,
 };
 use gpui::{
-    AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Window, div, linear_color_stop, linear_gradient, point, prelude::FluentBuilder as _, px,
+    AnyElement, App, Bounds, Context, DispatchPhase, ElementId, InteractiveElement as _,
+    IntoElement as _, LongPressEvent, ParentElement as _, Pixels, Point, ScrollHandle,
+    SharedString, StatefulInteractiveElement as _, Styled as _, TouchPhase, Window, canvas, div,
+    linear_color_stop, linear_gradient, point, prelude::FluentBuilder as _, px, size,
 };
 
 use super::super::Workspace;
@@ -62,6 +68,22 @@ pub(super) struct Spread {
     places: HashMap<String, (Tween, Tween)>,
     /// They were just called: the front one is to be in the window.
     to_front: bool,
+    /// The one a finger has, and where in the window each was last drawn.
+    held: Option<Held>,
+    drawn: Vec<Bounds<Pixels>>,
+}
+
+/// A slip a finger holds.
+struct Held {
+    /// Whose it is.
+    key: String,
+    /// Where on it the finger is, and where the finger is in the window.
+    grab: Point<Pixels>,
+    at: Point<Pixels>,
+    /// Which one it is in the order if it is let go here.
+    to: usize,
+    /// When it last scrolled what it is held over.
+    scrolled: Instant,
 }
 
 impl Default for Spread {
@@ -72,6 +94,8 @@ impl Default for Spread {
             scroll: ScrollHandle::new(),
             places: HashMap::new(),
             to_front: false,
+            held: None,
+            drawn: Vec::new(),
         }
     }
 }
@@ -89,6 +113,20 @@ impl Spread {
         self.out = Tween::still((up / PULL).clamp(0.0, 1.0));
     }
 
+    /// A finger has pushed them `down` px.
+    pub(super) fn pushed(&mut self, down: f32) {
+        self.out = Tween::still((1.0 - down / PULL).clamp(0.0, 1.0));
+    }
+
+    /// Whether a finger that goes down from `at` puts them together: from
+    /// beside the slips it does (the author, 2026-12-27), and from anywhere
+    /// while their first row is in the window, where there is nothing to
+    /// scroll back to. Many of them leave little beside them.
+    pub(super) fn gathers(&self, at: Point<Pixels>) -> bool {
+        self.scroll.offset().y > px(-1.0)
+            || !self.drawn.iter().any(|b| b.dilate(px(GAP)).contains(&at))
+    }
+
     /// Nothing holds them: they go on to where they rest.
     pub(super) fn rest(&mut self, reduce: bool) {
         let to = if self.open { 1.0 } else { 0.0 };
@@ -103,6 +141,7 @@ impl Spread {
 
     fn begin(&mut self) {
         self.places.clear();
+        self.held = None;
         self.to_front = true;
     }
 }
@@ -115,10 +154,31 @@ impl Workspace {
             spread.begin();
         }
         spread.open = open;
+        spread.held = None;
         if open {
             self.phone.card = None;
         }
         cx.notify();
+    }
+
+    /// The finger that holds a slip moved or was lifted; whether one is held.
+    fn carry_slip(&mut self, e: &LongPressEvent, cx: &mut Context<Self>) -> bool {
+        let Some(held) = &mut self.phone.spread.held else {
+            return false;
+        };
+        cx.notify();
+        if e.phase == TouchPhase::Moved {
+            held.at = e.position;
+            return true;
+        }
+        let held = self.phone.spread.held.take();
+        if let Some(Held { key, to, .. }) = held.filter(|_| e.phase == TouchPhase::Ended) {
+            let from = self.faces(cx).iter().position(|face| face.key == key);
+            if let Some(from) = from {
+                self.move_paper(from, to, cx);
+            }
+        }
+        true
     }
 }
 
@@ -139,6 +199,27 @@ fn place(index: usize, (columns, width): (usize, f32)) -> (f32, f32) {
     )
 }
 
+/// Where the slip whose middle is at `x`, `y` belongs among `n`.
+fn slot(x: f32, y: f32, n: usize, (columns, width): (usize, f32)) -> usize {
+    let nth = |along: f32, each: f32| ((along + GAP / 2.0) / (each + GAP)).max(0.0) as usize;
+    let column = nth(x - SIDE, width).min(columns - 1);
+    (nth(y, TALL) * columns + column).min(n.saturating_sub(1))
+}
+
+/// Which place the slip at `index` has while the one at `from` is held over
+/// the place `to`.
+fn making_way(index: usize, from: usize, to: usize) -> usize {
+    if index == from {
+        to
+    } else if index > from && index <= to {
+        index - 1
+    } else if index < from && index >= to {
+        index + 1
+    } else {
+        index
+    }
+}
+
 /// The papers, spread out over everything of the workspace; none while they
 /// are together.
 pub(super) fn layer(
@@ -150,6 +231,7 @@ pub(super) fn layer(
     let out = ws.phone.spread.out();
     if out <= 0.0 {
         ws.phone.spread.places.clear();
+        ws.phone.spread.drawn.clear();
         return None;
     }
     let p = Theme::of(window, cx).palette;
@@ -173,12 +255,48 @@ pub(super) fn layer(
     let now = anim::now();
     let reduce = Theme::of(window, cx).reduce_motion;
     let mut moving = false;
+    let scroll = spread.scroll.clone();
+    // The held one is where the finger has it, over the others.
+    let from = spread
+        .held
+        .as_ref()
+        .and_then(|held| faces.iter().position(|face| face.key == held.key));
+    if from.is_none() {
+        spread.held = None;
+    }
+    let carried = spread.held.as_mut().map(|held| {
+        let view = Bounds::from_corners(point(px(0.0), px(head)), point(px(w), px(h - foot_h)));
+        // Past the edge it goes as fast as on it.
+        let last = view.bottom_right() - point(px(1.0), px(1.0));
+        let step = touch::carry_step(view, held.at.clamp(&view.origin, &last));
+        let ticks = now.saturating_duration_since(held.scrolled).as_secs_f32()
+            / touch::CARRY_TICK.as_secs_f32();
+        held.scrolled = now;
+        let was = f32::from(scroll.offset().y);
+        let along = (was + step * ticks.min(3.0)).clamp((h - tall).min(0.0), 0.0);
+        if along != was {
+            scroll.set_offset(point(px(0.0), px(along)));
+        }
+        moving |= step != 0.0;
+        let at = held.at - held.grab;
+        let (x, y) = (f32::from(at.x), f32::from(at.y) - along - head);
+        held.to = slot(x + grid.1 / 2.0, y + TALL / 2.0, faces.len(), grid);
+        ((x, y), held.to)
+    });
     let mut places = HashMap::with_capacity(faces.len());
     let at: Vec<(f32, f32)> = faces
         .iter()
         .enumerate()
         .map(|(i, face)| {
-            let (x, y) = place(i, grid);
+            let (x, y) = match (from, carried) {
+                (Some(from), Some((at, _))) if i == from => {
+                    let still = (Tween::still(at.0), Tween::still(at.1));
+                    spread.places.insert(face.key.clone(), still);
+                    at
+                }
+                (Some(from), Some((_, to))) => place(making_way(i, from, to), grid),
+                _ => place(i, grid),
+            };
             let known = spread.places.remove(&face.key);
             let (mut ax, mut ay) = known.unwrap_or((Tween::still(x), Tween::still(y)));
             ax.retarget_motion(x, now, motion::PAGE_AWAY, reduce);
@@ -191,8 +309,14 @@ pub(super) fn layer(
         .collect();
     spread.places = places;
     anim::keep_going(moving, window);
-    let scroll = spread.scroll.clone();
     let scrolled = -f32::from(scroll.offset().y);
+    spread.drawn = at
+        .iter()
+        .map(|(x, y)| {
+            let at = point(px(*x), px(head + y - scrolled));
+            Bounds::new(at, size(px(grid.1), px(TALL)))
+        })
+        .collect();
     let host = ws.library.clone().map(|library| PageViewHost {
         workspace: cx.weak_entity(),
         library,
@@ -200,10 +324,11 @@ pub(super) fn layer(
         book: ws.book.clone(),
     });
     let single = faces.len() == 1 && faces[0].target.is_none();
-    let slips: Vec<AnyElement> = faces
-        .iter()
-        .zip(&at)
-        .enumerate()
+    let mut order: Vec<usize> = (0..faces.len()).collect();
+    order.sort_by_key(|i| from == Some(*i));
+    let slips: Vec<AnyElement> = order
+        .into_iter()
+        .map(|i| (i, (&faces[i], &at[i])))
         // Only what is in the window, or just out of it.
         .filter(|(_, (_, (_, y)))| {
             let y = head + y - scrolled;
@@ -217,12 +342,15 @@ pub(super) fn layer(
                 width: grid.1,
                 on: front == Some(index),
                 closes: !single,
+                carries: faces.len() > 1,
+                held: from == Some(index),
             };
             slip.draw(ws, host.as_ref(), window, cx)
         })
         .collect();
     let bar = bar(ws, foot_h, window, cx);
     let entity = cx.entity();
+    let carry = entity.clone();
     let layer = div()
         .id("phone-spread")
         .debug_selector(|| "phone-spread".into())
@@ -245,6 +373,23 @@ pub(super) fn layer(
         )
         .children(super::under_the_clock(room.top, p.desk))
         .child(bar)
+        // Heard before anything else: the held slip is drawn anew under it.
+        .child(
+            canvas(
+                |_, _, _| {},
+                move |_, _, window, _| {
+                    window.on_mouse_event(move |e: &LongPressEvent, phase, _, cx| {
+                        if phase == DispatchPhase::Capture
+                            && e.phase != TouchPhase::Started
+                            && carry.update(cx, |ws, cx| ws.carry_slip(e, cx))
+                        {
+                            cx.stop_propagation();
+                        }
+                    });
+                },
+            )
+            .absolute(),
+        )
         .child(touch::closes_on_back(move |_, cx| {
             entity.update(cx, |ws, cx| ws.spread_papers(false, cx))
         }));
@@ -259,6 +404,9 @@ struct Slip<'a> {
     /// The one in front.
     on: bool,
     closes: bool,
+    /// A finger can hold it and carry it off, and has it now.
+    carries: bool,
+    held: bool,
 }
 
 impl Slip<'_> {
@@ -381,13 +529,34 @@ impl Slip<'_> {
                 })
                 .child(sand::icon(Icon::Close, 15.0, p.ink(3).solid()))
         });
+        let (held, key) = (cx.entity(), key.clone());
         div()
             .absolute()
             .left(px(self.at.0))
             .top(px(self.at.1))
             .w(px(self.width))
             .h(px(TALL))
+            .rounded(px(surface::PAGE_RADIUS))
+            .when(self.held, |el| el.shadow(float_shadow(p)))
             .child(slip)
+            .when(self.carries, |el| {
+                el.child(touch::on_hold(move |e, _, cx| {
+                    held.update(cx, |ws, cx| {
+                        let spread = &mut ws.phone.spread;
+                        let Some(drawn) = spread.drawn.get(index) else {
+                            return;
+                        };
+                        spread.held = Some(Held {
+                            key: key.clone(),
+                            grab: e.start_position - drawn.origin,
+                            at: e.position,
+                            to: index,
+                            scrolled: anim::now(),
+                        });
+                        cx.notify();
+                    })
+                }))
+            })
             .children(close)
             .into_any_element()
     }
@@ -559,6 +728,31 @@ mod tests {
     }
 
     #[test]
+    fn a_held_slip_belongs_where_its_middle_is() {
+        let grid = columns(393.0);
+        let middle = |i: usize| {
+            let (x, y) = place(i, grid);
+            (x + grid.1 / 2.0, y + TALL / 2.0)
+        };
+        for i in 0..5 {
+            let (x, y) = middle(i);
+            assert_eq!(slot(x, y, 5, grid), i);
+            // Not yet half of the way to the next.
+            assert_eq!(slot(x + 60.0, y - 60.0, 5, grid), i);
+        }
+        // Past the last one, and off the window.
+        let (x, y) = middle(5);
+        assert_eq!(slot(x, y, 5, grid), 4);
+        assert_eq!(slot(x, 4000.0, 5, grid), 4);
+        assert_eq!(slot(-80.0, -80.0, 5, grid), 0);
+        // The others keep their order, one place each.
+        let all = |from, to| (0..5).map(|i| making_way(i, from, to)).collect::<Vec<_>>();
+        assert_eq!(all(1, 3), [0, 3, 1, 2, 4]);
+        assert_eq!(all(3, 0), [1, 2, 3, 0, 4]);
+        assert_eq!(all(2, 2), [0, 1, 2, 3, 4]);
+    }
+
+    #[test]
     fn the_slips_follow_the_finger() {
         let mut spread = Spread::default();
         spread.pulled(PULL / 2.0);
@@ -566,6 +760,12 @@ mod tests {
         spread.pulled(PULL * 3.0);
         assert_eq!(spread.out(), 1.0);
         spread.pulled(-20.0);
+        assert_eq!(spread.out(), 0.0);
+        spread.pushed(PULL / 2.0);
+        assert_eq!(spread.out(), 0.5);
+        spread.pushed(-20.0);
+        assert_eq!(spread.out(), 1.0);
+        spread.pushed(PULL * 3.0);
         assert_eq!(spread.out(), 0.0);
         // Let go too soon, they go back.
         spread.pulled(20.0);

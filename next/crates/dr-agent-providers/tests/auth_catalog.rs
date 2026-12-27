@@ -14,7 +14,9 @@ use std::time::Duration;
 use base64::Engine;
 use dr_agent::{ModelErrorCategory, Provider, ThinkingLevel};
 use dr_agent_providers::HttpClient;
-use dr_agent_providers::catalog::{CACHE_MS, CatalogCache, CatalogSource, bundled_models, profile};
+use dr_agent_providers::catalog::{
+    CACHE_MS, CatalogCache, CatalogSource, bundled_models, newest, profile,
+};
 use dr_agent_providers::credentials::{Credentials, StoredTokens};
 use dr_agent_providers::oauth::{self, CLIENT_ID, OAuth, OAuthCancellation, OAuthEndpoints};
 use dr_platform::secrets::{SecretStore, keys};
@@ -596,10 +598,57 @@ async fn failed_or_unrecognized_catalog_uses_exact_bundled_fallback() {
     assert!(!format!("{a:?}").contains("synthetic-secret"));
 }
 
+/// A connection begins with the newest: OpenAI's highest number that is not
+/// one of its small models, Anthropic's newest Sonnet, and the first of the
+/// lists that say themselves what comes first.
+#[test]
+fn a_connection_begins_with_the_newest_model() {
+    let begins = |provider: Provider, ids: &[&str]| {
+        let like = bundled_models(provider).remove(0);
+        let models: Vec<_> = ids
+            .iter()
+            .map(|id| dr_agent_providers::catalog::ModelInfo {
+                id: (*id).into(),
+                ..like.clone()
+            })
+            .collect();
+        newest(&models).unwrap().id.clone()
+    };
+    let openai = ["gpt-6-astra", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-luna"];
+    assert_eq!(begins(Provider::Openai, &openai), "gpt-6.1-sol");
+    let openai = [
+        "gpt-6.1-sol",
+        "gpt-7-luna",
+        "gpt-6.10-sol",
+        "gpt-6.2-sol",
+        "gpt-7-mini",
+    ];
+    assert_eq!(begins(Provider::Openai, &openai), "gpt-6.10-sol");
+    let anthropic = [
+        "claude-sonnet-5-5",
+        "claude-opus-6",
+        "claude-sonnet-4-5-20250929",
+        "claude-sonnet-5-6",
+        "claude-haiku-7",
+    ];
+    assert_eq!(begins(Provider::Anthropic, &anthropic), "claude-sonnet-5-6");
+    assert_eq!(
+        begins(Provider::Anthropic, &["claude-opus-6"]),
+        "claude-opus-6"
+    );
+    let first = ["gpt-6-luna", "gpt-7-sol"];
+    assert_eq!(begins(Provider::Chatgpt, &first), "gpt-6-luna");
+    assert_eq!(
+        begins(Provider::Deepseek, &["deepseek-flash", "deepseek-v5-pro"]),
+        "deepseek-flash"
+    );
+    assert!(newest(&[]).is_none());
+}
+
 #[tokio::test]
 async fn codex_catalog_revalidates_etag_and_preserves_account_visibility() {
     let server=Server::new(vec![
-        Reply::json(200,json!({"models":[{"slug":"synthetic-listed","visibility":"list","supported_in_api":false,"context_window":400000,"supported_reasoning_levels":[{"effort":"none"},{"effort":"high"},{"effort":"ultra"}],"default_reasoning_level":"high","supports_reasoning_summary_parameter":true,"support_verbosity":true},{"slug":"synthetic-hidden","visibility":"hide"},{"slug":"gpt-6.1-sol","visibility":"list"}]})).header("etag","\"synthetic-v1\"").header("cache-control","no-cache"),
+        Reply::json(200,json!({"models":[{"slug":"synthetic-listed","visibility":"list","supported_in_api":false,"context_window":400000,"supported_reasoning_levels":[{"effort":"none"},{"effort":"high"},{"effort":"ultra"}],"default_reasoning_level":"high","supports_reasoning_summary_parameter":true,"support_verbosity":true,"priority":2},{"slug":"synthetic-hidden","visibility":"hide","priority":0},{"slug":"gpt-6.1-sol","visibility":"list"}]})).header("etag","\"synthetic-v1\"").header("cache-control","no-cache"),
         Reply::json(304,Value::Null).header("cache-control","max-age=600").header("age","300"),
     ]);
     let (_, credentials) = credentials();

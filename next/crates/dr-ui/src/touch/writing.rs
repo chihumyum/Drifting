@@ -152,7 +152,8 @@ impl Element for InSight {
                 f32::from(line.top() - offset - bounds.top()).round() as i32,
                 edge.round() as i32,
             );
-            if kept.at.replace(at) != Some(at) {
+            let was = kept.at.replace(at);
+            if was != Some(at) {
                 let foot = f32::from(bounds.bottom())
                     .min(f32::from(window.viewport_size().height) - edge)
                     - self.covered;
@@ -164,14 +165,25 @@ impl Element for InSight {
                 let to = (f32::from(offset) + by)
                     .clamp(-f32::from(scroll.max_offset().y), 0.0)
                     .round();
-                let mut y = Tween::still(f32::from(offset));
-                y.retarget_motion(
-                    to,
-                    now,
-                    motion::KEYBOARD,
-                    Theme::of(window, cx).reduce_motion,
-                );
-                kept.glide = (to != f32::from(offset)).then_some(Glide { y, put: offset });
+                if was.is_some_and(|was| was.0 == at.0) {
+                    // The same line, and the keyboard on its way: that
+                    // carries it up as it comes.
+                    if let Some(glide) = kept.glide.as_mut() {
+                        glide.y.to = to;
+                    } else if px(to) != offset {
+                        scroll.set_offset(point(scroll.offset().x, px(to)));
+                        window.request_animation_frame();
+                    }
+                } else {
+                    let mut y = Tween::still(f32::from(offset));
+                    y.retarget_motion(
+                        to,
+                        now,
+                        motion::KEYBOARD,
+                        Theme::of(window, cx).reduce_motion,
+                    );
+                    kept.glide = (to != f32::from(offset)).then_some(Glide { y, put: offset });
+                }
             }
         }
         if let Some(id) = id {

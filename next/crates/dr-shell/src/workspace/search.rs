@@ -1,4 +1,6 @@
 //! The global search host keeps v3 entry/module identity and paragraph positions.
+use super::phone::stand::Stand;
+use super::sidebar::Side;
 use super::*;
 use dr_view_search::{SearchEvent, SearchPanel};
 use serde_json::{Value, json};
@@ -25,6 +27,10 @@ impl Workspace {
         // must not be mistaken for a v2.2 book.
         if self.book.is_empty() {
             return;
+        }
+        // A phone's is in the left panel ([`super::sidebar::phone_left`]).
+        if self.phone.on && self.stand(cx).side() != Some(Side::Left) {
+            self.stand_at(Stand::Side(Side::Left), window, cx);
         }
         let strings = crate::Strings::get(cx);
         let (locale, platform) = (strings.locale(), strings.platform());

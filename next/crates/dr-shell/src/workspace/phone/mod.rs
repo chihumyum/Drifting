@@ -41,9 +41,9 @@ use dr_ui::{
 use gpui::{
     AnyElement, App, Context, DispatchPhase, Focusable as _, HitboxBehavior,
     InteractiveElement as _, IntoElement, MouseDownEvent, ParentElement as _, Pixels, Point,
-    ScrollDelta, ScrollEvent, ScrollSource, StatefulInteractiveElement as _, Styled as _, Task,
-    TouchDragEvent, TouchPhase, Window, canvas, div, linear_color_stop, linear_gradient,
-    prelude::FluentBuilder as _, px,
+    ScrollDelta, ScrollEvent, ScrollHandle, ScrollSource, StatefulInteractiveElement as _,
+    Styled as _, Task, TouchDragEvent, TouchPhase, Window, canvas, div, linear_color_stop,
+    linear_gradient, prelude::FluentBuilder as _, px,
 };
 
 use super::fill::FillPlace;
@@ -81,6 +81,10 @@ const GRAB: f32 = 22.0;
 /// Built for a system that runs on phones alone, where the keyboard and the
 /// room around the window are the system's to say.
 const ON_A_PHONE: bool = cfg!(any(target_os = "ios", target_os = "android"));
+
+/// Android says how high the keyboard is on every frame of its way. iOS says
+/// at once where it will be, and the way there is ours to go.
+const KEYBOARD_TOLD_AS_IT_GOES: bool = cfg!(target_os = "android");
 
 /// Whether this program draws for a phone: always on iOS and Android, and on
 /// a computer when [`PHONE_ENV`] asks.
@@ -147,6 +151,9 @@ pub(super) fn whole_window(ws: &mut Workspace, window: &mut Window, cx: &mut Con
     let room = ws.phone_room(window, cx);
     let foot = room.foot.max(room.keyboard);
     touch::set_room(room.top, foot, foot, cx);
+    let now = ws.phone.rise(room, window, cx);
+    let behind = foot - room.foot.max(now);
+    touch::set_behind(behind, behind, cx);
 }
 
 impl Room {
@@ -174,6 +181,8 @@ enum Pan {
     Foot,
     /// Up from the pills: the papers spread out.
     Spread,
+    /// Down over them, spread out: they go back together.
+    Gather,
     /// Over the pills, with nothing open and all of them in the row.
     Pills,
     /// Someone else's (a scroll, a timeline's lanes).
@@ -206,6 +215,8 @@ pub struct Phone {
     pub(super) papers: papers::Papers,
     /// Their row, and the paper it was last brought to.
     pills: foot::Pills,
+    /// Where the formats of the row over the keyboard are scrolled to.
+    pub(super) formats: ScrollHandle,
     /// Them spread out on the desk.
     spread: spread::Spread,
     /// What the first book opened shows of the panels ([`nudge`]).
@@ -214,8 +225,16 @@ pub struct Phone {
     show_paper: bool,
     /// The room the window keeps clear, as last drawn.
     room: Room,
+    /// What the panels keep clear of at their foot, on its way with the
+    /// keyboard.
+    lift: Tween,
+    /// How high the keyboard is on its way to where it will be: the row on it
+    /// is carried up by it.
+    risen: Tween,
     /// The keyboard went: what was written in lets go, unless it comes back.
     keyboard_gone: Option<Task<()>>,
+    /// How far the search's bar is spread over the left panel's head, 0 to 1.
+    search: Tween,
     /// How far over the paper's own foot what stands there does: over the
     /// foot row, or on the timeline's top edge.
     pub(super) foot_up: f32,
@@ -238,14 +257,41 @@ impl Phone {
             fore_edge_rest: None,
             papers: papers::Papers::default(),
             pills: foot::Pills::default(),
+            formats: ScrollHandle::new(),
             spread: spread::Spread::default(),
             nudge: nudge::Nudge::default(),
             show_paper: false,
             room: Room::default(),
+            lift: Tween::still(0.0),
+            risen: Tween::still(0.0),
             keyboard_gone: None,
+            search: Tween::still(0.0),
             foot_up: 0.0,
             keys_top: None,
         }
+    }
+
+    /// How far the search's bar is spread over the left panel's head.
+    pub(super) fn searching(&self) -> f32 {
+        self.search.value(anim::now())
+    }
+
+    /// Brings the keyboard's height on its way to where the system said it
+    /// will be, which takes it a moment. How high it is now.
+    fn rise(&mut self, room: Room, window: &mut Window, cx: &App) -> f32 {
+        let (now, still) = (anim::now(), Theme::of(window, cx).reduce_motion);
+        let at_once = still || KEYBOARD_TOLD_AS_IT_GOES;
+        self.risen
+            .retarget_motion(room.keyboard, now, motion::KEYBOARD, at_once);
+        anim::keep_going(!self.risen.settled(now), window);
+        self.risen.value(now).round()
+    }
+
+    /// Where the row over the keyboard stands now: on the keyboard, as far
+    /// as that is up.
+    pub(super) fn row_bottom(&self, foot: f32) -> f32 {
+        let up = self.risen.value(anim::now()).round();
+        super::phone_keys::row_bottom(foot, up).max(super::phone_keys::row_bottom(foot, 0.0))
     }
 
     /// Whether one of the shell's cards is up from the foot.
@@ -278,6 +324,7 @@ impl Workspace {
         if room.keyboard > 0.0 {
             self.phone.keyboard_gone = None;
         } else if before.keyboard > 0.0 {
+            touch::write_at_head(false, cx);
             // What it is for moves.
             dr_ui::text_menu::hide(cx);
             self.phone.keyboard_gone = Some(super::phone_keys::keyboard_gone(window, cx));
@@ -419,7 +466,6 @@ impl Workspace {
             || self.phone.card.is_some()
             || self.phone.spread.open
             || self.corner_menu.is_some()
-            || self.search.is_some()
             || self.notifications_open
             || self.account_open
             || self.phone_writing(window, cx)
@@ -459,7 +505,12 @@ impl Workspace {
                 } else {
                     Pan::Waiting { at: e.position }
                 };
-                self.phone.pan = (!covered && !self.phone_held(window, cx)).then_some(Panning {
+                let held = if self.phone.spread.open {
+                    self.covered() || !self.phone.spread.gathers(e.position)
+                } else {
+                    self.phone_held(window, cx)
+                };
+                self.phone.pan = (!covered && !held).then_some(Panning {
                     kind,
                     moved: (0.0, 0.0),
                 });
@@ -485,7 +536,7 @@ impl Workspace {
                 }
             }
         }
-        let taken = matches!(pan.kind, Pan::Paper | Pan::Foot | Pan::Spread | Pan::Pills);
+        let taken = !matches!(pan.kind, Pan::Waiting { .. } | Pan::Elsewhere);
         match e.touch_phase {
             TouchPhase::Ended => {
                 self.phone.pan = None;
@@ -539,16 +590,25 @@ impl Workspace {
     }
 
     fn pan_kind(&self, at: Point<Pixels>, moved: (f32, f32), window: &Window, cx: &App) -> Pan {
+        if self.phone.spread.open {
+            return if moved.1 > moved.0.abs() {
+                Pan::Gather
+            } else {
+                Pan::Elsewhere
+            };
+        }
         let stand = self.stand(cx);
         let foot = self.at_foot(at, window);
         let pills = self.on_row(at, window) && self.on_pills(at, stand, window);
         if moved.0.abs() > moved.1.abs() {
-            if pills && stand == Stand::Paper {
-                // More of them than the row holds: it slides along.
-                if self.phone.pills.slide() {
-                    Pan::Elsewhere
-                } else {
+            if pills {
+                // More of them than the row holds: it slides along. Never
+                // what is over the paper (the author, 2026-12-27:
+                // 「药丸行的左右横滑不应该穿透到左右栏里面」).
+                if stand == Stand::Paper && !self.phone.pills.slide() {
                     Pan::Pills
+                } else {
+                    Pan::Elsewhere
                 }
             } else if matches!(stand, Stand::Foot | Stand::FootFull) {
                 Pan::Elsewhere
@@ -577,6 +637,7 @@ impl Workspace {
                 self.phone.foot = Tween::still(stand.follow_y(pan.moved.1, f32::from(size.height)));
             }
             Pan::Spread => self.phone.spread.pulled(-pan.moved.1),
+            Pan::Gather => self.phone.spread.pushed(pan.moved.1),
             _ => {}
         }
         cx.notify();
@@ -594,6 +655,7 @@ impl Workspace {
                 }
             }
             Pan::Spread => self.spread_papers(pan.moved.1 < -stand::NUDGE, cx),
+            Pan::Gather => self.spread_papers(pan.moved.1 <= stand::NUDGE, cx),
             Pan::Pills => {
                 let papers = self.papers().len();
                 // The 「新建」 page stands after the last.
@@ -664,6 +726,13 @@ pub(super) fn desk(
     {
         ws.stand_at(Stand::Paper, window, cx);
     }
+    // The search goes with the panel it is in.
+    if ws.search.is_some() && ws.stand(cx).side() != Some(Side::Left) {
+        ws.search = None;
+        ws.refocus(window, cx);
+    }
+    let to = if ws.search.is_some() { 1.0 } else { 0.0 };
+    (ws.phone.search).retarget_motion(to, now, motion::STRUCTURAL, theme.reduce_motion);
     ws.nudge(window, cx);
     ws.settle_papers();
     let stand = ws.stand(cx);
@@ -683,11 +752,15 @@ pub(super) fn desk(
             if yields { 1.0 } else { stand.foot_top() },
         );
     }
-    if ws.phone.pan.is_none_or(|pan| pan.kind != Pan::Spread) {
+    let spreading = |pan: Panning| matches!(pan.kind, Pan::Spread | Pan::Gather);
+    if !ws.phone.pan.is_some_and(spreading) {
         ws.phone.spread.rest(theme.reduce_motion);
     }
     anim::keep_going(
-        !ws.phone.paper.settled(now) || !ws.phone.foot.settled(now) || !ws.phone.spread.settled(),
+        !ws.phone.paper.settled(now)
+            || !ws.phone.foot.settled(now)
+            || !ws.phone.search.settled(now)
+            || !ws.phone.spread.settled(),
         window,
     );
     let x = ws.phone.paper.value(now).round();
@@ -702,17 +775,23 @@ pub(super) fn desk(
         .then(|| super::phone_keys::under_a_comment((room.foot, room.keyboard), window, cx))
         .flatten()
         .unwrap_or(0.0);
-    let foot = if room.keyboard > 0.0 {
-        room.keyboard
-    } else if bare {
-        room.foot
-    } else {
-        foot_h
+    let rest = if bare { room.foot } else { foot_h };
+    let foot = match room.keyboard > 0.0 {
+        true => room.keyboard,
+        false => rest,
     };
-    touch::set_room(
-        room.top,
-        foot.max(commenting),
-        room.foot.max(room.keyboard).max(commenting),
+    let edge = room.foot.max(room.keyboard).max(commenting);
+    touch::set_room(room.top, foot.max(commenting), edge, cx);
+    // Where it all is now, on its way there.
+    let risen = ws.phone.rise(room, window, cx);
+    let keys_top = ws.phone.row_bottom(room.foot) + super::phone_keys::HEIGHT;
+    let risen = match commenting > 0.0 {
+        true => risen.max(keys_top + super::phone_keys::OVER),
+        false => risen,
+    };
+    touch::set_behind(
+        foot.max(commenting) - rest.max(risen),
+        edge - room.foot.max(risen),
         cx,
     );
 
@@ -729,8 +808,23 @@ pub(super) fn desk(
     }
 
     // The panels lie under the paper, at the window's edges; what is typed at
-    // the foot of one (the Agent's box) stands on the keyboard.
-    let panel_foot = room.keyboard.max(foot_h).max(commenting);
+    // the foot of one (the Agent's box) stands on the keyboard. Unless it is
+    // at a panel's head that the author writes (a conversation's name).
+    let over = if touch::writes_at_head(cx) {
+        0.0
+    } else {
+        room.keyboard
+    };
+    let panel_foot = {
+        // It comes up and goes down with it.
+        let (to, lift) = (over.max(foot_h).max(commenting), &mut ws.phone.lift);
+        if x == 0.0 {
+            lift.set(to);
+        }
+        lift.retarget_motion(to, now, motion::KEYBOARD, theme.reduce_motion);
+        anim::keep_going(!lift.settled(now), window);
+        lift.value(now).round()
+    };
     let left = (x > 0.0).then(|| side_panel(ws, Side::Left, w, room, panel_foot, window, cx));
     let right = (x < 0.0).then(|| side_panel(ws, Side::Right, w, room, panel_foot, window, cx));
 
@@ -754,7 +848,8 @@ pub(super) fn desk(
         .then(|| paper(ws, (x, w), (paper_h, h), stand, window, cx))
         .unzip();
 
-    let keys_top = super::phone_keys::top(room.foot, room.keyboard);
+    // The timeline has the row once it is up to the row's top.
+    let floor = foot::Floor::new(ws, (x, w), (h - foot_top) / foot_h, p);
     ws.phone.keys_top = (commenting > 0.0).then_some(keys_top);
     let row = if commenting > 0.0 && ws.composer.is_some() {
         // Over the card's veil, with the card (`Workspace::composer_overlay`).
@@ -766,13 +861,21 @@ pub(super) fn desk(
         super::phone_keys::row(ws, (room.foot, room.keyboard), window, cx)
     } else {
         super::phone_keys::cleared(room.foot, ws, window, cx);
-        Some(foot::row(ws, stand, room, window, cx))
+        None
     };
-    let own_row = !bare && commenting <= 0.0;
-    let fade = own_row.then(|| foot::fade(ws, stand, room, 0.0, h, window, cx));
+    let has_keys = row.is_some();
+    // The foot row makes way for the row for writing. With nothing to take its
+    // place it stays, and the keyboard slides over it: gone at once, the
+    // window's foot stood empty until the keyboard was there.
+    let own_row = commenting <= 0.0 && !has_keys && !ws.immersive;
+    let row = match own_row {
+        true => Some(foot::row(ws, stand, room, floor, window, cx)),
+        false => row,
+    };
+    let fade = own_row.then(|| foot::fade(floor, room, 0.0, h));
     let foot_fade = (own_row && foot_view.is_some())
-        .then(|| foot::fade(ws, stand, room, foot_top, h, window, cx));
-    if bare && row.is_some() {
+        .then(|| foot::fade(foot::Floor::desk(p), room, foot_top, h));
+    if bare && has_keys {
         ws.phone.keys_top = Some(keys_top);
     }
     let desk = div()

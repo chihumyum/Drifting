@@ -196,7 +196,32 @@ fn a_long_text_keeps_its_last_line_in_sight(cx: &mut TestAppContext) {
     assert!(caret.top() >= px(HEAD), "{caret:?}");
 }
 
-/// It glides there while the keyboard comes up, and does not jump.
+/// The keyboard comes up a little each frame, and carries it along.
+#[gpui::test]
+fn the_keyboard_carries_it_up(cx: &mut TestAppContext) {
+    anim::freeze(Some(Instant::now()));
+    let (view, cx) = form(cx, false);
+    let low = (0..NAMES.len())
+        .rev()
+        .find(|ix| row(cx, *ix).bottom() < px(H - HOME))
+        .expect("a field over the foot");
+    let focus = field(&view, cx, low);
+    write_in(cx, focus);
+    let mut before = row(cx, low).bottom();
+    for up in [120.0, 220.0, 300.0, KEYBOARD] {
+        edge(&view, cx, up);
+        let now = row(cx, low).bottom();
+        assert!(
+            now < before && now <= px(H - up),
+            "{up}: {before:?} {now:?}"
+        );
+        assert!(now > px(H - up - 60.0), "no further: {up}: {now:?}");
+        before = now;
+    }
+    anim::freeze(None);
+}
+
+/// Another field takes the keys: the page glides to it, and does not jump.
 #[gpui::test]
 fn it_glides(cx: &mut TestAppContext) {
     let start = Instant::now();

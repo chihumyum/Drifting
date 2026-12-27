@@ -2504,7 +2504,8 @@ impl Render for Workspace {
             .children(self.projects_layer(window, cx))
             .children(self.toggles_while_immersing(window, cx))
             .when_some(self.settings.clone(), |el, panel| el.child(panel))
-            .when_some(self.search.clone(), |el, panel| el.child(panel))
+            // A phone has it in the left panel.
+            .children(self.search.clone().filter(|_| !self.phone.on))
             .children(overs)
             .children(self.composer_overlay(window, cx))
             .when_some(self.dialog.clone(), |el, dialog| el.child(dialog))

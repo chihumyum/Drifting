@@ -1021,7 +1021,6 @@ impl SettingsPanel {
                             .px(px(2.0))
                             .font_role(Role::Structure)
                             .type_px(s.secondary, s.line_body)
-                            .italic_face()
                             .text_color(p.muted().solid())
                             .child(t(cx, keys::settings::about::TAGLINE)),
                     );

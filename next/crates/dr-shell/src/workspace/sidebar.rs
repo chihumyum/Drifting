@@ -442,8 +442,19 @@ fn left_body(
 const PHONE_HEAD: f32 = 48.0;
 const PHONE_TABS: f32 = 44.0;
 
+/// Between the buttons of a phone's left panel and its search, and the
+/// room at both ends of that row.
+const PHONE_HEAD_GAP: f32 = 10.0;
+const PHONE_HEAD_PAD: f32 = 12.0;
+/// The search's bar, and its icon's place in it.
+const PHONE_SEARCH: f32 = 40.0;
+
 /// The left panel on a phone: the window's own buttons and the search along
-/// its top, then the column as it is.
+/// its top, then the column as it is. A tap on the search spreads its bar
+/// over the buttons to the whole of the row, with what is found in the
+/// column's place; leaving it, the bar goes back to the right and the column
+/// comes back (the author, 2026-12-27: 「可以让横条扩展，把左边的四个按钮占满……
+/// 退出的时候，就把顶部的横条向右收缩」).
 pub(super) fn phone_left(
     ws: &mut Workspace,
     window: &mut Window,
@@ -451,38 +462,116 @@ pub(super) fn phone_left(
 ) -> AnyElement {
     let theme = Theme::of(window, cx);
     let (p, s) = (theme.palette, theme.scale);
-    let cluster = chrome::cluster(ws, window, cx);
+    let out = ws.phone.searching();
+    let found = ws.search.clone();
+    let row = overlay::use_bounds("phone-cluster", window, cx);
+    let cluster_w = row.read(cx).map_or(0.0, |b| f32::from(b.size.width));
+    let cluster = (out < 1.0).then(|| {
+        div()
+            .flex_none()
+            .mr(px(PHONE_HEAD_GAP * (1.0 - out)))
+            .when(out > 0.0, |el| {
+                el.w(px((cluster_w * (1.0 - out)).round()))
+                    .overflow_hidden()
+                    .opacity((1.0 - 2.0 * out).max(0.0))
+            })
+            .child(
+                div()
+                    .relative()
+                    .flex_none()
+                    .when(out > 0.0, |el| el.w(px(cluster_w)))
+                    .child(chrome::cluster(ws, window, cx))
+                    // Its own width, not what is left of it.
+                    .when(out <= 0.0, |el| el.child(overlay::probe(row))),
+            )
+    });
+    let head = found.as_ref().map(|panel| {
+        let head = panel.update(cx, |panel, cx| panel.head(cx).into_any_element());
+        (panel.clone(), head)
+    });
+    let icon = |icon: Icon, shows: f32| {
+        div()
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .opacity(shows)
+            .child(dr_ui::sand::icon(icon, 18.0, p.ink(3).solid()))
+    };
+    let back = cx.entity();
+    let mark = div()
+        .id("phone-search-back")
+        .debug_selector(|| "phone-search-back".into())
+        .relative()
+        .flex_none()
+        .size(px(PHONE_SEARCH))
+        .when(out < 1.0, |el| el.child(icon(Icon::Search, 1.0 - out)))
+        .when(out > 0.0, |el| el.child(icon(Icon::ChevronLeft, out)))
+        .when(found.is_some(), |el| {
+            el.role(gpui::Role::Button)
+                .aria_label(t(cx, keys::shell_ui::BACK_PLAIN))
+                .on_click(move |_, window, cx| {
+                    cx.stop_propagation();
+                    back.update(cx, |ws, cx| ws.toggle_search(window, cx));
+                })
+        });
     let search = glass::glass_box(
         "phone-search",
         glass::Kind::Rest,
         glass::Mode::default(),
         false,
-        glass::Spec::new(glass::Tone::Clear, 20.0).ground(glass::Ground::Uneven),
+        glass::Spec::new(glass::Tone::Clear, PHONE_SEARCH / 2.0).ground(glass::Ground::Uneven),
         window,
         cx,
     )
     .debug_selector(|| "phone-search".into())
     .flex_1()
     .min_w_0()
-    .h(px(40.0))
+    .h(px(PHONE_SEARCH))
     .rounded_full()
-    .px(px(14.0))
+    .pl(px(4.0))
+    .pr(px(6.0))
     .flex()
     .items_center()
-    .gap(px(8.0))
-    .role(gpui::Role::Button)
-    .aria_label(t(cx, keys::settings::keys::actions::global_search::LABEL))
-    .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::actions::GlobalSearch), cx))
-    .child(dr_ui::sand::icon(Icon::Search, 18.0, p.ink(3).solid()))
-    .child(
+    .font_role(Role::Ui)
+    .type_px(s.body, s.line_body)
+    .child(mark)
+    .map(|el| match head {
+        Some((panel, head)) => el
+            .text_color(p.ink(1).solid())
+            .on_click(move |_, window, cx| panel.update(cx, |panel, cx| panel.focus(window, cx)))
+            .child(head),
+        None => el
+            .role(gpui::Role::Button)
+            .aria_label(t(cx, keys::settings::keys::actions::global_search::LABEL))
+            .on_click(|_, window, cx| {
+                window.dispatch_action(Box::new(crate::actions::GlobalSearch), cx)
+            })
+            .child(
+                div()
+                    .truncate()
+                    // As the field says it.
+                    .text_color(p.ink(4).solid())
+                    .child(t(cx, keys::phone::SEARCH)),
+            ),
+    });
+    let column = (out < 1.0).then(|| {
         div()
-            .truncate()
-            .font_role(Role::Ui)
-            .type_px(s.secondary, s.line_body)
-            .text_color(p.ink(3).solid())
-            .child(t(cx, keys::phone::SEARCH)),
-    );
-    let body = left_body(ws, 0.0, window, cx);
+            .absolute()
+            .inset_0()
+            .when(out > 0.0, |el| el.opacity(1.0 - out))
+            .child(left_body(ws, 0.0, window, cx))
+    });
+    let found = found.map(|panel| {
+        div()
+            .absolute()
+            .inset_0()
+            .when(out < 1.0, |el| el.opacity(out))
+            .bg(p.desk.solid())
+            .occlude()
+            .child(panel)
+    });
     div()
         .size_full()
         .flex()
@@ -491,17 +580,23 @@ pub(super) fn phone_left(
             div()
                 .flex_none()
                 .h(px(PHONE_HEAD))
-                .px(px(12.0))
+                .px(px(PHONE_HEAD_PAD))
                 .flex()
                 .flex_row()
                 .items_center()
-                .gap(px(10.0))
                 .relative()
-                .child(cluster)
+                .children(cluster)
                 .child(search)
                 .child(dr_ui::touch::fixed()),
         )
-        .child(div().flex_1().min_h_0().child(body))
+        .child(
+            div()
+                .relative()
+                .flex_1()
+                .min_h_0()
+                .children(column)
+                .children(found),
+        )
         .into_any_element()
 }
 

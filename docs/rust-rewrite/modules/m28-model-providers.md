@@ -214,3 +214,20 @@ App Store 审核指南 5.1.2(i) 要求：个人数据交给第三方（点名包
 **按收件人记**（`dr_agent_providers::consent::Recipient`）：`openai-codex`、`openai`、`anthropic`、`deepseek` 各一个；网上的自定义服务按 `主机[:端口]`，两个服务指着同一处只问一次，改到别的地址要重新问。`ProviderDriver::new` 必须给 `Consents`，正式程序从空的开始，由界面照设备上记的填进去；`Consents::everyone()` 只在测试里有（`test-support`）。
 
 **测试**：`tests/transport.rs` 的 `a_provider_the_author_has_not_agreed_to_gets_no_request`（四家、三种用途，假服务收到 0 个请求；同意一家只放行一家）、`consent_taken_back_ends_the_request_under_way`、`the_connection_check_needs_no_consent_and_carries_nothing`；`src/internet_tests.rs` 的 `a_service_on_the_internet_is_agreed_to_first`；`src/consent.rs` 的单元测试。从界面的每一处试在 `dr-view-agent/tests/consent.rs`。
+
+## 连上以后用哪个模型（2026-12-27）
+
+作者：「它们默认模型是怎么定的？能不能默认定最新的模型？」原来取的是随包清单里的第一个，厂商出了新的也不会用上。现在新连上一家、或者换到一家时，用它最新的那个（`catalog::newest`）：
+
+| 哪一家 | 怎么算最新 |
+| --- | --- |
+| ChatGPT 订阅 | 服务端的清单带先后（`priority`），取第一个，官方客户端也是这样；没给先后的排在后面 |
+| OpenAI | 模型名里版本号最高的，小的那几种（`luna`、`mini`、`nano`）不算；同号的按随包清单的先后 |
+| Anthropic | 最新的 Sonnet；清单里没有就取第一个 |
+| DeepSeek | 名字不随版本变，取第一个 |
+
+- 随包清单先顶上；这一家自己的清单一到，若还是刚才顶上的那个，就换成清单里最新的（`Connections::begin_with_newest`）。只换这一次：以后厂商再出新的，不会自己换。
+- 作者自己选过的，换提供方再换回来、重新读清单都不动。随包默认的那个算没选过。
+- 选中的模型不在随包清单里时，这台设备把清单里对它的描述记下来（设备值 `agent.known_model`），重开以后不等清单也能用；清单取不到时它也留着。
+
+测试：`dr-agent-providers/tests/auth_catalog.rs` 的 `a_connection_begins_with_the_newest_model`，`dr-view-agent/tests/connection.rs` 的 `a_provider_begins_with_the_newest_of_its_own_list`。

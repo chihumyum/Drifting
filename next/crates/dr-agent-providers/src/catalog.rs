@@ -224,6 +224,39 @@ pub fn bundled_models(provider: Provider) -> Vec<ModelInfo> {
         .collect()
 }
 
+/// The model a connection begins with, of those its provider lists: the
+/// newest one (the author, 2026-12-27: 「能不能默认定最新的模型？」).
+///
+/// The subscription's list says so itself: its first. DeepSeek's names stay
+/// the same from one version to the next. The other two number theirs: with
+/// OpenAI the highest number, its small models left out; with Anthropic the
+/// newest Sonnet, whose number the larger and the smaller ones do not share.
+pub fn newest(models: &[ModelInfo]) -> Option<&ModelInfo> {
+    let numbered = models.iter().rev().filter(|model| {
+        let has = |part: &str| model.id.split('-').any(|p| p == part);
+        match model.provider {
+            Provider::Openai => !["luna", "mini", "nano"].into_iter().any(has),
+            Provider::Anthropic => has("sonnet"),
+            _ => false,
+        }
+    });
+    // Of two alike the first: `max_by_key` takes the last, hence `rev`.
+    numbered
+        .max_by_key(|model| version(&model.id))
+        .or(models.first())
+}
+
+/// The number in a model's id: `gpt-6.1-sol` and `claude-sonnet-5-5` say 6.1
+/// and 5.5. A date after it is none of it.
+fn version(id: &str) -> (u32, u32) {
+    let mut numbers = id
+        .split(['-', '.'])
+        .skip_while(|part| part.parse::<u32>().is_err())
+        .map_while(|part| part.parse().ok())
+        .filter(|n| *n < 1000);
+    (numbers.next().unwrap_or(0), numbers.next().unwrap_or(0))
+}
+
 pub fn profile(provider: Provider, id: &str) -> Option<ModelInfo> {
     let id = if provider == Provider::Deepseek && id == "deepseek-v4-flash" {
         "deepseek-flash"
@@ -846,6 +879,12 @@ fn project_codex(value: &Value) -> Result<Vec<ModelInfo>> {
         .ok_or_else(|| ProviderError::protocol("invalid subscription catalog"))?;
     let mut seen = HashSet::new();
     let mut result = Vec::new();
+    // The service says which comes first; its own client starts with that one.
+    let mut rows: Vec<&Value> = rows.iter().collect();
+    rows.sort_by_key(|row| {
+        let priority = row.get("priority").and_then(Value::as_i64);
+        priority.unwrap_or(i64::MAX)
+    });
     for row in rows {
         if row.get("visibility").and_then(Value::as_str) != Some("list") {
             continue;

@@ -244,7 +244,7 @@ Drifting 的正文能在新版里编辑并落盘了：新的 AGPL crate `next/cr
 - 渲染：加粗换字重（正文 600，标题 700），斜体换字形，下划线、删除线自己画（编辑器逐字形绘制，不经 GPUI 的整行绘制），链接用链接色加下划线。
 - 扩展点：`ProseExtension::style_run(marks, &mut RunStyle, style)`，F4e 用它给人物链接上色；点击时用 `ProseEditor::marks_at(chapter, offset)` 查。
 
-已知：中文字体没有斜体字形，斜体的中文现在画成正体（WebKit 会合成倾斜）。要合成倾斜得改 GPUI 的字形绘制，记进台账，不急。（2026-11-24 补：正文现在用的 Drifting Serif 连拉丁也没有斜体字面，macOS 上正文斜体整段都画成正体，拉丁字母也是；Windows 上 DirectWrite 把它压斜，中文也斜。界面上要斜体的地方 Windows 已改成跟 macOS 一样不斜，正文没动，见 [F5 的字体一节](f5-ui.md)。）
+斜体（2026-12-27）：Drifting Serif 带自己的斜体字面，常规和粗体各一个，中文和拉丁一起斜 12°，见 [F5 的字体一节](f5-ui.md)。以前三个字族都没有斜体字面，macOS、iPhone 和安卓上斜体整段画成正体，Windows 上由 DirectWrite 压斜。
 
 ### 撤销
 

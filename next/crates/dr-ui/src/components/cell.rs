@@ -62,7 +62,6 @@ pub struct SandCell {
     keyboard: bool,
     disabled: bool,
     font: Role,
-    italic: bool,
     children: SmallVec<[AnyElement; 2]>,
     lead: Option<AnyElement>,
     sub: Option<SharedString>,
@@ -86,7 +85,6 @@ impl SandCell {
             keyboard: false,
             disabled: false,
             font: Role::Ui,
-            italic: false,
             children: SmallVec::new(),
             lead: None,
             sub: None,
@@ -160,12 +158,6 @@ impl SandCell {
     /// face; things in the interface face.
     pub fn font(mut self, role: Role) -> Self {
         self.font = role;
-        self
-    }
-
-    /// An italic name (a preview).
-    pub fn italic(mut self, italic: bool) -> Self {
-        self.italic = italic;
         self
     }
 
@@ -347,7 +339,6 @@ impl RenderOnce for SandCell {
             // an ellipsis rather than hard-clipping mid-character.
             .when(!dense, |el| el.flex_1().min_w_0().truncate())
             .when(dense, |el| el.whitespace_nowrap())
-            .when(self.italic, |el| el.italic_face())
             // The brush frame says so to tests (`{id}-selected`).
             .when(selected && interactive, |el| {
                 el.debug_selector(move || format!("{selected_selector}-selected"))

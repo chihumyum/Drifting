@@ -5,17 +5,17 @@
 //!   number slider, which is [`Range`](super::Range)): words side by side,
 //!   no track; each option is a hidden-at-rest glass box with hover bleed and
 //!   40ms press feedback, and changing the selection peels the highlight off
-//!   the old option and sweeps a fast glass wave (`motion::wave::fast_duration`)
+//!   the old option and sweeps a fast glass wave (`motion::wave::duration`)
 //!   to the new one. A sidebar's Panel Tabs use the structure face
 //!   (`.panel_tabs()`) and report clicks on the selected tab too
 //!   (`.report_selected()`).
 //! - [`PillGroup`]: glass pills (a resting line, flowing under the pointer)
-//!   that pass the selection between them as a wave: the selected bleed
-//!   travels from the old pill to the new one as one band of water, a
-//!   little longer for each pill it crosses, wider and fainter mid-way with
-//!   softer edges; the new pill keeps its resting line until the band lands,
-//!   then its own bleed comes in as the band fades. Picked up, a pill's
-//!   still copy follows the hand on the weighted spring while the others make
+//!   as the phone's row of open papers draws them (the author, 2026-12-27:
+//!   「移动端的样式现在反而看起来更好看」): clear glass whatever a pill's
+//!   mark is coloured, its name in the structure face, the chosen one's in
+//!   full ink and the others' pale. Choosing another moves nothing across
+//!   the row: the one lets go of its glass as the other takes it. Picked
+//!   up, a pill's still copy follows the hand on the weighted spring while the others make
 //!   way on the same spring; taken a row's height away its slot closes; on
 //!   the drop every pill springs from where it was shown into its new place
 //!   (workspace.md, 「拖拽排序有重量」; the geometry is [`super::reorder`]).
@@ -36,7 +36,8 @@ use crate::{
     sand::{self, KindMark},
     style::DrStyled,
     theme::Theme,
-    tokens::{Rgb, glass as g, motion},
+    tokens::{Palette, Rgb, glass as g, motion},
+    touch::pill,
 };
 
 type OnSelect = super::OnIndex;
@@ -50,9 +51,6 @@ pub struct ChoiceState {
     from: Option<(f32, f32)>,
     start: Option<Instant>,
     crossed: u32,
-    /// Who the selected pill is: a pill that only moved (a drag reordered
-    /// the row) sends no wave.
-    selected_key: Option<ElementId>,
     /// Who each pill is, in order.
     keys: Vec<ElementId>,
     /// Each pill's words at their own width (a dock pill grows to it).
@@ -108,7 +106,6 @@ impl ChoiceState {
             from: None,
             start: None,
             crossed: 0,
-            selected_key: None,
             keys: Vec::new(),
             natural: vec![None; n],
             drag: None,
@@ -386,7 +383,7 @@ fn reveal_here(state: Entity<ChoiceState>, scroll: gpui::ScrollHandle) -> impl I
                                 from: cur_x,
                                 to: target_x,
                                 start: anim::now(),
-                                duration: motion::wave::fast_duration(s.crossed),
+                                duration: motion::wave::duration(s.crossed),
                                 easing: motion::Easing::EASE_OUT,
                             },
                             last_x: cur_x,
@@ -639,7 +636,7 @@ impl RenderOnce for Segmented {
             }
         });
         anim::keep_going(keep_scrolling, window);
-        let travelling = segmented_band_at(state.read(cx), now).is_some_and(|(_, _, t)| t);
+        let travelling = band_at(state.read(cx), now).is_some_and(|(_, _, t)| t);
         let height = s.control_height - 4.0 - self.less;
         let row_selector = self.id.clone();
         let mut row = div()
@@ -707,7 +704,7 @@ impl RenderOnce for Segmented {
                 move |bounds, _, window, cx| {
                     let now = anim::now();
                     let st = band_state.read(cx);
-                    let Some((band, k, _)) = segmented_band_at(st, now) else {
+                    let Some((band, k, _)) = band_at(st, now) else {
                         return;
                     };
                     let group_x = st
@@ -841,10 +838,9 @@ impl RenderOnce for Segmented {
 pub struct Pill {
     pub label: SharedString,
     pub mark: Option<(sand::Kind, Option<Rgb>)>,
-    pub tone: Tone,
     /// Who the pill is, when two could share a label (an open tab's key).
     pub key: Option<SharedString>,
-    /// A preview: italic name, hollow mark.
+    /// A preview: pale name, hollow mark.
     pub preview: bool,
     /// What it opens is taking long: it drifts on its own until it is there.
     pub loading: bool,
@@ -873,7 +869,6 @@ impl Pill {
         Pill {
             label: label.into(),
             mark: None,
-            tone: Tone::Clear,
             key: None,
             preview: false,
             loading: false,
@@ -922,34 +917,41 @@ impl Pill {
     }
 
     /// The mark and the name, as a pill shows them.
-    fn face(&self, id: &ElementId) -> impl IntoElement + use<> {
+    /// `phone`: as the open papers' pills at a phone's foot are, a long name
+    /// cut at the same width.
+    fn face(&self, id: &ElementId, p: &Palette, phone: bool) -> impl IntoElement + use<> {
         let mark = self.mark.map(|(kind, color)| {
             let mark = KindMark::new(crate::style::child_id(id, "mark"), kind).hollow(self.preview);
-            match color {
+            let mark = match color {
                 Some(c) => mark.color(c),
                 None => mark,
-            }
+            };
+            div()
+                .flex_none()
+                .when(phone, |el| {
+                    el.w(px(pill::MARK)).flex().items_center().justify_center()
+                })
+                .child(mark)
         });
+        const NAME: f32 = pill::MAX - pill::BEFORE - pill::MARK - pill::GAP - pill::AFTER;
         div()
             .flex()
             .flex_row()
             .items_center()
-            .gap(px(6.0))
+            .gap(px(if phone { pill::GAP } else { 6.0 }))
             .children(mark)
             .child(
                 div()
                     .whitespace_nowrap()
-                    .when(self.preview, |el| el.italic_face())
+                    .when(phone, |el| el.max_w(px(NAME)).truncate())
+                    .when(self.preview, |el| el.text_color(p.ink(3).solid()))
                     .child(self.label.clone()),
             )
     }
 
-    /// Its kind mark, and the glass in the mark's colour.
+    /// Its kind mark, in its own colour.
     pub fn mark(mut self, kind: sand::Kind, color: Option<Rgb>) -> Pill {
         self.mark = Some((kind, color));
-        if let Some(c) = color {
-            self.tone = Tone::Color(c);
-        }
         self
     }
 }
@@ -1183,17 +1185,17 @@ impl gpui::Render for DraggedPill {
             && self.speed.x.abs() < 1.0
             && self.speed.y.abs() < 1.0;
         anim::keep_going(!settled, window);
-        let tone = self.pill.tone;
         // The copy floats over whatever is under the hand: its rim is the
         // flat line (nothing to cover its corners with); the paper under
         // its words is the copy's own rounded fill.
         let pill_h = theme.density.controls().round;
+        let (before, after, words) = pill_measures(&theme);
         let lift = if theme.touch() {
             crate::touch::CARRY_LIFT
         } else {
             0.0
         };
-        let spec = Spec::new(tone, pill_h / 2.0).ground(Ground::Uneven);
+        let spec = Spec::new(Tone::Clear, pill_h / 2.0).ground(Ground::Uneven);
         let rim = glass::held_layer(
             glass::GlassState::new(Kind::Rest, Mode::default(), true),
             spec,
@@ -1202,7 +1204,7 @@ impl gpui::Render for DraggedPill {
         let id: ElementId = "dr-ui-dragged-pill".into();
         let face = match &self.pill.content {
             Some(build) => build(window, cx),
-            None => self.pill.face(&id).into_any_element(),
+            None => self.pill.face(&id, p, theme.touch()).into_any_element(),
         };
         glass::surface(
             Ground::flat(p.page),
@@ -1211,14 +1213,15 @@ impl gpui::Render for DraggedPill {
                 .left(px(self.lag.x))
                 .top(px(self.lag.y - lift))
                 .h(px(pill_h))
-                .px(px(10.0))
+                .pl(px(before))
+                .pr(px(after))
                 .flex()
                 .flex_row()
                 .items_center()
                 .rounded_full()
                 .bg(p.page.solid())
-                .font_role(Role::Ui)
-                .type_px(s.secondary, s.line_body)
+                .font_role(Role::Structure)
+                .type_px(words, s.line_body)
                 .text_color(p.ink(1).solid())
                 .child(rim)
                 .child(face),
@@ -1228,16 +1231,12 @@ impl gpui::Render for DraggedPill {
 
 /// The band at `at`: (a0, a1, b0, b1) in window x and its strength, or
 /// `None` once it has landed and faded.
-fn band_at_with(
-    s: &ChoiceState,
-    at: Instant,
-    travel: std::time::Duration,
-    settle_dur: std::time::Duration,
-    from_dx: f32,
-) -> Option<(Band, f32, bool)> {
+fn band_at(s: &ChoiceState, at: Instant) -> Option<(Band, f32, bool)> {
+    let travel = motion::wave::duration(s.crossed);
     let start = s.start?;
     let (fx, fw) = s.from?;
-    let fx = fx + from_dx;
+    // The strip may have scrolled on since.
+    let fx = fx + s.cur_scroll_x - s.from_scroll_x;
     let (tx, tw) = s.rect(s.selected)?;
     let elapsed = at.saturating_duration_since(start);
     let (center, width, edge, k, travelling) = if elapsed < travel {
@@ -1249,7 +1248,7 @@ fn band_at_with(
             motion::wave::EDGE_FROM + (motion::wave::EDGE_TO - motion::wave::EDGE_FROM) * mid;
         (center, width, edge, 1.0 - motion::wave::FADE * mid, true)
     } else {
-        let settle = (elapsed - travel).as_secs_f32() / settle_dur.as_secs_f32();
+        let settle = (elapsed - travel).as_secs_f32() / motion::wave::SETTLE.as_secs_f32();
         if settle >= 1.0 {
             return None;
         }
@@ -1266,26 +1265,6 @@ fn band_at_with(
     Some(((a1 - edge, a1, b0, b0 + edge), k, travelling))
 }
 
-fn band_at(s: &ChoiceState, at: Instant) -> Option<(Band, f32, bool)> {
-    band_at_with(
-        s,
-        at,
-        motion::wave::duration(s.crossed),
-        motion::wave::SETTLE,
-        0.0,
-    )
-}
-
-fn segmented_band_at(s: &ChoiceState, at: Instant) -> Option<(Band, f32, bool)> {
-    band_at_with(
-        s,
-        at,
-        motion::wave::fast_duration(s.crossed),
-        motion::wave::FAST_SETTLE,
-        s.cur_scroll_x - s.from_scroll_x,
-    )
-}
-
 impl RenderOnce for PillGroup {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = Theme::of(window, cx);
@@ -1293,31 +1272,19 @@ impl RenderOnce for PillGroup {
         let s = theme.scale;
         let size = theme.density.controls();
         let pill_h = size.round;
-        let pill_pad = if theme.touch() { 14.0 } else { PILL_PAD };
+        let phone = theme.touch();
+        let (before, after, words) = pill_measures(&theme);
         let n = self.pills.len();
         let selected = self.selected;
         let state = use_choice(&self.id, selected, n, window, cx);
         let reduce = theme.reduce_motion;
         let keys: Vec<ElementId> = self.pills.iter().map(|p| p.id_in(&self.id)).collect();
-        let key = keys.get(selected).cloned();
         let now = anim::now();
         let dragging = cx.has_active_drag();
         let (offsets, lifted, moving, natural, let_go) = state.update(cx, |st, cx| {
             st.rects.resize(n, None);
             st.natural.resize(n, None);
-            if st.selected != selected {
-                if key.is_some() && st.selected_key == key {
-                    // The same pill, moved: the selection goes with it.
-                    st.from = None;
-                    st.start = None;
-                } else {
-                    st.from = if reduce { None } else { st.rect(st.selected) };
-                    st.crossed = (st.selected as i64 - selected as i64).unsigned_abs() as u32;
-                    st.start = (!reduce).then_some(now);
-                }
-                st.selected = selected;
-            }
-            st.selected_key = key;
+            st.selected = selected;
             st.keys = keys.clone();
             // Let go anywhere but on the row: everything springs home.
             let let_go = !dragging && st.drag.is_some();
@@ -1345,64 +1312,28 @@ impl RenderOnce for PillGroup {
             .map(|since| now.saturating_duration_since(since))
             .filter(|e| reorder::growing(*e));
         anim::keep_going(grow.is_some(), window);
-        let travelling = band_at(state.read(cx), now).is_some_and(|(_, _, t)| t);
         let mut row = div()
             .id(self.id.clone())
             .role(gpui::Role::TabList)
             .flex()
             .flex_row()
             .flex_none()
-            .gap(px(PILL_GAP))
+            .gap(px(if phone { pill::APART } else { PILL_GAP }))
             .items_center();
         if let Some(drag) = &self.drag {
             row = (drag.row)(state.clone(), self.on_lift.clone(), row);
         }
         for (i, pill) in self.pills.into_iter().enumerate() {
             let on = i == selected;
-            // While the wave travels the new pill keeps its resting line.
-            let lit = on && !travelling;
             let pid = keys[i].clone();
-            let spec = Spec::new(pill.tone, pill_h / 2.0)
+            let spec = Spec::new(Tone::Clear, pill_h / 2.0)
                 .origin(glass::SAMPLE_ORIGINS[i % 4])
                 .ground(Ground::Uneven);
-            let band_state = state.clone();
-            let band_tone = pill.tone;
-            let band = canvas(
-                |_, _, _| (),
-                move |bounds, _, window, cx| {
-                    let now = anim::now();
-                    let st = band_state.read(cx);
-                    let Some((band, k, _)) = band_at(st, now) else {
-                        return;
-                    };
-                    let group_x = st
-                        .rect(0)
-                        .map(|(x, _)| x)
-                        .unwrap_or(f32::from(bounds.origin.x));
-                    let travelled = st
-                        .from
-                        .map(|(fx, _)| (band.1 - fx).abs() * 1.2)
-                        .unwrap_or(0.0);
-                    let rel = f32::from(bounds.origin.x) - group_x;
-                    let look = Look {
-                        origin: (travelled - rel, -46.0),
-                        bleed_lift: p.bleed_lift,
-                        ..Look::new(band_tone.rgb(p), DENSE)
-                    };
-                    let ground = spec.resolve_ground(p);
-                    glass::paint_band(bounds, pill_h / 2.0, &look, ground, band, k, window, cx);
-                    window.request_animation_frame();
-                },
-            )
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full();
-            let ink = if on { p.ink(1) } else { p.ink(2) };
+            let ink = p.ink(if on { 1 } else { 3 });
             let f = self.on_change.clone();
             let face = match &pill.content {
                 Some(build) => build(window, cx),
-                None => pill.face(&pid).into_any_element(),
+                None => pill.face(&pid, p, phone).into_any_element(),
             };
             // Growing: the words at their own width, measured, fading in
             // behind the glass as it widens; the mark it grew from spreading
@@ -1437,7 +1368,7 @@ impl RenderOnce for PillGroup {
                             .left_0()
                             .size_full(),
                         );
-                    let own = natural[i].map(|w| w + 2.0 * pill_pad);
+                    let own = natural[i].map(|w| before + w + after);
                     let (width, over) = match (pill.opened, grow) {
                         (Some((icon, t)), _) => {
                             let own = own.unwrap_or(pill_h);
@@ -1476,20 +1407,21 @@ impl RenderOnce for PillGroup {
                     loading: pill.loading,
                     ..Mode::default()
                 },
-                lit,
+                on,
                 spec,
                 window,
                 cx,
             )
             .relative()
             .h(px(pill_h))
-            .px(px(pill_pad))
+            .pl(px(before))
+            .pr(px(after))
             .flex()
             .flex_row()
             .items_center()
             .rounded_full()
-            .font_role(Role::Ui)
-            .type_px(s.secondary, s.line_body)
+            .font_role(Role::Structure)
+            .type_px(words, s.line_body)
             .text_color(ink.solid())
             .cursor_pointer()
             .when_some(width, |el, w| el.flex_none().w(px(w)).overflow_hidden())
@@ -1497,7 +1429,6 @@ impl RenderOnce for PillGroup {
             // Its copy is in the hand; its slot stays.
             .when(lifted.as_ref() == Some(&pid), |el| el.opacity(0.0))
             .child(measure(state.clone(), i))
-            .child(band)
             .children(spread)
             .child(face)
             .role(gpui::Role::Tab)
@@ -1520,6 +1451,15 @@ impl RenderOnce for PillGroup {
 
 /// A pill's padding either side of its words.
 const PILL_PAD: f32 = 10.0;
+
+/// A pill's room before and after what is in it, and how large its words are.
+fn pill_measures(theme: &Theme) -> (f32, f32, f32) {
+    if theme.touch() {
+        (pill::BEFORE, pill::AFTER, theme.scale.body)
+    } else {
+        (PILL_PAD, PILL_PAD, theme.scale.secondary)
+    }
+}
 
 /// The mark a dock pill grew from, `t` of the way to gone: wider and taller
 /// and fainter where the pill's own mark leads its words.
@@ -1563,7 +1503,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn segmented_wave_travels_faster_than_pills_and_settles() {
+    fn the_wave_travels_then_settles() {
         let mut s = ChoiceState::new(1, 3);
         let start = Instant::now();
         s.from = Some((0.0, 60.0));
@@ -1577,18 +1517,14 @@ mod tests {
         });
         s.crossed = 1;
         s.start = Some(start);
-        assert!(motion::wave::fast_duration(1) < motion::wave::duration(1));
-        let mid = segmented_band_at(&s, start + Duration::from_millis(90));
+        let mid = band_at(&s, start + Duration::from_millis(90));
         assert!(mid.is_some_and(|(_, _, travelling)| travelling));
-        let settling = segmented_band_at(
+        let settling = band_at(
             &s,
-            start + motion::wave::fast_duration(1) + Duration::from_millis(20),
+            start + motion::wave::duration(1) + Duration::from_millis(20),
         );
         assert!(settling.is_some_and(|(_, k, travelling)| !travelling && k > 0.0 && k < 1.0));
-        let done = segmented_band_at(
-            &s,
-            start + motion::wave::fast_duration(1) + motion::wave::FAST_SETTLE,
-        );
+        let done = band_at(&s, start + motion::wave::duration(1) + motion::wave::SETTLE);
         assert!(done.is_none());
     }
 
@@ -1663,14 +1599,14 @@ mod tests {
         s.crossed = 1;
         s.start = Some(start);
 
-        let (at_start_unscrolled, _, _) = segmented_band_at(&s, start).expect("band at t=0");
+        let (at_start_unscrolled, _, _) = band_at(&s, start).expect("band at t=0");
 
         s.cur_scroll_x = -40.0;
         s.rects[1] = Some(Bounds {
             origin: gpui::point(px(40.0), px(0.0)),
             size: gpui::size(px(60.0), px(24.0)),
         });
-        let (at_start_scrolled, _, _) = segmented_band_at(&s, start).expect("band at t=0 scrolled");
+        let (at_start_scrolled, _, _) = band_at(&s, start).expect("band at t=0 scrolled");
         assert!(
             ((at_start_scrolled.1 - at_start_unscrolled.1) - (-40.0)).abs() < 1e-3,
             "expected wave start to track -40px scroll delta: {at_start_unscrolled:?} -> {at_start_scrolled:?}"
