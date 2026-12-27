@@ -1302,8 +1302,9 @@ fn band_at(s: &ChoiceState, at: Instant) -> Option<(Band, f32, bool)> {
 
 /// How much of its ground a pill lies on: what scrolls under a name shows
 /// through only faintly (the author, 2026-12-27: 「药丸现在基本是透明背景，
-/// 可读性有点差，应该增加一下它的不透明度吧」).
-pub const PILL_COVER: f32 = 0.96;
+/// 可读性有点差，应该增加一下它的不透明度吧」, and of 0.96: 「设的太高了，
+/// 降一点」).
+pub const PILL_COVER: f32 = 0.85;
 
 /// The wave between the pills of a row, for this frame: [`PillGroup`]'s, and
 /// of a row whose owner draws the pills itself.

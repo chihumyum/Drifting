@@ -33,7 +33,7 @@ mod ways;
 use dr_ui::{
     Theme,
     anim::{self, Tween},
-    components::overlay,
+    components::{PILL_COVER, overlay},
     glass::{self, Ground},
     tokens::{Palette, Rgb, motion, surface},
     touch,
@@ -848,8 +848,6 @@ pub(super) fn desk(
         .then(|| paper(ws, (x, w), (paper_h, h), stand, window, cx))
         .unzip();
 
-    // The timeline has the row once it is up to the row's top.
-    let floor = foot::Floor::new(ws, (x, w), (h - foot_top) / foot_h, p);
     ws.phone.keys_top = (commenting > 0.0).then_some(keys_top);
     let row = if commenting > 0.0 && ws.composer.is_some() {
         // Over the card's veil, with the card (`Workspace::composer_overlay`).
@@ -869,12 +867,9 @@ pub(super) fn desk(
     // window's foot stood empty until the keyboard was there.
     let own_row = commenting <= 0.0 && !has_keys && !ws.immersive;
     let row = match own_row {
-        true => Some(foot::row(ws, stand, room, floor, window, cx)),
+        true => Some(foot::row(ws, stand, room, window, cx)),
         false => row,
     };
-    let fade = own_row.then(|| foot::fade(floor, room, 0.0, h));
-    let foot_fade = (own_row && foot_view.is_some())
-        .then(|| foot::fade(foot::Floor::desk(p), room, foot_top, h));
     if bare && has_keys {
         ws.phone.keys_top = Some(keys_top);
     }
@@ -886,10 +881,8 @@ pub(super) fn desk(
         .children(left)
         .children(right)
         .children(paper)
-        .children(fade)
         .children(rounds)
         .children(foot_view)
-        .children(foot_fade)
         .children(row)
         .children(spread)
         .children(cards::layer(ws, window, cx))
@@ -974,6 +967,7 @@ fn side_panel(
     window: &mut Window,
     cx: &mut Context<Workspace>,
 ) -> AnyElement {
+    let p = Theme::of(window, cx).palette;
     let (width, _) = ws.phone_side_widths(side, window_w);
     let body = match side {
         Side::Left => sidebar::phone_left(ws, window, cx),
@@ -1002,8 +996,9 @@ fn side_panel(
         .overflow_hidden()
         // Its own ground: a book just opened, the sea is still going out
         // under the paper, and its characters would stand among the words.
-        .bg(Theme::of(window, cx).palette.desk.solid())
+        .bg(p.desk.solid())
         .child(body)
+        .child(foot::fade(p, room.foot_height()))
         .into_any_element()
 }
 
@@ -1016,6 +1011,12 @@ pub(super) fn paper_ground(ws: &Workspace, p: &Palette) -> Rgb {
         Page::Target(target) => target.is_book() || matches!(target, Target::Entry { .. }),
     };
     if white { p.page } else { p.desk }
+}
+
+/// What a round button or a pill over the paper lies on: as much of its
+/// ground as the desktop's pills have.
+fn cover(ws: &Workspace, p: &Palette) -> gpui::Hsla {
+    paper_ground(ws, p).alpha(PILL_COVER)
 }
 
 /// The system's own line over the paper: a page scrolls away under it, not

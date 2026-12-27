@@ -617,6 +617,7 @@ fn bar(
         },
     );
     let new = foot::button(
+        ws,
         "phone-spread-new",
         Icon::Plus,
         false,

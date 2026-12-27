@@ -10,10 +10,9 @@
 //! without a button has nothing to go under: the pills fade out there.
 
 use gpui::{
-    AnyElement, App, Background, Bounds, ContentMask, Element, ElementId, GlobalElementId,
-    InspectorElementId, InteractiveElement, IntoElement, LayoutId, ParentElement, Pixels,
-    RenderOnce, ScrollHandle, StatefulInteractiveElement, Styled, Window, div,
-    prelude::FluentBuilder as _, px,
+    AnyElement, App, Bounds, ContentMask, Element, ElementId, GlobalElementId, InspectorElementId,
+    InteractiveElement, IntoElement, LayoutId, ParentElement, Pixels, RenderOnce, ScrollHandle,
+    StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder as _, px,
 };
 
 use super::{
@@ -48,7 +47,6 @@ pub struct PillRow {
     trailing: Option<AnyElement>,
     before: f32,
     ground: Option<Rgb>,
-    rounds: Option<[Background; 2]>,
 }
 
 impl PillRow {
@@ -66,7 +64,6 @@ impl PillRow {
             trailing: None,
             before: 0.0,
             ground: None,
-            rounds: None,
         }
     }
 
@@ -94,13 +91,6 @@ impl PillRow {
         self.ground = Some(ground);
         self
     }
-
-    /// What the leading and the trailing button stand on, where that is not
-    /// one ground for the whole row.
-    pub fn rounds(mut self, grounds: [Background; 2]) -> Self {
-        self.rounds = Some(grounds);
-        self
-    }
 }
 
 /// Where a [`PillRow`] is to be scrolled for `pill` to show clear of the
@@ -121,7 +111,6 @@ impl RenderOnce for PillRow {
         let desk = self
             .ground
             .unwrap_or_else(|| Theme::of(window, cx).palette.desk);
-        let rounds = self.rounds.unwrap_or([desk.solid().into(); 2]);
         let covers = covered(&self.scroll);
         let buttons = [self.leading, self.trailing];
         let [before, after] = [0, 1].map(|end| buttons[end].is_some());
@@ -177,7 +166,7 @@ impl RenderOnce for PillRow {
                         div()
                             .flex_none()
                             .rounded_full()
-                            .when(covers[end], |el| el.bg(rounds[end]))
+                            .when(covers[end], |el| el.bg(desk.solid()))
                             .child(button),
                     ),
             );
