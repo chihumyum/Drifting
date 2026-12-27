@@ -682,13 +682,20 @@ fn flick(cx: &mut VisualTestContext, from: Point<Pixels>, by: f32, ms: u64, afte
     frames(cx, after);
 }
 
+/// One frame, and when what coasts moved in it.
+fn frame(cx: &mut VisualTestContext) -> Instant {
+    std::thread::sleep(Duration::from_millis(8));
+    let at = Instant::now();
+    cx.update(|window, cx| {
+        window.simulate_next_frame(cx);
+    });
+    pump(cx);
+    at
+}
+
 fn frames(cx: &mut VisualTestContext, n: usize) {
     for _ in 0..n {
-        std::thread::sleep(Duration::from_millis(8));
-        cx.update(|window, cx| {
-            window.simulate_next_frame(cx);
-        });
-        pump(cx);
+        frame(cx);
     }
 }
 
@@ -746,17 +753,19 @@ fn one_tap_opens_a_project_after_the_row_was_slid(cx: &mut TestAppContext) {
         let card = format!("projects-card-{open}");
         wait(cx, "the row again", |cx| seen(cx, &card).is_some());
         flick(cx, point(px(W / 2.0), from.y), by, 4, 0);
+        let mut at = frame(cx);
         let speed = loop {
-            let (since, x) = (Instant::now(), bounds(cx, &card).left());
+            let (since, x) = (at, bounds(cx, &card).left());
             // Long enough to tell a speed by, short enough on a slow machine
-            // not to sleep through the rest of the slide.
-            while since.elapsed() < Duration::from_millis(40) {
-                let frame = Instant::now();
-                frames(cx, 1);
-                slowest = slowest.max(frame.elapsed());
+            // not to sleep through the rest of the slide. What a machine
+            // stands still for after a frame is the next one's.
+            while at - since < Duration::from_millis(40) {
+                let next = frame(cx);
+                slowest = slowest.max(next - at);
+                at = next;
             }
             let gone = f32::from((bounds(cx, &card).left() - x).abs());
-            let speed = gone / since.elapsed().as_secs_f32();
+            let speed = gone / (at - since).as_secs_f32();
             if speed < 350.0 {
                 break speed;
             }
