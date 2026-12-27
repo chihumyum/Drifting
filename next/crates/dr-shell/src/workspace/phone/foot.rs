@@ -54,9 +54,10 @@ pub(super) struct Pills {
     /// How far each paper's pill is open, from its mark alone to its name
     /// beside it.
     open: HashMap<String, Tween>,
-    /// The front paper, how many there were, and whether all were open when
-    /// the row last went to the front one.
-    shown: Option<(Option<usize>, usize, bool)>,
+    /// The front paper, the width of each open pill (its name is read after
+    /// the first frames), whether all were open, and the row's own width, when
+    /// it last went to the front one.
+    shown: Option<(Option<usize>, Vec<i32>, bool, i32)>,
     /// The row keeps the front one in its middle while the pills open.
     following: bool,
 }
@@ -101,10 +102,20 @@ impl Pills {
     }
 
     /// Brings the paper in front into the middle of a row `room` wide, when
-    /// it is another one than before, papers came or went, or their pills
-    /// opened.
-    fn bring(&mut self, front: Option<usize>, all: bool, widths: &[f32], moving: bool, room: f32) {
-        let shown = Some((front, widths.len(), all));
+    /// it is another one than before, papers came or went or got another name
+    /// (`full` are their open pills' widths), their pills opened, or the
+    /// window turned.
+    fn bring(
+        &mut self,
+        front: Option<usize>,
+        all: bool,
+        full: &[f32],
+        widths: &[f32],
+        moving: bool,
+        room: f32,
+    ) {
+        let full = full.iter().map(|w| w.round() as i32).collect();
+        let shown = Some((front, full, all, room.round() as i32));
         if self.shown != shown {
             self.shown = shown;
             self.following = true;
@@ -479,7 +490,9 @@ fn papers(
         .zip(&opened)
         .map(|(full, open)| MARK_W + (full + PILL_APART - MARK_W) * open)
         .collect();
-    ws.phone.pills.bring(front, all, &cells, moving, room);
+    ws.phone
+        .pills
+        .bring(front, all, &full, &cells, moving, room);
     let entity = cx.entity();
     let mut row = div()
         .flex_none()
