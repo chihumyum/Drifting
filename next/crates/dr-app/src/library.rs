@@ -180,7 +180,8 @@ fn reveal_folder(data: Option<&Path>) -> Option<PathBuf> {
 /// | `Migration` at `Reopen` | upgraded library does not open |
 /// | SQLite `PermissionDenied`, `ReadOnly`; I/O `PermissionDenied`, `ReadOnlyFilesystem` | no permission |
 /// | SQLite `DiskFull`; I/O `StorageFull`, `QuotaExceeded` | disk full |
-/// | everything else (`SchemaMismatch`, `Recovery`, the lock held elsewhere, other SQLite and I/O errors, workspace errors) | unknown |
+/// | `LibraryInUse` | another Drifting has it open |
+/// | everything else (`SchemaMismatch`, `Recovery`, other SQLite and I/O errors, workspace errors) | unknown |
 pub fn open_failure_cause(error: &WsError) -> Cause {
     use std::io::ErrorKind;
 
@@ -209,6 +210,7 @@ pub fn open_failure_cause(error: &WsError) -> Cause {
             what: "integrity check",
             ..
         } => Cause::Damaged,
+        StoreError::LibraryInUse => Cause::InUse,
         _ => Cause::Unknown,
     }
 }
@@ -381,6 +383,7 @@ mod tests {
             (sqlite(ffi::SQLITE_FULL), Cause::DiskFull),
             (io(ErrorKind::StorageFull), Cause::DiskFull),
             (io(ErrorKind::QuotaExceeded), Cause::DiskFull),
+            (store(StoreError::LibraryInUse), Cause::InUse),
             // Unknown: when unsure, the page does not guess.
             (
                 store(StoreError::SchemaMismatch("a table".into())),
@@ -390,13 +393,6 @@ mod tests {
                 store(StoreError::Recovery {
                     recovery_id: "01aa".into(),
                     code: "snapshot-changed",
-                }),
-                Cause::Unknown,
-            ),
-            (
-                store(StoreError::Invalid {
-                    what: "library",
-                    value: "already open in another process or handle".into(),
                 }),
                 Cause::Unknown,
             ),
@@ -502,6 +498,18 @@ mod tests {
             (second.cause, second.code.as_str()),
             (Cause::Damaged, "sqlite:not-a-database")
         );
+
+        // Open somewhere else: said as that, and it opens once let go.
+        let held = tempfile::tempdir().unwrap();
+        let holder = open_active(held.path(), VERSION).unwrap();
+        let error = open_active(held.path(), VERSION).err().expect("refused");
+        let third = failure(&error, Some(held.path()));
+        assert_eq!(
+            (third.cause, third.code.as_str()),
+            (Cause::InUse, "library-in-use")
+        );
+        close(holder);
+        close(open_active(held.path(), VERSION).unwrap());
 
         cx.update(|cx| {
             dr_shell::init(

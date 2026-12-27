@@ -765,6 +765,7 @@
       "damaged": "Le fichier de la bibliothèque est endommagé. Envoyez un retour et ne supprimez pas encore ce dossier.",
       "damagedOnPhone": "Le fichier de la bibliothèque est endommagé. Envoyez un retour.",
       "diskFull": "Le disque est plein. Libérez de l’espace, puis rouvrez Drifting.",
+      "inUse": "Un autre Drifting a déjà ouvert cette bibliothèque. Quittez-le, puis rouvrez Drifting.",
       "newer": "Une version plus récente de Drifting l’a ouverte. Mettez d’abord Drifting à jour.",
       "noPermission": "Drifting ne peut ni lire ni écrire dans ce dossier. Vérifiez ses autorisations.",
       "unknown": "Envoyez un retour.",

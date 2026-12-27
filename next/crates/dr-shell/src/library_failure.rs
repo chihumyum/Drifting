@@ -4,7 +4,7 @@
 //!
 //! The storage layer refuses and leaves the file as it was; the app logs
 //! and reports `library-open-failed:<code>` and hands the shell no library
-//! but a [`LibraryFailure`] (`Services::library_failure`): which of seven
+//! but a [`LibraryFailure`] (`Services::library_failure`): which of eight
 //! [`Cause`]s it is and the stable code. The window then shows one quiet
 //! page instead of the bookshelf (no 「0 个项目」, no first run, no import
 //! offer, nothing else of the workspace):
@@ -80,19 +80,22 @@ pub enum Cause {
     NoPermission,
     /// The disk is full.
     DiskFull,
-    /// Anything else (another copy holding the library, a schema this build
-    /// does not recognise, a panic while opening, no data folder …).
+    /// Another Drifting has the library open (`library-in-use`).
+    InUse,
+    /// Anything else (a schema this build does not recognise, a panic while
+    /// opening, no data folder …).
     Unknown,
 }
 
 impl Cause {
-    pub const ALL: [Cause; 7] = [
+    pub const ALL: [Cause; 8] = [
         Cause::Newer,
         Cause::Damaged,
         Cause::UpgradeUnfinished,
         Cause::UpgradedUnopenable,
         Cause::NoPermission,
         Cause::DiskFull,
+        Cause::InUse,
         Cause::Unknown,
     ];
 
@@ -105,6 +108,7 @@ impl Cause {
             Cause::UpgradedUnopenable => "upgraded-unopenable",
             Cause::NoPermission => "no-permission",
             Cause::DiskFull => "disk-full",
+            Cause::InUse => "in-use",
             Cause::Unknown => "unknown",
         }
     }
@@ -154,6 +158,7 @@ pub fn lines(cause: Cause, cx: &App) -> Lines {
         Cause::UpgradedUnopenable => k::cause::UPGRADED_UNOPENABLE,
         Cause::NoPermission => k::cause::NO_PERMISSION,
         Cause::DiskFull => k::cause::DISK_FULL,
+        Cause::InUse => k::cause::IN_USE,
         Cause::Unknown => k::cause::UNKNOWN,
     };
     Lines {

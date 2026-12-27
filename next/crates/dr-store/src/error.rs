@@ -29,6 +29,10 @@ pub enum StoreError {
     /// Drifting 0.2 library at all. Nothing was changed.
     #[error("library schema does not match this build: {0}")]
     SchemaMismatch(String),
+    /// Another process (another Drifting, the command line) or another
+    /// handle in this one holds the library. Nothing was changed.
+    #[error("the library is already open in another process or handle")]
+    LibraryInUse,
     /// The document is already held by another open handle in this process.
     #[error("document {0} is already open")]
     AlreadyOpen(String),
@@ -136,6 +140,7 @@ impl StoreError {
             Self::Migration(failure) => format!("migration:{}", failure.stage.as_str()),
             Self::SchemaNewer { .. } => "schema-newer".into(),
             Self::SchemaMismatch(_) => "schema-mismatch".into(),
+            Self::LibraryInUse => "library-in-use".into(),
             Self::AlreadyOpen(_) => "already-open".into(),
             Self::DocumentsOpen(_) => "documents-open".into(),
             Self::NotFound(_) => "not-found".into(),
