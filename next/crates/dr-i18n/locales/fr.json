@@ -2148,8 +2148,6 @@
   },
   "topTimeline": {
     "closeTab": "Fermer l’onglet",
-    "dockLock": "Garder ouvert",
-    "dockUnlock": "Replier en points",
     "newEntity": "Créer une entité",
     "untitled": {
       "library_item": "Ressource sans titre"

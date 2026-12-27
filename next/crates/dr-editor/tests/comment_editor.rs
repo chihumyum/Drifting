@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use dr_doc::v3::CollectionV3;
-use dr_editor::assist::{AssistProfile, BlockChoice, MenuKind, MenuRow, NoteChoice, SlashAction};
+use dr_editor::assist::{AssistProfile, Format, MenuKind, MenuRow, SlashAction};
 use dr_editor::{
     CommentEditor, CommentEditorEvent, CommentEditorOptions, CommentSource, EditorSettings,
     EntityLinkBandStyle, EntityLinkColorMode, EntityLinkHighlightMode, PasteAsPlainText,
@@ -583,20 +583,24 @@ fn slash_menu_exposes_only_comment_allowed_items(cx: &mut TestAppContext) {
     assert_eq!(menu.kind, MenuKind::Slash);
 
     let expected = vec![
-        MenuRow::Block(BlockChoice::Body),
-        MenuRow::Block(BlockChoice::Quote),
-        MenuRow::Note(NoteChoice::Bullet),
-        MenuRow::Note(NoteChoice::Ordered),
-        MenuRow::Note(NoteChoice::Task),
-        MenuRow::Note(NoteChoice::InlineCode),
-        MenuRow::Note(NoteChoice::Highlight),
+        MenuRow::Format(Format::Body),
+        MenuRow::Format(Format::Quote),
+        MenuRow::Format(Format::Bullet),
+        MenuRow::Format(Format::Ordered),
+        MenuRow::Format(Format::Task),
+        MenuRow::Format(Format::Bold),
+        MenuRow::Format(Format::Italic),
+        MenuRow::Format(Format::Underline),
+        MenuRow::Format(Format::Strike),
+        MenuRow::Format(Format::Code),
+        MenuRow::Format(Format::Highlight),
         MenuRow::Action(SlashAction::Mention),
     ];
     assert_eq!(menu.rows, expected);
 
     let task_ix = expected
         .iter()
-        .position(|r| *r == MenuRow::Note(NoteChoice::Task))
+        .position(|r| *r == MenuRow::Format(Format::Task))
         .unwrap();
     let assist = view.read_with(cx, |v, _| v.assist().clone());
     assist.update_in(cx, |a, window, cx| a.choose(Some(task_ix), window, cx));
@@ -618,7 +622,7 @@ fn slash_menu_exposes_only_comment_allowed_items(cx: &mut TestAppContext) {
     assert!(assist.read_with(cx, |a, _| a.bar().is_some()));
 
     assist.update_in(cx, |a, window, cx| {
-        a.bar_block(BlockChoice::Quote, window, cx);
+        a.format(Format::Quote, window, cx);
     });
     draw(cx);
     prose.update_in(cx, |e, window, cx| e.select(0, 0..3, window, cx));
@@ -626,7 +630,7 @@ fn slash_menu_exposes_only_comment_allowed_items(cx: &mut TestAppContext) {
     cx.executor()
         .advance_clock(dr_editor::assist::BAR_DELAY + std::time::Duration::from_millis(20));
     draw(cx);
-    assist.update_in(cx, |a, window, cx| a.bar_mark(inline::BOLD, window, cx));
+    assist.update_in(cx, |a, window, cx| a.format(Format::Bold, window, cx));
     draw(cx);
 
     let rich = view.read_with(cx, |v, cx| v.rich_value(cx));
@@ -930,7 +934,7 @@ fn blur_event_fires_when_focus_leaves_but_not_on_assist_overlay_clicks(cx: &mut 
         .advance_clock(dr_editor::assist::BAR_DELAY + Duration::from_millis(20));
     draw(cx);
     let bold_sel: &'static str = Box::leak(
-        ElementId::from(("dr-editor-bar-mark", 0usize))
+        ElementId::Name("dr-editor-bar-bold".into())
             .to_string()
             .into_boxed_str(),
     );

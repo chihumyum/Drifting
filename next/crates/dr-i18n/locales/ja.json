@@ -2127,8 +2127,6 @@
   },
   "topTimeline": {
     "closeTab": "タブを閉じる",
-    "dockLock": "開いたままにする",
-    "dockUnlock": "点表示に戻す",
     "newEntity": "エンティティを作成",
     "untitled": {
       "library_item": "無題の資料"

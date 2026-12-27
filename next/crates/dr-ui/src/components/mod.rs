@@ -17,6 +17,7 @@ pub mod chrome;
 pub mod color;
 pub mod dock;
 pub mod feedback;
+mod glide;
 pub mod hover_card;
 pub mod menu;
 pub mod overlay;
@@ -34,15 +35,18 @@ pub mod traces;
 
 pub use button::{Button, IconButton, PanelIconButton, Seat, Variant};
 pub use cell::SandCell;
-pub use choice::{DraggedPill, PILL_GAP, Pill, PillGroup, Segmented, reveal_x};
+pub use choice::{
+    DraggedPill, PILL_COVER, PILL_GAP, Pill, PillGroup, PillWave, Segmented, reveal_x,
+};
 pub use chrome::{BarHeader, InlineEdit, InlineEditEvent, SectionHeader, SectionStyle};
 pub use color::ColorSwatch;
 pub use dock::{DockMark, DockTab, TabDock};
 pub use feedback::{EmptyState, Loading, NotificationPill, Progress};
+pub use glide::RowGlide;
 pub use hover_card::{CardAction, CardBody, CardKeys, HoverCard};
 pub use menu::{Menu, MenuItem, MenuWidth, RowIcon};
 pub use overlay::{Align, Dialog, Layer, Place, float, place};
-pub use pill_row::{PillRow, reveal_pill};
+pub use pill_row::{PillRow, reveal_pill_at};
 pub use range::{NumberField, Range};
 pub use reflow::{Placed, Reflow, ReflowAnchor, on_second_click};
 pub use scroll::{before_items, keeps_caret, scroll_both, scroll_within, scroll_x, scroll_y};

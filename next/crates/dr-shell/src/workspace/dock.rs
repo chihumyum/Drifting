@@ -2,19 +2,23 @@
 //! drawn by F5's `TabDock`.
 //!
 //! At rest the open documents are a row of sand marks on the window-controls
-//! line (a split tab's two side by side, the open one a size up); under the
-//! hand (or locked) each mark grows into a glass pill with its title, and
-//! 260 ms after the hand leaves they fall back. A preview's title is italic
-//! and its mark hollow. A split tab's pill is two halves joined by a short
-//! line. The lock is at the start, the `+` at the end: it opens the 「新建」
-//! page, and is lit while that page shows (r1204; that page takes no pill,
-//! and the `+` no longer goes home). The shell gives the tabs, the lock, the `+` and what a
-//! click, a drag and a drop do; the dock keeps its own hover. While the
-//! workspace tour's 「新建」 step points at the `+`, the dock is held open so
-//! the `+` shows (2026-12-04).
+//! line (a split tab's two side by side, the open one a size up). Each mark
+//! grows into a glass pill with its title at the head of the page in front
+//! and as that page is brought back down, and falls back as it is read on
+//! ([`Reading`](super::reading::Reading), a phone's × the same; the author,
+//! 2026-12-27, instead of the lock there was at the row's start). Under the
+//! hand they are pills wherever the page is, and fall back 260 ms after it
+//! leaves. A preview's title is italic and its mark hollow. A split tab's
+//! pill is two halves joined by a short line. The `+` is at the end: it opens
+//! the 「新建」 page, and is lit while that page shows (r1204; that page takes
+//! no pill, and the `+` no longer goes home). The shell gives the tabs, the
+//! `+` and what a click, a drag and a drop do; the dock keeps its own hover.
+//! While the workspace tour's 「新建」 step points at the `+`, the dock is held
+//! open so the `+` shows (2026-12-04).
 //!
 //! While a panel fills (`W11Right`) the row stays above it and looks and
-//! answers the same: dots that grow into pills under the hand; a click on a
+//! answers the same, but for the page under it, which is not read then: dots
+//! that grow into pills under the hand; a click on a
 //! pill leaves the fill and shows that document. A side fill passes under
 //! the row without moving it; pills too many for the room over the paper
 //! may reach on over the fill (2026-12-03). Immersed, with the top band
@@ -131,51 +135,27 @@ pub fn dock(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>
             }
         })
         .collect();
-    let locked = ws.dock_locked;
-    let lock = cx.entity();
-    let lock_label = t(
-        cx,
-        if locked {
-            keys::top_timeline::DOCK_UNLOCK
-        } else {
-            keys::top_timeline::DOCK_LOCK
-        },
-    );
     let new_label = t(cx, keys::top_timeline::NEW_ENTITY);
     let creating = ws.nav.creating() && ws.filled().is_none();
     let on_change = cx.entity();
     let on_drop = cx.entity();
     let on_each = cx.entity();
-    // While a panel fills, the dock is the same row of dots that grow into
-    // pills under the hand (`W11Right`, `shell.css` `.dock-f`): it is not
-    // held open.
     // The tour's 「新建」 step points at the `+`, which shows only while the
     // dock is open: held open for that step.
     let shown_for_tour =
         crate::pages::tour_points_at(crate::pages::anchors::DOCK_CREATE, window, cx);
+    let filled = ws.filled().is_some();
+    let (page, y) = ws.front_read(cx);
+    ws.reading.at(&page, y);
+    let p = Theme::of(window, cx).palette;
+    let ground = if filled {
+        p.desk
+    } else {
+        super::phone::paper_ground(ws, p)
+    };
     let tab_dock = TabDock::new("dock", docked, active)
-        .locked(locked)
-        .held_open(shown_for_tour)
-        .leading(move |_, _| {
-            let lock = lock.clone();
-            IconButton::new(
-                "dock-lock",
-                if locked {
-                    Icon::LockShut
-                } else {
-                    Icon::LockOpen
-                },
-            )
-            .label(lock_label.clone())
-            .selected(locked)
-            .on_click(move |_, _, cx| {
-                lock.update(cx, |ws, cx| {
-                    ws.dock_locked = !ws.dock_locked;
-                    ws.changed(cx);
-                })
-            })
-            .into_any_element()
-        })
+        .open(shown_for_tour || (!filled && ws.reading.back()))
+        .ground(ground)
         .trailing(move |_, cx| {
             // Only drawn while the dock is open (tests look for it). The
             // tour's 「新建」 step points at it.

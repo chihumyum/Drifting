@@ -27,8 +27,8 @@ fn frame(cx: &mut VisualTestContext) {
 
 struct Host {
     order: Vec<&'static str>,
-    locked: bool,
-    /// Whether the dock built its lock this frame (it does only when open).
+    kept_open: bool,
+    /// Whether the dock built its `+` this frame (it does only when open).
     open: Rc<Cell<bool>>,
     drops: Rc<RefCell<Vec<String>>>,
 }
@@ -65,8 +65,8 @@ impl Render for Host {
             .pt(px(ORIGIN))
             .child(
                 TabDock::new("dock", tabs, Some(0))
-                    .locked(self.locked)
-                    .leading(move |_, _| {
+                    .open(self.kept_open)
+                    .trailing(move |_, _| {
                         open.set(true);
                         div().into_any_element()
                     })
@@ -85,7 +85,7 @@ impl Render for Host {
 fn host(cx: &mut TestAppContext) -> (gpui::Entity<Host>, &mut VisualTestContext) {
     let (view, cx) = cx.add_window_view(|_, _| Host {
         order: vec!["一", "二", "三"],
-        locked: false,
+        kept_open: false,
         open: Rc::default(),
         drops: Rc::default(),
     });
@@ -128,9 +128,9 @@ fn at((x, y): (f32, f32)) -> gpui::Point<gpui::Pixels> {
     point(px(ORIGIN + x), px(ORIGIN + y))
 }
 
-/// The middle of open pill `i` (the empty lock and a gap of 4 before them).
+/// The middle of open pill `i`.
 fn pill(i: usize) -> gpui::Point<gpui::Pixels> {
-    at((4.0 + 84.0 * i as f32 + 40.0, PILL_HEIGHT / 2.0))
+    at((84.0 * i as f32 + 40.0, PILL_HEIGHT / 2.0))
 }
 
 #[gpui::test]
@@ -145,13 +145,19 @@ fn the_dock_opens_under_the_hand_and_folds_after_its_wait(cx: &mut TestAppContex
     assert!(is_open(&view, cx), "still waiting");
     pass(cx, Duration::from_millis(120));
     assert!(!is_open(&view, cx), "folded back");
-    // Locked, it stays open with no one there.
+    // Kept open by its owner, with no one there; and let go again.
     view.update(cx, |h, cx| {
-        h.locked = true;
+        h.kept_open = true;
         cx.notify();
     });
     frame(cx);
     assert!(is_open(&view, cx));
+    view.update(cx, |h, cx| {
+        h.kept_open = false;
+        cx.notify();
+    });
+    frame(cx);
+    assert!(!is_open(&view, cx));
 }
 
 #[gpui::test]

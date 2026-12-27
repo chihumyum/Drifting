@@ -1009,7 +1009,7 @@ fn side_panel(
 
 /// What the paper in front is drawn on: an entry, a whole book and Project
 /// Home are white pages, anything else lies on the desk.
-fn paper_ground(ws: &Workspace, p: &Palette) -> Rgb {
+pub(super) fn paper_ground(ws: &Workspace, p: &Palette) -> Rgb {
     let white = match ws.nav.page() {
         Page::Home => true,
         Page::New => false,

@@ -2118,8 +2118,6 @@
   },
   "topTimeline": {
     "closeTab": "关闭标签页",
-    "dockLock": "保持展开",
-    "dockUnlock": "收回小点",
     "newEntity": "新建实体",
     "untitled": {
       "library_item": "未命名素材"

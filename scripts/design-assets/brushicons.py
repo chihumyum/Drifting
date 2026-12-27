@@ -125,7 +125,8 @@ insert-row / insert-col     a new row inked solid below two drawn ones, a plus c
 list-bullet.png             a 「、」 leading each of three rows
 list-ordered.png            1 2 3 brushed small, a row after each
 table.png                   a table with its head row inked solid
-code.png                    </>
+code.png                    </>, words in a line
+code-block.png              ‹› on a page of their own, a whole paragraph
 highlight.png               a broad dry swash, a line of text over it
 align-center / align-right  three rows of different lengths, centred / their right ends level
                             (the slash menu's 居中 / 右对齐, 2026-12-17)
@@ -1668,6 +1669,14 @@ def code(rng):
     brush(a, line((56, 14), (40, 82)), T * 0.75, rng, load0=1.0, dry=0.25, taper=(0.05, 0.1))
     return a
 
+def code_block(rng):
+    """‹› 入框 (code block): the two angle brackets on a page of their own; `code` is for words in a line."""
+    a = new()
+    _rect(a, rng, 8, 14, 88, 82, T * 0.75)
+    brush(a, poly((40, 33), (27, 48), (40, 63), n=12), T * 0.8, rng, load0=1.0, dry=0.12, taper=(0.05, 0.08))
+    brush(a, poly((56, 33), (69, 48), (56, 63), n=12), T * 0.8, rng, load0=1.0, dry=0.12, taper=(0.05, 0.08))
+    return a
+
 def highlight(rng):
     """干笔荧光 (highlight): one broad dry swash, a line of text over it."""
     a = new()
@@ -1761,7 +1770,7 @@ OBJECTS = {
     "ri": (char_ri, 8111), "zi": (char_zi, 8121), "zi-ri": (char_zi_ri, 8131), "wu": (char_wu, 8141),
     "seal-fork": (seal_fork, 8152), "seal-main": (seal_main, 8162), "folder-none": (folder_none, 8180),
     "insert-row": (insert_row, 8192), "list-bullet": (list_bullet, 8201), "list-ordered": (list_ordered, 8211),
-    "table": (table, 8222), "code": (code, 8230), "highlight": (highlight, 8240),
+    "table": (table, 8222), "code": (code, 8230), "code-block": (code_block, 8234), "highlight": (highlight, 8240),
     "align-center": (align_center, 8251), "align-right": (align_right, 8261),
     "brush-writing": (brush_writing, 8081), "alpha-down": (alpha_down, 8091), "lanes-stagger": (lanes_stagger, 8102),
     "pinwheel": (pinwheel, 9201), "pinwheel-solid": (pinwheel_solid, 9202),

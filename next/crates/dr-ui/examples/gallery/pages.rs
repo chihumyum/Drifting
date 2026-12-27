@@ -2362,35 +2362,9 @@ fn dock(g: &Gallery, window: &mut Window, cx: &mut Context<Gallery>) -> impl Int
     };
     let order = g.dock_order.clone();
     let active = order.iter().position(|&i| i == g.dock_active);
-    let (pick, ed, el) = (order.clone(), cx.entity(), cx.entity());
+    let (pick, ed) = (order.clone(), cx.entity());
     let ec = cx.entity();
-    let locked = g.dock_locked;
     TabDock::new("dock", order.iter().map(|&i| tab(i)).collect(), active)
-        .locked(locked)
-        .leading(move |_, _| {
-            let el = el.clone();
-            IconButton::new(
-                "dock-lock",
-                if locked {
-                    Icon::LockShut
-                } else {
-                    Icon::LockOpen
-                },
-            )
-            .label(if locked {
-                "收回小点"
-            } else {
-                "保持展开"
-            })
-            .selected(locked)
-            .on_click(move |_, _, cx| {
-                el.update(cx, |g, cx| {
-                    g.dock_locked = !g.dock_locked;
-                    cx.notify();
-                })
-            })
-            .into_any_element()
-        })
         .trailing(|_, _| {
             IconButton::new("dock-new", Icon::Plus)
                 .label("新建")

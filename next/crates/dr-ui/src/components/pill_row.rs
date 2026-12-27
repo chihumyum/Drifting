@@ -17,7 +17,7 @@ use gpui::{
 };
 
 use super::{
-    choice::{PILL_GAP, reveal_x_between},
+    choice::{PILL_GAP, reveal_x_at},
     scroll_x,
 };
 use crate::{
@@ -103,17 +103,17 @@ impl PillRow {
     }
 }
 
-/// [`super::reveal_x`] for a pill of a [`PillRow`]: clear of the buttons it
-/// has.
-pub fn reveal_pill(
+/// Where a [`PillRow`] is to be scrolled for `pill` to show clear of the
+/// buttons it has ([`super::reveal_x`]); nothing when it does already.
+pub fn reveal_pill_at(
     scroll: &ScrollHandle,
     pill: Bounds<Pixels>,
     leading: bool,
     trailing: bool,
     cx: &App,
-) -> bool {
+) -> Option<f32> {
     let under = |button: bool| if button { under(cx) } else { 0.0 };
-    reveal_x_between(scroll, pill, under(leading), under(trailing))
+    reveal_x_at(scroll, pill, under(leading), under(trailing))
 }
 
 impl RenderOnce for PillRow {

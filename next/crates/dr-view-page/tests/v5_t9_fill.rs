@@ -395,8 +395,9 @@ fn the_moon_pairs_look_and_answer_every_cell_of_their_state_machine(cx: &mut Tes
     );
 }
 
-/// `W11Right`: above a filled panel the open documents are the same row of
-/// dots as on the paper, growing into pills only under the hand.
+/// `W11Right`: above a filled panel the open documents are a row of dots that
+/// grow into pills only under the hand, though the page under it shows its
+/// head, where they are pills by themselves.
 #[gpui::test]
 fn above_a_fill_the_pill_row_is_dots_that_grow_under_the_hand(cx: &mut TestAppContext) {
     let (view, cx) = setup(cx, None, |_| {});
@@ -407,8 +408,8 @@ fn above_a_fill_the_pill_row_is_dots_that_grow_under_the_hand(cx: &mut TestAppCo
     leave_dock(cx);
     assert!(cx.debug_bounds(DOCK_ROW).is_some());
     assert!(
-        cx.debug_bounds(DOCK_NEW).is_none(),
-        "at rest the open documents are dots"
+        cx.debug_bounds(DOCK_NEW).is_some(),
+        "pills at the page's head"
     );
     for place in [FillPlace::Left, FillPlace::Right, FillPlace::Bottom] {
         view.update_in(cx, |ws, window, cx| {
@@ -418,7 +419,7 @@ fn above_a_fill_the_pill_row_is_dots_that_grow_under_the_hand(cx: &mut TestAppCo
         leave_dock(cx);
         assert!(
             cx.debug_bounds(DOCK_NEW).is_none(),
-            "{place:?} filled: still dots, not held open as pills"
+            "{place:?} filled: dots, not held open as pills"
         );
         hover(cx, DOCK_ROW);
         assert!(

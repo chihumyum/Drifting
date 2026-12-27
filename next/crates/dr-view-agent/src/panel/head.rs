@@ -15,7 +15,9 @@ use gpui::{Bounds, Pixels};
 
 use dr_ui::{
     anim::{self, Tween},
-    components::{IconButton, Pill, PillGroup, PillRow, overlay, reveal_pill, side_sheet_header},
+    components::{
+        IconButton, Pill, PillGroup, PillRow, RowGlide, overlay, reveal_pill_at, side_sheet_header,
+    },
     tokens::motion,
 };
 
@@ -46,6 +48,8 @@ pub(super) struct Pills {
     opened: Option<Tween>,
     /// Where the row was scrolled to when the `+` was pressed.
     glide: Option<f32>,
+    /// The row on its way to the pill of the conversation chosen.
+    slide: RowGlide,
     /// The conversation the last message sent began: its pill takes the
     /// place of the new one's.
     pub begun: Option<ConversationId>,
@@ -100,10 +104,18 @@ impl Pills {
         if self.glide.is_some() || now.row <= px(0.0) || self.revealed.as_ref() == Some(&now) {
             return;
         }
-        self.revealed = Some(now);
-        if reveal_pill(&self.scroll, pill, false, trailing, cx) {
-            window.request_animation_frame();
+        // Another one chosen in the row as it was: the row slides there.
+        let chosen = (self.revealed.replace(now.clone())).is_some_and(|was| was.of != now.of);
+        let Some(x) = reveal_pill_at(&self.scroll, pill, false, trailing, cx) else {
+            return;
+        };
+        if chosen && !Theme::of(window, cx).reduce_motion {
+            self.slide.go(&self.scroll, x);
+        } else {
+            self.slide.stop();
+            self.scroll.set_offset(gpui::point(px(x), px(0.0)));
         }
+        window.request_animation_frame();
     }
 }
 
@@ -412,6 +424,9 @@ impl AgentPanel {
         } else {
             self.new_pill(!known || self.unsent.is_some(), window, cx)
         };
+        let most = f32::from(self.pills.scroll.max_offset().x);
+        let sliding = self.pills.slide.step(&self.pills.scroll, most);
+        anim::keep_going(sliding, window);
         let now = chrono::Utc::now().timestamp_millis();
         let mut shown: Vec<&ConversationSummary> = self
             .conversations
@@ -478,6 +493,7 @@ impl AgentPanel {
         let panel = cx.weak_entity();
         let (scroll, shown) = (self.pills.scroll.clone(), panel.clone());
         let group = PillGroup::new("agent-sessions", pills, selected)
+            .scrolled_by(&self.pills.scroll)
             .map_pill(move |i, pill, el| {
                 let selector = format!(
                     "agent-session-{}",

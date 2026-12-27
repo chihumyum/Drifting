@@ -164,10 +164,28 @@ pub mod glass {
 pub mod wave {
     use super::*;
 
-    pub const BASE: Duration = ms(150);
-    pub const PER_ITEM: Duration = ms(40);
+    /// How long a wave takes: to the next item, for each one more it
+    /// crosses (up to [`MAX_ITEMS`]), and to settle once it is there.
+    #[derive(Clone, Copy, Debug)]
+    pub struct Pace {
+        pub base: Duration,
+        pub per_item: Duration,
+        pub settle: Duration,
+    }
+
+    /// Between pills.
+    pub const PILLS: Pace = Pace {
+        base: ms(230),
+        per_item: ms(70),
+        settle: ms(300),
+    };
+    /// Between tabs and in a panel's switches: quicker.
+    pub const TABS: Pace = Pace {
+        base: ms(150),
+        per_item: ms(40),
+        settle: ms(180),
+    };
     pub const MAX_ITEMS: u32 = 4;
-    pub const SETTLE: Duration = ms(180);
     /// Midway the band is this much wider, this much fainter, and its soft
     /// edges go from 2px to 16px.
     pub const WIDEN: f32 = 1.35;
@@ -175,9 +193,11 @@ pub mod wave {
     pub const EDGE_FROM: f32 = 2.0;
     pub const EDGE_TO: f32 = 16.0;
 
-    /// How long a wave across `items` items takes.
-    pub fn duration(items: u32) -> Duration {
-        BASE + PER_ITEM * items.min(MAX_ITEMS)
+    impl Pace {
+        /// How long a wave across `items` items takes.
+        pub fn duration(self, items: u32) -> Duration {
+            self.base + self.per_item * items.min(MAX_ITEMS)
+        }
     }
 
     /// `outCubic`.
@@ -276,8 +296,10 @@ mod tests {
 
     #[test]
     fn waves_take_longer_for_each_item_up_to_four() {
-        assert_eq!(wave::duration(1), ms(190));
-        assert_eq!(wave::duration(4), ms(310));
-        assert_eq!(wave::duration(9), ms(310));
+        assert_eq!(wave::TABS.duration(1), ms(190));
+        assert_eq!(wave::TABS.duration(4), ms(310));
+        assert_eq!(wave::TABS.duration(9), ms(310));
+        assert_eq!(wave::PILLS.duration(1), ms(300));
+        assert_eq!(wave::PILLS.duration(9), ms(510));
     }
 }

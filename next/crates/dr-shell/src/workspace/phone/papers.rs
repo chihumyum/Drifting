@@ -64,6 +64,11 @@ pub(super) struct Face {
 }
 
 impl Face {
+    /// The colour of its mark, if it has one of its own.
+    pub fn color(&self, book: &Book) -> Option<Rgb> {
+        book.mark(self.target.as_ref()?).1
+    }
+
     /// Its mark: hollow for a preview.
     pub fn mark(&self, id: String, book: &Book, ink: Hsla) -> AnyElement {
         let Some(target) = &self.target else {

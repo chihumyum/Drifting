@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use dr_doc::prose::FileEmbedLook;
-use dr_editor::assist::{MenuKind, MenuRow, NoteChoice};
+use dr_editor::assist::{Insert, MenuKind, MenuRow};
 use dr_editor::decor::DecorLooks;
 use dr_editor::entity_links::NameGroup;
 use dr_editor::link_card::card_facts;
@@ -264,7 +264,7 @@ fn chapter_slash_picker_loads_assets_once_and_filters_by_folder_and_query(cx: &m
     o.type_text("/图片");
     let assist = o.view.read_with(o.cx, |v, _| v.assist().clone());
     let slash_rows = assist.read_with(o.cx, |a, _| a.menu().unwrap().rows.clone());
-    assert_eq!(slash_rows, [MenuRow::Note(NoteChoice::Material)]);
+    assert_eq!(slash_rows, [MenuRow::Insert(Insert::File)]);
 
     o.action(Newline);
     assert_eq!(
@@ -939,7 +939,7 @@ fn whole_book_slash_embeds_an_image_and_a_pdf_in_the_caret_chapter_undone_in_one
     o.caret_end(c2);
     o.type_text("/图片");
     let (_, _, rows) = o.menu().unwrap();
-    assert_eq!(rows, [MenuRow::Note(NoteChoice::Material)]);
+    assert_eq!(rows, [MenuRow::Insert(Insert::File)]);
     o.action(Newline);
     let (kind, chapter, _) = o.menu().unwrap();
     assert_eq!((kind, chapter), (MenuKind::Material, c2));

@@ -2,7 +2,7 @@
 //! tables (cells, Tab, Enter, rows and columns, one undo history, the
 //! clipboard), highlights, and embedded materials.
 
-use dr_editor::assist::{MenuKind, MenuRow, NoteChoice};
+use dr_editor::assist::{Format, Insert, MenuKind, MenuRow, SlashAction};
 use dr_editor::table::TableView;
 use dr_editor::{ChapterEditor, EditorSettings, MaterialOpened};
 use dr_store::Library;
@@ -220,7 +220,7 @@ impl Open<'_> {
     /// A 3 × 3 table from the slash menu at the caret.
     fn slash_table(&mut self) {
         let rows = self.slash("表格");
-        assert_eq!(rows, [MenuRow::Note(NoteChoice::Table)]);
+        assert_eq!(rows, [MenuRow::Insert(Insert::Table)]);
         self.action(Newline);
     }
 
@@ -282,40 +282,14 @@ fn the_slash_menu_of_a_note_has_its_own_entries(cx: &mut TestAppContext) {
     let doc = note(&e, "");
     let mut o = open(cx, &e, &doc);
     let rows = o.slash("");
-    let labels: Vec<&str> = rows
-        .iter()
-        .map(|r| match r {
-            MenuRow::Block(b) => b.label(),
-            MenuRow::Note(n) => n.label(),
-            MenuRow::Action(a) => a.label(),
-            MenuRow::Align(a) => a.label(),
-            _ => "",
-        })
+    // Every way to style text, what can be put in, then Drifting's own.
+    let formats = Format::PARAGRAPHS.concat().into_iter().chain(Format::WORDS);
+    let expected: Vec<MenuRow> = formats
+        .map(MenuRow::Format)
+        .chain(Insert::ALL.map(MenuRow::Insert))
+        .chain([SlashAction::Mention, SlashAction::Comment].map(MenuRow::Action))
         .collect();
-    assert_eq!(
-        labels,
-        [
-            "正文",
-            "一级标题",
-            "二级标题",
-            "三级标题",
-            "引用",
-            "居中",
-            "右对齐",
-            "分隔线",
-            "无序列表",
-            "有序列表",
-            "待办清单",
-            "表格",
-            "代码块",
-            "行内代码",
-            "提示块",
-            "高亮",
-            "图片或 PDF…",
-            "条目链接",
-            "批注"
-        ]
-    );
+    assert_eq!(rows, expected);
 }
 
 /// A linked name in a table's cell follows the page's 「链接」 switch as the
@@ -773,7 +747,7 @@ fn highlights_by_key_slash_and_markdown(cx: &mut TestAppContext) {
     // The slash menu's 高亮: for what is typed next.
     o.type_text("。");
     let rows = o.slash("高亮");
-    assert_eq!(rows, [MenuRow::Note(NoteChoice::Highlight)]);
+    assert_eq!(rows, [MenuRow::Format(Format::Highlight)]);
     o.action(Newline);
     o.type_text("新");
     assert_eq!(o.lines(), ["重点在这里，再看。新"]);
@@ -789,7 +763,7 @@ fn an_embedded_material_shows_and_opens(cx: &mut TestAppContext) {
     let mut o = open(cx, &e, &doc);
     o.caret(3);
     let rows = o.slash("素材");
-    assert_eq!(rows, [MenuRow::Note(NoteChoice::Material)]);
+    assert_eq!(rows, [MenuRow::Insert(Insert::File)]);
     o.action(Newline);
     let assist = o.view.read_with(o.cx, |v, _| v.assist().clone());
     let picker = assist.read_with(o.cx, |a, _| a.menu().map(|m| (m.kind, m.rows.clone())));
@@ -860,14 +834,14 @@ fn a_chapter_has_unified_prose_formats_while_plain_shortcuts_stay_literal(cx: &m
     assert!(o.view.read_with(o.cx, |v, _| v.note_embeds().is_some()));
     assert_eq!(
         o.slash("素材"),
-        [MenuRow::Note(NoteChoice::Material)],
+        [MenuRow::Insert(Insert::File)],
         "every prose document offers 图片或 PDF… in its slash menu (`v5-tracks.md` §T5)"
     );
     o.cx.simulate_keystrokes("escape");
     for _ in 0..3 {
         o.action(Backspace);
     }
-    assert_eq!(o.slash("表格"), [MenuRow::Note(NoteChoice::Table)]);
+    assert_eq!(o.slash("表格"), [MenuRow::Insert(Insert::Table)]);
     o.cx.simulate_keystrokes("escape");
     for _ in 0..3 {
         o.action(Backspace);
@@ -1184,21 +1158,21 @@ fn chapter_body_authors_saves_reopens_and_undoes_every_format(cx: &mut TestAppCo
     draw(o.cx);
 
     // 1. Bullet list
-    assert_eq!(o.slash("无序列表"), [MenuRow::Note(NoteChoice::Bullet)]);
+    assert_eq!(o.slash("无序列表"), [MenuRow::Format(Format::Bullet)]);
     o.action(Newline);
     o.type_text("无序甲");
     o.action(Newline);
     o.action(Newline); // empty item leaves list
 
     // 2. Ordered list
-    assert_eq!(o.slash("有序列表"), [MenuRow::Note(NoteChoice::Ordered)]);
+    assert_eq!(o.slash("有序列表"), [MenuRow::Format(Format::Ordered)]);
     o.action(Newline);
     o.type_text("有序乙");
     o.action(Newline);
     o.action(Newline);
 
     // 3. Task list (checked via ToggleTask)
-    assert_eq!(o.slash("待办清单"), [MenuRow::Note(NoteChoice::Task)]);
+    assert_eq!(o.slash("待办清单"), [MenuRow::Format(Format::Task)]);
     o.action(Newline);
     o.type_text("清单丙");
     o.action(ToggleTask);
@@ -1206,29 +1180,23 @@ fn chapter_body_authors_saves_reopens_and_undoes_every_format(cx: &mut TestAppCo
     o.action(Newline);
 
     // 4. Code block
-    assert_eq!(o.slash("代码块"), [MenuRow::Note(NoteChoice::Code)]);
+    assert_eq!(o.slash("代码块"), [MenuRow::Format(Format::CodeBlock)]);
     o.action(Newline);
     o.type_text("let x = 42;");
     o.action(Newline);
-    assert_eq!(
-        o.slash("正文"),
-        [MenuRow::Block(dr_editor::assist::BlockChoice::Body)]
-    );
+    assert_eq!(o.slash("正文"), [MenuRow::Format(Format::Body)]);
     o.action(Newline);
 
     // 5. Callout
-    assert_eq!(o.slash("提示块"), [MenuRow::Note(NoteChoice::Callout)]);
+    assert_eq!(o.slash("提示块"), [MenuRow::Format(Format::Callout)]);
     o.action(Newline);
     o.type_text("提示丁");
     o.action(Newline);
-    assert_eq!(
-        o.slash("正文"),
-        [MenuRow::Block(dr_editor::assist::BlockChoice::Body)]
-    );
+    assert_eq!(o.slash("正文"), [MenuRow::Format(Format::Body)]);
     o.action(Newline);
 
     // 6. Inline highlight and inline code
-    assert_eq!(o.slash("高亮"), [MenuRow::Note(NoteChoice::Highlight)]);
+    assert_eq!(o.slash("高亮"), [MenuRow::Format(Format::Highlight)]);
     o.action(Newline);
     o.type_text("亮戊");
     let l5 = o
@@ -1243,7 +1211,7 @@ fn chapter_body_authors_saves_reopens_and_undoes_every_format(cx: &mut TestAppCo
         .update_in(o.cx, |e, window, cx| e.select(0, l5..l5 + 2, window, cx));
     o.action(ToggleHighlight);
     o.caret(l5 + 2);
-    assert_eq!(o.slash("行内代码"), [MenuRow::Note(NoteChoice::InlineCode)]);
+    assert_eq!(o.slash("行内代码"), [MenuRow::Format(Format::Code)]);
     o.action(Newline);
     o.type_text("码己");
     o.editor.read_with(o.cx, |e, _| {
@@ -1355,7 +1323,7 @@ fn chapter_body_authors_saves_reopens_and_undoes_every_format(cx: &mut TestAppCo
         .editor
         .read_with(o2.cx, |e, _| e.book().chapters[0].doc.max_cursor());
     o2.caret(end);
-    assert_eq!(o2.slash("无序列表"), [MenuRow::Note(NoteChoice::Bullet)]);
+    assert_eq!(o2.slash("无序列表"), [MenuRow::Format(Format::Bullet)]);
     o2.action(Newline);
     o2.type_text("尾项");
     assert_eq!(o2.lines().last().map(String::as_str), Some("尾项"));
@@ -1479,19 +1447,13 @@ fn template_initial_prose_copies_all_formats_into_new_entry(cx: &mut TestAppCont
     ot.type_text("```rust ");
     ot.type_text("fn tpl() {}");
     ot.action(Newline);
-    assert_eq!(
-        ot.slash("正文"),
-        [MenuRow::Block(dr_editor::assist::BlockChoice::Body)]
-    );
+    assert_eq!(ot.slash("正文"), [MenuRow::Format(Format::Body)]);
     ot.action(Newline);
-    assert_eq!(ot.slash("提示块"), [MenuRow::Note(NoteChoice::Callout)]);
+    assert_eq!(ot.slash("提示块"), [MenuRow::Format(Format::Callout)]);
     ot.action(Newline);
     ot.type_text("模板提示 ==模板高亮== `模板代码`");
     ot.action(Newline);
-    assert_eq!(
-        ot.slash("正文"),
-        [MenuRow::Block(dr_editor::assist::BlockChoice::Body)]
-    );
+    assert_eq!(ot.slash("正文"), [MenuRow::Format(Format::Body)]);
     ot.action(Newline);
     ot.slash_table();
     ot.type_text("模表甲");

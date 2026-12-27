@@ -824,8 +824,18 @@ fn the_paper_has_no_corner_tools_and_the_pill_rests_stitched(cx: &mut TestAppCon
     let _bench = open_bench(&view, &e, cx);
     until(cx, "the paper", |cx| shown(cx, "module-bench"));
     assert!(!shown(cx, "paper-corner"), "no tools in the paper's corner");
-    // The dock at rest: the workbench's mark is 「线装」.
-    cx.simulate_mouse_move(gpui::point(px(700.0), px(600.0)), None, Modifiers::none());
+    // The dock at rest, the page read on: the workbench's mark is 「线装」.
+    cx.simulate_resize(size(px(1440.0), px(300.0)));
+    draw(cx);
+    let at = gpui::point(px(700.0), px(200.0));
+    cx.simulate_mouse_move(at, None, Modifiers::none());
+    cx.simulate_event(gpui::ScrollEvent {
+        position: at,
+        delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.0), px(-120.0))),
+        modifiers: Modifiers::none(),
+        touch_phase: gpui::TouchPhase::Moved,
+        source: gpui::ScrollSource::Pointer,
+    });
     let icon = format!("dock-icon-{}", module_target(&e).key());
     let entry_icon = format!("dock-icon-entry:{}", e.entry);
     until(cx, "the resting dock", move |cx| shown(cx, &icon));

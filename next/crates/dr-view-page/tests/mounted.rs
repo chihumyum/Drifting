@@ -924,3 +924,75 @@ fn review_view_original_jumps_in_place_inside_read_through_view_and_animates_eve
         ws.read_with(cx, |w, _| w.nav.current() == Some(&outside_target))
     });
 }
+
+/// The row of open documents shows its names at a page's head and as the page
+/// is brought back down, and is dots again as it is read on; under the hand it
+/// is open wherever the page is (the author, 2026-12-27).
+#[gpui::test]
+fn the_row_of_open_documents_follows_the_reading(cx: &mut TestAppContext) {
+    let (_dir, lib, book, entry) = fixture();
+    let long: Vec<Value> = (0..80)
+        .map(|i| json!({"text": format!("Synthetic paragraph {i} of a page longer than the window.")}))
+        .collect();
+    call(
+        &lib,
+        "module.set_prose",
+        json!({"book":book,"owner":entry,"module":"second","paragraphs":long}),
+    );
+    let (view, cx) = setup(cx, &lib, &book);
+    let chapter = target(&entry, None);
+    open(&view, cx, &chapter);
+    let away = gpui::point(gpui::px(700.0), gpui::px(500.0));
+    cx.simulate_mouse_move(away, None, gpui::Modifiers::none());
+    let settle = |cx: &mut VisualTestContext| {
+        cx.executor().advance_clock(Duration::from_millis(400));
+        wait(cx, |_| true);
+        wait(cx, |_| true);
+    };
+    // The `+` is drawn only while the pills are.
+    let named = |cx: &mut VisualTestContext| {
+        settle(cx);
+        cx.debug_bounds(dr_shell::workspace::DOCK_NEW).is_some()
+    };
+    let on = |cx: &mut VisualTestContext, by: f32| {
+        cx.simulate_event(gpui::ScrollEvent {
+            position: away,
+            delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.0), gpui::px(-by))),
+            modifiers: gpui::Modifiers::none(),
+            touch_phase: gpui::TouchPhase::Moved,
+            source: gpui::ScrollSource::Pointer,
+        });
+        settle(cx);
+        view.read_with(cx, |w, cx| {
+            let page = w.editors[&chapter.key()].v3.as_ref().unwrap();
+            -f32::from(page.read(cx).scroll_handle().offset().y)
+        })
+    };
+    assert!(named(cx), "at the page's head");
+    assert_eq!(on(cx, 400.0), 400.0, "the page is long enough");
+    assert!(!named(cx), "read on");
+    on(cx, -10.0);
+    assert!(!named(cx), "a little back is nothing");
+    on(cx, -30.0);
+    assert!(named(cx), "brought back down");
+    on(cx, 40.0);
+    assert!(!named(cx), "and on");
+    // Under the hand, and let go again.
+    let row = cx.debug_bounds(dr_shell::workspace::DOCK_ROW).unwrap();
+    cx.simulate_mouse_move(row.center(), None, gpui::Modifiers::none());
+    assert!(named(cx), "under the hand");
+    cx.simulate_mouse_move(away, None, gpui::Modifiers::none());
+    assert!(!named(cx), "it waits, then folds");
+    // Another page opens at its head; back in this one, it is where it was
+    // read.
+    view.update(cx, |w, cx| {
+        w.nav.go_home();
+        cx.notify();
+    });
+    assert!(named(cx), "Project Home at its head");
+    view.update(cx, |w, cx| {
+        w.nav.activate(0);
+        cx.notify();
+    });
+    assert!(!named(cx), "come back to in its middle");
+}

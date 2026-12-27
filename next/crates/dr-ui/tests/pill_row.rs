@@ -7,7 +7,7 @@
 use std::{cell::RefCell, rc::Rc};
 
 use dr_ui::{
-    components::{IconButton, PILL_GAP, PillRow, reveal_pill},
+    components::{IconButton, PILL_GAP, PillRow, reveal_pill_at},
     sand::Icon,
 };
 use gpui::{
@@ -150,7 +150,9 @@ fn a_revealed_pill_is_clear_of_the_buttons(cx: &mut TestAppContext) {
     for i in [9, 0, 5] {
         let pill = bounds(cx, &format!("pill-{i}"));
         view.update(cx, |h, cx| {
-            reveal_pill(&h.scroll, pill, true, true, cx);
+            if let Some(x) = reveal_pill_at(&h.scroll, pill, true, true, cx) {
+                h.scroll.set_offset(point(px(x), px(0.0)));
+            }
             cx.notify();
         });
         frame(cx);

@@ -2135,8 +2135,6 @@
   },
   "topTimeline": {
     "closeTab": "Tab schließen",
-    "dockLock": "Offen halten",
-    "dockUnlock": "Zu Punkten einklappen",
     "newEntity": "Entität erstellen",
     "untitled": {
       "library_item": "Unbenanntes Material"

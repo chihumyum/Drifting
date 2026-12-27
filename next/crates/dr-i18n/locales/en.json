@@ -2135,8 +2135,6 @@
   },
   "topTimeline": {
     "closeTab": "Close tab",
-    "dockLock": "Keep open",
-    "dockUnlock": "Fold back to dots",
     "newEntity": "Create entity",
     "untitled": {
       "library_item": "Untitled material"

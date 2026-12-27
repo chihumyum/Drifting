@@ -998,8 +998,6 @@ superElement.reset
 superElement.uncategorized
 superElement.unnamedCategory
 topTimeline.closeTab
-topTimeline.dockLock
-topTimeline.dockUnlock
 topTimeline.newEntity
 topTimeline.untitled.library_item
 userMenu.accountMenu

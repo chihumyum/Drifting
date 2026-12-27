@@ -20,31 +20,26 @@
 //!   the name linked to its target and a space, one undo step. Creating
 //!   makes the element (in the book's first category) and links it.
 //! - **Slash menu.** `/` (or `／`) anywhere; the query stops at whitespace.
-//!   Rows in a chapter or an entry's body: 正文, 一级标题, 二级标题,
-//!   三级标题, 引用, 居中, 右对齐, 分隔线; then the inserts (the three
-//!   lists, 表格, 代码块, 行内代码, 提示块, 高亮, 图片或 PDF…); then
-//!   条目链接, 待办, 批注, 位置链接. A material note leaves out 待办 and
-//!   位置链接; a comment offers only 正文, 引用, the lists, 行内代码, 高亮
-//!   and 条目链接. Rows match by their words or by `h1`, `quote`, `rule` ….
-//!   Choosing removes `/query` and does it, one undo step. With no matching
+//!   Every way to style text ([`Format`]: what a paragraph can be, then what
+//!   words can be), what it can put in ([`Insert`]), then 条目链接, 待办,
+//!   批注, 位置链接. A material note leaves out 待办 and 位置链接; a comment
+//!   has the formats it can keep and 条目链接. Rows match by their name or by
+//!   `h1`, `quote`, `rule` …. Choosing removes `/query` and does it, one undo
+//!   step; a format of words is on for what is typed next. With no matching
 //!   row nothing shows (the 0.1 client showed an empty menu).
-//!   居中 and 右对齐 (2026-12-17 作者定; 0.1 had only ⌘⇧E / ⌘⇧R, no menu
-//!   row, and next/ binds no key for them, 2026-12-02) set the paragraph's
-//!   alignment; choosing the one it already has puts it back to the left.
-//!   They are not offered on a code line.
 //! - **Automatic links and repair**: [`crate::entity_links`].
 //! - **Selection bar.** 180 ms after a selection with words in it settles
-//!   (the mouse up), a horizontal bar floats 8 px above it (below when there
-//!   is no room): 正文, H1, H2, H3, 引用 | 粗体, 斜体, 下划线, 删除线 |
-//!   添加批注. The 0.1 client's 格式 flyout is laid out in the bar itself;
-//!   its 新建补丁 is not carried over (patches were retired, 2026-11-25).
-//!   It hides on typing,
-//!   on a new selection (and comes back when that settles), when the editor
-//!   loses focus, and on Esc. Never on a right click: there are no custom
+//!   (the mouse up), a bar floats 8 px above it (below when there is no
+//!   room): what a paragraph can be, and under that what words can be with
+//!   添加批注 at the end; the same formats as the slash menu. It stays, where
+//!   it is, while formats are put on and taken off, and as long as the same
+//!   words are selected. It hides on typing, on a new selection (and comes
+//!   back when that settles), when the editor loses focus, and on Esc. Never
+//!   on a right click: there are no custom
 //!   context menus.
 
 use std::cell::Cell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -73,20 +68,23 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Bounds, Context, ElementId, Entity, EventEmitter,
     Focusable as _, InteractiveElement, IntoElement, KeyDownEvent, ObjectFit, ParentElement,
-    PathPromptOptions, Pixels, Render, SharedString, StatefulInteractiveElement, Styled,
+    PathPromptOptions, Pixels, Point, Render, SharedString, StatefulInteractiveElement, Styled,
     StyledImage as _, Subscription, Task, Window, canvas, div, img, point, px, size,
 };
-use gpui_prose::input::actions::{MoveDown, MoveUp, Newline, SetBody, SetH1, SetH2, SetH3};
+use gpui_prose::input::actions::{MoveDown, MoveUp, Newline};
 use gpui_prose::render::DecorationEvent;
 use gpui_prose::schema::{block, inline};
 use gpui_prose::text::{BlockKind, ORIGIN_USER};
 use gpui_prose::{EditorEvent, HostStep, ProseEditor};
-use loro::LoroValue;
 
 use crate::entity_links::{self, NameIndex};
+use crate::file_host::EditorFileStrings;
 
+mod formats;
 pub mod phone;
 pub mod relate;
+
+pub use formats::{Format, Insert};
 
 /// The pause after typing before automatic links are written.
 pub const LINK_DELAY: Duration = Duration::from_millis(500);
@@ -97,6 +95,12 @@ const MAX_QUERY: usize = 32;
 const BAR_BUTTON: f32 = 30.;
 const BAR_PAD: f32 = 4.;
 const BAR_GAP: f32 = 8.;
+/// How high the picker and the slash menu are at most: eleven rows and part
+/// of the next, which says there is more.
+const MENU_MOST: f32 = 384.;
+const BAR_LINE: f32 = 4.5;
+/// How far from its own place the bar may stay when a format moved the words.
+const BAR_STAYS: f32 = 40.;
 
 /// Which picker is open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -108,145 +112,6 @@ pub enum MenuKind {
     /// 插入素材…: a note's images and PDFs (opened from the slash menu, not
     /// by a typed trigger; any edit or caret move closes it).
     Material,
-}
-
-/// A paragraph format of the slash menu.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BlockChoice {
-    Body,
-    H1,
-    H2,
-    H3,
-    Quote,
-    Rule,
-}
-
-impl BlockChoice {
-    pub const ALL: [BlockChoice; 6] = [
-        BlockChoice::Body,
-        BlockChoice::H1,
-        BlockChoice::H2,
-        BlockChoice::H3,
-        BlockChoice::Quote,
-        BlockChoice::Rule,
-    ];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            BlockChoice::Body => "正文",
-            BlockChoice::H1 => "一级标题",
-            BlockChoice::H2 => "二级标题",
-            BlockChoice::H3 => "三级标题",
-            BlockChoice::Quote => "引用",
-            BlockChoice::Rule => "分隔线",
-        }
-    }
-
-    /// What else finds it in the slash menu.
-    fn words(self) -> &'static [&'static str] {
-        match self {
-            BlockChoice::Body => &["body", "text", "paragraph", "p"],
-            BlockChoice::H1 => &["h1", "#"],
-            BlockChoice::H2 => &["h2", "##"],
-            BlockChoice::H3 => &["h3", "###"],
-            BlockChoice::Quote => &["quote", ">"],
-            BlockChoice::Rule => &["rule", "hr", "---", "divider"],
-        }
-    }
-
-    fn icon(self) -> Icon {
-        match self {
-            BlockChoice::Body => Icon::FmtParagraph,
-            BlockChoice::H1 => Icon::FmtH1,
-            BlockChoice::H2 => Icon::FmtH2,
-            BlockChoice::H3 => Icon::FmtH3,
-            BlockChoice::Quote => Icon::FmtQuote,
-            BlockChoice::Rule => Icon::Minus,
-        }
-    }
-
-    fn matches(self, query: &str) -> bool {
-        let q = query.to_lowercase();
-        self.label().contains(&q) || self.words().iter().any(|w| w.starts_with(&q))
-    }
-}
-
-/// The marks of the selection bar, in its order. A phone's row over the
-/// keyboard has the same ones.
-const MARKS: [(&str, Icon); 6] = [
-    (inline::BOLD, Icon::FmtBold),
-    (inline::ITALIC, Icon::FmtItalic),
-    (inline::UNDERLINE, Icon::FmtUnderline),
-    (inline::STRIKE, Icon::FmtStrike),
-    (inline::CODE, Icon::Code),
-    (crate::highlight::KEY, Icon::Highlight),
-];
-
-/// [`MARKS`] with their names.
-fn marks(
-    strings: &crate::file_host::EditorFileStrings,
-) -> [(&'static str, Icon, SharedString); MARKS.len()] {
-    let names = [
-        &strings.fmt_bold,
-        &strings.fmt_italic,
-        &strings.fmt_underline,
-        &strings.fmt_strike,
-        &strings.fmt_inline_code,
-        &strings.fmt_highlight,
-    ];
-    std::array::from_fn(|ix| {
-        let (key, icon) = MARKS[ix];
-        (key, icon, names[ix].clone())
-    })
-}
-
-/// A paragraph alignment of the slash menu, among the formats after 引用
-/// (2026-12-17 作者定: 居中 and 右对齐, no shortcut). As in 0.1 it sets any
-/// paragraph's alignment (headings, quotes, list items and callouts too),
-/// not a code block's. Choosing the alignment a paragraph already has puts
-/// it back to the left.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AlignChoice {
-    Center,
-    Right,
-}
-
-impl AlignChoice {
-    pub const ALL: [AlignChoice; 2] = [AlignChoice::Center, AlignChoice::Right];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            AlignChoice::Center => "居中",
-            AlignChoice::Right => "右对齐",
-        }
-    }
-
-    fn words(self) -> &'static [&'static str] {
-        match self {
-            AlignChoice::Center => &["center", "centre", "align", "对齐"],
-            AlignChoice::Right => &["right", "align", "对齐"],
-        }
-    }
-
-    fn icon(self) -> Icon {
-        match self {
-            AlignChoice::Center => Icon::AlignCenter,
-            AlignChoice::Right => Icon::AlignRight,
-        }
-    }
-
-    /// The paragraph's `align` value (`loro-schema.md`).
-    pub fn value(self) -> &'static str {
-        match self {
-            AlignChoice::Center => "center",
-            AlignChoice::Right => "right",
-        }
-    }
-
-    fn matches(self, query: &str) -> bool {
-        let q = query.to_lowercase();
-        self.label().contains(&q) || self.words().iter().any(|w| w.starts_with(&q))
-    }
 }
 
 /// Drifting's own entries of the slash menu, after the formats.
@@ -270,13 +135,14 @@ impl SlashAction {
         SlashAction::PositionLink,
     ];
 
-    pub fn label(self) -> &'static str {
+    fn label(self, s: &EditorFileStrings) -> SharedString {
         match self {
-            SlashAction::Mention => "条目链接",
-            SlashAction::Todo => "待办",
-            SlashAction::Comment => "批注",
-            SlashAction::PositionLink => "位置链接",
+            SlashAction::Mention => &s.slash_entry_link,
+            SlashAction::Todo => &s.slash_todo,
+            SlashAction::Comment => &s.slash_comment,
+            SlashAction::PositionLink => &s.slash_position_link,
         }
+        .clone()
     }
 
     fn words(self) -> &'static [&'static str] {
@@ -286,7 +152,7 @@ impl SlashAction {
             ],
             SlashAction::Todo => &["todo", "task", "待办"],
             SlashAction::Comment => &["comment", "note", "批注"],
-            SlashAction::PositionLink => &["location", "link", "位置"],
+            SlashAction::PositionLink => &["location", "link", "位置链接"],
         }
     }
 
@@ -297,90 +163,6 @@ impl SlashAction {
             SlashAction::Comment => Icon::CommentPlus,
             SlashAction::PositionLink => Icon::KnotLinks,
         }
-    }
-
-    fn matches(self, query: &str) -> bool {
-        let q = query.to_lowercase();
-        self.label().contains(&q) || self.words().iter().any(|w| w.starts_with(&q))
-    }
-}
-
-/// Insert-group formats of the slash menu (lists, tasks, tables, code blocks,
-/// inline code, callouts, highlights, plus `插入素材…` in material notes).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NoteChoice {
-    Bullet,
-    Ordered,
-    Task,
-    Table,
-    Code,
-    InlineCode,
-    Callout,
-    Highlight,
-    Material,
-}
-
-impl NoteChoice {
-    pub const ALL: [NoteChoice; 9] = [
-        NoteChoice::Bullet,
-        NoteChoice::Ordered,
-        NoteChoice::Task,
-        NoteChoice::Table,
-        NoteChoice::Code,
-        NoteChoice::InlineCode,
-        NoteChoice::Callout,
-        NoteChoice::Highlight,
-        NoteChoice::Material,
-    ];
-
-    /// Every unified prose format (`kernel-v5.md` §6, `v5-tracks.md` §T5:
-    /// every prose document offers `图片或 PDF…`).
-    pub const PROSE: [NoteChoice; 9] = NoteChoice::ALL;
-
-    pub fn label(self) -> &'static str {
-        match self {
-            NoteChoice::Bullet => "无序列表",
-            NoteChoice::Ordered => "有序列表",
-            NoteChoice::Task => "待办清单",
-            NoteChoice::Table => "表格",
-            NoteChoice::Code => "代码块",
-            NoteChoice::InlineCode => "行内代码",
-            NoteChoice::Callout => "提示块",
-            NoteChoice::Highlight => "高亮",
-            NoteChoice::Material => "图片或 PDF…",
-        }
-    }
-
-    fn words(self) -> &'static [&'static str] {
-        match self {
-            NoteChoice::Bullet => &["bullet", "list", "ul", "-"],
-            NoteChoice::Ordered => &["ordered", "numbered", "ol", "1."],
-            NoteChoice::Task => &["task", "todo", "checklist", "[]"],
-            NoteChoice::Table => &["table", "grid"],
-            NoteChoice::Code => &["code", "```"],
-            NoteChoice::InlineCode => &["inline code", "inline-code", "inline", "code", "`"],
-            NoteChoice::Callout => &["callout", "note", "tip"],
-            NoteChoice::Highlight => &["highlight", "mark", "=="],
-            NoteChoice::Material => &["material", "image", "pdf", "file", "图片", "文件", "素材"],
-        }
-    }
-
-    fn icon(self) -> Icon {
-        match self {
-            NoteChoice::Bullet => Icon::ListBullet,
-            NoteChoice::Ordered => Icon::ListOrdered,
-            NoteChoice::Task => Icon::Checklist,
-            NoteChoice::Table => Icon::Table,
-            NoteChoice::Code | NoteChoice::InlineCode => Icon::Code,
-            NoteChoice::Callout => Icon::StickyNote,
-            NoteChoice::Highlight => Icon::Highlight,
-            NoteChoice::Material => Icon::Image,
-        }
-    }
-
-    fn matches(self, query: &str) -> bool {
-        let q = query.to_lowercase();
-        self.label().contains(&q) || self.words().iter().any(|w| w.starts_with(&q))
     }
 }
 
@@ -400,12 +182,9 @@ pub enum MenuRow {
     },
     /// 「创建条目「name」」.
     CreateEntry(String),
-    Block(BlockChoice),
-    /// 居中 / 右对齐: the paragraph's alignment.
-    Align(AlignChoice),
+    Format(Format),
+    Insert(Insert),
     Action(SlashAction),
-    /// A material note's own entry.
-    Note(NoteChoice),
     /// An image or PDF material to embed (插入素材…).
     Material {
         id: String,
@@ -414,6 +193,95 @@ pub enum MenuRow {
     },
     /// A row that only says something (no materials yet).
     Nothing(&'static str),
+}
+
+/// The groups of the slash menu's rows, a line between two.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SlashGroup {
+    /// [`Format::group`].
+    Format(usize),
+    Insert,
+    Own,
+}
+
+impl MenuRow {
+    fn slash_group(&self) -> Option<SlashGroup> {
+        Some(match self {
+            MenuRow::Format(f) => SlashGroup::Format(f.group()),
+            MenuRow::Insert(_) => SlashGroup::Insert,
+            MenuRow::Action(_) => SlashGroup::Own,
+            _ => return None,
+        })
+    }
+
+    /// A slash menu row's icon, its name, and what else finds it.
+    fn of_slash(
+        &self,
+        s: &EditorFileStrings,
+    ) -> Option<(Icon, SharedString, &'static [&'static str])> {
+        Some(match self {
+            MenuRow::Format(f) => (f.icon(), f.label(s), f.words()),
+            MenuRow::Insert(i) => (i.icon(), i.label(s), i.words()),
+            MenuRow::Action(a) => (a.icon(), a.label(s), a.words()),
+            _ => return None,
+        })
+    }
+}
+
+/// The paragraphs of `doc` that `range` covers some of; the caret's for an
+/// empty one.
+fn lines_of(doc: &gpui_prose::ProseDoc, range: &Range<usize>) -> std::ops::RangeInclusive<usize> {
+    let (first, _) = doc.locate(range.start);
+    let (mut last, inner) = doc.locate(range.end);
+    // Up to a paragraph's very start is none of it.
+    if !range.is_empty() && inner == 0 && last > first {
+        last -= 1;
+    }
+    first..=last.min(doc.visible_lines().saturating_sub(1)).max(first)
+}
+
+/// Puts a rule where the caret is, `at`: an empty paragraph of its own.
+/// Where the caret goes on, after it.
+fn put_rule(doc: &mut gpui_prose::ProseDoc, at: usize) -> usize {
+    let ix = doc.line_of(at);
+    let start = doc.line_start(ix);
+    let end = start + doc.line(ix).chars;
+    let rule_ix = if start == end {
+        ix
+    } else if at == start {
+        doc.split(at, ORIGIN_USER);
+        ix
+    } else if at == end {
+        doc.split(at, ORIGIN_USER);
+        ix + 1
+    } else {
+        doc.split(at, ORIGIN_USER);
+        doc.split(doc.line_start(ix + 1), ORIGIN_USER);
+        ix + 1
+    };
+    // A paragraph after it for the caret. Splitting moves the paragraph's
+    // own newline (its attributes) down, so every attribute is set after the
+    // splits.
+    if rule_ix + 1 >= doc.visible_lines() {
+        let end = doc.line_start(rule_ix) + doc.line(rule_ix).chars;
+        doc.split(end, ORIGIN_USER);
+    }
+    for key in [
+        block::HEADING,
+        block::QUOTE,
+        block::LIST,
+        block::LIST_LEVEL,
+        block::CHECKED,
+        block::TODO,
+        block::CODE_BLOCK,
+        block::CALLOUT,
+    ] {
+        doc.set_block_attr(rule_ix, key, None, ORIGIN_USER);
+    }
+    doc.set_block_attr(rule_ix, block::RULE, Some(true.into()), ORIGIN_USER);
+    let next = rule_ix + 1;
+    doc.set_block_attr(next, block::RULE, None, ORIGIN_USER);
+    doc.line_start(next)
 }
 
 /// The open picker: where its trigger is and what it offers.
@@ -535,15 +403,22 @@ struct CommentMentionIndex {
     titles: std::collections::BTreeMap<String, String>,
 }
 
-/// The paragraph formats every selected paragraph has.
+/// Which words are selected: their document and place, from where to where.
+type Selected = [usize; 4];
+
+fn selected(sel: &gpui_prose::input::Selection) -> Selected {
+    [sel.anchor_chapter, sel.anchor, sel.chapter, sel.head]
+}
+
+/// Where the selection bar is drawn.
 #[derive(Default)]
-struct ActiveBlocks {
-    body: bool,
-    h1: bool,
-    h2: bool,
-    h3: bool,
-    quote: bool,
-    list: bool,
+struct BarAt {
+    /// Its corner, as last drawn.
+    drawn: Option<Point<Pixels>>,
+    /// It stays there until the words are drawn again.
+    held: bool,
+    /// How far from its own place beside them it has stayed.
+    off: Point<Pixels>,
 }
 
 /// The pickers, automatic links and selection bar of one editor.
@@ -587,6 +462,9 @@ pub struct Assist {
     menu: Option<OpenMenu>,
     /// The menu opened at a new trigger since it was last drawn.
     menu_fresh: bool,
+    menu_scroll: gpui::ScrollHandle,
+    /// The menu's current row is to be scrolled to.
+    menu_bring: bool,
     /// The caret paragraph's link runs as they were before the next edit:
     /// chapter, block id, line, and `(target, text)` of each run.
     before: Option<BeforeEdit>,
@@ -596,6 +474,9 @@ pub struct Assist {
     /// The selection the bar shows for runs across chapters: it sits over
     /// one chapter's part, and what writes to one chapter only (引用, 添加批注)
     /// is greyed.
+    /// What was selected as it came.
+    bar_for: Option<Selected>,
+    bar_at: BarAt,
     bar_across: bool,
     bar_task: Option<Task<()>>,
     /// The assist's own edit is running (its events are not the author's).
@@ -614,8 +495,6 @@ pub struct Assist {
     /// A whole-book view's chapters, each as [`Self::note`] is for a
     /// chapter editor's document ([`Self::set_chapter_notes`]).
     chapter_notes: Vec<bool>,
-    /// The v3 page host supplies localized format names; legacy hosts keep their labels.
-    block_labels: Option<[SharedString; 6]>,
     entry_label: Option<SharedString>,
     /// Relations in the prose: lines between linked names, the card's
     /// 「建关系」 and its composer ([`relate`]).
@@ -682,15 +561,18 @@ impl Assist {
             line_counts,
             menu: None,
             menu_fresh: false,
+            menu_scroll: Default::default(),
+            menu_bring: false,
             before: None,
             dismissed: None,
             bar: None,
+            bar_for: None,
+            bar_at: Default::default(),
             bar_across: false,
             bar_task: None,
             writing: false,
             note: false,
             chapter_notes: Vec::new(),
-            block_labels: None,
             entry_label: None,
             _editor_events: events,
             pointed_link: None,
@@ -754,15 +636,18 @@ impl Assist {
             line_counts,
             menu: None,
             menu_fresh: false,
+            menu_scroll: Default::default(),
+            menu_bring: false,
             before: None,
             dismissed: None,
             bar: None,
+            bar_for: None,
+            bar_at: Default::default(),
             bar_across: false,
             bar_task: None,
             writing: false,
             note: false,
             chapter_notes: Vec::new(),
-            block_labels: None,
             entry_label: None,
             _editor_events: events,
             pointed_link: None,
@@ -963,19 +848,8 @@ impl Assist {
             .unwrap_or(self.note)
     }
 
-    pub fn set_block_labels(&mut self, labels: [SharedString; 6]) {
-        self.block_labels = Some(labels);
-    }
-
     pub fn set_entry_label(&mut self, label: SharedString) {
         self.entry_label = Some(label);
-    }
-
-    fn block_label(&self, choice: BlockChoice) -> SharedString {
-        self.block_labels
-            .as_ref()
-            .map(|labels| labels[choice as usize].clone())
-            .unwrap_or_else(|| choice.label().into())
     }
 
     /// The selection the bar shows for, if it shows.
@@ -1123,7 +997,11 @@ impl Assist {
                 if let Some(c) = self.undo_counts.get_mut(chapter) {
                     *c = now;
                 }
-                self.hide_bar();
+                if self.bar_stands(cx) {
+                    self.hold_bar(cx);
+                } else {
+                    self.hide_bar();
+                }
                 if now < before {
                     // An undo: nothing of it is the author's typing.
                     self.line_counts = Self::lines(&self.editor, cx);
@@ -1139,7 +1017,9 @@ impl Assist {
             EditorEvent::SelectionChanged => {
                 self.note_before(cx);
                 self.update_menu(cx);
-                self.schedule_bar(window, cx);
+                if !self.bar_stands(cx) {
+                    self.schedule_bar(window, cx);
+                }
                 self.phone_changed(window, cx);
             }
             EditorEvent::HandleLeft => self.offer_menu(window, cx),
@@ -1380,12 +1260,15 @@ impl Assist {
         if self.dismissed == Some((chapter, at)) {
             return;
         }
-        let rows = self.rows(kind, chapter, &query, code);
+        let rows = self.rows(kind, chapter, &query, code, cx);
         let selected = match &self.menu {
             Some(m) if m.chapter == chapter && m.at == at && m.query == query => {
                 m.selected.min(rows.len().saturating_sub(1))
             }
-            _ => 0,
+            _ => {
+                self.menu_bring = true;
+                0
+            }
         };
         self.menu_fresh |= !self
             .menu
@@ -1402,104 +1285,54 @@ impl Assist {
         cx.notify();
     }
 
-    /// The paragraph formats of the slash menu in order: 正文, the
-    /// headings, 引用, 居中 and 右对齐 (not on a code block's line, `code`),
-    /// then 分隔线.
-    fn format_rows(query: &str, code: bool) -> impl Iterator<Item = MenuRow> + '_ {
-        let (before_rule, rule) = BlockChoice::ALL.split_at(BlockChoice::ALL.len() - 1);
-        before_rule
-            .iter()
-            .copied()
-            .filter(move |c| c.matches(query))
-            .map(MenuRow::Block)
-            .chain(
-                AlignChoice::ALL
-                    .into_iter()
-                    .filter(move |c| !code && c.matches(query))
-                    .map(MenuRow::Align),
-            )
-            .chain(
-                rule.iter()
-                    .copied()
-                    .filter(move |c| c.matches(query))
-                    .map(MenuRow::Block),
-            )
+    /// The slash menu's rows: every way to style text as [`Format`] lists
+    /// them (no alignment on a code block's line, `code`), what can be put
+    /// in, then Drifting's own. A comment has the formats it can keep and a
+    /// link to an entry; a material note is not a place for a TODO or a link
+    /// to one.
+    fn slash_rows(
+        &self,
+        chapter: usize,
+        query: &str,
+        code: bool,
+        s: &EditorFileStrings,
+    ) -> Vec<MenuRow> {
+        let paragraphs = Format::paragraphs(self.profile)
+            .flatten()
+            .filter(|f| !(code && f.aligns()));
+        let formats = paragraphs.chain(Format::WORDS).map(MenuRow::Format);
+        let (inserts, actions): (&[Insert], &[SlashAction]) = match self.profile {
+            AssistProfile::Comment => (&[], &[SlashAction::Mention]),
+            AssistProfile::Full if self.note_in(chapter) => {
+                (&Insert::ALL, &[SlashAction::Mention, SlashAction::Comment])
+            }
+            AssistProfile::Full => (&Insert::ALL, &SlashAction::ALL),
+        };
+        let mut rows: Vec<(bool, MenuRow)> = formats
+            .chain(inserts.iter().copied().map(MenuRow::Insert))
+            .chain(actions.iter().copied().map(MenuRow::Action))
+            .filter_map(|row| {
+                let (_, label, words) = row.of_slash(s)?;
+                let exact = label.to_lowercase() == query.to_lowercase();
+                formats::found(&label, words, query).then_some((!exact, row))
+            })
+            .collect();
+        // The one called just that comes first.
+        rows.sort_by_key(|(other, _)| *other);
+        rows.into_iter().map(|(_, row)| row).collect()
     }
 
-    fn rows(&mut self, kind: MenuKind, chapter: usize, query: &str, code: bool) -> Vec<MenuRow> {
+    fn rows(
+        &mut self,
+        kind: MenuKind,
+        chapter: usize,
+        query: &str,
+        code: bool,
+        cx: &App,
+    ) -> Vec<MenuRow> {
         match kind {
             MenuKind::Slash => {
-                let mut rows: Vec<MenuRow> = if self.profile == AssistProfile::Comment {
-                    [BlockChoice::Body, BlockChoice::Quote]
-                        .into_iter()
-                        .filter(|c| c.matches(query))
-                        .map(MenuRow::Block)
-                        .chain(
-                            [
-                                NoteChoice::Bullet,
-                                NoteChoice::Ordered,
-                                NoteChoice::Task,
-                                NoteChoice::InlineCode,
-                                NoteChoice::Highlight,
-                            ]
-                            .into_iter()
-                            .filter(|c| c.matches(query))
-                            .map(MenuRow::Note),
-                        )
-                        .chain(
-                            [SlashAction::Mention]
-                                .into_iter()
-                                .filter(|a| a.matches(query))
-                                .map(MenuRow::Action),
-                        )
-                        .collect()
-                } else if self.note_in(chapter) {
-                    // A material note: the formats, the rule and all insert-group
-                    // entries (including 插入素材…), then 人物链接 / 批注.
-                    Self::format_rows(query, code)
-                        .chain(
-                            NoteChoice::ALL
-                                .into_iter()
-                                .filter(|c| c.matches(query))
-                                .map(MenuRow::Note),
-                        )
-                        .chain(
-                            [SlashAction::Mention, SlashAction::Comment]
-                                .into_iter()
-                                .filter(|a| a.matches(query))
-                                .map(MenuRow::Action),
-                        )
-                        .collect()
-                } else {
-                    Self::format_rows(query, code)
-                        .chain(
-                            NoteChoice::PROSE
-                                .into_iter()
-                                .filter(|c| c.matches(query))
-                                .map(MenuRow::Note),
-                        )
-                        .chain(
-                            SlashAction::ALL
-                                .into_iter()
-                                .filter(|a| a.matches(query))
-                                .map(MenuRow::Action),
-                        )
-                        .collect()
-                };
-                if !query.is_empty() {
-                    let q = query.to_lowercase();
-                    rows.sort_by_key(|r| {
-                        let label: SharedString = match r {
-                            MenuRow::Block(c) => self.block_label(*c),
-                            MenuRow::Align(c) => c.label().into(),
-                            MenuRow::Note(c) => c.label().into(),
-                            MenuRow::Action(a) => a.label().into(),
-                            _ => SharedString::default(),
-                        };
-                        label.to_lowercase() != q
-                    });
-                }
-                rows
+                self.slash_rows(chapter, query, code, &crate::file_host::strings(cx))
             }
             MenuKind::Material => self.filtered_material_rows(),
             MenuKind::Mention => {
@@ -1601,6 +1434,7 @@ impl Assist {
             let n = m.rows.len() as isize;
             if n > 0 {
                 m.selected = ((m.selected as isize + delta).rem_euclid(n)) as usize;
+                self.menu_bring = true;
                 cx.notify();
             }
         }
@@ -1641,10 +1475,11 @@ impl Assist {
                 self.create_and_insert_link(chapter, at..caret, &name, window, cx);
             }
 
-            MenuRow::Block(choice) => self.apply_block(chapter, at..caret, choice, window, cx),
-            MenuRow::Align(choice) => self.apply_align(chapter, at..caret, choice, window, cx),
+            MenuRow::Format(format) => {
+                self.format_after_slash(chapter, at..caret, format, window, cx);
+            }
+            MenuRow::Insert(insert) => self.insert(chapter, at..caret, insert, window, cx),
             MenuRow::Action(action) => self.apply_action(chapter, at..caret, action, window, cx),
-            MenuRow::Note(choice) => self.apply_note(chapter, at..caret, choice, window, cx),
             MenuRow::Material { id, .. } => {
                 let focus = self.editor.read(cx).focus_handle(cx);
                 window.focus(&focus, cx);
@@ -1915,96 +1750,60 @@ impl Assist {
         .detach();
     }
 
-    /// A material note's own slash entries: `/query` goes, then the entry.
-    fn apply_note(
+    /// A format of the slash menu: `/query` goes and the paragraph takes it,
+    /// one undo step; one of words is on for what is typed next.
+    fn format_after_slash(
         &mut self,
         chapter: usize,
         range: Range<usize>,
-        choice: NoteChoice,
+        format: Format,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let block_attr = |key: &'static str, value: LoroValue| {
-            let range = range.clone();
-            move |doc: &mut gpui_prose::ProseDoc| {
-                doc.delete(range.clone(), ORIGIN_USER);
-                let ix = doc.line_of(range.start);
-                doc.set_block_attr(ix, key, Some(value), ORIGIN_USER);
-                Some(range.start)
+        let at = range.start;
+        self.write(chapter, HostStep::Own, window, cx, move |doc| {
+            doc.delete(range, ORIGIN_USER);
+            if !format.of_words() {
+                let ix = doc.line_of(at);
+                let back = format.aligns() && format.is_on(doc.line(ix));
+                format.put(doc, ix, !back);
             }
-        };
-        match choice {
-            NoteChoice::Bullet => {
-                self.write(
-                    chapter,
-                    HostStep::Own,
-                    window,
-                    cx,
-                    block_attr(block::LIST, "bullet".into()),
-                );
-            }
-            NoteChoice::Ordered => {
-                self.write(
-                    chapter,
-                    HostStep::Own,
-                    window,
-                    cx,
-                    block_attr(block::LIST, "ordered".into()),
-                );
-            }
-            NoteChoice::Task => {
-                self.write(
-                    chapter,
-                    HostStep::Own,
-                    window,
-                    cx,
-                    block_attr(block::LIST, "task".into()),
-                );
-            }
-            NoteChoice::Code => {
-                self.write(
-                    chapter,
-                    HostStep::Own,
-                    window,
-                    cx,
-                    block_attr(block::CODE_BLOCK, "".into()),
-                );
-            }
-            NoteChoice::Callout => {
-                // The 0.1 note had one kind of callout (imported as `note`).
-                self.write(
-                    chapter,
-                    HostStep::Own,
-                    window,
-                    cx,
-                    block_attr(block::CALLOUT, "note".into()),
-                );
-            }
-            NoteChoice::Highlight
-            | NoteChoice::InlineCode
-            | NoteChoice::Table
-            | NoteChoice::Material => {
-                self.write(chapter, HostStep::Own, window, cx, |doc| {
-                    doc.delete(range.clone(), ORIGIN_USER);
-                    Some(range.start)
-                });
-                match choice {
-                    // At the caret: what is typed next carries the mark.
-                    NoteChoice::Highlight => self.editor.update(cx, |e, cx| {
-                        e.toggle_mark_value(
-                            crate::highlight::KEY,
-                            crate::highlight::value(),
-                            window,
-                            cx,
-                        )
-                    }),
-                    NoteChoice::InlineCode => self
-                        .editor
-                        .update(cx, |e, cx| e.toggle_mark(inline::CODE, window, cx)),
-                    NoteChoice::Table => cx.emit(AssistEvent::InsertTable { chapter }),
-                    _ => self.open_material_picker(chapter, range.start, window, cx),
-                }
-            }
+            Some(at)
+        });
+        self.toggle_words(format, window, cx);
+    }
+
+    /// Puts a format of words on the selected ones, or takes it off; at a
+    /// bare caret, for what is typed next.
+    fn toggle_words(&mut self, format: Format, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((key, value)) = format.mark() {
+            self.editor
+                .update(cx, |e, cx| e.toggle_mark_value(key, value, window, cx));
+        }
+    }
+
+    /// What the slash menu puts in the text, `/query` gone.
+    fn insert(
+        &mut self,
+        chapter: usize,
+        range: Range<usize>,
+        insert: Insert,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let at = range.start;
+        self.write(chapter, HostStep::Own, window, cx, move |doc| {
+            doc.delete(range, ORIGIN_USER);
+            Some(if insert == Insert::Rule {
+                put_rule(doc, at)
+            } else {
+                at
+            })
+        });
+        match insert {
+            Insert::Rule => {}
+            Insert::Table => cx.emit(AssistEvent::InsertTable { chapter }),
+            Insert::File => self.open_material_picker(chapter, at, window, cx),
         }
     }
 
@@ -2190,121 +1989,6 @@ impl Assist {
         }
 
         None
-    }
-
-    /// 居中 / 右对齐: the `/query` goes and the paragraph takes the
-    /// alignment, or back to the left if it already had it; one step.
-    fn apply_align(
-        &mut self,
-        chapter: usize,
-        range: Range<usize>,
-        choice: AlignChoice,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.write(chapter, HostStep::Own, window, cx, move |doc| {
-            doc.delete(range.clone(), ORIGIN_USER);
-            let ix = doc.line_of(range.start);
-            let had = doc
-                .line(ix)
-                .block
-                .get(block::ALIGN)
-                .is_some_and(|v| *v == LoroValue::from(choice.value()));
-            let value = (!had).then(|| LoroValue::from(choice.value()));
-            doc.set_block_attr(ix, block::ALIGN, value, ORIGIN_USER);
-            Some(range.start)
-        });
-    }
-
-    fn apply_block(
-        &mut self,
-        chapter: usize,
-        range: Range<usize>,
-        choice: BlockChoice,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.write(chapter, HostStep::Own, window, cx, move |doc| {
-            doc.delete(range.clone(), ORIGIN_USER);
-            let at = range.start;
-            let ix = doc.line_of(at);
-            let quote = |doc: &mut gpui_prose::ProseDoc, ix: usize, on: bool| {
-                doc.set_block_attr(
-                    ix,
-                    block::QUOTE,
-                    on.then_some(LoroValue::Bool(true)),
-                    ORIGIN_USER,
-                )
-            };
-            match choice {
-                BlockChoice::Body => {
-                    doc.set_kind(ix, BlockKind::Body, ORIGIN_USER);
-                    for key in [
-                        block::QUOTE,
-                        block::LIST,
-                        block::LIST_LEVEL,
-                        block::CHECKED,
-                        block::TODO,
-                        block::CODE_BLOCK,
-                        block::CALLOUT,
-                    ] {
-                        doc.set_block_attr(ix, key, None, ORIGIN_USER);
-                    }
-                }
-                BlockChoice::H1 => doc.set_kind(ix, BlockKind::H1, ORIGIN_USER),
-                BlockChoice::H2 => doc.set_kind(ix, BlockKind::H2, ORIGIN_USER),
-                BlockChoice::H3 => doc.set_kind(ix, BlockKind::H3, ORIGIN_USER),
-                BlockChoice::Quote => quote(doc, ix, true),
-                BlockChoice::Rule => {
-                    // The rule is an empty paragraph of its own, where the
-                    // caret was; the caret goes on after it.
-                    let start = doc.line_start(ix);
-                    let end = start + doc.line(ix).chars;
-                    let rule_ix = if start == end {
-                        ix
-                    } else if at == start {
-                        doc.split(at, ORIGIN_USER);
-                        ix
-                    } else if at == end {
-                        doc.split(at, ORIGIN_USER);
-                        ix + 1
-                    } else {
-                        doc.split(at, ORIGIN_USER);
-                        doc.split(doc.line_start(ix + 1), ORIGIN_USER);
-                        ix + 1
-                    };
-                    // A paragraph after it for the caret. Splitting moves the
-                    // paragraph's own newline (its attributes) down, so every
-                    // attribute is set after the splits.
-                    if rule_ix + 1 >= doc.visible_lines() {
-                        let end = doc.line_start(rule_ix) + doc.line(rule_ix).chars;
-                        doc.split(end, ORIGIN_USER);
-                    }
-                    for key in [
-                        block::HEADING,
-                        block::QUOTE,
-                        block::LIST,
-                        block::LIST_LEVEL,
-                        block::CHECKED,
-                        block::TODO,
-                        block::CODE_BLOCK,
-                        block::CALLOUT,
-                    ] {
-                        doc.set_block_attr(rule_ix, key, None, ORIGIN_USER);
-                    }
-                    doc.set_block_attr(
-                        rule_ix,
-                        block::RULE,
-                        Some(LoroValue::Bool(true)),
-                        ORIGIN_USER,
-                    );
-                    let next = rule_ix + 1;
-                    doc.set_block_attr(next, block::RULE, None, ORIGIN_USER);
-                    return Some(doc.line_start(next));
-                }
-            }
-            Some(at)
-        });
     }
 
     // ----- selection bar ------------------------------------------------------------
@@ -2525,6 +2209,57 @@ impl Assist {
     fn hide_bar(&mut self) {
         self.bar = None;
         self.bar_task = None;
+        self.bar_at = BarAt::default();
+    }
+
+    /// Whether the bar shows for what is still selected: a format changes
+    /// how the words look and not which they are, by the bar or by its key,
+    /// and the bar stays (the author, 2026-12-27: 「那个样式浮层会短暂消失
+    /// 一下再出现。能不能避免它消失？」).
+    fn bar_stands(&self, cx: &App) -> bool {
+        self.bar.is_some() && self.bar_for == Some(selected(&self.editor.read(cx).selection()))
+    }
+
+    /// The bar keeps its place while a format is put on under it: the words
+    /// grow or move, the button just pressed does not.
+    fn hold_bar(&mut self, cx: &mut Context<Self>) {
+        if self.bar_at.drawn.is_none() {
+            return;
+        }
+        self.bar_at.held = true;
+        let this = cx.entity();
+        self.editor.update(cx, |e, _| {
+            // The editor is still at work when it calls.
+            e.after_next_paint(move |_, cx| {
+                cx.defer(move |cx| this.update(cx, |a, cx| a.settle_bar(cx)))
+            })
+        });
+    }
+
+    /// The words are drawn as they are now: the bar stays where it was as
+    /// long as it is beside them and covers none of them.
+    fn settle_bar(&mut self, cx: &mut Context<Self>) {
+        self.bar_at.held = false;
+        self.bar_at.off = Point::default();
+        if let Some((chapter, range)) = self.bar.clone()
+            && let Some(was) = self.bar_at.drawn
+            && let Some(words) = self.editor.read(cx).range_bounds(chapter, range)
+        {
+            let size = self.bar_size();
+            let own = self.bar_place(words);
+            let beside = was.x < words.right() && was.x + size.width > words.left();
+            let above = own.y < words.top();
+            let clear = if above {
+                was.y + size.height <= words.top()
+            } else {
+                was.y >= words.bottom()
+            };
+            let near = (was.y - own.y).abs() <= px(BAR_STAYS);
+            if beside && clear && near {
+                self.bar_at.off = was - own;
+            }
+        }
+        cx.notify();
     }
 
     fn schedule_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -2581,6 +2316,8 @@ impl Assist {
         };
         if focused && words {
             self.bar = Some((chapter, range));
+            self.bar_for = Some(selected(&sel));
+            self.bar_at = BarAt::default();
             self.bar_across = across;
             self.bar_task = None;
             cx.notify();
@@ -2588,50 +2325,56 @@ impl Assist {
         false
     }
 
-    /// The bar's paragraph buttons (正文, H1–H3, 引用 toggles).
-    pub fn bar_block(&mut self, choice: BlockChoice, window: &mut Window, cx: &mut Context<Self>) {
-        match choice {
-            BlockChoice::Quote => {
-                let Some((chapter, range)) = self.bar.clone().filter(|_| !self.bar_across) else {
-                    return;
-                };
-                self.write(chapter, HostStep::Own, window, cx, move |doc| {
-                    let lines = doc.line_of(range.start)..=doc.line_of(range.end);
-                    let all = lines
-                        .clone()
-                        .all(|ix| doc.line(ix).block.get(block::QUOTE).is_some());
-                    for ix in lines {
-                        doc.set_block_attr(
-                            ix,
-                            block::QUOTE,
-                            (!all).then_some(LoroValue::Bool(true)),
-                            ORIGIN_USER,
-                        );
-                    }
-                    None
-                });
-            }
-            BlockChoice::Body => window.dispatch_action(Box::new(SetBody), cx),
-            BlockChoice::H1 => window.dispatch_action(Box::new(SetH1), cx),
-            BlockChoice::H2 => window.dispatch_action(Box::new(SetH2), cx),
-            BlockChoice::H3 => window.dispatch_action(Box::new(SetH3), cx),
-            BlockChoice::Rule => {}
+    /// Puts `format` on what is selected (at a bare caret, on the paragraph
+    /// and on what is typed next), or takes it off where all of it has it.
+    /// The selection stands, and with it the bar.
+    pub fn format(&mut self, format: Format, window: &mut Window, cx: &mut Context<Self>) {
+        if format.of_words() {
+            self.toggle_words(format, window, cx);
+            return;
         }
-        self.hide_bar();
-        cx.notify();
+        let sel = self.editor.read(cx).selection();
+        let on = self.active(&[format], cx)[0];
+        if format == Format::Body || (sel.spans_chapters() && format.heading().is_some()) {
+            let kind = format.heading().unwrap_or(BlockKind::Body);
+            self.editor
+                .update(cx, |e, cx| e.set_paragraphs(kind, window, cx));
+        } else if !sel.spans_chapters() {
+            self.write(sel.chapter, HostStep::Own, window, cx, move |doc| {
+                for ix in lines_of(doc, &sel.range()) {
+                    format.put(doc, ix, !on);
+                }
+                None
+            });
+        }
     }
 
-    /// The bar's mark buttons (粗体, 斜体, 下划线, 删除线).
-    pub fn bar_mark(&mut self, key: &'static str, window: &mut Window, cx: &mut Context<Self>) {
-        self.editor.update(cx, |e, cx| {
-            if key == crate::highlight::KEY {
-                e.toggle_mark_value(key, crate::highlight::value(), window, cx);
+    /// Which of `formats` all that is selected has; at a bare caret, the
+    /// paragraph, and what is typed there.
+    fn active(&self, formats: &[Format], cx: &mut Context<Self>) -> Vec<bool> {
+        self.editor.update(cx, |e, _| {
+            let sel = e.selection();
+            let parts = if sel.spans_chapters() {
+                e.book().split_range(sel.book_range())
             } else {
-                e.toggle_mark(key, window, cx);
-            }
-        });
-        self.hide_bar();
-        cx.notify();
+                vec![(sel.chapter, sel.range())]
+            };
+            formats
+                .iter()
+                .map(|format| {
+                    if let Some((key, _)) = format.mark() {
+                        return e.mark_active(key);
+                    }
+                    let mut lines = parts.iter().flat_map(|(chapter, range)| {
+                        let doc = &e.book().chapters[*chapter].doc;
+                        lines_of(doc, range).map(|ix| format.is_on(doc.line(ix)))
+                    });
+                    lines
+                        .next()
+                        .is_some_and(|first| first && lines.all(|on| on))
+                })
+                .collect()
+        })
     }
 
     /// The bar's 添加批注.
@@ -2640,10 +2383,11 @@ impl Assist {
         if self.bar_across {
             return;
         }
-        if let Some((chapter, range)) = self.bar.take() {
+        let bar = self.bar.take();
+        self.hide_bar();
+        if let Some((chapter, range)) = bar {
             cx.emit(AssistEvent::Comment { chapter, range });
         }
-        self.bar_task = None;
         cx.notify();
     }
 
@@ -2677,24 +2421,9 @@ impl Assist {
                     list = list.separator(&theme);
                 }
 
-                // The slash menu: the formats, the rule, Drifting's own.
-                MenuRow::Block(BlockChoice::Rule) if ix > 0 => {
-                    list = list.separator(&theme);
-                }
-                MenuRow::Action(_)
-                    if ix > 0 && !matches!(menu.rows[ix - 1], MenuRow::Action(_)) =>
-                {
-                    list = list.separator(&theme);
-                }
-                // Insert-group entries open their group when the rule is
-                // filtered out or an exact action match sorted first.
-                MenuRow::Note(_)
-                    if ix > 0
-                        && (matches!(menu.rows[ix - 1], MenuRow::Block(c) if c != BlockChoice::Rule)
-                            || matches!(
-                                menu.rows[ix - 1],
-                                MenuRow::Align(_) | MenuRow::Action(_)
-                            )) =>
+                _ if ix > 0
+                    && row.slash_group().is_some()
+                    && row.slash_group() != menu.rows[ix - 1].slash_group() =>
                 {
                     list = list.separator(&theme);
                 }
@@ -2739,36 +2468,9 @@ impl Assist {
                     None,
                 ),
 
-                MenuRow::Block(choice) => (choice.icon().into(), self.block_label(*choice), None),
-                MenuRow::Align(choice) => {
-                    let label = match choice {
-                        AlignChoice::Center => strings.slash_align_center.clone(),
-                        AlignChoice::Right => strings.slash_align_right.clone(),
-                    };
-                    (choice.icon().into(), label, None)
-                }
-                MenuRow::Action(action) => {
-                    let label = match action {
-                        SlashAction::Mention => strings.slash_entry_link.clone(),
-                        SlashAction::Todo => strings.slash_todo.clone(),
-                        SlashAction::Comment => strings.slash_comment.clone(),
-                        SlashAction::PositionLink => strings.slash_position_link.clone(),
-                    };
-                    (action.icon().into(), label, None)
-                }
-                MenuRow::Note(choice) => {
-                    let label = match choice {
-                        NoteChoice::Bullet => strings.slash_bullet_list.clone(),
-                        NoteChoice::Ordered => strings.slash_ordered_list.clone(),
-                        NoteChoice::Task => strings.slash_task_list.clone(),
-                        NoteChoice::Table => strings.slash_table.clone(),
-                        NoteChoice::Code => strings.slash_code_block.clone(),
-                        NoteChoice::InlineCode => strings.fmt_inline_code.clone(),
-                        NoteChoice::Callout => strings.slash_callout.clone(),
-                        NoteChoice::Highlight => strings.fmt_highlight.clone(),
-                        NoteChoice::Material => strings.slash_image_or_pdf.clone(),
-                    };
-                    (choice.icon().into(), label, None)
+                MenuRow::Format(_) | MenuRow::Insert(_) | MenuRow::Action(_) => {
+                    let (icon, label, _) = row.of_slash(&strings).expect("a slash menu row");
+                    (icon.into(), label, None)
                 }
                 MenuRow::Material { title, pdf, .. } => (
                     if *pdf { Icon::FileText } else { Icon::Image }.into(),
@@ -3005,168 +2707,67 @@ impl Assist {
         .into_any_element()
     }
 
-    /// Which of the bar's marks (in its order) and paragraph formats the
-    /// whole selection has; at a bare caret, what is typed there gets.
-    fn active_formats(&self, cx: &mut Context<Self>) -> (Vec<bool>, ActiveBlocks) {
-        let comment_only = self.profile == AssistProfile::Comment;
-        self.editor.update(cx, |e, _| {
-            let marks = MARKS.iter().map(|(k, _)| e.mark_active(k)).collect();
-            let sel = e.selection();
-            let parts = if sel.spans_chapters() {
-                e.book().split_range(sel.book_range())
-            } else {
-                vec![(sel.chapter, sel.range())]
-            };
-            let mut any_line = false;
-            let mut all_body = !comment_only;
-            let mut all_h1 = !comment_only;
-            let mut all_h2 = !comment_only;
-            let mut all_h3 = !comment_only;
-            let mut all_quote = true;
-            let mut all_listed = true;
-            for (chapter, range) in parts {
-                let Some(ch) = e.book().chapters.get(chapter) else {
-                    continue;
-                };
-                let doc = &ch.doc;
-                let (first, _) = doc.locate(range.start);
-                let (mut last, inner) = doc.locate(range.end);
-                if !range.is_empty() && inner == 0 && last > first {
-                    last -= 1;
-                }
-                for ix in first..=last.min(doc.visible_lines().saturating_sub(1)) {
-                    any_line = true;
-                    let line = doc.line(ix);
-                    let quoted = line.block.get(block::QUOTE).is_some();
-                    all_quote &= quoted;
-                    all_listed &= line.block.get(block::LIST).is_some();
-                    if !comment_only {
-                        let special = quoted
-                            || line.block.get(block::LIST).is_some()
-                            || line.block.get(block::CODE_BLOCK).is_some()
-                            || line.block.get(block::CALLOUT).is_some()
-                            || line.block.get(block::RULE).is_some();
-                        all_body &= line.kind == BlockKind::Body && !special;
-                        all_h1 &= line.kind == BlockKind::H1;
-                        all_h2 &= line.kind == BlockKind::H2;
-                        all_h3 &= line.kind == BlockKind::H3;
-                    }
-                }
-            }
-            let blocks = if any_line {
-                ActiveBlocks {
-                    body: all_body,
-                    h1: all_h1,
-                    h2: all_h2,
-                    h3: all_h3,
-                    quote: all_quote,
-                    list: all_listed,
-                }
-            } else {
-                ActiveBlocks::default()
-            };
-            (marks, blocks)
-        })
-    }
-
+    /// Two rows: what a paragraph can be, then what words can be with 批注 at
+    /// its end, nearest the words.
     fn bar_element(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = Theme::of(window, cx);
-        let p = theme.palette;
+        let p = Theme::of(window, cx).palette;
         let strings = crate::file_host::strings(cx);
         let this = cx.entity();
-        let comment_only = self.profile == AssistProfile::Comment;
-        let (active, active_blocks) = self.active_formats(cx);
-        let mac = cfg!(target_vendor = "apple");
-        let block_shortcut = |choice: BlockChoice| -> Option<&'static str> {
-            match (choice, mac) {
-                (BlockChoice::Body, true) => Some("⌘0"),
-                (BlockChoice::Body, false) => Some("Ctrl+0"),
-                (BlockChoice::H1, true) => Some("⌘1"),
-                (BlockChoice::H1, false) => Some("Ctrl+1"),
-                (BlockChoice::H2, true) => Some("⌘2"),
-                (BlockChoice::H2, false) => Some("Ctrl+2"),
-                (BlockChoice::H3, true) => Some("⌘3"),
-                (BlockChoice::H3, false) => Some("Ctrl+3"),
-                _ => None,
-            }
-        };
         let across = self.bar_across;
-        let block_button = |choice: BlockChoice, selected: bool, this: Entity<Assist>| {
-            let mut btn = IconButton::new(("dr-editor-bar-block", choice as usize), choice.icon())
-                .label(self.block_label(choice))
-                .in_tray()
-                .selected(selected)
-                .disabled(across && choice == BlockChoice::Quote)
-                .on_click(move |_, window, cx| {
-                    this.update(cx, |a, cx| a.bar_block(choice, window, cx))
-                });
-            if let Some(sc) = block_shortcut(choice) {
-                btn = btn.shortcut(sc);
-            }
-            btn
-        };
-        let mark_shortcut = |key: &str| -> Option<&'static str> {
-            match (key, mac) {
-                (inline::BOLD, true) => Some("⌘B"),
-                (inline::BOLD, false) => Some("Ctrl+B"),
-                (inline::ITALIC, true) => Some("⌘I"),
-                (inline::ITALIC, false) => Some("Ctrl+I"),
-                (inline::UNDERLINE, true) => Some("⌘U"),
-                (inline::UNDERLINE, false) => Some("Ctrl+U"),
-                (inline::STRIKE, true) => Some("⇧⌘X"),
-                (inline::STRIKE, false) => Some("Ctrl+Shift+X"),
-                _ => None,
-            }
-        };
-        let rule = || div().w(px(0.5)).h(px(18.)).mx(px(2.)).bg(p.hairline());
-        let mut row = div().flex().flex_row().items_center().p(px(BAR_PAD));
-        if comment_only {
-            row = row.child(block_button(
-                BlockChoice::Quote,
-                active_blocks.quote,
-                this.clone(),
-            ));
-        } else {
-            for (choice, selected) in [
-                (BlockChoice::Body, active_blocks.body),
-                (BlockChoice::H1, active_blocks.h1),
-                (BlockChoice::H2, active_blocks.h2),
-                (BlockChoice::H3, active_blocks.h3),
-                (BlockChoice::Quote, active_blocks.quote),
-            ] {
-                row = row.child(block_button(choice, selected, this.clone()));
-            }
-        }
-        row = row.child(rule());
-        for (ix, (key, icon, label)) in marks(&strings).into_iter().enumerate() {
+        let paragraphs: Vec<Vec<Format>> = Format::paragraphs(self.profile).collect();
+        let all: Vec<Format> = paragraphs.iter().flatten().copied().collect();
+        let on: HashMap<Format, bool> = [&all[..], &Format::WORDS]
+            .concat()
+            .into_iter()
+            .zip(self.active(&[&all[..], &Format::WORDS].concat(), cx))
+            .collect();
+        let button = |format: Format| {
             let this = this.clone();
-            let mut btn = IconButton::new(("dr-editor-bar-mark", ix), icon)
-                .label(label)
-                .in_tray()
-                .selected(active[ix])
-                .on_click(move |_, window, cx| {
-                    this.update(cx, |a, cx| a.bar_mark(key, window, cx))
-                });
-            if let Some(sc) = mark_shortcut(key) {
-                btn = btn.shortcut(sc);
+            // One document's paragraphs at a time, but for the headings and
+            // 正文, which have commands of their own.
+            let one = !format.of_words() && format != Format::Body && format.heading().is_none();
+            IconButton::new(
+                ElementId::Name(format!("dr-editor-bar-{}", format.id()).into()),
+                format.icon(),
+            )
+            .label(format.label(&strings))
+            .when_some(format.shortcut(), |b, key| b.shortcut(key))
+            .in_tray()
+            .selected(on[&format])
+            .disabled(across && one)
+            .on_click(move |_, window, cx| this.update(cx, |a, cx| a.format(format, window, cx)))
+        };
+        let row = || div().flex().flex_row().items_center();
+        let mut of_paragraph = row();
+        for (ix, group) in paragraphs.iter().enumerate() {
+            if ix > 0 {
+                of_paragraph = of_paragraph.child(
+                    div()
+                        .w(px(0.5))
+                        .h(px(18.))
+                        .mx(px((BAR_LINE - 0.5) / 2.))
+                        .bg(p.hairline()),
+                );
             }
-            row = row.child(btn);
+            of_paragraph = of_paragraph.children(group.iter().map(|f| button(*f)));
         }
-        if self.profile != AssistProfile::Comment {
-            row = row.child(rule());
+        let comment = (self.profile == AssistProfile::Full).then(|| {
             let comment = this.clone();
-            row = row.child(
-                IconButton::new("dr-editor-bar-comment", Icon::CommentPlus)
-                    .label(strings.bar_add_comment)
-                    .in_tray()
-                    .disabled(across)
-                    .on_click(move |_, _, cx| comment.update(cx, |a, cx| a.bar_comment(cx))),
-            );
-        }
+            IconButton::new("dr-editor-bar-comment", Icon::CommentPlus)
+                .label(strings.bar_add_comment.clone())
+                .in_tray()
+                .disabled(across)
+                .on_click(move |_, _, cx| comment.update(cx, |a, cx| a.bar_comment(cx)))
+        });
+        let of_words = row()
+            .children(Format::WORDS.map(button))
+            .child(div().flex_1())
+            .children(comment);
         dr_ui::glass::surface(
             dr_ui::glass::Ground::flat(p.desk),
             div()
                 .id("dr-editor-bar")
+                .debug_selector(|| "dr-editor-bar".into())
                 .relative()
                 .rounded(px(dr_ui::tokens::radius::SHEET))
                 .shadow(dr_ui::components::menu::float_shadow(p))
@@ -3175,25 +2776,33 @@ impl Assist {
                     p,
                     dr_ui::tokens::radius::SHEET,
                 ))
-                .child(row),
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .p(px(BAR_PAD))
+                        .child(of_paragraph)
+                        .child(of_words),
+                ),
         )
     }
 
-    /// The bar's width (its buttons are a fixed size).
+    /// How large the bar is (its buttons are a fixed size).
     fn bar_size(&self) -> gpui::Size<Pixels> {
-        let (buttons, dividers) = match self.profile {
-            AssistProfile::Full => (12., 2.),
-            AssistProfile::Comment => (7., 1.),
-        };
+        let groups: Vec<_> = Format::paragraphs(self.profile).collect();
+        let paragraphs = groups.iter().map(Vec::len).sum::<usize>() as f32 * BAR_BUTTON
+            + (groups.len() - 1) as f32 * BAR_LINE;
+        let comment = usize::from(self.profile == AssistProfile::Full);
+        let words = (Format::WORDS.len() + comment) as f32 * BAR_BUTTON;
         size(
-            px(buttons * BAR_BUTTON + dividers * 4.5 + 2. * BAR_PAD),
-            px(BAR_BUTTON + 2. * BAR_PAD),
+            px(paragraphs.max(words) + 2. * BAR_PAD),
+            px(2. * BAR_BUTTON + 2. * BAR_PAD),
         )
     }
 
     /// Where the bar goes: centred 8 px above the selection, below it when
     /// there is no room above (and kept inside the window by the overlay).
-    fn bar_place(&self, sel: Bounds<Pixels>) -> Place {
+    fn bar_place(&self, sel: Bounds<Pixels>) -> Point<Pixels> {
         let bar = self.bar_size();
         let x = sel.center().x - bar.width / 2.;
         let above = sel.top() - px(BAR_GAP) - bar.height;
@@ -3202,7 +2811,7 @@ impl Assist {
         } else {
             sel.bottom() + px(BAR_GAP)
         };
-        Place::Point(point(x, y))
+        point(x, y)
     }
 }
 
@@ -3269,11 +2878,11 @@ impl Render for Assist {
                     self.material_picker_element(&menu, window, cx)
                 } else {
                     let list = self.menu_element(&menu, window, cx);
-                    match phone {
-                        Some((_, most)) => list.at_most(most),
-                        None => list,
-                    }
-                    .into_any_element()
+                    let most = phone.map_or(MENU_MOST, |(_, most)| most);
+                    let bring = std::mem::take(&mut self.menu_bring);
+                    list.at_most(most)
+                        .scrolled_by(&self.menu_scroll, bring)
+                        .into_any_element()
                 };
                 root = root.child(dr_ui::components::float(place, Layer::Popover, popup));
             }
@@ -3390,9 +2999,17 @@ impl Render for Assist {
         if let Some((chapter, range)) = self.bar.clone().filter(|_| focused) {
             let rect = self.editor.read(cx).range_bounds(chapter, range);
             if let Some(rect) = rect {
-                let place = self.bar_place(rect);
+                let at = match self.bar_at.drawn {
+                    Some(at) if self.bar_at.held => at,
+                    _ => self.bar_place(rect) + self.bar_at.off,
+                };
+                self.bar_at.drawn = Some(at);
                 let bar = self.bar_element(window, cx);
-                root = root.child(dr_ui::components::float(place, Layer::Popover, bar));
+                root = root.child(dr_ui::components::float(
+                    Place::Point(at),
+                    Layer::Popover,
+                    bar,
+                ));
             }
         }
         root
@@ -3634,24 +3251,5 @@ mod tests {
         assert_eq!(trigger("文字/h1"), Some((MenuKind::Slash, 2, "h1".into())));
         assert_eq!(trigger("／引"), Some((MenuKind::Slash, 0, "引".into())));
         assert_eq!(trigger("没有触发"), None);
-    }
-
-    #[test]
-    fn slash_rows_match_words_and_aliases() {
-        let rows = |q: &str| -> Vec<BlockChoice> {
-            BlockChoice::ALL
-                .into_iter()
-                .filter(|c| c.matches(q))
-                .collect()
-        };
-        assert_eq!(rows("").len(), 6);
-        assert_eq!(rows("一"), [BlockChoice::H1]);
-        assert_eq!(
-            rows("标题"),
-            [BlockChoice::H1, BlockChoice::H2, BlockChoice::H3]
-        );
-        assert_eq!(rows("H2"), [BlockChoice::H2]);
-        assert_eq!(rows("quo"), [BlockChoice::Quote]);
-        assert!(rows("zz").is_empty());
     }
 }

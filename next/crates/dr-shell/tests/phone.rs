@@ -583,7 +583,7 @@ fn the_row_goes_to_the_paper_it_was_left_at(cx: &mut TestAppContext, again: &mut
             show(&view, cx, paper);
         }
         view.update(cx, |ws, cx| {
-            ws.dock_locked = true;
+            ws.papers_named = true;
             ws.store_layout(cx);
         });
         cx.update(|_, cx| Settings::flush(cx));
