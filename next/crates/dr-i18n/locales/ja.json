@@ -1760,7 +1760,7 @@
     "keys": {
       "actions": {
         "closeActiveTab": {
-          "desc": "下部Dockの現在のタブを閉じます",
+          "desc": "現在のタブを閉じます",
           "label": "現在のタブを閉じる"
         },
         "findInEditor": {

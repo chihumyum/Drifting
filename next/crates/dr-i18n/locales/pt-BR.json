@@ -1781,7 +1781,7 @@
     "keys": {
       "actions": {
         "closeActiveTab": {
-          "desc": "Fecha a aba ativa no dock inferior",
+          "desc": "Fecha a aba ativa",
           "label": "Fechar aba ativa"
         },
         "findInEditor": {

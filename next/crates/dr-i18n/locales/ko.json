@@ -1760,7 +1760,7 @@
     "keys": {
       "actions": {
         "closeActiveTab": {
-          "desc": "하단 Dock의 현재 탭을 닫습니다",
+          "desc": "현재 탭을 닫습니다",
           "label": "현재 탭 닫기"
         },
         "findInEditor": {

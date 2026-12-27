@@ -290,4 +290,21 @@ fn a_cover_lands_and_a_day_opens_its_card(cx: &mut TestAppContext) {
     cx.simulate_mouse_move(at, None, Modifiers::none());
     draw(cx);
     assert!(cx.debug_bounds("heat-day-card").is_some());
+
+    // The weekdays beside it stand each on its own row, whatever they are
+    // called.
+    for locale in dr_i18n::Locale::ALL {
+        cx.update(|_, cx| dr_shell::strings::Strings::install(locale, cx));
+        draw(cx);
+        let cells = cx.debug_bounds("heat-cells").unwrap();
+        for (row, day) in [(0.0, "mon"), (2.0, "wed"), (4.0, "fri")] {
+            let day: String = format!("heat-weekday-projectPicker.heat.{day}");
+            let at = cx.debug_bounds(Box::leak(day.clone().into_boxed_str()));
+            let at = at.unwrap_or_else(|| panic!("{day}"));
+            let what = format!("{day} in {locale:?}: {at:?}");
+            assert!(at.size.height <= px(HEAT_STEP), "{what}");
+            assert!(at.right() < cells.left(), "{what}");
+            assert_eq!(at.top(), cells.top() + px(row * HEAT_STEP), "{what}");
+        }
+    }
 }

@@ -29,6 +29,7 @@ pub mod outline;
 pub mod over;
 pub mod page_actions;
 mod page_panels;
+mod papers;
 pub mod phone;
 mod phone_keys;
 mod reading;
@@ -471,10 +472,10 @@ pub struct BookLayout {
         deserialize_with = "crate::v3::tab_fill::lenient_choices"
     )]
     pub tab_unfilled_layouts: BTreeMap<String, crate::v3::tab_fill::UnfilledLayout>,
-    /// How many tabs stand before Project Home among a phone's papers; null
-    /// while it is closed. The first of them unless the author moved on.
+    /// How many tabs stand before Project Home in the row of what is open;
+    /// null while it is closed. The first of them unless the author moved on.
     #[serde(default = "home_first", skip_serializing_if = "is_home_first")]
-    pub phone_home: Option<usize>,
+    pub home: Option<usize>,
 }
 
 fn home_first() -> Option<usize> {
@@ -545,6 +546,8 @@ pub struct Workspace {
     /// The phone's own: where its paper is, the pan under the finger
     /// (`phone/mod.rs`).
     phone: phone::Phone,
+    /// What is open beside the tabs: where Project Home is among them.
+    papers: papers::Papers,
     /// A phone's pages over the workspace ([`over`]).
     overs: over::Overs,
     /// ⌘⇧L asked for the keyboard in the left column: the column takes it
@@ -874,6 +877,7 @@ impl Workspace {
             corner_menu: None,
             fill: Default::default(),
             phone: phone::Phone::new(dr_ui::touch::is_phone(cx)),
+            papers: papers::Papers::default(),
             overs: Default::default(),
             module_fill: None,
             tab_fill_layouts: BTreeMap::new(),
@@ -979,7 +983,7 @@ impl Workspace {
             .as_ref()
             .map(|layout| layout.tab_unfilled_layouts.clone())
             .unwrap_or_default();
-        let home = saved.as_ref().map_or_else(home_first, |l| l.phone_home);
+        let home = saved.as_ref().map_or_else(home_first, |l| l.home);
         self.bottom.layout = saved.map(|l| l.bottom).unwrap_or_default();
         self.bottom.forget();
         self.read_book_memory(cx);
@@ -1818,6 +1822,7 @@ impl Workspace {
     fn changed(&mut self, cx: &mut Context<Self>) {
         self.discard_closed_template_drafts(cx);
         self.prune_module_fill(cx);
+        self.settle_papers();
         self.layout_dirty = true;
         cx.notify();
         let task = cx.spawn(async move |this, cx| {
@@ -1837,7 +1842,7 @@ impl Workspace {
             bottom: self.bottom.layout.clone(),
             tab_fill_layouts: self.tab_fill_layouts.clone(),
             tab_unfilled_layouts: self.tab_unfilled_layouts.clone(),
-            phone_home: self.phone.papers.home,
+            home: self.papers.home,
         }
     }
 
@@ -2309,24 +2314,20 @@ impl Workspace {
             if ws.covered() || ws.fill_covers_paper() {
                 return;
             }
-            if ws.nav.cycle(-1) {
-                ws.changed(cx);
-            }
+            ws.cycle_papers(-1, cx);
         }))
         .on_action(cx.listener(|ws, _: &NextTab, _, cx| {
             if ws.covered() || ws.fill_covers_paper() {
                 return;
             }
-            if ws.nav.cycle(1) {
-                ws.changed(cx);
-            }
+            ws.cycle_papers(1, cx);
         }))
         .on_action(cx.listener(|ws, _: &CloseActiveTab, _, cx| {
             if ws.covered() || ws.fill_covers_paper() {
                 return;
             }
-            if ws.nav.close_active() {
-                ws.changed(cx);
+            if let Some(front) = ws.front_paper() {
+                ws.close_paper(front, cx);
             }
         }))
         // The dock's `+` and ⌘N: the 「新建」 page (r1204, the author's
@@ -2459,6 +2460,7 @@ impl Render for Workspace {
         let ebbing = self.ebbing;
         self.sea_guide(window, cx);
 
+        self.settle_papers();
         let desk = if self.phone.on {
             phone::desk(self, window, cx)
         } else {

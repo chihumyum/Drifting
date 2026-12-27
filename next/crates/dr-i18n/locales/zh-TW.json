@@ -1760,7 +1760,7 @@
     "keys": {
       "actions": {
         "closeActiveTab": {
-          "desc": "關閉底部 Dock 中的目前分頁",
+          "desc": "關閉目前的分頁",
           "label": "關閉目前分頁"
         },
         "findInEditor": {

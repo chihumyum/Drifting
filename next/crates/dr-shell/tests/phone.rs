@@ -1037,6 +1037,58 @@ fn the_foot_row_folds_as_the_page_is_read_on(cx: &mut TestAppContext) {
     stands(cx, true);
 }
 
+/// Pushed on at its end or back at its head, where it goes no further, a page
+/// moves nothing of what stands over it (the author, 2026-12-28: 「如果现在已经
+/// 滑动到顶部了，试图再往上滑，尽管滑不动，底部的药丸行也会抽动」); nor does one
+/// with nothing more to show than the window does.
+#[gpui::test]
+fn a_page_that_goes_no_further_moves_nothing(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    let chapters = chapters(&view, cx);
+    // Every frame of a finger pushing `by`: the pill in front.
+    let push = |cx: &mut VisualTestContext, by: f32| {
+        let at = |t: f32| point(px(180.0), px(450.0 + by * t));
+        let mut seen = vec![bounds(cx, "phone-pill-1")];
+        touch(cx, 1, TouchPhase::Started, at(0.0));
+        for i in 1..=12 {
+            touch(cx, 1, TouchPhase::Moved, at(i as f32 / 12.0));
+            seen.push(bounds(cx, "phone-pill-1"));
+        }
+        touch(cx, 1, TouchPhase::Ended, at(1.0));
+        seen.push(bounds(cx, "phone-pill-1"));
+        seen
+    };
+    let still = |frames: Vec<Bounds<Pixels>>, what: &str| {
+        for (n, frame) in frames.iter().enumerate() {
+            assert_eq!(frame, &frames[0], "{what}, frame {n}");
+        }
+    };
+    show(&view, cx, &chapters[0]);
+    still(push(cx, -240.0), "a page as short as the window, read on");
+    still(push(cx, 240.0), "and brought back");
+
+    cx.update(|_, cx| {
+        v3::add_module_view(cx, "prose", |_, _, cx| Rendered::new(cx.new(|_| Long)));
+    });
+    view.update(cx, |ws, cx| {
+        ws.nav.close(0);
+        cx.notify();
+    });
+    show(&view, cx, &chapters[1]);
+    let whole = bounds(cx, "phone-pill-1").size;
+    still(push(cx, 240.0), "at its head");
+    for _ in 0..30 {
+        swipe(cx, (180.0, 700.0), (0.0, -500.0));
+    }
+    let small = bounds(cx, "phone-pill-1");
+    assert!(small.size.height < whole.height, "read on: {small:?}");
+    still(push(cx, -240.0), "at its end");
+    // Brought back from there it comes at once.
+    push(cx, 240.0);
+    assert_eq!(bounds(cx, "phone-pill-1").size, whole);
+}
+
 /// Between the whole row and the small one every pill goes in a straight line
 /// from its place in the one to its place in the other (the author,
 /// 2026-12-27: 「直接知道最终目标位置来计算放大缩小，而不是一边向上滑的时候，让
@@ -1237,8 +1289,8 @@ fn project_home_closes_like_any_paper(cx: &mut TestAppContext) {
     assert!(seen(cx, "phone-pill-2").is_none());
     // It is kept so with the book.
     let kept = view.read_with(cx, |ws, _| serde_json::to_value(ws.layout()).unwrap());
-    assert_eq!(kept["phone_home"], json!(null));
-    assert!(kept.as_object().unwrap().contains_key("phone_home"));
+    assert_eq!(kept["home"], json!(null));
+    assert!(kept.as_object().unwrap().contains_key("home"));
     cx.update(|_, cx| {
         view.update(cx, |ws, cx| {
             ws.nav.go_home();
@@ -1394,7 +1446,7 @@ fn a_held_slip_is_carried_to_another_place(cx: &mut TestAppContext) {
     pump(cx);
     assert_eq!(tabs(&view, cx), [key(2), key(0), key(1)]);
     let kept = view.read_with(cx, |ws, _| serde_json::to_value(ws.layout()).unwrap());
-    assert_eq!(kept["phone_home"], json!(3));
+    assert_eq!(kept["home"], json!(3));
     // Only held, or taken by the system: they stay as they were.
     hold(cx, home);
     touch(cx, 1, TouchPhase::Ended, home);

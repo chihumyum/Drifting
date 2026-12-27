@@ -100,10 +100,13 @@ pub fn set_phone(on: bool, cx: &mut App) {
 /// most how wide it is; and how far two are apart.
 pub mod pill {
     pub const HEIGHT: f32 = 40.0;
-    pub const BEFORE: f32 = 11.0;
+    /// From its edges to what is in it: to what its mark shows, not the
+    /// mark's slot.
+    pub const SIDE: f32 = 14.0;
+    /// The slot of its mark.
     pub const MARK: f32 = 18.0;
-    pub const GAP: f32 = 7.0;
-    pub const AFTER: f32 = 14.0;
+    /// From what the mark shows to the name.
+    pub const GAP: f32 = 10.0;
     pub const MAX: f32 = 148.0;
     pub const APART: f32 = 6.0;
 }

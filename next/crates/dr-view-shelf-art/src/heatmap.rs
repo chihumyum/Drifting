@@ -77,6 +77,9 @@ impl WritingHeatmap {
     }
 }
 
+/// The row the months' names have over the map.
+const MONTHS: f32 = 18.0;
+
 /// The map as last painted, and the day under the pointer.
 #[derive(Default)]
 pub struct HeatState {
@@ -140,8 +143,7 @@ impl RenderOnce for WritingHeatmap {
         let muted = p.muted().solid();
         let month_row = div()
             .relative()
-            .h(px(18.0))
-            .ml(px(22.0))
+            .h(px(MONTHS))
             .w(px(width))
             .font_role(Role::Index)
             .type_px(s.micro, s.micro)
@@ -154,9 +156,13 @@ impl RenderOnce for WritingHeatmap {
                     .whitespace_nowrap()
                     .child(text)
             }));
+        // As wide as they are in the interface's language, each on its row.
         let weekdays = div()
+            .debug_selector(|| "heat-weekdays".into())
             .flex_none()
-            .w(px(16.0))
+            .min_w(px(16.0))
+            .mt(px(MONTHS))
+            .whitespace_nowrap()
             .flex()
             .flex_col()
             .font_role(Role::Index)
@@ -173,7 +179,13 @@ impl RenderOnce for WritingHeatmap {
                     None,
                 ]
                 .into_iter()
-                .map(|k| div().h(px(HEAT_STEP)).children(k.map(|k| t(cx, k)))),
+                .map(|k| {
+                    let name = k.map(|k| {
+                        let name = div().debug_selector(|| format!("heat-weekday-{}", k.name()));
+                        name.child(t(cx, k))
+                    });
+                    div().h(px(HEAT_STEP)).children(name)
+                }),
             );
 
         // The sand, painted for this year, book, scale and ink.
@@ -302,14 +314,12 @@ impl RenderOnce for WritingHeatmap {
             .flex_col()
             .items_end()
             .child(
-                div().flex().flex_col().child(month_row).child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .gap(px(6.0))
-                        .child(weekdays)
-                        .child(cells),
-                ),
+                div()
+                    .flex()
+                    .flex_row()
+                    .gap(px(6.0))
+                    .child(weekdays)
+                    .child(div().flex().flex_col().child(month_row).child(cells)),
             );
 
         // The numbers beside it.

@@ -1781,7 +1781,7 @@
     "keys": {
       "actions": {
         "closeActiveTab": {
-          "desc": "Cierra la pestaña activa del dock inferior",
+          "desc": "Cierra la pestaña activa",
           "label": "Cerrar pestaña actual"
         },
         "findInEditor": {

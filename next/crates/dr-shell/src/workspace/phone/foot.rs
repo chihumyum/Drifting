@@ -22,10 +22,10 @@ use gpui::{
     linear_gradient, prelude::FluentBuilder as _, px,
 };
 
+use super::super::papers::{Face, centered};
 use super::super::sidebar::Side;
 use super::super::{Workspace, chrome};
 use super::cards::{self, Card};
-use super::papers::{Face, centered};
 use super::stand::{self, Stand};
 use super::{FOOT_RADIUS, FOOT_ROW, GRAB, ROUND, ROUND_APART, ROUND_SIDE, Room};
 use crate::strings::t;
@@ -49,9 +49,10 @@ struct Cut {
     alone: f32,
     /// A mark's size, of its own.
     mark: f32,
-    before: f32,
+    /// From the pill's edges to what is in it.
+    side: f32,
+    /// From what the mark shows to the name.
     gap: f32,
-    after: f32,
     words: f32,
     line: f32,
 }
@@ -68,16 +69,21 @@ impl Cut {
             height: between(SMALL, pill::HEIGHT),
             alone: between(24.0, MARK_W),
             mark: between(0.8, 1.0),
-            before: between(4.0, pill::BEFORE),
-            gap: between(1.0, pill::GAP),
-            after: between(10.0, pill::AFTER),
+            side: between(10.0, pill::SIDE),
+            gap: between(6.0, pill::GAP),
             words: between(s.caption - 1.0, s.body),
             line: between(s.line_caption, s.line_body),
         }
     }
 
-    fn around(&self) -> f32 {
-        self.before + pill::MARK + self.gap + self.after
+    /// The room round a name whose mark shows `ink` of itself.
+    fn around(&self, ink: f32) -> f32 {
+        2.0 * self.side + ink * self.mark + self.gap
+    }
+
+    /// What the slot of that mark leaves clear on either side.
+    fn clear(&self, ink: f32) -> f32 {
+        (pill::MARK - ink * self.mark) / 2.0
     }
 }
 
@@ -109,23 +115,32 @@ struct Lay {
     /// The room it takes, with what is between it and the next.
     cell: f32,
     apart: f32,
-    /// From its edge to its mark.
+    /// From its edge to its mark's slot.
     lead: f32,
+    /// From that slot to its name.
+    gap: f32,
     words: f32,
 }
 
 impl Lay {
-    fn new(face: &Face, opened: Opened, whole: f32, theme: &Theme, window: &Window) -> Lay {
+    fn new(
+        (face, ink): (&Face, f32),
+        opened: Opened,
+        whole: f32,
+        theme: &Theme,
+        window: &Window,
+    ) -> Lay {
         let cut = Cut::at(whole, &theme.scale);
-        let full = pill_width(face, cut, theme, window);
+        let full = pill_width(face, ink, cut, theme, window);
         let open = opened.at(whole);
         // Its mark stays in the middle of what a mark alone takes.
         let alone = (cut.alone - pill::MARK) / 2.0;
         Lay {
             cell: cut.alone + (full + pill::APART - cut.alone) * open,
             apart: pill::APART * open,
-            lead: alone + (cut.before - alone) * open,
-            words: (full - cut.around()).max(0.0),
+            lead: alone + (cut.side - cut.clear(ink) - alone) * open,
+            gap: cut.gap - cut.clear(ink),
+            words: (full - cut.around(ink)).max(0.0),
         }
     }
 
@@ -136,6 +151,7 @@ impl Lay {
             cell: between(self.cell, to.cell),
             apart: between(self.apart, to.apart),
             lead: between(self.lead, to.lead),
+            gap: between(self.gap, to.gap),
             words: between(self.words, to.words),
         }
     }
@@ -588,9 +604,9 @@ fn moons(
     .into_any_element()
 }
 
-/// How wide `face`'s pill is with its name: as wide as the name is, up to
-/// [`pill::MAX`].
-fn pill_width(face: &Face, cut: Cut, theme: &Theme, window: &Window) -> f32 {
+/// How wide `face`'s pill is with its name, its mark showing `ink`: as wide as
+/// the name is, up to [`pill::MAX`].
+fn pill_width(face: &Face, ink: f32, cut: Cut, theme: &Theme, window: &Window) -> f32 {
     if face.name.is_empty() {
         return MARK_W;
     }
@@ -613,7 +629,7 @@ fn pill_width(face: &Face, cut: Cut, theme: &Theme, window: &Window) -> f32 {
         .width();
     let words = f32::from(words) * cut.words / theme.scale.body;
     // A little over: a name is not cut by a fraction.
-    (cut.around() + words.ceil() + 1.0).min(pill::MAX)
+    (cut.around(ink) + words.ceil() + 1.0).min(pill::MAX)
 }
 
 /// The open papers, in the middle of the row's `rooms`: all of them by name,
@@ -641,15 +657,16 @@ fn papers(
     let cut = Cut::at(there, &s);
     let (opened, moving) = ws.phone.pills.opened(&faces, front, reduce);
     anim::keep_going(moving, window);
+    let inks: Vec<f32> = faces.iter().map(|face| face.mark_width(&book)).collect();
+    let marked = || faces.iter().zip(inks.iter().copied());
     let lay = |whole: f32| -> Vec<Lay> {
-        (faces.iter().zip(&opened))
+        (marked().zip(&opened))
             .map(|(face, opened)| Lay::new(face, *opened, whole, &theme, window))
             .collect()
     };
     let (small, whole) = (lay(0.0), lay(1.0));
-    let named: Vec<f32> = faces
-        .iter()
-        .map(|face| pill_width(face, Cut::at(1.0, &s), &theme, window))
+    let named: Vec<f32> = marked()
+        .map(|(face, ink)| pill_width(face, ink, Cut::at(1.0, &s), &theme, window))
         .collect();
     let cells: Vec<f32> = whole.iter().map(|lay| lay.cell).collect();
     let going = ws
@@ -725,6 +742,7 @@ fn papers(
         let name = (clear > 0.0).then(|| {
             div()
                 .flex_none()
+                .ml(px(lay.gap))
                 .w(px(lay.words))
                 .truncate()
                 .font_role(Role::Structure)
@@ -766,7 +784,6 @@ fn papers(
             .flex()
             .flex_row()
             .items_center()
-            .gap(px(cut.gap))
             .child(wave.over(index, spec, p))
             .child(centered(mark, pill::MARK))
             .children(name)

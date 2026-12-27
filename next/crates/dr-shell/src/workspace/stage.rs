@@ -547,9 +547,14 @@ fn drop_zones(window: &mut Window, cx: &mut Context<Workspace>) -> impl IntoElem
             .w(relative(0.5))
             .when(side == PageSide::Left, |el| el.left_0())
             .when(side == PageSide::Right, |el| el.right_0())
+            // Project Home is no half of a page.
+            .can_drop(|drag, _, _| {
+                let pill = drag.downcast_ref::<DockDrag>();
+                pill.is_some_and(|pill| pill.tab.is_some())
+            })
             .drag_over::<DockDrag>(move |style, _, _, _| style.bg(wash))
             .on_drop(cx.listener(move |ws, drag: &DockDrag, _, cx| {
-                if ws.nav.split_with(drag.from, side) {
+                if drag.tab.is_some_and(|tab| ws.nav.split_with(tab, side)) {
                     ws.changed(cx);
                 }
             }))

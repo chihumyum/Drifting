@@ -33,7 +33,7 @@ use gpui::{
 };
 
 use super::super::Workspace;
-use super::papers::{Face, centered};
+use super::super::papers::{Face, centered};
 use super::{FOOT_ROW, ROUND_SIDE, Room, foot, stand};
 use crate::pages::PageViewHost;
 use crate::strings::t;

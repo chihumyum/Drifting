@@ -1751,7 +1751,7 @@
     "keys": {
       "actions": {
         "closeActiveTab": {
-          "desc": "关闭底部标签中当前激活的标签页",
+          "desc": "关闭当前的标签页",
           "label": "关闭当前标签页"
         },
         "findInEditor": {

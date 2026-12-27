@@ -1781,7 +1781,7 @@
     "keys": {
       "actions": {
         "closeActiveTab": {
-          "desc": "Ferme l’onglet actif du dock inférieur",
+          "desc": "Ferme l’onglet actif",
           "label": "Fermer l’onglet actif"
         },
         "findInEditor": {

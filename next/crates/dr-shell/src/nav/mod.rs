@@ -559,21 +559,6 @@ impl Navigator {
         true
     }
 
-    /// The next (`+1`) or previous (`-1`) tab, wrapping.
-    pub fn cycle(&mut self, step: i32) -> bool {
-        let n = self.tabs.len() as i32;
-        if n == 0 {
-            return false;
-        }
-        let from = match self.active {
-            Some(i) => i as i32,
-            None if step > 0 => -1,
-            None => 0,
-        };
-        let next = (from + step).rem_euclid(n) as usize;
-        self.activate(next)
-    }
-
     /// Focuses one side of the split at `index`.
     pub fn focus_side(&mut self, index: usize, side: Side) -> bool {
         let Some(Tab::Split(split)) = self.tabs.get_mut(index) else {
@@ -1113,10 +1098,6 @@ mod tests {
                 "entry:c1/mod-prose"
             ]
         );
-        assert_eq!(nav.current(), Some(&ch(2)));
-        assert!(nav.cycle(-1));
-        assert_eq!(nav.current(), Some(&ch(1)));
-        assert!(nav.cycle(1));
         assert_eq!(nav.current(), Some(&ch(2)));
     }
 

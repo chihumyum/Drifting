@@ -1768,7 +1768,7 @@
     "keys": {
       "actions": {
         "closeActiveTab": {
-          "desc": "Close the active tab in the bottom dock",
+          "desc": "Close the active tab",
           "label": "Close active tab"
         },
         "findInEditor": {

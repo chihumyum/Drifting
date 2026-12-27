@@ -43,6 +43,7 @@ use gpui::{
 
 use super::chrome::{self, LEADING_INSET, TITLEBAR_HEIGHT, TOGGLE_GAP};
 use super::fill::FillPlace;
+use super::papers::Paper;
 use super::sidebar::Side;
 use super::{PageSide, Workspace};
 use crate::actions::NewEntity;
@@ -51,10 +52,12 @@ use crate::nav::{Leaf, Tab};
 use crate::strings::t;
 use dr_i18n::keys;
 
-/// A pill being dragged: the index of its tab.
+/// A pill being dragged: its place in the row, and the tab it is of (none:
+/// Project Home's).
 #[derive(Clone, Debug)]
 pub struct DockDrag {
     pub from: usize,
+    pub tab: Option<usize>,
 }
 
 /// A module's workbench (CM3): its pill and its mark at rest are 「线装」.
@@ -76,6 +79,27 @@ fn special_icon(target: &crate::nav::Target) -> Option<Icon> {
     } else {
         None
     }
+}
+
+/// Project Home's mark in the row: the torii of the window's own button.
+fn home_mark() -> DockMark {
+    DockMark::new(sand::Kind::All, None).icon(Icon::Torii)
+}
+
+/// The tab a paper is; Project Home is none.
+fn paper_tab(ws: &Workspace, paper: Paper) -> Option<&Tab> {
+    match paper {
+        Paper::Home => None,
+        Paper::Tab(index) => ws.nav.tabs().get(index),
+    }
+}
+
+/// Whether the paper at `place` is a split tab, whose halves hear the clicks
+/// themselves.
+fn is_split(ws: &Workspace, place: usize) -> bool {
+    let paper = ws.papers().get(place).copied();
+    let tab = paper.and_then(|paper| paper_tab(ws, paper));
+    matches!(tab, Some(Tab::Split(_)))
 }
 
 /// A page's mark at rest: its kind's, 「线装」 for a module's workbench, or
@@ -103,15 +127,17 @@ fn mark(id: SharedString, (kind, color): (sand::Kind, Option<Rgb>), hollow: bool
 
 pub fn dock(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>) -> AnyElement {
     let window_w = f32::from(window.viewport_size().width);
-    let tabs = ws.nav.tabs().to_vec();
-    let active = ws.nav.active_index();
+    let papers = ws.papers();
+    let active = ws.front_paper();
     let book = ws.book.clone();
-    let docked: Vec<DockTab> = tabs
+    let docked: Vec<DockTab> = papers
         .iter()
-        .map(|tab| {
-            let pill = pill(tab, ws, &book, cx);
-            match tab {
-                Tab::Leaf(leaf) => {
+        .enumerate()
+        .map(|(place, paper)| {
+            let pill = pill(place, *paper, ws, &book, cx);
+            match paper_tab(ws, *paper) {
+                None => DockTab::new(pill).marks([home_mark()], 0),
+                Some(Tab::Leaf(leaf)) => {
                     let tab = DockTab::new(pill);
                     if special_icon(&leaf.target).is_some() {
                         let (kind, color) = book.mark(&leaf.target);
@@ -120,7 +146,7 @@ pub fn dock(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>
                         tab
                     }
                 }
-                Tab::Split(split) => {
+                Some(Tab::Split(split)) => {
                     let marks = [PageSide::Left, PageSide::Right].map(|side| {
                         let leaf = split.side(side);
                         let (kind, color) = book.mark(&leaf.target);
@@ -172,21 +198,18 @@ pub fn dock(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>
             )
         })
         .on_change(move |i, window, cx| {
-            on_change.update(cx, |ws, cx| {
-                let exited = ws.exit_fill(window, cx);
-                if ws.nav.activate(i) || exited {
-                    ws.changed(cx);
-                }
-            })
+            on_change.update(cx, |ws, cx| ws.bring_paper(i, window, cx))
         })
         .draggable(
-            |i| DockDrag { from: i },
+            move |i| DockDrag {
+                from: i,
+                tab: match papers.get(i) {
+                    Some(Paper::Tab(tab)) => Some(*tab),
+                    _ => None,
+                },
+            },
             move |drag: &DockDrag, to, _, cx| {
-                on_drop.update(cx, |ws, cx| {
-                    if ws.nav.reorder(drag.from, to) {
-                        ws.changed(cx);
-                    }
-                })
+                on_drop.update(cx, |ws, cx| ws.move_paper(drag.from, to, cx))
             },
         )
         .map_pill(move |i, pill, el| {
@@ -198,21 +221,16 @@ pub fn dock(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>
                 .on_click(move |e, _, cx| {
                     if e.click_count() > 1 {
                         promote.update(cx, |ws, cx| {
-                            let target = ws.nav.tabs().get(i).and_then(|t| match t {
-                                Tab::Leaf(leaf) => Some(leaf.target.clone()),
-                                Tab::Split(_) => None,
-                            });
-                            if let Some(target) = target {
-                                ws.promote(&target, cx);
+                            if !is_split(ws, i) {
+                                ws.keep_paper(i, cx);
                             }
                         })
                     }
                 })
                 .on_mouse_up(MouseButton::Middle, move |_, _, cx| {
                     close.update(cx, |ws, cx| {
-                        let is_leaf = matches!(ws.nav.tabs().get(i), Some(Tab::Leaf(_)));
-                        if is_leaf && ws.nav.close(i) {
-                            ws.changed(cx);
+                        if !is_split(ws, i) {
+                            ws.close_paper(i, cx);
                         }
                     })
                 })
@@ -371,23 +389,36 @@ fn pill_group(pill: &Pill) -> SharedString {
     .into()
 }
 
-/// One tab as a pill: its mark and name (italic while a preview), a split
+/// One paper as a pill: its mark and name (italic while a preview), a split
 /// tab's two halves joined by a short line, the close stroke under the
 /// hand. Drifts while its page takes longer than the loading delay.
-fn pill(tab: &Tab, ws: &Workspace, book: &Book, cx: &mut Context<Workspace>) -> Pill {
-    let index = ws
-        .nav
-        .tabs()
-        .iter()
-        .position(|t| t == tab)
-        .unwrap_or_default();
-    let key: SharedString = tab.key().into();
-    let focused = tab.focused().clone();
-    let (kind, color) = book.mark(&focused.target);
-    let slow = tab
-        .leaves()
-        .any(|l| ws.editors.get(&l.target.key()).is_some_and(|p| p.slow()));
-    let label = super::title_of(book, &focused.target, cx);
+fn pill(
+    place: usize,
+    paper: Paper,
+    ws: &Workspace,
+    book: &Book,
+    cx: &mut Context<Workspace>,
+) -> Pill {
+    let index = match paper {
+        Paper::Home => 0,
+        Paper::Tab(index) => index,
+    };
+    let tab = paper_tab(ws, paper);
+    let key: SharedString = tab.map_or_else(|| "home".into(), |tab| tab.key().into());
+    let front = tab.map(|tab| tab.focused().clone());
+    let (kind, color) = front
+        .as_ref()
+        .map_or((sand::Kind::All, None), |leaf| book.mark(&leaf.target));
+    let slow = tab.into_iter().flat_map(Tab::leaves);
+    let slow = slow
+        .filter_map(|leaf| ws.editors.get(&leaf.target.key()))
+        .any(|page| page.slow());
+    let label = match &front {
+        Some(leaf) => super::title_of(book, &leaf.target, cx),
+        None => t(cx, keys::project_home::KICKER),
+    };
+    // Project Home alone is what is left with everything closed.
+    let closes = !ws.home_alone();
     let group: SharedString = format!("pill-{key}").into();
     let half = |leaf: &Leaf, side: Option<PageSide>| Half {
         preview: leaf.preview,
@@ -397,8 +428,15 @@ fn pill(tab: &Tab, ws: &Workspace, book: &Book, cx: &mut Context<Workspace>) -> 
         side,
     };
     let halves: Vec<Half> = match tab {
-        Tab::Leaf(leaf) => vec![half(leaf, None)],
-        Tab::Split(split) => [PageSide::Left, PageSide::Right]
+        None => vec![Half {
+            preview: false,
+            icon: home_mark().icon,
+            mark: (kind, color),
+            name: label.clone(),
+            side: None,
+        }],
+        Some(Tab::Leaf(leaf)) => vec![half(leaf, None)],
+        Some(Tab::Split(split)) => [PageSide::Left, PageSide::Right]
             .into_iter()
             .map(|side| half(split.side(side), Some(side)))
             .collect(),
@@ -409,7 +447,7 @@ fn pill(tab: &Tab, ws: &Workspace, book: &Book, cx: &mut Context<Workspace>) -> 
     Pill::new(label)
         .key(key)
         .mark(kind, color)
-        .preview(focused.preview)
+        .preview(front.is_some_and(|leaf| leaf.preview))
         .loading(slow)
         .content(move |whole, window, cx| {
             let theme = Theme::of(window, cx);
@@ -431,28 +469,40 @@ fn pill(tab: &Tab, ws: &Workspace, book: &Book, cx: &mut Context<Workspace>) -> 
                 }
                 let close_entity = entity.clone();
                 let side = *side;
-                let close = div()
-                    .id(ElementId::Name(format!("{pill_key}-close-{side:?}").into()))
-                    .role(gpui::Role::Button)
-                    .aria_label(close_label.clone())
-                    .opacity(0.0)
-                    .group_hover(group.clone(), |st| st.opacity(1.0))
-                    // No room for it in the small pill of a row at rest.
-                    .ml(px(6.0 * whole))
-                    .w(px(12.0 * whole))
-                    .overflow_hidden()
-                    .child(sand::icon(Icon::Close, 12.0, p.ink(3).solid()))
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(move |_, _, cx| {
-                        cx.stop_propagation();
-                        close_entity.update(cx, |ws, cx| {
-                            match side {
-                                Some(side) => ws.nav.close_side(index, side),
-                                None => ws.nav.close(index),
-                            };
-                            ws.changed(cx);
+                // Tests and the debug bridge find a pill (a split's half) by
+                // its tab: `dock-pill-<key>` (`-Left` / `-Right` for a half),
+                // and its close stroke after that.
+                let selector: SharedString = match side {
+                    None => format!("dock-pill-{pill_key}"),
+                    Some(side) => format!("dock-pill-{pill_key}-{side:?}"),
+                }
+                .into();
+                let close_selector = selector.clone();
+                let close = closes.then(|| {
+                    div()
+                        .id(ElementId::Name(format!("{pill_key}-close-{side:?}").into()))
+                        .debug_selector(move || format!("{close_selector}-close"))
+                        .role(gpui::Role::Button)
+                        .aria_label(close_label.clone())
+                        .opacity(0.0)
+                        .group_hover(group.clone(), |st| st.opacity(1.0))
+                        // No room for it in the small pill of a row at rest.
+                        .ml(px(6.0 * whole))
+                        .w(px(12.0 * whole))
+                        .overflow_hidden()
+                        .child(sand::icon(Icon::Close, 12.0, p.ink(3).solid()))
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_click(move |_, _, cx| {
+                            cx.stop_propagation();
+                            close_entity.update(cx, |ws, cx| match side {
+                                Some(side) => {
+                                    ws.nav.close_side(index, side);
+                                    ws.changed(cx);
+                                }
+                                None => ws.close_paper(place, cx),
+                            })
                         })
-                    });
+                });
                 let lead = match icon {
                     Some(icon) => {
                         let tint = m.1.map_or_else(|| p.ink(2).solid(), Rgb::solid);
@@ -461,13 +511,6 @@ fn pill(tab: &Tab, ws: &Workspace, book: &Book, cx: &mut Context<Workspace>) -> 
                     None => mark(format!("{pill_key}-mark-{side:?}").into(), *m, *preview)
                         .into_any_element(),
                 };
-                // Tests and the debug bridge find a pill (a split's half) by
-                // its tab: `dock-pill-<key>` (`-Left` / `-Right` for a half).
-                let selector: SharedString = match side {
-                    None => format!("dock-pill-{pill_key}"),
-                    Some(side) => format!("dock-pill-{pill_key}-{side:?}"),
-                }
-                .into();
                 let mut half = div()
                     .id(ElementId::Name(format!("{pill_key}-half-{side:?}").into()))
                     .debug_selector(move || selector.to_string())
@@ -482,7 +525,7 @@ fn pill(tab: &Tab, ws: &Workspace, book: &Book, cx: &mut Context<Workspace>) -> 
                             .when(*preview, |el| el.text_color(p.ink(3).solid()))
                             .child(name.clone()),
                     )
-                    .child(close);
+                    .children(close);
                 if let Some(side) = side {
                     let focus = entity.clone();
                     let mid_close = entity.clone();
