@@ -215,9 +215,13 @@ impl Workspace {
     }
 
     /// How far over the window's foot the small row stands: just clear of the
-    /// system's own line.
+    /// system's own line, which ends 13 up on an iPhone (of the 34 it keeps
+    /// free) and 14 up on an Android phone (of 24).
     fn small_row_up(&self) -> f32 {
-        (self.phone.room.foot - 9.0).max(6.0)
+        match self.phone.room.foot {
+            foot if foot > 0.0 => (foot - 9.0).max(20.0),
+            _ => 6.0,
+        }
     }
 
     /// A finger held on the pill at `index`: what ⋯ opens, for that paper,
