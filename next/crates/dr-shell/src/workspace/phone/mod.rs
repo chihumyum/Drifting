@@ -82,6 +82,10 @@ const GRAB: f32 = 22.0;
 /// room around the window are the system's to say.
 const ON_A_PHONE: bool = cfg!(any(target_os = "ios", target_os = "android"));
 
+/// Android says how high the keyboard is on every frame of its way. iOS says
+/// at once where it will be, and the way there is ours to go.
+const KEYBOARD_TOLD_AS_IT_GOES: bool = cfg!(target_os = "android");
+
 /// Whether this program draws for a phone: always on iOS and Android, and on
 /// a computer when [`PHONE_ENV`] asks.
 pub fn wanted() -> bool {
@@ -276,8 +280,9 @@ impl Phone {
     /// will be, which takes it a moment. How high it is now.
     fn rise(&mut self, room: Room, window: &mut Window, cx: &App) -> f32 {
         let (now, still) = (anim::now(), Theme::of(window, cx).reduce_motion);
+        let at_once = still || KEYBOARD_TOLD_AS_IT_GOES;
         self.risen
-            .retarget_motion(room.keyboard, now, motion::KEYBOARD, still);
+            .retarget_motion(room.keyboard, now, motion::KEYBOARD, at_once);
         anim::keep_going(!self.risen.settled(now), window);
         self.risen.value(now).round()
     }

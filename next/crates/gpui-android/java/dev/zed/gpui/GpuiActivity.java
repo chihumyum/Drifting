@@ -87,6 +87,9 @@ public class GpuiActivity extends NativeActivity {
      */
     private boolean keyboardWanted;
 
+    /** Whether the system is moving the keyboard, from onPrepare to onEnd. */
+    private boolean keyboardMoves;
+
     /** Whether the watch has seen the keyboard up, and how many checks it has made while waiting for it. */
     private boolean imeSeen;
     private int imeWatchTicks;
@@ -129,7 +132,9 @@ public class GpuiActivity extends NativeActivity {
         addContentView(inputProxy, new ViewGroup.LayoutParams(1, 1));
         View decor = getWindow().getDecorView();
         decor.setOnApplyWindowInsetsListener((view, insets) -> {
-            reportInsets(insets);
+            // Before the keyboard moves the system applies where it will end, once. Passed on,
+            // that shows for a frame, ahead of the first step of the way there.
+            if (!keyboardMoves) reportInsets(insets);
             return view.onApplyWindowInsets(insets);
         });
         if (Build.VERSION.SDK_INT >= 30) setInsetsAnimationCallback(decor);
@@ -146,6 +151,10 @@ public class GpuiActivity extends NativeActivity {
     private void setInsetsAnimationCallback(View decor) {
         decor.setWindowInsetsAnimationCallback(new WindowInsetsAnimation.Callback(
                 WindowInsetsAnimation.Callback.DISPATCH_MODE_STOP) {
+            @Override public void onPrepare(WindowInsetsAnimation animation) {
+                if ((animation.getTypeMask() & WindowInsets.Type.ime()) != 0) keyboardMoves = true;
+            }
+
             @Override public WindowInsets onProgress(WindowInsets insets,
                     List<WindowInsetsAnimation> runningAnimations) {
                 reportInsets(insets);
@@ -153,6 +162,7 @@ public class GpuiActivity extends NativeActivity {
             }
 
             @Override public void onEnd(WindowInsetsAnimation animation) {
+                if ((animation.getTypeMask() & WindowInsets.Type.ime()) != 0) keyboardMoves = false;
                 // The values at rest are exact, so the animation's end reports them again.
                 reportInsets(getWindow().getDecorView().getRootWindowInsets());
             }
