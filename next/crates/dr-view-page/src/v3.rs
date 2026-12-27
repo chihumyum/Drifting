@@ -172,12 +172,9 @@ impl BodyModule {
                         );
                         editor.update(cx, |e, cx| {
                             use dr_i18n::keys::k4_pages as k;
-                            let labels = [k::BODY, k::H1, k::H2, k::H3, k::QUOTE, k::RULE]
-                                .map(|key| dr_shell::t(cx, key));
                             let entry_label = dr_shell::t(cx, k::ENTRIES);
                             let relation_labels = relation_labels(cx);
                             e.assist().update(cx, |a, _| {
-                                a.set_block_labels(labels);
                                 a.set_entry_label(entry_label);
                                 a.set_relation_labels(relation_labels);
                                 if view.page_draws_lines {

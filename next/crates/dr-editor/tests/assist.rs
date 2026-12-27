@@ -3,13 +3,13 @@
 
 use std::time::Duration;
 
-use dr_editor::assist::{BlockChoice, MenuKind, MenuRow};
+use dr_editor::assist::{Format, MenuKind, MenuRow};
 use dr_editor::{ChapterEditor, CommentRequested, EditorSettings};
 use dr_store::Library;
 use dr_workspace::{Actor, Workspace, WorkspaceOptions, library_options};
 use gpui::{Entity, EntityInputHandler, Focusable, TestAppContext, VisualTestContext, px, size};
 use gpui_prose::ProseEditor;
-use gpui_prose::input::actions::{Backspace, Newline, Undo};
+use gpui_prose::input::actions::{Backspace, MoveDown, Newline, Undo};
 use gpui_prose::text::BlockKind;
 use serde_json::{Value, json};
 
@@ -432,7 +432,7 @@ fn the_slash_menu_turns_the_paragraph(cx: &mut TestAppContext) {
     o.caret(0);
     o.type_text("码头/h2");
     let rows = o.menu().unwrap().2;
-    assert_eq!(rows, [MenuRow::Block(BlockChoice::H2)]);
+    assert_eq!(rows, [MenuRow::Format(Format::H2)]);
     o.action(Newline);
     assert_eq!(o.text(), "码头\n");
     let kind = o
@@ -465,9 +465,39 @@ fn the_slash_menu_turns_the_paragraph(cx: &mut TestAppContext) {
     assert_eq!(head, 4, "the caret on the paragraph after the rule");
 }
 
+/// All the formats are more rows than a list has room for: it is so high and
+/// no higher, and the arrow keys bring the row they are on into it.
+#[gpui::test]
+fn the_slash_menu_scrolls_to_the_row_the_keys_are_on(cx: &mut TestAppContext) {
+    let e = env();
+    let doc = chapter(&e, "一", "雨夜。");
+    let mut o = open(cx, &e, &doc);
+    o.caret(3);
+    o.type_text("/");
+    o.cx.run_until_parked();
+    let count = o.menu().unwrap().2.len();
+    let shows = |o: &mut Open<'_>, ix: usize| {
+        o.cx.run_until_parked();
+        let list = o.cx.debug_bounds("dr-editor-picker-rows").unwrap();
+        let row = format!("dr-editor-picker-row-{ix}");
+        let row = o.cx.debug_bounds(Box::leak(row.into_boxed_str())).unwrap();
+        assert!(f32::from(list.size.height) <= 384., "{list:?}");
+        // To the half pixel an offset is rounded by.
+        row.top() >= list.top() - px(0.5) && row.bottom() <= list.bottom() + px(0.5)
+    };
+    assert!(shows(&mut o, 0) && !shows(&mut o, count - 1));
+    for ix in 1..count {
+        o.action(MoveDown);
+        assert!(shows(&mut o, ix), "row {ix} of {count}");
+    }
+    assert!(!shows(&mut o, 0));
+    // Past the last, the first again.
+    o.action(MoveDown);
+    assert!(shows(&mut o, 0));
+}
+
 #[gpui::test]
 fn the_slash_menu_centres_and_right_aligns(cx: &mut TestAppContext) {
-    use dr_editor::assist::AlignChoice;
     use gpui_prose::schema::block::{ALIGN, CODE_BLOCK};
     let e = env();
     let doc = chapter(&e, "一", "雨夜。\n钟停了。");
@@ -488,20 +518,20 @@ fn the_slash_menu_centres_and_right_aligns(cx: &mut TestAppContext) {
     let rows = o.menu().unwrap().2;
     let quote = rows
         .iter()
-        .position(|r| *r == MenuRow::Block(BlockChoice::Quote))
+        .position(|r| *r == MenuRow::Format(Format::Quote))
         .unwrap();
     assert_eq!(
         rows[quote + 1..quote + 3],
         [
-            MenuRow::Align(AlignChoice::Center),
-            MenuRow::Align(AlignChoice::Right)
+            MenuRow::Format(Format::Center),
+            MenuRow::Format(Format::Right)
         ]
     );
     o.cx.simulate_keystrokes("escape");
     o.action(Backspace);
     // 居中: the paragraph, not the slash.
     o.type_text("/居中");
-    assert_eq!(o.menu().unwrap().2, [MenuRow::Align(AlignChoice::Center)]);
+    assert_eq!(o.menu().unwrap().2, [MenuRow::Format(Format::Center)]);
     o.action(Newline);
     assert_eq!(o.text(), "雨夜。\n钟停了。\n");
     assert_eq!(align(&mut o, 0).as_deref(), Some("center"));
@@ -535,10 +565,7 @@ fn the_slash_menu_centres_and_right_aligns(cx: &mut TestAppContext) {
     o.caret(start + 1);
     o.type_text("/");
     let rows = o.menu().unwrap().2;
-    assert!(
-        !rows.iter().any(|r| matches!(r, MenuRow::Align(_))),
-        "{rows:?}"
-    );
+    assert!(!rows.contains(&MenuRow::Format(Format::Center)), "{rows:?}");
 }
 
 #[gpui::test]
@@ -750,21 +777,33 @@ fn the_selection_bar_shows_once_the_selection_settles(cx: &mut TestAppContext) {
         assist.read_with(o.cx, |a, _| a.bar().cloned()),
         Some((0, 0..2))
     );
-    // Bold from the bar; the bar goes, the selection stays.
-    assist.update_in(o.cx, |a, window, cx| {
-        a.bar_mark(gpui_prose::schema::inline::BOLD, window, cx)
-    });
+    // Bold from the bar: the selection stays, and the bar where it is.
+    let place = |o: &mut Open<'_>| {
+        draw(o.cx);
+        o.cx.debug_bounds("dr-editor-bar").expect("the bar shows")
+    };
+    let stood = place(&mut o);
+    assist.update_in(o.cx, |a, window, cx| a.format(Format::Bold, window, cx));
     assert!(o.editor.update(o.cx, |e, _| e.marks_at(0, 0).has("bold")));
-    assert!(assist.read_with(o.cx, |a, _| a.bar().is_none()));
+    assert!(assist.read_with(o.cx, |a, _| a.bar().is_some()));
+    assert_eq!(place(&mut o), stood);
+    // By its key the same.
+    o.action(gpui_prose::input::actions::ToggleItalic);
+    assert_eq!(place(&mut o), stood);
+    // The words grow down to where it is: it stays, clear of them.
+    for _ in 0..2 {
+        assist.update_in(o.cx, |a, window, cx| a.format(Format::H2, window, cx));
+        let bar = place(&mut o);
+        let words = o.editor.update(o.cx, |e, _| e.range_bounds(0, 0..2));
+        assert!(!bar.intersects(&words.unwrap()), "{bar:?} {words:?}");
+        assert!((bar.top() - stood.top()).abs() < px(40.0));
+    }
+    let kind = o
+        .editor
+        .update(o.cx, |e, _| e.book().chapters[0].doc.line(0).kind);
+    assert_eq!(kind, BlockKind::Body, "on, then off again");
     // Quote from the bar.
-    o.editor
-        .update_in(o.cx, |e, window, cx| e.select(0, 0..2, window, cx));
-    o.cx.executor()
-        .advance_clock(dr_editor::assist::BAR_DELAY + Duration::from_millis(20));
-    draw(o.cx);
-    assist.update_in(o.cx, |a, window, cx| {
-        a.bar_block(BlockChoice::Quote, window, cx)
-    });
+    assist.update_in(o.cx, |a, window, cx| a.format(Format::Quote, window, cx));
     let quoted = o.editor.update(o.cx, |e, _| {
         e.book().chapters[0]
             .doc

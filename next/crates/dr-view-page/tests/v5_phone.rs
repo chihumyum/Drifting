@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use dr_editor::ChapterEditor;
+use dr_editor::{ChapterEditor, assist::Format};
 use dr_shell::nav::{Open, Target};
 use dr_shell::pages;
 use dr_shell::settings::registry;
@@ -318,6 +318,7 @@ fn an_opened_page_is_read_until_its_text_is_tapped(cx: &mut TestAppContext) {
 
     // It leaves the caret: the formats act where it is, and undo.
     press(cx, "phone-keys-formats");
+    slide_to(cx, "phone-keys-format-h1");
     press(cx, "phone-keys-format-h1");
     assert_eq!(first_kind(&view, cx), BlockKind::H1);
     assert!(writing(&view, cx), "the text keeps the keyboard");
@@ -338,20 +339,28 @@ fn an_opened_page_is_read_until_its_text_is_tapped(cx: &mut TestAppContext) {
     assert!(seen(cx, "phone-foot").is_some());
 }
 
-/// A finger slides the row's formats to their last.
-fn slide_formats(cx: &mut VisualTestContext) {
+/// A finger slides the row's formats along until `format` is clear of the
+/// arrow back and of the row's end.
+fn slide_to(cx: &mut VisualTestContext, format: &'static str) {
     let row = seen(cx, "phone-keys").expect("the row");
     let from = point(px(300.0), row.center().y);
-    let along = |step: i32| from - point(px(26.0 * step as f32), px(0.0));
-    touch(cx, TouchPhase::Started, from);
-    for step in 1..=10 {
-        touch(cx, TouchPhase::Moved, along(step));
+    let along = |step: i32| from - point(px(20.0 * step as f32), px(0.0));
+    for _ in 0..6 {
+        let at = seen(cx, format).unwrap_or_else(|| panic!("{format} is laid out"));
+        if at.right() <= row.right() {
+            return;
+        }
+        touch(cx, TouchPhase::Started, from);
+        for step in 1..=10 {
+            touch(cx, TouchPhase::Moved, along(step));
+        }
+        // It rests before it lifts: nothing coasts on.
+        std::thread::sleep(Duration::from_millis(120));
+        touch(cx, TouchPhase::Moved, along(10));
+        touch(cx, TouchPhase::Ended, along(10));
+        pump(cx);
     }
-    // It rests before it lifts: nothing coasts on.
-    std::thread::sleep(Duration::from_millis(120));
-    touch(cx, TouchPhase::Moved, along(10));
-    touch(cx, TouchPhase::Ended, along(10));
-    pump(cx);
+    panic!("{format} does not come");
 }
 
 /// The row has every format the desktop's floating bar has, for a page's
@@ -370,26 +379,27 @@ fn the_formats_are_the_desktops_and_slide(cx: &mut TestAppContext) {
             .read_with(cx, |p, _| p.assist().clone());
         assist.update(cx, |a, cx| {
             let keys = a.format_keys(cx);
-            keys.iter().map(|key| key.format.name()).collect::<Vec<_>>()
+            keys.iter().map(|key| key.format).collect::<Vec<_>>()
         })
     };
-    let marks = ["bold", "italic", "underline", "strike", "code", "highlight"];
-    let blocks = ["h1", "h2", "h3", "quote", "list"];
-    assert_eq!(names(cx), [&marks[..], &blocks[..]].concat());
+    let mut every = Format::WORDS.to_vec();
+    every.extend(Format::PARAGRAPHS.concat());
+    assert_eq!(names(cx), every, "the one list there is");
 
     let row = seen(cx, "phone-keys").expect("the row");
     let back = seen(cx, "phone-keys-back").expect("the arrow back");
     assert!(seen(cx, "phone-keys-format-highlight").unwrap().right() < row.right());
-    let last = seen(cx, "phone-keys-format-list").expect("laid out");
+    let last = seen(cx, "phone-keys-format-callout").expect("laid out");
     assert!(last.left() > row.right(), "{last:?} is past {row:?}");
     // A finger along the row brings it; the arrow and the keyboard stay.
-    slide_formats(cx);
-    assert_eq!(seen(cx, "phone-keys-back"), Some(back));
-    let last = seen(cx, "phone-keys-format-list").unwrap();
-    assert!(last.right() <= row.right() && last.left() > back.right());
-    assert!(writing(&view, cx));
+    slide_to(cx, "phone-keys-format-h3");
     press(cx, "phone-keys-format-h3");
     assert_eq!(first_kind(&view, cx), BlockKind::H3);
+    slide_to(cx, "phone-keys-format-callout");
+    assert_eq!(seen(cx, "phone-keys-back"), Some(back));
+    let last = seen(cx, "phone-keys-format-callout").unwrap();
+    assert!(last.right() <= row.right() && last.left() > back.right());
+    assert!(writing(&view, cx));
 
     // Opened again it begins at its first.
     press(cx, "phone-keys-back");
@@ -1570,17 +1580,18 @@ fn a_comment_has_the_row_over_the_keyboard(cx: &mut TestAppContext) {
     press(cx, "phone-keys-formats");
     assert!(seen(cx, "phone-keys-format-strike").is_some());
     assert!(seen(cx, "phone-keys-format-highlight").is_some());
-    assert!(seen(cx, "phone-keys-format-list").is_some());
+    assert!(seen(cx, "phone-keys-format-bullet").is_some());
     assert!(seen(cx, "phone-keys-format-h1").is_none(), "no headings");
     let rich = |cx: &mut VisualTestContext| comment.read_with(cx, |c, cx| c.rich_value(cx));
     let plain = rich(cx);
+    slide_to(cx, "phone-keys-format-quote");
     press(cx, "phone-keys-format-quote");
     let quoted = rich(cx);
     assert_ne!(quoted, plain);
     press(cx, "phone-keys-format-quote");
     assert_eq!(rich(cx), plain, "again: off");
-    slide_formats(cx);
-    press(cx, "phone-keys-format-list");
+    slide_to(cx, "phone-keys-format-bullet");
+    press(cx, "phone-keys-format-bullet");
     assert_ne!(rich(cx), plain);
     assert!(words(cx).0, "it keeps the keyboard");
     press(cx, "phone-keys-back");

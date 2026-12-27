@@ -14,10 +14,7 @@
 
 use std::time::Duration;
 
-use dr_editor::assist::{
-    Assist,
-    phone::{Format, Keys},
-};
+use dr_editor::assist::{Assist, phone::Keys};
 use dr_i18n::keys;
 use dr_ui::{
     Theme,
@@ -444,12 +441,13 @@ fn formats(
         cx,
     );
     let mut keys = div().flex().flex_row().items_center();
-    let mut of_words = true;
+    let mut group = None;
     for key in assist.update(cx, |a, cx| a.format_keys(cx)) {
         let assist = assist.clone();
         let format = key.format;
-        // What is for words, then what is for a paragraph.
-        if std::mem::replace(&mut of_words, matches!(format, Format::Mark(_))) && !of_words {
+        let first = group.is_none();
+        let another = group.replace(format.group()) != Some(format.group());
+        if another && !first {
             keys = keys.child(
                 div()
                     .flex_none()
@@ -460,7 +458,7 @@ fn formats(
             );
         }
         keys = keys.child(icon_button(
-            SharedString::from(format!("phone-keys-format-{}", format.name())),
+            SharedString::from(format!("phone-keys-format-{}", format.id())),
             key.icon,
             key.label,
             key.on,

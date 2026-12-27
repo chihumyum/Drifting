@@ -35,6 +35,7 @@ crate::assets::masks! {
     Close => "close",
     Cloud => "cloud",
     Code => "code",
+    CodeBlock => "code-block",
     Comment => "comment",
     CommentPlus => "comment-plus",
     Copy => "copy",

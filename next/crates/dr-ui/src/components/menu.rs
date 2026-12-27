@@ -15,8 +15,9 @@ use std::rc::Rc;
 
 use gpui::{
     AnyElement, App, Bounds, BoxShadow, ClickEvent, ElementId, Hsla, InteractiveElement,
-    IntoElement, ParentElement, Pixels, RenderOnce, SharedString, StatefulInteractiveElement,
-    Styled, Window, canvas, div, point, prelude::FluentBuilder as _, px,
+    IntoElement, ParentElement, Pixels, RenderOnce, ScrollHandle, SharedString,
+    StatefulInteractiveElement, Styled, Window, canvas, div, point, prelude::FluentBuilder as _,
+    px,
 };
 
 use crate::{
@@ -345,6 +346,10 @@ pub struct Menu {
     width: MenuWidth,
     width_px: Option<f32>,
     most: Option<f32>,
+    /// What its rows scroll by, and whether to bring the current one in.
+    scroll: Option<(ScrollHandle, bool)>,
+    /// The place of the current row among its children.
+    current: Option<usize>,
     children: Vec<AnyElement>,
 }
 
@@ -355,6 +360,8 @@ impl Menu {
             width: MenuWidth::Standard,
             width_px: None,
             most: None,
+            scroll: None,
+            current: None,
             children: Vec::new(),
         }
     }
@@ -383,7 +390,17 @@ impl Menu {
         self
     }
 
+    /// Its rows, past a height ([`Self::at_most`]), scroll by `scroll`;
+    /// `bring`: to where the current one shows, for one chosen by a key.
+    pub fn scrolled_by(mut self, scroll: &ScrollHandle, bring: bool) -> Self {
+        self.scroll = Some((scroll.clone(), bring));
+        self
+    }
+
     pub fn item(mut self, item: MenuItem) -> Self {
+        if item.current {
+            self.current = Some(self.children.len());
+        }
         self.children.push(item.into_any_element());
         self
     }
@@ -412,22 +429,33 @@ impl RenderOnce for Menu {
         let theme = Theme::of(window, cx);
         let p = theme.palette;
         let w = self.width_px.unwrap_or(self.width.px());
-        let rows = div()
-            .relative()
-            .py(px(m::PAD_Y))
-            .flex()
-            .flex_col()
-            .children(self.children);
         let rows = match self.most {
-            Some(most) => super::scroll_y(child_id(&self.id, "rows"))
-                .debug_selector({
-                    let rows = child_id(&self.id, "rows").to_string();
-                    move || rows
-                })
-                .max_h(px(most))
-                .child(rows)
+            Some(most) => {
+                let id = child_id(&self.id, "rows");
+                let selector = id.to_string();
+                let rows = super::scroll_y(id)
+                    .debug_selector(move || selector)
+                    .max_h(px(most))
+                    .py(px(m::PAD_Y));
+                match self.scroll {
+                    Some((scroll, bring)) => {
+                        if bring && let Some(current) = self.current {
+                            scroll.scroll_to_item(super::before_items(cx) + current);
+                        }
+                        rows.track_scroll(&scroll)
+                    }
+                    None => rows,
+                }
+                .children(self.children)
+                .into_any_element()
+            }
+            None => div()
+                .relative()
+                .py(px(m::PAD_Y))
+                .flex()
+                .flex_col()
+                .children(self.children)
                 .into_any_element(),
-            None => rows.into_any_element(),
         };
         glass::surface(
             Ground::flat(p.desk),

@@ -29,13 +29,10 @@ use gpui::{
     StyledImage as _, TouchPhase, WeakEntity, Window, canvas, div, img,
     prelude::FluentBuilder as _, px,
 };
+use gpui_prose::ProseEditor;
 use gpui_prose::input::actions;
-use gpui_prose::schema::block;
-use gpui_prose::text::{BlockKind, ORIGIN_USER};
-use gpui_prose::{HostStep, ProseEditor};
-use loro::LoroValue;
 
-use super::{Assist, AssistProfile, BlockChoice, NoteChoice, OpenCard};
+use super::{Assist, AssistProfile, Format, OpenCard};
 
 /// What an item of the system's menu does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,30 +65,6 @@ pub enum Keys {
     Selected,
     /// The formats, for the caret's paragraph or the words selected.
     Formats,
-}
-
-/// A format of the row.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Format {
-    Block(BlockChoice),
-    Mark(&'static str),
-    List,
-}
-
-impl Format {
-    /// What its button is called where nobody reads it.
-    pub fn name(self) -> &'static str {
-        match self {
-            Format::Mark(key) => key,
-            Format::Block(BlockChoice::Body) => "body",
-            Format::Block(BlockChoice::H1) => "h1",
-            Format::Block(BlockChoice::H2) => "h2",
-            Format::Block(BlockChoice::H3) => "h3",
-            Format::Block(BlockChoice::Quote) => "quote",
-            Format::Block(BlockChoice::Rule) => "rule",
-            Format::List => "list",
-        }
-    }
 }
 
 /// One of the row's formats, as it is where the author is.
@@ -187,89 +160,30 @@ impl Assist {
         cx.notify();
     }
 
-    /// The row's formats, in its order: the marks the desktop's bar has, then
-    /// what a whole paragraph can be. A comment has no headings.
+    /// The row's formats, those of the desktop's bar ([`Format`]): what words
+    /// can be, then what a whole paragraph can be.
     pub fn format_keys(&self, cx: &mut Context<Self>) -> Vec<FormatKey> {
-        let (marks, blocks) = self.active_formats(cx);
         let strings = crate::file_host::strings(cx);
-        let mut keys: Vec<FormatKey> = super::marks(&strings)
+        let mut formats = Format::WORDS.to_vec();
+        formats.extend(Format::paragraphs(self.profile).flatten());
+        let on = self.active(&formats, cx);
+        formats
             .into_iter()
-            .zip(marks)
-            .map(|((key, icon, label), on)| FormatKey {
-                format: Format::Mark(key),
-                icon,
-                label,
+            .zip(on)
+            .map(|(format, on)| FormatKey {
+                format,
+                icon: format.icon(),
+                label: format.label(&strings),
                 on,
             })
-            .collect();
-        let block = |choice: BlockChoice, on: bool| FormatKey {
-            format: Format::Block(choice),
-            icon: choice.icon(),
-            label: self.block_label(choice),
-            on,
-        };
-        if self.profile == AssistProfile::Full {
-            keys.extend([
-                block(BlockChoice::H1, blocks.h1),
-                block(BlockChoice::H2, blocks.h2),
-                block(BlockChoice::H3, blocks.h3),
-            ]);
-        }
-        keys.extend([
-            block(BlockChoice::Quote, blocks.quote),
-            FormatKey {
-                format: Format::List,
-                icon: NoteChoice::Bullet.icon(),
-                label: strings.slash_bullet_list,
-                on: blocks.list,
-            },
-        ]);
-        keys
+            .collect()
     }
 
     /// Puts `format` on the selected words (or the caret's paragraph), or
     /// takes it off where they have it. The words stay selected.
     pub fn apply_format(&mut self, format: Format, window: &mut Window, cx: &mut Context<Self>) {
         let held = self.editor.read(cx).holds_selection();
-        let on = self
-            .format_keys(cx)
-            .iter()
-            .any(|key| key.format == format && key.on);
-        match format {
-            Format::Mark(key) => self.bar_mark(key, window, cx),
-            Format::Block(BlockChoice::Quote) => {
-                self.take_bar(cx);
-                self.bar_block(BlockChoice::Quote, window, cx);
-            }
-            Format::Block(choice) => {
-                let kind = match choice {
-                    _ if on => BlockKind::Body,
-                    BlockChoice::H1 => BlockKind::H1,
-                    BlockChoice::H2 => BlockKind::H2,
-                    BlockChoice::H3 => BlockKind::H3,
-                    _ => BlockKind::Body,
-                };
-                self.editor
-                    .update(cx, |e, cx| e.set_paragraphs(kind, window, cx));
-            }
-            Format::List => {
-                let sel = self.editor.read(cx).selection();
-                if sel.spans_chapters() {
-                    return;
-                }
-                let range = sel.range();
-                self.write(sel.chapter, HostStep::Own, window, cx, move |doc| {
-                    for ix in doc.line_of(range.start)..=doc.line_of(range.end) {
-                        let list = (!on).then(|| LoroValue::from("bullet"));
-                        doc.set_block_attr(ix, block::LIST, list, ORIGIN_USER);
-                        if on {
-                            doc.set_block_attr(ix, block::LIST_LEVEL, None, ORIGIN_USER);
-                        }
-                    }
-                    None
-                });
-            }
-        }
+        self.format(format, window, cx);
         if held {
             self.editor.update(cx, |e, _| e.keep_held());
         }
