@@ -397,7 +397,7 @@ fn the_buttons_by_the_traffic_lights_are_clear_glass(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_split_seams_pill_is_clear_glass(cx: &mut TestAppContext) {
     use dr_shell::{
-        nav::{Open, Side, Target},
+        nav::{Open, Side, Tab, Target},
         workspace::{SPLIT_SEAM, SPLIT_SEAM_CONTROLS},
     };
     let (_dir, lib, id) = seed();
@@ -460,7 +460,53 @@ fn the_split_seams_pill_is_clear_glass(cx: &mut TestAppContext) {
             through.is_empty(),
             "the seam's line stops at the pill: {through:?}"
         );
+        // Both halves lie under it: the right one covered half of it (the
+        // author, 2026-12-28: 「中间的按钮被遮挡了」).
+        let quads = window.painted_quads();
+        let rim = quads
+            .iter()
+            .filter(|q| {
+                (q.bounds.size.width.0 - pill.size.width.0).abs() < scale
+                    && q.bounds.contains(&inside.center())
+            })
+            .map(|q| q.order)
+            .max()
+            .expect("the pill's rim");
+        let over: Vec<_> = quads
+            .iter()
+            .filter(|q| q.order > rim && q.bounds.size.width.0 > 200.0 * scale)
+            .filter(|q| q.bounds.intersects(&pill) && q.content_mask.bounds.intersects(&pill))
+            .map(|q| q.bounds)
+            .collect();
+        assert!(over.is_empty(), "over the pill: {over:?}");
     });
+    // It stays under a hand on its edge, off the seam, and works there; what
+    // is under it hears nothing.
+    let edge = pill.center() + gpui::point(pill.size.width / 2.0 - gpui::px(4.0), gpui::px(-15.0));
+    assert!(!seam.contains(&edge));
+    cx.simulate_mouse_move(edge, None, gpui::Modifiers::none());
+    pump(cx);
+    assert!(cx.debug_bounds(SPLIT_SEAM_CONTROLS).is_some());
+    let sides = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |ws, _| match ws.nav.active_tab() {
+            Some(Tab::Split(split)) => {
+                let of = |side| split.side(side).target.clone();
+                (of(Side::Left), of(Side::Right), split.focused)
+            }
+            _ => panic!("a split"),
+        })
+    };
+    let before = sides(cx);
+    cx.simulate_click(edge, gpui::Modifiers::none());
+    pump(cx);
+    let after = sides(cx);
+    assert_eq!((&after.0, &after.1), (&before.1, &before.0), "swapped");
+    assert_ne!(after.2, before.2, "the same page has the focus");
+    // Away from it, it goes.
+    let away = pill.center() + gpui::point(gpui::px(200.0), gpui::px(0.0));
+    cx.simulate_mouse_move(away, None, gpui::Modifiers::none());
+    pump(cx);
+    assert!(cx.debug_bounds(SPLIT_SEAM_CONTROLS).is_none());
 }
 
 /// A level display that says which kind it is, where it was drawn.

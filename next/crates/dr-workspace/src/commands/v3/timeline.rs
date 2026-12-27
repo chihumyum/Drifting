@@ -530,7 +530,7 @@ pub struct PlaceIn {
     pub span: Option<f64>,
 }
 op! {
-    Place="timeline_view.place",Write,Book,"Place or move an entry in a timeline, optionally joining a lane in the same commit. Cards of one lane never overlap (one without a span is 4 wide): those it lands on make way to the right. A lane that takes nothing from elsewhere yet has its 「收别处的条目」 turned on by the entry joining it.",fn(cx,input:PlaceIn)->Done {
+    Place="timeline_view.place",Write,Book,"Place or move an entry in a timeline, optionally joining a lane in the same commit. Cards of one lane never overlap (one without a span is 4 wide): those it lands on make way to the right, so to put several in an order, start each where the one before it ends or later. A lane that takes nothing from elsewhere yet has its 「收别处的条目」 turned on by the entry joining it.",fn(cx,input:PlaceIn)->Done {
         // `from_host` is the workspace UI's drag (T9), hidden from the
         // Agent's and MCP's schema and refused for any other caller.
         if input.from_host.is_some() && !matches!(cx.actor(), crate::Actor::User) {
