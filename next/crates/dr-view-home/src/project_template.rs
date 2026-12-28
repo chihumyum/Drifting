@@ -1063,18 +1063,13 @@ impl Home {
                 div()
                     .id("v3-home-has-book-toggle")
                     .debug_selector(|| "v3-home-has-book-toggle".into())
-                    .role(gpui::Role::CheckBox)
-                    .aria_label(in_book_label.clone())
-                    .aria_toggled(if has_book {
-                        gpui::Toggled::True
-                    } else {
-                        gpui::Toggled::False
-                    })
-                    .child(Switch::new("v3-home-has-book", has_book).on_change(
-                        move |on, _, cx| {
-                            switch_home.update(cx, |h, cx| h.set_has_book(on, cx)).ok();
-                        },
-                    )),
+                    .child(
+                        Switch::new("v3-home-has-book", has_book)
+                            .label(in_book_label.clone())
+                            .on_change(move |on, _, cx| {
+                                switch_home.update(cx, |h, cx| h.set_has_book(on, cx)).ok();
+                            }),
+                    ),
             )
             .children(self.failed_line(Field::HasBook, window, cx));
         block = block.child(hrow(
