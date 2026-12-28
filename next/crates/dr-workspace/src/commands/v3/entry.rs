@@ -506,7 +506,7 @@ op! {
         }
         if let Some(overrides) = input.overrides {
             let had_below = e.has_below(&templates);
-            e.overrides = overrides.map(convert).transpose()?;
+            let stored = std::mem::replace(&mut e.overrides, overrides.map(convert).transpose()?);
             let has_below = e.has_below(&templates);
             if let Some(s) = &e.overrides {
                 let has_below_only_fields = s.default_template.is_some()
@@ -519,7 +519,7 @@ op! {
                         "only an entry with its level or accept switch on has below settings; turn one on first",
                     ));
                 }
-                settings_ok(s, &v)?;
+                settings_ok(s, stored.as_ref(), &v)?;
             }
         }
         // A mark change alone touches nothing the structural checks read.

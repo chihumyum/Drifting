@@ -208,6 +208,41 @@ fn v3_template_prose_is_book_scoped_and_copied_once() {
         .is_err()
     );
 }
+/// TPL-017: a new project has no chapter yet, so an Agent may delete 「章」;
+/// the manuscript's default is then none, and entries can still be made there.
+#[test]
+fn a_level_whose_default_template_was_deleted_still_takes_new_entries() {
+    let e = env();
+    let b = project(&e);
+    let ms = root(&e, &b, "tpl-manuscript");
+    e.call(
+        "entry_template.delete",
+        json!({"book":b,"id":"tpl-chapter"}),
+    );
+    let made = e.out(
+        "entry.create",
+        json!({"book":b,"parent":ms,"title":"第一章"}),
+    );
+    assert!(made["template"].is_null(), "{made}");
+    // The manuscript's own template can still be edited.
+    let mut template = e
+        .out("entry_template.list", json!({"book":b}))
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == "tpl-manuscript")
+        .unwrap()
+        .clone();
+    template["name"] = json!("稿子");
+    e.call("entry_template.put", json!({"book":b,"template":template}));
+    // Naming one that is gone anew is refused.
+    let mut group = template.clone();
+    group["id"] = json!("tpl-new");
+    assert!(
+        e.try_call("entry_template.put", json!({"book":b,"template":group}))
+            .is_err()
+    );
+}
 #[test]
 fn v3_structure_validation_happens_before_writes() {
     let e = env();

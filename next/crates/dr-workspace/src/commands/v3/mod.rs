@@ -114,7 +114,12 @@ fn template_of(v: &BookViewV3<'_>, id: &str) -> Result<m::EntryTemplate> {
 fn changes_ok(before: &BookGraphV3, after: &BookGraphV3) -> Result<()> {
     Ok(after.check_against(before)?)
 }
-fn settings_ok(settings: &m::LevelSettingsOverride, v: &BookViewV3<'_>) -> Result<()> {
+/// `stored`: what the entry has now; a template it already names may be gone.
+fn settings_ok(
+    settings: &m::LevelSettingsOverride,
+    stored: Option<&m::LevelSettingsOverride>,
+    v: &BookViewV3<'_>,
+) -> Result<()> {
     let templates = v.templates_map();
     if settings.display.as_ref().is_some_and(|d| !d.is_known())
         || settings
@@ -124,7 +129,9 @@ fn settings_ok(settings: &m::LevelSettingsOverride, v: &BookViewV3<'_>) -> Resul
     {
         return Err(WsError::invalid("unknown level display or formatting mode"));
     }
-    if let Some(Some(id)) = &settings.default_template {
+    if let Some(Some(id)) = &settings.default_template
+        && stored.is_none_or(|stored| stored.default_template != settings.default_template)
+    {
         m::check_entry_template(&templates, Some(id))?;
     }
     if let Some(Some(id)) = &settings.home {

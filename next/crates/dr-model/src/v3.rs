@@ -2362,9 +2362,26 @@ pub fn resolve_level_settings_with_sources(
 fn inherit_settings(
     acc: &mut LevelSettingsOverride,
     from: &LevelSettingsOverride,
+    templates: &BTreeMap<EntryTemplateId, EntryTemplate>,
     source: impl Fn() -> LevelSettingSource,
     sources: &mut Option<&mut BTreeMap<String, LevelSettingSource>>,
 ) {
+    // A default that was deleted since (no entry used it yet, or another
+    // device did) reads as none set here: new entries can still be made.
+    let without;
+    let gone = from.default_template.iter().flatten();
+    let from = if gone
+        .into_iter()
+        .any(|id| check_entry_template(templates, Some(id)).is_err())
+    {
+        without = LevelSettingsOverride {
+            default_template: None,
+            ..from.clone()
+        };
+        &without
+    } else {
+        from
+    };
     if let Some(sources) = sources {
         macro_rules! provenance { ($($field:ident),*) => { $(
             if acc.$field.is_none() && from.$field.is_some() {
@@ -2423,6 +2440,7 @@ fn resolve_level_settings_inner(
             inherit_settings(
                 &mut acc,
                 ov,
+                templates,
                 || LevelSettingSource::Override { entry: id.clone() },
                 &mut sources,
             );
@@ -2431,6 +2449,7 @@ fn resolve_level_settings_inner(
             inherit_settings(
                 &mut acc,
                 &tpl.settings,
+                templates,
                 || LevelSettingSource::Template {
                     entry: id.clone(),
                     template: tpl.id.clone(),
@@ -3806,6 +3825,7 @@ mod tests {
             (tid("tpl-elements"), tpl_elements),
             (tid("tpl-category"), tpl_category),
             (tid("tpl-group"), tpl_group),
+            (tid("tpl-person"), template("tpl-person", "人物")),
         ]);
 
         let root = level_with("elements", None, "要素", Some("tpl-elements"));
@@ -3847,6 +3867,13 @@ mod tests {
         let overridden = resolve_level_settings(Some(&eid("grp-heroes")), &entries, &templates);
         assert!(!overridden.auto_link);
         assert_eq!(overridden.default_template, Some(tid("tpl-person")));
+
+        // A default template that was deleted is none (TPL-017).
+        let mut deleted = templates.clone();
+        deleted.get_mut(&tid("tpl-person")).unwrap().deleted_at = Some(Timestamp(2));
+        let without = resolve_level_settings(Some(&eid("grp-heroes")), &entries, &deleted);
+        assert_eq!(without.default_template, None);
+        assert_eq!(without.display, ChildDisplayMode::Island);
 
         // An ancestor whose `level` switch is off passes nothing down to residents
         // under it in the tree, even if `accept` is on for `cat-person` itself.
