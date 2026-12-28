@@ -9,7 +9,7 @@ use std::path::Path;
 
 use dr_samples::{
     ATTEMPTS_EXHAUSTED, MARKER_KEY, MARKER_SCOPE, MAX_ATTEMPTS, NOT_A_NEW_LIBRARY, OWNER_SCOPE,
-    Outcome, RECIPE, UNKNOWN_MARKER, book_ids, ensure_built_in, untouched,
+    Outcome, RECIPE, UNKNOWN_MARKER, book_ids, clear_interrupted, ensure_built_in, untouched,
 };
 use dr_store::OpenDoc;
 use dr_workspace::{Actor, Workspace};
@@ -668,6 +668,73 @@ fn an_interrupted_attempt_is_cleaned_up_and_attempts_run_out() {
     assert_eq!(ensure_built_in(&ws), exhausted);
     assert_eq!(ensure_built_in(&ws), exhausted);
     assert!(shelf(&ws).is_empty());
+}
+
+/// FRS-003: a launch killed while it wrote the samples, however far it was.
+/// The next one starts with a clean library; when the shelf already holds a
+/// sample open, that one stays whole.
+#[test]
+fn a_launch_killed_midway_leaves_no_broken_sample() {
+    let dir = tempfile::tempdir().unwrap();
+    let books = book_ids();
+    let choices = dr_samples::v3::MappingChoices::default();
+    let a_q = dr_samples::v3::a_q(&choices).unwrap();
+    let pride = dr_samples::v3::pride_and_prejudice(&choices).unwrap();
+    let token = "attempt-token-killed";
+    let ws = open(dir.path());
+    set_marker(
+        &ws,
+        json!({ "status": "creating", "recipe": RECIPE, "books": books, "attempts": 1,
+                "token": token }),
+    );
+    for book in &books {
+        ws.library()
+            .local_set(OWNER_SCOPE, book, token, Some(book))
+            .unwrap();
+    }
+    dr_samples::v3::write_book(ws.library(), &a_q).unwrap();
+    // The first chapter of the other one was only begun.
+    let begun = pride.prose[0].doc_id().to_string();
+    let genesis = dr_doc::prose::genesis(pride.prose[0].doc_id());
+    ws.library()
+        .open_doc(
+            &begun,
+            OpenDoc::CreateIfMissing {
+                kind: "body",
+                book_id: Some(&books[0]),
+                genesis: &|d| {
+                    d.import(&genesis).unwrap();
+                },
+            },
+        )
+        .unwrap()
+        .close();
+    let whole = stored(&ws, &books[1]);
+
+    // The shelf is quicker than the clean-up: nothing half goes.
+    let shelf_read = ws
+        .library()
+        .open_doc(&format!("book:{}", books[1]), OpenDoc::Existing)
+        .unwrap();
+    assert!(matches!(ensure_built_in(&ws), Outcome::Failed { .. }));
+    assert_eq!(stored(&ws, &books[1]), whole);
+    shelf_read.close();
+    ws.shutdown().unwrap();
+
+    // As the App opens a library: before its books are read.
+    let library = dr_store::Library::open(dir.path(), dr_workspace::library_options("test"));
+    let library = library.unwrap();
+    clear_interrupted(&library);
+    assert!(library.docs(None, None).unwrap().is_empty());
+    let ws = Workspace::open(library, Default::default()).unwrap();
+    assert_eq!(
+        ensure_built_in(&ws),
+        Outcome::Created {
+            books: books.clone()
+        }
+    );
+    assert_both_on_the_shelf(&ws, &books);
+    assert_eq!(marker(&ws)["attempts"], 2);
 }
 
 #[test]

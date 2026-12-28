@@ -352,7 +352,8 @@ pub fn write_book(
 }
 
 /// Returns `true` when every stored document for `sample.book_id()` in `lib`
-/// belongs to `sample` and matches its unmodified deterministic CRDT state.
+/// belongs to `sample` and holds nothing its unmodified deterministic CRDT
+/// state does not: all of it, or, where a quit cut the writing short, less.
 /// Any extra document, trashed document, or post-import edit returns `false`.
 pub fn is_unmodified_subset(
     lib: &dr_store::Library,
@@ -417,9 +418,7 @@ pub fn is_unmodified_subset(
         expected.import(&genesis).map_err(|e| e.to_string())?;
         expected.import(&updates).map_err(|e| e.to_string())?;
         let actual = lib.load_copy(&info.doc_id).map_err(|e| e.to_string())?;
-        if actual.oplog_frontiers() != expected.oplog_frontiers()
-            || actual.state_vv() != expected.state_vv()
-        {
+        if !expected.oplog_vv().includes_vv(&actual.oplog_vv()) {
             return Ok(false);
         }
     }

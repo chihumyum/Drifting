@@ -323,6 +323,7 @@ pub fn open_failure_code(error: &WsError) -> String {
 
 fn open_at(data: &Path, library_dir: &Path, app_version: &str) -> dr_workspace::Result<Workspace> {
     let lib = dr_store::Library::open(library_dir, options(data, app_version))?;
+    dr_samples::clear_interrupted(&lib);
     Workspace::open(lib, WorkspaceOptions::default())
 }
 
