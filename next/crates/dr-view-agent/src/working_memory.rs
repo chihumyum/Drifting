@@ -48,7 +48,11 @@ impl WorkingMemoryView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let editor = cx.new(|cx| TextArea::new("working-memory-editor", window, cx).framed(14.0));
+        let editor = cx.new(|cx| {
+            TextArea::new("working-memory-editor", window, cx)
+                .framed(14.0)
+                .at_most(14.0)
+        });
         let input = cx.subscribe(&editor, |view, _, event, cx| {
             if matches!(event, FieldEvent::Submitted(_)) {
                 view.save(cx);
@@ -252,7 +256,8 @@ impl WorkingMemoryView {
                         view.notice = Some(if clear { k::CLEARED } else { k::SAVED });
                     }
                     Ok(Err((conflict, error))) => {
-                        view.error = Some(error);
+                        // What the notice says of a conflict is all of it.
+                        view.error = (!conflict).then_some(error);
                         view.notice = Some(if conflict {
                             if clear {
                                 k::CONFLICT_CLEAR
@@ -439,15 +444,17 @@ impl Render for WorkingMemoryView {
         if let Some(key) = self.notice {
             body = body.child(
                 div()
+                    .debug_selector(|| "working-notice".into())
                     .font_role(Role::Ui)
                     .type_px(s.caption, s.line_caption)
                     .text_color(muted)
-                    .child(t(cx, key)),
+                    .child(text::wrapped(t(cx, key))),
             );
         }
         if let Some(error) = &self.error {
             body = body.child(
                 div()
+                    .debug_selector(|| "working-error".into())
                     .font_role(Role::Ui)
                     .type_px(s.caption, s.line_caption)
                     .text_color(p.danger.solid())

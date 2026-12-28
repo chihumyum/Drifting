@@ -291,7 +291,10 @@ impl EntryHistoryDialog {
                     Ok(_) => {
                         d.error = None;
                         d.restored = true;
-                        d.preview = None;
+                        // The entry has the name it had then.
+                        if let Some(preview) = d.preview.take() {
+                            d.title = preview.point.title;
+                        }
                         d.selected = None;
                         cx.emit(HistoryEvent::Restored {
                             doc: format!("entry:{}", d.target.entry),
@@ -520,8 +523,11 @@ impl Render for EntryHistoryDialog {
                 ),
             );
         } else if self.restored {
-            dialog =
-                dialog.status(div().child(self.strings.t(keys::snapshot_history::RESTORE_SUCCESS)));
+            dialog = dialog.status(
+                div()
+                    .debug_selector(|| "entry-history-restored".into())
+                    .child(self.strings.t(keys::snapshot_history::RESTORE_SUCCESS)),
+            );
         }
         div()
             .track_focus(&self.focus)

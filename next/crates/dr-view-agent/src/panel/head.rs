@@ -612,6 +612,7 @@ impl Render for PanelHead {
         let (p, s, rail) = (theme.palette, theme.scale, theme.density.rail());
         let state = self.panel.read(cx);
         let metrics = state.context_metrics();
+        let left_out = state.left_out(cx);
         let aside_shown = state.columns(cx).map(|columns| columns.aside.is_some());
         // A phone's head has the pills beside the paper too, and the ring,
         // whose card has the rest.
@@ -650,6 +651,14 @@ impl Render for PanelHead {
                         ("safety", &format_compact_tokens(safety)),
                     ],
                 );
+                let tip = match &left_out {
+                    Some(left_out) => format!(
+                        "{tip}
+{left_out}"
+                    )
+                    .into(),
+                    None => tip,
+                };
                 div()
                     .id("agent-context-ring")
                     .debug_selector(|| "agent-context-ring".into())

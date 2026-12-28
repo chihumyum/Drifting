@@ -919,6 +919,22 @@ impl AgentPanel {
         t(cx, k::NEW_CONVERSATION)
     }
 
+    /// How much of the conversation the last request went without, if any:
+    /// the model does not know of it.
+    pub(super) fn left_out(&self, cx: &gpui::App) -> Option<SharedString> {
+        let bd = &self.front_snapshot()?.context.as_ref()?.breakdown;
+        (bd.compacted_count > 0).then(|| {
+            tf(
+                cx,
+                dr_i18n::keys::agent_context::LEFT_OUT,
+                &[
+                    ("count", &bd.compacted_count),
+                    ("saved", &format_compact_tokens(bd.compacted_tokens_saved)),
+                ],
+            )
+        })
+    }
+
     pub(super) fn context_metrics(&self) -> Option<(u64, u64, u64, u64, u64)> {
         // Its own until the next conversation is read.
         let snapshot = self.front_snapshot()?;
@@ -3494,7 +3510,7 @@ impl AgentPanel {
             (k::context::categories::TOOL_CALLS, bd.tool_calls),
             (k::context::categories::TOOL_RESULTS, bd.tool_results),
             (
-                k::context::categories::COMPACTION_SUMMARIES,
+                dr_i18n::keys::agent_context::LEFT_OUT_NOTE,
                 bd.compaction_summaries,
             ),
         ];
@@ -3529,19 +3545,9 @@ impl AgentPanel {
                     ),
             );
         }
-        let compaction_text = if bd.compacted_count == 0 {
-            t(cx, k::context::COMPACTION_NONE)
-        } else {
-            tf(
-                cx,
-                k::context::COMPACTION_DETAIL,
-                &[
-                    ("saved", &format_compact_tokens(bd.compacted_tokens_saved)),
-                    ("stages", &"bounded projection"),
-                    ("count", &bd.compacted_count),
-                ],
-            )
-        };
+        let compaction_text = self
+            .left_out(cx)
+            .unwrap_or_else(|| t(cx, dr_i18n::keys::agent_context::ALL_SENT));
         // The body takes the card's width (it was a fixed 420 inside the
         // 420 card, its 20px padding pushing every row's end out past the
         // card's edge), and its words wrap there (2026-12-03).
@@ -3657,10 +3663,13 @@ impl AgentPanel {
                             .weight(weight::MEDIUM)
                             .type_px(s.caption, s.line_caption)
                             .text_color(p.ink(2).solid())
-                            .child(t(cx, k::context::COMPACTION)),
+                            .child(t(cx, dr_i18n::keys::agent_context::EARLIER)),
                     )
                     .child(
                         div()
+                            .when(bd.compacted_count > 0, |el| {
+                                el.debug_selector(|| "agent-context-left-out".into())
+                            })
                             .min_w_0()
                             .type_px(s.caption, s.line_caption)
                             .text_color(p.ink(3).solid())

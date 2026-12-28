@@ -1470,6 +1470,122 @@ fn conversations_are_pills_over_the_filled_one(cx: &mut TestAppContext) {
             .library()
             .local_get("agent.conversation_title", first.as_str())
             .unwrap()
+/// X-agt2-1, 3: a long memory pushed 「保存」 out of the window, and the
+/// notice that the Agent had changed it ran out of its card.
+#[gpui::test]
+fn a_long_memory_is_edited_with_its_buttons_in_sight(cx: &mut TestAppContext) {
+    use dr_agent::memory::{self, UpdatedBy};
+    let fixture = Fixture::new();
+    let driver = Arc::new(ScriptedDriver::new(vec![reply("答一")]));
+    let (lib, book) = (fixture.ws.library(), &fixture.books[0]);
+    let written = memory::replace(
+        lib,
+        book,
+        0,
+        &[fixture.text[1].as_str(); 120].join("\n\n"),
+        UpdatedBy::Agent,
+    )
+    .unwrap();
+    let (views, cx) = open(cx, &fixture, driver);
+    say(&views.panel, "问一", 1, cx);
+    cx.simulate_resize(gpui::size(gpui::px(980.), gpui::px(700.)));
+    cx.update(|window, cx| {
+        views
+            .panel
+            .update(cx, |panel, cx| panel.toggle_memory(true, window, cx))
+    });
+    wait(cx, |cx| cx.debug_bounds("working-edit").is_some());
+    click_on(cx, "working-edit");
+    wait(cx, |cx| cx.debug_bounds("working-save").is_some());
+    let card = cx.debug_bounds("agent-memory-working").unwrap();
+    for button in ["working-save", "working-cancel"] {
+        let at = cx.debug_bounds(button).unwrap();
+        assert!(at.bottom() <= gpui::px(700.), "{button}: {at:?}");
+    }
+
+    memory::replace(lib, book, written.revision, "改过了", UpdatedBy::Agent).unwrap();
+    click_on(cx, "working-save");
+    wait(cx, |cx| cx.debug_bounds("working-notice").is_some());
+    let notice = cx.debug_bounds("working-notice").unwrap();
+    assert!(notice.left() >= card.left() && notice.right() <= card.right());
+    assert!(cx.debug_bounds("working-error").is_none(), "said once");
+    close(&views, &fixture, cx);
+}
+
+/// AGT-007: the older messages took the place of the ones being read.
+#[gpui::test]
+fn earlier_messages_come_in_above_the_ones_being_read(cx: &mut TestAppContext) {
+    const TURNS: usize = 24;
+    let fixture = Fixture::new();
+    let driver = Arc::new(ScriptedDriver::new(
+        (0..TURNS).map(|_| reply(&fixture.text[1])).collect(),
+    ));
+    let (views, cx) = open(cx, &fixture, driver);
+    for sent in 1..=TURNS {
+        say(&views.panel, &fixture.text[0], sent, cx);
+    }
+    for _ in 0..4 {
+        cx.simulate_event(gpui::ScrollEvent {
+            position: gpui::point(gpui::px(170.), gpui::px(300.)),
+            delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(40_000.))),
+            ..Default::default()
+        });
+        draw(cx);
+    }
+    let messages: Vec<&'static str> = snapshot(&views.panel, cx)
+        .unwrap()
+        .messages
+        .iter()
+        .map(|message| leak(format!("agent-message-{}", message.id)))
+        .collect();
+    let first = messages
+        .iter()
+        .position(|id| cx.debug_bounds(id).is_some())
+        .expect("a message in sight");
+    assert!(first > 0);
+    let was = cx.debug_bounds(messages[first]).unwrap();
+    click_on(cx, "agent-load-earlier");
+    draw(cx);
+    let now = cx
+        .debug_bounds(messages[first])
+        .expect("the one being read is still in sight");
+    assert!(
+        (now.top() - was.top()).abs() < gpui::px(80.),
+        "{was:?} {now:?}"
+    );
+    close(&views, &fixture, cx);
+}
+
+/// X-agt2-5: the model was no longer given the beginning of the
+/// conversation, and nothing said so.
+#[gpui::test]
+fn what_the_model_was_not_given_is_said(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let long = "船".repeat(24_000);
+    let driver = Arc::new(ScriptedDriver::new(vec![reply(&long), reply("答二")]));
+    let (views, cx) = open(cx, &fixture, driver);
+    views.connections.update(cx, |connections, cx| {
+        let server = LocalServer {
+            id: "synthetic-server".into(),
+            base_url: "http://127.0.0.1:9".into(),
+            label: "Synthetic".into(),
+            has_key: false,
+            manual: true,
+            models: vec![LocalServerModel::new("example-chat", Some(32_768))],
+        };
+        connections.put_local(server, true, cx);
+    });
+    say(&views.panel, "问一", 1, cx);
+    views.panel.update(cx, |panel, cx| panel.toggle_context(cx));
+    draw(cx);
+    assert!(cx.debug_bounds("agent-context-body").is_some());
+    assert!(cx.debug_bounds("agent-context-left-out").is_none());
+    say(&views.panel, "问二", 2, cx);
+    draw(cx);
+    assert!(cx.debug_bounds("agent-context-left-out").is_some());
+    close(&views, &fixture, cx);
+}
+
             .filter(|_| views.panel.read_with(cx, |panel, _| panel.is_settled()))
     };
     assert_eq!(named(cx), None);

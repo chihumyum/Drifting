@@ -108,6 +108,16 @@ fn preview_confirmation_and_failed_restore_preserve_author_input_and_require_fre
     assert!(d.read_with(cx, |d, _| d.error.is_none()
         && d.restored
         && d.preview.is_none()));
+    // X-agt2-2: the card is headed by the name the entry has now, and what
+    // was done is said inside it (in English it ran out past its edge).
+    let title = call(&ws, "entry.get", json!({"book":book,"id":entry}))["title"].clone();
+    assert_eq!(d.read_with(cx, |d, _| json!(d.title)), title);
+    let card = cx.debug_bounds("entry-history-dialog").unwrap();
+    let told = cx.debug_bounds("entry-history-restored").unwrap();
+    assert!(
+        told.left() >= card.left() && told.right() <= card.right(),
+        "{told:?} in {card:?}"
+    );
     assert_eq!(
         call(
             &ws,
