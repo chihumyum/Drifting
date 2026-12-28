@@ -1,0 +1,230 @@
+//! Getting about in settings: its rail, its search, its keys and what a
+//! screen reader finds there (the release test's findings, 2026-12-28).
+
+use dr_shell::settings::{
+    SettingsFile,
+    panel::SettingsPanel,
+    registry::{self, Section},
+};
+use dr_shell::{Services, ShellInfo, Workspace};
+use dr_testkit::seed::{self, Preset};
+use gpui::{Bounds, Entity, Modifiers, Pixels, TestAppContext, VisualTestContext, point, px, size};
+
+const VERSION: &str = "0.2.0-dev";
+
+fn init(services: Services, cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        let _ = dr_ui::init(cx);
+        dr_shell::init(
+            ShellInfo {
+                app_name: "Drifting Next",
+                bundle_id: "cc.drifting.next.dev",
+                version: VERSION,
+                url_scheme: "drifting-next-dev",
+                forced_appearance: None,
+            },
+            services,
+            SettingsFile::in_memory(),
+            cx,
+        );
+        dr_shell::strings::Strings::install(dr_i18n::Locale::ZhCn, cx);
+    });
+}
+
+fn draw(vcx: &mut VisualTestContext) {
+    vcx.run_until_parked();
+    vcx.update(|window, cx| {
+        window.refresh();
+        window.draw(cx).clear(cx);
+    });
+    vcx.run_until_parked();
+}
+
+fn bounds(vcx: &mut VisualTestContext, selector: String) -> Option<Bounds<Pixels>> {
+    vcx.debug_bounds(Box::leak(selector.into_boxed_str()))
+}
+
+fn page(cx: &mut TestAppContext) -> (Entity<SettingsPanel>, &mut VisualTestContext) {
+    init(Services::default(), cx);
+    let (panel, vcx) = cx.add_window_view(SettingsPanel::new);
+    vcx.simulate_resize(size(px(1440.0), px(900.0)));
+    draw(vcx);
+    (panel, vcx)
+}
+
+/// X-wnd-5: a section already in the window's lower part stayed there.
+#[gpui::test]
+fn a_section_pressed_comes_to_the_top(cx: &mut TestAppContext) {
+    let (_panel, vcx) = page(cx);
+    for section in [Section::Keys, Section::Language, Section::Editor] {
+        let row = bounds(vcx, format!("settings-rail-{}", section.slug())).unwrap();
+        vcx.simulate_click(row.center(), Modifiers::default());
+        draw(vcx);
+        draw(vcx);
+        let slip = bounds(vcx, format!("settings-slip-{}", section.slug())).unwrap();
+        // The editor's preview stands between its name and its slip.
+        let most = if section == Section::Editor {
+            700.0
+        } else {
+            180.0
+        };
+        assert!(
+            slip.top() > px(0.0) && slip.top() < px(most),
+            "{}: {slip:?}",
+            section.slug()
+        );
+    }
+}
+
+/// X-agt2-4: the page was blank, and 「选择文件」 on a button is no word.
+#[gpui::test]
+fn the_search_reads_the_buttons_and_says_when_nothing_is_there(cx: &mut TestAppContext) {
+    let (panel, vcx) = page(cx);
+    let words = vcx.update(|_, cx| {
+        let word = registry::button_words("agent.history")[0];
+        dr_shell::strings::t(cx, word).to_string()
+    });
+    let found = vcx.update(|_, cx| {
+        dr_shell::settings::panel::search(&words, dr_shell::strings::Strings::get(cx))
+    });
+    assert_eq!(found, [(Section::Agent, Some(vec!["agent.history"]))]);
+    panel.update(vcx, |panel, cx| panel.set_query("没有这个设置", cx));
+    draw(vcx);
+    assert!(bounds(vcx, "settings-nothing".into()).is_some());
+    panel.update(vcx, |panel, cx| panel.set_query("", cx));
+    draw(vcx);
+    assert!(bounds(vcx, "settings-nothing".into()).is_none());
+}
+
+/// SET-035: 「app::OpenSettings」 was what the page called it, and ⌘B was
+/// taken without a word though the text keeps it.
+#[gpui::test]
+fn a_key_already_taken_is_said_by_its_name(cx: &mut TestAppContext) {
+    let (panel, vcx) = page(cx);
+    let main = if cfg!(target_os = "macos") {
+        "cmd"
+    } else {
+        "ctrl"
+    };
+    for (key, name) in [
+        (",", "「设置」"),
+        ("b", "「粗体」"),
+        ("shift-h", "「高亮」"),
+    ] {
+        panel.update(vcx, |panel, cx| panel.record("toggleBottomTimeline", cx));
+        vcx.simulate_keystrokes(&format!("{main}-{key}"));
+        let (id, said) = panel.read_with(vcx, |panel, _| panel.conflict()).unwrap();
+        assert_eq!(id, "toggleBottomTimeline");
+        assert!(said.contains(name), "{said}");
+    }
+    let stored = vcx.update(|_, cx| dr_shell::Settings::read(cx).key_bindings());
+    assert!(stored.is_empty(), "{stored:?}");
+}
+
+/// SET-005: Esc in an open list closed the page with it. X-jny-10: Esc in a
+/// number did nothing at all.
+#[gpui::test]
+fn esc_closes_the_list_then_the_page_and_a_number_lets_it_by(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let dir = tempfile::tempdir().unwrap();
+    let made = seed::generate_v3(Preset::Tiny, seed::DEFAULT_SEED).unwrap();
+    let lib = dr_workspace::Workspace::open_dir(dir.path(), VERSION).unwrap();
+    made.write_to(lib.library()).unwrap();
+    init(
+        Services {
+            library: Some(lib),
+            ..Services::default()
+        },
+        cx,
+    );
+    let (view, vcx) = cx.add_window_view(Workspace::new);
+    vcx.simulate_resize(size(px(1440.0), px(900.0)));
+    vcx.update(|window, _| window.activate_window());
+    let open = |vcx: &mut VisualTestContext| {
+        view.update_in(vcx, |ws, window, cx| ws.open_settings(window, cx));
+        draw(vcx);
+        draw(vcx);
+    };
+    let there = |vcx: &mut VisualTestContext| view.read_with(vcx, |ws, _| ws.settings.is_some());
+
+    open(vcx);
+    let select = bounds(vcx, registry::TEXT_SIZE.into()).unwrap();
+    vcx.simulate_click(select.center(), Modifiers::default());
+    draw(vcx);
+    draw(vcx);
+    assert!(bounds(vcx, "select-choice-scroll".into()).is_some());
+    vcx.simulate_keystrokes("escape");
+    draw(vcx);
+    assert!(bounds(vcx, "select-choice-scroll".into()).is_none());
+    assert!(there(vcx), "the page stays");
+    vcx.simulate_keystrokes("escape");
+    draw(vcx);
+    assert!(!there(vcx));
+
+    open(vcx);
+    vcx.update(|_, cx| {
+        view.update(cx, |ws, cx| {
+            let panel = ws.settings.clone().unwrap();
+            panel.update(cx, |panel, cx| panel.set_query("字号", cx));
+        })
+    });
+    draw(vcx);
+    draw(vcx);
+    let number = bounds(vcx, format!("{}-field", registry::FONT_SIZE)).unwrap();
+    vcx.simulate_click(
+        point(number.left() + px(14.0), number.center().y),
+        Modifiers::default(),
+    );
+    let select_all = if cfg!(target_os = "macos") {
+        "cmd-a"
+    } else {
+        "ctrl-a"
+    };
+    vcx.simulate_keystrokes(select_all);
+    // Out of range: nothing takes effect yet.
+    vcx.simulate_input("999");
+    draw(vcx);
+    vcx.simulate_keystrokes("escape");
+    draw(vcx);
+    assert!(there(vcx), "the number that was there comes back first");
+    vcx.simulate_keystrokes("escape");
+    draw(vcx);
+    assert!(!there(vcx));
+}
+
+/// SET-004: the node with the setting's name could not be pressed, and the
+/// one that could had no name.
+#[gpui::test]
+fn a_screen_reader_finds_one_switch_with_its_name(cx: &mut TestAppContext) {
+    let (_panel, vcx) = page(cx);
+    vcx.simulate_accessibility_activation();
+    draw(vcx);
+    draw(vcx);
+    let label = vcx.update(|_, cx| {
+        dr_shell::strings::t(cx, registry::find(registry::JUSTIFY).unwrap().label).to_string()
+    });
+    let tree = vcx
+        .update(|window, _| window.debug_a11y_tree_json())
+        .expect("the tree");
+    let tree: serde_json::Value = serde_json::from_str(&tree).unwrap();
+    let mut named = Vec::new();
+    fn walk(v: &serde_json::Value, label: &str, out: &mut Vec<serde_json::Value>) {
+        match v {
+            serde_json::Value::Object(map) => {
+                if map.get("label").and_then(|l| l.as_str()) == Some(label) {
+                    out.push(v.clone());
+                }
+                map.values().for_each(|v| walk(v, label, out));
+            }
+            serde_json::Value::Array(all) => all.iter().for_each(|v| walk(v, label, out)),
+            _ => {}
+        }
+    }
+    walk(&tree, &label, &mut named);
+    let switch: Vec<_> = named
+        .iter()
+        .filter(|n| n.to_string().contains("CheckBox") || n.to_string().contains("checkBox"))
+        .collect();
+    assert_eq!(switch.len(), 1, "{named:?}");
+    assert!(switch[0].to_string().to_lowercase().contains("click"));
+}

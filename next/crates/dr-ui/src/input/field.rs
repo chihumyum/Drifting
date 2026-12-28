@@ -191,6 +191,7 @@ pub struct TextField {
     mono: bool,
     bare: bool,
     secure: bool,
+    kept: Option<String>,
     trailing: Option<crate::components::Build>,
     last_layout: Option<ShapedLine>,
     last_bounds: Option<Bounds<Pixels>>,
@@ -247,6 +248,7 @@ impl TextField {
             mono: false,
             bare: false,
             secure: false,
+            kept: None,
             trailing: None,
             last_layout: None,
             last_bounds: None,
@@ -327,6 +329,18 @@ impl TextField {
         } else {
             index
         }
+    }
+
+    /// Esc puts `text`, what is stored, back over what was typed; with it
+    /// there already Esc is for what the field is on (a page closes).
+    pub fn kept(mut self, text: impl Into<String>) -> Self {
+        self.kept = Some(text.into());
+        self
+    }
+
+    /// Another text is stored now ([`Self::kept`]).
+    pub fn set_kept(&mut self, text: impl Into<String>) {
+        self.kept = Some(text.into());
     }
 
     /// No frame: the words alone, in the type of the text around them.
@@ -788,8 +802,16 @@ impl TextField {
     }
 
     fn cancel(&mut self, _: &Cancel, _: &mut Window, cx: &mut Context<Self>) {
-        if !self.composer.is_composing() {
-            cx.emit(FieldEvent::Cancelled);
+        if self.composer.is_composing() {
+            return;
+        }
+        match self.kept.clone() {
+            Some(kept) if kept == self.composer.text() => cx.propagate(),
+            Some(kept) => {
+                self.set_text(kept, cx);
+                cx.emit(FieldEvent::Cancelled);
+            }
+            None => cx.emit(FieldEvent::Cancelled),
         }
     }
 

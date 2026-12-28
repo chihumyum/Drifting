@@ -86,6 +86,9 @@ pub struct SettingsPanel {
     interceptor: Option<Subscription>,
     /// A refused rebinding: the shortcut and why.
     conflict: Option<(&'static str, SharedString)>,
+    /// The section last pressed in the rail or asked for from outside, until
+    /// the author scrolls: the last ones cannot come to the top.
+    pressed: Option<usize>,
     /// The diagnostics summary was copied (or could not be).
     copied: Option<bool>,
     _subscriptions: Vec<Subscription>,
@@ -127,6 +130,7 @@ pub fn search(query: &str, strings: &dr_i18n::I18n) -> Vec<(Section, Option<Vec<
                         hit(r.label)
                             || r.description.is_some_and(hit)
                             || r.group.is_some_and(hit)
+                            || registry::button_words(r.id).iter().any(|word| hit(*word))
                             || normalize(r.id).contains(&q)
                     })
                     .map(|r| r.id),
@@ -167,11 +171,13 @@ impl SettingsPanel {
             TextField::new("settings-font-family-manual", window, cx)
                 .small()
                 .placeholder(font_placeholder)
-                .with_text(initial_font)
+                .with_text(initial_font.clone())
+                .kept(initial_font)
         });
         let font_sub = cx.subscribe(&font_family_input, |panel, field, event, cx| {
             if let FieldEvent::Submitted(text) = event {
                 let trimmed = text.trim().to_owned();
+                field.update(cx, |f, _| f.set_kept(trimmed.clone()));
                 if !trimmed.is_empty() {
                     set(registry::FONT_SOURCE, Value::from("system"), cx);
                     set(registry::FONT_FAMILY, Value::from(trimmed), cx);
@@ -186,6 +192,7 @@ impl SettingsPanel {
             match event {
                 FieldEvent::Changed(text) => {
                     panel.query = text.clone();
+                    panel.pressed = None;
                     panel.scroll.set_offset(gpui::point(px(0.0), px(0.0)));
                     cx.notify();
                 }
@@ -218,6 +225,7 @@ impl SettingsPanel {
             recording: None,
             interceptor: None,
             conflict: None,
+            pressed: None,
             copied: None,
             _subscriptions: vec![subscription, font_sub, settings, theme_settings, strings],
         }
@@ -308,11 +316,14 @@ impl SettingsPanel {
             return true;
         };
         let overrides = Settings::read(cx).key_bindings();
-        if let Some(other) = keymap::conflict(id, &keys, os, &overrides) {
-            let action: SharedString = match other.listed {
-                Some((label, _)) => t(cx, label),
-                None => other.action.into(),
-            };
+        let taken = keymap::conflict(id, &keys, os, &overrides)
+            .and_then(keymap::name)
+            .or_else(|| keymap::taken_in_the_text(&keys, os, cx));
+        if let Some(action) = taken {
+            let app = cx
+                .try_global::<ShellInfo>()
+                .map_or("Drifting", |info| info.app_name);
+            let action = tf(cx, action, &[("app", &app)]);
             let message = tf(
                 cx,
                 keys::settings::keys::CONFLICT,
@@ -330,6 +341,11 @@ impl SettingsPanel {
         keymap::apply(&overrides, cx);
         self.stop_recording(cx);
         true
+    }
+
+    /// What the last recording could not take, and why.
+    pub fn conflict(&self) -> Option<(&'static str, SharedString)> {
+        self.conflict.clone()
     }
 
     fn stop_recording(&mut self, cx: &mut Context<Self>) {
@@ -380,19 +396,15 @@ impl Render for SettingsPanel {
                 .iter()
                 .position(|(candidate, _)| *candidate == section)
         {
-            self.scroll.scroll_to_item(index);
+            self.scroll.scroll_to_top_of_item(index);
+            self.pressed = Some(index);
         }
-        let current = self.scroll.top_item();
+        let current = self
+            .pressed
+            .filter(|index| *index < found.len())
+            .unwrap_or_else(|| self.scroll.top_item());
         let entity = cx.entity();
-        let rail = rail(
-            &found,
-            current,
-            &self.search,
-            &self.scroll,
-            entity,
-            window,
-            cx,
-        );
+        let rail = rail(&found, current, &self.search, entity, window, cx);
         // The sections stay the scroll's own children (the rail follows
         // them by index), each centred in it; section slips keep COLUMN_MAX
         // while the Editor preview paper sits directly on the desk so
@@ -402,6 +414,11 @@ impl Render for SettingsPanel {
             .min_w_0()
             .h_full()
             .track_scroll(&self.scroll)
+            .on_scroll(cx.listener(|panel, _, _, cx| {
+                if panel.pressed.take().is_some() {
+                    cx.notify();
+                }
+            }))
             .flex()
             .flex_col()
             .items_center()
@@ -409,6 +426,9 @@ impl Render for SettingsPanel {
             .pb(px(120.0));
         for (section, only) in &found {
             sections = sections.child(self.section(*section, only.as_deref(), window, cx));
+        }
+        if found.is_empty() {
+            sections = sections.child(nothing_found(&theme, cx).pt(px(page.section_gap)));
         }
         paper::flat_surface(
             p.desk,
@@ -441,6 +461,22 @@ impl Render for SettingsPanel {
         )
         .into_any_element()
     }
+}
+
+/// Nothing in settings has the words that were typed.
+fn nothing_found(theme: &Theme, cx: &App) -> gpui::Stateful<gpui::Div> {
+    let words = t(cx, keys::global_search::NO_RESULTS);
+    div()
+        .id("settings-nothing")
+        .debug_selector(|| "settings-nothing".into())
+        .role(gpui::Role::Status)
+        .aria_label(words.clone())
+        .w_full()
+        .max_w(px(COLUMN_MAX))
+        .font_role(Role::Ui)
+        .type_px(theme.scale.secondary, theme.scale.line_body)
+        .text_color(theme.palette.muted().solid())
+        .child(words)
 }
 
 /// Settings closes before a dialog comes up over the page. On a phone what
@@ -572,6 +608,9 @@ impl SettingsPanel {
             .flex_col()
             .pt(px(8.0))
             .child(self.search.clone());
+        if found.is_empty() {
+            list = list.child(nothing_found(&theme, cx).pt(px(18.0)));
+        }
         if found
             .iter()
             .any(|(section, _)| *section == Section::Account)
@@ -785,7 +824,6 @@ fn rail(
     found: &[(Section, Option<Vec<&'static str>>)],
     current: usize,
     search: &Entity<TextField>,
-    scroll: &ScrollHandle,
     panel: Entity<SettingsPanel>,
     window: &mut Window,
     cx: &mut Context<SettingsPanel>,
@@ -795,6 +833,17 @@ fn rail(
     let s = theme.scale;
     let page = theme.density.page();
     let row_h = (s.menu_row - page.rail_row_less).max(24.0);
+    let go_to = |index: usize| {
+        let panel = panel.clone();
+        move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut App| {
+            panel.update(cx, |panel, cx| {
+                panel.scroll.scroll_to_top_of_item(index);
+                panel.pressed = Some(index);
+                cx.notify();
+            })
+        }
+    };
+    let closing = panel.clone();
     let back = div()
         .flex_none()
         .h(px(TITLEBAR_HEIGHT))
@@ -807,7 +856,7 @@ fn rail(
                     .small()
                     .icon(Icon::ArrowBack)
                     .on_click(move |_, _, cx| {
-                        panel.update(cx, |_, cx| cx.emit(PanelEvent::Close));
+                        closing.update(cx, |_, cx| cx.emit(PanelEvent::Close));
                     }),
             ),
         );
@@ -864,7 +913,7 @@ fn rail(
             );
         }
         let selected = i == current;
-        let scroll_row = scroll.clone();
+        let selector = format!("settings-rail-{}", section.slug());
         let row = glass::glass_box(
             ElementId::Name(format!("rail-{}", section.slug()).into()),
             GlassKind::Hidden,
@@ -874,6 +923,10 @@ fn rail(
             window,
             cx,
         )
+        .debug_selector(move || selector)
+        .role(gpui::Role::Button)
+        .aria_label(t(cx, section.label()))
+        .aria_selected(selected)
         .h(px(row_h))
         .px(px(m::ROW_PAD_X))
         .flex()
@@ -890,14 +943,13 @@ fn rail(
             if selected { p.ink(1) } else { p.muted() }.solid(),
         ))
         .child(t(cx, section.label()))
-        .on_click(move |_, _, _| scroll_row.scroll_to_item(i));
+        .on_click(go_to(i));
         col = col.child(row);
         if selected && only.is_none() {
             let subs = section_subsections(*section);
             if subs.len() > 1 {
                 let sub_py = if page.rail_row_less > 0.0 { 2.0 } else { 3.0 };
                 for (sub_i, sub_key) in subs.into_iter().enumerate() {
-                    let scroll_sub = scroll.clone();
                     col = col.child(
                         div()
                             .id(ElementId::Name(
@@ -913,7 +965,7 @@ fn rail(
                             .type_px(s.caption, s.line_caption)
                             .text_color(p.muted().solid())
                             .child(t(cx, sub_key))
-                            .on_click(move |_, _, _| scroll_sub.scroll_to_item(i)),
+                            .on_click(go_to(i)),
                     );
                 }
             }
@@ -1486,6 +1538,7 @@ impl SettingsPanel {
                         .gap(px(8.0))
                         .child(
                             Select::new("settings-system-font-select", choices, selected)
+                                .nothing_found(t(cx, keys::global_search::NO_RESULTS))
                                 .on_change(move |i, _, cx| {
                                     let chosen = i
                                         .checked_sub(1)
@@ -1493,7 +1546,10 @@ impl SettingsPanel {
                                         .cloned()
                                         .unwrap_or_default();
                                     set(registry::FONT_FAMILY, Value::from(chosen.clone()), cx);
-                                    input_sync.update(cx, |f, cx| f.set_text(chosen, cx));
+                                    input_sync.update(cx, |f, cx| {
+                                        f.set_kept(chosen.clone());
+                                        f.set_text(chosen, cx)
+                                    });
                                 }),
                         )
                         .child(
@@ -2352,22 +2408,11 @@ fn control(def: &'static SettingDef, window: &mut Window, cx: &mut App) -> AnyEl
             }
             grid.into_any_element()
         }
-        // dr-ui's Switch draws no accessibility node; the row's name and
-        // state go on a box around it (as the template editor's switches do).
         Kind::Switch => {
             let on = Settings::in_use(def, cx).as_bool() == Some(true);
-            div()
-                .id(ElementId::Name(format!("switch-{key}").into()))
-                .role(gpui::Role::CheckBox)
-                .aria_label(t(cx, def.label))
-                .aria_toggled(if on {
-                    gpui::Toggled::True
-                } else {
-                    gpui::Toggled::False
-                })
-                .child(
-                    Switch::new(key, on).on_change(move |on, _, cx| set(key, Value::Bool(on), cx)),
-                )
+            Switch::new(key, on)
+                .label(t(cx, def.label))
+                .on_change(move |on, _, cx| set(key, Value::Bool(on), cx))
                 .into_any_element()
         }
         Kind::Choice(options) => {
@@ -2412,6 +2457,7 @@ fn control(def: &'static SettingDef, window: &mut Window, cx: &mut App) -> AnyEl
                 .map(|l| Choice::new(Icon::Wen, l.native_name()))
                 .collect();
             Select::new(key, choices, index)
+                .nothing_found(t(cx, keys::global_search::NO_RESULTS))
                 .on_change(move |i, _, cx| set(key, Value::from(locales[i].code()), cx))
                 .into_any_element()
         }

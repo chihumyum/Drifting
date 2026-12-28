@@ -333,6 +333,7 @@ pub fn menu(
                 .collect(),
             locale_index,
         )
+        .nothing_found(t(cx, keys::global_search::NO_RESULTS))
         .on_change(|i, _, cx| {
             let code = Locale::ALL[i.min(Locale::ALL.len() - 1)].code();
             Settings::update(cx, |f| f.set(registry::UI_LOCALE, code.into(), None).ok());

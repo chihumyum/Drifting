@@ -13,9 +13,10 @@
 use std::rc::Rc;
 
 use gpui::{
-    App, AppContext as _, Bounds, ElementId, Entity, FocusHandle, Focusable as _,
-    InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Pixels, RenderOnce, SharedString,
-    StatefulInteractiveElement, Styled, Subscription, Window, div, prelude::FluentBuilder as _, px,
+    App, AppContext as _, Bounds, Context, ElementId, Entity, FocusHandle, Focusable as _,
+    InteractiveElement, IntoElement, KeyBinding, KeyDownEvent, MouseDownEvent, ParentElement,
+    Pixels, RenderOnce, ScrollHandle, SharedString, StatefulInteractiveElement, Styled,
+    Subscription, Window, actions, div, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
@@ -32,6 +33,16 @@ use super::{
     menu::{Menu, MenuItem, RowIcon, row_icon},
     overlay::{self, Layer, Place},
 };
+
+actions!(dr_select, [Close]);
+
+/// The key context of a select whose list is open.
+pub const KEY_CONTEXT: &str = "DrSelectOpen";
+
+/// Esc puts away the open list, and what the select is on stays.
+pub fn key_bindings() -> Vec<KeyBinding> {
+    vec![KeyBinding::new("escape", Close, Some(KEY_CONTEXT))]
+}
 
 #[derive(Clone, Debug)]
 pub struct Choice {
@@ -68,6 +79,36 @@ pub struct SelectState {
     query: String,
     filter: Option<Entity<TextField>>,
     _filter_sub: Option<Subscription>,
+    scroll: ScrollHandle,
+    /// Takes the row the keys are on.
+    take: Option<OnTake>,
+}
+
+type OnTake = Rc<dyn Fn(&mut Window, &mut App)>;
+
+impl SelectState {
+    /// Puts the list away; the keyboard, if it was in the list's search
+    /// field, goes back to the select.
+    fn shut(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open = false;
+        self.query.clear();
+        if let Some(filter) = self.filter.clone() {
+            if filter.focus_handle(cx).is_focused(window) {
+                window.focus(&self.focus, cx);
+            }
+            if !filter.read(cx).text().is_empty() {
+                filter.update(cx, |f, cx| f.set_text("", cx));
+            }
+        }
+        cx.notify();
+    }
+
+    /// The keys go to `row`, and the list to where it shows.
+    fn walk(&mut self, row: usize, cx: &mut Context<Self>) {
+        self.highlighted = row;
+        self.scroll.scroll_to_item(row);
+        cx.notify();
+    }
 }
 
 type SelectHandles = (
@@ -93,6 +134,7 @@ pub struct Select {
     searchable: Option<bool>,
     on_change: Option<super::OnIndex>,
     menu_height: Option<f32>,
+    nothing: Option<SharedString>,
 }
 
 impl Select {
@@ -107,7 +149,14 @@ impl Select {
             searchable: None,
             on_change: None,
             menu_height: None,
+            nothing: None,
         }
+    }
+
+    /// What the list says when nothing in it matches what was typed.
+    pub fn nothing_found(mut self, words: impl Into<SharedString>) -> Self {
+        self.nothing = Some(words.into());
+        self
     }
 
     /// Force search filtering on or off (defaults to automatic when > 8 choices).
@@ -139,8 +188,8 @@ impl Select {
         self.in_dialog
     }
 
-    /// Opt into a scrollable choice viewport. Existing selects keep their
-    /// current layout; callers with author-sized inventories can reach every row.
+    /// The choices scroll past `height`. Without it they scroll once they no
+    /// longer fit in the window.
     pub fn max_menu_height(mut self, height: f32) -> Self {
         self.menu_height = Some(height.max(32.0));
         self
@@ -192,6 +241,8 @@ impl RenderOnce for Select {
                 query: String::new(),
                 filter: None,
                 _filter_sub: None,
+                scroll: ScrollHandle::new(),
+                take: None,
             });
         if let Some(open) = self.open {
             state.update(cx, |st, _| st.open = open);
@@ -209,7 +260,7 @@ impl RenderOnce for Select {
         let searchable = self
             .searchable
             .unwrap_or(self.choices.len() > AUTO_SEARCH_THRESHOLD);
-        if open && searchable && state.read(cx).filter.is_none() {
+        if searchable && state.read(cx).filter.is_none() {
             let filter_id = child_id(&self.id, "filter");
             let filter = cx.new(|cx| {
                 TextField::new(filter_id, window, cx)
@@ -218,19 +269,23 @@ impl RenderOnce for Select {
             });
             let sub = state.update(cx, |st, cx| {
                 st.filter = Some(filter.clone());
-                cx.subscribe(&filter, |st, _, ev: &FieldEvent, cx| match ev {
-                    FieldEvent::Changed(text) => {
-                        st.query = text.clone();
-                        st.highlighted = 0;
-                        cx.notify();
-                    }
-                    FieldEvent::Cancelled => {
-                        st.open = false;
-                        st.query.clear();
-                        cx.notify();
-                    }
-                    _ => {}
-                })
+                cx.subscribe_in(
+                    &filter,
+                    window,
+                    |st, _, ev: &FieldEvent, window, cx| match ev {
+                        FieldEvent::Changed(text) => {
+                            st.query = text.clone();
+                            st.walk(0, cx);
+                        }
+                        FieldEvent::Cancelled => st.shut(window, cx),
+                        FieldEvent::Submitted(_) => {
+                            if let Some(take) = st.take.clone().filter(|_| st.open) {
+                                window.defer(cx, move |window, cx| take(window, cx));
+                            }
+                        }
+                        FieldEvent::Blurred => {}
+                    },
+                )
             });
             state.update(cx, |st, _| st._filter_sub = Some(sub));
         }
@@ -251,9 +306,21 @@ impl RenderOnce for Select {
         };
         let trigger_focus = state.read(cx).focus.clone();
         let selected_index = self.selected;
-        let visible_for_keys = visible_indices.clone();
+        let rows = visible_indices.len();
+        let take: OnTake = {
+            let picked = visible_indices.get(highlighted).copied();
+            // The state holds this: it is not held in turn.
+            let (state, change) = (state.downgrade(), self.on_change.clone());
+            Rc::new(move |window, cx| {
+                state.update(cx, |st, cx| st.shut(window, cx)).ok();
+                if let (Some(index), Some(f)) = (picked, &change) {
+                    f(index, window, cx);
+                }
+            })
+        };
+        state.update(cx, |st, _| st.take = open.then(|| take.clone()));
         let key_state = state.clone();
-        let key_change = self.on_change.clone();
+        let key_take = take.clone();
         let key_focus_filter = state.read(cx).filter.clone();
         let sel_dbg = self.id.clone();
         let trigger = glass::glass_box(
@@ -271,8 +338,8 @@ impl RenderOnce for Select {
         .debug_selector(move || sel_dbg.to_string())
         .h(px(s.control_height))
         .min_w(px(160.0))
-        // A long choice is cut short at the window's side.
-        .when(theme.touch(), |el| el.max_w_full())
+        // A long choice is cut short at the end of the room it has.
+        .max_w_full()
         .px(px(10.0))
         .flex()
         .flex_row()
@@ -298,65 +365,33 @@ impl RenderOnce for Select {
                             cx.stop_propagation();
                             key_state.update(cx, |st, cx| {
                                 st.open = true;
-                                st.query.clear();
-                                st.highlighted = selected_index;
-                                if let Some(f) = &st.filter {
-                                    f.update(cx, |f, cx| f.set_text("", cx));
-                                }
-                                cx.notify();
+                                st.walk(selected_index, cx);
                             });
                             if let Some(f) = &key_focus_filter {
                                 w.focus(&f.focus_handle(cx), cx);
                             }
                         }
-                        "escape" if is_open => {
+                        "down" if is_open && rows > 0 => {
                             cx.stop_propagation();
-                            key_state.update(cx, |st, cx| {
-                                st.open = false;
-                                st.query.clear();
-                                cx.notify();
-                            });
+                            key_state
+                                .update(cx, |st, cx| st.walk((highlighted + 1).min(rows - 1), cx));
                         }
-                        "down" if is_open && !visible_for_keys.is_empty() => {
+                        "up" if is_open && rows > 0 => {
                             cx.stop_propagation();
-                            key_state.update(cx, |st, cx| {
-                                st.highlighted =
-                                    (st.highlighted + 1).min(visible_for_keys.len() - 1);
-                                cx.notify();
-                            });
+                            key_state
+                                .update(cx, |st, cx| st.walk(highlighted.saturating_sub(1), cx));
                         }
-                        "up" if is_open && !visible_for_keys.is_empty() => {
+                        "home" if is_open && rows > 0 => {
                             cx.stop_propagation();
-                            key_state.update(cx, |st, cx| {
-                                st.highlighted = st.highlighted.saturating_sub(1);
-                                cx.notify();
-                            });
+                            key_state.update(cx, |st, cx| st.walk(0, cx));
                         }
-                        "home" if is_open && !visible_for_keys.is_empty() => {
+                        "end" if is_open && rows > 0 => {
                             cx.stop_propagation();
-                            key_state.update(cx, |st, cx| {
-                                st.highlighted = 0;
-                                cx.notify();
-                            });
-                        }
-                        "end" if is_open && !visible_for_keys.is_empty() => {
-                            cx.stop_propagation();
-                            key_state.update(cx, |st, cx| {
-                                st.highlighted = visible_for_keys.len() - 1;
-                                cx.notify();
-                            });
+                            key_state.update(cx, |st, cx| st.walk(rows - 1, cx));
                         }
                         "enter" if is_open => {
                             cx.stop_propagation();
-                            let picked = visible_for_keys.get(highlighted).copied();
-                            key_state.update(cx, |st, cx| {
-                                st.open = false;
-                                st.query.clear();
-                                cx.notify();
-                            });
-                            if let (Some(idx), Some(f)) = (picked, &key_change) {
-                                f(idx, w, cx);
-                            }
+                            key_take(w, cx);
                         }
                         _ => {}
                     }
@@ -384,13 +419,12 @@ impl RenderOnce for Select {
                 return;
             }
             let now_open = toggle.update(cx, |st, cx| {
-                st.open = !st.open;
-                st.query.clear();
-                st.highlighted = selected_index;
-                if let Some(f) = &st.filter {
-                    f.update(cx, |f, cx| f.set_text("", cx));
+                if st.open {
+                    st.shut(w, cx);
+                } else {
+                    st.open = true;
+                    st.walk(selected_index, cx);
                 }
-                cx.notify();
                 st.open
             });
             if now_open {
@@ -423,6 +457,11 @@ impl RenderOnce for Select {
             if searchable && let Some(filter) = state.read(cx).filter.clone() {
                 menu = menu.child(div().px(px(6.0)).pt(px(2.0)).pb(px(6.0)).child(filter));
             }
+            // The row the keys are on is marked while they are in the list.
+            let in_keys = trigger_focus.is_focused(window)
+                || state.read(cx).filter.as_ref().is_some_and(|f| {
+                    !query_lower.is_empty() || f.focus_handle(cx).is_focused(window)
+                });
             let mut items = Vec::new();
             for (pos, &i) in visible_indices.iter().enumerate() {
                 let c = &self.choices[i];
@@ -435,19 +474,9 @@ impl RenderOnce for Select {
                         None => MenuItem::plain(row_id, c.label.clone()),
                     }
                     .checked(i == self.selected)
-                    .current(
-                        pos == highlighted
-                            && (!query_lower.is_empty() || trigger_focus.is_focused(window)),
-                    )
+                    .current(pos == highlighted && in_keys)
                     .on_click(move |_, w, cx| {
-                        close.update(cx, |st, cx| {
-                            st.open = false;
-                            st.query.clear();
-                            if let Some(filter) = &st.filter {
-                                filter.update(cx, |f, cx| f.set_text("", cx));
-                            }
-                            cx.notify();
-                        });
+                        close.update(cx, |st, cx| st.shut(w, cx));
                         if let Some(f) = &f {
                             f(i, w, cx);
                         }
@@ -470,40 +499,38 @@ impl RenderOnce for Select {
                             },
                         )
                         .children(items),
-                    std::rc::Rc::new(move |_, cx| {
-                        shut.update(cx, |st, cx| {
-                            st.open = false;
-                            st.query.clear();
-                            cx.notify();
-                        })
-                    }),
+                    std::rc::Rc::new(move |w, cx| shut.update(cx, |st, cx| st.shut(w, cx))),
                     window,
                     cx,
                 );
             }
             let dismiss = state.clone();
-            let menu = if let Some(h) = self.menu_height {
-                menu.child(
-                    div()
-                        .id(child_id(&self.id, "choice-scroll"))
-                        .debug_selector(|| "select-choice-scroll".into())
-                        .max_h(px(h
-                            .min(f32::from(window.viewport_size().height) - 32.0)
-                            .max(32.0)))
-                        .overflow_y_scroll()
-                        .on_scroll(|_, _, cx| cx.stop_propagation())
-                        .children(items),
-                )
-                .into_any_element()
-            } else {
-                for item in items {
-                    menu = menu.item(item);
-                }
-                menu.into_any_element()
-            };
+            // Never higher than the window, with what is over the choices.
+            let above = if searchable { s.control_height } else { 0.0 };
+            let room = f32::from(window.viewport_size().height) - 48.0 - above;
+            let most = self.menu_height.unwrap_or(f32::MAX).min(room).max(32.0);
+            let nothing = self.nothing.clone().filter(|_| items.is_empty());
+            let menu = menu.child(
+                super::scroll_y(child_id(&self.id, "choice-scroll"))
+                    .debug_selector(|| "select-choice-scroll".into())
+                    .max_h(px(most))
+                    .track_scroll(&state.read(cx).scroll)
+                    .children(items)
+                    .when_some(nothing, |el, words| {
+                        el.child(
+                            div()
+                                .debug_selector(|| "select-nothing".into())
+                                .px(px(12.0))
+                                .py(px(6.0))
+                                .font_role(Role::Ui)
+                                .type_px(s.body, s.line_body)
+                                .text_color(p.muted().solid())
+                                .child(words),
+                        )
+                    }),
+            );
             let menu_key_state = state.clone();
-            let menu_key_change = self.on_change.clone();
-            let menu_visible = visible_indices.clone();
+            let menu_take = take.clone();
             let floated = div()
                 .relative()
                 .child(overlay::probe(list_bounds_cell.clone()))
@@ -513,52 +540,29 @@ impl RenderOnce for Select {
                         return;
                     }
                     match e.keystroke.key.as_str() {
-                        "down" if !menu_visible.is_empty() => {
+                        "down" if rows > 0 => {
                             cx.stop_propagation();
-                            menu_key_state.update(cx, |st, cx| {
-                                st.highlighted = (st.highlighted + 1).min(menu_visible.len() - 1);
-                                cx.notify();
-                            });
+                            menu_key_state
+                                .update(cx, |st, cx| st.walk((highlighted + 1).min(rows - 1), cx));
                         }
-                        "up" if !menu_visible.is_empty() => {
+                        "up" if rows > 0 => {
                             cx.stop_propagation();
-                            menu_key_state.update(cx, |st, cx| {
-                                st.highlighted = st.highlighted.saturating_sub(1);
-                                cx.notify();
-                            });
+                            menu_key_state
+                                .update(cx, |st, cx| st.walk(highlighted.saturating_sub(1), cx));
                         }
                         "enter" => {
                             cx.stop_propagation();
-                            let picked = menu_visible.get(highlighted).copied();
-                            menu_key_state.update(cx, |st, cx| {
-                                st.open = false;
-                                st.query.clear();
-                                if let Some(filter) = &st.filter {
-                                    filter.update(cx, |f, cx| f.set_text("", cx));
-                                }
-                                cx.notify();
-                            });
-                            if let (Some(idx), Some(f)) = (picked, &menu_key_change) {
-                                f(idx, w, cx);
-                            }
-                        }
-                        "escape" => {
-                            cx.stop_propagation();
-                            menu_key_state.update(cx, |st, cx| {
-                                st.open = false;
-                                st.query.clear();
-                                cx.notify();
-                            });
+                            menu_take(w, cx);
                         }
                         _ => {}
                     }
                 })
-                .on_mouse_down_out(move |_, _, cx| {
-                    dismiss.update(cx, |st, cx| {
-                        st.open = false;
-                        st.query.clear();
-                        cx.notify();
-                    })
+                // A press on the select itself is its own: it puts the list
+                // away as well.
+                .on_mouse_down_out(move |e: &MouseDownEvent, w, cx| {
+                    if !b.contains(&e.position) {
+                        dismiss.update(cx, |st, cx| st.shut(w, cx));
+                    }
                 })
                 .child(menu);
             if self.in_dialog {
@@ -567,9 +571,15 @@ impl RenderOnce for Select {
                 overlay::float(Place::below(b, 4.0), Layer::Popover, floated).into_any_element()
             }
         });
+        let esc = state.clone();
         div()
             .relative()
-            .when(theme.touch(), |el| el.min_w_0().max_w_full())
+            .min_w_0()
+            .max_w_full()
+            .when(open, |el| {
+                el.key_context(KEY_CONTEXT)
+                    .on_action(move |_: &Close, w, cx| esc.update(cx, |st, cx| st.shut(w, cx)))
+            })
             .child(trigger)
             .children(list)
     }
