@@ -191,6 +191,7 @@ pub struct Split {
     pub right: Leaf,
     pub focused: Side,
     /// The left pane's share of the width, 0.2–0.8.
+    #[serde(deserialize_with = "crate::panes::lenient_ratio")]
     pub ratio: f32,
 }
 
@@ -335,6 +336,7 @@ pub const HISTORY_LIMIT: usize = 100;
 
 /// The tab tree, which tab is active, and the history of pages.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(from = "Kept")]
 pub struct Navigator {
     tabs: Vec<Tab>,
     /// Index into `tabs`; `None` shows the Project Home, or the 「新建」
@@ -360,6 +362,41 @@ pub struct Navigator {
     /// open (under another of its targets): the page scrolls to it once.
     #[serde(skip)]
     section: Option<(Target, ModuleId)>,
+}
+
+/// What of a [`Navigator`] is kept with the layout, as it is read back: a
+/// tab that does not read (another build's kind of page) is dropped alone.
+#[derive(Deserialize)]
+struct Kept {
+    #[serde(default, deserialize_with = "crate::panes::lenient")]
+    tabs: Vec<serde_json::Value>,
+    #[serde(default, deserialize_with = "crate::panes::lenient")]
+    active: Option<usize>,
+    #[serde(default, deserialize_with = "crate::panes::lenient")]
+    next_split_id: u64,
+}
+
+impl From<Kept> for Navigator {
+    fn from(kept: Kept) -> Navigator {
+        let read = |tab: &serde_json::Value| {
+            let whole = serde_json::from_value(tab.clone()).ok();
+            // Of a split with one page that does not read, the other.
+            whole.or_else(|| {
+                ["left", "right"].iter().find_map(|side| {
+                    let leaf = serde_json::from_value(tab.get(side)?.clone()).ok()?;
+                    Some(Tab::Leaf(leaf))
+                })
+            })
+        };
+        let tabs: Vec<Option<Tab>> = kept.tabs.iter().map(read).collect();
+        let active = kept.active.map(|at| tabs.iter().take(at).flatten().count());
+        Navigator {
+            tabs: tabs.into_iter().flatten().collect(),
+            active,
+            next_split_id: kept.next_split_id.max(1),
+            ..Navigator::default()
+        }
+    }
 }
 
 impl Default for Navigator {
@@ -834,26 +871,37 @@ impl Navigator {
     }
 
     /// Restores a saved tab tree (the per-book layout); targets `exists`
-    /// rejects are dropped, the history starts at the restored page.
+    /// rejects are dropped, and so is a page a tab before already shows (a
+    /// page is open once). The history starts at the restored page.
     pub fn restored(mut saved: Navigator, exists: impl Fn(&Target) -> bool) -> Navigator {
-        saved.tabs.retain_mut(|tab| match tab {
-            Tab::Leaf(leaf) => exists(&leaf.target),
-            Tab::Split(split) => match (exists(&split.left.target), exists(&split.right.target)) {
-                (true, true) => true,
-                (true, false) => {
-                    *tab = Tab::Leaf(split.left.clone());
-                    true
+        let mut tabs: Vec<Tab> = Vec::new();
+        let mut active = None;
+        for (at, tab) in std::mem::take(&mut saved.tabs).into_iter().enumerate() {
+            let open = |target: &Target| tabs.iter().position(|tab| tab.contains(target));
+            if saved.active == Some(at) {
+                active = Some(open(&tab.focused().target).unwrap_or(tabs.len()));
+            }
+            let keep = |leaf: &Leaf| exists(&leaf.target) && open(&leaf.target).is_none();
+            let tab = match tab {
+                Tab::Leaf(leaf) => keep(&leaf).then_some(Tab::Leaf(leaf)),
+                Tab::Split(mut split) => {
+                    split.ratio = split.ratio.clamp(0.2, 0.8);
+                    let twice = split.left.target.same_page(&split.right.target);
+                    match (keep(&split.left), keep(&split.right) && !twice) {
+                        (true, true) => Some(Tab::Split(split)),
+                        (true, false) => Some(Tab::Leaf(split.left)),
+                        (false, true) => Some(Tab::Leaf(split.right)),
+                        (false, false) => None,
+                    }
                 }
-                (false, true) => {
-                    *tab = Tab::Leaf(split.right.clone());
-                    true
-                }
-                (false, false) => false,
-            },
-        });
-        if saved.active.is_some_and(|i| i >= saved.tabs.len()) {
-            saved.active = saved.tabs.len().checked_sub(1);
+            };
+            tabs.extend(tab);
         }
+        saved.active = saved.active.and_then(|_| {
+            let last = tabs.len().checked_sub(1)?;
+            Some(active.unwrap_or(last).min(last))
+        });
+        saved.tabs = tabs;
         let max_split = saved
             .tabs
             .iter()
@@ -1137,6 +1185,59 @@ mod tests {
             })
         );
         assert_eq!(nav.take_reveal(&ch(1)), None);
+    }
+
+    /// WIN-028: one thing in the kept layout that does not read took all of
+    /// it, and what replaced it was written over it.
+    #[test]
+    fn what_does_not_read_in_a_kept_tree_is_dropped_alone() {
+        let mut nav = Navigator::default();
+        for n in 1..=5 {
+            nav.open(ch(n), Open::KEEP);
+        }
+        assert!(nav.split_with(0, Side::Right));
+        let kept = serde_json::to_value(&nav).unwrap();
+        let read = |edit: &dyn Fn(&mut serde_json::Value)| {
+            let mut kept = kept.clone();
+            edit(&mut kept);
+            let nav: Navigator = serde_json::from_value(kept).unwrap();
+            Navigator::restored(nav, |_| true)
+        };
+        assert_eq!(read(&|_| ()).tabs(), nav.tabs());
+        let current = nav.current().cloned();
+        assert!(current.is_some());
+
+        // A kind of page this build does not have, before the active tab.
+        let one = read(&|kept| kept["tabs"][0]["target"]["kind"] = "chapter".into());
+        assert_eq!(one.tabs(), &nav.tabs()[1..]);
+        assert_eq!(one.current().cloned(), current);
+
+        // A page kept twice is open once.
+        let twice = read(&|kept| {
+            let first = kept["tabs"][0].clone();
+            kept["tabs"].as_array_mut().unwrap().insert(1, first);
+        });
+        assert_eq!(twice.tabs(), nav.tabs());
+
+        // An active tab there is not is the last.
+        let far = read(&|kept| kept["active"] = 99.into());
+        assert_eq!(far.active_index(), Some(nav.tabs().len() - 1));
+
+        // A share that leaves one half out of sight.
+        for (kept_as, shown) in [(0.0, 0.2), (-1.0, 0.2), (5.0, 0.8)] {
+            let split = read(&|kept| {
+                for tab in kept["tabs"].as_array_mut().unwrap() {
+                    if tab["tab"] == "split" {
+                        tab["ratio"] = kept_as.into();
+                    }
+                }
+            });
+            let ratio = split.tabs().iter().find_map(|tab| match tab {
+                Tab::Split(split) => Some(split.ratio),
+                Tab::Leaf(_) => None,
+            });
+            assert_eq!(ratio, Some(shown));
+        }
     }
 
     #[test]

@@ -554,7 +554,7 @@ fn the_right_moons_stand_left_of_the_right_tabs_and_stay_put(cx: &mut TestAppCon
     );
 
     drag(cx, "resize-right", 1.0, -80.0);
-    assert!(view.read_with(cx, |ws, _| ws.right.width > 420.0));
+    assert!(view.read_with(cx, |ws, _| ws.right.drawn > 420.0));
     assert_eq!(
         (bounds(cx, tabs), moons(cx, "toggle-right", "fill-right")),
         at_rest,
@@ -575,6 +575,35 @@ fn the_right_moons_stand_left_of_the_right_tabs_and_stay_put(cx: &mut TestAppCon
         (f32::from(shut.right()) - (1440.0 - 8.0)).abs() <= 1.0,
         "shut, the moons are in the corner: {shut:?}"
     );
+}
+
+/// WIN-005: a window made small and large again left both columns narrow,
+/// and kept them so.
+#[gpui::test]
+fn the_columns_are_as_they_were_after_a_small_window(cx: &mut TestAppContext) {
+    let (_dir, _lib, view, cx) = setup(cx);
+    cx.simulate_resize(size(px(1800.0), px(900.0)));
+    view.update_in(cx, |ws, window, cx| {
+        ws.toggle_left(window, cx);
+        ws.toggle_right(window, cx);
+        ws.left.width = 520.0;
+        ws.right.width = 430.0;
+    });
+    let drawn = |cx: &mut VisualTestContext| {
+        draw(cx);
+        view.read_with(cx, |ws, _| (ws.left.drawn, ws.right.drawn))
+    };
+    assert_eq!(drawn(cx), (520.0, 430.0));
+    cx.simulate_resize(size(px(1000.0), px(700.0)));
+    let small = drawn(cx);
+    assert!(
+        small.0 + small.1 < 900.0,
+        "the paper has its room: {small:?}"
+    );
+    let kept = view.read_with(cx, |ws, _| ws.layout());
+    assert_eq!((kept.left.width, kept.right.width), (520.0, 430.0));
+    cx.simulate_resize(size(px(1800.0), px(900.0)));
+    assert_eq!(drawn(cx), (520.0, 430.0));
 }
 
 /// The author, 2026-12-03: 「用0.1的双栏icon作为双栏Toggle，放在侧栏的Toggle
@@ -1501,4 +1530,26 @@ fn an_entry_sheet_widens_until_it_touches_the_columns(cx: &mut TestAppContext) {
     let s = bounds(cx, sheet);
     assert_eq!(s.size.width, px(1560.0));
     assert_eq!(s.left(), px(20.0));
+}
+
+/// X-win2-2: 6 px of handle, of which the half past the column was cut off.
+#[gpui::test]
+fn a_column_is_dragged_by_either_half_of_its_handle(cx: &mut TestAppContext) {
+    let (_dir, _lib, view, cx) = setup(cx);
+    view.update_in(cx, |ws, window, cx| {
+        ws.toggle_left(window, cx);
+        ws.toggle_right(window, cx);
+    });
+    draw(cx);
+    for (selector, inward) in [("resize-left", -1.0), ("resize-right", 1.0)] {
+        for half in [1.0, -1.0] {
+            let width = |cx: &VisualTestContext| {
+                view.read_with(cx, |ws, _| (ws.left.width, ws.right.width))
+            };
+            let before = width(cx);
+            // `drag` presses 1.5 px to that side of the middle.
+            drag(cx, selector, half, -inward * half * 24.0);
+            assert_ne!(width(cx), before, "{selector} {half}");
+        }
+    }
 }

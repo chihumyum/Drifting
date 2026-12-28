@@ -324,8 +324,8 @@ impl Workspace {
             return window_w;
         }
         let other = match side {
-            Side::Left => (self.right.width * self.right.shown()).round(),
-            Side::Right => (self.left.width * self.left.shown()).round(),
+            Side::Left => (self.right.drawn * self.right.shown()).round(),
+            Side::Right => (self.left.drawn * self.left.shown()).round(),
         };
         (window_w - other).max(MIN_FILL_WIDTH)
     }
@@ -362,8 +362,8 @@ impl Workspace {
     /// edge is dragged.
     pub fn sidebar_room(&self, side: Side) -> f32 {
         match side {
-            Side::Left => (self.left.width * self.left.room()).round(),
-            Side::Right => (self.right.width * self.right.room()).round(),
+            Side::Left => (self.left.drawn * self.left.room()).round(),
+            Side::Right => (self.right.drawn * self.right.room()).round(),
         }
     }
 
@@ -388,8 +388,8 @@ impl Workspace {
             return self.phone_side_widths(side, window_w);
         }
         let (base_w, shown, place) = match side {
-            Side::Left => (self.left.width, self.left.shown(), FillPlace::Left),
-            Side::Right => (self.right.width, self.right.shown(), FillPlace::Right),
+            Side::Left => (self.left.drawn, self.left.shown(), FillPlace::Left),
+            Side::Right => (self.right.drawn, self.right.shown(), FillPlace::Right),
         };
         let fill_t = self.fill.progress(place);
         if shown <= 0.0 && fill_t <= 0.0 {

@@ -67,34 +67,44 @@ impl SettingsFile {
     }
 
     /// Reads `dir/settings.json`. A missing file is an empty one; a file that
-    /// is not ours is moved to `settings.json.unreadable-<unix time>`.
+    /// is not ours, or that cannot be read, is moved to
+    /// `settings.json.unreadable-<unix time>`. One that cannot be moved either
+    /// stays, and this run's settings are not stored.
     pub fn open(dir: &Path) -> SettingsFile {
         let path = dir.join(FILE_NAME);
-        let data = match std::fs::read(&path) {
+        let problem = match std::fs::read(&path) {
             Ok(bytes) => match serde_json::from_slice::<Value>(&bytes) {
-                Ok(Value::Object(map)) => map,
-                _ => {
-                    let stamp = std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .map(|d| d.as_secs())
-                        .unwrap_or(0);
-                    let aside = dir.join(format!("{FILE_NAME}.unreadable-{stamp}"));
-                    match std::fs::rename(&path, &aside) {
-                        Ok(()) => log::warn!("settings file unreadable; moved it aside"),
-                        Err(error) => log::error!("settings file unreadable and stuck: {error}"),
-                    }
-                    fresh()
+                Ok(Value::Object(data)) => {
+                    return SettingsFile {
+                        path: Some(path),
+                        data,
+                        dirty: false,
+                    };
                 }
+                Ok(_) => Some("not an object".to_owned()),
+                Err(error) => Some(error.to_string()),
             },
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => fresh(),
-            Err(error) => {
-                log::error!("cannot read the settings file: {error}");
-                fresh()
-            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => Some(error.to_string()),
         };
+        let mut kept = Some(path.clone());
+        if let Some(problem) = problem {
+            let stamp = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            let aside = dir.join(format!("{FILE_NAME}.unreadable-{stamp}"));
+            match std::fs::rename(&path, &aside) {
+                Ok(()) => log::warn!("settings file unreadable; moved it aside: {problem}"),
+                Err(error) => {
+                    log::error!("settings file unreadable and stuck: {problem}; {error}");
+                    kept = None;
+                }
+            }
+        }
         SettingsFile {
-            path: Some(path),
-            data,
+            path: kept,
+            data: fresh(),
             dirty: false,
         }
     }
@@ -405,6 +415,42 @@ mod tests {
         assert_eq!(raw["account"][THEME], "dark");
         assert_eq!(raw["device"][TEXT_SIZE], "large");
         assert_eq!(raw["version"], 1);
+    }
+
+    /// WIN-029: a file that could not be read was replaced by the next
+    /// change, with all the author had set.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_cannot_be_read_is_not_written_over() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE_NAME);
+        let kept = r#"{"version":1,"account":{"appearance.theme":"dark"}}"#;
+        std::fs::write(&path, kept).unwrap();
+        let shut = |path: &Path, mode| {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap()
+        };
+        shut(&path, 0o000);
+        // Nor can it be moved.
+        shut(dir.path(), 0o500);
+        let mut file = SettingsFile::open(dir.path());
+        file.set(FONT_SIZE, Value::from(20), None).unwrap();
+        file.save().unwrap();
+        shut(dir.path(), 0o700);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+
+        // Where it can, it stands aside whole.
+        let mut file = SettingsFile::open(dir.path());
+        file.set(FONT_SIZE, Value::from(20), None).unwrap();
+        file.save().unwrap();
+        let aside = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .find(|entry| *entry != path)
+            .expect("the file set aside");
+        shut(&aside, 0o600);
+        assert_eq!(std::fs::read_to_string(&aside).unwrap(), kept);
+        assert_eq!(SettingsFile::open(dir.path()).number(FONT_SIZE), 20.0);
     }
 
     #[test]

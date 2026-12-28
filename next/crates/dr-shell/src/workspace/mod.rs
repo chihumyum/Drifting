@@ -356,7 +356,12 @@ pub fn window_options(cx: &App) -> WindowOptions {
 pub struct Sidebar<T> {
     pub open: bool,
     pub reveal: Tween,
+    /// How wide the author made it; what is kept with the layout.
     pub width: f32,
+    /// How wide it is drawn: `width` as far as the window has room for it
+    /// ([`Workspace::fit_sidebars`]), so a window made small and large again
+    /// has its columns as they were.
+    pub drawn: f32,
     pub panes: Panes<T>,
     /// How much of its width the column takes in the row beside the paper,
     /// when that is not how much of it shows ([`Self::room`]): a fill
@@ -374,15 +379,12 @@ pub struct Sidebar<T> {
 
 impl<T: Copy + PartialEq> Sidebar<T> {
     fn new(saved: Option<SideLayout<T>>, fallback: T, valid: impl Fn(&T) -> bool) -> Self {
-        let saved = saved.unwrap_or(SideLayout {
-            open: false,
-            width: DEFAULT_SIDEBAR_WIDTH,
-            panes: Panes::single(fallback),
-        });
+        let saved = saved.unwrap_or_default();
         Sidebar {
             open: saved.open,
             reveal: Tween::still(if saved.open { 1.0 } else { 0.0 }),
             width: saved.width,
+            drawn: saved.width,
             panes: saved.panes.restored(fallback, valid),
             room: None,
             room_held: false,
@@ -478,28 +480,61 @@ impl<T: Copy + PartialEq> Sidebar<T> {
 
 /// A sidebar as the per-book layout stores it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(bound(deserialize = "T: for<'a> Deserialize<'a>"))]
 pub struct SideLayout<T> {
+    #[serde(default, deserialize_with = "panes::lenient")]
     pub open: bool,
+    #[serde(default = "default_width", deserialize_with = "lenient_width")]
     pub width: f32,
+    #[serde(default, deserialize_with = "panes::lenient")]
     pub panes: Panes<T>,
+}
+
+fn default_width() -> f32 {
+    DEFAULT_SIDEBAR_WIDTH
+}
+
+fn lenient_width<'de, D: serde::Deserializer<'de>>(de: D) -> Result<f32, D::Error> {
+    let raw = serde_json::Value::deserialize(de)?;
+    Ok(raw.as_f64().map_or(DEFAULT_SIDEBAR_WIDTH, |w| w as f32))
+}
+
+/// Nothing kept: closed, at the width it first has.
+impl<T> Default for SideLayout<T> {
+    fn default() -> SideLayout<T> {
+        SideLayout {
+            open: false,
+            width: DEFAULT_SIDEBAR_WIDTH,
+            panes: Panes::default(),
+        }
+    }
 }
 
 /// A book's local layout (loro-schema.md, 「不进书目文档的：本机布局」):
 /// the tab tree, the sidebars. Kept in the settings file
-/// under the book's id; never in the book document.
+/// under the book's id; never in the book document. Read part by part
+/// ([`panes::lenient`]): what does not read is dropped alone, and is not written
+/// back.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct BookLayout {
+    #[serde(default, deserialize_with = "panes::lenient")]
     pub nav: Navigator,
+    #[serde(default, deserialize_with = "panes::lenient")]
     pub left: SideLayout<LeftTab>,
+    #[serde(default, deserialize_with = "panes::lenient")]
     pub right: SideLayout<RightTab>,
     /// The outline rail in the page's left margin is hidden.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "panes::lenient")]
     pub outline_hidden: bool,
     /// Where each level's flattened book view was being read, keyed by entry id (M05).
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(
+        default,
+        skip_serializing_if = "BTreeMap::is_empty",
+        deserialize_with = "panes::lenient"
+    )]
     pub book_positions: BTreeMap<String, editors::SavedPosition>,
     /// The Bottom Panel: which pane, its height.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "panes::lenient")]
     pub bottom: BottomLayout,
     /// How each left Tab fills (`crate::v3::tab_fill`). A list or grid kept
     /// here before 2026-12-04 reads as never chosen.
@@ -518,8 +553,17 @@ pub struct BookLayout {
     pub tab_unfilled_layouts: BTreeMap<String, crate::v3::tab_fill::UnfilledLayout>,
     /// How many tabs stand before Project Home in the row of what is open;
     /// null while it is closed. The first of them unless the author moved on.
-    #[serde(default = "home_first", skip_serializing_if = "is_home_first")]
+    #[serde(
+        default = "home_first",
+        skip_serializing_if = "is_home_first",
+        deserialize_with = "lenient_home"
+    )]
     pub home: Option<usize>,
+}
+
+fn lenient_home<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Option<usize>, D::Error> {
+    let raw = serde_json::Value::deserialize(de)?;
+    Ok(serde_json::from_value(raw).unwrap_or_else(|_| home_first()))
 }
 
 fn home_first() -> Option<usize> {
@@ -2883,26 +2927,26 @@ impl Workspace {
         let right_min = sidebar::min_width(sidebar::Side::Right, false, window, cx);
         let other = |s: f32, w: f32| if s > 0.0 { w } else { 0.0 };
         let (l_open, r_open) = (self.left.open as u8 as f32, self.right.open as u8 as f32);
-        self.left.width = panes::clamp_width(
+        self.left.drawn = panes::clamp_width(
             self.left.width,
             left_min,
             window_w,
             other(r_open, self.right.width),
         );
-        self.right.width = panes::clamp_width(
+        self.right.drawn = panes::clamp_width(
             self.right.width,
             right_min,
             window_w,
-            other(l_open, self.left.width),
+            other(l_open, self.left.drawn),
         );
         let left_split = sidebar::min_width(sidebar::Side::Left, true, window, cx);
         let right_split = sidebar::min_width(sidebar::Side::Right, true, window, cx);
         self.left
             .panes
-            .resize(self.left.width >= left_split, &LeftTab::ORDER);
+            .resize(self.left.drawn >= left_split, &LeftTab::ORDER);
         self.right
             .panes
-            .resize(self.right.width >= right_split, &RightTab::ORDER);
+            .resize(self.right.drawn >= right_split, &RightTab::ORDER);
         if self.right.panes.panes != previous_right_panes {
             // Cached module bodies observe visibility through Workspace.
             // Resizing can hide a pane without a tab or toggle action.
@@ -3016,7 +3060,8 @@ fn first_choice(lib: &Library, preferred: Option<&str>) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::is_comment_body_only_change;
+    use super::{BookLayout, is_comment_body_only_change};
+    use crate::nav::{Navigator, Open, Target};
     use dr_doc::v3::CollectionV3;
     use dr_model::id::BookId;
     use dr_store::Origin;
@@ -3037,6 +3082,28 @@ mod tests {
             id: id.map(str::to_owned),
             fields: fields.map(|fs| fs.iter().map(|s| (*s).to_owned()).collect()),
         }
+    }
+
+    /// WIN-028: one value that did not read took the tabs and both columns
+    /// with it.
+    #[test]
+    fn a_kept_layout_loses_only_what_does_not_read() {
+        let mut nav = Navigator::default();
+        nav.open(Target::Template("tpl-chapter".parse().unwrap()), Open::KEEP);
+        let kept: BookLayout = serde_json::from_value(serde_json::json!({
+            "nav": nav,
+            "left": { "open": true, "width": "wide" },
+            "right": { "open": true, "width": 430.0 },
+            "outline_hidden": "yes",
+            "book_positions": [],
+            "home": "first",
+        }))
+        .unwrap();
+        assert_eq!(kept.nav.tabs(), nav.tabs());
+        assert_eq!((kept.right.open, kept.right.width), (true, 430.0));
+        assert_eq!(kept.left.width, super::DEFAULT_SIDEBAR_WIDTH);
+        assert!(!kept.outline_hidden);
+        assert_eq!(kept.home, Some(0));
     }
 
     #[test]
