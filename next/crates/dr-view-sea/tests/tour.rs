@@ -386,6 +386,31 @@ fn it_leaves_the_keyboard_in_a_text(cx: &mut TestAppContext) {
     assert!(cx.update(|window, cx| text.focus_handle(cx).is_focused(window)));
 }
 
+/// Y-r2d-3: the text took the keyboard after the card had come up (a new
+/// entry's title); Skip gives it back to the text.
+#[gpui::test]
+fn skip_gives_the_keyboard_back_to_where_it_was_pressed_from(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx, Mock::default());
+    anim::freeze(Some(Instant::now()));
+    let card = start(cx).card;
+    let text = view.update_in(cx, |mock, window, cx| {
+        let text = cx.new(|cx| dr_ui::input::TextField::new("text", window, cx));
+        window.focus(&text.focus_handle(cx), cx);
+        mock.text = Some(text.clone());
+        cx.notify();
+        text
+    });
+    frames(cx, 2);
+    cx.simulate_click(
+        point(card.left() + px(22.0), card.bottom() - px(23.0)),
+        Modifiers::default(),
+    );
+    frames(cx, 2);
+    anim::freeze(None);
+    assert!(!running(cx));
+    assert!(cx.update(|window, cx| text.focus_handle(cx).is_focused(window)));
+}
+
 #[gpui::test]
 fn the_cards_buttons_walk_and_skip(cx: &mut TestAppContext) {
     let (_, cx) = open(

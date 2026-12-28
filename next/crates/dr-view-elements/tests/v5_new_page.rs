@@ -472,6 +472,44 @@ fn a_new_entry_lives_where_the_tab_is_and_opens_with_its_title_selected(cx: &mut
     assert!(!drawn(cx, ROW), "only a new entry's page has the row");
 }
 
+/// Y-r2d-3: the tour's first cards lie over the new page's title and
+/// templates. Once the author makes an entry the tour is put away, a
+/// template picked or not, until a book is opened again.
+#[gpui::test]
+fn making_an_entry_puts_the_tour_away(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = seed();
+    let ids = ids(&lib, &book);
+    let (ws, cx) = open(cx, &lib, &book, Rc::default());
+    let covered = Rc::new(Cell::new(true));
+    let told = covered.clone();
+    cx.update(|_, cx| {
+        dr_shell::pages::set_guide(
+            cx,
+            dr_shell::pages::Guide {
+                anchor: Rc::new(|_, el| el),
+                start: Rc::new(|_, _| {}),
+                layer: Rc::new(move |covered, _, _| {
+                    told.set(covered);
+                    None
+                }),
+                reset: Rc::new(|_| {}),
+                has_seen: Rc::new(|_| false),
+                points_at: Rc::new(|_, _, _| false),
+            },
+        );
+    });
+    new_page(&ws, cx);
+    assert!(!covered.get());
+    let made = make_entry(&ws, cx);
+    assert!(covered.get(), "put away");
+    cx.update(|_, cx| dr_shell::v3::fresh::settle(&made, cx));
+    ws.update(cx, |w, cx| w.open(entry(&ids.chapter), Open::KEEP, cx));
+    pump(cx);
+    assert!(covered.get(), "still away");
+    ws.update_in(cx, |w, window, cx| w.open_book(&book, window, cx));
+    wait(&ws, cx, "offered again", |_, _| !covered.get());
+}
+
 /// A press on another template in the row switches the entry to it, as the
 /// hover card's 「换模板」 does, and the row folds away; a press on its own
 /// template folds the row and writes nothing.

@@ -577,6 +577,13 @@ impl TourView {
                 .occlude()
                 .key_context(KEY_CONTEXT)
                 .track_focus(&self.focus)
+                // A press on the card moves the keyboard here: where it is
+                // now has it back, not where it was when the step came up.
+                .capture_any_mouse_down(cx.listener(|tour, _, window, cx| {
+                    if !tour.focus.contains_focused(window, cx) {
+                        tour.before = window.focused(cx);
+                    }
+                }))
                 .on_action(cx.listener(|tour, _: &Next, window, cx| tour.go(true, window, cx)))
                 .on_action(cx.listener(|tour, _: &Back, window, cx| tour.go(false, window, cx)))
                 .on_action(cx.listener(|tour, _: &Skip, window, cx| {

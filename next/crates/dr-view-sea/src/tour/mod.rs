@@ -33,6 +33,9 @@
 //! control to point at ends without counting as seen. While a filled panel
 //! covers the workspace the tour is put away and starts again from the
 //! first step when it closes.
+//! Its first cards lie over a new entry's title and templates: once the
+//! author makes an entry on the 「新建」 page the shell keeps the tour away
+//! until a book is opened again; it does not count as seen.
 //!
 //! ## Who marks what
 //!

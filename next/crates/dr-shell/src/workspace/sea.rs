@@ -51,6 +51,10 @@ pub struct SeaState {
     pub(crate) first_run: Option<FirstRunPage>,
     /// The book the tour was offered in.
     guided: Option<String>,
+    /// The author set about an entry of their own: the tour, whose first
+    /// cards lie over the new page's title and templates, is put away until
+    /// a book is opened again. It does not count as seen.
+    guide_put_off: bool,
 }
 
 impl SeaState {
@@ -197,6 +201,10 @@ impl Workspace {
         let Some(guide) = pages::guide(cx) else {
             return;
         };
+        self.sea.guide_put_off |= matches!(
+            self.nav.current(),
+            Some(crate::nav::Target::Entry { id, .. }) if crate::v3::fresh::is_fresh(&id.to_string(), cx)
+        );
         if self.book.is_empty() || self.sea.guided.as_deref() == Some(self.book_id.as_str()) {
             return;
         }
@@ -210,6 +218,7 @@ impl Workspace {
     /// the guide has already been seen.
     pub(super) fn sea_guide_opening(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.sea.guided = None;
+        self.sea.guide_put_off = false;
         self.phone.nudge = Default::default();
         self.guide_layer(true, window, cx);
     }
@@ -225,7 +234,7 @@ impl Workspace {
             return None;
         }
         let guide = pages::guide(cx)?;
-        (guide.layer)(covered, window, cx)
+        (guide.layer)(covered || self.sea.guide_put_off, window, cx)
     }
 }
 
