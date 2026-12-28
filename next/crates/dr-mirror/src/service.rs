@@ -365,8 +365,9 @@ enum Target {
 }
 
 /// Projects a pass could not finish: the chosen folder is away, a file or
-/// folder cannot be read or written, the disk is full. Nothing tells when
-/// that ends, so the metadata check has a pass try again.
+/// folder cannot be read or written, the disk is full, a program may still
+/// be writing a file. Nothing tells when that ends, so the metadata check
+/// has a pass try again.
 #[derive(Default)]
 struct Stuck {
     all: bool,
@@ -380,6 +381,7 @@ impl Stuck {
             Some(books) => self.books.retain(|book| !books.contains(book)),
             None => *self = Self::default(),
         }
+        self.books.extend(report.writing.iter().cloned());
         for issue in report.issues.iter().filter(|issue| issue.stops()) {
             match BookId::parse(&issue.book) {
                 Ok(book) => {
