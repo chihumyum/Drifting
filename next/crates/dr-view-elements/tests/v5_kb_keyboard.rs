@@ -191,6 +191,10 @@ fn open_page(ws: &Entity<Shell>, cx: &mut VisualTestContext, id: &str) {
         editor_has_keys(ws, cx, id)
     });
     pump(cx);
+    // While the pages blend a press is swallowed; no hand is that fast.
+    wait_until(cx, "the page turned", |cx| {
+        cx.debug_bounds("page-main-under").is_none()
+    });
 }
 
 fn editor_has_keys(ws: &Entity<Shell>, cx: &mut VisualTestContext, id: &str) -> bool {
