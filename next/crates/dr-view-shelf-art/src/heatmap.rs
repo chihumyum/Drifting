@@ -366,8 +366,9 @@ impl RenderOnce for WritingHeatmap {
                 .child(unit)
         };
         let term = |text: SharedString| {
+            let name = text.clone();
             div()
-                .debug_selector(|| "heat-name".into())
+                .debug_selector(move || format!("heat-name-{name}"))
                 .flex_none()
                 .w(px(dt_width))
                 .whitespace_nowrap()
