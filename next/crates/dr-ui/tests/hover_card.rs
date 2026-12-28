@@ -337,6 +337,52 @@ impl Render for Carried {
     }
 }
 
+/// X-ent2-1, TPL-012: a name as long as a pasted paragraph is cut after a few
+/// lines, so the card's rows stay in reach; a row's words one line has no room
+/// for go on to a second.
+#[gpui::test]
+fn a_very_long_name_leaves_the_cards_rows_in_reach(cx: &mut TestAppContext) {
+    use dr_ui::{
+        components::{CardAction, CardBody},
+        sand::Icon,
+    };
+    struct Card;
+    impl Render for Card {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().flex().flex_col().items_start().child(
+                CardBody::new("long-card", "长".repeat(400)).section(vec![
+                    div()
+                        .debug_selector(|| "short-row".into())
+                        .w_full()
+                        .child(CardAction::new("short", Icon::Trash, "Öffnen"))
+                        .into_any_element(),
+                    div()
+                        .debug_selector(|| "long-row".into())
+                        .w_full()
+                        .child(CardAction::new(
+                            "long",
+                            Icon::Trash,
+                            "Zu „Zuletzt gelöscht“ verschieben",
+                        ))
+                        .into_any_element(),
+                ]),
+            )
+        }
+    }
+    cx.update(|cx| {
+        let _ = dr_ui::init(cx);
+    });
+    let (_, cx) = cx.add_window_view(|_, _| Card);
+    frame(cx);
+    let short = cx.debug_bounds("short-row").unwrap();
+    let long = cx.debug_bounds("long-row").unwrap();
+    assert!(long.bottom() < px(260.0), "in reach: {long:?}");
+    assert!(
+        long.size.height > short.size.height + px(10.0),
+        "two lines: {long:?} {short:?}"
+    );
+}
+
 /// What a carried thing passes does not open its card, which nothing would
 /// close again.
 #[gpui::test]

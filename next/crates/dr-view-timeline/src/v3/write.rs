@@ -508,26 +508,12 @@ impl Timeline {
                 "book": book,
                 "title": untitled,
                 "host": &lane,
+                // Where the author pressed, in the same step.
+                "place": at_override
+                    .filter(|a| a.is_finite())
+                    .map(|at| serde_json::json!({"view": view_id, "at": at})),
             });
-            let created = lib.call(&Actor::User, "entry.create", create_input)?;
-            let entry_id = created["output"]["id"]
-                .as_str()
-                .ok_or_else(|| WsError::Internal("entry.create returned no id".into()))?
-                .to_owned();
-            if let Some(at) = at_override.filter(|a| a.is_finite()) {
-                lib.call(
-                    &Actor::User,
-                    "timeline_view.place",
-                    serde_json::json!({
-                        "book": book,
-                        "view": view_id,
-                        "entry": entry_id,
-                        "lane": lane,
-                        "at": at,
-                        "span": serde_json::Value::Null,
-                    }),
-                )?;
-            }
+            lib.call(&Actor::User, "entry.create", create_input)?;
             Ok(())
         });
     }

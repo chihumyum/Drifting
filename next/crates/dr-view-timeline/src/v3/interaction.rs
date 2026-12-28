@@ -21,6 +21,9 @@ pub(super) struct Resizing {
     /// Which edge the hand has, and how far from it the hand is.
     pub side: PinEnd,
     pub grab: f64,
+    /// Where the hand came down, until it moves: a press alone changes
+    /// nothing.
+    pub pressed: Option<Pixels>,
     pub at: f64,
     pub end: f64,
     /// Where the card before it ends: its start goes no further left.
@@ -754,6 +757,7 @@ impl Timeline {
             entry: card.id.clone(),
             side,
             grab: 0.0,
+            pressed: None,
             at: card.at,
             end: card.end(),
             floor: model::room_before(&cards, entry),
@@ -775,6 +779,7 @@ impl Timeline {
             PinEnd::End => resize.end,
         };
         resize.grab = self.order_at(x).map_or(0.0, |x| x - edge);
+        resize.pressed = Some(x);
         self.resize = Some(resize);
         cx.notify();
     }
@@ -803,6 +808,13 @@ impl Timeline {
             return;
         };
         if let Some(resize) = &mut self.resize {
+            if resize
+                .pressed
+                .is_some_and(|x| (position.x - x).abs() < px(1.0))
+            {
+                return;
+            }
+            resize.pressed = None;
             (resize.at, resize.end) = resize.moved_to(x);
             cx.notify();
         }
@@ -814,6 +826,9 @@ impl Timeline {
             && let Some(guard) = resize.book.v3().map(|b| b.guard())
             && self.view().is_some_and(|v| v.id == resize.view)
             && self.bounds.get().is_some_and(|b| b.contains(&position))
+            && resize
+                .pressed
+                .is_none_or(|x| (position.x - x).abs() >= px(1.0))
             && let Some(x) = x
         {
             (resize.at, resize.end) = resize.moved_to(x);

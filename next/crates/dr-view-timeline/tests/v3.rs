@@ -2065,6 +2065,28 @@ fn a_lane_gives_its_own_default_template_to_what_is_made_on_it(cx: &mut TestAppC
         call(&lib, "entry.get", json!({ "book": id, "id": member_id }))["template"],
         "custom-card"
     );
+
+    // TRL-015: one made where the author double-clicked is there from its
+    // first commit, those it lands on give way, and one undo takes it back.
+    let on_lane = || -> Vec<String> {
+        let all = call(&lib, "membership.list", json!({ "book": id }));
+        let mine = all.as_array().unwrap().iter().filter(|m| m["host"] == arc);
+        mine.map(|m| m["member"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    refresh(&host, &lib, &id, cx);
+    frame(cx);
+    let first = placed(&lib, &id, &member_id).unwrap();
+    t.update(cx, |t, cx| {
+        t.create_entry_in_lane_at(arc.clone(), Some(first.0), cx)
+    });
+    wait(cx, |_| on_lane().len() == 2);
+    let second = on_lane().into_iter().find(|m| *m != member_id).unwrap();
+    assert_eq!(placed(&lib, &id, &second).unwrap().0, first.0);
+    assert!(placed(&lib, &id, &member_id).unwrap().0 >= first.0 + model::DEFAULT_SPAN);
+    lib.undo(&Actor::User).unwrap().unwrap();
+    assert_eq!(on_lane(), std::slice::from_ref(&member_id), "one step");
+    assert_eq!(placed(&lib, &id, &member_id).unwrap(), first);
 }
 
 /// The placement `entry` has in the first view: where it starts and where
@@ -2155,6 +2177,31 @@ fn a_card_resizes_from_its_left_edge_as_from_its_right(cx: &mut TestAppContext) 
             && (right.right() - clip.right()).abs() < gpui::px(4.0),
         "one handle at each edge: {left:?} {right:?} on {clip:?}"
     );
+
+    // TRL-017: a press on a handle writes nothing, and from there the arrows
+    // move that edge.
+    let placement = || {
+        let views = call(&lib, "timeline_view.list", json!({"book":id}));
+        let placed = views[0]["placements"].as_array().unwrap();
+        let mine = placed.iter().find(|p| p["entry"] == source.id.as_str());
+        mine.unwrap().clone()
+    };
+    let untouched = placement();
+    cx.simulate_click(right.center(), gpui::Modifiers::none());
+    frame(cx);
+    assert_eq!(placement(), untouched, "a press alone changes nothing");
+    cx.simulate_keystrokes("right");
+    wait(cx, |_| {
+        placed(&lib, &id, &source.id).is_some_and(|(_, e)| (e - end - 0.5).abs() < 1e-6)
+    });
+    refresh(&host, &lib, &id, cx);
+    frame(cx);
+    cx.simulate_keystrokes("left");
+    wait(cx, |_| {
+        placed(&lib, &id, &source.id).is_some_and(|(_, e)| (e - end).abs() < 1e-6)
+    });
+    refresh(&host, &lib, &id, cx);
+    frame(cx);
 
     // Pulled left, short of the card before it: it starts earlier and still
     // ends where it ended.

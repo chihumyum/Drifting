@@ -1263,6 +1263,7 @@ fn ui_only_drag_parameters_are_hidden_and_refused_for_the_agent() {
         ("membership.add", "from_host"),
         ("membership.add", "order"),
         ("timeline_view.place", "from_host"),
+        ("entry.create", "place"),
     ] {
         let schema = catalog.descriptor(tool).unwrap().input_schema;
         assert!(
