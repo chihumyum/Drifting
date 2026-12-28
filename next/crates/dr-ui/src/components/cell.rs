@@ -249,6 +249,11 @@ pub fn with_ring(
         cx,
     );
     let pointer = window.use_keyed_state(child_id(id, "pointer"), cx, |_, _| false);
+    if cx.has_active_drag() {
+        // The row being dragged is not pointed at any more either, and its
+        // last move before the drag said it was.
+        pointer.update(cx, |p, _| *p = false);
+    }
     let over = *pointer.read(cx) && interactive && !selected;
     ring.update(cx, |r, _| {
         r.set_hover(over);

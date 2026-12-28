@@ -143,7 +143,12 @@ impl Render for Rows {
                     .h(px(30.0))
                     .on_drag((), |_, _, _, cx| cx.new(|_| Carried)),
             )
-            .children(["one", "two", "three"].map(|id| SandCell::new(id, id)))
+            .children(["one", "two", "three"].map(|id| {
+                div()
+                    .id(gpui::SharedString::from(format!("{id}-drag")))
+                    .on_drag((), |_, _, _, cx| cx.new(|_| Carried))
+                    .child(SandCell::new(id, id).on_click(|_, _, _| {}))
+            }))
     }
 }
 
@@ -181,4 +186,20 @@ fn a_row_a_drag_passes_is_not_ringed(cx: &mut TestAppContext) {
     cx.simulate_mouse_move(point(px(60.0), px(500.0)), Some(MouseButton::Left), none);
     cx.simulate_mouse_up(point(px(60.0), px(500.0)), MouseButton::Left, none);
     assert_eq!(ringed(cx), [false; 3], "passed, not pointed at");
+
+    // Nor does the row it began on, when that is one of them.
+    cx.simulate_mouse_move(row(1.0), None, none);
+    assert_eq!(ringed(cx), [false, true, false]);
+    cx.simulate_mouse_down(row(1.0), MouseButton::Left, none);
+    for y in [1.0, 6.0, 40.0, 400.0] {
+        cx.simulate_mouse_move(
+            row(1.0) + point(px(0.0), px(y)),
+            Some(MouseButton::Left),
+            none,
+        );
+        cx.run_until_parked();
+    }
+    cx.simulate_mouse_up(point(px(60.0), px(500.0)), MouseButton::Left, none);
+    cx.simulate_mouse_move(point(px(60.0), px(510.0)), None, none);
+    assert_eq!(ringed(cx), [false; 3], "dragged away");
 }
