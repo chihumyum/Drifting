@@ -10,6 +10,7 @@
 //! app quits, the last sweep takes, batched as well.
 use dr_doc::v3::BorrowedBookV3;
 use dr_model::{DocId, id::BookId};
+use dr_store::history::{PERIODIC_INTERVAL_MS, periodic_due};
 use dr_store::{LibrarySubscription, Origin, StoreEvent};
 use dr_workspace::{Workspace, WsError, commands::v3::snapshots as api};
 use std::{
@@ -19,8 +20,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub const PERIODIC_INTERVAL: Duration =
-    Duration::from_millis(dr_store::history::PERIODIC_INTERVAL_MS as u64);
+pub const PERIODIC_INTERVAL: Duration = Duration::from_millis(PERIODIC_INTERVAL_MS as u64);
 
 /// How long after the worker starts it begins giving entries without a
 /// checkpoint their first one: opening the library and its first book come
@@ -218,12 +218,16 @@ fn book_owners_at(
 }
 /// The periodic captures of the entries in `pending`, a book at a time and
 /// [`BACKGROUND_BATCH`] entries per write. Those whose write failed stay in
-/// `dirty` for the next round.
+/// `dirty` for the next round, and so do those whose last checkpoint is too
+/// young to be followed by another; the time until the first of these may
+/// have one is returned.
 fn capture_periodic(
     ws: &Workspace,
     pending: BTreeSet<(String, String)>,
     dirty: &mut BTreeSet<(String, String)>,
-) {
+) -> Option<Duration> {
+    let now = dr_store::now_ms();
+    let mut wait = None;
     let mut by_book: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for (book, entry) in pending {
         by_book.entry(book).or_default().push(entry);
@@ -237,13 +241,40 @@ fn capture_periodic(
                 continue;
             }
         };
+        let mut young: BTreeMap<String, i64> = BTreeMap::new();
         for batch in entries.chunks(BACKGROUND_BATCH) {
-            if let Err(e) = capture_batch(ws, &mut plan, batch, api::CaptureReason::Periodic) {
-                log::warn!("periodic entry checkpoint failed: {e}");
-                dirty.extend(batch.iter().map(|entry| (book.clone(), entry.clone())));
+            match capture_batch(ws, &mut plan, batch, api::CaptureReason::Periodic) {
+                Ok(points) => young.extend(
+                    points
+                        .into_iter()
+                        .map(|(entry, point)| (entry, point.ts))
+                        .filter(|(_, ts)| *ts < now && !periodic_due(Some(*ts), now)),
+                ),
+                Err(e) => {
+                    log::warn!("periodic entry checkpoint failed: {e}");
+                    dirty.extend(batch.iter().map(|entry| (book.clone(), entry.clone())));
+                }
             }
         }
+        if young.is_empty() {
+            continue;
+        }
+        // Which of them have changed since.
+        match api::entries_due_for_capture(ws, &book) {
+            Ok(due) => {
+                for entry in due {
+                    if let Some(ts) = young.get(&entry) {
+                        let left = (ts + PERIODIC_INTERVAL_MS - now).max(0) as u64;
+                        let left = Duration::from_millis(left);
+                        wait = Some(wait.map_or(left, |w: Duration| w.min(left)));
+                        dirty.insert((book.clone(), entry));
+                    }
+                }
+            }
+            Err(e) => log::warn!("periodic entry checkpoint not looked at again: {e}"),
+        }
     }
+    wait
 }
 /// Whether a persisted change can have changed what some entry owns: an
 /// entry's prose, or a commit to the book document that touched the entry
@@ -326,9 +357,10 @@ impl AutomaticHistory {
                             if deadline.is_some_and(|at| at <= now) {
                                 deadline = None;
                                 let pending = std::mem::take(&mut dirty);
-                                capture_periodic(&ws, pending, &mut dirty);
+                                let wait = capture_periodic(&ws, pending, &mut dirty);
                                 if !dirty.is_empty() {
-                                    deadline = Some(Instant::now() + interval);
+                                    let wait = wait.map_or(interval, |w| w.min(interval));
+                                    deadline = Some(Instant::now() + wait);
                                 }
                             }
                             if first_at.is_some_and(|at| at <= now) {
@@ -556,22 +588,21 @@ fn capture_batch(
     plan: &mut api::CapturePlan,
     batch: &[String],
     reason: api::CaptureReason,
-) -> Result<(), WsError> {
+) -> Result<BTreeMap<String, api::Point>, WsError> {
     match plan.capture(ws, batch, reason) {
         Err(e) if e.is_unreadable() => log::warn!("a checkpoint one by one: {e}"),
-        taken => return taken.map(|_| ()),
+        taken => return taken,
     }
+    let mut points = BTreeMap::new();
     for entry in batch {
         match plan.capture(ws, std::slice::from_ref(entry), reason) {
             Err(e) if e.is_unreadable() => {
                 log::warn!("entry {entry}: no checkpoint, it cannot be read: {e}");
             }
-            taken => {
-                taken?;
-            }
+            taken => points.extend(taken?),
         }
     }
-    Ok(())
+    Ok(points)
 }
 
 #[cfg(test)]
@@ -988,6 +1019,47 @@ mod tests {
             "untouched sibling entries must not receive periodic checkpoints"
         );
 
+        service.finish().unwrap();
+        ws.shutdown().unwrap();
+    }
+
+    /// SAF-044: an entry whose last checkpoint was too young for another (one
+    /// taken on closing, or before the Agent wrote) was forgotten until the
+    /// author changed it again.
+    #[test]
+    fn a_change_too_soon_after_a_checkpoint_is_not_forgotten() {
+        let (_dir, ws, t) = setup();
+        let service = AutomaticHistory::start_with_interval(ws.clone(), Duration::from_millis(25));
+        let write = |text: &str| {
+            call(
+                &ws,
+                "module.set_prose",
+                json!({
+                    "book": t.book,
+                    "owner": t.entry,
+                    "module": "mod-prose",
+                    "paragraphs": [{"text": text}]
+                }),
+            );
+        };
+        let points = || {
+            let points = ws.run::<api::List>(&Actor::User, t.clone()).unwrap().output;
+            points.len()
+        };
+        write("before the checkpoint");
+        let until = Instant::now() + Duration::from_secs(5);
+        while points() == 0 || !service.dirty_for_test().is_empty() {
+            assert!(Instant::now() < until, "no periodic checkpoint");
+            thread::sleep(Duration::from_millis(5));
+        }
+        write("a moment after it");
+        // Several rounds, each too soon.
+        thread::sleep(Duration::from_millis(300));
+        assert_eq!(points(), 1);
+        assert_eq!(
+            service.dirty_for_test(),
+            BTreeSet::from([(t.book.clone(), t.entry.clone())])
+        );
         service.finish().unwrap();
         ws.shutdown().unwrap();
     }
