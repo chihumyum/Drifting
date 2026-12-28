@@ -430,6 +430,7 @@ fn time_and_name_sort_are_device_local_keep_manual_order_intact_and_refuse_reord
             },
             level: folder.clone(),
             surface: DisplaySurface::Page,
+            second: false,
         },
         Display::Islands,
     );
@@ -444,6 +445,7 @@ fn time_and_name_sort_are_device_local_keep_manual_order_intact_and_refuse_reord
             },
             level: folder.clone(),
             surface: DisplaySurface::Page,
+            second: false,
         },
         Display::Board,
     );
@@ -479,6 +481,7 @@ fn time_and_name_sort_are_device_local_keep_manual_order_intact_and_refuse_reord
             },
             level: folder.clone(),
             surface: DisplaySurface::Page,
+            second: false,
         },
         Display::Grid,
     );
@@ -501,6 +504,7 @@ fn time_and_name_sort_are_device_local_keep_manual_order_intact_and_refuse_reord
             },
             level: folder.clone(),
             surface: DisplaySurface::Sidebar,
+            second: false,
         },
         Display::List,
     );
@@ -522,6 +526,7 @@ fn time_and_name_sort_are_device_local_keep_manual_order_intact_and_refuse_reord
                     },
                     level: folder.clone(),
                     surface: DisplaySurface::Page,
+                    second: false,
                 },
                 Display::List,
             )

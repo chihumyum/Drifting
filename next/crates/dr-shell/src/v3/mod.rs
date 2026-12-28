@@ -171,6 +171,8 @@ pub struct LevelHost {
     pub page: PageViewHost,
     pub level: String,
     pub surface: DisplaySurface,
+    /// In the left column's half by the paper, while it is split.
+    pub second: bool,
 }
 
 /// A stateful view is constructed once per part, retained while its tab is

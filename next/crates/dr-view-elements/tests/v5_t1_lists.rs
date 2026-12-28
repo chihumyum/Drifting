@@ -460,6 +460,7 @@ fn all_opens_expanded_by_default_and_supports_manual_folding(cx: &mut TestAppCon
         },
         level: manuscript,
         surface: DisplaySurface::Sidebar,
+        second: false,
     };
     let tab = LevelDisplay::new(host, Display::List);
     assert!(
@@ -561,6 +562,7 @@ fn tree<'a>(
         },
         level: level.to_owned(),
         surface: DisplaySurface::Sidebar,
+        second: false,
     };
     let list = view.update(vcx, |t, cx| {
         let list = cx.new(|_| LevelDisplay::new(host, Display::List));

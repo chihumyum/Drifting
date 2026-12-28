@@ -1715,6 +1715,7 @@ impl Sidebar {
                     page: self.host.clone(),
                     level,
                     surface,
+                    second: self.secondary,
                 },
                 kind,
                 window,
@@ -1806,6 +1807,7 @@ impl Sidebar {
                         page: self.host.clone(),
                         level: level.clone(),
                         surface,
+                        second: self.secondary,
                     };
                     if let Some(part) = super::level_display_as(host, kind, window, cx) {
                         if let (Some(folds), Some((mount, folded))) =

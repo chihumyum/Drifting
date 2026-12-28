@@ -957,7 +957,9 @@ pub mod v3 {
     /// runs: another book opened makes them afresh, and coming back to this
     /// one finds them where they were.
     #[derive(Default)]
-    struct Places(HashMap<(String, String, &'static str), Place>);
+    struct Places(HashMap<PlaceKey, Place>);
+    /// The book, the level, the layout, and which half of a split column.
+    type PlaceKey = (String, String, &'static str, bool);
     impl Global for Places {}
     struct Place {
         folded: BTreeSet<String>,
@@ -965,7 +967,7 @@ pub mod v3 {
     }
 
     impl LevelDisplay {
-        fn place_key(&self) -> Option<(String, String, &'static str)> {
+        fn place_key(&self) -> Option<PlaceKey> {
             let display = match self.display {
                 Display::Compact => "compact",
                 Display::List => "list",
@@ -973,7 +975,12 @@ pub mod v3 {
             };
             self.host.surface.is_sidebar().then(|| {
                 let host = &self.host;
-                (host.page.book_id.clone(), host.level.clone(), display)
+                (
+                    host.page.book_id.clone(),
+                    host.level.clone(),
+                    display,
+                    host.second,
+                )
             })
         }
 

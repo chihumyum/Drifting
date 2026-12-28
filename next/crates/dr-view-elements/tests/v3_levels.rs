@@ -354,6 +354,7 @@ fn refresh_keeps_the_visible_entry_when_rows_are_inserted_above_it(cx: &mut gpui
                     },
                     level: root.clone(),
                     surface: DisplaySurface::Sidebar,
+                    second: false,
                 },
                 Display::List,
             )
