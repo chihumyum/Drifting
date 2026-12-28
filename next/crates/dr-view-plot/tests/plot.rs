@@ -519,6 +519,23 @@ fn undo_right_after_a_block_paste_takes_the_block_back(cx: &mut TestAppContext) 
         let was = cell_text(&before, &before.rows[0].id, &before.columns[0].id);
         wait_for(cx, |cx| area.read_with(cx, |a, _| a.text()) == was);
     }
+
+    // Once another slip was written in, the book's last step is that one.
+    let next = Field::Cell(before.rows[1].id.clone(), before.columns[0].id.clone());
+    let next = view.read_with(cx, |p, _| p.field(&next).unwrap());
+    cx.update(|window, cx| window.focus(&area.focus_handle(cx), cx));
+    cx.run_until_parked();
+    paste("阿Q\t吴妈", cx);
+    settle(&view, cx);
+    cx.update(|window, cx| window.focus(&next.focus_handle(cx), cx));
+    cx.run_until_parked();
+    cx.simulate_input("后来");
+    cx.update(|window, cx| window.focus(&area.focus_handle(cx), cx));
+    settle(&view, cx);
+    let after = stored(&s, 3);
+    cx.simulate_keystrokes(undo);
+    settle(&view, cx);
+    assert_eq!(stored(&s, 3), after);
 }
 
 #[gpui::test]

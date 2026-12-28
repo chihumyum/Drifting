@@ -175,7 +175,9 @@ pub struct PlotPlanner {
     /// the author began, or its row or column is gone: the author sees them
     /// and decides ([`PlotPlanner::retry_save`]).
     held: Vec<Write>,
-    /// The last block pasted at a slip, and what it left there.
+    /// The last block pasted at a slip, and what it left there, until
+    /// something else is written or the slip is left: the book's last step
+    /// may be another one then.
     pasted: Option<(Field, String)>,
     /// ⌘Z took the paste back before it was stored.
     undo_when_written: bool,
@@ -737,6 +739,7 @@ impl PlotPlanner {
         }
         match event {
             FieldEvent::Changed(text) => {
+                self.pasted = None;
                 self.pending_bases
                     .entry(field.clone())
                     .or_insert_with(|| self.field_bases.get(field).cloned().unwrap_or_default());
@@ -753,7 +756,10 @@ impl PlotPlanner {
                 }));
                 cx.notify();
             }
-            FieldEvent::Blurred => self.store_typed(cx),
+            FieldEvent::Blurred => {
+                self.pasted = None;
+                self.store_typed(cx);
+            }
             FieldEvent::Submitted(_) | FieldEvent::Cancelled => {
                 self.store_typed(cx);
                 window.focus(&self.focus, cx);
@@ -899,6 +905,7 @@ impl PlotPlanner {
     // ── writing ─────────────────────────────────────────────────────────
 
     fn push(&mut self, write: Write, window: &mut Window, cx: &mut Context<Self>) {
+        self.pasted = None;
         // What was typed goes first.
         self.store_typed(cx);
         self.queue.push_back(write);
