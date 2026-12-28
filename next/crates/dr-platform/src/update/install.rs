@@ -14,7 +14,7 @@
 //! signed older bundle cannot come in under a newer number.
 
 use std::ffi::OsString;
-use std::io;
+use std::io::{self, Read as _};
 use std::path::{Component, Path, PathBuf};
 
 #[derive(Debug, thiserror::Error)]
@@ -29,6 +29,10 @@ pub enum InstallError {
     /// `/Applications` on a standard account). Nothing was changed.
     #[error("installing the update needs an administrator")]
     NeedsAuthorization,
+    /// The bundle runs from a read-only volume: a disk image, or the copy
+    /// macOS shows an app that was never moved out of its download from.
+    #[error("the app runs from a read-only volume")]
+    ReadOnly,
     #[error("could not install the update: {0}")]
     Io(#[from] io::Error),
 }
@@ -65,6 +69,7 @@ pub fn replace_bundle(
         .ok_or_else(|| InstallError::Archive("the bundle has no name".into()))?
         .to_string_lossy()
         .into_owned();
+    remove_leftovers(bundle);
     let token = uuid::Uuid::new_v4().simple().to_string();
     // Siblings of the bundle, so both renames stay on one volume.
     let staging = parent.join(format!(".{name}.update-{token}"));
@@ -74,6 +79,9 @@ pub fn replace_bundle(
         Ok(()) => {}
         Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
             return Err(InstallError::NeedsAuthorization);
+        }
+        Err(error) if error.kind() == io::ErrorKind::ReadOnlyFilesystem => {
+            return Err(InstallError::ReadOnly);
         }
         Err(error) => return Err(error.into()),
     }
@@ -105,6 +113,68 @@ pub fn replace_bundle(
         .arg(bundle)
         .status();
     Ok(())
+}
+
+/// Deletes what an install that was cut short (the computer turned off, the
+/// app ended) left beside `bundle`: folders with a leading dot, which the
+/// author never sees. The bundle is in its place, so a kept `previous-…` is no
+/// longer needed either. The app calls it at start, an install before its own.
+pub fn remove_leftovers(bundle: &Path) {
+    let (Some(parent), Some(name)) = (bundle.parent(), bundle.file_name()) else {
+        return;
+    };
+    let name = name.to_string_lossy();
+    if !bundle.is_dir() {
+        return;
+    }
+    let ours = [format!(".{name}.update-"), format!(".{name}.previous-")];
+    for entry in std::fs::read_dir(parent).into_iter().flatten().flatten() {
+        let file_name = entry.file_name().to_string_lossy().into_owned();
+        let leftover = ours.iter().any(|prefix| {
+            file_name
+                .strip_prefix(prefix.as_str())
+                .is_some_and(|token| {
+                    token.len() == 32 && token.bytes().all(|b| b.is_ascii_hexdigit())
+                })
+        });
+        // The entry's own type: a link is not followed.
+        if leftover
+            && entry.file_type().is_ok_and(|t| t.is_dir())
+            && let Err(error) = std::fs::remove_dir_all(entry.path())
+        {
+            log::warn!("updates: could not delete {file_name}: {error}");
+        }
+    }
+}
+
+/// [`check_bundle`]'s questions about the app inside `archive`, before it is
+/// kept: another app, or another version, is never offered.
+pub(super) fn check_archive(
+    archive: &Path,
+    expected_bundle_id: &str,
+    expected_version: &semver::Version,
+) -> Result<(), InstallError> {
+    let file = std::fs::File::open(archive)?;
+    let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(file));
+    for entry in archive.entries().map_err(archive_error)? {
+        let mut entry = entry.map_err(archive_error)?;
+        let path = entry.path().map_err(archive_error)?.into_owned();
+        let mut parts = path
+            .components()
+            .filter(|c| !matches!(c, Component::CurDir))
+            .skip(1);
+        if parts
+            .by_ref()
+            .eq(Path::new("Contents/Info.plist").components())
+        {
+            let mut text = String::new();
+            entry
+                .read_to_string(&mut text)
+                .map_err(|_| InstallError::Archive("the app has no readable Info.plist".into()))?;
+            return check_plist(&text, expected_bundle_id, Some(expected_version));
+        }
+    }
+    Err(InstallError::Archive("the app has no Info.plist".into()))
 }
 
 /// Unpacks the single top-level folder's contents into `destination`.
@@ -214,7 +284,24 @@ fn check_bundle(
     let plist = bundle.join("Contents/Info.plist");
     let text = std::fs::read_to_string(&plist)
         .map_err(|_| InstallError::Archive("the app has no readable Info.plist".into()))?;
-    let found = plist_string(&text, "CFBundleIdentifier")
+    check_plist(&text, expected_bundle_id, expected_version)?;
+    let executable = plist_string(&text, "CFBundleExecutable")
+        .ok_or_else(|| InstallError::Archive("Info.plist names no executable".into()))?;
+    if !bundle.join("Contents/MacOS").join(&executable).is_file() {
+        return Err(InstallError::Archive(format!(
+            "the executable {executable} is missing"
+        )));
+    }
+    Ok(())
+}
+
+/// The bundle id and the version `text`, an `Info.plist`, names.
+fn check_plist(
+    text: &str,
+    expected_bundle_id: &str,
+    expected_version: Option<&semver::Version>,
+) -> Result<(), InstallError> {
+    let found = plist_string(text, "CFBundleIdentifier")
         .ok_or_else(|| InstallError::Archive("Info.plist names no bundle id".into()))?;
     if found != expected_bundle_id {
         return Err(InstallError::WrongApp {
@@ -224,17 +311,10 @@ fn check_bundle(
     }
     if let Some(version) = expected_version {
         let expected = format!("{}.{}.{}", version.major, version.minor, version.patch);
-        let found = plist_string(&text, "CFBundleShortVersionString").unwrap_or_default();
+        let found = plist_string(text, "CFBundleShortVersionString").unwrap_or_default();
         if found != expected {
             return Err(InstallError::WrongVersion { expected, found });
         }
-    }
-    let executable = plist_string(&text, "CFBundleExecutable")
-        .ok_or_else(|| InstallError::Archive("Info.plist names no executable".into()))?;
-    if !bundle.join("Contents/MacOS").join(&executable).is_file() {
-        return Err(InstallError::Archive(format!(
-            "the executable {executable} is missing"
-        )));
     }
     Ok(())
 }
@@ -356,6 +436,41 @@ mod tests {
             .map(|entry| entry.unwrap().file_name())
             .collect();
         assert_eq!(leftovers, vec![OsString::from("Drifting.app")]);
+    }
+
+    /// An install cut short leaves a hidden copy beside the app; the next
+    /// one takes it away, and nothing that is not ours (UPD-030).
+    #[test]
+    fn the_next_install_clears_what_a_cut_short_one_left() {
+        let dir = tempfile::tempdir().unwrap();
+        let built = tempfile::tempdir().unwrap();
+        let installed = write_app(dir.path(), "cc.drifting.next.dev", "old", "0.2.0");
+        let token = "0123456789abcdef0123456789abcdef";
+        for name in [
+            format!(".Drifting.app.update-{token}"),
+            format!(".Drifting.app.previous-{token}"),
+            ".Drifting.app.update-mine".into(),
+            format!(".Other.app.update-{token}"),
+        ] {
+            std::fs::create_dir_all(dir.path().join(name).join("Contents")).unwrap();
+        }
+        let app = write_app(built.path(), "cc.drifting.next.dev", "new", "0.2.1");
+        let archive = built.path().join("Drifting.app.tar.gz");
+        archive_of(&app, &archive);
+        replace_bundle(&archive, &installed, "cc.drifting.next.dev", None).unwrap();
+        let mut left: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        left.sort();
+        assert_eq!(
+            left,
+            [
+                ".Drifting.app.update-mine".to_owned(),
+                format!(".Other.app.update-{token}"),
+                "Drifting.app".into()
+            ]
+        );
     }
 
     #[test]

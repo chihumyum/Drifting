@@ -88,8 +88,13 @@
     },
     "title": "Tous les projets",
     "transfer": {
+      "exportChanging": "Le projet n’a cessé de changer et n’a pas pu être exporté. Interrompez les modifications et réessayez.",
       "exportFailed": "Le projet n’a pas pu être exporté. Réessayez.",
+      "exported": "Exporté",
       "importFailed": "Le projet n’a pas pu être importé. Réessayez.",
+      "missingFiles_many": "Les fichiers de {{count}} ressources ne sont pas sur cet appareil et n’ont pas été inclus :",
+      "missingFiles_one": "Le fichier de {{count}} ressource n’est pas sur cet appareil et n’a pas été inclus :",
+      "missingFiles_other": "Les fichiers de {{count}} ressources ne sont pas sur cet appareil et n’ont pas été inclus :",
       "newer": "Ce projet a été exporté par une version plus récente de Drifting. Mettez d’abord Drifting à jour.",
       "notProject": "Ce n’est pas un projet exporté depuis Drifting.",
       "tooLarge": "Ce projet est trop volumineux pour être importé."
@@ -123,7 +128,7 @@
     }
   },
   "consentCard": {
-    "crashReports": "L’application envoie des rapports d’erreur sans texte du manuscrit pour corriger les problèmes. Désactivez-les dans Réglages → Données locales → Utilisation des données."
+    "crashReports": "L’application envoie des rapports d’erreur pour corriger les problèmes ; un rapport de plantage envoyé d’un ordinateur peut contenir quelques mots du manuscrit en cours. Désactivez-les dans Réglages → Données locales → Utilisation des données."
   },
   "customModule": {
     "countOf": "{{name}} : {{count}}"
@@ -312,10 +317,34 @@
   },
   "importDialog": {
     "warnings": {
+      "closedFolders_many": "{{count}} dossiers n'ont pas pu être ouverts ; leurs fichiers ne sont pas listés",
+      "closedFolders_one": "{{count}} dossier n'a pas pu être ouvert ; ses fichiers ne sont pas listés",
+      "closedFolders_other": "{{count}} dossiers n'ont pas pu être ouverts ; leurs fichiers ne sont pas listés",
+      "commentsDropped_many": "{{count}} commentaires n'ont pas été importés",
+      "commentsDropped_one": "{{count}} commentaire n'a pas été importé",
+      "commentsDropped_other": "{{count}} commentaires n'ont pas été importés",
+      "footnotesDropped_many": "{{count}} notes de bas de page n'ont pas été importées",
+      "footnotesDropped_one": "{{count}} note de bas de page n'a pas été importée",
+      "footnotesDropped_other": "{{count}} notes de bas de page n'ont pas été importées",
+      "formulasDropped_many": "{{count}} formules n'ont pas été importées",
+      "formulasDropped_one": "{{count}} formule n'a pas été importée",
+      "formulasDropped_other": "{{count}} formules n'ont pas été importées",
       "imagesDropped_one": "{{count}} image n'a pas été importée",
       "imagesDropped_other": "{{count}} images n'ont pas été importées",
-      "notUtf8": "Ce n'est pas du texte UTF-8 ; certains caractères ont été remplacés"
-    }
+      "propertiesDropped": "Les propriétés en tête du fichier n'ont pas été importées",
+      "textBoxesDropped_many": "{{count}} zones de texte n'ont pas été importées",
+      "textBoxesDropped_one": "{{count}} zone de texte n'a pas été importée",
+      "textBoxesDropped_other": "{{count}} zones de texte n'ont pas été importées",
+      "unknownEncoding": "L'encodage de ce fichier n'est pas reconnu : certains caractères seront illisibles"
+    },
+    "reasons": {
+      "nameTaken": "Une entrée porte déjà ce nom. Changez le titre",
+      "notWord": "Ce n'est pas un document Word, ou il est endommagé",
+      "notWritten": "Impossible de l'écrire dans ce projet",
+      "tooLarge": "Le fichier est trop volumineux. Divisez-le puis importez les parties",
+      "unreadable": "Impossible de lire ce fichier. Vérifiez qu'il existe encore et que vous pouvez l'ouvrir"
+    },
+    "stop": "Arrêter"
   },
   "k4Book": {
     "book_prose_empty": "Le livre n’a pas encore de texte",
@@ -378,7 +407,8 @@
     "owned": "Une autre installation de Drifting utilise ce dossier.",
     "readOnly": "Les propriétés en lecture seule ont repris les valeurs du projet.",
     "unknownImage": "L’image ne pointe pas vers un fichier de la bibliothèque du projet. La ligne a été importée comme texte.",
-    "unsafePath": "Drifting n’a pas pu accéder à ce chemin du projet en toute sécurité."
+    "unsafePath": "Drifting n’a pas pu accéder à ce chemin du projet en toute sécurité.",
+    "unwritable": "Écriture impossible : le disque est plein ou l’écriture n’y est pas autorisée."
   },
   "moduleBench": {
     "adopt": "Garder dans mes modules",
@@ -632,6 +662,7 @@
     "update": {
       "install_failed": "Drifting {{version}} n'a pas pu être installé lorsque vous avez quitté. Cette version est inchangée ; nouvel essai la prochaine fois que vous quitterez.",
       "install_failed_admin": "Drifting {{version}} n'a pas pu être installé lorsque vous avez quitté : le dossier où se trouve Drifting n'est pas accessible en écriture. Cette version est inchangée.",
+      "install_failed_read_only": "Drifting {{version}} n'a pas pu être installé lorsque vous avez quitté : Drifting a été ouvert depuis son image disque. Glissez-le dans le dossier Applications, puis ouvrez-le depuis là.",
       "interrupted": "Le téléchargement de la mise à jour n'a pas abouti et a été supprimé. Elle sera retéléchargée à la prochaine vérification.",
       "local_error": "La mise à jour n'a pas pu être enregistrée sur cet ordinateur et a été arrêtée. Cette version reste utilisable.",
       "older_offered": "Vous êtes à jour. Le service de mise à jour propose {{version}}, plus ancienne que cette version : elle ne sera pas installée.",
@@ -642,7 +673,10 @@
       "restart": "Redémarrer pour mettre à jour",
       "server_error": "Le service de mise à jour rencontre un problème. Réessayez plus tard ; cette version reste utilisable."
     },
-    "agentProvider": "Fournisseur"
+    "agentProvider": "Fournisseur",
+    "privacy": {
+      "crashReportsDesc": "Envoie au responsable l’emplacement des erreurs, la version et le système pour diagnostiquer les pannes, sans votre nom d’utilisateur ni les variables d’environnement. Sur un ordinateur, un rapport de plantage contient un petit extrait de la mémoire, où peuvent figurer quelques mots du manuscrit en cours. Désactivable à tout moment."
+    }
   },
   "shell_ui": {
     "add_fact": "Ajouter un champ",
@@ -1162,5 +1196,18 @@
       "body": "Glisse depuis le bas de la page et range les entrées rattachées par vue.",
       "title": "Panneau inférieur"
     }
+  },
+  "exportShortfall": {
+    "discarded_many": "{{count}} écartées, non exportées",
+    "discarded_one": "{{count}} écartée, non exportée",
+    "discarded_other": "{{count}} écartées, non exportées",
+    "images_many": "{{count}} images ne sont pas sur cet ordinateur et n'ont pas été exportées :",
+    "images_one": "{{count}} image n'est pas sur cet ordinateur et n'a pas été exportée :",
+    "images_other": "{{count}} images ne sont pas sur cet ordinateur et n'ont pas été exportées :",
+    "undrawn": "Aucune police installée ne contient ces caractères ; ce sont des cases vides dans le PDF : {{letters}}"
+  },
+  "feedback": {
+    "retry": "Réessayer",
+    "tooLong": "Plus de 5 000 caractères : trop long pour l'envoi"
   }
 }

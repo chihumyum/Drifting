@@ -51,6 +51,8 @@ pub struct Shortcut {
     pub action: &'static str,
     /// The default keystrokes, in GPUI's syntax with `secondary-`.
     pub keys: &'static [&'static str],
+    /// The defaults on Windows, where they differ.
+    pub windows: Option<&'static [&'static str]>,
     pub context: Option<&'static str>,
     /// Listed in Settings → Keys, and so rebindable: its label and line.
     pub listed: Option<(Key, Key)>,
@@ -68,6 +70,7 @@ const fn listed(
         id,
         action,
         keys,
+        windows: None,
         context: Some(WORKSPACE),
         listed: Some((label, desc)),
         only: Only::All,
@@ -84,6 +87,7 @@ const fn fixed(
         id: action,
         action,
         keys,
+        windows: None,
         context,
         listed: None,
         only,
@@ -108,13 +112,18 @@ pub static REGISTRY: &[Shortcut] = &[
         a::find_in_editor::LABEL,
         a::find_in_editor::DESC,
     ),
-    listed(
-        "globalSearch",
-        "workspace::GlobalSearch",
-        &["secondary-shift-f"],
-        a::global_search::LABEL,
-        a::global_search::DESC,
-    ),
+    // Microsoft Pinyin takes Ctrl+Shift+F while it writes Chinese (it changes
+    // between simplified and traditional), so Windows has another key first.
+    Shortcut {
+        windows: Some(&["secondary-k", "secondary-shift-f"]),
+        ..listed(
+            "globalSearch",
+            "workspace::GlobalSearch",
+            &["secondary-shift-f"],
+            a::global_search::LABEL,
+            a::global_search::DESC,
+        )
+    },
     listed(
         "goBack",
         "workspace::GoBack",
@@ -296,9 +305,9 @@ impl Shortcut {
         }
     }
 
-    /// The keystrokes in force: the rebinding if any ("" = none), else the
-    /// defaults.
-    pub fn effective(&self, overrides: &Map<String, Value>) -> Vec<String> {
+    /// The keystrokes in force on `os`: the rebinding if any ("" = none),
+    /// else the defaults.
+    pub fn effective(&self, os: OperatingSystem, overrides: &Map<String, Value>) -> Vec<String> {
         if self.listed.is_some()
             && let Some(Value::String(keys)) = overrides.get(self.id)
         {
@@ -308,7 +317,11 @@ impl Shortcut {
                 vec![keys.clone()]
             };
         }
-        self.keys.iter().map(|k| (*k).to_owned()).collect()
+        let keys = match (os, self.windows) {
+            (OperatingSystem::Windows, Some(keys)) => keys,
+            _ => self.keys,
+        };
+        keys.iter().map(|k| (*k).to_owned()).collect()
     }
 }
 
@@ -331,7 +344,7 @@ pub fn bindings(
         .iter()
         .filter(|s| s.applies(os))
         .flat_map(|s| {
-            s.effective(overrides)
+            s.effective(os, overrides)
                 .into_iter()
                 .map(move |k| (s.action, k, s.context))
         })
@@ -518,7 +531,7 @@ pub fn conflict(
         s.id != id
             && s.applies(os)
             && s.context != Some(EDITOR)
-            && s.effective(overrides).iter().any(|k| {
+            && s.effective(os, overrides).iter().any(|k| {
                 Keystroke::parse_with_os(k, os)
                     .is_ok_and(|k| k.modifiers == wanted.modifiers && k.key == wanted.key)
             })
@@ -543,7 +556,7 @@ mod tests {
             }
         }
         let back = find("goBack").unwrap();
-        assert_eq!(back.effective(&none), ["secondary-["]);
+        assert_eq!(back.effective(OperatingSystem::Mac, &none), ["secondary-["]);
         assert_eq!(display("secondary-shift-f", OperatingSystem::Mac), "⌘⇧F");
         assert_eq!(
             display("secondary-shift-f", OperatingSystem::Windows),
@@ -554,13 +567,51 @@ mod tests {
         // 进出左栏 (⌘⇧L) came with KB on 2026-11-17.
         assert_eq!(listed_shortcuts().count(), 11);
         let left = find("focusLeftSidebar").unwrap();
-        assert_eq!(left.effective(&none), ["secondary-shift-l"]);
+        assert_eq!(
+            left.effective(OperatingSystem::Windows, &none),
+            ["secondary-shift-l"]
+        );
         assert_eq!(display("secondary-shift-l", OperatingSystem::Mac), "⌘⇧L");
         assert_eq!(
             display("secondary-shift-l", OperatingSystem::Windows),
             "Ctrl+Shift+L"
         );
         assert!(find("closeProject").is_none());
+    }
+
+    /// X-wnd-3: with Microsoft Pinyin writing Chinese, Ctrl+Shift+F never
+    /// reaches the app, so on Windows searching has a key it leaves alone,
+    /// shown first, and no other command has it.
+    #[test]
+    fn searching_has_a_key_microsoft_pinyin_leaves_alone() {
+        let none = Map::new();
+        let taken = ["ctrl-shift-f", "ctrl-space", "ctrl-.", "shift-space"]
+            .map(|k| Keystroke::parse(k).unwrap());
+        let search = find("globalSearch").unwrap();
+        assert_eq!(
+            search.effective(OperatingSystem::Mac, &none),
+            ["secondary-shift-f"]
+        );
+        let on_windows = search.effective(OperatingSystem::Windows, &none);
+        assert_eq!(display(&on_windows[0], OperatingSystem::Windows), "Ctrl+K");
+        let all = bindings(OperatingSystem::Windows, &none);
+        for s in REGISTRY
+            .iter()
+            .filter(|s| s.applies(OperatingSystem::Windows))
+        {
+            let keys = s.effective(OperatingSystem::Windows, &none);
+            let free = keys.iter().any(|k| {
+                let k = Keystroke::parse_with_os(k, OperatingSystem::Windows).unwrap();
+                !taken
+                    .iter()
+                    .any(|t| t.modifiers == k.modifiers && t.key == k.key)
+            });
+            assert!(free, "{} only has a key the input method takes", s.action);
+        }
+        assert_eq!(
+            all.iter().filter(|(_, k, _)| *k == on_windows[0]).count(),
+            1
+        );
     }
 
     /// S2 (作者 2026-11-24): ⇧⌘V, Ctrl+Shift+V off macOS, pastes only the

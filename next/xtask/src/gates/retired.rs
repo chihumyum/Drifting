@@ -63,7 +63,7 @@ pub fn patterns() -> Vec<(&'static str, Regex)> {
                 "qwen3?-",
                 "asr|\\b(?-i:cp",
                 "al)\\b|NSMicrophone",
-                "UsageDescription|byok\\.dash",
+                "UsageDescription|dash",
                 "scope",
             ]),
         ),
@@ -148,6 +148,8 @@ mod tests {
         assert!(hit(&["shadow", "_job"].concat()));
         assert!(hit(&["R2", "_BUCKET"].concat()));
         assert!(hit(&["byok.", "dashscope"].concat()));
+        assert!(hit(&["DASH", "SCOPE_URL"].concat()));
+        assert!(hit(&["https://dash", "scope.aliyuncs.com/api"].concat()));
         assert!(hit(&["cp", "al = \"0.18.2\""].concat()));
         assert!(hit(&["NSMicrophone", "UsageDescription"].concat()));
         for ok in [

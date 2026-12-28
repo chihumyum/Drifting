@@ -245,3 +245,52 @@ fn without_captured_settings_nothing_is_taken_over_and_a_later_import_may(cx: &m
     );
     assert!(dr_import_v1::carry::rows(&target).unwrap().is_empty());
 }
+
+/// Before the crash reporter starts, a choice made in 0.1 not to send crash
+/// reports is this client's too, imported or not (SFP-024).
+#[test]
+fn crash_reports_turned_off_in_01_are_off_before_any_import() {
+    let old = common::build_v3(true);
+    let choose = |on: bool| {
+        let mut settings = device_state::settings();
+        settings["sendCrashLogs"] = json!(on);
+        device_state::add(&old, &settings, &device_state::shortcuts(), false, None);
+    };
+    let kept_off = |mut file: SettingsFile| {
+        dr_view_import::carry::keep_crash_reports_off(&mut file, &old.root);
+        !file.bool(CRASH_REPORTS)
+    };
+
+    choose(false);
+    let files = |root: &std::path::Path| {
+        let mut names: Vec<_> = std::fs::read_dir(root.join("databases"))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        names.sort();
+        names
+    };
+    let before = (files(&old.root), std::fs::read(&old.db).unwrap());
+    let dir = tempfile::tempdir().unwrap();
+    assert!(kept_off(SettingsFile::open(dir.path())));
+    assert!(
+        !SettingsFile::open(dir.path()).bool(CRASH_REPORTS),
+        "the choice is kept for the next launches"
+    );
+    assert_eq!(
+        before,
+        (files(&old.root), std::fs::read(&old.db).unwrap()),
+        "the 0.1 library is only read"
+    );
+
+    // What the author chose here, or an import already brought over, stands.
+    let mut chosen = SettingsFile::in_memory();
+    chosen.set(CRASH_REPORTS, json!(true), None).unwrap();
+    assert!(!kept_off(chosen));
+    let mut adopted = SettingsFile::in_memory();
+    adopted.set_device_memory(dr_view_import::carry::ADOPTED, Some(json!(true)));
+    assert!(!kept_off(adopted));
+
+    choose(true);
+    assert!(!kept_off(SettingsFile::in_memory()));
+}

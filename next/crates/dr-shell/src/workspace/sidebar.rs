@@ -2671,6 +2671,7 @@ pub fn arrival_flash(
     };
     let card = div()
         .id("notification-arrival-flash")
+        .debug_selector(|| "notification-arrival-flash".into())
         .occlude()
         .cursor_pointer()
         .max_w(px(300.0))

@@ -82,6 +82,7 @@ impl OpeningLibrary {
         match self.0 {
             Some(Ok(thread)) => match thread.join() {
                 Ok((Ok(lib), took)) => {
+                    log::info!("the library is open after {} ms", took.as_millis());
                     probe::library_opened(took);
                     (Some(lib), None)
                 }

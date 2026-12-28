@@ -521,6 +521,15 @@ pub fn has_captured(entries: &BTreeMap<String, String>) -> bool {
         .any(|store| persisted(entries.get(*store)).is_some())
 }
 
+/// Whether 0.1 sent crash reports, as the hand-over captured the author's
+/// choice; `None` when it captured none.
+pub fn crash_reports(entries: &BTreeMap<String, String>) -> Option<bool> {
+    persisted(entries.get(SETTINGS_STORE))?
+        .0
+        .get("sendCrashLogs")?
+        .as_bool()
+}
+
 fn is_default(value: &Value, default: Default01, system_locale: &str) -> bool {
     match default {
         D::Str(s) => value.as_str() == Some(s),

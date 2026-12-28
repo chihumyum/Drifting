@@ -103,8 +103,8 @@ pub struct SeedFile {
     pub kind: AssetKind,
     pub mime: &'static str,
     pub ext: &'static str,
-    pub width: u32,
-    pub height: u32,
+    /// Pixels; none for a PDF, as the App stores it.
+    pub dimensions: Option<(u32, u32)>,
     pub bytes: Vec<u8>,
 }
 
@@ -116,22 +116,19 @@ impl SeedFile {
             kind: AssetKind::Image,
             mime: "image/png",
             ext: "png",
-            width: w,
-            height: h,
+            dimensions: Some((w, h)),
             bytes: crate::media::png(w, h),
         }
     }
 
     /// The three-page field notebook ([`crate::media::sample_pdf`]).
     pub fn pdf(id: &str) -> Self {
-        let (w, h) = crate::media::A5;
         Self {
             id: AssetId::parse(id).expect("valid asset id"),
             kind: AssetKind::Pdf,
             mime: "application/pdf",
             ext: "pdf",
-            width: w as u32,
-            height: h as u32,
+            dimensions: None,
             bytes: crate::media::sample_pdf(),
         }
     }
@@ -139,7 +136,6 @@ impl SeedFile {
     /// Its record in the book's asset library.
     pub fn record(&self, name: &str, deleted_at: Option<Timestamp>) -> Asset {
         use sha2::{Digest, Sha256};
-        let image = self.kind == AssetKind::Image;
         Asset {
             id: self.id.clone(),
             name: name.into(),
@@ -150,8 +146,8 @@ impl SeedFile {
                 .iter()
                 .map(|b| format!("{b:02x}"))
                 .collect(),
-            width: image.then_some(i64::from(self.width)),
-            height: image.then_some(i64::from(self.height)),
+            width: self.dimensions.map(|(w, _)| i64::from(w)),
+            height: self.dimensions.map(|(_, h)| i64::from(h)),
             created_at: Some(Timestamp(T0)),
             folder: None,
             pos: None,
@@ -179,22 +175,13 @@ fn store_files(
     book: &BookId,
     files: &[SeedFile],
 ) -> std::result::Result<(), WriteError> {
-    use dr_store::asset::{Variant, VariantBytes};
+    use dr_store::asset::Variant;
     for f in files {
         if lib.asset(f.id.as_str(), Variant::Source)?.is_some() {
             continue;
         }
         let mut import = lib.begin_asset_import(book.as_str(), f.id.as_str())?;
-        let written = import.write_variant(
-            Variant::Source,
-            &VariantBytes {
-                bytes: f.bytes.clone(),
-                mime: f.mime.into(),
-                ext: f.ext.into(),
-                width: f.width,
-                height: f.height,
-            },
-        );
+        let written = import.write_stored(Variant::Source, &f.bytes, f.mime, f.ext, f.dimensions);
         if let Err(e) = written {
             let _ = import.abandon();
             return Err(e.into());

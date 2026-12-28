@@ -1905,6 +1905,7 @@ fn embedded_images_captions_and_pdfs_export_across_epub_docx_and_pdf_while_trash
         panic!("expected single chapter");
     };
     assert_eq!(blocks.len(), 5, "open + 2 live images + 1 live pdf + close");
+    assert!(manuscript.lost.is_empty(), "{:?}", manuscript.lost);
     assert!(matches!(
         &blocks[1],
         Block::Image {
@@ -2075,6 +2076,33 @@ fn embedded_images_captions_and_pdfs_export_across_epub_docx_and_pdf_while_trash
         b,
         Block::Paragraph { runs, .. } if runs.iter().any(|r| r.text == "封存海图.pdf")
     )));
+
+    // A picture whose file is not on this computer is left out and named
+    // (EXP-007).
+    let file =
+        e.ws.library()
+            .asset(&png_id, dr_store::asset::Variant::Source)
+            .unwrap()
+            .unwrap()
+            .path;
+    std::fs::remove_file(file).unwrap();
+    let short = read_manuscript(
+        &e.ws,
+        &book_id,
+        &Options::default(),
+        &labels(),
+        "zh-CN",
+        None,
+        now(),
+    )
+    .unwrap();
+    assert_eq!(
+        short.lost,
+        [dr_export::LostImage {
+            name: "灯塔航拍.png".into(),
+            chapter: "第一章\u{3000}插图与海图".into(),
+        }]
+    );
 }
 
 /// A HEIC (an iPhone photo) in prose: only the system decodes its source, so

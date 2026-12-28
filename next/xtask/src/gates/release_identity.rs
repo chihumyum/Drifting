@@ -20,7 +20,9 @@
 //!   requires that marker and refuses the development one. With
 //!   `--precompiled-shaders` it also requires GPUI's precompiled Metal
 //!   shaders (macOS executables: the release build is built without the
-//!   app's `runtime-shaders` default feature).
+//!   app's `runtime-shaders` default feature). A Windows executable must
+//!   carry its icon and version resource, naming the identity's product
+//!   (`app/drifting/build.rs`): without it Windows draws a blank window.
 
 use std::path::Path;
 
@@ -44,6 +46,9 @@ pub const RELEASE_MARKER: &str = "drifting-build-identity:release";
 pub const RUNTIME_SHADERS_MARKER: &str = "building Metal library";
 /// Its context when it loads the precompiled library instead.
 pub const PRECOMPILED_SHADERS_MARKER: &str = "loading Metal library";
+/// The product each identity's Windows version resource names
+/// (`dr_platform::identity`, `product_name`).
+const PRODUCTS: (&str, &str) = ("Drifting", "Drifting Next");
 /// The workflows that may build the release identity.
 const RELEASE_WORKFLOW_PREFIX: &str = "release";
 
@@ -230,6 +235,18 @@ pub fn check_binaries(files: &[String], expect: Expect) -> Result<Vec<String>, S
                 "{f} contains {RELEASE_MARKER}: the release identity is built in (pass --release-identity for the release build)"
             ));
         }
+        if bytes.starts_with(b"MZ") {
+            let product = if expect.release_identity {
+                PRODUCTS.0
+            } else {
+                PRODUCTS.1
+            };
+            if !names_product(&bytes, product) {
+                failures.push(format!(
+                    "{f} has no version resource naming {product}: Windows shows it without its icon (app/drifting/build.rs)"
+                ));
+            }
+        }
         if expect.precompiled_shaders {
             if contains(&bytes, RUNTIME_SHADERS_MARKER) {
                 failures.push(format!(
@@ -244,6 +261,23 @@ pub fn check_binaries(files: &[String], expect: Expect) -> Result<Vec<String>, S
         }
     }
     Ok(failures)
+}
+
+/// Whether a Windows executable's version resource has `ProductName` =
+/// `product`: the key, its end, padding to four bytes, then the value, all
+/// UTF-16.
+fn names_product(bytes: &[u8], product: &str) -> bool {
+    let wide = |s: &str| -> Vec<u8> { s.encode_utf16().flat_map(u16::to_le_bytes).collect() };
+    let (key, value) = (wide("ProductName\0"), wide(&format!("{product}\0")));
+    bytes
+        .windows(key.len())
+        .enumerate()
+        .filter(|(_, w)| *w == key)
+        .any(|(at, _)| {
+            let after = &bytes[at + key.len()..];
+            after.starts_with(&value)
+                || after.starts_with(&[0, 0]) && after[2..].starts_with(&value)
+        })
 }
 
 #[cfg(test)]
@@ -413,6 +447,36 @@ mod tests {
         std::fs::write(&dev, "\"--features\", \"release-identity\"").unwrap();
         check_text(&dev, "dev", &mut o).unwrap();
         assert_eq!(o.failures.len(), 2);
+    }
+
+    #[test]
+    fn a_windows_executable_names_its_product() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |name: &str, marker: &str, product: Option<&str>| {
+            let mut bytes = b"MZ\x90\x00".to_vec();
+            bytes.extend_from_slice(marker.as_bytes());
+            if let Some(product) = product {
+                let words = format!("ProductName\0\0{product}\0");
+                bytes.extend(words.encode_utf16().flat_map(u16::to_le_bytes));
+            }
+            let path = dir.path().join(name);
+            std::fs::write(&path, bytes).unwrap();
+            path.to_string_lossy().into_owned()
+        };
+        let plain = Expect::default();
+        let shipped = Expect {
+            release_identity: true,
+            ..plain
+        };
+        let count = |f: &str, expect| check_binaries(&[f.to_owned()], expect).unwrap().len();
+        let dev = write("dev", DEVELOPMENT_MARKER, Some("Drifting Next"));
+        let release = write("release", RELEASE_MARKER, Some("Drifting"));
+        assert_eq!((count(&dev, plain), count(&release, shipped)), (0, 0));
+        let bare = write("bare", RELEASE_MARKER, None);
+        let mixed = write("mixed", RELEASE_MARKER, Some("Drifting Next"));
+        assert_eq!((count(&bare, shipped), count(&mixed, shipped)), (1, 1));
+        let bare = write("bare-dev", DEVELOPMENT_MARKER, None);
+        assert_eq!(count(&bare, plain), 1);
     }
 
     #[test]

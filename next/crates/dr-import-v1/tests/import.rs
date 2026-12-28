@@ -609,6 +609,11 @@ fn a_handed_off_library_imports_completely() {
     let library_db = rusqlite::Connection::open(dr_store::LibraryPaths::new(&new.root).db).unwrap();
     let in_library = |sql: &str| -> i64 { library_db.query_row(sql, [], |r| r.get(0)).unwrap() };
     assert_eq!(in_library("SELECT count(*) FROM import_run"), 1);
+    assert_eq!(
+        in_library("SELECT count(*) FROM import_run WHERE importer = 'dr-import-v1 0.2.0-test'"),
+        1,
+        "the version of the app that imported"
+    );
     assert_eq!(in_library("SELECT count(*) FROM import_doc"), 6);
     assert_eq!(
         in_library("SELECT count(*) FROM import_anchor WHERE cursor = 1"),

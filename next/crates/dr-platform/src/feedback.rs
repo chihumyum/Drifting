@@ -401,7 +401,13 @@ pub fn send(
         .send()
         .map_err(|e| SendError::Network(classify(&e)))?;
     let status = response.status();
-    if status.is_success() {
+    // The service answers JSON or nothing; a page is something in between (a
+    // network's sign-in), and the message went nowhere.
+    let page = response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .is_some_and(|kind| kind.as_bytes().starts_with(b"text/html"));
+    if status.is_success() && !page {
         Ok(())
     } else {
         Err(SendError::Status(status.as_u16()))
@@ -450,6 +456,11 @@ pub mod fake_service {
     impl FakeService {
         /// Answers the requests, in order, with `statuses`, then stops.
         pub fn start(statuses: &[u16]) -> FakeService {
+            Self::answering(statuses, "application/json")
+        }
+
+        /// The same with a body of `kind` (a content type).
+        pub fn answering(statuses: &[u16], kind: &'static str) -> FakeService {
             let listener = TcpListener::bind("127.0.0.1:0").expect("a local port");
             let base = format!("http://{}", listener.local_addr().unwrap());
             let (sender, received) = mpsc::channel();
@@ -484,7 +495,7 @@ pub mod fake_service {
                     let mut stream = reader.into_inner();
                     let _ = write!(
                         stream,
-                        "HTTP/1.1 {status} X\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{{}}"
+                        "HTTP/1.1 {status} X\r\ncontent-type: {kind}\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{{}}"
                     );
                     let _ = sender.send(Received {
                         request_line: request_line.trim().into(),
@@ -743,6 +754,11 @@ mod tests {
 
         assert_eq!(send(&endpoint, None, &body), Err(SendError::Status(503)));
         assert_eq!(service.next().unwrap().header("authorization"), None);
+
+        // X-upd-6: a network's sign-in page answers 200 too.
+        let page = fake_service::FakeService::answering(&[200], "text/html; charset=utf-8");
+        let endpoint = Endpoint::from_base(&page.base).unwrap();
+        assert_eq!(send(&endpoint, None, &body), Err(SendError::Status(200)));
     }
 
     /// The Hosted service through the system's proxy, a development one on

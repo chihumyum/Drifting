@@ -17,6 +17,8 @@ type Settle = std::rc::Rc<dyn Fn(&mut App) -> LocalBoxFuture<'static, Result<(),
 #[derive(Default)]
 struct Hooks {
     preparing: bool,
+    /// The author asked to quit while the library was being replaced.
+    quit_asked: bool,
     before: Vec<Prepare>,
     checkpoints: Vec<Prepare>,
     after: Vec<Resume>,
@@ -172,6 +174,17 @@ pub(crate) fn begin(cx: &mut App) -> Option<LocalBoxFuture<'static, Result<(), S
     )
 }
 
+/// The quit waits for the replacement that holds the gate; [`finish`] starts
+/// it. While the quit itself holds the gate, nothing more is asked for.
+pub(crate) fn quit_afterwards(cx: &mut App) {
+    cx.default_global::<Hooks>().quit_asked = true;
+}
+
+/// The quit that held the gate failed: a second ⌘Q during it is not a new one.
+pub(crate) fn forget_quit(cx: &mut App) {
+    cx.default_global::<Hooks>().quit_asked = false;
+}
+
 pub(crate) fn finish(cx: &mut App) {
     let hooks = cx.default_global::<Hooks>();
     if !hooks.preparing {
@@ -185,4 +198,7 @@ pub(crate) fn finish(cx: &mut App) {
     after.append(&mut cx.default_global::<Hooks>().after);
     cx.default_global::<Hooks>().after = after;
     input::resume(cx);
+    if std::mem::take(&mut cx.default_global::<Hooks>().quit_asked) {
+        cx.defer(crate::quit::request);
+    }
 }

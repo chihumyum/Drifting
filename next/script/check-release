@@ -8,6 +8,9 @@
 #   without a `-dev` suffix and at least 0.2.0 (the 0.1 client's updater only
 #   compares versions, so every release of this client must be newer than
 #   every 0.1 release);
+# - everything else that carries the version agrees with it (`cargo xtask
+#   version <version>` sets them all), and every migration is pinned by its
+#   hash: once released, none may change;
 # - docs/releases/<version>.md exists and starts with `# Drifting <version>`
 #   (its body becomes the update notes in update.json);
 # - the import's "download the last 0.1 release" opens that release's own page
@@ -39,7 +42,8 @@ fi
 failures=()
 fail() { failures+=("$*"); }
 
-version=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$next_dir/app/drifting/Cargo.toml" | head -n 1)
+version_of() { sed -n 's/^version = "\(.*\)"$/\1/p' "$1" | head -n 1; }
+version=$(version_of "$next_dir/app/drifting/Cargo.toml")
 [[ $tag == "v$version" ]] || fail "the tag $tag is not v$version (app/drifting/Cargo.toml)"
 semver='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$'
 if [[ $version =~ $semver ]]; then
@@ -50,6 +54,20 @@ else
   fail "$version is not a SemVer version"
 fi
 [[ $version != *-dev* ]] || fail "$version is a development version"
+
+# Everything `cargo xtask version` sets.
+for package in app/drifting-android app/drifting-ios crates/dr-account crates/dr-platform crates/dr-sync; do
+  [[ $(version_of "$next_dir/$package/Cargo.toml") == "$version" ]] ||
+    fail "$package/Cargo.toml is not $version: cargo xtask version $version"
+done
+for package in drifting drifting-android drifting-ios dr-account dr-platform dr-sync; do
+  locked=$(sed -n "/^name = \"$package\"\$/{n;s/^version = \"\(.*\)\"\$/\1/p;}" "$next_dir/Cargo.lock")
+  [[ $locked == "$version" ]] || fail "Cargo.lock has $package $locked: cargo xtask version $version"
+done
+
+unpinned=$(sed -n '/^const PINNED:/,/^\];/p' "$next_dir/xtask/src/gates/migrations.rs" | grep -cw None || true)
+[[ $unpinned == 0 ]] ||
+  fail "$unpinned migrations are not pinned: put their hashes in xtask/src/gates/migrations.rs (cargo xtask check --only migrations prints them)"
 
 notes="$repo_dir/docs/releases/$version.md"
 if [[ -f $notes ]]; then

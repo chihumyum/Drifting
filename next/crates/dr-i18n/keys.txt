@@ -884,7 +884,6 @@ settings.language.ui_locale
 settings.language.ui_locale_desc
 settings.privacy.copyDiagnostics
 settings.privacy.crashLogs
-settings.privacy.crashLogsDesc
 settings.privacy.dataUsage
 settings.privacy.diagnostics
 settings.privacy.diagnosticsCopied

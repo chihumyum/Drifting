@@ -78,12 +78,13 @@ cargo test --workspace --locked
 cargo xtask check
 ```
 
-`cargo xtask check` 是新工作区的门禁，一条命令跑完 9 道：
+`cargo xtask check` 是新工作区的门禁，一条命令跑完 14 道：
 
 - 隐私与凭据、大文件；
-- 退役产品、术语（构想 / Ideas；H1/H2/H3 只叫 H1/H2/H3）；
-- 已发布迁移的哈希；
+- 退役产品、术语（构想 / Ideas；H1/H2/H3 只叫 H1/H2/H3）、设计系统令牌；
+- 旧格式和退役命令（`cutover`）、已发布迁移的哈希；
 - 许可证、依赖方向；
+- 调试桥、热重载、正式版身份都不会默认打开；
 - 测量证据；
 - `cargo audit`。
 

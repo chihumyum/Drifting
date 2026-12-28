@@ -148,6 +148,8 @@ pub(crate) struct FontSet {
     loaded: HashMap<fontdb::ID, usize>,
     /// Per-face coverage cache: `(face, char) -> has glyph`.
     coverage: HashMap<(usize, char), bool>,
+    /// The characters no installed font can draw, in the order met.
+    pub undrawn: Vec<char>,
 }
 
 fn chain_names(language: Language) -> Vec<&'static str> {
@@ -192,6 +194,7 @@ impl FontSet {
             files: HashMap::new(),
             loaded: HashMap::new(),
             coverage: HashMap::new(),
+            undrawn: Vec::new(),
         };
         let preferred = preferred
             .map(str::trim)
@@ -352,8 +355,46 @@ impl FontSet {
         known
     }
 
+    /// Any other installed face that has `c`, the plainest first; it joins
+    /// the end of the chain. The system falls back the same way, so what
+    /// the page shows the file shows.
+    fn face_anywhere(&mut self, database: &Database, c: char) -> Option<usize> {
+        let mut found: Vec<(bool, u16, fontdb::ID)> = database
+            .faces()
+            .filter(|info| {
+                // Apple's last resort has a box for every character there is.
+                !info.post_script_name.eq_ignore_ascii_case("LastResort")
+                    && database
+                        .with_face_data(info.id, |data, index| {
+                            ttf_parser::Face::parse(data, index)
+                                .is_ok_and(|face| face.glyph_index(c).is_some())
+                        })
+                        .unwrap_or(false)
+            })
+            .map(|info| {
+                (
+                    info.style != Style::Normal,
+                    info.weight.0.abs_diff(Weight::NORMAL.0),
+                    info.id,
+                )
+            })
+            .collect();
+        found.sort_by_key(|(slanted, weight, _)| (*slanted, *weight));
+        let face = found
+            .into_iter()
+            .find_map(|(_, _, id)| self.load_id(database, id, false, false))?;
+        self.chain.push(face);
+        Some(face)
+    }
+
     /// The regular face for one character of the book.
-    pub(crate) fn face_for(&mut self, c: char, latin_context: bool, cjk_book: bool) -> usize {
+    pub(crate) fn face_for(
+        &mut self,
+        database: &Database,
+        c: char,
+        latin_context: bool,
+        cjk_book: bool,
+    ) -> usize {
         let body = self.chain[0];
         if cjk_book
             && let Some(latin) = self.latin
@@ -366,10 +407,16 @@ impl FontSet {
             return body;
         }
         let chain = self.chain.clone();
-        chain
-            .into_iter()
-            .find(|&face| self.has_glyph(face, c))
-            .unwrap_or(body)
+        if let Some(face) = chain.into_iter().find(|&face| self.has_glyph(face, c)) {
+            return face;
+        }
+        if c.is_whitespace() || c.is_control() || self.undrawn.contains(&c) {
+            return body;
+        }
+        self.face_anywhere(database, c).unwrap_or_else(|| {
+            self.undrawn.push(c);
+            body
+        })
     }
 
     /// The bold/italic sibling of a regular face, synthesised if missing.

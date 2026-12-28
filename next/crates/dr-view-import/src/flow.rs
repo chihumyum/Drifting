@@ -931,7 +931,7 @@ impl LegacyImport {
             }
         };
         self.thread = Some(thread);
-        log::info!("importing the 0.1 library in {folder:?} (accepting {accept:?})");
+        log::info!("importing a 0.1 library (accepting {accept:?})");
         self.state = State::Running(Running {
             folder: folder.clone(),
             accept,

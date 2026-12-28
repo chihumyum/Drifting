@@ -204,6 +204,14 @@ pub(crate) fn updates_row(window: &mut Window, cx: &mut App) -> Option<UpdatesRo
     Some(make(window, cx))
 }
 
+/// Whether this build can send crash reports at all: one built without an
+/// address to send them to has no switch for them and does not speak of them.
+pub fn can_send_crash_reports(cx: &App) -> bool {
+    cx.try_global::<crate::Services>()
+        .and_then(|services| services.crash_reports.as_ref())
+        .is_some_and(|reports| reports.status() != Err(dr_platform::crash::Disabled::NoDsn))
+}
+
 pub(crate) fn has_updates_row(cx: &App) -> bool {
     cx.has_global::<UpdatesHook>()
 }

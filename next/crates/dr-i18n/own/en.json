@@ -84,8 +84,12 @@
     },
     "title": "All projects",
     "transfer": {
+      "exportChanging": "The project kept changing, so it could not be exported. Pause the changes and try again.",
       "exportFailed": "The project could not be exported. Please try again.",
+      "exported": "Exported",
       "importFailed": "The project could not be imported. Please try again.",
+      "missingFiles_one": "The file of {{count}} material is not on this device and was left out:",
+      "missingFiles_other": "The files of {{count}} materials are not on this device and were left out:",
       "newer": "This project was exported by a newer Drifting. Update Drifting first.",
       "notProject": "This is not a project exported from Drifting.",
       "tooLarge": "This project is too large to import."
@@ -119,7 +123,7 @@
     }
   },
   "consentCard": {
-    "crashReports": "The app sends fault reports without manuscript text so problems can be fixed; turn this off in Settings → Local data → Data use."
+    "crashReports": "The app sends fault reports so problems can be fixed; a crash report from a computer may hold a few words of the manuscript being worked on. Turn this off in Settings → Local data → Data use."
   },
   "customModule": {
     "countOf": "{{name}}: {{count}}"
@@ -308,10 +312,29 @@
   },
   "importDialog": {
     "warnings": {
+      "closedFolders_one": "{{count}} folder couldn't be opened, so its files aren't listed",
+      "closedFolders_other": "{{count}} folders couldn't be opened, so their files aren't listed",
+      "commentsDropped_one": "{{count}} comment wasn't imported",
+      "commentsDropped_other": "{{count}} comments weren't imported",
+      "footnotesDropped_one": "{{count}} footnote wasn't imported",
+      "footnotesDropped_other": "{{count}} footnotes weren't imported",
+      "formulasDropped_one": "{{count}} formula wasn't imported",
+      "formulasDropped_other": "{{count}} formulas weren't imported",
       "imagesDropped_one": "{{count}} image wasn't imported",
       "imagesDropped_other": "{{count}} images weren't imported",
-      "notUtf8": "Not UTF-8 text; some characters were replaced"
-    }
+      "propertiesDropped": "The properties at the top of the file weren't imported",
+      "textBoxesDropped_one": "{{count}} text box wasn't imported",
+      "textBoxesDropped_other": "{{count}} text boxes weren't imported",
+      "unknownEncoding": "This file's text encoding isn't recognized, so some characters will be garbled"
+    },
+    "reasons": {
+      "nameTaken": "An entry already has this name. Change the title",
+      "notWord": "This isn't a Word document, or it's damaged",
+      "notWritten": "It couldn't be written to this project",
+      "tooLarge": "The file is too large. Split it and import the parts",
+      "unreadable": "This file can't be read. Check that it's still there and that you may open it"
+    },
+    "stop": "Stop"
   },
   "k4Book": {
     "book_prose_empty": "No book text yet",
@@ -374,7 +397,8 @@
     "owned": "Another Drifting installation owns this folder.",
     "readOnly": "The read-only properties were restored from the project.",
     "unknownImage": "The image points outside the project’s file library. The line was imported as text.",
-    "unsafePath": "Drifting could not safely access this path in the project folder."
+    "unsafePath": "Drifting could not safely access this path in the project folder.",
+    "unwritable": "Could not be written: the disk is full, or writing there is not allowed."
   },
   "moduleBench": {
     "adopt": "Keep in my modules",
@@ -626,6 +650,7 @@
     "update": {
       "install_failed": "Drifting {{version}} couldn't be installed when you last quit. This version is unchanged; it tries again next time you quit.",
       "install_failed_admin": "Drifting {{version}} couldn't be installed when you last quit: the folder Drifting is in can't be written to. This version is unchanged.",
+      "install_failed_read_only": "Drifting {{version}} couldn't be installed when you last quit: Drifting was opened from its disk image. Drag it into your Applications folder and open it from there.",
       "interrupted": "The update didn't finish downloading and was discarded. It downloads again at the next check.",
       "local_error": "The update couldn't be saved on this computer and was stopped. This version keeps working.",
       "older_offered": "You're up to date. The update service offers {{version}}, which is older than this version, so it won't be installed.",
@@ -636,7 +661,10 @@
       "restart": "Restart to Update",
       "server_error": "The update service has a problem right now. Try again later; this version keeps working."
     },
-    "agentProvider": "Provider"
+    "agentProvider": "Provider",
+    "privacy": {
+      "crashReportsDesc": "Send error locations, version and system to the maintainer to diagnose failures, without your user name or environment variables. On a computer, a crash report carries a small piece of memory, which may hold a few words of the manuscript being worked on. You can turn this off at any time."
+    }
   },
   "shell_ui": {
     "add_fact": "Add fact",
@@ -1156,5 +1184,16 @@
       "body": "Slides up from under the page and lays out the attached entries by view.",
       "title": "Bottom panel"
     }
+  },
+  "exportShortfall": {
+    "discarded_one": "{{count}} discarded, not exported",
+    "discarded_other": "{{count}} discarded, not exported",
+    "images_one": "{{count}} image isn't on this computer and wasn't exported:",
+    "images_other": "{{count}} images aren't on this computer and weren't exported:",
+    "undrawn": "No installed font has these characters, so they are empty boxes in the PDF: {{letters}}"
+  },
+  "feedback": {
+    "retry": "Try again",
+    "tooLong": "Over 5,000 characters: too long to send"
   }
 }

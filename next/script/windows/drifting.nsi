@@ -53,6 +53,9 @@ RequestExecutionLevel user
 !ifndef EXE_SOURCE
   !error "pass /DEXE_SOURCE=<path to drifting.exe>"
 !endif
+!ifndef NOTICES_SOURCE
+  !error "pass /DNOTICES_SOURCE=<path to THIRD_PARTY_LICENSES.txt>"
+!endif
 !ifndef OUTFILE
   !define OUTFILE "${PRODUCT_NAME}_${VERSION}-setup.exe"
 !endif
@@ -86,6 +89,10 @@ VIAddVersionKey "LegalCopyright" "AGPL-3.0-or-later"
 Var PassiveMode
 Var UpdateMode
 Var NoShortcutMode
+; WaitForApp gave up: the executable is still held.
+Var AppBusy
+; WaitForApp ended a copy the author had open: it comes back.
+Var AppEnded
 
 !define MUI_ICON "${ICON}"
 !define MUI_UNICON "${ICON}"
@@ -118,6 +125,8 @@ LangString DesktopShortcut ${LANG_ENGLISH} "Create a desktop shortcut"
   StrCpy $PassiveMode 0
   StrCpy $UpdateMode 0
   StrCpy $NoShortcutMode 0
+  StrCpy $AppBusy 0
+  StrCpy $AppEnded 0
   ClearErrors
   ${GetOptions} $R9 "/P" $R8
   ${IfNot} ${Errors}
@@ -138,6 +147,7 @@ LangString DesktopShortcut ${LANG_ENGLISH} "Create a desktop shortcut"
 ; The previous copy must have exited before its executable is replaced. After
 ; an update the old app is quitting on its own; wait up to 10 seconds. Then a
 ; passive or silent run ends this user's copies; an interactive one asks.
+; $AppBusy is 1 when even that did not free it (an antivirus holding it).
 !macro WaitForApp un
 Function ${un}WaitForApp
   StrCpy $R1 0
@@ -155,17 +165,25 @@ Function ${un}WaitForApp
     ${If} $R1 > 40
       ${If} $PassiveMode = 1
       ${OrIf} ${Silent}
+        ; The app holds this mutex while it runs (dr-platform's
+        ; single_instance.rs); taskkill says 0 whether it found one or not.
+        System::Call 'kernel32::OpenMutexW(i 0x100000, i 0, w "Local\${BUNDLE_ID}.instance") p .R5'
+        ${If} $R5 <> 0
+          System::Call 'kernel32::CloseHandle(p R5)'
+          StrCpy $AppEnded 1
+        ${EndIf}
         ReadEnvStr $R3 USERNAME
         nsExec::Exec '"$SYSDIR\taskkill.exe" /F /FI "IMAGENAME eq ${EXECUTABLE}.exe" /FI "USERNAME eq $R3"'
         Pop $R4
         Sleep 1000
         ${If} $R1 > 44
-          SetErrorLevel 2
-          Quit
+          StrCpy $AppBusy 1
+          Return
         ${EndIf}
       ${Else}
         MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(AppRunning)" IDRETRY retry
-        Quit
+        StrCpy $AppBusy 1
+        Return
         retry:
         StrCpy $R1 0
       ${EndIf}
@@ -196,10 +214,53 @@ Function CreateDesktopShortcut
   ${EndIf}
 FunctionEnd
 
+; Leaves the copy that was there as it was, and starts it again when the app
+; asked to come back (/R) or was ended for this. It says at its next start
+; that the update did not go in (dr-view-update).
+Function GiveUp
+  Delete "$INSTDIR\${EXECUTABLE}.new"
+  ${If} $PassiveMode = 1
+  ${OrIf} ${Silent}
+    ${GetParameters} $R9
+    ClearErrors
+    ${GetOptions} $R9 "/R" $R8
+    ${IfNot} ${Errors}
+    ${OrIf} $AppEnded = 1
+      Exec '"$INSTDIR\${EXECUTABLE}.exe"'
+    ${EndIf}
+  ${EndIf}
+  SetErrorLevel 2
+  Quit
+FunctionEnd
+
+; Extracting failed (a full disk, say); NSIS has said so.
+Function .onInstFailed
+  ${If} $PassiveMode = 1
+  ${OrIf} ${Silent}
+    Call GiveUp
+  ${EndIf}
+  Delete "$INSTDIR\${EXECUTABLE}.new"
+FunctionEnd
+
 Section "Install"
   SetOutPath "$INSTDIR"
+  ; An author installing by hand quits the app before anything is written.
+  ${If} $PassiveMode <> 1
+  ${AndIfNot} ${Silent}
+    Call WaitForApp
+    ${If} $AppBusy = 1
+      Quit
+    ${EndIf}
+  ${EndIf}
+  ; Beside the old executable first: extracting takes ten seconds and more,
+  ; and an update cut short in it (the computer turned off, the installer
+  ; ended) must leave the old one whole.
+  File "/oname=${EXECUTABLE}.new" "${EXE_SOURCE}"
   Call WaitForApp
-  File "/oname=${EXECUTABLE}.exe" "${EXE_SOURCE}"
+  ${If} $AppBusy = 1
+    Call GiveUp
+  ${EndIf}
+  File "/oname=THIRD_PARTY_LICENSES.txt" "${NOTICES_SOURCE}"
   !ifdef FONTS_DIR
     SetOutPath "$INSTDIR\fonts"
     File "${FONTS_DIR}\DriftingSans-Regular.ttf"
@@ -213,6 +274,12 @@ Section "Install"
     File "${FONTS_DIR}\OFL-1.1.txt"
     SetOutPath "$INSTDIR"
   !endif
+  ; MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH: the old executable or
+  ; the new one, never neither.
+  System::Call 'kernel32::MoveFileExW(w "$INSTDIR\${EXECUTABLE}.new", w "$INSTDIR\${EXECUTABLE}.exe", i 9) i .r0'
+  ${If} $0 = 0
+    Call GiveUp
+  ${EndIf}
   WriteUninstaller "$INSTDIR\uninstall.exe"
 
   WriteRegStr HKCU "${MANUPRODUCTKEY}" "" "$INSTDIR"
@@ -265,6 +332,7 @@ Function .onInstSuccess
     ClearErrors
     ${GetOptions} $R9 "/R" $R8
     ${IfNot} ${Errors}
+    ${OrIf} $AppEnded = 1
       ClearErrors
       ${GetOptions} $R9 "/ARGS" $R7
       ${If} ${Errors}
@@ -283,7 +351,12 @@ FunctionEnd
 ; The library ($LOCALAPPDATA\<bundle id>) and the logs are never removed here.
 Section "Uninstall"
   Call un.WaitForApp
+  ${If} $AppBusy = 1
+    SetErrorLevel 2
+    Quit
+  ${EndIf}
   Delete "$INSTDIR\${EXECUTABLE}.exe"
+  Delete "$INSTDIR\${EXECUTABLE}.new"
   Delete "$INSTDIR\fonts\DriftingSans-Regular.ttf"
   Delete "$INSTDIR\fonts\DriftingSans-Medium.ttf"
   Delete "$INSTDIR\fonts\DriftingSans-SemiBold.ttf"
@@ -294,6 +367,7 @@ Section "Uninstall"
   Delete "$INSTDIR\fonts\SarasaMonoSC-Regular.ttf"
   Delete "$INSTDIR\fonts\OFL-1.1.txt"
   RMDir "$INSTDIR\fonts"
+  Delete "$INSTDIR\THIRD_PARTY_LICENSES.txt"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"
 

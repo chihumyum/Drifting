@@ -17,6 +17,7 @@
 //!
 //! Parsing is pure and blocking; run it off the main thread.
 
+mod decode;
 mod docx;
 mod markdown;
 mod write;
@@ -62,7 +63,18 @@ impl ImportFormat {
 pub enum ImportWarning {
     /// Pictures (Word drawings, Markdown images) are not imported.
     ImagesDropped(usize),
-    /// The text was not UTF-8; undecodable bytes became U+FFFD.
+    /// The words of a Word document's footnotes and endnotes.
+    FootnotesDropped(usize),
+    /// The words of a Word document's text boxes.
+    TextBoxesDropped(usize),
+    /// A Word document's comments.
+    CommentsDropped(usize),
+    /// A Word document's formulas.
+    FormulasDropped(usize),
+    /// The properties (`---`) at the head of a Markdown file.
+    PropertiesDropped,
+    /// The text was in no encoding known here; undecodable bytes became
+    /// U+FFFD.
     NotUtf8,
 }
 
@@ -73,10 +85,20 @@ impl fmt::Display for ImportWarning {
                 f,
                 "{n} image(s) were not imported: the editor does not hold embedded images yet"
             ),
+            ImportWarning::FootnotesDropped(n) => write!(f, "{n} note(s) were not imported"),
+            ImportWarning::TextBoxesDropped(n) => write!(f, "{n} text box(es) were not imported"),
+            ImportWarning::CommentsDropped(n) => write!(f, "{n} comment(s) were not imported"),
+            ImportWarning::FormulasDropped(n) => write!(f, "{n} formula(s) were not imported"),
+            ImportWarning::PropertiesDropped => {
+                write!(
+                    f,
+                    "the properties at the head of the file were not imported"
+                )
+            }
             ImportWarning::NotUtf8 => {
                 write!(
                     f,
-                    "the file is not UTF-8 text; some characters were replaced"
+                    "the file's encoding is not known; some characters were replaced"
                 )
             }
         }
@@ -141,11 +163,11 @@ fn parse_as(name: &str, bytes: &[u8], format: ImportFormat) -> Result<ParsedDoc,
     let blocks = match format {
         ImportFormat::Docx => docx::parse(bytes, &mut warnings)?,
         ImportFormat::Markdown => {
-            let text = decode_text(bytes, &mut warnings);
+            let text = decode::text(bytes, &mut warnings);
             markdown::parse(&text, &mut warnings)
         }
         ImportFormat::Txt => {
-            let text = decode_text(bytes, &mut warnings);
+            let text = decode::text(bytes, &mut warnings);
             parse_txt(&text)
         }
     };
@@ -181,39 +203,6 @@ pub fn markdown_callout_kind(text: &str) -> Option<&str> {
     markdown::callout_kind(text)
 }
 
-/// UTF-8 (a BOM dropped), or UTF-16 with its BOM; anything else is read as
-/// UTF-8 with replacements, and says so.
-fn decode_text(bytes: &[u8], warnings: &mut Vec<ImportWarning>) -> String {
-    let utf16 = |bytes: &[u8], le: bool| {
-        let units: Vec<u16> = bytes
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|c| {
-                if le {
-                    u16::from_le_bytes(*c)
-                } else {
-                    u16::from_be_bytes(*c)
-                }
-            })
-            .collect();
-        String::from_utf16_lossy(&units)
-    };
-    let text = match bytes {
-        [0xEF, 0xBB, 0xBF, rest @ ..] => String::from_utf8_lossy(rest).into_owned(),
-        [0xFF, 0xFE, rest @ ..] => utf16(rest, true),
-        [0xFE, 0xFF, rest @ ..] => utf16(rest, false),
-        _ => match std::str::from_utf8(bytes) {
-            Ok(s) => s.to_owned(),
-            Err(_) => {
-                warnings.push(ImportWarning::NotUtf8);
-                String::from_utf8_lossy(bytes).into_owned()
-            }
-        },
-    };
-    text.replace("\r\n", "\n").replace('\r', "\n")
-}
-
 /// JavaScript's `\s` (what the 0.1 `trim` and `\s+` removed).
 pub(crate) fn is_js_space(c: char) -> bool {
     matches!(
@@ -229,9 +218,31 @@ pub(crate) fn is_js_space(c: char) -> bool {
     )
 }
 
+/// The longest passage without a blank line that still counts as one
+/// paragraph with breaks in it (a stanza, lines wrapped by hand), as the
+/// average of a file, in lines.
+const LINES_OF_A_PARAGRAPH: usize = 20;
+
 /// Plain text: paragraphs are separated by blank lines; a single newline
-/// stays a line break inside its paragraph (0.1 `parseTxt`).
+/// stays a line break inside its paragraph (0.1 `parseTxt`). A file that
+/// does not separate them that way (most Chinese ones: a line a paragraph,
+/// often indented) has a paragraph a line.
 fn parse_txt(text: &str) -> Vec<Block> {
+    let blank = |line: &str| line.trim_matches(is_js_space).is_empty();
+    let (mut lines, mut passages, mut indented) = (0usize, 0usize, 0usize);
+    let mut after_blank = true;
+    for line in text.split('\n') {
+        if blank(line) {
+            after_blank = true;
+            continue;
+        }
+        lines += 1;
+        passages += usize::from(after_blank);
+        after_blank = false;
+        indented += usize::from(line.starts_with(['\u{3000}', '\t']) || line.starts_with("  "));
+    }
+    let a_line_each = lines > 2
+        && (passages == 1 || lines > passages * LINES_OF_A_PARAGRAPH || indented * 2 > lines);
     let mut out = Vec::new();
     let mut chunk: Vec<&str> = Vec::new();
     let flush = |chunk: &mut Vec<&str>, out: &mut Vec<Block>| {
@@ -254,6 +265,9 @@ fn parse_txt(text: &str) -> Vec<Block> {
             flush(&mut chunk, &mut out);
         } else {
             chunk.push(line);
+            if a_line_each {
+                flush(&mut chunk, &mut out);
+            }
         }
     }
     flush(&mut chunk, &mut out);
@@ -336,7 +350,7 @@ pub fn title_from_filename(filename: &str) -> String {
 }
 
 /// The title and the body (0.1 `takeTitle`): an opening H1 is the title and
-/// leaves the body; otherwise the title is the file's name
+/// leaves the body, unless the title cannot hold all of it; otherwise the title is the file's name
 /// ([`title_from_filename`]), and an opening paragraph or heading that only
 /// repeats it leaves the body. Headings further down stay.
 pub fn take_title(mut blocks: Vec<Block>, filename: &str) -> (String, Vec<Block>) {
@@ -345,7 +359,9 @@ pub fn take_title(mut blocks: Vec<Block>, filename: &str) -> (String, Vec<Block>
         && !text.is_empty()
     {
         let title: String = text.chars().take(MAX_TITLE).collect();
-        blocks.remove(0);
+        if title.len() == text.len() {
+            blocks.remove(0);
+        }
         return (title, blocks);
     }
     let title = title_from_filename(filename);
@@ -402,13 +418,32 @@ pub fn order_import_files(paths: &mut [PathBuf]) {
     paths.sort_by(|a, b| import_order(&a.to_string_lossy(), &b.to_string_lossy()));
 }
 
+/// What [`files_in_folder`] found.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FolderFiles {
+    pub files: Vec<PathBuf>,
+    /// How many subfolders could not be looked into.
+    pub closed: usize,
+}
+
 /// The importable files under `dir` (its subfolders too; hidden files and
-/// symbolic links skipped), in import order of their paths below `dir`.
-pub fn files_in_folder(dir: &Path) -> std::io::Result<Vec<PathBuf>> {
+/// symbolic links skipped), in import order of their paths below `dir`. A
+/// subfolder that cannot be opened is counted and the others are read;
+/// `Err` when `dir` itself cannot be.
+pub fn files_in_folder(dir: &Path) -> std::io::Result<FolderFiles> {
     let mut found = Vec::new();
+    let mut closed = 0;
     let mut stack = vec![dir.to_path_buf()];
     while let Some(d) = stack.pop() {
-        for entry in std::fs::read_dir(&d)? {
+        let entries = match std::fs::read_dir(&d) {
+            Ok(entries) => entries,
+            Err(error) if d == dir => return Err(error),
+            Err(_) => {
+                closed += 1;
+                continue;
+            }
+        };
+        for entry in entries {
             let entry = entry?;
             let name = entry.file_name();
             if name.to_string_lossy().starts_with('.') {
@@ -434,7 +469,10 @@ pub fn files_in_folder(dir: &Path) -> std::io::Result<Vec<PathBuf>> {
         };
         import_order(&rel(a), &rel(b))
     });
-    Ok(found)
+    Ok(FolderFiles {
+        files: found,
+        closed,
+    })
 }
 
 #[cfg(test)]
@@ -495,15 +533,11 @@ mod tests {
         let (title, body) = take_title(vec![heading(1, " 第一章  雨夜 "), para("正文")], "x.md");
         assert_eq!(title, "第一章 雨夜");
         assert_eq!(body, vec![para("正文")]);
-        // A long one is cut at 80 characters.
+        // A long one is cut at 80 characters, and stays whole in the body.
         let long = "字".repeat(100);
-        assert_eq!(
-            take_title(vec![heading(1, &long)], "x.md")
-                .0
-                .chars()
-                .count(),
-            80
-        );
+        let (title, body) = take_title(vec![heading(1, &long)], "x.md");
+        assert_eq!(title.chars().count(), 80);
+        assert_eq!(body, vec![heading(1, &long)]);
         // A heading further down stays; the file's name is the title.
         let (title, body) = take_title(vec![para("开头"), heading(1, "中间")], "05 雨.md");
         assert_eq!(title, "雨");
@@ -556,13 +590,66 @@ mod tests {
         for f in ["10.md", "2.txt", "卷二/1.docx", ".hidden.md", "cover.png"] {
             std::fs::write(p.join(f), b"x").unwrap();
         }
-        let got: Vec<String> = files_in_folder(p)
-            .unwrap()
+        let found = files_in_folder(p).unwrap();
+        assert_eq!(found.closed, 0);
+        let got: Vec<String> = found
+            .files
             .iter()
             .map(|f| f.strip_prefix(p).unwrap().to_string_lossy().into_owned())
             .collect();
         let want = ["2.txt", "10.md", "卷二/1.docx"]
             .map(|s| s.replace('/', std::path::MAIN_SEPARATOR_STR));
         assert_eq!(got, want);
+    }
+
+    /// One subfolder the author may not open does not hide the rest.
+    #[cfg(unix)]
+    #[test]
+    fn a_closed_subfolder_is_counted_and_the_other_files_are_found() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = tempfile::tempdir().unwrap();
+        let closed = dir.path().join("锁着");
+        std::fs::create_dir(&closed).unwrap();
+        std::fs::write(dir.path().join("1.md"), b"x").unwrap();
+        std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let found = files_in_folder(dir.path());
+        let itself = files_in_folder(&closed);
+        std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(
+            found.unwrap(),
+            FolderFiles {
+                files: vec![dir.path().join("1.md")],
+                closed: 1
+            }
+        );
+        assert!(itself.is_err());
+    }
+
+    /// The Chinese manuscripts of old: no blank line between paragraphs.
+    #[test]
+    fn a_text_without_blank_lines_has_a_paragraph_a_line() {
+        let blocks = |text: &str| parse_bytes("稿.txt", text.as_bytes()).unwrap().blocks;
+        assert_eq!(
+            blocks("　　雨下了一夜。\n　　天亮时停了。\n　　他出门去。\n"),
+            vec![
+                para("雨下了一夜。"),
+                para("天亮时停了。"),
+                para("他出门去。")
+            ]
+        );
+        assert_eq!(blocks("一\n二\n三").len(), 3);
+        // Blank lines only between chapters.
+        let chapter = vec!["　　话。"; 30].join("\n");
+        let plain = vec!["话。"; 30].join("\n");
+        assert_eq!(blocks(&format!("{chapter}\n\n\n{plain}")).len(), 60);
+        // Stanzas, and lines wrapped by hand, keep their breaks.
+        assert_eq!(
+            blocks("床前明月光\n疑是地上霜\n\n举头望明月\n低头思故乡"),
+            vec![
+                para("床前明月光\n疑是地上霜"),
+                para("举头望明月\n低头思故乡")
+            ]
+        );
     }
 }

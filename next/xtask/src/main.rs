@@ -8,6 +8,8 @@
 //! cargo xtask dev [--instance N] [--debug-bridge] [--hot] [--print-config] [--release] [-- app args]
 //! cargo xtask ios [--phone] [--device D] [--seed P] [--debug-bridge] [--print-config] [--release] [-- app args]
 //!                                                         the phone app in the iOS Simulator
+//! cargo xtask version [<new>]                             the app's version, everywhere it is written
+//! cargo xtask notices <file>                              the third-party licences, for the bundles
 //! ```
 //!
 //! See `docs/rust-rewrite/foundations/f8-testkit.md`.
@@ -16,7 +18,9 @@ mod dev;
 mod gates;
 mod ios;
 mod ios_phone;
+mod notices;
 mod repo;
+mod version;
 
 use std::process::ExitCode;
 
@@ -24,7 +28,9 @@ const USAGE: &str = "usage: cargo xtask check [--only a,b] [--skip a,b] [--list]
        cargo xtask evidence --check
        cargo xtask check-binary [--release-identity] [--precompiled-shaders] <file>…
        cargo xtask dev [--instance NAME] [--debug-bridge] [--hot] [--print-config] [--release] [-- app args]
-       cargo xtask ios [--phone] [--device NAME|UDID] [--instance NAME] [--seed PRESET] [--debug-bridge] [--build-only] [--print-config] [--release] [-- app args]";
+       cargo xtask ios [--phone] [--device NAME|UDID] [--instance NAME] [--seed PRESET] [--debug-bridge] [--build-only] [--print-config] [--release] [-- app args]
+       cargo xtask version [<new version>]
+       cargo xtask notices <file>";
 
 fn list_arg(args: &[String], name: &str) -> Vec<String> {
     args.iter()
@@ -139,6 +145,25 @@ fn main() -> ExitCode {
                         println!("FAIL {line}");
                     }
                     ExitCode::FAILURE
+                }
+                Err(e) => {
+                    eprintln!("{e}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        Some("version") => match version::run(&repo::Repo::locate().next, &args[1..]) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("{e}");
+                ExitCode::FAILURE
+            }
+        },
+        Some("notices") if args.len() == 2 => {
+            match notices::run(&repo::Repo::locate(), std::path::Path::new(&args[1])) {
+                Ok(said) => {
+                    println!("notices: {said}");
+                    ExitCode::SUCCESS
                 }
                 Err(e) => {
                     eprintln!("{e}");

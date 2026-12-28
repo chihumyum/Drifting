@@ -11,11 +11,11 @@ fn damaged(e: impl ToString) -> BookFileError {
     BookFileError::Damaged(e.to_string())
 }
 
-/// Fail a changing export before publishing its file. A later edit is fine:
-/// the file still describes the complete stable state just observed.
+/// What an export compares to know that nothing changed while it read. A later
+/// edit is fine: the file still describes the complete state just observed.
 #[derive(PartialEq, Eq)]
 pub(super) struct State {
-    docs: BTreeMap<String, Option<dr_store::DocHead>>,
+    pub(super) docs: BTreeMap<String, Option<dr_store::DocHead>>,
     assets: BTreeMap<(String, String), (String, u64)>,
 }
 
@@ -36,13 +36,56 @@ impl State {
 }
 
 pub(super) fn title(lib: &Library, book: &str) -> Result<String> {
-    let doc = lib.load_copy(&format!("book:{book}"))?;
+    title_of(book, &lib.load_copy(&format!("book:{book}"))?)
+}
+
+fn title_of(book: &str, doc: &LoroDoc) -> Result<String> {
     let id = book.parse().map_err(damaged)?;
-    Ok(dr_doc::v3::BorrowedBookV3::new(&doc, &id)
+    Ok(dr_doc::v3::BorrowedBookV3::new(doc, &id)
         .map_err(damaged)?
         .view()
         .meta()
         .name)
+}
+
+/// The title in the book document's snapshot `bytes`.
+pub(super) fn title_in(book: &str, bytes: &[u8]) -> Result<String> {
+    let doc = LoroDoc::new();
+    doc.import(bytes).map_err(damaged)?;
+    title_of(book, &doc)
+}
+
+/// What the book document `bytes` calls `assets`, sorted.
+pub(super) fn asset_names(
+    book: &str,
+    bytes: &[u8],
+    assets: &BTreeSet<String>,
+) -> Result<Vec<String>> {
+    if assets.is_empty() {
+        return Ok(Vec::new());
+    }
+    let doc = LoroDoc::new();
+    doc.import(bytes).map_err(damaged)?;
+    let id = book.parse().map_err(damaged)?;
+    let named: HashMap<String, String> = dr_doc::v3::BorrowedBookV3::new(&doc, &id)
+        .map_err(damaged)?
+        .view()
+        .assets_raw()
+        .into_iter()
+        .map(|a| (a.id.to_string(), a.name))
+        .collect();
+    let mut names: Vec<String> = assets
+        .iter()
+        .map(|id| {
+            named
+                .get(id)
+                .filter(|n| !n.is_empty())
+                .unwrap_or(id)
+                .clone()
+        })
+        .collect();
+    names.sort();
+    Ok(names)
 }
 
 /// Resolve normal tree metadata and mergeable containers to schema paths.

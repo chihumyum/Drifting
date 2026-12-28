@@ -123,7 +123,10 @@ pub fn recovery(data: PathBuf, app_version: &'static str) -> Recovery {
 fn restore(data: &Path, id: &str, app_version: &str) -> dr_workspace::Result<Workspace> {
     let library_dir = active_dir(data);
     let aside = dr_store::Library::set_aside(&library_dir)?;
-    log::info!("the library was set aside in {}", aside.display());
+    log::info!(
+        "the library was set aside in {:?}",
+        aside.file_name().unwrap_or_default()
+    );
     let lib =
         dr_store::Library::restore_from_receipt(&library_dir, id, options(data, app_version))?;
     Workspace::open(lib, WorkspaceOptions::default())

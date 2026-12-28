@@ -359,3 +359,45 @@ fn on_a_phone_a_project_is_handed_over_and_picked_again(cx: &mut TestAppContext)
     assert_eq!(asked[0].reads, ["driftingproject", "driftingbook"]);
     assert!(asked[0].files && !asked[0].folders && !asked[0].multiple);
 }
+
+/// An image or PDF whose file is gone: the project is exported all the same,
+/// and the dialog names it.
+#[gpui::test]
+fn an_export_without_a_file_names_it(cx: &mut TestAppContext) {
+    let (dir, lib, _) = library();
+    let mut seed = dr_testkit::seed::generate_v3(
+        dr_testkit::seed::Preset::Tiny,
+        dr_testkit::seed::DEFAULT_SEED,
+    )
+    .unwrap();
+    dr_testkit::seed::with_showcase_files(&mut seed.books[0]).unwrap();
+    seed.write_to(lib.library()).unwrap();
+    seed.write_files_to(lib.library()).unwrap();
+    let id = seed.books[0].book_id().to_string();
+    let gone = lib
+        .library()
+        .assets_of_book(&id)
+        .unwrap()
+        .into_iter()
+        .find(|a| a.ext == "pdf")
+        .unwrap();
+    std::fs::remove_file(gone.path).unwrap();
+    let (view, cx) = setup(cx, lib.clone());
+    let file = dir.path().join("缺一个.driftingproject");
+    cx.cx
+        .update(|cx| book::export_path(lib.clone(), id, file.clone(), cx));
+    wait_for(cx, |cx| {
+        shown(&view, cx).is_some_and(|d| !d.read_with(cx, |d, _| d.is_working()))
+    });
+    let state = shown(&view, cx)
+        .unwrap()
+        .read_with(cx, |d, _| d.state.clone());
+    let State::Done { title, text } = state else {
+        panic!("{state:?}")
+    };
+    assert_eq!(title, dr_i18n::keys::all_projects::transfer::EXPORTED);
+    let lines: Vec<_> = text.lines().collect();
+    assert_eq!(lines.len(), 2, "{text}");
+    assert!(lines[1].ends_with(".pdf"), "{text}");
+    assert!(file.exists());
+}

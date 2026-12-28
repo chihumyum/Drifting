@@ -298,6 +298,13 @@ impl Notifications {
         n.unread = true;
         n.latest_arrival = Some((id, std::time::Instant::now()));
         cx.refresh_windows();
+        // Nothing else may paint an idle window again when its time is up.
+        cx.spawn(async move |cx| {
+            let gone = FLASH_DURATION + Duration::from_millis(20);
+            cx.background_executor().timer(gone).await;
+            cx.update(|cx| cx.refresh_windows());
+        })
+        .detach();
         id
     }
 

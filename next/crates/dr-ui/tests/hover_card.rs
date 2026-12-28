@@ -177,6 +177,30 @@ fn entering_card_body_keeps_hover_card_open_past_grace_and_actions_click(cx: &mu
     assert!(!open(cx, &builds), "card did not close after leaving");
 }
 
+/// TPL-031: a title of thousands of characters keeps to three rows, so the
+/// card's own rows stay in the window.
+#[gpui::test]
+fn a_very_long_title_leaves_the_cards_rows_in_reach(cx: &mut TestAppContext) {
+    use dr_ui::components::CardBody;
+
+    struct Long;
+    impl Render for Long {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .size_full()
+                .child(CardBody::new("long", "名".repeat(5000)))
+        }
+    }
+
+    cx.update(|cx| {
+        let _ = dr_ui::init(cx);
+    });
+    let (_, cx) = cx.add_window_view(|_, _| Long);
+    frame(cx);
+    let title = cx.debug_bounds("card-title").unwrap();
+    assert!(title.size.height < px(80.0), "{title:?}");
+}
+
 /// Words with a card behind them (the consent line's 「相关条款」): a press
 /// opens the card at once instead of closing it, Escape and a press
 /// elsewhere close it, Enter opens it again from the keyboard.

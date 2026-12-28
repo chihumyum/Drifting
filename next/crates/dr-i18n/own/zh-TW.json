@@ -84,8 +84,11 @@
     },
     "title": "全部專案",
     "transfer": {
+      "exportChanging": "這個專案一直在被修改，沒能匯出。停一下再試。",
       "exportFailed": "這個專案沒能匯出，請稍後再試。",
+      "exported": "已匯出",
       "importFailed": "這個專案沒能匯入，請稍後再試。",
+      "missingFiles_other": "有 {{count}} 個素材的檔案不在這台裝置上，沒有帶上：",
       "newer": "這個專案由較新版本的 Drifting 匯出，請先更新 Drifting。",
       "notProject": "這不是 Drifting 匯出的專案。",
       "tooLarge": "這個專案太大，無法匯入。"
@@ -119,7 +122,7 @@
     }
   },
   "consentCard": {
-    "crashReports": "應用程式會傳送不含書稿文字的故障報告，協助修正問題；可在「設定 → 本機資料 → 資料使用」關閉。"
+    "crashReports": "應用程式會傳送故障報告，協助修正問題；電腦上的當機報告可能夾帶幾句正在處理的書稿文字。可在「設定 → 本機資料 → 資料使用」關閉。"
   },
   "customModule": {
     "countOf": "{{count}} 個{{name}}"
@@ -302,9 +305,23 @@
   },
   "importDialog": {
     "warnings": {
+      "closedFolders_other": "{{count}} 個資料夾打不開，裡面的檔案沒有列出來",
+      "commentsDropped_other": "{{count}} 則註解沒有匯入",
+      "footnotesDropped_other": "{{count}} 則註腳沒有匯入",
+      "formulasDropped_other": "{{count}} 個公式沒有匯入",
       "imagesDropped": "{{count}} 張圖片沒有匯入",
-      "notUtf8": "不是 UTF-8 文字，有些字元被替換了"
-    }
+      "propertiesDropped": "檔案開頭的屬性沒有匯入",
+      "textBoxesDropped_other": "{{count}} 個文字方塊沒有匯入",
+      "unknownEncoding": "認不出這個檔案的文字編碼，有些字會變成亂碼"
+    },
+    "reasons": {
+      "nameTaken": "這個名稱已經有條目在用，請改個標題",
+      "notWord": "不是 Word 文件，或者檔案已損毀",
+      "notWritten": "沒能寫進這個專案",
+      "tooLarge": "檔案太大，請分成幾份再匯入",
+      "unreadable": "讀不到這個檔案，請檢查它還在不在、有沒有讀取權限"
+    },
+    "stop": "停止"
   },
   "k4Book": {
     "book_prose_empty": "成書裡還沒有正文",
@@ -366,7 +383,8 @@
     "owned": "這個資料夾由另一套 Drifting 安裝使用。",
     "readOnly": "修改過的唯讀屬性已按專案中的值寫回。",
     "unknownImage": "圖片未指向素材庫中已有的檔案，這一行以純文字合入。",
-    "unsafePath": "檔案路徑不在可用的專案資料夾內。"
+    "unsafePath": "檔案路徑不在可用的專案資料夾內。",
+    "unwritable": "寫不進去：磁碟滿了，或者沒有寫入權限。"
   },
   "moduleBench": {
     "adopt": "存進我的模組",
@@ -618,6 +636,7 @@
     "update": {
       "install_failed": "上次結束時沒能安裝 Drifting {{version}}，目前版本未變更。下次結束時會再試。",
       "install_failed_admin": "上次結束時沒能安裝 Drifting {{version}}：Drifting 所在的資料夾無法寫入。目前版本未變更。",
+      "install_failed_read_only": "上次結束時沒能安裝 Drifting {{version}}：Drifting 是直接從安裝磁碟開啟的。把它拖進「應用程式」資料夾，再從那裡開啟。",
       "interrupted": "更新沒有下載完整，已捨棄。下次檢查時會重新下載。",
       "local_error": "更新無法存進這台電腦，已停止。目前版本仍可繼續使用。",
       "older_offered": "目前已是最新版本。更新服務提供的 {{version}} 比這一版舊，不會安裝。",
@@ -628,7 +647,10 @@
       "restart": "重新啟動以更新",
       "server_error": "更新服務暫時出了問題，請稍後重試。目前版本仍可繼續使用。"
     },
-    "agentProvider": "服務商"
+    "agentProvider": "服務商",
+    "privacy": {
+      "crashReportsDesc": "向維護者傳送錯誤位置、版本及系統資訊，協助診斷；不含使用者名稱與環境變數。電腦上的當機報告會附上一小段記憶體內容，可能夾帶幾句正在處理的書稿文字。可隨時關閉。"
+    }
   },
   "shell_ui": {
     "add_fact": "新增欄位",
@@ -1137,5 +1159,14 @@
       "body": "從稿紙下面滑上來，按視圖把掛著的條目排開。",
       "title": "底欄"
     }
+  },
+  "exportShortfall": {
+    "discarded_other": "{{count}} 個已棄用，不匯出",
+    "images_other": "{{count}} 張圖片不在這台電腦上，沒有匯出：",
+    "undrawn": "這些字沒有字型畫得出，在 PDF 裡是空框：{{letters}}"
+  },
+  "feedback": {
+    "retry": "重試",
+    "tooLong": "超過 5000 字，無法傳送"
   }
 }

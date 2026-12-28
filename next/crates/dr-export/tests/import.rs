@@ -2,6 +2,7 @@
 //! file becomes, where it goes, and its prose read back.
 
 use std::io::{Cursor, Write};
+use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use dr_doc::prose::ProseView;
@@ -9,13 +10,14 @@ use dr_export::{
     Align, Block, ImportTarget, ImportWarning, ParsedDoc, Run, blocks, import_docs, parse_bytes,
 };
 use dr_store::Library;
-use dr_workspace::{Actor, Workspace, WorkspaceOptions, library_options};
+use dr_workspace::{Actor, Faults, Workspace, WorkspaceOptions, library_options};
 use serde_json::{Value, json};
 
 struct Env {
     _dir: tempfile::TempDir,
     ws: Workspace,
     book: String,
+    faults: Arc<Faults>,
 }
 
 impl Drop for Env {
@@ -33,7 +35,12 @@ fn out(ws: &Workspace, name: &str, input: Value) -> Value {
 fn env() -> Env {
     let dir = tempfile::tempdir().unwrap();
     let lib = Library::open(dir.path(), library_options("test")).unwrap();
-    let ws = Workspace::open(lib, WorkspaceOptions::default()).unwrap();
+    let faults = Arc::new(Faults::default());
+    let options = WorkspaceOptions {
+        faults: Some(faults.clone()),
+        ..WorkspaceOptions::default()
+    };
+    let ws = Workspace::open(lib, options).unwrap();
     let book = out(&ws, "project.create", json!({"name": "导入"}))["id"]
         .as_str()
         .unwrap()
@@ -42,6 +49,7 @@ fn env() -> Env {
         _dir: dir,
         ws,
         book,
+        faults,
     }
 }
 
@@ -537,6 +545,56 @@ fn the_text_goes_into_the_first_book_prose_else_the_first_prose() {
     assert_eq!(
         made.doc,
         format!("body:{}/{}", made.id, novel::MOD_DESCRIPTION)
+    );
+}
+
+/// The words of a chapter and how they look are one write, before the book
+/// shows the chapter: a crash leaves no chapter without its headings
+/// (EXP-036).
+#[test]
+fn the_look_of_a_chapter_is_written_with_its_words() {
+    let e = env();
+    let manuscript =
+        dr_testkit::seed::acceptance::novel_root(&e.ws, &e.book, dr_doc::v3::novel::TPL_MANUSCRIPT);
+    let doc = parse_bytes("a.md", "## 小标题\n\n有**粗体**。".as_bytes()).unwrap();
+    let docs = || {
+        let mut all: Vec<String> =
+            e.ws.library()
+                .docs(Some(&e.book), None)
+                .unwrap()
+                .into_iter()
+                .map(|d| d.doc_id)
+                .collect();
+        all.sort();
+        all
+    };
+    let before = docs();
+    // Between the prose and the book.
+    e.faults.arm("after_prose");
+    let items = import_docs(
+        &e.ws,
+        &Actor::User,
+        &e.book,
+        &ImportTarget::new(manuscript),
+        &[(String::new(), doc)],
+        None,
+    )
+    .unwrap();
+    assert!(items[0].result.is_err());
+    let made: Vec<String> = docs().into_iter().filter(|d| !before.contains(d)).collect();
+    assert_eq!(made.len(), 1);
+    let got = prose(&e.ws, &made[0]);
+    assert!(matches!(got[0], Block::Heading { level: 2, .. }), "{got:?}");
+    assert_eq!(
+        got[1],
+        para(vec![
+            run("有"),
+            Run {
+                bold: true,
+                ..run("粗体")
+            },
+            run("。"),
+        ])
     );
 }
 

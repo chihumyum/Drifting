@@ -243,6 +243,22 @@ pub struct CreateIn {
     /// Optional explicit initial text by prose module ID; omitted modules copy template prose.
     #[serde(default)]
     pub bodies: BTreeMap<String, String>,
+    /// How the paragraphs of `bodies` look, in order, written with their
+    /// words: the import's, never half there after a crash. Not offered to
+    /// callers by name.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[schemars(skip)]
+    pub looks: BTreeMap<String, Vec<ParagraphLook>>,
+}
+
+/// The attributes of one paragraph and the styles within it (character
+/// ranges from its start).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ParagraphLook {
+    #[serde(default)]
+    pub attrs: dr_model::prose::BlockAttrs,
+    #[serde(default)]
+    pub styles: Vec<(std::ops::Range<usize>, dr_model::prose::InlineStyle)>,
 }
 op! {
     EntryCreate = "entry.create", Write, Book, "Create an entry either residing under `parent` (without membership) or attached to `host` (residing in `host`'s home, `host` itself when `level`, or the root). A `host` that is a lane of a live view and takes nothing from elsewhere yet has its 「收别处的条目」 turned on.",
@@ -378,7 +394,7 @@ op! {
                 auto_views.push((tv.id, end));
             }
         }
-        module::initialize(cx, &slot, &e, &before.templates, &input.bodies)?;
+        module::initialize(cx, &slot, &e, &before.templates, &input.bodies, &input.looks)?;
         let saved = e.clone();
         let h = host.clone();
         let placed_views = auto_views.clone();
@@ -534,7 +550,7 @@ op! {
             changes_ok(&before, &after)?;
         }
         if set.1 {
-            module::initialize(cx, &slot, &e, &templates, &BTreeMap::new())?;
+            module::initialize(cx, &slot, &e, &templates, &BTreeMap::new(), &BTreeMap::new())?;
         }
         let id = e.id.clone();
         let name = e.title.clone();

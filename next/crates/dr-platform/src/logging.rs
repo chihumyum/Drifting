@@ -32,7 +32,8 @@ const FILE_PREFIX: &str = "drifting";
 const FILE_SUFFIX: &str = "log";
 
 const STDERR_DEFAULT: &str = "warn";
-const FILE_DEFAULT: &str = "warn,drifting=info,dr_platform=info";
+/// `dr_` is every crate of ours: a filter's target is a beginning.
+const FILE_DEFAULT: &str = "warn,drifting=info,dr_=info";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LogConfig {
@@ -331,6 +332,8 @@ mod tests {
                 file: Some((PathBuf::from(dir), FILE_DEFAULT.into())),
             });
             assert!(logging.log_dir.is_some(), "the file logs are on");
+            log::info!(target: "dr_store::library", "ours-said-here");
+            log::info!(target: "gpui::window", "theirs-kept-out");
             return;
         }
         let root = tempfile::tempdir().unwrap();
@@ -358,11 +361,13 @@ mod tests {
             .unwrap()
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
             .collect();
-        assert!(
-            files
-                .iter()
-                .any(|f| f.starts_with("drifting.") && f.ends_with(".log")),
-            "today's file: {files:?}"
-        );
+        let today = files
+            .iter()
+            .find(|f| f.starts_with("drifting.") && f.ends_with(".log"))
+            .unwrap_or_else(|| panic!("today's file: {files:?}"));
+        // By default the file has what every crate of ours says (SFP-019).
+        let written = std::fs::read_to_string(dir.join(today)).unwrap();
+        assert!(written.contains("ours-said-here"), "{written}");
+        assert!(!written.contains("theirs-kept-out"), "{written}");
     }
 }

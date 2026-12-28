@@ -88,8 +88,13 @@
     },
     "title": "Todos os projetos",
     "transfer": {
+      "exportChanging": "O projeto não parou de mudar e não pôde ser exportado. Interrompa as alterações e tente de novo.",
       "exportFailed": "Não foi possível exportar o projeto. Tente novamente.",
+      "exported": "Exportado",
       "importFailed": "Não foi possível importar o projeto. Tente novamente.",
+      "missingFiles_many": "Os arquivos de {{count}} materiais não estão neste dispositivo e ficaram de fora:",
+      "missingFiles_one": "O arquivo de {{count}} material não está neste dispositivo e ficou de fora:",
+      "missingFiles_other": "Os arquivos de {{count}} materiais não estão neste dispositivo e ficaram de fora:",
       "newer": "Este projeto foi exportado por um Drifting mais recente. Atualize o Drifting primeiro.",
       "notProject": "Este não é um projeto exportado do Drifting.",
       "tooLarge": "Este projeto é grande demais para importar."
@@ -123,7 +128,7 @@
     }
   },
   "consentCard": {
-    "crashReports": "O aplicativo envia relatórios de falha sem o texto do manuscrito para ajudar a corrigir problemas. Desative em Configurações → Dados locais → Uso de dados."
+    "crashReports": "O aplicativo envia relatórios de falha para ajudar a corrigir problemas; o de uma falha em um computador pode conter algumas palavras do manuscrito em uso. Desative em Configurações → Dados locais → Uso de dados."
   },
   "customModule": {
     "countOf": "{{name}}: {{count}}"
@@ -312,10 +317,34 @@
   },
   "importDialog": {
     "warnings": {
+      "closedFolders_many": "Não foi possível abrir {{count}} pastas; os arquivos delas não estão na lista",
+      "closedFolders_one": "Não foi possível abrir {{count}} pasta; os arquivos dela não estão na lista",
+      "closedFolders_other": "Não foi possível abrir {{count}} pastas; os arquivos delas não estão na lista",
+      "commentsDropped_many": "{{count}} comentários não foram importados",
+      "commentsDropped_one": "{{count}} comentário não foi importado",
+      "commentsDropped_other": "{{count}} comentários não foram importados",
+      "footnotesDropped_many": "{{count}} notas de rodapé não foram importadas",
+      "footnotesDropped_one": "{{count}} nota de rodapé não foi importada",
+      "footnotesDropped_other": "{{count}} notas de rodapé não foram importadas",
+      "formulasDropped_many": "{{count}} fórmulas não foram importadas",
+      "formulasDropped_one": "{{count}} fórmula não foi importada",
+      "formulasDropped_other": "{{count}} fórmulas não foram importadas",
       "imagesDropped_one": "{{count}} imagem não foi importada",
       "imagesDropped_other": "{{count}} imagens não foram importadas",
-      "notUtf8": "Não é texto UTF-8; alguns caracteres foram substituídos"
-    }
+      "propertiesDropped": "As propriedades no início do arquivo não foram importadas",
+      "textBoxesDropped_many": "{{count}} caixas de texto não foram importadas",
+      "textBoxesDropped_one": "{{count}} caixa de texto não foi importada",
+      "textBoxesDropped_other": "{{count}} caixas de texto não foram importadas",
+      "unknownEncoding": "A codificação deste arquivo não foi reconhecida; alguns caracteres sairão ilegíveis"
+    },
+    "reasons": {
+      "nameTaken": "Já existe uma entrada com este nome. Mude o título",
+      "notWord": "Não é um documento do Word ou está danificado",
+      "notWritten": "Não foi possível gravar neste projeto",
+      "tooLarge": "O arquivo é grande demais. Divida-o e importe as partes",
+      "unreadable": "Não foi possível ler este arquivo. Verifique se ele ainda existe e se você tem permissão"
+    },
+    "stop": "Parar"
   },
   "k4Book": {
     "book_prose_empty": "O livro ainda não tem texto",
@@ -378,7 +407,8 @@
     "owned": "Outra instalação do Drifting usa esta pasta.",
     "readOnly": "As propriedades somente leitura foram restauradas com os valores do projeto.",
     "unknownImage": "A imagem não aponta para um arquivo na biblioteca do projeto. A linha foi importada como texto.",
-    "unsafePath": "O Drifting não pôde acessar com segurança este caminho na pasta do projeto."
+    "unsafePath": "O Drifting não pôde acessar com segurança este caminho na pasta do projeto.",
+    "unwritable": "Não foi possível gravar: o disco está cheio ou não há permissão de gravação."
   },
   "moduleBench": {
     "adopt": "Guardar em meus módulos",
@@ -632,6 +662,7 @@
     "update": {
       "install_failed": "Não foi possível instalar o Drifting {{version}} quando você saiu da última vez. Esta versão não mudou; será tentado de novo na próxima saída.",
       "install_failed_admin": "Não foi possível instalar o Drifting {{version}} quando você saiu: a pasta onde o Drifting está não pode ser gravada. Esta versão não mudou.",
+      "install_failed_read_only": "Não foi possível instalar o Drifting {{version}} quando você saiu da última vez: o Drifting foi aberto direto da imagem de disco. Arraste-o para a pasta Aplicativos e abra-o por lá.",
       "interrupted": "A atualização não terminou de baixar e foi descartada. Ela será baixada de novo na próxima verificação.",
       "local_error": "Não foi possível salvar a atualização neste computador, e ela foi interrompida. Esta versão continua funcionando.",
       "older_offered": "Você está atualizado. O serviço de atualização oferece a {{version}}, mais antiga que esta, então ela não será instalada.",
@@ -642,7 +673,10 @@
       "restart": "Reiniciar para atualizar",
       "server_error": "O serviço de atualização está com problema agora. Tente mais tarde; esta versão continua funcionando."
     },
-    "agentProvider": "Provedor"
+    "agentProvider": "Provedor",
+    "privacy": {
+      "crashReportsDesc": "Envia ao mantenedor o local dos erros, a versão e o sistema para diagnosticar falhas, sem seu nome de usuário nem as variáveis de ambiente. Em um computador, o relatório de uma falha leva um pequeno trecho da memória, que pode conter algumas palavras do manuscrito em uso. Pode ser desativado a qualquer momento."
+    }
   },
   "shell_ui": {
     "add_fact": "Adicionar campo",
@@ -1162,5 +1196,18 @@
       "body": "Sobe de baixo da página e organiza as entradas vinculadas por visualização.",
       "title": "Painel inferior"
     }
+  },
+  "exportShortfall": {
+    "discarded_many": "{{count}} descartadas, não exportadas",
+    "discarded_one": "{{count}} descartada, não exportada",
+    "discarded_other": "{{count}} descartadas, não exportadas",
+    "images_many": "{{count}} imagens não estão neste computador e não foram exportadas:",
+    "images_one": "{{count}} imagem não está neste computador e não foi exportada:",
+    "images_other": "{{count}} imagens não estão neste computador e não foram exportadas:",
+    "undrawn": "Nenhuma fonte instalada tem estes caracteres; no PDF são caixas vazias: {{letters}}"
+  },
+  "feedback": {
+    "retry": "Tentar de novo",
+    "tooLong": "Mais de 5.000 caracteres: longo demais para enviar"
   }
 }

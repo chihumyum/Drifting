@@ -27,7 +27,7 @@ const MAX_RESPONSE: usize = 64 * 1024;
 pub fn user_agent() -> String {
     format!(
         "codex_cli_rs/{CLIENT_VERSION} (Drifting/{})",
-        env!("CARGO_PKG_VERSION")
+        dr_platform::VERSION
     )
 }
 

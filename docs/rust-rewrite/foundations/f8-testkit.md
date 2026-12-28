@@ -723,7 +723,7 @@ next/crates/dr-corpus/    不碰库的那部分，dr-samples、dr-testkit 和 dr
   src/digest.rs           唯一的指纹函数
 next/xtask/
   src/main.rs             cargo xtask check | evidence --check | check-binary | dev
-  src/gates/              11 道门禁（调试桥那道在 debug_bridge.rs，热重载和依赖环那道在 hot_reload.rs）
+  src/gates/              14 道门禁（调试桥那道在 debug_bridge.rs，热重载和依赖环那道在 hot_reload.rs）
   src/dev.rs              开发实例隔离、--debug-bridge、--hot
 next/crates/dr-cli/       开发命令行：describe、call、scenario（src/scenario.rs、src/live.rs）、inspect、app（src/app.rs）
   scenarios/              验收场景：writing-loop.json（阶段 2 写作闭环）

@@ -1204,6 +1204,11 @@ impl RenderOnce for CardBody {
                     .min_w_0()
                     .weight(weight::SEMIBOLD)
                     .text_color(p.ink(1).solid())
+                    // A paragraph pasted into a title pushed the card's rows
+                    // out of the window.
+                    .line_clamp(3)
+                    .text_ellipsis()
+                    .debug_selector(|| "card-title".into())
                     .child(self.title),
             )
             .when_some(self.count, |el, c| {

@@ -107,8 +107,6 @@ fn failed_preparation_waits_for_every_service_and_keeps_the_original_library(
     let result = completed.clone();
     let job_calls = Arc::new(AtomicUsize::new(0));
     let job = job_calls.clone();
-    let quit_ran = Rc::new(Cell::new(false));
-    let quit_hook = quit_ran.clone();
     let rejected = Rc::new(RefCell::new(None));
     let duplicate = rejected.clone();
     cx.update(|cx| {
@@ -126,7 +124,6 @@ fn failed_preparation_waits_for_every_service_and_keeps_the_original_library(
             usable(cx);
             resumed.borrow_mut().push("resume");
         });
-        quit::before_quit(cx, move |_| quit_hook.set(true));
         library::replace(
             cx,
             move |_, _| {
@@ -147,7 +144,6 @@ fn failed_preparation_waits_for_every_service_and_keeps_the_original_library(
                 *duplicate.borrow_mut() = Some(outcome);
             },
         );
-        quit::request(cx);
     });
     cx.run_until_parked();
     assert!(
@@ -155,7 +151,6 @@ fn failed_preparation_waits_for_every_service_and_keeps_the_original_library(
         "first error must not detach the other service"
     );
     assert!(rejected.borrow().as_ref().unwrap().is_err());
-    assert!(!quit_ran.get());
     assert_eq!(job_calls.load(Ordering::SeqCst), 0);
     cx.update(|cx| {
         assert!(release::is_releasing(cx));
@@ -174,6 +169,36 @@ fn failed_preparation_waits_for_every_service_and_keeps_the_original_library(
         assert_eq!(root(cx), dir.path());
         usable(cx);
     });
+    close(cx);
+}
+
+/// X-upd-2: a ⌘Q while the library is being replaced quits once it is
+/// (here: once it turned out it could not be).
+#[gpui::test]
+fn a_quit_asked_while_the_library_is_replaced_follows_it(cx: &mut TestAppContext) {
+    let _dir = setup(cx);
+    let quits = Rc::new(Cell::new(0));
+    let (hook, before) = (quits.clone(), quits.clone());
+    let done = Rc::new(Cell::new(false));
+    let finished = done.clone();
+    cx.update(|cx| {
+        quit::before_quit(cx, move |_| hook.set(hook.get() + 1));
+        library::replace(
+            cx,
+            |_, _| Err("nothing to change".into()),
+            move |outcome, _| {
+                assert!(outcome.is_err());
+                assert_eq!(before.get(), 0, "the replacement ends first");
+                finished.set(true);
+            },
+        );
+        quit::request(cx);
+        quit::request(cx);
+    });
+    wait(cx, || quits.get() > 0);
+    cx.run_until_parked();
+    assert!(done.get());
+    assert_eq!(quits.get(), 1);
     close(cx);
 }
 

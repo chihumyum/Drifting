@@ -61,7 +61,7 @@ pub use dr_editor::decor::ReviewFocus;
 pub use dr_view_review::NewComment;
 pub use dr_view_review::agent_bridge as review_agent;
 pub use settings::{Settings, SettingsFile};
-pub use strings::{Strings, t};
+pub use strings::{Strings, t, tp};
 pub use workspace::Workspace;
 pub use workspace::review::{
     FrameCommentIntent, FrameScope, comment_underline, record_entry_title_bounds, take_frame_intent,

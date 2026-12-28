@@ -559,7 +559,7 @@ fn v3_import_reports_incomplete_cleanup_and_still_removes_other_documents() {
 }
 
 #[test]
-fn changing_v3_book_does_not_publish_an_incomplete_file() {
+fn a_change_during_the_export_is_whole_in_the_file() {
     let dir = tempfile::tempdir().unwrap();
     let store = dr_store::Library::open(
         dir.path().join("library"),
@@ -572,9 +572,9 @@ fn changing_v3_book_does_not_publish_an_incomplete_file() {
     seed.write_to(&store).unwrap();
     store.close().unwrap();
     let ws = Workspace::open_dir(dir.path().join("library"), "test").unwrap();
-    let file = dir.path().join("incomplete.driftingproject");
+    let file = dir.path().join("changing.driftingproject");
     let changed = std::cell::Cell::new(false);
-    let result = export_book(&ws, &book, &file, &|_| {
+    export_book(&ws, &book, &file, &|_| {
         if !changed.replace(true) {
             ws.call(
                 &dr_workspace::Actor::User,
@@ -583,14 +583,19 @@ fn changing_v3_book_does_not_publish_an_incomplete_file() {
             )
             .unwrap();
         }
-    });
-    assert!(matches!(
-        result,
-        Err(dr_export::book_file::BookFileError::Workspace(
-            dr_workspace::WsError::Conflict(_)
-        ))
-    ));
-    assert!(!file.exists());
+    })
+    .unwrap();
+    assert!(changed.get());
+    let copy = import_book(&ws, &file, &|_| {}).unwrap().book;
+    let entries = ws
+        .call(
+            &dr_workspace::Actor::User,
+            "entry.list",
+            serde_json::json!({"book": copy}),
+        )
+        .unwrap()["output"]
+        .to_string();
+    assert!(entries.contains(&book), "the new title is in the file");
     assert!(
         !std::fs::read_dir(dir.path()).unwrap().any(|p| p
             .unwrap()

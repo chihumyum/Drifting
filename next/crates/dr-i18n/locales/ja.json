@@ -230,8 +230,12 @@
     },
     "title": "すべてのプロジェクト",
     "transfer": {
+      "exportChanging": "プロジェクトが変更され続けているため、書き出せませんでした。変更を止めてからもう一度お試しください。",
       "exportFailed": "プロジェクトを書き出せませんでした。もう一度お試しください。",
+      "exported": "書き出しました",
       "importFailed": "プロジェクトを読み込めませんでした。もう一度お試しください。",
+      "missingFiles_one": "{{count}}件の素材はファイルがこのデバイスにないため、含まれていません：",
+      "missingFiles_other": "{{count}}件の素材はファイルがこのデバイスにないため、含まれていません：",
       "newer": "新しい Drifting で書き出されたプロジェクトです。先に Drifting を更新してください。",
       "notProject": "Drifting で書き出したプロジェクトではありません。",
       "tooLarge": "プロジェクトが大きすぎて読み込めません。"
@@ -399,7 +403,7 @@
     "wordsCount": "{{count}}文字"
   },
   "consentCard": {
-    "crashReports": "問題の修正に役立てるため、原稿を含まない障害レポートを送信します。「設定 → ローカルデータ → データの利用」で無効にできます。"
+    "crashReports": "問題の修正に役立てるため、障害レポートを送信します。パソコンでのクラッシュレポートには、処理中だった原稿の一部が混じることがあります。「設定 → ローカルデータ → データの利用」で無効にできます。"
   },
   "customModule": {
     "countOf": "{{name}} {{count}} 件"
@@ -484,6 +488,11 @@
     "save": "スナップショットを保存",
     "title": "履歴スナップショット"
   },
+  "exportShortfall": {
+    "discarded_other": "{{count}} 件は不採用のためエクスポートしません",
+    "images_other": "{{count}} 枚の画像はこのコンピュータにないため、エクスポートされませんでした：",
+    "undrawn": "次の文字を表示できるフォントがなく、PDF では空の四角になります：{{letters}}"
+  },
   "feedback": {
     "attachDiagnostics": "機密情報を除去した診断情報を添付",
     "cancel": "キャンセル",
@@ -502,11 +511,13 @@
     "hidePreview": "非表示",
     "placeholder": "問題やアイデア",
     "preview": "プレビュー",
+    "retry": "再試行",
     "send": "送信",
     "sendByEmail": "メールで送信",
     "sending": "送信中…",
     "sent": "送信済み",
-    "title": "フィードバックを送る"
+    "title": "フィードバックを送る",
+    "tooLong": "5,000文字を超えているため送信できません"
   },
   "fileSheet": {
     "save": "ファイルに保存"
@@ -683,6 +694,13 @@
     "chooseFolder": "フォルダを選択",
     "clear": "消去",
     "importing": "インポート中…",
+    "reasons": {
+      "nameTaken": "この名前はすでに使われています。タイトルを変えてください",
+      "notWord": "Word 文書ではないか、ファイルが壊れています",
+      "notWritten": "このプロジェクトに書き込めませんでした",
+      "tooLarge": "ファイルが大きすぎます。分割してからインポートしてください",
+      "unreadable": "このファイルを読み取れません。まだあるか、開く権限があるか確認してください"
+    },
     "start": "インポート開始（{{count}}）",
     "status": {
       "committed": "インポート済み",
@@ -690,6 +708,7 @@
       "parsing": "解析中",
       "ready": "準備完了"
     },
+    "stop": "停止",
     "summary": {
       "done": "完了",
       "failed": "失敗",
@@ -697,8 +716,14 @@
     },
     "title": "ファイルをインポート",
     "warnings": {
+      "closedFolders_other": "{{count}} 個のフォルダを開けなかったため、中のファイルは一覧にありません",
+      "commentsDropped_other": "コメント {{count}} 件はインポートされませんでした",
+      "footnotesDropped_other": "脚注 {{count}} 件はインポートされませんでした",
+      "formulasDropped_other": "数式 {{count}} 個はインポートされませんでした",
       "imagesDropped": "{{count}} 枚の画像はインポートされませんでした",
-      "notUtf8": "UTF-8 のテキストではないため、一部の文字を置き換えました"
+      "propertiesDropped": "ファイル先頭のプロパティはインポートされませんでした",
+      "textBoxesDropped_other": "テキストボックス {{count}} 個はインポートされませんでした",
+      "unknownEncoding": "このファイルの文字コードを判別できないため、一部の文字が化けます"
     }
   },
   "k4Book": {
@@ -871,7 +896,8 @@
     "owned": "このフォルダは別の Drifting インストールが使用しています。",
     "readOnly": "読み取り専用のプロパティをプロジェクトの値に戻しました。",
     "unknownImage": "画像は素材ライブラリにあるファイルを参照していません。この行はテキストとして取り込みました。",
-    "unsafePath": "プロジェクトフォルダ内のこのパスに安全にアクセスできませんでした。"
+    "unsafePath": "プロジェクトフォルダ内のこのパスに安全にアクセスできませんでした。",
+    "unwritable": "書き込めませんでした。ディスクがいっぱいか、書き込みが許可されていません。"
   },
   "mobileWorkspace": {
     "editorAccessory": {
@@ -1818,7 +1844,7 @@
     "privacy": {
       "copyDiagnostics": "概要をコピー",
       "crashLogs": "障害の診断情報を自動送信",
-      "crashLogsDesc": "機密情報を除いたエラー箇所、バージョン、環境を開発者へ送信し、障害の調査に役立てます。原稿は含みません。いつでも無効にできます。",
+      "crashReportsDesc": "エラー箇所、バージョン、システム情報を開発者へ送信し、障害の調査に役立てます。ユーザー名と環境変数は含みません。パソコンでのクラッシュレポートにはメモリの一部が付き、処理中だった原稿の一部が混じることがあります。いつでも無効にできます。",
       "dataUsage": "データの利用",
       "diagnostics": "機密情報を除いた診断概要",
       "diagnosticsCopied": "機密情報を除いた診断概要をコピーしました。",
@@ -1900,6 +1926,7 @@
       "downloading_progress": "ダウンロード・検証中… {{progress}}%",
       "install_failed": "前回の終了時に Drifting {{version}} をインストールできませんでした。現在の版は変更されていません。次の終了時に再試行します。",
       "install_failed_admin": "前回の終了時に Drifting {{version}} をインストールできませんでした。Drifting のあるフォルダに書き込めません。現在の版は変更されていません。",
+      "install_failed_read_only": "前回の終了時に Drifting {{version}} をインストールできませんでした。Drifting がディスクイメージから直接開かれています。「アプリケーション」フォルダにドラッグし、そこから開いてください。",
       "interrupted": "更新のダウンロードが完了しなかったため破棄しました。次の確認で再度ダウンロードします。",
       "local_error": "更新をこのコンピュータに保存できなかったため中止しました。現在の版は引き続き使えます。",
       "no_update": "最新のバージョンです。",

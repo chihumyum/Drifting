@@ -177,6 +177,82 @@ fn pasted_paragraphs_get_fresh_ids() {
     assert!(v[0] != v[1] && v[1] != v[2] && v[0] != v[2]);
 }
 
+/// Text put into an empty paragraph in one piece is the paragraphs an Enter
+/// per line makes: the same text, attributes and order of ids.
+#[test]
+fn a_filled_paragraph_is_what_an_enter_per_line_makes() {
+    let heading = BlockAttrs {
+        heading: Some(Heading::H2),
+        indent: 2,
+        ..BlockAttrs::default()
+    };
+    for text in ["一\n二\n三", "\n一\n\n二\n", "\n\n", "😀甲\n乙\n"] {
+        for attrs in [BlockAttrs::default(), heading.clone()] {
+            let start = |name| {
+                let mut p = doc(name, 7);
+                // A paragraph above and one below, neither touched.
+                user(&mut p, |t| {
+                    t.insert_text(0, "上")?;
+                    let at = t.split(1)?;
+                    let below = t.split(at)?;
+                    t.insert_text(below, "下")?;
+                    t.set_block_attrs(at, &attrs)
+                });
+                p
+            };
+            let mut whole = start("whole");
+            let end = user(&mut whole, |t| t.insert_paragraphs(2, text));
+            let mut by_line = start("by-line");
+            let caret = user(&mut by_line, |t| {
+                let mut caret = 2;
+                for (i, line) in text.split('\n').enumerate() {
+                    if i > 0 {
+                        caret = t.split(caret)?;
+                    }
+                    t.insert_text(caret, line)?;
+                    caret += line.chars().count();
+                }
+                Ok(caret)
+            });
+            assert_eq!(end, caret, "{text:?}");
+            let shape = |p: &ProseDoc| -> Vec<_> {
+                p.view()
+                    .paragraphs()
+                    .map(|p| (p.text(), p.attrs.clone()))
+                    .collect()
+            };
+            assert_eq!(shape(&whole), shape(&by_line), "{text:?}");
+            // The paragraph that was there keeps its id at the same place.
+            let kept = |p: &ProseDoc, was: &[_]| -> Vec<_> {
+                ids(p).iter().map(|id| was.contains(id)).collect()
+            };
+            assert_eq!(
+                kept(&whole, &ids(&start("whole"))),
+                kept(&by_line, &ids(&start("by-line"))),
+                "{text:?}"
+            );
+            let unique: std::collections::HashSet<_> = ids(&whole).into_iter().collect();
+            assert_eq!(unique.len(), ids(&whole).len(), "{text:?}");
+        }
+    }
+}
+
+/// A novel in one file: 16 000 lines took two minutes when the last newline
+/// was marked again for each (EXP-034).
+#[test]
+fn a_long_text_goes_in_in_time_with_its_length() {
+    let text = vec!["雨下了一夜，灯塔还亮着。"; 16_000].join("\n");
+    let mut p = doc("long", 7);
+    let started = std::time::Instant::now();
+    user(&mut p, |t| t.insert_paragraphs(0, &text).map(|_| ()));
+    assert_eq!(p.view().paragraph_count(), 16_000);
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(40),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
 #[test]
 fn undo_of_a_merge_restores_both_ids() {
     let mut p = doc("u", 7);

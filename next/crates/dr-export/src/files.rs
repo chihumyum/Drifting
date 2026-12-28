@@ -5,11 +5,14 @@ use std::io::Write;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use unicode_segmentation::UnicodeSegmentation as _;
+
 use crate::manuscript::Format;
 
 /// A title as a file stem: characters a file system refuses become `-`,
 /// leading and trailing dots and spaces go, at most 35 characters (well
-/// under every file system's limit, even for CJK or emoji); `Drifting` when
+/// under every file system's limit, even for CJK or emoji), none of them half
+/// of a joined one; `Drifting` when
 /// nothing is left. 0.1's `manuscriptFilename` / `markdownShareFilename`.
 pub fn readable_stem(title: &str) -> String {
     let safe: String = title
@@ -28,7 +31,19 @@ pub fn readable_stem(title: &str) -> String {
     } else {
         trimmed
     };
-    stem.chars().take(35).collect()
+    let mut end = 0;
+    let mut count = 0;
+    for (at, whole) in stem.grapheme_indices(true) {
+        count += whole.chars().count();
+        if count > 35 {
+            break;
+        }
+        end = at + whole.len();
+    }
+    if end == 0 {
+        return stem.chars().take(35).collect();
+    }
+    stem[..end].to_owned()
 }
 
 /// `<title>.<epub|docx|pdf>` for the save panel.
@@ -94,6 +109,10 @@ mod tests {
         }
         assert_eq!(manuscript_filename("雾港来信", Format::Pdf), "雾港来信.pdf");
         assert_eq!(manuscript_filename("  ", Format::Epub), "Drifting.epub");
+        // A joined emoji past the end goes whole.
+        let long = "长".repeat(33);
+        assert_eq!(readable_stem(&format!("{long}👨‍👩‍👧书")), long);
+        assert_eq!(readable_stem(&format!("{long}雨👨‍👩‍👧")), format!("{long}雨"));
     }
 
     #[test]
