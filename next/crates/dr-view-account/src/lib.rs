@@ -1792,6 +1792,32 @@ mod tests {
             .debug_bounds("consent-card")
             .expect("a press opens the card");
         assert!(card.top() >= terms.bottom(), "the card opens downward");
+
+        // A build with an address for crash reports says so on it as well.
+        let without = card.size.height;
+        let reports = dr_platform::crash::init(dr_platform::crash::CrashConfig {
+            dsn: Some("https://public@example.invalid/1".into()),
+            channel: dr_platform::Channel::Release,
+            consent: false,
+            dev_opt_in: false,
+            crashes_dir: None,
+            release: "drifting@0.2.0".into(),
+            app_version: "0.2.0".into(),
+            environment: "production",
+            build_commit: None,
+        });
+        cx.update(|window, cx| {
+            cx.global_mut::<Services>().crash_reports = Some(reports);
+            window.refresh();
+            window.draw(cx).clear(cx)
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx)
+        });
+        let card = cx.debug_bounds("consent-card").expect("still open");
+        assert!(card.size.height > without + px(20.0), "{card:?}");
     }
 
     /// On a phone the sign-in lies over the welcome, which waits for an

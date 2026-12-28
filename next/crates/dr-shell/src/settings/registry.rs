@@ -1266,7 +1266,7 @@ pub static REGISTRY: &[SettingDef] = &[
         section: Section::LocalData,
         group: Some(keys::settings::privacy::DATA_USAGE),
         label: keys::settings::privacy::CRASH_LOGS,
-        description: Some(keys::settings::privacy::CRASH_LOGS_DESC),
+        description: Some(keys::settings::privacy::CRASH_REPORTS_DESC),
         search: &["crash", "sentry", "diagnostics", "崩溃", "故障"],
     },
 ];

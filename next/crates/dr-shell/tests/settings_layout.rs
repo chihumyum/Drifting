@@ -15,6 +15,10 @@ use gpui::{Bounds, Pixels, TestAppContext, VisualTestContext, px, size};
 use serde_json::json;
 
 fn init(cx: &mut TestAppContext) {
+    init_with(Services::default(), cx);
+}
+
+fn init_with(services: Services, cx: &mut TestAppContext) {
     cx.update(|cx| {
         let _ = dr_ui::init(cx);
         dr_shell::init(
@@ -25,7 +29,7 @@ fn init(cx: &mut TestAppContext) {
                 url_scheme: "drifting-next-dev",
                 forced_appearance: None,
             },
-            Services::default(),
+            services,
             SettingsFile::in_memory(),
             cx,
         );
@@ -255,4 +259,43 @@ fn settings_back_button_standalone_preview_and_density_space(cx: &mut TestAppCon
         row_dense.size.height < row_std.size.height,
         "dense mode tightens settings rows: std={row_std:?}, dense={row_dense:?}"
     );
+}
+
+/// The switch of the crash reports is there in a build that has an address
+/// to send them to, on or off, and nowhere in one that has none (REL-030).
+#[gpui::test]
+fn a_build_that_sends_no_crash_reports_has_no_switch_for_them(cx: &mut TestAppContext) {
+    let reports = |dsn: Option<&str>| {
+        dr_platform::crash::init(dr_platform::crash::CrashConfig {
+            dsn: dsn.map(str::to_owned),
+            channel: dr_platform::Channel::Release,
+            consent: false,
+            dev_opt_in: false,
+            crashes_dir: None,
+            release: "drifting@0.2.0".into(),
+            app_version: "0.2.0".into(),
+            environment: "production",
+            build_commit: None,
+        })
+    };
+    init_with(
+        Services {
+            crash_reports: Some(reports(Some("https://public@example.invalid/1"))),
+            ..Default::default()
+        },
+        cx,
+    );
+    let (_panel, vcx) = cx.add_window_view(SettingsPanel::new);
+    draw_at(vcx, 1440.0, 6000.0);
+    let row: &'static str = Box::leak(format!("settings-row-{}", registry::CRASH_REPORTS).into());
+    assert!(vcx.debug_bounds(row).is_some());
+    for none in [Some(reports(None)), None] {
+        vcx.update(|_, cx| cx.global_mut::<Services>().crash_reports = none);
+        draw_at(vcx, 1440.0, 6000.0);
+        assert!(vcx.debug_bounds(row).is_none());
+        assert!(
+            vcx.debug_bounds("settings-row-local.diagnostics").is_some(),
+            "the rest of the section stays"
+        );
+    }
 }

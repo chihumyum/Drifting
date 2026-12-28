@@ -7,7 +7,7 @@
 //!
 //! The line only names it. The items wait in a hover card on 「相关条款」
 //! (underlined, a step darker than the sentence round it): the fault reports
-//! this build sends (`docs/crash-reports.md`), then rows that open the
+//! this build sends, if it sends any (`f7-platform.md`), then rows that open the
 //! service's terms and privacy policy in the browser; a build without terms
 //! has no terms row. Pointing at the words opens the card, and so does a
 //! press, by hand, keyboard or screen reader. The card opens downward, clear
@@ -15,7 +15,11 @@
 
 use dr_i18n::keys;
 use dr_i18n::keys::auth::legal as k;
-use dr_shell::{settings::registry, strings::tf, t};
+use dr_shell::{
+    settings::{can_send_crash_reports, registry},
+    strings::tf,
+    t,
+};
 use dr_ui::{
     Theme,
     components::{CardAction, CardBody, HoverCard},
@@ -98,13 +102,13 @@ fn consent_card(id: &ElementId, cx: &mut App) -> AnyElement {
         t(cx, k::PRIVACY),
         registry::privacy_url(),
     ));
+    let mut card = CardBody::untitled(child_id(id, "card"));
+    if can_send_crash_reports(cx) {
+        card = card.summary(t(cx, keys::consent_card::CRASH_REPORTS));
+    }
     div()
         .debug_selector(|| "consent-card".into())
-        .child(
-            CardBody::untitled(child_id(id, "card"))
-                .summary(t(cx, keys::consent_card::CRASH_REPORTS))
-                .section(rows),
-        )
+        .child(card.section(rows))
         .into_any_element()
 }
 

@@ -97,11 +97,12 @@ dr_view_feedback::init(Service::for_build(platform, Some(&dirs.data), version), 
 | --- | --- | --- |
 | 文件 | `~/Library/Logs/<bundle id>/drifting.YYYY-MM-DD.log` | `<新版自己的文件夹>\logs\drifting.YYYY-MM-DD.log`（开发版 `%LOCALAPPDATA%\<bundle id>\logs`，正式版 `%LOCALAPPDATA%\cc.drifting.client.v2\logs`） |
 | 何时写文件 | 从 `.app` 里运行时 | 可执行文件旁边有 `uninstall.exe`（装过）时 |
-| 默认级别 | 文件：Drifting 自己的 crate `info`，其他 `warn`；终端（开发时）：`warn` | 同左 |
+| 默认级别 | 文件：Drifting 自己的 crate（`drifting` 和所有 `dr_` 开头的）`info`，其他 `warn`；终端（开发时）：`warn` | 同左 |
 
 - 位置照两边的惯例，也和 Tauri 的 `app_log_dir` 同名。
 - `DRIFTING_LOG` 改级别，写法是 `tracing` 的目标语法（`debug`、`warn,dr_platform=trace`）；装好的版本设了它也会同时打到终端。`DRIFTING_LOG_FILE=1` 让开发版也写文件。
 - 每天一个文件，留 14 个；同步写入，不经后台线程，崩溃前最后几行不会丢。
+- 平常的一份里看得出（2026-12-28）：版本号和提交、打开资料库、同步开始失败和恢复（只写代号，如 `sync.offline`，同一个原因只写一次）、正常退出。不写作者的文件名：导入失败只写后缀和原因。
 - 日志文件夹由 `logging::init` 先建好再交给 `tracing-appender`（2026-12-04）：它清旧文件时文件夹要是还不在，会往终端打一行 `Error reading the log directory/files: No such file or directory`，新 profile 第一次启动就会碰到。文件夹建不了就不写文件日志，和原来建不成写入器时一样。测试在子进程里调 `init`（它装的是全局订阅者），核对终端没有这一行、文件夹和当天的文件都在。
 - GPUI 的报错只走 `log`（P0-A 的坑 2）：`tracing-log` 把 `log` 的记录接进来，过同样的级别过滤。
 - 代码：`crates/dr-platform/src/logging.rs`。P0-A 的 `app/drifting/src/logging.rs` 已删。
@@ -114,14 +115,17 @@ dr_view_feedback::init(Service::for_build(platform, Some(&dirs.data), version), 
 
 1. **构建时带了 DSN**：`DRIFTING_SENTRY_DSN` 只在构建时读（`option_env!`），仓库和 CI 都不设，所以现在所有构建都不发。发布工作流从 `vars.DRIFTING_SENTRY_DSN` 传进来。
 2. **是正式版**：开发版要再设 `DRIFTING_CRASH_REPORTS_IN_DEV=1`（运行时），和旧版一样。
-3. **作者同意了**：开关和首次说明归 F6；现在 `main.rs` 传 `false`。旧版是默认开，说明（`preAlphaGuide.crashReports`）收在欢迎卡最后一行「继续即视为同意相关条款」的悬停卡里（2026-11-13；新版欢迎卡已照做，见 `modules/m35-account.md`），F6 照做时说明里要加一句「原生崩溃会带上崩溃时程序内存里的一小段」（见下）。
+3. **作者同意了**：设置「本地数据」的「自动发送故障诊断」，默认开，和旧版一样；说明（`consentCard.crashReports`）收在欢迎卡最后一行「继续即视为同意相关条款」的悬停卡里。两处文字都写明电脑上的崩溃报告附有一小段内存、可能夹带几句正文（2026-12-28）。没带 DSN 的构建什么都不发，这个开关和悬停卡里那句话都不出现（`settings::can_send_crash_reports`）。
+
+**在 0.1 里关掉的人，升级后也是关的**（2026-12-28，`dr_view_import::carry::keep_crash_reports_off`）：`main` 在起上报之前，设置里还没有这一项、又没接过 0.1 的设置时，先只读地看一眼 0.1 数据文件夹里各个资料库交接章的 `sendCrashLogs`，取最近记下的那一次；是关的就写进新版的设置，导不导入都算数。0.1 没留交接章的（更早的版本）无从知道，按默认。
 
 作者中途关掉：立刻生效，连旁路进程正在送的原生崩溃也拦下（给它的作用域打一个 `drifting.consent=off` 的标签，`before_send` 看到就丢）。中途打开：下次启动生效，因为旁路进程只能在启动时起。
 
 ### 抓什么
 
 - **Rust 崩溃（panic）**：我们自己的 panic hook 总会把它记到 `crashes/pending/<id>.json`，不管开没开上报：消息先过 `sanitize`，带调用栈和当时加载的镜像列表（服务端拿符号文件还原函数名要用）。GPUI 的回调不能展开，panic 通常直接中止进程，当场发不出去，所以和旧版一样**下次启动再发**；没开上报就直接删掉。最多攒 20 条。
-- **原生崩溃**（段错误、`abort`、访问冲突）：Sentry 官方的 `minidump` 特性。开了上报才有：启动时把同一个可执行文件以 `DRIFTING_CRASH_REPORTER` 再起一个「Drifting Crash Reporter」旁路进程，主进程崩溃时它写 minidump 并当场上传。minidump 里有崩溃线程的栈内存，可能夹着当时正在处理的一小段文字；这一点要写进同意说明。
+- **原生崩溃**（段错误、`abort`、访问冲突）：Sentry 官方的 `minidump` 特性。开了上报才有：启动时把同一个可执行文件以 `DRIFTING_CRASH_REPORTER` 再起一个「Drifting Crash Reporter」旁路进程，主进程崩溃时它写 minidump 并当场上传。minidump 里有崩溃线程的栈内存，可能夹着当时正在处理的一小段文字，同意说明里写了。
+  - **发出去之前先抹掉是谁**（2026-12-28，`crash/memory.rs`）：主线程栈顶放着启动时的程序路径、参数和全部环境变量（从终端启动时，作者 `export` 过的密钥也在里面），模块表里有 App 的完整路径。旁路进程在上传前把这些逐字节改成 `*`：每一条 `名字=值`、启动参数、`Users`、`home` 文件夹下面的用户名（macOS、Windows、Linux 都算）、单独出现的用户名和环境变量的值，UTF-8 和 UTF-16 都找。大小和偏移不变，Sentry 照常还原。读不出 minidump 就不带它。
 - **完整性事件**：`report_integrity(code)`，固定代号，不带书库里的文字。2026-11-21 起有了第一个调用方：应用启动时书库打不开，报 `library-open-failed:<代号>`（代号来自存储层的 `StoreError::code()`：`schema-newer`、`schema-mismatch`、`sqlite:database-corrupt`、`sqlite:not-a-database`、`migration:<阶段>`、`recovery:<原因>`、`io:permission-denied` 这类；不是存储层拒绝的用工作区的代号），打开书库的线程崩了报 `library-open-panicked`。`crash_report` 测试对着本机假 Sentry 验了这一条（消息、指纹、不带用户）。打不开时窗口整页换成一页说明（2026-11-21，作者「按推荐做」）：同一个代号按错误类型归成七种原因之一，页面说原因和该怎么办，代号只进反馈的第一行、日志和上报，见 [F6 的「资料库打不开时」](f6-shell.md#资料库打不开时2026-11-21作者定)。
 
 ### 发出去的是什么

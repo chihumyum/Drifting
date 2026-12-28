@@ -10,12 +10,51 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use dr_import_v1::carry::{self, Row};
-use dr_shell::Settings;
-use dr_shell::settings::v1;
+use dr_import_v1::{handoff, locate};
+use dr_shell::settings::{registry, v1};
+use dr_shell::{Settings, SettingsFile};
 use gpui::App;
 
 /// Device value: this device took over the 0.1 settings and shortcuts.
 pub const ADOPTED: &str = "import.v1_settings_adopted";
+
+/// Before the crash reporter starts: an author who turned crash reports off
+/// in 0.1 keeps them off here, whether or not that library is ever
+/// imported. `v1_data` is the 0.1 client's data folder; of its libraries
+/// the one whose settings were captured last tells (the setting is the
+/// device's, and each library kept a copy of it). A choice made here stands.
+pub fn keep_crash_reports_off(file: &mut SettingsFile, v1_data: &Path) {
+    let def = registry::find(registry::CRASH_REPORTS).expect("a registry key");
+    if file.stored(def, None).is_some() || file.device_memory(ADOPTED).is_some() {
+        return;
+    }
+    let Ok(libraries) = locate::discover(v1_data) else {
+        return;
+    };
+    let chosen = libraries
+        .iter()
+        .filter(|library| library.exists)
+        .filter_map(|library| handoff::read_in_place(&library.database).ok()?)
+        .filter_map(|stamp| {
+            Some((
+                stamp.settings_captured_at,
+                v1::crash_reports(&stamp.settings)?,
+            ))
+        })
+        .max();
+    if chosen.is_some_and(|(_, on)| !on)
+        && file
+            .set(
+                registry::CRASH_REPORTS,
+                serde_json::Value::Bool(false),
+                None,
+            )
+            .is_ok()
+        && let Err(error) = file.save()
+    {
+        log::warn!("the choice of crash reports is not saved: {error}");
+    }
+}
 
 fn row(r: v1::Carried) -> Row {
     let json = |v: Option<serde_json::Value>| v.map(|v| v.to_string());

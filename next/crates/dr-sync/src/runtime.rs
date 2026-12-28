@@ -305,6 +305,12 @@ impl SharedState {
     fn publish(&self, next: SyncRuntimeSnapshot) {
         let cb = {
             let mut snap = self.snapshot.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some((level, said)) = failure_changed(
+                snap.health.last_error_code.as_deref(),
+                next.health.last_error_code.as_deref(),
+            ) {
+                log::log!(level, "{said}");
+            }
             *snap = next.clone();
             self.on_change
                 .lock()
@@ -314,6 +320,18 @@ impl SharedState {
         if let Some(cb) = cb {
             cb(&next);
         }
+    }
+}
+
+/// What the log says when sync starts failing, fails another way or works
+/// again: the failure's code, once, never its text.
+fn failure_changed(before: Option<&str>, now: Option<&str>) -> Option<(log::Level, String)> {
+    match (before, now) {
+        (before, Some(code)) if before != Some(code) => {
+            Some((log::Level::Warn, format!("sync: failing: {code}")))
+        }
+        (Some(_), None) => Some((log::Level::Info, "sync: working again".into())),
+        _ => None,
     }
 }
 
@@ -1286,4 +1304,24 @@ pub fn attach_workspace_target(ws: &Workspace, runtime: &Arc<SyncRuntime>) -> Sy
     let mut target = SyncTarget::new(ws.library().clone());
     target.workspace = Some(ws.downgrade());
     target
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failure_is_logged_by_its_code_when_it_starts_changes_and_ends() {
+        let offline = Some("sync.offline");
+        let unavailable = Some("sync.http-503");
+        let said = |before, now| failure_changed(before, now).map(|(_, said)| said);
+        assert_eq!(said(None, None), None);
+        assert_eq!(said(None, offline).unwrap(), "sync: failing: sync.offline");
+        assert_eq!(said(offline, offline), None);
+        assert_eq!(
+            said(offline, unavailable).unwrap(),
+            "sync: failing: sync.http-503"
+        );
+        assert_eq!(said(unavailable, None).unwrap(), "sync: working again");
+    }
 }

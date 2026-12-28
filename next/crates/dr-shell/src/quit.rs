@@ -93,6 +93,7 @@ fn run(cx: &mut App) {
     cx.default_global::<Hooks>().0 = hooks;
     crate::workspace::save_all_layouts(cx);
     Settings::flush(cx);
+    log::info!("quitting");
     cx.quit();
 }
 

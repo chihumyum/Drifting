@@ -42,6 +42,14 @@ const DIR_ENV: &str = "DR_CRASH_REPORT_DIR";
 const PROSE: &str = "雨还在下，远处的灯一盏一盏地灭了";
 /// As the app reports a library written by a newer build.
 const INTEGRITY_CODE: &str = "library-open-failed:schema-newer";
+/// Who the natively crashing program runs as, and what it was started with.
+const NATIVE_USER: &str = "synthetic-author";
+const NATIVE_ENV: [(&str, &str); 4] = [
+    ("HOME", "/Users/example/"),
+    ("USER", NATIVE_USER),
+    ("SYNTHETIC_API_KEY", "synthetic-key-0123456789abcdef"),
+    ("SYNTHETIC_FLAG", "s-7731"),
+];
 
 fn main() {
     match std::env::var(MODE_ENV) {
@@ -253,7 +261,14 @@ fn driver(native: bool) {
 
 /// `-- --native`: the crash reporter uploads a minidump at once.
 fn native_crash(ingest: &Ingest, shipped: &Path, crashes: &Path, uuid: &str) {
-    let out = run(shipped, "abort", ingest.port, crashes);
+    let out = Command::new(shipped)
+        .env_clear()
+        .envs(NATIVE_ENV)
+        .env(MODE_ENV, "abort")
+        .env(PORT_ENV, ingest.port.to_string())
+        .env(DIR_ENV, crashes)
+        .output()
+        .unwrap();
     assert!(!out.status.success());
     let request = ingest.next_with(|r| r.item("attachment").is_some());
     let event: Value = serde_json::from_slice(&request.item("event").expect("an event")).unwrap();
@@ -279,6 +294,17 @@ fn native_crash(ingest: &Ingest, shipped: &Path, crashes: &Path, uuid: &str) {
         contains(&minidump, &raw) || contains(&minidump, &guid),
         "the minidump names the build"
     );
+    // Whose computer it is and what the program was started with are not in
+    // it, as UTF-8 or UTF-16 (SFP-022).
+    for gone in NATIVE_ENV
+        .map(|(_, value)| value)
+        .into_iter()
+        .chain([NATIVE_USER])
+    {
+        let wide: Vec<u8> = gone.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        assert!(!contains(&minidump, gone.as_bytes()), "{gone}");
+        assert!(!contains(&minidump, &wide), "{gone} (UTF-16)");
+    }
     println!(
         "crash_report: native crash {} sent with a {} KiB minidump",
         follow_up["id"],

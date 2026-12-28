@@ -351,6 +351,7 @@ impl Render for SettingsPanel {
         let theme = Theme::of(window, cx);
         let p = theme.palette;
         let page = theme.density.page();
+        let reports = super::can_send_crash_reports(cx);
         let found: Vec<_> = search(&self.query, Strings::get(cx))
             .into_iter()
             .filter(|(section, _)| {
@@ -360,13 +361,13 @@ impl Render for SettingsPanel {
                 ) || super::has_module_section(*section, cx)
             })
             .filter(|(section, _)| !phone || *section != Section::Keys)
-            // A section found by a row the phone does not have is not found.
+            // A section found by a row that is not on the page is not found.
             .filter_map(|(section, only)| match only {
-                Some(mut keys) if phone => {
-                    keys.retain(|key| !off_the_phone(key));
+                Some(mut keys) => {
+                    keys.retain(|key| !left_out(key, phone, reports));
                     (!keys.is_empty()).then_some((section, Some(keys)))
                 }
-                only => Some((section, only)),
+                None => Some((section, None)),
             })
             .collect();
         if phone {
@@ -450,6 +451,12 @@ fn make_way(panel: &Entity<SettingsPanel>, cx: &mut App) {
     if !touch::is_phone(cx) {
         panel.update(cx, |_, cx| cx.emit(PanelEvent::Close));
     }
+}
+
+/// The rows this app has nothing for: a phone's, and the switch of the crash
+/// reports of a build that sends none.
+fn left_out(id: &str, phone: bool, reports: bool) -> bool {
+    (phone && off_the_phone(id)) || (id == registry::CRASH_REPORTS && !reports)
 }
 
 /// What a phone has no use for: the window's own sizes, what only a Tab key
@@ -980,8 +987,9 @@ impl SettingsPanel {
         }
         let mut slip = Slip::default();
         let phone = touch::is_phone(cx);
+        let reports = super::can_send_crash_reports(cx);
         let wanted = |key: &str| {
-            only.is_none_or(|keys| keys.contains(&key)) && !(phone && off_the_phone(key))
+            only.is_none_or(|keys| keys.contains(&key)) && !left_out(key, phone, reports)
         };
         let mut tagline = None;
         match section {

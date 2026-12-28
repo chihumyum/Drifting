@@ -462,7 +462,11 @@ pub fn import_paths(lib: &Library, book: &str, folder: Option<&str>, paths: &[Pa
         match import_path(lib, book, folder, path) {
             Ok(done) => report.imported.push(done),
             Err(e) => {
-                log::info!("material: {} not imported: {e}", path.display());
+                // The name is the author's: only what kind of file it is.
+                log::info!(
+                    "material: a {:?} file not imported: {e}",
+                    path.extension().unwrap_or_default()
+                );
                 report.skipped.push((path.clone(), e));
             }
         }
