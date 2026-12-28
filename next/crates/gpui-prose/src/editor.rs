@@ -1538,7 +1538,12 @@ impl Focusable for ProseEditor {
 
 impl Render for ProseEditor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.frame.borrow_mut().lines.clear();
+        let rows = self.painted_rows();
+        {
+            let mut frame = self.frame.borrow_mut();
+            frame.lines.clear();
+            frame.last_rows = rows;
+        }
         self.cursor_rect.set(None);
         let entity = cx.entity();
         let (scroll_y, total) = self.scroll_y();

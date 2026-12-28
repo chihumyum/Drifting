@@ -152,6 +152,10 @@ pub struct PaintedDecoration {
 #[derive(Default)]
 pub struct FrameCache {
     pub lines: Vec<PaintedLine>,
+    /// The rows of the frame before, while this one is laid out: `lines` is
+    /// empty from the editor's render to its paint, and what is drawn over
+    /// the page renders in between.
+    pub last_rows: Vec<Bounds<Pixels>>,
     /// Paragraphs laid out this frame, recorded in prepaint (before the
     /// editor's accessibility children are built); cleared each render.
     pub prepainted: Vec<PaintedLine>,

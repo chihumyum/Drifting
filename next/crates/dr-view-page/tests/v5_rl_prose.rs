@@ -408,6 +408,17 @@ fn an_entry_page_draws_across_body_modules_at_the_pointed_occurrence(cx: &mut Te
         (label.center().x - px(x)).abs() <= px(1.) && (label.center().y - px(y)).abs() <= px(1.),
         "the label follows the exact hovered source and the nearest target: {label:?}, {x}, {y}"
     );
+    // The bodies drawn anew in the same frame, as while a name is pointed at:
+    // the label stays between the rows (X-ent2-8: it went to the middle of
+    // the line, over the words there).
+    for editor in &editors {
+        editor.update(&mut vcx, |_, cx| cx.notify());
+    }
+    draw(&mut vcx);
+    let again = vcx.debug_bounds(selectors[0]).unwrap();
+    let middle = curve.at(0.5).1;
+    assert!((middle - y).abs() > 2., "{middle}, {y}");
+    assert_eq!(again, label);
 
     editors[0].update(&mut vcx, |_, cx| {
         cx.emit(DecorationEvent::Pointed { ids: Vec::new() })
