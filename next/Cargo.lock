@@ -2581,6 +2581,7 @@ dependencies = [
 name = "dr-view-review"
 version = "0.0.0"
 dependencies = [
+ "chrono",
  "dr-doc",
  "dr-editor",
  "dr-i18n",

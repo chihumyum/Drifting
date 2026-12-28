@@ -193,6 +193,43 @@ pub fn flatten_book(
     .map_err(|_| dr_doc::v3::NotALevel(from.clone()))
 }
 
+/// Where an entry made of a name in the text goes: its template and the
+/// level it lives in. The first level of the outline whose new entries link
+/// by themselves, as people and places do; else the first whose entries are
+/// no part of the book, so that a name never makes a chapter. No built-in
+/// template is known here, only what the levels and templates say.
+pub fn place_for_a_name(view: &BookViewV3<'_>) -> Option<(String, Option<String>)> {
+    let structure = view.structure_snapshot();
+    let templates = structure.templates_map();
+    let names = |t: &dr_model::v3::EntryTemplate| {
+        t.deleted_at.is_none() && t.linkable && !t.level && t.settings.accept != Some(true)
+    };
+    let in_book =
+        |t: &dr_model::v3::EntryTemplate| t.prose_modules().any(|module| module.config.in_book);
+    let levels: Vec<_> = structure
+        .levels()
+        .filter(|e| e.level)
+        .filter_map(|e| {
+            let settings = &structure.level_settings(&e.id)?.settings;
+            let template = templates.get(settings.default_template.as_ref()?)?;
+            names(template).then_some((e, template, settings.auto_link))
+        })
+        .collect();
+    let level = levels
+        .iter()
+        .find(|(_, _, by_name)| *by_name)
+        .or_else(|| levels.iter().find(|(_, t, _)| !in_book(t)));
+    if let Some((level, template, _)) = level {
+        return Some((template.id.to_string(), Some(level.id.to_string())));
+    }
+    let live = || templates.values().filter(|t| t.deleted_at.is_none());
+    live()
+        .find(|t| names(t) && !in_book(t))
+        .or_else(|| live().find(|t| names(t)))
+        .or_else(|| live().find(|t| !t.level))
+        .map(|t| (t.id.to_string(), None))
+}
+
 /// Whether `module` of `template` carries the page head (title, synopsis
 /// and the folio line): the first prose module of a content template
 /// (`linkable`) that has a fields module, the chapter, idea and element

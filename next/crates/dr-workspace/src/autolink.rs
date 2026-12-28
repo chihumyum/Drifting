@@ -662,8 +662,8 @@ fn carried(at: &[Option<usize>], range: Range<usize>) -> Option<Range<usize>> {
 ///
 /// - `stored` is the text the draft replaces, as stored (`comment_body_raw`,
 ///   `relation_type_raw`). Its writer read it as readers show it
-///   (`resolve_linked_text`, `kernel-v5.md` §16): live links under their
-///   entries' titles, and as plain text the links to entries in Recently
+///   (`resolve_linked_text`, `kernel-v5.md` §16): live links as they read
+///   now, and as plain text the links to entries in Recently
 ///   Deleted and the automatic links that read as text (their entry's
 ///   「自动链接」 off, or every one while `auto_links`, the author's setting,
 ///   is off). A link on a span the edit leaves unchanged (characters diffed
@@ -689,11 +689,16 @@ pub fn plan_book_text(
     stored: Option<&dr_model::v3::LinkedText>,
     draft: &crate::dto::LinkedTextIn,
 ) -> crate::Result<dr_model::v3::LinkedText> {
-    plan_book_text_shown(book, owner, names, stored, draft, true)
+    plan_book_text_shown(book, owner, names, stored, draft, true, false)
 }
 
 /// [`plan_book_text`] for a writer that read the stored text with the
 /// author's setting `auto_links` (off: every automatic link read as text).
+///
+/// `says_manual`: the draft comes from the comment editor, which links names
+/// as they are typed and says which links were picked with @. A link it adds
+/// without saying so is as automatic as one put on here: it goes with the
+/// switches.
 pub fn plan_book_text_shown(
     book: &dr_doc::v3::BookViewV3<'_>,
     owner: Option<&dr_model::id::EntryId>,
@@ -701,6 +706,7 @@ pub fn plan_book_text_shown(
     stored: Option<&dr_model::v3::LinkedText>,
     draft: &crate::dto::LinkedTextIn,
     auto_links: bool,
+    says_manual: bool,
 ) -> crate::Result<dr_model::v3::LinkedText> {
     use dr_model::id::EntryId;
     use dr_model::v3::{EntryTextLink, LinkedText};
@@ -723,7 +729,7 @@ pub fn plan_book_text_shown(
         // in order; `hidden` follows the links it keeps.
         let mut asked = stored.links.iter();
         let mut hidden = Vec::new();
-        let read = stored.with_titles(|id| {
+        let read = stored.with_titles(|id, words| {
             let manual = asked.next().is_some_and(|l| l.manual);
             let entry = book.entry_raw(id)?;
             let shown = dr_model::v3::link_show(
@@ -732,7 +738,11 @@ pub fn plan_book_text_shown(
                 auto_links,
             ) == dr_model::v3::LinkShow::Live;
             hidden.push(!shown);
-            Some(if shown { entry.title } else { String::new() })
+            Some(if shown {
+                book.link_words(&entry, words)
+            } else {
+                String::new()
+            })
         });
         let at = unchanged(&read.text, &draft.text);
         for (link, hidden) in read.links.iter().zip(hidden) {
@@ -762,11 +772,12 @@ pub fn plan_book_text_shown(
     }
     for link in draft.links.iter().filter(|l| not_owner(&l.entry)) {
         // The stored link of the same span, echoed back: it stays what it
-        // was. Any other link of the draft was picked with @.
+        // was. Any other link of the draft was picked with @, unless the
+        // draft says of each.
         let echo = echoed
             .iter()
             .find(|e| e.start == link.start && e.end == link.end && e.entry == link.entry);
-        let manual = link.manual || echo.is_none_or(|e| e.manual);
+        let manual = link.manual || echo.map_or(!says_manual, |e| e.manual);
         planned.push(Planned {
             pinned: manual,
             link: EntryTextLink {

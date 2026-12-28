@@ -806,6 +806,57 @@ fn the_wheel_over_the_desk_beside_an_entry_page_scrolls_its_slips_and_sheet(
     );
 }
 
+/// A module's name lies on the desk and goes under the title row's
+/// see-through buttons as the page scrolls: it is gone by then, and back when
+/// it comes down (X-saf2-4, 「正文」 between two of them). So too when the page
+/// is put at a module.
+#[gpui::test]
+fn a_modules_name_is_gone_before_it_is_under_the_title_row(cx: &mut TestAppContext) {
+    let (_dir, lib, view, cx) = setup(cx);
+    let (target, body) = long_entry(&lib, &view, cx, "tpl-character", 0);
+    let page = Target::from_key(target.key().split('/').next().unwrap()).unwrap();
+    view.update(cx, |ws, cx| ws.open(page.clone(), Open::KEEP, cx));
+    settle(&view, cx, &page, body);
+    let desk = point(column(cx, &page).right() + px(80.0), px(400.0));
+    let name = "v3-mod-name-mod-fields";
+    let top = |cx: &mut VisualTestContext| f32::from(bounds(cx, "v3-section-mod-fields").top());
+    let title_row = dr_shell::workspace::TITLEBAR_HEIGHT;
+    let start = top(cx);
+    assert!(start > title_row);
+    let (mut seen, mut gone) = (0, 0);
+    for dy in std::iter::repeat_n(-8.0, 60).chain([8.0; 60]) {
+        wheel_at(cx, desk, dy);
+        let at = top(cx);
+        let shows = cx.debug_bounds(name).is_some();
+        if at >= title_row {
+            assert!(shows, "{at}: under nothing");
+            seen += 1;
+        }
+        // The buttons end 7 above the row's foot.
+        if at <= title_row - 14.0 {
+            assert!(!shows, "{at}: under the buttons");
+            gone += 1;
+        }
+    }
+    assert!(seen > 10 && gone > 10, "{seen} {gone}");
+    assert_eq!(top(cx), start);
+
+    view.update(cx, |ws, cx| {
+        let host = ws.editors.get(&page.key()).and_then(|p| p.v3.clone());
+        let host = host.expect("its page");
+        let ix = |p: &dr_shell::v3::page::EntryPage| {
+            p.sections
+                .iter()
+                .position(|s| s.id == "mod-fields")
+                .unwrap()
+        };
+        host.update(cx, |p, cx| p.scroll_to_section(ix(p), cx));
+    });
+    wheel_at(cx, desk, 0.0);
+    assert!(top(cx) < title_row - 14.0, "at the window's top");
+    assert!(cx.debug_bounds(name).is_none());
+}
+
 /// Split, each half's desk is its own page's: the wheel beside one half's
 /// column scrolls that half and leaves the other where it is.
 #[gpui::test]

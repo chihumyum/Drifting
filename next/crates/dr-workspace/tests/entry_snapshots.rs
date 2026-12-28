@@ -1,6 +1,6 @@
 mod common;
 use common::*;
-use dr_workspace::Actor;
+use dr_workspace::{Actor, WsError};
 use serde_json::{Value, json};
 fn setup() -> (Env, String, String) {
     let e = env();
@@ -275,6 +275,33 @@ fn journal_undo_restores_all_bodies_and_rejects_later_typing() {
     let before = data(&e, &b, &id);
     assert!(e.ws().undo(&Actor::User).is_err());
     same(&data(&e, &b, &id), &before);
+}
+/// A restore whose entry was written in again cannot be taken back: it says
+/// so once, and the next undo takes back the step before it (SAF-052).
+#[test]
+fn a_restore_written_over_is_said_once_and_passed_over() {
+    let (e, b, id) = setup();
+    e.call("entry.update", json!({"book":b,"id":id,"title":"Renamed"}));
+    let p = capture(&e, &b, &id);
+    edit(&e, &b, &id);
+    let edits = e.ws().journal(Some("user"), 1).unwrap()[0].seq;
+    e.call("entry_snapshot.restore", input(&e, &b, &id, &p));
+    e.ws()
+        .library()
+        .open_doc(&format!("body:{id}/second"), dr_store::OpenDoc::Existing)
+        .unwrap()
+        .write(dr_store::Origin::User, |d| {
+            d.get_text("body").insert(0, "typed ").unwrap();
+        })
+        .unwrap();
+    assert!(matches!(
+        e.ws().undo_in(&Actor::User, &b, None),
+        Err(WsError::StepPassed)
+    ));
+    assert_eq!(body(&e, &b, &id, "second")[0]["text"], "typed Before B");
+    let next = e.ws().undo_in(&Actor::User, &b, None).unwrap().unwrap();
+    assert!(next.entry.seq <= edits, "the step before the restore");
+    assert_eq!(body(&e, &b, &id, "second")[0]["text"], "typed Before B");
 }
 
 fn same(actual: &[Value], expected: &[Value]) {
@@ -1193,4 +1220,60 @@ fn body_history_preserves_rich_marks_and_unknown_body_roots_across_reopen() {
         serde_json::to_value(d.get_map("embeds").get_deep_value()).unwrap()["future-author-key"],
         "unknown retained embed value"
     );
+}
+
+/// Words deleted since come back as new characters: a comment that was on
+/// them is on them again, as after ⌘Z (SAF-043: it stayed cut off and its
+/// card said the text had changed). It goes with the restore's undo and redo.
+#[test]
+fn a_comment_is_back_on_the_words_a_restore_brings_back() {
+    let (e, b, id) = setup();
+    let doc = format!("body:{id}/mod-prose");
+    e.out(
+        "module.set_prose",
+        json!({"book":b,"owner":id,"module":"mod-prose","paragraphs":[{"text":"灯灭了。她没有回头。"},{"text":"后一段"}]}),
+    );
+    let comment = |range: [usize; 2]| {
+        e.out(
+            "comment.create",
+            json!({"book":b,"target":{"kind":"entry","id":id},"module":"mod-prose","range":range,"body":"批"}),
+        )["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let (gone, stays) = (comment([4, 9]), comment([11, 14]));
+    let on = |comment: &str| {
+        let anchors = e.out(
+            "comment.anchors",
+            json!({"book":b,"target":{"kind":"entry","id":id},"module":"mod-prose"}),
+        );
+        let stored = anchors
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["id"] == comment)
+            .unwrap()["anchor"]
+            .clone();
+        let stored: dr_workspace::dto::AnchorBytes = serde_json::from_value(stored).unwrap();
+        let anchor = dr_doc::Anchor::decode(&stored.bytes().unwrap()).unwrap();
+        let copy = e.ws().library().load_copy(&doc).unwrap();
+        let reader =
+            dr_doc::prose::ProseReader::from_loro(dr_model::DocId::parse(&doc).unwrap(), &copy)
+                .unwrap();
+        let at = reader.view().resolve(&anchor).unwrap();
+        reader.view().text_in(at.range).unwrap()
+    };
+    let p = capture(&e, &b, &id);
+    let ps = e.ws().prose_session(&doc).unwrap();
+    ps.edit(|t| t.delete(2..10)).unwrap();
+    assert_eq!((on(&gone).as_str(), on(&stays).as_str()), ("", "后一段"));
+
+    e.out("entry_snapshot.restore", input(&e, &b, &id, &p));
+    let back = ("她没有回头".to_owned(), "后一段".to_owned());
+    assert_eq!((on(&gone), on(&stays)), back);
+    e.ws().undo(&Actor::User).unwrap().unwrap();
+    assert_eq!((on(&gone).as_str(), on(&stays).as_str()), ("", "后一段"));
+    e.ws().redo(&Actor::User).unwrap().unwrap();
+    assert_eq!((on(&gone), on(&stays)), back);
 }

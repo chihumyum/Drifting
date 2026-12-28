@@ -1713,8 +1713,21 @@ impl<'a> BookViewV3<'a> {
         Some(relation)
     }
 
-    /// Linked text as readers show it: a link to a live entry under its
-    /// current title; a link to an entry in Recently Deleted or gone, and an
+    /// What a live link to `entry` reads as, saved over `words`
+    /// ([`Entry::link_words`]).
+    pub fn link_words(&self, entry: &Entry, words: &str) -> String {
+        if words == entry.title {
+            return entry.title.clone();
+        }
+        let template = entry.template.as_ref().and_then(|id| self.template(id));
+        entry.link_words(
+            words,
+            &template.map(|t| (t.id.clone(), t)).into_iter().collect(),
+        )
+    }
+
+    /// Linked text as readers show it: a link to a live entry as
+    /// [`Self::link_words`]; a link to an entry in Recently Deleted or gone, and an
     /// automatic link to an entry whose own 「自动链接」 is off, as the text
     /// it was saved with (`kernel-v5.md` §16, §19). Whether the author's
     /// setting shows automatic links at all is the surface's
@@ -1734,14 +1747,17 @@ impl<'a> BookViewV3<'a> {
             ))
         };
         // Hide the automatic links whose entry's switch is off first, then
-        // project the rest under their titles.
+        // project the rest under what they read as.
         let mut shown = text.clone();
         shown.links.retain(|link| {
             link.manual || state(&link.entry).is_none_or(|(_, auto_link, _)| auto_link)
         });
-        shown.with_titles(|id| {
+        shown.with_titles(|id, words| {
             let (live, _, title) = state(id)?;
-            live.then_some(title)
+            if !live || words == title {
+                return live.then_some(title);
+            }
+            self.entry_raw(id).map(|e| self.link_words(&e, words))
         })
     }
 
@@ -2092,10 +2108,10 @@ impl<'a> BookViewV3<'a> {
         allow_auto_links: bool,
     ) -> Option<RichText> {
         let raw = self.comment_body_rich_raw(id)?;
-        Some(raw.resolve_links(|id, manual| {
+        Some(raw.resolve_links(|id, manual, words| {
             let entry = EntryId::parse(id).ok().and_then(|eid| entries.get(&eid))?;
             let show = link_show(manual, Some(LinkEntry::from(entry)), allow_auto_links);
-            (show == LinkShow::Live).then(|| entry.title.clone())
+            (show == LinkShow::Live).then(|| self.link_words(entry, words))
         }))
     }
 

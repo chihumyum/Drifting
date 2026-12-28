@@ -173,6 +173,9 @@ pub(crate) struct ProseSlot {
     pub book: Option<BookId>,
     pub handle: DocHandle,
     pub reader: ProseReader,
+    /// The undo history of every editor open on the document
+    /// ([`crate::ProseSession`]).
+    pub editors: Mutex<Vec<std::sync::Weak<Mutex<dr_doc::undo::ProseUndo>>>>,
 }
 
 /// dr-doc's deterministic background repair of a book document, as one
@@ -419,6 +422,17 @@ impl Workspace {
         });
         inner.backfill.attach(Arc::downgrade(&inner));
         subscribe(&inner);
+        // What a file on its way in left when the app was cut short.
+        match inner.lib.collect_asset_garbage() {
+            Ok(found) if found.removed_orphans > 0 => {
+                log::info!(
+                    "workspace: {} unfinished files removed",
+                    found.removed_orphans
+                );
+            }
+            Ok(_) => {}
+            Err(e) => log::warn!("workspace: unfinished files: {e}"),
+        }
         Ok(Self { inner })
     }
 
@@ -1411,6 +1425,18 @@ impl Workspace {
                 self.inner.journal.retire(seq)?;
                 Ok(None)
             }
+            // A restored checkpoint is taken back whole or not at all, and
+            // what changed since is never undone from under it: the step can
+            // never run.
+            Err(WsError::Conflict(detail))
+                if inverses
+                    .iter()
+                    .any(|inv| inv.command == "entry_snapshot.restore") =>
+            {
+                log::info!("journal step {seq} is passed over: {detail}");
+                self.inner.journal.retire(seq)?;
+                Err(WsError::StepPassed)
+            }
             Err(e) => Err(e),
         }
     }
@@ -2151,6 +2177,7 @@ impl Workspace {
             book: info.book_id.as_deref().and_then(|b| BookId::parse(b).ok()),
             handle,
             reader,
+            editors: Mutex::default(),
         });
         // dr-doc asks for one block-id repair after opening.
         repair_prose(&slot)?;

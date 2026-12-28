@@ -173,7 +173,9 @@
     "open": "歷史快照…",
     "save": "儲存快照",
     "title": "歷史快照",
-    "unreadable": "快照讀不出來。目前的內容沒有動過。"
+    "unreadable": "快照讀不出來。目前的內容沒有動過。",
+    "undoChanged": "還原快照以後這裡又改過，無法復原這一步。再復原一次，會復原更早的一步。",
+    "redoChanged": "復原還原以後這裡又改過，無法重做這一步。"
   },
   "fileSheet": {
     "save": "儲存到檔案"
@@ -181,7 +183,8 @@
   "findPanel": {
     "replace": "取代",
     "replaceAll": "全部取代",
-    "replacePlaceholder": "取代為…"
+    "replacePlaceholder": "取代為…",
+    "inTables": "表格裡還有 {{count}} 處"
   },
   "import": {
     "v1": {
@@ -889,7 +892,12 @@
     "unlocated": "找不到原處",
     "viewOriginal": "查看原文",
     "wholeFile": "整個檔案",
-    "writeComment": "寫批註"
+    "writeComment": "寫批註",
+    "oneEntryOnly": "批註只能寫在同一個條目的字上。",
+    "goneElsewhere": "這條批註已經在別處刪掉了。",
+    "saveAsNew": "另存成新的一條",
+    "dropWords": "不要了",
+    "unsavedComment": "審閱裡有一條批註沒存好，先處理好它。"
   },
   "v3Settings": {
     "codeCopied": "已複製",
@@ -1065,7 +1073,14 @@
     "viewList": "列表",
     "viewMasonry": "瀑布流",
     "keptHere": "超過 64 MB，不會同步，只存在這台裝置上。",
-    "keptElsewhere": "超過 64 MB，不會同步，檔案在另一台裝置上。"
+    "keptElsewhere": "超過 64 MB，不會同步，檔案在另一台裝置上。",
+    "notCopied": "沒有複製。",
+    "notPasted": "沒有貼上。",
+    "cannotOpen": "這個檔案打不開。",
+    "gone": "檔案不在了",
+    "notPictureOrPdf": "不是圖片或 PDF",
+    "unreadable": "圖片壞了，讀不出來",
+    "someSkipped": "有 {{count}} 個檔案沒放進來：{{names}}"
   },
   "v5Fill": {
     "attached": "掛在上方",

@@ -174,7 +174,9 @@
     "open": "履歴スナップショット…",
     "save": "スナップショットを保存",
     "title": "履歴スナップショット",
-    "unreadable": "スナップショットを読み込めません。今の内容はそのままです。"
+    "unreadable": "スナップショットを読み込めません。今の内容はそのままです。",
+    "undoChanged": "スナップショットを復元した後に変更されたため、この操作は取り消せません。もう一度取り消すと、その前の操作を取り消します。",
+    "redoChanged": "復元を取り消した後に変更されたため、この操作はやり直せません。"
   },
   "fileSheet": {
     "save": "ファイルに保存"
@@ -182,7 +184,8 @@
   "findPanel": {
     "replace": "置換",
     "replaceAll": "すべて置換",
-    "replacePlaceholder": "置換後の文字…"
+    "replacePlaceholder": "置換後の文字…",
+    "inTables": "表の中にあと {{count}} 件"
   },
   "import": {
     "v1": {
@@ -890,7 +893,12 @@
     "unlocated": "元の場所が見つかりません",
     "viewOriginal": "原文を表示",
     "wholeFile": "ファイル全体",
-    "writeComment": "コメントを書く"
+    "writeComment": "コメントを書く",
+    "oneEntryOnly": "コメントは一つの項目の本文にだけ付けられます。",
+    "goneElsewhere": "このコメントは別の場所で削除されました。",
+    "saveAsNew": "新しいコメントとして保存",
+    "dropWords": "破棄",
+    "unsavedComment": "レビューに保存できていないコメントがあります。先に対応してください。"
   },
   "v3Settings": {
     "codeCopied": "コピーしました",
@@ -1066,7 +1074,14 @@
     "viewList": "リスト",
     "viewMasonry": "メイソンリー",
     "keptHere": "64 MB を超えるため同期されません。このデバイスにだけあります。",
-    "keptElsewhere": "64 MB を超えるため同期されません。ファイルは別のデバイスにあります。"
+    "keptElsewhere": "64 MB を超えるため同期されません。ファイルは別のデバイスにあります。",
+    "notCopied": "コピーできませんでした。",
+    "notPasted": "貼り付けできませんでした。",
+    "cannotOpen": "このファイルは開けません。",
+    "gone": "ファイルはもうありません",
+    "notPictureOrPdf": "画像でも PDF でもありません",
+    "unreadable": "画像が壊れていて読めません",
+    "someSkipped": "{{count}} 個のファイルを追加できませんでした：{{names}}"
   },
   "v5Fill": {
     "attached": "関連付ける",

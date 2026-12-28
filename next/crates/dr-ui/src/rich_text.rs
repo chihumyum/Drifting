@@ -13,12 +13,12 @@ use std::{
 };
 
 use gpui::{
-    AnyElement, App, AvailableSpace, Bounds, CursorStyle, DefiniteLength, DispatchPhase, ElementId,
-    FontStyle, GlobalElementId, Hitbox, HitboxBehavior, Hsla, InspectorElementId,
-    InteractiveElement as _, IntoElement, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, ParentElement as _, Pixels, Point, RenderOnce, SharedString, StrikethroughStyle,
-    Style, Styled as _, TextAlign, TextRun, UnderlineStyle, Window, div, fill, point,
-    prelude::FluentBuilder as _, px, relative, size,
+    AnyElement, App, AvailableSpace, Bounds, ContentMask, CursorStyle, DefiniteLength,
+    DispatchPhase, ElementId, FontStyle, GlobalElementId, Hitbox, HitboxBehavior, Hsla,
+    InspectorElementId, InteractiveElement as _, IntoElement, LayoutId, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Point, RenderOnce,
+    SharedString, StrikethroughStyle, Style, Styled as _, TextAlign, TextRun, UnderlineStyle,
+    Window, div, fill, point, prelude::FluentBuilder as _, px, relative, size,
 };
 use prose_linebreak as linebreak;
 
@@ -407,6 +407,116 @@ fn build_runs(
     out
 }
 
+/// Where a text too tall for its place ends ([`WholeRows`]): how far down
+/// there is room, and the foot of the last row that is whole above that.
+#[derive(Clone, Default)]
+pub struct RowCut(Rc<Cell<Cut>>);
+
+#[derive(Clone, Copy, Default)]
+struct Cut {
+    limit: Pixels,
+    last: Pixels,
+    /// A row did not fit.
+    over: bool,
+}
+
+impl RowCut {
+    fn row(&self, bottom: Pixels) {
+        let mut cut = self.0.get();
+        if bottom <= cut.limit + px(0.5) {
+            cut.last = cut.last.max(bottom);
+        } else {
+            cut.over = true;
+        }
+        self.0.set(cut);
+    }
+}
+
+/// What holds texts, no taller than `most`: a row that would be cut in two is
+/// left out whole. The texts in it are told ([`RichTextView::cut_at`]).
+pub struct WholeRows {
+    most: Pixels,
+    cut: RowCut,
+    child: AnyElement,
+}
+
+impl WholeRows {
+    pub fn new(most: Pixels, cut: RowCut, child: impl IntoElement) -> Self {
+        Self {
+            most,
+            cut,
+            child: child.into_any_element(),
+        }
+    }
+}
+
+impl gpui::Element for WholeRows {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        let child = self.child.request_layout(window, cx);
+        let mut style = Style::default();
+        style.size.width = relative(1.0).into();
+        style.max_size.height = self.most.into();
+        style.overflow.y = gpui::Overflow::Hidden;
+        (window.request_layout(style, [child], cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.cut.0.set(Cut {
+            limit: bounds.top() + self.most,
+            last: bounds.top(),
+            over: false,
+        });
+        window.with_content_mask(Some(ContentMask { bounds }), |window| {
+            self.child.prepaint(window, cx);
+        });
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let cut = self.cut.0.get();
+        let mut shown = bounds;
+        if cut.over && cut.last > bounds.top() {
+            shown.size.height = cut.last - bounds.top();
+        }
+        window.with_content_mask(Some(ContentMask { bounds: shown }), |window| {
+            self.child.paint(window, cx);
+        });
+    }
+}
+
 /// Read-only rich-prose paragraph element with Chinese line-breaking rules
 /// (`Overflow::Hang`), highlight/inline-code washes, and clickable links.
 pub struct RichLine {
@@ -418,6 +528,7 @@ pub struct RichLine {
     links: Vec<InteractiveRange>,
     on_open_entity: Option<OnOpen>,
     on_open_url: Option<OnOpen>,
+    cut: Option<RowCut>,
 }
 
 impl RichLine {
@@ -432,6 +543,7 @@ impl RichLine {
             links: norm.links,
             on_open_entity: None,
             on_open_url: None,
+            cut: None,
         }
     }
 
@@ -744,6 +856,9 @@ impl gpui::Element for RichLine {
 
                 rows.push((cursor.take_until(range.end), y));
                 y += line_height;
+                if let Some(cut) = &self.cut {
+                    cut.row(top + line_height);
+                }
             }
         }
 
@@ -941,6 +1056,7 @@ pub fn rich_text(id: impl Into<ElementId>, doc: RichDoc) -> RichTextView {
         line_height: None,
         paragraph_spacing: None,
         text_color: None,
+        cut: None,
     }
 }
 
@@ -959,9 +1075,16 @@ pub struct RichTextView {
     line_height: Option<DefiniteLength>,
     paragraph_spacing: Option<f32>,
     text_color: Option<Hsla>,
+    cut: Option<RowCut>,
 }
 
 impl RichTextView {
+    /// The text is in a [`WholeRows`] with this cut.
+    pub fn cut_at(mut self, cut: &RowCut) -> Self {
+        self.cut = Some(cut.clone());
+        self
+    }
+
     pub fn on_open_entity(
         mut self,
         f: impl Fn(&SharedString, &mut Window, &mut App) + 'static,
@@ -1077,8 +1200,9 @@ impl RenderOnce for RichTextView {
 
         let render_para = |i: usize, top_margin: f32| -> AnyElement {
             let para = &self.doc.paragraphs[i];
-            let line = RichLine::new(("p", i), &para.spans)
+            let mut line = RichLine::new(("p", i), &para.spans)
                 .with_handlers(self.on_open_entity.clone(), self.on_open_url.clone());
+            line.cut = self.cut.clone();
 
             let indent_px = f32::from(para.style.indent.min(8)) * space::S7
                 + if para.style.list.is_some() {
@@ -1573,5 +1697,34 @@ mod tests {
         assert!(with_handler[1].underline.is_none());
         assert_eq!(with_handler[3].color, accent);
         assert!(with_handler[3].underline.is_none());
+    }
+
+    /// A row that does not fit is left out whole, wherever the rows of the
+    /// paragraphs before it end (X-jny-12: the last row was cut in two).
+    #[gpui::test]
+    fn a_text_too_tall_for_its_place_ends_with_a_whole_row(cx: &mut gpui::TestAppContext) {
+        let window = cx.add_empty_window();
+        let mut seen = |most: f32| {
+            let cut = RowCut::default();
+            let text = rich_text("t", RichDoc::plain("一\n二\n三\n四"))
+                .text_size(px(10.0))
+                .line_height(px(20.0))
+                .paragraph_spacing(0.5)
+                .cut_at(&cut);
+            let child = div().flex_none().w_full().child(text);
+            window.draw(
+                point(px(0.0), px(0.0)),
+                size(px(200.0), px(400.0)),
+                |_, _| WholeRows::new(px(most), cut.clone(), child),
+            );
+            let cut = cut.0.get();
+            if cut.over { f32::from(cut.last) } else { most }
+        };
+        // Rows end at 20, 45, 70 and 95.
+        assert_eq!(seen(60.0), 45.0);
+        assert_eq!(seen(70.0), 70.0);
+        assert_eq!(seen(94.0), 70.0);
+        assert_eq!(seen(95.0), 95.0);
+        assert_eq!(seen(300.0), 300.0, "all of it");
     }
 }

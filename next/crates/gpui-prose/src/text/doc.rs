@@ -47,6 +47,11 @@ pub struct ProseDoc {
     undo: AuthorUndo,
     anchors: AnchorSet,
     anchor_changes: Vec<AnchorChange>,
+    /// What other writers' commits did to positions, of those folded in with
+    /// an edit made here ([`ProseDoc::take_others`]).
+    others: Vec<TextOp>,
+    /// The source refused an edit, undo or redo ([`ProseDoc::take_refused`]).
+    refused: bool,
 }
 
 impl ProseDoc {
@@ -73,6 +78,8 @@ impl ProseDoc {
             undo: AuthorUndo::new(undo),
             anchors: AnchorSet::default(),
             anchor_changes: Vec::new(),
+            others: Vec::new(),
+            refused: false,
         }
     }
 
@@ -345,10 +352,11 @@ impl ProseDoc {
         } else {
             Vec::new()
         };
-        let result = match edits {
+        let mut result = match edits {
             [edit] => self.source.edit(edit.clone(), origin),
             _ => self.source.edit_batch(edits, origin),
         };
+        let refused = self.source.take_refused();
         // Undo puts deleted text back in document order, and the undo record
         // matches its deletions to those inserts in order: a batch given last
         // first deleted in descending order, so record it ascending.
@@ -364,8 +372,41 @@ impl ProseDoc {
                 .push(DeletionRecord { len, restores });
         }
         self.undo.after_commit(result.undo_items);
+        let from = self.changes.len();
         self.drain();
+        // Other writers' commits can land around the edit: before it, which
+        // the source moved it over, and between it and taking the events. The
+        // caret and the text the edit put in move over the later ones.
+        let own = from + result.waiting;
+        let committed = !(result.deleted.is_empty() && result.inserted.is_empty());
+        for (ix, set) in self.changes.iter().enumerate().skip(from) {
+            if ix == own && committed {
+                continue;
+            }
+            self.others.extend(&set.ops);
+            if ix > own || (ix == own && !committed) {
+                for op in &set.ops {
+                    result.caret = op.transform(result.caret);
+                    result.inserted =
+                        op.transform(result.inserted.start)..op.transform(result.inserted.end);
+                }
+            }
+        }
+        self.refused |= refused;
         result
+    }
+
+    /// What other writers' commits, folded in with the edits made here since
+    /// the last call, did to positions: a selection the edits left alone
+    /// moves over it.
+    pub(crate) fn take_others(&mut self) -> Vec<TextOp> {
+        std::mem::take(&mut self.others)
+    }
+
+    /// Whether an edit, undo or redo since the last call was refused by the
+    /// source ([`ProseSource::take_refused`]).
+    pub(crate) fn take_refused(&mut self) -> bool {
+        std::mem::take(&mut self.refused)
     }
 
     /// Body edits committed by a host transaction need the same deleted-anchor
@@ -435,11 +476,12 @@ impl ProseDoc {
     }
 
     /// Deletes `range` in one commit, under the paragraph-join rules.
-    pub fn delete(&mut self, range: Range<usize>, origin: &str) {
+    /// Returns the caret position afterwards.
+    pub fn delete(&mut self, range: Range<usize>, origin: &str) -> usize {
         if range.is_empty() {
-            return;
+            return range.start;
         }
-        self.apply(Edit::Delete { range }, origin);
+        self.apply(Edit::Delete { range }, origin).caret
     }
 
     /// Enter at `offset`. Returns the caret position afterwards.
@@ -594,14 +636,20 @@ impl ProseDoc {
     /// the anchors its deletions collapsed. Returns `None` if there was no
     /// step, else where the cursor should go (if the step moved text).
     pub fn undo(&mut self) -> Option<Option<usize>> {
-        let step = self.undo.steps.pop()?;
+        let mut step = self.undo.steps.pop()?;
         let host_marker = step.items.is_empty() && step.group.is_some();
         let before = self.changes.len();
         let mut changed = false;
-        for record in step.items.iter().rev() {
+        let mut kept = None;
+        for (ix, record) in step.items.iter().enumerate().rev() {
             let from = self.changes.len();
             changed |= self.source.undo_item();
             self.drain();
+            if self.source.take_refused() {
+                self.refused = true;
+                kept = Some(ix + 1);
+                break;
+            }
             if AuthorUndo::needs_ops(record) {
                 let ops: Vec<_> = self.changes[from..]
                     .iter()
@@ -615,6 +663,18 @@ impl ProseDoc {
                 }
             }
         }
+        // What the source would not undo stays to be undone.
+        if let Some(kept) = kept {
+            let undone = step.items.split_off(kept);
+            let rest = Step {
+                items: std::mem::replace(&mut step.items, undone),
+                ..step.clone()
+            };
+            self.undo.steps.push(rest);
+            if step.items.is_empty() {
+                return None;
+            }
+        }
         self.undo.redo.push(step);
         (changed || host_marker).then(|| self.cursor_after(before))
     }
@@ -625,10 +685,22 @@ impl ProseDoc {
         let host_marker = step.items.is_empty() && step.group.is_some();
         let before = self.changes.len();
         let mut changed = false;
-        for _ in &step.items {
+        for ix in 0..step.items.len() {
             changed |= self.source.redo_item();
+            if self.source.take_refused() {
+                self.refused = true;
+                let rest = Step {
+                    items: step.items.split_off(ix),
+                    ..step.clone()
+                };
+                self.undo.redo.push(rest);
+                break;
+            }
         }
         self.drain();
+        if step.items.is_empty() && !host_marker {
+            return None;
+        }
         step.started = self.undo.long_ago();
         self.undo.steps.push(step);
         (changed || host_marker).then(|| self.cursor_after(before))

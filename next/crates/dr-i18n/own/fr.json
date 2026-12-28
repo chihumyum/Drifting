@@ -179,7 +179,9 @@
     "open": "Instantanés historiques…",
     "save": "Enregistrer un instantané",
     "title": "Instantanés historiques",
-    "unreadable": "Impossible de lire les instantanés. Le contenu actuel n’a pas changé."
+    "unreadable": "Impossible de lire les instantanés. Le contenu actuel n’a pas changé.",
+    "undoChanged": "Ce texte a changé depuis la restauration de l’instantané : cette étape ne peut pas être annulée. Annulez encore pour l’étape précédente.",
+    "redoChanged": "Ce texte a changé depuis l’annulation de la restauration : cette étape ne peut pas être rétablie."
   },
   "fileSheet": {
     "save": "Enregistrer dans un fichier"
@@ -187,7 +189,8 @@
   "findPanel": {
     "replace": "Remplacer",
     "replaceAll": "Tout remplacer",
-    "replacePlaceholder": "Remplacer par…"
+    "replacePlaceholder": "Remplacer par…",
+    "inTables": "{{count}} de plus dans les tableaux"
   },
   "import": {
     "v1": {
@@ -915,7 +918,12 @@
     "unlocated": "Emplacement introuvable",
     "viewOriginal": "Voir l'original",
     "wholeFile": "Fichier entier",
-    "writeComment": "Écrire un commentaire"
+    "writeComment": "Écrire un commentaire",
+    "oneEntryOnly": "Un commentaire ne peut porter que sur le texte d’une seule entrée.",
+    "goneElsewhere": "Ce commentaire a été supprimé ailleurs.",
+    "saveAsNew": "Enregistrer comme nouveau",
+    "dropWords": "Abandonner",
+    "unsavedComment": "Un commentaire dans la révision n’est pas enregistré. Occupez-vous-en d’abord."
   },
   "v3Settings": {
     "codeCopied": "Copié",
@@ -1096,7 +1104,14 @@
     "viewList": "Liste",
     "viewMasonry": "Mosaïque",
     "keptHere": "Plus de 64 Mo : il ne se synchronise pas et reste sur cet appareil.",
-    "keptElsewhere": "Plus de 64 Mo : il ne se synchronise pas, le fichier est sur un autre appareil."
+    "keptElsewhere": "Plus de 64 Mo : il ne se synchronise pas, le fichier est sur un autre appareil.",
+    "notCopied": "Rien n’a été copié.",
+    "notPasted": "Rien n’a été collé.",
+    "cannotOpen": "Impossible d’ouvrir ce fichier.",
+    "gone": "Le fichier n’est plus là",
+    "notPictureOrPdf": "ni une image ni un PDF",
+    "unreadable": "l’image est endommagée",
+    "someSkipped": "{{count}} fichiers n’ont pas été ajoutés : {{names}}"
   },
   "v5Fill": {
     "attached": "Rattaché à",

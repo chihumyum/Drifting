@@ -1,5 +1,5 @@
 //! Adopt renderer-owned editors without creating another session or view.
-use super::{Workspace, editors::*};
+use super::{Workspace, chrome::TITLEBAR_HEIGHT, editors::*};
 use crate::nav::Target;
 use gpui::{Context, Focusable as _, Subscription, Window};
 
@@ -360,9 +360,16 @@ impl Workspace {
             }
         }
         let prose = view.prose(cx);
+        let phone = self.is_phone();
         prose.update(cx, |p, cx| {
             p.set_block_style(block_style_for(&theme, &settings), cx);
             p.set_reduce_motion(theme.reduce_motion, cx);
+            if !phone {
+                // The tabs lie over the top of the page: the caret, and what
+                // is jumped to, stay clear of them. (On a phone what is over
+                // the page comes and goes: `phone_keys`.)
+                p.set_covered(gpui::px(TITLEBAR_HEIGHT), gpui::px(0.0), window, cx);
+            }
         });
         events.push(cx.subscribe(&prose, |ws, prose, event, cx| {
             if matches!(event, gpui_prose::EditorEvent::SelectionChanged) {

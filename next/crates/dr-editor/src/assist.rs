@@ -284,6 +284,15 @@ fn put_rule(doc: &mut gpui_prose::ProseDoc, at: usize) -> usize {
     doc.line_start(next)
 }
 
+/// The paragraph a slash menu is called in.
+#[derive(Clone, Copy)]
+struct CalledOn {
+    /// A code block's line.
+    code: bool,
+    /// It has words, beside what calls the menu.
+    words: bool,
+}
+
 /// The open picker: where its trigger is and what it offers.
 #[derive(Clone, Debug, PartialEq)]
 pub struct OpenMenu {
@@ -299,6 +308,9 @@ pub struct OpenMenu {
 
 /// Finds a picker trigger in a paragraph's text before the caret: the kind,
 /// the trigger's offset in `before` (characters), and the query after it.
+/// A slash is one only at the paragraph's start or after a space: inside
+/// what is written (60km/h, 上/下, an address) it is a character like any
+/// other, and Enter after it is Enter.
 pub fn trigger(before: &str) -> Option<(MenuKind, usize, String)> {
     let chars: Vec<char> = before.chars().collect();
     let mut query = Vec::new();
@@ -309,10 +321,12 @@ pub fn trigger(before: &str) -> Option<(MenuKind, usize, String)> {
             _ => None,
         };
         if let Some(kind) = kind {
-            if kind == MenuKind::Mention
-                && ix > 0
-                && (chars[ix - 1].is_ascii_alphanumeric() || chars[ix - 1] == '@')
-            {
+            let before = ix.checked_sub(1).map(|ix| chars[ix]);
+            let inside = match kind {
+                MenuKind::Mention => before.is_some_and(|c| c.is_ascii_alphanumeric() || c == '@'),
+                _ => before.is_some_and(|c| !c.is_whitespace()),
+            };
+            if inside {
                 return None;
             }
             query.reverse();
@@ -1238,18 +1252,20 @@ impl Assist {
                 let doc = &e.book().chapters[sel.chapter].doc;
                 let line_ix = doc.line_of(sel.head);
                 let start = doc.line_start(line_ix);
-                let before: String = doc
-                    .line(line_ix)
-                    .text
-                    .chars()
-                    .take(sel.head - start)
-                    .collect();
-                let code = doc.line(line_ix).block.get(block::CODE_BLOCK).is_some();
-                trigger(&before)
-                    .map(|(kind, at, query)| (kind, sel.chapter, start + at, query, code))
+                let line = doc.line(line_ix);
+                let before: String = line.text.chars().take(sel.head - start).collect();
+                trigger(&before).map(|(kind, at, query)| {
+                    let rest = (line.text.chars().take(at))
+                        .chain(line.text.chars().skip(sel.head - start));
+                    let on = CalledOn {
+                        code: line.block.get(block::CODE_BLOCK).is_some(),
+                        words: rest.into_iter().any(|c| !c.is_whitespace()),
+                    };
+                    (kind, sel.chapter, start + at, query, on)
+                })
             }
         };
-        let Some((kind, chapter, at, query, code)) = found else {
+        let Some((kind, chapter, at, query, on)) = found else {
             self.dismissed = None;
             self.material_picker = None;
             if self.menu.take().is_some() {
@@ -1260,7 +1276,7 @@ impl Assist {
         if self.dismissed == Some((chapter, at)) {
             return;
         }
-        let rows = self.rows(kind, chapter, &query, code, cx);
+        let rows = self.rows(kind, chapter, &query, on, cx);
         let selected = match &self.menu {
             Some(m) if m.chapter == chapter && m.at == at && m.query == query => {
                 m.selected.min(rows.len().saturating_sub(1))
@@ -1286,20 +1302,20 @@ impl Assist {
     }
 
     /// The slash menu's rows: every way to style text as [`Format`] lists
-    /// them (no alignment on a code block's line, `code`), what can be put
-    /// in, then Drifting's own. A comment has the formats it can keep and a
-    /// link to an entry; a material note is not a place for a TODO or a link
-    /// to one.
+    /// them (no alignment on a code block's line), what can be put in, then
+    /// Drifting's own. A comment has the formats it can keep and a link to
+    /// an entry; a material note is not a place for a TODO or a link to one;
+    /// a paragraph with no words has nothing to comment on.
     fn slash_rows(
         &self,
         chapter: usize,
         query: &str,
-        code: bool,
+        on: CalledOn,
         s: &EditorFileStrings,
     ) -> Vec<MenuRow> {
         let paragraphs = Format::paragraphs(self.profile)
             .flatten()
-            .filter(|f| !(code && f.aligns()));
+            .filter(|f| !(on.code && f.aligns()));
         let formats = paragraphs.chain(Format::WORDS).map(MenuRow::Format);
         let (inserts, actions): (&[Insert], &[SlashAction]) = match self.profile {
             AssistProfile::Comment => (&[], &[SlashAction::Mention]),
@@ -1311,6 +1327,7 @@ impl Assist {
         let mut rows: Vec<(bool, MenuRow)> = formats
             .chain(inserts.iter().copied().map(MenuRow::Insert))
             .chain(actions.iter().copied().map(MenuRow::Action))
+            .filter(|row| on.words || *row != MenuRow::Action(SlashAction::Comment))
             .filter_map(|row| {
                 let (_, label, words) = row.of_slash(s)?;
                 let exact = label.to_lowercase() == query.to_lowercase();
@@ -1327,13 +1344,11 @@ impl Assist {
         kind: MenuKind,
         chapter: usize,
         query: &str,
-        code: bool,
+        on: CalledOn,
         cx: &App,
     ) -> Vec<MenuRow> {
         match kind {
-            MenuKind::Slash => {
-                self.slash_rows(chapter, query, code, &crate::file_host::strings(cx))
-            }
+            MenuKind::Slash => self.slash_rows(chapter, query, on, &crate::file_host::strings(cx)),
             MenuKind::Material => self.filtered_material_rows(),
             MenuKind::Mention => {
                 if self.profile == AssistProfile::Comment {
@@ -1849,46 +1864,9 @@ impl Assist {
         let Some(ws) = self.ws.clone() else {
             return;
         };
-        // Pick a linkable non-level template from the book without recognizing
-        // any built-in template id; prefer a container whose default child
-        // template matches it.
-        let picked = crate::v3::read(&ws, &self.book, |v| {
-            let entries = v.entries_map();
-            let templates = v.templates_map();
-            let live_templates: Vec<_> = templates
-                .values()
-                .filter(|t| t.deleted_at.is_none())
-                .collect();
-            let tpl = live_templates
-                .iter()
-                .find(|t| t.linkable && !t.level && t.settings.accept != Some(true))
-                .or_else(|| live_templates.iter().find(|t| t.linkable && !t.level))
-                .or_else(|| live_templates.iter().find(|t| !t.level))
-                .or_else(|| live_templates.first())
-                .map(|t| t.id.to_string());
-            let parent = tpl.as_ref().and_then(|tid| {
-                entries
-                    .values()
-                    .find(|e| {
-                        e.deleted_at.is_none()
-                            && e.level
-                            && dr_model::v3::resolve_level_settings(
-                                Some(&e.id),
-                                &entries,
-                                &templates,
-                            )
-                            .default_template
-                            .as_ref()
-                            .is_some_and(|c| c.as_str() == tid)
-                    })
-                    .map(|e| e.id.to_string())
-            });
-            (tpl, parent)
-        })
-        .ok();
-        let (template, parent) = match picked {
-            Some((Some(t), p)) => (t, p),
-            _ => return,
+        let place = crate::v3::read(&ws, &self.book, |v| crate::v3::place_for_a_name(&v));
+        let Ok(Some((template, parent))) = place else {
+            return;
         };
         let mut payload = serde_json::json!({
             "book": self.book,
@@ -2751,12 +2729,12 @@ impl Assist {
             }
             of_paragraph = of_paragraph.children(group.iter().map(|f| button(*f)));
         }
-        let comment = (self.profile == AssistProfile::Full).then(|| {
+        // A comment is on one entry's words.
+        let comment = (self.profile == AssistProfile::Full && !across).then(|| {
             let comment = this.clone();
             IconButton::new("dr-editor-bar-comment", Icon::CommentPlus)
                 .label(strings.bar_add_comment.clone())
                 .in_tray()
-                .disabled(across)
                 .on_click(move |_, _, cx| comment.update(cx, |a, cx| a.bar_comment(cx)))
         });
         let of_words = row()
@@ -2914,7 +2892,8 @@ impl Render for Assist {
             if let Some(rect) =
                 painted.and_then(|p| p.boxes.iter().copied().reduce(|a, b| a.union(&b)))
             {
-                // Away from the lines: above the name when more go down.
+                // Away from the lines: above the name when more go down. The
+                // pointer rests on the name: never over it.
                 let above = self.card_goes_above();
                 let this = cx.entity();
                 let (actions, danger_actions) =
@@ -2984,14 +2963,10 @@ impl Render for Assist {
                         window,
                         cx,
                     ));
-                let place = if above {
-                    Place::Above {
-                        rect,
-                        align: Align::Start,
-                        gap: 8.,
-                    }
-                } else {
-                    Place::below(rect, 8.)
+                let place = Place::Clear {
+                    rect,
+                    above,
+                    gap: 8.,
                 };
                 root = root.child(dr_ui::components::float(place, Layer::Popover, body));
             }
@@ -3248,8 +3223,22 @@ mod tests {
         assert_eq!(trigger("见 @ye"), Some((MenuKind::Mention, 2, "ye".into())));
         assert_eq!(trigger("a@b"), None, "an e-mail address");
         assert_eq!(trigger("@叶 青"), None, "a space ends the query");
-        assert_eq!(trigger("文字/h1"), Some((MenuKind::Slash, 2, "h1".into())));
+        assert_eq!(trigger("/h1"), Some((MenuKind::Slash, 0, "h1".into())));
+        assert_eq!(trigger("文字 /h1"), Some((MenuKind::Slash, 3, "h1".into())));
         assert_eq!(trigger("／引"), Some((MenuKind::Slash, 0, "引".into())));
         assert_eq!(trigger("没有触发"), None);
+        for written in [
+            "时速60km/h",
+            "时速60km／h",
+            "and/or",
+            "1/2",
+            "见 http://a.com/b",
+            "左/右",
+            "正文/标题",
+            "引/注",
+            "/左/右",
+        ] {
+            assert_eq!(trigger(written), None, "{written}: a slash in a word");
+        }
     }
 }

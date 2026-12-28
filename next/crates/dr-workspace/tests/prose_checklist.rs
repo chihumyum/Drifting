@@ -308,3 +308,60 @@ fn empty_paragraphs_and_a_blank_module_keep_their_place() {
     assert_eq!(p.texts(), ["重新开始"]);
     assert_eq!(p.read()[0]["list"], "bullet");
 }
+
+/// The comments of the prose, by origin and words, after a projection as the
+/// editor sends it.
+fn projected(p: &Prose, markers: Value) -> Vec<(String, String, bool)> {
+    p.e.call(
+        "comment.project",
+        json!({"doc":p.doc(),"markers":markers,"tasks":[]}),
+    );
+    p.e.out("comment.list", json!({"book":p.book}))
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| {
+            (
+                c["origin"].as_str().unwrap().to_owned(),
+                c["body"]["text"].as_str().unwrap().to_owned(),
+                c["status"] == "resolved",
+            )
+        })
+        .collect()
+}
+
+/// EDT-026: a checklist item that starts with TODO is one comment, not two:
+/// ticked, the other one stayed open.
+#[test]
+fn a_checklist_item_that_starts_with_todo_is_one_comment() {
+    let p = Prose::new();
+    // Typed as a marker first, turned into a checklist item after.
+    p.write(json!([{"text":"TODO: 买票"}]));
+    let markers = json!([{"block":p.ids()[0],"task":"买票"}]);
+    let marker = ("marker".to_owned(), "买票".to_owned(), false);
+    assert_eq!(projected(&p, markers.clone()), [marker]);
+    let block = p.ids()[0].clone();
+    let item = |checked: bool| json!([{"block_id":block,"list":"task","checked":checked,"text":"TODO: 买票"}]);
+    p.write(item(false));
+    let one = |done| [("task".to_owned(), "TODO: 买票".to_owned(), done)];
+    assert_eq!(projected(&p, markers.clone()), one(false));
+    p.write(item(true));
+    assert_eq!(projected(&p, markers), one(true));
+}
+
+/// RMS-011: a marker left before anything was written after it has the
+/// placeholder for its words until there are some. Words an author gave the
+/// comment in Review stay.
+#[test]
+fn a_markers_comment_takes_the_words_written_after_it() {
+    let p = Prose::new();
+    p.write(json!([{"text":"TODO: "}]));
+    let block = p.ids()[0].clone();
+    let marker = |words: &str| vec![("marker".to_owned(), words.to_owned(), false)];
+    let at = |task: &str| json!([{"block":block,"task":task}]);
+    assert_eq!(projected(&p, at("")), marker("（此处待办）"));
+    p.write(json!([{"block_id":block,"text":"TODO: 查年代"}]));
+    assert_eq!(projected(&p, at("查年代")), marker("查年代"));
+    p.write(json!([{"block_id":block,"text":"TODO: 查年代和地名"}]));
+    assert_eq!(projected(&p, at("查年代和地名")), marker("查年代"));
+}

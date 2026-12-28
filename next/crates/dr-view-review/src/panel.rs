@@ -32,6 +32,7 @@ use std::time::{Duration, Instant};
 use dr_editor::decor::{Original, ReviewFocus};
 use dr_editor::{CommentEditor, CommentEditorEvent, CommentEditorOptions};
 use dr_i18n::{I18n, Locale, Platform, keys};
+use dr_model::id::CommentId;
 use dr_model::v3::RichText;
 use dr_ui::Theme;
 use dr_ui::anim::{self, Tween};
@@ -339,11 +340,11 @@ pub struct ReviewView {
     selected_id: Option<String>,
     auto_scroll_id: Option<String>,
     last_prose_focus: Vec<String>,
-    floating_composer: Option<(Entity<CommentEditor>, Subscription)>,
+    floating_composer: Option<FloatingComposer>,
     /// It was asked for: the list goes to its head, where it is.
     composer_due: bool,
     pub(crate) retarget_for: Option<String>,
-    snapshot_modal: Option<String>,
+    snapshot_modal: Option<SnapshotModal>,
     toolbar_menu_open: bool,
     panel_width: Cell<f32>,
     agent_flyout: Option<AgentSubFlyout>,
@@ -368,8 +369,11 @@ pub struct ReviewView {
     card_bounds: RefCell<HashMap<String, Bounds<Pixels>>>,
     pending: Option<Task<()>>,
     loaded: bool,
-    /// The passages source cards show (`原文`), read when a card opens.
-    originals: HashMap<String, (Instant, Option<Original>)>,
+    /// The passages source cards show (`原文`), read for the cards on
+    /// screen, and when (`None`: something changed since, read again).
+    originals: HashMap<String, (Option<Instant>, Option<Original>)>,
+    /// The prose changed: the passages are read again once it rests.
+    prose_changed: Option<Task<()>>,
     asking: HashSet<String>,
     /// Each card's place in the keyboard's Tab order (2026-12-17).
     card_focus: RefCell<HashMap<String, FocusHandle>>,
@@ -381,11 +385,35 @@ pub struct ReviewView {
     phone: phone::PhoneReview,
 }
 
+/// 创建时快照: what the words of a comment were when it was written, over the
+/// window. It has the keyboard while it is there: Esc and Enter put it away,
+/// and nothing typed reaches the text behind it.
+struct SnapshotModal {
+    id: String,
+    focus: FocusHandle,
+    /// Where the keyboard was, and is again.
+    back: Option<FocusHandle>,
+    _left: Subscription,
+}
+
+/// 「新建批注」 over the list: a comment on nothing.
+struct FloatingComposer {
+    field: Entity<CommentEditor>,
+    /// The comment's, from the first try on ([`CommentCreateIn::id`]).
+    id: CommentId,
+    saving: bool,
+    failed: bool,
+    _events: Subscription,
+}
+
 const PREFS_SCOPE: &str = "review_prefs";
 const PREFS_KEY: &str = "global";
 
 /// How long a source card trusts the passage it read.
 const ORIGINAL_FRESH: Duration = Duration::from_secs(2);
+
+/// How long after the last change to the prose the cards look at it again.
+const PROSE_RESTS: Duration = Duration::from_millis(400);
 
 struct Reveal {
     id: String,
@@ -522,6 +550,7 @@ impl ReviewView {
             pending: None,
             loaded: false,
             originals: HashMap::new(),
+            prose_changed: None,
             asking: HashSet::new(),
             card_focus: RefCell::new(HashMap::new()),
             card_keys: CardKeys::make(cx),
@@ -565,10 +594,6 @@ impl ReviewView {
             self.last_prose_focus = prose;
         }
         cx.notify();
-    }
-
-    pub(crate) fn is_v3(&self) -> bool {
-        self.v3.is_some()
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -757,7 +782,7 @@ impl ReviewView {
             if let Some(in_flight) = &draft.in_flight_rich
                 && draft.desired_rich != *in_flight
                 && !draft.desired_rich.is_plain_empty()
-                && !matches!(draft.error, Some(SheetSaveError::Conflict(_)))
+                && !draft.is_held()
             {
                 self.trailing_flushes.insert(
                     (self.book.clone(), draft.id.clone()),
@@ -874,9 +899,10 @@ impl ReviewView {
             StatusFilter::All => merge_all_groups(&listing.open, &listing.resolved),
         };
         let mut ids = Vec::new();
+        let shown = groups.len();
         for group in groups {
             let gk = group.key();
-            if self.group_mode != GroupMode::Flat && self.collapsed_groups.contains(&gk) {
+            if self.group_mode != GroupMode::Flat && self.is_folded(&gk, shown) {
                 continue;
             }
             for item in group.items {
@@ -1253,6 +1279,8 @@ impl ReviewView {
             base_server_rich,
             debounce: None,
             error: None,
+            left_in_book: false,
+            last: None,
             agent_note,
             _subs: subs,
         });
@@ -1286,7 +1314,12 @@ impl ReviewView {
             return;
         }
         draft.desired_rich = next_rich;
-        if draft.desired_rich == draft.acked_rich && draft.in_flight_rich.is_none() {
+        let gone = matches!(draft.error, Some(SheetSaveError::Gone(_)));
+        if draft.desired_rich == draft.acked_rich
+            && draft.in_flight_rich.is_none()
+            && !gone
+            && !draft.left_in_book
+        {
             draft.dirty = false;
             draft.debounce = None;
             draft.error = None;
@@ -1300,7 +1333,7 @@ impl ReviewView {
             draft.error = None;
             self.write_errors.remove(cid);
         }
-        if !matches!(draft.error, Some(SheetSaveError::Conflict(_))) {
+        if !draft.is_held() {
             let expected_id = cid.to_owned();
             draft.debounce = Some(cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(AUTOSAVE_AFTER).await;
@@ -1385,10 +1418,15 @@ impl ReviewView {
             return;
         }
         draft.debounce = None;
-        if !force_overwrite && matches!(draft.error, Some(SheetSaveError::Conflict(_))) {
+        if draft.is_held()
+            && !(force_overwrite && matches!(draft.error, Some(SheetSaveError::Conflict(_))))
+        {
             return;
         }
-        if draft.desired_rich == draft.acked_rich && !(force_overwrite && draft.error.is_some()) {
+        if draft.desired_rich == draft.acked_rich
+            && !draft.left_in_book
+            && !(force_overwrite && draft.error.is_some())
+        {
             let id = draft.id.clone();
             draft.dirty = false;
             if matches!(draft.error, Some(SheetSaveError::Failed(_))) {
@@ -1466,7 +1504,7 @@ impl ReviewView {
         let book_obs = book.clone();
         let cid_obs = id.clone();
         cx.spawn(async move |this, cx| {
-            let result = cx
+            let (result, (new_prec, new_server_rich)) = cx
                 .background_executor()
                 .spawn(async move {
                     let call_res = if !force_overwrite && let Some(prec) = base_precondition {
@@ -1476,7 +1514,8 @@ impl ReviewView {
                     } else {
                         lib.call(&Actor::User, "comment.update", payload)
                     };
-                    call_res.map(|_| crate::v3::read_comment_state(&lib, &book_obs, &cid_obs))
+                    let state = crate::v3::read_comment_state(&lib, &book_obs, &cid_obs);
+                    (call_res, state)
                 })
                 .await;
             let outcome = result.as_ref().map(|_| ()).map_err(ToString::to_string);
@@ -1499,7 +1538,7 @@ impl ReviewView {
                         .as_ref()
                         .is_some_and(|d| d.id == id && d.draft_gen == target_gen);
                 match result {
-                    Ok((new_prec, new_server_rich)) => {
+                    Ok(_) => {
                         let committed_rich = new_server_rich.unwrap_or_else(|| sent.clone());
                         if still_open {
                             v.write_errors.remove(&id);
@@ -1514,6 +1553,7 @@ impl ReviewView {
                                     draft.base_precondition = new_prec.clone();
                                 }
                                 draft.error = None;
+                                draft.left_in_book = false;
                                 if draft.desired_rich != draft.acked_rich {
                                     draft.dirty = true;
                                     true
@@ -1560,9 +1600,17 @@ impl ReviewView {
                         let msg = err.to_string();
                         if still_open {
                             let sheet_err = match err {
+                                // Guarded, the write is refused as a
+                                // conflict; overwriting, as not found.
+                                WsError::Conflict(_) | WsError::NotFound { .. }
+                                    if new_server_rich.is_none() =>
+                                {
+                                    SheetSaveError::Gone(CommentId::new_v7())
+                                }
                                 WsError::Conflict(c) => SheetSaveError::Conflict(c),
                                 other => SheetSaveError::Failed(other.to_string()),
                             };
+                            let gone = matches!(sheet_err, SheetSaveError::Gone(_));
                             if let Some(draft) = &mut v.sheet_draft
                                 && draft.id == id
                                 && draft.draft_gen == target_gen
@@ -1570,9 +1618,23 @@ impl ReviewView {
                                 draft.in_flight_rich = None;
                                 draft.debounce = None;
                                 draft.dirty = true;
+                                // A write the disk refused stays in the open
+                                // book: trying again is over that, and it is
+                                // not someone else's change.
+                                if matches!(sheet_err, SheetSaveError::Failed(_))
+                                    && new_prec.is_some()
+                                    && new_prec != draft.base_precondition
+                                    && new_server_rich
+                                        .is_some_and(|r| r.plain_text() == sent.plain_text())
+                                {
+                                    draft.base_precondition = new_prec;
+                                    draft.left_in_book = true;
+                                }
                                 draft.error = Some(sheet_err);
                             }
-                            v.write_errors.insert(id.clone(), msg);
+                            if !gone {
+                                v.write_errors.insert(id.clone(), msg);
+                            }
                             v.sync_sheet_error(&id, cx);
                         } else {
                             v.trailing_flushes.remove(&key);
@@ -1661,6 +1723,12 @@ impl ReviewView {
             }
         }
         .boxed_local()
+    }
+
+    /// What is said when the app cannot quit or let the library go for a
+    /// comment that is not saved.
+    pub(crate) fn unsaved_message(&self) -> String {
+        self.i18n.t(keys::v3_review::UNSAVED_COMMENT).to_owned()
     }
 
     pub(crate) fn open_draft_error(&self) -> Option<String> {
@@ -1878,6 +1946,7 @@ impl ReviewView {
                             .retain(|id, _| live_ids.contains(id.as_str()));
                         this.custom_card_heights
                             .retain(|id, _| live_ids.contains(id.as_str()));
+                        this.follow_deletion(&snapshot, cx);
                         if let Some(sid) = this.sheet_id.clone() {
                             if let Some(item) = this.items.iter().find(|i| i.id == sid).cloned() {
                                 let can_sync = this.sheet_draft.as_ref().is_some_and(|d| {
@@ -1930,7 +1999,7 @@ impl ReviewView {
                         }
                         this.data_rev += 1;
                         this.loaded = true;
-                        this.originals.clear();
+                        this.passages_changed();
                         this.apply_reveal();
                         this.dismiss_hidden_inline_sheet(cx);
                     }
@@ -1957,6 +2026,157 @@ impl ReviewView {
             })
             .ok();
         }));
+    }
+
+    /// Notices that the comment written in was deleted elsewhere, or is back
+    /// (its deletion undone).
+    fn follow_deletion(&mut self, loaded: &crate::v3::Snapshot, cx: &mut Context<Self>) {
+        let held = self.v3.as_ref().map(|state| &state.snapshot);
+        let Some(draft) = &mut self.sheet_draft else {
+            return;
+        };
+        let id = draft.id.clone();
+        let gone = matches!(draft.error, Some(SheetSaveError::Gone(_)));
+        if loaded.item(&id).is_some() {
+            draft.last = None;
+            if gone {
+                draft.error = None;
+                self.write_errors.remove(&id);
+                self.sync_sheet_error(&id, cx);
+                self.pump_sheet_save(false, cx);
+            }
+            return;
+        }
+        if draft.last.is_none() {
+            draft.last = held.and_then(|s| s.item(&id)).cloned().map(Box::new);
+        }
+        if draft.area.is_some()
+            && draft.has_unsaved_work()
+            && draft.in_flight_rich.is_none()
+            && !gone
+        {
+            draft.debounce = None;
+            draft.dirty = true;
+            draft.error = Some(SheetSaveError::Gone(CommentId::new_v7()));
+            self.sync_sheet_error(&id, cx);
+        }
+    }
+
+    /// Saves the words written in a comment that was deleted elsewhere as a
+    /// new comment, where the deleted one was as far as that is still there.
+    pub(crate) fn save_gone_as_new(&mut self, cx: &mut Context<Self>) {
+        let Some(lib) = self.lib.clone() else { return };
+        let Some(draft) = &self.sheet_draft else {
+            return;
+        };
+        let (Some(SheetSaveError::Gone(new_id)), Some(area)) = (&draft.error, &draft.area) else {
+            return;
+        };
+        let (id, draft_gen) = (draft.id.clone(), draft.draft_gen);
+        let (new_id, area) = (new_id.clone(), area.clone());
+        let rich = area.read(cx).rich_value(cx).normalized();
+        if rich.is_plain_empty() || self.writing.contains(&id) {
+            return;
+        }
+        let snapshot = self.v3.as_ref().map(|state| &state.snapshot);
+        let place = draft
+            .last
+            .as_deref()
+            .or_else(|| snapshot.and_then(|s| s.item(&id)));
+        let floating = CommentCreateIn {
+            book: self.book.clone(),
+            id: Some(new_id.to_string()),
+            module: None,
+            part: None,
+            origin: Some("manual".into()),
+            target: None,
+            block_id: None,
+            range: None,
+            anchor: None,
+            body: CommentBodyIn::Rich(rich),
+            author_name: None,
+        };
+        // Its exact place, then the entry or file it was on, then nowhere:
+        // the first that still stands.
+        let mut inputs = Vec::new();
+        if let Some(item) = place {
+            let card = item.card();
+            let on = CommentCreateIn {
+                target: (item.comment.target.as_ref())
+                    .map(dr_workspace::commands::comment::Target::from),
+                ..floating.clone()
+            };
+            let anchor = item.comment.anchor.as_ref().map(Into::into);
+            inputs.push(CommentCreateIn {
+                module: card.module,
+                part: card.part,
+                block_id: anchor.is_none().then_some(card.target_block).flatten(),
+                anchor,
+                ..on.clone()
+            });
+            inputs.push(on);
+        }
+        inputs.push(floating);
+        self.write_errors.remove(&id);
+        self.writing.insert(id.clone());
+        area.update(cx, |a, cx| a.set_disabled(true, cx));
+        self.in_flight.retain(|w| !w.done.get());
+        let (mut done_signal, in_flight) = DoneSignal::new(WriteKind::Command);
+        self.in_flight.push(in_flight);
+        let (book, book_epoch) = (self.book.clone(), self.book_epoch);
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    let mut result = Ok(());
+                    for input in inputs {
+                        let input =
+                            serde_json::to_value(input).expect("serializable comment create");
+                        result = lib.call(&Actor::User, "comment.create", input).map(|_| ());
+                        if !matches!(
+                            result,
+                            Err(WsError::NotFound { .. }
+                                | WsError::Invalid(_)
+                                | WsError::Violation(_))
+                        ) {
+                            break;
+                        }
+                    }
+                    result
+                })
+                .await;
+            this.update(cx, |v, cx| {
+                done_signal.mark_done(result.as_ref().map(|_| ()).map_err(ToString::to_string));
+                v.in_flight.retain(|w| !w.done.get());
+                if v.book != book || v.book_epoch != book_epoch {
+                    return;
+                }
+                v.writing.remove(&id);
+                match result {
+                    Ok(()) => {
+                        v.write_errors.remove(&id);
+                        if v.sheet_draft
+                            .as_ref()
+                            .is_some_and(|d| d.id == id && d.draft_gen == draft_gen)
+                        {
+                            v.close_sheet_state();
+                            v.recompute_fill_columns();
+                        }
+                        let shown = v.reveal_comment(&book, new_id.as_str(), cx);
+                        cx.spawn(async move |_, _| shown.await.ok()).detach();
+                    }
+                    Err(e) => {
+                        log::warn!("review: save a deleted comment's words: {e}");
+                        v.write_errors.insert(id.clone(), e.to_string());
+                        area.update(cx, |a, cx| a.set_disabled(false, cx));
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
     }
 
     /// Whether the first v3 snapshot load for the current book has completed.
@@ -2148,6 +2368,7 @@ impl ReviewView {
     fn is_inline_item_visible(&self, id: &str) -> bool {
         let listing = self.listing();
         let fold_tasks = self.origin_filter != OriginFilter::Task;
+        let shown = merge_all_groups(&listing.open, &listing.resolved).len();
         for group in listing.open.iter().chain(&listing.resolved) {
             let Some(item) = group.items.iter().find(|i| i.id == id) else {
                 continue;
@@ -2156,7 +2377,7 @@ impl ReviewView {
                 return true;
             }
             let group_key = group.key();
-            if self.collapsed_groups.contains(&group_key) {
+            if self.is_folded(&group_key, shown) {
                 return false;
             }
             if fold_tasks && item.origin == "task" && !self.expanded_tasks.contains(&group_key) {
@@ -2274,6 +2495,18 @@ impl ReviewView {
         cx.notify();
     }
 
+    /// 「当前」 with one group: it is the page in front, its name is not
+    /// written over its cards.
+    fn is_alone(&self, groups: usize) -> bool {
+        self.current_only && groups == 1
+    }
+
+    /// Whether a group is folded, `groups` being shown: one without a name
+    /// has nothing to unfold it by, and shows its cards.
+    fn is_folded(&self, group_key: &str, groups: usize) -> bool {
+        !self.is_alone(groups) && self.collapsed_groups.contains(group_key)
+    }
+
     pub fn toggle_group_collapse(&mut self, group_key: &str, cx: &mut Context<Self>) {
         if !self.collapsed_groups.remove(group_key) {
             self.collapsed_groups.insert(group_key.to_owned());
@@ -2293,8 +2526,8 @@ impl ReviewView {
     pub fn open_floating_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.composer_due = true;
         cx.notify();
-        if let Some((field, _)) = &self.floating_composer {
-            field.update(cx, |field, cx| field.focus(window, cx));
+        if let Some(open) = &self.floating_composer {
+            open.field.update(cx, |field, cx| field.focus(window, cx));
             return;
         }
         let ph: SharedString = self
@@ -2341,7 +2574,13 @@ impl ReviewView {
             },
         );
         field.update(cx, |f, cx| f.focus(window, cx));
-        self.floating_composer = Some((field, sub));
+        self.floating_composer = Some(FloatingComposer {
+            field,
+            id: CommentId::new_v7(),
+            saving: false,
+            failed: false,
+            _events: sub,
+        });
     }
 
     pub fn submit_floating_rich_comment(&mut self, rich: RichText, cx: &mut Context<Self>) {
@@ -2349,8 +2588,18 @@ impl ReviewView {
             return;
         }
         let Some(lib) = self.lib.clone() else { return };
+        let id = match &mut self.floating_composer {
+            Some(open) if open.saving => return,
+            Some(open) => {
+                (open.saving, open.failed) = (true, false);
+                open.field.update(cx, |f, cx| f.set_disabled(true, cx));
+                open.id.clone()
+            }
+            None => CommentId::new_v7(),
+        };
         let input = CommentCreateIn {
             book: self.book.clone(),
+            id: Some(id.to_string()),
             module: None,
             part: None,
             origin: Some("manual".into()),
@@ -2361,7 +2610,6 @@ impl ReviewView {
             body: CommentBodyIn::Rich(rich.normalized()),
             author_name: None,
         };
-        self.floating_composer = None;
         let book = self.book.clone();
         let book_epoch = self.book_epoch;
         cx.spawn(async move |this, cx| {
@@ -2376,14 +2624,24 @@ impl ReviewView {
                 })
                 .await;
             this.update(cx, |v, cx| {
-                if v.book == book && v.book_epoch == book_epoch {
-                    if let Err(err) = res {
-                        log::warn!("review: create floating comment: {err}");
+                let written = res
+                    .inspect_err(|e| log::warn!("review: create floating comment: {e}"))
+                    .is_ok();
+                if let Some(open) = v.floating_composer.as_mut().filter(|open| open.id == id) {
+                    if written {
+                        v.floating_composer = None;
                     } else {
-                        v.reload(cx);
+                        // What was written in it stays, to be tried again.
+                        (open.saving, open.failed) = (false, true);
+                        open.field.update(cx, |f, cx| f.set_disabled(false, cx));
                     }
-                    cx.notify();
                 }
+                if written && v.book == book && v.book_epoch == book_epoch {
+                    // A filter that hides it would look like it was lost.
+                    let shown = v.reveal_comment(&book, id.as_str(), cx);
+                    cx.spawn(async move |_, _| shown.await.ok()).detach();
+                }
+                cx.notify();
             })
             .ok();
         })
@@ -2407,10 +2665,34 @@ impl ReviewView {
         );
     }
 
-    pub fn open_snapshot_modal(&mut self, id: &str, cx: &mut Context<Self>) {
+    pub fn open_snapshot_modal(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.want_original(id, cx);
-        self.snapshot_modal = Some(id.to_owned());
+        let focus = cx.focus_handle();
+        let back = window.focused(cx);
+        window.focus(&focus, cx);
+        // Settings or a search over it takes the keyboard: it is done.
+        let left = cx.on_focus_out(&focus, window, |this, _, window, cx| {
+            if window.is_window_active() {
+                this.snapshot_modal = None;
+                cx.notify();
+            }
+        });
+        self.snapshot_modal = Some(SnapshotModal {
+            id: id.to_owned(),
+            focus,
+            back,
+            _left: left,
+        });
         cx.notify();
+    }
+
+    fn close_snapshot_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(modal) = self.snapshot_modal.take() {
+            if let Some(back) = modal.back {
+                window.focus(&back, cx);
+            }
+            cx.notify();
+        }
     }
 
     fn jump_to_group(
@@ -2493,7 +2775,7 @@ impl ReviewView {
                                 d.id == id
                                     && d.in_flight_rich.is_none()
                                     && d.desired_rich != d.acked_rich
-                                    && !matches!(d.error, Some(SheetSaveError::Conflict(_)))
+                                    && !d.is_held()
                             })
                         {
                             v.pump_sheet_save_inner(false, true, cx);
@@ -2544,6 +2826,11 @@ impl ReviewView {
                 }
                 v.writing.remove(&id);
                 v.command_executing.remove(&id);
+                // Deleted elsewhere already: what was asked for is so.
+                let result = match result {
+                    Err(WsError::NotFound { .. }) if command == "comment.delete" => Ok(None),
+                    other => other,
+                };
                 match result {
                     Ok(new_prec) => {
                         if command == "comment.delete" && v.sheet_id.as_deref() == Some(id.as_str())
@@ -2554,7 +2841,7 @@ impl ReviewView {
                             && let Some(draft) = &mut v.sheet_draft
                             && draft.id == id
                             && draft.in_flight_rich.is_none()
-                            && !matches!(draft.error, Some(SheetSaveError::Conflict(_)))
+                            && !draft.is_held()
                         {
                             draft.base_precondition = Some(prec);
                         }
@@ -2564,7 +2851,7 @@ impl ReviewView {
                                     && d.in_flight_rich.is_none()
                                     && d.debounce.is_none()
                                     && d.desired_rich != d.acked_rich
-                                    && !matches!(d.error, Some(SheetSaveError::Conflict(_)))
+                                    && !d.is_held()
                             })
                         {
                             v.pump_sheet_save(false, cx);
@@ -2775,7 +3062,7 @@ impl ReviewView {
                                 d.id == cid
                                     && d.in_flight_rich.is_none()
                                     && d.desired_rich != d.acked_rich
-                                    && !matches!(d.error, Some(SheetSaveError::Conflict(_)))
+                                    && !d.is_held()
                             })
                         {
                             v.pump_sheet_save(false, cx);
@@ -2948,13 +3235,54 @@ impl ReviewView {
         self.originals.get(id).and_then(|(_, o)| o.as_ref())
     }
 
+    /// Whether the prose under comment `id` is not what it was written on, as
+    /// a card says it (「正文已改动」). A card on screen whose passage is not
+    /// known, or may not be what it was, has it read.
+    pub(crate) fn original_changed(&self, id: &str, cx: &mut Context<Self>) -> bool {
+        let known = self.originals.get(id);
+        if known.is_none_or(|(at, _)| at.is_none()) && !self.asking.contains(id) {
+            let (view, id) = (cx.weak_entity(), id.to_owned());
+            cx.defer(move |cx| {
+                view.update(cx, |v, cx| v.want_original(&id, cx)).ok();
+            });
+        }
+        known.is_some_and(|(_, o)| o.as_ref().is_some_and(|o| o.changed == Some(true)))
+    }
+
+    /// The passages read may not be what they were: the cards on screen have
+    /// theirs read again.
+    fn passages_changed(&mut self) {
+        let live: HashSet<&str> = self.items.iter().map(|i| i.id.as_str()).collect();
+        self.originals.retain(|id, _| live.contains(id.as_str()));
+        for (at, _) in self.originals.values_mut() {
+            *at = None;
+        }
+    }
+
+    /// The book's prose changed: its cards say whether their words did, once
+    /// the writing rests.
+    pub(crate) fn prose_changed(&mut self, cx: &mut Context<Self>) {
+        self.prose_changed = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(PROSE_RESTS).await;
+            this.update(cx, |this, cx| {
+                this.prose_changed = None;
+                // What is being read may have been read before the change.
+                this.asking.clear();
+                this.passages_changed();
+                cx.notify();
+            })
+            .ok();
+        }));
+    }
+
     /// Reads comment `id`'s passage (`原文` snapshot, and whether the prose has
     /// changed under it) unless a fresh one is at hand.
     pub fn want_original(&mut self, id: &str, cx: &mut Context<Self>) {
         let fresh = self
             .originals
             .get(id)
-            .is_some_and(|(at, _)| at.elapsed() < ORIGINAL_FRESH);
+            .and_then(|(at, _)| *at)
+            .is_some_and(|at| at.elapsed() < ORIGINAL_FRESH);
         let Some(lib) = self.lib.clone() else {
             return;
         };
@@ -2986,7 +3314,7 @@ impl ReviewView {
                     None
                 });
                 let changed = this.originals.get(&id).map(|(_, o)| o) != Some(&found);
-                this.originals.insert(id, (Instant::now(), found));
+                this.originals.insert(id, (Some(Instant::now()), found));
                 if changed {
                     cx.notify();
                 }
@@ -3475,7 +3803,7 @@ impl ReviewView {
         self.card_close(window, cx);
         match row.as_ref() {
             ROW_EDIT => self.edit(&id, window, cx),
-            ROW_VIEW_ORIGINAL => self.open_snapshot_modal(&id, cx),
+            ROW_VIEW_ORIGINAL => self.open_snapshot_modal(&id, window, cx),
             ROW_RETARGET => {
                 self.retarget_for = Some(id);
                 cx.notify();
@@ -4045,10 +4373,8 @@ impl ReviewView {
             );
         }
 
-        let orig_changed = self
-            .original_of(&item.id)
-            .is_some_and(|o| o.changed == Some(true));
         let show_orig = can_jump;
+        let orig_changed = show_orig && quote_text.is_some() && self.original_changed(&item.id, cx);
         if quote_text.is_some() || target_missing || show_orig {
             let mut q_col = div().flex_none().flex().flex_col().gap(px(2.0));
             if let Some(q) = quote_text {
@@ -4180,7 +4506,7 @@ impl ReviewView {
                             .borrow_mut()
                             .entry(probe_cid.clone())
                             .or_default()
-                            .natural_body_h = Some(h);
+                            .natural_body_h = Some(h + 2.0 * PAPER_PAD_Y);
                     }
                 },
                 |_, _, _, _| {},
@@ -4189,6 +4515,24 @@ impl ReviewView {
             .inset_0()
             .size_full()
         });
+        let mut words = div()
+            .w_full()
+            .flex_none()
+            .relative()
+            .children(natural_probe);
+        let rich = self.rich_body(item, id("rich-body"), text.clone(), &theme, cx);
+        let words = if !self.is_filled && custom_h.is_none() {
+            // As many rows as there is room for, each of them whole.
+            let (style, ..) = dr_editor::resolved_prose_style(&theme, cx);
+            let row = window.pixel_snap(style.body_size * style.body_line_height);
+            let room = COLLAPSED_BODY_MAX_H - 2.0 * (surface::HAIRLINE + PAPER_PAD_Y);
+            let rows = (px(room) / row).floor().max(1.0);
+            let cut = dr_ui::rich_text::RowCut::default();
+            words = words.child(rich.cut_at(&cut));
+            dr_ui::rich_text::WholeRows::new(row * rows, cut, words).into_any_element()
+        } else {
+            words.child(rich).into_any_element()
+        };
         body = body.child(
             div()
                 .id(id("body"))
@@ -4202,10 +4546,7 @@ impl ReviewView {
                 .flex()
                 .flex_col()
                 .role(gpui::Role::Label)
-                .aria_label(text.clone())
-                .when(!self.is_filled && custom_h.is_none(), |d| {
-                    d.max_h(px(COLLAPSED_BODY_MAX_H)).overflow_hidden()
-                })
+                .aria_label(text)
                 .when(custom_h.is_some(), |d| {
                     d.flex_1().min_h_0().overflow_hidden()
                 })
@@ -4219,8 +4560,7 @@ impl ReviewView {
                         .py(px(PAPER_PAD_Y))
                         .when(has_pinwheel, |d| d.pr(px(PAPER_PAD_X + 20.0)))
                         .text_color(if resolved { p.ink(3) } else { p.ink(1) }.solid())
-                        .children(natural_probe)
-                        .child(self.rich_body(item, id("rich-body"), text, &theme, cx)),
+                        .child(words),
                 ),
         );
 
@@ -4287,7 +4627,7 @@ impl ReviewView {
         fallback: SharedString,
         theme: &Theme,
         cx: &gpui::App,
-    ) -> impl IntoElement + use<> {
+    ) -> dr_ui::rich_text::RichTextView {
         let doc = self
             .latest_rich_body(&item.id)
             .filter(|rich| !rich.is_plain_empty())
@@ -4756,7 +5096,13 @@ impl ReviewView {
         let entity = cx.entity();
         match row {
             ReviewRow::FloatingComposer => {
-                let Some((field, _)) = &self.floating_composer else {
+                let Some(FloatingComposer {
+                    field,
+                    saving,
+                    failed,
+                    ..
+                }) = &self.floating_composer
+                else {
                     return div().into_any_element();
                 };
                 let f_save = field.clone();
@@ -4784,6 +5130,16 @@ impl ReviewView {
                                 .child(self.i18n.t(keys::review_panel::NEW_COMMENT).to_owned()),
                         )
                         .child(field.clone())
+                        .when(*failed, |el| {
+                            el.child(
+                                div()
+                                    .debug_selector(|| "review-new-comment-failed".into())
+                                    .font_role(Role::Ui)
+                                    .type_px(s.caption, s.line_caption)
+                                    .text_color(p.danger.solid())
+                                    .child(self.i18n.t(keys::common::SAVE_FAILED).to_owned()),
+                            )
+                        })
                         .child(
                             div()
                                 .flex()
@@ -4813,7 +5169,7 @@ impl ReviewView {
                                     )
                                     .primary()
                                     .small()
-                                    .disabled(is_empty)
+                                    .disabled(is_empty || *saving)
                                     .on_click(
                                         move |_, _, cx| {
                                             let rich = f_save.read(cx).rich_value(cx);
@@ -5284,19 +5640,39 @@ impl ReviewView {
                     .child(row1_right),
             )
             .child(
-                scroll_x(
-                    ElementId::Name(format!("{}-origin-scroll", self.id).into()),
-                    cx,
-                )
-                .w_full()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(px(rail.item_gap))
-                .child(origin_seg)
-                .when(!narrow, |el| {
-                    el.child(div().flex_1()).child(sort_btn).child(group_btn)
-                }),
+                // What there is no room for beside the sources goes on a line
+                // of its own.
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(rail.item_gap))
+                    .child(
+                        scroll_x(
+                            ElementId::Name(format!("{}-origin-scroll", self.id).into()),
+                            cx,
+                        )
+                        .max_w_full()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .child(origin_seg),
+                    )
+                    .when(!narrow, |el| {
+                        el.child(
+                            div()
+                                .flex_none()
+                                .ml_auto()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(rail.item_gap))
+                                .child(sort_btn)
+                                .child(group_btn),
+                        )
+                    }),
             );
         if narrow && self.toolbar_menu_open {
             let e_sort = entity.clone();
@@ -5463,8 +5839,8 @@ impl ReviewView {
                         .is_some_and(|sid| group.items.iter().any(|i| i.id == sid));
                 let group_collapsed = !has_errored_sheet
                     && !theme.touch()
-                    && self.collapsed_groups.contains(&group_key);
-                if !(self.current_only && visible_groups.len() == 1) {
+                    && self.is_folded(&group_key, visible_groups.len());
+                if !self.is_alone(visible_groups.len()) {
                     let (mark, title, jump_target) = self.group_header(group);
                     let mark_color = self.group_color(group);
                     row_specs.push((
@@ -5851,10 +6227,10 @@ impl ReviewView {
             )
         });
 
-        let snapshot_dialog = self.snapshot_modal.clone().and_then(|cid| {
-            let item = self.v3.as_ref()?.snapshot.item(&cid)?;
+        let snapshot_dialog = self.snapshot_modal.as_ref().and_then(|modal| {
+            let item = self.v3.as_ref()?.snapshot.item(&modal.id)?;
             let snaps = item.comment.snapshots.clone();
-            let orig = self.original_of(&cid).cloned();
+            let orig = self.original_of(&modal.id).cloned();
             let count = snaps.len().max(usize::from(orig.is_some()));
             let title = self
                 .i18n
@@ -5901,34 +6277,39 @@ impl ReviewView {
             }
             let e_close = entity.clone();
             let e_dismiss = entity.clone();
+            let dialog = Dialog::new(
+                ElementId::Name(format!("{}-snap-dlg", self.id).into()),
+                title,
+            )
+            .width(440.0)
+            .body(body_col)
+            .action(
+                Button::new(
+                    ElementId::Name(format!("{}-snap-close", self.id).into()),
+                    self.i18n.t(keys::comment_rail::actions::CLOSE).to_owned(),
+                )
+                .primary()
+                .small()
+                .on_click(move |_, window, cx| {
+                    e_close.update(cx, |this, cx| this.close_snapshot_modal(window, cx));
+                }),
+            )
+            .on_close(move |window, cx| {
+                e_dismiss.update(cx, |this, cx| this.close_snapshot_modal(window, cx));
+            });
             Some(
-                Dialog::new(
-                    ElementId::Name(format!("{}-snap-dlg", self.id).into()),
-                    title,
-                )
-                .width(440.0)
-                .body(body_col)
-                .action(
-                    Button::new(
-                        ElementId::Name(format!("{}-snap-close", self.id).into()),
-                        self.i18n.t(keys::comment_rail::actions::CLOSE).to_owned(),
-                    )
-                    .primary()
-                    .small()
-                    .on_click(move |_, _, cx| {
-                        e_close.update(cx, |this, cx| {
-                            this.snapshot_modal = None;
-                            cx.notify();
-                        });
-                    }),
-                )
-                .on_close(move |_, cx| {
-                    e_dismiss.update(cx, |this, cx| {
-                        this.snapshot_modal = None;
-                        cx.notify();
-                    });
-                })
-                .into_any_element(),
+                div()
+                    .absolute()
+                    .track_focus(&modal.focus)
+                    .key_context(hover_card::KEY_CONTEXT)
+                    .on_action(cx.listener(|this, _: &hover_card::Close, window, cx| {
+                        this.close_snapshot_modal(window, cx)
+                    }))
+                    .on_action(cx.listener(|this, _: &hover_card::Confirm, window, cx| {
+                        this.close_snapshot_modal(window, cx)
+                    }))
+                    .child(dialog)
+                    .into_any_element(),
             )
         });
 
@@ -6049,8 +6430,7 @@ impl ReviewView {
                         cx.stop_propagation();
                     }
                     "escape" => {
-                        if this.snapshot_modal.take().is_some()
-                            || this.retarget_for.take().is_some()
+                        if this.retarget_for.take().is_some()
                             || this.floating_composer.take().is_some()
                             || this.toolbar_menu_open
                         {
@@ -6411,7 +6791,9 @@ fn source_card(
                 ),
                 ROW_VIEW_ORIGINAL,
             )
-            .on_click(move |_, _, cx| vo.update(cx, |v, cx| v.open_snapshot_modal(&co, cx)))
+            .on_click(move |_, window, cx| {
+                vo.update(cx, |v, cx| v.open_snapshot_modal(&co, window, cx))
+            })
             .into_any_element(),
         );
     }
@@ -7406,7 +7788,10 @@ mod v3_write_tests {
         assert!(view.read_with(cx, |v, _| v.items.iter().any(|item| item.id == a)));
         view.update(cx, |v, cx| v.flush_sheet_edit(false, cx));
         wait(cx, |cx| {
-            view.read_with(cx, |v, _| v.write_errors.contains_key(&a))
+            view.read_with(cx, |v, _| {
+                (v.sheet_draft.as_ref())
+                    .is_some_and(|d| matches!(d.error, Some(SheetSaveError::Gone(_))))
+            })
         });
         assert_eq!(field.read_with(cx, |f, cx| f.text(cx)), refused);
         assert_eq!(

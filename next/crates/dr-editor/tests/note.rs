@@ -284,12 +284,18 @@ fn the_slash_menu_of_a_note_has_its_own_entries(cx: &mut TestAppContext) {
     let rows = o.slash("");
     // Every way to style text, what can be put in, then Drifting's own.
     let formats = Format::PARAGRAPHS.concat().into_iter().chain(Format::WORDS);
-    let expected: Vec<MenuRow> = formats
+    let mut expected: Vec<MenuRow> = formats
         .map(MenuRow::Format)
         .chain(Insert::ALL.map(MenuRow::Insert))
-        .chain([SlashAction::Mention, SlashAction::Comment].map(MenuRow::Action))
+        .chain([MenuRow::Action(SlashAction::Mention)])
         .collect();
-    assert_eq!(rows, expected);
+    assert_eq!(rows, expected, "no words, nothing to comment on");
+    o.type_text(" 潮水");
+    o.caret(0);
+    o.cx.dispatch_action(gpui_prose::input::actions::Delete);
+    o.cx.dispatch_action(gpui_prose::input::actions::Delete);
+    expected.push(MenuRow::Action(SlashAction::Comment));
+    assert_eq!(o.slash(""), expected);
 }
 
 /// A linked name in a table's cell follows the page's 「链接」 switch as the
@@ -612,7 +618,7 @@ fn a_file_embed_drags_between_paragraphs(cx: &mut TestAppContext) {
     image_material(&e, "码头旧照");
     let doc = note(&e, "甲\n乙");
     let mut o = open(cx, &e, &doc);
-    o.caret(3);
+    o.caret(2);
     o.slash("素材");
     o.action(Newline);
     o.action(Newline);
@@ -745,14 +751,14 @@ fn highlights_by_key_slash_and_markdown(cx: &mut TestAppContext) {
     assert_eq!(o.lines(), ["重点在这里，再看"]);
     assert_eq!(highlighted(&mut o, 7), Some("".into()));
     // The slash menu's 高亮: for what is typed next.
-    o.type_text("。");
+    o.type_text("。 ");
     let rows = o.slash("高亮");
     assert_eq!(rows, [MenuRow::Format(Format::Highlight)]);
     o.action(Newline);
     o.type_text("新");
-    assert_eq!(o.lines(), ["重点在这里，再看。新"]);
-    assert_eq!(highlighted(&mut o, 9), Some("".into()));
-    assert_eq!(highlighted(&mut o, 8), None, "only what came after it");
+    assert_eq!(o.lines(), ["重点在这里，再看。 新"]);
+    assert_eq!(highlighted(&mut o, 10), Some("".into()));
+    assert_eq!(highlighted(&mut o, 9), None, "only what came after it");
 }
 
 #[gpui::test]
@@ -761,7 +767,7 @@ fn an_embedded_material_shows_and_opens(cx: &mut TestAppContext) {
     let picture = image_material(&e, "码头旧照");
     let doc = note(&e, "看图：");
     let mut o = open(cx, &e, &doc);
-    o.caret(3);
+    o.caret(0);
     let rows = o.slash("素材");
     assert_eq!(rows, [MenuRow::Insert(Insert::File)]);
     o.action(Newline);
@@ -1204,26 +1210,19 @@ fn chapter_body_authors_saves_reopens_and_undoes_every_format(cx: &mut TestAppCo
         .read_with(o.cx, |e, _| e.book().chapters[0].doc.line_start(5));
     o.editor.read_with(o.cx, |e, _| {
         let d = &e.book().chapters[0].doc;
-        assert!(d.range_has_mark(l5..l5 + 1, KEY));
-        assert!(!d.range_has_mark(l5 + 1..l5 + 2, KEY));
+        // Chosen, it goes on as the author types.
+        assert!(d.range_has_mark(l5..l5 + 2, KEY));
     });
-    o.editor
-        .update_in(o.cx, |e, window, cx| e.select(0, l5..l5 + 2, window, cx));
     o.action(ToggleHighlight);
-    o.caret(l5 + 2);
+    o.type_text(" ");
     assert_eq!(o.slash("行内代码"), [MenuRow::Format(Format::Code)]);
     o.action(Newline);
     o.type_text("码己");
     o.editor.read_with(o.cx, |e, _| {
         let d = &e.book().chapters[0].doc;
-        assert!(d.range_has_mark(l5 + 2..l5 + 3, inline::CODE));
-        assert!(!d.range_has_mark(l5 + 3..l5 + 4, inline::CODE));
+        assert!(d.range_has_mark(l5 + 3..l5 + 5, inline::CODE));
+        assert!(!d.range_has_mark(l5 + 2..l5 + 3, KEY));
     });
-    o.editor.update_in(o.cx, |e, window, cx| {
-        e.select(0, l5 + 2..l5 + 4, window, cx)
-    });
-    o.action(ToggleInlineCode);
-    o.caret(l5 + 4);
     o.action(Newline);
 
     // 7. Table with rich cell marks (bold, highlight, inline code)
@@ -1251,7 +1250,7 @@ fn chapter_body_authors_saves_reopens_and_undoes_every_format(cx: &mut TestAppCo
         "清单丙",
         "let x = 42;",
         "提示丁",
-        "亮戊码己",
+        "亮戊 码己",
         OBJ,
         "",
     ];
@@ -1269,8 +1268,8 @@ fn chapter_body_authors_saves_reopens_and_undoes_every_format(cx: &mut TestAppCo
             assert_eq!(d.line(4).block.get(block::CALLOUT), Some(&"note".into()));
             let l5 = d.line_start(5);
             assert!(d.range_has_mark(l5..l5 + 2, KEY));
-            assert!(!d.range_has_mark(l5 + 2..l5 + 4, KEY));
-            assert!(d.range_has_mark(l5 + 2..l5 + 4, inline::CODE));
+            assert!(!d.range_has_mark(l5 + 3..l5 + 5, KEY));
+            assert!(d.range_has_mark(l5 + 3..l5 + 5, inline::CODE));
         });
         let embed_id = editor.read_with(cx, |e, _| {
             e.book().chapters[0].doc.line(6).embed().unwrap().to_owned()

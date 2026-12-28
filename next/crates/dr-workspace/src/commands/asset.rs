@@ -136,24 +136,30 @@ op! {
         // The same bytes are already a file of the library
         // (`ASSET-BYTES-UNIQUE`): that one, not a second.
         let library = cx.workspace().library();
-        let held = |id: &AssetId| -> Result<bool> {
+        let held = |id: &AssetId| -> Result<Option<dr_store::asset::AssetRecord>> {
             Ok(library
                 .asset(id.as_str(), dr_store::asset::Variant::Source)?
-                .is_some_and(|r| r.book_id == slot.book.as_str()))
+                .filter(|r| r.book_id == slot.book.as_str()))
         };
         let same: Vec<Asset> = view
             .assets_raw()
             .into_iter()
             .filter(|x| x.sha256 == a.sha256 && x.size == a.size && x.kind == a.kind)
             .collect();
+        // One whose file is on the disk before one whose file is gone.
         let mut have = None;
         for x in &same {
-            if held(&x.id)? {
-                have = Some(x.clone());
-                break;
+            if let Some(record) = held(&x.id)? {
+                let whole = record.has_file();
+                if whole || have.is_none() {
+                    have = Some(x.clone());
+                }
+                if whole {
+                    break;
+                }
             }
         }
-        let callers_copy = held(&a.id)?;
+        let callers_copy = held(&a.id)?.is_some();
         // A file recorded here whose bytes have not reached this device (its
         // record synced first) is not what the caller's bytes are folded
         // into: that would delete the only copy this device holds. They stay
@@ -163,7 +169,9 @@ op! {
         }
         if let Some(have) = have {
             if callers_copy {
-                // The copy the caller stored for bytes the library has.
+                // The copy the caller stored for bytes the library has: what
+                // is gone from the disk of the library's comes from it.
+                restore_files(library, have.id.as_str(), a.id.as_str())?;
                 library.discard_asset(slot.book.as_str(), a.id.as_str())?;
             }
             return restore_or_fill(cx, &slot, have, None);
@@ -183,6 +191,25 @@ op! {
         cx.irreversible();
         Ok(Done { id: input.id })
     }
+}
+
+/// Puts back the files of asset `have` that are gone from the disk, from
+/// those of `copy`, another asset of the same bytes. A smaller picture that
+/// comes out different now is left out: the views do without.
+fn restore_files(library: &dr_store::Library, have: &str, copy: &str) -> Result<()> {
+    use dr_store::asset::Variant;
+    for variant in [Variant::Source, Variant::Display, Variant::Thumbnail] {
+        let Some(gone) = library.asset(have, variant)?.filter(|r| !r.has_file()) else {
+            continue;
+        };
+        let Some(copy) = library.asset(copy, variant)? else {
+            continue;
+        };
+        if copy.sha256 == gone.sha256 {
+            library.restore_asset_file(have, variant, &copy.path)?;
+        }
+    }
+    Ok(())
 }
 
 /// `have` given back for a put: restored from Recently Deleted when it is

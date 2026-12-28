@@ -179,7 +179,9 @@
     "open": "Capturas del historial…",
     "save": "Guardar captura",
     "title": "Capturas del historial",
-    "unreadable": "No se pueden leer las capturas. Lo que hay ahora no ha cambiado."
+    "unreadable": "No se pueden leer las capturas. Lo que hay ahora no ha cambiado.",
+    "undoChanged": "Esto cambió después de restaurar la captura, así que ese paso no se puede deshacer. Deshaz otra vez para el paso anterior.",
+    "redoChanged": "Esto cambió después de deshacer la restauración, así que ese paso no se puede rehacer."
   },
   "fileSheet": {
     "save": "Guardar en un archivo"
@@ -187,7 +189,8 @@
   "findPanel": {
     "replace": "Reemplazar",
     "replaceAll": "Reemplazar todo",
-    "replacePlaceholder": "Reemplazar con…"
+    "replacePlaceholder": "Reemplazar con…",
+    "inTables": "{{count}} más en tablas"
   },
   "import": {
     "v1": {
@@ -915,7 +918,12 @@
     "unlocated": "Lugar original no encontrado",
     "viewOriginal": "Ver original",
     "wholeFile": "Archivo completo",
-    "writeComment": "Escribir comentario"
+    "writeComment": "Escribir comentario",
+    "oneEntryOnly": "Un comentario solo puede estar en el texto de una entrada.",
+    "goneElsewhere": "Este comentario se eliminó en otro lugar.",
+    "saveAsNew": "Guardar como nuevo",
+    "dropWords": "Descartar",
+    "unsavedComment": "Hay un comentario sin guardar en la revisión. Resuélvelo primero."
   },
   "v3Settings": {
     "codeCopied": "Copiado",
@@ -1096,7 +1104,14 @@
     "viewList": "Lista",
     "viewMasonry": "Mosaico",
     "keptHere": "Supera los 64 MB: no se sincroniza y solo está en este dispositivo.",
-    "keptElsewhere": "Supera los 64 MB: no se sincroniza y el archivo está en otro dispositivo."
+    "keptElsewhere": "Supera los 64 MB: no se sincroniza y el archivo está en otro dispositivo.",
+    "notCopied": "No se copió nada.",
+    "notPasted": "No se pegó nada.",
+    "cannotOpen": "No se puede abrir este archivo.",
+    "gone": "El archivo ya no está",
+    "notPictureOrPdf": "no es una imagen ni un PDF",
+    "unreadable": "la imagen está dañada",
+    "someSkipped": "No se añadieron {{count}} archivos: {{names}}"
   },
   "v5Fill": {
     "attached": "Vinculado a",

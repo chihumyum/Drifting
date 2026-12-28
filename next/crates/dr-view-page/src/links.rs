@@ -27,6 +27,7 @@ pub fn init(cx: &mut App) {
                     locate_in_library: dr_shell::t(cx, k::LOCATE_IN_LIBRARY),
                     remove_from_prose: dr_shell::t(cx, k::REMOVE_FROM_PROSE),
                     restore: dr_shell::t(cx, k::RESTORE),
+                    gone: dr_shell::t(cx, k::GONE),
                     kind_image: dr_shell::t(cx, k::KIND_IMAGE),
                     kind_pdf: dr_shell::t(cx, k::KIND_PDF),
                     write_comment: dr_shell::t(cx, dr_i18n::keys::v3_review::WRITE_COMMENT),
@@ -139,9 +140,16 @@ pub fn init(cx: &mut App) {
             }),
         },
     );
-    dr_editor::links::set_clipboard_refusal(cx, |cx| {
-        dr_shell::workspace::with_workspace(cx, |ws, _, cx| {
-            let text = dr_shell::t(cx, dr_i18n::keys::k4_pages::SAVE_FAILED);
+    dr_editor::links::set_clipboard_refusal(cx, |what, cx| {
+        use dr_editor::links::Refused;
+        let key = match what {
+            Refused::Copy => dr_i18n::keys::v5_files::NOT_COPIED,
+            Refused::Paste => dr_i18n::keys::v5_files::NOT_PASTED,
+            Refused::File => dr_i18n::keys::v5_files::CANNOT_OPEN,
+            Refused::Edit => dr_i18n::keys::k4_pages::SAVE_FAILED,
+        };
+        dr_shell::workspace::with_workspace(cx, move |ws, _, cx| {
+            let text = dr_shell::t(cx, key);
             ws.toast_error(text, cx);
         });
     });

@@ -8,12 +8,14 @@
 //! image or a PDF page (M19, [`CommentComposer::for_region`]); that comment
 //! marks the rectangle.
 
+use std::ops::Range;
 use std::rc::Rc;
 
 use dr_editor::assist::phone::card_button;
 use dr_editor::decor::ReviewFocus;
 use dr_editor::{ChapterEditor, CommentEditor, CommentEditorEvent, CommentEditorOptions};
 use dr_i18n::{I18n, Locale, Platform, keys};
+use dr_model::id::CommentId;
 use dr_model::v3::RichText;
 use dr_ui::Theme;
 use dr_ui::components::{Button, IconButton};
@@ -62,6 +64,8 @@ pub enum Anchor {
 pub struct CommentComposer {
     ws: Workspace,
     book: String,
+    /// The comment's, whichever try writes it ([`CommentCreateIn::id`]).
+    id: CommentId,
     target: Target,
     module: Option<String>,
     /// The file a rectangle is drawn on (an asset id).
@@ -142,19 +146,48 @@ impl CommentComposer {
         window: &mut Window,
         cx: &mut gpui::App,
     ) -> Option<Entity<CommentComposer>> {
+        let sel = prose.read(cx).selection();
+        if sel.is_empty() || sel.spans_chapters() {
+            return None;
+        }
+        Self::on_range(
+            prose,
+            ws,
+            book,
+            doc,
+            (sel.chapter, sel.range()),
+            locale,
+            window,
+            cx,
+        )
+    }
+
+    /// [`Self::for_prose`] on a range of a chapter in `prose` (the one the
+    /// caret is in), whatever is selected; `None` when there are no words
+    /// in it.
+    #[allow(clippy::too_many_arguments)]
+    pub fn on_range(
+        prose: &Entity<ProseEditor>,
+        ws: Workspace,
+        book: &str,
+        doc: &str,
+        (chapter, r): (usize, Range<usize>),
+        locale: Locale,
+        window: &mut Window,
+        cx: &mut gpui::App,
+    ) -> Option<Entity<CommentComposer>> {
         let (kind, id) = doc.split_once(':')?;
         let target = Target {
             kind: kind.to_owned(),
             id: id.to_owned(),
         };
-        let (range, start16, end16, source_anchor) = {
-            let e = prose.read(cx);
-            let sel = e.selection();
-            if sel.is_empty() {
+        let (range, start16, end16, source_anchor, quote) = {
+            let doc = &prose.read(cx).book().chapters.get(chapter)?.doc;
+            let r = r.start..r.end.min(doc.max_cursor());
+            let quote = doc.slice(r.clone()).trim().to_owned();
+            if quote.is_empty() {
                 return None;
             }
-            let r = sel.range();
-            let doc = &e.book().chapters[sel.chapter].doc;
             (
                 (r.start, r.end),
                 doc.offset_to_utf16(r.start),
@@ -162,6 +195,7 @@ impl CommentComposer {
                 doc.source()
                     .anchor(r)
                     .map(|a| AnchorBytes::from(&dr_editor::anchors::encode(&a))),
+                quote,
             )
         };
         let (first, last) = prose.update(cx, |e, cx| {
@@ -181,7 +215,6 @@ impl CommentComposer {
             _ => window.mouse_position(),
         };
         let book = book.to_owned();
-        let quote = prose.read(cx).selected_text().trim().to_owned();
         Some(cx.new(|cx| {
             let mut composer =
                 CommentComposer::new(ws, book, target, range, below, locale, window, cx);
@@ -437,6 +470,7 @@ impl CommentComposer {
         CommentComposer {
             ws,
             book,
+            id: CommentId::new_v7(),
             target,
             module,
             asset,
@@ -469,6 +503,11 @@ impl CommentComposer {
     /// Names what the comment is on (a phone shows it over the field).
     pub fn set_quote(&mut self, quote: impl Into<SharedString>) {
         self.quote = quote.into();
+    }
+
+    /// The last try to save it did not: it says so, and keeps the words.
+    pub fn failed(&self) -> bool {
+        self.error.is_some()
     }
 
     /// Nothing is written in it yet.
@@ -527,6 +566,7 @@ impl CommentComposer {
         };
         let input = CommentCreateIn {
             book: self.book.clone(),
+            id: Some(self.id.to_string()),
             // Written in the composer: by hand (marker and checklist comments
             // are only projected from prose).
             origin: Some("manual".into()),

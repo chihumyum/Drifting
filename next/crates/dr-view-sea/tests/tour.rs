@@ -13,8 +13,9 @@ use std::time::{Duration, Instant};
 use dr_ui::anim;
 use dr_view_sea::tour::{self, Shortcut, TourState, anchor, geometry, ids};
 use gpui::{
-    Bounds, Context, Entity, IntoElement, Modifiers, ParentElement as _, Pixels, Render, Size,
-    Styled as _, TestAppContext, VisualTestContext, Window, div, point, px, size,
+    AppContext as _, Bounds, Context, Entity, Focusable as _, IntoElement, Modifiers,
+    ParentElement as _, Pixels, Render, Size, Styled as _, TestAppContext, VisualTestContext,
+    Window, div, point, px, size,
 };
 
 /// A workspace reduced to its marked controls.
@@ -30,6 +31,8 @@ struct Mock {
     /// Where the first left Panel Tab label starts.
     tabs_at: f32,
     covered: bool,
+    /// A text the author can write in.
+    text: Option<Entity<dr_ui::input::TextField>>,
 }
 
 impl Default for Mock {
@@ -42,6 +45,7 @@ impl Default for Mock {
             anything: true,
             tabs_at: 40.0,
             covered: false,
+            text: None,
         }
     }
 }
@@ -90,7 +94,8 @@ impl Render for Mock {
                 .child(anchor(ids::TIMELINE_TOGGLE, at(1500.0, 1040.0, 28.0, 28.0)))
                 .child(anchor(ids::LEFT_MOONS, at(300.0, 4.0, 44.0, 32.0)));
         }
-        root.children(tour::layer(self.covered, window, cx))
+        root.children(self.text.clone())
+            .children(tour::layer(self.covered, window, cx))
     }
 }
 
@@ -339,6 +344,46 @@ fn esc_skips_it_and_it_counts_as_seen(cx: &mut TestAppContext) {
     frames(cx, 2);
     assert!(!running(cx));
     assert!(seen(cx));
+}
+
+/// It comes up while the author writes: what they type goes on into the
+/// text (X-saf2-9: the card took the keyboard, and the words were lost). A
+/// press on the card gives it the keyboard, and the text has it back when
+/// the tour ends.
+#[gpui::test]
+fn it_leaves_the_keyboard_in_a_text(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx, Mock::default());
+    let text = view.update_in(cx, |mock, window, cx| {
+        let text = cx.new(|cx| dr_ui::input::TextField::new("text", window, cx));
+        window.focus(&text.focus_handle(cx), cx);
+        mock.text = Some(text.clone());
+        cx.notify();
+        text
+    });
+    frames(cx, 1);
+    cx.simulate_input("雨夜");
+    // Its card glides in: hold the clock.
+    anim::freeze(Some(Instant::now()));
+    let first = start(cx);
+    assert_eq!(first.id, "tabs");
+    cx.simulate_input("钟停了");
+    frames(cx, 2);
+    assert_eq!(text.read_with(cx, |t, _| t.text().to_owned()), "雨夜钟停了");
+    assert_eq!(current(cx).unwrap().id, "tabs");
+    cx.simulate_click(
+        point(
+            first.card.right() - px(22.0),
+            first.card.bottom() - px(23.0),
+        ),
+        Modifiers::default(),
+    );
+    frames(cx, 3);
+    anim::freeze(None);
+    assert_ne!(current(cx).unwrap().id, "tabs");
+    cx.simulate_keystrokes("escape");
+    frames(cx, 2);
+    assert!(!running(cx));
+    assert!(cx.update(|window, cx| text.focus_handle(cx).is_focused(window)));
 }
 
 #[gpui::test]

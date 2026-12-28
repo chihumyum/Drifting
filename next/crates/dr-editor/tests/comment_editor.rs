@@ -727,7 +727,7 @@ fn disabled_comment_editor_blocks_cut_and_paste_without_refusal_while_allowing_c
     let refusals = Rc::new(Cell::new(0usize));
     let refusal_counter = refusals.clone();
     cx.update(|cx| {
-        dr_editor::links::set_clipboard_refusal(cx, move |_| {
+        dr_editor::links::set_clipboard_refusal(cx, move |_, _| {
             refusal_counter.set(refusal_counter.get() + 1);
         });
         dr_editor::set_clipboard_html(cx, || {

@@ -174,7 +174,9 @@
     "open": "Verlaufsschnappschüsse…",
     "save": "Schnappschuss speichern",
     "title": "Verlaufsschnappschüsse",
-    "unreadable": "Die Schnappschüsse lassen sich nicht lesen. Der jetzige Inhalt ist unverändert."
+    "unreadable": "Die Schnappschüsse lassen sich nicht lesen. Der jetzige Inhalt ist unverändert.",
+    "undoChanged": "Nach dem Wiederherstellen des Schnappschusses wurde hier etwas geändert, daher lässt sich dieser Schritt nicht rückgängig machen. Noch einmal rückgängig machen gilt dem Schritt davor.",
+    "redoChanged": "Hier wurde nach dem Widerrufen der Wiederherstellung etwas geändert. Dieser Schritt lässt sich nicht wiederholen."
   },
   "fileSheet": {
     "save": "In Datei speichern"
@@ -182,7 +184,8 @@
   "findPanel": {
     "replace": "Ersetzen",
     "replaceAll": "Alle ersetzen",
-    "replacePlaceholder": "Ersetzen durch…"
+    "replacePlaceholder": "Ersetzen durch…",
+    "inTables": "{{count}} weitere in Tabellen"
   },
   "import": {
     "v1": {
@@ -903,7 +906,12 @@
     "unlocated": "Ursprungsort fehlt",
     "viewOriginal": "Original anzeigen",
     "wholeFile": "Ganze Datei",
-    "writeComment": "Kommentar schreiben"
+    "writeComment": "Kommentar schreiben",
+    "oneEntryOnly": "Ein Kommentar kann nur zu Text in einem Eintrag stehen.",
+    "goneElsewhere": "Dieser Kommentar wurde anderswo gelöscht.",
+    "saveAsNew": "Als neuen speichern",
+    "dropWords": "Verwerfen",
+    "unsavedComment": "Ein Kommentar in der Prüfung ist nicht gespeichert. Bitte zuerst darum kümmern."
   },
   "v3Settings": {
     "codeCopied": "Kopiert",
@@ -1084,7 +1092,14 @@
     "viewList": "Liste",
     "viewMasonry": "Masonry",
     "keptHere": "Größer als 64 MB: wird nicht synchronisiert und liegt nur auf diesem Gerät.",
-    "keptElsewhere": "Größer als 64 MB: wird nicht synchronisiert, die Datei liegt auf einem anderen Gerät."
+    "keptElsewhere": "Größer als 64 MB: wird nicht synchronisiert, die Datei liegt auf einem anderen Gerät.",
+    "notCopied": "Es wurde nichts kopiert.",
+    "notPasted": "Es wurde nichts eingefügt.",
+    "cannotOpen": "Diese Datei lässt sich nicht öffnen.",
+    "gone": "Datei nicht mehr vorhanden",
+    "notPictureOrPdf": "kein Bild und kein PDF",
+    "unreadable": "das Bild ist beschädigt",
+    "someSkipped": "{{count}} Dateien wurden nicht hinzugefügt: {{names}}"
   },
   "v5Fill": {
     "attached": "Angehängt",

@@ -1174,7 +1174,7 @@ op! {
         );
         let faults = cx.faults();
         let prefix = format!("body:{}/", p.entry);
-        let result = DocHandle::atomic_scoped(&hs, Origin::Command, scope(&p.book, &prefix), &[], |docs| -> Result<Restored> {
+        let (result, linked) = DocHandle::atomic_scoped(&hs, Origin::Command, scope(&p.book, &prefix), &[], |docs| -> Result<(Restored, Vec<String>)> {
             let guarded: BTreeMap<_, _> = docs.iter().filter(|(id, _)| **id != points).map(|(id, d)| (id.clone(), d.clone())).collect();
             cx.check_atomic_guards(&guarded)?;
             if versions(docs) != input.expected { return Err(WsError::Conflict("entry changed since preview; read a new preview".into())); }
@@ -1190,6 +1190,7 @@ op! {
             let before = make_point(docs, &input.point.target, "restore".into())?;
             restore_book(&docs[&book_doc(&p.book)], &old[&book_doc(&p.book)], &s.book, &p.entry)?;
             faults.check("snapshot_after_book")?;
+            let mut linked = Vec::new();
             for (id, d) in docs.iter().filter(|(id, _)| matches!(DocId::parse(id), Ok(DocId::Body(_)))) {
                 if let Some(at) = p.bodies.get(id) {
                     let doc = DocId::parse(id).map_err(|e| WsError::invalid(e.to_string()))?;
@@ -1201,6 +1202,7 @@ op! {
                     if dr_doc::v3::raw_document_state(d)? != dr_doc::v3::raw_document_state(&old[id])? {
                         return Err(WsError::invalid("body history cannot be restored without changing retained container identities"));
                     }
+                    linked.extend(relink_comments(&docs[&book_doc(&p.book)], &s.book, id, d, &old[id])?);
                 } else {
                     // Body added since this checkpoint: clear it while keeping
                     // its identity/history and the pre-restore content above.
@@ -1217,12 +1219,64 @@ op! {
             }
             save(&docs[&points], &s.book, &before)?;
             for d in docs.values() { d.commit(); }
-            Ok(Restored { before: before.id, versions: versions(docs) })
+            Ok((Restored { before: before.id, versions: versions(docs) }, linked))
         }).map_err(inventory_error)?;
+        for id in &linked {
+            cx.effect(EffectAction::Updated, "comment", id, None);
+        }
         cx.effect(EffectAction::Restored, "entry", &p.entry, None);
         cx.undo_with(Invocation::new("entry_snapshot.restore", RestoreIn { point: PointIn { target: input.point.target, point: result.before.clone() }, expected: result.versions.clone() }));
         Ok(result)
     }
+}
+
+/// Puts the comments in the prose `doc` back on the words they were on
+/// `then`: words deleted since come back as new characters, which no stored
+/// anchor knows. `now` reads as `then` does, so a place in one is the same
+/// place in the other. Returns the comments written.
+fn relink_comments(
+    book_now: &LoroDoc,
+    book: &BookId,
+    doc: &str,
+    now: &LoroDoc,
+    then: &LoroDoc,
+) -> Result<Vec<String>> {
+    let doc = DocId::parse(doc).map_err(|e| WsError::invalid(e.to_string()))?;
+    let DocId::Body(body) = &doc else {
+        return Ok(Vec::new());
+    };
+    let b = BorrowedBookV3::new(book_now, book)?;
+    let comments = b.view().comments();
+    let (now, then) = (
+        ProseReader::from_loro(doc.clone(), now)?,
+        ProseReader::from_loro(doc.clone(), then)?,
+    );
+    let mut linked = Vec::new();
+    for c in comments {
+        let here = c.target.as_ref().is_some_and(|t| {
+            t.kind == dr_model::kind::EntityKind::Entry && t.id == body.entry().as_str()
+        }) && c.target_module.as_ref() == Some(body.module());
+        let Some(anchor) = c
+            .anchor
+            .as_ref()
+            .filter(|_| here)
+            .and_then(dr_doc::Anchor::decode)
+        else {
+            continue;
+        };
+        let Some(was) = then.view().resolve(&anchor).filter(|r| !r.collapsed) else {
+            continue;
+        };
+        let same = |r: dr_doc::Resolved| !r.collapsed && r.range == was.range;
+        if now.view().resolve(&anchor).is_some_and(same) {
+            continue;
+        }
+        if let Some(anchor) = now.view().anchor(was.range) {
+            b.txn().comment(&c.id)?.anchor(Some(&anchor))?;
+            linked.push(c.id.to_string());
+        }
+    }
+    Ok(linked)
 }
 
 fn restore_book(now: &LoroDoc, old: &LoroDoc, book: &BookId, entry: &str) -> Result<()> {

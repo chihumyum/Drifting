@@ -17,8 +17,8 @@ use dr_ui::components::CardKeys;
 use dr_view_elements::panel::v3::LevelDisplay;
 use dr_workspace::{Actor, Workspace};
 use gpui::{
-    App, Entity, Focusable, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, Point,
-    TestAppContext, VisualTestContext, point, px, size,
+    App, AppContext as _, Entity, Focusable, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent,
+    Point, TestAppContext, VisualTestContext, point, px, size,
 };
 use serde_json::{Value, json};
 
@@ -631,6 +631,180 @@ fn leaving_a_filled_column_gives_the_page_back_the_keyboard(cx: &mut TestAppCont
     assert!(!ws.read_with(cx, |w, _| w.right.open));
     cx.dispatch_action(dr_shell::actions::ToggleRightSidebar);
     wait(&ws, cx, "the right column open", |w, _| w.right.open);
+}
+
+/// Written in the body of a page opened as an entry (from the tree, a
+/// link): Settings, the feedback dialog and the notification center, once
+/// closed, give the caret its keyboard back, and what is typed next goes on
+/// where it was. The entry page itself had it: nothing typed went anywhere.
+#[gpui::test]
+fn closing_a_layer_gives_the_caret_its_keyboard_back(cx: &mut TestAppContext) {
+    use dr_shell::workspace::Layer;
+    let (_dir, lib, book) = seed();
+    let ids = ids(&lib, &book);
+    let (ws, cx) = open(cx, &lib, &book);
+    let ch1 = ids.ch[0].clone();
+    write_on_entry_page(&ws, cx, &ch1, 2);
+    let before = stored(&lib, &ch1);
+    let has_keys = |cx: &mut VisualTestContext| entry_text_has_keys(&ws, cx, &ch1);
+    cx.simulate_input("甲");
+    pump(cx);
+
+    ws.update_in(cx, |w, window, cx| w.open_settings(window, cx));
+    pump(cx);
+    assert!(!has_keys(cx));
+    ws.update_in(cx, |w, window, cx| w.dismiss(window, cx));
+    pump(cx);
+    assert!(has_keys(cx), "Settings closed");
+    cx.simulate_input("乙");
+    pump(cx);
+
+    let closed: Rc<std::cell::RefCell<Option<dr_shell::dialogs::Close>>> = Rc::default();
+    let kept = closed.clone();
+    cx.update(|_, cx| {
+        dr_shell::dialogs::set_feedback(cx, move |_, close, window, cx| {
+            *kept.borrow_mut() = Some(close);
+            let field = cx.new(|cx| dr_ui::input::TextField::new("note", window, cx));
+            window.focus(&field.focus_handle(cx), cx);
+            field.into()
+        })
+    });
+    ws.update_in(cx, |w, window, cx| w.open_feedback(None, window, cx));
+    pump(cx);
+    assert!(!has_keys(cx));
+    let close = closed.borrow_mut().take().unwrap();
+    cx.update(|window, cx| close(window, cx));
+    pump(cx);
+    assert!(has_keys(cx), "the feedback dialog closed");
+    cx.simulate_input("丙");
+    pump(cx);
+
+    // The bell's button, as any press that is on nothing, takes the
+    // keyboard to the workspace.
+    ws.update_in(cx, |w, window, cx| {
+        w.focus_handle().focus(window, cx);
+        w.notifications_open = true;
+        cx.notify();
+    });
+    pump(cx);
+    assert_eq!(
+        ws.read_with(cx, |w, _| w.top_layer()),
+        Some(Layer::Notifications)
+    );
+    ws.update_in(cx, |w, window, cx| w.dismiss(window, cx));
+    pump(cx);
+    assert!(has_keys(cx), "the notification center closed");
+    cx.simulate_input("丁");
+    pump(cx);
+    let (head, rest) = {
+        let at = before.char_indices().nth(2).unwrap().0;
+        before.split_at(at)
+    };
+    assert_eq!(stored(&lib, &ch1), format!("{head}甲乙丙丁{rest}"));
+}
+
+/// Opens `id` as an entry (as the tree and a link do), its body's text
+/// clicked into at `offset`.
+fn write_on_entry_page(ws: &Entity<Shell>, cx: &mut VisualTestContext, id: &str, offset: usize) {
+    ws.update(cx, |w, cx| w.open(entry(id), Open::KEEP, cx));
+    wait(ws, cx, "the page's editor", |w, _| {
+        w.editor_of(&entry(id)).is_some()
+    });
+    pump(cx);
+    cx.update(|window, cx| {
+        let page = ws.read(cx).editor_of(&entry(id)).unwrap();
+        let prose = page.read(cx).editor().clone();
+        prose.update(cx, |p, cx| {
+            p.select(0, offset..offset, window, cx);
+            window.focus(&p.focus_handle(cx), cx);
+        });
+    });
+    pump(cx);
+    assert!(entry_text_has_keys(ws, cx, id));
+}
+
+fn entry_text_has_keys(ws: &Entity<Shell>, cx: &mut VisualTestContext, id: &str) -> bool {
+    cx.update(|window, cx| {
+        ws.read(cx)
+            .editor_of(&entry(id))
+            .is_some_and(|e| e.read(cx).editor().focus_handle(cx).is_focused(window))
+    })
+}
+
+/// Pressed while the page is still turning, the text that comes in has the
+/// caret and the keyboard, and keeps them; the page turned away from, still
+/// whole under it, hears nothing. It took the keyboard and left with it, and
+/// what was typed next went nowhere (X-jny-11).
+#[gpui::test]
+fn a_press_while_the_page_turns_is_the_next_pages(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = seed();
+    let ids = ids(&lib, &book);
+    let (ws, cx) = open(cx, &lib, &book);
+    let (ch1, ch2) = (ids.ch[0].clone(), ids.ch[1].clone());
+    for id in [&ch2, &ch1] {
+        write_on_entry_page(&ws, cx, id, 1);
+    }
+    let before = stored(&lib, &ch2);
+    let t0 = Instant::now() + Duration::from_secs(5);
+    dr_ui::anim::freeze(Some(t0));
+    pump(cx);
+    ws.update(cx, |w, cx| w.open(entry(&ch2), Open::KEEP, cx));
+    pump(cx);
+    dr_ui::anim::freeze(Some(t0 + Duration::from_millis(90)));
+    pump(cx);
+    assert!(painted(cx, "page-main-under".into()), "still turning");
+    let text = cx.update(|_, cx| {
+        let page = ws.read(cx).editor_of(&entry(&ch2)).unwrap();
+        page.read(cx)
+            .editor()
+            .read(cx)
+            .range_bounds(0, 2..4)
+            .unwrap()
+    });
+    click(cx, text.center(), 1);
+    dr_ui::anim::freeze(Some(t0 + Duration::from_secs(2)));
+    pump(cx);
+    pump(cx);
+    dr_ui::anim::freeze(None);
+    assert!(!painted(cx, "page-main-under".into()));
+    assert!(entry_text_has_keys(&ws, cx, &ch2));
+    cx.simulate_input("字");
+    pump(cx);
+    assert_ne!(stored(&lib, &ch2), before);
+}
+
+/// A press on the paper beside the text takes nothing away from it: the
+/// keyboard stays with the caret, and ⌘Z takes back what was written there,
+/// not the last thing done to the book.
+#[gpui::test]
+fn a_press_beside_the_text_leaves_it_the_keyboard(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = seed();
+    let ids = ids(&lib, &book);
+    let (ws, cx) = open(cx, &lib, &book);
+    let ch1 = ids.ch[0].clone();
+    call(
+        &lib,
+        "entry.update",
+        json!({"book": book, "id": ids.ch[1], "title": "改过的名字"}),
+    );
+    write_on_entry_page(&ws, cx, &ch1, 0);
+    let before = stored(&lib, &ch1);
+    cx.simulate_input("今天刚写的一句。");
+    pump(cx);
+    assert_ne!(stored(&lib, &ch1), before);
+    // The strip right of the text, at the caret's line.
+    let caret = cx.update(|_, cx| {
+        let page = ws.read(cx).editor_of(&entry(&ch1)).unwrap();
+        page.read(cx).editor().read(cx).caret_bounds().unwrap()
+    });
+    let beside = point(px(1280.0 - 24.0), caret.center().y);
+    click(cx, beside, 1);
+    pump(cx);
+    assert!(entry_text_has_keys(&ws, cx, &ch1));
+    keys(cx, "secondary-z");
+    assert_eq!(stored(&lib, &ch1), before);
+    let title = call(&lib, "entry.get", json!({"book": book, "id": ids.ch[1]}));
+    assert_eq!(title["title"], "改过的名字");
 }
 
 /// ↑↓ go row by row and stop at either end; → unfolds, then goes to the

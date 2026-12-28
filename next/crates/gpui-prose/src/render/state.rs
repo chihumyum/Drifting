@@ -677,6 +677,9 @@ impl ProseEditor {
     /// of the blank between it and the row above.
     pub fn painted_rows(&self) -> Vec<gpui::Bounds<Pixels>> {
         let frame = self.frame.borrow();
+        if frame.lines.is_empty() {
+            return frame.last_rows.clone();
+        }
         let mut rows = Vec::new();
         for line in &frame.lines {
             let n = line.layout.rows.len().max(1);

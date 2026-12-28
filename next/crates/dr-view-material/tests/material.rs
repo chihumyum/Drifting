@@ -582,6 +582,36 @@ fn the_column_reads_in_page_order_and_a_choice_turns_to_its_page(cx: &mut TestAp
     );
 }
 
+/// A comment chosen in the Review tab opens its file: at the comment's page,
+/// with its rectangle chosen (RMS-038: the first page was shown). The jump is
+/// told before the page is there to hear it, or while it is open.
+#[gpui::test]
+fn a_file_opened_for_a_comment_opens_at_its_page(cx: &mut TestAppContext) {
+    let e = env();
+    let id = material(
+        &e,
+        "pdf",
+        "潮汐笔记",
+        dr_testkit::media::sample_pdf(),
+        (0, 0),
+    );
+    let late = region_comment(&e, &id, Some(3), 0.1, "三页的礁石");
+    let second = region_comment(&e, &id, Some(2), 0.1, "二页的潮位");
+    cx.update(|cx| dr_view_review::ReviewFocus::jump(&second, cx));
+    let (page, mut cx) = open(cx, &e, &id);
+    let cx = &mut cx;
+    let at = |cx: &mut VisualTestContext| {
+        page.read_with(cx, |p, _| (p.page(), p.selected().map(str::to_owned)))
+    };
+    wait_for(cx, |cx| at(cx) == (Some(2), Some(second.clone())));
+    cx.update(|_, cx| dr_view_review::ReviewFocus::jump(&late, cx));
+    wait_for(cx, |cx| at(cx) == (Some(3), Some(late.clone())));
+    // Turned by hand, it stays where it is turned to.
+    page.update(cx, |p, cx| p.turn_to(1, cx));
+    draw(cx);
+    assert_eq!(at(cx).0, Some(1));
+}
+
 #[gpui::test]
 fn a_material_without_its_file_says_so(cx: &mut TestAppContext) {
     let e = env();

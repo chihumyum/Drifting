@@ -138,7 +138,7 @@ Drifting 的正文能在新版里编辑并落盘了：新的 AGPL crate `next/cr
 
 - **正式 crate。** 探针的五个文件拆成了「文本 / 排版 / 输入 / 渲染」四层，每层一个目录。下一轮四条子线可以各开一个会话，各改各的目录。
 - **段落有了身份证（块 ID）。** 每段结尾的换行符上记着一个块 ID。回车、并段、跨段删除、粘贴都照 loro-schema v0 的规则让 ID 跟着文字走；两台设备同时在同一段末尾回车造成的重号，读的时候修好，两边修出来一样。
-- **撤销能把批注带回来。** 删掉一段带批注的文字再撤销，批注会重新锚在恢复的文字上，并告诉宿主「这个锚点换了」，让它写回书目文档。Loro 的撤销合并间隔仍是 0，同一阵连打由编辑器自己合成一步（绕开 Loro #1228/#1245）。
+- **撤销能把批注带回来。** 删掉一段带批注的文字再撤销，批注会重新锚在恢复的文字上，并告诉宿主「这个锚点换了」，让它写回书目文档。历史快照恢复也一样（2026-12-28）：恢复把删掉的字换回来以后，批注接回那几个字，同一次提交里写回书目文档。Loro 的撤销合并间隔仍是 0，同一阵连打由编辑器自己合成一步（绕开 Loro #1228/#1245）。
 - **按词、按字移动。** ⌥←/⌥→、⌥⌫ 按词，中文的词来自 ICU 的词典（「我们｜今天｜去｜公园」）；双击选词也一样。方向键和退格按字素簇走：一个家庭表情 👨‍👩‍👧（五个码位）、一面国旗 🇨🇳 都是一步。
 - **加粗、斜体、下划线、删除线、链接。** ⌘B/⌘I/⌘U/⌘⇧X；有选区就切换选区，没选区就记下来、作用于接下来打的字。链接用蓝色加下划线。人物链接（`entity:<id>`）留了扩展点，样子由 F4e 定。
 - **组字中失焦**照作者定的保持「清掉」：编辑器丢弃拼音，再让系统输入法丢弃。
@@ -240,7 +240,7 @@ Drifting 的正文能在新版里编辑并落盘了：新的 AGPL crate `next/cr
 ### 行内标记
 
 - `ProseDoc::mark` / `unmark` / `toggle_mark` / `set_link`，跨段自动切开。
-- 编辑器：有选区时 ⌘B 等切换选区（全有则去掉，否则全加）；没选区时记成「待用标记」，下一次输入（包括输入法确认）在同一次提交里给新字加上或去掉。光标一动就清掉。
+- 编辑器：有选区时 ⌘B 等切换选区（全有则去掉，否则全加）；没选区时记成「待用标记」，下一次输入（包括输入法确认）在同一次提交里给新字加上或去掉。光标一动就清掉。高亮和行内代码到了字尾不会自己往后长，接着打的字由编辑器照旧带上，直到光标离开或再按一次。
 - 渲染：加粗换字重（正文 600，标题 700），斜体换字形，下划线、删除线自己画（编辑器逐字形绘制，不经 GPUI 的整行绘制），链接用链接色加下划线。
 - 扩展点：`ProseExtension::style_run(marks, &mut RunStyle, style)`，F4e 用它给人物链接上色；点击时用 `ProseEditor::marks_at(chapter, offset)` 查。
 
@@ -308,7 +308,7 @@ Drifting 的正文能在新版里编辑并落盘了：新的 AGPL crate `next/cr
 | `ParagraphIndex`、`ParagraphExtent` | SumTree 段落索引 | 可能变（F4b 要按高度查时会加维度） |
 | `text::segment::{…}` | 一段之内的字素和词 | 可能变（F4c 可能改成带缓存的版本） |
 | `ORIGIN_USER`、`ORIGIN_AGENT_PREFIX`、`ORIGIN_REPAIR` | 来源 | v0 稳定 |
-| `Fragment { paragraphs }`、`FragmentParagraph { text, marks, attrs }`、`PASTED_KEYS`；`PastePlan::new(doc, range, &fragment)`、`.edits(overrides) -> Vec<Edit>`、`.caret()`、`.text()` | 要粘贴的一段富文本，和它怎么进正文（照 ProseMirror 的放法，一次 `edit_batch` 一步撤销），见 [f4e-editor.md 的 PF 一节](f4e-editor.md#pf-从-word-和网页粘贴带格式2026-11-24)（2026-11-24） | 可能变 |
+| `Fragment { paragraphs }`、`FragmentParagraph { text, marks, attrs, embed }`、`PASTED_KEYS`；`PastePlan::new(doc, range, &fragment)`、`.edits(overrides) -> Vec<Edit>`、`.embeds()`（给图和表留的空段）、`.caret()`、`.text()` | 要粘贴的一段富文本，和它怎么进正文（照 ProseMirror 的放法，一次 `edit_batch` 一步撤销），见 [f4e-editor.md 的 PF 一节](f4e-editor.md#pf-从-word-和网页粘贴带格式2026-11-24)（2026-11-24） | 可能变 |
 | `html::parse(html) -> Option<Fragment>`、`html::MAX_HTML_BYTES` | 别的程序的 HTML（Word、网页、Cocoa 由 RTF 转的）读成 `Fragment`：正文有的格式留下，别的只留字；纯函数、不递归、坏 HTML 不失败（2026-11-24） | 可能变 |
 
 ### 排版层（`gpui_prose::layout`，F4b）

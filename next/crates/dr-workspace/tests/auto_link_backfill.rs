@@ -335,7 +335,7 @@ fn the_backfill_links_latin_names_only_between_word_boundaries() {
     assert_eq!(at, vec![std::ops::Range { start: 20, end: 25 }]);
     assert_eq!(
         comment_links(&e, &b, &comment),
-        json!([{"start": 20, "end": 36, "entry": liz}])
+        json!([{"start": 20, "end": 25, "entry": liz}])
     );
     let description = e
         .out("relation_type.list", json!({"book": b}))
@@ -348,8 +348,8 @@ fn the_backfill_links_latin_names_only_between_word_boundaries() {
     assert_eq!(
         description,
         json!({
-            "text": "Elizabeth smiled at Elizabeth Bennet.",
-            "links": [{"start": 20, "end": 36, "entry": liz}],
+            "text": "Elizabeth smiled at Eliza.",
+            "links": [{"start": 20, "end": 25, "entry": liz}],
         })
     );
 }

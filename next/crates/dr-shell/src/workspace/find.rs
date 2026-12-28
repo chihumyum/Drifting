@@ -39,7 +39,7 @@ use gpui::{
 use gpui_prose::ProseEditor;
 use gpui_prose::input::find::{FindEvent, FindOptions, FindScope, FindStatus};
 
-use crate::strings::t;
+use crate::strings::{t, tf};
 
 /// The bar's key context.
 pub const KEY_CONTEXT: &str = "DrFind";
@@ -99,6 +99,9 @@ pub struct FindBar {
     pub results_open: bool,
     scope: FindScope,
     status: FindStatus,
+    /// Matches in the tables of what is searched: said, as neither the steps
+    /// nor the replacing reach them.
+    in_tables: usize,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -203,6 +206,7 @@ impl FindBar {
                 FindScope::Chapter
             },
             status: FindStatus::default(),
+            in_tables: 0,
             _subscriptions: subscriptions,
         };
         if let Some(seed) = selected_seed {
@@ -283,10 +287,10 @@ impl FindBar {
     }
 
     /// Opens or closes the replace row; opened, its field takes the
-    /// keyboard.
+    /// keyboard, or the upper one while there is nothing to look for yet.
     pub fn set_replacing(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.replacing = on;
-        if on {
+        if on && !self.field.read(cx).text().is_empty() {
             self.replace_field.focus_handle(cx).focus(window, cx);
         } else {
             self.field.focus_handle(cx).focus(window, cx);
@@ -375,9 +379,11 @@ impl FindBar {
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
-        let status = self.prose.read(cx).find_status();
-        if status != self.status {
+        let prose = self.prose.read(cx);
+        let (status, in_tables) = (prose.find_status(), prose.find_in_embeds());
+        if status != self.status || in_tables != self.in_tables {
             self.status = status;
+            self.in_tables = in_tables;
             cx.notify();
         }
     }
@@ -492,6 +498,7 @@ impl Render for FindBar {
                     last_chapter = Some(ch);
                     list = list.child(
                         div()
+                            .flex_none()
                             .px(px(8.0))
                             .pt(px(4.0))
                             .font_role(Role::Index)
@@ -505,6 +512,9 @@ impl Render for FindBar {
                 list = list.child(
                     div()
                         .id(ElementId::Name(format!("find-hit-{idx}").into()))
+                        .debug_selector(move || format!("find-hit-{idx}"))
+                        // As tall as its line: more than fit scroll.
+                        .flex_none()
                         .w_full()
                         .px(px(8.0))
                         .py(px(4.0))
@@ -530,7 +540,22 @@ impl Render for FindBar {
             list
         });
         let find_row = div().w_full().flex().flex_row().items_center().gap(px(2.0));
-        let bar_radius = if self.results_open || replacing {
+        let tables_row = (self.in_tables > 0).then(|| {
+            div()
+                .debug_selector(|| "find-in-tables".to_owned())
+                .w_full()
+                .px(px(10.0))
+                .pb(px(2.0))
+                .font_role(Role::Ui)
+                .type_px(s.caption, s.line_caption)
+                .text_color(p.muted().solid())
+                .child(tf(
+                    cx,
+                    keys::find_panel::IN_TABLES,
+                    &[("count", &self.in_tables.to_string())],
+                ))
+        });
+        let bar_radius = if self.results_open || replacing || tables_row.is_some() {
             radius::SHEET
         } else {
             (g::PILL_HEIGHT + 2.0 * g::TRAY_PADDING) / 2.0
@@ -645,6 +670,7 @@ impl Render for FindBar {
         glass::surface(
             Ground::flat(p.page),
             bar.child(find_row)
+                .children(tables_row)
                 .children(module_row)
                 .children(replace_row)
                 .children(results_list),
@@ -738,6 +764,8 @@ impl super::Workspace {
             // The searched editor may have been replaced inside a stable
             // renderer (whole-book reload). Do not leave focus on its old
             // prose, or let the unchanged renderer id suppress the handoff.
+            // Until the next frame that prose still reads as in the page.
+            self.gave_focus = None;
             self.refocus(window, cx);
         }
     }

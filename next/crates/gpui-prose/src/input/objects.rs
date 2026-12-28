@@ -168,17 +168,17 @@ impl ProseEditor {
         }
         let doc = &self.book.chapters[chapter].doc;
         let start = doc.line_start(line);
-        let (range, caret) = if line + 1 < doc.visible_lines() {
-            (start..start + 2, start)
+        let range = if line + 1 < doc.visible_lines() {
+            start..start + 2
         } else if line > 0 {
-            (start - 1..start + 1, start - 1)
+            start - 1..start + 1
         } else {
-            (start..start + 1, start)
+            start..start + 1
         };
         self.edit(window, cx, |doc, sel| {
             doc.checkpoint();
-            doc.delete(range, ORIGIN_USER);
-            *sel = Selection::caret(sel.chapter, caret);
+            let at = doc.delete(range, ORIGIN_USER);
+            *sel = Selection::caret(sel.chapter, at);
         });
     }
 

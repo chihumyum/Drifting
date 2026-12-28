@@ -53,6 +53,8 @@ pub struct MaterialFacts {
     /// The image to show: an image's `display` variant (else `source`),
     /// a PDF's `thumbnail`.
     pub picture: Option<PathBuf>,
+    /// The picture's width and height in pixels, when the library knows.
+    pub picture_size: Option<(u32, u32)>,
     /// Thumbnail path for the 248px hover card preview.
     pub thumb: Option<PathBuf>,
     /// Whether this embedded file has at least one open comment on it (a
@@ -207,16 +209,21 @@ impl MaterialBlock {
         let store = self.host.ws.library();
         let path_of = |variant: Variant| {
             let r = store.asset(id.as_str(), variant).ok()??;
-            r.path.exists().then_some(r.path)
+            r.path.exists().then_some(r)
         };
         let thumb = path_of(Variant::Thumbnail)
             .or_else(|| path_of(Variant::Display))
-            .or_else(|| path_of(Variant::Source));
+            .or_else(|| path_of(Variant::Source))
+            .map(|r| r.path);
         let picture = if rec.kind == "pdf" {
             path_of(Variant::Thumbnail)
         } else {
             path_of(Variant::Display).or_else(|| path_of(Variant::Source))
         };
+        let picture_size = picture
+            .as_ref()
+            .and_then(|r| r.width.zip(r.height))
+            .filter(|(w, h)| *w > 0 && *h > 0);
         // Looked up with the rest of the facts, so again only when the book
         // changes (`EmbedHost::book_changed`), not on every frame.
         let embed_id = self.embed.clone();
@@ -233,7 +240,8 @@ impl MaterialBlock {
         LookupState::Live(MaterialFacts {
             title: rec.name,
             kind: rec.kind,
-            picture,
+            picture: picture.map(|r| r.path),
+            picture_size,
             thumb,
             has_open_comment,
         })
@@ -701,6 +709,36 @@ impl MaterialBlock {
     }
 }
 
+/// The tallest a picture in the text gets.
+const MAX_PICTURE_HEIGHT: f32 = 520.;
+
+/// An image over the width of its slot, as tall as it is at that width: an
+/// `img` by itself takes the height of its pixels, however narrow it is
+/// drawn. One smaller than the slot is not enlarged.
+fn picture_box(path: PathBuf, size: Option<(u32, u32)>) -> AnyElement {
+    let image = img(path)
+        .rounded(px(radius::SM))
+        .object_fit(ObjectFit::Contain);
+    let Some((w, h)) = size.map(|(w, h)| (w as f32, h as f32)) else {
+        return image
+            .w_full()
+            .max_h(px(MAX_PICTURE_HEIGHT))
+            .into_any_element();
+    };
+    div()
+        .w_full()
+        .flex()
+        .justify_center()
+        .child(
+            div()
+                .w_full()
+                .max_w(px(w.min(MAX_PICTURE_HEIGHT * w / h)))
+                .aspect_ratio(w / h)
+                .child(image.size_full()),
+        )
+        .into_any_element()
+}
+
 impl Render for MaterialBlock {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_state();
@@ -729,12 +767,9 @@ impl Render for MaterialBlock {
                     }) => (title, is_pdf, restorable),
                     _ => (None, false, false),
                 };
-                let label = title.unwrap_or_else(|| {
-                    self.material
-                        .as_ref()
-                        .map(|a| a.to_string())
-                        .unwrap_or_default()
-                });
+                // Deleted for good, its name went with it.
+                let named = title.is_some();
+                let label = title.map_or(strings.gone.clone(), Into::into);
                 let gid = format!("dr-editor-gone-{}", self.embed);
                 div()
                     .id(id)
@@ -764,7 +799,7 @@ impl Render for MaterialBlock {
                             .min_w_0()
                             .overflow_hidden()
                             .whitespace_nowrap()
-                            .line_through()
+                            .when(named, |d| d.line_through())
                             .font_role(Role::Ui)
                             .type_px(s.secondary, s.line_body)
                             .text_color(p.ink(4).solid())
@@ -853,13 +888,7 @@ impl Render for MaterialBlock {
                                         pick_ent.update(cx, |b, cx| b.select(window, cx));
                                     }
                                 })
-                                .child(
-                                    img(path)
-                                        .w_full()
-                                        .max_h(px(520.))
-                                        .rounded(px(radius::SM))
-                                        .object_fit(ObjectFit::Contain),
-                                )
+                                .child(picture_box(path, facts.picture_size))
                                 .children(comment_dot(facts.has_open_comment))
                                 .into_any_element()
                         }

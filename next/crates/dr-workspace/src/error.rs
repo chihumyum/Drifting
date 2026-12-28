@@ -38,6 +38,10 @@ pub enum WsError {
     /// The command needs a newer state than the caller saw.
     #[error("conflict: {0}")]
     Conflict(String),
+    /// An undo or redo step would put back what was changed again since: it
+    /// is passed over, and the next undo or redo goes on to the step after.
+    #[error("changed again since: the step is passed over")]
+    StepPassed,
     /// No command or query is registered under this name.
     #[error("unknown command {0}")]
     UnknownCommand(String),
@@ -110,7 +114,7 @@ impl WsError {
             WsError::NameTaken { .. } => "name_taken".into(),
             WsError::Locked(_) => "locked".into(),
             WsError::Ambiguous(_) => "ambiguous".into(),
-            WsError::Conflict(_) => "conflict".into(),
+            WsError::Conflict(_) | WsError::StepPassed => "conflict".into(),
             WsError::UnknownCommand(_) => "unknown_command".into(),
             WsError::BadInput { .. } => "bad_input".into(),
             WsError::Fault(_) => "fault".into(),

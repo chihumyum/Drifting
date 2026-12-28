@@ -33,6 +33,7 @@ fn para(text: &str, attrs: Attrs<'_>) -> FragmentParagraph {
         text: text.into(),
         marks: Vec::new(),
         attrs: a,
+        embed: false,
     }
 }
 
@@ -420,4 +421,113 @@ fn an_empty_fragment_deletes_the_selection() {
     let mut d = doc(&[("abcd", &[])]);
     assert_eq!(paste(&mut d, 1..3, &f), 1);
     assert_eq!(state(&d), ["|ad"]);
+}
+
+/// Whole lines, moved with their line break: they keep their looks and
+/// change nothing they land next to. The paragraph under them took the look
+/// of the one that had stood after them (X-exp2-2).
+#[test]
+fn whole_lines_leave_the_paragraph_they_land_at_as_it_was() {
+    let (h1, task) = (h1(), {
+        vec![
+            (block::LIST, LoroValue::from("task")),
+            (block::CHECKED, LoroValue::Bool(true)),
+        ]
+    });
+    // The fragment of 第三段 and its line break, as copied in front of a
+    // heading.
+    let line = |look: Attrs<'_>, next: Attrs<'_>| vec![para("第三段", look), para("", next)];
+    let body = |d: &[(&str, Attrs<'_>)], want: &[&str]| {
+        case(d, 0..0, line(&[], &h1), want);
+    };
+    body(&[("第一段", &[])], &["|第三段", "|第一段"]);
+    body(&[("标题", &h1)], &["|第三段", "heading=1|标题"]);
+    // In front of a done item it is an item of the list, not done.
+    body(
+        &[("画地图", &task)],
+        &["list=task|第三段", "list=task checked|画地图"],
+    );
+    // A heading's line keeps being one.
+    case(
+        &[("第一段", &[])],
+        0..0,
+        line(&h1, &[]),
+        &["heading=1|第三段", "|第一段"],
+    );
+    // In the middle of a paragraph: its first half goes on in the line, its
+    // second half is as it was.
+    case(
+        &[("前后", &h1)],
+        1..1,
+        line(&[], &task),
+        &["heading=1|前第三段", "heading=1|后"],
+    );
+    // Over other whole lines, and in an empty paragraph.
+    case(
+        &[("旧的", &task), ("后面", &h1)],
+        0..3,
+        line(&[], &task),
+        &["|第三段", "heading=1|后面"],
+    );
+    case(
+        &[("", &h1)],
+        0..0,
+        line(&[], &task),
+        &["|第三段", "heading=1|"],
+    );
+}
+
+/// An embed is pasted as an empty paragraph for the host to fill, never in a
+/// paragraph with text, and the caret goes after it.
+#[test]
+fn embeds_get_paragraphs_of_their_own() {
+    let embed = || FragmentParagraph {
+        text: "\u{FFFC}".into(),
+        embed: true,
+        ..Default::default()
+    };
+    let h1 = h1();
+    let check = |d: &[(&str, Attrs<'_>)], at: usize, pasted: Vec<_>, want: &[&str]| {
+        let mut d = doc(d);
+        let f = frag(pasted);
+        let plan = PastePlan::new(&d, at..at, &f);
+        let (embeds, caret) = (plan.embeds().to_vec(), plan.caret());
+        paste(&mut d, at..at, &f);
+        // As the host does.
+        for at in embeds {
+            assert_eq!(d.line(d.line_of(at)).chars, 0);
+            d.replace(at..at, "图", ORIGIN_USER);
+        }
+        assert_eq!(state(&d), want);
+        caret
+    };
+    // In a heading: around it, both halves headings as they were.
+    let caret = check(
+        &[("前后", &h1)],
+        1,
+        vec![embed()],
+        &["heading=1|前", "|图", "heading=1|后"],
+    );
+    assert_eq!(caret, 4);
+    // In an empty paragraph, and after a paragraph: one to go on in.
+    assert_eq!(check(&[("", &[])], 0, vec![embed()], &["|图", "|"]), 2);
+    assert_eq!(
+        check(&[("甲", &[])], 1, vec![embed()], &["|甲", "|图", "|"]),
+        4
+    );
+    // With text around it and with its line break.
+    let caret = check(
+        &[("前后", &[])],
+        1,
+        vec![para("一", &[]), embed(), embed(), para("二", &h1)],
+        &["|前一", "|图", "|图", "heading=1|二后"],
+    );
+    assert_eq!(caret, 8);
+    let caret = check(
+        &[("后", &h1)],
+        0,
+        vec![embed(), para("", &[])],
+        &["|图", "heading=1|后"],
+    );
+    assert_eq!(caret, 2);
 }

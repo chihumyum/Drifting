@@ -680,6 +680,13 @@ impl TableView {
         ))
     }
 
+    /// The focused cell's row and column, and where the caret is in it.
+    pub(crate) fn focused_at(&self, window: &Window, cx: &App) -> Option<(usize, usize, usize)> {
+        let key = self.focused(window, cx)?;
+        let (row, col) = self.index_of(&key)?;
+        Some((row, col, self.cells[&key].editor.read(cx).selection().head))
+    }
+
     /// Puts the caret in cell (`row`, `col`): at its start or its end.
     pub fn focus_cell(
         &mut self,
@@ -689,16 +696,26 @@ impl TableView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let at = if at_end { usize::MAX } else { 0 };
+        self.focus_cell_at(row, col, at, window, cx);
+    }
+
+    /// Puts the caret in cell (`row`, `col`), `at` characters in or at its
+    /// end.
+    pub(crate) fn focus_cell_at(
+        &mut self,
+        row: usize,
+        col: usize,
+        at: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.sync(window, cx);
         let Some(view) = self.key_at(row, col).and_then(|k| self.cells.get(&k)) else {
             return;
         };
         view.editor.update(cx, |e, cx| {
-            let at = if at_end {
-                e.book().chapters[0].doc.max_cursor()
-            } else {
-                0
-            };
+            let at = at.min(e.book().chapters[0].doc.max_cursor());
             e.focus_at(0, at, window, cx);
         });
         cx.notify();
@@ -827,7 +844,7 @@ impl TableView {
 
     /// One commit on the table's structure, folded into the history as its
     /// own step.
-    fn write<R: Send + 'static>(
+    fn write<R: Clone + Send + 'static>(
         &mut self,
         cx: &mut Context<Self>,
         f: impl FnOnce(&TableWriter) -> dr_doc::Result<R> + Send + 'static,
@@ -836,7 +853,7 @@ impl TableView {
     }
 
     /// [`TableView::write`], as a step of its own or joined to the last.
-    fn write_step<R: Send + 'static>(
+    fn write_step<R: Clone + Send + 'static>(
         &mut self,
         cx: &mut Context<Self>,
         new_step: bool,
@@ -846,7 +863,7 @@ impl TableView {
         self.write_step_observed(cx, new_step, WriteObservation::Displayed(observed), f)
     }
 
-    fn write_step_observed<R: Send + 'static>(
+    fn write_step_observed<R: Clone + Send + 'static>(
         &mut self,
         cx: &mut Context<Self>,
         new_step: bool,
@@ -859,11 +876,11 @@ impl TableView {
         let document = match self.host.handle.read(LoroDoc::clone) {
             Ok(doc) => doc,
             Err(e) => {
-                crate::links::clipboard_refused(cx, e);
+                crate::links::clipboard_refused(cx, crate::links::Refused::Edit, e);
                 return None;
             }
         };
-        let written = self.host.session.edit(move |txn| {
+        let written = self.host.session.edit_shown(move |txn| {
             let before = feed.commits();
             {
                 let valid = match observed {
@@ -904,6 +921,7 @@ impl TableView {
                         _ => {
                             crate::links::clipboard_refused(
                                 cx,
+                                crate::links::Refused::Edit,
                                 "table changed after accepted write",
                             );
                             self.end_cell_selection(cx);
@@ -913,7 +931,7 @@ impl TableView {
                 Some(result)
             }
             Err(e) => {
-                crate::links::clipboard_refused(cx, e);
+                crate::links::clipboard_refused(cx, crate::links::Refused::Edit, e);
                 None
             }
         }
@@ -1088,7 +1106,7 @@ impl TableView {
                 if let Err(e) =
                     crate::clipboard::validate(&cell_line(text), clip::marks_at(&marks, r, c))
                 {
-                    crate::links::clipboard_refused(cx, e);
+                    crate::links::clipboard_refused(cx, crate::links::Refused::Paste, e);
                     return;
                 }
             }
@@ -1152,7 +1170,7 @@ impl TableView {
         let marks = match clip::marks_from_clipboard(&item) {
             Ok(m) => m,
             Err(e) => {
-                crate::links::clipboard_refused(cx, e);
+                crate::links::clipboard_refused(cx, crate::links::Refused::Paste, e);
                 return true;
             }
         };

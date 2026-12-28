@@ -14,7 +14,7 @@ use super::{
 };
 use crate::{
     ProseEditor,
-    schema::{LINE_BREAK, block, inline},
+    schema::{LINE_BREAK, OBJECT, block, inline},
     text::{BlockKind, Edit, ORIGIN_USER},
 };
 
@@ -83,8 +83,8 @@ impl ProseEditor {
             if doc.slice(range.clone()).contains('\n') {
                 doc.checkpoint();
             }
-            doc.delete(range.clone(), ORIGIN_USER);
-            *sel = Selection::caret(sel.chapter, range.start);
+            let caret = doc.delete(range.clone(), ORIGIN_USER);
+            *sel = Selection::caret(sel.chapter, caret);
         });
     }
 
@@ -433,14 +433,14 @@ impl ProseEditor {
         let overrides = std::mem::take(&mut self.pending_marks);
         let mut buf = [0u8; 4];
         let lb = LINE_BREAK.encode_utf8(&mut buf);
-        if self.replace_across(lb, &overrides, window, cx) {
-            return;
+        if !self.replace_across(lb, &overrides, window, cx) {
+            self.edit(window, cx, |doc, sel| {
+                doc.checkpoint();
+                let inserted = doc.replace_styled(sel.range(), lb, &overrides, ORIGIN_USER);
+                *sel = Selection::caret(sel.chapter, inserted.end);
+            });
         }
-        self.edit(window, cx, |doc, sel| {
-            doc.checkpoint();
-            let inserted = doc.replace_styled(sel.range(), lb, &overrides, ORIGIN_USER);
-            *sel = Selection::caret(sel.chapter, inserted.end);
-        });
+        self.keep_chosen_marks(overrides);
     }
 
     pub(crate) fn on_newline(&mut self, _: &Newline, window: &mut Window, cx: &mut Context<Self>) {
@@ -468,17 +468,21 @@ impl ProseEditor {
         self.replace_across("", &[], window, cx);
         self.edit(window, cx, |doc, sel| {
             let range = sel.range();
+            let mut at = range.start;
             doc.checkpoint();
             if !range.is_empty() {
-                doc.delete(range.clone(), ORIGIN_USER);
+                at = doc.delete(range, ORIGIN_USER);
                 doc.checkpoint();
             }
-            let caret = doc.split(range.start, ORIGIN_USER);
+            let caret = doc.split(at, ORIGIN_USER);
             *sel = Selection::caret(sel.chapter, caret);
         });
     }
 
     fn set_kind(&mut self, kind: BlockKind, window: &mut Window, cx: &mut Context<Self>) {
+        if self.composition.is_some() {
+            return;
+        }
         if self.selection.spans_chapters() {
             self.set_kind_across(kind, window, cx);
             return;
@@ -495,6 +499,9 @@ impl ProseEditor {
     }
 
     pub(crate) fn on_set_body(&mut self, _: &SetBody, window: &mut Window, cx: &mut Context<Self>) {
+        if self.composition.is_some() {
+            return;
+        }
         self.pending_marks.clear();
         if self.selection.spans_chapters() {
             self.set_body_across(CLEAR_BLOCK_KEYS, CLEAR_INLINE_KEYS, window, cx);
@@ -660,6 +667,11 @@ impl ProseEditor {
             // With the rest of its edit group, if it is part of an edit
             // across chapters.
             let result = self.undo_grouped(chapter, cx);
+            let refused = self.book.chapters[chapter].doc.take_refused();
+            if refused {
+                // Not all of the step could be undone: it is still the next.
+                self.undo_chapters.push(chapter);
+            }
             if let Some(cursor) = result {
                 self.redo_chapters.push(chapter);
                 if let Some(cursor) = cursor {
@@ -667,6 +679,9 @@ impl ProseEditor {
                     self.clamp_selection();
                 }
                 self.after_history_step(chapter, window, cx);
+                return;
+            }
+            if refused {
                 return;
             }
         }
@@ -678,6 +693,10 @@ impl ProseEditor {
         }
         while let Some(chapter) = self.redo_chapters.pop() {
             let result = self.redo_grouped(chapter, cx);
+            let refused = self.book.chapters[chapter].doc.take_refused();
+            if refused {
+                self.redo_chapters.push(chapter);
+            }
             if let Some(cursor) = result {
                 self.undo_chapters.push(chapter);
                 if let Some(cursor) = cursor {
@@ -685,6 +704,9 @@ impl ProseEditor {
                     self.clamp_selection();
                 }
                 self.after_history_step(chapter, window, cx);
+                return;
+            }
+            if refused {
                 return;
             }
         }
@@ -726,6 +748,18 @@ impl ProseEditor {
             return;
         }
         let text = text.replace("\r\n", "\n").replace('\r', "\n");
+        // Other programs put an embed's placeholder in the text where a
+        // picture was: it is not text. With nothing beside it there is
+        // nothing to paste, and what is selected stays.
+        let text = if text.contains(OBJECT) {
+            let text = text.replace(OBJECT, "");
+            if text.trim().is_empty() {
+                return;
+            }
+            text
+        } else {
+            text
+        };
         // Never over a selected embed or onto a horizontal rule (`objects.rs`).
         self.leave_embed_for_text(&mut None, window, cx);
         self.leave_rule_for_text(window, cx);

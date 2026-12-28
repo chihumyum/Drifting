@@ -47,6 +47,8 @@ pub struct EditorFileStrings {
     pub locate_in_library: SharedString,
     pub remove_from_prose: SharedString,
     pub restore: SharedString,
+    /// In place of a file deleted for good.
+    pub gone: SharedString,
     pub kind_image: SharedString,
     pub kind_pdf: SharedString,
     pub write_comment: SharedString,
@@ -110,6 +112,7 @@ impl Default for EditorFileStrings {
             locate_in_library: "在素材库里找到".into(),
             remove_from_prose: "从正文拿走".into(),
             restore: "恢复".into(),
+            gone: "文件不在了".into(),
             kind_image: "图片".into(),
             kind_pdf: "PDF".into(),
             write_comment: "写批注".into(),

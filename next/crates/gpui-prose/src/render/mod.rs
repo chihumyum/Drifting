@@ -24,6 +24,7 @@ pub mod paint;
 pub mod runs;
 pub mod sand;
 pub mod state;
+pub(crate) mod thumb;
 pub mod ticks;
 
 #[cfg(test)]

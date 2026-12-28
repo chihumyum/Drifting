@@ -107,6 +107,11 @@ pub struct EditResult {
     /// Items the commit pushed onto the author's undo stack (0 when the
     /// origin is not the author's, or nothing changed).
     pub undo_items: usize,
+    /// Events that were waiting for the editor when the edit was made (other
+    /// writers' commits it had not taken yet): they come before the edit's
+    /// own in the next [`ProseSource::take_events`]. A single-threaded
+    /// source has none.
+    pub waiting: usize,
 }
 
 impl EditResult {
@@ -153,6 +158,14 @@ pub trait ProseSource: Send {
             merged.merge(self.edit(edit.clone(), origin));
         }
         merged
+    }
+
+    /// Whether the last edit, undo or redo was refused: it was not written,
+    /// or not all of it (the document cannot be stored, the edit does not
+    /// fit it). The editor then keeps the caret where the author left it,
+    /// and the step it was to undo.
+    fn take_refused(&mut self) -> bool {
+        false
     }
 
     /// Undoes one item of the author's undo stack. Returns whether anything

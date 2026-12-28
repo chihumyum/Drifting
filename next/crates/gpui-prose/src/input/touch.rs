@@ -83,10 +83,10 @@ impl ProseEditor {
         self.input.touch.on
     }
 
-    /// How much of the page's top and bottom something covers (the status
-    /// bar; the keyboard and the row on it). The caret stays clear of it:
-    /// when the cover changes over a caret that has the keyboard, the page
-    /// goes to it.
+    /// How much of the page's top and bottom something covers (the tabs over
+    /// it; a phone's status bar, its keyboard and the row on it). The caret
+    /// stays clear of it: when the cover changes over a caret that has the
+    /// keyboard, the page goes to it.
     pub fn set_covered(
         &mut self,
         top: Pixels,

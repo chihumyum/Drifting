@@ -174,7 +174,9 @@
     "open": "History snapshots…",
     "save": "Save snapshot",
     "title": "History snapshots",
-    "unreadable": "The snapshots can’t be read. What is here now has not changed."
+    "unreadable": "The snapshots can’t be read. What is here now has not changed.",
+    "undoChanged": "This was changed after the snapshot was restored, so that step can’t be undone. Undo again for the step before it.",
+    "redoChanged": "This changed after the restore was undone, so that step can’t be redone."
   },
   "fileSheet": {
     "save": "Save to file"
@@ -182,7 +184,8 @@
   "findPanel": {
     "replace": "Replace",
     "replaceAll": "Replace all",
-    "replacePlaceholder": "Replace with…"
+    "replacePlaceholder": "Replace with…",
+    "inTables": "{{count}} more in tables"
   },
   "import": {
     "v1": {
@@ -903,7 +906,12 @@
     "unlocated": "Original place missing",
     "viewOriginal": "View original",
     "wholeFile": "Whole file",
-    "writeComment": "Write comment"
+    "writeComment": "Write comment",
+    "oneEntryOnly": "A comment can only be on text in one entry.",
+    "goneElsewhere": "This comment was deleted somewhere else.",
+    "saveAsNew": "Save as a new one",
+    "dropWords": "Discard",
+    "unsavedComment": "A comment in Review is not saved. See to it first."
   },
   "v3Settings": {
     "codeCopied": "Copied",
@@ -1084,7 +1092,14 @@
     "viewList": "List",
     "viewMasonry": "Masonry",
     "keptHere": "Over 64 MB, so it does not sync: it is on this device only.",
-    "keptElsewhere": "Over 64 MB, so it does not sync: the file is on another device."
+    "keptElsewhere": "Over 64 MB, so it does not sync: the file is on another device.",
+    "notCopied": "Nothing was copied.",
+    "notPasted": "Nothing was pasted.",
+    "cannotOpen": "This file can’t be opened.",
+    "gone": "File no longer here",
+    "notPictureOrPdf": "not an image or a PDF",
+    "unreadable": "the image is damaged",
+    "someSkipped": "{{count}} files were not added: {{names}}"
   },
   "v5Fill": {
     "attached": "Hangs on",
