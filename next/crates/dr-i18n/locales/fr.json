@@ -1626,7 +1626,7 @@
           "silent": "Aucune réponse.",
           "start": "Impossible de le démarrer. Vérifiez l’exécutable, les arguments et le dossier de travail ; les chemins doivent être absolus.",
           "tools": "Il est connecté, mais la liste de ses outils n’a pas pu être lue.",
-          "unreachable": "Connexion impossible. Vérifiez l’adresse ou la commande, et qu’il s’agit d’un serveur MCP."
+          "unreachable": "Connexion impossible. Vérifiez l’adresse ou la commande et, s’il faut une clé, les valeurs secrètes."
         },
         "url": "Point d’accès MCP"
       },

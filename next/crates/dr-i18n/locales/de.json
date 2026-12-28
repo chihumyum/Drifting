@@ -1605,7 +1605,7 @@
           "silent": "Keine Antwort.",
           "start": "Der Start ist fehlgeschlagen. Prüfe Programm, Argumente und Arbeitsverzeichnis; Pfade müssen absolut sein.",
           "tools": "Verbunden, aber die Liste der Werkzeuge ließ sich nicht lesen.",
-          "unreachable": "Keine Verbindung. Prüfe die Adresse oder den Befehl und ob es ein MCP-Server ist."
+          "unreachable": "Keine Verbindung. Prüfe die Adresse oder den Befehl und, falls ein Schlüssel nötig ist, die geheimen Werte."
         },
         "url": "MCP-Endpunkt"
       },

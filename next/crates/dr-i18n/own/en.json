@@ -686,7 +686,7 @@
           "silent": "It did not answer.",
           "start": "It could not be started. Check the executable, the arguments and the working directory; paths must be absolute.",
           "tools": "It is connected, but its list of tools could not be read.",
-          "unreachable": "It could not be reached. Check the address or the command, and that it is an MCP server."
+          "unreachable": "It could not be reached. Check the address or the command, and the secret values if it needs a key."
         }
       }
     },

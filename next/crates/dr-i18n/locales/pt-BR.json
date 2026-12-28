@@ -1626,7 +1626,7 @@
           "silent": "Não respondeu.",
           "start": "Não foi possível iniciar. Confira o executável, os argumentos e a pasta de trabalho; os caminhos devem ser absolutos.",
           "tools": "Está conectado, mas não foi possível ler a lista de ferramentas.",
-          "unreachable": "Não foi possível conectar. Confira o endereço ou o comando e se é um servidor MCP."
+          "unreachable": "Não foi possível conectar. Confira o endereço ou o comando e, se precisar de chave, os valores secretos."
         },
         "url": "Endpoint MCP"
       },

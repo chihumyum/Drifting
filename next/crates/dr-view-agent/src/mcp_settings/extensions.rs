@@ -971,7 +971,13 @@ impl Render for ExtensionsView {
                 note(t(cx, k::LOAD_FAILED), window, cx).debug_selector(|| "mcp-load-error".into()),
             );
         }
-        if let Some(error) = self.error.as_deref() {
+        // Said once: a server it is about says it in its own row.
+        let said = |error: &str| {
+            servers.iter().any(
+                |server| matches!(&server.status, Status::Failed { message } if message == error),
+            )
+        };
+        if let Some(error) = self.error.as_deref().filter(|error| !said(error)) {
             col = col.child(note(trouble(error, cx), window, cx));
         }
         if let Some(target) = self.confirm_delete.clone() {
