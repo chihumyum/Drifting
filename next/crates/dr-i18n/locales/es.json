@@ -1101,6 +1101,7 @@
     },
     "remove": "Quitar",
     "rescued": {
+      "lost": "Se eliminó definitivamente, junto con cambios que aún no se habían sincronizado: {{titles}}.",
       "outermost": "«{{from}}» se eliminó definitivamente. Lo que otro dispositivo estaba escribiendo ahí sigue aquí, ahora en el nivel superior: {{titles}}.",
       "under": "«{{from}}» se eliminó definitivamente. Lo que otro dispositivo estaba escribiendo ahí sigue aquí, ahora en «{{home}}»: {{titles}}."
     },

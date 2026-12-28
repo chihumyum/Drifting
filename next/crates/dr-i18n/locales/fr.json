@@ -1101,6 +1101,7 @@
     },
     "remove": "Retirer",
     "rescued": {
+      "lost": "Supprimé définitivement, avec des modifications qui n’étaient pas encore synchronisées : {{titles}}.",
       "outermost": "« {{from}} » a été supprimé définitivement. Ce qu’un autre appareil y écrivait est toujours là, maintenant au premier niveau : {{titles}}.",
       "under": "« {{from}} » a été supprimé définitivement. Ce qu’un autre appareil y écrivait est toujours là, maintenant dans « {{home}} » : {{titles}}."
     },

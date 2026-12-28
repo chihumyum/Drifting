@@ -1094,6 +1094,7 @@
     },
     "remove": "Entfernen",
     "rescued": {
+      "lost": "Endgültig gelöscht, samt Änderungen, die noch nicht synchronisiert waren: {{titles}}.",
       "outermost": "„{{from}}“ wurde endgültig gelöscht. Was ein anderes Gerät gerade darin schrieb, ist noch da, jetzt auf der obersten Ebene: {{titles}}.",
       "under": "„{{from}}“ wurde endgültig gelöscht. Was ein anderes Gerät gerade darin schrieb, ist noch da, jetzt in „{{home}}“: {{titles}}."
     },
