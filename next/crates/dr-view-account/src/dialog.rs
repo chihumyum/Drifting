@@ -668,6 +668,7 @@ pub(crate) enum AuthStep {
 /// and when it said nothing, the step's own failure.
 pub(crate) fn map_auth_error(err: &AccountError, step: AuthStep, cx: &App) -> SharedString {
     use keys::auth::errors as e;
+    log::warn!("sign-in: {step:?} failed: {:?}", err.code);
     let key: Key = match err.code {
         AccountErrorCode::MailQuotaExhausted => e::MAIL_QUOTA_EXHAUSTED,
         AccountErrorCode::MailDeliveryFailed => e::MAIL_DELIVERY_FAILED,
@@ -1175,7 +1176,13 @@ impl Render for AuthDialog {
                     .type_px(s.secondary, s.line_body)
                     .text_color(color)
                     .child(sand::icon(Icon::StatusWarning, 14.0, color))
-                    .child(err.clone()),
+                    .child(
+                        div()
+                            .debug_selector(|| "auth-error".into())
+                            .flex_1()
+                            .min_w_0()
+                            .child(dr_ui::text::wrapped(err.clone())),
+                    ),
             );
         }
 
@@ -1519,6 +1526,31 @@ mod tests {
         window
             .update(vcx, |d, _, _| d.error.clone())
             .expect("dialog")
+    }
+
+    /// ACC-005: a long failure ran out of the dialog on one line.
+    #[gpui::test]
+    fn a_long_failure_is_read_to_its_end(cx: &mut TestAppContext) {
+        let server = FakeAuthServer::start();
+        let tmp = TempDir::new().expect("tempdir");
+        start(service(&server, &tmp), cx);
+        let (window, mut vcx, _) = open(cx);
+        vcx.simulate_resize(gpui::size(px(700.0), px(800.0)));
+        let height = |vcx: &mut VisualTestContext, text: String| {
+            window
+                .update(vcx, |d, _, cx| {
+                    d.error = Some(text.into());
+                    cx.notify();
+                })
+                .expect("dialog");
+            vcx.run_until_parked();
+            let at = vcx.debug_bounds("auth-error").expect("the failure");
+            assert!(at.size.width <= px(WIDTH), "{at:?}");
+            at.size.height
+        };
+        let one = height(&mut vcx, "不对".into());
+        let long = height(&mut vcx, "这个邮箱还没有注册，先去注册一个账号。".repeat(4));
+        assert!(long >= one * 2.0, "{long:?} of {one:?}");
     }
 
     /// 2026-12-17 作者定 (0.1's `authErrorMessage`): mail that cannot go out,

@@ -1551,13 +1551,16 @@ impl Step for WelcomeStep {
         let google_enabled = cx
             .try_global::<Service>()
             .is_some_and(|svc| svc.state.providers.google);
-        let done_google = done.clone();
-        let done_email = done.clone();
-        let done_local = done;
-
+        // Only an account, or going on without one, answers it: whoever
+        // closes the sign-in is back here.
+        let answered: Done = Rc::new(move |window, cx| {
+            Settings::set_device_memory(cx, FIRST_RUN_ACCOUNT_SEEN_KEY, Some(true.into()));
+            done(window, cx);
+        });
         if theme.touch() {
-            return phone_welcome(google_enabled, done_local, &theme, window, cx);
+            return phone_welcome(google_enabled, answered, &theme, window, cx);
         }
+        let (by_google, by_email, locally) = (answered.clone(), answered.clone(), answered);
 
         div()
             .p(px(space::S8))
@@ -1583,13 +1586,7 @@ impl Step for WelcomeStep {
                         ),
                     )
                     .on_click(move |_, window, cx| {
-                        Settings::set_device_memory(
-                            cx,
-                            FIRST_RUN_ACCOUNT_SEEN_KEY,
-                            Some(true.into()),
-                        );
-                        done_google(window, cx);
-                        open_auth_dialog_google(window, cx);
+                        open_auth(true, Some(by_google.clone()), window, cx);
                     }),
                 )
             })
@@ -1601,28 +1598,14 @@ impl Step for WelcomeStep {
                     .justify_end()
                     .gap(px(space::S3))
                     .child(
-                        Button::new("first-run-local", t(cx, keys::first_run::LOCAL)).on_click(
-                            move |_, window, cx| {
-                                Settings::set_device_memory(
-                                    cx,
-                                    FIRST_RUN_ACCOUNT_SEEN_KEY,
-                                    Some(true.into()),
-                                );
-                                done_local(window, cx);
-                            },
-                        ),
+                        Button::new("first-run-local", t(cx, keys::first_run::LOCAL))
+                            .on_click(move |_, window, cx| locally(window, cx)),
                     )
                     .child(
                         Button::new("first-run-email", t(cx, keys::first_run::EMAIL))
                             .primary()
                             .on_click(move |_, window, cx| {
-                                Settings::set_device_memory(
-                                    cx,
-                                    FIRST_RUN_ACCOUNT_SEEN_KEY,
-                                    Some(true.into()),
-                                );
-                                done_email(window, cx);
-                                open_auth_dialog(window, cx);
+                                open_auth(false, Some(by_email.clone()), window, cx);
                             }),
                     ),
             )
@@ -1633,20 +1616,15 @@ impl Step for WelcomeStep {
 
 /// The welcome under a finger (the phone prototype's `fr`): the ways on one
 /// under the other, each across the card, the consent line under them. The
-/// sign-in's pages lie over it, and the way back from them is here: only an
-/// account, or going on without one, answers it.
+/// sign-in's pages lie over it, and the way back from them is here.
 fn phone_welcome(
     google: bool,
-    done: Done,
+    answered: Done,
     theme: &Theme,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
     let p = theme.palette;
-    let answered: Done = Rc::new(move |window, cx| {
-        Settings::set_device_memory(cx, FIRST_RUN_ACCOUNT_SEEN_KEY, Some(true.into()));
-        done(window, cx);
-    });
     let account = |id: &'static str, label: SharedString, google: bool| {
         let answered = answered.clone();
         Button::new(id, label)
@@ -1877,6 +1855,17 @@ mod tests {
     /// answer: pressing 「用邮箱继续」 is not one, going on locally is.
     #[gpui::test]
     fn on_a_phone_the_welcome_waits_for_an_answer(cx: &mut TestAppContext) {
+        the_welcome_waits_for_an_answer(true, cx);
+    }
+
+    /// ACC-003: on a computer the card was gone for good once either way in
+    /// was pressed, signed in or not.
+    #[gpui::test]
+    fn on_a_computer_the_welcome_waits_for_an_answer(cx: &mut TestAppContext) {
+        the_welcome_waits_for_an_answer(false, cx);
+    }
+
+    fn the_welcome_waits_for_an_answer(phone: bool, cx: &mut TestAppContext) {
         let server = FakeAuthServer::start();
         let tmp = TempDir::new().expect("tempdir");
         let svc = Arc::new(
@@ -1897,7 +1886,7 @@ mod tests {
                 cx,
             );
             init(Service::with_service(svc), cx);
-            dr_ui::touch::set_phone(true, cx);
+            dr_ui::touch::set_phone(phone, cx);
         });
 
         struct Welcome(Rc<std::cell::Cell<u32>>);
@@ -1928,7 +1917,9 @@ mod tests {
                 window.draw(cx).clear(cx)
             });
             let way = cx.debug_bounds(id).unwrap_or_else(|| panic!("no {id}"));
-            assert!(way.size.height >= px(44.0), "{id} under a finger: {way:?}");
+            if phone {
+                assert!(way.size.height >= px(44.0), "{id} under a finger: {way:?}");
+            }
             assert!(
                 way.right() <= px(361.0),
                 "{id} wider than the card: {way:?}"

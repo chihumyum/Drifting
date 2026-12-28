@@ -395,6 +395,15 @@ impl AccountSettingsView {
     }
 }
 
+/// How the account stands, for what the page says and offers: the session is
+/// not asked again while the network is away, but sync notices.
+fn standing(state: &dr_account::AccountState, cx: &App) -> SessionStatus {
+    match state.status {
+        SessionStatus::Connected if dr_shell::sync::status(cx).offline => SessionStatus::Offline,
+        status => status,
+    }
+}
+
 fn map_account_error(err: &AccountError, cx: &App) -> SharedString {
     map_account_error_code(err.code, cx)
 }
@@ -430,8 +439,9 @@ impl Render for AccountSettingsView {
         let entity = cx.entity();
 
         let (state, _, signing_out) = shown_account_state(cx);
+        let standing = standing(&state, cx);
 
-        let status_desc = match state.status {
+        let status_desc = match standing {
             SessionStatus::SignedOut => t(cx, sess::SIGNED_OUT),
             SessionStatus::Checking => t(cx, sess::CHECKING),
             SessionStatus::Connected => t(cx, sess::CONNECTED),
@@ -892,7 +902,9 @@ impl Render for AccountSettingsView {
             col = col
                 .child(profile_section)
                 .child(password_section)
-                .child(deletion_row);
+                .when(standing == SessionStatus::Connected, |col| {
+                    col.child(deletion_row)
+                });
         }
 
         col.into_any_element()
