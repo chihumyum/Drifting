@@ -181,6 +181,28 @@ pub mod v3 {
         Trashed(dr_shell::v3::trash::TrashRow),
     }
 
+    impl Row {
+        /// Whether `next` is this row in the list laid out again: a line of
+        /// tiles begins with others once the column's width changed.
+        fn is_still(&self, next: &Row) -> bool {
+            match (self, next) {
+                (
+                    Row::Tiles { ids, depth, host },
+                    Row::Tiles {
+                        ids: next,
+                        depth: next_depth,
+                        host: next_host,
+                    },
+                ) => {
+                    depth == next_depth
+                        && host == next_host
+                        && ids.first().is_some_and(|id| next.contains(id))
+                }
+                _ => next == self,
+            }
+        }
+    }
+
     /// What lives under `level` and what is attached to it (the outermost
     /// entries for [`ROOT_LEVEL`], which nothing is attached to).
     fn below(v: &dr_shell::book::v3::BookV3, level: &str) -> Option<(Vec<String>, Vec<String>)> {
@@ -931,10 +953,74 @@ pub mod v3 {
         slip::register(cx);
     }
 
+    /// Where the lists of the left column were left, for as long as the app
+    /// runs: another book opened makes them afresh, and coming back to this
+    /// one finds them where they were.
+    #[derive(Default)]
+    struct Places(HashMap<(String, String, &'static str), Place>);
+    impl Global for Places {}
+    struct Place {
+        folded: BTreeSet<String>,
+        top: Option<(Row, Pixels)>,
+    }
+
+    impl LevelDisplay {
+        fn place_key(&self) -> Option<(String, String, &'static str)> {
+            let display = match self.display {
+                Display::Compact => "compact",
+                Display::List => "list",
+                _ => return None,
+            };
+            self.host.surface.is_sidebar().then(|| {
+                let host = &self.host;
+                (host.page.book_id.clone(), host.level.clone(), display)
+            })
+        }
+
+        fn leave_place(&mut self, cx: &mut App) {
+            let Some(key) = self.place_key() else {
+                return;
+            };
+            let at = self.list.logical_scroll_top();
+            let place = Place {
+                folded: self.folded.clone(),
+                top: self
+                    .rows
+                    .get(at.item_ix)
+                    .map(|row| (row.clone(), at.offset_in_item)),
+            };
+            cx.default_global::<Places>().0.insert(key, place);
+        }
+
+        fn take_place(&mut self, cx: &mut App) {
+            let Some(key) = self.place_key() else {
+                return;
+            };
+            let Some(place) = cx.default_global::<Places>().0.remove(&key) else {
+                return;
+            };
+            if place.folded != self.folded {
+                self.folded = place.folded;
+                self.rebuild();
+            }
+            if let Some((row, offset_in_item)) = place.top
+                && let Some(item_ix) = self.rows.iter().position(|next| row.is_still(next))
+            {
+                self.list.scroll_to(ListOffset {
+                    item_ix,
+                    offset_in_item,
+                });
+            }
+        }
+    }
+
     pub fn make(host: LevelHost, display: Display, cx: &mut App) -> Rendered {
         let ws = host.page.workspace.upgrade();
         let view = cx.new(|cx| {
             let mut this = LevelDisplay::new(host, display);
+            this.take_place(cx);
+            cx.on_release(|this: &mut LevelDisplay, cx| this.leave_place(cx))
+                .detach();
             this.focus = Some(cx.focus_handle());
             this.me = cx.weak_entity();
             this.board_peek = peek::BoardPeek::make(&this, cx);
@@ -1336,7 +1422,7 @@ pub mod v3 {
         /// How many tiles a grid line holds.
         fn tiles_per_row(&self, depth: usize) -> usize {
             self.tile_space.map_or(1, |(width, body)| {
-                super::tile_columns(width - depth as f32 * 14.0, self.tile_units, body).0
+                super::tile_columns(width - depth.min(20) as f32 * 14.0, self.tile_units, body).0
             })
         }
         /// An entry page's grid: its tiles in lines of equal columns, as
@@ -1442,21 +1528,7 @@ pub mod v3 {
             if *self.rows != rows {
                 let mut offset = self.list.logical_scroll_top();
                 if let Some(row) = self.rows.get(offset.item_ix)
-                    && let Some(index) = rows.iter().position(|next| match (row, next) {
-                        (
-                            Row::Tiles { ids, depth, host },
-                            Row::Tiles {
-                                ids: next,
-                                depth: next_depth,
-                                host: next_host,
-                            },
-                        ) => {
-                            depth == next_depth
-                                && host == next_host
-                                && ids.first().is_some_and(|id| next.contains(id))
-                        }
-                        _ => next == row,
-                    })
+                    && let Some(index) = rows.iter().position(|next| row.is_still(next))
                 {
                     offset.item_ix = index;
                 }
@@ -3318,7 +3390,7 @@ pub mod v3 {
                         return self.dressed(i, &look, line, window, cx);
                     }
                     // An entry page's grid: equal columns.
-                    let inset = *depth as f32 * 14.0;
+                    let inset = (*depth).min(20) as f32 * 14.0;
                     let width = self
                         .tile_space
                         .map(|(w, body)| super::tile_columns(w - inset, self.tile_units, body).1);
