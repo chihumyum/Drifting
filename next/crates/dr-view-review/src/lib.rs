@@ -28,6 +28,7 @@ pub mod v3_panel;
 
 use std::collections::HashMap;
 
+use dr_store::LocalChangeKind;
 use dr_workspace::{Workspace, WsEvent, events::Subscription};
 use gpui::{App, AppContext, Entity, Global, KeyBinding, SharedString, actions};
 
@@ -82,8 +83,20 @@ pub fn init(lib: Option<Workspace>, cx: &mut App) {
             // Comments, their targets and the entries they hang on are the
             // book's content. (Writing days and saved checkpoints live beside
             // the book document and have events of their own.)
-            if let WsEvent::Book(b) = e {
-                let _ = tx.unbounded_send((b.book.to_string(), true));
+            match e {
+                WsEvent::Book(b) => {
+                    let _ = tx.unbounded_send((b.book.to_string(), true));
+                }
+                // A conversation deleted: the comments it was about no
+                // longer have one. Which book it was of is not told.
+                WsEvent::Local(c)
+                    if c.table == "doc"
+                        && c.kind == LocalChangeKind::Delete
+                        && c.key.starts_with("conversation:") =>
+                {
+                    let _ = tx.unbounded_send((String::new(), false));
+                }
+                _ => {}
             }
         })
     });
@@ -106,10 +119,9 @@ pub fn init(lib: Option<Workspace>, cx: &mut App) {
                     .unwrap_or_default();
                 for view in views {
                     view.update(cx, |v, cx| {
-                        if books
-                            .iter()
-                            .any(|(book, legacy)| book == &v.book && (*legacy || v.is_v3()))
-                        {
+                        if books.iter().any(|(book, legacy)| {
+                            book.is_empty() || book == &v.book && (*legacy || v.is_v3())
+                        }) {
                             v.schedule(cx);
                         }
                     });

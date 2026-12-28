@@ -1275,6 +1275,33 @@ fn handoff_to_agent_tracks_pinwheel_states_and_reuses_conversation(cx: &mut Test
     assert_eq!(opened_agent.borrow().len(), 1);
     assert_eq!(opened_agent.borrow()[0].conversation_id, conv_id);
     assert_eq!(opened_agent.borrow()[0].return_title, "一 · 正文");
+
+    // The conversation deleted: the comment has none, and the next
+    // hand-over asks for a new one.
+    let doc = format!("conversation:{conv_id}");
+    let genesis = dr_doc::conversation::genesis(&conv_id.parse().unwrap());
+    drop(
+        e.ws.library()
+            .open_doc(
+                &doc,
+                dr_store::OpenDoc::CreateIfMissing {
+                    kind: "conversation",
+                    book_id: Some(&e.book),
+                    genesis: &|d| {
+                        d.import(&genesis).unwrap();
+                    },
+                },
+            )
+            .unwrap(),
+    );
+    e.ws.library().purge_doc(&doc).unwrap();
+    assert!(wait_for(cx, |cx| {
+        view.read_with(cx, |v, _| {
+            v.listing().open[0].items[0].agent_conversation.is_none()
+        })
+    }));
+    view.update(cx, |v, cx| v.hand_to_agent(&cid, String::new(), cx));
+    assert_eq!(dispatched.borrow()[2].existing_conversation, None);
 }
 
 /// A card's comment wraps by the writing rules: a 「。」 that does not fit

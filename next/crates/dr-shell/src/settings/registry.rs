@@ -244,7 +244,7 @@ pub static INFO_ROWS: &[InfoRow] = &[
         section: Section::Agent,
         group: None,
         label: keys::settings::agent_usage::HISTORY,
-        description: Some(keys::settings::agent_usage::HISTORY_DESC),
+        description: Some(keys::agent_history::DESC),
         action: RowAction::Module,
     },
     InfoRow {
