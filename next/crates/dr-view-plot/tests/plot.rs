@@ -620,6 +620,56 @@ fn removing_the_row_with_the_caret_leaves_the_keyboard_in_the_grid(cx: &mut Test
     });
 }
 
+/// ENT-034: the press on a header's ⋯ put the caret in its label, where ⌘Z
+/// has nothing to take back; what the menu did is the book's to undo.
+#[gpui::test]
+fn a_headers_menu_leaves_the_keyboard_in_the_grid(cx: &mut TestAppContext) {
+    let s = seeded();
+    let (view, cx) = open(cx, &s, 3);
+    let row = view.read_with(cx, |p, _| p.grid().rows[0].id.clone());
+    let in_grid = |view: &Entity<PlotPlanner>, cx: &mut VisualTestContext| {
+        cx.update(|window, cx| {
+            let grid = gpui::Focusable::focus_handle(view.read(cx), cx);
+            window.focused(cx) == Some(grid)
+        })
+    };
+    let menu = |view: &Entity<PlotPlanner>, cx: &mut VisualTestContext| {
+        view.read_with(cx, |p, _| p.menu().is_some())
+    };
+    cx.update(|window, cx| view.update(cx, |p, cx| p.rename_line(Axis::Row, &row, window, cx)));
+    assert!(!in_grid(&view, cx), "in the label");
+    cx.update(|window, cx| view.update(cx, |p, cx| p.toggle_menu(Axis::Row, &row, window, cx)));
+    settle(&view, cx);
+    assert!(menu(&view, cx) && in_grid(&view, cx));
+    cx.dispatch_action(dr_shell::actions::Dismiss);
+    assert!(!menu(&view, cx), "Esc puts it away");
+    cx.update(|window, cx| view.update(cx, |p, cx| p.toggle_menu(Axis::Row, &row, window, cx)));
+    cx.update(|window, cx| view.update(cx, |p, cx| p.move_line(Axis::Row, &row, 1, window, cx)));
+    settle(&view, cx);
+    assert!(in_grid(&view, cx));
+}
+
+/// Y-r2c-8: where the tools' words leave the page's name nothing of the bar
+/// they are icons, and words again when there is room.
+#[gpui::test]
+fn the_bars_tools_give_up_their_words_before_the_pages_name(cx: &mut TestAppContext) {
+    let s = seeded();
+    let (_view, cx) = open(cx, &s, 3);
+    let width = |cx: &mut VisualTestContext, id: &'static str| {
+        f32::from(cx.debug_bounds(id).expect("drawn").size.width)
+    };
+    let wide = width(cx, "plot-fit");
+    cx.simulate_resize(gpui::size(px(320.0), px(700.0)));
+    cx.run_until_parked();
+    let narrow = width(cx, "plot-fit");
+    assert!(narrow < 30.0 && narrow < wide, "{narrow} of {wide}");
+    let bar = cx.debug_bounds("plot-bar").unwrap();
+    assert!(cx.debug_bounds("plot-clear").unwrap().right() <= bar.right());
+    cx.simulate_resize(gpui::size(px(1200.0), px(700.0)));
+    cx.run_until_parked();
+    assert_eq!(width(cx, "plot-fit"), wide);
+}
+
 #[gpui::test]
 fn the_grip_sizes_the_cells_and_clear_empties_them(cx: &mut TestAppContext) {
     let s = seeded();

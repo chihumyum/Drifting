@@ -10,7 +10,9 @@ use dr_i18n::keys::plot_grid as k;
 use dr_model::id::{PlotColId, PlotRowId};
 use dr_shell::strings::{t, tf};
 use dr_ui::components::overlay::{self, Align, Layer, Place};
-use dr_ui::components::{BarHeader, Button, Menu, MenuItem, paper, scroll_both, scroll_x};
+use dr_ui::components::{
+    BarHeader, Button, Menu, MenuItem, PanelIconButton, paper, scroll_both, scroll_x,
+};
 use dr_ui::fonts::{Role, weight};
 use dr_ui::glass::{self, Kind as GlassKind, Mode, Spec, Tone};
 use dr_ui::input::{FieldEvent, TextArea};
@@ -50,6 +52,11 @@ pub fn ratio_key(node: &str) -> String {
 
 /// The space right of and below the table (the grip sits on its corner).
 const TABLE_MARGIN: f32 = 12.0;
+/// What the page's name keeps of the bar before the tools give up their
+/// words.
+const BAR_NAME_W: f32 = 120.0;
+/// About what the mark before that name takes.
+const MARK_W: f32 = 16.0;
 /// Label type: lanes in the structure face, columns in the index face.
 const ROW_LABEL_PX: f32 = 12.5;
 const ROW_LABEL_LINE: f32 = 17.0;
@@ -1352,8 +1359,16 @@ impl PlotPlanner {
         cx.notify();
     }
 
-    /// The ⋯ of a header: opens its menu, or closes it when open.
-    pub fn toggle_menu(&mut self, axis: Axis, id: &str, cx: &mut Context<Self>) {
+    /// The ⋯ of a header: opens its menu, or closes it when open. Open, the
+    /// grid has the keyboard, not the header the press put the caret in: Esc
+    /// closes the menu, and ⌘Z takes back what it did.
+    pub fn toggle_menu(
+        &mut self,
+        axis: Axis,
+        id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if !self.accepts(cx) {
             return;
         }
@@ -1362,6 +1377,9 @@ impl PlotPlanner {
             .as_ref()
             .is_some_and(|(a, i)| *a == axis && i == id);
         self.menu = (!same).then(|| (axis, id.to_owned()));
+        if self.menu.is_some() {
+            window.focus(&self.focus, cx);
+        }
         cx.notify();
     }
 
@@ -1443,6 +1461,13 @@ impl Render for PlotPlanner {
                     cx.stop_propagation();
                     p.comment_selected_cell(None, window, cx);
                 }))
+                .on_action(cx.listener(|p, _: &dr_shell::actions::Dismiss, _, cx| {
+                    if p.menu.take().is_some() {
+                        cx.notify();
+                    } else {
+                        cx.propagate();
+                    }
+                }))
                 .relative()
                 .map(|el| if phone { el.w_full() } else { el.size_full() })
                 .flex()
@@ -1496,6 +1521,9 @@ impl PlotPlanner {
         } else {
             self.host.title.clone().into()
         };
+        // The grid under the bar is as wide.
+        let room = (*self.body.read(cx))
+            .map(|body| f32::from(body.size.width) - 2.0 * dock.pad_x - 2.0 * dock.gap - MARK_W);
         let mut mark = KindMark::new("plot-mark", self.host.mark);
         if let Some(color) = self.host.color {
             mark = mark.color(color);
@@ -1525,9 +1553,19 @@ impl PlotPlanner {
                             .font_weight(weight::MEDIUM)
                             .child(title),
                     )
-                    .child(div().min_w_0().truncate().child(t(cx, k::TITLE))),
+                    // Cut before the page's own name is.
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .map(|mut el| {
+                                el.style().flex_shrink = Some(20.0);
+                                el
+                            })
+                            .child(t(cx, k::TITLE)),
+                    ),
             )
-            .trailing(self.tools(window, cx))
+            .trailing(self.tools(room, window, cx))
     }
 
     /// On a phone the page's own head names the grid: its tools alone, in a
@@ -1547,57 +1585,98 @@ impl PlotPlanner {
                     .flex()
                     .flex_row()
                     .items_center()
-                    .child(self.tools(window, cx)),
+                    .child(self.tools(None, window, cx)),
             )
             .child(dr_ui::touch::pans_sideways())
     }
 
     /// What is done to the grid.
-    fn tools(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    /// 批注, ＋行, ＋列, 适应, 清空: their words, or where `room` (the bar's
+    /// own width) leaves the page's name nothing, only their icons.
+    fn tools(
+        &self,
+        room: Option<f32>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        type Act = fn(&mut PlotPlanner, &gpui::ClickEvent, &mut Window, &mut Context<PlotPlanner>);
+        // Two 「＋」 without their words would be the same.
+        let tools: [(&'static str, SharedString, Icon, Icon, Act); 5] = [
+            (
+                "plot-comment",
+                t(cx, keys::v3_review::COMMENT_BUTTON),
+                Icon::CommentPlus,
+                Icon::CommentPlus,
+                |p, e, window, cx| p.comment_selected_cell(Some(e.position()), window, cx),
+            ),
+            (
+                "plot-add-row",
+                t(cx, k::ADD_ROW_SHORT),
+                Icon::Plus,
+                Icon::InsertRow,
+                |p, _, window, cx| p.add_line(Axis::Row, window, cx),
+            ),
+            (
+                "plot-add-column",
+                t(cx, k::ADD_COLUMN_SHORT),
+                Icon::Plus,
+                Icon::InsertCol,
+                |p, _, window, cx| p.add_line(Axis::Column, window, cx),
+            ),
+            (
+                "plot-fit",
+                t(cx, k::FIT),
+                Icon::Fullscreen,
+                Icon::Fullscreen,
+                |p, _, window, cx| p.fit(window, cx),
+            ),
+            (
+                "plot-clear",
+                t(cx, k::CLEAR),
+                Icon::Eraser,
+                Icon::Eraser,
+                |p, _, window, cx| p.ask_clear(window, cx),
+            ),
+        ];
+        let words = room.is_none_or(|room| {
+            let all: f32 = tools
+                .iter()
+                .map(|(_, label, ..)| Button::text_width(label, window, cx) + space::S0)
+                .sum();
+            room - all >= BAR_NAME_W
+        });
+        let no_cell = self.resolved_selected_cell(window, cx).is_none();
         div()
             .flex_none()
             .flex()
             .flex_row()
             .items_center()
             .gap(px(space::S0))
-            .child(
-                Button::new("plot-comment", t(cx, keys::v3_review::COMMENT_BUTTON))
-                    .text()
-                    .small()
-                    .icon(Icon::CommentPlus)
-                    .disabled(self.resolved_selected_cell(window, cx).is_none())
-                    .on_click(cx.listener(|p, e: &gpui::ClickEvent, window, cx| {
-                        p.comment_selected_cell(Some(e.position()), window, cx)
-                    })),
-            )
-            .child(
-                Button::new("plot-add-row", t(cx, k::ADD_ROW_SHORT))
-                    .text()
-                    .small()
-                    .icon(Icon::Plus)
-                    .on_click(cx.listener(|p, _, window, cx| p.add_line(Axis::Row, window, cx))),
-            )
-            .child(
-                Button::new("plot-add-column", t(cx, k::ADD_COLUMN_SHORT))
-                    .text()
-                    .small()
-                    .icon(Icon::Plus)
-                    .on_click(cx.listener(|p, _, window, cx| p.add_line(Axis::Column, window, cx))),
-            )
-            .child(
-                Button::new("plot-fit", t(cx, k::FIT))
-                    .text()
-                    .small()
-                    .icon(Icon::Fullscreen)
-                    .on_click(cx.listener(|p, _, window, cx| p.fit(window, cx))),
-            )
-            .child(
-                Button::new("plot-clear", t(cx, k::CLEAR))
-                    .text()
-                    .small()
-                    .icon(Icon::Eraser)
-                    .on_click(cx.listener(|p, _, window, cx| p.ask_clear(window, cx))),
-            )
+            .children(tools.map(|(id, label, icon, alone, act)| {
+                let disabled = id == "plot-comment" && no_cell;
+                let act = cx.listener(move |p, e: &gpui::ClickEvent, window, cx| {
+                    act(p, e, window, cx);
+                });
+                if words {
+                    Button::new(id, label)
+                        .text()
+                        .small()
+                        .icon(icon)
+                        .disabled(disabled)
+                        .on_click(act)
+                        .into_any_element()
+                } else {
+                    div()
+                        .debug_selector(move || id.into())
+                        .child(
+                            PanelIconButton::new(id, alone)
+                                .label(label)
+                                .disabled(disabled)
+                                .on_click(act),
+                        )
+                        .into_any_element()
+                }
+            }))
     }
 
     /// The grid: column heads along the top, lanes down the left, the slips;
@@ -1693,7 +1772,7 @@ impl PlotPlanner {
                 .relative()
                 .w_full()
                 .flex_none()
-                .child(overlay::probe(self.body.clone()))
+                .child(self.measured(cx))
                 .child(
                     scroll_x("plot-scroll", cx)
                         .debug_selector(|| "plot-scroll".into())
@@ -1718,7 +1797,7 @@ impl PlotPlanner {
             // bubble phase, and stopping propagation here keeps the scroll from
             // bleeding through to an enclosing page (2026-12-09).
             .on_scroll(|_, _, cx| cx.stop_propagation())
-            .child(overlay::probe(self.body.clone()))
+            .child(self.measured(cx))
             .child(
                 scroll_both("plot-scroll")
                     .debug_selector(|| "plot-scroll".into())
@@ -1856,7 +1935,9 @@ impl PlotPlanner {
                         14.0,
                         if open { p.ink(1) } else { p.ink(4) }.solid(),
                     ))
-                    .on_click(cx.listener(move |p, _, _, cx| p.toggle_menu(axis, &line, cx))),
+                    .on_click(
+                        cx.listener(move |p, _, window, cx| p.toggle_menu(axis, &line, window, cx)),
+                    ),
             )
     }
 
@@ -2052,6 +2133,30 @@ impl PlotPlanner {
                     p.start_drag(e.position, cx);
                 }),
             )
+    }
+
+    /// Records where the grid was laid out, and draws once more when it is
+    /// another width than the bar above it was drawn for.
+    fn measured(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let body = self.body.clone();
+        let this = cx.entity().downgrade();
+        canvas(
+            move |bounds, _, cx| {
+                let width = |b: &Option<gpui::Bounds<gpui::Pixels>>| b.map(|b| b.size.width);
+                let before = width(body.read(cx));
+                body.update(cx, |b, _| *b = Some(bounds));
+                if before != Some(bounds.size.width) {
+                    cx.defer(move |cx| {
+                        this.update(cx, |_, cx| cx.notify()).ok();
+                    });
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
     }
 
     /// While the grip is dragged: the pointer anywhere in the window moves
