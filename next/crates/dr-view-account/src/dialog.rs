@@ -3,8 +3,8 @@
 //! and Google PKCE OAuth.
 
 use dr_account::{
-    AccountError, AccountErrorCode, AccountState, MAX_PASSWORD_LENGTH, MIN_NEW_PASSWORD_LENGTH,
-    OtpPurpose, SignUpOutcome,
+    AccountError, AccountErrorCode, MAX_PASSWORD_LENGTH, MIN_NEW_PASSWORD_LENGTH, OtpPurpose,
+    SignUpOutcome,
 };
 use dr_i18n::{Key, keys};
 use dr_platform::web_sign_in::Answer;
@@ -433,33 +433,11 @@ impl AuthDialog {
                     cx.notify();
                     return;
                 }
-                self.busy = true;
-                self.error = None;
-                cx.notify();
-                self.task = Some(cx.spawn_in(window, async move |this, cx| {
-                    let res = cx
-                        .background_executor()
-                        .spawn(async move { svc.sign_in_email(&email, &password) })
-                        .await;
-                    this.update_in(cx, |d, window, cx| {
-                        d.busy = false;
-                        d.task = None;
-                        match res {
-                            Ok(state) => d.finish_signed_in(state, window, cx),
-                            Err(err) if err.code == AccountErrorCode::EmailNotVerified => {
-                                d.mode = AuthMode::VerifyEmail;
-                                d.verify_from = AuthMode::SignIn;
-                                d.otp_sent = false;
-                                d.send_code(cx);
-                            }
-                            Err(err) => {
-                                d.error = Some(map_auth_error(&err, AuthStep::SignIn, cx));
-                                cx.notify();
-                            }
-                        }
-                    })
-                    .ok();
-                }));
+                let call = move || {
+                    let state = svc.sign_in_email(&email, &password)?;
+                    Ok(SignUpOutcome::SignedIn(state))
+                };
+                self.sign_in(AuthStep::SignIn, call, window, cx);
             }
             AuthMode::SignUp => {
                 if name.is_empty() || email.is_empty() || password.is_empty() {
@@ -472,35 +450,8 @@ impl AuthDialog {
                     cx.notify();
                     return;
                 }
-                self.busy = true;
-                self.error = None;
-                cx.notify();
-                self.task = Some(cx.spawn_in(window, async move |this, cx| {
-                    let res = cx
-                        .background_executor()
-                        .spawn(async move { svc.sign_up_email(&name, &email, &password) })
-                        .await;
-                    this.update_in(cx, |d, window, cx| {
-                        d.busy = false;
-                        d.task = None;
-                        match res {
-                            Ok(SignUpOutcome::SignedIn(state)) => {
-                                d.finish_signed_in(state, window, cx);
-                            }
-                            Ok(SignUpOutcome::VerificationRequired { .. }) => {
-                                d.mode = AuthMode::VerifyEmail;
-                                d.verify_from = AuthMode::SignUp;
-                                d.otp_sent = false;
-                                d.send_code(cx);
-                            }
-                            Err(err) => {
-                                d.error = Some(map_auth_error(&err, AuthStep::SignUp, cx));
-                                cx.notify();
-                            }
-                        }
-                    })
-                    .ok();
-                }));
+                let call = move || svc.sign_up_email(&name, &email, &password);
+                self.sign_in(AuthStep::SignUp, call, window, cx);
             }
             AuthMode::VerifyEmail => {
                 if otp.is_empty() {
@@ -508,28 +459,12 @@ impl AuthDialog {
                     cx.notify();
                     return;
                 }
-                self.busy = true;
-                self.error = None;
-                cx.notify();
-                let pw_opt = (!password.is_empty()).then_some(password);
-                self.task = Some(cx.spawn_in(window, async move |this, cx| {
-                    let res = cx
-                        .background_executor()
-                        .spawn(async move { svc.verify_email_otp(&email, &otp, pw_opt.as_deref()) })
-                        .await;
-                    this.update_in(cx, |d, window, cx| {
-                        d.busy = false;
-                        d.task = None;
-                        match res {
-                            Ok(state) => d.finish_signed_in(state, window, cx),
-                            Err(err) => {
-                                d.error = Some(map_auth_error(&err, AuthStep::Verify, cx));
-                                cx.notify();
-                            }
-                        }
-                    })
-                    .ok();
-                }));
+                let password = (!password.is_empty()).then_some(password);
+                let call = move || {
+                    let state = svc.verify_email_otp(&email, &otp, password.as_deref())?;
+                    Ok(SignUpOutcome::SignedIn(state))
+                };
+                self.sign_in(AuthStep::Verify, call, window, cx);
             }
             AuthMode::EmailOtp => {
                 if !self.otp_sent {
@@ -541,27 +476,11 @@ impl AuthDialog {
                     cx.notify();
                     return;
                 }
-                self.busy = true;
-                self.error = None;
-                cx.notify();
-                self.task = Some(cx.spawn_in(window, async move |this, cx| {
-                    let res = cx
-                        .background_executor()
-                        .spawn(async move { svc.sign_in_email_otp(&email, &otp) })
-                        .await;
-                    this.update_in(cx, |d, window, cx| {
-                        d.busy = false;
-                        d.task = None;
-                        match res {
-                            Ok(state) => d.finish_signed_in(state, window, cx),
-                            Err(err) => {
-                                d.error = Some(map_auth_error(&err, AuthStep::Verify, cx));
-                                cx.notify();
-                            }
-                        }
-                    })
-                    .ok();
-                }));
+                let call = move || {
+                    let state = svc.sign_in_email_otp(&email, &otp)?;
+                    Ok(SignUpOutcome::SignedIn(state))
+                };
+                self.sign_in(AuthStep::Verify, call, window, cx);
             }
             AuthMode::ForgotPassword => {
                 if !self.otp_sent {
@@ -611,14 +530,64 @@ impl AuthDialog {
         }
     }
 
-    fn finish_signed_in(
+    /// Asks the service for a session. It may be there after this dialog is
+    /// gone (dismissed, or its window closed meanwhile); the app is signed in
+    /// then all the same, as its library registry already says.
+    fn sign_in(
         &mut self,
-        state: AccountState,
+        step: AuthStep,
+        call: impl FnOnce() -> Result<SignUpOutcome, AccountError> + Send + 'static,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        apply_account_state(state, cx);
-        self.after_sign_in(window, cx);
+        self.busy = true;
+        self.error = None;
+        cx.notify();
+        let window = window.window_handle();
+        cx.spawn(async move |this, cx| {
+            let answer = cx.background_executor().spawn(async move { call() }).await;
+            if let Ok(SignUpOutcome::SignedIn(state)) = &answer {
+                cx.update(|cx| apply_account_state(state.clone(), cx));
+            }
+            window
+                .update(cx, |_, window, cx| {
+                    this.update(cx, |d, cx| d.answered(step, answer, window, cx))
+                })
+                .ok();
+        })
+        .detach();
+    }
+
+    fn answered(
+        &mut self,
+        step: AuthStep,
+        answer: Result<SignUpOutcome, AccountError>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.busy = false;
+        match answer {
+            Ok(SignUpOutcome::SignedIn(_)) => self.after_sign_in(window, cx),
+            Ok(SignUpOutcome::VerificationRequired { .. }) => {
+                self.verify_from(AuthMode::SignUp, cx)
+            }
+            Err(err)
+                if step == AuthStep::SignIn && err.code == AccountErrorCode::EmailNotVerified =>
+            {
+                self.verify_from(AuthMode::SignIn, cx);
+            }
+            Err(err) => {
+                self.error = Some(map_auth_error(&err, step, cx));
+                cx.notify();
+            }
+        }
+    }
+
+    fn verify_from(&mut self, from: AuthMode, cx: &mut Context<Self>) {
+        self.mode = AuthMode::VerifyEmail;
+        self.verify_from = from;
+        self.otp_sent = false;
+        self.send_code(cx);
     }
 
     /// Signed in: the last step while the account's library syncs, or done
@@ -1386,6 +1355,39 @@ mod tests {
         }
         vcx.simulate_keystrokes("shift-tab");
         assert_eq!(holds(&mut vcx), password);
+    }
+
+    /// ACC-027: the window closes while the sign-in is under way. The service
+    /// is signed in and its registry names the account's library, so the app
+    /// is signed in too.
+    #[gpui::test]
+    fn a_sign_in_whose_window_closed_is_still_a_sign_in(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        let server = FakeAuthServer::start();
+        server.set_require_signup_verification(false);
+        let tmp = TempDir::new().expect("tempdir");
+        let svc = service(&server, &tmp);
+        svc.sign_up_email("林昭", "closed@example.test", "correct-horse-battery")
+            .expect("sign up");
+        svc.sign_out().expect("sign out");
+        start(svc.clone(), cx);
+        let (window, mut vcx, _) = open(cx);
+        window
+            .update(&mut vcx, |d, window, cx| {
+                d.email
+                    .update(cx, |f, cx| f.set_text("closed@example.test", cx));
+                d.password
+                    .update(cx, |f, cx| f.set_text("correct-horse-battery", cx));
+                d.submit(window, cx);
+                window.remove_window();
+            })
+            .expect("dialog");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while !cx.update(|cx| cx.global::<Service>().state.status.has_account()) {
+            assert!(std::time::Instant::now() < deadline, "the sign-in is told");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            cx.run_until_parked();
+        }
     }
 
     /// A form that says how long a new password must be keeps to it, and says

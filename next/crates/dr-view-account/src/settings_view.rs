@@ -36,7 +36,7 @@ use smallvec::SmallVec;
 
 use crate::{
     Service, apply_account_state, open_auth_dialog, open_deletion, request_sign_out,
-    shown_account_state, sign_out, sign_out_immediate,
+    shown_account_state, sign_out_immediate, upload_then_sign_out,
 };
 
 mod phone;
@@ -181,6 +181,11 @@ impl AccountSettingsView {
             })
             .ok();
         }));
+    }
+
+    /// Whether an answer from the service is on its way.
+    pub(crate) fn busy(&self) -> bool {
+        self.profile_busy || self.password_busy
     }
 
     #[must_use]
@@ -515,7 +520,9 @@ impl Render for AccountSettingsView {
             )
             .child(status_row);
 
-        if state.status.has_account() {
+        // Whose session it is is not known until the service answers once:
+        // the device's own library is open and nothing syncs.
+        if state.status.has_account() && state.user.is_some() {
             self.refresh_usage_if_needed(cx);
             let sync_st = dr_shell::sync::status(cx);
             let sync_headline = sync_headline(&sync_st, cx);
@@ -597,6 +604,7 @@ impl Render for AccountSettingsView {
                 sync_meta =
                     sync_meta.child(
                         div()
+                            .debug_selector(|| "account-usage".to_owned())
                             .pt(px(rail.item_gap))
                             .flex()
                             .flex_col()
@@ -763,7 +771,12 @@ impl Render for AccountSettingsView {
                         .flex_row()
                         .items_center()
                         .gap(px(rail.card_pad_y))
-                        .child(div().flex_1().child(self.display_name.clone()))
+                        .child(
+                            div()
+                                .debug_selector(|| "account-display-name".to_owned())
+                                .flex_1()
+                                .child(self.display_name.clone()),
+                        )
                         .child(
                             Button::new("account-save-profile", t(cx, h::SAVE_PROFILE))
                                 .small()
@@ -1023,7 +1036,7 @@ impl Render for DisconnectSyncDialog {
             .primary()
             .on_click(move |_, window, cx| {
                 close_drain(window, cx);
-                sign_out(cx);
+                upload_then_sign_out(window, cx);
             });
         if theme.touch() {
             let answers = [Some(cancel), now, Some(confirm)];

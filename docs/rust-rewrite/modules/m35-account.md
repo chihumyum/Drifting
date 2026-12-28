@@ -22,6 +22,7 @@
    - 登录账号 A 切到 A 的书库，退出登录切回本地书库，换登账号 B 切到 B 的书库，各书库文件互不覆盖；
    - 内置示例书（《慢钟》等）只在本地书库首次打开时写入，账号书库保持空白留给 M36 恢复云端项目；
    - 离线启动或会话令牌过期（401 `NeedsReauth`）时**不踢回本地书库**，继续打开上次的账号书库离线写作。
+   - 这台设备有会话、却从没问到过它是谁的（从 0.1 升级后第一次打开正好没网）：先开着本机书库，5 秒后再问，隔的时间翻倍、最长 60 秒，问到了就换成账号的书库（2026-12-28；以前要重开 App）。有书开着时先不问，免得写到一半换掉，回到「全部项目」再问。这段时间「设置 → 账号」不显示同步那一块；
 5. **个人资料与改密**：在「设置 → 账号」里支持修改显示名（`1..=80` UTF-16 码元）、选择头像图片（JPG/PNG/WebP ≤ 5 MiB，自动居中裁成 256×256 并在 `#141210` 底色上合成为 ≤ 128 KiB 的 JPEG Data URL）或移除头像、修改密码（校验当前密码，新密码 ≥ 8 字节，成功后轮换本机令牌并使其他设备下线）。
 
 ## 出错时说什么、登录的最后一步、登出等上传（2026-12-17）
@@ -50,11 +51,11 @@
 
 **登录的最后一步**（0.1 登录流程的「正在同步书库」）。不管哪种方式登录成功，只要 App 里有同步监督（`dr_shell::sync::has_control`），对话框不关，换成「正在同步书库」「正在同步这个账号的项目，请保持应用打开。」；账号的书正在拉下来时下面一条进度和「已下载 x / y」（M36「第二台设备拉书的进度」）。登录以后完成一轮同步就自己关。一轮失败（这一轮停下来，而且在重试、离线、空间满、要重新登录或没能启动）就换成「同步没有完成」「暂时未能完成同步；正文已保存在本机，会自动重试。」，两个按钮：「稍后再说」关掉（后台照常重试），「重试」立刻再同步一轮、回到「正在同步书库」。右上角 ✕ 随时能关。和 0.1 不同：失败那句用的是设置里同一种状态的话，不用 0.1 的 `auth.sync.failedDetail`（它让人按「连接并同步」，新版没有这个按钮）；也不显示原始错误文字。
 
-**登出等上传**（0.1 的 `SignOutDialog`）。还有改动没传上去时点登出，对话框问「直接登出 / 传完再登出」。按「传完再登出」对话框不关，写「正在把这台设备上的改动传上去，还剩 N 条。」，条数随同步往下走；传完自己登出、关上。中途两个按钮：「取消」不登出，同步接着跑（为登出停下的同步重新开始）；「不等了，直接登出」马上登出，没传的留在这台设备上，下次登录同一个账号接着传。正在登出时只剩一个灰掉的「登出中…」，关不掉。「设置 → 账号」里「断开同步」的对话框没改（还是关上、后台传完再断）。
+**登出等上传**（0.1 的 `SignOutDialog`）。还有改动没传上去时点登出，对话框问「直接登出 / 传完再登出」。按「传完再登出」对话框不关，写「正在把这台设备上的改动传上去，还剩 N 条。」，条数随同步往下走；传完自己登出、关上。中途两个按钮：「取消」不登出，同步接着跑（为登出停下的同步重新开始）；「不等了，直接登出」马上登出，没传的留在这台设备上，下次登录同一个账号接着传。正在登出时只剩一个灰掉的「登出中…」，关不掉。传到一半传不动了（断网、服务端不收），不登出，对话框回到开头那一问，写着还剩多少条。「设置 → 账号」里「断开同步」也走这一条：确认以后关上，在后台传，传完才断；5 秒还没传完、或者传不动，就弹出这个对话框问（2026-12-28：以前等 5 秒就登出，没传上去的一声不吭留在这台设备上）。
 
 **代码**：`dr-account/src/profile.rs`（两个邮件码）、`oauth.rs`（回调里的 `error=`）、`client.rs`（`server_message`）、`fake_server.rs`（`fail_route`：让某条路回指定的状态、码和原话）；`dr-view-account/src/dialog.rs`（`map_auth_error`、最后一步）、`lib.rs`（`SignOutDialog` 三个阶段、浏览器登录失败记进 `Service`）、`settings_view.rs`（改密码的 429）。
 
-**测试**：`dr-account` 的 `mail_rate_limit_and_browser_refusals_arrive_as_their_own_codes`；`dr-view-account` 的 `dialog::tests::the_dialog_says_why_a_code_was_not_sent`、`a_browser_sign_in_turned_down_says_so`、`signing_in_waits_for_the_first_sync_and_offers_a_retry`，`tests::sign_out_waits_in_the_dialog_counting_down_and_can_stop_waiting`。都对着本机假服务和 GPUI 测试平台。
+**测试**：`dr-account` 的 `mail_rate_limit_and_browser_refusals_arrive_as_their_own_codes`；`dr-view-account` 的 `dialog::tests::the_dialog_says_why_a_code_was_not_sent`、`a_browser_sign_in_turned_down_says_so`、`signing_in_waits_for_the_first_sync_and_offers_a_retry`，`tests::sign_out_waits_in_the_dialog_counting_down_and_can_stop_waiting`、`tests::an_upload_that_does_not_finish_asks_again`；`dr-sync/tests/schedule.rs` 的 `signing_out_after_the_upload_waits_for_all_of_it`。都对着本机假服务和 GPUI 测试平台。
 
 ## Google 登录和服务端的协议对齐（2026-12-25）
 
@@ -250,6 +251,7 @@ dr_view_account::apply_account_state(state, cx);
 - `email_otp_sign_in_and_password_reset_round_trip`：免密验证码登录、忘记密码验证码重置、旧密码失效与新密码登录。
 - `google_oauth_pkce_live_and_cold_start_and_replay_protection`：PKCE S256 挑战生成、冷启动从磁盘恢复 `native-oauth-state.json` 完成交换、重放或篡改 `state` 拒绝。
 - `account_library_isolation_preserves_local_and_each_account_separately`：本地书库 → 账号 A → 本地书库 → 账号 B → 账号 A 往返切换，各库 Loro 文档互不污染。
+- `a_session_nobody_answered_for_is_asked_about_again`：有会话、没问到是谁的：过一会儿再问；有书开着时不问；问到了就连上。
 - `session_expiry_and_offline_startup_keep_account_library_open`：离线启动为 `Offline`、令牌过期为 `NeedsReauth`，均保持当前账号书库打开。
 - `profile_update_avatar_crop_and_password_change_rotate_token`：显示名校验、头像裁切为 256×256 JPEG Data URL、移除头像、改密轮换令牌。
 - `the_welcome_draws_with_its_consent_line`：欢迎卡画得出同意那一行；按「相关条款」立刻出卡，卡在这一行下面。

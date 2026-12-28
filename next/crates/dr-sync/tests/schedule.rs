@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 
 use common::{Device, TOKEN, count};
 use dr_sync::{
-    FakeSyncServer, SyncProblem, SyncRuntime, SyncScheduleConfig, SyncSessionMode, SyncTarget,
-    sync_problems_of,
+    CancelToken, FakeSyncServer, SyncProblem, SyncRuntime, SyncScheduleConfig, SyncSessionMode,
+    SyncTarget, sync_problems_of,
 };
 
 /// Nothing happens by the clock, so that whatever does has another reason.

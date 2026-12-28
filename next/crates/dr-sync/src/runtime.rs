@@ -208,7 +208,8 @@ enum WorkerCommand {
         reply: mpsc::Sender<Option<Settled>>,
     },
     DrainBeforeSignOut {
-        reply: mpsc::Sender<Result<SyncCycleReport, SyncError>>,
+        wanted: CancelToken,
+        reply: mpsc::Sender<usize>,
     },
     DrainAndDetach {
         reply: mpsc::Sender<Result<SyncCycleReport, SyncError>>,
@@ -605,13 +606,32 @@ impl SyncRuntime {
             .flatten()
     }
 
-    /// Drain pending local uploads while keeping the library attached, then
-    /// pause automatic sync until the session reconfigures (used right before
-    /// `POST /api/auth/sign-out` revokes the current bearer token).
-    pub fn drain_before_sign_out(&self) -> Result<SyncCycleReport, SyncError> {
+    /// Drain pending local uploads while keeping the library attached (used
+    /// right before `POST /api/auth/sign-out` revokes the current bearer
+    /// token): waits as long as that takes, or until `wanted` is given up
+    /// ([`Self::give_up_drain`]). Returns how many changes are left. With
+    /// none, automatic sync pauses until the session reconfigures.
+    pub fn drain_before_sign_out(&self, wanted: &CancelToken) -> usize {
         let (tx, rx) = mpsc::channel();
-        self.command(WorkerCommand::DrainBeforeSignOut { reply: tx });
-        self.drained(&rx)
+        self.command(WorkerCommand::DrainBeforeSignOut {
+            wanted: wanted.clone(),
+            reply: tx,
+        });
+        rx.recv().unwrap_or_default()
+    }
+
+    /// Nobody waits for the drain of `wanted` any more: it stops, and sync
+    /// goes on as before.
+    pub fn give_up_drain(&self, wanted: &CancelToken) {
+        wanted.cancel();
+        if let Some(draining) = &*self
+            .shared
+            .draining
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+        {
+            draining.cancel();
+        }
     }
 
     /// Freeze automatic background cycles and wait for any in-flight cycle to
@@ -731,6 +751,7 @@ fn build_inactive_snapshot(
 fn drain_outgoing_generation(
     active: &mut ActiveGeneration,
     shared: &SharedState,
+    wanted: Option<&CancelToken>,
 ) -> Result<SyncCycleReport, SyncError> {
     let nothing = SyncCycleReport {
         cursor: active.engine.cursor(),
@@ -752,9 +773,13 @@ fn drain_outgoing_generation(
 
     *shared.draining.lock().unwrap_or_else(|e| e.into_inner()) =
         Some(active.engine.cancel_handle());
-    let res = active
-        .engine
-        .drain_local_changes(&active.library, &active.access_token);
+    // Given up before the handle was there to stop it.
+    let given_up = wanted.map_or(Ok(()), CancelToken::check);
+    let res = given_up.and_then(|()| {
+        active
+            .engine
+            .drain_local_changes(&active.library, &active.access_token)
+    });
     *shared.draining.lock().unwrap_or_else(|e| e.into_inner()) = None;
     if let Ok(rep) = &res {
         active.last_sync_ok_ms = Some(current_time_ms());
@@ -951,7 +976,7 @@ fn worker_loop(
                 // then drop its Library handle before attaching the next one.
                 if let Some(mut outgoing) = active.take() {
                     listener.set_line(None);
-                    let _ = drain_outgoing_generation(&mut outgoing, &shared);
+                    let _ = drain_outgoing_generation(&mut outgoing, &shared, None);
                     shared.set_account(None);
                     drop(outgoing);
                 }
@@ -1073,22 +1098,29 @@ fn worker_loop(
                 }
                 let _ = reply.send(());
             }
-            NextStep::Command(WorkerCommand::DrainBeforeSignOut { reply }) => {
-                let res = if let Some(generation) = active.as_mut() {
+            NextStep::Command(WorkerCommand::DrainBeforeSignOut { wanted, reply }) => {
+                let mut left = 0;
+                if let Some(generation) = active.as_mut() {
                     listener.set_line(None);
-                    let r = drain_outgoing_generation(generation, &shared);
-                    generation.paused_for_action = true;
-                    generation.drained_for_signout = true;
-                    r
-                } else {
-                    Ok(SyncCycleReport::default())
-                };
-                let _ = reply.send(res);
+                    if let Err(e) = drain_outgoing_generation(generation, &shared, Some(&wanted)) {
+                        log::warn!("the upload before signing out did not finish: {e}");
+                    }
+                    let (docs, assets, purges) = generation
+                        .engine
+                        .pending_upload_counts(&generation.library)
+                        .unwrap_or_default();
+                    left = docs + assets + purges;
+                    if left == 0 {
+                        generation.paused_for_action = true;
+                        generation.drained_for_signout = true;
+                    }
+                }
+                let _ = reply.send(left);
             }
             NextStep::Command(WorkerCommand::DrainAndDetach { reply }) => {
                 let res = if let Some(mut outgoing) = active.take() {
                     listener.set_line(None);
-                    let r = drain_outgoing_generation(&mut outgoing, &shared);
+                    let r = drain_outgoing_generation(&mut outgoing, &shared, None);
                     shared.set_account(None);
                     drop(outgoing);
                     r

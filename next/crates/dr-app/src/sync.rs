@@ -25,9 +25,10 @@ use dr_shell::sync::{
     MarkAction, MarkActionCallback, MarkSpec, MarkVisual, SyncControl, SyncUiStatus, SyncUsage,
 };
 use dr_sync::{
-    SYNC_FAILING_FOR_MS, SYNC_MARK_SHOW_AFTER_MS, SYNC_RETRY_SHOW_AFTER_MS, SyncCornerState,
-    SyncProblem, SyncRuntime, SyncRuntimeSnapshot, SyncScheduleConfig, SyncSessionMode,
-    SyncStatusAction, SyncStatusVisual, attach_workspace_target, evaluate_paper_sync_mark,
+    CancelToken, SYNC_FAILING_FOR_MS, SYNC_MARK_SHOW_AFTER_MS, SYNC_RETRY_SHOW_AFTER_MS,
+    SyncCornerState, SyncProblem, SyncRuntime, SyncRuntimeSnapshot, SyncScheduleConfig,
+    SyncSessionMode, SyncStatusAction, SyncStatusVisual, attach_workspace_target,
+    evaluate_paper_sync_mark,
 };
 use dr_ui::sand::Icon;
 use dr_view_account::{
@@ -49,6 +50,18 @@ pub const DEV_SYNTHETIC_TOKEN_ENV: &str = "DRIFTING_DEV_SYNTHETIC_TOKEN";
 /// Development-only switch (`Channel::Development`): overrides the background
 /// sync poll interval in milliseconds (minimum 100 ms).
 pub const DEV_SYNC_POLL_MS_ENV: &str = "DRIFTING_DEV_SYNC_POLL_MS";
+
+/// The upload before a sign-out, for as long as somebody waits for it.
+struct SignOutUpload {
+    runtime: Arc<SyncRuntime>,
+    wanted: CancelToken,
+}
+
+impl Drop for SignOutUpload {
+    fn drop(&mut self) {
+        self.runtime.give_up_drain(&self.wanted);
+    }
+}
 
 /// Development-only switch (`Channel::Development`): overrides the local-edit
 /// trailing debounce window in milliseconds (minimum 50 ms).
@@ -184,7 +197,7 @@ pub fn init(platform: &Identity, cx: &mut App) {
     // Re-attach after a library replacement finishes (or if release was aborted).
     dr_shell::release::after_release(cx, reconcile);
 
-    // Pre-sign-out drain (invoked by `dr_view_account::sign_out` from both the
+    // Pre-sign-out drain (invoked by `dr_view_account` from both the
     // sidebar account menu and Settings › Account) while the bearer token is still valid.
     dr_shell::sync::set_before_account_action(cx, {
         let runtime = Arc::clone(&runtime);
@@ -196,13 +209,21 @@ pub fn init(platform: &Identity, cx: &mut App) {
             if !connected {
                 return None;
             }
-            let rt = Arc::clone(&runtime);
-            let bg = cx.background_executor().spawn(async move {
-                if let Err(err) = rt.drain_before_sign_out() {
-                    log::warn!("sync drain before sign-out finished best-effort: {err}");
+            let upload = SignOutUpload {
+                runtime: Arc::clone(&runtime),
+                wanted: CancelToken::default(),
+            };
+            let (rt, wanted) = (Arc::clone(&runtime), upload.wanted.clone());
+            let left = cx
+                .background_executor()
+                .spawn(async move { rt.drain_before_sign_out(&wanted) });
+            Some(
+                async move {
+                    let _upload = upload;
+                    left.await
                 }
-            });
-            Some(bg.boxed_local())
+                .boxed_local(),
+            )
         }
     });
 
@@ -1434,7 +1455,7 @@ mod tests {
         // Create a new book right before clicking "Sign out" in Settings › Account.
         // Because `server.set_revoke_token_on_sign_out(true)` invalidates `token` as
         // soon as `POST /api/auth/sign-out` runs, this book can ONLY reach the server
-        // if `dr_view_account::sign_out` awaits `dr_shell::sync::run_before_sign_out`
+        // if `dr_view_account` awaits `dr_shell::sync::run_before_sign_out`
         // BEFORE revoking the token!
         let created_book_id = vcx.update(|_window, cx| {
             let ws = cx.global::<Services>().library.as_ref().unwrap();

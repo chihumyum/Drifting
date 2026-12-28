@@ -12,7 +12,7 @@ use dr_shell::notifications::{Notifications, Source};
 use dr_shell::settings::registry::UI_LOCALE;
 use dr_shell::{Services, Settings, SettingsFile, ShellInfo};
 use dr_view_account::notices::{self, BACKGROUND_MAX, DISMISSED_MEMORY_KEY, RETRY_MAX};
-use dr_view_account::{Service, sign_out};
+use dr_view_account::{Service, sign_out_immediate};
 use gpui::TestAppContext;
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -251,7 +251,7 @@ fn a_signed_in_author_sees_each_notice_once_and_opening_the_center_reads_them(
     );
 
     // Signing out takes the account's notices away; nothing more is asked.
-    cx.update(sign_out);
+    cx.update(sign_out_immediate);
     settle(cx, "signing out", |cx| {
         cx.read(|cx| cx.global::<Service>().state.status) == SessionStatus::SignedOut
     });
