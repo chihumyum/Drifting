@@ -2476,6 +2476,7 @@ fn control(def: &'static SettingDef, window: &mut Window, cx: &mut App) -> AnyEl
             };
             if few {
                 Segmented::new(key, labels, index)
+                    .named(t(cx, def.label))
                     .on_change(pick)
                     .into_any_element()
             } else {
@@ -2484,6 +2485,7 @@ fn control(def: &'static SettingDef, window: &mut Window, cx: &mut App) -> AnyEl
                     .map(|l| Choice::new(Icon::Zi, l))
                     .collect();
                 Select::new(key, choices, index)
+                    .named(t(cx, def.label))
                     .on_change(pick)
                     .into_any_element()
             }
@@ -2497,6 +2499,7 @@ fn control(def: &'static SettingDef, window: &mut Window, cx: &mut App) -> AnyEl
                 .map(|l| Choice::new(Icon::Wen, l.native_name()))
                 .collect();
             Select::new(key, choices, index)
+                .named(t(cx, def.label))
                 .nothing_found(t(cx, keys::global_search::NO_RESULTS))
                 .on_change(move |i, _, cx| set(key, Value::from(locales[i].code()), cx))
                 .into_any_element()

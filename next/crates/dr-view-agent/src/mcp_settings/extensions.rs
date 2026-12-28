@@ -576,6 +576,7 @@ impl ExtensionsView {
                                 choices,
                                 selected,
                             )
+                            .named(tool.name.clone())
                             .disabled(blocked)
                             .on_change(move |index, _, cx| {
                                 let Some(level) = ToolLevel::ALL.get(index).copied() else {
@@ -730,6 +731,7 @@ impl ExtensionsView {
                 ],
                 usize::from(editor.stdio),
             )
+            .named(t(cx, k::TRANSPORT))
             .disabled(blocked)
             .on_change(move |index, _, cx| {
                 entity.update(cx, |view, cx| {

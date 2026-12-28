@@ -440,6 +440,7 @@ pub struct Segmented {
     reveal_in: Option<gpui::ScrollHandle>,
     keys: Vec<SharedString>,
     close: Option<Closable>,
+    named: Option<SharedString>,
 }
 
 /// The options that can be closed ([`Segmented::closable`]).
@@ -475,7 +476,14 @@ impl Segmented {
             reveal_in: None,
             keys: Vec::new(),
             close: None,
+            named: None,
         }
+    }
+
+    /// What is chosen here, for a screen reader.
+    pub fn named(mut self, name: impl Into<SharedString>) -> Self {
+        self.named = Some(name.into());
+        self
     }
 
     /// How wide `options` are side by side, for a place that has only so
@@ -683,6 +691,7 @@ impl RenderOnce for Segmented {
             .id(self.id.clone())
             .debug_selector(move || row_selector.to_string())
             .role(gpui::Role::RadioGroup)
+            .when_some(self.named, |el, name| el.aria_label(name))
             .relative()
             .h(px(height))
             .flex()

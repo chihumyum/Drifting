@@ -227,4 +227,29 @@ fn a_screen_reader_finds_one_switch_with_its_name(cx: &mut TestAppContext) {
         .collect();
     assert_eq!(switch.len(), 1, "{named:?}");
     assert!(switch[0].to_string().to_lowercase().contains("click"));
+    // What is chosen from a few, and from a list, is named too (SET-039).
+    for (key, role) in [
+        (registry::THEME, "radiogroup"),
+        (registry::UI_LOCALE, "combobox"),
+    ] {
+        let label = vcx.update(|_, cx| {
+            dr_shell::strings::t(cx, registry::find(key).unwrap().label).to_string()
+        });
+        fn says(v: &serde_json::Value, label: &str, role: &str) -> bool {
+            match v {
+                serde_json::Value::Object(map) => {
+                    let is = |k: &str, w: &str| {
+                        map.get(k)
+                            .and_then(|v| v.as_str())
+                            .is_some_and(|v| v.eq_ignore_ascii_case(w))
+                    };
+                    (is("role", role) && (is("label", label) || is("description", label)))
+                        || map.values().any(|v| says(v, label, role))
+                }
+                serde_json::Value::Array(all) => all.iter().any(|v| says(v, label, role)),
+                _ => false,
+            }
+        }
+        assert!(says(&tree, &label, role), "{key} is not named {label}");
+    }
 }

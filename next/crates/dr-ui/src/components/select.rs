@@ -135,6 +135,7 @@ pub struct Select {
     on_change: Option<super::OnIndex>,
     menu_height: Option<f32>,
     nothing: Option<SharedString>,
+    named: Option<SharedString>,
 }
 
 impl Select {
@@ -150,7 +151,15 @@ impl Select {
             on_change: None,
             menu_height: None,
             nothing: None,
+            named: None,
         }
+    }
+
+    /// What is chosen here, for a screen reader: it reads the choice alone
+    /// otherwise.
+    pub fn named(mut self, name: impl Into<SharedString>) -> Self {
+        self.named = Some(name.into());
+        self
     }
 
     /// What the list says when nothing in it matches what was typed.
@@ -400,6 +409,7 @@ impl RenderOnce for Select {
         // In the accessibility tree as a combo box named by its choice.
         .role(gpui::Role::ComboBox)
         .when_some(current_label, |el, l| el.aria_label(l))
+        .when_some(self.named, |el, name| el.aria_description(name))
         .child(overlay::probe(bounds_cell.clone()))
         .when_some(current, |el, c| {
             el.when_some(c.icon, |el, icon| {
