@@ -460,6 +460,89 @@ fn a_name_typed_and_not_entered_is_stored(cx: &mut TestAppContext) {
     assert_eq!(aliases(), json!(["阿甲", "老甲"]));
 }
 
+/// Y-r2c-12: a page closed, or its book left, in the middle of a word. The
+/// field is not left first when the window is not in front.
+#[gpui::test]
+fn leaving_the_page_or_the_book_stores_what_is_typed(cx: &mut TestAppContext) {
+    let f = fixture();
+    let another = call(
+        &f.lib,
+        &Actor::User,
+        "project.create",
+        json!({"name":"另一本"}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let (ws, cx) = f.open(cx);
+    let get = |field: &str| {
+        let input = json!({"book":f.book,"id":f.who});
+        call(&f.lib, &Actor::User, "entry.get", input)["fields"][FIELDS][field].clone()
+    };
+    let target = |id: &str| Target::Entry {
+        id: id.parse().unwrap(),
+        module: None,
+    };
+    let back = |cx: &mut VisualTestContext| {
+        ws.update(cx, |w, cx| w.open(target(&f.who), Open::KEEP, cx));
+        wait(cx, "the page again", |cx| {
+            cx.debug_bounds(TITLE).is_some() && summary_field(cx).is_some()
+        });
+        cx.executor().advance_clock(Duration::from_secs(1));
+        wait(cx, "the page still", |_| true);
+    };
+    f.auto_link(&f.who, false);
+    ws.update(cx, |w, cx| w.open(target(&f.other), Open::KEEP, cx));
+    for (round, front) in [true, false].into_iter().enumerate() {
+        let word = |what: &str| format!("{what}{round}");
+        if front {
+            cx.update(|window, _| window.activate_window());
+        } else {
+            cx.deactivate_window();
+        }
+        back(cx);
+        type_summary(&word("概"), cx);
+        cx.dispatch_action(dr_shell::actions::CloseActiveTab);
+        wait(cx, "the closed page's field", |_| {
+            get("summary")
+                .as_str()
+                .is_some_and(|s| s.contains(&word("概")))
+        });
+        back(cx);
+        let add = "v3-alias-add-mod-fields-aliases";
+        let at = cx.debug_bounds(add).unwrap().center();
+        cx.simulate_click(at, Modifiers::none());
+        pump(cx);
+        cx.simulate_input(&word("别"));
+        pump(cx);
+        cx.dispatch_action(dr_shell::actions::CloseActiveTab);
+        wait(cx, "the closed page's other name", |_| {
+            let names = get("aliases");
+            names
+                .as_array()
+                .is_some_and(|names| names.contains(&json!(word("别"))))
+        });
+        back(cx);
+        type_title(&f.who, &word("名"), cx);
+        cx.dispatch_action(dr_shell::actions::CloseActiveTab);
+        wait(cx, "the closed page's title", |_| f.title() == word("名"));
+        back(cx);
+        type_summary(&word("换"), cx);
+        ws.update_in(cx, |w, window, cx| w.open_book(&another, window, cx));
+        wait(cx, "the left book's field", |_| {
+            get("summary")
+                .as_str()
+                .is_some_and(|s| s.contains(&word("换")))
+        });
+        ws.update_in(cx, |w, window, cx| w.open_book(&f.book, window, cx));
+        wait(cx, "the book again", |cx| {
+            ws.read_with(cx, |w, _| {
+                w.book_id == f.book && w.book.v3().is_some() && w.book_memory_ready()
+            })
+        });
+    }
+}
+
 #[gpui::test]
 fn an_entry_deleted_while_its_field_is_typed_in_keeps_the_words(cx: &mut TestAppContext) {
     let f = fixture();

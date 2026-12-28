@@ -98,9 +98,7 @@ impl Workspace {
             };
             self.tell_gone(&title, purged, elsewhere, cx);
         }
-        self.editors.clear();
-        self.turning_editors.clear();
-        self.turning_cleanup = None;
+        self.let_go_of_pages(cx);
         self.page_panels.clear();
         self.page_tabs.clear();
         self.release_words(cx);

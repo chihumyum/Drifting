@@ -34,11 +34,15 @@ pub trait Drafts: Sized + 'static {
     /// its original observation. Called only after the shared input blur.
     fn drain(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Drain;
     /// Store what is typed so far with the keyboard still in the field: the
-    /// author paused ([`typed`]), or the page is going away without the
-    /// field being left first. Only what can be stored as it stands (no
+    /// author paused ([`typed`]). Only what can be stored as it stands (no
     /// composition, no half of a number), and the field keeps what it
     /// shows; what is wrong with the rest is said when the field is left.
     fn rest(&mut self, _: &mut Context<Self>) {}
+    /// The page is going away without the field being left first: also what
+    /// a pause does not store because the author may go on with it.
+    fn leave(&mut self, cx: &mut Context<Self>) {
+        self.rest(cx);
+    }
 }
 
 /// How long the author's hands are off the keys before what is typed in a
@@ -137,7 +141,7 @@ pub fn register<T: Drafts>(
     cx.global_mut::<Saves>().views.push(Registration {
         scope,
         rest: Rc::new(move |cx| {
-            let _ = resting.update(cx, |view, cx| view.rest(cx));
+            let _ = resting.update(cx, |view, cx| view.leave(cx));
         }),
         poll: Rc::new(move |cx| {
             if weak.upgrade().is_none() {
@@ -173,7 +177,7 @@ pub fn typed<T: Drafts>(cx: &mut Context<T>) {
     cx.default_global::<Saves>().resting.insert(id, task);
 }
 
-/// Stores what is typed in the fields of the library in use ([`Drafts::rest`]).
+/// Stores what is typed in the fields of the library in use ([`Drafts::leave`]).
 fn rest_all(cx: &mut App) {
     let scope = cx
         .try_global::<dr_shell::Services>()

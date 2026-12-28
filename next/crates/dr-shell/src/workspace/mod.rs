@@ -1094,8 +1094,7 @@ impl Workspace {
         self.right = Sidebar::new(right, RightTab::Review, |_| true);
         self.outline_hidden = outline_hidden;
         self.book_positions = positions;
-        self.editors.clear();
-        self.clear_turning_editors();
+        self.let_go_of_pages(cx);
         self.page_panels.clear();
         self.page_tabs.clear();
         self.v3_sidebar = None;
@@ -1493,8 +1492,21 @@ impl Workspace {
 
     // Pages.
 
-    /// Opens the editors of the pages on screen and lets go of those whose
-    /// tabs closed.
+    /// Every page goes, for another book or none: what is typed in their
+    /// fields is stored first.
+    fn let_go_of_pages(&mut self, cx: &mut Context<Self>) {
+        self.turning_cleanup = None;
+        let pages = (
+            std::mem::take(&mut self.editors),
+            std::mem::take(&mut self.turning_editors),
+        );
+        if pages.0.is_empty() && pages.1.is_empty() {
+            return;
+        }
+        crate::release::store_drafts_of(pages, cx);
+        cx.defer(crate::sync::notify_holder_released);
+    }
+
     fn clear_turning_editors(&mut self) -> bool {
         self.turning_cleanup = None;
         if self.turning_editors.is_empty() {
@@ -1504,6 +1516,8 @@ impl Workspace {
         true
     }
 
+    /// Opens the editors of the pages on screen and lets go of those whose
+    /// tabs closed.
     fn ensure_pages(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let open: HashSet<String> = self
             .nav
@@ -1541,6 +1555,7 @@ impl Workspace {
                 && Target::from_key(&key).is_some_and(|t| self.book.exists(&t));
             if keep {
                 self.turning_editors.insert(key, editor);
+                crate::release::store_drafts_of((), cx);
                 kept_for_turn = true;
             } else {
                 crate::release::store_drafts_of(editor, cx);
@@ -1640,8 +1655,7 @@ impl Workspace {
         }
         self.store_layout(cx);
         self.keep_places(cx);
-        self.editors.clear();
-        self.clear_turning_editors();
+        self.let_go_of_pages(cx);
         self.page_panels.clear();
         self.page_tabs.clear();
         self.release_words(cx);

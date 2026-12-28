@@ -1845,6 +1845,13 @@ impl Drafts for TypedFields {
             self.flush(&id, cx);
         }
     }
+
+    fn leave(&mut self, cx: &mut Context<Self>) {
+        self.rest(cx);
+        for id in self.alias_inputs.keys().cloned().collect::<Vec<_>>() {
+            self.take_alias(&id, cx);
+        }
+    }
 }
 
 #[cfg(test)]
