@@ -242,10 +242,10 @@ impl Workspace {
     }
 
     /// New journal rows (`ws_journal` inserts, their `seq`): a step of the
-    /// author's makes an older offer stale, and a move of an entry in the
-    /// open book offers its own 「撤销」 — wherever it was made from (the
-    /// sidebar, a list, a board, the element overview). On a phone, deleting
-    /// one does too.
+    /// author's makes an older offer stale, and a move or a deletion of an
+    /// entry in the open book offers its own 「撤销」 — wherever it was made
+    /// from (the sidebar, a list, a board, the element overview, the card of
+    /// a name in the text, where ⌘Z is the text's).
     pub(super) fn journal_recorded(&mut self, seqs: Vec<i64>, cx: &mut Context<Self>) {
         let (Some(lib), Some(&newest)) = (self.library.clone(), seqs.iter().max()) else {
             return;
@@ -267,7 +267,7 @@ impl Workspace {
                 ws.drop_stale_offer(row.seq, row.book.as_deref(), cx);
                 let in_book = row.book.as_deref() == Some(ws.book_id.as_str());
                 let made_with = rows.get(at + 1);
-                let offered = is_offered_move(row, made_with) || ws.phone.on && is_deletion(row);
+                let offered = is_offered_move(row, made_with) || is_deletion(row);
                 if in_book && offered {
                     let text = describe(row, &ws.book, cx);
                     let book = ws.book_id.clone();

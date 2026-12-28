@@ -3347,6 +3347,20 @@ fn the_books_structure_undoes_from_the_notice_and_outside_the_prose(cx: &mut Tes
     });
     view.update(cx, |ws, cx| ws.press_toast_offer(cx));
     wait_for(&view, cx, |ws| children(ws) == Some(vec![below[0].clone()]));
+
+    // So does one put in Recently Deleted, whichever card or list it was
+    // done from (EDT-033: from a name in the text nothing was said, and ⌘Z
+    // there is the text's).
+    out(&lib, "entry.trash", json!({"book": book, "id": below[0]}));
+    wait_for(&view, cx, |ws| {
+        children(ws) == Some(vec![])
+            && ws.toast.as_ref().is_some_and(|t| {
+                t.offer.as_ref().is_some_and(|o| !o.redo)
+                    && t.text.as_ref() == "放进最近删除 · 帮手改的"
+            })
+    });
+    view.update(cx, |ws, cx| ws.press_toast_offer(cx));
+    wait_for(&view, cx, |ws| children(ws) == Some(vec![below[0].clone()]));
 }
 
 /// 2026-12-06, the author: 「现在entry 编辑器里面的右下三点按钮怎么只有一个操

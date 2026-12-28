@@ -2929,7 +2929,8 @@ impl Render for Assist {
             if let Some(rect) =
                 painted.and_then(|p| p.boxes.iter().copied().reduce(|a, b| a.union(&b)))
             {
-                // Away from the lines: above the name when more go down.
+                // Away from the lines: above the name when more go down. The
+                // pointer rests on the name: never over it.
                 let above = self.card_goes_above();
                 let this = cx.entity();
                 let (actions, danger_actions) =
@@ -2999,14 +3000,10 @@ impl Render for Assist {
                         window,
                         cx,
                     ));
-                let place = if above {
-                    Place::Above {
-                        rect,
-                        align: Align::Start,
-                        gap: 8.,
-                    }
-                } else {
-                    Place::below(rect, 8.)
+                let place = Place::Clear {
+                    rect,
+                    above,
+                    gap: 8.,
                 };
                 root = root.child(dr_ui::components::float(place, Layer::Popover, body));
             }

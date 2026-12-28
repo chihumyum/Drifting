@@ -7,7 +7,8 @@
 //! - [`Place::Rect`]: beside a rectangle (a trigger, the thing a hover card
 //!   belongs to): below it, aligned to its start, centre or end; above it
 //!   when there is no room below. [`Place::Above`] is the same, above first
-//!   (a list a dialog's bottom button opens).
+//!   (a list a dialog's bottom button opens), and [`Place::Clear`] never
+//!   goes over the rectangle (a card that comes up where the pointer rests).
 //! - [`Place::Point`]: at a point (a double-click on the canvas, a timeline
 //!   position): its top-left there, flipping left or up at the window's edge.
 //! - [`Place::Center`]: centred in the window (dialogs, global search).
@@ -101,6 +102,15 @@ pub enum Place {
     /// right, or on the left when it does not fit on the right and the left
     /// has more room (the 0.1 client's `right-start`).
     Beside { rect: Bounds<Pixels>, gap: f32 },
+    /// Below `rect` (`above`: above it first) as [`Place::Rect`], `gap` px
+    /// away; beside it when it fits neither above nor below. It does not go
+    /// over `rect`: the pointer rests there, and a press meant for `rect`
+    /// would be on whatever came up under it.
+    Clear {
+        rect: Bounds<Pixels>,
+        above: bool,
+        gap: f32,
+    },
     /// Its top-left at a point; flips left or up at the window's edges.
     Point(Point<Pixels>),
     /// Centred in the window.
@@ -121,6 +131,22 @@ impl Place {
     }
 }
 
+impl Place {
+    /// [`Place::Clear`] as the place it comes to for something `height` tall.
+    fn resolved(self, height: f32, window: f32) -> Place {
+        let Place::Clear { rect, above, gap } = self else {
+            return self;
+        };
+        let room = (window - MARGIN - f32::from(rect.bottom())).max(f32::from(rect.top()) - MARGIN);
+        let align = Align::Start;
+        match above {
+            _ if height + gap > room => Place::Beside { rect, gap },
+            true => Place::Above { rect, align, gap },
+            false => Place::Rect { rect, align, gap },
+        }
+    }
+}
+
 /// The top-left corner of something `content` big placed at `place` in a
 /// window `window` big. The one placement rule every floating thing uses.
 pub fn place(place: Place, content: Size<Pixels>, window: Size<Pixels>) -> Point<Pixels> {
@@ -134,7 +160,9 @@ pub fn place(place: Place, content: Size<Pixels>, window: Size<Pixels>) -> Point
             v.clamp(MARGIN, max)
         }
     };
+    let place = place.resolved(h, wh);
     let (x, y) = match place {
+        Place::Clear { .. } => unreachable!("resolved"),
         Place::Window => return Point::default(),
         Place::Center => ((ww - w) / 2.0, (wh - h) / 2.0),
         Place::Point(p) => {
@@ -665,6 +693,38 @@ mod tests {
             WINDOW,
         );
         assert_eq!(at.y, px(700.0 - 8.0 - 200.0));
+    }
+
+    /// A card taller than the room above and below a name goes beside it: over
+    /// it, the pointer that brought it up was on one of its rows (EDT-033).
+    #[test]
+    fn clear_never_covers_what_it_belongs_to() {
+        for (top, above, height) in [
+            (300.0, false, 200.0),
+            (300.0, true, 200.0),
+            (600.0, false, 200.0),
+            (40.0, true, 200.0),
+            (300.0, false, 450.0),
+            (300.0, true, 450.0),
+            (450.0, false, 600.0),
+        ] {
+            for left in [100.0, 700.0] {
+                let name = rect(left, top, 60.0, 20.0);
+                let card = size(px(248.0), px(height));
+                let at = place(
+                    Place::Clear {
+                        rect: name,
+                        above,
+                        gap: 8.0,
+                    },
+                    card,
+                    WINDOW,
+                );
+                let card = Bounds::new(at, card);
+                assert!(!card.intersects(&name), "{name:?} is under {card:?}");
+                assert!(Bounds::new(Point::default(), WINDOW).contains(&card.center()));
+            }
+        }
     }
 
     #[test]
