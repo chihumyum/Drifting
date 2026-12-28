@@ -1960,6 +1960,7 @@
     "find_results": "Résultats",
     "hosted_purge_note": "Suppression définitive sur cet appareil et tous les appareils synchronisés dans le cloud.",
     "hosted_trash_note": "Supprimé localement et dans le cloud ; récupérable pendant 30 jours.",
+    "link_not_found": "La cible de ce lien est introuvable",
     "menu_about": "À propos de {{app}}",
     "menu_bring_all_to_front": "Tout ramener au premier plan",
     "menu_close_window": "Fermer la fenêtre",

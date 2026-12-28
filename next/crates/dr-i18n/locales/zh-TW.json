@@ -1939,6 +1939,7 @@
     "find_results": "尋找結果",
     "hosted_purge_note": "永久刪除將同步清除本機與所有雲端裝置上的副本，無法復原。",
     "hosted_trash_note": "將同時從本機與雲端移除，30 天內可在「最近刪除」中還原。",
+    "link_not_found": "沒有找到這條連結指向的內容",
     "menu_about": "關於 {{app}}",
     "menu_bring_all_to_front": "將所有視窗移至最前",
     "menu_close_window": "關閉視窗",

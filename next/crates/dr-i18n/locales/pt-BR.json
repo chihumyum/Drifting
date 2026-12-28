@@ -1960,6 +1960,7 @@
     "find_results": "Ocorrências",
     "hosted_purge_note": "Exclui permanentemente deste dispositivo e de todos os dispositivos sincronizados na nuvem.",
     "hosted_trash_note": "Remove deste dispositivo e da nuvem; recuperável por 30 dias em Excluídos Recentemente.",
+    "link_not_found": "O destino deste link não foi encontrado",
     "menu_about": "Sobre {{app}}",
     "menu_bring_all_to_front": "Trazer Todas para a Frente",
     "menu_close_window": "Fechar Janela",

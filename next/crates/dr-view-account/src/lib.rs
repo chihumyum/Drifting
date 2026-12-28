@@ -867,11 +867,23 @@ pub fn handle_oauth_deep_link(url: String, cx: &mut App) {
                 log::info!("browser sign-in came back without a session: {err}");
                 if cx.has_global::<Service>() {
                     cx.update_global::<Service, _>(|svc, _| svc.oauth_error = Some(err));
+                    // The sign-in dialog says it where it is still open.
+                    cx.defer(say_unclaimed_oauth_error);
                 }
             }
         });
     })
     .detach();
+}
+
+/// A browser sign-in that came back too late, or wrong, with no dialog left
+/// to say so in.
+fn say_unclaimed_oauth_error(cx: &mut App) {
+    let left = cx.update_global::<Service, _>(|svc, _| svc.take_oauth_error());
+    if let Some(error) = left {
+        let text = dialog::map_auth_error(&error, dialog::AuthStep::Browser, cx);
+        dr_shell::workspace::with_workspace(cx, |ws, _, cx| ws.toast_error(text, cx));
+    }
 }
 
 /// The signed-in account's email, which the feedback dialog opens with as its

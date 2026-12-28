@@ -1960,6 +1960,7 @@
     "find_results": "Coincidencias",
     "hosted_purge_note": "Se eliminará permanentemente de este dispositivo y de todos los dispositivos en la nube.",
     "hosted_trash_note": "Se eliminará de este dispositivo y la nube; recuperable durante 30 días.",
+    "link_not_found": "No se encontró aquello a lo que apunta este enlace",
     "menu_about": "Acerca de {{app}}",
     "menu_bring_all_to_front": "Traer todo al frente",
     "menu_close_window": "Cerrar ventana",

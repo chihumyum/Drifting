@@ -147,6 +147,14 @@ impl PageView {
     }
 }
 
+/// Where the author was in one body of a page: the caret or selection, and
+/// what was at the top of the view.
+pub(super) struct Place {
+    module: String,
+    caret: std::ops::Range<usize>,
+    reading: Option<(gpui_prose::layout::BookPos, f32)>,
+}
+
 /// One tab's editor.
 pub struct PageEditor {
     /// The prose document (`node:<id>`, `element:<id>` …); `None` for the
@@ -1043,6 +1051,77 @@ impl Workspace {
         moved
     }
 
+    /// The pages open now are about to close with their book: where the
+    /// author is in each stays, for when they come back to it.
+    pub(super) fn keep_places(&mut self, cx: &App) {
+        for (key, page) in &self.editors {
+            let places: Vec<Place> = page
+                .mounted
+                .iter()
+                .filter_map(|(module, mounted)| {
+                    let PageView::Doc(editor) = &mounted.view else {
+                        return None;
+                    };
+                    let prose = editor.read(cx).editor().read(cx);
+                    Some(Place {
+                        module: module.clone(),
+                        caret: prose.selection().range(),
+                        reading: prose.place(),
+                    })
+                })
+                .collect();
+            if !places.is_empty() {
+                let at = (self.book_id.clone(), key.clone());
+                self.places.insert(at, places);
+            }
+        }
+    }
+
+    /// Puts the caret and the page back where [`Self::keep_places`] left
+    /// them, unless the page was opened for a place of its own.
+    pub(super) fn restore_place(
+        &mut self,
+        key: &str,
+        module: &str,
+        view: &PageView,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let PageView::Doc(editor) = view else {
+            return;
+        };
+        let at = (self.book_id.clone(), key.to_owned());
+        let Some(places) = self.places.get_mut(&at) else {
+            return;
+        };
+        let Some(ix) = places.iter().position(|place| place.module == module) else {
+            return;
+        };
+        let place = places.swap_remove(ix);
+        if places.is_empty() {
+            self.places.remove(&at);
+        }
+        let asked = self
+            .editors
+            .get(key)
+            .and_then(|page| page.v3.as_ref())
+            .is_some_and(|page| page.read(cx).revealed.is_some());
+        if asked {
+            return;
+        }
+        // Nor does the page hold the body's top in view.
+        if let Some(page) = self.editors.get(key).and_then(|page| page.v3.clone()) {
+            page.update(cx, |page, cx| page.release_pin(cx));
+        }
+        let prose = editor.read(cx).editor().clone();
+        prose.update(cx, |prose, cx| {
+            prose.select(0, place.caret, window, cx);
+            if let Some(reading) = place.reading {
+                prose.go_to_place(reading, cx);
+            }
+        });
+    }
+
     /// The prose editors of every open page.
     pub(super) fn all_page_views(&self) -> Vec<PageView> {
         self.editors
@@ -1154,6 +1233,35 @@ impl Workspace {
         // after a page turn that child may already have left the focus tree.
         if in_editor {
             self.gave_focus = focused.clone();
+        }
+        // The notifications, the account menu and the row of projects have
+        // nothing to type in: while one of them is open the keyboard is not
+        // with what lies behind it, and goes back there as it closes.
+        if !self.is_phone() {
+            let over = self.notifications_open || self.account_open || self.projects_open;
+            // Not while this frame is drawn: what is drawn again as it was
+            // would go on taking what is typed until the next one.
+            if over {
+                if self.keyboard_lent.is_none() {
+                    self.keyboard_lent = Some(focused);
+                    let own = self.focus.clone();
+                    window.defer(cx, move |window, cx| own.focus(window, cx));
+                }
+                return;
+            }
+            if let Some(lent) = self.keyboard_lent.take()
+                && focused
+                    .as_ref()
+                    .is_none_or(|now| *now == self.focus || !self.focus.contains(now, window))
+            {
+                match lent.filter(|handle| self.focus.contains(handle, window)) {
+                    Some(handle) => {
+                        window.defer(cx, move |window, cx| window.focus(&handle, cx));
+                        return;
+                    }
+                    None => self.refocus(window, cx),
+                }
+            }
         }
         let paper_hidden = self.covered() || self.fill_covers_paper();
         if paper_hidden || self.search.is_some() || self.find.is_some() {
@@ -1430,6 +1538,31 @@ fn set_title(
             cx.notify();
         }
     });
+}
+
+/// The edit menu's 「剪切」 「拷贝」 「粘贴」 「全选」 for whatever has the
+/// caret, prose or a field: its items have no key to fall through with to
+/// that one's own binding (「撤销」 and 「重做」: `Workspace::on_edit_undo`).
+pub(super) fn menu_edits(el: gpui::Stateful<gpui::Div>) -> gpui::Stateful<gpui::Div> {
+    use dr_ui::input::field;
+    use gpui_prose::input::actions as prose;
+    fn hand_on(actions: [&dyn gpui::Action; 2], window: &mut Window, cx: &mut App) {
+        let taken = actions
+            .into_iter()
+            .find(|action| window.is_action_available(*action, cx));
+        match taken {
+            Some(action) => window.dispatch_action(action.boxed_clone(), cx),
+            None => cx.propagate(),
+        }
+    }
+    el.on_action(|_: &edit::Cut, window, cx| hand_on([&prose::Cut, &field::Cut], window, cx))
+        .on_action(|_: &edit::Copy, window, cx| hand_on([&prose::Copy, &field::Copy], window, cx))
+        .on_action(|_: &edit::Paste, window, cx| {
+            hand_on([&prose::Paste, &field::Paste], window, cx)
+        })
+        .on_action(|_: &edit::SelectAll, window, cx| {
+            hand_on([&prose::SelectAll, &field::SelectAll], window, cx)
+        })
 }
 
 /// Hands the edit menu's commands to the editor inside `el`. They are bound

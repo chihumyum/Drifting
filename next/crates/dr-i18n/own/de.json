@@ -664,6 +664,7 @@
     "find_results": "Treffer",
     "hosted_purge_note": "Wird dauerhaft von diesem Gerät und allen synchronisierten Cloud-Geräten gelöscht.",
     "hosted_trash_note": "Wird lokal und in der Cloud entfernt; 30 Tage lang wiederherstellbar.",
+    "link_not_found": "Das Ziel dieses Links wurde nicht gefunden",
     "menu_about": "Über {{app}}",
     "menu_bring_all_to_front": "Alle nach vorne bringen",
     "menu_close_window": "Fenster schließen",

@@ -1947,6 +1947,7 @@
     "find_results": "Matches",
     "hosted_purge_note": "Permanently deletes from this device and all synced cloud devices. This cannot be undone.",
     "hosted_trash_note": "Removes from this device and cloud; recoverable from Recently Deleted for 30 days.",
+    "link_not_found": "What this link points to was not found",
     "menu_about": "About {{app}}",
     "menu_bring_all_to_front": "Bring All to Front",
     "menu_close_window": "Close Window",

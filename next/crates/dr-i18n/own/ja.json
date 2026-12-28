@@ -656,6 +656,7 @@
     "find_results": "一致箇所",
     "hosted_purge_note": "この端末とすべてのクラウド同期端末から完全に削除され、元に戻せません。",
     "hosted_trash_note": "この端末とクラウドから移動され、30日間は「最近削除した項目」から復元できます。",
+    "link_not_found": "このリンクの指す内容が見つかりません",
     "menu_about": "{{app}} について",
     "menu_bring_all_to_front": "すべてを手前に移動",
     "menu_close_window": "ウインドウを閉じる",

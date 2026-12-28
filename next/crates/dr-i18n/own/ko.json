@@ -656,6 +656,7 @@
     "find_results": "일치 항목",
     "hosted_purge_note": "이 기기와 동기화된 모든 클라우드 기기에서 영구 삭제되며 되돌릴 수 없습니다.",
     "hosted_trash_note": "이 기기와 클라우드에서 제거되며 30일 동안 최근 삭제에서 복원할 수 있습니다.",
+    "link_not_found": "이 링크가 가리키는 내용을 찾을 수 없습니다",
     "menu_about": "{{app}} 정보",
     "menu_bring_all_to_front": "모두 앞으로 가져오기",
     "menu_close_window": "윈도우 닫기",

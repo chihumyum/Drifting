@@ -87,6 +87,15 @@ impl Workspace {
                 }
                 return;
             }
+            let field: Box<dyn gpui::Action> = if redo {
+                Box::new(dr_ui::input::field::Redo)
+            } else {
+                Box::new(dr_ui::input::field::Undo)
+            };
+            if window.is_action_available(&*field, cx) {
+                window.dispatch_action(field, cx);
+                return;
+            }
             cx.propagate();
             return;
         }

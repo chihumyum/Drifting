@@ -651,6 +651,7 @@
     "find_results": "查找结果",
     "hosted_purge_note": "永久删除将同步清除本机与所有云端设备上的副本，无法撤销。",
     "hosted_trash_note": "将同时从本机与云端移除，30 天内可在「最近删除」中恢复。",
+    "link_not_found": "没有找到这条链接指向的内容",
     "menu_about": "关于 {{app}}",
     "menu_bring_all_to_front": "前置全部窗口",
     "menu_close_window": "关闭窗口",

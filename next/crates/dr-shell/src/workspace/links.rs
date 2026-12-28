@@ -23,32 +23,17 @@ impl Workspace {
         if address
             .book
             .as_ref()
-            .is_some_and(|book| !crate::book::canonical(&library, book.as_str()))
+            .is_some_and(|book| !crate::book::live(&library, book.as_str()))
         {
             return false;
         }
-        // A cold launch may still be on the shelf with no selected book.
-        // Only an existing book in this library may start that load.
-        if self.book_id.is_empty()
-            && self.book_task.is_none()
-            && let Some(book) = &address.book
+        // Another book of this library opens first; a cold launch may still
+        // be on the shelf with none, or reading the one it was left on.
+        if let Some(book) = &address.book
+            && book.as_str() != self.book_id
+            && !(self.book_id.is_empty() && self.book_task.is_some())
         {
-            let known = library
-                .library()
-                .doc_info(&format!("book:{book}"))
-                .is_ok_and(|doc| doc.is_some());
-            if !known {
-                return false;
-            }
             self.open_book(book.as_str(), window, cx);
-        }
-        if !self.book_id.is_empty()
-            && address
-                .book
-                .as_ref()
-                .is_some_and(|b| b.as_str() != self.book_id)
-        {
-            return false;
         }
         if self.book.is_empty() && self.book_task.is_some() {
             if self.pending_v3_links.len() == dr_platform::deep_link::MAX_QUEUED {

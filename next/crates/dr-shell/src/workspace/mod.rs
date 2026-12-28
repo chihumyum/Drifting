@@ -105,9 +105,53 @@ pub const DEFAULT_SIDEBAR_WIDTH: f32 = 300.0;
 pub(crate) fn init(cx: &mut App) {
     cx.on_action(|_: &OpenSettings, cx| {
         menus::after_dispatch(cx, |cx| {
-            with_workspace(cx, |ws, window, cx| ws.open_settings(window, cx));
+            // With the window closed the menu bar is still there.
+            let shown = crate::open_workspace(cx, |_, _| {});
+            cx.spawn(async move |cx| {
+                if shown.await.is_ok() {
+                    cx.update(|cx| {
+                        with_workspace(cx, |ws, window, cx| ws.open_settings(window, cx));
+                    });
+                }
+            })
+            .detach();
         })
     });
+    listen_for_links(cx);
+}
+
+/// Deep links (`<scheme>://open/<book>/entries/…#L3`): F7's queue wakes us
+/// from whichever thread delivered them, and the workspace's window takes
+/// them, opened first when there is none.
+fn listen_for_links(cx: &mut App) {
+    let Some(links) = cx
+        .try_global::<Services>()
+        .and_then(|s| s.deep_links.clone())
+    else {
+        return;
+    };
+    let (tx, mut rx) = futures::channel::mpsc::unbounded::<()>();
+    links.set_waker(move || {
+        let _ = tx.unbounded_send(());
+    });
+    cx.spawn(async move |cx| {
+        use futures::StreamExt as _;
+        while rx.next().await.is_some() {
+            cx.update(|cx| match active_workspace(cx) {
+                Some(handle) => update_workspace(handle, cx, |ws, window, cx| {
+                    crate::tray::restore_window(window);
+                    window.activate_window();
+                    ws.open_queued_links(window, cx);
+                }),
+                // A new window takes what is queued itself.
+                None => {
+                    let open = crate::open_workspace(cx, |window, _| window.activate_window());
+                    gpui::TaskExt::detach_and_log_err(open, cx);
+                }
+            });
+        }
+    })
+    .detach();
 }
 
 /// The workspace window an app-level action was dispatched to: the active
@@ -585,6 +629,12 @@ pub struct Workspace {
     /// The prose editor last given the keyboard, and its handle.
     focused_editor: Option<gpui::EntityId>,
     gave_focus: Option<FocusHandle>,
+    /// What had the keyboard when the notifications, the account menu or the
+    /// row of projects opened (`None` in it: nothing had).
+    keyboard_lent: Option<Option<FocusHandle>>,
+    /// Where the author was in the pages of the books left since the window
+    /// opened, by book, page and module.
+    places: HashMap<(String, String), Vec<editors::Place>>,
     /// The Tabs the right column shows in this frame and showed in the one
     /// before ([`Workspace::right_tabs`]); nothing while it is not drawn.
     right_drawn: Vec<gpui::SharedString>,
@@ -848,6 +898,8 @@ impl Workspace {
             caret_paragraph: None,
             focused_editor: None,
             gave_focus: None,
+            keyboard_lent: None,
+            places: HashMap::new(),
             right_drawn: Vec::new(),
             right_drawn_before: Vec::new(),
             shown_pages: Vec::new(),
@@ -933,7 +985,8 @@ impl Workspace {
             ws.load_book(preferred, cx);
         }
         ws.listen_on_close(window, cx);
-        ws.listen_for_links(window, cx);
+        // Links that arrived before the window existed.
+        ws.open_queued_links(window, cx);
         // The crash follow-up waits until the window has settled.
         cx.spawn_in(window, async move |_, cx| {
             cx.background_executor()
@@ -1426,38 +1479,7 @@ impl Workspace {
         self.ensure_editors(&shown, window, cx);
     }
 
-    /// Deep links (`<scheme>://open/<book>/chapters/…#L3`): F7's queue
-    /// wakes us from whichever thread delivered them; the main thread
-    /// drains `open/` and navigates.
-    fn listen_for_links(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(links) = cx
-            .try_global::<Services>()
-            .and_then(|s| s.deep_links.clone())
-        else {
-            return;
-        };
-        let (tx, mut rx) = futures::channel::mpsc::unbounded::<()>();
-        links.set_waker(move || {
-            let _ = tx.unbounded_send(());
-        });
-        // Links that arrived before the window existed.
-        self.open_queued_links(window, cx);
-        cx.spawn_in(window, async move |this, cx| {
-            use futures::StreamExt as _;
-            while rx.next().await.is_some() {
-                let alive = this.update_in(cx, |ws, window, cx| {
-                    crate::tray::restore_window(window);
-                    window.activate_window();
-                    ws.open_queued_links(window, cx);
-                });
-                if alive.is_err() {
-                    break;
-                }
-            }
-        })
-        .detach();
-    }
-
+    /// Takes the links that came ([`listen_for_links`]).
     fn open_queued_links(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(links) = cx
             .try_global::<Services>()
@@ -1474,7 +1496,9 @@ impl Workspace {
             return;
         }
         for link in links.drain_matching("open/") {
-            self.open_link(&link, window, cx);
+            if !self.open_link(&link, window, cx) {
+                self.toast_error(crate::t(cx, dr_i18n::keys::shell_ui::LINK_NOT_FOUND), cx);
+            }
         }
     }
 
@@ -1522,6 +1546,7 @@ impl Workspace {
             return false;
         }
         self.store_layout(cx);
+        self.keep_places(cx);
         self.editors.clear();
         self.clear_turning_editors();
         self.page_panels.clear();
@@ -1616,6 +1641,8 @@ impl Workspace {
         if book != self.book_id || self.book.is_empty() {
             self.clear_overs(cx);
             self.store_layout(cx);
+            self.keep_places(cx);
+            self.keyboard_lent = None;
             // A read of the book shown before is dropped, not applied.
             self.book_task = None;
             self.book_stale = false;
@@ -2162,6 +2189,12 @@ impl Workspace {
         self.settings.is_some() || self.shelf_open || self.modal() || self.has_over()
     }
 
+    /// The shortcuts that turn, open or put away what is on the desk do
+    /// nothing: something covers it, or the row of projects lies over it.
+    fn stilled(&self) -> bool {
+        self.covered() || self.projects_open
+    }
+
     /// A modal dialog is open (another crate's, or M09's snapshot history):
     /// the workspace answers none of its own shortcuts until it closes.
     pub fn modal(&self) -> bool {
@@ -2292,6 +2325,7 @@ impl Workspace {
         el: gpui::Stateful<gpui::Div>,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
+        let el = editors::menu_edits(el);
         // A modal dialog is open: none of the workspace's own shortcuts
         // until it closes (Esc and its buttons are the dialog's).
         if self.modal() {
@@ -2308,6 +2342,9 @@ impl Workspace {
             cx.listener(|ws, _: &FocusLeftSidebar, window, cx| ws.toggle_left_keyboard(window, cx)),
         )
         .on_action(cx.listener(|ws, _: &GoBack, window, cx| {
+            if ws.stilled() {
+                return;
+            }
             if ws.exit_fill(window, cx) {
                 ws.refocus(window, cx);
             } else if ws.nav.back() {
@@ -2315,24 +2352,24 @@ impl Workspace {
             }
         }))
         .on_action(cx.listener(|ws, _: &GoForward, _, cx| {
-            if ws.nav.forward() {
+            if !ws.stilled() && ws.nav.forward() {
                 ws.changed(cx);
             }
         }))
         .on_action(cx.listener(|ws, _: &PreviousTab, _, cx| {
-            if ws.covered() || ws.fill_covers_paper() {
+            if ws.stilled() || ws.fill_covers_paper() {
                 return;
             }
             ws.cycle_papers(-1, cx);
         }))
         .on_action(cx.listener(|ws, _: &NextTab, _, cx| {
-            if ws.covered() || ws.fill_covers_paper() {
+            if ws.stilled() || ws.fill_covers_paper() {
                 return;
             }
             ws.cycle_papers(1, cx);
         }))
         .on_action(cx.listener(|ws, _: &CloseActiveTab, _, cx| {
-            if ws.covered() || ws.fill_covers_paper() {
+            if ws.stilled() || ws.fill_covers_paper() {
                 return;
             }
             if let Some(front) = ws.front_paper() {
@@ -2342,12 +2379,18 @@ impl Workspace {
         // The dock's `+` and ⌘N: the 「新建」 page (r1204, the author's
         // prototype 甲). It no longer goes home: the torii does.
         .on_action(cx.listener(|ws, _: &NewEntity, window, cx| {
+            if ws.stilled() {
+                return;
+            }
             let exited = ws.exit_fill(window, cx);
             if ws.nav.go_new() || exited {
                 ws.changed(cx);
             }
         }))
         .on_action(cx.listener(|ws, _: &ShowProjectHome, window, cx| {
+            if ws.stilled() {
+                return;
+            }
             ws.exit_fill(window, cx);
             ws.show_paper();
             ws.nav.go_home();
@@ -2369,8 +2412,15 @@ impl Workspace {
             }
         }))
         // ⌘J: the timeline in the Bottom Panel (`bottom.rs`).
-        .on_action(cx.listener(|ws, _: &ToggleBottomTimeline, _, cx| ws.toggle_timeline(cx)))
+        .on_action(cx.listener(|ws, _: &ToggleBottomTimeline, _, cx| {
+            if !ws.stilled() {
+                ws.toggle_timeline(cx)
+            }
+        }))
         .on_action(cx.listener(|ws, _: &ToggleImmersiveWriting, window, cx| {
+            if ws.stilled() {
+                return;
+            }
             ws.set_immersive(!ws.immersive, cx);
             ws.go_on_writing(window, cx);
         }))
