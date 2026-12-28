@@ -239,11 +239,10 @@ pub fn backup_path(
         cx,
     );
     let (mut report, updates) = report_to(&dialog, cx);
+    // The words of the last minute are counted, not stored yet.
+    dr_view_stats::flush(cx);
     let job = cx.background_executor().spawn(async move {
-        let names: HashMap<String, String> = lib
-            .run::<BookList>(&Actor::User, ListBooksIn { trashed: true })
-            .map(|o| o.output.into_iter().map(|b| (b.id, b.name)).collect())
-            .unwrap_or_default();
+        let names = book_names(&lib);
         let summary = lib
             .library()
             .export_backup_with(&path, &names, &mut report)?;
@@ -273,7 +272,7 @@ pub fn backup_path(
                     );
                 }
                 if !left_out.is_empty() {
-                    let names = left_out[..left_out.len().min(5)].join("、");
+                    let names = few(&left_out);
                     text.push('\n');
                     text.push_str(&d.i18n.fmt(
                         k::UNREADABLE,
@@ -293,6 +292,22 @@ pub fn backup_path(
     })
     .detach();
     dialog
+}
+
+fn book_names(lib: &Workspace) -> HashMap<String, String> {
+    lib.run::<BookList>(&Actor::User, ListBooksIn { trashed: true })
+        .map(|o| o.output.into_iter().map(|b| (b.id, b.name)).collect())
+        .unwrap_or_default()
+}
+
+/// The first five of `names`, and whether there are more.
+fn few(names: &[String]) -> String {
+    let shown = names[..names.len().min(5)].join("、");
+    if names.len() > 5 {
+        shown + "……"
+    } else {
+        shown
+    }
 }
 
 /// What the author calls these documents: the entry whose prose one is, or
@@ -403,7 +418,12 @@ pub fn restore_path(
             Err(e) if is_legacy(&e) && can_import => {
                 extract_legacy(&root, path, &mut report).map(Staged::Legacy)
             }
-            staged => staged.map(Staged::Backup),
+            staged => {
+                let mut staged = staged?;
+                let names = book_names(&lib);
+                staged.name_current(names.clone());
+                Ok(Staged::Backup(staged, names))
+            }
         }
     });
     let shown = dialog.clone();
@@ -427,21 +447,31 @@ pub fn restore_path(
                 });
                 return;
             }
-            Ok(Staged::Backup(staged)) => Ok(staged),
+            Ok(Staged::Backup(staged, here)) => Ok((staged, here)),
             Err(e) => Err(e),
         };
         shown.update(cx, |d, cx| match staged {
-            Ok(staged) => {
+            Ok((staged, here)) => {
                 let s = staged.summary();
-                let mut names: Vec<String> = s
+                // A copy an earlier version saved before a restore names no
+                // book; most of them are here still.
+                let names: Vec<String> = s
                     .books
                     .iter()
-                    .take(5)
-                    .map(|b| b.name.clone().unwrap_or_else(|| b.id.clone()))
+                    .map(|b| {
+                        b.name
+                            .as_ref()
+                            .or_else(|| here.get(&b.id))
+                            .filter(|name| !name.trim().is_empty())
+                            .cloned()
+                            .unwrap_or_else(|| d.i18n.t(keys::common::UNTITLED).to_owned())
+                    })
                     .collect();
-                if names.is_empty() {
-                    names.push(d.i18n.t(k::NO_PROJECTS).to_owned());
-                }
+                let names = if names.is_empty() {
+                    d.i18n.t(k::NO_PROJECTS).to_owned()
+                } else {
+                    few(&names)
+                };
                 let date = chrono::DateTime::from_timestamp_millis(s.created_at_ms)
                     .map(|t| {
                         t.with_timezone(&chrono::Local)
@@ -462,7 +492,7 @@ pub fn restore_path(
                         ("file", &file),
                         ("date", &date),
                         ("summary", &summary_text(d, s)),
-                        ("projects", &names.join("、")),
+                        ("projects", &names),
                     ],
                 );
                 if synced {
@@ -488,8 +518,9 @@ pub fn restore_path(
 
 /// What checking a chosen file gave.
 enum Staged {
-    /// One of this build's backups, ready to replace the library.
-    Backup(StagedBackup),
+    /// One of this build's backups, ready to replace the library, and what
+    /// the books here are called.
+    Backup(StagedBackup, HashMap<String, String>),
     /// A 0.1 backup, extracted for the 0.1 import into this folder.
     Legacy(PathBuf),
 }

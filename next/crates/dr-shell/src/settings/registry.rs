@@ -286,7 +286,7 @@ pub static INFO_ROWS: &[InfoRow] = &[
         section: Section::LocalData,
         group: None,
         label: keys::settings::sync::backup::EXPORT_TITLE,
-        description: Some(keys::settings::sync::backup::EXPORT_DESC),
+        description: Some(keys::settings::sync::backup::EXPORT_CONTENTS),
         action: RowAction::Backup,
     },
     InfoRow {

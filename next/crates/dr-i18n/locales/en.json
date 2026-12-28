@@ -235,7 +235,8 @@
       "newer": "This project was exported by a newer Drifting. Update Drifting first.",
       "noRoom": "Not enough cloud storage ({{used}} of {{quota}} used), so the project was not imported. Delete attachments or projects you no longer need, then import it again.",
       "notProject": "This is not a project exported from Drifting.",
-      "tooLarge": "This project is too large to import."
+      "tooLarge": "This project is too large to import.",
+      "wholeLibrary": "This is a backup of a whole library, not a single project. To use it, go to Settings → Local data and press “Choose backup…”."
     },
     "trashEmpty": "No recently deleted projects.",
     "trashSub": "Projects stay here for 30 days and are then permanently deleted."
@@ -1887,7 +1888,7 @@
           "unknown": "The operation did not finish and the current library was not changed: {{detail}}"
         },
         "exportButton": "Export backup…",
-        "exportDesc": "Package every project's database together with original image and PDF files into one .drifting file. Use it to restore, or to move to another computer.",
+        "exportContents": "Packages every project, with its original image and PDF files, into one .drifting file. Use it to restore, or to move to another computer. Settings such as theme, text size and shortcuts are not in it.",
         "exportTitle": "Library backup",
         "exported": "Saved “{{file}}”.",
         "exporting": "Backing up…",

@@ -235,7 +235,8 @@
       "newer": "這個專案由較新版本的 Drifting 匯出，請先更新 Drifting。",
       "noRoom": "雲端空間不夠（已用 {{used}}／{{quota}}），這個專案沒有匯入。刪掉不需要的附件或專案，騰出空間後再匯入。",
       "notProject": "這不是 Drifting 匯出的專案。",
-      "tooLarge": "這個專案太大，無法匯入。"
+      "tooLarge": "這個專案太大，無法匯入。",
+      "wholeLibrary": "這是整個資料庫的備份，不是單一專案。要用它，請到「設定 → 本機資料」點「選擇備份…」。"
     },
     "trashEmpty": "最近沒有刪除的專案。",
     "trashSub": "專案會在這裡保留 30 天，到期後自動永久刪除。"
@@ -1879,7 +1880,7 @@
           "unknown": "操作未完成，目前資料庫未變更：{{detail}}"
         },
         "exportButton": "匯出備份…",
-        "exportDesc": "將所有作品的資料庫及原始圖片、PDF 檔案封裝為一個 .drifting 檔，用於還原或搬到另一部電腦。",
+        "exportContents": "把所有專案，連同圖片、PDF 原檔，打包成一個 .drifting 檔案。可用來還原，也可以帶到另一台電腦。主題、字級、快捷鍵這些設定不在裡面。",
         "exportTitle": "資料庫備份",
         "exported": "已儲存「{{file}}」。",
         "exporting": "正在備份…",

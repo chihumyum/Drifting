@@ -324,11 +324,18 @@ pub struct StagedBackup {
     root: PathBuf,
     dir: PathBuf,
     summary: BackupSummary,
+    current_names: HashMap<String, String>,
 }
 
 impl StagedBackup {
     pub fn summary(&self) -> &BackupSummary {
         &self.summary
+    }
+
+    /// Labels the books of the library about to be replaced, for the manifest
+    /// of its pre-restore backup ([`Library::export_backup`]'s `book_names`).
+    pub fn name_current(&mut self, book_names: HashMap<String, String>) {
+        self.current_names = book_names;
     }
 
     /// Remove the staged files now.
@@ -900,7 +907,7 @@ impl Library {
             )?;
         }
         sync_file(&candidate)?;
-        let pre_restore = save_pre_restore(&paths, &staged.dir, &options, &mut reporter)?;
+        let pre_restore = save_pre_restore(&paths, staged, &options, &mut reporter)?;
         merge_assets(&staged.dir, &paths.assets, &manifest, &mut reporter)?;
         reporter.step(Step::Replace, 0)?;
         migrate::remove_sidecars(&paths.db)?;
@@ -953,7 +960,7 @@ impl Library {
 /// a log copied so is out of the replacement's way. Keeps the newest [`PRE_RESTORE_KEPT`].
 fn save_pre_restore(
     paths: &LibraryPaths,
-    staging: &Path,
+    staged: &StagedBackup,
     options: &LibraryOptions,
     reporter: &mut Reporter<'_, '_>,
 ) -> Result<Option<PathBuf>> {
@@ -975,7 +982,7 @@ fn save_pre_restore(
         return Ok(None);
     }
     fs::create_dir_all(&dir)?;
-    let snapshot = staging.join("pre-restore.sqlite");
+    let snapshot = staged.dir.join("pre-restore.sqlite");
     let package = dir.join(format!("{stamp}.{EXTENSION}"));
     let packaged = (|| -> Result<()> {
         let conn = migrate::open_connection(&paths.db, options.durability)?;
@@ -988,7 +995,7 @@ fn save_pre_restore(
             &paths.assets,
             &package,
             &options.app_version,
-            &HashMap::new(),
+            &staged.current_names,
             (&mut *reporter, Step::SaveCurrent),
         )
         .map(|_| ())
@@ -1135,13 +1142,28 @@ pub fn stage_with(
     match stage_into(package, &dir, app_version, &mut reporter) {
         Ok(summary) => {
             staged_here().push(dir.clone());
-            Ok(StagedBackup { root, dir, summary })
+            Ok(StagedBackup {
+                root,
+                dir,
+                summary,
+                current_names: HashMap::new(),
+            })
         }
         Err(e) => {
             let _ = fs::remove_dir_all(&base);
             Err(e)
         }
     }
+}
+
+/// Whether `file` is a backup of a whole library, this client's or 0.1's.
+pub fn is_backup(file: &Path) -> bool {
+    File::open(file)
+        .ok()
+        .and_then(|file| ZipArchive::new(file).ok())
+        .and_then(|mut archive| manifest_bytes(&mut archive).ok())
+        .and_then(|bytes| serde_json::from_slice::<Header>(&bytes).ok())
+        .is_some_and(|header| header.format == FORMAT)
 }
 
 /// The package's `manifest.json`, within [`MANIFEST_LIMIT`].

@@ -239,7 +239,8 @@
       "newer": "Este proyecto se exportó con un Drifting más reciente. Actualiza Drifting primero.",
       "noRoom": "No hay espacio suficiente en la nube ({{used}} de {{quota}} usados), así que el proyecto no se importó. Elimina adjuntos o proyectos que ya no necesites y vuelve a importarlo.",
       "notProject": "Esto no es un proyecto exportado desde Drifting.",
-      "tooLarge": "Este proyecto es demasiado grande para importarlo."
+      "tooLarge": "Este proyecto es demasiado grande para importarlo.",
+      "wholeLibrary": "Es una copia de seguridad de toda la biblioteca, no un solo proyecto. Para usarla, ve a Ajustes → Datos locales y pulsa «Elegir copia…»."
     },
     "trashEmpty": "No hay proyectos eliminados recientemente.",
     "trashSub": "Los proyectos se guardan aquí 30 días y después se eliminan definitivamente."
@@ -1900,7 +1901,7 @@
           "unknown": "La operación no se completó y la biblioteca actual no ha cambiado: {{detail}}"
         },
         "exportButton": "Exportar copia…",
-        "exportDesc": "Empaqueta las bases de todos los proyectos y sus imágenes y PDF originales en un archivo .drifting. Sirve para restaurar o cambiar de ordenador.",
+        "exportContents": "Reúne todos los proyectos, con sus imágenes y PDF originales, en un solo archivo .drifting. Sirve para restaurar o para pasar a otro ordenador. Los ajustes, como el tema, el tamaño del texto y los atajos, no van incluidos.",
         "exportTitle": "Copia de la biblioteca",
         "exported": "Se ha guardado «{{file}}».",
         "exporting": "Creando copia…",

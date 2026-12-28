@@ -93,7 +93,8 @@
       "newer": "Este projeto foi exportado por um Drifting mais recente. Atualize o Drifting primeiro.",
       "notProject": "Este não é um projeto exportado do Drifting.",
       "tooLarge": "Este projeto é grande demais para importar.",
-      "noRoom": "Não há espaço suficiente na nuvem ({{used}} de {{quota}} usados), então o projeto não foi importado. Exclua anexos ou projetos desnecessários e importe de novo."
+      "noRoom": "Não há espaço suficiente na nuvem ({{used}} de {{quota}} usados), então o projeto não foi importado. Exclua anexos ou projetos desnecessários e importe de novo.",
+      "wholeLibrary": "Este é o backup de uma biblioteca inteira, não de um único projeto. Para usá-lo, vá em Ajustes → Dados locais e clique em “Escolher backup…”."
     },
     "trashEmpty": "Nenhum projeto excluído recentemente.",
     "trashSub": "Os projetos ficam aqui por 30 dias e depois são excluídos permanentemente."
@@ -650,7 +651,8 @@
           "noSpace": "Não há espaço suficiente no disco e a operação não terminou. A biblioteca atual não foi alterada. Libere algum espaço e tente de novo."
         },
         "unreadable": "{{count}} itens não puderam ser lidos e não estão no backup: {{names}}.",
-        "restoreSynced": "Esta biblioteca é sincronizada com a sua conta: depois de restaurada, ela é mesclada com a nuvem e as alterações feitas após o backup voltam."
+        "restoreSynced": "Esta biblioteca é sincronizada com a sua conta: depois de restaurada, ela é mesclada com a nuvem e as alterações feitas após o backup voltam.",
+        "exportContents": "Reúne todos os projetos, com as imagens e os PDFs originais, em um único arquivo .drifting. Serve para restaurar ou para levar a outro computador. Ajustes como tema, tamanho do texto e atalhos não vão junto."
       }
     },
     "update": {

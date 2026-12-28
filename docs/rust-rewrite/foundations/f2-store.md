@@ -461,7 +461,7 @@ assets/<书>/<资源>/<版本>.<扩展名>     原样存（图片本来就压缩
   - **有页坏了**（2026-12-28）：`VACUUM INTO` 读到坏页时改成逐表逐行抄，读不出的那几篇不进备份，记在 `BackupSummary::unreadable`，界面说出是哪几篇；其余照样进。以前坏一篇整份备份都做不出来。
 - **核对**（`backup::stage(库, 包, 版本)`）：把整个包解到 `<库>/restore-staging/`，逐个核对 SHA-256 和大小、包里不许有清单以外的文件、数据库 `integrity_check`、迁移记录是本版本的前缀。备份比本版本旧就在暂存区里升级（升级失败也在替换之前）。返回 `BackupSummary`（做备份的时间和版本、几本书各几篇、资源文件数、缺的资源数），给确认框用。这一步不碰库，库可以开着；一次只暂存一份，新的会顶掉旧的；`StagedBackup` 丢掉时暂存的文件一起删。
 - **替换**（`Library::restore_staged(库, &暂存, 选项)`）：库必须关着（这个进程和别的进程都没开）。
-  1. 先把当前的库存成「恢复前备份」（`safety-snapshots/pre-restore/Drifting-pre-restore-<毫秒>.drifting`，留最新 3 份）；当前数据库读不出来（往往正是要恢复的原因）时，改存原始的数据库文件（`.sqlite`，有 WAL 也一起）。
+  1. 先把当前的库存成「恢复前备份」（`safety-snapshots/pre-restore/Drifting-pre-restore-<毫秒>.drifting`，留最新 3 份）；当前数据库读不出来（往往正是要恢复的原因）时，改存原始的数据库文件（`.sqlite`，有 WAL 也一起）。包里书的名字由调用者给（`StagedBackup::name_current`，和 `export_backup` 的 `book_names` 一样）；不给就只有 id。
   2. 恢复出来的库先换代：备份里的对等方不能再写，否则会在别处已经用过的操作 ID 下写出不同的内容。
   3. 资源文件只添不删：已有的显示图、缩略图留着，已有的原文件和备份对不上才换。
   4. 最后才替换数据库文件，然后照常打开（`open_locked`）。

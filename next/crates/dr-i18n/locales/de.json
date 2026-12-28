@@ -235,7 +235,8 @@
       "newer": "Dieses Projekt wurde mit einem neueren Drifting exportiert. Aktualisiere zuerst Drifting.",
       "noRoom": "Zu wenig Cloud-Speicher ({{used}} von {{quota}} belegt): Das Projekt wurde nicht importiert. Lösche nicht mehr benötigte Anhänge oder Projekte und importiere es dann erneut.",
       "notProject": "Das ist kein aus Drifting exportiertes Projekt.",
-      "tooLarge": "Dieses Projekt ist zu groß zum Importieren."
+      "tooLarge": "Dieses Projekt ist zu groß zum Importieren.",
+      "wholeLibrary": "Das ist die Sicherung einer ganzen Bibliothek, kein einzelnes Projekt. Um sie zu verwenden, öffne Einstellungen → Lokale Daten und klicke auf „Sicherung auswählen …“."
     },
     "trashEmpty": "Keine kürzlich gelöschten Projekte.",
     "trashSub": "Projekte bleiben hier 30 Tage und werden dann endgültig gelöscht."
@@ -1887,7 +1888,7 @@
           "unknown": "Die Aktion wurde nicht abgeschlossen; die aktuelle Bibliothek ist unverändert: {{detail}}"
         },
         "exportButton": "Sicherung exportieren…",
-        "exportDesc": "Packt die Datenbanken aller Projekte samt Originalbildern und PDFs in eine .drifting-Datei. Zur Wiederherstellung oder zum Umzug auf einen anderen Computer.",
+        "exportContents": "Packt alle Projekte mit ihren originalen Bild- und PDF-Dateien in eine .drifting-Datei. Damit kannst du wiederherstellen oder auf einen anderen Computer umziehen. Einstellungen wie Design, Schriftgröße und Tastenkürzel sind nicht enthalten.",
         "exportTitle": "Bibliothek sichern",
         "exported": "„{{file}}“ gespeichert.",
         "exporting": "Sicherung wird erstellt…",

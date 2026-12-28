@@ -660,3 +660,139 @@ fn on_a_phone_a_backup_is_told_of_once_it_was_taken(cx: &mut TestAppContext) {
     assert!(!text.contains(folder.to_str().unwrap()), "{text}");
     assert_eq!(sheets::passing(&folder), 0);
 }
+
+/// X-saf-1, X-jny-9: a backup that names no book (the copy an earlier version
+/// saved before a restore) is asked about by the names the books have here,
+/// never by an id, and it says when there are more than it lists.
+#[gpui::test]
+fn the_question_names_the_books_and_says_when_there_are_more(cx: &mut TestAppContext) {
+    let (dir, lib) = library();
+    for n in 2..=6 {
+        lib.call(
+            &Actor::User,
+            "project.create",
+            json!({"name": format!("第{n}本")}),
+        )
+        .unwrap();
+    }
+    let gone = lib
+        .call(&Actor::User, "project.create", json!({"name": "不在了"}))
+        .unwrap()["output"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let nameless = dir.path().join("pre-restore.drifting");
+    lib.library()
+        .export_backup(&nameless, &Default::default())
+        .unwrap();
+    let (_view, cx) = setup(cx, lib.clone());
+    let (replace, _) = recording(Ok(()));
+    let ask = |cx: &mut VisualTestContext, replace: Replace| {
+        let (lib, file) = (lib.clone(), nameless.clone());
+        let d = cx
+            .cx
+            .update(|cx| backup::restore_path(lib, file, replace, cx));
+        wait(cx, |cx| !d.read_with(cx, |d, _| d.is_working()));
+        let State::Confirm { text, .. } = state(&d, cx) else {
+            panic!("{:?}", state(&d, cx))
+        };
+        cx.cx.update(|cx| d.update(cx, |d, cx| d.close(cx)));
+        cx.run_until_parked();
+        text
+    };
+    let text = ask(cx, replace.clone());
+    let books = lib.call(&Actor::User, "book.list", json!({})).unwrap()["output"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert_eq!(books.len(), 7);
+    let named = books
+        .iter()
+        .filter(|b| text.contains(b["name"].as_str().unwrap()))
+        .count();
+    assert_eq!(named, 5, "{text}");
+    assert!(
+        books
+            .iter()
+            .all(|b| !text.contains(b["id"].as_str().unwrap())),
+        "{text}"
+    );
+    assert!(text.contains("……"), "there are two more: {text}");
+
+    // One that is here no longer has no name to be found.
+    lib.call(&Actor::User, "book.trash", json!({"book": gone}))
+        .unwrap();
+    for b in &books {
+        if b["id"] != json!(gone) {
+            lib.call(&Actor::User, "book.trash", json!({"book": b["id"]}))
+                .unwrap();
+        }
+        lib.call(&Actor::User, "book.purge", json!({"book": b["id"]}))
+            .unwrap();
+    }
+    let text = ask(cx, replace);
+    let untitled = cx.update(|_, cx| dr_shell::t(cx, dr_i18n::keys::common::UNTITLED));
+    assert!(text.contains(untitled.as_ref()), "{text}");
+    assert!(!text.contains(books[0]["id"].as_str().unwrap()), "{text}");
+}
+
+/// X-saf-2: the words of the last minute are counted but not stored yet; a
+/// backup, or a book's file, was made without them.
+#[gpui::test]
+fn todays_words_are_in_the_file(cx: &mut TestAppContext) {
+    use dr_workspace::commands::stats::stored_writing_days;
+    let (dir, lib) = library();
+    let (_view, cx) = setup(cx, lib.clone());
+    cx.cx
+        .update(|cx| dr_view_stats::init(Some(lib.clone()), cx));
+    let book = lib.call(&Actor::User, "book.list", json!({})).unwrap()["output"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let chapter = lib
+        .call(
+            &Actor::User,
+            "entry.list",
+            json!({"book": book, "all": true}),
+        )
+        .unwrap()["output"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["title"] == "一")
+        .unwrap()["id"]
+        .clone();
+    let words = |lib: &Lib| -> u64 {
+        stored_writing_days(lib, &book)
+            .unwrap()
+            .iter()
+            .map(|(_, n)| n)
+            .sum()
+    };
+    let write = |text: &str| {
+        lib.call(
+            &Actor::User,
+            "module.set_prose",
+            json!({"book": book, "owner": chapter, "module": "mod-prose", "paragraphs": [{"text": text}]}),
+        )
+        .unwrap();
+    };
+    write("钟停了。潮水退了。");
+    assert_eq!(words(&lib), 0, "not stored yet");
+    let file = dir.path().join("b.drifting");
+    let d = cx
+        .cx
+        .update(|cx| backup::backup_path(lib.clone(), file, cx));
+    let first = words(&lib);
+    assert!(first > 0);
+    wait(cx, |cx| !d.read_with(cx, |d, _| d.is_working()));
+    cx.cx.update(|cx| d.update(cx, |d, cx| d.close(cx)));
+
+    write("钟停了。潮水退了。灯塔又亮了。");
+    let file = dir.path().join("b.driftingproject");
+    cx.cx.update(|cx| {
+        dr_view_transfer::book::export_path(lib.clone(), book.clone(), file.clone(), cx)
+    });
+    assert!(words(&lib) > first);
+    wait(cx, |_| file.exists());
+}

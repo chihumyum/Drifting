@@ -265,6 +265,42 @@ fn a_format_3_book_file_is_refused_without_writing_anything(cx: &mut TestAppCont
     }
 }
 
+/// IMP-061: a backup of the whole library chosen for 「导入项目」 was only
+/// said to be no Drifting project.
+#[gpui::test]
+fn a_backup_of_the_whole_library_says_where_it_goes(cx: &mut TestAppContext) {
+    use dr_i18n::keys::project_picker::book_transfer as k;
+    let (dir, lib, _) = library();
+    let file = dir.path().join("Drifting.drifting");
+    lib.library()
+        .export_backup(&file, &Default::default())
+        .unwrap();
+    let (_view, cx) = setup(cx, lib.clone());
+    let refused = |cx: &mut VisualTestContext, file: std::path::PathBuf| {
+        let dialog = cx.cx.update(|cx| book::import_path(lib.clone(), file, cx));
+        wait_for(cx, |cx| !dialog.read_with(cx, |d, _| d.is_working()));
+        let state = dialog.read_with(cx, |d, _| d.state.clone());
+        let State::Failed { title, reason, .. } = state else {
+            panic!("{state:?}")
+        };
+        assert_eq!(title, k::IMPORT_FAILED_TITLE);
+        cx.cx.update(|cx| dialog.update(cx, |d, cx| d.close(cx)));
+        cx.run_until_parked();
+        reason
+    };
+    assert_eq!(
+        refused(cx, file),
+        dr_i18n::keys::all_projects::transfer::WHOLE_LIBRARY
+    );
+    let other = dir.path().join("other.driftingproject");
+    std::fs::write(&other, b"not a book").unwrap();
+    assert_eq!(
+        refused(cx, other),
+        dr_i18n::keys::all_projects::transfer::NOT_PROJECT
+    );
+    assert_eq!(books(&lib), 1);
+}
+
 #[gpui::test]
 fn a_v3_book_uses_the_same_save_and_import_flow(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();

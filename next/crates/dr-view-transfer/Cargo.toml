@@ -25,6 +25,8 @@ dr-shell.workspace = true
 dr-store.workspace = true
 dr-ui.workspace = true
 dr-view-shelf.workspace = true
+# The words counted in the last minute, stored before a backup.
+dr-view-stats.workspace = true
 dr-workspace.workspace = true
 futures.workspace = true
 gpui.workspace = true

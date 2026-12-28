@@ -2766,6 +2766,7 @@ dependencies = [
  "dr-ui",
  "dr-view-account",
  "dr-view-shelf",
+ "dr-view-stats",
  "dr-workspace",
  "futures",
  "gpui",

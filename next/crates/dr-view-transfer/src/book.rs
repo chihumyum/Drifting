@@ -98,9 +98,12 @@ pub fn import_path(
     let (tx, mut rx) = futures::channel::mpsc::unbounded::<book_file::Progress>();
     let job = cx.background_executor().spawn(async move {
         let path = chosen.first().map_or(Path::new(""), PathBuf::as_path);
-        book_file::import_book(&lib, path, &move |p| {
+        let result = book_file::import_book(&lib, path, &move |p| {
             let _ = tx.unbounded_send(p);
-        })
+        });
+        let whole_library =
+            matches!(result, Err(BookFileError::NotABook)) && dr_store::backup::is_backup(path);
+        (result, whole_library)
     });
     let shown = dialog.clone();
     cx.spawn(async move |cx| {
@@ -111,9 +114,15 @@ pub fn import_path(
     .detach();
     let shown = dialog.clone();
     cx.spawn(async move |cx| {
-        let result = job.await;
+        let (result, whole_library) = job.await;
         shown.update(cx, |d, cx| match result {
             Ok(_) => d.done(cx),
+            Err(e) if whole_library => d.fail(
+                reason::IMPORT_FAILED_TITLE,
+                project::WHOLE_LIBRARY,
+                e.to_string(),
+                cx,
+            ),
             Err(BookFileError::Store(StoreError::QuotaExceeded { used, quota })) => {
                 log::warn!("transfer: no room for the project: {used} of {quota} bytes used");
                 let text = dr_shell::strings::tf(
@@ -186,6 +195,8 @@ pub fn export_path(lib: Workspace, book: String, to: impl Into<Destination>, cx:
         cx,
     );
     let (tx, mut rx) = futures::channel::mpsc::unbounded::<book_file::Progress>();
+    // The words of the last minute are counted, not stored yet.
+    dr_view_stats::flush(cx);
     let book_key = book.clone();
     let job = cx.background_executor().spawn(async move {
         book_file::export_book(&lib, &book, &path, &move |p| {

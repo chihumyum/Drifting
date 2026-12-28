@@ -888,3 +888,46 @@ fn a_backup_is_restored_where_only_the_log_of_the_library_is_left() {
         assert_eq!(fs::read(log).unwrap(), b"the last words");
     }
 }
+
+/// X-saf-1: the copy saved before a restore called every book by its id.
+#[test]
+fn the_copy_before_a_restore_names_its_books() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("library");
+    let lib = open(&root);
+    create_in(&lib, "node:a", "book-1", "第一章");
+    let package = dir.path().join("b.drifting");
+    lib.export_backup(&package, &HashMap::new()).unwrap();
+    let mut staged = backup::stage(&root, &package, VERSION).unwrap();
+    staged.name_current(HashMap::from([("book-1".into(), "甲书".into())]));
+    lib.close().unwrap();
+    let (lib, outcome) = Library::restore_staged(&root, &staged, options()).unwrap();
+    let saved = backup::stage(&root, &outcome.pre_restore.unwrap(), VERSION).unwrap();
+    assert_eq!(saved.summary().books[0].name.as_deref(), Some("甲书"));
+    lib.close().unwrap();
+}
+
+/// IMP-061: a backup of a whole library is told from one book's file.
+#[test]
+fn a_whole_library_is_told_from_other_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = open(&dir.path().join("library"));
+    create_in(&lib, "node:a", "book-1", "第一章");
+    let package = dir.path().join("b.drifting");
+    lib.export_backup(&package, &HashMap::new()).unwrap();
+    assert!(backup::is_backup(&package));
+    let v1 = dir.path().join("v1.drifting");
+    let files: [(&str, &[u8]); 1] = [("drifting.db", b"db")];
+    v1_package(&v1, &files, &v1_manifest(&files));
+    assert!(backup::is_backup(&v1), "0.1's too");
+    let other = dir.path().join("other");
+    v1_package(
+        &other,
+        &[],
+        r#"{"format":"drifting.book","formatVersion":5}"#,
+    );
+    assert!(!backup::is_backup(&other));
+    fs::write(&other, b"not a zip").unwrap();
+    assert!(!backup::is_backup(&other));
+    assert!(!backup::is_backup(&dir.path().join("missing")));
+}
