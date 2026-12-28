@@ -1268,7 +1268,15 @@ impl Workspace {
                 }
                 return;
             }
+            // What it opened over the desk (a dialog, the search, Settings)
+            // has the keyboard now, though it is not drawn yet, and gives
+            // it back itself.
+            let taken = self.modal()
+                || self.settings.is_some()
+                || self.search.is_some()
+                || self.find.is_some();
             if let Some(lent) = self.keyboard_lent.take()
+                && !taken
                 && focused
                     .as_ref()
                     .is_none_or(|now| *now == self.focus || !self.focus.contains(now, window))

@@ -194,6 +194,13 @@ fn the_workspace_avatar_menu_row_opens_the_export(cx: &mut TestAppContext) {
         dialog(ws).is_some_and(|d| d.read(cx).manuscript().is_some_and(|m| m.outline.is_some()))
     });
     assert!(view.read_with(cx, |ws, _| !ws.account_open));
+    // The menu gave the keyboard to nothing behind the dialog.
+    draw(cx);
+    cx.simulate_keystrokes("escape");
+    assert!(
+        view.read_with(cx, |ws, _| ws.dialog.is_none()),
+        "Esc closes the export opened from the menu"
+    );
 }
 
 /// T3b: 全部项目's avatar menu has no 「导出成稿」, and neither a chapter's

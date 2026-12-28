@@ -340,6 +340,7 @@ pub fn menu(
         })
     });
     let to_feedback = close.clone();
+    let selector = child("feedback");
     let feedback = glass::glass_box(
         child("feedback"),
         GlassKind::Hidden,
@@ -351,6 +352,7 @@ pub fn menu(
     )
     .role(gpui::Role::MenuItem)
     .aria_label(t(cx, keys::user_menu::FEEDBACK))
+    .debug_selector(move || selector.to_string())
     .cursor_pointer()
     .on_click(move |_, window, cx| {
         to_feedback(window, cx);

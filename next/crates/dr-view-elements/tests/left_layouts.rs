@@ -1008,6 +1008,28 @@ fn dragging_a_card_on_the_board_changes_the_trees_one_order(cx: &mut TestAppCont
     });
     assert!(!children(&Book::load(&lib, &book).unwrap(), &act2).contains(&three));
 
+    // The first card let go in the room right of the second: between the
+    // second and the third.
+    wait_until(
+        cx,
+        "第3章 beside 第1章",
+        |cx| matches!((card(cx, &one), card(cx, &three)), (Some(a), Some(b)) if a.right() < b.left()),
+    );
+    let (at_one, at_two) = (card(cx, &one).unwrap(), card(cx, &two).unwrap());
+    drag_card(
+        cx,
+        at_two.center(),
+        point(at_one.right() + px(3.0), at_one.top() + px(12.0)),
+        Modifiers::none(),
+    );
+    wait_book(
+        cx,
+        &lib,
+        &book,
+        "第2章 between 第1章 and 第3章",
+        |b| children(b, &ids.act1)[..3] == [one.clone(), two.clone(), three.clone()],
+    );
+
     // 第4章 let go on 灯塔's card with ⌥ held: hung on the storyline, it
     // lives in the second act still, and its card is there alone.
     wait_until(cx, "灯塔's card", |cx| card(cx, &lighthouse).is_some());

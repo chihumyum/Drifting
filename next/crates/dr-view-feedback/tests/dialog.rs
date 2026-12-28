@@ -364,6 +364,33 @@ fn cancel_and_esc_keep_the_notice_ignore_retires_it(cx: &mut TestAppContext) {
     assert_eq!(cx.opened_url(), None);
 }
 
+/// Opened from the account menu, whose keyboard the dialog takes over: what
+/// is typed goes into the message, and Esc closes it.
+#[gpui::test]
+fn opened_from_the_account_menu_it_has_the_keyboard(cx: &mut TestAppContext) {
+    let (ws, cx) = setup(cx, service(Delivery::Email));
+    cx.simulate_resize(size(px(1280.0), px(900.0)));
+    ws.update_in(cx, |ws, window, cx| {
+        ws.focus_handle().focus(window, cx);
+        ws.account_open = true;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    draw(cx);
+    let row = cx
+        .debug_bounds("workspace-account-feedback")
+        .expect("the account menu has 「提交反馈」");
+    click(row.center(), cx);
+    let d = dialog(&ws, cx).expect("the row opens the dialog");
+    draw(cx);
+    cx.simulate_input("光标跳了");
+    let written = d.read_with(cx, |d, cx| d.message_field().read(cx).text().to_string());
+    assert_eq!(written, "光标跳了");
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(dialog(&ws, cx).is_none(), "Esc closes it");
+}
+
 #[gpui::test]
 fn the_mist_closes_only_while_nothing_is_written(cx: &mut TestAppContext) {
     let (ws, cx) = setup(cx, service(Delivery::Email));
