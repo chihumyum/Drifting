@@ -79,8 +79,11 @@ pub fn before_quit(cx: &mut App, hook: impl FnMut(&mut App) + 'static) {
 /// ⌘Q arrives while a window is checked out, and saving needs every window.
 pub fn request(cx: &mut App) {
     let Some(prepare) = crate::release::begin(cx) else {
+        crate::release::quit_afterwards(cx);
         return;
     };
+    // A copy started from now on waits for this one to go.
+    dr_platform::single_instance::set_leaving(true);
     cx.defer(move |cx| {
         cx.spawn(async move |cx| {
             let prepared = prepare.await;
@@ -94,7 +97,9 @@ pub fn request(cx: &mut App) {
             cx.update(|cx| match prepared {
                 Ok(()) => run(cx),
                 Err(error) => {
+                    dr_platform::single_instance::set_leaving(false);
                     crate::tray::cancel_quit(cx);
+                    crate::release::forget_quit(cx);
                     crate::release::finish(cx);
                     log::error!("could not prepare to quit: {error}");
                     crate::workspace::with_workspace(cx, move |ws, _, cx| {

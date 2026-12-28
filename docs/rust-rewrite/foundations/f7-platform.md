@@ -197,7 +197,7 @@ dr_view_feedback::init(Service::for_build(platform, Some(&dirs.data), version), 
 
 - **开发版的协议是 `drifting-next-dev:`**，正式版是 `drifting:`。开发版的包在本机打开后，Launch Services 只会把 `drifting-next-dev:` 交给它，作者装着的正式版照常收 `drifting:`。
 - 链接全进 `DeepLinks` 队列：只收本协议的、8 KiB 以内、不含控制字符的；最多排 64 条；消费者按前缀取，`auth/` 给登录、`open/` 给跳转，和旧版的 `DeepLinkQueue` 一样。链接里可能有一次性登录码，所以日志只记条数。
-- 命名管道：只收本机连接，用默认安全描述（只有本用户、管理员和 SYSTEM 能写），创建时带 `FILE_FLAG_FIRST_PIPE_INSTANCE`，别的进程抢不了名字；消息是不超过 64 KiB 的 JSON。后来的进程先调 `AllowSetForegroundWindow`，让先开的那个能把窗口提到前面。
+- 命名管道：只收本机连接，用默认安全描述（只有本用户、管理员和 SYSTEM 能写），创建时带 `FILE_FLAG_FIRST_PIPE_INSTANCE`，别的进程抢不了名字；消息是不超过 64 KiB 的 JSON。后来的进程先调 `AllowSetForegroundWindow`，让先开的那个能把窗口提到前面。先开的那个正在退出时（它开着事件 `Local\<bundle id>.instance.leaving`），后来的不把参数交给它，等它退干净再自己当先开的那个；退出没成（有字没存下）就收回这个事件（2026-12-28）。
 - **不带窗口的启动不经过这里**：外部 Agent 用 `drifting --mcp --connection <文件>` 调这个可执行文件（[simplifications.md](../simplifications.md) 第 15 条，见下一节）。它在 `main` 的第一行就分流，不起崩溃上报的旁路进程、不拿单实例锁、不开窗口；否则 Windows 上它会被当成第二次启动，把参数转给窗口然后退出。
 - 思路照 Zed 的 `windows_only_instance.rs`，那个文件是 GPL，只看了思路，代码是自己写的。
 - Windows 部分本机只能 `cargo check --target x86_64-pc-windows-msvc --no-default-features`（带网络特性时 ring 的 C 代码在 Mac 上交叉编不了），clippy 也过了；真跑要等 CI 或作者的虚拟机。

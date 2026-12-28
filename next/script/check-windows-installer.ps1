@@ -49,7 +49,12 @@ function Assert([bool]$Condition, [string]$Message) {
 }
 function Assert-Installed([string]$Dir) {
   Assert (Test-Path "$Dir\drifting.exe") "drifting.exe in $Dir"
+  Assert (-not (Test-Path "$Dir\drifting.new")) 'nothing left beside it'
+  $info = (Get-Item "$Dir\drifting.exe").VersionInfo
+  Assert ($info.ProductName -eq $product) 'the executable names the product'
+  Assert ([bool]$info.ProductVersion) 'the executable has a version'
   Assert (Test-Path "$Dir\uninstall.exe") "uninstall.exe in $Dir"
+  Assert (Select-String -Quiet -SimpleMatch 'Apache License' "$Dir\THIRD_PARTY_LICENSES.txt") "the third-party licences in $Dir"
   if ($expectFonts) {
     Assert (Test-Path "$Dir\fonts\DriftingSans-Regular.ttf") "bundled DriftingSans-Regular.ttf in $Dir\fonts"
     Assert (Test-Path "$Dir\fonts\DriftingSerif-Regular.ttf") "bundled DriftingSerif-Regular.ttf in $Dir\fonts"
@@ -100,6 +105,30 @@ $before = (Get-Item "$default\drifting.exe").LastWriteTimeUtc
 Invoke-Installer @('/P', '/UPDATE', '/ARGS')
 Assert-Installed $default
 Assert ((Get-Item "$default\drifting.exe").LastWriteTimeUtc -ge $before) 'the update rewrote the executable'
+
+# An update that cannot go in leaves the old executable as it was: first one
+# something else holds (an antivirus), then one whose installer is ended
+# while it writes.
+$whole = (Get-FileHash "$default\drifting.exe").Hash
+$held = [IO.File]::Open("$default\drifting.exe", 'Open', 'Read', 'Read')
+try {
+  $process = Start-Process -FilePath $installer -ArgumentList @('/P', '/UPDATE', '/ARGS') -Wait -PassThru
+  Assert ($process.ExitCode -eq 2) 'an update that could not replace the executable says so'
+} finally {
+  $held.Close()
+}
+Assert ((Get-FileHash "$default\drifting.exe").Hash -eq $whole) 'the old executable stays'
+Assert (-not (Test-Path "$default\drifting.new")) 'the new one is not left beside it'
+$process = Start-Process -FilePath $installer -ArgumentList @('/P', '/UPDATE', '/ARGS') -PassThru
+$deadline = (Get-Date).AddMinutes(2)
+while (-not (Test-Path "$default\drifting.new") -and -not $process.HasExited -and (Get-Date) -lt $deadline) {
+  Start-Sleep -Milliseconds 20
+}
+Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+$process.WaitForExit()
+Assert ((Get-FileHash "$default\drifting.exe").Hash -eq $whole) 'an update cut short leaves the old executable whole'
+Invoke-Installer @('/P', '/UPDATE', '/ARGS')
+Assert-Installed $default
 Invoke-Uninstall $default
 
 # A folder an earlier installer recorded wins over the default.

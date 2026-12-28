@@ -1625,7 +1625,7 @@ impl SettingsPanel {
         let current: SharedString = if recording {
             t(cx, keys::settings::keys::PRESS_NEW_COMBO)
         } else {
-            let keys = shortcut.effective(&overrides);
+            let keys = shortcut.effective(os, &overrides);
             keys.first()
                 .map(|k| keymap::display(k, os))
                 .unwrap_or_default()

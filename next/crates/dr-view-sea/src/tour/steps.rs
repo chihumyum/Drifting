@@ -201,7 +201,10 @@ pub fn shortcut_text(shortcut: Shortcut, cx: &App) -> Option<SharedString> {
             } else {
                 Default::default()
             };
-            bound.effective(&overrides).into_iter().next()?
+            bound
+                .effective(cx.platform_info().os, &overrides)
+                .into_iter()
+                .next()?
         }
         Shortcut::Keys(keys) => keys.to_owned(),
     };

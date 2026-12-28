@@ -310,17 +310,7 @@ impl<'a> AssetLayout<'a> {
                 .copied()
                 .filter(|a| (live && !a.is_trashed()) == present)
             {
-                let (name, ext) = asset
-                    .name
-                    .rsplit_once('.')
-                    .filter(|(_, ext)| {
-                        !ext.is_empty()
-                            && ext.len() <= 12
-                            && ext.bytes().all(|b| b.is_ascii_alphanumeric())
-                    })
-                    .map_or((asset.name.as_str(), String::new()), |(n, ext)| {
-                        (n, format!(".{ext}"))
-                    });
+                let (name, ext) = name_and_extension(asset);
                 let name = stem(name, &self.names.untitled);
                 let path = self.paths.claim(dir, &name, &ext, asset.id.as_str());
                 self.files.push(AssetFile {
@@ -332,6 +322,36 @@ impl<'a> AssetLayout<'a> {
                 });
             }
         }
+    }
+}
+
+/// An asset's name in the asset library mostly has no extension (「雨 伞.png」
+/// came in as 「雨 伞」); its file has the one other programs know it by. A name
+/// that ends in one already keeps it as it is.
+fn name_and_extension(asset: &Asset) -> (&str, String) {
+    let own: &[&str] = match asset.mime.as_str() {
+        "image/png" => &["png"],
+        "image/jpeg" => &["jpg", "jpeg"],
+        "image/gif" => &["gif"],
+        "image/webp" => &["webp"],
+        "image/bmp" => &["bmp"],
+        "image/tiff" => &["tiff", "tif"],
+        "image/heic" => &["heic", "heif"],
+        "image/avif" => &["avif"],
+        "image/svg+xml" => &["svg"],
+        "application/pdf" => &["pdf"],
+        _ => &[],
+    };
+    let in_name = asset.name.rsplit_once('.').filter(|(_, ext)| {
+        !ext.is_empty() && ext.len() <= 12 && ext.bytes().all(|b| b.is_ascii_alphanumeric())
+    });
+    match (in_name, own.first()) {
+        (Some((name, ext)), None) => (name, format!(".{ext}")),
+        (Some((name, ext)), Some(_)) if own.iter().any(|o| o.eq_ignore_ascii_case(ext)) => {
+            (name, format!(".{ext}"))
+        }
+        (_, Some(known)) => (&asset.name, format!(".{known}")),
+        (None, None) => (&asset.name, String::new()),
     }
 }
 

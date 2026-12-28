@@ -488,12 +488,12 @@ mod windows_impl {
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
-        GWLP_USERDATA, GetCursorPos, GetWindowLongPtrW, IDI_APPLICATION, IsIconic, IsWindow,
-        LoadIconW, MF_STRING, PostMessageW, RegisterClassW, RegisterWindowMessageW, SW_HIDE,
-        SW_RESTORE, SW_SHOW, SetForegroundWindow, SetWindowLongPtrW, ShowWindowAsync,
-        TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RIGHTBUTTON, TrackPopupMenu, WINDOW_EX_STYLE,
-        WINDOW_STYLE, WM_COMMAND, WM_CONTEXTMENU, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WM_USER,
-        WNDCLASSW,
+        GWLP_USERDATA, GetCursorPos, GetSystemMetrics, GetWindowLongPtrW, HICON, IDI_APPLICATION,
+        IMAGE_ICON, IsIconic, IsWindow, LR_SHARED, LoadIconW, LoadImageW, MF_STRING, PostMessageW,
+        RegisterClassW, RegisterWindowMessageW, SM_CXSMICON, SM_CYSMICON, SW_HIDE, SW_RESTORE,
+        SW_SHOW, SetForegroundWindow, SetWindowLongPtrW, ShowWindowAsync, TPM_BOTTOMALIGN,
+        TPM_LEFTALIGN, TPM_RIGHTBUTTON, TrackPopupMenu, WINDOW_EX_STYLE, WINDOW_STYLE, WM_COMMAND,
+        WM_CONTEXTMENU, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WM_USER, WNDCLASSW,
     };
     use windows::core::{PCWSTR, w};
 
@@ -556,9 +556,26 @@ mod windows_impl {
             uCallbackMessage: WM_TRAYICON,
             ..Default::default()
         };
-        // SAFETY: loads the default application icon when no resource icon
-        // is embedded yet.
-        if let Ok(icon) = unsafe { LoadIconW(None, IDI_APPLICATION) } {
+        // Resource 1 is the app's icon (`app/drifting/build.rs`); a program
+        // built without it (an example) shows the system's.
+        // SAFETY: a shared icon of this module, or the system's; neither is
+        // destroyed.
+        let icon = unsafe {
+            GetModuleHandleW(None)
+                .and_then(|module| {
+                    LoadImageW(
+                        Some(module.into()),
+                        PCWSTR(1 as _),
+                        IMAGE_ICON,
+                        GetSystemMetrics(SM_CXSMICON),
+                        GetSystemMetrics(SM_CYSMICON),
+                        LR_SHARED,
+                    )
+                })
+                .map(|icon| HICON(icon.0))
+                .or_else(|_| LoadIconW(None, IDI_APPLICATION))
+        };
+        if let Ok(icon) = icon {
             nid.hIcon = icon;
         }
         for (dst, src) in nid.szTip.iter_mut().take(127).zip(tooltip.encode_utf16()) {
