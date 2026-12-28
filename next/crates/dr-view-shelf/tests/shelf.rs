@@ -840,11 +840,15 @@ fn the_cards_carry_their_covers_and_days_and_the_button_turns_them(cx: &mut Test
     assert_eq!(&recent[28..], [80, 420]);
     // The cover is drawn off the main thread, in the default style.
     assert_eq!(cx.update(|_, cx| art::cover_style(cx)), CoverStyle::Topo);
-    let key = cover_key(&slow, CoverStyle::Topo, &book.cover);
-    wait_for(cx, |cx| {
+    // The shelf reads its books again once their words are counted, and the
+    // cover is another one then: the key is the present one's.
+    let drawn = |style: CoverStyle, cx: &mut VisualTestContext| {
         cx.update(|window, _| window.refresh());
+        let art = shelf.read_with(cx, |s, _| s.art.clone().unwrap());
+        let key = cover_key(&slow, style, &art.books[&slow].cover);
         cx.update(|_, cx| cover_is_dark(&key, cx)).is_some()
-    });
+    };
+    wait_for(cx, |cx| drawn(CoverStyle::Topo, cx));
     // The pointer on the card: the heat map shows that book alone.
     let card = cx
         .debug_bounds(Box::leak(format!("shelf-card-{slow}").into_boxed_str()))
@@ -866,11 +870,7 @@ fn the_cards_carry_their_covers_and_days_and_the_button_turns_them(cx: &mut Test
         CoverStyle::Topo.next()
     );
     assert_eq!(shelf.read_with(cx, |s, _| s.dialog()), None);
-    let key = cover_key(&slow, CoverStyle::Topo.next(), &book.cover);
-    wait_for(cx, |cx| {
-        cx.update(|window, _| window.refresh());
-        cx.update(|_, cx| cover_is_dark(&key, cx)).is_some()
-    });
+    wait_for(cx, |cx| drawn(CoverStyle::Topo.next(), cx));
 }
 
 /// The day before `day` (`YYYY-MM-DD`).
