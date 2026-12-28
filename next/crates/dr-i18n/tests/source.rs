@@ -1,7 +1,7 @@
 //! The copies in `locales/` still match the 0.1 client's locales they were
 //! taken from (until stage 7 deletes those and the copies become the source).
-//! The new client's own strings (`own/`) are merged in by the same script
-//! and are not the 0.1 client's, so they are left out here.
+//! The new client's own strings (`own/`) and the 0.1 ones it says another way
+//! (`reworded/`) are merged in by the same script and are compared with those.
 
 use std::path::PathBuf;
 
@@ -47,22 +47,26 @@ fn the_copies_match_the_0_1_locales() {
             };
             let copy = read(&crate_dir.join("locales"));
             let original = read(&source);
-            let own = if folder.is_empty() {
-                read(&crate_dir.join("own"))
-            } else {
-                Value::Null
-            };
+            let [own, reworded] = ["own", "reworded"].map(|dir| {
+                if folder.is_empty() {
+                    read(&crate_dir.join(dir))
+                } else {
+                    Value::Null
+                }
+            });
             let mut entries = Vec::new();
             walk(&copy, String::new(), &mut entries);
             for (path, text) in entries {
                 if lookup(&own, &path).is_some() {
                     continue;
                 }
-                let found = lookup(&original, &path).and_then(Value::as_str);
+                let found = lookup(&reworded, &path)
+                    .or_else(|| lookup(&original, &path))
+                    .and_then(Value::as_str);
                 assert_eq!(
                     found,
                     Some(text.as_str()),
-                    "{folder}{locale}.json {path} changed in the 0.1 client; \
+                    "{folder}{locale}.json {path} changed in the 0.1 client or in reworded/; \
                      run python3 crates/dr-i18n/script/sync-locales.py"
                 );
                 checked += 1;

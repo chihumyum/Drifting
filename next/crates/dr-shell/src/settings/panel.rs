@@ -529,7 +529,7 @@ fn description(def: &SettingDef, phone: bool) -> Option<Key> {
 }
 
 /// The options a phone does not offer: a link coloured only under a resting
-/// pointer (仅 Hover) would never be.
+/// pointer (仅悬停时) would never be.
 fn option_off_the_phone(key: &str, value: &str) -> bool {
     key == registry::ENTITY_LINK_COLOR_MODE && value == "hover"
 }

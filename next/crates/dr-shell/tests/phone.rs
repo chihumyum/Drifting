@@ -1785,13 +1785,13 @@ fn fill_settings(cx: &mut TestAppContext) {
     });
 }
 
-/// 编辑器 on a phone: no row for the Tab key, no 「仅 Hover」 among the link
+/// 编辑器 on a phone: no row for the Tab key, no 「仅悬停时」 among the link
 /// colours (and none of them on when a computer has picked it); the other rows
 /// stay. A window has them all.
 #[gpui::test]
 fn the_editor_settings_leave_out_what_needs_a_keyboard_or_a_pointer(cx: &mut TestAppContext) {
     const TAB: &str = "settings-row-editor.tab_indent_width";
-    const HOVER: &str = "editor.entity_link_color_mode-仅 Hover";
+    const HOVER: &str = "editor.entity_link_color_mode-仅悬停时";
     let (_dir, lib, id) = seed();
     fill_settings(cx);
     let (view, cx) = open(cx, &lib, &id);

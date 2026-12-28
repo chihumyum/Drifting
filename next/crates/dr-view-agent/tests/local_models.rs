@@ -1098,7 +1098,7 @@ fn a_model_that_does_not_answer_in_time_fails_the_test(cx: &mut TestAppContext) 
     // The words are the existing request-failed line.
     assert_eq!(
         vcx.update(|_, cx| local_view::failure_text(LocalFailure::RequestFailed, cx)),
-        "请求失败（provider 不可用或网络问题）"
+        "请求失败（服务商不可用或网络问题）"
     );
     gate.open();
 }

@@ -1,0 +1,55 @@
+{
+  "agentPanel": {
+    "context": {
+      "categories": {
+        "provider_overhead": "服务商附加的内容",
+        "system_prompt": "系统提示词"
+      },
+      "description": "按最近一次实际发给模型的内容计算，不是整场对话累计的 token 用量。",
+      "progressAria": "当前 Agent 上下文用量",
+      "title": "上下文用量"
+    }
+  },
+  "hostedQuota": {
+    "exceeded": "云端存储空间不足（已用 {{used}} / {{quota}}），这个附件没有导入。正文和结构照常同步；删除不需要的附件或项目可以释放空间。"
+  },
+  "paperSync": {
+    "quota": "云端存储已满"
+  },
+  "settings": {
+    "account": {
+      "export_all_desc": "导出本机书库中的所有项目及其中的章节、构想、要素、批注和资料笔记；使用双向 Wiki 链接保留关系。不包含图片和 PDF 文件，也不能重新导入 Drifting。"
+    },
+    "agent": {
+      "extensions": {
+        "grantsDesc": "这里只列出精确绑定到项目、服务器配置、工具定义和参数的授权。",
+        "publicHeaders": "公开请求头（每行 NAME=value）",
+        "secretHeaders": "私密请求头（每行 NAME=value）",
+        "url": "MCP 地址"
+      },
+      "mcpAccess": {
+        "local": "仅在本机使用。请保持 Drifting 打开；回到「全部项目」时暂停访问。撤销连接后，新请求立即失效。已提交的修改会保留。"
+      }
+    },
+    "appearance": {
+      "agent_edit_reveal": "改动显现动画"
+    },
+    "byokProvider": {
+      "requestFailed": "请求失败（服务商不可用或网络问题）"
+    },
+    "editor": {
+      "entity_link_band_style": "链接色带样式",
+      "entity_link_highlight": "链接高亮方式",
+      "entity_link_style": "链接高亮",
+      "entity_link_style_hover": "仅悬停时",
+      "font_error_format": "仅支持 TTF、OTF 字体文件。",
+      "font_error_invalid": "无法解析这个字体文件，请确认它是有效的常规体或可变字体。",
+      "font_import_help": "支持 TTF、OTF；常规体和可变字体都可以，最大 64 MB。",
+      "font_scope_desc": "用于正文和排版预览。标题、摘要、字段、侧栏和弹窗的字体不变。只保存在这台设备上，不随账号同步。"
+    },
+    "hosted": {
+      "quota_blocked": "云端存储已满，有附件无法上传，这个项目暂时无法继续同步。删除不需要的附件或项目后会自动恢复；本地内容不受影响。",
+      "storage": "云端存储"
+    }
+  }
+}

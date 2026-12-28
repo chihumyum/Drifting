@@ -1028,14 +1028,7 @@ pub static REGISTRY: &[SettingDef] = &[
         group: Some(keys::settings::editor::TYPESETTING),
         label: keys::settings::editor::FONT_SYSTEM_CUSTOM,
         description: None,
-        search: &[
-            "font family",
-            "system font",
-            "ttf",
-            "otf",
-            "woff2",
-            "系统字体",
-        ],
+        search: &["font family", "system font", "ttf", "otf", "系统字体"],
     },
     SettingDef {
         key: FONT_SIZE,
