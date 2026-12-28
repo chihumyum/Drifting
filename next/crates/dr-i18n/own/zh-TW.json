@@ -281,7 +281,8 @@
         "unfinished": "《{{name}}》沒匯入完"
       },
       "refused": {
-        "account_has_books": "這個帳號已經有書了，直接同步就行。"
+        "account_has_books": "這個帳號在新版裡已經有過書，不能再匯入一次；雲端的書會自己同步過來。這台電腦的舊版裡還沒同步出去的內容不會跟著來：要單獨拿出來，先登出，再用「選擇資料夾」匯入它。",
+        "other_account": "這是另一個帳號的資料庫。請登入那個帳號，再匯入它。"
       },
       "summary": {
         "account_libraries_left": "資料夾裡還有 {{count}} 個帳號資料庫沒匯入",

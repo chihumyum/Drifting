@@ -1472,3 +1472,158 @@ fn a_01_backup_extracted_as_a_library_is_imported_like_a_chosen_folder(cx: &mut 
         "the extracted copy goes once the import is taken up"
     );
 }
+
+fn close(cx: &mut VisualTestContext) {
+    let i = importer(cx);
+    cx.update(|w, cx| i.update(cx, |i, cx| i.close(w, cx)));
+}
+
+/// The import's own folders in a data folder.
+fn targets(data: &Path) -> usize {
+    std::fs::read_dir(data)
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.path().is_dir() && e.file_name().to_string_lossy().starts_with("reimport-"))
+        .count()
+}
+
+/// IMP-028: the books the author had here before are to come along (the app
+/// brings them, dr-app's `take_over`). X-jny-5: importing the same library
+/// again changes nothing here, and a book 0.1 has got since comes alone.
+#[gpui::test]
+fn the_books_here_come_along_and_are_never_imported_over(cx: &mut TestAppContext) {
+    let (dir, lib) = library();
+    dr_testkit::seed::acceptance::empty_source(lib.library());
+    let (_view, cx) = setup(cx, lib);
+    let coming = |data: &Path| -> Vec<String> {
+        let registry = dr_account::LibraryRegistry::load_or_init(data).unwrap();
+        let settling = registry.settling;
+        settling.move_in.into_iter().map(|m| m.path).collect()
+    };
+    let statuses = |done: &dr_view_import::Done| -> Vec<(String, String)> {
+        let books = done.books.iter();
+        books.map(|b| (b.id.clone(), b.status.clone())).collect()
+    };
+
+    let old = common::build_v3(true);
+    configure(cx, &old.root);
+    start(cx);
+    let State::Done(done) = settled(cx) else {
+        panic!("{:?}", state(cx))
+    };
+    assert_eq!(done.books[0].status, "imported");
+    assert_eq!(coming(dir.path()), ["library"]);
+
+    // The author goes on in the new version, and imports the same library again.
+    active(cx)
+        .call(
+            &dr_workspace::Actor::User,
+            "book.update",
+            serde_json::json!({"book": common::BOOK, "name": "在新版里改过的名字"}),
+        )
+        .unwrap();
+    let first = active(cx).library().paths().root.clone();
+    let registry = std::fs::read(dir.path().join(dr_account::LIBRARIES_FILE)).unwrap();
+    close(cx);
+    configure(cx, &old.root);
+    start(cx);
+    let State::Done(done) = settled(cx) else {
+        panic!("{:?}", state(cx))
+    };
+    let already = (common::BOOK.to_owned(), "already-imported".to_owned());
+    assert_eq!(statuses(&done), std::slice::from_ref(&already));
+    assert_eq!(active(cx).library().paths().root, first);
+    assert_eq!(
+        std::fs::read(dir.path().join(dr_account::LIBRARIES_FILE)).unwrap(),
+        registry
+    );
+    assert_eq!(targets(dir.path()), 1);
+
+    // Another book in 0.1 since: it alone is imported, and the ones here are
+    // to come after it.
+    const NEW: &str = "01900000-0000-7000-8000-00000000f001";
+    rusqlite::Connection::open(&old.db)
+        .unwrap()
+        .execute(
+            "INSERT INTO project (id, name, summary, kv_json, storyline_template_kv_json, user_id, created_at, updated_at, deleted_at) VALUES (?1, '后来的一本', '', '[]', '[]', 'local', ?2, ?2, NULL)",
+            [NEW, common::T0],
+        )
+        .unwrap();
+    close(cx);
+    configure(cx, &old.root);
+    start(cx);
+    let State::Done(done) = settled(cx) else {
+        panic!("{:?}", state(cx))
+    };
+    let mut got = statuses(&done);
+    got.sort();
+    let mut expected = vec![already, (NEW.to_owned(), "imported".to_owned())];
+    expected.sort();
+    assert_eq!(got, expected);
+    let now = active(cx);
+    assert_ne!(now.library().paths().root, first);
+    let book = |id: &str| now.library().doc_info(&format!("book:{id}")).unwrap();
+    assert!(book(NEW).is_some());
+    assert!(book(common::BOOK).is_none(), "nothing of 0.1's older one");
+    let first = first.file_name().unwrap().to_str().unwrap();
+    assert_eq!(coming(dir.path()), ["library", first]);
+}
+
+/// X-imp-6: the author closes the window while the import runs.
+#[gpui::test]
+fn closing_the_window_while_it_runs_does_not_lose_the_import(cx: &mut TestAppContext) {
+    let (_dir, lib) = library();
+    init(cx, lib);
+    let window = cx.add_window(Workspace::new);
+    cx.run_until_parked();
+    let old = common::build_v3(true);
+    let i = cx.update(|cx| dr_view_import::importer(cx).unwrap());
+    window
+        .update(cx, |_, w, cx| {
+            i.update(cx, |i, cx| {
+                i.start(old.root.clone(), w, cx);
+                i.start_configured(w, cx);
+            });
+            w.remove_window();
+        })
+        .unwrap();
+    let target = i.read_with(cx, |i, _| i.destination().unwrap().target());
+    let until = Instant::now() + Duration::from_secs(40);
+    while matches!(
+        i.read_with(cx, |i, _| i.state().clone()),
+        State::Running(_) | State::Switching(_)
+    ) {
+        assert!(Instant::now() < until, "timed out");
+        cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    i.read_with(cx, |i, _| {
+        let State::Done(done) = i.state() else {
+            panic!("{:?}", i.state())
+        };
+        assert_eq!(done.books[0].status, "imported");
+    });
+    cx.update(|cx| {
+        let library = cx.global::<Services>().library.clone().unwrap();
+        assert_eq!(library.library().paths().root, target);
+    });
+
+    // The next window says so, and the bookshelf's entry works again.
+    let window = cx.add_window(Workspace::new);
+    cx.run_until_parked();
+    assert_eq!(i.read_with(cx, |i, _| i.window()), Some(window.into()));
+    window
+        .update(cx, |view, w, cx| {
+            assert!(view.dialog.is_some());
+            i.update(cx, |i, cx| i.close(w, cx));
+        })
+        .unwrap();
+    cx.run_until_parked();
+    window
+        .update(cx, |view, w, cx| {
+            assert!(view.dialog.is_none());
+            i.update(cx, |i, cx| i.start(old.root.clone(), w, cx));
+            assert!(matches!(i.read(cx).state(), State::Ready(_)));
+        })
+        .unwrap();
+}

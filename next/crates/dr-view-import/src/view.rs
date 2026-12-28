@@ -706,7 +706,9 @@ fn done(d: &Done, open: bool, window: &mut Window, cx: &mut Context<LegacyImport
         .eyebrow(EYEBROW)
         .subtitle(d.folder.clone())
         .width(WIDTH)
-        .body(div().text_color(p.ink(1).solid()).child(headline))
+        .when(!imported.is_empty(), |dialog| {
+            dialog.body(div().text_color(p.ink(1).solid()).child(headline))
+        })
         .body(rows)
         .when(d.from_caches > 0, |dialog| {
             dialog.body(

@@ -16,7 +16,7 @@
 //!
 //! [`import_with`] reports [`Progress`] all the way.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
@@ -102,6 +102,9 @@ pub struct Options {
     pub history_retention: LabelRetention,
     /// Stops the import ([`Cancel`]); clone it before starting and keep it.
     pub cancel: Cancel,
+    /// Books this device has already ([`receipt::books_here`]): not written,
+    /// and `already-imported` in the receipt.
+    pub already: BTreeSet<String>,
 }
 
 /// Stops an import that is running (`m10-import.md` 「取消」). Clones share
@@ -152,6 +155,7 @@ impl Options {
             index: true,
             history_retention: LabelRetention::Kept,
             cancel: Cancel::default(),
+            already: BTreeSet::new(),
         }
     }
 }
@@ -960,7 +964,7 @@ fn write_library(
         let (finished, interrupted) =
             lib.local_read(|c| Ok(receipt::book_state(c, &project.id)?))?;
         let exists = lib.doc_info(&book_doc_s)?.is_some();
-        let status = if finished {
+        let status = if finished || (options.already.contains(&project.id) && !exists) {
             Some("already-imported")
         } else if exists && !interrupted {
             Some("already-in-library")

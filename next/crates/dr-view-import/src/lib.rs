@@ -90,6 +90,15 @@ pub fn init(cx: &mut App) {
     dr_shell::pages::after_first_run(cx, |window, cx| {
         offer_in(window.window_handle(), cx);
     });
+    // The window an import is shown in was closed while it ran: its dialog is
+    // in the next one, however that opens.
+    cx.observe_new(|_: &mut dr_shell::Workspace, window, cx| {
+        if let Some(window) = window {
+            let window = window.window_handle();
+            cx.defer(move |cx| show_again(window, cx));
+        }
+    })
+    .detach();
     cx.on_action(|_: &dr_view_shelf::ImportLegacyLibrary, cx| {
         // GPUI has the window checked out while it dispatches; reach it once
         // the dispatch is over.
@@ -102,6 +111,25 @@ pub fn init(cx: &mut App) {
             });
         });
     });
+}
+
+/// Shows an open import in `window` when its own window is gone.
+fn show_again(window: gpui::AnyWindowHandle, cx: &mut App) {
+    let Some(entity) = importer(cx) else {
+        return;
+    };
+    let import = entity.read(cx);
+    let there = import.window();
+    if !import.is_open() || there.is_some_and(|there| cx.windows().contains(&there)) {
+        return;
+    }
+    dr_shell::workspace::with_workspace_in(window, cx, {
+        let entity = entity.clone();
+        move |_, window, cx| entity.update(cx, |import, cx| import.take_window(window, cx))
+    });
+    if entity.read(cx).is_open() {
+        dr_shell::dialogs::show_in(window, cx, entity.into());
+    }
 }
 
 /// Imports the 0.1 library `folder` stands for in the front window, as the

@@ -8,7 +8,8 @@
 //! (`assets/<book>/<asset>/source.*`), installation identity
 //! (`sync-installation-v2.json`) and Markdown folder state beside it. A
 //! missing registry means only `legacy`; a corrupt one is refused, never
-//! reset (as in 0.1).
+//! reset (as in 0.1), and the libraries are then found by their folders
+//! ([`discover_or_known`]).
 
 use std::collections::BTreeMap;
 use std::io::Read;
@@ -148,6 +149,65 @@ pub fn discover(base: &Path) -> Result<Vec<LegacyLibrary>> {
     Ok(out)
 }
 
+/// [`discover`], or, when the registry cannot be read, the libraries that lie
+/// where 0.1 keeps them: the one from before the registry first (0.1 opens it
+/// then), the local one, and accounts' ([`Owner::Account`] with an empty
+/// subject: only the registry says whose they are, and the hash in the id).
+/// Reads only.
+pub fn discover_or_known(base: &Path) -> Result<Vec<LegacyLibrary>> {
+    let unreadable = match discover(base) {
+        Err(ImportError::Registry(why)) => why,
+        found => return found,
+    };
+    log::warn!("the 0.1 library registry is {unreadable}; its libraries are found by folder");
+    let mut ids: Vec<String> = std::fs::read_dir(base.join(LIBRARIES_DIRECTORY))
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+        .filter(|id| id == "local" || id.starts_with("account-"))
+        .collect();
+    // `local` before the accounts.
+    ids.sort_by_key(|id| (id != "local", id.clone()));
+    ids.insert(0, LEGACY_LIBRARY_ID.to_owned());
+    Ok(ids
+        .into_iter()
+        .map(|id| {
+            let root = base.join(relative_root(&id));
+            let database = root.join(DATABASE_DIRECTORY).join(DATABASE_FILE);
+            LegacyLibrary {
+                owner: match id.as_str() {
+                    LEGACY_LIBRARY_ID => None,
+                    "local" => Some(Owner::Local),
+                    _ => Some(Owner::Account {
+                        subject: String::new(),
+                    }),
+                },
+                active: id == LEGACY_LIBRARY_ID,
+                exists: database.is_file(),
+                id,
+                root,
+                database,
+            }
+        })
+        .collect())
+}
+
+/// Who the 0.1 library with the data root `root` belongs to, by the registry
+/// of the 0.1 data folder it is in; `None` when nothing says (no owner
+/// recorded, no registry, a library outside a data folder).
+pub fn owner_of(root: &Path) -> Option<Owner> {
+    let above = root
+        .parent()
+        .filter(|p| p.file_name().is_some_and(|n| n == LIBRARIES_DIRECTORY))
+        .and_then(Path::parent);
+    [Some(root), above]
+        .into_iter()
+        .flatten()
+        .filter(|base| base.join(REGISTRY_FILE).is_file())
+        .find_map(|base| discover(base).ok()?.into_iter().find(|l| l.root == root))?
+        .owner
+}
+
 /// The installation id stored in a 0.1 library root, if it has a valid one
 /// (`sync-installation-v2.json`, version 2, `install-` + 64 hex digits).
 pub fn installation_id(root: &Path) -> Option<String> {
@@ -210,7 +270,10 @@ pub fn resolve(folder: &Path) -> Result<Picked> {
             "no {DATABASE_DIRECTORY}/{DATABASE_FILE} in the folder"
         )));
     }
-    let found: Vec<LegacyLibrary> = discover(folder)?.into_iter().filter(|l| l.exists).collect();
+    let found: Vec<LegacyLibrary> = discover_or_known(folder)?
+        .into_iter()
+        .filter(|l| l.exists)
+        .collect();
     let local = |l: &LegacyLibrary| matches!(l.owner, None | Some(Owner::Local));
     // `discover` lists the active library first.
     let Some(chosen) = found.iter().find(|l| local(l)) else {

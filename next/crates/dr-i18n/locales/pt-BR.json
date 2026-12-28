@@ -666,7 +666,8 @@
         "unfinished": "“{{name}}” não terminou de ser importado"
       },
       "refused": {
-        "account_has_books": "Esta conta já tem livros; basta sincronizar."
+        "account_has_books": "Esta conta já teve livros na versão nova, então não dá para importar de novo; os livros da nuvem sincronizam sozinhos. O que a versão antiga deste dispositivo nunca sincronizou não vem junto: para recuperar, saia da conta e importe esta biblioteca com “Escolher pasta”.",
+        "other_account": "Esta biblioteca é de outra conta. Entre nessa conta e depois importe."
       },
       "summary": {
         "account_libraries_left_one": "{{count}} biblioteca de conta na pasta não foi importada",

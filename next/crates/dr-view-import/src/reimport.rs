@@ -9,9 +9,18 @@
 //! server ([`AccountCheck`]): one device imports for an account, every other
 //! device syncs (`m10-import.md`, "登录状态下导入"). Of two that import at the
 //! same time the server takes the first batch of one and refuses the other's.
+//!
+//! A local library's own books come into the new one: what of the 0.1 library
+//! is in it already is not imported again
+//! ([`dr_import_v1::receipt::books_here`]), and once the new library is taken up
+//! the app brings the earlier one's books over as it does after an account was
+//! deleted ([`dr_account::Settling::move_in`]).
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use dr_account::{LIBRARIES_FILE, LibraryEntry, LibraryOwner, LibraryRegistry};
+use dr_account::{LIBRARIES_FILE, LibraryEntry, LibraryOwner, LibraryRegistry, MoveIn};
+use dr_store::asset::Variant;
+use dr_store::{Library, Origin};
 
 use dr_import_v1::{
     ImportError,
@@ -210,7 +219,14 @@ impl Destination {
         if !self.completed {
             return Err("the target import has not completed".into());
         }
-        dr_store::Library::open(self.target(), options).map_err(|e| e.to_string())
+        let target = Library::open(self.target(), options.clone()).map_err(|e| e.to_string())?;
+        if matches!(self.owner()?, LibraryOwner::Account { .. })
+            && let Err(error) = bring_unsynced(old, options, &target)
+        {
+            let _ = target.close();
+            return Err(error);
+        }
+        Ok(target)
     }
     pub fn commit_selection(&self, library: &dr_workspace::Workspace) -> Result<(), String> {
         self.validate()?;
@@ -226,8 +242,16 @@ impl Destination {
         if is_registered(&registry, &self.id) {
             return Err("import destination is already registered".into());
         }
+        let earlier = registry.active_entry().path.clone();
         match registry.active_entry().owner.clone() {
             LibraryOwner::Local => {
+                let coming = &mut registry.settling.move_in;
+                if coming.iter().all(|m| m.path != earlier) {
+                    coming.push(MoveIn {
+                        path: earlier,
+                        ..MoveIn::default()
+                    });
+                }
                 registry.entries.insert(
                     0,
                     LibraryEntry {
@@ -248,6 +272,75 @@ impl Destination {
         }
     }
 }
+/// What the account's library at `old` (closed) holds that the server does not
+/// have yet, into `target`, the account's library from now on: what the author
+/// wrote while the import ran. The rest of `old` came from the server, which
+/// gives it to `target` too.
+fn bring_unsynced(
+    old: &Path,
+    options: dr_store::LibraryOptions,
+    target: &Library,
+) -> Result<(), String> {
+    let old = Library::open(old, options).map_err(|e| e.to_string())?;
+    let brought = (|| -> dr_store::Result<()> {
+        let mut books = BTreeSet::new();
+        for doc_id in old.docs_with_local_changes()? {
+            let Some(doc) = old.doc_info(&doc_id)? else {
+                continue;
+            };
+            let updates = old
+                .load_copy(&doc_id)?
+                .export(loro::ExportMode::all_updates())?;
+            target.receive(&doc, vec![updates], Origin::Import)?;
+            books.extend(doc.book_id);
+        }
+        for book in books {
+            bring_assets(&old, &book, target)?;
+        }
+        Ok(())
+    })();
+    old.close().map_err(|e| e.to_string())?;
+    brought.map_err(|e| e.to_string())
+}
+
+/// The files of `book` in `from` that `to` has none of.
+fn bring_assets(from: &Library, book: &str, to: &Library) -> dr_store::Result<()> {
+    let have: BTreeSet<String> = to
+        .assets_of_book(book)?
+        .into_iter()
+        .map(|a| a.asset_id)
+        .collect();
+    let mut coming = std::collections::BTreeMap::<String, Vec<_>>::new();
+    for asset in from.assets_of_book(book)? {
+        if !have.contains(&asset.asset_id) && asset.has_file() {
+            coming
+                .entry(asset.asset_id.clone())
+                .or_default()
+                .push(asset);
+        }
+    }
+    for (id, mut variants) in coming {
+        // The source first: the others hang on it.
+        variants.sort_by_key(|a| a.variant != Variant::Source);
+        if variants[0].variant != Variant::Source {
+            continue;
+        }
+        let mut import = to.begin_asset_import_unchecked(book, &id)?;
+        for a in &variants {
+            import.copy_variant(
+                a.variant,
+                &a.path,
+                &a.mime,
+                &a.ext,
+                a.width.zip(a.height),
+                u64::MAX,
+            )?;
+        }
+        import.commit()?;
+    }
+    Ok(())
+}
+
 /// Who owns `library`, while it is the active library of its data folder.
 pub fn library_owner(library: &Path) -> Result<LibraryOwner, String> {
     Ok(locate(library)?.1.active_entry().owner.clone())
@@ -338,6 +431,9 @@ pub enum ResultOfImport {
     /// An account import that was not allowed: nothing was written, or (a
     /// late refusal) the complete target was kept and not taken up.
     Refused(Refusal),
+    /// Every book of the 0.1 library, (id, name), is in the library the import
+    /// began from: nothing was written.
+    AlreadyHere(Vec<(String, String)>),
     Imported {
         job: Box<Destination>,
         receipt: Box<dr_import_v1::receipt::Receipt>,
@@ -398,8 +494,7 @@ impl AccountCheck {
             expired: false,
             why,
         };
-        let library =
-            dr_store::Library::open(target, options).map_err(|e| failed(e.to_string()))?;
+        let library = Library::open(target, options).map_err(|e| failed(e.to_string()))?;
         let claimed = dr_sync::SyncEngine::new(&self.base_url, &library)
             .and_then(|mut engine| engine.claim_account(&library, &self.access_token));
         library.close().map_err(|e| failed(e.to_string()))?;
@@ -488,6 +583,21 @@ pub fn import_for(
     if !gate.allows(accept) {
         return Ok(ResultOfImport::Blocked(gate));
     }
+    // What the author has here already stays as it is here: the 0.1 library
+    // knows nothing of what was written since.
+    let projects = legacy.projects()?;
+    let already = match account {
+        Some(_) => BTreeSet::new(),
+        None => {
+            let ids: Vec<&str> = projects.iter().map(|p| p.id.as_str()).collect();
+            dr_import_v1::receipt::books_here(&job.original, &ids)?
+        }
+    };
+    if !projects.is_empty() && already.len() == projects.len() {
+        return Ok(ResultOfImport::AlreadyHere(
+            projects.into_iter().map(|p| (p.id, p.name)).collect(),
+        ));
+    }
     // A path can point at a later handoff. Leave the partial target
     // intact and move the pending pointer only after validation succeeds.
     if job.target().exists() && job.source_sha256.as_ref() != Some(&staged.source.sha256) {
@@ -517,6 +627,7 @@ pub fn import_for(
     options.device_dir = Some(job.data.clone());
     options.accept = accept;
     options.cancel = cancel;
+    options.already = already;
     let (outcome, timing) = run::import_with(&job.database, &job.target(), &options, progress)?;
     match outcome {
         Outcome::Blocked(gate) => Ok(ResultOfImport::Blocked(gate)),

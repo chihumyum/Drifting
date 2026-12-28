@@ -371,7 +371,11 @@ fn the_dialog_refuses_an_account_that_has_books_here_or_on_the_server(cx: &mut T
         failed.message,
         zh(keys::import::v1::refused::ACCOUNT_HAS_BOOKS)
     );
-    assert_eq!(failed.message, "这个账号已经有书了，直接同步就行。");
+    assert!(
+        failed
+            .message
+            .contains("旧版里还没同步出去的内容不会跟着来")
+    );
     assert!(import_traces(&data).is_empty());
     assert_eq!(registry_bytes(&data), registry_before);
     assert_eq!(active(cx).library().paths().root, original);
@@ -921,4 +925,139 @@ fn signed_in_the_list_offers_the_accounts_own_01_library_first_then_the_local_on
         [("legacy".to_owned(), true), ("local".to_owned(), false)]
     );
     assert_eq!(signed_in[0].picked.root, base.path());
+
+    // IMP-031: nobody can read the registry any more. The libraries are where
+    // they were: the account's by the name 0.1 gave its folder, and the one
+    // 0.1 opens then.
+    std::fs::write(base.path().join("libraries.json"), "{\"version\":1,").unwrap();
+    let signed_in = dr_view_import::find_libraries(base.path(), Some(SUBJECT));
+    assert_eq!(
+        ids(&signed_in),
+        [
+            (mine.clone(), true),
+            ("legacy".to_owned(), false),
+            ("local".to_owned(), false)
+        ]
+    );
+    let signed_out = dr_view_import::find_local_libraries(base.path());
+    assert_eq!(
+        ids(&signed_out),
+        [("legacy".to_owned(), false), ("local".to_owned(), false)]
+    );
+    let picked = dr_import_v1::locate::resolve(base.path()).unwrap();
+    assert_eq!(picked.root, base.path());
+}
+
+/// SYN-030, IMP-035: while the import runs, the open library syncs what the
+/// import put into the account back from the server (without its files), and
+/// the author makes a book in it.
+#[gpui::test]
+fn what_the_open_library_gets_meanwhile_does_not_stop_the_import(cx: &mut TestAppContext) {
+    let server = FakeSyncServer::start(TOKEN);
+    let device = Device::signed_in(&server);
+    let old = common::build_v3(true);
+    let Device {
+        data: _data,
+        account,
+        ws,
+    } = device;
+    install(cx, ws, account);
+    let (_view, cx) = cx.add_window_view(Workspace::new);
+    cx.run_until_parked();
+    configure(cx, &old.root);
+    let target = importer(cx).read_with(cx, |i, _| i.destination().unwrap().target());
+    start(cx);
+    // Its thread is over; what it says is not heard yet.
+    let i = importer(cx);
+    let until = Instant::now() + Duration::from_secs(60);
+    while i.read_with(cx, |i, _| i.is_running()) {
+        assert!(Instant::now() < until, "timed out");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let open = active(cx);
+    sync(&open, &server);
+    assert!(!open.library().docs(None, None).unwrap().is_empty());
+    let mut made = dr_testkit::seed::generate_v3(
+        dr_testkit::seed::Preset::Tiny,
+        dr_testkit::seed::DEFAULT_SEED,
+    )
+    .unwrap();
+    dr_testkit::seed::with_showcase_files(&mut made.books[0]).unwrap();
+    made.write_to(open.library()).unwrap();
+    made.write_files_to(open.library()).unwrap();
+    let mine = made.books[0].book_id().to_string();
+    let written = open
+        .library()
+        .load_copy(&format!("book:{mine}"))
+        .unwrap()
+        .get_deep_value();
+    let files = open.library().assets_of_book(&mine).unwrap().len();
+    assert!(files > 0);
+    drop(open);
+
+    let State::Done(done) = settled(cx) else {
+        panic!("{:?}", state(cx))
+    };
+    assert_eq!(done.books[0].status, "imported");
+    let now = active(cx);
+    assert_eq!(now.library().paths().root, target);
+    let with_files = |book: &str| {
+        let assets = now.library().assets_of_book(book).unwrap();
+        assets.into_iter().filter(|a| a.has_file()).count()
+    };
+    assert!(with_files(common::BOOK) > 0, "0.1's pictures are here");
+    assert_eq!(
+        now.library()
+            .load_copy(&format!("book:{mine}"))
+            .unwrap()
+            .get_deep_value(),
+        written
+    );
+    assert_eq!(with_files(&mine), files);
+    // The server gets it from here.
+    sync(&now, &server);
+    let second = Device::signed_in(&server);
+    sync(&second.ws, &server);
+    assert_eq!(doc_values(&second.ws), doc_values(&now));
+}
+
+/// IMP-037: signed in to one account, another account's 0.1 library.
+#[gpui::test]
+fn another_accounts_01_library_is_not_imported_into_this_one(cx: &mut TestAppContext) {
+    let server = FakeSyncServer::start(TOKEN);
+    let device = Device::signed_in(&server);
+    let data = device.data.path().to_path_buf();
+    let old = common::build_v3(true);
+    let base = tempfile::tempdir().unwrap();
+    let theirs = account_library_id("synthetic-other-user");
+    let root = base.path().join("libraries").join(&theirs);
+    std::fs::create_dir_all(root.parent().unwrap()).unwrap();
+    std::fs::rename(&old.root, &root).unwrap();
+    let registry = |owner: &str| {
+        let owner = format!(
+            r#"{{"version":1,"active":"{theirs}","libraries":{{
+                "{theirs}":{{"owner":{{"kind":"account","subject":"{owner}"}}}}}}}}"#
+        );
+        std::fs::write(base.path().join("libraries.json"), owner).unwrap();
+    };
+    let Device {
+        data: _data,
+        account,
+        ws,
+    } = device;
+    install(cx, ws, account);
+    let (_view, cx) = cx.add_window_view(Workspace::new);
+    cx.run_until_parked();
+
+    registry("synthetic-other-user");
+    configure(cx, &root);
+    let State::Failed(failed) = state(cx) else {
+        panic!("{:?}", state(cx))
+    };
+    assert_eq!(failed.message, zh(keys::import::v1::refused::OTHER_ACCOUNT));
+    assert!(import_traces(&data).is_empty());
+
+    registry(SUBJECT);
+    configure(cx, &root);
+    assert!(matches!(state(cx), State::Ready(_)), "{:?}", state(cx));
 }

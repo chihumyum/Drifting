@@ -17,7 +17,7 @@
 //! staging database with `ATTACH`, which SQLite does not allow inside the
 //! library's transactions. Everything here is device-local.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, params};
@@ -356,6 +356,40 @@ pub fn book_state(conn: &Connection, book: &str) -> rusqlite::Result<(bool, bool
         [book],
         |r| Ok((r.get::<_, bool>(0)?, r.get::<_, bool>(1)?)),
     )
+}
+
+/// Which of the 0.1 library's `books` the library at `root` has already, so an
+/// import beside it leaves them out: the author has gone on with them there
+/// since. A built-in sample has one id in 0.1 and here, so it counts only
+/// where it came from 0.1. A book that was deleted for good there is not in it
+/// any more. Reads `root`'s database beside whoever has it open.
+pub fn books_here(root: &Path, books: &[&str]) -> Result<BTreeSet<String>> {
+    let conn = Connection::open_with_flags(
+        root.join("library.sqlite"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )?;
+    conn.busy_timeout(std::time::Duration::from_secs(5))?;
+    let samples = dr_samples::book_ids();
+    let mut here = BTreeSet::new();
+    for book in books {
+        let stored: bool = conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM loro_doc WHERE doc_id = 'book:' || ?1)",
+            [book],
+            |r| r.get(0),
+        )?;
+        let imported = || -> rusqlite::Result<bool> {
+            conn.query_row(
+                "SELECT EXISTS (SELECT 1 FROM import_book
+                                WHERE book_id = ?1 AND status IN ('imported', 'already-imported'))",
+                [book],
+                |r| r.get(0),
+            )
+        };
+        if stored && (!samples.iter().any(|s| s == book) || imported()?) {
+            here.insert((*book).to_owned());
+        }
+    }
+    Ok(here)
 }
 
 /// A book an import on this device started and never finished: the app quit

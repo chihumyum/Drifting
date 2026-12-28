@@ -2404,6 +2404,7 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "log",
+ "loro",
  "png 0.18.1",
  "rusqlite",
  "serde",

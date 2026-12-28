@@ -284,7 +284,8 @@
         "unfinished": "“{{name}}” didn't finish importing"
       },
       "refused": {
-        "account_has_books": "This account already has books; just sync."
+        "account_has_books": "This account has had books in the new version, so it can’t be imported into again; the books in the cloud sync on their own. Anything the old version on this device never synced does not come along: to get it out, sign out, then import this library with “Choose folder”.",
+        "other_account": "This library belongs to another account. Sign in to that account, then import it."
       },
       "summary": {
         "account_libraries_left_one": "{{count}} account library in the folder was not imported",

@@ -208,6 +208,49 @@ fn the_books_of_the_earlier_local_library_come_into_the_accounts() {
     device.assert_settled(&library);
 }
 
+/// IMP-028, X-jny-5: what an import beside the local library leaves to do. The new
+/// library has a book of its own; the earlier one's come in under their own ids, but for
+/// one the new library has another of.
+#[test]
+fn the_books_come_into_an_imports_library_under_their_own_ids() {
+    let data = tempfile::tempdir().unwrap();
+    let mut registry = LibraryRegistry::load_or_init(data.path()).unwrap();
+    let earlier = open(data.path(), "library");
+    let mine = write_book(&earlier, DEFAULT_SEED);
+    let both = write_book(&earlier, DEFAULT_SEED + 1);
+    let had = books(&earlier);
+    earlier.close().unwrap();
+
+    let imported = open(data.path(), "reimport-v5-test");
+    assert_eq!(write_book(&imported, DEFAULT_SEED + 1), both);
+    imported.close().unwrap();
+    registry.entries.insert(
+        0,
+        dr_account::LibraryEntry {
+            id: "reimport-v5-test".into(),
+            path: "reimport-v5-test".into(),
+            owner: dr_account::LibraryOwner::Local,
+            created_at: 1,
+        },
+    );
+    registry.active_id = "reimport-v5-test".into();
+    registry.settling.move_in.push(MoveIn {
+        path: "library".into(),
+        ..MoveIn::default()
+    });
+    registry.save(data.path()).unwrap();
+
+    let library = open(data.path(), "reimport-v5-test");
+    let settled = settle(data.path(), &library, &AtomicBool::new(false)).unwrap();
+    assert_eq!(settled, Settled::default());
+    let now = books(&library);
+    assert_eq!(now.len(), 3);
+    assert_eq!(now[&mine], had[&mine]);
+    assert_eq!(now[&both], had[&both], "the new library's own");
+    let earlier = open(data.path(), "library");
+    assert_eq!(books(&earlier), had);
+}
+
 /// `libraries.json` says a book was being copied; the App stopped before its first byte,
 /// in the middle, or after its last.
 #[test]

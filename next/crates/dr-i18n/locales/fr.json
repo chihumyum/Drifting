@@ -666,7 +666,8 @@
         "unfinished": "« {{name}} » n’a pas fini d’être importé"
       },
       "refused": {
-        "account_has_books": "Ce compte a déjà des livres ; il suffit de synchroniser."
+        "account_has_books": "Ce compte a déjà eu des livres dans la nouvelle version : on ne peut pas y importer une nouvelle fois ; les livres du cloud se synchronisent d’eux-mêmes. Ce que l’ancienne version de cet appareil n’a jamais synchronisé ne suit pas : pour le récupérer, déconnectez-vous, puis importez cette bibliothèque avec « Choisir un dossier ».",
+        "other_account": "Cette bibliothèque appartient à un autre compte. Connectez-vous à ce compte, puis importez-la."
       },
       "summary": {
         "account_libraries_left_one": "{{count}} bibliothèque de compte du dossier n’a pas été importée",

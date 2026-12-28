@@ -655,7 +655,8 @@
         "unfinished": "《{{name}}》没导完"
       },
       "refused": {
-        "account_has_books": "这个账号已经有书了，直接同步就行。"
+        "account_has_books": "这个账号在新版里已经有过书，不能再导入一次；云端的书会自己同步过来。这台电脑的旧版里还没同步出去的内容不会跟着来：要单独拿出来，先登出账号，再用「选择文件夹」导入它。",
+        "other_account": "这是另一个账号的资料库。请登录那个账号，再导入它。"
       },
       "summary": {
         "account_libraries_left": "文件夹里还有 {{count}} 个账号资料库没导入",

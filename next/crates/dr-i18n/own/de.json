@@ -284,7 +284,8 @@
         "unfinished": "„{{name}}“ wurde nicht fertig importiert"
       },
       "refused": {
-        "account_has_books": "Dieses Konto hat schon Bücher; Synchronisieren genügt."
+        "account_has_books": "Dieses Konto hatte in der neuen Version schon Bücher, daher kann nicht noch einmal importiert werden; die Bücher in der Cloud synchronisieren sich von selbst. Was die alte Version auf diesem Gerät nie synchronisiert hat, kommt nicht mit: Dafür abmelden und diese Bibliothek mit „Ordner auswählen“ importieren.",
+        "other_account": "Diese Bibliothek gehört zu einem anderen Konto. Melde dich dort an und importiere sie dann."
       },
       "summary": {
         "account_libraries_left_one": "{{count}} Kontobibliothek im Ordner wurde nicht importiert",
