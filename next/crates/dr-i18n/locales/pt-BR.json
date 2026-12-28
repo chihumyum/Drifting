@@ -1615,6 +1615,19 @@
         "secretHint": "Valores secretos ficam apenas no chaveiro do sistema. Deixe um valor existente vazio para mantê-lo.",
         "title": "Extensões MCP",
         "transport": "Transporte",
+        "trouble": {
+          "address": "Este endereço não pode ser usado. Um endereço público precisa de https; http só serve para um servidor neste dispositivo.",
+          "changed": "A configuração acabou de mudar. Abra de novo para ver.",
+          "closed": "A conexão caiu. Reconecte para usar de novo.",
+          "credential": "Não foi possível ler o valor secreto guardado. Edite o servidor e digite-o de novo.",
+          "entries": "Escreva um NAME=value por linha para variáveis e cabeçalhos, sem repetir nomes.",
+          "name": "Dê um nome a ele, não muito longo.",
+          "other": "Não funcionou ({{detail}}).",
+          "silent": "Não respondeu.",
+          "start": "Não foi possível iniciar. Confira o executável, os argumentos e a pasta de trabalho; os caminhos devem ser absolutos.",
+          "tools": "Está conectado, mas não foi possível ler a lista de ferramentas.",
+          "unreachable": "Não foi possível conectar. Confira o endereço ou o comando e se é um servidor MCP."
+        },
         "url": "Endpoint MCP"
       },
       "mcpAccess": {

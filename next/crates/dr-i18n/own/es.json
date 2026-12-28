@@ -685,6 +685,23 @@
     "title": "Crear relación"
   },
   "settings": {
+    "agent": {
+      "extensions": {
+        "trouble": {
+          "address": "Esta dirección no se puede usar. Una dirección pública necesita https; http solo sirve para un servidor de este dispositivo.",
+          "changed": "La configuración acaba de cambiar. Ábrela de nuevo para verla.",
+          "closed": "Se perdió la conexión. Reconecta para volver a usarlo.",
+          "credential": "No se pudo leer el valor secreto guardado. Edita el servidor y escríbelo de nuevo.",
+          "entries": "Escribe un NAME=value por línea para variables y cabeceras, sin repetir nombres.",
+          "name": "Ponle un nombre, no demasiado largo.",
+          "other": "No funcionó ({{detail}}).",
+          "silent": "No respondió.",
+          "start": "No se pudo iniciar. Revisa el ejecutable, los argumentos y el directorio de trabajo; las rutas deben ser absolutas.",
+          "tools": "Está conectado, pero no se pudo leer su lista de herramientas.",
+          "unreachable": "No se pudo conectar. Revisa la dirección o el comando y que sea un servidor MCP."
+        }
+      }
+    },
     "appearance": {
       "interface_density": "Densidad de la interfaz",
       "interface_density_dense": "Más densa",

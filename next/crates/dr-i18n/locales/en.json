@@ -1594,6 +1594,19 @@
         "secretHint": "Secret values are written only to the system Keychain. Leave an existing value blank to keep it.",
         "title": "MCP extensions",
         "transport": "Transport",
+        "trouble": {
+          "address": "This address cannot be used. A public address needs https; http is only for a server on this device.",
+          "changed": "The configuration has just changed. Open it again to see it.",
+          "closed": "The connection was lost. Reconnect to use it again.",
+          "credential": "The secret value kept for it could not be read. Edit the server and enter it again.",
+          "entries": "Write one NAME=value per line for variables and headers, each name once.",
+          "name": "Give it a name, not too long.",
+          "other": "It did not work ({{detail}}).",
+          "silent": "It did not answer.",
+          "start": "It could not be started. Check the executable, the arguments and the working directory; paths must be absolute.",
+          "tools": "It is connected, but its list of tools could not be read.",
+          "unreachable": "It could not be reached. Check the address or the command, and that it is an MCP server."
+        },
         "url": "MCP endpoint"
       },
       "mcpAccess": {

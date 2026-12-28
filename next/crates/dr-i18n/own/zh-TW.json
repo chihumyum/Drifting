@@ -659,6 +659,23 @@
     "title": "建立關係"
   },
   "settings": {
+    "agent": {
+      "extensions": {
+        "trouble": {
+          "address": "這個位址不能用。公開網址要用 https；http 只能連這台裝置上的服務。",
+          "changed": "設定剛剛變過，請再打開看一下。",
+          "closed": "連線中斷了，重新連線後可以再用。",
+          "credential": "讀不到存下的機密值，請編輯後重新填一次。",
+          "entries": "環境變數和標頭每行寫一個 NAME=value，名稱不能重複。",
+          "name": "請寫一個名稱，不要太長。",
+          "other": "沒有成功（{{detail}}）。",
+          "silent": "沒有回應。",
+          "start": "沒能啟動。請檢查執行檔、參數和工作目錄，路徑要寫絕對路徑。",
+          "tools": "連上了，但讀不出它的工具清單。",
+          "unreachable": "沒能連上。請檢查位址或指令，確認它是 MCP 服務。"
+        }
+      }
+    },
     "appearance": {
       "interface_density": "介面緊湊度",
       "interface_density_dense": "較密",

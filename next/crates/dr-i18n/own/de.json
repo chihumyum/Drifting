@@ -673,6 +673,23 @@
     "title": "Beziehung erstellen"
   },
   "settings": {
+    "agent": {
+      "extensions": {
+        "trouble": {
+          "address": "Diese Adresse kann nicht verwendet werden. Eine öffentliche Adresse braucht https; http geht nur für einen Server auf diesem Gerät.",
+          "changed": "Die Konfiguration hat sich gerade geändert. Öffne sie noch einmal.",
+          "closed": "Die Verbindung ist abgebrochen. Verbinde erneut, um ihn wieder zu verwenden.",
+          "credential": "Der gespeicherte geheime Wert ließ sich nicht lesen. Bearbeite den Server und gib ihn neu ein.",
+          "entries": "Schreibe pro Zeile ein NAME=value für Variablen und Header, jeden Namen nur einmal.",
+          "name": "Gib ihm einen Namen, nicht zu lang.",
+          "other": "Das hat nicht geklappt ({{detail}}).",
+          "silent": "Keine Antwort.",
+          "start": "Der Start ist fehlgeschlagen. Prüfe Programm, Argumente und Arbeitsverzeichnis; Pfade müssen absolut sein.",
+          "tools": "Verbunden, aber die Liste der Werkzeuge ließ sich nicht lesen.",
+          "unreachable": "Keine Verbindung. Prüfe die Adresse oder den Befehl und ob es ein MCP-Server ist."
+        }
+      }
+    },
     "appearance": {
       "interface_density": "Dichte der Oberfläche",
       "interface_density_dense": "Dichter",

@@ -217,6 +217,6 @@ Windows `x86_64-pc-windows-msvc` 的 `dr-mcp --all-targets` 已用 cargo-xwin、
 
 交回分支 `codex/m30-long-tasks-memory`，合入 main 后核对：队列描述的是预审冻结副本，修复及永久故障注入已经在本分支祖先 `0f3a1dc6` 中。本项不重复改写传输实现或扩大工具目录。
 
-当前错误路径在等待 `close` 前设置 stale 与内存 `Status::Failed`，无论清理或状态落盘是否失败都使目录和旧确认修订失效。原始调用的“远端结果未知”保留；清理与状态落盘错误追加经过脱敏的说明，不覆盖原结果、不自动重放。作者按「停止」打断的那次调用同样不重放，但清理和状态都落稳以后后台重连这个服务一次，下一次调用照常能用（工具修订随连接换新，旧修订的调用没有发出去，模型被告知重新 `mcp_search`）；服务自己出错断开的停在「不可用」，等作者重连（Y-r2c-6）。
+当前错误路径在等待 `close` 前设置 stale 与内存 `Status::Failed`，无论清理或状态落盘是否失败都使目录和旧确认修订失效。原始调用的“远端结果未知”保留；清理与状态落盘错误追加经过脱敏的说明，不覆盖原结果、不自动重放。作者按「停止」打断的那次调用同样不重放，但清理和状态都落稳以后后台重连这个服务一次，下一次调用照常能用（工具修订随连接换新，旧修订的调用没有发出去，模型被告知重新 `mcp_search`）；服务自己出错断开的停在「不可用」，等作者重连（Y-r2c-6）。设置里说的是作者语言的一句话（没启动起来、没有回应、连接断了、地址不能用……，`mcp_settings/extensions.rs` 的 `trouble`），认不出的才带上原文。
 
 执行 `cargo test -p dr-mcp --locked` 全部通过，包括真实回环 HTTP／Runtime 的 `call_cleanup_failure_preserves_unknown_outcome_and_invalidates_catalog` 和 `call_cleanup_and_status_failure_still_invalidates_catalog`：清理阻塞期间即不可用，清理失败、状态保存也失败时仍不可用；原调用、初始化均只有一次；原始私密错误不外泄。测试是本机合成服务，不代表真实第三方 MCP 客户端或 Windows 实机验收。

@@ -685,6 +685,23 @@
     "title": "Créer une relation"
   },
   "settings": {
+    "agent": {
+      "extensions": {
+        "trouble": {
+          "address": "Cette adresse ne peut pas être utilisée. Une adresse publique exige https ; http ne sert qu’à un serveur sur cet appareil.",
+          "changed": "La configuration vient de changer. Rouvrez-la pour la voir.",
+          "closed": "La connexion a été perdue. Reconnectez-le pour l’utiliser à nouveau.",
+          "credential": "La valeur secrète enregistrée n’a pas pu être lue. Modifiez le serveur et saisissez-la de nouveau.",
+          "entries": "Écrivez un NAME=value par ligne pour les variables et les en-têtes, chaque nom une seule fois.",
+          "name": "Donnez-lui un nom, pas trop long.",
+          "other": "Cela n’a pas fonctionné ({{detail}}).",
+          "silent": "Aucune réponse.",
+          "start": "Impossible de le démarrer. Vérifiez l’exécutable, les arguments et le dossier de travail ; les chemins doivent être absolus.",
+          "tools": "Il est connecté, mais la liste de ses outils n’a pas pu être lue.",
+          "unreachable": "Connexion impossible. Vérifiez l’adresse ou la commande, et qu’il s’agit d’un serveur MCP."
+        }
+      }
+    },
     "appearance": {
       "interface_density": "Densité de l’interface",
       "interface_density_dense": "Plus dense",

@@ -1569,6 +1569,19 @@
         "secretHint": "私密值只写入系统 Keychain。编辑时保留空值代表沿用现有密钥。",
         "title": "MCP 扩展",
         "transport": "传输方式",
+        "trouble": {
+          "address": "这个地址不能用。公开网址要用 https；http 只能连这台设备上的服务。",
+          "changed": "配置刚刚变过，请再打开看一下。",
+          "closed": "连接断了，重连后可以再用。",
+          "credential": "读不到存下的私密值，请编辑后重新填一次。",
+          "entries": "环境变量和请求头每行写一个 NAME=value，名字不能重复。",
+          "name": "请写一个名称，不要太长。",
+          "other": "没有成功（{{detail}}）。",
+          "silent": "没有回应。",
+          "start": "没能启动。请检查可执行文件、参数和工作目录，路径要写绝对路径。",
+          "tools": "连上了，但读不出它的工具列表。",
+          "unreachable": "没能连上。请检查地址或命令，确认它是 MCP 服务。"
+        },
         "url": "MCP 地址"
       },
       "mcpAccess": {
