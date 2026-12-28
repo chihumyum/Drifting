@@ -5497,7 +5497,7 @@ impl ReviewView {
             })
         };
         let origin_options = [
-            self.i18n.t(keys::review_panel::filters::ALL).to_owned(),
+            self.i18n.t(keys::references_panel::filters::ALL).to_owned(),
             self.i18n.t(keys::v3_review::ORIGIN_MANUAL).to_owned(),
             self.i18n.t(keys::v3_review::ORIGIN_MARKER).to_owned(),
             self.i18n.t(keys::v3_review::ORIGIN_TASK).to_owned(),
