@@ -672,6 +672,8 @@ impl Workspace {
             reduce,
             cx,
         );
+        // The text the keyboard was in is put away: Esc is the window's.
+        self.focus.focus(window, cx);
         cx.notify();
     }
 

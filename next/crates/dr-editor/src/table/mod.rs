@@ -680,6 +680,13 @@ impl TableView {
         ))
     }
 
+    /// The focused cell's row and column, and where the caret is in it.
+    pub(crate) fn focused_at(&self, window: &Window, cx: &App) -> Option<(usize, usize, usize)> {
+        let key = self.focused(window, cx)?;
+        let (row, col) = self.index_of(&key)?;
+        Some((row, col, self.cells[&key].editor.read(cx).selection().head))
+    }
+
     /// Puts the caret in cell (`row`, `col`): at its start or its end.
     pub fn focus_cell(
         &mut self,
@@ -689,16 +696,26 @@ impl TableView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let at = if at_end { usize::MAX } else { 0 };
+        self.focus_cell_at(row, col, at, window, cx);
+    }
+
+    /// Puts the caret in cell (`row`, `col`), `at` characters in or at its
+    /// end.
+    pub(crate) fn focus_cell_at(
+        &mut self,
+        row: usize,
+        col: usize,
+        at: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.sync(window, cx);
         let Some(view) = self.key_at(row, col).and_then(|k| self.cells.get(&k)) else {
             return;
         };
         view.editor.update(cx, |e, cx| {
-            let at = if at_end {
-                e.book().chapters[0].doc.max_cursor()
-            } else {
-                0
-            };
+            let at = at.min(e.book().chapters[0].doc.max_cursor());
             e.focus_at(0, at, window, cx);
         });
         cx.notify();

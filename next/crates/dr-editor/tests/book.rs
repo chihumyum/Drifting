@@ -528,6 +528,132 @@ fn the_view_follows_the_books_chapters(cx: &mut TestAppContext) {
     assert_eq!(text_of(&view, cx, &two), "新的一章。\n");
 }
 
+/// Chapters come and go elsewhere (an Agent, the sidebar) while the author
+/// reads: what is at the top of the view stays there, however far the caret
+/// is; when it is the chapter read that goes, the next one is there.
+#[gpui::test]
+fn chapters_coming_and_going_leave_the_reader_where_they_were(cx: &mut TestAppContext) {
+    let e = env();
+    let long = |name: &str| {
+        (0..60)
+            .map(|i| format!("{name}第{i}段。"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let docs: Vec<String> = ["一", "二", "三"]
+        .iter()
+        .map(|t| chapter(&e, t, &long(t)))
+        .collect();
+    let (view, cx) = open(cx, &e);
+    draw(cx);
+    let editor = view.read_with(cx, |v, _| v.editor().clone());
+    editor.update(cx, |ed, cx| {
+        let item = ed.book().line_item(1, 30);
+        ed.list_state().scroll_to(gpui::ListOffset {
+            item_ix: item,
+            offset_in_item: px(7.),
+        });
+        cx.notify();
+    });
+    draw(cx);
+    let at = |cx: &mut VisualTestContext| {
+        draw(cx);
+        view.read_with(cx, |v, cx| v.reading_position(cx)).unwrap()
+    };
+    let was = at(cx);
+    assert_eq!((was.doc.as_str(), was.paragraph), (docs[1].as_str(), 30));
+
+    let new = chapter(&e, "四", "新的一章。");
+    wait_for(cx, |cx| {
+        view.read_with(cx, |v, _| v.chapter_of(&new).is_some())
+    });
+    assert_eq!(at(cx), was, "a chapter was added");
+    let trash = |doc: &str| {
+        out(
+            &e.ws,
+            &Actor::User,
+            "entry.trash",
+            json!({"book": e.book, "id": entry_id_of(doc)}),
+        );
+    };
+    trash(&docs[0]);
+    wait_for(cx, |cx| {
+        view.read_with(cx, |v, _| v.chapter_of(&docs[0]).is_none())
+    });
+    assert_eq!(at(cx), was, "a chapter before it went, with the caret");
+    trash(&docs[1]);
+    wait_for(cx, |cx| {
+        view.read_with(cx, |v, _| v.chapter_of(&docs[1]).is_none())
+    });
+    let now = at(cx);
+    assert!(now.at_title && now.doc == docs[2], "{now:?}");
+}
+
+/// The chapter the caret is in goes to Recently Deleted elsewhere: what is
+/// typed next goes into no other chapter. In one that stays, writing goes
+/// on, in a table's cell too.
+#[gpui::test]
+fn the_caret_does_not_move_into_another_chapter_with_the_keyboard(cx: &mut TestAppContext) {
+    let e = env();
+    let docs: Vec<String> = ["一", "二", "三"]
+        .iter()
+        .map(|t| chapter(&e, t, &format!("{t}的字。")))
+        .collect();
+    let (view, cx) = open(cx, &e);
+    // In a cell of chapter one.
+    view.update_in(cx, |v, window, cx| {
+        v.editor()
+            .clone()
+            .update(cx, |ed, cx| ed.focus_at(0, 4, window, cx));
+        assert!(v.insert_table(0, window, cx));
+    });
+    draw(cx);
+    cx.simulate_input("甲");
+    let new = chapter(&e, "四", "新的一章。");
+    wait_for(cx, |cx| {
+        view.read_with(cx, |v, _| v.chapter_of(&new).is_some())
+    });
+    draw(cx);
+    cx.simulate_input("乙");
+    cx.dispatch_action(gpui_prose::input::actions::SelectAll);
+    cx.dispatch_action(gpui_prose::input::actions::Copy);
+    assert_eq!(
+        cx.update(|_, cx| cx.read_from_clipboard().and_then(|c| c.text())),
+        Some("甲乙".into())
+    );
+
+    let editor = view.read_with(cx, |v, _| v.editor().clone());
+    editor.update_in(cx, |ed, window, cx| ed.focus_at(1, 1, window, cx));
+    draw(cx);
+    cx.simulate_input("新");
+    assert_eq!(stored(&e, &docs[1]), ["二新的字。"]);
+    let rest: Vec<_> = [&docs[0], &docs[2], &new]
+        .iter()
+        .map(|d| stored(&e, d))
+        .collect();
+    out(
+        &e.ws,
+        &Actor::User,
+        "entry.trash",
+        json!({"book": e.book, "id": entry_id_of(&docs[1])}),
+    );
+    wait_for(cx, |cx| {
+        view.read_with(cx, |v, _| v.chapter_of(&docs[1]).is_none())
+    });
+    draw(cx);
+    cx.simulate_input("落在哪");
+    let now: Vec<_> = [&docs[0], &docs[2], &new]
+        .iter()
+        .map(|d| stored(&e, d))
+        .collect();
+    assert_eq!(now, rest);
+    assert_eq!(
+        view.read_with(cx, |v, cx| v.current_doc(cx).map(str::to_owned)),
+        Some(docs[2].clone()),
+        "the caret waits in the next chapter"
+    );
+}
+
 fn entry_id_of(doc: &str) -> String {
     doc.trim_start_matches("body:")
         .split('/')

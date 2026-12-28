@@ -738,6 +738,8 @@ impl super::Workspace {
             // The searched editor may have been replaced inside a stable
             // renderer (whole-book reload). Do not leave focus on its old
             // prose, or let the unchanged renderer id suppress the handoff.
+            // Until the next frame that prose still reads as in the page.
+            self.gave_focus = None;
             self.refocus(window, cx);
         }
     }

@@ -327,6 +327,14 @@ enum Kind {
     Material(Option<AssetId>),
 }
 
+/// A table cell and where the caret is in it ([`NoteEmbeds::focused_cell`]).
+pub(crate) struct FocusedCell {
+    embed: String,
+    row: usize,
+    col: usize,
+    offset: usize,
+}
+
 /// The views of one note's embeds.
 pub struct NoteEmbeds {
     host: Rc<NoteHost>,
@@ -382,6 +390,28 @@ impl NoteEmbeds {
             .flatten()?;
         self.kinds.borrow_mut().insert(id.to_owned(), kind.clone());
         Some(kind)
+    }
+
+    /// The table cell that has the keyboard.
+    pub(crate) fn focused_cell(&self, window: &Window, cx: &App) -> Option<FocusedCell> {
+        self.tables.borrow().iter().find_map(|(embed, table)| {
+            let (row, col, offset) = table.read(cx).focused_at(window, cx)?;
+            Some(FocusedCell {
+                embed: embed.clone(),
+                row,
+                col,
+                offset,
+            })
+        })
+    }
+
+    /// The keyboard to a cell as [`Self::focused_cell`] read it.
+    pub(crate) fn focus_cell(&self, cell: &FocusedCell, window: &mut Window, cx: &mut App) {
+        if let Some(table) = self.table(&cell.embed, cx) {
+            table.update(cx, |t, cx| {
+                t.focus_cell_at(cell.row, cell.col, cell.offset, window, cx)
+            });
+        }
     }
 
     /// The view of table `id` (made on first use).

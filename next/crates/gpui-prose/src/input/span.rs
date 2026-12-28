@@ -149,6 +149,16 @@ impl ProseEditor {
         self.set_selection(Selection::across(anchor, head), cx);
     }
 
+    /// The selection as it was in another editor of the same text (a host
+    /// that builds the editor again): the view stays where it is.
+    pub fn restore_selection(&mut self, anchor: BookPos, head: BookPos, cx: &mut Context<Self>) {
+        let n = self.book.chapters.len();
+        if anchor.chapter < n && head.chapter < n {
+            self.cancel_composition();
+            self.set_selection_with(Selection::across(anchor, head), false, cx);
+        }
+    }
+
     pub(crate) fn next_edit_group(&mut self) -> u64 {
         self.input.edit_groups += 1;
         self.input.edit_groups
