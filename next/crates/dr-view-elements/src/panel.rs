@@ -2685,8 +2685,11 @@ pub mod v3 {
                         name.flex_1()
                     };
                     let name = if wide {
-                        // Wraps by the editor's rules, uncut.
-                        name.child(dr_ui::text::wrapped(entry.title.clone()))
+                        // Wraps by the editor's rules, uncut unless it is no
+                        // name but a passage put in its place.
+                        name.child(
+                            dr_ui::text::wrapped(entry.title.clone()).max_lines(super::TILE_LINES),
+                        )
                     } else {
                         name.truncate().child(entry.title.clone())
                     };
@@ -4088,6 +4091,9 @@ pub fn too_long_in(name: &str, body_px: f32, mark: bool, chrome: f32) -> bool {
 pub fn too_long(name: &str, body_px: f32, mark: bool) -> bool {
     too_long_in(name, body_px, mark, TILE_CHROME)
 }
+
+/// How many lines a compact tile's name takes at most.
+const TILE_LINES: usize = 8;
 
 /// The room a compact index's tile gives the 「A」 or 「M」 after its name:
 /// the 6px gap, the mark's 4px insets and its letter at 10px.
