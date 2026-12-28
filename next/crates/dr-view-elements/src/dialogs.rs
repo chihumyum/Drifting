@@ -377,9 +377,9 @@ pub mod v3 {
         back: Option<FocusHandle>,
         busy: bool,
         error: bool,
-        /// The place 「移动到…」's keyboard is on (an index of
-        /// [`crate::data::v3::move_targets`]).
+        /// The row the keyboard is on ([`Self::rows`]).
         at: Option<usize>,
+        scroll: ScrollHandle,
         _workspace: Option<Subscription>,
     }
     pub fn open_entry(
@@ -421,6 +421,7 @@ pub mod v3 {
                 busy: false,
                 error: false,
                 at: None,
+                scroll: Default::default(),
                 _workspace: None,
             }
         }
@@ -452,13 +453,30 @@ pub mod v3 {
                 })
                 .collect()
         }
-        /// The keyboard onto the next place it can move to, `step` rows on.
-        fn step(&mut self, step: isize, cx: &mut Context<Self>) {
-            if !matches!(self.mode, EntryMode::Move) {
-                return;
+        /// The rows of the list, each with whether it is as it would make
+        /// things (and has nothing to do).
+        fn rows(&self) -> Vec<bool> {
+            let book = &self.host.book;
+            match self.mode {
+                EntryMode::Move => self.places().iter().map(|(_, current)| *current).collect(),
+                EntryMode::Membership => crate::data::v3::membership_hosts(book, &self.origin)
+                    .iter()
+                    .map(|_| false)
+                    .collect(),
+                EntryMode::Template => {
+                    let entry = book.v3().and_then(|v| v.entry(&self.origin));
+                    let now = entry.and_then(|entry| entry.template.as_ref());
+                    crate::data::v3::switch_templates(book, &self.origin)
+                        .iter()
+                        .map(|id| now == Some(id))
+                        .collect()
+                }
             }
-            let places = self.places();
-            let open: Vec<usize> = (0..places.len()).filter(|&i| !places[i].1).collect();
+        }
+        /// The keyboard onto the next row that does something, `step` on.
+        fn step(&mut self, step: isize, cx: &mut Context<Self>) {
+            let rows = self.rows();
+            let open: Vec<usize> = (0..rows.len()).filter(|&i| !rows[i]).collect();
             if open.is_empty() {
                 return;
             }
@@ -468,15 +486,36 @@ pub mod v3 {
                 None => 0,
             };
             self.at = Some(open[at]);
+            self.scroll.scroll_to_item(open[at]);
             cx.notify();
         }
         fn confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
             let Some(at) = self.at else { return };
-            let Some((place, false)) = self.places().into_iter().nth(at) else {
+            if self.rows().get(at) != Some(&false) {
                 return;
-            };
+            }
             let book = self.host.book.clone();
-            self.move_to(place, book, window, cx);
+            let (hosts, templates) = (
+                crate::data::v3::membership_hosts,
+                crate::data::v3::switch_templates,
+            );
+            match self.mode {
+                EntryMode::Move => {
+                    if let Some((place, _)) = self.places().into_iter().nth(at) {
+                        self.move_to(place, book, window, cx);
+                    }
+                }
+                EntryMode::Membership => {
+                    if let Some(host) = hosts(&book, &self.origin).get(at) {
+                        self.membership(host, false, book, window, cx);
+                    }
+                }
+                EntryMode::Template => {
+                    if let Some(template) = templates(&book, &self.origin).get(at) {
+                        self.change_template(template, book, window, cx);
+                    }
+                }
+            }
         }
         fn move_to(
             &mut self,
@@ -663,6 +702,7 @@ pub mod v3 {
                 .gap(px(8.0));
             let mut list = scroll_y("g2-entry-choices")
                 .max_h(px(320.0))
+                .track_scroll(&self.scroll)
                 .flex()
                 .flex_col();
             if matches!(self.mode, EntryMode::Move) {
@@ -728,7 +768,8 @@ pub mod v3 {
                     list = list.child(item);
                 }
             } else if matches!(self.mode, EntryMode::Membership) {
-                for id in crate::data::v3::membership_hosts(&book, &self.origin) {
+                let hosts = crate::data::v3::membership_hosts(&book, &self.origin);
+                for (index, id) in hosts.into_iter().enumerate() {
                     let Some(host) = v.entry(&id) else { continue };
                     let Some(target) = dr_shell::v3::entry_target(&id) else {
                         continue;
@@ -759,6 +800,7 @@ pub mod v3 {
                                     host.title.clone(),
                                 )
                                 .checked(contains)
+                                .current(self.at == Some(index))
                                 .disabled(self.busy)
                                 .on_click(move |_, window, cx| {
                                     let _ = select.update(cx, |this, cx| {
@@ -803,7 +845,8 @@ pub mod v3 {
                     list = list.child(row);
                 }
             } else {
-                for id in crate::data::v3::switch_templates(&book, &self.origin) {
+                let templates = crate::data::v3::switch_templates(&book, &self.origin);
+                for (index, id) in templates.into_iter().enumerate() {
                     let Some(template) = v.template(&id) else {
                         continue;
                     };
@@ -821,6 +864,7 @@ pub mod v3 {
                             template.name.clone(),
                         )
                         .checked(checked)
+                        .current(self.at == Some(index))
                         .disabled(self.busy || checked)
                         .on_click(move |_, window, cx| {
                             let _ = change.update(cx, |this, cx| {

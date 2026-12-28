@@ -2345,4 +2345,35 @@ fn a_dialog_opened_from_a_row_gives_the_keyboard_back_to_it(cx: &mut TestAppCont
     });
     keys(cx, "secondary-z");
     wait_until(cx, "the move taken back", |cx| parent(&ws, cx) == was);
+
+    // ENT-010: the other two are chosen from with the keys as well.
+    wait_until(cx, "the keyboard back on the row", |cx| {
+        in_tree(&ws, cx, &ch[1])
+    });
+    let hosts = |ws: &Entity<Shell>, cx: &mut VisualTestContext| {
+        ws.read_with(cx, |w, _| {
+            let v = w.book.v3().unwrap();
+            let on = v.memberships.iter().filter(|m| m.member == ch[1]);
+            on.count()
+        })
+    };
+    let before = hosts(&ws, cx);
+    run(&ws, cx, "entry-belong-to");
+    keys(cx, "down enter");
+    wait_until(cx, "the first of the list turned", |cx| {
+        hosts(&ws, cx) != before
+    });
+    assert!(ws.read_with(cx, |w, _| w.dialog.is_some()), "it stays open");
+    keys(cx, "escape");
+    wait(&ws, cx, "the dialog gone", |w, _| w.dialog.is_none());
+    let template = |ws: &Entity<Shell>, cx: &mut VisualTestContext| {
+        ws.read_with(cx, |w, _| {
+            w.book.v3().unwrap().entry(&ch[1]).unwrap().template.clone()
+        })
+    };
+    let was = template(&ws, cx);
+    run(&ws, cx, "entry-change-template");
+    keys(cx, "down enter");
+    wait(&ws, cx, "the dialog gone", |w, _| w.dialog.is_none());
+    wait_until(cx, "another template", |cx| template(&ws, cx) != was);
 }
