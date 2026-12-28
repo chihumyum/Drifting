@@ -101,6 +101,11 @@ impl TransferDialog {
     pub fn fail(&mut self, title: Key, reason: Key, detail: String, cx: &mut Context<Self>) {
         log::warn!("transfer: {detail}");
         let text = self.i18n.fmt(reason, &[("detail", &detail)]);
+        self.failed(title, reason, text, cx);
+    }
+
+    /// Failed with `text`, the sentence of `reason` filled in.
+    pub fn failed(&mut self, title: Key, reason: Key, text: String, cx: &mut Context<Self>) {
         self.state = State::Failed {
             title,
             reason,

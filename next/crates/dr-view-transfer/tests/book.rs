@@ -359,3 +359,41 @@ fn on_a_phone_a_project_is_handed_over_and_picked_again(cx: &mut TestAppContext)
     assert_eq!(asked[0].reads, ["driftingproject", "driftingbook"]);
     assert!(asked[0].files && !asked[0].folders && !asked[0].multiple);
 }
+
+/// An account with no room for the project's pictures: none of it comes in,
+/// and the dialog says why.
+#[gpui::test]
+fn a_project_the_account_has_no_room_for_says_so(cx: &mut TestAppContext) {
+    let (dir, lib, book) = library();
+    let picture = dir.path().join("picture.png");
+    std::fs::write(&picture, vec![7u8; 2_000]).unwrap();
+    lib.library()
+        .import_asset(&dr_store::asset::SourceImport {
+            book_id: &book,
+            asset_id: "asset-1",
+            source: &picture,
+            mime: "image/png",
+            ext: "png",
+            dimensions: Some((4, 4)),
+            limit: dr_store::asset::MAX_COPY_BYTES,
+        })
+        .unwrap();
+    let file = dir.path().join("慢钟.driftingproject");
+    dr_export::book_file::export_book(&lib, &book, &file, &|_| {}).unwrap();
+    lib.library()
+        .set_asset_gate(Some(std::sync::Arc::new(|_, _, _| {
+            Err(dr_store::StoreError::QuotaExceeded {
+                used: 450 * 1024 * 1024,
+                quota: 500 * 1024 * 1024,
+            })
+        })));
+    let (_, cx) = setup(cx, lib.clone());
+    let dialog = cx.cx.update(|cx| book::import_path(lib.clone(), file, cx));
+    wait_for(cx, |cx| !dialog.read_with(cx, |d, _| d.is_working()));
+    let state = dialog.read_with(cx, |d, _| d.state.clone());
+    let State::Failed { text, .. } = state else {
+        panic!("{state:?}");
+    };
+    assert!(text.contains("450 MB of 500 MB"), "{text}");
+    assert_eq!(books(&lib), 1);
+}

@@ -92,7 +92,8 @@
       "importFailed": "No se pudo importar el proyecto. Inténtalo de nuevo.",
       "newer": "Este proyecto se exportó con un Drifting más reciente. Actualiza Drifting primero.",
       "notProject": "Esto no es un proyecto exportado desde Drifting.",
-      "tooLarge": "Este proyecto es demasiado grande para importarlo."
+      "tooLarge": "Este proyecto es demasiado grande para importarlo.",
+      "noRoom": "No hay espacio suficiente en la nube ({{used}} de {{quota}} usados), así que el proyecto no se importó. Elimina adjuntos o proyectos que ya no necesites y vuelve a importarlo."
     },
     "trashEmpty": "No hay proyectos eliminados recientemente.",
     "trashSub": "Los proyectos se guardan aquí 30 días y después se eliminan definitivamente."

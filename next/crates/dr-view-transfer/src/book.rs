@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 
 use dr_export::book_file::{self, BookFileError};
 use dr_i18n::{Key, keys};
+use dr_shell::sync::format_storage_bytes;
+use dr_store::StoreError;
 use dr_ui::files::{Chosen, Destination};
 use dr_workspace::Workspace;
 use futures::StreamExt as _;
@@ -39,6 +41,7 @@ pub fn import_reason(e: &BookFileError) -> Key {
         BookFileError::Older => reason::OLDER,
         BookFileError::TooLarge => project::TOO_LARGE,
         BookFileError::Damaged(_) => reason::INVALID,
+        BookFileError::Store(StoreError::QuotaExceeded { .. }) => project::NO_ROOM,
         _ => project::IMPORT_FAILED,
     }
 }
@@ -111,6 +114,23 @@ pub fn import_path(
         let result = job.await;
         shown.update(cx, |d, cx| match result {
             Ok(_) => d.done(cx),
+            Err(BookFileError::Store(StoreError::QuotaExceeded { used, quota })) => {
+                log::warn!("transfer: no room for the project: {used} of {quota} bytes used");
+                let text = dr_shell::strings::tf(
+                    cx,
+                    project::NO_ROOM,
+                    &[
+                        ("used", &format_storage_bytes(used)),
+                        ("quota", &format_storage_bytes(quota)),
+                    ],
+                );
+                d.failed(
+                    reason::IMPORT_FAILED_TITLE,
+                    project::NO_ROOM,
+                    text.to_string(),
+                    cx,
+                );
+            }
             Err(e) => d.fail(
                 reason::IMPORT_FAILED_TITLE,
                 import_reason(&e),

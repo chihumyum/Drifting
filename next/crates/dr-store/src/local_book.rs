@@ -124,6 +124,16 @@ impl Library {
         self.keep_local(book_id, UNFINISHED)
     }
 
+    /// Whether `book_id` is still being written ([`Library::begin_book`]).
+    pub fn is_unfinished_book(&self, book_id: &str) -> Result<bool> {
+        Ok(self
+            .reader()
+            .prepare_cached(
+                "SELECT EXISTS (SELECT 1 FROM local_book WHERE book_id = ?1 AND note = ?2)",
+            )?
+            .query_row([book_id, UNFINISHED], |r| r.get(0))?)
+    }
+
     /// The book of [`Library::begin_book`] is whole, or gone again.
     pub fn finish_book(&self, book_id: &str) -> Result<()> {
         self.local_write(|tx| {

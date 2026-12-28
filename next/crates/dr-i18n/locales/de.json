@@ -233,6 +233,7 @@
       "exportFailed": "Das Projekt konnte nicht exportiert werden. Bitte versuche es erneut.",
       "importFailed": "Das Projekt konnte nicht importiert werden. Bitte versuche es erneut.",
       "newer": "Dieses Projekt wurde mit einem neueren Drifting exportiert. Aktualisiere zuerst Drifting.",
+      "noRoom": "Zu wenig Cloud-Speicher ({{used}} von {{quota}} belegt): Das Projekt wurde nicht importiert. Lösche nicht mehr benötigte Anhänge oder Projekte und importiere es dann erneut.",
       "notProject": "Das ist kein aus Drifting exportiertes Projekt.",
       "tooLarge": "Dieses Projekt ist zu groß zum Importieren."
     },

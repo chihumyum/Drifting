@@ -12,7 +12,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use dr_store::asset::AssetGate;
+use dr_store::asset::{AssetGate, MAX_SYNC_BYTES};
 use dr_store::{Library, StoreError};
 
 use crate::client::SyncHttpClient;
@@ -82,11 +82,21 @@ impl QuotaGate {
         let Some(usage) = self.usage() else {
             return Ok(());
         };
-        let pending: u64 = library
+        let mut pending: u64 = library
             .assets_pending_upload()?
             .iter()
             .map(|a| a.size)
             .sum();
+        // A book still being written waits for its last document; what is in
+        // already goes up with the rest of it.
+        if library.is_unfinished_book(book_id)? {
+            pending += library
+                .assets_of_book(book_id)?
+                .iter()
+                .filter(|a| a.size <= MAX_SYNC_BYTES)
+                .map(|a| a.size)
+                .sum::<u64>();
+        }
         let used = usage.used_bytes.saturating_add(pending);
         if used.saturating_add(bytes) > usage.quota_bytes {
             return Err(StoreError::QuotaExceeded {
@@ -98,13 +108,15 @@ impl QuotaGate {
     }
 
     /// The library's gate: [`Self::check`], telling `on_refused` when an
-    /// asset is turned away.
+    /// asset is turned away. A whole book on its way in is not told of here:
+    /// none of it comes in, and its import says so.
     pub fn gate(self: &Arc<Self>, on_refused: Option<AssetRefusedCallback>) -> AssetGate {
         let gate = Arc::clone(self);
         Arc::new(move |library: &Library, book_id: &str, bytes: u64| {
             let checked = gate.check(library, book_id, bytes);
             if let (Err(StoreError::QuotaExceeded { used, quota }), Some(cb)) =
                 (&checked, on_refused.as_ref())
+                && !library.is_unfinished_book(book_id).unwrap_or_default()
             {
                 cb(*used, *quota);
             }
