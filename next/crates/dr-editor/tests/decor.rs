@@ -348,6 +348,85 @@ fn jumping_to_a_resolved_comment_plays_transient_animation_then_hides(cx: &mut T
     assert_eq!(range(&view, cx, "comments", &open_note), Some(0..2));
 }
 
+/// A comment that is not drawn (resolved, or the marks are off) is still on
+/// its words: going to it lands there however much was written before it
+/// since the page opened (RMS-009, X-jny-1: it landed where the words had
+/// been), and in the marks turned on again.
+#[gpui::test]
+fn jumping_to_a_comment_not_drawn_follows_what_was_written_since(cx: &mut TestAppContext) {
+    let e = env();
+    let doc = chapter(&e, "雨夜，钟楼停了。\n他在楼下等，等到天亮。");
+    let open_note = comment(&e, &doc, "note", (0, 2));
+    let done = comment(&e, &doc, "note", (12, 16));
+    out(
+        &e.ws,
+        &Actor::User,
+        "comment.update",
+        json!({"book": e.book, "id": done, "status": "resolved"}),
+    );
+    let (view, cx) = open(cx, &e, &doc);
+    assert!(wait_for(cx, |cx| range(&view, cx, "comments", &open_note).is_some()));
+    let editor = prose(&view, cx);
+    let write = |cx: &mut VisualTestContext, at: usize, text: &str| {
+        editor.update_in(cx, |p, window, cx| {
+            p.select(0, at..at, window, cx);
+            p.replace_text_in_range(None, text, window, cx);
+        });
+        cx.run_until_parked();
+    };
+    let jump = |cx: &mut VisualTestContext, id: &str| {
+        cx.update(|_, cx| ReviewFocus::jump(id, cx));
+        cx.run_until_parked();
+        let at = (
+            editor.read_with(cx, |p, _| p.selection().head),
+            range(&view, cx, "comments", id),
+        );
+        cx.executor().advance_clock(Duration::from_secs(2));
+        cx.run_until_parked();
+        at
+    };
+    write(cx, 0, "那个");
+    assert_eq!(jump(cx, &done), (14, Some(14..18)));
+
+    let marks = |cx: &mut VisualTestContext, on: bool| {
+        view.update(cx, |v, cx| {
+            v.decor_layers()
+                .update(cx, |l, cx| l.set_comment_marks_visible(on, cx));
+        });
+        cx.run_until_parked();
+    };
+    marks(cx, false);
+    write(cx, 0, "想起");
+    assert_eq!(jump(cx, &open_note), (4, Some(4..6)));
+    assert_eq!(jump(cx, &done), (16, Some(16..20)));
+    write(cx, 0, "他");
+    marks(cx, true);
+    assert_eq!(range(&view, cx, "comments", &open_note), Some(5..7));
+}
+
+/// The words of a comment were deleted: going to it lands where they were,
+/// also in a page opened since (X-exp2-1: there it did nothing).
+#[gpui::test]
+fn jumping_to_a_comment_whose_words_are_gone_goes_where_they_were(cx: &mut TestAppContext) {
+    let e = env();
+    let doc = chapter(&e, "雨夜，钟楼停了。\n他在楼下等，等到天亮。");
+    let note = comment(&e, &doc, "note", (12, 16));
+    out(
+        &e.ws,
+        &Actor::User,
+        "prose.replace",
+        json!({"doc": doc, "find": "下等，等", "replace": ""}),
+    );
+    let (view, cx) = open(cx, &e, &doc);
+    wait_for(cx, |_| true);
+    let editor = prose(&view, cx);
+    cx.update(|_, cx| ReviewFocus::jump(&note, cx));
+    assert!(wait_for(cx, |cx| {
+        editor.read_with(cx, |p, _| p.selection().head) == 12
+    }));
+    assert_eq!(range(&view, cx, "comments", &note), None, "nothing to draw");
+}
+
 #[gpui::test]
 fn the_agents_changes_are_inked_and_kept_on_this_device(cx: &mut TestAppContext) {
     let e = env();
