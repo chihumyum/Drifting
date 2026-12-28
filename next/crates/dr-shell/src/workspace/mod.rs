@@ -2965,9 +2965,27 @@ impl Workspace {
         glass::surface(Ground::flat(p.desk), root).into_any_element()
     }
 
+    /// Files dragged in after typing. GPUI hovers nothing while a key was the
+    /// last input, and does not count these moves as the mouse's: no area
+    /// would show that it takes them, or take them. One move of its own says
+    /// that the mouse is back.
+    fn wake_for_files(
+        drag: &gpui::DragMoveEvent<gpui::ExternalPaths>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if window.last_input_was_keyboard() {
+            let event = gpui::PlatformInput::MouseMove(drag.event.clone());
+            window.defer(cx, move |window, cx| {
+                window.dispatch_event(event, cx);
+            });
+        }
+    }
+
     /// 全部项目 takes files dropped onto it ([`pages::set_all_projects_file_drop`]);
     /// with a project open nothing dropped is taken.
     fn on_file_drop(&self, el: gpui::Stateful<gpui::Div>) -> gpui::Stateful<gpui::Div> {
+        let el = el.on_drag_move(Self::wake_for_files);
         if self.modal() {
             return el;
         }
