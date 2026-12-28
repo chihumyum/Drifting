@@ -640,6 +640,43 @@ impl AssetImport<'_> {
         ))
     }
 
+    /// Write bytes as a variant the way another library stored it: a PDF has
+    /// no pixel size, and a source may be as large as [`MAX_COPY_BYTES`].
+    pub fn write_stored(
+        &mut self,
+        variant: Variant,
+        bytes: &[u8],
+        mime: &str,
+        ext: &str,
+        dimensions: Option<(u32, u32)>,
+    ) -> Result<AssetRecord> {
+        check_dimensions(dimensions)?;
+        if bytes.len() as u64 > MAX_COPY_BYTES {
+            return Err(StoreError::Asset(format!(
+                "file exceeds the {MAX_COPY_BYTES} byte limit"
+            )));
+        }
+        let ext = sanitized_extension(ext)?;
+        let path = variant_path(
+            &self.lib.paths().assets,
+            &self.book_id,
+            &self.asset_id,
+            variant,
+            &ext,
+        )?;
+        atomic_write(&path, bytes)?;
+        let sha = sha256_hex(bytes);
+        Ok(self.record(
+            variant,
+            mime,
+            ext,
+            bytes.len() as u64,
+            sha,
+            dimensions,
+            path,
+        ))
+    }
+
     /// Store the rows of every variant written, then clear the marker. The
     /// library's [`AssetGate`] is asked first, with every variant's bytes
     /// (unless the import came down from sync, or the source is too large to

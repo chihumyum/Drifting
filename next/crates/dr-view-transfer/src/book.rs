@@ -43,6 +43,14 @@ pub fn import_reason(e: &BookFileError) -> Key {
     }
 }
 
+/// What the export dialog says for `e`.
+pub fn export_reason(e: &BookFileError) -> Key {
+    match e {
+        BookFileError::Changing => project::EXPORT_CHANGING,
+        _ => project::EXPORT_FAILED,
+    }
+}
+
 /// 「导入书（.driftingproject）」: the file panel, then [`import_path`].
 pub fn import(cx: &mut App) {
     dr_shell::workspace::with_workspace(cx, |ws, _, cx| {
@@ -150,7 +158,8 @@ pub fn export(book: String, cx: &mut App) {
 }
 
 /// Writes book `book` of `lib` to `to` (whole or not at all); shows progress
-/// in a transfer dialog and reports any failure.
+/// in a transfer dialog, names the files that could not come along and reports
+/// any failure.
 pub fn export_path(lib: Workspace, book: String, to: impl Into<Destination>, cx: &mut App) {
     if !cx.default_global::<Exporting>().0.insert(book.clone()) {
         return;
@@ -184,14 +193,31 @@ pub fn export_path(lib: Workspace, book: String, to: impl Into<Destination>, cx:
         cx.update(|cx| {
             cx.default_global::<Exporting>().0.remove(&book_key);
             match result {
-                Ok(_) => {
-                    dialog.update(cx, |d, cx| d.done(cx));
+                Ok(written) => {
+                    dialog.update(cx, |d, cx| {
+                        if written.missing.is_empty() {
+                            return d.done(cx);
+                        }
+                        let count = written.missing.len() as u64;
+                        let text =
+                            std::iter::once(dr_shell::tp(cx, project::MISSING_FILES, count, &[]))
+                                .chain(written.missing.into_iter().map(Into::into))
+                                .collect::<Vec<_>>()
+                                .join("\n");
+                        d.set(
+                            State::Done {
+                                title: project::EXPORTED,
+                                text,
+                            },
+                            cx,
+                        )
+                    });
                     to.finish(cx).detach();
                 }
                 Err(e) => dialog.update(cx, |d, cx| {
                     d.fail(
                         reason::EXPORT_FAILED_TITLE,
-                        project::EXPORT_FAILED,
+                        export_reason(&e),
                         e.to_string(),
                         cx,
                     )

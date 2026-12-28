@@ -3,6 +3,7 @@ use std::io::Write as _;
 
 use dr_export::book_file::{self, BookFileError};
 use dr_store::Library;
+use dr_store::asset::{SourceImport, Variant};
 use dr_workspace::{Actor, Workspace, WorkspaceOptions, library_options};
 use serde_json::{Value, json};
 
@@ -36,6 +37,33 @@ fn id(v: &Value) -> String {
 
 fn ids(list: &Value) -> Vec<String> {
     list.as_array().unwrap().iter().map(id).collect()
+}
+
+/// The same with its picture and its PDF.
+fn book_with_files(ws: &Workspace) -> String {
+    let mut seed = dr_testkit::seed::generate_v3(
+        dr_testkit::seed::Preset::Tiny,
+        dr_testkit::seed::DEFAULT_SEED,
+    )
+    .unwrap();
+    dr_testkit::seed::with_showcase_files(&mut seed.books[0]).unwrap();
+    seed.write_to(ws.library()).unwrap();
+    seed.write_files_to(ws.library()).unwrap();
+    seed.books[0].book_id().to_string()
+}
+
+/// Each source file of a book: its kind, its size in pixels and its bytes.
+fn sources(ws: &Workspace, book: &str) -> Vec<(String, Option<u32>, Vec<u8>)> {
+    let mut all: Vec<_> = ws
+        .library()
+        .assets_of_book(book)
+        .unwrap()
+        .into_iter()
+        .filter(|a| a.variant == Variant::Source)
+        .map(|a| (a.mime, a.width, std::fs::read(a.path).unwrap()))
+        .collect();
+    all.sort();
+    all
 }
 
 fn book(ws: &Workspace) -> String {
@@ -225,4 +253,105 @@ fn tabs_and_the_selected_tab_survive_export_and_import() {
     }
     assert_eq!(got["selected_tab"], got_tabs[2]["id"]);
     assert_eq!(project["selected_tab"], Value::Null);
+}
+
+/// A PDF has no size in pixels, in the library and in the file.
+#[test]
+fn a_book_with_a_pdf_comes_back() {
+    let e = env();
+    let b = book_with_files(&e.ws);
+    assert!(
+        sources(&e.ws, &b)
+            .iter()
+            .any(|(mime, width, _)| mime == "application/pdf" && width.is_none())
+    );
+    let file = e.dir.path().join("pdf.driftingproject");
+    let written = book_file::export_book(&e.ws, &b, &file, &|_| {}).unwrap();
+    assert_eq!(written.missing, Vec::<String>::new());
+    let copy = book_file::import_book(&e.ws, &file, &|_| {}).unwrap().book;
+    assert_eq!(sources(&e.ws, &copy), sources(&e.ws, &b));
+}
+
+/// The asset library takes a file of up to 512 MiB, so a project file does.
+#[test]
+fn a_picture_past_64_mib_comes_back() {
+    let e = env();
+    let b = book_with_files(&e.ws);
+    let big = e.dir.path().join("big.png");
+    std::fs::File::create(&big)
+        .unwrap()
+        .set_len(dr_store::asset::MAX_WRITE_BYTES as u64 + 1)
+        .unwrap();
+    e.ws.library()
+        .import_asset(&SourceImport {
+            book_id: &b,
+            asset_id: "big",
+            source: &big,
+            mime: "image/png",
+            ext: "png",
+            dimensions: Some((9000, 9000)),
+            limit: dr_store::asset::MAX_COPY_BYTES,
+        })
+        .unwrap();
+    let file = e.dir.path().join("big.driftingproject");
+    book_file::export_book(&e.ws, &b, &file, &|_| {}).unwrap();
+    let copy = book_file::import_book(&e.ws, &file, &|_| {}).unwrap().book;
+    let sizes = |book: &str| -> Vec<usize> {
+        sources(&e.ws, book)
+            .iter()
+            .map(|(_, _, b)| b.len())
+            .collect()
+    };
+    assert_eq!(sizes(&copy), sizes(&b));
+}
+
+/// A file gone from the disk is left out and named; the rest travels.
+#[test]
+fn a_book_missing_a_file_exports_without_it_and_says_which() {
+    let e = env();
+    let b = book_with_files(&e.ws);
+    let gone =
+        e.ws.library()
+            .assets_of_book(&b)
+            .unwrap()
+            .into_iter()
+            .find(|a| a.mime == "application/pdf")
+            .unwrap();
+    std::fs::remove_file(&gone.path).unwrap();
+    let file = e.dir.path().join("without.driftingproject");
+    let written = book_file::export_book(&e.ws, &b, &file, &|_| {}).unwrap();
+    assert_eq!(written.missing.len(), 1);
+    assert!(
+        written.missing[0].ends_with(".pdf"),
+        "{:?}",
+        written.missing
+    );
+    let copy = book_file::import_book(&e.ws, &file, &|_| {}).unwrap().book;
+    let left = sources(&e.ws, &copy);
+    assert!(!left.is_empty() && left.iter().all(|(mime, ..)| mime != "application/pdf"));
+}
+
+/// An Agent or sync writing the book while it is exported: the file holds the
+/// book at one moment, with what was written by then.
+#[test]
+fn a_book_changed_while_it_is_exported_still_exports() {
+    let e = env();
+    let b = book(&e.ws);
+    let file = e.dir.path().join("writing.driftingproject");
+    let writes = std::cell::Cell::new(0);
+    book_file::export_book(&e.ws, &b, &file, &|_| {
+        if writes.get() < 3 {
+            writes.set(writes.get() + 1);
+            out(
+                &e.ws,
+                "project.update",
+                json!({"book": b, "name": format!("第 {} 稿", writes.get())}),
+            );
+        }
+    })
+    .unwrap();
+    assert_eq!(writes.get(), 3);
+    let copy = book_file::import_book(&e.ws, &file, &|_| {}).unwrap();
+    assert_eq!(copy.title, "第 3 稿");
+    assert_eq!(book_file::book_title(&e.ws, &copy.book).unwrap(), "第 3 稿");
 }
