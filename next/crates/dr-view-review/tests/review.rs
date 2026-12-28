@@ -516,7 +516,8 @@ fn material_comment_sources_are_named_opened_and_refreshed(cx: &mut TestAppConte
     view.update(cx, |v, cx| v.set_current_only(true, cx));
     assert!(listed_ids(&view, cx).contains(&comment));
     cx.update(|window, cx| view.update(cx, |v, cx| v.jump(&comment, window, cx)));
-    assert_eq!(opened.borrow().as_slice(), [format!("material:{id}")]);
+    // The file's own page, not a second one of it under the item's id.
+    assert_eq!(opened.borrow().as_slice(), [format!("material:{asset}")]);
     let renamed = format!("{title} · {title}");
     out(
         &e.ws,

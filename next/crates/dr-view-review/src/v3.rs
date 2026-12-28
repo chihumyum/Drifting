@@ -669,19 +669,20 @@ pub fn load(ws: &Workspace, book: &str) -> Result<Snapshot> {
                                         .as_ref()
                                         .map(|a| a.name.trim().to_owned())
                                         .filter(|s| !s.is_empty());
-                                    let mat_scope = Target::Material(
-                                        media_item.clone().unwrap_or_else(|| asset.to_string()),
-                                    );
-                                    let jump = if missing {
-                                        entry_only
-                                    } else {
-                                        mat_scope.clone()
-                                    };
+                                    // The file's own page, as a gallery and
+                                    // the library open it: under the item's
+                                    // id it would be a second tab of it.
+                                    let file = Target::Material(asset.to_string());
+                                    let jump = if missing { entry_only } else { file.clone() };
+                                    let item = media_item.map(Target::Material);
                                     Item {
                                         comment,
                                         rich_body,
                                         target: Some(jump),
-                                        scope_targets: vec![entry_mod, mat_scope],
+                                        scope_targets: [entry_mod, file]
+                                            .into_iter()
+                                            .chain(item)
+                                            .collect(),
                                         title,
                                         module_name,
                                         retained: false,

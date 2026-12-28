@@ -141,6 +141,8 @@ pub struct MediaPage {
     drawing: bool,
     frame_scope: Option<dr_shell::FrameScope>,
     selected: Option<String>,
+    /// The last jump to a comment followed here ([`Self::follow_jump`]).
+    followed: u64,
     /// The comment whose rectangle or card the pointer is on.
     pointed: Option<String>,
     comments: Vec<Listed>,
@@ -332,6 +334,7 @@ impl MediaPage {
             drawing: false,
             frame_scope: None,
             selected: None,
+            followed: 0,
             pointed: None,
             comments: Vec::new(),
             review: None,
@@ -576,6 +579,8 @@ impl MediaPage {
         );
         self._subs.push(title);
         self._subs.push(description);
+        let jumps = cx.observe_global::<dr_shell::ReviewFocus>(|page, cx| page.follow_jump(cx));
+        self._subs.push(jumps);
         // The shell reads the book again after every change: titles,
         // descriptions and assets come from there.
         if let Some(ws) = self.workspace.upgrade() {
@@ -860,6 +865,7 @@ impl MediaPage {
                 page.usages = usages;
                 page.viewport = Viewport::FIT;
                 page.loading = None;
+                page.follow_jump(cx);
                 cx.notify();
             })
             .ok();
@@ -1453,6 +1459,30 @@ impl MediaPage {
         cx.notify();
     }
 
+    /// Follows a jump to a comment on this file, from the Review tab or a
+    /// mention, once the file and its comments are read: a page just opened
+    /// for it has neither. A comment on a copy in some prose is followed
+    /// there.
+    fn follow_jump(&mut self, cx: &mut Context<Self>) {
+        let Some(jump) = dr_shell::ReviewFocus::get(cx)
+            .jump
+            .filter(|j| j.serial != self.followed)
+        else {
+            return;
+        };
+        let here = |l: &Listed| {
+            l.item.id == jump.comment
+                && !matches!(l.asset_place(), regions::AssetPlace::Embed { .. })
+        };
+        if self.page_count() == 0 || !self.comments.iter().any(here) {
+            return;
+        }
+        self.followed = jump.serial;
+        self.select(&jump.comment, cx);
+        // Over: the file opened again later opens at its start.
+        dr_shell::ReviewFocus::settle(&jump.comment, cx);
+    }
+
     fn wheel(&mut self, e: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
         let delta = e.delta.pixel_delta(px(16.0));
         let (dx, dy) = (f32::from(delta.x), f32::from(delta.y));
@@ -1557,6 +1587,7 @@ impl MediaPage {
             this.update(cx, |page, cx| {
                 page.comments = comments;
                 page.reloading = None;
+                page.follow_jump(cx);
                 cx.notify();
             })
             .ok();
