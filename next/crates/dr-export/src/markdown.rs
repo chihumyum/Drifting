@@ -350,7 +350,7 @@ fn inline(runs: &[ProseRun]) -> String {
 
 /// A link Markdown keeps: no control characters, and a scheme (if any) of
 /// http, https, mailto or tel.
-fn markdown_link(href: &str) -> Option<String> {
+pub(crate) fn markdown_link(href: &str) -> Option<String> {
     let href = href.trim();
     if href.is_empty() || href.chars().any(|c| (c as u32) <= 0x1f || c as u32 == 0x7f) {
         return None;
@@ -383,7 +383,7 @@ fn escape(text: &str) -> String {
     out
 }
 
-fn escape_destination(href: &str) -> String {
+pub(crate) fn escape_destination(href: &str) -> String {
     let mut out = String::with_capacity(href.len());
     for c in href.chars() {
         match c {
