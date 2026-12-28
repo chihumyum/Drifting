@@ -37,7 +37,7 @@ fn recent_pages_preserve_modules_and_hide_trashed_ancestors_without_rewriting_hi
     let parent = chapter.parent.clone().unwrap();
     let with_module = json!({"kind":"entry","id":chapter.id,"module":"mod-prose"});
     let whole = json!({"kind":"entry","id":chapter.id});
-    for target in [with_module, whole] {
+    for target in [whole, with_module] {
         ws.call(
             &Actor::User,
             "recent.touch",
@@ -46,17 +46,11 @@ fn recent_pages_preserve_modules_and_hide_trashed_ancestors_without_rewriting_hi
         .unwrap();
     }
     let before = ws.observe(&format!("book:{book}")).unwrap().version;
+    // Opened whole and by its text: one row, the way it was last opened.
     let pages = v3::recent(&ws, &snapshot).unwrap();
-    assert_eq!(pages.len(), 2);
+    assert_eq!(pages.len(), 1);
     assert_eq!(
         pages[0].target,
-        Target::Entry {
-            id: chapter.id.parse().unwrap(),
-            module: None
-        }
-    );
-    assert_eq!(
-        pages[1].target,
         Target::Entry {
             id: chapter.id.parse().unwrap(),
             module: Some("mod-prose".parse().unwrap())

@@ -47,7 +47,8 @@ pub struct RecentPage {
     pub title: String,
 }
 
-/// Device-local navigation preserves the selected entry module.
+/// The last four pages, each entry once, by the way it was last opened
+/// (the module that was selected).
 pub fn recent(lib: &Library, book: &Book) -> Result<Vec<RecentPage>, WsError> {
     let Some(v3) = book.v3() else {
         return Ok(Vec::new());
@@ -55,13 +56,15 @@ pub fn recent(lib: &Library, book: &Book) -> Result<Vec<RecentPage>, WsError> {
     let result = lib.call(
         &Actor::User,
         "recent.list",
-        serde_json::json!({"book":book.id,"limit":4}),
+        serde_json::json!({"book":book.id}),
     )?;
     let rows = result["output"]
         .as_array()
         .ok_or_else(|| WsError::Internal("recent.list did not return an array".into()))?;
+    let mut seen = std::collections::HashSet::new();
     Ok(rows
         .iter()
+        .filter(|row| seen.insert(row["target"]["id"].as_str()))
         .filter_map(|row| {
             if row["book"].as_str()? != book.id {
                 return None;
@@ -88,6 +91,7 @@ pub fn recent(lib: &Library, book: &Book) -> Result<Vec<RecentPage>, WsError> {
                 _ => None,
             }
         })
+        .take(4)
         .collect())
 }
 
@@ -983,6 +987,8 @@ impl Home {
             .mt(px(rail.item_gap))
             .flex()
             .flex_row()
+            // A long 「添加」 goes under the fields: what is typed is seen.
+            .flex_wrap()
             .items_center()
             .gap(px(rail.card_pad_y))
             .child(div().w(px(120.0)).flex_none().child(self.fact_key.clone()))
