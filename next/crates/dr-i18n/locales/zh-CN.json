@@ -31,9 +31,16 @@
     "withdrawnChanged_other": "后面 {{count}} 轮已撤回，改过的内容不变",
     "withdrawn_other": "后面 {{count}} 轮已撤回"
   },
+  "agentContext": {
+    "allSent": "都发给了模型",
+    "earlier": "较早的对话",
+    "leftOut": "较早的 {{count}} 条没有发给模型（约 {{saved}} tokens）：上下文装不下",
+    "leftOutNote": "省略说明"
+  },
   "agentErrors": {
     "authentication": "连不上这家模型：密钥或登录不对，或者过期了。请到设置里重新连接。",
     "balance": "这家模型的余额用完了。充值以后再试。",
+    "closed": "这一轮已经停了。可以在这里接着说。",
     "diskFull": "磁盘满了，这一步没有存上。腾出空间以后可以在这里接着说。",
     "invalid": "模型的回答不完整，没法用。请再试一次。",
     "length": "回答到了模型一次能写的上限，后面的没有写出来。可以让它接着写。",
@@ -41,6 +48,9 @@
     "outcomeUnknown": "外部工具「{{tool}}」那一步没有等到回音，不知道做成没有。",
     "quota": "发得太频繁，或者这段时间的用量到了上限。过一会儿再试。",
     "unsupported": "这个模型接不了这次请求：内容可能太长，或者没有这个模型。"
+  },
+  "agentHistory": {
+    "desc": "本项目的所有 Agent 对话。删掉的找不回来，右栏「历史」里也一起没有；不影响其它项目。"
   },
   "agentImages": {
     "image": "图片",
@@ -624,7 +634,9 @@
           "writing_day_invalid": "日期或设备读不出来的写作日没有地方放，没有带过来"
         },
         "lossy": {
+          "act_became_pin": "幕变成了时间线上的标尺钉",
           "align_unsupported": "两端对齐按左对齐导入",
+          "built_in_relation_kept": "旧版自带的「关联」换成了一种普通的关系，也叫「关联」，下面的关系都带过来了",
           "built_in_relation_type_dropped": "内置的「关联」类型没有导入",
           "comment_action_dropped": "已退役的 {{product}} 批注动作（采纳 / 拒绝）不再导入",
           "comment_priority_dropped": "批注的优先级没有导入（批注不再分优先级）",
@@ -650,6 +662,7 @@
           "task_status_follows_tick": "清单项关联的待办状态与勾选不一致，已按清单项的勾选为准，逐条列在下方",
           "task_todo_link_replaced_by_projection": "清单项不再单独链接旧版待办，保留自身的勾选并对应为清单批注",
           "template_unreadable": "有模板读不出来，没有导入（旧的字段原样留着）",
+          "timeline_opened": "时间线上挨得太近的章拉开了，先后没变",
           "unknown_block": "有新版不认识的段落类型，按普通段落导入",
           "unknown_inline": "正文里有新版不认识的行内对象，已从正文里去掉，原样记在回执里",
           "unknown_mark": "有新版不认识的文字格式，文字保留，格式去掉"
@@ -726,6 +739,7 @@
   },
   "k4Pages": {
     "body": "正文",
+    "clearGridConfirm": "清空当前情节规划器的所有行列标题和单元格文字？表格结构、尺寸和正文将保留。清空以后可以撤销。",
     "entries": "条目",
     "h1": "H1",
     "h2": "H2",
@@ -1924,6 +1938,7 @@
   "shell_ui": {
     "add_fact": "添加字段",
     "back_plain": "返回",
+    "disk_full": "磁盘满了，还有字没存上。腾出空间后再退出。",
     "empty_book_hint": "新建一个条目并写下正文，即可在这里通览全书。",
     "empty_book_title": "这里还没有正文内容",
     "fact_key_placeholder": "名称（如：副标题、体裁）",
@@ -1955,7 +1970,9 @@
     "pick_relation_target": "正在从「{{name}}」连线 — 点击目标条目（按 Esc 取消）",
     "preparing_samples": "正在准备示例项目…",
     "project_facts": "作品设定",
+    "quit_stopped": "没有退出：{{why}}",
     "quit_unsaved": "不存，直接退出",
+    "quitting": "正在退出…",
     "search_hint": "输入关键词搜索整个项目",
     "search_placeholder": "搜索标题、正文、字段与素材…",
     "single_column": "收起双栏",
@@ -2430,8 +2447,11 @@
     "description": "描述",
     "direction": "单向或双向",
     "duplicatePair": "「{{pair}}」已经在另一行里。",
+    "find": "找关系、条目",
+    "gone": "这种关系已经删掉了。",
     "kinds_other": "{{count}} 种",
     "newRelation": "新的关系",
+    "noneHere": "这一页没有相关的关系。",
     "pairs_other": "{{count}} 对",
     "removeEntry": "移出「{{name}}」",
     "swapSides": "左右对调",

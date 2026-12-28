@@ -33,9 +33,16 @@
     "withdrawn_one": "後面 {{count}} 輪已撤回",
     "withdrawn_other": "後面 {{count}} 輪已撤回"
   },
+  "agentContext": {
+    "allSent": "都傳給了模型",
+    "earlier": "較早的對話",
+    "leftOut": "較早的 {{count}} 條沒有傳給模型（約 {{saved}} tokens）：上下文裝不下",
+    "leftOutNote": "省略說明"
+  },
   "agentErrors": {
     "authentication": "連不上這家模型：金鑰或登入不對，或者過期了。請到設定裡重新連接。",
     "balance": "這家模型的餘額用完了。儲值以後再試。",
+    "closed": "這一輪已經停了。可以在這裡接著說。",
     "diskFull": "磁碟滿了，這一步沒有存上。騰出空間以後可以在這裡接著說。",
     "invalid": "模型的回答不完整，沒辦法用。請再試一次。",
     "length": "回答到了模型一次能寫的上限，後面的沒有寫出來。可以讓它接著寫。",
@@ -43,6 +50,9 @@
     "outcomeUnknown": "外部工具「{{tool}}」那一步沒有等到回音，不知道做成沒有。",
     "quota": "傳得太頻繁，或者這段時間的用量到了上限。過一會兒再試。",
     "unsupported": "這個模型接不了這次請求：內容可能太長，或者沒有這個模型。"
+  },
+  "agentHistory": {
+    "desc": "本專案的所有 Agent 對話。刪掉的找不回來，右欄「歷史」裡也一起沒有；不影響其它專案。"
   },
   "agentImages": {
     "image": "圖片",
@@ -250,8 +260,10 @@
           "writing_day_invalid": "日期或裝置讀不出來的寫作日沒有地方放，沒有帶過來"
         },
         "lossy": {
+          "act_became_pin": "幕變成了時間線上的標尺釘",
           "align_unsupported": "兩端對齊以靠左對齊匯入",
           "built_in_relation_type_dropped": "內建的「關聯」類型沒有匯入",
+          "built_in_relation_kept": "舊版內建的「關聯」換成了一種普通的關係，也叫「關聯」，底下的關係都帶過來了",
           "comment_action_dropped": "已退役的 {{product}} 註解動作（採納／拒絕）不再匯入",
           "comment_priority_dropped": "註解的優先順序沒有匯入（註解不再分優先順序）",
           "entity_link_same_target_overlap": "同一段文字上有兩個指向同一對象、但範圍不同的連結，保留了後一個",
@@ -276,6 +288,7 @@
           "task_status_follows_tick": "清單項目關聯的待辦狀態與勾選不一致，已以清單項目的勾選為準，逐條列在下方",
           "task_todo_link_replaced_by_projection": "清單項目不再單獨連結舊版待辦，保留自身的勾選並對應為清單註解",
           "template_unreadable": "有範本讀不出來，沒有匯入（舊的欄位原樣留著）",
+          "timeline_opened": "時間線上挨得太近的章拉開了，先後沒變",
           "unknown_block": "有新版不認識的段落類型，以一般段落匯入",
           "unknown_inline": "正文裡有新版不認識的行內物件，已從正文裡移除，原樣記在回執裡",
           "unknown_mark": "有新版不認識的文字格式，文字保留，格式移除"
@@ -335,6 +348,7 @@
   },
   "k4Pages": {
     "body": "正文",
+    "clearGridConfirm": "清除情節規劃中全部列名、欄名與儲存格文字？表格結構、尺寸和正文會保留。清除以後可以復原。",
     "entries": "條目",
     "h1": "H1",
     "h2": "H2",
@@ -650,6 +664,7 @@
   "shell_ui": {
     "add_fact": "新增欄位",
     "back_plain": "返回",
+    "disk_full": "磁碟滿了，還有字沒存上。騰出空間後再結束。",
     "empty_book_hint": "新建一個條目並寫下正文，即可在這裡通覽全書。",
     "empty_book_title": "這裡還沒有正文內容",
     "fact_key_placeholder": "名稱（如：副標題、體裁）",
@@ -681,7 +696,9 @@
     "pick_relation_target": "正在從「{{name}}」連線 — 點擊目標條目（按 Esc 取消）",
     "preparing_samples": "正在準備範例專案…",
     "project_facts": "作品設定",
+    "quit_stopped": "沒有結束：{{why}}",
     "quit_unsaved": "不存，直接結束",
+    "quitting": "正在結束…",
     "search_hint": "輸入關鍵字搜尋整個專案",
     "search_placeholder": "搜尋標題、正文、欄位與素材…",
     "single_column": "收起雙欄",
@@ -1065,8 +1082,11 @@
     "description": "描述",
     "direction": "單向或雙向",
     "duplicatePair": "「{{pair}}」已經在另一列裡。",
+    "find": "找關係、條目",
+    "gone": "這種關係已經刪掉了。",
     "kinds_other": "{{count}} 種",
     "newRelation": "新的關係",
+    "noneHere": "這一頁沒有相關的關係。",
     "pairs_other": "{{count}} 對",
     "removeEntry": "移出「{{name}}」",
     "swapSides": "左右對調",

@@ -33,9 +33,16 @@
     "withdrawn_one": "{{count}} later turn taken back",
     "withdrawn_other": "{{count}} later turns taken back"
   },
+  "agentContext": {
+    "allSent": "All of it was sent to the model",
+    "earlier": "Earlier messages",
+    "leftOut": "The {{count}} earliest items were not sent to the model (about {{saved}} tokens): they do not fit its context",
+    "leftOutNote": "Note on what was left out"
+  },
   "agentErrors": {
     "authentication": "This model provider refused the key or sign-in: it is wrong or has expired. Connect it again in Settings.",
     "balance": "The balance with this model provider is used up. Top it up, then try again.",
+    "closed": "This run has stopped. You can go on from here.",
     "diskFull": "The disk is full and this step was not saved. Free some space, then go on here.",
     "invalid": "The model’s answer was incomplete and cannot be used. Try again.",
     "length": "The answer reached the most this model writes at once; the rest is missing. Ask it to go on.",
@@ -43,6 +50,9 @@
     "outcomeUnknown": "No answer came back from the external tool “{{tool}}”: it is not known whether it was done.",
     "quota": "Too many requests, or this period’s limit is reached. Try again in a while.",
     "unsupported": "This model cannot take the request: it may be too long, or there is no such model."
+  },
+  "agentHistory": {
+    "desc": "All Agent conversations in this project. A deleted one cannot be brought back, and goes from History in the right column too. Other projects are not affected."
   },
   "agentImages": {
     "image": "Image",
@@ -631,7 +641,9 @@
           "writing_day_invalid": "Writing days whose date or device could not be read had nowhere to go and were not brought over"
         },
         "lossy": {
+          "act_became_pin": "Acts became scale pins on the timeline",
           "align_unsupported": "Justified text was imported as left-aligned",
+          "built_in_relation_kept": "The built-in “Association” became an ordinary relation of the same name; its relations came over",
           "built_in_relation_type_dropped": "The built-in “Association” relation type was not imported",
           "comment_action_dropped": "Actions of the retired {{product}} on comments (accept / reject) are no longer imported",
           "comment_priority_dropped": "Comment priorities were not imported (comments no longer have priorities)",
@@ -657,6 +669,7 @@
           "task_status_follows_tick": "Where a checklist item's to-do status disagreed with its tick, the tick was followed; each is listed below",
           "task_todo_link_replaced_by_projection": "Checklist items no longer link to a separate 0.1 to-do; each keeps its own tick and becomes a checklist comment",
           "template_unreadable": "Templates that could not be read were not imported (their old fields were kept as they were)",
+          "timeline_opened": "Chapters too close together on the timeline were moved apart; their order is the same",
           "unknown_block": "Paragraph types the new version doesn't know were imported as plain paragraphs",
           "unknown_inline": "Inline objects the new version doesn't know were removed from the text and recorded as they were in the import record",
           "unknown_mark": "Text formatting the new version doesn't know: the text was kept, the formatting removed"
@@ -738,6 +751,7 @@
   },
   "k4Pages": {
     "body": "Body",
+    "clearGridConfirm": "Clear all row and column labels and cell text in this plot planner? The table structure, dimensions, and prose will be preserved. You can undo this.",
     "entries": "Entries",
     "h1": "H1",
     "h2": "H2",
@@ -1941,6 +1955,7 @@
   "shell_ui": {
     "add_fact": "Add fact",
     "back_plain": "Back",
+    "disk_full": "the disk is full and some words are not stored yet. Free up some space, then quit again.",
     "empty_book_hint": "Create an entry and write prose to read the whole book here.",
     "empty_book_title": "No manuscript prose yet",
     "fact_key_placeholder": "Key (e.g. Subtitle, Genre)",
@@ -1972,7 +1987,9 @@
     "pick_relation_target": "Connecting from “{{name}}” — click another entry (Esc to cancel)",
     "preparing_samples": "Preparing sample projects…",
     "project_facts": "Project facts",
+    "quit_stopped": "Drifting did not quit: {{why}}",
     "quit_unsaved": "Quit without saving it",
+    "quitting": "Quitting…",
     "search_hint": "Type to search across this project",
     "search_placeholder": "Search titles, prose, fields, and files…",
     "single_column": "Back to one column",
@@ -2456,9 +2473,12 @@
     "description": "Description",
     "direction": "One-way or two-way",
     "duplicatePair": "“{{pair}}” is already in another row.",
+    "find": "Find relations or entries",
+    "gone": "This relation has been deleted.",
     "kinds_one": "{{count}} relation",
     "kinds_other": "{{count}} relations",
     "newRelation": "New relation",
+    "noneHere": "No relations with anything on this page.",
     "pairs_one": "{{count}} pair",
     "pairs_other": "{{count}} pairs",
     "removeEntry": "Remove “{{name}}”",
