@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use dr_model::id::{BookId, new_uuid_v7};
+use dr_model::id::{BookId, ConversationId, new_uuid_v7};
 use dr_store::{Library, LocalTx, StoreError};
 use rusqlite::{Connection, OptionalExtension};
 use serde::{Serialize, de::DeserializeOwned};
@@ -52,6 +52,14 @@ fn rows<T: DeserializeOwned>(
     raw.into_iter()
         .map(|raw| serde_json::from_str(&raw).map_err(|_| invalid("invalid stored task data")))
         .collect()
+}
+/// Every key kept under `scope`, with its value as stored.
+fn keys(conn: &Connection, scope: &str) -> dr_store::Result<Vec<(String, String)>> {
+    let kept = conn
+        .prepare("SELECT key,value FROM local_state WHERE scope=?1 ORDER BY key")?
+        .query_map([scope], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    Ok(kept)
 }
 fn put(
     tx: &mut LocalTx<'_>,
@@ -142,6 +150,38 @@ pub(crate) fn begin(
         &chain.book,
     )?;
     Ok(chain.id)
+}
+
+/// Everything recorded of the requests made in `conversation`: what was asked,
+/// their plans, steps, constraints, commands and proofs.
+pub(crate) fn forget(lib: &Library, conversation: &ConversationId) -> dr_store::Result<()> {
+    lib.local_write(|tx| {
+        let chains: Vec<String> = keys(tx, CHAINS)?
+            .into_iter()
+            .filter_map(|(id, raw)| {
+                let chain: Chain = serde_json::from_str(&raw).ok()?;
+                (chain.conversation == *conversation).then_some(id)
+            })
+            .collect();
+        for id in &chains {
+            tx.remove_state(CHAINS, id)?;
+            tx.remove_state(PLANS, id)?;
+            for scope in [STEPS, CONSTRAINTS, COMMANDS, READS, WRITES] {
+                let under = format!("{id}/");
+                for (key, _) in keys(tx, scope)? {
+                    if key.starts_with(&under) {
+                        tx.remove_state(scope, &key)?;
+                    }
+                }
+            }
+        }
+        for (session, raw) in keys(tx, MEMBERS)? {
+            if serde_json::from_str::<Member>(&raw).is_ok_and(|m| chains.contains(&m.chain)) {
+                tx.remove_state(MEMBERS, &session)?;
+            }
+        }
+        Ok(())
+    })
 }
 
 pub(crate) fn persist_read(tx: &mut LocalTx<'_>, proof: &ReadProof) -> dr_store::Result<()> {

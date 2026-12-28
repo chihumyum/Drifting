@@ -368,6 +368,7 @@ pub fn read(lib: &Library, conversation: &ConversationId, image: &ImageRef) -> O
 /// use ([`dr_store::StoreError::AlreadyOpen`]).
 pub fn forget_conversation(lib: &Library, conversation: &ConversationId) -> dr_store::Result<()> {
     lib.purge_doc(&dr_model::DocId::Conversation(conversation.clone()).to_string())?;
+    crate::long_task::forget(lib, conversation)?;
     // What cannot be removed now is tried again the next time the library
     // opens ([`sweep`]).
     let _ = std::fs::remove_dir_all(folder(lib).join(conversation.as_str()));

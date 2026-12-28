@@ -10,7 +10,7 @@ pub use tools::{
 };
 pub use types::*;
 
-pub(crate) use store::{begin, persist_read, persist_writes};
+pub(crate) use store::{begin, forget, persist_read, persist_writes};
 
 #[cfg(test)]
 mod tests;

@@ -197,7 +197,12 @@ fn a_deleted_conversation_leaves_nothing_behind() {
     }
     let gone = |id: &ConversationId| {
         let sessions = lib.agent_sessions(Some(f.book.as_str())).unwrap();
+        // What was asked is kept in the records of its request too.
+        let kept = lib.local_entries("agent.task.chains", None).unwrap();
+        let members = lib.local_entries("agent.task.members", None).unwrap();
         lib.doc_info(&doc(id)).unwrap().is_none()
+            && kept.iter().all(|e| !e.value.contains(id.as_str()))
+            && members.len() == kept.len()
             && !images(id).exists()
             && sessions.iter().all(|s| s.conversation != doc(id))
     };
