@@ -101,7 +101,6 @@
       "breakdownTitle": "Conteúdo da entrada atual",
       "categories": {
         "assistant_messages": "Mensagens do Agent",
-        "compaction_summaries": "Resumos de compactação",
         "provider_overhead": "Formatação do provedor",
         "system_prompt": "Instruções do sistema",
         "task_constraints": "Restrições da tarefa",
@@ -112,9 +111,6 @@
         "tool_results": "Resultados de ferramentas",
         "user_messages": "Mensagens do usuário"
       },
-      "compaction": "Compactação",
-      "compactionDetail": "{{saved}} economizados · {{stages}} · {{count}} resumos",
-      "compactionNone": "Esta chamada não precisou de compactação",
       "description": "Baseado no último plano de contexto verificado enviado ao modelo, não no uso acumulado do chat inteiro.",
       "progressAria": "Uso atual do contexto do Agent",
       "sources": "{{count}} fontes",
@@ -648,7 +644,6 @@
           "act_became_pin": "Os atos viraram marcadores de escala na linha do tempo",
           "align_unsupported": "O texto justificado foi importado alinhado à esquerda",
           "built_in_relation_kept": "A “Associação” integrada virou uma relação comum de mesmo nome; as relações dela foram mantidas",
-          "built_in_relation_type_dropped": "O tipo integrado “Associação” não foi importado",
           "comment_action_dropped": "As ações do {{product}} descontinuado em comentários (aceitar / recusar) não são mais importadas",
           "comment_priority_dropped": "A prioridade dos comentários não foi importada (os comentários não têm mais prioridade)",
           "entity_link_same_target_overlap": "Quando dois links para o mesmo destino cobriam trechos diferentes do mesmo texto, o último foi mantido",
@@ -1154,7 +1149,6 @@
     "addColumnShort": "Coluna",
     "addRowShort": "Linha",
     "clear": "Limpar",
-    "clearConfirm": "Limpar todos os nomes de linhas e colunas e textos das células? Estrutura, dimensões e manuscrito serão preservados. Não é possível desfazer.",
     "clearTitle": "Limpar conteúdo do planejamento narrativo",
     "columnPlaceholder": "Coluna",
     "deleteClears": "Limpa {{count}} células",
@@ -1579,7 +1573,6 @@
       "conversationsTurns": "Conversas / turnos",
       "deleteConversation": "Excluir esta conversa",
       "history": "Histórico de conversas",
-      "historyDesc": "Todas as conversas do Agent deste projeto. A exclusão é recuperável e sincroniza com o histórico à direita sem afetar outros projetos.",
       "month": "Este mês",
       "noHistory": "Ainda não há conversas. Envie uma mensagem ao Agent para começar.",
       "noProjectHistory": "Abra um projeto para gerenciar o histórico de conversas.",
@@ -2187,7 +2180,6 @@
   },
   "topTimeline": {
     "closeTab": "Fechar aba",
-    "newEntity": "Criar entidade",
     "untitled": {
       "library_item": "Material sem título"
     }

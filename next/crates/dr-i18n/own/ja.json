@@ -262,7 +262,6 @@
         "lossy": {
           "act_became_pin": "「幕」はタイムラインの目盛りピンになりました",
           "align_unsupported": "両端揃えは左揃えとしてインポートしました",
-          "built_in_relation_type_dropped": "組み込みの「関連」タイプはインポートしていません",
           "built_in_relation_kept": "組み込みの「関連」は同じ名前の普通の関係になり、その下の関係はすべて引き継ぎました",
           "comment_action_dropped": "廃止された {{product}} のコメント操作（採用 / 却下）はインポートしません",
           "comment_priority_dropped": "コメントの優先度はインポートしていません（コメントに優先度はなくなりました）",

@@ -99,7 +99,6 @@
       "breakdownTitle": "目前輸入包含的內容",
       "categories": {
         "assistant_messages": "Agent 訊息",
-        "compaction_summaries": "壓縮摘要",
         "provider_overhead": "服務商封裝",
         "system_prompt": "系統提示詞",
         "task_constraints": "任務限制",
@@ -110,9 +109,6 @@
         "tool_results": "工具結果",
         "user_messages": "使用者訊息"
       },
-      "compaction": "上下文壓縮",
-      "compactionDetail": "已節省 {{saved}} · {{stages}} · {{count}} 份摘要",
-      "compactionNone": "這次呼叫不需要壓縮",
       "description": "以實際傳送給模型的最新已驗證上下文計畫為準，不是整段對話的累計 token 用量。",
       "progressAria": "目前 Agent 上下文用量",
       "sources": "{{count}} 個來源",
@@ -641,7 +637,6 @@
           "act_became_pin": "幕變成了時間線上的標尺釘",
           "align_unsupported": "兩端對齊以靠左對齊匯入",
           "built_in_relation_kept": "舊版內建的「關聯」換成了一種普通的關係，也叫「關聯」，底下的關係都帶過來了",
-          "built_in_relation_type_dropped": "內建的「關聯」類型沒有匯入",
           "comment_action_dropped": "已退役的 {{product}} 註解動作（採納／拒絕）不再匯入",
           "comment_priority_dropped": "註解的優先順序沒有匯入（註解不再分優先順序）",
           "entity_link_same_target_overlap": "同一段文字上有兩個指向同一對象、但範圍不同的連結，保留了後一個",
@@ -1138,7 +1133,6 @@
     "addColumnShort": "欄",
     "addRowShort": "列",
     "clear": "清除",
-    "clearConfirm": "清除情節規劃中全部列名、欄名與儲存格文字？表格結構、尺寸和正文會保留。此操作無法復原。",
     "clearTitle": "清除情節規劃內容",
     "columnPlaceholder": "欄",
     "deleteClears": "清除 {{count}} 個儲存格",
@@ -1558,7 +1552,6 @@
       "conversationsTurns": "對話／回合",
       "deleteConversation": "刪除此對話",
       "history": "對話歷史",
-      "historyDesc": "此作品的所有 Agent 對話。刪除為暫時刪除，與右側歷史記錄同步，不影響其他作品。",
       "month": "本月",
       "noHistory": "尚無對話，傳送訊息給 Agent 即可開始。",
       "noProjectHistory": "開啟作品以管理對話歷史。",
@@ -2166,7 +2159,6 @@
   },
   "topTimeline": {
     "closeTab": "關閉分頁",
-    "newEntity": "建立實體",
     "untitled": {
       "library_item": "未命名素材"
     }

@@ -99,7 +99,6 @@
       "breakdownTitle": "현재 입력 내용",
       "categories": {
         "assistant_messages": "Agent 메시지",
-        "compaction_summaries": "압축 요약",
         "provider_overhead": "제공업체 프레이밍",
         "system_prompt": "시스템 프롬프트",
         "task_constraints": "작업 제약",
@@ -110,9 +109,6 @@
         "tool_results": "도구 결과",
         "user_messages": "사용자 메시지"
       },
-      "compaction": "컨텍스트 압축",
-      "compactionDetail": "{{saved}} 절약 · {{stages}} · 요약 {{count}}개",
-      "compactionNone": "이번 호출은 압축이 필요하지 않았습니다",
       "description": "모델에 실제 보낸 최신 검증된 컨텍스트 계획 기준입니다. 대화 전체의 누적 토큰 사용량이 아닙니다.",
       "progressAria": "현재 Agent 컨텍스트 사용량",
       "sources": "{{count}}개 출처",
@@ -641,7 +637,6 @@
           "act_became_pin": "「막」은 타임라인의 눈금 핀이 되었습니다",
           "align_unsupported": "양쪽 맞춤은 왼쪽 맞춤으로 가져왔습니다",
           "built_in_relation_kept": "기본 제공 「연관」은 같은 이름의 일반 관계가 되었고, 그 아래 관계는 모두 가져왔습니다",
-          "built_in_relation_type_dropped": "기본 제공 「연관」 유형은 가져오지 않았습니다",
           "comment_action_dropped": "없어진 {{product}}의 댓글 동작(수락 / 거절)은 더 이상 가져오지 않습니다",
           "comment_priority_dropped": "댓글의 우선순위는 가져오지 않았습니다(댓글에는 더 이상 우선순위가 없습니다)",
           "entity_link_same_target_overlap": "같은 글자에 같은 대상을 가리키지만 범위가 다른 링크가 두 개 있어, 뒤의 것을 남겼습니다",
@@ -1138,7 +1133,6 @@
     "addColumnShort": "열",
     "addRowShort": "행",
     "clear": "지우기",
-    "clearConfirm": "플롯 계획의 행·열 이름과 셀 텍스트를 모두 지울까요? 표 구조·크기와 본문은 유지됩니다. 되돌릴 수 없습니다.",
     "clearTitle": "플롯 계획 내용 지우기",
     "columnPlaceholder": "열",
     "deleteClears": "셀 {{count}}개 지우기",
@@ -1558,7 +1552,6 @@
       "conversationsTurns": "대화 / 턴",
       "deleteConversation": "이 대화 삭제",
       "history": "대화 기록",
-      "historyDesc": "이 작품의 모든 Agent 대화입니다. 삭제는 임시 삭제이며 오른쪽 기록과 동기화되고 다른 작품에는 영향을 주지 않습니다.",
       "month": "이번 달",
       "noHistory": "아직 대화가 없습니다. Agent에게 메시지를 보내 시작하세요.",
       "noProjectHistory": "작품을 열어 대화 기록을 관리하세요.",
@@ -2166,7 +2159,6 @@
   },
   "topTimeline": {
     "closeTab": "탭 닫기",
-    "newEntity": "개체 만들기",
     "untitled": {
       "library_item": "이름 없는 자료"
     }

@@ -262,7 +262,6 @@
         "lossy": {
           "act_became_pin": "「막」은 타임라인의 눈금 핀이 되었습니다",
           "align_unsupported": "양쪽 맞춤은 왼쪽 맞춤으로 가져왔습니다",
-          "built_in_relation_type_dropped": "기본 제공 「연관」 유형은 가져오지 않았습니다",
           "built_in_relation_kept": "기본 제공 「연관」은 같은 이름의 일반 관계가 되었고, 그 아래 관계는 모두 가져왔습니다",
           "comment_action_dropped": "없어진 {{product}}의 댓글 동작(수락 / 거절)은 더 이상 가져오지 않습니다",
           "comment_priority_dropped": "댓글의 우선순위는 가져오지 않았습니다(댓글에는 더 이상 우선순위가 없습니다)",

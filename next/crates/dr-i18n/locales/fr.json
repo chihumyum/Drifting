@@ -101,7 +101,6 @@
       "breakdownTitle": "Contenu de l’entrée actuelle",
       "categories": {
         "assistant_messages": "Messages d’Agent",
-        "compaction_summaries": "Résumés de condensation",
         "provider_overhead": "Habillage du fournisseur",
         "system_prompt": "Instructions système",
         "task_constraints": "Contraintes de tâche",
@@ -112,9 +111,6 @@
         "tool_results": "Résultats d’outils",
         "user_messages": "Messages utilisateur"
       },
-      "compaction": "Condensation",
-      "compactionDetail": "{{saved}} économisés · {{stages}} · {{count}} résumés",
-      "compactionNone": "Cet appel ne nécessitait pas de condensation",
       "description": "Basé sur le dernier plan de contexte vérifié réellement envoyé au modèle, pas sur le total cumulé de la conversation.",
       "progressAria": "Utilisation actuelle du contexte d’Agent",
       "sources": "{{count}} sources",
@@ -648,7 +644,6 @@
           "act_became_pin": "Les actes sont devenus des repères d’échelle sur la chronologie",
           "align_unsupported": "Le texte justifié a été importé aligné à gauche",
           "built_in_relation_kept": "L’« Association » intégrée est devenue une relation ordinaire du même nom ; ses relations ont été reprises",
-          "built_in_relation_type_dropped": "Le type intégré « Association » n’a pas été importé",
           "comment_action_dropped": "Les actions du {{product}} retiré sur les commentaires (accepter / refuser) ne sont plus importées",
           "comment_priority_dropped": "La priorité des commentaires n’a pas été importée (les commentaires n’ont plus de priorité)",
           "entity_link_same_target_overlap": "Quand deux liens vers la même cible couvraient des portions différentes du même texte, le dernier a été conservé",
@@ -1154,7 +1149,6 @@
     "addColumnShort": "Colonne",
     "addRowShort": "Ligne",
     "clear": "Effacer",
-    "clearConfirm": "Effacer tous les titres de lignes, colonnes et textes des cellules ? Structure, dimensions et manuscrit seront conservés. Action irréversible.",
     "clearTitle": "Effacer le contenu du plan narratif",
     "columnPlaceholder": "Colonne",
     "deleteClears": "Efface {{count}} cellules",
@@ -1579,7 +1573,6 @@
       "conversationsTurns": "Conversations / tours",
       "deleteConversation": "Supprimer cette conversation",
       "history": "Historique des conversations",
-      "historyDesc": "Toutes les conversations d’Agent du projet. La suppression est réversible et reflétée dans l’historique à droite, sans affecter les autres projets.",
       "month": "Ce mois-ci",
       "noHistory": "Aucune conversation. Envoyez un message à Agent pour commencer.",
       "noProjectHistory": "Ouvrez un projet pour gérer l’historique des conversations.",
@@ -2187,7 +2180,6 @@
   },
   "topTimeline": {
     "closeTab": "Fermer l’onglet",
-    "newEntity": "Créer une entité",
     "untitled": {
       "library_item": "Ressource sans titre"
     }

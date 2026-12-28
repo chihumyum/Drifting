@@ -99,7 +99,6 @@
       "breakdownTitle": "What the current input contains",
       "categories": {
         "assistant_messages": "Agent messages",
-        "compaction_summaries": "Compaction summaries",
         "provider_overhead": "Provider framing",
         "system_prompt": "System prompt",
         "task_constraints": "Task constraints",
@@ -110,9 +109,6 @@
         "tool_results": "Tool results",
         "user_messages": "User messages"
       },
-      "compaction": "Compaction",
-      "compactionDetail": "Saved {{saved}} · {{stages}} · {{count}} summaries",
-      "compactionNone": "Compaction was not needed for this call",
       "description": "Based on the latest verified context plan actually sent to the model, not cumulative token usage for the whole chat.",
       "progressAria": "Current Agent context usage",
       "sources": "{{count}} sources",
@@ -644,7 +640,6 @@
           "act_became_pin": "Acts became scale pins on the timeline",
           "align_unsupported": "Justified text was imported as left-aligned",
           "built_in_relation_kept": "The built-in “Association” became an ordinary relation of the same name; its relations came over",
-          "built_in_relation_type_dropped": "The built-in “Association” relation type was not imported",
           "comment_action_dropped": "Actions of the retired {{product}} on comments (accept / reject) are no longer imported",
           "comment_priority_dropped": "Comment priorities were not imported (comments no longer have priorities)",
           "entity_link_same_target_overlap": "Where two links to the same thing covered different spans of the same text, the later one was kept",
@@ -1146,7 +1141,6 @@
     "addColumnShort": "Column",
     "addRowShort": "Row",
     "clear": "Clear",
-    "clearConfirm": "Clear all row and column labels and cell text in this plot planner? The table structure, dimensions, and prose will be preserved. This cannot be undone.",
     "clearTitle": "Clear plot planner contents",
     "columnPlaceholder": "Column",
     "deleteClears": "Clears {{count}} cells",
@@ -1566,7 +1560,6 @@
       "conversationsTurns": "Conversations / turns",
       "deleteConversation": "Delete this conversation",
       "history": "Conversation history",
-      "historyDesc": "All Agent conversations in this project. Delete is soft delete and syncs with the right rail History without affecting other projects.",
       "month": "This month",
       "noHistory": "No conversations yet. Send Agent a message to start.",
       "noProjectHistory": "Open a project to manage conversation history.",
@@ -2174,7 +2167,6 @@
   },
   "topTimeline": {
     "closeTab": "Close tab",
-    "newEntity": "Create entity",
     "untitled": {
       "library_item": "Untitled material"
     }

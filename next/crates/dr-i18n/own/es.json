@@ -269,7 +269,6 @@
         "lossy": {
           "act_became_pin": "Los actos pasaron a ser marcadores de escala en la línea de tiempo",
           "align_unsupported": "El texto justificado se importó alineado a la izquierda",
-          "built_in_relation_type_dropped": "No se importó el tipo integrado «Asociación»",
           "built_in_relation_kept": "La «Asociación» integrada pasó a ser una relación normal con el mismo nombre; sus relaciones se conservaron",
           "comment_action_dropped": "Las acciones del {{product}} retirado sobre comentarios (aceptar / rechazar) ya no se importan",
           "comment_priority_dropped": "No se importó la prioridad de los comentarios (los comentarios ya no tienen prioridad)",

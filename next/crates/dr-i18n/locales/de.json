@@ -99,7 +99,6 @@
       "breakdownTitle": "Inhalt der aktuellen Eingabe",
       "categories": {
         "assistant_messages": "Agent-Nachrichten",
-        "compaction_summaries": "Verdichtungszusammenfassungen",
         "provider_overhead": "Anbieterrahmen",
         "system_prompt": "Systemanweisung",
         "task_constraints": "Aufgabenbedingungen",
@@ -110,9 +109,6 @@
         "tool_results": "Werkzeugergebnisse",
         "user_messages": "Benutzernachrichten"
       },
-      "compaction": "Verdichtung",
-      "compactionDetail": "{{saved}} eingespart · {{stages}} · {{count}} Zusammenfassungen",
-      "compactionNone": "Für diesen Aufruf war keine Verdichtung nötig",
       "description": "Basiert auf dem zuletzt tatsächlich gesendeten geprüften Kontextplan, nicht auf dem kumulierten Tokenverbrauch des Chats.",
       "progressAria": "Aktuelle Agent-Kontextnutzung",
       "sources": "{{count}} Quellen",
@@ -644,7 +640,6 @@
           "act_became_pin": "Akte wurden zu Skalenmarkierungen auf der Zeitleiste",
           "align_unsupported": "Blocksatz wurde als linksbündig importiert",
           "built_in_relation_kept": "Die eingebaute „Verknüpfung“ wurde zu einer normalen Beziehung gleichen Namens; ihre Beziehungen wurden übernommen",
-          "built_in_relation_type_dropped": "Der eingebaute Typ „Verknüpfung“ wurde nicht importiert",
           "comment_action_dropped": "Aktionen des eingestellten {{product}} an Kommentaren (annehmen / ablehnen) werden nicht mehr importiert",
           "comment_priority_dropped": "Die Priorität von Kommentaren wurde nicht importiert (Kommentare haben keine Priorität mehr)",
           "entity_link_same_target_overlap": "Wo zwei Links auf dasselbe Ziel verschiedene Stellen desselben Textes abdeckten, blieb der spätere",
@@ -1146,7 +1141,6 @@
     "addColumnShort": "Spalte",
     "addRowShort": "Zeile",
     "clear": "Leeren",
-    "clearConfirm": "Alle Zeilen- und Spaltennamen sowie Zelltexte löschen? Tabellenstruktur, Maße und Manuskript bleiben erhalten. Dies kann nicht rückgängig gemacht werden.",
     "clearTitle": "Inhalt der Handlungsplanung leeren",
     "columnPlaceholder": "Spalte",
     "deleteClears": "Leert {{count}} Zellen",
@@ -1566,7 +1560,6 @@
       "conversationsTurns": "Gespräche / Runden",
       "deleteConversation": "Dieses Gespräch löschen",
       "history": "Gesprächsverlauf",
-      "historyDesc": "Alle Agent-Gespräche dieses Projekts. Vorläufiges Löschen wird im rechten Verlauf übernommen, ohne andere Projekte zu beeinflussen.",
       "month": "Diesen Monat",
       "noHistory": "Noch keine Gespräche. Sende dem Agent eine Nachricht, um zu beginnen.",
       "noProjectHistory": "Öffne ein Projekt, um den Gesprächsverlauf zu verwalten.",
@@ -2174,7 +2167,6 @@
   },
   "topTimeline": {
     "closeTab": "Tab schließen",
-    "newEntity": "Entität erstellen",
     "untitled": {
       "library_item": "Unbenanntes Material"
     }

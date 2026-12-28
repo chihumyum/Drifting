@@ -265,7 +265,6 @@
         "lossy": {
           "act_became_pin": "Akte wurden zu Skalenmarkierungen auf der Zeitleiste",
           "align_unsupported": "Blocksatz wurde als linksbündig importiert",
-          "built_in_relation_type_dropped": "Der eingebaute Typ „Verknüpfung“ wurde nicht importiert",
           "built_in_relation_kept": "Die eingebaute „Verknüpfung“ wurde zu einer normalen Beziehung gleichen Namens; ihre Beziehungen wurden übernommen",
           "comment_action_dropped": "Aktionen des eingestellten {{product}} an Kommentaren (annehmen / ablehnen) werden nicht mehr importiert",
           "comment_priority_dropped": "Die Priorität von Kommentaren wurde nicht importiert (Kommentare haben keine Priorität mehr)",

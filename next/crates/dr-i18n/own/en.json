@@ -265,7 +265,6 @@
         "lossy": {
           "act_became_pin": "Acts became scale pins on the timeline",
           "align_unsupported": "Justified text was imported as left-aligned",
-          "built_in_relation_type_dropped": "The built-in “Association” relation type was not imported",
           "built_in_relation_kept": "The built-in “Association” became an ordinary relation of the same name; its relations came over",
           "comment_action_dropped": "Actions of the retired {{product}} on comments (accept / reject) are no longer imported",
           "comment_priority_dropped": "Comment priorities were not imported (comments no longer have priorities)",

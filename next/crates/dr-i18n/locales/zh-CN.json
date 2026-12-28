@@ -97,7 +97,6 @@
       "breakdownTitle": "当前输入由什么组成",
       "categories": {
         "assistant_messages": "Agent 消息",
-        "compaction_summaries": "Compaction 摘要",
         "provider_overhead": "Provider framing",
         "system_prompt": "System prompt",
         "task_constraints": "任务约束",
@@ -108,9 +107,6 @@
         "tool_results": "工具结果",
         "user_messages": "用户消息"
       },
-      "compaction": "Compaction",
-      "compactionDetail": "节省 {{saved}} · {{stages}} · {{count}} 份摘要",
-      "compactionNone": "本次未触发 compaction",
       "description": "基于最近一次实际提交给模型的已验证 context 规划快照；不是整场会话的累计 token 用量。",
       "progressAria": "当前 Agent context 占用",
       "sources": "{{count}} 项来源",
@@ -637,7 +633,6 @@
           "act_became_pin": "幕变成了时间线上的标尺钉",
           "align_unsupported": "两端对齐按左对齐导入",
           "built_in_relation_kept": "旧版自带的「关联」换成了一种普通的关系，也叫「关联」，下面的关系都带过来了",
-          "built_in_relation_type_dropped": "内置的「关联」类型没有导入",
           "comment_action_dropped": "已退役的 {{product}} 批注动作（采纳 / 拒绝）不再导入",
           "comment_priority_dropped": "批注的优先级没有导入（批注不再分优先级）",
           "entity_link_same_target_overlap": "同一段文字上有两条指向同一对象、但范围不同的链接，保留了后一条",
@@ -1133,7 +1128,6 @@
     "addColumnShort": "列",
     "addRowShort": "行",
     "clear": "清空",
-    "clearConfirm": "清空当前情节规划器的所有行列标题和单元格文字？表格结构、尺寸和正文将保留。此操作无法撤销。",
     "clearTitle": "清空情节规划器内容",
     "columnPlaceholder": "列",
     "deleteClears": "会清空 {{count}} 格",
@@ -1549,7 +1543,6 @@
       "conversationsTurns": "对话 / 轮次",
       "deleteConversation": "删除这条对话",
       "history": "对话历史",
-      "historyDesc": "本项目的所有 Agent 对话。删除为软删除，会与右栏「历史」同步移除，不影响其它项目。",
       "month": "本月",
       "noHistory": "还没有对话 — 给 Agent 发一条消息试试。",
       "noProjectHistory": "打开一个项目后管理其对话历史。",
@@ -2157,7 +2150,6 @@
   },
   "topTimeline": {
     "closeTab": "关闭标签页",
-    "newEntity": "新建实体",
     "untitled": {
       "library_item": "未命名素材"
     }

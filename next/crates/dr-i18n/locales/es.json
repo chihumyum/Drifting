@@ -101,7 +101,6 @@
       "breakdownTitle": "Contenido de la entrada actual",
       "categories": {
         "assistant_messages": "Mensajes de Agent",
-        "compaction_summaries": "Resúmenes de compactación",
         "provider_overhead": "Formato del proveedor",
         "system_prompt": "Instrucciones del sistema",
         "task_constraints": "Restricciones de tarea",
@@ -112,9 +111,6 @@
         "tool_results": "Resultados de herramientas",
         "user_messages": "Mensajes del usuario"
       },
-      "compaction": "Compactación",
-      "compactionDetail": "Ahorrados {{saved}} · {{stages}} · {{count}} resúmenes",
-      "compactionNone": "Esta llamada no necesitó compactación",
       "description": "Se basa en el último plan de contexto verificado enviado al modelo, no en el total acumulado del chat.",
       "progressAria": "Uso actual del contexto de Agent",
       "sources": "{{count}} fuentes",
@@ -648,7 +644,6 @@
           "act_became_pin": "Los actos pasaron a ser marcadores de escala en la línea de tiempo",
           "align_unsupported": "El texto justificado se importó alineado a la izquierda",
           "built_in_relation_kept": "La «Asociación» integrada pasó a ser una relación normal con el mismo nombre; sus relaciones se conservaron",
-          "built_in_relation_type_dropped": "No se importó el tipo integrado «Asociación»",
           "comment_action_dropped": "Las acciones del {{product}} retirado sobre comentarios (aceptar / rechazar) ya no se importan",
           "comment_priority_dropped": "No se importó la prioridad de los comentarios (los comentarios ya no tienen prioridad)",
           "entity_link_same_target_overlap": "Cuando dos enlaces al mismo destino cubrían tramos distintos del mismo texto, se conservó el último",
@@ -1154,7 +1149,6 @@
     "addColumnShort": "Columna",
     "addRowShort": "Fila",
     "clear": "Limpiar",
-    "clearConfirm": "¿Borrar todos los nombres de filas, columnas y textos de celdas? Se conservarán estructura, dimensiones y manuscrito. No se puede deshacer.",
     "clearTitle": "Limpiar contenido de planificación",
     "columnPlaceholder": "Columna",
     "deleteClears": "Borra {{count}} celdas",
@@ -1579,7 +1573,6 @@
       "conversationsTurns": "Conversaciones / turnos",
       "deleteConversation": "Eliminar esta conversación",
       "history": "Historial de conversaciones",
-      "historyDesc": "Todas las conversaciones de Agent de este proyecto. El borrado es recuperable y se refleja en el historial lateral, sin afectar a otros proyectos.",
       "month": "Este mes",
       "noHistory": "Aún no hay conversaciones. Envía un mensaje a Agent para empezar.",
       "noProjectHistory": "Abre un proyecto para gestionar su historial.",
@@ -2187,7 +2180,6 @@
   },
   "topTimeline": {
     "closeTab": "Cerrar pestaña",
-    "newEntity": "Crear entidad",
     "untitled": {
       "library_item": "Material sin título"
     }

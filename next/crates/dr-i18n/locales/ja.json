@@ -99,7 +99,6 @@
       "breakdownTitle": "現在の入力の内訳",
       "categories": {
         "assistant_messages": "Agentのメッセージ",
-        "compaction_summaries": "圧縮の要約",
         "provider_overhead": "提供元の付加情報",
         "system_prompt": "システムプロンプト",
         "task_constraints": "タスク制約",
@@ -110,9 +109,6 @@
         "tool_results": "ツールの結果",
         "user_messages": "ユーザーメッセージ"
       },
-      "compaction": "コンテキスト圧縮",
-      "compactionDetail": "{{saved}}削減・{{stages}}・要約{{count}}件",
-      "compactionNone": "今回は圧縮不要でした",
       "description": "実際にモデルへ送った最新の検証済みコンテキスト構成です。会話全体の累積トークン使用量ではありません。",
       "progressAria": "現在のAgentコンテキスト使用量",
       "sources": "{{count}}件のソース",
@@ -641,7 +637,6 @@
           "act_became_pin": "「幕」はタイムラインの目盛りピンになりました",
           "align_unsupported": "両端揃えは左揃えとしてインポートしました",
           "built_in_relation_kept": "組み込みの「関連」は同じ名前の普通の関係になり、その下の関係はすべて引き継ぎました",
-          "built_in_relation_type_dropped": "組み込みの「関連」タイプはインポートしていません",
           "comment_action_dropped": "廃止された {{product}} のコメント操作（採用 / 却下）はインポートしません",
           "comment_priority_dropped": "コメントの優先度はインポートしていません（コメントに優先度はなくなりました）",
           "entity_link_same_target_overlap": "同じ文字列に、同じ対象を指すが範囲の違うリンクが二つあったため、後のほうを残しました",
@@ -1138,7 +1133,6 @@
     "addColumnShort": "列",
     "addRowShort": "行",
     "clear": "消去",
-    "clearConfirm": "プロット表の行名、列名、セル内テキストをすべて消去しますか？表の構造・寸法と本文は保ちます。取り消せません。",
     "clearTitle": "プロット表の内容を消去",
     "columnPlaceholder": "列",
     "deleteClears": "{{count}}セルを消去",
@@ -1558,7 +1552,6 @@
       "conversationsTurns": "会話／ターン",
       "deleteConversation": "この会話を削除",
       "history": "会話履歴",
-      "historyDesc": "この作品のAgent会話一覧です。削除は仮削除で、右側の履歴に反映されます。他の作品には影響しません。",
       "month": "今月",
       "noHistory": "会話はまだありません。Agentにメッセージを送って始めましょう。",
       "noProjectHistory": "作品を開いて会話履歴を管理してください。",
@@ -2166,7 +2159,6 @@
   },
   "topTimeline": {
     "closeTab": "タブを閉じる",
-    "newEntity": "エンティティを作成",
     "untitled": {
       "library_item": "無題の資料"
     }

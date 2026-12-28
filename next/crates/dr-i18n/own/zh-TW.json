@@ -262,7 +262,6 @@
         "lossy": {
           "act_became_pin": "幕變成了時間線上的標尺釘",
           "align_unsupported": "兩端對齊以靠左對齊匯入",
-          "built_in_relation_type_dropped": "內建的「關聯」類型沒有匯入",
           "built_in_relation_kept": "舊版內建的「關聯」換成了一種普通的關係，也叫「關聯」，底下的關係都帶過來了",
           "comment_action_dropped": "已退役的 {{product}} 註解動作（採納／拒絕）不再匯入",
           "comment_priority_dropped": "註解的優先順序沒有匯入（註解不再分優先順序）",

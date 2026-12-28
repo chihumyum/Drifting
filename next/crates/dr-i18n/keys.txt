@@ -25,7 +25,6 @@ agentPanel.context.allocation.safety
 agentPanel.context.allocation.title
 agentPanel.context.breakdownTitle
 agentPanel.context.categories.assistant_messages
-agentPanel.context.categories.compaction_summaries
 agentPanel.context.categories.provider_overhead
 agentPanel.context.categories.system_prompt
 agentPanel.context.categories.task_constraints
@@ -35,9 +34,6 @@ agentPanel.context.categories.tool_calls
 agentPanel.context.categories.tool_definitions
 agentPanel.context.categories.tool_results
 agentPanel.context.categories.user_messages
-agentPanel.context.compaction
-agentPanel.context.compactionDetail
-agentPanel.context.compactionNone
 agentPanel.context.description
 agentPanel.context.progressAria
 agentPanel.context.sources
@@ -391,7 +387,6 @@ paperSync.signIn
 plotGrid.addColumnShort
 plotGrid.addRowShort
 plotGrid.clear
-plotGrid.clearConfirm
 plotGrid.clearTitle
 plotGrid.columnPlaceholder
 plotGrid.deleteClears
@@ -661,7 +656,6 @@ settings.agentUsage.clearHistory
 settings.agentUsage.conversationsTurns
 settings.agentUsage.deleteConversation
 settings.agentUsage.history
-settings.agentUsage.historyDesc
 settings.agentUsage.month
 settings.agentUsage.noHistory
 settings.agentUsage.noProjectHistory
@@ -996,7 +990,6 @@ superElement.reset
 superElement.uncategorized
 superElement.unnamedCategory
 topTimeline.closeTab
-topTimeline.newEntity
 topTimeline.untitled.library_item
 userMenu.accountMenu
 userMenu.feedback
