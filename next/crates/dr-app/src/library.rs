@@ -49,9 +49,11 @@ pub fn open_active(data: &Path, app_version: &str) -> dr_workspace::Result<Works
 }
 
 /// The active library's folder: the registry's (`<data>/libraries.json`,
-/// M35), or `<data>/library` when there is none or it cannot be read.
+/// M35), put back from its copy when it is gone, or `<data>/library` when
+/// there is neither or it cannot be read.
 pub fn active_dir(data: &Path) -> PathBuf {
-    if data.join(dr_account::LIBRARIES_FILE).is_file() {
+    let known = [dr_account::LIBRARIES_FILE, dr_account::LIBRARIES_COPY];
+    if known.iter().any(|name| data.join(name).is_file()) {
         dr_account::LibraryRegistry::load_or_init(data)
             .map(|reg| reg.active_library_dir(data))
             .unwrap_or_else(|_| data.join(LIBRARY_DIR))
@@ -655,6 +657,28 @@ mod tests {
         for said in stopped.into_iter().chain(found) {
             assert_eq!(cause(said), Cause::Damaged, "{said}");
         }
+    }
+
+    /// Y-r2a-3: the library opened is the one the registry names when that
+    /// is put back from its copy too, not the first one for one start.
+    #[test]
+    fn a_registry_that_is_gone_does_not_open_another_library() {
+        let data = tempfile::tempdir().unwrap();
+        assert_eq!(active_dir(data.path()), data.path().join(LIBRARY_DIR));
+        assert!(
+            !data.path().join(dr_account::LIBRARIES_FILE).exists(),
+            "asking writes nothing"
+        );
+        std::fs::create_dir_all(data.path().join("reimport-v5-synthetic")).unwrap();
+        let mut registry = dr_account::LibraryRegistry::load_or_init(data.path()).unwrap();
+        let from = registry.activate_account(data.path(), "alice").unwrap();
+        registry
+            .adopt_for_account(data.path(), "alice", &from, "reimport-v5-synthetic")
+            .unwrap();
+        let adopted = active_dir(data.path());
+        assert!(adopted.ends_with("reimport-v5-synthetic"));
+        std::fs::remove_file(data.path().join(dr_account::LIBRARIES_FILE)).unwrap();
+        assert_eq!(active_dir(data.path()), adopted);
     }
 
     /// SAF-024, X-saf2-1: a library that is gone is said to be, a backup
