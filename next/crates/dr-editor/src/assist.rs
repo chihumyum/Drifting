@@ -308,9 +308,10 @@ pub struct OpenMenu {
 
 /// Finds a picker trigger in a paragraph's text before the caret: the kind,
 /// the trigger's offset in `before` (characters), and the query after it.
-/// A slash is one only at the paragraph's start or after a space: inside
-/// what is written (60km/h, 上/下, an address) it is a character like any
-/// other, and Enter after it is Enter.
+/// A slash is one only at the paragraph's start, after a space or after a
+/// Chinese sentence, which ends without one: inside what is written (60km/h,
+/// 上/下, an address) it is a character like any other, and Enter after it is
+/// Enter.
 pub fn trigger(before: &str) -> Option<(MenuKind, usize, String)> {
     let chars: Vec<char> = before.chars().collect();
     let mut query = Vec::new();
@@ -324,7 +325,7 @@ pub fn trigger(before: &str) -> Option<(MenuKind, usize, String)> {
             let before = ix.checked_sub(1).map(|ix| chars[ix]);
             let inside = match kind {
                 MenuKind::Mention => before.is_some_and(|c| c.is_ascii_alphanumeric() || c == '@'),
-                _ => before.is_some_and(|c| !c.is_whitespace()),
+                _ => before.is_some_and(|c| !c.is_whitespace()) && !sentence_ends(&chars[..ix]),
             };
             if inside {
                 return None;
@@ -338,6 +339,15 @@ pub fn trigger(before: &str) -> Option<(MenuKind, usize, String)> {
         query.push(c);
     }
     None
+}
+
+/// Whether `text` ends with a Chinese sentence's end, closed quotation marks
+/// and brackets included.
+fn sentence_ends(text: &[char]) -> bool {
+    let last = text
+        .iter()
+        .rfind(|c| !matches!(c, '”' | '’' | '」' | '』' | '）'));
+    matches!(last, Some('。' | '！' | '？' | '…'))
 }
 
 /// What the assist tells its view.
@@ -3227,7 +3237,24 @@ mod tests {
         assert_eq!(trigger("文字 /h1"), Some((MenuKind::Slash, 3, "h1".into())));
         assert_eq!(trigger("／引"), Some((MenuKind::Slash, 0, "引".into())));
         assert_eq!(trigger("没有触发"), None);
+        for sentence in [
+            "天亮了。",
+            "谁？",
+            "他说：“走吧。”",
+            "「快！」",
+            "（完。）",
+            "……",
+        ] {
+            let at = sentence.chars().count();
+            assert_eq!(
+                trigger(&format!("{sentence}/")),
+                Some((MenuKind::Slash, at, String::new())),
+                "{sentence}: written to its end"
+            );
+        }
         for written in [
+            "（一）/（二）",
+            "“是”/“否”",
             "时速60km/h",
             "时速60km／h",
             "and/or",

@@ -219,7 +219,7 @@ fn user_undo_must_not_replace_a_primary_selected_by_an_agent_after_cancellation(
 }
 
 #[test]
-fn user_redo_conflicts_when_an_agent_takes_over_the_restored_position() {
+fn user_redo_leaves_the_position_an_agent_has_taken_over() {
     let f = Fixture::new();
     f.cancel();
     f.ws.undo(&Actor::User).unwrap().expect("undo");
@@ -230,8 +230,10 @@ fn user_redo_conflicts_when_an_agent_takes_over_the_restored_position() {
         json!({"view":f.view,"entry":f.member,"lane":f.lane,"at":99.0,"span":11.0}),
     );
     let before = f.ws.observe(&format!("book:{}", f.book)).unwrap();
-    for _ in 0..2 {
-        assert!(matches!(f.ws.redo(&Actor::User), Err(WsError::Conflict(_))));
+    // Told once that it was left alone; then the step is out of the way.
+    for told in [true, false] {
+        let redone = f.ws.redo(&Actor::User).unwrap();
+        assert_eq!(redone.map(|step| step.kept), told.then_some(true));
         let after = f.ws.observe(&before.doc).unwrap();
         assert_eq!(after.version, before.version);
         assert_eq!(after.value, before.value);
