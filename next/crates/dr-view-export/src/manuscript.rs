@@ -856,27 +856,17 @@ pub(crate) fn render(
                         .text_color(p.ink(1).solid())
                         .child(only_label.clone())
                         .child(
-                            div()
-                                .id("export-only-book-prose-toggle")
-                                .role(gpui::Role::CheckBox)
-                                .aria_label(only_label)
-                                .aria_toggled(if only_on {
-                                    gpui::Toggled::True
-                                } else {
-                                    gpui::Toggled::False
-                                })
-                                .child(
-                                    Switch::new("export-only-book-prose", only_on)
-                                        .disabled(running)
-                                        .on_change(move |on, _, cx| {
-                                            flip_only.update(cx, |d, cx| {
-                                                if let Some(m) = d.manuscript_mut() {
-                                                    m.set_only_book_prose(on);
-                                                }
-                                                cx.notify();
-                                            })
-                                        }),
-                                ),
+                            Switch::new("export-only-book-prose", only_on)
+                                .label(only_label)
+                                .disabled(running)
+                                .on_change(move |on, _, cx| {
+                                    flip_only.update(cx, |d, cx| {
+                                        if let Some(m) = d.manuscript_mut() {
+                                            m.set_only_book_prose(on);
+                                        }
+                                        cx.notify();
+                                    })
+                                }),
                         ),
                 );
                 let left_out = &outline.discarded;
@@ -1040,27 +1030,17 @@ pub(crate) fn render(
                         .justify_between()
                         .child(titles_label.clone())
                         .child(
-                            div()
-                                .id("export-entry-titles-toggle")
-                                .role(gpui::Role::CheckBox)
-                                .aria_label(titles_label)
-                                .aria_toggled(if titles_on {
-                                    gpui::Toggled::True
-                                } else {
-                                    gpui::Toggled::False
-                                })
-                                .child(
-                                    Switch::new("export-entry-titles", titles_on)
-                                        .disabled(running)
-                                        .on_change(move |on, _, cx| {
-                                            flip_titles.update(cx, |d, cx| {
-                                                if let Some(m) = d.manuscript_mut() {
-                                                    m.entry_titles = on;
-                                                }
-                                                cx.notify();
-                                            })
-                                        }),
-                                ),
+                            Switch::new("export-entry-titles", titles_on)
+                                .label(titles_label)
+                                .disabled(running)
+                                .on_change(move |on, _, cx| {
+                                    flip_titles.update(cx, |d, cx| {
+                                        if let Some(m) = d.manuscript_mut() {
+                                            m.entry_titles = on;
+                                        }
+                                        cx.notify();
+                                    })
+                                }),
                         ),
                 )
                 .font_role(Role::Ui)

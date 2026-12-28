@@ -460,6 +460,7 @@ impl FeedbackDialog {
             )
             .child(
                 Switch::new("feedback-attach", self.attach)
+                    .label(t(cx, fb::ATTACH_DIAGNOSTICS))
                     .disabled(locked)
                     .on_change({
                         let entity = entity.clone();
@@ -600,6 +601,7 @@ impl Render for FeedbackDialog {
             .gap(px(space::S3))
             .child(
                 Switch::new("feedback-attach", self.attach)
+                    .label(t(cx, fb::ATTACH_DIAGNOSTICS))
                     .disabled(locked)
                     .on_change({
                         let entity = entity.clone();

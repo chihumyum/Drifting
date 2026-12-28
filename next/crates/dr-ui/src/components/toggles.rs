@@ -232,20 +232,25 @@ impl RenderOnce for Switch {
         let on_change = self.on_change.filter(|_| interactive);
         let key_change = on_change.clone();
         let a11y_change = on_change.clone();
+        // One that turns nothing itself is the picture of the row around it,
+        // which is what a screen reader reads and what the keyboard reaches.
+        let picture = interactive && on_change.is_none();
         glass::wire(el, &rim, interactive)
-            .role(gpui::Role::CheckBox)
-            .when_some(self.label, |el, label| el.aria_label(label))
-            .aria_toggled(if on {
-                gpui::Toggled::True
-            } else {
-                gpui::Toggled::False
+            .when(!picture, |el| {
+                el.role(gpui::Role::CheckBox)
+                    .when_some(self.label, |el, label| el.aria_label(label))
+                    .aria_toggled(if on {
+                        gpui::Toggled::True
+                    } else {
+                        gpui::Toggled::False
+                    })
             })
             .when_some(self.tooltip, |el, text| {
                 el.tooltip(super::tooltip::tooltip(text))
             })
-            .when(interactive, |el| {
-                el.cursor_pointer()
-                    .track_focus(&focus)
+            .when(interactive, |el| el.cursor_pointer())
+            .when(interactive && !picture, |el| {
+                el.track_focus(&focus)
                     .tab_index(0)
                     .when_some(key_change, |el, f| {
                         el.on_key_down(move |e: &KeyDownEvent, w, cx| {

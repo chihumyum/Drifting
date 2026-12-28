@@ -388,6 +388,7 @@ impl Render for AgentUsageSettingsView {
                         ],
                         scope_idx,
                     )
+                    .named(t(cx, keys::settings::agent_usage::USAGE))
                     .on_change(move |idx, _, cx| {
                         me.update(cx, |v, cx| {
                             v.month_scope = idx == 0;
