@@ -288,6 +288,11 @@ async fn main_chain(unix: bool, through_bridge: bool) {
             .unwrap()
             .contains(f.books[0].id.as_str())
     );
+    // The app's own version, not this crate's (X-upd-1).
+    let peer = client.peer_info().unwrap();
+    let version = &peer.server_info.as_ref().unwrap().version;
+    assert_eq!(version, dr_platform::VERSION);
+    assert_ne!(version, "0.0.0");
     let listed = client.list_tools(None).await.unwrap();
     // With a book open the list is that book's catalog: base tools plus its
     // template actions, exactly as the Agent resolves them.

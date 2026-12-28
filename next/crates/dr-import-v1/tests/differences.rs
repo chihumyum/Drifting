@@ -186,7 +186,7 @@ fn every_kind() -> Receipt {
         ..Default::default()
     };
     Receipt {
-        importer: "t",
+        importer: "t".into(),
         started_ms: 0,
         finished_ms: 0,
         source_sha256: "0123456789abcdef".into(),

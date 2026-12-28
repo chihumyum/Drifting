@@ -55,6 +55,12 @@ impl Metadata {
 
     /// [`Self::load`] resolved with `features` on (`drifting/hot-reload`).
     pub fn load_with(repo: &Repo, features: &[&str]) -> Result<Self, String> {
+        let v = Self::raw(repo, features)?;
+        Ok(Self::parse(&v, &repo.next.to_string_lossy()))
+    }
+
+    /// What `cargo metadata` prints.
+    pub fn raw(repo: &Repo, features: &[&str]) -> Result<Value, String> {
         let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
         let mut args = vec!["metadata", "--format-version", "1", "--locked"];
         let joined = features.join(",");
@@ -72,8 +78,7 @@ impl Metadata {
                 String::from_utf8_lossy(&out.stderr)
             ));
         }
-        let v: Value = serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())?;
-        Ok(Self::parse(&v, &repo.next.to_string_lossy()))
+        serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())
     }
 
     pub fn parse(v: &Value, next_dir: &str) -> Self {

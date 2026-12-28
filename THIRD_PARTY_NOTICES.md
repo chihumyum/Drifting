@@ -5,6 +5,14 @@ manager lockfiles and Cargo metadata are the authoritative version inventory;
 redistributors must preserve the notices and license texts required by the
 versions they ship.
 
+Drifting 0.2 (`next/`) is built with GPUI (Apache-2.0, Zed Industries), Loro
+(MIT, the Loro authors), SQLite (public domain) through rusqlite (MIT), Tokio,
+reqwest, rustls and their transitive dependencies. Every desktop build carries
+the complete list with the licence texts, made from `next/Cargo.lock` by
+`cargo xtask notices`: `Contents/Resources/THIRD_PARTY_LICENSES.txt` in the
+macOS app, `THIRD_PARTY_LICENSES.txt` beside `drifting.exe` on Windows. Its
+fonts' licence is `OFL-1.1.txt` in the folder `fonts` there.
+
 Directly bundled or copied material includes:
 
 The vendored [tao 0.35.3](src-tauri/vendor/tao/VENDORED.md) source retains its
@@ -25,7 +33,7 @@ public-domain basis are recorded in [ASSET_PROVENANCE.md](ASSET_PROVENANCE.md#bu
 | Sarasa Mono SC Regular 1.0.43 | Desktop index and metadata; full-font WOFF2 format conversion | OFL-1.1 | Renzhi Li and upstream contributors; complete notice in `src/assets/fonts/sarasa-mono-sc/LICENSE` |
 | Android Gradle wrapper scripts and vendored JAR (8.14.3) | Generated Android build wrapper                            | Apache-2.0 | Gradle authors; source: <https://github.com/gradle/gradle/tree/v8.14.3>         |
 
-Major runtime dependency families include Tauri, React, Tiptap/ProseMirror,
+Major runtime dependency families of the 0.1 client include Tauri, React, Tiptap/ProseMirror,
 Yjs, Drizzle, SQLite/rusqlite, Tokio, reqwest, Zustand, TanStack Query, Lucide,
 JSZip, PDF.js, and their transitive dependencies. They are not relicensed by
 Drifting. The committed pnpm lockfile and Cargo lockfile are the current

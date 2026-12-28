@@ -51,8 +51,10 @@ use crate::receipt::{self, AnchorRecord, BookRecord, DocRecord, Receipt};
 use crate::staging::{self, Staged};
 use crate::time::parse_iso_ms;
 
-/// The importer's name in receipts.
-pub const IMPORTER: &str = concat!("dr-import-v1 ", env!("CARGO_PKG_VERSION"));
+/// The importer's name in receipts, with the version of the app it is in.
+fn importer(options: &Options) -> String {
+    format!("dr-import-v1 {}", options.app_version)
+}
 
 /// Local recovery checkpoint. Allocated v3 identities and the complete catalog
 /// operation log are fixed before the first catalog write. Resume imports the
@@ -895,6 +897,7 @@ fn write_library(
         Ok(Some(receipt::begin_run(
             tx,
             &receipt::RunStart {
+                importer: &importer(options),
                 started_ms,
                 source_database: &source,
                 source_root: options.old_root.as_deref(),
@@ -1986,7 +1989,7 @@ fn write_library(
             .collect()
     };
     let receipt = Receipt {
-        importer: IMPORTER,
+        importer: importer(options),
         started_ms,
         finished_ms: dr_store::now_ms(),
         source_sha256: staged.source.sha256.clone(),

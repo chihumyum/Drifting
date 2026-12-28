@@ -14,7 +14,8 @@ use crate::legacy::{Freshness, ProseKind, ProseOwner, SyncBlockers};
 /// Where the last 0.1 release is published (`docs/releasing.md`). Once this
 /// client is released, `releases/latest` is this client: the release puts the
 /// final 0.1 tag's page here (`script/check-release` asks for it).
-pub const LAST_RELEASE_URL: &str = "https://github.com/chihumyum/Drifting/releases/latest";
+pub const LAST_RELEASE_URL: &str =
+    "https://github.com/chihumyum/Drifting/releases/tag/v0.1.0-alpha.17";
 
 /// Placeholder message keys of the gate and the receipt (dr-i18n is not
 /// built yet; F6 renders them in nine languages).

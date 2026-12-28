@@ -52,17 +52,23 @@
 | 2 | ~~作者~~ 监管会话 | ~~本机装 Metal Toolchain，打一个预编译着色器的开发包看一眼~~ 作者 2026-11-20 同意装，当天装了、验过，见下面「验证预编译着色器」 | — |
 | 3 | 作者 + 监管会话 | 真实条件下的验收（[progress.md](progress.md)「等作者的事」第 3、4 条），尤其导入自己的 0.1 库；Windows 实机手测挡发布，在 ARM 虚拟机里用 CI 产物里的开发身份安装包照 [m43 的清单](modules/m43-windows.md)走（见「Windows 这一半」） | CI 产物、Windows 11 ARM 虚拟机 |
 | 3½ | 已发，2026-12-26 | `v0.1.0-alpha.17`，作者说「alpha17你可以发」（起因是 2026-12-25 用真实库测出来的）：到 alpha.16 为止，交接有两种情况永远盖不上章，照提示再打开多少次，导入都还会拦（缓存被同步重写过、版本号没变的正文；删之前改过的章）。alpha.17 修了，见 [m10-import](modules/m10-import.md)「用真实的 0.1 库重测」。`DRIFTING_LAST_V1_TAG` 同一天指到了它 | — |
-| 4 | 监管会话 | 把 `next/crates/dr-import-v1/src/gate.rs` 的 `LAST_RELEASE_URL` 从 `releases/latest` 换成最后一个 0.1 的 Release 页（`…/releases/tag/v0.1.0-alpha.<n>`；新版一发布，`releases/latest` 就是新版自己，`script/check-release` 会卡住没换的）；改版本号 `next/app/drifting/Cargo.toml` → `0.2.0`；写发布说明 `docs/releases/0.2.0.md`（第一行 `# Drifting 0.2.0`，先中文后英文，纯文本），带上下面「作者定了的事」里要写进发布说明的两句：Windows 第一次运行 SmartScreen 会提示；升级前先在每台设备上把 0.1 同步完 | — |
-| 5 | 监管会话（作者同意推送） | 把工作流挪进来：`git mv next/script/release-next.draft.yml .github/workflows/release-next.yml`；**同一个提交里**把 `release.yml` 的触发改成 `tags: ['v0.1.*']`（现在两个都认所有 `v*` 标签），并把 `scripts/check-ci-contract.mjs` 里「release.yml 必须认 `v*`」那条改成新的规矩；跑 `pnpm ci:contract:check`、`cargo xtask check`；本地 `next/script/check-release v0.2.0` | — |
+| 4 | 监管会话 | 改版本号：在 `next/` 里跑 `cargo xtask version 0.2.0`，它把桌面、iOS、安卓三个 App，`dr-platform`、`dr-account`、`dr-sync` 和 `Cargo.lock` 一起改掉（不带版本号只列出各处现在是什么）；**钉住迁移**：`cargo xtask check --only migrations` 打印每个迁移的 SHA-256，逐个填进 `next/xtask/src/gates/migrations.rs` 的 `PINNED`（现在是 11 个，`None` 换成 `Some("…")`），从这一版起谁改了已经发出去的迁移，检查就会红；看一眼 `next/crates/dr-import-v1/src/gate.rs` 的 `LAST_RELEASE_URL` 还是不是最后一个 0.1 的 Release 页（现在是 `…/releases/tag/v0.1.0-alpha.17`；不能用 `releases/latest`，新版一发布那就是新版自己）；写发布说明 `docs/releases/0.2.0.md`（第一行 `# Drifting 0.2.0`，先中文后英文，纯文本），带上下面「作者定了的事」里要写进发布说明的两句：Windows 第一次运行 SmartScreen 会提示；升级前先在每台设备上把 0.1 同步完 | — |
+| 5 | 监管会话（作者同意推送） | 把工作流挪进来：`git mv next/script/release-next.draft.yml .github/workflows/release-next.yml`；**同一个提交里**把 `release.yml` 的触发改成 `tags: ['v0.1.*']`（现在两个都认所有 `v*` 标签），并把 `scripts/check-ci-contract.mjs` 里「release.yml 必须认 `v*`」那条改成新的规矩；跑 `pnpm ci:contract:check`、`cargo fmt --all --check`、`cargo xtask check`；本地 `next/script/check-release v0.2.0`（版本号漏改的地方、没钉住的迁移、没写的发布说明、旧版下载地址不对，它都会点名） | — |
 | 6 | 作者同意后推 | `git tag v0.2.0 && git push origin main v0.2.0`，等工作流跑完，出草稿 Release。草稿谁也看不到，装着的 App 也不会收到 | — |
-| 7 | 作者 | 检查草稿：文件齐（`Drifting_0.2.0_macos_arm64.dmg`、`Drifting_0.2.0_aarch64.app.tar.gz` 和 `.sig`、`Drifting_0.2.0_windows_x64-setup.exe`、`…_arm64-setup.exe` 和各自的 `.sig`、`update.json` 里正好 `darwin-aarch64`、`windows-x86_64`、`windows-aarch64` 三个键、`latest.json` 的版本是 alpha.12、`SHA256SUMS.txt`）。没有 `update.json` 就是有个 Windows 任务失败了，重跑它，别发 | — |
-| 8 | 作者 | 用草稿里的包，在**不是日常用的** macOS 用户（或虚拟机）和 Windows 虚拟机里把「0.1 → 新版」走一遍：先装 alpha.12、写几个字、登录、存一个 API Key，关掉；再把草稿里的 DMG 装上去（Windows：直接运行草稿里的 `…_arm64-setup.exe`，它会装进 alpha.12 的同一个文件夹，等于 0.1 更新器做的那一步，见 m43 清单第一节最后一条），打开看：书能导入、登录还在、API Key 还在、`drifting:` 链接能跳进来，「已安装的应用」里只有一个 Drifting。正式身份的包会读写那台机器上正式版的数据，所以**不要在日常账户上做**。要连 0.1 更新器自动换包那一下也验，就在私有测试仓库用测试密钥跑一遍工作流（[f7「下一个里程碑建议」](foundations/f7-platform.md#下一个里程碑建议)第 1 条） | 一台干净的 Mac 账户或虚拟机、Windows 虚拟机 |
-| 9 | 作者 | **点 Publish**。这一下就是把新版推给所有人，也是回不去的那一点（下一节） | — |
+| 7 | 作者 | 检查草稿：文件齐（`Drifting_0.2.0_macos_arm64.dmg`、`Drifting_0.2.0_aarch64.app.tar.gz` 和 `.sig`、`Drifting_0.2.0_windows_x64-setup.exe`、`…_arm64-setup.exe` 和各自的 `.sig`、`update.json` 里正好 `darwin-aarch64`、`windows-x86_64`、`windows-aarch64` 三个键、`latest.json` 的版本是最后一个 0.1 标签（现在是 `0.1.0-alpha.17`，仓库变量 `DRIFTING_LAST_V1_TAG`）、`SHA256SUMS.txt`）。没有 `update.json` 就是有个 Windows 任务失败了，重跑它，别发。**任何一步重跑过，都要等最后一步 `complete` 也跑完再看、再发**：macOS 那一步重跑会把校验和文件换成只有 macOS 的，`update.json` 里的签名也还是旧包的 | — |
+| 8 | 作者 | 用草稿里的包，在**不是日常用的** macOS 用户（或虚拟机）和 Windows 虚拟机里把「0.1 → 新版」走一遍：先装最后一个 0.1（现在是 alpha.17；alpha.16 和更早的交接有盖不上章的毛病，拿来验收结论是错的）、写几个字、登录、存一个 API Key，关掉；再把草稿里的 DMG 装上去（Windows：直接运行草稿里的 `…_arm64-setup.exe`，它会装进 0.1 的同一个文件夹，等于 0.1 更新器做的那一步，见 m43 清单第一节最后一条），打开看：书能导入、登录还在、API Key 还在、`drifting:` 链接能跳进来，「已安装的应用」里只有一个 Drifting。正式身份的包会读写那台机器上正式版的数据，所以**不要在日常账户上做**。要连 0.1 更新器自动换包那一下也验，就在私有测试仓库用测试密钥跑一遍工作流（[f7「下一个里程碑建议」](foundations/f7-platform.md#下一个里程碑建议)第 1 条） | 一台干净的 Mac 账户或虚拟机、Windows 虚拟机 |
+| 9 | 作者 | **点 Publish**，「Set as the latest release」要勾着，「Set as a pre-release」不要勾：装着的 App 读的是 `releases/latest/download/` 下的清单，不是最新的 Release 谁也收不到。这一下就是把新版推给所有人，也是回不去的那一点（下一节） | — |
 | 10 | 监管会话 | Publish 后重建官网：下载按钮按文件名直链最新 Release，文件名的格式没变（`Drifting_<版本>_macos_arm64.dmg`、`Drifting_<版本>_windows_x64-setup.exe`），但生成脚本（`scripts/design-assets/landing/build.mjs`）现在从 0.1 的 `package.json` 取版本号，要改成读 `next/app/drifting/Cargo.toml` | — |
 
-装着更早 0.1（alpha.10 以前、只读 `latest.json`）的人也不会跳过交接：新版的 Release 原样带着 alpha.12 的 `latest.json`，他们先升到 alpha.12，alpha.12 下一次检查时读到 `update.json`，装新版之前先交接。所以不用专门「等大家都升到最后一版」。只有自己手动下载新版 DMG 的人会跳过交接，导入时被拦下、给「仍然导入」（M10）。
+装着更早 0.1（alpha.10 以前、只读 `latest.json`）的人也不会跳过交接：新版的 Release 原样带着最后一个 0.1（现在是 alpha.17）的 `latest.json`，他们先升到那一版，它下一次检查时读到 `update.json`，装新版之前先交接。所以不用专门「等大家都升到最后一版」。只有自己手动下载新版 DMG 的人会跳过交接，导入时被拦下、给「仍然导入」（M10）。
 
-要是还想再发一个 0.1（比如 alpha.13 修个问题）：照 `docs/releasing.md` 发，它的 Release 不会带 `update.json`；然后把 `DRIFTING_LAST_V1_TAG` 改成新的标签。
+要是还想再发一个 0.1（比如 alpha.18 修个问题）：照 `docs/releasing.md` 发，它的 Release 不会带 `update.json`；然后把 `DRIFTING_LAST_V1_TAG` 和 `gate.rs` 的 `LAST_RELEASE_URL` 都改成新的标签。
+
+### 以后每一版（0.2.1 起）
+
+1. `cargo xtask version 0.2.1`；这一版新加的迁移按第 4 步钉住（已经钉住的不动）；写 `docs/releases/0.2.1.md`（第一行 `# Drifting 0.2.1`）。
+2. `next/script/check-release v0.2.1`，再跑 `next/README.md`「检查」里的四条和 `pnpm public:check`。
+3. 作者同意后推标签；检查草稿（第 7 步）；作者点 Publish（第 9 步）；重建官网（第 10 步）。
 
 ### 验证预编译着色器（第 2 步）
 

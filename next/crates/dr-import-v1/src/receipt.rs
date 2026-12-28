@@ -244,7 +244,7 @@ pub struct BookRecord {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Receipt {
-    pub importer: &'static str,
+    pub importer: String,
     pub started_ms: i64,
     pub finished_ms: i64,
     pub source_sha256: String,
@@ -292,6 +292,7 @@ fn json<T: Serialize>(v: &T) -> rusqlite::Result<String> {
 
 /// What the receipt knows when an import starts.
 pub struct RunStart<'a> {
+    pub importer: &'a str,
     pub started_ms: i64,
     /// Where the 0.1 library is on this device: its database and data root.
     /// Recorded in the run's `summary_json` (`source`) when it begins, so a
@@ -320,7 +321,7 @@ pub fn begin_run(tx: &rusqlite::Transaction<'_>, start: &RunStart<'_>) -> rusqli
     tx.execute(
         "INSERT INTO import_run (importer, started_ms, finished_ms, source_sha256, source_bytes, schema_level_before, gate_json, accepted_json, summary_json) VALUES (?1, ?2, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         params![
-            crate::run::IMPORTER,
+            start.importer,
             start.started_ms,
             start.source_sha256,
             start.source_bytes as i64,
@@ -1405,7 +1406,7 @@ mod tests {
             "已退役的 Copilot 批注动作（采纳 / 拒绝）不再导入"
         );
         assert!(summary_zh(&Receipt {
-            importer: "t",
+            importer: "t".into(),
             started_ms: 0,
             finished_ms: 0,
             source_sha256: String::new(),
@@ -1530,7 +1531,7 @@ mod tests {
         assert!(shown.contains(&"两头是同一个对象的关系没有导入".to_owned()));
         assert!(!shown.iter().any(|t| t.contains("逐条列在下方")));
         let summary = summary_zh(&Receipt {
-            importer: "t",
+            importer: "t".into(),
             started_ms: 0,
             finished_ms: 0,
             source_sha256: String::new(),
