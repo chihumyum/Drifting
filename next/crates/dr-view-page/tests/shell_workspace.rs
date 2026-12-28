@@ -19,7 +19,7 @@ use dr_shell::workspace::editors::PageView;
 use dr_shell::workspace::{FillPlace, Layer};
 use dr_shell::{Services, Settings, SettingsFile, ShellInfo, Workspace};
 use dr_workspace::{Actor, Workspace as Library};
-use gpui::{AppContext as _, Entity, Focusable as _, TestAppContext, VisualTestContext};
+use gpui::{AppContext as _, Entity, Focusable as _, TestAppContext, VisualTestContext, px, size};
 use serde_json::{Value, json};
 
 const SCHEME: &str = "drifting-next-dev";
@@ -3807,6 +3807,59 @@ fn a_book_come_back_to_has_its_caret_where_it_was(cx: &mut TestAppContext) {
     visit(&view, &home, cx);
     let editor = open_editor(&view, cx, &chapter);
     assert_eq!(caret(&editor, cx), at..at);
+}
+
+/// Y-r2c-14: a page left at its head, its text below the view, comes back at
+/// its head, not at the caret in the text.
+#[gpui::test]
+fn a_page_left_above_its_text_comes_back_there(cx: &mut TestAppContext) {
+    let (_dir, lib) = slow_clock();
+    let other = second_book(&lib);
+    let (view, cx) = setup_with(cx, SettingsFile::in_memory(), None, Some(lib));
+    wait_for(&view, cx, |ws| !ws.book.is_empty());
+    let home = view.read_with(cx, |ws, _| ws.book_id.clone());
+    let chapter = view.read_with(cx, |ws, _| chapter_of(ws, 0));
+    view.update(cx, |ws, cx| ws.open(chapter.clone(), Open::KEEP, cx));
+    let editor = open_editor(&view, cx, &chapter);
+    cx.simulate_resize(size(px(1100.0), px(70.0)));
+    let page = |cx: &VisualTestContext| {
+        view.read_with(cx, |ws, cx| {
+            let page = ws.editors[&chapter.key()].v3.clone().unwrap();
+            f32::from(page.read(cx).scroll_handle().offset().y)
+        })
+    };
+    let settle = |cx: &mut VisualTestContext| {
+        for _ in 0..4 {
+            draw(cx);
+            cx.run_until_parked();
+        }
+    };
+    settle(cx);
+    // Scrolled up to its head: the page opened at its text.
+    view.update(cx, |ws, cx| {
+        let page = ws.editors[&chapter.key()].v3.clone().unwrap();
+        page.update(cx, |page, cx| {
+            page.release_pin(cx);
+            page.scroll_handle().set_offset(gpui::Point::default());
+            cx.notify();
+        });
+    });
+    settle(cx);
+    let was = page(cx);
+    let unseen = |editor: &Entity<ChapterEditor>, cx: &VisualTestContext| {
+        editor.read_with(cx, |e, cx| e.editor().read(cx).place().is_none())
+    };
+    assert!(unseen(&editor, cx), "the text is below the view");
+    drop(editor);
+    for book in [&other, &home] {
+        view.update_in(cx, |ws, window, cx| ws.open_book(book, window, cx));
+        wait_for(&view, cx, |ws| ws.book_id == *book && !ws.book.is_empty());
+        draw(cx);
+    }
+    let editor = open_editor(&view, cx, &chapter);
+    settle(cx);
+    assert!(unseen(&editor, cx), "it went to the text");
+    assert_eq!(page(cx), was);
 }
 
 /// WIN-023: with Settings or the row of projects over the desk its shortcuts

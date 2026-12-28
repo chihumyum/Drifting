@@ -566,6 +566,13 @@ impl ProseEditor {
         self.set_selection(Selection::new(chapter, range.start, range.end), cx);
     }
 
+    /// [`Self::select`], the page staying where it is: what is selected may
+    /// be out of view.
+    pub fn select_in_place(&mut self, chapter: usize, range: Range<usize>, cx: &mut Context<Self>) {
+        self.cancel_composition();
+        self.set_selection_with(Selection::new(chapter, range.start, range.end), false, cx);
+    }
+
     /// Puts the caret at `offset` of `chapter`, as [`Self::select`].
     pub fn set_caret(&mut self, chapter: usize, offset: usize, cx: &mut Context<Self>) {
         self.cancel_composition();

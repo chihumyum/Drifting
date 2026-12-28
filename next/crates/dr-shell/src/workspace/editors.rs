@@ -148,11 +148,13 @@ impl PageView {
 }
 
 /// Where the author was in one body of a page: the caret or selection, and
-/// what was at the top of the view.
+/// what was at the top of the view. With none of the page's bodies in view
+/// (its fields were), how far the page was scrolled.
 pub(super) struct Place {
     module: String,
     caret: std::ops::Range<usize>,
     reading: Option<(gpui_prose::layout::BookPos, f32)>,
+    page: Option<gpui::Point<gpui::Pixels>>,
 }
 
 /// One tab's editor.
@@ -1074,7 +1076,7 @@ impl Workspace {
     /// author is in each stays, for when they come back to it.
     pub(super) fn keep_places(&mut self, cx: &App) {
         for (key, page) in &self.editors {
-            let places: Vec<Place> = page
+            let mut places: Vec<Place> = page
                 .mounted
                 .iter()
                 .filter_map(|(module, mounted)| {
@@ -1086,9 +1088,16 @@ impl Workspace {
                         module: module.clone(),
                         caret: prose.selection().range(),
                         reading: prose.place(),
+                        page: None,
                     })
                 })
                 .collect();
+            if let Some(page) = &page.v3
+                && places.iter().all(|place| place.reading.is_none())
+            {
+                let at = page.read(cx).scroll_handle().offset();
+                places.iter_mut().for_each(|place| place.page = Some(at));
+            }
             if !places.is_empty() {
                 let at = (self.book_id.clone(), key.clone());
                 self.places.insert(at, places);
@@ -1103,7 +1112,6 @@ impl Workspace {
         key: &str,
         module: &str,
         view: &PageView,
-        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let PageView::Doc(editor) = view else {
@@ -1130,11 +1138,17 @@ impl Workspace {
         }
         // Nor does the page hold the body's top in view.
         if let Some(page) = self.editors.get(key).and_then(|page| page.v3.clone()) {
-            page.update(cx, |page, cx| page.release_pin(cx));
+            page.update(cx, |page, cx| {
+                page.release_pin(cx);
+                if let Some(at) = place.page {
+                    page.scroll_handle().set_offset(at);
+                }
+            });
         }
         let prose = editor.read(cx).editor().clone();
         prose.update(cx, |prose, cx| {
-            prose.select(0, place.caret, window, cx);
+            // Not into view: the caret may be far from where they read.
+            prose.select_in_place(0, place.caret, cx);
             if let Some(reading) = place.reading {
                 prose.go_to_place(reading, cx);
             }
