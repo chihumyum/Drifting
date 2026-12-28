@@ -235,7 +235,23 @@ impl ProseEditor {
             let inserted = doc.replace_styled(range, text, &overrides, ORIGIN_USER);
             *sel = Selection::caret(sel.chapter, inserted.end);
         });
+        self.keep_chosen_marks(overrides);
         self.run_input_rule(text, window, cx);
+    }
+
+    /// The styles chosen for the text just written that do not go on by
+    /// themselves ([`crate::schema::grows_at_end`]: a highlight, code) stay
+    /// chosen for what is typed next, as bold does, until they are turned
+    /// off, the caret moves or a new paragraph begins.
+    pub(crate) fn keep_chosen_marks(&mut self, chosen: Vec<crate::text::MarkOverride>) {
+        for (key, value) in chosen {
+            if value.is_some()
+                && !crate::schema::grows_at_end(&key)
+                && !self.pending_marks.iter().any(|(k, _)| *k == key)
+            {
+                self.pending_marks.push((key, value));
+            }
+        }
     }
 
     /// Runs the extension's input rule on text the author just typed; what it
@@ -253,6 +269,18 @@ impl ProseEditor {
             });
         }
         if typed.is_empty() || typed.contains('\n') || !self.selection.is_empty() {
+            return;
+        }
+        // What is written in a code block is the code: `# ` is a comment
+        // there, `> ` output.
+        let doc = &self.book.chapters[self.selection.chapter].doc;
+        let (line, _) = doc.locate(self.selection.head);
+        if doc
+            .line(line)
+            .block
+            .get(crate::schema::block::CODE_BLOCK)
+            .is_some()
+        {
             return;
         }
         // The editor's own: Markdown list markers, where the host allows lists.
@@ -325,16 +353,12 @@ impl ProseEditor {
                         ] {
                             doc.set_block_attr(line_ix, k, None, ORIGIN_USER);
                         }
+                        // The rule is a paragraph of its own; what was after
+                        // the caret goes on under it. A split takes the
+                        // paragraph's newline, its attributes with it, down:
+                        // the rule is set after.
+                        let next_caret = doc.split(start, ORIGIN_USER);
                         doc.set_block_attr(line_ix, key, Some(value), ORIGIN_USER);
-                        let end = doc.line_start(line_ix) + doc.line(line_ix).chars;
-                        let next_caret = doc.split(end, ORIGIN_USER);
-                        let next_line = doc.line_of(next_caret);
-                        doc.set_block_attr(
-                            next_line,
-                            crate::schema::block::RULE,
-                            None,
-                            ORIGIN_USER,
-                        );
                         *sel = Selection::caret(sel.chapter, next_caret);
                     } else {
                         doc.set_block_attr(line_ix, key, Some(value), ORIGIN_USER);
@@ -568,6 +592,7 @@ impl EntityInputHandler for ProseEditor {
             // names is the selection's part there).
             let overrides = std::mem::take(&mut self.pending_marks);
             self.replace_across(text, &overrides, window, cx);
+            self.keep_chosen_marks(overrides);
             self.run_input_rule(text, window, cx);
             return;
         }
@@ -594,6 +619,7 @@ impl EntityInputHandler for ProseEditor {
                 let inserted = doc.replace_styled(range.clone(), text, &overrides, ORIGIN_USER);
                 *sel = Selection::caret(sel.chapter, inserted.end);
             });
+            self.keep_chosen_marks(overrides);
             self.run_input_rule(text, window, cx);
         }
     }

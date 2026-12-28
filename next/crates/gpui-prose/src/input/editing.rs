@@ -433,14 +433,14 @@ impl ProseEditor {
         let overrides = std::mem::take(&mut self.pending_marks);
         let mut buf = [0u8; 4];
         let lb = LINE_BREAK.encode_utf8(&mut buf);
-        if self.replace_across(lb, &overrides, window, cx) {
-            return;
+        if !self.replace_across(lb, &overrides, window, cx) {
+            self.edit(window, cx, |doc, sel| {
+                doc.checkpoint();
+                let inserted = doc.replace_styled(sel.range(), lb, &overrides, ORIGIN_USER);
+                *sel = Selection::caret(sel.chapter, inserted.end);
+            });
         }
-        self.edit(window, cx, |doc, sel| {
-            doc.checkpoint();
-            let inserted = doc.replace_styled(sel.range(), lb, &overrides, ORIGIN_USER);
-            *sel = Selection::caret(sel.chapter, inserted.end);
-        });
+        self.keep_chosen_marks(overrides);
     }
 
     pub(crate) fn on_newline(&mut self, _: &Newline, window: &mut Window, cx: &mut Context<Self>) {
@@ -480,6 +480,9 @@ impl ProseEditor {
     }
 
     fn set_kind(&mut self, kind: BlockKind, window: &mut Window, cx: &mut Context<Self>) {
+        if self.composition.is_some() {
+            return;
+        }
         if self.selection.spans_chapters() {
             self.set_kind_across(kind, window, cx);
             return;
@@ -496,6 +499,9 @@ impl ProseEditor {
     }
 
     pub(crate) fn on_set_body(&mut self, _: &SetBody, window: &mut Window, cx: &mut Context<Self>) {
+        if self.composition.is_some() {
+            return;
+        }
         self.pending_marks.clear();
         if self.selection.spans_chapters() {
             self.set_body_across(CLEAR_BLOCK_KEYS, CLEAR_INLINE_KEYS, window, cx);

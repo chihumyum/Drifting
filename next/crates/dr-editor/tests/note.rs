@@ -1210,27 +1210,19 @@ fn chapter_body_authors_saves_reopens_and_undoes_every_format(cx: &mut TestAppCo
         .read_with(o.cx, |e, _| e.book().chapters[0].doc.line_start(5));
     o.editor.read_with(o.cx, |e, _| {
         let d = &e.book().chapters[0].doc;
-        assert!(d.range_has_mark(l5..l5 + 1, KEY));
-        assert!(!d.range_has_mark(l5 + 1..l5 + 2, KEY));
+        // Chosen, it goes on as the author types.
+        assert!(d.range_has_mark(l5..l5 + 2, KEY));
     });
-    o.editor
-        .update_in(o.cx, |e, window, cx| e.select(0, l5..l5 + 2, window, cx));
     o.action(ToggleHighlight);
-    o.caret(l5 + 2);
     o.type_text(" ");
     assert_eq!(o.slash("行内代码"), [MenuRow::Format(Format::Code)]);
     o.action(Newline);
     o.type_text("码己");
     o.editor.read_with(o.cx, |e, _| {
         let d = &e.book().chapters[0].doc;
-        assert!(d.range_has_mark(l5 + 3..l5 + 4, inline::CODE));
-        assert!(!d.range_has_mark(l5 + 4..l5 + 5, inline::CODE));
+        assert!(d.range_has_mark(l5 + 3..l5 + 5, inline::CODE));
+        assert!(!d.range_has_mark(l5 + 2..l5 + 3, KEY));
     });
-    o.editor.update_in(o.cx, |e, window, cx| {
-        e.select(0, l5 + 3..l5 + 5, window, cx)
-    });
-    o.action(ToggleInlineCode);
-    o.caret(l5 + 5);
     o.action(Newline);
 
     // 7. Table with rich cell marks (bold, highlight, inline code)
