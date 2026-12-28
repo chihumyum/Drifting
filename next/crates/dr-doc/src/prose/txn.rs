@@ -187,6 +187,7 @@ impl<'a> ProseTxn<'a> {
         let (mut id, mut attrs) = self.view.newline_block(pos);
         self.view.text.insert(pos, s)?;
         let mut at = pos;
+        let mut marks = Vec::new();
         let mut lines = s.split(PARAGRAPH_END).peekable();
         while let Some(line) = lines.next() {
             let len = line.chars().count();
@@ -197,14 +198,27 @@ impl<'a> ProseTxn<'a> {
             let fresh = self.fresh_block_id(at)?;
             let below = attrs.inherited_at_end();
             if len > 0 {
-                self.set_newline(at, id.as_ref(), &attrs)?;
-                (id, attrs) = (Some(fresh), below);
+                marks.push((at, id.replace(fresh), std::mem::replace(&mut attrs, below)));
             } else {
-                self.set_newline(at, Some(&fresh), &below)?;
+                marks.push((at, Some(fresh), below));
             }
             at += 1;
         }
-        self.set_newline(at, id.as_ref(), &attrs)?;
+        marks.push((at, id, attrs));
+        // The middle one first, then the middle of each half: for the event
+        // of this edit Loro cuts the text at every mark and counts what is
+        // left of the piece it cut. From one end that is the whole rest of
+        // the text each time (a novel of a million characters: minutes).
+        let mut parts = std::collections::VecDeque::from([marks.as_slice()]);
+        while let Some(part) = parts.pop_front() {
+            if part.is_empty() {
+                continue;
+            }
+            let (before, rest) = part.split_at(part.len() / 2);
+            let (newline, id, attrs) = &rest[0];
+            self.set_newline(*newline, id.as_ref(), attrs)?;
+            parts.extend([before, &rest[1..]]);
+        }
         Ok(at)
     }
 
