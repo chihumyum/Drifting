@@ -873,6 +873,9 @@ impl Library {
                 _lock: Some(lock),
             }),
         };
+        if let Err(e) = library.settle_unfinished_books() {
+            log::warn!("a book that was never finished could not be removed yet: {e}");
+        }
         if library.inner.options.rebuild_indexes_on_open {
             library.inner.catch_up_stale();
         }

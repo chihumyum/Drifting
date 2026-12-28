@@ -61,6 +61,55 @@ fn v3_archive_carries_the_seed_twice_without_mutating_source() {
     store.close().unwrap();
 }
 
+/// SAF-009, EXP-019: the App is killed while it imports a project. The next
+/// launch finds the library as it was, or with the whole book.
+#[test]
+fn an_import_cut_short_leaves_nothing_behind() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("library");
+    let store = dr_store::Library::open(&root, dr_workspace::library_options("test")).unwrap();
+    let seed = generate_v3(Preset::Tiny, DEFAULT_SEED).unwrap();
+    let book = seed.books[0].book_id().to_string();
+    seed.write_to(&store).unwrap();
+    store.close().unwrap();
+    let ws = Workspace::open_dir(&root, "test").unwrap();
+    let file = dir.path().join("synthetic.driftingproject");
+    export_book(&ws, &book, &file, &|_| {}).unwrap();
+    let before = ws.library().docs(None, None).unwrap();
+
+    let stops = std::cell::RefCell::new(Vec::new());
+    let imported = import_book(&ws, &file, &|p| {
+        if p.done % 16 != 1 && p.total - p.done > 2 {
+            return;
+        }
+        // The files as a process killed now leaves them.
+        let at = dir.path().join(format!("killed-{}", p.done));
+        std::fs::create_dir(&at).unwrap();
+        for name in ["library.sqlite", "library.sqlite-wal"] {
+            std::fs::copy(root.join(name), at.join(name)).unwrap();
+        }
+        stops.borrow_mut().push((p.done == p.total, at));
+    })
+    .unwrap();
+    ws.close();
+    let stops = stops.into_inner();
+    assert!(stops.len() > 3);
+    for (whole, at) in stops {
+        let store = dr_store::Library::open(&at, dr_workspace::library_options("test")).unwrap();
+        let docs = store.docs(None, None).unwrap();
+        if whole {
+            assert_eq!(docs.len(), before.len() + imported.documents);
+            assert_eq!(
+                digest_v3(&store, &imported.book).unwrap(),
+                digest_v3(&store, &book).unwrap()
+            );
+        } else {
+            assert_eq!(docs, before);
+        }
+        store.close().unwrap();
+    }
+}
+
 #[test]
 fn v3_archive_keeps_retained_bodies_hidden_bindings_and_literal_ids() {
     use dr_doc::{prose::ProseDoc, v3::BookDocV3};

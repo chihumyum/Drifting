@@ -761,6 +761,9 @@ fn bring_in(
     let new_book = rw.ids[&read.book].clone();
     // A book that is on this device already is kept whatever the account's quota is.
     let copying = new.is_some();
+    // Whatever stops the App from here on, no half of it stays: the library
+    // settles it when it next opens.
+    lib.begin_book(&new_book)?;
     let total = read.docs.len() + read.assets.len();
     let mut written = Written::default();
     let result = (|| -> Result<()> {
@@ -868,8 +871,10 @@ fn bring_in(
                 cleanup,
             });
         }
+        lib.finish_book(&new_book)?;
         return Err(e);
     }
+    lib.finish_book(&new_book)?;
     Ok(BookFileSummary {
         book: new_book,
         title: read.title.clone(),

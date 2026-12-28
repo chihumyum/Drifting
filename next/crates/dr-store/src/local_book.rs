@@ -18,6 +18,12 @@
 //!   books that still have a stored document.
 //! - `note` belongs to the module that marked the book; the store never
 //!   reads it.
+//!
+//! A book being written document by document (a new project, an import) is
+//! marked too until it is whole ([`Library::begin_book`],
+//! [`Library::finish_book`]): sync takes no half of it, and when the App
+//! stops in the middle, the next open of the library removes what there is
+//! of it. [`Library::local_books`] does not list these.
 
 use rusqlite::{OptionalExtension, params};
 
@@ -28,6 +34,9 @@ use crate::{Library, now_ms};
 
 /// The table name local-book changes carry ([`LocalChange::table`]).
 pub const TABLE: &str = "local_book";
+
+/// The note of a book that is not whole yet ([`Library::begin_book`]).
+const UNFINISHED: &str = "unfinished";
 
 /// A book kept on this device that still has a stored document.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -75,7 +84,7 @@ impl Library {
             .reader()
             .prepare_cached(
                 "SELECT book_id, note, created_ms FROM local_book l WHERE book_id = ?1
-                   AND EXISTS (SELECT 1 FROM loro_doc d WHERE d.book_id = l.book_id)",
+                   AND note != 'unfinished' AND EXISTS (SELECT 1 FROM loro_doc d WHERE d.book_id = l.book_id)",
             )?
             .query_row([book_id], |r| {
                 Ok(LocalBook {
@@ -94,7 +103,8 @@ impl Library {
             .reader()
             .prepare_cached(
                 "SELECT book_id, note, created_ms FROM local_book l
-                 WHERE EXISTS (SELECT 1 FROM loro_doc d WHERE d.book_id = l.book_id)
+                 WHERE note != 'unfinished'
+                   AND EXISTS (SELECT 1 FROM loro_doc d WHERE d.book_id = l.book_id)
                  ORDER BY created_ms, book_id",
             )?
             .query_map([], |r| {
@@ -105,6 +115,58 @@ impl Library {
                 })
             })?
             .collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// `book_id` is about to be written, its book document last. Call it
+    /// before anything of the book is stored, and [`Library::finish_book`]
+    /// when all of it is.
+    pub fn begin_book(&self, book_id: &str) -> Result<()> {
+        self.keep_local(book_id, UNFINISHED)
+    }
+
+    /// The book of [`Library::begin_book`] is whole, or gone again.
+    pub fn finish_book(&self, book_id: &str) -> Result<()> {
+        self.local_write(|tx| {
+            let n = tx.execute(
+                "DELETE FROM local_book WHERE book_id = ?1 AND note = ?2",
+                [book_id, UNFINISHED],
+            )?;
+            if n > 0 {
+                tx.changed(LocalChange::new(TABLE, book_id, LocalChangeKind::Delete));
+            }
+            Ok(())
+        })
+    }
+
+    /// Settles the books that were being written when the App last stopped:
+    /// one whose book document has its content is whole, anything less goes.
+    pub(crate) fn settle_unfinished_books(&self) -> Result<()> {
+        let books: Vec<String> = self
+            .reader()
+            .prepare("SELECT book_id FROM local_book WHERE note = ?1")?
+            .query_map([UNFINISHED], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        for book in &books {
+            // Its first stored change only makes the document.
+            let whole = self
+                .head(&format!("book:{book}"))?
+                .is_some_and(|head| head.seq > 1);
+            if !whole {
+                let gone = self.purge_book(book)?;
+                self.forget_purged_book(book)?;
+                log::info!(
+                    "a book that was never finished was removed: {} documents, {} attachments",
+                    gone.documents,
+                    gone.assets
+                );
+            }
+            self.finish_book(book)?;
+        }
+        if !books.is_empty() {
+            // An attachment that was being written has no row yet.
+            self.collect_asset_garbage()?;
+        }
+        Ok(())
     }
 
     /// Whether `doc_id` belongs to a book kept on this device.

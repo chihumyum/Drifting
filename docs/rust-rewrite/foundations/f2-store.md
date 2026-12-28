@@ -1,5 +1,7 @@
 # F2 dr-store：存储基座
 
+> 2026-12-28：一本书由很多篇文档组成，写到一半进程没了会留下没主的正文和素材。写第一篇、第一个素材之前先 `Library::begin_book`，写完（或者自己收拾干净）`finish_book`；记号是 `local_book` 里备注为 `unfinished` 的一行，所以没写完的书也不上传，`local_books`、`local_book` 不列它。下次打开库时没写完的整本去掉，只差去掉记号的留下。新建项目（`create_book`）和导入 `.driftingproject` 走这条。回归 `dr-store/tests/local_book.rs`、`dr-workspace/tests/write_order.rs`、`dr-export/tests/book_file_v3.rs`。App 自带的示例书有自己的认领记号：打开库时、谁都没读书之前 `dr_samples::clear_interrupted` 收走写了一半的，随后重写。
+
 > 2026-12-25（r1225，同步 v2 要的本地能力）：一篇文档的多条更新一次导入（「文档持有者」）；迁移 `0010_sync_records` 加同步记录的隔离表和整书、附件的删除记录；导出带起点、完整历史先自检；「服务器已有什么」可以按服务器清单一次重设（「同步状态」）。版本向量的规范编码在 [version-vector-format.md](../version-vector-format.md)。
 
 > 2026-12-13　持有者公开待写状态和可失败的刷新操作。迁移 0009 保存远端删除范围。详见[恢复与同步](../recovery-and-sync.md)。下文的交回记录保留当时的状态。

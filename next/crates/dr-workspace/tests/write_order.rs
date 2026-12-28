@@ -358,3 +358,44 @@ fn evicting_a_dirty_body() {
         live
     );
 }
+
+/// TPL-009: the App is killed while it makes a project. Whatever was stored
+/// by then, the next launch has the whole project or no trace of it.
+#[test]
+fn a_project_whose_making_was_cut_short_leaves_nothing() {
+    let e = env();
+    let before = e.book();
+    let killed = tempfile::tempdir().unwrap();
+    let root = e.ws().library().paths().root.clone();
+    let to = killed.path().to_owned();
+    e.faults.on_passing(move |point| {
+        // The files as a process killed now leaves them.
+        std::fs::create_dir(to.join(point)).unwrap();
+        for name in ["library.sqlite", "library.sqlite-wal"] {
+            std::fs::copy(root.join(name), to.join(point).join(name)).unwrap();
+        }
+    });
+    let made = e.book();
+    for (point, whole) in [
+        ("after_prose", false),
+        ("after_side", false),
+        ("in_book", false),
+        ("journal", true),
+    ] {
+        let ws = Workspace::open_dir(&killed.path().join(point), "test").unwrap();
+        let books = ids(&ws.call(&Actor::User, "book.list", json!({})).unwrap()["output"]);
+        let mut owners: Vec<_> = ws
+            .library()
+            .docs(None, None)
+            .unwrap()
+            .into_iter()
+            .filter_map(|d| d.book_id)
+            .collect();
+        owners.sort();
+        owners.dedup();
+        assert_eq!(owners.len(), books.len(), "stopped at {point}");
+        assert!(books.contains(&before));
+        assert_eq!(books.contains(&made), whole, "stopped at {point}");
+        ws.close();
+    }
+}

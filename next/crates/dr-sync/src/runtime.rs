@@ -992,6 +992,7 @@ fn worker_loop(
                                                 | "purged_doc"
                                                 | "purged_book"
                                                 | "purged_asset"
+                                                | dr_store::local_book::TABLE
                                         ) {
                                             mark_local_dirty(&queue_for_sub, debounce, max_wait);
                                         }
