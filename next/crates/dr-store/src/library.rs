@@ -873,6 +873,7 @@ impl Library {
                 _lock: Some(lock),
             }),
         };
+        crate::backup::clear_interrupted(&library.inner.paths);
         if let Err(e) = library.settle_unfinished_books() {
             log::warn!("a book that was never finished could not be removed yet: {e}");
         }

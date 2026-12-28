@@ -607,6 +607,80 @@ fn a_cancelled_backup_leaves_nothing_behind() {
     lib.close().unwrap();
 }
 
+/// The App killed while it writes a backup, or while it saves the library
+/// before a restore: what it was writing (each a copy of the whole library)
+/// goes the next time the library opens. A backup staged by this process and
+/// not restored yet stays.
+#[test]
+fn an_interrupted_backup_or_restore_leaves_no_copy_of_the_library() {
+    use backup::Step::*;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("library");
+    let out = dir.path().join("out");
+    let kept = dir.path().join("kept");
+    fs::create_dir_all(&out).unwrap();
+    let lib = open(&root);
+    create_in(&lib, "node:a", "book-1", "原文");
+    let package = out.join("b.drifting");
+    lib.export_backup(&package, &HashMap::new()).unwrap();
+    let theirs = out.join(".notes.part");
+    fs::write(&theirs, "作者自己的").unwrap();
+
+    // What is on the disk in the middle of it, put back once it is over.
+    let copy = |from: &Path, to: &Path| {
+        fs::create_dir_all(to).unwrap();
+        for e in fs::read_dir(from).unwrap().map(|e| e.unwrap().path()) {
+            if e.is_file() {
+                fs::copy(&e, to.join(e.file_name().unwrap())).unwrap();
+            }
+        }
+    };
+    let staging = root.join("export-staging");
+    lib.export_backup_with(&package, &HashMap::new(), &mut |p| {
+        if p.step == Pack && p.done > 0 && !kept.exists() {
+            copy(&staging, &kept.join("staging"));
+            copy(&out, &kept.join("out"));
+        }
+        true
+    })
+    .unwrap();
+    let staged = backup::stage(&root, &package, VERSION).unwrap();
+    lib.close().unwrap();
+    let saved = root.join("safety-snapshots").join("pre-restore");
+    let killed = Library::restore_staged_with(&root, &staged, options(), &mut |p| {
+        if p.step == SaveCurrent && p.done > 0 && !kept.join("saved").exists() {
+            copy(&saved, &kept.join("saved"));
+        }
+        p.step != CopyAssets
+    });
+    assert!(killed.is_err(), "stopped");
+    copy(&kept.join("staging"), &staging);
+    copy(&kept.join("out"), &out);
+    copy(&kept.join("saved"), &saved);
+    let old = root.join("restore-staging").join("0000000000001-left");
+    fs::create_dir_all(&old).unwrap();
+    let parts = |dir: &Path| {
+        fs::read_dir(dir)
+            .unwrap()
+            .filter(|e| {
+                let name = e.as_ref().unwrap().file_name();
+                name.to_string_lossy().ends_with(".part")
+            })
+            .count()
+    };
+    assert_eq!((parts(&out), parts(&saved)), (2, 1), "as a kill leaves it");
+
+    let lib = open(&root);
+    assert!(!staging.exists());
+    assert_eq!((parts(&out), parts(&saved)), (1, 0));
+    assert!(theirs.exists() && package.exists());
+    assert!(!old.exists());
+    lib.close().unwrap();
+    let (lib, _) = Library::restore_staged(&root, &staged, options()).unwrap();
+    assert_eq!(body(&lib, "node:a"), "原文\n");
+    lib.close().unwrap();
+}
+
 /// A Drifting 0.1 backup's manifest (its `library_backup.rs`, format
 /// version 1) listing `files`: the database first, then the asset files.
 fn v1_manifest(files: &[(&str, &[u8])]) -> String {

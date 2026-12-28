@@ -39,6 +39,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{self, Read, Seek, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -200,6 +201,8 @@ const ASSETS_PREFIX: &str = "assets/";
 const STAGED_MANIFEST: &str = "staged-manifest.json";
 const STAGING_DIR: &str = "restore-staging";
 const EXPORT_DIR: &str = "export-staging";
+/// Beside an export's snapshot: where its package is being written.
+const PARTIAL_NOTE: &str = "partial";
 pub(crate) const PRE_RESTORE_DIR: &str = "pre-restore";
 const MANIFEST_LIMIT: u64 = 64 * 1024 * 1024;
 const DATABASE_LIMIT: u64 = 64 * 1024 * 1024 * 1024;
@@ -332,8 +335,70 @@ impl StagedBackup {
     pub fn discard(self) {}
 }
 
+/// The staged backups of this process ([`clear_interrupted`] leaves them).
+static STAGED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+fn staged_here() -> std::sync::MutexGuard<'static, Vec<PathBuf>> {
+    STAGED.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Removes what an export or a restore was writing when the App was killed:
+/// copies of the whole library nobody will finish or find. Called with the
+/// library's lock held, as it opens.
+pub(crate) fn clear_interrupted(paths: &LibraryPaths) {
+    let mut cleared = 0usize;
+    let exports = paths.root.join(EXPORT_DIR);
+    for note in entries(&exports) {
+        // The package itself was being written where the author wanted it.
+        if note.extension().is_some_and(|e| e == PARTIAL_NOTE)
+            && let Ok(partial) = fs::read_to_string(&note)
+        {
+            let partial = PathBuf::from(partial);
+            if is_partial(&partial) && fs::remove_file(&partial).is_ok() {
+                cleared += 1;
+            }
+        }
+    }
+    cleared += usize::from(fs::remove_dir_all(&exports).is_ok());
+    for saved in entries(&paths.safety_snapshots.join(PRE_RESTORE_DIR)) {
+        let ours = saved
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.starts_with(&format!(".{PRE_RESTORE_PREFIX}")));
+        if ours && is_partial(&saved) && fs::remove_file(&saved).is_ok() {
+            cleared += 1;
+        }
+    }
+    let staging = paths.root.join(STAGING_DIR);
+    let live = staged_here();
+    for staged in entries(&staging) {
+        if !live.contains(&staged) && fs::remove_dir_all(&staged).is_ok() {
+            cleared += 1;
+        }
+    }
+    drop(live);
+    let _ = fs::remove_dir(&staging);
+    if cleared > 0 {
+        log::info!("removed what {cleared} interrupted backups or restores left");
+    }
+}
+
+fn entries(dir: &Path) -> Vec<PathBuf> {
+    fs::read_dir(dir)
+        .map(|d| d.filter_map(|e| Some(e.ok()?.path())).collect())
+        .unwrap_or_default()
+}
+
+/// A name [`temporary_sibling`] gives.
+fn is_partial(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.starts_with('.') && n.ends_with(".part"))
+}
+
 impl Drop for StagedBackup {
     fn drop(&mut self) {
+        staged_here().retain(|dir| *dir != self.dir);
         let _ = fs::remove_dir_all(&self.dir);
         // The staging directory itself, once empty.
         let _ = fs::remove_dir(self.root.join(STAGING_DIR));
@@ -493,7 +558,9 @@ fn write_package(
     }
     ensure_parent_directory(destination)?;
     let temporary = temporary_sibling(destination)?;
+    let note = snapshot.with_extension(PARTIAL_NOTE);
     let written = (|| -> Result<BackupManifest> {
+        fs::write(&note, utf8(&temporary)?)?;
         reporter.step(step, total)?;
         let mut zip = ZipWriter::new(File::create(&temporary)?);
         let database = add_file(
@@ -540,6 +607,7 @@ fn write_package(
         durable_replace_file(&temporary, destination)?;
         Ok(manifest)
     })();
+    let _ = fs::remove_file(&note);
     match written {
         Ok(manifest) => Ok((manifest, fs::metadata(destination)?.len())),
         Err(e) => {
@@ -1065,7 +1133,10 @@ pub fn stage_with(
     let dir = base.join(token());
     fs::create_dir_all(&dir)?;
     match stage_into(package, &dir, app_version, &mut reporter) {
-        Ok(summary) => Ok(StagedBackup { root, dir, summary }),
+        Ok(summary) => {
+            staged_here().push(dir.clone());
+            Ok(StagedBackup { root, dir, summary })
+        }
         Err(e) => {
             let _ = fs::remove_dir_all(&base);
             Err(e)

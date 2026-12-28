@@ -466,6 +466,7 @@ assets/<书>/<资源>/<版本>.<扩展名>     原样存（图片本来就压缩
   3. 资源文件只添不删：已有的显示图、缩略图留着，已有的原文件和备份对不上才换。
   4. 最后才替换数据库文件，然后照常打开（`open_locked`）。
   - 崩溃或失败落在任何一步，库要么是旧的、要么是新的，各自的资源文件都在。在替换之前失败，当前的数据库文件一个字节不变，多出来的只有恢复前备份和添进来的资源文件；核对没通过时整个库文件夹都不变（测试逐个文件比哈希）。
+- **做到一半被杀**：留下的整份副本下次打开资料库时删掉（`backup::clear_interrupted`，2026-12-28）：`export-staging/`、导出目标旁边没写完的 `.part`（写之前先把它的位置记在 `export-staging/` 的一个 `.partial` 里，只删记下的那一个）、`safety-snapshots/pre-restore/` 里没写完的 `.part`，和 `restore-staging/` 里不是这次运行解开的。以前要等下一次备份或恢复才清，占着一份资料库的空间，明文也一直在。
 - **撤销恢复**：`Library::pre_restore_backups(库)` 列出恢复前备份，拿它再走一遍核对和替换。
 - **认得出的错**（`StoreError::Backup { code, detail }`，界面按 `code` 选文案）：
   - `backup-invalid`：不是备份、损坏、和清单不符、包里多了东西；
@@ -662,6 +663,7 @@ M3 Pro（12 核，36 GB），release，Loro 1.17.1，2026-11-07，跑时 1 分�
   - `bad_old_and_newer_backups_are_refused_and_nothing_changes`：不是压缩包、0.1 的格式 1、格式 3、别的格式、资源被改了一个字节、多一个文件、少一个文件、新版本迁移过的库，都拒绝，库的每个文件哈希不变。
   - `an_older_backup_is_upgraded_while_staged`：旧版本的备份在暂存区里升级，`ws.recent` 也照迁移搬好。
   - `a_failed_restore_leaves_the_library_and_a_broken_one_can_be_replaced`：资源文件的位置被占了，恢复失败，数据库文件一个字节没变；当前数据库是坏的也能恢复，坏的那份原样存下。
+  - `an_interrupted_backup_or_restore_leaves_no_copy_of_the_library`：导出、恢复各在一半被杀：再打开以后这些副本都没了，写好的恢复前备份还在。
   - `a_backup_restores_into_an_empty_folder`：新电脑上还没有库，备份直接成为库，没有恢复前备份。
   - `only_the_newest_pre_restore_backups_are_kept`。
   - 撤掉「恢复时换代」或者「解包时核对 SHA-256」，对应的测试都会失败（试过）。
