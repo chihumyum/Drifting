@@ -1020,7 +1020,7 @@ op! {
 
 op! {
     CommentProject = "comment.project", Write, Book,
-    "Keep projected comments from TODO markers (origin = marker) and checklist items (origin = task) in one prose document in step with it: a new marker or checklist item gets a comment; a marker's open comment whose line is gone is deleted and its resolved one stays; a checklist item's comment follows the line's text and tick (ticked = resolved) and is deleted with the line, resolved or not; deterministic ids merge across devices.",
+    "Keep projected comments from TODO markers (origin = marker) and checklist items (origin = task) in one prose document in step with it: a new marker or checklist item gets a comment, a marker in a checklist item only the item's; a marker's comment written before its line had words gets them; a marker's open comment whose line is gone is deleted and its resolved one stays; a checklist item's comment follows the line's text and tick (ticked = resolved) and is deleted with the line, resolved or not; deterministic ids merge across devices.",
     fn(cx, input: CommentProjectIn) -> CommentProjected {
         let doc = DocId::parse(&input.doc).map_err(|e| WsError::invalid(format!("{:?}: {e}", input.doc)))?;
         let (owner, module) = match &doc {
@@ -1058,14 +1058,16 @@ op! {
         let mut tasks = input.tasks.as_ref().map(|_| BTreeMap::new());
         for p in view.paragraphs() {
             let Some(block) = p.id.clone() else { continue };
-            if let Some((_, task)) = markers.iter().find(|(id, _)| id == &block) {
+            // A checklist item has one comment, whatever it starts with.
+            let is_task = p.attrs.list == Some(dr_model::kind::ListKind::Task);
+            if is_task {
+                markers.retain(|(id, _)| id != &block);
+            } else if let Some((_, task)) = markers.iter().find(|(id, _)| id == &block) {
                 marker_bodies.entry(block.clone()).or_insert_with(|| {
                     projected_body(&p.text(), p.range.start, task, &links, &owner.id)
                 });
             }
-            if p.attrs.list == Some(dr_model::kind::ListKind::Task)
-                && let Some(tasks) = &mut tasks
-            {
+            if is_task && let Some(tasks) = &mut tasks {
                 tasks.entry(block).or_insert_with(|| {
                     let text = p.text();
                     (projected_body(&text, p.range.start, text.trim(), &links, &owner.id), p.attrs.checked)
@@ -1098,10 +1100,23 @@ op! {
         let mut create: Vec<(ProjectionKind, BlockId, LinkedText, bool)> = Vec::new();
         let mut sync_tasks: Vec<(CommentId, Option<LinkedText>, Option<CommentStatus>)> = Vec::new();
         let mut remove: Vec<CommentId> = Vec::new();
+        // Markers whose comment was written before the line had words.
+        let mut fill: Vec<(CommentId, LinkedText)> = Vec::new();
 
         for (b, body) in marker_bodies {
-            if !existing_markers.contains_key(&b) && editing.as_ref() != Some(&b) {
+            if editing.as_ref() == Some(&b) {
+                continue;
+            }
+            let Some(existing) = existing_markers.get(&b) else {
                 create.push((ProjectionKind::Marker, b, body, false));
+                continue;
+            };
+            let empty = LinkedText::plain(EMPTY_MARKER_TASK);
+            if existing.status == CommentStatus::Open
+                && body != empty
+                && slot.reader_v3.view().comment_body_raw(&existing.id) == Some(empty)
+            {
+                fill.push((existing.id.clone(), body));
             }
         }
         for (b, c) in &existing_markers {
@@ -1156,7 +1171,7 @@ op! {
         }
 
         cx.follows_prose();
-        if create.is_empty() && sync_tasks.is_empty() && remove.is_empty() {
+        if create.is_empty() && sync_tasks.is_empty() && fill.is_empty() && remove.is_empty() {
             cx.undo_nothing();
             return Ok(out);
         }
@@ -1172,6 +1187,7 @@ op! {
         }).map_err(|e| WsError::Internal(e.to_string()))?;
         let agent = matches!(cx.actor(), crate::Actor::Agent { .. });
         let (d2, c2, s2, rm2) = (doc.clone(), create, sync_tasks.clone(), remove.clone());
+        let f2 = fill.clone();
         let created = cx.write_book_v3(&slot, Replaces::nothing(), move |txn| {
             let mut ids = Vec::new();
             for (kind, b, task, checked) in &c2 {
@@ -1201,6 +1217,12 @@ op! {
                 // keeps this until it has that prose too.
                 w.metadata(Some(&task_meta))?.updated_at(Some(now()))?;
             }
+            for (id, body) in &f2 {
+                txn.comment(id)?
+                    .linked_body(body)?
+                    .metadata(Some(&marker_meta))?
+                    .updated_at(Some(now()))?;
+            }
             for c in &rm2 { txn.purge(CollectionV3::Comments, c.as_str())?; }
             Ok(ids)
         })?.0;
@@ -1208,7 +1230,7 @@ op! {
             cx.effect(EffectAction::Created, "comment", id.as_str(), None);
             out.created.push(id.to_string());
         }
-        for (id, _, _) in &sync_tasks {
+        for id in sync_tasks.iter().map(|(id, _, _)| id).chain(fill.iter().map(|(id, _)| id)) {
             cx.effect(EffectAction::Updated, "comment", id.as_str(), None);
         }
         for id in &remove {

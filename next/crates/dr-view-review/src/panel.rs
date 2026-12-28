@@ -4506,7 +4506,7 @@ impl ReviewView {
                             .borrow_mut()
                             .entry(probe_cid.clone())
                             .or_default()
-                            .natural_body_h = Some(h);
+                            .natural_body_h = Some(h + 2.0 * PAPER_PAD_Y);
                     }
                 },
                 |_, _, _, _| {},
@@ -4515,6 +4515,24 @@ impl ReviewView {
             .inset_0()
             .size_full()
         });
+        let mut words = div()
+            .w_full()
+            .flex_none()
+            .relative()
+            .children(natural_probe);
+        let rich = self.rich_body(item, id("rich-body"), text.clone(), &theme, cx);
+        let words = if !self.is_filled && custom_h.is_none() {
+            // As many rows as there is room for, each of them whole.
+            let (style, ..) = dr_editor::resolved_prose_style(&theme, cx);
+            let row = window.pixel_snap(style.body_size * style.body_line_height);
+            let room = COLLAPSED_BODY_MAX_H - 2.0 * (surface::HAIRLINE + PAPER_PAD_Y);
+            let rows = (px(room) / row).floor().max(1.0);
+            let cut = dr_ui::rich_text::RowCut::default();
+            words = words.child(rich.cut_at(&cut));
+            dr_ui::rich_text::WholeRows::new(row * rows, cut, words).into_any_element()
+        } else {
+            words.child(rich).into_any_element()
+        };
         body = body.child(
             div()
                 .id(id("body"))
@@ -4528,10 +4546,7 @@ impl ReviewView {
                 .flex()
                 .flex_col()
                 .role(gpui::Role::Label)
-                .aria_label(text.clone())
-                .when(!self.is_filled && custom_h.is_none(), |d| {
-                    d.max_h(px(COLLAPSED_BODY_MAX_H)).overflow_hidden()
-                })
+                .aria_label(text)
                 .when(custom_h.is_some(), |d| {
                     d.flex_1().min_h_0().overflow_hidden()
                 })
@@ -4545,8 +4560,7 @@ impl ReviewView {
                         .py(px(PAPER_PAD_Y))
                         .when(has_pinwheel, |d| d.pr(px(PAPER_PAD_X + 20.0)))
                         .text_color(if resolved { p.ink(3) } else { p.ink(1) }.solid())
-                        .children(natural_probe)
-                        .child(self.rich_body(item, id("rich-body"), text, &theme, cx)),
+                        .child(words),
                 ),
         );
 
@@ -4613,7 +4627,7 @@ impl ReviewView {
         fallback: SharedString,
         theme: &Theme,
         cx: &gpui::App,
-    ) -> impl IntoElement + use<> {
+    ) -> dr_ui::rich_text::RichTextView {
         let doc = self
             .latest_rich_body(&item.id)
             .filter(|rich| !rich.is_plain_empty())
@@ -5626,19 +5640,39 @@ impl ReviewView {
                     .child(row1_right),
             )
             .child(
-                scroll_x(
-                    ElementId::Name(format!("{}-origin-scroll", self.id).into()),
-                    cx,
-                )
-                .w_full()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(px(rail.item_gap))
-                .child(origin_seg)
-                .when(!narrow, |el| {
-                    el.child(div().flex_1()).child(sort_btn).child(group_btn)
-                }),
+                // What there is no room for beside the sources goes on a line
+                // of its own.
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(rail.item_gap))
+                    .child(
+                        scroll_x(
+                            ElementId::Name(format!("{}-origin-scroll", self.id).into()),
+                            cx,
+                        )
+                        .max_w_full()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .child(origin_seg),
+                    )
+                    .when(!narrow, |el| {
+                        el.child(
+                            div()
+                                .flex_none()
+                                .ml_auto()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(rail.item_gap))
+                                .child(sort_btn)
+                                .child(group_btn),
+                        )
+                    }),
             );
         if narrow && self.toolbar_menu_open {
             let e_sort = entity.clone();

@@ -912,7 +912,6 @@ fn entry_only_grouping_merges_all_modules_and_formats_each_where_label(cx: &mut 
         assert_eq!(v.where_label(&c_patch).as_ref(), "补丁 · 断桥");
         assert_eq!(v.where_label(&c_plot).as_ref(), "情节 · 伏笔 × 第一章");
         assert_eq!(v.where_label(&c_marker).as_ref(), "正文");
-
         assert_eq!(
             v.source_summary(&c_field).and_then(|s| s.1).as_deref(),
             Some("守钟人")
@@ -951,6 +950,38 @@ fn entry_only_grouping_merges_all_modules_and_formats_each_where_label(cx: &mut 
             format!("entry:{eid}/mod-plot"),
         ]
     );
+
+    // With another template, without these modules, the places keep their
+    // names (RMS-014: the cards showed the modules' and fields' ids).
+    out(
+        &e.ws,
+        "entry_template.put",
+        json!({"book": e.book, "template": {"id": "tpl-text-only", "name": "只有正文", "modules": [
+            {"id": "mod-prose", "kind": "prose", "name": "正文"}
+        ]}}),
+    );
+    out(
+        &e.ws,
+        "entry.update",
+        json!({"book": e.book, "id": eid, "template": "tpl-text-only"}),
+    );
+    view.update(cx, |v, cx| v.reload_now(cx));
+    assert!(wait_for(cx, |cx| {
+        view.read_with(cx, |v, _| {
+            let listing = v.listing();
+            let mut items = listing.open.iter().flat_map(|g| g.items.iter());
+            items.any(|i| i.id == c_field && i.unlocated)
+        })
+    }));
+    view.read_with(cx, |v, _| {
+        // Built-in templates have modules of these two ids by other names:
+        // which it was is not known, and not guessed.
+        assert_eq!(v.where_label(&c_module).as_ref(), "");
+        assert_eq!(v.where_label(&c_kv).as_ref(), "兵器");
+        assert_eq!(v.where_label(&c_field).as_ref(), "设定 · 身份");
+        assert_eq!(v.where_label(&c_patch).as_ref(), "补丁 · 断桥");
+        assert_eq!(v.where_label(&c_plot).as_ref(), "情节 · 伏笔 × 第一章");
+    });
 }
 
 #[gpui::test]
@@ -3403,6 +3434,13 @@ fn review_cards_and_comment_editor_follow_entry_prose_settings(cx: &mut TestAppC
         large_collapsed_body_h <= 128.5,
         "collapsed Review card body must stay clamped to 128px max height, got {large_collapsed_body_h}"
     );
+    // Two rows of 48 and the paper round them: no row is cut in two
+    // (X-jny-12).
+    let rows = (large_collapsed_body_h - 2.0 * (1.0 + 7.0)) / 48.0;
+    assert!(
+        (rows - 2.0).abs() < 0.03,
+        "whole rows, not {rows}: {large_collapsed_body_h}"
+    );
 
     cx.update(|window, cx| view.update(cx, |v, cx| v.open_sheet(&cid, window, cx)));
     redraw(cx);
@@ -3937,6 +3975,34 @@ fn the_columns_beside_the_sheet_stay_narrowed_across_width_probe_redraws_and_res
         cx.debug_bounds("review-test-sort").is_none(),
         "narrow toolbar detection must subtract the sheet's width and collapse sort button"
     );
+}
+
+/// In the column at its first width, the order and the grouping are in it to
+/// be pressed (X-edt2-2: they were past its edge).
+#[gpui::test]
+fn the_order_and_the_grouping_are_inside_a_narrow_column(cx: &mut TestAppContext) {
+    use gpui::{px, size};
+
+    let e = env();
+    let ch = chapter(&e, "第一章", "雨夜，钟楼停了。");
+    comment(&e, Some(&ch), "comment", "再短一点。");
+    let (view, _opened, cx) = open_tab(cx, &e, None);
+    for width in [270.0, 313.0, 420.0, 700.0] {
+        cx.simulate_resize(size(px(width), px(900.0)));
+        assert!(wait_for(cx, |cx| !listed_ids(&view, cx).is_empty()));
+        redraw(cx);
+        cx.run_until_parked();
+        redraw(cx);
+        for button in ["review-test-sort", "review-test-group-mode"] {
+            let at = cx
+                .debug_bounds(button)
+                .unwrap_or_else(|| panic!("{button} is not drawn at {width}"));
+            assert!(
+                at.left() >= px(0.0) && at.right() <= px(width),
+                "{button} at {width}: {at:?}"
+            );
+        }
+    }
 }
 
 #[gpui::test]
@@ -5025,8 +5091,8 @@ fn collapsed_card_clamps_body_height_and_bottom_edge_drag_resizes_collapsed_only
     let collapsed_body_before = cx.debug_bounds(body_sel).unwrap();
     let body_h = f32::from(collapsed_body_before.size.height);
     assert!(
-        (120.0..=128.5).contains(&body_h),
-        "collapsed multiline body must clamp at doubled 128px max height, got {body_h}"
+        (100.0..=128.5).contains(&body_h),
+        "collapsed, as many whole rows as 128px hold, got {body_h}"
     );
 
     // Drag collapsed card bottom edge far downward (+500px): must grow up to natural full content

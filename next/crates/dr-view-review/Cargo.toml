@@ -8,6 +8,7 @@ publish.workspace = true
 description = "Review (M18): the right sidebar's Review tab of comments and TODOs, and the comment composer that follows the selection"
 
 [dependencies]
+chrono.workspace = true
 dr-doc.workspace = true
 dr-editor.workspace = true
 dr-i18n.workspace = true

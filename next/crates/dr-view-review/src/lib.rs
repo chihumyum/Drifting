@@ -6,7 +6,8 @@
 //!   or side sheet with auto-saving edits; a TODO completed
 //!   with a check stroke drawn in its round button; jumping to the text.
 //! - The comment composer ([`CommentComposer`]) that comes up beside the
-//!   selected text ([`NewComment`], ⌘⌥M in the prose).
+//!   selected text ([`NewComment`], ⌘⌥M in the prose), or under the field,
+//!   row, patch or cell the keyboard is in.
 //! - The prose side (sand under the anchored words, multi-paragraph anchors
 //!   drawn as dry sand along every row, the ticks, `TODO:` / `待办:`
 //!   markers projected into TODOs) is dr-editor's (`decor`); the two meet in
@@ -45,9 +46,6 @@ actions!(
     ]
 );
 
-/// The key context the composer's shortcut lives in (gpui-prose's editor).
-pub const EDITOR_CONTEXT: &str = gpui_prose::input::KEY_CONTEXT;
-
 /// The composer's shortcut: ⌘⌥M (Ctrl+Alt+M on Windows).
 pub const NEW_COMMENT_KEYS: &str = if cfg!(target_vendor = "apple") {
     "cmd-alt-m"
@@ -55,13 +53,10 @@ pub const NEW_COMMENT_KEYS: &str = if cfg!(target_vendor = "apple") {
     "ctrl-alt-m"
 };
 
-/// The shortcuts of this module.
+/// The shortcuts of this module: ⌘⌥M wherever the keyboard is. What can be
+/// commented on hears it (a text, a field, a row, a patch, a plot's cell).
 pub fn bindings() -> Vec<KeyBinding> {
-    vec![KeyBinding::new(
-        NEW_COMMENT_KEYS,
-        NewComment,
-        Some(EDITOR_CONTEXT),
-    )]
+    vec![KeyBinding::new(NEW_COMMENT_KEYS, NewComment, None)]
 }
 
 /// What changed in a book, as a Review tab reads it.

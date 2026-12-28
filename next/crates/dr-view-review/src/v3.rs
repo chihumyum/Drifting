@@ -443,9 +443,26 @@ pub fn load(ws: &Workspace, book: &str) -> Result<Snapshot> {
                             let definition = header
                                 .effective_template(&templates)
                                 .and_then(|t| t.modules.iter().find(|m| m.id == mod_id));
-                            let module_name = definition
-                                .map(|m| m.name.clone())
-                                .or_else(|| Some(mod_str.clone()));
+                            // Its entry has another template now, without
+                            // the module: it goes by the name it has in the
+                            // one it came from, never by its id. Which one
+                            // that was is not kept; templates share ids, so
+                            // only the field's own or a name they agree on
+                            // is told.
+                            let known = definition.or_else(|| {
+                                let mut of = templates
+                                    .values()
+                                    .filter_map(|t| t.modules.iter().find(|m| m.id == mod_id));
+                                if let Some(m::CommentPart::Field { field }) = &comment.part {
+                                    let has = |m: &&m::ModuleSpec| {
+                                        m.config.defs.iter().any(|d| d.id == field.as_str())
+                                    };
+                                    return of.find(has);
+                                }
+                                let first = of.next()?;
+                                of.all(|m| m.name == first.name).then_some(first)
+                            });
+                            let module_name = known.map(|m| m.name.clone());
                             let entry_mod = Target::Entry {
                                 id: eid.to_string(),
                                 module: Some(mod_str.clone()),
@@ -495,7 +512,7 @@ pub fn load(ws: &Workspace, book: &str) -> Result<Snapshot> {
                                     target: Some(entry_only),
                                     scope_targets: vec![entry_mod],
                                     title,
-                                    module_name: Some(mod_id.to_string()),
+                                    module_name,
                                     retained: false,
                                     target_missing: true,
                                     part_where,
@@ -513,12 +530,10 @@ pub fn load(ws: &Workspace, book: &str) -> Result<Snapshot> {
 
                             match comment.part.as_ref().expect("checked part.is_some()") {
                                 m::CommentPart::Field { field } => {
-                                    let def = definition.and_then(|m| {
+                                    let def = known.and_then(|m| {
                                         m.config.defs.iter().find(|d| d.id == field.as_str())
                                     });
-                                    let label = def
-                                        .map(|d| d.name.clone())
-                                        .unwrap_or_else(|| field.to_string());
+                                    let label = def.map(|d| d.name.clone()).unwrap_or_default();
                                     let val = full
                                         .as_ref()
                                         .and_then(|e| e.fields.get(&mod_id))
@@ -585,15 +600,16 @@ pub fn load(ws: &Workspace, book: &str) -> Result<Snapshot> {
                                         .as_ref();
                                     let row_label = grid
                                         .and_then(|g| g.rows.iter().find(|r| &r.id == row))
-                                        .map(|r| r.label.trim())
-                                        .filter(|s| !s.is_empty())
-                                        .unwrap_or(row.as_str());
+                                        .map(|r| r.label.trim());
                                     let col_label = grid
                                         .and_then(|g| g.cols.iter().find(|c| &c.id == col))
-                                        .map(|c| c.label.trim())
+                                        .map(|c| c.label.trim());
+                                    let label: Vec<&str> = [row_label, col_label]
+                                        .into_iter()
+                                        .flatten()
                                         .filter(|s| !s.is_empty())
-                                        .unwrap_or(col.as_str());
-                                    let label = format!("{row_label} × {col_label}");
+                                        .collect();
+                                    let label = label.join(" × ");
                                     let val = grid
                                         .and_then(|g| g.cells.get(&(row.clone(), col.clone())))
                                         .map(|s| s.trim().to_owned())

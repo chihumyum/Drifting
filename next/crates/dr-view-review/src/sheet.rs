@@ -87,34 +87,24 @@ impl SheetDraft {
     }
 }
 
-/// Formats a Unix timestamp (seconds, or ms defensively) as `YYYY-MM-DD HH:MM` UTC.
+/// Formats a Unix timestamp (seconds, or ms defensively) as
+/// `YYYY-MM-DD HH:MM` in this computer's time.
 pub(crate) fn format_timestamp(raw: i64) -> String {
+    timestamp_in(raw, &chrono::Local)
+}
+
+fn timestamp_in<Z: chrono::TimeZone>(raw: i64, zone: &Z) -> String
+where
+    Z::Offset: std::fmt::Display,
+{
     let secs = if raw.abs() > 10_000_000_000 {
         raw / 1000
     } else {
         raw
     };
-    let days = secs.div_euclid(86_400);
-    let day_secs = secs.rem_euclid(86_400);
-    let hour = day_secs / 3_600;
-    let minute = (day_secs % 3_600) / 60;
-    let (year, month, day) = civil_from_days(days);
-    format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}")
-}
-
-/// Howard Hinnant's civil-from-days algorithm (days since 1970-01-01 -> Y/M/D).
-fn civil_from_days(z: i64) -> (i64, u32, u32) {
-    let z = z + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = (z - era * 146_097) as u64;
-    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe as i64 + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = if m <= 2 { y + 1 } else { y };
-    (y, m as u32, d as u32)
+    chrono::DateTime::from_timestamp(secs, 0)
+        .map(|at| at.with_timezone(zone).format("%Y-%m-%d %H:%M").to_string())
+        .unwrap_or_default()
 }
 
 struct SheetContext<'a> {
@@ -1664,12 +1654,19 @@ impl ReviewView {
 
 #[cfg(test)]
 mod tests {
-    use super::format_timestamp;
+    use super::{format_timestamp, timestamp_in};
 
+    /// In the author's own time (X-exp2-3: in UTC, a comment written in the
+    /// evening said noon).
     #[test]
-    fn formats_unix_seconds_and_millis() {
-        assert_eq!(format_timestamp(0), "1970-01-01 00:00");
-        assert_eq!(format_timestamp(1_700_000_000), "2023-11-14 22:13");
-        assert_eq!(format_timestamp(1_700_000_000_000), "2023-11-14 22:13");
+    fn formats_unix_seconds_and_millis_in_local_time() {
+        let utc = chrono::Utc;
+        assert_eq!(timestamp_in(0, &utc), "1970-01-01 00:00");
+        assert_eq!(timestamp_in(1_700_000_000, &utc), "2023-11-14 22:13");
+        let shanghai = chrono::FixedOffset::east_opt(8 * 3600).unwrap();
+        assert_eq!(timestamp_in(1_700_000_000, &shanghai), "2023-11-15 06:13");
+        let here = timestamp_in(1_700_000_000, &chrono::Local);
+        assert_eq!(format_timestamp(1_700_000_000), here);
+        assert_eq!(format_timestamp(1_700_000_000_000), here);
     }
 }
