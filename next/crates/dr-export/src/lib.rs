@@ -41,8 +41,8 @@ pub use import::{
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 pub use manuscript::pdf_fonts;
 pub use manuscript::{
-    Align, Block, Cover, Format, Language, ListItem, ListKind, Manuscript, Run, Section, language,
-    render, valid_filename,
+    Align, Block, Cover, Format, Language, ListItem, ListKind, LostImage, Manuscript, Rendered,
+    Run, Section, language, render, render_reporting, valid_filename,
 };
 pub use markdown::markdown_filename;
 

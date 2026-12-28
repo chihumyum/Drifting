@@ -998,7 +998,8 @@ fn numbers_para(text: &str, face: usize, style: usize) -> Vec<FontRun> {
     }]
 }
 
-pub(crate) fn write(book: &Book<'_>, database: &Database) -> Result<Vec<u8>, String> {
+/// The PDF, and the characters of the book no installed font can draw.
+pub(crate) fn write(book: &Book<'_>, database: &Database) -> Result<(Vec<u8>, Vec<char>), String> {
     let cjk = book.language.is_cjk();
     let compress = matches!(
         book.language,
@@ -1078,7 +1079,7 @@ pub(crate) fn write(book: &Book<'_>, database: &Database) -> Result<Vec<u8>, Str
     for para in &mut paras {
         para.runs = font_runs(&mut fonts, database, &para.text, &para.spans, &styles, cjk);
     }
-    let number_face = fonts.face_for('0', true, cjk);
+    let number_face = fonts.face_for(database, '0', true, cjk);
     let fonts = fonts;
     let mut shaper = Shaper::new(&fonts);
     let shaped: Vec<Shaped> = paras
@@ -1559,6 +1560,7 @@ pub(crate) fn write(book: &Book<'_>, database: &Database) -> Result<Vec<u8>, Str
     document.set_metadata(metadata);
     document
         .finish()
+        .map(|bytes| (bytes, fonts.undrawn.clone()))
         .map_err(|error| format!("could not write the PDF: {error:?}"))
 }
 
@@ -1604,6 +1606,7 @@ mod tests {
             preferred_font: None,
             cover: None,
             sections: Vec::new(),
+            lost: Vec::new(),
         };
         let book = Book {
             source: &source,
@@ -1656,5 +1659,38 @@ mod tests {
     fn a_header_rows_words_are_bold() {
         assert_eq!(cell_bold(true), [[true, true], [false, false]]);
         assert_eq!(cell_bold(false), [[false, false], [false, false]]);
+    }
+
+    /// U+0378 is no character: no font has it, only Apple's last resort,
+    /// whose box is what must not go into a book unsaid (EXP-009). Joiners
+    /// are not missed.
+    #[test]
+    fn what_no_font_can_draw_is_told() {
+        let source = Manuscript {
+            title: "合成书稿".into(),
+            author: String::new(),
+            identifier: "synthetic".into(),
+            modified: "2026-12-17T08:00:00Z".into(),
+            locale: "zh-CN".into(),
+            preferred_font: None,
+            cover: None,
+            sections: vec![Section::Chapter {
+                title: "雨".into(),
+                show_title: true,
+                depth: None,
+                blocks: vec![Block::Paragraph {
+                    runs: cell("雨\u{378}夜\u{378}，a\u{200d}b\n\u{3000}完。\u{fe0f}"),
+                    align: Align::Justify,
+                    indent: 0,
+                }],
+            }],
+            lost: Vec::new(),
+        };
+        let made =
+            crate::manuscript::render_reporting(&source, crate::manuscript::Format::Pdf).unwrap();
+        assert_eq!(made.undrawn, ['\u{378}']);
+        let docx =
+            crate::manuscript::render_reporting(&source, crate::manuscript::Format::Docx).unwrap();
+        assert!(docx.undrawn.is_empty());
     }
 }
