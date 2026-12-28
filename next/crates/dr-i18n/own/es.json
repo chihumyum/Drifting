@@ -1193,7 +1193,8 @@
     "settingsUnreadable": "No se ha podido leer el archivo de ajustes y se usan los ajustes predeterminados. El archivo anterior se conserva como «{{file}}».",
     "rescued": {
       "under": "«{{from}}» se eliminó definitivamente. Lo que otro dispositivo estaba escribiendo ahí sigue aquí, ahora en «{{home}}»: {{titles}}.",
-      "outermost": "«{{from}}» se eliminó definitivamente. Lo que otro dispositivo estaba escribiendo ahí sigue aquí, ahora en el nivel superior: {{titles}}."
+      "outermost": "«{{from}}» se eliminó definitivamente. Lo que otro dispositivo estaba escribiendo ahí sigue aquí, ahora en el nivel superior: {{titles}}.",
+      "lost": "Se eliminó definitivamente, junto con cambios que aún no se habían sincronizado: {{titles}}."
     },
     "gone": {
       "trashed": "«{{title}}» se movió a Eliminados recientemente.",

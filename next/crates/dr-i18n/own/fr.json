@@ -1193,7 +1193,8 @@
     "settingsUnreadable": "Le fichier des réglages est illisible ; les réglages par défaut sont utilisés. L’ancien fichier est conservé sous « {{file}} ».",
     "rescued": {
       "under": "« {{from}} » a été supprimé définitivement. Ce qu’un autre appareil y écrivait est toujours là, maintenant dans « {{home}} » : {{titles}}.",
-      "outermost": "« {{from}} » a été supprimé définitivement. Ce qu’un autre appareil y écrivait est toujours là, maintenant au premier niveau : {{titles}}."
+      "outermost": "« {{from}} » a été supprimé définitivement. Ce qu’un autre appareil y écrivait est toujours là, maintenant au premier niveau : {{titles}}.",
+      "lost": "Supprimé définitivement, avec des modifications qui n’étaient pas encore synchronisées : {{titles}}."
     },
     "gone": {
       "trashed": "« {{title}} » a été placé dans les suppressions récentes.",

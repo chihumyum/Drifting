@@ -1,14 +1,14 @@
 //! The workspace: the open library, the open books and prose documents, the
 //! event bus, the journal, and the entry points every caller uses.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::{Arc, Mutex, Weak};
 
 use dr_doc::prose::{BorrowedProse, ProseReader};
 use dr_doc::v3::CollectionV3 as Collection;
 use dr_model::DocId;
-use dr_model::id::BookId;
+use dr_model::id::{BookId, EntryId};
 use dr_store::{
     DocHandle, Library, LibraryOptions, LibrarySubscription, OpenDoc, StoreError, StoreEvent,
 };
@@ -178,40 +178,99 @@ pub(crate) struct ProseSlot {
 /// dr-doc's deterministic background repair of a book document, as one
 /// write with origin `repair` when there is anything to repair (cheap to
 /// ask: dr-doc's `needs_repair`). Run when a book opens and after remote
-/// updates arrive. The author is told what it saved ([`Rescued`]).
+/// updates arrive. The author is told what it saved ([`Rescued`]) and what
+/// it could not ([`Lost`]).
 fn repair_book(inner: &Inner, slot: &BookSlot) -> Result<()> {
-    if !slot.reader_v3.view().needs_repair() {
+    let bodiless = bodiless(inner, slot)?;
+    if bodiless.is_empty() && !slot.reader_v3.view().needs_repair() {
         return Ok(());
     }
     let book = slot.book.clone();
-    let rescued = holder::write(&slot.handle, dr_store::Origin::Repair, None, move |doc| {
-        let b = dr_doc::v3::BorrowedBookV3::new(doc, &book)?;
-        let plan = b.view().repair_plan();
-        if plan.is_empty() {
-            return Ok(Vec::new());
-        }
-        b.txn().apply_repair(&plan)?;
-        let v = b.view();
-        Ok(plan
-            .rescued
-            .into_iter()
-            .map(|r| Rescued {
+    let (rescued, lost) =
+        holder::write(&slot.handle, dr_store::Origin::Repair, None, move |doc| {
+            let b = dr_doc::v3::BorrowedBookV3::new(doc, &book)?;
+            let lost = |entry, title| Lost {
                 book: book.clone(),
-                title: r.title,
-                from: r.from,
-                home: r.home.and_then(|h| v.entry_raw(&h)).map(|h| h.title),
-                entry: r.id,
-            })
-            .collect::<Vec<_>>())
-    })?;
+                entry,
+                title,
+            };
+            let plan = b.view().repair_plan();
+            if !plan.is_empty() {
+                b.txn().apply_repair(&plan)?;
+            }
+            let v = b.view();
+            let rescued: Vec<_> = plan
+                .rescued
+                .into_iter()
+                .map(|r| Rescued {
+                    book: book.clone(),
+                    title: r.title,
+                    from: r.from,
+                    home: r.home.and_then(|h| v.entry_raw(&h)).map(|h| h.title),
+                    entry: r.id,
+                })
+                .collect();
+            let mut gone: Vec<_> = plan.gone.into_iter().map(|g| lost(g.id, g.title)).collect();
+            for id in bodiless {
+                let entries: BTreeMap<_, _> = v
+                    .entries_raw()
+                    .into_iter()
+                    .map(|e| (e.id.clone(), e))
+                    .collect();
+                let Some(e) = entries.get(&id) else { continue };
+                let with = if e.is_trashed() {
+                    dr_model::v3::trashed_with(&entries, &id)
+                } else {
+                    gone.push(lost(id.clone(), e.title.clone()));
+                    [id].into()
+                };
+                b.txn().entries().purge_entries(&with, e.parent.as_ref())?;
+            }
+            Ok((rescued, gone))
+        })?;
+    for r in &rescued {
+        log::warn!("book {}: entry {} had lost its place", r.book, r.entry);
+    }
     if !rescued.is_empty() {
-        for r in &rescued {
-            log::warn!("book {}: entry {} had lost its place", r.book, r.entry);
-        }
         lock(&inner.rescued).extend(rescued);
         events::publish(&inner.bus, &WsEvent::Rescued(slot.book.clone()));
     }
+    inner.tell_lost(lost);
     Ok(())
+}
+
+/// The entries of the book whose bodies were deleted for good on another
+/// device (only [`entry.purge`](crate::commands) deletes one while its book
+/// stays) while they were being moved, or taken out of Recently Deleted,
+/// here: what was deleted for good stays so (`kernel-v5.md` §16), and nobody
+/// could write in them.
+fn bodiless(inner: &Inner, slot: &BookSlot) -> Result<BTreeSet<EntryId>> {
+    let library = &inner.lib;
+    let book = slot.book.as_str();
+    let purged = library.purged_docs(Some(book))?;
+    // Those open in an editor are deleted once closed.
+    let waiting = library.quarantined()?.into_iter().filter(|aside| {
+        aside.reason == dr_store::QuarantineReason::Busy && aside.book_id.as_deref() == Some(book)
+    });
+    let bodies = purged
+        .into_iter()
+        .map(|doc| doc.doc_id)
+        .chain(waiting.filter_map(|aside| aside.subject))
+        .filter_map(|doc| match DocId::parse(&doc) {
+            Ok(DocId::Body(body)) => Some(body.entry().clone()),
+            _ => None,
+        })
+        .collect();
+    Ok(slot.reader_v3.view().stored_among(bodies))
+}
+
+/// An entry deleted for good whose changes from before the deletion was
+/// known went with it: words written in it here, or where it was put.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Lost {
+    pub book: BookId,
+    pub entry: EntryId,
+    pub title: String,
 }
 
 /// An entry that was being put into another one while a second device deleted
@@ -272,6 +331,8 @@ pub(crate) struct Inner {
     active_book: Mutex<Option<BookId>>,
     /// [`Workspace::take_rescued`].
     rescued: Mutex<Vec<Rescued>>,
+    /// [`Workspace::take_lost`], and which were told of before.
+    lost: Mutex<(Vec<Lost>, BTreeSet<EntryId>)>,
     sync_controller: Mutex<Option<Arc<dyn SyncController>>>,
     /// Saves template working copies over their templates after each write
     /// (`WORKING-COPY-LOCAL`).
@@ -351,6 +412,7 @@ impl Workspace {
             auto_links: std::sync::atomic::AtomicBool::new(true),
             backfill: Arc::default(),
             rescued: Mutex::default(),
+            lost: Mutex::default(),
             active_book: Mutex::new(None),
             sync_controller: Mutex::new(None),
             saver: Arc::default(),
@@ -1107,6 +1169,38 @@ impl Workspace {
     /// (after [`WsEvent::Rescued`], and once for what came before).
     pub fn take_rescued(&self) -> Vec<Rescued> {
         std::mem::take(&mut *lock(&self.inner.rescued))
+    }
+
+    /// What went with entries deleted for good since this was last asked, as
+    /// [`Self::take_rescued`].
+    pub fn take_lost(&self) -> Vec<Lost> {
+        std::mem::take(&mut lock(&self.inner.lost).0)
+    }
+
+    /// Another device deleted the body `doc_id` for good, and with it words
+    /// that were only here ([`crate::sync::unsent_words`]).
+    pub fn words_lost(&self, book: &str, doc_id: &str) {
+        let (Ok(book), Ok(DocId::Body(body))) = (BookId::parse(book), DocId::parse(doc_id)) else {
+            return;
+        };
+        let entry = body.entry().clone();
+        let slot = lock(&self.inner.books).get(&book).cloned();
+        let title = match slot {
+            Some(slot) => slot.reader_v3.view().title_even_gone(&entry),
+            None => self
+                .library()
+                .load_copy(&format!("book:{book}"))
+                .ok()
+                .and_then(|doc| {
+                    let b = dr_doc::v3::BorrowedBookV3::new(&doc, &book).ok()?;
+                    b.view().title_even_gone(&entry)
+                }),
+        };
+        self.inner.tell_lost(vec![Lost {
+            book,
+            entry,
+            title: title.unwrap_or_default(),
+        }]);
     }
 
     /// Forget undo journal rows and per-book concurrency gates after a book is
@@ -2196,6 +2290,24 @@ fn removed_by(slot: &BookSlot, changes: &[EntityChange]) -> Vec<RemovedEntity> {
 }
 
 impl Inner {
+    fn tell_lost(&self, lost: Vec<Lost>) {
+        let mut told = Vec::new();
+        {
+            let mut known = lock(&self.lost);
+            for l in lost {
+                if known.1.insert(l.entry.clone()) {
+                    log::warn!("book {}: entry {} went with its changes", l.book, l.entry);
+                    told.push(l.book.clone());
+                    known.0.push(l);
+                }
+            }
+        }
+        told.dedup();
+        for book in told {
+            events::publish(&self.bus, &WsEvent::Rescued(book));
+        }
+    }
+
     /// After a commit of `slot`'s book that can change an entry's
     /// 「自动链接」 (on the holder thread, right after it): the switches it
     /// turned on, of entries that were there and stay out of Recently

@@ -40,7 +40,8 @@ pub use novel::{
 };
 pub use raw::raw_document_state;
 pub use read::{
-    BookGraphV3, BookViewV3, EntrySnapshotV3, RepairPlanV3, RescuedEntry, TimelineFieldV3,
+    BookGraphV3, BookViewV3, EntrySnapshotV3, GoneEntry, RepairPlanV3, RescuedEntry,
+    TimelineFieldV3,
 };
 pub use record::{RecordKeyV3, RecordReaderV3, RecordStateV3};
 pub use structure::{

@@ -16,7 +16,7 @@ use dr_store::{
     DocInfo, Library, QuarantineEntry, QuarantineReason, Quarantined, StoreError, SyncChannel,
     UpdateOutcome,
 };
-use dr_workspace::sync::{Awaited, is_blank_body};
+use dr_workspace::sync::{Awaited, is_blank_body, unsent_words};
 use loro::VersionVector;
 
 use crate::client::{Arrival, Download, ObjectRef};
@@ -739,8 +739,16 @@ impl SyncEngine {
         }
         let book = doc.book_id.as_deref();
         let catalog = book.is_some_and(|b| doc.doc_id == format!("book:{b}"));
+        let unsent = workspace.is_some()
+            && unsent_words(library, &doc.doc_id).unwrap_or_else(|e| {
+                log::warn!("sync: what {} had is not known: {e}", doc.doc_id);
+                false
+            });
         library.apply_remote_purge(&doc, catalog)?;
         cycle.report.applied_purges += 1;
+        if unsent && let (Some(ws), Some(book)) = (&workspace, book) {
+            ws.words_lost(book, &doc.doc_id);
+        }
         // Its last document takes a book with it.
         if let Some(book) = book
             && library.book_purged(book)?

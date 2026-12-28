@@ -2452,6 +2452,12 @@ impl<'a> BookTxnV3<'a> {
             entries.tree.enable_fractional_index(0);
             entries.tree.mov(entry.node, home)?;
         }
+        for entry in &plan.gone {
+            entries.tree.delete(entry.node)?;
+        }
+        if !plan.gone.is_empty() {
+            entries.prune_relations()?;
+        }
         Ok(())
     }
 }

@@ -194,7 +194,9 @@ pub enum WsEvent {
     Removed(Removed),
     Prose(ProseChanged),
     /// Entries of a book were saved from an entry another device deleted for
-    /// good ([`Workspace::take_rescued`](crate::Workspace::take_rescued)).
+    /// good ([`Workspace::take_rescued`](crate::Workspace::take_rescued)), or
+    /// went with it
+    /// ([`Workspace::take_lost`](crate::Workspace::take_lost)).
     Rescued(BookId),
     /// A local-only table changed (dr-store's assets, settlements, derived
     /// index, sync state, and the workspace journal).

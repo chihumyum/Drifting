@@ -161,6 +161,36 @@ pub fn is_blank_body(lib: &dr_store::Library, doc_id: &str) -> dr_store::Result<
         .is_none_or(|head| head.vv.iter().all(|(peer, _)| *peer == genesis)))
 }
 
+/// Whether the body `doc_id` has words here that the account never got:
+/// nobody who deletes it elsewhere can have seen them. What linking and
+/// other marks changed is no word.
+pub fn unsent_words(lib: &dr_store::Library, doc_id: &str) -> dr_store::Result<bool> {
+    let Ok(id @ dr_model::DocId::Body(_)) = dr_model::DocId::parse(doc_id) else {
+        return Ok(false);
+    };
+    let sent = lib.remote_vv(doc_id)?;
+    if lib
+        .head(doc_id)?
+        .is_none_or(|head| dr_store::vv::covers(&sent, &head.vv))
+        || is_blank_body(lib, doc_id)?
+    {
+        return Ok(false);
+    }
+    let now = lib.load_copy(doc_id)?;
+    let have = now.oplog_vv();
+    let sent: loro::VersionVector = sent
+        .iter()
+        .filter_map(|(peer, end)| Some((*peer, *have.get(peer)?.min(end))))
+        .collect();
+    let before = now.fork_at(&now.vv_to_frontiers(&sent))?;
+    let text = |doc: &loro::LoroDoc| {
+        dr_doc::prose::ProseReader::from_loro(id.clone(), doc)
+            .map(|prose| prose.view().plain_text())
+            .ok()
+    };
+    Ok(text(&now) != text(&before))
+}
+
 /// Whether `info` is a body or template a project registered and no editor
 /// opened yet: nothing is stored for it, and whoever opens it first, here or
 /// on another device, starts from the same genesis.

@@ -1187,7 +1187,8 @@
     "settingsUnreadable": "Die Einstellungsdatei konnte nicht gelesen werden, daher gelten die Standardeinstellungen. Die alte Datei wurde als „{{file}}“ behalten.",
     "rescued": {
       "under": "„{{from}}“ wurde endgültig gelöscht. Was ein anderes Gerät gerade darin schrieb, ist noch da, jetzt in „{{home}}“: {{titles}}.",
-      "outermost": "„{{from}}“ wurde endgültig gelöscht. Was ein anderes Gerät gerade darin schrieb, ist noch da, jetzt auf der obersten Ebene: {{titles}}."
+      "outermost": "„{{from}}“ wurde endgültig gelöscht. Was ein anderes Gerät gerade darin schrieb, ist noch da, jetzt auf der obersten Ebene: {{titles}}.",
+      "lost": "Endgültig gelöscht, samt Änderungen, die noch nicht synchronisiert waren: {{titles}}."
     },
     "gone": {
       "trashed": "„{{title}}“ wurde nach „Zuletzt gelöscht“ verschoben.",

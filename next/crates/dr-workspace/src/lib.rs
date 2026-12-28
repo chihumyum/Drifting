@@ -68,6 +68,6 @@ pub use registry::{Access, Concurrency, Op, Registry, Spec, registry};
 pub use sync::{Settled, SyncController, SyncNowOutput, SyncStatusSnapshot};
 pub use trash::Expired;
 pub use workspace::{
-    LayoutPositions, QuitReport, Rescued, ShutdownRefused, Undone, WeakWorkspace, Workspace,
+    LayoutPositions, Lost, QuitReport, Rescued, ShutdownRefused, Undone, WeakWorkspace, Workspace,
     WorkspaceOptions, library_options,
 };

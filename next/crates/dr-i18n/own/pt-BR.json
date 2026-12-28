@@ -1193,7 +1193,8 @@
     "settingsUnreadable": "Não foi possível ler o arquivo de ajustes, e os ajustes padrão estão em uso. O arquivo antigo foi mantido como “{{file}}”.",
     "rescued": {
       "under": "“{{from}}” foi excluído definitivamente. O que outro dispositivo estava escrevendo ali continua aqui, agora em “{{home}}”: {{titles}}.",
-      "outermost": "“{{from}}” foi excluído definitivamente. O que outro dispositivo estava escrevendo ali continua aqui, agora no nível superior: {{titles}}."
+      "outermost": "“{{from}}” foi excluído definitivamente. O que outro dispositivo estava escrevendo ali continua aqui, agora no nível superior: {{titles}}.",
+      "lost": "Excluído definitivamente, junto com alterações que ainda não tinham sido sincronizadas: {{titles}}."
     },
     "gone": {
       "trashed": "“{{title}}” foi para Excluídos recentemente.",
