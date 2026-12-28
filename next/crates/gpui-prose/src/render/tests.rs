@@ -58,6 +58,44 @@ fn advance(cx: &mut VisualTestContext, by: Duration) {
     draw(cx);
 }
 
+/// The end of a selection that moves is kept in sight as the caret is, and a
+/// range selected from outside (a match gone to) is brought there clear of
+/// what covers the page's top (X-edt2-3).
+#[gpui::test]
+fn the_moving_end_of_a_selection_stays_in_sight(cx: &mut TestAppContext) {
+    let paragraphs: Vec<_> = (0..40).map(|_| (BlockKind::Body, LONG)).collect();
+    let (editor, cx) = editor(cx, &paragraphs);
+    cx.simulate_resize(size(px(500.), px(400.)));
+    draw(cx);
+    let len = LONG.chars().count() + 1;
+    let row = |editor: &Entity<ProseEditor>, cx: &mut VisualTestContext, at: usize| {
+        for _ in 0..3 {
+            draw(cx);
+        }
+        let row = editor.read_with(cx, |e, _| e.range_bounds(0, at..at + 1));
+        row.unwrap_or_else(|| panic!("{at} is not drawn"))
+    };
+    editor.update_in(cx, |e, window, cx| {
+        e.set_covered(px(42.), px(0.), window, cx);
+        e.select(0, 0..0, window, cx);
+    });
+    // Down a row at a time, to and past the foot of the view, and back up;
+    // from the fourth row, the first ones being at the top with nothing over
+    // them to scroll, and not at a paragraph's end, whose next character is
+    // two rows.
+    let within = |at: &usize| at % len < len - 1;
+    for at in (80..len * 6).step_by(12).filter(within) {
+        editor.update_in(cx, |e, window, cx| e.select(0, 0..at, window, cx));
+        let row = row(&editor, cx, at);
+        assert!(row.top() >= px(42.) && row.bottom() <= px(400.), "{row:?}");
+    }
+    for at in (80..len * 6).step_by(40).rev().filter(within) {
+        editor.update_in(cx, |e, window, cx| e.select(0, at..at + 1, window, cx));
+        let row = row(&editor, cx, at);
+        assert!(row.top() >= px(42.) && row.bottom() <= px(400.), "{row:?}");
+    }
+}
+
 fn comment(id: &str, range: std::ops::Range<usize>) -> Decoration {
     Decoration::new(
         id.to_string(),
@@ -1104,4 +1142,37 @@ fn fit_content_drops_trailing_paragraph_spacing_on_last_line_only(cx: &mut TestA
         assert_eq!(e.para_metrics(0, 0).pad_bottom, expected_spacing);
         assert_eq!(e.para_metrics(0, 1).pad_bottom, 0.);
     });
+}
+
+/// X-edt2-5: the scrollbar's thumb is held and dragged, the pointer beside
+/// the strip or not, and a press under it goes there. Neither touches the
+/// selection.
+#[gpui::test]
+fn the_scroll_thumb_is_dragged(cx: &mut TestAppContext) {
+    let paragraphs: Vec<(BlockKind, &str)> = vec![(BlockKind::Body, LONG); 120];
+    let (editor, cx) = editor(cx, &paragraphs);
+    draw(cx);
+    let window = cx.update(|window, _| window.viewport_size());
+    let x = window.width - px(6.);
+    let at = |cx: &mut VisualTestContext| editor.update(cx, |e, _| e.scroll_y());
+    let caret = editor.update(cx, |e, _| e.selection());
+    let (y, total) = at(cx);
+    assert_eq!(y, 0.);
+    let none = Modifiers::default();
+    cx.simulate_mouse_down(point(x, px(5.)), MouseButton::Left, none);
+    cx.simulate_mouse_move(point(x - px(300.), px(205.)), MouseButton::Left, none);
+    draw(cx);
+    let (y, _) = at(cx);
+    let went = y / total;
+    assert!((went - 200. / 700.).abs() < 0.03, "200 of 700 px: {went}");
+    cx.simulate_mouse_up(point(x, px(205.)), MouseButton::Left, none);
+    cx.simulate_mouse_move(point(x, px(600.)), None, none);
+    draw(cx);
+    assert!((at(cx).0 - y).abs() < 60., "let go, it stays");
+
+    cx.simulate_click(point(x, px(600.)), none);
+    draw(cx);
+    let (y, total) = at(cx);
+    assert!((y / total - 600. / 700.).abs() < 0.1, "{}", y / total);
+    assert_eq!(editor.update(cx, |e, _| e.selection()), caret);
 }

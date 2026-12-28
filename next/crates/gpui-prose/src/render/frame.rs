@@ -158,6 +158,8 @@ pub struct FrameCache {
     /// Decorations painted this frame (for placing things next to them, and
     /// for tests).
     pub decorations: Vec<PaintedDecoration>,
+    /// What the page is to bring into sight once this frame is painted.
+    pub wanted: Option<Bounds<Pixels>>,
 }
 
 impl FrameCache {

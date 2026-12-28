@@ -816,6 +816,77 @@ fn the_find_bar_steps_through_matches_and_live_words_follow(cx: &mut TestAppCont
     assert!(cleared, "the query went with the bar");
 }
 
+/// With a screen reader reading the window, the caret goes from chapter to
+/// chapter with the page after it, and the halves of a split swap: nothing is
+/// told to it twice in one frame (X-edt-2, X-win2-1: a debug build stopped).
+#[gpui::test]
+fn a_screen_reader_is_told_of_each_thing_once(cx: &mut TestAppContext) {
+    let (_dir, lib) = slow_clock();
+    let (view, cx) = setup_with(cx, SettingsFile::in_memory(), None, Some(lib));
+    wait_for(&view, cx, |ws| !ws.book.is_empty());
+    cx.simulate_accessibility_activation();
+    let book = view.read_with(cx, |ws, _| ws.book.v3().unwrap().roots[0].clone());
+    let book = Target::Book(book.parse().unwrap());
+    view.update(cx, |ws, cx| ws.open(book.clone(), Open::KEEP, cx));
+    let page = open_page(&view, cx, &book);
+    let prose = cx.update(|_, cx| page.prose(cx));
+    cx.simulate_resize(gpui::size(gpui::px(1200.0), gpui::px(420.0)));
+    cx.update(|window, cx| {
+        prose.update(cx, |p, cx| {
+            p.select(0, 0..0, window, cx);
+            window.focus(&p.focus_handle(cx), cx);
+        })
+    });
+    draw(cx);
+    let mut presses = 0;
+    while prose.read_with(cx, |p, _| p.selection().chapter) < 2 {
+        keys(cx, "down");
+        cx.run_until_parked();
+        for _ in 0..2 {
+            cx.update(|window, cx| {
+                window.simulate_next_frame(cx);
+                window.draw(cx).clear(cx);
+            });
+        }
+        presses += 1;
+        assert!(presses < 400, "the caret does not get on");
+        let caret = prose.read_with(cx, |p, _| p.caret_bounds());
+        let caret = caret.unwrap_or_else(|| panic!("press {presses}: no caret in sight"));
+        assert!(
+            caret.top() >= gpui::px(0.0) && caret.bottom() <= gpui::px(420.0),
+            "press {presses}: {caret:?}"
+        );
+    }
+
+    let (first, second) = view.read_with(cx, |ws, _| (chapter_of(ws, 0), chapter_of(ws, 1)));
+    view.update(cx, |ws, cx| {
+        ws.open(first.clone(), Open::KEEP, cx);
+        ws.open(second.clone(), Open::KEEP, cx);
+        let tab = ws.nav.active_index().unwrap() - 1;
+        assert!(ws.nav.split_with(tab, dr_shell::nav::Side::Right));
+        cx.notify();
+    });
+    wait_for(&view, cx, |ws| {
+        [&first, &second].iter().all(|t| ws.page_view(t).is_some())
+    });
+    let half = view.read_with(cx, |ws, _| ws.page_view(&second).cloned());
+    cx.update(|window, cx| {
+        let focus = half.unwrap().prose(cx).focus_handle(cx);
+        window.focus(&focus, cx)
+    });
+    draw(cx);
+    view.update(cx, |ws, cx| {
+        let index = ws.nav.active_index().unwrap();
+        assert!(ws.nav.swap_split(index));
+        cx.notify();
+    });
+    for _ in 0..30 {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(16));
+        draw(cx);
+    }
+}
+
 /// The acceptance of F6's third milestone: a chapter written in the app is
 /// kept. Typing, Enter, ⌘Z and ⌘⇧Z go through the keymap (the edit menu's
 /// bindings, handed to the editor), switching chapters keeps the first

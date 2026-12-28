@@ -82,6 +82,9 @@ pub struct ProseEditor {
     pub(crate) playback: crate::playback::PlaybackState,
     /// Marks a bare caret's toggles (⌘B before typing) put on the next text.
     pub(crate) pending_marks: Vec<MarkOverride>,
+    /// The scrollbar's thumb is held, this far down from its top
+    /// (`render::thumb`).
+    pub(crate) thumb: Option<f64>,
     pub(crate) frame: Rc<RefCell<FrameCache>>,
     pub(crate) layouts: Rc<RefCell<LayoutCache>>,
     pub(crate) heights: Rc<RefCell<HeightIndex>>,
@@ -191,6 +194,7 @@ impl ProseEditor {
             typing_over: None,
             playback: Default::default(),
             pending_marks: Vec::new(),
+            thumb: None,
             frame: Rc::default(),
             layouts: Rc::default(),
             heights: Rc::new(RefCell::new(heights)),
@@ -836,7 +840,27 @@ impl ProseEditor {
         self.to_line = None;
     }
 
+    /// What the frame asked to be in sight, brought there by the next one
+    /// ([`FrameCache::wanted`](crate::render::frame::FrameCache)): as the
+    /// list does while it lays one out.
+    fn go_to_wanted(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let Some(wanted) = self.frame.borrow_mut().wanted.take() else {
+            return;
+        };
+        let view = self.list.viewport_bounds();
+        let by = if wanted.top() < view.top() {
+            wanted.top() - view.top()
+        } else if wanted.bottom() > view.bottom() {
+            wanted.bottom() - view.bottom()
+        } else {
+            return;
+        };
+        self.scroll_by_estimate(f64::from(f32::from(by)), cx);
+        Self::draw_again(window, cx);
+    }
+
     fn after_paint(&mut self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        self.go_to_wanted(window, cx);
         let asked = std::mem::take(&mut self.autoscroll);
         if asked || self.to_line.is_some() {
             self.glide_to_line(asked, window, cx);
@@ -1518,16 +1542,12 @@ impl Render for ProseEditor {
         self.cursor_rect.set(None);
         let entity = cx.entity();
         let (scroll_y, total) = self.scroll_y();
-        let viewport = self.list.viewport_bounds().size.height;
         let fit = self.options.fit_content;
         let flow = self.is_flow();
-        let thumb =
-            (!fit && !flow && total > 0. && f64::from(f32::from(viewport)) < total).then(|| {
-                let view = f64::from(f32::from(viewport));
-                let height = (view / total * view).max(24.);
-                let top = (scroll_y / total * view).min(view - height);
-                (px(top as f32), px(height as f32))
-            });
+        let thumb = (!fit && !flow)
+            .then(|| crate::render::thumb::place(scroll_y, total, self.view_height()))
+            .flatten()
+            .map(|(top, height)| (px(top as f32), px(height as f32)));
         div()
             .id("prose-editor")
             .key_context(KEY_CONTEXT)
@@ -1612,6 +1632,10 @@ impl Render for ProseEditor {
                         .size_full(),
                     )
                 }
+            })
+            // A finger scrolls the text itself.
+            .when(thumb.is_some() && !self.touch(), |root| {
+                root.child(self.thumb_strip(cx))
             })
             .when(!fit && !flow, |root| root.child(self.scroll_ticks(cx)))
             .children(thumb.map(|(top, height)| {
