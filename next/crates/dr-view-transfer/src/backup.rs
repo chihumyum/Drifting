@@ -422,7 +422,7 @@ pub fn restore_path(
                 let mut staged = staged?;
                 let names = book_names(&lib);
                 staged.name_current(names.clone());
-                Ok(Staged::Backup(staged, names))
+                Ok(Staged::Backup(Box::new(staged), names))
             }
         }
     });
@@ -447,7 +447,7 @@ pub fn restore_path(
                 });
                 return;
             }
-            Ok(Staged::Backup(staged, here)) => Ok((staged, here)),
+            Ok(Staged::Backup(staged, here)) => Ok((*staged, here)),
             Err(e) => Err(e),
         };
         shown.update(cx, |d, cx| match staged {
@@ -520,7 +520,7 @@ pub fn restore_path(
 enum Staged {
     /// One of this build's backups, ready to replace the library, and what
     /// the books here are called.
-    Backup(StagedBackup, HashMap<String, String>),
+    Backup(Box<StagedBackup>, HashMap<String, String>),
     /// A 0.1 backup, extracted for the 0.1 import into this folder.
     Legacy(PathBuf),
 }

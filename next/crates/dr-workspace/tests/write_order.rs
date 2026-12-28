@@ -382,7 +382,7 @@ fn a_project_whose_making_was_cut_short_leaves_nothing() {
         ("in_book", false),
         ("journal", true),
     ] {
-        let ws = Workspace::open_dir(&killed.path().join(point), "test").unwrap();
+        let ws = Workspace::open_dir(killed.path().join(point), "test").unwrap();
         let books = ids(&ws.call(&Actor::User, "book.list", json!({})).unwrap()["output"]);
         let mut owners: Vec<_> = ws
             .library()
