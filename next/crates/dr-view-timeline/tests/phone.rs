@@ -639,7 +639,10 @@ fn a_finger_taken_away_puts_the_card_back(cx: &mut TestAppContext) {
     assert!(phone.seen("v3-drag-slab".into()).is_none());
     phone.frame();
     assert_eq!(phone.stored(0), (Some(1.0), vec![0]));
-    assert_eq!(phone.card(0, 0).unwrap().center(), from);
+    // It glides back.
+    phone.wait("the card to be back", |phone| {
+        phone.card(0, 0).map(|card| card.center()) == Some(from)
+    });
 }
 
 /// A pin held and carried goes along the scale; tapped it opens what can be
