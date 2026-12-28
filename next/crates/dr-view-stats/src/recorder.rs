@@ -46,8 +46,9 @@ pub trait Source: Send + 'static {
         true
     }
     /// The book's live chapters (prose document ids) with their indexed
-    /// words; `None` when the book cannot be read now.
-    fn chapters(&self, book: &str) -> Option<Vec<(String, u64)>>;
+    /// words (`None`: not indexed yet); `None` when the book cannot be read
+    /// now.
+    fn chapters(&self, book: &str) -> Option<Vec<(String, Option<u64>)>>;
     /// A document's indexed words (`None`: not indexed).
     fn words(&self, doc: &str) -> Option<u64>;
     /// This device's stored words for `day` (0 when none).
@@ -136,7 +137,12 @@ impl<S: Source> Tracker<S> {
         if self.books.contains_key(book) {
             return true;
         }
-        let Some(chapters) = self.source.chapters(book) else {
+        // The day begins with what every chapter has: all of them indexed.
+        let indexed = self.source.chapters(book).and_then(|chapters| {
+            let words = chapters.into_iter().map(|(doc, w)| Some((doc, w?)));
+            words.collect::<Option<Vec<(String, u64)>>>()
+        });
+        let Some(chapters) = indexed else {
             self.unreadable.insert(book.to_owned());
             return false;
         };
@@ -230,7 +236,7 @@ impl<S: Source> Tracker<S> {
         };
         self.roll(book, today, now);
         let t = self.books.get_mut(book).expect("checked above");
-        let fresh: HashMap<String, u64> = now_chapters.into_iter().collect();
+        let fresh: HashMap<String, Option<u64>> = now_chapters.into_iter().collect();
         let gone: Vec<String> = t
             .chapters
             .keys()
@@ -245,6 +251,12 @@ impl<S: Source> Tracker<S> {
         }
         for (doc, w) in fresh {
             if !t.chapters.contains_key(&doc) {
+                if w.is_none() {
+                    // Made just now, not indexed yet: what it was made with
+                    // is no writing, what is written in it from here on is.
+                    self.pending.remove(&doc);
+                }
+                let w = w.unwrap_or(0);
                 t.total += w as i64;
                 t.baseline += w as i64;
                 t.chapters.insert(doc.clone(), w);
@@ -360,16 +372,14 @@ impl Source for WorkspaceSource {
             .unwrap_or(false)
     }
 
-    fn chapters(&self, book: &str) -> Option<Vec<(String, u64)>> {
+    fn chapters(&self, book: &str) -> Option<Vec<(String, Option<u64>)>> {
         let loaded = crate::v3::load(&self.ws, book, crate::v3::Scope::Book).ok()?;
-        if !loaded.has_book {
-            return None;
-        }
-        loaded
-            .manuscript
-            .into_iter()
-            .map(|d| Some((d.id, d.metrics?.words)))
-            .collect()
+        loaded.has_book.then(|| {
+            let documents = loaded.manuscript.into_iter();
+            documents
+                .map(|d| (d.id, d.metrics.map(|m| m.words)))
+                .collect()
+        })
     }
 
     fn words(&self, doc: &str) -> Option<u64> {

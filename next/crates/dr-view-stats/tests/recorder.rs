@@ -34,12 +34,12 @@ impl Fake {
 }
 
 impl Source for Fake {
-    fn chapters(&self, book: &str) -> Option<Vec<(String, u64)>> {
+    fn chapters(&self, book: &str) -> Option<Vec<(String, Option<u64>)>> {
         let s = self.0.lock().unwrap();
         let docs = s.chapters.get(book)?;
         Some(
             docs.iter()
-                .map(|d| (d.clone(), s.words.get(d).copied().unwrap_or(0)))
+                .map(|d| (d.clone(), s.words.get(d).copied()))
                 .collect(),
         )
     }
@@ -130,6 +130,41 @@ fn chapters_that_come_or_go_are_not_writing() {
     // Writing in the trashed chapter no longer does.
     write(&fake, &mut t, "node:c", 400, true, &today);
     assert_eq!(t.today("b"), Some(30));
+}
+
+/// Words written in a chapter made just now count, though its index was not
+/// there when it came (X-ent2-4: none did until the chapter was given a name).
+#[test]
+fn a_chapter_made_just_now_counts_from_its_first_word() {
+    let (fake, mut t) = book();
+    let today = day("2026-11-08");
+    t.track("b", &today);
+    let come = |doc: &str| {
+        fake.with(|s| s.chapters.get_mut("b").unwrap().push(doc.into()));
+    };
+    // Made here: its empty text is a change of its own, before the book's.
+    t.prose("node:new", Some("b"), true, &today, Instant::now());
+    come("node:new");
+    t.chapters_changed("b", &today, Instant::now());
+    assert_eq!(t.today("b"), Some(0));
+    write(&fake, &mut t, "node:new", 10, true, &today);
+    assert_eq!(t.today("b"), Some(10));
+    write(&fake, &mut t, "node:new", 24, true, &today);
+    assert_eq!(t.today("b"), Some(24));
+    // Made with words in it, they are no writing; nor are another device's.
+    t.prose("node:filled", Some("b"), true, &today, Instant::now());
+    come("node:filled");
+    t.chapters_changed("b", &today, Instant::now());
+    fake.with(|s| {
+        s.words.insert("node:filled".into(), 300);
+    });
+    t.indexed("node:filled", &today, Instant::now());
+    come("node:theirs");
+    t.chapters_changed("b", &today, Instant::now());
+    write(&fake, &mut t, "node:theirs", 500, false, &today);
+    assert_eq!(t.today("b"), Some(24));
+    write(&fake, &mut t, "node:filled", 305, true, &today);
+    assert_eq!(t.today("b"), Some(29));
 }
 
 #[test]
