@@ -805,7 +805,9 @@ fn what_a_turn_deleted_is_named_and_comes_back_by_its_button(cx: &mut TestAppCon
     let (_shell, panel, cx) = open(cx, &fixture, rounds);
     let removed = |name: &str| format!("Deleted “{name}”");
     let labels = panel.read_with(cx, |panel, cx| panel.change_labels(cx));
-    for name in [&words, view["name"].as_str().unwrap()] {
+    // A label is one line.
+    let said = words.split_whitespace().collect::<Vec<_>>().join(" ");
+    for name in [&said, view["name"].as_str().unwrap()] {
         assert!(
             labels.iter().any(|label| *label == removed(name)),
             "{labels:?}"
