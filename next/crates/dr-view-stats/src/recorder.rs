@@ -78,6 +78,9 @@ struct BookTally {
     baseline: i64,
     /// What the book document holds for this device and `day`.
     stored: i64,
+    /// The words of the days before `day` that were written since the book is
+    /// followed.
+    earlier: i64,
     /// The first change not stored yet.
     dirty_since: Option<Instant>,
 }
@@ -85,6 +88,14 @@ struct BookTally {
 impl BookTally {
     fn words(&self) -> i64 {
         (self.total - self.baseline).max(0)
+    }
+
+    fn tallied(&self) -> Tallied {
+        Tallied {
+            day: self.day,
+            words: self.words(),
+            written: self.earlier + self.words(),
+        }
     }
 }
 
@@ -154,6 +165,7 @@ impl<S: Source> Tracker<S> {
                 total,
                 baseline: total - stored,
                 stored,
+                earlier: 0,
                 dirty_since: None,
             },
         );
@@ -272,8 +284,18 @@ impl<S: Source> Tracker<S> {
         t.day = n;
         t.baseline = t.total - stored;
         t.stored = stored;
+        t.earlier += words - stored;
         t.dirty_since = None;
         let _ = now;
+    }
+
+    /// Midnight turns every followed book's day, written in or not.
+    fn turn(&mut self, today: &Day, now: Instant) {
+        let n = day_number(today);
+        let behind = self.books.iter().filter(|(_, t)| t.day != n);
+        for book in behind.map(|(book, _)| book.clone()).collect::<Vec<_>>() {
+            self.roll(&book, today, now);
+        }
     }
 
     /// Store every book whose first unsaved change is older than `delay`
@@ -428,18 +450,31 @@ enum Msg {
     Stop,
 }
 
-/// Today's words per followed book, as the recorder last tallied them.
-pub type Today = Arc<Mutex<HashMap<String, i64>>>;
+/// A followed book's words as the recorder last tallied them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Tallied {
+    /// The day it was, by its number.
+    day: i64,
+    /// This device's words on that day.
+    words: i64,
+    /// Its words since the book is followed, across midnight.
+    written: i64,
+}
+
+type Today = Arc<Mutex<HashMap<String, Tallied>>>;
 
 /// The recorder thread and its inbox.
 pub struct Recorder {
     tx: Sender<Msg>,
     today: Today,
+    clock: fn() -> Day,
     _subscription: Option<dr_workspace::Subscription>,
 }
 
 impl Recorder {
-    /// Starts the thread. `changed` runs on it after a book's words moved.
+    /// Starts the thread. `changed` runs on it after a book's words moved,
+    /// or its day turned: it looks at the clock at least every `delay`
+    /// (a timer set for midnight would oversleep with the computer).
     pub fn start<S: Source>(
         source: S,
         clock: fn() -> Day,
@@ -455,18 +490,18 @@ impl Recorder {
                 let mut t = Tracker::new(source);
                 let mut deadline: Option<Instant> = None;
                 loop {
-                    let msg = match deadline {
-                        Some(at) => rx.recv_timeout(at.saturating_duration_since(Instant::now())),
-                        None => rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
-                    };
+                    let wait = deadline.map_or(delay, |at: Instant| {
+                        at.saturating_duration_since(Instant::now()).min(delay)
+                    });
+                    let msg = rx.recv_timeout(wait);
                     let now = Instant::now();
                     let day = clock();
+                    t.turn(&day, now);
                     let mut flush = None;
                     match msg {
                         Ok(Msg::Event(e)) => t.event(&e, &day, now),
                         Ok(Msg::Track(book)) => {
                             t.track(&book, &day);
-                            t.roll(&book, &day, now);
                         }
                         Ok(Msg::Flush(done)) => flush = Some(done),
                         Ok(Msg::Stop) | Err(RecvTimeoutError::Disconnected) => {
@@ -495,7 +530,7 @@ impl Recorder {
                             keep
                         });
                         for (book, tally) in &t.books {
-                            let w = tally.words();
+                            let w = tally.tallied();
                             if today.insert(book.clone(), w) != Some(w) {
                                 moved.push(book.clone());
                             }
@@ -510,6 +545,7 @@ impl Recorder {
         Recorder {
             tx,
             today,
+            clock,
             _subscription: None,
         }
     }
@@ -549,13 +585,24 @@ impl Recorder {
         let _ = self.tx.send(Msg::Event(event));
     }
 
-    /// Today's words of `book` on this device, when followed.
+    /// Today's words of `book` on this device, when followed. What was
+    /// tallied yesterday is not today's.
     pub fn today(&self, book: &str) -> Option<i64> {
-        self.today
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(book)
-            .copied()
+        let tallied = self.tallied(book)?;
+        let today = tallied.day == day_number(&(self.clock)());
+        Some(if today { tallied.words } else { 0 })
+    }
+
+    /// The words of `book` written on this device since it is followed, when
+    /// it is: what one count and a later one differ by was written between
+    /// them, midnight or not.
+    pub fn written(&self, book: &str) -> Option<i64> {
+        self.tallied(book).map(|tallied| tallied.written)
+    }
+
+    fn tallied(&self, book: &str) -> Option<Tallied> {
+        let today = self.today.lock().unwrap_or_else(|e| e.into_inner());
+        today.get(book).copied()
     }
 
     /// Store every unsaved day now; waits up to `timeout`.

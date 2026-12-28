@@ -25,7 +25,7 @@ use crate::{
     charts,
     model::Live,
     sections::Ui,
-    v3::{self, Document, Loaded, RefEntry, Scope, StructureSummary},
+    v3::{self, Loaded, RefEntry, Scope, StructureSummary},
     worked::{From, Worked},
 };
 
@@ -547,10 +547,8 @@ impl View {
     }
 
     /// The words of each of `bars`, the editor's own where it has them open.
-    fn bar_words(bars: &[v3::ChapterBar], docs: &[Document], live: &Live) -> Vec<u64> {
-        bars.iter()
-            .map(|bar| bar.effective_words(live, docs))
-            .collect()
+    fn bar_words(bars: &[v3::ChapterBar], live: &Live) -> Vec<u64> {
+        bars.iter().map(|bar| bar.effective_words(live)).collect()
     }
 
     fn ref_rows(&self, ui: &Ui<'_>, prefix: &str, items: &[RefEntry]) -> Vec<AnyElement> {
@@ -821,7 +819,7 @@ impl View {
             sections.push(charts::render_length_rhythm(
                 ui,
                 bars,
-                &Self::bar_words(bars, &data.manuscript, live),
+                &Self::bar_words(bars, live),
                 &[],
                 self.hovered_rhythm,
                 None,
@@ -1863,7 +1861,7 @@ impl Render for View {
                     body = body.child(charts::render_length_rhythm(
                         &ui,
                         bars,
-                        &Self::bar_words(bars, &data.documents, &live),
+                        &Self::bar_words(bars, &live),
                         &[],
                         self.hovered_rhythm,
                         None,
