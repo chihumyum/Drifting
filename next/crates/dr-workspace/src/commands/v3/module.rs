@@ -1,3 +1,4 @@
+use super::entry::ParagraphLook;
 use super::*;
 use dr_model::shared::KvEntry;
 pub(crate) fn register(r: &mut Registry) {
@@ -551,7 +552,7 @@ op! {
         let (s, doc) = document(cx, &input)?;
         if let DocId::Body(body)=&doc {
             let v=s.reader_v3.view();let e=live(&v,body.entry().as_str())?;
-            initialize_selected(cx,&s,&e,&v.templates_map(),&BTreeMap::new(),Some(body.module()))?;
+            initialize_selected(cx,&s,&e,&v.templates_map(),&BTreeMap::new(),&BTreeMap::new(),Some(body.module()))?;
         }
         cx.create_prose(&s.book, &doc)?;
         cx.undo_nothing();
@@ -658,8 +659,29 @@ pub(super) fn initialize(
     e: &m::Entry,
     templates: &BTreeMap<EntryTemplateId, m::EntryTemplate>,
     bodies: &BTreeMap<String, String>,
+    looks: &BTreeMap<String, Vec<ParagraphLook>>,
 ) -> Result<()> {
-    initialize_selected(cx, slot, e, templates, bodies, None)
+    initialize_selected(cx, slot, e, templates, bodies, looks, None)
+}
+
+/// Gives the first paragraphs of `t` their looks, one each.
+fn dress(t: &mut dr_doc::prose::ProseTxn<'_>, looks: &[ParagraphLook]) -> dr_doc::Result<()> {
+    if looks.is_empty() {
+        return Ok(());
+    }
+    let paragraphs: Vec<_> = t.view().paragraphs().map(|p| p.range).collect();
+    for (look, range) in looks.iter().zip(&paragraphs) {
+        if !look.attrs.is_plain() {
+            t.set_block_attrs(range.start, &look.attrs)?;
+        }
+        for (within, style) in &look.styles {
+            let at = range.start + within.start..range.start + within.end;
+            if at.end <= range.end {
+                t.set_style(at, style)?;
+            }
+        }
+    }
+    Ok(())
 }
 
 fn initialize_selected(
@@ -668,6 +690,7 @@ fn initialize_selected(
     e: &m::Entry,
     templates: &BTreeMap<EntryTemplateId, m::EntryTemplate>,
     bodies: &BTreeMap<String, String>,
+    looks: &BTreeMap<String, Vec<ParagraphLook>>,
     only: Option<&ModuleId>,
 ) -> Result<()> {
     let t = e.effective_template(templates);
@@ -721,9 +744,10 @@ fn initialize_selected(
         } else {
             None
         };
-        plans.push((doc, bodies.get(mid.as_str()).cloned(), source));
+        let looks = looks.get(mid.as_str()).cloned().unwrap_or_default();
+        plans.push((doc, bodies.get(mid.as_str()).cloned(), looks, source));
     }
-    for (doc, text, source) in plans {
+    for (doc, text, looks, source) in plans {
         cx.create_prose(&slot.book, &doc)?;
         let p = cx.prose(&doc)?;
         if text.is_some() || source.is_some() {
@@ -733,6 +757,7 @@ fn initialize_selected(
                     if !text.is_empty() {
                         t.insert_paragraphs(0, &text)?;
                     }
+                    dress(t, &looks)?;
                 } else if let Some((id, copy)) = source {
                     let r = dr_doc::prose::ProseReader::from_loro(id, &copy)?;
                     t.insert_copy_v3(0, &r.view())?;

@@ -222,6 +222,12 @@ notify = { version = "8.2", default-features = false, features = ["macos_fsevent
 # M40 reads the YAML frontmatter of files other editors save: a pure-Rust
 # parser (RUSTSEC-2024-0449 marks unsafe-libyaml unmaintained), events only.
 yaml-rust2 = { version = "0.13", default-features = false }
+# The Windows executable's icon and version (app/drifting/build.rs), with
+# the resource compiler GPUI's own build uses.
+embed-resource = "3.0"
+# M41 reads old Chinese text files, saved as GBK (GB 18030) or Big5: the
+# tables browsers use, no I/O (Apache-2.0 OR MIT, and BSD-3-Clause for them).
+encoding_rs = { version = "0.8", default-features = false, features = ["alloc"] }
 # dr-store: typed errors, temporary directories in tests, OS randomness for
 # peer and installation ids, and text ZIPs (zip pinned exactly as in the 0.1
 # client, which audited this version).

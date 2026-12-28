@@ -7,7 +7,8 @@ use dr_model::prose::{
 };
 use dr_workspace::commands::BookIn;
 use dr_workspace::commands::book::BookGet;
-use dr_workspace::{Actor, Workspace};
+use dr_workspace::commands::v3::entry::ParagraphLook;
+use dr_workspace::{Actor, Workspace, WsError};
 
 use super::{ParsedDoc, title_from_filename};
 use crate::manuscript::{Align, Block, ListKind, Run};
@@ -59,6 +60,8 @@ pub struct ImportedItem {
     pub title: String,
     /// What it became, or why it did not (the command's message).
     pub result: std::result::Result<ImportedEntity, String>,
+    /// It did not because another entry has the name.
+    pub name_taken: bool,
 }
 
 /// One paragraph to write: its text (line breaks as U+2028), attributes
@@ -282,8 +285,15 @@ pub fn import_docs(
             break;
         }
         let title = name_for(asked, parsed);
-        let result = import_one(ws, actor, book, target, &title, parsed).map_err(|e| e.to_string());
-        out.push(ImportedItem { title, result });
+        let result = import_one(ws, actor, book, target, &title, parsed);
+        out.push(ImportedItem {
+            title,
+            name_taken: matches!(
+                &result,
+                Err(ExportError::Workspace(WsError::Violation(v))) if v.clash.is_some()
+            ),
+            result: result.map_err(|e| e.to_string()),
+        });
     }
     Ok(out)
 }
@@ -303,7 +313,16 @@ fn import_one(
         .map(|l| l.text.as_str())
         .collect::<Vec<_>>()
         .join("\n");
-    let text = (!text.is_empty()).then_some(text);
+    let looks: Vec<ParagraphLook> = ls
+        .into_iter()
+        .map(|l| ParagraphLook {
+            attrs: l.attrs,
+            styles: l.styles,
+        })
+        .collect();
+    let plain = looks
+        .iter()
+        .all(|l| l.attrs.is_plain() && l.styles.is_empty());
     let book_id = book
         .parse()
         .map_err(|e: dr_model::id::IdError| ExportError::Invalid(e.to_string()))?;
@@ -396,8 +415,11 @@ fn import_one(
     let target_str = level_id.to_string();
     let mut create_input = serde_json::json!({
         "book": book, "template": template_id,
-        "title": title, "bodies": {module.clone(): text.unwrap_or_default()}
+        "title": title, "bodies": {module.clone(): text}
     });
+    if !plain {
+        create_input["looks"] = serde_json::json!({module.clone(): looks});
+    }
     if is_host_only {
         create_input["host"] = serde_json::json!(target_str);
     } else {
@@ -417,35 +439,9 @@ fn import_one(
         .as_str()
         .ok_or_else(|| ExportError::Invalid("entry.create returned no id".into()))?
         .to_owned();
-    let created = ImportedEntity {
+    Ok(ImportedEntity {
         doc: format!("body:{id}/{module}"),
         name: entity["title"].as_str().unwrap_or(title).into(),
         id,
-    };
-    let plain = ls.iter().all(|l| l.attrs.is_plain() && l.styles.is_empty());
-    if !plain {
-        format(ws, &created.doc, ls)?;
-    }
-    Ok(created)
-}
-
-/// Headings, quotes, rules, alignment and inline styles, in one commit.
-fn format(ws: &Workspace, doc: &str, ls: Vec<Line>) -> Result<()> {
-    let session = ws.prose_session(doc)?;
-    session.edit(move |txn| {
-        let paragraphs: Vec<Range<usize>> = txn.view().paragraphs().map(|p| p.range).collect();
-        for (l, range) in ls.iter().zip(&paragraphs) {
-            if !l.attrs.is_plain() {
-                txn.set_block_attrs(range.start, &l.attrs)?;
-            }
-            for (r, style) in &l.styles {
-                let at = range.start + r.start..range.start + r.end;
-                if at.end <= range.end {
-                    txn.set_style(at, style)?;
-                }
-            }
-        }
-        Ok(())
-    })?;
-    Ok(())
+    })
 }

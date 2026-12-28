@@ -146,6 +146,9 @@ impl<'a> ProseTxn<'a> {
     /// ([`Self::split`]), so pasted paragraphs get fresh block ids. Returns
     /// the caret after the inserted text.
     pub fn insert_paragraphs(&mut self, pos: usize, s: &str) -> Result<usize> {
+        if s.contains(PARAGRAPH_END) && self.is_plain_empty_paragraph(pos)? {
+            return self.fill_paragraph(pos, s);
+        }
         let mut caret = pos;
         for (i, line) in s.split(PARAGRAPH_END).enumerate() {
             if i > 0 {
@@ -155,6 +158,54 @@ impl<'a> ProseTxn<'a> {
             caret += line.chars().count();
         }
         Ok(caret)
+    }
+
+    /// Whether the paragraph at `pos` is empty and text written there takes
+    /// no inline mark.
+    fn is_plain_empty_paragraph(&self, pos: usize) -> Result<bool> {
+        self.check_insert_pos(pos)?;
+        let plain = |at: usize| {
+            self.view
+                .raw_attrs_at(at)
+                .keys()
+                .all(|k| block::is_block_key(k))
+        };
+        Ok(self.newline_at_or_after(pos)? == pos
+            && self.view.paragraph_start(pos) == pos
+            && plain(pos)
+            && (pos == 0 || plain(pos - 1)))
+    }
+
+    /// The same paragraphs as a [`Self::split`] per line, with the text in
+    /// one piece and each newline marked once. A split per line marks the
+    /// last newline again every time and Loro keeps every mark it had, so
+    /// the time grew with the square of the lines: minutes for a novel.
+    fn fill_paragraph(&mut self, pos: usize, s: &str) -> Result<usize> {
+        if s.contains(OBJECT_CHAR) {
+            return Err(DocError::ObjectCharInText);
+        }
+        let (mut id, mut attrs) = self.view.newline_block(pos);
+        self.view.text.insert(pos, s)?;
+        let mut at = pos;
+        let mut lines = s.split(PARAGRAPH_END).peekable();
+        while let Some(line) = lines.next() {
+            let len = line.chars().count();
+            at += len;
+            if lines.peek().is_none() {
+                break;
+            }
+            let fresh = self.fresh_block_id(at)?;
+            let below = attrs.inherited_at_end();
+            if len > 0 {
+                self.set_newline(at, id.as_ref(), &attrs)?;
+                (id, attrs) = (Some(fresh), below);
+            } else {
+                self.set_newline(at, Some(&fresh), &below)?;
+            }
+            at += 1;
+        }
+        self.set_newline(at, id.as_ref(), &attrs)?;
+        Ok(at)
     }
 
     /// Copy the whole of `from` (a template, `template:` document) in front
