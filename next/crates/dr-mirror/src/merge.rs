@@ -75,8 +75,10 @@ pub struct Merged {
 }
 
 impl Merged {
+    /// More than half of the text goes, and more than a sentence of it: the
+    /// author deleted it outside, or a program was cut off writing the file.
     pub fn needs_snapshot(&self) -> bool {
-        self.removed > 200 && self.removed > self.base_len / 2
+        self.removed > 20 && self.removed > self.base_len / 2
     }
 }
 

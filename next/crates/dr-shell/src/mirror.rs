@@ -65,6 +65,7 @@ impl Global for State {}
 enum Heard {
     Issues(Vec<Issue>),
     Kept(usize),
+    Synced,
 }
 
 pub fn init(cx: &mut App) {
@@ -250,7 +251,11 @@ fn wait_for_settled(
     let since = Instant::now();
     loop {
         let result = pass()?;
-        if result.issues.iter().any(|i| i.problem == Problem::Disk) {
+        if result
+            .issues
+            .iter()
+            .any(|i| matches!(i.problem, Problem::Disk | Problem::Unwritable))
+        {
             return Err(failed.into());
         }
         if !result.waiting {
@@ -331,6 +336,7 @@ fn start(cx: &mut App) {
     let app = cx
         .try_global::<ShellInfo>()
         .map_or("cc.drifting.next.dev", |info| info.bundle_id);
+    let shown = root.display().to_string();
     let mut options = Options::new(root, installation, app);
     options.book_roots = project_folders(cx)
         .into_iter()
@@ -357,21 +363,22 @@ fn start(cx: &mut App) {
         Ok(mirror) => mirror,
         Err(error) => {
             log::warn!("Markdown folder could not start: {error}");
-            Notifications::post(
-                Source::MarkdownFolder,
-                t(cx, problem_key(Problem::Disk)),
-                cx,
-            );
+            let text = format!("{shown}\n{}", t(cx, problem_key(Problem::Disk)));
+            Notifications::post(Source::MarkdownFolder, text, cx);
             return;
         }
     };
     let (tx, mut rx) = futures::channel::mpsc::unbounded::<Heard>();
     let keep = tx.clone();
+    let done = tx.clone();
     mirror.on_issues(move |issues| {
         let _ = tx.unbounded_send(Heard::Issues(issues.to_vec()));
     });
     mirror.on_preserved(move |files| {
         let _ = keep.unbounded_send(Heard::Kept(files.len()));
+    });
+    mirror.on_synced(move || {
+        let _ = done.unbounded_send(Heard::Synced);
     });
     let pump = cx.spawn(async move |cx| {
         while let Some(next) = rx.next().await {
@@ -380,7 +387,6 @@ fn start(cx: &mut App) {
     });
     let state = cx.default_global::<State>();
     state.running = Some(mirror);
-    state.last_synced = Some(chrono::Local::now());
     state.last_error = None;
     state.active_issues.clear();
     state._pump = Some(pump);
@@ -388,6 +394,16 @@ fn start(cx: &mut App) {
 
 fn tell(heard: Heard, cx: &mut App) {
     match heard {
+        Heard::Synced => {
+            let first = cx
+                .default_global::<State>()
+                .last_synced
+                .replace(chrono::Local::now())
+                .is_none();
+            if first {
+                cx.refresh_windows();
+            }
+        }
         Heard::Kept(0) => {}
         Heard::Kept(count) => {
             cx.default_global::<State>().preserved_count += count;
@@ -402,7 +418,6 @@ fn tell(heard: Heard, cx: &mut App) {
         }
         Heard::Issues(issues) => {
             cx.default_global::<State>().active_issues = issues.clone();
-            cx.default_global::<State>().last_synced = Some(chrono::Local::now());
             let mut before = std::mem::take(&mut cx.default_global::<State>().told);
             let active: HashSet<_> = issues.iter().map(issue_key).collect();
             // Free resolved notices before adding new ones: the notification
@@ -477,6 +492,7 @@ fn problem_key(problem: Problem) -> Key {
         Problem::UnknownImage => mirror_v5::UNKNOWN_IMAGE,
         Problem::FieldConflict => mirror_v5::FIELD_CONFLICT,
         Problem::Disk => issue::UNREADABLE,
+        Problem::Unwritable => mirror_v5::UNWRITABLE,
         Problem::KeyCollision => mirror_v5::KEY_COLLISION,
     }
 }
@@ -543,6 +559,20 @@ pub fn sync_now(cx: &mut App) {
     .detach();
 }
 
+/// How the folder is doing, beside its path.
+fn status(cx: &mut App) -> String {
+    use keys::settings::sync::projection as k;
+    let state = cx.default_global::<State>();
+    let waiting = state.syncing || state.pending.is_some();
+    let failed = state.last_error.is_some() || state.active_issues.iter().any(Issue::stops);
+    match state.last_synced {
+        _ if waiting => t(cx, k::PENDING).to_string(),
+        _ if failed => t(cx, k::ERROR).to_string(),
+        Some(at) => format!("{} · {}", t(cx, k::READY), at.format("%H:%M")),
+        None => t(cx, k::PENDING).to_string(),
+    }
+}
+
 fn setting(window: &mut Window, cx: &mut App) -> gpui::AnyElement {
     use dr_ui::style::DrStyled as _;
     use keys::settings::sync::projection as k;
@@ -551,13 +581,11 @@ fn setting(window: &mut Window, cx: &mut App) -> gpui::AnyElement {
     let s = theme.scale;
     let folder = folder(cx);
     let on = is_on(cx);
-    let (busy, syncing, last_synced, last_error, active_issues, copied_until, preserved_count) = {
+    let (busy, syncing, active_issues, copied_until, preserved_count) = {
         let st = cx.default_global::<State>();
         (
             st.pending.is_some(),
             st.syncing,
-            st.last_synced,
-            st.last_error.clone(),
             st.active_issues.clone(),
             st.copied_until,
             st.preserved_count,
@@ -649,18 +677,9 @@ fn setting(window: &mut Window, cx: &mut App) -> gpui::AnyElement {
                     .disabled(busy)
                     .on_click(|_, _, cx| ask_turn_off_then(cx, |_| {})),
             );
-        let status_summary: Option<gpui::SharedString> = folder.as_ref().map(|path| {
-            let status_text = if syncing || busy {
-                t(cx, k::PENDING).to_string()
-            } else if last_error.is_some() {
-                t(cx, k::ERROR).to_string()
-            } else if let Some(ts) = last_synced {
-                format!("{} · {}", t(cx, k::READY), ts.format("%H:%M"))
-            } else {
-                t(cx, k::READY).to_string()
-            };
-            format!("{} — {}", path.display(), status_text).into()
-        });
+        let status_summary: Option<gpui::SharedString> = folder
+            .as_ref()
+            .map(|path| format!("{} — {}", path.display(), status(cx)).into());
         // A second row on the settings slip, under a hairline.
         let mut location = settings::Row::new(
             "local.markdown_location",
