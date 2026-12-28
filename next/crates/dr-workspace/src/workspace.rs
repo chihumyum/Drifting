@@ -466,11 +466,18 @@ impl Workspace {
             .collect()
     }
 
-    /// Final checkpoint while the outgoing workspace is still recoverable.
+    /// Final checkpoint while the outgoing workspace is still recoverable:
+    /// fails while a document holds words that are not on the disk. One
+    /// that has none does not, whatever its file is like.
     /// Never wait for the holder with a slot map locked.
     pub fn flush_unsaved(&self) -> Result<()> {
         for handle in self.open_handles() {
-            handle.flush()?;
+            if let Err(e) = handle.flush() {
+                if handle.has_unpersisted() {
+                    return Err(e.into());
+                }
+                log::warn!("{}: nothing to save, and {e}", handle.doc_id());
+            }
         }
         Ok(())
     }
@@ -918,6 +925,13 @@ impl Workspace {
         ctrl.sync_now()
     }
 
+    /// Bring this device and its account in step; `None` when they are not
+    /// afterwards, whatever kept them.
+    pub(crate) fn sync_settle(&self) -> Option<crate::sync::Settled> {
+        let ctrl = lock(&self.inner.sync_controller).clone()?;
+        ctrl.settle()
+    }
+
     /// Record which book is currently open on screen in the shell so remote
     /// purges never close an active book's cached slots behind the author's back.
     pub fn set_active_book(&self, book: Option<BookId>) {
@@ -961,13 +975,6 @@ impl Workspace {
                         None
                     }
                 };
-    /// Bring this device and its account in step; `None` when they are not
-    /// afterwards, whatever kept them.
-    pub(crate) fn sync_settle(&self) -> Option<crate::sync::Settled> {
-        let ctrl = lock(&self.inner.sync_controller).clone()?;
-        ctrl.settle()
-    }
-
                 if let Some(slot) = removed
                     && let Ok(slot) = Arc::try_unwrap(slot)
                 {

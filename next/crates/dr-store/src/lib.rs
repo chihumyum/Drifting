@@ -65,7 +65,7 @@ pub mod quarantine;
 mod sync_state;
 pub mod vv;
 
-pub use error::{MigrationFailure, Result, StoreError};
+pub use error::{MigrationFailure, Result, StoreError, is_damage};
 pub use events::{LibrarySubscription, LocalChange, LocalChangeKind, StoreEvent};
 pub use holder::{
     AgentWrite, AtomicNewDocument, AtomicScope, Committed, ContainerChange, DocEvent, DocHandle,

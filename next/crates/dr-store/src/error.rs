@@ -33,6 +33,12 @@ pub enum StoreError {
     /// handle in this one holds the library. Nothing was changed.
     #[error("the library is already open in another process or handle")]
     LibraryInUse,
+    /// The library's database is gone (or empty) while the folder shows it
+    /// was there: its log, its attachments, its safety copies, or the mark
+    /// an earlier open left ([`crate::library::LibraryPaths::lock`]). No new
+    /// library takes its place and nothing was changed.
+    #[error("the library's database is missing from its folder")]
+    LibraryMissing,
     /// The document is already held by another open handle in this process.
     #[error("document {0} is already open")]
     AlreadyOpen(String),
@@ -125,6 +131,36 @@ impl StoreError {
         }
     }
 
+    /// Whether this is about what is stored of one document and stays so
+    /// however often it is tried: its bytes or its page of the file are
+    /// damaged, or it is gone. Nothing of the author's waits to be written
+    /// there.
+    pub fn is_unreadable(&self) -> bool {
+        match self {
+            Self::Loro(_) | Self::NotFound(_) | Self::Purged(_) => true,
+            Self::Sqlite(error) => is_damage(error),
+            _ => false,
+        }
+    }
+
+    /// Whether the disk has no room left for what was to be written.
+    pub fn is_disk_full(&self) -> bool {
+        match self {
+            Self::Sqlite(error) => error.sqlite_error_code() == Some(rusqlite::ErrorCode::DiskFull),
+            Self::Io(error) => io_is_full(error),
+            // The attempt keeps only the words of what stopped it: SQLite's
+            // own, or the system's number (28 on Unix, 112 on Windows).
+            Self::Migration(failure) => [
+                "database or disk is full",
+                "(os error 28)",
+                "(os error 112)",
+            ]
+            .iter()
+            .any(|full| failure.detail.contains(full)),
+            _ => false,
+        }
+    }
+
     /// A stable code for reports and logs: which kind of failure, with
     /// SQLite's or the system's own class of error where there is one. Never
     /// a path, an id or text from the library.
@@ -141,6 +177,7 @@ impl StoreError {
             Self::SchemaNewer { .. } => "schema-newer".into(),
             Self::SchemaMismatch(_) => "schema-mismatch".into(),
             Self::LibraryInUse => "library-in-use".into(),
+            Self::LibraryMissing => "library-missing".into(),
             Self::AlreadyOpen(_) => "already-open".into(),
             Self::DocumentsOpen(_) => "documents-open".into(),
             Self::NotFound(_) => "not-found".into(),
@@ -163,6 +200,23 @@ impl StoreError {
             Self::AgentSequence { .. } => "agent-sequence".into(),
         }
     }
+}
+
+/// Whether SQLite could not read a page of the file it needed: the page is
+/// not what it must be, or the disk does not give it.
+pub fn is_damage(error: &rusqlite::Error) -> bool {
+    error.sqlite_error().is_some_and(|e| {
+        e.code == rusqlite::ErrorCode::DatabaseCorrupt
+            || e.extended_code == rusqlite::ffi::SQLITE_IOERR_READ
+            || e.extended_code == rusqlite::ffi::SQLITE_IOERR_SHORT_READ
+    })
+}
+
+pub(crate) fn io_is_full(error: &std::io::Error) -> bool {
+    matches!(
+        error.kind(),
+        std::io::ErrorKind::StorageFull | std::io::ErrorKind::QuotaExceeded
+    )
 }
 
 /// `DatabaseCorrupt` and `integrity check` as `database-corrupt` and

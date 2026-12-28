@@ -76,6 +76,28 @@ impl WsError {
         WsError::Invalid(detail.into())
     }
 
+    /// Whether this is about what is stored of one document and stays so
+    /// however often it is tried ([`dr_store::StoreError::is_unreadable`]):
+    /// it is damaged, or gone. Nothing of the author's waits to be written
+    /// there.
+    pub fn is_unreadable(&self) -> bool {
+        match self {
+            WsError::Store(e) => e.is_unreadable(),
+            WsError::Doc(e) => matches!(
+                e,
+                dr_doc::DocError::Loro(_)
+                    | dr_doc::DocError::WrongDocument { .. }
+                    | dr_doc::DocError::NotInitialized(_)
+                    | dr_doc::DocError::Missing { .. }
+            ),
+            WsError::NotFound { .. } | WsError::Loro(_) => true,
+            WsError::Local(e) => {
+                e.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseCorrupt)
+            }
+            _ => false,
+        }
+    }
+
     /// A stable machine-readable code: `not_found`, `invalid`,
     /// `invariant:<ID>`, `name_taken`, `locked`, `ambiguous`, `conflict`,
     /// `unknown_command`, `bad_input`, `fault`, `storage`, `document`,
