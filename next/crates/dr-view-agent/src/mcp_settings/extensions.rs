@@ -15,40 +15,39 @@ use keys::settings::agent::extensions as k;
 /// What went wrong with a server, in the author's language and with what to
 /// look at. The manager's own words are for the log and the model.
 fn trouble(message: &str, cx: &App) -> SharedString {
-    use k::trouble as says;
     let any = |words: &[&str]| words.iter().any(|word| message.contains(word));
     let key = if any(&["timed out"]) {
-        says::SILENT
+        k::trouble::SILENT
     } else if any(&["server name"]) {
-        says::NAME
+        k::trouble::NAME
     } else if any(&["credential"]) {
-        says::CREDENTIAL
+        k::trouble::CREDENTIAL
     } else if any(&[
         "absolute",
         "could not start",
         "process pipes",
         "argument limit",
     ]) {
-        says::START
+        k::trouble::START
     } else if any(&["NAME=value", "value name", " header", "environment"]) {
-        says::ENTRIES
+        k::trouble::ENTRIES
     } else if any(&["destination", "DNS", "endpoint", "URL"]) {
-        says::ADDRESS
+        k::trouble::ADDRESS
     } else if any(&["configuration changed", "catalog changed"]) {
-        says::CHANGED
+        k::trouble::CHANGED
     } else if any(&["discovery", "pagination", "schema", "catalog"]) {
-        says::TOOLS
+        k::trouble::TOOLS
     } else if any(&[
         "interrupted",
         "closed",
         "outcome is unknown",
         "disconnected",
     ]) {
-        says::CLOSED
+        k::trouble::CLOSED
     } else if any(&["initialization", "HTTP request", "rejected"]) {
-        says::UNREACHABLE
+        k::trouble::UNREACHABLE
     } else {
-        return tf(cx, says::OTHER, &[("detail", &message)]);
+        return tf(cx, k::trouble::OTHER, &[("detail", &message)]);
     };
     t(cx, key)
 }
