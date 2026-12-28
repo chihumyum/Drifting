@@ -596,10 +596,6 @@ impl ReviewView {
         cx.notify();
     }
 
-    pub(crate) fn is_v3(&self) -> bool {
-        self.v3.is_some()
-    }
-
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn show_v3(
         &mut self,

@@ -1246,7 +1246,7 @@ fn a_comment_is_back_on_the_words_a_restore_brings_back() {
     let on = |comment: &str| {
         let anchors = e.out(
             "comment.anchors",
-            json!({"book":b,"target":{"kind":"entry","id":id}}),
+            json!({"book":b,"target":{"kind":"entry","id":id},"module":"mod-prose"}),
         );
         let stored = anchors
             .as_array()

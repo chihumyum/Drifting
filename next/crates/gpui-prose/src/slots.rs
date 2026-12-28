@@ -205,8 +205,8 @@ mod tests {
             let end = editor.update(cx, |e, _| {
                 let h = e.heights();
                 let h = h.borrow();
-                let above: f32 = (0..3).map(|ix| h.height(ix) as f32).sum();
-                above..above + h.height(3) as f32
+                let above: f32 = (0..3).map(|ix| h.height(ix)).sum();
+                above..above + h.height(3)
             });
             assert!(end.contains(&y), "{y} is not in the end's {end:?}");
             cx.simulate_click(point(px(x), px(y)), Modifiers::default());
