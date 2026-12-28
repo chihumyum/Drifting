@@ -843,7 +843,7 @@ impl TemplateEditor {
             module.config.aliases_field = None;
         }
     }
-    fn picker(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn picker(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (which, at) = self.picker.clone()?;
         let values: Vec<&str> = match which {
             Picker::Add => self.addable(),
@@ -869,6 +869,11 @@ impl TemplateEditor {
         }
         let theme = Theme::of(window, cx);
         menu = self.my_modules_menu(menu, &theme, cx);
+        let close = cx.listener(|this, _: &(), _, cx| {
+            this.picker = None;
+            cx.notify();
+        });
+        let escape = overlay::escape("k5-menu-esc", window, cx, close);
         let list = scroll_y("k5-menu-scroll")
             .max_h(px(560.))
             .occlude()
@@ -876,6 +881,7 @@ impl TemplateEditor {
                 this.picker = None;
                 cx.notify();
             }))
+            .child(escape)
             .child(menu);
         Some(if self.in_dialog() {
             overlay::float_in_dialog(Place::Point(at), list).into_any_element()

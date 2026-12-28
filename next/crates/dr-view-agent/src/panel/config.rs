@@ -204,6 +204,11 @@ impl AgentPanel {
             }
             panel.update(cx, |panel, cx| panel.close_config(cx));
         };
+        // The effort's open list takes the first Esc itself.
+        let escape = (!Select::is_open(EFFORT, window, cx)).then(|| {
+            let close = cx.listener(|panel, _: &(), _, cx| panel.close_config(cx));
+            overlay::escape("agent-config-esc", window, cx, close)
+        });
         Some(
             float(
                 Place::Above {
@@ -216,6 +221,7 @@ impl AgentPanel {
                     .id("agent-config-float")
                     .occlude()
                     .on_mouse_down_out(close)
+                    .children(escape)
                     .child(menu),
             )
             .into_any_element(),

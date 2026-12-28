@@ -2698,6 +2698,7 @@ impl Render for Workspace {
             .children(self.guide_layer(self.filled().is_some() || self.covered(), window, cx))
             .children(crate::release::curtain(window, cx));
         let root = self.on_actions(root, cx);
+        let root = root.on_drag_move(Self::wake_for_files);
         glass::surface(Ground::flat(p.desk), root).into_any_element()
     }
 }

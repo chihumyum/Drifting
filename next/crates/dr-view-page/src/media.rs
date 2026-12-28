@@ -1970,6 +1970,16 @@ impl MediaModule {
         let theme = Theme::of(window, cx);
         let (p, s) = (theme.palette, theme.scale);
         let base_id = format!("media-add-menu-{}-{}", self.host.entry, self.host.module.id);
+        let close = cx.listener(|v, _: &(), _, cx| {
+            v.add_menu_open = false;
+            cx.notify();
+        });
+        let escape = dr_ui::components::overlay::escape(
+            ElementId::Name(format!("{base_id}-esc").into()),
+            window,
+            cx,
+            close,
+        );
         let menu = div()
             .id(ElementId::Name(base_id.clone().into()))
             .relative()
@@ -1982,6 +1992,7 @@ impl MediaModule {
             .flex_col()
             .gap(px(2.0))
             .child(slab_edge(p, radius::SHEET))
+            .child(escape)
             .on_mouse_down_out(cx.listener(|v, _, _, cx| {
                 v.add_menu_open = false;
                 cx.notify();

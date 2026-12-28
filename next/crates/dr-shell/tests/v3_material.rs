@@ -360,3 +360,23 @@ fn navigation_from_a_modules_child_editor_hands_focus_to_material_prose(cx: &mut
         format!("F6FocusedMaterial {}", before[0]["text"].as_str().unwrap())
     );
 }
+
+/// X-agt2-7: a file dragged in right after typing. GPUI hovers nothing while
+/// a key was the last input and does not count the drag's moves as the
+/// mouse's; the window says the mouse is back.
+#[gpui::test]
+fn a_file_dragged_in_after_typing_brings_the_mouse_back(cx: &mut TestAppContext) {
+    let (_dir, lib, books, targets) = fixture();
+    let (view, cx) = setup(cx, &lib, &books[0], true);
+    open(&view, cx, &targets[0]);
+    cx.simulate_input("字");
+    cx.simulate_keystrokes("left");
+    draw(cx);
+    assert!(cx.update(|window, _| window.last_input_was_keyboard()));
+    cx.simulate_event(gpui::FileDropEvent::Entered {
+        position: gpui::point(gpui::px(400.), gpui::px(300.)),
+        paths: gpui::ExternalPaths([std::path::PathBuf::from("a.png")].into_iter().collect()),
+    });
+    cx.run_until_parked();
+    assert!(!cx.update(|window, _| window.last_input_was_keyboard()));
+}

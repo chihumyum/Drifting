@@ -30,7 +30,7 @@ use std::rc::Rc;
 use gpui::{
     AnyElement, App, Bounds, Display, ElementId, Entity, GlobalElementId, InspectorElementId,
     InteractiveElement, IntoElement, LayoutId, ParentElement, Pixels, Point, Position, RenderOnce,
-    SharedString, Size, Style, Styled, Window, canvas, deferred, div, point,
+    SharedString, Size, Style, Styled, Subscription, Window, canvas, deferred, div, point,
     prelude::FluentBuilder as _, px,
 };
 use smallvec::SmallVec;
@@ -331,6 +331,45 @@ pub fn use_bounds(
     cx: &mut App,
 ) -> Entity<Option<Bounds<Pixels>>> {
     window.use_keyed_state(id, cx, |_, _| None)
+}
+
+type OnEscape = Rc<dyn Fn(&(), &mut Window, &mut App)>;
+
+/// Esc closes what this is a child of, wherever in the window the keyboard
+/// is: an open menu that does not take the keyboard. Before anything else in
+/// the window hears the key. `close` is what `cx.listener` makes.
+pub fn escape(
+    id: impl Into<ElementId>,
+    window: &mut Window,
+    cx: &mut App,
+    close: impl Fn(&(), &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    struct Listening {
+        close: OnEscape,
+        _keys: Subscription,
+    }
+    let of = window.window_handle();
+    let close: OnEscape = Rc::new(close);
+    let state = window.use_keyed_state(id, cx, |_, cx| {
+        let this: gpui::WeakEntity<Listening> = cx.weak_entity();
+        Listening {
+            close: close.clone(),
+            _keys: cx.intercept_keystrokes(move |event, window, cx| {
+                let key = &event.keystroke;
+                if window.window_handle() != of || key.key != "escape" || key.modifiers.modified() {
+                    return;
+                }
+                let Some(this) = this.upgrade() else {
+                    return;
+                };
+                let close = this.read(cx).close.clone();
+                close(&(), window, cx);
+                cx.stop_propagation();
+            }),
+        }
+    });
+    state.update(cx, |s, _| s.close = close);
+    gpui::Empty.into_any_element()
 }
 
 #[derive(IntoElement)]

@@ -189,8 +189,14 @@ impl Render for MarkPicker {
             );
         }
         let dismiss = self.on_dismiss.clone();
+        let close = dismiss.clone();
+        let escape =
+            dr_ui::components::overlay::escape("v3-mark-esc", window, cx, move |_, window, cx| {
+                close(window, cx)
+            });
         div()
             .occlude()
+            .child(escape)
             .on_mouse_down_out(move |_, window, cx| dismiss(window, cx))
             .child(menu)
     }

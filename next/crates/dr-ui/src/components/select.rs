@@ -234,6 +234,14 @@ impl Select {
         };
         state.read(cx).open && list_bounds.read(cx).is_some_and(|b| b.contains(&point))
     }
+
+    /// Whether this select's choice list is open.
+    pub fn is_open(id: impl Into<ElementId>, window: &Window, cx: &App) -> bool {
+        let of = (window.window_handle().window_id(), id.into());
+        cx.try_global::<OpenSelectLists>()
+            .and_then(|lists| lists.0.get(&of)?.0.upgrade())
+            .is_some_and(|state| state.read(cx).open)
+    }
 }
 
 impl RenderOnce for Select {

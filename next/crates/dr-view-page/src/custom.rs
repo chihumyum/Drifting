@@ -906,11 +906,20 @@ impl CustomModule {
                 )
                 .into_any_element()
         };
+        let esc = close.clone();
+        let escape = overlay::escape("custom-module-menu-esc", window, cx, move |_, _, cx| {
+            esc.update(cx, |v, cx| {
+                v.menu = None;
+                cx.notify();
+            })
+            .ok();
+        });
         overlay::float(
             overlay::Place::Point(menu.at),
             overlay::Layer::Popover,
             div()
                 .debug_selector(|| "custom-module-menu".into())
+                .child(escape)
                 .on_mouse_down_out(move |_, _, cx| {
                     close
                         .update(cx, |v, cx| {

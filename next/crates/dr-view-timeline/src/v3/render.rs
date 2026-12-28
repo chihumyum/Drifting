@@ -632,11 +632,17 @@ impl Timeline {
             .max_h(px(360.))
             .track_scroll(&popup.scroll)
             .child(menu);
+        let close = cx.listener(|this, _: &(), _, cx| {
+            this.popup = None;
+            cx.notify();
+        });
+        let escape = overlay::escape("v3-timeline-menu-esc", window, cx, close);
         Some(
             overlay::float(
                 Place::Point(popup.at),
                 Layer::Popover,
                 div()
+                    .child(escape)
                     .child(Menu::new("v3-timeline-menu").child(scroll))
                     .on_mouse_down_out(cx.listener(|this, _, _, cx| {
                         this.popup = None;

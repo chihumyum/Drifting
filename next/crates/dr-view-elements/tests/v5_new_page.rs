@@ -658,6 +658,14 @@ fn where_it_lives_can_be_chosen_for_one_visit(cx: &mut TestAppContext) {
     new_page(&ws, cx);
     assert_eq!(home(&ws, cx), Some(ids.ideas.clone()));
 
+    // Esc closes the menu and leaves the page as it is (Y-r2c-13).
+    press(cx, LIVES_IN);
+    assert!(drawn(cx, &root_row));
+    cx.simulate_keystrokes("escape");
+    assert!(!drawn(cx, &root_row), "Esc closed it");
+    assert!(ws.read_with(cx, |w, _| w.nav.creating()));
+    assert_eq!(home(&ws, cx), Some(ids.ideas.clone()));
+
     // 「全部」 is the outermost; the left column goes to 「全部」.
     press(cx, LIVES_IN);
     press(cx, &root_row);

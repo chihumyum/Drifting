@@ -423,6 +423,11 @@ impl Render for CreatePage {
                     cx,
                 ));
             }
+            let close = cx.listener(|this, _: &(), _, cx| {
+                this.menu = false;
+                cx.notify();
+            });
+            let escape = overlay::escape("v5-new-page-lives-in-esc", window, cx, close);
             overlay::float(
                 place,
                 Layer::Popover,
@@ -431,6 +436,7 @@ impl Render for CreatePage {
                         this.menu = false;
                         cx.notify();
                     }))
+                    .child(escape)
                     .child(menu),
             )
         });
