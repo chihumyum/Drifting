@@ -479,7 +479,8 @@
     "empty": "暂无快照",
     "open": "历史快照…",
     "save": "保存快照",
-    "title": "历史快照"
+    "title": "历史快照",
+    "unreadable": "快照读不出来。现在的内容没有动过。"
   },
   "feedback": {
     "attachDiagnostics": "附上脱敏诊断摘要",

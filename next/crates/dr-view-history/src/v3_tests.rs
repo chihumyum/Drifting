@@ -482,3 +482,34 @@ fn preview_entries_localizes_builtin_status_enum_values() {
     }));
     ws.close();
 }
+
+/// SAF-019, SAF-035: a snapshot that was not saved and one that cannot be
+/// read each say that. 「恢复失败」 is only said of a restore.
+#[gpui::test]
+fn a_failed_save_and_an_unreadable_snapshot_are_not_a_failed_restore(cx: &mut TestAppContext) {
+    use dr_i18n::keys;
+    cx.executor().allow_parking();
+    let (_dir, ws, mut target) = setup();
+    // An entry that is not in the book: saving a snapshot of it fails.
+    target.entry = dr_model::id::new_uuid_v7();
+    let library = ws.clone();
+    let (d, cx) = cx.add_window_view(move |_, cx| {
+        let title = "第一章".into();
+        EntryHistoryDialog::new(library, target, title, Locale::ZhCn, Platform::Mac, cx)
+    });
+    settle(&d, cx);
+    let zh = dr_i18n::I18n::new(Locale::ZhCn, Platform::Mac);
+    let error = |cx: &mut VisualTestContext| d.read_with(cx, |d, _| d.error.clone());
+
+    d.update(cx, |d, cx| d.save(cx));
+    settle(&d, cx);
+    assert_eq!(error(cx).as_deref(), Some(zh.t(keys::common::SAVE_FAILED)));
+
+    d.update(cx, |d, cx| d.select("not-a-snapshot".into(), cx));
+    settle(&d, cx);
+    let unreadable = zh.t(keys::entry_snapshot::UNREADABLE);
+    assert_eq!(error(cx).as_deref(), Some(unreadable));
+    assert!(cx.debug_bounds("entry-history-error").is_some());
+    drop(d);
+    ws.close();
+}

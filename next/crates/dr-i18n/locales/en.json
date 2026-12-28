@@ -483,7 +483,8 @@
     "empty": "No snapshots yet",
     "open": "History snapshots…",
     "save": "Save snapshot",
-    "title": "History snapshots"
+    "title": "History snapshots",
+    "unreadable": "The snapshots can’t be read. What is here now has not changed."
   },
   "feedback": {
     "attachDiagnostics": "Attach sanitized diagnostics",

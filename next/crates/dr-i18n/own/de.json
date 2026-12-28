@@ -168,7 +168,8 @@
     "empty": "Noch keine Schnappschüsse",
     "open": "Verlaufsschnappschüsse…",
     "save": "Schnappschuss speichern",
-    "title": "Verlaufsschnappschüsse"
+    "title": "Verlaufsschnappschüsse",
+    "unreadable": "Die Schnappschüsse lassen sich nicht lesen. Der jetzige Inhalt ist unverändert."
   },
   "fileSheet": {
     "save": "In Datei speichern"

@@ -172,7 +172,8 @@
     "empty": "Ainda não há snapshots",
     "open": "Snapshots do histórico…",
     "save": "Salvar snapshot",
-    "title": "Snapshots do histórico"
+    "title": "Snapshots do histórico",
+    "unreadable": "Não foi possível ler os snapshots. O conteúdo atual não mudou."
   },
   "fileSheet": {
     "save": "Salvar em arquivo"

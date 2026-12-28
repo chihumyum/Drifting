@@ -172,7 +172,8 @@
     "empty": "Aún no hay capturas",
     "open": "Capturas del historial…",
     "save": "Guardar captura",
-    "title": "Capturas del historial"
+    "title": "Capturas del historial",
+    "unreadable": "No se pueden leer las capturas. Lo que hay ahora no ha cambiado."
   },
   "fileSheet": {
     "save": "Guardar en un archivo"

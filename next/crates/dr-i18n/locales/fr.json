@@ -487,7 +487,8 @@
     "empty": "Aucun instantané pour le moment",
     "open": "Instantanés historiques…",
     "save": "Enregistrer un instantané",
-    "title": "Instantanés historiques"
+    "title": "Instantanés historiques",
+    "unreadable": "Impossible de lire les instantanés. Le contenu actuel n’a pas changé."
   },
   "feedback": {
     "attachDiagnostics": "Joindre les diagnostics expurgés",
