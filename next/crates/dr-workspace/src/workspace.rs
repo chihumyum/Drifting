@@ -1423,23 +1423,9 @@ impl Workspace {
         seq: i64,
         inverses: &[Invocation],
     ) -> Result<Option<StepDone>> {
-        let done = match self.run_inverses(actor, inverses) {
-            Ok(done) => done,
-            Err(WsError::NotFound { .. }) => {
-                self.inner.journal.retire(seq)?;
-                return Ok(None);
-            }
-            // It could be done when it was recorded: what was written since
-            // is in its way, and stays there.
-            Err(why @ (WsError::Conflict(_) | WsError::Invalid(_) | WsError::Violation(_))) => {
-                log::info!("journal step {seq} is not taken back: {why}");
-                StepDone {
-                    effects: Vec::new(),
-                    back: None,
-                    kept: true,
-                }
-            }
-            Err(e) => return Err(e),
+        let Some(done) = self.run_inverses(actor, seq, inverses)? else {
+            self.inner.journal.retire(seq)?;
+            return Ok(None);
         };
         if done.is_retired() {
             self.inner.journal.retire(seq)?;
@@ -1447,13 +1433,35 @@ impl Workspace {
         Ok(Some(done))
     }
 
-    fn run_inverses(&self, actor: &Actor, inverses: &[Invocation]) -> Result<StepDone> {
+    /// `None` when all that the inverses would change is gone.
+    fn run_inverses(
+        &self,
+        actor: &Actor,
+        seq: i64,
+        inverses: &[Invocation],
+    ) -> Result<Option<StepDone>> {
+        let mut gone = 0;
         let mut effects = Vec::new();
         let mut back: Vec<Vec<Invocation>> = Vec::new();
         let mut reversible = true;
         let mut kept = false;
         for inv in inverses {
-            let o = self.call_outcome(actor, &inv.command, inv.input.clone(), false)?;
+            let o = match self.call_outcome(actor, &inv.command, inv.input.clone(), false) {
+                Ok(o) => o,
+                Err(WsError::NotFound { .. }) => {
+                    gone += 1;
+                    continue;
+                }
+                // It could be done when it was recorded: what was written
+                // since is in its way, and stays there. The other parts of
+                // the step go back.
+                Err(why @ (WsError::Conflict(_) | WsError::Invalid(_) | WsError::Violation(_))) => {
+                    log::info!("part of journal step {seq} is not taken back: {why}");
+                    kept = true;
+                    continue;
+                }
+                Err(e) => return Err(e),
+            };
             effects.extend(o.effects);
             kept |= o.kept;
             match o.undo {
@@ -1461,12 +1469,15 @@ impl Workspace {
                 None => reversible = false,
             }
         }
+        if gone > 0 && gone == inverses.len() {
+            return Ok(None);
+        }
         back.reverse();
-        Ok(StepDone {
+        Ok(Some(StepDone {
             effects,
             back: reversible.then(|| back.into_iter().flatten().collect()),
             kept,
-        })
+        }))
     }
 
     /// The journal, newest first (`actor`: one actor's key, see

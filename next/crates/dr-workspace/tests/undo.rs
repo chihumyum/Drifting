@@ -404,6 +404,39 @@ fn an_undo_leaves_what_others_wrote_since() {
     assert_eq!(read(), (json!("沈砚之"), written));
 }
 
+/// A step of two parts: the one the Agent wrote over stays, the other goes
+/// back.
+#[test]
+fn an_undo_takes_back_the_part_nobody_wrote_over() {
+    let e = env();
+    let b = e.book();
+    let u = Actor::User;
+    let agent = Actor::agent("later", 1, "write");
+    let id = e.out("comment.create", json!({"book": b, "body": "初稿"}))["id"].clone();
+    let read = || {
+        let comment = e.out("comment.list", json!({"book": b}))[0].clone();
+        (comment["body"]["text"].clone(), comment["status"].clone())
+    };
+    let (_, open) = read();
+    e.call(
+        "comment.update",
+        json!({"book": b, "id": id, "body": "二稿", "status": "resolved"}),
+    );
+    let (_, resolved) = read();
+    assert_ne!(open, resolved);
+    call(
+        e.ws(),
+        &agent,
+        "comment.update",
+        json!({"book": b, "id": id, "body": "Agent 的"}),
+    );
+    let undone = e.ws().undo(&u).unwrap().unwrap();
+    assert!(undone.kept && !undone.effects.is_empty(), "{undone:?}");
+    assert_eq!(read(), (json!("Agent 的"), open));
+    e.ws().redo(&u).unwrap().unwrap();
+    assert_eq!(read(), (json!("Agent 的"), resolved));
+}
+
 /// Two cells of one table are two places.
 #[test]
 fn an_undo_in_a_table_leaves_the_cells_others_wrote() {
