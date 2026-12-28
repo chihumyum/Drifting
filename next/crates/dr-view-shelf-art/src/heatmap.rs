@@ -26,7 +26,7 @@ use dr_ui::{
 use gpui::{
     AnyElement, App, Bounds, Corners, ElementId, InteractiveElement as _, IntoElement,
     MouseMoveEvent, ParentElement as _, Pixels, RenderImage, RenderOnce, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, canvas, div, point, px, size,
+    StatefulInteractiveElement as _, Styled as _, TextRun, Window, canvas, div, point, px, size,
 };
 
 use crate::format;
@@ -325,7 +325,27 @@ impl RenderOnce for WritingHeatmap {
         // The numbers beside it.
         let words_unit = t(cx, keys::project_picker::desk::WORDS_UNIT);
         let days_unit = t(cx, keys::project_picker::heat::DAYS_UNIT);
-        let dt_width = 5.2 * s.secondary;
+        // As wide as the longest of the four asks: 「Aujourd’hui」 broke in
+        // the middle of the word.
+        use keys::project_picker::heat;
+        let dt_width = [heat::YEAR, heat::DAYS_WRITTEN, heat::STREAK, heat::TODAY]
+            .map(|term| {
+                let term = t(cx, term);
+                let run = TextRun {
+                    len: term.len(),
+                    font: Role::Ui.font(weight::REGULAR),
+                    color: p.muted().solid(),
+                    background_color: None,
+                    underline: None,
+                    strikethrough: None,
+                };
+                let line = window
+                    .text_system()
+                    .shape_line(term, px(s.secondary), &[run], None);
+                f32::from(line.width).ceil()
+            })
+            .into_iter()
+            .fold(5.2 * s.secondary, f32::max);
         let figure = |value: String, unit: SharedString| {
             div()
                 .flex()
@@ -349,6 +369,7 @@ impl RenderOnce for WritingHeatmap {
                 .flex_none()
                 .w(px(dt_width))
                 .overflow_x_hidden()
+                .whitespace_nowrap()
                 .font_role(Role::Ui)
                 .type_px(s.secondary, s.secondary)
                 .text_color(p.muted().solid())

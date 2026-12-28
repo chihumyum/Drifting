@@ -992,7 +992,13 @@ impl Home {
             .items_center()
             .gap(px(rail.card_pad_y))
             .child(div().w(px(120.0)).flex_none().child(self.fact_key.clone()))
-            .child(div().flex_1().min_w_0().child(self.fact_value.clone()))
+            .child(
+                div()
+                    .debug_selector(|| "v3-home-fact-value-box".into())
+                    .flex_1()
+                    .min_w(px(120.0))
+                    .child(self.fact_value.clone()),
+            )
             .child(
                 Button::new("v3-home-fact-add", t(cx, keys::shell_ui::ADD_FACT))
                     .text()

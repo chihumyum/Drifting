@@ -579,6 +579,7 @@ fn setting(window: &mut Window, cx: &mut App) -> gpui::AnyElement {
         if on {
             div()
                 .flex()
+                .flex_wrap()
                 .items_center()
                 .gap(px(6.0))
                 .child(

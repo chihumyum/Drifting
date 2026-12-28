@@ -1554,6 +1554,7 @@ impl Step for WelcomeStep {
                 div()
                     .flex()
                     .flex_row()
+                    .flex_wrap()
                     .items_center()
                     .justify_end()
                     .gap(px(space::S3))
@@ -1899,6 +1900,27 @@ mod tests {
         press(cx, "first-run-local");
         assert_eq!(answered.get(), 1);
         assert!(seen(cx));
+
+        // SET-030: on a computer the two stood in one row, and in some
+        // languages the first went off the card.
+        for locale in ["zh-CN", "en", "de", "fr", "es", "pt-BR"] {
+            cx.update(|window, cx| {
+                dr_ui::touch::set_phone(false, cx);
+                Settings::update(cx, |file| {
+                    file.set(dr_shell::settings::registry::UI_LOCALE, locale.into(), None)
+                        .unwrap()
+                });
+                window.refresh();
+                window.draw(cx).clear(cx);
+            });
+            for id in ["first-run-local", "first-run-email"] {
+                let way = cx.debug_bounds(id).unwrap_or_else(|| panic!("no {id}"));
+                assert!(
+                    way.left() >= px(20.0) && way.right() <= px(341.0),
+                    "{locale}: {id} off the card: {way:?}"
+                );
+            }
+        }
     }
 
     #[gpui::test]

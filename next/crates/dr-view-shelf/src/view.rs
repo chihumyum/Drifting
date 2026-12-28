@@ -1559,7 +1559,7 @@ fn rail_cell(
                 .items_baseline()
                 .gap_x(px(10.0))
                 .gap_y(px(2.0))
-                .child(label.flex_grow(1.0).flex_shrink_0())
+                .child(label.flex_grow(1.0).max_w_full())
                 .when_some(count, |el, count| el.child(detail.child(count))),
         }
     })
