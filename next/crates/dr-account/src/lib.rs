@@ -137,6 +137,34 @@ mod tests {
         assert!(!stored_token.is_empty());
     }
 
+    /// ACC-001: the code went through and the sign-in after it did not. The
+    /// same code again is that sign-in, not 「验证码不对」.
+    #[test]
+    fn a_code_that_went_through_is_not_asked_for_again() {
+        let server = FakeAuthServer::start();
+        server.verify_without_session();
+        let tmp = TempDir::new().expect("tempdir");
+        let secrets = Arc::new(SecretStore::in_memory());
+        let svc = AccountService::new(server.config(), tmp.path(), "cc.drifting.next.dev", secrets)
+            .expect("new service");
+        let (email, password) = ("lin@example.test", "correct-horse-battery");
+        svc.sign_up_email("Lin", email, password).expect("sign up");
+        svc.send_verification_otp(email, OtpPurpose::EmailVerification)
+            .expect("a code");
+        let otp = server.last_otp_for(email).expect("a code");
+        let route = "/api/auth/sign-in/email";
+        server.fail_route(route, Some((429, "TOO_MANY_REQUESTS", "Slow down")));
+        let turned_away = svc
+            .verify_email_otp(email, &otp, Some(password))
+            .expect_err("turned away");
+        assert_eq!(turned_away.status, Some(429));
+        server.fail_route(route, None);
+        let state = svc
+            .verify_email_otp(email, &otp, Some(password))
+            .expect("the same code again");
+        assert_eq!(state.status, SessionStatus::Connected);
+    }
+
     #[test]
     fn email_otp_sign_in_and_password_reset_round_trip() {
         let server = FakeAuthServer::start();
