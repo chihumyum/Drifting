@@ -1221,3 +1221,59 @@ fn body_history_preserves_rich_marks_and_unknown_body_roots_across_reopen() {
         "unknown retained embed value"
     );
 }
+
+/// Words deleted since come back as new characters: a comment that was on
+/// them is on them again, as after ⌘Z (SAF-043: it stayed cut off and its
+/// card said the text had changed). It goes with the restore's undo and redo.
+#[test]
+fn a_comment_is_back_on_the_words_a_restore_brings_back() {
+    let (e, b, id) = setup();
+    let doc = format!("body:{id}/mod-prose");
+    e.out(
+        "module.set_prose",
+        json!({"book":b,"owner":id,"module":"mod-prose","paragraphs":[{"text":"灯灭了。她没有回头。"},{"text":"后一段"}]}),
+    );
+    let comment = |range: [usize; 2]| {
+        e.out(
+            "comment.create",
+            json!({"book":b,"target":{"kind":"entry","id":id},"module":"mod-prose","range":range,"body":"批"}),
+        )["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let (gone, stays) = (comment([4, 9]), comment([11, 14]));
+    let on = |comment: &str| {
+        let anchors = e.out(
+            "comment.anchors",
+            json!({"book":b,"target":{"kind":"entry","id":id}}),
+        );
+        let stored = anchors
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["id"] == comment)
+            .unwrap()["anchor"]
+            .clone();
+        let stored: dr_workspace::dto::AnchorBytes = serde_json::from_value(stored).unwrap();
+        let anchor = dr_doc::Anchor::decode(&stored.bytes().unwrap()).unwrap();
+        let copy = e.ws().library().load_copy(&doc).unwrap();
+        let reader =
+            dr_doc::prose::ProseReader::from_loro(dr_model::DocId::parse(&doc).unwrap(), &copy)
+                .unwrap();
+        let at = reader.view().resolve(&anchor).unwrap();
+        reader.view().text_in(at.range).unwrap()
+    };
+    let p = capture(&e, &b, &id);
+    let ps = e.ws().prose_session(&doc).unwrap();
+    ps.edit(|t| t.delete(2..10)).unwrap();
+    assert_eq!((on(&gone).as_str(), on(&stays).as_str()), ("", "后一段"));
+
+    e.out("entry_snapshot.restore", input(&e, &b, &id, &p));
+    let back = ("她没有回头".to_owned(), "后一段".to_owned());
+    assert_eq!((on(&gone), on(&stays)), back);
+    e.ws().undo(&Actor::User).unwrap().unwrap();
+    assert_eq!((on(&gone).as_str(), on(&stays).as_str()), ("", "后一段"));
+    e.ws().redo(&Actor::User).unwrap().unwrap();
+    assert_eq!((on(&gone), on(&stays)), back);
+}
