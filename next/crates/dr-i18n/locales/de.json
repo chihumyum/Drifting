@@ -33,6 +33,17 @@
     "withdrawn_one": "{{count}} spätere Runde zurückgenommen",
     "withdrawn_other": "{{count}} spätere Runden zurückgenommen"
   },
+  "agentErrors": {
+    "authentication": "Dieser Anbieter hat den Schlüssel oder die Anmeldung abgelehnt: falsch oder abgelaufen. Verbinde ihn in den Einstellungen neu.",
+    "balance": "Das Guthaben bei diesem Anbieter ist aufgebraucht. Lade es auf und versuche es erneut.",
+    "diskFull": "Der Datenträger ist voll, dieser Schritt wurde nicht gespeichert. Schaffe Platz und mach dann hier weiter.",
+    "invalid": "Die Antwort des Modells ist unvollständig und nicht verwendbar. Versuche es erneut.",
+    "length": "Die Antwort hat das Höchstmaß erreicht, das dieses Modell auf einmal schreibt; der Rest fehlt. Bitte es, weiterzuschreiben.",
+    "network": "Der Modellanbieter ist nicht erreichbar. Prüfe das Netzwerk und versuche es später erneut.",
+    "outcomeUnknown": "Vom externen Werkzeug „{{tool}}“ kam keine Antwort: Ob es ausgeführt wurde, ist nicht bekannt.",
+    "quota": "Zu viele Anfragen, oder das Limit für diesen Zeitraum ist erreicht. Versuche es später erneut.",
+    "unsupported": "Dieses Modell kann die Anfrage nicht annehmen: Sie ist vielleicht zu lang, oder es gibt das Modell nicht."
+  },
   "agentImages": {
     "image": "Bild",
     "remove": "Bild entfernen",

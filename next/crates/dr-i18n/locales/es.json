@@ -35,6 +35,17 @@
     "withdrawn_one": "{{count}} turno posterior retirado",
     "withdrawn_other": "{{count}} turnos posteriores retirados"
   },
+  "agentErrors": {
+    "authentication": "Este proveedor rechazó la clave o el inicio de sesión: no es correcto o ha caducado. Vuelve a conectarlo en Ajustes.",
+    "balance": "Se ha agotado el saldo con este proveedor. Recárgalo y vuelve a intentarlo.",
+    "diskFull": "El disco está lleno y este paso no se guardó. Libera espacio y sigue aquí.",
+    "invalid": "La respuesta del modelo quedó incompleta y no se puede usar. Vuelve a intentarlo.",
+    "length": "La respuesta llegó al máximo que este modelo escribe de una vez; falta el resto. Pídele que siga.",
+    "network": "No se pudo conectar con el proveedor del modelo. Comprueba la red y vuelve a intentarlo dentro de un rato.",
+    "outcomeUnknown": "La herramienta externa «{{tool}}» no respondió: no se sabe si lo hizo.",
+    "quota": "Demasiadas solicitudes o se alcanzó el límite de este periodo. Vuelve a intentarlo dentro de un rato.",
+    "unsupported": "Este modelo no puede atender la solicitud: quizá es demasiado larga o el modelo no existe."
+  },
   "agentImages": {
     "image": "Imagen",
     "remove": "Quitar imagen",

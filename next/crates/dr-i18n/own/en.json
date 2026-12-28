@@ -33,6 +33,17 @@
     "withdrawn_one": "{{count}} later turn taken back",
     "withdrawn_other": "{{count}} later turns taken back"
   },
+  "agentErrors": {
+    "authentication": "This model provider refused the key or sign-in: it is wrong or has expired. Connect it again in Settings.",
+    "balance": "The balance with this model provider is used up. Top it up, then try again.",
+    "diskFull": "The disk is full and this step was not saved. Free some space, then go on here.",
+    "invalid": "The model’s answer was incomplete and cannot be used. Try again.",
+    "length": "The answer reached the most this model writes at once; the rest is missing. Ask it to go on.",
+    "network": "The model provider could not be reached. Check the network and try again in a while.",
+    "outcomeUnknown": "No answer came back from the external tool “{{tool}}”: it is not known whether it was done.",
+    "quota": "Too many requests, or this period’s limit is reached. Try again in a while.",
+    "unsupported": "This model cannot take the request: it may be too long, or there is no such model."
+  },
   "agentImages": {
     "image": "Image",
     "remove": "Remove image",

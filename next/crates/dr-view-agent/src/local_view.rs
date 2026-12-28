@@ -304,11 +304,7 @@ impl LocalConnectionView {
                 }
                 match result {
                     Ok((address, Probe::Listed(discovery))) => {
-                        let models = discovery
-                            .models
-                            .iter()
-                            .map(|model| LocalServerModel::new(&model.id, model.context_window))
-                            .collect();
+                        let models = local::merge_models(&[], &discovery.models);
                         view.finish(address, discovery.software, models, false, key, window, cx);
                     }
                     Ok((address, Probe::AskName { software, known })) => {

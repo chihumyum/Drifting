@@ -64,6 +64,7 @@ mod calls;
 mod config;
 mod continuity;
 mod draft;
+mod failures;
 mod head;
 mod middle;
 mod old;
@@ -171,8 +172,8 @@ pub struct AgentPanel {
     transcript_at_end: bool,
     /// The filled panel's conversations in its head.
     pills: head::Pills,
-    /// What was written for a new conversation, while another is shown.
-    unsent: Option<head::Unsent>,
+    /// What was written in the conversations not shown, and not sent.
+    unsent: HashMap<head::UnsentIn, head::Unsent>,
     /// The way from one conversation to another.
     turning: turn::Turning,
     /// How many of the conversation's items stand above the rows shown.
@@ -344,7 +345,7 @@ impl AgentPanel {
             transcript_size: gpui::Size::default(),
             transcript_at_end: true,
             pills: Default::default(),
-            unsent: None,
+            unsent: HashMap::new(),
             turning: Default::default(),
             transcript_skip: 0,
             transcript_goto: None,
@@ -538,7 +539,7 @@ impl AgentPanel {
         self.close_memory(cx);
         self.continuity = Default::default();
         self.forget_pages();
-        self.unsent = None;
+        self.unsent.clear();
         self.book = book;
         self.name = name;
         self.selected = selected;
@@ -741,6 +742,7 @@ impl AgentPanel {
     }
 
     pub fn new_conversation(&mut self, cx: &mut Context<Self>) {
+        self.keep_unsent(cx);
         self.leave_page();
         // There is nothing of it to read: it is turned to at once, with what
         // the last new one began with until that has been read again.
@@ -777,7 +779,10 @@ impl AgentPanel {
     }
 
     fn select_conversation_keep_return(&mut self, id: ConversationId, cx: &mut Context<Self>) {
-        self.keep_unsent(cx);
+        let other = self.selected.as_ref() != Some(&id);
+        if other {
+            self.keep_unsent(cx);
+        }
         self.leave_page();
         self.selected = Some(id);
         self.phone = Default::default();
@@ -796,6 +801,9 @@ impl AgentPanel {
         self.aside.leave();
         self.drop_tabs(false, cx);
         self.invalidate();
+        if other {
+            self.restore_unsent(cx);
+        }
         self.remember(cx);
         self.refresh(cx);
         cx.notify();
@@ -875,6 +883,7 @@ impl AgentPanel {
         let (Some(controller), Some(book)) = (self.controller.clone(), self.book.clone()) else {
             return;
         };
+        self.unsent.retain(|(of, _), _| of.as_ref() != Some(&id));
         let was_selected = self.selected.as_ref() == Some(&id);
         if was_selected {
             self.selected = None;
@@ -1130,6 +1139,12 @@ impl AgentPanel {
     /// The words the pointer selected in the transcript, if any.
     pub fn selected_words(&self) -> Option<String> {
         self.selection.selected_text()
+    }
+    /// What the permission card asks for, as it names it.
+    pub fn asked_permission(&self, cx: &App) -> Option<String> {
+        let permission = self.active()?.permission.as_ref()?;
+        failures::external_tool(&permission.call, cx)
+            .or_else(|| Some(self.call_line(&permission.call).0))
     }
     pub fn is_settled(&self) -> bool {
         !self.busy
@@ -1510,6 +1525,7 @@ impl AgentPanel {
             unseen_reply: t(cx, dr_i18n::keys::agent_images::UNSEEN).to_string(),
         };
         let at = self.side_at.clone();
+        let written_in = self.unsent_in();
         cx.spawn(async move |this, cx| {
             if let Some(from) = begun_from {
                 let (owner, book) = (controller.clone(), start.book.clone());
@@ -1549,6 +1565,10 @@ impl AgentPanel {
             let result = controller.start_job_with_images(start, images).await;
             let _ = this.update(cx, |panel, cx| {
                 if panel.generation != generation {
+                    if result.is_ok() {
+                        panel.sent_unseen(&written_in, &text, &sent, cx);
+                        panel.sent_unseen(&(Some(conversation), false), &text, &sent, cx);
+                    }
                     return;
                 }
                 panel.busy = false;
@@ -2660,7 +2680,18 @@ impl AgentPanel {
                 && permission.call.name == "mcp_call";
             let (session_request, project_request) = (request.clone(), request.clone());
             let (session_call, project_call) = (permission.call.clone(), permission.call.clone());
-            let (tool_label, tool_preview) = self.call_line(&permission.call);
+            // What the author knows it by, and what it is given; the ids and
+            // the revision are the App's.
+            let external = failures::external_tool(&permission.call, cx);
+            let given = if external.is_some() {
+                &permission.call.arguments["arguments"]
+            } else {
+                &permission.call.arguments
+            };
+            let title = external.unwrap_or_else(|| match self.call_line(&permission.call) {
+                (label, Some(preview)) => format!("{label} · {preview}"),
+                (label, None) => label,
+            });
             let inner = div()
                 .flex()
                 .flex_col()
@@ -2678,20 +2709,13 @@ impl AgentPanel {
                     div()
                         .type_px(s.secondary, s.line_body)
                         .text_color(p.ink(1).solid())
-                        .child(match tool_preview {
-                            Some(preview) => format!("{tool_label} · {preview}"),
-                            None => tool_label,
-                        }),
+                        .child(text::wrapped(title)),
                 )
-                .child(self.code_payload(
-                    None,
-                    data::result_text(&permission.call.arguments),
-                    window,
-                    cx,
-                ))
+                .child(self.code_payload(None, data::result_text(given), window, cx))
                 .child(
                     div()
                         .flex()
+                        .flex_wrap()
                         .gap(px(r.item_gap))
                         .child(
                             Button::new("agent-deny", t(cx, k::control::DENY))
@@ -2744,13 +2768,15 @@ impl AgentPanel {
                             )
                         })
                         .child(
-                            Button::new("agent-allow", t(cx, k::control::allow::ONCE))
-                                .small()
-                                .primary()
-                                .disabled(self.busy)
-                                .on_click(cx.listener(move |panel, _, _, cx| {
-                                    panel.permit(request.clone(), true, cx)
-                                })),
+                            div().debug_selector(|| "agent-allow".into()).child(
+                                Button::new("agent-allow", t(cx, k::control::allow::ONCE))
+                                    .small()
+                                    .primary()
+                                    .disabled(self.busy)
+                                    .on_click(cx.listener(move |panel, _, _, cx| {
+                                        panel.permit(request.clone(), true, cx)
+                                    })),
+                            ),
                         ),
                 );
             column = column.child(self.panel_card("agent-permission", true, inner, window, cx));
@@ -2768,6 +2794,31 @@ impl AgentPanel {
                     cx,
                 ),
             );
+        }
+        if turn == run.turn && matches!(run.state, State::Interrupted | State::Stopped) {
+            for activity in &run.tools {
+                let (Some(call), Some(result)) = (&activity.call, &activity.result) else {
+                    continue;
+                };
+                if !failures::outcome_unknown(result) {
+                    continue;
+                }
+                let tool = failures::external_tool(call, cx).unwrap_or(call.name.clone());
+                let said = tf(
+                    cx,
+                    dr_i18n::keys::agent_errors::OUTCOME_UNKNOWN,
+                    &[("tool", &tool)],
+                );
+                column = column.child(
+                    div()
+                        .id("agent-outcome-unknown")
+                        .debug_selector(|| "agent-outcome-unknown".into())
+                        .role(gpui::Role::Status)
+                        .type_px(s.secondary, s.line_body)
+                        .text_color(p.ink(2).solid())
+                        .child(text::wrapped(said)),
+                );
+            }
         }
         for steering in run
             .unapplied_steering
@@ -2798,16 +2849,7 @@ impl AgentPanel {
         if turn == run.turn
             && let Some(error) = &run.error
         {
-            // The consent was taken back while it ran.
-            let refused = run
-                .model_failure
-                .as_ref()
-                .is_some_and(|f| f.category == dr_agent::ModelErrorCategory::Consent);
-            let said = if refused {
-                t(cx, dr_i18n::keys::ai_consent::NOT_AGREED)
-            } else {
-                error.clone().into()
-            };
+            let said = failures::run_failure(run, error, cx);
             column = column.child(
                 div()
                     .text_color(p.danger.solid())
@@ -3732,7 +3774,7 @@ impl Render for AgentPanel {
             .error
             .as_ref()
             .or(self.hub.read(cx).error.as_ref())
-            .cloned();
+            .map(|error| failures::failure(error, cx));
         let mut footer = div()
             .id("agent-composer-area")
             .debug_selector({

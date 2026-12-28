@@ -35,6 +35,17 @@
     "withdrawn_one": "{{count}} turno posterior desfeito",
     "withdrawn_other": "{{count}} turnos posteriores desfeitos"
   },
+  "agentErrors": {
+    "authentication": "Este provedor recusou a chave ou o login: está incorreto ou expirou. Conecte de novo nas Configurações.",
+    "balance": "O saldo com este provedor acabou. Recarregue e tente de novo.",
+    "diskFull": "O disco está cheio e este passo não foi salvo. Libere espaço e continue aqui.",
+    "invalid": "A resposta do modelo veio incompleta e não pode ser usada. Tente de novo.",
+    "length": "A resposta chegou ao máximo que este modelo escreve de uma vez; o resto não veio. Peça para continuar.",
+    "network": "Não foi possível conectar ao provedor do modelo. Verifique a rede e tente de novo daqui a pouco.",
+    "outcomeUnknown": "A ferramenta externa “{{tool}}” não respondeu: não se sabe se foi feito.",
+    "quota": "Solicitações demais, ou o limite deste período foi atingido. Tente de novo daqui a pouco.",
+    "unsupported": "Este modelo não consegue atender ao pedido: talvez seja longo demais ou o modelo não exista."
+  },
   "agentImages": {
     "image": "Imagem",
     "remove": "Remover imagem",

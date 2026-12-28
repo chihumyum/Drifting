@@ -308,6 +308,51 @@ fn panel_sends_answers_the_real_question_tool_and_stops_the_next_round(cx: &mut 
     close(&views, &fixture, cx);
 }
 
+/// AGT-021: the disk filled while the model wrote. The run is over, and once
+/// there is room the same conversation goes on.
+#[gpui::test]
+fn a_run_ended_by_a_full_disk_does_not_go_on_thinking(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let (fill, filled) = futures::channel::oneshot::channel();
+    let mut cut = vec![Step::Wait(filled)];
+    cut.extend(reply(&fixture.text[0]));
+    let driver = Arc::new(ScriptedDriver::new(vec![cut, reply(&fixture.text[0])]));
+    let (views, cx) = open(cx, &fixture, driver.clone());
+    let disk = |sql: &str| {
+        fixture
+            .ws
+            .library()
+            .local_transaction(|tx| Ok(tx.execute_batch(sql)?))
+            .unwrap()
+    };
+    send(&views.panel, &fixture.text[0], cx);
+    wait(cx, |_| driver.requests().len() == 1);
+    disk(
+        "CREATE TEMP TRIGGER full_disk BEFORE INSERT ON agent_event
+         BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END;",
+    );
+    fill.send(()).unwrap();
+    wait(cx, |cx| {
+        snapshot(&views.panel, cx).is_some_and(|s| s.runs[0].state == State::Failed)
+    });
+    let error = snapshot(&views.panel, cx).unwrap().runs[0].error.clone();
+    assert!(error.unwrap().contains("disk is full"));
+
+    disk("DROP TRIGGER full_disk;");
+    send(&views.panel, &fixture.text[1], cx);
+    wait(cx, |cx| {
+        views.panel.read_with(cx, |panel, _| panel.is_settled())
+            && snapshot(&views.panel, cx)
+                .is_some_and(|s| s.runs.len() == 2 && s.runs[1].state.is_terminal())
+    });
+    let runs = snapshot(&views.panel, cx).unwrap().runs;
+    assert_eq!(
+        runs.iter().map(|run| run.state).collect::<Vec<_>>(),
+        [State::Failed, State::Completed]
+    );
+    close(&views, &fixture, cx);
+}
+
 #[gpui::test]
 fn switching_books_keeps_the_old_run_and_restores_the_selected_conversation(
     cx: &mut TestAppContext,
@@ -1617,10 +1662,7 @@ fn a_side_chat_goes_to_the_middle_as_a_conversation(cx: &mut TestAppContext) {
     });
     views.panel.read_with(cx, |panel, cx| {
         assert!(panel.side_chat().is_none() && panel.opened_tabs(cx).is_empty());
-        assert_eq!(
-            panel.composer().read(cx).text(),
-            "主对话里没发的\n\n旁聊里没发的"
-        );
+        assert_eq!(panel.composer().read(cx).text(), "旁聊里没发的");
     });
     let pill = leak(format!("agent-session-{id}"));
     wait(cx, |cx| {
@@ -1640,6 +1682,10 @@ fn a_side_chat_goes_to_the_middle_as_a_conversation(cx: &mut TestAppContext) {
     });
     draw(cx);
     assert!(cx.debug_bounds(row).is_none() && cx.debug_bounds(pill).is_some());
+    // What was not sent in the main conversation waited there.
+    views.panel.read_with(cx, |panel, cx| {
+        assert_eq!(panel.composer().read(cx).text(), "主对话里没发的");
+    });
     close(&views, &fixture, cx);
 }
 
@@ -1791,6 +1837,56 @@ fn the_plus_opens_into_the_new_conversations_pill(cx: &mut TestAppContext) {
         cx.debug_bounds(new).is_none()
             && (made.zip(plus)).is_some_and(|(made, plus)| plus.left() > made.right())
     });
+    close(&views, &fixture, cx);
+}
+
+/// What was written and not sent stays in the conversation it was written
+/// in: another one opened, or a new one, is not where it would be sent.
+#[gpui::test]
+fn words_not_sent_stay_in_their_own_conversation(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let driver = Arc::new(ScriptedDriver::new(vec![reply("答一"), reply("答二")]));
+    let (views, cx) = open(cx, &fixture, driver);
+    let panel = views.panel.clone();
+    let mut ids = Vec::new();
+    for words in ["甲对话", "乙对话"] {
+        panel.update(cx, |panel, cx| panel.new_conversation(cx));
+        say(&panel, words, 1, cx);
+        ids.push(snapshot(&panel, cx).unwrap().conversation);
+    }
+    let write = |words: &str, cx: &mut VisualTestContext| {
+        let field = panel.read_with(cx, |panel, _| panel.composer_links());
+        field.update(cx, |field, cx| field.set_text(words, cx));
+        cx.run_until_parked();
+    };
+    let turn = |to: &ConversationId, cx: &mut VisualTestContext| {
+        panel.update(cx, |panel, cx| panel.select_conversation(to.clone(), cx));
+        wait(cx, |cx| {
+            snapshot(&panel, cx).is_some_and(|s| s.conversation == *to)
+        });
+    };
+
+    turn(&ids[0], cx);
+    write("这句只该发给甲", cx);
+    turn(&ids[1], cx);
+    assert_eq!(text(&panel, cx), "");
+    write("这句给乙", cx);
+    panel.update(cx, |panel, cx| panel.new_conversation(cx));
+    assert_eq!(text(&panel, cx), "");
+    write("这句开新的", cx);
+
+    turn(&ids[0], cx);
+    assert_eq!(text(&panel, cx), "这句只该发给甲");
+    turn(&ids[1], cx);
+    assert_eq!(text(&panel, cx), "这句给乙");
+    panel.update(cx, |panel, cx| panel.new_conversation(cx));
+    assert_eq!(text(&panel, cx), "这句开新的");
+    // Sent where it was written, it is gone from there.
+    turn(&ids[0], cx);
+    write("", cx);
+    turn(&ids[1], cx);
+    turn(&ids[0], cx);
+    assert_eq!(text(&panel, cx), "");
     close(&views, &fixture, cx);
 }
 
