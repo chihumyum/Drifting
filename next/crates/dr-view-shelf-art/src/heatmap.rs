@@ -26,7 +26,7 @@ use dr_ui::{
 use gpui::{
     AnyElement, App, Bounds, Corners, ElementId, InteractiveElement as _, IntoElement,
     MouseMoveEvent, ParentElement as _, Pixels, RenderImage, RenderOnce, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, canvas, div, point, px, size,
+    StatefulInteractiveElement as _, Styled as _, TextRun, Window, canvas, div, point, px, size,
 };
 
 use crate::format;
@@ -325,7 +325,28 @@ impl RenderOnce for WritingHeatmap {
         // The numbers beside it.
         let words_unit = t(cx, keys::project_picker::desk::WORDS_UNIT);
         let days_unit = t(cx, keys::project_picker::heat::DAYS_UNIT);
-        let dt_width = 5.2 * s.secondary;
+        let run = |text: &SharedString| TextRun {
+            len: text.len(),
+            font: Role::Ui.font(weight::REGULAR),
+            color: p.muted().solid(),
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
+        // As wide as the longest of the four names in this language.
+        let dt_width = {
+            use keys::project_picker::heat::{DAYS_WRITTEN, STREAK, TODAY, YEAR};
+            let system = window.text_system();
+            [YEAR, DAYS_WRITTEN, STREAK, TODAY]
+                .map(|key| {
+                    let text = t(cx, key);
+                    let runs = [run(&text)];
+                    let line = system.layout_line(&text, px(s.secondary), &runs, None);
+                    f32::from(line.width).ceil()
+                })
+                .into_iter()
+                .fold(5.2 * s.secondary, f32::max)
+        };
         let figure = |value: String, unit: SharedString| {
             div()
                 .flex()
@@ -346,9 +367,10 @@ impl RenderOnce for WritingHeatmap {
         };
         let term = |text: SharedString| {
             div()
+                .debug_selector(|| "heat-name".into())
                 .flex_none()
                 .w(px(dt_width))
-                .overflow_x_hidden()
+                .whitespace_nowrap()
                 .font_role(Role::Ui)
                 .type_px(s.secondary, s.secondary)
                 .text_color(p.muted().solid())

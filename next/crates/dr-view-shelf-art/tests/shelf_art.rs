@@ -306,5 +306,8 @@ fn a_cover_lands_and_a_day_opens_its_card(cx: &mut TestAppContext) {
             assert!(at.right() < cells.left(), "{what}");
             assert_eq!(at.top(), cells.top() + px(row * HEAT_STEP), "{what}");
         }
+        // The names beside the figures stand on one line each (X-upd-8).
+        let name = cx.debug_bounds("heat-name").unwrap();
+        assert!(name.size.height < px(20.0), "{locale:?}: {name:?}");
     }
 }
