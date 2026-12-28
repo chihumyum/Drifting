@@ -94,7 +94,13 @@ fn wait(
 }
 
 fn search(view: &Entity<Workspace>, cx: &mut VisualTestContext, query: &str) -> Value {
-    view.update_in(cx, |ws, w, cx| ws.toggle_search(w, cx));
+    // The avatar's menu and the bell's go as it comes up, so Esc is search's.
+    view.update_in(cx, |ws, w, cx| {
+        ws.account_open = true;
+        ws.notifications_open = true;
+        ws.toggle_search(w, cx);
+        assert_eq!(ws.top_layer(), Some(dr_shell::workspace::Layer::Search));
+    });
     let panel = view.read_with(cx, |ws, _| ws.search.clone().unwrap());
     panel.update(cx, |p, cx| p.set_query(query, cx));
     wait(view, cx, |ws, cx| {

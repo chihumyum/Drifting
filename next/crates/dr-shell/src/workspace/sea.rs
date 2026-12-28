@@ -203,7 +203,7 @@ impl Workspace {
         };
         self.sea.guide_put_off |= matches!(
             self.nav.current(),
-            Some(crate::nav::Target::Entry { id, .. }) if crate::v3::fresh::is_fresh(&id.to_string(), cx)
+            Some(crate::nav::Target::Entry { id, .. }) if crate::v3::fresh::is_fresh(id.as_ref(), cx)
         );
         if self.book.is_empty() || self.sea.guided.as_deref() == Some(self.book_id.as_str()) {
             return;
