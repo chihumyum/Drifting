@@ -343,7 +343,7 @@ mod tests {
 
     #[test]
     fn a_text_that_the_end_cuts_is_still_erased() {
-        let mut snapshot = b"\0/home/someone".to_vec();
+        let mut snapshot = b"\0/home/example".to_vec();
         known().erase(&mut snapshot);
         assert_eq!(snapshot, b"\0/home/*******");
         let mut snapshot = b"\0KEY=synth".to_vec();
