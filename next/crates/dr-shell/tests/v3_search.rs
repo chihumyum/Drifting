@@ -285,6 +285,22 @@ fn changing_books_drops_the_panel_and_refuses_its_late_event(cx: &mut TestAppCon
     });
 }
 
+/// WIN-031: the press put the search away as one outside it, and the click
+/// opened it again.
+#[gpui::test]
+fn the_searchs_button_puts_an_open_search_away(cx: &mut TestAppContext) {
+    let (_dir, lib, books) = fixture();
+    let (view, cx) = setup(cx, &lib, &books[0]);
+    for open in [true, false, true] {
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let button = cx.debug_bounds("search").expect("the button").center();
+        cx.simulate_click(button, gpui::Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(view.read_with(cx, |ws, _| ws.search.is_some()), open);
+    }
+}
+
 #[gpui::test]
 fn opening_search_wins_over_an_older_renderer_focus_handoff(cx: &mut TestAppContext) {
     let (_dir, lib, books) = fixture();

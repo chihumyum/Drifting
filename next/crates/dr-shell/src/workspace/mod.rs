@@ -751,6 +751,8 @@ pub struct Workspace {
     /// under Settings, and the row of the paper under a column's fill.
     frozen: Option<(frozen::Layer, frozen::Layer)>,
     pub settings: Option<Entity<SettingsPanel>>,
+    /// Whether the press on the search's button found the search open.
+    search_pressed_away: bool,
     /// M06's search panel, while open.
     pub search: Option<Entity<dr_view_search::SearchPanel>>,
     /// M18: the comment composer beside the selection (`review.rs`).
@@ -984,6 +986,7 @@ impl Workspace {
             hovered_moon: None,
             frozen: None,
             settings: None,
+            search_pressed_away: false,
             search: None,
             composer: None,
             history: None,
