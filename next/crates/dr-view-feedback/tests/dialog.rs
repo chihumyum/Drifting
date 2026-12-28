@@ -27,9 +27,9 @@ use dr_platform::feedback::{Delivery, Endpoint};
 use dr_shell::actions::SendFeedback;
 use dr_shell::dialogs::FollowUpNotice;
 use dr_shell::notifications::{Notifications, Source};
-use dr_shell::{Services, SettingsFile, ShellInfo, Workspace};
+use dr_shell::{Services, SettingsFile, ShellInfo, Workspace, t};
 use dr_view_feedback::{FeedbackDialog, Phase, Service};
-use gpui::{Entity, Modifiers, Pixels, Point, TestAppContext, VisualTestContext, point, px};
+use gpui::{Entity, Modifiers, Pixels, Point, TestAppContext, VisualTestContext, point, px, size};
 
 const CRASH_ID: &str = "3f2a9c0d1e2b4a5f8c7d6e5f4a3b2c1d";
 const SEND_KEYS: &str = if cfg!(target_os = "macos") {
@@ -237,7 +237,7 @@ fn feedback_reaches_the_service_with_the_summary_and_the_session(cx: &mut TestAp
 
 #[gpui::test]
 fn a_failed_follow_up_goes_by_mail_and_retires_its_notice(cx: &mut TestAppContext) {
-    let fake = FakeService::start(&[503]);
+    let fake = FakeService::start(&[503, 503]);
     let (ws, cx) = setup(cx, hosted(&fake));
     let follow_up = post_follow_up(cx);
     open_follow_up(&ws, follow_up.clone(), cx);
@@ -261,13 +261,18 @@ fn a_failed_follow_up_goes_by_mail_and_retires_its_notice(cx: &mut TestAppContex
         format!("native-panic:crash:{CRASH_ID}")
     );
     assert_eq!(body["related"]["occurredAt"], "2026-10-31T07:59:00.000Z");
-    // 503: the dialog stays, says so, and offers mail; the notice stays.
+    // 503: the dialog stays, says so, and offers to try again and mail; the
+    // notice stays.
     assert_eq!(cx.read(|cx| d.read(cx).phase()), Phase::Failed);
-    assert!(cx.read(|cx| d.read(cx).by_email(cx)));
     draw(cx);
     assert_eq!(notices(cx), 1);
-
     d.update_in(cx, |d, window, cx| d.submit(window, cx));
+    cx.run_until_parked();
+    assert!(fake.next().is_some(), "tried again");
+    assert_eq!(cx.opened_url(), None);
+    assert_eq!(cx.read(|cx| d.read(cx).phase()), Phase::Failed);
+
+    d.update_in(cx, |d, window, cx| d.submit_by_email(window, cx));
     cx.run_until_parked();
     let url = cx.opened_url().expect("the mail client was asked");
     assert!(
@@ -280,6 +285,63 @@ fn a_failed_follow_up_goes_by_mail_and_retires_its_notice(cx: &mut TestAppContex
     assert!(!body.contains("sanitized-diagnostics"));
     assert_eq!(notices(cx), 0, "sent by mail: the notice is retired");
     assert!(dialog(&ws, cx).is_none());
+}
+
+/// X-upd-6: once the service is back the same words go to it.
+#[gpui::test]
+fn a_message_that_was_not_sent_can_be_sent_again(cx: &mut TestAppContext) {
+    let fake = FakeService::start(&[503, 202]);
+    let (ws, cx) = setup(cx, hosted(&fake));
+    cx.dispatch_action(SendFeedback);
+    cx.run_until_parked();
+    let d = dialog(&ws, cx).unwrap();
+    write(&d, "导出的封面颜色不对", "author@example.com", cx);
+    cx.simulate_keystrokes(SEND_KEYS);
+    cx.run_until_parked();
+    assert_eq!(cx.read(|cx| d.read(cx).phase()), Phase::Failed);
+    let first = fake.next().unwrap().json();
+    cx.simulate_keystrokes(SEND_KEYS);
+    cx.run_until_parked();
+    assert_eq!(cx.read(|cx| d.read(cx).phase()), Phase::Sent);
+    assert_eq!(fake.next().unwrap().json()["message"], first["message"]);
+}
+
+/// SFP-006: however much is written, the address and the buttons stay in
+/// the window, and the caret in the field; over the limit, it says so.
+#[gpui::test]
+fn a_long_message_scrolls_in_its_field(cx: &mut TestAppContext) {
+    let (ws, cx) = setup(cx, service(Delivery::Email));
+    cx.simulate_resize(size(px(1440.0), px(900.0)));
+    cx.dispatch_action(SendFeedback);
+    cx.run_until_parked();
+    let d = dialog(&ws, cx).unwrap();
+    write(&d, &"雾港的钟慢了三分钟。".repeat(400), "", cx);
+    cx.run_until_parked();
+    draw(cx);
+    let height = |cx: &mut VisualTestContext| {
+        cx.debug_bounds("feedback-dialog")
+            .expect("the card")
+            .size
+            .height
+    };
+    assert!(height(cx) < px(600.0), "{:?}", height(cx));
+    let sighted = |cx: &mut VisualTestContext| {
+        draw(cx);
+        let card = cx.debug_bounds("feedback-dialog").unwrap();
+        let caret = cx.read(|cx| {
+            let field = d.read(cx).message_field().read(cx);
+            field.offset_bounds(field.composer().cursor()).unwrap()
+        });
+        card.contains(&caret.origin)
+    };
+    assert!(sighted(cx), "the caret, at the end");
+    cx.simulate_keystrokes("up up up");
+    cx.simulate_input("港");
+    assert!(sighted(cx), "the caret where it types");
+    assert_eq!(cx.read(|cx| d.read(cx).said(cx)), None);
+    write(&d, &"字".repeat(5001), "", cx);
+    let words = cx.read(|cx| t(cx, dr_i18n::keys::feedback::TOO_LONG));
+    assert_eq!(cx.read(|cx| d.read(cx).said(cx)), Some((words, true)));
 }
 
 #[gpui::test]
@@ -356,7 +418,7 @@ fn the_close_button_lets_a_message_on_its_way_arrive(cx: &mut TestAppContext) {
     assert!(dialog(&ws, cx).is_some());
     cx.run_until_parked();
     assert!(fake.next().is_some());
-    // (The stand-in answers 503 this time: the dialog offers mail.)
+    // (The stand-in answers 503 this time.)
     assert_eq!(cx.read(|cx| d.read(cx).phase()), Phase::Failed);
     assert_eq!(notices(cx), 1);
     click_close_button(&ws, cx);

@@ -35,9 +35,9 @@ use gpui::{
     ElementInputHandler, Entity, EntityInputHandler, EventEmitter, FocusHandle, Focusable,
     GlobalElementId, InspectorElementId, InteractiveElement, IntoElement, KeyBinding, LayoutId,
     MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad, ParentElement, Pixels,
-    Point, Render, SharedString, Style, Styled, Task, TextAlign, TextRun, TextStyle,
-    UTF16Selection, UnderlineStyle, Window, actions, fill, point, prelude::FluentBuilder as _, px,
-    relative, size,
+    Point, Render, ScrollHandle, SharedString, StatefulInteractiveElement as _, Style, Styled,
+    Task, TextAlign, TextRun, TextStyle, UTF16Selection, UnderlineStyle, Window, actions, fill,
+    point, prelude::FluentBuilder as _, px, relative, size,
 };
 use gpui_ime::{Change, LineComposer, Told};
 
@@ -51,6 +51,7 @@ use super::{
     ime::{self, EditHistory, EditKind, EditSnapshot, Graphemes},
 };
 use crate::{
+    components::{keeps_caret, scroll_y},
     fonts::Role,
     glass::{self, GlassState, Kind, Mode, Spec, Tone},
     style::DrStyled as _,
@@ -179,6 +180,11 @@ pub struct TextArea {
     id: ElementId,
     /// In a slip at least this many rows high ([`TextArea::framed`]).
     frame: Option<f32>,
+    /// No higher than this many rows ([`TextArea::at_most`]), its scroller,
+    /// and the caret (with the text's length) it last brought into sight.
+    most: Option<f32>,
+    scroll: ScrollHandle,
+    sighted: Option<(usize, usize)>,
     glass: Option<Entity<GlassState>>,
     /// Entry links in the committed text (byte ranges, in order): drawn in
     /// the accent over a dry sand stroke ([`crate::linked::LinkedArea`]).
@@ -229,6 +235,9 @@ impl TextArea {
             blink: None,
             id: id.into(),
             frame: None,
+            most: None,
+            scroll: Default::default(),
+            sighted: None,
             glass: None,
             links: Vec::new(),
         }
@@ -239,6 +248,14 @@ impl TextArea {
     /// type. A press on the slip's padding puts the caret in it too.
     pub fn framed(mut self, rows: f32) -> Self {
         self.frame = Some(rows);
+        self
+    }
+
+    /// A [`Self::framed`] area stops growing at `rows` rows (or two fifths of
+    /// a low window) and scrolls inside its slip, the caret kept in sight, so
+    /// what is under it stays on screen. On a phone the page scrolls instead.
+    pub fn at_most(mut self, rows: f32) -> Self {
+        self.most = Some(rows);
         self
     }
 
@@ -1399,12 +1416,26 @@ impl Render for TextArea {
                     .font_role(Role::Ui)
                     .type_px(s.body, s.line_body)
                     .text_color(if self.disabled { p.ink(4) } else { p.ink(1) }.solid())
-                    .child(
-                        gpui::div()
+                    .map(|el| {
+                        let rows = gpui::div()
                             .w_full()
                             .min_h(px(s.line_body * rows))
-                            .child(area),
-                    ),
+                            .child(area);
+                        match self.most.filter(|_| !crate::touch::is_phone(cx)) {
+                            None => el.child(rows),
+                            Some(most) => el
+                                .child(
+                                    scroll_y("area-rows")
+                                        .max_h(
+                                            px(s.line_body * most)
+                                                .min(window.viewport_size().height * 0.4),
+                                        )
+                                        .track_scroll(&self.scroll)
+                                        .child(rows),
+                                )
+                                .child(keeps_caret(&self.scroll)),
+                        }
+                    }),
             })
     }
 }
@@ -1717,6 +1748,14 @@ impl gpui::Element for AreaElement {
         self.area.update(cx, |a, _| {
             a.layout = Some(stored);
             a.pressed_out = None;
+            // Only when the caret moved: the author may have scrolled away.
+            let at = (a.composer.cursor(), a.composer.text().len());
+            if a.most.is_some()
+                && let Some(line) = written
+                && a.sighted.replace(at) != Some(at)
+            {
+                window.request_autoscroll(line);
+            }
         });
         if let Some(line) = written {
             crate::touch::writes_here(line, cx);
