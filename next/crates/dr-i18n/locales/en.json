@@ -1052,6 +1052,12 @@
       "source": "Drifting"
     },
     "empty": "No notifications",
+    "gone": {
+      "purged": "“{{title}}” was deleted for good.",
+      "purgedElsewhere": "“{{title}}” was deleted for good on another device.",
+      "trashed": "“{{title}}” was moved to Recently Deleted.",
+      "trashedElsewhere": "“{{title}}” was moved to Recently Deleted on another device."
+    },
     "markdownFolder": {
       "issue": {
         "empty": "The text was emptied; not merged, file kept",

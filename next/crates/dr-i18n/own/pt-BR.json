@@ -1176,6 +1176,12 @@
     "rescued": {
       "under": "“{{from}}” foi excluído definitivamente. O que outro dispositivo estava escrevendo ali continua aqui, agora em “{{home}}”: {{titles}}.",
       "outermost": "“{{from}}” foi excluído definitivamente. O que outro dispositivo estava escrevendo ali continua aqui, agora no nível superior: {{titles}}."
+    },
+    "gone": {
+      "trashed": "“{{title}}” foi para Excluídos recentemente.",
+      "purged": "“{{title}}” foi excluído definitivamente.",
+      "trashedElsewhere": "“{{title}}” foi para Excluídos recentemente em outro dispositivo.",
+      "purgedElsewhere": "“{{title}}” foi excluído definitivamente em outro dispositivo."
     }
   }
 }

@@ -978,6 +978,10 @@ impl Workspace {
         lock(&self.inner.active_book).clone()
     }
 
+    pub(crate) fn publish_purged(&self, book: BookId) {
+        publish_purged(&self.inner.bus, book);
+    }
+
     /// Release an unheld cached slot in `Workspace` right before a remote
     /// `DocPurge` runs on `doc_id`. Never releases a document held by an open
     /// editor (`ProseSession`), an active book on screen, or another reader.
@@ -2105,6 +2109,22 @@ fn removable(c: Collection) -> bool {
     )
 }
 
+/// `book` is deleted for good, or is to be once nothing here has it open.
+fn publish_purged(bus: &events::Bus, book: BookId) {
+    events::publish(
+        bus,
+        &WsEvent::Removed(Removed {
+            book,
+            seq: 0,
+            origin: dr_store::Origin::Sync,
+            entities: vec![RemovedEntity {
+                target: NavTarget::Book,
+                purged: true,
+            }],
+        }),
+    );
+}
+
 /// Which of `changes` trashed or purged something a tab can show. Reads the
 /// holder's document as it is right after the change (this runs on the
 /// holder thread, in its event callback): only the entities whose trash
@@ -2369,18 +2389,7 @@ impl Inner {
                     && let Ok(DocId::Book(book)) = DocId::parse(&c.key)
                 {
                     lock(&self.shelf).remove(&book);
-                    events::publish(
-                        &self.bus,
-                        &WsEvent::Removed(Removed {
-                            book,
-                            seq: 0,
-                            origin: dr_store::Origin::Sync,
-                            entities: vec![RemovedEntity {
-                                target: NavTarget::Book,
-                                purged: true,
-                            }],
-                        }),
-                    );
+                    publish_purged(&self.bus, book);
                 }
             }
         }

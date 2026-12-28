@@ -1044,6 +1044,12 @@
       "source": "Drifting"
     },
     "empty": "沒有通知",
+    "gone": {
+      "purged": "「{{title}}」已永久刪除。",
+      "purgedElsewhere": "「{{title}}」在另一台裝置上永久刪除了。",
+      "trashed": "「{{title}}」已移到最近刪除。",
+      "trashedElsewhere": "「{{title}}」在另一台裝置上移到了最近刪除。"
+    },
     "markdownFolder": {
       "issue": {
         "empty": "正文已清空，未合併，檔案已保留",

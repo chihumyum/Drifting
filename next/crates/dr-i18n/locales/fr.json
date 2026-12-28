@@ -1058,6 +1058,12 @@
       "source": "Drifting"
     },
     "empty": "Aucune notification",
+    "gone": {
+      "purged": "« {{title}} » a été supprimé définitivement.",
+      "purgedElsewhere": "« {{title}} » a été supprimé définitivement sur un autre appareil.",
+      "trashed": "« {{title}} » a été placé dans les suppressions récentes.",
+      "trashedElsewhere": "« {{title}} » a été placé dans les suppressions récentes sur un autre appareil."
+    },
     "markdownFolder": {
       "issue": {
         "empty": "Texte vidé ; non fusionné, fichier conservé",

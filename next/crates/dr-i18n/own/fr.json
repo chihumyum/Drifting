@@ -1176,6 +1176,12 @@
     "rescued": {
       "under": "« {{from}} » a été supprimé définitivement. Ce qu’un autre appareil y écrivait est toujours là, maintenant dans « {{home}} » : {{titles}}.",
       "outermost": "« {{from}} » a été supprimé définitivement. Ce qu’un autre appareil y écrivait est toujours là, maintenant au premier niveau : {{titles}}."
+    },
+    "gone": {
+      "trashed": "« {{title}} » a été placé dans les suppressions récentes.",
+      "purged": "« {{title}} » a été supprimé définitivement.",
+      "trashedElsewhere": "« {{title}} » a été placé dans les suppressions récentes sur un autre appareil.",
+      "purgedElsewhere": "« {{title}} » a été supprimé définitivement sur un autre appareil."
     }
   }
 }

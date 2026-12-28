@@ -1170,6 +1170,12 @@
     "rescued": {
       "under": "„{{from}}“ wurde endgültig gelöscht. Was ein anderes Gerät gerade darin schrieb, ist noch da, jetzt in „{{home}}“: {{titles}}.",
       "outermost": "„{{from}}“ wurde endgültig gelöscht. Was ein anderes Gerät gerade darin schrieb, ist noch da, jetzt auf der obersten Ebene: {{titles}}."
+    },
+    "gone": {
+      "trashed": "„{{title}}“ wurde nach „Zuletzt gelöscht“ verschoben.",
+      "purged": "„{{title}}“ wurde endgültig gelöscht.",
+      "trashedElsewhere": "„{{title}}“ wurde auf einem anderen Gerät nach „Zuletzt gelöscht“ verschoben.",
+      "purgedElsewhere": "„{{title}}“ wurde auf einem anderen Gerät endgültig gelöscht."
     }
   }
 }

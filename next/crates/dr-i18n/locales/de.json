@@ -1052,6 +1052,12 @@
       "source": "Drifting"
     },
     "empty": "Keine Benachrichtigungen",
+    "gone": {
+      "purged": "„{{title}}“ wurde endgültig gelöscht.",
+      "purgedElsewhere": "„{{title}}“ wurde auf einem anderen Gerät endgültig gelöscht.",
+      "trashed": "„{{title}}“ wurde nach „Zuletzt gelöscht“ verschoben.",
+      "trashedElsewhere": "„{{title}}“ wurde auf einem anderen Gerät nach „Zuletzt gelöscht“ verschoben."
+    },
     "markdownFolder": {
       "issue": {
         "empty": "Text geleert; nicht zusammengeführt, Datei aufbewahrt",

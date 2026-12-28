@@ -1170,6 +1170,12 @@
     "rescued": {
       "under": "“{{from}}” was deleted for good. What another device was writing in it is still here, now in “{{home}}”: {{titles}}.",
       "outermost": "“{{from}}” was deleted for good. What another device was writing in it is still here, now at the top level: {{titles}}."
+    },
+    "gone": {
+      "trashed": "“{{title}}” was moved to Recently Deleted.",
+      "purged": "“{{title}}” was deleted for good.",
+      "trashedElsewhere": "“{{title}}” was moved to Recently Deleted on another device.",
+      "purgedElsewhere": "“{{title}}” was deleted for good on another device."
     }
   }
 }

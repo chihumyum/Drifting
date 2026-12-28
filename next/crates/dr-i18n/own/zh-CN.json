@@ -1146,6 +1146,12 @@
     "rescued": {
       "under": "「{{from}}」已经永久删除。那时在另一台设备上写进去的还在，移到了「{{home}}」：{{titles}}。",
       "outermost": "「{{from}}」已经永久删除。那时在另一台设备上写进去的还在，移到了最外层：{{titles}}。"
+    },
+    "gone": {
+      "trashed": "「{{title}}」已移到最近删除。",
+      "purged": "「{{title}}」已永久删除。",
+      "trashedElsewhere": "「{{title}}」在另一台设备上移到了最近删除。",
+      "purgedElsewhere": "「{{title}}」在另一台设备上永久删除了。"
     }
   }
 }

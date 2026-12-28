@@ -1044,6 +1044,12 @@
       "source": "Drifting"
     },
     "empty": "알림 없음",
+    "gone": {
+      "purged": "“{{title}}”이(가) 영구 삭제되었습니다.",
+      "purgedElsewhere": "다른 기기에서 “{{title}}”을(를) 영구 삭제했습니다.",
+      "trashed": "“{{title}}”을(를) 최근 삭제 항목으로 옮겼습니다.",
+      "trashedElsewhere": "다른 기기에서 “{{title}}”을(를) 최근 삭제 항목으로 옮겼습니다."
+    },
     "markdownFolder": {
       "issue": {
         "empty": "본문이 비어 있어 병합하지 않고 파일을 보존했습니다",

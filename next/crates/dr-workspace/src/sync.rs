@@ -299,7 +299,9 @@ pub fn apply_remote_updates(
 /// Apply another device's deletion of a whole book: whatever this workspace
 /// only keeps cached of it is let go first. `Err` is
 /// [`AlreadyOpen`](dr_store::StoreError::AlreadyOpen), with nothing
-/// deleted, while the book is on screen or one of its documents is in use.
+/// deleted, while the book is on screen or one of its documents is in use;
+/// the window it is on is told that it goes ([`Removed`](crate::Removed)),
+/// and lets go of it.
 pub fn apply_remote_book_purge(
     workspace: Option<&crate::Workspace>,
     lib: &dr_store::Library,
@@ -323,10 +325,16 @@ pub fn apply_remote_book_purge(
         }
         Ok(purged)
     };
-    match workspace {
-        Some(ws) => ws.with_remote_write(&book_doc, Some(book_id), apply),
-        None => apply(),
+    let Some(ws) = workspace else {
+        return apply();
+    };
+    let purged = ws.with_remote_write(&book_doc, Some(book_id), apply);
+    if matches!(purged, Err(dr_store::StoreError::AlreadyOpen(_)))
+        && let Some(open) = ws.active_book().filter(|open| open.as_str() == book_id)
+    {
+        ws.publish_purged(open);
     }
+    purged
 }
 
 /// What became of the updates given to [`apply_remote_updates`].

@@ -1044,6 +1044,12 @@
       "source": "Drifting"
     },
     "empty": "通知なし",
+    "gone": {
+      "purged": "「{{title}}」は完全に削除されました。",
+      "purgedElsewhere": "「{{title}}」は別のデバイスで完全に削除されました。",
+      "trashed": "「{{title}}」は「最近削除した項目」に移動しました。",
+      "trashedElsewhere": "「{{title}}」は別のデバイスで「最近削除した項目」に移動されました。"
+    },
     "markdownFolder": {
       "issue": {
         "empty": "本文が空です。統合せずファイルを保存しました",

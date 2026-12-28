@@ -21,6 +21,7 @@ pub mod editors;
 mod fill;
 pub mod find;
 mod frozen;
+mod gone;
 pub mod immersive;
 mod left_keys;
 mod links;
@@ -1200,7 +1201,8 @@ impl Workspace {
         let mut reload_book = false;
         let mut reload_layouts = false;
         let mut reload_tab = false;
-        let mut book_purged = false;
+        let mut book_gone = None;
+        let mut taken = Vec::new();
         let mut gone = Vec::new();
         let mut journal = Vec::new();
         for event in events {
@@ -1236,9 +1238,15 @@ impl Workspace {
                     reload_tab |= l.tab;
                 }
                 WsEvent::Removed(r) if r.book.as_str() == self.book_id => {
+                    let pages = self.taken_elsewhere(&r);
+                    if !pages.is_empty() {
+                        self.tell_taken(&pages, r.entities.iter().all(|e| e.purged), cx);
+                        taken.extend(pages.iter().cloned());
+                        gone.extend(pages);
+                    }
                     for entity in r.entities {
-                        if entity.target == dr_workspace::NavTarget::Book && entity.purged {
-                            book_purged = true;
+                        if entity.target == dr_workspace::NavTarget::Book {
+                            book_gone = Some((entity.purged, r.origin == dr_store::Origin::Sync));
                         }
                         if let dr_workspace::NavTarget::Entry { id, module: None } = &entity.target
                         {
@@ -1265,22 +1273,8 @@ impl Workspace {
         if !journal.is_empty() {
             self.journal_recorded(journal, cx);
         }
-        if book_purged {
-            self.editors.clear();
-            self.turning_editors.clear();
-            self.turning_cleanup = None;
-            self.page_panels.clear();
-            self.page_tabs.clear();
-            self.release_words(cx);
-            self.focused_editor = None;
-            self.book_id.clear();
-            self.book = Rc::new(Book::default());
-            self.sync_active_book();
-            crate::sync::notify_holder_released(cx);
-            if !pages::has_shelf(cx) {
-                self.load_book(None, cx);
-            }
-            cx.notify();
+        if let Some((purged, elsewhere)) = book_gone {
+            self.leave_gone_book(purged, elsewhere, cx);
             return;
         }
         if !gone.is_empty() {
@@ -1288,6 +1282,8 @@ impl Workspace {
                 self.layout_dirty = true;
             }
             let prev_editors = self.editors.len();
+            let front = |nav: &Navigator| nav.active_tab().map(|t| t.focused().target.clone());
+            let was_in_front = front(&self.nav);
             for target in &gone {
                 self.nav.forget(target);
                 let key = target.key();
@@ -1295,6 +1291,12 @@ impl Workspace {
                 self.turning_editors.remove(&key);
                 self.page_panels.remove(&key);
                 self.page_tabs.remove(&key);
+            }
+            // The page that comes to the front takes no typing by itself:
+            // the author may be in the middle of a sentence.
+            if was_in_front.is_some_and(|page| taken.contains(&page)) {
+                self.stay_keyboard = front(&self.nav).map(|page| page.key());
+                self.focused_editor = None;
             }
             self.changed(cx);
             if self.editors.len() < prev_editors {
