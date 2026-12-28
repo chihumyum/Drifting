@@ -25,8 +25,9 @@ use serde_json::{Map, Value, json};
 use self::log::{Answer, Log, Refusal, refuse};
 use crate::protocol::{
     BATCH_CONTENT_TYPE, CONTENT_SHA256_HEADER, Channel, DEFAULT_HARD_LIMIT_BYTES,
-    DEFAULT_QUOTA_BYTES, FeedRecord, MAX_CHANGES_PAGE, MAX_WAIT_SECONDS, SYNC_NAMESPACE_LORO_V2,
-    SYNC_PROTOCOL, SYNC_PROTOCOL_HEADER, SYNC_STREAM_HEADER, frame_header, split_frame,
+    DEFAULT_QUOTA_BYTES, FeedRecord, HostedUsage, MAX_CHANGES_PAGE, MAX_WAIT_SECONDS,
+    OLD_NAMESPACE, SYNC_NAMESPACE_LORO_V2, SYNC_PROTOCOL, SYNC_PROTOCOL_HEADER, SYNC_STREAM_HEADER,
+    frame_header, split_frame,
 };
 
 /// A copy of the account's stream as it was ([`FakeSyncServer::backup`]).
@@ -69,6 +70,7 @@ struct State {
     /// Requests held open for news.
     waiting: usize,
     log: Log,
+    old_library_bytes: u64,
 }
 
 struct Shared {
@@ -119,6 +121,7 @@ impl FakeSyncServer {
                 requests: Vec::new(),
                 waiting: 0,
                 log: Log::new(DEFAULT_QUOTA_BYTES, DEFAULT_HARD_LIMIT_BYTES),
+                old_library_bytes: 0,
             }),
             news: Condvar::new(),
             stop: AtomicBool::new(false),
@@ -292,6 +295,11 @@ impl FakeSyncServer {
             .iter()
             .filter(|r| !r.superseded)
             .count()
+    }
+
+    /// Bytes the account has in Drifting 0.1's namespace.
+    pub fn set_old_library_bytes(&self, bytes: u64) {
+        self.shared.state().old_library_bytes = bytes;
     }
 
     pub fn used_bytes(&self) -> u64 {
@@ -716,7 +724,16 @@ fn answer(
     state.log.check_stream(request.header(SYNC_STREAM_HEADER))?;
 
     match (request.method.as_str(), route) {
-        ("GET", "usage") => Ok(reply(&state.log.usage())),
+        ("GET", "usage") => {
+            let usage = state.log.usage();
+            let old = HostedUsage {
+                used_bytes: state.old_library_bytes,
+                ..usage
+            };
+            let mut body = json!(usage);
+            body["namespaces"] = json!({ OLD_NAMESPACE: old, SYNC_NAMESPACE_LORO_V2: usage });
+            Ok(reply(&body))
+        }
         ("POST", "commit") => {
             if request.header("content-type") != Some(BATCH_CONTENT_TYPE) {
                 return Err(refuse(415, "INVALID_CONTENT_TYPE", "a framed batch"));

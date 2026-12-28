@@ -463,7 +463,12 @@ fn missing_source_fails_and_cancelling_the_picker_writes_nothing(cx: &mut TestAp
             i.start(dir.path().join("missing-source"), w, cx)
         })
     });
-    assert!(matches!(state(cx), State::Failed(_)));
+    let State::Failed(failed) = state(cx) else {
+        panic!("{:?}", state(cx))
+    };
+    let said = cx.update(|_, cx| dr_shell::t(cx, dr_i18n::keys::import::v1::failed::NOT_A_LIBRARY));
+    assert_eq!(failed.message, said.as_ref());
+    assert!(failed.detail.is_none() && !failed.sign_in);
     cx.update(|w, cx| i.update(cx, |i, cx| i.close(w, cx)));
     cx.dispatch_action(ImportLegacyLibrary);
     cx.run_until_parked();
@@ -1626,4 +1631,73 @@ fn closing_the_window_while_it_runs_does_not_lose_the_import(cx: &mut TestAppCon
             assert!(matches!(i.read(cx).state(), State::Ready(_)));
         })
         .unwrap();
+}
+
+/// IMP-014: one chapter whose text 0.1 stored broken. The dialog names it and
+/// says how 0.1 mends it; nothing is written.
+#[gpui::test]
+fn a_chapter_that_cannot_be_read_is_named(cx: &mut TestAppContext) {
+    let (dir, lib) = library();
+    let (_view, cx) = setup(cx, lib);
+    let old = common::build_v3(true);
+    rusqlite::Connection::open(&old.db)
+        .unwrap()
+        .execute(
+            "UPDATE node_content SET content_json = '{broken' WHERE node_id = ?1",
+            [common::CHAPTER],
+        )
+        .unwrap();
+    configure(cx, &old.root);
+    let target = importer(cx).read_with(cx, |i, _| i.destination().unwrap().target());
+    start(cx);
+    let State::Unreadable(unreadable) = settled(cx) else {
+        panic!("{:?}", state(cx))
+    };
+    let name = |sql: &str, id: &str| -> Option<String> {
+        rusqlite::Connection::open(&old.db)
+            .unwrap()
+            .query_row(sql, [id], |r| r.get(0))
+            .unwrap()
+    };
+    let [body] = unreadable.bodies.as_slice() else {
+        panic!("{:?}", unreadable.bodies)
+    };
+    assert_eq!(
+        body.title,
+        name("SELECT title FROM book_node WHERE id = ?1", common::CHAPTER)
+    );
+    assert_eq!(
+        body.book_name,
+        name("SELECT name FROM project WHERE id = ?1", common::BOOK)
+    );
+    assert!(!target.exists());
+    let left: Vec<_> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|n| n.contains("reimport"))
+        .collect();
+    assert_eq!(left, [""; 0]);
+}
+
+/// IMP-026: the App killed while it reads a 0.1 library: the copies it was
+/// reading go the next time it starts, what it had written stays.
+#[gpui::test]
+fn the_copies_a_killed_import_was_reading_go_at_the_next_start(cx: &mut TestAppContext) {
+    let (dir, lib) = library();
+    let target = dir.path().join("reimport-v5-0190");
+    let staging = target.join("import-v1").join("staging");
+    let copy = dir.path().join(".reimport-v5-staging-abc");
+    for folder in [&staging, &copy] {
+        std::fs::create_dir_all(folder).unwrap();
+        std::fs::write(folder.join("source.db"), b"copy").unwrap();
+    }
+    std::fs::write(target.join("library.sqlite"), b"written").unwrap();
+    let (_view, cx) = setup(cx, lib);
+    let until = Instant::now() + Duration::from_secs(20);
+    while copy.exists() || staging.exists() {
+        cx.run_until_parked();
+        assert!(Instant::now() < until, "timed out");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(target.join("library.sqlite").exists());
 }

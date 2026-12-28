@@ -60,6 +60,21 @@ pub struct BodyRef {
     pub drift: bool,
 }
 
+impl BodyRef {
+    /// `owner`'s body, its titles still to be filled in.
+    pub(crate) fn of(owner: &ProseOwner) -> BodyRef {
+        BodyRef {
+            book: owner.project_id.clone(),
+            kind: owner.kind,
+            doc: owner.old_doc_id(),
+            freshness: owner.freshness,
+            title: None,
+            book_name: None,
+            drift: false,
+        }
+    }
+}
+
 /// Why the gate stops.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -151,15 +166,7 @@ impl Gate {
                 } else {
                     &mut doubtful
                 };
-                list.push(BodyRef {
-                    book: o.project_id.clone(),
-                    kind: o.kind,
-                    doc: o.old_doc_id(),
-                    freshness: o.freshness,
-                    title: None,
-                    book_name: None,
-                    drift: false,
-                });
+                list.push(BodyRef::of(o));
             }
         }
         for list in [&mut doubtful, &mut trashed] {

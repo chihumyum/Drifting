@@ -358,6 +358,15 @@ pub fn book_state(conn: &Connection, book: &str) -> rusqlite::Result<(bool, bool
     )
 }
 
+/// Whether an import on this device brought any book into this library.
+pub fn imported_any(conn: &Connection) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM import_book WHERE status = 'imported')",
+        [],
+        |r| r.get(0),
+    )
+}
+
 /// Which of the 0.1 library's `books` the library at `root` has already, so an
 /// import beside it leaves them out: the author has gone on with them there
 /// since. A built-in sample has one id in 0.1 and here, so it counts only

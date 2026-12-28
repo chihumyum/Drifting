@@ -24,6 +24,10 @@ use crate::{ImportError, Result};
 
 pub use dr_samples::v3::{MappingChoices, Pending, category_template};
 
+/// [`Pending::code`]: a body's cache is not JSON, and its text is nowhere the
+/// import can read. 0.1 writes the cache again as it opens the library.
+pub const UNREADABLE: &str = "unreadable-source-prose";
+
 pub(crate) fn mapping_key(options: &Options) -> Result<String> {
     // A cached catalog predating relation associations, rich comment bodies
     // or a timeline whose cards stand apart cannot share history frontiers
@@ -279,7 +283,7 @@ pub fn findings(
                 &non_text,
                 &mut found,
             );
-            for f in found.iter().filter(|f| f.code != "unreadable-source-prose") {
+            for f in found.iter().filter(|f| f.code != UNREADABLE) {
                 record(
                     &mut adjusted,
                     &f.code,
@@ -398,7 +402,7 @@ pub fn findings(
             &mut found,
         );
         for f in found {
-            if f.code == "unreadable-source-prose" {
+            if f.code == UNREADABLE {
                 // The text is in this cache and nowhere the import can read.
                 pending.push(f);
             } else {
@@ -440,7 +444,7 @@ pub fn findings(
             &mut found,
         );
         for f in found {
-            let (code, done) = if f.code == "unreadable-source-prose" {
+            let (code, done) = if f.code == UNREADABLE {
                 ("history-preview-unreadable", "skipped")
             } else {
                 (f.code.as_str(), "kept as text")
@@ -672,7 +676,7 @@ fn inspect_json(
     match serde_json::from_str(json) {
         Ok(value) => walk(&value, source, false, false, non_text_materials, pending),
         Err(_) => pending.push(Pending {
-            code: "unreadable-source-prose".into(),
+            code: UNREADABLE.into(),
             source: source.into(),
         }),
     }

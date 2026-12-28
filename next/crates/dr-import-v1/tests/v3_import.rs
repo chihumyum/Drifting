@@ -1119,7 +1119,8 @@ fn undecided_mapping_stops_before_target_or_device_writes() {
     let codes: BTreeSet<_> = pending.iter().map(|p| p.code.as_str()).collect();
     assert_eq!(codes, BTreeSet::from(["unreadable-source-prose"]));
     assert!(!device.exists());
-    assert!(!root.join("library.sqlite").exists());
+    // The copy it read goes too.
+    assert!(!root.exists());
 }
 
 #[test]

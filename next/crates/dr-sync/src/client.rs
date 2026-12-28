@@ -23,9 +23,10 @@ use url::Url;
 use crate::protocol::{
     BATCH_CONTENT_TYPE, ChangesPage, Channel, CommitHeader, CommitReply, DamageReason, FetchHeader,
     FetchStatus, HostedUsage, InventoryPage, MAX_BATCH_BYTES, MAX_BATCH_HEADER_BYTES,
-    MAX_BATCH_ITEMS, MAX_FETCH_OBJECT_BYTES, MAX_OBJECT_BYTES, SYNC_NAMESPACE_LORO_V2,
-    SYNC_PROTOCOL, SYNC_PROTOCOL_HEADER, SYNC_STREAM_HEADER, SyncError, SyncItem,
-    error_for_response, frame_header, split_frame, validate_sync_url, verify_payload_integrity,
+    MAX_BATCH_ITEMS, MAX_FETCH_OBJECT_BYTES, MAX_OBJECT_BYTES, OLD_NAMESPACE,
+    SYNC_NAMESPACE_LORO_V2, SYNC_PROTOCOL, SYNC_PROTOCOL_HEADER, SYNC_STREAM_HEADER, SyncError,
+    SyncItem, error_for_response, frame_header, split_frame, validate_sync_url,
+    verify_payload_integrity,
 };
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -398,6 +399,21 @@ impl SyncHttpClient {
     /// `GET /usage`.
     pub fn fetch_usage(&self, access_token: &str) -> Result<HostedUsage, SyncError> {
         self.get(access_token, self.log_url("usage")?, Duration::ZERO)
+    }
+
+    /// How much Drifting 0.1 keeps in the account's cloud: `GET /usage` names
+    /// its namespace beside this client's own, and nothing else here does.
+    pub fn old_library_bytes(&self, access_token: &str) -> Result<u64, SyncError> {
+        #[derive(serde::Deserialize)]
+        struct Reply {
+            #[serde(default)]
+            namespaces: std::collections::BTreeMap<String, HostedUsage>,
+        }
+        let reply: Reply = self.get(access_token, self.log_url("usage")?, Duration::ZERO)?;
+        Ok(reply
+            .namespaces
+            .get(OLD_NAMESPACE)
+            .map_or(0, |n| n.used_bytes))
     }
 
     /// `POST /commit`: one transaction, one result per item. While a large

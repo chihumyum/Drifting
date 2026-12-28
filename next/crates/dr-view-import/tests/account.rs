@@ -40,23 +40,24 @@ struct Device {
     ws: Library,
 }
 
-impl Device {
-    fn signed_in(server: &FakeSyncServer) -> Device {
-        let data = tempfile::tempdir().unwrap();
-        let origin = HostedOrigin::parse(server.base_url()).unwrap();
-        let secrets = Arc::new(SecretStore::in_memory());
+/// The account service of a device whose keychain holds the account's session
+/// or holds none.
+fn account_service(server: &FakeSyncServer, data: &Path, session: bool) -> Arc<AccountService> {
+    let origin = HostedOrigin::parse(server.base_url()).unwrap();
+    let secrets = Arc::new(SecretStore::in_memory());
+    if session {
         SessionTokenStore::new(Arc::clone(&secrets))
             .write(&origin, TOKEN)
             .unwrap();
-        let account = Arc::new(
-            AccountService::new(
-                HostedConfig::with_origin(origin),
-                data.path(),
-                "drifting-next-dev",
-                secrets,
-            )
-            .unwrap(),
-        );
+    }
+    let config = HostedConfig::with_origin(origin);
+    Arc::new(AccountService::new(config, data, "drifting-next-dev", secrets).unwrap())
+}
+
+impl Device {
+    fn signed_in(server: &FakeSyncServer) -> Device {
+        let data = tempfile::tempdir().unwrap();
+        let account = account_service(server, data.path(), true);
         let state = account.bootstrap();
         assert_eq!(state.status, SessionStatus::Connected);
         assert!(state.is_account_library);
@@ -1060,4 +1061,215 @@ fn another_accounts_01_library_is_not_imported_into_this_one(cx: &mut TestAppCon
     registry(SUBJECT);
     configure(cx, &root);
     assert!(matches!(state(cx), State::Ready(_)), "{:?}", state(cx));
+}
+
+// What does not come along is said (IMP-032, SYN-028, SYN-031, X-jny-8).
+
+/// What the import says in the notification centre: (text, its button).
+fn said(cx: &mut VisualTestContext) -> Vec<(String, Option<String>)> {
+    cx.update(|_, cx| {
+        dr_shell::notifications::Notifications::items(cx)
+            .iter()
+            .filter(|n| n.source == dr_shell::notifications::Source::Import)
+            .map(|n| {
+                let button = n.action.as_ref().map(|a| a.label.to_string());
+                (n.text.to_string(), button)
+            })
+            .collect()
+    })
+}
+
+fn sign_in(account: &Arc<AccountService>, cx: &mut VisualTestContext) {
+    let signed_in = account.bootstrap();
+    assert!(signed_in.is_account_library);
+    cx.update(|_, cx| {
+        cx.set_global(dr_view_account::Service::with_service(account.clone()));
+        dr_view_account::apply_account_state(signed_in, cx);
+    });
+}
+
+fn until(cx: &mut VisualTestContext, done: impl Fn(&mut VisualTestContext) -> bool) {
+    let until = Instant::now() + Duration::from_secs(20);
+    while !done(cx) {
+        cx.executor().advance_clock(Duration::from_millis(250));
+        cx.run_until_parked();
+        let now = (
+            active(cx).library().paths().root.clone(),
+            state(cx),
+            said(cx),
+        );
+        assert!(Instant::now() < until, "timed out: {now:?}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn quiet(key: dr_i18n::Key) -> (String, Option<String>) {
+    (zh(key), None)
+}
+
+/// The account's 0.1 books, and nobody signed in.
+#[gpui::test]
+fn signed_out_an_accounts_01_library_is_said_to_need_signing_in(cx: &mut TestAppContext) {
+    use keys::import::v1::notice;
+    let server = FakeSyncServer::start(TOKEN);
+    let data = tempfile::tempdir().unwrap();
+    let account = account_service(&server, data.path(), false);
+    let dir = account.bootstrap().active_library_dir;
+    let base = v1_folder_of_the_account();
+    install(cx, open(data.path(), &dir), account);
+    look_in(cx, base.path());
+    let (_view, cx) = cx.add_window_view(Workspace::new);
+    cx.run_until_parked();
+    assert!(matches!(state(cx), State::Idle));
+    let button = zh(keys::auth::SIGN_IN);
+    assert_eq!(said(cx), [(zh(notice::SIGN_IN), Some(button))]);
+
+    // The bookshelf's entry: that library, and the way to sign in; not the
+    // folder panel.
+    cx.dispatch_action(dr_view_shelf::ImportLegacyLibrary);
+    cx.run_until_parked();
+    let State::Found(found) = state(cx) else {
+        panic!("{:?}", state(cx))
+    };
+    assert!(found.sign_in && found.libraries.len() == 1);
+    assert!(found.libraries[0].account);
+    assert!(!cx.did_prompt_for_paths());
+    let i = importer(cx);
+    cx.update(|w, cx| i.update(cx, |i, cx| i.close(w, cx)));
+
+    // The same folder chosen by hand.
+    configure(cx, base.path());
+    let State::Failed(failed) = state(cx) else {
+        panic!("{:?}", state(cx))
+    };
+    assert_eq!(failed.message, zh(keys::import::v1::failed::ACCOUNT_ONLY));
+    assert!(failed.sign_in && failed.detail.is_none());
+    cx.update(|w, cx| i.update(cx, |i, cx| i.close(w, cx)));
+
+    // Signed in, the import still offers itself.
+    let seen = cx.update(|_, cx| dr_shell::Settings::device_memory(cx, dr_view_import::OFFERED));
+    assert_eq!(seen, Some(dr_view_import::OFFERED_SIGNED_OUT.into()));
+    sign_in(&account_service(&server, data.path(), true), cx);
+    until(cx, |cx| matches!(state(cx), State::Found(_)));
+    assert!(matches!(state(cx), State::Found(f) if f.libraries[0].account && !f.sign_in));
+    assert_eq!(said(cx), [], "over once signed in");
+}
+
+/// A computer that never had 0.1, and an account whose books are only in
+/// 0.1's cloud.
+#[gpui::test]
+fn an_empty_account_with_books_in_the_old_cloud_is_told_where_they_are(cx: &mut TestAppContext) {
+    let server = FakeSyncServer::start(TOKEN);
+    let Device {
+        data: _data,
+        account,
+        ws,
+    } = Device::signed_in(&server);
+    let nothing = tempfile::tempdir().unwrap();
+    install(cx, ws, account);
+    look_in(cx, nothing.path());
+    let (_view, cx) = cx.add_window_view(Workspace::new);
+    cx.run_until_parked();
+    assert_eq!(said(cx), [], "nothing there");
+
+    server.set_old_library_bytes(300);
+    for _ in 0..2 {
+        let (_view, cx) = cx.add_window_view(Workspace::new);
+        cx.run_until_parked();
+        assert_eq!(
+            said(cx),
+            [quiet(keys::import::v1::notice::IN_OLD_CLOUD)],
+            "said once"
+        );
+    }
+}
+
+/// The second computer to be upgraded: its 0.1 library cannot go into the
+/// account any more.
+#[gpui::test]
+fn a_01_library_the_account_can_no_longer_take_is_said_once(cx: &mut TestAppContext) {
+    let server = FakeSyncServer::start(TOKEN);
+    let elsewhere = Device::signed_in(&server);
+    dr_testkit::seed::generate_v3(
+        dr_testkit::seed::Preset::Tiny,
+        dr_testkit::seed::DEFAULT_SEED,
+    )
+    .unwrap()
+    .write_to(elsewhere.ws.library())
+    .unwrap();
+    sync(&elsewhere.ws, &server);
+    let Device {
+        data: _data,
+        account,
+        ws,
+    } = Device::signed_in(&server);
+    let base = v1_folder_of_the_account();
+    install(cx, ws, account);
+    look_in(cx, base.path());
+    let (_view, cx) = cx.add_window_view(Workspace::new);
+    cx.run_until_parked();
+    assert_eq!(
+        said(cx),
+        [quiet(keys::import::v1::notice::LEFT_BEHIND)],
+        "the server has books, this device not yet"
+    );
+    cx.update(|_, cx| dr_shell::notifications::Notifications::clear(cx));
+    sync(&active(cx), &server);
+    let (_second, cx) = cx.add_window_view(Workspace::new);
+    cx.run_until_parked();
+    assert_eq!(said(cx), [], "once on a device");
+}
+
+/// X-imp-7: the window opened over this device's own library while the
+/// account's was on its way. The import offers itself once that one is open.
+#[gpui::test]
+fn the_import_offers_itself_once_the_accounts_library_took_over(cx: &mut TestAppContext) {
+    let server = FakeSyncServer::start(TOKEN);
+    let data = tempfile::tempdir().unwrap();
+    let own = account_service(&server, data.path(), false)
+        .bootstrap()
+        .active_library_dir;
+    let ws = open(data.path(), &own);
+    let account = account_service(&server, data.path(), true);
+    install(cx, ws, account.clone());
+    let base = v1_folder_of_the_account();
+    look_in(cx, base.path());
+    let (_view, cx) = cx.add_window_view(Workspace::new);
+    cx.run_until_parked();
+    assert!(matches!(state(cx), State::Idle), "{:?}", state(cx));
+
+    sign_in(&account, cx);
+    until(cx, |cx| matches!(state(cx), State::Found(_)));
+    assert_ne!(active(cx).library().paths().root, own);
+    assert!(matches!(state(cx), State::Found(f) if f.libraries[0].account && !f.sign_in));
+}
+
+/// Books made before signing in stay in this device's own library.
+#[gpui::test]
+fn signing_in_says_where_the_books_made_before_it_are(cx: &mut TestAppContext) {
+    let server = FakeSyncServer::start(TOKEN);
+    let data = tempfile::tempdir().unwrap();
+    let signed_out = account_service(&server, data.path(), false);
+    let dir = signed_out.bootstrap().active_library_dir;
+    drop(signed_out);
+    let ws = open(data.path(), &dir);
+    dr_testkit::seed::generate_v3(
+        dr_testkit::seed::Preset::Tiny,
+        dr_testkit::seed::DEFAULT_SEED,
+    )
+    .unwrap()
+    .write_to(ws.library())
+    .unwrap();
+    let account = account_service(&server, data.path(), true);
+    install(cx, ws, account.clone());
+    let nothing = tempfile::tempdir().unwrap();
+    look_in(cx, nothing.path());
+    let (_view, cx) = cx.add_window_view(Workspace::new);
+    cx.run_until_parked();
+    assert_eq!(said(cx), []);
+
+    sign_in(&account, cx);
+    until(cx, |cx| !said(cx).is_empty());
+    assert_ne!(active(cx).library().paths().root, dir);
+    assert_eq!(said(cx), [quiet(keys::import::v1::notice::KEPT_LOCAL)]);
 }

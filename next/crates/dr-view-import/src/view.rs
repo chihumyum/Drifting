@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 use dr_i18n::keys;
 use dr_i18n::number::grouped;
-use dr_import_v1::gate::{BodyRef, Reason};
+use dr_import_v1::gate::{BodyRef, LAST_RELEASE_URL, Reason};
 use dr_import_v1::legacy::{Freshness, ProseKind};
 use dr_import_v1::progress::Step;
 use dr_import_v1::receipt::{Block, MATERIALS_HEADING};
@@ -27,7 +27,9 @@ use gpui::{
 };
 
 use crate::copy;
-use crate::flow::{Blocked, Done, Failed, Found, LegacyImport, Ready, Running, State, now_ms};
+use crate::flow::{
+    Blocked, Done, Failed, Found, LegacyImport, Ready, Running, State, Unreadable, now_ms,
+};
 
 /// Where the dialogs say they come from (the product and its version are not
 /// translated, as on the bookshelf's entry).
@@ -53,6 +55,7 @@ impl Render for LegacyImport {
             State::Running(r) => Some(running(r, window, cx)),
             State::Blocked(b) => Some(blocked(b, window, cx)),
             State::Done(d) => Some(done(d, differences_open, window, cx)),
+            State::Unreadable(u) => Some(unreadable(u, window, cx)),
             State::Failed(f) => Some(failed(f, window, cx)),
         };
         div()
@@ -292,7 +295,11 @@ fn found(f: &Found, window: &mut Window, cx: &mut Context<LegacyImport>) -> AnyE
     Dialog::new("legacy-import-found", t(cx, keys::user_menu::IMPORT))
         .eyebrow(EYEBROW)
         .width(WIDTH)
+        .when(f.sign_in, |d| {
+            d.body(quiet(t(cx, keys::import::v1::notice::SIGN_IN), window, cx))
+        })
         .body(rows)
+        .when(f.sign_in, |d| d.action(sign_in_button(close.clone(), cx)))
         .action(
             Button::new(
                 "legacy-import-folder",
@@ -315,6 +322,16 @@ fn found(f: &Found, window: &mut Window, cx: &mut Context<LegacyImport>) -> AnyE
         .into_any_element()
 }
 
+/// 「登录」: this dialog goes, and the one to sign in with comes.
+fn sign_in_button(close: impl Fn(&mut Window, &mut App) + 'static, cx: &App) -> Button {
+    Button::new("legacy-import-sign-in", t(cx, keys::auth::SIGN_IN))
+        .primary()
+        .on_click(move |_, window, cx| {
+            close(window, cx);
+            dr_view_account::open_auth_dialog(window, cx);
+        })
+}
+
 // The gate.
 
 fn kind_label(body: &BodyRef, cx: &App) -> SharedString {
@@ -333,8 +350,6 @@ fn kind_label(body: &BodyRef, cx: &App) -> SharedString {
 }
 
 fn blocked(b: &Blocked, window: &mut Window, cx: &mut Context<LegacyImport>) -> AnyElement {
-    let theme = Theme::of(window, cx);
-    let (p, s) = (theme.palette, theme.scale);
     let gate = &b.gate;
     let count_of = |f: Freshness| gate.doubtful.iter().filter(|d| d.freshness == f).count();
     let reasons: Vec<AnyElement> = gate
@@ -354,11 +369,89 @@ fn blocked(b: &Blocked, window: &mut Window, cx: &mut Context<LegacyImport>) -> 
             missing(key, count, window, cx)
         })
         .collect();
+    let list = bodies(&gate.doubtful, window, cx);
 
-    // The bodies, by book, in the gate's order.
+    let close = closer(cx);
+    let entity = cx.entity();
+    Dialog::new("legacy-import-blocked", t(cx, keys::user_menu::IMPORT))
+        .eyebrow(EYEBROW)
+        .subtitle(b.folder.clone())
+        .width(WIDTH)
+        .body(missing(copy::BLOCKED_TITLE, None, window, cx))
+        .body(div().flex().flex_col().gap(px(4.0)).children(reasons))
+        .body(list)
+        .body(last_release(window, cx))
+        .action(
+            Button::new("legacy-import-cancel", t(cx, keys::common::CANCEL))
+                .text()
+                .on_click({
+                    let close = close.clone();
+                    move |_, window, cx| close(window, cx)
+                }),
+        )
+        .action(
+            Button::new(
+                "legacy-import-anyway",
+                copy::text(copy::ACTION_IMPORT_ANYWAY, None, cx),
+            )
+            .primary()
+            .on_click(move |_, window, cx| {
+                entity.update(cx, |import, cx| import.import_anyway(window, cx))
+            }),
+        )
+        .on_close(close)
+        .into_any_element()
+}
+
+fn unreadable(u: &Unreadable, window: &mut Window, cx: &mut Context<LegacyImport>) -> AnyElement {
+    let list = bodies(&u.bodies, window, cx);
+    let close = closer(cx);
+    Dialog::new("legacy-import-unreadable", t(cx, keys::user_menu::IMPORT))
+        .eyebrow(EYEBROW)
+        .subtitle(u.folder.clone())
+        .width(WIDTH)
+        .body(div().child(t(cx, keys::import::v3::UNREADABLE)))
+        .body(list)
+        .body(last_release(window, cx))
+        .action(
+            Button::new("legacy-import-close", t(cx, keys::common::CLOSE))
+                .primary()
+                .on_click({
+                    let close = close.clone();
+                    move |_, window, cx| close(window, cx)
+                }),
+        )
+        .on_close(close)
+        .into_any_element()
+}
+
+/// What opening the library in the last 0.1 release once more does for it,
+/// and where to get that release.
+fn last_release(window: &Window, cx: &App) -> impl IntoElement + use<> {
+    div()
+        .flex()
+        .flex_col()
+        .items_start()
+        .gap(px(6.0))
+        .child(missing(copy::GET_LAST_RELEASE, None, window, cx))
+        .child(
+            Button::new(
+                "legacy-import-download",
+                copy::text(copy::ACTION_DOWNLOAD, None, cx),
+            )
+            .text()
+            .small()
+            .on_click(move |_, _, cx| cx.open_url(LAST_RELEASE_URL)),
+        )
+}
+
+/// The bodies, by book, in their order.
+fn bodies(doubtful: &[BodyRef], window: &Window, cx: &App) -> impl IntoElement + use<> {
+    let theme = Theme::of(window, cx);
+    let (p, s) = (theme.palette, theme.scale);
     let mut books: Vec<(&str, Option<&str>)> = Vec::new();
     let mut by_book: BTreeMap<&str, Vec<&BodyRef>> = BTreeMap::new();
-    for d in &gate.doubtful {
+    for d in doubtful {
         if !by_book.contains_key(d.book.as_str()) {
             books.push((d.book.as_str(), d.book_name.as_deref()));
         }
@@ -422,54 +515,7 @@ fn blocked(b: &Blocked, window: &mut Window, cx: &mut Context<LegacyImport>) -> 
         }
         list = list.child(group);
     }
-
-    let url = gate.release_url;
-    let close = closer(cx);
-    let entity = cx.entity();
-    Dialog::new("legacy-import-blocked", t(cx, keys::user_menu::IMPORT))
-        .eyebrow(EYEBROW)
-        .subtitle(b.folder.clone())
-        .width(WIDTH)
-        .body(missing(copy::BLOCKED_TITLE, None, window, cx))
-        .body(div().flex().flex_col().gap(px(4.0)).children(reasons))
-        .body(list)
-        .body(
-            div()
-                .flex()
-                .flex_col()
-                .items_start()
-                .gap(px(6.0))
-                .child(missing(copy::GET_LAST_RELEASE, None, window, cx))
-                .child(
-                    Button::new(
-                        "legacy-import-download",
-                        copy::text(copy::ACTION_DOWNLOAD, None, cx),
-                    )
-                    .text()
-                    .small()
-                    .on_click(move |_, _, cx| cx.open_url(url)),
-                ),
-        )
-        .action(
-            Button::new("legacy-import-cancel", t(cx, keys::common::CANCEL))
-                .text()
-                .on_click({
-                    let close = close.clone();
-                    move |_, window, cx| close(window, cx)
-                }),
-        )
-        .action(
-            Button::new(
-                "legacy-import-anyway",
-                copy::text(copy::ACTION_IMPORT_ANYWAY, None, cx),
-            )
-            .primary()
-            .on_click(move |_, window, cx| {
-                entity.update(cx, |import, cx| import.import_anyway(window, cx))
-            }),
-        )
-        .on_close(close)
-        .into_any_element()
+    list
 }
 
 // The summary.
@@ -760,15 +806,23 @@ fn failed(f: &Failed, window: &mut Window, cx: &mut Context<LegacyImport>) -> An
     .eyebrow(EYEBROW)
     .when_some(f.folder.clone(), |d, folder| d.subtitle(folder))
     .width(WIDTH)
-    .body(index(f.message.clone(), window, cx))
-    .action(
-        Button::new("legacy-import-close", t(cx, keys::common::CLOSE))
-            .primary()
-            .on_click({
-                let close = close.clone();
-                move |_, window, cx| close(window, cx)
-            }),
-    )
+    .body(div().child(f.message.clone()))
+    .when_some(f.detail.clone(), |d, detail| {
+        d.body(index(detail, window, cx))
+    })
+    .action({
+        let button = Button::new("legacy-import-close", t(cx, keys::common::CLOSE));
+        let button = if f.sign_in {
+            button.text()
+        } else {
+            button.primary()
+        };
+        button.on_click({
+            let close = close.clone();
+            move |_, window, cx| close(window, cx)
+        })
+    })
+    .when(f.sign_in, |d| d.action(sign_in_button(close.clone(), cx)))
     .on_close(close)
     .into_any_element()
 }

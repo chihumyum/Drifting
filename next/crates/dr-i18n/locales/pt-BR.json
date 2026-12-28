@@ -663,8 +663,21 @@
         },
         "materials_heading": "Materiais da versão 0.1 que não foram trazidos"
       },
+      "failed": {
+        "account_only": "A biblioteca antiga daqui é de uma conta. Entre nessa conta para importar.",
+        "damaged": "O arquivo desta biblioteca 0.1 está danificado e não pode ser lido. O original não foi alterado.",
+        "in_use": "O Drifting antigo ainda está aberto. Feche-o e importe de novo.",
+        "newer": "Esta biblioteca 0.1 é mais nova do que esta versão conhece. Atualize o Drifting e depois importe.",
+        "no_space": "O disco está cheio e a importação não terminou. Libere espaço e importe de novo.",
+        "not_a_library": "Não há nenhuma biblioteca do Drifting 0.1 nesta pasta.",
+        "other": "A importação não terminou. A biblioteca 0.1 não foi alterada; você pode importar de novo."
+      },
       "notice": {
         "carry_on": "Retomar importação",
+        "in_old_cloud": "A nuvem da versão antiga ainda tem livros seus; eles não passam sozinhos. Abra a versão nova em um computador que tinha a antiga, entre nesta conta e importe-os.",
+        "kept_local": "Os projetos de antes do login ficaram neste dispositivo; saia da conta para vê-los. Para colocar um na conta, exporte-o lá, entre e importe-o.",
+        "left_behind": "Este computador ainda tem uma biblioteca da versão antiga; o que ela nunca sincronizou não aparece aqui. Para recuperar: saia da conta, importe-a com “Importar Drifting 0.1”, exporte o projeto, entre e importe-o.",
+        "sign_in": "Seus livros da versão antiga são de uma conta. Entre nessa conta para importá-los.",
         "unfinished": "“{{name}}” não terminou de ser importado"
       },
       "refused": {
@@ -688,7 +701,8 @@
       "pending": "Opções de mapeamento necessárias antes da importação",
       "start": "Importar para nova biblioteca",
       "switching": "Abrindo a biblioteca concluída",
-      "title": "Importar para nova biblioteca"
+      "title": "Importar para nova biblioteca",
+      "unreadable": "Estes textos estão danificados na versão antiga e não podem ser lidos:"
     }
   },
   "importDialog": {

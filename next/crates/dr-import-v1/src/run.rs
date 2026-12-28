@@ -40,7 +40,7 @@ use serde_json::Value;
 use crate::anchors::{self, Resolution};
 use crate::book;
 use crate::error::{ImportError, Result};
-use crate::gate::{Accept, Gate};
+use crate::gate::{Accept, BodyRef, Gate};
 use crate::handoff::BookSettings;
 use crate::legacy::{BookRows, HistoryRow, Legacy, ProseKind, ProseOwner};
 use crate::locate;
@@ -221,12 +221,33 @@ fn analyse_reporting(
         &owners,
         sync,
     );
-    fill_titles(&legacy, &mut gate)?;
+    fill_titles(&legacy, gate.doubtful.iter_mut().chain(&mut gate.trashed))?;
     Ok((staged, legacy, owners, gate))
 }
 
-fn fill_titles(legacy: &Legacy, gate: &mut Gate) -> Result<()> {
-    for d in gate.doubtful.iter_mut().chain(&mut gate.trashed) {
+/// The bodies whose text `pending` says cannot be read: which they are and in
+/// which book.
+pub fn unreadable(
+    legacy: &Legacy,
+    owners: &[ProseOwner],
+    pending: &[crate::v3::Pending],
+) -> Result<Vec<BodyRef>> {
+    let mut bodies: Vec<BodyRef> = owners
+        .iter()
+        .filter(|o| {
+            let doc = o.old_doc_id();
+            pending
+                .iter()
+                .any(|p| p.code == crate::v3::UNREADABLE && p.source == doc)
+        })
+        .map(BodyRef::of)
+        .collect();
+    fill_titles(legacy, bodies.iter_mut())?;
+    Ok(bodies)
+}
+
+fn fill_titles<'a>(legacy: &Legacy, bodies: impl Iterator<Item = &'a mut BodyRef>) -> Result<()> {
+    for d in bodies {
         d.book_name = legacy
             .conn
             .query_row("SELECT name FROM project WHERE id = ?1", [&d.book], |r| {
@@ -676,8 +697,31 @@ pub fn import(source: &Path, target: &Path, options: &Options) -> Result<(Outcom
     import_with(source, target, options, &mut |_| {})
 }
 
-/// [`import`], reporting what it is doing to `progress`.
+/// [`import`], reporting what it is doing to `progress`. A failed import
+/// leaves no copy of the 0.1 library; what it wrote stays, to be carried on.
 pub fn import_with(
+    source: &Path,
+    target: &Path,
+    options: &Options,
+    progress: Callback<'_>,
+) -> Result<(Outcome, Timing)> {
+    let result = import_new(source, target, options, progress);
+    if result.is_err() && !options.keep_staging {
+        clear_staging(target);
+    }
+    result
+}
+
+/// Removes the copy of the 0.1 library that an import into `root` made to
+/// read, and the folders that held nothing else.
+pub fn clear_staging(root: &Path) {
+    let receipts = receipt::directory(root);
+    let _ = std::fs::remove_dir_all(receipts.join("staging"));
+    let _ = std::fs::remove_dir(receipts);
+    let _ = std::fs::remove_dir(root);
+}
+
+fn import_new(
     source: &Path,
     target: &Path,
     options: &Options,

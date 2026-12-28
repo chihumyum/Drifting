@@ -6,13 +6,16 @@
 pub mod carry;
 pub mod copy;
 mod flow;
+mod notices;
 pub mod reimport;
 mod view;
 
 pub use flow::{
-    Done, DoneBook, Failed, Found, FoundLibrary, LegacyImport, OFFERED, QUIT_WAIT_BOOK, Ready,
-    Running, State, V1_DATA_DIR_ENV, find_libraries, find_local_libraries, v1_data_dir,
+    Done, DoneBook, Failed, Found, FoundLibrary, LegacyImport, OFFERED, OFFERED_SIGNED_OUT,
+    QUIT_WAIT_BOOK, Ready, Running, State, Unreadable, V1_DATA_DIR_ENV, find_libraries,
+    find_local_libraries, v1_data_dir,
 };
+pub use notices::LEFT_BEHIND;
 
 use gpui::{App, AppContext as _, Entity, Global};
 
@@ -46,7 +49,17 @@ pub fn init(cx: &mut App) {
             cx.set_global(Shown(open));
             if open {
                 // Seen on this device: it does not offer itself again.
-                dr_shell::Settings::set_device_memory(cx, OFFERED, Some(true.into()));
+                let signed_out = match import.read(cx).state() {
+                    State::Found(found) => found.sign_in,
+                    State::Failed(failed) => failed.sign_in,
+                    _ => false,
+                };
+                let seen = if signed_out {
+                    OFFERED_SIGNED_OUT.into()
+                } else {
+                    true.into()
+                };
+                dr_shell::Settings::set_device_memory(cx, OFFERED, Some(seen));
                 // In the window the author started it in.
                 match import.read(cx).window() {
                     Some(window) => dr_shell::dialogs::show_in(window, cx, import.into()),
@@ -64,8 +77,12 @@ pub fn init(cx: &mut App) {
     // Quitting: the import stops first, so its documents close and its
     // thread lets go of the library.
     dr_shell::release::before_release(cx, |cx| {
-        let pending =
-            importer(cx).and_then(|entity| entity.update(cx, |import, _| import.begin_drain()));
+        let pending = importer(cx).and_then(|entity| {
+            entity.update(cx, |import, cx| {
+                import.told.releasing(cx);
+                import.begin_drain()
+            })
+        });
         let wait = cx.background_spawn(async move {
             if let Some((thread, cancel)) = pending {
                 flow::drain_worker(thread, cancel)?;
@@ -79,7 +96,7 @@ pub fn init(cx: &mut App) {
             let waits = entity.update(cx, |import, cx| {
                 import.end_drain();
                 cx.notify();
-                import.offer_again()
+                import.offer_again(cx)
             });
             if let Some(window) = waits {
                 offer_in(window, cx);

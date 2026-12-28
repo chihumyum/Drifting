@@ -287,7 +287,11 @@
       },
       "notice": {
         "carry_on": "Reprendre l’importation",
-        "unfinished": "« {{name}} » n’a pas fini d’être importé"
+        "unfinished": "« {{name}} » n’a pas fini d’être importé",
+        "sign_in": "Vos livres de l’ancienne version appartiennent à un compte. Connectez-vous à ce compte pour les importer.",
+        "kept_local": "Les projets d’avant la connexion sont restés sur cet appareil ; déconnectez-vous pour les voir. Pour en mettre un dans le compte, exportez-le là, connectez-vous, puis importez-le.",
+        "in_old_cloud": "Le cloud de l’ancienne version contient encore vos livres ; ils ne sont pas transférés d’eux-mêmes. Ouvrez la nouvelle version sur un ordinateur où l’ancienne était installée, connectez-vous à ce compte et importez-les.",
+        "left_behind": "Cet ordinateur a encore une bibliothèque de l’ancienne version ; ce qu’elle n’a jamais synchronisé n’apparaît pas ici. Pour le récupérer : déconnectez-vous, importez-la avec « Importer Drifting 0.1 », exportez le projet, puis connectez-vous et importez-le."
       },
       "refused": {
         "account_has_books": "Ce compte a déjà eu des livres dans la nouvelle version : on ne peut pas y importer une nouvelle fois ; les livres du cloud se synchronisent d’eux-mêmes. Ce que l’ancienne version de cet appareil n’a jamais synchronisé ne suit pas : pour le récupérer, déconnectez-vous, puis importez cette bibliothèque avec « Choisir un dossier ».",
@@ -303,6 +307,15 @@
         "differences_other": "{{count}} endroits ne sont pas tout à fait comme dans la version 0.1",
         "from_caches_one": "{{count}} texte vient de son cache ; ses dernières secondes manquent peut-être",
         "from_caches_other": "{{count}} textes viennent de leur cache ; leurs dernières secondes manquent peut-être"
+      },
+      "failed": {
+        "in_use": "L’ancien Drifting est encore ouvert. Quittez-le, puis importez de nouveau.",
+        "newer": "Cette bibliothèque 0.1 est plus récente que ce que cette version connaît. Mettez Drifting à jour, puis importez-la.",
+        "no_space": "Le disque est plein : l’importation n’a pas pu se terminer. Libérez de l’espace, puis importez de nouveau.",
+        "account_only": "L’ancienne bibliothèque qui se trouve ici appartient à un compte. Connectez-vous à ce compte pour l’importer.",
+        "not_a_library": "Il n’y a pas de bibliothèque Drifting 0.1 dans ce dossier.",
+        "damaged": "Le fichier de cette bibliothèque 0.1 est abîmé et illisible. L’original n’a pas été touché.",
+        "other": "L’importation ne s’est pas terminée. La bibliothèque 0.1 n’a pas été touchée ; vous pouvez réessayer."
       }
     },
     "v3": {
@@ -310,7 +323,8 @@
       "pending": "Choix de correspondance requis avant l’import",
       "start": "Importer dans une nouvelle bibliothèque",
       "switching": "Ouverture de la bibliothèque terminée",
-      "title": "Importer dans une nouvelle bibliothèque"
+      "title": "Importer dans une nouvelle bibliothèque",
+      "unreadable": "Ces textes sont abîmés dans l’ancienne version et ne peuvent pas être lus :"
     }
   },
   "importDialog": {

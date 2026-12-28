@@ -283,7 +283,11 @@
       },
       "notice": {
         "carry_on": "Resume import",
-        "unfinished": "“{{name}}” didn't finish importing"
+        "unfinished": "“{{name}}” didn't finish importing",
+        "sign_in": "Your books from the old version belong to an account. Sign in to it to bring them in.",
+        "kept_local": "The projects from before you signed in stayed on this device; sign out to see them. To put one in the account, export it there, sign in, then import it.",
+        "in_old_cloud": "The old version’s cloud still holds books of yours; they do not move over by themselves. Open the new version on a computer that had the old one, sign in to this account, and import them.",
+        "left_behind": "This computer still has a library from the old version; words it never synced do not show up here. To get them: sign out, import it with “Import Drifting 0.1”, export the project, then sign in and import that."
       },
       "refused": {
         "account_has_books": "This account has had books in the new version, so it can’t be imported into again; the books in the cloud sync on their own. Anything the old version on this device never synced does not come along: to get it out, sign out, then import this library with “Choose folder”.",
@@ -299,6 +303,15 @@
         "differences_other": "{{count}} places aren't quite the same as in 0.1",
         "from_caches_one": "{{count}} text came from its cache and may miss its last few seconds",
         "from_caches_other": "{{count}} texts came from their caches and may miss their last few seconds"
+      },
+      "failed": {
+        "in_use": "The old Drifting is still open. Quit it, then import again.",
+        "newer": "This 0.1 library is newer than this Drifting knows. Update Drifting, then import it.",
+        "no_space": "The disk is full, so the import did not finish. Free some space, then import again.",
+        "account_only": "The 0.1 library here belongs to an account. Sign in to it, then import.",
+        "not_a_library": "There is no Drifting 0.1 library in this folder.",
+        "damaged": "This 0.1 library’s file is damaged and cannot be read. The original was left as it is.",
+        "other": "The import did not finish. The 0.1 library was left as it is; you can import it again."
       }
     },
     "v3": {
@@ -306,7 +319,8 @@
       "pending": "Mapping choices required before import",
       "start": "Import into new library",
       "switching": "Opening the completed library",
-      "title": "Import into new library"
+      "title": "Import into new library",
+      "unreadable": "These texts were damaged in the old version and cannot be read:"
     }
   },
   "importDialog": {

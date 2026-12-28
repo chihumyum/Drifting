@@ -663,8 +663,21 @@
         },
         "materials_heading": "Materiales de la versión 0.1 que no se trajeron"
       },
+      "failed": {
+        "account_only": "La biblioteca anterior que hay aquí es de una cuenta. Inicie sesión en ella para importarla.",
+        "damaged": "El archivo de esta biblioteca 0.1 está dañado y no se puede leer. El original no se ha tocado.",
+        "in_use": "El Drifting anterior sigue abierto. Ciérrelo y vuelva a importar.",
+        "newer": "Esta biblioteca 0.1 es más reciente de lo que esta versión conoce. Actualice Drifting y luego impórtela.",
+        "no_space": "No hay espacio en el disco y la importación no terminó. Libere espacio y vuelva a importar.",
+        "not_a_library": "No hay ninguna biblioteca de Drifting 0.1 en esta carpeta.",
+        "other": "La importación no terminó. La biblioteca 0.1 no se ha tocado; puede volver a importarla."
+      },
       "notice": {
         "carry_on": "Reanudar la importación",
+        "in_old_cloud": "En la nube de la versión anterior todavía hay libros suyos; no se trasladan solos. Abra la versión nueva en un ordenador que tuviera la anterior, inicie sesión en esta cuenta e impórtelos.",
+        "kept_local": "Los proyectos anteriores al inicio de sesión se quedaron en este dispositivo; cierre sesión para verlos. Para ponerlos en la cuenta, expórtelos allí, inicie sesión e impórtelos.",
+        "left_behind": "En este ordenador queda una biblioteca de la versión anterior; lo que no llegó a sincronizar no aparece aquí. Para recuperarlo: cierre sesión, impórtela con «Importar Drifting 0.1», exporte el proyecto, inicie sesión e impórtelo.",
+        "sign_in": "Sus libros de la versión anterior son de una cuenta. Inicie sesión en ella para importarlos.",
         "unfinished": "«{{name}}» no terminó de importarse"
       },
       "refused": {
@@ -688,7 +701,8 @@
       "pending": "Se requieren opciones de asignación antes de importar",
       "start": "Importar en una biblioteca nueva",
       "switching": "Abriendo la biblioteca completada",
-      "title": "Importar en una biblioteca nueva"
+      "title": "Importar en una biblioteca nueva",
+      "unreadable": "Estos textos están dañados en la versión anterior y no se pueden leer:"
     }
   },
   "importDialog": {

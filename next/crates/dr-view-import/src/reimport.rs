@@ -41,6 +41,56 @@ const PREFIX: &str = "reimport-v5-";
 /// own ([`pending_pointer`]).
 const PENDING: &str = "reimport-v5-pending.json";
 
+/// The copy of the 0.1 library that is checked before an import writes
+/// anything, beside the libraries.
+const STAGING: &str = ".reimport-v5-staging-";
+
+/// The copies of a 0.1 library that imports were reading as the App was
+/// killed, in the data folder of the library open at `original`. Listed as the
+/// App starts, so none of them is an import's of this run; [`Self::remove`]
+/// may take a while.
+pub(crate) struct Interrupted {
+    targets: Vec<PathBuf>,
+    copies: Vec<PathBuf>,
+}
+
+impl Interrupted {
+    pub(crate) fn list(original: &Path) -> Interrupted {
+        let mut found = Interrupted {
+            targets: Vec::new(),
+            copies: Vec::new(),
+        };
+        let folders = locate(original)
+            .ok()
+            .and_then(|(data, _)| std::fs::read_dir(data).ok());
+        for entry in folders.into_iter().flatten().flatten() {
+            if !entry.file_type().is_ok_and(|t| t.is_dir()) {
+                continue;
+            }
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if name.starts_with(STAGING) {
+                found.copies.push(entry.path());
+            } else if name.starts_with(PREFIX) {
+                found.targets.push(entry.path());
+            }
+        }
+        found
+    }
+
+    pub(crate) fn remove(self) {
+        for target in self.targets {
+            run::clear_staging(&target);
+        }
+        for copy in self.copies {
+            match std::fs::remove_dir_all(&copy) {
+                Ok(()) => log::info!("removed the 0.1 library's copy an import left"),
+                Err(e) => log::warn!("the 0.1 library's copy an import left stays: {e}"),
+            }
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Destination {
@@ -434,6 +484,8 @@ pub enum ResultOfImport {
     /// Every book of the 0.1 library, (id, name), is in the library the import
     /// began from: nothing was written.
     AlreadyHere(Vec<(String, String)>),
+    /// Bodies whose text cannot be read: nothing was written.
+    Unreadable(Vec<dr_import_v1::gate::BodyRef>),
     Imported {
         job: Box<Destination>,
         receipt: Box<dr_import_v1::receipt::Receipt>,
@@ -483,6 +535,15 @@ impl AccountCheck {
             Ok(false) => Err(Refusal::AccountHasBooks),
             Err(e) => Err(unasked(e)),
         }
+    }
+
+    /// Whether 0.1 left something of this account's in its own cloud, which
+    /// this client never reads. Unanswered is no.
+    pub fn old_cloud_has_books(&self) -> bool {
+        dr_sync::SyncHttpClient::new(&self.base_url)
+            .and_then(|client| client.old_library_bytes(&self.access_token))
+            .inspect_err(|e| log::info!("what 0.1 left in the cloud is not known: {e}"))
+            .is_ok_and(|bytes| bytes > 0)
     }
 
     /// Makes the account the complete target's: its first batch goes up,
@@ -571,9 +632,15 @@ pub fn import_for(
     }
     // Validate before even recording this job or touching a device identity.
     // Actual import stages and validates again: this is not write authorization.
-    let staging = tempfile::tempdir_in(&job.data)?;
-    let (staged, legacy, _, gate) = run::analyse(&job.database, staging.path())?;
+    let staging = tempfile::Builder::new()
+        .prefix(STAGING)
+        .tempdir_in(&job.data)?;
+    let (staged, legacy, owners, gate) = run::analyse(&job.database, staging.path())?;
     let pending = dr_import_v1::v3::pending(&legacy, &job.choices)?;
+    let unreadable = run::unreadable(&legacy, &owners, &pending)?;
+    if !unreadable.is_empty() {
+        return Ok(ResultOfImport::Unreadable(unreadable));
+    }
     if !pending.is_empty() {
         return Err(ImportError::V3Pending(pending));
     }

@@ -659,8 +659,21 @@
         },
         "materials_heading": "Materials from 0.1 that did not come over"
       },
+      "failed": {
+        "account_only": "The 0.1 library here belongs to an account. Sign in to it, then import.",
+        "damaged": "This 0.1 library’s file is damaged and cannot be read. The original was left as it is.",
+        "in_use": "The old Drifting is still open. Quit it, then import again.",
+        "newer": "This 0.1 library is newer than this Drifting knows. Update Drifting, then import it.",
+        "no_space": "The disk is full, so the import did not finish. Free some space, then import again.",
+        "not_a_library": "There is no Drifting 0.1 library in this folder.",
+        "other": "The import did not finish. The 0.1 library was left as it is; you can import it again."
+      },
       "notice": {
         "carry_on": "Resume import",
+        "in_old_cloud": "The old version’s cloud still holds books of yours; they do not move over by themselves. Open the new version on a computer that had the old one, sign in to this account, and import them.",
+        "kept_local": "The projects from before you signed in stayed on this device; sign out to see them. To put one in the account, export it there, sign in, then import it.",
+        "left_behind": "This computer still has a library from the old version; words it never synced do not show up here. To get them: sign out, import it with “Import Drifting 0.1”, export the project, then sign in and import that.",
+        "sign_in": "Your books from the old version belong to an account. Sign in to it to bring them in.",
         "unfinished": "“{{name}}” didn't finish importing"
       },
       "refused": {
@@ -684,7 +697,8 @@
       "pending": "Mapping choices required before import",
       "start": "Import into new library",
       "switching": "Opening the completed library",
-      "title": "Import into new library"
+      "title": "Import into new library",
+      "unreadable": "These texts were damaged in the old version and cannot be read:"
     }
   },
   "importDialog": {
