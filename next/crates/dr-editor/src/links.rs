@@ -499,16 +499,33 @@ pub(crate) fn open_v3(
     true
 }
 
-struct ClipboardRefusal(std::rc::Rc<dyn Fn(&mut gpui::App)>);
+/// What did not happen, for the author to be told.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refused {
+    /// A copy or a cut: the text and the clipboard are as they were.
+    Copy,
+    /// A paste.
+    Paste,
+    /// A file put into the text could not be read as an image or a PDF.
+    File,
+    /// A change to a table.
+    Edit,
+}
+
+type NotifyRefused = std::rc::Rc<dyn Fn(Refused, &mut gpui::App)>;
+struct ClipboardRefusal(NotifyRefused);
 impl gpui::Global for ClipboardRefusal {}
-/// Host feedback for refused rich clipboard actions; the technical reason stays
-/// in the log and the selection/clipboard remain available for retry.
-pub fn set_clipboard_refusal(cx: &mut gpui::App, notify: impl Fn(&mut gpui::App) + 'static) {
+/// Host feedback for refused clipboard and file actions; the technical reason
+/// stays in the log and the selection/clipboard remain available for retry.
+pub fn set_clipboard_refusal(
+    cx: &mut gpui::App,
+    notify: impl Fn(Refused, &mut gpui::App) + 'static,
+) {
     cx.set_global(ClipboardRefusal(std::rc::Rc::new(notify)));
 }
-pub(crate) fn clipboard_refused(cx: &mut gpui::App, error: impl std::fmt::Display) {
-    log::error!("rich clipboard action refused: {error}");
+pub(crate) fn clipboard_refused(cx: &mut gpui::App, what: Refused, error: impl std::fmt::Display) {
+    log::error!("{what:?} refused: {error}");
     if let Some(notify) = cx.try_global::<ClipboardRefusal>().map(|n| n.0.clone()) {
-        notify(cx);
+        notify(what, cx);
     }
 }

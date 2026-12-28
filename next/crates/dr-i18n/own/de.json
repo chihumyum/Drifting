@@ -167,7 +167,8 @@
     "empty": "Noch keine Schnappschüsse",
     "open": "Verlaufsschnappschüsse…",
     "save": "Schnappschuss speichern",
-    "title": "Verlaufsschnappschüsse"
+    "title": "Verlaufsschnappschüsse",
+    "undoChanged": "Nach dem Wiederherstellen des Schnappschusses wurde hier etwas geändert, daher lässt sich dieser Schritt nicht rückgängig machen. Noch einmal rückgängig machen gilt dem Schritt davor."
   },
   "fileSheet": {
     "save": "In Datei speichern"
@@ -841,7 +842,8 @@
     "unlocated": "Ursprungsort fehlt",
     "viewOriginal": "Original anzeigen",
     "wholeFile": "Ganze Datei",
-    "writeComment": "Kommentar schreiben"
+    "writeComment": "Kommentar schreiben",
+    "oneEntryOnly": "Ein Kommentar kann nur zu Text in einem Eintrag stehen."
   },
   "v3Settings": {
     "codeCopied": "Kopiert",
@@ -1020,7 +1022,11 @@
     "usageCount_other": "{{count}} Stellen",
     "usedIn": "Verwendet in",
     "viewList": "Liste",
-    "viewMasonry": "Masonry"
+    "viewMasonry": "Masonry",
+    "notCopied": "Es wurde nichts kopiert.",
+    "notPasted": "Es wurde nichts eingefügt.",
+    "cannotOpen": "Diese Datei lässt sich nicht öffnen.",
+    "gone": "Datei nicht mehr vorhanden"
   },
   "v5Fill": {
     "attached": "Angehängt",

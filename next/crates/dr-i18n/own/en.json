@@ -167,7 +167,8 @@
     "empty": "No snapshots yet",
     "open": "History snapshots…",
     "save": "Save snapshot",
-    "title": "History snapshots"
+    "title": "History snapshots",
+    "undoChanged": "This was changed after the snapshot was restored, so that step can’t be undone. Undo again for the step before it."
   },
   "fileSheet": {
     "save": "Save to file"
@@ -841,7 +842,8 @@
     "unlocated": "Original place missing",
     "viewOriginal": "View original",
     "wholeFile": "Whole file",
-    "writeComment": "Write comment"
+    "writeComment": "Write comment",
+    "oneEntryOnly": "A comment can only be on text in one entry."
   },
   "v3Settings": {
     "codeCopied": "Copied",
@@ -1020,7 +1022,11 @@
     "usageCount_other": "{{count}} places",
     "usedIn": "Used in",
     "viewList": "List",
-    "viewMasonry": "Masonry"
+    "viewMasonry": "Masonry",
+    "notCopied": "Nothing was copied.",
+    "notPasted": "Nothing was pasted.",
+    "cannotOpen": "This file can’t be opened.",
+    "gone": "File no longer here"
   },
   "v5Fill": {
     "attached": "Hangs on",

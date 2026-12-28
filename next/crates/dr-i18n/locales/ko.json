@@ -482,7 +482,8 @@
     "empty": "아직 스냅샷이 없습니다",
     "open": "기록 스냅샷…",
     "save": "스냅샷 저장",
-    "title": "기록 스냅샷"
+    "title": "기록 스냅샷",
+    "undoChanged": "스냅샷을 복원한 뒤에 다시 바뀌어서 이 단계는 실행 취소할 수 없습니다. 한 번 더 실행 취소하면 그 전 단계를 되돌립니다."
   },
   "feedback": {
     "attachDiagnostics": "민감 정보를 제거한 진단 정보 첨부",
@@ -2188,6 +2189,7 @@
     "handToAgent": "Agent에게 넘기기",
     "jumpToPlace": "해당 위치로 이동",
     "noteForAgent": "Agent에게 남길 말…",
+    "oneEntryOnly": "댓글은 한 항목의 글에만 달 수 있습니다.",
     "openConversation": "대화 열기",
     "originAgent": "Agent",
     "originManual": "직접 작성",
@@ -2336,6 +2338,7 @@
     "alignLeft": "왼쪽",
     "alignRight": "오른쪽",
     "allFolders": "전체",
+    "cannotOpen": "이 파일을 열 수 없습니다.",
     "clearField": "지우기",
     "collapseAll": "모두 접기",
     "currentSection": "현재",
@@ -2344,6 +2347,7 @@
     "expandAll": "모두 펼치기",
     "fileCount_other": "파일 {{count}}개",
     "findFile": "파일 찾기",
+    "gone": "파일이 더 이상 없습니다",
     "itemCount_other": "{{count}}개",
     "kindImage": "이미지",
     "kindPdf": "PDF",
@@ -2357,6 +2361,8 @@
     "moveToTrash": "최근 삭제된 항목으로 이동",
     "newFolder": "새 폴더",
     "newSubfolder": "하위 폴더 만들기",
+    "notCopied": "복사하지 못했습니다.",
+    "notPasted": "붙여넣지 못했습니다.",
     "open": "열기",
     "openInSystem": "시스템에서 열기",
     "otherSection": "기타",

@@ -482,7 +482,8 @@
     "empty": "尚無快照",
     "open": "歷史快照…",
     "save": "儲存快照",
-    "title": "歷史快照"
+    "title": "歷史快照",
+    "undoChanged": "還原快照以後這裡又改過，無法復原這一步。再復原一次，會復原更早的一步。"
   },
   "feedback": {
     "attachDiagnostics": "附上已去識別的診斷資料",
@@ -2188,6 +2189,7 @@
     "handToAgent": "交給 Agent",
     "jumpToPlace": "去那一處",
     "noteForAgent": "寫給 Agent…",
+    "oneEntryOnly": "批註只能寫在同一個條目的字上。",
     "openConversation": "打開對話",
     "originAgent": "Agent",
     "originManual": "手寫",
@@ -2336,6 +2338,7 @@
     "alignLeft": "靠左",
     "alignRight": "靠右",
     "allFolders": "全部",
+    "cannotOpen": "這個檔案打不開。",
     "clearField": "清除",
     "collapseAll": "全部收起",
     "currentSection": "當前",
@@ -2344,6 +2347,7 @@
     "expandAll": "全部展開",
     "fileCount_other": "{{count}} 個檔案",
     "findFile": "找檔案",
+    "gone": "檔案不在了",
     "itemCount_other": "{{count}} 個",
     "kindImage": "圖片",
     "kindPdf": "PDF",
@@ -2357,6 +2361,8 @@
     "moveToTrash": "放進最近刪除",
     "newFolder": "新增素材夾",
     "newSubfolder": "在裡面新增素材夾",
+    "notCopied": "沒有複製。",
+    "notPasted": "沒有貼上。",
     "open": "打開",
     "openInSystem": "在系統裡打開",
     "otherSection": "其他",

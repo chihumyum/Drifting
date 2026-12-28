@@ -2,12 +2,19 @@
 //! writer observation. Tagged values retain types; container references refuse
 //! the action before any cut/paste mutation.
 //!
+//! Tables and files in the selection go along ([`CopiedEmbed`]), each in the
+//! place of its U+FFFC, so a section keeps them and its paragraphs' looks
+//! when it is moved. A table copied by itself is a copied table
+//! ([`crate::table::clip`]), which a spreadsheet and a table's cells take.
+//!
 //! What other programs copy with formatting (HTML, or RTF the platform
 //! turns into HTML) pastes into a body with the formats a body has
 //! ([`paste_html`]); a table's cell, a title or a field still takes only
 //! the text. ⇧⌘V ([`PasteAsPlainText`]) takes only the text anywhere in a
 //! body ([`paste_plain_text`]).
+use crate::links::Refused;
 use crate::table::clip::{CellMark, GridMarks};
+use dr_model::prose::OBJECT_CHAR;
 use gpui::{App, ClipboardItem, Entity, Focusable, Window};
 use gpui_prose::{
     HostStep, ProseEditor,
@@ -15,6 +22,8 @@ use gpui_prose::{
 };
 use loro::LoroValue;
 use serde_json::{Value, json};
+mod embed;
+pub use embed::CopiedEmbed;
 const KEY: &str = "drifting_prose_v3";
 pub(crate) fn encode_value(v: &LoroValue) -> Result<Value, String> {
     encode_at(v, 0)
@@ -194,12 +203,65 @@ pub(crate) fn decode_blocks(value: &Value) -> Result<Vec<gpui_prose::text::Block
         .collect()
 }
 
+/// Text as copied or to be pasted: paragraphs joined by `\n`, an embed's a
+/// lone U+FFFC.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Rich {
+    pub text: String,
+    pub marks: Vec<CellMark>,
+    /// Each paragraph's look (none: the paragraphs state none).
+    pub blocks: Vec<gpui_prose::text::BlockAttrs>,
+    pub embeds: Vec<CopiedEmbed>,
+}
+
+impl Rich {
+    /// The text for a place that takes no embeds, each as its own text.
+    pub(crate) fn plain(&self) -> String {
+        let mut out = String::with_capacity(self.text.len());
+        let mut embeds = self.embeds.iter();
+        for c in self.text.chars() {
+            match (c, embeds.as_slice()) {
+                (OBJECT_CHAR, [_, ..]) => {
+                    out.push_str(&embeds.next().map(CopiedEmbed::text).unwrap_or_default())
+                }
+                _ => out.push(c),
+            }
+        }
+        out
+    }
+
+    /// Every embed is there and has its paragraph to itself.
+    fn embeds_in_place(&self) -> bool {
+        let mut n = 0;
+        self.text.split('\n').all(|p| {
+            let here = p.matches(OBJECT_CHAR).count();
+            n += here;
+            here == 0 || p.chars().count() == 1
+        }) && n == self.embeds.len()
+    }
+
+    /// Whether the text and its marks alone are not all of it.
+    fn has_paragraphs(&self) -> bool {
+        self.text.contains('\n') || self.blocks.iter().any(|b| !b.is_empty())
+    }
+}
+
+/// Embed `id` of `chapter`, as the editor's host has it.
+fn copied_embed(editor: &ProseEditor, chapter: usize, id: &str) -> Option<CopiedEmbed> {
+    let views = editor.embed_views()?.as_any()?;
+    crate::book::embeds_behind(views, chapter)
+        .or_else(|| views.downcast_ref::<crate::NoteEmbeds>())?
+        .copied(id)
+}
+
 fn fragment(
     doc: &ProseDoc,
     range: std::ops::Range<usize>,
-) -> Result<(String, Vec<CellMark>, Vec<gpui_prose::text::BlockAttrs>), String> {
+    embed: impl Fn(&str) -> Option<CopiedEmbed>,
+) -> Result<Rich, String> {
     let text = doc.slice(range.clone());
     let mut marks = Vec::new();
+    let mut embeds = Vec::new();
     let (first_line, _) = doc.locate(range.start);
     let (last_line, _) = doc.locate(range.end);
     let single_partial = first_line == last_line
@@ -209,7 +271,16 @@ fn fragment(
     for ix in first_line..=last_line {
         let line = doc.line(ix);
         let at = doc.line_start(ix);
-        if single_partial {
+        if let Some(id) = line.embed() {
+            blocks.push(gpui_prose::text::BlockAttrs::default());
+            if range.contains(&at) {
+                embeds.push(embed(id).ok_or("an embed that cannot be copied")?);
+            }
+            continue;
+        }
+        // Copied through a line break, the paragraph after it is not.
+        let whole_lines = ix > first_line && range.end == at;
+        if single_partial || whole_lines {
             blocks.push(gpui_prose::text::BlockAttrs::default());
         } else {
             let mut attrs = gpui_prose::text::BlockAttrs::default();
@@ -238,7 +309,16 @@ fn fragment(
         }
     }
     validate(&text, &marks)?;
-    Ok((text, marks, blocks))
+    let rich = Rich {
+        text,
+        marks,
+        blocks,
+        embeds,
+    };
+    match rich.embeds_in_place() {
+        true => Ok(rich),
+        false => Err("an embed that cannot be copied".into()),
+    }
 }
 
 fn build_fragment(
@@ -265,6 +345,7 @@ fn build_fragment(
             text: (*part).to_owned(),
             marks: p_marks,
             attrs,
+            embed: part.chars().eq([OBJECT_CHAR]),
         });
         offset = end + 1;
     }
@@ -287,13 +368,10 @@ fn escape_html(s: &str) -> String {
 }
 
 /// Renders a copied fragment as semantic HTML for external applications.
-pub(crate) fn fragment_to_html(
-    text: &str,
-    marks: &[CellMark],
-    blocks: &[gpui_prose::text::BlockAttrs],
-) -> String {
+pub(crate) fn fragment_to_html(rich: &Rich) -> String {
     use gpui_prose::schema::block;
-    let frag = build_fragment(text, marks, blocks);
+    let frag = build_fragment(&rich.text, &rich.marks, &rich.blocks);
+    let mut embeds = rich.embeds.iter();
     let mut out = String::new();
     let mut open_list: Option<&str> = None;
     let close_list = |out: &mut String, list: &mut Option<&str>| {
@@ -317,6 +395,12 @@ pub(crate) fn fragment_to_html(
                 out.push('>');
                 open_list = Some(tag);
             }
+        }
+        if p.embed
+            && let Some(embed) = embeds.next()
+        {
+            out.push_str(&embed.html());
+            continue;
         }
         if p.is_rule() {
             out.push_str("<hr>");
@@ -427,41 +511,103 @@ fn inline_html(text: &str, marks: &[(std::ops::Range<usize>, String, LoroValue)]
 
 fn copied(editor: &ProseEditor) -> Result<(ClipboardItem, String), String> {
     let sel = editor.selection();
-    let mut text = String::new();
-    let mut marks = Vec::new();
-    let mut blocks = Vec::new();
+    let mut all = Rich::default();
     let mut first = true;
     for chapter in sel.start().chapter..=sel.end().chapter {
         let doc = &editor.book().chapters[chapter].doc;
         let Some((range, _)) = editor.selected_in(chapter) else {
             continue;
         };
-        let (part, mut runs, part_blocks) = fragment(doc, range)?;
+        let part = fragment(doc, range, |id| copied_embed(editor, chapter, id))?;
         if !first {
-            text.push('\n');
+            all.text.push('\n');
         }
         first = false;
-        let at = text.chars().count();
-        for m in &mut runs {
-            m.0 += at;
-            m.1 += at;
-        }
-        text += &part;
-        marks.extend(runs);
-        blocks.extend(part_blocks);
+        let at = all.text.chars().count();
+        all.marks.extend(
+            part.marks
+                .into_iter()
+                .map(|(a, b, k, v)| (a + at, b + at, k, v)),
+        );
+        all.text += &part.text;
+        all.blocks.extend(part.blocks);
+        all.embeds.extend(part.embeds);
     }
-    let payload = encode_marks(&marks)?;
-    let html = fragment_to_html(&text, &marks, &blocks);
-    let meta = if blocks.iter().any(|b| !b.is_empty()) {
-        let blocks_payload = encode_blocks(&blocks)?;
-        json!({KEY:{"version":1,"text":text,"marks":payload,"blocks":blocks_payload}})
-    } else {
-        json!({KEY:{"version":1,"text":text,"marks":payload}})
-    };
+    // A table by itself, with or without its line break.
+    if let [
+        CopiedEmbed::Table {
+            cells,
+            marks,
+            header,
+        },
+    ] = &all.embeds[..]
+        && all.text.trim_end_matches('\n').chars().eq([OBJECT_CHAR])
+    {
+        let item = crate::table::clip::table_item(cells, marks, *header)?;
+        return Ok((item, fragment_to_html(&all)));
+    }
+    let mut payload = json!({
+        "version": 1,
+        "text": all.text,
+        "marks": encode_marks(&all.marks)?,
+    });
+    if all.has_paragraphs() {
+        payload["blocks"] = encode_blocks(&all.blocks)?;
+    }
+    if !all.embeds.is_empty() {
+        payload["embeds"] = all
+            .embeds
+            .iter()
+            .map(CopiedEmbed::encode)
+            .collect::<Result<Vec<_>, _>>()?
+            .into();
+    }
     Ok((
-        ClipboardItem::new_string_with_json_metadata(text, meta),
-        html,
+        ClipboardItem::new_string_with_json_metadata(all.plain(), json!({KEY: payload})),
+        fragment_to_html(&all),
     ))
+}
+
+/// What Drifting's own copy put on the clipboard; `None` when something else
+/// did.
+pub(crate) fn rich(item: &ClipboardItem) -> Result<Option<Rich>, String> {
+    let Some(meta) = metadata_checked(item)? else {
+        return Ok(None);
+    };
+    let Some(value) = meta.get(KEY) else {
+        return Ok(None);
+    };
+    if value["version"] != 1 {
+        return Err("unsupported rich clipboard version".into());
+    }
+    let rich = Rich {
+        text: value["text"]
+            .as_str()
+            .ok_or("missing clipboard text")?
+            .to_owned(),
+        marks: decode_marks(&value["marks"])?,
+        blocks: match value.get("blocks") {
+            Some(b) => decode_blocks(b)?,
+            None => Vec::new(),
+        },
+        embeds: match value.get("embeds") {
+            Some(e) => e
+                .as_array()
+                .ok_or("invalid clipboard embeds")?
+                .iter()
+                .map(CopiedEmbed::decode)
+                .collect::<Result<_, _>>()?,
+            None => Vec::new(),
+        },
+    };
+    validate(&rich.text, &rich.marks)?;
+    if !rich.embeds_in_place() {
+        return Err("unsupported embed placeholder in text paste".into());
+    }
+    if item.text().as_deref() != Some(rich.plain().as_str()) {
+        return Err("clipboard text mismatch".into());
+    }
+    Ok(Some(rich))
 }
 fn guard(doc: &mut ProseDoc) {
     let source = doc.source_mut().as_any_mut();
@@ -473,17 +619,18 @@ fn guard(doc: &mut ProseDoc) {
 }
 
 /// The marks the text before `at` would carry on into typed text, cleared:
-/// pasted text has only its own.
+/// pasted text has only its own. An embed's never carries on.
 fn caret_clears(doc: &ProseDoc, at: usize) -> Vec<gpui_prose::text::MarkOverride> {
     doc.marks_before(at)
         .iter()
+        .filter(|(k, _)| *k != gpui_prose::schema::inline::EMBED)
         .map(|(k, _)| (k.to_owned(), None))
         .collect()
 }
 
-/// Replaces a selection across chapters as one step: `first` gives the
-/// edits of the first chapter's part (its document and range) and the
-/// caret's offset there; the other parts are deleted.
+/// Replaces the selection (across chapters too; a caret's is empty) as one
+/// step: `first` gives the edits of the first chapter's part (its document
+/// and range) and the caret's offset there; the other parts are deleted.
 fn replace_group(
     editor: &mut ProseEditor,
     first: impl FnOnce(&ProseDoc, std::ops::Range<usize>) -> (Vec<crate::convert::OwnedEdit>, usize),
@@ -498,7 +645,10 @@ fn replace_group(
     let mut first = Some(first);
     let mut offset = start.offset;
     for chapter in start.chapter..=sel.end().chapter {
-        let (range, _) = editor.selected_in(chapter).expect("selected chapter");
+        let range = match editor.selected_in(chapter) {
+            Some((range, _)) if sel.spans_chapters() => range,
+            _ => paste_range(editor),
+        };
         chapters.push(chapter);
         match first.take().filter(|_| chapter == start.chapter) {
             Some(first) => {
@@ -540,6 +690,67 @@ fn rich_part(
         }
         (part, range.start + text.chars().count())
     }
+}
+
+/// The first part of a paste of paragraphs with their looks, and of embeds:
+/// each under a new id.
+fn paragraphs_part(
+    rich: &Rich,
+) -> impl FnOnce(&ProseDoc, std::ops::Range<usize>) -> (Vec<crate::convert::OwnedEdit>, usize) {
+    move |doc, range| {
+        use crate::convert::OwnedEdit;
+        let clears = caret_clears(doc, range.start);
+        let fragment = build_fragment(&rich.text, &rich.marks, &rich.blocks);
+        let plan = gpui_prose::text::PastePlan::new(doc, range, &fragment);
+        let mut edits: Vec<OwnedEdit> = plan
+            .edits(&clears)
+            .into_iter()
+            .map(OwnedEdit::from)
+            .collect();
+        for (at, embed) in plan.embeds().iter().zip(&rich.embeds) {
+            edits.push(OwnedEdit::Embed {
+                at: *at,
+                id: dr_model::id::EmbedId::new_v7(),
+                embed: Box::new(embed.clone()),
+            });
+        }
+        (edits, plan.caret())
+    }
+}
+
+/// What a paste of paragraphs replaces in the selection's chapter: the
+/// selected text, but not an embed that is selected by itself, which the
+/// paste goes after, as typing does.
+fn paste_range(editor: &ProseEditor) -> std::ops::Range<usize> {
+    let range = editor.selection().range();
+    match editor.selected_embed() {
+        Some(_) => range.end..range.end,
+        None => range,
+    }
+}
+
+/// Pastes `rich`, its paragraphs and embeds, over the selection as one step.
+/// Returns whether it is in.
+pub(crate) fn paste_rich(
+    editor: &mut ProseEditor,
+    rich: &Rich,
+    window: &mut Window,
+    cx: &mut gpui::Context<ProseEditor>,
+) -> bool {
+    // Embeds go into one document at a time ([`crate::SessionSource`]): what
+    // is selected across chapters goes first, a step of its own.
+    let cleared = if !rich.embeds.is_empty() && editor.selection().spans_chapters() {
+        replace_group(editor, cut_part, window, cx)
+    } else {
+        Ok(true)
+    };
+    let done = cleared.and_then(|cleared| {
+        Ok(cleared && replace_group(editor, paragraphs_part(rich), window, cx)?)
+    });
+    done.unwrap_or_else(|e| {
+        log::error!("rich paste refused: {e}");
+        false
+    })
 }
 
 /// The first part of a cut across chapters: deleted, the caret at its start.
@@ -586,10 +797,16 @@ pub(crate) fn copy_selected(
             if cut {
                 editor.update(cx, |e, cx| {
                     let sel = e.selection();
+                    // An embed goes with its paragraph.
+                    if e.selected_embed().is_some() {
+                        e.press_backspace(window, cx);
+                        return;
+                    }
                     if sel.spans_chapters() {
                         if !matches!(replace_group(e, cut_part, window, cx), Ok(true)) {
                             crate::links::clipboard_refused(
                                 cx,
+                                Refused::Copy,
                                 "stale or failed cross-document cut",
                             );
                         }
@@ -604,12 +821,16 @@ pub(crate) fn copy_selected(
                         saved.get().then_some(sel.range().start)
                     });
                     if !saved.get() {
-                        crate::links::clipboard_refused(cx, "stale or failed rich cut");
+                        crate::links::clipboard_refused(
+                            cx,
+                            Refused::Copy,
+                            "stale or failed rich cut",
+                        );
                     }
                 });
             }
         }
-        Err(e) => crate::links::clipboard_refused(cx, e),
+        Err(e) => crate::links::clipboard_refused(cx, Refused::Copy, e),
     }
     true
 }
@@ -643,40 +864,11 @@ pub(crate) fn paste(editor: &Entity<ProseEditor>, window: &mut Window, cx: &mut 
     let Some(item) = cx.read_from_clipboard() else {
         return false;
     };
-    let meta = match metadata_checked(&item) {
-        Ok(Some(meta)) => meta,
+    let rich = match rich(&item) {
+        Ok(Some(rich)) => rich,
         Ok(None) => return false,
         Err(e) => {
-            crate::links::clipboard_refused(cx, e);
-            return true;
-        }
-    };
-    let Some(value) = meta.get(KEY) else {
-        return false;
-    };
-    let parsed = (|| {
-        if value["version"] != 1 {
-            return Err("unsupported rich clipboard version".into());
-        }
-        let text = value["text"]
-            .as_str()
-            .ok_or("missing clipboard text")?
-            .to_owned();
-        if item.text().as_deref() != Some(text.as_str()) {
-            return Err("clipboard text mismatch".into());
-        }
-        let marks = decode_marks(&value["marks"])?;
-        validate(&text, &marks)?;
-        let blocks = match value.get("blocks") {
-            Some(b) => decode_blocks(b)?,
-            None => Vec::new(),
-        };
-        Ok::<_, String>((text, marks, blocks))
-    })();
-    let (text, marks, blocks) = match parsed {
-        Ok(p) => p,
-        Err(e) => {
-            crate::links::clipboard_refused(cx, e);
+            crate::links::clipboard_refused(cx, Refused::Paste, e);
             return true;
         }
     };
@@ -685,41 +877,41 @@ pub(crate) fn paste(editor: &Entity<ProseEditor>, window: &mut Window, cx: &mut 
     if e.composition().is_some() {
         return true;
     }
-    if text.contains('\u{fffc}') {
-        crate::links::clipboard_refused(cx, "unsupported embed placeholder in text paste");
+    // A place that takes no embeds takes them as text; the body's host takes
+    // them before this ([`crate::prose_files::paste`]).
+    if !rich.embeds.is_empty() {
+        let text = rich.plain();
+        editor.update(cx, |e, cx| e.paste_text(&text, window, cx));
         return true;
     }
-    let has_blocks = blocks.iter().any(|b| !b.is_empty())
-        && e.options().allow_block_paste
-        && takes_formatting(e);
+    let has_blocks = (rich.has_paragraphs() || e.selected_embed().is_some()) && takes_paragraphs(e);
     if sel.spans_chapters() {
         editor.update(cx, move |e, cx| {
             let ok = if has_blocks {
-                let fragment = build_fragment(&text, &marks, &blocks);
-                let part = |doc: &ProseDoc, range: std::ops::Range<usize>| {
-                    let clears = caret_clears(doc, range.start);
-                    let plan = gpui_prose::text::PastePlan::new(doc, range, &fragment);
-                    let edits = plan
-                        .edits(&clears)
-                        .into_iter()
-                        .map(crate::convert::OwnedEdit::from)
-                        .collect();
-                    (edits, plan.caret())
-                };
-                matches!(replace_group(e, part, window, cx), Ok(true))
+                paste_rich(e, &rich, window, cx)
             } else {
                 matches!(
-                    replace_group(e, rich_part(&text, &marks), window, cx),
+                    replace_group(e, rich_part(&rich.text, &rich.marks), window, cx),
                     Ok(true)
                 )
             };
             if !ok {
-                crate::links::clipboard_refused(cx, "stale or failed cross-document paste");
+                crate::links::clipboard_refused(
+                    cx,
+                    Refused::Paste,
+                    "stale or failed cross-document paste",
+                );
             }
         });
         return true;
     }
-    let range = sel.range();
+    let Rich {
+        text,
+        marks,
+        blocks,
+        ..
+    } = rich;
+    let range = paste_range(e);
     let at = range.start;
     editor.update(cx, move |e, cx| {
         let saved = std::cell::Cell::new(false);
@@ -756,7 +948,7 @@ pub(crate) fn paste(editor: &Entity<ProseEditor>, window: &mut Window, cx: &mut 
             }
         });
         if !saved.get() {
-            crate::links::clipboard_refused(cx, "stale or failed rich paste");
+            crate::links::clipboard_refused(cx, Refused::Paste, "stale or failed rich paste");
         }
     });
     true
@@ -812,10 +1004,26 @@ pub fn set_clipboard_html_writer(cx: &mut App, write: impl Fn(&str) + 'static) {
     cx.set_global(ClipboardHtmlWriter(std::rc::Rc::new(write)));
 }
 
-/// Whether a paste over the selection may bring paragraph formats: not
-/// into a code line (the old editor pasted plain text there), and never
-/// over a selection holding an embed (the plain paste steps around it).
+/// Whether the selection's place takes pasted paragraphs with their looks:
+/// a body, but not a code line (the old editor pasted plain text there).
+pub(crate) fn takes_paragraphs(editor: &ProseEditor) -> bool {
+    let start = editor.selection().start();
+    let doc = &editor.book().chapters[start.chapter].doc;
+    editor.options().allow_block_paste
+        && doc
+            .line(doc.line_of(start.offset))
+            .block
+            .get(gpui_prose::schema::block::CODE_BLOCK)
+            .is_none()
+}
+
+/// Whether a paste over the selection may bring another program's paragraph
+/// formats ([`takes_paragraphs`]): never over a selection holding an embed
+/// (the plain paste steps around it).
 fn takes_formatting(editor: &ProseEditor) -> bool {
+    if !takes_paragraphs(editor) {
+        return false;
+    }
     let sel = editor.selection();
     let start = sel.start();
     for chapter in start.chapter..=sel.end().chapter {
@@ -830,15 +1038,6 @@ fn takes_formatting(editor: &ProseEditor) -> bool {
         };
         let (first, _) = doc.locate(range.start);
         let (last, _) = doc.locate(range.end);
-        if chapter == start.chapter
-            && doc
-                .line(first)
-                .block
-                .get(gpui_prose::schema::block::CODE_BLOCK)
-                .is_some()
-        {
-            return false;
-        }
         let last = last.min(doc.visible_lines().saturating_sub(1));
         if (first..=last).any(|line| doc.line(line).embed().is_some()) {
             return false;
@@ -862,7 +1061,7 @@ pub(crate) fn paste_html(editor: &Entity<ProseEditor>, window: &mut Window, cx: 
     let Some(read) = cx.try_global::<ClipboardHtml>().map(|r| r.0.clone()) else {
         return false;
     };
-    if !e.options().allow_block_paste || !takes_formatting(e) {
+    if !takes_formatting(e) {
         return false;
     }
     let Some(fragment) = read().and_then(|html| gpui_prose::html::parse(&html)) else {
@@ -882,7 +1081,11 @@ pub(crate) fn paste_html(editor: &Entity<ProseEditor>, window: &mut Window, cx: 
                 (edits, plan.caret())
             };
             if !matches!(replace_group(e, part, window, cx), Ok(true)) {
-                crate::links::clipboard_refused(cx, "stale or failed cross-document paste");
+                crate::links::clipboard_refused(
+                    cx,
+                    Refused::Paste,
+                    "stale or failed cross-document paste",
+                );
             }
         });
         return true;
@@ -899,7 +1102,7 @@ pub(crate) fn paste_html(editor: &Entity<ProseEditor>, window: &mut Window, cx: 
             saved.get().then_some(plan.caret())
         });
         if !saved.get() {
-            crate::links::clipboard_refused(cx, "stale or failed formatted paste");
+            crate::links::clipboard_refused(cx, Refused::Paste, "stale or failed formatted paste");
         }
     });
     true

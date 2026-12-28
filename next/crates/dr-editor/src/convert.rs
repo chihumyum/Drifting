@@ -45,6 +45,13 @@ pub enum OwnedEdit {
         range: Range<usize>,
         key: String,
     },
+    /// The empty paragraph at `at` becomes embed `id`'s, with what was
+    /// copied.
+    Embed {
+        at: usize,
+        id: dr_model::id::EmbedId,
+        embed: Box<crate::clipboard::CopiedEmbed>,
+    },
 }
 
 impl From<Edit<'_>> for OwnedEdit {
@@ -102,7 +109,7 @@ impl Placed for OwnedEdit {
             | OwnedEdit::Unmark { range, .. } => {
                 *range = op.transform(range.start)..op.transform(range.end);
             }
-            OwnedEdit::Split { at } => *at = op.transform(*at),
+            OwnedEdit::Split { at } | OwnedEdit::Embed { at, .. } => *at = op.transform(*at),
             // The paragraph's own line break: what goes in right before it
             // pushes it on.
             OwnedEdit::SetBlockAttr { newline, .. } => {
@@ -118,7 +125,7 @@ impl Placed for OwnedEdit {
                 (range.start, range.len(), text.chars().count())
             }
             OwnedEdit::Delete { range } => (range.start, range.len(), 0),
-            OwnedEdit::Split { at } => (*at, 0, 1),
+            OwnedEdit::Split { at } | OwnedEdit::Embed { at, .. } => (*at, 0, 1),
             _ => return None,
         };
         Some(TextOp {
@@ -228,6 +235,11 @@ fn apply_inner(txn: &mut ProseTxn<'_>, edit: OwnedEdit) -> dr_doc::Result<EditRe
         OwnedEdit::Unmark { range, key } => {
             unmark(txn, range.clone(), &key)?;
             result.caret = range.end;
+        }
+        OwnedEdit::Embed { at, id, embed } => {
+            embed.write(txn, at, &id)?;
+            result.inserted = at..at + 1;
+            result.caret = at + 1;
         }
     }
     Ok(result)

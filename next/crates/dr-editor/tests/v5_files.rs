@@ -1433,3 +1433,366 @@ fn whole_book_draws_the_file_mark_after_a_link_to_a_file(cx: &mut TestAppContext
         "the small file mark follows the link, as in a chapter editor"
     );
 }
+
+// ----- moving a section with its files ---------------------------------------------
+
+/// `chapter` as its paragraphs' looks, texts and embeds.
+fn section(o: &mut OpenBook<'_>, doc: &str) -> Vec<String> {
+    use gpui_prose::schema::{block, inline};
+    let chapter = o.chapter(doc);
+    let (editor, view) = (o.editor.clone(), o.view.clone());
+    o.cx.update(|_, cx| {
+        let embeds = view.read(cx).note_embeds(doc).unwrap().clone();
+        let doc = &editor.read(cx).book().chapters[chapter].doc;
+        (0..doc.visible_lines())
+            .map(|ix| {
+                let line = doc.line(ix);
+                if let Some(id) = line.embed() {
+                    return match embeds.table_cells(id) {
+                        Some(cells) => format!(
+                            "table {} header={}",
+                            dr_editor::table::clip::to_tsv(&cells),
+                            embeds.table_header_row(id)
+                        ),
+                        None => {
+                            let block = embeds.material_block(id).unwrap();
+                            let look = block.read(cx).look().clone();
+                            format!("file {:?} {}", look.size, look.caption)
+                        }
+                    };
+                }
+                let mut look = String::new();
+                for key in [block::HEADING, block::LIST, block::CHECKED, block::QUOTE] {
+                    if line.block.get(key).is_some() {
+                        look += key;
+                        look += " ";
+                    }
+                }
+                for span in line.spans.iter() {
+                    if span.marks.get(inline::BOLD).is_some() {
+                        look += &format!("bold={} ", &line.text[span.range.clone()]);
+                    }
+                }
+                format!("{look}|{}", line.text)
+            })
+            .collect()
+    })
+}
+
+/// A chapter with every kind of paragraph, a table and a picture.
+fn mixed_section(o: &mut OpenBook<'_>, doc: &str, image: &str) {
+    use gpui_prose::HostStep;
+    use gpui_prose::schema::{block, inline};
+    use gpui_prose::text::{BlockKind, ORIGIN_USER};
+    let c = o.chapter(doc);
+    o.editor.update_in(o.cx, |e, window, cx| {
+        e.edit_chapter(c, HostStep::Own, window, cx, |doc| {
+            let max = doc.max_cursor();
+            doc.replace(0..max, "港口\n风很大\n带灯\n图下面", ORIGIN_USER);
+            doc.set_kind(0, BlockKind::H1, ORIGIN_USER);
+            doc.mark(3..4, inline::BOLD, true.into(), ORIGIN_USER);
+            doc.set_block_attr(2, block::LIST, Some("task".into()), ORIGIN_USER);
+            doc.set_block_attr(2, block::CHECKED, Some(true.into()), ORIGIN_USER);
+            Some(0)
+        });
+    });
+    draw(o.cx);
+    let view = o.view.clone();
+    let embeds = view.read_with(o.cx, |v, _| v.note_embeds(doc).unwrap().clone());
+    let asset = dr_model::id::AssetId::parse(image).unwrap();
+    o.cx.update(|window, cx| {
+        dr_editor::embeds::insert_material_before_line(&embeds, 3, asset, cx).unwrap();
+        dr_editor::embeds::insert_new_table(&embeds, 0, window, cx).unwrap();
+    });
+    draw(o.cx);
+    let (table, file) = {
+        let lines = o.lines(c);
+        let of = |o: &mut OpenBook<'_>, n: usize| {
+            let line = lines
+                .iter()
+                .enumerate()
+                .filter(|(_, l)| *l == OBJ)
+                .nth(n)
+                .unwrap()
+                .0;
+            o.editor
+                .read_with(o.cx, |e, _| e.embed_at(c, line).unwrap().0)
+        };
+        (of(o, 0), of(o, 1))
+    };
+    o.cx.update(|window, cx| {
+        embeds.table(&table, cx).unwrap().update(cx, |t, cx| {
+            t.paste_grid(
+                0,
+                0,
+                vec![
+                    vec!["船".into(), "时辰".into()],
+                    vec!["一".into(), "早".into()],
+                ],
+                window,
+                cx,
+            )
+        });
+        embeds.material_block(&file).unwrap().update(cx, |b, cx| {
+            b.set_size(EmbedSize::Full, cx);
+            b.set_caption("旧码头", cx);
+        });
+    });
+    draw(o.cx);
+    o.focus_body();
+}
+
+/// A section cut out of one chapter and pasted in another goes with its
+/// headings, its marks, its list, its table and its picture, and one ⌘Z in
+/// each chapter takes it back. It had gone as its plain text, the picture
+/// as its name, with the original already deleted (EDT-063, EDT-013).
+#[gpui::test]
+fn a_section_moves_with_its_table_and_its_picture(cx: &mut TestAppContext) {
+    let e = env();
+    let root = manuscript(&e);
+    let (_, first_doc) = entry_in(&e, &root, "tpl-chapter", "第一章", "");
+    let (_, second_doc) = entry_in(&e, &root, "tpl-chapter", "第二章", "前面后面");
+    let image = put_image(&e, "码头", None, 31);
+    let mut o = open_book(cx, &e, &root);
+    let (c1, c2) = (o.chapter(&first_doc), o.chapter(&second_doc));
+    mixed_section(&mut o, &first_doc, &image);
+    let whole = section(&mut o, &first_doc);
+    assert_eq!(
+        whole,
+        [
+            "heading |港口",
+            "table 船\t时辰\t\n一\t早\t\n\t\t header=true",
+            "|",
+            "bold=风 |风很大",
+            "list checked |带灯",
+            "file Some(EmbedSize::full) 旧码头",
+            "|图下面",
+        ]
+    );
+
+    o.editor.update_in(o.cx, |ed, window, cx| {
+        let end = ed.book().chapters[c1].doc.max_cursor();
+        ed.select(c1, 0..end, window, cx);
+    });
+    draw(o.cx);
+    o.action(Cut);
+    assert_eq!(section(&mut o, &first_doc), ["heading |"]);
+    // For other programs: the text, the table's rows and the file's name.
+    let item = o.cx.read_from_clipboard().unwrap();
+    assert_eq!(
+        item.text().as_deref(),
+        Some("港口\n船\t时辰\t\n一\t早\t\n\t\t\n\n风很大\n带灯\n码头\n图下面")
+    );
+
+    o.caret_in(c2, 0, 2);
+    o.action(Paste);
+    let mut moved = whole.clone();
+    moved[0] = "|前面港口".into();
+    moved[6] = "|图下面后面".into();
+    assert_eq!(section(&mut o, &second_doc), moved);
+    // The caret stands after what was pasted.
+    let caret = o.editor.read_with(o.cx, |ed, _| {
+        let sel = ed.selection();
+        let doc = &ed.book().chapters[sel.chapter].doc;
+        (sel.chapter, doc.locate(sel.head))
+    });
+    assert_eq!(caret, (c2, (6, 3)));
+    assert_eq!(library(&e).len(), 1, "the same file, not a second one");
+
+    o.action(Undo);
+    assert_eq!(o.lines(c2), ["前面后面"], "one ⌘Z takes the paste back");
+    o.caret_in(c1, 0, 0);
+    o.action(Undo);
+    assert_eq!(section(&mut o, &first_doc), whole);
+}
+
+/// A picture copied by itself is the same picture again, with its caption
+/// (EDT-016); pasted while one is selected it goes below that one.
+#[gpui::test]
+fn a_copied_picture_pastes_as_the_picture(cx: &mut TestAppContext) {
+    let e = env();
+    let image = put_image(&e, "码头", None, 31);
+    let (_, _, doc) = chapter(&e, "上文");
+    let mut o = open(cx, &e, &doc);
+    o.caret(2);
+    o.view.update_in(o.cx, |v, window, cx| {
+        assert!(v.insert_material(&image, window, cx));
+    });
+    draw(o.cx);
+    assert_eq!(o.lines(), ["上文", OBJ, ""]);
+    let picture = |o: &mut Open<'_>, line: usize| {
+        let id = o
+            .editor
+            .read_with(o.cx, |e, _| e.embed_at(0, line).unwrap().0);
+        o.view
+            .read_with(o.cx, |v, _| v.note_embeds().unwrap().material_block(&id))
+            .unwrap()
+    };
+    picture(&mut o, 1).update(o.cx, |b, cx| b.set_caption("旧码头", cx));
+    o.editor
+        .update_in(o.cx, |e, window, cx| e.select_embed(0, 1, window, cx));
+    draw(o.cx);
+    o.action(Copy);
+    o.action(Paste);
+    assert_eq!(o.lines(), ["上文", OBJ, OBJ, "", ""]);
+    draw(o.cx);
+    assert_eq!(
+        picture(&mut o, 2).read_with(o.cx, |b, _| b.look().caption.clone()),
+        "旧码头"
+    );
+    assert_eq!(library(&e).len(), 1);
+    // Where only text goes, its name.
+    let item = o.cx.read_from_clipboard().unwrap();
+    assert_eq!(item.text().as_deref(), Some("码头"));
+}
+
+/// Two pictures pasted one after the other stand in that order, the caret
+/// below them, whether the line had text or not (EDT-015). In an empty line
+/// the second had taken the first one's place; after text it had gone above.
+#[gpui::test]
+fn pictures_pasted_one_after_another_keep_their_order(cx: &mut TestAppContext) {
+    let paste = |o: &mut Open<'_>, seed: u8| {
+        o.cx.write_to_clipboard(ClipboardItem::new_image(&Image::from_bytes(
+            ImageFormat::Png,
+            png_with_seed(20 + u32::from(seed), 10, seed),
+        )));
+        o.cx.dispatch_action(Paste);
+    };
+    let widths = |o: &mut Open<'_>| -> Vec<u32> {
+        let ids: Vec<String> = o.editor.read_with(o.cx, |ed, _| {
+            (0..ed.book().chapters[0].doc.visible_lines())
+                .filter_map(|l| ed.embed_at(0, l))
+                .map(|(id, _)| id)
+                .collect()
+        });
+        ids.iter()
+            .map(|id| {
+                let block = o
+                    .view
+                    .read_with(o.cx, |v, _| v.note_embeds().unwrap().material_block(id))
+                    .unwrap();
+                let picture = block.update(o.cx, |b, _| b.facts().unwrap().picture.clone());
+                let bytes = std::fs::read(picture.unwrap()).unwrap();
+                u32::from_be_bytes(bytes[16..20].try_into().unwrap())
+            })
+            .collect()
+    };
+    for (text, above) in [("", 0), ("甲", 1)] {
+        let e = env();
+        let (_, _, doc) = chapter(&e, text);
+        let mut o = open(cx, &e, &doc);
+        o.caret(text.chars().count());
+        // The second while the first is still being brought in, the third
+        // after both.
+        paste(&mut o, 1);
+        paste(&mut o, 2);
+        draw(o.cx);
+        draw(o.cx);
+        paste(&mut o, 3);
+        draw(o.cx);
+        draw(o.cx);
+        let mut want = vec![text; above];
+        want.extend([OBJ, OBJ, OBJ]);
+        assert_eq!(o.lines()[..above + 3], want);
+        assert_eq!(widths(&mut o), [21, 22, 23]);
+        o.type_text("写在图后");
+        assert_eq!(o.lines()[above + 3], "写在图后");
+    }
+}
+
+/// A picture's place in the text is as tall as the picture is drawn: a wide
+/// one had its pixels' height, blank above and below (EDT-015).
+#[gpui::test]
+fn a_wide_pictures_place_is_as_tall_as_it_is_drawn(cx: &mut TestAppContext) {
+    let e = env();
+    let (_, _, doc) = chapter(&e, "");
+    let mut o = open(cx, &e, &doc);
+    o.cx.write_to_clipboard(ClipboardItem::new_image(&Image::from_bytes(
+        ImageFormat::Png,
+        png_with_seed(1600, 1000, 5),
+    )));
+    o.action(Paste);
+    draw(o.cx);
+    draw(o.cx);
+    let id = o.editor.read_with(o.cx, |e, _| e.embed_at(0, 0).unwrap().0);
+    let block = o
+        .view
+        .read_with(o.cx, |v, _| v.note_embeds().unwrap().material_block(&id))
+        .unwrap();
+    let bounds = block.read_with(o.cx, |b, _| b.bounds()).unwrap();
+    let (slot, height) = (
+        f32::from(bounds.size.width) * 0.64,
+        f32::from(bounds.size.height),
+    );
+    assert!(
+        (height - slot * 1000. / 1600.).abs() < 2.,
+        "{height} for a width of {slot}"
+    );
+}
+
+/// A file that is no picture is refused with a word, and leaves the text as
+/// it was (EDT-015).
+#[gpui::test]
+fn a_file_that_does_not_open_is_said_so(cx: &mut TestAppContext) {
+    use dr_editor::links::Refused;
+    let e = env();
+    let (_, _, doc) = chapter(&e, "正文");
+    let mut o = open(cx, &e, &doc);
+    let said = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let seen = said.clone();
+    o.cx.update(|_, cx| {
+        dr_editor::links::set_clipboard_refusal(cx, move |what, _| seen.borrow_mut().push(what));
+    });
+    let bad = e.dir.path().join("坏图.webm");
+    std::fs::write(&bad, b"not a picture").unwrap();
+    o.view
+        .update(o.cx, |v, cx| v.drop_external_paths(vec![bad], Some(1), cx));
+    draw(o.cx);
+    draw(o.cx);
+    assert_eq!(*said.borrow(), [Refused::File]);
+    assert_eq!(o.lines(), ["正文"]);
+    assert!(library(&e).is_empty());
+}
+
+/// Pasted into another project, a section brings its picture along: the file
+/// goes into that project's library.
+#[gpui::test]
+fn a_section_pasted_in_another_project_brings_its_picture(cx: &mut TestAppContext) {
+    let e = env();
+    let image = put_image(&e, "码头", None, 31);
+    let (_, _, doc) = chapter(&e, "上文");
+    let mut o = open(cx, &e, &doc);
+    o.caret(2);
+    o.view.update_in(o.cx, |v, window, cx| {
+        assert!(v.insert_material(&image, window, cx));
+    });
+    draw(o.cx);
+    o.editor.update_in(o.cx, |e, window, cx| {
+        let end = e.book().chapters[0].doc.max_cursor();
+        e.select(0, 0..end, window, cx);
+    });
+    draw(o.cx);
+    o.action(Copy);
+
+    let other = out(&e.ws, "project.create", json!({ "name": "归航集" }))["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let e = Env { book: other, ..e };
+    let (_, _, doc) = chapter(&e, "");
+    let mut o = open(cx, &e, &doc);
+    o.action(Paste);
+    draw(o.cx);
+    draw(o.cx);
+    assert_eq!(o.lines(), ["上文", OBJ, ""]);
+    let files = library(&e);
+    assert_eq!(files.len(), 1);
+    assert_eq!(files[0].1, "码头");
+    assert_ne!(files[0].0, image);
+    let id = o.editor.read_with(o.cx, |e, _| e.embed_at(0, 1).unwrap().0);
+    let block = o
+        .view
+        .read_with(o.cx, |v, _| v.note_embeds().unwrap().material_block(&id))
+        .unwrap();
+    assert!(block.update(o.cx, |b, _| b.facts().unwrap().picture.is_some()));
+}

@@ -111,6 +111,16 @@ impl SessionSource {
                     .ok_or_else(|| WsError::Invalid("unsupported cross-document source".into()))
             })
             .collect::<Result<Vec<_>, _>>()?;
+        if edits
+            .iter()
+            .flatten()
+            .any(|e| matches!(e, OwnedEdit::Embed { .. }))
+        {
+            let ([source], Some(edits)) = (&sources[..], edits.into_iter().next()) else {
+                return Err(WsError::Invalid("embeds across documents".into()));
+            };
+            return Ok(vec![source.write_embeds(edits)?]);
+        }
         let sessions = sources
             .iter()
             .map(|s| s.session.as_ref())
@@ -141,6 +151,25 @@ impl SessionSource {
                 })
                 .collect()
         })
+    }
+
+    /// [`Self::edit_group`] on one document, with embeds: an embed has an
+    /// entry beside the text, which the transaction across documents, made of
+    /// text alone, does not write.
+    fn write_embeds(&self, edits: Vec<OwnedEdit>) -> Result<EditResult, WsError> {
+        let (shared, taken) = (self.shared.clone(), self.taken);
+        let mut result = self.session.edit_shown(move |txn| {
+            if shared.queue().pushed != taken {
+                return Err(dr_doc::DocError::NotInProfile("stale editor observation"));
+            }
+            let mut merged = EditResult::default();
+            for edit in edits {
+                merged.merge(convert::apply_v3(txn, edit)?);
+            }
+            Ok(merged)
+        })?;
+        result.undo_items = 1;
+        Ok(result)
     }
 
     /// Opens prose document `doc_id` (`node:<id>`, `idea:<id>`, …) for the

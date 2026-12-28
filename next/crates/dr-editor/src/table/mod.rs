@@ -859,7 +859,7 @@ impl TableView {
         let document = match self.host.handle.read(LoroDoc::clone) {
             Ok(doc) => doc,
             Err(e) => {
-                crate::links::clipboard_refused(cx, e);
+                crate::links::clipboard_refused(cx, crate::links::Refused::Edit, e);
                 return None;
             }
         };
@@ -904,6 +904,7 @@ impl TableView {
                         _ => {
                             crate::links::clipboard_refused(
                                 cx,
+                                crate::links::Refused::Edit,
                                 "table changed after accepted write",
                             );
                             self.end_cell_selection(cx);
@@ -913,7 +914,7 @@ impl TableView {
                 Some(result)
             }
             Err(e) => {
-                crate::links::clipboard_refused(cx, e);
+                crate::links::clipboard_refused(cx, crate::links::Refused::Edit, e);
                 None
             }
         }
@@ -1088,7 +1089,7 @@ impl TableView {
                 if let Err(e) =
                     crate::clipboard::validate(&cell_line(text), clip::marks_at(&marks, r, c))
                 {
-                    crate::links::clipboard_refused(cx, e);
+                    crate::links::clipboard_refused(cx, crate::links::Refused::Paste, e);
                     return;
                 }
             }
@@ -1152,7 +1153,7 @@ impl TableView {
         let marks = match clip::marks_from_clipboard(&item) {
             Ok(m) => m,
             Err(e) => {
-                crate::links::clipboard_refused(cx, e);
+                crate::links::clipboard_refused(cx, crate::links::Refused::Paste, e);
                 return true;
             }
         };

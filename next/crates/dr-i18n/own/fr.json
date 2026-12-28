@@ -171,7 +171,8 @@
     "empty": "Aucun instantané pour le moment",
     "open": "Instantanés historiques…",
     "save": "Enregistrer un instantané",
-    "title": "Instantanés historiques"
+    "title": "Instantanés historiques",
+    "undoChanged": "Ce texte a changé depuis la restauration de l’instantané : cette étape ne peut pas être annulée. Annulez encore pour l’étape précédente."
   },
   "fileSheet": {
     "save": "Enregistrer dans un fichier"
@@ -847,7 +848,8 @@
     "unlocated": "Emplacement introuvable",
     "viewOriginal": "Voir l'original",
     "wholeFile": "Fichier entier",
-    "writeComment": "Écrire un commentaire"
+    "writeComment": "Écrire un commentaire",
+    "oneEntryOnly": "Un commentaire ne peut porter que sur le texte d’une seule entrée."
   },
   "v3Settings": {
     "codeCopied": "Copié",
@@ -1026,7 +1028,11 @@
     "usageCount_other": "{{count}} endroits",
     "usedIn": "Utilisé dans",
     "viewList": "Liste",
-    "viewMasonry": "Mosaïque"
+    "viewMasonry": "Mosaïque",
+    "notCopied": "Rien n’a été copié.",
+    "notPasted": "Rien n’a été collé.",
+    "cannotOpen": "Impossible d’ouvrir ce fichier.",
+    "gone": "Le fichier n’est plus là"
   },
   "v5Fill": {
     "attached": "Rattaché à",

@@ -486,7 +486,8 @@
     "empty": "Ainda não há snapshots",
     "open": "Snapshots do histórico…",
     "save": "Salvar snapshot",
-    "title": "Snapshots do histórico"
+    "title": "Snapshots do histórico",
+    "undoChanged": "Isto mudou depois que o snapshot foi restaurado, então essa etapa não pode ser desfeita. Desfaça de novo para a etapa anterior."
   },
   "feedback": {
     "attachDiagnostics": "Anexar diagnósticos sem dados sensíveis",
@@ -2209,6 +2210,7 @@
     "handToAgent": "Passar ao Agent",
     "jumpToPlace": "Ir ao local",
     "noteForAgent": "Nota para Agent…",
+    "oneEntryOnly": "Um comentário só pode ficar no texto de uma entrada.",
     "openConversation": "Abrir conversa",
     "originAgent": "Agent",
     "originManual": "Manual",
@@ -2358,6 +2360,7 @@
     "alignLeft": "Esquerda",
     "alignRight": "Direita",
     "allFolders": "Tudo",
+    "cannotOpen": "Não é possível abrir este arquivo.",
     "clearField": "Limpar",
     "collapseAll": "Recolher tudo",
     "currentSection": "Atual",
@@ -2367,6 +2370,7 @@
     "fileCount_one": "{{count}} arquivo",
     "fileCount_other": "{{count}} arquivos",
     "findFile": "Buscar arquivo",
+    "gone": "O arquivo não está mais aqui",
     "itemCount_one": "{{count}} item",
     "itemCount_other": "{{count}} itens",
     "kindImage": "Imagem",
@@ -2381,6 +2385,8 @@
     "moveToTrash": "Mover para Apagados",
     "newFolder": "Nova pasta",
     "newSubfolder": "Nova subpasta",
+    "notCopied": "Nada foi copiado.",
+    "notPasted": "Nada foi colado.",
     "open": "Abrir",
     "openInSystem": "Abrir no sistema",
     "otherSection": "Outros",

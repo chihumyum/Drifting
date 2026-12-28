@@ -482,7 +482,8 @@
     "empty": "Noch keine Schnappschüsse",
     "open": "Verlaufsschnappschüsse…",
     "save": "Schnappschuss speichern",
-    "title": "Verlaufsschnappschüsse"
+    "title": "Verlaufsschnappschüsse",
+    "undoChanged": "Nach dem Wiederherstellen des Schnappschusses wurde hier etwas geändert, daher lässt sich dieser Schritt nicht rückgängig machen. Noch einmal rückgängig machen gilt dem Schritt davor."
   },
   "feedback": {
     "attachDiagnostics": "Bereinigte Diagnosedaten anhängen",
@@ -2196,6 +2197,7 @@
     "handToAgent": "An Agent übergeben",
     "jumpToPlace": "Zur Stelle springen",
     "noteForAgent": "Notiz an Agent…",
+    "oneEntryOnly": "Ein Kommentar kann nur zu Text in einem Eintrag stehen.",
     "openConversation": "Gespräch öffnen",
     "originAgent": "Agent",
     "originManual": "Manuell",
@@ -2345,6 +2347,7 @@
     "alignLeft": "Links",
     "alignRight": "Rechts",
     "allFolders": "Alle",
+    "cannotOpen": "Diese Datei lässt sich nicht öffnen.",
     "clearField": "Leeren",
     "collapseAll": "Alle einklappen",
     "currentSection": "Aktuell",
@@ -2354,6 +2357,7 @@
     "fileCount_one": "{{count}} Datei",
     "fileCount_other": "{{count}} Dateien",
     "findFile": "Datei suchen",
+    "gone": "Datei nicht mehr vorhanden",
     "itemCount_one": "{{count}} Element",
     "itemCount_other": "{{count}} Elemente",
     "kindImage": "Bild",
@@ -2368,6 +2372,8 @@
     "moveToTrash": "In „Zuletzt gelöscht“ legen",
     "newFolder": "Neuer Ordner",
     "newSubfolder": "Unterordner erstellen",
+    "notCopied": "Es wurde nichts kopiert.",
+    "notPasted": "Es wurde nichts eingefügt.",
     "open": "Öffnen",
     "openInSystem": "Im System öffnen",
     "otherSection": "Weitere",

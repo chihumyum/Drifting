@@ -334,6 +334,8 @@ pub struct NoteEmbeds {
     kinds: RefCell<HashMap<String, Kind>>,
     tables: RefCell<HashMap<String, Entity<TableView>>>,
     materials: RefCell<HashMap<String, Entity<MaterialBlock>>>,
+    /// Pasted files on their way in.
+    pub(crate) landings: Rc<crate::prose_files::Landings>,
 }
 
 impl NoteEmbeds {
@@ -349,6 +351,7 @@ impl NoteEmbeds {
             kinds: RefCell::default(),
             tables: RefCell::default(),
             materials: RefCell::default(),
+            landings: Rc::default(),
         }
     }
 
@@ -433,20 +436,30 @@ impl NoteEmbeds {
             .unwrap_or(false)
     }
 
-    /// Embed `id` as plain text: a table's rows (tab-separated), a
-    /// material's title.
-    pub fn embed_text(&self, id: &str) -> String {
-        match self.kind(id) {
-            Some(Kind::Table) => self
-                .table_cells(id)
-                .map(|cells| crate::table::clip::to_tsv(&cells))
-                .unwrap_or_default(),
-            Some(Kind::Material(Some(m))) => {
-                crate::material::title_of(&self.host, &self.book_assets, m.as_str())
-                    .unwrap_or_default()
+    /// Embed `id` as it is copied with the text around it; `None` for a kind
+    /// this version does not know and a file embed without its file.
+    pub(crate) fn copied(&self, id: &str) -> Option<crate::clipboard::CopiedEmbed> {
+        use crate::clipboard::CopiedEmbed;
+        Some(match self.kind(id)? {
+            Kind::Table => {
+                let (cells, marks) = self.table_grid(id)?;
+                CopiedEmbed::Table {
+                    cells,
+                    marks,
+                    header: self.table_header_row(id),
+                }
             }
-            _ => String::new(),
-        }
+            Kind::Material(asset) => {
+                let asset = asset?;
+                CopiedEmbed::File {
+                    book: self.host.book.clone(),
+                    name: crate::material::title_of(&self.host, &self.book_assets, asset.as_str())
+                        .unwrap_or_default(),
+                    look: self.host.read_file_embed_look(id),
+                    asset,
+                }
+            }
+        })
     }
 
     /// The view of embedded material `id`, once drawn.
@@ -572,6 +585,10 @@ impl EmbedViews for NoteEmbeds {
         });
         true
     }
+
+    fn as_any(&self) -> Option<&dyn std::any::Any> {
+        Some(self)
+    }
 }
 
 /// Where a new embed goes for a caret at `offset` of `view`: before the
@@ -589,14 +606,15 @@ fn embed_place(view: &dr_doc::prose::ProseView<'_>, offset: usize) -> (Option<us
 
 /// Inserts embed `kind` at the body caret (`offset`) in one commit, with
 /// `fill` writing its contents; folds the commit into the body's history and
-/// folds the new text into the body editor. Returns the new embed's id.
+/// folds the new text into the body editor. Returns the new embed's id and
+/// where the paragraph after it starts.
 fn insert_embed(
     host: &NoteHost,
     offset: usize,
     kind: EmbedKind,
     fill: impl FnOnce(&dr_doc::prose::TableWriter) -> dr_doc::Result<()> + Send + 'static,
     cx: &mut App,
-) -> Option<EmbedId> {
+) -> Option<(EmbedId, usize)> {
     let id = EmbedId::new_v7();
     let embed = id.clone();
     let written = host.session.edit_shown(move |txn| {
@@ -605,12 +623,17 @@ fn insert_embed(
             txn.split(at)?;
         }
         let w = txn.insert_embed(at, &embed, &kind)?;
-        fill(&w)
+        fill(&w)?;
+        // The embed and its line break.
+        Ok(at + 2)
     });
-    if let Err(e) = written {
-        log::error!("dr-editor: inserting an embed failed: {e}");
-        return None;
-    }
+    let next = match written {
+        Ok(next) => next,
+        Err(e) => {
+            log::error!("dr-editor: inserting an embed failed: {e}");
+            return None;
+        }
+    };
     let body = host.body.upgrade()?;
     let chapter = host.chapter;
     body.update(cx, |e, cx| {
@@ -618,7 +641,7 @@ fn insert_embed(
         e.record_host_items(chapter, 1, true);
     });
     host.edited(cx);
-    Some(id)
+    Some((id, next))
 }
 
 /// Inserts a table of `cells` (rows of cell texts; empty: 3 × 3) with
@@ -664,7 +687,7 @@ pub(crate) fn insert_grid(
     } else {
         cells
     };
-    let id = insert_embed(
+    let (id, _) = insert_embed(
         &embeds.host,
         offset,
         EmbedKind::Table,
@@ -690,13 +713,35 @@ pub fn insert_material(
     material: AssetId,
     cx: &mut App,
 ) -> Option<EmbedId> {
-    insert_embed(
-        &embeds.host,
-        offset,
-        EmbedKind::Asset(material),
-        |_| Ok(()),
-        cx,
-    )
+    insert_material_at(embeds, offset, material, cx).map(|(id, _)| id)
+}
+
+/// [`insert_material`], and where the paragraph after it starts: the next
+/// file goes there, and the caret, when it was at `offset`, so that what the
+/// author writes next comes after the file.
+pub(crate) fn insert_material_at(
+    embeds: &NoteEmbeds,
+    offset: usize,
+    material: AssetId,
+    cx: &mut App,
+) -> Option<(EmbedId, usize)> {
+    let host = &embeds.host;
+    let body = host.body.upgrade()?;
+    let chapter = host.chapter;
+    let e = body.read(cx);
+    let sel = e.selection();
+    let caret_there = sel.chapter == chapter
+        && e.composition().is_none()
+        && match e.selected_embed() {
+            Some(_) => sel.range().contains(&offset),
+            None => sel.is_empty() && sel.head == offset,
+        };
+    let kind = EmbedKind::Asset(material);
+    let (id, next) = insert_embed(host, offset, kind, |_| Ok(()), cx)?;
+    if caret_there {
+        body.update(cx, |e, cx| e.set_caret(chapter, next, cx));
+    }
+    Some((id, next))
 }
 
 /// Inserts asset `material` into paragraph gap `line_ix` (`0..=visible_lines`,

@@ -486,7 +486,8 @@
     "empty": "Aún no hay capturas",
     "open": "Capturas del historial…",
     "save": "Guardar captura",
-    "title": "Capturas del historial"
+    "title": "Capturas del historial",
+    "undoChanged": "Esto cambió después de restaurar la captura, así que ese paso no se puede deshacer. Deshaz otra vez para el paso anterior."
   },
   "feedback": {
     "attachDiagnostics": "Adjuntar diagnósticos sin datos sensibles",
@@ -2209,6 +2210,7 @@
     "handToAgent": "Pasar a Agent",
     "jumpToPlace": "Ir al lugar",
     "noteForAgent": "Nota para Agent…",
+    "oneEntryOnly": "Un comentario solo puede estar en el texto de una entrada.",
     "openConversation": "Abrir conversación",
     "originAgent": "Agent",
     "originManual": "Manual",
@@ -2358,6 +2360,7 @@
     "alignLeft": "Izquierda",
     "alignRight": "Derecha",
     "allFolders": "Todo",
+    "cannotOpen": "No se puede abrir este archivo.",
     "clearField": "Limpiar",
     "collapseAll": "Contraer todo",
     "currentSection": "Actual",
@@ -2367,6 +2370,7 @@
     "fileCount_one": "{{count}} archivo",
     "fileCount_other": "{{count}} archivos",
     "findFile": "Buscar archivo",
+    "gone": "El archivo ya no está",
     "itemCount_one": "{{count}} elemento",
     "itemCount_other": "{{count}} elementos",
     "kindImage": "Imagen",
@@ -2381,6 +2385,8 @@
     "moveToTrash": "Mover a Eliminados",
     "newFolder": "Nueva carpeta",
     "newSubfolder": "Nueva subcarpeta",
+    "notCopied": "No se copió nada.",
+    "notPasted": "No se pegó nada.",
     "open": "Abrir",
     "openInSystem": "Abrir en el sistema",
     "otherSection": "Otros",

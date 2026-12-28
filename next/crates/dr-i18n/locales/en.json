@@ -482,7 +482,8 @@
     "empty": "No snapshots yet",
     "open": "History snapshots…",
     "save": "Save snapshot",
-    "title": "History snapshots"
+    "title": "History snapshots",
+    "undoChanged": "This was changed after the snapshot was restored, so that step can’t be undone. Undo again for the step before it."
   },
   "feedback": {
     "attachDiagnostics": "Attach sanitized diagnostics",
@@ -2196,6 +2197,7 @@
     "handToAgent": "Hand to Agent",
     "jumpToPlace": "Go to source",
     "noteForAgent": "Note for Agent…",
+    "oneEntryOnly": "A comment can only be on text in one entry.",
     "openConversation": "Open conversation",
     "originAgent": "Agent",
     "originManual": "Manual",
@@ -2345,6 +2347,7 @@
     "alignLeft": "Left",
     "alignRight": "Right",
     "allFolders": "All",
+    "cannotOpen": "This file can’t be opened.",
     "clearField": "Clear",
     "collapseAll": "Collapse all",
     "currentSection": "Current",
@@ -2354,6 +2357,7 @@
     "fileCount_one": "{{count}} file",
     "fileCount_other": "{{count}} files",
     "findFile": "Find file",
+    "gone": "File no longer here",
     "itemCount_one": "{{count}} item",
     "itemCount_other": "{{count}} items",
     "kindImage": "Image",
@@ -2368,6 +2372,8 @@
     "moveToTrash": "Move to Recently Deleted",
     "newFolder": "New folder",
     "newSubfolder": "New subfolder",
+    "notCopied": "Nothing was copied.",
+    "notPasted": "Nothing was pasted.",
     "open": "Open",
     "openInSystem": "Open in system",
     "otherSection": "Other",

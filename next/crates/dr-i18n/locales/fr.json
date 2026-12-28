@@ -486,7 +486,8 @@
     "empty": "Aucun instantané pour le moment",
     "open": "Instantanés historiques…",
     "save": "Enregistrer un instantané",
-    "title": "Instantanés historiques"
+    "title": "Instantanés historiques",
+    "undoChanged": "Ce texte a changé depuis la restauration de l’instantané : cette étape ne peut pas être annulée. Annulez encore pour l’étape précédente."
   },
   "feedback": {
     "attachDiagnostics": "Joindre les diagnostics expurgés",
@@ -2209,6 +2210,7 @@
     "handToAgent": "Confier à Agent",
     "jumpToPlace": "Aller à l’emplacement",
     "noteForAgent": "Note pour Agent…",
+    "oneEntryOnly": "Un commentaire ne peut porter que sur le texte d’une seule entrée.",
     "openConversation": "Ouvrir la conversation",
     "originAgent": "Agent",
     "originManual": "Manuel",
@@ -2358,6 +2360,7 @@
     "alignLeft": "Gauche",
     "alignRight": "Droite",
     "allFolders": "Tout",
+    "cannotOpen": "Impossible d’ouvrir ce fichier.",
     "clearField": "Effacer",
     "collapseAll": "Tout replier",
     "currentSection": "Actuel",
@@ -2367,6 +2370,7 @@
     "fileCount_one": "{{count}} fichier",
     "fileCount_other": "{{count}} fichiers",
     "findFile": "Chercher un fichier",
+    "gone": "Le fichier n’est plus là",
     "itemCount_one": "{{count}} élément",
     "itemCount_other": "{{count}} éléments",
     "kindImage": "Image",
@@ -2381,6 +2385,8 @@
     "moveToTrash": "Placer dans Supprimés récemment",
     "newFolder": "Nouveau dossier",
     "newSubfolder": "Nouveau sous-dossier",
+    "notCopied": "Rien n’a été copié.",
+    "notPasted": "Rien n’a été collé.",
     "open": "Ouvrir",
     "openInSystem": "Ouvrir dans le système",
     "otherSection": "Autres",

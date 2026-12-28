@@ -167,7 +167,8 @@
     "empty": "尚無快照",
     "open": "歷史快照…",
     "save": "儲存快照",
-    "title": "歷史快照"
+    "title": "歷史快照",
+    "undoChanged": "還原快照以後這裡又改過，無法復原這一步。再復原一次，會復原更早的一步。"
   },
   "fileSheet": {
     "save": "儲存到檔案"
@@ -833,7 +834,8 @@
     "unlocated": "找不到原處",
     "viewOriginal": "查看原文",
     "wholeFile": "整個檔案",
-    "writeComment": "寫批註"
+    "writeComment": "寫批註",
+    "oneEntryOnly": "批註只能寫在同一個條目的字上。"
   },
   "v3Settings": {
     "codeCopied": "已複製",
@@ -1007,7 +1009,11 @@
     "usageCount_other": "{{count}} 處",
     "usedIn": "用在",
     "viewList": "列表",
-    "viewMasonry": "瀑布流"
+    "viewMasonry": "瀑布流",
+    "notCopied": "沒有複製。",
+    "notPasted": "沒有貼上。",
+    "cannotOpen": "這個檔案打不開。",
+    "gone": "檔案不在了"
   },
   "v5Fill": {
     "attached": "掛在上方",

@@ -171,7 +171,8 @@
     "empty": "Aún no hay capturas",
     "open": "Capturas del historial…",
     "save": "Guardar captura",
-    "title": "Capturas del historial"
+    "title": "Capturas del historial",
+    "undoChanged": "Esto cambió después de restaurar la captura, así que ese paso no se puede deshacer. Deshaz otra vez para el paso anterior."
   },
   "fileSheet": {
     "save": "Guardar en un archivo"
@@ -847,7 +848,8 @@
     "unlocated": "Lugar original no encontrado",
     "viewOriginal": "Ver original",
     "wholeFile": "Archivo completo",
-    "writeComment": "Escribir comentario"
+    "writeComment": "Escribir comentario",
+    "oneEntryOnly": "Un comentario solo puede estar en el texto de una entrada."
   },
   "v3Settings": {
     "codeCopied": "Copiado",
@@ -1026,7 +1028,11 @@
     "usageCount_other": "{{count}} lugares",
     "usedIn": "Usado en",
     "viewList": "Lista",
-    "viewMasonry": "Mosaico"
+    "viewMasonry": "Mosaico",
+    "notCopied": "No se copió nada.",
+    "notPasted": "No se pegó nada.",
+    "cannotOpen": "No se puede abrir este archivo.",
+    "gone": "El archivo ya no está"
   },
   "v5Fill": {
     "attached": "Vinculado a",

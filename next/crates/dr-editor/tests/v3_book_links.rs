@@ -638,7 +638,7 @@ fn cross_failure(cx: &mut TestAppContext, fault: bool) {
     let errors = Rc::new(Cell::new(0));
     let seen = errors.clone();
     cx.update(|_, cx| {
-        dr_editor::links::set_clipboard_refusal(cx, move |_| seen.set(seen.get() + 1))
+        dr_editor::links::set_clipboard_refusal(cx, move |_, _| seen.set(seen.get() + 1))
     });
     prose.update_in(cx, |p, w, cx| p.select(0, 0..1, w, cx));
     draw_cross(cx);

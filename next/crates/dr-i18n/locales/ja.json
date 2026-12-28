@@ -482,7 +482,8 @@
     "empty": "スナップショットはまだありません",
     "open": "履歴スナップショット…",
     "save": "スナップショットを保存",
-    "title": "履歴スナップショット"
+    "title": "履歴スナップショット",
+    "undoChanged": "スナップショットを復元した後に変更されたため、この操作は取り消せません。もう一度取り消すと、その前の操作を取り消します。"
   },
   "feedback": {
     "attachDiagnostics": "機密情報を除去した診断情報を添付",
@@ -2188,6 +2189,7 @@
     "handToAgent": "Agent に渡す",
     "jumpToPlace": "元の場所へ",
     "noteForAgent": "Agent へのメモ…",
+    "oneEntryOnly": "コメントは一つの項目の本文にだけ付けられます。",
     "openConversation": "会話を開く",
     "originAgent": "Agent",
     "originManual": "手書き",
@@ -2336,6 +2338,7 @@
     "alignLeft": "左寄せ",
     "alignRight": "右寄せ",
     "allFolders": "すべて",
+    "cannotOpen": "このファイルは開けません。",
     "clearField": "クリア",
     "collapseAll": "すべて折りたたむ",
     "currentSection": "現在",
@@ -2344,6 +2347,7 @@
     "expandAll": "すべて展開",
     "fileCount_other": "{{count}} 件のファイル",
     "findFile": "ファイルを検索",
+    "gone": "ファイルはもうありません",
     "itemCount_other": "{{count}} 件",
     "kindImage": "画像",
     "kindPdf": "PDF",
@@ -2357,6 +2361,8 @@
     "moveToTrash": "最近削除した項目へ移動",
     "newFolder": "新規フォルダ",
     "newSubfolder": "中に新規フォルダ",
+    "notCopied": "コピーできませんでした。",
+    "notPasted": "貼り付けできませんでした。",
     "open": "開く",
     "openInSystem": "システムで開く",
     "otherSection": "その他",

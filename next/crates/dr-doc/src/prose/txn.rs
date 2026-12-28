@@ -605,12 +605,43 @@ impl<'a> ProseTxn<'a> {
         }
         let s: String = [OBJECT_CHAR, PARAGRAPH_END].iter().collect();
         self.view.text.insert(para_start, &s)?;
-        self.view
-            .text
-            .mark(para_start..para_start + 1, inline::EMBED, id.as_str())?;
         let nl = para_start + 1;
         let fresh = self.fresh_block_id(nl)?;
         self.set_newline(nl, Some(&fresh), &BlockAttrs::default())?;
+        self.write_embed(para_start, id, kind)
+    }
+
+    /// Makes the empty paragraph that starts at `para_start` an embed's (a
+    /// paste leaves one for each): its placeholder goes in and its entry is
+    /// written; the paragraph's own block id and attributes stay. Returns a
+    /// writer for a table's structure (unused for a file embed).
+    pub fn fill_embed(
+        &mut self,
+        para_start: usize,
+        id: &EmbedId,
+        kind: &EmbedKind,
+    ) -> Result<TableWriter> {
+        self.check_insert_pos(para_start)?;
+        if self.view.paragraph_start(para_start) != para_start
+            || self.view.next_newline(para_start) != Some(para_start)
+        {
+            return Err(DocError::BadRange {
+                start: para_start,
+                end: para_start,
+                len: self.len(),
+            });
+        }
+        self.view
+            .text
+            .insert(para_start, &OBJECT_CHAR.to_string())?;
+        self.write_embed(para_start, id, kind)
+    }
+
+    /// The mark of the placeholder at `at` and the entry of embed `id`.
+    fn write_embed(&mut self, at: usize, id: &EmbedId, kind: &EmbedKind) -> Result<TableWriter> {
+        self.view
+            .text
+            .mark(at..at + 1, inline::EMBED, id.as_str())?;
         let entry = self.view.embeds.ensure_mergeable_map(id.as_str())?;
         match kind {
             EmbedKind::Table => {

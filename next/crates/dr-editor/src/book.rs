@@ -295,6 +295,22 @@ impl gpui_prose::EmbedViews for BookEmbeds {
             .and_then(Option::as_ref)
             .is_some_and(|e| e.enter(chapter, id, from_below, window, cx))
     }
+
+    fn as_any(&self) -> Option<&dyn std::any::Any> {
+        Some(self)
+    }
+}
+
+/// `chapter`'s tables and files behind a book view's editor.
+pub(crate) fn embeds_behind(
+    views: &dyn std::any::Any,
+    chapter: usize,
+) -> Option<&crate::embeds::NoteEmbeds> {
+    views
+        .downcast_ref::<BookEmbeds>()?
+        .0
+        .get(chapter)?
+        .as_deref()
 }
 
 /// A flattened book view, being read and edited.
@@ -1542,7 +1558,7 @@ enum Notice {
 impl Render for BookEditor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         use gpui::{DragMoveEvent, ExternalPaths};
-        use gpui_prose::input::actions::{Copy, Cut, Paste};
+        use gpui_prose::input::actions::Paste;
         if !cx.has_active_drag() && self.drop_gap.is_some() {
             self.drop_gap = None;
         }
@@ -1593,16 +1609,6 @@ impl Render for BookEditor {
             }))
             .on_drop(cx.listener(|this, drag: &crate::embeds::EmbedDrag, _, cx| {
                 this.drop_embed_drag(drag, None, cx);
-            }))
-            .capture_action(cx.listener(|this, _: &Copy, window, cx| {
-                if crate::prose_files::copy(this, false, window, cx) {
-                    cx.stop_propagation();
-                }
-            }))
-            .capture_action(cx.listener(|this, _: &Cut, window, cx| {
-                if crate::prose_files::copy(this, true, window, cx) {
-                    cx.stop_propagation();
-                }
             }))
             .capture_action(cx.listener(|this, _: &Paste, window, cx| {
                 if crate::prose_files::paste(this, window, cx) {

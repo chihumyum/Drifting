@@ -441,6 +441,7 @@ impl Para {
             text: self.text,
             marks,
             attrs: self.attrs,
+            embed: false,
         }
     }
 }

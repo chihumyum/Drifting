@@ -562,6 +562,12 @@ impl ProseEditor {
         self.set_selection(Selection::new(chapter, range.start, range.end), cx);
     }
 
+    /// Puts the caret at `offset` of `chapter`, as [`Self::select`].
+    pub fn set_caret(&mut self, chapter: usize, offset: usize, cx: &mut Context<Self>) {
+        self.cancel_composition();
+        self.set_selection(Selection::caret(chapter, offset), cx);
+    }
+
     /// The page this flow editor is part of goes to the start of the
     /// selection and keeps it in view while the page settles, until the
     /// author scrolls or moves the caret (a link to a paragraph on a page

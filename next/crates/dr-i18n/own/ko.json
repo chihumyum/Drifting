@@ -167,7 +167,8 @@
     "empty": "아직 스냅샷이 없습니다",
     "open": "기록 스냅샷…",
     "save": "스냅샷 저장",
-    "title": "기록 스냅샷"
+    "title": "기록 스냅샷",
+    "undoChanged": "스냅샷을 복원한 뒤에 다시 바뀌어서 이 단계는 실행 취소할 수 없습니다. 한 번 더 실행 취소하면 그 전 단계를 되돌립니다."
   },
   "fileSheet": {
     "save": "파일로 저장"
@@ -833,7 +834,8 @@
     "unlocated": "원래 위치를 찾을 수 없음",
     "viewOriginal": "원문 보기",
     "wholeFile": "파일 전체",
-    "writeComment": "메모 작성"
+    "writeComment": "메모 작성",
+    "oneEntryOnly": "댓글은 한 항목의 글에만 달 수 있습니다."
   },
   "v3Settings": {
     "codeCopied": "복사됨",
@@ -1007,7 +1009,11 @@
     "usageCount_other": "{{count}}곳",
     "usedIn": "사용처",
     "viewList": "목록",
-    "viewMasonry": "폭포형"
+    "viewMasonry": "폭포형",
+    "notCopied": "복사하지 못했습니다.",
+    "notPasted": "붙여넣지 못했습니다.",
+    "cannotOpen": "이 파일을 열 수 없습니다.",
+    "gone": "파일이 더 이상 없습니다"
   },
   "v5Fill": {
     "attached": "연결 대상",

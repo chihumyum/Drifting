@@ -16,8 +16,15 @@
 //! - **Inside a quote, a callout or a list** what is pasted stays inside:
 //!   pasted list items keep their depth under the item they land in, and a
 //!   plain paragraph becomes an item of that list.
+//! - **Whole lines** (copied through their last line break, so the last
+//!   paragraph is empty) go in as they are and change nothing they land
+//!   next to: pasted at a paragraph's start, that paragraph is as it was
+//!   under them.
 //! - **A horizontal rule** never takes text: next to text it gets a
-//!   paragraph of its own, and the caret never ends up on it.
+//!   paragraph of its own, and the caret never ends up on it. An embed (a
+//!   table, a file) is the same, one already there too; the host puts a
+//!   pasted one into the empty paragraph the paste leaves for it
+//!   ([`PastePlan::embeds`]).
 //!
 //! What the edit sets is [`PASTED_KEYS`]. The block id is never pasted (each
 //! new paragraph gets a fresh one by the Enter rule), and neither is a task's
@@ -49,6 +56,9 @@ pub struct FragmentParagraph {
     /// The paragraph's attributes ([`PASTED_KEYS`] only; empty for a plain
     /// body paragraph). A rule's text is ignored.
     pub attrs: BlockAttrs,
+    /// An embed's paragraph: its text and attributes are ignored, and the
+    /// host fills it.
+    pub embed: bool,
 }
 
 /// The paragraph attributes a pasted paragraph states: all of them but the
@@ -98,9 +108,14 @@ impl FragmentParagraph {
         truthy(self.attrs.get(block::RULE))
     }
 
+    /// Whether it stands alone: a rule or an embed.
+    fn stands_alone(&self) -> bool {
+        self.embed || self.is_rule()
+    }
+
     /// The characters that are pasted.
     fn chars(&self) -> impl Iterator<Item = char> + '_ {
-        let text = if self.is_rule() { "" } else { &self.text };
+        let text = if self.stands_alone() { "" } else { &self.text };
         text.chars().filter(|c| *c != OBJECT && *c != '\n')
     }
 }
@@ -183,8 +198,9 @@ fn within(mut want: BlockAttrs, host: &BlockAttrs) -> BlockAttrs {
 #[derive(Clone, Copy)]
 enum Item<'f> {
     Pasted(&'f FragmentParagraph),
-    /// An empty paragraph around a rule: `keep` when it joins text of the
-    /// document (and so keeps that paragraph's look), else a plain one.
+    /// An empty paragraph around a rule or an embed, or after whole lines:
+    /// `keep` when it is the document's paragraph (and so keeps its look),
+    /// else a plain one.
     Filler {
         keep: bool,
     },
@@ -198,13 +214,14 @@ pub struct PastePlan<'f> {
     text: String,
     marks: Vec<(Range<usize>, &'f str, LoroValue)>,
     attrs: Vec<(usize, &'static str, Option<LoroValue>)>,
+    embeds: Vec<usize>,
     caret: usize,
 }
 
 impl<'f> PastePlan<'f> {
     /// Plans pasting `fragment` over `range` of `doc`, in positions of `doc`
-    /// as it is now. The range must lie in the text, before the final `\n`,
-    /// and must not hold an embed. An empty fragment plans deleting it.
+    /// as it is now. The range must lie in the text, before the final `\n`.
+    /// An empty fragment plans deleting it.
     pub fn new(doc: &ProseDoc, range: Range<usize>, fragment: &'f Fragment) -> PastePlan<'f> {
         let (start, end) = (range.start, range.end.max(range.start));
         // The text left before the range in its paragraph, and after it in
@@ -226,14 +243,36 @@ impl<'f> PastePlan<'f> {
         let host_attrs = doc.line(host).block.clone();
 
         let mut items: Vec<Item<'f>> = fragment.paragraphs.iter().map(Item::Pasted).collect();
-        let rule = |item: Option<&Item<'_>>| matches!(item, Some(Item::Pasted(p)) if p.is_rule());
-        // A rule never shares a paragraph with text, and the caret never
-        // ends up on one.
-        if rule(items.first()) && before > 0 {
+        // Whole lines: the empty paragraph after their last line break is
+        // the one they are pasted at.
+        let lines = items.len() > 1
+            && matches!(items.last(), Some(Item::Pasted(p))
+                if !p.stands_alone() && p.chars().next().is_none());
+        if lines {
+            items.pop();
+            items.push(Item::Filler {
+                keep: tail > 0 || before == 0,
+            });
+        }
+        let alone =
+            |item: Option<&Item<'_>>| matches!(item, Some(Item::Pasted(p)) if p.stands_alone());
+        // A rule or an embed never shares a paragraph with text, and the
+        // caret never ends up on one.
+        if alone(items.first()) && before > 0 {
             items.insert(0, Item::Filler { keep: true });
         }
-        if rule(items.last()) {
+        if alone(items.last()) {
             items.push(Item::Filler { keep: tail > 0 });
+        }
+        // Nor does one that is there, before the range or after it.
+        let embed = |line: usize| doc.line(line).embed().is_some();
+        let kept = |item: Option<&Item<'_>>| matches!(item, Some(Item::Filler { keep: true }));
+        if before > 0 && !items.is_empty() && embed(first_line) && !kept(items.first()) {
+            items.insert(0, Item::Filler { keep: true });
+        }
+        let above_embed = tail > 0 && !items.is_empty() && embed(last_line) && !kept(items.last());
+        if above_embed {
+            items.push(Item::Filler { keep: true });
         }
 
         let n = items.len();
@@ -241,6 +280,7 @@ impl<'f> PastePlan<'f> {
         let mut marks = Vec::new();
         // Where each paragraph's text starts and ends after the edit.
         let mut spans = Vec::with_capacity(n);
+        let mut embeds = Vec::new();
         let mut at = start;
         for (ix, item) in items.iter().enumerate() {
             if ix > 0 {
@@ -249,6 +289,10 @@ impl<'f> PastePlan<'f> {
             }
             let from = at;
             if let Item::Pasted(p) = item {
+                if p.embed {
+                    // The ones filled before it have a character each.
+                    embeds.push(from + embeds.len());
+                }
                 for c in p.chars() {
                     text.push(c);
                     at += 1;
@@ -268,17 +312,25 @@ impl<'f> PastePlan<'f> {
         let mut attrs = Vec::new();
         for (ix, item) in items.iter().enumerate() {
             let want = match *item {
+                // Split off at its own end, it took the look an Enter gives.
+                Item::Filler { keep: true } if lines && ix + 1 == n && tail == 0 => {
+                    host_attrs.clone()
+                }
                 Item::Filler { keep: true } => continue,
                 Item::Filler { keep: false } => within(BlockAttrs::default(), &host_attrs),
+                Item::Pasted(p) if p.embed => BlockAttrs::default(),
                 Item::Pasted(p) => {
                     // The first paragraph joins the text before the range,
                     // which keeps its paragraph's look. At a paragraph's
                     // start a plain paragraph takes the look it lands in
                     // (a heading, a list item …), or joins the text after
-                    // the range; anything else brings its own.
+                    // the range; anything else brings its own, and so does
+                    // a whole line.
                     if ix == 0
                         && (before > 0
-                            || !defines(&p.attrs, true) && (host_defines || n == 1 && tail > 0))
+                            || !lines
+                                && !defines(&p.attrs, true)
+                                && (host_defines || n == 1 && tail > 0))
                     {
                         continue;
                     }
@@ -311,7 +363,8 @@ impl<'f> PastePlan<'f> {
             text,
             marks,
             attrs,
-            caret: at,
+            caret: at + embeds.len() - usize::from(above_embed),
+            embeds,
         }
     }
 
@@ -320,7 +373,13 @@ impl<'f> PastePlan<'f> {
         &self.text
     }
 
-    /// Where the caret goes: after the pasted text.
+    /// Where the pasted embeds go, in order, each once the ones before it
+    /// are in: an empty paragraph, after [`Self::edits`].
+    pub fn embeds(&self) -> &[usize] {
+        &self.embeds
+    }
+
+    /// Where the caret goes: after the pasted text, its embeds filled in.
     pub fn caret(&self) -> usize {
         self.caret
     }
@@ -398,7 +457,12 @@ impl ProseDoc {
                     }
                 }
             }
-            paragraphs.push(FragmentParagraph { text, marks, attrs });
+            paragraphs.push(FragmentParagraph {
+                text,
+                marks,
+                attrs,
+                embed: false,
+            });
         }
         Fragment { paragraphs }
     }
