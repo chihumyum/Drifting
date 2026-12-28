@@ -741,6 +741,26 @@ fn a_double_click_on_the_band_over_the_desk_starts_no_book(cx: &mut TestAppConte
     );
 }
 
+/// X-upd-7: with no project open a new notice shows under the bell too.
+#[gpui::test]
+fn a_new_notice_shows_under_the_shelfs_bell(cx: &mut TestAppContext) {
+    let (_dir, lib) = library();
+    let (view, cx) = setup(cx, lib);
+    shelf_of(&view, cx);
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("notification-arrival-flash").is_none());
+    cx.update(|_, cx| {
+        use dr_shell::notifications::{Notifications, Source};
+        Notifications::post(Source::Update, "Drifting 0.2.1", cx)
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    assert!(cx.debug_bounds("notification-arrival-flash").is_some());
+}
+
 #[gpui::test]
 fn without_a_library_the_shelf_is_empty_and_the_account_menu_works(cx: &mut TestAppContext) {
     cx.update(|cx| {

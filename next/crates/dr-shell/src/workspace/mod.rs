@@ -2793,6 +2793,9 @@ impl Workspace {
             .when(self.notifications_open, |el| {
                 el.child(sidebar::notification_center(self, window, cx))
             })
+            .when(shelf_shows, |el| {
+                el.children(sidebar::arrival_flash(self, window, cx))
+            })
             .children(crate::release::curtain(window, cx));
         let root = self.on_actions(root, cx);
         let root = self.on_file_drop(root);
