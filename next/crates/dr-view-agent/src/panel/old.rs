@@ -36,7 +36,7 @@ use dr_ui::{
     sand::Icon,
     tokens::radius,
 };
-use gpui::{HighlightStyle, ListAlignment, ListOffset, ListState, StyledText, list};
+use gpui::{FocusHandle, HighlightStyle, ListAlignment, ListOffset, ListState, StyledText, list};
 
 use super::*;
 use crate::controller::AgentController;
@@ -65,10 +65,15 @@ pub(super) struct Old {
     searching: Option<Task<()>>,
     cancel: Arc<AtomicBool>,
     request: u64,
+    pub(super) keyboard: FocusHandle,
 }
 
 struct Opened {
     conversation: Conversation,
+    /// The page has the keyboard: there is no input block to have it, and
+    /// from nothing on the screen no shortcut and no button of the shell
+    /// is heard. Not yet taken while `true`.
+    waits: bool,
     turns: Option<std::rc::Rc<Vec<Turn>>>,
     list: ListState,
     /// The turn a search hit is in, to open at.
@@ -122,6 +127,7 @@ impl Old {
                 searching: None,
                 cancel: Arc::default(),
                 request: 0,
+                keyboard: cx.focus_handle(),
             },
             sub,
         )
@@ -322,6 +328,11 @@ impl AgentPanel {
         self.history_query(String::new(), Duration::ZERO, cx);
     }
 
+    /// The keyboard of the page an old conversation is read on.
+    pub fn old_keyboard(&self) -> FocusHandle {
+        self.old.keyboard.clone()
+    }
+
     /// This book's 0.1 conversations, newest first; `None` until read.
     pub fn old_conversations(&self) -> Option<&[Conversation]> {
         self.old.list.as_deref().map(Vec::as_slice)
@@ -502,6 +513,7 @@ impl AgentPanel {
         self.expanded.retain(|key| !key.starts_with("old:"));
         self.old.opened = Some(Opened {
             conversation: conversation.clone(),
+            waits: true,
             turns: None,
             list: ListState::new(1, ListAlignment::Top, px(600.)),
             reveal,
@@ -1058,15 +1070,25 @@ impl AgentPanel {
 
     /// An opened 0.1 conversation: 「Drifting 0.1 · date」, then its turns,
     /// in a list that lays out only what is on screen.
-    pub(super) fn old_transcript(&mut self, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let Some(opened) = &self.old.opened else {
+    pub(super) fn old_transcript(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let keyboard = self.old.keyboard.clone();
+        let Some(opened) = &mut self.old.opened else {
             return div().into_any_element();
         };
+        if std::mem::take(&mut opened.waits) {
+            let keyboard = keyboard.clone();
+            window.defer(cx, move |window, cx| keyboard.focus(window, cx));
+        }
         let state = opened.list.clone();
         let panel = cx.entity().downgrade();
         div()
             .id("agent-old-transcript")
             .debug_selector(|| "agent-old-transcript".into())
+            .track_focus(&keyboard)
             .flex_1()
             .min_h_0()
             .child(
