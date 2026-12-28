@@ -293,20 +293,42 @@ fn adopt_purges(tx: &mut LocalTx<'_>, inventory: &ServiceInventory) -> Result<us
 
 /// Whether two documents hold the same operations and show the same
 /// content, the marks of their texts included.
+///
+/// Only the content: a root container that was asked for and never written
+/// to is no operation, so an export leaves it out while a snapshot keeps it
+/// (the table of embeds of a page that never had one), and an empty
+/// container reads with its id in one copy and without it in another.
 fn same_document(a: &LoroDoc, b: &LoroDoc) -> bool {
-    let value = a.get_deep_value_with_id();
     if a.oplog_vv() != b.oplog_vv()
         || a.state_frontiers() != b.state_frontiers()
-        || value != b.get_deep_value_with_id()
+        || written(a.get_deep_value()) != written(b.get_deep_value())
     {
         return false;
     }
     // Marks are not part of a value.
     let mut texts = HashSet::new();
-    collect_texts(&value, &mut texts);
+    collect_texts(&a.get_deep_value_with_id(), &mut texts);
+    collect_texts(&b.get_deep_value_with_id(), &mut texts);
     texts
         .into_iter()
         .all(|id| a.get_text(id.clone()).to_delta() == b.get_text(id).to_delta())
+}
+
+/// The value of a document without the root containers that hold nothing.
+fn written(value: LoroValue) -> BTreeMap<String, LoroValue> {
+    let LoroValue::Map(roots) = value else {
+        return BTreeMap::new();
+    };
+    roots
+        .iter()
+        .filter(|(_, value)| match value {
+            LoroValue::Map(map) => !map.is_empty(),
+            LoroValue::List(list) => !list.is_empty(),
+            LoroValue::String(text) => !text.is_empty(),
+            _ => true,
+        })
+        .map(|(name, value)| (name.to_string(), value.clone()))
+        .collect()
 }
 
 /// The ids of every text container in a value read with ids.
