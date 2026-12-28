@@ -22,7 +22,8 @@ pub(super) fn run_failure(run: &RunSnapshot, error: &str, cx: &App) -> SharedStr
     t(cx, key)
 }
 
-/// An error that names no kind: only a full disk is told apart.
+/// An error that names no kind: a full disk is told apart, and a run that
+/// is over (its book was put in Recently Deleted while it wrote).
 pub(super) fn failure(error: &str, cx: &App) -> SharedString {
     let lower = error.to_lowercase();
     let full = [
@@ -32,6 +33,9 @@ pub(super) fn failure(error: &str, cx: &App) -> SharedString {
     ];
     if full.iter().any(|words| lower.contains(words)) {
         return t(cx, said::DISK_FULL);
+    }
+    if error == dr_agent::Error::Closed.to_string() {
+        return t(cx, said::CLOSED);
     }
     error.to_owned().into()
 }
@@ -90,6 +94,8 @@ mod tests {
                 assert!(seen.insert(said), "{category:?} reads like another");
             }
             assert!(failure("sqlite: database or disk is full", cx).contains("磁盘满了"));
+            let closed = failure(&dr_agent::Error::Closed.to_string(), cx);
+            assert!(closed.contains("已经停了"), "{closed}");
             assert_eq!(failure("anything else", cx).as_ref(), "anything else");
         });
     }

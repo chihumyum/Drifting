@@ -353,6 +353,67 @@ fn a_run_ended_by_a_full_disk_does_not_go_on_thinking(cx: &mut TestAppContext) {
     close(&views, &fixture, cx);
 }
 
+/// DST-003: the book was moved to Recently Deleted while the Agent wrote in
+/// it; brought back, the conversation went on 「思考中」 for good.
+#[gpui::test]
+fn a_run_whose_book_was_trashed_is_over_when_the_book_comes_back(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let (answer, answered) = futures::channel::oneshot::channel();
+    let mut first = vec![Step::Wait(answered)];
+    first.extend(reply(&fixture.text[0]));
+    let driver = Arc::new(ScriptedDriver::new(vec![first, reply(&fixture.text[1])]));
+    let (views, cx) = open(cx, &fixture, driver.clone());
+    send(&views.panel, &fixture.text[0], cx);
+    wait(cx, |_| driver.requests().len() == 1);
+    let book = fixture.books[0].as_str().to_owned();
+    let visit = |book: &str, cx: &mut VisualTestContext| {
+        views
+            .shell_window
+            .update(cx, |ws, window, cx| ws.open_book(book, window, cx))
+            .unwrap();
+        wait(cx, |cx| {
+            views
+                .shell
+                .read_with(cx, |ws, _| ws.book_id == book && !ws.book.is_empty())
+                && views.panel.read_with(cx, |panel, _| panel.is_settled())
+        });
+    };
+    visit(fixture.books[1].as_str(), cx);
+    let command = |name: &str| {
+        fixture
+            .ws
+            .call(
+                &dr_workspace::Actor::User,
+                name,
+                serde_json::json!({ "book": book }),
+            )
+            .unwrap();
+    };
+    command("book.trash");
+    answer.send(()).unwrap();
+    let controller = views
+        .hub
+        .read_with(cx, |hub, _| hub.controller.clone().unwrap());
+    wait(cx, |_| controller.active_count() == 0);
+    command("book.restore");
+    visit(&book, cx);
+    wait(cx, |cx| {
+        snapshot(&views.panel, cx).is_some_and(|s| s.runs[0].state.is_terminal())
+    });
+    let said = views
+        .panel
+        .read_with(cx, |panel, _| panel.error().map(str::to_owned));
+    assert!(said.is_none(), "{said:?}");
+    // It goes on from there.
+    send(&views.panel, &fixture.text[1], cx);
+    wait(cx, |cx| {
+        views.panel.read_with(cx, |panel, _| panel.is_settled())
+            && snapshot(&views.panel, cx)
+                .is_some_and(|s| s.runs.len() == 2 && s.runs[1].state == State::Completed)
+    });
+    close(&views, &fixture, cx);
+}
+
 #[gpui::test]
 fn switching_books_keeps_the_old_run_and_restores_the_selected_conversation(
     cx: &mut TestAppContext,
@@ -1409,67 +1470,6 @@ fn a_memory_floats_over_the_conversation(cx: &mut TestAppContext) {
     close(&views, &fixture, cx);
 }
 
-/// The book's conversations are pills in the filled panel's head, in the
-/// order they were begun: a press shows one, a press on the one shown
-/// renames it; a name looked at and left is not the author's.
-#[gpui::test]
-fn conversations_are_pills_over_the_filled_one(cx: &mut TestAppContext) {
-    let fixture = Fixture::new();
-    let driver = Arc::new(ScriptedDriver::new(vec![reply("答一"), reply("答二")]));
-    let (views, cx) = open(cx, &fixture, driver);
-    fill(&views.panel, 1280., cx);
-    say(&views.panel, "第一段对话", 1, cx);
-    let first = snapshot(&views.panel, cx).unwrap().conversation;
-    // The `+` right after the last pill, as the workspace's.
-    let (last, plus) = (
-        cx.debug_bounds(leak(format!("agent-session-{first}")))
-            .unwrap(),
-        cx.debug_bounds("agent-new-chat").unwrap(),
-    );
-    assert!((f32::from(plus.left() - last.right()) - dr_ui::components::PILL_GAP).abs() < 1.);
-    click_on(cx, "agent-new-chat");
-    wait(cx, |cx| cx.debug_bounds("agent-session-new").is_some());
-    say(&views.panel, "第二段对话", 1, cx);
-    let second = snapshot(&views.panel, cx).unwrap().conversation;
-    let pill = |id: &dr_model::id::ConversationId| leak(format!("agent-session-{id}"));
-    wait(cx, |cx| cx.debug_bounds(pill(&second)).is_some());
-    // The row begins at the left edge of the head and ends before its
-    // buttons, which stand at the right.
-    let (row, head, history, pills) = (
-        cx.debug_bounds("agent-conversations").unwrap(),
-        cx.debug_bounds("agent-panel-head").unwrap(),
-        cx.debug_bounds("agent-rewind-column").unwrap(),
-        [pill(&first), pill(&second)].map(|pill| cx.debug_bounds(pill).unwrap()),
-    );
-    assert!(cx.debug_bounds("agent-title-row").is_none());
-    assert!(pills[0].left() < history.right() && pills[0].right() < pills[1].left());
-    assert!(row.bottom() <= history.top());
-    let right = ["ring", "project", "working", "history"].map(|button| {
-        cx.debug_bounds(match button {
-            "ring" => "agent-context-ring",
-            "project" => "agent-project-memory",
-            "working" => "agent-working-memory",
-            _ => "agent-chat-list",
-        })
-        .unwrap_or_else(|| panic!("{button} was not drawn"))
-    });
-    assert!(row.right() <= right[0].left());
-    assert!((right.windows(2)).all(|two| two[0].right() <= two[1].left()));
-    assert!(head.right() - right[3].right() < px(60.));
-    click_on(cx, pill(&first));
-    wait(cx, |cx| {
-        snapshot(&views.panel, cx).is_some_and(|s| s.conversation == first)
-    });
-
-    click_on(cx, pill(&first));
-    cx.simulate_keystrokes("enter");
-    wait(cx, |cx| cx.debug_bounds(pill(&first)).is_some());
-    let named = |cx: &VisualTestContext| {
-        fixture
-            .ws
-            .library()
-            .local_get("agent.conversation_title", first.as_str())
-            .unwrap()
 /// X-agt2-1, 3: a long memory pushed 「保存」 out of the window, and the
 /// notice that the Agent had changed it ran out of its card.
 #[gpui::test]
@@ -1586,6 +1586,67 @@ fn what_the_model_was_not_given_is_said(cx: &mut TestAppContext) {
     close(&views, &fixture, cx);
 }
 
+/// The book's conversations are pills in the filled panel's head, in the
+/// order they were begun: a press shows one, a press on the one shown
+/// renames it; a name looked at and left is not the author's.
+#[gpui::test]
+fn conversations_are_pills_over_the_filled_one(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let driver = Arc::new(ScriptedDriver::new(vec![reply("答一"), reply("答二")]));
+    let (views, cx) = open(cx, &fixture, driver);
+    fill(&views.panel, 1280., cx);
+    say(&views.panel, "第一段对话", 1, cx);
+    let first = snapshot(&views.panel, cx).unwrap().conversation;
+    // The `+` right after the last pill, as the workspace's.
+    let (last, plus) = (
+        cx.debug_bounds(leak(format!("agent-session-{first}")))
+            .unwrap(),
+        cx.debug_bounds("agent-new-chat").unwrap(),
+    );
+    assert!((f32::from(plus.left() - last.right()) - dr_ui::components::PILL_GAP).abs() < 1.);
+    click_on(cx, "agent-new-chat");
+    wait(cx, |cx| cx.debug_bounds("agent-session-new").is_some());
+    say(&views.panel, "第二段对话", 1, cx);
+    let second = snapshot(&views.panel, cx).unwrap().conversation;
+    let pill = |id: &dr_model::id::ConversationId| leak(format!("agent-session-{id}"));
+    wait(cx, |cx| cx.debug_bounds(pill(&second)).is_some());
+    // The row begins at the left edge of the head and ends before its
+    // buttons, which stand at the right.
+    let (row, head, history, pills) = (
+        cx.debug_bounds("agent-conversations").unwrap(),
+        cx.debug_bounds("agent-panel-head").unwrap(),
+        cx.debug_bounds("agent-rewind-column").unwrap(),
+        [pill(&first), pill(&second)].map(|pill| cx.debug_bounds(pill).unwrap()),
+    );
+    assert!(cx.debug_bounds("agent-title-row").is_none());
+    assert!(pills[0].left() < history.right() && pills[0].right() < pills[1].left());
+    assert!(row.bottom() <= history.top());
+    let right = ["ring", "project", "working", "history"].map(|button| {
+        cx.debug_bounds(match button {
+            "ring" => "agent-context-ring",
+            "project" => "agent-project-memory",
+            "working" => "agent-working-memory",
+            _ => "agent-chat-list",
+        })
+        .unwrap_or_else(|| panic!("{button} was not drawn"))
+    });
+    assert!(row.right() <= right[0].left());
+    assert!((right.windows(2)).all(|two| two[0].right() <= two[1].left()));
+    assert!(head.right() - right[3].right() < px(60.));
+    click_on(cx, pill(&first));
+    wait(cx, |cx| {
+        snapshot(&views.panel, cx).is_some_and(|s| s.conversation == first)
+    });
+
+    click_on(cx, pill(&first));
+    cx.simulate_keystrokes("enter");
+    wait(cx, |cx| cx.debug_bounds(pill(&first)).is_some());
+    let named = |cx: &VisualTestContext| {
+        fixture
+            .ws
+            .library()
+            .local_get("agent.conversation_title", first.as_str())
+            .unwrap()
             .filter(|_| views.panel.read_with(cx, |panel, _| panel.is_settled()))
     };
     assert_eq!(named(cx), None);
