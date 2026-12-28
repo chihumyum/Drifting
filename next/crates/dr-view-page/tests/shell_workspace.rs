@@ -1502,6 +1502,94 @@ fn a_comment_asked_for_from_the_selection_bar_is_written(cx: &mut TestAppContext
     assert_eq!(mine[0]["target"]["id"], id.to_string());
 }
 
+/// 「批注」 in the slash menu: the composer comes up on the caret's
+/// paragraph, and what is typed next is the comment's (EDT-023: it went into
+/// the text).
+#[gpui::test]
+fn the_slash_menus_comment_is_on_the_carets_paragraph(cx: &mut TestAppContext) {
+    let (_dir, lib) = slow_clock();
+    let (view, cx) = setup_with(cx, SettingsFile::in_memory(), None, Some(lib.clone()));
+    wait_for(&view, cx, |ws| !ws.book.is_empty());
+    let (book, first) = view.read_with(cx, |ws, _| (ws.book_id.clone(), chapter_of(ws, 0)));
+    let Target::Entry { id, .. } = &first else {
+        unreachable!()
+    };
+    let doc = format!("body:{id}/mod-prose");
+    let original = stored(&lib, &doc);
+    view.update(cx, |ws, cx| ws.open(first.clone(), Open::KEEP, cx));
+    let editor = open_editor(&view, cx, &first);
+    let prose = editor.read_with(cx, |e, _| e.editor().clone());
+    prose.update_in(cx, |p, window, cx| p.select(0, 0..0, window, cx));
+    type_text(cx, "/批注");
+    draw(cx);
+    keys(cx, "enter");
+    draw(cx);
+    assert!(view.read_with(cx, |ws, _| ws.composer.is_some()));
+    assert_eq!(
+        prose.read_with(cx, |p, _| (p.selection().head, p.selection().is_empty())),
+        (0, true),
+        "the caret stays where it was"
+    );
+    type_text(cx, "写在这");
+    keys(cx, "cmd-enter");
+    wait_for(&view, cx, |ws| ws.composer.is_none());
+    assert_eq!(stored(&lib, &doc), original, "the text is as it was");
+    let list = out(&lib, "comment.list", json!({ "book": book }));
+    let made = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["body"]["text"] == "写在这")
+        .expect("the comment is written");
+    assert_eq!(made["target"]["id"], id.to_string());
+    assert_eq!(made["quote"], original[0].as_str());
+}
+
+/// A comment is on one entry's words. With words of two selected in the book
+/// view, the selection bar has no 「添加批注」, and ⌘⌥M says why (EDT-024:
+/// both did nothing, and what was typed next replaced the words).
+#[gpui::test]
+fn words_of_two_entries_get_no_comment(cx: &mut TestAppContext) {
+    let (_dir, lib) = slow_clock();
+    let (view, cx) = setup_with(cx, SettingsFile::in_memory(), None, Some(lib));
+    cx.update(|_, cx| dr_shell::strings::Strings::install(dr_i18n::Locale::ZhCn, cx));
+    wait_for(&view, cx, |ws| !ws.book.is_empty());
+    let book_target = view.read_with(cx, |ws, _| {
+        Target::Book(ws.book.v3().unwrap().roots[0].parse().unwrap())
+    });
+    view.update(cx, |ws, cx| ws.open(book_target.clone(), Open::KEEP, cx));
+    let page = open_page(&view, cx, &book_target);
+    let prose = cx.update(|_, cx| page.prose(cx));
+    let button = |cx: &mut VisualTestContext| {
+        cx.executor()
+            .advance_clock(dr_editor::assist::BAR_DELAY + Duration::from_millis(20));
+        draw(cx);
+        assert!(cx.debug_bounds("dr-editor-bar").is_some());
+        cx.debug_bounds("dr-editor-bar-comment").is_some()
+    };
+    prose.update_in(cx, |p, window, cx| {
+        window.focus(&p.focus_handle(cx), cx);
+        p.select(0, 0..2, window, cx)
+    });
+    assert!(button(cx));
+    prose.update_in(cx, |p, window, cx| {
+        let end = p.book().chapters[0].doc.max_cursor();
+        let at = |chapter, offset| gpui_prose::layout::BookPos { chapter, offset };
+        p.select_across(at(0, end - 2), at(1, 2), window, cx)
+    });
+    draw(cx);
+    assert!(!button(cx));
+    keys(cx, "cmd-alt-m");
+    draw(cx);
+    view.read_with(cx, |ws, _| {
+        assert!(ws.composer.is_none());
+        assert_eq!(
+            ws.toast.as_ref().unwrap().text.as_ref(),
+            "批注只能写在同一个条目的字上。"
+        );
+    });
+}
+
 /// Round six: a page opened at its title (a create row, `Open::at_title`)
 /// leaves the keyboard to its head; a page opened as usual gives it to its
 /// text.

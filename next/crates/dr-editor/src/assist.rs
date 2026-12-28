@@ -284,6 +284,15 @@ fn put_rule(doc: &mut gpui_prose::ProseDoc, at: usize) -> usize {
     doc.line_start(next)
 }
 
+/// The paragraph a slash menu is called in.
+#[derive(Clone, Copy)]
+struct CalledOn {
+    /// A code block's line.
+    code: bool,
+    /// It has words, beside what calls the menu.
+    words: bool,
+}
+
 /// The open picker: where its trigger is and what it offers.
 #[derive(Clone, Debug, PartialEq)]
 pub struct OpenMenu {
@@ -1243,18 +1252,20 @@ impl Assist {
                 let doc = &e.book().chapters[sel.chapter].doc;
                 let line_ix = doc.line_of(sel.head);
                 let start = doc.line_start(line_ix);
-                let before: String = doc
-                    .line(line_ix)
-                    .text
-                    .chars()
-                    .take(sel.head - start)
-                    .collect();
-                let code = doc.line(line_ix).block.get(block::CODE_BLOCK).is_some();
-                trigger(&before)
-                    .map(|(kind, at, query)| (kind, sel.chapter, start + at, query, code))
+                let line = doc.line(line_ix);
+                let before: String = line.text.chars().take(sel.head - start).collect();
+                trigger(&before).map(|(kind, at, query)| {
+                    let rest = (line.text.chars().take(at))
+                        .chain(line.text.chars().skip(sel.head - start));
+                    let on = CalledOn {
+                        code: line.block.get(block::CODE_BLOCK).is_some(),
+                        words: rest.into_iter().any(|c| !c.is_whitespace()),
+                    };
+                    (kind, sel.chapter, start + at, query, on)
+                })
             }
         };
-        let Some((kind, chapter, at, query, code)) = found else {
+        let Some((kind, chapter, at, query, on)) = found else {
             self.dismissed = None;
             self.material_picker = None;
             if self.menu.take().is_some() {
@@ -1265,7 +1276,7 @@ impl Assist {
         if self.dismissed == Some((chapter, at)) {
             return;
         }
-        let rows = self.rows(kind, chapter, &query, code, cx);
+        let rows = self.rows(kind, chapter, &query, on, cx);
         let selected = match &self.menu {
             Some(m) if m.chapter == chapter && m.at == at && m.query == query => {
                 m.selected.min(rows.len().saturating_sub(1))
@@ -1291,20 +1302,20 @@ impl Assist {
     }
 
     /// The slash menu's rows: every way to style text as [`Format`] lists
-    /// them (no alignment on a code block's line, `code`), what can be put
-    /// in, then Drifting's own. A comment has the formats it can keep and a
-    /// link to an entry; a material note is not a place for a TODO or a link
-    /// to one.
+    /// them (no alignment on a code block's line), what can be put in, then
+    /// Drifting's own. A comment has the formats it can keep and a link to
+    /// an entry; a material note is not a place for a TODO or a link to one;
+    /// a paragraph with no words has nothing to comment on.
     fn slash_rows(
         &self,
         chapter: usize,
         query: &str,
-        code: bool,
+        on: CalledOn,
         s: &EditorFileStrings,
     ) -> Vec<MenuRow> {
         let paragraphs = Format::paragraphs(self.profile)
             .flatten()
-            .filter(|f| !(code && f.aligns()));
+            .filter(|f| !(on.code && f.aligns()));
         let formats = paragraphs.chain(Format::WORDS).map(MenuRow::Format);
         let (inserts, actions): (&[Insert], &[SlashAction]) = match self.profile {
             AssistProfile::Comment => (&[], &[SlashAction::Mention]),
@@ -1316,6 +1327,7 @@ impl Assist {
         let mut rows: Vec<(bool, MenuRow)> = formats
             .chain(inserts.iter().copied().map(MenuRow::Insert))
             .chain(actions.iter().copied().map(MenuRow::Action))
+            .filter(|row| on.words || *row != MenuRow::Action(SlashAction::Comment))
             .filter_map(|row| {
                 let (_, label, words) = row.of_slash(s)?;
                 let exact = label.to_lowercase() == query.to_lowercase();
@@ -1332,13 +1344,11 @@ impl Assist {
         kind: MenuKind,
         chapter: usize,
         query: &str,
-        code: bool,
+        on: CalledOn,
         cx: &App,
     ) -> Vec<MenuRow> {
         match kind {
-            MenuKind::Slash => {
-                self.slash_rows(chapter, query, code, &crate::file_host::strings(cx))
-            }
+            MenuKind::Slash => self.slash_rows(chapter, query, on, &crate::file_host::strings(cx)),
             MenuKind::Material => self.filtered_material_rows(),
             MenuKind::Mention => {
                 if self.profile == AssistProfile::Comment {
@@ -2756,12 +2766,12 @@ impl Assist {
             }
             of_paragraph = of_paragraph.children(group.iter().map(|f| button(*f)));
         }
-        let comment = (self.profile == AssistProfile::Full).then(|| {
+        // A comment is on one entry's words.
+        let comment = (self.profile == AssistProfile::Full && !across).then(|| {
             let comment = this.clone();
             IconButton::new("dr-editor-bar-comment", Icon::CommentPlus)
                 .label(strings.bar_add_comment.clone())
                 .in_tray()
-                .disabled(across)
                 .on_click(move |_, _, cx| comment.update(cx, |a, cx| a.bar_comment(cx)))
         });
         let of_words = row()

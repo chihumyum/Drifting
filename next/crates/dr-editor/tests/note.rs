@@ -284,12 +284,18 @@ fn the_slash_menu_of_a_note_has_its_own_entries(cx: &mut TestAppContext) {
     let rows = o.slash("");
     // Every way to style text, what can be put in, then Drifting's own.
     let formats = Format::PARAGRAPHS.concat().into_iter().chain(Format::WORDS);
-    let expected: Vec<MenuRow> = formats
+    let mut expected: Vec<MenuRow> = formats
         .map(MenuRow::Format)
         .chain(Insert::ALL.map(MenuRow::Insert))
-        .chain([SlashAction::Mention, SlashAction::Comment].map(MenuRow::Action))
+        .chain([MenuRow::Action(SlashAction::Mention)])
         .collect();
-    assert_eq!(rows, expected);
+    assert_eq!(rows, expected, "no words, nothing to comment on");
+    o.type_text(" 潮水");
+    o.caret(0);
+    o.cx.dispatch_action(gpui_prose::input::actions::Delete);
+    o.cx.dispatch_action(gpui_prose::input::actions::Delete);
+    expected.push(MenuRow::Action(SlashAction::Comment));
+    assert_eq!(o.slash(""), expected);
 }
 
 /// A linked name in a table's cell follows the page's 「链接」 switch as the
