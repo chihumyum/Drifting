@@ -300,7 +300,9 @@ fn put_grid(cx: &Cx<'_>, input: GridIn) -> Result<Done> {
     }
     let mut cells = BTreeSet::new();
     for c in &g.cells {
-        if !rows.contains(&c.row) || !cols.contains(&c.column) || !cells.insert((&c.row, &c.column))
+        if !rows.contains(&c.row)
+            || !cols.contains(&c.column)
+            || !cells.insert((c.row.clone(), c.column.clone()))
         {
             return Err(WsError::invalid(
                 "cell must name distinct existing row and column",
@@ -323,8 +325,12 @@ fn put_grid(cx: &Cx<'_>, input: GridIn) -> Result<Done> {
                     w.remove_col(&c.id)?;
                 }
             }
+            // A cell left as it is is not written: two devices filling in
+            // different cells of one grid keep both.
             for ((r, c), _) in old.cells {
-                w.cell(&r, &c, None)?;
+                if !cells.contains(&(r.to_string(), c.to_string())) {
+                    w.cell(&r, &c, None)?;
+                }
             }
         }
         w.cell_w(g.cell_w)?.cell_h(g.cell_h)?;
