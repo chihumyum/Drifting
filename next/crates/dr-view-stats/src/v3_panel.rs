@@ -499,8 +499,10 @@ impl View {
         }));
     }
 
+    /// The day `secs` was on this computer's clock.
     fn format_unix_date(secs: i64) -> String {
-        analytics::day_of_number(secs.div_euclid(86_400))
+        let at = crate::clock::local(secs);
+        format!("{:04}-{:02}-{:02}", at.year, at.month, at.day)
     }
 
     fn format_bytes(bytes: i64) -> String {
