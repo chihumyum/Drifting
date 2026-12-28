@@ -31,7 +31,7 @@ fn the_history_snapshots_have_one_name() {
             Locale::Es,
             &["istorial de instantáneas", "apturas históricas"],
         ),
-        (Locale::De, &["Momentaufnahme"]),
+        (Locale::De, &["Momentaufnahme", "Verlaufsschnappsch"]),
         (Locale::Fr, &["istorique des instantanés"]),
         (Locale::PtBr, &["istórico de instantâneos"]),
     ];
