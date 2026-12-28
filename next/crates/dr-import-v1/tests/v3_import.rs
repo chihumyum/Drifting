@@ -3379,6 +3379,19 @@ fn every_act_imports_as_one_ruler_pin_in_all_eight_cases_keeping_its_color() {
         assert!(!book_rec.notes.0.contains_key(gone), "{gone}");
         assert!(!summary_md.contains(gone), "{gone}");
     }
+    // TRL-045: the report says what became of the acts.
+    let c = rusqlite::Connection::open(&old.db).unwrap();
+    let acts: i64 = c
+        .query_row("SELECT COUNT(*) FROM book_act", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(
+        book_rec.notes.0.get("act-became-pin").copied(),
+        usize::try_from(acts).ok()
+    );
+    assert!(
+        summary_md.contains(&format!("幕变成了时间线上的标尺钉（{acts} 处")),
+        "{summary_md}"
+    );
 
     let lib = open(&root);
     let bytes = lib
@@ -3888,6 +3901,12 @@ fn unified_entry_v4_side_documents_summary_copy_and_format3_resume_guard() {
         c.execute("DELETE FROM writing_day", []).unwrap();
         c.execute("DELETE FROM entity_snapshot_history", [])
             .unwrap();
+        // Every chapter with a place at the same one.
+        c.execute(
+            "UPDATE book_node SET narrative_order = 1.0 WHERE narrative_order IS NOT NULL",
+            [],
+        )
+        .unwrap();
     }
     let before = source_tree_snapshot(&old.root);
     let temp = tempfile::tempdir().unwrap();
@@ -3905,6 +3924,9 @@ fn unified_entry_v4_side_documents_summary_copy_and_format3_resume_guard() {
     let summary_md = std::fs::read_to_string(root.join("import-v1").join("summary.md")).unwrap();
     assert_eq!(summary_md, dr_import_v1::receipt::summary_zh(&receipt));
     assert!(summary_md.contains("条目模板的初始正文，新建条目照它开头"));
+    // TRL-045: the report says that the chapters standing on each other were
+    // moved apart.
+    assert!(summary_md.contains("先后没变"), "{summary_md}");
     for banned in [
         "层级模板",
         "叶子模板",

@@ -173,6 +173,7 @@ M3 Pro，release；机器同时在跑别的构建（最后一次跑时一分钟�
 ### 有意不带的（有出处，丢失检查算「回执记了」）
 
 - 批注和待办的优先级：[kernel-v5 第 13 节](../kernel-v5.md#13-导入-01-的映射)（回执 `comment-priority-dropped`）。
+- 幕（2026-12-28 起导入报告里说）：0.1 的幕成了时间线刻度上的钉，每一幕记一条 `act-became-pin`；为了不叠在一起而沿刻度挪开的章，每一章记一条 `timeline-opened`。
 - 内置的「关联」类型本身、一头是图片／PDF／批注／待办／补丁的关系：[kernel-v5 第 19 节「导入 0.1」](../kernel-v5.md#导入-01)（原值在 `import_original` 的 `relations / dropped`）。
 - 关系类型的角色名、颜色、端点种类：同上，只进回执。
 - 批注正文的格式（加粗、列表）：批注正文是纯文字加链接（上文「待协调」4，kernel-v5 第 19 节），原 JSON 在 `import_original`，回执 `comment-body-formatting-kept-as-text`。
