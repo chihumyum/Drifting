@@ -138,6 +138,9 @@ const FOLD_LINE: f32 = 44.0;
 /// column's edge.
 const PHONE_TOOL: f32 = 40.0;
 
+/// The parts drawn after the page's modules.
+const FOOT: &str = "foot-part:";
+
 pub struct EntryPage {
     full_editor: Option<crate::pages::RunRow>,
     host: PageViewHost,
@@ -247,7 +250,7 @@ impl EntryPage {
                 if key == "settings" {
                     return v3.has_below(id);
                 }
-                if key == "head" || key.starts_with("head-part:") {
+                if key == "head" || key.starts_with("head-part:") || key.starts_with(FOOT) {
                     return true;
                 }
                 v3.template_of(id).is_some_and(|t| {
@@ -872,14 +875,19 @@ impl EntryPage {
                 return;
             }
             active.push("head".into());
-            for (i, make) in super::entry_head_parts(cx).into_iter().enumerate() {
-                let key = format!("head-part:{i}");
-                if !self.parts.contains_key(&key)
-                    && let Some(part) = make(self.entry_host(&id, cx), window, cx)
-                {
-                    self.parts.insert(key.clone(), ("head-part".into(), part));
+            for (place, makers) in [
+                ("head-part:", super::entry_head_parts(cx)),
+                (FOOT, super::entry_foot_parts(cx)),
+            ] {
+                for (i, make) in makers.into_iter().enumerate() {
+                    let key = format!("{place}{i}");
+                    if !self.parts.contains_key(&key)
+                        && let Some(part) = make(self.entry_host(&id, cx), window, cx)
+                    {
+                        self.parts.insert(key.clone(), (place.into(), part));
+                    }
+                    active.push(key);
                 }
-                active.push(key);
             }
             let mut placed = (false, false);
             if let Some(template) = v3.template_of(&id) {
@@ -1657,6 +1665,13 @@ impl Render for EntryPage {
                             paper::aside(div().child(element), &theme).into_any_element()
                         });
                     }
+                    let feet = || self.parts.iter().filter(|(key, _)| key.starts_with(FOOT));
+                    if filled.is_none() {
+                        for (_, (_, part)) in feet() {
+                            let foot = div().child(part.view.clone());
+                            children.push(paper::aside(foot, &theme).into_any_element());
+                        }
+                    }
                     content = content.children(children);
                     if self.pending_reveal {
                         let asked = self.asked.clone();
@@ -1685,6 +1700,12 @@ impl Render for EntryPage {
                                 .then(|| wanted.to_owned());
                             if let Some(reveal) = reveal {
                                 reveal(self.revealed, window, cx);
+                            } else if !self.sections.iter().any(|s| s.id == wanted) {
+                                for (_, (_, part)) in feet() {
+                                    if let Some(reveal) = &part.reveal {
+                                        reveal(None, window, cx);
+                                    }
+                                }
                             }
                         }
                         self.pending_reveal = false;
@@ -1695,6 +1716,11 @@ impl Render for EntryPage {
                     if let Some(pinned) = &self.pinned {
                         match self.sections.iter().position(|s| &s.id == pinned) {
                             Some(i) => self.show_section(first_section + i),
+                            // Not one of the page's: what it says is at the
+                            // foot.
+                            None if self.parts.keys().any(|key| key.starts_with(FOOT)) => {
+                                self.show_section(first_section + self.sections.len());
+                            }
                             None => self.pinned = None,
                         }
                     }

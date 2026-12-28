@@ -1402,8 +1402,8 @@ impl Render for TypedFields {
                 "entity_ref" => self.entry_ref(&def, &value, cx),
                 _ => {
                     // One of a few: every option written out, the chosen one
-                    // circled. A value no option has any more stays chosen,
-                    // as 「原来的内容」.
+                    // circled. A value no option has any more (the options
+                    // or the template changed) stays chosen, by its own name.
                     let mut options: Vec<(String, SharedString)> = def
                         .options
                         .iter()
@@ -1411,7 +1411,7 @@ impl Render for TypedFields {
                         .collect();
                     let retained = text(&value);
                     if !retained.is_empty() && !options.iter().any(|(o, _)| *o == retained) {
-                        options.push((retained.clone(), t(cx, dr_i18n::keys::k4_pages::RETAINED)));
+                        options.push((retained.clone(), option_label(&retained, cx)));
                     }
                     let chosen = options.iter().position(|(o, _)| *o == retained);
                     let labels = options.iter().map(|(_, l)| l.clone()).collect();
