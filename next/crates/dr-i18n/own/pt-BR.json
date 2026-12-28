@@ -292,7 +292,8 @@
         "sign_in": "Seus livros da versão antiga são de uma conta. Entre nessa conta para importá-los.",
         "kept_local": "Os projetos de antes do login ficaram neste dispositivo; saia da conta para vê-los. Para colocar um na conta, exporte-o lá, entre e importe-o.",
         "in_old_cloud": "A nuvem da versão antiga ainda tem livros seus; eles não passam sozinhos. Abra a versão nova em um computador que tinha a antiga, entre nesta conta e importe-os.",
-        "left_behind": "Este computador ainda tem uma biblioteca da versão antiga; o que ela nunca sincronizou não aparece aqui. Para recuperar: saia da conta, importe-a com “Importar Drifting 0.1”, exporte o projeto, entre e importe-o."
+        "left_behind": "Este computador ainda tem uma biblioteca da versão antiga; o que ela nunca sincronizou não aparece aqui. Para recuperar: saia da conta, importe-a com “Importar Drifting 0.1”, exporte o projeto, entre e importe-o.",
+        "unfinished_library": "A biblioteca da versão antiga não terminou de ser importada."
       },
       "refused": {
         "account_has_books": "Esta conta já teve livros na versão nova, então não dá para importar de novo; os livros da nuvem sincronizam sozinhos. O que a versão antiga deste dispositivo nunca sincronizou não vem junto: para recuperar, saia da conta e importe esta biblioteca com “Escolher pasta”.",
@@ -317,6 +318,10 @@
         "not_a_library": "Não há nenhuma biblioteca do Drifting 0.1 nesta pasta.",
         "damaged": "O arquivo desta biblioteca 0.1 está danificado e não pode ser lido. O original não foi alterado.",
         "other": "A importação não terminou. A biblioteca 0.1 não foi alterada; você pode importar de novo."
+      },
+      "settings": {
+        "font": "A fonte do texto não veio junto: ela tinha sido importada na versão antiga. A fonte padrão é usada no lugar.",
+        "clamped": "“{{name}}” era {{old}}, fora do intervalo desta versão; agora é {{new}}."
       }
     },
     "v3": {

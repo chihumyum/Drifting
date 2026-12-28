@@ -609,6 +609,9 @@ fn an_interrupted_new_target_is_a_startup_reminder_and_carries_on(cx: &mut TestA
         cx.update(|_, cx| !dr_shell::notifications::Notifications::items(cx).is_empty())
     });
     let notice = cx.update(|_, cx| dr_shell::notifications::Notifications::items(cx)[0].clone());
+    // IMP-023: the folder it is in was called a book, 《folder》.
+    let library = dr_i18n::keys::import::v1::notice::UNFINISHED_LIBRARY;
+    assert_eq!(notice.text, cx.update(|_, cx| dr_shell::t(cx, library)));
     cx.update(|w, cx| (notice.action.clone().unwrap().run)(notice.id, w, cx));
     assert!(matches!(state(cx),State::Ready(r) if r.explicit_choices));
     start(cx);
@@ -643,6 +646,35 @@ fn quit_awaits_the_real_worker_before_a_target_can_reopen(cx: &mut TestAppContex
         let lib = dr_store::Library::open(&target, dr_workspace::library_options(VERSION)).unwrap();
         lib.close().unwrap();
     }
+}
+
+/// IMP-025: quitting while the import was still reading the 0.1 library left
+/// no word of it. The author's own 「取消」 asks for none.
+#[test]
+fn an_import_stopped_by_quitting_is_remembered() {
+    let (_dir, ws) = library();
+    let original = ws.library().paths().root.clone();
+    let old = common::build_v3(true);
+    let picked = dr_import_v1::locate::resolve(&old.root).unwrap();
+    let stopped = |cancel: dr_import_v1::run::Cancel, stop: fn(&dr_import_v1::run::Cancel)| {
+        let mut job = Destination::prepare(&original, &picked).unwrap();
+        job.set_choices(common::v3_choices()).unwrap();
+        stop(&cancel);
+        let result = dr_view_import::reimport::import(
+            job,
+            VERSION,
+            dr_import_v1::gate::Accept::NOTHING,
+            cancel,
+            &mut |_| {},
+        )
+        .unwrap();
+        assert!(matches!(result, ResultOfImport::Cancelled));
+        Destination::unfinished(&original).unwrap()
+    };
+    let cancel = dr_import_v1::run::Cancel::default;
+    assert!(stopped(cancel(), |c| c.after_book()).is_none());
+    let job = stopped(cancel(), |c| c.leave()).expect("said at the next start");
+    assert!(!job.completed);
 }
 
 #[gpui::test]
@@ -1298,6 +1330,7 @@ fn the_line_is_absent_when_nothing_differs_and_the_count_lines_stay(cx: &mut Tes
         left: vec!["account-1".into()],
         cancelled: false,
         identity_adopted: false,
+        settings: Vec::new(),
         total_ms: 1.0,
     };
     assert_eq!(done.differences(), 0);
@@ -1353,6 +1386,7 @@ fn the_line_comes_after_the_count_lines_and_is_a_named_button(cx: &mut TestAppCo
         left: vec!["account-1".into()],
         cancelled: false,
         identity_adopted: false,
+        settings: Vec::new(),
         total_ms: 1.0,
     };
     let i = importer(cx);

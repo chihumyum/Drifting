@@ -288,7 +288,8 @@
         "sign_in": "Deine Bücher aus der alten Version gehören zu einem Konto. Melde dich dort an, um sie zu importieren.",
         "kept_local": "Die Projekte von vor der Anmeldung sind auf diesem Gerät geblieben; melde dich ab, um sie zu sehen. Um eines ins Konto zu holen, exportiere es dort, melde dich an und importiere es.",
         "in_old_cloud": "In der Cloud der alten Version liegen noch Bücher von dir; sie ziehen nicht von selbst um. Öffne die neue Version auf einem Computer mit der alten, melde dich mit diesem Konto an und importiere sie.",
-        "left_behind": "Auf diesem Computer liegt noch eine Bibliothek der alten Version; was sie nie synchronisiert hat, erscheint hier nicht. So holst du es: abmelden, mit „Drifting 0.1 importieren“ importieren, das Projekt exportieren, anmelden und importieren."
+        "left_behind": "Auf diesem Computer liegt noch eine Bibliothek der alten Version; was sie nie synchronisiert hat, erscheint hier nicht. So holst du es: abmelden, mit „Drifting 0.1 importieren“ importieren, das Projekt exportieren, anmelden und importieren.",
+        "unfinished_library": "Die Bibliothek der alten Version wurde nicht fertig importiert."
       },
       "refused": {
         "account_has_books": "Dieses Konto hatte in der neuen Version schon Bücher, daher kann nicht noch einmal importiert werden; die Bücher in der Cloud synchronisieren sich von selbst. Was die alte Version auf diesem Gerät nie synchronisiert hat, kommt nicht mit: Dafür abmelden und diese Bibliothek mit „Ordner auswählen“ importieren.",
@@ -313,6 +314,10 @@
         "not_a_library": "In diesem Ordner ist keine Drifting-0.1-Bibliothek.",
         "damaged": "Die Datei dieser 0.1-Bibliothek ist beschädigt und nicht lesbar. Das Original blieb unverändert.",
         "other": "Der Import wurde nicht fertig. Die 0.1-Bibliothek blieb unverändert; du kannst sie erneut importieren."
+      },
+      "settings": {
+        "font": "Die Schrift des Textes kam nicht mit: Sie war in die alte Version importiert. Stattdessen gilt die Standardschrift.",
+        "clamped": "„{{name}}“ war {{old}} und lag außerhalb des Bereichs dieser Version; jetzt ist es {{new}}."
       }
     },
     "v3": {

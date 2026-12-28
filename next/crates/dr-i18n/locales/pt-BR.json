@@ -679,11 +679,16 @@
         "kept_local": "Os projetos de antes do login ficaram neste dispositivo; saia da conta para vê-los. Para colocar um na conta, exporte-o lá, entre e importe-o.",
         "left_behind": "Este computador ainda tem uma biblioteca da versão antiga; o que ela nunca sincronizou não aparece aqui. Para recuperar: saia da conta, importe-a com “Importar Drifting 0.1”, exporte o projeto, entre e importe-o.",
         "sign_in": "Seus livros da versão antiga são de uma conta. Entre nessa conta para importá-los.",
-        "unfinished": "“{{name}}” não terminou de ser importado"
+        "unfinished": "“{{name}}” não terminou de ser importado",
+        "unfinished_library": "A biblioteca da versão antiga não terminou de ser importada."
       },
       "refused": {
         "account_has_books": "Esta conta já teve livros na versão nova, então não dá para importar de novo; os livros da nuvem sincronizam sozinhos. O que a versão antiga deste dispositivo nunca sincronizou não vem junto: para recuperar, saia da conta e importe esta biblioteca com “Escolher pasta”.",
         "other_account": "Esta biblioteca é de outra conta. Entre nessa conta e depois importe."
+      },
+      "settings": {
+        "clamped": "“{{name}}” era {{old}}, fora do intervalo desta versão; agora é {{new}}.",
+        "font": "A fonte do texto não veio junto: ela tinha sido importada na versão antiga. A fonte padrão é usada no lugar."
       },
       "summary": {
         "account_libraries_left_one": "{{count}} biblioteca de conta na pasta não foi importada",

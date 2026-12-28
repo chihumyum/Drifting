@@ -85,6 +85,17 @@ fn sidecar(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(s)
 }
 
+/// [`open_elsewhere`], asked again for a moment: an indexer or a backup reads
+/// a file and lets it go, 0.1 keeps it.
+fn kept_open_elsewhere(files: &[&Path]) -> Option<String> {
+    let mut held = open_elsewhere(files)?;
+    for _ in 0..3 {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        held = open_elsewhere(files)?;
+    }
+    Some(held)
+}
+
 /// Whether another process has `files` open. `Some(detail)` when one does;
 /// `None` when nobody does or it cannot be told (the copy's stability check
 /// still catches a writer).
@@ -190,7 +201,7 @@ pub fn stage_with(
         })?,
         stat(&wal)?,
     );
-    if let Some(detail) = open_elsewhere(&[source, &wal]) {
+    if let Some(detail) = kept_open_elsewhere(&[source, &wal]) {
         return Err(ImportError::InUse(detail));
     }
     std::fs::create_dir_all(dir)?;
@@ -314,6 +325,36 @@ mod tests {
         assert!(schema::level(&conn).unwrap().is_latest());
         assert!(!sidecar(&staged.path, "-wal").exists());
         assert_eq!(staged.source.sha256.len(), 64);
+    }
+
+    /// X-imp-10: an indexer or a backup looking at the file for a moment was
+    /// taken for 0.1 being open. A process of its own holds it here.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_held_for_a_moment_is_not_in_use() {
+        let src = tempfile::tempdir().unwrap();
+        let path = old_library(src.path(), 13);
+        let staging = tempfile::tempdir().unwrap();
+        let hold = |seconds: &str| {
+            let file = std::fs::File::open(&path).unwrap();
+            std::process::Command::new("sleep")
+                .arg(seconds)
+                .stdin(file)
+                .spawn()
+                .unwrap()
+        };
+        let mut brief = hold("0.5");
+        assert!(open_elsewhere(&[&path]).is_some(), "it is seen");
+        stage(&path, staging.path(), "local").unwrap();
+        brief.wait().unwrap();
+
+        let mut kept = hold("30");
+        assert!(matches!(
+            stage(&path, staging.path(), "local"),
+            Err(ImportError::InUse(_))
+        ));
+        kept.kill().unwrap();
+        kept.wait().unwrap();
     }
 
     #[test]

@@ -19,7 +19,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 use std::time::Instant;
 
 use dr_doc::Anchor;
@@ -110,7 +110,7 @@ pub struct Options {
 /// Stops an import that is running (`m10-import.md` 「取消」). Clones share
 /// the request.
 #[derive(Clone, Debug, Default)]
-pub struct Cancel(Arc<AtomicU8>);
+pub struct Cancel(Arc<AtomicU8>, Arc<AtomicBool>);
 
 impl Cancel {
     const AFTER_BOOK: u8 = 1;
@@ -129,6 +129,18 @@ impl Cancel {
     /// next import of the same library carries it on. No indexes are built.
     pub fn now(&self) {
         self.0.fetch_max(Self::NOW, Ordering::SeqCst);
+    }
+
+    /// The app quits: it is not the author who stops the import, and they are
+    /// told at the next start that it did not finish.
+    pub fn leave(&self) {
+        self.1.store(true, Ordering::SeqCst);
+        self.after_book();
+    }
+
+    /// Whether it stops for the app to quit ([`Self::leave`]).
+    pub fn leaving(&self) -> bool {
+        self.1.load(Ordering::SeqCst)
     }
 
     /// Whether a stop was asked for.

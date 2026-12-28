@@ -28,8 +28,8 @@ use dr_store::StoreError;
 use dr_ui::files::Chosen;
 use futures::StreamExt as _;
 use gpui::{
-    AnyWindowHandle, App, AppContext as _, Context, Entity, FocusHandle, PathPromptOptions, Task,
-    Window,
+    AnyWindowHandle, App, AppContext as _, Context, Entity, FocusHandle, PathPromptOptions,
+    SharedString, Task, Window,
 };
 
 /// Where the 0.1 client keeps its libraries on this device, by its own rule
@@ -148,6 +148,8 @@ pub struct Done {
     pub cancelled: bool,
     /// The device took over the 0.1 library's installation id.
     pub identity_adopted: bool,
+    /// The 0.1 settings that are not as they were ([`crate::carry`]).
+    pub settings: Vec<SharedString>,
     pub total_ms: f64,
 }
 
@@ -874,7 +876,11 @@ impl LegacyImport {
             } else {
                 book.name.clone().into()
             };
-            let text = tf(cx, k_notice::UNFINISHED, &[("name", &name)]);
+            let text = if book.book_id.starts_with(reimport::PREFIX) {
+                t(cx, k_notice::UNFINISHED_LIBRARY)
+            } else {
+                tf(cx, k_notice::UNFINISHED, &[("name", &name)])
+            };
             let id = book.book_id.clone();
             let import = this.clone();
             let action = NoticeAction {
@@ -905,6 +911,11 @@ impl LegacyImport {
 
     pub(crate) fn begin_drain(&mut self) -> Option<(JoinHandle<()>, Cancel)> {
         self.draining = true;
+        if let State::Running(running) = &self.state
+            && !running.cancelling
+        {
+            self.cancel.leave();
+        }
         self.cancel.after_book();
         self.thread
             .take()
@@ -1205,6 +1216,7 @@ impl LegacyImport {
                     left: picked.left.clone(),
                     cancelled: false,
                     identity_adopted: false,
+                    settings: Vec::new(),
                     total_ms: 0.0,
                 });
             }
@@ -1308,13 +1320,14 @@ impl LegacyImport {
                     move |old, options| job.open_target(old, options),
                     move |ws| commit.commit_selection(ws),
                     move |result, cx| {
+                        let mut done = done;
                         // Signed in: the account now owns the imported library
                         // and sync connects to it.
                         if result.is_ok() {
                             dr_view_account::follow_library_registry(cx);
                             // The 0.1 settings and shortcuts of this device,
                             // once per device.
-                            crate::carry::adopt_settings(&root, cx);
+                            done.settings = crate::carry::adopt_settings(&root, cx);
                         }
                         this.update(cx, |import, cx| {
                             if result.is_ok()
@@ -1662,6 +1675,7 @@ fn summary(
         left: picked.left.clone(),
         cancelled: receipt.cancelled,
         identity_adopted: receipt.installation_id_adopted,
+        settings: Vec::new(),
         total_ms,
     }
 }

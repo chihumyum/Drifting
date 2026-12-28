@@ -780,6 +780,20 @@ fn done(d: &Done, open: bool, window: &mut Window, cx: &mut Context<LegacyImport
                 .body(differences_line(differing, open, window, cx))
                 .when(open, |dialog| dialog.body(differences(d, window, cx)))
         })
+        .when(!d.settings.is_empty(), |dialog| {
+            dialog.body(
+                div()
+                    .debug_selector(|| "legacy-import-settings".into())
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.0))
+                    .children(
+                        d.settings
+                            .iter()
+                            .map(|line| div().child(dr_ui::text::wrapped(line.clone()))),
+                    ),
+            )
+        })
         .action(
             Button::new(
                 "legacy-import-finish",

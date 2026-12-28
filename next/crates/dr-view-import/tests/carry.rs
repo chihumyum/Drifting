@@ -5,6 +5,7 @@
 #[path = "../../dr-import-v1/tests/common/mod.rs"]
 mod common;
 
+use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 use common::device_state;
@@ -110,6 +111,7 @@ fn the_01_settings_shortcuts_and_working_memory_come_over_once(cx: &mut TestAppC
     };
     let mut settings = device_state::settings();
     settings["uiLocale"] = json!(locale);
+    settings["editorFontSource"] = json!("imported");
     let old = common::build_v3(true);
     device_state::add(
         &old,
@@ -128,6 +130,34 @@ fn the_01_settings_shortcuts_and_working_memory_come_over_once(cx: &mut TestAppC
         panic!("{:?}", state(cx))
     };
     assert_eq!(done.books[0].status, "imported");
+    // SET-047: what is not as it was in 0.1 is said, and nothing else is.
+    let said = cx.update(|_, cx| {
+        use dr_i18n::keys::import::v1::settings as k;
+        [
+            dr_shell::t(cx, k::FONT),
+            dr_shell::strings::tf(
+                cx,
+                k::CLAMPED,
+                &[
+                    (
+                        "name",
+                        &dr_shell::t(cx, find(PARAGRAPH_SPACING).unwrap().label),
+                    ),
+                    ("old", &3),
+                    ("new", &2.5),
+                ],
+            ),
+        ]
+    });
+    assert_eq!(
+        BTreeSet::from_iter(&done.settings),
+        BTreeSet::from_iter(&said)
+    );
+    cx.update(|window, cx| {
+        window.refresh();
+        window.draw(cx).clear(cx)
+    });
+    assert!(cx.debug_bounds("legacy-import-settings").is_some());
     let active = cx.update(|_, cx| cx.global::<Services>().library.clone().unwrap());
     assert_eq!(active.library().paths().root, target);
 

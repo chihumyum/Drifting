@@ -292,7 +292,8 @@
         "sign_in": "Sus libros de la versión anterior son de una cuenta. Inicie sesión en ella para importarlos.",
         "kept_local": "Los proyectos anteriores al inicio de sesión se quedaron en este dispositivo; cierre sesión para verlos. Para ponerlos en la cuenta, expórtelos allí, inicie sesión e impórtelos.",
         "in_old_cloud": "En la nube de la versión anterior todavía hay libros suyos; no se trasladan solos. Abra la versión nueva en un ordenador que tuviera la anterior, inicie sesión en esta cuenta e impórtelos.",
-        "left_behind": "En este ordenador queda una biblioteca de la versión anterior; lo que no llegó a sincronizar no aparece aquí. Para recuperarlo: cierre sesión, impórtela con «Importar Drifting 0.1», exporte el proyecto, inicie sesión e impórtelo."
+        "left_behind": "En este ordenador queda una biblioteca de la versión anterior; lo que no llegó a sincronizar no aparece aquí. Para recuperarlo: cierre sesión, impórtela con «Importar Drifting 0.1», exporte el proyecto, inicie sesión e impórtelo.",
+        "unfinished_library": "La biblioteca de la versión anterior no se terminó de importar."
       },
       "refused": {
         "account_has_books": "Esta cuenta ya ha tenido libros en la versión nueva, así que no se puede volver a importar en ella; los libros de la nube se sincronizan solos. Lo que la versión anterior de este dispositivo no llegó a sincronizar no viene con ellos: para recuperarlo, cierra sesión e importa esta biblioteca con «Elegir carpeta».",
@@ -317,6 +318,10 @@
         "not_a_library": "No hay ninguna biblioteca de Drifting 0.1 en esta carpeta.",
         "damaged": "El archivo de esta biblioteca 0.1 está dañado y no se puede leer. El original no se ha tocado.",
         "other": "La importación no terminó. La biblioteca 0.1 no se ha tocado; puede volver a importarla."
+      },
+      "settings": {
+        "font": "El tipo de letra del texto no se trajo: era uno importado en la versión anterior. Se usa el predeterminado.",
+        "clamped": "«{{name}}» era {{old}}, fuera del margen de esta versión; ahora es {{new}}."
       }
     },
     "v3": {

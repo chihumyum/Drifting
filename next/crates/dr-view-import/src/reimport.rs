@@ -35,7 +35,7 @@ use serde::{Deserialize, Serialize};
 /// A development reimport writes book format 5 (`kernel-v5.md`). A target or
 /// a pending record of an earlier format (`reimport-v3-…`, `reimport-v4-…`) is
 /// left as it is and never resumed.
-const PREFIX: &str = "reimport-v5-";
+pub(crate) const PREFIX: &str = "reimport-v5-";
 /// The local library's unfinished import. An account library's is
 /// `reimport-v5-pending-<its entry id>.json`, so each library carries on its
 /// own ([`pending_pointer`]).
@@ -645,6 +645,9 @@ pub fn import_for(
         return Err(ImportError::V3Pending(pending));
     }
     if cancel.requested() {
+        if cancel.leaving() {
+            job.save().map_err(ImportError::Invalid)?;
+        }
         return Ok(ResultOfImport::Cancelled);
     }
     if !gate.allows(accept) {

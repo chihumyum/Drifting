@@ -288,7 +288,8 @@
         "sign_in": "Your books from the old version belong to an account. Sign in to it to bring them in.",
         "kept_local": "The projects from before you signed in stayed on this device; sign out to see them. To put one in the account, export it there, sign in, then import it.",
         "in_old_cloud": "The old version’s cloud still holds books of yours; they do not move over by themselves. Open the new version on a computer that had the old one, sign in to this account, and import them.",
-        "left_behind": "This computer still has a library from the old version; words it never synced do not show up here. To get them: sign out, import it with “Import Drifting 0.1”, export the project, then sign in and import that."
+        "left_behind": "This computer still has a library from the old version; words it never synced do not show up here. To get them: sign out, import it with “Import Drifting 0.1”, export the project, then sign in and import that.",
+        "unfinished_library": "The library from the old version did not finish importing."
       },
       "refused": {
         "account_has_books": "This account has had books in the new version, so it can’t be imported into again; the books in the cloud sync on their own. Anything the old version on this device never synced does not come along: to get it out, sign out, then import this library with “Choose folder”.",
@@ -313,6 +314,10 @@
         "not_a_library": "There is no Drifting 0.1 library in this folder.",
         "damaged": "This 0.1 library’s file is damaged and cannot be read. The original was left as it is.",
         "other": "The import did not finish. The 0.1 library was left as it is; you can import it again."
+      },
+      "settings": {
+        "font": "The body font did not come over: it was a font you had imported into the old version. The default font is used instead.",
+        "clamped": "“{{name}}” was {{old}}, outside this version’s range; it is now {{new}}."
       }
     },
     "v3": {
