@@ -936,7 +936,7 @@ fn whole_book_slash_embeds_an_image_and_a_pdf_in_the_caret_chapter_undone_in_one
     let (c1, c2) = (o.chapter(&first_doc), o.chapter(&second_doc));
 
     // An image from the slash menu's picker goes into the chapter the caret is in.
-    o.caret_end(c2);
+    o.caret_in(c2, 0, 0);
     o.type_text("/图片");
     let (_, _, rows) = o.menu().unwrap();
     assert_eq!(rows, [MenuRow::Insert(Insert::File)]);
@@ -963,7 +963,7 @@ fn whole_book_slash_embeds_an_image_and_a_pdf_in_the_caret_chapter_undone_in_one
     assert!(embedded_in(&e, &chart).is_empty());
 
     // A PDF into the first chapter, the same way.
-    o.caret_end(c1);
+    o.caret_in(c1, 0, 0);
     o.type_text("/图片");
     o.action(Newline);
     let before = o.lines(c1);
@@ -976,7 +976,7 @@ fn whole_book_slash_embeds_an_image_and_a_pdf_in_the_caret_chapter_undone_in_one
     assert!(embedded_in(&e, &log_pdf).is_empty());
 
     // 「从电脑选…」: the file goes into the library and into the menu's chapter.
-    o.caret_end(c2);
+    o.caret_in(c2, 0, 0);
     o.type_text("/图片");
     o.action(Newline);
     let file = e.dir.path().join("灯塔.png");
@@ -1027,9 +1027,9 @@ fn whole_book_file_picked_from_the_computer_follows_the_caret_into_another_chapt
         new[0].clone()
     };
 
-    // The menu opens at the end of the first chapter's first paragraph; the
+    // The menu opens in the first chapter's first paragraph; the
     // caret moves into the second chapter's first paragraph meanwhile.
-    o.caret_in(c1, 0, 2);
+    o.caret_in(c1, 0, 0);
     o.type_text("/图片");
     o.action(Newline);
     let (kind, chapter, _) = o.menu().unwrap();
@@ -1065,7 +1065,7 @@ fn whole_book_file_picked_from_the_computer_follows_the_caret_into_another_chapt
     assert_eq!(o.lines(c1), ["启航", "远洋"]);
 
     // The caret still in the menu's chapter: the file goes there, at the caret.
-    o.caret_in(c1, 0, 2);
+    o.caret_in(c1, 0, 0);
     o.type_text("/图片");
     o.action(Newline);
     let chart = picture("海图.png", 44);
@@ -1086,7 +1086,7 @@ fn whole_book_file_picked_from_the_computer_follows_the_caret_into_another_chapt
     // The caret left the menu's chapter and then the text lost the keyboard
     // (the author went on outside the prose): the file still goes where the
     // caret was left, not to the end of the menu's chapter.
-    o.caret_in(c1, 0, 2);
+    o.caret_in(c1, 0, 0);
     o.type_text("/图片");
     o.action(Newline);
     let tide = picture("潮汐.png", 48);
@@ -1367,6 +1367,7 @@ fn whole_book_slash_menu_matches_each_chapters_own_editor(cx: &mut TestAppContex
         o.type_text("/");
         let assist = o.view.read_with(o.cx, |v, _| v.assist().clone());
         let rows = assist.read_with(o.cx, |a, _| a.menu().unwrap().rows.clone());
+        o.action(Undo);
         o.cx.update(|window, _| window.remove_window());
         o.cx.run_until_parked();
         rows

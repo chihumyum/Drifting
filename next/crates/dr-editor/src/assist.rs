@@ -299,6 +299,9 @@ pub struct OpenMenu {
 
 /// Finds a picker trigger in a paragraph's text before the caret: the kind,
 /// the trigger's offset in `before` (characters), and the query after it.
+/// A slash is one only at the paragraph's start or after a space: inside
+/// what is written (60km/h, 上/下, an address) it is a character like any
+/// other, and Enter after it is Enter.
 pub fn trigger(before: &str) -> Option<(MenuKind, usize, String)> {
     let chars: Vec<char> = before.chars().collect();
     let mut query = Vec::new();
@@ -309,10 +312,12 @@ pub fn trigger(before: &str) -> Option<(MenuKind, usize, String)> {
             _ => None,
         };
         if let Some(kind) = kind {
-            if kind == MenuKind::Mention
-                && ix > 0
-                && (chars[ix - 1].is_ascii_alphanumeric() || chars[ix - 1] == '@')
-            {
+            let before = ix.checked_sub(1).map(|ix| chars[ix]);
+            let inside = match kind {
+                MenuKind::Mention => before.is_some_and(|c| c.is_ascii_alphanumeric() || c == '@'),
+                _ => before.is_some_and(|c| !c.is_whitespace()),
+            };
+            if inside {
                 return None;
             }
             query.reverse();
@@ -3248,8 +3253,22 @@ mod tests {
         assert_eq!(trigger("见 @ye"), Some((MenuKind::Mention, 2, "ye".into())));
         assert_eq!(trigger("a@b"), None, "an e-mail address");
         assert_eq!(trigger("@叶 青"), None, "a space ends the query");
-        assert_eq!(trigger("文字/h1"), Some((MenuKind::Slash, 2, "h1".into())));
+        assert_eq!(trigger("/h1"), Some((MenuKind::Slash, 0, "h1".into())));
+        assert_eq!(trigger("文字 /h1"), Some((MenuKind::Slash, 3, "h1".into())));
         assert_eq!(trigger("／引"), Some((MenuKind::Slash, 0, "引".into())));
         assert_eq!(trigger("没有触发"), None);
+        for written in [
+            "时速60km/h",
+            "时速60km／h",
+            "and/or",
+            "1/2",
+            "见 http://a.com/b",
+            "左/右",
+            "正文/标题",
+            "引/注",
+            "/左/右",
+        ] {
+            assert_eq!(trigger(written), None, "{written}: a slash in a word");
+        }
     }
 }
