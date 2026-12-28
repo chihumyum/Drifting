@@ -365,6 +365,16 @@ impl EntryPage {
         self.scroll.scroll_to_top_of_item(self.first_section + ix);
         cx.notify();
     }
+    /// How much of its name a module shows, the child `at` of the page: on
+    /// the desk it goes under the title row, whose buttons are see-through
+    /// (「正文」 read as one more of them), so it fades on its way there.
+    fn name_shows(&self, at: usize) -> f32 {
+        const FADE: f32 = 12.0;
+        self.scroll.bounds_for_item(at).map_or(1.0, |item| {
+            let top = f32::from(item.top() + self.scroll.offset().y);
+            ((top - crate::workspace::TITLEBAR_HEIGHT) / FADE + 1.0).clamp(0.0, 1.0)
+        })
+    }
     /// The requested module, otherwise the first prose editor, takes typing
     /// when its tab returns to the front. Placeholders use the page's handle.
     pub fn preferred_focus(&self) -> FocusHandle {
@@ -530,7 +540,14 @@ impl EntryPage {
         (!line.is_empty()).then(|| line.into())
     }
 
-    fn render_module(&self, module: &Section, window: &Window, cx: &Context<Self>) -> AnyElement {
+    /// `at`: which child of the page it is.
+    fn render_module(
+        &self,
+        module: &Section,
+        at: usize,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> AnyElement {
         let key = format!("module:{}", module.id);
         let theme = Theme::of(window, cx);
         let phone = theme.touch();
@@ -634,6 +651,13 @@ impl EntryPage {
                 .items_center()
                 .gap(px(8.0))
                 .min_h(px(if phone { PHONE_TOOL } else { 22.0 }))
+                .when(!phone, |el| {
+                    let shows = self.name_shows(at);
+                    let id = module.id.clone();
+                    el.opacity(shows).when(shows > 0.0, |el| {
+                        el.debug_selector(move || format!("v3-mod-name-{id}"))
+                    })
+                })
                 .child(
                     div()
                         .flex_1()
@@ -1646,7 +1670,7 @@ impl Render for EntryPage {
                                     .child(settings)
                                     .into_any_element()
                             }
-                            None => self.render_module(&section, window, cx),
+                            None => self.render_module(&section, children.len(), window, cx),
                         };
                         // The sheet, and a module filling the column, are
                         // the column's width; the rest the slip's share.
@@ -1706,6 +1730,17 @@ impl Render for EntryPage {
                 }
             }
             _ => {}
+        }
+        if on_desk && !theme.touch() {
+            // Put elsewhere while it was laid out (a module brought up): the
+            // names are drawn as they stand there (`name_shows`).
+            let (scroll, at) = (self.scroll.clone(), self.scroll.offset());
+            let this = cx.weak_entity();
+            window.on_next_frame(move |_, cx| {
+                if scroll.offset() != at {
+                    this.update(cx, |_, cx| cx.notify()).ok();
+                }
+            });
         }
         let page = content
             .id("v3-entry-page")
