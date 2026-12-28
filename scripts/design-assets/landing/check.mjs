@@ -9,12 +9,12 @@ import { setTimeout as delay } from 'node:timers/promises';
 import CDP from 'chrome-remote-interface';
 import { closeHeadlessSession, launchHeadlessBrowser, withDeadline } from '../../renderer-headless-browser.mjs';
 import { HOMES, LANG_KEY } from './locales.mjs';
+import { version } from './version.mjs';
 
 const [directory, reportPath, screenshots] = process.argv.slice(2);
 if (!directory) throw new Error('Usage: node scripts/design-assets/landing/check.mjs <site directory> [report JSON] [screenshots directory]');
 const root = path.resolve(directory);
 // The download buttons fetch the latest release's installers by name (build.mjs).
-const { version } = JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8'));
 const RELEASE = 'https://github.com/chihumyum/Drifting/releases/latest/download/';
 const INSTALLERS = { mac: `${RELEASE}Drifting_${version}_macos_arm64.dmg`, windows: `${RELEASE}Drifting_${version}_windows_x64-setup.exe` };
 const fingerprint = createHash('sha256');
