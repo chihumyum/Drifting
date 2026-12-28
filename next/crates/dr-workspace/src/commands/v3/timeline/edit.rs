@@ -515,10 +515,11 @@ op! {
         let expected = expected.view();
         let mut pairs = Vec::new();
         for (field, key) in input.fields.into_iter().zip(keys) {
-            old.timeline_field_restore_state(&id, &key)?;
+            // What a place taken off the scale held, for the step before.
+            let (_, there, held) = old.timeline_field_restore_state(&id, &key)?;
             let value = old.timeline_field_snapshot(&id, &key)?;
             let want = expected.timeline_field_restore_state(&id, &key)?;
-            pairs.push((field, key, value, want));
+            pairs.push((field, key, value, held.filter(|_| !there), want));
         }
         let mut mpos_pairs = Vec::new();
         for (host_s, member_s) in &input.membership_pos {
@@ -528,33 +529,51 @@ op! {
             let exp_pos = expected.membership_pos_restore_state(&host_id, &member_id)?;
             mpos_pairs.push((host_id, member_id, old_pos, exp_pos));
         }
-        let mpos_receipt = input.membership_pos;
         // An inverse compares every selected field itself, below.
-        let ((fields, expected), before) = cx.write_book_v3(&slot, Replaces::nothing(), move |tx| {
+        let ((fields, mpos_receipt, kept, expected), before) = cx.write_book_v3(&slot, Replaces::nothing(), move |tx| {
             let v = tx.view();
-            for (_, key, _, expected) in &pairs {
-                if v.timeline_field_restore_state(&id, key)? != *expected {
-                    return Err(WsError::Conflict("selected timeline fields changed after the recorded write".into()));
+            // A field written again since stays; the others go back.
+            let (all, all_mpos) = (pairs.len(), mpos_pairs.len());
+            let mut same = Vec::new();
+            for pair in pairs {
+                if v.timeline_field_restore_state(&id, &pair.1)? == pair.4 {
+                    same.push(pair);
                 }
             }
-            for (host_id, member_id, _, exp_pos) in &mpos_pairs {
-                if v.membership_pos_restore_state(host_id, member_id)? != *exp_pos {
-                    return Err(WsError::Conflict("selected membership order changed after the recorded write".into()));
+            let pairs = same;
+            let mut same = Vec::new();
+            for pair in mpos_pairs {
+                if v.membership_pos_restore_state(&pair.0, &pair.1)? == pair.3 {
+                    same.push(pair);
                 }
             }
+            let mpos_pairs = same;
+            let kept = pairs.len() < all || mpos_pairs.len() < all_mpos;
             // All historical/current paths and retained state pass before
             // any write. Independent fields remain outside this inverse.
             {
                 let w = tx.timeline_view(&id)?;
-                for (_, key, value, _) in &pairs { w.restore_field(key, value.as_ref())?; }
+                for (_, key, value, held, _) in &pairs {
+                    if let Some(held) = held {
+                        w.restore_hidden(key, held)?;
+                    }
+                    w.restore_field(key, value.as_ref())?;
+                }
             }
             for (host_id, member_id, old_pos, _) in &mpos_pairs {
                 if old_pos.0 {
                     tx.restore_membership_pos(host_id, member_id, old_pos.1.as_ref())?;
                 }
             }
-            Ok((pairs.into_iter().map(|(field, _, _, _)| field).collect(), frontiers_hex(&tx.view().state_frontiers())))
+            let mpos: Vec<_> = mpos_pairs
+                .into_iter()
+                .map(|(host, member, _, _)| (host.to_string(), member.to_string()))
+                .collect();
+            Ok((pairs.into_iter().map(|(field, ..)| field).collect::<Vec<_>>(), mpos, kept, frontiers_hex(&tx.view().state_frontiers())))
         })?;
+        if kept {
+            cx.undo_kept();
+        }
         finish(
             cx,
             &slot,

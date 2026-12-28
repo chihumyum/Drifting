@@ -1953,6 +1953,7 @@
     "templates_plain": "テンプレート",
     "toggle_comment_marks": "注釈マークを表示",
     "toggle_entity_links": "項目リンクを有効化",
+    "undo_kept": "その後に変わった箇所はそのままにしました",
     "unpin_island": "固定を解除",
     "unsplit": "分割を閉じる",
     "words_short": "{{count}} 字"

@@ -665,6 +665,7 @@
     "templates_plain": "模板",
     "toggle_comment_marks": "显示批注砂痕",
     "toggle_entity_links": "启用条目链接",
+    "undo_kept": "后来又改过的地方没有动",
     "unpin_island": "取消固定位置",
     "unsplit": "关闭分栏",
     "words_short": "{{count}} 字"

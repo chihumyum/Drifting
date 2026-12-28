@@ -253,7 +253,7 @@ fn wrong_entry_and_invalid_version_do_not_write() {
     same(&data(&e, &b, &id), &before);
 }
 #[test]
-fn journal_undo_restores_all_bodies_and_rejects_later_typing() {
+fn journal_undo_restores_all_bodies_and_leaves_later_typing() {
     let (e, b, id) = setup();
     let p = capture(&e, &b, &id);
     edit(&e, &b, &id);
@@ -273,7 +273,7 @@ fn journal_undo_restores_all_bodies_and_rejects_later_typing() {
     })
     .unwrap();
     let before = data(&e, &b, &id);
-    assert!(e.ws().undo(&Actor::User).is_err());
+    assert!(e.ws().undo(&Actor::User).unwrap().unwrap().kept);
     same(&data(&e, &b, &id), &before);
 }
 

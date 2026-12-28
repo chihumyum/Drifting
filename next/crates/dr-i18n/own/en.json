@@ -678,6 +678,7 @@
     "templates_plain": "Templates",
     "toggle_comment_marks": "Show comment marks",
     "toggle_entity_links": "Interactive entity links",
+    "undo_kept": "What changed since was left as it is",
     "unpin_island": "Unpin island",
     "unsplit": "Close split pane",
     "words_short": "{{count}} w"

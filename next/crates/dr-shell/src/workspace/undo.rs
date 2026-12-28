@@ -9,6 +9,9 @@
 //!   ([`dr_workspace::Workspace::undo_in`]), in the journal's order whatever
 //!   it was (a 层级 turned off, a move, a rename, a field), and a notice says
 //!   what it was and offers the other direction.
+//! - An undo takes back what its step wrote and nothing else: where an Agent
+//!   or another device wrote in the same place since, it stays theirs, and
+//!   the notice says so ([`dr_workspace::Outcome::kept`]).
 //! - The notice after turning a 层级 off, moving an entry or changing its
 //!   template ([`super::toast`]) undoes exactly that step, and nothing if a
 //!   newer step of the author's came after it in the book.
@@ -171,12 +174,19 @@ impl Workspace {
                 match result {
                     Ok(Some(done)) if ws.book_id == book => {
                         let text = text.unwrap_or_else(|| describe(&done.entry, &ws.book, cx));
-                        let offer = Offer {
+                        // Others wrote over it since: said, with nothing to
+                        // take back when none of the step went back.
+                        let text = if done.outcome.kept {
+                            offer_text(text, &crate::t(cx, keys::shell_ui::UNDO_KEPT))
+                        } else {
+                            text
+                        };
+                        let offer = (done.entry.state != "dead").then(|| Offer {
                             book: book.clone(),
                             seq: done.entry.seq,
                             redo: !redo,
-                        };
-                        ws.notice(text, Some(offer), cx);
+                        });
+                        ws.notice(text, offer, cx);
                     }
                     Ok(_) => {}
                     Err(error) => {

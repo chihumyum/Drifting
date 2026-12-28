@@ -96,10 +96,16 @@ impl Book {
             .unwrap_or(Value::Null)
     }
 
-    fn undo(&self) -> dr_workspace::Result<()> {
-        self.env.ws().undo(&Actor::User).map(|done| {
-            done.expect("an undo step");
-        })
+    /// Whether the whole step went back (`false`: something was written
+    /// again since and stays).
+    fn undo(&self) -> bool {
+        !self
+            .env
+            .ws()
+            .undo(&Actor::User)
+            .unwrap()
+            .expect("an undo step")
+            .kept
     }
 
     fn redo(&self) {
@@ -120,13 +126,6 @@ fn sorted(mut rows: Vec<(Vec<usize>, Vec<usize>)>) -> Vec<(Vec<usize>, Vec<usize
     rows
 }
 
-fn conflict(result: dr_workspace::Result<()>) {
-    assert!(
-        matches!(result, Err(WsError::Conflict(_))),
-        "expected a conflict: {result:?}"
-    );
-}
-
 /// The review's scenario: the author opens a row with A–B, the Agent's A–C
 /// lands in the same row, the author's ⌘Z takes out only A–B.
 #[test]
@@ -136,7 +135,7 @@ fn undoing_a_pair_keeps_the_pair_the_agent_put_into_the_same_row() {
     let agent = f.pair(&Book::agent(), 0, 2);
     assert_eq!(agent["id"], row["id"], "the Agent's pair lands in the row");
     assert_eq!(f.rows(), vec![(vec![0], vec![1, 2])]);
-    f.undo().unwrap();
+    assert!(f.undo());
     assert_eq!(f.rows(), vec![(vec![0], vec![2])]);
     assert_eq!(f.relation()["rows"][0]["id"], row["id"]);
     f.redo();
@@ -165,7 +164,7 @@ fn undoing_row_edits_keeps_later_members_and_refuses_what_cannot_go_alone() {
         "relation_row.add_entry",
         json!({"book":f.book,"id":row["id"],"side":"right","entry":f.e[3]}),
     );
-    f.undo().unwrap();
+    assert!(f.undo());
     assert_eq!(f.rows(), vec![(vec![0], vec![1, 2, 3])]);
 
     // A–E added by the author; the Agent then puts F on the left, so taking
@@ -179,7 +178,7 @@ fn undoing_row_edits_keeps_later_members_and_refuses_what_cannot_go_alone() {
         json!({"book":f.book,"id":row["id"],"side":"left","entry":f.e[5]}),
     );
     let before = f.list();
-    conflict(f.undo());
+    assert!(!f.undo());
     assert_eq!(f.list(), before);
 }
 
@@ -197,7 +196,7 @@ fn undoing_a_pair_with_a_new_relation_keeps_the_relation_others_put_rows_in() {
         "relation_row.create_pair",
         json!({"book":f.book,"relation_type":family,"left":f.e[2],"right":f.e[3]}),
     );
-    f.undo().unwrap();
+    assert!(f.undo());
     let list = f.list();
     let kept = list
         .as_array()
@@ -232,7 +231,7 @@ fn undoing_definition_edits_keeps_later_values_and_refuses_overwritten_ones() {
         "relation_type.set_description",
         json!({"book":f.book,"id":f.kind,"description":"Agent 写的说明"}),
     );
-    f.undo().unwrap();
+    assert!(f.undo());
     let relation = f.relation();
     assert_eq!(relation["name"], "Allies");
     assert_eq!(relation["description"]["text"], "Agent 写的说明");
@@ -249,7 +248,7 @@ fn undoing_definition_edits_keeps_later_values_and_refuses_overwritten_ones() {
         "relation_type.set_description",
         json!({"book":f.book,"id":f.kind,"description":"又一版"}),
     );
-    conflict(f.undo());
+    assert!(!f.undo());
     let relation = f.relation();
     assert_eq!(relation["description"]["text"], "又一版");
     assert_eq!(relation["direction"], "symmetric");
@@ -266,15 +265,15 @@ fn undoing_a_relation_delete_brings_it_back_and_its_redo_keeps_new_rows() {
     f.env
         .call("relation_type.delete", json!({"book":f.book,"id":f.kind}));
     assert_eq!(f.list(), json!([]));
-    f.undo().unwrap();
+    assert!(f.undo());
     assert_eq!(f.list(), before);
     f.as_agent(
         "relation_row.create_pair",
         json!({"book":f.book,"relation_type":f.kind,"left":f.e[4],"right":f.e[3]}),
     );
     let with_agent = f.list();
-    let redone = f.env.ws().redo(&Actor::User);
-    assert!(matches!(redone, Err(WsError::Conflict(_))), "{redone:?}");
+    let redone = f.env.ws().redo(&Actor::User).unwrap().unwrap();
+    assert!(redone.kept, "{redone:?}");
     assert_eq!(f.list(), with_agent);
 }
 
@@ -300,7 +299,7 @@ fn two_devices_undo_their_own_relation_writes_and_converge() {
         json!({"book":one.book,"id":one.kind,"name":"Comrades"}),
     );
     sync_docs(two.ws(), one.env.ws());
-    one.undo().unwrap();
+    assert!(one.undo());
     assert_eq!(one.rows(), vec![(vec![0], vec![2])]);
     assert_eq!(one.relation()["name"], "Comrades");
     sync_docs(one.env.ws(), two.ws());
@@ -353,7 +352,7 @@ fn undoing_a_comment_text_edit_brings_back_only_the_text() {
     assert_eq!(comment(&f)["status"], "resolved");
     let at = resolved_at(&f);
     assert!(at.is_number());
-    f.undo().unwrap();
+    assert!(f.undo());
     let after = comment(&f);
     assert_eq!(after["body"]["text"], "初稿");
     assert_eq!(after["status"], "resolved");
@@ -370,7 +369,7 @@ fn undoing_a_comment_text_edit_brings_back_only_the_text() {
         "comment.update",
         json!({"book":f.book,"id":id,"body":"Agent 改的"}),
     );
-    conflict(f.undo());
+    assert!(!f.undo());
     assert_eq!(comment(&f)["body"]["text"], "Agent 改的");
 }
 

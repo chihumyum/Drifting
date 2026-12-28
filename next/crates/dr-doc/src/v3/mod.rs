@@ -12,6 +12,7 @@ mod raw;
 pub mod read;
 mod record;
 mod structure;
+mod take_back;
 pub mod write;
 
 use std::collections::BTreeSet;
@@ -44,6 +45,7 @@ pub use record::{RecordKeyV3, RecordReaderV3, RecordStateV3};
 pub use structure::{
     BookStructureV3, FlatEntry, FlatProse, Flatten, InvalidFlattenFrom, NotALevel,
 };
+pub use take_back::{TakenBack, take_back};
 pub use write::BookTxnV3;
 
 /// Whether `doc` is a book document of the current format and genesis.

@@ -408,7 +408,7 @@ fn a_link_into_a_module_is_left_as_it_is() {
 
 /// The undo puts a run back only where the link still reads what the write
 /// left: a run another writer already put back is left alone, a run whose
-/// text is gone is skipped, and a link changed otherwise refuses the undo.
+/// text is gone is skipped, and a link changed otherwise stays.
 #[test]
 fn the_undo_leaves_what_another_writer_changed_since() {
     let e = env();
@@ -430,16 +430,11 @@ fn the_undo_leaves_what_another_writer_changed_since() {
     e.ws().undo(&agent()).unwrap().unwrap();
     assert_eq!(stored(&e, &doc), before);
 
-    // The author makes it a link into a module: the undo is refused and
-    // changes nothing.
+    // The author makes it a link into a module: the undo changes nothing.
     by_agent(&e, "prose.link", on(&e, &doc, "entry", &anna, 10..12));
     pick(&e, &doc, 10..12, &anna, Some("mod-prose"));
     let changed = stored(&e, &doc);
-    let refused = e.ws().undo(&agent());
-    assert!(
-        matches!(refused, Err(dr_workspace::WsError::Conflict(_))),
-        "{refused:?}"
-    );
+    assert!(e.ws().undo(&agent()).unwrap().unwrap().kept);
     assert_eq!(stored(&e, &doc), changed);
 
     // Text typed inside the span is part of it; text deleted is skipped.
@@ -634,16 +629,15 @@ fn prose_replace_undo_restores_styles_and_links_verbatim() {
     e.ws().redo(&agent()).unwrap().unwrap();
     assert_eq!(stored(&e, &doc), after);
 
-    // Typing inside the replaced passage refuses undo with Conflict.
+    // Typed in since, the replaced passage stays as it is.
     e.ws()
         .prose_session(&doc)
         .unwrap()
         .edit(|t| t.insert_text(2, "小"))
         .unwrap();
-    assert!(matches!(
-        e.ws().undo(&agent()),
-        Err(dr_workspace::WsError::Conflict(_))
-    ));
+    let typed = stored(&e, &doc);
+    assert!(e.ws().undo(&agent()).unwrap().unwrap().kept);
+    assert_eq!(stored(&e, &doc), typed);
 }
 
 #[test]

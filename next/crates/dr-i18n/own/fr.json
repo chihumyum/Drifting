@@ -684,6 +684,7 @@
     "templates_plain": "Modèles",
     "toggle_comment_marks": "Afficher les marques de commentaire",
     "toggle_entity_links": "Liens d'entrées interactifs",
+    "undo_kept": "Ce qui a changé depuis est resté tel quel",
     "unpin_island": "Détacher la position",
     "unsplit": "Fermer la division",
     "words_short": "{{count}} m"

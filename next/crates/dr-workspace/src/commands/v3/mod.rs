@@ -162,12 +162,21 @@ fn owns(cx: &Cx<'_>, slot: &BookSlot, doc: &DocId) -> Result<()> {
     }
     Ok(())
 }
+/// Declares that the write just made in `slot` is undone by putting `keys`
+/// back as they were at `at`, the version before it, as far as nobody wrote
+/// in the same places since. The book's lease is held until the command is
+/// done, so the version read here is the one the write left.
 pub(crate) fn undo(cx: &Cx<'_>, slot: &BookSlot, at: &loro::Frontiers, keys: Vec<history::Key>) {
+    let to = slot
+        .handle
+        .read(|doc| frontiers_hex(&doc.oplog_frontiers()))
+        .ok();
     cx.undo_with(Invocation::new(
         "entry_history.restore",
         history::RestoreIn {
             book: slot.book.to_string(),
             at: frontiers_hex(at),
+            to,
             targets: keys,
         },
     ));

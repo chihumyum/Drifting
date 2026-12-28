@@ -2329,6 +2329,40 @@ impl<'a> BookViewV3<'a> {
         }
     }
 
+    /// The entry a snapshot of its metadata describes, living in `parent` at
+    /// `pos`.
+    pub fn entry_of(
+        id: &EntryId,
+        parent: Option<&EntryId>,
+        pos: &str,
+        snapshot: &EntrySnapshotV3,
+    ) -> Option<Entry> {
+        Self::read_entry_node(&ForestNode {
+            id: id.to_string(),
+            parent: parent.map(ToString::to_string),
+            meta: snapshot.value.clone(),
+            tree_ids: Vec::new(),
+            pos: pos.to_owned(),
+        })
+    }
+
+    /// The template a snapshot of its record describes.
+    pub fn template_of(id: &EntryTemplateId, snapshot: &EntrySnapshotV3) -> Option<EntryTemplate> {
+        Self::read_template(id.as_str(), &snapshot.value)
+    }
+
+    /// Every entry in the book's order, with the snapshot its metadata makes
+    /// ([`Self::entry_snapshot`]).
+    pub fn entry_records(&self) -> Vec<(Entry, EntrySnapshotV3)> {
+        forest(&self.tree(book_v3::ENTRIES))
+            .into_iter()
+            .filter_map(|n| {
+                let entry = Self::read_entry_node(&n)?;
+                Some((entry, EntrySnapshotV3 { value: n.meta }))
+            })
+            .collect()
+    }
+
     /// Snapshot of an entry's metadata in `entries` at this view's frontiers,
     /// for `BookTxnV3::restore_entry`.
     pub fn entry_snapshot(&self, id: &EntryId) -> Option<EntrySnapshotV3> {

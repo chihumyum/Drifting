@@ -719,7 +719,7 @@ fn undo_keeps_concurrent_peer_edits_to_the_cancelled_record() {
             let before = e.ws().observe(&format!("book:{b}")).unwrap();
             let result = e.ws().undo(&Actor::User);
             let after = e.ws().observe(&before.doc).unwrap();
-            if result.is_ok() {
+            if result.is_ok_and(|undone| !undone.unwrap().kept) {
                 let record = if placement {
                     &after.value["timeline_views"]["detached-view"]["placements"][&member]
                 } else {

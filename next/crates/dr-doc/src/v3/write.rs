@@ -22,6 +22,7 @@ use crate::catalog::fields::{comment_part_to_loro, set};
 use crate::catalog::read::forest;
 use crate::catalog::write::{MemoryWriter, PlotGridWriter};
 use crate::error::{DocError, Result};
+use crate::nested::{Nested as _, empty};
 use crate::peer::seed_peer;
 use crate::schema::book_v3;
 use crate::v3::CollectionV3;
@@ -48,8 +49,8 @@ pub struct BookTxnV3<'a> {
 }
 
 fn put_kv(map: &LoroMap, list: &str, e: &KvEntry) -> Result<()> {
-    let entries = map.ensure_mergeable_map(list)?;
-    let m = entries.ensure_mergeable_map(e.id.as_str())?;
+    let entries = map.nested(list)?;
+    let m = entries.nested(e.id.as_str())?;
     m.insert("key", e.key.as_str())?;
     m.insert("value", e.value.as_str())?;
     set(&m, "pos", e.pos.as_ref())?;
@@ -57,7 +58,7 @@ fn put_kv(map: &LoroMap, list: &str, e: &KvEntry) -> Result<()> {
 }
 
 fn remove_kv(map: &LoroMap, list: &str, id: &KvEntryId) -> Result<()> {
-    let entries = map.ensure_mergeable_map(list)?;
+    let entries = map.nested(list)?;
     if entries.get(id.as_str()).is_some() {
         entries.delete(id.as_str())?;
     }
@@ -68,7 +69,7 @@ fn put_anchor(map: &LoroMap, key: &str, a: Option<&Anchor>) -> Result<()> {
     match a {
         Some(a) => {
             let e = a.encode();
-            let m = map.ensure_mergeable_map(key)?;
+            let m = map.nested(key)?;
             m.insert("start", LoroValue::from(e.start))?;
             m.insert("end", LoroValue::from(e.end))?;
         }
@@ -207,14 +208,14 @@ impl ProjectWriterV3 {
     pub fn source(&self, pt: Option<&ProjectTemplateRef>) -> Result<&Self> {
         match pt {
             Some(pt) => {
-                let m = self.map.ensure_mergeable_map("source")?;
+                let m = self.map.nested("source")?;
                 set(&m, "id", pt.id.as_str())?;
                 set(&m, "version", pt.version)?;
                 set(&m, "origin", pt.origin.as_ref().map(|o| o.as_str()))?;
                 set(&m, "name", pt.name.as_deref().filter(|s| !s.is_empty()))?;
                 match pt.credit.as_ref().filter(|c| !c.is_empty()) {
                     Some(c) => {
-                        let cm = m.ensure_mergeable_map("credit")?;
+                        let cm = m.nested("credit")?;
                         set(
                             &cm,
                             "author",
@@ -244,7 +245,7 @@ impl ProjectWriterV3 {
                     && cfg.description.is_empty()
                     && cfg.instructions.is_empty()) =>
             {
-                let m = self.map.ensure_mergeable_map("agent")?;
+                let m = self.map.nested("agent")?;
                 set(&m, "name", cfg.name.as_str())?;
                 set(&m, "description", cfg.description.as_str())?;
                 set(&m, "instructions", cfg.instructions.as_str())?;
@@ -262,7 +263,7 @@ impl ProjectWriterV3 {
     pub fn book(&self, book: Option<&ProjectBook>) -> Result<&Self> {
         match book {
             Some(b) => {
-                let m = self.map.ensure_mergeable_map("book")?;
+                let m = self.map.nested("book")?;
                 set(&m, "on", true)?;
                 set(&m, "word_target", b.word_target_set)?;
                 set(&m, "daily_word_target", b.daily_word_target_set)?;
@@ -278,19 +279,19 @@ impl ProjectWriterV3 {
 
     /// Turns the book on or off; its targets stay where they are.
     pub fn book_on(&self, on: bool) -> Result<&Self> {
-        let m = self.map.ensure_mergeable_map("book")?;
+        let m = self.map.nested("book")?;
         set(&m, "on", on)?;
         Ok(self)
     }
 
     pub fn book_word_target(&self, wt: Option<i64>) -> Result<&Self> {
-        let m = self.map.ensure_mergeable_map("book")?;
+        let m = self.map.nested("book")?;
         set(&m, "word_target", wt)?;
         Ok(self)
     }
 
     pub fn book_daily_word_target(&self, dwt: Option<i64>) -> Result<&Self> {
-        let m = self.map.ensure_mergeable_map("book")?;
+        let m = self.map.nested("book")?;
         set(&m, "daily_word_target", dwt)?;
         Ok(self)
     }
@@ -298,8 +299,8 @@ impl ProjectWriterV3 {
     /// Write one tab record (`pos`, `mount`). A tab has no name; an old
     /// `name` key already stored is left as it is and never read.
     pub fn put_tab(&self, tab: &ProjectTab) -> Result<&Self> {
-        let tabs = self.map.ensure_mergeable_map("tabs")?;
-        let t = tabs.ensure_mergeable_map(tab.id.as_str())?;
+        let tabs = self.map.nested("tabs")?;
+        let t = tabs.nested(tab.id.as_str())?;
         set(&t, "pos", tab.pos.as_ref())?;
         t.insert("mount", encode_tab_mount(&tab.mount))?;
         Ok(self)
@@ -309,23 +310,23 @@ impl ProjectWriterV3 {
     /// for good (`gone_title`, `TAB-KEEPS-GONE-NAME`). A tab not stored is
     /// left alone: only 「全部」 can be unstored, and it mounts no entry.
     pub fn tab_gone_title(&self, id: &TabId, title: &str) -> Result<&Self> {
-        let tabs = self.map.ensure_mergeable_map("tabs")?;
+        let tabs = self.map.nested("tabs")?;
         if tabs.get(id.as_str()).is_some() {
-            let t = tabs.ensure_mergeable_map(id.as_str())?;
+            let t = tabs.nested(id.as_str())?;
             set(&t, "gone_title", title)?;
         }
         Ok(self)
     }
 
     pub fn move_tab(&self, id: &TabId, pos: Option<&PosKey>) -> Result<&Self> {
-        let tabs = self.map.ensure_mergeable_map("tabs")?;
-        let t = tabs.ensure_mergeable_map(id.as_str())?;
+        let tabs = self.map.nested("tabs")?;
+        let t = tabs.nested(id.as_str())?;
         set(&t, "pos", pos)?;
         Ok(self)
     }
 
     pub fn remove_tab(&self, id: &TabId) -> Result<&Self> {
-        let tabs = self.map.ensure_mergeable_map("tabs")?;
+        let tabs = self.map.nested("tabs")?;
         if tabs.get(id.as_str()).is_some() {
             tabs.delete(id.as_str())?;
         }
@@ -336,7 +337,7 @@ impl ProjectWriterV3 {
     /// `skills.md` §3): off is `id → true`, on takes the key away, so two
     /// devices switching different Skills at once keep both.
     pub fn skill_on(&self, id: &SkillId, on: bool) -> Result<&Self> {
-        let off = self.map.ensure_mergeable_map(book_v3::SKILLS_OFF)?;
+        let off = self.map.nested(book_v3::SKILLS_OFF)?;
         if on {
             if off.get(id.as_str()).is_some() {
                 off.delete(id.as_str())?;
@@ -351,7 +352,7 @@ impl ProjectWriterV3 {
         self.source(def.source.as_ref())?
             .agent(def.agent.as_ref())?
             .book(def.book.as_ref())?;
-        let tabs = self.map.ensure_mergeable_map("tabs")?;
+        let tabs = self.map.nested("tabs")?;
         let want: std::collections::HashSet<&str> =
             def.tabs.iter().map(|t| t.id.as_str()).collect();
         let have: Vec<String> = tabs.keys().map(|k| k.to_string()).collect();
@@ -403,7 +404,7 @@ impl TemplateWriterV3 {
     pub fn agent(&self, cfg: Option<&TemplateAgentConfig>) -> Result<&Self> {
         match cfg {
             Some(cfg) => {
-                let m = self.map.ensure_mergeable_map("agent")?;
+                let m = self.map.nested("agent")?;
                 set(&m, "name", cfg.name.as_str())?;
                 set(&m, "description", cfg.description.as_str())?;
                 set(&m, "instructions", cfg.instructions.as_str())?;
@@ -418,14 +419,14 @@ impl TemplateWriterV3 {
     }
 
     pub fn put_module(&self, spec: &ModuleSpec) -> Result<&Self> {
-        let modules = self.map.ensure_mergeable_map("modules")?;
-        let m = modules.ensure_mergeable_map(spec.id.as_str())?;
+        let modules = self.map.nested("modules")?;
+        let m = modules.nested(spec.id.as_str())?;
         set(&m, "kind", &spec.kind)?;
         set(&m, "name", spec.name.as_str())?;
         set(&m, "pos", spec.pos.as_ref())?;
         match &spec.agent {
             Some(a) => {
-                let am = m.ensure_mergeable_map("agent")?;
+                let am = m.nested("agent")?;
                 set(&am, "writable", a.writable)?;
                 set(&am, "read_tier", a.read_tier.as_deref())?;
                 set(&am, "instructions", a.instructions.as_str())?;
@@ -436,7 +437,7 @@ impl TemplateWriterV3 {
                 }
             }
         }
-        let cfg = m.ensure_mergeable_map("config")?;
+        let cfg = m.nested("config")?;
         set(&cfg, "show_outline", spec.config.show_outline)?;
         set(&cfg, "task_todos", spec.config.task_todos)?;
         set(&cfg, "in_book", spec.config.in_book)?;
@@ -488,7 +489,7 @@ impl TemplateWriterV3 {
             })
             .collect();
         cfg.insert("defs", LoroValue::List(defs_list.into()))?;
-        let init_kv = cfg.ensure_mergeable_map("initial_kv")?;
+        let init_kv = cfg.nested("initial_kv")?;
         for k in init_kv.keys() {
             if !spec
                 .config
@@ -506,7 +507,7 @@ impl TemplateWriterV3 {
     }
 
     pub fn remove_module(&self, id: &ModuleId) -> Result<&Self> {
-        let modules = self.map.ensure_mergeable_map("modules")?;
+        let modules = self.map.nested("modules")?;
         if modules.get(id.as_str()).is_some() {
             modules.delete(id.as_str())?;
         }
@@ -514,14 +515,14 @@ impl TemplateWriterV3 {
     }
 
     pub fn settings(&self, ov: &LevelSettingsOverride) -> Result<&Self> {
-        let s = self.map.ensure_mergeable_map("settings")?;
+        let s = self.map.nested("settings")?;
         write_level_settings_override(&s, ov)?;
         Ok(self)
     }
 
     pub fn put_verb(&self, verb: &TemplateVerb) -> Result<&Self> {
-        let verbs = self.map.ensure_mergeable_map("verbs")?;
-        let v = verbs.ensure_mergeable_map(&verb.id)?;
+        let verbs = self.map.nested("verbs")?;
+        let v = verbs.nested(&verb.id)?;
         set(&v, "name", verb.name.as_str())?;
         set(&v, "description", verb.description.as_str())?;
         set(&v, "target_template", verb.target_template.as_ref())?;
@@ -530,7 +531,7 @@ impl TemplateWriterV3 {
     }
 
     pub fn remove_verb(&self, verb_id: &str) -> Result<&Self> {
-        let verbs = self.map.ensure_mergeable_map("verbs")?;
+        let verbs = self.map.nested("verbs")?;
         if verbs.get(verb_id).is_some() {
             verbs.delete(verb_id)?;
         }
@@ -552,7 +553,7 @@ impl TemplateWriterV3 {
             .linkable(tpl.linkable)?
             .settings(&tpl.settings)?
             .deleted_at(tpl.deleted_at)?;
-        let modules = self.map.ensure_mergeable_map("modules")?;
+        let modules = self.map.nested("modules")?;
         let want_mods: std::collections::HashSet<&str> =
             tpl.modules.iter().map(|m| m.id.as_str()).collect();
         let stale_mods: Vec<String> = modules
@@ -566,7 +567,7 @@ impl TemplateWriterV3 {
         for m in &tpl.modules {
             self.put_module(m)?;
         }
-        let verbs = self.map.ensure_mergeable_map("verbs")?;
+        let verbs = self.map.nested("verbs")?;
         let want_verbs: std::collections::HashSet<&str> =
             tpl.verbs.iter().map(|v| v.id.as_str()).collect();
         let stale_verbs: Vec<String> = verbs
@@ -622,7 +623,7 @@ impl EntryWriterV3 {
     /// Only the level's own 「自动链接」 in `overrides` (`None`: inherit),
     /// leaving its other overrides as they are.
     pub fn below_auto_link(&self, v: Option<bool>) -> Result<&Self> {
-        let m = self.map.ensure_mergeable_map("overrides")?;
+        let m = self.map.nested("overrides")?;
         set(&m, "auto_link", v)?;
         Ok(self)
     }
@@ -631,7 +632,7 @@ impl EntryWriterV3 {
     /// template's), leaving its other overrides as they are. Hanging an
     /// entry on a lane from the bottom panel turns it on (2026-12-04).
     pub fn accept(&self, v: Option<bool>) -> Result<&Self> {
-        let m = self.map.ensure_mergeable_map("overrides")?;
+        let m = self.map.nested("overrides")?;
         set(&m, "accept", v)?;
         Ok(self)
     }
@@ -639,7 +640,7 @@ impl EntryWriterV3 {
     pub fn overrides(&self, ov: Option<&LevelSettingsOverride>) -> Result<&Self> {
         match ov {
             Some(ov) if !ov.is_empty() => {
-                let m = self.map.ensure_mergeable_map("overrides")?;
+                let m = self.map.nested("overrides")?;
                 write_level_settings_override(&m, ov)?;
             }
             _ => {
@@ -657,8 +658,8 @@ impl EntryWriterV3 {
         field_id: &str,
         value: Option<&FieldValue>,
     ) -> Result<&Self> {
-        let fields = self.map.ensure_mergeable_map("fields")?;
-        let mod_map = fields.ensure_mergeable_map(module.as_str())?;
+        let fields = self.map.nested("fields")?;
+        let mod_map = fields.nested(module.as_str())?;
         match value {
             Some(v) => {
                 mod_map.insert(field_id, encode_field_value(v))?;
@@ -683,8 +684,8 @@ impl EntryWriterV3 {
     }
 
     pub fn put_media(&self, module: &ModuleId, item: &MediaItem) -> Result<&Self> {
-        let items = self.map.ensure_mergeable_map(&format!("media:{module}"))?;
-        let m = items.ensure_mergeable_map(item.id.as_str())?;
+        let items = self.map.nested(&format!("media:{module}"))?;
+        let m = items.nested(item.id.as_str())?;
         m.insert("asset", item.asset.as_str())?;
         m.insert("caption", item.caption.as_str())?;
         set(&m, "pos", item.pos.as_ref())?;
@@ -692,7 +693,7 @@ impl EntryWriterV3 {
     }
 
     pub fn remove_media(&self, module: &ModuleId, id: &MediaItemId) -> Result<&Self> {
-        let items = self.map.ensure_mergeable_map(&format!("media:{module}"))?;
+        let items = self.map.nested(&format!("media:{module}"))?;
         if items.get(id.as_str()).is_some() {
             items.delete(id.as_str())?;
         }
@@ -739,6 +740,117 @@ impl EntryWriterV3 {
     pub fn deleted_at(&self, v: Option<Timestamp>) -> Result<&Self> {
         set(&self.map, "deleted_at", v)?;
         Ok(self)
+    }
+
+    /// The entry's metadata as `old` has it; where the entry lives stays.
+    pub fn restore(&self, old: &EntrySnapshotV3) -> Result<()> {
+        let map = &self.map;
+
+        for scalar_key in [
+            "title",
+            "mark",
+            "template",
+            "level",
+            "auto_link",
+            "primary",
+            "created_at",
+            "updated_at",
+            "deleted_at",
+        ] {
+            match old.field(scalar_key) {
+                Some(v) => map.insert(scalar_key, v.clone())?,
+                None => set(map, scalar_key, None::<&str>)?,
+            }
+        }
+
+        // Restore `overrides`
+        match old.field("overrides") {
+            Some(LoroValue::Map(want)) => {
+                let sub = map.nested("overrides")?;
+                sync_nested_map(&sub, want)?;
+            }
+            _ => empty_nested(map, "overrides")?,
+        }
+
+        // Restore `fields` (`module_id -> { field_id -> value }`)
+        match old.field("fields") {
+            Some(LoroValue::Map(want_mods)) => {
+                let fields_map = map.nested("fields")?;
+                let have_mods: Vec<String> = fields_map.keys().map(|k| k.to_string()).collect();
+                for m in have_mods {
+                    if !want_mods.contains_key(&m) {
+                        empty_nested(&fields_map, &m)?;
+                    }
+                }
+                for (m, mv) in want_mods.iter() {
+                    if let LoroValue::Map(want_fields) = mv {
+                        let sub = fields_map.nested(m)?;
+                        sync_nested_map(&sub, want_fields)?;
+                    }
+                }
+            }
+            _ => {
+                if let Some(fields) = nested_of(map, "fields") {
+                    for module in fields.keys().map(|k| k.to_string()).collect::<Vec<_>>() {
+                        empty_nested(&fields, &module)?;
+                    }
+                }
+            }
+        }
+
+        // Restore all `kv:<module_id>` and `media:<module_id>` maps
+        let is_module_table = |k: &str| k.starts_with("kv:") || k.starts_with("media:");
+        let have_table_keys: Vec<String> = map
+            .keys()
+            .filter(|k| is_module_table(k))
+            .map(|k| k.to_string())
+            .collect();
+        let want_table_keys: Vec<String> = old
+            .keys()
+            .into_iter()
+            .filter(|k| is_module_table(k))
+            .collect();
+        for k in &have_table_keys {
+            if !want_table_keys.contains(k) {
+                empty_nested(map, k)?;
+            }
+        }
+        for k in &want_table_keys {
+            if let Some(LoroValue::Map(want_rows)) = old.field(k) {
+                let sub = map.nested(k)?;
+                sync_nested_map(&sub, want_rows)?;
+            }
+        }
+
+        // Restore the entry's values for custom modules (`module:<module>`,
+        // `custom-modules.md` §7): lists keep their items' containers.
+        crate::v3::modules::restore_entry_values(
+            map,
+            &|k: &str| old.field(k).cloned(),
+            &old.keys(),
+        )?;
+
+        // Restore the entry's own media arrangements (`arrangement:<module>`).
+        let is_arrangement = |k: &str| k.starts_with("arrangement:");
+        let have: Vec<String> = map
+            .keys()
+            .filter(|k| is_arrangement(k))
+            .map(|k| k.to_string())
+            .collect();
+        let want: Vec<String> = old
+            .keys()
+            .into_iter()
+            .filter(|k| is_arrangement(k))
+            .collect();
+        for k in have.iter().filter(|k| !want.contains(k)) {
+            map.delete(k)?;
+        }
+        for k in &want {
+            if let Some(v) = old.field(k) {
+                map.insert(k, v.clone())?;
+            }
+        }
+        Ok(())
     }
 }
 
@@ -1132,10 +1244,18 @@ impl TimelineViewWriterV3 {
             if value.is_none() && map.get(key.as_str()).is_none() {
                 return Ok(self);
             }
-            map = map.ensure_mergeable_map(key.as_str())?;
+            map = map.nested(key.as_str())?;
         }
         restore_raw_field(&map, path[path.len() - 1].as_str(), value)?;
         Ok(self)
+    }
+
+    /// What a record that is not there held when it went, put back as it was
+    /// (still not there): a step taken back leaves nothing behind that the
+    /// undo of an earlier step would take for a later write.
+    pub fn restore_hidden(&self, field: &TimelineFieldV3, hidden: &LoroValue) -> Result<&Self> {
+        self.restore_field(field, Some(hidden))?;
+        self.restore_field(field, None)
     }
 
     /// Restore/delete one placement record; all other placements, lanes, pins
@@ -1146,7 +1266,7 @@ impl TimelineViewWriterV3 {
         let placements = match self.map.get("placements") {
             Some(ValueOrContainer::Container(Container::Map(map))) => map,
             None if value.is_none() => return Ok(self),
-            None => self.map.ensure_mergeable_map("placements")?,
+            None => self.map.nested("placements")?,
             _ => {
                 return Err(DocError::NotInProfile(
                     "timeline placements are not a writable map",
@@ -1179,8 +1299,8 @@ impl TimelineViewWriterV3 {
     }
 
     pub fn put_placement(&self, entry: &EntryId, at: f64, span: Option<f64>) -> Result<&Self> {
-        let placements = self.map.ensure_mergeable_map("placements")?;
-        let p = placements.ensure_mergeable_map(entry.as_str())?;
+        let placements = self.map.nested("placements")?;
+        let p = placements.nested(entry.as_str())?;
         set(&p, "at", at)?;
         set(&p, "span", span.filter(|s| *s >= 0.0))?;
         Ok(self)
@@ -1189,13 +1309,13 @@ impl TimelineViewWriterV3 {
     /// A placement's `at` alone: a card that makes way keeps its span, so
     /// another device's change of that span is not written over.
     pub fn move_placement(&self, entry: &EntryId, at: f64) -> Result<&Self> {
-        let placements = self.map.ensure_mergeable_map("placements")?;
-        set(&placements.ensure_mergeable_map(entry.as_str())?, "at", at)?;
+        let placements = self.map.nested("placements")?;
+        set(&placements.nested(entry.as_str())?, "at", at)?;
         Ok(self)
     }
 
     pub fn remove_placement(&self, entry: &EntryId) -> Result<&Self> {
-        let placements = self.map.ensure_mergeable_map("placements")?;
+        let placements = self.map.nested("placements")?;
         if placements.get(entry.as_str()).is_some() {
             placements.delete(entry.as_str())?;
         }
@@ -1203,8 +1323,8 @@ impl TimelineViewWriterV3 {
     }
 
     pub fn put_pin(&self, pin: &TimelinePin) -> Result<&Self> {
-        let pins = self.map.ensure_mergeable_map("pins")?;
-        let p = pins.ensure_mergeable_map(pin.id.as_str())?;
+        let pins = self.map.nested("pins")?;
+        let p = pins.nested(pin.id.as_str())?;
         set(&p, "at", pin.at)?;
         set(&p, "span", pin.length())?;
         set(&p, "label", pin.label.as_str())?;
@@ -1215,7 +1335,7 @@ impl TimelineViewWriterV3 {
     }
 
     pub fn remove_pin(&self, id: &TimePinId) -> Result<&Self> {
-        let pins = self.map.ensure_mergeable_map("pins")?;
+        let pins = self.map.nested("pins")?;
         if pins.get(id.as_str()).is_some() {
             pins.delete(id.as_str())?;
         }
@@ -1227,7 +1347,7 @@ impl TimelineViewWriterV3 {
         let cleaned = name.map(str::trim).filter(|s| !s.is_empty());
         match cleaned {
             Some(label) => {
-                let names = self.map.ensure_mergeable_map("layer_names")?;
+                let names = self.map.nested("layer_names")?;
                 set(&names, &key, label)?;
             }
             None => {
@@ -1245,7 +1365,7 @@ impl TimelineViewWriterV3 {
     pub fn set_lane_hidden(&self, lane: &EntryId, hidden: bool) -> Result<&Self> {
         let key = lane.as_str();
         if hidden {
-            let hidden_map = self.map.ensure_mergeable_map("hidden_lanes")?;
+            let hidden_map = self.map.nested("hidden_lanes")?;
             set(&hidden_map, key, true)?;
         } else if let Some(loro::ValueOrContainer::Container(loro::Container::Map(hidden_map))) =
             self.map.get("hidden_lanes")
@@ -1372,14 +1492,12 @@ impl RelationRowWriter {
             RelationSide::Left => "left",
             RelationSide::Right => "right",
         };
-        self.map
-            .ensure_mergeable_map("members")?
-            .insert(entry.as_str(), value)?;
+        self.map.nested("members")?.insert(entry.as_str(), value)?;
         Ok(self)
     }
 
     pub fn remove_member(&self, entry: &EntryId) -> Result<&Self> {
-        let members = self.map.ensure_mergeable_map("members")?;
+        let members = self.map.nested("members")?;
         if members.get(entry.as_str()).is_some() {
             members.delete(entry.as_str())?;
         }
@@ -1604,15 +1722,13 @@ fn write_default_lines_v3(grid: &LoroMap, entry: &EntryId, module: &ModuleId) ->
                 .collect(),
         ),
     ] {
-        let lines = grid.ensure_mergeable_map(key)?;
+        let lines = grid.nested(key)?;
         let mut pos = PosKey::first();
         for (i, id) in ids.iter().enumerate() {
             if i > 0 {
                 pos = pos.after();
             }
-            lines
-                .ensure_mergeable_map(id)?
-                .insert("pos", pos.as_str())?;
+            lines.nested(id)?.insert("pos", pos.as_str())?;
         }
     }
     Ok(())
@@ -1624,7 +1740,7 @@ impl<'a> BookTxnV3<'a> {
     }
 
     pub(crate) fn entity(&self, root: &str, id: &str) -> Result<LoroMap> {
-        Ok(self.view.doc.get_map(root).ensure_mergeable_map(id)?)
+        Ok(self.view.doc.get_map(root).nested(id)?)
     }
 
     fn import_seed(&self, key: &str, write: impl FnOnce(&LoroDoc) -> Result<()>) -> Result<()> {
@@ -1729,7 +1845,7 @@ impl<'a> BookTxnV3<'a> {
         let map = match root.get(&key) {
             Some(ValueOrContainer::Container(Container::Map(m))) => m,
             None if value.is_none() => return Ok(()),
-            None => root.ensure_mergeable_map(&key)?,
+            None => root.nested(&key)?,
             _ => {
                 return Err(DocError::NotInProfile(
                     "membership record is not a writable map",
@@ -1775,9 +1891,7 @@ impl<'a> BookTxnV3<'a> {
         if !live && self.never_written(book_v3::PLOT_GRIDS, &grid_key) {
             let seed_key = format!("{PLOT_GRID_SEED_V3}\0{grid_key}\0{PLOT_DEFAULT_LINES}");
             self.import_seed(&seed_key, |seed| {
-                let grid = seed
-                    .get_map(book_v3::PLOT_GRIDS)
-                    .ensure_mergeable_map(&grid_key)?;
+                let grid = seed.get_map(book_v3::PLOT_GRIDS).nested(&grid_key)?;
                 write_default_lines_v3(&grid, entry, module)
             })?;
         }
@@ -1805,18 +1919,22 @@ impl<'a> BookTxnV3<'a> {
         self.entries().prune_relations()
     }
 
-    /// Start row `id` afresh for `relation`: a row taken out earlier can
-    /// bring its old container state back with the same key, so every
-    /// member it still holds is removed before members are written.
+    /// Start row `id` afresh for `relation`: a row taken out earlier brings
+    /// its old container state back with the same key, so every member it
+    /// still holds is removed before members are written. What a later
+    /// version of the App stored on it comes back with it.
     pub fn fresh_relation_row(
         &mut self,
         id: &RelationId,
         relation: &RelationTypeId,
         time: Option<Timestamp>,
     ) -> Result<RelationRowWriter> {
-        let row = self.relation_row(id)?;
+        let rows = self.view.doc.get_map(book_v3::RELATIONS);
+        let row = RelationRowWriter {
+            map: rows.ensure_mergeable_map(id.as_str())?,
+        };
         row.relation_type(relation)?.created_at(time)?;
-        let members = row.map.ensure_mergeable_map("members")?;
+        let members = row.map.nested("members")?;
         for key in members.keys().collect::<Vec<_>>() {
             members.delete(key.as_str())?;
         }
@@ -1880,9 +1998,7 @@ impl<'a> BookTxnV3<'a> {
                 let body = serde_json::to_string(task).expect("linked text serializes");
                 let key = format!("{TODO_SEED_V3}\0{id}\0{doc}\0{block}\0{body}");
                 self.import_seed(&key, |seed| {
-                    let map = seed
-                        .get_map(book_v3::COMMENTS)
-                        .ensure_mergeable_map(id.as_str())?;
+                    let map = seed.get_map(book_v3::COMMENTS).nested(id.as_str())?;
                     write_todo_v3(&CommentWriterV3 { map }, kind, doc, block, task)
                 })?;
             }
@@ -1984,115 +2100,7 @@ impl<'a> BookTxnV3<'a> {
             Ok(w) => w,
             Err(_) => self.entries().create(id, None, "", None, false)?,
         };
-        let map = &w.map;
-
-        for scalar_key in [
-            "title",
-            "mark",
-            "template",
-            "level",
-            "auto_link",
-            "primary",
-            "created_at",
-            "updated_at",
-            "deleted_at",
-        ] {
-            match old.field(scalar_key) {
-                Some(v) => map.insert(scalar_key, v.clone())?,
-                None => set(map, scalar_key, None::<&str>)?,
-            }
-        }
-
-        // Restore `overrides`
-        match old.field("overrides") {
-            Some(LoroValue::Map(want)) => {
-                let sub = map.ensure_mergeable_map("overrides")?;
-                sync_nested_map(&sub, want)?;
-            }
-            _ => {
-                if map.get("overrides").is_some() {
-                    map.delete("overrides")?;
-                }
-            }
-        }
-
-        // Restore `fields` (`module_id -> { field_id -> value }`)
-        match old.field("fields") {
-            Some(LoroValue::Map(want_mods)) => {
-                let fields_map = map.ensure_mergeable_map("fields")?;
-                let have_mods: Vec<String> = fields_map.keys().map(|k| k.to_string()).collect();
-                for m in have_mods {
-                    if !want_mods.contains_key(&m) {
-                        fields_map.delete(&m)?;
-                    }
-                }
-                for (m, mv) in want_mods.iter() {
-                    if let LoroValue::Map(want_fields) = mv {
-                        let sub = fields_map.ensure_mergeable_map(m)?;
-                        sync_nested_map(&sub, want_fields)?;
-                    }
-                }
-            }
-            _ => {
-                if map.get("fields").is_some() {
-                    map.delete("fields")?;
-                }
-            }
-        }
-
-        // Restore all `kv:<module_id>` and `media:<module_id>` maps
-        let is_module_table = |k: &str| k.starts_with("kv:") || k.starts_with("media:");
-        let have_table_keys: Vec<String> = map
-            .keys()
-            .filter(|k| is_module_table(k))
-            .map(|k| k.to_string())
-            .collect();
-        let want_table_keys: Vec<String> = old
-            .keys()
-            .into_iter()
-            .filter(|k| is_module_table(k))
-            .collect();
-        for k in &have_table_keys {
-            if !want_table_keys.contains(k) {
-                map.delete(k)?;
-            }
-        }
-        for k in &want_table_keys {
-            if let Some(LoroValue::Map(want_rows)) = old.field(k) {
-                let sub = map.ensure_mergeable_map(k)?;
-                sync_nested_map(&sub, want_rows)?;
-            }
-        }
-
-        // Restore the entry's values for custom modules (`module:<module>`,
-        // `custom-modules.md` §7): lists keep their items' containers.
-        crate::v3::modules::restore_entry_values(
-            map,
-            &|k: &str| old.field(k).cloned(),
-            &old.keys(),
-        )?;
-
-        // Restore the entry's own media arrangements (`arrangement:<module>`).
-        let is_arrangement = |k: &str| k.starts_with("arrangement:");
-        let have: Vec<String> = map
-            .keys()
-            .filter(|k| is_arrangement(k))
-            .map(|k| k.to_string())
-            .collect();
-        let want: Vec<String> = old
-            .keys()
-            .into_iter()
-            .filter(|k| is_arrangement(k))
-            .collect();
-        for k in have.iter().filter(|k| !want.contains(k)) {
-            map.delete(k)?;
-        }
-        for k in &want {
-            if let Some(v) = old.field(k) {
-                map.insert(k, v.clone())?;
-            }
-        }
-        Ok(())
+        w.restore(old)
     }
 
     /// Restore raw entry metadata and owned records from a historical view of
@@ -2310,26 +2318,6 @@ impl<'a> BookTxnV3<'a> {
         Ok(())
     }
 
-    /// Restore an entry's metadata and tree parent (falling back to root if
-    /// `parent` no longer exists in `entries`).
-    pub fn restore_entry_with_parent(
-        &mut self,
-        id: &EntryId,
-        parent: Option<&EntryId>,
-        old: &EntrySnapshotV3,
-    ) -> Result<()> {
-        let target_parent =
-            parent.filter(|p| self.view.entry(p).is_some() && p.as_str() != id.as_str());
-        if self.view.entry(id).is_some() {
-            if self.view.entry(id).and_then(|e| e.parent).as_ref() != target_parent {
-                self.entries().move_to(id, target_parent)?;
-            }
-        } else {
-            self.entries().create(id, target_parent, "", None, false)?;
-        }
-        self.restore_entry(id, old)
-    }
-
     /// Restore one structural v3 record, keeping mergeable nested map identities.
     pub fn restore_map_snapshot(
         &mut self,
@@ -2356,16 +2344,12 @@ impl<'a> BookTxnV3<'a> {
         if collection == CollectionV3::Project
             && let Some(tab_id) = id.strip_prefix("tabs/")
         {
-            let tabs = self
-                .view
-                .doc
-                .get_map(book_v3::PROJECT)
-                .ensure_mergeable_map("tabs")?;
+            let tabs = self.view.doc.get_map(book_v3::PROJECT).nested("tabs")?;
             if let Some(old) = old {
                 let LoroValue::Map(want) = &old.value else {
                     return Err(DocError::NotInProfile("snapshot is not a map"));
                 };
-                let map = tabs.ensure_mergeable_map(tab_id)?;
+                let map = tabs.nested(tab_id)?;
                 sync_record_with_values(&map, want, None, &["mount"])?;
             } else if tabs.get(tab_id).is_some() {
                 tabs.delete(tab_id)?;
@@ -2391,7 +2375,7 @@ impl<'a> BookTxnV3<'a> {
             let LoroValue::Map(want) = &old.value else {
                 return Err(DocError::NotInProfile("snapshot is not a map"));
             };
-            let map = root.ensure_mergeable_map(id)?;
+            let map = root.nested(id)?;
             sync_record_with_values(
                 &map,
                 want,
@@ -2451,6 +2435,25 @@ impl<'a> BookTxnV3<'a> {
     }
 }
 
+/// The map under `key`, when it is there.
+fn nested_of(parent: &LoroMap, key: &str) -> Option<LoroMap> {
+    match parent.get(key) {
+        Some(loro::ValueOrContainer::Container(loro::Container::Map(map))) => Some(map),
+        _ => None,
+    }
+}
+
+/// The version restored has no map under `key`: the one there is emptied and
+/// stays ([`empty`]). Anything else under it is taken away.
+fn empty_nested(parent: &LoroMap, key: &str) -> Result<()> {
+    match nested_of(parent, key) {
+        Some(map) => empty(&map)?,
+        None if parent.get(key).is_some() => parent.delete(key)?,
+        None => {}
+    }
+    Ok(())
+}
+
 fn sync_nested_map(sub: &LoroMap, want: &loro::LoroMapValue) -> Result<()> {
     sync_record(sub, want, None)
 }
@@ -2471,7 +2474,7 @@ fn restore_raw_field(parent: &LoroMap, key: &str, value: Option<&LoroValue>) -> 
                     if old.is_some() {
                         parent.delete(key)?;
                     }
-                    parent.ensure_mergeable_map(key)?
+                    parent.nested(key)?
                 }
             };
             let keys: Vec<_> = map.keys().map(|k| k.to_string()).collect();
@@ -2528,7 +2531,7 @@ fn sync_record_with_values(
                 if entry.contains_key("t") && entry.contains_key("v") {
                     sub.insert(k, v.clone())?;
                 } else {
-                    let e = sub.ensure_mergeable_map(k)?;
+                    let e = sub.nested(k)?;
                     sync_nested_map(&e, entry)?;
                 }
             }

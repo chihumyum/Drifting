@@ -670,6 +670,7 @@
     "templates_plain": "템플릿",
     "toggle_comment_marks": "주석 표시 보이기",
     "toggle_entity_links": "항목 링크 활성화",
+    "undo_kept": "그 뒤에 바뀐 부분은 그대로 두었습니다",
     "unpin_island": "위치 고정 해제",
     "unsplit": "분할 닫기",
     "words_short": "{{count}}자"

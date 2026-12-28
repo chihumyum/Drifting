@@ -1974,6 +1974,7 @@
     "templates_plain": "Plantillas",
     "toggle_comment_marks": "Mostrar marcas de comentario",
     "toggle_entity_links": "Enlaces de entradas interactivos",
+    "undo_kept": "Lo que cambió después se dejó como está",
     "unpin_island": "Desfijar posición",
     "unsplit": "Cerrar división",
     "words_short": "{{count}} p."
