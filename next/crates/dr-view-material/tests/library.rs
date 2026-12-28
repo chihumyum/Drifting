@@ -373,6 +373,26 @@ fn view_mode_persists_current_dedupes_keeping_zero_count_folders_and_trash_resto
     wait_for(&mut vcx2, |cx| {
         panel2.read_with(cx, |p, _| p.trashed_assets().is_empty())
     });
+
+    // SAF-055: in Recently Deleted a file still says where it is used, before
+    // it goes for good.
+    panel2.update(&mut vcx2, |p, cx| {
+        p.delete(
+            Selection {
+                materials: vec![used_file.clone()],
+                folders: Vec::new(),
+            },
+            cx,
+        )
+    });
+    wait_for(&mut vcx2, |cx| {
+        panel2.read_with(cx, |p, _| {
+            p.trashed_assets().iter().any(|a| a.id == used_file)
+        })
+    });
+    let used = panel2.read_with(&vcx2, |p, _| p.usages_of(&used_file).to_vec());
+    assert_eq!(used.len(), 1);
+    assert_eq!(used[0].entry_title, "东岸");
 }
 
 #[gpui::test]

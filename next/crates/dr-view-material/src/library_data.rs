@@ -516,12 +516,15 @@ pub fn load_snapshot(
 
     let entries = read_entry_metas(lib, book);
     let mut by_id = HashMap::with_capacity(live_assets.len());
-    let mut usages = HashMap::with_capacity(live_assets.len());
+    let usages = live_assets
+        .iter()
+        .chain(&trashed_assets)
+        .map(|a| {
+            let usages = resolve_usages_for_asset(&a.id, &a.usages, &entries, untitled_label);
+            (a.id.clone(), usages)
+        })
+        .collect();
     for a in &live_assets {
-        usages.insert(
-            a.id.clone(),
-            resolve_usages_for_asset(&a.id, &a.usages, &entries, untitled_label),
-        );
         by_id.insert(a.id.clone(), a.clone());
     }
 
