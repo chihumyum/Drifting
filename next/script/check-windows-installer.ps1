@@ -8,29 +8,33 @@
 .DESCRIPTION
   For CI runners (.github/workflows/next.yml): it installs into the current
   user's profile and changes HKCU. Do not run it on a machine you use.
-  Expects `cargo build -p drifting` (debug) to have run.
+  Expects `cargo build -p drifting` (debug) to have run, or an installer of
+  the development identity in -Installer (one made elsewhere, in a VM).
 #>
 param(
-  [string]$Target = ''
+  [string]$Target = '',
+  [string]$Installer = ''
 )
 $ErrorActionPreference = 'Stop'
 $next = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 
-if (-not (Get-Command makensis -ErrorAction SilentlyContinue) -and
-    -not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) {
-  choco install nsis --no-progress -y | Out-Null
-}
+if (-not $Installer) {
+  if (-not (Get-Command makensis -ErrorAction SilentlyContinue) -and
+      -not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) {
+    choco install nsis --no-progress -y | Out-Null
+  }
 
-$bundleArgs = @{
-  BuildProfile = 'debug'
-  SkipBuild    = $true
-}
-if ($Target) { $bundleArgs['Target'] = $Target }
-$result = & (Join-Path $PSScriptRoot 'bundle-windows.ps1') @bundleArgs
-$installer = ($result | Select-String '^installer=(.*)$').Matches[0].Groups[1].Value
-$expectedArch = if ($Target -like 'aarch64*' -or (-not $Target -and $env:PROCESSOR_ARCHITECTURE -eq 'ARM64')) { 'arm64' } else { 'x64' }
-if ($installer -notlike "*_windows_${expectedArch}-setup.exe") {
-  throw "expected installer for $expectedArch, got $installer"
+  $bundleArgs = @{
+    BuildProfile = 'debug'
+    SkipBuild    = $true
+  }
+  if ($Target) { $bundleArgs['Target'] = $Target }
+  $result = & (Join-Path $PSScriptRoot 'bundle-windows.ps1') @bundleArgs
+  $installer = ($result | Select-String '^installer=(.*)$').Matches[0].Groups[1].Value
+  $expectedArch = if ($Target -like 'aarch64*' -or (-not $Target -and $env:PROCESSOR_ARCHITECTURE -eq 'ARM64')) { 'arm64' } else { 'x64' }
+  if ($installer -notlike "*_windows_${expectedArch}-setup.exe") {
+    throw "expected installer for $expectedArch, got $installer"
+  }
 }
 $expectFonts = Test-Path (Join-Path $next '.cache\fonts\DriftingSerif-Regular.ttf')
 $product = 'Drifting Next'
@@ -132,8 +136,8 @@ Assert-Installed $default
 Invoke-Uninstall $default
 
 # A folder an earlier installer recorded wins over the default.
-$custom = Join-Path $env:RUNNER_TEMP 'Drifting Custom'
-if (-not $env:RUNNER_TEMP) { $custom = Join-Path $env:TEMP 'Drifting Custom' }
+$temp = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { $env:TEMP }
+$custom = Join-Path $temp 'Drifting Custom'
 New-Item -Force -Path $vendorKey | Out-Null
 Set-ItemProperty -Path $vendorKey -Name '(default)' -Value $custom
 Invoke-Installer @('/S')

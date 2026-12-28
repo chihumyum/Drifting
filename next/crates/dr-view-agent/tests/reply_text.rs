@@ -328,7 +328,10 @@ fn reply_and_question_words_are_selected_by_drag_and_copied(cx: &mut TestAppCont
     assert_eq!(copied(cx).as_deref(), Some("First"));
 
     // A press between the words clears the selection; ⌘C then leaves the
-    // clipboard as it was.
+    // clipboard as it was. Until the page has turned (by the wall clock) a
+    // press on nothing is the turning page's.
+    std::thread::sleep(dr_ui::tokens::motion::PAGE_BLEND.duration * 2);
+    draw(cx);
     cx.simulate_click(
         point(first.left() + px(4.), first.bottom() + px(4.)),
         Modifiers::none(),

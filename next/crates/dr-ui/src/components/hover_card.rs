@@ -1126,7 +1126,7 @@ pub struct CardBody {
 }
 
 /// How many lines of a name a card shows.
-const TITLE_LINES: usize = 4;
+const TITLE_LINES: usize = 3;
 
 impl CardBody {
     pub fn new(id: impl Into<ElementId>, title: impl Into<SharedString>) -> CardBody {
