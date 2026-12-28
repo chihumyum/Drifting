@@ -21,6 +21,7 @@ impl ProviderError {
             ModelErrorCategory::Quota => "The model provider's quota or request limit was reached.",
             ModelErrorCategory::Balance => "The model provider's balance is used up.",
             ModelErrorCategory::Network => "The model provider could not be reached. Try again.",
+            ModelErrorCategory::Service => "The model provider had an error of its own. Try again.",
             ModelErrorCategory::Unsupported => {
                 "This model does not support the requested operation."
             }
@@ -72,7 +73,8 @@ impl ProviderError {
             402 => Self::new(Balance, false),
             429 if unpaid => Self::new(Balance, false),
             429 => Self::new(Quota, true),
-            408 | 409 | 425 | 500..=599 => Self::new(Network, true),
+            408 | 409 | 425 => Self::new(Network, true),
+            500..=599 => Self::new(Service, true),
             _ if unpaid => Self::new(Balance, false),
             _ if lower.contains("quota") => Self::new(Quota, false),
             _ => Self::new(Unsupported, false),
@@ -126,6 +128,10 @@ mod tests {
                 false,
             ),
             (401, "{}", Authentication, false),
+            // It answered: the author's network has nothing to do with it.
+            (500, "{}", Service, true),
+            (503, "{}", Service, true),
+            (408, "{}", Network, true),
         ] {
             let error = ProviderError::from_status(status, body);
             assert_eq!(

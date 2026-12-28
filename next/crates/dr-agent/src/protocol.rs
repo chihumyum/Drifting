@@ -13,7 +13,10 @@ pub enum ModelErrorCategory {
     Quota,
     /// There is nothing left to pay with.
     Balance,
+    /// The provider could not be reached.
     Network,
+    /// It was reached, and failed or is too busy: later.
+    Service,
     Unsupported,
     InvalidResponse,
     /// The answer reached the most the model writes at once: the same

@@ -1354,7 +1354,7 @@ mod tests {
                 false,
             ),
             ("rate_limit_error", ModelErrorCategory::Quota, true),
-            ("overloaded_error", ModelErrorCategory::Network, true),
+            ("overloaded_error", ModelErrorCategory::Service, true),
         ] {
             let error=push(&mut Decoder::new(0),json!({"type":"error","error":{"type":kind,"message":"synthetic-private-provider-body"}})).unwrap_err();
             assert_eq!(error.category, category);

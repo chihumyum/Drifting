@@ -51,6 +51,7 @@
     "network": "Não foi possível conectar ao provedor do modelo. Verifique a rede e tente de novo daqui a pouco.",
     "outcomeUnknown": "A ferramenta externa “{{tool}}” não respondeu: não se sabe se foi feito.",
     "quota": "Solicitações demais, ou o limite deste período foi atingido. Tente de novo daqui a pouco.",
+    "service": "O provedor do modelo teve um erro ou está sobrecarregado. Tente de novo daqui a pouco.",
     "unsupported": "Este modelo não consegue atender ao pedido: talvez seja longo demais ou o modelo não exista."
   },
   "agentHistory": {

@@ -4,7 +4,7 @@
 use dr_agent::{ModelErrorCategory, Provider, ThinkingLevel};
 use dr_agent_providers::consent::Recipient;
 use dr_i18n::{Key, keys};
-use dr_shell::strings::t;
+use dr_shell::strings::{hint, t};
 use dr_ui::{
     Theme,
     components::{Button, SandCell, SectionHeader},
@@ -31,6 +31,7 @@ pub fn failure_key(failure: Failure, provider: Provider) -> Key {
             Failure::Expired => k::EXPIRED,
             Failure::Storage => k::STORAGE_FAILED,
             Failure::Provider(ModelErrorCategory::Network) => k::NETWORK_FAILED,
+            Failure::Provider(ModelErrorCategory::Service) => keys::agent_errors::SERVICE,
             Failure::Provider(ModelErrorCategory::InvalidResponse) => k::INVALID_RESPONSE,
             _ => k::PROVIDER_REJECTED,
         };
@@ -41,6 +42,7 @@ pub fn failure_key(failure: Failure, provider: Provider) -> Key {
         Failure::Provider(ModelErrorCategory::Authentication) => {
             keys::settings::byok_provider::INVALID_KEY
         }
+        Failure::Provider(ModelErrorCategory::Service) => keys::agent_errors::SERVICE,
         _ => keys::settings::byok_provider::REQUEST_FAILED,
     }
 }
@@ -97,7 +99,7 @@ impl ConnectionView {
             TextField::new("agent-api-key", window, cx)
                 .secure(true)
                 .mono()
-                .placeholder(t(cx, keys::settings::byok_provider::KEY_PLACEHOLDER))
+                .placeholder(hint(keys::settings::byok_provider::KEY_PLACEHOLDER))
         });
         let state = cx.observe_in(&connections, window, |view, connections, window, cx| {
             let current = connections.read(cx);

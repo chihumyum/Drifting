@@ -575,7 +575,7 @@ async fn failed_or_unrecognized_catalog_uses_exact_bundled_fallback() {
         .await;
     assert_eq!(a.source, CatalogSource::Bundled);
     assert_eq!(a.models, bundled_models(Provider::Deepseek));
-    assert_eq!(a.failure, Some(ModelErrorCategory::Network));
+    assert_eq!(a.failure, Some(ModelErrorCategory::Service));
     let b = cache
         .list_with_key_at(http.raw(), Provider::Anthropic, "synthetic", &endpoint, 0)
         .await;
