@@ -197,6 +197,80 @@ fn a_damaged_update_is_reported_and_healed_by_a_device_that_has_it_all() {
     assert_eq!(c.engine.set_aside_counts(&c.lib).unwrap(), (0, 0));
 }
 
+/// SYN-021: the reader has all the service has left, and yet not all there
+/// is. It answered for the document with that, and nobody asked the writer.
+#[test]
+fn a_device_that_could_not_read_an_update_does_not_answer_for_the_document() {
+    let server = FakeSyncServer::start(TOKEN);
+    let (mut a, mut b) = two_devices(&server);
+    a.write("doc:one", "传坏的一句。");
+    a.sync();
+    server.corrupt_stored(seq_of(&server, "doc:one"));
+    for _ in 0..3 {
+        assert_eq!(b.sync().uploaded_complete, 0);
+    }
+    assert!(server.wants("doc:one"), "the writer is still asked");
+    assert_eq!(a.sync().uploaded_complete, 1);
+    b.sync();
+    assert_eq!(b.text("doc:one").as_deref(), Some("一。传坏的一句。"));
+}
+
+/// SYN-015, SYN-021: a chapter whose words are not here yet, or came
+/// damaged, is no blank page.
+#[test]
+fn a_body_whose_words_are_not_here_is_known_to_wait_for_them() {
+    use dr_workspace::sync::{Awaited, awaited, coming_bodies};
+    const BODY: &str = "body:n-1/mod-prose";
+    let server = FakeSyncServer::start(TOKEN);
+    let mut a = Device::new(&server);
+    let words = loro::LoroDoc::new();
+    words.get_text("body").insert(0, "写好的一章。").unwrap();
+    words.commit();
+    a.store(
+        &doc_info(BODY, "body", Some(BOOK)),
+        words.export(loro::ExportMode::all_updates()).unwrap(),
+    );
+    // Comes down first.
+    a.write("another:one", "别的。");
+    a.sync();
+    let state = |d: &Device| awaited(&d.lib, BODY).unwrap();
+
+    // While the pull goes on.
+    let mut c = Device::new(&server);
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let (lib, log) = (c.lib.clone(), seen.clone());
+    c.engine
+        .set_pull_progress(Some(std::sync::Arc::new(move |_| {
+            let coming = coming_bodies(&lib, BOOK).unwrap().len();
+            log.lock()
+                .unwrap()
+                .push((awaited(&lib, BODY).unwrap(), coming));
+        })));
+    c.sync();
+    c.engine.set_pull_progress(None);
+    let seen = seen.lock().unwrap().clone();
+    assert!(seen.contains(&(Some(Awaited::Coming), 1)), "{seen:?}");
+    assert_eq!(state(&c), None);
+    assert!(coming_bodies(&c.lib, BOOK).unwrap().is_empty());
+
+    // It came damaged; then the writer sends it again.
+    server.corrupt_stored(seq_of(&server, BODY));
+    let mut b = Device::new(&server);
+    b.sync();
+    assert_eq!(state(&b), Some(Awaited::Failed));
+    // The service leaves it out by now and only asks for it.
+    let mut d = Device::new(&server);
+    d.sync();
+    assert_eq!(state(&d), Some(Awaited::Failed));
+    a.sync();
+    for reader in [&mut b, &mut d] {
+        reader.sync();
+        assert_eq!(state(reader), None);
+        assert_eq!(reader.text(BODY).as_deref(), Some("写好的一章。"));
+    }
+    assert_eq!(state(&a), None, "and never where they were written");
+}
+
 #[test]
 fn an_update_that_does_not_hold_what_its_record_says_is_damaged() {
     let server = FakeSyncServer::start(TOKEN);

@@ -327,7 +327,9 @@
     "rule": "分隔线",
     "saveFailed": "未能保存",
     "title": "标题",
-    "unset": "未设置"
+    "unset": "未设置",
+    "bodyComing": "这一篇还在从云端下载。",
+    "bodyFailed": "这一篇没能从云端下载下来，会自动再试。"
   },
   "libraryOpenFailed": {
     "cause": {

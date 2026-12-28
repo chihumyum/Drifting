@@ -723,6 +723,8 @@
   },
   "k4Pages": {
     "body": "Fließtext",
+    "bodyComing": "Dieser Text wird noch aus der Cloud geladen.",
+    "bodyFailed": "Dieser Text konnte nicht aus der Cloud geladen werden. Es wird automatisch erneut versucht.",
     "entries": "Einträge",
     "h1": "H1",
     "h2": "H2",

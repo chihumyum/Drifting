@@ -339,7 +339,9 @@
     "rule": "Trennlinie",
     "saveFailed": "Speichern fehlgeschlagen",
     "title": "Titel",
-    "unset": "Nicht festgelegt"
+    "unset": "Nicht festgelegt",
+    "bodyComing": "Dieser Text wird noch aus der Cloud geladen.",
+    "bodyFailed": "Dieser Text konnte nicht aus der Cloud geladen werden. Es wird automatisch erneut versucht."
   },
   "libraryOpenFailed": {
     "cause": {

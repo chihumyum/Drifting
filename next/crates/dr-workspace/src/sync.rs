@@ -95,6 +95,72 @@ pub fn belongs_to_account(lib: &dr_store::Library) -> dr_store::Result<bool> {
     Ok(lib.local_get(SYNC_STATE_SCOPE, STREAM_KEY)?.is_some())
 }
 
+/// Rows, one a document, of the bodies the account has words for while there
+/// are none here (dr-sync writes them, [`awaited`] reads them).
+pub const AWAITED_KEY: &str = "awaited/";
+
+/// Why a body has no words to show here though the account has some.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Awaited {
+    /// They are on their way.
+    Coming,
+    /// They could not be fetched or used; it is tried again.
+    Failed,
+}
+
+impl Awaited {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Awaited::Coming => "coming",
+            Awaited::Failed => "failed",
+        }
+    }
+}
+
+/// Whether the account has words for the body `doc_id` that are not here: it
+/// is no blank page.
+pub fn awaited(lib: &dr_store::Library, doc_id: &str) -> dr_store::Result<Option<Awaited>> {
+    let row = lib.local_get(SYNC_STATE_SCOPE, &format!("{AWAITED_KEY}{doc_id}"))?;
+    if row.is_none() || !is_blank_body(lib, doc_id)? {
+        return Ok(None);
+    }
+    Ok(Some(if row.as_deref() == Some(Awaited::Failed.as_str()) {
+        Awaited::Failed
+    } else {
+        Awaited::Coming
+    }))
+}
+
+/// The bodies of `book_id` whose words are on their way
+/// ([`Awaited::Coming`]): nothing is known of how many they are.
+pub fn coming_bodies(
+    lib: &dr_store::Library,
+    book_id: &str,
+) -> dr_store::Result<std::collections::BTreeSet<String>> {
+    let mut coming = std::collections::BTreeSet::new();
+    for row in lib.local_entries(SYNC_STATE_SCOPE, Some(book_id))? {
+        if let Some(doc_id) = row.key.strip_prefix(AWAITED_KEY)
+            && row.value == Awaited::Coming.as_str()
+            && is_blank_body(lib, doc_id)?
+        {
+            coming.insert(doc_id.to_owned());
+        }
+    }
+    Ok(coming)
+}
+
+/// Whether nobody has written in the body `doc_id`, as far as this device
+/// knows: it is not here, or only as every device begins it.
+pub fn is_blank_body(lib: &dr_store::Library, doc_id: &str) -> dr_store::Result<bool> {
+    if !matches!(dr_model::DocId::parse(doc_id), Ok(dr_model::DocId::Body(_))) {
+        return Ok(false);
+    }
+    let genesis = dr_doc::peer::genesis_peer(doc_id, dr_doc::schema::GENESIS_VERSION);
+    Ok(lib
+        .head(doc_id)?
+        .is_none_or(|head| head.vv.iter().all(|(peer, _)| *peer == genesis)))
+}
+
 /// Whether `info` is a body or template a project registered and no editor
 /// opened yet: nothing is stored for it, and whoever opens it first, here or
 /// on another device, starts from the same genesis.

@@ -178,20 +178,53 @@ pub(crate) struct ProseSlot {
 /// dr-doc's deterministic background repair of a book document, as one
 /// write with origin `repair` when there is anything to repair (cheap to
 /// ask: dr-doc's `needs_repair`). Run when a book opens and after remote
-/// updates arrive.
-pub(crate) fn repair_book(slot: &BookSlot) -> Result<()> {
+/// updates arrive. The author is told what it saved ([`Rescued`]).
+fn repair_book(inner: &Inner, slot: &BookSlot) -> Result<()> {
     if !slot.reader_v3.view().needs_repair() {
         return Ok(());
     }
     let book = slot.book.clone();
-    holder::write(&slot.handle, dr_store::Origin::Repair, None, move |doc| {
+    let rescued = holder::write(&slot.handle, dr_store::Origin::Repair, None, move |doc| {
         let b = dr_doc::v3::BorrowedBookV3::new(doc, &book)?;
         let plan = b.view().repair_plan();
-        if !plan.is_empty() {
-            b.txn().apply_repair(&plan)?;
+        if plan.is_empty() {
+            return Ok(Vec::new());
         }
-        Ok(())
-    })
+        b.txn().apply_repair(&plan)?;
+        let v = b.view();
+        Ok(plan
+            .rescued
+            .into_iter()
+            .map(|r| Rescued {
+                book: book.clone(),
+                title: r.title,
+                from: r.from,
+                home: r.home.and_then(|h| v.entry_raw(&h)).map(|h| h.title),
+                entry: r.id,
+            })
+            .collect::<Vec<_>>())
+    })?;
+    if !rescued.is_empty() {
+        for r in &rescued {
+            log::warn!("book {}: entry {} had lost its place", r.book, r.entry);
+        }
+        lock(&inner.rescued).extend(rescued);
+        events::publish(&inner.bus, &WsEvent::Rescued(slot.book.clone()));
+    }
+    Ok(())
+}
+
+/// An entry that was being put into another one while a second device deleted
+/// that for good: it lives on, one level up.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Rescued {
+    pub book: BookId,
+    pub entry: dr_model::id::EntryId,
+    pub title: String,
+    /// The title of the entry deleted for good.
+    pub from: String,
+    /// The title of the one it lives in now; `None`: the outermost level.
+    pub home: Option<String>,
 }
 
 /// dr-doc's block-id repair of a prose document (duplicate ids a merge can
@@ -237,6 +270,8 @@ pub(crate) struct Inner {
     /// ([`crate::autolink::backfill`]).
     pub(crate) backfill: Arc<crate::autolink::backfill::Backfill>,
     active_book: Mutex<Option<BookId>>,
+    /// [`Workspace::take_rescued`].
+    rescued: Mutex<Vec<Rescued>>,
     sync_controller: Mutex<Option<Arc<dyn SyncController>>>,
     /// Saves template working copies over their templates after each write
     /// (`WORKING-COPY-LOCAL`).
@@ -315,6 +350,7 @@ impl Workspace {
             subscription: Mutex::new(None),
             auto_links: std::sync::atomic::AtomicBool::new(true),
             backfill: Arc::default(),
+            rescued: Mutex::default(),
             active_book: Mutex::new(None),
             sync_controller: Mutex::new(None),
             saver: Arc::default(),
@@ -1046,7 +1082,7 @@ impl Workspace {
             DocId::Book(book) => {
                 let slot = lock(&self.inner.books).get(&book).cloned();
                 if let Some(slot) = slot {
-                    let _ = repair_book(&slot);
+                    let _ = repair_book(&self.inner, &slot);
                 }
             }
             DocId::Module(id) => crate::commands::v3::custom_module::sync_open_books(self, &id),
@@ -1061,6 +1097,12 @@ impl Workspace {
                 }
             }
         }
+    }
+
+    /// What repairs saved since this was last asked, for the author to be told
+    /// (after [`WsEvent::Rescued`], and once for what came before).
+    pub fn take_rescued(&self) -> Vec<Rescued> {
+        std::mem::take(&mut *lock(&self.inner.rescued))
     }
 
     /// Forget undo journal rows and per-book concurrency gates after a book is
@@ -1386,7 +1428,7 @@ impl Workspace {
             DocId::Book(book) => {
                 let slot = self.book_slot_or_create_v3(book)?;
                 slot.handle.import(bytes, origin)?;
-                repair_book(&slot)?;
+                repair_book(&self.inner, &slot)?;
             }
             DocId::Stats(book) | DocId::Checkpoints(book) | DocId::Layout(book) => {
                 self.side_slot(&doc, book, true)?
@@ -1734,7 +1776,7 @@ impl Workspace {
             switches: std::sync::Mutex::new(switches),
         });
         // dr-doc's deterministic background repair, once per open.
-        repair_book(&slot)?;
+        repair_book(&self.inner, &slot)?;
         // Copies of my modules that changed since the book was last open
         // take the new ones (`custom-modules.md` §7 丙); a failure leaves
         // the copies as they are and the book opens.

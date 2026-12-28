@@ -343,7 +343,9 @@
     "rule": "Séparateur",
     "saveFailed": "Enregistrement impossible",
     "title": "Titre",
-    "unset": "Non défini"
+    "unset": "Non défini",
+    "bodyComing": "Ce texte est encore en cours de téléchargement depuis le cloud.",
+    "bodyFailed": "Ce texte n’a pas pu être téléchargé depuis le cloud. Une nouvelle tentative aura lieu automatiquement."
   },
   "libraryOpenFailed": {
     "cause": {

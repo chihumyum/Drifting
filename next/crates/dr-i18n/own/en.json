@@ -339,7 +339,9 @@
     "rule": "Divider",
     "saveFailed": "Could not save",
     "title": "Title",
-    "unset": "Not set"
+    "unset": "Not set",
+    "bodyComing": "This is still being downloaded from the cloud.",
+    "bodyFailed": "This could not be downloaded from the cloud. It will be tried again automatically."
   },
   "libraryOpenFailed": {
     "cause": {

@@ -8,7 +8,7 @@ use dr_model::pos::cmp_pos;
 use dr_model::shared::*;
 use dr_model::v3::*;
 use dr_model::{DocId, Timestamp};
-use loro::{LoroDoc, LoroMap, LoroTree, LoroValue, TreeID};
+use loro::{LoroDoc, LoroMap, LoroTree, LoroValue, TreeID, TreeParentId};
 
 use crate::catalog::EntitySnapshot;
 use crate::catalog::fields::{F, kv_entries, media_items};
@@ -88,16 +88,30 @@ impl EntrySnapshotV3 {
     }
 }
 
-/// Deterministic background repair plan for a v3 book document. Format 5
-/// has nothing left to repair: the old lanes that were only a level (DV2)
-/// went with the lists of lanes, which are no longer read (2026-12-04).
+/// Deterministic background repair plan for a v3 book document.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct RepairPlanV3 {}
+pub struct RepairPlanV3 {
+    pub rescued: Vec<RescuedEntry>,
+}
 
 impl RepairPlanV3 {
     pub fn is_empty(&self) -> bool {
-        true
+        self.rescued.is_empty()
     }
+}
+
+/// An entry another device put into an entry while this one deleted that for
+/// good: it lives on, one level up.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RescuedEntry {
+    pub(crate) node: TreeID,
+    pub id: EntryId,
+    pub title: String,
+    /// The title of the entry deleted for good.
+    pub from: String,
+    /// Where it lives from now on: the nearest live level the deleted entry
+    /// lived in (`None`: the outermost).
+    pub home: Option<EntryId>,
 }
 
 fn entities(doc: &LoroDoc, root: &str) -> Vec<(String, LoroValue)> {
@@ -2599,15 +2613,96 @@ impl<'a> BookViewV3<'a> {
         crate::catalog::read::CatalogView { doc: self.doc }.entity_snapshot(collection.root(), id)
     }
 
-    /// Whether the book needs an open-time repair: format 5 has none left
-    /// (the DV2 clearing of old lanes went with the lists of lanes,
-    /// 2026-12-04).
+    /// Whether the book needs a repair after a merge ([`Self::repair_plan`]).
     pub fn needs_repair(&self) -> bool {
-        false
+        !self.stranded().is_empty()
     }
 
+    /// The entries of [`RescuedEntry`]: the same on every device that has the
+    /// same history.
     pub fn repair_plan(&self) -> RepairPlanV3 {
-        RepairPlanV3::default()
+        let stranded = self.stranded();
+        if stranded.is_empty() {
+            return RepairPlanV3::default();
+        }
+        let tree = self.tree(book_v3::ENTRIES);
+        let field = |node: TreeID, key: &str| -> Option<String> {
+            match tree.get_meta(node).ok()?.get(key)? {
+                loro::ValueOrContainer::Value(LoroValue::String(s)) => Some(s.to_string()),
+                _ => None,
+            }
+        };
+        let entries: BTreeMap<EntryId, Entry> = self
+            .entries_raw()
+            .into_iter()
+            .map(|e| (e.id.clone(), e))
+            .collect();
+        let mut homes: HashMap<TreeID, Option<EntryId>> = HashMap::new();
+        let rescued = stranded
+            .into_iter()
+            .filter_map(|(node, purged)| {
+                Some(RescuedEntry {
+                    node,
+                    id: EntryId::parse(&field(node, "id")?).ok()?,
+                    title: field(node, "title").unwrap_or_default(),
+                    from: field(purged, "title").unwrap_or_default(),
+                    home: homes
+                        .entry(purged)
+                        .or_insert_with(|| self.home_before(purged, &entries))
+                        .clone(),
+                })
+            })
+            .collect();
+        RepairPlanV3 { rescued }
+    }
+
+    /// The nodes under one deleted for good that whoever deleted it had not
+    /// seen there, with that one: the topmost of each such branch. A tree
+    /// node deleted takes what is under it, whenever that came.
+    fn stranded(&self) -> Vec<(TreeID, TreeID)> {
+        let tree = self.tree(book_v3::ENTRIES);
+        let mut out = Vec::new();
+        for purged in tree.children(TreeParentId::Deleted).unwrap_or_default() {
+            let mut below = tree.children(purged).unwrap_or_default();
+            if below.is_empty() {
+                continue;
+            }
+            let Some(seen) = tree
+                .get_last_move_id(&purged)
+                .and_then(|deleted| self.doc.frontiers_to_vv(&deleted.into()))
+            else {
+                continue;
+            };
+            below.reverse();
+            while let Some(node) = below.pop() {
+                match tree.get_last_move_id(&node) {
+                    Some(put) if !seen.includes_id(put) => out.push((node, purged)),
+                    _ => below.extend(tree.children(node).unwrap_or_default().into_iter().rev()),
+                }
+            }
+        }
+        out
+    }
+
+    /// The nearest live level `purged` lived in when it was deleted.
+    fn home_before(&self, purged: TreeID, entries: &BTreeMap<EntryId, Entry>) -> Option<EntryId> {
+        let deleted = self.tree(book_v3::ENTRIES).get_last_move_id(&purged)?;
+        let mut version = self.doc.frontiers_to_vv(&deleted.into())?;
+        version.set_end(deleted);
+        let before = self.doc.fork_at(&self.doc.vv_to_frontiers(&version)).ok()?;
+        let tree = before.get_tree(book_v3::ENTRIES);
+        let mut at = tree.parent(purged)?;
+        while let TreeParentId::Node(node) = at {
+            if let Ok(meta) = tree.get_meta(node)
+                && let Some(loro::ValueOrContainer::Value(LoroValue::String(id))) = meta.get("id")
+                && let Ok(id) = EntryId::parse(id.as_str())
+                && check_parent_is_level(Some(&id), entries).is_ok()
+            {
+                return Some(id);
+            }
+            at = tree.parent(node)?;
+        }
+        None
     }
 }
 

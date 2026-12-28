@@ -343,7 +343,9 @@
     "rule": "Separador",
     "saveFailed": "No se pudo guardar",
     "title": "Título",
-    "unset": "Sin definir"
+    "unset": "Sin definir",
+    "bodyComing": "Este texto todavía se está descargando de la nube.",
+    "bodyFailed": "No se pudo descargar este texto de la nube. Se volverá a intentar automáticamente."
   },
   "libraryOpenFailed": {
     "cause": {

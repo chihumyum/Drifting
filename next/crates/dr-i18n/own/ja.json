@@ -331,7 +331,9 @@
     "rule": "区切り線",
     "saveFailed": "保存できませんでした",
     "title": "タイトル",
-    "unset": "未設定"
+    "unset": "未設定",
+    "bodyComing": "この本文はクラウドからダウンロード中です。",
+    "bodyFailed": "この本文はクラウドからダウンロードできませんでした。自動でもう一度試します。"
   },
   "libraryOpenFailed": {
     "cause": {

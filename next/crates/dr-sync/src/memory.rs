@@ -13,8 +13,8 @@ use dr_store::{Library, ServiceInventory};
 
 use crate::protocol::{Channel, SyncError};
 
-use dr_workspace::sync::STREAM_KEY as STREAM;
 pub use dr_workspace::sync::SYNC_STATE_SCOPE;
+use dr_workspace::sync::{AWAITED_KEY as AWAITED, Awaited, STREAM_KEY as STREAM};
 
 const SEQ: &str = "seq";
 const AUDITED: &str = "audited";
@@ -60,6 +60,9 @@ pub(crate) struct Memory {
     claiming: bool,
     folds: BTreeSet<String>,
     refused: BTreeMap<String, String>,
+    /// The bodies the account has words for that have none here, with their
+    /// books and where they stand (`dr_workspace::sync::awaited`).
+    awaited: BTreeMap<String, (Option<String>, String)>,
 }
 
 impl Memory {
@@ -84,6 +87,10 @@ impl Memory {
                         memory.folds.insert(doc.to_owned());
                     } else if let Some(subject) = key.strip_prefix(REFUSED) {
                         memory.refused.insert(subject.to_owned(), value);
+                    } else if let Some(doc) = key.strip_prefix(AWAITED) {
+                        memory
+                            .awaited
+                            .insert(doc.to_owned(), (entry.book_id, value));
                     }
                 }
             }
@@ -244,6 +251,52 @@ impl Memory {
         Ok(())
     }
 
+    /// The bodies waited for, with their books.
+    pub fn awaited(&self) -> Vec<(String, Option<String>)> {
+        self.awaited
+            .iter()
+            .map(|(doc, (book, _))| (doc.clone(), book.clone()))
+            .collect()
+    }
+
+    /// Of `docs`, these are waited for (`None`: no longer), in one write.
+    pub fn set_awaited(
+        &mut self,
+        library: &Library,
+        docs: Vec<(String, Option<String>, Option<Awaited>)>,
+    ) -> Result<(), SyncError> {
+        let changed: Vec<_> = docs
+            .into_iter()
+            .filter(|(doc, _, state)| {
+                self.awaited.get(doc).map(|(_, now)| now.as_str()) != state.map(Awaited::as_str)
+            })
+            .collect();
+        if changed.is_empty() {
+            return Ok(());
+        }
+        library.local_write(|tx| {
+            for (doc, book, state) in &changed {
+                let key = format!("{AWAITED}{doc}");
+                match state {
+                    Some(state) => {
+                        tx.set_state(SYNC_STATE_SCOPE, &key, state.as_str(), book.as_deref())?;
+                    }
+                    None => {
+                        tx.remove_state(SYNC_STATE_SCOPE, &key)?;
+                    }
+                }
+            }
+            Ok(())
+        })?;
+        for (doc, book, state) in changed {
+            match state {
+                Some(state) => self.awaited.insert(doc, (book, state.as_str().to_owned())),
+                None => self.awaited.remove(&doc),
+            };
+        }
+        Ok(())
+    }
+
     /// Try every refused upload once more.
     pub fn accept_all(&mut self, library: &Library) -> Result<(), SyncError> {
         let subjects: Vec<String> = self.refused.keys().cloned().collect();
@@ -257,5 +310,6 @@ fn keys(memory: &Memory) -> Vec<String> {
     keys.extend(memory.cursors.keys().map(|c| format!("{CURSOR}{c}")));
     keys.extend(memory.folds.iter().map(|d| format!("{FOLD}{d}")));
     keys.extend(memory.refused.keys().map(|s| format!("{REFUSED}{s}")));
+    keys.extend(memory.awaited.keys().map(|d| format!("{AWAITED}{d}")));
     keys
 }

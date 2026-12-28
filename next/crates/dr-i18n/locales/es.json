@@ -727,6 +727,8 @@
   },
   "k4Pages": {
     "body": "Texto",
+    "bodyComing": "Este texto todavía se está descargando de la nube.",
+    "bodyFailed": "No se pudo descargar este texto de la nube. Se volverá a intentar automáticamente.",
     "entries": "Entradas",
     "h1": "H1",
     "h2": "H2",

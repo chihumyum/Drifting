@@ -331,7 +331,9 @@
     "rule": "구분선",
     "saveFailed": "저장할 수 없음",
     "title": "제목",
-    "unset": "설정 안 됨"
+    "unset": "설정 안 됨",
+    "bodyComing": "이 본문은 아직 클라우드에서 내려받는 중입니다.",
+    "bodyFailed": "이 본문을 클라우드에서 내려받지 못했습니다. 자동으로 다시 시도합니다."
   },
   "libraryOpenFailed": {
     "cause": {

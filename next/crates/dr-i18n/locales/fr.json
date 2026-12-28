@@ -727,6 +727,8 @@
   },
   "k4Pages": {
     "body": "Corps du texte",
+    "bodyComing": "Ce texte est encore en cours de téléchargement depuis le cloud.",
+    "bodyFailed": "Ce texte n’a pas pu être téléchargé depuis le cloud. Une nouvelle tentative aura lieu automatiquement.",
     "entries": "Entrées",
     "h1": "H1",
     "h2": "H2",

@@ -12,6 +12,7 @@
 pub mod library;
 mod markdown_folder;
 pub mod probe;
+mod rescued;
 pub mod sync;
 mod take_over;
 

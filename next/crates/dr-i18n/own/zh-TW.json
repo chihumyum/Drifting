@@ -331,7 +331,9 @@
     "rule": "分隔線",
     "saveFailed": "無法儲存",
     "title": "標題",
-    "unset": "未設定"
+    "unset": "未設定",
+    "bodyComing": "這一篇還在從雲端下載。",
+    "bodyFailed": "這一篇沒能從雲端下載下來，會自動再試。"
   },
   "libraryOpenFailed": {
     "cause": {

@@ -723,6 +723,8 @@
   },
   "k4Pages": {
     "body": "Body",
+    "bodyComing": "This is still being downloaded from the cloud.",
+    "bodyFailed": "This could not be downloaded from the cloud. It will be tried again automatically.",
     "entries": "Entries",
     "h1": "H1",
     "h2": "H2",

@@ -344,6 +344,7 @@ pub fn load_at(ws: &Workspace, book: &str, scope: Scope, today: &Day) -> Result<
         .into_iter()
         .map(|d| d.doc_id)
         .collect();
+    let coming = dr_workspace::sync::coming_bodies(ws.library(), book)?;
     // Single SQLite read for all indexed prose module stats in this book (words, chars, paragraphs).
     let indexed_stats: HashMap<String, EntryModuleStats> = ws
         .library()
@@ -354,7 +355,9 @@ pub fn load_at(ws: &Workspace, book: &str, scope: Scope, today: &Day) -> Result<
     let document =
         |entry: &m::Entry, module: &str, name: &str, retained: bool| -> Result<Document> {
             let id = format!("body:{}/{module}", entry.id);
-            let metrics = if stored.contains(&id) {
+            let metrics = if coming.contains(&id) {
+                None
+            } else if stored.contains(&id) {
                 indexed_stats.get(&id).map(|s| TextMetrics {
                     words: s.words,
                     chars: s.chars,

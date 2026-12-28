@@ -343,7 +343,9 @@
     "rule": "Separador",
     "saveFailed": "Não foi possível salvar",
     "title": "Título",
-    "unset": "Não definido"
+    "unset": "Não definido",
+    "bodyComing": "Este texto ainda está sendo baixado da nuvem.",
+    "bodyFailed": "Não foi possível baixar este texto da nuvem. Uma nova tentativa será feita automaticamente."
   },
   "libraryOpenFailed": {
     "cause": {

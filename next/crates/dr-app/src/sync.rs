@@ -529,6 +529,9 @@ fn reconcile(cx: &mut App) {
         .try_global::<dr_shell::Services>()
         .and_then(|s| s.library.clone());
     let ws_root = ws.as_ref().map(|w| w.library().paths().root.clone());
+    if let Some(ws) = &ws {
+        crate::rescued::watch(ws, cx);
+    }
 
     if let Some(target_dir) = cx
         .try_global::<AccountUiService>()
