@@ -2537,6 +2537,41 @@ fn a_whole_module_comment_is_not_located_once_its_module_is_gone() {
     assert_eq!(missing(&doc, &cid), (false, false));
 }
 
+/// TPL-032: a book someone gave, whose template starts its plot grids with a
+/// million rows, opens with no more than can be drawn.
+#[test]
+fn a_plot_grid_starts_with_no_more_lines_than_can_be_drawn() {
+    let (doc, _) = novel_book(79, |t, _| {
+        t.template(&tid("tpl-big"))?
+            .set_full(&EntryTemplate {
+                id: tid("tpl-big"),
+                name: "大表".into(),
+                mark: None,
+                color: None,
+                agent: None,
+                modules: vec![ModuleSpec::plot_grid(
+                    mid("mod-grid"),
+                    "情节规划",
+                    1_000_000,
+                    4_000_000_000,
+                )],
+                level: false,
+                linkable: true,
+                settings: LevelSettingsOverride::default(),
+                verbs: Vec::new(),
+                deleted_at: None,
+            })
+            .map(|_| ())
+    });
+    let config = doc.view().template(&tid("tpl-big")).unwrap().modules[0]
+        .config
+        .clone();
+    assert_eq!(
+        (config.default_rows, config.default_cols),
+        (MAX_PLOT_LINES, MAX_PLOT_LINES)
+    );
+}
+
 fn relation_fixture() -> (BookDocV3, RelationTypeId, RelationId) {
     let mut book = BookDocV3::create(bid(), 101).unwrap();
     let kind = RelationTypeId::parse("friendship").unwrap();

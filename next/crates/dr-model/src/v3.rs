@@ -409,6 +409,14 @@ pub struct ModuleConfig {
     pub module: Option<CustomModuleId>,
 }
 
+/// The most rows, and the most columns, an empty plot grid starts with: each
+/// cell is a field to draw, and a number read from someone else's file or
+/// written by a model may be anything.
+pub const MAX_PLOT_LINES: u32 = 50;
+
+/// The most layers a timeline's ruler has.
+pub const MAX_RULER_LAYERS: u32 = 32;
+
 fn default_plot_lines_u32() -> u32 {
     PLOT_DEFAULT_LINES as u32
 }

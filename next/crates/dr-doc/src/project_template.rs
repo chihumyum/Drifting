@@ -1629,8 +1629,8 @@ fn extract_entry_template(
                 summary_field: m.config.summary_field.clone(),
                 portrait_field: m.config.portrait_field.clone(),
                 initial_kv,
-                default_rows: m.config.default_rows.max(1),
-                default_cols: m.config.default_cols.max(1),
+                default_rows: m.config.default_rows.clamp(1, dr_model::v3::MAX_PLOT_LINES),
+                default_cols: m.config.default_cols.clamp(1, dr_model::v3::MAX_PLOT_LINES),
                 arrangement,
                 module: if kind == TemplateModuleKind::Custom {
                     m.config.module.as_ref().map(ToString::to_string)

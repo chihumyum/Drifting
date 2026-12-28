@@ -806,11 +806,11 @@ impl<'a> BookViewV3<'a> {
                             initial_kv: c.kv("initial_kv"),
                             default_rows: c
                                 .i64("default_rows")
-                                .map(|n| n.max(1) as u32)
+                                .map(plot_lines)
                                 .unwrap_or(default_cfg.default_rows),
                             default_cols: c
                                 .i64("default_cols")
-                                .map(|n| n.max(1) as u32)
+                                .map(plot_lines)
                                 .unwrap_or(default_cfg.default_cols),
                             arrangement: c.kind("arrangement"),
                             module: c.id("module"),
@@ -2802,4 +2802,10 @@ fn selected_timeline_map(
             "timeline parent is absent or not a mergeable map",
         )),
     }
+}
+
+/// How many rows or columns a template's plot grid starts with, as stored:
+/// a book from before there was a limit opens, too.
+fn plot_lines(stored: i64) -> u32 {
+    stored.clamp(1, i64::from(dr_model::v3::MAX_PLOT_LINES)) as u32
 }

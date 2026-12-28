@@ -1441,3 +1441,42 @@ fn an_undone_pin_stays_gone() {
         ["right"]
     );
 }
+
+/// XPL-004: a number a model made up is no ruler layer, and no empty plot
+/// grid has a million rows (TPL-032).
+#[test]
+fn counts_nobody_could_draw_are_refused() {
+    let f = Fixture::new();
+    let refused = |name: &str, args: Value| {
+        let error = f.e.ws().call(&Actor::User, name, args).unwrap_err();
+        assert!(matches!(error, WsError::Invalid(_)), "{name}: {error}");
+    };
+    let pin = |row: u32| json!({"book":f.book,"view":"edit-view","pin":{"id":"far","at":1.0,"label":"远","row":row}});
+    refused("timeline_view.put_pin", pin(1_000_000));
+    f.e.call("timeline_view.put_pin", pin(31));
+    refused(
+        "timeline_view.set_layer_name",
+        json!({"book":f.book,"view":"edit-view","layer":4_000_000_000_u32,"name":"远"}),
+    );
+    // One that is stored already can be edited where it is, and moved back.
+    f.edit_raw(|v| {
+        v.ensure_mergeable_map("pins")
+            .unwrap()
+            .ensure_mergeable_map("far")
+            .unwrap()
+            .insert("row", 1_000_000)
+            .unwrap();
+    });
+    let mut renamed = pin(1_000_000);
+    renamed["pin"]["label"] = json!("改过");
+    f.e.call("timeline_view.put_pin", renamed);
+    f.e.call("timeline_view.put_pin", pin(0));
+
+    let grid = |rows: u32| {
+        json!({"book":f.book,"template":{"id":"tpl-big","name":"大表","modules":[
+            {"id":"mod-grid","kind":"plot_grid","name":"情节规划","config":{"default_rows":rows,"default_cols":1}}
+        ]}})
+    };
+    refused("entry_template.put", grid(1_000_000));
+    f.e.call("entry_template.put", grid(50));
+}

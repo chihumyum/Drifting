@@ -184,6 +184,8 @@ op! {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_owned);
+        // A name beyond the ruler's layers may still be taken away.
+        layer_ok(layer, next.is_none())?;
         let replaced = rec(CollectionV3::TimelineViews, &id).at(["layer_names", layer_key.as_str()]);
         let ((fields, expected), before) = cx.write_book_v3(&slot, Replaces::records([replaced]), move |tx| {
             let tv = view(&tx.view(), id.as_str())?;

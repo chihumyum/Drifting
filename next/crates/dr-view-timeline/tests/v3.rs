@@ -2260,6 +2260,44 @@ fn the_lane_name_column_is_pulled_wider_and_narrower_and_remembered(cx: &mut Tes
     assert_eq!(kept(cx), Some(f64::from(widest)));
 }
 
+/// XPL-004: a pin another build or device put on the millionth layer is on
+/// the last one there is; drawing every layer up to it took the machine.
+#[gpui::test]
+fn a_pin_on_an_impossible_layer_stands_on_the_last(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (host, cx) = visual(cx, &lib, &id);
+    let view = call(&lib, "timeline_view.list", json!({"book":id}))[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    call(
+        &lib,
+        "timeline_view.put_pin",
+        json!({"book":id,"view":view,"pin":{"id":"pin-far-down","at":1.0,"label":"远"}}),
+    );
+    lib.library()
+        .open_doc(&format!("book:{id}"), dr_store::OpenDoc::Existing)
+        .unwrap()
+        .write(dr_store::Origin::Import, move |doc| {
+            doc.get_map("timeline_views")
+                .ensure_mergeable_map(&view)
+                .unwrap()
+                .ensure_mergeable_map("pins")
+                .unwrap()
+                .ensure_mergeable_map("pin-far-down")
+                .unwrap()
+                .insert("row", 1_000_000)
+                .unwrap();
+        })
+        .unwrap();
+    refresh(&host, &lib, &id, cx);
+    wait(cx, |cx| cx.debug_bounds("v3-ruler-layer-31").is_some());
+    assert!(cx.debug_bounds("v3-ruler-layer-32").is_none());
+    let last = cx.debug_bounds("v3-ruler-layer-31").unwrap();
+    let pin = cx.debug_bounds("v3-pin-pin-far-down").unwrap();
+    assert!(last.contains(&pin.center()), "{pin:?} in {last:?}");
+}
+
 #[gpui::test]
 fn the_ruler_draws_layer_bands_without_tick_marks(cx: &mut TestAppContext) {
     let (_dir, lib, id) = seed();

@@ -149,9 +149,7 @@ fn put(
                 return Err(WsError::invalid("module role names an undefined field"));
             }
         }
-        if module.config.default_rows == 0 || module.config.default_cols == 0 {
-            return Err(WsError::invalid("plot dimensions must be positive"));
-        }
+        plot_lines_ok(&module.config)?;
     }
     templates.insert(t.id.clone(), t.clone());
     // References may point to the template being created. The template's
@@ -406,4 +404,16 @@ op! {
         t.modules.retain(|m| m.id.as_str() != input.module);
         put(cx, &input.book, t, Some(&input.module), false)
     }
+}
+
+/// The rows and columns a plot grid starts with, each few enough to draw.
+pub(super) fn plot_lines_ok(config: &m::ModuleConfig) -> Result<()> {
+    let lines = 1..=m::MAX_PLOT_LINES;
+    if lines.contains(&config.default_rows) && lines.contains(&config.default_cols) {
+        return Ok(());
+    }
+    Err(WsError::invalid(format!(
+        "default_rows and default_cols must be from 1 to {}",
+        lines.end()
+    )))
 }

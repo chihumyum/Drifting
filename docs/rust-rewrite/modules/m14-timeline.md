@@ -18,7 +18,7 @@
 
 > 2026-12-12（r1212 分层重命名、从层级新建视图与头栏对齐）：
 >
-> - **标尺分层行内重命名**：`TimelineView` 新增 `layer_names: BTreeMap<u32, String>`（Loro `"layer_names"` 持久化），配字段级可撤销命令 `timeline_view.set_layer_name`（同步兼容单层视图显示 `v3-ruler-layer-label-0`）。点击左侧层名即可行内编辑，留空恢复默认「第 N 层」，删除空层时自动顺移高层的自定义名称。
+> - **标尺分层行内重命名**：`TimelineView` 新增 `layer_names: BTreeMap<u32, String>`（Loro `"layer_names"` 持久化），配字段级可撤销命令 `timeline_view.set_layer_name`（同步兼容单层视图显示 `v3-ruler-layer-label-0`）。点击左侧层名即可行内编辑，留空恢复默认「第 N 层」，删除空层时自动顺移高层的自定义名称。层数最多 32（`MAX_RULER_LAYERS`）；读到更大的层号，那枚钉画在第 32 层，书照常打开。
 > - **移除「泳道来自」覆盖当前视图，改为「从层级新建视图…」**：移除 `⋯` 菜单中直接改写当前视图绑定的「泳道来自」（文案键 `v3Timeline.lanesFrom` 同步移除，保留底层 `timeline_view.set_level` 命令契约）；改为在顶部 `+` 下拉菜单（`新建空白视图` / `从层级新建视图…`）与 `⋯` 菜单中提供 `从层级新建视图…`（`v3Timeline.newViewFromLanes`）。选中层级后调用原子命令 `timeline_view.create_from_level`，新建绑定该层级的视图并将各泳道直属子条目与已有挂名条目一并挂入泳道并顺次排布，一步撤销且不改动原视图。
 > - **头栏对齐与令牌清理**：`model::HEAD` 统一至 `34 px` 并与 `dr-view-plot` 对齐发丝线与内边距；清空 crate 内全部 `.border_1()`/`.border_b_1()` 与 Tailwind 间距速记。
 

@@ -2,6 +2,7 @@
 //! (`tab.*`), book sequence (`book.sequence`), shared project facts and
 //! Project Memory.
 use super::book::BookUpdateIn;
+use super::template::plot_lines_ok;
 use super::*;
 use crate::dto::{FieldInfo, MemoryInfo, Target};
 use crate::naming::{Place, pos_for};
@@ -103,9 +104,7 @@ pub(super) fn validate_project_template(
                     return Err(WsError::invalid("module role names an undefined field"));
                 }
             }
-            if module.config.default_rows == 0 || module.config.default_cols == 0 {
-                return Err(WsError::invalid("plot dimensions must be positive"));
-            }
+            plot_lines_ok(&module.config)?;
         }
         if templates.insert(tpl.id.clone(), tpl.clone()).is_some() {
             return Err(WsError::invalid(

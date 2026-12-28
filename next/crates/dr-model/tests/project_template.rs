@@ -608,6 +608,12 @@ fn rejects_real_ids_dangling_refs_and_structural_violations() {
     );
     assert!(validate_project_template_value(&t).is_err());
 
+    // A plot grid starting with more rows than can be drawn rejected
+    let mut t = minimal_valid_template();
+    t.templates[1].modules[0].config.default_rows = dr_model::v3::MAX_PLOT_LINES + 1;
+    let err = validate_project_template_value(&t).unwrap_err();
+    assert!(matches!(err, ProjectTemplateError::Invalid(ref m) if m.contains("plot dimensions")));
+
     // Dangling symbolic ref in prose link rejected
     let mut t = minimal_valid_template();
     t.entries[2].prose.get_mut("mod-prose").unwrap()[0].runs[0].entities =
