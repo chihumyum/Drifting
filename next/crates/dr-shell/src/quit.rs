@@ -114,7 +114,6 @@ pub fn request(cx: &mut App) {
                     dr_platform::single_instance::set_leaving(false);
                     crate::tray::cancel_quit(cx);
                     crate::release::forget_quit(cx);
-                    let held = crate::release::is_held(cx);
                     crate::release::finish(cx);
                     log::error!("could not prepare to quit: {error}");
                     // With the window closed there is nowhere to say it.
@@ -125,7 +124,7 @@ pub fn request(cx: &mut App) {
                         };
                         cx.update(|cx| {
                             crate::workspace::update_workspace(window, cx, move |ws, _, cx| {
-                                ws.toast_not_quit(stopped(&error, cx), held, cx)
+                                ws.toast_not_quit(stopped(&error, cx), cx)
                             })
                         });
                     })
@@ -149,8 +148,7 @@ fn stopped(error: &str, cx: &App) -> gpui::SharedString {
     crate::strings::tf(cx, k::QUIT_STOPPED, &[("why", &why)])
 }
 
-/// As [`request`], without what is typed and cannot be stored
-/// ([`crate::release::hold`]).
+/// As [`request`], without what could not be stored.
 pub fn give_up(cx: &mut App) {
     if !crate::release::is_releasing(cx) {
         crate::release::give_up(cx);

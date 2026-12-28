@@ -30,7 +30,6 @@ struct Hooks {
     settle: Option<Settle>,
     store_drafts: Option<StoreDrafts>,
     before_exit: Vec<BeforeExit>,
-    held: bool,
     given_up: bool,
 }
 
@@ -163,25 +162,23 @@ pub(crate) fn exit_now(cx: &mut App) {
     }
 }
 
-/// Something typed cannot be stored as it is, and holds this release: a quit
-/// offers to go without it ([`crate::quit::give_up`]).
-pub fn hold(cx: &mut App) {
-    cx.default_global::<Hooks>().held = true;
-}
-
-pub(crate) fn is_held(cx: &App) -> bool {
-    cx.try_global::<Hooks>().is_some_and(|h| h.held)
-}
-
-/// The author goes without what cannot be stored: the next release does not
-/// wait for it.
+/// The author goes without what cannot be stored: nothing that fails in the
+/// next release stops it.
 pub(crate) fn give_up(cx: &mut App) {
     cx.default_global::<Hooks>().given_up = true;
 }
 
-/// Whether this release goes without what cannot be stored.
-pub fn gives_up(cx: &App) -> bool {
-    cx.try_global::<Hooks>().is_some_and(|h| h.given_up)
+/// What a step of a release came to. Once the author goes without what
+/// cannot be stored ([`give_up`]), a failure is only logged.
+fn passed(step: Result<(), String>, app: &gpui::AsyncApp) -> Result<(), String> {
+    let given_up = |cx: &mut App| cx.default_global::<Hooks>().given_up;
+    match step {
+        Err(error) if app.update(given_up) => {
+            log::warn!("the app goes without it: {error}");
+            Ok(())
+        }
+        step => step,
+    }
 }
 
 /// New work and another quit/replacement must wait while this is true.
@@ -197,7 +194,6 @@ pub(crate) fn begin(cx: &mut App) -> Option<LocalBoxFuture<'static, Result<(), S
         return None;
     }
     hooks.preparing = true;
-    hooks.held = false;
     let mut before = std::mem::take(&mut hooks.before);
     let futures: Vec<_> = before
         .iter_mut()
@@ -226,11 +222,10 @@ pub(crate) fn begin(cx: &mut App) -> Option<LocalBoxFuture<'static, Result<(), S
             // A failing service must not drop another service's unfinished
             // shutdown: it may still be waiting for a durable tool write.
             let results = futures::future::join_all(futures).await;
-            frozen?;
-            results
-                .into_iter()
-                .collect::<Result<Vec<_>, _>>()
-                .map(|_| ())?;
+            passed(frozen, &app)?;
+            for result in results {
+                passed(result, &app)?;
+            }
             let failed =
                 app.update(|cx| crate::t(cx, dr_i18n::keys::k4_pages::SAVE_FAILED).to_string());
             // Construct checkpoint futures only now. Capturing a frontier in
@@ -240,7 +235,7 @@ pub(crate) fn begin(cx: &mut App) -> Option<LocalBoxFuture<'static, Result<(), S
             let mut result = Ok(());
             for checkpoint in &mut checkpoints {
                 let future = app.update(|cx| catch_unwind(AssertUnwindSafe(|| checkpoint(cx))));
-                result = match future {
+                let step = match future {
                     Ok(future) => AssertUnwindSafe(future)
                         .catch_unwind()
                         .await
@@ -253,6 +248,7 @@ pub(crate) fn begin(cx: &mut App) -> Option<LocalBoxFuture<'static, Result<(), S
                         Err(failed.clone())
                     }
                 };
+                result = passed(step, &app);
                 if result.is_err() {
                     break;
                 }
