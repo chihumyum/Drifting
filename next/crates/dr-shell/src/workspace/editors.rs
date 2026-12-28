@@ -671,10 +671,16 @@ impl Workspace {
                 if doc.starts_with("body:") {
                     self.unchecked.insert(doc.clone());
                 }
+                // The page that is being written in: another page with the
+                // same text (the read-through) has not taken the words yet.
                 let key = self
                     .editors
                     .iter()
-                    .find(|(_, p)| p.docs(cx).contains(&doc))
+                    .find(|(_, p)| {
+                        p.views()
+                            .iter()
+                            .any(|v| matches!(v, PageView::Doc(e) if e == editor))
+                    })
                     .map(|(k, _)| k.clone());
                 if let Some(key) = key {
                     self.report_words(&key, Some(&doc), cx);

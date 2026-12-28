@@ -765,6 +765,8 @@ pub mod v3 {
         pub filter_kind: Option<ListFilter>,
         pub folded: BTreeSet<String>,
         pub rows: Rc<Vec<Row>>,
+        /// The words the rows show ([`dr_shell::book::v3::BookV3`]'s count).
+        words_seen: u64,
         updated: UpdatedMap,
         focus: Option<FocusHandle>,
         /// The keyboard's stops, in order (KB; empty where it walks
@@ -950,7 +952,9 @@ pub mod v3 {
             if let Some(ws) = &ws {
                 this._observers
                     .push(cx.observe(ws, |this: &mut LevelDisplay, ws, cx| {
-                        if this.sync_workspace_memory(ws.read(cx)) {
+                        let words = ws.read(cx).book.v3().map_or(0, |v| v.words_revision());
+                        let counted = std::mem::replace(&mut this.words_seen, words) != words;
+                        if this.sync_workspace_memory(ws.read(cx)) || counted {
                             cx.notify();
                         }
                     }));
@@ -1082,6 +1086,7 @@ pub mod v3 {
                 filter_kind: None,
                 folded,
                 rows: Rc::default(),
+                words_seen: 0,
                 updated,
                 focus: None,
                 stops: Rc::default(),

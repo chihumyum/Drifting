@@ -3641,3 +3641,74 @@ fn a_link_and_settings_open_the_window_when_there_is_none(cx: &mut TestAppContex
         std::thread::sleep(Duration::from_millis(2));
     }
 }
+
+/// X-jny-2: with the read-through kept in a tab behind, the count was the
+/// one before the last keystrokes.
+#[gpui::test]
+fn the_words_counted_are_those_of_the_page_written_in(cx: &mut TestAppContext) {
+    let (_dir, lib) = slow_clock();
+    let (view, cx) = setup_with(cx, SettingsFile::in_memory(), None, Some(lib.clone()));
+    wait_for(&view, cx, |ws| !ws.book.is_empty());
+    let (chapter, whole) = view.read_with(cx, |ws, _| {
+        let chapter = chapter_of(ws, 0);
+        let id = match &chapter {
+            Target::Entry { id, .. } => id.to_string(),
+            _ => unreachable!(),
+        };
+        let parent = ws.book.v3().unwrap().entry(&id).unwrap().parent.clone();
+        let parent = parent.expect("in the manuscript");
+        (chapter, Target::Book(parent.parse().unwrap()))
+    });
+    view.update(cx, |ws, cx| ws.open(whole.clone(), Open::KEEP, cx));
+    open_page(&view, cx, &whole);
+    view.update(cx, |ws, cx| ws.open(chapter.clone(), Open::KEEP, cx));
+    let editor = open_editor(&view, cx, &chapter);
+    let doc = editor.read_with(cx, |e, _| e.doc_id().to_owned());
+    select(&editor, 0..0, cx);
+    let live = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            dr_view_stats::LiveWords::read(cx)
+                .docs
+                .get(&doc)
+                .map(|m| m.words)
+        })
+    };
+    let before = live(cx).expect("counted while it is open");
+    for n in 1..=3 {
+        type_text(cx, "一二三四五六七八九十");
+        assert_eq!(live(cx), Some(before + 10 * n));
+    }
+}
+
+/// X-upd-7: a notice that came while the bookshelf was up said nothing.
+#[gpui::test]
+fn a_notice_says_so_on_the_bookshelf_too(cx: &mut TestAppContext) {
+    let (_dir, lib) = slow_clock();
+    let (view, cx) = setup_with(cx, SettingsFile::in_memory(), None, Some(lib));
+    wait_for(&view, cx, |ws| !ws.book.is_empty());
+    view.update_in(cx, |ws, window, cx| {
+        let bell = cx.new(|_| {
+            Some(gpui::Bounds {
+                origin: gpui::point(gpui::px(200.0), gpui::px(8.0)),
+                size: gpui::size(gpui::px(28.0), gpui::px(28.0)),
+            })
+        });
+        dr_shell::pages::set_shelf(cx, move |_, _, cx| dr_shell::pages::ShelfPage {
+            view: cx.new(|_| Blank).into(),
+            bell: Some(bell.clone()),
+        });
+        assert!(ws.show_shelf(window, cx));
+    });
+    draw(cx);
+    assert!(cx.debug_bounds("notification-arrival-flash").is_none());
+    cx.update(|_, cx| {
+        dr_shell::notifications::Notifications::post(
+            dr_shell::notifications::Source::Update,
+            "上次出了故障",
+            cx,
+        );
+    });
+    view.update(cx, |_, cx| cx.notify());
+    draw(cx);
+    assert!(cx.debug_bounds("notification-arrival-flash").is_some());
+}

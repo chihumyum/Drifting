@@ -1178,8 +1178,10 @@ impl Workspace {
                         && cur_rev.is_some()
                         && cur_rev == new_rev
                         && self.book.v3().map(|v| &v.layouts) == book.v3().map(|v| &v.layouts)
-                        && self.book.v3().map(|v| &v.entry_words)
-                            == book.v3().map(|v| &v.entry_words);
+                        && match (self.book.v3(), book.v3()) {
+                            (Some(shown), Some(read)) => shown.same_words(read),
+                            (shown, read) => shown.is_none() && read.is_none(),
+                        };
                     if book.id != self.book_id {
                         self.book_id = book.id.clone();
                         self.restore_layout(cx);
@@ -1271,7 +1273,9 @@ impl Workspace {
             ) || matches!(
                 event,
                 WsEvent::Local(c)
-                    if undo::is_journal_row(c) || dr_workspace::caught_up_book(c).is_some()
+                    if undo::is_journal_row(c)
+                        || dr_workspace::caught_up_book(c).is_some()
+                        || indexed_body(c).is_some()
             ) {
                 let _ = tx.unbounded_send(event.clone());
             }
@@ -1302,6 +1306,7 @@ impl Workspace {
         let mut book_purged = false;
         let mut gone = Vec::new();
         let mut journal = Vec::new();
+        let mut written = std::collections::BTreeSet::new();
         for event in events {
             match event {
                 WsEvent::SaveFailed(book) if book.as_str() == self.book_id => {
@@ -1320,6 +1325,11 @@ impl Workspace {
                     if dr_workspace::caught_up_book(&c) == Some(self.book_id.as_str()) =>
                 {
                     reload_book = true;
+                }
+                // One body's words, once its writing paused: the lists and
+                // the hover cards count it, the book is not read again.
+                WsEvent::Local(c) if indexed_body(&c).is_some() => {
+                    written.insert(c.key);
                 }
                 // The lists are the book's content. Writing days and saved
                 // checkpoints live in their own documents (`Stats`,
@@ -1363,6 +1373,17 @@ impl Workspace {
         }
         if !journal.is_empty() {
             self.journal_recorded(journal, cx);
+        }
+        if !reload_book && let (Some(lib), Some(v3)) = (&self.library, self.book.v3()) {
+            let mut changed = false;
+            for doc in written {
+                if let Ok(Some(stats)) = lib.library().doc_stats(&doc) {
+                    changed |= v3.set_body_words(&doc, stats.words);
+                }
+            }
+            if changed {
+                cx.notify();
+            }
         }
         if book_purged {
             self.editors.clear();
@@ -2631,6 +2652,12 @@ impl Render for Workspace {
     }
 }
 
+/// The body (`body:<entry>/<module>`) an index change is about.
+fn indexed_body(change: &dr_store::LocalChange) -> Option<&str> {
+    (dr_workspace::is_text_index(change) && change.key.starts_with("body:"))
+        .then_some(change.key.as_str())
+}
+
 impl Workspace {
     /// The desktop's three columns, the pills over them.
     fn desktop(
@@ -2875,6 +2902,10 @@ impl Workspace {
         // once it says so.
         let first_run = sea::first_run_layer(self, cx);
         let shelf_shows = first_run.as_ref().is_none_or(|(_, shows)| *shows);
+        let arrival = first_run
+            .is_none()
+            .then(|| sidebar::arrival_flash(self, window, cx))
+            .flatten();
         let root = div()
             .id("workspace")
             .key_context(keymap::WORKSPACE)
@@ -2896,6 +2927,7 @@ impl Workspace {
             .when(self.notifications_open, |el| {
                 el.child(sidebar::notification_center(self, window, cx))
             })
+            .children(arrival)
             .children(crate::release::curtain(window, cx));
         let root = self.on_actions(root, cx);
         let root = self.on_file_drop(root);
