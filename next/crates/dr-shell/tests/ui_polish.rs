@@ -460,6 +460,19 @@ fn the_split_seams_pill_is_clear_glass(cx: &mut TestAppContext) {
             through.is_empty(),
             "the seam's line stops at the pill: {through:?}"
         );
+        // Nothing is drawn along the top of the half in use: the author had
+        // the blue line there taken away (2026-12-28).
+        let top: Vec<_> = window
+            .painted_quads()
+            .into_iter()
+            .filter(|q| {
+                q.bounds.origin.y.0 <= 0.5
+                    && q.bounds.size.height.0 <= 3.0 * scale
+                    && q.bounds.size.width.0 > 200.0 * scale
+            })
+            .map(|q| q.bounds)
+            .collect();
+        assert!(top.is_empty(), "a line along a half's top: {top:?}");
         // Both halves lie under it: the right one covered half of it (the
         // author, 2026-12-28: 「中间的按钮被遮挡了」).
         let quads = window.painted_quads();

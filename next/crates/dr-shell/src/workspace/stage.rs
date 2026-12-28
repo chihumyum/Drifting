@@ -181,7 +181,6 @@ pub fn mid(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>)
             let index = active.unwrap_or(0);
             let ratio = split.ratio;
             let theme = Theme::of(window, cx);
-            let accent = theme.palette.accent;
             let side = |which: PageSide, cx: &mut Context<Workspace>| {
                 let leaf = split.side(which).clone();
                 let focused = split.focused == which;
@@ -215,17 +214,6 @@ pub fn mid(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>)
                         &entity,
                         look,
                     ))
-                    .when(focused, |el| {
-                        el.child(
-                            div()
-                                .absolute()
-                                .top_0()
-                                .left_0()
-                                .right_0()
-                                .h(px(2.0))
-                                .bg(accent.alpha(0.65)),
-                        )
-                    })
             };
             let left_target = split.side(PageSide::Left).target.clone();
             let right_target = split.side(PageSide::Right).target.clone();
