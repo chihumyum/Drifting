@@ -976,13 +976,13 @@ fn dragging_a_card_on_the_board_changes_the_trees_one_order(cx: &mut TestAppCont
         [one.clone(), two.clone()]
     );
 
-    // 第2章 let go on the top of 第1章: before it, in the act and so in
-    // the tree.
+    // 第2章 let go on the left of 第1章, low on it: before it, in the act and
+    // so in the tree. Cards stand side by side.
     let (at_one, at_two) = (card(cx, &one).unwrap(), card(cx, &two).unwrap());
     drag_card(
         cx,
         at_two.center(),
-        point(at_one.center().x, at_one.top() + px(2.0)),
+        point(at_one.left() + px(4.0), at_one.bottom() - px(2.0)),
         Modifiers::none(),
     );
     wait_book(cx, &lib, &book, "第2章 before 第1章", |b| {
@@ -994,13 +994,13 @@ fn dragging_a_card_on_the_board_changes_the_trees_one_order(cx: &mut TestAppCont
         |cx| matches!((card(cx, &two), card(cx, &one)), (Some(a), Some(b)) if a.left() < b.left()),
     );
 
-    // 第3章, in the second act, let go on the bottom of 第1章: it moves
+    // 第3章, in the second act, let go in the room right of 第1章: it moves
     // house into the first act, after 第1章.
     let (at_one, at_three) = (card(cx, &one).unwrap(), card(cx, &three).unwrap());
     drag_card(
         cx,
         at_three.center(),
-        point(at_one.center().x, at_one.bottom() - px(2.0)),
+        point(at_one.right() + px(3.0), at_one.top() + px(2.0)),
         Modifiers::none(),
     );
     wait_book(cx, &lib, &book, "第3章 in the first act", |b| {

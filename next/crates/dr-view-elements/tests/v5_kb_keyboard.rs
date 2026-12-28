@@ -2007,13 +2007,25 @@ fn a_level_rows_add_button_is_inside_the_row_and_clear_of_its_card(cx: &mut Test
     });
     pump(cx);
     assert!(popup(cx).is_none(), "a press on the 「＋」 closes the card");
+    let count = |lib: &Workspace| {
+        Book::load(lib, &book).unwrap().v3().unwrap().levels[&ids.act1]
+            .children
+            .len()
+    };
+    let before = count(&lib);
     cx.simulate_event(MouseUpEvent {
         button: MouseButton::Left,
         position: add.center(),
         modifiers: Modifiers::none(),
         click_count: 1,
     });
-    pump(cx);
+    // A second press at once, a double click: still one entry.
+    click(cx, add.center(), 2);
+    for _ in 0..40 {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        pump(cx);
+    }
+    assert_eq!(count(&lib), before + 1);
 }
 
 /// The keyboard's row has the still ring, beside the brush frame of the

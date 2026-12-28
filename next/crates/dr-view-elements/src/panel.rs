@@ -3237,9 +3237,12 @@ pub mod v3 {
                                             )
                                             .label(t(cx, keys::v3_shell::NEW_ENTRY))
                                             .on_click(
-                                                move |_, window, cx| {
+                                                move |event, window, cx| {
                                                     cx.stop_propagation();
-                                                    run(window, cx);
+                                                    // A double click makes one.
+                                                    if event.click_count() <= 1 {
+                                                        run(window, cx);
+                                                    }
                                                 },
                                             ),
                                         ),
