@@ -484,6 +484,33 @@ fn a_sample_is_untouched_until_something_is_written_in_it() {
         untouched(ws.library()).unwrap(),
         [pride.clone(), a_q.clone()]
     );
+    // Nor does having had it open: the App keeps snapshots of the entries, and
+    // makes the empty document of a description nobody wrote.
+    let docs = || ws.library().docs(Some(&a_q), Some("body")).unwrap();
+    let laid_out = docs().len();
+    let entries: Vec<String> = {
+        let stored = ws.library().load_copy(&format!("book:{a_q}")).unwrap();
+        let book = dr_doc::v3::BookDocV3::load(
+            dr_model::id::BookId::parse(&a_q).unwrap(),
+            dr_doc::peer::random_device_peer(),
+            &[stored.export(loro::ExportMode::Snapshot).unwrap()],
+        )
+        .unwrap();
+        let entries = book.view().entries();
+        entries.iter().map(|e| e.id.to_string()).collect()
+    };
+    for entry in &entries {
+        out(
+            &ws,
+            "entry_snapshot.create",
+            json!({"book": a_q, "entry": entry}),
+        );
+    }
+    assert!(docs().len() > laid_out, "an empty document was made");
+    assert_eq!(
+        untouched(ws.library()).unwrap(),
+        [pride.clone(), a_q.clone()]
+    );
     out(&ws, "book.update", json!({"book": pride, "name": "改了名"}));
     assert_eq!(untouched(ws.library()).unwrap(), [a_q]);
     ws.close();

@@ -366,7 +366,7 @@ fn has_content(lib: &Library) -> Result<bool, String> {
 }
 
 /// The built-in samples in `lib` that are exactly as this build lays them out: nobody
-/// wrote a word in them. A sample an earlier build laid out otherwise is not one of them.
+/// wrote a word in them, though the App may have had them open. A sample an earlier build laid out otherwise is not one of them.
 pub fn untouched(lib: &Library) -> Result<Vec<String>, String> {
     let choices = MappingChoices::default();
     let mut untouched = Vec::new();
@@ -383,7 +383,7 @@ pub fn untouched(lib: &Library) -> Result<Vec<String>, String> {
         let sample = source()
             .and_then(|source| crate::v3::convert(&source, &choices))
             .map_err(|e| e.to_string())?;
-        if crate::v3::is_unmodified_subset(lib, &sample)? {
+        if crate::v3::is_unwritten(lib, &sample)? {
             untouched.push(book);
         }
     }
