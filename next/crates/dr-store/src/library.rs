@@ -1451,6 +1451,16 @@ impl Library {
         Ok(())
     }
 
+    /// Everything committed so far in the database file itself, not only in
+    /// its log: a log somebody deleted under the open library still has the
+    /// words as long as the App runs, and no longer.
+    pub fn checkpoint(&self) -> Result<()> {
+        Ok(self
+            .inner
+            .writer()
+            .query_row("PRAGMA wal_checkpoint(PASSIVE)", [], |_| Ok(()))?)
+    }
+
     /// Make everything committed so far survive a power failure. With
     /// [`Durability::Normal`] a commit survives a crash of the process but not
     /// of the machine. Call this before anything leaves the device (sync
@@ -1458,9 +1468,7 @@ impl Library {
     /// replica already has, and this device would reuse their ids.
     pub fn sync_to_disk(&self) -> Result<()> {
         // A checkpoint syncs the WAL before it copies anything back.
-        self.inner
-            .writer()
-            .query_row("PRAGMA wal_checkpoint(PASSIVE)", [], |_| Ok(()))?;
+        self.checkpoint()?;
         // What leaves the device now must never be reused by an older copy.
         self.raise_watermark()
     }

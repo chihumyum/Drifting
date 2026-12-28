@@ -607,6 +607,9 @@ impl Workspace {
         let (closed, kept) = self.close_slots();
         report.closed = closed;
         report.in_use = kept;
+        if let Err(e) = self.library().checkpoint() {
+            log::warn!("the last words stay in the library's log: {e}");
+        }
         report.ms = started.elapsed().as_secs_f64() * 1e3;
         report
     }
