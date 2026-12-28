@@ -76,7 +76,7 @@
 
 ## 定下的事
 
-**对外调用仍进入同一个 Runtime。** 网络层把目录中的名称包装成现有 `call_tool`，交给应用的 `AgentController::open_external`。外部 scope 和聊天共享工具执行器及读写调度器；没有绕过 M29 的读取覆盖、版本检查、冲突停止、来源回执及 `history.undo_agent`。外部入口仅接受目录中的 Local 工具，不暴露提问、插件调用、模型设置或长任务控制。
+**对外调用仍进入同一个 Runtime。** 网络层把目录中的名称包装成现有 `call_tool`，交给应用的 `AgentController::open_external`。外部 scope 和聊天共享工具执行器及读写调度器；没有绕过 M29 的读取覆盖、版本检查、来源回执及 `history.undo_agent`；和作者撞了只是这一次写不成，重新读再写就行，不会因为撞了两次断开连接。外部入口仅接受目录中的 Local 工具，不暴露提问、插件调用、模型设置或长任务控制。
 
 **目录就是帮手的目录，MCP 不另存一份。** 没开书（或授权只限另一本书）时，`tools/list` 给 `Catalog::new()` 的基础目录。开着书时，`tools/list` 经 Host 的目录来源直接读 `AgentTools::catalog_for_book`：应用适配把帮手（`CompanionTools::shared`）用的同一个 `AgentTools`（克隆共享同一份缓存）交给 `McpGlobal`，在 Agent controller 的读租约下、MCP 反应器的阻塞线程上读，所以聊天和 MCP 的名字、说明、Schema 与 revision 天然一致，换库释放也会等这次读完。列目录不开外部 scope、不写审计或 journal、不排共享调度器；只有调用进入 Runtime。
 

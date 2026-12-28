@@ -1328,6 +1328,7 @@ impl Worker {
                 workspace: self.inner.ws.clone(),
                 access: descriptor.access,
                 sees_images: self.config.sees_images(),
+                external: false,
                 descriptor,
                 _execution: self.inner.executions.enter(),
             };

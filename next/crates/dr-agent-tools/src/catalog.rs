@@ -753,33 +753,39 @@ impl Catalog {
             return json!({"error":{"code":"invalid","message":error.to_string()}});
         }
         let query = search.query.trim().to_lowercase();
-        let terms: Vec<_> = query.split_whitespace().collect();
         let exact = self.entries.iter().any(|e| e.name.to_lowercase() == query);
-        let matches: Vec<_> = self
+        let terms = crate::words::terms(&query);
+        // The best matches first; of the rest, those more than half as good.
+        let mut matches: Vec<(u32, &Entry)> = self
             .entries
             .iter()
-            .filter(|e| {
+            .filter_map(|e| {
                 if exact {
-                    return e.name.to_lowercase() == query;
+                    return (e.name.to_lowercase() == query).then_some((0, e));
                 }
-                let mut haystack = format!("{} {}", e.name, e.description).to_lowercase();
+                let mut about = e.description.to_lowercase();
                 if let Some(action) = &e.action {
-                    haystack.push(' ');
-                    haystack.push_str(&action.display_name.to_lowercase());
-                    haystack.push(' ');
-                    haystack.push_str(&action.description.to_lowercase());
-                    haystack.push(' ');
-                    haystack.push_str(&action.reference.verb.to_lowercase());
-                    haystack.push(' ');
-                    haystack.push_str(&action.target_template_name.to_lowercase());
-                    for seg in &action.path {
-                        haystack.push(' ');
-                        haystack.push_str(&seg.title.to_lowercase());
+                    for part in [
+                        &action.display_name,
+                        &action.description,
+                        &action.reference.verb,
+                        &action.target_template_name,
+                    ]
+                    .into_iter()
+                    .chain(action.path.iter().map(|seg| &seg.title))
+                    {
+                        about.push(' ');
+                        about.push_str(&part.to_lowercase());
                     }
                 }
-                terms.iter().all(|term| haystack.contains(term))
+                let score = crate::words::score(&terms, &e.name.to_lowercase(), &about);
+                (score > 0 || query.is_empty()).then_some((score, e))
             })
             .collect();
+        let best = matches.iter().map(|(score, _)| *score).max().unwrap_or(0);
+        matches.retain(|(score, _)| score * 2 > best || *score == best);
+        matches.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
+        let matches: Vec<&Entry> = matches.into_iter().map(|(_, e)| e).collect();
         let total = matches.len();
         let tools: Vec<_> = matches
             .into_iter()
@@ -1406,7 +1412,7 @@ fn outcome_schema(name: &str, mut output: Value) -> Value {
     // the common Outcome. Lift definitions, do not rewrite or duplicate them.
     let definitions = output.as_object_mut().and_then(|o| o.remove("$defs"));
     if name == "prose.read" {
-        output["properties"]["projection"] = json!({"type":"object","description":"Versioned editable prose projection, with immutable block and comment anchors; returned by the M29 facade."});
+        output["properties"]["projection"] = json!({"type":"object","description":"The document, its version and its comments' anchors; with `projection: true` also the editable text with immutable block and comment anchors. Returned by the M29 facade."});
     }
     if name == "prose.replace" {
         output = json!({"anyOf":[output,{"type":"object","properties":{"unchanged":{"const":true}},"required":["unchanged"],"additionalProperties":false}]});

@@ -298,7 +298,7 @@ M32 的 MCP 入站调用复用同库的 `Runtime`、`ToolExecutor` 和 `tool_gat
 | `scope.close()` | 当场冻结入队并取消待执行调用，后台立即推进清理；返回的 future 等实际工作线程、结算及资源释放。即使调用方不轮询此 future，清理仍继续。 |
 | `scope.session()` / `book()` / `connection_epoch()` / `is_closed()` / `is_settled()` | 提供来源与生命周期查询。closed 表示不再接受调用，settled 才表示工作资源已释放；保留已关闭的克隆不会持有 Workspace。 |
 
-外部入口只接受 `ToolPolicy::Local`，执行前重新核对冻结的工具描述和 revision；`Question` 输出明确失败，不能借外部 session 跳过插件或生图许可。`ToolOutput::Stop` 由核心冻结整个作用域；同一连接后续调用得到 Closed，MCP 保留终止记录，要求显式重连，不自动开新 session 绕过连续冲突限制。
+外部入口只接受 `ToolPolicy::Local`，执行前重新核对冻结的工具描述和 revision；`Question` 输出明确失败，不能借外部 session 跳过插件或生图许可。`ToolOutput::Stop` 由核心冻结整个作用域；同一连接后续调用得到 Closed，MCP 保留终止记录，要求显式重连，不自动开新 session。写作工具对外部连接不用 `Stop`：和作者撞了是普通的冲突，重新读就能再写（`ToolContext::is_external`）。
 
 外部调用取消后仍等待已经进入的读与写。`ToolContext` 的私有执行 lease 随真实工作线程的最后一个 context 克隆释放；该调用的完成通知先等 Workspace 引用释放，再放开共享工具锁。作用域关闭只等自己的工作，控制器切库/退出则等全部 chat、external scope、opening/read reservations，最后调用 `Runtime::drain_tools()`，再释放库引用。原有聊天读取消语义不变。
 

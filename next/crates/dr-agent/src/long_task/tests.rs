@@ -731,6 +731,73 @@ fn bounded_discovery_retains_the_request_and_callable_schema_without_losing_real
     ));
 }
 
+/// A chapter read whole into a small context: the model is told to read less,
+/// and the task goes on. What a write did is never left out.
+#[test]
+fn a_read_that_does_not_fit_is_answered_with_an_error() {
+    use crate::context::{Prepared, prepare};
+    use dr_model::conversation::{ConversationEntry, ConversationEntryKind as Kind};
+    let f = Fixture::new();
+    let snapshot = f.snapshot();
+    let row = |id: &str, kind, payload| ConversationEntry {
+        id: id.into(),
+        session: f.session.clone(),
+        turn: 1,
+        kind,
+        payload,
+    };
+    let result = |call: &str, effects: serde_json::Value, text: String| {
+        row(
+            call,
+            Kind::ToolResult,
+            json!({"call":call,"status":"success","settlements":[],"output":{
+                "output":{"text":text},"effects":effects
+            }}),
+        )
+    };
+    let history = vec![
+        row("request", Kind::User, json!({"text":"Go on."})),
+        row(
+            "assistant",
+            Kind::Assistant,
+            json!({"complete":true,"blocks":[
+                {"kind":"tool_call","call":{"id":"read","name":"call_tool","arguments":{}}},
+                {"kind":"tool_call","call":{"id":"write","name":"call_tool","arguments":{}}}
+            ]}),
+        ),
+        result("read", json!([]), "x".repeat(28_000)),
+        result(
+            "write",
+            json!([{"action":"updated","kind":"entry","id":"e"}]),
+            "done".into(),
+        ),
+    ];
+    let mut config = RunConfig::new(Provider::Local, "synthetic-model");
+    config.capabilities = Some(ModelCapabilities {
+        context_window: Some(10_000),
+        ..Default::default()
+    });
+    let Prepared::Ready {
+        conversation,
+        checkpoint,
+    } = prepare(&config, &snapshot, history.clone(), &[], vec![]).unwrap()
+    else {
+        panic!("the read is answered with an error instead")
+    };
+    assert!(checkpoint.estimated_input_tokens <= checkpoint.input_budget);
+    let at = |id: &str| conversation.iter().find(|e| e.id == id).unwrap();
+    assert_eq!(at("read").payload["status"], "error");
+    assert_eq!(at("read").payload["output"]["error"]["code"], "too_large");
+    assert_eq!(at("write"), &history[3]);
+
+    let mut wrote = history;
+    wrote[2].payload["output"]["effects"] = json!([{"action":"updated","kind":"entry","id":"e"}]);
+    assert!(matches!(
+        prepare(&config, &snapshot, wrote, &[], vec![]).unwrap(),
+        Prepared::TooLarge { .. }
+    ));
+}
+
 #[test]
 fn v3_manifest_keeps_each_body_and_retained_module_as_a_distinct_target() {
     use dr_doc::v3::novel::{MOD_PROSE, TPL_CHAPTER};

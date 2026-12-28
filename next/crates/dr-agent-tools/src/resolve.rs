@@ -110,3 +110,34 @@ pub(crate) fn subjects_common(name: &str, args: &Value) -> Vec<String> {
     }
     out.into_iter().collect()
 }
+
+/// The tool that reads `subject`, for a write refused because it was not
+/// read: a model told only an id guesses names.
+pub(crate) fn read_of(subject: &str) -> Option<&'static str> {
+    // 「paragraph in prose:…」 is read as the prose is.
+    let subject = subject.rsplit(' ').next().unwrap_or(subject);
+    let (domain, id) = subject.split_once(':').unwrap_or((subject, ""));
+    Some(match domain {
+        "book" => "book.get",
+        "project" | "tab" => "project.get",
+        "entry" if matches!(id, "*" | "all" | "roots") => "entry.list",
+        "entry" => "entry.get",
+        "level" => "entry.list",
+        "entry_template" => "entry_template.list",
+        "module" | "module_inline" => "module.read",
+        "module_custom" => "module.read_custom",
+        "custom_module" => "custom_module.get",
+        "project_template" => "project_template.get",
+        "prose" | "body" | "template" => "prose.read",
+        "relation_type" | "relation_row" => "relation_type.list",
+        "membership" => "membership.list",
+        "timeline_view" => "timeline_view.list",
+        "comment" => "comment.list",
+        "fact" => "fact.list",
+        "memory" => "memory.list",
+        "asset" => "asset.list",
+        "asset_folder" => "asset_folder.list",
+        "layout" => "layout.get",
+        _ => return None,
+    })
+}
