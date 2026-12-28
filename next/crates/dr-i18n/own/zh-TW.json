@@ -836,7 +836,11 @@
     "viewOriginal": "查看原文",
     "wholeFile": "整個檔案",
     "writeComment": "寫批註",
-    "oneEntryOnly": "批註只能寫在同一個條目的字上。"
+    "oneEntryOnly": "批註只能寫在同一個條目的字上。",
+    "goneElsewhere": "這條批註已經在別處刪掉了。",
+    "saveAsNew": "另存成新的一條",
+    "dropWords": "不要了",
+    "unsavedComment": "審閱裡有一條批註沒存好，先處理好它。"
   },
   "v3Settings": {
     "codeCopied": "已複製",

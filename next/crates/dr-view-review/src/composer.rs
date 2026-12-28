@@ -15,6 +15,7 @@ use dr_editor::assist::phone::card_button;
 use dr_editor::decor::ReviewFocus;
 use dr_editor::{ChapterEditor, CommentEditor, CommentEditorEvent, CommentEditorOptions};
 use dr_i18n::{I18n, Locale, Platform, keys};
+use dr_model::id::CommentId;
 use dr_model::v3::RichText;
 use dr_ui::Theme;
 use dr_ui::components::{Button, IconButton};
@@ -63,6 +64,8 @@ pub enum Anchor {
 pub struct CommentComposer {
     ws: Workspace,
     book: String,
+    /// The comment's, whichever try writes it ([`CommentCreateIn::id`]).
+    id: CommentId,
     target: Target,
     module: Option<String>,
     /// The file a rectangle is drawn on (an asset id).
@@ -467,6 +470,7 @@ impl CommentComposer {
         CommentComposer {
             ws,
             book,
+            id: CommentId::new_v7(),
             target,
             module,
             asset,
@@ -499,6 +503,11 @@ impl CommentComposer {
     /// Names what the comment is on (a phone shows it over the field).
     pub fn set_quote(&mut self, quote: impl Into<SharedString>) {
         self.quote = quote.into();
+    }
+
+    /// The last try to save it did not: it says so, and keeps the words.
+    pub fn failed(&self) -> bool {
+        self.error.is_some()
     }
 
     /// Nothing is written in it yet.
@@ -557,6 +566,7 @@ impl CommentComposer {
         };
         let input = CommentCreateIn {
             book: self.book.clone(),
+            id: Some(self.id.to_string()),
             // Written in the composer: by hand (marker and checklist comments
             // are only projected from prose).
             origin: Some("manual".into()),

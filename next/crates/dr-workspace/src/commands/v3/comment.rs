@@ -387,6 +387,12 @@ pub struct CommentListIn {
 #[schemars(rename = "CommentCreateInV3")]
 pub struct CommentCreateIn {
     pub book: String,
+    /// The id it gets. The app gives one so that a comment tried again after
+    /// a write that did not reach the disk is written over what that write
+    /// left in the open book, and is not a second one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(skip)]
+    pub id: Option<String>,
     /// Module on `target` (any module kind on an entry).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub module: Option<String>,
@@ -657,7 +663,10 @@ op! {
                 Ok(())
             })?;
         }
-        let id = CommentId::new_v7();
+        let id = match input.id.as_deref() {
+            Some(id) => pid("comment", id)?,
+            None => CommentId::new_v7(),
+        };
         let body = planned_body(cx, &slot, target.as_ref(), None, &input.body)?;
         let (i2, an) = (id.clone(), input.author_name.clone());
         let author = cx.actor().comment_author();

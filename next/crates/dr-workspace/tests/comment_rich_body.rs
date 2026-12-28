@@ -246,6 +246,7 @@ fn rich_comment_create_lists_clean_linked_text_and_persists_full_rich_text() {
         .run::<CommentCreate>(
             &Actor::User,
             CommentCreateIn {
+                id: None,
                 book: book.clone(),
                 module: None,
                 part: None,

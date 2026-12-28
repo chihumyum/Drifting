@@ -850,7 +850,11 @@
     "viewOriginal": "Voir l'original",
     "wholeFile": "Fichier entier",
     "writeComment": "Écrire un commentaire",
-    "oneEntryOnly": "Un commentaire ne peut porter que sur le texte d’une seule entrée."
+    "oneEntryOnly": "Un commentaire ne peut porter que sur le texte d’une seule entrée.",
+    "goneElsewhere": "Ce commentaire a été supprimé ailleurs.",
+    "saveAsNew": "Enregistrer comme nouveau",
+    "dropWords": "Abandonner",
+    "unsavedComment": "Un commentaire dans la révision n’est pas enregistré. Occupez-vous-en d’abord."
   },
   "v3Settings": {
     "codeCopied": "Copié",

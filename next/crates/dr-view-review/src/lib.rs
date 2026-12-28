@@ -64,6 +64,13 @@ pub fn bindings() -> Vec<KeyBinding> {
     )]
 }
 
+/// What changed in a book, as a Review tab reads it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Changed {
+    Book,
+    Prose,
+}
+
 struct Hub {
     lib: Option<Workspace>,
     subscription: Option<Subscription>,
@@ -76,14 +83,19 @@ impl Global for Hub {}
 /// start-up.
 pub fn init(lib: Option<Workspace>, cx: &mut App) {
     let _ = agent_bridge::ensure_tracker(cx);
-    let (tx, mut rx) = futures::channel::mpsc::unbounded::<(String, bool)>();
+    let (tx, mut rx) = futures::channel::mpsc::unbounded::<(String, Changed)>();
     let subscription = lib.as_ref().map(|lib| {
         lib.subscribe(move |e| {
             // Comments, their targets and the entries they hang on are the
             // book's content. (Writing days and saved checkpoints live beside
             // the book document and have events of their own.)
-            if let WsEvent::Book(b) = e {
-                let _ = tx.unbounded_send((b.book.to_string(), true));
+            let changed = match e {
+                WsEvent::Book(b) => Some((b.book.to_string(), Changed::Book)),
+                WsEvent::Prose(p) => p.book.as_ref().map(|b| (b.to_string(), Changed::Prose)),
+                _ => None,
+            };
+            if let Some(changed) = changed {
+                let _ = tx.unbounded_send(changed);
             }
         })
     });
@@ -106,11 +118,13 @@ pub fn init(lib: Option<Workspace>, cx: &mut App) {
                     .unwrap_or_default();
                 for view in views {
                     view.update(cx, |v, cx| {
-                        if books
-                            .iter()
-                            .any(|(book, legacy)| book == &v.book && (*legacy || v.is_v3()))
-                        {
+                        let has = |what| books.iter().any(|(b, w)| *b == v.book && *w == what);
+                        let (book, prose) = (has(Changed::Book), has(Changed::Prose));
+                        if book {
                             v.schedule(cx);
+                        }
+                        if prose {
+                            v.prose_changed(cx);
                         }
                     });
                 }
@@ -148,6 +162,11 @@ pub fn settle_for_release(
         .map(|h| h.views.values().cloned().collect())
         .unwrap_or_default();
 
+    // The errors are for the log; the author reads this.
+    let said = views
+        .first()
+        .map(|view| view.read(cx).unsaved_message())
+        .unwrap_or_default();
     let mut targets = Vec::with_capacity(views.len());
     for view in views {
         view.update(cx, |v, cx| {
@@ -185,7 +204,8 @@ pub fn settle_for_release(
         }
 
         if let Some(err) = first_err {
-            return Err(err);
+            log::warn!("review: not saved: {err}");
+            return Err(said);
         }
 
         app.update(|cx| {
@@ -193,7 +213,8 @@ pub fn settle_for_release(
                 if let Some(view) = weak.upgrade()
                     && let Some(err) = view.read(cx).open_draft_error()
                 {
-                    return Err(err);
+                    log::warn!("review: not saved: {err}");
+                    return Err(said);
                 }
             }
             Ok(())

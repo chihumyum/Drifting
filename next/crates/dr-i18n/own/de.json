@@ -844,7 +844,11 @@
     "viewOriginal": "Original anzeigen",
     "wholeFile": "Ganze Datei",
     "writeComment": "Kommentar schreiben",
-    "oneEntryOnly": "Ein Kommentar kann nur zu Text in einem Eintrag stehen."
+    "oneEntryOnly": "Ein Kommentar kann nur zu Text in einem Eintrag stehen.",
+    "goneElsewhere": "Dieser Kommentar wurde anderswo gelöscht.",
+    "saveAsNew": "Als neuen speichern",
+    "dropWords": "Verwerfen",
+    "unsavedComment": "Ein Kommentar in der Prüfung ist nicht gespeichert. Bitte zuerst darum kümmern."
   },
   "v3Settings": {
     "codeCopied": "Kopiert",

@@ -844,7 +844,11 @@
     "viewOriginal": "View original",
     "wholeFile": "Whole file",
     "writeComment": "Write comment",
-    "oneEntryOnly": "A comment can only be on text in one entry."
+    "oneEntryOnly": "A comment can only be on text in one entry.",
+    "goneElsewhere": "This comment was deleted somewhere else.",
+    "saveAsNew": "Save as a new one",
+    "dropWords": "Discard",
+    "unsavedComment": "A comment in Review is not saved. See to it first."
   },
   "v3Settings": {
     "codeCopied": "Copied",

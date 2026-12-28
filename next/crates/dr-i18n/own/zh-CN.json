@@ -831,7 +831,11 @@
     "viewOriginal": "查看原文",
     "wholeFile": "整个文件",
     "writeComment": "写批注",
-    "oneEntryOnly": "批注只能写在同一个条目的字上。"
+    "oneEntryOnly": "批注只能写在同一个条目的字上。",
+    "goneElsewhere": "这条批注已经在别处删掉了。",
+    "saveAsNew": "另存成新的一条",
+    "dropWords": "不要了",
+    "unsavedComment": "审阅里有一条批注没存好，先处理好它。"
   },
   "v3Settings": {
     "codeCopied": "已复制",

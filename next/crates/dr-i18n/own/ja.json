@@ -836,7 +836,11 @@
     "viewOriginal": "原文を表示",
     "wholeFile": "ファイル全体",
     "writeComment": "コメントを書く",
-    "oneEntryOnly": "コメントは一つの項目の本文にだけ付けられます。"
+    "oneEntryOnly": "コメントは一つの項目の本文にだけ付けられます。",
+    "goneElsewhere": "このコメントは別の場所で削除されました。",
+    "saveAsNew": "新しいコメントとして保存",
+    "dropWords": "破棄",
+    "unsavedComment": "レビューに保存できていないコメントがあります。先に対応してください。"
   },
   "v3Settings": {
     "codeCopied": "コピーしました",

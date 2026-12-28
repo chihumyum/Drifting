@@ -850,7 +850,11 @@
     "viewOriginal": "Ver original",
     "wholeFile": "Arquivo inteiro",
     "writeComment": "Escrever comentário",
-    "oneEntryOnly": "Um comentário só pode ficar no texto de uma entrada."
+    "oneEntryOnly": "Um comentário só pode ficar no texto de uma entrada.",
+    "goneElsewhere": "Este comentário foi excluído em outro lugar.",
+    "saveAsNew": "Salvar como novo",
+    "dropWords": "Descartar",
+    "unsavedComment": "Há um comentário não salvo na revisão. Resolva-o primeiro."
   },
   "v3Settings": {
     "codeCopied": "Copiado",

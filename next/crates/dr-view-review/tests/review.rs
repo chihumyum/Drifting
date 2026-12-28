@@ -4,6 +4,8 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use dr_editor::decor::ReviewFocus;
@@ -12,13 +14,13 @@ use dr_i18n::{Locale, Platform};
 
 use dr_store::Library;
 use dr_view_review::{
-    CommentComposer, OriginFilter, ReviewView, StatusFilter,
+    CommentComposer, ComposerEvent, OriginFilter, ReviewView, StatusFilter,
     agent_bridge::{self, CommentAgentRequest, CompanionFocusRequest, ConversationPinwheel},
 };
 use dr_workspace::{Actor, NavTarget, Workspace, WorkspaceOptions, library_options};
 use gpui::{
-    Context, Entity, IntoElement, ParentElement, Render, Styled, TestAppContext, VisualTestContext,
-    Window, div,
+    Context, Entity, IntoElement, Modifiers, ParentElement, Render, Styled, TestAppContext,
+    VisualTestContext, Window, div,
 };
 use serde_json::{Value, json};
 
@@ -35,8 +37,15 @@ fn out(ws: &Workspace, name: &str, input: Value) -> Value {
 }
 
 fn env() -> Env {
+    env_with(None)
+}
+
+/// `faults`: how many more writes do not reach the disk.
+fn env_with(faults: Option<Arc<AtomicUsize>>) -> Env {
     let dir = tempfile::tempdir().unwrap();
-    let lib = Library::open(dir.path(), library_options("test")).unwrap();
+    let mut options = library_options("test");
+    options.append_faults = faults;
+    let lib = Library::open(dir.path(), options).unwrap();
     let ws = Workspace::open(lib, WorkspaceOptions::default()).unwrap();
     let book = out(&ws, "project.create", json!({"name": "审阅"}))["id"]
         .as_str()
@@ -312,10 +321,207 @@ fn the_composer_writes_a_comment_on_the_selection(cx: &mut TestAppContext) {
     assert_eq!(jump.as_deref(), made["id"].as_str());
 }
 
+/// The disk is full when a comment is saved: the composer keeps what was
+/// written, and saving it again once there is room makes one comment of it
+/// (RMS-032: two), with the words it has by then.
+#[gpui::test]
+fn a_comment_tried_again_is_one_comment(cx: &mut TestAppContext) {
+    let faults = Arc::new(AtomicUsize::new(0));
+    let e = env_with(Some(faults.clone()));
+    let one = chapter(&e, "一", "雨夜，钟楼停了。");
+    cx.executor().allow_parking();
+    let (ws, book, doc) = (
+        e.ws.clone(),
+        e.book.clone(),
+        format!("body:{one}/mod-prose"),
+    );
+    let (editor, cx) = cx.add_window_view(move |window, cx| {
+        ChapterEditor::open(ws, &book, &doc, EditorSettings::default(), window, cx).unwrap()
+    });
+    cx.run_until_parked();
+    let prose = editor.read_with(cx, |e, _| e.editor().clone());
+    prose.update_in(cx, |p, window, cx| p.select(0, 3..5, window, cx));
+    redraw(cx);
+    let ws = e.ws.clone();
+    let composer = cx
+        .update(|window, cx| CommentComposer::for_selection(&editor, ws, Locale::ZhCn, window, cx))
+        .unwrap();
+    let done: Rc<RefCell<bool>> = Rc::default();
+    let seen = done.clone();
+    let _done = cx.update(|_, cx| {
+        cx.subscribe(&composer, move |_, event: &ComposerEvent, _| {
+            *seen.borrow_mut() |= *event == ComposerEvent::Done;
+        })
+    });
+    faults.store(usize::MAX, Ordering::Relaxed);
+    composer.update(cx, |c, cx| {
+        c.set_text("钟楼", cx);
+        c.save(cx);
+    });
+    assert!(wait_for(cx, |cx| composer.read_with(cx, |c, _| c.failed())));
+    assert!(!*done.borrow(), "what was written is still in it");
+    faults.store(0, Ordering::Relaxed);
+    composer.update(cx, |c, cx| {
+        c.set_text("钟楼要写清楚", cx);
+        c.save(cx);
+    });
+    assert!(wait_for(cx, |_| *done.borrow()));
+    let texts: Vec<Value> = listed(&e)
+        .iter()
+        .map(|c| c["body"]["text"].clone())
+        .collect();
+    assert_eq!(texts, ["钟楼要写清楚"]);
+}
+
+fn click(cx: &mut VisualTestContext, selector: &'static str) {
+    let at = cx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} is not drawn"))
+        .center();
+    cx.simulate_click(at, Modifiers::default());
+    redraw(cx);
+}
+
+/// 「新建批注」 while the list shows something else: once written it is in
+/// sight, and what could not be written stays in the box (RMS-016).
+#[gpui::test]
+fn a_new_comment_is_in_sight_once_written(cx: &mut TestAppContext) {
+    let faults = Arc::new(AtomicUsize::new(0));
+    let e = env_with(Some(faults.clone()));
+    let one = chapter(&e, "一", "雨夜，钟楼停了。");
+    comment(&e, Some(&one), "note", "一的批注");
+    let target = dr_view_review::v3::Target::Entry {
+        id: one,
+        module: Some("mod-prose".into()),
+    };
+    let (view, _, cx) = open_tab(cx, &e, Some(target));
+    assert!(wait_for(cx, |cx| ids(&view, cx).concat().len() == 1));
+    view.update_in(cx, |v, window, cx| {
+        v.set_origin_filter(OriginFilter::Task, cx);
+        v.set_current_only(true, cx);
+        v.open_floating_composer(window, cx);
+    });
+    redraw(cx);
+    cx.simulate_input("想到一件事");
+    redraw(cx);
+    faults.store(usize::MAX, Ordering::Relaxed);
+    click(cx, "review-test-float-save");
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        cx.debug_bounds("review-new-comment-failed").is_some()
+    }));
+    faults.store(0, Ordering::Relaxed);
+    click(cx, "review-test-float-save");
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        ids(&view, cx).concat().contains(&"想到一件事".to_owned())
+    }));
+    assert!(cx.debug_bounds("review-new-comment").is_none());
+    assert_eq!(listed(&e).len(), 2);
+}
+
+/// 「当前」 writes no name over its one group, so a group folded before it was
+/// turned on is not folded there: the cards were gone with nothing to
+/// unfold them by (RMS-016).
+#[gpui::test]
+fn the_current_group_alone_is_not_folded(cx: &mut TestAppContext) {
+    let e = env();
+    let one = chapter(&e, "一", "雨夜，钟楼停了。");
+    let two = chapter(&e, "二", "二的开头。");
+    let note = comment(&e, Some(&one), "note", "一的批注");
+    comment(&e, Some(&two), "note", "二的批注");
+    let target = dr_view_review::v3::Target::Entry {
+        id: one.clone(),
+        module: Some("mod-prose".into()),
+    };
+    let (view, _, cx) = open_tab(cx, &e, Some(target));
+    assert!(wait_for(cx, |cx| ids(&view, cx).concat().len() == 2));
+    let head: &'static str = format!("review-test-card-head-{note}").leak();
+    view.update(cx, |v, cx| {
+        let group = v
+            .listing()
+            .open
+            .iter()
+            .find(|g| g.items.iter().any(|i| i.id == note))
+            .unwrap()
+            .key();
+        v.toggle_group_collapse(&group, cx)
+    });
+    redraw(cx);
+    assert!(cx.debug_bounds(head).is_none(), "folded");
+    view.update(cx, |v, cx| v.set_current_only(true, cx));
+    redraw(cx);
+    assert!(cx.debug_bounds(head).is_some());
+    view.update(cx, |v, cx| v.set_current_only(false, cx));
+    redraw(cx);
+    assert!(cx.debug_bounds(head).is_none(), "still folded in the list");
+}
+
+/// 创建时快照 has the keyboard: Esc and Enter put it away and give the
+/// keyboard back (X-edt2-6: they went into the text behind it).
+#[gpui::test]
+fn the_snapshot_window_takes_the_keyboard(cx: &mut TestAppContext) {
+    let e = env();
+    let one = chapter(&e, "一", "雨夜，钟楼停了。");
+    let note = comment(&e, Some(&one), "note", "这里");
+    let (view, _, cx) = open_tab(cx, &e, None);
+    cx.update(|_, cx| cx.bind_keys(dr_ui::components::hover_card::key_bindings()));
+    assert!(wait_for(cx, |cx| ids(&view, cx).concat().len() == 1));
+    let text = cx.update(|window, cx| {
+        window.activate_window();
+        cx.focus_handle()
+    });
+    let shown = |cx: &mut VisualTestContext| {
+        redraw(cx);
+        cx.debug_bounds("review-test-snap-dlg").is_some()
+    };
+    for key in ["escape", "enter"] {
+        cx.update(|window, cx| window.focus(&text, cx));
+        view.update_in(cx, |v, window, cx| v.open_snapshot_modal(&note, window, cx));
+        assert!(shown(cx));
+        cx.update(|window, _| assert!(!text.is_focused(window)));
+        cx.simulate_keystrokes(key);
+        assert!(!shown(cx), "{key}");
+        cx.update(|window, _| assert!(text.is_focused(window)));
+    }
+    // Something over it took the keyboard: it is not there afterwards.
+    view.update_in(cx, |v, window, cx| v.open_snapshot_modal(&note, window, cx));
+    assert!(shown(cx));
+    cx.update(|window, cx| window.focus(&text, cx));
+    redraw(cx);
+    assert!(!shown(cx));
+}
+
 #[gpui::test]
 fn the_shortcut_is_a_keystroke_gpui_takes(cx: &mut TestAppContext) {
     // `KeyBinding::new` panics on a keystroke it cannot read.
     cx.update(|cx| cx.bind_keys(dr_view_review::bindings()));
+}
+
+/// A card on screen says whether the words it is on are still what they were,
+/// and follows the prose in it (RMS-003: it said what it had said when it was
+/// last opened).
+#[gpui::test]
+fn a_card_follows_the_prose_in_saying_it_changed(cx: &mut TestAppContext) {
+    let e = env();
+    let one = chapter(&e, "一", "雨夜，钟楼停了。");
+    let note = comment(&e, Some(&one), "note", "这里");
+    let (view, _, cx) = open_tab(cx, &e, None);
+    let changed = |cx: &mut VisualTestContext, is: bool| {
+        wait_for(cx, |cx| {
+            view.read_with(cx, |v, _| {
+                v.original_of(&note).and_then(|o| o.changed) == Some(is)
+            })
+        })
+    };
+    assert!(changed(cx, false), "read for the card, not asked for");
+    let text =
+        e.ws.prose_session(&format!("body:{one}/mod-prose"))
+            .unwrap();
+    text.edit(|t| t.insert_text(1, "中")).unwrap();
+    assert!(changed(cx, true), "a word in the middle of them");
+    text.edit(|t| t.delete(1..2)).unwrap();
+    assert!(changed(cx, false), "and out again");
 }
 
 #[gpui::test]
@@ -3392,6 +3598,100 @@ fn failed_flush_on_dismissed_comment_does_not_permanently_block_settle_for_relea
     cx.update(|_, cx| dr_ui::theme::set_reduce_motion(None, cx));
 }
 
+/// A comment deleted elsewhere (another device, the Agent) while its words
+/// are written: the card says so and offers to save them as a comment of
+/// their own or to drop them, and quitting says what holds it up in words
+/// (X-exp2-4: trying again never went through, and ⌘Q said an id).
+#[gpui::test]
+fn a_comment_deleted_elsewhere_while_written_in_says_so(cx: &mut TestAppContext) {
+    use gpui::{px, size};
+
+    bind_comment_editor_keys(cx);
+    let e = env();
+    let ch = chapter(&e, "第一章", "雨夜，钟楼停了。");
+    let on_words = |body: &str| {
+        let made = out(
+            &e.ws,
+            "comment.create",
+            json!({"book": e.book, "target": {"kind": "entry", "id": ch}, "module": "mod-prose",
+                "range": [3, 5], "body": body}),
+        );
+        made["id"].as_str().unwrap().to_owned()
+    };
+    let (first, second, third) = (on_words("甲"), on_words("乙"), on_words("丙"));
+    let (view, _opened, cx) = open_tab(cx, &e, None);
+    cx.update(|window, _| window.activate_window());
+    cx.simulate_resize(size(px(320.0), px(640.0)));
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(Some(true), cx));
+    assert!(wait_for(cx, |cx| listed_ids(&view, cx).len() == 3));
+    redraw(cx);
+    let write_then_delete = |cx: &mut VisualTestContext, id: &str| {
+        cx.update(|window, cx| view.update(cx, |v, cx| v.open_sheet(id, window, cx)));
+        redraw(cx);
+        cx.simulate_input("·我写的");
+        out(&e.ws, "comment.delete", json!({"book": e.book, "id": id}));
+        assert!(wait_for(cx, |cx| {
+            redraw(cx);
+            cx.debug_bounds("review-sheet-save-new").is_some()
+        }));
+        assert!(cx.debug_bounds("review-sheet-retry").is_none());
+    };
+    let settle = |cx: &mut VisualTestContext| -> Result<(), String> {
+        let done: Rc<RefCell<Option<Result<(), String>>>> = Rc::default();
+        let into = done.clone();
+        cx.spawn(async move |cx| {
+            let fut = cx.update(dr_view_review::settle_for_release);
+            *into.borrow_mut() = Some(fut.await);
+        })
+        .detach();
+        assert!(wait_for(cx, |_| done.borrow().is_some()));
+        done.borrow_mut().take().unwrap()
+    };
+
+    write_then_delete(cx, &first);
+    assert_eq!(
+        settle(cx),
+        Err("审阅里有一条批注没存好，先处理好它。".to_owned())
+    );
+    cx.simulate_input("，又写");
+    click(cx, "review-sheet-save-new");
+    let words = |c: &Value| c["body"]["text"].as_str().unwrap().to_owned();
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        listed(&e).iter().any(|c| words(c) == "甲·我写的，又写")
+            && view.read_with(cx, |v, _| v.sheet_id().is_none())
+    }));
+    let saved = listed(&e)
+        .into_iter()
+        .find(|c| words(c) == "甲·我写的，又写")
+        .unwrap();
+    assert_ne!(saved["id"], first.as_str());
+    assert_eq!(
+        saved["quote"], "钟楼",
+        "on the words the deleted one was on"
+    );
+    assert_eq!(settle(cx), Ok(()));
+
+    write_then_delete(cx, &second);
+    click(cx, "review-sheet-drop");
+    assert!(view.read_with(cx, |v, _| v.sheet_id().is_none()));
+    assert_eq!(settle(cx), Ok(()), "nothing holds the app up");
+    assert!(!listed(&e).iter().any(|c| words(c).starts_with('乙')));
+
+    // Deleted, and the deletion undone: it is saved as if nothing happened.
+    write_then_delete(cx, &third);
+    e.ws.undo(&Actor::User).unwrap().expect("undo delete");
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        listed(&e)
+            .iter()
+            .any(|c| c["id"] == third.as_str() && words(c) == "丙·我写的")
+    }));
+    assert!(cx.debug_bounds("review-sheet-save-new").is_none());
+    assert_eq!(settle(cx), Ok(()));
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(None, cx));
+}
+
 /// 2026-12-23: the filled list deals its groups into fewer columns beside the
 /// sheet, and the clicked comment stays at the height it was clicked at,
 /// closing the sheet included.
@@ -3860,7 +4160,8 @@ fn non_forced_retry_and_revert_clear_stale_failed_error(cx: &mut TestAppContext)
     use gpui::{px, size};
 
     bind_comment_editor_keys(cx);
-    let e = env();
+    let faults = Arc::new(AtomicUsize::new(0));
+    let e = env_with(Some(faults.clone()));
     let ch = chapter(&e, "第一章", "雨夜，钟楼停了。");
     let cid = comment(&e, Some(&ch), "comment", "初稿");
 
@@ -3876,7 +4177,7 @@ fn non_forced_retry_and_revert_clear_stale_failed_error(cx: &mut TestAppContext)
     let editor = view.read_with(cx, |v, _| v.sheet_editor()).unwrap();
     cx.simulate_input("·失败一次");
     redraw(cx);
-    out(&e.ws, "comment.delete", json!({"book": e.book, "id": cid}));
+    faults.store(usize::MAX, Ordering::Relaxed);
     view.update(cx, |v, cx| v.flush_sheet_edit(false, cx));
     assert!(wait_for(cx, |cx| {
         redraw(cx);
@@ -3886,7 +4187,7 @@ fn non_forced_retry_and_revert_clear_stale_failed_error(cx: &mut TestAppContext)
             })
     }));
 
-    e.ws.undo(&Actor::User).unwrap().expect("restore comment");
+    faults.store(0, Ordering::Relaxed);
     view.update(cx, |v, cx| v.flush_sheet_edit(false, cx));
     assert!(
         view.read_with(cx, |v, _| v.sheet_error().is_none()),
@@ -3899,7 +4200,7 @@ fn non_forced_retry_and_revert_clear_stale_failed_error(cx: &mut TestAppContext)
     }));
 
     cx.simulate_input("·再失败");
-    out(&e.ws, "comment.delete", json!({"book": e.book, "id": cid}));
+    faults.store(usize::MAX, Ordering::Relaxed);
     view.update(cx, |v, cx| v.flush_sheet_edit(false, cx));
     assert!(wait_for(cx, |cx| {
         redraw(cx);
@@ -4322,9 +4623,10 @@ fn unfilled_hiding_filters_collapse_fold_and_scope_clear_sheet_while_external_de
         cx.debug_bounds("review-card-expanded").is_some(),
         "externally deleted conflicted card must remain rendered in unfilled mode"
     );
+    // Nothing is left to save it over: its words are kept another way.
     assert!(
-        cx.debug_bounds("review-sheet-retry").is_some(),
-        "conflict retry UI must remain visible after external deletion"
+        cx.debug_bounds("review-sheet-save-new").is_some(),
+        "what to do with the words must remain visible after external deletion"
     );
     assert_eq!(
         editor2.read_with(cx, |ed, cx| ed.text(cx)),
@@ -4336,8 +4638,8 @@ fn unfilled_hiding_filters_collapse_fold_and_scope_clear_sheet_while_external_de
     redraw(cx);
     assert!(
         cx.debug_bounds("review-card-expanded").is_some()
-            && cx.debug_bounds("review-sheet-retry").is_some(),
-        "collapsing a group with a conflicted draft must keep the conflict visible"
+            && cx.debug_bounds("review-sheet-save-new").is_some(),
+        "collapsing a group with an unsaved draft must keep it visible"
     );
 
     cx.update(|_, cx| dr_ui::theme::set_reduce_motion(None, cx));
