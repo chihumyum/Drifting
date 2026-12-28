@@ -2300,3 +2300,49 @@ fn the_keyboard_follows_the_cards_rows(cx: &mut TestAppContext) {
         in_tree(&ws, cx, &ch[1])
     });
 }
+
+/// ENT-025: 「移动到…」 and 「归属到」 opened from the row give the keyboard
+/// back to it, done or not: ⌘Z then takes back the move, not the last words.
+#[gpui::test]
+fn a_dialog_opened_from_a_row_gives_the_keyboard_back_to_it(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = seed();
+    let ids = ids(&lib, &book);
+    let (ws, cx) = open(cx, &lib, &book);
+    tab(&ws, cx, Some(&ids.manuscript));
+    let ch = ids.ch.clone();
+    open_page(&ws, cx, &ch[0]);
+    keys(cx, "secondary-shift-l");
+    walk_to(&ws, cx, &ch[1]);
+    let run = |ws: &Entity<Shell>, cx: &mut VisualTestContext, row: &str| {
+        keys(cx, "space");
+        let rows = card_rows(ws, cx, &ch[1]);
+        card_to(ws, cx, rows.iter().position(|r| r == row).unwrap());
+        keys(cx, "enter");
+        wait(ws, cx, "the dialog", |w, _| w.dialog.is_some());
+    };
+    for row in ["entry-move-to", "entry-belong-to"] {
+        run(&ws, cx, row);
+        keys(cx, "escape");
+        wait(&ws, cx, "the dialog gone", |w, _| w.dialog.is_none());
+        wait_until(cx, "the keyboard back on the row", |cx| {
+            in_tree(&ws, cx, &ch[1])
+        });
+    }
+    let parent = |ws: &Entity<Shell>, cx: &mut VisualTestContext| {
+        ws.read_with(cx, |w, _| {
+            w.book.v3().unwrap().entry(&ch[1]).unwrap().parent.clone()
+        })
+    };
+    let was = parent(&ws, cx);
+    run(&ws, cx, "entry-move-to");
+    // Past the outermost place, onto the manuscript.
+    keys(cx, "down down enter");
+    wait(&ws, cx, "the dialog gone", |w, _| w.dialog.is_none());
+    wait_until(cx, "the move", |cx| parent(&ws, cx) != was);
+    let moved = ch[1].clone();
+    wait_until(cx, "the keyboard with the row it moved", |cx| {
+        in_tree(&ws, cx, &moved)
+    });
+    keys(cx, "secondary-z");
+    wait_until(cx, "the move taken back", |cx| parent(&ws, cx) == was);
+}

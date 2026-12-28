@@ -634,6 +634,14 @@ impl PlotPlanner {
             }
         }
         let keep: std::collections::HashSet<&Field> = wanted.iter().map(|(f, _)| f).collect();
+        // The keyboard was in a row or a column that went (removed, undone,
+        // another device's): left there no shortcut would work.
+        let lost = |(f, a): (&Field, &Entity<TextArea>)| {
+            !keep.contains(f) && a.focus_handle(cx).is_focused(window)
+        };
+        if self.fields.iter().any(lost) {
+            window.focus(&self.focus, cx);
+        }
         self.fields.retain(|f, _| keep.contains(f));
         self.subs.retain(|f, _| keep.contains(f));
         for (field, text) in wanted {

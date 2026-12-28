@@ -586,6 +586,23 @@ fn headers_insert_move_rename_and_delete(cx: &mut TestAppContext) {
     assert_eq!(view.read_with(cx, |p, _| p.grid().cols.len()), 1);
 }
 
+/// ENT-034: the row the caret is in goes, and the keyboard goes to the grid,
+/// where ⌘Z is the book's; it was left in a field that was no more.
+#[gpui::test]
+fn removing_the_row_with_the_caret_leaves_the_keyboard_in_the_grid(cx: &mut TestAppContext) {
+    let s = seeded();
+    let (view, cx) = open(cx, &s, 3);
+    let row = view.read_with(cx, |p, _| p.grid().rows[0].id.clone());
+    cx.update(|window, cx| view.update(cx, |p, cx| p.rename_line(Axis::Row, &row, window, cx)));
+    settle(&view, cx);
+    cx.update(|window, cx| view.update(cx, |p, cx| p.remove_line(Axis::Row, &row, window, cx)));
+    settle(&view, cx);
+    cx.update(|window, cx| {
+        let grid = gpui::Focusable::focus_handle(view.read(cx), cx);
+        assert_eq!(window.focused(cx), Some(grid));
+    });
+}
+
 #[gpui::test]
 fn the_grip_sizes_the_cells_and_clear_empties_them(cx: &mut TestAppContext) {
     let s = seeded();

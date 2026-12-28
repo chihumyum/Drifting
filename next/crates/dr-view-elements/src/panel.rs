@@ -1775,6 +1775,22 @@ pub mod v3 {
             {
                 let mut at = key.as_str();
                 let mut found = None;
+                // Moved elsewhere (what it was under is still open, without
+                // it): the keyboard goes with it.
+                let moved = self.stops.iter().find(|s| &s.key == key).filter(|was| {
+                    was.parent.as_ref().is_none_or(|parent| {
+                        stops
+                            .iter()
+                            .any(|s| &s.key == parent && s.holds && !s.folded)
+                    })
+                });
+                if let Some(was) = moved
+                    && let Some(now) = stops.iter().find(|s| s.id == was.id && s.hung == was.hung)
+                {
+                    self.keys_row = Some(now.key.clone());
+                    self.stops = Rc::new(stops);
+                    return;
+                }
                 while let Some(cut) = at.rfind('/') {
                     at = &at[..cut];
                     if stops.iter().any(|s| s.key == at) {

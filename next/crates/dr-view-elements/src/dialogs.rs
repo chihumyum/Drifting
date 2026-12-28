@@ -32,6 +32,8 @@ pub mod v3 {
         level: String,
         key: &'static str,
         focus: FocusHandle,
+        /// What had the keyboard when it opened.
+        back: Option<FocusHandle>,
         busy: bool,
         error: bool,
         _workspace: Option<Subscription>,
@@ -54,6 +56,8 @@ pub mod v3 {
             return;
         }
         let view = cx.new(|cx| Picker::new(host, level, key, cx));
+        let back = window.focused(cx);
+        view.update(cx, |view, _| view.back = back);
         window.focus(&view.read(cx).focus.clone(), cx);
         dr_shell::dialogs::show(cx, view.into());
     }
@@ -69,6 +73,8 @@ pub mod v3 {
         }
         let book = host.book.clone();
         let view = cx.new(|cx| Picker::new(host, level, key, cx));
+        let back = window.focused(cx);
+        view.update(cx, |view, _| view.back = back);
         window.focus(&view.read(cx).focus.clone(), cx);
         dr_shell::dialogs::show(cx, view.clone().into());
         view.update(cx, |this, cx| this.apply(None, book, window, cx));
@@ -89,6 +95,7 @@ pub mod v3 {
                 level,
                 key,
                 focus: cx.focus_handle(),
+                back: None,
                 busy: false,
                 error: false,
                 _workspace: None,
@@ -107,7 +114,7 @@ pub mod v3 {
         }
         fn close(&self, cx: &mut Context<Self>) {
             let id = cx.entity_id();
-            dr_shell::dialogs::hide(cx, id);
+            dr_shell::dialogs::hide_to(cx, id, self.back.clone());
         }
         fn apply(
             &mut self,
@@ -366,6 +373,8 @@ pub mod v3 {
         origin: String,
         mode: EntryMode,
         focus: FocusHandle,
+        /// What had the keyboard when it opened.
+        back: Option<FocusHandle>,
         busy: bool,
         error: bool,
         /// The place 「移动到…」's keyboard is on (an index of
@@ -387,6 +396,8 @@ pub mod v3 {
             return;
         }
         let view = cx.new(|cx| EntryPicker::new(host, origin, mode, cx));
+        let back = window.focused(cx);
+        view.update(cx, |view, _| view.back = back);
         window.focus(&view.read(cx).focus.clone(), cx);
         dr_shell::dialogs::show(cx, view.into());
     }
@@ -406,6 +417,7 @@ pub mod v3 {
                 origin,
                 mode,
                 focus: cx.focus_handle(),
+                back: None,
                 busy: false,
                 error: false,
                 at: None,
@@ -425,7 +437,7 @@ pub mod v3 {
         }
         fn close(&self, cx: &mut Context<Self>) {
             let id = cx.entity_id();
-            dr_shell::dialogs::hide(cx, id);
+            dr_shell::dialogs::hide_to(cx, id, self.back.clone());
         }
         /// The places 「移动到…」 offers, each with whether the entry lives
         /// there now.
