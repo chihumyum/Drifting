@@ -219,4 +219,22 @@ pub fn open_workspace(
     cx.spawn(async move |_| opening.await.map_err(|error| anyhow::anyhow!("{error:#}")))
 }
 
+/// The app's small windows of view `V` (About) go with the workspace's. On
+/// macOS the app stays when that is closed, and a click in the Dock asks for
+/// it again only while none of the app's windows is there.
+pub fn close_with_workspace<V: gpui::Render>(cx: &App) {
+    cx.on_window_closed(|cx, _| {
+        let windows = cx.windows();
+        if windows.iter().any(|w| w.downcast::<Workspace>().is_some()) {
+            return;
+        }
+        for window in windows.iter().filter_map(|w| w.downcast::<V>()) {
+            if let Err(error) = window.update(cx, |_, window, _| window.remove_window()) {
+                log::warn!("a small window stayed: {error:#}");
+            }
+        }
+    })
+    .detach();
+}
+
 pub mod v3;

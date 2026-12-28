@@ -183,6 +183,8 @@ pub struct SyncRuntimeSnapshot {
 /// How often a pull from the feed's start tells the snapshot's watchers
 /// about its progress, at most (its first and last step always do).
 const PULL_PROGRESS_EVERY: Duration = Duration::from_millis(100);
+/// How long a stopped last upload may take to let go of the library.
+const LETTING_GO: Duration = Duration::from_secs(1);
 
 pub type StateChangeCallback = Arc<dyn Fn(&SyncRuntimeSnapshot) + Send + Sync>;
 
@@ -273,6 +275,8 @@ struct SharedState {
     account: Mutex<Option<(SyncHttpClient, String)>>,
     /// Stops a drain that ran out of time.
     draining: Mutex<Option<CancelToken>>,
+    /// How long the last release has waited for the pause so far.
+    paused_for: Mutex<Duration>,
 }
 
 impl SharedState {
@@ -410,6 +414,7 @@ impl SyncRuntime {
             on_asset_refused: Mutex::new(None),
             account: Mutex::new(None),
             draining: Mutex::new(None),
+            paused_for: Mutex::new(Duration::ZERO),
         });
 
         let queue_bg = Arc::clone(&queue);
@@ -481,26 +486,25 @@ impl SyncRuntime {
         });
     }
 
-    /// Waits for a drain for its time limit, then stops it: the worker lets
-    /// go of the library either way.
+    /// Waits for a drain for `limit`, then stops it: the worker lets go of
+    /// the library either way.
     fn drained(
         &self,
         reply: &mpsc::Receiver<Result<SyncCycleReport, SyncError>>,
+        limit: Duration,
     ) -> Result<SyncCycleReport, SyncError> {
-        reply
-            .recv_timeout(self.config.drain_timeout)
-            .unwrap_or_else(|_| {
-                if let Some(draining) = &*self
-                    .shared
-                    .draining
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                {
-                    draining.cancel();
-                }
-                let _ = reply.recv_timeout(Duration::from_secs(1));
-                Err(SyncError::Offline("the last upload ran out of time".into()))
-            })
+        reply.recv_timeout(limit).unwrap_or_else(|_| {
+            if let Some(draining) = &*self
+                .shared
+                .draining
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+            {
+                draining.cancel();
+            }
+            let _ = reply.recv_timeout(LETTING_GO);
+            Err(SyncError::Offline("the last upload ran out of time".into()))
+        })
     }
 
     /// Reconfigure the attached library and session mode asynchronously.
@@ -596,7 +600,7 @@ impl SyncRuntime {
     pub fn drain_before_sign_out(&self) -> Result<SyncCycleReport, SyncError> {
         let (tx, rx) = mpsc::channel();
         self.command(WorkerCommand::DrainBeforeSignOut { reply: tx });
-        self.drained(&rx)
+        self.drained(&rx, self.config.drain_timeout)
     }
 
     /// Freeze automatic background cycles and wait for any in-flight cycle to
@@ -605,7 +609,21 @@ impl SyncRuntime {
     pub fn pause_for_release(&self) {
         let (tx, rx) = mpsc::channel();
         self.command(WorkerCommand::PauseForRelease { reply: tx });
-        let _ = rx.recv_timeout(self.config.drain_timeout);
+        let start = Instant::now();
+        let _ = rx.recv_timeout(self.release_limit());
+        *self
+            .shared
+            .paused_for
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = start.elapsed();
+    }
+
+    /// The longest a release waits for the pause and the last upload
+    /// together, with what is left for a stopped upload to let go: the
+    /// author has asked to leave.
+    fn release_limit(&self) -> Duration {
+        let limit = self.config.drain_timeout;
+        limit - LETTING_GO.min(limit / 5)
     }
 
     /// Drain pending local uploads and detach the runtime's [`Library`] handle
@@ -613,7 +631,14 @@ impl SyncRuntime {
     pub fn drain_and_detach(&self) -> Result<SyncCycleReport, SyncError> {
         let (tx, rx) = mpsc::channel();
         self.command(WorkerCommand::DrainAndDetach { reply: tx });
-        self.drained(&rx)
+        let paused = std::mem::take(
+            &mut *self
+                .shared
+                .paused_for
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()),
+        );
+        self.drained(&rx, self.release_limit().saturating_sub(paused))
     }
 }
 

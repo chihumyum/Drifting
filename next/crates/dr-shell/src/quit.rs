@@ -35,6 +35,9 @@ use crate::{Services, Settings};
 /// The longest the quit callback waits for crash reports.
 pub const CRASH_FLUSH: Duration = Duration::from_millis(100);
 
+/// How long a quit goes on before the window says so.
+const SAY_AFTER: Duration = Duration::from_millis(600);
+
 type Hook = Box<dyn FnMut(&mut App)>;
 
 #[derive(Default)]
@@ -65,8 +68,18 @@ pub fn request(cx: &mut App) {
         return;
     };
     cx.defer(move |cx| {
+        // The last upload may wait for a service that does not answer.
+        let said = cx.spawn(async move |cx| {
+            cx.background_executor().timer(SAY_AFTER).await;
+            cx.update(|cx| {
+                crate::workspace::with_workspace(cx, |ws, _, cx| {
+                    ws.toast_quitting(crate::t(cx, dr_i18n::keys::shell_ui::QUITTING), cx)
+                });
+            });
+        });
         cx.spawn(async move |cx| {
             let prepared = prepare.await;
+            drop(said);
             cx.update(|cx| match prepared {
                 Ok(()) => run(cx),
                 Err(error) => {
@@ -74,18 +87,36 @@ pub fn request(cx: &mut App) {
                     let held = crate::release::is_held(cx);
                     crate::release::finish(cx);
                     log::error!("could not prepare to quit: {error}");
-                    crate::workspace::with_workspace(cx, move |ws, _, cx| {
-                        if held {
-                            ws.offer_quit(error, cx)
-                        } else {
-                            ws.toast_error(error, cx)
-                        }
-                    });
+                    // With the window closed there is nowhere to say it.
+                    let window = crate::open_workspace(cx, |_, _| {});
+                    cx.spawn(async move |cx| {
+                        let Ok(window) = window.await else {
+                            return;
+                        };
+                        cx.update(|cx| {
+                            crate::workspace::update_workspace(window, cx, move |ws, _, cx| {
+                                ws.toast_not_quit(stopped(&error, cx), held, cx)
+                            })
+                        });
+                    })
+                    .detach();
                 }
             });
         })
         .detach();
     });
+}
+
+/// Why the app is still here, for the author. What a full disk refused comes
+/// from wherever something was being written, in SQLite's words.
+fn stopped(error: &str, cx: &App) -> gpui::SharedString {
+    use dr_i18n::keys::shell_ui as k;
+    let why = if error.contains("disk is full") {
+        crate::t(cx, k::DISK_FULL)
+    } else {
+        error.to_owned().into()
+    };
+    crate::strings::tf(cx, k::QUIT_STOPPED, &[("why", &why)])
 }
 
 /// As [`request`], without what is typed and cannot be stored

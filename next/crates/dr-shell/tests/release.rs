@@ -14,7 +14,7 @@ use dr_shell::{Services, SettingsFile, ShellInfo, library, quit, release};
 use dr_testkit::seed::{self, Preset};
 use dr_workspace::{Actor, Workspace};
 use futures::{FutureExt, channel::oneshot};
-use gpui::TestAppContext;
+use gpui::{AppContext as _, TestAppContext};
 use serde_json::json;
 
 const VERSION: &str = "m31-release-test";
@@ -278,6 +278,74 @@ fn failed_quit_resumes_the_service_and_allows_a_later_request(cx: &mut TestAppCo
     wait(cx, || quit_calls.get() == 1);
     assert_eq!(attempts.get(), 2);
     assert_eq!(resumed.get(), 1);
+    close(cx);
+}
+
+/// WIN-036, WIN-037, SAF-016: a quit that takes long says so, and one that a
+/// full disk stops says why in the author's language, in a window opened for
+/// it when there is none.
+#[gpui::test]
+fn a_slow_quit_and_a_stopped_one_are_told(cx: &mut TestAppContext) {
+    let _dir = setup(cx);
+    let (finish, mut wait_for) = futures::channel::mpsc::unbounded::<()>();
+    let hook = Rc::new(RefCell::new(Some(async move {
+        futures::StreamExt::next(&mut wait_for).await;
+    })));
+    let resumed = Rc::new(Cell::new(0));
+    let resume = resumed.clone();
+    cx.update(|cx| {
+        dr_shell::Settings::update(cx, |f| {
+            f.set(
+                dr_shell::settings::registry::UI_LOCALE,
+                "zh-CN".into(),
+                None,
+            )
+            .ok()
+        });
+        release::before_release(cx, move |_| {
+            let first = hook.borrow_mut().take();
+            async move {
+                if let Some(first) = first {
+                    first.await;
+                }
+                Err("sqlite: database or disk is full".into())
+            }
+            .boxed_local()
+        });
+        release::after_release(cx, move |_| resume.set(resume.get() + 1));
+    });
+    let opening = cx.update(|cx| dr_shell::open_workspace(cx, |_, _| {}));
+    cx.run_until_parked();
+    let window = futures::executor::block_on(opening).unwrap();
+    let said = |window: gpui::WindowHandle<dr_shell::Workspace>, cx: &mut TestAppContext| {
+        window
+            .read_with(cx, |ws, _| ws.toast.as_ref().map(|t| t.text.to_string()))
+            .unwrap()
+    };
+    cx.update(quit::request);
+    cx.run_until_parked();
+    assert_eq!(said(window, cx), None);
+    cx.executor().advance_clock(Duration::from_secs(8));
+    cx.run_until_parked();
+    assert_eq!(said(window, cx).as_deref(), Some("正在退出…"));
+
+    finish.unbounded_send(()).unwrap();
+    wait(cx, || resumed.get() == 1);
+    cx.run_until_parked();
+    let full = "没有退出：磁盘满了，还有字没存上。腾出空间后再退出。";
+    assert_eq!(said(window, cx).as_deref(), Some(full));
+
+    cx.update_window(*window, |_, window, _| window.remove_window())
+        .unwrap();
+    cx.run_until_parked();
+    assert!(cx.windows().is_empty());
+    cx.update(quit::request);
+    wait(cx, || resumed.get() == 2);
+    cx.run_until_parked();
+    let window = cx.windows()[0]
+        .downcast::<dr_shell::Workspace>()
+        .expect("the window it is said in");
+    assert_eq!(said(window, cx).as_deref(), Some(full));
     close(cx);
 }
 

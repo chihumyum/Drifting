@@ -255,6 +255,31 @@ fn a_service_that_never_answers_does_not_keep_the_app_from_quitting() {
     a.device.lib.close().expect("nothing holds the library");
 }
 
+/// WIN-036: a quit waited for the pause and for the last upload, each up to
+/// its own limit.
+#[test]
+fn pausing_and_the_last_upload_share_one_limit() {
+    let server = FakeSyncServer::start(TOKEN);
+    let config = SyncScheduleConfig {
+        drain_timeout: Duration::from_secs(3),
+        ..patient()
+    };
+    let a = Running::start(&server, config);
+    server.set_request_delay(Duration::from_secs(30));
+    a.device.write("doc:one", "没传上去的一句。");
+    until("an upload that gets no answer", || {
+        a.runtime.snapshot().health.library_busy
+    });
+    let start = Instant::now();
+    a.runtime.pause_for_release();
+    let _ = a.runtime.drain_and_detach();
+    assert!(
+        start.elapsed() < Duration::from_millis(3700),
+        "{:?}",
+        start.elapsed()
+    );
+}
+
 #[test]
 fn a_day_of_typing_goes_up_in_pauses_not_in_keystrokes() {
     let defaults = SyncScheduleConfig::default();

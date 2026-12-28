@@ -60,6 +60,8 @@ pub struct Toast {
 enum Press {
     Papers,
     Quit,
+    /// Nothing to press; the notice is long and stays as long as one is.
+    None,
 }
 
 /// What a notice's 「撤销」 / 「重做」 acts on: one journal row of the author's
@@ -83,11 +85,23 @@ impl Workspace {
         self.show_toast(text.into(), Icon::StatusWarning, None, None, cx);
     }
 
-    /// Says what keeps the app from quitting, with a button to go without it
+    /// Says that the app is quitting, until it has gone or says why not.
+    pub(crate) fn toast_quitting(&mut self, text: SharedString, cx: &mut Context<Self>) {
+        self.show_toast(text, Icon::Loader, None, None, cx);
+        self.toast_timer = None;
+    }
+
+    /// Says what kept the app from quitting; what is typed and cannot be
+    /// stored (`held`), with a button to go without it
     /// ([`crate::quit::give_up`]).
-    pub(crate) fn offer_quit(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
-        let press = Some(Press::Quit);
-        self.show_toast(text.into(), Icon::StatusWarning, None, press, cx);
+    pub(crate) fn toast_not_quit(
+        &mut self,
+        text: SharedString,
+        held: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let press = Some(if held { Press::Quit } else { Press::None });
+        self.show_toast(text, Icon::StatusWarning, None, press, cx);
     }
 
     /// Shows `text` with 「撤销」 for the papers just closed

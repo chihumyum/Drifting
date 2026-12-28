@@ -52,6 +52,18 @@ fn label_with_app(cx: &App, key: Key, fallback: String, app: &str) -> String {
     }
 }
 
+/// 「关于 …」, for the menu and the window it opens.
+pub fn about_label(cx: &App) -> String {
+    let name = app_name(cx);
+    let key = keys::shell_ui::MENU_ABOUT;
+    label_with_app(cx, key, format!("About {name}"), name)
+}
+
+fn app_name(cx: &App) -> &'static str {
+    cx.try_global::<ShellInfo>()
+        .map_or("Drifting", |info| info.app_name)
+}
+
 pub fn app_menus(cx: &App) -> Vec<Menu> {
     app_menus_for(cx.platform_info().os, cx)
 }
@@ -59,15 +71,10 @@ pub fn app_menus(cx: &App) -> Vec<Menu> {
 /// The menus for `os`: macOS has the View menu, Windows does not.
 pub fn app_menus_for(os: gpui::OperatingSystem, cx: &App) -> Vec<Menu> {
     use keys::shell_ui as k;
-    let name = cx
-        .try_global::<ShellInfo>()
-        .map_or("Drifting", |info| info.app_name);
+    let name = app_name(cx);
     let mut menus = vec![
         Menu::new(name).items([
-            MenuItem::action(
-                label_with_app(cx, k::MENU_ABOUT, format!("About {name}"), name),
-                About,
-            ),
+            MenuItem::action(about_label(cx), About),
             MenuItem::separator(),
             MenuItem::action(label(cx, k::MENU_SETTINGS, "Settings…"), OpenSettings),
             MenuItem::separator(),
