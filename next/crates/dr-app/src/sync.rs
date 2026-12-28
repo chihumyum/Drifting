@@ -751,6 +751,10 @@ fn build_ui_status(cx: &App) -> SyncUiStatus {
     let snap = &sup.snapshot;
     let h = &snap.health;
     SyncUiStatus {
+        hosted_build: sup
+            .last_configured
+            .as_ref()
+            .is_some_and(|(_, mode)| *mode != SyncSessionMode::LocalOnly),
         hosted_enabled: h.hosted_enabled,
         connected: snap.attached,
         paused: snap.user_paused || h.paused,

@@ -653,7 +653,9 @@
         "unreadable": "No se han podido leer {{count}} elementos y no están en la copia: {{names}}.",
         "restoreSynced": "Esta biblioteca se sincroniza con tu cuenta: tras restaurarla se combina con la nube y los cambios posteriores a la copia vuelven.",
         "exportContents": "Reúne todos los proyectos, con sus imágenes y PDF originales, en un solo archivo .drifting. Sirve para restaurar o para pasar a otro ordenador. Los ajustes, como el tema, el tamaño del texto y los atajos, no van incluidos."
-      }
+      },
+      "synced_title": "Tu trabajo está en este dispositivo y se sincroniza con tu cuenta.",
+      "synced_sub": "Exporta una copia legible cuando quieras."
     },
     "update": {
       "install_failed": "No se pudo instalar Drifting {{version}} al salir la última vez. Esta versión no ha cambiado; se volverá a intentar al salir.",
@@ -668,7 +670,10 @@
       "restart": "Reiniciar para actualizar",
       "server_error": "El servicio de actualizaciones tiene un problema ahora. Inténtalo más tarde. Esta versión sigue funcionando."
     },
-    "agentProvider": "Proveedor"
+    "agentProvider": "Proveedor",
+    "privacy": {
+      "note_account": "Tu obra se guarda primero en este dispositivo. Solo llega al servidor de Drifting al conectar Hosted (proyectos y recursos originales) o crear un enlace (la parte compartida). Con la sincronización, preferencias como apariencia, tipografía y atajos siguen tu cuenta. Los comentarios enviados y, si activas la opción de arriba, los diagnósticos de fallos llegan al responsable; estos no incluyen texto del manuscrito. Las solicitudes de IA van directamente al proveedor elegido, sin pasar por Drifting, y se rigen por sus condiciones de datos y entrenamiento. Las extensiones MCP remotas que añadas también usan la red."
+    }
   },
   "shell_ui": {
     "add_fact": "Añadir campo",

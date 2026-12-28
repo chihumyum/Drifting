@@ -1112,7 +1112,7 @@ impl SettingsPanel {
                             .font_role(Role::Ui)
                             .type_px(s.caption, s.line_caption)
                             .text_color(p.muted().solid())
-                            .child(t(cx, keys::settings::privacy::NOTE_LOCAL))
+                            .child(t(cx, kept_words(&crate::sync::status(cx))[2]))
                             .into_any_element(),
                     );
                 }
@@ -1856,9 +1856,28 @@ fn editor_preview(theme: &Theme, cx: &App) -> AnyElement {
     .into_any_element()
 }
 
-/// 本地数据's opening: this build keeps everything on this machine.
+/// Where the work is kept: 本地数据's two opening lines and the note at its
+/// end.
+fn kept_words(sync: &crate::sync::SyncUiStatus) -> [Key; 3] {
+    use keys::settings::{privacy, sync as k};
+    let (title, sub) = if sync.hosted_enabled {
+        (k::SYNCED_TITLE, k::SYNCED_SUB)
+    } else {
+        (k::LOCAL_TITLE, k::LOCAL_SUB)
+    };
+    let note = if sync.hosted_build {
+        privacy::NOTE_ACCOUNT
+    } else {
+        privacy::NOTE_LOCAL
+    };
+    [title, sub, note]
+}
+
+/// 本地数据's opening: whether everything is on this device alone or in an
+/// account as well.
 fn local_intro(theme: &Theme, cx: &App) -> AnyElement {
     let (p, s) = (theme.palette, theme.scale);
+    let [title, sub, _] = kept_words(&crate::sync::status(cx));
     // On the slip, as far from its edge as a row's words.
     div()
         .pt(px(ROW_PAD_Y))
@@ -1872,14 +1891,14 @@ fn local_intro(theme: &Theme, cx: &App) -> AnyElement {
                 .weight(weight::BOLD)
                 .type_px(s.body + 2.0, s.line_body + 2.0)
                 .text_color(p.ink(1).solid())
-                .child(t(cx, keys::settings::sync::LOCAL_TITLE)),
+                .child(t(cx, title)),
         )
         .child(
             div()
                 .font_role(Role::Ui)
                 .type_px(s.secondary, s.line_body)
                 .text_color(p.ink(2).solid())
-                .child(t(cx, keys::settings::sync::LOCAL_SUB)),
+                .child(t(cx, sub)),
         )
         .into_any_element()
 }
@@ -2458,6 +2477,35 @@ mod tests {
 
     fn zh() -> I18n {
         I18n::new(Locale::ZhCn, Platform::Mac)
+    }
+
+    /// SET-048: signed in and syncing, 本地数据 said the work was on this
+    /// device alone and no service was ever contacted.
+    #[test]
+    fn where_the_work_is_follows_the_account() {
+        use crate::sync::SyncUiStatus;
+        use keys::settings::{privacy, sync};
+        let local = SyncUiStatus::default();
+        assert_eq!(
+            kept_words(&local),
+            [sync::LOCAL_TITLE, sync::LOCAL_SUB, privacy::NOTE_LOCAL]
+        );
+        let signed_out = SyncUiStatus {
+            hosted_build: true,
+            ..local.clone()
+        };
+        assert_eq!(
+            kept_words(&signed_out),
+            [sync::LOCAL_TITLE, sync::LOCAL_SUB, privacy::NOTE_ACCOUNT]
+        );
+        let signed_in = SyncUiStatus {
+            hosted_enabled: true,
+            ..signed_out
+        };
+        assert_eq!(
+            kept_words(&signed_in),
+            [sync::SYNCED_TITLE, sync::SYNCED_SUB, privacy::NOTE_ACCOUNT]
+        );
     }
 
     #[test]

@@ -1879,7 +1879,8 @@
       "diagnosticsCopyFailed": "Não foi possível escrever na área de transferência. A permissão pode estar indisponível.",
       "diagnosticsDesc": "Copia versão, plataforma, disponibilidade de funções, contagens e categorias de erros de sincronização e status de atualização. Sem manuscrito, credenciais, identificadores de projeto ou caminhos absolutos; nunca é enviado automaticamente.",
       "fullPolicy": "Ver política de privacidade completa",
-      "noteLocal": "Esta compilação nunca contata um servidor Drifting; seu trabalho fica neste dispositivo. Solicitações de IA vão diretamente ao provedor escolhido, sob os termos de dados e treinamento dele. Extensões MCP remotas adicionadas também usam a rede."
+      "noteLocal": "Esta compilação nunca contata um servidor Drifting; seu trabalho fica neste dispositivo. Solicitações de IA vão diretamente ao provedor escolhido, sob os termos de dados e treinamento dele. Extensões MCP remotas adicionadas também usam a rede.",
+      "note_account": "Seu trabalho é salvo primeiro neste dispositivo. Só chega ao servidor Drifting ao conectar Hosted (projetos e recursos originais) ou criar um link (a parte compartilhada). Com a sincronização, preferências de aparência, tipografia e atalhos acompanham sua conta. Feedback enviado e diagnósticos de falha, se ativados acima, chegam ao mantenedor; os diagnósticos não contêm texto do manuscrito. Solicitações de IA vão diretamente ao provedor escolhido, sem passar pelo Drifting, sob os termos de dados e treinamento dele. Extensões MCP remotas adicionadas também usam a rede."
     },
     "rail": {
       "about_app": "Sobre o Drifting",
@@ -1945,7 +1946,9 @@
         "turnOff": "Desativar pasta Markdown",
         "turnOn": "Ativar"
       },
-      "select_file": "Escolher arquivo…"
+      "select_file": "Escolher arquivo…",
+      "synced_sub": "Exporte uma cópia legível quando quiser.",
+      "synced_title": "Seu trabalho fica neste dispositivo e é sincronizado com sua conta."
     },
     "update": {
       "channel_desc": "Apple Silicon · macOS 13 ou posterior",

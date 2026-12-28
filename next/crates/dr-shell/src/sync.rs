@@ -83,6 +83,8 @@ pub struct MarkSpec {
 /// UI-facing summary of Hosted Sync runtime state for Settings › Account and dialogs.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SyncUiStatus {
+    /// This build has a service to sign in to.
+    pub hosted_build: bool,
     pub hosted_enabled: bool,
     pub connected: bool,
     pub paused: bool,

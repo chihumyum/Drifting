@@ -1866,7 +1866,8 @@
       "diagnosticsCopyFailed": "Die Zwischenablage konnte nicht beschrieben werden. Möglicherweise fehlt die Berechtigung.",
       "diagnosticsDesc": "Kopiert Version, Plattform, Funktionsverfügbarkeit, Synchronisierungszahlen und Fehlerkategorien sowie Updatestatus. Ohne Manuskript, Zugangsdaten, Projektkennungen oder absolute Pfade; wird nie automatisch hochgeladen.",
       "fullPolicy": "Vollständige Datenschutzerklärung ansehen",
-      "noteLocal": "Dieser Build kontaktiert keinen Drifting-Server; dein Werk bleibt auf dem Gerät. KI-Anfragen gehen direkt an den gewählten Anbieter unter dessen Daten- und Trainingsbedingungen. Entfernte MCP-Erweiterungen nutzen ebenfalls das Netzwerk."
+      "noteLocal": "Dieser Build kontaktiert keinen Drifting-Server; dein Werk bleibt auf dem Gerät. KI-Anfragen gehen direkt an den gewählten Anbieter unter dessen Daten- und Trainingsbedingungen. Entfernte MCP-Erweiterungen nutzen ebenfalls das Netzwerk.",
+      "note_account": "Dein Werk wird zuerst auf diesem Gerät gespeichert. Nur bei verbundener Hosted-Synchronisierung werden Projekte und Originalmedien an Drifting gesendet, bei Freigabelinks nur der freigegebene Teil. Bei aktiver Synchronisierung folgen auch Darstellung, Schriftbild und Tastenkürzel deinem Konto. Gesendetes Feedback und gegebenenfalls oben aktivierte Fehlerdiagnosen gehen an den Betreuer; Diagnosen enthalten keinen Manuskripttext. KI-Anfragen gehen direkt vom Gerät an den gewählten Anbieter, nicht über Drifting. Es gelten dessen Daten- und Trainingsbedingungen. Hinzugefügte entfernte MCP-Erweiterungen nutzen ebenfalls das Netzwerk."
     },
     "rail": {
       "about_app": "Über Drifting",
@@ -1932,7 +1933,9 @@
         "turnOff": "Markdown-Ordner deaktivieren",
         "turnOn": "Aktivieren"
       },
-      "select_file": "Datei auswählen…"
+      "select_file": "Datei auswählen…",
+      "synced_sub": "Du kannst jederzeit eine lesbare Kopie exportieren.",
+      "synced_title": "Deine Arbeit liegt auf diesem Gerät und wird mit deinem Konto synchronisiert."
     },
     "update": {
       "channel_desc": "Apple Silicon · macOS 13 oder neuer",

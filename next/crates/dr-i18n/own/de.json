@@ -647,7 +647,9 @@
         "unreadable": "{{count}} Inhalte konnten nicht gelesen werden und fehlen in der Sicherung: {{names}}.",
         "restoreSynced": "Diese Bibliothek wird mit deinem Konto synchronisiert: Nach der Wiederherstellung wird sie mit der Cloud zusammengeführt, und spätere Änderungen kommen zurück.",
         "exportContents": "Packt alle Projekte mit ihren originalen Bild- und PDF-Dateien in eine .drifting-Datei. Damit kannst du wiederherstellen oder auf einen anderen Computer umziehen. Einstellungen wie Design, Schriftgröße und Tastenkürzel sind nicht enthalten."
-      }
+      },
+      "synced_title": "Deine Arbeit liegt auf diesem Gerät und wird mit deinem Konto synchronisiert.",
+      "synced_sub": "Du kannst jederzeit eine lesbare Kopie exportieren."
     },
     "update": {
       "install_failed": "Drifting {{version}} konnte beim letzten Beenden nicht installiert werden. Die aktuelle Version ist unverändert; beim nächsten Beenden wird es erneut versucht.",
@@ -662,7 +664,10 @@
       "restart": "Neu starten und aktualisieren",
       "server_error": "Der Update-Dienst hat gerade ein Problem. Versuche es später erneut; die aktuelle Version funktioniert weiter."
     },
-    "agentProvider": "Anbieter"
+    "agentProvider": "Anbieter",
+    "privacy": {
+      "note_account": "Dein Werk wird zuerst auf diesem Gerät gespeichert. Nur bei verbundener Hosted-Synchronisierung werden Projekte und Originalmedien an Drifting gesendet, bei Freigabelinks nur der freigegebene Teil. Bei aktiver Synchronisierung folgen auch Darstellung, Schriftbild und Tastenkürzel deinem Konto. Gesendetes Feedback und gegebenenfalls oben aktivierte Fehlerdiagnosen gehen an den Betreuer; Diagnosen enthalten keinen Manuskripttext. KI-Anfragen gehen direkt vom Gerät an den gewählten Anbieter, nicht über Drifting. Es gelten dessen Daten- und Trainingsbedingungen. Hinzugefügte entfernte MCP-Erweiterungen nutzen ebenfalls das Netzwerk."
+    }
   },
   "shell_ui": {
     "add_fact": "Feld hinzufügen",
