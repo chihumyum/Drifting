@@ -654,6 +654,62 @@ fn a_broken_copy_is_its_name_and_its_values_stay(cx: &mut TestAppContext) {
     assert_eq!(entries(&e), stored, "the values are as they were");
 }
 
+/// X-ent-2: a block that turned from a choice into words and back is a choice
+/// again on the page that is open; the field for its words stayed, and what
+/// was typed there could never be stored.
+#[gpui::test]
+fn a_block_of_another_kind_gets_its_own_way_in(cx: &mut TestAppContext) {
+    let e = env(FORESHADOWING);
+    let (view, mut cx) = open(cx, &e);
+    let cx = &mut cx;
+    click(cx, "custom-add-items");
+    let r = until(&e, cx, "an item", |r| {
+        r["values"]["items"]["value"].as_array().map(Vec::len) == Some(1)
+    });
+    let item = r["values"]["items"]["value"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    settle(&view, cx);
+    let (choice, words) = (
+        format!("custom-value-items:{item}/st"),
+        format!("custom-field-items:{item}/st"),
+    );
+    assert!(bounds(cx, &choice).is_some());
+
+    let mut worded: Value = serde_json::from_str(FORESHADOWING).unwrap();
+    // Its look draws the block as a mark, which words cannot be.
+    worded.as_object_mut().unwrap().remove("look");
+    let blocks = worded["blocks"][0]["blocks"].as_array_mut().unwrap();
+    let state = blocks.iter_mut().find(|b| b["id"] == "st").unwrap();
+    *state = json!({"id": "st", "type": "text", "name": state["name"]});
+    let replace = |value: &Value| {
+        call(
+            &e.ws,
+            "custom_module.update",
+            json!({"id": e.module, "value": value}),
+        )
+    };
+    replace(&worded);
+    let shown = |cx: &mut VisualTestContext, what: &str| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while bounds(cx, what).is_none() {
+            assert!(Instant::now() < deadline, "{what} was not drawn");
+            draw(cx);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    shown(cx, &words);
+    replace(&serde_json::from_str(FORESHADOWING).unwrap());
+    shown(cx, &choice);
+    assert!(bounds(cx, &words).is_none());
+    settle(&view, cx);
+    pick(cx, &format!("items:{item}/st"), 2);
+    until(&e, cx, "the state", |r| {
+        r["values"]["items"]["value"][0]["values"]["st"]["value"] == "提过"
+    });
+}
+
 /// My module changed while its entry's page is open: the page takes the new
 /// copy at once, every value stays, and the words being typed stay.
 #[gpui::test]

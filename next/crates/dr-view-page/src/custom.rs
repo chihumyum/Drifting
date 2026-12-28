@@ -430,6 +430,11 @@ impl CustomModule {
         let busy = self.writing || !self.queue.is_empty() || self.reading;
         for v in values {
             let key = slot_key(&v.path, &v.block);
+            // The module was replaced and the block is of another kind now:
+            // the field for the old kind would write what no longer fits.
+            if self.inputs.get(&key).is_some_and(|i| i.slot.kind != v.kind) {
+                self.inputs.remove(&key);
+            }
             let typed_in = is_wordy(v.kind)
                 && (v.show != Show::Dots || self.dots.as_deref() == Some(key.as_str()));
             if !typed_in || v.path.iter().any(|s| s.item.is_empty()) {
