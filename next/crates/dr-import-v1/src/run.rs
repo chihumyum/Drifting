@@ -1804,17 +1804,20 @@ fn write_library(
             stop_in_book!();
         }
         // The chapters 0.1 let stand on each other were moved apart, and what
-        // came after them moved on by as much.
+        // came after them moved on by as much: one thing about the book,
+        // however many of its chapters moved.
         {
             let placed = v3doc.view().timeline_views_raw();
             let placed = placed.iter().flat_map(|view| &view.placements);
             let placed: HashMap<&str, f64> = placed.map(|p| (p.entry.as_str(), p.at)).collect();
-            for node in bdoc.view().chapters() {
-                if let (Some(was), Some(at)) = (node.narrative_order, placed.get(node.id.as_str()))
-                    && (at - was).abs() > 1e-6
-                {
-                    notes.add("timeline-opened");
-                }
+            let opened = bdoc.view().chapters().iter().any(|node| {
+                let at = placed.get(node.id.as_str());
+                node.narrative_order
+                    .zip(at)
+                    .is_some_and(|(was, at)| (at - was).abs() > 1e-6)
+            });
+            if opened {
+                notes.add("timeline-opened");
             }
         }
         // The documents beside the book before the book itself, like its
