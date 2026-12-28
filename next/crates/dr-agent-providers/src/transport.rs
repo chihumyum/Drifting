@@ -215,6 +215,24 @@ struct Sent {
     pending: Vec<DriverEvent>,
     /// Whether any text or thinking is already with the runtime.
     shown: bool,
+    /// Whether the runtime still shows what an earlier attempt had said.
+    void: bool,
+}
+
+impl Sent {
+    /// Hands `event` on. What an attempt that broke off had shown goes only
+    /// now that there is something to put in its place: should no other
+    /// attempt get this far, it stays.
+    async fn show(
+        &mut self,
+        sender: &mut mpsc::Sender<dr_agent::Result<DriverEvent>>,
+        event: DriverEvent,
+    ) -> Result<()> {
+        if std::mem::take(&mut self.void) {
+            publish(sender, DriverEvent::Restart).await?;
+        }
+        publish(sender, event).await
+    }
 }
 
 impl ProviderDriver {
@@ -351,7 +369,7 @@ impl ProviderDriver {
         // With tools, what the runtime acts on (calls, usage, replay, the end)
         // waits for the whole checked response; text and thinking are shown
         // as they come (2026-12-23 作者: 「没有流式传输」), and taken back by
-        // a `Restart` when the response is asked for again.
+        // a `Restart` once the response asked for again begins to come.
         let checked = !request.tools.is_empty();
         let mut search = !single && request.config.web_search && !search_was_rejected(&request);
         let attempts = if checked && !single {
@@ -359,8 +377,12 @@ impl ProviderDriver {
         } else {
             1
         };
+        let mut void = false;
         for attempt in 0..attempts {
-            let mut sent = Sent::default();
+            let mut sent = Sent {
+                void,
+                ..Sent::default()
+            };
             match self
                 .attempt(
                     &request,
@@ -374,15 +396,13 @@ impl ProviderDriver {
                 .await
             {
                 Ok(()) => {
-                    for event in sent.pending {
-                        publish(sender, event).await?;
+                    for event in std::mem::take(&mut sent.pending) {
+                        sent.show(sender, event).await?;
                     }
                     return Ok(());
                 }
                 Err(error) if checked && error.retryable && attempt + 1 < attempts => {
-                    if sent.shown {
-                        publish(sender, DriverEvent::Restart).await?;
-                    }
+                    void = sent.shown || sent.void;
                     tokio::time::sleep(self.retry.delay(attempt, error.retry_after)).await;
                 }
                 Err(error) => return Err(error),
@@ -555,7 +575,7 @@ impl ProviderDriver {
                             sent.pending.push(event);
                         } else {
                             sent.shown = true;
-                            publish(sender, event).await?;
+                            sent.show(sender, event).await?;
                         }
                     }
                 }
