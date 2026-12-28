@@ -887,6 +887,51 @@ fn a_screen_reader_is_told_of_each_thing_once(cx: &mut TestAppContext) {
     }
 }
 
+/// A match gone to in the whole book, up or down it, stands clear of the tabs
+/// over the top of the page (X-edt2-3: it stopped under them).
+#[gpui::test]
+fn a_match_gone_to_is_clear_of_the_tabs(cx: &mut TestAppContext) {
+    let (_dir, lib) = slow_clock();
+    let (view, cx) = setup_with(cx, SettingsFile::in_memory(), None, Some(lib));
+    wait_for(&view, cx, |ws| !ws.book.is_empty());
+    let book = view.read_with(cx, |ws, _| ws.book.v3().unwrap().roots[0].clone());
+    let book = Target::Book(book.parse().unwrap());
+    view.update(cx, |ws, cx| ws.open(book.clone(), Open::KEEP, cx));
+    let page = open_page(&view, cx, &book);
+    let prose = cx.update(|_, cx| page.prose(cx));
+    keys(cx, "cmd-f");
+    draw(cx);
+    type_text(cx, "的");
+    draw(cx);
+    let bar = view.read_with(cx, |ws, _| ws.find.clone().unwrap());
+    let total = bar.read_with(cx, |b, _| b.status()).total;
+    assert!(total > 6, "{total}");
+    let clear = |cx: &mut VisualTestContext, step: &str| {
+        for _ in 0..3 {
+            cx.run_until_parked();
+            draw(cx);
+        }
+        let at = prose.read_with(cx, |p, _| {
+            let s = p.selection();
+            p.range_bounds(s.chapter, s.range())
+        });
+        let at = at.unwrap_or_else(|| panic!("{step}: the match is not drawn"));
+        assert!(
+            at.top() >= gpui::px(dr_shell::workspace::TITLEBAR_HEIGHT),
+            "{step}: {at:?} is under the tabs"
+        );
+    };
+    clear(cx, "the first");
+    for step in 0..6 {
+        keys(cx, "enter");
+        clear(cx, &format!("down {step}"));
+    }
+    for step in 0..6 {
+        keys(cx, "shift-enter");
+        clear(cx, &format!("up {step}"));
+    }
+}
+
 /// The acceptance of F6's third milestone: a chapter written in the app is
 /// kept. Typing, Enter, ⌘Z and ⌘⇧Z go through the keymap (the edit menu's
 /// bindings, handed to the editor), switching chapters keeps the first
@@ -3547,4 +3592,109 @@ fn the_name_cards_automatic_link_turns_off_and_on_again(cx: &mut TestAppContext)
             ws.book.v3().unwrap().entry(&entry).unwrap().auto_link == on
         });
     }
+}
+
+/// EDT-035: more results than fit keep their height and scroll. X-edt-3:
+/// ⌥⌘F with nothing to look for yet asks for that first.
+#[gpui::test]
+fn find_keeps_its_rows_whole_and_asks_for_the_word_first(cx: &mut TestAppContext) {
+    let (_dir, lib) = slow_clock();
+    let (view, cx) = setup_with(cx, SettingsFile::in_memory(), None, Some(lib));
+    wait_for(&view, cx, |ws| !ws.book.is_empty());
+    let first = view.read_with(cx, |ws, _| chapter_of(ws, 0));
+    view.update(cx, |ws, cx| ws.open(first.clone(), Open::KEEP, cx));
+    let editor = open_editor(&view, cx, &first);
+    view.update_in(cx, |ws, window, cx| ws.open_replace(window, cx));
+    draw(cx);
+    let bar = view.read_with(cx, |ws, _| ws.find.clone().unwrap());
+    cx.simulate_input("的");
+    cx.run_until_parked();
+    assert_eq!(bar.read_with(cx, |b, cx| b.replacement(cx)), "");
+    assert!(
+        bar.read_with(cx, |b, _| b.status().total) > 0,
+        "it looks for it"
+    );
+    view.update_in(cx, |ws, window, cx| ws.open_replace(window, cx));
+    draw(cx);
+    cx.simulate_input("地");
+    assert_eq!(bar.read_with(cx, |b, cx| b.replacement(cx)), "地");
+
+    // A chapter with forty places.
+    let prose = editor.read_with(cx, |e, _| e.editor().clone());
+    prose.update_in(cx, |p, window, cx| {
+        let end = p.book().chapters[0].doc.max_cursor();
+        p.select(0, end..end, window, cx);
+        p.paste_text(&"\n渔火一点".repeat(40), window, cx);
+    });
+    bar.update_in(cx, |b, window, cx| {
+        b.results_open = true;
+        b.set_query("渔火", window, cx);
+    });
+    draw(cx);
+    draw(cx);
+    let line = cx.update(|window, cx| gpui::px(dr_ui::Theme::of(window, cx).scale.line_caption));
+    let rows: Vec<_> = (0..40)
+        .map(|i| {
+            let selector: &'static str = Box::leak(format!("find-hit-{i}").into_boxed_str());
+            cx.debug_bounds(selector).unwrap().size.height
+        })
+        .collect();
+    assert!(rows.iter().all(|h| *h == rows[0] && *h >= line), "{rows:?}");
+}
+
+/// Find does not go into a table's cells, nor does replacing reach them:
+/// the bar says how many are there (EDT-037).
+#[gpui::test]
+fn find_says_what_is_left_in_the_tables(cx: &mut TestAppContext) {
+    let (_dir, lib) = slow_clock();
+    let (view, cx) = setup_with(cx, SettingsFile::in_memory(), None, Some(lib));
+    wait_for(&view, cx, |ws| !ws.book.is_empty());
+    let first = view.read_with(cx, |ws, _| chapter_of(ws, 0));
+    view.update(cx, |ws, cx| ws.open(first.clone(), Open::KEEP, cx));
+    let editor = open_editor(&view, cx, &first);
+    let prose = editor.read_with(cx, |e, _| e.editor().clone());
+    prose.update_in(cx, |p, window, cx| {
+        p.select(0, 0..0, window, cx);
+        p.paste_text("渔火在外面\n\n", window, cx);
+        p.select(0, 6..6, window, cx);
+    });
+    assert!(editor.update_in(cx, |e, window, cx| e.insert_table(window, cx)));
+    draw(cx);
+    let table = editor.read_with(cx, |e, _| e.note_embeds().unwrap().tables()[0].clone());
+    table.update_in(cx, |t, window, cx| {
+        let row = ["渔火在格里", "渔火、渔火"].map(str::to_owned);
+        t.paste_grid(0, 0, vec![row.to_vec()], window, cx)
+    });
+    cx.run_until_parked();
+    view.update_in(cx, |ws, window, cx| ws.open_replace(window, cx));
+    draw(cx);
+    let bar = view.read_with(cx, |ws, _| ws.find.clone().unwrap());
+    let said = |cx: &mut VisualTestContext| {
+        draw(cx);
+        cx.debug_bounds("find-in-tables").is_some()
+    };
+    bar.update_in(cx, |b, window, cx| b.set_query("渔火", window, cx));
+    assert!(said(cx));
+    assert_eq!(prose.read_with(cx, |p, _| p.find_in_embeds()), 3);
+    bar.update_in(cx, |b, window, cx| {
+        b.set_replacement("小灯", cx);
+        assert_eq!(b.replace_all(window, cx), 1);
+    });
+    assert!(said(cx), "still there, and said so");
+    // Changed by hand, one cell after another.
+    let cells: Vec<_> = (0..2)
+        .map(|col| table.read_with(cx, |t, _| t.cell_editor(0, col).unwrap().clone()))
+        .collect();
+    for (cell, left) in cells.iter().zip([2, 0]) {
+        cell.update_in(cx, |c, window, cx| {
+            let end = c.book().chapters[0].doc.max_cursor();
+            c.select(0, 0..end, window, cx);
+            c.paste_text("小灯", window, cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(prose.read_with(cx, |p, _| p.find_in_embeds()), left);
+        assert_eq!(said(cx), left > 0);
+    }
+    bar.update_in(cx, |b, window, cx| b.set_query("小灯", window, cx));
+    assert!(said(cx));
 }

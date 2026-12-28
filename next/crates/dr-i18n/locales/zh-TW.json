@@ -517,6 +517,7 @@
     "bookPlaceholder": "搜尋全書…",
     "closeTitle": "關閉（Esc）",
     "currentPlaceholder": "在目前編輯器中尋找…",
+    "inTables": "表格裡還有 {{count}} 處",
     "nextTitle": "下一個（Enter）",
     "previousTitle": "上一個（Shift+Enter）",
     "replace": "取代",

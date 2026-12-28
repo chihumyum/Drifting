@@ -63,6 +63,12 @@ pub trait EmbedViews: 'static {
         false
     }
 
+    /// The texts inside embed `id` (a table's cells), for find to count what
+    /// it cannot go to ([`ProseEditor::find_in_embeds`]).
+    fn texts(&self, _chapter: usize, _id: &str) -> Vec<String> {
+        Vec::new()
+    }
+
     /// The host itself, for its own code that has only the editor
     /// ([`ProseEditor::embed_views`]): copying an embed with the text.
     fn as_any(&self) -> Option<&dyn std::any::Any> {

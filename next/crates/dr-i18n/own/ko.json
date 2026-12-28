@@ -177,7 +177,8 @@
   "findPanel": {
     "replace": "바꾸기",
     "replaceAll": "모두 바꾸기",
-    "replacePlaceholder": "바꿀 내용…"
+    "replacePlaceholder": "바꿀 내용…",
+    "inTables": "표 안에 {{count}}개 더 있음"
   },
   "import": {
     "v1": {

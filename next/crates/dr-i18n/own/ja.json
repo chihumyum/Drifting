@@ -177,7 +177,8 @@
   "findPanel": {
     "replace": "置換",
     "replaceAll": "すべて置換",
-    "replacePlaceholder": "置換後の文字…"
+    "replacePlaceholder": "置換後の文字…",
+    "inTables": "表の中にあと {{count}} 件"
   },
   "import": {
     "v1": {

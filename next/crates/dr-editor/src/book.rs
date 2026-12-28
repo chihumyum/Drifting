@@ -313,6 +313,13 @@ impl gpui_prose::EmbedViews for BookEmbeds {
             .is_some_and(|e| e.enter(chapter, id, from_below, window, cx))
     }
 
+    fn texts(&self, chapter: usize, id: &str) -> Vec<String> {
+        self.0
+            .get(chapter)
+            .and_then(Option::as_ref)
+            .map_or_else(Vec::new, |e| e.texts(chapter, id))
+    }
+
     fn as_any(&self) -> Option<&dyn std::any::Any> {
         Some(self)
     }

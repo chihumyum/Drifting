@@ -616,6 +616,14 @@ impl EmbedViews for NoteEmbeds {
         true
     }
 
+    fn texts(&self, _chapter: usize, id: &str) -> Vec<String> {
+        self.table_cells(id)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .collect()
+    }
+
     fn as_any(&self) -> Option<&dyn std::any::Any> {
         Some(self)
     }

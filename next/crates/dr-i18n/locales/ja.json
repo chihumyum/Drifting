@@ -517,6 +517,7 @@
     "bookPlaceholder": "全編を検索…",
     "closeTitle": "閉じる（Esc）",
     "currentPlaceholder": "現在のエディタ内を検索…",
+    "inTables": "表の中にあと {{count}} 件",
     "nextTitle": "次へ（Enter）",
     "previousTitle": "前へ（Shift+Enter）",
     "replace": "置換",

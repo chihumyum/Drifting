@@ -517,6 +517,7 @@
     "bookPlaceholder": "작품 전체에서 찾기…",
     "closeTitle": "닫기(Esc)",
     "currentPlaceholder": "현재 편집기에서 찾기…",
+    "inTables": "표 안에 {{count}}개 더 있음",
     "nextTitle": "다음(Enter)",
     "previousTitle": "이전(Shift+Enter)",
     "replace": "바꾸기",

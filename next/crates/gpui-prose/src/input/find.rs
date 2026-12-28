@@ -294,6 +294,16 @@ struct ChapterMatches {
 pub(crate) struct FindState {
     matcher: Option<Matcher>,
     chapters: RefCell<Vec<ChapterMatches>>,
+    embeds: RefCell<EmbedMatches>,
+}
+
+/// How many matches the scope's embeds had, and the texts they were counted
+/// in: which chapter, its text, and its undo steps (an edit in a table's
+/// cell is one of the chapter's).
+#[derive(Default)]
+struct EmbedMatches {
+    of: Vec<(usize, (u64, u64), usize)>,
+    count: usize,
 }
 
 impl FindState {
@@ -357,6 +367,7 @@ impl ProseEditor {
         if matcher != self.input.find.matcher {
             self.input.find.matcher = matcher;
             self.input.find.chapters.borrow_mut().clear();
+            self.input.find.embeds.take();
         }
         cx.notify();
         if self.input.find.matcher.is_none() || self.composition.is_some() {
@@ -389,6 +400,42 @@ impl ProseEditor {
             Some(c) => self.input.find.chapter_matches(chapter, &c.doc),
             None => Rc::from([]),
         }
+    }
+
+    /// How many matches there are inside the scope's embeds
+    /// ([`EmbedViews::texts`](crate::EmbedViews::texts)): find neither goes
+    /// to them nor replaces them, so a host says that they are there.
+    pub fn find_in_embeds(&self) -> usize {
+        let (Some(matcher), Some(views)) = (&self.input.find.matcher, &self.embeds) else {
+            return 0;
+        };
+        let scope = self.scope_chapters();
+        let with_embeds = |chapter: usize| {
+            let doc = &self.book.chapters[chapter].doc;
+            doc.lines()
+                .iter()
+                .filter_map(|line| line.embed())
+                .peekable()
+        };
+        let of: Vec<_> = scope
+            .filter(|&chapter| with_embeds(chapter).peek().is_some())
+            .map(|chapter| {
+                let doc = &self.book.chapters[chapter].doc;
+                (chapter, doc.text_key(), doc.undo_count())
+            })
+            .collect();
+        let mut known = self.input.find.embeds.borrow_mut();
+        if known.of != of {
+            known.count = of
+                .iter()
+                .flat_map(|&(chapter, ..)| {
+                    with_embeds(chapter).flat_map(move |id| views.texts(chapter, id))
+                })
+                .map(|text| matcher.find_in(&text).len())
+                .sum();
+            known.of = of;
+        }
+        known.count
     }
 
     /// The match the selection covers exactly, if any.

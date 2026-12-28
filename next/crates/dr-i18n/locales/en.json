@@ -517,6 +517,7 @@
     "bookPlaceholder": "Find in whole book…",
     "closeTitle": "Close (Esc)",
     "currentPlaceholder": "Find in current editor…",
+    "inTables": "{{count}} more in tables",
     "nextTitle": "Next (Enter)",
     "previousTitle": "Previous (Shift+Enter)",
     "replace": "Replace",

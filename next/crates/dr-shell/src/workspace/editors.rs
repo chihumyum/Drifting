@@ -643,9 +643,16 @@ impl Workspace {
             block_style_for(&theme, &self.editor_settings),
             theme.reduce_motion,
         );
+        let phone = self.is_phone();
         prose.update(cx, |p, cx| {
             p.set_block_style(blocks, cx);
             p.set_reduce_motion(reduce, cx);
+            if !phone {
+                // The tabs lie over the top of the page: the caret, and what
+                // is jumped to, stay clear of them. (On a phone what is over
+                // the page comes and goes: `phone_keys`.)
+                p.set_covered(px(super::chrome::TITLEBAR_HEIGHT), px(0.0), window, cx);
+            }
         });
         self.report_words(key, None, cx);
         cx.notify();

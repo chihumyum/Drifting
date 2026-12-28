@@ -513,6 +513,7 @@
     "bookPlaceholder": "在全书中查找…",
     "closeTitle": "关闭 (Esc)",
     "currentPlaceholder": "在当前编辑器中查找…",
+    "inTables": "表格里还有 {{count}} 处",
     "nextTitle": "下一个 (Enter)",
     "previousTitle": "上一个 (Shift+Enter)",
     "replace": "替换",

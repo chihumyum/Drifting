@@ -521,6 +521,7 @@
     "bookPlaceholder": "Buscar en todo el libro…",
     "closeTitle": "Cerrar (Esc)",
     "currentPlaceholder": "Buscar en el editor actual…",
+    "inTables": "{{count}} más en tablas",
     "nextTitle": "Siguiente (Enter)",
     "previousTitle": "Anterior (Shift+Enter)",
     "replace": "Reemplazar",

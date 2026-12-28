@@ -181,7 +181,8 @@
   "findPanel": {
     "replace": "Remplacer",
     "replaceAll": "Tout remplacer",
-    "replacePlaceholder": "Remplacer par…"
+    "replacePlaceholder": "Remplacer par…",
+    "inTables": "{{count}} de plus dans les tableaux"
   },
   "import": {
     "v1": {

@@ -521,6 +521,7 @@
     "bookPlaceholder": "Rechercher dans tout le livre…",
     "closeTitle": "Fermer (Échap)",
     "currentPlaceholder": "Rechercher dans l’éditeur actif…",
+    "inTables": "{{count}} de plus dans les tableaux",
     "nextTitle": "Suivant (Entrée)",
     "previousTitle": "Précédent (Maj+Entrée)",
     "replace": "Remplacer",
