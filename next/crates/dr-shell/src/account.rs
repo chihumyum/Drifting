@@ -349,6 +349,8 @@ pub fn menu(
         window,
         cx,
     )
+    .role(gpui::Role::MenuItem)
+    .aria_label(t(cx, keys::user_menu::FEEDBACK))
     .cursor_pointer()
     .on_click(move |_, window, cx| {
         to_feedback(window, cx);
@@ -369,6 +371,8 @@ pub fn menu(
             window,
             cx,
         )
+        .role(gpui::Role::MenuItem)
+        .aria_label(t(cx, keys::user_menu::IMPORT))
         .debug_selector(move || selector.to_string())
         .cursor_pointer()
         .on_click(move |_, window, cx| {
@@ -424,6 +428,8 @@ pub fn menu(
         window,
         cx,
     )
+    .role(gpui::Role::MenuItem)
+    .aria_label(t(cx, keys::settings::rail::KEYS))
     .cursor_pointer()
     .on_click(move |_, window, cx| {
         to_keys(window, cx);
@@ -445,6 +451,8 @@ pub fn menu(
         window,
         cx,
     )
+    .role(gpui::Role::MenuItem)
+    .aria_label(t(cx, keys::v3_shell::SETTINGS))
     .cursor_pointer()
     .on_click(move |_, window, cx| {
         to_settings(window, cx);

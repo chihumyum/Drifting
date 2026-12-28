@@ -632,6 +632,13 @@ impl Render for SearchPanel {
                     let row = row.on_click(move |_, _, cx| {
                         entity.update(cx, |panel, cx| panel.choose(i, cx))
                     });
+                    let said = match line {
+                        Line::Header(g) => groups[g].title.clone(),
+                        Line::Hit(g, r) => {
+                            format!("{} {}", fields[g][r], groups[g].rows[r].snippet)
+                        }
+                    };
+                    let row = row.role(gpui::Role::Button).aria_label(said);
                     let row = match line {
                         Line::Header(g) => {
                             let group = &groups[g];

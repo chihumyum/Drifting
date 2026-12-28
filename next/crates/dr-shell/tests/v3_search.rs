@@ -220,6 +220,21 @@ fn actual_panel_keeps_title_module_and_material_destinations(cx: &mut TestAppCon
         lib.observe(&format!("book:{book}")).unwrap().version,
         "search and navigation are read-only"
     );
+    // SET-039: a screen reader found none of what was found.
+    search(&view, cx, "F6SearchBody");
+    cx.simulate_accessibility_activation();
+    for _ in 0..2 {
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx)
+        });
+    }
+    let tree = cx
+        .update(|window, _| window.debug_a11y_tree_json())
+        .expect("the tree");
+    assert!(tree.contains("F6SearchBody"), "{tree}");
+    cx.simulate_keystrokes("escape");
     search(&view, cx, "F6SearchTitle");
     cx.simulate_keystrokes("escape");
     assert!(view.read_with(cx, |ws, _| ws.search.is_none()));

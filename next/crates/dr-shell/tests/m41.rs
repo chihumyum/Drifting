@@ -248,6 +248,25 @@ fn the_export_is_not_on_all_projects_nor_in_a_pages_more_menu(cx: &mut TestAppCo
     draw(wcx);
     assert!(wcx.debug_bounds("workspace-account-export").is_some());
     assert!(wcx.debug_bounds("workspace-account-import").is_some());
+
+    // SET-039: a screen reader found only one of its rows.
+    wcx.simulate_accessibility_activation();
+    draw(wcx);
+    draw(wcx);
+    let tree = wcx
+        .update(|window, _| window.debug_a11y_tree_json())
+        .expect("the tree");
+    use dr_i18n::keys::{manuscript_export, settings, user_menu, v3_shell};
+    for row in [
+        user_menu::IMPORT,
+        manuscript_export::MENU,
+        user_menu::FEEDBACK,
+        settings::rail::KEYS,
+        v3_shell::SETTINGS,
+    ] {
+        let name = wcx.update(|_, cx| dr_shell::t(cx, row));
+        assert!(tree.contains(&format!("{name:?}")), "no {name} in {tree}");
+    }
 }
 
 /// The account menu by itself, as the bookshelf or a workspace draws it.
