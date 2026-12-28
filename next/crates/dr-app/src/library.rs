@@ -64,10 +64,12 @@ pub fn active_dir(data: &Path) -> PathBuf {
 /// `data` could not be opened ([`open_active`]): the cause, the stable code,
 /// and the folder 「在访达中打开」 opens.
 pub fn failure(error: &WsError, data: Option<&Path>) -> LibraryFailure {
+    // A check that could not be carried out says the same as one that found
+    // damage: on a full disk nothing need be wrong with the file.
     let cause = match open_failure_cause(error) {
-        Cause::Unknown => data
+        cause @ (Cause::Unknown | Cause::Damaged) => data
             .and_then(|data| what_stands_in_the_way(error, &active_dir(data)))
-            .unwrap_or(Cause::Unknown),
+            .unwrap_or(cause),
         known => known,
     };
     LibraryFailure {
@@ -84,15 +86,24 @@ pub fn failure(error: &WsError, data: Option<&Path>) -> LibraryFailure {
 fn what_stands_in_the_way(error: &WsError, library_dir: &Path) -> Option<Cause> {
     use std::io::{ErrorKind, Write as _};
 
+    use dr_store::StoreError;
     use rusqlite::ErrorCode;
 
-    let WsError::Store(dr_store::StoreError::Sqlite(error)) = error else {
-        return None;
+    let stopped = match error {
+        WsError::Store(StoreError::Sqlite(error)) => {
+            !dr_store::is_damage(error)
+                && matches!(
+                    error.sqlite_error_code(),
+                    Some(ErrorCode::CannotOpen | ErrorCode::SystemIoFailure)
+                )
+        }
+        WsError::Store(StoreError::Invalid {
+            what: "integrity check",
+            value,
+        }) => check_was_stopped(value),
+        _ => false,
     };
-    if !matches!(
-        error.sqlite_error_code(),
-        Some(ErrorCode::CannotOpen | ErrorCode::SystemIoFailure)
-    ) {
+    if !stopped {
         return None;
     }
     let cause = |error: std::io::Error| match error.kind() {
@@ -119,6 +130,29 @@ fn what_stands_in_the_way(error: &WsError, library_dir: &Path) -> Option<Cause> 
     });
     let _ = std::fs::remove_file(&probe);
     took.err().and_then(cause)
+}
+
+/// Whether `PRAGMA integrity_check` answered with the error that stopped it
+/// (a file that could not be read, written or opened, a full disk), as it
+/// does in the place of what it found.
+fn check_was_stopped(said: &str) -> bool {
+    use rusqlite::ffi;
+
+    said.lines().any(|line| {
+        [
+            "disk I/O error",
+            "database or disk is full",
+            "unable to open database file",
+        ]
+        .contains(&line.trim())
+            || line
+                .rsplit_once("error code=")
+                .and_then(|(_, code)| code.trim().parse::<i32>().ok())
+                .is_some_and(|code| {
+                    [ffi::SQLITE_IOERR, ffi::SQLITE_FULL, ffi::SQLITE_CANTOPEN]
+                        .contains(&(code & 0xff))
+                })
+    })
 }
 
 /// The recovery id of the safety snapshot `error` left in the library at
@@ -276,6 +310,7 @@ fn reveal_folder(data: Option<&Path>) -> Option<PathBuf> {
 /// | SQLite `DiskFull`; I/O `StorageFull`, `QuotaExceeded` | disk full |
 /// | `LibraryInUse` | another Drifting has it open |
 /// | SQLite `CannotOpen`, `SystemIoFailure` | [`what_stands_in_the_way`]: no permission, disk full, or unknown |
+/// | an integrity check that such an error stopped | the same, or damaged |
 /// | everything else (`SchemaMismatch`, `Recovery`, other SQLite and I/O errors, workspace errors) | unknown |
 pub fn open_failure_cause(error: &WsError) -> Cause {
     use std::io::ErrorKind;
@@ -578,6 +613,48 @@ mod tests {
             .collect();
         assert!(left.is_empty(), "{left:?}");
         close(open_active(data.path(), VERSION).unwrap());
+    }
+
+    /// Y-r2b-2: on a full disk the check cannot be carried out, and the page
+    /// said the file was damaged. What stopped it is said when it is known;
+    /// what the check found stays damage.
+    #[test]
+    #[cfg(unix)]
+    fn a_check_that_was_stopped_is_not_a_damaged_file() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let data = tempfile::tempdir().unwrap();
+        close(open(data.path(), VERSION).unwrap());
+        let file = data.path().join(LIBRARY_DIR).join("library.sqlite");
+        let cause = |said: &str| {
+            let error = WsError::Store(dr_store::StoreError::Invalid {
+                what: "integrity check",
+                value: said.into(),
+            });
+            failure(&error, Some(data.path())).cause
+        };
+        let stopped = [
+            "disk I/O error",
+            "database or disk is full",
+            "unable to open database file",
+            "*** in database main ***\nTree 4 page 9: unable to get the page. error code=778",
+        ];
+        let found = [
+            "row 7 missing from index doc_book",
+            "database disk image is malformed",
+            "Tree 4 page 9: unable to get the page. error code=11",
+        ];
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o000)).unwrap();
+        for said in stopped {
+            assert_eq!(cause(said), Cause::NoPermission, "{said}");
+        }
+        for said in found {
+            assert_eq!(cause(said), Cause::Damaged, "{said}");
+        }
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+        // Nothing stands in the way: the file is what is wrong.
+        for said in stopped.into_iter().chain(found) {
+            assert_eq!(cause(said), Cause::Damaged, "{said}");
+        }
     }
 
     /// SAF-024, X-saf2-1: a library that is gone is said to be, a backup
