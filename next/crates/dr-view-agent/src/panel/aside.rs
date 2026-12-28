@@ -399,15 +399,21 @@ impl AgentPanel {
         field.update(cx, |field, cx| field.focus(window, cx));
     }
 
-    /// Sends `question`, once the panel follows its book.
+    /// Sends `question`, once the panel follows its book. What is being
+    /// written is left as it is.
     pub(super) fn ask(&mut self, question: String, cx: &mut Context<Self>) {
         if !self.followed {
             self.asked = Some(question);
             return;
         }
-        self.linked
-            .update(cx, |field, cx| field.set_text(question, cx));
-        self.send(cx);
+        if self.composer.read(cx).text().trim().is_empty() && self.attached.is_empty() {
+            // In the composer it is there to send again should this fail.
+            self.linked
+                .update(cx, |field, cx| field.set_text(question, cx));
+            self.send(cx);
+        } else {
+            self.send_after_list(Some(question), false, cx);
+        }
     }
 
     /// What [`Self::ask`] left for when the book is followed.

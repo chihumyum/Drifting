@@ -1410,7 +1410,7 @@ impl AgentPanel {
     }
 
     pub fn send(&mut self, cx: &mut Context<Self>) {
-        self.send_after_list(false, cx);
+        self.send_after_list(None, false, cx);
     }
 
     /// [`crate::consent::agreed_or_ask`]; `then` once the author agrees.
@@ -1425,18 +1425,23 @@ impl AgentPanel {
         })
     }
 
-    /// `waited`: the selected provider's live list was already fetched for
-    /// this message's images (see [`Connections::live_catalog`]).
-    fn send_after_list(&mut self, waited: bool, cx: &mut Context<Self>) {
+    /// `asked`: a question sent in the place of what is being written, which
+    /// stays with its images (AGT-061). `waited`: the selected
+    /// provider's live list was already fetched for this message's images
+    /// (see [`Connections::live_catalog`]).
+    fn send_after_list(&mut self, asked: Option<String>, waited: bool, cx: &mut Context<Self>) {
         // A 0.1 conversation is read only: nothing continues it.
         if self.old.is_open() {
             return;
         }
-        let text = self.composer.read(cx).text();
-        let attached = self.attached.clone();
+        let written = asked.is_none();
+        let (text, attached) = match &asked {
+            Some(question) => (question.clone(), Vec::new()),
+            None => (self.composer.read(cx).text(), self.attached.clone()),
+        };
         if (text.trim().is_empty() && attached.is_empty())
             || self.busy
-            || self.attaching > 0
+            || (written && self.attaching > 0)
             || dr_shell::release::is_releasing(cx)
         {
             return;
@@ -1462,7 +1467,7 @@ impl AgentPanel {
                         }
                     }
                     .boxed(),
-                    Some(submitted),
+                    written.then_some(submitted),
                     cx,
                 );
             }
@@ -1481,7 +1486,7 @@ impl AgentPanel {
                 let _ = this.update(cx, |panel, cx| {
                     if panel.generation == generation {
                         panel.busy = false;
-                        panel.send_after_list(true, cx);
+                        panel.send_after_list(None, true, cx);
                     }
                 });
             })
@@ -1498,7 +1503,10 @@ impl AgentPanel {
             }
         };
         // Asked over what is written, which stays there until it is sent.
-        if !self.agreed_or_ask(cx, move |panel, cx| panel.send_after_list(waited, cx)) {
+        let again = asked.clone();
+        if !self.agreed_or_ask(cx, move |panel, cx| {
+            panel.send_after_list(again, waited, cx);
+        }) {
             return;
         }
         config.system_prompt = crate::prompt::system_prompt(book.as_str(), &self.name);
@@ -1526,13 +1534,17 @@ impl AgentPanel {
         let generation = self.generation;
         // The Skills its 「/名字」 links still name (a link edited inside
         // is words again).
-        let draft = self.composer_draft(cx);
+        let skills = if written {
+            skills::named_skills(&self.composer_draft(cx))
+        } else {
+            Vec::new()
+        };
         let mut start = Start {
             config,
             book,
             conversation,
             input: text.clone(),
-            skills: skills::named_skills(&draft),
+            skills,
         };
         self.busy = true;
         let sent: Vec<String> = attached.iter().map(|a| a.image.sha256.clone()).collect();
@@ -1581,7 +1593,7 @@ impl AgentPanel {
             let result = controller.start_job_with_images(start, images).await;
             let _ = this.update(cx, |panel, cx| {
                 if panel.generation != generation {
-                    if result.is_ok() {
+                    if result.is_ok() && written {
                         panel.sent_unseen(&written_in, &text, &sent, cx);
                         panel.sent_unseen(&(Some(conversation), false), &text, &sent, cx);
                     }
@@ -1594,7 +1606,7 @@ impl AgentPanel {
                         panel.fresh = false;
                         panel.error = None;
                         panel.linked.update(cx, |field, cx| {
-                            if field.area().read(cx).text() == text {
+                            if written && field.area().read(cx).text() == text {
                                 field.set_text("", cx);
                             }
                         });

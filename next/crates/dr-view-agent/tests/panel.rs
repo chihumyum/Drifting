@@ -1433,6 +1433,46 @@ fn the_new_tab_asks_the_agent_something(cx: &mut TestAppContext) {
     close(&views, &fixture, cx);
 }
 
+/// AGT-061: a ready question asked where nothing was said yet took the
+/// place of what was being written there, and its images went along.
+#[gpui::test]
+fn a_ready_question_leaves_what_is_being_written(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let driver = Arc::new(ScriptedDriver::new(vec![reply("答")]));
+    let (views, cx) = open(cx, &fixture, driver.clone());
+    fill(&views.panel, 1280., cx);
+    let png = dr_testkit::media::png(32, 20);
+    let composer = views.panel.read_with(cx, |panel, _| panel.composer());
+    composer.update(cx, |area, cx| area.set_text("写了一半的要求", cx));
+    views
+        .panel
+        .update(cx, |panel, cx| panel.attach_bytes(vec![png], cx));
+    wait(cx, |cx| {
+        views
+            .panel
+            .read_with(cx, |panel, _| panel.attached().len() == 1)
+    });
+    click_on(cx, "agent-aside-plus");
+    wait(cx, |cx| cx.debug_bounds("agent-new-tab-ask-0").is_some());
+    click_on(cx, "agent-new-tab-ask-0");
+    wait(cx, |cx| {
+        snapshot(&views.panel, cx).is_some_and(|s| {
+            s.messages.len() == 2 && s.runs.iter().all(|r| r.state == State::Completed)
+        })
+    });
+    assert_eq!(
+        composer.read_with(cx, |area, _| area.text()),
+        "写了一半的要求"
+    );
+    assert_eq!(
+        views.panel.read_with(cx, |panel, _| panel.attached().len()),
+        1
+    );
+    let asked = serde_json::to_string(&driver.requests()[0].conversation).unwrap();
+    assert!(!asked.contains("写了一半的要求"));
+    close(&views, &fixture, cx);
+}
+
 /// The memories float over the window, filled or not, and leave the
 /// conversation where it is.
 #[gpui::test]
