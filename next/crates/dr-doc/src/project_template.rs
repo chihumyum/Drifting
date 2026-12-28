@@ -2369,8 +2369,11 @@ pub fn apply_materialized_project_template(
             .direction(rt.direction)?
             .created_at(Some(created_at))?;
     }
+    // One reading of the tree for all of them: one for each made a template
+    // of nested levels take minutes.
+    let entries = txn.entries().indexed();
     for entry in &mat.entries {
-        let w = txn.entries().create(
+        let w = entries.create(
             &entry.id,
             entry.parent.as_ref(),
             &entry.title,
@@ -2457,8 +2460,9 @@ pub fn start_auto_links<'e>(
         })
         .cloned()
         .collect();
+    let entries = txn.entries().indexed();
     for id in on {
-        txn.entries().entry(&id)?.auto_link(true)?;
+        entries.entry(&id)?.auto_link(true)?;
     }
     Ok(())
 }
