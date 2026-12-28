@@ -595,7 +595,10 @@ impl EntryPage {
                 .rounded(px(4.0))
                 .cursor_pointer()
                 .role(gpui::Role::Button)
-                .aria_label(label)
+                .aria_label(label.clone())
+                .when(!phone, |el| {
+                    el.tooltip(dr_ui::components::tooltip::tooltip(label))
+                })
                 // No pointer rests on a phone's page: always there, faint.
                 .map(|el| {
                     if phone {

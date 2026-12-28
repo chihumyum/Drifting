@@ -567,6 +567,13 @@ impl Render for EntryHead {
                             .when(phone, |el| {
                                 el.p(px(reach)).ml(px(-reach)).mb(px(-reach)).mr(px(-reach))
                             })
+                            // Not over the open picker.
+                            .when(!phone && self.picker.is_none(), |el| {
+                                el.tooltip(dr_ui::components::tooltip::tooltip(t(
+                                    cx,
+                                    keys::v3_shell::MARK,
+                                )))
+                            })
                             .cursor_pointer()
                             .child(overlay::probe(bounds))
                             .child(
