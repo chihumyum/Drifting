@@ -366,17 +366,22 @@ pub(super) fn step(row: &JournalEntry, book: &crate::book::Book, cx: &App) -> Op
                 Some(keys::relation_graph::RELATIONS)
             }
             ("memory", _) => Some(keys::project_memory::TITLE),
+            ("plot_grid", _) => Some(keys::template_editor::PLOT_GRID),
+            ("patch", _) => Some(keys::template_editor::PATCHES),
             _ => None,
         }),
     }
     .map(|key| crate::t(cx, key));
+    let title = |id: &str| {
+        let live = v3?.entry(id).map(|entry| entry.title.clone());
+        live.or_else(|| v3?.trashed_titles.get(id).cloned())
+    };
     let name = row.effects.iter().find_map(|e| {
         let name = match &e.name {
             Some(name) => name.clone(),
-            None if e.kind == "entry" => v3?
-                .entry(&e.id)
-                .map(|entry| entry.title.clone())
-                .or_else(|| v3?.trashed_titles.get(&e.id).cloned())?,
+            None if e.kind == "entry" => title(&e.id)?,
+            // `<entry>/<module>`.
+            None if e.kind == "plot_grid" => title(e.id.split('/').next()?)?,
             None if e.kind == "timeline_view" => v3?.timeline_view(&e.id)?.name.clone(),
             None => return None,
         };
