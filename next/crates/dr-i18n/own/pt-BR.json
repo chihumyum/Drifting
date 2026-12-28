@@ -354,13 +354,15 @@
       "noPermission": "O Drifting não consegue ler nem gravar nesta pasta. Verifique as permissões dela.",
       "unknown": "Envie feedback.",
       "upgradeUnfinished": "Esta versão não conseguiu atualizá-la. Use a versão anterior do Drifting por enquanto e envie feedback.",
-      "upgradedUnopenable": "A biblioteca atualizada não abre. Envie feedback."
+      "upgradedUnopenable": "A biblioteca atualizada não abre. Envie feedback.",
+      "missing": "O arquivo da biblioteca não foi encontrado. Restaure de um backup ou crie uma nova biblioteca."
     },
     "feedbackMessage": "{{title}} ({{code}})",
     "keptBeforeUpgrade": "Uma cópia da biblioteca de antes da atualização foi guardada.",
     "retryUpgrade": "Tentar atualizar novamente",
     "title": "Não foi possível abrir a biblioteca",
-    "unchanged": "A biblioteca não foi alterada."
+    "unchanged": "A biblioteca não foi alterada.",
+    "startOver": "Criar uma nova biblioteca e manter a antiga"
   },
   "mirrorV5": {
     "acknowledgePreserved": "Entendi",
@@ -625,8 +627,11 @@
     "sync": {
       "backup": {
         "errors": {
-          "legacy": "Este é um backup do Drifting 0.1, que é lido por “Importar · Drifting 0.1”, e a importação não pôde começar agora. A biblioteca atual não foi alterada."
-        }
+          "legacy": "Este é um backup do Drifting 0.1, que é lido por “Importar · Drifting 0.1”, e a importação não pôde começar agora. A biblioteca atual não foi alterada.",
+          "noSpace": "Não há espaço suficiente no disco e a operação não terminou. A biblioteca atual não foi alterada. Libere algum espaço e tente de novo."
+        },
+        "unreadable": "{{count}} itens não puderam ser lidos e não estão no backup: {{names}}.",
+        "restoreSynced": "Esta biblioteca é sincronizada com a sua conta: depois de restaurada, ela é mesclada com a nuvem e as alterações feitas após o backup voltam."
       }
     },
     "update": {
@@ -1161,6 +1166,13 @@
     "timeline": {
       "body": "Sobe de baixo da página e organiza as entradas vinculadas por visualização.",
       "title": "Painel inferior"
+    }
+  },
+  "notifications": {
+    "settingsUnreadable": "Não foi possível ler o arquivo de ajustes, e os ajustes padrão estão em uso. O arquivo antigo foi mantido como “{{file}}”.",
+    "rescued": {
+      "under": "“{{from}}” foi excluído definitivamente. O que outro dispositivo estava escrevendo ali continua aqui, agora em “{{home}}”: {{titles}}.",
+      "outermost": "“{{from}}” foi excluído definitivamente. O que outro dispositivo estava escrevendo ali continua aqui, agora no nível superior: {{titles}}."
     }
   }
 }

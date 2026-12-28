@@ -766,6 +766,7 @@
       "damagedOnPhone": "El archivo de la biblioteca está dañado. Envía comentarios.",
       "diskFull": "El disco está lleno. Libera algo de espacio y vuelve a abrir Drifting.",
       "inUse": "Otro Drifting tiene abierta esta biblioteca. Ciérralo por completo y vuelve a abrir Drifting.",
+      "missing": "Falta el archivo de la biblioteca. Restáurala desde una copia o crea una nueva.",
       "newer": "La abrió una versión más reciente de Drifting. Actualiza Drifting primero.",
       "noPermission": "Drifting no puede leer ni escribir en esta carpeta. Revisa sus permisos.",
       "unknown": "Envía comentarios.",
@@ -775,6 +776,7 @@
     "feedbackMessage": "{{title}} ({{code}})",
     "keptBeforeUpgrade": "Se guardó aparte una copia de la biblioteca anterior a la actualización.",
     "retryUpgrade": "Reintentar la actualización",
+    "startOver": "Crear una biblioteca nueva y conservar la anterior",
     "title": "No se pudo abrir la biblioteca",
     "unchanged": "La biblioteca no ha cambiado."
   },
@@ -1072,6 +1074,11 @@
       "source": "Aviso"
     },
     "remove": "Quitar",
+    "rescued": {
+      "outermost": "«{{from}}» se eliminó definitivamente. Lo que otro dispositivo estaba escribiendo ahí sigue aquí, ahora en el nivel superior: {{titles}}.",
+      "under": "«{{from}}» se eliminó definitivamente. Lo que otro dispositivo estaba escribiendo ahí sigue aquí, ahora en «{{home}}»: {{titles}}."
+    },
+    "settingsUnreadable": "No se ha podido leer el archivo de ajustes y se usan los ajustes predeterminados. El archivo anterior se conserva como «{{file}}».",
     "shareComments": {
       "source": "Comentario de lector"
     },
@@ -1864,6 +1871,7 @@
           "invalid": "Este archivo no es una copia válida de Drifting o está dañado. La biblioteca actual no ha cambiado.",
           "legacy": "Es una copia de seguridad de Drifting 0.1, que se lee con «Importar · Drifting 0.1», y ahora no se pudo empezar la importación. La biblioteca actual no ha cambiado.",
           "newer": "Esta copia se creó con una versión más reciente de Drifting. Actualiza la aplicación antes de restaurarla.",
+          "noSpace": "No hay espacio suficiente en el disco y la operación no ha terminado. La biblioteca actual no ha cambiado. Libera algo de espacio e inténtalo de nuevo.",
           "unknown": "La operación no se completó y la biblioteca actual no ha cambiado: {{detail}}"
         },
         "exportButton": "Exportar copia…",
@@ -1879,9 +1887,11 @@
         "restoreConfirm": "Sustituir la biblioteca actual por «{{file}}».\n\nCreada: {{date}}\nContenido: {{summary}}\nProyectos: {{projects}}\n\nPrimero se guarda una copia previa de la biblioteca actual, disponible en «Abrir copias previas a la restauración». Drifting se recargará al terminar.",
         "restoreConfirmButton": "Sustituir y restaurar",
         "restoreDesc": "Sustituye la biblioteca actual por una copia .drifting. Antes se guarda una copia de la biblioteca actual.",
+        "restoreSynced": "Esta biblioteca se sincroniza con tu cuenta: tras restaurarla se combina con la nube y los cambios posteriores a la copia vuelven.",
         "restoreTitle": "Restaurar desde una copia",
         "restoring": "Restaurando…",
-        "summary": "{{projects}} proyectos, {{assets}} archivos de recursos, {{size}}."
+        "summary": "{{projects}} proyectos, {{assets}} archivos de recursos, {{size}}.",
+        "unreadable": "No se han podido leer {{count}} elementos y no están en la copia: {{names}}."
       },
       "import_files": "Importar",
       "import_files_desc": "Desde Word (.docx), Markdown o texto sin formato.",

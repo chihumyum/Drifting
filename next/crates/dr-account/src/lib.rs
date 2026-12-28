@@ -511,6 +511,50 @@ mod tests {
         assert_eq!(startup, imported);
     }
 
+    /// SAF-030: a damaged registry showed the local shelf instead of the
+    /// account's, and a deleted one an empty shelf instead of the import's.
+    #[test]
+    fn a_registry_that_is_damaged_or_gone_comes_back_from_its_copy() {
+        let tmp = TempDir::new().expect("tempdir");
+        let data = tmp.path();
+        let mut registry = LibraryRegistry::load_or_init(data).unwrap();
+        registry.activate_account(data, "alice").unwrap();
+        std::fs::create_dir_all(data.join("reimport-v5-synthetic")).unwrap();
+        let from = registry.active_library_dir(data);
+        registry
+            .adopt_for_account(data, "alice", &from, "reimport-v5-synthetic")
+            .unwrap();
+        let file = data.join(library_registry::LIBRARIES_FILE);
+        let unreadable = || {
+            std::fs::read_dir(data)
+                .unwrap()
+                .map(|e| e.unwrap().path())
+                .filter(|p| p.to_string_lossy().contains(".unreadable-"))
+                .collect::<Vec<_>>()
+        };
+
+        std::fs::write(&file, b"{broken").unwrap();
+        assert_eq!(LibraryRegistry::load_or_init(data).unwrap(), registry);
+        let kept = unreadable();
+        assert_eq!(kept.len(), 1);
+        assert_eq!(std::fs::read(&kept[0]).unwrap(), b"{broken");
+        assert_eq!(
+            LibraryRegistry::load_or_init(data).unwrap(),
+            registry,
+            "and it is whole again on the disk"
+        );
+        assert_eq!(unreadable().len(), 1);
+
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(LibraryRegistry::load_or_init(data).unwrap(), registry);
+
+        // A registry from before the copy was kept gets one when it is read.
+        let copy = data.join(library_registry::LIBRARIES_COPY);
+        std::fs::remove_file(&copy).unwrap();
+        LibraryRegistry::load_or_init(data).unwrap();
+        assert!(copy.is_file());
+    }
+
     #[test]
     fn session_expiry_and_offline_startup_keep_account_library_open() {
         let server = FakeAuthServer::start();

@@ -749,6 +749,7 @@
       "damagedOnPhone": "资料库文件已损坏，请提交反馈。",
       "diskFull": "磁盘已满，请腾出一些空间后重新打开 Drifting。",
       "inUse": "另一个 Drifting 正开着这份资料库，请先退出它，再重新打开 Drifting。",
+      "missing": "资料库文件不见了。可以从备份恢复，或另建一份新的。",
       "newer": "它被更新版本的 Drifting 打开过，请先更新 Drifting。",
       "noPermission": "Drifting 不能读写这个文件夹，请检查它的权限。",
       "unknown": "请提交反馈。",
@@ -758,6 +759,7 @@
     "feedbackMessage": "{{title}}（{{code}}）",
     "keptBeforeUpgrade": "升级前的资料库另外存了一份。",
     "retryUpgrade": "重试升级",
+    "startOver": "另建新资料库，旧的留着",
     "title": "没能打开资料库",
     "unchanged": "资料库没有改动。"
   },
@@ -1052,6 +1054,11 @@
       "source": "公告"
     },
     "remove": "移除",
+    "rescued": {
+      "outermost": "「{{from}}」已经永久删除。那时在另一台设备上写进去的还在，移到了最外层：{{titles}}。",
+      "under": "「{{from}}」已经永久删除。那时在另一台设备上写进去的还在，移到了「{{home}}」：{{titles}}。"
+    },
+    "settingsUnreadable": "设置文件读不出来，现在用的是默认设置。原来的文件改名为「{{file}}」留着。",
     "shareComments": {
       "source": "读者评论"
     },
@@ -1834,6 +1841,7 @@
           "invalid": "这个文件不是有效的 Drifting 备份，或已经损坏。当前资料库没有改动。",
           "legacy": "这是 Drifting 0.1 的备份，要用「导入 · Drifting 0.1」导入，现在没能开始导入。当前资料库没有改动。",
           "newer": "这个备份来自更新版本的 Drifting。请先更新应用再恢复。",
+          "noSpace": "磁盘空间不够，操作没有完成。当前资料库没有改动，请腾出一些空间再试。",
           "unknown": "操作没有完成，当前资料库没有改动：{{detail}}"
         },
         "exportButton": "导出备份…",
@@ -1849,9 +1857,11 @@
         "restoreConfirm": "将用「{{file}}」替换当前资料库。\n\n备份时间：{{date}}\n内容：{{summary}}\n项目：{{projects}}\n\n当前资料库会先自动存成恢复前副本，可在「打开恢复前副本」中找到。恢复完成后应用会重新载入。",
         "restoreConfirmButton": "替换并恢复",
         "restoreDesc": "用 .drifting 备份替换当前资料库。恢复前，当前资料库会自动存成一份恢复前副本。",
+        "restoreSynced": "这份资料库和账号同步：恢复后会和云端合并，备份之后的改动会回来。",
         "restoreTitle": "从备份恢复",
         "restoring": "正在恢复…",
-        "summary": "共 {{projects}} 个项目、{{assets}} 个素材文件，{{size}}。"
+        "summary": "共 {{projects}} 个项目、{{assets}} 个素材文件，{{size}}。",
+        "unreadable": "有 {{count}} 篇内容读不出来，没有放进备份：{{names}}。"
       },
       "import_files": "导入",
       "import_files_desc": "从 Word（.docx）、Markdown 或纯文本导入。",

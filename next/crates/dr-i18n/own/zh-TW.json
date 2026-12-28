@@ -342,13 +342,15 @@
       "noPermission": "Drifting 無法讀寫這個資料夾，請檢查它的權限。",
       "unknown": "請傳送意見回饋。",
       "upgradeUnfinished": "這一版沒能將它升級，請先使用上一版 Drifting，並傳送意見回饋。",
-      "upgradedUnopenable": "升級後的資料庫無法開啟，請傳送意見回饋。"
+      "upgradedUnopenable": "升級後的資料庫無法開啟，請傳送意見回饋。",
+      "missing": "資料庫檔案不見了。可以從備份還原，或另建一份新的。"
     },
     "feedbackMessage": "{{title}}（{{code}}）",
     "keptBeforeUpgrade": "升級前的資料庫另外存了一份。",
     "retryUpgrade": "重試升級",
     "title": "沒能開啟資料庫",
-    "unchanged": "資料庫沒有變更。"
+    "unchanged": "資料庫沒有變更。",
+    "startOver": "另建新資料庫，舊的留著"
   },
   "mirrorV5": {
     "acknowledgePreserved": "知道了",
@@ -611,8 +613,11 @@
     "sync": {
       "backup": {
         "errors": {
-          "legacy": "這是 Drifting 0.1 的備份，要用「匯入 · Drifting 0.1」匯入，現在沒能開始匯入。目前資料庫未變更。"
-        }
+          "legacy": "這是 Drifting 0.1 的備份，要用「匯入 · Drifting 0.1」匯入，現在沒能開始匯入。目前資料庫未變更。",
+          "noSpace": "磁碟空間不足，操作沒有完成。目前資料庫未變更，請騰出一些空間再試。"
+        },
+        "unreadable": "有 {{count}} 篇內容讀不出來，未納入備份：{{names}}。",
+        "restoreSynced": "這份資料庫與帳號同步：還原後會與雲端合併，備份之後的變更會回來。"
       }
     },
     "update": {
@@ -1136,6 +1141,13 @@
     "timeline": {
       "body": "從稿紙下面滑上來，按視圖把掛著的條目排開。",
       "title": "底欄"
+    }
+  },
+  "notifications": {
+    "settingsUnreadable": "設定檔讀不出來，現在使用預設設定。原來的檔案已改名為「{{file}}」保留。",
+    "rescued": {
+      "under": "「{{from}}」已經永久刪除。那時在另一台裝置上寫進去的還在，移到了「{{home}}」：{{titles}}。",
+      "outermost": "「{{from}}」已經永久刪除。那時在另一台裝置上寫進去的還在，移到了最外層：{{titles}}。"
     }
   }
 }

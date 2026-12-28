@@ -198,6 +198,7 @@ fn expected_lines(cause: Cause) -> (Option<&'static str>, &'static str) {
             Some(UNCHANGED),
             "资料库文件已损坏，请提交反馈，先别删这个文件夹。",
         ),
+        Cause::Missing => (None, "资料库文件不见了。可以从备份恢复，或另建一份新的。"),
         Cause::UpgradeUnfinished => (
             Some(UNCHANGED),
             "这一版没能把它升级，请先用上一版 Drifting，并提交反馈。",
@@ -531,6 +532,13 @@ fn stand_in_recovery(
         export: std::sync::Arc::new(|id, to| {
             std::fs::write(to, format!("safety copy {id}")).map_err(|e| e.to_string())
         }),
+        backup: {
+            let log = asked.clone();
+            std::sync::Arc::new(move |from| {
+                log.lock().unwrap().push(Recover::Backup(from.to_owned()));
+                Err(page::Refused::Invalid)
+            })
+        },
     };
     (recovery, asked)
 }
@@ -576,7 +584,11 @@ fn the_recovery_buttons_follow_the_cause_and_the_safety_copy(cx: &mut TestAppCon
             ),
             (
                 failure(Cause::Damaged, "sqlite:database-corrupt"),
-                vec![Reveal, Feedback, Quit],
+                vec![Backup, StartOver, Reveal, Feedback, Quit],
+            ),
+            (
+                failure(Cause::Missing, "library-missing"),
+                vec![Backup, StartOver, Reveal, Feedback, Quit],
             ),
             (
                 with_copy(Cause::Newer),
@@ -588,6 +600,8 @@ fn the_recovery_buttons_follow_the_cause_and_the_safety_copy(cx: &mut TestAppCon
         assert_eq!(page::button_label(Retry, cx), "重试升级");
         assert_eq!(page::button_label(Restore, cx), "恢复安全副本");
         assert_eq!(page::button_label(Export, cx), "导出安全副本");
+        assert_eq!(page::button_label(Backup, cx), "从备份恢复");
+        assert_eq!(page::button_label(StartOver, cx), "另建新资料库，旧的留着");
         assert_eq!(
             page::export_name("0123456789abcdef0123"),
             "Drifting-database-safety-0123456789abcdef.sqlite"
@@ -663,6 +677,56 @@ fn a_retry_that_fails_shows_the_new_failure_and_a_restore_that_opens_takes_the_l
     );
     draw(cx);
     assert!(cx.debug_bounds("library-failure-heading").is_none());
+}
+
+/// X-saf2-1: a backup that cannot be used is said on the page of a library
+/// that is missing, which stays; 「另建新资料库，旧的留着」 opens a new one
+/// in this run.
+#[gpui::test]
+fn a_missing_library_is_restored_from_a_backup_or_started_over(cx: &mut TestAppContext) {
+    let missing = failure(Cause::Missing, "library-missing");
+    let seen = setup(
+        cx,
+        Services {
+            library_failure: Some(missing.clone()),
+            ..Services::default()
+        },
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let (recovery, asked) = stand_in_recovery(dir.path().to_path_buf(), vec![None]);
+    cx.update(|cx| page::set_recovery(cx, recovery));
+    let (view, cx) = open(cx);
+    draw(cx);
+    assert_eq!(
+        shown(cx),
+        ["library-failure-heading", "library-failure-what-to-do"]
+    );
+
+    let chosen = PathBuf::from("/Volumes/USB/Drifting-2026-12-01.drifting");
+    let how = Recover::Backup(chosen.clone());
+    cx.cx.update(|cx| page::recover(how, cx));
+    cx.run_until_parked();
+    draw(cx);
+    view.read_with(cx, |ws, cx| {
+        assert_eq!(ws.library_failure(cx), Some(missing.clone()));
+        assert!(!ws.shelf_open);
+    });
+    assert_eq!(
+        cx.update(|_, cx| page::said(cx)),
+        Some(page::Said::Refused(page::Refused::Invalid))
+    );
+    assert!(cx.debug_bounds("library-failure-said").is_some());
+
+    click(PageButton::StartOver.id(), cx);
+    view.read_with(cx, |ws, cx| {
+        assert_eq!(ws.library_failure(cx), None);
+        assert!(ws.shelf_open);
+    });
+    assert_eq!(seen.shelves.get(), 1);
+    assert_eq!(
+        *asked.lock().unwrap(),
+        [Recover::Backup(chosen), Recover::StartOver]
+    );
 }
 
 /// 「导出安全副本」 offers 0.1's name and writes the copy where the dialog

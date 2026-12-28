@@ -103,7 +103,8 @@ impl Global for Services {}
 
 /// Installs the shell: strings, settings, shortcuts, menus, the app-wide
 /// actions and the quit flow. Call once, after `dr_ui::init`.
-pub fn init(info: ShellInfo, services: Services, file: SettingsFile, cx: &mut App) {
+pub fn init(info: ShellInfo, services: Services, mut file: SettingsFile, cx: &mut App) {
+    let unreadable = file.take_unreadable();
     // The release gate awaits M40's last pass after other producers settle,
     // before final checkpoints. Failure/replacement restarts it on the live
     // library; successful quitting leaves it stopped.
@@ -153,6 +154,15 @@ pub fn init(info: ShellInfo, services: Services, file: SettingsFile, cx: &mut Ap
     menus::init(cx);
     quit::install(cx);
     notifications::install(cx);
+    if let Some(aside) = unreadable {
+        let name = aside.file_name().unwrap_or_default().to_string_lossy();
+        let text = strings::tf(
+            cx,
+            dr_i18n::keys::notifications::SETTINGS_UNREADABLE,
+            &[("file", &name)],
+        );
+        notifications::Notifications::post(notifications::Source::Settings, text, cx);
+    }
     workspace::init(cx);
     // M06's search panel: ↑↓ through the hits.
     keymap::add_bindings(cx, dr_view_search::key_bindings);

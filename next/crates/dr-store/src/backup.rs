@@ -35,7 +35,7 @@
 //!   checks one as 0.1 did and extracts it for that import (2026-12-17
 //!   作者定：0.1 的整库备份走 0.1 导入).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{self, Read, Seek, Write};
 use std::path::{Path, PathBuf};
@@ -48,7 +48,7 @@ use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use crate::asset::{Variant, reject_symlinks, sanitized_extension, sanitized_segment};
 use crate::digest::{file_sha256, hex};
-use crate::error::{Result, StoreError};
+use crate::error::{Result, StoreError, is_damage};
 use crate::file_io::{
     atomic_copy_capped, atomic_write, durable_replace_file, ensure_parent_directory,
     sync_directory, sync_file, temporary_sibling,
@@ -212,6 +212,16 @@ fn bad(code: &'static str, detail: impl Into<String>) -> StoreError {
     }
 }
 
+/// `detail` about the backup, unless it is the disk that has no room.
+fn unless_disk_full(e: rusqlite::Error, detail: &str) -> StoreError {
+    let e = StoreError::from(e);
+    if e.is_disk_full() {
+        e
+    } else {
+        bad(INVALID, detail)
+    }
+}
+
 /// One file in the package.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -272,6 +282,9 @@ pub struct BackupSummary {
     pub package_bytes: u64,
     /// Migrations this build applied to the staged copy (0 after export).
     pub upgraded_migrations: usize,
+    /// After an export: the documents that are not in it, because what the
+    /// library holds of them cannot be read ([`Library::export_backup`]).
+    pub unreadable: Vec<String>,
 }
 
 fn summary(m: &BackupManifest, package_bytes: u64, upgraded: usize) -> BackupSummary {
@@ -285,6 +298,7 @@ fn summary(m: &BackupManifest, package_bytes: u64, upgraded: usize) -> BackupSum
         missing_assets: m.missing_assets,
         package_bytes,
         upgraded_migrations: upgraded,
+        unreadable: Vec::new(),
     }
 }
 
@@ -544,9 +558,173 @@ fn snapshot_database(db: &Path, out: &Path) -> Result<()> {
     Ok(())
 }
 
+/// `VACUUM INTO` also says "full" of a library whose damaged page names
+/// another one past any end; whether the library is sound tells that from a
+/// disk without room.
+fn full_of_damage(db: &Path, e: &rusqlite::Error) -> bool {
+    e.sqlite_error_code() == Some(rusqlite::ErrorCode::DiskFull)
+        && Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .and_then(|conn| conn.query_row("PRAGMA quick_check", [], |r| r.get::<_, String>(0)))
+            .is_ok_and(|found| found != "ok")
+}
+
+/// Which rows of a table [`copy_rows`] copies, and from which end.
+#[derive(Clone, Copy)]
+enum Rows<'a> {
+    All,
+    /// From the last document back.
+    Backwards,
+    Of(&'a str),
+}
+
+/// Copies rows of `table` from `from` to `to`, up to the first that cannot
+/// be read. Two connections, not one with the other file attached: once
+/// SQLite has met a damaged page it refuses the rest of that connection's
+/// transaction, so `from` begins another ([`read_on`]).
+fn copy_rows(
+    from: &Connection,
+    to: &Connection,
+    table: &str,
+    columns: &[String],
+    which: Rows<'_>,
+) -> Result<()> {
+    let list = columns.join(", ");
+    let clause = match which {
+        Rows::All => "",
+        Rows::Backwards => "ORDER BY doc_id DESC",
+        Rows::Of(_) => "WHERE doc_id = ?1",
+    };
+    let mut read = from.prepare(&format!("SELECT {list} FROM {table} {clause}"))?;
+    let marks = vec!["?"; columns.len()].join(", ");
+    let mut write = to.prepare(&format!(
+        "INSERT OR REPLACE INTO {table} ({list}) VALUES ({marks})"
+    ))?;
+    let mut rows = match which {
+        Rows::Of(doc) => read.query([doc])?,
+        _ => read.query([])?,
+    };
+    while let Some(row) = rows.next()? {
+        let values = (0..columns.len())
+            .map(|i| row.get::<_, rusqlite::types::Value>(i))
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        write.execute(rusqlite::params_from_iter(values))?;
+    }
+    Ok(())
+}
+
+/// How many rows of `table` each document has. Reads no page past a row's
+/// key.
+fn rows_of_docs(conn: &Connection, table: &str) -> Result<HashMap<String, i64>> {
+    Ok(conn
+        .prepare(&format!(
+            "SELECT doc_id, count(*) FROM {table} GROUP BY doc_id"
+        ))?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?)
+}
+
+fn read_on(from: &Connection) -> Result<()> {
+    Ok(from.execute_batch("ROLLBACK; BEGIN")?)
+}
+
+/// What can be read of a library with damaged pages, at `out`: a new
+/// database of this build's schema with every row the old one gives, and
+/// the documents it does not give all of, which are left out whole (their
+/// ids are returned). The search index and the other derived tables stay
+/// empty: the library that opens the copy builds them again.
+fn snapshot_readable(db: &Path, out: &Path, app_version: &str) -> Result<Vec<String>> {
+    const DERIVED: [&str; 4] = [
+        "index_state",
+        "block_index",
+        "reference",
+        "schema_migration",
+    ];
+    let snapshots = out.with_extension("migrate");
+    let made = migrate::open_database(
+        out,
+        &snapshots,
+        app_version,
+        Durability::Full,
+        MIGRATIONS,
+        None,
+    );
+    let _ = fs::remove_dir_all(&snapshots);
+    let (conn, _) = made?;
+    let from = Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    from.busy_timeout(std::time::Duration::from_secs(5))?;
+    from.execute_batch("BEGIN")?;
+    let tables: Vec<String> = conn
+        .prepare(
+            "SELECT name FROM sqlite_schema
+             WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'block_fts%'",
+        )?
+        .query_map([], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    conn.execute_batch("BEGIN")?;
+    let mut lost: BTreeSet<String> = BTreeSet::new();
+    let of_docs: Vec<&String> = tables
+        .iter()
+        .filter(|t| !DERIVED.contains(&t.as_str()))
+        .collect();
+    let mut by_doc = Vec::new();
+    for table in of_docs {
+        let columns: Vec<String> = conn
+            .prepare(&format!("SELECT name FROM pragma_table_info('{table}')"))?
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        let keyed = columns.iter().any(|c| c == "doc_id");
+        if keyed {
+            by_doc.push(table);
+        }
+        let copy = |which| match copy_rows(&from, &conn, table, &columns, which) {
+            Ok(()) => Ok(true),
+            Err(StoreError::Sqlite(e)) if is_damage(&e) => {
+                log::error!("a damaged page in {table}: {e}");
+                read_on(&from).map(|()| false)
+            }
+            Err(e) => Err(e),
+        };
+        if copy(Rows::All)? || !keyed {
+            continue;
+        }
+        // Finding a row by its key can read the damaged one on the way, and
+        // reading in order stops there: so from both ends, and one by one
+        // only what lies between two damaged rows.
+        copy(Rows::Backwards)?;
+        let all = rows_of_docs(&from, table)?;
+        let mut have = rows_of_docs(&conn, table)?;
+        for (doc, rows) in &all {
+            if have.get(doc) != Some(rows) {
+                copy(Rows::Of(doc))?;
+            }
+        }
+        have = rows_of_docs(&conn, table)?;
+        lost.extend(
+            all.into_iter()
+                .filter(|(doc, rows)| have.get(doc) != Some(rows))
+                .map(|(doc, _)| doc),
+        );
+    }
+    for table in by_doc {
+        for doc in &lost {
+            conn.execute(&format!("DELETE FROM {table} WHERE doc_id = ?1"), [doc])?;
+        }
+    }
+    conn.execute_batch("COMMIT")?;
+    // One file, nothing beside it.
+    let _: String = conn.query_row("PRAGMA journal_mode = DELETE", [], |r| r.get(0))?;
+    drop(conn);
+    migrate::remove_sidecars(out)?;
+    Ok(lost.into_iter().collect())
+}
+
 impl Library {
     /// Write a backup of the whole library to `destination` (the author picks
     /// it; `.drifting` by convention), while the library stays in use.
+    ///
+    /// A document whose stored bytes cannot be read does not keep the others
+    /// out of the backup: the package holds everything else, and
+    /// [`BackupSummary::unreadable`] names it.
     /// `book_names` labels the books in the manifest for the restore
     /// confirmation (the app knows the titles; dr-store does not).
     pub fn export_backup(
@@ -572,21 +750,34 @@ impl Library {
         let snapshot = dir.join(format!("{}.sqlite", token()));
         let result = reporter
             .step(Step::Snapshot, 0)
-            .and_then(|()| snapshot_database(&paths.db, &snapshot))
-            .and_then(|()| {
-                write_package(
+            .and_then(|()| match snapshot_database(&paths.db, &snapshot) {
+                Ok(()) => Ok(Vec::new()),
+                Err(StoreError::Sqlite(e)) if is_damage(&e) || full_of_damage(&paths.db, &e) => {
+                    log::error!("the library has damaged pages ({e}); a backup of the rest");
+                    let _ = fs::remove_file(&snapshot);
+                    snapshot_readable(&paths.db, &snapshot, &self.options().app_version)
+                }
+                Err(e) => Err(e),
+            })
+            .and_then(|unreadable| {
+                let written = write_package(
                     &snapshot,
                     &paths.assets,
                     destination,
                     &self.options().app_version,
                     book_names,
                     (&mut reporter, Step::Pack),
-                )
+                )?;
+                Ok((written, unreadable))
             });
         let _ = fs::remove_file(&snapshot);
+        let _ = migrate::remove_sidecars(&snapshot);
         let _ = fs::remove_dir(&dir);
-        let (manifest, size) = result?;
-        Ok(summary(&manifest, size, 0))
+        let ((manifest, size), unreadable) = result?;
+        Ok(BackupSummary {
+            unreadable,
+            ..summary(&manifest, size, 0)
+        })
     }
 
     /// Replace the library in `root` with a staged backup ([`stage`]) and
@@ -690,19 +881,32 @@ impl Library {
 
 /// Save the closed library in `paths` as a pre-restore package; when its
 /// database cannot be read (the reason to restore, often), copy the raw
-/// database file instead. Keeps the newest [`PRE_RESTORE_KEPT`].
+/// database file and its log instead, and when it is missing the log alone;
+/// a log copied so is out of the replacement's way. Keeps the newest [`PRE_RESTORE_KEPT`].
 fn save_pre_restore(
     paths: &LibraryPaths,
     staging: &Path,
     options: &LibraryOptions,
     reporter: &mut Reporter<'_, '_>,
 ) -> Result<Option<PathBuf>> {
-    if !fs::metadata(&paths.db).is_ok_and(|m| m.is_file() && m.len() > 0) {
+    let wal = paths.db.with_file_name("library.sqlite-wal");
+    let has_bytes = |p: &Path| fs::metadata(p).is_ok_and(|m| m.is_file() && m.len() > 0);
+    let dir = paths.safety_snapshots.join(PRE_RESTORE_DIR);
+    let stamp = format!("{PRE_RESTORE_PREFIX}{:016}", now_ms());
+    if !has_bytes(&paths.db) {
+        // The database is missing and its log is not: the last words are in
+        // there, and the restore removes it.
+        if has_bytes(&wal) {
+            fs::create_dir_all(&dir)?;
+            let kept = dir.join(format!("{stamp}.sqlite-wal"));
+            atomic_copy_capped(&wal, &kept, DATABASE_LIMIT)?;
+            fs::remove_file(&wal)?;
+            retain_pre_restore(&dir)?;
+            return Ok(Some(kept));
+        }
         return Ok(None);
     }
-    let dir = paths.safety_snapshots.join(PRE_RESTORE_DIR);
     fs::create_dir_all(&dir)?;
-    let stamp = format!("{PRE_RESTORE_PREFIX}{:016}", now_ms());
     let snapshot = staging.join("pre-restore.sqlite");
     let package = dir.join(format!("{stamp}.{EXTENSION}"));
     let packaged = (|| -> Result<()> {
@@ -732,13 +936,15 @@ fn save_pre_restore(
             let raw = dir.join(format!("{stamp}.sqlite"));
             reporter.step(Step::SaveCurrent, 0)?;
             atomic_copy_capped(&paths.db, &raw, DATABASE_LIMIT)?;
-            let wal = paths.db.with_file_name("library.sqlite-wal");
             if wal.is_file() {
                 atomic_copy_capped(
                     &wal,
                     &raw.with_file_name(format!("{stamp}.sqlite-wal")),
                     DATABASE_LIMIT,
                 )?;
+                // Kept beside the raw copy: what it holds of a database
+                // that does not open must not stop the replacement.
+                fs::remove_file(&wal)?;
             }
             raw
         }
@@ -1041,6 +1247,18 @@ pub fn extract_legacy(
     })
 }
 
+/// What went wrong copying `path` out of a package. The archive's own
+/// reader has no number of the system's to give; a disk that is full or
+/// gone is not the package's fault.
+fn unreadable_entry(e: StoreError, path: &str) -> StoreError {
+    match e {
+        StoreError::Io(e) if e.raw_os_error().is_none() => {
+            bad(INVALID, format!("{path} cannot be read: {e}"))
+        }
+        other => other,
+    }
+}
+
 fn extract_verified<R: Read + Seek>(
     archive: &mut ZipArchive<R>,
     expected: &BackupFile,
@@ -1068,10 +1286,7 @@ fn extract_verified<R: Read + Seek>(
         &mut out,
         reporter,
     )
-    .map_err(|e| match e {
-        StoreError::Io(e) => bad(INVALID, format!("{} cannot be read: {e}", expected.path)),
-        other => other,
-    })?;
+    .map_err(|e| unreadable_entry(e, &expected.path))?;
     if out.size != expected.size_bytes || hex(&out.hasher.finalize()) != expected.sha256 {
         return Err(bad(
             INVALID,
@@ -1120,10 +1335,10 @@ fn stage_into(
 
     let applied = {
         let conn = Connection::open(&candidate)
-            .map_err(|_| bad(INVALID, "the backup's database cannot be opened"))?;
+            .map_err(|e| unless_disk_full(e, "the backup's database cannot be opened"))?;
         let integrity: String = conn
             .query_row("PRAGMA integrity_check", [], |r| r.get(0))
-            .map_err(|_| bad(INVALID, "the backup's database is damaged"))?;
+            .map_err(|e| unless_disk_full(e, "the backup's database is damaged"))?;
         if integrity != "ok" {
             return Err(bad(INVALID, "the backup's database is damaged"));
         }
@@ -1160,7 +1375,13 @@ fn stage_into(
             None,
         );
         let _ = fs::remove_dir_all(&snapshots);
-        drop(opened.map_err(|e| bad(INVALID, format!("the backup cannot be upgraded: {e}")))?);
+        drop(opened.map_err(|e| {
+            if e.is_disk_full() {
+                e
+            } else {
+                bad(INVALID, format!("the backup cannot be upgraded: {e}"))
+            }
+        })?);
     }
     {
         // One self-contained file: out of WAL mode, nothing beside it.
@@ -1185,6 +1406,29 @@ fn stage_into(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// SAF-019, X-exp-1: a sound backup was called damaged when there was
+    /// no room to unpack it.
+    #[test]
+    fn a_full_disk_is_not_a_damaged_backup() {
+        #[cfg(windows)]
+        const FULL: i32 = 112;
+        #[cfg(not(windows))]
+        const FULL: i32 = 28;
+        let full = unreadable_entry(io::Error::from_raw_os_error(FULL).into(), DATABASE_PATH);
+        assert!(full.is_disk_full(), "{full}");
+        let broken = unreadable_entry(
+            io::Error::new(io::ErrorKind::InvalidData, "corrupt deflate stream").into(),
+            DATABASE_PATH,
+        );
+        assert!(matches!(broken, StoreError::Backup { code: INVALID, .. }));
+        let sqlite = |code| rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(code), None);
+        assert!(unless_disk_full(sqlite(rusqlite::ffi::SQLITE_FULL), "damaged").is_disk_full());
+        assert!(matches!(
+            unless_disk_full(sqlite(rusqlite::ffi::SQLITE_CORRUPT), "damaged"),
+            StoreError::Backup { code: INVALID, .. }
+        ));
+    }
 
     #[test]
     fn package_paths_are_stored_asset_paths_only() {

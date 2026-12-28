@@ -354,13 +354,15 @@
       "noPermission": "Drifting ne peut ni lire ni écrire dans ce dossier. Vérifiez ses autorisations.",
       "unknown": "Envoyez un retour.",
       "upgradeUnfinished": "Cette version n’a pas pu la mettre à niveau. Utilisez la version précédente de Drifting pour l’instant et envoyez un retour.",
-      "upgradedUnopenable": "La bibliothèque mise à niveau ne s’ouvre pas. Envoyez un retour."
+      "upgradedUnopenable": "La bibliothèque mise à niveau ne s’ouvre pas. Envoyez un retour.",
+      "missing": "Le fichier de la bibliothèque est introuvable. Restaurez une sauvegarde ou créez une nouvelle bibliothèque."
     },
     "feedbackMessage": "{{title}} ({{code}})",
     "keptBeforeUpgrade": "Une copie de la bibliothèque d’avant la mise à niveau a été conservée.",
     "retryUpgrade": "Réessayer la mise à niveau",
     "title": "Impossible d’ouvrir la bibliothèque",
-    "unchanged": "La bibliothèque n’a pas été modifiée."
+    "unchanged": "La bibliothèque n’a pas été modifiée.",
+    "startOver": "Créer une bibliothèque et garder l’ancienne"
   },
   "mirrorV5": {
     "acknowledgePreserved": "Compris",
@@ -625,8 +627,11 @@
     "sync": {
       "backup": {
         "errors": {
-          "legacy": "C’est une sauvegarde de Drifting 0.1, que lit « Importer · Drifting 0.1 », et l’import n’a pas pu commencer pour l’instant. La bibliothèque actuelle n’a pas été modifiée."
-        }
+          "legacy": "C’est une sauvegarde de Drifting 0.1, que lit « Importer · Drifting 0.1 », et l’import n’a pas pu commencer pour l’instant. La bibliothèque actuelle n’a pas été modifiée.",
+          "noSpace": "L’espace disque est insuffisant et l’opération n’est pas terminée. La bibliothèque actuelle n’a pas été modifiée. Libérez de l’espace, puis réessayez."
+        },
+        "unreadable": "{{count}} éléments illisibles ne figurent pas dans la sauvegarde : {{names}}.",
+        "restoreSynced": "Cette bibliothèque est synchronisée avec votre compte : après la restauration, elle fusionne avec le cloud et les modifications postérieures à la sauvegarde reviennent."
       }
     },
     "update": {
@@ -1161,6 +1166,13 @@
     "timeline": {
       "body": "Glisse depuis le bas de la page et range les entrées rattachées par vue.",
       "title": "Panneau inférieur"
+    }
+  },
+  "notifications": {
+    "settingsUnreadable": "Le fichier des réglages est illisible ; les réglages par défaut sont utilisés. L’ancien fichier est conservé sous « {{file}} ».",
+    "rescued": {
+      "under": "« {{from}} » a été supprimé définitivement. Ce qu’un autre appareil y écrivait est toujours là, maintenant dans « {{home}} » : {{titles}}.",
+      "outermost": "« {{from}} » a été supprimé définitivement. Ce qu’un autre appareil y écrivait est toujours là, maintenant au premier niveau : {{titles}}."
     }
   }
 }

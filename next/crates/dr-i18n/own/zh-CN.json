@@ -338,13 +338,15 @@
       "noPermission": "Drifting 不能读写这个文件夹，请检查它的权限。",
       "unknown": "请提交反馈。",
       "upgradeUnfinished": "这一版没能把它升级，请先用上一版 Drifting，并提交反馈。",
-      "upgradedUnopenable": "升级后的资料库打不开，请提交反馈。"
+      "upgradedUnopenable": "升级后的资料库打不开，请提交反馈。",
+      "missing": "资料库文件不见了。可以从备份恢复，或另建一份新的。"
     },
     "feedbackMessage": "{{title}}（{{code}}）",
     "keptBeforeUpgrade": "升级前的资料库另外存了一份。",
     "retryUpgrade": "重试升级",
     "title": "没能打开资料库",
-    "unchanged": "资料库没有改动。"
+    "unchanged": "资料库没有改动。",
+    "startOver": "另建新资料库，旧的留着"
   },
   "mirrorV5": {
     "acknowledgePreserved": "知道了",
@@ -606,8 +608,11 @@
     "sync": {
       "backup": {
         "errors": {
-          "legacy": "这是 Drifting 0.1 的备份，要用「导入 · Drifting 0.1」导入，现在没能开始导入。当前资料库没有改动。"
-        }
+          "legacy": "这是 Drifting 0.1 的备份，要用「导入 · Drifting 0.1」导入，现在没能开始导入。当前资料库没有改动。",
+          "noSpace": "磁盘空间不够，操作没有完成。当前资料库没有改动，请腾出一些空间再试。"
+        },
+        "unreadable": "有 {{count}} 篇内容读不出来，没有放进备份：{{names}}。",
+        "restoreSynced": "这份资料库和账号同步：恢复后会和云端合并，备份之后的改动会回来。"
       }
     },
     "update": {
@@ -1131,6 +1136,13 @@
     "timeline": {
       "body": "从稿纸下面滑上来，按视图把挂着的条目排开。",
       "title": "底栏"
+    }
+  },
+  "notifications": {
+    "settingsUnreadable": "设置文件读不出来，现在用的是默认设置。原来的文件改名为「{{file}}」留着。",
+    "rescued": {
+      "under": "「{{from}}」已经永久删除。那时在另一台设备上写进去的还在，移到了「{{home}}」：{{titles}}。",
+      "outermost": "「{{from}}」已经永久删除。那时在另一台设备上写进去的还在，移到了最外层：{{titles}}。"
     }
   }
 }

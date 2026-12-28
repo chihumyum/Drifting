@@ -753,6 +753,7 @@
       "damagedOnPhone": "資料庫檔案已損壞，請傳送意見回饋。",
       "diskFull": "磁碟已滿，請騰出一些空間後重新開啟 Drifting。",
       "inUse": "另一個 Drifting 正開著這份資料庫，請先結束它，再重新開啟 Drifting。",
+      "missing": "資料庫檔案不見了。可以從備份還原，或另建一份新的。",
       "newer": "它曾被較新版本的 Drifting 開啟，請先更新 Drifting。",
       "noPermission": "Drifting 無法讀寫這個資料夾，請檢查它的權限。",
       "unknown": "請傳送意見回饋。",
@@ -762,6 +763,7 @@
     "feedbackMessage": "{{title}}（{{code}}）",
     "keptBeforeUpgrade": "升級前的資料庫另外存了一份。",
     "retryUpgrade": "重試升級",
+    "startOver": "另建新資料庫，舊的留著",
     "title": "沒能開啟資料庫",
     "unchanged": "資料庫沒有變更。"
   },
@@ -1057,6 +1059,11 @@
       "source": "公告"
     },
     "remove": "移除",
+    "rescued": {
+      "outermost": "「{{from}}」已經永久刪除。那時在另一台裝置上寫進去的還在，移到了最外層：{{titles}}。",
+      "under": "「{{from}}」已經永久刪除。那時在另一台裝置上寫進去的還在，移到了「{{home}}」：{{titles}}。"
+    },
+    "settingsUnreadable": "設定檔讀不出來，現在使用預設設定。原來的檔案已改名為「{{file}}」保留。",
     "shareComments": {
       "source": "讀者留言"
     },
@@ -1843,6 +1850,7 @@
           "invalid": "此檔案不是有效的 Drifting 備份，或已損壞。目前資料庫未變更。",
           "legacy": "這是 Drifting 0.1 的備份，要用「匯入 · Drifting 0.1」匯入，現在沒能開始匯入。目前資料庫未變更。",
           "newer": "此備份由較新的 Drifting 版本建立，請先更新應用程式再還原。",
+          "noSpace": "磁碟空間不足，操作沒有完成。目前資料庫未變更，請騰出一些空間再試。",
           "unknown": "操作未完成，目前資料庫未變更：{{detail}}"
         },
         "exportButton": "匯出備份…",
@@ -1858,9 +1866,11 @@
         "restoreConfirm": "以「{{file}}」取代目前資料庫。\n\n建立時間：{{date}}\n內容：{{summary}}\n作品：{{projects}}\n\n會先保留目前資料庫的還原前副本，可由「開啟還原前副本」查看。還原完成後 Drifting 會重新載入。",
         "restoreConfirmButton": "取代並還原",
         "restoreDesc": "用 .drifting 備份取代目前資料庫。還原前會先儲存目前資料庫的副本。",
+        "restoreSynced": "這份資料庫與帳號同步：還原後會與雲端合併，備份之後的變更會回來。",
         "restoreTitle": "從備份還原",
         "restoring": "正在還原…",
-        "summary": "{{projects}} 部作品、{{assets}} 個素材檔案，共 {{size}}。"
+        "summary": "{{projects}} 部作品、{{assets}} 個素材檔案，共 {{size}}。",
+        "unreadable": "有 {{count}} 篇內容讀不出來，未納入備份：{{names}}。"
       },
       "import_files": "匯入",
       "import_files_desc": "從 Word（.docx）、Markdown 或純文字匯入。",

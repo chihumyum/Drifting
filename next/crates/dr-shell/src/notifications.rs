@@ -46,6 +46,8 @@ pub enum Source {
     PersonalNotice,
     /// The 0.1 library import (M10): a book it left unfinished.
     Import,
+    /// The settings file could not be read ([`crate::SettingsFile::open`]).
+    Settings,
 }
 
 impl Source {
@@ -60,6 +62,7 @@ impl Source {
             Source::Notice => n::notice::SOURCE,
             Source::PersonalNotice => n::notice::PERSONAL,
             Source::Import => keys::user_menu::IMPORT,
+            Source::Settings => keys::v3_shell::SETTINGS,
         }
     }
 }

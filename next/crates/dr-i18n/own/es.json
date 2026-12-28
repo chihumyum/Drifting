@@ -354,13 +354,15 @@
       "noPermission": "Drifting no puede leer ni escribir en esta carpeta. Revisa sus permisos.",
       "unknown": "Envía comentarios.",
       "upgradeUnfinished": "Esta versión no pudo actualizarla. Usa la versión anterior de Drifting por ahora y envía comentarios.",
-      "upgradedUnopenable": "La biblioteca actualizada no se abre. Envía comentarios."
+      "upgradedUnopenable": "La biblioteca actualizada no se abre. Envía comentarios.",
+      "missing": "Falta el archivo de la biblioteca. Restáurala desde una copia o crea una nueva."
     },
     "feedbackMessage": "{{title}} ({{code}})",
     "keptBeforeUpgrade": "Se guardó aparte una copia de la biblioteca anterior a la actualización.",
     "retryUpgrade": "Reintentar la actualización",
     "title": "No se pudo abrir la biblioteca",
-    "unchanged": "La biblioteca no ha cambiado."
+    "unchanged": "La biblioteca no ha cambiado.",
+    "startOver": "Crear una biblioteca nueva y conservar la anterior"
   },
   "mirrorV5": {
     "acknowledgePreserved": "Entendido",
@@ -625,8 +627,11 @@
     "sync": {
       "backup": {
         "errors": {
-          "legacy": "Es una copia de seguridad de Drifting 0.1, que se lee con «Importar · Drifting 0.1», y ahora no se pudo empezar la importación. La biblioteca actual no ha cambiado."
-        }
+          "legacy": "Es una copia de seguridad de Drifting 0.1, que se lee con «Importar · Drifting 0.1», y ahora no se pudo empezar la importación. La biblioteca actual no ha cambiado.",
+          "noSpace": "No hay espacio suficiente en el disco y la operación no ha terminado. La biblioteca actual no ha cambiado. Libera algo de espacio e inténtalo de nuevo."
+        },
+        "unreadable": "No se han podido leer {{count}} elementos y no están en la copia: {{names}}.",
+        "restoreSynced": "Esta biblioteca se sincroniza con tu cuenta: tras restaurarla se combina con la nube y los cambios posteriores a la copia vuelven."
       }
     },
     "update": {
@@ -1161,6 +1166,13 @@
     "timeline": {
       "body": "Sube desde debajo de la página y ordena las entradas vinculadas por vista.",
       "title": "Panel inferior"
+    }
+  },
+  "notifications": {
+    "settingsUnreadable": "No se ha podido leer el archivo de ajustes y se usan los ajustes predeterminados. El archivo anterior se conserva como «{{file}}».",
+    "rescued": {
+      "under": "«{{from}}» se eliminó definitivamente. Lo que otro dispositivo estaba escribiendo ahí sigue aquí, ahora en «{{home}}»: {{titles}}.",
+      "outermost": "«{{from}}» se eliminó definitivamente. Lo que otro dispositivo estaba escribiendo ahí sigue aquí, ahora en el nivel superior: {{titles}}."
     }
   }
 }

@@ -32,6 +32,10 @@ use crate::{now_ms, random_peer_id, random_u64};
 /// `safety-snapshots/`.
 pub const SET_ASIDE_DIR: &str = "set-aside";
 
+/// Between a library folder's name and the time in the name
+/// [`Library::move_aside`] gives it.
+pub const MOVED_ASIDE: &str = "-set-aside-";
+
 /// When a document holder writes a fresh snapshot. A holder compacts once it
 /// has been idle for `idle` with at least `max_updates` updates or
 /// `max_bytes` of updates since the last snapshot, and when it closes with
@@ -311,6 +315,12 @@ pub enum EpochChange {
     /// The library is behind what this device has seen of it (an older copy
     /// was put back).
     OlderCopy,
+    /// The library's file is not the one that was last open here: a copy
+    /// stands in its place, or in another folder. When everything the app
+    /// keeps was copied together (a backup of the whole data folder put
+    /// back, two copies in use), the device's own record of the library is
+    /// as old as the library, and only the file tells.
+    OtherFile,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -549,6 +559,22 @@ pub struct Library {
 /// Unlocking releases the lock for every copy at once.
 pub(crate) struct LibraryLock(File);
 
+impl LibraryLock {
+    /// Leaves a mark in the lock's file that a library opened in this
+    /// folder ([`refuse_missing`]).
+    fn mark_opened(&self) -> std::io::Result<()> {
+        use std::io::Write as _;
+        if !self.was_opened() {
+            (&self.0).write_all(b"opened\n")?;
+        }
+        Ok(())
+    }
+
+    fn was_opened(&self) -> bool {
+        self.0.metadata().is_ok_and(|m| m.len() > 0)
+    }
+}
+
 impl Drop for LibraryLock {
     fn drop(&mut self) {
         if let Err(e) = self.0.unlock() {
@@ -571,6 +597,100 @@ pub(crate) fn take_lock(paths: &LibraryPaths) -> Result<LibraryLock> {
     }
 }
 
+fn wal_of(db: &Path) -> PathBuf {
+    let mut name = db.file_name().unwrap_or_default().to_os_string();
+    name.push("-wal");
+    db.with_file_name(name)
+}
+
+fn has_bytes(file: &Path) -> bool {
+    fs::metadata(file).is_ok_and(|m| m.is_file() && m.len() > 0)
+}
+
+/// [`StoreError::LibraryMissing`] when the folder has no database (or an
+/// empty file for one) and yet held a library: opened here before, a log
+/// with the last words in it, attachments, a safety copy. A new library
+/// there would look like everything the author wrote were gone, and write
+/// over the log. A folder with none of these is a new author's.
+fn refuse_missing(paths: &LibraryPaths, lock: &LibraryLock) -> Result<()> {
+    if has_bytes(&paths.db) {
+        return Ok(());
+    }
+    let holds_something =
+        |dir: &Path| fs::read_dir(dir).is_ok_and(|mut entries| entries.next().is_some());
+    let trace = if lock.was_opened() {
+        "it was opened here"
+    } else if has_bytes(&wal_of(&paths.db)) {
+        "its log is here"
+    } else if holds_something(&paths.assets) {
+        "its attachments are here"
+    } else if holds_something(&paths.safety_snapshots) {
+        "its safety copies are here"
+    } else {
+        return Ok(());
+    };
+    log::error!("the library's database is missing: {trace}");
+    Err(StoreError::LibraryMissing)
+}
+
+/// A database shorter than its own first page says lost its end (a copy cut
+/// short). SQLite opens it all the same when the log beside it holds the
+/// first page, and every read past the end fails later. An interrupted
+/// checkpoint looks the same from outside and is whole with its log, so the
+/// file is checked before it is called damaged; one of the right length is
+/// not read.
+fn refuse_cut_short(db: &Path) -> Result<()> {
+    use std::io::Read as _;
+    let mut header = [0u8; 100];
+    let Ok(mut file) = File::open(db) else {
+        return Ok(());
+    };
+    if file.read_exact(&mut header).is_err() || !header.starts_with(b"SQLite format 3\0") {
+        return Ok(());
+    }
+    let page = match u16::from_be_bytes([header[16], header[17]]) {
+        1 => 65536,
+        size => u64::from(size),
+    };
+    let pages = u32::from_be_bytes([header[28], header[29], header[30], header[31]]);
+    if file.metadata()?.len() >= page * u64::from(pages) {
+        return Ok(());
+    }
+    drop(file);
+    let conn = Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let check: rusqlite::Result<String> = conn.query_row("PRAGMA quick_check", [], |r| r.get(0));
+    match check {
+        Ok(found) if found == "ok" => Ok(()),
+        Ok(found) => Err(StoreError::invalid("integrity check", found)),
+        Err(e) if e.sqlite_error_code() == Some(rusqlite::ErrorCode::SystemIoFailure) => {
+            Err(StoreError::invalid("integrity check", e.to_string()))
+        }
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// Which file on the disk the database is: a copy is another one, whatever
+/// its bytes are; the same file stays itself when it is renamed or its
+/// folder moves. The number the file system gave it (where the platform
+/// tells) and when it was created.
+fn file_stamp(db: &Path) -> Option<String> {
+    let meta = fs::metadata(db).ok()?;
+    #[cfg(unix)]
+    let number = {
+        use std::os::unix::fs::MetadataExt as _;
+        meta.ino()
+    };
+    #[cfg(not(unix))]
+    let number = 0u64;
+    let created = meta
+        .created()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_nanos())
+        .unwrap_or_default();
+    Some(format!("{number:x}-{created:x}"))
+}
+
 impl Library {
     /// Open (create or migrate) the library in `root`.
     pub fn open(root: impl Into<PathBuf>, options: LibraryOptions) -> Result<Self> {
@@ -586,6 +706,8 @@ impl Library {
     ) -> Result<Self> {
         let paths = LibraryPaths::new(root);
         let lock = take_lock(&paths)?;
+        refuse_missing(&paths, &lock)?;
+        refuse_cut_short(&paths.db)?;
         Self::open_locked(paths, options, migrations, lock)
     }
 
@@ -658,6 +780,8 @@ impl Library {
         migrations: &[Migration],
         lock: LibraryLock,
     ) -> Result<Self> {
+        // Before an upgrade puts its own file in the library's place.
+        let found = file_stamp(&paths.db);
         let (writer, report) = migrate::open_database(
             &paths.db,
             &paths.safety_snapshots,
@@ -704,7 +828,16 @@ impl Library {
         )?;
         let library_id = meta(&writer, "library_id")?.unwrap_or_default();
         let epoch_change = match &options.device {
-            Some(device) => check_device(&writer, device, &library_id)?,
+            Some(device) => {
+                let found = (!report.created).then_some(found).flatten();
+                let change = check_device(&writer, device, &library_id, found.as_deref())?;
+                if let Some(now) = file_stamp(&paths.db)
+                    && meta(&writer, "file")?.as_deref() != Some(now.as_str())
+                {
+                    set_meta(&writer, "file", &now)?;
+                }
+                change
+            }
             None => None,
         };
         if epoch_change.is_some() {
@@ -714,6 +847,9 @@ impl Library {
         }
         let reader = migrate::open_connection(&paths.db, options.durability)?;
         reader.pragma_update(None, "query_only", true)?;
+        if let Err(e) = lock.mark_opened() {
+            log::warn!("the library's folder could not be marked: {e}");
+        }
         let library = Self {
             inner: Arc::new(Inner {
                 paths,
@@ -877,6 +1013,26 @@ impl Library {
         Ok(dir)
     }
 
+    /// Moves what is in the library's folder `root` out of the way, whole,
+    /// to a folder beside it ([`MOVED_ASIDE`]), so the next open makes a new
+    /// library there: the author's answer to a library that is damaged or
+    /// missing. Nothing is deleted. The library must not be open. Returns
+    /// the folder.
+    pub fn move_aside(root: impl Into<PathBuf>) -> Result<PathBuf> {
+        let root = root.into();
+        drop(take_lock(&LibraryPaths::new(&root))?);
+        let name = root
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or_else(|| StoreError::invalid("library path", root.display().to_string()))?;
+        let aside = root.with_file_name(format!("{name}{MOVED_ASIDE}{}", now_ms()));
+        fs::rename(&root, &aside)?;
+        if let Some(parent) = root.parent() {
+            crate::file_io::sync_directory(parent)?;
+        }
+        Ok(aside)
+    }
+
     pub fn paths(&self) -> &LibraryPaths {
         &self.inner.paths
     }
@@ -1000,12 +1156,7 @@ impl Library {
 
     /// Updates (count, bytes) waiting for the next compaction.
     pub fn pending_updates(&self, doc_id: &str) -> Result<(usize, usize)> {
-        let (count, bytes): (i64, i64) = self.inner.reader().query_row(
-            "SELECT count(*), coalesce(sum(length(bytes)), 0) FROM loro_update WHERE doc_id = ?1",
-            [doc_id],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )?;
-        Ok((count as usize, bytes as usize))
+        pending_updates(&self.inner.reader(), doc_id)
     }
 
     /// The update rows after `after_seq` not yet folded into a snapshot, in
@@ -1459,6 +1610,34 @@ pub(crate) struct Stored {
 /// is what background work wants: a large document's import does not keep
 /// the reader from the window.
 pub(crate) fn read_stored(conn: &Connection, doc_id: &str) -> Result<Option<Stored>> {
+    past_bad_neighbours(|of_doc| read_stored_where(conn, doc_id, of_doc))
+}
+
+/// Read a document's update rows with `doc_id = ?1`. Finding them by the key
+/// reads the rows it is compared with whole, so another document's bad page
+/// stops it; going through them all does not.
+fn past_bad_neighbours<T>(read: impl Fn(&str) -> Result<T>) -> Result<T> {
+    match read("doc_id = ?1") {
+        Err(e) if e.is_unreadable() => read("+doc_id = ?1"),
+        done => done,
+    }
+}
+
+/// Updates (count, bytes) of `doc_id` waiting for the next compaction.
+pub(crate) fn pending_updates(conn: &Connection, doc_id: &str) -> Result<(usize, usize)> {
+    past_bad_neighbours(|of_doc| {
+        let (count, bytes): (i64, i64) = conn.query_row(
+            &format!(
+                "SELECT count(*), coalesce(sum(length(bytes)), 0) FROM loro_update WHERE {of_doc}"
+            ),
+            [doc_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        Ok((count as usize, bytes as usize))
+    })
+}
+
+fn read_stored_where(conn: &Connection, doc_id: &str, of_doc: &str) -> Result<Option<Stored>> {
     // One read transaction: a holder compacting between the two reads would
     // otherwise delete updates the snapshot read had not covered yet.
     let tx = conn.unchecked_transaction()?;
@@ -1477,9 +1656,9 @@ pub(crate) fn read_stored(conn: &Connection, doc_id: &str) -> Result<Option<Stor
         batch.push(bytes);
     }
     {
-        let mut stmt = tx.prepare_cached(
-            "SELECT seq, bytes FROM loro_update WHERE doc_id = ?1 AND seq > ?2 ORDER BY seq",
-        )?;
+        let mut stmt = tx.prepare_cached(&format!(
+            "SELECT seq, bytes FROM loro_update WHERE {of_doc} AND seq > ?2 ORDER BY seq"
+        ))?;
         let mut rows = stmt.query(params![doc_id, stats.snapshot_seq])?;
         while let Some(row) = rows.next()? {
             let seq: i64 = row.get(0)?;
@@ -1588,13 +1767,17 @@ pub(crate) fn set_meta(conn: &Connection, key: &str, value: &str) -> Result<()> 
 
 /// Compare the library with this device: another installation opened it
 /// last (it was copied or moved), or it is behind this device's watermark
-/// for it (an older copy was put back). Either way a new epoch is due.
+/// for it (an older copy was put back), or `found`, the file it was in when
+/// this open began ([`file_stamp`]), is not the one it was in when it was
+/// last open (`None` when that is not known; a library from before the
+/// record only gets one). Either way a new epoch is due.
 /// Records this installation and lifts `write_seq` to the watermark, so the
 /// same copy does not rotate again on every open.
 fn check_device(
     conn: &Connection,
     device: &Device,
     library_id: &str,
+    found: Option<&str>,
 ) -> Result<Option<EpochChange>> {
     let installation_id = device.installation_id();
     let recorded = meta(conn, "installation_id")?;
@@ -1606,6 +1789,10 @@ fn check_device(
         (recorded_machine.as_deref(), device.machine()),
         (Some(was), Some(now)) if was != now
     );
+    let other_file = matches!(
+        (meta(conn, "file")?.as_deref(), found),
+        (Some(was), Some(now)) if was != now
+    );
     let write_seq: i64 = meta(conn, "write_seq")?
         .and_then(|v| v.parse().ok())
         .unwrap_or(0);
@@ -1614,6 +1801,7 @@ fn check_device(
         (Some(id), _) if *id != installation_id => Some(EpochChange::OtherDevice),
         _ if other_machine => Some(EpochChange::OtherDevice),
         (_, Some(mark)) if write_seq < mark => Some(EpochChange::OlderCopy),
+        _ if other_file => Some(EpochChange::OtherFile),
         _ => None,
     };
     if recorded.as_deref() != Some(installation_id.as_str()) {

@@ -29,7 +29,9 @@ use dr_i18n::keys;
 use dr_store::StoreError;
 use dr_store::backup::{self as store_backup, BackupSummary, Progress, StagedBackup, Step};
 use dr_ui::files::{Chosen, Destination};
+use dr_workspace::commands::EntityIn;
 use dr_workspace::commands::book::{BookList, ListBooksIn};
+use dr_workspace::commands::v3::entry::EntryGet;
 use dr_workspace::{Actor, Workspace};
 use futures::StreamExt as _;
 use gpui::{App, Entity, PathPromptOptions, Task};
@@ -242,7 +244,11 @@ pub fn backup_path(
             .run::<BookList>(&Actor::User, ListBooksIn { trashed: true })
             .map(|o| o.output.into_iter().map(|b| (b.id, b.name)).collect())
             .unwrap_or_default();
-        lib.library().export_backup_with(&path, &names, &mut report)
+        let summary = lib
+            .library()
+            .export_backup_with(&path, &names, &mut report)?;
+        let left_out = names_of(&lib, &summary.unreadable, &names);
+        Ok::<_, StoreError>((summary, left_out))
     });
     let shown = dialog.clone();
     cx.spawn(async move |cx| {
@@ -253,7 +259,7 @@ pub fn backup_path(
             return;
         }
         shown.update(cx, |d, cx| match result {
-            Ok(summary) => {
+            Ok((summary, left_out)) => {
                 let mut text = format!(
                     "{}\n{}",
                     d.i18n.fmt(k::EXPORTED, &[("file", &file)]),
@@ -266,6 +272,14 @@ pub fn backup_path(
                             .fmt(k::MISSING_ASSETS, &[("count", &summary.missing_assets)]),
                     );
                 }
+                if !left_out.is_empty() {
+                    let names = left_out[..left_out.len().min(5)].join("、");
+                    text.push('\n');
+                    text.push_str(&d.i18n.fmt(
+                        k::UNREADABLE,
+                        &[("count", &left_out.len()), ("names", &names)],
+                    ));
+                }
                 d.set(
                     State::Done {
                         title: k::EXPORT_TITLE,
@@ -274,11 +288,43 @@ pub fn backup_path(
                     cx,
                 );
             }
-            Err(e) => d.fail(k::EXPORT_TITLE, k::errors::UNKNOWN, e.to_string(), cx),
+            Err(e) => d.fail(k::EXPORT_TITLE, reason(&e), e.to_string(), cx),
         });
     })
     .detach();
     dialog
+}
+
+/// What the author calls these documents: the entry whose prose one is, or
+/// its book.
+fn names_of(lib: &Workspace, docs: &[String], books: &HashMap<String, String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for doc in docs {
+        let book = lib
+            .library()
+            .doc_info(doc)
+            .ok()
+            .flatten()
+            .and_then(|i| i.book_id);
+        let entry = doc
+            .strip_prefix("body:")
+            .and_then(|body| body.split('/').next())
+            .zip(book.clone())
+            .and_then(|(id, book)| {
+                let id = id.to_owned();
+                lib.run::<EntryGet>(&Actor::User, EntityIn { book, id })
+                    .ok()
+            })
+            .map(|o| o.output.title)
+            .filter(|title| !title.is_empty());
+        let name = entry
+            .or_else(|| book.and_then(|b| books.get(&b).cloned()))
+            .unwrap_or_else(|| doc.clone());
+        if !out.contains(&name) {
+            out.push(name);
+        }
+    }
+    out
 }
 
 fn file_name(path: &Path) -> String {
@@ -287,10 +333,11 @@ fn file_name(path: &Path) -> String {
         .unwrap_or_default()
 }
 
-/// The sentence for a failed check or restore (0.1's codes, and 0.1's own
-/// backups).
-fn restore_reason(e: &StoreError) -> dr_i18n::Key {
+/// The sentence for a failed backup, check or restore (0.1's codes, and
+/// 0.1's own backups).
+fn reason(e: &StoreError) -> dr_i18n::Key {
     match e {
+        e if e.is_disk_full() => k::errors::NO_SPACE,
         StoreError::Backup { code, .. } if *code == store_backup::NEWER => k::errors::NEWER,
         StoreError::Backup { code, .. } if *code == store_backup::LEGACY => k::errors::LEGACY,
         StoreError::Backup { .. } => k::errors::INVALID,
@@ -344,6 +391,7 @@ pub fn restore_path(
         cx,
     );
     let root = lib.library().paths().root.clone();
+    let synced = dr_workspace::sync::belongs_to_account(lib.library()).unwrap_or(false);
     let version = lib.library().options().app_version.clone();
     let (mut report, updates) = report_to(&dialog, cx);
     let legacy = cx.try_global::<LegacyImporter>().map(|i| i.0.clone());
@@ -408,7 +456,7 @@ pub fn restore_path(
                 } else {
                     k::RESTORE_CONFIRM
                 };
-                let text = d.i18n.fmt(
+                let mut text = d.i18n.fmt(
                     question,
                     &[
                         ("file", &file),
@@ -417,6 +465,10 @@ pub fn restore_path(
                         ("projects", &names.join("、")),
                     ],
                 );
+                if synced {
+                    text.push_str("\n\n");
+                    text.push_str(d.i18n.t(k::RESTORE_SYNCED));
+                }
                 d.ask(
                     State::Confirm {
                         title: k::RESTORE_TITLE,
@@ -427,7 +479,7 @@ pub fn restore_path(
                     cx,
                 );
             }
-            Err(e) => d.fail(k::RESTORE_TITLE, restore_reason(&e), e.to_string(), cx),
+            Err(e) => d.fail(k::RESTORE_TITLE, reason(&e), e.to_string(), cx),
         });
     })
     .detach();

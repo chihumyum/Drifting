@@ -761,6 +761,7 @@
       "damagedOnPhone": "The library file is damaged. Send feedback.",
       "diskFull": "The disk is full. Free up some space, then open Drifting again.",
       "inUse": "Another Drifting has this library open. Quit it, then open Drifting again.",
+      "missing": "The library file is missing. Restore it from a backup, or start a new library.",
       "newer": "A newer version of Drifting has opened it. Update Drifting first.",
       "noPermission": "Drifting can't read or write this folder. Check its permissions.",
       "unknown": "Send feedback.",
@@ -770,6 +771,7 @@
     "feedbackMessage": "{{title}} ({{code}})",
     "keptBeforeUpgrade": "A copy of the library from before the upgrade was kept.",
     "retryUpgrade": "Retry upgrade",
+    "startOver": "Start a new library and keep the old one",
     "title": "Couldn't open the library",
     "unchanged": "The library was not changed."
   },
@@ -1065,6 +1067,11 @@
       "source": "Announcement"
     },
     "remove": "Remove",
+    "rescued": {
+      "outermost": "“{{from}}” was deleted for good. What another device was writing in it is still here, now at the top level: {{titles}}.",
+      "under": "“{{from}}” was deleted for good. What another device was writing in it is still here, now in “{{home}}”: {{titles}}."
+    },
+    "settingsUnreadable": "The settings file could not be read, so the default settings are in use. The old file was kept as “{{file}}”.",
     "shareComments": {
       "source": "Reader comment"
     },
@@ -1851,6 +1858,7 @@
           "invalid": "This file is not a valid Drifting backup, or it is damaged. The current library was not changed.",
           "legacy": "This is a Drifting 0.1 backup, which “Import · Drifting 0.1” reads, and the import could not start now. The current library was not changed.",
           "newer": "This backup was made by a newer version of Drifting. Update the app before restoring it.",
+          "noSpace": "There isn’t enough disk space, so the operation did not finish. The current library was not changed. Free up some space and try again.",
           "unknown": "The operation did not finish and the current library was not changed: {{detail}}"
         },
         "exportButton": "Export backup…",
@@ -1866,9 +1874,11 @@
         "restoreConfirm": "Replace the current library with “{{file}}”.\n\nCreated: {{date}}\nContents: {{summary}}\nProjects: {{projects}}\n\nThe current library is saved as a pre-restore copy first; find it under “Open pre-restore copies”. Drifting reloads when the restore finishes.",
         "restoreConfirmButton": "Replace and restore",
         "restoreDesc": "Replace the current library with a .drifting backup. The current library is saved as a pre-restore copy first.",
+        "restoreSynced": "This library syncs with your account: after the restore it merges with the cloud, and changes made since the backup come back.",
         "restoreTitle": "Restore from backup",
         "restoring": "Restoring…",
-        "summary": "{{projects}} projects, {{assets}} asset files, {{size}}."
+        "summary": "{{projects}} projects, {{assets}} asset files, {{size}}.",
+        "unreadable": "{{count}} items could not be read and are not in the backup: {{names}}."
       },
       "import_files": "Import",
       "import_files_desc": "From Word (.docx), Markdown or plain text.",

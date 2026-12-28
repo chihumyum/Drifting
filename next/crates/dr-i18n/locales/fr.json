@@ -766,6 +766,7 @@
       "damagedOnPhone": "Le fichier de la bibliothèque est endommagé. Envoyez un retour.",
       "diskFull": "Le disque est plein. Libérez de l’espace, puis rouvrez Drifting.",
       "inUse": "Un autre Drifting a déjà ouvert cette bibliothèque. Quittez-le, puis rouvrez Drifting.",
+      "missing": "Le fichier de la bibliothèque est introuvable. Restaurez une sauvegarde ou créez une nouvelle bibliothèque.",
       "newer": "Une version plus récente de Drifting l’a ouverte. Mettez d’abord Drifting à jour.",
       "noPermission": "Drifting ne peut ni lire ni écrire dans ce dossier. Vérifiez ses autorisations.",
       "unknown": "Envoyez un retour.",
@@ -775,6 +776,7 @@
     "feedbackMessage": "{{title}} ({{code}})",
     "keptBeforeUpgrade": "Une copie de la bibliothèque d’avant la mise à niveau a été conservée.",
     "retryUpgrade": "Réessayer la mise à niveau",
+    "startOver": "Créer une bibliothèque et garder l’ancienne",
     "title": "Impossible d’ouvrir la bibliothèque",
     "unchanged": "La bibliothèque n’a pas été modifiée."
   },
@@ -1072,6 +1074,11 @@
       "source": "Annonce"
     },
     "remove": "Retirer",
+    "rescued": {
+      "outermost": "« {{from}} » a été supprimé définitivement. Ce qu’un autre appareil y écrivait est toujours là, maintenant au premier niveau : {{titles}}.",
+      "under": "« {{from}} » a été supprimé définitivement. Ce qu’un autre appareil y écrivait est toujours là, maintenant dans « {{home}} » : {{titles}}."
+    },
+    "settingsUnreadable": "Le fichier des réglages est illisible ; les réglages par défaut sont utilisés. L’ancien fichier est conservé sous « {{file}} ».",
     "shareComments": {
       "source": "Commentaire de lecteur"
     },
@@ -1864,6 +1871,7 @@
           "invalid": "Ce fichier n’est pas une sauvegarde Drifting valide ou il est endommagé. La bibliothèque actuelle n’a pas été modifiée.",
           "legacy": "C’est une sauvegarde de Drifting 0.1, que lit « Importer · Drifting 0.1 », et l’import n’a pas pu commencer pour l’instant. La bibliothèque actuelle n’a pas été modifiée.",
           "newer": "Cette sauvegarde provient d’une version plus récente de Drifting. Mettez l’application à jour avant de la restaurer.",
+          "noSpace": "L’espace disque est insuffisant et l’opération n’est pas terminée. La bibliothèque actuelle n’a pas été modifiée. Libérez de l’espace, puis réessayez.",
           "unknown": "L’opération n’a pas abouti et la bibliothèque actuelle n’a pas été modifiée : {{detail}}"
         },
         "exportButton": "Exporter la sauvegarde…",
@@ -1879,9 +1887,11 @@
         "restoreConfirm": "Remplacer la bibliothèque actuelle par « {{file}} ».\n\nCréation : {{date}}\nContenu : {{summary}}\nProjets : {{projects}}\n\nUne copie préalable est conservée sous « Ouvrir les copies avant restauration ». Drifting sera rechargé à la fin.",
         "restoreConfirmButton": "Remplacer et restaurer",
         "restoreDesc": "Remplace la bibliothèque actuelle par une sauvegarde .drifting. Une copie de la bibliothèque actuelle est d’abord conservée.",
+        "restoreSynced": "Cette bibliothèque est synchronisée avec votre compte : après la restauration, elle fusionne avec le cloud et les modifications postérieures à la sauvegarde reviennent.",
         "restoreTitle": "Restaurer une sauvegarde",
         "restoring": "Restauration…",
-        "summary": "{{projects}} projets, {{assets}} fichiers de ressources, {{size}}."
+        "summary": "{{projects}} projets, {{assets}} fichiers de ressources, {{size}}.",
+        "unreadable": "{{count}} éléments illisibles ne figurent pas dans la sauvegarde : {{names}}."
       },
       "import_files": "Importer",
       "import_files_desc": "Depuis Word (.docx), Markdown ou du texte brut.",

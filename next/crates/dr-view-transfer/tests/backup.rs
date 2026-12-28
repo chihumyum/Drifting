@@ -64,6 +64,7 @@ fn setup(cx: &mut TestAppContext, lib: Lib) -> (Entity<Workspace>, &mut VisualTe
     (view, cx)
 }
 
+#[track_caller]
 fn wait(cx: &mut VisualTestContext, mut done: impl FnMut(&mut VisualTestContext) -> bool) {
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
@@ -163,6 +164,102 @@ fn a_backup_is_written_then_checked_asked_about_and_handed_over(cx: &mut TestApp
     cx.cx.update(|cx| d.update(cx, |d, cx| d.confirm(cx)));
     wait(cx, |cx| !shown(&view, cx));
     assert_eq!(*seen.borrow(), vec![1]);
+}
+
+/// SAF-041: restored while signed in, the library was back at its newest a
+/// few seconds later and nothing had said so.
+#[gpui::test]
+fn restoring_a_synced_library_says_it_merges_with_the_cloud(cx: &mut TestAppContext) {
+    let (dir, lib) = library();
+    let (_view, cx) = setup(cx, lib.clone());
+    let file = dir.path().join("b.drifting");
+    let d = cx
+        .cx
+        .update(|cx| backup::backup_path(lib.clone(), file.clone(), cx));
+    wait(cx, |cx| !d.read_with(cx, |d, _| d.is_working()));
+    let merges =
+        cx.update(|_, cx| dr_shell::t(cx, dr_i18n::keys::settings::sync::backup::RESTORE_SYNCED));
+    for synced in [false, true] {
+        if synced {
+            use dr_workspace::sync::{STREAM_KEY, SYNC_STATE_SCOPE};
+            lib.library()
+                .local_set(SYNC_STATE_SCOPE, STREAM_KEY, "\"s\"", None)
+                .unwrap();
+        }
+        let (replace, _) = recording(Ok(()));
+        let d = cx
+            .cx
+            .update(|cx| backup::restore_path(lib.clone(), file.clone(), replace, cx));
+        wait(cx, |cx| matches!(state(&d, cx), State::Confirm { .. }));
+        let State::Confirm { text, .. } = state(&d, cx) else {
+            unreachable!()
+        };
+        assert_eq!(text.contains(merges.as_ref()), synced, "{text}");
+        cx.cx.update(|cx| d.update(cx, |d, cx| d.close(cx)));
+        cx.run_until_parked();
+    }
+}
+
+/// SAF-023: a chapter whose page on the disk is bad is named, and the rest
+/// is in the backup.
+#[gpui::test]
+fn a_backup_names_the_chapter_it_could_not_read(cx: &mut TestAppContext) {
+    let (dir, lib) = library();
+    let book = lib.call(&Actor::User, "book.list", json!({})).unwrap()["output"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let long: String = (0..6000u64)
+        .map(|n| format!("{:x}", n.wrapping_mul(0x9E37_79B9_7F4A_7C15)))
+        .collect();
+    let parent = dr_testkit::seed::acceptance::novel_root(&lib, &book, "tpl-manuscript");
+    lib.call(
+        &Actor::User,
+        "entry.create",
+        json!({"book": book, "parent": parent, "template": "tpl-chapter",
+               "title": "坏的一章", "bodies": {"mod-prose": long}}),
+    )
+    .unwrap();
+    lib.before_quit();
+    let db = lib.library().paths().db.clone();
+    lib.shutdown().unwrap();
+    let marker = &long.as_bytes()[long.len() / 2..long.len() / 2 + 24];
+    let mut bytes = std::fs::read(&db).unwrap();
+    let page = usize::from(u16::from_be_bytes([bytes[16], bytes[17]]));
+    let at: Vec<usize> = bytes
+        .windows(marker.len())
+        .enumerate()
+        .filter(|(_, w)| *w == marker)
+        .map(|(at, _)| at / page * page)
+        .collect();
+    assert!(!at.is_empty());
+    for start in at {
+        bytes[start..start + page].fill(0xFF);
+    }
+    std::fs::write(&db, bytes).unwrap();
+
+    let lib = Lib::open_dir(db.parent().unwrap(), VERSION).unwrap();
+    let (_view, cx) = setup(cx, lib.clone());
+    let file = dir.path().join("rest.drifting");
+    let d = cx
+        .cx
+        .update(|cx| backup::backup_path(lib.clone(), file.clone(), cx));
+    wait(cx, |cx| !d.read_with(cx, |d, _| d.is_working()));
+    let State::Done { text, .. } = state(&d, cx) else {
+        panic!("{:?}", state(&d, cx))
+    };
+    let said = cx.update(|_, cx| {
+        dr_shell::strings::tf(
+            cx,
+            dr_i18n::keys::settings::sync::backup::UNREADABLE,
+            &[
+                ("count", &1 as &dyn std::fmt::Display),
+                ("names", &"坏的一章"),
+            ],
+        )
+    });
+    assert!(text.contains(said.as_ref()), "{text}");
+    assert!(file.exists());
 }
 
 #[gpui::test]

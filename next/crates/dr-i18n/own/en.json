@@ -350,13 +350,15 @@
       "noPermission": "Drifting can't read or write this folder. Check its permissions.",
       "unknown": "Send feedback.",
       "upgradeUnfinished": "This version couldn't upgrade it. Use the previous version of Drifting for now, and send feedback.",
-      "upgradedUnopenable": "The upgraded library doesn't open. Send feedback."
+      "upgradedUnopenable": "The upgraded library doesn't open. Send feedback.",
+      "missing": "The library file is missing. Restore it from a backup, or start a new library."
     },
     "feedbackMessage": "{{title}} ({{code}})",
     "keptBeforeUpgrade": "A copy of the library from before the upgrade was kept.",
     "retryUpgrade": "Retry upgrade",
     "title": "Couldn't open the library",
-    "unchanged": "The library was not changed."
+    "unchanged": "The library was not changed.",
+    "startOver": "Start a new library and keep the old one"
   },
   "mirrorV5": {
     "acknowledgePreserved": "Got it",
@@ -619,8 +621,11 @@
     "sync": {
       "backup": {
         "errors": {
-          "legacy": "This is a Drifting 0.1 backup, which “Import · Drifting 0.1” reads, and the import could not start now. The current library was not changed."
-        }
+          "legacy": "This is a Drifting 0.1 backup, which “Import · Drifting 0.1” reads, and the import could not start now. The current library was not changed.",
+          "noSpace": "There isn’t enough disk space, so the operation did not finish. The current library was not changed. Free up some space and try again."
+        },
+        "unreadable": "{{count}} items could not be read and are not in the backup: {{names}}.",
+        "restoreSynced": "This library syncs with your account: after the restore it merges with the cloud, and changes made since the backup come back."
       }
     },
     "update": {
@@ -1155,6 +1160,13 @@
     "timeline": {
       "body": "Slides up from under the page and lays out the attached entries by view.",
       "title": "Bottom panel"
+    }
+  },
+  "notifications": {
+    "settingsUnreadable": "The settings file could not be read, so the default settings are in use. The old file was kept as “{{file}}”.",
+    "rescued": {
+      "under": "“{{from}}” was deleted for good. What another device was writing in it is still here, now in “{{home}}”: {{titles}}.",
+      "outermost": "“{{from}}” was deleted for good. What another device was writing in it is still here, now at the top level: {{titles}}."
     }
   }
 }

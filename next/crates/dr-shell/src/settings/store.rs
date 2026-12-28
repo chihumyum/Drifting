@@ -54,6 +54,7 @@ pub struct SettingsFile {
     path: Option<PathBuf>,
     data: Map<String, Value>,
     dirty: bool,
+    unreadable: Option<PathBuf>,
 }
 
 impl SettingsFile {
@@ -63,40 +64,60 @@ impl SettingsFile {
             path: None,
             data: fresh(),
             dirty: false,
+            unreadable: None,
         }
     }
 
     /// Reads `dir/settings.json`. A missing file is an empty one; a file that
-    /// is not ours is moved to `settings.json.unreadable-<unix time>`.
+    /// is not ours, or that cannot be read, is moved to
+    /// `settings.json.unreadable-<unix time>`. One that cannot be moved
+    /// either stays as it is: this run's settings are in memory only.
     pub fn open(dir: &Path) -> SettingsFile {
         let path = dir.join(FILE_NAME);
-        let data = match std::fs::read(&path) {
+        let read = match std::fs::read(&path) {
             Ok(bytes) => match serde_json::from_slice::<Value>(&bytes) {
-                Ok(Value::Object(map)) => map,
-                _ => {
-                    let stamp = std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .map(|d| d.as_secs())
-                        .unwrap_or(0);
-                    let aside = dir.join(format!("{FILE_NAME}.unreadable-{stamp}"));
-                    match std::fs::rename(&path, &aside) {
-                        Ok(()) => log::warn!("settings file unreadable; moved it aside"),
-                        Err(error) => log::error!("settings file unreadable and stuck: {error}"),
-                    }
-                    fresh()
-                }
+                Ok(Value::Object(map)) => Ok(map),
+                Ok(_) => Err("not a settings file".to_owned()),
+                Err(error) => Err(error.to_string()),
             },
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => fresh(),
-            Err(error) => {
-                log::error!("cannot read the settings file: {error}");
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(fresh()),
+            Err(error) => Err(error.to_string()),
+        };
+        let mut unreadable = None;
+        let mut path = Some(path);
+        let data = match read {
+            Ok(map) => map,
+            Err(why) => {
+                let stamp = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0);
+                let aside = dir.join(format!("{FILE_NAME}.unreadable-{stamp}"));
+                match std::fs::rename(dir.join(FILE_NAME), &aside) {
+                    Ok(()) => {
+                        log::warn!("settings file unreadable ({why}); moved it aside");
+                        unreadable = Some(aside);
+                    }
+                    Err(error) => {
+                        log::error!("settings file unreadable ({why}) and stuck: {error}");
+                        path = None;
+                    }
+                }
                 fresh()
             }
         };
         SettingsFile {
-            path: Some(path),
+            path,
             data,
             dirty: false,
+            unreadable,
         }
+    }
+
+    /// The settings file could not be read, so the author has the defaults:
+    /// the name it was given ([`Self::open`]). Answers once.
+    pub fn take_unreadable(&mut self) -> Option<PathBuf> {
+        self.unreadable.take()
     }
 
     pub fn path(&self) -> Option<&Path> {
@@ -441,6 +462,9 @@ mod tests {
         std::fs::write(dir.path().join(FILE_NAME), b"{ not json").unwrap();
         let mut file = SettingsFile::open(dir.path());
         assert_eq!(file.get(THEME), Value::from("system"));
+        let told = file.take_unreadable().expect("the author is told");
+        assert_eq!(std::fs::read(told).unwrap(), b"{ not json");
+        assert_eq!(file.take_unreadable(), None);
         let aside: Vec<_> = std::fs::read_dir(dir.path())
             .unwrap()
             .filter_map(|e| e.ok())
@@ -451,6 +475,39 @@ mod tests {
         file.set(THEME, Value::from("light"), None).unwrap();
         file.save().unwrap();
         assert!(SettingsFile::open(dir.path()).get(THEME) == "light");
+    }
+
+    /// SAF-031: a file that is there and cannot be read was taken for no
+    /// file, and the defaults were written over it.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_may_not_be_read_is_not_written_over() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let mut file = SettingsFile::open(dir.path());
+        file.set(THEME, Value::from("dark"), None).unwrap();
+        file.save().unwrap();
+        let before = std::fs::read(dir.path().join(FILE_NAME)).unwrap();
+        let mode = |path: &Path, mode| {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap()
+        };
+        mode(&dir.path().join(FILE_NAME), 0o000);
+
+        // Not even its name can be changed: it stays as it is.
+        mode(dir.path(), 0o555);
+        let mut file = SettingsFile::open(dir.path());
+        file.set(THEME, Value::from("light"), None).unwrap();
+        file.save().unwrap();
+        mode(dir.path(), 0o755);
+        assert_eq!(file.take_unreadable(), None);
+        assert!(dir.path().join(FILE_NAME).exists());
+
+        let mut file = SettingsFile::open(dir.path());
+        file.set(THEME, Value::from("light"), None).unwrap();
+        file.save().unwrap();
+        let aside = file.take_unreadable().expect("moved aside");
+        mode(&aside, 0o644);
+        assert_eq!(std::fs::read(&aside).unwrap(), before);
     }
 
     #[test]
