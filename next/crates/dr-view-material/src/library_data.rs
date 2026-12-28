@@ -537,6 +537,19 @@ pub fn load_snapshot(
     })
 }
 
+/// Whether the file is recorded as larger than the sync service takes.
+pub fn over_sync_limit(lib: &Library, book: &str, asset_id: &str) -> bool {
+    lib.run::<AssetGet>(
+        &Actor::User,
+        AssetGetIn {
+            book: book.to_owned(),
+            id: asset_id.to_owned(),
+            usages: false,
+        },
+    )
+    .is_ok_and(|out| crate::card::over_sync_limit(out.output.size))
+}
+
 /// Loads resolved usages for a single file (`MediaPage`'s `用在` bar).
 pub fn load_asset_usages(
     lib: &Library,

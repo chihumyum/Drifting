@@ -2365,6 +2365,8 @@
     "fileCount_other": "{{count}} 個檔案",
     "findFile": "找檔案",
     "itemCount_other": "{{count}} 個",
+    "keptElsewhere": "超過 64 MB，不會同步，檔案在另一台裝置上。",
+    "keptHere": "超過 64 MB，不會同步，只存在這台裝置上。",
     "kindImage": "圖片",
     "kindPdf": "PDF",
     "layoutFeatured": "大圖",

@@ -1035,7 +1035,9 @@
     "usageCount_other": "{{count}} locais",
     "usedIn": "Usado em",
     "viewList": "Lista",
-    "viewMasonry": "Mosaico"
+    "viewMasonry": "Mosaico",
+    "keptHere": "Passa de 64 MB: não é sincronizado e está só neste dispositivo.",
+    "keptElsewhere": "Passa de 64 MB: não é sincronizado e o arquivo está em outro dispositivo."
   },
   "v5Fill": {
     "attached": "Vinculado a",

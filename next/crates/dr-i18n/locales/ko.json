@@ -2365,6 +2365,8 @@
     "fileCount_other": "파일 {{count}}개",
     "findFile": "파일 찾기",
     "itemCount_other": "{{count}}개",
+    "keptElsewhere": "64MB를 넘어 동기화되지 않습니다. 파일은 다른 기기에 있습니다.",
+    "keptHere": "64MB를 넘어 동기화되지 않습니다. 이 기기에만 있습니다.",
     "kindImage": "이미지",
     "kindPdf": "PDF",
     "layoutFeatured": "크게 보기",

@@ -1016,7 +1016,9 @@
     "usageCount_other": "{{count}}곳",
     "usedIn": "사용처",
     "viewList": "목록",
-    "viewMasonry": "폭포형"
+    "viewMasonry": "폭포형",
+    "keptHere": "64MB를 넘어 동기화되지 않습니다. 이 기기에만 있습니다.",
+    "keptElsewhere": "64MB를 넘어 동기화되지 않습니다. 파일은 다른 기기에 있습니다."
   },
   "v5Fill": {
     "attached": "연결 대상",

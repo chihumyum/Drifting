@@ -2389,6 +2389,8 @@
     "findFile": "Chercher un fichier",
     "itemCount_one": "{{count}} élément",
     "itemCount_other": "{{count}} éléments",
+    "keptElsewhere": "Plus de 64 Mo : il ne se synchronise pas, le fichier est sur un autre appareil.",
+    "keptHere": "Plus de 64 Mo : il ne se synchronise pas et reste sur cet appareil.",
     "kindImage": "Image",
     "kindPdf": "PDF",
     "layoutFeatured": "En vedette",

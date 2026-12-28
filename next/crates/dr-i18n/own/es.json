@@ -1035,7 +1035,9 @@
     "usageCount_other": "{{count}} lugares",
     "usedIn": "Usado en",
     "viewList": "Lista",
-    "viewMasonry": "Mosaico"
+    "viewMasonry": "Mosaico",
+    "keptHere": "Supera los 64 MB: no se sincroniza y solo está en este dispositivo.",
+    "keptElsewhere": "Supera los 64 MB: no se sincroniza y el archivo está en otro dispositivo."
   },
   "v5Fill": {
     "attached": "Vinculado a",

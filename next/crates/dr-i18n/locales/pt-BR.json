@@ -2389,6 +2389,8 @@
     "findFile": "Buscar arquivo",
     "itemCount_one": "{{count}} item",
     "itemCount_other": "{{count}} itens",
+    "keptElsewhere": "Passa de 64 MB: não é sincronizado e o arquivo está em outro dispositivo.",
+    "keptHere": "Passa de 64 MB: não é sincronizado e está só neste dispositivo.",
     "kindImage": "Imagem",
     "kindPdf": "PDF",
     "layoutFeatured": "Destaque",

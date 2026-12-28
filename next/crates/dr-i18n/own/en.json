@@ -1029,7 +1029,9 @@
     "usageCount_other": "{{count}} places",
     "usedIn": "Used in",
     "viewList": "List",
-    "viewMasonry": "Masonry"
+    "viewMasonry": "Masonry",
+    "keptHere": "Over 64 MB, so it does not sync: it is on this device only.",
+    "keptElsewhere": "Over 64 MB, so it does not sync: the file is on another device."
   },
   "v5Fill": {
     "attached": "Hangs on",

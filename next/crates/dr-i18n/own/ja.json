@@ -1016,7 +1016,9 @@
     "usageCount_other": "{{count}} 箇所",
     "usedIn": "使用箇所",
     "viewList": "リスト",
-    "viewMasonry": "メイソンリー"
+    "viewMasonry": "メイソンリー",
+    "keptHere": "64 MB を超えるため同期されません。このデバイスにだけあります。",
+    "keptElsewhere": "64 MB を超えるため同期されません。ファイルは別のデバイスにあります。"
   },
   "v5Fill": {
     "attached": "関連付ける",

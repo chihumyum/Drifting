@@ -55,6 +55,9 @@ pub enum Trouble {
     /// No bytes: the material has no asset, or this device does not hold
     /// it (yet).
     Missing,
+    /// This device does not hold it, and it is larger than the sync service
+    /// takes: it is on the device it was added on.
+    NotSynced,
     /// The image could not be decoded.
     Image(String),
     /// The PDF could not be opened (damaged, or encrypted).

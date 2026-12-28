@@ -1029,7 +1029,9 @@
     "usageCount_other": "{{count}} Stellen",
     "usedIn": "Verwendet in",
     "viewList": "Liste",
-    "viewMasonry": "Masonry"
+    "viewMasonry": "Masonry",
+    "keptHere": "Größer als 64 MB: wird nicht synchronisiert und liegt nur auf diesem Gerät.",
+    "keptElsewhere": "Größer als 64 MB: wird nicht synchronisiert, die Datei liegt auf einem anderen Gerät."
   },
   "v5Fill": {
     "attached": "Angehängt",

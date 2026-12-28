@@ -1492,6 +1492,12 @@ impl LibraryPanel {
         let usages = self.usages_of(&material_id).to_vec();
 
         let mut body = CardBody::new(id("body"), title).meta(meta_line);
+        if let Some(line) = self.lib.as_ref().and_then(|lib| {
+            let size = self.asset_info(&material_id)?.size;
+            card::does_not_sync(lib, &material_id, size, cx)
+        }) {
+            body = body.summary(line);
+        }
 
         if !usages.is_empty() {
             let mut usage_rows: Vec<AnyElement> = vec![

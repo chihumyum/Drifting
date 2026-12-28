@@ -2376,6 +2376,8 @@
     "findFile": "Find file",
     "itemCount_one": "{{count}} item",
     "itemCount_other": "{{count}} items",
+    "keptElsewhere": "Over 64 MB, so it does not sync: the file is on another device.",
+    "keptHere": "Over 64 MB, so it does not sync: it is on this device only.",
     "kindImage": "Image",
     "kindPdf": "PDF",
     "layoutFeatured": "Featured",

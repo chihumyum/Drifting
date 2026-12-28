@@ -2365,6 +2365,8 @@
     "fileCount_other": "{{count}} 件のファイル",
     "findFile": "ファイルを検索",
     "itemCount_other": "{{count}} 件",
+    "keptElsewhere": "64 MB を超えるため同期されません。ファイルは別のデバイスにあります。",
+    "keptHere": "64 MB を超えるため同期されません。このデバイスにだけあります。",
     "kindImage": "画像",
     "kindPdf": "PDF",
     "layoutFeatured": "大きく表示",

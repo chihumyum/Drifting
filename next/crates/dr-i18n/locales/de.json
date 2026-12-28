@@ -2376,6 +2376,8 @@
     "findFile": "Datei suchen",
     "itemCount_one": "{{count}} Element",
     "itemCount_other": "{{count}} Elemente",
+    "keptElsewhere": "Größer als 64 MB: wird nicht synchronisiert, die Datei liegt auf einem anderen Gerät.",
+    "keptHere": "Größer als 64 MB: wird nicht synchronisiert und liegt nur auf diesem Gerät.",
     "kindImage": "Bild",
     "kindPdf": "PDF",
     "layoutFeatured": "Groß",

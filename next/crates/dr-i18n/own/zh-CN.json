@@ -1011,7 +1011,9 @@
     "usageCount_other": "{{count}} 处",
     "usedIn": "用在",
     "viewList": "列表",
-    "viewMasonry": "瀑布流"
+    "viewMasonry": "瀑布流",
+    "keptHere": "超过 64 MB，不会同步，只存在这台设备上。",
+    "keptElsewhere": "超过 64 MB，不会同步，文件在另一台设备上。"
   },
   "v5Fill": {
     "attached": "挂在上面",
