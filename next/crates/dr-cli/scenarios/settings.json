@@ -36,7 +36,7 @@
     { "app": "ui.press", "params": { "role": "MenuItem", "label": "简体中文" } },
     { "app": "ui.wait", "params": { "until": "time", "ms": 400 } },
     { "app": "settings.get", "params": { "keys": ["language.ui_locale"] }, "expect": { "/locale": "zh-CN", "/values/language.ui_locale": "zh-CN" } },
-    { "app": "ui.find", "params": { "role": "Button", "label": "关闭" }, "note": "按钮立刻变中文" },
+    { "app": "ui.find", "params": { "role": "Button", "label": "返回" }, "note": "按钮立刻变中文" },
     { "app": "ui.find", "params": { "role": "PopUpButton", "label": "简体中文" } },
     { "app": "ui.screenshot", "png": "03-chinese-dark.png" },
     { "app": "app.quit", "expect": { "/quit": true } },
