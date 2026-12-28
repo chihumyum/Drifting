@@ -493,6 +493,12 @@ fn picking_a_template_in_the_row_switches_it_and_folds_the_row(cx: &mut TestAppC
     pump(cx);
     assert!(!fresh(cx, &made));
     assert!(!drawn(cx, ROW), "the row folded away");
+    // The title still waits for its name.
+    cx.simulate_input("新的笔记");
+    keys(cx, "enter");
+    wait(&ws, cx, "the title saved", |w, _| {
+        w.book.v3().unwrap().entry(&made).unwrap().title == "新的笔记"
+    });
 
     // Its own template: the row folds, the template stays.
     new_page(&ws, cx);

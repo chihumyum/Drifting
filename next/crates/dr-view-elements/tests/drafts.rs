@@ -307,7 +307,7 @@ fn a_quit_says_what_could_not_be_stored_and_can_go_without_it(cx: &mut TestAppCo
     for _ in 0..2 {
         cx.update(|_, cx| dr_shell::quit::request(cx));
         wait(cx, "what holds the quit", |cx| {
-            notice(&ws, cx).as_deref() == Some("未能保存 · 甲 · 标题")
+            notice(&ws, cx).as_deref() == Some("没有退出：未能保存 · 甲 · 标题")
         });
         assert!(!gone.get());
     }
