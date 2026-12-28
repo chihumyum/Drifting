@@ -1183,6 +1183,109 @@ impl LibraryPanel {
             .into_any_element()
     }
 
+    /// The section of a file's card that says where it is used; a press goes
+    /// there. `None`: nowhere.
+    fn used_in(
+        &self,
+        asset: &str,
+        id: &dyn Fn(&str) -> ElementId,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> Option<Vec<AnyElement>> {
+        let (p, s) = (theme.palette, theme.scale);
+        let usages = self.usages_of(asset).to_vec();
+        if usages.is_empty() {
+            return None;
+        }
+        let mut usage_rows: Vec<AnyElement> = vec![
+            div()
+                .px(px(m::HOVER_CARD_PAD))
+                .pb(px(2.0))
+                .font_role(Role::Index)
+                .type_px(s.caption, s.line_caption)
+                .text_color(p.muted().solid())
+                .child(t(cx, keys::v5_files::USED_IN))
+                .into_any_element(),
+        ];
+        for (i, u) in usages.into_iter().enumerate() {
+            let entity = cx.entity();
+            let (mark_kind, mark_color) = u
+                .entry_id
+                .parse()
+                .ok()
+                .map(|eid| {
+                    self.book.mark(&NavTarget::Entry {
+                        id: eid,
+                        module: None,
+                    })
+                })
+                .unwrap_or_else(|| {
+                    let k = if u.is_chapter {
+                        sand::Kind::Chapter(dr_shell::book::seal_of(&u.entry_id))
+                    } else {
+                        sand::Kind::Element
+                    };
+                    (
+                        k,
+                        u.entry_color.as_deref().and_then(dr_shell::book::color_of),
+                    )
+                });
+            let mark = match mark_color {
+                Some(c) => KindMark::new(id(&format!("use-mark-{i}")), mark_kind).color(c),
+                None => KindMark::new(id(&format!("use-mark-{i}")), mark_kind),
+            };
+            let entry_title = u.entry_title.clone();
+            let mod_name = u.module_name.clone();
+            usage_rows.push(
+                div()
+                    .id(id(&format!("use-{i}")))
+                    .mx(px(m::HOVER_CARD_PAD - 8.0))
+                    .px(px(8.0))
+                    .py(px(4.0))
+                    .rounded(px(radius::MENU_ROW))
+                    .cursor_pointer()
+                    .role(gpui::Role::MenuItem)
+                    .aria_label(format!("{entry_title} {mod_name}"))
+                    .hover(move |st| st.bg(p.wash_hover()))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(7.0))
+                    .child(mark)
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .font_role(Role::Ui)
+                            .type_px(s.secondary, s.line_body)
+                            .text_color(p.ink(1).solid())
+                            .child(entry_title),
+                    )
+                    .when(!mod_name.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .flex_none()
+                                .font_role(Role::Index)
+                                .type_px(s.caption, s.line_caption)
+                                .text_color(p.muted().solid())
+                                .child(mod_name),
+                        )
+                    })
+                    .on_click(move |_, _, cx| {
+                        let u = u.clone();
+                        entity.update(cx, |p, cx| {
+                            p.card_open = None;
+                            p.jump_to_usage(&u, cx);
+                        });
+                    })
+                    .into_any_element(),
+            );
+        }
+        Some(usage_rows)
+    }
+
     /// Hover card for a live file, live folder, multi-selection, or trashed item.
     pub(crate) fn card(
         &mut self,
@@ -1274,8 +1377,12 @@ impl LibraryPanel {
                     }
                 })
                 .into_any_element();
-            return CardBody::new(id("body"), title)
-                .meta(kind)
+            let used = self.used_in(aid, &id, &theme, cx);
+            let mut body = CardBody::new(id("body"), title).meta(kind);
+            if let Some(rows) = used {
+                body = body.section(rows);
+            }
+            return body
                 .section(vec![restore])
                 .section(vec![purge])
                 .into_any_element();
@@ -1489,98 +1596,17 @@ impl LibraryPanel {
             .find(|m| m.id == material_id)
             .map(|m| self.file_meta_line(m, cx))
             .unwrap_or_default();
-        let usages = self.usages_of(&material_id).to_vec();
 
         let mut body = CardBody::new(id("body"), title).meta(meta_line);
+        if let Some(line) = self.lib.as_ref().and_then(|lib| {
+            let size = self.asset_info(&material_id)?.size;
+            card::does_not_sync(lib, &material_id, size, cx)
+        }) {
+            body = body.summary(line);
+        }
 
-        if !usages.is_empty() {
-            let mut usage_rows: Vec<AnyElement> = vec![
-                div()
-                    .px(px(m::HOVER_CARD_PAD))
-                    .pb(px(2.0))
-                    .font_role(Role::Index)
-                    .type_px(s.caption, s.line_caption)
-                    .text_color(p.muted().solid())
-                    .child(t(cx, keys::v5_files::USED_IN))
-                    .into_any_element(),
-            ];
-            for (i, u) in usages.into_iter().enumerate() {
-                let entity = this.clone();
-                let (mark_kind, mark_color) = u
-                    .entry_id
-                    .parse()
-                    .ok()
-                    .map(|eid| {
-                        self.book.mark(&NavTarget::Entry {
-                            id: eid,
-                            module: None,
-                        })
-                    })
-                    .unwrap_or_else(|| {
-                        let k = if u.is_chapter {
-                            sand::Kind::Chapter(dr_shell::book::seal_of(&u.entry_id))
-                        } else {
-                            sand::Kind::Element
-                        };
-                        (
-                            k,
-                            u.entry_color.as_deref().and_then(dr_shell::book::color_of),
-                        )
-                    });
-                let mark = match mark_color {
-                    Some(c) => KindMark::new(id(&format!("use-mark-{i}")), mark_kind).color(c),
-                    None => KindMark::new(id(&format!("use-mark-{i}")), mark_kind),
-                };
-                let entry_title = u.entry_title.clone();
-                let mod_name = u.module_name.clone();
-                usage_rows.push(
-                    div()
-                        .id(id(&format!("use-{i}")))
-                        .mx(px(m::HOVER_CARD_PAD - 8.0))
-                        .px(px(8.0))
-                        .py(px(4.0))
-                        .rounded(px(radius::MENU_ROW))
-                        .cursor_pointer()
-                        .role(gpui::Role::MenuItem)
-                        .aria_label(format!("{entry_title} {mod_name}"))
-                        .hover(move |st| st.bg(p.wash_hover()))
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(7.0))
-                        .child(mark)
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .overflow_hidden()
-                                .whitespace_nowrap()
-                                .font_role(Role::Ui)
-                                .type_px(s.secondary, s.line_body)
-                                .text_color(p.ink(1).solid())
-                                .child(entry_title),
-                        )
-                        .when(!mod_name.is_empty(), |d| {
-                            d.child(
-                                div()
-                                    .flex_none()
-                                    .font_role(Role::Index)
-                                    .type_px(s.caption, s.line_caption)
-                                    .text_color(p.muted().solid())
-                                    .child(mod_name),
-                            )
-                        })
-                        .on_click(move |_, _, cx| {
-                            let u = u.clone();
-                            entity.update(cx, |p, cx| {
-                                p.card_open = None;
-                                p.jump_to_usage(&u, cx);
-                            });
-                        })
-                        .into_any_element(),
-                );
-            }
-            body = body.section(usage_rows);
+        if let Some(rows) = self.used_in(&material_id, &id, &theme, cx) {
+            body = body.section(rows);
         }
 
         let m_open = material_id.clone();

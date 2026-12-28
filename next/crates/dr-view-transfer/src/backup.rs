@@ -29,7 +29,9 @@ use dr_i18n::keys;
 use dr_store::StoreError;
 use dr_store::backup::{self as store_backup, BackupSummary, Progress, StagedBackup, Step};
 use dr_ui::files::{Chosen, Destination};
+use dr_workspace::commands::EntityIn;
 use dr_workspace::commands::book::{BookList, ListBooksIn};
+use dr_workspace::commands::v3::entry::EntryGet;
 use dr_workspace::{Actor, Workspace};
 use futures::StreamExt as _;
 use gpui::{App, Entity, PathPromptOptions, Task};
@@ -237,12 +239,15 @@ pub fn backup_path(
         cx,
     );
     let (mut report, updates) = report_to(&dialog, cx);
+    // The words of the last minute are counted, not stored yet.
+    dr_view_stats::flush(cx);
     let job = cx.background_executor().spawn(async move {
-        let names: HashMap<String, String> = lib
-            .run::<BookList>(&Actor::User, ListBooksIn { trashed: true })
-            .map(|o| o.output.into_iter().map(|b| (b.id, b.name)).collect())
-            .unwrap_or_default();
-        lib.library().export_backup_with(&path, &names, &mut report)
+        let names = book_names(&lib);
+        let summary = lib
+            .library()
+            .export_backup_with(&path, &names, &mut report)?;
+        let left_out = names_of(&lib, &summary.unreadable, &names);
+        Ok::<_, StoreError>((summary, left_out))
     });
     let shown = dialog.clone();
     cx.spawn(async move |cx| {
@@ -253,7 +258,7 @@ pub fn backup_path(
             return;
         }
         shown.update(cx, |d, cx| match result {
-            Ok(summary) => {
+            Ok((summary, left_out)) => {
                 let mut text = format!(
                     "{}\n{}",
                     d.i18n.fmt(k::EXPORTED, &[("file", &file)]),
@@ -266,6 +271,14 @@ pub fn backup_path(
                             .fmt(k::MISSING_ASSETS, &[("count", &summary.missing_assets)]),
                     );
                 }
+                if !left_out.is_empty() {
+                    let names = few(&left_out);
+                    text.push('\n');
+                    text.push_str(&d.i18n.fmt(
+                        k::UNREADABLE,
+                        &[("count", &left_out.len()), ("names", &names)],
+                    ));
+                }
                 d.set(
                     State::Done {
                         title: k::EXPORT_TITLE,
@@ -274,11 +287,59 @@ pub fn backup_path(
                     cx,
                 );
             }
-            Err(e) => d.fail(k::EXPORT_TITLE, k::errors::UNKNOWN, e.to_string(), cx),
+            Err(e) => d.fail(k::EXPORT_TITLE, reason(&e), e.to_string(), cx),
         });
     })
     .detach();
     dialog
+}
+
+fn book_names(lib: &Workspace) -> HashMap<String, String> {
+    lib.run::<BookList>(&Actor::User, ListBooksIn { trashed: true })
+        .map(|o| o.output.into_iter().map(|b| (b.id, b.name)).collect())
+        .unwrap_or_default()
+}
+
+/// The first five of `names`, and whether there are more.
+fn few(names: &[String]) -> String {
+    let shown = names[..names.len().min(5)].join("、");
+    if names.len() > 5 {
+        shown + "……"
+    } else {
+        shown
+    }
+}
+
+/// What the author calls these documents: the entry whose prose one is, or
+/// its book.
+fn names_of(lib: &Workspace, docs: &[String], books: &HashMap<String, String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for doc in docs {
+        let book = lib
+            .library()
+            .doc_info(doc)
+            .ok()
+            .flatten()
+            .and_then(|i| i.book_id);
+        let entry = doc
+            .strip_prefix("body:")
+            .and_then(|body| body.split('/').next())
+            .zip(book.clone())
+            .and_then(|(id, book)| {
+                let id = id.to_owned();
+                lib.run::<EntryGet>(&Actor::User, EntityIn { book, id })
+                    .ok()
+            })
+            .map(|o| o.output.title)
+            .filter(|title| !title.is_empty());
+        let name = entry
+            .or_else(|| book.and_then(|b| books.get(&b).cloned()))
+            .unwrap_or_else(|| doc.clone());
+        if !out.contains(&name) {
+            out.push(name);
+        }
+    }
+    out
 }
 
 fn file_name(path: &Path) -> String {
@@ -287,10 +348,11 @@ fn file_name(path: &Path) -> String {
         .unwrap_or_default()
 }
 
-/// The sentence for a failed check or restore (0.1's codes, and 0.1's own
-/// backups).
-fn restore_reason(e: &StoreError) -> dr_i18n::Key {
+/// The sentence for a failed backup, check or restore (0.1's codes, and
+/// 0.1's own backups).
+fn reason(e: &StoreError) -> dr_i18n::Key {
     match e {
+        e if e.is_disk_full() => k::errors::NO_SPACE,
         StoreError::Backup { code, .. } if *code == store_backup::NEWER => k::errors::NEWER,
         StoreError::Backup { code, .. } if *code == store_backup::LEGACY => k::errors::LEGACY,
         StoreError::Backup { .. } => k::errors::INVALID,
@@ -344,6 +406,7 @@ pub fn restore_path(
         cx,
     );
     let root = lib.library().paths().root.clone();
+    let synced = dr_workspace::sync::belongs_to_account(lib.library()).unwrap_or(false);
     let version = lib.library().options().app_version.clone();
     let (mut report, updates) = report_to(&dialog, cx);
     let legacy = cx.try_global::<LegacyImporter>().map(|i| i.0.clone());
@@ -355,7 +418,12 @@ pub fn restore_path(
             Err(e) if is_legacy(&e) && can_import => {
                 extract_legacy(&root, path, &mut report).map(Staged::Legacy)
             }
-            staged => staged.map(Staged::Backup),
+            staged => {
+                let mut staged = staged?;
+                let names = book_names(&lib);
+                staged.name_current(names.clone());
+                Ok(Staged::Backup(Box::new(staged), names))
+            }
         }
     });
     let shown = dialog.clone();
@@ -379,21 +447,31 @@ pub fn restore_path(
                 });
                 return;
             }
-            Ok(Staged::Backup(staged)) => Ok(staged),
+            Ok(Staged::Backup(staged, here)) => Ok((*staged, here)),
             Err(e) => Err(e),
         };
         shown.update(cx, |d, cx| match staged {
-            Ok(staged) => {
+            Ok((staged, here)) => {
                 let s = staged.summary();
-                let mut names: Vec<String> = s
+                // A copy an earlier version saved before a restore names no
+                // book; most of them are here still.
+                let names: Vec<String> = s
                     .books
                     .iter()
-                    .take(5)
-                    .map(|b| b.name.clone().unwrap_or_else(|| b.id.clone()))
+                    .map(|b| {
+                        b.name
+                            .as_ref()
+                            .or_else(|| here.get(&b.id))
+                            .filter(|name| !name.trim().is_empty())
+                            .cloned()
+                            .unwrap_or_else(|| d.i18n.t(keys::common::UNTITLED).to_owned())
+                    })
                     .collect();
-                if names.is_empty() {
-                    names.push(d.i18n.t(k::NO_PROJECTS).to_owned());
-                }
+                let names = if names.is_empty() {
+                    d.i18n.t(k::NO_PROJECTS).to_owned()
+                } else {
+                    few(&names)
+                };
                 let date = chrono::DateTime::from_timestamp_millis(s.created_at_ms)
                     .map(|t| {
                         t.with_timezone(&chrono::Local)
@@ -408,15 +486,19 @@ pub fn restore_path(
                 } else {
                     k::RESTORE_CONFIRM
                 };
-                let text = d.i18n.fmt(
+                let mut text = d.i18n.fmt(
                     question,
                     &[
                         ("file", &file),
                         ("date", &date),
                         ("summary", &summary_text(d, s)),
-                        ("projects", &names.join("、")),
+                        ("projects", &names),
                     ],
                 );
+                if synced {
+                    text.push_str("\n\n");
+                    text.push_str(d.i18n.t(k::RESTORE_SYNCED));
+                }
                 d.ask(
                     State::Confirm {
                         title: k::RESTORE_TITLE,
@@ -427,7 +509,7 @@ pub fn restore_path(
                     cx,
                 );
             }
-            Err(e) => d.fail(k::RESTORE_TITLE, restore_reason(&e), e.to_string(), cx),
+            Err(e) => d.fail(k::RESTORE_TITLE, reason(&e), e.to_string(), cx),
         });
     })
     .detach();
@@ -436,8 +518,9 @@ pub fn restore_path(
 
 /// What checking a chosen file gave.
 enum Staged {
-    /// One of this build's backups, ready to replace the library.
-    Backup(StagedBackup),
+    /// One of this build's backups, ready to replace the library, and what
+    /// the books here are called.
+    Backup(Box<StagedBackup>, HashMap<String, String>),
     /// A 0.1 backup, extracted for the 0.1 import into this folder.
     Legacy(PathBuf),
 }

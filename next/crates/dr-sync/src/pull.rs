@@ -16,6 +16,7 @@ use dr_store::{
     DocInfo, Library, QuarantineEntry, QuarantineReason, Quarantined, StoreError, SyncChannel,
     UpdateOutcome,
 };
+use dr_workspace::sync::{Awaited, is_blank_body, unsent_words};
 use loro::VersionVector;
 
 use crate::client::{Arrival, Download, ObjectRef};
@@ -106,10 +107,56 @@ impl SyncEngine {
             self.expect(cycle, &listing)?;
         }
         self.wanted = listing.wanted;
+        self.await_bodies(cycle.library, &listing.records)?;
         let last = listing.records.last().map_or(0, |r| r.seq);
         self.apply_docs(cycle, listing.records)?;
+        self.settle_awaited(cycle.library)?;
         self.memory
             .set_cursor(cycle.library, Channel::Docs, &listing.cursor, last)
+    }
+
+    /// Remembers which of the bodies about to come have no words here yet:
+    /// until they come, such a chapter is no blank page.
+    fn await_bodies(&mut self, library: &Library, records: &[FeedRecord]) -> Result<(), SyncError> {
+        let mut coming = Vec::new();
+        for record in records {
+            if let Ok(SyncItem::Update {
+                doc_id,
+                book_id,
+                end_vv,
+                ..
+            }) = record.parse()
+                && decode_vv(&end_vv).is_ok_and(|end| !end.is_empty())
+                && is_blank_body(library, &doc_id)?
+                && library.purged(&doc_id)?.is_none()
+            {
+                coming.push((doc_id, book_id, Some(Awaited::Coming)));
+            }
+        }
+        self.memory.set_awaited(library, coming)
+    }
+
+    /// Everything listed was applied or set aside: what still has no words
+    /// here could not be used, or the service has lost it and asks for it.
+    fn settle_awaited(&mut self, library: &Library) -> Result<(), SyncError> {
+        let mut waited = self.memory.awaited();
+        for wanted in &self.wanted {
+            if waited.iter().all(|(doc, _)| *doc != wanted.doc_id) {
+                let book = library
+                    .doc_info(&wanted.doc_id)?
+                    .and_then(|info| info.book_id);
+                waited.push((wanted.doc_id.clone(), book));
+            }
+        }
+        let mut settled = Vec::new();
+        for (doc, book) in waited {
+            let lost = is_blank_body(library, &doc)?
+                && library.purged(&doc)?.is_none()
+                && (self.wanted.iter().any(|w| w.doc_id == doc)
+                    || !library.quarantined_of(SyncChannel::Docs, &doc)?.is_empty());
+            settled.push((doc, book, lost.then_some(Awaited::Failed)));
+        }
+        self.memory.set_awaited(library, settled)
     }
 
     /// Reads and applies the rest of the assets channel.
@@ -692,8 +739,16 @@ impl SyncEngine {
         }
         let book = doc.book_id.as_deref();
         let catalog = book.is_some_and(|b| doc.doc_id == format!("book:{b}"));
+        let unsent = workspace.is_some()
+            && unsent_words(library, &doc.doc_id).unwrap_or_else(|e| {
+                log::warn!("sync: what {} had is not known: {e}", doc.doc_id);
+                false
+            });
         library.apply_remote_purge(&doc, catalog)?;
         cycle.report.applied_purges += 1;
+        if unsent && let (Some(ws), Some(book)) = (&workspace, book) {
+            ws.words_lost(book, &doc.doc_id);
+        }
         // Its last document takes a book with it.
         if let Some(book) = book
             && library.book_purged(book)?

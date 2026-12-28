@@ -18,16 +18,21 @@ use dr_store::{Library, OpenDoc, StoreError};
 /// Guard tracking every document created by `project.create` so any failure
 /// before `book:<id>` finishes committing purges and forgets every partial
 /// document, leaving no half-created project (`project-templates.md` §8 & §14).
+///
+/// A stop in the middle (a crash, a full disk that lets nothing be removed)
+/// is settled when the library next opens ([`Library::begin_book`]).
 struct Written<'a> {
     lib: &'a Library,
+    book: BookId,
     docs: Vec<String>,
     committed: bool,
 }
 
 impl<'a> Written<'a> {
-    fn new(lib: &'a Library) -> Self {
+    fn new(lib: &'a Library, book: BookId) -> Self {
         Self {
             lib,
+            book,
             docs: Vec::new(),
             committed: false,
         }
@@ -37,8 +42,10 @@ impl<'a> Written<'a> {
         self.docs.push(doc_id);
     }
 
-    fn commit(mut self) {
+    fn commit(mut self) -> Result<()> {
+        self.lib.finish_book(self.book.as_str())?;
         self.committed = true;
+        Ok(())
     }
 }
 
@@ -47,11 +54,16 @@ impl Drop for Written<'_> {
         if self.committed {
             return;
         }
+        let mut gone = true;
         for doc_id in self.docs.iter().rev() {
-            let _ = self
+            gone &= self
                 .lib
                 .purge_doc(doc_id)
-                .and_then(|()| self.lib.forget_purged(doc_id));
+                .and_then(|()| self.lib.forget_purged(doc_id))
+                .is_ok();
+        }
+        if gone {
+            let _ = self.lib.finish_book(self.book.as_str());
         }
     }
 }
@@ -199,10 +211,11 @@ pub(super) fn create_book(
 
     let id = BookId::new_v7();
     let lib = cx.workspace().library();
-    if let Some(note) = local {
-        lib.keep_local(id.as_str(), note)?;
+    match local {
+        Some(note) => lib.keep_local(id.as_str(), note)?,
+        None => lib.begin_book(id.as_str())?,
     }
-    let mut written = Written::new(lib);
+    let mut written = Written::new(lib, id.clone());
 
     let prose_origin = match cx.actor() {
         Actor::User => dr_store::Origin::Command,
@@ -335,7 +348,7 @@ pub(super) fn create_book(
     ] {
         cx.workspace().side_slot(&side, &id, false)?;
     }
-    written.commit();
+    written.commit()?;
 
     Ok(id)
 }

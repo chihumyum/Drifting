@@ -19,6 +19,8 @@
 | SQLite `PermissionDenied`、`ReadOnly`；系统 `PermissionDenied`、`ReadOnlyFilesystem` | 没有权限 | `io:permission-denied` |
 | SQLite `DiskFull`；系统 `StorageFull`、`QuotaExceeded` | 磁盘满了 | `sqlite:disk-full` |
 | `LibraryInUse`（另一个 Drifting 正开着这份库；2026-12-28 从「认不出」里分出来） | 另一个正开着 | `library-in-use` |
+| `LibraryMissing`（2026-12-28 加：这个文件夹里开过资料库，现在数据库文件没了或成了空的） | 文件不见了 | `library-missing` |
+| SQLite `CannotOpen`、`SystemIoFailure`（2026-12-28 起再看一眼：库文件能不能读写、文件夹还放不放得下东西） | 没有权限、磁盘满了，都不是就认不出 | `sqlite:cannot-open` |
 | 其余：`SchemaMismatch`、`Recovery`（有核对过的安全快照时出「恢复安全副本」「导出安全副本」，见下）、别的 SQLite 和系统错误、工作区自己的错误、打开时崩了（`panicked`）、线程没起来（`not-started`）、根本没有数据文件夹（`no-data-folder`） | 认不出 | `schema-mismatch`、`recovery:…` |
 
 **三行字**（`libraryOpenFailed.*`，九种语言）：第一行总是「没能打开资料库」；第二行「资料库没有改动。」，「升级后打不开」换成「升级前的资料库另外存了一份。」，「认不出」没有第二行；第三行按原因：「它被更新版本的 Drifting 打开过，请先更新 Drifting。」「资料库文件已损坏，请提交反馈，先别删这个文件夹。」（手机上没有文件夹，只到「请提交反馈。」）「这一版没能把它升级，请先用上一版 Drifting，并提交反馈。」「升级后的资料库打不开，请提交反馈。」「Drifting 不能读写这个文件夹，请检查它的权限。」「磁盘已满，请腾出一些空间后重新打开 Drifting。」「另一个 Drifting 正开着这份资料库，请先退出它，再重新打开 Drifting。」「请提交反馈。」代号从不出现在页面上。
@@ -34,7 +36,11 @@
   - 「重试升级」：只有「升级没做完」和「升级后打不开」两种原因才有。在后台再走一遍启动时的打开（`open_active`，迁移照旧先做并核对安全快照）；打开了就接上（`library::open_after_failure` → `take_up`），这一页换成书架；又失败就换成新的原因，下面多一行 0.1 的「没能完成，请重试。」（`databaseRecovery.actionFailed`）。
   - 「恢复安全副本」：有一份核对过的升级前安全快照时才有（升级的回执还在、快照的校验和对得上：`Library::recovery_snapshot`；「升级后打不开」和存储层说「换上去的库认不出」的 `Recovery` 都算）。不再问一次：恢复前当前的 `library.sqlite`（带 `-wal`）先原样拷进 `safety-snapshots/set-aside/<时间>-<随机>/`（`Library::set_aside`），再照回执换回升级前的那份（`restore_from_receipt`，它会照常再升级一次）。成了就接上；失败照「重试升级」那样说。
   - 「导出安全副本」：和「恢复安全副本」同时出现。保存面板从主文件夹开始，文件名照 0.1 `Drifting-database-safety-<回执前 16 位>.sqlite`；写在临时文件里、刷盘、再改名，写完下面一行 0.1 的「已导出。」（`databaseRecovery.exported`），失败说「没能完成，请重试。」。只读快照，不动资料库。
-  - 做着的时候三颗都点不了，点的那颗转圈，不另换字。没登记恢复（`library_failure::set_recovery`，应用在 `main.rs` 里登记）时三颗都没有。
+- 「从备份恢复」「另建新资料库，旧的留着」（2026-12-28，照任务单的推荐）：「文件坏了」和「文件不见了」两种原因才有，排在上面三颗后面、「在访达中打开」前面。以前库文件不见了会不声不响建一份空的，看着就是书全没了；坏了又没有升级前快照时这一页没有出路。
+  - 「从备份恢复」：选一份 `.drifting` 备份，照设置里的恢复走：先整份核对，再放到资料库的位置，原来剩下的东西留在恢复前备份里，然后接上。备份不能用时按钮下面一行说为什么（坏的、更新版本做的、盘满），用设置里那几句。
+  - 「另建新资料库，旧的留着」：整个 `library/` 改名放到旁边（`dr_store::Library::move_aside`，`library-set-aside-<毫秒>`），再开一份新的。
+
+  - 做着的时候这几颗都点不了，点的那颗转圈，不另换字。没登记恢复（`library_failure::set_recovery`，应用在 `main.rs` 里登记）时都没有。
 
 关掉换库所需的放手和收尾（`release::begin` / `finish`）和换库那条路一样；`after_drain` 落盘和退出前的钩子改成不管启动时有没有库都登记，这样从这一页接上的库退出时也会落盘。
 
@@ -203,7 +209,7 @@
 - **六节**：偏好下的外观、编辑器、语言、快捷键，控制下的「本地数据」，关于下的「关于 Drifting」。原来的「隐私」「更新」两节并了进去：故障诊断的开关在本地数据的「数据使用」下面，版本在关于里。
 - **编辑器**：开头一块预览，用旧版的样例（一级标题加两段），按当前的字号、行距、段间距、段首缩进排；有设置改过时，标题右边出现「还原推荐样式」，一下把编辑器的设置都还原。
 - **快捷键**：列表上面一行「所有动作 · 11」；「恢复全部默认」照旧。
-- **本地数据**：开头「作品只保存在这台设备上。」和旧版那句说明；「数据使用」下面是「自动发送故障诊断」开关和「脱敏诊断摘要」（复制：版本、系统和架构、界面语言、有没有库和几本书、诊断开关；不含正文、id、路径，复制后那一行的说明换成「已复制」）；最后是旧版本地构建的那段说明。
+- **本地数据**：开头「作品只保存在这台设备上。」和旧版那句说明，登录着时换成「作品保存在这台设备上，也同步到你的账号。」；「数据使用」下面是「自动发送故障诊断」开关和「脱敏诊断摘要」（复制：版本、系统和架构、界面语言、有没有库和几本书、诊断开关；不含正文、id、路径，复制后那一行的说明换成「已复制」）；最后是旧版的那段说明：本地构建的，或接着账号服务的（什么时候会传到服务端）。
 - **关于 Drifting**：大字 Drifting 和「终极写作体验」；版本一行（版本 · 通道 Alpha · 引擎 GPUI + Loro + SQLite · 平台）；「致谢与许可」：开源依赖、源代码、客户端许可证、已知问题，按钮打开 GitHub 上的页面；「联系」：Alpha 支持、写信给团队（打开邮件）；最后一句标语。
 - **搜索**：设置项照旧按名字、说明、选项、分组和附加搜索词找；这些不是设置的行（链接、诊断摘要、版本）按名字和说明找。什么都没找到时什么都不显示，和旧版一样。
 - **关闭动态效果**（2026-11-16，作者在原型里选的）：外观里「界面字号」下面一个开关（注册表里仍紧跟「界面字号」；页面上 2026-12-06 起「界面字号」排到「主题」后面，这个开关是「动效与过渡」小组的第一项，见下面「设置页排法」），没有说明行，默认关，只管这台设备（`appearance.reduce_motion`，存在 `device` 那一块）。关着时听系统的「减少动态效果」；打开就不管系统、一律直接到位。生效走 `dr_ui::theme::set_reduce_motion`：开 → `Some(true)`，关 → `None`（交还系统，不会强制「照常动」）。工作区订阅了 `ThemeSettings`，已经开着的编辑器跟着换（`set_reduce_motion`），改了不用重开。表示「还在进行」的五样关了也照常动：同步的云一明一暗、Agent 的「风林火山」、批注的风车、加载圈、没有总数的细进度条；Agent 写进正文的字关了以后一下子全出来；光标照样闪（光标不归这个开关管）。原型 <https://claude.ai/artifact/5doA2ukrYxo6t9Mn8y1Ufh>（作者账号下私有）。测试 `dr-shell/tests/reduce_motion.rs`：注册表这一项的位置和种类、按「动态效果」「动画」「reduce motion」搜得到、改了 `Theme::of` 跟着变、关了交还系统、写进设置文件的本机那一块、重开 App 还在。
@@ -376,6 +382,7 @@ cargo run --release -p dr-shell --features capture --example shell-capture -- --
   - **历史栈**只记「页」（主页或某个目标），连续相同的不重记，最多 100 条。后退去的页已经被关掉时，按预览重新打开。从中间往别处走，前面的就丢掉。
   - 选中状态**只读不存**：`is_selected(目标)` 就是「它是不是当前聚焦的那页」。分栏没聚焦的那一侧不算。
   - 删了某个对象用 `forget`：关掉它的标签、从历史里去掉。F3 的删除事件（`WsEvent::Removed`，不管谁删的、包括另一台设备同步来的）到了主线程就调它；书目读进来时，恢复出来的标签里已经不存在的也这样关掉。
+  - **别处删掉的说一声**（2026-12-28，`workspace/gone.rs`）：另一台设备删的条目，它自己和住在它下面的页都关掉，出一句提示、留一条通知；露出来的那一页不接键盘，作者正打着的后半句不会落进别的条目。开着的整本书进了最近删除或者永久删除（不管谁删的），窗口放下它、回到「全部项目」；作者自己在「全部项目」上删的不另外提示。
   - 存盘时只存标签树和激活的是哪个；恢复时去掉已经不存在的目标，历史从恢复后的那一页重新开始。
 - **位置链接**（格式 5 起由 dr-editor 的 `v3_link` 读写）：认两种写法——文档里的 `drifting:entries/id-<id>/modules/id-<id>/prose.md#L12-L18`（只写到条目也行，那时不能带行号）、系统转来的 `<协议>://open/<书>/entries/id-<id>/modules/id-<id>/prose.md#L3`。范围的第二个 `L` 不能省；0.1 的 `chapters/…` 和相对投影目录的写法不再认。文档里永远是 `drifting:`；系统那种用本构建注册的协议（开发版 `drifting-next-dev`），所以链接只会落到注册它的那一个程序。解析是纯函数，找对象经一个 `Catalog` trait（F3 的 `BookCatalog` 实现它，`book.rs` 里三行适配）；名字重复、找不到、别的书，各报各的原因。行号原样交给编辑器（`take_reveal`，用一次就没），换算成块是编辑器的事（第 N 块从第 2N+1 行开始）。
 - **系统深链接**：F7 的 `DeepLinks` 在哪个线程收到链接就在哪个线程叫醒我们；`set_waker` 往一个通道里发信号，主线程上的任务收到后把窗口叫到前面、取出 `open/` 开头的链接、逐个打开。窗口开之前就排队的链接，开窗时一并处理。`auth/` 留给登录。
@@ -432,7 +439,7 @@ cargo run --release -p dr-shell --features capture --example shell-capture -- --
 - **注册表**（`settings::registry::REGISTRY`）：现在 11 项真实设置。外观：主题（跟随系统 / 浅色 / 深色，账号）、界面字号（五档，本机）；语言：界面语言（九种，账号，默认跟系统）；编辑器：字号、行距、段间距、纸张宽度、段首缩进、打字时自动沉浸、打字机模式（账号，默认值照旧版 `EDITOR_STYLE_DEFAULTS`）；隐私：自动发送故障诊断（本机，默认开，照旧版）。「更新」一节只显示当前版本和平台（这一行的平台说明有 Windows 覆盖层）。快捷键一节从快捷键注册表生成。
 - **控件按类型生成**，照 F5 定的约定：开关 → `Switch`；不超过 4 个选项 → `Segmented`；更多或语言 → `Select`；有范围的数值 → `Range` 滑块加 `NumberField` 数字框（同一个值、同一个回调；`step` 给滑块的刻度，小数位按刻度推：0.02、0.05 两位，1、10 整数；`unit` 显示在数字框末尾；两者都以设置名作读屏名）。
 - **生效**：主题同时给 dr-ui（`force_appearance`）和系统那一侧（macOS 设本应用的 `NSAppearance`，红绿灯、菜单、关于窗口一起变）；界面字号给 dr-ui；语言换掉全局文案；故障诊断开关调 F7 的 `set_consent`（关掉立刻生效，打开下次启动生效，F7 的规则）。启动时 `main` 先读设置文件里的同意状态，再交给 `crash::init`。
-- **存储**：`<应用数据目录>/settings.json`，分 `device`、`account`、`books.<书 id>` 三块。读的时候按注册表校验，类型不对或越界的按默认值读、但不删（可能是更新的版本写的），注册表不认识的键原样保留。写的时候先写旁边一个临时文件、刷盘、再改名替换，崩溃只会留下旧的或新的。读不了的文件挪到一边（`settings.json.unreadable-<时间>`），绝不覆盖。改设置后 300 ms 写盘。
+- **存储**：`<应用数据目录>/settings.json`，分 `device`、`account`、`books.<书 id>` 三块。读的时候按注册表校验，类型不对或越界的按默认值读、但不删（可能是更新的版本写的），注册表不认识的键原样保留。写的时候先写旁边一个临时文件、刷盘、再改名替换，崩溃只会留下旧的或新的。读不了的文件（写坏了，或没有权限读）挪到一边（`settings.json.unreadable-<时间>`），绝不覆盖，铃铛里说一声现在用的是默认设置、原来的文件叫什么；连挪都挪不动时这一次的设置只在内存里（2026-12-28）。改设置后 300 ms 写盘。
 - **按书的本机布局**（[loro-schema.md「不进书目文档的」](../loro-schema.md#不进书目文档的本机布局)）也存在这里：`books.<书 id>.layout` 里是标签树、两侧栏的开合 / 宽度 / 两半、手机脚下的药丸是不是都带名字。布局改动 500 ms 后写进设置，退出前再写一次。
 - **设置面板**：和 Super View 一样盖住整个窗口。左边是搜索框和「偏好 / 控制」两组分区，右边所有分区在一个滚动里；点左边直接跳到那一节，滚动时左边的当前项跟着走（静止的选中环）。右上角关闭，Esc 也关。
 - **设置页排法**（2026-12-06 作者定：「设置页面选项Label和实际控件是左右对齐的，中间空白很大，大屏上距离太远了。让两者更接近一点。可以参考编辑器。让设置页的不同选项Section各自落在不同的整框里，分割Section。」r1206 Q3 原型第 3 题照推荐做甲 + 纸片，推翻了以前「名字靠左、控件靠右」的排法）：
@@ -512,7 +519,7 @@ app.run(|cx| {
 | `pages`（⋯ 菜单） | 要在页面 ⋯ 菜单里加行的模块（M11） | `add_page_menu(cx, \|target, &PageMenuHost, &App\| Vec<PageMenuSection>)`；`PageMenuItem { id, icon: RowIcon, label, checked, danger, run: RunRow }`、`PageMenuHost { workspace, library, book_id, book }` |
 | `pages`（整页） | 自己画一整页、不用正文编辑器的模块（M19 的图片和 PDF 素材） | `add_page_view(cx, \|&Target, PageViewHost, &mut Window, &mut App\| Option<ModulePage>)`；`ModulePage { view, focus }`、`PageViewHost { workspace, library, book_id, book }`；`Workspace::module_page(&Target)`。开编辑器前先问，答了的页存成 `PageEditor::module`，铺在桌面上、全宽、不画稿纸；在前面时 `focus` 拿键盘，和编辑器一样；关标签照旧放掉（[m19-materials.md](../modules/m19-materials.md)）；整页上下滚的模块用 `scroll_with_desk(&view, scroll, cx)` 把滚动的 handle 交给外壳，纸外的桌面上滚轮也滚它（r1205 F2，见「整个中间一栏都能滚」） |
 | `pages`（左栏） | 自己画左栏某个标签的模块（M11 的要素面板） | `add_left_panel(cx, \|LeftTab, WeakEntity<Workspace>, &mut Window, &mut App\| Option<LeftPanel>)`；`LeftPanel { head: AnyView, body: AnyView }` |
-| `workspace`（提示、侧栏状态） | 要提示一句的地方；测试 | `Workspace::toast(文字, cx)`；带「撤销」的 `Workspace::offer_undo(文字, 书, 撤销栈序号, cx)`、`toast::offer_undo_after(&PageViewHost, 标签, 条目, 命令的返回, cx)`；`Workspace::press_toast_offer(cx)`（等于点纸条的按钮）、`structure_has_keyboard(window, cx)`（⌘Z 这时归不归书）；`folded_in(pane)`、`toggle_fold(pane, group, cx)`、`fold_all(pane, cx)`、`list_scroll(list)` |
+| `workspace`（提示、侧栏状态） | 要提示一句的地方；测试 | `Workspace::toast(文字, cx)`（正显示着的同一句再来只续时间，不重新浮现）；带「撤销」的 `Workspace::offer_undo(文字, 书, 撤销栈序号, cx)`、`toast::offer_undo_after(&PageViewHost, 标签, 条目, 命令的返回, cx)`；`Workspace::press_toast_offer(cx)`（等于点纸条的按钮）、`structure_has_keyboard(window, cx)`（⌘Z 这时归不归书）；`folded_in(pane)`、`toggle_fold(pane, group, cx)`、`fold_all(pane, cx)`、`list_scroll(list)` |
 | `workspace::page_actions` | ⋯ 菜单、悬停卡 | `page_actions(&ws, &host, &target, cx) -> Vec<PageMenuSection>`（分享与导出、写作状态、模块的行、历史快照、最后是删除一类） |
 | `nav::Open` | 打开页面的人（dr-view-page 的 ⁂） | `Open::PREVIEW`、`Open::KEEP`、`Open::KEEP.at_title()`（这一页的编辑器打开时不拿键盘，交给章首的标题） |
 | `actions` | dr-text 的备份、恢复对话框 | `BackupLibrary`、`RestoreLibrary`（`workspace::` 命名空间；设置「本地数据」的两个按钮派发） |

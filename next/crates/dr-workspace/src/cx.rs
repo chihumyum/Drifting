@@ -113,7 +113,10 @@ pub struct Outcome<T> {
 #[derive(Default)]
 pub struct Faults {
     point: Mutex<Option<&'static str>>,
+    passed: Mutex<Option<Passed>>,
 }
+
+type Passed = Arc<dyn Fn(&'static str) + Send + Sync>;
 
 impl Faults {
     /// Fail the next time `point` is reached: `after_prose` (between the
@@ -123,11 +126,21 @@ impl Faults {
         *lock(&self.point) = Some(point);
     }
 
+    /// Calls `f` at every such point (what is on the disk then is what a
+    /// process killed there leaves).
+    pub fn on_passing(&self, f: impl Fn(&'static str) + Send + Sync + 'static) {
+        *lock(&self.passed) = Some(Arc::new(f));
+    }
+
     pub fn disarm(&self) {
         *lock(&self.point) = None;
     }
 
     pub(crate) fn hit(&self, point: &'static str) -> bool {
+        let passed = lock(&self.passed).clone();
+        if let Some(passed) = passed {
+            passed(point);
+        }
         let mut p = lock(&self.point);
         if *p == Some(point) {
             *p = None;

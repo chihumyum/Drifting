@@ -34,6 +34,10 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 pub const LIBRARIES_FILE: &str = "libraries.json";
+/// The registry as it was last written, beside it: which library is whose is
+/// written nowhere else, so a registry that is damaged or gone comes back from
+/// here.
+pub const LIBRARIES_COPY: &str = "libraries.json.bak";
 pub const DEFAULT_LOCAL_ID: &str = "local";
 pub const DEFAULT_LOCAL_REL_PATH: &str = "library";
 
@@ -148,15 +152,36 @@ pub fn account_library_rel_path(subject: &str) -> String {
 
 impl LibraryRegistry {
     /// Load `<data>/libraries.json` or initialize a default registry pointing to `<data>/library`.
+    ///
+    /// A registry that is damaged or gone is put back from [`LIBRARIES_COPY`]; a damaged one is
+    /// kept under another name first. Starting over with the local library alone would show the
+    /// author somebody else's shelf, or an empty one, with their books still on the disk.
     pub fn load_or_init(data_dir: &Path) -> Result<Self, String> {
-        let file_path = data_dir.join(LIBRARIES_FILE);
-        if file_path.is_file() {
-            let raw = fs::read_to_string(&file_path)
-                .map_err(|e| format!("read {}: {e}", file_path.display()))?;
-            let mut reg: Self = serde_json::from_str(&raw)
-                .map_err(|e| format!("parse {}: {e}", file_path.display()))?;
-            reg.ensure_local_entry();
-            return Ok(reg);
+        let file = data_dir.join(LIBRARIES_FILE);
+        let copy = data_dir.join(LIBRARIES_COPY);
+        match read(&file) {
+            Ok(Some(registry)) => {
+                if !copy.is_file()
+                    && let Err(e) = write_whole(&copy, &registry)
+                {
+                    log::warn!("{e}");
+                }
+                return Ok(registry);
+            }
+            Ok(None) => {}
+            Err(why) => {
+                log::error!("the registry of libraries cannot be used: {why}");
+                let aside = data_dir.join(format!("{LIBRARIES_FILE}.unreadable-{}", now_ms()));
+                fs::rename(&file, &aside).map_err(|e| format!("{why}; keep it aside: {e}"))?;
+            }
+        }
+        if let Some(registry) = read(&copy).unwrap_or_else(|why| {
+            log::error!("nor can its copy: {why}");
+            None
+        }) {
+            log::warn!("the registry of libraries was put back from its copy");
+            registry.save(data_dir)?;
+            return Ok(registry);
         }
 
         let reg = Self::default_local();
@@ -222,18 +247,14 @@ impl LibraryRegistry {
     }
 
     /// Persist `<data>/libraries.json` atomically: the new file is on disk
-    /// before it takes the old one's name.
+    /// before it takes the old one's name. Then its copy ([`LIBRARIES_COPY`]).
     pub fn save(&self, data_dir: &Path) -> Result<(), String> {
         fs::create_dir_all(data_dir).map_err(|e| format!("create {}: {e}", data_dir.display()))?;
-        let file_path = data_dir.join(LIBRARIES_FILE);
-        let tmp_path = data_dir.join(format!("{LIBRARIES_FILE}.tmp"));
-        let json =
-            serde_json::to_string_pretty(self).map_err(|e| format!("serialize registry: {e}"))?;
-        fs::File::create(&tmp_path)
-            .and_then(|mut f| f.write_all(json.as_bytes()).and_then(|()| f.sync_all()))
-            .map_err(|e| format!("write {}: {e}", tmp_path.display()))?;
-        fs::rename(&tmp_path, &file_path)
-            .map_err(|e| format!("rename {}: {e}", file_path.display()))
+        write_whole(&data_dir.join(LIBRARIES_FILE), self)?;
+        if let Err(e) = write_whole(&data_dir.join(LIBRARIES_COPY), self) {
+            log::warn!("{e}");
+        }
+        Ok(())
     }
 
     /// Currently active `LibraryEntry`.
@@ -485,6 +506,31 @@ impl LibraryRegistry {
         };
         Ok((reg, dir))
     }
+}
+
+/// The registry in `file`; `None` when there is no such file.
+fn read(file: &Path) -> Result<Option<LibraryRegistry>, String> {
+    let raw = match fs::read_to_string(file) {
+        Ok(raw) => raw,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("read {}: {e}", file.display())),
+    };
+    let mut registry: LibraryRegistry =
+        serde_json::from_str(&raw).map_err(|e| format!("parse {}: {e}", file.display()))?;
+    registry.ensure_local_entry();
+    Ok(Some(registry))
+}
+
+fn write_whole(file: &Path, registry: &LibraryRegistry) -> Result<(), String> {
+    let mut name = file.file_name().unwrap_or_default().to_os_string();
+    name.push(".tmp");
+    let tmp = file.with_file_name(name);
+    let json =
+        serde_json::to_string_pretty(registry).map_err(|e| format!("serialize registry: {e}"))?;
+    fs::File::create(&tmp)
+        .and_then(|mut f| f.write_all(json.as_bytes()).and_then(|()| f.sync_all()))
+        .map_err(|e| format!("write {}: {e}", tmp.display()))?;
+    fs::rename(&tmp, file).map_err(|e| format!("rename {}: {e}", file.display()))
 }
 
 /// The directory of the library at `rel`, an entry's or a [`MoveIn`]'s path.

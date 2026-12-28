@@ -510,7 +510,7 @@ impl RenderOnce for Dialog {
                         .flex_row()
                         .items_center()
                         .gap(px(space::S3))
-                        .child(div().flex_1().children(self.status))
+                        .child(div().flex_1().min_w_0().children(self.status))
                         .children(self.actions),
                 )
             });

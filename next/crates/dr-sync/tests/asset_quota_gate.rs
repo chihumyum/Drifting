@@ -176,3 +176,45 @@ fn hosted_quota_turns_away_an_added_asset_but_not_what_sync_brings_down() {
     add(lib_a, "asset-large", &large).expect("not syncing: not asked");
     assert_eq!(refused_a.lock().unwrap().len(), 1);
 }
+
+/// Pictures of a project on its way in fit one by one but not together: the
+/// second is turned away, and the notice for a single attachment
+/// (「正文和结构不受影响」) stays away; the import itself says it.
+#[test]
+fn the_pictures_of_a_project_on_its_way_in_are_counted_together() {
+    let server = FakeSyncServer::start(TOKEN);
+    server.set_quota_bytes(10_000, 1_000_000);
+    server.set_used_bytes_override(Some(7_000));
+    let root = tempfile::tempdir().expect("temp root");
+    let dev = Device::open_with_machine_id(root.path().join("dev"), Some("synthetic-host".into()))
+        .expect("dev");
+    let picture = root.path().join("picture.png");
+    fs::write(&picture, vec![7u8; 2_000]).expect("write");
+    let dir = root.path().join("library");
+    let ws = open_ws(&dir, &dev);
+    let runtime = Arc::new(SyncRuntime::start(fast_schedule()));
+    let refused = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&refused);
+    runtime.set_on_asset_refused(Some(Arc::new(move |used, quota| {
+        seen.lock().unwrap().push((used, quota));
+    })));
+    runtime.configure(
+        Some(attach_workspace_target(&ws, &runtime)),
+        connected(&server, &dir),
+    );
+
+    ws.library().begin_book(BOOK).expect("begin");
+    add(ws.library(), "picture-1", &picture).expect("the first fits");
+    let err = add(ws.library(), "picture-2", &picture).expect_err("no room for both");
+    assert!(
+        matches!(
+            err,
+            StoreError::QuotaExceeded {
+                used: 9_000,
+                quota: 10_000
+            }
+        ),
+        "{err:?}"
+    );
+    assert!(refused.lock().unwrap().is_empty());
+}

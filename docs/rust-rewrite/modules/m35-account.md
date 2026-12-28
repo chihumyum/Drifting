@@ -5,7 +5,7 @@
 ## 做了什么（大白话）
 
 1. **没有配官方服务地址的构建默认纯本地运行**：启动、读书架、打开设置都不发任何网络请求，欢迎页账号步骤、用户菜单的登录项和「设置 → 账号」的云端登录区都不显示，侧栏和书架左下角永远显示「本地」。
-2. **首次启动欢迎选择**：配了 Hosted 服务地址且设备尚未选择过时，在首次运行流程（`dr_view_sea::first_run`）的选 Markdown 文件夹之前先出欢迎卡片，提供「邮箱登录」和「先在本机使用」。选「先在本机使用」直接进入本地书库；选「邮箱登录」打开登录弹窗。
+2. **首次启动欢迎选择**：配了 Hosted 服务地址且设备尚未选择过时，在首次运行流程（`dr_view_sea::first_run`）的选 Markdown 文件夹之前先出欢迎卡片，提供「邮箱登录」和「先在本机使用」。选「先在本机使用」直接进入本地书库；选「邮箱登录」或「用 Google 继续」在卡上面打开登录弹窗，登录成了才算答过，关掉弹窗还回到这张卡。
    - **同意条款只占一行**（2026-11-13，与 0.1 的 `ConsentLine` 一致）：欢迎卡最下面一行淡字「继续即视为同意相关条款」，不再整段写故障报告说明。这一行放在欢迎卡上，是因为选本地继续的人也会经过这一页，而官方版没登录也会发故障报告。「相关条款」带下划线、比周围的字深一档；指着它，或者按它（鼠标、Enter / 空格、读屏的「按下」都行），浮出 dr-ui 的悬停卡：卡里一句话是故障报告说明（`consentCard.crashReports`，按设置页自己的名字指路：「设置 → 本地数据 → 数据使用」），卡底两行「服务条款」「隐私政策」带外链记号，按了在系统浏览器里打开；构建没给服务条款链接时没有那一行。卡朝下展开，不盖住上面的继续方式。
    - 这一行只在欢迎卡上：登录弹窗不管从哪里打开（欢迎卡的「邮箱登录」、账户菜单、设置）都没有它。0.1 当天试过把它也放进登录流程，随即退回（`2e4ae6fbd`），新版照最后的定法。
    - 句子按 `{{terms}}` 占位拆成前后两段，中间放可悬停的词，九种语言占位位置各不相同（`auth.legal.consent`、`auth.legal.consentTerms`、`auth.legal.terms`、`auth.legal.privacy`）。
@@ -18,9 +18,11 @@
    - **Google OAuth 登录**：当服务端 `GET /api/auth/providers` 声明支持 `google` 时显示按钮，生成 256 位随机 `state` 与 PKCE S256 `challenge` 落盘到 `<数据目录>/native-oauth-state.json`（有效期 10 分钟），用系统浏览器打开 `/api/auth/oauth-redirect/google`，通过 `drifting://auth/callback`（或开发 scheme `drifting-next-dev://auth/callback`）收一次性 `code`，在后台向 `/api/auth/native-exchange` 换取会话令牌。即使弹窗关掉或应用冷启动收到深链也能完成登录。
 4. **每个账号独立书库，本地书库永远保留**：
    - `<数据目录>/libraries.json` 维护本地书库（`id: "local"`，路径 `library/`）和各账号书库（`id: "account-<SHA-256(user.id)前16字节hex>"`，路径 `libraries/account-<hex>/`；登录时导入过 0.1 的账号改指导入的目录，见下文「登录状态下导入 0.1 的库」）；
+   - 每次写完登记表，旁边留一份 `libraries.json.bak`（2026-12-28）：哪份书库是谁的只记在这里。登记表读不出或不见了，就用这一份放回去（读不出的那份改名 `libraries.json.unreadable-<毫秒>` 留着）；以前会从头写一份只有本机书库的，登录过的作者看到的是空书架；
    - 登录账号 A 切到 A 的书库，退出登录切回本地书库，换登账号 B 切到 B 的书库，各书库文件互不覆盖；
    - 内置示例书（《慢钟》等）只在本地书库首次打开时写入，账号书库保持空白留给 M36 恢复云端项目；
    - 离线启动或会话令牌过期（401 `NeedsReauth`）时**不踢回本地书库**，继续打开上次的账号书库离线写作。
+   - 这台设备有会话、却从没问到过它是谁的（从 0.1 升级后第一次打开正好没网）：先开着本机书库，5 秒后再问，隔的时间翻倍、最长 60 秒，问到了就换成账号的书库（2026-12-28；以前要重开 App）。有书开着时先不问，免得写到一半换掉，回到「全部项目」再问。这段时间「设置 → 账号」不显示同步那一块；
 5. **个人资料与改密**：在「设置 → 账号」里支持修改显示名（`1..=80` UTF-16 码元）、选择头像图片（JPG/PNG/WebP ≤ 5 MiB，自动居中裁成 256×256 并在 `#141210` 底色上合成为 ≤ 128 KiB 的 JPEG Data URL）或移除头像、修改密码（校验当前密码，新密码 ≥ 8 字节，成功后轮换本机令牌并使其他设备下线）。
 
 ## 出错时说什么、登录的最后一步、登出等上传（2026-12-17）
@@ -49,11 +51,11 @@
 
 **登录的最后一步**（0.1 登录流程的「正在同步书库」）。不管哪种方式登录成功，只要 App 里有同步监督（`dr_shell::sync::has_control`），对话框不关，换成「正在同步书库」「正在同步这个账号的项目，请保持应用打开。」；账号的书正在拉下来时下面一条进度和「已下载 x / y」（M36「第二台设备拉书的进度」）。登录以后完成一轮同步就自己关。一轮失败（这一轮停下来，而且在重试、离线、空间满、要重新登录或没能启动）就换成「同步没有完成」「暂时未能完成同步；正文已保存在本机，会自动重试。」，两个按钮：「稍后再说」关掉（后台照常重试），「重试」立刻再同步一轮、回到「正在同步书库」。右上角 ✕ 随时能关。和 0.1 不同：失败那句用的是设置里同一种状态的话，不用 0.1 的 `auth.sync.failedDetail`（它让人按「连接并同步」，新版没有这个按钮）；也不显示原始错误文字。
 
-**登出等上传**（0.1 的 `SignOutDialog`）。还有改动没传上去时点登出，对话框问「直接登出 / 传完再登出」。按「传完再登出」对话框不关，写「正在把这台设备上的改动传上去，还剩 N 条。」，条数随同步往下走；传完自己登出、关上。中途两个按钮：「取消」不登出，同步接着跑（为登出停下的同步重新开始）；「不等了，直接登出」马上登出，没传的留在这台设备上，下次登录同一个账号接着传。正在登出时只剩一个灰掉的「登出中…」，关不掉。「设置 → 账号」里「断开同步」的对话框没改（还是关上、后台传完再断）。
+**登出等上传**（0.1 的 `SignOutDialog`）。还有改动没传上去时点登出，对话框问「直接登出 / 传完再登出」。按「传完再登出」对话框不关，写「正在把这台设备上的改动传上去，还剩 N 条。」，条数随同步往下走；传完自己登出、关上。中途两个按钮：「取消」不登出，同步接着跑（为登出停下的同步重新开始）；「不等了，直接登出」马上登出，没传的留在这台设备上，下次登录同一个账号接着传。正在登出时只剩一个灰掉的「登出中…」，关不掉。传到一半传不动了（断网、服务端不收），不登出，对话框回到开头那一问，写着还剩多少条。「设置 → 账号」里「断开同步」也走这一条：确认以后关上，在后台传，传完才断；5 秒还没传完、或者传不动，就弹出这个对话框问（2026-12-28：以前等 5 秒就登出，没传上去的一声不吭留在这台设备上）。
 
 **代码**：`dr-account/src/profile.rs`（两个邮件码）、`oauth.rs`（回调里的 `error=`）、`client.rs`（`server_message`）、`fake_server.rs`（`fail_route`：让某条路回指定的状态、码和原话）；`dr-view-account/src/dialog.rs`（`map_auth_error`、最后一步）、`lib.rs`（`SignOutDialog` 三个阶段、浏览器登录失败记进 `Service`）、`settings_view.rs`（改密码的 429）。
 
-**测试**：`dr-account` 的 `mail_rate_limit_and_browser_refusals_arrive_as_their_own_codes`；`dr-view-account` 的 `dialog::tests::the_dialog_says_why_a_code_was_not_sent`、`a_browser_sign_in_turned_down_says_so`、`signing_in_waits_for_the_first_sync_and_offers_a_retry`，`tests::sign_out_waits_in_the_dialog_counting_down_and_can_stop_waiting`。都对着本机假服务和 GPUI 测试平台。
+**测试**：`dr-account` 的 `mail_rate_limit_and_browser_refusals_arrive_as_their_own_codes`；`dr-view-account` 的 `dialog::tests::the_dialog_says_why_a_code_was_not_sent`、`a_browser_sign_in_turned_down_says_so`、`signing_in_waits_for_the_first_sync_and_offers_a_retry`，`tests::sign_out_waits_in_the_dialog_counting_down_and_can_stop_waiting`、`tests::an_upload_that_does_not_finish_asks_again`；`dr-sync/tests/schedule.rs` 的 `signing_out_after_the_upload_waits_for_all_of_it`。都对着本机假服务和 GPUI 测试平台。
 
 ## Google 登录和服务端的协议对齐（2026-12-25）
 
@@ -169,15 +171,17 @@
 **接管以后要收拾的。** `libraries.json` 的 `settling` 里记着的两件事，由 `next/crates/dr-app/src/take_over.rs` 在后台做，条件是打开着的正是本机书库、同步已经放手（`reconcile` 配成没登录之后才开始）：
 
 1. **忘掉云端**（`dr_sync::forget_account`）：清掉这个书库里同步记下的一切（流、游标、对过的账、放一边的记录、失败次数）。这些只对原来那个账号的云端有意义，留着会让以后的同步以为早就传过。
-2. **把原来本机书库的书搬进来**（`dr_export::book_file::copy_book`，和导出再导入同一套代码，不经过文件，没有 1 GiB 上限）：书架上和最近删除里的每一本，连对话、历史和素材；作者的项目模板、模块、技能也带过来。每本书都换新 id，两个书库里有同一本书（同一个 id）也不会撞上。作者没动过的内置示例书不搬；以前格式的书和编辑模板用的工作区不搬，它们本来就不在书架上。
+2. **把原来本机书库的书搬进来**（`dr_export::book_file::copy_book`，和导出再导入同一套代码，不经过文件，没有 1 GiB 上限）：书架上和最近删除里的每一本，连对话、历史和素材；作者的项目模板、模块、技能也带过来。书的 id 在这个书库里没人用过（也没永久删过）就不变，否则换新 id，两个书库里有同一本书也不会撞上。作者没动过的内置示例书不搬；以前格式的书和编辑模板用的工作区不搬，它们本来就不在书架上。
 
 搬一本书之前先记下「正在搬哪本、搬成哪个 id」，搬完再记「搬好了」。停在任何地方，下次启动先看那个 id：书完整就算搬好，不完整就把已经写进来的清掉，换个新 id 重来（`book_file::settle_copy`；书目那篇文档最后写，写齐了才算完整）。**原来的书库只读不改，目录一直留着。** 哪本搬不动，别的照搬，这一本留在账上、下次启动再试，并在铃铛里说原来的书库在哪儿（电脑上可以打开那个文件夹）。换库、退出时搬完手上这一本就停。
 
 登进别的账号以后打开着的不是本机书库，就不动；回到本机书库再接着做。
 
+从 0.1 导入时，原来的本机书库也记进 `settling.moveIn`，搬法一样（2026-12-28，[m10](m10-import.md#本机原来的书和重复导入2026-12-28)）。
+
 **界面。** `dr-view-account/src/deletion.rs`。
 
-- 电脑上在「设置 → 账号」最下面，手机上在账号页最后一行：「注销账号…」，普通颜色。只有账号连着的时候才有；没登录、离线、要重新登录时没有。
+- 电脑上在「设置 → 账号」最下面，手机上在账号页最后一行：「注销账号…」，普通颜色。只有账号连着的时候才有；没登录、离线（登录以后网断了也算，看同步的状态）、要重新登录时没有。
 - 点开先说清楚：删什么、不能恢复、服务器备份最多再留 40 天、这台设备上的项目留在本机；有没传上去的改动就说一句它们也留在本机（不必先传完）；云端可能还有没下载到这台设备的内容（第一次同步没完、有这台设备读不懂的内容、同步停着或连不上）也说一句，那些注销后就没有了。然后「发送验证码」→ 填 6 位 →「注销账号」→「账号已注销」。电脑上是一个对话框，手机上是一页。
 - 按下「注销账号」以后不能取消；窗口关了，回答来了照样接管。电脑上打开着时键盘归它，Esc 就是取消（注销完是关闭）。
 - 服务端没有这条路、发不出信、正忙：「暂时不能注销，请稍后再试。」
@@ -247,6 +251,7 @@ dr_view_account::apply_account_state(state, cx);
 - `email_otp_sign_in_and_password_reset_round_trip`：免密验证码登录、忘记密码验证码重置、旧密码失效与新密码登录。
 - `google_oauth_pkce_live_and_cold_start_and_replay_protection`：PKCE S256 挑战生成、冷启动从磁盘恢复 `native-oauth-state.json` 完成交换、重放或篡改 `state` 拒绝。
 - `account_library_isolation_preserves_local_and_each_account_separately`：本地书库 → 账号 A → 本地书库 → 账号 B → 账号 A 往返切换，各库 Loro 文档互不污染。
+- `a_session_nobody_answered_for_is_asked_about_again`：有会话、没问到是谁的：过一会儿再问；有书开着时不问；问到了就连上。
 - `session_expiry_and_offline_startup_keep_account_library_open`：离线启动为 `Offline`、令牌过期为 `NeedsReauth`，均保持当前账号书库打开。
 - `profile_update_avatar_crop_and_password_change_rotate_token`：显示名校验、头像裁切为 256×256 JPEG Data URL、移除头像、改密轮换令牌。
 - `the_welcome_draws_with_its_consent_line`：欢迎卡画得出同意那一行；按「相关条款」立刻出卡，卡在这一行下面。

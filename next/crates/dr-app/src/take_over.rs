@@ -1,4 +1,5 @@
-//! What the deletion of an account leaves to do in the library here (M35 「注销账号」).
+//! What the deletion of an account leaves to do in the library here (M35 「注销账号」),
+//! and an import from 0.1 beside a local library that has books of the author's (M10).
 //!
 //! The moment an account is gone its library is the local one, in one write of
 //! `libraries.json` (`dr_account::LibraryRegistry::close_account`); nothing here is
@@ -8,7 +9,8 @@
 //! 1. it forgets the service it synced with (`dr_sync::forget_account`);
 //! 2. the books of the local library there was before come in, one after another
 //!    (`dr_export::book_file::copy_book`), with the project templates, modules and
-//!    skills it had. A built-in sample nobody wrote in stays behind.
+//!    skills it had. A built-in sample nobody wrote in stays behind. An import's
+//!    library begins with this one alone.
 //!
 //! Each book is noted before its first byte is written and again once it is in, so the
 //! App may stop anywhere: the next start finds the book whole, or removes what there is
@@ -273,7 +275,16 @@ fn move_in(
         {
             continue;
         }
-        let into = BookId::new_v7();
+        // Its own id where nothing else has it, or had it.
+        let taken = to
+            .doc_info(&format!("book:{book}"))
+            .map_err(|e| e.to_string())?
+            .is_some()
+            || to.book_purged(&book).map_err(|e| e.to_string())?;
+        let into = BookId::parse(&book)
+            .ok()
+            .filter(|_| !taken)
+            .unwrap_or_else(BookId::new_v7);
         note(&|m| {
             m.doing = Some(Moving {
                 book: book.clone(),

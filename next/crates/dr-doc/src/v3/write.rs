@@ -2444,9 +2444,20 @@ impl<'a> BookTxnV3<'a> {
         Ok(())
     }
 
-    /// Format 5 has nothing to repair ([`RepairPlanV3`]).
+    /// Carry out [`BookViewV3::repair_plan`].
     pub fn apply_repair(&mut self, plan: &RepairPlanV3) -> Result<()> {
-        debug_assert!(plan.is_empty());
+        let entries = self.entries();
+        for entry in &plan.rescued {
+            let home = entries.parent(entry.home.as_ref())?;
+            entries.tree.enable_fractional_index(0);
+            entries.tree.mov(entry.node, home)?;
+        }
+        for entry in &plan.gone {
+            entries.tree.delete(entry.node)?;
+        }
+        if !plan.gone.is_empty() {
+            entries.prune_relations()?;
+        }
         Ok(())
     }
 }

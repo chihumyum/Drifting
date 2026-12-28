@@ -463,7 +463,12 @@ fn missing_source_fails_and_cancelling_the_picker_writes_nothing(cx: &mut TestAp
             i.start(dir.path().join("missing-source"), w, cx)
         })
     });
-    assert!(matches!(state(cx), State::Failed(_)));
+    let State::Failed(failed) = state(cx) else {
+        panic!("{:?}", state(cx))
+    };
+    let said = cx.update(|_, cx| dr_shell::t(cx, dr_i18n::keys::import::v1::failed::NOT_A_LIBRARY));
+    assert_eq!(failed.message, said.as_ref());
+    assert!(failed.detail.is_none() && !failed.sign_in);
     cx.update(|w, cx| i.update(cx, |i, cx| i.close(w, cx)));
     cx.dispatch_action(ImportLegacyLibrary);
     cx.run_until_parked();
@@ -604,6 +609,9 @@ fn an_interrupted_new_target_is_a_startup_reminder_and_carries_on(cx: &mut TestA
         cx.update(|_, cx| !dr_shell::notifications::Notifications::items(cx).is_empty())
     });
     let notice = cx.update(|_, cx| dr_shell::notifications::Notifications::items(cx)[0].clone());
+    // IMP-023: the folder it is in was called a book, 《folder》.
+    let library = dr_i18n::keys::import::v1::notice::UNFINISHED_LIBRARY;
+    assert_eq!(notice.text, cx.update(|_, cx| dr_shell::t(cx, library)));
     cx.update(|w, cx| (notice.action.clone().unwrap().run)(notice.id, w, cx));
     assert!(matches!(state(cx),State::Ready(r) if r.explicit_choices));
     start(cx);
@@ -638,6 +646,35 @@ fn quit_awaits_the_real_worker_before_a_target_can_reopen(cx: &mut TestAppContex
         let lib = dr_store::Library::open(&target, dr_workspace::library_options(VERSION)).unwrap();
         lib.close().unwrap();
     }
+}
+
+/// IMP-025: quitting while the import was still reading the 0.1 library left
+/// no word of it. The author's own 「取消」 asks for none.
+#[test]
+fn an_import_stopped_by_quitting_is_remembered() {
+    let (_dir, ws) = library();
+    let original = ws.library().paths().root.clone();
+    let old = common::build_v3(true);
+    let picked = dr_import_v1::locate::resolve(&old.root).unwrap();
+    let stopped = |cancel: dr_import_v1::run::Cancel, stop: fn(&dr_import_v1::run::Cancel)| {
+        let mut job = Destination::prepare(&original, &picked).unwrap();
+        job.set_choices(common::v3_choices()).unwrap();
+        stop(&cancel);
+        let result = dr_view_import::reimport::import(
+            job,
+            VERSION,
+            dr_import_v1::gate::Accept::NOTHING,
+            cancel,
+            &mut |_| {},
+        )
+        .unwrap();
+        assert!(matches!(result, ResultOfImport::Cancelled));
+        Destination::unfinished(&original).unwrap()
+    };
+    let cancel = dr_import_v1::run::Cancel::default;
+    assert!(stopped(cancel(), |c| c.after_book()).is_none());
+    let job = stopped(cancel(), |c| c.leave()).expect("said at the next start");
+    assert!(!job.completed);
 }
 
 #[gpui::test]
@@ -1293,6 +1330,7 @@ fn the_line_is_absent_when_nothing_differs_and_the_count_lines_stay(cx: &mut Tes
         left: vec!["account-1".into()],
         cancelled: false,
         identity_adopted: false,
+        settings: Vec::new(),
         total_ms: 1.0,
     };
     assert_eq!(done.differences(), 0);
@@ -1348,6 +1386,7 @@ fn the_line_comes_after_the_count_lines_and_is_a_named_button(cx: &mut TestAppCo
         left: vec!["account-1".into()],
         cancelled: false,
         identity_adopted: false,
+        settings: Vec::new(),
         total_ms: 1.0,
     };
     let i = importer(cx);
@@ -1471,4 +1510,228 @@ fn a_01_backup_extracted_as_a_library_is_imported_like_a_chosen_folder(cx: &mut 
         !folder.exists(),
         "the extracted copy goes once the import is taken up"
     );
+}
+
+fn close(cx: &mut VisualTestContext) {
+    let i = importer(cx);
+    cx.update(|w, cx| i.update(cx, |i, cx| i.close(w, cx)));
+}
+
+/// The import's own folders in a data folder.
+fn targets(data: &Path) -> usize {
+    std::fs::read_dir(data)
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.path().is_dir() && e.file_name().to_string_lossy().starts_with("reimport-"))
+        .count()
+}
+
+/// IMP-028: the books the author had here before are to come along (the app
+/// brings them, dr-app's `take_over`). X-jny-5: importing the same library
+/// again changes nothing here, and a book 0.1 has got since comes alone.
+#[gpui::test]
+fn the_books_here_come_along_and_are_never_imported_over(cx: &mut TestAppContext) {
+    let (dir, lib) = library();
+    dr_testkit::seed::acceptance::empty_source(lib.library());
+    let (_view, cx) = setup(cx, lib);
+    let coming = |data: &Path| -> Vec<String> {
+        let registry = dr_account::LibraryRegistry::load_or_init(data).unwrap();
+        let settling = registry.settling;
+        settling.move_in.into_iter().map(|m| m.path).collect()
+    };
+    let statuses = |done: &dr_view_import::Done| -> Vec<(String, String)> {
+        let books = done.books.iter();
+        books.map(|b| (b.id.clone(), b.status.clone())).collect()
+    };
+
+    let old = common::build_v3(true);
+    configure(cx, &old.root);
+    start(cx);
+    let State::Done(done) = settled(cx) else {
+        panic!("{:?}", state(cx))
+    };
+    assert_eq!(done.books[0].status, "imported");
+    assert_eq!(coming(dir.path()), ["library"]);
+
+    // The author goes on in the new version, and imports the same library again.
+    active(cx)
+        .call(
+            &dr_workspace::Actor::User,
+            "book.update",
+            serde_json::json!({"book": common::BOOK, "name": "在新版里改过的名字"}),
+        )
+        .unwrap();
+    let first = active(cx).library().paths().root.clone();
+    let registry = std::fs::read(dir.path().join(dr_account::LIBRARIES_FILE)).unwrap();
+    close(cx);
+    configure(cx, &old.root);
+    start(cx);
+    let State::Done(done) = settled(cx) else {
+        panic!("{:?}", state(cx))
+    };
+    let already = (common::BOOK.to_owned(), "already-imported".to_owned());
+    assert_eq!(statuses(&done), std::slice::from_ref(&already));
+    assert_eq!(active(cx).library().paths().root, first);
+    assert_eq!(
+        std::fs::read(dir.path().join(dr_account::LIBRARIES_FILE)).unwrap(),
+        registry
+    );
+    assert_eq!(targets(dir.path()), 1);
+
+    // Another book in 0.1 since: it alone is imported, and the ones here are
+    // to come after it.
+    const NEW: &str = "01900000-0000-7000-8000-00000000f001";
+    rusqlite::Connection::open(&old.db)
+        .unwrap()
+        .execute(
+            "INSERT INTO project (id, name, summary, kv_json, storyline_template_kv_json, user_id, created_at, updated_at, deleted_at) VALUES (?1, '后来的一本', '', '[]', '[]', 'local', ?2, ?2, NULL)",
+            [NEW, common::T0],
+        )
+        .unwrap();
+    close(cx);
+    configure(cx, &old.root);
+    start(cx);
+    let State::Done(done) = settled(cx) else {
+        panic!("{:?}", state(cx))
+    };
+    let mut got = statuses(&done);
+    got.sort();
+    let mut expected = vec![already, (NEW.to_owned(), "imported".to_owned())];
+    expected.sort();
+    assert_eq!(got, expected);
+    let now = active(cx);
+    assert_ne!(now.library().paths().root, first);
+    let book = |id: &str| now.library().doc_info(&format!("book:{id}")).unwrap();
+    assert!(book(NEW).is_some());
+    assert!(book(common::BOOK).is_none(), "nothing of 0.1's older one");
+    let first = first.file_name().unwrap().to_str().unwrap();
+    assert_eq!(coming(dir.path()), ["library", first]);
+}
+
+/// X-imp-6: the author closes the window while the import runs.
+#[gpui::test]
+fn closing_the_window_while_it_runs_does_not_lose_the_import(cx: &mut TestAppContext) {
+    let (_dir, lib) = library();
+    init(cx, lib);
+    let window = cx.add_window(Workspace::new);
+    cx.run_until_parked();
+    let old = common::build_v3(true);
+    let i = cx.update(|cx| dr_view_import::importer(cx).unwrap());
+    window
+        .update(cx, |_, w, cx| {
+            i.update(cx, |i, cx| {
+                i.start(old.root.clone(), w, cx);
+                i.start_configured(w, cx);
+            });
+            w.remove_window();
+        })
+        .unwrap();
+    let target = i.read_with(cx, |i, _| i.destination().unwrap().target());
+    let until = Instant::now() + Duration::from_secs(40);
+    while matches!(
+        i.read_with(cx, |i, _| i.state().clone()),
+        State::Running(_) | State::Switching(_)
+    ) {
+        assert!(Instant::now() < until, "timed out");
+        cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    i.read_with(cx, |i, _| {
+        let State::Done(done) = i.state() else {
+            panic!("{:?}", i.state())
+        };
+        assert_eq!(done.books[0].status, "imported");
+    });
+    cx.update(|cx| {
+        let library = cx.global::<Services>().library.clone().unwrap();
+        assert_eq!(library.library().paths().root, target);
+    });
+
+    // The next window says so, and the bookshelf's entry works again.
+    let window = cx.add_window(Workspace::new);
+    cx.run_until_parked();
+    assert_eq!(i.read_with(cx, |i, _| i.window()), Some(window.into()));
+    window
+        .update(cx, |view, w, cx| {
+            assert!(view.dialog.is_some());
+            i.update(cx, |i, cx| i.close(w, cx));
+        })
+        .unwrap();
+    cx.run_until_parked();
+    window
+        .update(cx, |view, w, cx| {
+            assert!(view.dialog.is_none());
+            i.update(cx, |i, cx| i.start(old.root.clone(), w, cx));
+            assert!(matches!(i.read(cx).state(), State::Ready(_)));
+        })
+        .unwrap();
+}
+
+/// IMP-014: one chapter whose text 0.1 stored broken. The dialog names it and
+/// says how 0.1 mends it; nothing is written.
+#[gpui::test]
+fn a_chapter_that_cannot_be_read_is_named(cx: &mut TestAppContext) {
+    let (dir, lib) = library();
+    let (_view, cx) = setup(cx, lib);
+    let old = common::build_v3(true);
+    rusqlite::Connection::open(&old.db)
+        .unwrap()
+        .execute(
+            "UPDATE node_content SET content_json = '{broken' WHERE node_id = ?1",
+            [common::CHAPTER],
+        )
+        .unwrap();
+    configure(cx, &old.root);
+    let target = importer(cx).read_with(cx, |i, _| i.destination().unwrap().target());
+    start(cx);
+    let State::Unreadable(unreadable) = settled(cx) else {
+        panic!("{:?}", state(cx))
+    };
+    let name = |sql: &str, id: &str| -> Option<String> {
+        rusqlite::Connection::open(&old.db)
+            .unwrap()
+            .query_row(sql, [id], |r| r.get(0))
+            .unwrap()
+    };
+    let [body] = unreadable.bodies.as_slice() else {
+        panic!("{:?}", unreadable.bodies)
+    };
+    assert_eq!(
+        body.title,
+        name("SELECT title FROM book_node WHERE id = ?1", common::CHAPTER)
+    );
+    assert_eq!(
+        body.book_name,
+        name("SELECT name FROM project WHERE id = ?1", common::BOOK)
+    );
+    assert!(!target.exists());
+    let left: Vec<_> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|n| n.contains("reimport"))
+        .collect();
+    assert_eq!(left, [""; 0]);
+}
+
+/// IMP-026: the App killed while it reads a 0.1 library: the copies it was
+/// reading go the next time it starts, what it had written stays.
+#[gpui::test]
+fn the_copies_a_killed_import_was_reading_go_at_the_next_start(cx: &mut TestAppContext) {
+    let (dir, lib) = library();
+    let target = dir.path().join("reimport-v5-0190");
+    let staging = target.join("import-v1").join("staging");
+    let copy = dir.path().join(".reimport-v5-staging-abc");
+    for folder in [&staging, &copy] {
+        std::fs::create_dir_all(folder).unwrap();
+        std::fs::write(folder.join("source.db"), b"copy").unwrap();
+    }
+    std::fs::write(target.join("library.sqlite"), b"written").unwrap();
+    let (_view, cx) = setup(cx, lib);
+    let until = Instant::now() + Duration::from_secs(20);
+    while copy.exists() || staging.exists() {
+        cx.run_until_parked();
+        assert!(Instant::now() < until, "timed out");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(target.join("library.sqlite").exists());
 }

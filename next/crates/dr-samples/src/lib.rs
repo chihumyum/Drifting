@@ -51,7 +51,8 @@ pub use dr_corpus::{para, rng};
 pub use build::SeededBook;
 pub use built_in::{
     ATTEMPTS_EXHAUSTED, MARKER_KEY, MARKER_SCOPE, MAX_ATTEMPTS, NOT_A_NEW_LIBRARY, OWNER_SCOPE,
-    Outcome, RECIPE, UNKNOWN_MARKER, ensure_built_in, ensure_built_in_with, untouched,
+    Outcome, RECIPE, UNKNOWN_MARKER, clear_interrupted, ensure_built_in, ensure_built_in_with,
+    untouched,
 };
 pub use write_error::WriteError;
 

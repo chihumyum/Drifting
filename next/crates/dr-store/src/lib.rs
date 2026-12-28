@@ -6,7 +6,8 @@
 //! <root>/library.sqlite      Loro update log + snapshots, heads, history
 //!                            labels, Agent settlements, sync state, derived
 //!                            indexes, asset rows, library settings
-//! <root>/library.lock        held while a process has the library open
+//! <root>/library.lock        held while a process has the library open; not empty
+//!                            once the library opened here
 //! <root>/assets/<book>/<asset>/{source,display,thumbnail}.<ext>
 //! <root>/safety-snapshots/<app version>/library-*.sqlite
 //! <root>/safety-snapshots/recovery/<id>.json      migration receipts
@@ -65,7 +66,7 @@ pub mod quarantine;
 mod sync_state;
 pub mod vv;
 
-pub use error::{MigrationFailure, Result, StoreError};
+pub use error::{MigrationFailure, Result, StoreError, is_damage};
 pub use events::{LibrarySubscription, LocalChange, LocalChangeKind, StoreEvent};
 pub use holder::{
     AgentWrite, AtomicNewDocument, AtomicScope, Committed, ContainerChange, DocEvent, DocHandle,
@@ -74,8 +75,8 @@ pub use holder::{
 pub use identity::Device;
 pub use library::{
     CloseRefused, CompactStats, CompactionPolicy, DocActivity, DocHead, DocInfo, EpochChange,
-    Library, LibraryOptions, LibraryPaths, LoadStats, LocalTx, OpenDoc, SET_ASIDE_DIR, Settlement,
-    StoredUpdate, ValidateImport,
+    Library, LibraryOptions, LibraryPaths, LoadStats, LocalTx, MOVED_ASIDE, OpenDoc, SET_ASIDE_DIR,
+    Settlement, StoredUpdate, ValidateImport,
 };
 pub use local_book::LocalBook;
 pub use migrate::{Durability, MIGRATIONS, Migration, MigrationStage, OpenReport};

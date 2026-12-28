@@ -249,16 +249,17 @@ fn measure(fixtures: &Path) -> Res<(Vec<Value>, Value, Vec<String>)> {
         }
 
         // The gate stops on the bodies the generator left behind their Yjs
-        // state, and on no other.
+        // state, and on no other; those of trashed chapters it names without
+        // stopping.
         let stale: std::collections::BTreeSet<&str> = lib["documents"]["textStaleDocuments"]
             .as_array()
             .into_iter()
             .flatten()
             .filter_map(Value::as_str)
             .collect();
-        let doubtful: std::collections::BTreeSet<&str> = first["gate"]["doubtful"]
-            .as_array()
-            .into_iter()
+        let doubtful: std::collections::BTreeSet<&str> = ["doubtful", "trashed"]
+            .iter()
+            .filter_map(|list| first["gate"][list].as_array())
             .flatten()
             .filter_map(|d| d["doc"].as_str())
             .collect();

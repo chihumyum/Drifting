@@ -133,7 +133,9 @@ pub fn jpeg(picture: &Picture) -> Result<Vec<u8>, String> {
 
 fn trouble(trouble: Trouble) -> ToolOutput {
     match trouble {
-        Trouble::Missing => error("unavailable", "this device does not have the asset's file"),
+        Trouble::Missing | Trouble::NotSynced => {
+            error("unavailable", "this device does not have the asset's file")
+        }
         Trouble::Image(_) => error("unavailable", "the image cannot be decoded"),
         Trouble::OpenPdf(_) => error("unavailable", "the PDF cannot be opened"),
         Trouble::RenderPdf(_) => error("unavailable", "a page of the PDF cannot be rendered"),

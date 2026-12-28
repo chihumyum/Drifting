@@ -4,7 +4,8 @@
 use std::collections::BTreeSet;
 
 use dr_store::asset::Variant;
-use dr_store::{Library, ServiceInventory, StoreError};
+use dr_store::{Library, ServiceInventory, StoreError, SyncChannel};
+use dr_workspace::sync::is_blank_body;
 
 use crate::client::Outgoing;
 use crate::engine::{Cycle, SyncEngine};
@@ -122,7 +123,9 @@ impl SyncEngine {
     }
 
     /// Uploads the complete history of the documents the service asks for,
-    /// where this device has all the service has.
+    /// where this device has all the service has. Not one some of whose
+    /// updates it could not use: what it has is known to lack something, and
+    /// the service would stop asking the devices that have it all.
     fn answer_wanted(&mut self, cycle: &mut Cycle<'_>) -> Result<(), SyncError> {
         for wanted in std::mem::take(&mut self.wanted) {
             let answered = self.answered.get(&wanted.doc_id) == Some(&wanted.vv);
@@ -134,6 +137,11 @@ impl SyncEngine {
             };
             if answered
                 || cycle.library.is_local_doc(&wanted.doc_id)?
+                || is_blank_body(cycle.library, &wanted.doc_id)?
+                || !cycle
+                    .library
+                    .quarantined_of(SyncChannel::Docs, &wanted.doc_id)?
+                    .is_empty()
                 || !dr_store::vv::covers(&head.vv, &decode_vv(&wanted.vv)?)
             {
                 continue;

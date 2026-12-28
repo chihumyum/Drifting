@@ -16,6 +16,8 @@ dr-store.workspace = true
 dr-workspace.workspace = true
 futures.workspace = true
 getrandom.workspace = true
+# The service's clock (its answers' `Date`).
+httpdate.workspace = true
 log.workspace = true
 loro.workspace = true
 reqwest.workspace = true

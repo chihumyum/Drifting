@@ -185,3 +185,35 @@ fn before_quit_indexes_and_closes_what_is_open() {
         "又潮水退了。"
     );
 }
+
+/// DST-005: the library's log deleted by hand while the App runs. What is
+/// written after that is in a file no longer in the folder; quitting leaves
+/// it all in the database itself.
+#[cfg(unix)]
+#[test]
+fn quitting_leaves_every_word_in_the_database_file() {
+    let e = env();
+    let b = e.book();
+    let c = id(&e.out(
+        "entry.create", json!({"book": b, "parent": common::acceptance::novel_root(e.ws(), &b, "tpl-manuscript"), "template": "tpl-chapter", "title": "One", "bodies": {"mod-prose": "灯塔亮了。"}}),
+    ));
+    let paths = e.ws().library().paths().clone();
+    let log = paths.root.join("library.sqlite-wal");
+    std::fs::remove_file(&log).unwrap();
+    e.call(
+        "module.set_prose",
+        json!({"book": b, "owner": c, "module": "mod-prose", "paragraphs": [{"text": "潮水退了。"}]}),
+    );
+    e.ws().before_quit();
+    let copy = tempfile::tempdir().unwrap();
+    std::fs::copy(&paths.db, copy.path().join("library.sqlite")).unwrap();
+    let ws = Workspace::open_dir(copy.path(), "0.2.0-dev").unwrap();
+    let read = ws
+        .call(
+            &Actor::User,
+            "prose.read",
+            json!({"doc": format!("body:{c}/mod-prose")}),
+        )
+        .unwrap();
+    assert_eq!(read["output"]["paragraphs"][0]["text"], "潮水退了。");
+}

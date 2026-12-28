@@ -237,8 +237,10 @@
       "missingFiles_one": "Die Datei von {{count}} Material ist nicht auf diesem Gerät und fehlt im Export:",
       "missingFiles_other": "Die Dateien von {{count}} Materialien sind nicht auf diesem Gerät und fehlen im Export:",
       "newer": "Dieses Projekt wurde mit einem neueren Drifting exportiert. Aktualisiere zuerst Drifting.",
+      "noRoom": "Zu wenig Cloud-Speicher ({{used}} von {{quota}} belegt): Das Projekt wurde nicht importiert. Lösche nicht mehr benötigte Anhänge oder Projekte und importiere es dann erneut.",
       "notProject": "Das ist kein aus Drifting exportiertes Projekt.",
-      "tooLarge": "Dieses Projekt ist zu groß zum Importieren."
+      "tooLarge": "Dieses Projekt ist zu groß zum Importieren.",
+      "wholeLibrary": "Das ist die Sicherung einer ganzen Bibliothek, kein einzelnes Projekt. Um sie zu verwenden, öffne Einstellungen → Lokale Daten und klicke auf „Sicherung auswählen …“."
     },
     "trashEmpty": "Keine kürzlich gelöschten Projekte.",
     "trashSub": "Projekte bleiben hier 30 Tage und werden dann endgültig gelöscht."
@@ -486,7 +488,8 @@
     "empty": "Noch keine Schnappschüsse",
     "open": "Verlaufsschnappschüsse…",
     "save": "Schnappschuss speichern",
-    "title": "Verlaufsschnappschüsse"
+    "title": "Verlaufsschnappschüsse",
+    "unreadable": "Die Schnappschüsse lassen sich nicht lesen. Der jetzige Inhalt ist unverändert."
   },
   "exportShortfall": {
     "discarded_one": "{{count}} verworfen, wird nicht exportiert",
@@ -670,12 +673,31 @@
         },
         "materials_heading": "Materialien aus Version 0.1, die nicht übernommen wurden"
       },
+      "failed": {
+        "account_only": "Die alte Bibliothek hier gehört zu einem Konto. Melde dich dort an, dann kannst du sie importieren.",
+        "damaged": "Die Datei dieser 0.1-Bibliothek ist beschädigt und nicht lesbar. Das Original blieb unverändert.",
+        "in_use": "Das alte Drifting ist noch geöffnet. Beende es und importiere dann erneut.",
+        "newer": "Diese 0.1-Bibliothek ist neuer, als diese Version sie kennt. Aktualisiere Drifting und importiere sie dann.",
+        "no_space": "Der Speicherplatz reicht nicht, der Import wurde nicht fertig. Schaffe Platz und importiere dann erneut.",
+        "not_a_library": "In diesem Ordner ist keine Drifting-0.1-Bibliothek.",
+        "other": "Der Import wurde nicht fertig. Die 0.1-Bibliothek blieb unverändert; du kannst sie erneut importieren."
+      },
       "notice": {
         "carry_on": "Import fortsetzen",
-        "unfinished": "„{{name}}“ wurde nicht fertig importiert"
+        "in_old_cloud": "In der Cloud der alten Version liegen noch Bücher von dir; sie ziehen nicht von selbst um. Öffne die neue Version auf einem Computer mit der alten, melde dich mit diesem Konto an und importiere sie.",
+        "kept_local": "Die Projekte von vor der Anmeldung sind auf diesem Gerät geblieben; melde dich ab, um sie zu sehen. Um eines ins Konto zu holen, exportiere es dort, melde dich an und importiere es.",
+        "left_behind": "Auf diesem Computer liegt noch eine Bibliothek der alten Version; was sie nie synchronisiert hat, erscheint hier nicht. So holst du es: abmelden, mit „Drifting 0.1 importieren“ importieren, das Projekt exportieren, anmelden und importieren.",
+        "sign_in": "Deine Bücher aus der alten Version gehören zu einem Konto. Melde dich dort an, um sie zu importieren.",
+        "unfinished": "„{{name}}“ wurde nicht fertig importiert",
+        "unfinished_library": "Die Bibliothek der alten Version wurde nicht fertig importiert."
       },
       "refused": {
-        "account_has_books": "Dieses Konto hat schon Bücher; Synchronisieren genügt."
+        "account_has_books": "Dieses Konto hatte in der neuen Version schon Bücher, daher kann nicht noch einmal importiert werden; die Bücher in der Cloud synchronisieren sich von selbst. Was die alte Version auf diesem Gerät nie synchronisiert hat, kommt nicht mit: Dafür abmelden und diese Bibliothek mit „Ordner auswählen“ importieren.",
+        "other_account": "Diese Bibliothek gehört zu einem anderen Konto. Melde dich dort an und importiere sie dann."
+      },
+      "settings": {
+        "clamped": "„{{name}}“ war {{old}} und lag außerhalb des Bereichs dieser Version; jetzt ist es {{new}}.",
+        "font": "Die Schrift des Textes kam nicht mit: Sie war in die alte Version importiert. Stattdessen gilt die Standardschrift."
       },
       "summary": {
         "account_libraries_left_one": "{{count}} Kontobibliothek im Ordner wurde nicht importiert",
@@ -694,7 +716,8 @@
       "pending": "Vor dem Import sind Zuordnungen erforderlich",
       "start": "In neue Bibliothek importieren",
       "switching": "Die fertige Bibliothek wird geöffnet",
-      "title": "In neue Bibliothek importieren"
+      "title": "In neue Bibliothek importieren",
+      "unreadable": "Diese Texte sind in der alten Version beschädigt und nicht lesbar:"
     }
   },
   "importDialog": {
@@ -754,6 +777,8 @@
   },
   "k4Pages": {
     "body": "Fließtext",
+    "bodyComing": "Dieser Text wird noch aus der Cloud geladen.",
+    "bodyFailed": "Dieser Text konnte nicht aus der Cloud geladen werden. Es wird automatisch erneut versucht.",
     "entries": "Einträge",
     "h1": "H1",
     "h2": "H2",
@@ -793,6 +818,7 @@
       "damagedOnPhone": "Die Bibliotheksdatei ist beschädigt. Sende Feedback.",
       "diskFull": "Der Datenträger ist voll. Schaffe etwas Platz und öffne Drifting dann erneut.",
       "inUse": "Ein anderes Drifting hat diese Bibliothek geöffnet. Beende es und öffne Drifting dann erneut.",
+      "missing": "Die Bibliotheksdatei fehlt. Stelle sie aus einer Sicherung wieder her oder lege eine neue an.",
       "newer": "Eine neuere Version von Drifting hat sie geöffnet. Aktualisiere zuerst Drifting.",
       "noPermission": "Drifting kann diesen Ordner nicht lesen oder schreiben. Prüfe seine Berechtigungen.",
       "unknown": "Sende Feedback.",
@@ -802,6 +828,7 @@
     "feedbackMessage": "{{title}} ({{code}})",
     "keptBeforeUpgrade": "Eine Kopie der Bibliothek von vor dem Upgrade wurde aufbewahrt.",
     "retryUpgrade": "Upgrade wiederholen",
+    "startOver": "Neue Bibliothek anlegen, alte behalten",
     "title": "Bibliothek konnte nicht geöffnet werden",
     "unchanged": "Die Bibliothek wurde nicht verändert."
   },
@@ -1080,6 +1107,12 @@
       "source": "Drifting"
     },
     "empty": "Keine Benachrichtigungen",
+    "gone": {
+      "purged": "„{{title}}“ wurde endgültig gelöscht.",
+      "purgedElsewhere": "„{{title}}“ wurde auf einem anderen Gerät endgültig gelöscht.",
+      "trashed": "„{{title}}“ wurde nach „Zuletzt gelöscht“ verschoben.",
+      "trashedElsewhere": "„{{title}}“ wurde auf einem anderen Gerät nach „Zuletzt gelöscht“ verschoben."
+    },
     "markdownFolder": {
       "issue": {
         "empty": "Text geleert; nicht zusammengeführt, Datei aufbewahrt",
@@ -1098,6 +1131,12 @@
       "source": "Mitteilung"
     },
     "remove": "Entfernen",
+    "rescued": {
+      "lost": "Endgültig gelöscht, samt Änderungen, die noch nicht synchronisiert waren: {{titles}}.",
+      "outermost": "„{{from}}“ wurde endgültig gelöscht. Was ein anderes Gerät gerade darin schrieb, ist noch da, jetzt auf der obersten Ebene: {{titles}}.",
+      "under": "„{{from}}“ wurde endgültig gelöscht. Was ein anderes Gerät gerade darin schrieb, ist noch da, jetzt in „{{home}}“: {{titles}}."
+    },
+    "settingsUnreadable": "Die Einstellungsdatei konnte nicht gelesen werden, daher gelten die Standardeinstellungen. Die alte Datei wurde als „{{file}}“ behalten.",
     "shareComments": {
       "source": "Leserkommentar"
     },
@@ -1866,7 +1905,8 @@
       "diagnosticsCopyFailed": "Die Zwischenablage konnte nicht beschrieben werden. Möglicherweise fehlt die Berechtigung.",
       "diagnosticsDesc": "Kopiert Version, Plattform, Funktionsverfügbarkeit, Synchronisierungszahlen und Fehlerkategorien sowie Updatestatus. Ohne Manuskript, Zugangsdaten, Projektkennungen oder absolute Pfade; wird nie automatisch hochgeladen.",
       "fullPolicy": "Vollständige Datenschutzerklärung ansehen",
-      "noteLocal": "Dieser Build kontaktiert keinen Drifting-Server; dein Werk bleibt auf dem Gerät. KI-Anfragen gehen direkt an den gewählten Anbieter unter dessen Daten- und Trainingsbedingungen. Entfernte MCP-Erweiterungen nutzen ebenfalls das Netzwerk."
+      "noteLocal": "Dieser Build kontaktiert keinen Drifting-Server; dein Werk bleibt auf dem Gerät. KI-Anfragen gehen direkt an den gewählten Anbieter unter dessen Daten- und Trainingsbedingungen. Entfernte MCP-Erweiterungen nutzen ebenfalls das Netzwerk.",
+      "note_account": "Dein Werk wird zuerst auf diesem Gerät gespeichert. Nur bei verbundener Hosted-Synchronisierung werden Projekte und Originalmedien an Drifting gesendet. Bei aktiver Synchronisierung folgen auch Darstellung, Schriftbild und Tastenkürzel deinem Konto. Gesendetes Feedback und gegebenenfalls oben aktivierte Fehlerdiagnosen gehen an den Betreuer. KI-Anfragen gehen direkt vom Gerät an den gewählten Anbieter, nicht über Drifting. Es gelten dessen Daten- und Trainingsbedingungen. Hinzugefügte entfernte MCP-Erweiterungen nutzen ebenfalls das Netzwerk."
     },
     "rail": {
       "about_app": "Über Drifting",
@@ -1884,10 +1924,11 @@
           "invalid": "Diese Datei ist keine gültige Drifting-Sicherung oder ist beschädigt. Die aktuelle Bibliothek wurde nicht verändert.",
           "legacy": "Das ist eine Sicherung aus Drifting 0.1, die „Importieren · Drifting 0.1“ liest; der Import konnte gerade nicht beginnen. Die aktuelle Bibliothek wurde nicht verändert.",
           "newer": "Diese Sicherung stammt aus einer neueren Drifting-Version. Aktualisiere die App vor der Wiederherstellung.",
+          "noSpace": "Der Speicherplatz reicht nicht aus, der Vorgang wurde nicht abgeschlossen. Die aktuelle Bibliothek wurde nicht verändert. Schaffe etwas Platz und versuche es erneut.",
           "unknown": "Die Aktion wurde nicht abgeschlossen; die aktuelle Bibliothek ist unverändert: {{detail}}"
         },
         "exportButton": "Sicherung exportieren…",
-        "exportDesc": "Packt die Datenbanken aller Projekte samt Originalbildern und PDFs in eine .drifting-Datei. Zur Wiederherstellung oder zum Umzug auf einen anderen Computer.",
+        "exportContents": "Packt alle Projekte mit ihren originalen Bild- und PDF-Dateien in eine .drifting-Datei. Damit kannst du wiederherstellen oder auf einen anderen Computer umziehen. Einstellungen wie Design, Schriftgröße und Tastenkürzel sind nicht enthalten.",
         "exportTitle": "Bibliothek sichern",
         "exported": "„{{file}}“ gespeichert.",
         "exporting": "Sicherung wird erstellt…",
@@ -1899,9 +1940,11 @@
         "restoreConfirm": "Aktuelle Bibliothek durch „{{file}}“ ersetzen.\n\nErstellt: {{date}}\nInhalt: {{summary}}\nProjekte: {{projects}}\n\nZuvor wird eine Kopie der aktuellen Bibliothek gespeichert, erreichbar unter „Kopien vor der Wiederherstellung öffnen“. Danach wird Drifting neu geladen.",
         "restoreConfirmButton": "Ersetzen und wiederherstellen",
         "restoreDesc": "Ersetzt die aktuelle Bibliothek durch eine .drifting-Sicherung. Zuvor wird eine Kopie der aktuellen Bibliothek gespeichert.",
+        "restoreSynced": "Diese Bibliothek wird mit deinem Konto synchronisiert: Nach der Wiederherstellung wird sie mit der Cloud zusammengeführt, und spätere Änderungen kommen zurück.",
         "restoreTitle": "Aus Sicherung wiederherstellen",
         "restoring": "Wird wiederhergestellt…",
-        "summary": "{{projects}} Projekte, {{assets}} Mediendateien, {{size}}."
+        "summary": "{{projects}} Projekte, {{assets}} Mediendateien, {{size}}.",
+        "unreadable": "{{count}} Inhalte konnten nicht gelesen werden und fehlen in der Sicherung: {{names}}."
       },
       "import_files": "Importieren",
       "import_files_desc": "Aus Word (.docx), Markdown oder reinem Text.",
@@ -1929,7 +1972,9 @@
         "turnOff": "Markdown-Ordner deaktivieren",
         "turnOn": "Aktivieren"
       },
-      "select_file": "Datei auswählen…"
+      "select_file": "Datei auswählen…",
+      "synced_sub": "Du kannst jederzeit eine lesbare Kopie exportieren.",
+      "synced_title": "Deine Arbeit liegt auf diesem Gerät und wird mit deinem Konto synchronisiert."
     },
     "update": {
       "channel_desc": "Apple Silicon · macOS 13 oder neuer",
@@ -2390,6 +2435,8 @@
     "findFile": "Datei suchen",
     "itemCount_one": "{{count}} Element",
     "itemCount_other": "{{count}} Elemente",
+    "keptElsewhere": "Größer als 64 MB: wird nicht synchronisiert, die Datei liegt auf einem anderen Gerät.",
+    "keptHere": "Größer als 64 MB: wird nicht synchronisiert und liegt nur auf diesem Gerät.",
     "kindImage": "Bild",
     "kindPdf": "PDF",
     "layoutFeatured": "Groß",

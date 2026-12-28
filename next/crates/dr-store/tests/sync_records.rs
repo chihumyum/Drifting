@@ -478,6 +478,35 @@ fn a_complete_history_gives_the_whole_document_back() {
     assert!(lib.export_history("node:empty").unwrap().is_none());
 }
 
+/// A container that was only asked for is no operation: a snapshot keeps it
+/// and an export does not, and nothing is missing for that.
+#[test]
+fn a_container_nothing_was_written_to_is_no_difference() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = open(dir.path());
+    let h = create(&lib, "node:a");
+    // What opening a page does: it looks for the table of its embeds.
+    h.read(|doc| doc.get_map("embeds").len()).unwrap();
+    insert(&h, Origin::User, 0, "海风");
+    // What the outline of a book is full of: tables with nothing in them.
+    h.write(Origin::User, |doc| {
+        let entries = doc.get_map("entries");
+        for id in ["a", "b", "c"] {
+            entries
+                .insert_container(id, loro::LoroMap::new())
+                .unwrap()
+                .insert_container("fields", loro::LoroMap::new())
+                .unwrap();
+        }
+    })
+    .unwrap();
+    assert!(lib.export_history("node:a").unwrap().is_some());
+
+    h.compact_now().unwrap();
+    let history = lib.export_history("node:a").unwrap().unwrap();
+    assert_eq!(history.vv, lib.head("node:a").unwrap().unwrap().vv);
+}
+
 /// The library of a build from before this migration: what it purged is
 /// still purged, and nothing about it was uploaded in the new protocol.
 #[test]

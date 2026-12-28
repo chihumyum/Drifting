@@ -903,7 +903,6 @@ settings.sync.backup.errors.invalid
 settings.sync.backup.errors.newer
 settings.sync.backup.errors.unknown
 settings.sync.backup.exportButton
-settings.sync.backup.exportDesc
 settings.sync.backup.exportTitle
 settings.sync.backup.exported
 settings.sync.backup.exporting

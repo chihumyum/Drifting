@@ -846,6 +846,12 @@ impl MediaPage {
                         })
                 }
             };
+            let media = media.map_err(|trouble| match trouble {
+                Trouble::Missing if library_data::over_sync_limit(&lib, &book, &asset) => {
+                    Trouble::NotSynced
+                }
+                trouble => trouble,
+            });
             let usages = library_data::load_asset_usages(&lib, &book, &asset, &untitled_label);
             (media, usages)
         });
@@ -1844,6 +1850,9 @@ impl MediaPage {
             Media::Loading => t(cx, k::LOADING),
             Media::Trouble(Trouble::OpenPdf(_)) => t(cx, k::OPEN_PDF_FAILED),
             Media::Trouble(Trouble::RenderPdf(_)) => t(cx, k::RENDER_PDF_FAILED),
+            Media::Trouble(Trouble::NotSynced) if dr_shell::sync::status(cx).hosted_enabled => {
+                t(cx, keys::v5_files::KEPT_ELSEWHERE)
+            }
             Media::Trouble(_) if pdf => t(cx, k::NO_PDF),
             Media::Trouble(_) => t(cx, k::NO_IMAGE),
             _ => return None,

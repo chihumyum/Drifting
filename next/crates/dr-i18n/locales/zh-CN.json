@@ -232,8 +232,10 @@
       "importFailed": "这个项目没能导入，请稍后再试。",
       "missingFiles_other": "有 {{count}} 个素材的文件不在这台设备上，没有带上：",
       "newer": "这个项目由更新版本的 Drifting 导出，请先更新 Drifting。",
+      "noRoom": "云端空间不够（已用 {{used}} / {{quota}}），这个项目没有导入。删掉不需要的附件或项目，腾出空间后再导入。",
       "notProject": "这不是 Drifting 导出的项目。",
-      "tooLarge": "这个项目太大，无法导入。"
+      "tooLarge": "这个项目太大，无法导入。",
+      "wholeLibrary": "这是整个资料库的备份，不是单个项目。要用它，请到「设置 → 本地数据」点「选择备份…」。"
     },
     "trashEmpty": "最近没有删除的项目。",
     "trashSub": "项目在这里保留 30 天，到期后自动永久删除。"
@@ -481,7 +483,8 @@
     "empty": "暂无快照",
     "open": "历史快照…",
     "save": "保存快照",
-    "title": "历史快照"
+    "title": "历史快照",
+    "unreadable": "快照读不出来。现在的内容没有动过。"
   },
   "exportShortfall": {
     "discarded_other": "{{count}} 个已弃用，不导出",
@@ -660,12 +663,31 @@
         },
         "materials_heading": "旧版素材里没有带过来的"
       },
+      "failed": {
+        "account_only": "这里的旧版资料库是账号的。登录那个账号，就能导入。",
+        "damaged": "这个旧版资料库的文件坏了，读不出来。原来的文件没有动过。",
+        "in_use": "旧版的 Drifting 还开着。退出旧版，再导入一次。",
+        "newer": "这个旧版资料库比这一版认识的还新。请先更新 Drifting，再导入。",
+        "no_space": "磁盘空间不够，没有导完。腾出空间，再导入一次。",
+        "not_a_library": "这个文件夹里没有 Drifting 0.1 的资料库。",
+        "other": "没有导完。旧版的资料库没有动过，可以再导入一次。"
+      },
       "notice": {
         "carry_on": "接着导入",
-        "unfinished": "《{{name}}》没导完"
+        "in_old_cloud": "旧版的云端里还有你的书，新版不会自己搬过来。在装过旧版的电脑上打开新版，登录这个账号，就能导入。",
+        "kept_local": "登录前写的项目没有跟过来，还在这台设备上，退出账号就能看到。要放进账号，先在那边导出项目，登录后再导入。",
+        "left_behind": "这台电脑上还有旧版的资料库，里面没同步出去的字不会出现在这里。要拿出来：先退出账号，用「导入 Drifting 0.1」导进来，导出项目，登录后再导入。",
+        "sign_in": "旧版的书是账号里的，登录那个账号就能导进来。",
+        "unfinished": "《{{name}}》没导完",
+        "unfinished_library": "旧版的资料库还没导完。"
       },
       "refused": {
-        "account_has_books": "这个账号已经有书了，直接同步就行。"
+        "account_has_books": "这个账号在新版里已经有过书，不能再导入一次；云端的书会自己同步过来。这台电脑的旧版里还没同步出去的内容不会跟着来：要单独拿出来，先登出账号，再用「选择文件夹」导入它。",
+        "other_account": "这是另一个账号的资料库。请登录那个账号，再导入它。"
+      },
+      "settings": {
+        "clamped": "「{{name}}」原来是 {{old}}，超出新版的范围，改成了 {{new}}。",
+        "font": "正文字体没有带过来：旧版里那个字体是导入的，新版用的是默认字体。"
       },
       "summary": {
         "account_libraries_left": "文件夹里还有 {{count}} 个账号资料库没导入",
@@ -681,7 +703,8 @@
       "pending": "导入前需要映射选择",
       "start": "导入到新库",
       "switching": "正在打开已完成的新库",
-      "title": "导入到新库"
+      "title": "导入到新库",
+      "unreadable": "下面几篇在旧版里存坏了，新版读不出来："
     }
   },
   "importDialog": {
@@ -734,6 +757,8 @@
   },
   "k4Pages": {
     "body": "正文",
+    "bodyComing": "这一篇还在从云端下载。",
+    "bodyFailed": "这一篇没能从云端下载下来，会自动再试。",
     "entries": "条目",
     "h1": "H1",
     "h2": "H2",
@@ -773,6 +798,7 @@
       "damagedOnPhone": "资料库文件已损坏，请提交反馈。",
       "diskFull": "磁盘已满，请腾出一些空间后重新打开 Drifting。",
       "inUse": "另一个 Drifting 正开着这份资料库，请先退出它，再重新打开 Drifting。",
+      "missing": "资料库文件不见了。可以从备份恢复，或另建一份新的。",
       "newer": "它被更新版本的 Drifting 打开过，请先更新 Drifting。",
       "noPermission": "Drifting 不能读写这个文件夹，请检查它的权限。",
       "unknown": "请提交反馈。",
@@ -782,6 +808,7 @@
     "feedbackMessage": "{{title}}（{{code}}）",
     "keptBeforeUpgrade": "升级前的资料库另外存了一份。",
     "retryUpgrade": "重试升级",
+    "startOver": "另建新资料库，旧的留着",
     "title": "没能打开资料库",
     "unchanged": "资料库没有改动。"
   },
@@ -1059,6 +1086,12 @@
       "source": "Drifting"
     },
     "empty": "暂无通知",
+    "gone": {
+      "purged": "「{{title}}」已永久删除。",
+      "purgedElsewhere": "「{{title}}」在另一台设备上永久删除了。",
+      "trashed": "「{{title}}」已移到最近删除。",
+      "trashedElsewhere": "「{{title}}」在另一台设备上移到了最近删除。"
+    },
     "markdownFolder": {
       "issue": {
         "empty": "正文被清空，未合并，原文件已另存",
@@ -1077,6 +1110,12 @@
       "source": "公告"
     },
     "remove": "移除",
+    "rescued": {
+      "lost": "已经永久删除，还没同步的改动没能留下：{{titles}}。",
+      "outermost": "「{{from}}」已经永久删除。那时在另一台设备上写进去的还在，移到了最外层：{{titles}}。",
+      "under": "「{{from}}」已经永久删除。那时在另一台设备上写进去的还在，移到了「{{home}}」：{{titles}}。"
+    },
+    "settingsUnreadable": "设置文件读不出来，现在用的是默认设置。原来的文件改名为「{{file}}」留着。",
     "shareComments": {
       "source": "读者评论"
     },
@@ -1841,7 +1880,8 @@
       "diagnosticsCopyFailed": "无法写入剪贴板，可能没有剪贴板权限。",
       "diagnosticsDesc": "复制版本、平台、功能可用性、同步计数/错误类别与更新状态；不含稿件、凭据、项目标识或绝对路径，也不会自动上传。",
       "fullPolicy": "查看完整隐私政策",
-      "noteLocal": "这个构建不连接 Drifting 服务端，作品只保存在这台设备上。AI 请求从本机直接发往你选择的服务商，适用该服务商的数据与训练条款；你添加的远程 MCP 扩展也会访问网络。"
+      "noteLocal": "这个构建不连接 Drifting 服务端，作品只保存在这台设备上。AI 请求从本机直接发往你选择的服务商，适用该服务商的数据与训练条款；你添加的远程 MCP 扩展也会访问网络。",
+      "note_account": "作品先保存在这台设备上，连接托管同步后，项目与原始素材才会传到 Drifting 服务端，外观、排版、快捷键等偏好设置也会跟着账号同步。你主动发送的反馈、上方开启的故障诊断也会发给维护者。AI 请求从本机直接发往你选择的服务商，不经过 Drifting，适用该服务商的数据与训练条款；你添加的远程 MCP 扩展也会访问网络。"
     },
     "rail": {
       "about_app": "关于 Drifting",
@@ -1859,10 +1899,11 @@
           "invalid": "这个文件不是有效的 Drifting 备份，或已经损坏。当前资料库没有改动。",
           "legacy": "这是 Drifting 0.1 的备份，要用「导入 · Drifting 0.1」导入，现在没能开始导入。当前资料库没有改动。",
           "newer": "这个备份来自更新版本的 Drifting。请先更新应用再恢复。",
+          "noSpace": "磁盘空间不够，操作没有完成。当前资料库没有改动，请腾出一些空间再试。",
           "unknown": "操作没有完成，当前资料库没有改动：{{detail}}"
         },
         "exportButton": "导出备份…",
-        "exportDesc": "把所有项目的数据库，连同图片、PDF 原文件，打包成一个 .drifting 文件。可用来恢复，也可以带到另一台电脑。",
+        "exportContents": "把所有项目，连同图片、PDF 原文件，打包成一个 .drifting 文件。可用来恢复，也可以带到另一台电脑。主题、字号、快捷键这些设置不在里面。",
         "exportTitle": "资料库备份",
         "exported": "已保存「{{file}}」。",
         "exporting": "正在备份…",
@@ -1874,9 +1915,11 @@
         "restoreConfirm": "将用「{{file}}」替换当前资料库。\n\n备份时间：{{date}}\n内容：{{summary}}\n项目：{{projects}}\n\n当前资料库会先自动存成恢复前副本，可在「打开恢复前副本」中找到。恢复完成后应用会重新载入。",
         "restoreConfirmButton": "替换并恢复",
         "restoreDesc": "用 .drifting 备份替换当前资料库。恢复前，当前资料库会自动存成一份恢复前副本。",
+        "restoreSynced": "这份资料库和账号同步：恢复后会和云端合并，备份之后的改动会回来。",
         "restoreTitle": "从备份恢复",
         "restoring": "正在恢复…",
-        "summary": "共 {{projects}} 个项目、{{assets}} 个素材文件，{{size}}。"
+        "summary": "共 {{projects}} 个项目、{{assets}} 个素材文件，{{size}}。",
+        "unreadable": "有 {{count}} 篇内容读不出来，没有放进备份：{{names}}。"
       },
       "import_files": "导入",
       "import_files_desc": "从 Word（.docx）、Markdown 或纯文本导入。",
@@ -1904,7 +1947,9 @@
         "turnOff": "关闭 Markdown 文件夹",
         "turnOn": "开启"
       },
-      "select_file": "选择文件…"
+      "select_file": "选择文件…",
+      "synced_sub": "你可以随时导出一份可阅读的副本。",
+      "synced_title": "作品保存在这台设备上，也同步到你的账号。"
     },
     "update": {
       "channel_desc": "Apple Silicon · macOS 13+",
@@ -2362,6 +2407,8 @@
     "fileCount_other": "{{count}} 个文件",
     "findFile": "找文件",
     "itemCount_other": "{{count}} 个",
+    "keptElsewhere": "超过 64 MB，不会同步，文件在另一台设备上。",
+    "keptHere": "超过 64 MB，不会同步，只存在这台设备上。",
     "kindImage": "图片",
     "kindPdf": "PDF",
     "layoutFeatured": "大图",

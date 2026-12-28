@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 
 use common::{Device, TOKEN, count};
 use dr_sync::{
-    FakeSyncServer, SyncProblem, SyncRuntime, SyncScheduleConfig, SyncSessionMode, SyncTarget,
-    sync_problems_of,
+    CancelToken, FakeSyncServer, SyncProblem, SyncRuntime, SyncScheduleConfig, SyncSessionMode,
+    SyncTarget, sync_problems_of,
 };
 
 /// Nothing happens by the clock, so that whatever does has another reason.
@@ -232,6 +232,69 @@ fn leaving_during_a_large_upload_sends_the_words_and_goes() {
     let mut b = Device::new(&server);
     b.sync();
     assert_eq!(b.text("doc:last").as_deref(), Some("退出前的最后一句。"));
+}
+
+/// X-exp-6: the same picture put in twice is stored once, but its second copy
+/// is there for a moment, and its upload may be under way when it goes. The
+/// service is told to let go of it.
+#[test]
+fn a_copy_taken_back_during_its_upload_does_not_stay_in_the_account() {
+    let server = FakeSyncServer::start(TOKEN);
+    let a = Running::start(&server, patient());
+    server.set_upload_rate(Some(1024 * 1024));
+    a.device.attach("asset-copy", &vec![7; 2 * 1024 * 1024]);
+    until("the upload under way", || {
+        a.runtime.snapshot().health.library_busy && count(&server, "usage") > 0
+    });
+    sleep(Duration::from_millis(300));
+    let lib = &a.device.lib;
+    lib.discard_asset(common::BOOK, "asset-copy").unwrap();
+    until("the upload and what follows it", || {
+        !lib.purged_assets().unwrap().is_empty() && lib.purges_to_upload().unwrap().is_empty()
+    });
+    let mut b = Device::new(&server);
+    b.sync();
+    assert!(!b.has_asset("asset-copy"));
+}
+
+/// ACC-015: 「传完再登出」 waits for all of it, however long the line takes;
+/// it says what is left when it cannot go on, and stops when nobody waits.
+#[test]
+fn signing_out_after_the_upload_waits_for_all_of_it() {
+    let server = FakeSyncServer::start(TOKEN);
+    let config = SyncScheduleConfig {
+        drain_timeout: Duration::from_millis(100),
+        ..patient()
+    };
+    let a = Running::start(&server, config);
+    server.set_upload_rate(Some(1024 * 1024));
+    a.device.attach("asset-large", &vec![5; 1024 * 1024]);
+    a.device.write("doc:one", "登出前的一句。");
+    let start = Instant::now();
+    assert_eq!(a.runtime.drain_before_sign_out(&CancelToken::default()), 0);
+    assert!(start.elapsed() > Duration::from_millis(500));
+    let mut b = Device::new(&server);
+    b.sync();
+    assert_eq!(b.text("doc:one").as_deref(), Some("登出前的一句。"));
+
+    // Given up: it stops, and the change goes up in its own time.
+    server.set_upload_rate(None);
+    server.set_request_delay(Duration::from_secs(30));
+    a.device.write("doc:two", "二。");
+    let _ = a.runtime.sync_now();
+    let wanted = CancelToken::default();
+    let start = Instant::now();
+    std::thread::scope(|scope| {
+        let left = scope.spawn(|| a.runtime.drain_before_sign_out(&wanted));
+        sleep(Duration::from_millis(300));
+        a.runtime.give_up_drain(&wanted);
+        assert_eq!(left.join().unwrap(), 1);
+    });
+    assert!(start.elapsed() < Duration::from_secs(5));
+    server.set_request_delay(Duration::ZERO);
+    until("the change given up on", || {
+        server.doc_vv("doc:two") == a.device.lib.head("doc:two").unwrap().unwrap().vv
+    });
 }
 
 #[test]

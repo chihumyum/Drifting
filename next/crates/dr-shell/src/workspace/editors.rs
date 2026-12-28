@@ -1202,6 +1202,10 @@ impl Workspace {
         if want.is_some() && key.is_some() && key == self.stay_keyboard {
             self.stay_keyboard = None;
             self.focused_editor = want;
+            // The page that had it went (`gone.rs`): nobody has it now.
+            if focused.is_none() {
+                self.focus.focus(window, cx);
+            }
             return;
         }
         // The keyboard is already in the page in front (a field on it, the

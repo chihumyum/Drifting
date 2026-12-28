@@ -1072,3 +1072,85 @@ fn a_body_on_an_entry_page_draws_no_head_of_its_own(cx: &mut TestAppContext) {
         "the body drew its own head on the entry page"
     );
 }
+
+/// SYN-015, SYN-021: a chapter whose words are still in the cloud says so
+/// instead of standing there as a blank page, takes no typing, and opens
+/// when they come. Its words are not counted as none.
+#[gpui::test]
+fn a_body_still_in_the_cloud_is_no_blank_page(cx: &mut TestAppContext) {
+    use dr_workspace::sync::{AWAITED_KEY, Awaited, SYNC_STATE_SCOPE};
+    let e = env();
+    let bring = |to: &Workspace, from: &Workspace, id: &str| {
+        let from = from.library();
+        let copy = from.load_copy(id).unwrap();
+        dr_workspace::sync::apply_remote_updates(
+            Some(to),
+            to.library(),
+            &from.doc_info(id).unwrap().unwrap(),
+            vec![copy.export(loro::ExportMode::all_updates()).unwrap()],
+        )
+        .unwrap();
+    };
+    // Another device writes a chapter; the book came down, the words not yet.
+    let there_dir = tempfile::tempdir().unwrap();
+    let there = Workspace::open_dir(there_dir.path(), "test").unwrap();
+    let book_doc = format!("book:{}", e.book);
+    bring(&there, &e.ws, &book_doc);
+    let made = call(
+        &there,
+        "entry.create",
+        json!({"book": e.book, "template": "tpl-chapter", "title": "云上的一章",
+               "bodies": {"mod-prose": "写在另一台电脑上。"}}),
+    );
+    let entry = made["id"].as_str().unwrap().to_owned();
+    bring(&e.ws, &there, &book_doc);
+    let doc = format!("body:{entry}/mod-prose");
+    let row = |state: Awaited| {
+        let key = format!("{AWAITED_KEY}{doc}");
+        e.ws.library()
+            .local_set(SYNC_STATE_SCOPE, &key, state.as_str(), Some(&e.book))
+            .unwrap();
+    };
+    row(Awaited::Coming);
+    let counted = |ws: &Workspace| {
+        let scope = dr_view_stats::v3::Scope::Book;
+        let today = dr_model::Day::parse("2026-12-28").unwrap();
+        let stats = dr_view_stats::v3::load_at(ws, &e.book, scope, &today).unwrap();
+        let docs = stats.manuscript.iter().chain(&stats.documents);
+        docs.filter(|d| d.id == doc).all(|d| d.metrics.is_some())
+    };
+    assert!(!counted(&e.ws));
+
+    init_shell(cx);
+    let here = Env {
+        _dir: tempfile::tempdir().unwrap(),
+        ws: e.ws.clone(),
+        book: e.book.clone(),
+        entry: entry.clone(),
+    };
+    let host = body_host(&here, "mod-prose");
+    let window = cx.add_window(|window, cx| BodyModule::new(host, window, cx));
+    let view = window.root(cx).unwrap();
+    let mut vcx = VisualTestContext::from_window(window.into(), cx);
+    let shows = |cx: &mut VisualTestContext| cx.debug_bounds("v3-body-awaited").is_some();
+    wait(&mut vcx, shows);
+    assert!(view.read_with(&vcx, |v, _| v.editor().is_none()));
+    assert!(
+        e.ws.library().head(&doc).unwrap().is_none(),
+        "nothing begun"
+    );
+    // It came damaged: still said.
+    row(Awaited::Failed);
+    draw(&mut vcx);
+    assert!(shows(&mut vcx));
+
+    bring(&e.ws, &there, &doc);
+    wait(&mut vcx, |cx| {
+        view.read_with(cx, |v, _| v.editor().is_some())
+    });
+    draw(&mut vcx);
+    assert!(!shows(&mut vcx));
+    let read = call(&e.ws, "prose.read", json!({"doc": doc})).to_string();
+    assert!(read.contains("写在另一台电脑上。"), "{read}");
+    assert!(counted(&e.ws));
+}

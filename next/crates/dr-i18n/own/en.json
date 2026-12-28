@@ -92,7 +92,9 @@
       "missingFiles_other": "The files of {{count}} materials are not on this device and were left out:",
       "newer": "This project was exported by a newer Drifting. Update Drifting first.",
       "notProject": "This is not a project exported from Drifting.",
-      "tooLarge": "This project is too large to import."
+      "tooLarge": "This project is too large to import.",
+      "noRoom": "Not enough cloud storage ({{used}} of {{quota}} used), so the project was not imported. Delete attachments or projects you no longer need, then import it again.",
+      "wholeLibrary": "This is a backup of a whole library, not a single project. To use it, go to Settings → Local data and press “Choose backup…”."
     },
     "trashEmpty": "No recently deleted projects.",
     "trashSub": "Projects stay here for 30 days and are then permanently deleted."
@@ -171,7 +173,8 @@
     "empty": "No snapshots yet",
     "open": "History snapshots…",
     "save": "Save snapshot",
-    "title": "History snapshots"
+    "title": "History snapshots",
+    "unreadable": "The snapshots can’t be read. What is here now has not changed."
   },
   "fileSheet": {
     "save": "Save to file"
@@ -285,10 +288,16 @@
       },
       "notice": {
         "carry_on": "Resume import",
-        "unfinished": "“{{name}}” didn't finish importing"
+        "unfinished": "“{{name}}” didn't finish importing",
+        "sign_in": "Your books from the old version belong to an account. Sign in to it to bring them in.",
+        "kept_local": "The projects from before you signed in stayed on this device; sign out to see them. To put one in the account, export it there, sign in, then import it.",
+        "in_old_cloud": "The old version’s cloud still holds books of yours; they do not move over by themselves. Open the new version on a computer that had the old one, sign in to this account, and import them.",
+        "left_behind": "This computer still has a library from the old version; words it never synced do not show up here. To get them: sign out, import it with “Import Drifting 0.1”, export the project, then sign in and import that.",
+        "unfinished_library": "The library from the old version did not finish importing."
       },
       "refused": {
-        "account_has_books": "This account already has books; just sync."
+        "account_has_books": "This account has had books in the new version, so it can’t be imported into again; the books in the cloud sync on their own. Anything the old version on this device never synced does not come along: to get it out, sign out, then import this library with “Choose folder”.",
+        "other_account": "This library belongs to another account. Sign in to that account, then import it."
       },
       "summary": {
         "account_libraries_left_one": "{{count}} account library in the folder was not imported",
@@ -300,6 +309,19 @@
         "differences_other": "{{count}} places aren't quite the same as in 0.1",
         "from_caches_one": "{{count}} text came from its cache and may miss its last few seconds",
         "from_caches_other": "{{count}} texts came from their caches and may miss their last few seconds"
+      },
+      "failed": {
+        "in_use": "The old Drifting is still open. Quit it, then import again.",
+        "newer": "This 0.1 library is newer than this Drifting knows. Update Drifting, then import it.",
+        "no_space": "The disk is full, so the import did not finish. Free some space, then import again.",
+        "account_only": "The 0.1 library here belongs to an account. Sign in to it, then import.",
+        "not_a_library": "There is no Drifting 0.1 library in this folder.",
+        "damaged": "This 0.1 library’s file is damaged and cannot be read. The original was left as it is.",
+        "other": "The import did not finish. The 0.1 library was left as it is; you can import it again."
+      },
+      "settings": {
+        "font": "The body font did not come over: it was a font you had imported into the old version. The default font is used instead.",
+        "clamped": "“{{name}}” was {{old}}, outside this version’s range; it is now {{new}}."
       }
     },
     "v3": {
@@ -307,7 +329,8 @@
       "pending": "Mapping choices required before import",
       "start": "Import into new library",
       "switching": "Opening the completed library",
-      "title": "Import into new library"
+      "title": "Import into new library",
+      "unreadable": "These texts were damaged in the old version and cannot be read:"
     }
   },
   "importDialog": {
@@ -361,7 +384,9 @@
     "rule": "Divider",
     "saveFailed": "Could not save",
     "title": "Title",
-    "unset": "Not set"
+    "unset": "Not set",
+    "bodyComing": "This is still being downloaded from the cloud.",
+    "bodyFailed": "This could not be downloaded from the cloud. It will be tried again automatically."
   },
   "libraryOpenFailed": {
     "cause": {
@@ -373,13 +398,15 @@
       "noPermission": "Drifting can't read or write this folder. Check its permissions.",
       "unknown": "Send feedback.",
       "upgradeUnfinished": "This version couldn't upgrade it. Use the previous version of Drifting for now, and send feedback.",
-      "upgradedUnopenable": "The upgraded library doesn't open. Send feedback."
+      "upgradedUnopenable": "The upgraded library doesn't open. Send feedback.",
+      "missing": "The library file is missing. Restore it from a backup, or start a new library."
     },
     "feedbackMessage": "{{title}} ({{code}})",
     "keptBeforeUpgrade": "A copy of the library from before the upgrade was kept.",
     "retryUpgrade": "Retry upgrade",
     "title": "Couldn't open the library",
-    "unchanged": "The library was not changed."
+    "unchanged": "The library was not changed.",
+    "startOver": "Start a new library and keep the old one"
   },
   "mirrorV5": {
     "acknowledgePreserved": "Got it",
@@ -643,9 +670,15 @@
     "sync": {
       "backup": {
         "errors": {
-          "legacy": "This is a Drifting 0.1 backup, which “Import · Drifting 0.1” reads, and the import could not start now. The current library was not changed."
-        }
-      }
+          "legacy": "This is a Drifting 0.1 backup, which “Import · Drifting 0.1” reads, and the import could not start now. The current library was not changed.",
+          "noSpace": "There isn’t enough disk space, so the operation did not finish. The current library was not changed. Free up some space and try again."
+        },
+        "unreadable": "{{count}} items could not be read and are not in the backup: {{names}}.",
+        "restoreSynced": "This library syncs with your account: after the restore it merges with the cloud, and changes made since the backup come back.",
+        "exportContents": "Packages every project, with its original image and PDF files, into one .drifting file. Use it to restore, or to move to another computer. Settings such as theme, text size and shortcuts are not in it."
+      },
+      "synced_title": "Your work is on this device and syncs to your account.",
+      "synced_sub": "Export a readable copy whenever you want."
     },
     "update": {
       "install_failed": "Drifting {{version}} couldn't be installed when you last quit. This version is unchanged; it tries again next time you quit.",
@@ -663,7 +696,8 @@
     },
     "agentProvider": "Provider",
     "privacy": {
-      "crashReportsDesc": "Send error locations, version and system to the maintainer to diagnose failures, without your user name or environment variables. On a computer, a crash report carries a small piece of memory, which may hold a few words of the manuscript being worked on. You can turn this off at any time."
+      "crashReportsDesc": "Send error locations, version and system to the maintainer to diagnose failures, without your user name or environment variables. On a computer, a crash report carries a small piece of memory, which may hold a few words of the manuscript being worked on. You can turn this off at any time.",
+      "note_account": "Your work is saved on this device first and reaches the Drifting server only when you connect hosted sync (projects and original assets). With hosted sync connected, preferences such as appearance, typography and shortcuts also follow your account. Feedback you send and, when turned on above, crash diagnostics also go to the maintainer. AI requests go straight from this device to the provider you chose, never through Drifting, under that provider's data and training terms; remote MCP extensions you add also use the network."
     }
   },
   "shell_ui": {
@@ -1048,7 +1082,9 @@
     "usageCount_other": "{{count}} places",
     "usedIn": "Used in",
     "viewList": "List",
-    "viewMasonry": "Masonry"
+    "viewMasonry": "Masonry",
+    "keptHere": "Over 64 MB, so it does not sync: it is on this device only.",
+    "keptElsewhere": "Over 64 MB, so it does not sync: the file is on another device."
   },
   "v5Fill": {
     "attached": "Hangs on",
@@ -1195,5 +1231,19 @@
   "feedback": {
     "retry": "Try again",
     "tooLong": "Over 5,000 characters: too long to send"
+  },
+  "notifications": {
+    "settingsUnreadable": "The settings file could not be read, so the default settings are in use. The old file was kept as “{{file}}”.",
+    "rescued": {
+      "under": "“{{from}}” was deleted for good. What another device was writing in it is still here, now in “{{home}}”: {{titles}}.",
+      "outermost": "“{{from}}” was deleted for good. What another device was writing in it is still here, now at the top level: {{titles}}.",
+      "lost": "Deleted for good, along with changes that had not synced yet: {{titles}}."
+    },
+    "gone": {
+      "trashed": "“{{title}}” was moved to Recently Deleted.",
+      "purged": "“{{title}}” was deleted for good.",
+      "trashedElsewhere": "“{{title}}” was moved to Recently Deleted on another device.",
+      "purgedElsewhere": "“{{title}}” was deleted for good on another device."
+    }
   }
 }

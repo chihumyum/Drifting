@@ -8,7 +8,8 @@ pub mod notices;
 pub mod settings_view;
 pub mod sync_mark;
 
-use std::collections::BTreeMap;
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -37,7 +38,7 @@ use dr_ui::{
 use dr_view_sea::first_run::{self, Done, Step};
 use futures::channel::oneshot;
 use gpui::{
-    AnyElement, App, AppContext as _, BorrowAppContext as _, Context, Global,
+    AnyElement, App, AppContext as _, BorrowAppContext as _, Context, Entity, Global,
     InteractiveElement as _, IntoElement, ParentElement, Render, RenderImage, SharedString, Styled,
     Window, div, prelude::FluentBuilder as _, px,
 };
@@ -456,8 +457,28 @@ pub fn init(mut service: Service, cx: &mut App) {
 
     // Settings → Account module row.
     if initial_state.hosted_configured {
-        dr_shell::settings::set_module_row(cx, "account.hosted", |window, cx| {
-            cx.new(|cx| AccountSettingsView::new(window, cx))
+        // One per window, for as long as its settings are open: what is typed
+        // in it, and what it asked the service, outlive a frame.
+        let views: Rc<RefCell<HashMap<gpui::WindowId, Entity<AccountSettingsView>>>> =
+            Rc::default();
+        let closed = views.clone();
+        dr_shell::settings::on_panel_closed(cx, move |window, cx| {
+            let mut views = closed.borrow_mut();
+            if views.get(&window).is_some_and(|v| !v.read(cx).busy()) {
+                views.remove(&window);
+            }
+        });
+        let gone = views.clone();
+        cx.on_window_closed(move |_, window| {
+            gone.borrow_mut().remove(&window);
+        })
+        .detach();
+        dr_shell::settings::set_module_row(cx, "account.hosted", move |window, cx| {
+            views
+                .borrow_mut()
+                .entry(window.window_handle().window_id())
+                .or_insert_with(|| cx.new(|cx| AccountSettingsView::new(window, cx)))
+                .clone()
                 .into_any_element()
         });
     }
@@ -469,16 +490,50 @@ pub fn init(mut service: Service, cx: &mut App) {
 
     // Bootstrap session in background when Hosted is configured.
     if initial_state.hosted_configured {
-        let bg_inner = inner;
         cx.spawn(async move |cx| {
-            let state = cx
-                .background_executor()
-                .spawn(async move { bg_inner.bootstrap() })
-                .await;
-            cx.update(|cx| apply_account_state(state, cx));
+            let mut wait = ASK_AGAIN_FIRST;
+            loop {
+                let asked = inner.clone();
+                let state = cx
+                    .background_executor()
+                    .spawn(async move { asked.bootstrap() })
+                    .await;
+                cx.update(|cx| apply_account_state(state, cx));
+                loop {
+                    cx.background_executor().timer(wait).await;
+                    if !cx.update(|cx| session_owner_unknown(cx)) {
+                        return;
+                    }
+                    if !cx.update(|cx| a_book_is_open(cx)) {
+                        break;
+                    }
+                }
+                wait = (wait * 2).min(ASK_AGAIN_LAST);
+            }
         })
         .detach();
     }
+}
+
+/// How soon, and at the longest how often, the service is asked again whose
+/// session this device holds.
+const ASK_AGAIN_FIRST: Duration = Duration::from_secs(5);
+const ASK_AGAIN_LAST: Duration = Duration::from_secs(60);
+
+/// This device holds a session and has never heard whose it is: the first
+/// start after 0.1 with no network. The device's own library is open in place
+/// of the account's, and nothing but this asks again.
+fn session_owner_unknown(cx: &App) -> bool {
+    cx.try_global::<Service>()
+        .is_some_and(|s| s.state.status == SessionStatus::Offline && s.state.user.is_none())
+}
+
+/// The answer opens the account's library in place of this one: not over a
+/// book someone is in.
+fn a_book_is_open(cx: &App) -> bool {
+    cx.try_global::<Services>()
+        .and_then(|s| s.library.as_ref())
+        .is_some_and(|ws| ws.active_book().is_some())
 }
 
 /// Opens the [`AuthDialog`] modal over the workspace in `window`.
@@ -522,12 +577,54 @@ fn open_auth(google: bool, signed_in: Option<Done>, window: &mut Window, cx: &mu
 /// opens a confirmation dialog letting the author choose between uploading
 /// first or signing out immediately; otherwise signs out directly.
 pub fn request_sign_out(window: &mut Window, cx: &mut App) {
-    let pending = dr_shell::sync::pending_count(cx);
-    if pending == 0 {
-        sign_out(cx);
+    match dr_shell::sync::pending_count(cx) {
+        0 => upload_then_sign_out(window, cx),
+        pending => ask_before_sign_out(window.window_handle(), pending, cx),
+    }
+}
+
+/// The longest a sign-out nobody was asked about waits for its upload.
+const QUIET_UPLOAD: Duration = Duration::from_secs(5);
+
+/// Uploads what is left while the session token is still valid, then signs
+/// out. When that does not finish in a moment, or cannot, the author is
+/// asked ([`SignOutDialog`]).
+pub(crate) fn upload_then_sign_out(window: &mut Window, cx: &mut App) {
+    let free = cx.try_global::<Service>().is_some_and(|s| !s.signing_out);
+    if !free {
         return;
     }
+    let Some(upload) = dr_shell::sync::run_before_sign_out(cx) else {
+        sign_out_immediate(cx);
+        return;
+    };
+    set_signing_out(true, cx);
     let handle = window.window_handle();
+    cx.spawn(async move |cx| {
+        let timer = cx.background_executor().timer(QUIET_UPLOAD);
+        let left = match futures::future::select(upload, timer).await {
+            futures::future::Either::Left((left, _)) => Some(left),
+            futures::future::Either::Right(_) => None,
+        };
+        cx.update(|cx| {
+            set_signing_out(false, cx);
+            match left.unwrap_or_else(|| dr_shell::sync::pending_count(cx).max(1)) {
+                0 => sign_out_immediate(cx),
+                left => ask_before_sign_out(handle, left, cx),
+            }
+        });
+    })
+    .detach();
+}
+
+fn set_signing_out(on: bool, cx: &mut App) {
+    if cx.has_global::<Service>() {
+        cx.update_global::<Service, _>(|svc, _| svc.signing_out = on);
+    }
+    cx.refresh_windows();
+}
+
+fn ask_before_sign_out(handle: gpui::AnyWindowHandle, pending: usize, cx: &mut App) {
     let slot: Rc<std::cell::Cell<Option<gpui::EntityId>>> = Rc::new(std::cell::Cell::new(None));
     let slot_close = slot.clone();
     let close: dr_shell::dialogs::Close = Rc::new(move |_, cx| {
@@ -590,7 +687,8 @@ impl SignOutDialog {
     }
 
     /// 传完再登出: the dialog stays, saying how much is left, until the
-    /// upload is done; then it signs out.
+    /// upload is done; then it signs out. When something could not be
+    /// uploaded, it asks again with what is left.
     pub fn upload_first(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.phase != SignOutPhase::Asking {
             return;
@@ -602,9 +700,17 @@ impl SignOutDialog {
         self.phase = SignOutPhase::Uploading;
         cx.notify();
         self.task = Some(cx.spawn_in(window, async move |this, cx| {
-            drain.await;
-            this.update_in(cx, |d, window, cx| d.sign_out_now(window, cx))
-                .ok();
+            let left = drain.await;
+            this.update_in(cx, |d, window, cx| {
+                if left == 0 {
+                    d.sign_out_now(window, cx);
+                } else {
+                    d.pending = left;
+                    d.phase = SignOutPhase::Asking;
+                    cx.notify();
+                }
+            })
+            .ok();
         }));
     }
 
@@ -617,7 +723,7 @@ impl SignOutDialog {
         self.task = None;
         self.phase = SignOutPhase::SigningOut;
         cx.notify();
-        let Some(signing_out) = sign_out_task(false, cx) else {
+        let Some(signing_out) = sign_out_task(cx) else {
             (self.close.clone())(window, cx);
             return;
         };
@@ -773,57 +879,30 @@ impl Render for SignOutDialog {
     }
 }
 
-/// Drains pending Hosted sync uploads (via [`dr_shell::sync::run_before_sign_out`])
-/// while the session token is still valid, then signs out of the current Hosted
-/// account in the background and switches back to the local library.
-pub fn sign_out(cx: &mut App) {
-    sign_out_with_drain(true, cx);
-}
-
 /// Signs out of the current Hosted account immediately without waiting for
 /// pending uploads to drain (local changes remain in the account's library on
 /// this device until the next sign-in).
 pub fn sign_out_immediate(cx: &mut App) {
-    sign_out_with_drain(false, cx);
-}
-
-fn sign_out_with_drain(drain: bool, cx: &mut App) {
-    if let Some(task) = sign_out_task(drain, cx) {
+    if let Some(task) = sign_out_task(cx) {
         task.detach();
     }
 }
 
-/// Signs out (after the upload, with `drain`); the task ends once the
-/// account's state is applied. `None` when no account service is installed
-/// or a sign-out is already under way.
-fn sign_out_task(drain: bool, cx: &mut App) -> Option<gpui::Task<()>> {
+/// Signs out; the task ends once the account's state is applied. `None` when
+/// no account service is installed or a sign-out is already under way.
+fn sign_out_task(cx: &mut App) -> Option<gpui::Task<()>> {
     let inner = cx
         .try_global::<Service>()
         .filter(|s| !s.signing_out)
         .map(|s| s.inner.clone())?;
-    cx.update_global::<Service, _>(|svc, _| {
-        svc.signing_out = true;
-    });
-    cx.refresh_windows();
-    let pre_drain = if drain {
-        dr_shell::sync::run_before_sign_out(cx)
-    } else {
-        None
-    };
+    set_signing_out(true, cx);
     Some(cx.spawn(async move |cx| {
-        if let Some(drain_fut) = pre_drain {
-            drain_fut.await;
-        }
         let res = cx
             .background_executor()
             .spawn(async move { inner.sign_out() })
             .await;
         cx.update(|cx| {
-            if cx.has_global::<Service>() {
-                cx.update_global::<Service, _>(|svc, _| {
-                    svc.signing_out = false;
-                });
-            }
+            set_signing_out(false, cx);
             if let Ok(state) = res {
                 apply_account_state(state, cx);
             }
@@ -1472,13 +1551,16 @@ impl Step for WelcomeStep {
         let google_enabled = cx
             .try_global::<Service>()
             .is_some_and(|svc| svc.state.providers.google);
-        let done_google = done.clone();
-        let done_email = done.clone();
-        let done_local = done;
-
+        // Only an account, or going on without one, answers it: whoever
+        // closes the sign-in is back here.
+        let answered: Done = Rc::new(move |window, cx| {
+            Settings::set_device_memory(cx, FIRST_RUN_ACCOUNT_SEEN_KEY, Some(true.into()));
+            done(window, cx);
+        });
         if theme.touch() {
-            return phone_welcome(google_enabled, done_local, &theme, window, cx);
+            return phone_welcome(google_enabled, answered, &theme, window, cx);
         }
+        let (by_google, by_email, locally) = (answered.clone(), answered.clone(), answered);
 
         div()
             .p(px(space::S8))
@@ -1504,13 +1586,7 @@ impl Step for WelcomeStep {
                         ),
                     )
                     .on_click(move |_, window, cx| {
-                        Settings::set_device_memory(
-                            cx,
-                            FIRST_RUN_ACCOUNT_SEEN_KEY,
-                            Some(true.into()),
-                        );
-                        done_google(window, cx);
-                        open_auth_dialog_google(window, cx);
+                        open_auth(true, Some(by_google.clone()), window, cx);
                     }),
                 )
             })
@@ -1522,28 +1598,14 @@ impl Step for WelcomeStep {
                     .justify_end()
                     .gap(px(space::S3))
                     .child(
-                        Button::new("first-run-local", t(cx, keys::first_run::LOCAL)).on_click(
-                            move |_, window, cx| {
-                                Settings::set_device_memory(
-                                    cx,
-                                    FIRST_RUN_ACCOUNT_SEEN_KEY,
-                                    Some(true.into()),
-                                );
-                                done_local(window, cx);
-                            },
-                        ),
+                        Button::new("first-run-local", t(cx, keys::first_run::LOCAL))
+                            .on_click(move |_, window, cx| locally(window, cx)),
                     )
                     .child(
                         Button::new("first-run-email", t(cx, keys::first_run::EMAIL))
                             .primary()
                             .on_click(move |_, window, cx| {
-                                Settings::set_device_memory(
-                                    cx,
-                                    FIRST_RUN_ACCOUNT_SEEN_KEY,
-                                    Some(true.into()),
-                                );
-                                done_email(window, cx);
-                                open_auth_dialog(window, cx);
+                                open_auth(false, Some(by_email.clone()), window, cx);
                             }),
                     ),
             )
@@ -1554,20 +1616,15 @@ impl Step for WelcomeStep {
 
 /// The welcome under a finger (the phone prototype's `fr`): the ways on one
 /// under the other, each across the card, the consent line under them. The
-/// sign-in's pages lie over it, and the way back from them is here: only an
-/// account, or going on without one, answers it.
+/// sign-in's pages lie over it, and the way back from them is here.
 fn phone_welcome(
     google: bool,
-    done: Done,
+    answered: Done,
     theme: &Theme,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
     let p = theme.palette;
-    let answered: Done = Rc::new(move |window, cx| {
-        Settings::set_device_memory(cx, FIRST_RUN_ACCOUNT_SEEN_KEY, Some(true.into()));
-        done(window, cx);
-    });
     let account = |id: &'static str, label: SharedString, google: bool| {
         let answered = answered.clone();
         Button::new(id, label)
@@ -1824,6 +1881,17 @@ mod tests {
     /// answer: pressing 「用邮箱继续」 is not one, going on locally is.
     #[gpui::test]
     fn on_a_phone_the_welcome_waits_for_an_answer(cx: &mut TestAppContext) {
+        the_welcome_waits_for_an_answer(true, cx);
+    }
+
+    /// ACC-003: on a computer the card was gone for good once either way in
+    /// was pressed, signed in or not.
+    #[gpui::test]
+    fn on_a_computer_the_welcome_waits_for_an_answer(cx: &mut TestAppContext) {
+        the_welcome_waits_for_an_answer(false, cx);
+    }
+
+    fn the_welcome_waits_for_an_answer(phone: bool, cx: &mut TestAppContext) {
         let server = FakeAuthServer::start();
         let tmp = TempDir::new().expect("tempdir");
         let svc = Arc::new(
@@ -1844,7 +1912,7 @@ mod tests {
                 cx,
             );
             init(Service::with_service(svc), cx);
-            dr_ui::touch::set_phone(true, cx);
+            dr_ui::touch::set_phone(phone, cx);
         });
 
         struct Welcome(Rc<std::cell::Cell<u32>>);
@@ -1875,7 +1943,9 @@ mod tests {
                 window.draw(cx).clear(cx)
             });
             let way = cx.debug_bounds(id).unwrap_or_else(|| panic!("no {id}"));
-            assert!(way.size.height >= px(44.0), "{id} under a finger: {way:?}");
+            if phone {
+                assert!(way.size.height >= px(44.0), "{id} under a finger: {way:?}");
+            }
             assert!(
                 way.right() <= px(361.0),
                 "{id} wider than the card: {way:?}"
@@ -1979,6 +2049,7 @@ mod tests {
                         valid_flag.store(still_stored && still_valid_on_server, Ordering::SeqCst);
                     })
                     .await;
+                    0
                 }))
             });
         });
@@ -1992,11 +2063,11 @@ mod tests {
             .expect("Settings › Account sign-out button must render when signed in");
         vcx.simulate_click(signout_bounds.center(), gpui::Modifiers::none());
 
-        // While draining, `signing_out` is already true, duplicate `sign_out` calls are
+        // While draining, `signing_out` is already true, duplicate requests are
         // ignored, and the session token is still valid on `FakeAuthServer`.
-        vcx.update(|_window, cx| {
+        vcx.update(|window, cx| {
             assert!(cx.global::<Service>().signing_out);
-            sign_out(cx);
+            request_sign_out(window, cx);
         });
         assert_eq!(hook_calls.load(Ordering::SeqCst), 1);
         assert_eq!(svc.current_token().as_deref(), Some(active_token.as_str()));
@@ -3140,6 +3211,7 @@ mod tests {
                         pending: true,
                     },
                 )]),
+                ..Default::default()
             };
             let values = BTreeMap::from([(THEME.to_owned(), Value::from(theme))]);
             other
@@ -3235,6 +3307,286 @@ mod tests {
         (status, sync_now)
     }
 
+    /// ACC-015: 「传完再登出」 with an upload that ends before everything is
+    /// up asks again, with what is left; the sign-out waits for the answer.
+    /// A sign-out nobody was asked about does not take the account away from
+    /// an upload that is not done.
+    #[gpui::test]
+    fn an_upload_that_does_not_finish_asks_again(cx: &mut TestAppContext) {
+        use std::cell::Cell;
+
+        struct Dropped(Rc<Cell<usize>>);
+        impl Drop for Dropped {
+            fn drop(&mut self) {
+                self.0.set(self.0.get() + 1);
+            }
+        }
+
+        cx.executor().allow_parking();
+        let server = FakeAuthServer::start();
+        server.set_require_signup_verification(false);
+        let tmp = TempDir::new().expect("tempdir");
+        let svc = Arc::new(
+            AccountService::new(
+                server.config(),
+                tmp.path(),
+                "cc.drifting.next.dev",
+                Arc::new(SecretStore::in_memory()),
+            )
+            .expect("hosted service"),
+        );
+        svc.sign_up_email("林昭", "upload-again@example.test", "correct-horse-battery")
+            .expect("sign up");
+        let left = Rc::new(Cell::new(None));
+        let dropped = Rc::new(Cell::new(0));
+        let status = cx.update(|cx| {
+            let _ = dr_ui::fonts::register(cx);
+            dr_shell::init(
+                shell_info(),
+                Services::default(),
+                SettingsFile::in_memory(),
+                cx,
+            );
+            init(Service::with_service(svc.clone()), cx);
+            apply_account_state(svc.state(), cx);
+            let (left, dropped) = (left.clone(), dropped.clone());
+            dr_shell::sync::set_before_account_action(cx, move |_| {
+                let (left, dropped) = (left.get(), Dropped(dropped.clone()));
+                Some(Box::pin(async move {
+                    let _dropped = dropped;
+                    match left {
+                        Some(left) => left,
+                        None => std::future::pending().await,
+                    }
+                }))
+            });
+            fake_sync_control(cx).0
+        });
+
+        // Nothing seemed to be left, so nobody was asked: the upload has a
+        // moment, then the author is.
+        let window = cx.add_window(AccountSettingsView::new);
+        window
+            .update(cx, |_, window, cx| request_sign_out(window, cx))
+            .expect("window");
+        status.borrow_mut().pending_count = 7;
+        cx.run_until_parked();
+        cx.update(|cx| assert!(cx.global::<Service>().signing_out));
+        cx.executor().advance_clock(QUIET_UPLOAD);
+        cx.run_until_parked();
+        assert_eq!(dropped.get(), 1, "the upload was let go");
+        cx.update(|cx| assert!(!cx.global::<Service>().signing_out));
+        assert!(svc.current_token().is_some(), "still signed in");
+
+        let closed = Rc::new(Cell::new(false));
+        let close: dr_shell::dialogs::Close = Rc::new({
+            let closed = Rc::clone(&closed);
+            move |_, _| closed.set(true)
+        });
+        let window = cx.add_window(|_, cx| SignOutDialog::new(61, close, cx));
+        let mut vcx = gpui::VisualTestContext::from_window(*window, cx);
+        let upload_first = |vcx: &mut gpui::VisualTestContext| {
+            vcx.run_until_parked();
+            let at = vcx.debug_bounds("sign-out-upload-first").expect("drawn");
+            vcx.simulate_click(at.center(), gpui::Modifiers::none());
+            vcx.run_until_parked();
+        };
+        left.set(Some(60));
+        upload_first(&mut vcx);
+        window
+            .update(&mut vcx, |d, _, cx| {
+                assert_eq!(d.phase(), SignOutPhase::Asking);
+                assert_eq!(
+                    d.status_text(cx),
+                    tf(cx, keys::auth::sign_out::DEVICE_PENDING, &[("count", &60)])
+                );
+            })
+            .expect("dialog");
+        assert!(!closed.get());
+        assert!(svc.current_token().is_some(), "still signed in");
+
+        // Everything is up: the answer given goes through.
+        left.set(Some(0));
+        upload_first(&mut vcx);
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while !closed.get() {
+            assert!(std::time::Instant::now() < deadline, "the sign-out");
+            std::thread::sleep(Duration::from_millis(10));
+            vcx.run_until_parked();
+        }
+        assert!(svc.current_token().is_none());
+    }
+
+    /// X-syn-2: Settings → Account inside the settings panel, which makes
+    /// its rows anew each frame: what is typed stays typed, and what the
+    /// account uses is asked once and shown.
+    #[gpui::test]
+    fn the_account_row_of_the_settings_panel_keeps_its_fields(cx: &mut TestAppContext) {
+        use std::cell::Cell;
+
+        cx.executor().allow_parking();
+        let server = FakeAuthServer::start();
+        server.set_require_signup_verification(false);
+        let tmp = TempDir::new().expect("tempdir");
+        let svc = Arc::new(
+            AccountService::new(
+                server.config(),
+                tmp.path(),
+                "cc.drifting.next.dev",
+                Arc::new(SecretStore::in_memory()),
+            )
+            .expect("hosted service"),
+        );
+        svc.sign_up_email("林昭", "settings-row@example.test", "correct-horse-battery")
+            .expect("sign up");
+        let asked = Rc::new(Cell::new(0));
+        cx.update(|cx| {
+            let _ = dr_ui::init(cx);
+            dr_shell::init(
+                shell_info(),
+                Services::default(),
+                SettingsFile::in_memory(),
+                cx,
+            );
+            init(Service::with_service(svc.clone()), cx);
+            apply_account_state(svc.state(), cx);
+            let asked = asked.clone();
+            dr_shell::sync::set_control_hook(
+                cx,
+                dr_shell::sync::SyncControl {
+                    status: Rc::new(|_| dr_shell::sync::SyncUiStatus {
+                        hosted_enabled: true,
+                        connected: true,
+                        ..Default::default()
+                    }),
+                    sync_now: Rc::new(|_| {}),
+                    set_paused: Rc::new(|_, _| {}),
+                    fetch_usage: Rc::new(move |_| {
+                        asked.set(asked.get() + 1);
+                        Some(Box::pin(async {
+                            Ok(dr_shell::sync::SyncUsage {
+                                used_bytes: 1024,
+                                quota_bytes: 500 * 1024 * 1024,
+                                hard_limit_bytes: 500 * 1024 * 1024,
+                            })
+                        }))
+                    }),
+                },
+            );
+        });
+        let (_panel, vcx) = cx.add_window_view(dr_shell::settings::panel::SettingsPanel::new);
+        vcx.simulate_resize(gpui::size(px(1200.0), px(1600.0)));
+        let draw = |vcx: &mut gpui::VisualTestContext| {
+            vcx.run_until_parked();
+            vcx.update(|window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            });
+        };
+        let click = |vcx: &mut gpui::VisualTestContext, id: &'static str| {
+            draw(vcx);
+            let at = vcx
+                .debug_bounds(id)
+                .unwrap_or_else(|| panic!("{id} is drawn"));
+            vcx.simulate_click(at.center(), gpui::Modifiers::none());
+            draw(vcx);
+        };
+        click(vcx, "account-display-name");
+        vcx.simulate_input("改");
+        for _ in 0..5 {
+            draw(vcx);
+        }
+        assert_eq!(asked.get(), 1, "asked once, not each frame");
+        assert!(vcx.debug_bounds("account-usage").is_some());
+        click(vcx, "account-save-profile");
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while svc.state().user.is_none_or(|u| u.name != "林昭改") {
+            assert!(std::time::Instant::now() < deadline, "the new name");
+            std::thread::sleep(Duration::from_millis(10));
+            draw(vcx);
+        }
+    }
+
+    /// The first start after 0.1 with no network: this device holds the
+    /// session and does not know whose it is, so its own library is open. It
+    /// asks again by itself until the service answers, and not while the
+    /// author is in a book.
+    #[gpui::test]
+    fn a_session_nobody_answered_for_is_asked_about_again(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        let server = FakeAuthServer::start();
+        server.set_require_signup_verification(false);
+        let tmp = TempDir::new().expect("tempdir");
+        let service = |name: &str, secrets: &Arc<SecretStore>| {
+            let dir = tmp.path().join(name);
+            std::fs::create_dir_all(&dir).expect("data folder");
+            Arc::new(
+                AccountService::new(
+                    server.config(),
+                    &dir,
+                    "cc.drifting.next.dev",
+                    secrets.clone(),
+                )
+                .expect("hosted service"),
+            )
+        };
+        // Signed in in 0.1: only the session in the keychain is left of it.
+        let secrets = Arc::new(SecretStore::in_memory());
+        service("old", &secrets)
+            .sign_up_email("林昭", "after-0-1@example.test", "correct-horse-battery")
+            .expect("sign up");
+        let svc = service("new", &secrets);
+        server.set_offline(true);
+        let ws = dr_workspace::Workspace::open_dir(tmp.path().join("new/library"), "test")
+            .expect("library");
+        cx.update(|cx| {
+            let _ = dr_ui::init(cx);
+            dr_shell::init(
+                shell_info(),
+                Services {
+                    library: Some(ws.clone()),
+                    ..Services::default()
+                },
+                SettingsFile::in_memory(),
+                cx,
+            );
+            init(Service::with_service(svc), cx);
+        });
+        let pass = |cx: &mut TestAppContext, times: usize| {
+            for _ in 0..times {
+                cx.executor().advance_clock(ASK_AGAIN_LAST);
+                cx.run_until_parked();
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        let state = |cx: &mut TestAppContext| cx.update(|cx| cx.global::<Service>().state.clone());
+        pass(cx, 3);
+        assert_eq!(state(cx).status, SessionStatus::Offline);
+        assert_eq!(state(cx).user, None);
+
+        // The network is back while the author is in a book.
+        let book = "01900000-0000-7000-8000-000000000001".parse();
+        ws.set_active_book(Some(book.expect("a book id")));
+        pass(cx, 2);
+        server.set_offline(false);
+        let asked = server.request_count();
+        pass(cx, 5);
+        assert_eq!(server.request_count(), asked);
+        assert_eq!(state(cx).user, None);
+
+        ws.set_active_book(None);
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while state(cx).user.is_none() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the account is known once the service answers"
+            );
+            pass(cx, 1);
+        }
+        assert_eq!(state(cx).status, SessionStatus::Connected);
+        assert!(state(cx).is_account_library);
+    }
+
     /// 2026-12-17 作者定 (0.1's `SignOutDialog`): 传完再登出 keeps the
     /// dialog open, saying how much is left as it goes down, and 不等了，
     /// 直接登出 signs out without waiting for the upload; 取消 while
@@ -3248,8 +3600,8 @@ mod tests {
         /// An upload that never ends unless the test says so.
         struct Never;
         impl Future for Never {
-            type Output = ();
-            fn poll(self: std::pin::Pin<&mut Self>, _: &mut TaskContext<'_>) -> Poll<()> {
+            type Output = usize;
+            fn poll(self: std::pin::Pin<&mut Self>, _: &mut TaskContext<'_>) -> Poll<usize> {
                 Poll::Pending
             }
         }

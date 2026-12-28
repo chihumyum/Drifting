@@ -830,18 +830,15 @@ impl Holder {
             .optional()?;
         let index_dirty = indexed_seq.is_none_or(|s| s < stats.last_seq);
         let book_doc = book_id.as_ref().map(|b| format!("book:{b}"));
-        let (pending_updates, pending_bytes): (i64, i64) = lib.reader().query_row(
-            "SELECT count(*), coalesce(sum(length(bytes)), 0) FROM loro_update WHERE doc_id = ?1",
-            [&*doc_id],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )?;
+        let (pending_updates, pending_bytes) =
+            crate::library::pending_updates(&lib.reader(), &doc_id)?;
         let counters = Arc::new(Counters::default());
         counters
             .pending_updates
-            .store(pending_updates as usize, Ordering::Relaxed);
+            .store(pending_updates, Ordering::Relaxed);
         counters
             .pending_bytes
-            .store(pending_bytes as usize, Ordering::Relaxed);
+            .store(pending_bytes, Ordering::Relaxed);
         let buffer: EventBuffer = Arc::default();
         let sink = buffer.clone();
         let loro_subscription = doc.subscribe_root(Arc::new(move |e: DiffEvent<'_>| {

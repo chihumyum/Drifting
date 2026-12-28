@@ -191,6 +191,23 @@ fn the_row_is_there_only_while_connected(cx: &mut TestAppContext) {
             });
         });
     }
+    // ACC-021: the network went after the session was asked about; sync knows.
+    let (sync, _) = cx.update(fake_sync_control);
+    for phone in [false, true] {
+        cx.update(|cx| touch::set_phone(phone, cx));
+        let window = cx.add_window(AccountSettingsView::new);
+        let mut vcx = VisualTestContext::from_window(*window, cx);
+        for offline in [false, true] {
+            sync.borrow_mut().offline = offline;
+            vcx.update(|window, _| window.refresh());
+            vcx.run_until_parked();
+            assert_eq!(
+                vcx.debug_bounds("account-delete").is_some(),
+                !offline,
+                "offline: {offline}, phone: {phone}"
+            );
+        }
+    }
 }
 
 fn an_account_is_deleted_with_the_mailed_code(phone: bool, cx: &mut TestAppContext) {

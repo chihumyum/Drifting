@@ -511,6 +511,50 @@ mod tests {
         assert_eq!(startup, imported);
     }
 
+    /// SAF-030: a damaged registry showed the local shelf instead of the
+    /// account's, and a deleted one an empty shelf instead of the import's.
+    #[test]
+    fn a_registry_that_is_damaged_or_gone_comes_back_from_its_copy() {
+        let tmp = TempDir::new().expect("tempdir");
+        let data = tmp.path();
+        let mut registry = LibraryRegistry::load_or_init(data).unwrap();
+        registry.activate_account(data, "alice").unwrap();
+        std::fs::create_dir_all(data.join("reimport-v5-synthetic")).unwrap();
+        let from = registry.active_library_dir(data);
+        registry
+            .adopt_for_account(data, "alice", &from, "reimport-v5-synthetic")
+            .unwrap();
+        let file = data.join(library_registry::LIBRARIES_FILE);
+        let unreadable = || {
+            std::fs::read_dir(data)
+                .unwrap()
+                .map(|e| e.unwrap().path())
+                .filter(|p| p.to_string_lossy().contains(".unreadable-"))
+                .collect::<Vec<_>>()
+        };
+
+        std::fs::write(&file, b"{broken").unwrap();
+        assert_eq!(LibraryRegistry::load_or_init(data).unwrap(), registry);
+        let kept = unreadable();
+        assert_eq!(kept.len(), 1);
+        assert_eq!(std::fs::read(&kept[0]).unwrap(), b"{broken");
+        assert_eq!(
+            LibraryRegistry::load_or_init(data).unwrap(),
+            registry,
+            "and it is whole again on the disk"
+        );
+        assert_eq!(unreadable().len(), 1);
+
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(LibraryRegistry::load_or_init(data).unwrap(), registry);
+
+        // A registry from before the copy was kept gets one when it is read.
+        let copy = data.join(library_registry::LIBRARIES_COPY);
+        std::fs::remove_file(&copy).unwrap();
+        LibraryRegistry::load_or_init(data).unwrap();
+        assert!(copy.is_file());
+    }
+
     #[test]
     fn session_expiry_and_offline_startup_keep_account_library_open() {
         let server = FakeAuthServer::start();
@@ -890,6 +934,96 @@ mod tests {
             .expect("404 must not error");
         assert!(!out_unsupported.supported);
         assert!(out_unsupported.applied.is_empty());
+    }
+
+    /// ACC-011: the device keeps what one account chose when another signs in
+    /// on it, but none of it is written into that account; what is changed
+    /// under it is.
+    #[test]
+    fn what_one_account_chose_is_not_written_into_the_next() {
+        use serde_json::json;
+        use std::collections::BTreeMap;
+
+        let server = FakeAuthServer::start();
+        server.set_require_signup_verification(false);
+        let device = || {
+            let tmp = TempDir::new().expect("tempdir");
+            let svc = AccountService::new(
+                server.config(),
+                tmp.path(),
+                "cc.drifting.next.dev",
+                Arc::new(SecretStore::in_memory()),
+            )
+            .expect("svc");
+            (svc, tmp)
+        };
+        let keys = ["theme", "size", "indent"];
+        let local = |theme: &str, size: i32| {
+            BTreeMap::from([
+                ("theme".to_string(), json!(theme)),
+                ("size".to_string(), json!(size)),
+                ("indent".to_string(), json!(2)),
+            ])
+        };
+        let change = |ledger: &mut PreferenceLedger, key: &str, at: &str| {
+            ledger.entries.insert(
+                key.into(),
+                PreferenceLedgerEntry {
+                    changed_at: at.into(),
+                    pending: true,
+                },
+            );
+        };
+        let (shared, _dir) = device();
+        shared
+            .sign_up_email("甲", "first@example.test", "first-password-123")
+            .expect("sign up");
+        let mut ledger = PreferenceLedger::default();
+        change(&mut ledger, "theme", "2026-11-01T08:00:00.000Z");
+        change(&mut ledger, "size", "2026-11-01T08:00:00.000Z");
+        let first = shared
+            .sync_preferences(&keys, &local("dark", 23), &ledger)
+            .expect("the first account");
+        assert_eq!(
+            server.preferences_for("first@example.test")["theme"].value,
+            json!("dark")
+        );
+        shared.sign_out().expect("sign out");
+
+        shared
+            .sign_up_email("乙", "second@example.test", "second-password-123")
+            .expect("sign up");
+        let mut ledger = first.ledger;
+        for _ in 0..2 {
+            let second = shared
+                .sync_preferences(&keys, &local("dark", 23), &ledger)
+                .expect("the second account");
+            assert!(!second.applied.contains_key("theme"), "it keeps its look");
+            ledger = second.ledger;
+        }
+        let bag = server.preferences_for("second@example.test");
+        assert_eq!(bag.keys().collect::<Vec<_>>(), ["indent"]);
+
+        change(&mut ledger, "size", "2026-11-02T08:00:00.000Z");
+        let own = shared
+            .sync_preferences(&keys, &local("dark", 20), &ledger)
+            .expect("the second account's own choice");
+        assert_eq!(own.pushed_keys, ["size"]);
+        let (fresh, _dir) = device();
+        fresh
+            .sign_in_email("second@example.test", "second-password-123")
+            .expect("sign in");
+        let elsewhere = fresh
+            .sync_preferences(&keys, &local("system", 17), &PreferenceLedger::default())
+            .expect("its other device");
+        assert_eq!(elsewhere.applied["size"], json!(20));
+        assert!(!elsewhere.applied.contains_key("theme"));
+        // That one's untouched theme is the account's now, here too.
+        let here = shared
+            .sync_preferences(&keys, &local("dark", 20), &own.ledger)
+            .expect("the shared device again");
+        assert_eq!(here.applied["theme"], json!("system"));
+        assert!(here.ledger.inherited.is_empty());
     }
 
     /// M37 with another client's names in the bag (the 0.1 client's,

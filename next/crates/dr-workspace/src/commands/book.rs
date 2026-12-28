@@ -169,7 +169,7 @@ op! {
 /// shelf's rule).
 pub const BOOK_TRASH_DAYS: i64 = 30;
 
-const DAY_SECS: i64 = 86_400;
+pub(crate) const DAY_SECS: i64 = 86_400;
 
 /// One book as the bookshelf shows it.
 #[derive(Clone, Debug, Serialize, JsonSchema)]
@@ -202,7 +202,9 @@ pub struct ShelfBook {
 /// `now` (all Unix seconds).
 pub fn purge_due(deleted_at: i64, now: i64) -> (i64, i64) {
     let at = deleted_at + BOOK_TRASH_DAYS * DAY_SECS;
-    let left = (at - now).max(0);
+    // A deletion dated in the future (another device's clock) has the 30
+    // days, not more.
+    let left = (at - now).clamp(0, BOOK_TRASH_DAYS * DAY_SECS);
     (at, (left + DAY_SECS - 1) / DAY_SECS)
 }
 
@@ -262,7 +264,10 @@ fn shelf_book(ws: &crate::Workspace, id: &BookId, now: i64) -> Result<ShelfBook>
         && *seen == revisions
     {
         let mut row = cached.clone();
-        row.days_left = row.deleted_at.map(|t| purge_due(t, now).1);
+        row.days_left = match row.deleted_at {
+            Some(at) => Some(ws.trash_days_left(id, at, now)?),
+            None => None,
+        };
         return Ok(row);
     }
     let raw = lib.load_copy(&dr_model::DocId::Book(id.clone()).to_string())?;
@@ -386,7 +391,10 @@ fn shelf_book(ws: &crate::Workspace, id: &BookId, now: i64) -> Result<ShelfBook>
         }
     }
     let deleted_at = m.deleted_at.map(|t| t.0);
-    let due = deleted_at.map(|d| purge_due(d, now));
+    let days_left = match deleted_at {
+        Some(at) => Some(ws.trash_days_left(id, at, now)?),
+        None => None,
+    };
     let row = ShelfBook {
         details,
         info: BookInfo::from_book(&m, project),
@@ -414,8 +422,8 @@ fn shelf_book(ws: &crate::Workspace, id: &BookId, now: i64) -> Result<ShelfBook>
         words,
         updated_at,
         deleted_at,
-        purge_at: due.map(|d| d.0),
-        days_left: due.map(|d| d.1),
+        purge_at: deleted_at.map(|at| purge_due(at, now).0),
+        days_left,
     };
     crate::holder::lock(&ws.inner.shelf).insert(id.clone(), (revisions, row.clone()));
     Ok(row)
@@ -487,41 +495,25 @@ op! {
 pub struct ExpiredPurged {
     /// The books deleted for good.
     pub purged: Vec<String>,
-    /// Books that were due but are in use; the next run tries again.
+    /// Books whose 30 days are over that stay for now: in use, not seen here
+    /// for all of those days, or the account could not be asked. The next
+    /// run tries again.
     pub waiting: Vec<String>,
 }
 
 op! {
     BookPurgeExpired = "book.purge_expired", Write, Library,
-    "Delete for good every book whose 30 days in Recently Deleted are over (the shelf runs it a while after it opens, so a restore made on another device can arrive first). Cannot be undone.",
+    "Delete for good every book whose 30 days in Recently Deleted are over, by the clock and by the days this device has seen pass; in an account's library only right after everything other devices did has arrived (the shelf runs it a while after it opens). Cannot be undone.",
     fn(cx, input: NoInput) -> ExpiredPurged {
-        let ws = cx.workspace();
-        let now = now().0;
-        let mut out = ExpiredPurged { purged: Vec::new(), waiting: Vec::new() };
-        for d in ws.library().docs(None, Some("book"))? {
-            let Some(id) = d.doc_id.strip_prefix("book:") else { continue };
-            let id: BookId = super::pid("book", id)?;
-            let gate = ws.book_gate(&id);
-            let _lease = gate.enter();
-            // The shelf runs this scan automatically. Check durable meta
-            // under the lease without opening and repairing every project.
-            let raw = ws.library().load_copy(&d.doc_id)?;
-            if !dr_doc::v3::is_book_doc(&raw) { continue; }
-            let reader = dr_doc::v3::BookReaderV3::from_loro(id.clone(), &raw)?;
-            let meta = reader.view().meta();
-            if !meta.deleted_at.is_some_and(|t| purge_due(t.0, now).0 <= now) { continue; }
-            let name = meta.name;
-            match ws.purge_book(&id) {
-                Ok(_) => {
-                    cx.effect(EffectAction::Purged, "book", id.as_str(), Some(&name));
-                    out.purged.push(id.to_string());
-                }
-                Err(WsError::Conflict(_)) => out.waiting.push(id.to_string()),
-                Err(e) => return Err(e),
-            }
+        let expired = cx.workspace().purge_expired(now().0)?;
+        for (id, name) in &expired.purged {
+            cx.effect(EffectAction::Purged, "book", id.as_str(), Some(name));
         }
-        if !out.purged.is_empty() { cx.irreversible(); } else { cx.undo_nothing(); }
-        Ok(out)
+        if !expired.purged.is_empty() { cx.irreversible(); } else { cx.undo_nothing(); }
+        Ok(ExpiredPurged {
+            purged: expired.purged.iter().map(|(id, _)| id.to_string()).collect(),
+            waiting: expired.waiting.iter().map(ToString::to_string).collect(),
+        })
     }
 }
 

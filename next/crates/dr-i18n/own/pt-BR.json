@@ -97,7 +97,9 @@
       "missingFiles_other": "Os arquivos de {{count}} materiais não estão neste dispositivo e ficaram de fora:",
       "newer": "Este projeto foi exportado por um Drifting mais recente. Atualize o Drifting primeiro.",
       "notProject": "Este não é um projeto exportado do Drifting.",
-      "tooLarge": "Este projeto é grande demais para importar."
+      "tooLarge": "Este projeto é grande demais para importar.",
+      "noRoom": "Não há espaço suficiente na nuvem ({{used}} de {{quota}} usados), então o projeto não foi importado. Exclua anexos ou projetos desnecessários e importe de novo.",
+      "wholeLibrary": "Este é o backup de uma biblioteca inteira, não de um único projeto. Para usá-lo, vá em Ajustes → Dados locais e clique em “Escolher backup…”."
     },
     "trashEmpty": "Nenhum projeto excluído recentemente.",
     "trashSub": "Os projetos ficam aqui por 30 dias e depois são excluídos permanentemente."
@@ -176,7 +178,8 @@
     "empty": "Ainda não há snapshots",
     "open": "Snapshots do histórico…",
     "save": "Salvar snapshot",
-    "title": "Snapshots do histórico"
+    "title": "Snapshots do histórico",
+    "unreadable": "Não foi possível ler os snapshots. O conteúdo atual não mudou."
   },
   "fileSheet": {
     "save": "Salvar em arquivo"
@@ -290,10 +293,16 @@
       },
       "notice": {
         "carry_on": "Retomar importação",
-        "unfinished": "“{{name}}” não terminou de ser importado"
+        "unfinished": "“{{name}}” não terminou de ser importado",
+        "sign_in": "Seus livros da versão antiga são de uma conta. Entre nessa conta para importá-los.",
+        "kept_local": "Os projetos de antes do login ficaram neste dispositivo; saia da conta para vê-los. Para colocar um na conta, exporte-o lá, entre e importe-o.",
+        "in_old_cloud": "A nuvem da versão antiga ainda tem livros seus; eles não passam sozinhos. Abra a versão nova em um computador que tinha a antiga, entre nesta conta e importe-os.",
+        "left_behind": "Este computador ainda tem uma biblioteca da versão antiga; o que ela nunca sincronizou não aparece aqui. Para recuperar: saia da conta, importe-a com “Importar Drifting 0.1”, exporte o projeto, entre e importe-o.",
+        "unfinished_library": "A biblioteca da versão antiga não terminou de ser importada."
       },
       "refused": {
-        "account_has_books": "Esta conta já tem livros; basta sincronizar."
+        "account_has_books": "Esta conta já teve livros na versão nova, então não dá para importar de novo; os livros da nuvem sincronizam sozinhos. O que a versão antiga deste dispositivo nunca sincronizou não vem junto: para recuperar, saia da conta e importe esta biblioteca com “Escolher pasta”.",
+        "other_account": "Esta biblioteca é de outra conta. Entre nessa conta e depois importe."
       },
       "summary": {
         "account_libraries_left_one": "{{count}} biblioteca de conta na pasta não foi importada",
@@ -305,6 +314,19 @@
         "differences_other": "{{count}} locais não estão exatamente como na versão 0.1",
         "from_caches_one": "{{count}} texto veio do cache e pode estar sem os últimos segundos",
         "from_caches_other": "{{count}} textos vieram do cache e podem estar sem os últimos segundos"
+      },
+      "failed": {
+        "in_use": "O Drifting antigo ainda está aberto. Feche-o e importe de novo.",
+        "newer": "Esta biblioteca 0.1 é mais nova do que esta versão conhece. Atualize o Drifting e depois importe.",
+        "no_space": "O disco está cheio e a importação não terminou. Libere espaço e importe de novo.",
+        "account_only": "A biblioteca antiga daqui é de uma conta. Entre nessa conta para importar.",
+        "not_a_library": "Não há nenhuma biblioteca do Drifting 0.1 nesta pasta.",
+        "damaged": "O arquivo desta biblioteca 0.1 está danificado e não pode ser lido. O original não foi alterado.",
+        "other": "A importação não terminou. A biblioteca 0.1 não foi alterada; você pode importar de novo."
+      },
+      "settings": {
+        "font": "A fonte do texto não veio junto: ela tinha sido importada na versão antiga. A fonte padrão é usada no lugar.",
+        "clamped": "“{{name}}” era {{old}}, fora do intervalo desta versão; agora é {{new}}."
       }
     },
     "v3": {
@@ -312,7 +334,8 @@
       "pending": "Opções de mapeamento necessárias antes da importação",
       "start": "Importar para nova biblioteca",
       "switching": "Abrindo a biblioteca concluída",
-      "title": "Importar para nova biblioteca"
+      "title": "Importar para nova biblioteca",
+      "unreadable": "Estes textos estão danificados na versão antiga e não podem ser lidos:"
     }
   },
   "importDialog": {
@@ -371,7 +394,9 @@
     "rule": "Separador",
     "saveFailed": "Não foi possível salvar",
     "title": "Título",
-    "unset": "Não definido"
+    "unset": "Não definido",
+    "bodyComing": "Este texto ainda está sendo baixado da nuvem.",
+    "bodyFailed": "Não foi possível baixar este texto da nuvem. Uma nova tentativa será feita automaticamente."
   },
   "libraryOpenFailed": {
     "cause": {
@@ -383,13 +408,15 @@
       "noPermission": "O Drifting não consegue ler nem gravar nesta pasta. Verifique as permissões dela.",
       "unknown": "Envie feedback.",
       "upgradeUnfinished": "Esta versão não conseguiu atualizá-la. Use a versão anterior do Drifting por enquanto e envie feedback.",
-      "upgradedUnopenable": "A biblioteca atualizada não abre. Envie feedback."
+      "upgradedUnopenable": "A biblioteca atualizada não abre. Envie feedback.",
+      "missing": "O arquivo da biblioteca não foi encontrado. Restaure de um backup ou crie uma nova biblioteca."
     },
     "feedbackMessage": "{{title}} ({{code}})",
     "keptBeforeUpgrade": "Uma cópia da biblioteca de antes da atualização foi guardada.",
     "retryUpgrade": "Tentar atualizar novamente",
     "title": "Não foi possível abrir a biblioteca",
-    "unchanged": "A biblioteca não foi alterada."
+    "unchanged": "A biblioteca não foi alterada.",
+    "startOver": "Criar uma nova biblioteca e manter a antiga"
   },
   "mirrorV5": {
     "acknowledgePreserved": "Entendi",
@@ -655,9 +682,15 @@
     "sync": {
       "backup": {
         "errors": {
-          "legacy": "Este é um backup do Drifting 0.1, que é lido por “Importar · Drifting 0.1”, e a importação não pôde começar agora. A biblioteca atual não foi alterada."
-        }
-      }
+          "legacy": "Este é um backup do Drifting 0.1, que é lido por “Importar · Drifting 0.1”, e a importação não pôde começar agora. A biblioteca atual não foi alterada.",
+          "noSpace": "Não há espaço suficiente no disco e a operação não terminou. A biblioteca atual não foi alterada. Libere algum espaço e tente de novo."
+        },
+        "unreadable": "{{count}} itens não puderam ser lidos e não estão no backup: {{names}}.",
+        "restoreSynced": "Esta biblioteca é sincronizada com a sua conta: depois de restaurada, ela é mesclada com a nuvem e as alterações feitas após o backup voltam.",
+        "exportContents": "Reúne todos os projetos, com as imagens e os PDFs originais, em um único arquivo .drifting. Serve para restaurar ou para levar a outro computador. Ajustes como tema, tamanho do texto e atalhos não vão junto."
+      },
+      "synced_title": "Seu trabalho fica neste dispositivo e é sincronizado com sua conta.",
+      "synced_sub": "Exporte uma cópia legível quando quiser."
     },
     "update": {
       "install_failed": "Não foi possível instalar o Drifting {{version}} quando você saiu da última vez. Esta versão não mudou; será tentado de novo na próxima saída.",
@@ -675,7 +708,8 @@
     },
     "agentProvider": "Provedor",
     "privacy": {
-      "crashReportsDesc": "Envia ao mantenedor o local dos erros, a versão e o sistema para diagnosticar falhas, sem seu nome de usuário nem as variáveis de ambiente. Em um computador, o relatório de uma falha leva um pequeno trecho da memória, que pode conter algumas palavras do manuscrito em uso. Pode ser desativado a qualquer momento."
+      "crashReportsDesc": "Envia ao mantenedor o local dos erros, a versão e o sistema para diagnosticar falhas, sem seu nome de usuário nem as variáveis de ambiente. Em um computador, o relatório de uma falha leva um pequeno trecho da memória, que pode conter algumas palavras do manuscrito em uso. Pode ser desativado a qualquer momento.",
+      "note_account": "Seu trabalho é salvo primeiro neste dispositivo. Só chega ao servidor Drifting ao conectar Hosted (projetos e recursos originais). Com a sincronização, preferências de aparência, tipografia e atalhos acompanham sua conta. Feedback enviado e diagnósticos de falha, se ativados acima, chegam ao mantenedor. Solicitações de IA vão diretamente ao provedor escolhido, sem passar pelo Drifting, sob os termos de dados e treinamento dele. Extensões MCP remotas adicionadas também usam a rede."
     }
   },
   "shell_ui": {
@@ -1060,7 +1094,9 @@
     "usageCount_other": "{{count}} locais",
     "usedIn": "Usado em",
     "viewList": "Lista",
-    "viewMasonry": "Mosaico"
+    "viewMasonry": "Mosaico",
+    "keptHere": "Passa de 64 MB: não é sincronizado e está só neste dispositivo.",
+    "keptElsewhere": "Passa de 64 MB: não é sincronizado e o arquivo está em outro dispositivo."
   },
   "v5Fill": {
     "attached": "Vinculado a",
@@ -1209,5 +1245,19 @@
   "feedback": {
     "retry": "Tentar de novo",
     "tooLong": "Mais de 5.000 caracteres: longo demais para enviar"
+  },
+  "notifications": {
+    "settingsUnreadable": "Não foi possível ler o arquivo de ajustes, e os ajustes padrão estão em uso. O arquivo antigo foi mantido como “{{file}}”.",
+    "rescued": {
+      "under": "“{{from}}” foi excluído definitivamente. O que outro dispositivo estava escrevendo ali continua aqui, agora em “{{home}}”: {{titles}}.",
+      "outermost": "“{{from}}” foi excluído definitivamente. O que outro dispositivo estava escrevendo ali continua aqui, agora no nível superior: {{titles}}.",
+      "lost": "Excluído definitivamente, junto com alterações que ainda não tinham sido sincronizadas: {{titles}}."
+    },
+    "gone": {
+      "trashed": "“{{title}}” foi para Excluídos recentemente.",
+      "purged": "“{{title}}” foi excluído definitivamente.",
+      "trashedElsewhere": "“{{title}}” foi para Excluídos recentemente em outro dispositivo.",
+      "purgedElsewhere": "“{{title}}” foi excluído definitivamente em outro dispositivo."
+    }
   }
 }
