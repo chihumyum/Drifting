@@ -116,7 +116,15 @@ impl Workspace {
         papers: bool,
         cx: &mut Context<Self>,
     ) {
-        let serial = self.toast.as_ref().map_or(0, |t| t.serial) + 1;
+        // The same notice again (every key while the disk is full) stays as it
+        // is, only longer: a new one would fade in from the start each time.
+        let again = self.toast.as_ref().filter(|t| {
+            t.shown && t.text == text && t.icon == icon && t.offer == offer && t.papers == papers
+        });
+        let serial = match again {
+            Some(shown) => shown.serial,
+            None => self.toast.as_ref().map_or(0, |t| t.serial) + 1,
+        };
         // A failure is read to its end; often it says what to do about it.
         let stays = if offer.is_some() || papers || icon == Icon::StatusWarning {
             OFFERED

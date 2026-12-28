@@ -1145,6 +1145,13 @@ impl Workspace {
             Err(error) => {
                 log::warn!("the book could not be read: {error}");
                 if std::mem::take(&mut self.shelf_if_unread) {
+                    // All Projects opens in its place, with nothing to go
+                    // back to.
+                    self.book_id.clear();
+                    self.book = Rc::new(Book::default());
+                    self.sync_active_book();
+                    crate::sync::notify_holder_released(cx);
+                    self.book_stale = false;
                     self.shelf_wanted = true;
                     cx.notify();
                 }

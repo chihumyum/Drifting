@@ -62,3 +62,46 @@ fn a_refused_asset_is_told_in_the_window_in_front(cx: &mut TestAppContext) {
     });
     assert_eq!(expected, expected_words);
 }
+
+/// X-saf-3: with the disk full every key said so again, and the notice faded
+/// in from nothing each time. The same one stays up, and longer.
+#[gpui::test]
+fn the_same_notice_again_only_stays_longer(cx: &mut TestAppContext) {
+    use std::time::Duration;
+    cx.update(|cx| {
+        let _ = dr_ui::init(cx);
+        dr_shell::init(
+            ShellInfo {
+                app_name: "Drifting Next",
+                bundle_id: "cc.drifting.next.dev",
+                version: VERSION,
+                url_scheme: "drifting-next-dev",
+                forced_appearance: None,
+            },
+            Services::default(),
+            SettingsFile::in_memory(),
+            cx,
+        );
+    });
+    let (view, cx) = cx.add_window_view(Workspace::new);
+    let say = |cx: &mut gpui::VisualTestContext, text: &'static str| {
+        view.update(cx, |ws, cx| {
+            ws.toast_error(text, cx);
+            ws.toast.clone().unwrap()
+        })
+    };
+    let first = say(cx, "没有存下来");
+    cx.executor().advance_clock(Duration::from_secs(4));
+    assert_eq!(say(cx, "没有存下来"), first, "the same notice");
+    cx.executor().advance_clock(Duration::from_secs(4));
+    assert_eq!(
+        view.read_with(cx, |ws, _| ws.toast.clone()),
+        Some(first.clone()),
+        "for six seconds from the last time"
+    );
+    let other = say(cx, "另一句");
+    assert_ne!(other, first);
+    cx.executor().advance_clock(Duration::from_secs(7));
+    cx.run_until_parked();
+    assert_eq!(view.read_with(cx, |ws, _| ws.toast.clone()), None);
+}

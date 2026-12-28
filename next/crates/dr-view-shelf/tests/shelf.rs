@@ -282,6 +282,35 @@ fn a_last_book_gone_opens_all_projects(cx: &mut TestAppContext) {
     assert!(view.read_with(cx, |ws, _| ws.book.id.is_empty()));
 }
 
+/// FRS-011: a last book that went to Recently Deleted meanwhile: 全部项目
+/// instead, with no way 「返回」 to a project that is not open.
+#[gpui::test]
+fn a_last_book_in_recently_deleted_opens_all_projects(cx: &mut TestAppContext) {
+    let (_dir, library) = library();
+    let book = library
+        .library()
+        .docs(None, Some("book"))
+        .unwrap()
+        .into_iter()
+        .find_map(|d| d.doc_id.strip_prefix("book:").map(str::to_owned))
+        .unwrap();
+    library
+        .call(
+            &Actor::User,
+            "book.trash",
+            serde_json::json!({"book": book}),
+        )
+        .unwrap();
+    let mut settings = SettingsFile::in_memory();
+    settings.set_last_book(&book);
+    let (view, cx) = setup_with(cx, library, settings);
+    wait_for(cx, |cx| {
+        cx.update(|window, _| window.refresh());
+        view.read_with(cx, |ws, _| ws.shelf_open)
+    });
+    assert!(view.read_with(cx, |ws, _| ws.book_id.is_empty() && ws.book.id.is_empty()));
+}
+
 /// DW (`WORKING-COPY-LOCAL`): a template's working copy is never the
 /// project the window opens on: one remembered as the last book opens
 /// 全部项目, it is no card there, and opening it remembers nothing.
