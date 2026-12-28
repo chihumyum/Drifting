@@ -131,6 +131,10 @@ impl RenderOnce for PageTurn {
                         .size_full()
                         .child(render(&key, 1.0, window, cx)),
                 )
+                // The page being turned away from is a picture: the pointer
+                // is the next page's. A press on both left the keyboard in
+                // the one about to go.
+                .child(div().absolute().top_0().left_0().size_full().occlude())
             })
             .child(
                 div()

@@ -5,14 +5,17 @@
 //! end ornament or an empty-chapter hint there. They are list items like the
 //! paragraphs: they scroll with the text, only the visible ones are built,
 //! and each is measured at its real height for the scrollbar and for jumps.
-//! A mouse press inside one stays there (the editor does not move its caret
-//! or take focus), so the host's buttons and fields work as usual.
+//! A mouse press inside a head stays there (the editor does not move its
+//! caret or take focus), so the host's buttons and fields work as usual. An
+//! end is the paper under the text: a press on it is the editor's, the caret
+//! going to the end of the text over it, unless what the host put there
+//! stops it.
 
 use std::{cell::RefCell, rc::Rc};
 
 use gpui::{
     AnyElement, App, InteractiveElement, IntoElement, MouseButton, ParentElement, Styled, Window,
-    canvas, div,
+    canvas, div, prelude::FluentBuilder as _,
 };
 
 use crate::layout::HeightIndex;
@@ -43,11 +46,12 @@ pub trait ChapterSlots: 'static {
 }
 
 /// A slot's list item: the host's element at full width, its height written
-/// to the editor's height index, mouse presses kept inside.
+/// to the editor's height index, mouse presses kept inside if `holds_press`.
 pub(crate) fn slot_item(
     item_ix: usize,
     heights: Rc<RefCell<HeightIndex>>,
     element: Option<AnyElement>,
+    holds_press: bool,
 ) -> AnyElement {
     let Some(element) = element else {
         // An empty end: nothing to draw, and no height.
@@ -57,7 +61,9 @@ pub(crate) fn slot_item(
     div()
         .w_full()
         .relative()
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .when(holds_press, |item| {
+            item.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        })
         .child(element)
         .child(
             canvas(
@@ -187,6 +193,32 @@ mod tests {
             editor.update(cx, |e, _| (e.selection().chapter, e.selection().head)),
             (1, 2)
         );
+
+        // A press on the paper under a chapter's text is the text's: the
+        // caret goes to its end, wherever across the paper the press is.
+        for (x, y) in [(120., 290.), (300., 240.), (760., 260.)] {
+            editor.update_in(cx, |e, window, cx| {
+                e.select(1, 2..2, window, cx);
+                window.blur(cx);
+                cx.notify();
+            });
+            let end = editor.update(cx, |e, _| {
+                let h = e.heights();
+                let h = h.borrow();
+                let above: f32 = (0..3).map(|ix| h.height(ix) as f32).sum();
+                above..above + h.height(3) as f32
+            });
+            assert!(end.contains(&y), "{y} is not in the end's {end:?}");
+            cx.simulate_click(point(px(x), px(y)), Modifiers::default());
+            draw(cx);
+            assert_eq!(
+                editor.update(cx, |e, _| (e.selection().chapter, e.selection().head)),
+                (0, 8)
+            );
+            let focused =
+                editor.update_in(cx, |e, window, cx| e.focus_handle(cx).is_focused(window));
+            assert!(focused, "and it can be typed at");
+        }
 
         // A new paragraph in chapter one: its end moves along.
         editor.update_in(cx, |e, window, cx| {

@@ -1470,14 +1470,19 @@ impl ProseEditor {
         true
     }
 
-    /// The chapter offset under a window position (nearest painted paragraph),
-    /// snapped to a grapheme boundary. Read from the lines as painted: with
+    /// The chapter offset under a window position (nearest painted paragraph;
+    /// under the text, its end), snapped to a grapheme boundary. Read from
+    /// the lines as painted: with
     /// marked text in one of them, positions after it are the committed
     /// text's, so the offset holds after the marked text is dropped.
     pub(crate) fn hit_test(&mut self, position: Point<Pixels>) -> Option<(usize, usize)> {
         let (painted, byte) = self.painted_at(position)?;
         let byte = painted.comp.map_or(byte, |comp| comp.to_line_byte(byte));
         let doc = &mut self.book.chapters[painted.chapter].doc;
+        // Under the text is its end, not the place in its last line.
+        if position.y >= painted.bounds.bottom() && painted.line + 1 == doc.visible_lines() {
+            return Some((painted.chapter, doc.max_cursor()));
+        }
         let line = doc.line(painted.line);
         let byte = segment::snap_grapheme(&line.text, byte);
         let inner = line.char_of_byte(byte);

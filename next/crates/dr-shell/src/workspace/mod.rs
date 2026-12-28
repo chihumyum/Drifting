@@ -553,8 +553,9 @@ pub struct Workspace {
     /// ⌘⇧L asked for the keyboard in the left column: the column takes it
     /// once it is drawn (KB).
     want_left_keyboard: bool,
-    /// A press on the paper began with the keyboard in the left column.
-    paper_press_from_left: bool,
+    /// A press on the paper began with the keyboard in the left column or
+    /// in the page's text.
+    paper_press_keeps_keyboard: bool,
     /// The left tabs modules draw, made the first time a pane shows them
     /// (pane slug and tab; `None`: no module draws it).
     /// The 帮手 tab a module draws, per pane slug (as the left panels).
@@ -834,7 +835,7 @@ impl Workspace {
             title_first: None,
             stay_keyboard: None,
             want_left_keyboard: false,
-            paper_press_from_left: false,
+            paper_press_keeps_keyboard: false,
             toast: None,
             toast_timer: None,
             structure_undo: undo::StructureUndo::default(),
@@ -2228,7 +2229,10 @@ impl Workspace {
         match self.top_layer() {
             Some(Layer::AccountMenu) => self.account_open = false,
             Some(Layer::CornerMenu) => self.corner_menu = None,
-            Some(Layer::Notifications) => self.notifications_open = false,
+            Some(Layer::Notifications) => {
+                self.notifications_open = false;
+                self.refocus(window, cx);
+            }
             Some(Layer::Projects) => self.set_projects_open(false, window, cx),
             Some(Layer::Search) => {
                 self.search = None;

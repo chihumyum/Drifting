@@ -1284,10 +1284,20 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The keyboard back to the page (closing Settings or a fill).
+    /// The keyboard back to the page (closing Settings or a fill): where it
+    /// was in it, so the author types on where the caret is; else the page's
+    /// own place when it is next drawn. On a phone only a tap brings the
+    /// keyboard up.
     pub(crate) fn refocus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.focused_editor = None;
-        self.focus.focus(window, cx);
+        let was = self
+            .gave_focus
+            .clone()
+            .filter(|handle| !self.is_phone() && self.front_page_holds(handle, window, cx));
+        match was {
+            Some(handle) => window.focus(&handle, cx),
+            None => self.focus.focus(window, cx),
+        }
         cx.notify();
     }
 
