@@ -2241,11 +2241,7 @@ impl Workspace {
             }
             // The structure's floating panel is a layer of its own over
             // the fill: the first Esc closes only the panel (W12Template).
-            Some(Layer::Fill) if self.close_fill_panel(cx) => self.refocus(window, cx),
-            Some(Layer::Fill) => {
-                self.exit_fill(window, cx);
-                self.refocus(window, cx);
-            }
+            Some(Layer::Fill) => self.dismiss_fill(window, cx),
             None => return false,
         }
         cx.notify();

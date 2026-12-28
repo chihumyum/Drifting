@@ -1073,9 +1073,20 @@ impl AgentPanel {
         self.fill_width = width;
         if width.is_some() {
             self.show_context_modal = false;
-            // A draft read in the transcript's place has a tab here.
-            if let Some(draft) = self.aside.draft.take() {
-                self.open_draft(draft, cx);
+            // A draft read in the transcript's place has a tab here. The
+            // shell says the width while it draws: the tab, whose column is
+            // in the book's memory, opens once it is done.
+            if self.aside.draft.is_some() {
+                let this = cx.weak_entity();
+                cx.defer(move |cx| {
+                    let _ = this.update(cx, |panel, cx| {
+                        if panel.docks()
+                            && let Some(draft) = panel.aside.draft.take()
+                        {
+                            panel.open_draft(draft, cx);
+                        }
+                    });
+                });
             }
         }
         cx.notify();
