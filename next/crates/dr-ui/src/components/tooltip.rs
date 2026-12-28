@@ -4,8 +4,8 @@
 //! UI body face for the label, and index face for an optional shortcut hint.
 
 use gpui::{
-    AnyView, App, AppContext as _, Context, IntoElement, ParentElement, Render, SharedString,
-    Styled, Window, div, prelude::FluentBuilder as _, px,
+    AnyView, App, AppContext as _, Context, InteractiveElement as _, IntoElement, ParentElement,
+    Render, SharedString, Styled, Window, div, prelude::FluentBuilder as _, px,
 };
 
 use crate::{fonts::Role, style::DrStyled, theme::Theme, tokens::radius};
@@ -79,6 +79,7 @@ impl Render for Tooltip {
         let s = theme.scale;
         div().pl(px(4.0)).pt(px(6.0)).child(
             div()
+                .debug_selector(|| "tooltip".into())
                 .max_w(px(280.0))
                 .px(px(8.0))
                 .py(px(4.0))
@@ -92,7 +93,10 @@ impl Render for Tooltip {
                 .items_center()
                 .gap(px(8.0))
                 .child(
+                    // As wide as its room, so that a long line goes on below.
                     div()
+                        .debug_selector(|| "tooltip-label".into())
+                        .min_w_0()
                         .font_role(Role::Ui)
                         .type_px(s.caption, s.line_caption)
                         .text_color(p.ink(1).solid())
