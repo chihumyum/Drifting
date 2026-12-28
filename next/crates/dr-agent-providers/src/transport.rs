@@ -503,8 +503,17 @@ impl ProviderDriver {
             let mut stream = response.bytes_stream();
             let mut terminal = Vec::new();
             let mut current_usage = Usage::default();
-            while let Some(chunk) = stream.next().await {
-                for wire in parser.push(&chunk?)? {
+            let mut open = true;
+            while open {
+                let wires = match stream.next().await {
+                    Some(chunk) => parser.push(&chunk?)?,
+                    None => {
+                        open = false;
+                        parser.finish()?;
+                        decoder.last_word().into_iter().collect()
+                    }
+                };
+                for wire in wires {
                     for mut event in decoder.push(&wire)? {
                         if let DriverEvent::ToolCall(call) = &event
                             && !request.tools.iter().any(|tool| tool.name == call.name)
@@ -551,7 +560,6 @@ impl ProviderDriver {
                     }
                 }
             }
-            parser.finish()?;
             if let Some(content) = decoder.finish()? {
                 if request.purpose.is_single() {
                     return Err(ProviderError::protocol(
@@ -771,6 +779,16 @@ impl Decoder {
             Self::Deepseek(d) => d.push(event),
             Self::Responses(d) => d.push(event),
             Self::Local(d) => d.push(event),
+        }
+    }
+    /// The end a server left out when it closed the connection.
+    fn last_word(&self) -> Option<crate::SseEvent> {
+        match self {
+            Self::Local(d) if d.is_done() => Some(crate::SseEvent {
+                event: None,
+                data: "[DONE]".into(),
+            }),
+            _ => None,
         }
     }
     fn finish(&self) -> Result<Option<Vec<Value>>> {

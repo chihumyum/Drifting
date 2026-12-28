@@ -381,6 +381,9 @@ impl Decoder {
         let reason = self.reason.as_deref().ok_or_else(|| {
             ProviderError::protocol("DeepSeek stream ended without finish reason")
         })?;
+        if reason == "length" {
+            return Err(ProviderError::cut());
+        }
         let usage = self
             .usage
             .ok_or_else(|| ProviderError::protocol("DeepSeek stream ended without usage"))?;
@@ -621,7 +624,13 @@ mod tests {
             let mut decoder = Decoder::new(0);
             decoder.push(&chunk(json!({"tool_calls":[{"index":0,"id":"call","function":{"name":"read","arguments":arguments}}]}), json!(reason))).unwrap();
             decoder.push(&usage()).unwrap();
-            assert!(decoder.push(&done()).is_err());
+            let error = decoder.push(&done()).unwrap_err();
+            // What was cut is not asked for again.
+            assert_eq!(
+                error.category == dr_agent::ModelErrorCategory::Length,
+                reason == "length"
+            );
+            assert_eq!(error.retryable, reason != "length");
         }
         assert!(
             Decoder::new(0)

@@ -403,7 +403,7 @@ impl ChatState {
                     self.run.provider_tools.push(activity.clone());
                 }
             }
-            Event::ToolProposed { call } | Event::ToolStarted { call } => {
+            Event::ToolProposed { call } | Event::ToolStarted { call, .. } => {
                 let started = matches!(row.event, Event::ToolStarted { .. });
                 let tool = self.tool(&call.id);
                 tool.call = Some(call.clone());

@@ -397,6 +397,9 @@ impl Decoder {
             .reason
             .as_deref()
             .ok_or_else(|| ProviderError::protocol("stream ended without finish reason"))?;
+        if reason == "length" {
+            return Err(ProviderError::cut());
+        }
         let has_tools = !self.calls.is_empty();
         // Older servers end a tool call with "stop".
         let finished = match reason {
@@ -447,6 +450,12 @@ impl Decoder {
         }));
         self.terminal = true;
         Ok(events)
+    }
+
+    /// Whether the server said why it ends, though not `[DONE]`: some of
+    /// those people set up themselves close the connection instead.
+    pub fn is_done(&self) -> bool {
+        !self.terminal && self.reason.is_some()
     }
 
     pub fn finish(&self) -> Result<Option<Vec<Value>>> {
@@ -683,7 +692,6 @@ mod tests {
     #[test]
     fn truncation_errors_and_disconnects_fail_closed() {
         for (deltas, reason) in [
-            (json!({"content":"cut"}), json!("length")),
             (json!({"content":"none"}), json!("tool_calls")),
             (
                 json!({"tool_calls":[{"index":0,"id":"a","function":{"name":"read","arguments":"{"}}]}),
@@ -702,10 +710,21 @@ mod tests {
             decoder.push(&delta(deltas, reason)).unwrap();
             assert!(decoder.push(&done()).is_err());
         }
+        for cut in [
+            json!({"content":"cut"}),
+            json!({"tool_calls":[{"index":0,"id":"a","function":{"name":"read","arguments":"{"}}]}),
+        ] {
+            let mut decoder = Decoder::new(0);
+            decoder.push(&delta(cut, json!("length"))).unwrap();
+            let error = decoder.push(&done()).unwrap_err();
+            assert_eq!(error.category, dr_agent::ModelErrorCategory::Length);
+            assert!(!error.retryable);
+        }
         let mut decoder = Decoder::new(0);
         decoder
             .push(&delta(json!({"content":"no reason"}), Value::Null))
             .unwrap();
+        assert!(!decoder.is_done());
         assert!(decoder.push(&done()).is_err());
         assert!(Decoder::new(0).finish().is_err());
         assert!(

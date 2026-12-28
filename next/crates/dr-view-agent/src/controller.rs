@@ -1008,6 +1008,8 @@ fn read_snapshot(
     }) {
         return Err("conversation belongs to another book".into());
     }
+    // One of its runs may have ended on a full disk: there may be room now.
+    let _ = resources.runtime.settle_failed(None);
     let mut entries = if info.is_some() {
         dr_agent::conversation(lib, id).map_err(string)?
     } else {
@@ -1037,7 +1039,14 @@ fn read_snapshot(
                 None => entries.push(entry.clone()),
             }
         }
-        runs.push(state.snapshot());
+        let mut run = state.snapshot();
+        if !run.state.is_terminal()
+            && let Some(error) = resources.runtime.unsettled(&session.session)
+        {
+            run.state = dr_agent::State::Failed;
+            run.error = Some(error);
+        }
+        runs.push(run);
     }
     let (entries, withdrawn) = without_rewound(entries, &mut runs);
     let context = runs.last().and_then(|run| {

@@ -53,7 +53,7 @@
 
 `Replay` 先进入本机日志，随 `AssistantMessage` 投影进会话文档；重放修复也保留它。搜索降级标志是回放元数据，不污染原始 wire items。`Usage` 保留输入、输出、缓存读取、缓存写入和推理 token；Anthropic 的 input 是未缓存输入，缓存读写单列，和旧版一致。
 
-错误投影为 `Authentication`、`Quota`、`Network`、`Unsupported`，另有无效响应和取消。`Event::ModelFailed` 提供稳定类别给面板；HTTP 正文、Key 和令牌不进入错误文本、日志或会话。已知认证状态不会因为错误正文断流而变成可重试网络错误。
+错误投影为 `Authentication`、`Quota`（问得太勤或这段时间的额度用完，过一会儿再来）、`Balance`（没有余额了，等也没用）、`Network`、`Unsupported`、`Length`（回答写到了模型一次能写的上限），另有无效响应和取消。`Length` 和 `Balance` 不重试：同样的问题还会停在同一个地方。流正常给完、只缺结尾的 `[DONE]` 一行，算完整的回答。`Event::ModelFailed` 提供稳定类别给面板；HTTP 正文、Key 和令牌不进入错误文本、日志或会话。已知认证状态不会因为错误正文断流而变成可重试网络错误。
 
 ## 接口与外壳里的挂接点
 

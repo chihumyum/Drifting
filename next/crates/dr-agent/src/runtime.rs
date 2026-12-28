@@ -80,11 +80,19 @@ struct Inner {
     options: Options,
     active: Mutex<HashSet<String>>,
     external_active: Mutex<HashSet<String>>,
+    /// Runs that are over and whose journal does not say so: the disk was
+    /// full. [`Runtime::settle_failed`] writes it once there is room.
+    unsettled: Mutex<HashMap<String, Unsettled>>,
     lifecycle: Mutex<()>,
     // Read groups overlap internally; whole groups and writes serialize
     // across all runs of this Runtime. F3 also keeps its own command gates.
     tool_gate: Arc<futures::lock::Mutex<()>>,
     executions: Arc<crate::tools::ToolExecutions>,
+}
+
+struct Unsettled {
+    conversation: ConversationId,
+    error: String,
 }
 
 #[derive(Clone)]
@@ -148,6 +156,7 @@ impl Runtime {
                 options,
                 active: Mutex::default(),
                 external_active: Mutex::default(),
+                unsettled: Mutex::default(),
                 lifecycle: Mutex::default(),
                 tool_gate: Arc::default(),
                 executions: Arc::default(),
@@ -236,6 +245,7 @@ impl Runtime {
     ) -> Result<RunHandle> {
         let _lifecycle = self.inner.lifecycle.lock().expect("runtime lifecycle");
         start.config.validate()?;
+        self.settle_failed(Some(&start.conversation))?;
         let has_images = !images.images.is_empty();
         if has_images {
             if mode != crate::long_task::StartMode::Author {
@@ -314,21 +324,34 @@ impl Runtime {
             })?;
             Ok(())
         })?;
-        let mut journal = Journal::open(lib.clone(), &session)?;
-        journal.append(Event::Configured {
-            config: start.config.clone(),
-        })?;
-        if mode == crate::long_task::StartMode::Automatic
-            || (start.input.trim().is_empty() && image_refs.is_empty())
-        {
-            journal.append(Event::Continuation { text:"Continue the same author request using the current durable task plan and evidence. Read the plan, reconcile structural drift when needed, and do the next actionable step. Do not repeat saved writes or claim completion without matching evidence.".into() })?;
-        } else {
-            journal.append(Event::UserMessage {
-                text: start.input,
-                images: image_refs,
-                skills: start.skills.clone(),
+        let leave = |error: String| {
+            self.inner.unsettled.lock().expect("unsettled runs").insert(
+                session.clone(),
+                Unsettled {
+                    conversation: start.conversation.clone(),
+                    error,
+                },
+            );
+        };
+        let begin = || -> Result<Journal> {
+            let mut journal = Journal::open(lib.clone(), &session)?;
+            journal.append(Event::Configured {
+                config: start.config.clone(),
             })?;
-        }
+            if mode == crate::long_task::StartMode::Automatic
+                || (start.input.trim().is_empty() && image_refs.is_empty())
+            {
+                journal.append(Event::Continuation { text:"Continue the same author request using the current durable task plan and evidence. Read the plan, reconcile structural drift when needed, and do the next actionable step. Do not repeat saved writes or claim completion without matching evidence.".into() })?;
+            } else {
+                journal.append(Event::UserMessage {
+                    text: start.input.clone(),
+                    images: image_refs,
+                    skills: start.skills.clone(),
+                })?;
+            }
+            Ok(journal)
+        };
+        let journal = begin().inspect_err(|error| leave(error.to_string()))?;
         let (sender, commands) = mpsc::unbounded();
         let (finished_tx, finished) = oneshot::channel();
         let state = Arc::new(Mutex::new(State::Streaming));
@@ -380,20 +403,18 @@ impl Runtime {
                         if worker.journal.flush().is_err() {
                             worker.journal.discard_unflushed();
                         }
-                        if let Ok(log) = events(&worker.journal.lib, &worker.journal.session, 0) {
-                            let _ = reconcile(&mut worker.journal, &log);
-                        }
                         // Do not claim durable failure if even the journal cannot
-                        // be appended. Startup recovery will mark it interrupted.
-                        if let Error::Provider(failure) = &error {
-                            let _ = worker.journal.append(Event::ModelFailed {
-                                failure: failure.clone(),
-                            });
+                        // be appended. It is written once there is room, or
+                        // startup recovery will mark it interrupted.
+                        if worker.fail(&error).is_err() {
+                            inner.unsettled.lock().expect("unsettled runs").insert(
+                                session_id.clone(),
+                                Unsettled {
+                                    conversation: worker.conversation.clone(),
+                                    error: error.to_string(),
+                                },
+                            );
                         }
-                        let _ = worker.journal.append(Event::Failed {
-                            error: error.to_string(),
-                        });
-                        let _ = worker.set_state(State::Failed);
                         Err(error)
                     }
                 };
@@ -429,6 +450,29 @@ impl Runtime {
     /// or a RunHandle's completion boundary.
     pub fn drain_tools(&self) -> BoxFuture<'static, Result<()>> {
         self.inner.executions.drain()
+    }
+
+    /// What ended `session`, when it is over and its journal does not say so.
+    pub fn unsettled(&self, session: &str) -> Option<String> {
+        let unsettled = self.inner.unsettled.lock().expect("unsettled runs");
+        unsettled.get(session).map(|run| run.error.clone())
+    }
+
+    /// Writes the ends of the runs that could not write their own, the disk
+    /// having been full. The error: those of `conversation` still cannot, and
+    /// it cannot go on before they do.
+    pub fn settle_failed(&self, conversation: Option<&ConversationId>) -> Result<()> {
+        let mut unsettled = self.inner.unsettled.lock().expect("unsettled runs");
+        let mut result = Ok(());
+        unsettled.retain(|session, run| {
+            let written = settle(self.inner.ws.library(), session, &run.error);
+            let left = written.is_err();
+            if left && conversation == Some(&run.conversation) {
+                result = written;
+            }
+            left
+        });
+        result
     }
 
     /// Startup recovery, before creating runs. Replays the conversation
@@ -545,6 +589,25 @@ fn is_settled(lib: &dr_store::Library, session: &str, mark: Option<&String>) -> 
     Ok(lib.agent_event(session, seq)?.is_some() && lib.agent_events(session, seq)?.is_empty())
 }
 
+/// Closes the journal of a run that failed.
+fn settle(lib: &dr_store::Library, session: &str, error: &str) -> Result<()> {
+    let (mut journal, log) = Journal::open_with_log(lib.clone(), session)?;
+    let over = log.iter().rev().find_map(|e| match e.event {
+        Event::StateChanged { state } => Some(state.is_terminal()),
+        _ => None,
+    });
+    if over == Some(true) {
+        return Ok(());
+    }
+    reconcile(&mut journal, &log)?;
+    journal.append(Event::Failed {
+        error: error.into(),
+    })?;
+    journal.append(Event::StateChanged {
+        state: State::Failed,
+    })
+}
+
 fn reconcile(journal: &mut Journal, log: &[JournalEvent]) -> Result<()> {
     let turn = journal.turn;
     let mut pending = HashMap::new();
@@ -597,7 +660,7 @@ fn reconcile(journal: &mut Journal, log: &[JournalEvent]) -> Result<()> {
                 }
             }
             Event::ToolProposed { call } => {
-                pending.insert(call.id.clone(), event.turn);
+                pending.insert(call.id.clone(), (event.turn, false));
                 if let Some(message) = &mut partial {
                     message
                         .blocks
@@ -605,8 +668,8 @@ fn reconcile(journal: &mut Journal, log: &[JournalEvent]) -> Result<()> {
                 }
             }
             Event::AssistantMessage { .. } => partial = None,
-            Event::ToolStarted { call } => {
-                pending.insert(call.id.clone(), event.turn);
+            Event::ToolStarted { call, external } => {
+                pending.insert(call.id.clone(), (event.turn, *external));
             }
             Event::ToolFinished { result } => {
                 pending.remove(&result.call);
@@ -621,14 +684,19 @@ fn reconcile(journal: &mut Journal, log: &[JournalEvent]) -> Result<()> {
     }
     let mut calls: Vec<_> = pending.into_iter().collect();
     calls.sort();
-    for (call, turn) in calls {
+    for (call, (turn, external)) in calls {
         journal.turn = turn;
         let settlements = settlement_refs(&journal.lib, &journal.session, turn, Some(&call))?;
         journal.append(Event::ToolFinished {
             result: ToolResult {
                 call,
                 status: ToolStatus::Interrupted,
-                output: json!({"reason":"interrupted; effects reconciled from durable receipts"}),
+                // No receipt says what happened outside the App.
+                output: if external {
+                    json!({"reason":"interrupted; the remote outcome is unknown. It may have been done: check, or ask the author, before calling it again","outcome":"unknown"})
+                } else {
+                    json!({"reason":"interrupted; effects reconciled from durable receipts"})
+                },
                 settlements,
             },
         })?;
@@ -726,6 +794,21 @@ impl FlushTimer {
 }
 
 impl Worker {
+    /// Writes the end of a run that `error` ended.
+    fn fail(&mut self, error: &Error) -> Result<()> {
+        let log = events(&self.journal.lib, &self.journal.session, 0)?;
+        reconcile(&mut self.journal, &log)?;
+        if let Error::Provider(failure) = error {
+            self.journal.append(Event::ModelFailed {
+                failure: failure.clone(),
+            })?;
+        }
+        self.journal.append(Event::Failed {
+            error: error.to_string(),
+        })?;
+        self.set_state(State::Failed)
+    }
+
     fn set_state(&mut self, state: State) -> Result<()> {
         self.journal.append(Event::StateChanged { state })?;
         *self.state.lock().expect("runtime state") = state;
@@ -1271,7 +1354,14 @@ impl Worker {
     }
 
     async fn group(&mut self, group: Vec<(ToolCall, ToolDescriptor)>) -> Result<()> {
-        let gate = self.inner.tool_gate.clone();
+        // What an external tool does is not in the library, and it may take
+        // minutes to answer: no other run waits for it, and Stop does not.
+        let external = group[0].1.policy == ToolPolicy::ExternalPlugin;
+        let gate = if external {
+            Arc::default()
+        } else {
+            self.inner.tool_gate.clone()
+        };
         let guard = gate.lock().fuse();
         futures::pin_mut!(guard);
         let _guard = loop {
@@ -1318,8 +1408,10 @@ impl Worker {
                 )?;
                 continue;
             }
-            self.journal
-                .append(Event::ToolStarted { call: call.clone() })?;
+            self.journal.append(Event::ToolStarted {
+                call: call.clone(),
+                external,
+            })?;
             pending.insert(call.id.clone(), call.clone());
             let cx = ToolContext {
                 book: self.book.clone(),
@@ -1358,6 +1450,9 @@ impl Worker {
                         // Even a full disk must not detach an entered write.
                         self.cancel.cancel();
                         control_error = Some(error);
+                    }
+                    if external && self.halted() {
+                        self.cancel.cancel();
                     }
                     // Entered writes cannot be dropped: they might be in F2's
                     // transaction. Wait, reconcile receipts, then terminate.

@@ -634,7 +634,10 @@ fn lost_run(f: &Fixture, conversation: &ConversationId, session: &str, thinking:
             arguments: json!({}),
         };
         log.push(Event::ToolProposed { call: call.clone() });
-        log.push(Event::ToolStarted { call });
+        log.push(Event::ToolStarted {
+            call,
+            external: false,
+        });
     }
     for (seq, event) in log.into_iter().enumerate() {
         append(f.lib(), session, seq as i64, 1, event);
