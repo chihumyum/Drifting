@@ -51,7 +51,7 @@ pub(super) const LEGEND_CLEAR: f32 = 14.0;
 
 /// The least a row leaves for its name, its fold and its mark, however deep:
 /// from there on the rows below one another stand in one column.
-const NAME_LEAST: f32 = 120.0;
+const NAME_LEAST: f32 = 156.0;
 
 /// Whether `id` is framed in the compact index: a level something is shown
 /// in as a name tile, an entry holding none living there or anything
