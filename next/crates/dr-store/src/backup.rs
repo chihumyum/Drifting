@@ -907,9 +907,14 @@ impl Library {
             )?;
         }
         sync_file(&candidate)?;
-        let pre_restore = save_pre_restore(&paths, staged, &options, &mut reporter)?;
+        let (pre_restore, log) = save_pre_restore(&paths, staged, &options, &mut reporter)?;
         merge_assets(&staged.dir, &paths.assets, &manifest, &mut reporter)?;
         reporter.step(Step::Replace, 0)?;
+        // What the log holds of a database that does not open is kept, and
+        // must not stop the replacement.
+        if let Some(log) = log {
+            fs::remove_file(log)?;
+        }
         migrate::remove_sidecars(&paths.db)?;
         durable_replace_file(&candidate, &paths.db)?;
         let summary = staged.summary.clone();
@@ -956,14 +961,15 @@ impl Library {
 
 /// Save the closed library in `paths` as a pre-restore package; when its
 /// database cannot be read (the reason to restore, often), copy the raw
-/// database file and its log instead, and when it is missing the log alone;
-/// a log copied so is out of the replacement's way. Keeps the newest [`PRE_RESTORE_KEPT`].
+/// database file and its log instead, and when it is missing the log alone.
+/// Returns what was saved, and the log a copy was made of. Keeps the newest
+/// [`PRE_RESTORE_KEPT`].
 fn save_pre_restore(
     paths: &LibraryPaths,
     staged: &StagedBackup,
     options: &LibraryOptions,
     reporter: &mut Reporter<'_, '_>,
-) -> Result<Option<PathBuf>> {
+) -> Result<(Option<PathBuf>, Option<PathBuf>)> {
     let wal = paths.db.with_file_name("library.sqlite-wal");
     let has_bytes = |p: &Path| fs::metadata(p).is_ok_and(|m| m.is_file() && m.len() > 0);
     let dir = paths.safety_snapshots.join(PRE_RESTORE_DIR);
@@ -975,11 +981,10 @@ fn save_pre_restore(
             fs::create_dir_all(&dir)?;
             let kept = dir.join(format!("{stamp}.sqlite-wal"));
             atomic_copy_capped(&wal, &kept, DATABASE_LIMIT)?;
-            fs::remove_file(&wal)?;
             retain_pre_restore(&dir)?;
-            return Ok(Some(kept));
+            return Ok((Some(kept), Some(wal)));
         }
-        return Ok(None);
+        return Ok((None, None));
     }
     fs::create_dir_all(&dir)?;
     let snapshot = staged.dir.join("pre-restore.sqlite");
@@ -1001,6 +1006,7 @@ fn save_pre_restore(
         .map(|_| ())
     })();
     let _ = fs::remove_file(&snapshot);
+    let mut log = None;
     let saved = match packaged {
         Ok(()) => package,
         Err(e) if is_cancelled(&e) => return Err(e),
@@ -1017,15 +1023,13 @@ fn save_pre_restore(
                     &raw.with_file_name(format!("{stamp}.sqlite-wal")),
                     DATABASE_LIMIT,
                 )?;
-                // Kept beside the raw copy: what it holds of a database
-                // that does not open must not stop the replacement.
-                fs::remove_file(&wal)?;
+                log = Some(wal);
             }
             raw
         }
     };
     retain_pre_restore(&dir)?;
-    Ok(Some(saved))
+    Ok((Some(saved), log))
 }
 
 fn retain_pre_restore(dir: &Path) -> Result<()> {

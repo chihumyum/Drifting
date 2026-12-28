@@ -862,6 +862,10 @@ fn a_backup_is_restored_where_only_the_log_of_the_library_is_left() {
     let root = dir.path().join("library");
     let lib = open(&root);
     create_in(&lib, "node:a", "book-1", "第一章");
+    let png = dir.path().join("a.png");
+    fs::write(&png, b"\x89PNG one").unwrap();
+    lib.import_asset(&source("book-1", "asset-1", &png))
+        .unwrap();
     let package = dir.path().join("good.drifting");
     lib.export_backup(&package, &HashMap::new()).unwrap();
     lib.close().unwrap();
@@ -875,6 +879,12 @@ fn a_backup_is_restored_where_only_the_log_of_the_library_is_left() {
         }
         assert!(Library::open(&root, options()).is_err());
         let staged = backup::stage(&root, &package, VERSION).unwrap();
+        // Stopped before the replacement, it is still where it was.
+        let stopped = Library::restore_staged_with(&root, &staged, options(), &mut |p| {
+            p.step != backup::Step::CopyAssets
+        });
+        assert!(stopped.is_err());
+        assert_eq!(fs::read(&wal).unwrap(), b"the last words", "{left}");
         let (lib, outcome) = Library::restore_staged(&root, &staged, options()).unwrap();
         assert_eq!(body(&lib, "node:a"), "第一章\n");
         lib.close().unwrap();
