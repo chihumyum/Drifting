@@ -1740,7 +1740,7 @@ impl<'a> BookTxnV3<'a> {
     }
 
     pub(crate) fn entity(&self, root: &str, id: &str) -> Result<LoroMap> {
-        Ok(self.view.doc.get_map(root).nested(id)?)
+        self.view.doc.get_map(root).nested(id)
     }
 
     fn import_seed(&self, key: &str, write: impl FnOnce(&LoroDoc) -> Result<()>) -> Result<()> {

@@ -133,7 +133,7 @@ setters!(AssetWriter {
 
 impl CatalogTxn<'_> {
     pub(super) fn entity(&self, root: &str, id: &str) -> Result<LoroMap> {
-        Ok(self.view.doc.get_map(root).nested(id)?)
+        self.view.doc.get_map(root).nested(id)
     }
     pub fn asset(&mut self, id: &AssetId) -> Result<AssetWriter> {
         Ok(AssetWriter {

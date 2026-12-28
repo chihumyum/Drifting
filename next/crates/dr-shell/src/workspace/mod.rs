@@ -1355,7 +1355,7 @@ impl Workspace {
             }
             self.changed(cx);
             if self.editors.len() < prev_editors {
-                cx.defer(|cx| crate::sync::notify_holder_released(cx));
+                cx.defer(crate::sync::notify_holder_released);
             }
         }
         // The editors fold their documents' changes in themselves.
@@ -1469,7 +1469,7 @@ impl Workspace {
         self.release_words(cx);
         if released {
             // After the pages closed above are let go of.
-            cx.defer(|cx| crate::sync::notify_holder_released(cx));
+            cx.defer(crate::sync::notify_holder_released);
         }
         if self.book.is_empty() {
             return;

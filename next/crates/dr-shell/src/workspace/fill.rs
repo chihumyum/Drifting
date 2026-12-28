@@ -223,6 +223,9 @@ impl FillState {
     }
 }
 
+/// Closes a panel lying over a fill, saying whether there was one.
+type ClosePanel = Box<dyn FnOnce(&mut App) -> bool>;
+
 impl Workspace {
     pub(crate) fn set_tab_fill_layout(
         &mut self,
@@ -776,7 +779,7 @@ impl Workspace {
     /// the right), saying whether there was one. The panel may read the
     /// workspace to answer (which columns the Agent shows is in the book's
     /// memory): call it once the workspace is let go of.
-    fn fill_panel(&self) -> Option<Box<dyn FnOnce(&mut App) -> bool>> {
+    fn fill_panel(&self) -> Option<ClosePanel> {
         if self.is_filled(FillPlace::Left) {
             let sidebar = self.left_fill_sidebar()?;
             return Some(Box::new(move |cx| {
