@@ -352,7 +352,9 @@ fn pointer_on_target(
     window: &Window,
     cx: &mut App,
 ) {
-    if crate::scroll_activity::is_scrolling(cx) {
+    // Something carried past a thing does not point at it, and GPUI would
+    // not say when it has gone by.
+    if crate::scroll_activity::is_scrolling(cx) || cx.has_active_drag() {
         return;
     }
     state.update(cx, |s, cx| {

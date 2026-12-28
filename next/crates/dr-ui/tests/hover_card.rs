@@ -6,8 +6,9 @@ use std::{cell::Cell, rc::Rc, time::Duration};
 
 use dr_ui::components::HoverCard;
 use gpui::{
-    Context, IntoElement, Modifiers, ParentElement as _, Render, ScrollDelta, ScrollEvent,
-    Styled as _, TestAppContext, VisualTestContext, Window, div, point, px,
+    AppContext as _, Context, InteractiveElement as _, IntoElement, Modifiers, ParentElement as _,
+    Render, ScrollDelta, ScrollEvent, StatefulInteractiveElement as _, Styled as _, TestAppContext,
+    VisualTestContext, Window, div, point, px,
 };
 
 struct Host {
@@ -302,4 +303,75 @@ fn force_open_false_suppresses_waiting_and_reopens_when_lifted_over_target(
         !open(cx, &builds),
         "re-suppressing must dismiss open hover card"
     );
+}
+
+/// A thing to carry, over two things with cards.
+struct Carried {
+    builds: Rc<Cell<usize>>,
+}
+
+struct Ghost;
+
+impl Render for Ghost {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().size(px(10.0))
+    }
+}
+
+impl Render for Carried {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let builds = self.builds.clone();
+        let row = |id: &'static str| div().id(id).w(px(120.0)).h(px(30.0));
+        div()
+            .size_full()
+            .child(row("carried").on_drag((), |_, _, _, cx| cx.new(|_| Ghost)))
+            .child(row("passed").child(HoverCard::new(
+                "passed-card",
+                div().w(px(120.0)).h(px(30.0)).child("林岚"),
+                move |_, _| {
+                    builds.set(builds.get() + 1);
+                    div().w(px(100.0)).h(px(60.0)).into_any_element()
+                },
+            )))
+            .child(row("target").on_drop(|_: &(), _, _| {}))
+    }
+}
+
+/// What a carried thing passes does not open its card, which nothing would
+/// close again.
+#[gpui::test]
+fn carrying_something_past_a_thing_leaves_its_card_shut(cx: &mut TestAppContext) {
+    let builds = Rc::new(Cell::new(0));
+    let b = builds.clone();
+    let (_, cx) = cx.add_window_view(move |_, _| Carried { builds: b });
+    frame(cx);
+    let held = Some(gpui::MouseButton::Left);
+    cx.simulate_mouse_down(
+        point(px(10.0), px(10.0)),
+        gpui::MouseButton::Left,
+        Modifiers::default(),
+    );
+    for y in [16.0, 24.0, 40.0, 44.0, 48.0] {
+        cx.simulate_mouse_move(point(px(12.0), px(y)), held, Modifiers::default());
+        frame(cx);
+    }
+    wait(cx, 300);
+    assert!(!open(cx, &builds), "opened under what is carried");
+    cx.simulate_mouse_move(point(px(12.0), px(75.0)), held, Modifiers::default());
+    frame(cx);
+    cx.simulate_mouse_up(
+        point(px(12.0), px(75.0)),
+        gpui::MouseButton::Left,
+        Modifiers::default(),
+    );
+    frame(cx);
+    cx.simulate_mouse_move(point(px(600.0), px(500.0)), None, Modifiers::default());
+    wait(cx, 3000);
+    assert!(!open(cx, &builds), "stayed after the drop");
+
+    // Pointed at, it opens as before.
+    cx.simulate_mouse_move(point(px(12.0), px(44.0)), None, Modifiers::default());
+    frame(cx);
+    wait(cx, 240);
+    assert!(open(cx, &builds));
 }
