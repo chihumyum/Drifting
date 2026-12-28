@@ -529,6 +529,7 @@ impl TypedFields {
                                 if settlement::accepts(cx) {
                                     input.draft = value.clone();
                                     input.dirty = true;
+                                    settlement::typed(cx);
                                 } else {
                                     area.update(cx, |a, cx| a.set_text(input.draft.clone(), cx));
                                 }
@@ -1734,6 +1735,23 @@ impl Drafts for TypedFields {
             Drain::Ready
         } else {
             Drain::Failed(t(cx, dr_i18n::keys::k4_pages::SAVE_FAILED).to_string())
+        }
+    }
+
+    fn rest(&mut self, cx: &mut Context<Self>) {
+        let mut ready = Vec::new();
+        for def in &self.host.module.config.defs {
+            let Some(input) = self.inputs.get(&def.id).filter(|i| i.dirty) else {
+                continue;
+            };
+            if input.area.read(cx).is_composing() {
+                settlement::typed(cx);
+            } else if parse(def, &input.draft).is_some() {
+                ready.push(def.id.clone());
+            }
+        }
+        for id in ready {
+            self.flush(&id, cx);
         }
     }
 }

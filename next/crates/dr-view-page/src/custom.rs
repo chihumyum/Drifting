@@ -508,6 +508,7 @@ impl CustomModule {
                     if settlement::accepts(cx) {
                         input.draft = text.clone();
                         input.dirty = true;
+                        settlement::typed(cx);
                     } else {
                         area.update(cx, |a, cx| a.set_text(input.draft.clone(), cx));
                     }
@@ -1739,5 +1740,19 @@ impl Drafts for CustomModule {
             return Drain::Failed(t(cx, error).to_string());
         }
         Drain::Ready
+    }
+
+    fn rest(&mut self, cx: &mut Context<Self>) {
+        let mut ready = Vec::new();
+        for (key, input) in self.inputs.iter().filter(|(_, i)| i.dirty) {
+            if input.area.read(cx).is_composing() {
+                settlement::typed(cx);
+            } else if typed_value(input.slot.kind, &input.draft).is_some() {
+                ready.push(key.clone());
+            }
+        }
+        for key in ready {
+            self.flush(&key, cx);
+        }
     }
 }

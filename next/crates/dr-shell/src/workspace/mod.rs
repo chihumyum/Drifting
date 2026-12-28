@@ -1103,7 +1103,9 @@ impl Workspace {
                     for target in &gone {
                         self.nav.forget(target);
                         let key = target.key();
-                        self.editors.remove(&key);
+                        if let Some(page) = self.editors.remove(&key) {
+                            crate::release::store_drafts_of(page, cx);
+                        }
                         self.page_panels.remove(&key);
                         self.page_tabs.remove(&key);
                     }
@@ -1291,14 +1293,16 @@ impl Workspace {
             for target in &gone {
                 self.nav.forget(target);
                 let key = target.key();
-                self.editors.remove(&key);
+                if let Some(page) = self.editors.remove(&key) {
+                    crate::release::store_drafts_of(page, cx);
+                }
                 self.turning_editors.remove(&key);
                 self.page_panels.remove(&key);
                 self.page_tabs.remove(&key);
             }
             self.changed(cx);
             if self.editors.len() < prev_editors {
-                crate::sync::notify_holder_released(cx);
+                cx.defer(|cx| crate::sync::notify_holder_released(cx));
             }
         }
         // The editors fold their documents' changes in themselves.
@@ -1393,6 +1397,7 @@ impl Workspace {
                 self.turning_editors.insert(key, editor);
                 kept_for_turn = true;
             } else {
+                crate::release::store_drafts_of(editor, cx);
                 released = true;
             }
         }
@@ -1410,7 +1415,8 @@ impl Workspace {
         }
         self.release_words(cx);
         if released {
-            crate::sync::notify_holder_released(cx);
+            // After the pages closed above are let go of.
+            cx.defer(|cx| crate::sync::notify_holder_released(cx));
         }
         if self.book.is_empty() {
             return;
@@ -1775,21 +1781,24 @@ impl Workspace {
         window: &mut Window,
         cx: &mut App,
     ) -> bool {
+        let keyboard = window.focused(cx);
         let leaving = this
             .update(cx, |ws, cx| {
                 let leaving = ws.in_working_copy();
                 if leaving {
                     ws.close_over_working_copy(window, cx);
+                } else {
+                    ws.focus.focus(window, cx);
                 }
                 leaving
             })
             .unwrap_or(false);
-        if leaving {
-            // The field that had the keyboard hands over what is typed in
-            // it now, while the working copy is still the open book.
-            window.refresh();
-            window.draw(cx).clear(cx);
-        }
+        // The field that had the keyboard is left, and what is typed in the
+        // fields stored, while their views (and a working copy's book) are
+        // still there.
+        window.refresh();
+        window.draw(cx).clear(cx);
+        crate::release::store_drafts(cx);
         let decision = this
             .update(cx, |ws, cx| {
                 if leaving && ws.show_shelf(window, cx) {
@@ -1803,6 +1812,10 @@ impl Workspace {
                         dr_view_stats::flush(cx);
                         Settings::flush(cx);
                         crate::tray::hide_window(window);
+                        // The window comes back as it was.
+                        if let Some(keyboard) = &keyboard {
+                            keyboard.focus(window, cx);
+                        }
                         Some(false)
                     }
                     Some(dr_platform::tray::WindowCloseDecision::QuitProcess) => None,

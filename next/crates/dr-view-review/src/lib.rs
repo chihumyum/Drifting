@@ -133,6 +133,34 @@ pub fn auto_links_changed(cx: &mut App) {
     }
 }
 
+/// The system ends the app (`dr_shell::release::before_exit`): the drafts are
+/// kept, the open sheets' bodies are sent, and the future waits for those
+/// writes alone.
+pub fn settle_before_exit(cx: &mut App) -> futures::future::BoxFuture<'static, ()> {
+    use futures::FutureExt as _;
+
+    composer::keep_drafts(cx);
+    let views: Vec<Entity<ReviewView>> = cx
+        .try_global::<Hub>()
+        .map(|h| h.views.values().cloned().collect())
+        .unwrap_or_default();
+    let mut writes = Vec::new();
+    for view in views {
+        view.update(cx, |v, cx| v.flush_sheet_edit(false, cx));
+        writes.extend(view.read(cx).sheet_write.clone());
+    }
+    let executor = cx.background_executor().clone();
+    async move {
+        while writes
+            .iter()
+            .any(|writing| writing.load(std::sync::atomic::Ordering::SeqCst))
+        {
+            executor.timer(std::time::Duration::from_millis(2)).await;
+        }
+    }
+    .boxed()
+}
+
 /// Flushes any dirty comment drafts across all live Review views and awaits
 /// in-flight writes before the library is released.
 ///
@@ -143,6 +171,7 @@ pub fn settle_for_release(
 ) -> futures::future::LocalBoxFuture<'static, Result<(), String>> {
     use futures::FutureExt as _;
 
+    composer::keep_drafts(cx);
     let views: Vec<Entity<ReviewView>> = cx
         .try_global::<Hub>()
         .map(|h| h.views.values().cloned().collect())

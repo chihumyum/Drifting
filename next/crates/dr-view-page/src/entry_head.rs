@@ -74,6 +74,8 @@ struct Draft {
     failed: bool,
     /// Stored; the book has not said so yet.
     awaiting: bool,
+    /// The keyboard is in the title: the field keeps what it shows.
+    typing: bool,
 }
 
 impl Draft {
@@ -84,10 +86,13 @@ impl Draft {
             writing: false,
             failed: false,
             awaiting: false,
+            typing: false,
         }
     }
+    /// A title is stored without the space around it; while the author is
+    /// still typing, that space alone is nothing to store.
     fn dirty(&self) -> bool {
-        self.text != self.base
+        self.text != self.base && !(self.typing && self.text.trim() == self.base)
     }
     /// The book says the title is `value`: shown unless the author is
     /// typing or a write of theirs is pending or refused.
@@ -96,6 +101,10 @@ impl Draft {
             self.awaiting = false;
         }
         if self.writing || self.failed || self.dirty() || self.awaiting {
+            return false;
+        }
+        if self.typing && self.text.trim() == value {
+            self.base = value.into();
             return false;
         }
         self.text = value.into();
@@ -210,8 +219,13 @@ impl EntryHead {
             return;
         }
         match event {
-            FieldEvent::Changed(value) => self.draft.text = value.clone(),
+            FieldEvent::Changed(value) => {
+                self.draft.text = value.clone();
+                self.draft.typing = true;
+                settlement::typed(cx);
+            }
             FieldEvent::Submitted(_) => {
+                self.draft.typing = false;
                 self.save(false, cx);
                 // Enter hands the caret to the text, when there is one.
                 let body = self
@@ -224,7 +238,10 @@ impl EntryHead {
                     None => window.blur(cx),
                 }
             }
-            FieldEvent::Blurred => self.save(false, cx),
+            FieldEvent::Blurred => {
+                self.draft.typing = false;
+                self.save(false, cx);
+            }
             FieldEvent::Cancelled => {
                 // A write already accepted, or one refused, stays for retry:
                 // Esc cannot take it back.
@@ -233,6 +250,7 @@ impl EntryHead {
                 }
                 let base = self.draft.base.clone();
                 self.draft.text = base.clone();
+                self.draft.typing = false;
                 self.title.update(cx, |f, cx| f.set_text(base, cx));
                 window.blur(cx);
             }
@@ -302,7 +320,7 @@ impl EntryHead {
                             let untouched = draft.text == sent;
                             draft.base = saved.clone();
                             draft.awaiting = true;
-                            if untouched {
+                            if untouched && !draft.typing {
                                 draft.text = saved.clone();
                                 head.title.update(cx, |f, cx| f.set_text(saved, cx));
                             }
@@ -416,6 +434,14 @@ impl Drafts for EntryHead {
             return Drain::Failed(t(cx, keys::k4_pages::SAVE_FAILED).to_string());
         }
         Drain::Ready
+    }
+
+    fn rest(&mut self, cx: &mut Context<Self>) {
+        if self.title.read(cx).is_composing() {
+            settlement::typed(cx);
+        } else if !self.draft.text.trim().is_empty() {
+            self.save(false, cx);
+        }
     }
 }
 

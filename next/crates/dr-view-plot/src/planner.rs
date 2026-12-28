@@ -2267,6 +2267,10 @@ impl Render for ClearDialog {
 }
 
 impl Drafts for PlotPlanner {
+    fn rest(&mut self, cx: &mut Context<Self>) {
+        self.store_typed(cx);
+    }
+
     fn drain(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Drain {
         self.store_typed(cx);
         self.pump_ratio(cx);

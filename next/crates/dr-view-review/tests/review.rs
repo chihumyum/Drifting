@@ -17,8 +17,8 @@ use dr_view_review::{
 };
 use dr_workspace::{Actor, NavTarget, Workspace, WorkspaceOptions, library_options};
 use gpui::{
-    Context, Entity, IntoElement, ParentElement, Render, Styled, TestAppContext, VisualTestContext,
-    Window, div,
+    AppContext as _, Context, Entity, IntoElement, ParentElement, Render, Styled, TestAppContext,
+    VisualTestContext, Window, div,
 };
 use serde_json::{Value, json};
 
@@ -310,6 +310,70 @@ fn the_composer_writes_a_comment_on_the_selection(cx: &mut TestAppContext) {
     // Written: chosen, so the editor draws its sand along its rows.
     let jump = cx.update(|_, cx| ReviewFocus::get(cx).jump.map(|j| j.comment));
     assert_eq!(jump.as_deref(), made["id"].as_str());
+}
+
+/// A comment not saved yet is kept as a draft of its place: it is there when
+/// the composer opens on the same words again, in this run or the next.
+#[gpui::test]
+fn an_unsaved_comment_is_still_there_when_its_composer_opens_again(cx: &mut TestAppContext) {
+    let e = env();
+    let one = chapter(&e, "一", "雨夜，钟楼停了。");
+    let two = chapter(&e, "二", "天亮了。");
+    cx.executor().allow_parking();
+    let (_, cx) = cx.add_window_view(|_, _| gpui::Empty);
+    let open = |chapter: &str, cx: &mut VisualTestContext| {
+        let ws = e.ws.clone();
+        cx.update(|window, cx| {
+            cx.new(|cx| {
+                CommentComposer::new(
+                    ws,
+                    e.book.clone(),
+                    dr_workspace::dto::Target {
+                        kind: "body".into(),
+                        id: format!("{chapter}/mod-prose"),
+                    },
+                    (0, 2),
+                    gpui::point(gpui::px(0.0), gpui::px(0.0)),
+                    Locale::ZhCn,
+                    window,
+                    cx,
+                )
+            })
+        })
+    };
+    let words = |c: &Entity<CommentComposer>, cx: &mut VisualTestContext| {
+        c.read_with(cx, |c, cx| c.editor().read(cx).text(cx))
+    };
+    // Dismissed by a press outside, Esc or a page turn: only dropped.
+    let composer = open(&one, cx);
+    composer.update(cx, |c, cx| c.set_text("钟楼要写清楚", cx));
+    cx.run_until_parked();
+    drop(composer);
+    cx.run_until_parked();
+    let other = open(&two, cx);
+    assert_eq!(words(&other, cx), "", "another chapter's draft");
+    let composer = open(&one, cx);
+    assert_eq!(words(&composer, cx), "钟楼要写清楚");
+    // The app killed while it is open: kept once the hands rest.
+    composer.update(cx, |c, cx| c.set_text("钟楼要写得更清楚", cx));
+    cx.run_until_parked();
+    cx.executor().advance_clock(Duration::from_secs(1));
+    cx.run_until_parked();
+    let again = open(&one, cx);
+    assert_eq!(words(&again, cx), "钟楼要写得更清楚");
+    // The system quitting: at once.
+    composer.update(cx, |c, cx| c.set_text("钟楼", cx));
+    cx.run_until_parked();
+    cx.update(|_, cx| drop(dr_view_review::settle_before_exit(cx)));
+    let again = open(&one, cx);
+    assert_eq!(words(&again, cx), "钟楼");
+    // Written: no longer a draft.
+    again.update(cx, |c, cx| c.save(cx));
+    assert!(wait_for(cx, |_| listed(&e).len() == 1));
+    cx.run_until_parked();
+    drop((composer, again));
+    cx.run_until_parked();
+    assert_eq!(words(&open(&one, cx), cx), "");
 }
 
 #[gpui::test]

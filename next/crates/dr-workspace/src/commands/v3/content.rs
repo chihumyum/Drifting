@@ -107,7 +107,7 @@ fn selected(
     kind: m::ModuleKind,
 ) -> Result<(Arc<BookSlot>, m::Entry, m::ModuleSpec)> {
     let s = cx.book_v3(&input.book)?;
-    let (e, m) = module::selected(&s.reader_v3.view(), input)?;
+    let (e, m) = module::selected(cx, &s.reader_v3.view(), input)?;
     if m.kind != kind {
         return Err(WsError::invalid("wrong module kind"));
     }

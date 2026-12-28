@@ -474,7 +474,7 @@ op! {
     fn(cx,input:UpdateIn)->Done {
         let slot = cx.book_v3(&input.book)?;
         let v = slot.reader_v3.view();
-        let mut e = live(&v, &input.id)?;
+        let mut e = written_entry(cx, &v, &input.id)?;
         let templates = v.templates_map();
         let set = (
             input.title.is_some(),

@@ -20,10 +20,11 @@
 //! 2. the quit callback itself only sends queued crash reports, waiting at
 //!    most 100 ms (f7-platform.md, 「退出时能做多少」).
 //!
-//! A quit the system starts (log out, the Dock's Quit) skips step 1. Every
-//! commit is on disk already (simplifications.md, section 1, item 6) and the
-//! settings file is written 300 ms after each change, so at most that much
-//! of a layout change is lost.
+//! A quit the system starts (log out, the Dock's Quit) skips step 1: the app
+//! can only answer it on the spot. Every commit is on disk already
+//! (simplifications.md, section 1, item 6); the callback takes the words
+//! still in a field, waits for their writes
+//! ([`crate::release::before_exit`]) and writes the layout and the settings.
 
 use std::time::Duration;
 
@@ -98,6 +99,11 @@ fn run(cx: &mut App) {
 
 pub(crate) fn install(cx: &mut App) {
     cx.on_app_quit(|cx| {
+        if !crate::release::is_releasing(cx) {
+            crate::release::exit_now(cx);
+            crate::workspace::save_all_layouts(cx);
+            Settings::flush(cx);
+        }
         if let Some(reports) = cx
             .try_global::<Services>()
             .and_then(|s| s.crash_reports.as_ref())

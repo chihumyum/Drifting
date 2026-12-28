@@ -7,8 +7,14 @@
 //! prose. The same composer comes up beside a rectangle just drawn on an
 //! image or a PDF page (M19, [`CommentComposer::for_region`]); that comment
 //! marks the rectangle.
+//!
+//! What is written and not saved yet is kept on this device
+//! (`local_state`), one draft for each thing commented on, until it is saved
+//! or cancelled: quitting, closing the window or going to another page does
+//! not lose it, and the composer opened there again has it.
 
 use std::rc::Rc;
+use std::time::Duration;
 
 use dr_editor::assist::phone::card_button;
 use dr_editor::decor::ReviewFocus;
@@ -27,9 +33,9 @@ use dr_workspace::commands::comment::CommentCreateIn;
 use dr_workspace::dto::{AnchorBytes, CommentBodyIn, CommentPartDto, Region, Target};
 use dr_workspace::{Actor, Workspace};
 use gpui::{
-    AnyElement, AppContext, Bounds, Context, Entity, EntityInputHandler, EventEmitter,
+    AnyElement, AppContext, Bounds, Context, Entity, EntityInputHandler, EventEmitter, Global,
     InteractiveElement as _, IntoElement, ParentElement, Pixels, Point, Render, SharedString,
-    Styled, Subscription, Window, div, point, prelude::FluentBuilder as _, px,
+    Styled, Subscription, Task, WeakEntity, Window, div, point, prelude::FluentBuilder as _, px,
 };
 use gpui_prose::ProseEditor;
 
@@ -78,7 +84,29 @@ pub struct CommentComposer {
     i18n: I18n,
     saving: bool,
     error: Option<String>,
+    /// Written since the draft was last kept.
+    unkept: Option<Task<()>>,
     _field: Subscription,
+}
+
+/// `local_state`'s scope of the drafts, and how long after the last key one
+/// is kept.
+const DRAFTS: &str = "comment_draft";
+const KEEP_AFTER: Duration = Duration::from_millis(400);
+
+/// The composers open now, for a quit to keep their drafts.
+#[derive(Default)]
+struct Composers(Vec<WeakEntity<CommentComposer>>);
+
+impl Global for Composers {}
+
+/// Every open composer keeps its draft now.
+pub(crate) fn keep_drafts(cx: &mut gpui::App) {
+    let open = std::mem::take(&mut cx.default_global::<Composers>().0);
+    for composer in &open {
+        let _ = composer.update(cx, |composer, cx| composer.keep_draft(cx));
+    }
+    cx.global_mut::<Composers>().0 = open;
 }
 
 impl EventEmitter<ComposerEvent> for CommentComposer {}
@@ -107,6 +135,15 @@ fn capture_anchor(
                 .ok_or_else(|| "selection cannot be anchored".to_owned())
         })
         .map_err(|e| e.to_string())?
+}
+
+fn draft_key(book: &str, target: &Target, module: Option<&str>) -> String {
+    format!(
+        "{book}/{}:{}/{}",
+        target.kind,
+        target.id,
+        module.unwrap_or_default()
+    )
 }
 
 impl CommentComposer {
@@ -400,6 +437,15 @@ impl CommentComposer {
                 _ => (target, explicit_module),
             };
         let owner_entry = (target.kind == "entry").then(|| target.id.clone());
+        let kept = ws
+            .library()
+            .local_get(DRAFTS, &draft_key(&book, &target, module.as_deref()))
+            .unwrap_or_else(|error| {
+                log::warn!("review: the comment's draft could not be read: {error}");
+                None
+            })
+            .and_then(|kept| serde_json::from_str::<RichText>(&kept).ok())
+            .unwrap_or_default();
         let min_height = px(Theme::of(window, cx).scale.line_body * 3.0).max(px(68.0));
         let field_ws = ws.clone();
         let field_book = book.clone();
@@ -407,7 +453,7 @@ impl CommentComposer {
             CommentEditor::new(
                 CommentEditorOptions {
                     id: "comment-composer-field".into(),
-                    initial: RichText::default(),
+                    initial: kept,
                     book: Some(field_book),
                     owner_entry,
                     placeholder,
@@ -427,13 +473,22 @@ impl CommentComposer {
             window,
             |this, _, e: &CommentEditorEvent, _, cx| match e {
                 CommentEditorEvent::Submitted => this.save(cx),
-                CommentEditorEvent::Cancelled if !this.saving => cx.emit(ComposerEvent::Done),
-                CommentEditorEvent::Changed
-                | CommentEditorEvent::Cancelled
-                | CommentEditorEvent::Blurred => {}
+                CommentEditorEvent::Cancelled if !this.saving => this.cancel(cx),
+                CommentEditorEvent::Changed => this.written(cx),
+                CommentEditorEvent::Cancelled | CommentEditorEvent::Blurred => {}
             },
         );
         field.update(cx, |f, cx| f.focus(window, cx));
+        cx.on_release(|this, cx| {
+            if this.unkept.take().is_some() {
+                this.store_draft(this.words(cx));
+            }
+        })
+        .detach();
+        let this = cx.weak_entity();
+        let open = &mut cx.default_global::<Composers>().0;
+        open.retain(|composer| composer.upgrade().is_some());
+        open.push(this);
         CommentComposer {
             ws,
             book,
@@ -447,9 +502,57 @@ impl CommentComposer {
             i18n,
             saving: false,
             error: None,
+            unkept: None,
             _field: sub,
             quote: SharedString::default(),
         }
+    }
+
+    fn draft_key(&self) -> String {
+        draft_key(&self.book, &self.target, self.module.as_deref())
+    }
+
+    fn written(&mut self, cx: &mut Context<Self>) {
+        self.unkept = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(KEEP_AFTER).await;
+            let _ = this.update(cx, |this, cx| this.keep_draft(cx));
+        }));
+    }
+
+    /// Keeps what is written now, when it changed since it was kept.
+    fn keep_draft(&mut self, cx: &mut Context<Self>) {
+        if self.unkept.take().is_some() {
+            self.store_draft(self.words(cx));
+        }
+    }
+
+    fn words(&self, cx: &gpui::App) -> Option<RichText> {
+        (!self.is_blank(cx)).then(|| self.field.read(cx).rich_value(cx))
+    }
+
+    fn store_draft(&self, words: Option<RichText>) {
+        let (library, key) = (self.ws.library(), self.draft_key());
+        let stored = match words {
+            None => library.local_remove(DRAFTS, &key).map(|_| ()),
+            Some(words) => {
+                let words = serde_json::to_string(&words).expect("serializable comment words");
+                library.local_set(DRAFTS, &key, &words, Some(&self.book))
+            }
+        };
+        if let Err(error) = stored {
+            log::warn!("review: the comment's draft could not be kept: {error}");
+        }
+    }
+
+    /// The draft became a comment, or the author let it go.
+    fn drop_draft(&mut self) {
+        self.unkept = None;
+        self.store_draft(None);
+    }
+
+    fn cancel(&mut self, cx: &mut Context<Self>) {
+        self.drop_draft();
+        cx.emit(ComposerEvent::Done);
     }
 
     /// Where its top left corner goes, in the window.
@@ -486,6 +589,7 @@ impl CommentComposer {
                 words.push('\n');
             }
         }
+        self.drop_draft();
         cx.emit(ComposerEvent::Agent(words));
         cx.emit(ComposerEvent::Done);
     }
@@ -572,6 +676,7 @@ impl CommentComposer {
                             .expect("created comment id")
                             .to_owned();
                         // Written: chosen, so its sand is drawn along its rows.
+                        this.drop_draft();
                         ReviewFocus::jump(&id, cx);
                         cx.emit(ComposerEvent::Saved(id));
                         cx.emit(ComposerEvent::Done);
@@ -634,7 +739,7 @@ impl Render for CommentComposer {
                                     IconButton::new("comment-composer-cancel", Icon::Close)
                                         .label(self.i18n.t(keys::common::CANCEL).to_owned())
                                         .on_click(move |_, _, cx| {
-                                            drop.update(cx, |_, cx| cx.emit(ComposerEvent::Done))
+                                            drop.update(cx, |this, cx| this.cancel(cx))
                                         }),
                                 ),
                         );
@@ -680,7 +785,7 @@ impl CommentComposer {
                 )
                 .text()
                 .disabled(self.saving)
-                .on_click(move |_, _, cx| cancel.update(cx, |_, cx| cx.emit(ComposerEvent::Done))),
+                .on_click(move |_, _, cx| cancel.update(cx, |this, cx| this.cancel(cx))),
             )
             .child(
                 Button::new(
@@ -751,7 +856,7 @@ pub fn sheet(
         view.clone(),
         Rc::new(move |window, cx| {
             if close.read(cx).is_blank(cx) {
-                close.update(cx, |_, cx| cx.emit(ComposerEvent::Done));
+                close.update(cx, |this, cx| this.cancel(cx));
             } else {
                 window.blur(cx);
                 window.dismiss_virtual_keyboard();

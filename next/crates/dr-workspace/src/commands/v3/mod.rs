@@ -90,6 +90,18 @@ fn live(v: &BookViewV3<'_>, id: &str) -> Result<m::Entry> {
         .filter(|e| !e.is_trashed())
         .ok_or_else(|| WsError::not_found("entry", id))
 }
+/// The entry a write of the author's goes into: what they typed on a page
+/// that closed under them (the Agent or another device moved the entry to
+/// Recently Deleted) is kept in the entry there. Everyone else writes in
+/// live entries only.
+fn written_entry(cx: &Cx<'_>, v: &BookViewV3<'_>, id: &str) -> Result<m::Entry> {
+    if matches!(cx.actor(), crate::Actor::User) {
+        return v
+            .entry_raw(&pid("entry", id)?)
+            .ok_or_else(|| WsError::not_found("entry", id));
+    }
+    live(v, id)
+}
 fn template_of(v: &BookViewV3<'_>, id: &str) -> Result<m::EntryTemplate> {
     v.template(&pid("template", id)?)
         .filter(|t| !t.is_trashed())

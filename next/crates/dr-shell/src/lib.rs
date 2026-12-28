@@ -141,6 +141,7 @@ pub fn init(info: ShellInfo, services: Services, file: SettingsFile, cx: &mut Ap
     // M18: the Review tab and the comment composer's shortcut.
     dr_view_review::init(services.library.clone(), cx);
     release::before_release(cx, dr_view_review::settle_for_release);
+    release::before_exit(cx, dr_view_review::settle_before_exit);
     keymap::add_bindings(cx, dr_view_review::bindings);
     quit::before_quit(cx, |cx| {
         dr_view_stats::flush(cx);
