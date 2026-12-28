@@ -815,6 +815,8 @@ impl CustomModule {
                     unset_label: unset,
                     unset_checked: picked.is_none(),
                     choices,
+                    lit: None,
+                    scroll: None,
                     on_pick,
                 },
                 window,
@@ -985,6 +987,10 @@ pub struct ImagePickerSpec {
     pub unset_label: SharedString,
     pub unset_checked: bool,
     pub choices: Vec<ImageChoice>,
+    /// The row the arrows are on: 0 is the unset one, then the pictures.
+    pub lit: Option<usize>,
+    /// Follows the lit picture, when the menu is walked.
+    pub scroll: Option<gpui::ScrollHandle>,
     pub on_pick: ImagePickHandler,
 }
 
@@ -997,6 +1003,8 @@ pub fn image_picker_menu(spec: ImagePickerSpec, window: &mut Window, cx: &mut Ap
         unset_label,
         unset_checked,
         choices,
+        lit,
+        scroll,
         on_pick,
     } = spec;
     let theme = Theme::of(window, cx);
@@ -1008,6 +1016,7 @@ pub fn image_picker_menu(spec: ImagePickerSpec, window: &mut Window, cx: &mut Ap
         .child(
             MenuItem::plain(SharedString::from(format!("{base}-0")), unset_label)
                 .checked(unset_checked)
+                .current(lit == Some(0))
                 .on_click(move |_, window, cx| unset_pick(None, window, cx)),
         );
 
@@ -1049,6 +1058,9 @@ pub fn image_picker_menu(spec: ImagePickerSpec, window: &mut Window, cx: &mut Ap
                 .border(px(surface::HAIRLINE))
                 .border_color(border_idle)
                 .when(choice.checked, |el| el.bg(p.wash_accent()))
+                .when(lit == Some(row_ix), |el| {
+                    el.border_color(border_hover).bg(p.wash_hover())
+                })
                 .hover(move |st| st.border_color(border_hover).bg(p.wash_hover()))
                 .cursor_pointer()
                 .flex()
@@ -1110,6 +1122,7 @@ pub fn image_picker_menu(spec: ImagePickerSpec, window: &mut Window, cx: &mut Ap
             scroll_y(SharedString::from(format!("{base}-scroll")))
                 .debug_selector(move || scroll_selector.into())
                 .max_h(px(320.0))
+                .when_some(scroll, |el, scroll| el.track_scroll(&scroll))
                 .flex()
                 .flex_col()
                 .child(unset_row)

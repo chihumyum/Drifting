@@ -456,4 +456,38 @@ fn image_field_picker_shows_thumbnail_grid_and_selects_or_clears_image(cx: &mut 
             )["fields"]["avatar"]
                 .is_null()
     });
+
+    // ENT-031: only the pointer could pick, and Escape did nothing.
+    click_selector(&mut vcx, "v3-mount-mod-profile-avatar-empty");
+    wait_until(&mut vcx, "picker opened for the keys", &|vcx| {
+        vcx.debug_bounds("v3-field-image-menu-row-1").is_some()
+    });
+    vcx.simulate_keystrokes("down down enter");
+    wait_until(&mut vcx, "first image picked with the keys", &|vcx| {
+        vcx.debug_bounds("v3-field-menu-mod-profile-avatar")
+            .is_none()
+            && view.read_with(vcx, |v, _| v.is_settled())
+            && call(
+                &ws,
+                "module.read",
+                json!({"book": book, "entry": entry, "module": "mod-profile"}),
+            )["fields"]["avatar"]
+                == first
+    });
+    click_selector(&mut vcx, "v3-mount-mod-profile-avatar-picture");
+    wait_until(&mut vcx, "picker opened again", &|vcx| {
+        vcx.debug_bounds("v3-field-image-menu-row-1").is_some()
+    });
+    vcx.simulate_keystrokes("down escape");
+    draw(&mut vcx);
+    assert!(
+        vcx.debug_bounds("v3-field-menu-mod-profile-avatar")
+            .is_none()
+    );
+    let kept = call(
+        &ws,
+        "module.read",
+        json!({"book": book, "entry": entry, "module": "mod-profile"}),
+    );
+    assert_eq!(kept["fields"]["avatar"], first);
 }
