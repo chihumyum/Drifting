@@ -376,11 +376,19 @@ impl Render for BodyModule {
                 };
                 div()
                     .debug_selector(|| "v3-body-awaited".into())
+                    // Where the text will stand: the editor has the sheet's
+                    // margin, and there is none yet.
+                    .when(self.host.module.config.in_book, |el| {
+                        el.px(px(dr_shell::workspace::editors::page_gutter(cx)))
+                    })
                     .text_color(dr_ui::Theme::of(window, cx).palette.muted().solid())
                     .child(dr_shell::t(cx, words))
             }))
             .children(self.error.as_ref().map(|_| {
                 div()
+                    .when(self.host.module.config.in_book, |el| {
+                        el.px(px(dr_shell::workspace::editors::page_gutter(cx)))
+                    })
                     .child(dr_shell::t(cx, dr_i18n::keys::markdown_share::LOAD_FAILED))
                     .child(
                         dr_ui::components::Button::new(
