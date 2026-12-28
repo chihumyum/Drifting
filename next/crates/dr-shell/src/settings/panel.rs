@@ -2326,6 +2326,17 @@ pub fn decimals(step: f64) -> u32 {
 }
 
 /// The control a setting's kind calls for.
+/// How wide a control may be on its row's slip.
+fn control_room(window: &Window, cx: &App) -> f32 {
+    let width = f32::from(window.viewport_size().width);
+    if touch::is_phone(cx) {
+        width - 2.0 * (PHONE_INSET + paper::PHONE_SLIP_PAD_X)
+    } else {
+        let column = (width - m::WIDTH_STANDARD - 2.0 * COLUMN_INSET).min(COLUMN_MAX);
+        column - 2.0 * paper::SLIP_PAD_X - NAME_W - NAME_GAP
+    }
+}
+
 fn control(def: &'static SettingDef, window: &mut Window, cx: &mut App) -> AnyElement {
     let file = Settings::read(cx);
     let key = def.key;
@@ -2457,7 +2468,9 @@ fn control(def: &'static SettingDef, window: &mut Window, cx: &mut App) -> AnyEl
                 None => 0,
             };
             let labels: Vec<SharedString> = options.iter().map(|o| t(cx, o.label)).collect();
-            let few = options.len() <= 4;
+            // Side by side while the row has the room for them.
+            let few = options.len() <= 4
+                && Segmented::width_of(&labels, window, cx) <= control_room(window, cx);
             let pick = move |i: usize, _: &mut Window, cx: &mut App| {
                 set(key, Value::from(options[i].value), cx)
             };

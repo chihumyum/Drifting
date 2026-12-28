@@ -161,6 +161,42 @@ fn the_controls_line_up_and_a_long_name_wraps_in_its_column(cx: &mut TestAppCont
     );
 }
 
+/// SET-028: at the largest text the longest languages' choices ran off the
+/// slip. One that does not fit side by side is a drop-down.
+#[gpui::test]
+fn no_choice_runs_off_its_slip(cx: &mut TestAppContext) {
+    init(cx);
+    let (_panel, vcx) = cx.add_window_view(SettingsPanel::new);
+    for locale in ["zh-CN", "de", "fr", "es", "pt-BR"] {
+        for text in ["standard", "largest"] {
+            vcx.update(|_, cx| {
+                Settings::update(cx, |file| {
+                    file.set(registry::UI_LOCALE, json!(locale), None).unwrap();
+                    file.set(registry::TEXT_SIZE, json!(text), None).unwrap();
+                });
+            });
+            for width in [1440.0, 900.0] {
+                draw_at(vcx, width, 900.0);
+                let slip = bounds(vcx, "settings-slip-appearance".into());
+                for section in [Section::Appearance, Section::Editor] {
+                    for def in registry::in_section(section) {
+                        let Kind::Choice(options) = def.kind else {
+                            continue;
+                        };
+                        let c = bounds(vcx, def.key.to_owned());
+                        assert!(
+                            c.right() <= slip.right(),
+                            "{} of {} in {locale}, {text}, at {width}: {c:?} {slip:?}",
+                            def.key,
+                            options.len()
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// The rail's title stands beside the way back where both fit (中文), and is
 /// not there at all where they do not (Zurück, Einstellungen): it is never cut
 /// off in the middle.
