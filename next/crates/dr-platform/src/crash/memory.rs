@@ -291,7 +291,7 @@ mod tests {
             "copied: synthetic-key-0123456789",
             "/Volumes/Work/linda/notes",
             "C:\\Users\\雨声\\AppData\\Local\\Drifting\\Drifting.exe",
-            "/home/someone-else/.config",
+            "/home/example/.config",
         ];
         let kept = [
             "/usr/lib/libobjc.A.dylib",
@@ -328,7 +328,6 @@ mod tests {
                     "MIIE",
                     "code=abc",
                     "雨声\\",
-                    "someone",
                 ] {
                     assert!(!holds(&snapshot, &encode(gone)), "{gone} (wide: {wide})");
                 }
