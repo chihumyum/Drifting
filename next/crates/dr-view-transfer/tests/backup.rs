@@ -23,7 +23,10 @@ const VERSION: &str = "0.2.0-dev";
 
 fn library() -> (tempfile::TempDir, Lib) {
     let dir = tempfile::tempdir().unwrap();
-    let lib = Library::open(dir.path().join("library"), library_options(VERSION)).unwrap();
+    // Writing days are kept for a device.
+    let mut options = library_options(VERSION);
+    options.device = Some(dr_store::Device::open(dir.path().join("device")).unwrap());
+    let lib = Library::open(dir.path().join("library"), options).unwrap();
     let ws = Lib::open(lib, WorkspaceOptions::default()).unwrap();
     let book = ws
         .call(&Actor::User, "project.create", json!({"name": "慢钟"}))
@@ -777,7 +780,18 @@ fn todays_words_are_in_the_file(cx: &mut TestAppContext) {
         )
         .unwrap();
     };
+    // The shell follows the open book; a chapter's words count once its
+    // writing paused.
+    let counted = |cx: &mut VisualTestContext, more_than: i64| {
+        wait(cx, |cx| {
+            cx.read(|cx| dr_view_stats::today_live(&book, cx))
+                .is_some_and(|n| n > more_than)
+        });
+    };
+    cx.cx.update(|cx| dr_view_stats::track_book(&book, cx));
+    counted(cx, -1);
     write("钟停了。潮水退了。");
+    counted(cx, 0);
     assert_eq!(words(&lib), 0, "not stored yet");
     let file = dir.path().join("b.drifting");
     let d = cx
@@ -789,6 +803,7 @@ fn todays_words_are_in_the_file(cx: &mut TestAppContext) {
     cx.cx.update(|cx| d.update(cx, |d, cx| d.close(cx)));
 
     write("钟停了。潮水退了。灯塔又亮了。");
+    counted(cx, first as i64);
     let file = dir.path().join("b.driftingproject");
     cx.cx.update(|cx| {
         dr_view_transfer::book::export_path(lib.clone(), book.clone(), file.clone(), cx)
