@@ -56,32 +56,32 @@ pub(super) fn parse(text: &str, warnings: &mut Vec<ImportWarning>) -> Vec<Block>
 }
 
 /// The text below the properties (`key: value` lines between two `---`) a
-/// file starts with; `None` when it starts with none.
+/// file starts with; `None` when it starts with none. A draft can start with
+/// a rule too: a blank line or a heading before any property is not one, and
+/// neither are lines whose names all have a space in them (「She said: come
+/// in.」).
 fn after_properties(text: &str) -> Option<&str> {
-    let mut rest = text.strip_prefix("---")?;
+    let (opening, mut rest) = text.strip_prefix("---")?.split_once('\n')?;
+    if !opening.trim_end().is_empty() {
+        return None;
+    }
     let mut any = false;
-    let mut opening = true;
+    let mut named = false;
     loop {
         let (line, below) = rest.split_once('\n').unwrap_or((rest, ""));
         let line = line.trim_end();
-        if opening {
-            // What follows the opening `---` on its own line.
-            if !line.is_empty() {
-                return None;
-            }
-            opening = false;
-        } else if any && matches!(line, "---" | "...") {
-            return Some(below);
-        } else {
-            let property = line.split_once(':').is_some_and(|(key, value)| {
-                !key.is_empty() && (value.is_empty() || value.starts_with(' '))
-            });
-            let inside = line.is_empty() || line.starts_with([' ', '\t', '-', '#']);
-            if !property && !inside {
-                return None;
-            }
-            any |= property;
+        if matches!(line, "---" | "...") {
+            return named.then_some(below);
         }
+        let name = line.split_once(':').and_then(|(name, value)| {
+            (!name.is_empty() && (value.is_empty() || value.starts_with(' '))).then_some(name)
+        });
+        let inside = line.is_empty() || line.starts_with([' ', '\t', '-', '#']);
+        if name.is_none() && !(any && inside) {
+            return None;
+        }
+        any = true;
+        named |= name.is_some_and(|name| !name.contains(char::is_whitespace));
         if below.is_empty() {
             return None;
         }
@@ -1670,10 +1670,22 @@ mod tests {
             read("---\ntitle: 头\ntags:\n  - a\n---\n\n# 题\n\n正文"),
             (2, dropped.clone())
         );
-        assert_eq!(read("---\ntitle: 头\n---"), (0, dropped));
+        assert_eq!(read("---\ntitle: 头\n---"), (0, dropped.clone()));
+        assert_eq!(
+            read("---\ndate created: 2026\n\n# 注\ntags: []\n---\n正文"),
+            (1, dropped)
+        );
         // A rule at the top of the text is a rule.
         assert_eq!(read("---\n\n正文\n\n---\n\n后文"), (4, vec![]));
         assert_eq!(read("---\n他说：好。\n---\n"), (2, vec![]));
+        for text in [
+            "---\n\n# One\n\nShe said: come in.\n\nPS: no.\n\n---\n\nTwo",
+            "---\n# One\nPS: no.\n---\nTwo",
+            "---\nShe said: come in.\n---\nPS: no.\n---\n",
+        ] {
+            let (blocks, warnings) = read(text);
+            assert!(blocks > 2 && warnings.is_empty(), "{text}: {blocks}");
+        }
         assert_eq!(read("---"), (1, vec![]));
     }
 
