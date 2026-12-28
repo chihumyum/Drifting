@@ -1091,11 +1091,11 @@ fn state_of(owner: gpui::EntityId, ws: &Workspace, window: &Window, cx: &App) ->
         "fill": ws.filled().map(|place| place.slug()),
         "fillWidth": ws.fill_width(),
         "left": {
-            "open": ws.left.open, "width": ws.left.width,
+            "open": ws.left.open, "width": ws.left.width, "drawn": ws.left.drawn,
             "panes": serde_json::to_value(&ws.left.panes).unwrap_or(Value::Null),
         },
         "right": {
-            "open": ws.right.open, "width": ws.right.width,
+            "open": ws.right.open, "width": ws.right.width, "drawn": ws.right.drawn,
             "panes": serde_json::to_value(&ws.right.panes).unwrap_or(Value::Null),
         },
         // The Bottom Panel under the paper (M14's timeline).

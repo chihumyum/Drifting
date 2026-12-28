@@ -303,8 +303,8 @@ fn an_account_is_deleted_with_the_mailed_code_on_a_phone(cx: &mut TestAppContext
     an_account_is_deleted_with_the_mailed_code(true, cx);
 }
 
-/// 暂时不能注销: a service without the endpoint, or that cannot mail now. Nothing about
-/// the account changes.
+/// 暂时不能注销: a service without the endpoint, that cannot mail now, or that fails
+/// (ACC-021: that said to check the network). Nothing about the account changes.
 #[gpui::test]
 fn a_service_that_cannot_delete_says_so(cx: &mut TestAppContext) {
     let device = Device::new();
@@ -313,7 +313,8 @@ fn a_service_that_cannot_delete_says_so(cx: &mut TestAppContext) {
     let unavailable = vcx.update(|_, cx| t(cx, d::UNAVAILABLE).to_string());
     let path = dr_account::deletion::DELETION_CODE_PATH;
     let mail = (503, "MAIL_QUOTA_EXHAUSTED", "quota");
-    for failure in [None, Some(mail)] {
+    let fault = (500, "INTERNAL_SERVER_ERROR", "fault");
+    for failure in [None, Some(mail), Some(fault)] {
         device.server.set_deletion_supported(failure.is_some());
         device.server.fail_route(path, failure);
         click(&mut vcx, "account-deletion-send");

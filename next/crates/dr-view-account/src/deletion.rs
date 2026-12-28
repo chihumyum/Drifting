@@ -425,6 +425,8 @@ fn said(error: &AccountError, cx: &App) -> SharedString {
             | AccountErrorCode::MailQuotaExhausted
             | AccountErrorCode::MailDeliveryFailed => d::UNAVAILABLE,
             AccountErrorCode::Unauthorized => ae::UNAUTHORIZED,
+            // It answered: nothing to look for in the network.
+            _ if error.status.is_some_and(|status| status >= 500) => d::UNAVAILABLE,
             _ => ae::GENERIC,
         },
     )

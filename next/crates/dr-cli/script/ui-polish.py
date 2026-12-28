@@ -179,11 +179,11 @@ def inspect(w):
                    and w.state()["v3"]["levels"][t["mount"]["entry"]]["settings"]["display"] in ("grid", "island"))
     w.press(compact["name"], role="RadioButton")
     w.shot("11-compact-normal.png")
-    left = w.state()["left"]["width"]
+    left = w.state()["left"]["drawn"]
     w.app("input.drag", **{"from": [left - 1, 450], "to": [550, 450], "steps": 18})
     until(lambda: w.state()["left"]["width"] > left + 50, "wider left column")
     w.shot("12-compact-wide.png")
-    w.app("input.drag", **{"from": [w.state()["left"]["width"] - 1, 450], "to": [300, 450], "steps": 18})
+    w.app("input.drag", **{"from": [w.state()["left"]["drawn"] - 1, 450], "to": [300, 450], "steps": 18})
     # The shell clamps to the current Tab row's minimum (350 px here).
     until(lambda: w.state()["left"]["width"] <= left + 1, "narrower left column")
     w.shot("13-compact-narrow.png")
