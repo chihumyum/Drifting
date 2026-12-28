@@ -736,6 +736,7 @@
     "h3": "H3",
     "invalidValue": "值無效",
     "newPatch": "新增補丁",
+    "notStored": "{{where}} 沒存上：{{why}}",
     "quote": "引用",
     "retained": "原來的內容",
     "rule": "分隔線",
@@ -1963,6 +1964,7 @@
     "pick_relation_target": "正在從「{{name}}」連線 — 點擊目標條目（按 Esc 取消）",
     "preparing_samples": "正在準備範例專案…",
     "project_facts": "作品設定",
+    "quit_unsaved": "不存，直接結束",
     "search_hint": "輸入關鍵字搜尋整個專案",
     "search_placeholder": "搜尋標題、正文、欄位與素材…",
     "single_column": "收起雙欄",
@@ -2193,7 +2195,8 @@
     "sourceDefault": "預設值",
     "sourceOverride": "覆寫 · {{name}}",
     "sourceTemplate": "範本 · {{name}} · {{level}}",
-    "thisLevel": "本層"
+    "thisLevel": "本層",
+    "titleTaken": "沒有存上：「{{name}}」已經是「{{other}}」的名字或別名。"
   },
   "v3Review": {
     "backToReview": "回審閱",

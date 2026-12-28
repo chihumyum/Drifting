@@ -45,6 +45,37 @@ pub trait Drafts: Sized + 'static {
 /// field is stored ([`Drafts::rest`]).
 pub const REST: Duration = Duration::from_millis(1200);
 
+/// What is typed in an entry and cannot be stored as it is, said with where
+/// it is: the page it is on may be closed, or another one shown.
+pub fn refused(
+    book: &dr_shell::book::Book,
+    entry: &str,
+    field: &str,
+    why: Option<dr_i18n::Key>,
+    cx: &App,
+) -> Drain {
+    let title = book.v3().and_then(|v| v.entry(entry)).map(|e| &*e.title);
+    let place: Vec<&str> = [title.unwrap_or_default(), field]
+        .into_iter()
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .collect();
+    let place = place.join(" · ");
+    Drain::Failed(match why {
+        Some(why) => dr_shell::strings::tf(
+            cx,
+            dr_i18n::keys::k4_pages::NOT_STORED,
+            &[("where", &place), ("why", &dr_shell::t(cx, why))],
+        )
+        .into(),
+        None => dr_shell::workspace::toast::offer_text(
+            dr_shell::t(cx, dr_i18n::keys::k4_pages::SAVE_FAILED),
+            &place,
+        )
+        .into(),
+    })
+}
+
 type Poll = Rc<dyn Fn(&mut App) -> Drain>;
 type Rest = Rc<dyn Fn(&mut App)>;
 #[derive(Clone)]
@@ -239,10 +270,13 @@ fn settle(cx: &mut App) -> futures::future::LocalBoxFuture<'static, Result<(), S
                         Some(Ok(())) => {}
                     }
                 }
-                if pending {
-                    None
-                } else {
-                    Some(error.map_or(Ok(()), Err))
+                match error {
+                    _ if pending => None,
+                    Some(error) if !dr_shell::release::gives_up(cx) => {
+                        dr_shell::release::hold(cx);
+                        Some(Err(error))
+                    }
+                    _ => Some(Ok(())),
                 }
             });
             if let Some(result) = result {

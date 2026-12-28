@@ -671,7 +671,13 @@ impl Drafts for Patches {
             || self.pending_add != 0
             || self.rows.values().any(|r| r.error || r.dirty || r.removing)
         {
-            return Drain::Failed(t(cx, dr_i18n::keys::k4_pages::SAVE_FAILED).to_string());
+            return settlement::refused(
+                &self.host.page.book,
+                &self.host.entry,
+                &self.host.module.name,
+                None,
+                cx,
+            );
         }
         Drain::Ready
     }

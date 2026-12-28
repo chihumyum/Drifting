@@ -1728,14 +1728,21 @@ impl Drafts for TypedFields {
         if !self.writing.is_empty() || self.images_reading {
             return Drain::Pending;
         }
-        if let Some(error) = self.errors.values().next() {
-            return Drain::Failed(t(cx, *error).to_string());
+        if self.errors.is_empty() && self.is_settled() {
+            return Drain::Ready;
         }
-        if self.is_settled() {
-            Drain::Ready
-        } else {
-            Drain::Failed(t(cx, dr_i18n::keys::k4_pages::SAVE_FAILED).to_string())
-        }
+        let defs = &self.host.module.config.defs;
+        let refused = defs.iter().find(|def| self.errors.contains_key(&def.id));
+        let why = refused
+            .and_then(|def| self.errors.get(&def.id))
+            .filter(|why| **why != dr_i18n::keys::k4_pages::SAVE_FAILED);
+        settlement::refused(
+            &self.host.page.book,
+            &self.host.entry,
+            refused.map_or(&self.host.module.name, |def| &def.name),
+            why.copied(),
+            cx,
+        )
     }
 
     fn rest(&mut self, cx: &mut Context<Self>) {

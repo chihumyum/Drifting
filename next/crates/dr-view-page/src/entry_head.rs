@@ -117,6 +117,8 @@ pub struct EntryHead {
     host: EntryHost,
     title: Entity<TextArea>,
     draft: Draft,
+    /// Why the title was refused, when there is more to say than that.
+    refusal: Option<SharedString>,
     picker: Option<Entity<MarkPicker>>,
     _subscriptions: Vec<Subscription>,
 }
@@ -165,6 +167,7 @@ impl EntryHead {
             host,
             title,
             draft: Draft::new(&stored),
+            refusal: None,
             picker: None,
             _subscriptions: subscriptions,
         }
@@ -202,6 +205,11 @@ impl EntryHead {
     /// with 「重试」).
     pub fn failed(&self) -> bool {
         self.draft.failed
+    }
+
+    /// Why it was refused, when there is more to say than that.
+    pub fn refusal(&self) -> Option<SharedString> {
+        self.refusal.clone()
     }
 
     fn on_title(
@@ -286,11 +294,15 @@ impl EntryHead {
         let (sent, base) = (draft.text.clone(), draft.base.clone());
         draft.writing = true;
         draft.failed = false;
+        self.refusal = None;
         let lib = self.host.page.library.clone();
         let worker = lib.clone();
         let book = self.host.page.book_id.clone();
         let entry = self.host.entry.clone();
         let stored = value.clone();
+        // Whose name it already is, when that is why it was refused.
+        let clash = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let told = clash.clone();
         let (job, ticket) = settlement::write(&lib, cx, async move {
             let guard = settlement::held_to(
                 &worker,
@@ -300,13 +312,16 @@ impl EntryHead {
                 json!(stored),
                 retry,
             )?;
-            worker.call_guarded(
+            let renamed = worker.call_guarded(
                 &Actor::User,
                 "entry.update",
                 json!({ "book": book, "id": entry, "title": stored }),
                 guard,
-            )?;
-            Ok::<_, WsError>(stored)
+            );
+            if let Err(WsError::Violation(why)) = &renamed {
+                *told.lock().unwrap_or_else(|e| e.into_inner()) = why.clash.clone();
+            }
+            renamed.map(|_| stored)
         });
         cx.spawn(async move |this, cx| {
             let result = job.await;
@@ -329,6 +344,14 @@ impl EntryHead {
                         Err(e) => {
                             log::warn!("the entry's title was not stored: {e}");
                             draft.failed = true;
+                            let clash = clash.lock().unwrap_or_else(|e| e.into_inner()).take();
+                            head.refusal = clash.map(|clash| {
+                                tf(
+                                    cx,
+                                    keys::v3_levels::TITLE_TAKEN,
+                                    &[("name", &clash.name), ("other", &clash.other_title)],
+                                )
+                            });
                         }
                     }
                     if again {
@@ -431,7 +454,13 @@ impl Drafts for EntryHead {
             return Drain::Pending;
         }
         if self.draft.failed || self.draft.dirty() {
-            return Drain::Failed(t(cx, keys::k4_pages::SAVE_FAILED).to_string());
+            return settlement::refused(
+                &self.host.page.book,
+                &self.host.entry,
+                &t(cx, keys::k4_pages::TITLE),
+                None,
+                cx,
+            );
         }
         Drain::Ready
     }
@@ -592,7 +621,11 @@ impl Render for EntryHead {
                         .font_role(Role::Ui)
                         .type_px(theme.scale.caption, theme.scale.line_caption)
                         .text_color(theme.palette.danger.solid())
-                        .child(t(cx, keys::k4_pages::SAVE_FAILED))
+                        .child(
+                            self.refusal
+                                .clone()
+                                .unwrap_or_else(|| t(cx, keys::k4_pages::SAVE_FAILED)),
+                        )
                         .child(
                             dr_ui::components::Button::new(
                                 "retry-entry-title",

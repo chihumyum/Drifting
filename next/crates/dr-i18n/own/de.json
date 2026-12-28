@@ -349,6 +349,7 @@
     "h3": "H3",
     "invalidValue": "Ungültiger Wert",
     "newPatch": "Neuer Patch",
+    "notStored": "{{where}} nicht gespeichert: {{why}}",
     "quote": "Zitat",
     "retained": "Vorheriger Inhalt",
     "rule": "Trennlinie",
@@ -688,6 +689,7 @@
     "pick_relation_target": "Verbinde von „{{name}}“ — anderen Eintrag anklicken (Esc zum Abbrechen)",
     "preparing_samples": "Beispielprojekte werden vorbereitet…",
     "project_facts": "Projektangaben",
+    "quit_unsaved": "Ohne Speichern beenden",
     "search_hint": "Suchbegriff für das gesamte Projekt eingeben",
     "search_placeholder": "Titel, Text, Felder und Dateien durchsuchen…",
     "single_column": "Zurück zu einer Spalte",
@@ -827,7 +829,8 @@
     "sourceDefault": "Standardwert",
     "sourceOverride": "Überschreibung · {{name}}",
     "sourceTemplate": "Vorlage · {{name}} · {{level}}",
-    "thisLevel": "Diese Ebene"
+    "thisLevel": "Diese Ebene",
+    "titleTaken": "Nicht gespeichert: „{{name}}“ ist bereits ein Name oder Alias von „{{other}}“."
   },
   "v3Review": {
     "backToReview": "Zurück zur Prüfung",

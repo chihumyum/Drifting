@@ -337,6 +337,7 @@
     "h3": "H3",
     "invalidValue": "值无效",
     "newPatch": "新建补丁",
+    "notStored": "{{where}} 没存上：{{why}}",
     "quote": "引用",
     "retained": "原来的内容",
     "rule": "分隔线",
@@ -675,6 +676,7 @@
     "pick_relation_target": "正在从「{{name}}」连线 — 点击目标条目（按 Esc 取消）",
     "preparing_samples": "正在准备示例项目…",
     "project_facts": "作品设定",
+    "quit_unsaved": "不存，直接退出",
     "search_hint": "输入关键词搜索整个项目",
     "search_placeholder": "搜索标题、正文、字段与素材…",
     "single_column": "收起双栏",
@@ -814,7 +816,8 @@
     "sourceDefault": "默认值",
     "sourceOverride": "覆盖 · {{name}}",
     "sourceTemplate": "模板 · {{name}} · {{level}}",
-    "thisLevel": "本层"
+    "thisLevel": "本层",
+    "titleTaken": "没有存上：「{{name}}」已经是「{{other}}」的名字或别名。"
   },
   "v3Review": {
     "backToReview": "回审阅",

@@ -1737,7 +1737,9 @@ impl Drafts for CustomModule {
             return Drain::Pending;
         }
         if let Some(error) = self.error {
-            return Drain::Failed(t(cx, error).to_string());
+            let why = (error != keys::k4_pages::SAVE_FAILED).then_some(error);
+            let (host, name) = (&self.host, &self.host.module.name);
+            return settlement::refused(&host.page.book, &host.entry, name, why, cx);
         }
         Drain::Ready
     }

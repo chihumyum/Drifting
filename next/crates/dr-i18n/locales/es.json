@@ -748,6 +748,7 @@
     "h3": "H3",
     "invalidValue": "Valor no válido",
     "newPatch": "Nuevo parche",
+    "notStored": "{{where}} no se guardó: {{why}}",
     "quote": "Cita",
     "retained": "Contenido anterior",
     "rule": "Separador",
@@ -1984,6 +1985,7 @@
     "pick_relation_target": "Conectando desde «{{name}}» — haz clic en otra entrada (Esc para cancelar)",
     "preparing_samples": "Preparando proyectos de ejemplo…",
     "project_facts": "Datos del proyecto",
+    "quit_unsaved": "Salir sin guardarlo",
     "search_hint": "Escribe para buscar en todo el proyecto",
     "search_placeholder": "Buscar títulos, texto, campos y archivos…",
     "single_column": "Volver a una columna",
@@ -2214,7 +2216,8 @@
     "sourceDefault": "Valor predeterminado",
     "sourceOverride": "Anulación · {{name}}",
     "sourceTemplate": "Plantilla · {{name}} · {{level}}",
-    "thisLevel": "Este nivel"
+    "thisLevel": "Este nivel",
+    "titleTaken": "No se guardó: «{{name}}» ya es un nombre o alias de «{{other}}»."
   },
   "v3Review": {
     "backToReview": "Volver a revisión",

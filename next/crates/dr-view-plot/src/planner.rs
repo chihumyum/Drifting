@@ -2289,7 +2289,9 @@ impl Drafts for PlotPlanner {
             || !self.typed.is_empty()
             || self.ratio_pending.is_some()
         {
-            return Drain::Failed(t(cx, keys::k4_pages::SAVE_FAILED).to_string());
+            let label = t(cx, keys::k4_pages::SAVE_FAILED);
+            let said = dr_shell::workspace::toast::offer_text(label, &self.host.title);
+            return Drain::Failed(said.into());
         }
         Drain::Ready
     }

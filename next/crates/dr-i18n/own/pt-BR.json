@@ -353,6 +353,7 @@
     "h3": "H3",
     "invalidValue": "Valor inválido",
     "newPatch": "Novo patch",
+    "notStored": "{{where}} não foi salvo: {{why}}",
     "quote": "Citação",
     "retained": "Conteúdo anterior",
     "rule": "Separador",
@@ -694,6 +695,7 @@
     "pick_relation_target": "Conectando de “{{name}}” — clique em outra entrada (Esc para cancelar)",
     "preparing_samples": "Preparando projetos de exemplo…",
     "project_facts": "Dados do projeto",
+    "quit_unsaved": "Sair sem salvar",
     "search_hint": "Digite para pesquisar em todo o projeto",
     "search_placeholder": "Pesquisar títulos, textos, campos e arquivos…",
     "single_column": "Voltar a uma coluna",
@@ -833,7 +835,8 @@
     "sourceDefault": "Valor padrão",
     "sourceOverride": "Substituição · {{name}}",
     "sourceTemplate": "Modelo · {{name}} · {{level}}",
-    "thisLevel": "Este nível"
+    "thisLevel": "Este nível",
+    "titleTaken": "Não foi salvo: “{{name}}” já é um nome ou apelido de “{{other}}”."
   },
   "v3Review": {
     "backToReview": "Voltar à revisão",

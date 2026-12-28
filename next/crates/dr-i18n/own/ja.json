@@ -341,6 +341,7 @@
     "h3": "H3",
     "invalidValue": "無効な値",
     "newPatch": "パッチを追加",
+    "notStored": "{{where}} は保存されていません：{{why}}",
     "quote": "引用",
     "retained": "以前の内容",
     "rule": "区切り線",
@@ -680,6 +681,7 @@
     "pick_relation_target": "「{{name}}」から接続中 — 別の項目をクリック（Esc でキャンセル）",
     "preparing_samples": "サンプルプロジェクトを準備中…",
     "project_facts": "作品情報",
+    "quit_unsaved": "保存せずに終了",
     "search_hint": "キーワードを入力してプロジェクト全体を検索",
     "search_placeholder": "タイトル、本文、フィールド、資料を検索…",
     "single_column": "1列表示に戻す",
@@ -819,7 +821,8 @@
     "sourceDefault": "既定値",
     "sourceOverride": "上書き · {{name}}",
     "sourceTemplate": "テンプレート · {{name}} · {{level}}",
-    "thisLevel": "この階層"
+    "thisLevel": "この階層",
+    "titleTaken": "保存されませんでした：「{{name}}」はすでに「{{other}}」の名前か別名です。"
   },
   "v3Review": {
     "backToReview": "レビューに戻る",

@@ -71,16 +71,30 @@ pub fn request(cx: &mut App) {
                 Ok(()) => run(cx),
                 Err(error) => {
                     crate::tray::cancel_quit(cx);
+                    let held = crate::release::is_held(cx);
                     crate::release::finish(cx);
                     log::error!("could not prepare to quit: {error}");
                     crate::workspace::with_workspace(cx, move |ws, _, cx| {
-                        ws.toast_error(error, cx)
+                        if held {
+                            ws.offer_quit(error, cx)
+                        } else {
+                            ws.toast_error(error, cx)
+                        }
                     });
                 }
             });
         })
         .detach();
     });
+}
+
+/// As [`request`], without what is typed and cannot be stored
+/// ([`crate::release::hold`]).
+pub fn give_up(cx: &mut App) {
+    if !crate::release::is_releasing(cx) {
+        crate::release::give_up(cx);
+        request(cx);
+    }
 }
 
 fn run(cx: &mut App) {

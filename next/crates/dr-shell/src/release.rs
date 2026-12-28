@@ -28,6 +28,8 @@ struct Hooks {
     settle: Option<Settle>,
     store_drafts: Option<StoreDrafts>,
     before_exit: Vec<BeforeExit>,
+    held: bool,
+    given_up: bool,
 }
 
 impl Global for Hooks {}
@@ -159,6 +161,27 @@ pub(crate) fn exit_now(cx: &mut App) {
     }
 }
 
+/// Something typed cannot be stored as it is, and holds this release: a quit
+/// offers to go without it ([`crate::quit::give_up`]).
+pub fn hold(cx: &mut App) {
+    cx.default_global::<Hooks>().held = true;
+}
+
+pub(crate) fn is_held(cx: &App) -> bool {
+    cx.try_global::<Hooks>().is_some_and(|h| h.held)
+}
+
+/// The author goes without what cannot be stored: the next release does not
+/// wait for it.
+pub(crate) fn give_up(cx: &mut App) {
+    cx.default_global::<Hooks>().given_up = true;
+}
+
+/// Whether this release goes without what cannot be stored.
+pub fn gives_up(cx: &App) -> bool {
+    cx.try_global::<Hooks>().is_some_and(|h| h.given_up)
+}
+
 /// New work and another quit/replacement must wait while this is true.
 pub fn is_releasing(cx: &App) -> bool {
     cx.try_global::<Hooks>().is_some_and(|h| h.preparing)
@@ -172,6 +195,7 @@ pub(crate) fn begin(cx: &mut App) -> Option<LocalBoxFuture<'static, Result<(), S
         return None;
     }
     hooks.preparing = true;
+    hooks.held = false;
     let mut before = std::mem::take(&mut hooks.before);
     let futures: Vec<_> = before
         .iter_mut()
@@ -247,6 +271,7 @@ pub(crate) fn finish(cx: &mut App) {
         return;
     }
     hooks.preparing = false;
+    hooks.given_up = false;
     let mut after = std::mem::take(&mut hooks.after);
     for hook in &mut after {
         hook(cx);

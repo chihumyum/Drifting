@@ -748,6 +748,7 @@
     "h3": "H3",
     "invalidValue": "Valeur non valide",
     "newPatch": "Nouveau correctif",
+    "notStored": "{{where}} non enregistré : {{why}}",
     "quote": "Citation",
     "retained": "Contenu précédent",
     "rule": "Séparateur",
@@ -1984,6 +1985,7 @@
     "pick_relation_target": "Connexion depuis « {{name}} » — cliquez sur une autre entrée (Échap pour annuler)",
     "preparing_samples": "Préparation des projets d'exemple…",
     "project_facts": "Informations du projet",
+    "quit_unsaved": "Quitter sans l’enregistrer",
     "search_hint": "Saisissez un mot-clé pour rechercher dans tout le projet",
     "search_placeholder": "Rechercher titres, textes, champs et fichiers…",
     "single_column": "Revenir à une colonne",
@@ -2214,7 +2216,8 @@
     "sourceDefault": "Valeur par défaut",
     "sourceOverride": "Remplacement · {{name}}",
     "sourceTemplate": "Modèle · {{name}} · {{level}}",
-    "thisLevel": "Ce niveau"
+    "thisLevel": "Ce niveau",
+    "titleTaken": "Non enregistré : « {{name}} » est déjà un nom ou un alias de « {{other}} »."
   },
   "v3Review": {
     "backToReview": "Retour à la révision",

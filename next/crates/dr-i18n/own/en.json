@@ -349,6 +349,7 @@
     "h3": "H3",
     "invalidValue": "Invalid value",
     "newPatch": "New patch",
+    "notStored": "{{where}} not saved: {{why}}",
     "quote": "Quote",
     "retained": "Previous content",
     "rule": "Divider",
@@ -688,6 +689,7 @@
     "pick_relation_target": "Connecting from “{{name}}” — click another entry (Esc to cancel)",
     "preparing_samples": "Preparing sample projects…",
     "project_facts": "Project facts",
+    "quit_unsaved": "Quit without saving it",
     "search_hint": "Type to search across this project",
     "search_placeholder": "Search titles, prose, fields, and files…",
     "single_column": "Back to one column",
@@ -827,7 +829,8 @@
     "sourceDefault": "Default",
     "sourceOverride": "Override · {{name}}",
     "sourceTemplate": "Template · {{name}} · {{level}}",
-    "thisLevel": "This level"
+    "thisLevel": "This level",
+    "titleTaken": "Not saved: “{{name}}” is already a name or alias of “{{other}}”."
   },
   "v3Review": {
     "backToReview": "Back to Review",

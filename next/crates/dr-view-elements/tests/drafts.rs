@@ -271,6 +271,51 @@ fn a_quit_the_system_starts_stores_the_field_being_typed_in(cx: &mut TestAppCont
     assert_eq!(f.summary().as_deref(), Some("写到一半"));
 }
 
+fn notice(ws: &Entity<Shell>, cx: &VisualTestContext) -> Option<String> {
+    ws.read_with(cx, |w, _| w.toast.as_ref().map(|t| t.text.to_string()))
+}
+
+fn quits(cx: &mut VisualTestContext) -> std::rc::Rc<std::cell::Cell<bool>> {
+    let gone = std::rc::Rc::new(std::cell::Cell::new(false));
+    let seen = gone.clone();
+    cx.update(|_, cx| dr_shell::quit::before_quit(cx, move |_| seen.set(true)));
+    gone
+}
+
+/// A title that is another entry's name, and a number that is none: what
+/// could not be stored is named, with where it is, on another page too; and
+/// the author may quit without it.
+#[gpui::test]
+fn a_quit_says_what_could_not_be_stored_and_can_go_without_it(cx: &mut TestAppContext) {
+    let f = fixture();
+    let (ws, cx) = f.open(cx);
+    let gone = quits(cx);
+    type_title(&f.who, "乙", cx);
+    let other: Target = Target::Entry {
+        id: f.other.parse().unwrap(),
+        module: None,
+    };
+    ws.update(cx, |w, cx| w.open(other, Open::KEEP, cx));
+    let head = cx.update(|_, cx| dr_view_page::entry_head::head_of(&f.who, cx).unwrap());
+    wait(cx, "the refused title", |cx| {
+        head.read_with(cx, |head, _| head.failed())
+    });
+    assert_eq!(
+        head.read_with(cx, |head, _| head.refusal()).as_deref(),
+        Some("没有存上：「乙」已经是「乙」的名字或别名。")
+    );
+    for _ in 0..2 {
+        cx.update(|_, cx| dr_shell::quit::request(cx));
+        wait(cx, "what holds the quit", |cx| {
+            notice(&ws, cx).as_deref() == Some("未能保存 · 甲 · 标题")
+        });
+        assert!(!gone.get());
+    }
+    ws.update(cx, |w, cx| w.press_toast_quit(cx));
+    wait(cx, "the quit", |_| gone.get());
+    assert_eq!(f.title(), "甲", "the refused title was stored");
+}
+
 #[gpui::test]
 fn an_entry_deleted_while_its_field_is_typed_in_keeps_the_words(cx: &mut TestAppContext) {
     let f = fixture();

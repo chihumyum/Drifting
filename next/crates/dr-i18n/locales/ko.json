@@ -736,6 +736,7 @@
     "h3": "H3",
     "invalidValue": "잘못된 값",
     "newPatch": "새 패치",
+    "notStored": "{{where}} 저장되지 않음: {{why}}",
     "quote": "인용",
     "retained": "이전 내용",
     "rule": "구분선",
@@ -1963,6 +1964,7 @@
     "pick_relation_target": "“{{name}}”에서 연결 중 — 대상 항목 클릭 (Esc로 취소)",
     "preparing_samples": "샘플 프로젝트 준비 중…",
     "project_facts": "작품 정보",
+    "quit_unsaved": "저장하지 않고 종료",
     "search_hint": "프로젝트 전체를 검색할 키워드를 입력하세요",
     "search_placeholder": "제목, 본문, 필드 및 자료 검색…",
     "single_column": "한 열로 보기",
@@ -2193,7 +2195,8 @@
     "sourceDefault": "기본값",
     "sourceOverride": "재정의 · {{name}}",
     "sourceTemplate": "템플릿 · {{name}} · {{level}}",
-    "thisLevel": "이 계층"
+    "thisLevel": "이 계층",
+    "titleTaken": "저장되지 않음: “{{name}}”은(는) 이미 “{{other}}”의 이름 또는 별칭입니다."
   },
   "v3Review": {
     "backToReview": "검토로 돌아가기",
