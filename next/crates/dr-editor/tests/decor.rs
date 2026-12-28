@@ -427,6 +427,30 @@ fn jumping_to_a_comment_whose_words_are_gone_goes_where_they_were(cx: &mut TestA
     assert_eq!(range(&view, cx, "comments", &note), None, "nothing to draw");
 }
 
+/// Going to a TODO's comment, or a checklist item's, puts the caret at its
+/// line (X-exp-5: nothing happened, they have no anchor).
+#[gpui::test]
+fn jumping_to_a_projected_comment_goes_to_its_line(cx: &mut TestAppContext) {
+    let e = env();
+    let doc = chapter(&e, "雨夜，钟楼停了。\nTODO: 查潮汐\n他在楼下等。");
+    let blocks = out(&e.ws, &Actor::User, "prose.read", json!({"doc": doc}));
+    let block = blocks["paragraphs"][1]["block_id"].clone();
+    let made = out(
+        &e.ws,
+        &Actor::User,
+        "comment.project",
+        json!({"doc": doc, "markers": [{"block": block, "task": "查潮汐"}]}),
+    );
+    let todo = made["created"][0].as_str().unwrap().to_owned();
+    let (view, cx) = open(cx, &e, &doc);
+    wait_for(cx, |_| true);
+    let editor = prose(&view, cx);
+    cx.update(|_, cx| ReviewFocus::jump(&todo, cx));
+    assert!(wait_for(cx, |cx| {
+        editor.read_with(cx, |p, _| p.selection().head) == 9
+    }));
+}
+
 #[gpui::test]
 fn the_agents_changes_are_inked_and_kept_on_this_device(cx: &mut TestAppContext) {
     let e = env();

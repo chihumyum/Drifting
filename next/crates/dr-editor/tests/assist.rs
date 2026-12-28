@@ -909,4 +909,11 @@ fn the_at_picker_creates_a_new_entry_when_no_exact_match(cx: &mut TestAppContext
         .editor
         .update(o.cx, |e, _| e.marks_at(0, 0).entities().next().is_some());
     assert!(has_entity, "created entry should be linked in prose");
+    // A person of the first category, never a chapter (EDT-029).
+    let entries = out(&e.ws, "entry.list", json!({"book": e.book, "all": true}));
+    let entries = entries.as_array().unwrap();
+    let made = entries.iter().find(|x| x["title"] == "新人物").unwrap();
+    assert_eq!(made["template"], "tpl-character");
+    let home = entries.iter().find(|x| x["id"] == made["parent"]).unwrap();
+    assert_eq!(home["template"], "tpl-category");
 }

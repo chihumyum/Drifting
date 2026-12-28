@@ -1092,3 +1092,37 @@ fn a_whole_line_moved_leaves_the_line_it_lands_at_alone(cx: &mut TestAppContext)
     );
     assert_eq!(id(cx, 1), done, "the item is the same block");
 }
+
+/// EDT-062: a line break inside a paragraph is an ordinary one in the plain
+/// text other programs read, and still one paragraph when pasted here.
+#[gpui::test]
+fn a_line_break_inside_a_paragraph_is_an_ordinary_one_for_others(cx: &mut TestAppContext) {
+    let e = env();
+    let (_view, editor, cx) = open(cx, &e, &e.doc);
+    editor.update_in(cx, |p, w, cx| {
+        p.edit_chapter(0, HostStep::Own, w, cx, |doc| {
+            let max = doc.max_cursor();
+            doc.replace(0..max, "第一行\u{2028}第二行\n下一段", ORIGIN_USER);
+            Some(0)
+        });
+    });
+    draw(cx);
+    editor.update_in(cx, |p, w, cx| p.select(0, 0..11, w, cx));
+    let item = cx.update(|w, cx| {
+        assert!(copy(&editor, false, w, cx));
+        cx.read_from_clipboard().unwrap()
+    });
+    assert_eq!(item.text().as_deref(), Some("第一行\n第二行\n下一段"));
+    editor.update_in(cx, |p, w, cx| p.select(0, 11..11, w, cx));
+    cx.update(|w, cx| assert!(paste(&editor, w, cx)));
+    draw(cx);
+    let texts: Vec<String> = stored(&e, &e.doc).into_iter().map(|p| p.0).collect();
+    assert_eq!(
+        texts,
+        [
+            "第一行\u{2028}第二行",
+            "下一段第一行\u{2028}第二行",
+            "下一段"
+        ]
+    );
+}

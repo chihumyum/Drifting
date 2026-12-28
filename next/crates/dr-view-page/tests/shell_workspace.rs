@@ -3447,3 +3447,33 @@ fn an_entry_pages_more_menu_lists_what_its_hover_card_does(cx: &mut TestAppConte
         ws.book_id == book && ws.book.v3().is_some_and(|v| v.entry(&id).is_none())
     });
 }
+
+/// EDT-031: the switch on a name's card in the prose is held to the book as
+/// it is, not as it was when the page opened: it turned off once and never
+/// back on.
+#[gpui::test]
+fn the_name_cards_automatic_link_turns_off_and_on_again(cx: &mut TestAppContext) {
+    let (_dir, lib) = slow_clock();
+    let (view, cx) = setup_with(cx, SettingsFile::in_memory(), None, Some(lib));
+    wait_for(&view, cx, |ws| !ws.book.is_empty());
+    let first = view.read_with(cx, |ws, _| chapter_of(ws, 0));
+    view.update(cx, |ws, cx| ws.open(first.clone(), Open::KEEP, cx));
+    let editor = open_editor(&view, cx, &first);
+    let assist = editor.read_with(cx, |e, _| e.assist().clone());
+    let entry = view.read_with(cx, |ws, _| {
+        let v3 = ws.book.v3().unwrap();
+        let named = v3.entries.iter().find(|e| e.auto_link).unwrap();
+        named.id.clone()
+    });
+    for on in [false, true, false, true] {
+        assist.update(cx, |_, cx| {
+            cx.emit(dr_editor::assist::AssistEvent::AutoLink {
+                entry: entry.clone(),
+                on,
+            })
+        });
+        wait_for(&view, cx, |ws| {
+            ws.book.v3().unwrap().entry(&entry).unwrap().auto_link == on
+        });
+    }
+}

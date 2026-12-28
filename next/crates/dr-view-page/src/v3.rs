@@ -367,11 +367,19 @@ pub(crate) fn bind_links<T: 'static>(
     let host = host.clone();
     let relations = bind_relations(assist, window, cx);
     // The link card's 「自动链接」 (`kernel-v5.md` §16): a refused write
-    // says 「未能保存」.
+    // says 「未能保存」. Held to the book as it is now: the page was given
+    // its own when it opened, and against that one the switch worked once.
     let switch_host = host.clone();
     let switches = cx.subscribe_in(assist, window, move |_, _, event, _, cx| {
         if let dr_editor::assist::AssistEvent::AutoLink { entry, on } = event {
-            dr_shell::v3::page::set_auto_link(&switch_host, entry, *on, false, cx);
+            let mut host = switch_host.clone();
+            if let Some(ws) = host.workspace.upgrade() {
+                let ws = ws.read(cx);
+                if ws.book_id == host.book_id {
+                    host.book = ws.book.clone();
+                }
+            }
+            dr_shell::v3::page::set_auto_link(&host, entry, *on, false, cx);
         }
     });
     let relations = Subscription::join(relations, switches);

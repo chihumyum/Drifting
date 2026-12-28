@@ -844,6 +844,12 @@ impl Layers {
                 .map(|c| (chapter, c.range.clone(), c.resolved))
         });
         let Some((chapter, range, resolved)) = found else {
+            if let Some((chapter, at)) = self.projected_line(&jump.comment, cx)
+                && let Some(editor) = self.editor.upgrade()
+            {
+                self.shown_jump = jump.serial;
+                editor.update(cx, |e, cx| e.select(chapter, at..at, window, cx));
+            }
             return;
         };
         self.shown_jump = jump.serial;
@@ -879,6 +885,23 @@ impl Layers {
                 e.select(chapter, range.start..range.start, window, cx);
             });
         }
+    }
+
+    /// Where the line of a comment projected from the prose (a TODO, a
+    /// checklist item) starts: it has no anchor, its id names the line
+    /// (`CommentId::for_projection`).
+    fn projected_line(&self, comment: &str, cx: &App) -> Option<(usize, usize)> {
+        let projected = comment.strip_prefix("todo:")?;
+        let editor = self.editor.upgrade()?;
+        let book = editor.read(cx).book();
+        self.parts.iter().enumerate().find_map(|(chapter, part)| {
+            let (_, block) = projected.split_once(&format!(":{}#", part.doc))?;
+            let doc = &book.chapters.get(chapter)?.doc;
+            let line = doc.lines()[..doc.visible_lines()]
+                .iter()
+                .position(|l| l.bid() == Some(block))?;
+            Some((chapter, doc.line_start(line)))
+        })
     }
 
     fn on_review_focus(&mut self, window: &mut Window, cx: &mut Context<Layers>) {

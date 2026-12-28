@@ -1864,46 +1864,9 @@ impl Assist {
         let Some(ws) = self.ws.clone() else {
             return;
         };
-        // Pick a linkable non-level template from the book without recognizing
-        // any built-in template id; prefer a container whose default child
-        // template matches it.
-        let picked = crate::v3::read(&ws, &self.book, |v| {
-            let entries = v.entries_map();
-            let templates = v.templates_map();
-            let live_templates: Vec<_> = templates
-                .values()
-                .filter(|t| t.deleted_at.is_none())
-                .collect();
-            let tpl = live_templates
-                .iter()
-                .find(|t| t.linkable && !t.level && t.settings.accept != Some(true))
-                .or_else(|| live_templates.iter().find(|t| t.linkable && !t.level))
-                .or_else(|| live_templates.iter().find(|t| !t.level))
-                .or_else(|| live_templates.first())
-                .map(|t| t.id.to_string());
-            let parent = tpl.as_ref().and_then(|tid| {
-                entries
-                    .values()
-                    .find(|e| {
-                        e.deleted_at.is_none()
-                            && e.level
-                            && dr_model::v3::resolve_level_settings(
-                                Some(&e.id),
-                                &entries,
-                                &templates,
-                            )
-                            .default_template
-                            .as_ref()
-                            .is_some_and(|c| c.as_str() == tid)
-                    })
-                    .map(|e| e.id.to_string())
-            });
-            (tpl, parent)
-        })
-        .ok();
-        let (template, parent) = match picked {
-            Some((Some(t), p)) => (t, p),
-            _ => return,
+        let place = crate::v3::read(&ws, &self.book, |v| crate::v3::place_for_a_name(&v));
+        let Ok(Some((template, parent))) = place else {
+            return;
         };
         let mut payload = serde_json::json!({
             "book": self.book,

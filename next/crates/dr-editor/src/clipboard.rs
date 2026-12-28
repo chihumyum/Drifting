@@ -215,7 +215,9 @@ pub(crate) struct Rich {
 }
 
 impl Rich {
-    /// The text for a place that takes no embeds, each as its own text.
+    /// The text for a place that takes no embeds, each as its own text, and
+    /// for other programs: a line break inside a paragraph (U+2028, which
+    /// many do not know) is an ordinary one.
     pub(crate) fn plain(&self) -> String {
         let mut out = String::with_capacity(self.text.len());
         let mut embeds = self.embeds.iter();
@@ -224,6 +226,7 @@ impl Rich {
                 (OBJECT_CHAR, [_, ..]) => {
                     out.push_str(&embeds.next().map(CopiedEmbed::text).unwrap_or_default())
                 }
+                (gpui_prose::schema::LINE_BREAK, _) => out.push('\n'),
                 _ => out.push(c),
             }
         }
@@ -604,7 +607,11 @@ pub(crate) fn rich(item: &ClipboardItem) -> Result<Option<Rich>, String> {
     if !rich.embeds_in_place() {
         return Err("unsupported embed placeholder in text paste".into());
     }
-    if item.text().as_deref() != Some(rich.plain().as_str()) {
+    // An earlier build left U+2028 in the plain text.
+    let plain = item
+        .text()
+        .map(|t| t.replace(gpui_prose::schema::LINE_BREAK, "\n"));
+    if plain.as_deref() != Some(rich.plain().as_str()) {
         return Err("clipboard text mismatch".into());
     }
     Ok(Some(rich))
