@@ -72,6 +72,23 @@ pub fn canonical(lib: &Library, book: &str) -> bool {
         .and_then(|handle| handle.read(dr_doc::v3::is_book_doc))
         .unwrap_or(false)
 }
+/// Whether `book` is one of this library's and not in Recently Deleted.
+pub fn live(lib: &Library, book: &str) -> bool {
+    let Ok(id) = book.parse() else {
+        return false;
+    };
+    lib.library()
+        .open_doc(&format!("book:{book}"), dr_store::OpenDoc::Existing)
+        .and_then(|handle| {
+            handle.read(move |doc| {
+                let read = dr_doc::v3::is_book_doc(doc)
+                    .then(|| dr_doc::v3::BorrowedBookV3::new(doc, &id).ok())
+                    .flatten()?;
+                Some(read.view().trashed_at().is_none())
+            })
+        })
+        .is_ok_and(|live| live == Some(true))
+}
 impl Book {
     pub fn load(lib: &Library, book: &str) -> Result<Book, WsError> {
         v3::load(lib, book)

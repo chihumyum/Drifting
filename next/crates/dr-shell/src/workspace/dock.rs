@@ -161,7 +161,7 @@ pub fn dock(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>
             }
         })
         .collect();
-    let new_label = t(cx, keys::top_timeline::NEW_ENTITY);
+    let new_label = t(cx, keys::template_editor::NEW_ENTRY);
     let creating = ws.nav.creating() && ws.filled().is_none();
     let on_change = cx.entity();
     let on_drop = cx.entity();
@@ -386,6 +386,9 @@ struct Half {
 /// How far past the mark's slot its close stroke answers.
 const CLOSE_REACH: f32 = 3.0;
 
+/// How wide a page's name gets in the row, for one like a pasted paragraph.
+const NAME_MOST: f32 = 360.0;
+
 /// The hover group a pill's close stroke shows in.
 fn pill_group(pill: &Pill) -> SharedString {
     format!(
@@ -563,7 +566,8 @@ fn pill(
                         div()
                             .debug_selector(move || name_selector.clone())
                             .ml(px(6.0 + 2.0 * whole))
-                            .whitespace_nowrap()
+                            .max_w(px(NAME_MOST))
+                            .truncate()
                             .when(*preview, |el| el.text_color(p.ink(3).solid()))
                             .child(name.clone()),
                     );

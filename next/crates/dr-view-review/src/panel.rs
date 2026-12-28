@@ -27,6 +27,8 @@
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use dr_editor::decor::{Original, ReviewFocus};
@@ -355,6 +357,9 @@ pub struct ReviewView {
     pub(crate) writing: HashSet<String>,
     command_executing: HashSet<String>,
     in_flight: Vec<InFlightWrite>,
+    /// The open sheet's body on its way to the library (cleared by the write
+    /// itself, off the main thread), for a quit nothing can be asked in.
+    pub(crate) sheet_write: Option<Arc<AtomicBool>>,
     next_draft_gen: u64,
     next_write_id: u64,
     active_body_writes: HashMap<(String, String), ActiveBodyWrite>,
@@ -537,6 +542,7 @@ impl ReviewView {
             writing: HashSet::new(),
             command_executing: HashSet::new(),
             in_flight: Vec::new(),
+            sheet_write: None,
             next_draft_gen: 0,
             next_write_id: 0,
             active_body_writes: HashMap::new(),
@@ -1503,21 +1509,23 @@ impl ReviewView {
         self.in_flight.push(in_flight);
         let book_obs = book.clone();
         let cid_obs = id.clone();
+        let writing = Arc::new(AtomicBool::new(true));
+        self.sheet_write = Some(writing.clone());
+        let job = cx.background_spawn(async move {
+            let call_res = if !force_overwrite && let Some(prec) = base_precondition {
+                let mut preconditions = WritePreconditions::default();
+                preconditions.records.push(prec);
+                lib.call_guarded(&Actor::User, "comment.update", payload, preconditions)
+            } else {
+                lib.call(&Actor::User, "comment.update", payload)
+            };
+            writing.store(false, Ordering::SeqCst);
+            // Read back whether it was saved or not: the next try starts from it.
+            let state = crate::v3::read_comment_state(&lib, &book_obs, &cid_obs);
+            (call_res, state)
+        });
         cx.spawn(async move |this, cx| {
-            let (result, (new_prec, new_server_rich)) = cx
-                .background_executor()
-                .spawn(async move {
-                    let call_res = if !force_overwrite && let Some(prec) = base_precondition {
-                        let mut preconditions = WritePreconditions::default();
-                        preconditions.records.push(prec);
-                        lib.call_guarded(&Actor::User, "comment.update", payload, preconditions)
-                    } else {
-                        lib.call(&Actor::User, "comment.update", payload)
-                    };
-                    let state = crate::v3::read_comment_state(&lib, &book_obs, &cid_obs);
-                    (call_res, state)
-                })
-                .await;
+            let (result, (new_prec, new_server_rich)) = job.await;
             let outcome = result.as_ref().map(|_| ()).map_err(ToString::to_string);
             this.update(cx, |v, cx| {
                 done_signal.mark_done(outcome);

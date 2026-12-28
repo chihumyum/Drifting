@@ -1,6 +1,6 @@
 mod common;
 use common::*;
-use dr_workspace::{Actor, WsError};
+use dr_workspace::Actor;
 use serde_json::{Value, json};
 fn setup() -> (Env, String, String) {
     let e = env();
@@ -253,7 +253,7 @@ fn wrong_entry_and_invalid_version_do_not_write() {
     same(&data(&e, &b, &id), &before);
 }
 #[test]
-fn journal_undo_restores_all_bodies_and_rejects_later_typing() {
+fn journal_undo_restores_all_bodies_and_leaves_later_typing() {
     let (e, b, id) = setup();
     let p = capture(&e, &b, &id);
     edit(&e, &b, &id);
@@ -273,7 +273,7 @@ fn journal_undo_restores_all_bodies_and_rejects_later_typing() {
     })
     .unwrap();
     let before = data(&e, &b, &id);
-    assert!(e.ws().undo(&Actor::User).is_err());
+    assert!(e.ws().undo(&Actor::User).unwrap().unwrap().kept);
     same(&data(&e, &b, &id), &before);
 }
 /// A restore whose entry was written in again cannot be taken back: it says
@@ -294,10 +294,9 @@ fn a_restore_written_over_is_said_once_and_passed_over() {
             d.get_text("body").insert(0, "typed ").unwrap();
         })
         .unwrap();
-    assert!(matches!(
-        e.ws().undo_in(&Actor::User, &b, None),
-        Err(WsError::StepPassed)
-    ));
+    let passed = e.ws().undo_in(&Actor::User, &b, None).unwrap().unwrap();
+    assert!(passed.outcome.kept);
+    assert_eq!(passed.entry.state, "dead");
     assert_eq!(body(&e, &b, &id, "second")[0]["text"], "typed Before B");
     let next = e.ws().undo_in(&Actor::User, &b, None).unwrap().unwrap();
     assert!(next.entry.seq <= edits, "the step before the restore");

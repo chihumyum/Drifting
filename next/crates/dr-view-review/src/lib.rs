@@ -29,6 +29,7 @@ pub mod v3_panel;
 
 use std::collections::HashMap;
 
+use dr_store::LocalChangeKind;
 use dr_workspace::{Workspace, WsEvent, events::Subscription};
 use gpui::{App, AppContext, Entity, Global, KeyBinding, SharedString, actions};
 
@@ -87,6 +88,15 @@ pub fn init(lib: Option<Workspace>, cx: &mut App) {
             let changed = match e {
                 WsEvent::Book(b) => Some((b.book.to_string(), Changed::Book)),
                 WsEvent::Prose(p) => p.book.as_ref().map(|b| (b.to_string(), Changed::Prose)),
+                // A conversation deleted: the comments it was about no
+                // longer have one. Which book it was of is not told.
+                WsEvent::Local(c)
+                    if c.table == "doc"
+                        && c.kind == LocalChangeKind::Delete
+                        && c.key.starts_with("conversation:") =>
+                {
+                    Some((String::new(), Changed::Book))
+                }
                 _ => None,
             };
             if let Some(changed) = changed {
@@ -113,7 +123,11 @@ pub fn init(lib: Option<Workspace>, cx: &mut App) {
                     .unwrap_or_default();
                 for view in views {
                     view.update(cx, |v, cx| {
-                        let has = |what| books.iter().any(|(b, w)| *b == v.book && *w == what);
+                        let has = |what| {
+                            books
+                                .iter()
+                                .any(|(b, w)| (b.is_empty() || *b == v.book) && *w == what)
+                        };
                         let (book, prose) = (has(Changed::Book), has(Changed::Prose));
                         if book {
                             v.schedule(cx);
@@ -142,6 +156,34 @@ pub fn auto_links_changed(cx: &mut App) {
     }
 }
 
+/// The system ends the app (`dr_shell::release::before_exit`): the drafts are
+/// kept, the open sheets' bodies are sent, and the future waits for those
+/// writes alone.
+pub fn settle_before_exit(cx: &mut App) -> futures::future::BoxFuture<'static, ()> {
+    use futures::FutureExt as _;
+
+    composer::keep_drafts(cx);
+    let views: Vec<Entity<ReviewView>> = cx
+        .try_global::<Hub>()
+        .map(|h| h.views.values().cloned().collect())
+        .unwrap_or_default();
+    let mut writes = Vec::new();
+    for view in views {
+        view.update(cx, |v, cx| v.flush_sheet_edit(false, cx));
+        writes.extend(view.read(cx).sheet_write.clone());
+    }
+    let executor = cx.background_executor().clone();
+    async move {
+        while writes
+            .iter()
+            .any(|writing| writing.load(std::sync::atomic::Ordering::SeqCst))
+        {
+            executor.timer(std::time::Duration::from_millis(2)).await;
+        }
+    }
+    .boxed()
+}
+
 /// Flushes any dirty comment drafts across all live Review views and awaits
 /// in-flight writes before the library is released.
 ///
@@ -152,6 +194,7 @@ pub fn settle_for_release(
 ) -> futures::future::LocalBoxFuture<'static, Result<(), String>> {
     use futures::FutureExt as _;
 
+    composer::keep_drafts(cx);
     let views: Vec<Entity<ReviewView>> = cx
         .try_global::<Hub>()
         .map(|h| h.views.values().cloned().collect())

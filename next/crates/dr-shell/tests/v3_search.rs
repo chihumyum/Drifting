@@ -220,6 +220,21 @@ fn actual_panel_keeps_title_module_and_material_destinations(cx: &mut TestAppCon
         lib.observe(&format!("book:{book}")).unwrap().version,
         "search and navigation are read-only"
     );
+    // SET-039: a screen reader found none of what was found.
+    search(&view, cx, "F6SearchBody");
+    cx.simulate_accessibility_activation();
+    for _ in 0..2 {
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx)
+        });
+    }
+    let tree = cx
+        .update(|window, _| window.debug_a11y_tree_json())
+        .expect("the tree");
+    assert!(tree.contains("F6SearchBody"), "{tree}");
+    cx.simulate_keystrokes("escape");
     search(&view, cx, "F6SearchTitle");
     cx.simulate_keystrokes("escape");
     assert!(view.read_with(cx, |ws, _| ws.search.is_none()));
@@ -283,6 +298,22 @@ fn changing_books_drops_the_panel_and_refuses_its_late_event(cx: &mut TestAppCon
                 .any(|t| t.leaves().any(|l| l.target.key().contains(&ids[0])))
         )
     });
+}
+
+/// WIN-031: the press put the search away as one outside it, and the click
+/// opened it again.
+#[gpui::test]
+fn the_searchs_button_puts_an_open_search_away(cx: &mut TestAppContext) {
+    let (_dir, lib, books) = fixture();
+    let (view, cx) = setup(cx, &lib, &books[0]);
+    for open in [true, false, true] {
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let button = cx.debug_bounds("search").expect("the button").center();
+        cx.simulate_click(button, gpui::Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(view.read_with(cx, |ws, _| ws.search.is_some()), open);
+    }
 }
 
 #[gpui::test]

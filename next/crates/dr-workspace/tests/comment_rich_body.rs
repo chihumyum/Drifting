@@ -599,8 +599,9 @@ fn formatting_only_update_commits_undoes_redoes_across_reopen_and_detects_confli
         "comment.update",
         json!({"book": book, "id": cid, "body": concurrent}),
     );
-    let err = e.ws().undo_in(&Actor::User, &book, None).unwrap_err();
-    assert!(matches!(err, WsError::Conflict(_)), "{err:?}");
+    let undone = e.ws().undo_in(&Actor::User, &book, None).unwrap().unwrap();
+    assert!(undone.outcome.kept, "what the Agent wrote since stays");
+    assert_eq!(undone.entry.state, "dead");
     assert_eq!(read_rich(&e, &book, &cid), concurrent);
 
     let legacy_cid = e.out("comment.create", json!({"book": book, "body": "旧日志"}))["id"]

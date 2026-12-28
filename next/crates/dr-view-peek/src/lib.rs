@@ -122,7 +122,7 @@ impl EntryPeek {
     /// (the library is going away) drops the page and keeps the card.
     pub fn set_host(&mut self, host: Option<PageViewHost>, cx: &mut Context<Self>) {
         let Some(next) = host else {
-            self.sheet = None;
+            self.drop_sheet(cx);
             self.host = None;
             cx.notify();
             return;
@@ -150,7 +150,7 @@ impl EntryPeek {
             return;
         }
         if !same_library {
-            self.sheet = None;
+            self.drop_sheet(cx);
         }
         if self.mode == PeekMode::Sheet && self.sheet.is_none() {
             self.open_sheet(cx);
@@ -260,7 +260,7 @@ impl EntryPeek {
             return;
         }
         self.mode = PeekMode::Peek;
-        self.sheet = None;
+        self.drop_sheet(cx);
         cx.emit(PeekEvent::Mode(PeekMode::Peek));
         cx.notify();
     }
@@ -273,7 +273,7 @@ impl EntryPeek {
         }
         self.facts = None;
         self.mode = PeekMode::Peek;
-        self.sheet = None;
+        self.drop_sheet(cx);
         cx.notify();
     }
 
@@ -388,7 +388,7 @@ impl EntryPeek {
     }
 
     fn open_sheet(&mut self, cx: &mut Context<Self>) {
-        self.sheet = None;
+        self.drop_sheet(cx);
         let (Some(host), Some(facts)) = (self.host.clone(), self.facts.as_ref()) else {
             return;
         };
@@ -401,6 +401,14 @@ impl EntryPeek {
             entry: facts.id.clone(),
             page,
         });
+    }
+
+    /// The sheet goes, once what is typed in its page's fields is stored:
+    /// nothing leaves the field first when another card takes its place.
+    fn drop_sheet(&mut self, cx: &mut Context<Self>) {
+        if let Some(sheet) = self.sheet.take() {
+            dr_shell::release::store_drafts_of(sheet.page, cx);
+        }
     }
 
     /// Drops the page and the library before the library is replaced.

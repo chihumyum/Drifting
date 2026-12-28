@@ -32,13 +32,22 @@ use crate::{
 };
 
 pub(crate) fn facade_schema_v3(name: &str, mut schema: Value) -> Value {
-    if let Some(properties) = schema["properties"].as_object_mut() {
+    // `get_mut`, not `schema["…"]`: indexing puts a null in for a key that is
+    // not there, and `"properties": null` is no JSON Schema. One tool like
+    // that makes a strict MCP client refuse the whole list.
+    if let Some(properties) = schema.get_mut("properties").and_then(Value::as_object_mut) {
         properties.remove("book");
+        if name == "prose.read" {
+            properties.insert(
+                "projection".into(),
+                json!({"type":"boolean","description":"Also return the paragraphs as one editable text, for `edited_text` of prose.replace. Doubles the size of the result; leave it out to read."}),
+            );
+        }
     }
-    if let Some(required) = schema["required"].as_array_mut() {
+    if let Some(required) = schema.get_mut("required").and_then(Value::as_array_mut) {
         required.retain(|key| key != "book");
     }
-    if let Some(properties) = schema["properties"].as_object_mut()
+    if let Some(properties) = schema.get_mut("properties").and_then(Value::as_object_mut)
         && let Some((domain, verb)) = name.split_once('.')
         // A saved project template is the library's, named by its id only;
         // so is a module of mine (and a book's copy of one).
@@ -80,7 +89,9 @@ pub(crate) fn facade_schema_v3(name: &str, mut schema: Value) -> Value {
         }
     }
     if name == "module.put_media"
-        && let Some(required) = schema["$defs"]["MediaItem"]["required"].as_array_mut()
+        && let Some(required) = schema
+            .pointer_mut("/$defs/MediaItem/required")
+            .and_then(Value::as_array_mut)
     {
         required.retain(|key| key != "id");
     }
@@ -155,12 +166,12 @@ pub(crate) fn facade_schema_v3(name: &str, mut schema: Value) -> Value {
 }
 
 pub(crate) fn action_input_schema_v3(mut schema: Value) -> Value {
-    if let Some(properties) = schema["properties"].as_object_mut() {
+    if let Some(properties) = schema.get_mut("properties").and_then(Value::as_object_mut) {
         properties.remove("book");
         properties.remove("parent");
         properties.remove("template");
     }
-    if let Some(required) = schema["required"].as_array_mut() {
+    if let Some(required) = schema.get_mut("required").and_then(Value::as_array_mut) {
         required.retain(|key| !matches!(key.as_str(), Some("book" | "parent" | "template")));
     }
     schema["additionalProperties"] = Value::Bool(false);

@@ -388,9 +388,12 @@ fn connecting_selects_the_first_tool_model_and_freezes_its_server(cx: &mut TestA
         server
             .models
             .iter()
-            .map(|m| (m.id.as_str(), m.context))
+            .map(|m| (m.id.as_str(), m.context, m.image_input))
             .collect::<Vec<_>>(),
-        [("qwen3:14b", Some(40_960)), ("llama3.1:8b", Some(131_072))]
+        [
+            ("qwen3:14b", Some(40_960), Some(false)),
+            ("llama3.1:8b", Some(131_072), Some(false))
+        ]
     );
     let asked: Vec<String> = fake.requests().into_iter().map(|seen| seen.path).collect();
     assert!(asked.iter().any(|path| path == "/api/version"));

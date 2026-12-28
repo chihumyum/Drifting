@@ -386,10 +386,13 @@ impl AgentPanel {
         } else {
             let from = self.selected.clone();
             self.new_conversation(cx);
+            // What was written for a new conversation is not for this one.
+            self.keep_unsent(cx);
             self.side_of = from;
             self.side_at = at;
-            if let Some(question) = question {
-                self.ask(question, cx);
+            match question {
+                Some(question) => self.ask(question, cx),
+                None => self.restore_unsent(cx),
             }
             self.linked.clone()
         };

@@ -53,15 +53,10 @@ impl Worked {
     pub fn new(from: From, project: StructureSummary) -> Self {
         let data = &from.data;
         let series = analytics::build_daily_series(&data.days, &data.today, from.mine);
-        let documents = if data.has_book {
-            &data.manuscript
-        } else {
-            &data.documents
-        };
         let words: Vec<u64> = data
             .rhythm_bars()
             .iter()
-            .map(|bar| bar.effective_words(&from.live, documents))
+            .map(|bar| bar.effective_words(&from.live))
             .collect();
         Self {
             kpis: analytics::compute_writing_kpis(&series),

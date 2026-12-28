@@ -4,6 +4,7 @@ mod executor;
 pub mod prose;
 pub mod resolve;
 pub mod structure;
+mod words;
 
 pub use executor::AgentTools;
 pub use executor::CallRequest;

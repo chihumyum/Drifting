@@ -21,7 +21,7 @@
 //!   ([`Workspace::bottom_open`]), so the paper keeps its height too.
 
 use dr_ui::{anim, tokens::motion};
-use gpui::{Context, Window};
+use gpui::{App, Context, Window};
 use serde::{Deserialize, Serialize};
 
 use super::Workspace;
@@ -223,6 +223,9 @@ impl FillState {
     }
 }
 
+/// Closes a panel lying over a fill, saying whether there was one.
+type ClosePanel = Box<dyn FnOnce(&mut App) -> bool>;
+
 impl Workspace {
     pub(crate) fn set_tab_fill_layout(
         &mut self,
@@ -321,8 +324,8 @@ impl Workspace {
             return window_w;
         }
         let other = match side {
-            Side::Left => (self.right.width * self.right.shown()).round(),
-            Side::Right => (self.left.width * self.left.shown()).round(),
+            Side::Left => (self.right.drawn * self.right.shown()).round(),
+            Side::Right => (self.left.drawn * self.left.shown()).round(),
         };
         (window_w - other).max(MIN_FILL_WIDTH)
     }
@@ -359,8 +362,8 @@ impl Workspace {
     /// edge is dragged.
     pub fn sidebar_room(&self, side: Side) -> f32 {
         match side {
-            Side::Left => (self.left.width * self.left.room()).round(),
-            Side::Right => (self.right.width * self.right.room()).round(),
+            Side::Left => (self.left.drawn * self.left.room()).round(),
+            Side::Right => (self.right.drawn * self.right.room()).round(),
         }
     }
 
@@ -385,8 +388,8 @@ impl Workspace {
             return self.phone_side_widths(side, window_w);
         }
         let (base_w, shown, place) = match side {
-            Side::Left => (self.left.width, self.left.shown(), FillPlace::Left),
-            Side::Right => (self.right.width, self.right.shown(), FillPlace::Right),
+            Side::Left => (self.left.drawn, self.left.shown(), FillPlace::Left),
+            Side::Right => (self.right.drawn, self.right.shown(), FillPlace::Right),
         };
         let fill_t = self.fill.progress(place);
         if shown <= 0.0 && fill_t <= 0.0 {
@@ -772,51 +775,76 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Esc over a filled column: closes what lies over the fill first (the
-    /// structure's floating panel or a canvas's detail card on the left,
-    /// the relation graph's detail card or the Agent's sheet on the right).
-    /// Whether there was one.
-    pub(super) fn close_fill_panel(&mut self, cx: &mut Context<Self>) -> bool {
+    /// Esc over a filled column: what closes the layer lying over the fill
+    /// first (the structure's floating panel or a canvas's detail card on
+    /// the left, the relation graph's detail card or the Agent's sheet on
+    /// the right), saying whether there was one. The panel may read the
+    /// workspace to answer (which columns the Agent shows is in the book's
+    /// memory): call it once the workspace is let go of.
+    fn fill_panel(&self) -> Option<ClosePanel> {
         if self.is_filled(FillPlace::Left) {
-            return self
-                .left_fill_sidebar()
-                .is_some_and(|sb| sb.update(cx, |s, cx| s.close_structure_panel(cx)));
+            let sidebar = self.left_fill_sidebar()?;
+            return Some(Box::new(move |cx| {
+                sidebar.update(cx, |s, cx| s.close_structure_panel(cx))
+            }));
         }
         if !self.is_filled(FillPlace::Right) {
-            return false;
+            return None;
         }
         let key = super::sidebar::pane_slug(self.right_fill_pane_id());
+        type Panels = std::cell::RefCell<
+            std::collections::HashMap<&'static str, Option<crate::pages::LeftPanel>>,
+        >;
+        let body = |panels: &Panels| {
+            panels
+                .borrow()
+                .get(key)
+                .and_then(|made| made.as_ref().map(|panel| panel.body.clone()))
+        };
         match self.right_fill_tab() {
             RightTab::Relations => {
-                let body = self
-                    .relations_panel
-                    .borrow()
-                    .get(key)
-                    .and_then(|made| made.as_ref().map(|panel| panel.body.clone()));
-                body.is_some_and(|body| crate::pages::close_relations_panel(&body, cx))
+                let body = body(&self.relations_panel)?;
+                Some(Box::new(move |cx| {
+                    crate::pages::close_relations_panel(&body, cx)
+                }))
             }
             RightTab::Library => {
-                let body = self
-                    .library_panel
-                    .borrow()
-                    .get(key)
-                    .and_then(|made| made.as_ref().map(|panel| panel.body.clone()));
-                body.is_some_and(|body| crate::pages::close_library_panel(&body, cx))
+                let body = body(&self.library_panel)?;
+                Some(Box::new(move |cx| {
+                    crate::pages::close_library_panel(&body, cx)
+                }))
             }
             RightTab::Review => {
                 let review_id = format!("review-{key}");
-                dr_view_review::v3_panel::dismiss_sheet(&review_id, cx)
+                Some(Box::new(move |cx| {
+                    dr_view_review::v3_panel::dismiss_sheet(&review_id, cx)
+                }))
             }
             RightTab::Companion => {
-                let body = self
-                    .companion
-                    .borrow()
-                    .get(key)
-                    .and_then(|made| made.as_ref().map(|panel| panel.body.clone()));
-                body.is_some_and(|body| crate::pages::close_companion_panel(&body, cx))
+                let body = body(&self.companion)?;
+                Some(Box::new(move |cx| {
+                    crate::pages::close_companion_panel(&body, cx)
+                }))
             }
-            _ => false,
+            _ => None,
         }
+    }
+
+    /// Esc over a fill: closes the layer over it, else leaves it, once the
+    /// current dispatch lets go of the workspace ([`Self::fill_panel`]).
+    pub(super) fn dismiss_fill(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let panel = self.fill_panel();
+        let ws = cx.weak_entity();
+        window.defer(cx, move |window, cx| {
+            let closed = panel.is_some_and(|close| close(cx));
+            let _ = ws.update(cx, |ws, cx| {
+                if !closed {
+                    ws.exit_fill(window, cx);
+                }
+                ws.refocus(window, cx);
+                cx.notify();
+            });
+        });
     }
 
     /// Opens `target` on the paper beside a narrowed Left fill (`完整编辑`,

@@ -381,6 +381,30 @@ fn a_failed_tool_attempt_takes_its_text_back_and_never_repeats_a_call() {
     assert_eq!(service.requests.lock().unwrap().len(), 2);
 }
 
+/// WIN-051: the network gone in the middle of an answer. The half already on
+/// the panel used to be taken back before anything came in its place.
+#[test]
+fn a_half_answer_stays_when_no_other_attempt_gets_through() {
+    let text = source_text();
+    let truncated = sse(json!({"type":"response.output_text.delta","output_index":0,"delta":text}));
+    let mut service = Service::new(vec![
+        Reply {
+            status: 200,
+            body: truncated,
+        },
+        Reply {
+            status: 503,
+            body: "{}".into(),
+        },
+    ]);
+    let events = collect(&driver(&service), request(Provider::Openai, true));
+    service.join();
+    assert!(matches!(
+        &events[..],
+        [Ok(DriverEvent::TextDelta { text: shown, .. }), Err(_)] if *shown == text
+    ));
+}
+
 /// 2026-12-23 (the author: replies did not stream): every chat request
 /// carries tools, and such a reply used to arrive in one piece at its end.
 #[test]

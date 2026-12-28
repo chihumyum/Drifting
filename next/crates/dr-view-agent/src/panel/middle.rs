@@ -134,8 +134,18 @@ impl AgentPanel {
                         self.transcript_list.splice(1..1 + gone, 0);
                         prev -= gone;
                     } else if skip < before {
-                        self.transcript_list.splice(1..1, before - skip);
-                        prev += before - skip;
+                        let came = before - skip;
+                        // From the very top, where the button for them is,
+                        // the first one shown so far stays in sight.
+                        let top = self.transcript_list.logical_scroll_top().item_ix == 0;
+                        self.transcript_list.splice(1..1, came);
+                        if top && !self.transcript_at_end {
+                            self.transcript_list.scroll_to(ListOffset {
+                                item_ix: 1 + came,
+                                offset_in_item: px(0.),
+                            });
+                        }
+                        prev += came;
                     }
                 }
                 if prev >= 2 && count >= prev {

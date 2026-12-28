@@ -1,4 +1,5 @@
 use super::*;
+use dr_doc::v3::EntrySnapshotV3;
 pub(crate) fn register(r: &mut Registry) {
     r.add::<Restore>().add::<Version>();
 }
@@ -12,6 +13,12 @@ pub struct Key {
 pub struct RestoreIn {
     pub book: String,
     pub at: String,
+    /// The version the step being taken back left (an undo or a redo): what
+    /// was written since then stays, and only what the step itself wrote goes
+    /// back. Without it the targets go back to `at` whole.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(skip)]
+    pub to: Option<String>,
     pub targets: Vec<Key>,
 }
 #[derive(Clone, Debug, Serialize, JsonSchema)]
@@ -25,15 +32,73 @@ op! {
         Ok(VersionInfo { version })
     }
 }
+/// The entries of one version, read once: a level closed with everything in
+/// it comes back in one step.
+struct Entries {
+    of: BTreeMap<EntryId, (m::Entry, EntrySnapshotV3)>,
+    under: BTreeMap<Option<EntryId>, Vec<EntryId>>,
+}
+impl Entries {
+    fn read(v: &BookViewV3<'_>) -> Self {
+        let mut entries = Entries {
+            of: BTreeMap::new(),
+            under: BTreeMap::new(),
+        };
+        for (e, snapshot) in v.entry_records() {
+            let beside = entries.under.entry(e.parent.clone()).or_default();
+            beside.push(e.id.clone());
+            entries.of.insert(e.id.clone(), (e, snapshot));
+        }
+        entries
+    }
+    fn parent(&self, id: &EntryId) -> Option<EntryId> {
+        self.of.get(id).and_then(|(e, _)| e.parent.clone())
+    }
+    fn under(&self, parent: &Option<EntryId>) -> &[EntryId] {
+        self.under.get(parent).map_or(&[], Vec::as_slice)
+    }
+}
+/// Which entries stand elsewhere in `b` than in `a`: under another entry, or
+/// at another place among the entries both have beside them.
+struct Moves<'a> {
+    a: &'a Entries,
+    b: &'a Entries,
+    /// By parent, those that only changed places.
+    reordered: BTreeMap<Option<EntryId>, BTreeSet<EntryId>>,
+}
+impl Moves<'_> {
+    fn moved(&mut self, id: &EntryId) -> bool {
+        let parent = self.a.parent(id);
+        if parent != self.b.parent(id) {
+            return true;
+        }
+        let (a, b) = (self.a, self.b);
+        self.reordered
+            .entry(parent)
+            .or_insert_with_key(|parent| {
+                let (was, is) = (a.under(parent), b.under(parent));
+                let (in_a, in_b): (BTreeSet<_>, BTreeSet<_>) =
+                    (was.iter().collect(), is.iter().collect());
+                was.iter()
+                    .filter(|e| in_b.contains(e))
+                    .zip(is.iter().filter(|e| in_a.contains(e)))
+                    .filter(|(was, is)| was != is)
+                    .map(|(was, _)| was.clone())
+                    .collect()
+            })
+            .contains(id)
+    }
+}
+/// Where an entry goes: under `parent`, among `siblings` as they stood.
+struct Place {
+    parent: Option<EntryId>,
+    siblings: Vec<EntryId>,
+}
 enum Plan {
-    Entry(
-        EntryId,
-        Option<EntryId>,
-        Vec<EntryId>,
-        dr_doc::v3::EntrySnapshotV3,
-    ),
+    /// Its metadata, and where it goes (`None`: it stays where it is).
+    Entry(EntryId, Option<Place>, EntrySnapshotV3),
     Trash(EntryId),
-    Map(CollectionV3, String, Option<dr_doc::v3::EntrySnapshotV3>),
+    Map(CollectionV3, String, Option<EntrySnapshotV3>),
     SharedMap(CollectionV3, String),
 }
 op! {
@@ -55,11 +120,39 @@ fn restore(cx: &Cx<'_>, input: RestoreIn) -> Result<Vec<Done>> {
     let old = dr_doc::v3::BorrowedBookV3::new(&old_doc, &s.book)?;
     let old = old.view();
     let current = s.reader_v3.view();
+    // The version the step being taken back left: the book as it is, unless
+    // something was written since.
+    let left_doc = match &input.to {
+        Some(to) if *to != s.handle.read(|d| frontiers_hex(&d.oplog_frontiers()))? => Some(
+            cx.workspace()
+                .library()
+                .load_copy_at(&format!("book:{}", s.book), &frontiers_from_hex(to)?)?,
+        ),
+        _ => None,
+    };
+    let left_book = left_doc
+        .as_ref()
+        .map(|doc| dr_doc::v3::BorrowedBookV3::new(doc, &s.book))
+        .transpose()?;
+    let left = left_book.as_ref().map(|b| b.view());
     let before = current.graph();
     let mut entries = current.entries_map();
     let mut templates = current.templates_map();
+    let old_ms = old.memberships_raw();
     let mut ms = current.memberships_raw();
+    let (was, is) = (Entries::read(&old), Entries::read(&current));
+    let after = left.as_ref().map(Entries::read);
+    let after = after.as_ref().unwrap_or(&is);
+    let mut moves = Moves {
+        a: &was,
+        b: after,
+        reordered: BTreeMap::new(),
+    };
     let mut plans = Vec::new();
+    // What of the targets goes back, and whether something the step wrote
+    // was written again since and is left as it is.
+    let mut back = Vec::new();
+    let mut kept = false;
     let mut seen = BTreeSet::new();
     for target in &input.targets {
         if !seen.insert((&target.collection, &target.id)) {
@@ -68,41 +161,62 @@ fn restore(cx: &Cx<'_>, input: RestoreIn) -> Result<Vec<Done>> {
         match target.collection.as_str() {
             "entries" => {
                 let id: EntryId = pid("entry", &target.id)?;
-                if current.entry_raw(&id).is_none() && old.entry(&id).is_some() {
+                let Some((_, snapshot)) = was.of.get(&id) else {
+                    if let Some(e) = entries.get_mut(&id) {
+                        e.deleted_at = Some(now());
+                        plans.push(Plan::Trash(id));
+                        back.push(target.clone());
+                    }
+                    continue;
+                };
+                let Some((here, present)) = is.of.get(&id) else {
                     // Only a purge takes an entry out of the book (here or
                     // on another device, `entry.purge`): its bodies are gone
                     // for good, so it is not brought back from history.
                     // Not there any more (not a refusal to try again): an
                     // undo step that would do this is retired.
                     return Err(WsError::not_found("entry", id.to_string()));
+                };
+                let snapshot = match after.of.get(&id) {
+                    Some((_, after)) if left.is_some() => {
+                        let taken = dr_doc::v3::take_back(
+                            CollectionV3::Entries,
+                            Some(snapshot),
+                            Some(after),
+                            Some(present),
+                        );
+                        kept |= taken.kept;
+                        taken.value.expect("the entry is there before and now")
+                    }
+                    _ => snapshot.clone(),
+                };
+                let mut place = None;
+                if moves.moved(&id) {
+                    if after.parent(&id) == here.parent {
+                        let parent = was.parent(&id);
+                        place = Some(Place {
+                            siblings: was.under(&parent).to_vec(),
+                            parent: parent.filter(|p| {
+                                entries.contains_key(p)
+                                    || input
+                                        .targets
+                                        .iter()
+                                        .any(|k| k.collection == "entries" && k.id == p.as_str())
+                            }),
+                        });
+                    } else {
+                        kept = true;
+                    }
                 }
-                if let Some(mut e) = old.entry(&id) {
-                    let parent = e.parent.clone().filter(|p| {
-                        entries.contains_key(p)
-                            || input.targets.iter().any(|k| {
-                                k.collection == "entries"
-                                    && k.id == p.as_str()
-                                    && old.entry(p).is_some()
-                            })
-                    });
-                    e.parent = parent.clone();
-                    let siblings = old
-                        .entries_raw()
-                        .into_iter()
-                        .filter(|x| x.parent == parent)
-                        .map(|x| x.id)
-                        .collect();
-                    plans.push(Plan::Entry(
-                        id.clone(),
-                        parent,
-                        siblings,
-                        old.entry_snapshot(&id).expect("entry metadata"),
-                    ));
-                    entries.insert(id, e);
-                } else if let Some(e) = entries.get_mut(&id) {
-                    e.deleted_at = Some(now());
-                    plans.push(Plan::Trash(id));
+                if place.is_none() && snapshot == *present {
+                    continue;
                 }
+                let parent = place.as_ref().map_or(&here.parent, |p| &p.parent);
+                let e = BookViewV3::entry_of(&id, parent.as_ref(), &here.pos, &snapshot)
+                    .expect("entry metadata");
+                entries.insert(id.clone(), e);
+                plans.push(Plan::Entry(id, place, snapshot));
+                back.push(target.clone());
             }
             "project" => {
                 if !matches!(
@@ -120,16 +234,53 @@ fn restore(cx: &Cx<'_>, input: RestoreIn) -> Result<Vec<Done>> {
                 if let Some(tab_id) = target.id.strip_prefix("tabs/") {
                     let _: TabId = pid("tab", tab_id)?;
                 }
-                plans.push(Plan::Map(
+                let value = old.map_snapshot(CollectionV3::Project, &target.id);
+                let Some(value) = taken(
                     CollectionV3::Project,
-                    target.id.clone(),
-                    old.map_snapshot(CollectionV3::Project, &target.id),
-                ));
+                    &target.id,
+                    value,
+                    left.as_ref(),
+                    &current,
+                    &mut kept,
+                ) else {
+                    continue;
+                };
+                plans.push(Plan::Map(CollectionV3::Project, target.id.clone(), value));
+                back.push(target.clone());
             }
             "templates" | "memberships" | "timeline_views" | "patches" | "plot_grids"
             | "relations" | "relation_types" | "comments" | "assets" | "asset_folders"
             | "facts" | "memory" => {
                 let c = CollectionV3::from_root(&target.collection).unwrap();
+                let shared = matches!(
+                    c,
+                    CollectionV3::Facts
+                        | CollectionV3::Memory
+                        | CollectionV3::Relations
+                        | CollectionV3::RelationTypes
+                        | CollectionV3::Comments
+                );
+                let value = old.map_snapshot(c, &target.id);
+                let value = if shared {
+                    // One text or one link: written again, it stays whole.
+                    let present = current.map_snapshot(c, &target.id);
+                    if left
+                        .as_ref()
+                        .is_some_and(|left| left.map_snapshot(c, &target.id) != present)
+                    {
+                        kept |= present != value;
+                        continue;
+                    }
+                    value
+                } else {
+                    let Some(value) =
+                        taken(c, &target.id, value, left.as_ref(), &current, &mut kept)
+                    else {
+                        continue;
+                    };
+                    value
+                };
+                back.push(target.clone());
                 if c == CollectionV3::RelationTypes {
                     let id = pid("relation type", &target.id)?;
                     if old.relation_type(&id).is_none()
@@ -186,25 +337,12 @@ fn restore(cx: &Cx<'_>, input: RestoreIn) -> Result<Vec<Done>> {
                         }
                     }
                 }
-                if matches!(
-                    c,
-                    CollectionV3::Facts
-                        | CollectionV3::Memory
-                        | CollectionV3::Relations
-                        | CollectionV3::RelationTypes
-                        | CollectionV3::Comments
-                ) {
-                    plans.push(Plan::SharedMap(c, target.id.clone()));
-                } else {
-                    plans.push(Plan::Map(
-                        c,
-                        target.id.clone(),
-                        old.map_snapshot(c, &target.id),
-                    ));
-                }
                 if c == CollectionV3::Templates {
                     let id: EntryTemplateId = pid("template", &target.id)?;
-                    if let Some(t) = old.template(&id) {
+                    let template = value
+                        .as_ref()
+                        .and_then(|value| BookViewV3::template_of(&id, value));
+                    if let Some(t) = template {
                         templates.insert(id, t);
                     } else {
                         templates.remove(&id);
@@ -213,41 +351,69 @@ fn restore(cx: &Cx<'_>, input: RestoreIn) -> Result<Vec<Done>> {
                 if c == CollectionV3::Memberships {
                     let (host, member) = m::Membership::parse_key(&target.id)
                         .ok_or_else(|| WsError::invalid("invalid membership key"))?;
-                    ms.retain(|m| m.host != host || m.member != member);
-                    ms.extend(
-                        old.memberships_raw()
-                            .into_iter()
-                            .filter(|m| m.host == host && m.member == member),
-                    );
+                    let of = |m: &&m::Membership| m.host == host && m.member == member;
+                    let row = old_ms
+                        .iter()
+                        .find(of)
+                        .or_else(|| ms.iter().find(of))
+                        .cloned();
+                    ms.retain(|m| !of(&m));
+                    ms.extend(row.filter(|_| value.is_some()));
                 }
+                plans.push(if shared {
+                    Plan::SharedMap(c, target.id.clone())
+                } else {
+                    Plan::Map(c, target.id.clone(), value)
+                });
             }
             _ => return Err(WsError::invalid("unsupported history collection")),
         }
     }
+    if kept {
+        // Purged since, all of it: there is nothing the author would miss, so
+        // an undo passes over the step (`Workspace::run_step`).
+        let gone = |target: &Key| {
+            CollectionV3::from_root(&target.collection).is_some_and(|c| {
+                current.map_snapshot(c, &target.id).is_none()
+                    && left
+                        .as_ref()
+                        .is_some_and(|left| left.map_snapshot(c, &target.id).is_some())
+            })
+        };
+        if let Some(first) = input.targets.first()
+            && plans.is_empty()
+            && input.targets.iter().all(gone)
+        {
+            return Err(WsError::not_found("record", first.id.clone()));
+        }
+        cx.undo_kept();
+    }
+    if plans.is_empty() {
+        cx.undo_nothing();
+        return Ok(Vec::new());
+    }
+    let lived_in: BTreeSet<EntryId> = entries
+        .values()
+        .filter(|e| !e.is_trashed())
+        .filter_map(|e| e.parent.clone())
+        .collect();
     for p in &plans {
         match p {
-            Plan::Entry(id, parent, _, _) => {
-                m::check_entry_move(&entries, id, parent.as_ref())?;
-                if entries.get(id).is_some_and(|e| !e.is_trashed()) {
-                    m::check_parent_is_level(parent.as_ref(), &entries)?;
+            Plan::Entry(id, place, _) => {
+                let e = &entries[id];
+                if place.is_some() {
+                    m::check_entry_move(&entries, id, e.parent.as_ref())?;
                 }
-                if entries
-                    .get(id)
-                    .is_some_and(|e| e.is_trashed() || !e.is_level())
-                    && entries
-                        .values()
-                        .any(|c| !c.is_trashed() && c.parent.as_ref() == Some(id))
-                {
+                if !e.is_trashed() {
+                    m::check_parent_is_level(e.parent.as_ref(), &entries)?;
+                }
+                if (e.is_trashed() || !e.is_level()) && lived_in.contains(id) {
                     return Err(WsError::invalid(
                         "restoration would leave entries under a trashed or non-level entry",
                     ));
                 }
             }
-            Plan::Trash(id)
-                if entries
-                    .values()
-                    .any(|c| !c.is_trashed() && c.parent.as_ref() == Some(id)) =>
-            {
+            Plan::Trash(id) if lived_in.contains(id) => {
                 return Err(WsError::invalid(
                     "restoration would leave entries under a trashed entry",
                 ));
@@ -284,15 +450,15 @@ fn restore(cx: &Cx<'_>, input: RestoreIn) -> Result<Vec<Done>> {
         n
     };
     plans.sort_by_key(|p| match p {
-        Plan::Entry(id, _, siblings, _) => (
+        Plan::Entry(id, Some(place), _) => (
             1,
             depth(id),
-            siblings.iter().position(|s| s == id).unwrap_or(0),
+            place.siblings.iter().position(|s| s == id).unwrap_or(0),
         ),
         _ => (0, 0, 0),
     });
     let book = s.book.clone();
-    let restored = Replaces::records(input.targets.iter().filter_map(|target| {
+    let restored = Replaces::records(back.iter().filter_map(|target| {
         let c = CollectionV3::from_root(&target.collection)?;
         // A project key names a value inside a record (`book/word_target`,
         // `tabs/<id>`): guard it as that path, the way the writes do.
@@ -315,23 +481,31 @@ fn restore(cx: &Cx<'_>, input: RestoreIn) -> Result<Vec<Done>> {
             let old = dr_doc::v3::BorrowedBookV3::new(&old_doc, &book)?;
             t.restore_shared_records_at(&shared, &old.view())?;
         }
-        // Detach selected nodes first: a valid final graph can otherwise have a
+        // Detach what moves first: a valid final graph can otherwise have a
         // transient cycle (restoring A above B while A currently lives below B).
+        let tree = t.entries().indexed();
         for p in &plans {
-            if let Plan::Entry(id, _, _, snapshot) = p {
-                t.restore_entry_with_parent(id, None, snapshot)?;
+            if let Plan::Entry(id, place, snapshot) = p {
+                if place.is_some() {
+                    tree.move_to(id, None)?;
+                }
+                tree.entry(id)?.restore(snapshot)?;
             }
         }
+        let mut under = Entries::read(&t.view()).under;
         for p in plans {
             match p {
-                Plan::Entry(id, parent, historical, _) => {
-                    let siblings = t
-                        .view()
-                        .entries_raw()
-                        .into_iter()
-                        .filter(|e| e.parent == parent && e.id != id)
-                        .map(|e| e.id)
-                        .collect::<Vec<_>>();
+                Plan::Entry(_, None, _) => {}
+                Plan::Entry(
+                    id,
+                    Some(Place {
+                        parent,
+                        siblings: historical,
+                    }),
+                    _,
+                ) => {
+                    under.entry(None).or_default().retain(|e| *e != id);
+                    let siblings = under.entry(parent.clone()).or_default();
                     let old_index = historical.iter().position(|e| e == &id).unwrap_or(0);
                     let preceding = historical[..old_index]
                         .iter()
@@ -344,7 +518,8 @@ fn restore(cx: &Cx<'_>, input: RestoreIn) -> Result<Vec<Done>> {
                     let index = preceding
                         .or(following)
                         .unwrap_or(old_index.min(siblings.len()));
-                    t.entries().move_to_at(&id, parent.as_ref(), index)?;
+                    tree.move_to_at(&id, parent.as_ref(), index)?;
+                    siblings.insert(index, id);
                 }
                 Plan::Trash(id) => {
                     t.entries().entry(&id)?.deleted_at(Some(now()))?;
@@ -357,14 +532,37 @@ fn restore(cx: &Cx<'_>, input: RestoreIn) -> Result<Vec<Done>> {
         }
         Ok(())
     })?;
-    let out = input
-        .targets
+    let out = back
         .iter()
         .map(|k| {
             cx.effect(EffectAction::Restored, &k.collection, &k.id, None);
             Done { id: k.id.clone() }
         })
         .collect();
-    undo(cx, &s, &before, input.targets);
+    undo(cx, &s, &before, back);
     Ok(out)
+}
+/// What a record goes back to when `was` is what it was before a step and
+/// `left` the book as the step left it (`None`: `was` whole). `None` when
+/// nothing of it goes back.
+fn taken(
+    c: CollectionV3,
+    id: &str,
+    was: Option<EntrySnapshotV3>,
+    left: Option<&BookViewV3<'_>>,
+    current: &BookViewV3<'_>,
+    kept: &mut bool,
+) -> Option<Option<EntrySnapshotV3>> {
+    let Some(left) = left else {
+        return Some(was);
+    };
+    let now = current.map_snapshot(c, id);
+    let taken = dr_doc::v3::take_back(
+        c,
+        was.as_ref(),
+        left.map_snapshot(c, id).as_ref(),
+        now.as_ref(),
+    );
+    *kept |= taken.kept;
+    (taken.value != now).then_some(taken.value)
 }

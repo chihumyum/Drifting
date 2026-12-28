@@ -941,10 +941,13 @@ fn new_project_from_the_row_of_projects_holds_the_keyboard(cx: &mut TestAppConte
         .expect("projects view");
     // Once the row has come all the way down (its head right under the
     // title bar), the button is where a click finds it.
-    wait(vcx, "row of projects down", |vcx| {
-        vcx.debug_bounds("projects-new")
-            .is_some_and(|b| f32::from(b.top()) >= dr_shell::workspace::TITLEBAR_HEIGHT - 0.5)
-    });
+    let row_down = |vcx: &mut VisualTestContext| {
+        wait(vcx, "row of projects down", |vcx| {
+            vcx.debug_bounds("projects-new")
+                .is_some_and(|b| f32::from(b.top()) >= dr_shell::workspace::TITLEBAR_HEIGHT - 0.5)
+        });
+    };
+    row_down(vcx);
     let open_dialog = |vcx: &mut VisualTestContext| {
         let new = vcx.debug_bounds("projects-new").unwrap();
         vcx.simulate_click(new.center(), Modifiers::none());
@@ -964,14 +967,22 @@ fn new_project_from_the_row_of_projects_holds_the_keyboard(cx: &mut TestAppConte
     vcx.update(|window, cx| window.draw(cx).clear(cx));
     assert_eq!(vcx.update(|_, cx| editor.read(cx).plain_text(cx)), before);
 
-    // Esc closes the dialog and nothing else; the keyboard is back in the
-    // prose.
+    // Esc closes the dialog and nothing else: under the row nothing is
+    // typed in the prose either. The keyboard is back in it once the row
+    // is closed too.
     vcx.simulate_keystrokes("escape");
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
     assert!(projects.read_with(vcx, |p, _| p.new_project_dialog().is_none()));
     assert!(ws.read_with(vcx, |ws, _| ws.projects_open));
+    assert!(!vcx.update(|window, _| prose_focus.is_focused(window)));
+    vcx.simulate_keystrokes("escape");
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(!ws.read_with(vcx, |ws, _| ws.projects_open));
     assert!(vcx.update(|window, _| prose_focus.is_focused(window)));
 
     // ⌘↵ creates the project and opens it.
+    vcx.dispatch_action(dr_shell::actions::ToggleProjects);
+    row_down(vcx);
     let _ = open_dialog(vcx);
     vcx.simulate_keystrokes(&secondary("enter"));
     wait(vcx, "⌘↵ created and opened the project", |vcx| {

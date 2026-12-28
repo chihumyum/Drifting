@@ -262,6 +262,8 @@ fn each_relation_not_brought_over_is_counted_once_by_kind_and_kept_in_the_receip
     assert_eq!(count("relation-todo-end-dropped"), Some(1));
     assert_eq!(count("relation-built-in-entries-dropped"), None);
     assert_eq!(count("built-in-relation-type-dropped"), Some(1));
+    // X-ent-3: what the report says of it is that its relations came over.
+    assert_eq!(count("built-in-relation-kept"), Some(2));
     let dropped: std::collections::BTreeMap<&str, serde_json::Value> = receipt
         .originals
         .iter()
@@ -286,6 +288,11 @@ fn each_relation_not_brought_over_is_counted_once_by_kind_and_kept_in_the_receip
         std::fs::read_to_string(temp.path().join("library/import-v1/summary.md")).unwrap();
     assert!(
         !summary.contains("内置的「关联」下两头都是条目的关系没有导入"),
+        "{summary}"
+    );
+    assert!(!summary.contains("内置的「关联」类型没有导入"), "{summary}");
+    assert!(
+        summary.contains("也叫「关联」，下面的关系都带过来了（2 处"),
         "{summary}"
     );
     assert!(

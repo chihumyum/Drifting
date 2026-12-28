@@ -96,6 +96,33 @@ async fn inert_controller_leaves_macos_window_close_unchanged(cx: &mut TestAppCo
     close_library(cx);
 }
 
+/// WIN-034: with only About left open a click in the Dock brought nothing
+/// back: the app had a window to show.
+#[gpui::test]
+async fn a_small_window_goes_with_the_workspaces(cx: &mut TestAppContext) {
+    let (_dir, _) = setup_shell(cx);
+    cx.update(|cx| dr_shell::close_with_workspace::<DummyShelf>(cx));
+    let about = |cx: &mut TestAppContext| {
+        cx.update(|cx| cx.open_window(Default::default(), |_, cx| cx.new(|_| DummyShelf)))
+    };
+    let main = cx
+        .update(|cx| dr_shell::open_workspace(cx, |_, _| {}))
+        .await
+        .unwrap();
+    let small = about(cx).await.unwrap();
+    small
+        .update(cx, |_, window, _| window.remove_window())
+        .unwrap();
+    cx.run_until_parked();
+    assert_eq!(cx.windows(), [*main]);
+    about(cx).await.unwrap();
+    main.update(cx, |_, window, _| window.remove_window())
+        .unwrap();
+    cx.run_until_parked();
+    assert!(cx.windows().is_empty());
+    close_library(cx);
+}
+
 #[gpui::test]
 async fn windows_tray_hides_an_open_book_restores_it_and_tracks_locale(cx: &mut TestAppContext) {
     let (_dir, book_id) = setup_shell(cx);

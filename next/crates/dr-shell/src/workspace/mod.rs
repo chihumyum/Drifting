@@ -106,9 +106,53 @@ pub const DEFAULT_SIDEBAR_WIDTH: f32 = 300.0;
 pub(crate) fn init(cx: &mut App) {
     cx.on_action(|_: &OpenSettings, cx| {
         menus::after_dispatch(cx, |cx| {
-            with_workspace(cx, |ws, window, cx| ws.open_settings(window, cx));
+            // With the window closed the menu bar is still there.
+            let shown = crate::open_workspace(cx, |_, _| {});
+            cx.spawn(async move |cx| {
+                if shown.await.is_ok() {
+                    cx.update(|cx| {
+                        with_workspace(cx, |ws, window, cx| ws.open_settings(window, cx));
+                    });
+                }
+            })
+            .detach();
         })
     });
+    listen_for_links(cx);
+}
+
+/// Deep links (`<scheme>://open/<book>/entries/…#L3`): F7's queue wakes us
+/// from whichever thread delivered them, and the workspace's window takes
+/// them, opened first when there is none.
+fn listen_for_links(cx: &mut App) {
+    let Some(links) = cx
+        .try_global::<Services>()
+        .and_then(|s| s.deep_links.clone())
+    else {
+        return;
+    };
+    let (tx, mut rx) = futures::channel::mpsc::unbounded::<()>();
+    links.set_waker(move || {
+        let _ = tx.unbounded_send(());
+    });
+    cx.spawn(async move |cx| {
+        use futures::StreamExt as _;
+        while rx.next().await.is_some() {
+            cx.update(|cx| match active_workspace(cx) {
+                Some(handle) => update_workspace(handle, cx, |ws, window, cx| {
+                    crate::tray::restore_window(window);
+                    window.activate_window();
+                    ws.open_queued_links(window, cx);
+                }),
+                // A new window takes what is queued itself.
+                None => {
+                    let open = crate::open_workspace(cx, |window, _| window.activate_window());
+                    gpui::TaskExt::detach_and_log_err(open, cx);
+                }
+            });
+        }
+    })
+    .detach();
 }
 
 /// The workspace window an app-level action was dispatched to: the active
@@ -313,7 +357,12 @@ pub fn window_options(cx: &App) -> WindowOptions {
 pub struct Sidebar<T> {
     pub open: bool,
     pub reveal: Tween,
+    /// How wide the author made it; what is kept with the layout.
     pub width: f32,
+    /// How wide it is drawn: `width` as far as the window has room for it
+    /// ([`Workspace::fit_sidebars`]), so a window made small and large again
+    /// has its columns as they were.
+    pub drawn: f32,
     pub panes: Panes<T>,
     /// How much of its width the column takes in the row beside the paper,
     /// when that is not how much of it shows ([`Self::room`]): a fill
@@ -331,15 +380,12 @@ pub struct Sidebar<T> {
 
 impl<T: Copy + PartialEq> Sidebar<T> {
     fn new(saved: Option<SideLayout<T>>, fallback: T, valid: impl Fn(&T) -> bool) -> Self {
-        let saved = saved.unwrap_or(SideLayout {
-            open: false,
-            width: DEFAULT_SIDEBAR_WIDTH,
-            panes: Panes::single(fallback),
-        });
+        let saved = saved.unwrap_or_default();
         Sidebar {
             open: saved.open,
             reveal: Tween::still(if saved.open { 1.0 } else { 0.0 }),
             width: saved.width,
+            drawn: saved.width,
             panes: saved.panes.restored(fallback, valid),
             room: None,
             room_held: false,
@@ -435,28 +481,61 @@ impl<T: Copy + PartialEq> Sidebar<T> {
 
 /// A sidebar as the per-book layout stores it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(bound(deserialize = "T: for<'a> Deserialize<'a>"))]
 pub struct SideLayout<T> {
+    #[serde(default, deserialize_with = "panes::lenient")]
     pub open: bool,
+    #[serde(default = "default_width", deserialize_with = "lenient_width")]
     pub width: f32,
+    #[serde(default, deserialize_with = "panes::lenient")]
     pub panes: Panes<T>,
+}
+
+fn default_width() -> f32 {
+    DEFAULT_SIDEBAR_WIDTH
+}
+
+fn lenient_width<'de, D: serde::Deserializer<'de>>(de: D) -> Result<f32, D::Error> {
+    let raw = serde_json::Value::deserialize(de)?;
+    Ok(raw.as_f64().map_or(DEFAULT_SIDEBAR_WIDTH, |w| w as f32))
+}
+
+/// Nothing kept: closed, at the width it first has.
+impl<T> Default for SideLayout<T> {
+    fn default() -> SideLayout<T> {
+        SideLayout {
+            open: false,
+            width: DEFAULT_SIDEBAR_WIDTH,
+            panes: Panes::default(),
+        }
+    }
 }
 
 /// A book's local layout (loro-schema.md, 「不进书目文档的：本机布局」):
 /// the tab tree, the sidebars. Kept in the settings file
-/// under the book's id; never in the book document.
+/// under the book's id; never in the book document. Read part by part
+/// ([`panes::lenient`]): what does not read is dropped alone, and is not written
+/// back.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct BookLayout {
+    #[serde(default, deserialize_with = "panes::lenient")]
     pub nav: Navigator,
+    #[serde(default, deserialize_with = "panes::lenient")]
     pub left: SideLayout<LeftTab>,
+    #[serde(default, deserialize_with = "panes::lenient")]
     pub right: SideLayout<RightTab>,
     /// The outline rail in the page's left margin is hidden.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "panes::lenient")]
     pub outline_hidden: bool,
     /// Where each level's flattened book view was being read, keyed by entry id (M05).
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(
+        default,
+        skip_serializing_if = "BTreeMap::is_empty",
+        deserialize_with = "panes::lenient"
+    )]
     pub book_positions: BTreeMap<String, editors::SavedPosition>,
     /// The Bottom Panel: which pane, its height.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "panes::lenient")]
     pub bottom: BottomLayout,
     /// How each left Tab fills (`crate::v3::tab_fill`). A list or grid kept
     /// here before 2026-12-04 reads as never chosen.
@@ -475,8 +554,17 @@ pub struct BookLayout {
     pub tab_unfilled_layouts: BTreeMap<String, crate::v3::tab_fill::UnfilledLayout>,
     /// How many tabs stand before Project Home in the row of what is open;
     /// null while it is closed. The first of them unless the author moved on.
-    #[serde(default = "home_first", skip_serializing_if = "is_home_first")]
+    #[serde(
+        default = "home_first",
+        skip_serializing_if = "is_home_first",
+        deserialize_with = "lenient_home"
+    )]
     pub home: Option<usize>,
+}
+
+fn lenient_home<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Option<usize>, D::Error> {
+    let raw = serde_json::Value::deserialize(de)?;
+    Ok(serde_json::from_value(raw).unwrap_or_else(|_| home_first()))
 }
 
 fn home_first() -> Option<usize> {
@@ -587,6 +675,12 @@ pub struct Workspace {
     /// The prose editor last given the keyboard, and its handle.
     focused_editor: Option<gpui::EntityId>,
     gave_focus: Option<FocusHandle>,
+    /// What had the keyboard when the notifications, the account menu or the
+    /// row of projects opened (`None` in it: nothing had).
+    keyboard_lent: Option<Option<FocusHandle>>,
+    /// Where the author was in the pages of the books left since the window
+    /// opened, by book, page and module.
+    places: HashMap<(String, String), Vec<editors::Place>>,
     /// The Tabs the right column shows in this frame and showed in the one
     /// before ([`Workspace::right_tabs`]); nothing while it is not drawn.
     right_drawn: Vec<gpui::SharedString>,
@@ -659,6 +753,8 @@ pub struct Workspace {
     /// under Settings, and the row of the paper under a column's fill.
     frozen: Option<(frozen::Layer, frozen::Layer)>,
     pub settings: Option<Entity<SettingsPanel>>,
+    /// Whether the press on the search's button found the search open.
+    search_pressed_away: bool,
     /// M06's search panel, while open.
     pub search: Option<Entity<dr_view_search::SearchPanel>>,
     /// M18: the comment composer beside the selection (`review.rs`).
@@ -850,6 +946,8 @@ impl Workspace {
             caret_paragraph: None,
             focused_editor: None,
             gave_focus: None,
+            keyboard_lent: None,
+            places: HashMap::new(),
             right_drawn: Vec::new(),
             right_drawn_before: Vec::new(),
             shown_pages: Vec::new(),
@@ -890,6 +988,7 @@ impl Workspace {
             hovered_moon: None,
             frozen: None,
             settings: None,
+            search_pressed_away: false,
             search: None,
             composer: None,
             history: None,
@@ -935,7 +1034,8 @@ impl Workspace {
             ws.load_book(preferred, cx);
         }
         ws.listen_on_close(window, cx);
-        ws.listen_for_links(window, cx);
+        // Links that arrived before the window existed.
+        ws.open_queued_links(window, cx);
         // The crash follow-up waits until the window has settled.
         cx.spawn_in(window, async move |_, cx| {
             cx.background_executor()
@@ -1083,8 +1183,10 @@ impl Workspace {
                         && cur_rev.is_some()
                         && cur_rev == new_rev
                         && self.book.v3().map(|v| &v.layouts) == book.v3().map(|v| &v.layouts)
-                        && self.book.v3().map(|v| &v.entry_words)
-                            == book.v3().map(|v| &v.entry_words);
+                        && match (self.book.v3(), book.v3()) {
+                            (Some(shown), Some(read)) => shown.same_words(read),
+                            (shown, read) => shown.is_none() && read.is_none(),
+                        };
                     if book.id != self.book_id {
                         self.book_id = book.id.clone();
                         self.restore_layout(cx);
@@ -1105,7 +1207,9 @@ impl Workspace {
                     for target in &gone {
                         self.nav.forget(target);
                         let key = target.key();
-                        self.editors.remove(&key);
+                        if let Some(page) = self.editors.remove(&key) {
+                            crate::release::store_drafts_of(page, cx);
+                        }
                         self.page_panels.remove(&key);
                         self.page_tabs.remove(&key);
                     }
@@ -1181,7 +1285,9 @@ impl Workspace {
             ) || matches!(
                 event,
                 WsEvent::Local(c)
-                    if undo::is_journal_row(c) || dr_workspace::caught_up_book(c).is_some()
+                    if undo::is_journal_row(c)
+                        || dr_workspace::caught_up_book(c).is_some()
+                        || indexed_body(c).is_some()
             ) {
                 let _ = tx.unbounded_send(event.clone());
             }
@@ -1213,6 +1319,7 @@ impl Workspace {
         let mut taken = Vec::new();
         let mut gone = Vec::new();
         let mut journal = Vec::new();
+        let mut written = std::collections::BTreeSet::new();
         for event in events {
             match event {
                 WsEvent::SaveFailed(book) if book.as_str() == self.book_id => {
@@ -1231,6 +1338,11 @@ impl Workspace {
                     if dr_workspace::caught_up_book(&c) == Some(self.book_id.as_str()) =>
                 {
                     reload_book = true;
+                }
+                // One body's words, once its writing paused: the lists and
+                // the hover cards count it, the book is not read again.
+                WsEvent::Local(c) if indexed_body(&c).is_some() => {
+                    written.insert(c.key);
                 }
                 // The lists are the book's content. Writing days and saved
                 // checkpoints live in their own documents (`Stats`,
@@ -1281,6 +1393,17 @@ impl Workspace {
         if !journal.is_empty() {
             self.journal_recorded(journal, cx);
         }
+        if !reload_book && let (Some(lib), Some(v3)) = (&self.library, self.book.v3()) {
+            let mut changed = false;
+            for doc in written {
+                if let Ok(Some(stats)) = lib.library().doc_stats(&doc) {
+                    changed |= v3.set_body_words(&doc, stats.words);
+                }
+            }
+            if changed {
+                cx.notify();
+            }
+        }
         if let Some((purged, elsewhere)) = book_gone {
             self.leave_gone_book(purged, elsewhere, cx);
             return;
@@ -1295,7 +1418,9 @@ impl Workspace {
             for target in &gone {
                 self.nav.forget(target);
                 let key = target.key();
-                self.editors.remove(&key);
+                if let Some(page) = self.editors.remove(&key) {
+                    crate::release::store_drafts_of(page, cx);
+                }
                 self.turning_editors.remove(&key);
                 self.page_panels.remove(&key);
                 self.page_tabs.remove(&key);
@@ -1308,7 +1433,7 @@ impl Workspace {
             }
             self.changed(cx);
             if self.editors.len() < prev_editors {
-                crate::sync::notify_holder_released(cx);
+                cx.defer(crate::sync::notify_holder_released);
             }
         }
         // The editors fold their documents' changes in themselves.
@@ -1403,6 +1528,7 @@ impl Workspace {
                 self.turning_editors.insert(key, editor);
                 kept_for_turn = true;
             } else {
+                crate::release::store_drafts_of(editor, cx);
                 released = true;
             }
         }
@@ -1420,7 +1546,8 @@ impl Workspace {
         }
         self.release_words(cx);
         if released {
-            crate::sync::notify_holder_released(cx);
+            // After the pages closed above are let go of.
+            cx.defer(crate::sync::notify_holder_released);
         }
         if self.book.is_empty() {
             return;
@@ -1430,38 +1557,7 @@ impl Workspace {
         self.ensure_editors(&shown, window, cx);
     }
 
-    /// Deep links (`<scheme>://open/<book>/chapters/…#L3`): F7's queue
-    /// wakes us from whichever thread delivered them; the main thread
-    /// drains `open/` and navigates.
-    fn listen_for_links(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(links) = cx
-            .try_global::<Services>()
-            .and_then(|s| s.deep_links.clone())
-        else {
-            return;
-        };
-        let (tx, mut rx) = futures::channel::mpsc::unbounded::<()>();
-        links.set_waker(move || {
-            let _ = tx.unbounded_send(());
-        });
-        // Links that arrived before the window existed.
-        self.open_queued_links(window, cx);
-        cx.spawn_in(window, async move |this, cx| {
-            use futures::StreamExt as _;
-            while rx.next().await.is_some() {
-                let alive = this.update_in(cx, |ws, window, cx| {
-                    crate::tray::restore_window(window);
-                    window.activate_window();
-                    ws.open_queued_links(window, cx);
-                });
-                if alive.is_err() {
-                    break;
-                }
-            }
-        })
-        .detach();
-    }
-
+    /// Takes the links that came ([`listen_for_links`]).
     fn open_queued_links(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(links) = cx
             .try_global::<Services>()
@@ -1478,7 +1574,9 @@ impl Workspace {
             return;
         }
         for link in links.drain_matching("open/") {
-            self.open_link(&link, window, cx);
+            if !self.open_link(&link, window, cx) {
+                self.toast_error(crate::t(cx, dr_i18n::keys::shell_ui::LINK_NOT_FOUND), cx);
+            }
         }
     }
 
@@ -1526,6 +1624,7 @@ impl Workspace {
             return false;
         }
         self.store_layout(cx);
+        self.keep_places(cx);
         self.editors.clear();
         self.clear_turning_editors();
         self.page_panels.clear();
@@ -1620,6 +1719,8 @@ impl Workspace {
         if book != self.book_id || self.book.is_empty() {
             self.clear_overs(cx);
             self.store_layout(cx);
+            self.keep_places(cx);
+            self.keyboard_lent = None;
             // A read of the book shown before is dropped, not applied.
             self.book_task = None;
             self.book_stale = false;
@@ -1785,21 +1886,24 @@ impl Workspace {
         window: &mut Window,
         cx: &mut App,
     ) -> bool {
+        let keyboard = window.focused(cx);
         let leaving = this
             .update(cx, |ws, cx| {
                 let leaving = ws.in_working_copy();
                 if leaving {
                     ws.close_over_working_copy(window, cx);
+                } else {
+                    ws.focus.focus(window, cx);
                 }
                 leaving
             })
             .unwrap_or(false);
-        if leaving {
-            // The field that had the keyboard hands over what is typed in
-            // it now, while the working copy is still the open book.
-            window.refresh();
-            window.draw(cx).clear(cx);
-        }
+        // The field that had the keyboard is left, and what is typed in the
+        // fields stored, while their views (and a working copy's book) are
+        // still there.
+        window.refresh();
+        window.draw(cx).clear(cx);
+        crate::release::store_drafts(cx);
         let decision = this
             .update(cx, |ws, cx| {
                 if leaving && ws.show_shelf(window, cx) {
@@ -1813,6 +1917,10 @@ impl Workspace {
                         dr_view_stats::flush(cx);
                         Settings::flush(cx);
                         crate::tray::hide_window(window);
+                        // The window comes back as it was.
+                        if let Some(keyboard) = &keyboard {
+                            keyboard.focus(window, cx);
+                        }
                         Some(false)
                     }
                     Some(dr_platform::tray::WindowCloseDecision::QuitProcess) => None,
@@ -2159,6 +2267,12 @@ impl Workspace {
         self.settings.is_some() || self.shelf_open || self.modal() || self.has_over()
     }
 
+    /// The shortcuts that turn, open or put away what is on the desk do
+    /// nothing: something covers it, or the row of projects lies over it.
+    fn stilled(&self) -> bool {
+        self.covered() || self.projects_open
+    }
+
     /// A modal dialog is open (another crate's, or M09's snapshot history):
     /// the workspace answers none of its own shortcuts until it closes.
     pub fn modal(&self) -> bool {
@@ -2254,11 +2368,7 @@ impl Workspace {
             }
             // The structure's floating panel is a layer of its own over
             // the fill: the first Esc closes only the panel (W12Template).
-            Some(Layer::Fill) if self.close_fill_panel(cx) => self.refocus(window, cx),
-            Some(Layer::Fill) => {
-                self.exit_fill(window, cx);
-                self.refocus(window, cx);
-            }
+            Some(Layer::Fill) => self.dismiss_fill(window, cx),
             None => return false,
         }
         cx.notify();
@@ -2296,6 +2406,7 @@ impl Workspace {
         el: gpui::Stateful<gpui::Div>,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
+        let el = editors::menu_edits(el);
         // A modal dialog is open: none of the workspace's own shortcuts
         // until it closes (Esc and its buttons are the dialog's).
         if self.modal() {
@@ -2312,6 +2423,9 @@ impl Workspace {
             cx.listener(|ws, _: &FocusLeftSidebar, window, cx| ws.toggle_left_keyboard(window, cx)),
         )
         .on_action(cx.listener(|ws, _: &GoBack, window, cx| {
+            if ws.stilled() {
+                return;
+            }
             if ws.exit_fill(window, cx) {
                 ws.refocus(window, cx);
             } else if ws.nav.back() {
@@ -2319,24 +2433,24 @@ impl Workspace {
             }
         }))
         .on_action(cx.listener(|ws, _: &GoForward, _, cx| {
-            if ws.nav.forward() {
+            if !ws.stilled() && ws.nav.forward() {
                 ws.changed(cx);
             }
         }))
         .on_action(cx.listener(|ws, _: &PreviousTab, _, cx| {
-            if ws.covered() || ws.fill_covers_paper() {
+            if ws.stilled() || ws.fill_covers_paper() {
                 return;
             }
             ws.cycle_papers(-1, cx);
         }))
         .on_action(cx.listener(|ws, _: &NextTab, _, cx| {
-            if ws.covered() || ws.fill_covers_paper() {
+            if ws.stilled() || ws.fill_covers_paper() {
                 return;
             }
             ws.cycle_papers(1, cx);
         }))
         .on_action(cx.listener(|ws, _: &CloseActiveTab, _, cx| {
-            if ws.covered() || ws.fill_covers_paper() {
+            if ws.stilled() || ws.fill_covers_paper() {
                 return;
             }
             if let Some(front) = ws.front_paper() {
@@ -2346,12 +2460,18 @@ impl Workspace {
         // The dock's `+` and ⌘N: the 「新建」 page (r1204, the author's
         // prototype 甲). It no longer goes home: the torii does.
         .on_action(cx.listener(|ws, _: &NewEntity, window, cx| {
+            if ws.stilled() {
+                return;
+            }
             let exited = ws.exit_fill(window, cx);
             if ws.nav.go_new() || exited {
                 ws.changed(cx);
             }
         }))
         .on_action(cx.listener(|ws, _: &ShowProjectHome, window, cx| {
+            if ws.stilled() {
+                return;
+            }
             ws.exit_fill(window, cx);
             ws.show_paper();
             ws.nav.go_home();
@@ -2373,8 +2493,15 @@ impl Workspace {
             }
         }))
         // ⌘J: the timeline in the Bottom Panel (`bottom.rs`).
-        .on_action(cx.listener(|ws, _: &ToggleBottomTimeline, _, cx| ws.toggle_timeline(cx)))
+        .on_action(cx.listener(|ws, _: &ToggleBottomTimeline, _, cx| {
+            if !ws.stilled() {
+                ws.toggle_timeline(cx)
+            }
+        }))
         .on_action(cx.listener(|ws, _: &ToggleImmersiveWriting, window, cx| {
+            if ws.stilled() {
+                return;
+            }
             ws.set_immersive(!ws.immersive, cx);
             ws.go_on_writing(window, cx);
         }))
@@ -2539,6 +2666,12 @@ impl Render for Workspace {
         let root = self.on_actions(root, cx);
         glass::surface(Ground::flat(p.desk), root).into_any_element()
     }
+}
+
+/// The body (`body:<entry>/<module>`) an index change is about.
+fn indexed_body(change: &dr_store::LocalChange) -> Option<&str> {
+    (dr_workspace::is_text_index(change) && change.key.starts_with("body:"))
+        .then_some(change.key.as_str())
 }
 
 impl Workspace {
@@ -2785,6 +2918,10 @@ impl Workspace {
         // once it says so.
         let first_run = sea::first_run_layer(self, cx);
         let shelf_shows = first_run.as_ref().is_none_or(|(_, shows)| *shows);
+        let arrival = first_run
+            .is_none()
+            .then(|| sidebar::arrival_flash(self, window, cx))
+            .flatten();
         let root = div()
             .id("workspace")
             .key_context(keymap::WORKSPACE)
@@ -2806,9 +2943,7 @@ impl Workspace {
             .when(self.notifications_open, |el| {
                 el.child(sidebar::notification_center(self, window, cx))
             })
-            .when(shelf_shows, |el| {
-                el.children(sidebar::arrival_flash(self, window, cx))
-            })
+            .children(arrival)
             .children(crate::release::curtain(window, cx));
         let root = self.on_actions(root, cx);
         let root = self.on_file_drop(root);
@@ -2840,26 +2975,26 @@ impl Workspace {
         let right_min = sidebar::min_width(sidebar::Side::Right, false, window, cx);
         let other = |s: f32, w: f32| if s > 0.0 { w } else { 0.0 };
         let (l_open, r_open) = (self.left.open as u8 as f32, self.right.open as u8 as f32);
-        self.left.width = panes::clamp_width(
+        self.left.drawn = panes::clamp_width(
             self.left.width,
             left_min,
             window_w,
             other(r_open, self.right.width),
         );
-        self.right.width = panes::clamp_width(
+        self.right.drawn = panes::clamp_width(
             self.right.width,
             right_min,
             window_w,
-            other(l_open, self.left.width),
+            other(l_open, self.left.drawn),
         );
         let left_split = sidebar::min_width(sidebar::Side::Left, true, window, cx);
         let right_split = sidebar::min_width(sidebar::Side::Right, true, window, cx);
         self.left
             .panes
-            .resize(self.left.width >= left_split, &LeftTab::ORDER);
+            .resize(self.left.drawn >= left_split, &LeftTab::ORDER);
         self.right
             .panes
-            .resize(self.right.width >= right_split, &RightTab::ORDER);
+            .resize(self.right.drawn >= right_split, &RightTab::ORDER);
         if self.right.panes.panes != previous_right_panes {
             // Cached module bodies observe visibility through Workspace.
             // Resizing can hide a pane without a tab or toggle action.
@@ -2973,7 +3108,8 @@ fn first_choice(lib: &Library, preferred: Option<&str>) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::is_comment_body_only_change;
+    use super::{BookLayout, is_comment_body_only_change};
+    use crate::nav::{Navigator, Open, Target};
     use dr_doc::v3::CollectionV3;
     use dr_model::id::BookId;
     use dr_store::Origin;
@@ -2994,6 +3130,28 @@ mod tests {
             id: id.map(str::to_owned),
             fields: fields.map(|fs| fs.iter().map(|s| (*s).to_owned()).collect()),
         }
+    }
+
+    /// WIN-028: one value that did not read took the tabs and both columns
+    /// with it.
+    #[test]
+    fn a_kept_layout_loses_only_what_does_not_read() {
+        let mut nav = Navigator::default();
+        nav.open(Target::Template("tpl-chapter".parse().unwrap()), Open::KEEP);
+        let kept: BookLayout = serde_json::from_value(serde_json::json!({
+            "nav": nav,
+            "left": { "open": true, "width": "wide" },
+            "right": { "open": true, "width": 430.0 },
+            "outline_hidden": "yes",
+            "book_positions": [],
+            "home": "first",
+        }))
+        .unwrap();
+        assert_eq!(kept.nav.tabs(), nav.tabs());
+        assert_eq!((kept.right.open, kept.right.width), (true, 430.0));
+        assert_eq!(kept.left.width, super::DEFAULT_SIDEBAR_WIDTH);
+        assert!(!kept.outline_hidden);
+        assert_eq!(kept.home, Some(0));
     }
 
     #[test]

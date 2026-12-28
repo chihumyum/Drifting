@@ -1757,6 +1757,7 @@ impl Timeline {
                             .read(cx)
                             .clone();
                         let (taken, nudged) = (id.clone(), id.clone());
+                        let pressed_focus = resize_focus.clone();
                         div()
                             .id(SharedString::from(resize_selector.clone()))
                             .debug_selector(move || resize_selector.clone())
@@ -1773,7 +1774,11 @@ impl Timeline {
                             .aria_label(t(cx, keys::v3_timeline::RESIZE))
                             .on_mouse_down(
                                 MouseButton::Left,
-                                cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                                cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+                                    // The press goes no further, so the
+                                    // handle takes the keyboard itself: the
+                                    // arrows move the edge from here.
+                                    window.focus(&pressed_focus, cx);
                                     this.start_resize(&taken, side, e.position.x, cx);
                                     cx.stop_propagation();
                                 }),

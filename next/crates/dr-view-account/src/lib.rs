@@ -946,11 +946,23 @@ pub fn handle_oauth_deep_link(url: String, cx: &mut App) {
                 log::info!("browser sign-in came back without a session: {err}");
                 if cx.has_global::<Service>() {
                     cx.update_global::<Service, _>(|svc, _| svc.oauth_error = Some(err));
+                    // The sign-in dialog says it where it is still open.
+                    cx.defer(say_unclaimed_oauth_error);
                 }
             }
         });
     })
     .detach();
+}
+
+/// A browser sign-in that came back too late, or wrong, with no dialog left
+/// to say so in.
+fn say_unclaimed_oauth_error(cx: &mut App) {
+    let left = cx.update_global::<Service, _>(|svc, _| svc.take_oauth_error());
+    if let Some(error) = left {
+        let text = dialog::map_auth_error(&error, dialog::AuthStep::Browser, cx);
+        dr_shell::workspace::with_workspace(cx, |ws, _, cx| ws.toast_error(text, cx));
+    }
 }
 
 /// The signed-in account's email, which the feedback dialog opens with as its
@@ -1213,7 +1225,12 @@ pub fn apply_synced_preference(
         }
         if let serde_json::Value::Object(map) = value {
             for (id, v) in map {
-                if let Some(s) = v.as_str() {
+                // A key another command has here (one the settings page would
+                // not take either) would leave that command without its key.
+                if let Some(s) = v.as_str()
+                    && dr_shell::keymap::conflict(id, s, dr_shell::settings::v1::this_os(), map)
+                        .is_none()
+                {
                     file.set_key_binding(id, Some(s));
                 }
             }
@@ -1403,6 +1420,15 @@ fn snapshot_synced_preferences(
                 entry.pending = true;
             }
         }
+        // Put back to its default: each device has its own (a phone's prose is
+        // larger than a computer's), so no number is sent for it.
+        if cur.is_none()
+            && ledger.entries.get(key).is_some_and(|e| e.pending)
+            && registry::find(key)
+                .is_some_and(|def| def.validate(&serde_json::Value::Null).is_none())
+        {
+            local_values.insert(key.to_owned(), serde_json::Value::Null);
+        }
     }
     (keys, local_values, ledger)
 }
@@ -1412,7 +1438,17 @@ fn apply_preference_sync_outcome(
     outcome: &dr_account::PreferenceSyncOutcome,
 ) {
     for (key, value) in &outcome.applied {
-        apply_synced_preference(file, key, value);
+        // What a device wrote for a setting nobody has changed is that
+        // device's default, not a choice: this one keeps its own.
+        let chosen = outcome.ledger.entries.get(key).is_some_and(|e| {
+            dr_account::compare_iso_timestamps(&e.changed_at, dr_account::UNCHANGED_AT)
+                == std::cmp::Ordering::Greater
+        });
+        if !chosen && registry::find(key).is_some() {
+            file.reset(key, None);
+        } else {
+            apply_synced_preference(file, key, value);
+        }
     }
     let mut baseline = BTreeMap::new();
     for key in synced_preference_keys() {
@@ -1594,6 +1630,7 @@ impl Step for WelcomeStep {
                 div()
                     .flex()
                     .flex_row()
+                    .flex_wrap()
                     .items_center()
                     .justify_end()
                     .gap(px(space::S3))
@@ -1959,6 +1996,27 @@ mod tests {
         press(cx, "first-run-local");
         assert_eq!(answered.get(), 1);
         assert!(seen(cx));
+
+        // SET-030: on a computer the two stood in one row, and in some
+        // languages the first went off the card.
+        for locale in ["zh-CN", "en", "de", "fr", "es", "pt-BR"] {
+            cx.update(|window, cx| {
+                dr_ui::touch::set_phone(false, cx);
+                Settings::update(cx, |file| {
+                    file.set(dr_shell::settings::registry::UI_LOCALE, locale.into(), None)
+                        .unwrap()
+                });
+                window.refresh();
+                window.draw(cx).clear(cx);
+            });
+            for id in ["first-run-local", "first-run-email"] {
+                let way = cx.debug_bounds(id).unwrap_or_else(|| panic!("no {id}"));
+                assert!(
+                    way.left() >= px(20.0) && way.right() <= px(341.0),
+                    "{locale}: {id} off the card: {way:?}"
+                );
+            }
+        }
     }
 
     #[gpui::test]
@@ -2162,7 +2220,7 @@ mod tests {
         file_a
             .set(AGENT_MAX_MODEL_ROUNDS, Value::from(80), None)
             .unwrap();
-        file_a.set_key_binding("goBack", Some("cmd-alt-left"));
+        file_a.set_key_binding("goBack", Some("cmd-alt-k"));
 
         // Device-only settings:
         file_a.set(TEXT_SIZE, Value::from("largest"), None).unwrap();
@@ -2200,10 +2258,78 @@ mod tests {
         assert_eq!(file_b.number(FONT_SIZE), 21.0);
         assert_eq!(file_b.get(UI_LOCALE), Value::from("ja"));
         assert_eq!(file_b.get(AGENT_MAX_MODEL_ROUNDS), Value::from(80));
-        assert_eq!(file_b.key_bindings()["goBack"], Value::from("cmd-alt-left"));
+        assert_eq!(file_b.key_bindings()["goBack"], Value::from("cmd-alt-k"));
         // Device B's device-only settings remain at their local defaults:
         assert_eq!(file_b.get(TEXT_SIZE), Value::from("standard"));
         assert_eq!(file_b.get(AGENT_PROVIDER), Value::from("deepseek"));
+    }
+
+    /// SET-049: signing in on a phone turned its prose into a computer's,
+    /// and putting the style back sent the computer's numbers as a choice.
+    /// SET-046: a synced key that another command has is not taken.
+    #[test]
+    fn what_nobody_chose_stays_each_devices_own() {
+        use dr_shell::settings::{
+            registry::{FONT_SIZE, LINE_HEIGHT},
+            store::KEY_BINDINGS,
+        };
+        use serde_json::json;
+
+        let server = FakeAuthServer::start();
+        server.set_require_signup_verification(false);
+        let email = "phone@example.test";
+        let device = |dir: &TempDir| {
+            AccountService::new(
+                server.config(),
+                dir.path(),
+                "cc.drifting.next.dev",
+                Arc::new(SecretStore::in_memory()),
+            )
+            .expect("a device")
+        };
+        let (dir_a, dir_b) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+        let (phone, computer) = (device(&dir_a), device(&dir_b));
+        phone
+            .sign_up_email("Author", email, "prefs-password-123")
+            .expect("sign up");
+        computer
+            .sign_in_email(email, "prefs-password-123")
+            .expect("sign in");
+        let own = |file: &SettingsFile, key| file.stored(registry::find(key).unwrap(), None);
+
+        let (mut on_phone, mut on_computer) =
+            (SettingsFile::in_memory(), SettingsFile::in_memory());
+        for _ in 0..2 {
+            sync_preferences_blocking(&phone, &mut on_phone).unwrap();
+            sync_preferences_blocking(&computer, &mut on_computer).unwrap();
+        }
+        assert_eq!(own(&on_phone, FONT_SIZE), None, "the phone's own size");
+        assert_eq!(own(&on_phone, LINE_HEIGHT), None);
+
+        // Chosen on the computer: the phone takes it.
+        on_computer.set(FONT_SIZE, json!(21), None).unwrap();
+        sync_preferences_blocking(&computer, &mut on_computer).unwrap();
+        sync_preferences_blocking(&phone, &mut on_phone).unwrap();
+        assert_eq!(on_phone.number(FONT_SIZE), 21.0);
+
+        // Put back on the phone: each has its own again.
+        on_phone.reset(FONT_SIZE, None);
+        for _ in 0..2 {
+            sync_preferences_blocking(&phone, &mut on_phone).unwrap();
+            sync_preferences_blocking(&computer, &mut on_computer).unwrap();
+        }
+        assert_eq!(own(&on_phone, FONT_SIZE), None);
+        assert_eq!(own(&on_computer, FONT_SIZE), None);
+
+        // ⌘W closes a tab: no synced binding takes it from there.
+        apply_synced_preference(
+            &mut on_computer,
+            KEY_BINDINGS,
+            &json!({"goBack": "secondary-w", "goForward": "alt-secondary-k"}),
+        );
+        let keys = on_computer.key_bindings();
+        assert_eq!(keys.get("goBack"), None);
+        assert_eq!(keys["goForward"], "alt-secondary-k");
     }
 
     /// M37 over a bag a 0.1 client filled (its key names, `preference-fields.ts`):

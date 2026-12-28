@@ -60,5 +60,6 @@ pub fn init(cx: &mut App) -> Result<(), fonts::FontsMissing> {
         cx.set_global(ThemeSettings::default());
     }
     cx.bind_keys(input::bindings());
+    cx.bind_keys(components::select::key_bindings());
     Ok(())
 }

@@ -17,8 +17,11 @@
 //! - 适应 pressed again puts back the size and scroll it replaced, unless
 //!   the author sized the cells or scrolled the grid since: then it fits
 //!   afresh.
-//! - Another writer's change shows (F3's events); a slip with typing not
-//!   yet stored keeps it.
+//! - Another writer's change shows (F3's events) and typing in another slip
+//!   is stored beside it; what the author typed where someone else wrote
+//!   meanwhile stays in view until the author asks for it to be stored.
+//! - ⌘Z right after pasting a block takes the block back; text without a tab
+//!   goes into the slip it is pasted in.
 //! - 清空 asks first, as the workspace window's dialog; Esc closes the
 //!   question and nothing is emptied.
 
@@ -422,7 +425,7 @@ fn spreadsheet_paste_is_the_first_edit_and_plain_paste_still_inserts(cx: &mut Te
     paste("地保", cx);
     settle(&view, cx);
     assert_eq!(area.read_with(cx, |a, _| a.text()), "地保");
-    paste("赵家\n\n", cx);
+    paste("赵家\t\n\t\n", cx);
     settle(&view, cx);
     let info = stored(&s, 0);
     assert_eq!((info.rows.len(), info.columns.len()), (4, 4));
@@ -437,9 +440,85 @@ fn spreadsheet_paste_is_the_first_edit_and_plain_paste_still_inserts(cx: &mut Te
     );
     assert_eq!(
         cell_text(&info, &info.rows[2].id, &info.columns[3].id),
-        "吴妈",
-        "short clipboard rows leave other cells alone"
+        "",
+        "an empty clipboard cell clears the slip"
     );
+}
+
+/// Paragraphs are text, not a column of slips: they go in at the caret, and
+/// the slips below keep theirs.
+#[gpui::test]
+fn paragraphs_pasted_in_a_slip_stay_in_it(cx: &mut TestAppContext) {
+    let s = seeded();
+    let (view, cx) = open(cx, &s, 3);
+    let before = stored(&s, 3);
+    let (row, col) = (before.rows[0].id.clone(), before.columns[1].id.clone());
+    let area = view.read_with(cx, |p, _| {
+        p.field(&Field::Cell(row.clone(), col.clone())).unwrap()
+    });
+    cx.update(|window, cx| {
+        window.focus(&area.focus_handle(cx), cx);
+        area.update(cx, |a, cx| a.select_all_text(cx));
+    });
+    cx.run_until_parked();
+    paste("地保来了。\n\n赵太爷走了。", cx);
+    settle(&view, cx);
+    let after = stored(&s, 3);
+    assert_eq!(cell_text(&after, &row, &col), "地保来了。\n\n赵太爷走了。");
+    assert_eq!(after.rows, before.rows);
+    for cell in before
+        .cells
+        .iter()
+        .filter(|c| (&c.row, &c.column) != (&row, &col))
+    {
+        assert_eq!(cell_text(&after, &cell.row, &cell.column), cell.text);
+    }
+}
+
+/// The block is one step of the book: ⌘Z takes it back with the caret still
+/// in the slip, also before it is stored.
+#[gpui::test]
+fn undo_right_after_a_block_paste_takes_the_block_back(cx: &mut TestAppContext) {
+    let s = seeded();
+    let (view, cx) = open(cx, &s, 3);
+    // What the workspace does with ⌘Z: the field with the caret comes first,
+    // then the book.
+    let (lib, book) = (s.lib.clone(), s.book.clone());
+    let in_field = std::cell::Cell::new(true);
+    cx.update(|_, cx| {
+        cx.on_action(move |_: &dr_shell::actions::Undo, cx| {
+            if in_field.replace(!in_field.get()) {
+                cx.propagate();
+                return;
+            }
+            lib.undo_in(&dr_workspace::Actor::User, &book, None)
+                .unwrap();
+        });
+    });
+    let before = stored(&s, 3);
+    let (row, col) = (before.rows[0].id.clone(), before.columns[0].id.clone());
+    let area = view.read_with(cx, |p, _| p.field(&Field::Cell(row, col)).unwrap());
+    let undo = if cfg!(target_os = "macos") {
+        "cmd-z"
+    } else {
+        "ctrl-z"
+    };
+    for stored_first in [true, false] {
+        cx.update(|window, cx| window.focus(&area.focus_handle(cx), cx));
+        cx.run_until_parked();
+        paste("阿Q\t吴妈\n赵家\t地保", cx);
+        if stored_first {
+            settle(&view, cx);
+            assert_ne!(stored(&s, 3), before);
+        }
+        cx.simulate_keystrokes(undo);
+        wait_for(cx, |cx| view.read_with(cx, |p, _| p.is_settled()));
+        settle(&view, cx);
+        assert_eq!(stored(&s, 3), before, "stored first: {stored_first}");
+        // The book tells the page once it has written.
+        let was = cell_text(&before, &before.rows[0].id, &before.columns[0].id);
+        wait_for(cx, |cx| area.read_with(cx, |a, _| a.text()) == was);
+    }
 }
 
 #[gpui::test]
@@ -505,6 +584,23 @@ fn headers_insert_move_rename_and_delete(cx: &mut TestAppContext) {
     assert_eq!(info.columns.len(), 1);
     assert_eq!(info.columns[0].id, *cols.last().unwrap());
     assert_eq!(view.read_with(cx, |p, _| p.grid().cols.len()), 1);
+}
+
+/// ENT-034: the row the caret is in goes, and the keyboard goes to the grid,
+/// where ⌘Z is the book's; it was left in a field that was no more.
+#[gpui::test]
+fn removing_the_row_with_the_caret_leaves_the_keyboard_in_the_grid(cx: &mut TestAppContext) {
+    let s = seeded();
+    let (view, cx) = open(cx, &s, 3);
+    let row = view.read_with(cx, |p, _| p.grid().rows[0].id.clone());
+    cx.update(|window, cx| view.update(cx, |p, cx| p.rename_line(Axis::Row, &row, window, cx)));
+    settle(&view, cx);
+    cx.update(|window, cx| view.update(cx, |p, cx| p.remove_line(Axis::Row, &row, window, cx)));
+    settle(&view, cx);
+    cx.update(|window, cx| {
+        let grid = gpui::Focusable::focus_handle(view.read(cx), cx);
+        assert_eq!(window.focused(cx), Some(grid));
+    });
 }
 
 #[gpui::test]
@@ -749,26 +845,8 @@ fn another_writers_change_shows_and_typing_is_kept(cx: &mut TestAppContext) {
         }],
     )
     .unwrap();
-    cx.executor()
-        .advance_clock(STORE_AFTER + Duration::from_millis(50));
-    wait_for(cx, |cx| view.read_with(cx, |p, _| p.save_failed()));
-    let draft = view.read_with(cx, |p, _| {
-        p.field(&Field::Cell(r2.clone(), c1.clone())).unwrap()
-    });
-    assert_eq!(
-        draft.read_with(cx, |a, _| a.text()),
-        "赵太爷",
-        "CAS refusal retains the author's draft"
-    );
-    let committed = stored(&s, 3);
-    assert_eq!(cell_text(&committed, &r3, &c0), "地保来了");
-    assert_ne!(
-        cell_text(&committed, &r2, &c1),
-        "赵太爷",
-        "an unseen whole-grid change is never silently acknowledged"
-    );
-    view.update(cx, |p, cx| p.retry_save(cx));
     settle(&view, cx);
+    assert!(!view.read_with(cx, |p, _| p.save_failed()));
     let grid = view.read_with(cx, |p, _| p.grid().clone());
     assert_eq!(grid.cell(&r3, &c0), "地保来了");
     assert_eq!(grid.cell(&r2, &c1), "赵太爷");
@@ -779,6 +857,50 @@ fn another_writers_change_shows_and_typing_is_kept(cx: &mut TestAppContext) {
         .read_with(cx, |p, _| p.field(&Field::Cell(r3.clone(), c0.clone())))
         .unwrap();
     assert_eq!(area.read_with(cx, |a, _| a.text()), "地保来了");
+}
+
+/// Both wrote in the same slip: the author's words wait for the author, and
+/// everything else goes on being stored by itself.
+#[gpui::test]
+fn a_slip_someone_else_wrote_in_waits_for_the_author(cx: &mut TestAppContext) {
+    let s = seeded();
+    let (view, cx) = open(cx, &s, 3);
+    let grid = view.read_with(cx, |p, _| p.grid().clone());
+    let mine = Field::Cell(grid.rows[2].id.clone(), grid.cols[1].id.clone());
+    let (row, col) = (grid.rows[2].id.clone(), grid.cols[1].id.clone());
+    type_into(&view, mine.clone(), "作者的字", cx);
+    dr_view_plot::v3::write(
+        &s.lib,
+        &s.book,
+        &s.chapters[3],
+        "mod-plot-grid",
+        vec![dr_view_plot::Write::Cell {
+            row: row.clone(),
+            col: col.clone(),
+            text: "帮手的字".into(),
+        }],
+    )
+    .unwrap();
+    cx.executor()
+        .advance_clock(STORE_AFTER + Duration::from_millis(50));
+    wait_for(cx, |cx| view.read_with(cx, |p, _| p.save_failed()));
+    assert_eq!(cell_text(&stored(&s, 3), &row, &col), "帮手的字");
+
+    // Another slip: stored without asking.
+    let other = Field::Cell(grid.rows[0].id.clone(), grid.cols[0].id.clone());
+    type_into(&view, other, "别的一格", cx);
+    cx.executor()
+        .advance_clock(STORE_AFTER + Duration::from_millis(50));
+    wait_for(cx, |_| {
+        cell_text(&stored(&s, 3), &grid.rows[0].id, &grid.cols[0].id).contains("别的一格")
+    });
+    let shown = view.read_with(cx, |p, cx| p.field(&mine).unwrap().read(cx).text());
+    assert!(shown.contains("作者的字"), "still in view: {shown}");
+    assert!(view.read_with(cx, |p, _| p.save_failed()));
+
+    view.update(cx, |p, cx| p.retry_save(cx));
+    settle(&view, cx);
+    assert_eq!(cell_text(&stored(&s, 3), &row, &col), shown);
 }
 
 #[gpui::test]

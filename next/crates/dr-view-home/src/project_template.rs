@@ -553,7 +553,7 @@ impl Home {
                     self.leave_field(window, cx);
                 }
             }
-            FieldEvent::Changed(_) => {}
+            FieldEvent::Changed(_) => settlement::typed(cx),
         }
         cx.notify();
     }
@@ -580,7 +580,7 @@ impl Home {
                     self.leave_field(window, cx);
                 }
             }
-            FieldEvent::Changed(_) => {}
+            FieldEvent::Changed(_) => settlement::typed(cx),
         }
         cx.notify();
     }
@@ -1063,18 +1063,13 @@ impl Home {
                 div()
                     .id("v3-home-has-book-toggle")
                     .debug_selector(|| "v3-home-has-book-toggle".into())
-                    .role(gpui::Role::CheckBox)
-                    .aria_label(in_book_label.clone())
-                    .aria_toggled(if has_book {
-                        gpui::Toggled::True
-                    } else {
-                        gpui::Toggled::False
-                    })
-                    .child(Switch::new("v3-home-has-book", has_book).on_change(
-                        move |on, _, cx| {
-                            switch_home.update(cx, |h, cx| h.set_has_book(on, cx)).ok();
-                        },
-                    )),
+                    .child(
+                        Switch::new("v3-home-has-book", has_book)
+                            .label(in_book_label.clone())
+                            .on_change(move |on, _, cx| {
+                                switch_home.update(cx, |h, cx| h.set_has_book(on, cx)).ok();
+                            }),
+                    ),
             )
             .children(self.failed_line(Field::HasBook, window, cx));
         block = block.child(hrow(
@@ -1255,6 +1250,30 @@ impl Drafts for Home {
             return Drain::Failed(t(cx, keys::k4_pages::SAVE_FAILED).to_string());
         }
         Drain::Ready
+    }
+
+    /// The words of the project; a target is stored when its field is left.
+    fn rest(&mut self, cx: &mut Context<Self>) {
+        let i = &self.inline;
+        if i.synced_book_id.is_empty() {
+            return;
+        }
+        let areas = [&i.title, &i.synopsis, &i.agent_instructions];
+        if i.agent_name.read(cx).is_composing()
+            || i.agent_description.read(cx).is_composing()
+            || areas.iter().any(|area| area.read(cx).is_composing())
+        {
+            settlement::typed(cx);
+            return;
+        }
+        // Storing a name tidies the space around it, which the author may
+        // be about to type on from.
+        let title = i.title.read(cx).text();
+        if !title.is_empty() && title == title.trim() {
+            self.save(Field::Title, false, cx);
+        }
+        self.save(Field::Synopsis, false, cx);
+        self.save(Field::Agent, false, cx);
     }
 }
 

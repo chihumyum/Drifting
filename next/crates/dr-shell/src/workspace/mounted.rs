@@ -76,6 +76,9 @@ impl Workspace {
                 {
                     editor.update(cx, |e, cx| e.restore(&at.into(), cx));
                 }
+                if new_instance {
+                    self.restore_place(&key, module, view, window, cx);
+                }
                 self.editors
                     .get_mut(&key)
                     .unwrap()

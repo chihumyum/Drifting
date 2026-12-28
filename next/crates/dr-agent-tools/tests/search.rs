@@ -161,6 +161,56 @@ fn both_tools_are_book_reads_the_model_can_find() {
     }
 }
 
+/// What a model types: a few words, in any order, English or the author's.
+/// The tool is among the first few, or the model calls one that is not there.
+#[test]
+fn a_few_words_in_english_or_chinese_find_the_tool() {
+    let catalog = Catalog::new_v3();
+    for (query, name) in [
+        ("create entry", "entry.create"),
+        ("create a new chapter", "entry.create"),
+        ("edit chapter text", "prose.replace"),
+        ("read chapter content", "prose.read"),
+        ("delete an entry", "entry.trash"),
+        ("remove comment", "comment.delete"),
+        ("list characters", "entry.list"),
+        (
+            "add a relation between two entries",
+            "relation_row.create_pair",
+        ),
+        ("新建条目", "entry.create"),
+        ("读正文", "prose.read"),
+        ("修改正文", "prose.replace"),
+        ("改一段正文", "prose.replace"),
+        ("删除批注", "comment.delete"),
+        ("批注", "comment.create"),
+        ("项目记忆", "memory.list"),
+        ("时间线视图", "timeline_view.list"),
+        ("搜索 条目", "entry.search"),
+    ] {
+        let found = catalog.search(Search {
+            query: query.into(),
+            offset: 0,
+            limit: 10,
+        });
+        let names: Vec<&str> = found["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["name"].as_str().unwrap())
+            .collect();
+        assert!(names.contains(&name), "{query} → {name}: {names:?}");
+    }
+    // The best ones, not everything a word is somewhere in.
+    let found = catalog.search(Search {
+        query: "create entry".into(),
+        offset: 0,
+        limit: 1,
+    });
+    assert_eq!(found["tools"][0]["name"], "entry.create");
+    assert!(found["total"].as_u64().unwrap() < 20, "{}", found["total"]);
+}
+
 #[test]
 fn mentions_take_an_entry_by_name_or_alias_and_search_grants_no_read() {
     let f = Fixture::new();

@@ -667,6 +667,115 @@ fn current_keeps_the_rows_of_the_page_entry(cx: &mut TestAppContext) {
     assert!(all > names.len());
 }
 
+/// TRL-037: a row made here is seen, whatever is on hides it: 「当前」 or a
+/// search goes off for it. A search or a page with no relation says so.
+#[gpui::test]
+fn a_new_row_the_filter_would_hide_turns_the_filter_off(cx: &mut TestAppContext) {
+    let e = env();
+    let [a, b, c, d] = [
+        &e.entries[0].0,
+        &e.entries[1].0,
+        &e.entries[2].0,
+        &e.entries[3].0,
+    ];
+    pair(&e, a, b, "RL 冤家", "symmetric");
+    let (rail, mut cx, _) = open(cx, &e);
+    let cx = &mut cx;
+    let id = rail.read_with(cx, |r, _| rail_relation(r, "RL 冤家").unwrap().id.clone());
+    rail.update(cx, |r, cx| r.set_filter_query("没有这个名字", cx));
+    draw(cx);
+    assert!(cx.debug_bounds("relations-nothing").is_some());
+    rail.update(cx, |r, cx| {
+        r.set_filter_query("", cx);
+        r.set_front(
+            Some(Target::Entry {
+                id: a.parse().unwrap(),
+                module: None,
+            }),
+            cx,
+        );
+        r.set_current_only(true, cx);
+    });
+    wait_for(cx, "the page's entries", |cx| {
+        rail.read_with(cx, |r, _| r.page.is_some())
+    });
+    assert!(cx.debug_bounds("relations-nothing").is_none());
+    let key = rail.update(cx, |r, cx| {
+        r.add_row(&id, cx);
+        let key = r.drafts().last().unwrap().key;
+        r.add_entry(&RowKey::Draft(key), RelationSide::Left, c, cx);
+        r.add_entry(&RowKey::Draft(key), RelationSide::Right, d, cx);
+        key
+    });
+    wait_for(cx, "the new row in sight", |cx| {
+        rail.read_with(cx, |r, _| {
+            let mut rows = r.cards().into_iter().flat_map(|card| card.rows);
+            r.drafts().iter().all(|d| d.key != key) && rows.any(|row| row.left.contains(c))
+        })
+    });
+    assert!(!rail.read_with(cx, |r, _| r.current_only()));
+}
+
+/// TRL-035: nothing is offered as its own other side; a row that cannot be
+/// turned round says which one already says it; a relation deleted elsewhere
+/// says so in the row being made, and its card goes with that row.
+#[gpui::test]
+fn what_a_row_refuses_is_said(cx: &mut TestAppContext) {
+    let e = env();
+    let [(a, a_title), (b, b_title)] = [&e.entries[0], &e.entries[1]];
+    let there = pair(&e, a, b, "RL 单向", "directed")["id"].clone();
+    let back = pair(&e, b, a, "RL 单向", "directed")["id"].clone();
+    let (there, back) = (there.as_str().unwrap(), back.as_str().unwrap());
+    let (rail, mut cx, _) = open(cx, &e);
+    let cx = &mut cx;
+    let id = rail.read_with(cx, |r, _| rail_relation(r, "RL 单向").unwrap().id.clone());
+
+    let row = RowKey::Stored(there.to_owned());
+    rail.update(cx, |r, cx| r.swap_row(&row, cx));
+    wait_for(cx, "the row that says it flashes", |cx| {
+        rail.read_with(cx, |r, _| r.flashing() == Some(back))
+    });
+    let said: &'static str = format!("relations-row-{there}-duplicate").leak();
+    assert!(cx.debug_bounds(said).is_some(), "{b_title} → {a_title}");
+
+    let draft = rail.update(cx, |r, cx| {
+        r.add_row(&id, cx);
+        let draft = RowKey::Draft(r.drafts()[0].key);
+        r.add_entry(&draft, RelationSide::Left, a, cx);
+        draft
+    });
+    cx.update(|window, cx| {
+        rail.update(cx, |r, cx| {
+            let anchor = gpui::Bounds::default();
+            r.open_picker(draft.clone(), &id, RelationSide::Right, anchor, window, cx);
+            assert!(!r.picker_items().is_empty());
+            assert!(
+                r.picker_items().iter().all(|i| i.target != a.as_str()),
+                "not itself"
+            );
+            r.close_picker(cx);
+        })
+    });
+
+    call(
+        &e.ws,
+        "relation_type.delete",
+        json!({"book":e.book,"id":id}),
+    );
+    wait_for(cx, "the row says its relation is gone", |cx| {
+        cx.debug_bounds("relations-draft-1-gone").is_some()
+    });
+    rail.update(cx, |r, cx| r.delete_row(&draft, cx));
+    draw(cx);
+    let shown = rail.read_with(cx, |r, _| r.cards());
+    assert!(
+        shown
+            .iter()
+            .all(|card| card.relation.as_ref().is_none_or(|r| r.id != id)),
+        "and its card goes with the row"
+    );
+}
+
 #[gpui::test]
 fn the_row_under_the_pointer_is_offered_to_the_prose(cx: &mut TestAppContext) {
     let e = env();

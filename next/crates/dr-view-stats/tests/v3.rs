@@ -85,6 +85,29 @@ fn manuscript_uses_residence_and_live_prose_once_per_module() {
     ws.shutdown().unwrap();
 }
 
+/// X-ent2-5: with 「成书」 off a chapter open in an editor was counted twice,
+/// as stored and as the editor has it.
+#[test]
+fn an_open_chapter_counts_once_with_or_without_a_manuscript() {
+    let (_dir, ws, book) = fixture();
+    let with = v3::load(&ws, &book, Scope::Book).unwrap();
+    let bar = with.rhythm_bars().iter().find(|b| b.words > 0).unwrap();
+    let entry = bar.entry_id.clone();
+    let words = bar.words;
+    let mut live = Live::default();
+    let open = with.documents.iter().find(|d| d.id == bar.docs[0].0);
+    let open = open.unwrap();
+    live.docs.insert(open.id.clone(), open.metrics.unwrap());
+    assert_eq!(bar.effective_words(&live), words);
+    call(&ws, "project.update", json!({"book":book,"has_book":false}));
+    let without = v3::load(&ws, &book, Scope::Book).unwrap();
+    assert!(!without.has_book);
+    let bars = without.rhythm_bars();
+    let bar = bars.iter().find(|b| b.entry_id == entry).unwrap();
+    assert_eq!(bar.words, words);
+    assert_eq!(bar.effective_words(&live), words);
+}
+
 #[test]
 fn material_and_nonmanuscript_entry_never_fall_back_to_whole_book() {
     let (_dir, ws, book) = fixture();

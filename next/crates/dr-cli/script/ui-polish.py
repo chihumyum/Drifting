@@ -111,14 +111,6 @@ def inspect(w):
     if w.state()["bottom"]["pane"] is not None:
         w.app("action.dispatch", name="workspace::ToggleBottomTimeline")
     w.shot("02-home.png")
-    w.reveal("Structure")
-    w.shot("03-structure-thumbnail.png")
-    w.reveal("Save as project template")
-    w.press("Save as project template")
-    w.ready(**{"/dialog": True})
-    w.shot("04-save-template.png")
-    w.app("input.key", keys="escape")
-    w.ready(**{"/dialog": False})
 
     # The sample's existing modules, never hard-coded built-in template ids.
     entries = w.query("entry.list", book=book["id"], all=True)

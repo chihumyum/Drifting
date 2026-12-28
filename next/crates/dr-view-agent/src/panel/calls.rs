@@ -16,6 +16,7 @@ impl AgentPanel {
                     return Some(object.to_owned());
                 }
                 let book = self.book_view.as_ref()?;
+                let trashed = || Some(book.v3()?.trashed_titles.get(id)?.trim().to_owned());
                 ["entry", "template", "book-view", "material"]
                     .iter()
                     .filter_map(|kind| {
@@ -23,6 +24,7 @@ impl AgentPanel {
                         Some(book.title(&target)?.trim().to_owned())
                     })
                     .find(|title| !title.is_empty())
+                    .or_else(trashed)
             }
         });
         let name = data::tool_name(call).to_owned();

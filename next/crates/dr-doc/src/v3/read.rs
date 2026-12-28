@@ -830,11 +830,11 @@ impl<'a> BookViewV3<'a> {
                             initial_kv: c.kv("initial_kv"),
                             default_rows: c
                                 .i64("default_rows")
-                                .map(|n| n.max(1) as u32)
+                                .map(plot_lines)
                                 .unwrap_or(default_cfg.default_rows),
                             default_cols: c
                                 .i64("default_cols")
-                                .map(|n| n.max(1) as u32)
+                                .map(plot_lines)
                                 .unwrap_or(default_cfg.default_cols),
                             arrangement: c.kind("arrangement"),
                             module: c.id("module"),
@@ -2369,6 +2369,40 @@ impl<'a> BookViewV3<'a> {
         }
     }
 
+    /// The entry a snapshot of its metadata describes, living in `parent` at
+    /// `pos`.
+    pub fn entry_of(
+        id: &EntryId,
+        parent: Option<&EntryId>,
+        pos: &str,
+        snapshot: &EntrySnapshotV3,
+    ) -> Option<Entry> {
+        Self::read_entry_node(&ForestNode {
+            id: id.to_string(),
+            parent: parent.map(ToString::to_string),
+            meta: snapshot.value.clone(),
+            tree_ids: Vec::new(),
+            pos: pos.to_owned(),
+        })
+    }
+
+    /// The template a snapshot of its record describes.
+    pub fn template_of(id: &EntryTemplateId, snapshot: &EntrySnapshotV3) -> Option<EntryTemplate> {
+        Self::read_template(id.as_str(), &snapshot.value)
+    }
+
+    /// Every entry in the book's order, with the snapshot its metadata makes
+    /// ([`Self::entry_snapshot`]).
+    pub fn entry_records(&self) -> Vec<(Entry, EntrySnapshotV3)> {
+        forest(&self.tree(book_v3::ENTRIES))
+            .into_iter()
+            .filter_map(|n| {
+                let entry = Self::read_entry_node(&n)?;
+                Some((entry, EntrySnapshotV3 { value: n.meta }))
+            })
+            .collect()
+    }
+
     /// Snapshot of an entry's metadata in `entries` at this view's frontiers,
     /// for `BookTxnV3::restore_entry`.
     pub fn entry_snapshot(&self, id: &EntryId) -> Option<EntrySnapshotV3> {
@@ -2952,4 +2986,10 @@ fn selected_timeline_map(
             "timeline parent is absent or not a mergeable map",
         )),
     }
+}
+
+/// How many rows or columns a template's plot grid starts with, as stored:
+/// a book from before there was a limit opens, too.
+fn plot_lines(stored: i64) -> u32 {
+    stored.clamp(1, i64::from(dr_model::v3::MAX_PLOT_LINES)) as u32
 }

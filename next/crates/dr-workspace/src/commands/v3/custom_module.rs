@@ -817,10 +817,12 @@ pub struct CustomData {
 
 /// The entry, its template module (kind `custom`) and the module it names.
 fn custom_target(
+    cx: &Cx<'_>,
     v: &BookViewV3<'_>,
     i: &CustomIn,
 ) -> Result<(m::Entry, m::ModuleSpec, CustomModuleId)> {
     let (e, spec) = super::module::selected(
+        cx,
         v,
         &super::module::In {
             book: i.book.clone(),
@@ -887,7 +889,7 @@ op! {
     fn(cx, input: CustomIn) -> CustomData {
         let s = cx.book_v3(&input.book)?;
         let v = s.reader_v3.view();
-        let (e, spec, mid) = custom_target(&v, &input)?;
+        let (e, spec, mid) = custom_target(cx, &v, &input)?;
         let copy = v.module_copy(&mid);
         let stored = v.custom_values(&e.id, &spec.id);
         let value = copy.as_ref().and_then(|c| c.module().cloned());
@@ -956,7 +958,7 @@ op! {
     fn(cx, input: SetValueIn) -> Done {
         let s = cx.book_v3(&input.target.book)?;
         let v = s.reader_v3.view();
-        let (e, spec, mid) = custom_target(&v, &input.target)?;
+        let (e, spec, mid) = custom_target(cx, &v, &input.target)?;
         let module = readable_copy(&v, &mid)?;
         let block = module
             .block(&input.block)
@@ -1003,8 +1005,12 @@ pub struct ListAt {
 }
 
 /// The list block `list` of the copy, and the path to it checked.
-fn list_target(v: &BookViewV3<'_>, at: &ListAt) -> Result<(m::Entry, m::ModuleSpec, StoredScope)> {
-    let (e, spec, mid) = custom_target(v, &at.target)?;
+fn list_target(
+    cx: &Cx<'_>,
+    v: &BookViewV3<'_>,
+    at: &ListAt,
+) -> Result<(m::Entry, m::ModuleSpec, StoredScope)> {
+    let (e, spec, mid) = custom_target(cx, v, &at.target)?;
     let module = readable_copy(v, &mid)?;
     let block = module
         .block(&at.list)
@@ -1047,7 +1053,7 @@ op! {
     fn(cx, input: AddItemIn) -> ItemAdded {
         let s = cx.book_v3(&input.at.target.book)?;
         let v = s.reader_v3.view();
-        let (e, spec, stored) = list_target(&v, &input.at)?;
+        let (e, spec, stored) = list_target(cx, &v, &input.at)?;
         let len = scope_at(&stored, &input.at.path)
             .and_then(|sc| sc.lists.get(&input.at.list))
             .map_or(0, Vec::len);
@@ -1083,7 +1089,7 @@ op! {
     fn(cx, input: ItemIn) -> Done {
         let s = cx.book_v3(&input.at.target.book)?;
         let v = s.reader_v3.view();
-        let (e, spec, stored) = list_target(&v, &input.at)?;
+        let (e, spec, stored) = list_target(cx, &v, &input.at)?;
         item_exists(&stored, &input.at, &input.item)?;
         let (module_id, path, list, item) =
             (spec.id.clone(), input.at.path.clone(), input.at.list.clone(), input.item.clone());
@@ -1109,7 +1115,7 @@ op! {
     fn(cx, input: MoveItemIn) -> Done {
         let s = cx.book_v3(&input.at.target.book)?;
         let v = s.reader_v3.view();
-        let (e, spec, stored) = list_target(&v, &input.at)?;
+        let (e, spec, stored) = list_target(cx, &v, &input.at)?;
         let from = item_exists(&stored, &input.at, &input.item)?;
         let len = scope_at(&stored, &input.at.path)
             .and_then(|sc| sc.lists.get(&input.at.list))

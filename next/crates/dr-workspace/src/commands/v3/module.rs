@@ -22,8 +22,12 @@ pub struct In {
     pub entry: String,
     pub module: String,
 }
-pub(super) fn selected(v: &BookViewV3<'_>, i: &In) -> Result<(m::Entry, m::ModuleSpec)> {
-    let e = live(v, &i.entry)?;
+pub(super) fn selected(
+    cx: &Cx<'_>,
+    v: &BookViewV3<'_>,
+    i: &In,
+) -> Result<(m::Entry, m::ModuleSpec)> {
+    let e = written_entry(cx, v, &i.entry)?;
     let t = e
         .effective_template(&v.templates_map())
         .cloned()
@@ -237,7 +241,7 @@ op! {
     FieldSet="module.set_field",Write,Book,"Set or clear a typed field value in an entry's fields module.",fn(cx,input:FieldIn)->Done {
         let s = cx.book_v3(&input.target.book)?;
         let v = s.reader_v3.view();
-        let (mut e, module) = selected(&v, &input.target)?;
+        let (mut e, module) = selected(cx, &v, &input.target)?;
         if module.kind != m::ModuleKind::Fields {
             return Err(WsError::invalid("module is not fields"));
         }
@@ -298,7 +302,7 @@ pub struct KvPutIn {
 op! {
     KvPut="module.put_kv",Write,Book,"Add or update an ordered key/value row in a module.",fn(cx,input:KvPutIn)->Done {
         let s = cx.book_v3(&input.target.book)?;
-        let (e, module) = selected(&s.reader_v3.view(), &input.target)?;
+        let (e, module) = selected(cx, &s.reader_v3.view(), &input.target)?;
         if module.kind != m::ModuleKind::KeyValue {
             return Err(WsError::invalid("module is not key/value"));
         }
@@ -333,7 +337,7 @@ op! {
 }
 fn edit_kv(cx: &Cx<'_>, input: KvEditIn) -> Result<types::KvEntry> {
     let s = cx.book_v3(&input.target.book)?;
-    let (e, module) = selected(&s.reader_v3.view(), &input.target)?;
+    let (e, module) = selected(cx, &s.reader_v3.view(), &input.target)?;
     if module.kind != m::ModuleKind::KeyValue {
         return Err(WsError::invalid("module is not key/value"));
     }
@@ -386,7 +390,7 @@ pub struct KvRemoveIn {
 op! {
     KvRemove="module.remove_kv",Write,Book,"Remove a key/value row from a module.",fn(cx,input:KvRemoveIn)->Done {
         let s = cx.book_v3(&input.target.book)?;
-        let (e, module) = selected(&s.reader_v3.view(), &input.target)?;
+        let (e, module) = selected(cx, &s.reader_v3.view(), &input.target)?;
         if module.kind != m::ModuleKind::KeyValue {
             return Err(WsError::invalid("module is not key/value"));
         }
@@ -416,7 +420,7 @@ op! {
     MediaPut="module.put_media",Write,Book,"Add or update an ordered file item in an entry's media module.",fn(cx,input:MediaPutIn)->Done {
         let s = cx.book_v3(&input.target.book)?;
         let v = s.reader_v3.view();
-        let (e, module) = selected(&v, &input.target)?;
+        let (e, module) = selected(cx, &v, &input.target)?;
         if module.kind != m::ModuleKind::Media {
             return Err(WsError::invalid("module is not media"));
         }
@@ -446,7 +450,7 @@ pub struct MediaRemoveIn {
 op! {
     MediaRemove="module.remove_media",Write,Book,"Remove a file item from an entry's media module.",fn(cx,input:MediaRemoveIn)->Done {
         let s = cx.book_v3(&input.target.book)?;
-        let (e, module) = selected(&s.reader_v3.view(), &input.target)?;
+        let (e, module) = selected(cx, &s.reader_v3.view(), &input.target)?;
         if module.kind != m::ModuleKind::Media {
             return Err(WsError::invalid("module is not media"));
         }
@@ -474,7 +478,7 @@ pub struct MediaArrangeIn {
 op! {
     MediaArrange="module.set_arrangement",Write,Book,"Choose how this entry lays out the files of its media module (`featured`, `grid` or `list`), or go back to its template's (`null`); the template is not changed.",fn(cx,input:MediaArrangeIn)->Done {
         let s = cx.book_v3(&input.target.book)?;
-        let (e, module) = selected(&s.reader_v3.view(), &input.target)?;
+        let (e, module) = selected(cx, &s.reader_v3.view(), &input.target)?;
         if module.kind != m::ModuleKind::Media {
             return Err(WsError::invalid("module is not media"));
         }

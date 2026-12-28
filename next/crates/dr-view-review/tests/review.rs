@@ -19,8 +19,8 @@ use dr_view_review::{
 };
 use dr_workspace::{Actor, NavTarget, Workspace, WorkspaceOptions, library_options};
 use gpui::{
-    Context, Entity, IntoElement, Modifiers, ParentElement, Render, Styled, TestAppContext,
-    VisualTestContext, Window, div,
+    AppContext as _, Context, Entity, IntoElement, Modifiers, ParentElement, Render, Styled,
+    TestAppContext, VisualTestContext, Window, div,
 };
 use serde_json::{Value, json};
 
@@ -490,6 +490,70 @@ fn the_snapshot_window_takes_the_keyboard(cx: &mut TestAppContext) {
     cx.update(|window, cx| window.focus(&text, cx));
     redraw(cx);
     assert!(!shown(cx));
+}
+
+/// A comment not saved yet is kept as a draft of its place: it is there when
+/// the composer opens on the same words again, in this run or the next.
+#[gpui::test]
+fn an_unsaved_comment_is_still_there_when_its_composer_opens_again(cx: &mut TestAppContext) {
+    let e = env();
+    let one = chapter(&e, "一", "雨夜，钟楼停了。");
+    let two = chapter(&e, "二", "天亮了。");
+    cx.executor().allow_parking();
+    let (_, cx) = cx.add_window_view(|_, _| gpui::Empty);
+    let open = |chapter: &str, cx: &mut VisualTestContext| {
+        let ws = e.ws.clone();
+        cx.update(|window, cx| {
+            cx.new(|cx| {
+                CommentComposer::new(
+                    ws,
+                    e.book.clone(),
+                    dr_workspace::dto::Target {
+                        kind: "body".into(),
+                        id: format!("{chapter}/mod-prose"),
+                    },
+                    (0, 2),
+                    gpui::point(gpui::px(0.0), gpui::px(0.0)),
+                    Locale::ZhCn,
+                    window,
+                    cx,
+                )
+            })
+        })
+    };
+    let words = |c: &Entity<CommentComposer>, cx: &mut VisualTestContext| {
+        c.read_with(cx, |c, cx| c.editor().read(cx).text(cx))
+    };
+    // Dismissed by a press outside, Esc or a page turn: only dropped.
+    let composer = open(&one, cx);
+    composer.update(cx, |c, cx| c.set_text("钟楼要写清楚", cx));
+    cx.run_until_parked();
+    drop(composer);
+    cx.run_until_parked();
+    let other = open(&two, cx);
+    assert_eq!(words(&other, cx), "", "another chapter's draft");
+    let composer = open(&one, cx);
+    assert_eq!(words(&composer, cx), "钟楼要写清楚");
+    // The app killed while it is open: kept once the hands rest.
+    composer.update(cx, |c, cx| c.set_text("钟楼要写得更清楚", cx));
+    cx.run_until_parked();
+    cx.executor().advance_clock(Duration::from_secs(1));
+    cx.run_until_parked();
+    let again = open(&one, cx);
+    assert_eq!(words(&again, cx), "钟楼要写得更清楚");
+    // The system quitting: at once.
+    composer.update(cx, |c, cx| c.set_text("钟楼", cx));
+    cx.run_until_parked();
+    cx.update(|_, cx| drop(dr_view_review::settle_before_exit(cx)));
+    let again = open(&one, cx);
+    assert_eq!(words(&again, cx), "钟楼");
+    // Written: no longer a draft.
+    again.update(cx, |c, cx| c.save(cx));
+    assert!(wait_for(cx, |_| listed(&e).len() == 1));
+    cx.run_until_parked();
+    drop((composer, again));
+    cx.run_until_parked();
+    assert_eq!(words(&open(&one, cx), cx), "");
 }
 
 #[gpui::test]
@@ -1449,6 +1513,33 @@ fn handoff_to_agent_tracks_pinwheel_states_and_reuses_conversation(cx: &mut Test
     assert_eq!(opened_agent.borrow().len(), 1);
     assert_eq!(opened_agent.borrow()[0].conversation_id, conv_id);
     assert_eq!(opened_agent.borrow()[0].return_title, "一 · 正文");
+
+    // The conversation deleted: the comment has none, and the next
+    // hand-over asks for a new one.
+    let doc = format!("conversation:{conv_id}");
+    let genesis = dr_doc::conversation::genesis(&conv_id.parse().unwrap());
+    drop(
+        e.ws.library()
+            .open_doc(
+                &doc,
+                dr_store::OpenDoc::CreateIfMissing {
+                    kind: "conversation",
+                    book_id: Some(&e.book),
+                    genesis: &|d| {
+                        d.import(&genesis).unwrap();
+                    },
+                },
+            )
+            .unwrap(),
+    );
+    e.ws.library().purge_doc(&doc).unwrap();
+    assert!(wait_for(cx, |cx| {
+        view.read_with(cx, |v, _| {
+            v.listing().open[0].items[0].agent_conversation.is_none()
+        })
+    }));
+    view.update(cx, |v, cx| v.hand_to_agent(&cid, String::new(), cx));
+    assert_eq!(dispatched.borrow()[2].existing_conversation, None);
 }
 
 /// A card's comment wraps by the writing rules: a 「。」 that does not fit

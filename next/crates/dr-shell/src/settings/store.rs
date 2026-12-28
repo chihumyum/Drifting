@@ -428,6 +428,42 @@ mod tests {
         assert_eq!(raw["version"], 1);
     }
 
+    /// WIN-029: a file that could not be read was replaced by the next
+    /// change, with all the author had set.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_cannot_be_read_is_not_written_over() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE_NAME);
+        let kept = r#"{"version":1,"account":{"appearance.theme":"dark"}}"#;
+        std::fs::write(&path, kept).unwrap();
+        let shut = |path: &Path, mode| {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap()
+        };
+        shut(&path, 0o000);
+        // Nor can it be moved.
+        shut(dir.path(), 0o500);
+        let mut file = SettingsFile::open(dir.path());
+        file.set(FONT_SIZE, Value::from(20), None).unwrap();
+        file.save().unwrap();
+        shut(dir.path(), 0o700);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+
+        // Where it can, it stands aside whole.
+        let mut file = SettingsFile::open(dir.path());
+        file.set(FONT_SIZE, Value::from(20), None).unwrap();
+        file.save().unwrap();
+        let aside = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .find(|entry| *entry != path)
+            .expect("the file set aside");
+        shut(&aside, 0o600);
+        assert_eq!(std::fs::read_to_string(&aside).unwrap(), kept);
+        assert_eq!(SettingsFile::open(dir.path()).number(FONT_SIZE), 20.0);
+    }
+
     #[test]
     fn invalid_values_are_refused_and_bad_stored_ones_read_as_default() {
         let dir = tempfile::tempdir().unwrap();

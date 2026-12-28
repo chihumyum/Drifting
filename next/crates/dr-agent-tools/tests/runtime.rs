@@ -334,9 +334,9 @@ fn second_conflict_stops_the_turn_without_a_fifth_model_request_or_receipt() {
     .unwrap();
     let run = runtime.start(fixture.start()).unwrap();
     let session = run.session.clone();
-    // Mutate a different paragraph so the original exact replacement is
-    // still present: only the document revision guard can detect staleness.
-    let other = &fixture.prose["paragraphs"][0];
+    // The author types on in the paragraph to be replaced, after the words
+    // to find: they are still there, only the guard can tell it is not as read.
+    let other = &fixture.prose["paragraphs"][1];
     let mut author_text = other["text"].as_str().unwrap().to_owned();
     assert!(!author_text.is_empty());
     wait_until(|| driver.requests().len() == 2);
@@ -375,8 +375,8 @@ fn second_conflict_stops_the_turn_without_a_fifth_model_request_or_receipt() {
             .is_empty()
     );
     let current = fixture.current();
-    assert_eq!(current["paragraphs"][0]["text"], after_second);
-    assert_eq!(current["paragraphs"][1]["text"], fixture.text());
+    assert_eq!(current["paragraphs"][0], fixture.prose["paragraphs"][0]);
+    assert_eq!(current["paragraphs"][1]["text"], after_second);
     assert!(
         events(fixture.ws.library(), &session, 0)
             .unwrap()

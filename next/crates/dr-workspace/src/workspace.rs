@@ -32,9 +32,14 @@ use crate::sync::{SyncController, SyncNowOutput, SyncStatusSnapshot};
 /// Every `<scope>/<mode>` position map stored in `layout:<book>`.
 pub type LayoutPositions = BTreeMap<String, BTreeMap<String, (f64, f64)>>;
 
-/// What running a journal step's inverses gives: their effects, and the
-/// inverses that take them back (`None`: not reversible).
-type StepDone = (Vec<crate::cx::Effect>, Option<Vec<Invocation>>);
+/// What running a journal step's inverses gives: their effects, the
+/// inverses that take them back (`None`: not reversible), and whether
+/// something was left as it is ([`Outcome::kept`]).
+struct StepDone {
+    effects: Vec<crate::cx::Effect>,
+    back: Option<Vec<Invocation>>,
+    kept: bool,
+}
 
 /// Options of a workspace.
 #[derive(Clone)]
@@ -929,6 +934,7 @@ impl Workspace {
                     effects: Vec::new(),
                     undo: None,
                     journal: None,
+                    kept: false,
                 });
             }
             "sync.now" => {
@@ -942,6 +948,7 @@ impl Workspace {
                     effects: Vec::new(),
                     undo: None,
                     journal: None,
+                    kept: false,
                 });
             }
             _ => {}
@@ -1264,6 +1271,7 @@ impl Workspace {
             effects: done.effects,
             undo,
             journal: row,
+            kept: done.kept,
         })
     }
 
@@ -1275,16 +1283,13 @@ impl Workspace {
             let Some((seq, inverses)) = self.inner.journal.last_undoable(&key)? else {
                 return Ok(None);
             };
-            let Some((effects, redo)) = self.run_step(actor, seq, &inverses)? else {
+            let Some(done) = self.run_step(actor, seq, &inverses)? else {
                 continue;
             };
-            self.inner.journal.mark_undone(seq, redo.as_deref())?;
-            return Ok(Some(Outcome {
-                output: Value::Null,
-                effects,
-                undo: redo,
-                journal: Some(seq),
-            }));
+            if !done.is_retired() {
+                self.inner.journal.mark_undone(seq, done.back.as_deref())?;
+            }
+            return Ok(Some(done.outcome(Some(seq))));
         }
     }
 
@@ -1295,16 +1300,13 @@ impl Workspace {
             let Some((seq, redo)) = self.inner.journal.last_redoable(&key)? else {
                 return Ok(None);
             };
-            let Some((effects, undo)) = self.run_step(actor, seq, &redo)? else {
+            let Some(done) = self.run_step(actor, seq, &redo)? else {
                 continue;
             };
-            self.inner.journal.mark_redone(seq, undo.as_deref())?;
-            return Ok(Some(Outcome {
-                output: Value::Null,
-                effects,
-                undo,
-                journal: Some(seq),
-            }));
+            if !done.is_retired() {
+                self.inner.journal.mark_redone(seq, done.back.as_deref())?;
+            }
+            return Ok(Some(done.outcome(Some(seq))));
         }
     }
 
@@ -1326,25 +1328,25 @@ impl Workspace {
             if only.is_some_and(|seq| seq != entry.seq) {
                 return Ok(None);
             }
-            let Some((effects, redo)) = self.run_step(actor, entry.seq, &inverses)? else {
+            let Some(done) = self.run_step(actor, entry.seq, &inverses)? else {
                 // The step asked for is retired: nothing was undone.
                 if only.is_some() {
                     return Ok(None);
                 }
                 continue;
             };
-            self.inner.journal.mark_undone(entry.seq, redo.as_deref())?;
+            if !done.is_retired() {
+                self.inner
+                    .journal
+                    .mark_undone(entry.seq, done.back.as_deref())?;
+            }
+            let state = if done.is_retired() { "dead" } else { "undone" };
             return Ok(Some(Undone {
                 entry: JournalEntry {
-                    state: "undone".into(),
+                    state: state.into(),
                     ..entry
                 },
-                outcome: Outcome {
-                    output: Value::Null,
-                    effects,
-                    undo: redo,
-                    journal: None,
-                },
+                outcome: done.outcome(None),
             }));
         }
     }
@@ -1371,25 +1373,25 @@ impl Workspace {
             if only.is_some_and(|seq| seq != entry.seq) {
                 return Ok(None);
             }
-            let Some((effects, undo)) = self.run_step(actor, entry.seq, &redo)? else {
+            let Some(done) = self.run_step(actor, entry.seq, &redo)? else {
                 // The step asked for is retired: nothing was redone.
                 if only.is_some() {
                     return Ok(None);
                 }
                 continue;
             };
-            self.inner.journal.mark_redone(entry.seq, undo.as_deref())?;
+            if !done.is_retired() {
+                self.inner
+                    .journal
+                    .mark_redone(entry.seq, done.back.as_deref())?;
+            }
+            let state = if done.is_retired() { "dead" } else { "live" };
             return Ok(Some(Undone {
                 entry: JournalEntry {
-                    state: "live".into(),
+                    state: state.into(),
                     ..entry
                 },
-                outcome: Outcome {
-                    output: Value::Null,
-                    effects,
-                    undo,
-                    journal: None,
-                },
+                outcome: done.outcome(None),
             }));
         }
     }
@@ -1411,53 +1413,60 @@ impl Workspace {
     /// when what the step would change is no longer there (`NotFound`: a
     /// comment that went with its checklist line, a file purged on another
     /// device): the row is retired, so Undo and Redo go on to the next step
-    /// instead of failing on this one for ever. Any other error leaves the
-    /// row as it is (a refused write can be tried again).
+    /// instead of failing on this one for ever. So is a step nothing of which
+    /// can go back, because all it wrote was written again since
+    /// ([`StepDone::is_retired`]): the caller says so. Any other error leaves
+    /// the row as it is (a refused write can be tried again).
     fn run_step(
         &self,
         actor: &Actor,
         seq: i64,
         inverses: &[Invocation],
     ) -> Result<Option<StepDone>> {
-        match self.run_inverses(actor, inverses) {
-            Ok(done) => Ok(Some(done)),
+        let done = match self.run_inverses(actor, inverses) {
+            Ok(done) => done,
             Err(WsError::NotFound { .. }) => {
                 self.inner.journal.retire(seq)?;
-                Ok(None)
+                return Ok(None);
             }
-            // A restored checkpoint is taken back whole or not at all, and
-            // what changed since is never undone from under it: the step can
-            // never run.
-            Err(WsError::Conflict(detail))
-                if inverses
-                    .iter()
-                    .any(|inv| inv.command == "entry_snapshot.restore") =>
-            {
-                log::info!("journal step {seq} is passed over: {detail}");
-                self.inner.journal.retire(seq)?;
-                Err(WsError::StepPassed)
+            // It could be done when it was recorded: what was written since
+            // is in its way, and stays there.
+            Err(why @ (WsError::Conflict(_) | WsError::Invalid(_) | WsError::Violation(_))) => {
+                log::info!("journal step {seq} is not taken back: {why}");
+                StepDone {
+                    effects: Vec::new(),
+                    back: None,
+                    kept: true,
+                }
             }
-            Err(e) => Err(e),
+            Err(e) => return Err(e),
+        };
+        if done.is_retired() {
+            self.inner.journal.retire(seq)?;
         }
+        Ok(Some(done))
     }
 
     fn run_inverses(&self, actor: &Actor, inverses: &[Invocation]) -> Result<StepDone> {
         let mut effects = Vec::new();
         let mut back: Vec<Vec<Invocation>> = Vec::new();
         let mut reversible = true;
+        let mut kept = false;
         for inv in inverses {
             let o = self.call_outcome(actor, &inv.command, inv.input.clone(), false)?;
             effects.extend(o.effects);
+            kept |= o.kept;
             match o.undo {
                 Some(u) => back.push(u),
                 None => reversible = false,
             }
         }
         back.reverse();
-        Ok((
+        Ok(StepDone {
             effects,
-            reversible.then(|| back.into_iter().flatten().collect()),
-        ))
+            back: reversible.then(|| back.into_iter().flatten().collect()),
+            kept,
+        })
     }
 
     /// The journal, newest first (`actor`: one actor's key, see
@@ -2203,6 +2212,23 @@ impl Workspace {
             p.map.remove(&oldest);
         }
         Ok(slot)
+    }
+}
+
+impl StepDone {
+    /// Nothing of the step went back, and nothing of it can.
+    fn is_retired(&self) -> bool {
+        self.kept && self.effects.is_empty()
+    }
+
+    fn outcome(self, journal: Option<i64>) -> Outcome<Value> {
+        Outcome {
+            output: Value::Null,
+            effects: self.effects,
+            undo: self.back,
+            journal,
+            kept: self.kept,
+        }
     }
 }
 

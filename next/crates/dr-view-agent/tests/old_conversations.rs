@@ -295,6 +295,9 @@ fn the_history_has_the_0_1_section_and_an_old_conversation_opens_read_only(
     assert_eq!(turns[2], Turn::Tool("read_chapter".into()));
     draw(cx);
     assert!(cx.debug_bounds("agent-old-eyebrow").is_some());
+    // The search's field is gone: something on the page has the keyboard.
+    let keyboard = views.panel.read_with(cx, |p, _| p.old_keyboard());
+    assert!(cx.update(|window, _| keyboard.is_focused(window)));
     for gone in ["agent-send", "agent-title-row"] {
         assert!(
             cx.debug_bounds(gone).is_none(),

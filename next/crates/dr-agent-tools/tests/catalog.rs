@@ -128,6 +128,42 @@ fn descriptors_are_generated_stable_and_book_scoped() {
     );
 }
 
+/// A strict MCP client checks the whole list and refuses all of it for one
+/// schema with `"properties": null`.
+#[test]
+fn every_tool_lists_a_schema_a_strict_client_takes() {
+    let f = V3Fixture::new();
+    for catalog in [
+        Catalog::new(),
+        Catalog::for_book(&f.ws, &f.book).expect("the book's catalog"),
+    ] {
+        for entry in catalog.entries() {
+            for schema in [&entry.input_schema, &entry.output_schema] {
+                let mut inside = vec![schema];
+                while let Some(value) = inside.pop() {
+                    let Some(fields) = value.as_object() else {
+                        inside.extend(value.as_array().into_iter().flatten());
+                        continue;
+                    };
+                    assert!(
+                        fields.get("properties").is_none_or(Value::is_object),
+                        "{}: {value}",
+                        entry.name
+                    );
+                    assert!(
+                        fields
+                            .get("required")
+                            .is_none_or(|r| r.is_array() || r.is_object()),
+                        "{}: {value}",
+                        entry.name
+                    );
+                    inside.extend(fields.values());
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn search_is_exact_or_paged_and_never_installs_another_schema_list() {
     let catalog = Catalog::new();
@@ -1227,6 +1263,7 @@ fn ui_only_drag_parameters_are_hidden_and_refused_for_the_agent() {
         ("membership.add", "from_host"),
         ("membership.add", "order"),
         ("timeline_view.place", "from_host"),
+        ("entry.create", "place"),
     ] {
         let schema = catalog.descriptor(tool).unwrap().input_schema;
         assert!(

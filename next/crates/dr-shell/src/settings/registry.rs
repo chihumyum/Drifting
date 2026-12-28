@@ -151,6 +151,33 @@ pub struct InfoRow {
     pub action: RowAction,
 }
 
+/// What the buttons on the row `id` say, which the search finds it by.
+pub fn button_words(id: &str) -> &'static [Key] {
+    use keys::settings::{
+        about, account, agent::extensions, agent_usage, appearance, hosted, privacy, sync,
+    };
+    match id {
+        "account.hosted" => &[
+            hosted::SIGN_IN,
+            hosted::DISCONNECT,
+            hosted::SYNC_NOW,
+            hosted::CHANGE_PASSWORD,
+            keys::auth::deletion::OPEN,
+        ],
+        "agent.history" => &[agent_usage::CLEAR_HISTORY, agent_usage::DELETE_CONVERSATION],
+        "agent.extensions" => &[extensions::ADD, extensions::RECONNECT, extensions::REVOKE],
+        "skill.library" => &[keys::skills::IMPORT, keys::skills::EXPORT],
+        "local.backup" => &[sync::backup::EXPORT_BUTTON],
+        "local.restore" => &[sync::backup::RESTORE_BUTTON],
+        "local.export_all_markdown" => &[account::EXPORT_ALL_BTN],
+        "local.import_files" => &[sync::SELECT_FILE],
+        "local.diagnostics" => &[privacy::COPY_DIAGNOSTICS],
+        "appearance.replay_guides" => &[appearance::REPLAY_GUIDES_ACTION],
+        "about.feedback" => &[about::FEEDBACK],
+        _ => &[],
+    }
+}
+
 /// The 0.1 client's links (ControlSettingsPanels.tsx, lib/config.ts).
 pub const REPO_URL: &str = "https://github.com/chihumyum/Drifting";
 pub const SUPPORT_URL: &str = "https://drifting.cc/support";
@@ -244,7 +271,7 @@ pub static INFO_ROWS: &[InfoRow] = &[
         section: Section::Agent,
         group: None,
         label: keys::settings::agent_usage::HISTORY,
-        description: Some(keys::settings::agent_usage::HISTORY_DESC),
+        description: Some(keys::agent_history::DESC),
         action: RowAction::Module,
     },
     InfoRow {

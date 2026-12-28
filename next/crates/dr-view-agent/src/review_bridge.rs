@@ -121,7 +121,10 @@ pub(crate) fn install(
                 .existing_conversation
                 .as_deref()
                 .and_then(|s| ConversationId::parse(s).ok())
-                .filter(|id| !is_archived_only_v1(&controller, book.as_str(), id));
+                .filter(|id| {
+                    !controller.is_deleted(id)
+                        && !is_archived_only_v1(&controller, book.as_str(), id)
+                });
             let need_link = reused.is_none();
             let conversation = reused.unwrap_or_else(ConversationId::new_v7);
             let conv_str = conversation.to_string();

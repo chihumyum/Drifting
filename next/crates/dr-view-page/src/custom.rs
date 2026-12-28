@@ -430,6 +430,11 @@ impl CustomModule {
         let busy = self.writing || !self.queue.is_empty() || self.reading;
         for v in values {
             let key = slot_key(&v.path, &v.block);
+            // The module was replaced and the block is of another kind now:
+            // the field for the old kind would write what no longer fits.
+            if self.inputs.get(&key).is_some_and(|i| i.slot.kind != v.kind) {
+                self.inputs.remove(&key);
+            }
             let typed_in = is_wordy(v.kind)
                 && (v.show != Show::Dots || self.dots.as_deref() == Some(key.as_str()));
             if !typed_in || v.path.iter().any(|s| s.item.is_empty()) {
@@ -508,6 +513,7 @@ impl CustomModule {
                     if settlement::accepts(cx) {
                         input.draft = text.clone();
                         input.dirty = true;
+                        settlement::typed(cx);
                     } else {
                         area.update(cx, |a, cx| a.set_text(input.draft.clone(), cx));
                     }
@@ -814,6 +820,8 @@ impl CustomModule {
                     unset_label: unset,
                     unset_checked: picked.is_none(),
                     choices,
+                    lit: None,
+                    scroll: None,
                     on_pick,
                 },
                 window,
@@ -984,6 +992,10 @@ pub struct ImagePickerSpec {
     pub unset_label: SharedString,
     pub unset_checked: bool,
     pub choices: Vec<ImageChoice>,
+    /// The row the arrows are on: 0 is the unset one, then the pictures.
+    pub lit: Option<usize>,
+    /// Follows the lit picture, when the menu is walked.
+    pub scroll: Option<gpui::ScrollHandle>,
     pub on_pick: ImagePickHandler,
 }
 
@@ -996,6 +1008,8 @@ pub fn image_picker_menu(spec: ImagePickerSpec, window: &mut Window, cx: &mut Ap
         unset_label,
         unset_checked,
         choices,
+        lit,
+        scroll,
         on_pick,
     } = spec;
     let theme = Theme::of(window, cx);
@@ -1007,6 +1021,7 @@ pub fn image_picker_menu(spec: ImagePickerSpec, window: &mut Window, cx: &mut Ap
         .child(
             MenuItem::plain(SharedString::from(format!("{base}-0")), unset_label)
                 .checked(unset_checked)
+                .current(lit == Some(0))
                 .on_click(move |_, window, cx| unset_pick(None, window, cx)),
         );
 
@@ -1048,6 +1063,9 @@ pub fn image_picker_menu(spec: ImagePickerSpec, window: &mut Window, cx: &mut Ap
                 .border(px(surface::HAIRLINE))
                 .border_color(border_idle)
                 .when(choice.checked, |el| el.bg(p.wash_accent()))
+                .when(lit == Some(row_ix), |el| {
+                    el.border_color(border_hover).bg(p.wash_hover())
+                })
                 .hover(move |st| st.border_color(border_hover).bg(p.wash_hover()))
                 .cursor_pointer()
                 .flex()
@@ -1109,6 +1127,7 @@ pub fn image_picker_menu(spec: ImagePickerSpec, window: &mut Window, cx: &mut Ap
             scroll_y(SharedString::from(format!("{base}-scroll")))
                 .debug_selector(move || scroll_selector.into())
                 .max_h(px(320.0))
+                .when_some(scroll, |el, scroll| el.track_scroll(&scroll))
                 .flex()
                 .flex_col()
                 .child(unset_row)
@@ -1736,8 +1755,24 @@ impl Drafts for CustomModule {
             return Drain::Pending;
         }
         if let Some(error) = self.error {
-            return Drain::Failed(t(cx, error).to_string());
+            let why = (error != keys::k4_pages::SAVE_FAILED).then_some(error);
+            let (host, name) = (&self.host, &self.host.module.name);
+            return settlement::refused(&host.page.book, &host.entry, name, why, cx);
         }
         Drain::Ready
+    }
+
+    fn rest(&mut self, cx: &mut Context<Self>) {
+        let mut ready = Vec::new();
+        for (key, input) in self.inputs.iter().filter(|(_, i)| i.dirty) {
+            if input.area.read(cx).is_composing() {
+                settlement::typed(cx);
+            } else if typed_value(input.slot.kind, &input.draft).is_some() {
+                ready.push(key.clone());
+            }
+        }
+        for key in ready {
+            self.flush(&key, cx);
+        }
     }
 }

@@ -234,9 +234,24 @@ fn allowing_an_external_tool_for_the_project_runs_it_and_does_not_ask_again(
     wait(cx, |cx| {
         snapshot(&panel, cx).is_some_and(|s| s.runs.iter().any(|r| r.permission.is_some()))
     });
-    for selector in ["agent-deny", "agent-allow-session", "agent-allow-project"] {
-        assert!(cx.debug_bounds(selector).is_some(), "{selector}");
+    // As narrow as the right column is at first, all four are on the card.
+    cx.simulate_resize(gpui::size(gpui::px(300.), gpui::px(1400.)));
+    draw(cx);
+    for selector in [
+        "agent-deny",
+        "agent-allow-session",
+        "agent-allow-project",
+        "agent-allow",
+    ] {
+        let button = cx.debug_bounds(selector).expect(selector);
+        assert!(
+            button.left() >= gpui::px(0.) && button.right() <= gpui::px(300.),
+            "{selector}: {button:?}"
+        );
     }
+    let called =
+        |cx: &mut VisualTestContext| panel.read_with(cx, |panel, cx| panel.asked_permission(cx));
+    assert_eq!(called(cx).as_deref(), Some("Synthetic stdio · echo"));
     assert_eq!(calls(), 0);
     let allow = cx.debug_bounds("agent-allow-project").unwrap();
     cx.simulate_click(allow.center(), gpui::Modifiers::none());

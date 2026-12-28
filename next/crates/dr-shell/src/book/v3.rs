@@ -150,6 +150,13 @@ pub struct Trashed {
     pub in_book: bool,
 }
 
+/// Each entry's bodies and their words, as the index has them.
+#[derive(Clone, Debug, Default)]
+struct BodyWords {
+    entries: BTreeMap<String, BTreeMap<String, u64>>,
+    revision: u64,
+}
+
 #[derive(Clone, Default, Serialize)]
 pub struct BookV3 {
     pub revision: String,
@@ -192,9 +199,9 @@ pub struct BookV3 {
     /// same read.
     #[serde(skip)]
     colors: BTreeMap<String, String>,
-    /// Indexed prose word count summed across each entry's body documents.
+    /// The indexed words of each entry's bodies.
     #[serde(skip)]
-    pub entry_words: BTreeMap<String, u64>,
+    words: std::cell::RefCell<BodyWords>,
     /// The digest of every record this snapshot shows, from the same read.
     #[serde(skip)]
     shown: Vec<RecordPrecondition>,
@@ -569,7 +576,50 @@ impl BookV3 {
 
     /// Total indexed prose words for `id` across its body documents.
     pub fn entry_words(&self, id: &str) -> u64 {
-        self.entry_words.get(id).copied().unwrap_or(0)
+        self.words
+            .borrow()
+            .entries
+            .get(id)
+            .map_or(0, |bodies| bodies.values().sum())
+    }
+
+    /// The index counted the body `doc` again. Whether that is another
+    /// number.
+    pub fn set_body_words(&self, doc: &str, words: u64) -> bool {
+        let Some((entry, _)) = doc
+            .strip_prefix("body:")
+            .and_then(|rest| rest.split_once('/'))
+        else {
+            return false;
+        };
+        if self.entry(entry).is_none() {
+            return false;
+        }
+        let mut all = self.words.borrow_mut();
+        let bodies = all.entries.entry(entry.to_owned()).or_default();
+        let before = match words {
+            0 => bodies.remove(doc),
+            words => bodies.insert(doc.to_owned(), words),
+        };
+        if bodies.is_empty() {
+            all.entries.remove(entry);
+        }
+        if before.unwrap_or(0) == words {
+            return false;
+        }
+        all.revision += 1;
+        true
+    }
+
+    /// Whether `other` counts the same words in every entry.
+    pub fn same_words(&self, other: &BookV3) -> bool {
+        self.words.borrow().entries == other.words.borrow().entries
+    }
+
+    /// Goes up each time [`Self::set_body_words`] changed a number, for
+    /// what draws them to draw again.
+    pub fn words_revision(&self) -> u64 {
+        self.words.borrow().revision
     }
 
     /// The value of the entry's configured `status_field`, if any.
@@ -1216,17 +1266,18 @@ pub(super) fn load(lib: &Workspace, id: &str) -> Result<Book, WsError> {
     v3.stored_tab = lib.stored_tab(id)?;
     v3.project = std::mem::take(&mut v3.project).with_selected_tab(v3.stored_tab.clone());
     if let Ok(docs) = lib.library().docs(Some(id), None) {
-        let mut entry_words: BTreeMap<String, u64> = BTreeMap::new();
+        let mut words = BodyWords::default();
         for info in docs {
             if let Some(rest) = info.doc_id.strip_prefix("body:")
                 && let Some((eid, _)) = rest.split_once('/')
                 && let Ok(Some(stats)) = lib.library().doc_stats(&info.doc_id)
                 && stats.words > 0
             {
-                *entry_words.entry(eid.to_owned()).or_insert(0) += stats.words;
+                let bodies = words.entries.entry(eid.to_owned()).or_default();
+                bodies.insert(info.doc_id.clone(), stats.words);
             }
         }
-        v3.entry_words = entry_words;
+        *v3.words.get_mut() = words;
     }
     v3.entry_index = v3
         .entries

@@ -147,6 +147,12 @@ pub struct RelationsRail {
     pub(crate) book: Rc<Book>,
     epoch: u64,
     pub(crate) relations: Vec<RelationInfo>,
+    /// Those of them no longer in the book, kept for what the author has not
+    /// stored in them.
+    pub(crate) gone: HashSet<String>,
+    /// A row that could not be turned round, and the row that already says
+    /// it that way.
+    pub(crate) swap_taken: Option<(String, DuplicatePair)>,
     shown: WritePreconditions,
     shown_rows: Vec<dr_model::v3::RelationRow>,
     search: EntrySearch,
@@ -256,7 +262,7 @@ impl RelationsRail {
             TextField::new("relations-filter", window, cx)
                 .small()
                 .icon(sand::Icon::Search)
-                .placeholder(t(cx, keys::super_element::isles::FIND))
+                .placeholder(t(cx, keys::v5_relations::FIND))
         });
         subs.push(cx.subscribe_in(
             &filter_field,
@@ -345,6 +351,8 @@ impl RelationsRail {
             book: Rc::default(),
             epoch: 0,
             relations: Vec::new(),
+            gone: HashSet::new(),
+            swap_taken: None,
             shown: WritePreconditions::default(),
             shown_rows: Vec::new(),
             search: EntrySearch::default(),
@@ -490,6 +498,8 @@ impl RelationsRail {
             self.epoch += 1;
             self.writing = 0;
             self.relations.clear();
+            self.gone.clear();
+            self.swap_taken = None;
             self.shown = WritePreconditions::default();
             self.shown_rows.clear();
             self.search = EntrySearch::default();
@@ -633,6 +643,8 @@ impl RelationsRail {
                         // A remote deletion must not erase an unsaved local edit.
                         // Keep its last card until the author cancels; writes still
                         // validate the live relation and fail without discarding it.
+                        rail.gone.clear();
+                        rail.swap_taken = None;
                         for old in &rail.relations {
                             let edited = rail
                                 .drafts
@@ -643,6 +655,7 @@ impl RelationsRail {
                                 })
                                 || rail.describe.as_ref().is_some_and(|d| d.relation == old.id);
                             if edited && !relations.iter().any(|r| r.id == old.id) {
+                                rail.gone.insert(old.id.clone());
                                 relations.push(old.clone());
                             }
                         }
@@ -944,6 +957,10 @@ impl RelationsRail {
                     .describe
                     .as_ref()
                     .is_some_and(|d| d.relation == relation.id);
+            // What kept it here has been let go.
+            if self.gone.contains(&relation.id) && drafts.is_empty() && !editing {
+                continue;
+            }
             if (page.is_some() || has_query)
                 && !card_matches_query
                 && rows.is_empty()
@@ -999,6 +1016,7 @@ impl RelationsRail {
             return;
         }
         self.writing += 1;
+        self.swap_taken = None;
         let epoch = self.epoch;
         let task = cx
             .background_executor()
@@ -1401,8 +1419,11 @@ impl RelationsRail {
         let Some(p) = &self.picker else {
             return Vec::new();
         };
-        let side = self.side_members(&p.row, p.side);
-        self.find_entries(p.query.trim(), &side)
+        // Neither what this side has nor what the other has: nothing is
+        // related to itself.
+        let mut there = self.side_members(&p.row, RelationSide::Left);
+        there.extend(self.side_members(&p.row, RelationSide::Right));
+        self.find_entries(p.query.trim(), &there)
     }
 
     fn side_members(&self, row: &RowKey, side: RelationSide) -> Vec<String> {
@@ -1550,8 +1571,15 @@ impl RelationsRail {
                 )
                 .map(|o| o.output.id)
             },
-            move |rail, out, _| match out {
-                Ok(_) => rail.drafts.retain(|d| d.key != key),
+            move |rail, out, cx| match out {
+                Ok(row) => {
+                    rail.drafts.retain(|d| d.key != key);
+                    // With 「当前」 or a search on, the new row may be one
+                    // they hide: the reveal turns them off for it.
+                    if rail.current || !rail.filter_query.trim().is_empty() {
+                        shell_rel::request_reveal(&rail.book.id, &row, cx);
+                    }
+                }
                 Err(_) => {
                     if let Some(d) = rail.drafts.iter_mut().find(|d| d.key == key) {
                         d.pending = false;
@@ -1662,10 +1690,11 @@ impl RelationsRail {
                     cx.notify();
                     return;
                 };
-                let last = self
-                    .drafts
-                    .iter()
-                    .all(|x| x.key == *key || x.relation.as_ref() != Some(&relation))
+                let last = !self.gone.contains(&relation)
+                    && self
+                        .drafts
+                        .iter()
+                        .all(|x| x.key == *key || x.relation.as_ref() != Some(&relation))
                     && self
                         .relations
                         .iter()
@@ -1770,17 +1799,25 @@ impl RelationsRail {
                 if shown.left.is_empty() || shown.right.is_empty() {
                     return;
                 }
-                let reversed_elsewhere = info.rows.iter().any(|other| {
-                    &other.id != id
-                        && shown.left.iter().any(|l| {
-                            shown
-                                .right
-                                .iter()
-                                .any(|r| other.left.contains(r) && other.right.contains(l))
-                        })
+                let taken = info.rows.iter().filter(|other| &other.id != id);
+                let taken = taken.into_iter().find_map(|other| {
+                    let pairs = shown
+                        .right
+                        .iter()
+                        .flat_map(|left| shown.left.iter().map(move |right| (left, right)));
+                    let mut pairs = pairs.filter(|(left, right)| {
+                        other.left.contains(left) && other.right.contains(right)
+                    });
+                    pairs.next().map(|(left, right)| DuplicatePair {
+                        row: other.id.clone(),
+                        left: left.clone(),
+                        right: right.clone(),
+                    })
                 });
-                if reversed_elsewhere {
-                    log::warn!("relations rail: a reversed pair is already in another row");
+                if let Some(pair) = taken {
+                    shell_rel::request_reveal(&self.book.id, &pair.row, cx);
+                    self.swap_taken = Some((id.clone(), pair));
+                    cx.notify();
                     return;
                 }
                 let Some(stored) = self.shown_rows.iter().find(|r| r.id.as_str() == id) else {

@@ -4,7 +4,10 @@
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use futures::{FutureExt, future::LocalBoxFuture};
+use futures::{
+    FutureExt,
+    future::{BoxFuture, LocalBoxFuture},
+};
 use gpui::{App, Global};
 
 mod input;
@@ -13,6 +16,8 @@ pub(crate) use input::curtain;
 type Prepare = Box<dyn FnMut(&mut App) -> LocalBoxFuture<'static, Result<(), String>>>;
 type Resume = Box<dyn FnMut(&mut App)>;
 type Settle = std::rc::Rc<dyn Fn(&mut App) -> LocalBoxFuture<'static, Result<(), String>>>;
+type StoreDrafts = std::rc::Rc<dyn Fn(&mut App)>;
+type BeforeExit = std::rc::Rc<dyn Fn(&mut App) -> BoxFuture<'static, ()>>;
 
 #[derive(Default)]
 struct Hooks {
@@ -23,6 +28,10 @@ struct Hooks {
     checkpoints: Vec<Prepare>,
     after: Vec<Resume>,
     settle: Option<Settle>,
+    store_drafts: Option<StoreDrafts>,
+    before_exit: Vec<BeforeExit>,
+    held: bool,
+    given_up: bool,
 }
 
 impl Global for Hooks {}
@@ -92,6 +101,89 @@ pub fn settle(cx: &mut App) -> LocalBoxFuture<'static, Result<(), String>> {
     }
 }
 
+/// Registers how the words typed in the views' fields are stored while the
+/// keyboard is still in them (`dr-view-page`'s settlement).
+pub fn set_store_drafts(cx: &mut App, store: impl Fn(&mut App) + 'static) {
+    cx.default_global::<Hooks>().store_drafts = Some(std::rc::Rc::new(store));
+}
+
+/// A page is taken away without its fields being left first (another card
+/// beside a filled canvas, an entry someone deleted): what is typed in them
+/// is stored, then `page` is let go of. It is held until then because the
+/// view that holds the words may be in the middle of an update.
+pub fn store_drafts_of<P: 'static>(page: P, cx: &mut App) {
+    cx.defer(move |cx| {
+        store_drafts(cx);
+        drop(page);
+    });
+}
+
+/// Stores what is typed in every view's fields ([`set_store_drafts`]), with
+/// none of them in the middle of an update.
+pub(crate) fn store_drafts(cx: &mut App) {
+    let store = cx
+        .try_global::<Hooks>()
+        .and_then(|hooks| hooks.store_drafts.clone());
+    if let Some(store) = store {
+        store(cx);
+    }
+}
+
+/// Registers what is still to be stored when the system ends the app (the
+/// Dock's Quit, logging out, shutting down), where no release can run
+/// ([`exit_now`]). The hook runs after every field has been left; its future
+/// waits for the writes and must need nothing of the app.
+pub fn before_exit(cx: &mut App, hook: impl Fn(&mut App) -> BoxFuture<'static, ()> + 'static) {
+    cx.default_global::<Hooks>()
+        .before_exit
+        .push(std::rc::Rc::new(hook));
+}
+
+/// The longest a quit the system started is held up for the last words.
+const EXIT_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// The system ends the app now: the fields hand over what is typed in them
+/// and the writes finish, on this call. Nothing to do after a quit of the
+/// author's, which has settled everything already ([`begin`]).
+pub(crate) fn exit_now(cx: &mut App) {
+    if is_releasing(cx) {
+        return;
+    }
+    if let Err(error) = input::pause(cx) {
+        log::warn!("before the app goes: {error}");
+    }
+    let hooks = cx.default_global::<Hooks>().before_exit.clone();
+    let waits: Vec<_> = hooks.iter().map(|hook| hook(cx)).collect();
+    let stored = cx
+        .foreground_executor()
+        .block_with_timeout(EXIT_WAIT, futures::future::join_all(waits))
+        .is_ok();
+    if !stored {
+        log::error!("the app went before its last writes finished");
+    }
+}
+
+/// Something typed cannot be stored as it is, and holds this release: a quit
+/// offers to go without it ([`crate::quit::give_up`]).
+pub fn hold(cx: &mut App) {
+    cx.default_global::<Hooks>().held = true;
+}
+
+pub(crate) fn is_held(cx: &App) -> bool {
+    cx.try_global::<Hooks>().is_some_and(|h| h.held)
+}
+
+/// The author goes without what cannot be stored: the next release does not
+/// wait for it.
+pub(crate) fn give_up(cx: &mut App) {
+    cx.default_global::<Hooks>().given_up = true;
+}
+
+/// Whether this release goes without what cannot be stored.
+pub fn gives_up(cx: &App) -> bool {
+    cx.try_global::<Hooks>().is_some_and(|h| h.given_up)
+}
+
 /// New work and another quit/replacement must wait while this is true.
 pub fn is_releasing(cx: &App) -> bool {
     cx.try_global::<Hooks>().is_some_and(|h| h.preparing)
@@ -105,6 +197,7 @@ pub(crate) fn begin(cx: &mut App) -> Option<LocalBoxFuture<'static, Result<(), S
         return None;
     }
     hooks.preparing = true;
+    hooks.held = false;
     let mut before = std::mem::take(&mut hooks.before);
     let futures: Vec<_> = before
         .iter_mut()
@@ -191,6 +284,7 @@ pub(crate) fn finish(cx: &mut App) {
         return;
     }
     hooks.preparing = false;
+    hooks.given_up = false;
     let mut after = std::mem::take(&mut hooks.after);
     for hook in &mut after {
         hook(cx);

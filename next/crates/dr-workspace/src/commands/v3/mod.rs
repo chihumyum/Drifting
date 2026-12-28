@@ -90,6 +90,18 @@ fn live(v: &BookViewV3<'_>, id: &str) -> Result<m::Entry> {
         .filter(|e| !e.is_trashed())
         .ok_or_else(|| WsError::not_found("entry", id))
 }
+/// The entry a write of the author's goes into: what they typed on a page
+/// that closed under them (the Agent or another device moved the entry to
+/// Recently Deleted) is kept in the entry there. Everyone else writes in
+/// live entries only.
+fn written_entry(cx: &Cx<'_>, v: &BookViewV3<'_>, id: &str) -> Result<m::Entry> {
+    if matches!(cx.actor(), crate::Actor::User) {
+        return v
+            .entry_raw(&pid("entry", id)?)
+            .ok_or_else(|| WsError::not_found("entry", id));
+    }
+    live(v, id)
+}
 fn template_of(v: &BookViewV3<'_>, id: &str) -> Result<m::EntryTemplate> {
     v.template(&pid("template", id)?)
         .filter(|t| !t.is_trashed())
@@ -102,7 +114,12 @@ fn template_of(v: &BookViewV3<'_>, id: &str) -> Result<m::EntryTemplate> {
 fn changes_ok(before: &BookGraphV3, after: &BookGraphV3) -> Result<()> {
     Ok(after.check_against(before)?)
 }
-fn settings_ok(settings: &m::LevelSettingsOverride, v: &BookViewV3<'_>) -> Result<()> {
+/// `stored`: what the entry has now; a template it already names may be gone.
+fn settings_ok(
+    settings: &m::LevelSettingsOverride,
+    stored: Option<&m::LevelSettingsOverride>,
+    v: &BookViewV3<'_>,
+) -> Result<()> {
     let templates = v.templates_map();
     if settings.display.as_ref().is_some_and(|d| !d.is_known())
         || settings
@@ -112,7 +129,9 @@ fn settings_ok(settings: &m::LevelSettingsOverride, v: &BookViewV3<'_>) -> Resul
     {
         return Err(WsError::invalid("unknown level display or formatting mode"));
     }
-    if let Some(Some(id)) = &settings.default_template {
+    if let Some(Some(id)) = &settings.default_template
+        && stored.is_none_or(|stored| stored.default_template != settings.default_template)
+    {
         m::check_entry_template(&templates, Some(id))?;
     }
     if let Some(Some(id)) = &settings.home {
@@ -150,12 +169,21 @@ fn owns(cx: &Cx<'_>, slot: &BookSlot, doc: &DocId) -> Result<()> {
     }
     Ok(())
 }
+/// Declares that the write just made in `slot` is undone by putting `keys`
+/// back as they were at `at`, the version before it, as far as nobody wrote
+/// in the same places since. The book's lease is held until the command is
+/// done, so the version read here is the one the write left.
 pub(crate) fn undo(cx: &Cx<'_>, slot: &BookSlot, at: &loro::Frontiers, keys: Vec<history::Key>) {
+    let to = slot
+        .handle
+        .read(|doc| frontiers_hex(&doc.oplog_frontiers()))
+        .ok();
     cx.undo_with(Invocation::new(
         "entry_history.restore",
         history::RestoreIn {
             book: slot.book.to_string(),
             at: frontiers_hex(at),
+            to,
             targets: keys,
         },
     ));

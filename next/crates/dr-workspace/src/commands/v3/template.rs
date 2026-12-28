@@ -47,6 +47,20 @@ pub(crate) fn place_modules(modules: &mut [m::ModuleSpec]) {
     }
 }
 
+/// The templates `t` names: what new entries under it start as, and what its
+/// relation fields and its actions are about.
+fn named_templates(t: &m::EntryTemplate) -> impl Iterator<Item = &EntryTemplateId> {
+    let default = t.settings.default_template.iter().flatten();
+    let fields = t.modules.iter().flat_map(|module| &module.config.defs);
+    default
+        .chain(fields.filter_map(|field| field.target_template.as_ref()))
+        .chain(
+            t.verbs
+                .iter()
+                .filter_map(|verb| verb.target_template.as_ref()),
+        )
+}
+
 /// `module`: the one module definition a call replaces or removes; `None`
 /// when it replaces the template.
 fn put(
@@ -109,7 +123,20 @@ fn put(
     {
         return Err(WsError::invalid("unknown level display or formatting mode"));
     }
+    // A template it named before may be gone since; only one named now is
+    // checked (`kernel-v5.md` §11: the command layer refuses only what this
+    // write newly breaks).
+    let named: BTreeSet<EntryTemplateId> = before
+        .templates
+        .get(&t.id)
+        .map(|stored| named_templates(stored).cloned().collect())
+        .unwrap_or_default();
     templates.insert(t.id.clone(), t.clone());
+    // References may point to the template being created. The template's
+    // switch default never changes an existing entry's switch.
+    for id in named_templates(&t).filter(|id| !named.contains(*id)) {
+        m::check_entry_template(&templates, Some(id))?;
+    }
     let mut ids = BTreeSet::new();
     for module in &t.modules {
         name_ok(&module.name)?;
@@ -122,9 +149,6 @@ fn put(
         let mut fields = BTreeSet::new();
         for field in &module.config.defs {
             name_ok(&field.name)?;
-            if let Some(target) = &field.target_template {
-                m::check_entry_template(&templates, Some(target))?;
-            }
             if field.options.iter().collect::<BTreeSet<_>>().len() != field.options.len() {
                 return Err(WsError::invalid("duplicate field option"));
             }
@@ -149,16 +173,9 @@ fn put(
                 return Err(WsError::invalid("module role names an undefined field"));
             }
         }
-        if module.config.default_rows == 0 || module.config.default_cols == 0 {
-            return Err(WsError::invalid("plot dimensions must be positive"));
-        }
+        plot_lines_ok(&module.config)?;
     }
     templates.insert(t.id.clone(), t.clone());
-    // References may point to the template being created. The template's
-    // switch default never changes an existing entry's switch.
-    for id in t.settings.default_template.iter().flatten() {
-        m::check_entry_template(&templates, Some(id))?;
-    }
     if let Some(Some(home)) = &t.settings.home {
         let e = live(&v, home.as_str())?;
         if !e.is_level() {
@@ -173,7 +190,6 @@ fn put(
         if verb.id.is_empty() || !verbs.insert(&verb.id) {
             return Err(WsError::invalid("duplicate or empty action id"));
         }
-        m::check_entry_template(&templates, verb.target_template.as_ref())?;
     }
     let after = BookGraphV3 {
         templates,
@@ -406,4 +422,16 @@ op! {
         t.modules.retain(|m| m.id.as_str() != input.module);
         put(cx, &input.book, t, Some(&input.module), false)
     }
+}
+
+/// The rows and columns a plot grid starts with, each few enough to draw.
+pub(super) fn plot_lines_ok(config: &m::ModuleConfig) -> Result<()> {
+    let lines = 1..=m::MAX_PLOT_LINES;
+    if lines.contains(&config.default_rows) && lines.contains(&config.default_cols) {
+        return Ok(());
+    }
+    Err(WsError::invalid(format!(
+        "default_rows and default_cols must be from 1 to {}",
+        lines.end()
+    )))
 }

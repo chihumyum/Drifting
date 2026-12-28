@@ -1803,6 +1803,20 @@ fn write_library(
         if options.cancel.now_requested() {
             stop_in_book!();
         }
+        // The chapters 0.1 let stand on each other were moved apart, and what
+        // came after them moved on by as much.
+        {
+            let placed = v3doc.view().timeline_views_raw();
+            let placed = placed.iter().flat_map(|view| &view.placements);
+            let placed: HashMap<&str, f64> = placed.map(|p| (p.entry.as_str(), p.at)).collect();
+            for node in bdoc.view().chapters() {
+                if let (Some(was), Some(at)) = (node.narrative_order, placed.get(node.id.as_str()))
+                    && (at - was).abs() > 1e-6
+                {
+                    notes.add("timeline-opened");
+                }
+            }
+        }
         // The documents beside the book before the book itself, like its
         // bodies: writing days from the source, an empty checkpoint list (the
         // 0.1 history's checkpoints follow once the book is stored), and

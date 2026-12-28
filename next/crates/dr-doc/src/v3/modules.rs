@@ -28,6 +28,7 @@ use loro::{Container, LoroMap, LoroMovableList, LoroValue, ValueOrContainer};
 use super::read::BookViewV3;
 use super::write::{BookTxnV3, EntryWriterV3};
 use crate::error::{DocError, Result};
+use crate::nested::Nested as _;
 use crate::schema::{book_v3, custom_values as cv};
 
 /// Where a book's copy of a module came from. Whether it follows my modules
@@ -316,7 +317,7 @@ impl EntryWriterV3 {
     fn custom_scope(&self, module: &ModuleId, path: &[ItemStep]) -> Result<LoroMap> {
         let key = entry_key(module);
         let mut scope = if path.is_empty() {
-            self.map.ensure_mergeable_map(&key)?
+            self.map.nested(&key)?
         } else {
             match self.map.get(&key) {
                 Some(ValueOrContainer::Container(Container::Map(m))) => m,
@@ -574,7 +575,7 @@ pub(crate) fn restore_entry_values(
             Some(LoroValue::Map(m)) => Some(m),
             _ => None,
         };
-        let scope = entry.ensure_mergeable_map(&key)?;
+        let scope = entry.nested(&key)?;
         restore_scope(&scope, want)?;
     }
     Ok(())

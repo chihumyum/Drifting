@@ -140,7 +140,15 @@ fn covers(raw: &Value, expected: &Value) -> bool {
 }
 
 pub(super) fn complete_pin(raw: Option<&Value>, pin: &TimelinePin) -> Result<(), WsError> {
-    require_coverage(raw, &record(pin, "id")?)
+    let mut raw = raw.cloned();
+    // A binding to an entry in Recently Deleted reads as none; the write
+    // keeps it.
+    if pin.entry.is_none()
+        && let Some(raw) = raw.as_mut().and_then(Value::as_object_mut)
+    {
+        raw.remove("entry");
+    }
+    require_coverage(raw.as_ref(), &record(pin, "id")?)
 }
 
 fn require_coverage(raw: Option<&Value>, expected: &Value) -> Result<(), WsError> {
@@ -500,26 +508,12 @@ impl Timeline {
                 "book": book,
                 "title": untitled,
                 "host": &lane,
+                // Where the author pressed, in the same step.
+                "place": at_override
+                    .filter(|a| a.is_finite())
+                    .map(|at| serde_json::json!({"view": view_id, "at": at})),
             });
-            let created = lib.call(&Actor::User, "entry.create", create_input)?;
-            let entry_id = created["output"]["id"]
-                .as_str()
-                .ok_or_else(|| WsError::Internal("entry.create returned no id".into()))?
-                .to_owned();
-            if let Some(at) = at_override.filter(|a| a.is_finite()) {
-                lib.call(
-                    &Actor::User,
-                    "timeline_view.place",
-                    serde_json::json!({
-                        "book": book,
-                        "view": view_id,
-                        "entry": entry_id,
-                        "lane": lane,
-                        "at": at,
-                        "span": serde_json::Value::Null,
-                    }),
-                )?;
-            }
+            lib.call(&Actor::User, "entry.create", create_input)?;
             Ok(())
         });
     }
@@ -620,7 +614,6 @@ mod tests {
             ("label", json!("Synthetic hidden label")),
             ("color", json!("#654321")),
             ("row", json!(2)),
-            ("entry", json!("synthetic-hidden-target")),
             ("future_field", json!({"synthetic":"retained"})),
         ] {
             let mut changed = raw.clone();

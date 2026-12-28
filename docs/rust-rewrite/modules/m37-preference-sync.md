@@ -61,4 +61,5 @@
 
 - 代码：`dr-account` 的 `Adopt`、`AccountService::sync_preferences_adopting`、`sync_preferences_with_client_adopting`；`dr-view-account` 的 `adopt_from_v1`（表在 `dr_shell::settings::v1`）。
 - 同时修了：收到 `null` 时只有不接受 `null` 的键才回到默认，`agent.max_model_rounds` 的「不限」（`null`）不再变成 50；`dr-view-agent` 的模型连接跟上设置里改了的迭代上限。
+- **没人选过的不算账号的**（2026-12-28）：另一台设备只是带着它的默认值上传过，这台设备读到时不当成「账号里选了这个」，各用各的默认值（手机登录后排版不再变成电脑的）。真的改过的照旧跟账号走。
 - 测试：`dr-account` `another_clients_value_stands_in_for_a_key_without_a_change_and_is_left_alone`、`dr-view-account` `the_01_clients_synced_preferences_are_adopted_and_left_in_the_bag`。

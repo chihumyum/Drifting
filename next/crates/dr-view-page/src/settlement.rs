@@ -7,6 +7,7 @@
 use futures::FutureExt as _;
 use gpui::{prelude::*, *};
 use std::{
+    collections::HashMap,
     future::Future,
     rc::Rc,
     sync::{Arc, Mutex},
@@ -32,12 +33,56 @@ pub trait Drafts: Sized + 'static {
     /// Flush accepted drafts, without retrying a refused write or replacing
     /// its original observation. Called only after the shared input blur.
     fn drain(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Drain;
+    /// Store what is typed so far with the keyboard still in the field: the
+    /// author paused ([`typed`]), or the page is going away without the
+    /// field being left first. Only what can be stored as it stands (no
+    /// composition, no half of a number), and the field keeps what it
+    /// shows; what is wrong with the rest is said when the field is left.
+    fn rest(&mut self, _: &mut Context<Self>) {}
 }
+
+/// How long the author's hands are off the keys before what is typed in a
+/// field is stored ([`Drafts::rest`]).
+pub const REST: Duration = Duration::from_millis(1200);
+
+/// What is typed in an entry and cannot be stored as it is, said with where
+/// it is: the page it is on may be closed, or another one shown.
+pub fn refused(
+    book: &dr_shell::book::Book,
+    entry: &str,
+    field: &str,
+    why: Option<dr_i18n::Key>,
+    cx: &App,
+) -> Drain {
+    let title = book.v3().and_then(|v| v.entry(entry)).map(|e| &*e.title);
+    let place: Vec<&str> = [title.unwrap_or_default(), field]
+        .into_iter()
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .collect();
+    let place = place.join(" · ");
+    Drain::Failed(match why {
+        Some(why) => dr_shell::strings::tf(
+            cx,
+            dr_i18n::keys::k4_pages::NOT_STORED,
+            &[("where", &place), ("why", &dr_shell::t(cx, why))],
+        )
+        .into(),
+        None => dr_shell::workspace::toast::offer_text(
+            dr_shell::t(cx, dr_i18n::keys::k4_pages::SAVE_FAILED),
+            &place,
+        )
+        .into(),
+    })
+}
+
 type Poll = Rc<dyn Fn(&mut App) -> Drain>;
+type Rest = Rc<dyn Fn(&mut App)>;
 #[derive(Clone)]
 struct Registration {
     scope: Scope,
     poll: Poll,
+    rest: Rest,
 }
 struct JobState {
     result: Option<Result<(), String>>,
@@ -55,6 +100,8 @@ struct Saves {
     draining: bool,
     views: Vec<Registration>,
     jobs: Vec<Job>,
+    /// The views typed in, each waiting for the hands to rest.
+    resting: HashMap<EntityId, Task<()>>,
     #[cfg(feature = "test-support")]
     delays: Vec<(
         Scope,
@@ -81,8 +128,17 @@ pub fn register<T: Drafts>(
     init(cx);
     let scope = Scope::of(lib);
     let weak = cx.weak_entity();
+    let resting = weak.clone();
+    let id = cx.entity_id();
+    cx.on_release(move |_, cx| {
+        cx.global_mut::<Saves>().resting.remove(&id);
+    })
+    .detach();
     cx.global_mut::<Saves>().views.push(Registration {
         scope,
+        rest: Rc::new(move |cx| {
+            let _ = resting.update(cx, |view, cx| view.rest(cx));
+        }),
         poll: Rc::new(move |cx| {
             if weak.upgrade().is_none() {
                 return Drain::Ready;
@@ -97,11 +153,67 @@ pub fn register<T: Drafts>(
     });
 }
 
+/// Something was typed in one of `T`'s fields: what is there is stored once
+/// the hands have been off the keys for [`REST`], so a crash or a forced quit
+/// takes no more than the last words.
+pub fn typed<T: Drafts>(cx: &mut Context<T>) {
+    let task = cx.spawn(async move |this, cx| {
+        cx.background_executor().timer(REST).await;
+        let _ = this.update(cx, |view, cx| view.rest(cx));
+    });
+    let id = cx.entity_id();
+    cx.default_global::<Saves>().resting.insert(id, task);
+}
+
+/// Stores what is typed in the fields of the library in use ([`Drafts::rest`]).
+fn rest_all(cx: &mut App) {
+    let scope = cx
+        .try_global::<dr_shell::Services>()
+        .and_then(|s| s.library.as_ref())
+        .map(Scope::of);
+    let saves = cx.default_global::<Saves>();
+    let views: Vec<Rest> = saves
+        .views
+        .iter()
+        .filter(|v| Some(v.scope) == scope)
+        .map(|v| v.rest.clone())
+        .collect();
+    for rest in views {
+        rest(cx);
+    }
+}
+
+/// The app is going and nothing can be asked of it any more: what the fields
+/// hold is sent, and the future waits for the writes alone.
+fn before_exit(cx: &mut App) -> futures::future::BoxFuture<'static, ()> {
+    rest_all(cx);
+    let jobs: Vec<_> = cx
+        .default_global::<Saves>()
+        .jobs
+        .iter()
+        .map(|job| job.state.clone())
+        .collect();
+    let executor = cx.background_executor().clone();
+    async move {
+        while jobs.iter().any(|job| {
+            job.lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .result
+                .is_none()
+        }) {
+            executor.timer(Duration::from_millis(2)).await;
+        }
+    }
+    .boxed()
+}
+
 pub fn init(cx: &mut App) {
     if cx.default_global::<Saves>().installed {
         return;
     }
     cx.global_mut::<Saves>().installed = true;
+    dr_shell::release::set_store_drafts(cx, rest_all);
+    dr_shell::release::before_exit(cx, before_exit);
     dr_shell::release::before_release(cx, |cx| {
         cx.global_mut::<Saves>().paused = true;
         cx.global_mut::<Saves>().draining = false;
@@ -158,10 +270,13 @@ fn settle(cx: &mut App) -> futures::future::LocalBoxFuture<'static, Result<(), S
                         Some(Ok(())) => {}
                     }
                 }
-                if pending {
-                    None
-                } else {
-                    Some(error.map_or(Ok(()), Err))
+                match error {
+                    _ if pending => None,
+                    Some(error) if !dr_shell::release::gives_up(cx) => {
+                        dr_shell::release::hold(cx);
+                        Some(Err(error))
+                    }
+                    _ => Some(Ok(())),
                 }
             });
             if let Some(result) = result {

@@ -91,6 +91,7 @@ impl ProjectMemoryView {
     ) -> Self {
         let editor = cx.new(|cx| {
             TextArea::new("project-memory-editor", window, cx)
+                .at_most(14.0)
                 .framed(6.0)
                 .placeholder(tf(
                     cx,

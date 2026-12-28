@@ -189,6 +189,7 @@ impl Patches {
                                         row.draft.1 = value.clone();
                                     }
                                     row.dirty = true;
+                                    settlement::typed(cx);
                                 } else {
                                     let text = if index == 0 {
                                         &row.draft.0
@@ -670,9 +671,29 @@ impl Drafts for Patches {
             || self.pending_add != 0
             || self.rows.values().any(|r| r.error || r.dirty || r.removing)
         {
-            return Drain::Failed(t(cx, dr_i18n::keys::k4_pages::SAVE_FAILED).to_string());
+            return settlement::refused(
+                &self.host.page.book,
+                &self.host.entry,
+                &self.host.module.name,
+                None,
+                cx,
+            );
         }
         Drain::Ready
+    }
+
+    fn rest(&mut self, cx: &mut Context<Self>) {
+        let mut ready = Vec::new();
+        for (id, row) in self.rows.iter().filter(|(_, r)| r.dirty) {
+            if row.title.read(cx).is_composing() || row.body.read(cx).is_composing() {
+                settlement::typed(cx);
+            } else {
+                ready.push(id.clone());
+            }
+        }
+        for id in ready {
+            self.save(&id, cx);
+        }
     }
 }
 

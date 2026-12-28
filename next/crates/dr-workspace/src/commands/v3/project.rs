@@ -2,6 +2,7 @@
 //! (`tab.*`), book sequence (`book.sequence`), shared project facts and
 //! Project Memory.
 use super::book::BookUpdateIn;
+use super::template::plot_lines_ok;
 use super::*;
 use crate::dto::{FieldInfo, MemoryInfo, Target};
 use crate::naming::{Place, pos_for};
@@ -103,9 +104,7 @@ pub(super) fn validate_project_template(
                     return Err(WsError::invalid("module role names an undefined field"));
                 }
             }
-            if module.config.default_rows == 0 || module.config.default_cols == 0 {
-                return Err(WsError::invalid("plot dimensions must be positive"));
-            }
+            plot_lines_ok(&module.config)?;
         }
         if templates.insert(tpl.id.clone(), tpl.clone()).is_some() {
             return Err(WsError::invalid(
@@ -834,13 +833,13 @@ op! {
 
 fn memory_removed(cx: &Cx<'_>, input: &EntityIn, removed: bool) -> Result<Done> {
     let slot = cx.book_v3(&input.book)?;
-    let id: MemoryId = slot
+    let (id, words): (MemoryId, String) = slot
         .reader_v3
         .view()
         .memory()
         .iter()
         .find(|m| m.id.as_str() == input.id)
-        .map(|m| m.id.clone())
+        .map(|m| (m.id.clone(), crate::commands::points::excerpt(&m.body)))
         .ok_or_else(|| WsError::not_found("memory", &input.id))?;
     let at = removed.then(now);
     let flag = rec(CollectionV3::Memory, &id).at(["deleted_at"]);
@@ -850,9 +849,9 @@ fn memory_removed(cx: &Cx<'_>, input: &EntityIn, removed: bool) -> Result<Done> 
     })?;
     undo(cx, &slot, &at, vec![key("memory", &input.id)]);
     if removed {
-        cx.effect(EffectAction::Trashed, "memory", &input.id, None);
+        cx.effect(EffectAction::Trashed, "memory", &input.id, Some(&words));
     } else {
-        cx.effect(EffectAction::Restored, "memory", &input.id, None);
+        cx.effect(EffectAction::Restored, "memory", &input.id, Some(&words));
     }
     Ok(Done {
         id: input.id.clone(),

@@ -439,8 +439,8 @@ impl Workspace {
     /// strip, one half each.
     pub(super) fn fit_phone(&mut self, window_w: f32) {
         let width = (window_w - stand::STRIP).max(200.0);
-        self.left.width = width;
-        self.right.width = width;
+        self.left.drawn = width;
+        self.right.drawn = width;
         self.left.panes.resize(false, &LeftTab::ORDER);
         self.right.panes.resize(false, &RightTab::ORDER);
     }

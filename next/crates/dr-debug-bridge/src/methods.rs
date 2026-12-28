@@ -263,7 +263,8 @@ pub async fn call(method: &str, params: Value, cx: &mut AsyncApp) -> Out {
         }
         "window.focus" => cx.update(focus),
         "window.close" => cx.update(|cx| {
-            in_window(cx, |_, window, _| window.remove_window())?;
+            let handle = workspace_window(cx)?;
+            dr_shell::menus::close_window(handle.into(), cx);
             Ok(json!({ "closed": true }))
         }),
         "window.open" => {

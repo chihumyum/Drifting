@@ -984,6 +984,7 @@ pub(crate) fn write_catalog(
         let Some(aid) = id(ActId::parse, &a.id) else {
             continue;
         };
+        notes.add("act-became-pin");
         txn.act(&aid)?
             .name(&a.name)?
             .color(a.color.as_deref())?
@@ -1202,6 +1203,7 @@ pub(crate) fn write_catalog(
             continue;
         }
         let tid = if built_in {
+            notes.add("built-in-relation-kept");
             originals.push((
                 "relations",
                 rel.id.clone(),

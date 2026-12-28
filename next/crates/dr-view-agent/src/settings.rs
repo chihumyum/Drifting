@@ -949,6 +949,7 @@ fn preference_control(
             let ready = local.is_some() || state.readiness(provider) == Readiness::Ready;
             let server = local.map(|server| server.id);
             Select::new(key, choices, selected.unwrap_or(0))
+                .nothing_found(t(cx, keys::global_search::NO_RESULTS))
                 .disabled(busy || !ready)
                 .on_change(move |index, _, cx| {
                     if let Some((id, _)) = index

@@ -485,6 +485,10 @@ fn request(base_url: &str, tools: bool) -> DriverRequest {
 }
 
 fn driver(credentials: Credentials) -> ProviderDriver {
+    retrying(credentials, 1)
+}
+
+fn retrying(credentials: Credentials, max_attempts: u32) -> ProviderDriver {
     // The four providers' endpoints point nowhere: a local route must not
     // fall back to any of them.
     let nowhere = "http://127.0.0.1:9";
@@ -501,7 +505,8 @@ fn driver(credentials: Credentials) -> ProviderDriver {
         },
         OAuthEndpoints::at(nowhere).unwrap(),
         RetryPolicy {
-            max_attempts: 1,
+            max_attempts,
+            base_delay: Duration::from_millis(1),
             ..Default::default()
         },
     )
@@ -572,6 +577,48 @@ async fn a_local_chat_goes_to_its_own_server_without_a_key_or_deepseek_fields() 
             .iter()
             .all(|p| p == "POST /v1/chat/completions")
     );
+}
+
+/// Cut at the most the model writes at once, the answer is kept and not asked
+/// for again: every try ends at the same place, and costs the same.
+#[tokio::test]
+async fn an_answer_cut_at_the_models_limit_is_asked_for_once() {
+    let cut =
+        chat("The tide came").replace(r#""finish_reason":"stop""#, r#""finish_reason":"length""#);
+    let fake = Fake::new(Box::new(move |seen| match seen.path.as_str() {
+        "/v1/chat/completions" => (200, cut.clone()),
+        _ => (404, "{}".into()),
+    }));
+    let driver = retrying(Credentials::new(Arc::new(SecretStore::in_memory())), 6);
+    let got = events(&driver, request(&fake.url, true)).await;
+    assert!(got.iter().any(|e| matches!(
+        e,
+        Ok(DriverEvent::TextDelta { text, .. }) if text == "The tide came"
+    )));
+    assert!(matches!(
+        got.last(),
+        Some(Err(dr_agent::Error::Provider(failure)))
+            if failure.category == ModelErrorCategory::Length
+    ));
+    assert_eq!(fake.requests("/v1/chat/completions").len(), 1);
+}
+
+/// A server that says why it ends and closes the connection has answered.
+#[tokio::test]
+async fn an_answer_without_the_done_line_is_an_answer() {
+    let bare = chat("The tide came in.").replace("data: [DONE]\n\n", "");
+    let fake = Fake::new(Box::new(move |seen| match seen.path.as_str() {
+        "/v1/chat/completions" => (200, bare.clone()),
+        _ => (404, "{}".into()),
+    }));
+    let driver = retrying(Credentials::new(Arc::new(SecretStore::in_memory())), 6);
+    let got = events(&driver, request(&fake.url, true)).await;
+    assert!(got.iter().all(Result::is_ok), "{got:?}");
+    assert!(matches!(
+        got.last(),
+        Some(Ok(DriverEvent::Finish(FinishReason::Complete)))
+    ));
+    assert_eq!(fake.requests("/v1/chat/completions").len(), 1);
 }
 
 #[tokio::test]

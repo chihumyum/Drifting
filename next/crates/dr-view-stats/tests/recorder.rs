@@ -2,11 +2,13 @@
 //! reopening, storing; then the same over a real library.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use dr_model::Day;
-use dr_view_stats::recorder::{Source, Tracker};
+use dr_view_stats::recorder::{Recorder, Source, Tracker};
+use dr_workspace::commands::stats::day_of_number;
 
 #[derive(Clone, Default)]
 struct Fake(Arc<Mutex<State>>);
@@ -187,6 +189,43 @@ fn a_new_day_stores_the_old_one_and_reopening_keeps_the_morning() {
     assert_eq!(again.today("b"), Some(20));
     write(&fake, &mut again, "node:a", 180, true, &tue);
     assert_eq!(again.today("b"), Some(30));
+}
+
+/// WIN-053, FRS-038: with the app left open past midnight, 「今日」 kept
+/// yesterday's words until something was written, and the words of an
+/// immersion went below zero.
+#[test]
+fn midnight_turns_the_day_with_nothing_written() {
+    static DAY: AtomicI64 = AtomicI64::new(20_000);
+    fn clock() -> Day {
+        day_of_number(DAY.load(Ordering::SeqCst))
+    }
+    let (fake, _) = book();
+    let monday = clock().to_string();
+    fake.with(|s| {
+        s.stored.insert(("b".into(), monday.clone()), 30);
+    });
+    let (told, turned) = mpsc::channel();
+    let recorder = Recorder::start(
+        fake.clone(),
+        clock,
+        Duration::from_millis(20),
+        move |book| {
+            told.send(book.to_owned()).unwrap();
+        },
+    );
+    let wait = || turned.recv_timeout(Duration::from_secs(20)).unwrap();
+    recorder.track("b");
+    assert_eq!(wait(), "b");
+    assert_eq!(recorder.today("b"), Some(30));
+    let written = recorder.written("b").unwrap();
+
+    DAY.fetch_add(1, Ordering::SeqCst);
+    assert_eq!(recorder.today("b"), Some(0), "at once, before it is told");
+    assert_eq!(wait(), "b", "what shows it reads it again");
+    assert_eq!(recorder.today("b"), Some(0));
+    assert_eq!(recorder.written("b"), Some(written), "and nothing is lost");
+    assert_eq!(fake.stored("b", &monday), Some(30));
 }
 
 #[test]

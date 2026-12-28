@@ -12,7 +12,7 @@ use dr_ui::{
     Theme,
     components::{
         AddMark, Button, Choices, Leaf, LeafDay, Menu, MenuItem, Mount, Seal, Ticks, Traced,
-        overlay, scroll_y,
+        overlay, scroll_y, select,
     },
     fonts::Role,
     glass::{self, Kind, Mode, Spec, Tone},
@@ -124,6 +124,12 @@ struct Input {
 struct FieldMenu {
     field: String,
     at: Point<Pixels>,
+    /// The row the arrows are on, 「未设置」 the first.
+    row: Option<usize>,
+    /// The menu's own, while it is open, and what had it.
+    keyboard: FocusHandle,
+    back: Option<FocusHandle>,
+    scroll: ScrollHandle,
 }
 
 #[derive(Clone, Debug)]
@@ -529,6 +535,7 @@ impl TypedFields {
                                 if settlement::accepts(cx) {
                                     input.draft = value.clone();
                                     input.dirty = true;
+                                    settlement::typed(cx);
                                 } else {
                                     area.update(cx, |a, cx| a.set_text(input.draft.clone(), cx));
                                 }
@@ -984,8 +991,12 @@ impl TypedFields {
         let current = text(&value);
         let base = format!("v3-field-menu-{}-{}", self.host.module.id, def.id);
         let weak = cx.weak_entity();
-        let close = weak.clone();
+        let before = value.clone();
+        // What Enter picks, row by row.
+        let mut rows: Vec<String> = Vec::new();
         let list = if def.field_type == "image" {
+            rows.push(String::new());
+            rows.extend(self.images.iter().map(|(id, _)| id.clone()));
             let choices: Vec<dr_view_page::custom::ImageChoice> = self
                 .images
                 .iter()
@@ -997,18 +1008,15 @@ impl TypedFields {
                 })
                 .collect();
             let (weak_pick, field_pick, before_pick) = (weak.clone(), def.id.clone(), value);
-            let on_pick: dr_view_page::custom::ImagePickHandler = Rc::new(move |choice, _, cx| {
-                let next = match choice {
-                    Some(id) if !id.is_empty() => FieldValue::Text(id),
-                    _ => FieldValue::Null,
-                };
-                weak_pick
-                    .update(cx, |v, cx| {
-                        v.menu = None;
-                        v.set_from(&field_pick, next, before_pick.clone(), false, cx);
-                    })
-                    .ok();
-            });
+            let on_pick: dr_view_page::custom::ImagePickHandler =
+                Rc::new(move |choice, window, cx| {
+                    let choice = choice.unwrap_or_default();
+                    weak_pick
+                        .update(cx, |v, cx| {
+                            v.pick(&field_pick, choice, before_pick.clone(), window, cx)
+                        })
+                        .ok();
+                });
             dr_view_page::custom::image_picker_menu(
                 dr_view_page::custom::ImagePickerSpec {
                     base: base.clone(),
@@ -1017,6 +1025,8 @@ impl TypedFields {
                     unset_label: t(cx, dr_i18n::keys::k4_pages::UNSET),
                     unset_checked: current.is_empty(),
                     choices,
+                    lit: menu.row,
+                    scroll: Some(menu.scroll.clone()),
                     on_pick,
                 },
                 window,
@@ -1030,17 +1040,14 @@ impl TypedFields {
                 .map(|(i, (choice, label))| {
                     let (weak, field, before) = (weak.clone(), def.id.clone(), value.clone());
                     let checked = choice == current;
+                    rows.push(choice.clone());
                     MenuItem::plain(SharedString::from(format!("{base}-{i}")), label)
                         .checked(checked)
-                        .on_click(move |_, _, cx| {
-                            let next = if choice.is_empty() {
-                                FieldValue::Null
-                            } else {
-                                FieldValue::Text(choice.clone())
-                            };
+                        .current(menu.row == Some(i))
+                        .on_click(move |_, window, cx| {
+                            let choice = choice.clone();
                             weak.update(cx, |v, cx| {
-                                v.menu = None;
-                                v.set_from(&field, next, before.clone(), false, cx);
+                                v.pick(&field, choice, before.clone(), window, cx)
                             })
                             .ok();
                         })
@@ -1051,41 +1058,106 @@ impl TypedFields {
                 .child(
                     scroll_y(SharedString::from(format!("{base}-scroll")))
                         .max_h(px(280.0))
+                        .track_scroll(&menu.scroll)
                         .children(items),
                 )
                 .into_any_element()
         };
         let selector = base.clone();
+        let field = def.id.clone();
         Some(
             overlay::float(
                 overlay::Place::Point(menu.at),
                 overlay::Layer::Popover,
                 div()
                     .debug_selector(move || selector.clone())
-                    .on_mouse_down_out(move |_, _, cx| {
-                        close
-                            .update(cx, |v, cx| {
-                                v.menu = None;
-                                cx.notify();
-                            })
-                            .ok();
-                    })
+                    .track_focus(&menu.keyboard)
+                    .key_context(select::KEY_CONTEXT)
+                    .on_action(cx.listener(|v, _: &select::Close, window, cx| {
+                        v.close_menu(window, cx);
+                    }))
+                    .on_key_down(cx.listener(move |v, e: &KeyDownEvent, window, cx| {
+                        let Some(menu) = &mut v.menu else {
+                            return;
+                        };
+                        let last = rows.len().saturating_sub(1);
+                        match e.keystroke.key.as_str() {
+                            "down" | "right" => {
+                                menu.row = Some(menu.row.map_or(0, |row| (row + 1).min(last)));
+                            }
+                            "up" | "left" => {
+                                menu.row = Some(menu.row.map_or(last, |row| row.saturating_sub(1)));
+                            }
+                            "enter" | "space" => {
+                                if let Some(choice) = menu.row.and_then(|row| rows.get(row)) {
+                                    v.pick(&field, choice.clone(), before.clone(), window, cx);
+                                }
+                                cx.stop_propagation();
+                                return;
+                            }
+                            _ => return,
+                        }
+                        if let Some(row) = menu.row {
+                            menu.scroll.scroll_to_item(row);
+                        }
+                        cx.stop_propagation();
+                        cx.notify();
+                    }))
+                    .on_mouse_down_out(cx.listener(|v, _, window, cx| v.close_menu(window, cx)))
                     .child(list),
             )
             .into_any_element(),
         )
     }
 
-    /// Opens the picking menu of `field` under the pointer.
-    fn open_menu(&mut self, field: &str, at: Point<Pixels>, cx: &mut Context<Self>) {
+    /// Opens the picking menu of `field` under the pointer, with the
+    /// keyboard.
+    fn open_menu(&mut self, field: &str, window: &mut Window, cx: &mut Context<Self>) {
         if !settlement::accepts(cx) {
             return;
         }
+        let keyboard = cx.focus_handle();
+        let back = window.focused(cx);
+        keyboard.focus(window, cx);
         self.menu = Some(FieldMenu {
             field: field.to_owned(),
-            at: at + point(px(0.0), px(6.0)),
+            at: window.mouse_position() + point(px(0.0), px(6.0)),
+            row: None,
+            keyboard,
+            back,
+            scroll: ScrollHandle::new(),
         });
         cx.notify();
+    }
+
+    /// Puts the picking menu away; the keyboard goes back where it was.
+    fn close_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(menu) = self.menu.take()
+            && menu.keyboard.is_focused(window)
+            && let Some(back) = menu.back
+        {
+            back.focus(window, cx);
+        }
+        cx.notify();
+    }
+
+    /// `choice` out of the picking menu: an entry's or a picture's id, empty
+    /// for none.
+    fn pick(
+        &mut self,
+        field: &str,
+        choice: String,
+        before: FieldValue,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.close_menu(window, cx);
+        let next = if choice.is_empty() {
+            FieldValue::Null
+        } else {
+            FieldValue::Text(choice)
+        };
+        self.set_from(field, next, before, false, cx);
     }
 
     /// An entity reference: the entry picked, traced, or a plus while none
@@ -1095,8 +1167,8 @@ impl TypedFields {
         let field = def.id.clone();
         let weak = cx.weak_entity();
         let open = move |window: &mut Window, cx: &mut App| {
-            let at = window.mouse_position();
-            weak.update(cx, |v, cx| v.open_menu(&field, at, cx)).ok();
+            weak.update(cx, |v, cx| v.open_menu(&field, window, cx))
+                .ok();
         };
         let picked = text(value);
         if picked.is_empty() {
@@ -1135,8 +1207,8 @@ impl TypedFields {
         let mut mount = Mount::new(id)
             .name(def.name.clone())
             .on_press(move |window, cx| {
-                let at = window.mouse_position();
-                weak.update(cx, |v, cx| v.open_menu(&field, at, cx)).ok();
+                weak.update(cx, |v, cx| v.open_menu(&field, window, cx))
+                    .ok();
             });
         if let Some(path) = self
             .pictures
@@ -1401,8 +1473,8 @@ impl Render for TypedFields {
                 "entity_ref" => self.entry_ref(&def, &value, cx),
                 _ => {
                     // One of a few: every option written out, the chosen one
-                    // circled. A value no option has any more stays chosen,
-                    // as 「原来的内容」.
+                    // circled. A value no option has any more (the options
+                    // or the template changed) stays chosen, by its own name.
                     let mut options: Vec<(String, SharedString)> = def
                         .options
                         .iter()
@@ -1410,7 +1482,7 @@ impl Render for TypedFields {
                         .collect();
                     let retained = text(&value);
                     if !retained.is_empty() && !options.iter().any(|(o, _)| *o == retained) {
-                        options.push((retained.clone(), t(cx, dr_i18n::keys::k4_pages::RETAINED)));
+                        options.push((retained.clone(), option_label(&retained, cx)));
                     }
                     let chosen = options.iter().position(|(o, _)| *o == retained);
                     let labels = options.iter().map(|(_, l)| l.clone()).collect();
@@ -1727,13 +1799,37 @@ impl Drafts for TypedFields {
         if !self.writing.is_empty() || self.images_reading {
             return Drain::Pending;
         }
-        if let Some(error) = self.errors.values().next() {
-            return Drain::Failed(t(cx, *error).to_string());
+        if self.errors.is_empty() && self.is_settled() {
+            return Drain::Ready;
         }
-        if self.is_settled() {
-            Drain::Ready
-        } else {
-            Drain::Failed(t(cx, dr_i18n::keys::k4_pages::SAVE_FAILED).to_string())
+        let defs = &self.host.module.config.defs;
+        let refused = defs.iter().find(|def| self.errors.contains_key(&def.id));
+        let why = refused
+            .and_then(|def| self.errors.get(&def.id))
+            .filter(|why| **why != dr_i18n::keys::k4_pages::SAVE_FAILED);
+        settlement::refused(
+            &self.host.page.book,
+            &self.host.entry,
+            refused.map_or(&self.host.module.name, |def| &def.name),
+            why.copied(),
+            cx,
+        )
+    }
+
+    fn rest(&mut self, cx: &mut Context<Self>) {
+        let mut ready = Vec::new();
+        for def in &self.host.module.config.defs {
+            let Some(input) = self.inputs.get(&def.id).filter(|i| i.dirty) else {
+                continue;
+            };
+            if input.area.read(cx).is_composing() {
+                settlement::typed(cx);
+            } else if parse(def, &input.draft).is_some() {
+                ready.push(def.id.clone());
+            }
+        }
+        for id in ready {
+            self.flush(&id, cx);
         }
     }
 }

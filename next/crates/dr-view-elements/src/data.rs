@@ -905,7 +905,14 @@ pub mod v3 {
                     serde_json::from_value(entries)
                         .map_err(|e| WsError::Internal(e.to_string()))?;
                 let siblings: Vec<_> = entries.iter().filter(|e| e.parent == *parent).collect();
-                let current_pos = siblings.iter().position(|e| e.id == self.moving);
+                // Where it is as it is seen: what is in Recently Deleted
+                // between two rows does not part them.
+                let seen = siblings.iter().filter(|e| e.deleted_at.is_none());
+                let was = seen.clone().position(|e| e.id == self.moving);
+                let now = seen
+                    .filter(|e| e.id != self.moving)
+                    .position(|e| e.id == *onto)
+                    .map(|at| at + usize::from(*after));
                 let index = siblings
                     .iter()
                     .copied()
@@ -914,7 +921,7 @@ pub mod v3 {
                     .ok_or_else(|| WsError::Invalid("drop anchor is no longer a sibling".into()))?
                     + usize::from(*after);
                 self.edit.input["index"] = json!(index);
-                return Ok(current_pos != Some(index));
+                return Ok(was.is_none() || was != now);
             }
             Ok(true)
         }

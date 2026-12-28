@@ -131,14 +131,14 @@ pub fn on_split_drag(
             if ws.is_filled(FillPlace::Left) {
                 return;
             }
-            let w = ws.left.width.max(1.0);
+            let w = ws.left.drawn.max(1.0);
             ws.left.panes.set_ratio(x / w);
         }
         Side::Right => {
             if ws.is_filled(FillPlace::Right) {
                 return;
             }
-            let w = ws.right.width.max(1.0);
+            let w = ws.right.drawn.max(1.0);
             let left_edge = window_w - w;
             ws.right.panes.set_ratio((x - left_edge) / w);
         }
@@ -244,6 +244,8 @@ pub fn on_resize(
                 return;
             }
             ws.left.width = x;
+            ws.fit_sidebars(window_w, window, cx);
+            ws.left.width = ws.left.drawn;
         }
         Side::Right => {
             if ws.is_filled(FillPlace::Right) {
@@ -256,6 +258,8 @@ pub fn on_resize(
                 return;
             }
             ws.right.width = window_w - x;
+            ws.fit_sidebars(window_w, window, cx);
+            ws.right.width = ws.right.drawn;
         }
     }
     ws.changed(cx);
@@ -381,7 +385,7 @@ fn left_body(
                 .flex_none()
                 .w(px(outer_pane_width(
                     Side::Left,
-                    ws.left.width,
+                    ws.left.drawn,
                     ws.left.panes.ratio,
                 )))
                 .h_full()
@@ -911,17 +915,12 @@ fn column(
         Side::Left => "column-left",
         Side::Right => "column-right",
     };
-    glass::surface(
+    let shown = glass::surface(
         Ground::flat(p.desk),
         div()
             .id(id)
             .debug_selector(move || id.to_string())
-            .absolute()
-            .top_0()
-            .bottom_0()
-            .when(side == Side::Left, |el| el.left_0())
-            .when(side == Side::Right, |el| el.right_0())
-            .w(px(visible))
+            .size_full()
             .overflow_hidden()
             .when(over, |el| el.occlude().bg(p.desk.solid()))
             .when(side == Side::Left, |el| {
@@ -939,10 +938,19 @@ fn column(
                     .when(side == Side::Left, |el| el.left(px(offset)))
                     .when(side == Side::Right, |el| el.right(px(offset)))
                     .child(content),
-            )
-            .children(handle),
-    )
-    .into_any_element()
+            ),
+    );
+    // The handle's outer half lies past the column, over the paper.
+    div()
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .when(side == Side::Left, |el| el.left_0())
+        .when(side == Side::Right, |el| el.right_0())
+        .w(px(visible))
+        .child(shown)
+        .children(handle)
+        .into_any_element()
 }
 
 fn panes_row<T>(
@@ -961,8 +969,8 @@ where
     let n = panes.panes.len();
     let mut row = div().flex_1().min_h_0().flex().flex_row();
     let width = match side {
-        Side::Left => ws.left.width,
-        Side::Right => ws.right.width,
+        Side::Left => ws.left.drawn,
+        Side::Right => ws.right.drawn,
     };
     // The half by the window's edge is as wide in a fill as out of it: only
     // the half by the paper widens (2026-12-03).
@@ -994,8 +1002,8 @@ where
 /// How wide `side`'s half by the window's edge is while it is split.
 pub(super) fn outer_half_width(side: Side, ws: &Workspace) -> f32 {
     match side {
-        Side::Left => outer_pane_width(side, ws.left.width, ws.left.panes.ratio),
-        Side::Right => outer_pane_width(side, ws.right.width, ws.right.panes.ratio),
+        Side::Left => outer_pane_width(side, ws.left.drawn, ws.left.panes.ratio),
+        Side::Right => outer_pane_width(side, ws.right.drawn, ws.right.panes.ratio),
     }
 }
 
@@ -2199,7 +2207,7 @@ pub(super) fn warm_stats(ws: &Workspace, window: &Window, cx: &mut App) {
 
 fn right_pane_width_for_total(ws: &Workspace, pane: PaneId, total: f32) -> f32 {
     if ws.right.panes.is_split() {
-        let outer = outer_pane_width(Side::Right, ws.right.width, ws.right.panes.ratio);
+        let outer = outer_pane_width(Side::Right, ws.right.drawn, ws.right.panes.ratio);
         if pane == ws.right_fill_pane_id() {
             (total - outer - 1.0).max(160.0)
         } else {
@@ -2223,7 +2231,7 @@ fn right_pane_library_geometry(
     let window_w = f32::from(window.viewport_size().width);
     let drawn_w = right_pane_drawn_width(ws, pane, window);
     let is_fill_pane = pane == ws.right_fill_pane_id();
-    let narrow_w = right_pane_width_for_total(ws, pane, ws.right.width);
+    let narrow_w = right_pane_width_for_total(ws, pane, ws.right.drawn);
     let filled_total = ws.target_fill_width(Side::Right, window_w).round();
     let filled_w = right_pane_width_for_total(ws, pane, filled_total);
     let fill_progress = if is_fill_pane {
@@ -2245,7 +2253,7 @@ fn right_pane_fill_width(ws: &Workspace, pane: PaneId, window: &Window) -> Optio
     (ws.is_filled(FillPlace::Right) && pane == ws.right_fill_pane_id()).then(|| {
         let total = ws.target_fill_width(Side::Right, f32::from(window.viewport_size().width));
         if ws.right.panes.is_split() {
-            let outer = outer_pane_width(Side::Right, ws.right.width, ws.right.panes.ratio);
+            let outer = outer_pane_width(Side::Right, ws.right.drawn, ws.right.panes.ratio);
             (total - outer - 1.0).max(240.0)
         } else {
             total
@@ -3189,7 +3197,7 @@ mod v3_panel_tests {
         shell.update_in(cx, |ws, window, cx| {
             ws.left.set_open(false, true);
             ws.right.set_open(true, true);
-            ws.right.width = 320.5;
+            ws.right.drawn = 320.5;
             assert!(!ws.right.panes.is_split());
 
             let primary = PaneId::Primary;
@@ -3228,7 +3236,7 @@ mod v3_panel_tests {
 
         shell.update_in(cx, |ws, window, cx| {
             assert!(ws.exit_fill_with_motion(true, cx));
-            ws.right.width = 520.5;
+            ws.right.drawn = 520.5;
             ws.right.panes.resize(true, &RightTab::ORDER);
             ws.right.panes.set_ratio(0.6);
             assert!(ws.right.panes.is_split());

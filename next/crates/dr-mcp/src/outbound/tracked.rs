@@ -10,6 +10,7 @@ use rmcp::{
 };
 use std::{io, sync::Arc};
 use tokio::runtime::Handle;
+use tokio_util::sync::CancellationToken;
 
 pub(super) struct Closed(Shared<BoxFuture<'static, crate::Result<()>>>);
 impl Closed {
@@ -31,10 +32,16 @@ pub(super) struct Tracked<T: Transport<RoleClient> + 'static> {
     reply: Option<oneshot::Sender<crate::Result<()>>>,
     closed: Arc<Closed>,
     runtime: Handle,
+    closing: CancellationToken,
 }
 
 impl<T: Transport<RoleClient> + 'static> Tracked<T> {
-    pub(super) fn new(inner: T, runtime: Handle) -> (Self, Arc<Closed>) {
+    /// `closing` is cancelled when the transport starts to close.
+    pub(super) fn new(
+        inner: T,
+        runtime: Handle,
+        closing: CancellationToken,
+    ) -> (Self, Arc<Closed>) {
         let (reply, receive) = oneshot::channel();
         let closed = Arc::new(Closed(
             async {
@@ -51,11 +58,13 @@ impl<T: Transport<RoleClient> + 'static> Tracked<T> {
                 reply: Some(reply),
                 closed: closed.clone(),
                 runtime,
+                closing,
             },
             closed,
         )
     }
     fn start(&mut self) {
+        self.closing.cancel();
         if let Some(mut inner) = self.inner.take() {
             let reply = self.reply.take();
             self.runtime.spawn(async move {

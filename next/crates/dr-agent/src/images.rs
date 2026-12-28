@@ -362,6 +362,18 @@ pub fn read(lib: &Library, conversation: &ConversationId, image: &ImageRef) -> O
     read_path(&path_of(lib, conversation, image)?, image)
 }
 
+/// Removes `conversation` for good: what was said in it, what was recorded
+/// of its runs and the images sent in it. What its runs wrote in the book
+/// stays, and so do the conversations begun from it. Refused while it is in
+/// use ([`dr_store::StoreError::AlreadyOpen`]).
+pub fn forget_conversation(lib: &Library, conversation: &ConversationId) -> dr_store::Result<()> {
+    lib.purge_doc(&dr_model::DocId::Conversation(conversation.clone()).to_string())?;
+    // What cannot be removed now is tried again the next time the library
+    // opens ([`sweep`]).
+    let _ = std::fs::remove_dir_all(folder(lib).join(conversation.as_str()));
+    Ok(())
+}
+
 /// Removes the folders of conversations purged on this device (with their
 /// book or alone). Best effort: what cannot be removed now is tried again
 /// the next time. Folders of conversations that still exist, or that this

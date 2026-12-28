@@ -42,6 +42,7 @@ pub mod custom_module;
 pub mod error;
 pub mod import_v1;
 pub mod incoming;
+mod nested;
 pub mod peer;
 pub mod pos;
 pub mod project_template;

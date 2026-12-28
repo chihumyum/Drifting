@@ -210,6 +210,7 @@ fn main() {
         dr_debug_bridge::start(cx);
         probe::shell_ready();
         cx.on_action(about::open);
+        dr_shell::close_with_workspace::<about::AboutWindow>(cx);
         if !cfg!(target_os = "macos") {
             cx.on_window_closed(|cx, _| {
                 if cx.windows().is_empty() && !dr_shell::tray::keeps_in_notification_area(cx) {

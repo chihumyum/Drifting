@@ -948,7 +948,7 @@ op! {
             txn.purge(CollectionV3::Comments, saved.as_str())?;
             Ok(())
         })?;
-        cx.effect(EffectAction::Purged, "comment", &input.id, None);
+        cx.effect(EffectAction::Purged, "comment", &input.id, Some(&crate::commands::points::excerpt(&old.body.text)));
         undo(cx, &slot, &before, vec![key("comments", &id)]);
         Ok(Done { id: input.id })
     }

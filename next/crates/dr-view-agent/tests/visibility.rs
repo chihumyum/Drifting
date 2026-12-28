@@ -12,7 +12,7 @@ use dr_shell::{
     Services, SettingsFile, ShellInfo, Workspace as ShellWorkspace,
     panes::PaneId,
     settings::{self, panel::PanelEvent},
-    workspace::{RightTab, Side},
+    workspace::{FillPlace, RightTab, Side},
 };
 use dr_testkit::seed::{self, Preset};
 use dr_view_agent::{AgentViews, panel::AgentPanel, tools::CompanionTools};
@@ -306,5 +306,74 @@ fn cached_agent_bodies_follow_their_pane_and_settings_cover(cx: &mut TestAppCont
     assert!(!visible(&shell, &first, cx));
     assert!(visible(&shell, &second, cx));
     assert_eq!(panels(cx).len(), 2, "reopening reuses both cached bodies");
+    fixture.close(cx);
+}
+
+/// 「Agent」 in the right column, filled over the workspace.
+fn show_agent(shell: &Entity<ShellWorkspace>, cx: &mut VisualTestContext) -> Entity<AgentPanel> {
+    cx.simulate_resize(size(px(1600.0), px(1000.0)));
+    shell.update_in(cx, |shell, window, cx| {
+        if !shell.right.open {
+            shell.toggle_right(window, cx);
+        }
+        shell.right.reveal.set(1.0);
+        shell
+            .right
+            .panes
+            .click(PaneId::Primary, RightTab::Companion);
+        cx.notify();
+    });
+    draw(cx);
+    draw(cx);
+    panels(cx).remove(0)
+}
+
+fn fill_right(shell: &Entity<ShellWorkspace>, cx: &mut VisualTestContext) {
+    shell.update_in(cx, |shell, window, cx| {
+        shell.enter_fill(FillPlace::Right, window, cx);
+        shell.focus_handle().focus(window, cx);
+    });
+    draw(cx);
+    draw(cx);
+    assert!(shell.read_with(cx, |shell, _| shell.is_filled(FillPlace::Right)));
+}
+
+/// 2026-12-28: Esc over the filled 「Agent」 asked the panel what to close
+/// with the workspace held; the panel read it for its columns and the app
+/// went down.
+#[gpui::test]
+fn escape_leaves_the_filled_agent(cx: &mut TestAppContext) {
+    let (fixture, shell, cx) = Fixture::open(cx);
+    show_agent(&shell, cx);
+    fill_right(&shell, cx);
+    cx.simulate_keystrokes("escape");
+    draw(cx);
+    assert!(!shell.read_with(cx, |shell, _| shell.is_filled(FillPlace::Right)));
+    assert!(shell.read_with(cx, |shell, _| shell.right.open));
+    fixture.close(cx);
+}
+
+/// The other call with the workspace held: filling the column over a draft
+/// read in the transcript's place gives the draft a tab.
+#[gpui::test]
+fn a_draft_open_in_the_narrow_panel_gets_its_tab_when_the_column_fills(cx: &mut TestAppContext) {
+    let (fixture, shell, cx) = Fixture::open(cx);
+    let panel = show_agent(&shell, cx);
+    panel.update(cx, |panel, cx| panel.open_draft("d1".into(), cx));
+    draw(cx);
+    fill_right(&shell, cx);
+    assert_eq!(
+        panel.read_with(cx, |panel, cx| panel.opened_tabs(cx).len()),
+        1
+    );
+    assert!(panel.read_with(cx, |panel, cx| panel.aside_shown(cx)));
+    // The first Esc closes the tab, the second leaves the fill.
+    cx.simulate_keystrokes("escape");
+    draw(cx);
+    assert!(panel.read_with(cx, |panel, cx| panel.opened_tabs(cx).is_empty()));
+    assert!(shell.read_with(cx, |shell, _| shell.is_filled(FillPlace::Right)));
+    cx.simulate_keystrokes("escape");
+    draw(cx);
+    assert!(!shell.read_with(cx, |shell, _| shell.is_filled(FillPlace::Right)));
     fixture.close(cx);
 }

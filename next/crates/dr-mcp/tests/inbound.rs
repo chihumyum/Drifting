@@ -641,6 +641,37 @@ async fn custom_modules_reach_mcp_through_the_agents_tools_only() {
     f.finish().await;
 }
 
+/// The author writes on in the paragraph an outside client is changing: it is
+/// told to read again each time, and its connection stays. It has no turn that
+/// a second conflict could end.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn conflicts_with_the_author_do_not_end_an_outside_connection() {
+    let f = Fixture::new(false, library_options("m32-inbound-conflicts")).await;
+    let mut client = f.client().await;
+    let book = &f.books[0];
+    let mut words = book.paragraph["text"].as_str().unwrap().to_owned();
+    for round in 0..3 {
+        reply(&call(&client, "prose.read", json!({"doc":book.doc})).await);
+        let more = format!("{words}{round}");
+        f.ws.call(
+            &Actor::User,
+            "prose.replace",
+            json!({"doc":book.doc,"block_id":book.paragraph["block_id"],"find":words,"replace":more}),
+        )
+        .unwrap();
+        words = more;
+        let refused = call(&client, "prose.replace", f.write(0)).await;
+        assert_eq!(refused.is_error, Some(true));
+        let refused: Value = serde_json::from_str(text(&refused)).unwrap();
+        assert_eq!(refused["output"]["error"]["code"], "conflict", "{refused}");
+    }
+    reply(&call(&client, "prose.read", json!({"doc":book.doc})).await);
+    reply(&call(&client, "prose.replace", f.write(0)).await);
+    client.close().await.unwrap();
+    drop(client);
+    f.finish().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn switching_a_b_a_requires_new_reads_and_new_sessions_on_the_same_wire() {
     let f = Fixture::new(false, library_options("m32-inbound-book-epoch")).await;
@@ -1187,8 +1218,9 @@ async fn oversized_real_prose_reply_ends_scope_without_replaying_the_read() {
     let f = Fixture::new(false, library_options("m32-response-limit")).await;
     let book = &f.books[0];
     let sample = book.paragraph["text"].as_str().unwrap();
-    // M29 returns both paragraphs and its editable projection, so this real
-    // seed-derived paragraph puts the response beyond the 4 MiB wire bound.
+    // With the editable projection asked for as well the paragraphs are in
+    // the response twice, so this real seed-derived one puts it beyond the
+    // 4 MiB wire bound.
     let large = sample.repeat((transport::RESPONSE_LIMIT / 2 + 64 * 1024) / sample.len() + 1);
     f.ws.call(
         &Actor::User,
@@ -1200,8 +1232,12 @@ async fn oversized_real_prose_reply_ends_scope_without_replaying_the_read() {
     let result = timeout(
         Duration::from_secs(60),
         client.call_tool(
-            CallToolRequestParams::new("prose.read")
-                .with_arguments(json!({"doc":book.doc}).as_object().unwrap().clone()),
+            CallToolRequestParams::new("prose.read").with_arguments(
+                json!({"doc":book.doc,"projection":true})
+                    .as_object()
+                    .unwrap()
+                    .clone(),
+            ),
         ),
     )
     .await

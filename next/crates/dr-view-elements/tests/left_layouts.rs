@@ -3023,3 +3023,60 @@ fn left_sidebar_toggle_all_tracks_expanded_state_and_reacts_to_single_fold(
     assert!(!flat_state.has_foldable);
     assert!(!flat_state.any_expanded);
 }
+
+/// WIN-019: another book and back, and the list was at its top again.
+#[gpui::test]
+fn the_list_is_where_it_was_when_the_book_comes_back(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = seed();
+    let other = dr_testkit::seed::generate_v3(
+        dr_testkit::seed::Preset::Tiny,
+        dr_testkit::seed::DEFAULT_SEED + 1,
+    )
+    .unwrap();
+    other.write_to(lib.library()).unwrap();
+    let other = other.books[0].book_id().to_string();
+    assert_ne!(other, book);
+    let (ws, cx) = open(cx, &lib, &book);
+    for display in [Display::Compact, Display::List] {
+        let sb = sidebar(&ws, cx);
+        sb.update(cx, |s, cx| {
+            s.select("tab-all", cx);
+            s.choose_unfilled_layout(
+                match display {
+                    Display::List => UnfilledLayout::List,
+                    _ => UnfilledLayout::Compact,
+                },
+                cx,
+            )
+        });
+        drop(sb);
+        shown_as(&ws, cx, display);
+        let tree = tree_of(&ws, cx).unwrap();
+        let (row, folded) = tree.update(cx, |tree, cx| {
+            assert!(tree.rows.len() > 8, "{display:?}: {}", tree.rows.len());
+            tree.scroll_state().scroll_to(gpui::ListOffset {
+                item_ix: 4,
+                offset_in_item: px(3.0),
+            });
+            cx.notify();
+            (tree.rows[4].clone(), tree.folded.clone())
+        });
+        pump(cx);
+        drop(tree);
+        for id in [&other, &book] {
+            ws.update_in(cx, |ws, window, cx| ws.open_book(id, window, cx));
+            wait(&ws, cx, "the book", |ws, _| {
+                ws.book_id == *id && ws.book.v3().is_some()
+            });
+            sidebar(&ws, cx);
+        }
+        shown_as(&ws, cx, display);
+        let tree = tree_of(&ws, cx).expect("the list");
+        tree.read_with(cx, |tree, _| {
+            let at = tree.scroll_state().logical_scroll_top();
+            assert_eq!(tree.rows[at.item_ix], row, "{display:?}");
+            assert_eq!(at.offset_in_item, px(3.0));
+            assert_eq!(tree.folded, folded);
+        });
+    }
+}

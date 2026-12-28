@@ -52,6 +52,18 @@ fn label_with_app(cx: &App, key: Key, fallback: String, app: &str) -> String {
     }
 }
 
+/// 「关于 …」, for the menu and the window it opens.
+pub fn about_label(cx: &App) -> String {
+    let name = app_name(cx);
+    let key = keys::shell_ui::MENU_ABOUT;
+    label_with_app(cx, key, format!("About {name}"), name)
+}
+
+fn app_name(cx: &App) -> &'static str {
+    cx.try_global::<ShellInfo>()
+        .map_or("Drifting", |info| info.app_name)
+}
+
 pub fn app_menus(cx: &App) -> Vec<Menu> {
     app_menus_for(cx.platform_info().os, cx)
 }
@@ -59,15 +71,10 @@ pub fn app_menus(cx: &App) -> Vec<Menu> {
 /// The menus for `os`: macOS has the View menu, Windows does not.
 pub fn app_menus_for(os: gpui::OperatingSystem, cx: &App) -> Vec<Menu> {
     use keys::shell_ui as k;
-    let name = cx
-        .try_global::<ShellInfo>()
-        .map_or("Drifting", |info| info.app_name);
+    let name = app_name(cx);
     let mut menus = vec![
         Menu::new(name).items([
-            MenuItem::action(
-                label_with_app(cx, k::MENU_ABOUT, format!("About {name}"), name),
-                About,
-            ),
+            MenuItem::action(about_label(cx), About),
             MenuItem::separator(),
             MenuItem::action(label(cx, k::MENU_SETTINGS, "Settings…"), OpenSettings),
             MenuItem::separator(),
@@ -190,7 +197,13 @@ pub fn init(cx: &mut App) {
     cx.on_action(|_: &BringAllToFront, cx| cx.activate(true));
     cx.on_action(|_: &Minimize, cx| with_active_window(cx, |window| window.minimize_window()));
     cx.on_action(|_: &Zoom, cx| with_active_window(cx, |window| window.zoom_window()));
-    cx.on_action(|_: &CloseWindow, cx| with_active_window(cx, |window| window.remove_window()));
+    cx.on_action(|_: &CloseWindow, cx| {
+        after_dispatch(cx, |cx| {
+            if let Some(handle) = cx.active_window() {
+                close_window(handle, cx);
+            }
+        })
+    });
     cx.on_action(|_: &ToggleFullScreen, cx| {
         with_active_window(cx, |window| window.toggle_fullscreen())
     });
@@ -201,6 +214,29 @@ pub fn init(cx: &mut App) {
 /// that updates that window directly gets "window not found" (P0-A pitfall 4).
 pub fn after_dispatch(cx: &mut App, f: impl FnOnce(&mut App) + 'static) {
     cx.defer(f);
+}
+
+/// 「关闭窗口」: a workspace's window closes as with its red light
+/// ([`crate::Workspace::should_close_window`]).
+pub fn close_window(handle: gpui::AnyWindowHandle, cx: &mut App) {
+    let workspace = handle
+        .downcast::<crate::Workspace>()
+        .and_then(|handle| handle.entity(cx).ok())
+        .map(|workspace| workspace.downgrade());
+    let closed = handle.update(cx, |_, window, cx| {
+        let close =
+            workspace.is_none_or(|ws| crate::Workspace::should_close_window(&ws, window, cx));
+        if close {
+            // After the fields have heard that they were left.
+            let handle = window.window_handle();
+            cx.defer(move |cx| {
+                let _ = handle.update(cx, |_, window, _| window.remove_window());
+            });
+        }
+    });
+    if let Err(error) = closed {
+        log::error!("could not close the window: {error:#}");
+    }
 }
 
 fn with_active_window(cx: &mut App, f: impl FnOnce(&mut gpui::Window) + 'static) {

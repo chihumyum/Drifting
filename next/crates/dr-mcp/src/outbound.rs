@@ -808,7 +808,7 @@ impl Manager {
             let mut connection=match &slot.record.info.transport {
                 TransportConfig::Stdio{command,args,cwd,..}=> {
                     let (transport,_process)=stdio::spawn(command,args,cwd.as_deref(),&values,self.0.runtime.clone()).await?;
-                    let (transport,cleanup)=tracked::Tracked::new(transport,self.0.runtime.clone());
+                    let (transport,cleanup)=tracked::Tracked::new(transport,self.0.runtime.clone(),CancellationToken::new());
                     let result=tokio::select! {
                         _=self.0.cancel.cancelled()=>Err("MCP connection cancelled".to_owned()),
                         result=tokio::time::timeout(Duration::from_secs(60),fence.serve(transport))=>result.map_err(|_|"MCP initialization timed out".to_owned()).and_then(|r|r.map_err(|_|"MCP initialization failed".to_owned())),
@@ -816,11 +816,12 @@ impl Manager {
                     match result {Ok(service)=>Connection {service,cleanup:cleanup.clone()},Err(error)=>{cleanup.wait().await?;return Err(error);}}
                 },
                 TransportConfig::Http{url,..}=> {
-                    let client=http::Http::new(url)?;
+                    let closing=CancellationToken::new();
+                    let client=http::Http::new(url,closing.clone())?;
                     let mut config=StreamableHttpClientTransportConfig::with_uri(client.endpoint()).custom_headers(http::headers(&values)?).max_concurrent_requests(1).max_sse_event_size(http::RESPONSE_LIMIT).reinit_on_expired_session(false);
                     config.retry_config=Arc::new(NeverRetry::default());
                     let transport=StreamableHttpClientTransport::with_client(client,config);
-                    let (transport,cleanup)=tracked::Tracked::new(transport,self.0.runtime.clone());
+                    let (transport,cleanup)=tracked::Tracked::new(transport,self.0.runtime.clone(),closing);
                     let result=tokio::select! {
                         _=self.0.cancel.cancelled()=>Err("MCP connection cancelled".to_owned()),
                         result=tokio::time::timeout(Duration::from_secs(60),fence.serve(transport))=>result.map_err(|_|"MCP initialization timed out".to_owned()).and_then(|r|r.map_err(|_|"MCP initialization failed".to_owned())),

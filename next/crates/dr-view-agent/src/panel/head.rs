@@ -64,12 +64,16 @@ struct Revealed {
     row: Pixels,
 }
 
-/// What was written for a new conversation and not sent, while another one
-/// is shown: its pill keeps it.
+/// What was written in a conversation and not sent, while another one is
+/// shown.
 pub(super) struct Unsent {
     draft: Draft,
     attached: Vec<images::Attached>,
 }
+
+/// The conversation something was written in: none for a new one, which the
+/// side chat of a conversation (`true`) is, too, until it is begun.
+pub(super) type UnsentIn = (Option<ConversationId>, bool);
 
 pub(super) fn cut(name: &str, most: usize) -> SharedString {
     if name.chars().count() <= most {
@@ -244,28 +248,61 @@ impl AgentPanel {
         self.linked.update(cx, |field, cx| field.focus(window, cx));
     }
 
-    /// Another conversation is about to be shown in a filled panel: what was
-    /// written for the new one stays with its pill.
+    /// The conversation the composer writes in now.
+    pub(super) fn unsent_in(&self) -> UnsentIn {
+        match &self.selected {
+            Some(_) => (self.selected.clone(), false),
+            None => (self.side_of.clone(), self.side_of.is_some()),
+        }
+    }
+
+    /// Another conversation is about to be shown: what was written in this
+    /// one and not sent stays with it.
     pub(super) fn keep_unsent(&mut self, cx: &mut Context<Self>) {
-        let pills = self.fill_width.is_some() || dr_ui::touch::is_phone(cx);
-        if self.selected.is_some() || self.side_of.is_some() || !pills {
-            return;
-        }
         let draft = self.composer_draft(cx);
-        if draft.text.trim().is_empty() && self.attached.is_empty() {
+        let bare = self.attached.is_empty();
+        // A page's own words are not the author's: they wait in whichever
+        // conversation is shown.
+        if bare && (draft.text.trim().is_empty() || self.offered.as_ref() == Some(&draft.text)) {
             return;
         }
-        self.unsent = Some(Unsent {
+        let kept = Unsent {
             draft,
             attached: std::mem::take(&mut self.attached),
-        });
+        };
+        self.unsent.insert(self.unsent_in(), kept);
         self.linked.update(cx, |field, cx| field.set_text("", cx));
         self.clear_attached();
     }
 
+    /// `text` and `images`, written in `at`, were sent after all, while
+    /// another conversation was shown.
+    pub(super) fn sent_unseen(
+        &mut self,
+        at: &UnsentIn,
+        text: &str,
+        images: &[String],
+        cx: &mut Context<Self>,
+    ) {
+        let sent = |words: &str, attached: &[images::Attached]| {
+            words == text && attached.iter().all(|a| images.contains(&a.image.sha256))
+        };
+        if self
+            .unsent
+            .get(at)
+            .is_some_and(|kept| sent(&kept.draft.text, &kept.attached))
+        {
+            self.unsent.remove(at);
+        } else if self.unsent_in() == *at && sent(&self.composer.read(cx).text(), &self.attached) {
+            self.linked.update(cx, |field, cx| field.set_text("", cx));
+            self.clear_attached();
+        }
+    }
+
     /// Puts what [`Self::keep_unsent`] kept back in the composer.
     pub(super) fn restore_unsent(&mut self, cx: &mut Context<Self>) {
-        let Some(Unsent { draft, attached }) = self.unsent.take() else {
+        let at = self.unsent_in();
+        let Some(Unsent { draft, attached }) = self.unsent.remove(&at) else {
             return;
         };
         self.linked
@@ -422,7 +459,11 @@ impl AgentPanel {
         let opened = if self.loading && self.conversations.is_empty() {
             0.0
         } else {
-            self.new_pill(!known || self.unsent.is_some(), window, cx)
+            self.new_pill(
+                !known || self.unsent.contains_key(&(None, false)),
+                window,
+                cx,
+            )
         };
         let most = f32::from(self.pills.scroll.max_offset().x);
         let sliding = self.pills.slide.step(&self.pills.scroll, most);
@@ -571,6 +612,7 @@ impl Render for PanelHead {
         let (p, s, rail) = (theme.palette, theme.scale, theme.density.rail());
         let state = self.panel.read(cx);
         let metrics = state.context_metrics();
+        let left_out = state.left_out(cx);
         let aside_shown = state.columns(cx).map(|columns| columns.aside.is_some());
         // A phone's head has the pills beside the paper too, and the ring,
         // whose card has the rest.
@@ -609,6 +651,14 @@ impl Render for PanelHead {
                         ("safety", &format_compact_tokens(safety)),
                     ],
                 );
+                let tip = match &left_out {
+                    Some(left_out) => format!(
+                        "{tip}
+{left_out}"
+                    )
+                    .into(),
+                    None => tip,
+                };
                 div()
                     .id("agent-context-ring")
                     .debug_selector(|| "agent-context-ring".into())

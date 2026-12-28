@@ -493,6 +493,12 @@ fn picking_a_template_in_the_row_switches_it_and_folds_the_row(cx: &mut TestAppC
     pump(cx);
     assert!(!fresh(cx, &made));
     assert!(!drawn(cx, ROW), "the row folded away");
+    // The title still waits for its name.
+    cx.simulate_input("新的笔记");
+    keys(cx, "enter");
+    wait(&ws, cx, "the title saved", |w, _| {
+        w.book.v3().unwrap().entry(&made).unwrap().title == "新的笔记"
+    });
 
     // Its own template: the row folds, the template stays.
     new_page(&ws, cx);
@@ -616,4 +622,65 @@ fn new_template_is_the_columns(cx: &mut TestAppContext) {
     press(cx, NEW_TEMPLATE);
     assert_eq!(presses.get(), 1);
     let _ = ws;
+}
+
+/// ENT-032: another template switched to, what it has no module or field for
+/// is one folded line at the foot of the page, all of it there when it is
+/// opened; a value its options do not have says its own name.
+#[gpui::test]
+fn what_a_new_template_has_no_place_for_is_kept_at_the_foot_of_the_page(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = seed();
+    let call = |name: &str, input: serde_json::Value| {
+        lib.call(&dr_workspace::Actor::User, name, input).unwrap()["output"].clone()
+    };
+    let snapshot = dr_shell::book::Book::load(&lib, &book).unwrap();
+    let v = snapshot.v3().unwrap();
+    let of = |template: &str| {
+        let e = v
+            .entries
+            .iter()
+            .find(|e| e.template.as_deref() == Some(template));
+        e.unwrap().id.clone()
+    };
+    let who = of("tpl-character");
+    let place = |kind: &str| {
+        let t = v.template("tpl-character").unwrap();
+        t.modules
+            .iter()
+            .find(|m| m.kind == kind)
+            .unwrap()
+            .id
+            .clone()
+    };
+    call(
+        "module.put_kv",
+        serde_json::json!({"book":book,"entry":who,"module":place("kv"),"row":{"id":"kv-word","key":"口头禅","value":"再等等"}}),
+    );
+    call(
+        "module.put_patch",
+        serde_json::json!({"book":book,"entry":who,"module":place("patches"),"title":"补一刀","body":"他没有回头"}),
+    );
+    let (ws, cx) = open(cx, &lib, &book, Rc::default());
+    let target = entry(&who);
+    ws.update(cx, |ws, cx| ws.open(target, Open::KEEP, cx));
+    wait_until(cx, "the character's page", |cx| drawn(cx, "v3-entry-page"));
+    for _ in 0..20 {
+        pump(cx);
+    }
+    assert!(!drawn(cx, dr_view_elements::retained::LINE));
+
+    call(
+        "entry.update",
+        serde_json::json!({"book":book,"id":who,"template":"tpl-chapter"}),
+    );
+    wait_until(cx, "what is kept, one line", |cx| {
+        drawn(cx, dr_view_elements::retained::LINE)
+    });
+    assert!(!drawn(cx, dr_view_elements::retained::BODY));
+    // The foot is below the fold of a chapter's page.
+    cx.simulate_resize(size(px(1280.0), px(1200.0)));
+    press(cx, dr_view_elements::retained::LINE);
+    wait_until(cx, "it opened", |cx| {
+        drawn(cx, dr_view_elements::retained::BODY)
+    });
 }

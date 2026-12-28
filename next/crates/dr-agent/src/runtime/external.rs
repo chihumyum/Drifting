@@ -510,6 +510,7 @@ impl Worker {
                 access: descriptor.access,
                 // An external scope has no model of its own to look with.
                 sees_images: false,
+                external: true,
                 descriptor,
                 _execution: lease,
             };

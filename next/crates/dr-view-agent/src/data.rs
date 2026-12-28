@@ -1,11 +1,11 @@
 //! Short, read-only queries for the empty conversation's three requests.
 
-use dr_workspace::{Actor, Workspace};
+use dr_workspace::{Actor, EffectAction, Invocation, Workspace};
 use serde_json::{Value, json};
 
 use crate::onboarding::StarterSource;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ChangeTarget {
     pub kind: String,
     pub id: String,
@@ -13,6 +13,14 @@ pub struct ChangeTarget {
     /// Only an actual prose settlement offers prose history. A metadata
     /// change to an entry does not imply that its prose changed too.
     pub history: Option<String>,
+    /// What the turn called it, for an object the book no longer shows.
+    pub name: Option<String>,
+    /// The turn put it into Recently Deleted, or deleted it.
+    pub gone: bool,
+    /// What takes back what the turn did to it, the last call first. Empty
+    /// for what the author gets back elsewhere (an entry from its history or
+    /// Recently Deleted, a file from the latter) and for what the turn made.
+    pub undo: Vec<Invocation>,
     book: Option<String>,
 }
 
@@ -25,6 +33,9 @@ impl ChangeTarget {
             id,
             module: None,
             history: None,
+            name: None,
+            gone: false,
+            undo: Vec::new(),
             book: None,
         }
     }
@@ -58,6 +69,13 @@ pub fn change_targets(run: &crate::state::RunSnapshot, turn: u32) -> Vec<ChangeT
             } else if previous.module == target.module && target.history.is_some() {
                 previous.history = target.history;
             }
+            previous.gone = target.gone;
+            previous.name = target.name.or(previous.name.take());
+            // Made in this turn, or the same call once more: nothing more
+            // to take back.
+            if !previous.undo.is_empty() && !previous.undo.starts_with(&target.undo) {
+                previous.undo.splice(0..0, target.undo);
+            }
         } else {
             targets.push(target);
         }
@@ -80,6 +98,9 @@ pub fn change_targets(run: &crate::state::RunSnapshot, turn: u32) -> Vec<ChangeT
                 id: body.entry().to_string(),
                 module: Some(body.module().to_string()),
                 history: Some(receipt.document.clone()),
+                name: None,
+                gone: false,
+                undo: Vec::new(),
                 book: None,
             });
             continue;
@@ -92,7 +113,12 @@ pub fn change_targets(run: &crate::state::RunSnapshot, turn: u32) -> Vec<ChangeT
             .iter()
             .filter_map(|tool| tool.result.as_ref())
             .find(|result| result.settlements.iter().any(|settled| settled == receipt));
-        let Some(effects) = result.and_then(|result| result.output.get("effects")) else {
+        let output = result.map(|result| &result.output);
+        let undo: Vec<Invocation> = output
+            .and_then(|output| output.get("undo"))
+            .and_then(|undo| serde_json::from_value(undo.clone()).ok())
+            .unwrap_or_default();
+        let Some(effects) = output.and_then(|output| output.get("effects")) else {
             // Recovered metadata with no precise effects must not pretend the
             // entire book was the object the author should inspect.
             continue;
@@ -101,7 +127,11 @@ pub fn change_targets(run: &crate::state::RunSnapshot, turn: u32) -> Vec<ChangeT
         else {
             continue;
         };
+        let one = effects
+            .iter()
+            .all(|e| e.kind == effects[0].kind && e.id == effects[0].id);
         for effect in effects {
+            let (action, name) = (effect.action, effect.name.clone());
             // History commands report collection roots (`CollectionV3::root`);
             // ordinary commands report singular entity kinds.
             use dr_doc::v3::CollectionV3 as Collection;
@@ -122,14 +152,12 @@ pub fn change_targets(run: &crate::state::RunSnapshot, turn: u32) -> Vec<ChangeT
                 Some(Collection::Comments) => ("comment", effect.id),
                 Some(Collection::Assets) => ("asset", effect.id),
                 Some(Collection::Memory) => ("memory", effect.id),
-                // Facts, AssetFolders, RelationTypes and module copies have no
+                Some(Collection::Facts) => ("fact", effect.id),
+                // AssetFolders, RelationTypes and module copies have no
                 // dedicated shell page or single-record reveal hook yet; never
                 // fake whole-book navigation for them.
                 Some(
-                    Collection::Facts
-                    | Collection::AssetFolders
-                    | Collection::RelationTypes
-                    | Collection::Modules,
+                    Collection::AssetFolders | Collection::RelationTypes | Collection::Modules,
                 ) => {
                     continue;
                 }
@@ -151,19 +179,64 @@ pub fn change_targets(run: &crate::state::RunSnapshot, turn: u32) -> Vec<ChangeT
                     "relation_row" => ("relation_row", effect.id),
                     "comment" => ("comment", effect.id),
                     "asset" => ("asset", effect.id),
+                    "fact" => ("fact", effect.id),
                     _ => continue,
                 },
+            };
+            let undo = if action == EffectAction::Created || !only_here(kind) {
+                Vec::new()
+            } else if one {
+                undo.clone()
+            } else {
+                undo_of(&undo, kind, &id)
             };
             add(ChangeTarget {
                 kind: kind.into(),
                 id,
                 module: None,
                 history: None,
+                name: name.filter(|name| !name.trim().is_empty()),
+                gone: matches!(action, EffectAction::Trashed | EffectAction::Purged),
+                undo,
                 book: Some(book.into()),
             });
         }
     }
     targets
+}
+
+/// Kinds of objects the author has no other way to get back: they have no
+/// history of their own and do not go into Recently Deleted.
+fn only_here(kind: &str) -> bool {
+    matches!(
+        kind,
+        "book" | "timeline_view" | "comment" | "memory" | "fact" | "entry_template"
+    )
+}
+
+/// What of a call's `undo` takes back what it did to one object.
+fn undo_of(undo: &[Invocation], kind: &str, id: &str) -> Vec<Invocation> {
+    fn names(value: &Value, id: &str) -> bool {
+        match value {
+            Value::String(s) => s == id,
+            Value::Array(items) => items.iter().any(|v| names(v, id)),
+            Value::Object(fields) => fields.values().any(|v| names(v, id)),
+            _ => false,
+        }
+    }
+    undo.iter()
+        .filter_map(|step| {
+            let mut step = step.clone();
+            if let Some(targets) = step.input.get_mut("targets").and_then(Value::as_array_mut) {
+                targets.retain(|target| match kind {
+                    "book" => matches!(target["collection"].as_str(), Some("project" | "meta")),
+                    _ => target["id"] == id,
+                });
+                return (!targets.is_empty()).then_some(step);
+            }
+            names(&step.input, id).then_some(step)
+        })
+        .collect()
 }
 
 pub enum ChangeLocation {
@@ -262,8 +335,8 @@ pub fn resolve_change_in(
             target,
         });
     }
-    if change.kind == "book" {
-        return (change.id == book && !snapshot.is_empty())
+    if change.kind == "book" || change.kind == "fact" {
+        return (change.kind == "fact" || change.id == book && !snapshot.is_empty())
             .then_some(ChangeLocation::Home)
             .ok_or_else(missing);
     }
@@ -1046,8 +1119,15 @@ mod tests {
             ChangeLocation::Home
         ));
 
-        // 9–11. Untargetable metadata objects never fake whole-book navigation.
-        for turn in [9, 10, 11] {
+        // 9. `fact` -> the Project Home, which lists the project's facts.
+        let t9 = change_targets(&run, 9);
+        assert!(matches!(
+            resolve_change(&workspace, &book, &t9[0], false).unwrap(),
+            ChangeLocation::Home
+        ));
+
+        // 10–11. Untargetable metadata objects never fake whole-book navigation.
+        for turn in [10, 11] {
             assert!(
                 change_targets(&run, turn).is_empty(),
                 "turn {turn} has no targetable UI destination"

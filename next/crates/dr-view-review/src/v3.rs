@@ -811,6 +811,18 @@ pub fn load(ws: &Workspace, book: &str) -> Result<Snapshot> {
             ))
         })??;
 
+    // A conversation that was deleted is no comment's: there is nothing to
+    // open, and the next hand-over begins another.
+    for item in &mut items {
+        let conversation = &mut item.comment.agent_conversation;
+        *conversation = conversation.take().filter(|id| {
+            !matches!(
+                ws.library().purged(&format!("conversation:{id}")),
+                Ok(Some(_))
+            )
+        });
+    }
+
     // Resolve prose paragraph order per referenced body doc for `SortOrder::Position`.
     let mut prose_docs: HashMap<DocId, Vec<usize>> = HashMap::new();
     for (idx, item) in items.iter().enumerate() {

@@ -9,6 +9,9 @@
 //!   ([`dr_workspace::Workspace::undo_in`]), in the journal's order whatever
 //!   it was (a 层级 turned off, a move, a rename, a field), and a notice says
 //!   what it was and offers the other direction.
+//! - An undo takes back what its step wrote and nothing else: where an Agent
+//!   or another device wrote in the same place since, it stays theirs, and
+//!   the notice says so ([`dr_workspace::Outcome::kept`]).
 //! - The notice after turning a 层级 off, moving an entry or changing its
 //!   template ([`super::toast`]) undoes exactly that step, and nothing if a
 //!   newer step of the author's came after it in the book.
@@ -22,11 +25,14 @@
 use std::collections::VecDeque;
 
 use dr_i18n::keys;
-use dr_workspace::{Actor, EffectAction, WsError, journal::JournalEntry};
+use dr_workspace::{Actor, EffectAction, journal::JournalEntry};
 use gpui::{App, Context, SharedString, Task, Window};
 
 use super::Workspace;
 use super::toast::{Offer, offer_text};
+
+/// The command that puts an entry back as a snapshot has it.
+const RESTORE: &str = "entry_snapshot.restore";
 
 /// Key contexts where ⌘Z is never the book's: typing in them is not a
 /// journal step (dr-ui's inputs, the find bar), or a prose editor whose own
@@ -82,6 +88,15 @@ impl Workspace {
                 } else {
                     window.dispatch_action(Box::new(prose_undo), cx);
                 }
+                return;
+            }
+            let field: Box<dyn gpui::Action> = if redo {
+                Box::new(dr_ui::input::field::Redo)
+            } else {
+                Box::new(dr_ui::input::field::Undo)
+            };
+            if window.is_action_available(&*field, cx) {
+                window.dispatch_action(field, cx);
                 return;
             }
             cx.propagate();
@@ -170,23 +185,37 @@ impl Workspace {
                 ws.read_next_undo(cx);
                 match result {
                     Ok(Some(done)) if ws.book_id == book => {
-                        let text = text.unwrap_or_else(|| describe(&done.entry, &ws.book, cx));
-                        let offer = Offer {
-                            book: book.clone(),
-                            seq: done.entry.seq,
-                            redo: !redo,
-                        };
-                        ws.notice(text, Some(offer), cx);
+                        let dead = done.entry.state == "dead";
+                        // A restored snapshot is taken back whole or not at
+                        // all: written in since, it stays, and why is said.
+                        if dead && done.outcome.kept && done.entry.command == RESTORE {
+                            let why = if redo {
+                                keys::entry_snapshot::REDO_CHANGED
+                            } else {
+                                keys::entry_snapshot::UNDO_CHANGED
+                            };
+                            ws.toast_error(crate::t(cx, why), cx);
+                        } else {
+                            let text = text.unwrap_or_else(|| describe(&done.entry, &ws.book, cx));
+                            // Others wrote over it since: said, with nothing
+                            // to take back when none of the step went back.
+                            let text = if done.outcome.kept {
+                                offer_text(text, &crate::t(cx, keys::shell_ui::UNDO_KEPT))
+                            } else {
+                                text
+                            };
+                            let offer = (!dead).then(|| Offer {
+                                book: book.clone(),
+                                seq: done.entry.seq,
+                                redo: !redo,
+                            });
+                            ws.notice(text, offer, cx);
+                        }
                     }
                     Ok(_) => {}
                     Err(error) => {
                         log::warn!("undo in the book failed: {error}");
-                        let text = match error {
-                            WsError::StepPassed if redo => keys::entry_snapshot::REDO_CHANGED,
-                            WsError::StepPassed => keys::entry_snapshot::UNDO_CHANGED,
-                            _ => keys::common::SAVE_FAILED,
-                        };
-                        let text = crate::t(cx, text);
+                        let text = crate::t(cx, keys::common::SAVE_FAILED);
                         ws.toast_error(text, cx);
                     }
                 }

@@ -749,7 +749,13 @@ pub fn lossy_sentence(key: &str) -> Option<Key> {
         "material-embed-dropped" => k::lossy::MATERIAL_EMBED_DROPPED,
         "comment-priority-dropped" => k::lossy::COMMENT_PRIORITY_DROPPED,
         "heading-level-clamped" | "indent-clamped" => k::lossy::HEADING_OR_INDENT_CLAMPED,
-        "built-in-relation-type-dropped" => k::lossy::BUILT_IN_RELATION_TYPE_DROPPED,
+        // One for each relation under it that came over
+        // (`built-in-relation-type-dropped`, the type itself, is
+        // bookkeeping).
+        "built-in-relation-kept" => k::lossy::BUILT_IN_RELATION_KEPT,
+        // One for each act, and for each chapter moved along the scale.
+        "act-became-pin" => k::lossy::ACT_BECAME_PIN,
+        "timeline-opened" => k::lossy::TIMELINE_OPENED,
         // Each relation not brought over is counted once, under the first
         // of its ends that cannot come (the source end first); each is in
         // the receipt's originals (`relations`, `dropped`).
@@ -1332,7 +1338,9 @@ mod tests {
         "comment-priority-dropped",
         "heading-level-clamped",
         "indent-clamped",
-        "built-in-relation-type-dropped",
+        "built-in-relation-kept",
+        "act-became-pin",
+        "timeline-opened",
         "relation-image-end-dropped",
         "relation-pdf-end-dropped",
         "relation-comment-end-dropped",
