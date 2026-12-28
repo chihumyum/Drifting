@@ -50,6 +50,7 @@ impl AgentPanel {
         let running = matches!(self.restored.get(&key), Some(Restore::Running));
         let done = matches!(self.restored.get(&key), Some(Restore::Done { .. }));
         let selector = format!("agent-restore-{key}");
+        let said_id = SharedString::from(format!("agent-restore-said-{key}"));
         let undo = target.undo.clone();
         Some(
             div()
@@ -75,7 +76,7 @@ impl AgentPanel {
                 })
                 .children(said.map(|said| {
                     div()
-                        .id("agent-restore-said")
+                        .id(said_id)
                         .role(gpui::Role::Status)
                         .type_px(s.caption, s.line_caption)
                         .text_color(p.ink(3).solid())
