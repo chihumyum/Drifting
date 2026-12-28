@@ -514,9 +514,14 @@ impl SyncEngine {
             match result.status {
                 // Previews made on two devices may differ; either will do.
                 CommitStatus::Stored | CommitStatus::Present => {
-                    cycle
+                    if !cycle
                         .library
-                        .mark_asset_uploaded(&asset.asset_id, asset.variant)?;
+                        .mark_asset_uploaded(&asset.asset_id, asset.variant)?
+                    {
+                        cycle
+                            .library
+                            .purge_discarded_asset(&asset.book_id, &asset.asset_id)?;
+                    }
                     cycle.report.uploaded_assets += 1;
                 }
                 CommitStatus::Quota => full = true,
