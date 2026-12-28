@@ -3702,13 +3702,13 @@ fn autosave_echo_with_auto_links_preserves_local_undo_stack(cx: &mut TestAppCont
             .cloned()),
         editor.read_with(cx, |ed, cx| ed.rich_value(cx)),
     );
-    assert_ne!(
+    // The name linked by itself is linked alike in the box (RMS-020).
+    assert_eq!(
         view.read_with(cx, |v, _| v
             .v3_snapshot()
             .and_then(|s| s.rich_body(&cid))
             .cloned()),
         Some(editor.read_with(cx, |ed, cx| ed.rich_value(cx))),
-        "server snapshot differs from local editor rich value after link enrichment"
     );
 
     cx.simulate_keystrokes("secondary-z");

@@ -398,6 +398,95 @@ fn rich_comment_create_lists_clean_linked_text_and_persists_full_rich_text() {
     ));
 }
 
+/// The comment editor links a name as it is typed. In the comment it is an
+/// automatic link, over the words as written: an alias reads as the alias
+/// (RMS-020, X-imp-1: it read as the title, was stored so by the next edit,
+/// and stayed a link with the switches off). A renamed title reads anew.
+#[test]
+fn a_name_typed_in_a_comment_stays_as_written_and_links_by_itself() {
+    let e = env();
+    let book = e.book();
+    let hai = create_entry(&e, &book, "tpl-character", "林海");
+    e.out(
+        "module.set_field",
+        json!({"book": book, "entry": hai, "module": "mod-fields", "field": "aliases", "value": ["老林"]}),
+    );
+    e.out(
+        "entry.set_auto_link",
+        json!({"book": book, "id": hai, "auto_link": true}),
+    );
+    let run = |text: &str, manual: Option<bool>| RichRun {
+        text: text.into(),
+        marks: RichMarks {
+            entity: manual.map(|_| hai.clone()),
+            entity_manual: manual == Some(true),
+            ..RichMarks::default()
+        },
+    };
+    let body = |runs: Vec<RichRun>| {
+        CommentBodyIn::Rich(RichText {
+            blocks: vec![RichBlock {
+                style: RichBlockStyle::default(),
+                runs,
+            }],
+        })
+    };
+    let id = e.out(
+        "comment.create",
+        json!({"book": book, "body": body(vec![
+            run("老林", Some(false)),
+            run("这句太硬，", None),
+            run("林海", Some(false)),
+            run("不会问", None),
+            run("老林", Some(true)),
+        ])}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let read = |auto_links: bool| {
+        let rich = read_rich_shown(&e, &book, &id, auto_links);
+        let links = rich.to_linked().links;
+        (
+            rich.plain_text(),
+            links
+                .iter()
+                .map(|l| (l.start, l.manual))
+                .collect::<Vec<_>>(),
+        )
+    };
+    let text = "老林这句太硬，林海不会问老林";
+    let all = vec![(0, false), (7, false), (12, true)];
+    assert_eq!(read(true), (text.to_owned(), all.clone()));
+    assert_eq!(comment_row(&e, &book, &id)["body"]["text"], text);
+    assert_eq!(
+        read(false),
+        (text.to_owned(), vec![(12, true)]),
+        "with the author's switch off only the one picked with @ is a link"
+    );
+
+    // Renamed: the title reads as it is now, the alias as written, and an
+    // edit of the comment as it reads keeps each what it was.
+    e.out(
+        "entry.update",
+        json!({"book": book, "id": hai, "title": "林山"}),
+    );
+    let renamed = "老林这句太硬，林山不会问老林";
+    assert_eq!(read(true), (renamed.to_owned(), all.clone()));
+    let mut edited = read_rich_shown(&e, &book, &id, true);
+    edited.blocks[0].runs.push(run("。", None));
+    e.out(
+        "comment.update",
+        json!({"book": book, "id": id, "body": CommentBodyIn::Rich(edited)}),
+    );
+    assert_eq!(read(true), (format!("{renamed}。"), all));
+    assert_eq!(
+        read_rich(&e, &book, &id).plain_text(),
+        format!("{renamed}。"),
+        "stored as written"
+    );
+}
+
 #[test]
 fn formatting_only_update_commits_undoes_redoes_across_reopen_and_detects_conflict() {
     let mut e = env();

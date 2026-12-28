@@ -77,6 +77,7 @@ fn planned_body(
             stored,
             &linked_in,
             cx.workspace().auto_links(),
+            false,
         )?)),
         Ok(rich) => {
             let rich = rich.normalized();
@@ -89,6 +90,7 @@ fn planned_body(
                 stored,
                 &linked_in,
                 cx.workspace().auto_links(),
+                matches!(cx.actor(), crate::Actor::User),
             )?;
             Ok(PlannedBody::Rich(rich.with_links(&planned.links)))
         }

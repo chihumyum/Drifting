@@ -1186,6 +1186,22 @@ impl Entry {
         set
     }
 
+    /// What a live link to this entry reads as in a comment or a relation's
+    /// description (`kernel-v5.md` §19), saved over `words`: those words while
+    /// they are one of its aliases (the author calls it that), else its title
+    /// now (it was renamed since).
+    pub fn link_words(
+        &self,
+        words: &str,
+        templates: &BTreeMap<EntryTemplateId, EntryTemplate>,
+    ) -> String {
+        if words != self.title && self.aliases(templates).contains(words) {
+            words.to_owned()
+        } else {
+            self.title.clone()
+        }
+    }
+
     /// Effective primary membership host: `Some` only if `self.primary` is in
     /// the entry's valid memberships (`V3-MEMBERSHIP-RULES`).
     pub fn effective_primary(&self, valid_hosts: &BTreeSet<EntryId>) -> Option<&EntryId> {
