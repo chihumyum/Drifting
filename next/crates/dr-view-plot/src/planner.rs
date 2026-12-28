@@ -1518,7 +1518,7 @@ impl PlotPlanner {
                             .font_weight(weight::MEDIUM)
                             .child(title),
                     )
-                    .child(div().flex_none().child(t(cx, k::TITLE))),
+                    .child(div().min_w_0().truncate().child(t(cx, k::TITLE))),
             )
             .trailing(self.tools(window, cx))
     }
@@ -2250,7 +2250,7 @@ impl Render for ClearDialog {
                     .body(
                         div()
                             .text_color(Theme::of(window, cx).palette.ink(2).solid())
-                            .child(t(cx, k::CLEAR_CONFIRM)),
+                            .child(t(cx, dr_i18n::keys::k4_pages::CLEAR_GRID_CONFIRM)),
                     )
                     .on_close(close)
                     .action(
