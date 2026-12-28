@@ -1164,6 +1164,7 @@ impl ProseEditor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.pending_marks.clear();
         self.reveal_cursor();
         self.reset_blink(cx);
         window.notify_text_input_changed(&self.focus);
