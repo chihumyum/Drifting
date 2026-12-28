@@ -1123,25 +1123,13 @@ fn rename_keeps_its_displayed_guard_through_refresh_and_only_explicit_retry_reba
 }
 
 #[gpui::test]
-fn pin_edits_reject_hidden_fields_and_creation_cannot_replace_an_existing_pin(
-    cx: &mut TestAppContext,
-) {
+fn creation_cannot_replace_an_existing_pin(cx: &mut TestAppContext) {
     use dr_view_timeline::v3::PinEdit;
     let (_dir, lib, id) = seed();
     let (view, target, pin) = pin_only_target(&lib, &id);
     let original = view.pins.iter().find(|p| p.id == pin).unwrap().clone();
     call(&lib, "entry.trash", json!({"book":id,"id":target}));
     let (host, cx) = visual(cx, &lib, &id);
-    for edit in [
-        PinEdit::Label("Synthetic rejected rename".into()),
-        PinEdit::Color(Some("#654321".into())),
-        PinEdit::At(7.),
-        PinEdit::Bind(None),
-    ] {
-        rejected_without_book_write(&host, &lib, &id, cx, |t, cx| {
-            t.update(cx, |t, cx| t.edit_pin(pin.clone(), edit, cx));
-        });
-    }
     rejected_without_book_write(&host, &lib, &id, cx, |t, cx| {
         let mut stale = original.clone();
         stale.entry = None;
@@ -2258,6 +2246,46 @@ fn the_lane_name_column_is_pulled_wider_and_narrower_and_remembered(cx: &mut Tes
         "at most its widest, the scale keeping its room in a {panel} px panel"
     );
     assert_eq!(kept(cx), Some(f64::from(widest)));
+}
+
+/// TRL-027: a pin whose entry is in Recently Deleted is renamed like any
+/// other, and is bound again once the entry is back.
+#[gpui::test]
+fn a_pin_of_a_deleted_entry_is_edited_and_keeps_its_binding(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (host, cx) = visual(cx, &lib, &id);
+    let view = call(&lib, "timeline_view.list", json!({"book":id}))[0].clone();
+    let entry = view["placements"][0]["entry"].as_str().unwrap().to_owned();
+    let view = view["id"].as_str().unwrap().to_owned();
+    call(
+        &lib,
+        "timeline_view.put_pin",
+        json!({"book":id,"view":view,"pin":{"id":"pin-bound","at":1.0,"label":"出场","entry":entry}}),
+    );
+    call(&lib, "entry.trash", json!({"book":id,"id":entry}));
+    refresh(&host, &lib, &id, cx);
+    let pin = |lib: &Library| {
+        call(lib, "timeline_view.list", json!({"book":id}))[0]["pins"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["id"] == "pin-bound")
+            .unwrap()
+            .clone()
+    };
+    assert!(pin(&lib)["entry"].is_null());
+    host.update(cx, |host, cx| {
+        host.timeline.update(cx, |t, cx| {
+            t.edit_pin(
+                "pin-bound".into(),
+                dr_view_timeline::v3::PinEdit::Label("改过名".into()),
+                cx,
+            )
+        })
+    });
+    wait(cx, |_| pin(&lib)["label"] == "改过名");
+    call(&lib, "entry.restore", json!({"book":id,"id":entry}));
+    assert_eq!(pin(&lib)["entry"], json!(entry));
 }
 
 /// XPL-004: a pin another build or device put on the millionth layer is on

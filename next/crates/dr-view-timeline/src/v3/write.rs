@@ -140,7 +140,15 @@ fn covers(raw: &Value, expected: &Value) -> bool {
 }
 
 pub(super) fn complete_pin(raw: Option<&Value>, pin: &TimelinePin) -> Result<(), WsError> {
-    require_coverage(raw, &record(pin, "id")?)
+    let mut raw = raw.cloned();
+    // A binding to an entry in Recently Deleted reads as none; the write
+    // keeps it.
+    if pin.entry.is_none()
+        && let Some(raw) = raw.as_mut().and_then(Value::as_object_mut)
+    {
+        raw.remove("entry");
+    }
+    require_coverage(raw.as_ref(), &record(pin, "id")?)
 }
 
 fn require_coverage(raw: Option<&Value>, expected: &Value) -> Result<(), WsError> {
@@ -620,7 +628,6 @@ mod tests {
             ("label", json!("Synthetic hidden label")),
             ("color", json!("#654321")),
             ("row", json!(2)),
-            ("entry", json!("synthetic-hidden-target")),
             ("future_field", json!({"synthetic":"retained"})),
         ] {
             let mut changed = raw.clone();

@@ -165,8 +165,9 @@ op! {
             }
         }
         let mut pins = BTreeSet::new();
-        for pin in &tv.pins {
+        for pin in &mut tv.pins {
             pin_ok(&v, pin, old.as_ref())?;
+            keep_unseen_binding(&v, pin, old.as_ref());
             if !pins.insert(&pin.id) {
                 return Err(WsError::invalid("duplicate pin"));
             }
@@ -760,6 +761,21 @@ fn pin_ok(v: &BookViewV3<'_>, pin: &m::TimelinePin, view: Option<&m::TimelineVie
     }
     Ok(())
 }
+/// A binding to an entry in Recently Deleted reads as none, so whoever writes
+/// the pin back does not name it: it stays, and is back with its entry.
+fn keep_unseen_binding(
+    v: &BookViewV3<'_>,
+    pin: &mut m::TimelinePin,
+    view: Option<&m::TimelineView>,
+) {
+    if pin.entry.is_some() {
+        return;
+    }
+    pin.entry = view
+        .and_then(|view| view.pins.iter().find(|p| p.id == pin.id))
+        .and_then(|stored| stored.entry.clone())
+        .filter(|entry| v.entry_raw(entry).is_some_and(|e| e.is_trashed()));
+}
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 pub struct PinIn {
     pub book: String,
@@ -771,8 +787,9 @@ op! {
         let s = cx.book_v3(&input.book)?;
         let v = s.reader_v3.view();
         let tv = view(&v, &input.view)?;
-        let p: m::TimelinePin = convert(input.pin)?;
+        let mut p: m::TimelinePin = convert(input.pin)?;
         pin_ok(&v, &p, Some(&tv))?;
+        keep_unseen_binding(&v, &mut p, Some(&tv));
         let id = p.id.clone();
         let vid = tv.id.clone();
         let replaced = rec(CollectionV3::TimelineViews, &vid).at(["pins", id.as_str()]);
