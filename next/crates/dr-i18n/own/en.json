@@ -322,7 +322,6 @@
       "formulasDropped_other": "{{count}} formulas weren't imported",
       "imagesDropped_one": "{{count}} image wasn't imported",
       "imagesDropped_other": "{{count}} images weren't imported",
-      "notUtf8": "Not UTF-8 text; some characters were replaced",
       "propertiesDropped": "The properties at the top of the file weren't imported",
       "textBoxesDropped_one": "{{count}} text box wasn't imported",
       "textBoxesDropped_other": "{{count}} text boxes weren't imported",

@@ -745,7 +745,6 @@
       "formulasDropped_other": "{{count}} fórmulas não foram importadas",
       "imagesDropped_one": "{{count}} imagem não foi importada",
       "imagesDropped_other": "{{count}} imagens não foram importadas",
-      "notUtf8": "Não é texto UTF-8; alguns caracteres foram substituídos",
       "propertiesDropped": "As propriedades no início do arquivo não foram importadas",
       "textBoxesDropped_many": "{{count}} caixas de texto não foram importadas",
       "textBoxesDropped_one": "{{count}} caixa de texto não foi importada",
@@ -1881,7 +1880,6 @@
     "privacy": {
       "copyDiagnostics": "Copiar resumo",
       "crashLogs": "Enviar diagnósticos de falha automaticamente",
-      "crashLogsDesc": "Envia ao mantenedor locais de erros sem dados sensíveis, versão e plataforma para diagnosticar falhas. Não inclui texto do manuscrito e pode ser desativado a qualquer momento.",
       "crashReportsDesc": "Envia ao mantenedor o local dos erros, a versão e o sistema para diagnosticar falhas, sem seu nome de usuário nem as variáveis de ambiente. Em um computador, o relatório de uma falha leva um pequeno trecho da memória, que pode conter algumas palavras do manuscrito em uso. Pode ser desativado a qualquer momento.",
       "dataUsage": "Uso de dados",
       "diagnostics": "Resumo de diagnóstico sem dados sensíveis",

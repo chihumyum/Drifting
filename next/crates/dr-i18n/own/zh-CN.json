@@ -306,7 +306,6 @@
       "footnotesDropped_other": "{{count}} 条脚注没有导入",
       "formulasDropped_other": "{{count}} 个公式没有导入",
       "imagesDropped": "{{count}} 张图片没有导入",
-      "notUtf8": "不是 UTF-8 文本，有些字符被替换了",
       "propertiesDropped": "文件开头的属性没有导入",
       "textBoxesDropped_other": "{{count}} 个文本框没有导入",
       "unknownEncoding": "认不出这个文件的文字编码，有些字会变成乱码"

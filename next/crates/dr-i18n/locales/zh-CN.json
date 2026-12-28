@@ -716,7 +716,6 @@
       "footnotesDropped_other": "{{count}} 条脚注没有导入",
       "formulasDropped_other": "{{count}} 个公式没有导入",
       "imagesDropped": "{{count}} 张图片没有导入",
-      "notUtf8": "不是 UTF-8 文本，有些字符被替换了",
       "propertiesDropped": "文件开头的属性没有导入",
       "textBoxesDropped_other": "{{count}} 个文本框没有导入",
       "unknownEncoding": "认不出这个文件的文字编码，有些字会变成乱码"
@@ -1835,7 +1834,6 @@
     "privacy": {
       "copyDiagnostics": "复制摘要",
       "crashLogs": "自动发送故障诊断",
-      "crashLogsDesc": "发送脱敏的错误位置、版本和系统信息，帮助维护者排查故障；不包含正文。可随时关闭。",
       "crashReportsDesc": "发送错误位置、版本和系统信息，帮助维护者排查故障；不带用户名和环境变量。电脑上的崩溃报告附有一小段内存，可能夹带几句正在处理的正文。可随时关闭。",
       "dataUsage": "数据使用",
       "diagnostics": "脱敏诊断摘要",

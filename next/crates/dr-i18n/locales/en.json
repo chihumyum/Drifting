@@ -734,7 +734,6 @@
       "formulasDropped_other": "{{count}} formulas weren't imported",
       "imagesDropped_one": "{{count}} image wasn't imported",
       "imagesDropped_other": "{{count}} images weren't imported",
-      "notUtf8": "Not UTF-8 text; some characters were replaced",
       "propertiesDropped": "The properties at the top of the file weren't imported",
       "textBoxesDropped_one": "{{count}} text box wasn't imported",
       "textBoxesDropped_other": "{{count}} text boxes weren't imported",
@@ -1860,7 +1859,6 @@
     "privacy": {
       "copyDiagnostics": "Copy summary",
       "crashLogs": "Send fault diagnostics automatically",
-      "crashLogsDesc": "Send sanitized error locations, version and platform to the maintainer to diagnose failures. No manuscript text is included. You can turn this off at any time.",
       "crashReportsDesc": "Send error locations, version and system to the maintainer to diagnose failures, without your user name or environment variables. On a computer, a crash report carries a small piece of memory, which may hold a few words of the manuscript being worked on. You can turn this off at any time.",
       "dataUsage": "Data use",
       "diagnostics": "Sanitized diagnostic summary",

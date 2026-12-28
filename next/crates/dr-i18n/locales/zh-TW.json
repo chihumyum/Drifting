@@ -720,7 +720,6 @@
       "footnotesDropped_other": "{{count}} 則註腳沒有匯入",
       "formulasDropped_other": "{{count}} 個公式沒有匯入",
       "imagesDropped": "{{count}} 張圖片沒有匯入",
-      "notUtf8": "不是 UTF-8 文字，有些字元被替換了",
       "propertiesDropped": "檔案開頭的屬性沒有匯入",
       "textBoxesDropped_other": "{{count}} 個文字方塊沒有匯入",
       "unknownEncoding": "認不出這個檔案的文字編碼，有些字會變成亂碼"
@@ -1844,7 +1843,6 @@
     "privacy": {
       "copyDiagnostics": "複製摘要",
       "crashLogs": "自動傳送故障診斷資訊",
-      "crashLogsDesc": "向維護者傳送去除敏感資訊的錯誤位置、版本及平台資料，以利診斷。不含書稿文字，可隨時關閉。",
       "crashReportsDesc": "向維護者傳送錯誤位置、版本及系統資訊，協助診斷；不含使用者名稱與環境變數。電腦上的當機報告會附上一小段記憶體內容，可能夾帶幾句正在處理的書稿文字。可隨時關閉。",
       "dataUsage": "資料使用",
       "diagnostics": "去除敏感資訊的診斷摘要",

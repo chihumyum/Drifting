@@ -745,7 +745,6 @@
       "formulasDropped_other": "{{count}} formules n'ont pas été importées",
       "imagesDropped_one": "{{count}} image n'a pas été importée",
       "imagesDropped_other": "{{count}} images n'ont pas été importées",
-      "notUtf8": "Ce n'est pas du texte UTF-8 ; certains caractères ont été remplacés",
       "propertiesDropped": "Les propriétés en tête du fichier n'ont pas été importées",
       "textBoxesDropped_many": "{{count}} zones de texte n'ont pas été importées",
       "textBoxesDropped_one": "{{count}} zone de texte n'a pas été importée",
@@ -1881,7 +1880,6 @@
     "privacy": {
       "copyDiagnostics": "Copier le résumé",
       "crashLogs": "Envoyer automatiquement les diagnostics d’erreur",
-      "crashLogsDesc": "Envoie au responsable des emplacements d’erreur expurgés, la version et la plateforme pour diagnostiquer les pannes. Aucun texte de manuscrit. Désactivable à tout moment.",
       "crashReportsDesc": "Envoie au responsable l’emplacement des erreurs, la version et le système pour diagnostiquer les pannes, sans votre nom d’utilisateur ni les variables d’environnement. Sur un ordinateur, un rapport de plantage contient un petit extrait de la mémoire, où peuvent figurer quelques mots du manuscrit en cours. Désactivable à tout moment.",
       "dataUsage": "Utilisation des données",
       "diagnostics": "Résumé de diagnostic expurgé",

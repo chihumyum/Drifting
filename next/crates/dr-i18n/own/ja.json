@@ -311,7 +311,6 @@
       "footnotesDropped_other": "脚注 {{count}} 件はインポートされませんでした",
       "formulasDropped_other": "数式 {{count}} 個はインポートされませんでした",
       "imagesDropped": "{{count}} 枚の画像はインポートされませんでした",
-      "notUtf8": "UTF-8 のテキストではないため、一部の文字を置き換えました",
       "propertiesDropped": "ファイル先頭のプロパティはインポートされませんでした",
       "textBoxesDropped_other": "テキストボックス {{count}} 個はインポートされませんでした",
       "unknownEncoding": "このファイルの文字コードを判別できないため、一部の文字が化けます"

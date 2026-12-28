@@ -745,7 +745,6 @@
       "formulasDropped_other": "{{count}} fórmulas no se importaron",
       "imagesDropped_one": "No se importó {{count}} imagen",
       "imagesDropped_other": "No se importaron {{count}} imágenes",
-      "notUtf8": "No es texto UTF-8; se reemplazaron algunos caracteres",
       "propertiesDropped": "No se importaron las propiedades del principio del archivo",
       "textBoxesDropped_many": "{{count}} cuadros de texto no se importaron",
       "textBoxesDropped_one": "{{count}} cuadro de texto no se importó",
@@ -1881,7 +1880,6 @@
     "privacy": {
       "copyDiagnostics": "Copiar resumen",
       "crashLogs": "Enviar diagnóstico de fallos automáticamente",
-      "crashLogsDesc": "Envía al responsable ubicaciones de errores sin datos sensibles, versión y plataforma para diagnosticar fallos. No incluye texto del manuscrito y puedes desactivarlo cuando quieras.",
       "crashReportsDesc": "Envía al responsable la ubicación de los errores, la versión y el sistema para diagnosticar fallos, sin tu nombre de usuario ni las variables de entorno. En un ordenador, el informe de un cierre inesperado lleva un fragmento de memoria que puede contener unas palabras del manuscrito en uso. Puedes desactivarlo cuando quieras.",
       "dataUsage": "Uso de datos",
       "diagnostics": "Resumen de diagnóstico sin datos sensibles",

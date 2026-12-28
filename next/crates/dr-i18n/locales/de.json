@@ -734,7 +734,6 @@
       "formulasDropped_other": "{{count}} Formeln wurden nicht importiert",
       "imagesDropped_one": "{{count}} Bild wurde nicht importiert",
       "imagesDropped_other": "{{count}} Bilder wurden nicht importiert",
-      "notUtf8": "Kein UTF-8-Text; einige Zeichen wurden ersetzt",
       "propertiesDropped": "Die Eigenschaften am Anfang der Datei wurden nicht importiert",
       "textBoxesDropped_one": "{{count}} Textfeld wurde nicht importiert",
       "textBoxesDropped_other": "{{count}} Textfelder wurden nicht importiert",
@@ -1860,7 +1859,6 @@
     "privacy": {
       "copyDiagnostics": "Zusammenfassung kopieren",
       "crashLogs": "Fehlerdiagnosen automatisch senden",
-      "crashLogsDesc": "Sendet bereinigte Fehlerstellen, Version und Plattform zur Diagnose an den Betreuer. Kein Manuskripttext. Jederzeit abschaltbar.",
       "crashReportsDesc": "Sendet Fehlerstellen, Version und System zur Diagnose an den Betreuer, ohne Benutzernamen und Umgebungsvariablen. Auf einem Computer enthält ein Absturzbericht ein kleines Stück Arbeitsspeicher, in dem einige Wörter des gerade bearbeiteten Manuskripts stehen können. Jederzeit abschaltbar.",
       "dataUsage": "Datennutzung",
       "diagnostics": "Bereinigte Diagnosezusammenfassung",

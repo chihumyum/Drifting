@@ -331,7 +331,6 @@
       "formulasDropped_other": "{{count}} fórmulas no se importaron",
       "imagesDropped_one": "No se importó {{count}} imagen",
       "imagesDropped_other": "No se importaron {{count}} imágenes",
-      "notUtf8": "No es texto UTF-8; se reemplazaron algunos caracteres",
       "propertiesDropped": "No se importaron las propiedades del principio del archivo",
       "textBoxesDropped_many": "{{count}} cuadros de texto no se importaron",
       "textBoxesDropped_one": "{{count}} cuadro de texto no se importó",
