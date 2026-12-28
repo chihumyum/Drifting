@@ -67,7 +67,17 @@ impl Workspace {
         self.nav.open_at(target.clone(), lines);
         self.visited_on_open_page(&target, cx);
         self.changed(cx);
-        if self.top_layer().is_none() {
+        // The snapshots are of the page that was there: they go with it.
+        // Another dialog may hold words, and keeps the keyboard.
+        let snapshots = self.dialog.as_ref().is_some_and(|dialog| {
+            (dialog.clone())
+                .downcast::<dr_view_history::EntryHistoryDialog>()
+                .is_ok_and(|dialog| !dialog.read(cx).is_busy())
+        });
+        if snapshots {
+            self.dialog = None;
+        }
+        if self.top_layer().is_none() && !self.modal() {
             self.refocus(window, cx);
         }
         true

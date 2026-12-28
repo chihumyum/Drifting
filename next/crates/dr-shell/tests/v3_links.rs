@@ -164,6 +164,39 @@ fn cold_and_live_system_urls_keep_the_module_and_line_range(cx: &mut TestAppCont
     assert!(links.drain_matching("open/").is_empty());
 }
 
+/// WIN-043: a link that came while the snapshots of a page were open changed
+/// the page behind them; they went on showing the page before, and neither
+/// had the keyboard.
+#[gpui::test]
+fn a_link_that_comes_closes_the_snapshots_of_the_page_it_leaves(cx: &mut TestAppContext) {
+    let (_dir, lib, book, entry, material) = fixture();
+    let links = DeepLinks::new(SCHEME);
+    links.push_all([address(&book, &entry).format(SCHEME)]);
+    let (view, cx) = setup(cx, &lib, &book, links.clone());
+    let here = target(&entry);
+    wait(&view, cx, |w, _| w.nav.current() == Some(&here));
+    view.update_in(cx, |w, window, cx| {
+        w.open_entry_history(entry.clone(), "First".into(), window, cx);
+        assert!(w.modal());
+    });
+    wait(&view, cx, |w, cx| {
+        let dialog = w.dialog.clone().unwrap();
+        (dialog.downcast::<dr_view_history::EntryHistoryDialog>())
+            .is_ok_and(|dialog| !dialog.read(cx).is_busy())
+    });
+    let mut link = address(&book, &material);
+    link.lines = None;
+    assert_eq!(links.push_all([link.format(SCHEME)]), 1);
+    let there = target(&material);
+    wait(&view, cx, |w, _| {
+        w.nav.current() == Some(&there) && w.editors.contains_key(&there.key())
+    });
+    view.update_in(cx, |w, window, cx| {
+        assert!(!w.modal());
+        assert!(w.focus_handle().contains_focused(window, cx));
+    });
+}
+
 #[gpui::test]
 fn document_addresses_preserve_targets_and_refuse_foreign_books(cx: &mut TestAppContext) {
     let (_dir, lib, book, entry, material) = fixture();
