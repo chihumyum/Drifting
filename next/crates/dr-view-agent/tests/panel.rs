@@ -2719,3 +2719,58 @@ fn on_a_phone_the_composer_stands_over_the_keyboard(cx: &mut TestAppContext) {
     }
     close(&views, &fixture, cx);
 }
+
+/// Y-r2c-11: the panel went on writing to a conversation the settings had
+/// cleared, or deleted since the App was last here, and could not.
+#[gpui::test]
+fn a_conversation_deleted_elsewhere_is_put_down(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let driver = Arc::new(ScriptedDriver::new(vec![
+        reply("答一"),
+        reply("答二"),
+        reply("答三"),
+    ]));
+    let (views, cx) = open(cx, &fixture, driver);
+    let controller = views
+        .hub
+        .read_with(cx, |hub, _| hub.controller.clone().unwrap());
+    let empty = |cx: &mut VisualTestContext| {
+        wait(cx, |cx| {
+            views.panel.read_with(cx, |panel, _| {
+                panel.is_settled() && panel.snapshot().is_none()
+            })
+        });
+    };
+    say(&views.panel, "问一", 1, cx);
+    let first = snapshot(&views.panel, cx).unwrap().conversation;
+
+    controller.clear_history(&fixture.books[0]).unwrap();
+    empty(cx);
+    say(&views.panel, "问二", 1, cx);
+    let second = snapshot(&views.panel, cx).unwrap().conversation;
+    assert_ne!(first, second);
+
+    let turn_to = |book: usize, cx: &mut VisualTestContext| {
+        views
+            .shell_window
+            .update(cx, |ws, window, cx| {
+                ws.open_book(fixture.books[book].as_str(), window, cx)
+            })
+            .unwrap();
+        wait(cx, |cx| {
+            views.shell.read_with(cx, |ws, _| {
+                ws.book_id == fixture.books[book].as_str() && !ws.book.is_empty()
+            })
+        });
+    };
+    turn_to(1, cx);
+    empty(cx);
+    controller
+        .delete_conversation(&fixture.books[0], &second)
+        .unwrap();
+    turn_to(0, cx);
+    empty(cx);
+    say(&views.panel, "问三", 1, cx);
+    assert_ne!(snapshot(&views.panel, cx).unwrap().conversation, second);
+    close(&views, &fixture, cx);
+}

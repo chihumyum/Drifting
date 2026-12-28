@@ -633,6 +633,12 @@ impl AgentPanel {
                             || !c.active.is_empty()
                             || !c.origin.as_ref().is_some_and(|o| o.side)
                     });
+                    // Deleted elsewhere: in the settings, before the App
+                    // was last closed, on another device.
+                    let (gone, selected) = match selected {
+                        Some(id) if controller.is_deleted(&id) => (Some(id), None),
+                        open => (None, open),
+                    };
                     let snapshot = selected
                         .as_ref()
                         .map(|id| controller.snapshot(&book, id))
@@ -659,7 +665,7 @@ impl AgentPanel {
                         .map(|r| controller.task_view(&r.session))
                         .transpose()?
                         .flatten();
-                    Ok::<_, String>((list, snapshot, drafts, rows, starters, task))
+                    Ok::<_, String>((list, gone, snapshot, drafts, rows, starters, task))
                 })
                 .await;
             let _ = this.update(cx, |panel, cx| {
@@ -668,7 +674,13 @@ impl AgentPanel {
                 }
                 panel.loading = false;
                 match result {
-                    Ok((list, snapshot, drafts, rows, starters, task)) => {
+                    Ok((list, gone, snapshot, drafts, rows, starters, task)) => {
+                        if gone.is_some() && panel.selected == gone {
+                            panel.selected = None;
+                            panel.fresh = true;
+                            panel.starters_due = true;
+                            panel.again = true;
+                        }
                         panel.continuity.task = task;
                         if let Some(ws) = panel
                             .ws
