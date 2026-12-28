@@ -501,12 +501,11 @@ fn no_connection_is_said_in_settings(cx: &mut TestAppContext) {
     assert!(notices(cx).is_empty());
 }
 
+/// Signed as the 0.2.1 file, but the bundle inside is 0.2.0's: said at once,
+/// not after a quit that installs nothing (UPD-013).
 #[gpui::test]
-fn a_bundle_of_another_version_is_not_installed_and_the_next_launch_says_so(
-    cx: &mut TestAppContext,
-) {
+fn a_bundle_of_another_version_is_refused_when_it_is_downloaded(cx: &mut TestAppContext) {
     let env = Env::new();
-    // Signed as the 0.2.1 file, but the bundle inside is 0.2.0's.
     env.publish(
         "0.2.1",
         &build(&env.key, "0.2.0", "0.2.1", false),
@@ -514,9 +513,70 @@ fn a_bundle_of_another_version_is_not_installed_and_the_next_launch_says_so(
     );
     let cx = start(cx, env.service("0.2.0", env.server.url(MANIFEST), MANUAL));
     check(cx);
-    assert_eq!(status(cx), Status::Ready(v("0.2.1")));
+    assert_eq!(status(cx), Status::Failed(Problem::Version));
+    assert!(env.kept().is_empty());
+}
+
+/// The Windows installer runs after the app has gone, so only the next
+/// launch knows whether it got to the end: the old version says it did not
+/// (WND-009).
+#[gpui::test]
+fn an_installer_that_did_not_finish_is_said_at_the_next_launch(cx: &mut TestAppContext) {
+    let env = Env::new();
+    env.publish(
+        "0.2.1",
+        &build(&env.key, "0.2.1", "0.2.1", false),
+        Serve::Bytes,
+    );
+    let started = Rc::new(RefCell::new(0));
+    let mut service = env.service("0.2.0", env.server.url(MANIFEST), MANUAL);
+    service.install = Install::Installer {
+        spawn: Rc::new({
+            let started = started.clone();
+            move |_| {
+                *started.borrow_mut() += 1;
+                Ok(())
+            }
+        }),
+        relaunch_args: Vec::new(),
+    };
+    let cx = start(cx, service);
+    check(cx);
     cx.update(|_, cx| Updates::restart(cx));
     cx.run_until_parked();
+    assert_eq!(*started.borrow(), 1);
+    cx.update(|_, cx| {
+        dr_view_update::init(env.service("0.2.0", env.server.url(MANIFEST), MANUAL), cx)
+    });
+    let said = say(cx, |cx| {
+        tf(
+            cx,
+            keys::settings::update::INSTALL_FAILED,
+            &[("version", &"0.2.1")],
+        )
+    });
+    assert_eq!(notices(cx)[0].text.to_string(), said);
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn a_folder_that_cannot_be_written_is_said_at_the_next_launch(cx: &mut TestAppContext) {
+    use std::os::unix::fs::PermissionsExt;
+    let env = Env::new();
+    env.publish(
+        "0.2.1",
+        &build(&env.key, "0.2.1", "0.2.1", false),
+        Serve::Bytes,
+    );
+    let folder = env.bundle.parent().unwrap().to_owned();
+    let mode = |mode| std::fs::set_permissions(&folder, PermissionsExt::from_mode(mode)).unwrap();
+    let cx = start(cx, env.service("0.2.0", env.server.url(MANIFEST), MANUAL));
+    check(cx);
+    assert_eq!(status(cx), Status::Ready(v("0.2.1")));
+    mode(0o555);
+    cx.update(|_, cx| Updates::restart(cx));
+    cx.run_until_parked();
+    mode(0o755);
     assert_eq!(env.installed_marker(), "v0.2.0", "left as it was");
     // The author asked to restart: the app reopens, still the old version.
     assert_eq!(env.reopened.borrow().len(), 1);
@@ -528,10 +588,24 @@ fn a_bundle_of_another_version_is_not_installed_and_the_next_launch_says_so(
         notices(cx)[0].text.to_string(),
         say(cx, |cx| tf(
             cx,
-            keys::settings::update::INSTALL_FAILED,
+            keys::settings::update::INSTALL_FAILED_ADMIN,
             &[("version", &"0.2.1")]
         ))
     );
+}
+
+/// UPD-030: what an install that was cut short left beside the app goes at
+/// the next launch, whether or not another update comes.
+#[gpui::test]
+fn a_launch_clears_what_a_cut_short_install_left(cx: &mut TestAppContext) {
+    let env = Env::new();
+    let left = env
+        .bundle
+        .with_file_name(format!(".Drifting.app.update-{}", "0".repeat(32)));
+    std::fs::create_dir_all(left.join("Contents")).unwrap();
+    start(cx, env.service("0.2.0", env.server.url(MANIFEST), MANUAL));
+    assert!(!left.exists());
+    assert_eq!(env.installed_marker(), "v0.2.0");
 }
 
 /// Settings › 关于 draws the row from M42's hook, whatever the state.

@@ -4,9 +4,9 @@
 //!
 //! - `installed.json`: the version the quit installed and its notes, so the
 //!   new version can say 「已更新到 Drifting …」 (0.1's
-//!   `drifting.updater.installed.v1`). Read only by that version: when the
-//!   Windows installer did not finish, the app that starts is still the old
-//!   one and the note is dropped.
+//!   `drifting.updater.installed.v1`). On Windows the
+//!   quit only starts the installer, so an older version that finds the note
+//!   knows the installer did not finish ([`Downloads::take_failure`]).
 //! - `install-failed.json`: the version a quit could not install and why
 //!   (the app's folder not writable, say), so the next launch can tell the
 //!   author. Dropped once that version or a later one is running.
@@ -104,8 +104,14 @@ impl Downloads {
     /// The update the last quit installed, when `current` is that version.
     /// Read once.
     pub fn take_installed(&self, current: &Version) -> Option<Installed> {
-        let installed: Installed = self.take(INSTALLED)?;
-        (Version::parse(&installed.version).ok()? == *current).then_some(installed)
+        let installed: Installed = self.read(INSTALLED)?;
+        let version = Version::parse(&installed.version).ok();
+        if version.as_ref().is_some_and(|v| v > current) {
+            // For `take_failure`.
+            return None;
+        }
+        self.forget(INSTALLED);
+        (version? == *current).then_some(installed)
     }
 
     pub fn record_failure(&self, version: &Version, problem: Problem) -> std::io::Result<()> {
@@ -119,10 +125,20 @@ impl Downloads {
     }
 
     /// What the last quit could not install, while that version is still
-    /// newer than `current`. Read once.
+    /// newer than `current`: it said so, or (on Windows) its installer never
+    /// got to the end. Read once, after [`Self::take_installed`].
     pub fn take_failure(&self, current: &Version) -> Option<InstallFailure> {
-        let failure: InstallFailure = self.take(INSTALL_FAILED)?;
-        (Version::parse(&failure.version).ok()? > *current).then_some(failure)
+        let failed: Option<InstallFailure> = self.read(INSTALL_FAILED);
+        let unfinished = self.read(INSTALLED).map(|i: Installed| InstallFailure {
+            version: i.version,
+            problem: Problem::Local,
+        });
+        self.forget(INSTALL_FAILED);
+        self.forget(INSTALLED);
+        failed
+            .into_iter()
+            .chain(unfinished)
+            .find(|f| Version::parse(&f.version).is_ok_and(|v| v > *current))
     }
 
     fn write(&self, name: &str, value: &impl Serialize) -> std::io::Result<()> {
@@ -133,11 +149,12 @@ impl Downloads {
         std::fs::rename(partial, path)
     }
 
-    fn take<T: for<'de> Deserialize<'de>>(&self, name: &str) -> Option<T> {
-        let path = self.dir.join(name);
-        let bytes = std::fs::read(&path).ok()?;
-        let _ = std::fs::remove_file(&path);
-        serde_json::from_slice(&bytes).ok()
+    fn read<T: for<'de> Deserialize<'de>>(&self, name: &str) -> Option<T> {
+        serde_json::from_slice(&std::fs::read(self.dir.join(name)).ok()?).ok()
+    }
+
+    fn forget(&self, name: &str) {
+        let _ = std::fs::remove_file(self.dir.join(name));
     }
 }
 
@@ -211,10 +228,23 @@ mod tests {
             })
         );
         assert_eq!(downloads.take_installed(&v("0.2.1")), None);
-        // The installer did not finish: the old version starts, and drops it.
+        // The installer did not finish: the old version starts, and says so
+        // once (WND-009).
         downloads.record_installed(&update).unwrap();
         assert_eq!(downloads.take_installed(&v("0.2.0")), None);
+        assert_eq!(
+            downloads.take_failure(&v("0.2.0")),
+            Some(InstallFailure {
+                version: "0.2.1".into(),
+                problem: Problem::Local
+            })
+        );
+        assert_eq!(downloads.take_failure(&v("0.2.0")), None);
         assert_eq!(downloads.take_installed(&v("0.2.1")), None);
+        // A still newer version came another way: nothing to say.
+        downloads.record_installed(&update).unwrap();
+        assert_eq!(downloads.take_installed(&v("0.2.2")), None);
+        assert_eq!(downloads.take_failure(&v("0.2.2")), None);
 
         downloads
             .record_failure(&v("0.2.1"), Problem::NeedsAdmin)

@@ -26,8 +26,9 @@
 //!   failed automatic check stays out of the notification center, as in
 //!   0.1, and is tried again at the next one.
 //! - **Afterwards** the new version says 「已更新到 Drifting x」 once; an
-//!   install that failed at quit (the app's folder not writable) is said at
-//!   the next launch.
+//!   install that failed at quit (the app's folder not writable, the app
+//!   opened from its disk image) or, on Windows, in the installer after it
+//!   is said at the next launch.
 //!
 //! The app calls [`init`] after `dr_shell::init` and the other views, so
 //! the quit hook runs last. docs/rust-rewrite/modules/m42-update.md has the
@@ -260,6 +261,13 @@ pub fn init(service: Service, cx: &mut App) {
     // The diagnostic summary's updater part, for Settings › Privacy and
     // the feedback dialog alike.
     dr_shell::settings::panel::set_update_diagnostics_hook(cx, snapshot);
+    // An install the last quit did not get to the end of.
+    if let Install::Bundle { bundle, .. } = &service.install {
+        let bundle = bundle.clone();
+        cx.background_executor()
+            .spawn(async move { update::install::remove_leftovers(&bundle) })
+            .detach();
+    }
     let mut installed_notes = None;
     if let Some(downloads) = &service.downloads {
         downloads.clean(&service.current);
@@ -277,10 +285,11 @@ pub fn init(service: Service, cx: &mut App) {
             Notifications::post(Source::Update, text, cx);
         }
         if let Some(failure) = downloads.take_failure(&service.current) {
-            let key = if failure.problem == Problem::NeedsAdmin {
-                keys::settings::update::INSTALL_FAILED_ADMIN
-            } else {
-                keys::settings::update::INSTALL_FAILED
+            use keys::settings::update as u;
+            let key = match failure.problem {
+                Problem::NeedsAdmin => u::INSTALL_FAILED_ADMIN,
+                Problem::ReadOnly => u::INSTALL_FAILED_READ_ONLY,
+                _ => u::INSTALL_FAILED,
             };
             let text = tf(cx, key, &[("version", &failure.version)]);
             Notifications::post(Source::Update, text, cx);
@@ -582,6 +591,7 @@ pub fn install_on_quit(cx: &mut App) {
     let update = waiting.update;
     let downloads = updates.service.downloads.clone();
     let started = Instant::now();
+    let deferred = matches!(updates.service.install, Install::Installer { .. });
     let installed: Result<(), Problem> = match &updates.service.install {
         Install::Bundle {
             bundle,
@@ -628,8 +638,14 @@ pub fn install_on_quit(cx: &mut App) {
     }
     if installed.is_ok() {
         log::info!(
-            "updates: {} put in place in {:.0} ms",
+            "updates: {} {} in {:.0} ms",
             update.version,
+            // On Windows the installer works after this process has gone.
+            if deferred {
+                "handed to its installer"
+            } else {
+                "put in place"
+            },
             started.elapsed().as_secs_f64() * 1000.0
         );
     }
@@ -676,7 +692,7 @@ fn refusal_words(problem: Problem) -> Key {
         Problem::Signature => u::REFUSED_SIGNATURE,
         Problem::Version => u::REFUSED_VERSION,
         Problem::WrongApp => u::REFUSED_APP,
-        Problem::NeedsAdmin | Problem::Local => u::LOCAL_ERROR,
+        Problem::NeedsAdmin | Problem::ReadOnly | Problem::Local => u::LOCAL_ERROR,
     }
 }
 
