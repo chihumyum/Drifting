@@ -1,7 +1,7 @@
 //! A patch module: editable title and text, with source references kept by F3.
 use crate::fields::guarded;
 use dr_shell::{
-    t,
+    hint, t,
     v3::{ModuleHost, Rendered},
 };
 use dr_ui::{
@@ -162,7 +162,7 @@ impl Patches {
                     cx,
                 )
                 .submit_on_enter()
-                .placeholder(t(cx, dr_i18n::keys::k4_pages::TITLE))
+                .placeholder(hint(dr_i18n::keys::k4_pages::TITLE))
                 .with_text(stored.0.clone())
             });
             let body = cx.new(|cx| {
@@ -171,7 +171,7 @@ impl Patches {
                     window,
                     cx,
                 )
-                .placeholder(t(cx, dr_i18n::keys::k4_pages::BODY))
+                .placeholder(hint(dr_i18n::keys::k4_pages::BODY))
                 .with_text(stored.1.clone())
             });
             let events = [title.clone(), body.clone()]

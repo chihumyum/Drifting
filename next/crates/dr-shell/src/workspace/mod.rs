@@ -2561,6 +2561,11 @@ impl Focusable for Workspace {
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(search) = &self.search {
+            let strings = crate::Strings::get(cx);
+            let (locale, platform) = (strings.locale(), strings.platform());
+            search.update(cx, |s, cx| s.set_locale(locale, platform, cx));
+        }
         self.right_drawn_before = std::mem::take(&mut self.right_drawn);
         if let Some(failure) = self.library_failure(cx) {
             return self.render_library_failure(failure, window, cx);

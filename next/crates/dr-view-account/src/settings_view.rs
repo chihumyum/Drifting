@@ -10,7 +10,7 @@ use dr_account::{
     crop_and_encode_avatar_with_transform, decode_avatar_source, validate_profile_name,
 };
 use dr_i18n::{Key, keys};
-use dr_shell::strings::tf;
+use dr_shell::strings::{hint, tf};
 use dr_shell::sync::SyncUsage;
 use dr_shell::t;
 use dr_ui::{
@@ -70,10 +70,10 @@ impl AccountSettingsView {
             .unwrap_or_default();
         let initial_user_id = shown_user.as_ref().map(|u| u.id.clone());
 
-        let name_ph = t(cx, h::DISPLAY_NAME);
-        let cur_pw_ph = t(cx, h::CURRENT_PASSWORD);
-        let new_pw_ph = t(cx, h::NEW_PASSWORD);
-        let conf_pw_ph = t(cx, h::CONFIRM_PASSWORD);
+        let name_ph = hint(h::DISPLAY_NAME);
+        let cur_pw_ph = hint(h::CURRENT_PASSWORD);
+        let new_pw_ph = hint(h::NEW_PASSWORD);
+        let conf_pw_ph = hint(h::CONFIRM_PASSWORD);
 
         let display_name = cx.new(|cx| {
             let mut f = TextField::new("account-display-name", window, cx)

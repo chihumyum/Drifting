@@ -4,7 +4,7 @@
 use dr_editor::page::{self, PageInfo, PageKind};
 use dr_i18n::keys;
 use dr_shell::pages::PageHost;
-use dr_shell::strings::{t, tf};
+use dr_shell::strings::{hint, t, tf};
 use dr_shell::workspace::editors::{editor_settings, page_gutter, phone_title};
 use dr_ui::{
     Theme,
@@ -86,7 +86,7 @@ impl PageHead {
         });
         let synopsis = cx.new(|cx| {
             TextArea::new(id("synopsis"), window, cx)
-                .placeholder(t(cx, keys::chapter_editor::SYNOPSIS_PLACEHOLDER))
+                .placeholder(hint(keys::chapter_editor::SYNOPSIS_PLACEHOLDER))
                 .with_text(page.synopsis.clone())
         });
         let mut subscriptions = vec![

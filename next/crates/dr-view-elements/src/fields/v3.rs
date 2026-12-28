@@ -3,6 +3,7 @@ use dr_i18n::keys;
 use dr_model::id::AssetFolderId;
 use dr_shell::{
     book::Book,
+    hint,
     pages::UsageFlash,
     strings::tf,
     t,
@@ -455,7 +456,7 @@ impl TypedFields {
         for def in self.host.module.config.defs.clone() {
             if def.field_type == "aliases" {
                 if !self.alias_inputs.contains_key(&def.id) {
-                    let ph = t(cx, keys::v3_shell::ALIASES_ADD);
+                    let ph = hint(keys::v3_shell::ALIASES_ADD);
                     let field = cx.new(|cx| {
                         TextField::new(
                             SharedString::from(format!(

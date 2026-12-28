@@ -14,7 +14,7 @@
 use std::rc::Rc;
 
 use dr_i18n::{Locale, keys, number::grouped};
-use dr_shell::{Settings, book::Book, t};
+use dr_shell::{Settings, book::Book, hint, t};
 use dr_ui::{
     Theme,
     components::{Button, Switch},
@@ -204,8 +204,8 @@ fn held(
 
 impl InlineState {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Home>) -> (Self, Vec<Subscription>) {
-        let untitled = t(cx, keys::common::UNTITLED);
-        let synopsis_placeholder = t(cx, keys::chapter_editor::SYNOPSIS_PLACEHOLDER);
+        let untitled = hint(keys::common::UNTITLED);
+        let synopsis_placeholder = hint(keys::chapter_editor::SYNOPSIS_PLACEHOLDER);
 
         let title = cx.new(|cx| {
             TextArea::new("v3-home-title", window, cx)

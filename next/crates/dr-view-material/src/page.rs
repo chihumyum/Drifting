@@ -297,7 +297,7 @@ impl MediaPage {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> MediaPage {
-        let untitled = t(cx, keys::top_timeline::untitled::LIBRARY_ITEM);
+        let untitled = dr_shell::hint(keys::top_timeline::untitled::LIBRARY_ITEM);
         let title = cx.new(|cx| {
             TextArea::new(
                 ElementId::Name(format!("material-title-{id}").into()),
@@ -307,7 +307,7 @@ impl MediaPage {
             .submit_on_enter()
             .placeholder(untitled)
         });
-        let hint = t(cx, keys::material_editor::DESCRIPTION_PLACEHOLDER);
+        let hint = dr_shell::hint(keys::material_editor::DESCRIPTION_PLACEHOLDER);
         let description = cx.new(|cx| {
             TextArea::new(
                 ElementId::Name(format!("material-description-{id}").into()),

@@ -470,7 +470,7 @@ fn feedback_for_the_service_waits_for_a_reply_to_address(cx: &mut TestAppContext
     // Signed out: the field opens empty and says it is required.
     let (text, placeholder) = cx.read(|cx| {
         let field = d.read(cx).contact_field().read(cx);
-        (field.text(), field.placeholder_text().clone())
+        (field.text(), field.placeholder_text(cx))
     });
     assert_eq!(text, "");
     let required = cx.read(|cx| dr_shell::t(cx, dr_i18n::keys::feedback::CONTACT_REQUIRED));
@@ -533,7 +533,7 @@ fn the_reply_to_field_opens_with_the_accounts_email(cx: &mut TestAppContext) {
         let dialog = d.read(cx);
         (
             dialog.contact_required(cx),
-            dialog.contact_field().read(cx).placeholder_text().clone(),
+            dialog.contact_field().read(cx).placeholder_text(cx),
         )
     });
     assert!(!required);

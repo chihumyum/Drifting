@@ -58,7 +58,7 @@ use super::Settings;
 use super::fonts;
 use super::registry::{self, InfoRow, Kind, RowAction, Section, SettingDef};
 use crate::keymap::{self, Shortcut};
-use crate::strings::{t, tf};
+use crate::strings::{hint, t, tf};
 use crate::workspace::{LEADING_INSET, TITLEBAR_HEIGHT};
 use crate::{ShellInfo, Strings};
 
@@ -157,13 +157,13 @@ fn matches(def: &SettingDef, q: &str, strings: &dr_i18n::I18n) -> bool {
 
 impl SettingsPanel {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let placeholder = t(cx, keys::settings::SEARCH_PLACEHOLDER);
+        let placeholder = hint(keys::settings::SEARCH_PLACEHOLDER);
         let search = cx.new(|cx| {
             TextField::new("settings-search", window, cx)
                 .placeholder(placeholder)
                 .icon(Icon::Search)
         });
-        let font_placeholder = t(cx, keys::settings::editor::FONT_SYSTEM_MANUAL_PLACEHOLDER);
+        let font_placeholder = hint(keys::settings::editor::FONT_SYSTEM_MANUAL_PLACEHOLDER);
         let initial_font = Settings::read(cx)
             .str(registry::FONT_FAMILY)
             .unwrap_or_default();

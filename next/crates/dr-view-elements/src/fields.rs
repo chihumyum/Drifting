@@ -19,7 +19,7 @@ use std::rc::Rc;
 
 use dr_i18n::keys;
 use dr_shell::book::Book;
-use dr_shell::{Services, Workspace, t};
+use dr_shell::{Services, Workspace, hint, t};
 use dr_ui::{
     Theme,
     fonts::Role,
@@ -223,7 +223,7 @@ impl Fields {
             .map(|row| {
                 let field = row.key.read(cx);
                 let text: SharedString = match field.display_text() {
-                    text if text.is_empty() => field.placeholder_text().clone(),
+                    text if text.is_empty() => field.placeholder_text(cx),
                     text => text.into(),
                 };
                 if text.is_empty() {
@@ -256,8 +256,8 @@ impl Fields {
     ) -> Row {
         self.made += 1;
         let n = self.made;
-        let key_hint = t(cx, keys::kv_editor::KEY_PLACEHOLDER);
-        let value_hint = t(cx, keys::kv_editor::VALUE_PLACEHOLDER);
+        let key_hint = hint(keys::kv_editor::KEY_PLACEHOLDER);
+        let value_hint = hint(keys::kv_editor::VALUE_PLACEHOLDER);
         let k = key.clone();
         let key_field = cx.new(|cx| {
             TextField::new(ElementId::Name(format!("field-key-{n}").into()), window, cx)

@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use dr_i18n::{Locale, keys};
 use dr_shell::actions::{Dismiss, ToggleNotifications};
-use dr_shell::strings::{tf, tp};
+use dr_shell::strings::{hint, tf, tp};
 use dr_shell::{Services, Settings, Workspace, t};
 use dr_ui::{
     Theme,
@@ -660,8 +660,8 @@ impl Shelf {
     }
 
     pub fn start_edit(&mut self, book: ShelfBook, window: &mut Window, cx: &mut Context<Self>) {
-        let name_hint = t(cx, keys::project_picker::form::NAME_PLACEHOLDER);
-        let summary_hint = t(cx, keys::all_projects::SUMMARY_PLACEHOLDER);
+        let name_hint = hint(keys::project_picker::form::NAME_PLACEHOLDER);
+        let summary_hint = hint(keys::all_projects::SUMMARY_PLACEHOLDER);
         let name = cx.new(|cx| {
             TextField::new("shelf-form-name", window, cx)
                 .placeholder(name_hint)

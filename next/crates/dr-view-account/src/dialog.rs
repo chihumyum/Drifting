@@ -10,7 +10,7 @@ use dr_i18n::{Key, keys};
 use dr_platform::web_sign_in::Answer;
 use dr_shell::dialogs::Close;
 use dr_shell::settings::registry;
-use dr_shell::strings::tf;
+use dr_shell::strings::{hint, tf};
 use dr_shell::t;
 use dr_ui::{
     Theme,
@@ -88,11 +88,11 @@ pub struct AuthDialog {
 
 /// What the empty password field says: how long a new one must be where one is
 /// chosen (registering, resetting); signing in, only that it is the password.
-fn password_placeholder(mode: AuthMode, cx: &App) -> SharedString {
+fn password_placeholder(mode: AuthMode) -> dr_ui::input::Hint {
     use keys::auth::fields as f;
     match mode {
-        AuthMode::SignUp | AuthMode::ForgotPassword => t(cx, f::PASSWORD_SIGNUP_PLACEHOLDER),
-        _ => t(cx, f::PASSWORD),
+        AuthMode::SignUp | AuthMode::ForgotPassword => hint(f::PASSWORD_SIGNUP_PLACEHOLDER),
+        _ => hint(f::PASSWORD),
     }
 }
 
@@ -109,11 +109,11 @@ fn new_password_length(password: &str, cx: &App) -> Option<SharedString> {
 impl AuthDialog {
     pub fn new(close: Close, window: &mut Window, cx: &mut Context<Self>) -> Self {
         use keys::auth::fields as f;
-        let pen_name_ph = t(cx, f::PEN_NAME_PLACEHOLDER);
-        let email_ph = t(cx, f::EMAIL_PLACEHOLDER);
-        let password_ph = password_placeholder(AuthMode::SignIn, cx);
-        let new_password_ph = t(cx, f::PASSWORD_SIGNUP_PLACEHOLDER);
-        let code_ph = t(cx, f::CODE_PLACEHOLDER);
+        let pen_name_ph = hint(f::PEN_NAME_PLACEHOLDER);
+        let email_ph = hint(f::EMAIL_PLACEHOLDER);
+        let password_ph = password_placeholder(AuthMode::SignIn);
+        let new_password_ph = hint(f::PASSWORD_SIGNUP_PLACEHOLDER);
+        let code_ph = hint(f::CODE_PLACEHOLDER);
 
         let pen_name = cx.new(|cx| {
             TextField::new("auth-pen-name", window, cx)
@@ -218,7 +218,7 @@ impl AuthDialog {
         if mode != AuthMode::EmailOtp && mode != AuthMode::ForgotPassword {
             self.otp_sent = false;
         }
-        let words = password_placeholder(mode, cx);
+        let words = password_placeholder(mode);
         self.password
             .update(cx, |field, cx| field.set_placeholder(words, cx));
         cx.notify();
@@ -1279,7 +1279,7 @@ mod tests {
                 window
                     .update(vcx, |d, _, cx| {
                         [&d.password, &d.confirm_password]
-                            .map(|field| field.read(cx).placeholder_text().clone())
+                            .map(|field| field.read(cx).placeholder_text(cx))
                     })
                     .expect("dialog")
             };

@@ -39,7 +39,7 @@ use gpui::{
 use gpui_prose::ProseEditor;
 use gpui_prose::input::find::{FindEvent, FindOptions, FindScope, FindStatus};
 
-use crate::strings::{t, tf};
+use crate::strings::{hint, t, tf};
 
 /// The bar's key context.
 pub const KEY_CONTEXT: &str = "DrFind";
@@ -128,14 +128,11 @@ impl FindBar {
     ) -> FindBar {
         let active_editor = active_editor.min(editors.len().saturating_sub(1));
         let prose = editors[active_editor].1.clone();
-        let placeholder = t(
-            cx,
-            if book {
-                keys::find_panel::BOOK_PLACEHOLDER
-            } else {
-                keys::find_panel::CURRENT_PLACEHOLDER
-            },
-        );
+        let placeholder = hint(if book {
+            keys::find_panel::BOOK_PLACEHOLDER
+        } else {
+            keys::find_panel::CURRENT_PLACEHOLDER
+        });
         // Prefill from a non-empty single-line selection, else restore earlier query.
         let selected_seed = {
             let p = prose.read(cx);
@@ -156,7 +153,7 @@ impl FindBar {
                 .bare()
                 .with_text(query)
         });
-        let replace_hint = t(cx, keys::find_panel::REPLACE_PLACEHOLDER);
+        let replace_hint = hint(keys::find_panel::REPLACE_PLACEHOLDER);
         let replace_field = cx.new(|cx| {
             TextField::new("replace-field", window, cx)
                 .placeholder(replace_hint)

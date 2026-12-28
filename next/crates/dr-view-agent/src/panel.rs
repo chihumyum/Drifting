@@ -284,7 +284,7 @@ impl AgentPanel {
         let side = beside.is_some();
         let on_skills = skills::OnSkills::default();
         let side_offer = skills::SideOffer::default();
-        let placeholder = t(cx, dr_i18n::keys::agent_aside::ASK);
+        let placeholder = dr_shell::hint(dr_i18n::keys::agent_aside::ASK);
         // One row on a phone, taller as it is written in.
         let rows = if dr_ui::touch::is_phone(cx) { 1.0 } else { 3.0 };
         let linked = cx.new(|cx| {

@@ -41,6 +41,7 @@ use gpui::{
 };
 use gpui_ime::{Change, LineComposer, Told};
 
+use super::hint::Hint;
 use super::{
     field::{
         Backspace, Cancel, Copy, Cut, Delete, DeleteToLineEnd, DeleteToLineStart,
@@ -162,7 +163,7 @@ pub struct TextArea {
     /// What the system's keyboard knows of the text (iOS, [`gpui_ime::told`]).
     told: Told<LineComposer>,
     history: EditHistory,
-    placeholder: SharedString,
+    placeholder: Hint,
     disabled: bool,
     submit_on_enter: bool,
     overflow: prose_linebreak::Overflow,
@@ -220,7 +221,7 @@ impl TextArea {
             focus,
             composer: LineComposer::default(),
             history: EditHistory::default(),
-            placeholder: SharedString::default(),
+            placeholder: Hint::default(),
             disabled: false,
             submit_on_enter: false,
             overflow: prose_linebreak::Overflow::Hang,
@@ -259,7 +260,7 @@ impl TextArea {
         self
     }
 
-    pub fn placeholder(mut self, text: impl Into<SharedString>) -> Self {
+    pub fn placeholder(mut self, text: impl Into<Hint>) -> Self {
         self.placeholder = text.into();
         self
     }
@@ -999,12 +1000,18 @@ impl TextArea {
 
     /// The text to shape and its runs: the placeholder in ink 4 when empty,
     /// the composition underlined.
-    fn shaping(&self, style: &TextStyle, p: &Palette) -> (SharedString, Vec<TextRun>, bool) {
+    fn shaping(
+        &self,
+        style: &TextStyle,
+        p: &Palette,
+        cx: &App,
+    ) -> (SharedString, Vec<TextRun>, bool) {
         let text = self.composer.text();
         if text.is_empty() {
-            let mut run = style.to_run(self.placeholder.len());
+            let hint = self.placeholder.words(cx);
+            let mut run = style.to_run(hint.len());
             run.color = p.ink(4).solid();
-            return (self.placeholder.clone(), vec![run], true);
+            return (hint, vec![run], true);
         }
         let run = style.to_run(text.len());
         if !self.links.is_empty() {
@@ -1658,7 +1665,7 @@ impl gpui::Element for AreaElement {
         cx: &mut App,
     ) -> (LayoutId, ()) {
         let p = Theme::of(window, cx).palette;
-        let (text, runs, _) = self.area.read(cx).shaping(&window.text_style(), p);
+        let (text, runs, _) = self.area.read(cx).shaping(&window.text_style(), p, cx);
         let overflow = self.area.read(cx).overflow;
         let (font_size, line_height) = metrics(window);
         let mut style = Style::default();
@@ -1693,7 +1700,7 @@ impl gpui::Element for AreaElement {
         let theme = Theme::of(window, cx);
         let p = theme.palette;
         let area = self.area.read(cx);
-        let (text, runs, placeholder) = area.shaping(&window.text_style(), p);
+        let (text, runs, placeholder) = area.shaping(&window.text_style(), p, cx);
         let (font_size, line_height) = metrics(window);
         let paragraphs = shape(
             &text,

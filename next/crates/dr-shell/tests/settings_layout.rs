@@ -189,6 +189,29 @@ fn the_title_beside_the_way_back_is_whole_or_not_there(cx: &mut TestAppContext) 
     }
 }
 
+/// What an empty field says follows the language while the field stays open:
+/// it used to keep the words of the language it was made in.
+#[gpui::test]
+fn an_empty_field_says_it_in_the_new_language(cx: &mut TestAppContext) {
+    init(cx);
+    let key = dr_i18n::keys::settings::SEARCH_PLACEHOLDER;
+    let (field, vcx) = cx.add_window_view(|window, cx| {
+        dr_ui::input::TextField::new("a-field", window, cx).placeholder(dr_shell::hint(key))
+    });
+    let mut said = std::collections::BTreeSet::new();
+    for locale in ["zh-CN", "de", "ja"] {
+        vcx.update(|_, cx| {
+            Settings::update(cx, |file| {
+                file.set(registry::UI_LOCALE, json!(locale), None).unwrap()
+            });
+        });
+        let words = field.read_with(vcx, |field, cx| field.placeholder_text(cx));
+        assert_eq!(words, vcx.update(|_, cx| dr_shell::t(cx, key)));
+        said.insert(words);
+    }
+    assert_eq!(said.len(), 3);
+}
+
 /// A long line of words in the control's place (the version) wraps inside
 /// the slip instead of running off its right edge.
 #[gpui::test]

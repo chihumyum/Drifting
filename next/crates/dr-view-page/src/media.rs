@@ -167,7 +167,7 @@ pub struct MediaModule {
 
 impl MediaModule {
     pub fn new(host: ModuleHost, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let find_ph = t(cx, keys::v5_files::FIND_FILE);
+        let find_ph = dr_shell::hint(keys::v5_files::FIND_FILE);
         let search_id = format!("media-pick-search-{}-{}", host.entry, host.module.id);
         let picker_search = cx.new(|cx| {
             TextField::new(ElementId::Name(search_id.into()), window, cx)
@@ -782,7 +782,7 @@ impl MediaModule {
             return;
         };
         let initial = item.caption.clone();
-        let placeholder = t(cx, keys::v5_files::MEDIA_CAPTION_PLACEHOLDER);
+        let placeholder = dr_shell::hint(keys::v5_files::MEDIA_CAPTION_PLACEHOLDER);
         let fid = format!(
             "media-cap-edit-{}-{}-{}",
             self.host.entry, self.host.module.id, item_id

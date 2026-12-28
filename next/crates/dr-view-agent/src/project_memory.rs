@@ -4,7 +4,7 @@ use crate::controller::AgentController;
 use dr_agent::memory::{self, ProjectSnapshot};
 use dr_i18n::keys;
 use dr_model::id::{BookId, MemoryId};
-use dr_shell::strings::{t, tf};
+use dr_shell::strings::{hint, t, tf};
 use dr_ui::{
     Theme,
     components::{Button, Dialog, EmptyState, IconButton, Layer, Place, float, paper, scroll_y},
@@ -190,7 +190,7 @@ impl ProjectMemoryView {
         let note = cx.new(|cx| {
             TextArea::new("project-memory-note", window, cx)
                 .framed(1.0)
-                .placeholder(t(cx, keys::phone::NOTE_MEMORY))
+                .placeholder(hint(keys::phone::NOTE_MEMORY))
         });
         if let Some(text) = cx.default_global::<Unsent>().0.remove(&view.book) {
             note.update(cx, |note, cx| note.set_text(&text, cx));

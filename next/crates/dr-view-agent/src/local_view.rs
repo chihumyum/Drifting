@@ -17,7 +17,7 @@
 use std::collections::HashMap;
 
 use dr_i18n::keys;
-use dr_shell::strings::t;
+use dr_shell::strings::{hint, t};
 use dr_ui::{
     Theme,
     components::{Button, PanelIconButton, SandCell},
@@ -128,11 +128,11 @@ impl LocalConnectionView {
             TextField::new("local-model-key", window, cx)
                 .secure(true)
                 .mono()
-                .placeholder(t(cx, keys::settings::byok_provider::KEY_PLACEHOLDER))
+                .placeholder(hint(keys::settings::byok_provider::KEY_PLACEHOLDER))
         });
         let model_name = cx.new(|cx| {
             TextField::new("local-model-name", window, cx)
-                .placeholder(t(cx, keys::v3_settings::local_models::MODEL_NAME))
+                .placeholder(hint(keys::v3_settings::local_models::MODEL_NAME))
         });
         let mut subscriptions = Vec::new();
         for field in [&address, &key] {
@@ -775,7 +775,7 @@ impl LocalConnectionView {
                 cx,
             )
             .small()
-            .placeholder(t(cx, keys::v3_settings::local_models::MODEL_NAME))
+            .placeholder(hint(keys::v3_settings::local_models::MODEL_NAME))
         });
         let id = server.to_owned();
         let subscription = cx.subscribe_in(&field, window, move |view, _, event, _, cx| {

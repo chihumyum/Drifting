@@ -43,6 +43,7 @@ use crate::{
 
 use gpui_ime::{Change, LineComposer, Told};
 
+use super::hint::Hint;
 use super::ime::{self, EditHistory, EditKind, EditSnapshot, Graphemes};
 
 actions!(
@@ -182,7 +183,7 @@ pub struct TextField {
     /// What the system's keyboard knows of the text (iOS, [`gpui_ime::told`]).
     told: Told<LineComposer>,
     history: EditHistory,
-    placeholder: SharedString,
+    placeholder: Hint,
     icon: Option<Icon>,
     meta: Option<SharedString>,
     disabled: bool,
@@ -239,7 +240,7 @@ impl TextField {
             focus,
             composer: LineComposer::default(),
             history: EditHistory::default(),
-            placeholder: SharedString::default(),
+            placeholder: Hint::default(),
             icon: None,
             meta: None,
             disabled: false,
@@ -264,7 +265,7 @@ impl TextField {
         }
     }
 
-    pub fn placeholder(mut self, text: impl Into<SharedString>) -> Self {
+    pub fn placeholder(mut self, text: impl Into<Hint>) -> Self {
         self.placeholder = text.into();
         self
     }
@@ -377,18 +378,15 @@ impl TextField {
     }
 
     /// The words shown while the field is empty (a search field has none).
-    pub fn placeholder_text(&self) -> &SharedString {
-        &self.placeholder
+    pub fn placeholder_text(&self, cx: &App) -> SharedString {
+        self.placeholder.words(cx)
     }
 
     /// Other words for the empty field (a password asked for signing in, then
     /// one being chosen).
-    pub fn set_placeholder(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
-        let text = text.into();
-        if self.placeholder != text {
-            self.placeholder = text;
-            cx.notify();
-        }
+    pub fn set_placeholder(&mut self, text: impl Into<Hint>, cx: &mut Context<Self>) {
+        self.placeholder = text.into();
+        cx.notify();
     }
 
     pub fn set_disabled(&mut self, disabled: bool, cx: &mut Context<Self>) {
@@ -1302,7 +1300,7 @@ impl gpui::Element for LineElement {
         let (text, color): (SharedString, _) = if composer.text().is_empty() {
             (
                 fitted(
-                    field.placeholder.clone(),
+                    field.placeholder.words(cx),
                     bounds.size.width,
                     &style,
                     font_size,

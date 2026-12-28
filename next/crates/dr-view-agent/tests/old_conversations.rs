@@ -412,7 +412,7 @@ fn the_search_box_finds_new_and_old_conversations_together(cx: &mut TestAppConte
     history(&views, cx);
     let field = views.panel.read_with(cx, |p, _| p.history_search());
     assert!(
-        field.read_with(cx, |f, _| f.placeholder_text().is_empty()),
+        field.read_with(cx, |f, cx| f.placeholder_text(cx).is_empty()),
         "no placeholder, as the book search has none"
     );
 

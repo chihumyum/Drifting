@@ -685,8 +685,8 @@ impl PlotPlanner {
         });
         let label = !matches!(field, Field::Cell(..));
         let placeholder = match field {
-            Field::Row(_) => Some(t(cx, k::ROW_PLACEHOLDER)),
-            Field::Col(_) => Some(t(cx, k::COLUMN_PLACEHOLDER)),
+            Field::Row(_) => Some(dr_shell::hint(k::ROW_PLACEHOLDER)),
+            Field::Col(_) => Some(dr_shell::hint(k::COLUMN_PLACEHOLDER)),
             Field::Cell(..) => None,
         };
         let area = cx.new(|cx| {

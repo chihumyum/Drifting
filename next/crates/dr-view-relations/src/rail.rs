@@ -39,7 +39,7 @@ use dr_model::v3::{EntryTextLink, LinkedText, RelationDirection, RelationSide};
 use dr_shell::book::Book;
 use dr_shell::nav::{Open, Target};
 use dr_shell::relations::{self as shell_rel, RailRow};
-use dr_shell::strings::t;
+use dr_shell::strings::{hint, t};
 use dr_shell::{Workspace, pages::LeftPanel};
 use dr_ui::anim::Tween;
 use dr_ui::input::{FieldEvent, TextField};
@@ -262,7 +262,7 @@ impl RelationsRail {
             TextField::new("relations-filter", window, cx)
                 .small()
                 .icon(sand::Icon::Search)
-                .placeholder(t(cx, keys::v5_relations::FIND))
+                .placeholder(hint(keys::v5_relations::FIND))
         });
         subs.push(cx.subscribe_in(
             &filter_field,

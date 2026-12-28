@@ -10,6 +10,7 @@ use dr_i18n::{Locale, keys, number::grouped};
 use dr_shell::{
     Services, Settings, Workspace,
     book::Book,
+    hint,
     nav::{Open, Target},
     t,
     workspace::EditorLook,
@@ -197,8 +198,8 @@ impl Home {
                 }));
             }
         });
-        let fact_key_ph = t(cx, keys::shell_ui::FACT_KEY_PLACEHOLDER);
-        let fact_val_ph = t(cx, keys::shell_ui::FACT_VALUE_PLACEHOLDER);
+        let fact_key_ph = hint(keys::shell_ui::FACT_KEY_PLACEHOLDER);
+        let fact_val_ph = hint(keys::shell_ui::FACT_VALUE_PLACEHOLDER);
         // A finger's fields are full size.
         let phone = dr_ui::touch::is_phone(cx);
         let sized = move |field: TextField| if phone { field } else { field.small() };
