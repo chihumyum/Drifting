@@ -21,7 +21,7 @@ asset_folder.trash           command  book     Move a folder of the asset librar
 book.get                     query    shared   Read book metadata and project word targets; aggregate counts use the statistics adapter.
 book.list                    query    shared   List the library's books (trashed ones when asked); a template's working copy is not one of them.
 book.purge                   command  library  Delete a book in Recently Deleted for good, now: its documents, history and assets on this device. Refused for a book not in the trash or still open in an editor. Cannot be undone.
-book.purge_expired           command  library  Delete for good every book whose 30 days in Recently Deleted are over (the shelf runs it a while after it opens, so a restore made on another device can arrive first). Cannot be undone.
+book.purge_expired           command  library  Delete for good every book whose 30 days in Recently Deleted are over, by the clock and by the days this device has seen pass; in an account's library only right after everything other devices did has arrived (the shelf runs it a while after it opens). Cannot be undone.
 book.restore                 command  book     Bring a book back from the trash.
 book.sequence                query    shared   Read the ordered book sequence: the whole project from the root, book prose only (empty when the project has no book).
 book.shelf                   query    shared   Everything the bookshelf shows, in one read: every book (not a template's working copy) with its counts, chapter words, creation, last change, and (in Recently Deleted) when it goes for good. Live books first, most recently changed first; then the trashed ones, most recently deleted first.

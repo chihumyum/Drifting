@@ -70,6 +70,29 @@ pub struct SyncNowOutput {
 pub trait SyncController: Send + Sync {
     fn status(&self) -> SyncStatusSnapshot;
     fn sync_now(&self) -> Result<SyncNowOutput>;
+    /// Runs a cycle now, unless the author paused sync. `None` unless
+    /// everything went up and everything the account has came down.
+    fn settle(&self) -> Option<Settled> {
+        None
+    }
+}
+
+/// This device and its account are in step.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Settled {
+    /// The service's clock (Unix milliseconds), if it told.
+    pub service_ms: Option<u64>,
+}
+
+/// Scope of the sync engine's rows in `local_state` (dr-sync's `memory`).
+pub const SYNC_STATE_SCOPE: &str = "sync-log";
+/// The account's stream the library syncs with.
+pub const STREAM_KEY: &str = "stream";
+
+/// Whether the library has synced with an account. Not after that account
+/// was deleted: then it is this device's alone.
+pub fn belongs_to_account(lib: &dr_store::Library) -> dr_store::Result<bool> {
+    Ok(lib.local_get(SYNC_STATE_SCOPE, STREAM_KEY)?.is_some())
 }
 
 /// Whether `info` is a body or template a project registered and no editor

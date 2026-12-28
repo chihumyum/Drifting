@@ -961,6 +961,13 @@ impl Workspace {
                         None
                     }
                 };
+    /// Bring this device and its account in step; `None` when they are not
+    /// afterwards, whatever kept them.
+    pub(crate) fn sync_settle(&self) -> Option<crate::sync::Settled> {
+        let ctrl = lock(&self.inner.sync_controller).clone()?;
+        ctrl.settle()
+    }
+
                 if let Some(slot) = removed
                     && let Ok(slot) = Arc::try_unwrap(slot)
                 {

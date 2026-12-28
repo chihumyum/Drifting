@@ -176,6 +176,8 @@ pub struct SyncHttpClient {
     http: reqwest::Client,
     cancel: CancelToken,
     stream: Arc<Mutex<Option<String>>>,
+    /// The service's clock in its last answer (Unix milliseconds).
+    service_ms: Arc<Mutex<Option<u64>>>,
     stall_limit: Duration,
 }
 
@@ -197,6 +199,7 @@ impl SyncHttpClient {
             http,
             cancel: CancelToken::default(),
             stream: Arc::new(Mutex::new(None)),
+            service_ms: Arc::new(Mutex::new(None)),
             stall_limit: STALL_LIMIT,
         })
     }
@@ -221,6 +224,12 @@ impl SyncHttpClient {
     /// from now on (`None` before the first contact).
     pub fn set_stream(&self, stream: Option<String>) {
         *self.stream.lock().unwrap_or_else(|e| e.into_inner()) = stream;
+    }
+
+    /// What time it was at the service when it last answered (Unix
+    /// milliseconds, to the second); `None` when that answer did not say.
+    pub fn service_ms(&self) -> Option<u64> {
+        *self.service_ms.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// Give up on a transfer that moves nothing for `limit` instead of the
@@ -312,6 +321,12 @@ impl SyncHttpClient {
         };
         let status = response.status().as_u16();
         if response.status().is_success() {
+            *self.service_ms.lock().unwrap_or_else(|e| e.into_inner()) = response
+                .headers()
+                .get(reqwest::header::DATE)
+                .and_then(|v| httpdate::parse_http_date(v.to_str().ok()?).ok())
+                .and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|at| at.as_millis() as u64);
             return Ok(response);
         }
         let retry_after = response

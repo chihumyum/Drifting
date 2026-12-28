@@ -45,6 +45,7 @@ pub mod naming;
 pub mod nav;
 pub mod registry;
 pub mod sync;
+mod trash;
 pub mod working_copy;
 mod workspace;
 
@@ -64,7 +65,8 @@ pub use guard::{
 pub use holder::COMMAND_ORIGIN;
 pub use nav::NavTarget;
 pub use registry::{Access, Concurrency, Op, Registry, Spec, registry};
-pub use sync::{SyncController, SyncNowOutput, SyncStatusSnapshot};
+pub use sync::{Settled, SyncController, SyncNowOutput, SyncStatusSnapshot};
+pub use trash::Expired;
 pub use workspace::{
     LayoutPositions, QuitReport, ShutdownRefused, Undone, WeakWorkspace, Workspace,
     WorkspaceOptions, library_options,

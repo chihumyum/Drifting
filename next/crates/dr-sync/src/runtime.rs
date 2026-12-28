@@ -29,7 +29,9 @@ use std::thread::{self, JoinHandle, ThreadId};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use dr_store::{Library, LibrarySubscription, Origin, StoreEvent};
-use dr_workspace::{SyncController, SyncNowOutput, SyncStatusSnapshot, Workspace, WsError};
+use dr_workspace::{
+    Settled, SyncController, SyncNowOutput, SyncStatusSnapshot, Workspace, WsError,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::backoff::Backoff;
@@ -201,6 +203,9 @@ enum WorkerCommand {
     },
     SyncNow {
         reply: mpsc::Sender<Result<SyncCycleReport, SyncError>>,
+    },
+    Settle {
+        reply: mpsc::Sender<Option<Settled>>,
     },
     DrainBeforeSignOut {
         reply: mpsc::Sender<Result<SyncCycleReport, SyncError>>,
@@ -590,6 +595,16 @@ impl SyncRuntime {
             .map_err(|_| SyncError::Interrupted("sync goes on in the background".into()))?
     }
 
+    /// Runs one full cycle now, as the schedule would (a paused sync stays
+    /// paused). `None` unless it brought this device and the account in step.
+    pub fn settle(&self) -> Option<Settled> {
+        let (tx, rx) = mpsc::channel();
+        self.wake(|q| q.commands.push_back(WorkerCommand::Settle { reply: tx }));
+        rx.recv_timeout(self.config.drain_timeout.saturating_mul(3))
+            .ok()
+            .flatten()
+    }
+
     /// Drain pending local uploads while keeping the library attached, then
     /// pause automatic sync until the session reconfigures (used right before
     /// `POST /api/auth/sign-out` revokes the current bearer token).
@@ -774,7 +789,10 @@ fn next_step(
             if let Some(generation) = active {
                 generation.engine.cancel_handle().reset();
             }
-            if matches!(cmd, WorkerCommand::SyncNow { .. }) {
+            if matches!(
+                cmd,
+                WorkerCommand::SyncNow { .. } | WorkerCommand::Settle { .. }
+            ) {
                 q.take_edits();
                 q.running = active.as_ref().map(|g| g.engine.cancel_handle());
             }
@@ -1095,6 +1113,18 @@ fn worker_loop(
                 };
                 let _ = reply.send(res);
             }
+            NextStep::Command(WorkerCommand::Settle { reply }) => {
+                let settled = active.as_mut().filter(|g| g.automatic()).and_then(|g| {
+                    listener.set_busy(true);
+                    let done = run_generation_cycle(g, false, &config, &queue, &shared).ok();
+                    listener.set_line(g.line());
+                    listener.set_busy(false);
+                    done.map(|_| Settled {
+                        service_ms: g.engine.client().service_ms(),
+                    })
+                });
+                let _ = reply.send(settled);
+            }
             NextStep::RunCycle { manual } => {
                 if let Some(generation) = active.as_mut() {
                     listener.set_busy(true);
@@ -1271,6 +1301,10 @@ impl SyncController for WorkspaceSyncController {
             applied_purges: report.applied_purges,
             cursor: report.cursor,
         })
+    }
+
+    fn settle(&self) -> Option<Settled> {
+        self.runtime.upgrade()?.settle()
     }
 }
 

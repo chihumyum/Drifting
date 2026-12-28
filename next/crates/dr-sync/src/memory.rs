@@ -13,10 +13,9 @@ use dr_store::{Library, ServiceInventory};
 
 use crate::protocol::{Channel, SyncError};
 
-/// Scope of the engine's rows in `local_state`.
-pub const SYNC_STATE_SCOPE: &str = "sync-log";
+use dr_workspace::sync::STREAM_KEY as STREAM;
+pub use dr_workspace::sync::SYNC_STATE_SCOPE;
 
-const STREAM: &str = "stream";
 const SEQ: &str = "seq";
 const AUDITED: &str = "audited";
 /// The first batch of a first import was sent.

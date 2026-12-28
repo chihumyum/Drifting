@@ -60,6 +60,7 @@ struct State {
     broken_routes: BTreeMap<String, u16>,
     lost_replies: BTreeMap<String, usize>,
     retry_after: Option<u64>,
+    clock_ahead: Duration,
     request_delay: Duration,
     upload_rate: Option<u64>,
     remaining_ok_requests: Option<usize>,
@@ -110,6 +111,7 @@ impl FakeSyncServer {
                 broken_routes: BTreeMap::new(),
                 lost_replies: BTreeMap::new(),
                 retry_after: None,
+                clock_ahead: Duration::ZERO,
                 request_delay: Duration::ZERO,
                 upload_rate: None,
                 remaining_ok_requests: None,
@@ -222,6 +224,11 @@ impl FakeSyncServer {
     /// `Retry-After` of every injected server error.
     pub fn set_retry_after(&self, seconds: Option<u64>) {
         self.shared.state().retry_after = seconds;
+    }
+
+    /// The service's clock runs this far ahead of this computer's.
+    pub fn set_clock_ahead(&self, ahead: Duration) {
+        self.shared.state().clock_ahead = ahead;
     }
 
     /// Hold every answer back this long, as a long line would.
@@ -509,8 +516,11 @@ fn serve_connection(mut stream: TcpStream, shared: &Shared) -> std::io::Result<(
                 return Ok(());
             }
         }
-        let retry_after = shared.state().retry_after;
-        write_answer(&mut stream, answer, retry_after)?;
+        let (retry_after, clock_ahead) = {
+            let state = shared.state();
+            (state.retry_after, state.clock_ahead)
+        };
+        write_answer(&mut stream, answer, retry_after, clock_ahead)?;
     }
     Ok(())
 }
@@ -821,6 +831,7 @@ fn write_answer(
     stream: &mut TcpStream,
     answer: Answer<Reply>,
     retry_after: Option<u64>,
+    clock_ahead: Duration,
 ) -> std::io::Result<()> {
     let (status, content_type, sha256, parts) = match answer {
         Ok(Reply::Json(value)) => (200, "application/json", None, vec![Arc::new(bytes(&value))]),
@@ -841,8 +852,9 @@ fn write_answer(
     let chunked = content_type != "application/json" && length > 64 * 1024;
     write!(
         stream,
-        "HTTP/1.1 {status} {}\r\nContent-Type: {content_type}\r\n",
+        "HTTP/1.1 {status} {}\r\nDate: {}\r\nContent-Type: {content_type}\r\n",
         if status == 200 { "OK" } else { "Refused" },
+        httpdate::fmt_http_date(std::time::SystemTime::now() + clock_ahead),
     )?;
     if chunked {
         write!(stream, "Transfer-Encoding: chunked\r\n")?;
