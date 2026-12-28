@@ -230,7 +230,12 @@ impl EntryHead {
             FieldEvent::Changed(value) => {
                 self.draft.text = value.clone();
                 self.draft.typing = true;
-                settlement::typed(cx);
+                // Another name than the one refused.
+                self.draft.failed = false;
+                self.refusal = None;
+                if !settlement::links_its_name(&self.host.page.book, &self.host.entry) {
+                    settlement::typed(cx);
+                }
             }
             FieldEvent::Submitted(_) => {
                 self.draft.typing = false;

@@ -131,7 +131,10 @@ impl PageHead {
                 let draft = self.drafts.as_mut().unwrap().get_mut(summary);
                 draft.text = value.clone();
                 draft.typing = true;
-                settlement::typed(cx);
+                draft.failed = false;
+                if summary || !self.links_its_name(cx) {
+                    settlement::typed(cx);
+                }
             }
             FieldEvent::Blurred => {
                 self.drafts.as_mut().unwrap().get_mut(summary).typing = false;
@@ -161,6 +164,16 @@ impl PageHead {
             }
         }
         cx.notify();
+    }
+    /// [`settlement::links_its_name`] of this page's entry.
+    fn links_its_name(&self, cx: &gpui::App) -> bool {
+        let Some((entry, _)) = dr_editor::v3::body(&self.page.doc) else {
+            return false;
+        };
+        let shown = self.host.workspace.upgrade();
+        let shown = shown.map(|ws| ws.read(cx).book.clone());
+        let book = shown.as_deref().or(self.book.as_deref());
+        book.is_some_and(|book| settlement::links_its_name(book, &entry))
     }
     pub(super) fn refresh_v3(
         &mut self,

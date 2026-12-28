@@ -153,6 +153,14 @@ pub fn register<T: Drafts>(
     });
 }
 
+/// Whether `entry`'s name is linked wherever it stands in the book as soon
+/// as it is stored (「自动链接」). A pause does not store such a title: half a
+/// name (「林」 of 「林晚」) is in many other words. Leaving the field does.
+pub fn links_its_name(book: &dr_shell::book::Book, entry: &str) -> bool {
+    let entry = book.v3().and_then(|v| v.entry(entry));
+    entry.is_some_and(|e| e.auto_link)
+}
+
 /// Something was typed in one of `T`'s fields: what is there is stored once
 /// the hands have been off the keys for [`REST`], so a crash or a forced quit
 /// takes no more than the last words.
@@ -241,7 +249,13 @@ fn settle(cx: &mut App) -> futures::future::LocalBoxFuture<'static, Result<(), S
         loop {
             let result = app.update(|cx| {
                 let mut pending = false;
-                let mut error = None;
+                // Each thing that could not be stored, said once.
+                let mut errors: Vec<String> = Vec::new();
+                let mut failed = |error: String| {
+                    if !errors.contains(&error) {
+                        errors.push(error);
+                    }
+                };
                 cx.global_mut::<Saves>().draining = true;
                 for view in views.iter().filter(|v| Some(v.scope) == scope) {
                     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (view.poll)(cx)))
@@ -249,9 +263,7 @@ fn settle(cx: &mut App) -> futures::future::LocalBoxFuture<'static, Result<(), S
                     {
                         Drain::Ready => {}
                         Drain::Pending => pending = true,
-                        Drain::Failed(e) => {
-                            error.get_or_insert(e);
-                        }
+                        Drain::Failed(e) => failed(e),
                     }
                 }
                 cx.global_mut::<Saves>().draining = false;
@@ -264,19 +276,14 @@ fn settle(cx: &mut App) -> futures::future::LocalBoxFuture<'static, Result<(), S
                     let state = job.state.lock().unwrap_or_else(|e| e.into_inner());
                     match &state.result {
                         None => pending = true,
-                        Some(Err(e)) => {
-                            error.get_or_insert_with(|| e.clone());
-                        }
+                        Some(Err(e)) => failed(e.clone()),
                         Some(Ok(())) => {}
                     }
                 }
-                match error {
+                match errors.is_empty() {
                     _ if pending => None,
-                    Some(error) if !dr_shell::release::gives_up(cx) => {
-                        dr_shell::release::hold(cx);
-                        Some(Err(error))
-                    }
-                    _ => Some(Ok(())),
+                    true => Some(Ok(())),
+                    false => Some(Err(errors.join("\n"))),
                 }
             });
             if let Some(result) = result {

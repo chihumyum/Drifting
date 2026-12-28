@@ -474,19 +474,14 @@ impl TypedFields {
                             &field,
                             window,
                             move |v, field, event, _, cx| match event {
-                                FieldEvent::Submitted(raw) => {
-                                    let trimmed = raw.trim().to_owned();
-                                    if !trimmed.is_empty() {
-                                        v.add_aliases(&fid, &trimmed, cx);
-                                        field.update(cx, |f, cx| f.set_text("", cx));
-                                    }
-                                }
+                                FieldEvent::Submitted(_) => v.take_alias(&fid, cx),
                                 FieldEvent::Cancelled => {
                                     field.update(cx, |f, cx| f.set_text("", cx));
                                     v.alias_adding = None;
                                     cx.notify();
                                 }
                                 FieldEvent::Blurred => {
+                                    v.take_alias(&fid, cx);
                                     if field.read(cx).text().trim().is_empty() {
                                         v.alias_adding = None;
                                         cx.notify();
@@ -641,6 +636,20 @@ impl TypedFields {
         }
         cx.notify();
     }
+    /// Adds what is typed in the field for one more name, and empties it.
+    /// While the app is closing its views the words stay there for
+    /// [`Drafts::drain`].
+    fn take_alias(&mut self, id: &str, cx: &mut Context<Self>) {
+        let Some(input) = self.alias_inputs.get(id).map(|(input, _)| input.clone()) else {
+            return;
+        };
+        let typed = input.read(cx).text().trim().to_owned();
+        if !typed.is_empty() && settlement::accepts(cx) {
+            self.add_aliases(id, &typed, cx);
+            input.update(cx, |f, cx| f.set_text("", cx));
+        }
+    }
+
     fn add_aliases(&mut self, id: &str, raw: &str, cx: &mut Context<Self>) {
         let base = self.current_field_value(id);
         let mut xs = match &base {
@@ -1795,6 +1804,9 @@ impl Drafts for TypedFields {
     fn drain(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Drain {
         for id in self.inputs.keys().cloned().collect::<Vec<_>>() {
             self.flush(&id, cx);
+        }
+        for id in self.alias_inputs.keys().cloned().collect::<Vec<_>>() {
+            self.take_alias(&id, cx);
         }
         if !self.writing.is_empty() || self.images_reading {
             return Drain::Pending;

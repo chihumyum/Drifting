@@ -78,7 +78,20 @@ fn fixture() -> Fixture {
     }
 }
 
+fn links_its_name(ws: &Entity<Shell>, entry: &str, cx: &gpui::App) -> bool {
+    dr_view_page::settlement::links_its_name(&ws.read(cx).book, entry)
+}
+
 impl Fixture {
+    fn auto_link(&self, entry: &str, on: bool) {
+        call(
+            &self.lib,
+            &Actor::User,
+            "entry.set_auto_link",
+            json!({"book":self.book,"id":entry,"auto_link":on}),
+        );
+    }
+
     fn title(&self) -> String {
         let read = call(
             &self.lib,
@@ -210,7 +223,7 @@ fn type_title(entry: &str, words: &str, cx: &mut VisualTestContext) {
 #[gpui::test]
 fn a_title_and_a_field_are_stored_when_the_hands_rest(cx: &mut TestAppContext) {
     let f = fixture();
-    let (_ws, cx) = f.open(cx);
+    let (ws, cx) = f.open(cx);
     type_summary("写到一半 ", cx);
     assert_eq!(f.summary(), None, "stored while the hands were on the keys");
     cx.executor().advance_clock(dr_view_page::settlement::REST);
@@ -222,6 +235,10 @@ fn a_title_and_a_field_are_stored_when_the_hands_rest(cx: &mut TestAppContext) {
     cx.executor().advance_clock(dr_view_page::settlement::REST);
     wait(cx, "the rest of the summary", |_| {
         f.summary().as_deref() == Some("写到一半 又一句")
+    });
+    f.auto_link(&f.who, false);
+    wait(cx, "the switch", |cx| {
+        !cx.update(|_, cx| links_its_name(&ws, &f.who, cx))
     });
     type_title(&f.who, "甲子 ", cx);
     cx.executor().advance_clock(dr_view_page::settlement::REST);
@@ -240,6 +257,42 @@ fn a_title_and_a_field_are_stored_when_the_hands_rest(cx: &mut TestAppContext) {
     cx.simulate_input("丁");
     cx.executor().advance_clock(dr_view_page::settlement::REST);
     wait(cx, "another title", |_| f.title() == "丁");
+}
+
+/// A name that is linked wherever it stands in the book: half of it is in
+/// many other words, so a pause does not store it. One that was refused is
+/// tried again once it is another.
+#[gpui::test]
+fn half_a_name_that_is_linked_is_not_stored(cx: &mut TestAppContext) {
+    let f = fixture();
+    let (ws, cx) = f.open(cx);
+    for who in [&f.who, &f.other] {
+        f.auto_link(who, true);
+        wait(cx, "the switch", |cx| {
+            cx.update(|_, cx| links_its_name(&ws, who, cx))
+        });
+    }
+    type_title(&f.who, "林", cx);
+    for _ in 0..5 {
+        cx.executor().advance_clock(dr_view_page::settlement::REST);
+        pump(cx);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(f.title(), "甲", "stored while it was half typed");
+    cx.simulate_input("晚");
+    type_summary("写到一半", cx);
+    wait(cx, "the whole name", |_| f.title() == "林晚");
+
+    let head = cx.update(|_, cx| dr_view_page::entry_head::head_of(&f.who, cx).unwrap());
+    type_title(&f.who, "乙", cx);
+    cx.update(|window, cx| window.blur(cx));
+    wait(cx, "the refused name", |cx| {
+        head.read_with(cx, |head, _| head.failed())
+    });
+    type_title(&f.who, "乙二", cx);
+    cx.update(|window, cx| window.blur(cx));
+    wait(cx, "another name", |_| f.title() == "乙二");
+    assert!(!head.read_with(cx, |head, _| head.failed()));
 }
 
 #[gpui::test]
@@ -282,6 +335,12 @@ fn quits(cx: &mut VisualTestContext) -> std::rc::Rc<std::cell::Cell<bool>> {
     gone
 }
 
+/// A quit looks every few milliseconds whether the writes it waits for are
+/// done.
+fn tick(cx: &VisualTestContext) {
+    cx.executor().advance_clock(Duration::from_millis(5));
+}
+
 /// A title that is another entry's name, and a number that is none: what
 /// could not be stored is named, with where it is, on another page too; and
 /// the author may quit without it.
@@ -314,6 +373,91 @@ fn a_quit_says_what_could_not_be_stored_and_can_go_without_it(cx: &mut TestAppCo
     ws.update(cx, |w, cx| w.press_toast_quit(cx));
     wait(cx, "the quit", |_| gone.get());
     assert_eq!(f.title(), "甲", "the refused title was stored");
+}
+
+/// Each thing that could not be stored is named before any is given up.
+#[gpui::test]
+fn a_quit_names_everything_it_could_not_store(cx: &mut TestAppContext) {
+    let f = fixture();
+    let (ws, cx) = f.open(cx);
+    let gone = quits(cx);
+    type_title(&f.who, "乙", cx);
+    let other: Target = Target::Entry {
+        id: f.other.parse().unwrap(),
+        module: None,
+    };
+    ws.update(cx, |w, cx| w.open(other, Open::KEEP, cx));
+    wait(cx, "the other page", |cx| {
+        cx.update(|_, cx| dr_view_page::entry_head::head_of(&f.other, cx).is_some())
+    });
+    type_title(&f.other, "甲", cx);
+    cx.update(|_, cx| dr_shell::quit::request(cx));
+    wait(cx, "what holds the quit", |cx| {
+        tick(cx);
+        notice(&ws, cx).is_some_and(|said| {
+            said.starts_with("没有退出：")
+                && ["甲 · 标题", "乙 · 标题"]
+                    .iter()
+                    .all(|part| said.matches(part).count() == 1)
+        })
+    });
+    assert!(!gone.get());
+}
+
+/// A full disk fails after every field has settled, in what the library
+/// still has to write: that quit has a way out too.
+#[gpui::test]
+fn a_quit_the_library_stops_can_go_without_it(cx: &mut TestAppContext) {
+    let f = fixture();
+    let (ws, cx) = f.open(cx);
+    let gone = quits(cx);
+    cx.update(|_, cx| {
+        dr_shell::release::after_drain(cx, |_| {
+            Box::pin(async { Err("database or disk is full".to_owned()) })
+        });
+    });
+    for _ in 0..2 {
+        cx.update(|_, cx| dr_shell::quit::request(cx));
+        wait(cx, "what holds the quit", |cx| {
+            notice(&ws, cx).is_some_and(|said| said.starts_with("没有退出：磁盘满了"))
+        });
+        assert!(!gone.get());
+    }
+    ws.update(cx, |w, cx| w.press_toast_quit(cx));
+    wait(cx, "the quit", |_| gone.get());
+}
+
+/// One more name typed and not entered: leaving the field stores it, and so
+/// does a quit with the keyboard still in it.
+#[gpui::test]
+fn a_name_typed_and_not_entered_is_stored(cx: &mut TestAppContext) {
+    let f = fixture();
+    let (_ws, cx) = f.open(cx);
+    let gone = quits(cx);
+    let aliases = || {
+        let input = json!({"book":f.book,"id":f.who});
+        call(&f.lib, &Actor::User, "entry.get", input)["fields"][FIELDS]["aliases"].clone()
+    };
+    let typed = |words: &str, cx: &mut VisualTestContext| {
+        let add = "v3-alias-add-mod-fields-aliases";
+        wait(cx, "the plus", |cx| cx.debug_bounds(add).is_some());
+        let at = cx.debug_bounds(add).unwrap().center();
+        cx.simulate_click(at, Modifiers::none());
+        pump(cx);
+        cx.simulate_input(words);
+        pump(cx);
+    };
+    typed("阿甲", cx);
+    assert_eq!(aliases(), Value::Null, "stored while it was typed");
+    type_summary("写到一半", cx);
+    wait(cx, "the name left", |_| aliases() == json!(["阿甲"]));
+    typed("老甲", cx);
+    cx.update(|_, cx| dr_shell::quit::request(cx));
+    wait(cx, "the quit", |cx| {
+        tick(cx);
+        gone.get()
+    });
+    assert_eq!(aliases(), json!(["阿甲", "老甲"]));
 }
 
 #[gpui::test]

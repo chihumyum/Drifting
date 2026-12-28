@@ -710,7 +710,9 @@ impl RenderOnce for AddMark {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = Theme::of(window, cx).palette;
         let f = self.on_press;
+        let selector = self.id.to_string();
         pressable(self.id, false, window, cx)
+            .debug_selector(move || selector)
             .flex_none()
             .flex()
             .items_center()
