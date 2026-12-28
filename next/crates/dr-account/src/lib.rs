@@ -936,6 +936,96 @@ mod tests {
         assert!(out_unsupported.applied.is_empty());
     }
 
+    /// ACC-011: the device keeps what one account chose when another signs in
+    /// on it, but none of it is written into that account; what is changed
+    /// under it is.
+    #[test]
+    fn what_one_account_chose_is_not_written_into_the_next() {
+        use serde_json::json;
+        use std::collections::BTreeMap;
+
+        let server = FakeAuthServer::start();
+        server.set_require_signup_verification(false);
+        let device = || {
+            let tmp = TempDir::new().expect("tempdir");
+            let svc = AccountService::new(
+                server.config(),
+                tmp.path(),
+                "cc.drifting.next.dev",
+                Arc::new(SecretStore::in_memory()),
+            )
+            .expect("svc");
+            (svc, tmp)
+        };
+        let keys = ["theme", "size", "indent"];
+        let local = |theme: &str, size: i32| {
+            BTreeMap::from([
+                ("theme".to_string(), json!(theme)),
+                ("size".to_string(), json!(size)),
+                ("indent".to_string(), json!(2)),
+            ])
+        };
+        let change = |ledger: &mut PreferenceLedger, key: &str, at: &str| {
+            ledger.entries.insert(
+                key.into(),
+                PreferenceLedgerEntry {
+                    changed_at: at.into(),
+                    pending: true,
+                },
+            );
+        };
+        let (shared, _dir) = device();
+        shared
+            .sign_up_email("甲", "first@example.test", "first-password-123")
+            .expect("sign up");
+        let mut ledger = PreferenceLedger::default();
+        change(&mut ledger, "theme", "2026-11-01T08:00:00.000Z");
+        change(&mut ledger, "size", "2026-11-01T08:00:00.000Z");
+        let first = shared
+            .sync_preferences(&keys, &local("dark", 23), &ledger)
+            .expect("the first account");
+        assert_eq!(
+            server.preferences_for("first@example.test")["theme"].value,
+            json!("dark")
+        );
+        shared.sign_out().expect("sign out");
+
+        shared
+            .sign_up_email("乙", "second@example.test", "second-password-123")
+            .expect("sign up");
+        let mut ledger = first.ledger;
+        for _ in 0..2 {
+            let second = shared
+                .sync_preferences(&keys, &local("dark", 23), &ledger)
+                .expect("the second account");
+            assert!(!second.applied.contains_key("theme"), "it keeps its look");
+            ledger = second.ledger;
+        }
+        let bag = server.preferences_for("second@example.test");
+        assert_eq!(bag.keys().collect::<Vec<_>>(), ["indent"]);
+
+        change(&mut ledger, "size", "2026-11-02T08:00:00.000Z");
+        let own = shared
+            .sync_preferences(&keys, &local("dark", 20), &ledger)
+            .expect("the second account's own choice");
+        assert_eq!(own.pushed_keys, ["size"]);
+        let (fresh, _dir) = device();
+        fresh
+            .sign_in_email("second@example.test", "second-password-123")
+            .expect("sign in");
+        let elsewhere = fresh
+            .sync_preferences(&keys, &local("system", 17), &PreferenceLedger::default())
+            .expect("its other device");
+        assert_eq!(elsewhere.applied["size"], json!(20));
+        assert!(!elsewhere.applied.contains_key("theme"));
+        // That one's untouched theme is the account's now, here too.
+        let here = shared
+            .sync_preferences(&keys, &local("dark", 20), &own.ledger)
+            .expect("the shared device again");
+        assert_eq!(here.applied["theme"], json!("system"));
+        assert!(here.ledger.inherited.is_empty());
+    }
+
     /// M37 with another client's names in the bag (the 0.1 client's,
     /// `m10-import.md` 「0.1 的设置、快捷键和工作记忆」): its value stands in
     /// only for a key that holds no change, the newest change still wins,

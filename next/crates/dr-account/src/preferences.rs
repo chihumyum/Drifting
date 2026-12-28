@@ -10,7 +10,7 @@
 //!   preference sync treats the endpoint as unsupported without raising an error.
 
 use std::cmp::Ordering;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
@@ -53,6 +53,11 @@ pub struct PreferenceLedger {
     pub account_id: Option<String>,
     #[serde(default)]
     pub entries: BTreeMap<String, PreferenceLedgerEntry>,
+    /// Keys whose value on this device was chosen under another account.
+    /// The device keeps it, but this account is given none of them until
+    /// they are changed under it.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub inherited: BTreeSet<String>,
 }
 
 /// Server response for `/api/account/v1/preferences`.
@@ -226,7 +231,8 @@ pub fn sync_preferences_with_client_adopting(
     adopt: Adopt<'_>,
 ) -> Result<PreferenceSyncOutcome, AccountError> {
     // Switching from one signed-in account to another clears pending flags from
-    // the previous account so Account A's unpushed edits do not overwrite Account B.
+    // the previous account so Account A's unpushed edits do not overwrite Account B,
+    // and what A chose is not written into B's account either.
     let mut next_ledger = if ledger.account_id.as_deref() == Some(account_id) {
         ledger.clone()
     } else {
@@ -244,9 +250,20 @@ pub fn sync_preferences_with_client_adopting(
                 )
             })
             .collect();
+        let mut inherited = ledger.inherited.clone();
+        if clear_pending {
+            inherited.extend(
+                ledger
+                    .entries
+                    .iter()
+                    .filter(|(_, v)| is_change(&v.changed_at))
+                    .map(|(k, _)| k.clone()),
+            );
+        }
         PreferenceLedger {
             account_id: Some(account_id.to_owned()),
             entries,
+            inherited,
         }
     };
 
@@ -296,6 +313,7 @@ pub fn sync_preferences_with_client_adopting(
                     });
                 }
                 applied.insert(key.to_owned(), remote_entry.value.clone());
+                next_ledger.inherited.remove(key);
                 next_ledger.entries.insert(
                     key.to_owned(),
                     PreferenceLedgerEntry {
@@ -304,7 +322,7 @@ pub fn sync_preferences_with_client_adopting(
                     },
                 );
             }
-        } else {
+        } else if entry.is_some_and(|e| e.pending) || !next_ledger.inherited.contains(key) {
             to_put.push(PreferenceWrite {
                 key: key.to_owned(),
                 value: local_value.clone(),
@@ -336,6 +354,7 @@ pub fn sync_preferences_with_client_adopting(
                     {
                         applied.insert(item.key.clone(), s.value.clone());
                     }
+                    next_ledger.inherited.remove(&item.key);
                     next_ledger.entries.insert(
                         item.key,
                         PreferenceLedgerEntry {
