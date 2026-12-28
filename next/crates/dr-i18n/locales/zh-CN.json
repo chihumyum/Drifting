@@ -2470,6 +2470,7 @@
     "layoutList": "列表",
     "libraryRoot": "素材库",
     "locateInLibrary": "在素材库里找到",
+    "lockedPdf": "这个 PDF 设了密码，这里打不开。",
     "mediaCaptionPlaceholder": "说明",
     "moveToFolder": "移到素材夹",
     "moveToTrash": "放进最近删除",

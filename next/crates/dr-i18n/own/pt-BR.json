@@ -1166,7 +1166,8 @@
     "gone": "O arquivo não está mais aqui",
     "notPictureOrPdf": "não é uma imagem nem um PDF",
     "unreadable": "a imagem está danificada",
-    "someSkipped": "{{count}} arquivos não foram adicionados: {{names}}"
+    "someSkipped": "{{count}} arquivos não foram adicionados: {{names}}",
+    "lockedPdf": "Este PDF tem senha e não pode ser aberto aqui."
   },
   "v5Fill": {
     "attached": "Vinculado a",

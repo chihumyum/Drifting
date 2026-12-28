@@ -1166,7 +1166,8 @@
     "gone": "Le fichier n’est plus là",
     "notPictureOrPdf": "ni une image ni un PDF",
     "unreadable": "l’image est endommagée",
-    "someSkipped": "{{count}} fichiers n’ont pas été ajoutés : {{names}}"
+    "someSkipped": "{{count}} fichiers n’ont pas été ajoutés : {{names}}",
+    "lockedPdf": "Ce PDF est protégé par un mot de passe et ne peut pas être ouvert ici."
   },
   "v5Fill": {
     "attached": "Rattaché à",

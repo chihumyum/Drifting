@@ -2479,6 +2479,7 @@
     "layoutList": "목록",
     "libraryRoot": "자료실",
     "locateInLibrary": "자료실에서 찾기",
+    "lockedPdf": "이 PDF에는 비밀번호가 있어 여기에서 열 수 없습니다.",
     "mediaCaptionPlaceholder": "설명",
     "moveToFolder": "폴더로 이동",
     "moveToTrash": "최근 삭제된 항목으로 이동",

@@ -2519,6 +2519,7 @@
     "layoutList": "Lista",
     "libraryRoot": "Biblioteca",
     "locateInLibrary": "Mostrar en la biblioteca",
+    "lockedPdf": "Este PDF tiene contraseña y no se puede abrir aquí.",
     "mediaCaptionPlaceholder": "Leyenda",
     "moveToFolder": "Mover a carpeta",
     "moveToTrash": "Mover a Eliminados",

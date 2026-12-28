@@ -2480,6 +2480,7 @@
     "layoutList": "リスト",
     "libraryRoot": "素材ライブラリ",
     "locateInLibrary": "素材ライブラリで表示",
+    "lockedPdf": "この PDF にはパスワードが設定されているため、ここでは開けません。",
     "mediaCaptionPlaceholder": "キャプション",
     "moveToFolder": "フォルダへ移動",
     "moveToTrash": "最近削除した項目へ移動",

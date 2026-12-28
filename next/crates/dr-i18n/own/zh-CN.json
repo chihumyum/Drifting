@@ -1130,7 +1130,8 @@
     "gone": "文件不在了",
     "notPictureOrPdf": "不是图片或 PDF",
     "unreadable": "图片坏了，读不出来",
-    "someSkipped": "有 {{count}} 个文件没放进来：{{names}}"
+    "someSkipped": "有 {{count}} 个文件没放进来：{{names}}",
+    "lockedPdf": "这个 PDF 设了密码，这里打不开。"
   },
   "v5Fill": {
     "attached": "挂在上面",

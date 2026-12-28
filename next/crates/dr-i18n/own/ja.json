@@ -1136,7 +1136,8 @@
     "gone": "ファイルはもうありません",
     "notPictureOrPdf": "画像でも PDF でもありません",
     "unreadable": "画像が壊れていて読めません",
-    "someSkipped": "{{count}} 個のファイルを追加できませんでした：{{names}}"
+    "someSkipped": "{{count}} 個のファイルを追加できませんでした：{{names}}",
+    "lockedPdf": "この PDF にはパスワードが設定されているため、ここでは開けません。"
   },
   "v5Fill": {
     "attached": "関連付ける",

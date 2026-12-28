@@ -2498,6 +2498,7 @@
     "layoutList": "List",
     "libraryRoot": "Library",
     "locateInLibrary": "Show in library",
+    "lockedPdf": "This PDF has a password and can’t be opened here.",
     "mediaCaptionPlaceholder": "Caption",
     "moveToFolder": "Move to folder",
     "moveToTrash": "Move to Recently Deleted",

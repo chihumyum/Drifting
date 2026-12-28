@@ -1135,7 +1135,8 @@
     "gone": "檔案不在了",
     "notPictureOrPdf": "不是圖片或 PDF",
     "unreadable": "圖片壞了，讀不出來",
-    "someSkipped": "有 {{count}} 個檔案沒放進來：{{names}}"
+    "someSkipped": "有 {{count}} 個檔案沒放進來：{{names}}",
+    "lockedPdf": "這個 PDF 設了密碼，這裡打不開。"
   },
   "v5Fill": {
     "attached": "掛在上方",

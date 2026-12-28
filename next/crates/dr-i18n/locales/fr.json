@@ -2519,6 +2519,7 @@
     "layoutList": "Liste",
     "libraryRoot": "Bibliothèque",
     "locateInLibrary": "Afficher dans la bibliothèque",
+    "lockedPdf": "Ce PDF est protégé par un mot de passe et ne peut pas être ouvert ici.",
     "mediaCaptionPlaceholder": "Légende",
     "moveToFolder": "Déplacer dans le dossier",
     "moveToTrash": "Placer dans Supprimés récemment",

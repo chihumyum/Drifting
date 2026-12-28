@@ -2498,6 +2498,7 @@
     "layoutList": "Liste",
     "libraryRoot": "Bibliothek",
     "locateInLibrary": "In Bibliothek zeigen",
+    "lockedPdf": "Dieses PDF ist passwortgeschützt und lässt sich hier nicht öffnen.",
     "mediaCaptionPlaceholder": "Beschriftung",
     "moveToFolder": "In Ordner verschieben",
     "moveToTrash": "In „Zuletzt gelöscht“ legen",

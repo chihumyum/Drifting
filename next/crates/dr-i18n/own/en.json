@@ -1154,7 +1154,8 @@
     "gone": "File no longer here",
     "notPictureOrPdf": "not an image or a PDF",
     "unreadable": "the image is damaged",
-    "someSkipped": "{{count}} files were not added: {{names}}"
+    "someSkipped": "{{count}} files were not added: {{names}}",
+    "lockedPdf": "This PDF has a password and can’t be opened here."
   },
   "v5Fill": {
     "attached": "Hangs on",

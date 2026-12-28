@@ -2479,6 +2479,7 @@
     "layoutList": "列表",
     "libraryRoot": "素材庫",
     "locateInLibrary": "在素材庫裡找到",
+    "lockedPdf": "這個 PDF 設了密碼，這裡打不開。",
     "mediaCaptionPlaceholder": "說明",
     "moveToFolder": "移到素材夾",
     "moveToTrash": "放進最近刪除",

@@ -1154,7 +1154,8 @@
     "gone": "Datei nicht mehr vorhanden",
     "notPictureOrPdf": "kein Bild und kein PDF",
     "unreadable": "das Bild ist beschädigt",
-    "someSkipped": "{{count}} Dateien wurden nicht hinzugefügt: {{names}}"
+    "someSkipped": "{{count}} Dateien wurden nicht hinzugefügt: {{names}}",
+    "lockedPdf": "Dieses PDF ist passwortgeschützt und lässt sich hier nicht öffnen."
   },
   "v5Fill": {
     "attached": "Angehängt",

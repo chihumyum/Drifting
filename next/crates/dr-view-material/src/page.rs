@@ -1880,6 +1880,7 @@ impl MediaPage {
             Media::Loading if pdf => t(cx, k::LOADING_PDF),
             Media::Loading => t(cx, k::LOADING),
             Media::Trouble(Trouble::OpenPdf(_)) => t(cx, k::OPEN_PDF_FAILED),
+            Media::Trouble(Trouble::LockedPdf) => t(cx, keys::v5_files::LOCKED_PDF),
             Media::Trouble(Trouble::RenderPdf(_)) => t(cx, k::RENDER_PDF_FAILED),
             Media::Trouble(Trouble::NotSynced) if dr_shell::sync::status(cx).hosted_enabled => {
                 t(cx, keys::v5_files::KEPT_ELSEWHERE)

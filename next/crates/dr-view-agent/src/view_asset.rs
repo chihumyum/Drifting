@@ -138,6 +138,7 @@ fn trouble(trouble: Trouble) -> ToolOutput {
         }
         Trouble::Image(_) => error("unavailable", "the image cannot be decoded"),
         Trouble::OpenPdf(_) => error("unavailable", "the PDF cannot be opened"),
+        Trouble::LockedPdf => error("unavailable", "the PDF has a password"),
         Trouble::RenderPdf(_) => error("unavailable", "a page of the PDF cannot be rendered"),
     }
 }
