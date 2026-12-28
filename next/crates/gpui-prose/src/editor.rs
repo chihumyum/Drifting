@@ -842,26 +842,31 @@ impl ProseEditor {
 
     /// What the frame asked to be in sight, brought there by the next one
     /// ([`FrameCache::wanted`](crate::render::frame::FrameCache)): as the
-    /// list does while it lays one out.
-    fn go_to_wanted(&mut self, window: &Window, cx: &mut Context<Self>) {
+    /// list does while it lays one out. It goes by heights that may be
+    /// estimates, so that frame asks again (true) until it is there, or the
+    /// page goes no further.
+    fn go_to_wanted(&mut self, window: &Window, cx: &mut Context<Self>) -> bool {
         let Some(wanted) = self.frame.borrow_mut().wanted.take() else {
-            return;
+            return false;
         };
         let view = self.list.viewport_bounds();
-        let by = if wanted.top() < view.top() {
+        let near = px(0.5);
+        let by = if wanted.top() < view.top() - near {
             wanted.top() - view.top()
-        } else if wanted.bottom() > view.bottom() {
+        } else if wanted.bottom() > view.bottom() + near {
             wanted.bottom() - view.bottom()
         } else {
-            return;
+            return false;
         };
+        let before = self.scroll_y().0;
         self.scroll_by_estimate(f64::from(f32::from(by)), cx);
         Self::draw_again(window, cx);
+        wanted.size.height < view.size.height && (self.scroll_y().0 - before).abs() >= 0.5
     }
 
     fn after_paint(&mut self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
-        self.go_to_wanted(window, cx);
-        let asked = std::mem::take(&mut self.autoscroll);
+        let again = self.go_to_wanted(window, cx);
+        let asked = std::mem::replace(&mut self.autoscroll, again);
         if asked || self.to_line.is_some() {
             self.glide_to_line(asked, window, cx);
         }

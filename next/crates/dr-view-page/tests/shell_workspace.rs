@@ -891,9 +891,23 @@ fn a_screen_reader_is_told_of_each_thing_once(cx: &mut TestAppContext) {
 /// over the top of the page (X-edt2-3: it stopped under them).
 #[gpui::test]
 fn a_match_gone_to_is_clear_of_the_tabs(cx: &mut TestAppContext) {
+    matches_are_clear_of_the_tabs(cx, false);
+}
+
+/// The same with a screen reader reading the window, where the page goes
+/// there in the frames after.
+#[gpui::test]
+fn a_match_gone_to_is_clear_of_the_tabs_for_a_screen_reader(cx: &mut TestAppContext) {
+    matches_are_clear_of_the_tabs(cx, true);
+}
+
+fn matches_are_clear_of_the_tabs(cx: &mut TestAppContext, read_out: bool) {
     let (_dir, lib) = slow_clock();
     let (view, cx) = setup_with(cx, SettingsFile::in_memory(), None, Some(lib));
     wait_for(&view, cx, |ws| !ws.book.is_empty());
+    if read_out {
+        cx.simulate_accessibility_activation();
+    }
     let book = view.read_with(cx, |ws, _| ws.book.v3().unwrap().roots[0].clone());
     let book = Target::Book(book.parse().unwrap());
     view.update(cx, |ws, cx| ws.open(book.clone(), Open::KEEP, cx));
@@ -907,7 +921,7 @@ fn a_match_gone_to_is_clear_of_the_tabs(cx: &mut TestAppContext) {
     let total = bar.read_with(cx, |b, _| b.status()).total;
     assert!(total > 6, "{total}");
     let clear = |cx: &mut VisualTestContext, step: &str| {
-        for _ in 0..3 {
+        for _ in 0..6 {
             cx.run_until_parked();
             draw(cx);
         }
