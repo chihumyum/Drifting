@@ -71,6 +71,7 @@ mod opened;
 mod phone;
 mod plus;
 mod reply;
+mod restore;
 mod rewind;
 pub mod skills;
 mod turn;
@@ -154,6 +155,8 @@ pub struct AgentPanel {
     loading: bool,
     navigation: HashMap<u64, Navigation>,
     navigation_serial: u64,
+    /// What of the turns' changes was taken back here, by its button.
+    restored: HashMap<String, restore::Restore>,
     again: bool,
     generation: u64,
     error: Option<String>,
@@ -328,6 +331,7 @@ impl AgentPanel {
             busy: false,
             loading: false,
             navigation: HashMap::new(),
+            restored: HashMap::new(),
             navigation_serial: 0,
             again: false,
             generation: 0,
@@ -2866,6 +2870,12 @@ impl AgentPanel {
                             move |panel, _, window, cx| panel.change(&doc, false, window, cx),
                         )),
                     )
+                    .children(self.restore_button(
+                        format!("{}-{turn}-{}", run.session, target.key()),
+                        target,
+                        window,
+                        cx,
+                    ))
                     .when(waiting && first_change && target.history.is_some(), |el| {
                         el.child(
                             div()
@@ -3012,6 +3022,15 @@ impl AgentPanel {
                 && !title.trim().is_empty()
             {
                 return SharedString::from(title.to_owned());
+            }
+            let trashed = || Some(book.v3()?.trashed_titles.get(&target.id)?.clone());
+            if let Some(name) = target.name.clone().or_else(trashed) {
+                let name = head::cut(name.trim(), 36);
+                return if target.gone {
+                    tf(cx, dr_i18n::keys::agent_turn::REMOVED, &[("name", &name)])
+                } else {
+                    name
+                };
             }
             if target.kind == "book" && !book.name.trim().is_empty() {
                 return SharedString::from(book.name.clone());

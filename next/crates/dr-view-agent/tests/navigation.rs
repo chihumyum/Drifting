@@ -750,6 +750,87 @@ fn a_changed_object_deleted_before_inspection_does_not_complete_the_guide(cx: &m
     close(&fixture, cx);
 }
 
+/// A view, a comment and a memory have no history and no Recently Deleted:
+/// the turn that deleted them says which they were and gives them back.
+#[gpui::test]
+fn what_a_turn_deleted_is_named_and_comes_back_by_its_button(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let book = fixture.book.clone();
+    let user = |command: &str, input: Value| {
+        fixture.ws.call(&Actor::User, command, input).unwrap()["output"].clone()
+    };
+    let words = fixture.words.clone();
+    let memory = user("memory.add", json!({"book":book,"body":words}))["id"].clone();
+    let comment = user(
+        "comment.create",
+        json!({"book":book,"target":{"kind":"entry","id":fixture.chapter},"module":"mod-prose","body":words}),
+    )["id"]
+        .clone();
+    let view = user("timeline_view.list", json!({"book":book}))[0].clone();
+    let all = |book: &str| {
+        let list = |command: &str| {
+            fixture
+                .ws
+                .call(&Actor::User, command, json!({"book":book}))
+                .unwrap()["output"]
+                .clone()
+        };
+        (
+            list("memory.list"),
+            fixture
+                .ws
+                .call(
+                    &Actor::User,
+                    "comment.list",
+                    json!({"book":book,"all":true}),
+                )
+                .unwrap()["output"]
+                .clone(),
+            list("timeline_view.list"),
+        )
+    };
+    let before = all(&book);
+    let rounds = vec![
+        tool("memories", "memory.list", json!({"book":book})),
+        tool("comments", "comment.list", json!({"book":book,"all":true})),
+        tool("views", "timeline_view.list", json!({"book":book})),
+        tool("forget", "memory.remove", json!({"book":book,"id":memory})),
+        tool("clean", "comment.delete", json!({"book":book,"id":comment})),
+        tool(
+            "drop",
+            "timeline_view.delete",
+            json!({"book":book,"id":view["id"]}),
+        ),
+    ];
+    let (_shell, panel, cx) = open(cx, &fixture, rounds);
+    let removed = |name: &str| format!("Deleted “{name}”");
+    let labels = panel.read_with(cx, |panel, cx| panel.change_labels(cx));
+    for name in [&words, view["name"].as_str().unwrap()] {
+        assert!(
+            labels.iter().any(|label| *label == removed(name)),
+            "{labels:?}"
+        );
+    }
+    assert_eq!(labels.len(), 3);
+
+    let session = panel.read_with(cx, |panel, _| {
+        panel.snapshot().unwrap().runs[0].session.clone()
+    });
+    for (kind, id) in [
+        ("memory", &memory),
+        ("comment", &comment),
+        ("timeline_view", &view["id"]),
+    ] {
+        let id = id.as_str().unwrap();
+        let button = format!("agent-restore-{session}-1-{kind}:{id}");
+        click(&button, cx);
+        let button: &'static str = Box::leak(button.into_boxed_str());
+        wait(cx, |cx| cx.debug_bounds(button).is_none());
+    }
+    assert_eq!(all(&book), before);
+    close(&fixture, cx);
+}
+
 #[gpui::test]
 fn a_comment_receipt_reveals_its_actual_chapter_and_review_focus(cx: &mut TestAppContext) {
     let fixture = Fixture::new();

@@ -47,6 +47,11 @@
     "overContext": "Lo que hay que enviar al modelo no cabe en su contexto ({{limit}}), así que no se envió nada. Cambia a un modelo con un contexto más largo y continúa.",
     "overContextOwn": "Lo que hay que enviar al modelo no cabe en su contexto ({{limit}}), así que no se envió nada. Si el modelo admite más, pon su longitud real en «{{field}}», en Ajustes; si no, cambia a un modelo con un contexto más largo. Después, continúa."
   },
+  "agentTurn": {
+    "removed": "«{{name}}» eliminado",
+    "restore": "Restaurar",
+    "restored": "Restaurado"
+  },
   "aiConsent": {
     "agree": "Aceptar",
     "agreed": "Has aceptado enviar contenido",

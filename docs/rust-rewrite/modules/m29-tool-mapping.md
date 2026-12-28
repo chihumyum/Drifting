@@ -30,7 +30,7 @@
 | `create_timeline_marker` | `time_pin.create` | 对应注册命令 | — |
 | `delete_act` | `act.delete` | 对应注册命令 | — |
 | `delete_chapter` | `chapter.trash` | 对应注册命令 | — |
-| `delete_comment` | `comment.delete` | 对应注册命令 | 2026-12-17 作者定：Agent 能删批注。写前快照拍下批注所在条目；清单项的批注随正文那一行走，这里删不了。 |
+| `delete_comment` | `comment.delete` | 对应注册命令 | 2026-12-17 作者定：Agent 能删批注。作者在那一轮的改动后面按「恢复」取回；清单项的批注随正文那一行走，这里删不了。 |
 | `delete_element` | `element.trash` | 对应注册命令 | — |
 | `delete_element_category` | `category.trash` | 对应注册命令 | — |
 | `delete_element_patch` | — | 待 F3 关联查询 | patch.delete 会级联删除隐藏关联；现有 relation.list 不能提供全部受影响记录，目录暂不暴露。 |

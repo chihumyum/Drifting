@@ -486,6 +486,7 @@ op! {
             }
         }
         let trashed = rec(CollectionV3::TimelineViews, &id).at(["deleted_at"]);
+        let name = tv.name.clone();
         let (_, at) = cx.write_book_v3(&s, Replaces::records([trashed]), move |t| {
             t.timeline_view(&tv.id)?.deleted_at(Some(now()))?;
             for (lane_id, wb) in &exit_writebacks {
@@ -500,7 +501,7 @@ op! {
             Ok(())
         })?;
         undo(cx, &s, &at, keys);
-        cx.effect(EffectAction::Trashed, "timeline_view", id.as_str(), None);
+        cx.effect(EffectAction::Trashed, "timeline_view", id.as_str(), Some(&name));
         Ok(Done { id: input.id })
     }
 }

@@ -4,7 +4,7 @@
 >
 > 2026-12-17 作者定（r1217 AG2，对照 0.1 补回两样）：
 >
-> - **Agent 能删批注。** `comment.delete`（0.1 的 `delete_comment`）对应用内 Agent 和入站 MCP 开放。删之前和别的批注写入一样，把批注所在的条目拍进这一轮的写前快照，作者能从条目历史取回；清单项的批注照旧删不了，要删正文里那一行（报错里说 "delete the line"）。现在注册表 **174** 项，开放 **118**、排除 **56**（`catalog__directory.snap`；下面 11-15、11-16 写的数是那时的）。
+> - **Agent 能删批注。** `comment.delete`（0.1 的 `delete_comment`）对应用内 Agent 和入站 MCP 开放。条目的快照里没有批注，所以删掉的、改掉的批注在对话里取回：那一轮的改动后面有「恢复」（见 [M31](m31-agent-panel.md)「恢复这一轮删改的」）；清单项的批注照旧删不了，要删正文里那一行（报错里说 "delete the line"）。现在注册表 **174** 项，开放 **118**、排除 **56**（`catalog__directory.snap`；下面 11-15、11-16 写的数是那时的）。
 > - **Agent 能看素材库里的图片和 PDF 页。** 应用内 Agent 自带一个工具 `view_asset`（0.1 的 `view_material`，不在注册表里，也不给入站 MCP）：按名字或 id 找素材库里的图片或 PDF，图片整张、PDF 一次最多 4 页（`pages` 写 `"3"` 或 `"2-4"`），缩到长边 1600 px 的 JPEG，另发一次看图请求给当前模型，模型回的字作为工具结果的 `answer`。当前模型看不了图时不发请求，工具结果直接说看不了。怎么发、哪些模型看得了图见 [M28「看图请求」](m28-model-providers.md#看图请求view_asset2026-12-17)。
 >
 > 回归：`dr-agent-tools/tests/review_regressions.rs` 的 `the_agent_deletes_a_comment_after_listing_it_and_leaves_relation_rows_untouched`、`tests/checklist_v5.rs` 的 `the_agent_cannot_delete_a_checklist_items_comment`、`tests/catalog.rs`；`dr-view-agent/tests/view_asset.rs`、`dr-agent/tests/look.rs`。
