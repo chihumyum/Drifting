@@ -1279,6 +1279,7 @@ impl ReviewView {
             base_server_rich,
             debounce: None,
             error: None,
+            left_in_book: false,
             last: None,
             agent_note,
             _subs: subs,
@@ -1314,7 +1315,11 @@ impl ReviewView {
         }
         draft.desired_rich = next_rich;
         let gone = matches!(draft.error, Some(SheetSaveError::Gone(_)));
-        if draft.desired_rich == draft.acked_rich && draft.in_flight_rich.is_none() && !gone {
+        if draft.desired_rich == draft.acked_rich
+            && draft.in_flight_rich.is_none()
+            && !gone
+            && !draft.left_in_book
+        {
             draft.dirty = false;
             draft.debounce = None;
             draft.error = None;
@@ -1418,7 +1423,10 @@ impl ReviewView {
         {
             return;
         }
-        if draft.desired_rich == draft.acked_rich && !(force_overwrite && draft.error.is_some()) {
+        if draft.desired_rich == draft.acked_rich
+            && !draft.left_in_book
+            && !(force_overwrite && draft.error.is_some())
+        {
             let id = draft.id.clone();
             draft.dirty = false;
             if matches!(draft.error, Some(SheetSaveError::Failed(_))) {
@@ -1496,7 +1504,7 @@ impl ReviewView {
         let book_obs = book.clone();
         let cid_obs = id.clone();
         cx.spawn(async move |this, cx| {
-            let (result, exists) = cx
+            let (result, (new_prec, new_server_rich)) = cx
                 .background_executor()
                 .spawn(async move {
                     let call_res = if !force_overwrite && let Some(prec) = base_precondition {
@@ -1507,8 +1515,7 @@ impl ReviewView {
                         lib.call(&Actor::User, "comment.update", payload)
                     };
                     let state = crate::v3::read_comment_state(&lib, &book_obs, &cid_obs);
-                    let exists = state.1.is_some();
-                    (call_res.map(|_| state), exists)
+                    (call_res, state)
                 })
                 .await;
             let outcome = result.as_ref().map(|_| ()).map_err(ToString::to_string);
@@ -1531,7 +1538,7 @@ impl ReviewView {
                         .as_ref()
                         .is_some_and(|d| d.id == id && d.draft_gen == target_gen);
                 match result {
-                    Ok((new_prec, new_server_rich)) => {
+                    Ok(_) => {
                         let committed_rich = new_server_rich.unwrap_or_else(|| sent.clone());
                         if still_open {
                             v.write_errors.remove(&id);
@@ -1546,6 +1553,7 @@ impl ReviewView {
                                     draft.base_precondition = new_prec.clone();
                                 }
                                 draft.error = None;
+                                draft.left_in_book = false;
                                 if draft.desired_rich != draft.acked_rich {
                                     draft.dirty = true;
                                     true
@@ -1594,7 +1602,9 @@ impl ReviewView {
                             let sheet_err = match err {
                                 // Guarded, the write is refused as a
                                 // conflict; overwriting, as not found.
-                                WsError::Conflict(_) | WsError::NotFound { .. } if !exists => {
+                                WsError::Conflict(_) | WsError::NotFound { .. }
+                                    if new_server_rich.is_none() =>
+                                {
                                     SheetSaveError::Gone(CommentId::new_v7())
                                 }
                                 WsError::Conflict(c) => SheetSaveError::Conflict(c),
@@ -1608,6 +1618,18 @@ impl ReviewView {
                                 draft.in_flight_rich = None;
                                 draft.debounce = None;
                                 draft.dirty = true;
+                                // A write the disk refused stays in the open
+                                // book: trying again is over that, and it is
+                                // not someone else's change.
+                                if matches!(sheet_err, SheetSaveError::Failed(_))
+                                    && new_prec.is_some()
+                                    && new_prec != draft.base_precondition
+                                    && new_server_rich
+                                        .is_some_and(|r| r.plain_text() == sent.plain_text())
+                                {
+                                    draft.base_precondition = new_prec;
+                                    draft.left_in_book = true;
+                                }
                                 draft.error = Some(sheet_err);
                             }
                             if !gone {

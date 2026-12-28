@@ -4210,11 +4210,26 @@ fn non_forced_retry_and_revert_clear_stale_failed_error(cx: &mut TestAppContext)
             })
     }));
 
+    faults.store(0, Ordering::Relaxed);
     editor.update(cx, |ed, cx| ed.set_text("初稿·失败一次", cx));
     view.update(cx, |v, cx| v.flush_sheet_edit(false, cx));
     assert_eq!(
         view.read_with(cx, |v, _| v.sheet_error().map(str::to_owned)),
         None
+    );
+    // The words the disk refused do not come back with a later write.
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        !view.read_with(cx, |v, _| v.is_writing(&cid))
+    }));
+    out(
+        &e.ws,
+        "comment.update",
+        json!({"book": e.book, "id": cid, "status": "resolved"}),
+    );
+    assert_eq!(
+        read_comment_rich_raw(&e, &cid).plain_text(),
+        "初稿·失败一次"
     );
 
     cx.update(|_, cx| dr_ui::theme::set_reduce_motion(None, cx));

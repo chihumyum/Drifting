@@ -62,6 +62,9 @@ pub(crate) struct SheetDraft {
     pub(crate) base_server_rich: RichText,
     pub(crate) debounce: Option<Task<()>>,
     pub(crate) error: Option<SheetSaveError>,
+    /// A save the disk refused is in the open book, and goes to the disk with
+    /// the next write there: `acked_rich` is not what the comment will be.
+    pub(crate) left_in_book: bool,
     /// The comment as last loaded, kept once a load no longer has it: where
     /// its words go if they are saved as a new comment.
     pub(crate) last: Option<Box<crate::v3::Item>>,
