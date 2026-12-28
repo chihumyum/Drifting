@@ -14,15 +14,17 @@ use crate::{pages, strings};
 
 impl Workspace {
     /// The open pages `removed` takes away when another device did it: of the
-    /// entries themselves, and of what lives under them.
+    /// entries themselves, and of what lives under one that went to Recently
+    /// Deleted. A deletion for good names all it took: what it had not seen
+    /// under them is moved to where it can be, and its page stays.
     pub(super) fn taken_elsewhere(&self, removed: &Removed) -> Vec<Target> {
         if removed.origin != dr_store::Origin::Sync {
             return Vec::new();
         }
-        let went = |id: &str| {
+        let went = |id: &str, itself: bool| {
             removed.entities.iter().any(|e| {
                 matches!(&e.target, NavTarget::Entry { id: gone, module: None }
-                    if gone.as_str() == id)
+                    if gone.as_str() == id && (itself || !e.purged))
             })
         };
         let Some(book) = self.book.v3() else {
@@ -33,9 +35,9 @@ impl Workspace {
                 Target::Entry { id, .. } | Target::Book(id) => Some(id.as_str()),
                 _ => None,
             };
-            for _ in 0..=book.entries.len() {
+            for step in 0..=book.entries.len() {
                 match at {
-                    Some(id) if went(id) => return true,
+                    Some(id) if went(id, step == 0) => return true,
                     Some(id) => at = book.entry(id).and_then(|e| e.parent.as_deref()),
                     None => return false,
                 }

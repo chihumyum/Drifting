@@ -2764,6 +2764,32 @@ impl<'a> BookViewV3<'a> {
         plan
     }
 
+    /// What went for good with those of `ids` that did: they and what was
+    /// under them, but for what whoever deleted them had not seen there
+    /// ([`Self::repair_plan`] finds that a place, or tells of it).
+    pub fn purged_with(&self, ids: &BTreeSet<EntryId>) -> BTreeSet<EntryId> {
+        let tree = self.tree(book_v3::ENTRIES);
+        let id_of = |node| node_text(&tree, node, "id").and_then(|id| EntryId::parse(&id).ok());
+        let purged = tree.children(TreeParentId::Deleted).unwrap_or_default();
+        let mut below: Vec<TreeID> = purged
+            .into_iter()
+            .filter(|node| id_of(*node).is_some_and(|id| ids.contains(&id)))
+            .collect();
+        let unseen: HashSet<TreeID> = self.stranded().into_iter().map(|(node, _)| node).collect();
+        let mut out = BTreeSet::new();
+        while let Some(node) = below.pop() {
+            if unseen.contains(&node) {
+                continue;
+            }
+            out.extend(id_of(node));
+            below.extend(tree.children(node).unwrap_or_default());
+        }
+        // Another node may hold an entry still.
+        let stored = self.stored_among(out.clone());
+        out.retain(|id| !stored.contains(id));
+        out
+    }
+
     /// The nodes under one deleted for good that whoever deleted it had not
     /// seen there, with that one: the topmost of each such branch. A tree
     /// node deleted takes what is under it, whenever that came.

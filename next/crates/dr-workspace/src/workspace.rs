@@ -2289,7 +2289,8 @@ fn publish_purged(bus: &events::Bus, book: BookId) {
 /// Which of `changes` trashed or purged something a tab can show. Reads the
 /// holder's document as it is right after the change (this runs on the
 /// holder thread, in its event callback): only the entities whose trash
-/// mark changed or that changed whole, one map lookup each.
+/// mark changed or that changed whole, one map lookup each. An entry deleted
+/// for good names what went with it.
 fn removed_by(slot: &BookSlot, changes: &[EntityChange]) -> Vec<RemovedEntity> {
     let mut out = Vec::new();
     let doc = slot.handle.doc();
@@ -2299,6 +2300,7 @@ fn removed_by(slot: &BookSlot, changes: &[EntityChange]) -> Vec<RemovedEntity> {
             Some(loro::ValueOrContainer::Value(v)) if !v.is_null()
         )
     };
+    let mut purged_entries = BTreeSet::new();
     for ch in changes.iter().filter(|c| removable(c.collection)) {
         let marks = ch
             .fields
@@ -2317,41 +2319,44 @@ fn removed_by(slot: &BookSlot, changes: &[EntityChange]) -> Vec<RemovedEntity> {
             continue;
         }
         let Some(id) = &ch.id else { continue };
-        let state =
-            if ch.collection == Collection::Entries {
-                slot.reader_v3
-                    .view()
-                    .entry(&match id.parse() {
-                        Ok(id) => id,
-                        Err(_) => continue,
-                    })
-                    .map_or(Some(true), |e| e.deleted_at.map(|_| false))
-            } else {
-                match doc.get_map(ch.collection.root()).get(id) {
-                    Some(loro::ValueOrContainer::Container(loro::Container::Map(m))) => {
-                        if trashed(&m) { Some(false) } else { None }
+        let (target, purged) = match ch.collection {
+            Collection::Entries => {
+                let Ok(id) = id.parse::<EntryId>() else {
+                    continue;
+                };
+                match slot.reader_v3.view().entry(&id) {
+                    Some(e) if e.is_trashed() => (NavTarget::Entry { id, module: None }, false),
+                    Some(_) => continue,
+                    None => {
+                        purged_entries.insert(id);
+                        continue;
                     }
-                    Some(_) => None,
-                    None => Some(true),
                 }
-            };
-        let Some(purged) = state else { continue };
-        let targets: Vec<NavTarget> = match ch.collection {
-            Collection::Entries => match id.parse() {
-                Ok(id) => vec![NavTarget::Entry { id, module: None }],
-                Err(_) => continue,
-            },
-            Collection::Templates => match id.parse() {
-                Ok(id) => vec![NavTarget::Template(id)],
-                Err(_) => continue,
-            },
+            }
+            Collection::Templates => {
+                let Ok(target) = id.parse().map(NavTarget::Template) else {
+                    continue;
+                };
+                match doc.get_map(ch.collection.root()).get(id) {
+                    Some(loro::ValueOrContainer::Container(loro::Container::Map(m)))
+                        if trashed(&m) =>
+                    {
+                        (target, false)
+                    }
+                    Some(_) => continue,
+                    None => (target, true),
+                }
+            }
             _ => continue,
         };
-        out.extend(
-            targets
-                .into_iter()
-                .map(|target| RemovedEntity { target, purged }),
-        );
+        out.push(RemovedEntity { target, purged });
+    }
+    if !purged_entries.is_empty() {
+        let went = slot.reader_v3.view().purged_with(&purged_entries);
+        out.extend(went.into_iter().map(|id| RemovedEntity {
+            target: NavTarget::Entry { id, module: None },
+            purged: true,
+        }));
     }
     out
 }

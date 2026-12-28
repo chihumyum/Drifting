@@ -1124,6 +1124,12 @@ impl Workspace {
             Some(self.book_id.clone())
         };
         let explicit = !self.book_id.is_empty();
+        let open: Vec<Target> = if explicit && self.book.id == self.book_id {
+            let leaves = self.nav.tabs().iter().flat_map(|tab| tab.leaves());
+            leaves.map(|leaf| leaf.target.clone()).collect()
+        } else {
+            Vec::new()
+        };
         self.book_reads += 1;
         self.book_task = Some(cx.spawn(async move |this, cx| {
             let started = Instant::now();
@@ -1131,7 +1137,16 @@ impl Workspace {
                 .background_executor()
                 .spawn(async move {
                     if explicit {
-                        Book::load(&lib, want.as_deref().expect("explicit book")).map(Some)
+                        let id = want.as_deref().expect("explicit book");
+                        let book = Book::load(&lib, id)?;
+                        if open.iter().all(|page| book.exists(page)) {
+                            return Ok(Some(book));
+                        }
+                        // Between a merge and its repair, an entry whose level
+                        // another device deleted for good is nowhere: the page
+                        // written in there stays if the repair finds it a place.
+                        lib.repair_after_sync(&format!("book:{id}"));
+                        Book::load(&lib, id).map(Some)
                     } else {
                         Book::load_any(&lib, want.as_deref())
                     }

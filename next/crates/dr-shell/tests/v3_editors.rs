@@ -683,3 +683,54 @@ fn a_page_taken_by_another_device_hands_its_keyboard_to_nobody(cx: &mut TestAppC
     assert_eq!(bell.len(), 2);
     assert_eq!(bell[0], toast);
 }
+
+/// Another device deletes a volume for good. The page of a chapter it had seen
+/// there closes and the author is told; the one being written there meanwhile
+/// is moved up a level and stays open, and nothing says that it went.
+#[gpui::test]
+fn a_chapter_saved_from_a_deleted_volume_stays_open(cx: &mut TestAppContext) {
+    use dr_shell::notifications::Notifications;
+    let (_dir, lib, book, entry) = fixture();
+    let there_dir = tempfile::tempdir().unwrap();
+    let there = Library::open_dir(there_dir.path(), "0.2.0-dev").unwrap();
+    let parent = call(&lib, "entry.get", json!({"book":book,"id":entry}))["parent"].clone();
+    let make = |parent: &serde_json::Value, title: &str, template: &str| {
+        let input = json!({"book":book,"parent":parent,"title":title,"template":template});
+        call(&lib, "entry.create", input)["id"].clone()
+    };
+    let volume = make(&parent, "卷乙", "tpl-group");
+    let seen = make(&volume, "卷乙内一", "tpl-chapter");
+    bring(&lib, &there, &book);
+    let written = make(&volume, "路上写的一章", "tpl-chapter");
+    let page = |id: &serde_json::Value| target(id.as_str().unwrap(), None);
+    let (view, _, cx) = setup(cx, &lib, &book, None);
+    open(&view, cx, &page(&seen));
+    open(&view, cx, &page(&written));
+
+    call(&there, "entry.trash", json!({"book":book,"id":volume}));
+    call(&there, "entry.purge", json!({"book":book,"id":volume}));
+    bring(&there, &lib, &book);
+    wait(&view, cx, |w, _| {
+        let entry = |id: &serde_json::Value| w.book.v3()?.entry(id.as_str()?);
+        entry(&volume).is_none()
+            && entry(&written).is_some_and(|e| e.parent.as_deref() == parent.as_str())
+    });
+    view.read_with(cx, |w, _| {
+        assert!(w.editor_of(&page(&written)).is_some());
+        assert!(w.editor_of(&page(&seen)).is_none());
+        let said = w.toast.as_ref().map(|t| t.text.to_string());
+        let said = said.unwrap_or_default();
+        assert!(
+            said.contains("卷乙内一") && !said.contains("路上写的一章"),
+            "{said}"
+        );
+    });
+    let bell: Vec<String> = cx.update(|_, cx| {
+        let notices = Notifications::items(cx).iter();
+        notices.map(|n| n.text.to_string()).collect()
+    });
+    assert!(
+        bell.iter().all(|said| !said.contains("路上写的一章")),
+        "{bell:?}"
+    );
+}
