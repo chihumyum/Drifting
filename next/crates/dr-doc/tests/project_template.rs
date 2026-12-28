@@ -57,14 +57,14 @@ fn entries_deep_in_each_other_are_made_about_as_fast_as_beside_each_other() {
         one.parent = None;
         one.level = true;
         value.views.clear();
-        value.entries = (0..400)
+        value.entries = (1..=400)
             .map(|n: usize| {
                 let mut entry = one.clone();
-                entry.sym_ref = format!("deep-{n}");
+                entry.sym_ref = format!("e{n}");
                 entry.parent = match n {
-                    0 => None,
-                    n if deep => Some(format!("deep-{}", n - 1)),
-                    _ => Some("deep-0".into()),
+                    1 => None,
+                    n if deep => Some(format!("e{}", n - 1)),
+                    _ => Some("e1".into()),
                 };
                 entry
             })

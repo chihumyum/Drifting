@@ -3901,10 +3901,16 @@ fn unified_entry_v4_side_documents_summary_copy_and_format3_resume_guard() {
         c.execute("DELETE FROM writing_day", []).unwrap();
         c.execute("DELETE FROM entity_snapshot_history", [])
             .unwrap();
-        // Every chapter with a place at the same one.
+        // Every chapter at one place of one storyline.
         c.execute(
-            "UPDATE book_node SET narrative_order = 1.0 WHERE narrative_order IS NOT NULL",
-            [],
+            "UPDATE book_node SET narrative_order = 1.0 WHERE kind = 'chapter' AND project_id = ?1",
+            [BOOK],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT OR IGNORE INTO node_storyline_link (node_id, storyline_id, is_primary)
+             SELECT id, ?2, 0 FROM book_node WHERE kind = 'chapter' AND project_id = ?1",
+            rusqlite::params![BOOK, STORYLINE],
         )
         .unwrap();
     }

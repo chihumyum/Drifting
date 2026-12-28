@@ -678,8 +678,8 @@ fn a_block_of_another_kind_gets_its_own_way_in(cx: &mut TestAppContext) {
     assert!(bounds(cx, &choice).is_some());
 
     let mut worded: Value = serde_json::from_str(FORESHADOWING).unwrap();
-    // Its look draws the block as a mark, which words cannot be.
-    worded.as_object_mut().unwrap().remove("look");
+    // Words are not drawn as a mark, as its look has the block.
+    worded["look"]["block"]["item"]["kids"][0] = json!({"value": "st"});
     let blocks = worded["blocks"][0]["blocks"].as_array_mut().unwrap();
     let state = blocks.iter_mut().find(|b| b["id"] == "st").unwrap();
     *state = json!({"id": "st", "type": "text", "name": state["name"]});
