@@ -27,7 +27,8 @@ use crate::pages::PageViewHost;
 
 /// How long a notice stays before it fades.
 pub const SHOWN: Duration = Duration::from_millis(1600);
-/// How long a notice offering 「撤销」 or 「重做」 stays before it fades.
+/// How long a notice offering 「撤销」 or 「重做」 stays before it fades, and
+/// one that says what went wrong, which has to be read.
 pub const OFFERED: Duration = Duration::from_secs(6);
 /// How long its fade takes before it is gone.
 const FADE: Duration = Duration::from_millis(400);
@@ -115,7 +116,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let serial = self.toast.as_ref().map_or(0, |t| t.serial) + 1;
-        let stays = if offer.is_some() || papers {
+        let stays = if offer.is_some() || papers || icon == Icon::StatusWarning {
             OFFERED
         } else {
             SHOWN

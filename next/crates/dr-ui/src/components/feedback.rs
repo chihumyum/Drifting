@@ -336,6 +336,9 @@ impl NotificationPill {
     }
 }
 
+/// A notice on the desktop is no wider than this.
+const WIDEST: f32 = 560.0;
+
 impl RenderOnce for NotificationPill {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = Theme::of(window, cx);
@@ -400,17 +403,14 @@ impl RenderOnce for NotificationPill {
         .top(px(rise))
         .bg(p.page.alpha(level))
         .rounded(px(radius::SM))
-        // On a phone a long notice goes on on a second line.
+        // A long notice goes on on a second line.
         .map(|el| {
-            let height = px(s.control_height + 6.0);
+            let el = el.min_h(px(s.control_height + 6.0)).flex().items_center();
             if theme.touch() {
-                el.min_h(height)
-                    .max_w_full()
-                    .py(px(6.0))
-                    .flex()
-                    .items_center()
+                el.max_w_full().py(px(6.0))
             } else {
-                el.h(height)
+                let room = window.viewport_size().width - px(48.0);
+                el.max_w(room.min(px(WIDEST))).py(px(4.0))
             }
         })
         .pl(px(12.0))
@@ -432,11 +432,7 @@ impl RenderOnce for NotificationPill {
                     .when_some(self.icon, |el, icon| {
                         el.child(sand::icon(icon, 16.0, mark_ink.solid()))
                     })
-                    .child(
-                        div()
-                            .when(theme.touch(), |el| el.min_w_0())
-                            .child(self.text),
-                    )
+                    .child(div().min_w_0().child(self.text))
                     .children(self.action),
             ),
         )

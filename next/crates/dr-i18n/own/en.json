@@ -1031,7 +1031,10 @@
     "notCopied": "Nothing was copied.",
     "notPasted": "Nothing was pasted.",
     "cannotOpen": "This file can’t be opened.",
-    "gone": "File no longer here"
+    "gone": "File no longer here",
+    "notPictureOrPdf": "not an image or a PDF",
+    "unreadable": "the image is damaged",
+    "someSkipped": "{{count}} files were not added: {{names}}"
   },
   "v5Fill": {
     "attached": "Hangs on",

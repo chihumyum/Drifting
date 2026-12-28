@@ -1018,7 +1018,10 @@
     "notCopied": "복사하지 못했습니다.",
     "notPasted": "붙여넣지 못했습니다.",
     "cannotOpen": "이 파일을 열 수 없습니다.",
-    "gone": "파일이 더 이상 없습니다"
+    "gone": "파일이 더 이상 없습니다",
+    "notPictureOrPdf": "이미지나 PDF가 아닙니다",
+    "unreadable": "이미지가 손상되어 읽을 수 없습니다",
+    "someSkipped": "파일 {{count}}개를 추가하지 못했습니다: {{names}}"
   },
   "v5Fill": {
     "attached": "연결 대상",

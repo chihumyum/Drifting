@@ -1037,7 +1037,10 @@
     "notCopied": "Rien n’a été copié.",
     "notPasted": "Rien n’a été collé.",
     "cannotOpen": "Impossible d’ouvrir ce fichier.",
-    "gone": "Le fichier n’est plus là"
+    "gone": "Le fichier n’est plus là",
+    "notPictureOrPdf": "ni une image ni un PDF",
+    "unreadable": "l’image est endommagée",
+    "someSkipped": "{{count}} fichiers n’ont pas été ajoutés : {{names}}"
   },
   "v5Fill": {
     "attached": "Rattaché à",

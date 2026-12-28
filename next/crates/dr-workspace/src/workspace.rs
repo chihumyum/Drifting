@@ -324,6 +324,17 @@ impl Workspace {
         });
         inner.backfill.attach(Arc::downgrade(&inner));
         subscribe(&inner);
+        // What a file on its way in left when the app was cut short.
+        match inner.lib.collect_asset_garbage() {
+            Ok(found) if found.removed_orphans > 0 => {
+                log::info!(
+                    "workspace: {} unfinished files removed",
+                    found.removed_orphans
+                );
+            }
+            Ok(_) => {}
+            Err(e) => log::warn!("workspace: unfinished files: {e}"),
+        }
         Ok(Self { inner })
     }
 

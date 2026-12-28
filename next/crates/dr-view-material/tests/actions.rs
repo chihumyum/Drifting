@@ -186,3 +186,67 @@ fn original_is_source_bytes_and_missing_source_shows_an_alert(cx: &mut TestAppCo
     dialog.update(cx, |d, cx| d.close(cx));
     closed(&ws, cx);
 }
+
+/// A picture is taken for what is in it, not for what it is called: many
+/// saved from the web have another kind's extension (RMS-027: refused).
+#[test]
+fn a_picture_with_another_kinds_extension_is_taken_in() {
+    let (dir, lib, book, _media) = library();
+    let take = |name: &str, bytes: &[u8]| {
+        let path = dir.path().join(name);
+        std::fs::write(&path, bytes).unwrap();
+        dr_view_material::import::import_path(&lib, &book, None, &path)
+    };
+    let stored = |id: &str| {
+        let record = lib
+            .library()
+            .asset(id, dr_store::asset::Variant::Source)
+            .unwrap()
+            .unwrap();
+        assert!(record.has_file());
+        (record.mime, record.ext, record.width)
+    };
+    let png = dr_testkit::media::png(40, 30);
+    let got = take("海图.jpg", &png).unwrap();
+    assert_eq!(got.title, "海图");
+    assert_eq!(
+        stored(&got.material),
+        ("image/png".into(), "png".into(), Some(40))
+    );
+    let pdf = take("手册.png", &dr_testkit::media::sample_pdf()).unwrap();
+    assert_eq!(stored(&pdf.material).0, "application/pdf");
+    // A damaged picture and what is none stay out.
+    use dr_view_material::import::{NOT_A_MATERIAL, UNREADABLE};
+    assert_eq!(take("坏图.png", &png[..20]).unwrap_err(), UNREADABLE);
+    assert_eq!(take("提纲.docx", b"words").unwrap_err(), NOT_A_MATERIAL);
+}
+
+/// The file of a material went from the disk: the same file put in again is
+/// it, back in its place (RMS-041: it was taken for one the library has).
+#[test]
+fn a_file_gone_from_the_disk_is_back_when_it_is_put_in_again() {
+    use dr_store::asset::Variant;
+    let (dir, lib, book, _media) = library();
+    let path = dir.path().join("灯塔.png");
+    std::fs::write(&path, dr_testkit::media::png(50, 40)).unwrap();
+    let put = || dr_view_material::import::import_path(&lib, &book, None, &path).unwrap();
+    let first = put().material;
+    let held = |v: Variant| lib.library().asset(&first, v).unwrap().unwrap();
+    let folder = held(Variant::Source).path.parent().unwrap().to_owned();
+    assert!(folder.starts_with(dir.path()));
+    std::fs::remove_dir_all(&folder).unwrap();
+    assert!(!held(Variant::Source).has_file());
+    let again = put();
+    assert_eq!(
+        (again.material.as_str(), again.reused),
+        (first.as_str(), true)
+    );
+    for variant in [Variant::Source, Variant::Display, Variant::Thumbnail] {
+        assert!(held(variant).has_file(), "{variant:?}");
+    }
+    let bytes = std::fs::read(held(Variant::Source).path).unwrap();
+    assert_eq!(bytes, std::fs::read(&path).unwrap());
+    // The copy made on the way in does not stay.
+    let kept = std::fs::read_dir(folder.parent().unwrap()).unwrap().count();
+    assert_eq!(kept, 2, "the first picture's and this one's");
+}

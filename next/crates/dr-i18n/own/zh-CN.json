@@ -1013,7 +1013,10 @@
     "notCopied": "没有复制。",
     "notPasted": "没有粘贴进来。",
     "cannotOpen": "这个文件打不开。",
-    "gone": "文件不在了"
+    "gone": "文件不在了",
+    "notPictureOrPdf": "不是图片或 PDF",
+    "unreadable": "图片坏了，读不出来",
+    "someSkipped": "有 {{count}} 个文件没放进来：{{names}}"
   },
   "v5Fill": {
     "attached": "挂在上面",

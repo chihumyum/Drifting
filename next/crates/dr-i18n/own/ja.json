@@ -1018,7 +1018,10 @@
     "notCopied": "コピーできませんでした。",
     "notPasted": "貼り付けできませんでした。",
     "cannotOpen": "このファイルは開けません。",
-    "gone": "ファイルはもうありません"
+    "gone": "ファイルはもうありません",
+    "notPictureOrPdf": "画像でも PDF でもありません",
+    "unreadable": "画像が壊れていて読めません",
+    "someSkipped": "{{count}} 個のファイルを追加できませんでした：{{names}}"
   },
   "v5Fill": {
     "attached": "関連付ける",

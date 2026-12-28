@@ -1031,7 +1031,10 @@
     "notCopied": "Es wurde nichts kopiert.",
     "notPasted": "Es wurde nichts eingefügt.",
     "cannotOpen": "Diese Datei lässt sich nicht öffnen.",
-    "gone": "Datei nicht mehr vorhanden"
+    "gone": "Datei nicht mehr vorhanden",
+    "notPictureOrPdf": "kein Bild und kein PDF",
+    "unreadable": "das Bild ist beschädigt",
+    "someSkipped": "{{count}} Dateien wurden nicht hinzugefügt: {{names}}"
   },
   "v5Fill": {
     "attached": "Angehängt",

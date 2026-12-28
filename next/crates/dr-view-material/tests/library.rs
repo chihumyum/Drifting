@@ -166,6 +166,37 @@ fn dropped_files_become_materials_and_keep_thumbnails(cx: &mut TestAppContext) {
     assert_eq!(keys(&panel, cx).len(), 2);
 }
 
+/// What was left out is said in the author's words: a few files by their
+/// names and why, many as how many (RMS-027).
+#[gpui::test]
+fn files_left_out_are_said_in_the_authors_words(cx: &mut TestAppContext) {
+    use dr_view_material::import::{NOT_A_MATERIAL, QUOTA_REFUSED, UNREADABLE};
+    let e = env();
+    let (_panel, mut cx) = open(cx, &e);
+    let said = |cx: &mut VisualTestContext, files: &[(&str, &str)]| {
+        let files: Vec<_> = files
+            .iter()
+            .map(|(name, why)| (std::path::PathBuf::from(name), why.to_string()))
+            .collect();
+        cx.update(|_, cx| dr_view_material::library::skipped_words(&files, cx))
+    };
+    let cx = &mut cx;
+    assert_eq!(said(cx, &[("大.png", QUOTA_REFUSED)]), None);
+    assert_eq!(
+        said(
+            cx,
+            &[("a/坏图.png", UNREADABLE), ("提纲.docx", NOT_A_MATERIAL)]
+        )
+        .unwrap(),
+        "无法导入文件：坏图.png: 图片坏了，读不出来；提纲.docx: 不是图片或 PDF"
+    );
+    let many = [("一.txt", NOT_A_MATERIAL); 7];
+    assert_eq!(
+        said(cx, &many).unwrap(),
+        "有 7 个文件没放进来：一.txt、一.txt、一.txt…"
+    );
+}
+
 #[gpui::test]
 fn a_copied_image_pastes_as_a_material(cx: &mut TestAppContext) {
     let e = env();

@@ -1037,7 +1037,10 @@
     "notCopied": "No se copió nada.",
     "notPasted": "No se pegó nada.",
     "cannotOpen": "No se puede abrir este archivo.",
-    "gone": "El archivo ya no está"
+    "gone": "El archivo ya no está",
+    "notPictureOrPdf": "no es una imagen ni un PDF",
+    "unreadable": "la imagen está dañada",
+    "someSkipped": "No se añadieron {{count}} archivos: {{names}}"
   },
   "v5Fill": {
     "attached": "Vinculado a",

@@ -23,7 +23,7 @@ use dr_shell::{
     book::Book,
     nav::{Open, Target as NavTarget},
     pages::UsageFlash,
-    strings::{t, tf, tp},
+    strings::{t, tp},
     v3::{ModuleHost, Rendered},
 };
 use dr_store::asset::Variant;
@@ -656,24 +656,10 @@ impl MediaModule {
             let report = job.await;
             this.update(cx, |v, cx| {
                 v.writing = v.writing.saturating_sub(1);
-                if !report.skipped.is_empty() {
-                    let names: Vec<String> = report
-                        .skipped
-                        .iter()
-                        .map(|(p, _)| {
-                            p.file_name()
-                                .map(|n| n.to_string_lossy().into_owned())
-                                .unwrap_or_default()
-                        })
-                        .collect();
-                    let text = tf(
-                        cx,
-                        keys::memo_material::error::PICK_FAILED,
-                        &[("error", &names.join("、"))],
-                    );
-                    if let Some(ws) = v.host.page.workspace.upgrade() {
-                        ws.update(cx, |ws, cx| ws.toast_error(text, cx));
-                    }
+                if let Some(text) = dr_view_material::library::skipped_words(&report.skipped, cx)
+                    && let Some(ws) = v.host.page.workspace.upgrade()
+                {
+                    ws.update(cx, |ws, cx| ws.toast_error(text, cx));
                 }
                 let ids: Vec<String> = report.imported.into_iter().map(|i| i.material).collect();
                 v.put_assets(ids, cx);
@@ -1145,10 +1131,12 @@ impl MediaModule {
         let theme = Theme::of(window, cx);
         let (p, s) = (theme.palette, theme.scale);
         let meta = self.meta.get(&item.asset);
-        let name: SharedString = meta
-            .map(|m| m.name.clone().into())
-            .filter(|n: &SharedString| !n.is_empty())
-            .unwrap_or_else(|| item.asset.clone().into());
+        let name = meta
+            .map(|m| SharedString::from(m.name.clone()))
+            .filter(|n| !n.is_empty());
+        // Deleted for good, its name went with it.
+        let named = name.is_some();
+        let name = name.unwrap_or_else(|| t(cx, keys::v5_files::GONE));
         let is_pdf = meta.is_some_and(|m| m.kind == AssetKind::Pdf);
         let restorable = meta.is_some_and(|m| m.restorable_in_book);
         let asset_id = item.asset.clone();
@@ -1185,7 +1173,11 @@ impl MediaModule {
                     .min_w_0()
                     .overflow_hidden()
                     .whitespace_nowrap()
-                    .line_through()
+                    .when(named, |d| d.line_through())
+                    .debug_selector({
+                        let named = if named { "named" } else { "gone" };
+                        move || format!("media-gone-name-{named}")
+                    })
                     .font_role(Role::Ui)
                     .type_px(s.secondary, s.line_body)
                     .text_color(p.ink(4).solid())
