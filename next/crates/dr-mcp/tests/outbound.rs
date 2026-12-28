@@ -603,12 +603,33 @@ async fn runtime_abort_settles_the_entered_plugin_as_unknown_without_retry() {
     );
     assert_eq!(server.calls(), 1);
     assert!(events(f.ws.library(), &session, 0).unwrap().iter().any(|e| matches!(&e.event, Event::ToolFinished { result } if result.output.to_string().contains("outcome is unknown"))));
-    assert!(matches!(
-        f.manager.list(f.book.to_string()).await.unwrap()[0].status,
-        Status::Failed { .. }
-    ));
+    // The server is there again by itself (Y-r2c-6), and nothing was sent
+    // to it a second time. What was looked up before is not current.
+    let back = connected_again(&f, &info).await;
+    assert_eq!(server.calls(), 1);
+    server.behavior(Behavior::default());
+    let (runtime, run) = f.start(f.book.clone(), call(&back, &f.text));
+    let request = permission(&f, &run).await;
+    run.control.permit(request, true).await.unwrap();
+    assert_eq!(finish(runtime, run).await, State::Completed);
+    assert_eq!(server.calls(), 2);
     f.shutdown().await;
     server.close().await;
+}
+
+/// The server of `info` once it is connected anew.
+async fn connected_again(f: &Fixture, info: &ServerInfo) -> ServerInfo {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let now = f.manager.list(f.book.to_string()).await.unwrap().remove(0);
+            if now.status == Status::Ready && now.tools[0].revision != info.tools[0].revision {
+                return now;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the server is connected again")
 }
 
 /// 「停止」 ends a call that is not answered, and another conversation's

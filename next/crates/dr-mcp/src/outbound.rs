@@ -15,6 +15,9 @@ pub use types::*;
 
 /// A disabled tool's call, refused (the 0.1 client's words).
 pub const DISABLED: &str = "This external tool is disabled by local policy.";
+const INTERRUPTED: &str = "MCP call interrupted; remote outcome is unknown";
+/// A tool's revision goes with its connection.
+const NOT_CURRENT: &str = "This revision is not current, or the server is not connected; nothing was called. Get the tool's revision from mcp_search again.";
 
 use std::{
     collections::BTreeMap,
@@ -1038,8 +1041,10 @@ impl Manager {
         revision: &str,
         arguments: Value,
     ) -> crate::Result<ToolOutput> {
-        if context.descriptor.revision != revision
-            || context.descriptor.policy != dr_agent::ToolPolicy::ExternalPlugin
+        if context.descriptor.revision != revision {
+            return Err(NOT_CURRENT.into());
+        }
+        if context.descriptor.policy != dr_agent::ToolPolicy::ExternalPlugin
             || context.descriptor.access != dr_agent::ToolAccess::Write
         {
             return Err("MCP approval does not match this call".into());
@@ -1092,7 +1097,7 @@ impl Manager {
         };
         let result = tokio::select! {
             _=self.0.cancel.cancelled()=>Err("MCP connection closed; remote outcome is unknown".to_owned()),
-            _=cancelled=>Err("MCP call interrupted; remote outcome is unknown".to_owned()),
+            _=cancelled=>Err(INTERRUPTED.to_owned()),
             result=tokio::time::timeout(Duration::from_secs(300),active.service.call_tool_once(params))=>result.map_err(|_|"MCP call timed out; remote outcome is unknown".to_owned()).and_then(|r|r.map_err(|_|"MCP call failed; remote outcome is unknown".to_owned())),
         };
         match result {
@@ -1144,6 +1149,17 @@ impl Manager {
                             message: error.clone(),
                         };
                     });
+                }
+                // After Stop the call is not made again, but the server is
+                // there for the next one, as it was. One that failed by
+                // itself stays failed until the author reconnects it.
+                drop(connection);
+                if error == INTERRUPTED {
+                    drop(self.reconnect(
+                        book.to_owned(),
+                        server.to_owned(),
+                        slot.record.info.revision.clone(),
+                    ));
                 }
                 Err(error)
             }
