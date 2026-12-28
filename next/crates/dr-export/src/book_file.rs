@@ -172,6 +172,9 @@ pub struct BookFileSummary {
     /// The names of the images and PDFs whose file is gone from this device,
     /// so an export went without them; the book still names them.
     pub missing: Vec<String>,
+    /// The documents an export went without, damaged where they are stored
+    /// (their ids).
+    pub unreadable: Vec<String>,
 }
 
 /// How far an export or import is.
@@ -240,6 +243,9 @@ struct Captured {
     /// Each document's id and snapshot, the book document last.
     docs: Vec<(String, Vec<u8>)>,
     assets: Vec<AssetRecord>,
+    /// The documents that cannot be read: never the book document, without
+    /// which there is no book.
+    unreadable: Vec<String>,
 }
 
 /// Reads book `book` of `lib` at one moment, though an Agent, sync or the
@@ -248,16 +254,27 @@ struct Captured {
 fn capture(lib: &Library, book: &str, read: &dyn Fn(usize)) -> Result<Captured> {
     let until = Instant::now() + SETTLE;
     let mut docs: BTreeMap<String, (Option<DocHead>, Option<Vec<u8>>)> = BTreeMap::new();
+    let mut unreadable: BTreeSet<String> = BTreeSet::new();
+    let book_doc = DocId::Book(book.parse().map_err(|_| BookFileError::NotABook)?).to_string();
     loop {
         let state = v3::State::read(lib, book)?;
         docs.retain(|id, _| state.docs.contains_key(id));
+        unreadable.retain(|id| state.docs.contains_key(id));
         let stale: Vec<_> = state
             .docs
             .iter()
             .filter(|(id, head)| docs.get(*id).is_none_or(|(had, _)| had != *head))
             .collect();
         for (id, head) in stale {
-            docs.insert(id.clone(), (head.clone(), snapshot_of(lib, id)?));
+            unreadable.remove(id);
+            let bytes = match snapshot_of(lib, id) {
+                Err(BookFileError::Store(e)) if e.is_unreadable() && *id != book_doc => {
+                    unreadable.insert(id.clone());
+                    None
+                }
+                read => read?,
+            };
+            docs.insert(id.clone(), (head.clone(), bytes));
             read(docs.len());
         }
         let assets = lib.assets_of_book(book)?;
@@ -274,6 +291,7 @@ fn capture(lib: &Library, book: &str, read: &dyn Fn(usize)) -> Result<Captured> 
                 title: v3::title_in(book, book_doc)?,
                 docs,
                 assets,
+                unreadable: unreadable.into_iter().collect(),
             });
         }
         if Instant::now() > until {
@@ -284,8 +302,9 @@ fn capture(lib: &Library, book: &str, read: &dyn Fn(usize)) -> Result<Captured> 
 
 /// Writes book `book` of `ws` to `dest` (whole or not at all), as it is at one
 /// moment. An image or PDF whose file is gone from this device stays behind
-/// ([`BookFileSummary::missing`]). `progress` hears each document and asset
-/// file.
+/// ([`BookFileSummary::missing`]), and so does a document whose stored bytes
+/// are damaged ([`BookFileSummary::unreadable`]). `progress` hears each
+/// document and asset file.
 pub fn export_book(
     ws: &Workspace,
     book: &str,
@@ -298,6 +317,7 @@ pub fn export_book(
         title,
         docs,
         assets,
+        unreadable,
     } = capture(lib, book, &|done| {
         progress(Progress {
             done: done.min(total),
@@ -418,6 +438,7 @@ pub fn export_book(
         assets: manifest.assets.len(),
         bytes,
         missing: v3::asset_names(book, book_doc, &missing)?,
+        unreadable,
     })
 }
 
@@ -956,5 +977,6 @@ fn bring_in(
         assets: read.assets.len(),
         bytes: 0,
         missing: Vec::new(),
+        unreadable: Vec::new(),
     })
 }

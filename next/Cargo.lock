@@ -1831,6 +1831,7 @@ dependencies = [
  "loro-common",
  "prose-linebreak",
  "roxmltree 0.20.0",
+ "rusqlite",
  "rustybuzz",
  "serde",
  "serde_json",

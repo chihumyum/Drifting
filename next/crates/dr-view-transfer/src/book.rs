@@ -13,8 +13,9 @@ use dr_store::StoreError;
 use dr_ui::files::{Chosen, Destination};
 use dr_workspace::Workspace;
 use futures::StreamExt as _;
-use gpui::{App, Entity, PathPromptOptions};
+use gpui::{App, Entity, PathPromptOptions, SharedString};
 
+use crate::backup::{book_names, few, names_of};
 use crate::dialog::{State, TransferDialog};
 
 use keys::all_projects::transfer as project;
@@ -208,9 +209,11 @@ pub fn export_path(lib: Workspace, book: String, to: impl Into<Destination>, cx:
     dr_view_stats::flush(cx);
     let book_key = book.clone();
     let job = cx.background_executor().spawn(async move {
-        book_file::export_book(&lib, &book, &path, &move |p| {
+        let written = book_file::export_book(&lib, &book, &path, &move |p| {
             let _ = tx.unbounded_send(p);
-        })
+        })?;
+        let left_out = names_of(&lib, &written.unreadable, &book_names(&lib));
+        Ok::<_, BookFileError>((written, left_out))
     });
     let shown = dialog.clone();
     cx.spawn(async move |cx| {
@@ -224,17 +227,28 @@ pub fn export_path(lib: Workspace, book: String, to: impl Into<Destination>, cx:
         cx.update(|cx| {
             cx.default_global::<Exporting>().0.remove(&book_key);
             match result {
-                Ok(written) => {
+                Ok((written, left_out)) => {
                     dialog.update(cx, |d, cx| {
-                        if written.missing.is_empty() {
+                        let mut lines: Vec<SharedString> = Vec::new();
+                        if !left_out.is_empty() {
+                            lines.push(
+                                d.i18n
+                                    .fmt(
+                                        project::UNREADABLE,
+                                        &[("count", &left_out.len()), ("names", &few(&left_out))],
+                                    )
+                                    .into(),
+                            );
+                        }
+                        if !written.missing.is_empty() {
+                            let count = written.missing.len() as u64;
+                            lines.push(dr_shell::tp(cx, project::MISSING_FILES, count, &[]));
+                            lines.extend(written.missing.into_iter().map(Into::into));
+                        }
+                        if lines.is_empty() {
                             return d.done(cx);
                         }
-                        let count = written.missing.len() as u64;
-                        let text =
-                            std::iter::once(dr_shell::tp(cx, project::MISSING_FILES, count, &[]))
-                                .chain(written.missing.into_iter().map(Into::into))
-                                .collect::<Vec<_>>()
-                                .join("\n");
+                        let text = lines.join("\n");
                         d.set(
                             State::Done {
                                 title: project::EXPORTED,

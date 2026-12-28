@@ -263,6 +263,7 @@
       "noRoom": "Zu wenig Cloud-Speicher ({{used}} von {{quota}} belegt): Das Projekt wurde nicht importiert. Lösche nicht mehr benötigte Anhänge oder Projekte und importiere es dann erneut.",
       "notProject": "Das ist kein aus Drifting exportiertes Projekt.",
       "tooLarge": "Dieses Projekt ist zu groß zum Importieren.",
+      "unreadable": "{{count}} Inhalte konnten nicht gelesen werden und fehlen im Export: {{names}}.",
       "wholeLibrary": "Das ist die Sicherung einer ganzen Bibliothek, kein einzelnes Projekt. Um sie zu verwenden, öffne Einstellungen → Lokale Daten und klicke auf „Sicherung auswählen …“."
     },
     "trashEmpty": "Keine kürzlich gelöschten Projekte.",

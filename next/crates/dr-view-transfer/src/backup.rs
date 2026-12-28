@@ -294,14 +294,14 @@ pub fn backup_path(
     dialog
 }
 
-fn book_names(lib: &Workspace) -> HashMap<String, String> {
+pub(crate) fn book_names(lib: &Workspace) -> HashMap<String, String> {
     lib.run::<BookList>(&Actor::User, ListBooksIn { trashed: true })
         .map(|o| o.output.into_iter().map(|b| (b.id, b.name)).collect())
         .unwrap_or_default()
 }
 
 /// The first five of `names`, and whether there are more.
-fn few(names: &[String]) -> String {
+pub(crate) fn few(names: &[String]) -> String {
     let shown = names[..names.len().min(5)].join("、");
     if names.len() > 5 {
         shown + "……"
@@ -312,7 +312,11 @@ fn few(names: &[String]) -> String {
 
 /// What the author calls these documents: the entry whose prose one is, or
 /// its book.
-fn names_of(lib: &Workspace, docs: &[String], books: &HashMap<String, String>) -> Vec<String> {
+pub(crate) fn names_of(
+    lib: &Workspace,
+    docs: &[String],
+    books: &HashMap<String, String>,
+) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for doc in docs {
         let book = lib

@@ -792,6 +792,18 @@ fn a_01_backup_is_checked_and_extracted_for_the_01_import() {
 
 /// Writes over the page of the closed library's file that holds `marker`.
 fn damage_page_with(root: &Path, marker: &str) {
+    damage_at(root, |bytes, page| {
+        let at = bytes
+            .windows(marker.len())
+            .position(|w| w == marker.as_bytes())
+            .expect("the marker is stored as it is written");
+        at / page * page
+    });
+}
+
+/// Writes over one page of the closed library's file, the one that starts
+/// where `find` says (in a file of `page` bytes a page).
+fn damage_at(root: &Path, find: impl Fn(&[u8], usize) -> usize) {
     let db = root.join("library.sqlite");
     let page: usize = {
         let conn = rusqlite::Connection::open(&db).unwrap();
@@ -801,11 +813,7 @@ fn damage_page_with(root: &Path, marker: &str) {
             .unwrap() as usize
     };
     let mut bytes = fs::read(&db).unwrap();
-    let at = bytes
-        .windows(marker.len())
-        .position(|w| w == marker.as_bytes())
-        .expect("the marker is stored as it is written");
-    let start = at / page * page;
+    let start = find(&bytes, page);
     bytes[start..start + page].fill(0xFF);
     fs::write(&db, bytes).unwrap();
 }
@@ -851,6 +859,54 @@ fn a_damaged_page_leaves_one_document_out_of_the_backup() {
         lib.local_get("ws", "recent").unwrap().as_deref(),
         Some("[1]")
     );
+    lib.close().unwrap();
+}
+
+/// SAF-023: the last page of a chapter names no next one, so SQLite read a
+/// bad one without a word and the backup said nothing of it.
+#[test]
+fn a_damaged_last_page_is_told_too() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("library");
+    let lib = open(&root);
+    let long: String = (0..6000u64)
+        .map(|n| format!("{:x}", n.wrapping_mul(0x9E37_79B9_7F4A_7C15)))
+        .collect();
+    create_in(&lib, "node:a", "book-1", "第一章");
+    create_in(&lib, "node:b", "book-1", &long);
+    create_in(&lib, "node:c", "book-2", "第三章");
+    lib.close().unwrap();
+    // Its pages follow one another by the number each begins with: from the
+    // one that holds the middle to the one with none after it.
+    let middle = long[long.len() / 2..long.len() / 2 + 24].to_owned();
+    damage_at(&root, |bytes, page| {
+        let at = bytes
+            .windows(middle.len())
+            .position(|w| w == middle.as_bytes())
+            .unwrap();
+        let mut start = at / page * page;
+        loop {
+            let next = u32::from_be_bytes(bytes[start..start + 4].try_into().unwrap());
+            match next {
+                0 => return start,
+                n => start = (n as usize - 1) * page,
+            }
+        }
+    });
+
+    let lib = open(&root);
+    assert!(lib.load_copy("node:b").is_err());
+    let package = dir.path().join("rest.drifting");
+    let exported = lib.export_backup(&package, &HashMap::new()).unwrap();
+    assert_eq!(exported.unreadable, ["node:b"]);
+    assert_eq!(exported.documents, 2);
+    lib.close().unwrap();
+    let other = dir.path().join("other");
+    fs::create_dir_all(&other).unwrap();
+    let staged = backup::stage(&other, &package, VERSION).unwrap();
+    let (lib, _) = Library::restore_staged(&other, &staged, options()).unwrap();
+    assert_eq!(body(&lib, "node:a"), "第一章\n");
+    assert_eq!(body(&lib, "node:c"), "第三章\n");
     lib.close().unwrap();
 }
 

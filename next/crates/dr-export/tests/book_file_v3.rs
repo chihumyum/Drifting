@@ -61,6 +61,65 @@ fn v3_archive_carries_the_seed_twice_without_mutating_source() {
     store.close().unwrap();
 }
 
+/// SAF-023: one chapter damaged where it is stored kept its whole book from
+/// being exported. The file has the others, and says which it goes without.
+#[test]
+fn a_book_with_a_damaged_chapter_is_exported_without_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("library");
+    let store = dr_store::Library::open(&root, dr_workspace::library_options("test")).unwrap();
+    let seed = generate_v3(Preset::Tiny, DEFAULT_SEED).unwrap();
+    let book = seed.books[0].book_id().to_string();
+    seed.write_to(&store).unwrap();
+    let docs = store.docs(Some(&book), None).unwrap();
+    let bad = docs
+        .iter()
+        .map(|d| d.doc_id.clone())
+        .find(|id| id.starts_with("body:"))
+        .unwrap();
+    store.close().unwrap();
+    {
+        let db = rusqlite::Connection::open(root.join("library.sqlite")).unwrap();
+        let changed: usize = ["loro_snapshot", "loro_update"]
+            .iter()
+            .map(|table| {
+                db.execute(
+                    &format!(
+                        "UPDATE {table} SET bytes = \
+                         CAST(substr(bytes, 1, length(bytes) - 8) || x'FFFFFFFFFFFFFFFF' AS BLOB) \
+                         WHERE doc_id = ?1"
+                    ),
+                    [&bad],
+                )
+                .unwrap()
+            })
+            .sum();
+        assert!(changed > 0);
+    }
+    let ws = Workspace::open_dir(&root, "test").unwrap();
+    assert!(ws.library().load_copy(&bad).is_err());
+    let file = dir.path().join("rest.driftingproject");
+    let exported = export_book(&ws, &book, &file, &|_| {}).unwrap();
+    assert_eq!(exported.unreadable, [bad]);
+    let read = import_book(&ws, &file, &|_| {}).unwrap();
+    assert_eq!(read.documents, exported.documents);
+    let copied = ws.library().docs(Some(&read.book), None).unwrap();
+    for doc in &copied {
+        ws.library().load_copy(&doc.doc_id).unwrap();
+    }
+    // Without its book document there is no book.
+    let db = rusqlite::Connection::open(root.join("library.sqlite")).unwrap();
+    for table in ["loro_snapshot", "loro_update"] {
+        db.execute(
+            &format!("UPDATE {table} SET bytes = x'00' WHERE doc_id = ?1"),
+            [format!("book:{book}")],
+        )
+        .unwrap();
+    }
+    assert!(export_book(&ws, &book, &file, &|_| {}).is_err());
+    ws.close();
+}
+
 /// SAF-009, EXP-019: the App is killed while it imports a project. The next
 /// launch finds the library as it was, or with the whole book.
 #[test]

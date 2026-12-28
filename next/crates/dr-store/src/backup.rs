@@ -698,6 +698,33 @@ fn rows_of_docs(conn: &Connection, table: &str) -> Result<HashMap<String, i64>> 
         .collect::<rusqlite::Result<_>>()?)
 }
 
+/// The documents whose stored bytes are not what was written, though SQLite
+/// gives them: a damaged page that ends a long value names no other page,
+/// so nothing but the bytes' own checksum tells.
+fn unsound_docs(conn: &Connection) -> Result<BTreeSet<String>> {
+    let mut unsound = BTreeSet::new();
+    for table in ["loro_snapshot", "loro_update"] {
+        let mut read = conn.prepare(&format!("SELECT doc_id, bytes FROM {table}"))?;
+        let mut rows = read.query([])?;
+        while let Some(row) = rows.next()? {
+            let bytes: Vec<u8> = row.get(1)?;
+            if let Err(e) = loro::LoroDoc::decode_import_blob_meta(&bytes, true) {
+                let doc: String = row.get(0)?;
+                log::error!("{doc} is damaged in {table}: {e}");
+                unsound.insert(doc);
+            }
+        }
+    }
+    Ok(unsound)
+}
+
+/// [`snapshot_database`], unless a document in it cannot be read.
+fn snapshot_sound(db: &Path, out: &Path) -> Result<bool> {
+    snapshot_database(db, out)?;
+    let conn = Connection::open_with_flags(out, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    Ok(unsound_docs(&conn)?.is_empty())
+}
+
 fn read_on(from: &Connection) -> Result<()> {
     Ok(from.execute_batch("ROLLBACK; BEGIN")?)
 }
@@ -780,6 +807,7 @@ fn snapshot_readable(db: &Path, out: &Path, app_version: &str) -> Result<Vec<Str
                 .map(|(doc, _)| doc),
         );
     }
+    lost.extend(unsound_docs(&conn)?);
     for table in by_doc {
         for doc in &lost {
             conn.execute(&format!("DELETE FROM {table} WHERE doc_id = ?1"), [doc])?;
@@ -825,10 +853,13 @@ impl Library {
         let snapshot = dir.join(format!("{}.sqlite", token()));
         let result = reporter
             .step(Step::Snapshot, 0)
-            .and_then(|()| match snapshot_database(&paths.db, &snapshot) {
-                Ok(()) => Ok(Vec::new()),
-                Err(StoreError::Sqlite(e)) if is_damage(&e) || full_of_damage(&paths.db, &e) => {
-                    log::error!("the library has damaged pages ({e}); a backup of the rest");
+            .and_then(|()| match snapshot_sound(&paths.db, &snapshot) {
+                Ok(true) => Ok(Vec::new()),
+                Err(StoreError::Sqlite(e)) if !is_damage(&e) && !full_of_damage(&paths.db, &e) => {
+                    Err(e.into())
+                }
+                Ok(false) | Err(StoreError::Sqlite(_)) => {
+                    log::error!("the library has damaged pages; a backup of the rest");
                     let _ = fs::remove_file(&snapshot);
                     snapshot_readable(&paths.db, &snapshot, &self.options().app_version)
                 }

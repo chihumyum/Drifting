@@ -205,6 +205,10 @@ impl StoreError {
 /// Whether SQLite could not read a page of the file it needed: the page is
 /// not what it must be, or the disk does not give it.
 pub fn is_damage(error: &rusqlite::Error) -> bool {
+    // Text that is no text: a damaged page SQLite had no way to tell.
+    if matches!(error, rusqlite::Error::Utf8Error(..)) {
+        return true;
+    }
     error.sqlite_error().is_some_and(|e| {
         e.code == rusqlite::ErrorCode::DatabaseCorrupt
             || e.extended_code == rusqlite::ffi::SQLITE_IOERR_READ
