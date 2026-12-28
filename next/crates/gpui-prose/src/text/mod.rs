@@ -29,7 +29,7 @@ pub use fragment::{Fragment, FragmentParagraph, PASTED_KEYS, PastePlan};
 pub use index::{ParagraphExtent, ParagraphIndex};
 pub use loro_source::{LoroSource, ORIGIN_REPAIR, change_of, read_paragraphs};
 pub use marks::{Marks, Span};
-pub use mirror::{ChangeSet, Line, LineSplice, TextOp};
+pub use mirror::{ChangeSet, Line, LineSplice, TextOp, ops_of};
 pub use source::{
     Edit, EditResult, MarkOverride, ProseSource, SourceChange, SourceEvent, SourceParagraph,
 };

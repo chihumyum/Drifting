@@ -729,7 +729,7 @@ fn v3_cross_document_unseen_same_size_peer_rejects_cut_without_refresh_authority
 }
 
 #[test]
-fn v3_cross_document_atomic_sessions_preserve_undo_items_in_every_live_session() {
+fn v3_cross_document_atomic_sessions_keep_each_live_sessions_own_undo_items() {
     use dr_workspace::ProseSession;
     let (e, docs) = cross_fixture();
     let before = cross_states(&e, &docs);
@@ -754,7 +754,9 @@ fn v3_cross_document_atomic_sessions_preserve_undo_items_in_every_live_session()
     assert_eq!(cross_states(&e, &docs), before);
     assert!(!a.can_undo() && !b.can_undo() && !observer.can_undo());
     ProseSession::edit_atomic(&[&a, &b], stage).unwrap();
-    assert!(a.can_undo() && b.can_undo() && observer.can_undo());
+    // Each written document's editor has it to take back; another editor on
+    // one of them does not (EDT-040): nothing was written in that one.
+    assert!(a.can_undo() && b.can_undo() && !observer.can_undo());
     assert!(a.undo().unwrap());
     assert!(b.undo().unwrap());
     assert_eq!(&cross_texts(&e, &docs)[..2], &["甲乙丙\n", "丁戊\n己\n"]);

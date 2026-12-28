@@ -827,7 +827,7 @@ impl TableView {
 
     /// One commit on the table's structure, folded into the history as its
     /// own step.
-    fn write<R: Send + 'static>(
+    fn write<R: Clone + Send + 'static>(
         &mut self,
         cx: &mut Context<Self>,
         f: impl FnOnce(&TableWriter) -> dr_doc::Result<R> + Send + 'static,
@@ -836,7 +836,7 @@ impl TableView {
     }
 
     /// [`TableView::write`], as a step of its own or joined to the last.
-    fn write_step<R: Send + 'static>(
+    fn write_step<R: Clone + Send + 'static>(
         &mut self,
         cx: &mut Context<Self>,
         new_step: bool,
@@ -846,7 +846,7 @@ impl TableView {
         self.write_step_observed(cx, new_step, WriteObservation::Displayed(observed), f)
     }
 
-    fn write_step_observed<R: Send + 'static>(
+    fn write_step_observed<R: Clone + Send + 'static>(
         &mut self,
         cx: &mut Context<Self>,
         new_step: bool,
@@ -863,7 +863,7 @@ impl TableView {
                 return None;
             }
         };
-        let written = self.host.session.edit(move |txn| {
+        let written = self.host.session.edit_shown(move |txn| {
             let before = feed.commits();
             {
                 let valid = match observed {

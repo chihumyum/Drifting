@@ -481,24 +481,33 @@ pub fn picked_link_value(target: &LinkTarget) -> LoroValue {
     })
 }
 
-/// Applies `edits` on paragraph `line_ix` of `doc` as the author.
+/// Applies `edits` on paragraph `line_ix` of `doc` as the author: one
+/// commit, so however many names a paragraph has, one undo takes their links
+/// back with the typing.
 pub fn apply(doc: &mut ProseDoc, line_ix: usize, edits: &[LinkEdit]) {
+    use gpui_prose::{schema::inline::entity_key, text::Edit};
     let start = doc.line_start(line_ix);
-    for edit in edits {
-        match edit {
-            LinkEdit::Unlink { range, target } => doc.unmark(
-                start + range.start..start + range.end,
-                &gpui_prose::schema::inline::entity_key(target),
-                gpui_prose::text::ORIGIN_USER,
-            ),
-            LinkEdit::Link { range, target } => doc.mark(
-                start + range.start..start + range.end,
-                &gpui_prose::schema::inline::entity_key(&target.id),
-                link_value(target),
-                gpui_prose::text::ORIGIN_USER,
-            ),
-        }
-    }
+    let edits: Vec<_> = edits
+        .iter()
+        .map(|edit| match edit {
+            LinkEdit::Unlink { range, target } => (range, entity_key(target), None),
+            LinkEdit::Link { range, target } => {
+                (range, entity_key(&target.id), Some(link_value(target)))
+            }
+        })
+        .map(|(range, key, value)| (start + range.start..start + range.end, key, value))
+        .collect();
+    let edits: Vec<_> = edits
+        .iter()
+        .map(|(range, key, value)| {
+            let range = range.clone();
+            match value.clone() {
+                Some(value) => Edit::Mark { range, key, value },
+                None => Edit::Unmark { range, key },
+            }
+        })
+        .collect();
+    doc.edit_batch(&edits, gpui_prose::text::ORIGIN_USER);
 }
 
 /// Automatic matching and repair may only change bare v3 entry marks.

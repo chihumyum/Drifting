@@ -1,5 +1,7 @@
 //! Flattened book view in one editor (M05, 整书视图) on a real workspace.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use dr_doc::v3::novel::{
@@ -26,8 +28,16 @@ fn out(ws: &Workspace, actor: &Actor, name: &str, input: Value) -> Value {
 }
 
 fn env() -> Env {
+    env_with(None)
+}
+
+/// A library that refuses to store while `faults` is above zero (a full
+/// disk).
+fn env_with(faults: Option<Arc<AtomicUsize>>) -> Env {
     let dir = tempfile::tempdir().unwrap();
-    let lib = Library::open(dir.path(), library_options("test")).unwrap();
+    let mut options = library_options("test");
+    options.append_faults = faults;
+    let lib = Library::open(dir.path(), options).unwrap();
     let ws = Workspace::open(lib, WorkspaceOptions::default()).unwrap();
     let book = out(&ws, &Actor::User, "project.create", json!({"name": "全书"}))["id"]
         .as_str()
@@ -237,6 +247,85 @@ fn undo_stays_in_the_caret_chapter(cx: &mut TestAppContext) {
     assert_eq!(stored(&e, &one), ["雨夜。"]);
     assert!(view.update_in(cx, |v, window, cx| v.redo(window, cx)));
     assert_eq!(stored(&e, &two), ["钟停了。乙"]);
+}
+
+/// Replace all over the book is one step, wherever the caret stayed: also
+/// in a chapter with no match, where it leaves what was typed before alone.
+#[gpui::test]
+fn replacing_all_over_the_book_undoes_in_one_step(cx: &mut TestAppContext) {
+    let e = env();
+    let one = chapter(&e, "一", "档案在桌上，档案。");
+    let two = chapter(&e, "二", "雨夜。");
+    let three = chapter(&e, "三", "没有档案。");
+    let (view, cx) = open(cx, &e);
+    let editor = view.read_with(cx, |v, _| v.editor().clone());
+    for caret in [0, 1, 2] {
+        type_at(&view, cx, caret, 0, "写");
+        let before = [stored(&e, &one), stored(&e, &two), stored(&e, &three)];
+        let replaced = editor.update_in(cx, |e, window, cx| {
+            let options = gpui_prose::input::FindOptions {
+                scope: gpui_prose::input::FindScope::Book,
+                ..Default::default()
+            };
+            e.set_find("档案", options, window, cx);
+            e.select(caret, 1..1, window, cx);
+            e.replace_all("记录", window, cx)
+        });
+        cx.run_until_parked();
+        assert_eq!(replaced, 3);
+        assert!(stored(&e, &one)[0].contains("记录在桌上，记录。"));
+        assert!(stored(&e, &three)[0].contains("没有记录。"));
+        assert!(view.update_in(cx, |v, window, cx| v.undo(window, cx)));
+        cx.run_until_parked();
+        assert_eq!(
+            [stored(&e, &one), stored(&e, &two), stored(&e, &three)],
+            before,
+            "the caret in chapter {caret}"
+        );
+        // Again and back again.
+        assert!(view.update_in(cx, |v, window, cx| v.redo(window, cx)));
+        cx.run_until_parked();
+        assert!(stored(&e, &one)[0].contains("记录在桌上，记录。"));
+        assert!(stored(&e, &three)[0].contains("没有记录。"));
+        assert!(view.update_in(cx, |v, window, cx| v.undo(window, cx)));
+        // Then what was typed before it.
+        assert!(view.update_in(cx, |v, window, cx| v.undo(window, cx)));
+        cx.run_until_parked();
+        assert_eq!(stored(&e, &one), ["档案在桌上，档案。"]);
+        assert_eq!(stored(&e, &two), ["雨夜。"]);
+        assert_eq!(stored(&e, &three), ["没有档案。"]);
+    }
+}
+
+/// A deletion through several chapters while nothing can be stored: what
+/// left the screen is stored once there is room, and one ⌘Z has all of it
+/// back.
+#[gpui::test]
+fn a_deletion_across_chapters_on_a_full_disk_can_be_undone(cx: &mut TestAppContext) {
+    let faults = Arc::new(AtomicUsize::new(0));
+    let e = env_with(Some(faults.clone()));
+    let docs = [
+        chapter(&e, "一", "雨夜。"),
+        chapter(&e, "二", "钟停了。"),
+        chapter(&e, "三", "天明。"),
+    ];
+    let texts = |e: &Env| docs.each_ref().map(|d| stored(e, d).join("\n"));
+    let (view, cx) = open(cx, &e);
+    let editor = view.read_with(cx, |v, _| v.editor().clone());
+    faults.store(usize::MAX, Ordering::Relaxed);
+    let at = |chapter, offset| BookPos { chapter, offset };
+    editor.update_in(cx, |e, window, cx| {
+        e.select_across(at(0, 1), at(2, 1), window, cx);
+        e.press_backspace(window, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(texts(&e), ["雨", "", "明。"]);
+    // No room yet: undo takes nothing back and loses nothing.
+    view.update_in(cx, |v, window, cx| v.undo(window, cx));
+    faults.store(0, Ordering::Relaxed);
+    assert!(view.update_in(cx, |v, window, cx| v.undo(window, cx)));
+    cx.run_until_parked();
+    assert_eq!(texts(&e), ["雨夜。", "钟停了。", "天明。"]);
 }
 
 #[gpui::test]

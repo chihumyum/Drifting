@@ -56,9 +56,15 @@ impl Workspace {
                 .add_exclude_origin_prefix(holder::COMMAND_ORIGIN);
             undo
         })?;
+        let undo = Arc::new(Mutex::new(undo));
+        {
+            let mut editors = lock(&slot.editors);
+            editors.retain(|e| e.strong_count() > 0);
+            editors.push(Arc::downgrade(&undo));
+        }
         Ok(ProseSession {
             slot,
-            undo: Arc::new(Mutex::new(undo)),
+            undo,
             workspace: Arc::downgrade(&self.inner),
             composing: std::sync::atomic::AtomicBool::new(false),
         })
@@ -121,9 +127,13 @@ impl ProseSession {
             .as_ref()
             .expect("validated book")
             .to_string();
+        for session in sessions {
+            session.take_turn();
+        }
         // The new atomic author path installs local text events after its
-        // one durable transaction. Every manager watching a reserved holder
-        // records the author step normally, preserving earlier Undo/Redo.
+        // one durable transaction. These sessions' managers record the
+        // author step normally, preserving earlier Undo/Redo; another
+        // editor's on one of the documents takes it as someone else's.
         dr_store::DocHandle::atomic_user(&handles, &book, edit, || {})
     }
 
@@ -212,16 +222,77 @@ impl ProseSession {
         R: Send + 'static,
     {
         let doc_id = self.slot.doc.clone();
-        let result = holder::write(
-            &self.slot.handle,
-            dr_store::Origin::User,
-            None,
-            move |doc| {
-                let b = BorrowedProse::new(doc, &doc_id)?;
-                let mut txn = b.txn();
-                Ok(f(&mut txn)?)
-            },
-        );
+        self.write(move |doc| {
+            let b = BorrowedProse::new(doc, &doc_id)?;
+            let mut txn = b.txn();
+            Ok(f(&mut txn)?)
+        })
+    }
+
+    /// [`Self::edit`], for the editor that shows this document. When the
+    /// commit is made but cannot be stored just now (the disk is full), what
+    /// `f` did is in the document all the same, and the holder stores it
+    /// before it takes anything else: this answers with what `f` did, as the
+    /// editor's caret and undo steps follow the document, and
+    /// [`crate::WsEvent::SaveFailed`] says that it waits. An `Err` means
+    /// `f` did not run, or refused.
+    pub fn edit_shown<R, F>(&self, f: F) -> Result<R>
+    where
+        F: FnOnce(&mut ProseTxn<'_>) -> dr_doc::Result<R> + Send + 'static,
+        R: Clone + Send + 'static,
+    {
+        let doc_id = self.slot.doc.clone();
+        self.write_shown(move |doc| {
+            let b = BorrowedProse::new(doc, &doc_id)?;
+            let mut txn = b.txn();
+            Ok(f(&mut txn)?)
+        })
+    }
+
+    /// What this editor writes next is its own step: the other editors open
+    /// on this document (the chapter beside the whole-book view) take it as
+    /// someone else's change, so each one's Undo takes back what was written
+    /// in it, and never undoes another's Undo.
+    fn take_turn(&self) {
+        for undo in lock(&self.slot.editors).iter().filter_map(Weak::upgrade) {
+            let own = Arc::ptr_eq(&undo, &self.undo);
+            let mut undo = lock(&undo);
+            match own {
+                true => undo.hooks().resume(),
+                false => undo.hooks().pause(),
+            }
+        }
+    }
+
+    /// The rule of [`Self::edit_shown`], for any write job.
+    fn write_shown<R, F>(&self, f: F) -> Result<R>
+    where
+        F: FnOnce(&loro::LoroDoc) -> Result<R> + Send + 'static,
+        R: Clone + Send + 'static,
+    {
+        let done = Arc::new(Mutex::new(None));
+        let kept = done.clone();
+        let result = self.write(move |doc| {
+            let r = f(doc)?;
+            *lock(&kept) = Some(r.clone());
+            Ok(r)
+        });
+        result.or_else(|e| match lock(&done).take() {
+            Some(r) => {
+                log::warn!("{}: an edit waits to be stored: {e}", self.slot.doc);
+                Ok(r)
+            }
+            None => Err(e),
+        })
+    }
+
+    fn write<R, F>(&self, f: F) -> Result<R>
+    where
+        F: FnOnce(&loro::LoroDoc) -> Result<R> + Send + 'static,
+        R: Send + 'static,
+    {
+        self.take_turn();
+        let result = holder::write(&self.slot.handle, dr_store::Origin::User, None, f);
         if result.is_err()
             && self.slot.handle.has_unpersisted()
             && let (Some(ws), Some(book)) = (self.workspace.upgrade(), self.slot.book.clone())
@@ -231,19 +302,16 @@ impl ProseSession {
         result
     }
 
-    /// Undo the author's last step; false when there is none.
+    /// Undo the author's last step; false when there is none. Like
+    /// [`Self::edit_shown`], an `Err` means nothing was undone.
     pub fn undo(&self) -> Result<bool> {
         let um = self.undo.clone();
-        holder::write(&self.slot.handle, dr_store::Origin::User, None, move |_| {
-            Ok(lock(&um).undo_step()?)
-        })
+        self.write_shown(move |_| Ok(lock(&um).undo_step()?))
     }
 
     pub fn redo(&self) -> Result<bool> {
         let um = self.undo.clone();
-        holder::write(&self.slot.handle, dr_store::Origin::User, None, move |_| {
-            Ok(lock(&um).redo_step()?)
-        })
+        self.write_shown(move |_| Ok(lock(&um).redo_step()?))
     }
 
     pub fn can_undo(&self) -> bool {

@@ -111,7 +111,7 @@ impl gpui::Render for EmbedDrag {
 pub fn move_embed_to_gap(embeds: &NoteEmbeds, id: &EmbedId, line_ix: usize, cx: &mut App) -> bool {
     let host = &embeds.host;
     let embed = id.clone();
-    let written = host.session.edit(move |txn| {
+    let written = host.session.edit_shown(move |txn| {
         let view = txn.view();
         let paras: Vec<_> = view.paragraphs().collect();
         let Some(from) = paras.iter().position(|p| p.embed() == Some(&embed)) else {
@@ -599,7 +599,7 @@ fn insert_embed(
 ) -> Option<EmbedId> {
     let id = EmbedId::new_v7();
     let embed = id.clone();
-    let written = host.session.edit(move |txn| {
+    let written = host.session.edit_shown(move |txn| {
         let (split, at) = embed_place(&txn.view(), offset);
         if let Some(at) = split {
             txn.split(at)?;
@@ -711,7 +711,7 @@ pub fn insert_material_before_line(
     let id = EmbedId::new_v7();
     let embed = id.clone();
     let kind = EmbedKind::Asset(material);
-    let written = host.session.edit(move |txn| {
+    let written = host.session.edit_shown(move |txn| {
         let paras: Vec<_> = txn.view().paragraphs().collect();
         let (split, at) = if line_ix < paras.len() {
             (None, paras[line_ix].range.start)

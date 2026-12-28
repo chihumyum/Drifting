@@ -33,7 +33,7 @@ use dr_store::{DocHandle, OpenDoc};
 use dr_workspace::{ProseSession, Workspace, WsError};
 use gpui_prose::text::{
     Anchor, Edit, EditResult, ORIGIN_USER, ProseSource, Resolved, SourceEvent, SourceParagraph,
-    change_of, read_paragraphs,
+    change_of, ops_of, read_paragraphs,
 };
 use loro::cursor::PosType;
 use loro::{ContainerTrait, EventTriggerKind, LoroDoc, Subscription};
@@ -88,6 +88,8 @@ pub struct SessionSource {
     /// Write other origins straight through the holder (tests).
     foreign_writes: bool,
     pub(crate) guard_rich: bool,
+    /// The last edit, undo or redo was refused.
+    refused: bool,
     _subscription: Subscription,
 }
 
@@ -199,6 +201,7 @@ impl SessionSource {
             taken: 0,
             foreign_writes: false,
             guard_rich: false,
+            refused: false,
             _subscription: subscription,
         })
     }
@@ -241,6 +244,57 @@ impl SessionSource {
                 EditResult::default()
             }
         }
+    }
+
+    /// The author's edits as one commit. Commits of other writers the editor
+    /// has not taken yet stand between what it shows and the document: the
+    /// edits are moved over them first, so a character goes in after the one
+    /// the author typed before it, not that many characters off. An edit
+    /// that is refused is not written ([`ProseSource::take_refused`]).
+    fn write(&mut self, edits: Vec<OwnedEdit>) -> EditResult {
+        let before = self.shared.queue().pushed_user;
+        let shared = self.shared.clone();
+        let taken = self.taken;
+        let guard = std::mem::take(&mut self.guard_rich);
+        let written = self.session.edit_shown(move |txn| {
+            let (others, waiting) = {
+                let q = shared.queue();
+                if guard && q.pushed != taken {
+                    shared.stale.store(true, Ordering::Relaxed);
+                    return Err(dr_doc::DocError::NotInProfile("stale editor observation"));
+                }
+                let ops = q.events.iter().flat_map(|e| ops_of(&e.changes)).collect();
+                (ops, q.events.len())
+            };
+            let mut merged = EditResult::default();
+            for edit in convert::over(edits, others) {
+                merged.merge(convert::apply_v3(txn, edit)?);
+            }
+            merged.waiting = waiting;
+            Ok(merged)
+        });
+        // Merge interval 0: each of the author's commits is one item. Count
+        // only the author's: an Agent's command may commit on the holder
+        // while this edit waits in its queue. Counted whatever the answer:
+        // what a refused edit wrote before it was refused is undone with it.
+        let items = (self.shared.queue().pushed_user - before) as usize;
+        self.refused = written.is_err();
+        let mut result = written.unwrap_or_else(|e| {
+            log::error!("dr-editor: edit of {} failed: {e}", self.doc_id);
+            EditResult::default()
+        });
+        result.undo_items = items;
+        result
+    }
+
+    /// Whether an undo or redo changed anything. An error says that nothing
+    /// was done, and that the item is still there.
+    fn history_step(&mut self, what: &str, done: Result<bool, WsError>) -> bool {
+        self.refused = done.is_err();
+        done.unwrap_or_else(|e| {
+            log::error!("dr-editor: {what} in {} failed: {e}", self.doc_id);
+            false
+        })
     }
 
     pub fn doc_id(&self) -> &str {
@@ -388,30 +442,7 @@ impl ProseSource for SessionSource {
             );
             return EditResult::default();
         }
-        let before = self.shared.queue().pushed_user;
-        let shared = self.shared.clone();
-        let taken = self.taken;
-        let guard = std::mem::take(&mut self.guard_rich);
-        match self.session.edit(move |txn| {
-            if guard && shared.queue().pushed != taken {
-                shared.stale.store(true, Ordering::Relaxed);
-                return Err(dr_doc::DocError::NotInProfile("stale editor observation"));
-            }
-
-            convert::apply_v3(txn, edit)
-        }) {
-            Ok(mut result) => {
-                // Merge interval 0: each of the author's commits is one item.
-                // Count only the author's: an Agent's command may commit on
-                // the holder while this edit waits in its queue.
-                result.undo_items = (self.shared.queue().pushed_user - before) as usize;
-                result
-            }
-            Err(e) => {
-                log::error!("dr-editor: edit of {} failed: {e}", self.doc_id);
-                EditResult::default()
-            }
-        }
+        self.write(vec![edit])
     }
 
     fn edit_batch(&mut self, edits: &[Edit<'_>], origin: &str) -> EditResult {
@@ -423,47 +454,22 @@ impl ProseSource for SessionSource {
             }
             return merged;
         }
-        let edits: Vec<OwnedEdit> = edits.iter().cloned().map(OwnedEdit::from).collect();
-        let before = self.shared.queue().pushed_user;
         // One `dr-doc` transaction, one commit, one item on the undo stack.
-        let shared = self.shared.clone();
-        let taken = self.taken;
-        let guard = std::mem::take(&mut self.guard_rich);
-        let written = self.session.edit(move |txn| {
-            if guard && shared.queue().pushed != taken {
-                shared.stale.store(true, Ordering::Relaxed);
-                return Err(dr_doc::DocError::NotInProfile("stale editor observation"));
-            }
-            let mut merged = EditResult::default();
-            for edit in edits {
-                merged.merge(convert::apply_v3(txn, edit)?);
-            }
-            Ok(merged)
-        });
-        match written {
-            Ok(mut result) => {
-                result.undo_items = (self.shared.queue().pushed_user - before) as usize;
-                result
-            }
-            Err(e) => {
-                log::error!("dr-editor: batch edit of {} failed: {e}", self.doc_id);
-                EditResult::default()
-            }
-        }
+        self.write(edits.iter().cloned().map(OwnedEdit::from).collect())
+    }
+
+    fn take_refused(&mut self) -> bool {
+        std::mem::take(&mut self.refused)
     }
 
     fn undo_item(&mut self) -> bool {
-        self.session.undo().unwrap_or_else(|e| {
-            log::error!("dr-editor: undo in {} failed: {e}", self.doc_id);
-            false
-        })
+        let done = self.session.undo();
+        self.history_step("undo", done)
     }
 
     fn redo_item(&mut self) -> bool {
-        self.session.redo().unwrap_or_else(|e| {
-            log::error!("dr-editor: redo in {} failed: {e}", self.doc_id);
-            false
-        })
+        let done = self.session.redo();
+        self.history_step("redo", done)
     }
 
     fn anchor(&self, range: Range<usize>) -> Option<Anchor> {

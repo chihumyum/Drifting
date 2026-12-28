@@ -186,10 +186,10 @@ fn touch(lines: &mut [Line], ix: usize, rev: u64, stale: bool, set: &mut ChangeS
     }
 }
 
-fn push_op(set: &mut ChangeSet, op: TextOp) {
+fn push_op(ops: &mut Vec<TextOp>, op: TextOp) {
     // Adjacent pieces of one insert (split by attribute runs) or one delete
     // become one op, so an undo that puts deleted text back shows as one insert.
-    if let Some(last) = set.ops.last_mut() {
+    if let Some(last) = ops.last_mut() {
         if op.deleted == 0 && last.deleted == 0 && last.pos + last.inserted == op.pos {
             last.inserted += op.inserted;
             return;
@@ -199,7 +199,34 @@ fn push_op(set: &mut ChangeSet, op: TextOp) {
             return;
         }
     }
-    set.ops.push(op);
+    ops.push(op);
+}
+
+/// What `changes` do to positions in the text, first to last (for a source
+/// that has to move an edit over changes the editor has not taken yet).
+pub fn ops_of(changes: &[SourceChange]) -> Vec<TextOp> {
+    let mut ops = Vec::new();
+    let mut pos = 0;
+    for change in changes {
+        let (deleted, inserted) = match change {
+            SourceChange::Retain { len, .. } => {
+                pos += len;
+                continue;
+            }
+            SourceChange::Insert { text, .. } => (0, text.chars().count()),
+            SourceChange::Delete { len } => (*len, 0),
+        };
+        push_op(
+            &mut ops,
+            TextOp {
+                pos,
+                deleted,
+                inserted,
+            },
+        );
+        pos += inserted;
+    }
+    ops
 }
 
 /// Folds one event's changes into the mirror's structure and the index.
@@ -242,7 +269,7 @@ pub(crate) fn apply_changes(
             } => {
                 let inserted = insert.chars().count();
                 push_op(
-                    set,
+                    &mut set.ops,
                     TextOp {
                         pos,
                         deleted: 0,
@@ -303,7 +330,7 @@ pub(crate) fn apply_changes(
             }
             SourceChange::Delete { len } => {
                 push_op(
-                    set,
+                    &mut set.ops,
                     TextOp {
                         pos,
                         deleted: *len,

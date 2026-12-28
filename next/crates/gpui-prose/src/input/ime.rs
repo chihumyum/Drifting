@@ -639,10 +639,11 @@ impl EntityInputHandler for ProseEditor {
                 let range = base.clone();
                 self.edit(window, cx, |doc, sel| {
                     doc.checkpoint();
-                    doc.delete(range.clone(), ORIGIN_USER);
-                    *sel = Selection::caret(sel.chapter, range.start);
+                    let caret = doc.delete(range.clone(), ORIGIN_USER);
+                    *sel = Selection::caret(sel.chapter, caret);
                 });
-                base = base.start..base.start;
+                let at = self.selection.range().start;
+                base = at..at;
             }
             self.composition = Some(Composition::begin(chapter, base));
         } else if let Some(range16) = range16 {

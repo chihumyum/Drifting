@@ -514,9 +514,11 @@ impl ProseEditor {
         true
     }
 
-    /// Replaces every match in the scope with `replacement`: one undo step
-    /// per chapter, back to front so earlier matches keep their offsets.
-    /// Returns how many were replaced.
+    /// Replaces every match in the scope with `replacement`, back to front so
+    /// earlier matches keep their offsets: one step in each chapter that had
+    /// one, undone together. The caret's chapter takes part even with no
+    /// match of its own, so undo from where the caret stayed reaches them
+    /// all. Returns how many were replaced.
     pub fn replace_all(
         &mut self,
         replacement: &str,
@@ -528,13 +530,13 @@ impl ProseEditor {
         }
         let home = self.selection.chapter;
         let mut keep = self.selection;
+        let group = self.next_edit_group();
         let mut replaced = 0;
         for chapter in self.scope_chapters() {
             let matches = self.find_matches(chapter);
             if matches.is_empty() {
                 continue;
             }
-            replaced += matches.len();
             self.selection = Selection::caret(chapter, matches[0].start);
             let steps_before = self.book.chapters[chapter].doc.undo_count();
             self.edit(window, cx, |doc, sel| {
@@ -564,7 +566,12 @@ impl ProseEditor {
             // One commit is one step; a source without batches commits each
             // edit, and a slow run of them may span several steps: each needs
             // its own entry so undo reaches them all.
-            let steps = self.book.chapters[chapter].doc.undo_count() - steps_before;
+            let doc = &mut self.book.chapters[chapter].doc;
+            let steps = doc.undo_count() - steps_before;
+            if steps > 0 {
+                replaced += matches.len();
+                doc.tag_last_step(group);
+            }
             for _ in 1..steps {
                 self.undo_chapters.push(chapter);
             }
@@ -575,6 +582,11 @@ impl ProseEditor {
             }
         }
         if replaced > 0 {
+            let doc = &mut self.book.chapters[home].doc;
+            if doc.last_step_group() != Some(group) {
+                doc.record_host_group_marker(group);
+                self.undo_chapters.push(home);
+            }
             self.reveal_cursor();
         }
         cx.notify();

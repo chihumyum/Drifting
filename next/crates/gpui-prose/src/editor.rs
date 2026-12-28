@@ -335,10 +335,11 @@ impl ProseEditor {
         }
         // With the rest of its edit group (an edit across chapters).
         let result = self.undo_grouped(chapter, cx);
+        let refused = self.book.chapters[chapter].doc.take_refused();
         let Some(cursor) = result else {
             return false;
         };
-        if let Some(at) = self.undo_chapters.iter().rposition(|c| *c == chapter) {
+        if !refused && let Some(at) = self.undo_chapters.iter().rposition(|c| *c == chapter) {
             self.undo_chapters.remove(at);
         }
         self.redo_chapters.push(chapter);
@@ -356,10 +357,11 @@ impl ProseEditor {
             return false;
         }
         let result = self.redo_grouped(chapter, cx);
+        let refused = self.book.chapters[chapter].doc.take_refused();
         let Some(cursor) = result else {
             return false;
         };
-        if let Some(at) = self.redo_chapters.iter().rposition(|c| *c == chapter) {
+        if !refused && let Some(at) = self.redo_chapters.iter().rposition(|c| *c == chapter) {
             self.redo_chapters.remove(at);
         }
         self.undo_chapters.push(chapter);
@@ -465,7 +467,8 @@ impl ProseEditor {
             HostStep::Own => doc.checkpoint(),
             HostStep::JoinLast => doc.join_last_step(),
         }
-        let caret = f(doc);
+        doc.take_refused();
+        let caret = f(doc).filter(|_| !doc.take_refused());
         // Not marked as the editor's own: the caret and the composition
         // follow the edit like anyone else's, unless `f` placed the caret.
         self.sync_chapter(chapter, cx);
@@ -988,15 +991,7 @@ impl ProseEditor {
         for set in &changes {
             self.paint.follow(chapter, set, self.own_edit, cx);
             if !self.own_edit {
-                // Each end in its own chapter (a selection may span chapters).
-                for op in &set.ops {
-                    if self.selection.anchor_chapter == chapter {
-                        self.selection.anchor = op.transform(self.selection.anchor);
-                    }
-                    if self.selection.chapter == chapter {
-                        self.selection.head = op.transform(self.selection.head);
-                    }
-                }
+                self.selection.follow(chapter, &set.ops);
                 if let Some(comp) = self.composition.as_mut()
                     && comp.chapter == chapter
                 {
@@ -1090,12 +1085,27 @@ impl ProseEditor {
             self.selection.collapse();
         }
         let chapter = self.selection.chapter;
-        let before = self.book.chapters[chapter].doc.undo_count();
-        let mut selection = self.selection;
+        let doc = &mut self.book.chapters[chapter].doc;
+        let before = doc.undo_count();
+        doc.take_others();
+        doc.take_refused();
+        let at = self.selection;
+        let mut selection = at;
         self.own_edit = true;
         f(&mut self.book.chapters[chapter].doc, &mut selection);
-        self.sync_chapter(chapter, cx);
+        let changes = self.sync_chapter(chapter, cx);
         self.own_edit = false;
+        let doc = &mut self.book.chapters[chapter].doc;
+        let others = doc.take_others();
+        if doc.take_refused() {
+            // Not written, or not all of it: the author is where they were.
+            selection = at;
+            for set in &changes {
+                selection.follow(chapter, &set.ops);
+            }
+        } else if selection == at {
+            selection.follow(chapter, &others);
+        }
         selection.goal_x = None;
         self.selection = selection;
         self.clamp_selection();

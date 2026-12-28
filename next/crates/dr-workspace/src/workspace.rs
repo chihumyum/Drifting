@@ -173,6 +173,9 @@ pub(crate) struct ProseSlot {
     pub book: Option<BookId>,
     pub handle: DocHandle,
     pub reader: ProseReader,
+    /// The undo history of every editor open on the document
+    /// ([`crate::ProseSession`]).
+    pub editors: Mutex<Vec<std::sync::Weak<Mutex<dr_doc::undo::ProseUndo>>>>,
 }
 
 /// dr-doc's deterministic background repair of a book document, as one
@@ -1994,6 +1997,7 @@ impl Workspace {
             book: info.book_id.as_deref().and_then(|b| BookId::parse(b).ok()),
             handle,
             reader,
+            editors: Mutex::default(),
         });
         // dr-doc asks for one block-id repair after opening.
         repair_prose(&slot)?;

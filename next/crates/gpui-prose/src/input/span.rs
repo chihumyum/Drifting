@@ -225,9 +225,13 @@ impl ProseEditor {
         let mut caret = start.offset;
         let touched = self.edit_across(cx, |doc, range, ix| {
             if ix == 0 {
-                caret = doc
+                doc.take_refused();
+                let end = doc
                     .replace_styled(range.clone(), text, overrides, ORIGIN_USER)
                     .end;
+                if !doc.take_refused() {
+                    caret = end;
+                }
             } else if !range.is_empty() {
                 doc.delete(range, ORIGIN_USER);
             }
@@ -424,10 +428,14 @@ impl ProseEditor {
             && let Some(group) = group
         {
             for other in 0..self.book.chapters.len() {
-                if other == chapter
-                    || self.book.chapters[other].doc.last_step_group() != Some(group)
-                    || self.book.chapters[other].doc.undo().is_none()
-                {
+                let doc = &mut self.book.chapters[other].doc;
+                if other == chapter || doc.last_step_group() != Some(group) {
+                    continue;
+                }
+                let undone = doc.undo().is_some();
+                // Refused, it stays to be undone from its own chapter.
+                doc.take_refused();
+                if !undone {
                     continue;
                 }
                 self.sync_chapter(other, cx);
@@ -457,10 +465,13 @@ impl ProseEditor {
             && let Some(group) = group
         {
             for other in 0..self.book.chapters.len() {
-                if other == chapter
-                    || self.book.chapters[other].doc.next_redo_group() != Some(group)
-                    || self.book.chapters[other].doc.redo().is_none()
-                {
+                let doc = &mut self.book.chapters[other].doc;
+                if other == chapter || doc.next_redo_group() != Some(group) {
+                    continue;
+                }
+                let redone = doc.redo().is_some();
+                doc.take_refused();
+                if !redone {
                     continue;
                 }
                 self.sync_chapter(other, cx);

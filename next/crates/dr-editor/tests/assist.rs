@@ -164,6 +164,26 @@ fn typed_names_link_themselves_and_undo_with_the_typing(cx: &mut TestAppContext)
     assert_eq!(o.text(), "\n");
 }
 
+/// However many names one paragraph has: their links are one commit, joined
+/// to the typing they came from however long the author wrote.
+#[gpui::test]
+fn several_names_undo_with_the_typing_in_one_step(cx: &mut TestAppContext) {
+    let e = env();
+    let ye = element(&e, "叶青知", &[]);
+    let an = element(&e, "安娜", &[]);
+    let doc = chapter(&e, "一", "");
+    let mut o = open(cx, &e, &doc);
+    o.caret(0);
+    o.type_text("安娜和叶青知、安娜。");
+    // Longer than edits of one step may lie apart, as the pause before the
+    // links is.
+    std::thread::sleep(Duration::from_millis(600));
+    o.wait_links();
+    assert!(o.linked(0, &an) && o.linked(3, &ye) && o.linked(7, &an));
+    o.action(Undo);
+    assert_eq!(o.text(), "\n");
+}
+
 #[gpui::test]
 fn only_what_the_author_typed_in_is_linked(cx: &mut TestAppContext) {
     let e = env();

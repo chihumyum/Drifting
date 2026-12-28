@@ -40,12 +40,12 @@ impl ProseEditor {
                 if let Some(slots) = self.slots.clone()
                     && let Some(head) = slots.head(chapter, window, cx)
                 {
-                    return crate::slots::slot_item(ix, self.heights.clone(), Some(head));
+                    return crate::slots::slot_item(ix, self.heights.clone(), Some(head), true);
                 }
                 // A small editor that fits its text, or one that is part of a
                 // page, has no title rows without slots.
                 if self.options.fit_content || self.options.flow {
-                    return crate::slots::slot_item(ix, self.heights.clone(), None);
+                    return crate::slots::slot_item(ix, self.heights.clone(), None, true);
                 }
                 let title = self.book.chapters[chapter].title.clone();
                 let top = if chapter == 0 { px(56.) } else { px(96.) };
@@ -86,7 +86,7 @@ impl ProseEditor {
                     .slots
                     .clone()
                     .and_then(|slots| slots.end(chapter, window, cx));
-                crate::slots::slot_item(ix, self.heights.clone(), end)
+                crate::slots::slot_item(ix, self.heights.clone(), end, false)
             }
         }
     }

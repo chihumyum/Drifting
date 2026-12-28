@@ -29,10 +29,12 @@ use dr_store::DocHandle;
 use dr_workspace::ProseSession;
 use gpui_prose::text::{
     Anchor, Edit, EditResult, MarkOverride, ORIGIN_USER, ProseSource, Resolved, SourceEvent,
-    SourceParagraph, change_of, read_paragraphs,
+    SourceParagraph, TextOp, change_of, ops_of, read_paragraphs,
 };
 use loro::Index;
 use loro::{ContainerTrait, EventTriggerKind, LoroDoc, LoroText, LoroValue, ValueOrContainer};
+
+use crate::convert::{Placed, over};
 
 /// The note's root map of embeds.
 pub(crate) const EMBEDS: &str = "embeds";
@@ -221,6 +223,38 @@ impl From<Edit<'_>> for CellOp {
     }
 }
 
+impl Placed for CellOp {
+    fn after(mut self, op: &TextOp) -> CellOp {
+        match &mut self {
+            CellOp::Replace { range, .. }
+            | CellOp::Delete(range)
+            | CellOp::Mark { range, .. }
+            | CellOp::Unmark { range, .. } => {
+                *range = op.transform(range.start)..op.transform(range.end);
+            }
+            CellOp::Break(at) => *at = op.transform(*at),
+            CellOp::Nothing => {}
+        }
+        self
+    }
+
+    fn op(&self) -> Option<TextOp> {
+        let (pos, deleted, inserted) = match self {
+            CellOp::Replace { range, text, .. } => {
+                (range.start, range.len(), cell_line(text).chars().count())
+            }
+            CellOp::Delete(range) => (range.start, range.len(), 0),
+            CellOp::Break(at) => (*at, 0, 1),
+            _ => return None,
+        };
+        Some(TextOp {
+            pos,
+            deleted,
+            inserted,
+        })
+    }
+}
+
 /// `text` as a cell holds it: paragraphs joined by U+2028.
 pub fn cell_line(text: &str) -> String {
     text.replace("\r\n", "\n")
@@ -316,6 +350,8 @@ pub struct CellSource {
     /// Events handed to the editor.
     taken: u64,
     pub(crate) guard_rich: bool,
+    /// The last edit was refused.
+    refused: bool,
     host_items: Arc<AtomicUsize>,
     accepted_input: InputReceipt,
 }
@@ -339,6 +375,7 @@ impl CellSource {
             feed,
             taken: 0,
             guard_rich: false,
+            refused: false,
             host_items: Arc::default(),
             accepted_input: Arc::default(),
         }
@@ -367,26 +404,36 @@ impl CellSource {
             Ok(doc) => doc,
             Err(e) => {
                 log::error!("cell observation failed: {e}");
+                self.refused = true;
                 return EditResult::default();
             }
         };
-        let written = self.session.edit(move |txn| {
+        let written = self.session.edit_shown(move |txn| {
             let observed = feed.commits();
             let start = document.state_frontiers();
-            if guard {
+            // Other writers' commits the cell has not taken yet: the edits
+            // are moved over them (`SessionSource::write`).
+            let (others, waiting) = {
                 let mut state = feed.state();
                 let queue = state.cells.entry(key).or_default();
-                if queue.pushed != taken {
+                if guard && queue.pushed != taken {
                     queue.stale = true;
                     return Err(dr_doc::DocError::NotInProfile("stale cell observation"));
                 }
-            }
+                let ops = queue
+                    .events
+                    .iter()
+                    .flat_map(|e| ops_of(&e.changes))
+                    .collect();
+                (ops, queue.events.len())
+            };
             let table = txn.table(&embed)?;
             let text = table.cell(&row, &col)?;
             let mut out = EditResult::default();
-            for op in ops {
+            for op in over(ops, others) {
                 apply(&text, op, &mut out)?;
             }
+            out.waiting = waiting;
             let receipt = AcceptedInput {
                 before: observed,
                 start,
@@ -396,6 +443,7 @@ impl CellSource {
         });
         let pushed = (self.feed.user_commits() - before) as usize;
         self.host_items.fetch_add(pushed, Ordering::Relaxed);
+        self.refused = written.is_err();
         match written {
             Ok((mut out, input)) => {
                 if input.start != input.after {
@@ -469,6 +517,10 @@ impl ProseSource for CellSource {
 
     fn edit_batch(&mut self, edits: &[Edit<'_>], _origin: &str) -> EditResult {
         self.write(edits.iter().cloned().map(CellOp::from).collect())
+    }
+
+    fn take_refused(&mut self) -> bool {
+        std::mem::take(&mut self.refused)
     }
 
     fn undo_item(&mut self) -> bool {
