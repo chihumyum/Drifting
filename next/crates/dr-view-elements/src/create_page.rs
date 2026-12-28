@@ -8,6 +8,7 @@
 //!   is [fresh](dr_shell::v3::fresh), so its page shows the row of
 //!   templates under the title ([`crate::template_row`]). The left column
 //!   goes to the Tab of where it lives.
+//!   ↵ does it too, once a visit, while nothing else has the keyboard.
 //! - 「新建模板」 is the left column's: an 「未命名模板」 pill, its editor.
 //! - Where it lives starts, on each visit, at the level the left column's
 //!   selected Tab is on (the outermost for 「全部」), as the column's own
@@ -40,7 +41,9 @@ use gpui::{prelude::*, *};
 use serde_json::json;
 
 pub fn register(cx: &mut App) {
-    dr_shell::pages::set_v3_create(cx, |ws, _, cx| cx.new(|cx| CreatePage::new(ws, cx)).into());
+    dr_shell::pages::set_v3_create(cx, |ws, window, cx| {
+        cx.new(|cx| CreatePage::new(ws, window, cx)).into()
+    });
 }
 
 /// The page's debug selectors (tests).
@@ -57,19 +60,33 @@ pub struct CreatePage {
     /// starts from the left column again (the prototype's `+`).
     chosen: Option<(u64, Option<String>)>,
     menu: bool,
+    /// The visit ↵ made an entry on: pressed again before the entry opens, it
+    /// makes no second one.
+    entered: Option<u64>,
     _watch: Option<Subscription>,
+    _enter: Subscription,
 }
 
 impl CreatePage {
-    pub fn new(ws: WeakEntity<Workspace>, cx: &mut Context<Self>) -> Self {
+    pub fn new(ws: WeakEntity<Workspace>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let watch = ws
             .upgrade()
             .map(|ws| cx.observe(&ws, |_, _, cx| cx.notify()));
+        // Nothing on the page is typed in, and the workspace itself has the
+        // keyboard: what it did not take comes here.
+        let of = window.window_handle();
+        let enter = cx.observe_keystrokes(move |this: &mut Self, event, window, cx| {
+            if window.window_handle() == of {
+                this.on_keystroke(&event.keystroke, window, cx);
+            }
+        });
         CreatePage {
             ws,
             chosen: None,
             menu: false,
+            entered: None,
             _watch: watch,
+            _enter: enter,
         }
     }
 
@@ -117,9 +134,26 @@ impl CreatePage {
         }
     }
 
+    /// ↵, while the page is in front and nothing on it or over it has the
+    /// keyboard.
+    fn on_keystroke(&mut self, key: &Keystroke, window: &mut Window, cx: &mut Context<Self>) {
+        if key.key != "enter" || key.modifiers.modified() || self.menu || !self.in_front(cx) {
+            return;
+        }
+        let Some(ws) = self.ws.upgrade() else {
+            return;
+        };
+        let visit = ws.read(cx).nav.visit();
+        if self.entered != Some(visit) && ws.focus_handle(cx).is_focused(window) {
+            self.entered = Some(visit);
+            self.create_entry(cx);
+        }
+    }
+
     fn choose(&mut self, home: Option<String>, cx: &mut Context<Self>) {
         let visit = self.ws.upgrade().map_or(0, |ws| ws.read(cx).nav.visit());
         self.chosen = Some((visit, home));
+        self.entered = None;
         self.menu = false;
         cx.notify();
     }

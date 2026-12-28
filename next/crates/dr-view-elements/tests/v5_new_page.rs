@@ -315,6 +315,11 @@ fn entry_ids(ws: &Entity<Shell>, cx: &mut VisualTestContext) -> Vec<String> {
 fn make_entry(ws: &Entity<Shell>, cx: &mut VisualTestContext) -> String {
     let before = entry_ids(ws, cx);
     press(cx, NEW_ENTRY);
+    entry_made(ws, cx, &before)
+}
+
+/// The one entry made since `before`, once its title waits for a name.
+fn entry_made(ws: &Entity<Shell>, cx: &mut VisualTestContext, before: &[String]) -> String {
     wait(ws, cx, "one new untitled entry, open and kept", |w, _| {
         let v = w.book.v3().unwrap();
         let made: Vec<_> = v
@@ -510,6 +515,62 @@ fn picking_a_template_in_the_row_switches_it_and_folds_the_row(cx: &mut TestAppC
     assert!(!drawn(cx, ROW));
     assert!(!fresh(cx, &again));
     assert_eq!(stored(&ws, cx, &again).0.as_deref(), Some(own.as_str()));
+}
+
+/// ⌘N and ↵ make an entry without the mouse, and its title takes what is typed
+/// next.
+#[gpui::test]
+fn enter_on_the_new_page_makes_an_entry(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = seed();
+    let (ws, cx) = open(cx, &lib, &book, Rc::default());
+    new_page(&ws, cx);
+    let before = entry_ids(&ws, cx);
+    pump(cx);
+    keys(cx, "enter");
+    let made = entry_made(&ws, cx, &before);
+    cx.simulate_input("只用键盘");
+    keys(cx, "enter");
+    wait(&ws, cx, "its name", |w, _| {
+        w.book.v3().unwrap().entry(&made).unwrap().title == "只用键盘"
+    });
+}
+
+/// Picked with the first press of a new entry, 「章」 brings a text the page
+/// did not have: the keyboard stays in the title, which waits for its name.
+#[gpui::test]
+fn a_chapter_made_from_the_row_is_named_first(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = seed();
+    let (ws, cx) = open(cx, &lib, &book, Rc::default());
+    new_page(&ws, cx);
+    let made = make_entry(&ws, cx);
+    wait_until(cx, "the row of templates", |cx| drawn(cx, ROW));
+    press(cx, &chip("tpl-chapter"));
+    wait(&ws, cx, "the entry on 「章」's template", |w, _| {
+        let entry = w.book.v3().unwrap().entry(&made).unwrap().clone();
+        entry.template.as_deref() == Some("tpl-chapter")
+    });
+    for _ in 0..5 {
+        pump(cx);
+    }
+    cx.simulate_input("第九章");
+    keys(cx, "enter");
+    wait(&ws, cx, "the title saved", |w, _| {
+        w.book.v3().unwrap().entry(&made).unwrap().title == "第九章"
+    });
+    // Enter hands the caret to its text.
+    for _ in 0..5 {
+        pump(cx);
+    }
+    cx.simulate_input("第一句话。");
+    let doc = format!("body:{made}/{BODY}");
+    wait_until(cx, "the first words in the text", |_| {
+        lib.call(
+            &dr_workspace::Actor::User,
+            "prose.read",
+            serde_json::json!({"doc": doc}),
+        )
+        .is_ok_and(|read| read.to_string().contains("第一句话。"))
+    });
 }
 
 /// Typing in the new entry's body folds the row away too (the recommended

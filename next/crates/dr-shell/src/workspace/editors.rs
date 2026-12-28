@@ -966,7 +966,9 @@ impl Workspace {
                 // open is where it scrolls (and reveals a location) and what
                 // takes typing.
                 let section = self.nav.take_section(target).map(|m| m.to_string());
-                match (self.nav.take_reveal(target), section) {
+                let lines = self.nav.take_reveal(target);
+                let asked = section.is_some() || lines.is_some();
+                match (lines, section) {
                     (Some(lines), section) => {
                         view.update(cx, |v, cx| v.reveal_in(section, lines, cx))
                     }
@@ -980,8 +982,19 @@ impl Workspace {
                     .and_then(|p| p.module.as_mut())
                     && module.focus != focus
                 {
+                    // The text came, or another module's is meant: it takes
+                    // the keyboard, unless the author is somewhere else on
+                    // the page and only the entry's template changed. A new
+                    // entry's title waits for its name.
+                    let page = view.read(cx).focus.clone();
+                    let elsewhere = !asked
+                        && page.contains_focused(window, cx)
+                        && !page.is_focused(window)
+                        && (module.focus == page || !module.focus.contains_focused(window, cx));
                     module.focus = focus;
-                    self.focused_editor = None;
+                    if !elsewhere {
+                        self.focused_editor = None;
+                    }
                 }
                 continue;
             }
