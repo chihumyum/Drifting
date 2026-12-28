@@ -78,7 +78,9 @@ else
   fail "no docs/releases/$version.md"
 fi
 
-last_release=$(sed -n 's/^pub const LAST_RELEASE_URL: &str = "\(.*\)";$/\1/p' "$next_dir/crates/dr-import-v1/src/gate.rs")
+# rustfmt breaks the line after the `=`.
+last_release=$(tr '\n' ' ' <"$next_dir/crates/dr-import-v1/src/gate.rs" |
+  sed -n 's/.*pub const LAST_RELEASE_URL: &str = *"\([^"]*\)";.*/\1/p')
 [[ $last_release == */releases/tag/v0.1.* ]] ||
   fail "dr-import-v1's LAST_RELEASE_URL is not the last 0.1 release's page: ${last_release:-none}"
 
