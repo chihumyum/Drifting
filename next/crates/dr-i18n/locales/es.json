@@ -485,6 +485,7 @@
   "entrySnapshot": {
     "empty": "Aún no hay capturas",
     "open": "Capturas del historial…",
+    "redoChanged": "Esto cambió después de deshacer la restauración, así que ese paso no se puede rehacer.",
     "save": "Guardar captura",
     "title": "Capturas del historial",
     "undoChanged": "Esto cambió después de restaurar la captura, así que ese paso no se puede deshacer. Deshaz otra vez para el paso anterior."

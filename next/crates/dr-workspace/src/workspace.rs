@@ -1257,6 +1257,18 @@ impl Workspace {
                 self.inner.journal.retire(seq)?;
                 Ok(None)
             }
+            // A restored checkpoint is taken back whole or not at all, and
+            // what changed since is never undone from under it: the step can
+            // never run.
+            Err(WsError::Conflict(detail))
+                if inverses
+                    .iter()
+                    .any(|inv| inv.command == "entry_snapshot.restore") =>
+            {
+                log::info!("journal step {seq} is passed over: {detail}");
+                self.inner.journal.retire(seq)?;
+                Err(WsError::StepPassed)
+            }
             Err(e) => Err(e),
         }
     }

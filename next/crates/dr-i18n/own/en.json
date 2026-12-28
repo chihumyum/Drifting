@@ -168,7 +168,8 @@
     "open": "History snapshots…",
     "save": "Save snapshot",
     "title": "History snapshots",
-    "undoChanged": "This was changed after the snapshot was restored, so that step can’t be undone. Undo again for the step before it."
+    "undoChanged": "This was changed after the snapshot was restored, so that step can’t be undone. Undo again for the step before it.",
+    "redoChanged": "This changed after the restore was undone, so that step can’t be redone."
   },
   "fileSheet": {
     "save": "Save to file"

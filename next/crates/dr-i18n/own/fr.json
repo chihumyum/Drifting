@@ -172,7 +172,8 @@
     "open": "Instantanés historiques…",
     "save": "Enregistrer un instantané",
     "title": "Instantanés historiques",
-    "undoChanged": "Ce texte a changé depuis la restauration de l’instantané : cette étape ne peut pas être annulée. Annulez encore pour l’étape précédente."
+    "undoChanged": "Ce texte a changé depuis la restauration de l’instantané : cette étape ne peut pas être annulée. Annulez encore pour l’étape précédente.",
+    "redoChanged": "Ce texte a changé depuis l’annulation de la restauration : cette étape ne peut pas être rétablie."
   },
   "fileSheet": {
     "save": "Enregistrer dans un fichier"

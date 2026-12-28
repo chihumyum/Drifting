@@ -485,6 +485,7 @@
   "entrySnapshot": {
     "empty": "Aucun instantané pour le moment",
     "open": "Instantanés historiques…",
+    "redoChanged": "Ce texte a changé depuis l’annulation de la restauration : cette étape ne peut pas être rétablie.",
     "save": "Enregistrer un instantané",
     "title": "Instantanés historiques",
     "undoChanged": "Ce texte a changé depuis la restauration de l’instantané : cette étape ne peut pas être annulée. Annulez encore pour l’étape précédente."

@@ -1,6 +1,6 @@
 mod common;
 use common::*;
-use dr_workspace::Actor;
+use dr_workspace::{Actor, WsError};
 use serde_json::{Value, json};
 fn setup() -> (Env, String, String) {
     let e = env();
@@ -275,6 +275,33 @@ fn journal_undo_restores_all_bodies_and_rejects_later_typing() {
     let before = data(&e, &b, &id);
     assert!(e.ws().undo(&Actor::User).is_err());
     same(&data(&e, &b, &id), &before);
+}
+/// A restore whose entry was written in again cannot be taken back: it says
+/// so once, and the next undo takes back the step before it (SAF-052).
+#[test]
+fn a_restore_written_over_is_said_once_and_passed_over() {
+    let (e, b, id) = setup();
+    e.call("entry.update", json!({"book":b,"id":id,"title":"Renamed"}));
+    let p = capture(&e, &b, &id);
+    edit(&e, &b, &id);
+    let edits = e.ws().journal(Some("user"), 1).unwrap()[0].seq;
+    e.call("entry_snapshot.restore", input(&e, &b, &id, &p));
+    e.ws()
+        .library()
+        .open_doc(&format!("body:{id}/second"), dr_store::OpenDoc::Existing)
+        .unwrap()
+        .write(dr_store::Origin::User, |d| {
+            d.get_text("body").insert(0, "typed ").unwrap();
+        })
+        .unwrap();
+    assert!(matches!(
+        e.ws().undo_in(&Actor::User, &b, None),
+        Err(WsError::StepPassed)
+    ));
+    assert_eq!(body(&e, &b, &id, "second")[0]["text"], "typed Before B");
+    let next = e.ws().undo_in(&Actor::User, &b, None).unwrap().unwrap();
+    assert!(next.entry.seq <= edits, "the step before the restore");
+    assert_eq!(body(&e, &b, &id, "second")[0]["text"], "typed Before B");
 }
 
 fn same(actual: &[Value], expected: &[Value]) {

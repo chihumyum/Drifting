@@ -2973,6 +2973,73 @@ fn a_page_holding_a_section_in_view_and_cmd_z_leave_each_other_alone(cx: &mut Te
     assert_eq!(pinned(cx, &body), None, "⌘Z let go of the module");
 }
 
+/// SAF-052: a snapshot was restored and the entry written in again. ⌘Z does
+/// not take the restore back from under what was written: it says why, not
+/// that saving failed, and the next one takes back the step before.
+#[gpui::test]
+fn undo_goes_on_past_a_restore_that_was_written_over(cx: &mut TestAppContext) {
+    let (_dir, lib) = slow_clock();
+    let (view, cx) = setup_with(cx, SettingsFile::in_memory(), None, Some(lib.clone()));
+    cx.update(|_, cx| dr_shell::strings::Strings::install(dr_i18n::Locale::ZhCn, cx));
+    wait_for(&view, cx, |ws| !ws.book.is_empty());
+    let (book, first) = view.read_with(cx, |ws, _| (ws.book_id.clone(), chapter_of(ws, 0)));
+    let Target::Entry { id, .. } = &first else {
+        unreachable!()
+    };
+    let chapter = id.to_string();
+    let title = |ws: &Workspace| {
+        let v = ws.book.v3().unwrap();
+        v.entry(&chapter).unwrap().title.clone()
+    };
+    let was = view.read_with(cx, |ws, _| title(ws));
+    out(
+        &lib,
+        "entry.update",
+        json!({"book": book, "id": chapter, "title": "新名字"}),
+    );
+    let point = out(
+        &lib,
+        "entry_snapshot.create",
+        json!({"book": book, "entry": chapter}),
+    )["id"]
+        .clone();
+    let expected = out(
+        &lib,
+        "entry_snapshot.preview",
+        json!({"book": book, "entry": chapter, "point": point}),
+    )["expected"]
+        .clone();
+    out(
+        &lib,
+        "entry_snapshot.restore",
+        json!({"book": book, "entry": chapter, "point": point, "expected": expected}),
+    );
+    view.update(cx, |ws, cx| ws.open(first.clone(), Open::KEEP, cx));
+    open_editor(&view, cx, &first);
+    type_text(cx, "钟");
+    let doc = format!("body:{chapter}/mod-prose");
+    let typed = stored(&lib, &doc);
+    wait_for(&view, cx, |ws| title(ws) == "新名字");
+
+    cx.update(|window, cx| {
+        let handle = view.read(cx).focus_handle().clone();
+        handle.focus(window, cx);
+    });
+    draw(cx);
+    keys(cx, "cmd-z");
+    wait_for(&view, cx, |ws| ws.toast.is_some());
+    view.read_with(cx, |ws, _| {
+        assert_eq!(
+            ws.toast.as_ref().unwrap().text.as_ref(),
+            "恢复快照以后这里又改过，撤不了这一步。再撤一次，会撤更早的一步。"
+        );
+        assert_eq!(title(ws), "新名字");
+    });
+    keys(cx, "cmd-z");
+    wait_for(&view, cx, |ws| title(ws) == was);
+    assert_eq!(stored(&lib, &doc), typed, "what was written stays");
+}
+
 /// Author 2026-11-13: the book's structure undoes from the window. With the
 /// caret in the prose, ⌘Z stays the editor's and undoes only its typing; in
 /// the find bar's field and in a dialog it undoes nothing of the book's.

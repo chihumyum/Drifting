@@ -485,6 +485,7 @@
   "entrySnapshot": {
     "empty": "Ainda não há snapshots",
     "open": "Snapshots do histórico…",
+    "redoChanged": "Isto mudou depois que a restauração foi desfeita, então essa etapa não pode ser refeita.",
     "save": "Salvar snapshot",
     "title": "Snapshots do histórico",
     "undoChanged": "Isto mudou depois que o snapshot foi restaurado, então essa etapa não pode ser desfeita. Desfaça de novo para a etapa anterior."

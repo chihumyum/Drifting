@@ -172,7 +172,8 @@
     "open": "Snapshots do histórico…",
     "save": "Salvar snapshot",
     "title": "Snapshots do histórico",
-    "undoChanged": "Isto mudou depois que o snapshot foi restaurado, então essa etapa não pode ser desfeita. Desfaça de novo para a etapa anterior."
+    "undoChanged": "Isto mudou depois que o snapshot foi restaurado, então essa etapa não pode ser desfeita. Desfaça de novo para a etapa anterior.",
+    "redoChanged": "Isto mudou depois que a restauração foi desfeita, então essa etapa não pode ser refeita."
   },
   "fileSheet": {
     "save": "Salvar em arquivo"

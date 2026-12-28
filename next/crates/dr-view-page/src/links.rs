@@ -148,7 +148,7 @@ pub fn init(cx: &mut App) {
             Refused::File => dr_i18n::keys::v5_files::CANNOT_OPEN,
             Refused::Edit => dr_i18n::keys::k4_pages::SAVE_FAILED,
         };
-        dr_shell::workspace::with_workspace(cx, |ws, _, cx| {
+        dr_shell::workspace::with_workspace(cx, move |ws, _, cx| {
             let text = dr_shell::t(cx, key);
             ws.toast_error(text, cx);
         });

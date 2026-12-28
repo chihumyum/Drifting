@@ -22,7 +22,7 @@
 use std::collections::VecDeque;
 
 use dr_i18n::keys;
-use dr_workspace::{Actor, EffectAction, journal::JournalEntry};
+use dr_workspace::{Actor, EffectAction, WsError, journal::JournalEntry};
 use gpui::{App, Context, SharedString, Task, Window};
 
 use super::Workspace;
@@ -181,7 +181,12 @@ impl Workspace {
                     Ok(_) => {}
                     Err(error) => {
                         log::warn!("undo in the book failed: {error}");
-                        let text = crate::t(cx, keys::common::SAVE_FAILED);
+                        let text = match error {
+                            WsError::StepPassed if redo => keys::entry_snapshot::REDO_CHANGED,
+                            WsError::StepPassed => keys::entry_snapshot::UNDO_CHANGED,
+                            _ => keys::common::SAVE_FAILED,
+                        };
+                        let text = crate::t(cx, text);
                         ws.toast_error(text, cx);
                     }
                 }
