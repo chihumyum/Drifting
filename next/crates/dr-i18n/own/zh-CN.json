@@ -80,8 +80,11 @@
     },
     "title": "全部项目",
     "transfer": {
+      "exportChanging": "这个项目一直在被修改，没能导出。停一下再试。",
       "exportFailed": "这个项目没能导出，请稍后再试。",
+      "exported": "已导出",
       "importFailed": "这个项目没能导入，请稍后再试。",
+      "missingFiles_other": "有 {{count}} 个素材的文件不在这台设备上，没有带上：",
       "newer": "这个项目由更新版本的 Drifting 导出，请先更新 Drifting。",
       "notProject": "这不是 Drifting 导出的项目。",
       "tooLarge": "这个项目太大，无法导入。"
@@ -115,7 +118,7 @@
     }
   },
   "consentCard": {
-    "crashReports": "应用会自动发送不含正文的故障报告，方便排查问题；可以在 设置 → 本地数据 → 数据使用 中关闭。"
+    "crashReports": "应用会自动发送故障报告，方便排查问题；电脑上的崩溃报告可能夹带几句正在处理的正文。可以在 设置 → 本地数据 → 数据使用 中关闭。"
   },
   "customModule": {
     "countOf": "{{count}} 个{{name}}"
@@ -298,9 +301,24 @@
   },
   "importDialog": {
     "warnings": {
+      "closedFolders_other": "{{count}} 个文件夹打不开，里面的文件没有列出来",
+      "commentsDropped_other": "{{count}} 条批注没有导入",
+      "footnotesDropped_other": "{{count}} 条脚注没有导入",
+      "formulasDropped_other": "{{count}} 个公式没有导入",
       "imagesDropped": "{{count}} 张图片没有导入",
-      "notUtf8": "不是 UTF-8 文本，有些字符被替换了"
-    }
+      "notUtf8": "不是 UTF-8 文本，有些字符被替换了",
+      "propertiesDropped": "文件开头的属性没有导入",
+      "textBoxesDropped_other": "{{count}} 个文本框没有导入",
+      "unknownEncoding": "认不出这个文件的文字编码，有些字会变成乱码"
+    },
+    "reasons": {
+      "nameTaken": "这个名字已经有条目在用，请改个标题",
+      "notWord": "不是 Word 文档，或者文件已损坏",
+      "notWritten": "没能写进这个项目",
+      "tooLarge": "文件太大，请分成几份再导入",
+      "unreadable": "读不到这个文件，请检查它还在不在、有没有读取权限"
+    },
+    "stop": "停止"
   },
   "k4Book": {
     "book_prose_empty": "成书里还没有正文",
@@ -362,7 +380,8 @@
     "owned": "这个文件夹由另一套 Drifting 安装使用。",
     "readOnly": "改过的只读属性已按项目里的值写回。",
     "unknownImage": "图片未指向素材库里已有的文件，这行按普通文字合入。",
-    "unsafePath": "文件的路径不在可用的项目文件夹内。"
+    "unsafePath": "文件的路径不在可用的项目文件夹内。",
+    "unwritable": "写不进去：磁盘满了，或者没有写入权限。"
   },
   "moduleBench": {
     "adopt": "存进我的模块",
@@ -613,6 +632,7 @@
     "update": {
       "install_failed": "上次退出时没能装上 Drifting {{version}}，当前版本没有改动。下次退出时再试。",
       "install_failed_admin": "上次退出时没能装上 Drifting {{version}}：Drifting 所在的文件夹不能写入。当前版本没有改动。",
+      "install_failed_read_only": "上次退出时没能装上 Drifting {{version}}：Drifting 是直接从安装盘里打开的。把它拖进「应用程序」文件夹，再从那里打开。",
       "interrupted": "更新没有下载完整，已丢弃。下次检查时会重新下载。",
       "local_error": "更新没能存进这台电脑，已停止。当前版本照常可用。",
       "older_offered": "已是最新版本。更新服务提供的 {{version}} 比这一版旧，不会安装。",
@@ -623,7 +643,10 @@
       "restart": "重启以更新",
       "server_error": "更新服务暂时出了问题，稍后再试。当前版本照常可用。"
     },
-    "agentProvider": "服务商"
+    "agentProvider": "服务商",
+    "privacy": {
+      "crashReportsDesc": "发送错误位置、版本和系统信息，帮助维护者排查故障；不带用户名和环境变量。电脑上的崩溃报告附有一小段内存，可能夹带几句正在处理的正文。可随时关闭。"
+    }
   },
   "shell_ui": {
     "add_fact": "添加字段",
@@ -1132,5 +1155,14 @@
       "body": "从稿纸下面滑上来，按视图把挂着的条目排开。",
       "title": "底栏"
     }
+  },
+  "exportShortfall": {
+    "discarded_other": "{{count}} 个已弃用，不导出",
+    "images_other": "{{count}} 张图片不在这台电脑上，没有导出：",
+    "undrawn": "这些字没有字体画得出，在 PDF 里是空框：{{letters}}"
+  },
+  "feedback": {
+    "retry": "重试",
+    "tooLong": "超过 5000 字，发不出去"
   }
 }

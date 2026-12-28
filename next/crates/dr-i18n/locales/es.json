@@ -234,8 +234,13 @@
     },
     "title": "Todos los proyectos",
     "transfer": {
+      "exportChanging": "El proyecto no dejaba de cambiar y no se pudo exportar. Detén los cambios y vuelve a intentarlo.",
       "exportFailed": "No se pudo exportar el proyecto. Inténtalo de nuevo.",
+      "exported": "Exportado",
       "importFailed": "No se pudo importar el proyecto. Inténtalo de nuevo.",
+      "missingFiles_many": "Los archivos de {{count}} materiales no están en este dispositivo y no se incluyeron:",
+      "missingFiles_one": "El archivo de {{count}} material no está en este dispositivo y no se incluyó:",
+      "missingFiles_other": "Los archivos de {{count}} materiales no están en este dispositivo y no se incluyeron:",
       "newer": "Este proyecto se exportó con un Drifting más reciente. Actualiza Drifting primero.",
       "notProject": "Esto no es un proyecto exportado desde Drifting.",
       "tooLarge": "Este proyecto es demasiado grande para importarlo."
@@ -403,7 +408,7 @@
     "wordsCount": "{{count}} palabras"
   },
   "consentCard": {
-    "crashReports": "La aplicación envía informes de fallos sin texto del manuscrito para corregir problemas. Puedes desactivarlos en Ajustes → Datos locales → Uso de datos."
+    "crashReports": "La aplicación envía informes de fallos para corregir problemas; el de un cierre inesperado en un ordenador puede contener unas palabras del manuscrito en uso. Puedes desactivarlos en Ajustes → Datos locales → Uso de datos."
   },
   "customModule": {
     "countOf": "{{name}}: {{count}}"
@@ -488,6 +493,15 @@
     "save": "Guardar captura",
     "title": "Capturas del historial"
   },
+  "exportShortfall": {
+    "discarded_many": "{{count}} descartadas, no se exportan",
+    "discarded_one": "{{count}} descartada, no se exporta",
+    "discarded_other": "{{count}} descartadas, no se exportan",
+    "images_many": "{{count}} imágenes no están en este ordenador y no se exportaron:",
+    "images_one": "{{count}} imagen no está en este ordenador y no se exportó:",
+    "images_other": "{{count}} imágenes no están en este ordenador y no se exportaron:",
+    "undrawn": "Ninguna fuente instalada tiene estos caracteres; en el PDF son cuadros vacíos: {{letters}}"
+  },
   "feedback": {
     "attachDiagnostics": "Adjuntar diagnósticos sin datos sensibles",
     "cancel": "Cancelar",
@@ -506,11 +520,13 @@
     "hidePreview": "Ocultar",
     "placeholder": "Un problema o una idea",
     "preview": "Vista previa",
+    "retry": "Reintentar",
     "send": "Enviar",
     "sendByEmail": "Enviar por correo",
     "sending": "Enviando…",
     "sent": "Enviado",
-    "title": "Enviar comentarios"
+    "title": "Enviar comentarios",
+    "tooLong": "Más de 5.000 caracteres: demasiado largo para enviarlo"
   },
   "fileSheet": {
     "save": "Guardar en un archivo"
@@ -693,6 +709,13 @@
     "chooseFolder": "Elegir carpeta",
     "clear": "Limpiar",
     "importing": "Importando…",
+    "reasons": {
+      "nameTaken": "Ya hay una entrada con este nombre. Cambia el título",
+      "notWord": "No es un documento de Word o está dañado",
+      "notWritten": "No se pudo guardar en este proyecto",
+      "tooLarge": "El archivo es demasiado grande. Divídelo e importa las partes",
+      "unreadable": "No se puede leer este archivo. Comprueba que siga ahí y que tengas permiso"
+    },
     "start": "Iniciar importación ({{count}})",
     "status": {
       "committed": "importado",
@@ -700,6 +723,7 @@
       "parsing": "analizando",
       "ready": "listo"
     },
+    "stop": "Detener",
     "summary": {
       "done": "Listo",
       "failed": "fallido",
@@ -707,9 +731,26 @@
     },
     "title": "Importar archivos",
     "warnings": {
+      "closedFolders_many": "No se pudieron abrir {{count}} carpetas; sus archivos no aparecen",
+      "closedFolders_one": "No se pudo abrir {{count}} carpeta; sus archivos no aparecen",
+      "closedFolders_other": "No se pudieron abrir {{count}} carpetas; sus archivos no aparecen",
+      "commentsDropped_many": "{{count}} comentarios no se importaron",
+      "commentsDropped_one": "{{count}} comentario no se importó",
+      "commentsDropped_other": "{{count}} comentarios no se importaron",
+      "footnotesDropped_many": "{{count}} notas al pie no se importaron",
+      "footnotesDropped_one": "{{count}} nota al pie no se importó",
+      "footnotesDropped_other": "{{count}} notas al pie no se importaron",
+      "formulasDropped_many": "{{count}} fórmulas no se importaron",
+      "formulasDropped_one": "{{count}} fórmula no se importó",
+      "formulasDropped_other": "{{count}} fórmulas no se importaron",
       "imagesDropped_one": "No se importó {{count}} imagen",
       "imagesDropped_other": "No se importaron {{count}} imágenes",
-      "notUtf8": "No es texto UTF-8; se reemplazaron algunos caracteres"
+      "notUtf8": "No es texto UTF-8; se reemplazaron algunos caracteres",
+      "propertiesDropped": "No se importaron las propiedades del principio del archivo",
+      "textBoxesDropped_many": "{{count}} cuadros de texto no se importaron",
+      "textBoxesDropped_one": "{{count}} cuadro de texto no se importó",
+      "textBoxesDropped_other": "{{count}} cuadros de texto no se importaron",
+      "unknownEncoding": "No se reconoce la codificación de este archivo; algunos caracteres saldrán mal"
     }
   },
   "k4Book": {
@@ -884,7 +925,8 @@
     "owned": "Otra instalación de Drifting usa esta carpeta.",
     "readOnly": "Las propiedades de solo lectura se restauraron con los valores del proyecto.",
     "unknownImage": "La imagen no apunta a un archivo de la biblioteca. La línea se importó como texto.",
-    "unsafePath": "Drifting no pudo acceder de forma segura a esta ruta del proyecto."
+    "unsafePath": "Drifting no pudo acceder de forma segura a esta ruta del proyecto.",
+    "unwritable": "No se pudo escribir: el disco está lleno o no hay permiso de escritura."
   },
   "mobileWorkspace": {
     "editorAccessory": {
@@ -1840,6 +1882,7 @@
       "copyDiagnostics": "Copiar resumen",
       "crashLogs": "Enviar diagnóstico de fallos automáticamente",
       "crashLogsDesc": "Envía al responsable ubicaciones de errores sin datos sensibles, versión y plataforma para diagnosticar fallos. No incluye texto del manuscrito y puedes desactivarlo cuando quieras.",
+      "crashReportsDesc": "Envía al responsable la ubicación de los errores, la versión y el sistema para diagnosticar fallos, sin tu nombre de usuario ni las variables de entorno. En un ordenador, el informe de un cierre inesperado lleva un fragmento de memoria que puede contener unas palabras del manuscrito en uso. Puedes desactivarlo cuando quieras.",
       "dataUsage": "Uso de datos",
       "diagnostics": "Resumen de diagnóstico sin datos sensibles",
       "diagnosticsCopied": "Resumen de diagnóstico sin datos sensibles copiado.",
@@ -1921,6 +1964,7 @@
       "downloading_progress": "Descargando y verificando… {{progress}}%",
       "install_failed": "No se pudo instalar Drifting {{version}} al salir la última vez. Esta versión no ha cambiado; se volverá a intentar al salir.",
       "install_failed_admin": "No se pudo instalar Drifting {{version}} al salir la última vez: no se puede escribir en la carpeta donde está Drifting. Esta versión no ha cambiado.",
+      "install_failed_read_only": "No se pudo instalar Drifting {{version}} al salir la última vez: Drifting se abrió desde su imagen de disco. Arrástralo a la carpeta Aplicaciones y ábrelo desde ahí.",
       "interrupted": "La actualización no terminó de descargarse y se descartó. Se volverá a descargar en la próxima comprobación.",
       "local_error": "No se pudo guardar la actualización en este equipo y se detuvo. Esta versión sigue funcionando.",
       "no_update": "Ya tienes la última versión.",

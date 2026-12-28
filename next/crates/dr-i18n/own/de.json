@@ -84,8 +84,12 @@
     },
     "title": "Alle Projekte",
     "transfer": {
+      "exportChanging": "Das Projekt wurde ständig geändert und konnte nicht exportiert werden. Unterbrich die Änderungen und versuche es erneut.",
       "exportFailed": "Das Projekt konnte nicht exportiert werden. Bitte versuche es erneut.",
+      "exported": "Exportiert",
       "importFailed": "Das Projekt konnte nicht importiert werden. Bitte versuche es erneut.",
+      "missingFiles_one": "Die Datei von {{count}} Material ist nicht auf diesem Gerät und fehlt im Export:",
+      "missingFiles_other": "Die Dateien von {{count}} Materialien sind nicht auf diesem Gerät und fehlen im Export:",
       "newer": "Dieses Projekt wurde mit einem neueren Drifting exportiert. Aktualisiere zuerst Drifting.",
       "notProject": "Das ist kein aus Drifting exportiertes Projekt.",
       "tooLarge": "Dieses Projekt ist zu groß zum Importieren."
@@ -119,7 +123,7 @@
     }
   },
   "consentCard": {
-    "crashReports": "Die App sendet Fehlerberichte ohne Manuskripttext, damit Probleme behoben werden können. Abschaltbar unter Einstellungen → Lokale Daten → Datennutzung."
+    "crashReports": "Die App sendet Fehlerberichte, damit Probleme behoben werden können; ein Absturzbericht von einem Computer kann einige Wörter des gerade bearbeiteten Manuskripts enthalten. Abschaltbar unter Einstellungen → Lokale Daten → Datennutzung."
   },
   "customModule": {
     "countOf": "{{name}}: {{count}}"
@@ -308,10 +312,30 @@
   },
   "importDialog": {
     "warnings": {
+      "closedFolders_one": "{{count}} Ordner ließ sich nicht öffnen; seine Dateien fehlen hier",
+      "closedFolders_other": "{{count}} Ordner ließen sich nicht öffnen; ihre Dateien fehlen hier",
+      "commentsDropped_one": "{{count}} Kommentar wurde nicht importiert",
+      "commentsDropped_other": "{{count}} Kommentare wurden nicht importiert",
+      "footnotesDropped_one": "{{count}} Fußnote wurde nicht importiert",
+      "footnotesDropped_other": "{{count}} Fußnoten wurden nicht importiert",
+      "formulasDropped_one": "{{count}} Formel wurde nicht importiert",
+      "formulasDropped_other": "{{count}} Formeln wurden nicht importiert",
       "imagesDropped_one": "{{count}} Bild wurde nicht importiert",
       "imagesDropped_other": "{{count}} Bilder wurden nicht importiert",
-      "notUtf8": "Kein UTF-8-Text; einige Zeichen wurden ersetzt"
-    }
+      "notUtf8": "Kein UTF-8-Text; einige Zeichen wurden ersetzt",
+      "propertiesDropped": "Die Eigenschaften am Anfang der Datei wurden nicht importiert",
+      "textBoxesDropped_one": "{{count}} Textfeld wurde nicht importiert",
+      "textBoxesDropped_other": "{{count}} Textfelder wurden nicht importiert",
+      "unknownEncoding": "Die Textkodierung dieser Datei ist unbekannt; einige Zeichen werden falsch dargestellt"
+    },
+    "reasons": {
+      "nameTaken": "Ein Eintrag hat diesen Namen schon. Ändere den Titel",
+      "notWord": "Das ist kein Word-Dokument, oder es ist beschädigt",
+      "notWritten": "Konnte nicht in dieses Projekt geschrieben werden",
+      "tooLarge": "Die Datei ist zu groß. Teile sie auf und importiere die Teile",
+      "unreadable": "Diese Datei ist nicht lesbar. Prüfe, ob sie noch da ist und du sie öffnen darfst"
+    },
+    "stop": "Stopp"
   },
   "k4Book": {
     "book_prose_empty": "Noch kein Buchtext",
@@ -374,7 +398,8 @@
     "owned": "Eine andere Drifting-Installation verwendet diesen Ordner.",
     "readOnly": "Die schreibgeschützten Eigenschaften wurden aus dem Projekt wiederhergestellt.",
     "unknownImage": "Das Bild verweist auf keine Datei in der Projektbibliothek. Die Zeile wurde als Text importiert.",
-    "unsafePath": "Drifting konnte nicht sicher auf diesen Pfad im Projektordner zugreifen."
+    "unsafePath": "Drifting konnte nicht sicher auf diesen Pfad im Projektordner zugreifen.",
+    "unwritable": "Konnte nicht geschrieben werden: Der Datenträger ist voll oder das Schreiben ist nicht erlaubt."
   },
   "moduleBench": {
     "adopt": "In meine Module",
@@ -626,6 +651,7 @@
     "update": {
       "install_failed": "Drifting {{version}} konnte beim letzten Beenden nicht installiert werden. Die aktuelle Version ist unverändert; beim nächsten Beenden wird es erneut versucht.",
       "install_failed_admin": "Drifting {{version}} konnte beim letzten Beenden nicht installiert werden: In den Ordner, in dem Drifting liegt, kann nicht geschrieben werden. Die aktuelle Version ist unverändert.",
+      "install_failed_read_only": "Drifting {{version}} konnte beim letzten Beenden nicht installiert werden: Drifting wurde direkt aus dem Disk-Image geöffnet. Zieh es in den Ordner „Programme“ und öffne es von dort.",
       "interrupted": "Das Update wurde nicht vollständig geladen und verworfen. Bei der nächsten Prüfung wird es erneut geladen.",
       "local_error": "Das Update konnte auf diesem Computer nicht gespeichert werden und wurde angehalten. Die aktuelle Version funktioniert weiter.",
       "older_offered": "Du bist auf dem neuesten Stand. Der Update-Dienst bietet {{version}} an, eine ältere Version; sie wird nicht installiert.",
@@ -636,7 +662,10 @@
       "restart": "Neu starten und aktualisieren",
       "server_error": "Der Update-Dienst hat gerade ein Problem. Versuche es später erneut; die aktuelle Version funktioniert weiter."
     },
-    "agentProvider": "Anbieter"
+    "agentProvider": "Anbieter",
+    "privacy": {
+      "crashReportsDesc": "Sendet Fehlerstellen, Version und System zur Diagnose an den Betreuer, ohne Benutzernamen und Umgebungsvariablen. Auf einem Computer enthält ein Absturzbericht ein kleines Stück Arbeitsspeicher, in dem einige Wörter des gerade bearbeiteten Manuskripts stehen können. Jederzeit abschaltbar."
+    }
   },
   "shell_ui": {
     "add_fact": "Feld hinzufügen",
@@ -1156,5 +1185,16 @@
       "body": "Gleitet unter der Seite hervor und ordnet die angehängten Einträge nach Ansicht.",
       "title": "Untere Leiste"
     }
+  },
+  "exportShortfall": {
+    "discarded_one": "{{count}} verworfen, wird nicht exportiert",
+    "discarded_other": "{{count}} verworfen, werden nicht exportiert",
+    "images_one": "{{count}} Bild liegt nicht auf diesem Computer und wurde nicht exportiert:",
+    "images_other": "{{count}} Bilder liegen nicht auf diesem Computer und wurden nicht exportiert:",
+    "undrawn": "Keine installierte Schrift enthält diese Zeichen; im PDF sind sie leere Kästchen: {{letters}}"
+  },
+  "feedback": {
+    "retry": "Erneut versuchen",
+    "tooLong": "Über 5.000 Zeichen: zu lang zum Senden"
   }
 }

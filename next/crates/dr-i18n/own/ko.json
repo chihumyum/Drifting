@@ -84,8 +84,11 @@
     },
     "title": "모든 프로젝트",
     "transfer": {
+      "exportChanging": "프로젝트가 계속 바뀌고 있어 내보내지 못했습니다. 변경을 멈춘 뒤 다시 시도해 주세요.",
       "exportFailed": "프로젝트를 내보내지 못했습니다. 다시 시도해 주세요.",
+      "exported": "내보냈습니다",
       "importFailed": "프로젝트를 가져오지 못했습니다. 다시 시도해 주세요.",
+      "missingFiles_other": "자료 {{count}}개는 파일이 이 기기에 없어 포함되지 않았습니다:",
       "newer": "더 새로운 Drifting에서 내보낸 프로젝트입니다. 먼저 Drifting을 업데이트하세요.",
       "notProject": "Drifting에서 내보낸 프로젝트가 아닙니다.",
       "tooLarge": "프로젝트가 너무 커서 가져올 수 없습니다."
@@ -119,7 +122,7 @@
     }
   },
   "consentCard": {
-    "crashReports": "문제를 수정할 수 있도록 원고 텍스트가 없는 오류 보고서를 전송합니다. 설정 → 로컬 데이터 → 데이터 사용에서 끌 수 있습니다."
+    "crashReports": "문제를 수정할 수 있도록 오류 보고서를 전송합니다. 컴퓨터에서 보내는 충돌 보고서에는 처리 중이던 원고 문장이 조금 섞일 수 있습니다. 설정 → 로컬 데이터 → 데이터 사용에서 끌 수 있습니다."
   },
   "customModule": {
     "countOf": "{{name}} {{count}}개"
@@ -302,9 +305,24 @@
   },
   "importDialog": {
     "warnings": {
+      "closedFolders_other": "폴더 {{count}}개를 열 수 없어 그 안의 파일은 목록에 없습니다",
+      "commentsDropped_other": "댓글 {{count}}개는 가져오지 않았습니다",
+      "footnotesDropped_other": "각주 {{count}}개는 가져오지 않았습니다",
+      "formulasDropped_other": "수식 {{count}}개는 가져오지 않았습니다",
       "imagesDropped": "이미지 {{count}}개는 가져오지 않았습니다",
-      "notUtf8": "UTF-8 텍스트가 아니어서 일부 문자를 바꿨습니다"
-    }
+      "notUtf8": "UTF-8 텍스트가 아니어서 일부 문자를 바꿨습니다",
+      "propertiesDropped": "파일 맨 앞의 속성은 가져오지 않았습니다",
+      "textBoxesDropped_other": "텍스트 상자 {{count}}개는 가져오지 않았습니다",
+      "unknownEncoding": "이 파일의 문자 인코딩을 알 수 없어 일부 글자가 깨집니다"
+    },
+    "reasons": {
+      "nameTaken": "이미 같은 이름의 항목이 있습니다. 제목을 바꾸세요",
+      "notWord": "Word 문서가 아니거나 파일이 손상되었습니다",
+      "notWritten": "이 프로젝트에 쓰지 못했습니다",
+      "tooLarge": "파일이 너무 큽니다. 나누어서 가져오세요",
+      "unreadable": "이 파일을 읽을 수 없습니다. 파일이 있는지, 읽기 권한이 있는지 확인하세요"
+    },
+    "stop": "중지"
   },
   "k4Book": {
     "book_prose_empty": "책 본문이 아직 없습니다",
@@ -366,7 +384,8 @@
     "owned": "다른 Drifting 설치에서 이 폴더를 사용합니다.",
     "readOnly": "읽기 전용 속성을 프로젝트의 값으로 되돌렸습니다.",
     "unknownImage": "이미지가 자료함에 있는 파일을 가리키지 않아 이 줄을 일반 텍스트로 가져왔습니다.",
-    "unsafePath": "프로젝트 폴더의 이 경로에 안전하게 접근할 수 없습니다."
+    "unsafePath": "프로젝트 폴더의 이 경로에 안전하게 접근할 수 없습니다.",
+    "unwritable": "쓸 수 없습니다. 디스크가 가득 찼거나 쓰기 권한이 없습니다."
   },
   "moduleBench": {
     "adopt": "내 모듈에 저장",
@@ -618,6 +637,7 @@
     "update": {
       "install_failed": "지난번 종료할 때 Drifting {{version}}을 설치하지 못했습니다. 현재 버전은 변경되지 않았으며 다음 종료 때 다시 시도합니다.",
       "install_failed_admin": "지난번 종료할 때 Drifting {{version}}을 설치하지 못했습니다. Drifting이 있는 폴더에 쓸 수 없습니다. 현재 버전은 변경되지 않았습니다.",
+      "install_failed_read_only": "지난번 종료할 때 Drifting {{version}}을 설치하지 못했습니다. Drifting을 디스크 이미지에서 바로 열었습니다. '응용 프로그램' 폴더로 옮긴 다음 거기에서 여세요.",
       "interrupted": "업데이트를 끝까지 내려받지 못해 버렸습니다. 다음 확인 때 다시 내려받습니다.",
       "local_error": "업데이트를 이 컴퓨터에 저장하지 못해 중지했습니다. 현재 버전은 계속 사용할 수 있습니다.",
       "older_offered": "최신 버전입니다. 업데이트 서비스가 제공하는 {{version}}은 이 버전보다 오래되어 설치하지 않습니다.",
@@ -628,7 +648,10 @@
       "restart": "다시 시작하여 업데이트",
       "server_error": "업데이트 서비스에 지금 문제가 있습니다. 나중에 다시 시도해 주세요. 현재 버전은 계속 사용할 수 있습니다."
     },
-    "agentProvider": "제공업체"
+    "agentProvider": "제공업체",
+    "privacy": {
+      "crashReportsDesc": "오류 위치, 버전, 시스템 정보를 유지관리자에게 보내 문제를 진단합니다. 사용자 이름과 환경 변수는 포함하지 않습니다. 컴퓨터에서 보내는 충돌 보고서에는 메모리 일부가 들어 있어, 처리 중이던 원고 문장이 조금 섞일 수 있습니다. 언제든 끌 수 있습니다."
+    }
   },
   "shell_ui": {
     "add_fact": "항목 추가",
@@ -1137,5 +1160,14 @@
       "body": "페이지 아래에서 올라와 연결된 항목을 보기별로 배치합니다.",
       "title": "하단 패널"
     }
+  },
+  "exportShortfall": {
+    "discarded_other": "{{count}}개는 폐기되어 내보내지 않음",
+    "images_other": "이미지 {{count}}개가 이 컴퓨터에 없어 내보내지 않았습니다:",
+    "undrawn": "다음 글자를 표시할 글꼴이 없어 PDF에서는 빈 상자로 나옵니다: {{letters}}"
+  },
+  "feedback": {
+    "retry": "다시 시도",
+    "tooLong": "5,000자를 넘어 보낼 수 없습니다"
   }
 }
