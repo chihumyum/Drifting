@@ -44,13 +44,18 @@ case "press":
     guard args.count > 2 else { fail("press what") }
     let until = Date().addingTimeInterval(args.count > 3 ? Double(args[3])! : 10)
     repeat {
-        for w in windows() where walk(w, 0, { e, _ in
-            guard names(e).contains(args[2]) else { return false }
-            var actions: CFArray?
-            guard AXUIElementCopyActionNames(e, &actions) == .success, (actions as? [String])?.contains("AXPress") == true else { return false }
-            guard AXUIElementPerformAction(e, "AXPress" as CFString) == .success else { return false }
-            print("pressed: " + text(e, "AXRole") + " " + names(e)); return true
-        }) { exit(0) }
+        // 对话框画在最后：同名的按最后一个
+        var found: AXUIElement?
+        for w in windows() {
+            _ = walk(w, 0) { e, _ in
+                var actions: CFArray?
+                if names(e).contains(args[2]), AXUIElementCopyActionNames(e, &actions) == .success, (actions as? [String])?.contains("AXPress") == true { found = e }
+                return false
+            }
+        }
+        if let found, AXUIElementPerformAction(found, "AXPress" as CFString) == .success {
+            print("pressed: " + text(found, "AXRole") + " " + names(found)); exit(0)
+        }
         Thread.sleep(forTimeInterval: 0.5)
     } while Date() < until
     fail("not found: " + args[2])

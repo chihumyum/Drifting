@@ -187,7 +187,9 @@ jobs:
             # 没给服务地址的包不问登录，直接问 Markdown 文件夹放哪
             ax tree > "$EV/tree-first-run.txt" 2>&1 || true
             press '关闭 Markdown 文件夹' 3 || clickat 558 415 || UI=no
-            sleep 5; shot 03-after-first-run
+            sleep 3; shot 03-first-run-asks
+            press '关闭 Markdown 文件夹' 3 || UI=no
+            sleep 3; shot 03b-after-first-run
           fi
           for _ in $(seq 1 40); do grep -rqs 'the import offers itself, once' "$LOGS" && break; sleep 1; done
           if grep -rqs 'the import offers itself, once' "$LOGS"; then ok '第一次露出书架时，导入自己弹了'
@@ -202,6 +204,9 @@ jobs:
           if [ "$UI" = yes ]; then
             for _ in $(seq 1 300); do grep -rqs 'imported the 0.1 library' "$LOGS" && break; sleep 1; done
             grep -rh 'imported the 0.1 library' "$LOGS" | tee "$EV/imported.txt" || { [ "$EXPECT" = record ] || die '界面上导入没有完成'; }
+            for _ in $(seq 1 120); do [ "$(jq -r .activeId "$OWN/libraries.json")" != local ] && break; sleep 1; done
+            [ "$(jq -r .activeId "$OWN/libraries.json")" != local ] || die '导入以后没有换到新库'
+            sleep 5; ok '在界面上导入，换到了新库'
           fi
           echo "UI=$UI" >> "$GITHUB_ENV"; echo "UI=$UI" >> "$EV/notes.txt"
           shot 05-imported; quit
