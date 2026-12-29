@@ -348,7 +348,7 @@
         "from_caches_one": "{{count}} texte vient de son cache ; ses dernières secondes manquent peut-être",
         "from_caches_other": "{{count}} textes viennent de leur cache ; leurs dernières secondes manquent peut-être",
         "written": "Prêt",
-        "waits": "Ils apparaîtront dans « Tous les projets » une fois le reste importé."
+        "waits": "Les projets marqués « Prêt » apparaîtront dans « Tous les projets » une fois le reste importé lui aussi."
       },
       "failed": {
         "in_use": "L’ancien Drifting est encore ouvert. Quittez-le, puis importez de nouveau.",

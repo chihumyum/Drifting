@@ -343,7 +343,7 @@
         "from_caches_one": "{{count}} Text kam aus dem Cache; die letzten Sekunden fehlen vielleicht",
         "from_caches_other": "{{count}} Texte kamen aus dem Cache; die letzten Sekunden fehlen vielleicht",
         "written": "Bereit",
-        "waits": "Sie erscheinen unter „Alle Projekte“, sobald der Rest importiert ist."
+        "waits": "Projekte mit dem Vermerk „Bereit“ erscheinen unter „Alle Projekte“, sobald auch der Rest importiert ist."
       },
       "failed": {
         "in_use": "Das alte Drifting ist noch geöffnet. Beende es und importiere dann erneut.",

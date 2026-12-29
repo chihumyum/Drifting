@@ -348,7 +348,7 @@
         "from_caches_one": "{{count}} texto vino de su caché y puede que le falten los últimos segundos",
         "from_caches_other": "{{count}} textos vinieron de su caché y puede que les falten los últimos segundos",
         "written": "Listo",
-        "waits": "Aparecerán en Todos los proyectos cuando se importe el resto."
+        "waits": "Los proyectos marcados como «Listo» aparecerán en Todos los proyectos cuando se importe también el resto."
       },
       "failed": {
         "in_use": "El Drifting anterior sigue abierto. Ciérrelo y vuelva a importar.",

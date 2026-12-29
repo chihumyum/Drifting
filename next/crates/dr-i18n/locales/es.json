@@ -745,7 +745,7 @@
         "differences_other": "{{count}} lugares no son exactamente iguales que en la versión 0.1",
         "from_caches_one": "{{count}} texto vino de su caché y puede que le falten los últimos segundos",
         "from_caches_other": "{{count}} textos vinieron de su caché y puede que les falten los últimos segundos",
-        "waits": "Aparecerán en Todos los proyectos cuando se importe el resto.",
+        "waits": "Los proyectos marcados como «Listo» aparecerán en Todos los proyectos cuando se importe también el resto.",
         "written": "Listo"
       }
     },

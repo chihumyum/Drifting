@@ -1346,7 +1346,7 @@ fn a_stopped_import_says_its_books_wait_and_carries_on(cx: &mut TestAppContext) 
     assert_eq!(words(cx, copy::WRITTEN), "已写好");
     assert_eq!(
         words(cx, copy::WAITS),
-        "导完其余的才会出现在「全部项目」里。"
+        "已写好的项目要等其余的也导完，才会出现在「全部项目」里。"
     );
     assert!(cx.debug_bounds("legacy-import-waits").is_some());
 

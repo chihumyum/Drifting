@@ -745,7 +745,7 @@
         "differences_other": "{{count}} locais não estão exatamente como na versão 0.1",
         "from_caches_one": "{{count}} texto veio do cache e pode estar sem os últimos segundos",
         "from_caches_other": "{{count}} textos vieram do cache e podem estar sem os últimos segundos",
-        "waits": "Eles aparecerão em Todos os projetos quando o restante for importado.",
+        "waits": "Os projetos marcados como “Pronto” aparecerão em Todos os projetos quando o restante também for importado.",
         "written": "Pronto"
       }
     },
