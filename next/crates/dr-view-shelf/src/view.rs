@@ -450,6 +450,7 @@ impl Shelf {
                 // heat map, the last thirty); a saved checkpoint is neither.
                 WsEvent::Book(_) | WsEvent::Stats(_) => true,
                 WsEvent::SaveFailed(_)
+                | WsEvent::SaveWaits(_)
                 | WsEvent::Checkpoints(_)
                 | WsEvent::Layout(_)
                 | WsEvent::Rescued(_) => false,

@@ -398,6 +398,7 @@
     "h2": "H2",
     "h3": "H3",
     "invalidValue": "值無效",
+    "libraryInUse": "另一個程式正在使用資料庫",
     "newPatch": "新增補丁",
     "notStored": "{{where}} 沒存上：{{why}}",
     "quote": "引用",

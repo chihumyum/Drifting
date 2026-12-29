@@ -1660,6 +1660,15 @@ impl Workspace {
 
     // ---- slots ------------------------------------------------------------
 
+    /// Whether words of `book` are on the screen and not on the disk yet.
+    pub fn waits_to_save(&self, book: &str) -> bool {
+        let of_book = |b: &Option<BookId>| b.as_ref().is_some_and(|b| b.as_str() == book);
+        lock(&self.inner.prose)
+            .map
+            .values()
+            .any(|(_, s)| of_book(&s.book) && s.handle.has_unpersisted())
+    }
+
     /// Close every open document of `book` and delete everything stored for
     /// it on this device: its documents (updates, snapshots, history,
     /// derived rows), its assets and its journal rows (they can no longer be

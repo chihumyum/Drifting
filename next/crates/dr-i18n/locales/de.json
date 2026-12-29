@@ -814,6 +814,7 @@
     "h2": "H2",
     "h3": "H3",
     "invalidValue": "Ungültiger Wert",
+    "libraryInUse": "Ein anderes Programm verwendet die Bibliothek",
     "newPatch": "Neuer Patch",
     "notStored": "{{where}} nicht gespeichert: {{why}}",
     "quote": "Zitat",

@@ -398,6 +398,7 @@
     "h2": "H2",
     "h3": "H3",
     "invalidValue": "잘못된 값",
+    "libraryInUse": "다른 프로그램이 라이브러리를 사용 중입니다",
     "newPatch": "새 패치",
     "notStored": "{{where}} 저장되지 않음: {{why}}",
     "quote": "인용",

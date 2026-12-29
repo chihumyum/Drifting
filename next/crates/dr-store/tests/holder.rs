@@ -4,7 +4,7 @@
 mod common;
 
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use common::synthetic::{self, Rng};
 use common::*;
@@ -443,6 +443,103 @@ fn a_failed_append_is_retried_under_its_own_origin() {
         text(&lib.load_copy_at("node:a", &turn.frontiers).unwrap()),
         "\n"
     );
+}
+
+/// DST-005: another program has the library (a tool that looks into it, a
+/// backup). What the author writes in an open editor does not wait for it,
+/// is not called stored before it is, and gets there in order, ahead of
+/// everyone else's.
+#[test]
+fn what_an_editor_shows_does_not_wait_for_another_program() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut o = options();
+    o.compaction.on_close_min_updates = usize::MAX;
+    let lib = Library::open(dir.path(), o).unwrap();
+    let h = create(&lib, "node:a");
+    let seen: Arc<Mutex<Vec<String>>> = Arc::default();
+    let _sub = {
+        let seen = seen.clone();
+        h.subscribe(move |e| seen.lock().unwrap().push(e.origin.to_string()))
+    };
+    let show = |at: usize, s: &'static str| {
+        h.write_shown(move |doc| doc.get_text(synthetic::BODY).insert(at, s).unwrap())
+    };
+    show(0, "甲").unwrap();
+    assert!(!h.has_unpersisted());
+
+    let other = rusqlite::Connection::open(&lib.paths().db).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let since = Instant::now();
+    for (at, s) in ["乙", "丙", "丁", "戊"].into_iter().enumerate() {
+        let e = show(at + 1, s).unwrap_err();
+        assert!(e.is_in_use_elsewhere(), "{e}");
+    }
+    let took = since.elapsed();
+    assert!(took < Duration::from_secs(2), "it waited: {took:?}");
+    assert!(h.has_unpersisted());
+    assert_eq!(*seen.lock().unwrap(), ["user"], "announced once stored");
+    assert_eq!(text(&lib.load_copy("node:a").unwrap()), "甲\n");
+
+    // An Agent's write goes after what the author wrote, in a row of its own.
+    std::thread::scope(|s| {
+        let agent = s.spawn(|| insert(&h, Origin::agent("s", 1), 0, "a"));
+        std::thread::sleep(Duration::from_millis(300));
+        other.execute_batch("ROLLBACK").unwrap();
+        agent.join().unwrap();
+    });
+    assert!(!h.has_unpersisted());
+    assert_eq!(*seen.lock().unwrap(), ["user", "user", "agent:s/1"]);
+
+    // With nothing more written, what waits is stored once it can be.
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    assert!(show(0, "z").unwrap_err().is_in_use_elsewhere());
+    std::thread::sleep(Duration::from_millis(600));
+    assert!(h.has_unpersisted());
+    other.execute_batch("ROLLBACK").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while h.has_unpersisted() {
+        assert!(Instant::now() < deadline, "it was not stored");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    h.close();
+    let rows = added_per_row(&lib, "node:a");
+    let tail: Vec<(&str, &str)> = rows[1..]
+        .iter()
+        .map(|(o, a)| (o.as_str(), a.as_str()))
+        .collect();
+    assert_eq!(
+        tail,
+        [
+            ("user", "甲"),
+            ("user", "乙丙丁戊"),
+            ("agent:s/1", "a"),
+            ("user", "z")
+        ]
+    );
+    assert_eq!(text(&lib.load_copy("node:a").unwrap()), "za甲乙丙丁戊\n");
+}
+
+/// Closing waits for the other program as any write does, so what the author
+/// wrote last is on the disk when the app has gone.
+#[test]
+fn closing_stores_what_waits_for_another_program() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = open(dir.path());
+    let h = create(&lib, "node:a");
+    let other = rusqlite::Connection::open(&lib.paths().db).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let wrote = h.write_shown(|doc| doc.get_text(synthetic::BODY).insert(0, "末").unwrap());
+    assert!(wrote.unwrap_err().is_in_use_elsewhere());
+    std::thread::scope(|s| {
+        let flushed = s.spawn(|| h.flush());
+        std::thread::sleep(Duration::from_millis(600));
+        other.execute_batch("ROLLBACK").unwrap();
+        flushed.join().unwrap().unwrap();
+    });
+    drop(h);
+    lib.close().unwrap();
+    let lib = open(dir.path());
+    assert_eq!(text(&lib.load_copy("node:a").unwrap()), "末\n");
 }
 
 #[test]

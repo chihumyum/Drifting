@@ -65,14 +65,37 @@ where
     F: FnOnce(&LoroDoc) -> Result<R> + Send + 'static,
     R: Send + 'static,
 {
-    let options = commit_options(&origin);
-    let job = move |doc: &LoroDoc| -> Result<R> {
-        doc.set_next_commit_options(options);
-        f(doc)
-    };
+    let job = with_options(&origin, f);
     let (r, _) = match agent {
         Some(a) => handle.write_agent(a, job)?,
         None => handle.write(origin, job)?,
     };
     r
+}
+
+/// [`write`] by the author in an editor that shows the document: it does not
+/// wait for another program that has the library
+/// ([`DocHandle::write_shown`]).
+pub(crate) fn write_shown<R, F>(handle: &DocHandle, f: F) -> Result<R>
+where
+    F: FnOnce(&LoroDoc) -> Result<R> + Send + 'static,
+    R: Send + 'static,
+{
+    let (r, _) = handle.write_shown(with_options(&dr_store::Origin::User, f))?;
+    r
+}
+
+/// `f` as a job whose commit carries `origin`, whatever commits part-way.
+fn with_options<R, F>(
+    origin: &dr_store::Origin,
+    f: F,
+) -> impl FnOnce(&LoroDoc) -> Result<R> + Send + 'static
+where
+    F: FnOnce(&LoroDoc) -> Result<R> + Send + 'static,
+{
+    let options = commit_options(origin);
+    move |doc| {
+        doc.set_next_commit_options(options);
+        f(doc)
+    }
 }

@@ -399,6 +399,7 @@
     "h2": "H2",
     "h3": "H3",
     "invalidValue": "無効な値",
+    "libraryInUse": "別のプログラムがライブラリを使用しています",
     "newPatch": "パッチを追加",
     "notStored": "{{where}} は保存されていません：{{why}}",
     "quote": "引用",

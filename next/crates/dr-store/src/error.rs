@@ -124,6 +124,23 @@ pub enum StoreError {
 }
 
 impl StoreError {
+    /// Another program has the library's write lock.
+    pub(crate) fn in_use_elsewhere() -> Self {
+        Self::Sqlite(rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_BUSY),
+            None,
+        ))
+    }
+
+    /// Whether a write failed because another program has the library: it can
+    /// be stored once that program lets go.
+    pub fn is_in_use_elsewhere(&self) -> bool {
+        matches!(
+            self,
+            Self::Sqlite(e) if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy)
+        )
+    }
+
     pub(crate) fn invalid(what: &'static str, value: impl Into<String>) -> Self {
         Self::Invalid {
             what,

@@ -812,6 +812,8 @@ pub struct Workspace {
     layout_dirty: bool,
     layout_save: Option<Task<()>>,
     _library_events: Option<dr_workspace::Subscription>,
+    /// While what the author wrote waits for another program.
+    _waits_to_save: Option<gpui::Task<()>>,
     _observers: Vec<Subscription>,
 }
 
@@ -1014,6 +1016,7 @@ impl Workspace {
             layout_dirty: false,
             layout_save: None,
             _library_events: None,
+            _waits_to_save: None,
             _observers: observers,
         };
         ws.restore_layout(cx);
@@ -1292,6 +1295,7 @@ impl Workspace {
             if matches!(
                 event,
                 WsEvent::SaveFailed(_)
+                    | WsEvent::SaveWaits(_)
                     | WsEvent::Book(_)
                     | WsEvent::Removed(_)
                     | WsEvent::Prose(_)
@@ -1324,6 +1328,38 @@ impl Workspace {
         .detach();
     }
 
+    /// Says that another program has the library, when what the author wrote
+    /// still waits for it after a moment, and for as long as it does.
+    fn watch_what_waits(&mut self, cx: &mut Context<Self>) {
+        const MOMENT: Duration = Duration::from_secs(1);
+        if self._waits_to_save.is_some() {
+            return;
+        }
+        self._waits_to_save = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(MOMENT).await;
+                let waits = this.update(cx, |ws, cx| {
+                    let lib = ws.library.as_ref();
+                    let waits = lib.is_some_and(|lib| lib.waits_to_save(&ws.book_id));
+                    let text = crate::t(cx, dr_i18n::keys::k4_pages::LIBRARY_IN_USE);
+                    if waits {
+                        ws.toast_error(text, cx);
+                    } else {
+                        ws._waits_to_save = None;
+                        if ws.toast.take_if(|toast| toast.text == text).is_some() {
+                            ws.toast_timer = None;
+                            cx.notify();
+                        }
+                    }
+                    waits
+                });
+                if !matches!(waits, Ok(true)) {
+                    return;
+                }
+            }
+        }));
+    }
+
     /// What a batch of F3 events means for the window.
     pub fn on_library_events(&mut self, events: Vec<WsEvent>, cx: &mut Context<Self>) {
         let mut reload_book = false;
@@ -1339,6 +1375,9 @@ impl Workspace {
                 WsEvent::SaveFailed(book) if book.as_str() == self.book_id => {
                     let text = crate::t(cx, dr_i18n::keys::common::SAVE_FAILED);
                     self.toast_error(text, cx);
+                }
+                WsEvent::SaveWaits(book) if book.as_str() == self.book_id => {
+                    self.watch_what_waits(cx);
                 }
                 WsEvent::Local(c) if undo::is_journal_row(&c) => {
                     journal.extend(c.key.parse::<i64>().ok());

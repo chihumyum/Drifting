@@ -2515,6 +2515,7 @@ dependencies = [
  "gpui_platform",
  "log",
  "loro",
+ "rusqlite",
  "serde_json",
  "tempfile",
 ]

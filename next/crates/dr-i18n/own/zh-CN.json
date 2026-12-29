@@ -394,6 +394,7 @@
     "h2": "H2",
     "h3": "H3",
     "invalidValue": "值无效",
+    "libraryInUse": "另一个程序正在使用资料库",
     "newPatch": "新建补丁",
     "notStored": "{{where}} 没存上：{{why}}",
     "quote": "引用",

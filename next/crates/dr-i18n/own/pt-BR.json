@@ -422,6 +422,7 @@
     "h2": "H2",
     "h3": "H3",
     "invalidValue": "Valor inválido",
+    "libraryInUse": "Outro programa está usando a biblioteca",
     "newPatch": "Novo patch",
     "notStored": "{{where}} não foi salvo: {{why}}",
     "quote": "Citação",
