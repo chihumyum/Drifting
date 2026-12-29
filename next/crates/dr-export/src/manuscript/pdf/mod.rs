@@ -1707,7 +1707,9 @@ mod tests {
         let text = format!("他说{word}完");
         let database = system_fonts();
         let Ok(mut fonts) = FontSet::resolve(database, Language::SimplifiedChinese, None) else {
-            assert!(!cfg!(target_os = "macos"));
+            if cfg!(target_os = "macos") {
+                panic!("macOS has a font for the text");
+            }
             return;
         };
         let styles = [TextStyle::plain(12.0)];
