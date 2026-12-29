@@ -424,10 +424,11 @@ fn cmd_shift_l_goes_in_on_the_page_in_front_and_three_ways_back(cx: &mut TestApp
     assert_ne!(selected.0, selected.1);
     keys(cx, "secondary-shift-l");
     assert!(in_tree(&ws, cx, &ch1));
-    // A press on the paper's margin, beside the text.
+    // A press on the paper's margin, beside the text. The column is at
+    // least as wide as what stands over it, 316 on Windows.
     let left = ws.read_with(cx, |w, _| w.left.width);
     let scrolled = page_scroll(&ws, cx);
-    click(cx, point(px(left + 14.0), px(520.0)), 1);
+    click(cx, point(px(left + 30.0), px(520.0)), 1);
     assert!(
         editor_has_keys(&ws, cx, &ch1),
         "a press on the paper: the page"
