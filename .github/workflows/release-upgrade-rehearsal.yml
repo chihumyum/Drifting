@@ -183,9 +183,10 @@ jobs:
           if pgrep -x SecurityAgent; then die '弹了钥匙串密码框'; fi
           UI=yes
           if [ "$FIRST_RUN" = real ]; then
-            press 本地继续 || UI=no
-            press '关闭 Markdown 文件夹' || true
-            sleep 3; shot 03-after-first-run
+            # 没给服务地址的包不问登录，直接问 Markdown 文件夹放哪
+            osascript rehearsal/tree.applescript > "$EV/tree-first-run.txt" 2>&1 || true
+            press '关闭 Markdown 文件夹' 3 || clickat 558 415 || UI=no
+            sleep 5; shot 03-after-first-run
           fi
           for _ in $(seq 1 40); do grep -rqs 'the import offers itself, once' "$LOGS" && break; sleep 1; done
           if grep -rqs 'the import offers itself, once' "$LOGS"; then ok '第一次露出书架时，导入自己弹了'
