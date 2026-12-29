@@ -125,8 +125,11 @@ pub(super) fn validate(
     cwd: Option<&str>,
     env: &BTreeMap<String, String>,
 ) -> crate::Result<()> {
-    if !Path::new(command).is_absolute() || command.len() > 4096 || command.contains('\0') {
-        return Err("MCP stdio command must be an absolute executable path".into());
+    if !(Path::new(command).is_absolute() || super::path::is_name(command))
+        || command.len() > 4096
+        || command.contains('\0')
+    {
+        return Err("MCP stdio command must be a name or an absolute executable path".into());
     }
     if cwd
         .is_some_and(|cwd| !Path::new(cwd).is_absolute() || cwd.len() > 4096 || cwd.contains('\0'))
@@ -161,7 +164,8 @@ pub(super) async fn spawn(
     runtime: Handle,
 ) -> crate::Result<(Process, Arc<Cleanup>)> {
     validate(command, args, cwd, env)?;
-    let mut command = Command::new(command);
+    let (program, path) = super::path::locate(command, env).await?;
+    let mut command = Command::new(program);
     command
         .args(args)
         .env_clear()
@@ -169,10 +173,9 @@ pub(super) async fn spawn(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     #[cfg(not(windows))]
-    let inherited = &["PATH", "HOME", "TMPDIR", "TEMP", "SYSTEMROOT"][..];
+    let inherited = &["HOME", "TMPDIR", "TEMP", "SYSTEMROOT"][..];
     #[cfg(windows)]
     let inherited = &[
-        "PATH",
         "PATHEXT",
         "SYSTEMROOT",
         "WINDIR",
@@ -191,6 +194,9 @@ pub(super) async fn spawn(
         if let Some(value) = std::env::var_os(key) {
             command.env(key, value);
         }
+    }
+    if let Some(path) = path {
+        command.env("PATH", path);
     }
     command.envs(env);
     if let Some(cwd) = cwd {

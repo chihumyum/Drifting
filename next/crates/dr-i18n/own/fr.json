@@ -694,6 +694,7 @@
           "closed": "La connexion a été perdue. Reconnectez-le pour l’utiliser à nouveau.",
           "credential": "La valeur secrète enregistrée n’a pas pu être lue. Modifiez le serveur et saisissez-la de nouveau.",
           "entries": "Écrivez un NAME=value par ligne pour les variables et les en-têtes, chaque nom une seule fois.",
+          "missing": "{{name}} est introuvable. Vérifiez qu’il est installé, ou indiquez son chemin absolu.",
           "name": "Donnez-lui un nom, pas trop long.",
           "other": "Cela n’a pas fonctionné ({{detail}}).",
           "silent": "Aucune réponse.",

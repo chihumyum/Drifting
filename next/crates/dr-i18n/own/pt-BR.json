@@ -694,6 +694,7 @@
           "closed": "A conexão caiu. Reconecte para usar de novo.",
           "credential": "Não foi possível ler o valor secreto guardado. Edite o servidor e digite-o de novo.",
           "entries": "Escreva um NAME=value por linha para variáveis e cabeçalhos, sem repetir nomes.",
+          "missing": "{{name}} não foi encontrado. Confira se está instalado ou informe o caminho absoluto.",
           "name": "Dê um nome a ele, não muito longo.",
           "other": "Não funcionou ({{detail}}).",
           "silent": "Não respondeu.",

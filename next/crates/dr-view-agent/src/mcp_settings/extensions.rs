@@ -15,6 +15,9 @@ use keys::settings::agent::extensions as k;
 /// What went wrong with a server, in the author's language and with what to
 /// look at. The manager's own words are for the log and the model.
 fn trouble(message: &str, cx: &App) -> SharedString {
+    if let Some(name) = message.strip_prefix(dr_mcp::outbound::NOT_FOUND) {
+        return tf(cx, k::trouble::MISSING, &[("name", &name)]);
+    }
     let any = |words: &[&str]| words.iter().any(|word| message.contains(word));
     let key = if any(&["timed out"]) {
         k::trouble::SILENT
@@ -1415,9 +1418,10 @@ mod tests {
                 ),
                 ("MCP process could not start", "没能启动"),
                 (
-                    "MCP stdio command must be an absolute executable path",
+                    "MCP stdio command must be a name or an absolute executable path",
                     "没能启动",
                 ),
+                ("MCP command not found: npx", "找不到 npx。"),
                 ("MCP initialization failed", "没能连上"),
                 ("MCP tool discovery failed", "读不出它的工具列表"),
                 ("invalid or oversized MCP tool schema", "读不出它的工具列表"),

@@ -25,7 +25,8 @@
         "grantsDesc": "这里只列出精确绑定到项目、服务器配置、工具定义和参数的授权。",
         "publicHeaders": "公开请求头（每行 NAME=value）",
         "secretHeaders": "私密请求头（每行 NAME=value）",
-        "url": "MCP 地址"
+        "url": "MCP 地址",
+        "command": "命令，或可执行文件的绝对路径"
       },
       "mcpAccess": {
         "local": "仅在本机使用。请保持 Drifting 打开；回到「全部项目」时暂停访问。撤销连接后，新请求立即失效。已提交的修改会保留。"

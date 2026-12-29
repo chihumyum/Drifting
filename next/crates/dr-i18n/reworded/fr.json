@@ -3,6 +3,9 @@
     "agent": {
       "mcpAccess": {
         "local": "Accès local uniquement. Gardez Drifting ouvert ; l’accès est suspendu tant que vous êtes dans « Tous les projets ». Révoquer bloque immédiatement les nouvelles requêtes ; les modifications validées restent."
+      },
+      "extensions": {
+        "command": "Commande, ou chemin absolu de l’exécutable"
       }
     },
     "editor": {

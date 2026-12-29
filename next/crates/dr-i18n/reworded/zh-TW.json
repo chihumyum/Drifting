@@ -3,6 +3,9 @@
     "agent": {
       "mcpAccess": {
         "local": "僅限本機存取。請保持 Drifting 開啟；返回「全部專案」時會暫停存取。撤銷連線會立即阻擋新請求，已提交的變更仍會保留。"
+      },
+      "extensions": {
+        "command": "指令，或執行檔的絕對路徑"
       }
     },
     "editor": {

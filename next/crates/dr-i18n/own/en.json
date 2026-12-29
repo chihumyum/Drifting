@@ -682,6 +682,7 @@
           "closed": "The connection was lost. Reconnect to use it again.",
           "credential": "The secret value kept for it could not be read. Edit the server and enter it again.",
           "entries": "Write one NAME=value per line for variables and headers, each name once.",
+          "missing": "{{name}} was not found. Make sure it is installed, or give its absolute path.",
           "name": "Give it a name, not too long.",
           "other": "It did not work ({{detail}}).",
           "silent": "It did not answer.",
