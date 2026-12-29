@@ -611,6 +611,62 @@ fn a_chapter_made_from_the_row_is_named_first(cx: &mut TestAppContext) {
     });
 }
 
+/// X-saf2-7: with the left column on 「全部」, a chapter made from the row
+/// lives in 书稿, where the book's chapters are, and starts as one made there;
+/// one undo takes both back. An entry whose place was chosen stays there,
+/// the outermost too.
+#[gpui::test]
+fn a_chapter_made_from_the_row_lives_where_the_chapters_do(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = seed();
+    let ids = ids(&lib, &book);
+    let (ws, cx) = open(cx, &lib, &book, Rc::default());
+    let root = tab_on(&ws, cx, None);
+    assert_eq!(selected_tab(&ws, cx), root);
+    let pick = |ws: &Entity<Shell>, cx: &mut VisualTestContext, template: &str| {
+        let made = make_entry(ws, cx);
+        wait_until(cx, "the row of templates", |cx| drawn(cx, ROW));
+        press(cx, &chip(template));
+        wait(ws, cx, template, |w, _| {
+            let entry = w.book.v3().unwrap().entry(&made).unwrap();
+            entry.template.as_deref() == Some(template)
+        });
+        made
+    };
+    new_page(&ws, cx);
+    let made = pick(&ws, cx, "tpl-chapter");
+    assert_eq!(stored(&ws, cx, &made).1, Some(ids.manuscript.clone()));
+    let tab_there = tab_on(&ws, cx, Some(&ids.manuscript));
+    assert!(tab_there.is_some());
+    assert_eq!(
+        selected_tab(&ws, cx),
+        tab_there,
+        "the left column goes there"
+    );
+    // Last in 书稿, as one made there is.
+    ws.read_with(cx, |w, _| {
+        let v = w.book.v3().unwrap();
+        let there = v
+            .entries
+            .iter()
+            .filter(|e| e.parent.as_ref() == Some(&ids.manuscript));
+        assert_eq!(there.last().unwrap().id, made);
+    });
+    lib.undo_in(&dr_workspace::Actor::User, &book, None)
+        .unwrap()
+        .unwrap();
+    wait(&ws, cx, "both taken back", |w, _| {
+        let entry = w.book.v3().unwrap().entry(&made).unwrap();
+        entry.template.is_none() && entry.parent.is_none()
+    });
+
+    // The outermost, chosen on the page: the chapter stays there.
+    new_page(&ws, cx);
+    press(cx, LIVES_IN);
+    press(cx, &format!("{LIVES_IN_ROW}-root"));
+    let outer = pick(&ws, cx, "tpl-chapter");
+    assert_eq!(stored(&ws, cx, &outer).1, None);
+}
+
 /// Typing in the new entry's body folds the row away too (the recommended
 /// 甲: writing in any module).
 #[gpui::test]
