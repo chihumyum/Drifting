@@ -1021,7 +1021,19 @@
     "turnOffLevelQuestion": "关掉「{{name}}」的层级？",
     "turnOffLevelTitle": "关闭层级",
     "untitledEntry": "无标题条目",
-    "untitledNamed": "无标题{{name}}"
+    "untitledNamed": "无标题{{name}}",
+    "toggleProjects": {
+      "label": "展开 / 收起全部项目",
+      "desc": "切换窗口顶上那一行项目的显示与隐藏"
+    },
+    "toggleSplit": {
+      "label": "分栏 / 关闭分栏",
+      "desc": "和旁边的标签页左右并排；已经分栏时关闭当前这一栏"
+    },
+    "focusOtherHalf": {
+      "label": "切换到另一栏",
+      "desc": "分栏时，在左右两栏之间切换"
+    }
   },
   "v3Tabs": {
     "book": "成书",

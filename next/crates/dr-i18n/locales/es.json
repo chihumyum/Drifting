@@ -2408,6 +2408,10 @@
     "entry_count": "{{count}} entradas",
     "expandTimeline": "Expandir panel inferior",
     "external_unread": "Cambios externos sin leer",
+    "focusOtherHalf": {
+      "desc": "Con la vista dividida, cambia entre el panel izquierdo y el derecho",
+      "label": "Ir al otro panel"
+    },
     "grid": "Cuadrícula",
     "hideOutline": "Ocultar índice",
     "islands": "Islas",
@@ -2431,6 +2435,14 @@
     "toggleBottomPanel": {
       "desc": "Muestra u oculta el panel inferior",
       "label": "Alternar panel inferior"
+    },
+    "toggleProjects": {
+      "desc": "Muestra u oculta la fila de proyectos en la parte superior de la ventana",
+      "label": "Alternar todos los proyectos"
+    },
+    "toggleSplit": {
+      "desc": "Coloca al lado la pestaña vecina; si ya está dividida, cierra el panel actual",
+      "label": "Dividir / cerrar división"
     },
     "trash": "Mover a Eliminados recientemente",
     "turnOffLevelBody_one": "{{count}} entrada debajo se moverá a Eliminados recientemente.",

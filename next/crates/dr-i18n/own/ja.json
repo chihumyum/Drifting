@@ -1027,7 +1027,19 @@
     "turnOffLevelQuestion": "「{{name}}」の階層をオフにしますか？",
     "turnOffLevelTitle": "階層をオフにする",
     "untitledEntry": "無題の項目",
-    "untitledNamed": "無題の{{name}}"
+    "untitledNamed": "無題の{{name}}",
+    "toggleProjects": {
+      "label": "すべてのプロジェクトを切り替え",
+      "desc": "ウィンドウ上部のプロジェクトの列を表示・非表示にします"
+    },
+    "toggleSplit": {
+      "label": "分割 / 分割を閉じる",
+      "desc": "隣のタブと左右に並べます。分割中は現在のペインを閉じます"
+    },
+    "focusOtherHalf": {
+      "label": "もう一方のペインへ移動",
+      "desc": "分割中に左右のペインを行き来します"
+    }
   },
   "v3Tabs": {
     "book": "原稿",

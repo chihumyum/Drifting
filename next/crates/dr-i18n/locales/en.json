@@ -2387,6 +2387,10 @@
     "entry_count": "{{count}} entries",
     "expandTimeline": "Expand Bottom Panel",
     "external_unread": "Unread external edits",
+    "focusOtherHalf": {
+      "desc": "When split, move between the left and right panes",
+      "label": "Other split pane"
+    },
     "grid": "Grid",
     "hideOutline": "Hide TOC",
     "islands": "Islands",
@@ -2410,6 +2414,14 @@
     "toggleBottomPanel": {
       "desc": "Show or hide the bottom panel",
       "label": "Toggle bottom panel"
+    },
+    "toggleProjects": {
+      "desc": "Show or hide the row of projects at the top of the window",
+      "label": "Toggle all projects"
+    },
+    "toggleSplit": {
+      "desc": "Put the tab beside this one next to it; when split, close the current pane",
+      "label": "Split / close split pane"
     },
     "trash": "Move to Recently Deleted",
     "turnOffLevelBody_one": "{{count}} entry below will move to Recently Deleted.",

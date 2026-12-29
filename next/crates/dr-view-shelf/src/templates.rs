@@ -35,6 +35,7 @@ use dr_ui::{
     sand::{self, Icon, KindMark},
     style::DrStyled,
     tokens::{Rgb, radius, surface},
+    walk,
 };
 use dr_workspace::{
     Actor, Workspace as Library,
@@ -51,7 +52,7 @@ use dr_workspace::{
 };
 use gpui::{
     AnyElement, App, ClickEvent, Context, ElementId, FocusHandle, Focusable, InteractiveElement,
-    IntoElement, MouseButton, ParentElement, Render, SharedString, Stateful,
+    IntoElement, KeyContext, MouseButton, ParentElement, Render, SharedString, Stateful,
     StatefulInteractiveElement, Styled, Task, WeakEntity, Window, div, prelude::FluentBuilder as _,
     px,
 };
@@ -64,6 +65,8 @@ use crate::view::{ExportTemplate, Shelf, SubmitDialog};
 /// it opens (全部项目 or the row of projects), so ↩ and ⌘↵ create and Esc
 /// closes the dialog alone.
 pub(crate) const NEW_PROJECT_CONTEXT: &str = "NewProjectDialog";
+/// Also its context while no control in it has the keyboard: ↩ creates.
+pub(crate) const NEW_PROJECT_ENTER: &str = "NewProjectEnter";
 
 pub const NEW_DIALOG_WIDTH: f32 = 760.0;
 const PICK_PANE_WIDTH: f32 = 250.0;
@@ -398,6 +401,15 @@ impl NewProjectModal {
             })
             .child(div().flex_1().min_w_0().truncate().child(builtin_name))
         };
+        let id = "shelf-new-pick-builtin".into();
+        let builtin_row = walk::stop(
+            builtin_row,
+            &id,
+            radius::MENU_ROW,
+            builtin_selected,
+            window,
+            cx,
+        );
 
         let mut pane = scroll_y("shelf-new-left-pane")
             .debug_selector(|| "shelf-new-left-pane".into())
@@ -468,6 +480,8 @@ impl NewProjectModal {
                         )),
                 );
 
+            let id = "shelf-new-my-templates-toggle".into();
+            let toggle_header = walk::stop(toggle_header, &id, radius::MENU_ROW, false, window, cx);
             pane = pane
                 .child(
                     div()
@@ -484,6 +498,7 @@ impl NewProjectModal {
                     let is_sel = self.selected == TemplatePick::Library(tid.clone());
                     let row_id = format!("shelf-new-pick-{tid}");
                     let row_sel = row_id.clone();
+                    let box_id = ElementId::Name(row_id.clone().into());
                     let author = tpl
                         .credit
                         .as_ref()
@@ -493,7 +508,7 @@ impl NewProjectModal {
                     let row_entity = entity.clone();
                     let tname: SharedString = tpl.name.clone().into();
                     let row = glass::glass_box(
-                        ElementId::Name(row_id.into()),
+                        box_id,
                         GlassKind::Hidden,
                         Mode {
                             disabled: self.busy,
@@ -541,7 +556,8 @@ impl NewProjectModal {
                                 .child(a),
                         )
                     });
-                    pane = pane.child(row);
+                    let id = ElementId::Name(row_id.into());
+                    pane = pane.child(walk::stop(row, &id, radius::MENU_ROW, is_sel, window, cx));
                 }
             }
         }
@@ -945,12 +961,19 @@ impl NewProjectModal {
 
 impl Render for NewProjectModal {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // ↩ on a control Tab went to presses it.
+        let pressing = !self.focus.is_focused(window) && window.last_input_was_keyboard();
+        let mut keys = KeyContext::default();
+        keys.add(NEW_PROJECT_CONTEXT);
+        if !pressing {
+            keys.add(NEW_PROJECT_ENTER);
+        }
         if dr_ui::touch::is_phone(cx) {
             return div()
                 .id("shelf-new-dialog-keys")
                 .absolute()
                 .inset_0()
-                .key_context(NEW_PROJECT_CONTEXT)
+                .key_context(keys)
                 .track_focus(&self.focus)
                 .on_action(cx.listener(|m, _: &SubmitDialog, window, cx| m.submit(window, cx)))
                 .on_action(cx.listener(|m, _: &Dismiss, window, cx| m.close(window, cx)))
@@ -1004,6 +1027,7 @@ impl Render for NewProjectModal {
 
         let dialog = Dialog::new("shelf-new-dialog", t(cx, keys::all_projects::NEW_PROJECT))
             .width(NEW_DIALOG_WIDTH)
+            .keyboard(&self.focus)
             .close_label(t(cx, keys::common::CLOSE))
             .on_close(move |window, cx| {
                 close_entity.update(cx, |m, cx| m.close(window, cx));
@@ -1034,8 +1058,7 @@ impl Render for NewProjectModal {
         // ↩ / ⌘↵ create, Esc closes it and nothing else.
         div()
             .id("shelf-new-dialog-keys")
-            .key_context(NEW_PROJECT_CONTEXT)
-            .track_focus(&self.focus)
+            .key_context(keys)
             .on_action(cx.listener(|m, _: &SubmitDialog, window, cx| m.submit(window, cx)))
             .on_action(cx.listener(|m, _: &Dismiss, window, cx| m.close(window, cx)))
             .child(dialog)

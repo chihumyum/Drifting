@@ -2387,6 +2387,10 @@
     "entry_count": "{{count}} Einträge",
     "expandTimeline": "Untere Leiste aufklappen",
     "external_unread": "Ungelesene externe Änderungen",
+    "focusOtherHalf": {
+      "desc": "Wechselt bei geteilter Ansicht zwischen linkem und rechtem Bereich",
+      "label": "Zum anderen Bereich wechseln"
+    },
     "grid": "Raster",
     "hideOutline": "Inhaltsverzeichnis ausblenden",
     "islands": "Inseln",
@@ -2410,6 +2414,14 @@
     "toggleBottomPanel": {
       "desc": "Zeigt oder verbirgt die untere Leiste",
       "label": "Untere Leiste umschalten"
+    },
+    "toggleProjects": {
+      "desc": "Zeigt oder verbirgt die Projektreihe oben im Fenster",
+      "label": "Alle Projekte umschalten"
+    },
+    "toggleSplit": {
+      "desc": "Stellt den benachbarten Tab daneben; bei geteilter Ansicht wird der aktuelle Bereich geschlossen",
+      "label": "Teilen / Teilung schließen"
     },
     "trash": "Zu „Zuletzt gelöscht“ verschieben",
     "turnOffLevelBody_one": "{{count}} untergeordneter Eintrag wird nach „Zuletzt gelöscht“ verschoben.",

@@ -2362,6 +2362,10 @@
     "entry_count": "{{count}} 条",
     "expandTimeline": "展开底栏",
     "external_unread": "外部未读改动",
+    "focusOtherHalf": {
+      "desc": "分栏时，在左右两栏之间切换",
+      "label": "切换到另一栏"
+    },
     "grid": "网格",
     "hideOutline": "隐藏目录",
     "islands": "岛屿",
@@ -2385,6 +2389,14 @@
     "toggleBottomPanel": {
       "desc": "切换底栏的显示与隐藏",
       "label": "展开 / 收起底栏"
+    },
+    "toggleProjects": {
+      "desc": "切换窗口顶上那一行项目的显示与隐藏",
+      "label": "展开 / 收起全部项目"
+    },
+    "toggleSplit": {
+      "desc": "和旁边的标签页左右并排；已经分栏时关闭当前这一栏",
+      "label": "分栏 / 关闭分栏"
     },
     "trash": "放进最近删除",
     "turnOffLevelBody_other": "下面的 {{count}} 个条目会放进最近删除。",

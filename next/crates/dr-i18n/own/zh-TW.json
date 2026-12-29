@@ -1026,7 +1026,19 @@
     "turnOffLevelQuestion": "關掉「{{name}}」的層級？",
     "turnOffLevelTitle": "關閉層級",
     "untitledEntry": "無標題條目",
-    "untitledNamed": "無標題{{name}}"
+    "untitledNamed": "無標題{{name}}",
+    "toggleProjects": {
+      "label": "切換全部專案",
+      "desc": "顯示或隱藏視窗頂端的那一列專案"
+    },
+    "toggleSplit": {
+      "label": "分欄 / 關閉分欄",
+      "desc": "與旁邊的分頁左右並排；已經分欄時關閉目前這一欄"
+    },
+    "focusOtherHalf": {
+      "label": "切換到另一欄",
+      "desc": "分欄時，在左右兩欄之間切換"
+    }
   },
   "v3Tabs": {
     "book": "成書",

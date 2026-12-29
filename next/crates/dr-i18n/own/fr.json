@@ -1053,7 +1053,19 @@
     "turnOffLevelQuestion": "Désactiver le niveau de « {{name}} » ?",
     "turnOffLevelTitle": "Désactiver le niveau",
     "untitledEntry": "Entrée sans titre",
-    "untitledNamed": "{{name}} sans titre"
+    "untitledNamed": "{{name}} sans titre",
+    "toggleProjects": {
+      "label": "Basculer tous les projets",
+      "desc": "Affiche ou masque la rangée de projets en haut de la fenêtre"
+    },
+    "toggleSplit": {
+      "label": "Diviser / fermer la division",
+      "desc": "Place l’onglet voisin à côté ; si la vue est divisée, ferme le volet actuel"
+    },
+    "focusOtherHalf": {
+      "label": "Passer à l’autre volet",
+      "desc": "En vue divisée, passe du volet gauche au volet droit et inversement"
+    }
   },
   "v3Tabs": {
     "book": "Manuscrit",

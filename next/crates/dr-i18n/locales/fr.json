@@ -2408,6 +2408,10 @@
     "entry_count": "{{count}} entrées",
     "expandTimeline": "Développer le panneau inférieur",
     "external_unread": "Modifications externes non lues",
+    "focusOtherHalf": {
+      "desc": "En vue divisée, passe du volet gauche au volet droit et inversement",
+      "label": "Passer à l’autre volet"
+    },
     "grid": "Grille",
     "hideOutline": "Masquer la table des matières",
     "islands": "Îles",
@@ -2431,6 +2435,14 @@
     "toggleBottomPanel": {
       "desc": "Affiche ou masque le panneau inférieur",
       "label": "Basculer le panneau inférieur"
+    },
+    "toggleProjects": {
+      "desc": "Affiche ou masque la rangée de projets en haut de la fenêtre",
+      "label": "Basculer tous les projets"
+    },
+    "toggleSplit": {
+      "desc": "Place l’onglet voisin à côté ; si la vue est divisée, ferme le volet actuel",
+      "label": "Diviser / fermer la division"
     },
     "trash": "Déplacer vers les suppressions récentes",
     "turnOffLevelBody_one": "{{count}} entrée en dessous sera déplacée vers les suppressions récentes.",

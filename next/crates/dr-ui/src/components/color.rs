@@ -175,28 +175,34 @@ impl RenderOnce for ColorSwatch {
             Spec::new(Tone::Clear, SWATCH / 2.0).ground(glass::Ground::Uneven),
             window,
             cx,
-        )
-        .debug_selector(move || selector.to_string())
-        .flex_none()
-        .size(px(SWATCH))
-        .rounded(px(SWATCH / 2.0))
-        .flex()
-        .items_center()
-        .justify_center()
-        .role(gpui::Role::Button)
-        .aria_label(self.label.clone())
-        .when(!self.label.is_empty(), |el| {
-            el.tooltip(super::tooltip::tooltip(self.label.clone()))
-        })
-        .child(seal)
-        .when(!self.disabled, |el| {
-            el.when(theme.touch(), |el| el.child(crate::touch::reach()))
-                .cursor_pointer()
-                .on_click(move |_, window, cx| {
-                    let on_pick = on_pick.clone().unwrap_or_else(|| Rc::new(|_, _, _| {}));
-                    pick(color, on_pick, window, cx);
-                })
-        });
+        );
+        let swatch = if self.disabled {
+            swatch
+        } else {
+            crate::walk::stop(swatch, &self.id, SWATCH / 2.0, false, window, cx)
+        };
+        let swatch = swatch
+            .debug_selector(move || selector.to_string())
+            .flex_none()
+            .size(px(SWATCH))
+            .rounded(px(SWATCH / 2.0))
+            .flex()
+            .items_center()
+            .justify_center()
+            .role(gpui::Role::Button)
+            .aria_label(self.label.clone())
+            .when(!self.label.is_empty(), |el| {
+                el.tooltip(super::tooltip::tooltip(self.label.clone()))
+            })
+            .child(seal)
+            .when(!self.disabled, |el| {
+                el.when(theme.touch(), |el| el.child(crate::touch::reach()))
+                    .cursor_pointer()
+                    .on_click(move |_, window, cx| {
+                        let on_pick = on_pick.clone().unwrap_or_else(|| Rc::new(|_, _, _| {}));
+                        pick(color, on_pick, window, cx);
+                    })
+            });
         div()
             .flex()
             .flex_row()

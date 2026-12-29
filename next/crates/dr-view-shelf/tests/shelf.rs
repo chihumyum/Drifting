@@ -492,6 +492,109 @@ fn the_row_of_projects_drops_with_the_open_project_open(cx: &mut TestAppContext)
     );
 }
 
+/// XPL-002: with only the keyboard no other project could be opened. ⇧⌘O
+/// drops the row with the keyboard on the open project's card; the arrows go
+/// along the cards, Enter opens one, Esc gives the keyboard back.
+#[gpui::test]
+fn another_project_opens_with_only_the_keyboard(cx: &mut TestAppContext) {
+    let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
+    let (_dir, library) = library();
+    let (view, cx) = setup(cx, library);
+    let shelf = shelf_of(&view, cx);
+    shelf_until(&shelf, cx, |d| d.books.len() == 2);
+    let (open, other) = shelf.read_with(cx, |s, _| {
+        let books = &s.data.as_ref().unwrap().books;
+        (books[1].id.clone(), books[0].id.clone())
+    });
+    cx.update(|window, cx| shelf.update(cx, |s, cx| s.open(&open, window, cx)));
+    wait_for(cx, |cx| view.read_with(cx, |ws, _| ws.book.id == open));
+    let draw = |cx: &mut VisualTestContext| {
+        for _ in 0..3 {
+            cx.run_until_parked();
+            cx.update(|window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            });
+        }
+        cx.run_until_parked();
+    };
+    // A key comes up too: GPUI presses what has the keyboard then.
+    let key = |cx: &mut VisualTestContext, key: &'static str| {
+        cx.simulate_keystrokes(key);
+        draw(cx);
+        let keystroke = gpui::Keystroke::parse(key).unwrap();
+        cx.simulate_event(gpui::KeyUpEvent { keystroke });
+        draw(cx);
+    };
+    draw(cx);
+    let before = cx.update(|window, cx| window.focused(cx));
+    let row = if cfg!(target_os = "macos") {
+        "cmd-shift-o"
+    } else {
+        "ctrl-shift-o"
+    };
+    let drop_row = |cx: &mut VisualTestContext| {
+        key(cx, row);
+        assert!(view.read_with(cx, |ws, _| ws.projects_open));
+        let projects = view
+            .read_with(cx, |ws, _| ws.projects.clone())
+            .unwrap()
+            .downcast::<dr_view_shelf::projects::Projects>()
+            .unwrap();
+        wait_for(cx, |cx| {
+            cx.update(|window, _| window.refresh());
+            projects.read_with(cx, |p, _| p.data().is_some_and(|d| d.books.len() == 2))
+        });
+        draw(cx);
+    };
+    let on = |cx: &mut VisualTestContext, selector: String| {
+        let ring = cx.debug_bounds("keyboard-here");
+        let at = cx.debug_bounds(leak(selector));
+        matches!((ring, at), (Some(ring), Some(at)) if at.contains(&ring.center()))
+    };
+
+    drop_row(cx);
+    assert!(on(cx, format!("projects-card-{open}")));
+    key(cx, "right");
+    assert!(on(cx, format!("projects-card-{other}")));
+    key(cx, "right");
+    assert!(on(cx, format!("projects-card-{other}")), "the last one");
+    key(cx, "left");
+    assert!(on(cx, format!("projects-card-{open}")));
+    // Tab goes to the head as well, and 「导入」's menu is a list of its own.
+    key(cx, "shift-tab");
+    assert!(on(cx, "projects-import".into()));
+    key(cx, "enter");
+    assert!(on(cx, "projects-import-file".into()));
+    key(cx, "down");
+    assert!(on(cx, "projects-import-legacy".into()));
+    key(cx, "escape");
+    assert!(on(cx, "projects-import".into()));
+    // 「新建项目」 is walked too: ↩ on 「取消」 creates nothing.
+    key(cx, "shift-tab");
+    key(cx, "enter");
+    assert!(cx.debug_bounds("shelf-new-submit").is_some());
+    let mut steps = 0;
+    while !on(cx, "shelf-new-cancel".into()) {
+        key(cx, "tab");
+        steps += 1;
+        assert!(steps < 12, "Tab never came to the button");
+    }
+    key(cx, "enter");
+    assert!(cx.debug_bounds("shelf-new-submit").is_none());
+    assert_eq!(view.read_with(cx, |ws, _| ws.book.id.clone()), open);
+    assert!(view.read_with(cx, |ws, _| ws.projects_open));
+    key(cx, "escape");
+    assert!(view.read_with(cx, |ws, _| !ws.projects_open));
+    assert_eq!(cx.update(|window, cx| window.focused(cx)), before);
+
+    drop_row(cx);
+    key(cx, "right");
+    key(cx, "enter");
+    wait_for(cx, |cx| view.read_with(cx, |ws, _| ws.book.id == other));
+    assert!(view.read_with(cx, |ws, _| !ws.projects_open));
+}
+
 #[gpui::test]
 fn a_new_book_is_created_and_opened(cx: &mut TestAppContext) {
     let (_dir, library) = library();

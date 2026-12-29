@@ -1294,9 +1294,11 @@ impl Workspace {
                 || self.find.is_some();
             if let Some(lent) = self.keyboard_lent.take()
                 && !taken
-                && focused
-                    .as_ref()
-                    .is_none_or(|now| *now == self.focus || !self.focus.contains(now, window))
+                && focused.as_ref().is_none_or(|now| {
+                    *now == self.focus
+                        || self.projects_focus.contains(now, window)
+                        || !self.focus.contains(now, window)
+                })
             {
                 match lent.filter(|handle| self.focus.contains(handle, window)) {
                     Some(handle) => {
@@ -1446,6 +1448,15 @@ impl Workspace {
     /// keyboard up.
     pub(crate) fn refocus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.focused_editor = None;
+        // A dialog over settings closed: back to the control it came from.
+        if self.dialog.is_none()
+            && let Some(from) = self.dialog_from.take()
+            && self.focus.contains(&from, window)
+        {
+            window.focus(&from, cx);
+            cx.notify();
+            return;
+        }
         let was = self
             .gave_focus
             .clone()

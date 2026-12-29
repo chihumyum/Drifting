@@ -1045,6 +1045,7 @@ pub(crate) fn render_daily_trend(
         ],
         range.index(),
     )
+    .named(ui.t(v5_stats::DAILY_TREND))
     .text_size(s.caption)
     .pad_x(8.0)
     .shorter(4.0)

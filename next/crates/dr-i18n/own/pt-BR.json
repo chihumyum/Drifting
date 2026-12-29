@@ -1053,7 +1053,19 @@
     "turnOffLevelQuestion": "Desativar o nível de “{{name}}”?",
     "turnOffLevelTitle": "Desativar nível",
     "untitledEntry": "Entrada sem título",
-    "untitledNamed": "{{name}} sem título"
+    "untitledNamed": "{{name}} sem título",
+    "toggleProjects": {
+      "label": "Alternar todos os projetos",
+      "desc": "Mostra ou oculta a fileira de projetos no topo da janela"
+    },
+    "toggleSplit": {
+      "label": "Dividir / fechar divisão",
+      "desc": "Coloca a aba vizinha ao lado; se já estiver dividida, fecha o painel atual"
+    },
+    "focusOtherHalf": {
+      "label": "Ir para o outro painel",
+      "desc": "Com a tela dividida, alterna entre o painel esquerdo e o direito"
+    }
   },
   "v3Tabs": {
     "book": "Manuscrito",

@@ -2371,6 +2371,10 @@
     "entry_count": "{{count}}개",
     "expandTimeline": "하단 패널 펼치기",
     "external_unread": "읽지 않은 외부 편집",
+    "focusOtherHalf": {
+      "desc": "분할된 경우 왼쪽과 오른쪽을 오갑니다",
+      "label": "다른 쪽으로 이동"
+    },
     "grid": "그리드",
     "hideOutline": "목차 숨기기",
     "islands": "섬",
@@ -2394,6 +2398,14 @@
     "toggleBottomPanel": {
       "desc": "하단 패널을 표시하거나 숨깁니다",
       "label": "하단 패널 전환"
+    },
+    "toggleProjects": {
+      "desc": "창 위쪽의 프로젝트 줄을 표시하거나 숨깁니다",
+      "label": "모든 프로젝트 전환"
+    },
+    "toggleSplit": {
+      "desc": "옆 탭과 나란히 놓습니다. 이미 분할된 경우 현재 쪽을 닫습니다",
+      "label": "분할 / 분할 닫기"
     },
     "trash": "최근 삭제 항목으로 이동",
     "turnOffLevelBody_other": "아래의 항목 {{count}}개가 최근 삭제 항목으로 이동합니다.",

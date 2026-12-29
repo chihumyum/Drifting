@@ -710,6 +710,41 @@ impl RenderOnce for Segmented {
         }
         let disabled = self.disabled;
         let report_selected = self.report_selected;
+        // Where Tab walks ([`crate::walk`]) the whole row is one stop: the
+        // chosen option shows it, and the arrows choose another.
+        let walks = crate::walk::walked() && !disabled && n > 0 && self.on_change.is_some();
+        let at = selected.min(n.saturating_sub(1));
+        let mut held = None;
+        if walks {
+            let focus =
+                window.use_keyed_state(crate::style::child_id(&self.id, "stop"), cx, |_, cx| {
+                    cx.focus_handle()
+                });
+            let focus = focus.read(cx).clone();
+            held = crate::walk::keyboard_on(&focus, window).then_some(at);
+            let choose = self.on_change.clone();
+            row = row
+                .track_focus(&crate::walk::held(&focus))
+                .children(crate::walk::here(&focus, window))
+                .on_key_down(move |e: &gpui::KeyDownEvent, window, cx| {
+                    if e.keystroke.modifiers.modified() {
+                        return;
+                    }
+                    let to = match e.keystroke.key.as_str() {
+                        "left" | "up" => at.saturating_sub(1),
+                        "right" | "down" => (at + 1).min(n - 1),
+                        "home" => 0,
+                        "end" => n - 1,
+                        _ => return,
+                    };
+                    cx.stop_propagation();
+                    if to != selected
+                        && let Some(choose) = &choose
+                    {
+                        choose(to, window, cx);
+                    }
+                });
+        }
         let keyboard = self.keyboard.filter(|_| !disabled);
         let mut wrap = self.wrap;
         for (i, label) in self.options.into_iter().enumerate() {
@@ -834,6 +869,17 @@ impl RenderOnce for Segmented {
                                 .ground(Ground::Flat { inside, outside }),
                             theme,
                         )),
+                )
+            })
+            .when(held == Some(i), |el| {
+                el.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full()
+                        .debug_selector(|| "keyboard-here".into())
+                        .child(crate::walk::mark(&self.id, 0.0, on, window, cx)),
                 )
             })
             .child(measure(state.clone(), i))

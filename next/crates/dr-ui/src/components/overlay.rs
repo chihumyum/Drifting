@@ -385,6 +385,7 @@ pub struct Dialog {
     on_close: Option<super::Handler>,
     on_mist: Option<super::Handler>,
     close_label: Option<SharedString>,
+    keyboard: Option<gpui::FocusHandle>,
 }
 
 impl Dialog {
@@ -401,6 +402,7 @@ impl Dialog {
             on_close: None,
             on_mist: None,
             close_label: None,
+            keyboard: None,
         }
     }
 
@@ -450,6 +452,13 @@ impl Dialog {
     /// lost: 0.1's `closeOnBackdrop`). `|_, _| {}` keeps the mist inert.
     pub fn on_mist(mut self, f: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         self.on_mist = Some(Rc::new(f));
+        self
+    }
+
+    /// `focus` has the keyboard while nothing in the dialog has it: its
+    /// owner focuses it on opening and answers the keys there.
+    pub fn keyboard(mut self, focus: &gpui::FocusHandle) -> Self {
+        self.keyboard = Some(focus.clone());
         self
     }
 
@@ -581,6 +590,40 @@ impl RenderOnce for Dialog {
                         .children(self.actions),
                 )
             });
+        // Over a place Tab walks ([`crate::walk`]) it holds the keyboard:
+        // Tab goes round in it, and Esc closes it and nothing else.
+        let card = if crate::walk::walked() {
+            let focus = self.keyboard.clone().unwrap_or_else(|| {
+                let id = crate::style::child_id(&self.id, "keyboard");
+                let focus = window.use_keyed_state(id, cx, |_, cx| cx.focus_handle());
+                focus.read(cx).clone()
+            });
+            if !focus.contains_focused(window, cx) {
+                let focus = focus.clone();
+                window.defer(cx, move |window, cx| {
+                    if focus.is_rendered(window) && !focus.contains_focused(window, cx) {
+                        window.focus(&focus, cx);
+                        if window.last_input_was_keyboard() {
+                            crate::walk::step(&focus, false, window, cx);
+                        }
+                    }
+                });
+            }
+            let escape = close.clone().map(|close| {
+                escape(
+                    crate::style::child_id(&self.id, "escape"),
+                    window,
+                    cx,
+                    move |_, window, cx| close(window, cx),
+                )
+            });
+            crate::walk::walk(card.children(escape), &focus).into_any_element()
+        } else {
+            card.when_some(self.keyboard.as_ref(), |card, focus| {
+                card.track_focus(focus)
+            })
+            .into_any_element()
+        };
         float(
             Place::Center,
             Layer::Dialog,

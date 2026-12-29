@@ -1026,7 +1026,19 @@
     "turnOffLevelQuestion": "「{{name}}」의 계층을 끌까요?",
     "turnOffLevelTitle": "계층 끄기",
     "untitledEntry": "제목 없는 항목",
-    "untitledNamed": "제목 없는 {{name}}"
+    "untitledNamed": "제목 없는 {{name}}",
+    "toggleProjects": {
+      "label": "모든 프로젝트 전환",
+      "desc": "창 위쪽의 프로젝트 줄을 표시하거나 숨깁니다"
+    },
+    "toggleSplit": {
+      "label": "분할 / 분할 닫기",
+      "desc": "옆 탭과 나란히 놓습니다. 이미 분할된 경우 현재 쪽을 닫습니다"
+    },
+    "focusOtherHalf": {
+      "label": "다른 쪽으로 이동",
+      "desc": "분할된 경우 왼쪽과 오른쪽을 오갑니다"
+    }
   },
   "v3Tabs": {
     "book": "원고",

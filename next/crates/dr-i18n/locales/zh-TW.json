@@ -2371,6 +2371,10 @@
     "entry_count": "{{count}} 項",
     "expandTimeline": "展開底欄",
     "external_unread": "外部未讀變更",
+    "focusOtherHalf": {
+      "desc": "分欄時，在左右兩欄之間切換",
+      "label": "切換到另一欄"
+    },
     "grid": "網格",
     "hideOutline": "隱藏目錄",
     "islands": "島嶼",
@@ -2394,6 +2398,14 @@
     "toggleBottomPanel": {
       "desc": "顯示或隱藏底欄",
       "label": "切換底欄"
+    },
+    "toggleProjects": {
+      "desc": "顯示或隱藏視窗頂端的那一列專案",
+      "label": "切換全部專案"
+    },
+    "toggleSplit": {
+      "desc": "與旁邊的分頁左右並排；已經分欄時關閉目前這一欄",
+      "label": "分欄 / 關閉分欄"
     },
     "trash": "移至最近刪除",
     "turnOffLevelBody_other": "下面的 {{count}} 個條目會移至最近刪除。",
