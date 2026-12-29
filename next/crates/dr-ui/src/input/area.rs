@@ -52,13 +52,14 @@ use super::{
     ime::{self, EditHistory, EditKind, EditSnapshot, Graphemes},
 };
 use crate::{
-    components::{keeps_caret, scroll_y},
+    components::keeps_caret,
     fonts::Role,
     glass::{self, GlassState, Kind, Mode, Spec, Tone},
     style::DrStyled as _,
     text::{Paragraph, shape},
     theme::Theme,
     tokens::{color::Palette, radius},
+    wheel::SharesWheel as _,
 };
 
 actions!(
@@ -1437,12 +1438,15 @@ impl Render for TextArea {
                             None => el.child(rows),
                             Some(most) => el
                                 .child(
-                                    scroll_y("area-rows")
+                                    gpui::div()
+                                        .id("area-rows")
+                                        .overflow_y_scroll()
                                         .max_h(
                                             px(s.line_body * most)
                                                 .min(window.viewport_size().height * 0.4),
                                         )
                                         .track_scroll(&self.scroll)
+                                        .shares_wheel(&self.scroll)
                                         .child(rows),
                                 )
                                 .child(keeps_caret(&self.scroll)),

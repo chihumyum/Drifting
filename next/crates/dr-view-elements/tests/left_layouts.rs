@@ -2753,7 +2753,7 @@ fn a_filled_board_section_head_is_fixed_single_row_with_horizontal_preview(
 }
 
 #[gpui::test]
-fn scrolling_embedded_level_display_does_not_bleed_into_outer_page(cx: &mut TestAppContext) {
+fn an_embedded_level_display_and_the_page_never_scroll_at_once(cx: &mut TestAppContext) {
     use dr_shell::{pages::PageViewHost, v3::LevelHost};
     use gpui::{
         AppContext as _, InteractiveElement, IntoElement, ParentElement, Render, ScrollDelta,
@@ -2885,9 +2885,6 @@ fn scrolling_embedded_level_display_does_not_bleed_into_outer_page(cx: &mut Test
     let list_box = cx
         .debug_bounds(list_sel)
         .expect("embedded list scroll container drawn");
-    let sort_box = cx
-        .debug_bounds(sort_sel)
-        .expect("embedded sort strip drawn");
     let board_box = cx
         .debug_bounds(board_sel)
         .expect("embedded board scroll container drawn");
@@ -2919,35 +2916,34 @@ fn scrolling_embedded_level_display_does_not_bleed_into_outer_page(cx: &mut Test
         "scrolling inside embedded child entries list must not bleed into outer page"
     );
 
-    cx.simulate_event(ScrollEvent {
-        position: sort_box.center(),
-        delta: ScrollDelta::Pixels(point(px(0.0), px(-120.0))),
-        modifiers: Modifiers::default(),
-        touch_phase: TouchPhase::Moved,
-        source: ScrollSource::Pointer,
-    });
-    pump(cx);
-    assert_eq!(
-        outer_handle.offset().y,
-        px(0.0),
-        "scrolling over embedded sort strip must not bleed into outer page"
-    );
-
-    for delta in [point(px(0.0), px(-120.0)), point(px(-40.0), px(-10.0))] {
-        cx.simulate_event(ScrollEvent {
-            position: board_box.center(),
-            delta: ScrollDelta::Pixels(delta),
-            modifiers: Modifiers::default(),
-            touch_phase: TouchPhase::Moved,
-            source: ScrollSource::Pointer,
-        });
-        pump(cx);
+    // Neither the row that sorts them nor a board with one card has anywhere
+    // to go up or down: the wheel is the page's. What goes sideways is not.
+    let mut outer = px(0.0);
+    for (over, delta, moves) in [
+        (sort_sel, point(px(0.0), px(-20.0)), true),
+        (sort_sel, point(px(-20.0), px(0.0)), false),
+        (board_sel, point(px(0.0), px(-20.0)), true),
+        (board_sel, point(px(-40.0), px(-10.0)), false),
+    ] {
+        for (delta, touch_phase) in [
+            (point(px(0.0), px(0.0)), TouchPhase::Started),
+            (delta, TouchPhase::Moved),
+        ] {
+            let position = cx.debug_bounds(over).unwrap().center();
+            cx.simulate_event(ScrollEvent {
+                position,
+                delta: ScrollDelta::Pixels(delta),
+                modifiers: Modifiers::default(),
+                touch_phase,
+                source: ScrollSource::Pointer,
+            });
+            pump(cx);
+        }
+        if moves {
+            outer += delta.y;
+        }
+        assert_eq!(outer_handle.offset().y, outer, "{over} {delta:?}");
     }
-    assert_eq!(
-        outer_handle.offset().y,
-        px(0.0),
-        "scrolling over embedded board must not bleed into outer page"
-    );
 
     cx.simulate_event(ScrollEvent {
         position: point(board_box.center().x, board_box.bottom() + px(30.0)),

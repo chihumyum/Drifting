@@ -31,7 +31,7 @@
 //! spring.
 
 use gpui::{
-    AnyElement, App, Context, ElementId, InteractiveElement, IntoElement, MouseButton,
+    AnyElement, App, Context, Div, ElementId, InteractiveElement, IntoElement, MouseButton,
     ParentElement, RenderOnce, SharedString, StatefulInteractiveElement, Styled, Task, Window, div,
     prelude::FluentBuilder as _, px,
 };
@@ -55,8 +55,13 @@ use crate::{
     },
 };
 
-/// A mark of a split tab's pair is a little narrower.
-const PAIR_MARK_WIDTH: f32 = 17.0;
+/// Between what the two marks of a split tab show: they lie close, as one,
+/// among marks on their own (the author, 2026-12-29: 「让他们的记号靠近一点。
+/// 和其他单独的药丸区分」).
+const PAIR_GAP: f32 = 3.0;
+/// The room more on either side of a pair: the long marks (a storyline's dash)
+/// nearly fill their slots, and two on their own lie as close as a pair would.
+const PAIR_AIR: f32 = 4.0;
 /// The extra space where the kind of thing changes.
 const CLUSTER_BREAK: f32 = 8.0;
 /// The glass ring round a mark whose page is still being prepared.
@@ -96,13 +101,17 @@ impl DockMark {
         self
     }
 
-    /// The room its slot leaves clear on either side of what it shows.
-    pub fn clear(&self) -> f32 {
-        let ink = match self.icon {
+    /// How wide what it shows is, in the middle of its slot.
+    fn ink(&self) -> f32 {
+        match self.icon {
             Some(icon) => icon.ink_width(sand::MARK_SLOT),
             None => self.kind.ink_width(self.hollow),
-        };
-        ((sand::MARK_SLOT - ink) / 2.0).max(0.0)
+        }
+    }
+
+    /// The room its slot leaves clear on either side of what it shows.
+    pub fn clear(&self) -> f32 {
+        ((sand::MARK_SLOT - self.ink()) / 2.0).max(0.0)
     }
 }
 
@@ -473,26 +482,27 @@ fn resting(id: &ElementId, tab: DockTab, last: &mut Option<u8>) -> Pill {
         _ => 0.0,
     };
     let pair = marks.len() > 1;
-    let width = if pair { PAIR_MARK_WIDTH } else { MARK_WIDTH };
+    let places = mark_places(&marks);
+    let air = if pair { PAIR_AIR } else { 0.0 };
+    let width = places.last().copied().unwrap_or_default() + MARK_WIDTH + air;
     let key: SharedString = pill.key.clone().unwrap_or_else(|| pill.label.clone());
     let loading = pill.loading;
     let rest = Rest {
-        width: width * marks.len() as f32,
+        width,
         before,
-        clear: first.clear(),
+        clear: first.clear() + air,
         plain: !pair && !loading && first.icon.is_none(),
         pair,
         build: std::rc::Rc::new({
             let id = id.clone();
             move |window, cx| {
                 let theme = Theme::of(window, cx);
-                let mut slot = div().flex_none().flex().flex_row().items_center();
-                for (j, m) in marks.iter().enumerate() {
+                let mut slot = div().flex_none().relative().w(px(width)).h(px(REST_HEIGHT));
+                for (j, (m, left)) in marks.iter().zip(&places).enumerate() {
                     let mid = child_id(&child_id(&id, "mark"), format!("{key}-{j}"));
                     let loading = loading && j == focused;
-                    slot = slot.child(resting_mark(
-                        mid, &key, *m, width, loading, theme, window, cx,
-                    ));
+                    let mark = resting_mark(mid, &key, *m, loading, theme, window, cx);
+                    slot = slot.child(mark.absolute().top_0().left(px(*left)));
                 }
                 slot.into_any_element()
             }
@@ -501,18 +511,30 @@ fn resting(id: &ElementId, tab: DockTab, last: &mut Option<u8>) -> Pill {
     pill.rest(rest)
 }
 
+/// Where each mark of a tab starts, each as wide as one on its own: a pair
+/// has [`PAIR_GAP`] inside and [`PAIR_AIR`] more round it than one mark has.
+fn mark_places(marks: &[DockMark]) -> SmallVec<[f32; 2]> {
+    let mut at = if marks.len() > 1 { PAIR_AIR } else { 0.0 };
+    let mut places = SmallVec::new();
+    for (j, mark) in marks.iter().enumerate() {
+        if j > 0 {
+            at += (marks[j - 1].ink() + mark.ink()) / 2.0 + PAIR_GAP;
+        }
+        places.push(at);
+    }
+    places
+}
+
 /// One page's mark at rest, in a glass ring while the page is `loading`.
-#[allow(clippy::too_many_arguments)]
 fn resting_mark(
     id: ElementId,
     key: &SharedString,
     m: DockMark,
-    width: f32,
     loading: bool,
     theme: Theme,
     window: &mut Window,
     cx: &mut App,
-) -> impl IntoElement {
+) -> Div {
     let mark = match m.icon {
         Some(icon) => {
             let key = key.clone();
@@ -545,7 +567,7 @@ fn resting_mark(
         let tone = m.color.map_or(Tone::Clear, Tone::Color);
         div()
             .absolute()
-            .left(px((width - LOADING_RING) / 2.0))
+            .left(px((MARK_WIDTH - LOADING_RING) / 2.0))
             .top(px((REST_HEIGHT - LOADING_RING) / 2.0))
             .size(px(LOADING_RING))
             .child(glass::layer(
@@ -555,8 +577,7 @@ fn resting_mark(
             ))
     });
     div()
-        .relative()
-        .w(px(width))
+        .w(px(MARK_WIDTH))
         .h(px(REST_HEIGHT))
         .flex()
         .items_center()
@@ -587,6 +608,31 @@ mod tests {
         );
         assert_eq!(split.marks.len(), 2);
         assert_eq!(split.focused, 1);
+    }
+
+    /// What two marks of a pair show lies [`PAIR_GAP`] apart, and any mark
+    /// beside them at least three times as far off.
+    #[test]
+    fn a_split_tabs_marks_lie_close() {
+        let mark = |kind| DockMark::new(kind, None);
+        let kinds = [
+            sand::Kind::Element,
+            sand::Kind::Storyline,
+            sand::Kind::Category,
+            sand::Kind::All,
+        ];
+        for a in kinds {
+            for b in kinds {
+                let pair = [mark(a), mark(b)];
+                let places = mark_places(&pair);
+                let inks = (mark(a).ink() + mark(b).ink()) / 2.0;
+                let apart = places[1] - places[0] - inks;
+                assert!((apart - PAIR_GAP).abs() < 0.01, "{a:?} {b:?}");
+                let beside = PAIR_AIR + MARK_WIDTH - inks;
+                assert!(beside >= PAIR_GAP * 3.0, "{a:?} {b:?}: {beside}");
+            }
+        }
+        assert_eq!(mark_places(&[mark(sand::Kind::Element)]).as_slice(), [0.0]);
     }
 
     #[test]

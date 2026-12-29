@@ -975,7 +975,7 @@ pub(crate) fn render(
             }
             let mut rows = Vec::new();
             flatten_visible(&outline.tree, 0, m, &mut rows);
-            let mut tree = scroll_within("export-tree", TREE_MAX_HEIGHT, cx)
+            let mut tree = scroll_within("export-tree", TREE_MAX_HEIGHT, window, cx)
                 .role(gpui::Role::Group)
                 .aria_label(t(mx::SCOPE))
                 .flex()

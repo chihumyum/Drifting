@@ -43,6 +43,7 @@ pub mod tokens;
 pub mod touch;
 pub mod transitions;
 pub mod walk;
+pub mod wheel;
 
 pub use assets::Assets;
 pub use drag::AssetDrag;

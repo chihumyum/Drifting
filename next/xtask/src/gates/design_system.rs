@@ -9,7 +9,7 @@
 //! - no non-grammar radii (`.rounded(px(5|6|8|10|11|12|999))`)
 //! - no raw pixel `.text_size(px(N))` or hardcoded numeric `.type_px(N, ...)`
 //! - no `.border_1()` or `.border_[tblr]_1()` (use `surface::HAIRLINE` or `glass_box`)
-//! - no unisolated `.overflow_*_scroll()` (use `dr_ui::components::{scroll_y, scroll_x, scroll_both}` or `.on_scroll(...)`)
+//! - no unisolated `.overflow_*_scroll()` (use `dr_ui::components::{scroll_y, scroll_x, scroll_both, scroll_inside}`, `.shares_wheel(...)` or `.on_scroll(...)`)
 
 use regex::Regex;
 
@@ -159,8 +159,8 @@ fn glass_box_opacity_lines(src: &str) -> Vec<usize> {
 }
 
 /// Return 1-based line numbers where `.overflow_scroll()` / `.overflow_y_scroll()`
-/// / `.overflow_x_scroll()` appears without an `.on_scroll(` handler in the
-/// surrounding `[idx - 2, idx + 12]` line window.
+/// / `.overflow_x_scroll()` appears without an `.on_scroll(` handler or a
+/// `.shares_wheel(` in the surrounding `[idx - 2, idx + 12]` line window.
 fn unisolated_scroll_lines(src: &str, scroll_re: &Regex) -> Vec<usize> {
     let lines: Vec<&str> = src.lines().map(strip_line_comment).collect();
     let mut hits = Vec::new();
@@ -170,7 +170,9 @@ fn unisolated_scroll_lines(src: &str, scroll_re: &Regex) -> Vec<usize> {
         }
         let lo = idx.saturating_sub(2);
         let hi = (idx + 12).min(lines.len().saturating_sub(1));
-        let isolated = lines[lo..=hi].iter().any(|l| l.contains(".on_scroll("));
+        let isolated = lines[lo..=hi]
+            .iter()
+            .any(|l| l.contains(".on_scroll(") || l.contains(".shares_wheel("));
         if !isolated {
             hits.push(idx + 1);
         }

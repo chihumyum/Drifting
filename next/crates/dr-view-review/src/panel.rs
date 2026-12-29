@@ -6160,7 +6160,7 @@ impl ReviewView {
             let e_unbind = entity.clone();
             let cid_unbind = cid.clone();
             let list_id = ElementId::Name(format!("{}-retarget-list", self.id).into());
-            let mut list_box = dr_ui::components::scroll_within(list_id, 260.0, cx)
+            let mut list_box = dr_ui::components::scroll_within(list_id, 260.0, window, cx)
                 .flex()
                 .flex_col()
                 .gap(px(4.0));
@@ -6252,7 +6252,7 @@ impl ReviewView {
                 .t(keys::comment_rail::snapshot::EMPTY_BLOCK)
                 .to_owned();
             let snap_id = ElementId::Name(format!("{}-snap-scroll", self.id).into());
-            let mut body_col = dr_ui::components::scroll_within(snap_id, 320.0, cx)
+            let mut body_col = dr_ui::components::scroll_within(snap_id, 320.0, window, cx)
                 .flex()
                 .flex_col()
                 .gap(px(8.0));

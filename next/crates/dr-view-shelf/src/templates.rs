@@ -28,7 +28,8 @@ use dr_shell::{
 use dr_ui::{
     Theme,
     components::{
-        Button, CardAction, CardBody, Dialog, HoverCard, color::parse_hex, paper, scroll_y,
+        Button, CardAction, CardBody, Dialog, HoverCard, color::parse_hex, paper, scroll_inside,
+        scroll_y,
     },
     fonts::{Role, weight},
     glass::{self, Ground, Kind as GlassKind, Mode, Spec, Tone},
@@ -611,7 +612,7 @@ impl NewProjectModal {
         let desc = (!val.description.trim().is_empty()).then(|| val.description.clone());
 
         let tree_rows = build_preview_tree_rows(val, &theme);
-        let tree_box = scroll_y("shelf-new-preview-tree")
+        let tree_box = scroll_inside("shelf-new-preview-tree", window, cx)
             .debug_selector(|| "shelf-new-preview-tree".into())
             .w_full()
             .max_h(px(STRUCTURE_MAX_HEIGHT))

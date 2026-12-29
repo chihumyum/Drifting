@@ -603,7 +603,7 @@ impl Render for DocumentsDialog {
                     .on_click(move |_, _, cx| clear_btn.update(cx, |d, cx| d.clear(cx))),
             );
         }
-        let mut list = scroll_within("import-files-list", LIST_MAX_HEIGHT, cx)
+        let mut list = scroll_within("import-files-list", LIST_MAX_HEIGHT, window, cx)
             .flex()
             .flex_col()
             .gap(px(space::S2));

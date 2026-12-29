@@ -375,7 +375,7 @@ impl Render for EntryHistoryDialog {
             content = content.child(Loading::new("entry-history-loading"));
         }
         let most = (f32::from(window.viewport_size().height) - 250.0).max(160.0);
-        let mut list = scroll_within("entry-history-list", most, cx)
+        let mut list = scroll_within("entry-history-list", most, window, cx)
             .flex()
             .flex_col()
             .gap(px(rail.card_gap - 2.0));
@@ -434,6 +434,7 @@ impl Render for EntryHistoryDialog {
                     let mut detail = scroll_within(
                         ElementId::Name(format!("entry-history-preview-{i}").into()),
                         crate::PREVIEW_MAX_HEIGHT,
+                        window,
                         cx,
                     )
                     .flex()
