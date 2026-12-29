@@ -1,6 +1,7 @@
 //! Whole-library backups: export while open, check and stage, replace with a
-//! pre-restore backup first, a new epoch, assets added and never removed;
-//! bad, old and newer backups refused with nothing changed.
+//! pre-restore backup first, a new epoch, the asset files only the replaced
+//! library used cleared; bad, old and newer backups refused with nothing
+//! changed.
 
 mod common;
 
@@ -177,12 +178,10 @@ fn a_backup_puts_the_library_back_as_it_was_and_the_restore_can_be_undone() {
     );
     let a1 = lib.asset("asset-1", Variant::Source).unwrap().unwrap();
     assert_eq!(fs::read(&a1.path).unwrap(), b"\x89PNG one");
-    // Asset files are added, never removed: the later one is still there.
-    assert!(
-        root.join("assets/book-1/asset-2/source.png").is_file(),
-        "no asset file is removed"
-    );
+    // The later one's file went into the copy saved before the restore; this
+    // library has no row of it, and it is not left lying in its folder.
     assert_eq!(lib.asset("asset-2", Variant::Source).unwrap(), None);
+    assert!(!root.join("assets/book-1/asset-2").exists());
     // The library keeps working.
     let h = lib.open_doc("node:a", OpenDoc::Existing).unwrap();
     insert(&h, Origin::User, 0, "恢复后");
@@ -201,7 +200,8 @@ fn a_backup_puts_the_library_back_as_it_was_and_the_restore_can_be_undone() {
     let (lib, outcome) = Library::restore_staged(&root, &staged, options()).unwrap();
     assert_eq!(body(&lib, "node:a"), after_backup);
     assert_eq!(body(&lib, "node:c"), "备份以后的新章\n");
-    assert!(lib.asset("asset-2", Variant::Source).unwrap().is_some());
+    let a2 = lib.asset("asset-2", Variant::Source).unwrap().unwrap();
+    assert_eq!(fs::read(&a2.path).unwrap(), b"\x89PNG two");
     assert_eq!(Library::pre_restore_backups(&root).unwrap().len(), 2);
     assert!(outcome.pre_restore.is_some());
     lib.close().unwrap();
@@ -449,6 +449,77 @@ fn only_the_newest_pre_restore_backups_are_kept() {
     want.sort();
     want.reverse();
     assert_eq!(kept, want);
+}
+
+/// A library with `asset-1` in the backup and `asset-2` imported after it,
+/// closed, and that backup staged.
+fn with_a_later_asset(dir: &Path) -> (PathBuf, StagedBackup) {
+    let root = dir.join("library");
+    let png = dir.join("a.png");
+    fs::write(&png, b"\x89PNG one").unwrap();
+    let lib = open(&root);
+    create_in(&lib, "node:a", "book-1", "第一章");
+    lib.import_asset(&source("book-1", "asset-1", &png))
+        .unwrap();
+    let package = dir.join("b.drifting");
+    lib.export_backup(&package, &HashMap::new()).unwrap();
+    lib.import_asset(&source("book-1", "asset-2", &png))
+        .unwrap();
+    let staged = backup::stage(&root, &package, VERSION).unwrap();
+    lib.close().unwrap();
+    (root, staged)
+}
+
+/// X-saf2-2: only what the replaced library alone used goes. A file no
+/// library had a row of, and a folder with such a file in it, stay.
+#[test]
+fn a_restore_leaves_files_it_knows_nothing_of() {
+    let dir = tempfile::tempdir().unwrap();
+    let (root, staged) = with_a_later_asset(dir.path());
+    let assets = root.join("assets/book-1");
+    fs::create_dir_all(assets.join("asset-unknown")).unwrap();
+    fs::write(assets.join("asset-unknown/source.png"), b"whose?").unwrap();
+    fs::write(assets.join("asset-2/notes.txt"), b"by hand").unwrap();
+    let (lib, _) = Library::restore_staged(&root, &staged, options()).unwrap();
+    assert!(assets.join("asset-1/source.png").is_file());
+    assert!(assets.join("asset-unknown/source.png").is_file());
+    assert!(assets.join("asset-2/source.png").is_file());
+    assert!(assets.join("asset-2/notes.txt").is_file());
+    lib.close().unwrap();
+}
+
+/// A library set aside, or the snapshot a migration left, holds no asset
+/// files of its own: what it has rows of stays, and so does everything when
+/// one of them cannot be read.
+#[test]
+fn a_restore_leaves_what_another_kept_copy_uses() {
+    for readable in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let (root, staged) = with_a_later_asset(dir.path());
+        let aside = Library::set_aside(&root).unwrap();
+        if !readable {
+            fs::write(aside.join("library.sqlite"), b"not a database").unwrap();
+        }
+        let (lib, _) = Library::restore_staged(&root, &staged, options()).unwrap();
+        assert_eq!(lib.asset("asset-2", Variant::Source).unwrap(), None);
+        assert!(
+            root.join("assets/book-1/asset-2/source.png").is_file(),
+            "readable: {readable}"
+        );
+        lib.close().unwrap();
+    }
+}
+
+/// The current library did not open, so what was saved of it is its database
+/// alone: its asset files are nowhere else, and stay.
+#[test]
+fn a_restore_over_a_damaged_library_removes_no_asset_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let (root, staged) = with_a_later_asset(dir.path());
+    fs::write(root.join("library.sqlite"), b"garbage, not a database").unwrap();
+    let (lib, _) = Library::restore_staged(&root, &staged, options()).unwrap();
+    assert!(root.join("assets/book-1/asset-2/source.png").is_file());
+    lib.close().unwrap();
 }
 
 /// A new computer with no library yet: the backup becomes the library, and

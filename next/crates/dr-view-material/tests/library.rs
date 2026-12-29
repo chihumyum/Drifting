@@ -1161,6 +1161,107 @@ fn a_file_too_large_to_sync_says_where_it_is(cx: &mut TestAppContext) {
     );
 }
 
+/// 「永久删除」 in the library's Recently Deleted asks first (ENT-017): a
+/// file by its name, a folder with how many files in it go.
+#[gpui::test]
+fn deleting_a_file_or_a_folder_for_good_asks_first(cx: &mut TestAppContext) {
+    use dr_shell::Workspace as Shell;
+    use dr_shell::v3::purge::PurgeQuestion;
+    use dr_shell::workspace::{FillPlace, RightTab};
+
+    cx.executor().allow_parking();
+    let e = env();
+    let outer = dr_view_material::folders::create_folder(&e.ws, &e.book, "资料", None).unwrap();
+    let inner =
+        dr_view_material::folders::create_folder(&e.ws, &e.book, "地图", Some(&outer)).unwrap();
+    let file = |folder: Option<&str>, name: &str, w: u32| {
+        let png = dr_testkit::media::png(w, 40);
+        dr_view_material::import::import_bytes(&e.ws, &e.book, folder, png, name)
+            .unwrap()
+            .material
+    };
+    let loose = file(None, "散页", 40);
+    let inside = file(Some(&outer), "街景", 50);
+    let deep = file(Some(&inner), "东岸", 60);
+    cx.update(|cx| {
+        let services = Services {
+            library: Some(e.ws.clone()),
+            book: Some(e.book.clone()),
+            ..Default::default()
+        };
+        dr_shell::init(info(), services, SettingsFile::in_memory(), cx);
+        dr_shell::strings::Strings::install(dr_i18n::Locale::ZhCn, cx);
+        dr_view_material::init(cx);
+    });
+    let (shell, cx) = cx.add_window_view(Shell::new);
+    cx.update(|window, _| window.activate_window());
+    cx.simulate_resize(size(px(1400.0), px(900.0)));
+    wait_for(cx, |cx| shell.read_with(cx, |ws, _| ws.book.id == e.book));
+    shell.update_in(cx, |ws, window, cx| {
+        if !ws.right.open {
+            ws.toggle_right(window, cx);
+        }
+        ws.right.panes.reveal(RightTab::Library);
+        assert!(ws.enter_fill(FillPlace::Right, window, cx));
+    });
+    wait_for(cx, |cx| {
+        !cx.update(|_, cx| dr_view_material::library::panels(cx))
+            .is_empty()
+    });
+    let panel = cx
+        .update(|_, cx| dr_view_material::library::panels(cx))
+        .remove(0);
+    panel.update(cx, |p, cx| {
+        let all = Selection {
+            materials: vec![loose.clone()],
+            folders: vec![outer.clone()],
+        };
+        p.delete(all, cx)
+    });
+    wait_for(cx, |cx| {
+        panel.read_with(cx, |p, _| {
+            p.trashed_assets().len() == 3 && p.trashed_folders().len() == 2
+        })
+    });
+    let asked = |cx: &mut VisualTestContext| {
+        draw(cx);
+        shell.read_with(cx, |w, cx| {
+            let q = w.dialog.clone()?.downcast::<PurgeQuestion>().unwrap();
+            let q = q.read(cx);
+            Some((q.title().to_owned(), q.body().to_owned()))
+        })
+    };
+    let said = |title: &str, body: &str| Some((title.to_owned(), body.to_owned()));
+
+    panel.update_in(cx, |p, window, cx| {
+        p.ask_purge_asset(loose.clone(), window, cx)
+    });
+    assert_eq!(
+        asked(cx),
+        said("永久删除「散页」？", "1 个文件会永久删除，不能撤回。")
+    );
+    cx.simulate_keystrokes("enter");
+    assert_eq!(asked(cx), None);
+    assert_eq!(panel.read_with(cx, |p, _| p.trashed_assets().len()), 3);
+
+    panel.update_in(cx, |p, window, cx| {
+        p.ask_purge_folder(outer.clone(), window, cx)
+    });
+    assert_eq!(
+        asked(cx),
+        said("永久删除「资料」？", "2 个文件会永久删除，不能撤回。")
+    );
+    let yes = cx.debug_bounds("v5-purge-confirm").unwrap().center();
+    cx.simulate_click(yes, gpui::Modifiers::default());
+    wait_for(cx, |cx| {
+        panel.read_with(cx, |p, _| p.trashed_folders().is_empty())
+    });
+    let left: Vec<String> = panel.read_with(cx, |p, _| {
+        p.trashed_assets().iter().map(|a| a.id.clone()).collect()
+    });
+    assert_eq!(left, [loose], "{inside} and {deep} went");
+}
+
 /// A phone's filled library is the same column, wider: two columns of cards
 /// inside the window, and a tap opens the file on the paper, no sheet beside
 /// (docs/rust-rewrite/phone.md).

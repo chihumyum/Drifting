@@ -347,7 +347,9 @@
         "differences_one": "{{count}} endroit n’est pas tout à fait comme dans la version 0.1",
         "differences_other": "{{count}} endroits ne sont pas tout à fait comme dans la version 0.1",
         "from_caches_one": "{{count}} texte vient de son cache ; ses dernières secondes manquent peut-être",
-        "from_caches_other": "{{count}} textes viennent de leur cache ; leurs dernières secondes manquent peut-être"
+        "from_caches_other": "{{count}} textes viennent de leur cache ; leurs dernières secondes manquent peut-être",
+        "written": "Prêt",
+        "waits": "Les projets marqués « Prêt » apparaîtront dans « Tous les projets » une fois le reste importé lui aussi."
       },
       "failed": {
         "in_use": "L’ancien Drifting est encore ouvert. Quittez-le, puis importez de nouveau.",
@@ -1169,7 +1171,15 @@
     "notPictureOrPdf": "ni une image ni un PDF",
     "unreadable": "l’image est endommagée",
     "someSkipped": "{{count}} fichiers n’ont pas été ajoutés : {{names}}",
-    "lockedPdf": "Ce PDF est protégé par un mot de passe et ne peut pas être ouvert ici."
+    "lockedPdf": "Ce PDF est protégé par un mot de passe et ne peut pas être ouvert ici.",
+    "purgeTitle": "Supprimer définitivement « {{name}} » ?",
+    "emptyTrashTitle": "Vider « Supprimés récemment » ?",
+    "purgeEntries_one": "{{count}} entrée sera supprimée définitivement. Irréversible.",
+    "purgeEntries_other": "{{count}} entrées seront supprimées définitivement. Irréversible.",
+    "purgeFiles_one": "{{count}} fichier sera supprimé définitivement. Irréversible.",
+    "purgeFiles_other": "{{count}} fichiers seront supprimés définitivement. Irréversible.",
+    "purgeFinal": "Irréversible.",
+    "trashKept": "Les entrées restent ici jusqu’à ce que vous les supprimiez."
   },
   "v5Fill": {
     "attached": "Rattaché à",

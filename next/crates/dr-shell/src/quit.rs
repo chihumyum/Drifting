@@ -137,11 +137,15 @@ pub fn request(cx: &mut App) {
 }
 
 /// Why the app is still here, for the author. What a full disk refused comes
-/// from wherever something was being written, in SQLite's words.
+/// from wherever something was being written, in SQLite's words; so does what
+/// a disk that went away refused (「database disk image is malformed」, of a
+/// library that is whole). The log has those words.
 fn stopped(error: &str, cx: &App) -> gpui::SharedString {
     use dr_i18n::keys::shell_ui as k;
     let why = if error.contains("disk is full") {
         crate::t(cx, k::DISK_FULL)
+    } else if error.contains("sqlite: ") {
+        crate::t(cx, dr_i18n::keys::common::SAVE_FAILED)
     } else {
         error.to_owned().into()
     };
@@ -229,5 +233,31 @@ mod tests {
         cx.executor().advance_clock(HIDING);
         cx.run_until_parked();
         assert_eq!(*seen.borrow(), ["hidden", "event loop", "hook"]);
+    }
+
+    /// SAF-012: what the disk of the library refused is said in the App's
+    /// words, not in SQLite's.
+    #[gpui::test]
+    fn a_library_that_takes_nothing_is_said_in_words(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            crate::init(
+                crate::ShellInfo {
+                    app_name: "Drifting Next",
+                    bundle_id: "cc.drifting.next.dev",
+                    version: "0.2.0-dev",
+                    url_scheme: "drifting-next-dev",
+                    forced_appearance: None,
+                },
+                Services::default(),
+                crate::SettingsFile::in_memory(),
+                cx,
+            );
+            let said = stopped("sqlite: database disk image is malformed", cx);
+            assert!(!said.contains("sqlite"), "{said}");
+            let failed = crate::t(cx, dr_i18n::keys::common::SAVE_FAILED);
+            assert!(said.contains(failed.as_ref()), "{said}");
+            let full = stopped("sqlite: database or disk is full", cx);
+            assert!(!full.contains("sqlite") && full != said, "{full}");
+        });
     }
 }

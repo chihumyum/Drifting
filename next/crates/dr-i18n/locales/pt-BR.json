@@ -750,7 +750,9 @@
         "differences_one": "{{count}} local não está exatamente como na versão 0.1",
         "differences_other": "{{count}} locais não estão exatamente como na versão 0.1",
         "from_caches_one": "{{count}} texto veio do cache e pode estar sem os últimos segundos",
-        "from_caches_other": "{{count}} textos vieram do cache e podem estar sem os últimos segundos"
+        "from_caches_other": "{{count}} textos vieram do cache e podem estar sem os últimos segundos",
+        "waits": "Os projetos marcados como “Pronto” aparecerão em Todos os projetos quando o restante também for importado.",
+        "written": "Pronto"
       }
     },
     "v3": {
@@ -2533,6 +2535,7 @@
     "collapseAll": "Recolher tudo",
     "currentSection": "Atual",
     "empty": "Sem arquivos",
+    "emptyTrashTitle": "Esvaziar Apagados?",
     "empty_trash": "Esvaziar",
     "expandAll": "Expandir tudo",
     "fileCount_one": "{{count}} arquivo",
@@ -2569,6 +2572,12 @@
     "pickFromLibrary": "Escolher da biblioteca…",
     "proseCaptionPlaceholder": "Legenda",
     "purge": "Apagar permanentemente",
+    "purgeEntries_one": "{{count}} entrada será excluída permanentemente. Não é possível desfazer.",
+    "purgeEntries_other": "{{count}} entradas serão excluídas permanentemente. Não é possível desfazer.",
+    "purgeFiles_one": "{{count}} arquivo será excluído permanentemente. Não é possível desfazer.",
+    "purgeFiles_other": "{{count}} arquivos serão excluídos permanentemente. Não é possível desfazer.",
+    "purgeFinal": "Não é possível desfazer.",
+    "purgeTitle": "Excluir “{{name}}” permanentemente?",
     "removeFromHere": "Remover daqui",
     "removeFromProse": "Remover do texto",
     "rename": "Renomear",
@@ -2581,6 +2590,7 @@
     "slashImageOrPdf": "Imagem ou PDF…",
     "someSkipped": "{{count}} arquivos não foram adicionados: {{names}}",
     "topLevel": "Nível superior",
+    "trashKept": "As entradas ficam aqui até você excluí-las.",
     "trashSection": "Apagados",
     "unreadable": "a imagem está danificada",
     "usageCount_one": "{{count}} local",

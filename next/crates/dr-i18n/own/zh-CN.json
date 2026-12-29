@@ -331,7 +331,9 @@
         "already_in_library": "新资料库里已经有这本书，没有动",
         "carries_on": "没导入完，再导入一次这个资料库会接着导入",
         "differences": "有 {{count}} 处和旧版不完全一样",
-        "from_caches": "有 {{count}} 篇照缓存导入，可能少了最后几秒的字"
+        "from_caches": "有 {{count}} 篇照缓存导入，可能少了最后几秒的字",
+        "written": "已写好",
+        "waits": "已写好的项目要等其余的也导完，才会出现在「全部项目」里。"
       },
       "failed": {
         "in_use": "旧版的 Drifting 还开着。退出旧版，再导入一次。",
@@ -1133,7 +1135,13 @@
     "notPictureOrPdf": "不是图片或 PDF",
     "unreadable": "图片坏了，读不出来",
     "someSkipped": "有 {{count}} 个文件没放进来：{{names}}",
-    "lockedPdf": "这个 PDF 设了密码，这里打不开。"
+    "lockedPdf": "这个 PDF 设了密码，这里打不开。",
+    "purgeTitle": "永久删除「{{name}}」？",
+    "emptyTrashTitle": "清空「最近删除」？",
+    "purgeEntries_other": "{{count}} 个条目会永久删除，不能撤回。",
+    "purgeFiles_other": "{{count}} 个文件会永久删除，不能撤回。",
+    "purgeFinal": "不能撤回。",
+    "trashKept": "条目会一直留在这里，不会自动删除。"
   },
   "v5Fill": {
     "attached": "挂在上面",

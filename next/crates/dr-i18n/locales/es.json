@@ -750,7 +750,9 @@
         "differences_one": "{{count}} lugar no es exactamente igual que en la versión 0.1",
         "differences_other": "{{count}} lugares no son exactamente iguales que en la versión 0.1",
         "from_caches_one": "{{count}} texto vino de su caché y puede que le falten los últimos segundos",
-        "from_caches_other": "{{count}} textos vinieron de su caché y puede que les falten los últimos segundos"
+        "from_caches_other": "{{count}} textos vinieron de su caché y puede que les falten los últimos segundos",
+        "waits": "Los proyectos marcados como «Listo» aparecerán en Todos los proyectos cuando se importe también el resto.",
+        "written": "Listo"
       }
     },
     "v3": {
@@ -2533,6 +2535,7 @@
     "collapseAll": "Contraer todo",
     "currentSection": "Actual",
     "empty": "Sin archivos",
+    "emptyTrashTitle": "¿Vaciar Eliminados?",
     "empty_trash": "Vaciar",
     "expandAll": "Expandir todo",
     "fileCount_one": "{{count}} archivo",
@@ -2569,6 +2572,12 @@
     "pickFromLibrary": "Elegir de la biblioteca…",
     "proseCaptionPlaceholder": "Pie de foto",
     "purge": "Eliminar definitivamente",
+    "purgeEntries_one": "Se eliminará definitivamente {{count}} entrada. No se puede deshacer.",
+    "purgeEntries_other": "Se eliminarán definitivamente {{count}} entradas. No se puede deshacer.",
+    "purgeFiles_one": "Se eliminará definitivamente {{count}} archivo. No se puede deshacer.",
+    "purgeFiles_other": "Se eliminarán definitivamente {{count}} archivos. No se puede deshacer.",
+    "purgeFinal": "No se puede deshacer.",
+    "purgeTitle": "¿Eliminar «{{name}}» definitivamente?",
     "removeFromHere": "Quitar de aquí",
     "removeFromProse": "Quitar del texto",
     "rename": "Cambiar nombre",
@@ -2581,6 +2590,7 @@
     "slashImageOrPdf": "Imagen o PDF…",
     "someSkipped": "No se añadieron {{count}} archivos: {{names}}",
     "topLevel": "Nivel superior",
+    "trashKept": "Las entradas se quedan aquí hasta que las elimines.",
     "trashSection": "Eliminados",
     "unreadable": "la imagen está dañada",
     "usageCount_one": "{{count}} lugar",

@@ -1311,6 +1311,88 @@ fn the_done_dialog_says_how_much_differs_from_0_1_and_lists_it_by_book(cx: &mut 
     assert!(!open(cx));
 }
 
+/// IMP-023: an import stopped after its first book. That book waits in the
+/// new library, so it is not called imported; the summary says when it will
+/// show and offers the way on, and closing it leaves the bell's reminder.
+#[gpui::test]
+fn a_stopped_import_says_its_books_wait_and_carries_on(cx: &mut TestAppContext) {
+    use dr_shell::notifications::Notifications;
+    let (_dir, lib) = library();
+    let here = lib.library().paths().root.clone();
+    let (_view, cx) = setup(cx, lib);
+    locale(cx, dr_i18n::Locale::ZhCn);
+    let old = common::build_differences();
+    configure(cx, &old.root);
+    let i = importer(cx);
+    let target = i.read_with(cx, |i, _| i.destination().unwrap().target());
+    // 「取消」 while the first of the two books is being written.
+    start(cx);
+    wait(cx, |cx| match state(cx) {
+        State::Running(r) => r.progress.is_some_and(|p| p.book == 1),
+        _ => true,
+    });
+    cx.update(|_, cx| i.update(cx, |i, cx| i.cancel(cx)));
+    let State::Done(done) = settled(cx) else {
+        panic!("{:?}", state(cx))
+    };
+    assert!(done.cancelled && done.unfinished);
+    let said: Vec<&str> = done.books.iter().map(|b| b.status.as_str()).collect();
+    assert_eq!(said, ["imported", "cancelled"]);
+    assert_eq!(active(cx).library().paths().root, here);
+    let words = |cx: &mut VisualTestContext, key| {
+        cx.update(|_, cx| dr_view_import::copy::text(key, None, cx).to_string())
+    };
+    use dr_view_import::copy;
+    assert_eq!(words(cx, copy::WRITTEN), "已写好");
+    assert_eq!(
+        words(cx, copy::WAITS),
+        "已写好的项目要等其余的也导完，才会出现在「全部项目」里。"
+    );
+    assert!(cx.debug_bounds("legacy-import-waits").is_some());
+
+    // 「完成」: the bell carries on from here, without a restart.
+    let reminders = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            Notifications::items(cx)
+                .iter()
+                .filter(|n| n.source == dr_shell::notifications::Source::Import)
+                .cloned()
+                .collect::<Vec<_>>()
+        })
+    };
+    assert!(reminders(cx).is_empty());
+    click(cx, "legacy-import-finish");
+    assert!(matches!(state(cx), State::Idle));
+    let posted = reminders(cx);
+    let [notice] = posted.as_slice() else {
+        panic!("one reminder: {posted:?}")
+    };
+    assert_eq!(notice.text, "旧版的资料库还没导完。");
+
+    // 「接着导入」 on the summary: into the same new library.
+    cx.update(|w, cx| i.update(cx, |i, cx| i.show(State::Done(done), w, cx)));
+    cx.run_until_parked();
+    click(cx, "legacy-import-resume");
+    let State::Done(done) = settled(cx) else {
+        panic!("{:?}", state(cx))
+    };
+    assert!(!done.unfinished && !done.cancelled);
+    assert!(cx.debug_bounds("legacy-import-waits").is_none());
+    assert!(cx.debug_bounds("legacy-import-resume").is_none());
+    let now = active(cx);
+    assert_eq!(now.library().paths().root, target);
+    let shelf = now
+        .call(
+            &dr_workspace::Actor::User,
+            "book.shelf",
+            serde_json::json!({}),
+        )
+        .unwrap()["output"]
+        .to_string();
+    assert!(shelf.contains(common::BOOK) && shelf.contains(common::SECOND_BOOK));
+    assert!(reminders(cx).is_empty(), "the reminder went");
+}
+
 /// Nothing differs: no line, and the two count lines read as before.
 #[gpui::test]
 fn the_line_is_absent_when_nothing_differs_and_the_count_lines_stay(cx: &mut TestAppContext) {
@@ -1329,6 +1411,7 @@ fn the_line_is_absent_when_nothing_differs_and_the_count_lines_stay(cx: &mut Tes
         from_caches: 2,
         left: vec!["account-1".into()],
         cancelled: false,
+        unfinished: false,
         identity_adopted: false,
         settings: Vec::new(),
         total_ms: 1.0,
@@ -1385,6 +1468,7 @@ fn the_line_comes_after_the_count_lines_and_is_a_named_button(cx: &mut TestAppCo
         from_caches: 2,
         left: vec!["account-1".into()],
         cancelled: false,
+        unfinished: false,
         identity_adopted: false,
         settings: Vec::new(),
         total_ms: 1.0,

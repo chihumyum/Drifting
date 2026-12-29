@@ -335,7 +335,9 @@
         "already_in_library": "新資料庫裡已經有這本書，沒有動",
         "carries_on": "沒匯入完，再匯入一次這個資料庫會接著匯入",
         "differences": "有 {{count}} 處和舊版不完全一樣",
-        "from_caches": "有 {{count}} 篇照快取匯入，可能少了最後幾秒的字"
+        "from_caches": "有 {{count}} 篇照快取匯入，可能少了最後幾秒的字",
+        "written": "已寫好",
+        "waits": "已寫好的專案要等其餘的也匯入完，才會出現在「全部專案」裡。"
       },
       "failed": {
         "in_use": "舊版的 Drifting 還開著。結束舊版，再匯入一次。",
@@ -1138,7 +1140,13 @@
     "notPictureOrPdf": "不是圖片或 PDF",
     "unreadable": "圖片壞了，讀不出來",
     "someSkipped": "有 {{count}} 個檔案沒放進來：{{names}}",
-    "lockedPdf": "這個 PDF 設了密碼，這裡打不開。"
+    "lockedPdf": "這個 PDF 設了密碼，這裡打不開。",
+    "purgeTitle": "永久刪除「{{name}}」？",
+    "emptyTrashTitle": "清空「最近刪除」？",
+    "purgeEntries_other": "{{count}} 個條目會永久刪除，無法復原。",
+    "purgeFiles_other": "{{count}} 個檔案會永久刪除，無法復原。",
+    "purgeFinal": "無法復原。",
+    "trashKept": "條目會一直留在這裡，不會自動刪除。"
   },
   "v5Fill": {
     "attached": "掛在上方",

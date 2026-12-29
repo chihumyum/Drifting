@@ -898,6 +898,7 @@ op! {
             value.name.trim(),
             value.description.clone(),
             Some(types::ProjectCreateTemplate::Library { template_id: template.clone() }),
+            None,
             Some(&note.to_json()),
         )?;
         ws.inner.saver.add(ws.library(), book.as_str());

@@ -457,11 +457,63 @@ pub(crate) fn configure(conn: &Connection, durability: Durability) -> Result<()>
     Ok(())
 }
 
+/// The SQLite VFS the database at `path` is opened by; `None` is SQLite's
+/// own choice, as on every disk of the computer itself.
+///
+/// SQLite maps the index of the write-ahead log (`-shm`) into memory. When
+/// the disk it is on goes away, the next look at it kills the process
+/// (SIGBUS) where everything else is an error to report. A disk that can be
+/// unplugged therefore gets `unix-excl`: the process keeps the database to
+/// itself and the index is in its memory, shared by all its connections (a
+/// read-only one opened the usual way finds it too). What is on the disk is
+/// the same either way. The price: no other process can read the library
+/// while the App has it open.
+///
+/// A drive on the network stays with SQLite's own choice, which has no such
+/// index on the usual ones (SMB, AFP): the library is refused there.
+fn vfs_for(path: &Path) -> Option<&'static str> {
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        let disk = |p: &Path| std::fs::metadata(p).ok().map(|m| m.dev());
+        let on = disk(path.parent()?)?;
+        let own = ["/", "/System/Volumes/Data"];
+        let removable = !own.iter().any(|root| disk(Path::new(root)) == Some(on));
+        (removable && is_local(path.parent()?)).then_some("unix-excl")
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = path;
+        None
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn is_local(folder: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt as _;
+    let Ok(folder) = std::ffi::CString::new(folder.as_os_str().as_bytes()) else {
+        return false;
+    };
+    let mut on = std::mem::MaybeUninit::<libc::statfs>::zeroed();
+    // SAFETY: `folder` ends in a NUL, and `statfs` only writes `on`, whose
+    // every field is an integer: zeroed, it is a value too.
+    let flags = unsafe {
+        if libc::statfs(folder.as_ptr(), on.as_mut_ptr()) != 0 {
+            return false;
+        }
+        on.assume_init().f_flags
+    };
+    flags & libc::MNT_LOCAL as u32 != 0
+}
+
 pub(crate) fn open_connection(path: &Path, durability: Durability) -> Result<Connection> {
     let flags = OpenFlags::SQLITE_OPEN_READ_WRITE
         | OpenFlags::SQLITE_OPEN_CREATE
         | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-    let conn = Connection::open_with_flags(path, flags)?;
+    let conn = match vfs_for(path) {
+        Some(vfs) => Connection::open_with_flags_and_vfs(path, flags, vfs)?,
+        None => Connection::open_with_flags(path, flags)?,
+    };
     // A file that is refused stays as it was, and so does its log: closing
     // the last connection would write the log into it and delete it.
     let keep_log = rusqlite::config::DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE;
@@ -1079,6 +1131,21 @@ mod tests {
         conn.execute_batch("CREATE TABLE t (x); INSERT INTO t VALUES (1);")
             .unwrap();
         conn
+    }
+
+    /// The computer's own disk and what is not a local disk are opened as
+    /// ever (`/home` is the automounter's; no network drive in a test). A
+    /// disk that can be pulled: `tests/removable_disk.rs`.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn only_a_local_disk_beside_the_own_one_keeps_the_index_in_memory() {
+        let own = tempfile::tempdir().unwrap();
+        assert_eq!(vfs_for(&own.path().join("library.sqlite")), None);
+        assert!(is_local(own.path()));
+        let automounter = Path::new("/System/Volumes/Data/home");
+        assert!(!is_local(automounter));
+        assert_eq!(vfs_for(&automounter.join("library.sqlite")), None);
+        assert_eq!(vfs_for(&own.path().join("gone/library.sqlite")), None);
     }
 
     /// `<version>/<name>` of every file under the version directories.

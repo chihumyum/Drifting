@@ -29,10 +29,14 @@ pub const CARRIES_ON: &str = "import.v1.summary.carries_on";
 /// `{count}` places are not quite the same as in 0.1 (decision 七 甲); the
 /// line opens the list of them by book.
 pub const DIFFERENCES: &str = "import.v1.summary.differences";
+/// A book an import wrote before it was stopped: it is not on the shelf yet.
+pub const WRITTEN: &str = "import.v1.summary.written";
+/// Where those books are, and when they show.
+pub const WAITS: &str = "import.v1.summary.waits";
 
 /// Every sentence the dialogs show from the new client's strings. (The
 /// sentences of that list are the importer's: `receipt::Difference`.)
-pub const ALL: [&str; 15] = [
+pub const ALL: [&str; 17] = [
     BLOCKED_TITLE,
     NO_HANDOFF,
     UNPROVEN,
@@ -48,6 +52,8 @@ pub const ALL: [&str; 15] = [
     ACCOUNT_LIBRARIES_LEFT,
     CARRIES_ON,
     DIFFERENCES,
+    WRITTEN,
+    WAITS,
 ];
 
 /// The sentence for `key`, with `count` filled in where it has one.
@@ -68,6 +74,8 @@ pub fn text(key: &str, count: Option<usize>, cx: &App) -> SharedString {
         FROM_CACHES => tp(cx, k::summary::FROM_CACHES, n, &[]),
         ACCOUNT_LIBRARIES_LEFT => tp(cx, k::summary::ACCOUNT_LIBRARIES_LEFT, n, &[]),
         CARRIES_ON => t(cx, k::summary::CARRIES_ON),
+        WRITTEN => t(cx, k::summary::WRITTEN),
+        WAITS => t(cx, k::summary::WAITS),
         DIFFERENCES => tp(cx, k::summary::DIFFERENCES, n, &[]),
         other => other.to_owned().into(),
     }

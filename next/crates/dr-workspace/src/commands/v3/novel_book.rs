@@ -72,12 +72,20 @@ fn resolve_template_and_source(
     cx: &Cx<'_>,
     project_name: &str,
     template: Option<ProjectCreateTemplate>,
+    locale: Option<&str>,
 ) -> Result<(ProjectTemplateValue, Option<m::ProjectTemplateRef>)> {
     match template {
-        None => Ok((
-            dr_doc::v3::novel_project_template_value(),
-            Some(dr_doc::v3::novel_project_template_source()),
-        )),
+        None => {
+            let val = match locale {
+                Some(locale) => dr_doc::v3::novel_project_template_value_in(locale),
+                None => dr_doc::v3::novel_project_template_value(),
+            };
+            let source = m::ProjectTemplateRef {
+                name: Some(val.name.clone()),
+                ..dr_doc::v3::novel_project_template_source()
+            };
+            Ok((val, Some(source)))
+        }
         Some(ProjectCreateTemplate::Library { template_id }) => {
             let pt_id: ProjectTemplateDocId = pid("project_template", &template_id)?;
             let doc_str = DocId::ProjectTemplate(pt_id.clone()).to_string();
@@ -199,12 +207,13 @@ pub(super) fn create_book(
     trimmed_name: &str,
     summary: String,
     template: Option<ProjectCreateTemplate>,
+    locale: Option<&str>,
     local: Option<&str>,
 ) -> Result<BookId> {
     let trimmed_name = trimmed_name.to_owned();
     // 1. Resolve and validate template + provenance, then materialize all fresh IDs
     //    before touching storage (`project-templates.md` §8 & §14).
-    let (val, source) = resolve_template_and_source(cx, &trimmed_name, template)?;
+    let (val, source) = resolve_template_and_source(cx, &trimmed_name, template, locale)?;
     let mat = Arc::new(
         materialize_project_template(&val, source).map_err(|e| WsError::invalid(e.to_string()))?,
     );
@@ -358,7 +367,14 @@ op! {
     fn(cx, input: super::super::book::BookCreateIn) -> Named {
         name_ok(&input.name)?;
         let trimmed_name = input.name.trim().to_string();
-        let id = create_book(cx, &trimmed_name, input.summary, input.template, None)?;
+        let id = create_book(
+            cx,
+            &trimmed_name,
+            input.summary,
+            input.template,
+            input.locale.as_deref(),
+            None,
+        )?;
         cx.effect(EffectAction::Created, "book", id.as_str(), Some(&trimmed_name));
         cx.undo_with(Invocation::new(
             "book.trash",

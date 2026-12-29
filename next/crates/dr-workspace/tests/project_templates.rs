@@ -1260,6 +1260,66 @@ fn forced_skeleton_targets_cannot_be_excluded_and_missing_targets_are_left_out()
     assert!(tabs_b.iter().all(|t| t["mount_valid"] == true), "{proj_b}");
 }
 
+/// TPL-012: the built-in template's names are written in the language the
+/// project is made in; a template of the author's keeps its own.
+#[test]
+fn a_project_is_made_with_names_in_the_interface_language() {
+    let e = env();
+    let titles = |book: &str| -> Vec<String> {
+        e.out("entry.list", json!({"book": book, "all": true}))
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x["title"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let make = |input: Value| {
+        e.out("project.create", input)["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let en = make(json!({"name": "A", "locale": "en"}));
+    for name in [
+        "Manuscript",
+        "Ideas",
+        "Elements",
+        "Storylines",
+        "Characters",
+    ] {
+        assert!(titles(&en).iter().any(|t| t == name), "{name}");
+    }
+    let templates = e.out("entry_template.list", json!({"book": en}));
+    let chapter = templates
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == "tpl-chapter");
+    let chapter = chapter.unwrap();
+    assert_eq!(chapter["name"], "Chapter");
+    assert!(chapter.to_string().contains("Writing status"), "{chapter}");
+    let project = e.out("project.get", json!({"book": en}));
+    assert_eq!(project["source"]["name"], "Write a book", "{project}");
+    assert_eq!(project["source"]["id"], "builtin:novel");
+    let told = &project["agent"]["instructions"];
+    assert!(
+        told.as_str()
+            .unwrap()
+            .contains("Manuscript / Chapter / H1 / H2 / H3"),
+        "{told}"
+    );
+
+    let zh = make(json!({"name": "B"}));
+    assert_eq!(
+        titles(&zh),
+        titles(&make(json!({"name": "C", "locale": "zh-CN"})))
+    );
+    assert!(titles(&zh).iter().any(|t| t == "书稿"));
+    let own = dr_doc::v3::novel_project_template_value();
+    let own = make(json!({"name": "D", "locale": "en", "template": own}));
+    assert_eq!(titles(&own), titles(&zh));
+}
+
 #[test]
 fn deleted_prose_history_never_leaks_source_is_untouched_and_nothing_is_derived() {
     // 1. Create a project from an external community template value with author attribution.

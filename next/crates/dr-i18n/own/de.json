@@ -342,7 +342,9 @@
         "differences_one": "{{count}} Stelle ist nicht ganz wie in Version 0.1",
         "differences_other": "{{count}} Stellen sind nicht ganz wie in Version 0.1",
         "from_caches_one": "{{count}} Text kam aus dem Cache; die letzten Sekunden fehlen vielleicht",
-        "from_caches_other": "{{count}} Texte kamen aus dem Cache; die letzten Sekunden fehlen vielleicht"
+        "from_caches_other": "{{count}} Texte kamen aus dem Cache; die letzten Sekunden fehlen vielleicht",
+        "written": "Bereit",
+        "waits": "Projekte mit dem Vermerk „Bereit“ erscheinen unter „Alle Projekte“, sobald auch der Rest importiert ist."
       },
       "failed": {
         "in_use": "Das alte Drifting ist noch geöffnet. Beende es und importiere dann erneut.",
@@ -1157,7 +1159,15 @@
     "notPictureOrPdf": "kein Bild und kein PDF",
     "unreadable": "das Bild ist beschädigt",
     "someSkipped": "{{count}} Dateien wurden nicht hinzugefügt: {{names}}",
-    "lockedPdf": "Dieses PDF ist passwortgeschützt und lässt sich hier nicht öffnen."
+    "lockedPdf": "Dieses PDF ist passwortgeschützt und lässt sich hier nicht öffnen.",
+    "purgeTitle": "„{{name}}“ endgültig löschen?",
+    "emptyTrashTitle": "„Zuletzt gelöscht“ leeren?",
+    "purgeEntries_one": "{{count}} Eintrag wird endgültig gelöscht. Nicht rückgängig zu machen.",
+    "purgeEntries_other": "{{count}} Einträge werden endgültig gelöscht. Nicht rückgängig zu machen.",
+    "purgeFiles_one": "{{count}} Datei wird endgültig gelöscht. Nicht rückgängig zu machen.",
+    "purgeFiles_other": "{{count}} Dateien werden endgültig gelöscht. Nicht rückgängig zu machen.",
+    "purgeFinal": "Nicht rückgängig zu machen.",
+    "trashKept": "Einträge bleiben hier, bis du sie löschst."
   },
   "v5Fill": {
     "attached": "Angehängt",

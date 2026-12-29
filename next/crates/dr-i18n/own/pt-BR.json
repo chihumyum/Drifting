@@ -347,7 +347,9 @@
         "differences_one": "{{count}} local não está exatamente como na versão 0.1",
         "differences_other": "{{count}} locais não estão exatamente como na versão 0.1",
         "from_caches_one": "{{count}} texto veio do cache e pode estar sem os últimos segundos",
-        "from_caches_other": "{{count}} textos vieram do cache e podem estar sem os últimos segundos"
+        "from_caches_other": "{{count}} textos vieram do cache e podem estar sem os últimos segundos",
+        "written": "Pronto",
+        "waits": "Os projetos marcados como “Pronto” aparecerão em Todos os projetos quando o restante também for importado."
       },
       "failed": {
         "in_use": "O Drifting antigo ainda está aberto. Feche-o e importe de novo.",
@@ -1169,7 +1171,15 @@
     "notPictureOrPdf": "não é uma imagem nem um PDF",
     "unreadable": "a imagem está danificada",
     "someSkipped": "{{count}} arquivos não foram adicionados: {{names}}",
-    "lockedPdf": "Este PDF tem senha e não pode ser aberto aqui."
+    "lockedPdf": "Este PDF tem senha e não pode ser aberto aqui.",
+    "purgeTitle": "Excluir “{{name}}” permanentemente?",
+    "emptyTrashTitle": "Esvaziar Apagados?",
+    "purgeEntries_one": "{{count}} entrada será excluída permanentemente. Não é possível desfazer.",
+    "purgeEntries_other": "{{count}} entradas serão excluídas permanentemente. Não é possível desfazer.",
+    "purgeFiles_one": "{{count}} arquivo será excluído permanentemente. Não é possível desfazer.",
+    "purgeFiles_other": "{{count}} arquivos serão excluídos permanentemente. Não é possível desfazer.",
+    "purgeFinal": "Não é possível desfazer.",
+    "trashKept": "As entradas ficam aqui até você excluí-las."
   },
   "v5Fill": {
     "attached": "Vinculado a",

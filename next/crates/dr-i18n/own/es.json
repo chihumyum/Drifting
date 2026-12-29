@@ -347,7 +347,9 @@
         "differences_one": "{{count}} lugar no es exactamente igual que en la versión 0.1",
         "differences_other": "{{count}} lugares no son exactamente iguales que en la versión 0.1",
         "from_caches_one": "{{count}} texto vino de su caché y puede que le falten los últimos segundos",
-        "from_caches_other": "{{count}} textos vinieron de su caché y puede que les falten los últimos segundos"
+        "from_caches_other": "{{count}} textos vinieron de su caché y puede que les falten los últimos segundos",
+        "written": "Listo",
+        "waits": "Los proyectos marcados como «Listo» aparecerán en Todos los proyectos cuando se importe también el resto."
       },
       "failed": {
         "in_use": "El Drifting anterior sigue abierto. Ciérrelo y vuelva a importar.",
@@ -1169,7 +1171,15 @@
     "notPictureOrPdf": "no es una imagen ni un PDF",
     "unreadable": "la imagen está dañada",
     "someSkipped": "No se añadieron {{count}} archivos: {{names}}",
-    "lockedPdf": "Este PDF tiene contraseña y no se puede abrir aquí."
+    "lockedPdf": "Este PDF tiene contraseña y no se puede abrir aquí.",
+    "purgeTitle": "¿Eliminar «{{name}}» definitivamente?",
+    "emptyTrashTitle": "¿Vaciar Eliminados?",
+    "purgeEntries_one": "Se eliminará definitivamente {{count}} entrada. No se puede deshacer.",
+    "purgeEntries_other": "Se eliminarán definitivamente {{count}} entradas. No se puede deshacer.",
+    "purgeFiles_one": "Se eliminará definitivamente {{count}} archivo. No se puede deshacer.",
+    "purgeFiles_other": "Se eliminarán definitivamente {{count}} archivos. No se puede deshacer.",
+    "purgeFinal": "No se puede deshacer.",
+    "trashKept": "Las entradas se quedan aquí hasta que las elimines."
   },
   "v5Fill": {
     "attached": "Vinculado a",

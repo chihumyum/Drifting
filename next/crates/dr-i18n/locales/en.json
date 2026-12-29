@@ -743,7 +743,9 @@
         "differences_one": "{{count}} place isn't quite the same as in 0.1",
         "differences_other": "{{count}} places aren't quite the same as in 0.1",
         "from_caches_one": "{{count}} text came from its cache and may miss its last few seconds",
-        "from_caches_other": "{{count}} texts came from their caches and may miss their last few seconds"
+        "from_caches_other": "{{count}} texts came from their caches and may miss their last few seconds",
+        "waits": "Projects marked “Ready” will appear in All projects once the rest are imported too.",
+        "written": "Ready"
       }
     },
     "v3": {
@@ -2512,6 +2514,7 @@
     "collapseAll": "Collapse all",
     "currentSection": "Current",
     "empty": "No files",
+    "emptyTrashTitle": "Empty Recently Deleted?",
     "empty_trash": "Empty",
     "expandAll": "Expand all",
     "fileCount_one": "{{count}} file",
@@ -2548,6 +2551,12 @@
     "pickFromLibrary": "Pick from library…",
     "proseCaptionPlaceholder": "Caption",
     "purge": "Delete Permanently",
+    "purgeEntries_one": "{{count}} entry will be permanently deleted. This cannot be undone.",
+    "purgeEntries_other": "{{count}} entries will be permanently deleted. This cannot be undone.",
+    "purgeFiles_one": "{{count}} file will be permanently deleted. This cannot be undone.",
+    "purgeFiles_other": "{{count}} files will be permanently deleted. This cannot be undone.",
+    "purgeFinal": "This cannot be undone.",
+    "purgeTitle": "Permanently delete “{{name}}”?",
     "removeFromHere": "Remove from here",
     "removeFromProse": "Remove from text",
     "rename": "Rename",
@@ -2560,6 +2569,7 @@
     "slashImageOrPdf": "Image or PDF…",
     "someSkipped": "{{count}} files were not added: {{names}}",
     "topLevel": "Top level",
+    "trashKept": "Entries stay here until you delete them.",
     "trashSection": "Recently Deleted",
     "unreadable": "the image is damaged",
     "usageCount_one": "{{count}} place",

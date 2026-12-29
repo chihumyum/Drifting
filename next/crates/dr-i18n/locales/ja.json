@@ -735,7 +735,9 @@
         "already_in_library": "すでにライブラリにあるため、そのままにしました",
         "carries_on": "途中で止まりました。このライブラリをもう一度インポートすると続きから取り込みます",
         "differences": "{{count}} 箇所が旧版と完全には同じではありません",
-        "from_caches": "{{count}} 件の本文をキャッシュからインポートしました。最後の数秒が抜けているかもしれません"
+        "from_caches": "{{count}} 件の本文をキャッシュからインポートしました。最後の数秒が抜けているかもしれません",
+        "waits": "「準備完了」のプロジェクトは、残りもすべて読み込むと「すべてのプロジェクト」に表示されます。",
+        "written": "準備完了"
       }
     },
     "v3": {
@@ -2496,6 +2498,7 @@
     "collapseAll": "すべて折りたたむ",
     "currentSection": "現在",
     "empty": "ファイルなし",
+    "emptyTrashTitle": "「最近削除した項目」を空にしますか？",
     "empty_trash": "空にする",
     "expandAll": "すべて展開",
     "fileCount_other": "{{count}} 件のファイル",
@@ -2529,6 +2532,10 @@
     "pickFromLibrary": "素材ライブラリから選択…",
     "proseCaptionPlaceholder": "キャプション",
     "purge": "完全に削除",
+    "purgeEntries_other": "{{count}} 件の項目を完全に削除します。取り消せません。",
+    "purgeFiles_other": "{{count}} 件のファイルを完全に削除します。取り消せません。",
+    "purgeFinal": "取り消せません。",
+    "purgeTitle": "「{{name}}」を完全に削除しますか？",
     "removeFromHere": "ここから外す",
     "removeFromProse": "本文から外す",
     "rename": "名前を変更",
@@ -2541,6 +2548,7 @@
     "slashImageOrPdf": "画像または PDF…",
     "someSkipped": "{{count}} 個のファイルを追加できませんでした：{{names}}",
     "topLevel": "最上位",
+    "trashKept": "項目はここに残り、自動では削除されません。",
     "trashSection": "最近削除した項目",
     "unreadable": "画像が壊れていて読めません",
     "usageCount_other": "{{count}} 箇所",

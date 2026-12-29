@@ -743,7 +743,9 @@
         "differences_one": "{{count}} Stelle ist nicht ganz wie in Version 0.1",
         "differences_other": "{{count}} Stellen sind nicht ganz wie in Version 0.1",
         "from_caches_one": "{{count}} Text kam aus dem Cache; die letzten Sekunden fehlen vielleicht",
-        "from_caches_other": "{{count}} Texte kamen aus dem Cache; die letzten Sekunden fehlen vielleicht"
+        "from_caches_other": "{{count}} Texte kamen aus dem Cache; die letzten Sekunden fehlen vielleicht",
+        "waits": "Projekte mit dem Vermerk „Bereit“ erscheinen unter „Alle Projekte“, sobald auch der Rest importiert ist.",
+        "written": "Bereit"
       }
     },
     "v3": {
@@ -2512,6 +2514,7 @@
     "collapseAll": "Alle einklappen",
     "currentSection": "Aktuell",
     "empty": "Keine Dateien",
+    "emptyTrashTitle": "„Zuletzt gelöscht“ leeren?",
     "empty_trash": "Leeren",
     "expandAll": "Alle ausklappen",
     "fileCount_one": "{{count}} Datei",
@@ -2548,6 +2551,12 @@
     "pickFromLibrary": "Aus Bibliothek wählen…",
     "proseCaptionPlaceholder": "Bildunterschrift",
     "purge": "Endgültig löschen",
+    "purgeEntries_one": "{{count}} Eintrag wird endgültig gelöscht. Nicht rückgängig zu machen.",
+    "purgeEntries_other": "{{count}} Einträge werden endgültig gelöscht. Nicht rückgängig zu machen.",
+    "purgeFiles_one": "{{count}} Datei wird endgültig gelöscht. Nicht rückgängig zu machen.",
+    "purgeFiles_other": "{{count}} Dateien werden endgültig gelöscht. Nicht rückgängig zu machen.",
+    "purgeFinal": "Nicht rückgängig zu machen.",
+    "purgeTitle": "„{{name}}“ endgültig löschen?",
     "removeFromHere": "Hier entfernen",
     "removeFromProse": "Aus Text entfernen",
     "rename": "Umbenennen",
@@ -2560,6 +2569,7 @@
     "slashImageOrPdf": "Bild oder PDF…",
     "someSkipped": "{{count}} Dateien wurden nicht hinzugefügt: {{names}}",
     "topLevel": "Oberste Ebene",
+    "trashKept": "Einträge bleiben hier, bis du sie löschst.",
     "trashSection": "Zuletzt gelöscht",
     "unreadable": "das Bild ist beschädigt",
     "usageCount_one": "{{count}} Stelle",

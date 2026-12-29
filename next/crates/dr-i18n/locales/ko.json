@@ -734,7 +734,9 @@
         "already_in_library": "이미 라이브러리에 있어 그대로 두었습니다",
         "carries_on": "다 가져오지 못했습니다. 이 라이브러리를 다시 가져오면 이어서 가져옵니다",
         "differences": "{{count}}곳이 이전 버전과 완전히 같지 않습니다",
-        "from_caches": "본문 {{count}}개를 캐시에서 가져왔습니다. 마지막 몇 초가 빠졌을 수 있습니다"
+        "from_caches": "본문 {{count}}개를 캐시에서 가져왔습니다. 마지막 몇 초가 빠졌을 수 있습니다",
+        "waits": "“준비됨”으로 표시된 프로젝트는 나머지도 모두 가져와야 “모든 프로젝트”에 나타납니다.",
+        "written": "준비됨"
       }
     },
     "v3": {
@@ -2495,6 +2497,7 @@
     "collapseAll": "모두 접기",
     "currentSection": "현재",
     "empty": "파일 없음",
+    "emptyTrashTitle": "“최근 삭제된 항목”을 비울까요?",
     "empty_trash": "비우기",
     "expandAll": "모두 펼치기",
     "fileCount_other": "파일 {{count}}개",
@@ -2528,6 +2531,10 @@
     "pickFromLibrary": "자료실에서 고르기…",
     "proseCaptionPlaceholder": "캡션",
     "purge": "영구 삭제",
+    "purgeEntries_other": "항목 {{count}}개가 영구 삭제됩니다. 되돌릴 수 없습니다.",
+    "purgeFiles_other": "파일 {{count}}개가 영구 삭제됩니다. 되돌릴 수 없습니다.",
+    "purgeFinal": "되돌릴 수 없습니다.",
+    "purgeTitle": "“{{name}}”을 영구 삭제할까요?",
     "removeFromHere": "여기서 빼기",
     "removeFromProse": "본문에서 빼기",
     "rename": "이름 바꾸기",
@@ -2540,6 +2547,7 @@
     "slashImageOrPdf": "이미지 또는 PDF…",
     "someSkipped": "파일 {{count}}개를 추가하지 못했습니다: {{names}}",
     "topLevel": "최상위",
+    "trashKept": "항목은 여기에 계속 남으며 자동으로 삭제되지 않습니다.",
     "trashSection": "최근 삭제된 항목",
     "unreadable": "이미지가 손상되어 읽을 수 없습니다",
     "usageCount_other": "{{count}}곳",

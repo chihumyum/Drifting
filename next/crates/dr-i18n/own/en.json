@@ -342,7 +342,9 @@
         "differences_one": "{{count}} place isn't quite the same as in 0.1",
         "differences_other": "{{count}} places aren't quite the same as in 0.1",
         "from_caches_one": "{{count}} text came from its cache and may miss its last few seconds",
-        "from_caches_other": "{{count}} texts came from their caches and may miss their last few seconds"
+        "from_caches_other": "{{count}} texts came from their caches and may miss their last few seconds",
+        "written": "Ready",
+        "waits": "Projects marked “Ready” will appear in All projects once the rest are imported too."
       },
       "failed": {
         "in_use": "The old Drifting is still open. Quit it, then import again.",
@@ -1157,7 +1159,15 @@
     "notPictureOrPdf": "not an image or a PDF",
     "unreadable": "the image is damaged",
     "someSkipped": "{{count}} files were not added: {{names}}",
-    "lockedPdf": "This PDF has a password and can’t be opened here."
+    "lockedPdf": "This PDF has a password and can’t be opened here.",
+    "purgeTitle": "Permanently delete “{{name}}”?",
+    "emptyTrashTitle": "Empty Recently Deleted?",
+    "purgeEntries_one": "{{count}} entry will be permanently deleted. This cannot be undone.",
+    "purgeEntries_other": "{{count}} entries will be permanently deleted. This cannot be undone.",
+    "purgeFiles_one": "{{count}} file will be permanently deleted. This cannot be undone.",
+    "purgeFiles_other": "{{count}} files will be permanently deleted. This cannot be undone.",
+    "purgeFinal": "This cannot be undone.",
+    "trashKept": "Entries stay here until you delete them."
   },
   "v5Fill": {
     "attached": "Hangs on",

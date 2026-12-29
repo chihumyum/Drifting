@@ -16,7 +16,7 @@ use dr_i18n::keys;
 use dr_shell::book::{Book, MaterialInfo};
 use dr_shell::nav::{Open, Target};
 use dr_shell::pages::{LibraryPaneGeometry, PageViewHost};
-use dr_shell::strings::tf;
+use dr_shell::strings::{tf, tp};
 use dr_shell::workspace::FillPlace;
 use dr_shell::{Settings, Workspace, t};
 use dr_ui::Theme;
@@ -1585,6 +1585,85 @@ impl LibraryPanel {
                 p.reload_snapshot(cx);
                 cx.notify();
             },
+        );
+    }
+
+    /// 「永久删除」 on a file in Recently Deleted: asks first.
+    pub fn ask_purge_asset(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        let name = self.name_of(&format!("ti:{id}"));
+        self.ask_purge(
+            name,
+            1,
+            move |p, cx| p.purge_trashed_asset(id, cx),
+            window,
+            cx,
+        );
+    }
+
+    /// 「永久删除」 on a folder in Recently Deleted: asks first, and says how
+    /// many files in it go too.
+    pub fn ask_purge_folder(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        let name = self.name_of(&format!("tf:{id}"));
+        let folders = self.trashed_folders();
+        let inside = |folder: &Option<String>| {
+            let mut at = folder.as_deref();
+            // As deep as there are folders: a loop two devices made ends.
+            for _ in 0..=folders.len() {
+                match at {
+                    Some(here) if here == id => return true,
+                    Some(here) => {
+                        at = folders
+                            .iter()
+                            .find(|f| f.id == here)
+                            .and_then(|f| f.parent.as_deref())
+                    }
+                    None => return false,
+                }
+            }
+            false
+        };
+        let files = self
+            .trashed_assets()
+            .iter()
+            .filter(|a| inside(&a.folder))
+            .count();
+        self.ask_purge(
+            name,
+            files,
+            move |p, cx| p.purge_trashed_folder(id, cx),
+            window,
+            cx,
+        );
+    }
+
+    fn ask_purge(
+        &mut self,
+        name: String,
+        files: usize,
+        run: impl FnOnce(&mut Self, &mut Context<Self>) + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let name = if name.trim().is_empty() {
+            t(cx, keys::top_timeline::untitled::LIBRARY_ITEM)
+        } else {
+            name.into()
+        };
+        let title = tf(cx, keys::v5_files::PURGE_TITLE, &[("name", &name)]);
+        // A folder can be empty.
+        let body = match files {
+            0 => t(cx, keys::v5_files::PURGE_FINAL),
+            n => tp(cx, keys::v5_files::PURGE_FILES, n as u64, &[]),
+        };
+        let panel = cx.entity().downgrade();
+        dr_shell::v3::purge::ask(
+            title,
+            body,
+            move |_, cx| {
+                let _ = panel.update(cx, run);
+            },
+            window,
+            cx,
         );
     }
 

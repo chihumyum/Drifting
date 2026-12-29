@@ -24,12 +24,16 @@
 //! - **Replacing** ([`Library::restore_staged`]) needs the library closed.
 //!   It saves the current library as a pre-restore backup first
 //!   (`safety-snapshots/pre-restore/`, the newest three kept), adds the
-//!   backup's asset files without removing any, starts a new epoch in the
+//!   backup's asset files (removing none yet), starts a new epoch in the
 //!   restored database (its peers must not write again under ids another
 //!   replica already has) and only then replaces the database file. A crash
 //!   or failure at any point leaves either the old or the new database, each
 //!   with every asset file it names; before the replacement nothing of the
 //!   current library has changed.
+//! - **Clearing** what the replaced library alone used ([`clear_replaced`])
+//!   comes last, once the restored one is open: only asset files the
+//!   pre-restore backup holds as well, that no row of the restored library
+//!   and no other copy in `safety-snapshots/` names. In any doubt they stay.
 //! - A 0.1 backup (format version 1) is refused with [`LEGACY`]: it holds a
 //!   0.1 database, which the 0.1 import (M10) reads. [`extract_legacy`]
 //!   checks one as 0.1 did and extracts it for that import (2026-12-17
@@ -951,6 +955,14 @@ impl Library {
         let summary = staged.summary.clone();
         let _ = fs::remove_dir_all(&staged.dir);
         let library = Self::open_locked(paths, options, MIGRATIONS, lock)?;
+        // Nobody else has the library yet, so nothing is being added to it.
+        if let Some(saved) = &pre_restore {
+            match clear_replaced(&library, saved) {
+                Ok(0) => {}
+                Ok(n) => log::info!("{n} assets only the replaced library used were cleared"),
+                Err(e) => log::warn!("the replaced library's asset files stay: {e}"),
+            }
+        }
         Ok((
             library,
             RestoreOutcome {
@@ -1145,6 +1157,146 @@ fn merge_assets(
     }
     sync_directory(assets_root)?;
     Ok(())
+}
+
+/// An asset, by the names of its two directories, without regard to case (as
+/// the disk may have none).
+type AssetKey = (String, String);
+
+fn asset_key(book: &str, asset: &str) -> AssetKey {
+    (book.to_lowercase(), asset.to_lowercase())
+}
+
+/// The assets the database on `conn` has rows of.
+fn asset_rows(conn: &Connection) -> Result<HashSet<AssetKey>> {
+    let mut read = conn.prepare("SELECT DISTINCT book_id, asset_id FROM asset")?;
+    let rows = read.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+    let mut keys = HashSet::new();
+    for row in rows {
+        let (book, asset) = row?;
+        keys.insert(asset_key(
+            &sanitized_segment(&book)?,
+            &sanitized_segment(&asset)?,
+        ));
+    }
+    Ok(keys)
+}
+
+/// What the bare databases kept under `dir` (migration snapshots, a library
+/// set aside or copied raw before a restore) have rows of: they hold no asset
+/// files of their own. An error when one of them cannot be read whole.
+fn asset_rows_of_copies(dir: &Path, keys: &mut HashSet<AssetKey>) -> Result<()> {
+    let unknown = |path: &Path| StoreError::invalid("kept copy", path.display().to_string());
+    let listed = match fs::read_dir(dir) {
+        Ok(listed) => listed,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e.into()),
+    };
+    for entry in listed {
+        let entry = entry?;
+        let (path, kind) = (entry.path(), entry.file_type()?);
+        let name = entry.file_name();
+        let name = name.to_str().ok_or_else(|| unknown(&path))?;
+        if kind.is_dir() {
+            asset_rows_of_copies(&path, keys)?;
+            continue;
+        }
+        if !kind.is_file() {
+            return Err(unknown(&path));
+        }
+        // A backup has its own asset files; a receipt names a snapshot here.
+        let own = [EXTENSION, "json"].iter().any(|ext| {
+            path.extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case(ext))
+        });
+        if own || name.starts_with('.') || name.ends_with("-shm") || entry.metadata()?.len() == 0 {
+            continue;
+        }
+        // A log is read with its database only by changing what is here.
+        if name.ends_with("-wal") || name.ends_with("-journal") {
+            return Err(unknown(&path));
+        }
+        let mut uri = String::from("file:");
+        for byte in utf8(&path)?.bytes() {
+            match byte {
+                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'/' | b'.' | b'-' | b'_' => {
+                    uri.push(char::from(byte))
+                }
+                _ => uri.push_str(&format!("%{byte:02X}")),
+            }
+        }
+        uri.push_str("?immutable=1");
+        let conn = Connection::open_with_flags(
+            uri,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
+        )?;
+        keys.extend(asset_rows(&conn)?);
+    }
+    Ok(())
+}
+
+/// Delete the asset files only the library a restore replaced used: those of
+/// assets in `saved`, its pre-restore backup, that neither the restored
+/// `library` nor any other copy kept beside it has a row of. An asset's
+/// directory goes only when each file in it is in `saved` too; files nothing
+/// had a row of are not in `saved`, and stay. How many assets went.
+fn clear_replaced(library: &Library, saved: &Path) -> Result<usize> {
+    // The raw database: it has no asset files of its own.
+    if saved.extension().and_then(|e| e.to_str()) != Some(EXTENSION) {
+        return Ok(0);
+    }
+    let paths = library.paths();
+    let mut used = asset_rows(&library.reader())?;
+    let mut archive = ZipArchive::new(File::open(saved)?)
+        .map_err(|e| StoreError::invalid("pre-restore backup", e.to_string()))?;
+    let manifest: BackupManifest = serde_json::from_slice(&manifest_bytes(&mut archive)?)
+        .map_err(|e| StoreError::invalid("pre-restore backup", e.to_string()))?;
+    let mut held: HashMap<(&str, &str), HashMap<&str, u64>> = HashMap::new();
+    for file in &manifest.assets {
+        let Some((book, asset, name)) = asset_relative_path(&file.path) else {
+            continue;
+        };
+        let kept = archive
+            .by_name(&file.path)
+            .is_ok_and(|entry| entry.size() == file.size_bytes);
+        if kept && !used.contains(&asset_key(book, asset)) {
+            held.entry((book, asset))
+                .or_default()
+                .insert(name, file.size_bytes);
+        }
+    }
+    if held.is_empty() {
+        return Ok(0);
+    }
+    asset_rows_of_copies(&paths.safety_snapshots, &mut used)?;
+    let mut cleared = 0;
+    for ((book, asset), files) in held {
+        if used.contains(&asset_key(book, asset)) {
+            continue;
+        }
+        let dir = paths.assets.join(book).join(asset);
+        reject_symlinks(&paths.assets, book, asset, None)?;
+        let all_held = match fs::read_dir(&dir) {
+            Ok(mut entries) => entries.all(|entry| {
+                entry.is_ok_and(|entry| {
+                    let size = entry
+                        .file_name()
+                        .to_str()
+                        .and_then(|n| files.get(n))
+                        .copied();
+                    entry
+                        .metadata()
+                        .is_ok_and(|m| m.is_file() && Some(m.len()) == size)
+                })
+            }),
+            Err(_) => false,
+        };
+        if all_held {
+            library.delete_asset_files(book, asset)?;
+            cleared += 1;
+        }
+    }
+    Ok(cleared)
 }
 
 /// Check the backup at `package` and extract it into `root`'s staging
