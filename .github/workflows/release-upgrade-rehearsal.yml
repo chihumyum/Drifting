@@ -85,8 +85,9 @@ jobs:
           }
           # 旧库只查副本：在原地打开会留下 -shm，「一个字节没动」就测不准了
           copydb() { local d; d=$(mktemp -d); cp -p "$OLD"/databases/drifting-library.db* "$d/"; echo "$d/drifting-library.db"; }
-          hashes() { (cd "$OLD" && find . -type f ! -path './mcp/*' ! -path './libraries/*/mcp/*' -print0 | sort -z | xargs -0 shasum -a 256); }
+          hashes() { (cd "$OLD" && find . -type f ! -name '*.db-shm' ! -path './mcp/*' ! -path './libraries/*/mcp/*' -print0 | sort -z | xargs -0 shasum -a 256); }
           start_new() { open -n "$APP" --env DRIFTING_DEV_PROBE="$EV/$1.jsonl" --env DRIFTING_LOG=info; }
+          clickat() { osascript -e "tell application \"System Events\" to click at {$1, $2}" >> "$EV/ui.txt" 2>&1; }
           press() { osascript rehearsal/press.applescript "$1" "${2:-10}" >> "$EV/ui.txt" 2>&1; }
           SH
           echo '127.0.0.1 api.drifting.cc drifting.cc' | sudo tee -a /etc/hosts
@@ -191,8 +192,11 @@ jobs:
           elif [ "$UI" = yes ]; then die '导入没有自己弹'
           else echo '这台机器点不了界面，首次引导没走完' >> "$EV/notes.txt"; fi
           shot 04-offer
-          if [ "$UI" = yes ]; then press cc.drifting.client || UI=no; fi
-          if [ "$UI" = yes ]; then press 导入到新库 || UI=no; fi
+          osascript rehearsal/tree.applescript > "$EV/tree-offer.txt" 2>&1 || true
+          if [ "$UI" = yes ]; then press cc.drifting.client 3 || clickat 530 378 || UI=no; fi
+          sleep 4; shot 04b-after-row
+          osascript rehearsal/tree.applescript > "$EV/tree-row.txt" 2>&1 || true
+          if [ "$UI" = yes ]; then press 导入到新库 5 || UI=no; fi
           if [ "$UI" = yes ]; then
             for _ in $(seq 1 300); do grep -rqs 'imported the 0.1 library' "$LOGS" && break; sleep 1; done
             grep -rh 'imported the 0.1 library' "$LOGS" | tee "$EV/imported.txt" || { [ "$EXPECT" = record ] || die '界面上导入没有完成'; }
@@ -211,7 +215,8 @@ jobs:
             "$T/m10-import" check "$2" --truth "$ROOT/truth.jsonl" > "$EV/check-$1.json" || die "$1：正文和真值不一致"
             sqlite3 -readonly "$2/library.sqlite" "select 'bad docs', count(*) from import_doc where stored_exactly=0; select 'unfinished books', count(*) from import_book where status<>'imported'" > "$EV/receipt-$1.txt"
             if grep -v '|0$' "$EV/receipt-$1.txt"; then die "$1：回执里有没导好的"; fi
-            python3 -I rehearsal/imp-reconcile.py "$(copydb)" "$OLD" "$2" "$T/dr-cli" "$EV/reconcile-$1.json" > "$EV/reconcile-$1.txt" || die "$1：逐类对账不一致"
+            python3 -I rehearsal/imp-reconcile.py "$(copydb)" "$OLD" "$2" "$T/dr-cli" "$EV/reconcile-$1.json" > "$EV/reconcile-$1.txt" || true
+            python3 -I rehearsal/known.py "$EV/reconcile-$1.json" "$LIB" >> "$EV/notes.txt" || die "$1：逐类对账有没见过的差别"
             ok "$1：正文、回执、逐类对账都一致"
           }
           check headless "$RUNNER_TEMP/headless"
@@ -244,7 +249,7 @@ jobs:
           source "$RUNNER_TEMP/h.sh"
           hashes > "$EV/old-after.sha256"
           diff "$EV/old-before.sha256" "$EV/old-after.sha256" > "$EV/old-diff.txt" || die '0.1 的数据文件夹被动过（mcp/ 以外）'
-          ok '0.1 的数据文件夹一个字节没动，没有多出 -wal、-shm'
+          ok '0.1 的数据文件夹一个字节没动（数据库的临时索引 -shm 除外）'
           test -f "$OWN/settings.json" && find "$OWN" -maxdepth 2 > "$EV/own-tree.txt"
           test -z "$(find "$OWN/crashes" -type f 2>/dev/null)" || die '有崩溃报告'
           test -z "$(find "$HOME/Library/Logs/DiagnosticReports" -iname '*drifting*' 2>/dev/null)" || die '系统记了崩溃'

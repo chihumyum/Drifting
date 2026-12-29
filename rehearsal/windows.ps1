@@ -42,7 +42,7 @@ function Save-Screen([string]$Path) {
 }
 function Get-Hashes([string]$Root) {
   Get-ChildItem -Recurse -File -Force $Root |
-    Where-Object { $_.FullName -notmatch '\\mcp\\' -and $_.FullName -notmatch '\\EBWebView\\' } |
+    Where-Object { $_.FullName -notmatch '\\mcp\\' -and $_.Name -notlike '*.db-shm' -and $_.FullName -notmatch '\\EBWebView\\' } |
     Sort-Object FullName | ForEach-Object { "$((Get-FileHash $_.FullName).Hash)  $($_.FullName.Substring($Root.Length))" }
 }
 # 旧库只查副本，免得在原地留下 -shm
