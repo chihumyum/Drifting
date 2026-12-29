@@ -1678,7 +1678,6 @@
       "interface_text_size": "Interface text size",
       "interface_text_size_desc": "Adjust desktop interface text on this device. Manuscript text uses the editor font size.",
       "interface_text_small": "Smaller",
-      "interface_text_smallest": "Smallest",
       "interface_text_standard": "Standard",
       "light": "Light",
       "reduce_motion": "Turn off animations",

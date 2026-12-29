@@ -676,7 +676,6 @@ settings.appearance.interface_text_largest
 settings.appearance.interface_text_size
 settings.appearance.interface_text_size_desc
 settings.appearance.interface_text_small
-settings.appearance.interface_text_smallest
 settings.appearance.interface_text_standard
 settings.appearance.light
 settings.appearance.replay_guides

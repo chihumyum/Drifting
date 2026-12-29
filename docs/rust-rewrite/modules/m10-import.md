@@ -313,7 +313,7 @@ M3 Pro，release；机器同时在跑别的构建（最后一次跑时一分钟�
 | 0.1 键 | 新键 | 换算 |
 | --- | --- | --- |
 | `settings-storage.themeMode` | `appearance.theme`（账号） | `light` / `dark` / `system` 原样。0.1 默认浅色，新版默认跟随系统 |
-| `settings-storage.interfaceTextSize` | `appearance.interface_text_size`（本机） | 五档同名；0.1 存储版本低于 35 的先照 0.1 自己的改名换算（`small`→`smallest`、`standard`→`small`、`large`→`standard`） |
+| `settings-storage.interfaceTextSize` | `appearance.interface_text_size`（本机） | 同名，0.1 的「最小」读成一样大的「较小」；0.1 存储版本低于 35 的先照 0.1 自己的改名换算（`standard`→`small`、`large`→`standard`） |
 | `settings-storage.uiLocale` | `language.ui_locale`（账号） | 九种语言同一个码；和这台电脑的系统语言一样的不算选择（新版默认就跟系统） |
 | `settings-storage.bodyFontSize` | `editor.font_size`（账号） | px，两边都是 12–28 |
 | `settings-storage.lineHeight` | `editor.line_height`（账号） | 两边都是 1.0–2.0 |

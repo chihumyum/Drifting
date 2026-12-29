@@ -457,7 +457,6 @@ pub fn reduce_motion(switch: Option<bool>) -> Option<bool> {
 
 pub fn text_size(value: Option<&str>) -> TextSize {
     match value {
-        Some("smallest") => TextSize::Smallest,
         Some("small") => TextSize::Small,
         Some("large") => TextSize::Large,
         Some("largest") => TextSize::Largest,

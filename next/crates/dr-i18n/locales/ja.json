@@ -1663,7 +1663,6 @@
       "interface_text_size": "画面の文字サイズ",
       "interface_text_size_desc": "この端末のデスクトップ画面の文字サイズを調整します。原稿にはエディタの文字サイズが適用されます。",
       "interface_text_small": "小さめ",
-      "interface_text_smallest": "最小",
       "interface_text_standard": "標準",
       "light": "ライト",
       "reduce_motion": "アニメーションをオフにする",

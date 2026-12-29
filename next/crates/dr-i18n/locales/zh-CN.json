@@ -1653,7 +1653,6 @@
       "interface_text_size": "界面字号",
       "interface_text_size_desc": "调整此设备的桌面界面文字大小。正文使用编辑器中的字号设置。",
       "interface_text_small": "较小",
-      "interface_text_smallest": "最小",
       "interface_text_standard": "标准",
       "light": "浅色",
       "reduce_motion": "关闭动态效果",

@@ -1678,7 +1678,6 @@
       "interface_text_size": "Schriftgröße der Oberfläche",
       "interface_text_size_desc": "Passt die Schrift der Desktop-Oberfläche auf diesem Gerät an. Manuskripttext verwendet die Editor-Schriftgröße.",
       "interface_text_small": "Kleiner",
-      "interface_text_smallest": "Am kleinsten",
       "interface_text_standard": "Standard",
       "light": "Hell",
       "reduce_motion": "Animationen ausschalten",
