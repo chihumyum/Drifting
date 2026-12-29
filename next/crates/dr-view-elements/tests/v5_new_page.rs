@@ -645,11 +645,11 @@ fn a_chapter_made_from_the_row_lives_where_the_chapters_do(cx: &mut TestAppConte
     // Last in 书稿, as one made there is.
     ws.read_with(cx, |w, _| {
         let v = w.book.v3().unwrap();
-        let there = v
+        let mut there = v
             .entries
             .iter()
             .filter(|e| e.parent.as_ref() == Some(&ids.manuscript));
-        assert_eq!(there.last().unwrap().id, made);
+        assert_eq!(there.next_back().unwrap().id, made);
     });
     lib.undo_in(&dr_workspace::Actor::User, &book, None)
         .unwrap()
