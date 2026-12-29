@@ -1230,13 +1230,22 @@ impl AccountService {
         guard.clone()
     }
 
+    /// What the service offers to sign in with besides an email, asked when
+    /// the sign-in dialog opens (ACC-002: not at every start, which told the
+    /// service of everybody who never signs in). `None` when it did not say.
+    pub fn ask_providers(&self) -> Option<AuthProviders> {
+        let offered = self.client.providers(self.config.origin()?).ok()?;
+        self.state.lock().expect("account state lock").providers = offered;
+        Some(offered)
+    }
+
     /// Bootstrap session state against the Hosted origin (or settle immediately in local-only mode).
+    /// Without a session nothing is sent.
     pub fn bootstrap(&self) -> AccountState {
         let Some(origin) = self.config.origin() else {
             return self.state();
         };
 
-        let providers = self.client.providers(origin).unwrap_or_default();
         let rev_before = self.token_store.revision();
         let token = self.token_store.read(origin).ok().flatten();
 
@@ -1249,7 +1258,6 @@ impl AccountService {
                 .unwrap_or_else(|_| reg.local_library_dir(&self.data_dir));
             drop(held);
             let mut guard = self.state.lock().expect("account state lock");
-            guard.providers = providers;
             guard.status = SessionStatus::SignedOut;
             guard.user = None;
             guard.active_library_dir = dir;
@@ -1269,14 +1277,14 @@ impl AccountService {
                         .capture_if_revision(origin, rev_before, &new_tok);
                 }
                 let _ = self.profile_cache.write(origin, &user);
-                if let Ok(state) = self.apply_connected_user(user, Some(providers)) {
+                if let Ok(state) = self.apply_connected_user(user) {
                     return state;
                 }
                 self.state()
             }
-            Ok(None) => self.refused(rev_before, cached_user, Some(providers)),
+            Ok(None) => self.refused(rev_before, cached_user),
             Err(err) if err.code == AccountErrorCode::Unauthorized => {
-                self.refused(rev_before, cached_user, Some(providers))
+                self.refused(rev_before, cached_user)
             }
             Err(_) => {
                 if self.token_store.revision() != rev_before {
@@ -1284,7 +1292,6 @@ impl AccountService {
                 }
                 // Offline startup: preserve active account library and cached user profile.
                 let mut guard = self.state.lock().expect("account state lock");
-                guard.providers = providers;
                 guard.status = SessionStatus::Offline;
                 if guard.user.is_none() {
                     guard.user = cached_user;
@@ -1546,26 +1553,18 @@ impl AccountService {
         };
         let revision = self.token_store.revision();
         let cached = self.profile_cache.read(origin);
-        self.refused(revision, cached, None)
+        self.refused(revision, cached)
     }
 
     /// A 401: the session ran out, and the account library stays open for signing in
     /// again; or the account was deleted, on another device or by the operator, and
     /// its library is the local one from now on. Only the service's plain word that it
     /// was deleted counts as that.
-    fn refused(
-        &self,
-        revision: u64,
-        cached_user: Option<HostedUser>,
-        providers: Option<AuthProviders>,
-    ) -> AccountState {
+    fn refused(&self, revision: u64, cached_user: Option<HostedUser>) -> AccountState {
         // The author's own deletion under way: its answer settles this.
         let _deleting = self.deleting.lock().unwrap_or_else(|e| e.into_inner());
         if self.token_store.revision() != revision {
             return self.state();
-        }
-        if let Some(providers) = providers {
-            self.state.lock().expect("account state lock").providers = providers;
         }
         if let Some(origin) = self.config.origin()
             && let Some(subject) = self.subject(origin)
@@ -1606,6 +1605,16 @@ impl AccountService {
             .or_else(|| self.profile_cache.read(origin).map(|u| u.id))
             .or_else(|| self.library_account())
             .filter(|id| !id.trim().is_empty())
+    }
+
+    /// The id of the account whose library is the active one.
+    #[must_use]
+    pub fn library_account(&self) -> Option<String> {
+        let _held = registry_lock();
+        LibraryRegistry::load_or_init(&self.data_dir)
+            .ok()?
+            .active_account_subject()
+            .map(ToOwned::to_owned)
     }
 
     /// The account is gone: its library becomes the local one, and only then is the
@@ -1670,14 +1679,10 @@ impl AccountService {
         self.profile_cache
             .write(origin, &user)
             .map_err(|e| AccountError::new(AccountErrorCode::Unknown, e.to_string()))?;
-        self.apply_connected_user(user, None)
+        self.apply_connected_user(user)
     }
 
-    fn apply_connected_user(
-        &self,
-        user: HostedUser,
-        providers_override: Option<AuthProviders>,
-    ) -> Result<AccountState, AccountError> {
+    fn apply_connected_user(&self, user: HostedUser) -> Result<AccountState, AccountError> {
         let account_dir = {
             let _held = registry_lock();
             let mut reg = LibraryRegistry::load_or_init(&self.data_dir)
@@ -1685,21 +1690,8 @@ impl AccountService {
             reg.activate_account(&self.data_dir, &user.id)
                 .map_err(|e| AccountError::new(AccountErrorCode::Unknown, e.to_string()))?
         };
-    /// The id of the account whose library is the active one.
-    #[must_use]
-    pub fn library_account(&self) -> Option<String> {
-        let _held = registry_lock();
-        LibraryRegistry::load_or_init(&self.data_dir)
-            .ok()?
-            .active_account_subject()
-            .map(ToOwned::to_owned)
-    }
-
 
         let mut guard = self.state.lock().expect("account state lock");
-        if let Some(p) = providers_override {
-            guard.providers = p;
-        }
         guard.status = SessionStatus::Connected;
         guard.user = Some(user);
         guard.active_library_dir = account_dir;

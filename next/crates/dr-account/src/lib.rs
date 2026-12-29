@@ -279,8 +279,8 @@ mod tests {
         assert_eq!(late_err.code, AccountErrorCode::OAuthStateMismatch);
     }
 
-    /// `GET /api/auth/providers` names what the service offers; the welcome
-    /// screen and the dialog show Google by it.
+    /// `GET /api/auth/providers` names what the service offers; the dialog
+    /// shows Google by it.
     #[test]
     fn google_is_offered_when_the_service_names_it() {
         let server = FakeAuthServer::start();

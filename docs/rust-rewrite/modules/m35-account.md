@@ -15,7 +15,7 @@
    - **邮箱注册 + 6 位验证码验证**：支持重发验证码及 30 秒倒计时；邮件配额用尽或投递失败时明确提示作者仍可先在本机写作（2026-12-17 才真的接上，之前一律说「请检查邮箱和密码」，见下面「出错时说什么」）；
    - **邮箱 6 位验证码直接登录**（免密）；
    - **忘记密码**：发 6 位验证码并用新密码重置；
-   - **Google OAuth 登录**：当服务端 `GET /api/auth/providers` 声明支持 `google` 时显示按钮，生成 256 位随机 `state` 与 PKCE S256 `challenge` 落盘到 `<数据目录>/native-oauth-state.json`（有效期 10 分钟），用系统浏览器打开 `/api/auth/oauth-redirect/google`，通过 `drifting://auth/callback`（或开发 scheme `drifting-next-dev://auth/callback`）收一次性 `code`，在后台向 `/api/auth/native-exchange` 换取会话令牌。即使弹窗关掉或应用冷启动收到深链也能完成登录。
+   - **Google OAuth 登录**：打开登录对话框时才问服务端 `GET /api/auth/providers`（2026-12-29；以前 App 一启动就问，没登录也联网），声明支持 `google` 时显示按钮；没问到以前照样能用邮箱登录。欢迎卡上的「用 Google 继续」一直在，点了才问：服务端没有 Google、或者问不到，就停在登录对话框里。登录时生成 256 位随机 `state` 与 PKCE S256 `challenge` 落盘到 `<数据目录>/native-oauth-state.json`（有效期 10 分钟），用系统浏览器打开 `/api/auth/oauth-redirect/google`，通过 `drifting://auth/callback`（或开发 scheme `drifting-next-dev://auth/callback`）收一次性 `code`，在后台向 `/api/auth/native-exchange` 换取会话令牌。即使弹窗关掉或应用冷启动收到深链也能完成登录。
 4. **每个账号独立书库，本地书库永远保留**：
    - `<数据目录>/libraries.json` 维护本地书库（`id: "local"`，路径 `library/`）和各账号书库（`id: "account-<SHA-256(user.id)前16字节hex>"`，路径 `libraries/account-<hex>/`；登录时导入过 0.1 的账号改指导入的目录，见下文「登录状态下导入 0.1 的库」）；
    - 每次写完登记表，旁边留一份 `libraries.json.bak`（2026-12-28）：哪份书库是谁的只记在这里。登记表读不出或不见了，就用这一份放回去（读不出的那份改名 `libraries.json.unreadable-<毫秒>` 留着）；以前会从头写一份只有本机书库的，登录过的作者看到的是空书架；
@@ -241,7 +241,8 @@ cargo test -p dr-account --test real_server -- --ignored
 // 服务层（dr-account）：
 let config = dr_account::HostedConfig::for_build(&identity);
 let svc = dr_account::AccountService::new(config, data_dir, identity.url_scheme, secrets)?;
-let state = svc.bootstrap(); // 启动时后台校验 get-session + providers
+let state = svc.bootstrap(); // 启动时后台校验 get-session；没登录就一个请求都不发
+let providers = svc.ask_providers(); // 打开登录对话框时才问
 
 // 界面层（dr-view-account）：
 dr_view_account::init(dr_view_account::Service::for_build(&identity, data_dir), cx);

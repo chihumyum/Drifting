@@ -41,7 +41,7 @@ use futures::channel::oneshot;
 use gpui::{
     AnyElement, App, AppContext as _, BorrowAppContext as _, Context, Entity, Global,
     InteractiveElement as _, IntoElement, ParentElement, Render, RenderImage, SharedString, Styled,
-    Window, div, prelude::FluentBuilder as _, px,
+    Window, div, px,
 };
 use image::{Frame, RgbaImage};
 use smallvec::SmallVec;
@@ -281,9 +281,9 @@ pub fn init(mut service: Service, cx: &mut App) {
     }
     let initial_state = service.state.clone();
     cx.set_global(service);
-    if initial_state.hosted_configured {
     // Before the Markdown folder starts and a book opens.
     left_over::init(cx);
+    if initial_state.hosted_configured {
         notices::install(cx);
     }
 
@@ -567,9 +567,7 @@ fn open_auth(google: bool, signed_in: Option<Done>, window: &mut Window, cx: &mu
     });
     let view = cx.new(|cx| {
         let mut dialog = AuthDialog::new(close, window, cx);
-        if google {
-            dialog.start_google(cx);
-        }
+        dialog.ask_providers(google, cx);
         dialog
     });
     slot.set(Some(view.entity_id()));
@@ -989,10 +987,10 @@ pub fn apply_account_state(state: AccountState, cx: &mut App) {
         Settings::set_device_memory(cx, FIRST_RUN_ACCOUNT_SEEN_KEY, Some(true.into()));
     }
 
+    left_over::account_changed(&state, cx);
+
     let target_dir = state.active_library_dir.clone();
     let is_account_lib = state.is_account_library;
-
-    left_over::account_changed(&state, cx);
 
     let is_connected = state.status == SessionStatus::Connected;
     let shown_before = cx.update_global::<Service, _>(|svc, _| {
@@ -1589,9 +1587,6 @@ impl Step for WelcomeStep {
         let theme = Theme::of(window, cx);
         let p = theme.palette;
         let s = theme.scale;
-        let google_enabled = cx
-            .try_global::<Service>()
-            .is_some_and(|svc| svc.state.providers.google);
         // Only an account, or going on without one, answers it: whoever
         // closes the sign-in is back here.
         let answered: Done = Rc::new(move |window, cx| {
@@ -1599,7 +1594,7 @@ impl Step for WelcomeStep {
             done(window, cx);
         });
         if theme.touch() {
-            return phone_welcome(google_enabled, answered, &theme, window, cx);
+            return phone_welcome(answered, &theme, window, cx);
         }
         let (by_google, by_email, locally) = (answered.clone(), answered.clone(), answered);
 
@@ -1616,21 +1611,20 @@ impl Step for WelcomeStep {
                     .text_color(p.ink(1).solid())
                     .child(t(cx, keys::pre_alpha_guide::TITLE)),
             )
-            .when(google_enabled, |el| {
-                el.child(
-                    Button::new(
-                        "first-run-google",
-                        tf(
-                            cx,
-                            keys::auth::social::CONTINUE_WITH,
-                            &[("provider", &"Google")],
-                        ),
-                    )
-                    .on_click(move |_, window, cx| {
-                        open_auth(true, Some(by_google.clone()), window, cx);
-                    }),
+            // Whether the service offers it is asked in the dialog.
+            .child(
+                Button::new(
+                    "first-run-google",
+                    tf(
+                        cx,
+                        keys::auth::social::CONTINUE_WITH,
+                        &[("provider", &"Google")],
+                    ),
                 )
-            })
+                .on_click(move |_, window, cx| {
+                    open_auth(true, Some(by_google.clone()), window, cx);
+                }),
+            )
             .child(
                 div()
                     .flex()
@@ -1659,13 +1653,7 @@ impl Step for WelcomeStep {
 /// The welcome under a finger (the phone prototype's `fr`): the ways on one
 /// under the other, each across the card, the consent line under them. The
 /// sign-in's pages lie over it, and the way back from them is here.
-fn phone_welcome(
-    google: bool,
-    answered: Done,
-    theme: &Theme,
-    window: &mut Window,
-    cx: &mut App,
-) -> AnyElement {
+fn phone_welcome(answered: Done, theme: &Theme, window: &mut Window, cx: &mut App) -> AnyElement {
     let p = theme.palette;
     let account = |id: &'static str, label: SharedString, google: bool| {
         let answered = answered.clone();
@@ -1690,17 +1678,15 @@ fn phone_welcome(
                 .text_color(p.ink(1).solid())
                 .child(t(cx, keys::pre_alpha_guide::TITLE)),
         )
-        .when(google, |el| {
-            el.child(account(
-                "first-run-google",
-                tf(
-                    cx,
-                    keys::auth::social::CONTINUE_WITH,
-                    &[("provider", &"Google")],
-                ),
-                true,
-            ))
-        })
+        .child(account(
+            "first-run-google",
+            tf(
+                cx,
+                keys::auth::social::CONTINUE_WITH,
+                &[("provider", &"Google")],
+            ),
+            true,
+        ))
         .child(account(
             "first-run-email",
             t(cx, keys::first_run::EMAIL),
@@ -2022,6 +2008,70 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// ACC-002: a start without a session sends the service nothing. What it
+    /// offers to sign in with is asked when the dialog opens, which has the
+    /// form before the answer.
+    #[gpui::test]
+    fn signed_out_nothing_is_sent_until_the_sign_in_opens(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        let server = FakeAuthServer::start();
+        let tmp = TempDir::new().expect("tempdir");
+        let svc = Arc::new(
+            AccountService::new(
+                server.config(),
+                tmp.path(),
+                "cc.drifting.next.dev",
+                Arc::new(SecretStore::in_memory()),
+            )
+            .expect("hosted service"),
+        );
+        cx.update(|cx| {
+            let _ = dr_ui::fonts::register(cx);
+            dr_shell::init(
+                shell_info(),
+                Services::default(),
+                SettingsFile::in_memory(),
+                cx,
+            );
+            init(Service::with_service(svc), cx);
+        });
+        let window = cx.add_window(dr_shell::Workspace::new);
+        let cx = &mut gpui::VisualTestContext::from_window(*window, cx);
+        let draw = |cx: &mut gpui::VisualTestContext| {
+            cx.update(|window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            });
+        };
+        cx.run_until_parked();
+        draw(cx);
+        assert_eq!(server.request_count(), 0);
+
+        cx.update(open_auth_dialog);
+        draw(cx);
+        assert!(cx.debug_bounds("auth-to-signup").is_some());
+        assert!(cx.debug_bounds("auth-google").is_none());
+        cx.run_until_parked();
+        draw(cx);
+        assert_eq!(server.requests_to("GET", "/api/auth/providers"), 1);
+        assert_eq!(server.request_count(), 1);
+        assert!(cx.debug_bounds("auth-google").is_some());
+
+        // The welcome's Google button, of a service that does not offer it:
+        // the form.
+        server.set_google_enabled(false);
+        cx.update(open_auth_dialog_google);
+        cx.run_until_parked();
+        draw(cx);
+        assert!(cx.debug_bounds("auth-to-signup").is_some());
+        assert!(cx.debug_bounds("auth-google").is_none());
+        assert_eq!(cx.opened_url(), None);
+        server.set_google_enabled(true);
+        cx.update(open_auth_dialog_google);
+        cx.run_until_parked();
+        assert!(cx.opened_url().is_some());
     }
 
     #[gpui::test]
