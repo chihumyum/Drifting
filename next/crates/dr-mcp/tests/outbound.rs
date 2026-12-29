@@ -419,27 +419,32 @@ async fn dropping_close_ack_still_drains_an_entered_call_and_releases_library_cl
 }
 
 /// The App closes the manager when it quits: a server that takes the
-/// handshake and says nothing must not keep it.
+/// handshake and says nothing, or only begins to, must not keep it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_server_silent_at_the_handshake_does_not_hold_the_close() {
-    let f = Fixture::new();
-    let server = Server::new().await;
-    server.behavior(Behavior {
-        silent: true,
-        ..Default::default()
-    });
-    let saving = tokio::spawn(
-        f.manager
-            .save(f.book.to_string(), draft(&server.url, "silent")),
-    );
-    until(|| !server.requests().is_empty()).await;
-    tokio::time::timeout(Duration::from_secs(10), f.manager.begin_close())
-        .await
-        .expect("the silent server is not waited for")
-        .unwrap();
-    let _ = saving.await.unwrap();
-    f.shutdown().await;
-    server.close().await;
+    for stalled in [false, true] {
+        let f = Fixture::new();
+        let server = Server::new().await;
+        server.behavior(Behavior {
+            silent: !stalled,
+            stalled,
+            ..Default::default()
+        });
+        let saving = tokio::spawn(
+            f.manager
+                .save(f.book.to_string(), draft(&server.url, "silent")),
+        );
+        until(|| !server.requests().is_empty()).await;
+        // Its headers are here, if it sends any.
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        tokio::time::timeout(Duration::from_secs(10), f.manager.begin_close())
+            .await
+            .unwrap_or_else(|_| panic!("the server is not waited for ({stalled})"))
+            .unwrap();
+        let _ = saving.await.unwrap();
+        f.shutdown().await;
+        server.close().await;
+    }
 }
 
 /// Nor must one that is being connected, however far that is.

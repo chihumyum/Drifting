@@ -75,12 +75,14 @@ impl AgentPanel {
                     )
                 })
                 .children(said.map(|said| {
+                    let said = t(cx, said);
                     div()
                         .id(said_id)
                         .role(gpui::Role::Status)
+                        .aria_label(said.clone())
                         .type_px(s.caption, s.line_caption)
                         .text_color(p.ink(3).solid())
-                        .child(t(cx, said))
+                        .child(said)
                 }))
                 .into_any_element(),
         )

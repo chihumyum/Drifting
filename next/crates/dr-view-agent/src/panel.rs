@@ -2824,7 +2824,7 @@ impl AgentPanel {
         if turn == run.turn && run.state == State::Interrupted {
             column = column.child(
                 self.panel_card(
-                    "agent-interrupted",
+                    SharedString::from(format!("agent-interrupted-{}", run.session)),
                     false,
                     div()
                         .type_px(s.secondary, s.line_body)
@@ -2836,7 +2836,7 @@ impl AgentPanel {
             );
         }
         if turn == run.turn && matches!(run.state, State::Interrupted | State::Stopped) {
-            for activity in &run.tools {
+            for (ix, activity) in run.tools.iter().enumerate() {
                 let (Some(call), Some(result)) = (&activity.call, &activity.result) else {
                     continue;
                 };
@@ -2851,9 +2851,14 @@ impl AgentPanel {
                 );
                 column = column.child(
                     div()
-                        .id("agent-outcome-unknown")
+                        // A screen reader reads each of a conversation's.
+                        .id(SharedString::from(format!(
+                            "agent-outcome-unknown-{}-{ix}",
+                            run.session
+                        )))
                         .debug_selector(|| "agent-outcome-unknown".into())
                         .role(gpui::Role::Status)
+                        .aria_label(said.clone())
                         .type_px(s.secondary, s.line_body)
                         .text_color(p.ink(2).solid())
                         .child(text::wrapped(said)),
