@@ -431,12 +431,15 @@ fn install(
                         let _ = fs::remove_file(&temp);
                         return Err(unsafe_path());
                     }
-                    let mut result = after_exchange(&held, path, expected, stat)?;
+                    // The name holds nothing until the new file has it: first
+                    // that, and what was taken out is looked at after.
                     #[cfg(test)]
                     if let Some(mut hook) = seam::BEFORE_PUBLISH.take() {
                         hook(path);
                     }
-                    match publish_new(&temp, path) {
+                    let published = publish_new(&temp, path);
+                    let mut result = after_exchange(&held, path, expected, stat)?;
+                    match published {
                         Ok(installed_stat) => {
                             result.stat = installed_stat.unwrap_or(stat);
                         }
@@ -1041,6 +1044,36 @@ mod tests {
             });
             assert_eq!(fs::read(outside).unwrap(), b"untouched");
         }
+    }
+
+    /// Where two names cannot be swapped (Windows), nothing is done while the
+    /// name is empty: the old file is still there, whole, when the new one
+    /// takes it.
+    #[test]
+    fn portable_replacement_keeps_the_old_file_until_the_new_one_is_in_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("body.md");
+        fs::write(&path, b"before").unwrap();
+        seam::EXCHANGE_FAILS.set(true);
+        seam::BEFORE_PUBLISH.set(Some(Box::new(|path| {
+            assert!(!path.exists());
+            let kept = fs::read_dir(path.parent().unwrap())
+                .unwrap()
+                .any(|file| fs::read(file.unwrap().path()).unwrap() == b"before");
+            assert!(kept, "the old file went before the new one came");
+        })));
+        let result = write_checked(
+            dir.path(),
+            "body.md",
+            Some(&sha256_hex(b"before")),
+            b"app",
+            false,
+        )
+        .unwrap();
+        seam::EXCHANGE_FAILS.set(false);
+        assert!(result.published && result.displaced.is_none());
+        assert_eq!(fs::read(&path).unwrap(), b"app");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 
     #[test]
