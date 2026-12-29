@@ -640,7 +640,7 @@ DRIFTING_WINDOW_DISPLAY=secondary cargo drifting workspace scenario crates/dr-vi
 - **「暂不」**（Esc、点卡外面也是）：什么都不发，字留在原处，连接留着；交给 Agent 的批注上写的那句话，下次点开还在。下次再发时再问。
 - **不问、只是不跑**：主页自己看最近的改动、给对话起标题、长任务自己往下跑。
 - **设置「模型与 API」**：连着的每一家下面一行，「已同意发送内容」加「撤回同意」，或「还没同意发送内容」加「同意…」。撤回当场生效，正在发的断掉。断开、退出登录，同意一起清掉。
-- **记在哪**：这台设备的设置文件 `device.modules` 里的 `agent.consents`，每家记同意的时间和当时那份文字的版本；不跟账号走。换了账号登录时先问密钥要不要留（[m35「换账号时留下的东西」](m35-account.md)），没答以前谁都发不出去；选「全部移除」，同意也一起清掉。文字的意思变了（多发了一种内容、换了收件人）就把 `consent::VERSION` 加一，以前同意过的重新问。
+- **记在哪**：这台设备的设置文件 `device.modules` 里的 `agent.consents`，每家记同意的时间和当时那份文字的版本；不跟账号走。换了账号登录时先问密钥要不要留（[m35「换账号时留下的东西」](m35-account.md)），没答以前谁都发不出去。上一个人同意过的不算这个账号同意的：一问就清掉，留下密钥也要各家重新问一次。文字的意思变了（多发了一种内容、换了收件人）就把 `consent::VERSION` 加一，以前同意过的重新问。
 - **手机**：同一段话，是脚下的一张卡。
 
 代码：`src/consent.rs`（卡、设置里那一行、`agreed_or_ask`）、`src/connection.rs`（`consent_wanted`、`agree`、`withdraw`、`agreed_run_config`）、`dr-view-review/src/agent_bridge.rs` 的 `ready`。新加一处会发内容的按钮，在 `run_config_or_say` 后面接 `consent::agreed_or_ask`；忘了接，请求也出不去，只是作者看到的是一次失败。

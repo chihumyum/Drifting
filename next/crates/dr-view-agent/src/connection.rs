@@ -510,9 +510,12 @@ impl Connections {
             });
         });
         // What another account left here waits for the author's answer.
-        let consents = connections.service.driver.consents().clone();
-        consents.hold(left_over::held(cx));
-        left_over::on_hold(cx, move |on, _| consents.hold(on));
+        let this = cx.weak_entity();
+        left_over::on_hold(cx, move |on, cx| {
+            this.update(cx, |connections, cx| connections.hold(on, cx))
+                .ok();
+        });
+        connections.hold(left_over::held(cx), cx);
         connections.refresh(cx);
         connections
     }
@@ -666,6 +669,23 @@ impl Connections {
         kept.remove(&recipient.id());
         consent::write(&kept, cx);
         cx.notify();
+    }
+
+    /// Another account signed in, and has not said whether it goes on with
+    /// what is connected here: nothing is sent. What the one before agreed
+    /// to is not theirs: kept or not, each provider is asked about again.
+    fn hold(&mut self, on: bool, cx: &mut Context<Self>) {
+        let consents = self.service.driver.consents();
+        consents.hold(on);
+        if on {
+            for recipient in consent::read(cx).keys() {
+                if let Some(recipient) = Recipient::from_id(recipient) {
+                    consents.withdraw(&recipient);
+                }
+            }
+            consent::write(&Default::default(), cx);
+            cx.notify();
+        }
     }
 
     fn save(&self, cx: &mut App) {
