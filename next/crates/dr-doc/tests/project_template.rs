@@ -6,7 +6,9 @@ use dr_doc::project_template::{
     write_prose_paragraphs,
 };
 use dr_doc::prose::{EmbedKind, ProseDoc};
-use dr_doc::v3::{novel_project_template_source, novel_project_template_value};
+use dr_doc::v3::{
+    novel_project_template_source, novel_project_template_value, novel_project_template_value_in,
+};
 use dr_model::id::{
     AssetId, BodyDocId, EmbedId, EntryId, EntryTemplateId, ModuleId, ProjectTemplateDocId,
 };
@@ -42,6 +44,90 @@ fn builtin_novel_template_passes_unified_validator_and_round_trips() {
     assert_eq!(src.id, "builtin:novel");
     // Version 5 uses project-wide relations and project-level guidance.
     assert_eq!(src.version, 5);
+}
+
+/// TPL-012: a project's skeleton was in simplified Chinese whatever the
+/// interface language. Only names change with it: every id, setting, stored
+/// option and what the Agent is told are the same, and every name there is
+/// has a translation.
+#[test]
+fn the_builtin_template_is_named_in_the_interface_language() {
+    let zh = novel_project_template_value();
+    for same in ["zh-CN", "zh-Hans", "tlh"] {
+        assert_eq!(novel_project_template_value_in(same), zh, "{same}");
+    }
+    let names = |v: &dr_model::project_template::ProjectTemplateValue| {
+        let mut out = vec![v.name.clone(), v.description.clone()];
+        out.extend(v.entries.iter().map(|e| e.title.clone()));
+        out.extend(v.views.iter().map(|v| v.name.clone()));
+        for t in &v.templates {
+            out.push(t.name.clone());
+            out.extend(t.agent.iter().map(|a| a.name.clone()));
+            for m in &t.modules {
+                out.push(m.name.clone());
+                out.extend(m.config.defs.iter().map(|d| d.name.clone()));
+            }
+            for verb in &t.verbs {
+                out.extend([verb.name.clone(), verb.description.clone()]);
+            }
+        }
+        out
+    };
+    // Where the names are, the rest of a value compares without them.
+    let nameless = |v: &dr_model::project_template::ProjectTemplateValue| {
+        let mut v = v.clone();
+        v.locale.clear();
+        v.name.clear();
+        v.description.clear();
+        v.project.agent.as_mut().unwrap().name.clear();
+        v.entries.iter_mut().for_each(|e| e.title.clear());
+        v.views.iter_mut().for_each(|v| v.name.clear());
+        for t in &mut v.templates {
+            t.name.clear();
+            t.agent.iter_mut().for_each(|a| a.name.clear());
+            for m in &mut t.modules {
+                m.name.clear();
+                m.config.defs.iter_mut().for_each(|d| d.name.clear());
+            }
+            for verb in &mut t.verbs {
+                verb.name.clear();
+                verb.description.clear();
+            }
+        }
+        v
+    };
+    for locale in ["zh-TW", "en", "ja", "ko", "es", "de", "fr", "pt-BR"] {
+        let value = novel_project_template_value_in(locale);
+        validate_project_template_value(&value).unwrap_or_else(|e| panic!("{locale}: {e}"));
+        assert_eq!(value.locale, locale);
+        assert_eq!(nameless(&value), nameless(&zh), "{locale}");
+        let said = names(&value);
+        assert_eq!(said.len(), names(&zh).len());
+        if !["zh-TW", "ja"].contains(&locale) {
+            let chinese = |s: &&String| s.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c));
+            let left: Vec<_> = said.iter().filter(chinese).collect();
+            assert!(left.is_empty(), "{locale}: {left:?}");
+        }
+        // Two things of one kind beside each other are told apart.
+        let titles: std::collections::BTreeSet<_> =
+            value.entries.iter().map(|e| &e.title).collect();
+        assert_eq!(titles.len(), value.entries.len(), "{locale}");
+    }
+    let tw = novel_project_template_value_in("zh-TW");
+    let titles: Vec<_> = tw.entries.iter().map(|e| e.title.as_str()).collect();
+    assert_eq!(
+        titles,
+        [
+            "書稿",
+            "構想",
+            "要素",
+            "人物",
+            "地點",
+            "道具",
+            "組織",
+            "故事線"
+        ]
+    );
 }
 
 /// TPL-030: the tree was read again for each entry made, and a reading costs

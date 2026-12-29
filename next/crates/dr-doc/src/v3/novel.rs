@@ -11,6 +11,7 @@
 //! reaches an existing book (author, 2026-11-13).
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::sync::LazyLock;
 
 use dr_model::id::{EntryId, EntryTemplateId, ModuleId, TabId, TimelineViewId};
 use dr_model::pos::PosKey;
@@ -48,6 +49,70 @@ pub fn novel_project_template_value() -> dr_model::project_template::ProjectTemp
         NOVEL_PROJECT_TEMPLATE_VERSION,
     )
     .expect("built-in novel project template must pass the canonical project template validator")
+}
+
+/// What the skeleton is called in the other interface languages, by
+/// language, then by what it names and its name in [`novel_project_template`]
+/// (an entry template by its id: two of them have one name).
+static NOVEL_NAMES: LazyLock<BTreeMap<String, BTreeMap<String, String>>> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("novel_names.json")).expect("the built-in names are JSON")
+});
+
+/// [`novel_project_template_value`] as an author whose interface is in
+/// `locale` (its BCP 47 code) gets it: the names of entries, templates,
+/// modules, fields, commands and the view in that language. They are written
+/// into the new book and are the author's from then on. The ids, the stored
+/// values of options and what the Agent is told stay as they are, as
+/// everything does for simplified Chinese and a language there is no list
+/// for.
+pub fn novel_project_template_value_in(
+    locale: &str,
+) -> dr_model::project_template::ProjectTemplateValue {
+    let mut value = novel_project_template_value();
+    let Some(names) = NOVEL_NAMES.get(locale) else {
+        return value;
+    };
+    let rename = |name: &mut String, key: String| match names.get(&key) {
+        Some(said) => name.clone_from(said),
+        None => debug_assert!(false, "no {locale} name for {key}"),
+    };
+    value.locale = locale.to_owned();
+    rename(&mut value.name, "project".into());
+    rename(&mut value.description, "project.about".into());
+    if let Some(agent) = &mut value.project.agent {
+        agent.name.clone_from(&value.name);
+    }
+    for entry in &mut value.entries {
+        let key = format!("entry.{}", entry.title);
+        rename(&mut entry.title, key);
+    }
+    for view in &mut value.views {
+        let key = format!("view.{}", view.name);
+        rename(&mut view.name, key);
+    }
+    for template in &mut value.templates {
+        rename(&mut template.name, format!("template.{}", template.id));
+        if let Some(agent) = &mut template.agent {
+            agent.name.clone_from(&template.name);
+        }
+        for module in &mut template.modules {
+            let key = format!("module.{}", module.name);
+            rename(&mut module.name, key);
+            for field in &mut module.config.defs {
+                let key = format!("field.{}", field.name);
+                rename(&mut field.name, key);
+            }
+        }
+        for verb in &mut template.verbs {
+            let (name, about) = (
+                format!("verb.{}", verb.name),
+                format!("about.{}", verb.description),
+            );
+            rename(&mut verb.name, name);
+            rename(&mut verb.description, about);
+        }
+    }
+    value
 }
 
 // ---- Stable built-in template IDs ----------------------------------------

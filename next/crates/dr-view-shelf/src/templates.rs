@@ -110,7 +110,9 @@ impl NewProjectModal {
             jobs,
             ws,
             focus: cx.focus_handle(),
-            builtin: dr_doc::v3::novel_project_template_value(),
+            builtin: dr_doc::v3::novel_project_template_value_in(
+                dr_shell::strings::Strings::get(cx).locale().code(),
+            ),
             my_templates,
             my_open: true,
             selected: TemplatePick::Builtin,
@@ -303,6 +305,7 @@ impl NewProjectModal {
             return;
         };
         let name = t(cx, keys::project_picker::desk::UNTITLED).to_string();
+        let locale = Some(self.builtin.locale.clone());
         let template = match &self.selected {
             TemplatePick::Builtin => None,
             TemplatePick::Library(id) => Some(ProjectCreateTemplate::Library {
@@ -326,6 +329,7 @@ impl NewProjectModal {
                                 name,
                                 summary: String::new(),
                                 template,
+                                locale,
                             },
                         )
                         .map(|o| o.output.id)

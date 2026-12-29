@@ -30,6 +30,10 @@ pub struct BookCreateIn {
     /// Optional project template; omitted uses the built-in writing template.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub template: Option<crate::commands::v3::types::ProjectCreateTemplate>,
+    /// The language of the built-in template's names (`en`, `pt-BR`, …);
+    /// simplified Chinese when omitted. Another template keeps its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub locale: Option<String>,
 }
 
 impl<'de> Deserialize<'de> for BookCreateIn {
@@ -47,6 +51,8 @@ impl<'de> Deserialize<'de> for BookCreateIn {
             template_id: Option<String>,
             #[serde(default)]
             source: Option<crate::commands::v3::types::ProjectTemplateRef>,
+            #[serde(default)]
+            locale: Option<String>,
         }
 
         let raw = RawBookCreateIn::deserialize(deserializer)?;
@@ -81,6 +87,7 @@ impl<'de> Deserialize<'de> for BookCreateIn {
             name: raw.name,
             summary: raw.summary,
             template,
+            locale: raw.locale,
         })
     }
 }
@@ -106,6 +113,9 @@ impl JsonSchema for BookCreateIn {
             /// Optional provenance recorded in `project.source` when `template` is a canonical template value.
             #[serde(default, skip_serializing_if = "Option::is_none")]
             source: Option<crate::commands::v3::types::ProjectTemplateRef>,
+            /// The language of the built-in template's names (`en`, `pt-BR`, …); simplified Chinese when omitted. Another template keeps its own.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            locale: Option<String>,
         }
         BookCreateInSchema::json_schema(generator)
     }

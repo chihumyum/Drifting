@@ -15361,6 +15361,13 @@ expression: json
         }
       },
       "properties": {
+        "locale": {
+          "description": "The language of the built-in template's names (`en`, `pt-BR`, …); simplified Chinese when omitted. Another template keeps its own.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "name": {
           "type": "string"
         },
