@@ -7,6 +7,7 @@ pub mod dialog;
 pub mod left_over;
 pub mod notices;
 pub mod settings_view;
+pub mod shares;
 pub mod sync_mark;
 
 use std::cell::RefCell;

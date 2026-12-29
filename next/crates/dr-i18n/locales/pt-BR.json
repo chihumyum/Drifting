@@ -2080,6 +2080,19 @@
       "unavailable": "Esta compilação não tem chave de assinatura do atualizador e não pode buscar atualizações. Versões baixadas do GitHub podem."
     }
   },
+  "shareLink": {
+    "failed": "A ação não foi concluída. Verifique a conexão e tente novamente.",
+    "listEmpty": "Nada foi compartilhado ainda",
+    "open": "Abrir",
+    "reauth": "Sua sessão expirou. Entre novamente e tente outra vez.",
+    "stop": "Parar de compartilhar"
+  },
+  "sharedLinks": {
+    "elsewhere": "Um projeto que não está neste dispositivo",
+    "stopAbout": "O link deixa de funcionar. Não é possível desfazer.",
+    "stopTitle": "Parar de compartilhar “{{title}}”?",
+    "title": "Links compartilhados"
+  },
   "shell_ui": {
     "add_fact": "Adicionar campo",
     "back_plain": "Voltar",

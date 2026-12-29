@@ -2080,6 +2080,19 @@
       "unavailable": "Cette version n’a pas de clé de signature de mise à jour et ne peut pas en rechercher. Les versions téléchargées depuis GitHub le permettent."
     }
   },
+  "shareLink": {
+    "failed": "L’action n’a pas abouti. Vérifiez la connexion et réessayez.",
+    "listEmpty": "Aucun partage pour le moment",
+    "open": "Ouvrir",
+    "reauth": "Votre session a expiré. Reconnectez-vous et réessayez.",
+    "stop": "Arrêter le partage"
+  },
+  "sharedLinks": {
+    "elsewhere": "Un projet absent de cet appareil",
+    "stopAbout": "Le lien ne fonctionnera plus. Cette action est irréversible.",
+    "stopTitle": "Ne plus partager « {{title}} » ?",
+    "title": "Liens partagés"
+  },
   "shell_ui": {
     "add_fact": "Ajouter un champ",
     "back_plain": "Retour",

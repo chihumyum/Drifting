@@ -1310,5 +1310,11 @@
     "title": "刪除此對話？",
     "here": "刪除後無法復原。",
     "elsewhere": "其他裝置和雲端也會一併刪除，無法復原。"
+  },
+  "sharedLinks": {
+    "title": "已分享的連結",
+    "stopTitle": "停止分享「{{title}}」？",
+    "stopAbout": "連結會失效，停止後無法復原。",
+    "elsewhere": "不在這台裝置上的專案"
   }
 }

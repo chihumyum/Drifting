@@ -1351,5 +1351,11 @@
     "title": "¿Eliminar esta conversación?",
     "here": "No se puede deshacer.",
     "elsewhere": "También se elimina en sus otros dispositivos y en la nube. No se puede deshacer."
+  },
+  "sharedLinks": {
+    "title": "Enlaces compartidos",
+    "stopTitle": "¿Dejar de compartir «{{title}}»?",
+    "stopAbout": "El enlace dejará de funcionar. No se puede deshacer.",
+    "elsewhere": "Un proyecto que no está en este dispositivo"
   }
 }

@@ -15,6 +15,7 @@ pub mod oauth;
 pub mod preferences;
 pub mod profile;
 pub mod session;
+pub mod shares;
 
 pub use client::{
     AccountError, AccountService, AccountState, AuthProviders, HostedClient, OtpPurpose,
@@ -46,6 +47,7 @@ pub use profile::{
     validate_password_change, validate_profile_name,
 };
 pub use session::{HOSTED_PROFILE_FILE, ProfileCache, SessionStatus, SessionTokenStore};
+pub use shares::Share;
 
 #[cfg(test)]
 mod tests {

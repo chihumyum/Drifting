@@ -157,6 +157,17 @@
 
 **测试**：`dr-view-account/src/left_over/tests.rs`；`dr-agent-providers` 的 `while_held_nothing_leaves_for_anybody`；`dr-view-agent/tests/consent.rs` 的 `what_another_account_left_sends_nothing_and_can_be_removed`（本机假服务数请求）、`tests/mcp_lifecycle.rs` 的 `another_accounts_connections_see_no_book_until_the_answer`；`dr-shell/src/mirror/tests.rs` 的 `another_accounts_folder_waits_and_keeps_its_files`。
 
+## 已分享的链接（2026-12-29）
+
+0.1 能把一章分享成网页，新版不能新建，可是以前分享出去的还开着。所以「设置 → 账号」里多一行「已分享的链接」：能看、能停，不能新建、更新、评论。
+
+- 只在服务端说这个账号还有分享时出现；没有、问不到、服务端没有这个功能，都没有这一行。打开「设置 → 账号」、连着账号时问一次。
+- 点开列出每条的标题和它所属的项目（按 0.1 的项目 id 在这个书库里找名字，导入保留这个 id；找不到写「不在这台设备上的项目」），后面「打开」（用系统浏览器）和「停止分享」。
+- 「停止分享」先问一句：链接会失效，停止后不能恢复。服务端答「已删除」（或者它本来就没有了）才从列表里去掉；断网、报错就留着，写「操作没有完成，请检查网络后重试。」，登录过期写要重新登录。
+- 接口是 0.1 用的那两条：`GET /api/share/v1/shares`、`DELETE /api/share/v1/shares/{id}`。网页地址是服务源加 `/s/<token>`。
+
+**代码**：`dr-account/src/shares.rs`、`dr-view-account/src/shares.rs`、`settings_view.rs`（电脑）、`settings_view/phone.rs`（手机）。**测试**：`links_are_listed_and_stopped`、`what_0_1_shared_can_be_stopped`、`what_0_1_shared_can_be_stopped_on_a_phone`、`without_links_there_is_no_line`。
+
 ## 注销账号（2026-12-25）
 
 作者在 App 里自己注销账号：往账号邮箱寄一个只用来注销的 6 位验证码，填对了服务端当场删掉这个账号的全部数据。**本机的书一本都不动。** 协议以服务端的 `docs/account-deletion-v1.md` 为准。

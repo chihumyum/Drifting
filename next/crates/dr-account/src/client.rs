@@ -21,6 +21,7 @@ use crate::profile::{
     validate_password_change, validate_profile_name,
 };
 use crate::session::{ProfileCache, SessionStatus, SessionTokenStore};
+use crate::shares::{self, Share};
 
 const HTTP_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -932,6 +933,71 @@ impl HostedClient {
         }
     }
 
+    /// The links the account shares ([`crate::shares`]); none from a service
+    /// without them.
+    pub fn shares(&self, origin: &HostedOrigin, token: &str) -> Result<Vec<Share>, AccountError> {
+        #[cfg(not(feature = "network"))]
+        {
+            let _ = (origin, token);
+            return Err(AccountError::new(
+                AccountErrorCode::HostedNotConfigured,
+                "network feature disabled",
+            ));
+        }
+        #[cfg(feature = "network")]
+        {
+            let resp = self
+                .http
+                .get(origin.endpoint(shares::SHARES_PATH))
+                .bearer_auth(token)
+                .send()
+                .map_err(map_network_err)?;
+            if resp.status().as_u16() == 404 {
+                return Ok(Vec::new());
+            }
+            if !resp.status().is_success() {
+                return Err(parse_error_response(resp));
+            }
+            shares::parse_shares(&resp.text().map_err(map_network_err)?)
+        }
+    }
+
+    /// Stops the link `id`. `Ok` is the service's word that it no longer
+    /// opens; one it does not know was stopped before.
+    pub fn stop_share(
+        &self,
+        origin: &HostedOrigin,
+        token: &str,
+        id: &str,
+    ) -> Result<(), AccountError> {
+        #[cfg(not(feature = "network"))]
+        {
+            let _ = (origin, token, id);
+            return Err(AccountError::new(
+                AccountErrorCode::HostedNotConfigured,
+                "network feature disabled",
+            ));
+        }
+        #[cfg(feature = "network")]
+        {
+            let path = shares::share_path(id)
+                .ok_or_else(|| AccountError::new(AccountErrorCode::Unknown, "not a link's id"))?;
+            let resp = self
+                .http
+                .delete(origin.endpoint(&path))
+                .bearer_auth(token)
+                .send()
+                .map_err(map_network_err)?;
+            if resp.status().as_u16() == 404 {
+                return Ok(());
+            }
+            if !resp.status().is_success() {
+                return Err(parse_error_response(resp));
+            }
+            shares::parse_stopped(&resp.text().map_err(map_network_err)?)
+        }
+    }
+
     /// Whether the account with this id was deleted. Needs no session.
     pub fn is_account_deleted(
         &self,
@@ -1496,6 +1562,18 @@ impl AccountService {
         guard.active_library_dir = local_dir;
         guard.is_account_library = false;
         Ok(guard.clone())
+    }
+
+    /// The links the signed-in account shares, and stopping one of them.
+    pub fn shares(&self) -> Result<Vec<Share>, AccountError> {
+        let origin = self.require_origin()?;
+        self.client.shares(origin, &self.require_token(origin)?)
+    }
+
+    pub fn stop_share(&self, id: &str) -> Result<(), AccountError> {
+        let origin = self.require_origin()?;
+        self.client
+            .stop_share(origin, &self.require_token(origin)?, id)
     }
 
     /// Mails the signed-in account the code that deletes it.

@@ -81,6 +81,21 @@ impl AccountSettingsView {
                 .on_click(move |_, window, cx| open(Opens::Password, &entity, window, cx)),
             );
         }
+        if connected && !self.shares.is_empty() {
+            let entity = cx.entity();
+            slip = slip.child(
+                press_line(
+                    "account-shares",
+                    t(cx, keys::shared_links::TITLE),
+                    theme.palette.ink(1).solid(),
+                    true,
+                    theme,
+                )
+                .on_click(move |_, window, cx| {
+                    entity.update(cx, |v, cx| v.open_shares(window, cx))
+                }),
+            );
+        }
         slip.child(
             press_line(
                 "account-sync-disconnect",

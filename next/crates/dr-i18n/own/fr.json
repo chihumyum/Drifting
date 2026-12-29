@@ -1351,5 +1351,11 @@
     "title": "Supprimer cette conversation ?",
     "here": "Cette action est irréversible.",
     "elsewhere": "Elle est aussi supprimée sur vos autres appareils et dans le cloud. Cette action est irréversible."
+  },
+  "sharedLinks": {
+    "title": "Liens partagés",
+    "stopTitle": "Ne plus partager « {{title}} » ?",
+    "stopAbout": "Le lien ne fonctionnera plus. Cette action est irréversible.",
+    "elsewhere": "Un projet absent de cet appareil"
   }
 }

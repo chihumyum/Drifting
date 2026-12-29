@@ -2043,6 +2043,19 @@
       "unavailable": "此版本沒有更新簽署金鑰，無法檢查更新。從 GitHub 下載的發行版可使用更新功能。"
     }
   },
+  "shareLink": {
+    "failed": "操作未完成。請檢查連線後重試。",
+    "listEmpty": "尚未分享任何內容",
+    "open": "開啟",
+    "reauth": "登入已過期，請重新登入後再試。",
+    "stop": "停止分享"
+  },
+  "sharedLinks": {
+    "elsewhere": "不在這台裝置上的專案",
+    "stopAbout": "連結會失效，停止後無法復原。",
+    "stopTitle": "停止分享「{{title}}」？",
+    "title": "已分享的連結"
+  },
   "shell_ui": {
     "add_fact": "新增欄位",
     "back_plain": "返回",

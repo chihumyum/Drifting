@@ -2080,6 +2080,19 @@
       "unavailable": "Esta compilación no tiene clave de firma del actualizador y no puede buscar actualizaciones. Las versiones descargadas de GitHub sí pueden."
     }
   },
+  "shareLink": {
+    "failed": "No se completó la acción. Comprueba la conexión y vuelve a intentarlo.",
+    "listEmpty": "Aún no has compartido nada",
+    "open": "Abrir",
+    "reauth": "Tu sesión ha caducado. Inicia sesión de nuevo y reintenta.",
+    "stop": "Dejar de compartir"
+  },
+  "sharedLinks": {
+    "elsewhere": "Un proyecto que no está en este dispositivo",
+    "stopAbout": "El enlace dejará de funcionar. No se puede deshacer.",
+    "stopTitle": "¿Dejar de compartir «{{title}}»?",
+    "title": "Enlaces compartidos"
+  },
   "shell_ui": {
     "add_fact": "Añadir campo",
     "back_plain": "Volver",

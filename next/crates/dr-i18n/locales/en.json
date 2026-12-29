@@ -2059,6 +2059,19 @@
       "unavailable": "This build has no updater signing key, so it cannot check for updates. Releases downloaded from GitHub can."
     }
   },
+  "shareLink": {
+    "failed": "That did not finish. Check the connection and try again.",
+    "listEmpty": "Nothing is shared yet",
+    "open": "Open",
+    "reauth": "Your sign-in expired. Sign in again and retry.",
+    "stop": "Stop sharing"
+  },
+  "sharedLinks": {
+    "elsewhere": "A project not on this device",
+    "stopAbout": "The link stops working. This cannot be undone.",
+    "stopTitle": "Stop sharing “{{title}}”?",
+    "title": "Shared links"
+  },
   "shell_ui": {
     "add_fact": "Add fact",
     "back_plain": "Back",

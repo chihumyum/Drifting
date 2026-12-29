@@ -1305,5 +1305,11 @@
     "title": "删除这条对话？",
     "here": "删除后不能恢复。",
     "elsewhere": "其他设备和云端也会一起删除，不能恢复。"
+  },
+  "sharedLinks": {
+    "title": "已分享的链接",
+    "stopTitle": "停止分享「{{title}}」？",
+    "stopAbout": "链接会失效，停止后不能恢复。",
+    "elsewhere": "不在这台设备上的项目"
   }
 }

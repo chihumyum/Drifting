@@ -2059,6 +2059,19 @@
       "unavailable": "Dieser Build hat keinen Updater-Signaturschlüssel und kann nicht nach Updates suchen. Von GitHub heruntergeladene Versionen können dies."
     }
   },
+  "shareLink": {
+    "failed": "Die Aktion wurde nicht abgeschlossen. Verbindung prüfen und erneut versuchen.",
+    "listEmpty": "Noch keine Freigaben",
+    "open": "Öffnen",
+    "reauth": "Deine Sitzung ist abgelaufen. Bitte erneut anmelden und versuchen.",
+    "stop": "Freigabe beenden"
+  },
+  "sharedLinks": {
+    "elsewhere": "Ein Projekt, das nicht auf diesem Gerät ist",
+    "stopAbout": "Der Link funktioniert dann nicht mehr. Das lässt sich nicht rückgängig machen.",
+    "stopTitle": "„{{title}}“ nicht mehr teilen?",
+    "title": "Geteilte Links"
+  },
   "shell_ui": {
     "add_fact": "Feld hinzufügen",
     "back_plain": "Zurück",

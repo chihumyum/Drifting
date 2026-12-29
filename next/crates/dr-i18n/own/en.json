@@ -1337,5 +1337,11 @@
     "title": "Delete this conversation?",
     "here": "This cannot be undone.",
     "elsewhere": "It is deleted on your other devices and in the cloud too. This cannot be undone."
+  },
+  "sharedLinks": {
+    "title": "Shared links",
+    "stopTitle": "Stop sharing “{{title}}”?",
+    "stopAbout": "The link stops working. This cannot be undone.",
+    "elsewhere": "A project not on this device"
   }
 }

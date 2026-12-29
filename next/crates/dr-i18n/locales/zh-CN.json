@@ -2034,6 +2034,19 @@
       "unavailable": "这个构建没有内置更新签名公钥，不能检查更新。从 GitHub Releases 下载的正式版可以。"
     }
   },
+  "shareLink": {
+    "failed": "操作没有完成，请检查网络后重试。",
+    "listEmpty": "还没有分享的内容",
+    "open": "打开",
+    "reauth": "登录已过期，请重新登录后再试。",
+    "stop": "停止分享"
+  },
+  "sharedLinks": {
+    "elsewhere": "不在这台设备上的项目",
+    "stopAbout": "链接会失效，停止后不能恢复。",
+    "stopTitle": "停止分享「{{title}}」？",
+    "title": "已分享的链接"
+  },
   "shell_ui": {
     "add_fact": "添加字段",
     "back_plain": "返回",
