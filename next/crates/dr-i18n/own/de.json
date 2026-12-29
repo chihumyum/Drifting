@@ -1158,7 +1158,15 @@
     "notPictureOrPdf": "kein Bild und kein PDF",
     "unreadable": "das Bild ist beschädigt",
     "someSkipped": "{{count}} Dateien wurden nicht hinzugefügt: {{names}}",
-    "lockedPdf": "Dieses PDF ist passwortgeschützt und lässt sich hier nicht öffnen."
+    "lockedPdf": "Dieses PDF ist passwortgeschützt und lässt sich hier nicht öffnen.",
+    "purgeTitle": "„{{name}}“ endgültig löschen?",
+    "emptyTrashTitle": "„Zuletzt gelöscht“ leeren?",
+    "purgeEntries_one": "{{count}} Eintrag wird endgültig gelöscht. Nicht rückgängig zu machen.",
+    "purgeEntries_other": "{{count}} Einträge werden endgültig gelöscht. Nicht rückgängig zu machen.",
+    "purgeFiles_one": "{{count}} Datei wird endgültig gelöscht. Nicht rückgängig zu machen.",
+    "purgeFiles_other": "{{count}} Dateien werden endgültig gelöscht. Nicht rückgängig zu machen.",
+    "purgeFinal": "Nicht rückgängig zu machen.",
+    "trashKept": "Einträge bleiben hier, bis du sie löschst."
   },
   "v5Fill": {
     "attached": "Angehängt",

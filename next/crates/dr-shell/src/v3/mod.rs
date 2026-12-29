@@ -21,6 +21,7 @@ pub mod level_switch;
 pub mod manage;
 pub mod mark;
 pub mod page;
+pub mod purge;
 pub mod sidebar;
 pub mod tab_fill;
 pub mod tabs;

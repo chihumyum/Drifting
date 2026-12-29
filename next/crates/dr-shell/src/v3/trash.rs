@@ -6,9 +6,11 @@
 //! `entry.restore` puts it, which may be further up than where it lived).
 //! What went in with an entry is folded under it with the usual triangle,
 //! and can be restored on its own. A row's hover card has 「恢复」 and
-//! 「永久删除」, neither asking first; a restored entry's row flashes once
+//! 「永久删除」; the second, and 「清空」 on the head, asks first
+//! (`purge.rs`, the author, 2026-12-29). A restored entry's row flashes once
 //! where it now is, and nothing else is said. Nothing shows when the Tab
-//! has nothing deleted.
+//! has nothing deleted. Under the head stands that nothing here is ever
+//! deleted by itself.
 //!
 //! What a Tab lists: 「全部」 everything; a Tab on an entry what lived in
 //! its tree (under it, at any depth, or hung on it or on an entry under it);
@@ -25,6 +27,7 @@ use dr_ui::{
     fonts::{Role, weight},
     sand::{self, Icon},
     style::DrStyled,
+    text::wrapped,
     tokens::radius,
 };
 use dr_workspace::commands::v3::types::TabMount;
@@ -34,7 +37,7 @@ use serde_json::json;
 use crate::{
     book::v3::{BookV3, Trashed},
     pages::{PageViewHost, UsageFlash},
-    strings::{t, tf},
+    strings::{t, tf, tp},
 };
 
 /// A row of the section: a deleted entry, how deep it is folded, and
@@ -46,16 +49,9 @@ pub struct TrashRow {
     pub holds: bool,
 }
 
-/// The section of a Tab on `mount`: the number of entries it holds and
-/// its rows, the rows in `unfolded` opened to what went in with them.
-/// `None` when the Tab has nothing deleted.
-pub fn section(
-    v: &BookV3,
-    mount: &TabMount,
-    unfolded: &BTreeSet<String>,
-) -> Option<(usize, Vec<TrashRow>)> {
-    let roots: Vec<&Trashed> = v
-        .trash_roots
+/// The entries a Tab on `mount` lists on rows of their own.
+fn roots<'a>(v: &'a BookV3, mount: &TabMount) -> Vec<&'a Trashed> {
+    v.trash_roots
         .iter()
         .filter_map(|id| v.trash.get(id))
         .filter(|row| match mount {
@@ -64,7 +60,32 @@ pub fn section(
             TabMount::Book => row.in_book,
             TabMount::View { .. } => false,
         })
-        .collect();
+        .collect()
+}
+
+/// What 「清空」 on a Tab on `mount` deletes: the entries on rows of their
+/// own, and how many go with what is folded under them.
+pub fn listed(v: &BookV3, mount: &TabMount) -> (Vec<String>, usize) {
+    let roots = roots(v, mount);
+    let count = roots.iter().map(|row| goes(v, row)).sum();
+    (roots.iter().map(|row| row.id.clone()).collect(), count)
+}
+
+/// How many entries go when `row` does: it and what went in with it.
+fn goes(v: &BookV3, row: &Trashed) -> usize {
+    let below = row.folded.iter().filter_map(|id| v.trash.get(id));
+    1 + below.map(|child| goes(v, child)).sum::<usize>()
+}
+
+/// The section of a Tab on `mount`: the number of entries it holds and
+/// its rows, the rows in `unfolded` opened to what went in with them.
+/// `None` when the Tab has nothing deleted.
+pub fn section(
+    v: &BookV3,
+    mount: &TabMount,
+    unfolded: &BTreeSet<String>,
+) -> Option<(usize, Vec<TrashRow>)> {
+    let roots = roots(v, mount);
     if roots.is_empty() {
         return None;
     }
@@ -121,8 +142,8 @@ pub fn head(
 /// Callback invoked when the author clicks 「清空」 on a Recently Deleted section.
 pub type OnEmpty = Rc<dyn Fn(&mut Window, &mut App)>;
 
-/// Like [`head`], with an optional bulk 「清空」 action that purges every
-/// deleted root in the section.
+/// Like [`head`], with an optional 「清空」 for everything in the section
+/// ([`ask_empty`]).
 #[allow(clippy::too_many_arguments)]
 pub fn head_with_empty(
     scope: &str,
@@ -139,8 +160,10 @@ pub fn head_with_empty(
     let selector = format!("v5-trash-head-{scope}");
     let empty_btn = (count > 0).then_some(on_empty).flatten().map(|run| {
         let label = t(cx, keys::v5_files::EMPTY_TRASH);
+        let selector = format!("v5-trash-empty-{scope}");
         div()
-            .id(SharedString::from(format!("v5-trash-empty-{scope}")))
+            .id(SharedString::from(selector.clone()))
+            .debug_selector(move || selector)
             .px(px(5.0))
             .py(px(1.0))
             .rounded(px(radius::SM))
@@ -208,6 +231,18 @@ pub fn head_with_empty(
                 ))
                 .on_click(move |_, window, cx| on_toggle(window, cx)),
         )
+        .when(open, |el| {
+            el.child(
+                div()
+                    .px(px(6.0))
+                    .pt(px(2.0))
+                    .pb(px(4.0))
+                    .font_role(Role::Ui)
+                    .type_px(s.caption, s.line_caption)
+                    .text_color(p.ink(3).solid())
+                    .child(wrapped(t(cx, keys::v5_files::TRASH_KEPT))),
+            )
+        })
         .into_any_element()
 }
 
@@ -332,7 +367,7 @@ pub fn row(
 }
 
 /// The row's card: its name and mark, the small line, 「恢复」 and, parted
-/// by a hairline as the danger row, 「永久删除」. Neither asks first.
+/// by a hairline as the danger row, 「永久删除」, which asks first.
 #[allow(clippy::too_many_arguments)]
 fn card_body(
     host: &PageViewHost,
@@ -359,7 +394,7 @@ fn card_body(
         t(cx, keys::v5_files::PURGE),
     )
     .danger()
-    .on_click(move |_, _, cx| purge_entry(&purge_host, &purge_id, cx))
+    .on_click(move |_, window, cx| ask_purge(&purge_host, &purge_id, window, cx))
     .into_any_element();
     CardBody::new(
         SharedString::from(format!("{card_id}-body")),
@@ -390,32 +425,54 @@ pub fn restore_entry(host: &PageViewHost, id: &str, restored: RowHook, cx: &mut 
 }
 
 /// 「永久删除」: the entry and what went in with it are deleted for good
-/// (`entry.purge`), without a question, as the material library's files.
-pub fn purge_entry(host: &PageViewHost, id: &str, cx: &mut App) {
-    super::tabs::write(host, "entry.purge", json!({ "id": id }), |_, _| {}, cx);
+/// (`entry.purge`), once the author says so.
+pub fn ask_purge(host: &PageViewHost, id: &str, window: &mut Window, cx: &mut App) {
+    let Some((title, count)) = host.book.v3().and_then(|v| {
+        let row = v.trash.get(id)?;
+        Some((row.title.clone(), goes(v, row)))
+    }) else {
+        return;
+    };
+    let title = tf(cx, keys::v5_files::PURGE_TITLE, &[("name", &title)]);
+    ask(host, title, count, vec![id.to_owned()], window, cx);
 }
 
-/// Bulk 「清空」: permanently purges every root entry currently trashed in
-/// `mount` (each `entry.purge` also purges everything folded under that root).
-pub fn purge_mount(host: &PageViewHost, mount: &TabMount, cx: &mut App) {
+/// 「清空」: everything a Tab on `mount` lists, asked about the same way.
+/// Only what was listed then goes; what is deleted while the question is up
+/// stays.
+pub fn ask_empty(host: &PageViewHost, mount: &TabMount, window: &mut Window, cx: &mut App) {
     let Some(v) = host.book.v3() else {
         return;
     };
-    let roots: Vec<String> = v
-        .trash_roots
-        .iter()
-        .filter_map(|id| v.trash.get(id))
-        .filter(|row| match mount {
-            TabMount::Root => true,
-            TabMount::Entry { entry } => row.places.contains(entry),
-            TabMount::Book => row.in_book,
-            TabMount::View { .. } => false,
-        })
-        .map(|row| row.id.clone())
-        .collect();
-    for id in roots {
-        purge_entry(host, &id, cx);
+    let (ids, count) = listed(v, mount);
+    if ids.is_empty() {
+        return;
     }
+    let title = t(cx, keys::v5_files::EMPTY_TRASH_TITLE);
+    ask(host, title, count, ids, window, cx);
+}
+
+fn ask(
+    host: &PageViewHost,
+    title: SharedString,
+    count: usize,
+    ids: Vec<String>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let body = tp(cx, keys::v5_files::PURGE_ENTRIES, count as u64, &[]);
+    let host = host.clone();
+    super::purge::ask(
+        title,
+        body,
+        move |_, cx| {
+            for id in &ids {
+                super::tabs::write(&host, "entry.purge", json!({ "id": id }), |_, _| {}, cx);
+            }
+        },
+        window,
+        cx,
+    );
 }
 
 /// The flash a tree row of `entry` shows when it has just come back.

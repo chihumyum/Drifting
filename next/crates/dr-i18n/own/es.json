@@ -1170,7 +1170,15 @@
     "notPictureOrPdf": "no es una imagen ni un PDF",
     "unreadable": "la imagen está dañada",
     "someSkipped": "No se añadieron {{count}} archivos: {{names}}",
-    "lockedPdf": "Este PDF tiene contraseña y no se puede abrir aquí."
+    "lockedPdf": "Este PDF tiene contraseña y no se puede abrir aquí.",
+    "purgeTitle": "¿Eliminar «{{name}}» definitivamente?",
+    "emptyTrashTitle": "¿Vaciar Eliminados?",
+    "purgeEntries_one": "Se eliminará definitivamente {{count}} entrada. No se puede deshacer.",
+    "purgeEntries_other": "Se eliminarán definitivamente {{count}} entradas. No se puede deshacer.",
+    "purgeFiles_one": "Se eliminará definitivamente {{count}} archivo. No se puede deshacer.",
+    "purgeFiles_other": "Se eliminarán definitivamente {{count}} archivos. No se puede deshacer.",
+    "purgeFinal": "No se puede deshacer.",
+    "trashKept": "Las entradas se quedan aquí hasta que las elimines."
   },
   "v5Fill": {
     "attached": "Vinculado a",

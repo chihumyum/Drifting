@@ -1139,7 +1139,13 @@
     "notPictureOrPdf": "不是圖片或 PDF",
     "unreadable": "圖片壞了，讀不出來",
     "someSkipped": "有 {{count}} 個檔案沒放進來：{{names}}",
-    "lockedPdf": "這個 PDF 設了密碼，這裡打不開。"
+    "lockedPdf": "這個 PDF 設了密碼，這裡打不開。",
+    "purgeTitle": "永久刪除「{{name}}」？",
+    "emptyTrashTitle": "清空「最近刪除」？",
+    "purgeEntries_other": "{{count}} 個條目會永久刪除，無法復原。",
+    "purgeFiles_other": "{{count}} 個檔案會永久刪除，無法復原。",
+    "purgeFinal": "無法復原。",
+    "trashKept": "條目會一直留在這裡，不會自動刪除。"
   },
   "v5Fill": {
     "attached": "掛在上方",

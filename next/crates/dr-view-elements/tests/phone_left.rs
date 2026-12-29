@@ -392,3 +392,43 @@ fn no_width_of_the_window_cuts_a_tiles_name(cx: &mut TestAppContext) {
     }
     assert!(most >= 3, "three names shared a line at some width: {most}");
 }
+
+/// 「清空」 under a finger asks at the foot of the screen (ENT-017), with
+/// buttons a finger can take; a tap beside the card leaves everything.
+#[gpui::test]
+fn emptying_recently_deleted_asks_at_the_foot(cx: &mut TestAppContext) {
+    let s = sample(4);
+    for id in &s.entries[1..3] {
+        call(&s.lib, "entry.trash", json!({"book": s.book, "id": id}));
+    }
+    let (ws, cx) = open(cx, &s);
+    const EMPTY: &str = "v5-trash-empty-all";
+    wait(cx, "「清空」", |cx| cx.debug_bounds(EMPTY).is_some());
+    let deleted = |cx: &mut VisualTestContext| {
+        ws.read_with(cx, |w, _| w.book.v3().map_or(0, |v| v.trash.len()))
+    };
+    let ask = |cx: &mut VisualTestContext| {
+        let at = cx.debug_bounds(EMPTY).unwrap().center();
+        tap(cx, at);
+        wait(cx, "the question", |cx| {
+            cx.debug_bounds("v5-purge-confirm").is_some()
+        });
+        let buttons = ["v5-purge-cancel", "v5-purge-confirm"].map(|b| cx.debug_bounds(b).unwrap());
+        for b in buttons {
+            assert!(b.size.height >= px(44.0), "{b:?}");
+            assert!(b.left() >= px(0.0) && b.right() <= px(W) && b.bottom() <= px(H));
+            assert!(b.top() > px(H / 2.0), "at the foot: {b:?}");
+        }
+        buttons
+    };
+    ask(cx);
+    tap(cx, point(px(W / 2.0), px(80.0)));
+    wait(cx, "a tap beside it is 「取消」", |cx| {
+        ws.read_with(cx, |w, _| w.dialog.is_none())
+    });
+    assert_eq!(deleted(cx), 2);
+    let [_, yes] = ask(cx);
+    tap(cx, yes.center());
+    wait(cx, "both gone", |cx| deleted(cx) == 0);
+    assert!(ws.read_with(cx, |w, _| w.dialog.is_none()));
+}

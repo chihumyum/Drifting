@@ -1333,11 +1333,11 @@ impl LibraryPanel {
                 .danger()
                 .on_click({
                     let entity = this.clone();
-                    move |_, _, cx| {
+                    move |_, window, cx| {
                         let fid = fid_purge.clone();
                         entity.update(cx, |p, cx| {
                             p.card_open = None;
-                            p.purge_trashed_folder(fid, cx);
+                            p.ask_purge_folder(fid, window, cx);
                         })
                     }
                 })
@@ -1368,11 +1368,11 @@ impl LibraryPanel {
                 .danger()
                 .on_click({
                     let entity = this.clone();
-                    move |_, _, cx| {
+                    move |_, window, cx| {
                         let aid = aid_purge.clone();
                         entity.update(cx, |p, cx| {
                             p.card_open = None;
-                            p.purge_trashed_asset(aid, cx);
+                            p.ask_purge_asset(aid, window, cx);
                         })
                     }
                 })

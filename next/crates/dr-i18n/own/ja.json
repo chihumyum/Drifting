@@ -1140,7 +1140,13 @@
     "notPictureOrPdf": "画像でも PDF でもありません",
     "unreadable": "画像が壊れていて読めません",
     "someSkipped": "{{count}} 個のファイルを追加できませんでした：{{names}}",
-    "lockedPdf": "この PDF にはパスワードが設定されているため、ここでは開けません。"
+    "lockedPdf": "この PDF にはパスワードが設定されているため、ここでは開けません。",
+    "purgeTitle": "「{{name}}」を完全に削除しますか？",
+    "emptyTrashTitle": "「最近削除した項目」を空にしますか？",
+    "purgeEntries_other": "{{count}} 件の項目を完全に削除します。取り消せません。",
+    "purgeFiles_other": "{{count}} 件のファイルを完全に削除します。取り消せません。",
+    "purgeFinal": "取り消せません。",
+    "trashKept": "項目はここに残り、自動では削除されません。"
   },
   "v5Fill": {
     "attached": "関連付ける",

@@ -3509,8 +3509,8 @@ pub mod v3 {
                     let weak = entity.downgrade();
                     let empty_action = self.trash_mount().map(|mount| {
                         let host = self.host.page.clone();
-                        Rc::new(move |_: &mut Window, cx: &mut App| {
-                            dr_shell::v3::trash::purge_mount(&host, &mount, cx);
+                        Rc::new(move |window: &mut Window, cx: &mut App| {
+                            dr_shell::v3::trash::ask_empty(&host, &mount, window, cx);
                         }) as Rc<dyn Fn(&mut Window, &mut App)>
                     });
                     let head = dr_shell::v3::trash::head_with_empty(
