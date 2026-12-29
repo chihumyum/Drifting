@@ -10,9 +10,9 @@
 //!   it was (a 层级 turned off, a move, a rename, a field), and a notice says
 //!   what it was and offers the other direction.
 //! - What the author did with a button beside the text (a row of fields, a
-//!   patch, the plot grid cleared) leaves the keyboard in the text: until
-//!   they write on, ⌘Z and ⇧⌘Z there are those steps' first
-//!   ([`BesideText`]).
+//!   patch) or in a dialog (the plot grid cleared) leaves the keyboard in
+//!   the text, or gives it back there: until they write on, ⌘Z and ⇧⌘Z there
+//!   are those steps' first ([`BesideText`]).
 //! - An undo takes back what its step wrote and nothing else: where an Agent
 //!   or another device wrote in the same place since, it stays theirs, and
 //!   the notice says so ([`dr_workspace::Outcome::kept`]).
@@ -167,6 +167,22 @@ impl Workspace {
                 done: 0,
                 undone: 0,
             });
+        }
+    }
+
+    /// A dialog opens: what the author does in the book with it is done
+    /// beside the text that has the keyboard after it, the one they were in
+    /// or the page's own ([`Workspace::refocus`]).
+    pub(crate) fn asked_beside(&mut self, cx: &App) {
+        if self.is_phone() {
+            return;
+        }
+        let text = self.gave_focus.as_ref().and_then(|had| {
+            let mut texts = self.all_prose(cx).into_iter();
+            texts.find(|prose| prose.focus_handle(cx) == *had)
+        });
+        if let Some(text) = text.or_else(|| self.focused_prose(cx)) {
+            self.pressed_beside(text.entity_id());
         }
     }
 

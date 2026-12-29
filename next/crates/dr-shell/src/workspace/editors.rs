@@ -1172,7 +1172,7 @@ impl Workspace {
     }
 
     /// The focused page's prose editor, if it is open.
-    fn focused_prose(&self, cx: &App) -> Option<Entity<ProseEditor>> {
+    pub(super) fn focused_prose(&self, cx: &App) -> Option<Entity<ProseEditor>> {
         let target = self.nav.active_tab()?.focused().target.clone();
         Some(self.page_view(&target)?.prose(cx))
     }

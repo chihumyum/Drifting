@@ -88,6 +88,7 @@ pub fn show_in(window: gpui::AnyWindowHandle, cx: &mut App, view: AnyView) {
 fn put(ws: &mut crate::Workspace, view: AnyView, cx: &mut gpui::Context<crate::Workspace>) {
     ws.notifications_open = false;
     ws.account_open = false;
+    ws.asked_beside(cx);
     ws.dialog = Some(view);
     cx.notify();
 }

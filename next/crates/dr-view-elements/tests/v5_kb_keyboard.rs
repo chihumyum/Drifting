@@ -109,6 +109,7 @@ fn open<'a>(
         dr_shell::strings::Strings::install(dr_i18n::Locale::ZhCn, cx);
         dr_view_page::init(cx);
         dr_view_elements::init(cx);
+        dr_view_plot::init(cx);
     });
     let (ws, vcx) = cx.add_window_view(Shell::new);
     vcx.update(|window, _| window.activate_window());
@@ -824,6 +825,85 @@ fn undo_after_a_button_under_the_text_takes_that_back_first(cx: &mut TestAppCont
 #[gpui::test]
 fn undo_after_a_button_over_the_text_takes_that_back_first(cx: &mut TestAppContext) {
     undo_after_a_button_beside_the_text([1, 0], cx);
+}
+
+/// The same when the button asks first: what the answer did in the book goes
+/// back before the author's words, the keyboard back in the text.
+#[gpui::test]
+fn undo_after_a_question_over_the_text_takes_that_back_first(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = seed();
+    let modules = json!([
+        {"id": BODY, "kind": "prose", "name": "正文"},
+        {"id": "mod-plot-grid", "kind": "plot_grid", "name": "情节规划"},
+    ]);
+    call(
+        &lib,
+        "entry_template.put",
+        json!({"book": book, "template": {"id": "tpl-text-grid", "name": "章", "modules": modules}}),
+    );
+    let one = call(
+        &lib,
+        "entry.create",
+        json!({"book": book, "parent": null, "title": "第一章", "template": "tpl-text-grid"}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let grid = |lib: &Workspace| {
+        call(
+            lib,
+            "module.read",
+            json!({"book": book, "entry": one, "module": "mod-plot-grid"}),
+        )
+    };
+    let mut wanted = grid(&lib)["grid"].clone();
+    let (row, column) = (&wanted["rows"][0]["id"], &wanted["columns"][0]["id"]);
+    wanted["cells"] = json!([{"row": row, "column": column, "text": "雨夜"}]);
+    call(
+        &lib,
+        "module.put_grid",
+        json!({"book": book, "entry": one, "module": "mod-plot-grid", "grid": wanted}),
+    );
+    let (ws, cx) = open(cx, &lib, &book);
+    write_on_entry_page(&ws, cx, &one, 0);
+    wait_until(cx, "the page turned", |cx| {
+        pump(cx);
+        cx.debug_bounds("page-main-under").is_none()
+    });
+    cx.simulate_input("刚写的一段话");
+    pump(cx);
+    assert_eq!(stored(&lib, &one), "刚写的一段话");
+    let clear = cx.debug_bounds("plot-clear").expect("the grid's button");
+    click(cx, clear.center(), 1);
+    pump(cx);
+    assert!(!entry_text_has_keys(&ws, cx, &one), "the question has them");
+    let yes = cx.debug_bounds("plot-clear-confirm").expect("the answer");
+    click(cx, yes.center(), 1);
+    pump(cx);
+    let filled = |cx: &mut VisualTestContext, n: usize, what: &str| {
+        let lib = lib.clone();
+        let ask = json!({"book": book, "entry": one, "module": "mod-plot-grid"});
+        wait_until(cx, what, move |_| {
+            let read = call(&lib, "module.read", ask.clone());
+            read.to_string().matches("雨夜").count() == n
+        });
+    };
+    filled(cx, 0, "the grid is empty");
+    pump(cx);
+    assert!(entry_text_has_keys(&ws, cx, &one), "the author types on");
+    keys(cx, "secondary-z");
+    filled(cx, 1, "the grid is back");
+    pump(cx);
+    assert_eq!(stored(&lib, &one), "刚写的一段话");
+    keys(cx, "secondary-shift-z");
+    filled(cx, 0, "and empty again");
+    keys(cx, "secondary-z");
+    filled(cx, 1, "and back");
+    pump(cx);
+    keys(cx, "secondary-z");
+    pump(cx);
+    assert_eq!(stored(&lib, &one), "", "then what was written before");
+    filled(cx, 1, "nothing else of the book's");
 }
 
 fn undo_after_a_button_beside_the_text(order: [usize; 2], cx: &mut TestAppContext) {
