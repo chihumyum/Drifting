@@ -1223,6 +1223,7 @@ impl RelationsRail {
                         .id("relations-draft-gone")
                         .debug_selector(move || format!("relations-draft-{key}-gone"))
                         .role(gpui::Role::Status)
+                        .aria_label(t(cx, keys::v5_relations::GONE))
                         .text_color(Theme::of(window, cx).palette.danger.solid())
                         .child(t(cx, keys::v5_relations::GONE)),
                 )

@@ -2858,6 +2858,7 @@ impl AgentPanel {
                         )))
                         .debug_selector(|| "agent-outcome-unknown".into())
                         .role(gpui::Role::Status)
+                        .aria_label(said.clone())
                         .type_px(s.secondary, s.line_body)
                         .text_color(p.ink(2).solid())
                         .child(text::wrapped(said)),
