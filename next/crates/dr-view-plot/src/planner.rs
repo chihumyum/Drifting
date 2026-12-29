@@ -10,15 +10,14 @@ use dr_i18n::keys::plot_grid as k;
 use dr_model::id::{PlotColId, PlotRowId};
 use dr_shell::strings::{t, tf};
 use dr_ui::components::overlay::{self, Align, Layer, Place};
-use dr_ui::components::{
-    BarHeader, Button, Menu, MenuItem, PanelIconButton, paper, scroll_both, scroll_x,
-};
+use dr_ui::components::{BarHeader, Button, Menu, MenuItem, PanelIconButton, paper, scroll_x};
 use dr_ui::fonts::{Role, weight};
 use dr_ui::glass::{self, Kind as GlassKind, Mode, Spec, Tone};
 use dr_ui::input::{FieldEvent, TextArea};
 use dr_ui::sand::{self, Icon, KindMark};
 use dr_ui::style::DrStyled as _;
 use dr_ui::tokens::{Density, DockSpace, Rgb, radius, space, surface};
+use dr_ui::wheel::SharesWheel as _;
 use dr_ui::{Theme, sand::Kind as MarkKind};
 use dr_view_page::settlement::{self, Drafts, Drain};
 use dr_workspace::commands::v3::plot::{Axis, PlotGridInfo};
@@ -1792,15 +1791,13 @@ impl PlotPlanner {
             .flex_1()
             .min_h_0()
             .w_full()
-            // The wheel over the grid belongs to the grid: `plot-scroll` (and
-            // any scrollable cell inside it) handles the scroll first during
-            // bubble phase, and stopping propagation here keeps the scroll from
-            // bleeding through to an enclosing page (2026-12-09).
-            .on_scroll(|_, _, cx| cx.stop_propagation())
             .child(self.measured(cx))
             .child(
-                scroll_both("plot-scroll")
+                div()
+                    .id("plot-scroll")
                     .debug_selector(|| "plot-scroll".into())
+                    .overflow_scroll()
+                    .shares_wheel(&self.scroll)
                     .absolute()
                     .top_0()
                     .left_0()

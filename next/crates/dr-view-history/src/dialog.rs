@@ -7,7 +7,7 @@
 use dr_i18n::{I18n, Locale, Platform, keys};
 use dr_ui::{
     Theme,
-    components::{Button, Dialog, EmptyState, Loading, scroll_y},
+    components::{Button, Dialog, EmptyState, Loading, scroll_inside, scroll_y},
     fonts::{Role, weight},
     glass::{self, Kind as GlassKind, Mode, Spec, Tone},
     style::DrStyled,
@@ -464,14 +464,18 @@ impl HistoryDialog {
                 }))
                 .into_any_element(),
         };
-        scroll_y(ElementId::Name(format!("history-preview-{i}").into()))
-            .mt(px(rail.item_gap))
-            .pt(px(rail.card_pad_y))
-            .border_t(px(surface::HAIRLINE))
-            .border_color(p.hairline())
-            .max_h(px(PREVIEW_MAX_HEIGHT))
-            .child(body)
-            .into_any_element()
+        scroll_inside(
+            ElementId::Name(format!("history-preview-{i}").into()),
+            window,
+            cx,
+        )
+        .mt(px(rail.item_gap))
+        .pt(px(rail.card_pad_y))
+        .border_t(px(surface::HAIRLINE))
+        .border_color(p.hairline())
+        .max_h(px(PREVIEW_MAX_HEIGHT))
+        .child(body)
+        .into_any_element()
     }
 }
 

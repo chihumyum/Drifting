@@ -28,11 +28,12 @@ pub mod v3 {
         Theme,
         components::{
             CardKeys, DraggedPill, PanelIconButton, Pill, SandCell, Segmented, hover_card, overlay,
-            paper, scroll_x,
+            paper, scroll_x_inside,
         },
         fonts::Role,
         sand::{self, Icon, KindMark, SandFrame},
         style::DrStyled,
+        wheel::SharesWheel as _,
     };
     use gpui::{prelude::*, *};
     use std::{cell::RefCell, collections::HashMap};
@@ -3896,9 +3897,8 @@ pub mod v3 {
                             }),
                         )
                 });
-                let sorts = scroll_x(SharedString::from(sort_sel.clone()), cx)
+                let sorts = scroll_x_inside(SharedString::from(sort_sel.clone()), cx)
                     .debug_selector(move || sort_sel.clone())
-                    .restrict_scroll_to_axis()
                     .flex_shrink_0()
                     .flex()
                     .flex_row()
@@ -3991,13 +3991,14 @@ pub mod v3 {
                     .h_full()
                     .min_h_0()
                     .overflow_hidden()
-                    // Keep wheel events inside an embedded child-entries list
-                    // (List / Grid / Compact / Islands / Board) from bleeding
-                    // out to the enclosing `v3-entry-page` scroller.
                     .when(embedded, |el| {
                         let sel = format!("g2-embedded-scroll-{}", self.host.level);
                         el.debug_selector(move || sel.clone())
-                            .on_scroll(|_, _, cx| cx.stop_propagation())
+                    })
+                    // In a page the wheel over it is the page's too; a board
+                    // sees to that itself.
+                    .when(embedded && self.display != Display::Board, |el| {
+                        el.shares_wheel(&self.list)
                     })
                     .when(self.display.tiled() || self.dressed_tree(), |el| {
                         let weak = cx.weak_entity();

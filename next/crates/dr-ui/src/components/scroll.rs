@@ -1,18 +1,41 @@
-//! Scroll containers with wheel propagation stopped by default so nested
-//! scrollers never bleed into outer pages, sidebars, or sheets.
+//! Scroll containers. One keeps the wheel to itself, so that nothing under
+//! or round it moves along; one that lies in another shares it
+//! ([`crate::wheel`]).
 
 use gpui::{
     App, Bounds, Div, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
-    ScrollHandle, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, canvas,
-    div, point, prelude::FluentBuilder as _, px,
+    ScrollHandle, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Window,
+    canvas, div, point, px,
 };
+
+use crate::wheel::{self, SharesWheel as _};
 
 /// Vertical scroll container that stops wheel propagation.
 pub fn scroll_y(id: impl Into<ElementId>) -> Stateful<Div> {
     div()
         .id(id.into())
         .overflow_y_scroll()
-        .on_scroll(|_, _, cx| cx.stop_propagation())
+        .on_scroll(|e, _, cx| {
+            wheel::around(e, cx);
+            cx.stop_propagation();
+        })
+}
+
+/// A vertical scroll container in something that scrolls: with nowhere to go
+/// it leaves the wheel to what is around it.
+pub fn scroll_inside(id: impl Into<ElementId>, window: &mut Window, cx: &mut App) -> Stateful<Div> {
+    let id = id.into();
+    let scroll = window
+        .use_keyed_state(crate::style::child_id(&id, "scrolled"), cx, |_, _| {
+            ScrollHandle::new()
+        })
+        .read(cx)
+        .clone();
+    div()
+        .id(id)
+        .overflow_y_scroll()
+        .track_scroll(&scroll)
+        .shares_wheel(&scroll)
 }
 
 /// Keeps the caret of an editor inside the scroller `scroll` tracks in sight:
@@ -51,22 +74,40 @@ fn caret_push(view: Bounds<Pixels>, caret: Bounds<Pixels>) -> Pixels {
     up + (view.top() - (caret.top() + up)).max(px(0.0))
 }
 
-/// A [`scroll_y`] no higher than `most` inside something that scrolls. On a
-/// phone it keeps its whole height and the one around it scrolls: under a
-/// finger the inner of two would take every push.
-pub fn scroll_within(id: impl Into<ElementId>, most: f32, cx: &App) -> Stateful<Div> {
+/// A [`scroll_inside`] no higher than `most`. On a phone it keeps its whole
+/// height and the one around it scrolls: under a finger the inner of two
+/// would take every push.
+pub fn scroll_within(
+    id: impl Into<ElementId>,
+    most: f32,
+    window: &mut Window,
+    cx: &mut App,
+) -> Stateful<Div> {
     if crate::touch::is_phone(cx) {
         div().id(id.into()).flex_none()
     } else {
-        scroll_y(id).max_h(px(most))
+        scroll_inside(id, window, cx).max_h(px(most))
     }
 }
 
-/// Horizontal scroll container that stops wheel propagation. Under a
-/// finger it keeps only what goes sideways: a pan up or down that began on
-/// it is the page's. On a phone its first child is its own
-/// ([`before_items`]): it sees that a flick to the row's end is over there.
+/// Horizontal scroll container that stops wheel propagation. A wheel that
+/// only turns up and down still moves it sideways; a finger that goes up and
+/// down does not mean to ([`scroll_x_inside`]).
 pub fn scroll_x(id: impl Into<ElementId>, cx: &App) -> Stateful<Div> {
+    if crate::touch::is_phone(cx) {
+        return scroll_x_inside(id, cx);
+    }
+    div()
+        .id(id.into())
+        .overflow_x_scroll()
+        .on_scroll(|_, _, cx| cx.stop_propagation())
+}
+
+/// A horizontal scroll container in something that scrolls up and down: it
+/// keeps only what goes sideways, and a push up or down over it is the
+/// page's. On a phone its first child is its own ([`before_items`]): it sees
+/// that a flick to the row's end is over there.
+pub fn scroll_x_inside(id: impl Into<ElementId>, cx: &App) -> Stateful<Div> {
     let id = id.into();
     let settles = crate::touch::is_phone(cx)
         .then(|| crate::touch::settles_sideways(SharedString::from(id.to_string())));
@@ -74,14 +115,10 @@ pub fn scroll_x(id: impl Into<ElementId>, cx: &App) -> Stateful<Div> {
         .id(id)
         .children(settles)
         .overflow_x_scroll()
-        // A wheel that only turns up and down still moves it sideways; a
-        // finger that goes up and down does not mean to.
-        .when(crate::touch::is_phone(cx), |el| {
-            el.restrict_scroll_to_axis()
-        })
+        .restrict_scroll_to_axis()
         .on_scroll(|e, window, cx| {
             let by = e.delta.pixel_delta(window.line_height());
-            if !crate::touch::is_phone(cx) || by.x.abs() > by.y.abs() {
+            if by.x.abs() > by.y.abs() {
                 cx.stop_propagation();
             }
         })
@@ -95,10 +132,10 @@ pub fn before_items(cx: &App) -> usize {
 
 /// Two-axis scroll container that stops wheel propagation.
 pub fn scroll_both(id: impl Into<ElementId>) -> Stateful<Div> {
-    div()
-        .id(id.into())
-        .overflow_scroll()
-        .on_scroll(|_, _, cx| cx.stop_propagation())
+    div().id(id.into()).overflow_scroll().on_scroll(|e, _, cx| {
+        wheel::around(e, cx);
+        cx.stop_propagation();
+    })
 }
 
 #[cfg(test)]

@@ -1813,7 +1813,8 @@ impl Render for EntryPage {
             .size_full()
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
-            .on_scroll(cx.listener(|this, _, _, cx| {
+            .on_scroll(cx.listener(|this, e, _, cx| {
+                dr_ui::wheel::around(e, cx);
                 cx.stop_propagation();
                 if this.pinned.is_some() {
                     this.release_pin(cx);

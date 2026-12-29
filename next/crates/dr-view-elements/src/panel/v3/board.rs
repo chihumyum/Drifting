@@ -922,20 +922,17 @@ impl LevelDisplay {
                     })
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
-                    // GPUI's div wheel handler updates the inner offset but
-                    // does not consume the event. Keep the enclosing page
-                    // stationary (unconditionally inside an embedded 440px
-                    // board frame so horizontal drift or a short board never
-                    // bleeds into `v3-entry-page`).
-                    .on_scroll(move |event, window, cx| {
-                        if !sidebar {
-                            cx.stop_propagation();
-                            return;
-                        }
-                        let delta = event.delta.pixel_delta(window.line_height());
-                        if !delta.y.is_zero() && scroll.max_offset().y > px(0.0) {
-                            cx.stop_propagation();
-                        }
+                    // GPUI's own listener moves it but does not take the
+                    // wheel: nothing under a left column moves along, and in
+                    // a page it shares the wheel with the page.
+                    .map(|el| match sidebar {
+                        true => el.on_scroll(move |event, window, cx| {
+                            let delta = event.delta.pixel_delta(window.line_height());
+                            if !delta.y.is_zero() && scroll.max_offset().y > px(0.0) {
+                                cx.stop_propagation();
+                            }
+                        }),
+                        false => el.shares_wheel(&scroll),
                     })
                     .size_full()
                     .child(content),
