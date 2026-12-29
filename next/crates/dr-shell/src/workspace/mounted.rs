@@ -379,6 +379,9 @@ impl Workspace {
                 report_selection(&prose, cx);
                 ws.caret_moved(&prose, cx);
             }
+            if matches!(event, gpui_prose::EditorEvent::Edited { .. }) {
+                ws.wrote_in_text();
+            }
         }));
         events.push(cx.on_focus(&prose.focus_handle(cx), window, |_, _, cx| cx.notify()));
         MountedEditor {

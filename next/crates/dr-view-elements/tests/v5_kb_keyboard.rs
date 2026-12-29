@@ -811,6 +811,109 @@ fn a_press_beside_the_text_leaves_it_the_keyboard(cx: &mut TestAppContext) {
     assert_eq!(title["title"], "改过的名字");
 }
 
+/// What a button beside the text did is taken back first (Y-r2b-4): a row of
+/// fields taken out while the text has the keyboard comes back with ⌘Z, the
+/// words written before it stay, and the next ⌘Z is theirs. Written on
+/// after it, ⌘Z is the text's.
+#[gpui::test]
+fn undo_after_a_button_under_the_text_takes_that_back_first(cx: &mut TestAppContext) {
+    undo_after_a_button_beside_the_text([0, 1], cx);
+}
+
+/// The same with the fields over the text, in its head.
+#[gpui::test]
+fn undo_after_a_button_over_the_text_takes_that_back_first(cx: &mut TestAppContext) {
+    undo_after_a_button_beside_the_text([1, 0], cx);
+}
+
+fn undo_after_a_button_beside_the_text(order: [usize; 2], cx: &mut TestAppContext) {
+    let (_dir, lib, book) = seed();
+    let modules = [
+        json!({"id": BODY, "kind": "prose", "name": "正文"}),
+        json!({"id": "mod-kv", "kind": "kv", "name": "字段"}),
+    ];
+    let modules = order.map(|ix| modules[ix].clone());
+    call(
+        &lib,
+        "entry_template.put",
+        json!({"book": book, "template": {"id": "tpl-text-fields", "name": "人物", "modules": modules}}),
+    );
+    let one = call(
+        &lib,
+        "entry.create",
+        json!({"book": book, "parent": null, "title": "周大", "template": "tpl-text-fields"}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let row = |n: &str| {
+        json!({"book": book, "entry": one, "module": "mod-kv",
+               "row": {"id": n, "key": n, "value": "六十"}})
+    };
+    for n in ["甲", "乙"] {
+        call(&lib, "module.put_kv", row(n));
+    }
+    let (ws, cx) = open(cx, &lib, &book);
+    let rows = |cx: &mut VisualTestContext, n: usize, what: &str| {
+        let (lib, book, one) = (lib.clone(), book.clone(), one.clone());
+        wait_until(cx, what, move |_| {
+            let read = call(
+                &lib,
+                "module.read",
+                json!({"book": book, "entry": one, "module": "mod-kv"}),
+            );
+            read.to_string().matches("六十").count() == n
+        });
+    };
+    let take_out = |cx: &mut VisualTestContext| {
+        let row = cx.debug_bounds("kv-mod-kv-0-row").expect("the row");
+        cx.simulate_mouse_move(row.center(), None, Modifiers::default());
+        pump(cx);
+        let button = cx.debug_bounds("kv-mod-kv-0-remove").expect("its button");
+        click(cx, button.center(), 1);
+        pump(cx);
+    };
+    write_on_entry_page(&ws, cx, &one, 0);
+    wait_until(cx, "the page turned", |cx| {
+        pump(cx);
+        cx.debug_bounds("page-main-under").is_none()
+    });
+    cx.simulate_input("刚写的一段话");
+    pump(cx);
+    assert_eq!(stored(&lib, &one), "刚写的一段话");
+    take_out(cx);
+    rows(cx, 1, "one row out");
+    take_out(cx);
+    rows(cx, 0, "both out");
+    pump(cx);
+    assert!(entry_text_has_keys(&ws, cx, &one), "the author types on");
+    for left in [1, 2] {
+        keys(cx, "secondary-z");
+        rows(cx, left, "the row back");
+        pump(cx);
+        assert_eq!(stored(&lib, &one), "刚写的一段话");
+    }
+    keys(cx, "secondary-shift-z");
+    rows(cx, 1, "and out again");
+    keys(cx, "secondary-z");
+    rows(cx, 2, "and back");
+    pump(cx);
+    keys(cx, "secondary-z");
+    pump(cx);
+    assert_eq!(stored(&lib, &one), "", "then what was written before");
+    rows(cx, 2, "nothing else of the book's");
+
+    take_out(cx);
+    rows(cx, 1, "a row out");
+    pump(cx);
+    cx.simulate_input("接着写");
+    pump(cx);
+    keys(cx, "secondary-z");
+    pump(cx);
+    assert_eq!(stored(&lib, &one), "");
+    rows(cx, 1, "the words were the last thing done");
+}
+
 /// ↑↓ go row by row and stop at either end; → unfolds, then goes to the
 /// first row inside; ← folds, then goes out to the row it is under; the
 /// pointer folding a row the keyboard is inside takes the keyboard to that

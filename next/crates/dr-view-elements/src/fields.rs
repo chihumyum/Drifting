@@ -572,6 +572,10 @@ impl Render for Fields {
             let focus_action = value_focus;
             let x = div()
                 .id(ElementId::Name(format!("{group}-remove").into()))
+                .debug_selector({
+                    let selector = format!("{selector}-remove");
+                    move || selector
+                })
                 .size(px(button))
                 .flex_none()
                 .flex()

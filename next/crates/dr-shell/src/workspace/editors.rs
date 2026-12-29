@@ -635,6 +635,9 @@ impl Workspace {
                 report_selection(&prose, cx);
                 ws.caret_moved(&prose, cx);
             }
+            if matches!(event, EditorEvent::Edited { .. }) {
+                ws.wrote_in_text();
+            }
         });
         page._events.push(selection);
         // Leaving the text: the edited chapters' patch sources are checked.

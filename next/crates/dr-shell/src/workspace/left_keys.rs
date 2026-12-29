@@ -86,18 +86,32 @@ impl Workspace {
     /// A press on the paper begins (capture phase): whether the keyboard
     /// comes from the left column or is in the page's text, for
     /// [`Self::pressed_paper`].
-    pub(crate) fn pressing_paper(&mut self, window: &Window, cx: &gpui::App) {
+    pub(crate) fn pressing_paper(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let from_left = self.keyboard_in_left(window, cx)
             && !self
                 .v3_sidebar
                 .as_ref()
                 .is_some_and(|sidebar| sidebar.read(cx).is_managing());
-        let in_text = !self.is_phone()
-            && self
-                .all_prose(cx)
-                .iter()
-                .any(|prose| prose.focus_handle(cx).is_focused(window));
-        self.paper_press_keeps_keyboard = from_left || in_text;
+        let in_text = if self.is_phone() {
+            None
+        } else {
+            let mut texts = self.all_prose(cx).into_iter();
+            texts.find(|prose| prose.focus_handle(cx).is_focused(window))
+        };
+        self.paper_press_keeps_keyboard = from_left || in_text.is_some();
+        // Whatever took the press, over the text or under it: the keyboard
+        // still in the text, which was not what was pressed.
+        if let Some(text) = in_text {
+            let this = cx.weak_entity();
+            window.defer(cx, move |window, cx| {
+                let beside =
+                    text.focus_handle(cx).is_focused(window) && !text.read(cx).is_pressed();
+                if beside {
+                    this.update(cx, |ws, _| ws.pressed_beside(text.entity_id()))
+                        .ok();
+                }
+            });
+        }
     }
 
     /// The press on the paper that [`Self::pressing_paper`] began, after
@@ -105,7 +119,8 @@ impl Workspace {
     /// left column or the text, a press nothing in the page took (a margin,
     /// below the text) or that only the entry page itself took gives the
     /// page the keyboard as it had it: the author types on, and ⌘Z takes
-    /// back what they wrote. A press an editor or a field took leaves the
+    /// back what they wrote, or first what the press did in the book
+    /// ([`Self::pressed_beside`]). A press an editor or a field took leaves the
     /// keyboard there, its caret where the press put it.
     pub(crate) fn pressed_paper(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !std::mem::take(&mut self.paper_press_keeps_keyboard) {

@@ -424,6 +424,11 @@ impl ProseEditor {
         self.selecting
     }
 
+    /// Whether the button went down on the text and is still down.
+    pub fn is_pressed(&self) -> bool {
+        self.selecting || self.input.text_drag.is_some()
+    }
+
     pub fn composition(&self) -> Option<&Composition> {
         self.composition.as_ref()
     }
