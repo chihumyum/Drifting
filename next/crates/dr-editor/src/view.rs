@@ -484,6 +484,7 @@ impl ChapterEditor {
                 // content: a writing day or a saved checkpoint changes none.
                 WsEvent::Book(_) => Some(Notice::Book),
                 WsEvent::Removed(_) => Some(Notice::Book),
+                WsEvent::Local(row) if row.table == "asset" => Some(Notice::File),
                 _ => None,
             };
             if let Some(n) = notice {
@@ -521,6 +522,11 @@ impl ChapterEditor {
                 self.refresh_page(cx);
             }
             cx.notify();
+        }
+        if notices.contains(&Notice::File)
+            && let Some(embeds) = &self.embeds
+        {
+            embeds.files_changed(cx);
         }
         if notices.contains(&Notice::Prose) {
             // The author's own edits are already folded in; this drains what
@@ -997,6 +1003,8 @@ impl crate::prose_files::FileView for ChapterEditor {
 enum Notice {
     Prose,
     Book,
+    /// A file of the library came, or went.
+    File,
 }
 
 impl Render for ChapterEditor {

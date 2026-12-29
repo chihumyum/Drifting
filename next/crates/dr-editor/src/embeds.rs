@@ -552,6 +552,18 @@ impl NoteEmbeds {
         }
     }
 
+    /// A file came or went: the materials without a picture look again.
+    pub(crate) fn files_changed(&self, cx: &mut App) {
+        let blocks: Vec<_> = self.materials.borrow().values().cloned().collect();
+        for block in blocks {
+            block.update(cx, |b, cx| {
+                if b.waits_for_file() {
+                    b.reload(cx);
+                }
+            });
+        }
+    }
+
     /// The body's look changed.
     pub(crate) fn restyle(&self, style: ProseStyle, cx: &mut App) {
         *self.host.style.borrow_mut() = style;

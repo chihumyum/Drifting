@@ -236,8 +236,19 @@ impl LibraryPanel {
         self.is_filled(cx)
     }
 
-    fn subline_of(&self, m: &MaterialInfo, cx: &App) -> SharedString {
+    /// Nothing is left of the file on this disk to show.
+    fn file_gone(&self, m: &MaterialInfo, cx: &App) -> bool {
+        m.asset
+            .as_deref()
+            .is_some_and(|asset| previews::is_gone(asset, cx))
+    }
+
+    /// The line under a file's name in the list and on its card.
+    pub fn subline_of(&self, m: &MaterialInfo, cx: &App) -> SharedString {
         let kind = card::kind_label(&m.kind, cx);
+        if self.file_gone(m, cx) {
+            return format!("{kind} · {}", t(cx, keys::v5_files::GONE)).into();
+        }
         let n = self.usage_count(&m.id);
         if self.filled(cx) && n > 0 {
             let uses = self
@@ -805,7 +816,7 @@ impl LibraryPanel {
                 .child(title)
                 .into_any_element()
         };
-        let sub = if self.filled(cx) {
+        let sub = if self.filled(cx) || self.file_gone(m, cx) {
             self.subline_of(m, cx)
         } else {
             module_tag.unwrap_or_else(|| self.subline_of(m, cx))

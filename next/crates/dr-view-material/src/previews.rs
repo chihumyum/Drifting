@@ -36,6 +36,8 @@ enum Slot<T> {
     Loading,
     Ready(T),
     Missing,
+    /// The library has the file, but it is no longer on the disk.
+    Gone,
 }
 
 #[derive(Default)]
@@ -67,16 +69,21 @@ fn previews(cx: &mut App) -> &mut Previews {
     cx.global_mut::<Previews>()
 }
 
-/// A note's words are read again when its prose changes.
+/// A note's words are read again when its prose changes, and a file that was
+/// not there is looked for again when one comes.
 fn watch(lib: &Library, cx: &mut App) -> dr_workspace::events::Subscription {
     let (tx, mut rx) = futures::channel::mpsc::unbounded::<String>();
-    let sub = lib.subscribe(move |e| {
-        if let WsEvent::Prose(p) = e {
+    let sub = lib.subscribe(move |e| match e {
+        WsEvent::Prose(p) => {
             let doc = p.doc.to_string();
             if let Some(id) = doc.strip_prefix("material:") {
                 let _ = tx.unbounded_send(id.to_owned());
             }
         }
+        WsEvent::Local(row) if row.table == "asset" => {
+            let _ = tx.unbounded_send(row.key.clone());
+        }
+        _ => {}
     });
     cx.spawn(async move |cx| {
         use futures::StreamExt as _;
@@ -90,6 +97,9 @@ fn watch(lib: &Library, cx: &mut App) -> dr_workspace::events::Subscription {
                     let p = cx.global_mut::<Previews>();
                     for id in &ids {
                         p.words.remove(id);
+                        if !matches!(p.thumbs.get(id), Some(Slot::Ready(_))) {
+                            p.thumbs.remove(id);
+                        }
                     }
                 }
                 cx.refresh_windows();
@@ -129,28 +139,43 @@ pub fn thumbnail(asset: &str, kind: MediaKind, cx: &mut App) -> Option<Picture> 
     let lib = p.lib.clone()?;
     p.thumbs.insert(asset.to_owned(), Slot::Loading);
     let id = asset.to_owned();
-    let task = cx
-        .background_executor()
-        .spawn(async move { make_thumbnail(&lib, &id, kind) });
+    let task = cx.background_executor().spawn(async move {
+        match make_thumbnail(&lib, &id, kind) {
+            Some(pic) => Slot::Ready(pic),
+            None if gone(&lib, &id) => Slot::Gone,
+            None => Slot::Missing,
+        }
+    });
     let asset = asset.to_owned();
     cx.spawn(async move |cx| {
         let made = task.await;
         cx.update(|cx| {
             if cx.has_global::<Previews>() {
                 let p = cx.global_mut::<Previews>();
-                p.thumbs.insert(
-                    asset,
-                    match made {
-                        Some(pic) => Slot::Ready(pic),
-                        None => Slot::Missing,
-                    },
-                );
+                // Looked for twice, the picture is the one that counts.
+                if matches!(made, Slot::Ready(_))
+                    || matches!(p.thumbs.get(&asset), Some(Slot::Loading))
+                {
+                    p.thumbs.insert(asset, made);
+                }
             }
             cx.refresh_windows();
         });
     })
     .detach();
     None
+}
+
+/// Whether `asset`'s thumbnail could not be made because its file is no
+/// longer on the disk.
+pub fn is_gone(asset: &str, cx: &App) -> bool {
+    cx.try_global::<Previews>()
+        .is_some_and(|p| matches!(p.thumbs.get(asset), Some(Slot::Gone)))
+}
+
+fn gone(lib: &Library, asset: &str) -> bool {
+    let source = lib.library().asset(asset, dr_store::asset::Variant::Source);
+    matches!(source, Ok(Some(source)) if !source.path.exists())
 }
 
 fn make_thumbnail(lib: &Library, asset: &str, kind: MediaKind) -> Option<Picture> {
