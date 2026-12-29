@@ -163,6 +163,8 @@ fn one(args: &[String]) -> Res<Value> {
             v["peakRssBytes"] = json!(peak_rss_bytes());
             v["progress"] = progress;
             v["sourceSha256"] = json!(r.source_sha256);
+            // What it let through without asking (trashed chapters).
+            v["gate"] = json!(r.gate);
             v
         }
     })
