@@ -1,10 +1,13 @@
 //! Paragraph typesetting: font runs, shaping, CJK punctuation spacing, line
 //! breaking (the editor's rules, from `prose-linebreak`) and justification.
+//! Arabic and Hebrew are shaped from right to left, and a line with them is
+//! put into the order it is read in (UAX #9) once it is broken.
 use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
 
 use fontdb::Database;
+use unicode_bidi::{BidiInfo, Level};
 
 use super::fonts::FontSet;
 use crate::manuscript::Align;
@@ -105,6 +108,11 @@ pub(crate) struct Cluster {
     /// A full-width closing mark whose trailing half may be dropped at a
     /// line end.
     pub end_trim: f32,
+    /// How deep it is among words of the other direction (UAX #9): odd runs
+    /// from right to left.
+    pub level: Level,
+    /// The same of the paragraph it is in.
+    pub base: Level,
 }
 
 pub(crate) struct Shaped {
@@ -246,33 +254,53 @@ impl<'f> Shaper<'f> {
     ) -> Shaped {
         let mut clusters: Vec<Cluster> = Vec::new();
         let mut starts: Vec<usize> = Vec::new();
-        for run in runs {
+        let directions = Directions::of(text);
+        let parts = runs.iter().flat_map(|run| {
+            let parts = directions.parts(run.range.clone());
+            parts.into_iter().map(move |part| (run, part))
+        });
+        for (run, (range, level, base)) in parts {
+            let run_start = range.start;
             let size = styles[run.style].size;
-            let slice = &text[run.range.clone()];
+            let slice = &text[range];
             let units = self.fonts.faces[run.face].units_per_em;
             let Some(face) = self.face(run.face) else {
                 continue;
             };
             let mut buffer = rustybuzz::UnicodeBuffer::new();
             buffer.push_str(slice);
-            buffer.set_direction(rustybuzz::Direction::LeftToRight);
+            buffer.set_direction(if level.is_rtl() {
+                rustybuzz::Direction::RightToLeft
+            } else {
+                rustybuzz::Direction::LeftToRight
+            });
             buffer.guess_segment_properties();
             let output = rustybuzz::shape(face, &[], buffer);
             let infos = output.glyph_infos();
             let positions = output.glyph_positions();
-            let mut index = 0;
-            while index < infos.len() {
-                let cluster = infos[index].cluster as usize;
-                let mut next = index;
-                while next < infos.len() && infos[next].cluster as usize == cluster {
-                    next += 1;
+            // The glyphs of each cluster, the clusters in the text's order:
+            // from right to left the shaper gives the last one first.
+            let mut groups: Vec<Range<usize>> = Vec::new();
+            for index in 0..infos.len() {
+                match groups.last_mut() {
+                    Some(group) if infos[group.start].cluster == infos[index].cluster => {
+                        group.end = index + 1;
+                    }
+                    _ => groups.push(index..index + 1),
                 }
-                let end = infos
-                    .get(next)
-                    .map(|info| info.cluster as usize)
+            }
+            if level.is_rtl() {
+                groups.reverse();
+            }
+            for (at, group) in groups.iter().enumerate() {
+                let cluster = infos[group.start].cluster as usize;
+                let end = groups
+                    .get(at + 1)
+                    .map(|next| infos[next.start].cluster as usize)
                     .unwrap_or(slice.len());
-                let range = run.range.start + cluster..run.range.start + end.max(cluster);
-                let glyphs: Vec<Glyph> = (index..next)
+                let range = run_start + cluster..run_start + end.max(cluster);
+                let glyphs: Vec<Glyph> = group
+                    .clone()
                     .map(|glyph| Glyph {
                         id: infos[glyph].glyph_id as u16,
                         advance: positions[glyph].x_advance as f32 / units,
@@ -297,8 +325,9 @@ impl<'f> Shaper<'f> {
                     kind,
                     width,
                     end_trim: 0.0,
+                    level,
+                    base,
                 });
-                index = next;
             }
         }
         if compress_punctuation {
@@ -321,6 +350,68 @@ impl<'f> Shaper<'f> {
             mandatory,
         }
     }
+}
+
+/// Which way each part of a paragraph's words runs: `None` when all of them
+/// run from left to right.
+struct Directions<'t>(Option<BidiInfo<'t>>);
+
+impl<'t> Directions<'t> {
+    fn of(text: &'t str) -> Self {
+        Self(
+            text.chars()
+                .any(runs_right_to_left)
+                .then(|| BidiInfo::new(text, None)),
+        )
+    }
+
+    /// `range` cut where the direction changes, each part with its level and
+    /// its paragraph's.
+    fn parts(&self, range: Range<usize>) -> Vec<(Range<usize>, Level, Level)> {
+        let Some(info) = &self.0 else {
+            return vec![(range, Level::ltr(), Level::ltr())];
+        };
+        let mut parts: Vec<(Range<usize>, Level, Level)> = Vec::new();
+        for paragraph in &info.paragraphs {
+            let (from, to) = (
+                range.start.max(paragraph.range.start),
+                range.end.min(paragraph.range.end),
+            );
+            for (at, &level) in info.levels.iter().enumerate().take(to).skip(from) {
+                match parts.last_mut() {
+                    Some((part, last, base))
+                        if *last == level && *base == paragraph.level && part.end == at =>
+                    {
+                        part.end = at + 1;
+                    }
+                    _ => parts.push((at..at + 1, level, paragraph.level)),
+                }
+            }
+        }
+        parts
+    }
+}
+
+/// Hebrew, Arabic and the other scripts written from right to left, and the
+/// marks that turn a text that way.
+fn runs_right_to_left(c: char) -> bool {
+    matches!(c,
+        '\u{0590}'..='\u{08ff}' | '\u{200f}' | '\u{202b}' | '\u{202e}' | '\u{2067}'
+        | '\u{fb1d}'..='\u{fdff}' | '\u{fe70}'..='\u{fefc}'
+        | '\u{10800}'..='\u{10fff}' | '\u{1e800}'..='\u{1efff}')
+}
+
+/// The clusters of a line from left to right as it is read.
+pub(crate) fn in_reading_order(shaped: &Shaped, line: &Line) -> Vec<usize> {
+    let clusters = &shaped.clusters[line.start..line.end];
+    if clusters.iter().all(|cluster| cluster.level == Level::ltr()) {
+        return (line.start..line.end).collect();
+    }
+    let levels: Vec<Level> = clusters.iter().map(|cluster| cluster.level).collect();
+    BidiInfo::reorder_visual(&levels)
+        .into_iter()
+        .map(|at| line.start + at)
+        .collect()
 }
 
 /// Where a line may start inside `text` (byte offsets, ascending, never 0 or
@@ -480,14 +571,24 @@ fn content(clusters: &[Cluster], start: usize, end: usize, total: f32) -> (usize
     (end, width)
 }
 
-/// Extra space after each cluster of a line, and the line's x offset.
+/// Whether the line's paragraph runs from right to left: it begins at the
+/// right, and its first line's indent is there.
+pub(crate) fn begins_at_the_right(shaped: &Shaped, order: &[usize]) -> bool {
+    order
+        .first()
+        .is_some_and(|&at| shaped.clusters[at].base.is_rtl())
+}
+
+/// Extra space after each cluster of a line (in `order`, as it is drawn from
+/// left to right), and the line's x offset.
 pub(crate) fn distribute(
     shaped: &Shaped,
     line: &Line,
+    order: &[usize],
     available: f32,
     align: Align,
 ) -> (f32, Vec<f32>) {
-    let count = line.end - line.start;
+    let count = order.len();
     let mut extra = vec![0.0; count];
     let slack = available - line.width;
     match align {
@@ -496,13 +597,18 @@ pub(crate) fn distribute(
         Align::Left => return (0.0, extra),
         Align::Justify => {}
     }
+    let start = if begins_at_the_right(shaped, order) {
+        slack.max(0.0)
+    } else {
+        0.0
+    };
     if line.last || slack <= 0.0 || slack > available * 0.3 {
-        return (0.0, extra);
+        return (start, extra);
     }
-    let clusters = &shaped.clusters[line.start..line.end];
     let mut slots = Vec::new();
     for index in 0..count.saturating_sub(1) {
-        let (a, b) = (clusters[index].kind, clusters[index + 1].kind);
+        let kind = |at: usize| shaped.clusters[order[at]].kind;
+        let (a, b) = (kind(index), kind(index + 1));
         let stretch = a == Kind::Space
             || (b != Kind::Space
                 && (a.is_cjk_like() || b.is_cjk_like())
@@ -513,7 +619,7 @@ pub(crate) fn distribute(
         }
     }
     if slots.is_empty() {
-        return (0.0, extra);
+        return (start, extra);
     }
     let share = slack / slots.len() as f32;
     for slot in slots {
@@ -541,6 +647,8 @@ mod tests {
             kind,
             width,
             end_trim: 0.0,
+            level: Level::ltr(),
+            base: Level::ltr(),
         }
     }
 
@@ -589,12 +697,13 @@ mod tests {
             width: 60.0,
             last: false,
         };
-        let (_, extra) = distribute(&text, &line, 66.0, Align::Justify);
+        let order = in_reading_order(&text, &line);
+        let (_, extra) = distribute(&text, &line, &order, 66.0, Align::Justify);
         // Gaps: Cjk|Open, Open|Cjk (no), Cjk|Close (no), Close|Cjk, Cjk|Cjk.
         assert_eq!(extra, vec![2.0, 0.0, 0.0, 2.0, 2.0, 0.0]);
         let last = Line { last: true, ..line };
         assert!(
-            distribute(&text, &last, 66.0, Align::Justify)
+            distribute(&text, &last, &order, 66.0, Align::Justify)
                 .1
                 .iter()
                 .all(|gap| *gap == 0.0)
@@ -620,5 +729,65 @@ mod tests {
         let open = text.find('“').unwrap();
         assert!(!at.contains(&(open + '“'.len_utf8())));
         assert_eq!(break_opportunities("a\u{2028}b"), vec![(4, true)]);
+    }
+    /// EXP-009: Arabic and Hebrew were laid out from left to right, their
+    /// letters in the wrong order and Arabic's not joined.
+    #[test]
+    fn a_line_with_arabic_or_hebrew_is_put_in_the_order_it_is_read() {
+        let text = "甲\u{5d0}\u{5d1}\u{5d2} 12乙";
+        let directions = Directions::of(text);
+        let mut clusters = Vec::new();
+        let mut letters = Vec::new();
+        for (at, c) in text.char_indices() {
+            let (_, level, base) = directions.parts(at..at + c.len_utf8())[0].clone();
+            letters.push(c);
+            clusters.push(Cluster {
+                level,
+                base,
+                ..cluster(Kind::of(c), 10.0)
+            });
+        }
+        let count = clusters.len();
+        let shaped = Shaped {
+            text: Rc::from(text),
+            clusters,
+            allowed: vec![true; count + 1],
+            mandatory: (0..=count).map(|index| index == count).collect(),
+        };
+        let read = |width: f32| -> Vec<String> {
+            break_lines(&shaped, width, width)
+                .iter()
+                .map(|line| {
+                    let order = in_reading_order(&shaped, line);
+                    order.into_iter().map(|at| letters[at]).collect()
+                })
+                .collect()
+        };
+        assert_eq!(read(200.0), ["甲12 \u{5d2}\u{5d1}\u{5d0}乙"]);
+        // Broken in the text's order first: the second line goes on from
+        // where the first one ended.
+        assert_eq!(read(30.0), ["甲\u{5d1}\u{5d0}", "1 \u{5d2}", "2乙"]);
+        assert_eq!(Directions::of("甲乙 ab").parts(0..9).len(), 1);
+    }
+
+    /// A paragraph that begins with Arabic or Hebrew begins at the right.
+    #[test]
+    fn a_paragraph_from_right_to_left_ends_its_last_line_at_the_right() {
+        let mut text = shaped(&[Kind::Other, Kind::Other]);
+        let line = Line {
+            start: 0,
+            end: 2,
+            width: 20.0,
+            last: true,
+        };
+        let at = |text: &Shaped| {
+            let order = in_reading_order(text, &line);
+            distribute(text, &line, &order, 50.0, Align::Justify).0
+        };
+        assert_eq!(at(&text), 0.0);
+        for cluster in &mut text.clusters {
+            (cluster.level, cluster.base) = (Level::rtl(), Level::rtl());
+        }
+        assert_eq!(at(&text), 30.0);
     }
 }

@@ -1,6 +1,6 @@
 # M41 导出
 
-**2026-12-28，成稿少了什么要说。** 「已弃用」的条目照旧不进成书正文，但对话框里「只导成书正文」下面写「N 个已弃用，不导出」，树上那一行标题旁写「已弃用」；自己勾的时候它可以照常勾上。图片的文件不在这台电脑上时，其余照常导出，导完列出缺了哪几张（最多列八个，个数照实说）；已进最近删除的图片照旧不提。PDF 里没有字体画得出的字导完列出来（EPUB、DOCX 由读的程序选字体，不说）。文件名按各系统的上限截，不把一个组合字切成两半。实现 `dr-export` 的 `v3::ManuscriptOutline`、`files.rs`，界面 `dr-view-export/src/manuscript.rs`；测试 `dr-export/tests/v3.rs` 的 `a_discarded_chapter_stays_out_of_the_book_and_is_named`、`dr-view-export/tests/dialog.rs` 的 `a_discarded_chapter_is_counted_out_loud`。从右往左写的文字（阿拉伯文、希伯来文）在 PDF 里的字母次序还不对，没有做。
+**2026-12-28，成稿少了什么要说。** 「已弃用」的条目照旧不进成书正文，但对话框里「只导成书正文」下面写「N 个已弃用，不导出」，树上那一行标题旁写「已弃用」；自己勾的时候它可以照常勾上。图片的文件不在这台电脑上时，其余照常导出，导完列出缺了哪几张（最多列八个，个数照实说）；已进最近删除的图片照旧不提。PDF 里没有字体画得出的字导完列出来（EPUB、DOCX 由读的程序选字体，不说）。文件名按各系统的上限截，不把一个组合字切成两半。实现 `dr-export` 的 `v3::ManuscriptOutline`、`files.rs`，界面 `dr-view-export/src/manuscript.rs`；测试 `dr-export/tests/v3.rs` 的 `a_discarded_chapter_stays_out_of_the_book_and_is_named`、`dr-view-export/tests/dialog.rs` 的 `a_discarded_chapter_is_counted_out_loud`。从右往左写的文字（阿拉伯文、希伯来文）2026-12-29 起在 PDF 里照它自己的方向排、字母连写：先断行，再按 Unicode 双向算法（UAX #9，`unicode-bidi`）给每一行排次序；一段以这种文字开头，两端对齐时最后一行靠右。测试 `manuscript/pdf/mod.rs` 的 `arabic_is_joined_and_drawn_from_right_to_left`、`pdf/layout.rs` 的 `a_line_with_arabic_or_hebrew_is_put_in_the_order_it_is_read`。
 
 **2026-12-25，注销账号。** `book_file::copy_book(from, to, …)` 把一本书从一个书库直接搬到另一个，走的就是书文件导入那一套改写（`bring_in`），没有中间文件，也就没有书文件的大小上限；素材直接从那边的文件夹读。书目那篇文档最后写，所以 `settle_copy` 能在下次启动时说清停在半路的那一本是搬齐了还是要清掉重来。用在账号书库变成本机书库的时候，见 [M35 注销账号](m35-account.md#注销账号2026-12-25)。测试：`dr-export/tests/copy_book.rs`。
 
