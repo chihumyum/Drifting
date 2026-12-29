@@ -5,6 +5,7 @@ pub mod connection_view;
 pub mod consent;
 pub mod controller;
 mod data;
+pub mod delete_dialog;
 pub mod home_cards;
 pub mod hub;
 pub mod images;
@@ -120,7 +121,6 @@ pub fn init_with_service(
             })
             .unwrap_or_else(|| async { Ok(()) }.boxed_local())
     });
-    settings::init_with_hub(connections, Some(hub.clone()), cx);
     let (there, gone) = (connections.downgrade(), connections.downgrade());
     dr_shell::left_over::register(
         cx,
@@ -142,6 +142,7 @@ pub fn init_with_service(
             None => async { true }.boxed_local(),
         },
     );
+    settings::init_with_hub(connections, Some(hub.clone()), cx);
     skill_settings::init(cx);
     hub::install(&hub, cx);
     mcp::attach_agent(&hub, cx);

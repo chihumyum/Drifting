@@ -436,6 +436,11 @@
   "consentCard": {
     "crashReports": "La aplicación envía informes de fallos para corregir problemas; el de un cierre inesperado en un ordenador puede contener unas palabras del manuscrito en uso. Puedes desactivarlos en Ajustes → Datos locales → Uso de datos."
   },
+  "conversationDelete": {
+    "elsewhere": "También se elimina en sus otros dispositivos y en la nube. No se puede deshacer.",
+    "here": "No se puede deshacer.",
+    "title": "¿Eliminar esta conversación?"
+  },
   "customModule": {
     "countOf": "{{name}}: {{count}}"
   },

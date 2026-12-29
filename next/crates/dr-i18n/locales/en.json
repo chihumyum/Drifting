@@ -431,6 +431,11 @@
   "consentCard": {
     "crashReports": "The app sends fault reports so problems can be fixed; a crash report from a computer may hold a few words of the manuscript being worked on. Turn this off in Settings → Local data → Data use."
   },
+  "conversationDelete": {
+    "elsewhere": "It is deleted on your other devices and in the cloud too. This cannot be undone.",
+    "here": "This cannot be undone.",
+    "title": "Delete this conversation?"
+  },
   "customModule": {
     "countOf": "{{name}}: {{count}}"
   },

@@ -436,6 +436,11 @@
   "consentCard": {
     "crashReports": "L’application envoie des rapports d’erreur pour corriger les problèmes ; un rapport de plantage envoyé d’un ordinateur peut contenir quelques mots du manuscrit en cours. Désactivez-les dans Réglages → Données locales → Utilisation des données."
   },
+  "conversationDelete": {
+    "elsewhere": "Elle est aussi supprimée sur vos autres appareils et dans le cloud. Cette action est irréversible.",
+    "here": "Cette action est irréversible.",
+    "title": "Supprimer cette conversation ?"
+  },
   "customModule": {
     "countOf": "{{name}} : {{count}}"
   },

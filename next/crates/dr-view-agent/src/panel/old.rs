@@ -1029,8 +1029,13 @@ impl AgentPanel {
                                     .danger()
                                     .label(t(cx, k::history::DELETE))
                                     .on_click(cx.listener(
-                                        move |panel, _, _, cx| {
-                                            panel.delete_conversation(delete_id.clone(), cx);
+                                        move |_, _, window, cx| {
+                                            let (panel, id) = (cx.entity(), delete_id.clone());
+                                            crate::delete_dialog::ask(window, cx, move |cx| {
+                                                panel.update(cx, |panel, cx| {
+                                                    panel.delete_conversation(id, cx)
+                                                });
+                                            });
                                         },
                                     )),
                                 ),

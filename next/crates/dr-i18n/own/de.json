@@ -1331,5 +1331,10 @@
     "keep": "Weiter verwenden",
     "remove": "Alles entfernen",
     "failed": "Nicht alles konnte entfernt werden. Bitte versuche es erneut."
+  },
+  "conversationDelete": {
+    "title": "Dieses Gespräch löschen?",
+    "here": "Das lässt sich nicht rückgängig machen.",
+    "elsewhere": "Es wird auch auf deinen anderen Geräten und in der Cloud gelöscht. Das lässt sich nicht rückgängig machen."
   }
 }

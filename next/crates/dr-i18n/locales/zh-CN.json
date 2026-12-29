@@ -426,6 +426,11 @@
   "consentCard": {
     "crashReports": "应用会自动发送故障报告，方便排查问题；电脑上的崩溃报告可能夹带几句正在处理的正文。可以在 设置 → 本地数据 → 数据使用 中关闭。"
   },
+  "conversationDelete": {
+    "elsewhere": "其他设备和云端也会一起删除，不能恢复。",
+    "here": "删除后不能恢复。",
+    "title": "删除这条对话？"
+  },
   "customModule": {
     "countOf": "{{count}} 个{{name}}"
   },

@@ -1345,5 +1345,10 @@
     "keep": "Seguir usándolo",
     "remove": "Quitar todo",
     "failed": "No se pudo quitar todo. Inténtelo de nuevo."
+  },
+  "conversationDelete": {
+    "title": "¿Eliminar esta conversación?",
+    "here": "No se puede deshacer.",
+    "elsewhere": "También se elimina en sus otros dispositivos y en la nube. No se puede deshacer."
   }
 }

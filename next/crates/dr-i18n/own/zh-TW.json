@@ -1304,5 +1304,10 @@
     "keep": "繼續使用",
     "remove": "全部移除",
     "failed": "沒能全部移除，請再試一次。"
+  },
+  "conversationDelete": {
+    "title": "刪除此對話？",
+    "here": "刪除後無法復原。",
+    "elsewhere": "其他裝置和雲端也會一併刪除，無法復原。"
   }
 }

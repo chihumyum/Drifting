@@ -436,6 +436,11 @@
   "consentCard": {
     "crashReports": "O aplicativo envia relatórios de falha para ajudar a corrigir problemas; o de uma falha em um computador pode conter algumas palavras do manuscrito em uso. Desative em Configurações → Dados locais → Uso de dados."
   },
+  "conversationDelete": {
+    "elsewhere": "Ela também é excluída nos seus outros dispositivos e na nuvem. Não é possível desfazer.",
+    "here": "Não é possível desfazer.",
+    "title": "Excluir esta conversa?"
+  },
   "customModule": {
     "countOf": "{{name}}: {{count}}"
   },

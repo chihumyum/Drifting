@@ -1345,5 +1345,10 @@
     "keep": "Continuar usando",
     "remove": "Remover tudo",
     "failed": "Não foi possível remover tudo. Tente de novo."
+  },
+  "conversationDelete": {
+    "title": "Excluir esta conversa?",
+    "here": "Não é possível desfazer.",
+    "elsewhere": "Ela também é excluída nos seus outros dispositivos e na nuvem. Não é possível desfazer."
   }
 }

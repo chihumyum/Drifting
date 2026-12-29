@@ -430,6 +430,11 @@
   "consentCard": {
     "crashReports": "應用程式會傳送故障報告，協助修正問題；電腦上的當機報告可能夾帶幾句正在處理的書稿文字。可在「設定 → 本機資料 → 資料使用」關閉。"
   },
+  "conversationDelete": {
+    "elsewhere": "其他裝置和雲端也會一併刪除，無法復原。",
+    "here": "刪除後無法復原。",
+    "title": "刪除此對話？"
+  },
   "customModule": {
     "countOf": "{{count}} 個{{name}}"
   },

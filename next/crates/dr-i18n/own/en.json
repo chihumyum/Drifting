@@ -1331,5 +1331,10 @@
     "keep": "Keep using them",
     "remove": "Remove all",
     "failed": "Not everything could be removed. Please try again."
+  },
+  "conversationDelete": {
+    "title": "Delete this conversation?",
+    "here": "This cannot be undone.",
+    "elsewhere": "It is deleted on your other devices and in the cloud too. This cannot be undone."
   }
 }

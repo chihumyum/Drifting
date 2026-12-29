@@ -1345,5 +1345,10 @@
     "keep": "Continuer à les utiliser",
     "remove": "Tout retirer",
     "failed": "Tout n’a pas pu être retiré. Veuillez réessayer."
+  },
+  "conversationDelete": {
+    "title": "Supprimer cette conversation ?",
+    "here": "Cette action est irréversible.",
+    "elsewhere": "Elle est aussi supprimée sur vos autres appareils et dans le cloud. Cette action est irréversible."
   }
 }

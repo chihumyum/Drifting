@@ -431,6 +431,11 @@
   "consentCard": {
     "crashReports": "Die App sendet Fehlerberichte, damit Probleme behoben werden können; ein Absturzbericht von einem Computer kann einige Wörter des gerade bearbeiteten Manuskripts enthalten. Abschaltbar unter Einstellungen → Lokale Daten → Datennutzung."
   },
+  "conversationDelete": {
+    "elsewhere": "Es wird auch auf deinen anderen Geräten und in der Cloud gelöscht. Das lässt sich nicht rückgängig machen.",
+    "here": "Das lässt sich nicht rückgängig machen.",
+    "title": "Dieses Gespräch löschen?"
+  },
   "customModule": {
     "countOf": "{{name}}: {{count}}"
   },
