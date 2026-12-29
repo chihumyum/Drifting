@@ -46,6 +46,7 @@ pub type SyncActionCallback = Rc<dyn Fn(SyncStatusAction, &mut Window, &mut App)
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SyncStatusCopy {
     pub title: SharedString,
+    /// Empty where the title says it all.
     pub detail: SharedString,
 }
 
@@ -68,6 +69,10 @@ pub fn sync_status_copy(state: SyncCornerState, locale: Locale) -> SyncStatusCop
         SyncCornerState::Offline => SyncStatusCopy {
             title: i18n.t(ps::OFFLINE).into(),
             detail: i18n.t(ps::OFFLINE_DETAIL).into(),
+        },
+        SyncCornerState::Paused => SyncStatusCopy {
+            title: i18n.t(h::PAUSED).into(),
+            detail: SharedString::default(),
         },
         SyncCornerState::Problem(SyncProblem::NotStarted) => SyncStatusCopy {
             title: i18n.t(ps::NOT_STARTED).into(),
@@ -150,7 +155,7 @@ impl Global for PinnedSyncNotices {}
 /// - Severe problems (`NotStarted`, `Reauth`, `Quota`, `Failing`) post one notice
 ///   per problem and stay pinned until resolved; then an ordinary
 ///   「同步已恢复」 takes its place (2026-12-17 作者定, as 0.1), unless Hosted
-///   is off by then.
+///   is off or paused by then.
 /// - Ordinary transfers (`Syncing`, `Retrying`, `Offline`) never post to the
 ///   notification center.
 pub fn reconcile_sync_problem_notifications(
@@ -179,7 +184,7 @@ pub fn reconcile_sync_problem_notifications(
             restored = true;
         }
     }
-    if restored && snapshot.hosted_enabled {
+    if restored && snapshot.hosted_enabled && !snapshot.paused {
         Notifications::post(Source::Sync, t(cx, keys::paper_sync::RESTORED), cx);
     }
 
@@ -276,6 +281,7 @@ pub fn render_paper_sync_mark(
         SyncStatusVisual::BreathingCloud => (Icon::Cloud, p.muted().solid()),
         SyncStatusVisual::BlinkingCloud => (Icon::Cloud, p.ink(2).solid()),
         SyncStatusVisual::LooseSandCloud => (Icon::Cloud, p.muted().alpha(0.52)),
+        SyncStatusVisual::StillCloud => (Icon::Cloud, p.muted().solid()),
         SyncStatusVisual::DangerExclamation => (Icon::StatusWarning, p.danger.solid()),
     };
 
@@ -309,13 +315,13 @@ pub fn render_paper_sync_mark(
                     .text_color(p.ink(1).solid())
                     .child(copy.title),
             )
-            .child(
+            .children((!copy.detail.is_empty()).then(|| {
                 div()
                     .font_role(Role::Ui)
                     .type_px(s.caption, s.line_caption)
                     .text_color(p.muted().solid())
-                    .child(copy.detail),
-            );
+                    .child(copy.detail)
+            }));
 
         if !presentation.actions.is_empty() {
             let mut row = div().flex().items_center().gap(px(space::S2));

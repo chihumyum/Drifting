@@ -48,8 +48,8 @@ pub enum SyncProblem {
 
 /// State of the lower-left paper corner sync mark.
 ///
-/// When synced, paused, or in a local library, the corner state is `None`
-/// (nothing is rendered).
+/// When synced, or in a local library, the corner state is `None` (nothing is
+/// rendered).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "problem", rename_all = "snake_case")]
 pub enum SyncCornerState {
@@ -61,6 +61,8 @@ pub enum SyncCornerState {
     Retrying,
     /// Network is offline while Hosted Sync is enabled.
     Offline,
+    /// The author paused sync: nothing goes up or comes down until they go on.
+    Paused,
     /// A severe problem requiring attention (`!`).
     Problem(SyncProblem),
 }
@@ -77,6 +79,8 @@ pub enum SyncStatusVisual {
     BlinkingCloud,
     /// Loose-sand cloud (`Offline`).
     LooseSandCloud,
+    /// A cloud that does not move (`Paused`).
+    StillCloud,
     /// Danger-colored `!` seal (`Problem`).
     DangerExclamation,
 }
@@ -93,7 +97,7 @@ pub enum SyncStatusAction {
 /// Return the hover-card / bell actions for a given [`SyncCornerState`].
 pub fn sync_status_actions_for(state: SyncCornerState) -> Vec<SyncStatusAction> {
     match state {
-        SyncCornerState::Syncing => Vec::new(),
+        SyncCornerState::Syncing | SyncCornerState::Paused => Vec::new(),
         SyncCornerState::Problem(SyncProblem::Reauth) => vec![SyncStatusAction::SignIn],
         SyncCornerState::Problem(SyncProblem::Quota) => {
             vec![SyncStatusAction::OpenSettings, SyncStatusAction::Retry]
@@ -226,14 +230,18 @@ fn library_level_problem(snapshot: &SyncHealthSnapshot, now_ms: u64) -> Option<S
 
 /// Compute the corner state for `book_id` at `now_ms`.
 ///
-/// Precedence: `Problem` > `Offline` > `Retrying` > `Syncing` > `None`.
+/// Precedence: `Paused` > `Problem` > `Offline` > `Retrying` > `Syncing` >
+/// `None`.
 pub fn sync_corner_for(
     snapshot: &SyncHealthSnapshot,
     book_id: Option<&str>,
     now_ms: u64,
 ) -> Option<SyncCornerState> {
-    if !snapshot.hosted_enabled || snapshot.paused {
+    if !snapshot.hosted_enabled {
         return None;
+    }
+    if snapshot.paused {
+        return Some(SyncCornerState::Paused);
     }
     if let Some(problem) = library_level_problem(snapshot, now_ms) {
         return Some(SyncCornerState::Problem(problem));
@@ -278,8 +286,11 @@ pub fn sync_library_corner_for(
     snapshot: &SyncHealthSnapshot,
     now_ms: u64,
 ) -> Option<SyncCornerState> {
-    if !snapshot.hosted_enabled || snapshot.paused {
+    if !snapshot.hosted_enabled {
         return None;
+    }
+    if snapshot.paused {
+        return Some(SyncCornerState::Paused);
     }
     if let Some(problem) = library_level_problem(snapshot, now_ms) {
         return Some(SyncCornerState::Problem(problem));
@@ -366,7 +377,7 @@ pub struct PaperSyncMarkPresentation {
 /// - In split view, the trailing (right) pane never shows the mark.
 /// - Local libraries (`!hosted_enabled`) never show the mark.
 /// - While typing (`now_ms - last_typing_ms < 2_000`), `Syncing` fades out,
-///   whereas `Problem`, `Offline` and `Retrying` remain visible.
+///   whereas `Problem`, `Offline`, `Paused` and `Retrying` remain visible.
 pub fn evaluate_paper_sync_mark(
     snapshot: &SyncHealthSnapshot,
     book_id: Option<&str>,
@@ -374,7 +385,7 @@ pub fn evaluate_paper_sync_mark(
     last_typing_ms: Option<u64>,
     now_ms: u64,
 ) -> PaperSyncMarkPresentation {
-    if is_trailing_pane || !snapshot.hosted_enabled || snapshot.paused {
+    if is_trailing_pane || !snapshot.hosted_enabled {
         return PaperSyncMarkPresentation {
             corner: None,
             visual: SyncStatusVisual::Hidden,
@@ -398,6 +409,7 @@ pub fn evaluate_paper_sync_mark(
         SyncCornerState::Syncing => SyncStatusVisual::BreathingCloud,
         SyncCornerState::Retrying => SyncStatusVisual::BlinkingCloud,
         SyncCornerState::Offline => SyncStatusVisual::LooseSandCloud,
+        SyncCornerState::Paused => SyncStatusVisual::StillCloud,
         SyncCornerState::Problem(_) => SyncStatusVisual::DangerExclamation,
     };
     let actions = sync_status_actions_for(state);
