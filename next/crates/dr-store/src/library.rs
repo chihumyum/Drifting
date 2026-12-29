@@ -440,6 +440,10 @@ pub(crate) struct Inner {
     pub session: String,
     /// Asked before a new asset's bytes are kept ([`crate::asset::AssetGate`]).
     pub asset_gate: Mutex<Option<crate::asset::AssetGate>>,
+    /// Held while an import makes its directory and its marker, and while
+    /// what other imports left is collected: a directory without a marker is
+    /// then never one that is just being made.
+    pub asset_begin: Mutex<()>,
     /// Opened by [`Library::open_read_only`]: no lock, no writes.
     pub read_only: bool,
     /// Last, so the connections are closed before the lock goes.
@@ -763,6 +767,7 @@ impl Library {
                 stopping: AtomicBool::new(false),
                 session: format!("{:016x}", random_u64()),
                 asset_gate: Mutex::new(None),
+                asset_begin: Mutex::default(),
                 read_only: true,
                 _lock: None,
             }),
@@ -869,6 +874,7 @@ impl Library {
                 stopping: AtomicBool::new(false),
                 session: format!("{:016x}", random_u64()),
                 asset_gate: Mutex::new(None),
+                asset_begin: Mutex::default(),
                 read_only: false,
                 _lock: Some(lock),
             }),

@@ -751,6 +751,15 @@ fn a_launch_killed_midway_leaves_no_broken_sample() {
     // As the App opens a library: before its books are read.
     let library = dr_store::Library::open(dir.path(), dr_workspace::library_options("test"));
     let library = library.unwrap();
+    // FRS-009: and it was about to write one of the pictures.
+    let picture = pride.book.view().assets_raw().remove(0).id;
+    let folder = library
+        .paths()
+        .assets
+        .join(&books[0])
+        .join(picture.as_str());
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("..drifting-import-v1.0-1.part"), b"").unwrap();
     clear_interrupted(&library);
     assert!(library.docs(None, None).unwrap().is_empty());
     let ws = Workspace::open(library, Default::default()).unwrap();
