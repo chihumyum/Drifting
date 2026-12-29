@@ -127,7 +127,8 @@
       "tooLarge": "Ce projet est trop volumineux pour être importé.",
       "noRoom": "Espace insuffisant dans le cloud ({{used}} sur {{quota}} utilisés) : le projet n’a pas été importé. Supprimez les pièces jointes ou projets inutiles, puis réessayez.",
       "wholeLibrary": "C’est la sauvegarde d’une bibliothèque entière, pas d’un seul projet. Pour l’utiliser, allez dans Réglages → Données locales et cliquez sur « Choisir une sauvegarde… ».",
-      "unreadable": "{{count}} éléments illisibles n’ont pas été inclus : {{names}}."
+      "unreadable": "{{count}} éléments illisibles n’ont pas été inclus : {{names}}.",
+      "withConversations": "Contient les conversations avec Agent de ce projet."
     },
     "trashEmpty": "Aucun projet supprimé récemment.",
     "trashSub": "Les projets restent ici 30 jours, puis sont supprimés définitivement."
@@ -1336,5 +1337,25 @@
       "trashedByAgent": "Agent a placé « {{title}} » dans les suppressions récentes.",
       "purgedByAgent": "Agent a supprimé définitivement « {{title}} »."
     }
+  },
+  "leftOver": {
+    "title": "Le compte précédent a laissé ceci sur cet appareil :",
+    "keys": "Clés de modèles",
+    "agents": "Connexions d’agents externes",
+    "folder": "Dossier Markdown (ses fichiers restent)",
+    "keep": "Continuer à les utiliser",
+    "remove": "Tout retirer",
+    "failed": "Tout n’a pas pu être retiré. Veuillez réessayer."
+  },
+  "conversationDelete": {
+    "title": "Supprimer cette conversation ?",
+    "here": "Cette action est irréversible.",
+    "elsewhere": "Elle est aussi supprimée sur vos autres appareils et dans le cloud. Cette action est irréversible."
+  },
+  "sharedLinks": {
+    "title": "Liens partagés",
+    "stopTitle": "Ne plus partager « {{title}} » ?",
+    "stopAbout": "Le lien ne fonctionnera plus. Cette action est irréversible.",
+    "elsewhere": "Un projet absent de cet appareil"
   }
 }

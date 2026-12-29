@@ -38,6 +38,8 @@ serde.workspace = true
 
 [dev-dependencies]
 dr-account = { workspace = true, features = ["test-support"] }
+dr-doc.workspace = true
+dr-model.workspace = true
 dr-platform.workspace = true
 # 《慢钟》 behind the pictures.
 dr-testkit.workspace = true

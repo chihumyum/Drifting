@@ -165,6 +165,8 @@ pub struct BookFileSummary {
     pub book: String,
     pub title: String,
     pub documents: usize,
+    /// How many of the documents are conversations with the Agent.
+    pub conversations: usize,
     /// Asset variant files.
     pub assets: usize,
     /// The file's size (0 without a file: [`copy_book`]).
@@ -435,11 +437,17 @@ pub fn export_book(
         book: book.to_owned(),
         title,
         documents: manifest.documents.len(),
+        conversations: conversations(docs.iter().map(|(id, _)| id.as_str())),
         assets: manifest.assets.len(),
         bytes,
         missing: v3::asset_names(book, book_doc, &missing)?,
         unreadable,
     })
+}
+
+fn conversations<'a>(docs: impl Iterator<Item = &'a str>) -> usize {
+    docs.filter(|id| matches!(DocId::parse(id), Ok(DocId::Conversation(_))))
+        .count()
 }
 
 /// The assets of `stored` whose source file is on this device.
@@ -974,6 +982,7 @@ fn bring_in(
         book: new_book,
         title: read.title.clone(),
         documents: read.docs.len(),
+        conversations: conversations(read.docs.iter().map(|(id, _)| id.as_str())),
         assets: read.assets.len(),
         bytes: 0,
         missing: Vec::new(),

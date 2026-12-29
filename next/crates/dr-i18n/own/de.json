@@ -122,7 +122,8 @@
       "tooLarge": "Dieses Projekt ist zu groß zum Importieren.",
       "noRoom": "Zu wenig Cloud-Speicher ({{used}} von {{quota}} belegt): Das Projekt wurde nicht importiert. Lösche nicht mehr benötigte Anhänge oder Projekte und importiere es dann erneut.",
       "wholeLibrary": "Das ist die Sicherung einer ganzen Bibliothek, kein einzelnes Projekt. Um sie zu verwenden, öffne Einstellungen → Lokale Daten und klicke auf „Sicherung auswählen …“.",
-      "unreadable": "{{count}} Inhalte konnten nicht gelesen werden und fehlen im Export: {{names}}."
+      "unreadable": "{{count}} Inhalte konnten nicht gelesen werden und fehlen im Export: {{names}}.",
+      "withConversations": "Enthält die Agent-Gespräche dieses Projekts."
     },
     "trashEmpty": "Keine kürzlich gelöschten Projekte.",
     "trashSub": "Projekte bleiben hier 30 Tage und werden dann endgültig gelöscht."
@@ -1322,5 +1323,25 @@
       "trashedByAgent": "Agent hat „{{title}}“ nach „Zuletzt gelöscht“ verschoben.",
       "purgedByAgent": "Agent hat „{{title}}“ endgültig gelöscht."
     }
+  },
+  "leftOver": {
+    "title": "Das vorige Konto hat auf diesem Gerät hinterlassen:",
+    "keys": "Modellschlüssel",
+    "agents": "Verbindungen externer Agents",
+    "folder": "Markdown-Ordner (die Dateien darin bleiben)",
+    "keep": "Weiter verwenden",
+    "remove": "Alles entfernen",
+    "failed": "Nicht alles konnte entfernt werden. Bitte versuche es erneut."
+  },
+  "conversationDelete": {
+    "title": "Dieses Gespräch löschen?",
+    "here": "Das lässt sich nicht rückgängig machen.",
+    "elsewhere": "Es wird auch auf deinen anderen Geräten und in der Cloud gelöscht. Das lässt sich nicht rückgängig machen."
+  },
+  "sharedLinks": {
+    "title": "Geteilte Links",
+    "stopTitle": "„{{title}}“ nicht mehr teilen?",
+    "stopAbout": "Der Link funktioniert dann nicht mehr. Das lässt sich nicht rückgängig machen.",
+    "elsewhere": "Ein Projekt, das nicht auf diesem Gerät ist"
   }
 }

@@ -263,7 +263,8 @@
       "notProject": "這不是 Drifting 匯出的專案。",
       "tooLarge": "這個專案太大，無法匯入。",
       "unreadable": "有 {{count}} 篇內容讀不出來，沒有帶上：{{names}}。",
-      "wholeLibrary": "這是整個資料庫的備份，不是單一專案。要用它，請到「設定 → 本機資料」點「選擇備份…」。"
+      "wholeLibrary": "這是整個資料庫的備份，不是單一專案。要用它，請到「設定 → 本機資料」點「選擇備份…」。",
+      "withConversations": "包含這個專案的 Agent 對話。"
     },
     "trashEmpty": "最近沒有刪除的專案。",
     "trashSub": "專案會在這裡保留 30 天，到期後自動永久刪除。"
@@ -429,6 +430,11 @@
   },
   "consentCard": {
     "crashReports": "應用程式會傳送故障報告，協助修正問題；電腦上的當機報告可能夾帶幾句正在處理的書稿文字。可在「設定 → 本機資料 → 資料使用」關閉。"
+  },
+  "conversationDelete": {
+    "elsewhere": "其他裝置和雲端也會一併刪除，無法復原。",
+    "here": "刪除後無法復原。",
+    "title": "刪除此對話？"
   },
   "customModule": {
     "countOf": "{{count}} 個{{name}}"
@@ -812,6 +818,15 @@
     "keyPlaceholder": "欄位",
     "removeRow": "移除此列",
     "valuePlaceholder": "內容"
+  },
+  "leftOver": {
+    "agents": "外部 Agent 連線",
+    "failed": "沒能全部移除，請再試一次。",
+    "folder": "Markdown 資料夾（移除後，裡面的檔案都還在）",
+    "keep": "繼續使用",
+    "keys": "模型金鑰",
+    "remove": "全部移除",
+    "title": "上一個帳號在這台裝置上留下了："
   },
   "leftSidebar": {
     "groups": {
@@ -2027,6 +2042,19 @@
       "server_error": "更新服務暫時出了問題，請稍後重試。目前版本仍可繼續使用。",
       "unavailable": "此版本沒有更新簽署金鑰，無法檢查更新。從 GitHub 下載的發行版可使用更新功能。"
     }
+  },
+  "shareLink": {
+    "failed": "操作未完成。請檢查連線後重試。",
+    "listEmpty": "尚未分享任何內容",
+    "open": "開啟",
+    "reauth": "登入已過期，請重新登入後再試。",
+    "stop": "停止分享"
+  },
+  "sharedLinks": {
+    "elsewhere": "不在這台裝置上的專案",
+    "stopAbout": "連結會失效，停止後無法復原。",
+    "stopTitle": "停止分享「{{title}}」？",
+    "title": "已分享的連結"
   },
   "shell_ui": {
     "add_fact": "新增欄位",

@@ -945,6 +945,11 @@ settings.update.downloading
 settings.update.downloading_progress
 settings.update.no_update
 settings.update.unavailable
+shareLink.failed
+shareLink.listEmpty
+shareLink.open
+shareLink.reauth
+shareLink.stop
 sidebarLayout.split
 snapshotHistory.confirmRestore
 snapshotHistory.empty

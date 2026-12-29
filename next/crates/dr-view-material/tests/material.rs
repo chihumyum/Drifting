@@ -1233,3 +1233,60 @@ fn on_a_phone_the_comments_stand_under_the_picture(cx: &mut TestAppContext) {
     assert_eq!((list.left(), list.right()), (px(0.0), px(393.0)));
     assert!(list.top() >= px(origin.1 + frame.y + frame.h));
 }
+
+/// SYN-021: what is about to be shown is looked at, and a picture whose file
+/// was not the one recorded is shown again once the right one is back: in
+/// the viewer and as the library's thumbnail.
+#[gpui::test]
+fn a_file_that_comes_back_is_shown_again(cx: &mut TestAppContext) {
+    use dr_store::asset::Variant;
+    let e = env();
+    let id = material(&e, "image", "缺图", dr_testkit::media::png(8, 8), (8, 8));
+    let asset = Book::load(&e.ws, &e.book)
+        .unwrap()
+        .material_info(&id)
+        .unwrap()
+        .asset
+        .clone()
+        .unwrap();
+    let store = e.ws.library();
+    let shown = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let seen = shown.clone();
+    store.set_asset_watch(Some(std::sync::Arc::new(move |asset| {
+        seen.lock().unwrap().push(asset.to_owned());
+    })));
+    let services = Services {
+        library: Some(e.ws.clone()),
+        ..Default::default()
+    };
+    cx.update(|cx| dr_shell::init(info(), services, SettingsFile::in_memory(), cx));
+    let (page, mut vcx) = open(cx, &e, &id);
+    assert_eq!(*shown.lock().unwrap(), std::slice::from_ref(&asset));
+    let thumbnail = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| dr_view_material::previews::thumbnail(&asset, MediaKind::Image, cx))
+    };
+    wait_for(&mut vcx, |cx| thumbnail(cx).is_some());
+    assert_eq!(shown.lock().unwrap().len(), 2);
+
+    let files: Vec<_> = [Variant::Source, Variant::Display, Variant::Thumbnail]
+        .into_iter()
+        .filter_map(|variant| store.asset(&asset, variant).unwrap())
+        .map(|record| (std::fs::read(&record.path).unwrap(), record))
+        .collect();
+    for (_, record) in &files {
+        store.set_asset_file_aside(record).unwrap();
+    }
+    wait_for(&mut vcx, |cx| {
+        page.read_with(cx, |p, _| p.trouble().is_some()) && thumbnail(cx).is_none()
+    });
+    for (bytes, record) in &files {
+        let file = e._dir.path().join("back.bin");
+        std::fs::write(&file, bytes).unwrap();
+        store
+            .restore_asset_file(&asset, record.variant, &file)
+            .unwrap();
+    }
+    wait_for(&mut vcx, |cx| {
+        page.read_with(cx, |p, _| p.ready()) && thumbnail(cx).is_some()
+    });
+}

@@ -286,6 +286,37 @@ impl AuthDialog {
         }
     }
 
+    /// Asks the service what it offers besides an email; until it said so
+    /// the form is the way in. With `google` (chosen on the welcome screen)
+    /// the browser opens once it has answered, or could not.
+    pub fn ask_providers(&mut self, google: bool, cx: &mut Context<Self>) {
+        let Some(svc) = cx.try_global::<Service>().map(|s| s.inner.clone()) else {
+            return;
+        };
+        if google {
+            cx.update_global::<Service, _>(|svc, _| svc.take_oauth_error());
+            self.waiting_oauth = true;
+        }
+        let asked = cx.background_spawn(async move { svc.ask_providers() });
+        cx.spawn(async move |this, cx| {
+            let offered = asked.await;
+            if let Some(offered) = offered {
+                cx.update_global::<Service, _>(|svc, _| svc.state.providers = offered);
+            }
+            this.update(cx, |d, cx| {
+                if google && d.waiting_oauth {
+                    d.waiting_oauth = false;
+                    if offered.is_none_or(|offered| offered.google) {
+                        d.start_google(cx);
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     pub fn start_google(&mut self, cx: &mut Context<Self>) {
         let Some(svc) = cx.try_global::<Service>().map(|s| s.inner.clone()) else {
             return;
@@ -613,7 +644,8 @@ impl AuthDialog {
             return;
         };
         let st = dr_shell::sync::status(cx);
-        if st.connected && st.last_sync_ok_ms.is_some_and(|ok| ok >= step.since_ms) {
+        // Paused on this device, nothing syncs until the author goes on.
+        if st.connected && (st.paused || st.last_sync_ok_ms.is_some_and(|ok| ok >= step.since_ms)) {
             self.syncing = None;
             (self.close.clone())(window, cx);
             return;
@@ -814,9 +846,10 @@ impl Render for AuthDialog {
         };
         let title = t(cx, title_key);
         let email_text = self.email.read(cx).text();
-        let google_enabled = cx
-            .try_global::<Service>()
-            .is_some_and(|svc| svc.state.providers.google);
+        let google_enabled = self.waiting_oauth
+            || cx
+                .try_global::<Service>()
+                .is_some_and(|svc| svc.state.providers.google);
 
         let field_block = |label_text: SharedString, field: Entity<TextField>| {
             div()

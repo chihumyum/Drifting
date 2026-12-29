@@ -130,6 +130,13 @@ impl MaterialBlock {
         cx.notify();
     }
 
+    /// Whether it shows a file of `asset`.
+    pub(crate) fn shows(&self, asset: &str) -> bool {
+        self.material
+            .as_ref()
+            .is_some_and(|id| id.as_str() == asset)
+    }
+
     /// Re-reads `size` / `align` / `caption` from the prose document (e.g. after ⌘Z).
     pub(crate) fn refresh_look(&mut self, cx: &mut Context<Self>) {
         let next = self.host.read_file_embed_look(&self.embed);
@@ -207,6 +214,7 @@ impl MaterialBlock {
             };
         }
         let store = self.host.ws.library();
+        store.asset_shown(id.as_str());
         let path_of = |variant: Variant| {
             let r = store.asset(id.as_str(), variant).ok()??;
             r.path.exists().then_some(r)

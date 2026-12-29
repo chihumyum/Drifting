@@ -1796,3 +1796,49 @@ fn a_section_pasted_in_another_project_brings_its_picture(cx: &mut TestAppContex
         .unwrap();
     assert!(block.update(o.cx, |b, _| b.facts().unwrap().picture.is_some()));
 }
+
+/// SYN-021: a picture in the text is looked at as it is shown, and drawn
+/// again once the right file is back.
+#[gpui::test]
+fn a_picture_in_the_text_is_shown_again_when_its_file_is_back(cx: &mut TestAppContext) {
+    let e = env();
+    let img_id = put_image(&e, "栈桥暮色", None, 31);
+    let (_, _, doc) = chapter(&e, "");
+    let store = e.ws.library();
+    let shown = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let seen = shown.clone();
+    store.set_asset_watch(Some(std::sync::Arc::new(move |asset| {
+        seen.lock().unwrap().push(asset.to_owned());
+    })));
+    let o = open(cx, &e, &doc);
+    assert!(
+        o.view
+            .update_in(o.cx, |v, window, cx| v.insert_material(&img_id, window, cx))
+    );
+    draw(o.cx);
+    assert!(shown.lock().unwrap().contains(&img_id));
+    let embed_id = o
+        .editor
+        .read_with(o.cx, |ed, _| ed.embed_at(0, 0).unwrap().0);
+    let block = o.view.read_with(o.cx, |v, _| {
+        v.note_embeds().unwrap().material_block(&embed_id).unwrap()
+    });
+    let picture = |cx: &mut VisualTestContext| {
+        draw(cx);
+        block.update(cx, |b, _| b.facts().unwrap().picture.clone())
+    };
+    let record = store
+        .asset(&img_id, dr_store::asset::Variant::Source)
+        .unwrap()
+        .unwrap();
+    assert_eq!(picture(o.cx).as_ref(), Some(&record.path));
+    let bytes = std::fs::read(&record.path).unwrap();
+    store.set_asset_file_aside(&record).unwrap();
+    assert_eq!(picture(o.cx), None);
+    let file = e.dir.path().join("back.png");
+    std::fs::write(&file, bytes).unwrap();
+    store
+        .restore_asset_file(&img_id, record.variant, &file)
+        .unwrap();
+    assert_eq!(picture(o.cx), Some(record.path));
+}

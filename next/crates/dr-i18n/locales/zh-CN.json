@@ -259,7 +259,8 @@
       "notProject": "这不是 Drifting 导出的项目。",
       "tooLarge": "这个项目太大，无法导入。",
       "unreadable": "有 {{count}} 篇内容读不出来，没有带上：{{names}}。",
-      "wholeLibrary": "这是整个资料库的备份，不是单个项目。要用它，请到「设置 → 本地数据」点「选择备份…」。"
+      "wholeLibrary": "这是整个资料库的备份，不是单个项目。要用它，请到「设置 → 本地数据」点「选择备份…」。",
+      "withConversations": "包含这个项目的 Agent 对话。"
     },
     "trashEmpty": "最近没有删除的项目。",
     "trashSub": "项目在这里保留 30 天，到期后自动永久删除。"
@@ -425,6 +426,11 @@
   },
   "consentCard": {
     "crashReports": "应用会自动发送故障报告，方便排查问题；电脑上的崩溃报告可能夹带几句正在处理的正文。可以在 设置 → 本地数据 → 数据使用 中关闭。"
+  },
+  "conversationDelete": {
+    "elsewhere": "其他设备和云端也会一起删除，不能恢复。",
+    "here": "删除后不能恢复。",
+    "title": "删除这条对话？"
   },
   "customModule": {
     "countOf": "{{count}} 个{{name}}"
@@ -808,6 +814,15 @@
     "keyPlaceholder": "字段",
     "removeRow": "移除这一行",
     "valuePlaceholder": "内容"
+  },
+  "leftOver": {
+    "agents": "外部 Agent 连接",
+    "failed": "没能全部移除，请再试一次。",
+    "folder": "Markdown 文件夹（移除后，里面的文件都还在）",
+    "keep": "继续使用",
+    "keys": "模型密钥",
+    "remove": "全部移除",
+    "title": "上一个账号在这台设备上留下了："
   },
   "leftSidebar": {
     "groups": {
@@ -2018,6 +2033,19 @@
       "server_error": "更新服务暂时出了问题，稍后再试。当前版本照常可用。",
       "unavailable": "这个构建没有内置更新签名公钥，不能检查更新。从 GitHub Releases 下载的正式版可以。"
     }
+  },
+  "shareLink": {
+    "failed": "操作没有完成，请检查网络后重试。",
+    "listEmpty": "还没有分享的内容",
+    "open": "打开",
+    "reauth": "登录已过期，请重新登录后再试。",
+    "stop": "停止分享"
+  },
+  "sharedLinks": {
+    "elsewhere": "不在这台设备上的项目",
+    "stopAbout": "链接会失效，停止后不能恢复。",
+    "stopTitle": "停止分享「{{title}}」？",
+    "title": "已分享的链接"
   },
   "shell_ui": {
     "add_fact": "添加字段",

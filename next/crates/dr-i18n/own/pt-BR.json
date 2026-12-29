@@ -127,7 +127,8 @@
       "tooLarge": "Este projeto é grande demais para importar.",
       "noRoom": "Não há espaço suficiente na nuvem ({{used}} de {{quota}} usados), então o projeto não foi importado. Exclua anexos ou projetos desnecessários e importe de novo.",
       "wholeLibrary": "Este é o backup de uma biblioteca inteira, não de um único projeto. Para usá-lo, vá em Ajustes → Dados locais e clique em “Escolher backup…”.",
-      "unreadable": "{{count}} itens não puderam ser lidos e ficaram de fora: {{names}}."
+      "unreadable": "{{count}} itens não puderam ser lidos e ficaram de fora: {{names}}.",
+      "withConversations": "Inclui as conversas com o Agent deste projeto."
     },
     "trashEmpty": "Nenhum projeto excluído recentemente.",
     "trashSub": "Os projetos ficam aqui por 30 dias e depois são excluídos permanentemente."
@@ -1336,5 +1337,25 @@
       "trashedByAgent": "O Agent moveu “{{title}}” para Excluídos recentemente.",
       "purgedByAgent": "O Agent excluiu “{{title}}” definitivamente."
     }
+  },
+  "leftOver": {
+    "title": "A conta anterior deixou isto neste dispositivo:",
+    "keys": "Chaves de modelos",
+    "agents": "Conexões de agentes externos",
+    "folder": "Pasta Markdown (os arquivos dela continuam)",
+    "keep": "Continuar usando",
+    "remove": "Remover tudo",
+    "failed": "Não foi possível remover tudo. Tente de novo."
+  },
+  "conversationDelete": {
+    "title": "Excluir esta conversa?",
+    "here": "Não é possível desfazer.",
+    "elsewhere": "Ela também é excluída nos seus outros dispositivos e na nuvem. Não é possível desfazer."
+  },
+  "sharedLinks": {
+    "title": "Links compartilhados",
+    "stopTitle": "Parar de compartilhar “{{title}}”?",
+    "stopAbout": "O link deixa de funcionar. Não é possível desfazer.",
+    "elsewhere": "Um projeto que não está neste dispositivo"
   }
 }

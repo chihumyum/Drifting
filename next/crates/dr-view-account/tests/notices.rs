@@ -156,13 +156,12 @@ fn signed_out_nothing_is_asked(cx: &mut TestAppContext) {
     // The session check at start finds no session.
     settle(cx, "the session check", |cx| {
         cx.read(|cx| cx.global::<Service>().state.status) == SessionStatus::SignedOut
-            && server.requests_to("GET", "/api/auth/providers") > 0
     });
     cx.update(notices::request);
     for _ in 0..3 {
         later(cx, BACKGROUND_MAX);
     }
-    assert_eq!(reads(&server), 0);
+    assert_eq!(server.request_count(), 0);
     assert!(rows(cx).is_empty());
 }
 

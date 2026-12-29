@@ -2364,6 +2364,7 @@ pub(crate) fn from_outside(cx: &App) -> SharedString {
 }
 
 fn best_thumb_path(store: &dr_store::Library, asset_id: &str) -> Option<PathBuf> {
+    store.asset_shown(asset_id);
     store
         .asset(asset_id, Variant::Thumbnail)
         .ok()
@@ -2374,6 +2375,7 @@ fn best_thumb_path(store: &dr_store::Library, asset_id: &str) -> Option<PathBuf>
 }
 
 fn best_display_path(store: &dr_store::Library, asset_id: &str) -> Option<PathBuf> {
+    store.asset_shown(asset_id);
     store
         .asset(asset_id, Variant::Display)
         .ok()

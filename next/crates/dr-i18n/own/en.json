@@ -122,7 +122,8 @@
       "tooLarge": "This project is too large to import.",
       "noRoom": "Not enough cloud storage ({{used}} of {{quota}} used), so the project was not imported. Delete attachments or projects you no longer need, then import it again.",
       "wholeLibrary": "This is a backup of a whole library, not a single project. To use it, go to Settings → Local data and press “Choose backup…”.",
-      "unreadable": "{{count}} items could not be read and were left out: {{names}}."
+      "unreadable": "{{count}} items could not be read and were left out: {{names}}.",
+      "withConversations": "Includes this project’s Agent conversations."
     },
     "trashEmpty": "No recently deleted projects.",
     "trashSub": "Projects stay here for 30 days and are then permanently deleted."
@@ -1322,5 +1323,25 @@
       "trashedByAgent": "The Agent moved “{{title}}” to Recently Deleted.",
       "purgedByAgent": "The Agent deleted “{{title}}” for good."
     }
+  },
+  "leftOver": {
+    "title": "The previous account left these on this device:",
+    "keys": "Model keys",
+    "agents": "External agent connections",
+    "folder": "Markdown folder (the files in it stay)",
+    "keep": "Keep using them",
+    "remove": "Remove all",
+    "failed": "Not everything could be removed. Please try again."
+  },
+  "conversationDelete": {
+    "title": "Delete this conversation?",
+    "here": "This cannot be undone.",
+    "elsewhere": "It is deleted on your other devices and in the cloud too. This cannot be undone."
+  },
+  "sharedLinks": {
+    "title": "Shared links",
+    "stopTitle": "Stop sharing “{{title}}”?",
+    "stopAbout": "The link stops working. This cannot be undone.",
+    "elsewhere": "A project not on this device"
   }
 }

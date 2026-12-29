@@ -438,6 +438,52 @@ fn an_export_without_a_file_names_it(cx: &mut TestAppContext) {
     assert!(file.exists());
 }
 
+/// The project's conversations with the Agent go along, and the dialog says
+/// so; without any it says nothing and goes (as above).
+#[gpui::test]
+fn an_export_with_conversations_says_so(cx: &mut TestAppContext) {
+    let (dir, lib, id) = library();
+    let talk = dr_model::id::ConversationId::parse("synthetic-talk").unwrap();
+    let genesis = dr_doc::conversation::genesis(&talk);
+    lib.library()
+        .open_doc(
+            &dr_model::DocId::Conversation(talk).to_string(),
+            dr_store::OpenDoc::CreateIfMissing {
+                kind: "conversation",
+                book_id: Some(&id),
+                genesis: &move |doc| {
+                    doc.import(&genesis).unwrap();
+                },
+            },
+        )
+        .unwrap()
+        .close();
+    let (view, cx) = setup(cx, lib.clone());
+    let file = dir.path().join("带对话.driftingproject");
+    cx.cx
+        .update(|cx| book::export_path(lib.clone(), id, file.clone(), cx));
+    wait_for(cx, |cx| {
+        shown(&view, cx).is_some_and(|d| !d.read_with(cx, |d, _| d.is_working()))
+    });
+    let state = shown(&view, cx)
+        .unwrap()
+        .read_with(cx, |d, _| d.state.clone());
+    let said = cx.update(|_, cx| {
+        dr_shell::t(
+            cx,
+            dr_i18n::keys::all_projects::transfer::WITH_CONVERSATIONS,
+        )
+    });
+    assert_eq!(
+        state,
+        State::Done {
+            title: dr_i18n::keys::all_projects::transfer::EXPORTED,
+            text: said.to_string(),
+        }
+    );
+    assert!(file.exists());
+}
+
 /// An account with no room for the project's pictures: none of it comes in,
 /// and the dialog says why.
 #[gpui::test]

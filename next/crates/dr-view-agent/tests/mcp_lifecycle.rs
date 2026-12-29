@@ -246,6 +246,50 @@ fn library_replacement_settles_old_manager_and_rebuilds_under_the_same_endpoint(
     close(cx, shell);
 }
 
+/// ACC-012: the connections another account made on this device see no book
+/// until whoever signed in now goes on with them, and 「全部移除」 leaves
+/// none.
+#[gpui::test]
+fn another_accounts_connections_see_no_book_until_the_answer(cx: &mut TestAppContext) {
+    use dr_shell::left_over;
+    let (_dir, books) = setup(cx);
+    let (shell, cx) = cx.add_window_view(ShellWorkspace::new);
+    wait(cx, |cx| ready(cx, &books[0]));
+    let (host, grants) = cx.read(|cx| {
+        let service = cx.global::<McpGlobal>().service.read(cx);
+        (service.host().unwrap(), service.grants().unwrap())
+    });
+    futures::executor::block_on(grants.create_manual("Theirs")).unwrap();
+    cx.update(|_, cx| left_over::hold(true, cx));
+    cx.run_until_parked();
+    assert_eq!(host.selection().book, None);
+    // Another book opened meanwhile is not seen either.
+    shell.update_in(cx, |shell, window, cx| {
+        shell.open_book(&books[1], window, cx)
+    });
+    wait(cx, |cx| {
+        cx.read(|cx| {
+            let service = cx.global::<McpGlobal>().service.read(cx);
+            service.book().as_deref() == Some(books[1].as_str())
+        })
+    });
+    assert_eq!(host.selection().book, None);
+    cx.update(|_, cx| left_over::hold(false, cx));
+    wait(cx, |cx| ready(cx, &books[1]));
+
+    cx.update(|_, cx| left_over::hold(true, cx));
+    let there = |cx: &mut VisualTestContext| {
+        let looked = cx.update(|_, cx| left_over::there(cx));
+        cx.foreground_executor().block_test(looked)
+    };
+    assert_eq!(there(cx).len(), 1);
+    let removed = cx.update(|_, cx| left_over::remove_all(cx));
+    assert!(cx.foreground_executor().block_test(removed));
+    assert!(there(cx).is_empty());
+    assert!(grants.list().is_empty());
+    close(cx, shell);
+}
+
 /// The book a 0.1 library's own MCP folder sees now.
 fn v1_book(cx: &mut VisualTestContext) -> Option<String> {
     cx.read(|cx| {

@@ -5,6 +5,7 @@ pub mod connection_view;
 pub mod consent;
 pub mod controller;
 mod data;
+pub mod delete_dialog;
 pub mod home_cards;
 pub mod hub;
 pub mod images;
@@ -120,6 +121,27 @@ pub fn init_with_service(
             })
             .unwrap_or_else(|| async { Ok(()) }.boxed_local())
     });
+    let (there, gone) = (connections.downgrade(), connections.downgrade());
+    dr_shell::left_over::register(
+        cx,
+        dr_i18n::keys::left_over::KEYS,
+        move |cx| {
+            let there = there.upgrade().map(|c| c.read(cx).any_connected());
+            async move {
+                match there {
+                    Some(there) => there.await,
+                    None => false,
+                }
+            }
+            .boxed_local()
+        },
+        move |cx| match gone.upgrade() {
+            Some(connections) => connections
+                .update(cx, |c, cx| c.disconnect_all(cx))
+                .boxed_local(),
+            None => async { true }.boxed_local(),
+        },
+    );
     settings::init_with_hub(connections, Some(hub.clone()), cx);
     skill_settings::init(cx);
     hub::install(&hub, cx);

@@ -264,7 +264,8 @@
       "notProject": "Das ist kein aus Drifting exportiertes Projekt.",
       "tooLarge": "Dieses Projekt ist zu groß zum Importieren.",
       "unreadable": "{{count}} Inhalte konnten nicht gelesen werden und fehlen im Export: {{names}}.",
-      "wholeLibrary": "Das ist die Sicherung einer ganzen Bibliothek, kein einzelnes Projekt. Um sie zu verwenden, öffne Einstellungen → Lokale Daten und klicke auf „Sicherung auswählen …“."
+      "wholeLibrary": "Das ist die Sicherung einer ganzen Bibliothek, kein einzelnes Projekt. Um sie zu verwenden, öffne Einstellungen → Lokale Daten und klicke auf „Sicherung auswählen …“.",
+      "withConversations": "Enthält die Agent-Gespräche dieses Projekts."
     },
     "trashEmpty": "Keine kürzlich gelöschten Projekte.",
     "trashSub": "Projekte bleiben hier 30 Tage und werden dann endgültig gelöscht."
@@ -430,6 +431,11 @@
   },
   "consentCard": {
     "crashReports": "Die App sendet Fehlerberichte, damit Probleme behoben werden können; ein Absturzbericht von einem Computer kann einige Wörter des gerade bearbeiteten Manuskripts enthalten. Abschaltbar unter Einstellungen → Lokale Daten → Datennutzung."
+  },
+  "conversationDelete": {
+    "elsewhere": "Es wird auch auf deinen anderen Geräten und in der Cloud gelöscht. Das lässt sich nicht rückgängig machen.",
+    "here": "Das lässt sich nicht rückgängig machen.",
+    "title": "Dieses Gespräch löschen?"
   },
   "customModule": {
     "countOf": "{{name}}: {{count}}"
@@ -828,6 +834,15 @@
     "keyPlaceholder": "Feld",
     "removeRow": "Zeile entfernen",
     "valuePlaceholder": "Inhalt"
+  },
+  "leftOver": {
+    "agents": "Verbindungen externer Agents",
+    "failed": "Nicht alles konnte entfernt werden. Bitte versuche es erneut.",
+    "folder": "Markdown-Ordner (die Dateien darin bleiben)",
+    "keep": "Weiter verwenden",
+    "keys": "Modellschlüssel",
+    "remove": "Alles entfernen",
+    "title": "Das vorige Konto hat auf diesem Gerät hinterlassen:"
   },
   "leftSidebar": {
     "groups": {
@@ -2043,6 +2058,19 @@
       "server_error": "Der Update-Dienst hat gerade ein Problem. Versuche es später erneut; die aktuelle Version funktioniert weiter.",
       "unavailable": "Dieser Build hat keinen Updater-Signaturschlüssel und kann nicht nach Updates suchen. Von GitHub heruntergeladene Versionen können dies."
     }
+  },
+  "shareLink": {
+    "failed": "Die Aktion wurde nicht abgeschlossen. Verbindung prüfen und erneut versuchen.",
+    "listEmpty": "Noch keine Freigaben",
+    "open": "Öffnen",
+    "reauth": "Deine Sitzung ist abgelaufen. Bitte erneut anmelden und versuchen.",
+    "stop": "Freigabe beenden"
+  },
+  "sharedLinks": {
+    "elsewhere": "Ein Projekt, das nicht auf diesem Gerät ist",
+    "stopAbout": "Der Link funktioniert dann nicht mehr. Das lässt sich nicht rückgängig machen.",
+    "stopTitle": "„{{title}}“ nicht mehr teilen?",
+    "title": "Geteilte Links"
   },
   "shell_ui": {
     "add_fact": "Feld hinzufügen",

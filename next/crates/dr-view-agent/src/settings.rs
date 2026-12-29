@@ -25,8 +25,9 @@ use dr_ui::{
     tokens::{radius, surface},
 };
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement, Render,
-    SharedString, Styled, Subscription, Window, div, prelude::FluentBuilder as _, px,
+    AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
+    ParentElement, Render, SharedString, Styled, Subscription, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 
 use crate::{
@@ -693,9 +694,11 @@ impl Render for AgentHistorySettingsView {
                             Icon::Trash,
                         )
                         .label(t(cx, keys::settings::agent_usage::DELETE_CONVERSATION))
-                        .on_click(move |_, _, cx| {
-                            let id = id.clone();
-                            me.update(cx, |view, cx| view.delete_one(id, cx));
+                        .on_click(move |_, window, cx| {
+                            let (me, id) = (me.clone(), id.clone());
+                            crate::delete_dialog::ask(window, cx, move |cx| {
+                                me.update(cx, |view, cx| view.delete_one(id, cx));
+                            });
                         }),
                     ),
             ));
@@ -732,7 +735,12 @@ impl Render for AgentHistorySettingsView {
                 "settings-agent-clear-dialog",
                 t(cx, keys::settings::agent_usage::CLEAR_HISTORY),
             )
-            .body(div().child(prompt))
+            .body(
+                div()
+                    .debug_selector(|| "settings-agent-clear-about".into())
+                    .child(prompt)
+                    .children(crate::delete_dialog::elsewhere(cx).map(dr_ui::text::wrapped)),
+            )
             .action(
                 Button::new("settings-agent-clear-cancel", t(cx, keys::common::CANCEL))
                     .small()

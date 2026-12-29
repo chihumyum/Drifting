@@ -21,6 +21,7 @@ use crate::preferences::{
     RemotePreference, clamp_to_server_clock, compare_iso_timestamps, now_iso8601,
 };
 use crate::profile::{HostedUser, is_allowed_avatar_data_url, validate_profile_name};
+use crate::shares::SHARES_PATH;
 
 #[derive(Debug, Clone)]
 struct StoredAccount {
@@ -58,8 +59,19 @@ struct FakeNotice {
     published_at: String,
 }
 
+/// A link an account shares (share link v1).
+#[derive(Debug, Clone)]
+struct FakeShare {
+    owner: String,
+    id: String,
+    token: String,
+    project: String,
+    title: String,
+}
+
 #[derive(Default)]
 struct ServerState {
+    shares: Vec<FakeShare>,
     accounts_by_email: HashMap<String, StoredAccount>,
     sessions_by_token: HashMap<String, String>, // token -> email
     otps_by_email: HashMap<String, String>,     // email -> otp
@@ -347,6 +359,27 @@ impl FakeAuthServer {
             .get(&email.trim().to_ascii_lowercase())
             .copied()
             .unwrap_or(0)
+    }
+
+    /// `email` shares something of `project` under `title`, as 0.1 did.
+    pub fn add_share(&self, email: &str, project: &str, title: &str) {
+        let mut guard = self.state.lock().expect("fake state");
+        guard.next_id += 1;
+        let n = guard.next_id;
+        guard.shares.push(FakeShare {
+            owner: email.trim().to_ascii_lowercase(),
+            id: format!("00000000-0000-4000-9000-{n:012}"),
+            token: format!("synthetic-share-{n}"),
+            project: project.to_owned(),
+            title: title.to_owned(),
+        });
+    }
+
+    /// Whether the link still opens, for whoever has it.
+    #[must_use]
+    pub fn share_opens(&self, token: &str) -> bool {
+        let guard = self.state.lock().expect("fake state");
+        guard.shares.iter().any(|share| share.token == token)
     }
 
     /// Whether the notices routes exist (`false`: they answer 404).
@@ -642,6 +675,50 @@ fn route_notices(
     }
 }
 
+/// The owner's part of share link v1 this client uses.
+fn route_shares(
+    guard: &mut ServerState,
+    method: &str,
+    path: &str,
+    bearer: Option<&str>,
+) -> (u16, Value) {
+    let Some(email) = bearer.and_then(|t| guard.sessions_by_token.get(t).cloned()) else {
+        return (401, json!({ "code": "NEEDS_REAUTH" }));
+    };
+    let id = path.strip_prefix(SHARES_PATH).unwrap_or_default();
+    match (method, id.strip_prefix('/')) {
+        ("GET", None) => {
+            let own = guard.shares.iter().filter(|share| share.owner == email);
+            let shares: Vec<Value> = own
+                .map(|share| {
+                    json!({
+                        "id": share.id,
+                        "token": share.token,
+                        "projectId": share.project,
+                        "entityKind": "node",
+                        "entityId": "synthetic-chapter",
+                        "title": share.title,
+                        "revision": 1,
+                        "commentsEnabled": true,
+                    })
+                })
+                .collect();
+            (200, json!({ "shares": shares }))
+        }
+        ("DELETE", Some(id)) => {
+            let before = guard.shares.len();
+            guard
+                .shares
+                .retain(|share| share.owner != email || share.id != id);
+            if guard.shares.len() == before {
+                return (404, json!({ "code": "SHARE_NOT_FOUND" }));
+            }
+            (200, json!({ "status": "deleted" }))
+        }
+        _ => (404, json!({ "code": "NOT_FOUND" })),
+    }
+}
+
 /// Account deletion v1 (the service's `docs/account-deletion-v1.md`).
 fn route_deletion(
     guard: &mut ServerState,
@@ -709,6 +786,7 @@ fn remove_account(guard: &mut ServerState, email: &str) {
     guard.preferences_by_email.remove(email);
     guard.notice_read_through_by_email.remove(email);
     guard.notices.retain(|n| n.to.as_deref() != Some(email));
+    guard.shares.retain(|share| share.owner != email);
 }
 
 fn route_request(
@@ -726,6 +804,11 @@ fn route_request(
 
     if path == NOTICES_PATH || path == NOTICES_READ_PATH {
         let (status, reply) = route_notices(&mut guard, method, path, bearer, body);
+        return (status, None, reply);
+    }
+
+    if path.starts_with(SHARES_PATH) {
+        let (status, reply) = route_shares(&mut guard, method, path, bearer);
         return (status, None, reply);
     }
 

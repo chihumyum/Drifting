@@ -190,7 +190,8 @@ fn conversation_archive_copy_preserves_immutable_payloads() {
     .unwrap();
     h.close();
     let archive = e.dir.path().join("conversation.driftingproject");
-    book_file::export_book(&e.ws, &b, &archive, &|_| {}).unwrap();
+    let exported = book_file::export_book(&e.ws, &b, &archive, &|_| {}).unwrap();
+    assert_eq!(exported.conversations, 1);
     let imported = book_file::import_book(&e.ws, &archive, &|_| {}).unwrap();
     let docs =
         e.ws.library()

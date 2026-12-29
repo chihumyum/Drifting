@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use dr_account::{
     AccountError, AccountErrorCode, MAX_PASSWORD_LENGTH, MIN_NEW_PASSWORD_LENGTH, SessionStatus,
-    crop_and_encode_avatar_with_transform, decode_avatar_source, validate_profile_name,
+    Share, crop_and_encode_avatar_with_transform, decode_avatar_source, validate_profile_name,
 };
 use dr_i18n::{Key, keys};
 use dr_shell::strings::{hint, tf};
@@ -56,6 +56,11 @@ pub struct AccountSettingsView {
     sync_usage: Option<SyncUsage>,
     usage_fetched_for_user: Option<String>,
     usage_task: Option<Task<()>>,
+    /// What 0.1 shared as links and is still open ([`crate::shares`]), and
+    /// the account it was asked for.
+    shares: Vec<Share>,
+    shares_of: Option<String>,
+    shares_task: Option<Task<()>>,
     task: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
@@ -150,11 +155,64 @@ impl AccountSettingsView {
             sync_usage: None,
             usage_fetched_for_user: None,
             usage_task: None,
+            shares: Vec::new(),
+            shares_of: None,
+            shares_task: None,
             task: None,
             _subscriptions: subs,
         };
         view.refresh_usage_if_needed(cx);
+        view.ask_shares(cx);
         view
+    }
+
+    /// Whether the account has links of 0.1's that still open, asked once
+    /// for each account while the settings show it. No answer: no line.
+    fn ask_shares(&mut self, cx: &mut Context<Self>) {
+        let state = shown_account_state(cx).0;
+        let user = state.user.map(|user| user.id);
+        if self.shares_of != user {
+            self.shares.clear();
+            self.shares_of = None;
+            self.shares_task = None;
+        }
+        if state.status != SessionStatus::Connected
+            || user.is_none()
+            || self.shares_of.is_some()
+            || self.shares_task.is_some()
+        {
+            return;
+        }
+        let Some(svc) = cx.try_global::<Service>().map(|s| s.inner.clone()) else {
+            return;
+        };
+        self.shares_of = user;
+        let asked = cx.background_spawn(async move { svc.shares() });
+        self.shares_task = Some(cx.spawn(async move |this, cx| {
+            let answer = asked.await;
+            this.update(cx, |v, cx| {
+                v.shares_task = None;
+                match answer {
+                    Ok(shares) => v.shares = shares,
+                    Err(err) => log::info!("shared links: {:?}", err.code),
+                }
+                cx.notify();
+            })
+            .ok();
+        }));
+    }
+
+    /// 「已分享的链接」, while there are any.
+    fn open_shares(&self, window: &Window, cx: &mut Context<Self>) {
+        let view = cx.weak_entity();
+        let left = move |shares: Vec<Share>, cx: &mut App| {
+            view.update(cx, |v, cx| {
+                v.shares = shares;
+                cx.notify();
+            })
+            .ok();
+        };
+        crate::shares::open(self.shares.clone(), left, window, cx);
     }
 
     fn refresh_usage_if_needed(&mut self, cx: &mut Context<Self>) {
@@ -534,6 +592,7 @@ impl Render for AccountSettingsView {
         // the device's own library is open and nothing syncs.
         if state.status.has_account() && state.user.is_some() {
             self.refresh_usage_if_needed(cx);
+            self.ask_shares(cx);
             let sync_st = dr_shell::sync::status(cx);
             let sync_headline = sync_headline(&sync_st, cx);
 
@@ -874,6 +933,24 @@ impl Render for AccountSettingsView {
                     )
                 });
 
+            let e_shares = entity.clone();
+            let shares_row = div()
+                .pt(px(page.sub_heading_top))
+                .pb(px(page.row_pad_y - 4.0))
+                .border_t(px(surface::HAIRLINE))
+                .border_color(p.local_hairline())
+                .flex()
+                .child(
+                    div().ml(px(-7.0)).child(
+                        Button::new("account-shares", t(cx, keys::shared_links::TITLE))
+                            .text()
+                            .small()
+                            .on_click(move |_, window, cx| {
+                                e_shares.update(cx, |v, cx| v.open_shares(window, cx))
+                            }),
+                    ),
+                );
+
             let deletion_row = div()
                 .pt(px(page.sub_heading_top))
                 .pb(px(page.row_pad_y - 4.0))
@@ -902,6 +979,7 @@ impl Render for AccountSettingsView {
             col = col
                 .child(profile_section)
                 .child(password_section)
+                .when(!self.shares.is_empty(), |col| col.child(shares_row))
                 .when(standing == SessionStatus::Connected, |col| {
                     col.child(deletion_row)
                 });

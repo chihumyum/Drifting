@@ -297,6 +297,70 @@ fn signing_out_after_the_upload_waits_for_all_of_it() {
     });
 }
 
+/// SYN-026: paused, leaving uploads nothing, and the next start is paused
+/// until the author goes on.
+#[test]
+fn paused_stays_paused_through_leaving_and_the_next_start() {
+    let server = FakeSyncServer::start(TOKEN);
+    let a = Running::start(&server, patient());
+    a.runtime.set_user_paused(true);
+    until("the pause", || a.runtime.snapshot().user_paused);
+    a.device.write("doc:one", "暂停时写的一句。");
+    until("the count of what waits", || {
+        a.runtime.snapshot().pending_docs == 1
+    });
+    let before = server.stored_object_count();
+    a.runtime.drain_and_detach().unwrap();
+    assert_eq!(server.stored_object_count(), before);
+
+    let target = || SyncTarget::new(a.device.lib.clone()).paused(true);
+    a.runtime.configure(Some(target()), connected(&server));
+    let now = a.runtime.snapshot();
+    assert!(now.user_paused && now.health.paused);
+    a.runtime.flush_edits();
+    a.runtime.set_foreground(false);
+    a.runtime.set_foreground(true);
+    sleep(Duration::from_millis(300));
+    assert_eq!(server.stored_object_count(), before);
+
+    a.runtime.set_user_paused(false);
+    until("what was written while paused", || {
+        server.stored_object_count() > before
+    });
+
+    // 「立即同步」 is the other way on.
+    a.runtime.drain_and_detach().unwrap();
+    a.runtime.configure(Some(target()), connected(&server));
+    a.device.write("doc:two", "再一句。");
+    a.runtime.sync_now().unwrap();
+    assert!(!a.runtime.snapshot().user_paused);
+    assert_eq!(
+        server.doc_vv("doc:two"),
+        a.device.lib.head("doc:two").unwrap().unwrap().vv
+    );
+}
+
+/// Paused, 「传完再登出」 still uploads: the author asked for it.
+#[test]
+fn an_upload_asked_for_before_signing_out_goes_while_paused() {
+    let server = FakeSyncServer::start(TOKEN);
+    let a = Running::start(&server, patient());
+    a.runtime.set_user_paused(true);
+    a.device.write("doc:one", "暂停时写的一句。");
+    assert_eq!(a.runtime.drain_before_sign_out(&CancelToken::default()), 0);
+    assert_eq!(
+        server.doc_vv("doc:one"),
+        a.device.lib.head("doc:one").unwrap().unwrap().vv
+    );
+    // Not signed out after all: still paused, and 继续 goes on.
+    assert!(a.runtime.snapshot().user_paused);
+    a.runtime.set_user_paused(false);
+    a.device.write("doc:two", "再一句。");
+    until("the next upload", || {
+        server.doc_vv("doc:two") == a.device.lib.head("doc:two").unwrap().unwrap().vv
+    });
+}
+
 #[test]
 fn a_service_that_never_answers_does_not_keep_the_app_from_quitting() {
     let server = FakeSyncServer::start(TOKEN);
@@ -429,4 +493,113 @@ fn it_asks_again_when_the_service_says_and_not_before() {
 
 fn a_moment_ago() -> u64 {
     u64::try_from(dr_store::now_ms()).unwrap()
+}
+
+/// The stored source of `asset` on `device`.
+fn source_of(device: &Device, asset: &str) -> dr_store::asset::AssetRecord {
+    device
+        .lib
+        .asset(asset, dr_store::asset::Variant::Source)
+        .unwrap()
+        .expect("the attachment")
+}
+
+/// Two devices with the synthetic picture `asset-one`, quiet.
+fn a_picture_on_two_devices(server: &FakeSyncServer) -> (Running, Running) {
+    let a = Running::start(server, patient());
+    a.device.attach("asset-one", b"synthetic picture");
+    until("the upload", || {
+        source_of(&a.device, "asset-one").uploaded_ms.is_some()
+    });
+    let b = Running::start(server, patient());
+    until("the download", || b.device.has_asset("asset-one"));
+    until("both listeners", || server.waiting() == 2);
+    server.forget_requests();
+    (a, b)
+}
+
+/// SYN-021: a picture whose file on this device is not the one recorded
+/// comes down again as soon as a view is about to show it, and once.
+#[test]
+fn a_broken_picture_comes_down_again_when_it_is_shown() {
+    let server = FakeSyncServer::start(TOKEN);
+    let (_a, b) = a_picture_on_two_devices(&server);
+    let path = source_of(&b.device, "asset-one").path;
+    let aside = path.with_extension("bin.damaged");
+
+    // Nothing is wrong with it.
+    b.device.lib.asset_shown("asset-one");
+    sleep(Duration::from_millis(200));
+    assert_eq!(count(&server, "fetch"), 0);
+
+    // Cut short, then other bytes of the same size, then gone.
+    for (times, broken) in [
+        (1, Some(b"synthetic".as_slice())),
+        (2, Some(b"synthetic PICTURE".as_slice())),
+        (3, None),
+    ] {
+        match broken {
+            Some(bytes) => std::fs::write(&path, bytes).unwrap(),
+            None => std::fs::remove_file(&path).unwrap(),
+        }
+        for _ in 0..3 {
+            b.device.lib.asset_shown("asset-one");
+        }
+        let took = until("the right file", || {
+            std::fs::read(&path).is_ok_and(|now| now == b"synthetic picture") && !aside.exists()
+        });
+        assert!(took < Duration::from_secs(5), "{took:?}");
+        b.device.lib.asset_shown("asset-one");
+        sleep(Duration::from_millis(200));
+        assert_eq!(count(&server, "fetch"), times);
+    }
+
+    // Paused, it waits for the author to go on.
+    b.runtime.set_user_paused(true);
+    std::fs::write(&path, b"synthetic").unwrap();
+    b.device.lib.asset_shown("asset-one");
+    sleep(Duration::from_millis(200));
+    assert_eq!(std::fs::read(&path).unwrap(), b"synthetic");
+    b.runtime.set_user_paused(false);
+    until("the right file", || {
+        std::fs::read(&path).is_ok_and(|now| now == b"synthetic picture")
+    });
+}
+
+/// The service has lost it too: it is asked for once, then at the times of
+/// everything that could not be used, however often it is shown. What is
+/// left of it stays beside its place.
+#[test]
+fn a_broken_picture_that_does_not_come_keeps_to_its_times() {
+    let server = FakeSyncServer::start(TOKEN);
+    let (_a, b) = a_picture_on_two_devices(&server);
+    let path = source_of(&b.device, "asset-one").path;
+    server.release_bytes(common::seq_of(&server, "asset-one"));
+    std::fs::write(&path, b"synthetic").unwrap();
+    b.device.lib.asset_shown("asset-one");
+    until("the failed download", || {
+        !b.device.lib.quarantined().unwrap().is_empty()
+    });
+    let asked = count(&server, "fetch");
+    for _ in 0..5 {
+        b.device.lib.asset_shown("asset-one");
+        sleep(Duration::from_millis(60));
+    }
+    assert_eq!(count(&server, "fetch"), asked);
+    assert!(!path.exists());
+    let aside = path.with_extension("bin.damaged");
+    assert_eq!(std::fs::read(aside).unwrap(), b"synthetic");
+}
+
+/// What was never uploaded is only here: nobody has a better one.
+#[test]
+fn a_picture_only_on_this_device_is_left_as_it_is() {
+    let server = FakeSyncServer::start(TOKEN);
+    server.break_route("commit", Some(500));
+    let a = Running::start(&server, patient());
+    let path = a.device.attach("asset-one", b"synthetic picture");
+    std::fs::write(&path, b"synthetic").unwrap();
+    a.device.lib.asset_shown("asset-one");
+    sleep(Duration::from_millis(300));
+    assert_eq!(std::fs::read(&path).unwrap(), b"synthetic");
 }

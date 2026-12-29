@@ -269,7 +269,8 @@
       "notProject": "Este não é um projeto exportado do Drifting.",
       "tooLarge": "Este projeto é grande demais para importar.",
       "unreadable": "{{count}} itens não puderam ser lidos e ficaram de fora: {{names}}.",
-      "wholeLibrary": "Este é o backup de uma biblioteca inteira, não de um único projeto. Para usá-lo, vá em Ajustes → Dados locais e clique em “Escolher backup…”."
+      "wholeLibrary": "Este é o backup de uma biblioteca inteira, não de um único projeto. Para usá-lo, vá em Ajustes → Dados locais e clique em “Escolher backup…”.",
+      "withConversations": "Inclui as conversas com o Agent deste projeto."
     },
     "trashEmpty": "Nenhum projeto excluído recentemente.",
     "trashSub": "Os projetos ficam aqui por 30 dias e depois são excluídos permanentemente."
@@ -435,6 +436,11 @@
   },
   "consentCard": {
     "crashReports": "O aplicativo envia relatórios de falha para ajudar a corrigir problemas; o de uma falha em um computador pode conter algumas palavras do manuscrito em uso. Desative em Configurações → Dados locais → Uso de dados."
+  },
+  "conversationDelete": {
+    "elsewhere": "Ela também é excluída nos seus outros dispositivos e na nuvem. Não é possível desfazer.",
+    "here": "Não é possível desfazer.",
+    "title": "Excluir esta conversa?"
   },
   "customModule": {
     "countOf": "{{name}}: {{count}}"
@@ -840,6 +846,15 @@
     "keyPlaceholder": "Campo",
     "removeRow": "Remover linha",
     "valuePlaceholder": "Conteúdo"
+  },
+  "leftOver": {
+    "agents": "Conexões de agentes externos",
+    "failed": "Não foi possível remover tudo. Tente de novo.",
+    "folder": "Pasta Markdown (os arquivos dela continuam)",
+    "keep": "Continuar usando",
+    "keys": "Chaves de modelos",
+    "remove": "Remover tudo",
+    "title": "A conta anterior deixou isto neste dispositivo:"
   },
   "leftSidebar": {
     "groups": {
@@ -2064,6 +2079,19 @@
       "server_error": "O serviço de atualização está com problema agora. Tente mais tarde; esta versão continua funcionando.",
       "unavailable": "Esta compilação não tem chave de assinatura do atualizador e não pode buscar atualizações. Versões baixadas do GitHub podem."
     }
+  },
+  "shareLink": {
+    "failed": "A ação não foi concluída. Verifique a conexão e tente novamente.",
+    "listEmpty": "Nada foi compartilhado ainda",
+    "open": "Abrir",
+    "reauth": "Sua sessão expirou. Entre novamente e tente outra vez.",
+    "stop": "Parar de compartilhar"
+  },
+  "sharedLinks": {
+    "elsewhere": "Um projeto que não está neste dispositivo",
+    "stopAbout": "O link deixa de funcionar. Não é possível desfazer.",
+    "stopTitle": "Parar de compartilhar “{{title}}”?",
+    "title": "Links compartilhados"
   },
   "shell_ui": {
     "add_fact": "Adicionar campo",

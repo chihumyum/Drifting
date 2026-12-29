@@ -121,7 +121,8 @@
       "tooLarge": "這個專案太大，無法匯入。",
       "noRoom": "雲端空間不夠（已用 {{used}}／{{quota}}），這個專案沒有匯入。刪掉不需要的附件或專案，騰出空間後再匯入。",
       "wholeLibrary": "這是整個資料庫的備份，不是單一專案。要用它，請到「設定 → 本機資料」點「選擇備份…」。",
-      "unreadable": "有 {{count}} 篇內容讀不出來，沒有帶上：{{names}}。"
+      "unreadable": "有 {{count}} 篇內容讀不出來，沒有帶上：{{names}}。",
+      "withConversations": "包含這個專案的 Agent 對話。"
     },
     "trashEmpty": "最近沒有刪除的專案。",
     "trashSub": "專案會在這裡保留 30 天，到期後自動永久刪除。"
@@ -1295,5 +1296,25 @@
       "trashedByAgent": "Agent 把「{{title}}」移到了最近刪除。",
       "purgedByAgent": "Agent 永久刪除了「{{title}}」。"
     }
+  },
+  "leftOver": {
+    "title": "上一個帳號在這台裝置上留下了：",
+    "keys": "模型金鑰",
+    "agents": "外部 Agent 連線",
+    "folder": "Markdown 資料夾（移除後，裡面的檔案都還在）",
+    "keep": "繼續使用",
+    "remove": "全部移除",
+    "failed": "沒能全部移除，請再試一次。"
+  },
+  "conversationDelete": {
+    "title": "刪除此對話？",
+    "here": "刪除後無法復原。",
+    "elsewhere": "其他裝置和雲端也會一併刪除，無法復原。"
+  },
+  "sharedLinks": {
+    "title": "已分享的連結",
+    "stopTitle": "停止分享「{{title}}」？",
+    "stopAbout": "連結會失效，停止後無法復原。",
+    "elsewhere": "不在這台裝置上的專案"
   }
 }

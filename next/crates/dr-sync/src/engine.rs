@@ -14,11 +14,12 @@
 //! Only what makes the rest pointless ends a cycle early
 //! ([`SyncError::ends_cycle`]). What it remembers is in [`crate::memory`].
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use dr_store::Library;
+use dr_store::asset::Variant;
 use serde::{Deserialize, Serialize};
 
 use crate::backoff::Backoff;
@@ -30,7 +31,7 @@ use crate::health::{
 use crate::memory::Memory;
 use crate::protocol::{Channel, HostedUsage, SyncError, WantedDoc};
 use crate::pull::Listing;
-use crate::repair::FOLD_QUIET_MS;
+use crate::repair::{FOLD_QUIET_MS, FileStamp};
 
 /// While an attachment is on its way, how often other devices' changes are
 /// fetched all the same.
@@ -151,6 +152,9 @@ pub struct SyncEngine {
     /// Those already sent, with the version asked for.
     pub(crate) answered: BTreeMap<String, String>,
     pub(crate) fold_quiet_ms: u64,
+    /// The files looked at as they were about to be shown, as they were then
+    /// ([`Self::check_shown`]).
+    pub(crate) looked_at: HashMap<(String, Variant), FileStamp>,
     /// When attachments may be tried again after they failed by themselves.
     assets_retry: Option<Instant>,
     assets_backoff: Backoff,
@@ -177,6 +181,7 @@ impl SyncEngine {
             wanted: Vec::new(),
             answered: BTreeMap::new(),
             fold_quiet_ms: FOLD_QUIET_MS,
+            looked_at: HashMap::new(),
             assets_retry: None,
             assets_backoff: Backoff::new(ASSETS_BACKOFF.0, ASSETS_BACKOFF.1),
             docs_failed: false,

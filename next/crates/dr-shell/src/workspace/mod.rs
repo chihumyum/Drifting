@@ -1300,6 +1300,7 @@ impl Workspace {
                 event,
                 WsEvent::Local(c)
                     if undo::is_journal_row(c)
+                        || c.table == dr_store::asset::FILE_TABLE
                         || dr_workspace::caught_up_book(c).is_some()
                         || indexed_body(c).is_some()
             ) {
@@ -1324,6 +1325,21 @@ impl Workspace {
         .detach();
     }
 
+    /// A file of `asset` went or came back: what GPUI keeps of it was drawn
+    /// from the bytes that were there before.
+    fn forget_pictures(&self, asset: &str, cx: &mut Context<Self>) {
+        use dr_store::asset::Variant;
+        let Some(lib) = &self.library else {
+            return;
+        };
+        for variant in [Variant::Source, Variant::Display, Variant::Thumbnail] {
+            if let Ok(Some(record)) = lib.library().asset(asset, variant) {
+                gpui::ImageSource::from(record.path).remove_asset(cx);
+            }
+        }
+        cx.refresh_windows();
+    }
+
     /// What a batch of F3 events means for the window.
     pub fn on_library_events(&mut self, events: Vec<WsEvent>, cx: &mut Context<Self>) {
         let mut reload_book = false;
@@ -1339,6 +1355,9 @@ impl Workspace {
                 WsEvent::SaveFailed(book) if book.as_str() == self.book_id => {
                     let text = crate::t(cx, dr_i18n::keys::common::SAVE_FAILED);
                     self.toast_error(text, cx);
+                }
+                WsEvent::Local(c) if c.table == dr_store::asset::FILE_TABLE => {
+                    self.forget_pictures(&c.key, cx);
                 }
                 WsEvent::Local(c) if undo::is_journal_row(&c) => {
                     journal.extend(c.key.parse::<i64>().ok());

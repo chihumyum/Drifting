@@ -8,8 +8,13 @@
 //!
 //! A model server on this computer or the local network has no recipient:
 //! nothing leaves the author's own machines.
+//!
+//! While it is [held](Consents::hold), nothing leaves at all, for anybody:
+//! the keys here are another account's, and whoever signed in has not said
+//! whether to go on with them.
 
 use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
 
 use dr_agent::{ModelErrorCategory, ModelRoute, Provider};
@@ -77,6 +82,7 @@ impl Recipient {
 #[derive(Clone, Debug, Default)]
 pub struct Consents {
     agreed: Arc<RwLock<HashSet<Recipient>>>,
+    held: Arc<AtomicBool>,
     /// Tests only ([`Consents::everyone`]).
     #[cfg(any(test, feature = "test-support"))]
     everyone: bool,
@@ -124,8 +130,23 @@ impl Consents {
             .contains(recipient)
     }
 
+    /// Nothing is sent, not even what carries none of the author's words,
+    /// until it is let go of. What is under way ends.
+    pub fn hold(&self, on: bool) {
+        self.held.store(on, Ordering::Release);
+    }
+
+    /// Whether anything may be sent.
+    pub fn open(&self) -> Result<()> {
+        if self.held.load(Ordering::Acquire) {
+            return Err(ProviderError::new(ModelErrorCategory::Consent, false));
+        }
+        Ok(())
+    }
+
     /// Whether a request over `route` may carry the author's words.
     pub fn allow(&self, route: &ModelRoute) -> Result<()> {
+        self.open()?;
         match Recipient::of(route)? {
             Some(recipient) if !self.has(&recipient) => {
                 Err(ProviderError::new(ModelErrorCategory::Consent, false))
@@ -192,6 +213,17 @@ mod tests {
         }
         shared.withdraw(&Recipient::Provider(Provider::Openai));
         assert!(!consents.has(&Recipient::Provider(Provider::Openai)));
+    }
+
+    #[test]
+    fn while_held_nothing_leaves_for_anybody() {
+        let consents = Consents::everyone();
+        let own = custom("http://localhost:11434");
+        consents.clone().hold(true);
+        assert!(consents.allow(&own).is_err());
+        assert!(consents.open().is_err());
+        consents.hold(false);
+        assert!(consents.allow(&own).is_ok());
     }
 
     #[test]

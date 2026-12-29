@@ -440,6 +440,8 @@ pub(crate) struct Inner {
     pub session: String,
     /// Asked before a new asset's bytes are kept ([`crate::asset::AssetGate`]).
     pub asset_gate: Mutex<Option<crate::asset::AssetGate>>,
+    /// Told what is about to be shown ([`crate::asset::AssetWatch`]).
+    pub asset_watch: Mutex<Option<crate::asset::AssetWatch>>,
     /// Held while an import makes its directory and its marker, and while
     /// what other imports left is collected: a directory without a marker is
     /// then never one that is just being made.
@@ -767,6 +769,7 @@ impl Library {
                 stopping: AtomicBool::new(false),
                 session: format!("{:016x}", random_u64()),
                 asset_gate: Mutex::new(None),
+                asset_watch: Mutex::new(None),
                 asset_begin: Mutex::default(),
                 read_only: true,
                 _lock: None,
@@ -874,6 +877,7 @@ impl Library {
                 stopping: AtomicBool::new(false),
                 session: format!("{:016x}", random_u64()),
                 asset_gate: Mutex::new(None),
+                asset_watch: Mutex::new(None),
                 asset_begin: Mutex::default(),
                 read_only: false,
                 _lock: Some(lock),

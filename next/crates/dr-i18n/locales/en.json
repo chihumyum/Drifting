@@ -264,7 +264,8 @@
       "notProject": "This is not a project exported from Drifting.",
       "tooLarge": "This project is too large to import.",
       "unreadable": "{{count}} items could not be read and were left out: {{names}}.",
-      "wholeLibrary": "This is a backup of a whole library, not a single project. To use it, go to Settings → Local data and press “Choose backup…”."
+      "wholeLibrary": "This is a backup of a whole library, not a single project. To use it, go to Settings → Local data and press “Choose backup…”.",
+      "withConversations": "Includes this project’s Agent conversations."
     },
     "trashEmpty": "No recently deleted projects.",
     "trashSub": "Projects stay here for 30 days and are then permanently deleted."
@@ -430,6 +431,11 @@
   },
   "consentCard": {
     "crashReports": "The app sends fault reports so problems can be fixed; a crash report from a computer may hold a few words of the manuscript being worked on. Turn this off in Settings → Local data → Data use."
+  },
+  "conversationDelete": {
+    "elsewhere": "It is deleted on your other devices and in the cloud too. This cannot be undone.",
+    "here": "This cannot be undone.",
+    "title": "Delete this conversation?"
   },
   "customModule": {
     "countOf": "{{name}}: {{count}}"
@@ -828,6 +834,15 @@
     "keyPlaceholder": "Field",
     "removeRow": "Remove row",
     "valuePlaceholder": "Content"
+  },
+  "leftOver": {
+    "agents": "External agent connections",
+    "failed": "Not everything could be removed. Please try again.",
+    "folder": "Markdown folder (the files in it stay)",
+    "keep": "Keep using them",
+    "keys": "Model keys",
+    "remove": "Remove all",
+    "title": "The previous account left these on this device:"
   },
   "leftSidebar": {
     "groups": {
@@ -2043,6 +2058,19 @@
       "server_error": "The update service has a problem right now. Try again later; this version keeps working.",
       "unavailable": "This build has no updater signing key, so it cannot check for updates. Releases downloaded from GitHub can."
     }
+  },
+  "shareLink": {
+    "failed": "That did not finish. Check the connection and try again.",
+    "listEmpty": "Nothing is shared yet",
+    "open": "Open",
+    "reauth": "Your sign-in expired. Sign in again and retry.",
+    "stop": "Stop sharing"
+  },
+  "sharedLinks": {
+    "elsewhere": "A project not on this device",
+    "stopAbout": "The link stops working. This cannot be undone.",
+    "stopTitle": "Stop sharing “{{title}}”?",
+    "title": "Shared links"
   },
   "shell_ui": {
     "add_fact": "Add fact",

@@ -2,6 +2,8 @@
 //! inventory, folding long tails and answering for damaged documents.
 
 use std::collections::BTreeSet;
+use std::path::Path;
+use std::time::SystemTime;
 
 use dr_store::asset::Variant;
 use dr_store::{Library, ServiceInventory, StoreError, SyncChannel};
@@ -9,7 +11,9 @@ use dr_workspace::sync::is_blank_body;
 
 use crate::client::Outgoing;
 use crate::engine::{Cycle, SyncEngine};
-use crate::protocol::{Channel, CommitStatus, MAX_INVENTORY_PAGE, SyncError, decode_vv};
+use crate::protocol::{
+    Channel, CommitStatus, FeedRecord, MAX_INVENTORY_PAGE, SyncError, decode_vv,
+};
 use crate::push::DocUpload;
 
 /// How often everything is compared with the service's inventory.
@@ -18,6 +22,14 @@ const AUDIT_EVERY_MS: u64 = 24 * 60 * 60 * 1000;
 pub(crate) const FOLD_QUIET_MS: u64 = 2 * 60 * 1000;
 /// Folds in one cycle: each exports and checks a whole document.
 const FOLDS_PER_CYCLE: usize = 2;
+
+/// A file's size and when it was written; `None` while there is none.
+pub(crate) type FileStamp = Option<(u64, Option<SystemTime>)>;
+
+fn stamp(path: &Path) -> FileStamp {
+    let file = std::fs::symlink_metadata(path).ok()?;
+    Some((file.len(), file.modified().ok()))
+}
 
 impl SyncEngine {
     /// Everything the service holds, and the stream it is of.
@@ -120,6 +132,48 @@ impl SyncEngine {
             Some(_) => {}
         }
         Ok(false)
+    }
+
+    /// Compares the files of `asset`, which is about to be shown, with what
+    /// is recorded (SYN-021). One that is not the same, and that the service
+    /// has, is set aside, and the channel read again for it: without this it
+    /// would wait for the daily [`Self::audit`]. Whether there is something
+    /// to fetch. A file is looked at once as it is, and one whose download
+    /// failed keeps to its own times.
+    pub(crate) fn check_shown(
+        &mut self,
+        library: &Library,
+        asset: &str,
+    ) -> Result<bool, SyncError> {
+        let mut broken = false;
+        for variant in [Variant::Source, Variant::Display, Variant::Thumbnail] {
+            let Some(record) = library.asset(asset, variant)? else {
+                continue;
+            };
+            let key = (asset.to_owned(), variant);
+            let now = stamp(&record.path);
+            if record.uploaded_ms.is_none() || self.looked_at.get(&key) == Some(&now) {
+                continue;
+            }
+            if now.is_some() && library.asset_file_is_whole(&record) {
+                self.looked_at.insert(key, now);
+                continue;
+            }
+            if now.is_some() {
+                library.set_asset_file_aside(&record)?;
+            }
+            self.looked_at.insert(key, None);
+            broken |= !library
+                .quarantined_of(SyncChannel::Assets, asset)?
+                .iter()
+                .filter_map(|aside| serde_json::from_str::<FeedRecord>(&aside.record_json).ok())
+                .any(|record| record.text("variant") == Some(variant.as_str()));
+        }
+        if broken {
+            log::info!("sync: a file of {asset} is not the one recorded and is fetched again");
+            self.memory.reread(library, Channel::Assets)?;
+        }
+        Ok(broken)
     }
 
     /// Uploads the complete history of the documents the service asks for,
