@@ -104,6 +104,13 @@ impl ProseEditor {
         cx.notify();
     }
 
+    /// An editor built again in the place of `before` (a host's whole-book
+    /// view when a chapter came or went): the page is covered as it was, so
+    /// being told of it again does not take the reader to the caret.
+    pub fn covered_as(&mut self, before: &ProseEditor) {
+        self.input.touch.covered = before.input.touch.covered;
+    }
+
     /// The text position under a window position; `None` off the painted
     /// paragraphs, and on one that is no text (an embed, a rule).
     pub fn text_at(&mut self, position: Point<Pixels>) -> Option<BookPos> {

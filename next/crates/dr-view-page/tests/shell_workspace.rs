@@ -743,6 +743,86 @@ fn the_whole_book_is_one_editor(cx: &mut TestAppContext) {
     assert_eq!(position.doc, saved["doc"].as_str().unwrap());
 }
 
+/// EDT-061: only read on by scrolling, the read-through stays where it is
+/// when a chapter comes or goes elsewhere; the keyboard and the caret, still
+/// at the start of the book, do not take it back there.
+#[gpui::test]
+fn the_read_through_stays_where_it_is_when_a_chapter_comes(cx: &mut TestAppContext) {
+    let (_dir, lib) = slow_clock();
+    let (view, cx) = setup_with(cx, SettingsFile::in_memory(), None, Some(lib.clone()));
+    wait_for(&view, cx, |ws| !ws.book.is_empty());
+    let (book, manuscript, act) = view.read_with(cx, |ws, _| {
+        let v3 = ws.book.v3().unwrap();
+        let first = v3.manuscript[0].entry.clone();
+        (
+            ws.book_id.clone(),
+            v3.roots[0].clone(),
+            v3.entry(&first).unwrap().parent.clone(),
+        )
+    });
+    let target = Target::Book(manuscript.parse().unwrap());
+    view.update(cx, |ws, cx| ws.open(target.clone(), Open::KEEP, cx));
+    let PageView::Book(editor) = open_page(&view, cx, &target) else {
+        panic!("the whole book's page is a BookEditor")
+    };
+    draw(cx);
+    let scroll = |cx: &mut VisualTestContext, chapter: usize, line: usize| {
+        editor.update(cx, |e, cx| {
+            e.editor().clone().update(cx, |ed, cx| {
+                let item_ix = ed.book().line_item(chapter, line);
+                ed.list_state().scroll_to(gpui::ListOffset {
+                    item_ix,
+                    offset_in_item: px(5.),
+                });
+                cx.notify();
+            })
+        });
+    };
+    let at = |cx: &mut VisualTestContext| {
+        for _ in 0..4 {
+            draw(cx);
+        }
+        editor
+            .read_with(cx, |e, cx| e.reading_position(cx))
+            .unwrap()
+    };
+    let keyboard = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| {
+            let prose = editor.read(cx).editor().clone();
+            prose.focus_handle(cx).is_focused(window)
+        })
+    };
+    assert!(keyboard(cx), "the page opened with the keyboard");
+    for (n, caret) in [(1, None), (2, Some(1))] {
+        if let Some(chapter) = caret {
+            cx.update(|window, cx| {
+                let prose = editor.read(cx).editor().clone();
+                prose.update(cx, |p, cx| p.focus_at(chapter, 3, window, cx));
+            });
+            draw(cx);
+        }
+        scroll(cx, 4, 3);
+        let was = at(cx);
+        assert_eq!(was.paragraph, 3);
+        let count = editor.read_with(cx, |e, _| e.chapter_docs().count());
+        lib.call(
+            &Actor::User,
+            "entry.create",
+            json!({"book": book, "parent": act, "template": "tpl-chapter", "title": "新的一章"}),
+        )
+        .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while editor.read_with(cx, |e, _| e.chapter_docs().count()) == count {
+            cx.run_until_parked();
+            draw(cx);
+            assert!(Instant::now() < deadline, "the chapter did not come");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert_eq!(at(cx), was, "chapter {n} came");
+        assert!(keyboard(cx), "the keyboard is the text's still");
+    }
+}
+
 /// ⌘F: the find bar over the page finds in the chapter, Enter steps to the
 /// next match, Esc closes it and the page gets the keyboard back. M07's
 /// live count follows typing.

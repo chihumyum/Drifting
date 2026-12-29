@@ -1018,7 +1018,9 @@ impl BookEditor {
             .map(|(i, c)| (c.doc.clone(), i))
             .collect();
         self.chapters = chapters;
-        self.editor = editor;
+        let replaced = std::mem::replace(&mut self.editor, editor);
+        self.editor
+            .update(cx, |e, cx| e.covered_as(replaced.read(cx)));
         self.embeds = embeds;
         self._editor_events = events;
         if let Some(options) = self.commit_playback.clone() {
