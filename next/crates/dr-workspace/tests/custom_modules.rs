@@ -995,3 +995,40 @@ fn the_agents_changes_to_my_module_read_back_from_its_receipts() {
     e.call("custom_module.remove", json!({"id": id}));
     assert!(agent_changes(e.ws(), &mid, None, 10).unwrap().is_none());
 }
+
+/// A change to a module of mine is taken back by the undo it recorded, but
+/// only while the module is as that change left it: written again since, it
+/// stays and the undo says so.
+#[test]
+fn taking_a_change_to_a_module_back_leaves_a_later_one() {
+    let e = env();
+    let id = e.out(
+        "custom_module.create",
+        json!({"value": module(FORESHADOWING)}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let mine = || e.out("custom_module.get", json!({"id": id}))["value"].clone();
+    let run = |of: &Value| {
+        let step = &of["undo"][0];
+        e.call(step["command"].as_str().unwrap(), step["input"].clone())
+    };
+    let first = mine();
+    let mut changed = module(FORESHADOWING);
+    changed["name"] = json!("改过的");
+    let change = e.call("custom_module.update", json!({"id": id, "value": changed}));
+    let back = run(&change);
+    assert_ne!(back["kept"], true);
+    assert_eq!(mine(), first);
+    let again = run(&back);
+    assert_eq!(mine()["name"], "改过的");
+
+    e.call(
+        "custom_module.rename",
+        json!({"id": id, "name": "作者改的"}),
+    );
+    let refused = run(&again);
+    assert_eq!(refused["kept"], true);
+    assert_eq!(mine()["name"], "作者改的");
+}

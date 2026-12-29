@@ -16323,6 +16323,124 @@ expression: json
     "book_version": 5,
     "concurrency": "library",
     "input": {
+      "properties": {
+        "at": {
+          "description": "The version of its document it goes back to.",
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "to": {
+          "description": "The version the save being taken back left: saved again since, the\ntemplate stays as it is.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "at"
+      ],
+      "title": "ProjectTemplateRestoreIn",
+      "type": "object"
+    },
+    "kind": "command",
+    "name": "project_template.restore",
+    "output": {
+      "$defs": {
+        "ProjectTemplateCredit": {
+          "description": "A template's credit: its author's name only (no homepage, no 「改自」;\nan old caller's extra keys are ignored).",
+          "properties": {
+            "author": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "description": "Summary card of a saved project template in `project-template:<id>`.",
+      "properties": {
+        "created_at": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "credit": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ProjectTemplateCredit"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "description": {
+          "type": "string"
+        },
+        "entry_count": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "has_book": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "locale": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "origin": {
+          "description": "`\"own\"` (saved from a project on this library) or `\"file\"` (imported from `.driftingtemplate`).",
+          "type": "string"
+        },
+        "revision": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "template_count": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "updated_at": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "description",
+        "origin",
+        "revision",
+        "locale",
+        "has_book",
+        "template_count",
+        "entry_count"
+      ],
+      "title": "ProjectTemplateSummary",
+      "type": "object"
+    },
+    "summary": "Put a saved project template back as it was before a save over it, unless it was saved again since."
+  },
+  {
+    "access": "write",
+    "book_version": 5,
+    "concurrency": "library",
+    "input": {
       "$defs": {
         "ProjectTemplateCredit": {
           "description": "A template's credit: its author's name only (no homepage, no 「改自」;\nan old caller's extra keys are ignored).",

@@ -40,6 +40,12 @@ impl ChangeTarget {
         }
     }
 
+    /// The library's own (one of my project templates or modules), which no
+    /// page of the book shows.
+    pub fn of_library(&self) -> bool {
+        matches!(self.kind.as_str(), "project_template" | "custom_module")
+    }
+
     /// One per changed object, and per prose module of a changed body.
     pub fn key(&self) -> String {
         match &self.module {
@@ -105,9 +111,17 @@ pub fn change_targets(run: &crate::state::RunSnapshot, turn: u32) -> Vec<ChangeT
             });
             continue;
         }
-        let Some(book) = receipt.document.strip_prefix("book:") else {
+        // My project templates and my modules are the library's: a receipt
+        // of theirs belongs to no book.
+        let book = receipt.document.strip_prefix("book:");
+        if book.is_none()
+            && !matches!(
+                doc,
+                dr_model::DocId::ProjectTemplate(_) | dr_model::DocId::Module(_)
+            )
+        {
             continue;
-        };
+        }
         let result = run
             .tools
             .iter()
@@ -132,6 +146,27 @@ pub fn change_targets(run: &crate::state::RunSnapshot, turn: u32) -> Vec<ChangeT
             .all(|e| e.kind == effects[0].kind && e.id == effects[0].id);
         for effect in effects {
             let (action, name) = (effect.action, effect.name.clone());
+            // Saved over whole. There is no page to open them on: they are
+            // named only where the change can be taken back.
+            if matches!(effect.kind.as_str(), "project_template" | "custom_module") {
+                let undo = undo_of(&undo, &effect.kind, &effect.id);
+                if action == EffectAction::Updated && !undo.is_empty() {
+                    add(ChangeTarget {
+                        kind: effect.kind,
+                        id: effect.id,
+                        module: None,
+                        history: None,
+                        name: name.filter(|name| !name.trim().is_empty()),
+                        gone: false,
+                        undo,
+                        book: None,
+                    });
+                }
+                continue;
+            }
+            let Some(book) = book else {
+                continue;
+            };
             // History commands report collection roots (`CollectionV3::root`);
             // ordinary commands report singular entity kinds.
             use dr_doc::v3::CollectionV3 as Collection;

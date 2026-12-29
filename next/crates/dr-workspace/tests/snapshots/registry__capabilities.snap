@@ -124,6 +124,7 @@ project_template.get         query    shared   Read a saved project template and
 project_template.import      command  library  Validate and import a .driftingtemplate file as a new saved project template in this library.
 project_template.list        query    shared   List saved project templates in this library.
 project_template.remove      command  library  Permanently delete a saved project template from this library.
+project_template.restore     command  library  Put a saved project template back as it was before a save over it, unless it was saved again since.
 project_template.save        command  library  Save a project's structure and selected sample items as a project template, or a template's working copy over that template.
 project_template.update      command  library  Rename a saved project template or update its description.
 project_template.working_copies query    shared   List the templates' working copies still on this device, oldest first.
