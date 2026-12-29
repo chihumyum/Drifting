@@ -47,8 +47,8 @@ fn builtin_novel_template_passes_unified_validator_and_round_trips() {
 }
 
 /// TPL-012: a project's skeleton was in simplified Chinese whatever the
-/// interface language. Only names change with it: every id, setting, stored
-/// option and what the Agent is told are the same, and every name there is
+/// interface language. Only names and what the Agent is told change with it:
+/// every id, setting and stored option is the same, and every name there is
 /// has a translation.
 #[test]
 fn the_builtin_template_is_named_in_the_interface_language() {
@@ -79,14 +79,22 @@ fn the_builtin_template_is_named_in_the_interface_language() {
         v.locale.clear();
         v.name.clear();
         v.description.clear();
-        v.project.agent.as_mut().unwrap().name.clear();
+        let agent = v.project.agent.as_mut().unwrap();
+        agent.name.clear();
+        agent.description.clear();
+        agent.instructions.clear();
         v.entries.iter_mut().for_each(|e| e.title.clear());
         v.views.iter_mut().for_each(|v| v.name.clear());
         for t in &mut v.templates {
             t.name.clear();
-            t.agent.iter_mut().for_each(|a| a.name.clear());
+            if let Some(agent) = &mut t.agent {
+                agent.name.clear();
+                agent.description.clear();
+                agent.instructions.clear();
+            }
             for m in &mut t.modules {
                 m.name.clear();
+                m.agent.iter_mut().for_each(|a| a.instructions.clear());
                 m.config.defs.iter_mut().for_each(|d| d.name.clear());
             }
             for verb in &mut t.verbs {
@@ -128,6 +136,120 @@ fn the_builtin_template_is_named_in_the_interface_language() {
             "故事線"
         ]
     );
+}
+
+/// TPL-012: what the Agent is told was in simplified Chinese whatever the
+/// interface language, and spoke of a 「书稿」 the book calls "Manuscript".
+#[test]
+fn the_agent_is_told_in_the_interface_language() {
+    type Texts = BTreeMap<String, String>;
+    // Characters of the Chinese texts that traditional Chinese (Big5) and
+    // Japanese (Shift JIS) do not write.
+    const NOT_TRADITIONAL: &str = "东两个为义习书仅从关内写决创删别务动势区单参双发变号启围图块声处备夹学实对导层属带应开归当录忆态惯执扩护择换数旧时条来标栏树测润点状独现着称稳笔简类级纲纳线组细织绑结绕绘给继续维编联节补见规视计认讨让议记论设访证评识详语说请读谈资转轮辑边过还这进选钉链锚键长问间阅阶际随顶项题颜风";
+    const NOT_JAPANESE: &str = "东两为么义习书仅份优值关划创删别务动势单卡发变另启围图块处备复夹实对导层带应开归录忆态惯执扩护择换时构标栏树每测润现确种稳笔简类级纲纳线组细织绑结绕绘给继续维编联节补见规视计认讨让议记论设访证评识详语说请读谈资转轮辑边过还这进选钉链锚键长问间阅阶际顶项题颜风";
+    // What H1, H2 and H3 are never called.
+    const ROLES: [&str; 11] = [
+        "scene",
+        "beat",
+        "escena",
+        "szene",
+        "scène",
+        "cena",
+        "シーン",
+        "場面",
+        "장면",
+        "場景",
+        "節拍",
+    ];
+    // Written as they are in every language.
+    const AS_IS: [&str; 7] = [
+        "H1",
+        "H2",
+        "H3",
+        "PROJECT_MEMORY.md",
+        "WORKING_MEMORY.md",
+        "draft / finished / discarded",
+        "drifting / resting",
+    ];
+    let told = |v: &dr_model::project_template::ProjectTemplateValue| {
+        let agent = v.project.agent.as_ref().unwrap();
+        assert_eq!(agent.description, v.description);
+        let mut out = Texts::from([("project".to_owned(), agent.instructions.clone())]);
+        for t in &v.templates {
+            if let Some(a) = &t.agent {
+                out.insert(format!("template.{}.about", t.id), a.description.clone());
+                out.insert(format!("template.{}", t.id), a.instructions.clone());
+            }
+            for m in &t.modules {
+                if let Some(a) = &m.agent {
+                    out.insert(format!("module.{}.{}", t.id, m.id), a.instructions.clone());
+                }
+            }
+        }
+        out
+    };
+    let zh = told(&novel_project_template_value());
+    let written: BTreeMap<String, Texts> =
+        serde_json::from_str(include_str!("../src/v3/novel_agent.json")).unwrap();
+    let names: BTreeMap<String, Texts> =
+        serde_json::from_str(include_str!("../src/v3/novel_names.json")).unwrap();
+    assert!(written.keys().eq(names.keys()));
+    let named = |text: &str| -> Vec<String> {
+        let mut keys: Vec<_> = text
+            .split('{')
+            .skip(1)
+            .map(|rest| rest.split_once('}').unwrap().0.to_owned())
+            .collect();
+        keys.sort();
+        keys
+    };
+    for (locale, texts) in &written {
+        assert!(texts.keys().eq(zh.keys()), "{locale}");
+        let value = novel_project_template_value_in(locale);
+        let said = told(&value);
+        for (key, text) in &said {
+            let at = format!("{locale} {key}: {text}");
+            let from = &zh[key];
+            assert!(!text.is_empty() && text != from, "{at}");
+            assert!(!text.contains(['{', '}']), "{at}");
+            let left = |c: char| match locale.as_str() {
+                "zh-TW" => NOT_TRADITIONAL.contains(c),
+                "ja" => NOT_JAPANESE.contains(c),
+                _ => ('\u{3040}'..='\u{9fff}').contains(&c),
+            };
+            assert!(!text.contains(left), "{at}");
+            if locale == "ja" {
+                assert!(
+                    text.contains(|c| ('\u{3041}'..='\u{3096}').contains(&c)),
+                    "{at}"
+                );
+            }
+            for word in AS_IS {
+                let times = |s: &str| s.matches(word).count();
+                assert_eq!(times(text), times(from), "{word} {at}");
+            }
+            let small = text.to_lowercase();
+            assert!(!ROLES.iter().any(|role| small.contains(role)), "{at}");
+            // The names in it are the ones the book has, and the same as in
+            // the other languages.
+            let keys = named(&texts[key]);
+            assert_eq!(keys, named(&written["en"][key]), "{at}");
+            for name in &keys {
+                assert!(text.contains(&names[locale][name]), "{name} {at}");
+            }
+            // What is one text in Chinese is one text here.
+            for (other, same) in &said {
+                assert_eq!(zh[other] == *from, same == text, "{other} {at}");
+            }
+        }
+        let chapter = value.templates.iter().find(|t| t.id == "tpl-chapter");
+        let outline = format!(
+            "{} / {} / H1 / H2 / H3",
+            value.entries[0].title,
+            chapter.unwrap().name
+        );
+        assert!(said["project"].contains(&outline), "{locale}: {outline}");
+    }
 }
 
 /// TPL-030: the tree was read again for each entry made, and a reading costs

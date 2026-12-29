@@ -1301,6 +1301,13 @@ fn a_project_is_made_with_names_in_the_interface_language() {
     let project = e.out("project.get", json!({"book": en}));
     assert_eq!(project["source"]["name"], "Write a book", "{project}");
     assert_eq!(project["source"]["id"], "builtin:novel");
+    let told = &project["agent"]["instructions"];
+    assert!(
+        told.as_str()
+            .unwrap()
+            .contains("Manuscript / Chapter / H1 / H2 / H3"),
+        "{told}"
+    );
 
     let zh = make(json!({"name": "B"}));
     assert_eq!(
