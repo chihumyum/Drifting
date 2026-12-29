@@ -728,6 +728,26 @@ mod tests {
         );
         assert_eq!(p_not_started.visual, SyncStatusVisual::DangerExclamation);
         assert_eq!(p_not_started.actions, vec![SyncStatusAction::Retry]);
+
+        // Paused by the author: a still cloud over whatever else there is,
+        // through typing; nothing on the trailing paper or in a local library.
+        tracker.set_paused(true);
+        tracker.record_typing(400_000);
+        let p_paused = tracker.presentation_for(Some("b1"), false, 400_100);
+        assert_eq!(p_paused.corner, Some(SyncCornerState::Paused));
+        assert_eq!(p_paused.visual, SyncStatusVisual::StillCloud);
+        assert!(!p_paused.faded_for_typing && p_paused.actions.is_empty());
+        assert_eq!(
+            tracker.presentation_for(Some("b1"), true, 400_100).visual,
+            SyncStatusVisual::Hidden
+        );
+        local_tracker.set_paused(true);
+        assert_eq!(
+            local_tracker
+                .presentation_for(Some("b1"), false, 400_100)
+                .visual,
+            SyncStatusVisual::Hidden
+        );
     }
 
     #[test]

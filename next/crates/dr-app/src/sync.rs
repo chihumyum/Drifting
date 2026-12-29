@@ -455,6 +455,7 @@ fn build_mark_spec(
         SyncStatusVisual::BreathingCloud => MarkVisual::BreathingCloud,
         SyncStatusVisual::BlinkingCloud => MarkVisual::BlinkingCloud,
         SyncStatusVisual::LooseSandCloud => MarkVisual::LooseSandCloud,
+        SyncStatusVisual::StillCloud => MarkVisual::StillCloud,
         SyncStatusVisual::DangerExclamation => MarkVisual::DangerExclamation,
     };
 
@@ -474,6 +475,8 @@ fn build_mark_spec(
             pending_total,
             cx,
         )
+    } else if corner_state == SyncCornerState::Paused {
+        None
     } else if pending_total > 0 {
         Some(SharedString::from(format!(
             "↑ {} · seq {}",
@@ -1210,6 +1213,22 @@ mod tests {
                 .map(|n| n.pinned)
                 .collect();
             assert_eq!(sync_rows, vec![false], "one ordinary row, 「同步已恢复」");
+
+            // Paused by the author: a cloud that stands still, through typing
+            // too, and a card that says so and nothing else.
+            snap.health.paused = true;
+            snap.pending_docs = 2;
+            on_runtime_snapshot(snap.clone(), cx);
+            let m_paused = dr_shell::sync::evaluate_mark(Some("b1"), false, Some(5_400), 5_500, cx)
+                .expect("paused mark");
+            assert_eq!(m_paused.visual, MarkVisual::StillCloud);
+            assert!(!m_paused.faded_for_typing);
+            let said = sync_status_copy(SyncCornerState::Paused, Strings::get(cx).locale());
+            assert_eq!(m_paused.title, said.title);
+            assert!(m_paused.detail.is_empty() && m_paused.meta.is_none());
+            assert!(m_paused.progress.is_none() && m_paused.actions.is_empty());
+            assert!(dr_shell::sync::evaluate_mark(Some("b1"), true, None, 5_500, cx).is_none());
+            snap.health.paused = false;
 
             // Offline with changes waiting: the card says how many; failing,
             // the failure's code and how many cycles in a row.

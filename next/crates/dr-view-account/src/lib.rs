@@ -2605,6 +2605,11 @@ mod tests {
                 assert!(!copy.title.is_empty());
                 assert!(!copy.detail.is_empty());
             }
+            assert!(
+                !sync_status_copy(SyncCornerState::Paused, locale)
+                    .title
+                    .is_empty()
+            );
             for action in [
                 SyncStatusAction::Retry,
                 SyncStatusAction::SignIn,
@@ -2707,6 +2712,15 @@ mod tests {
             // Hosted off by the time it resolved: nothing to tell.
             reconcile_sync_problem_notifications(&failing, 8_000, None, cx);
             reconcile_sync_problem_notifications(&SyncHealthSnapshot::default(), 9_000, None, cx);
+            assert_eq!(rows(cx), vec![(restored.clone(), false)]);
+
+            // Paused is not back either.
+            reconcile_sync_problem_notifications(&failing, 10_000, None, cx);
+            let paused = SyncHealthSnapshot {
+                paused: true,
+                ..recovered.clone()
+            };
+            reconcile_sync_problem_notifications(&paused, 11_000, None, cx);
             assert_eq!(rows(cx), vec![(restored, false)]);
         });
     }
