@@ -5,8 +5,8 @@
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
 use gpui::{
-    AppContext as _, Entity, EntityInputHandler, Modifiers, MouseButton, Pixels, Point,
-    TestAppContext, VisualTestContext, hsla, point, px, size,
+    AppContext as _, Entity, EntityInputHandler, Focusable as _, Modifiers, MouseButton, Pixels,
+    Point, TestAppContext, VisualTestContext, hsla, point, px, size,
 };
 use loro::LoroValue;
 
@@ -56,6 +56,33 @@ fn draw(cx: &mut VisualTestContext) {
 fn advance(cx: &mut VisualTestContext, by: Duration) {
     cx.executor().advance_clock(by);
     draw(cx);
+}
+
+/// The caret is moved without the keyboard too (a page comes back, an Agent
+/// writes in it): none blinks where nothing can be typed (Y-r2d-9).
+#[gpui::test]
+fn a_caret_shows_only_where_the_keyboard_is(cx: &mut TestAppContext) {
+    let (editor, cx) = editor(cx, &[(BlockKind::Body, LONG)]);
+    let shows = |cx: &mut VisualTestContext| {
+        draw(cx);
+        let layer = editor.read_with(cx, |e, _| e.cursor_layer());
+        cx.update(|window, cx| layer.read(cx).shows(window))
+    };
+    let put = |at: usize, cx: &mut VisualTestContext| {
+        editor.update(cx, |e, cx| e.select_in_place(0, at..at, cx));
+    };
+    put(3, cx);
+    assert!(!shows(cx));
+    editor.update_in(cx, |e, window, cx| {
+        let focus = e.focus_handle(cx);
+        focus.focus(window, cx);
+    });
+    assert!(shows(cx));
+    put(5, cx);
+    assert!(shows(cx));
+    cx.update(|window, cx| window.blur(cx));
+    put(7, cx);
+    assert!(!shows(cx));
 }
 
 /// The end of a selection that moves is kept in sight as the caret is, and a

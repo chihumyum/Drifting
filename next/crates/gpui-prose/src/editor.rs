@@ -180,8 +180,9 @@ impl ProseEditor {
             }),
         ];
         let cursor_rect: Rc<Cell<Option<Bounds<Pixels>>>> = Rc::default();
+        let (keyboard, rect) = (focus.clone(), cursor_rect.clone());
         let cursor_layer =
-            cx.new(|_| CursorLayer::new(cursor_rect.clone(), style.cursor, options.cursor_blink));
+            cx.new(|_| CursorLayer::new(keyboard, rect, style.cursor, options.cursor_blink));
         ProseEditor {
             book,
             list,
@@ -1346,12 +1347,6 @@ impl ProseEditor {
         let mut heights = self.heights.borrow_mut();
         let shift = self.flow.borrow().shift(&mut heights);
         heights.top(item) as f32 + shift
-    }
-
-    /// No caret until the text has the keyboard (a host that built the
-    /// editor again and gives it to nobody).
-    pub fn hide_caret(&mut self, cx: &mut Context<Self>) {
-        self.cursor_layer.update(cx, |layer, cx| layer.stop(cx));
     }
 
     pub(crate) fn reset_blink(&mut self, cx: &mut Context<Self>) {

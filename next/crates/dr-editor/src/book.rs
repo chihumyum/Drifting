@@ -954,12 +954,8 @@ impl BookEditor {
             self.editor
                 .update(cx, |e, cx| e.restore_selection(anchor, head, cx));
         }
-        let typing = stays && matches!(kept.keyboard, Keyboard::Text);
-        if !typing {
-            self.editor.update(cx, |e, cx| e.hide_caret(cx));
-        }
         match kept.keyboard {
-            Keyboard::Text if typing => {
+            Keyboard::Text if stays => {
                 self.editor.read(cx).focus_handle(cx).focus(window, cx);
             }
             Keyboard::Cell(doc, cell) => {

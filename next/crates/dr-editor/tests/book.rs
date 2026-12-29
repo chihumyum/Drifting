@@ -672,7 +672,7 @@ fn the_caret_does_not_move_into_another_chapter_with_the_keyboard(cx: &mut TestA
     assert_eq!(now, rest);
     let shows = |cx: &mut VisualTestContext| {
         let layer = editor_of(&view, cx).read_with(cx, |ed, _| ed.cursor_layer());
-        layer.read_with(cx, |layer, _| layer.shows())
+        cx.update(|window, cx| layer.read(cx).shows(window))
     };
     assert!(!shows(cx), "no caret where nothing can be typed");
     assert_eq!(

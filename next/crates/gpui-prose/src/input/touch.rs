@@ -72,9 +72,6 @@ impl ProseEditor {
     pub fn set_touch(&mut self, on: bool, cx: &mut Context<Self>) {
         if self.input.touch.on != on {
             self.input.touch.on = on;
-            let focus = on.then(|| self.focus.clone());
-            self.cursor_layer
-                .update(cx, |layer, _| layer.only_with = focus);
             cx.notify();
         }
     }
