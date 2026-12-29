@@ -113,14 +113,19 @@ pub(super) fn prepare(
                 })
                 .collect::<Result<_>>()?;
 
-            // One whose body the export went without (damaged where it was
-            // stored): there is no history to check it against, or to go back
-            // to. It stays in the list with the fingerprint it had, which
-            // matches nothing, so a preview or a restore of it is refused.
-            let whole = point
-                .bodies
-                .keys()
-                .all(|id| read.docs.iter().any(|(doc, _)| doc == id));
+            // One whose body was damaged where it was stored: the export
+            // went without it, or the author wrote the body anew since.
+            // There is no history to check it against, or to go back to. It
+            // stays in the list with the fingerprint it had, which matches
+            // nothing, so a preview or a restore of it is refused.
+            let mut whole = true;
+            for (id, version) in &point.bodies {
+                whole = read.docs.iter().any(|(doc, _)| doc == id)
+                    && reaches(document(&mut source_docs, read, None, id)?, version)?;
+                if !whole {
+                    break;
+                }
+            }
             if whole {
                 mapped.content_hash = moved_hash(
                     read,
@@ -143,6 +148,12 @@ pub(super) fn prepare(
         }
     }
     Ok(())
+}
+
+/// Whether `doc`'s history goes back to `version`.
+fn reaches(doc: &LoroDoc, version: &str) -> Result<bool> {
+    let has = doc.oplog_vv();
+    Ok(frontiers(version)?.iter().all(|id| has.includes_id(id)))
 }
 
 /// The fingerprint of `point`'s history once rewritten (`mapped`: the point

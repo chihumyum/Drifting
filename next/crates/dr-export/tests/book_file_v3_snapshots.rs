@@ -769,6 +769,13 @@ fn snapshots_of_a_chapter_left_out_do_not_keep_the_book_out() {
             );
             assert_eq!(preview.is_ok(), readable, "{again}: {preview:?}");
         }
+        // The author opens it and writes it anew: the snapshots of what was
+        // there are of another body.
+        if again == "again" {
+            set_body(&ws, &read.book, &bad, PRIMARY, &["重新写的".to_owned()]);
+        } else {
+            assert_eq!(body_texts(&ws, &read.book, &bad, PRIMARY), ["重新写的"]);
+        }
         file = dir.path().join(format!("{again}.driftingproject"));
         export_book(&ws, &read.book, &file, &|_| {}).unwrap();
     }
