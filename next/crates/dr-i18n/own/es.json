@@ -661,6 +661,9 @@
     "trash": {
       "bodyWithoutBook": "Este proyecto ({{entries}}) saldrá de Todos los proyectos. Puedes restaurarlo durante 30 días desde eliminados recientemente; después se borrará definitivamente.",
       "bodyWithoutChapters": "Este proyecto ({{words}} palabras · {{elements}} elementos) saldrá de Todos los proyectos. Puedes restaurarlo durante 30 días desde eliminados recientemente; después se borrará definitivamente."
+    },
+    "heat": {
+      "notYetToday": "Hoy aún no"
     }
   },
   "projectTemplates": {
@@ -1053,7 +1056,19 @@
     "turnOffLevelQuestion": "¿Desactivar el nivel de «{{name}}»?",
     "turnOffLevelTitle": "Desactivar nivel",
     "untitledEntry": "Entrada sin título",
-    "untitledNamed": "{{name}} sin título"
+    "untitledNamed": "{{name}} sin título",
+    "toggleProjects": {
+      "label": "Alternar todos los proyectos",
+      "desc": "Muestra u oculta la fila de proyectos en la parte superior de la ventana"
+    },
+    "toggleSplit": {
+      "label": "Dividir / cerrar división",
+      "desc": "Coloca al lado la pestaña vecina; si ya está dividida, cierra el panel actual"
+    },
+    "focusOtherHalf": {
+      "label": "Ir al otro panel",
+      "desc": "Con la vista dividida, cambia entre el panel izquierdo y el derecho"
+    }
   },
   "v3Tabs": {
     "book": "Manuscrito",

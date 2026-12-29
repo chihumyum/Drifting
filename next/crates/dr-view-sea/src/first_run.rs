@@ -24,8 +24,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use dr_i18n::{Locale, keys};
-use dr_shell::{Settings, settings::registry, t};
+use dr_i18n::keys;
+use dr_shell::t;
 use dr_ui::{
     components::{Button, Choice, Select},
     fonts::{Role, weight},
@@ -373,8 +373,6 @@ impl Render for FirstRun {
 /// The interface language, out of the way in the window's corner: the
 /// card, the sea's passage and everything after follow it at once.
 fn language_corner(cx: &mut App) -> impl IntoElement {
-    let current = dr_shell::strings::Strings::get(cx).locale();
-    let index = Locale::ALL.iter().position(|l| *l == current).unwrap_or(0);
     let width = if touch::is_phone(cx) {
         PHONE_LANGUAGE_WIDTH
     } else {
@@ -383,16 +381,13 @@ fn language_corner(cx: &mut App) -> impl IntoElement {
     div().w(px(width)).child(
         Select::new(
             "first-run-language",
-            Locale::ALL
-                .iter()
-                .map(|l| Choice::new(Icon::Wen, l.native_name()))
+            dr_shell::settings::language_names(cx)
+                .into_iter()
+                .map(|name| Choice::new(Icon::Wen, name))
                 .collect(),
-            index,
+            dr_shell::settings::language_index(cx),
         )
-        .on_change(|i, _, cx| {
-            let code = Locale::ALL[i.min(Locale::ALL.len() - 1)].code();
-            Settings::update(cx, |f| f.set(registry::UI_LOCALE, code.into(), None).ok());
-        }),
+        .on_change(|i, _, cx| dr_shell::settings::choose_language(i, cx)),
     )
 }
 

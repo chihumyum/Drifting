@@ -535,8 +535,8 @@ impl RenderOnce for Range {
             })
             .when(interactive, |el| {
                 el.cursor_pointer()
-                    .track_focus(&focus)
-                    .tab_index(0)
+                    .track_focus(&crate::walk::held(&focus))
+                    .children(crate::walk::here(&focus, window))
                     .on_hover(move |hovered, _, cx| {
                         hover_state.update(cx, |s, cx| {
                             s.pointer = *hovered;

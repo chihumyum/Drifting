@@ -25,7 +25,12 @@ pub fn keeps_caret(scroll: &ScrollHandle) -> impl IntoElement + use<> {
             let Some(caret) = window.take_autoscroll() else {
                 return;
             };
-            let by = caret_push(scroll.bounds(), caret);
+            // Something beside the scroller has the keyboard.
+            let (view, middle) = (scroll.bounds(), caret.center().x);
+            if middle < view.left() || middle > view.right() {
+                return;
+            }
+            let by = caret_push(view, caret);
             let at = scroll.offset();
             let y = (at.y + by).clamp(-scroll.max_offset().y, px(0.0));
             if (y - at.y).abs() > px(0.5) {

@@ -112,22 +112,28 @@ impl CreatePage {
         })
     }
 
-    /// Where an entry made now lives: chosen on this visit, else where the
-    /// left column's selected Tab is (`None`: the outermost).
-    pub fn home(&self, cx: &App) -> Option<String> {
+    /// Where the author chose on this visit that an entry lives (the
+    /// outermost: `Some(None)`).
+    fn chosen(&self, cx: &App) -> Option<Option<String>> {
         let ws = self.ws.upgrade()?;
         let ws = ws.read(cx);
         let visit = ws.nav.visit();
-        let book = ws.book.clone();
-        let chosen = self
-            .chosen
+        self.chosen
             .as_ref()
             .filter(|(at, _)| *at == visit)
             .map(|(_, home)| home.clone())
-            .filter(|home| home.as_deref().is_none_or(|id| is_level(&book, id)));
-        match chosen {
+            .filter(|home| home.as_deref().is_none_or(|id| is_level(&ws.book, id)))
+    }
+
+    /// Where an entry made now lives: chosen on this visit, else where the
+    /// left column's selected Tab is (`None`: the outermost).
+    pub fn home(&self, cx: &App) -> Option<String> {
+        match self.chosen(cx) {
             Some(home) => home,
-            None => ws
+            None => self
+                .ws
+                .upgrade()?
+                .read(cx)
                 .v3_sidebar
                 .as_ref()
                 .and_then(|sidebar| sidebar.read(cx).new_entry_home()),
@@ -168,6 +174,7 @@ impl CreatePage {
             return;
         };
         let parent = self.home(cx);
+        let unplaced = parent.is_none() && self.chosen(cx).is_none();
         let template = parent
             .as_deref()
             .and_then(|pid| v.levels.get(pid))
@@ -193,21 +200,8 @@ impl CreatePage {
                 let Some(target) = entry_target(id) else {
                     return;
                 };
-                dr_shell::v3::fresh::mark(id, cx);
-                // The left column goes to where it lives (the prototype's
-                // `openMade`).
-                let sidebar = opener
-                    .workspace
-                    .upgrade()
-                    .and_then(|ws| ws.read(cx).v3_sidebar.clone());
-                if let Some(sidebar) = sidebar {
-                    let book = opener.book.clone();
-                    sidebar.update(cx, |s, cx| {
-                        if let Some(tab) = tab_for(&book, &s.tabs(), parent.as_deref()) {
-                            s.select(&tab, cx);
-                        }
-                    });
-                }
+                dr_shell::v3::fresh::mark(id, unplaced, cx);
+                show_home(&opener, parent.as_deref(), cx);
                 crate::menu::v3::open_when_visible(opener, target, cx);
             },
             cx,
@@ -220,6 +214,22 @@ impl CreatePage {
         if let Some(host) = self.host(cx) {
             dr_shell::v3::create_template(host, window, cx);
         }
+    }
+}
+
+/// The left column goes to where an entry just made lives (the prototype's
+/// `openMade`).
+pub(crate) fn show_home(host: &PageViewHost, home: Option<&str>, cx: &mut App) {
+    let sidebar = host
+        .workspace
+        .upgrade()
+        .and_then(|ws| ws.read(cx).v3_sidebar.clone());
+    if let Some(sidebar) = sidebar {
+        sidebar.update(cx, |s, cx| {
+            if let Some(tab) = tab_for(&host.book, &s.tabs(), home) {
+                s.select(&tab, cx);
+            }
+        });
     }
 }
 

@@ -40,7 +40,7 @@ use dr_ui::{
     sand::{self, Icon},
     style::DrStyled as _,
     tokens::radius,
-    touch,
+    touch, walk,
 };
 use dr_workspace::{
     Actor, Workspace,
@@ -52,8 +52,8 @@ use dr_workspace::{
     },
 };
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
-    IntoElement, ParentElement, PathPromptOptions, Render, SharedString,
+    AnyElement, App, AppContext as _, Context, ElementId, Entity, Focusable as _,
+    InteractiveElement as _, IntoElement, ParentElement, PathPromptOptions, Render, SharedString,
     StatefulInteractiveElement as _, Styled, Subscription, Window, div,
     prelude::FluentBuilder as _, px,
 };
@@ -142,22 +142,28 @@ pub fn init(cx: &mut App) {
 }
 
 /// 「‹ Skill」: back to the list, where the section's name was.
-fn back_link(view: Entity<SkillsView>, window: &Window, cx: &App) -> AnyElement {
+fn back_link(view: Entity<SkillsView>, window: &mut Window, cx: &mut App) -> AnyElement {
     let theme = Theme::of(window, cx);
     let ink = theme.palette.ink(3).solid();
-    div()
-        .id("skill-back")
-        .debug_selector(|| "skill-back".into())
-        .role(gpui::Role::Button)
-        .aria_label(t(cx, k::TITLE))
-        .cursor_pointer()
-        .flex()
-        .flex_row()
-        .items_center()
-        .child(sand::icon(Icon::ChevronLeft, 12.0, ink))
-        .child(paper::label(t(cx, k::TITLE), &theme))
-        .on_click(move |_, _, cx| view.update(cx, |view, cx| view.back(cx)))
-        .into_any_element()
+    walk::stop(
+        div().id("skill-back"),
+        &"skill-back".into(),
+        radius::SM,
+        false,
+        window,
+        cx,
+    )
+    .debug_selector(|| "skill-back".into())
+    .role(gpui::Role::Button)
+    .aria_label(t(cx, k::TITLE))
+    .cursor_pointer()
+    .flex()
+    .flex_row()
+    .items_center()
+    .child(sand::icon(Icon::ChevronLeft, 12.0, ink))
+    .child(paper::label(t(cx, k::TITLE), &theme))
+    .on_click(move |_, _, cx| view.update(cx, |view, cx| view.back(cx)))
+    .into_any_element()
 }
 
 /// The one note the page shows.
@@ -956,8 +962,9 @@ impl SkillsView {
         let group = SharedString::from(format!("skill-row-{id}"));
         let lit = self.lit.as_ref().is_some_and(|(lit, _)| *lit == id);
         let open = id.clone();
-        let words = div()
-            .id(SharedString::from(format!("skill-open-{id}")))
+        let words_id = ElementId::from(SharedString::from(format!("skill-open-{id}")));
+        let words = div().id(words_id.clone());
+        let words = walk::stop(words, &words_id, radius::SM, false, window, cx)
             .debug_selector({
                 let id = id.clone();
                 move || format!("skill-open-{id}")

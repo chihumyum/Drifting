@@ -1360,8 +1360,13 @@ impl Render for TextArea {
             area: cx.entity(),
             focused,
         };
+        let stop = if self.disabled {
+            self.focus.clone()
+        } else {
+            crate::walk::held(&self.focus)
+        };
         el.key_context(KEY_CONTEXT)
-            .track_focus(&self.focus)
+            .track_focus(&stop)
             .cursor(CursorStyle::IBeam)
             .on_action(cx.listener(Self::backspace))
             .on_action(cx.listener(Self::delete))

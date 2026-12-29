@@ -22,6 +22,7 @@ pub(crate) fn register(r: &mut Registry) {
     r.add::<ProjectTemplateList>()
         .add::<ProjectTemplateGet>()
         .add::<ProjectTemplateSave>()
+        .add::<ProjectTemplateRestore>()
         .add::<ProjectTemplateUpdate>()
         .add::<ProjectTemplateRemove>()
         .add::<ProjectTemplateImport>()
@@ -105,8 +106,36 @@ fn load_saved_template(
     if lib.doc_info(&doc_str)?.is_none() {
         return Err(WsError::not_found("project_template", pt_id.as_str()));
     }
-    let raw = lib.load_copy(&doc_str)?;
-    let borrowed = BorrowedProjectTemplate::new(&raw, pt_id)?;
+    template_in(&lib.load_copy(&doc_str)?, pt_id)
+}
+
+/// The version a saved template's document is at. Its history is never
+/// trimmed, so [`template_at`] reads any earlier one back.
+fn template_version(ws: &Workspace, pt_id: &ProjectTemplateDocId) -> Result<String> {
+    let doc = ws
+        .library()
+        .load_copy(&DocId::ProjectTemplate(pt_id.clone()).to_string())?;
+    Ok(crate::naming::frontiers_hex(&doc.oplog_frontiers()))
+}
+
+/// A saved template as it was at `version`.
+fn template_at(
+    ws: &Workspace,
+    pt_id: &ProjectTemplateDocId,
+    version: &str,
+) -> Result<ProjectTemplateValue> {
+    let doc_str = DocId::ProjectTemplate(pt_id.clone()).to_string();
+    let doc = ws
+        .library()
+        .load_copy_at(&doc_str, &crate::naming::frontiers_from_hex(version)?)?;
+    Ok(template_in(&doc, pt_id)?.1)
+}
+
+fn template_in(
+    raw: &loro::LoroDoc,
+    pt_id: &ProjectTemplateDocId,
+) -> Result<(ProjectTemplateInfo, ProjectTemplateValue)> {
+    let borrowed = BorrowedProjectTemplate::new(raw, pt_id)?;
     let view = borrowed.view();
     let info = view
         .info()
@@ -648,21 +677,85 @@ op! {
             value.project.agent = agent;
         }
 
-        let action = if replace_id.is_some() {
-            EffectAction::Updated
-        } else {
-            EffectAction::Created
+        let Some(replace) = &replace_id else {
+            let summary = store_project_template_value(
+                ws,
+                cx.actor(),
+                StoredTemplateOrigin::Own,
+                &value,
+                None,
+            )?;
+            cx.irreversible();
+            cx.effect(EffectAction::Created, "project_template", &summary.id, Some(&summary.name));
+            return Ok(summary);
         };
-        let summary = store_project_template_value(
-            ws,
-            cx.actor(),
-            StoredTemplateOrigin::Own,
-            &value,
-            replace_id.as_ref(),
-        )?;
-        cx.irreversible();
-        cx.effect(action, "project_template", &summary.id, Some(&summary.name));
-        Ok(summary)
+        replace_whole(cx, replace, StoredTemplateOrigin::Own, &value)
+    }
+}
+
+/// Save `value` over template `id`. The document keeps what it held: the
+/// undo names that version, not the whole template.
+fn replace_whole(
+    cx: &Cx<'_>,
+    id: &ProjectTemplateDocId,
+    origin: StoredTemplateOrigin,
+    value: &ProjectTemplateValue,
+) -> Result<ProjectTemplateSummary> {
+    let ws = cx.workspace();
+    let at = template_version(ws, id)?;
+    let summary = store_project_template_value(ws, cx.actor(), origin, value, Some(id))?;
+    cx.undo_with(Invocation::new(
+        "project_template.restore",
+        ProjectTemplateRestoreIn {
+            id: id.to_string(),
+            at,
+            to: Some(template_version(ws, id)?),
+        },
+    ));
+    cx.effect(
+        EffectAction::Updated,
+        "project_template",
+        &summary.id,
+        Some(&summary.name),
+    );
+    Ok(summary)
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+pub struct ProjectTemplateRestoreIn {
+    pub id: String,
+    /// The version of its document it goes back to.
+    pub at: String,
+    /// The version the save being taken back left: saved again since, the
+    /// template stays as it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+}
+
+op! {
+    ProjectTemplateRestore = "project_template.restore", Write, Library,
+    "Put a saved project template back as it was before a save over it, unless it was saved again since.",
+    fn(cx, input: ProjectTemplateRestoreIn) -> ProjectTemplateSummary {
+        let id: ProjectTemplateDocId = pid("project_template", &input.id)?;
+        let ws = cx.workspace();
+        let (info, current) = load_saved_template(ws, &id)?;
+        let digest = content_digest(&current);
+        let left = input
+            .to
+            .as_deref()
+            .map(|to| template_at(ws, &id, to))
+            .transpose()?;
+        if left.is_some_and(|left| content_digest(&left) != digest) {
+            cx.undo_kept();
+            cx.undo_nothing();
+            return Ok(summary_from_info_and_value(&id, &info, &current));
+        }
+        let old = template_at(ws, &id, &input.at)?;
+        if content_digest(&old) == digest {
+            cx.undo_nothing();
+            return Ok(summary_from_info_and_value(&id, &info, &current));
+        }
+        replace_whole(cx, &id, info.origin, &old)
     }
 }
 

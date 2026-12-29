@@ -460,6 +460,16 @@ pub struct UpdateIn {
     pub id: String,
     /// The whole new module (format drifting.module).
     pub value: serde_json::Value,
+    /// Taking a change back only: a digest of the module that change left.
+    /// Written again since, the module stays as it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(skip)]
+    pub left: Option<String>,
+}
+
+fn value_digest(value: &ModuleValue) -> Result<String> {
+    let json = serde_json::to_vec(value).map_err(|e| WsError::Internal(e.to_string()))?;
+    Ok(dr_store::digest::sha256_hex(&json))
 }
 
 /// Replace module `id` of mine with `value` and bring open books' copies
@@ -478,6 +488,7 @@ fn update(cx: &Cx<'_>, id: &CustomModuleId, value: ModuleValue) -> Result<Module
         UpdateIn {
             id: id.to_string(),
             value: serde_json::to_value(&old).map_err(|e| WsError::Internal(e.to_string()))?,
+            left: Some(value_digest(&value)?),
         },
     ));
     cx.effect(
@@ -495,6 +506,14 @@ op! {
     fn(cx, input: UpdateIn) -> ModuleSummary {
         let id: CustomModuleId = pid("module", &input.id)?;
         let value = module_from_json(&input.value)?;
+        if let Some(left) = &input.left {
+            let (info, now) = need_my_module(cx.workspace(), &id)?;
+            if value_digest(&now)? != *left {
+                cx.undo_kept();
+                cx.undo_nothing();
+                return Ok(summary_of(&id, &info, &now));
+            }
+        }
         update(cx, &id, value)
     }
 }

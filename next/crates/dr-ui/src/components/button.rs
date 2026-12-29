@@ -326,6 +326,12 @@ impl RenderOnce for Button {
         let selector = self.id.clone();
         let tip = self.tooltip;
         let tip_shortcut = self.shortcut;
+        let el = if interactive {
+            let lit = self.variant == Variant::Primary;
+            crate::walk::stop(el, &self.id, round, lit, window, cx)
+        } else {
+            el
+        };
         el.role(gpui::Role::Button)
             // Where it was drawn, by its id, for tests (as the select's).
             .debug_selector(move || selector.to_string())
@@ -335,6 +341,9 @@ impl RenderOnce for Button {
                 None => el.tooltip(super::tooltip::tooltip(text)),
             })
             .when(interactive, |el| el.cursor_pointer())
+            .when(interactive && theme.touch(), |el| {
+                el.child(crate::touch::reach())
+            })
             .when_some(self.on_click.filter(|_| interactive), |el, f| {
                 el.on_click(move |e, w, cx| f(e, w, cx))
             })
@@ -502,8 +511,15 @@ impl RenderOnce for IconButton {
                 .filter(|s| !s.is_empty())
         };
         let tip_shortcut = self.shortcut;
-        glass::glass_box(self.id, kind, mode, self.selected, spec, window, cx)
-            .debug_selector(move || selector.to_string())
+        let id = self.id.clone();
+        let el = glass::glass_box(self.id, kind, mode, self.selected, spec, window, cx);
+        let el = if interactive {
+            let lit = self.selected || self.tone == Tone::Accent;
+            crate::walk::stop(el, &id, size.round / 2.0, lit, window, cx)
+        } else {
+            el
+        };
+        el.debug_selector(move || selector.to_string())
             .size(px(size.round))
             .flex()
             .flex_none()
@@ -520,6 +536,9 @@ impl RenderOnce for IconButton {
                 None => el.tooltip(super::tooltip::tooltip(text)),
             })
             .when(interactive, |el| el.cursor_pointer())
+            .when(interactive && theme.touch(), |el| {
+                el.child(crate::touch::reach())
+            })
             .when_some(self.on_click.filter(|_| interactive), |el, f| {
                 el.on_click(move |e, w, cx| f(e, w, cx))
             })
@@ -637,9 +656,13 @@ impl RenderOnce for PanelIconButton {
                 .filter(|s| !s.is_empty())
         };
         let tip_shortcut = self.shortcut;
-        div()
-            .id(self.id)
-            .size(px(size.panel))
+        let el = div().id(self.id);
+        let el = if self.disabled {
+            el
+        } else {
+            crate::walk::stop(el, &id, radius::SM, false, window, cx)
+        };
+        el.size(px(size.panel))
             .flex()
             .flex_none()
             .items_center()
@@ -663,6 +686,9 @@ impl RenderOnce for PanelIconButton {
             .when_some(tip, |el, text| match tip_shortcut {
                 Some(shortcut) => el.tooltip(super::tooltip::tooltip_with_shortcut(text, shortcut)),
                 None => el.tooltip(super::tooltip::tooltip(text)),
+            })
+            .when(!self.disabled && theme.touch(), |el| {
+                el.child(crate::touch::reach())
             })
             .when_some(self.on_click.filter(|_| !self.disabled), |el, f| {
                 el.on_click(move |e, w, cx| f(e, w, cx))

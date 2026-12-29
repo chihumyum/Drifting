@@ -112,7 +112,8 @@ pub static FIELDS: &[Field] = &[
         D::Bool(true),
         true,
     ),
-    // The same five sizes; 0.1 renamed them at its store version 35.
+    // The same sizes, but for 0.1's 「最小」, which reads as 「较小」; 0.1
+    // renamed them at its store version 35.
     field(
         SETTINGS_STORE,
         "interfaceTextSize",
@@ -575,7 +576,6 @@ pub fn convert(field: &Field, value: &Value, version: Option<i64>) -> Option<(Va
         && let Some(old) = value.as_str()
     {
         value = Value::from(match old {
-            "small" => "smallest",
             "standard" => "small",
             "large" => "standard",
             other => other,

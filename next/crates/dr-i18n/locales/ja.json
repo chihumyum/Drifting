@@ -1246,7 +1246,7 @@
     "copied": "位置リンクをコピーしました"
   },
   "preAlphaGuide": {
-    "title": "Drifting Alphaへようこそ"
+    "title": "Driftingへようこそ"
   },
   "projectAgent": {
     "cardActionLabel": "{{title}}、{{action}}",
@@ -1377,6 +1377,7 @@
       "fri": "金",
       "label": "執筆ヒートマップ",
       "mon": "月",
+      "notYetToday": "今日はまだ",
       "streak": "連続執筆",
       "summary": "過去1年間で{{words}}語、{{days}}日間執筆",
       "today": "今日",
@@ -1519,8 +1520,6 @@
   },
   "settings": {
     "about": {
-      "channel": "リリースチャンネル",
-      "channelPreAlpha": "Alpha",
       "contact": "連絡先",
       "credits": "謝辞とライセンス",
       "emailTeam": "チームにメールする",
@@ -1528,7 +1527,7 @@
       "feedback": "フィードバック…",
       "fonts": "フォント",
       "knownIssues": "既知の問題",
-      "knownIssuesDesc": "現在のAlpha版の既知の制限",
+      "knownIssuesDesc": "現在のバージョンの既知の制限",
       "license": "クライアントのライセンス",
       "licenseDesc": "GNU AGPL v3以降",
       "openSource": "オープンソースの依存ライブラリ",
@@ -1537,7 +1536,7 @@
       "sub": "最高の執筆体験を",
       "submitFeedback": "フィードバックを送る",
       "submitFeedbackDesc": "機密情報を除いた診断概要を添付できます。原稿は含みません。",
-      "support": "Alphaサポート",
+      "support": "サポート",
       "supportDesc": "問題の解決方法と安全な報告手順",
       "tagline": "夜更けまで書き続ける人へ。",
       "title": "Drifting",
@@ -1681,7 +1680,6 @@
       "interface_text_size": "画面の文字サイズ",
       "interface_text_size_desc": "この端末のデスクトップ画面の文字サイズを調整します。原稿にはエディタの文字サイズが適用されます。",
       "interface_text_small": "小さめ",
-      "interface_text_smallest": "最小",
       "interface_text_standard": "標準",
       "light": "ライト",
       "reduce_motion": "アニメーションをオフにする",
@@ -2404,6 +2402,10 @@
     "entry_count": "{{count}} 件",
     "expandTimeline": "下部パネルを展開",
     "external_unread": "未読の外部編集",
+    "focusOtherHalf": {
+      "desc": "分割中に左右のペインを行き来します",
+      "label": "もう一方のペインへ移動"
+    },
     "grid": "グリッド",
     "hideOutline": "目次を非表示",
     "islands": "アイランド",
@@ -2427,6 +2429,14 @@
     "toggleBottomPanel": {
       "desc": "下部パネルを表示・非表示にします",
       "label": "下部パネルを切り替え"
+    },
+    "toggleProjects": {
+      "desc": "ウィンドウ上部のプロジェクトの列を表示・非表示にします",
+      "label": "すべてのプロジェクトを切り替え"
+    },
+    "toggleSplit": {
+      "desc": "隣のタブと左右に並べます。分割中は現在のペインを閉じます",
+      "label": "分割 / 分割を閉じる"
     },
     "trash": "最近削除した項目に移動",
     "turnOffLevelBody_other": "下の {{count}} 件の項目は最近削除した項目に移動します。",

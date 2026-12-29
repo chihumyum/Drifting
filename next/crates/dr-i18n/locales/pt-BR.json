@@ -1277,7 +1277,7 @@
     "copied": "Link de posição copiado"
   },
   "preAlphaGuide": {
-    "title": "Boas-vindas ao Drifting Alpha"
+    "title": "Boas-vindas ao Drifting"
   },
   "projectAgent": {
     "cardActionLabel": "{{title}}, {{action}}",
@@ -1410,6 +1410,7 @@
       "fri": "sex.",
       "label": "Mapa de atividade de escrita",
       "mon": "seg.",
+      "notYetToday": "Hoje ainda não",
       "streak": "Sequência",
       "summary": "{{words}} palavras no último ano, escritas em {{days}} dias",
       "today": "Hoje",
@@ -1555,8 +1556,6 @@
   },
   "settings": {
     "about": {
-      "channel": "Canal",
-      "channelPreAlpha": "Alpha",
       "contact": "Contato",
       "credits": "Créditos e licenças",
       "emailTeam": "Enviar e-mail à equipe",
@@ -1564,7 +1563,7 @@
       "feedback": "Feedback…",
       "fonts": "Fontes",
       "knownIssues": "Problemas conhecidos",
-      "knownIssuesDesc": "Limitações conhecidas da versão Alpha atual",
+      "knownIssuesDesc": "Limitações conhecidas da versão atual",
       "license": "Licença do cliente",
       "licenseDesc": "GNU AGPL v3 ou posterior",
       "openSource": "Dependências de código aberto",
@@ -1573,7 +1572,7 @@
       "sub": "A experiência definitiva de escrita",
       "submitFeedback": "Enviar feedback",
       "submitFeedbackDesc": "Pode incluir um diagnóstico sem dados sensíveis; nunca o texto do manuscrito.",
-      "support": "Suporte Alpha",
+      "support": "Suporte",
       "supportDesc": "Instruções de solução de problemas e relato seguro",
       "tagline": "Para quem escreve acordado até altas horas da noite.",
       "title": "Drifting",
@@ -1717,7 +1716,6 @@
       "interface_text_size": "Tamanho do texto da interface",
       "interface_text_size_desc": "Ajusta o texto da interface de desktop neste dispositivo. O manuscrito usa o tamanho de fonte do editor.",
       "interface_text_small": "Menor",
-      "interface_text_smallest": "Mínimo",
       "interface_text_standard": "Padrão",
       "light": "Claro",
       "reduce_motion": "Desativar animações",
@@ -2440,6 +2438,10 @@
     "entry_count": "{{count}} entradas",
     "expandTimeline": "Expandir painel inferior",
     "external_unread": "Alterações externas não lidas",
+    "focusOtherHalf": {
+      "desc": "Com a tela dividida, alterna entre o painel esquerdo e o direito",
+      "label": "Ir para o outro painel"
+    },
     "grid": "Grade",
     "hideOutline": "Ocultar sumário",
     "islands": "Ilhas",
@@ -2463,6 +2465,14 @@
     "toggleBottomPanel": {
       "desc": "Mostra ou oculta o painel inferior",
       "label": "Alternar painel inferior"
+    },
+    "toggleProjects": {
+      "desc": "Mostra ou oculta a fileira de projetos no topo da janela",
+      "label": "Alternar todos os projetos"
+    },
+    "toggleSplit": {
+      "desc": "Coloca a aba vizinha ao lado; se já estiver dividida, fecha o painel atual",
+      "label": "Dividir / fechar divisão"
     },
     "trash": "Mover para Excluídos recentemente",
     "turnOffLevelBody_one": "{{count}} entrada abaixo será movida para Excluídos recentemente.",

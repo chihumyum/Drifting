@@ -3049,6 +3049,49 @@ pub fn new_entry_auto_link(
     linkable && resolve_level_settings(parent, entries, templates).auto_link
 }
 
+/// Where an entry on `template` goes to live when it was made nowhere in
+/// particular and the template is picked afterwards (`kernel-v5.md` §16
+/// 「新建」): the level most of the template's live entries live in, `but`
+/// (the entry itself) not counted; without one, the one level that sets the
+/// template as what its new entries start with. `None`, the outermost level,
+/// when neither says.
+pub fn usual_home(
+    template: &EntryTemplateId,
+    but: &EntryId,
+    entries: &BTreeMap<EntryId, Entry>,
+    templates: &BTreeMap<EntryTemplateId, EntryTemplate>,
+) -> Option<EntryId> {
+    let mut homes: BTreeMap<Option<&EntryId>, usize> = BTreeMap::new();
+    let mut all = 0;
+    for e in entries.values() {
+        if !e.is_trashed() && e.id != *but && e.template.as_ref() == Some(template) {
+            *homes.entry(e.parent.as_ref()).or_default() += 1;
+            all += 1;
+        }
+    }
+    if let Some((home, _)) = homes.into_iter().find(|(_, n)| n * 2 > all) {
+        return home
+            .filter(|home| check_parent_is_level(Some(home), entries).is_ok())
+            .cloned();
+    }
+    let mut setting = entries
+        .values()
+        .filter(|e| !e.is_trashed() && e.is_level())
+        .filter(|e| {
+            let own = resolve_level_settings_with_sources(Some(&e.id), entries, templates);
+            own.settings.default_template.as_ref() == Some(template)
+                && match &own.sources["default_template"] {
+                    LevelSettingSource::Override { entry }
+                    | LevelSettingSource::Template { entry, .. } => *entry == e.id,
+                    LevelSettingSource::Default => false,
+                }
+        });
+    match (setting.next(), setting.next()) {
+        (Some(level), None) => Some(level.id.clone()),
+        _ => None,
+    }
+}
+
 /// The entries a level's 「自动链接」 carries along when the author turns it
 /// on or off (`kernel-v5.md` §16): every live entry living below `level`,
 /// however deep, whose template is `linkable`. A container that is not
@@ -4105,6 +4148,59 @@ mod tests {
         assert!(!new(None, Some("tpl-person")));
         // A missing template counts as none.
         assert!(new(Some("cat"), Some("tpl-gone")));
+    }
+
+    #[test]
+    fn an_entry_made_nowhere_in_particular_goes_where_its_template_usually_lives() {
+        let templates = BTreeMap::from([
+            (tid("tpl-group"), level_template("tpl-group", "分组", false)),
+            (tid("tpl-chapter"), template("tpl-chapter", "章")),
+            (tid("tpl-note"), template("tpl-note", "笔记")),
+        ]);
+        let mut manuscript = level_with("ms", None, "书稿", Some("tpl-group"));
+        manuscript.overrides = Some(LevelSettingsOverride {
+            default_template: Some(Some(tid("tpl-chapter"))),
+            ..Default::default()
+        });
+        let mut entries = BTreeMap::from([
+            (eid("ms"), manuscript),
+            (eid("v1"), level_with("v1", Some("ms"), "卷一", None)),
+            (eid("v2"), level_with("v2", Some("ms"), "卷二", None)),
+            (eid("new"), entry_with("new", None, "未命名条目", None)),
+        ]);
+        let home = |entries: &BTreeMap<EntryId, Entry>, t: &str| {
+            usual_home(&tid(t), &eid("new"), entries, &templates).map(|id| id.to_string())
+        };
+        let chapter = |id: &str, parent: Option<&str>| {
+            (eid(id), entry_with(id, parent, id, Some("tpl-chapter")))
+        };
+        // No chapter yet: 书稿 says what its new entries start with, and the
+        // volumes in it only inherit that.
+        assert_eq!(home(&entries, "tpl-chapter").as_deref(), Some("ms"));
+        // Nothing says where a note lives.
+        assert_eq!(home(&entries, "tpl-note"), None);
+        // Where most of them live, one gone astray or not.
+        entries.extend([
+            chapter("a", Some("v1")),
+            chapter("b", Some("v1")),
+            chapter("c", None),
+        ]);
+        assert_eq!(home(&entries, "tpl-chapter").as_deref(), Some("v1"));
+        // As many in one volume as in the other: what 书稿 says again.
+        entries.extend([chapter("d", Some("v2")), chapter("e", Some("v2"))]);
+        assert_eq!(home(&entries, "tpl-chapter").as_deref(), Some("ms"));
+        // Kept at the outermost level: they stay there.
+        for id in ["f", "g", "h", "i", "j"] {
+            entries.extend([chapter(id, None)]);
+        }
+        assert_eq!(home(&entries, "tpl-chapter"), None);
+        // Two levels that say it: no telling which.
+        for id in ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"] {
+            entries.get_mut(&eid(id)).unwrap().deleted_at = Some(Timestamp(9));
+        }
+        let said = entries[&eid("ms")].overrides.clone();
+        entries.get_mut(&eid("v2")).unwrap().overrides = said;
+        assert_eq!(home(&entries, "tpl-chapter"), None);
     }
 
     #[test]

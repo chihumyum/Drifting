@@ -1261,7 +1261,7 @@
     "copied": "Location link copied"
   },
   "preAlphaGuide": {
-    "title": "Welcome to Drifting Alpha"
+    "title": "Welcome to Drifting"
   },
   "projectAgent": {
     "cardActionLabel": "{{title}}, {{action}}",
@@ -1392,6 +1392,7 @@
       "fri": "Fri",
       "label": "Writing heatmap",
       "mon": "Mon",
+      "notYetToday": "Not yet today",
       "streak": "Streak",
       "summary": "{{words}} words over the past year, written on {{days}} days",
       "today": "Today",
@@ -1534,8 +1535,6 @@
   },
   "settings": {
     "about": {
-      "channel": "Channel",
-      "channelPreAlpha": "Alpha",
       "contact": "Contact",
       "credits": "Credits and licenses",
       "emailTeam": "Email the team",
@@ -1543,7 +1542,7 @@
       "feedback": "Feedback…",
       "fonts": "Fonts",
       "knownIssues": "Known issues",
-      "knownIssuesDesc": "Known limitations of the current Alpha",
+      "knownIssuesDesc": "Known limitations of the current version",
       "license": "Client license",
       "licenseDesc": "GNU AGPL v3 or later",
       "openSource": "Open-source dependencies",
@@ -1552,7 +1551,7 @@
       "sub": "The ultimate writing experience",
       "submitFeedback": "Submit feedback",
       "submitFeedbackDesc": "Can include a sanitized diagnostic summary; never manuscript text.",
-      "support": "Alpha support",
+      "support": "Support",
       "supportDesc": "Troubleshooting and safe reporting instructions",
       "tagline": "Built for writers awake deep into the night.",
       "title": "Drifting",
@@ -1696,7 +1695,6 @@
       "interface_text_size": "Interface text size",
       "interface_text_size_desc": "Adjust desktop interface text on this device. Manuscript text uses the editor font size.",
       "interface_text_small": "Smaller",
-      "interface_text_smallest": "Smallest",
       "interface_text_standard": "Standard",
       "light": "Light",
       "reduce_motion": "Turn off animations",
@@ -2419,6 +2417,10 @@
     "entry_count": "{{count}} entries",
     "expandTimeline": "Expand Bottom Panel",
     "external_unread": "Unread external edits",
+    "focusOtherHalf": {
+      "desc": "When split, move between the left and right panes",
+      "label": "Other split pane"
+    },
     "grid": "Grid",
     "hideOutline": "Hide TOC",
     "islands": "Islands",
@@ -2442,6 +2444,14 @@
     "toggleBottomPanel": {
       "desc": "Show or hide the bottom panel",
       "label": "Toggle bottom panel"
+    },
+    "toggleProjects": {
+      "desc": "Show or hide the row of projects at the top of the window",
+      "label": "Toggle all projects"
+    },
+    "toggleSplit": {
+      "desc": "Put the tab beside this one next to it; when split, close the current pane",
+      "label": "Split / close split pane"
     },
     "trash": "Move to Recently Deleted",
     "turnOffLevelBody_one": "{{count}} entry below will move to Recently Deleted.",

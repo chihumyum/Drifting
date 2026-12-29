@@ -649,6 +649,9 @@
     "trash": {
       "bodyWithoutBook": "Dieses Projekt ({{entries}}) verlässt „Alle Projekte“. Es kann 30 Tage lang unter kürzlich Gelöscht wiederhergestellt werden; danach wird es endgültig gelöscht.",
       "bodyWithoutChapters": "Dieses Projekt ({{words}} Wörter · {{elements}} Elemente) verlässt „Alle Projekte“. Es kann 30 Tage lang unter kürzlich Gelöscht wiederhergestellt werden; danach wird es endgültig gelöscht."
+    },
+    "heat": {
+      "notYetToday": "Heute noch nichts"
     }
   },
   "projectTemplates": {
@@ -1041,7 +1044,19 @@
     "turnOffLevelQuestion": "Ebene von „{{name}}“ ausschalten?",
     "turnOffLevelTitle": "Ebene ausschalten",
     "untitledEntry": "Unbenannter Eintrag",
-    "untitledNamed": "{{name}} ohne Titel"
+    "untitledNamed": "{{name}} ohne Titel",
+    "toggleProjects": {
+      "label": "Alle Projekte umschalten",
+      "desc": "Zeigt oder verbirgt die Projektreihe oben im Fenster"
+    },
+    "toggleSplit": {
+      "label": "Teilen / Teilung schließen",
+      "desc": "Stellt den benachbarten Tab daneben; bei geteilter Ansicht wird der aktuelle Bereich geschlossen"
+    },
+    "focusOtherHalf": {
+      "label": "Zum anderen Bereich wechseln",
+      "desc": "Wechselt bei geteilter Ansicht zwischen linkem und rechtem Bereich"
+    }
   },
   "v3Tabs": {
     "book": "Manuskript",

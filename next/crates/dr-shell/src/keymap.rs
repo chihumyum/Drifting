@@ -153,6 +153,29 @@ pub static REGISTRY: &[Shortcut] = &[
         a::next_tab::LABEL,
         a::next_tab::DESC,
     ),
+    // XPL-002: with only a keyboard no page could be split and no other
+    // project opened (the keys are 2026-12-29's, for the author to change).
+    listed(
+        "toggleSplit",
+        "workspace::ToggleSplit",
+        &["secondary-\\"],
+        keys::v3_shell::toggle_split::LABEL,
+        keys::v3_shell::toggle_split::DESC,
+    ),
+    listed(
+        "focusOtherHalf",
+        "workspace::FocusOtherHalf",
+        &["secondary-alt-\\"],
+        keys::v3_shell::focus_other_half::LABEL,
+        keys::v3_shell::focus_other_half::DESC,
+    ),
+    listed(
+        "toggleProjects",
+        "workspace::ToggleProjects",
+        &["secondary-shift-o"],
+        keys::v3_shell::toggle_projects::LABEL,
+        keys::v3_shell::toggle_projects::DESC,
+    ),
     listed(
         "toggleBottomTimeline",
         "workspace::ToggleBottomTimeline",
@@ -631,8 +654,9 @@ mod tests {
         );
         assert_eq!(display("secondary-alt-left", OperatingSystem::Mac), "⌘⌥←");
         // The 0.1 client listed 11; 关闭项目 (⇧⌘W) went on 2026-11-14;
-        // 进出左栏 (⌘⇧L) came with KB on 2026-11-17.
-        assert_eq!(listed_shortcuts().count(), 11);
+        // 进出左栏 (⌘⇧L) came with KB on 2026-11-17; 全部项目, 分栏 and
+        // 切换到另一栏 on 2026-12-29 (XPL-002).
+        assert_eq!(listed_shortcuts().count(), 14);
         let left = find("focusLeftSidebar").unwrap();
         assert_eq!(
             left.effective(OperatingSystem::Windows, &none),

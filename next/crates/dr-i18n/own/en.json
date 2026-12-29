@@ -649,6 +649,9 @@
     "trash": {
       "bodyWithoutBook": "This project ({{entries}}) leaves All projects. You can restore it from Recently Deleted for 30 days; after that it is permanently deleted.",
       "bodyWithoutChapters": "This project ({{words}} words · {{elements}} elements) leaves All projects. You can restore it from Recently Deleted for 30 days; after that it is permanently deleted."
+    },
+    "heat": {
+      "notYetToday": "Not yet today"
     }
   },
   "projectTemplates": {
@@ -1041,7 +1044,19 @@
     "turnOffLevelQuestion": "Turn off Level for “{{name}}”?",
     "turnOffLevelTitle": "Turn off Level",
     "untitledEntry": "Untitled entry",
-    "untitledNamed": "Untitled {{name}}"
+    "untitledNamed": "Untitled {{name}}",
+    "toggleProjects": {
+      "label": "Toggle all projects",
+      "desc": "Show or hide the row of projects at the top of the window"
+    },
+    "toggleSplit": {
+      "label": "Split / close split pane",
+      "desc": "Put the tab beside this one next to it; when split, close the current pane"
+    },
+    "focusOtherHalf": {
+      "label": "Other split pane",
+      "desc": "When split, move between the left and right panes"
+    }
   },
   "v3Tabs": {
     "book": "Manuscript",

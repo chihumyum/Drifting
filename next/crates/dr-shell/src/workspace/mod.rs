@@ -678,6 +678,9 @@ pub struct Workspace {
     /// What had the keyboard when the notifications, the account menu or the
     /// row of projects opened (`None` in it: nothing had).
     keyboard_lent: Option<Option<FocusHandle>>,
+    /// The row of projects, which Tab walks (`dr_ui::walk`): its view takes
+    /// the keyboard from the workspace once it is drawn.
+    projects_focus: FocusHandle,
     /// Where the author was in the pages of the books left since the window
     /// opened, by book, page and module.
     places: HashMap<(String, String), Vec<editors::Place>>,
@@ -770,6 +773,9 @@ pub struct Workspace {
     pub account_open: bool,
     /// A dialog another crate draws ([`dialogs`]: feedback, M39), while open.
     pub dialog: Option<AnyView>,
+    /// The control of settings or of the projects' row the dialog was opened
+    /// from: it gets the keyboard back ([`Self::lend_to_dialog`]).
+    dialog_from: Option<FocusHandle>,
     /// The bookshelf (M01), when one is registered ([`pages::set_shelf`]):
     /// made the first time it shows, kept while the window lives.
     pub shelf: Option<ShelfPage>,
@@ -870,6 +876,11 @@ impl Workspace {
                 cx.notify()
             }),
             cx.observe_global::<Notifications>(|_, cx| cx.notify()),
+            cx.observe_window_activation(window, |_, window, cx| {
+                if window.is_window_active() {
+                    crate::settings::follow_system_language(cx);
+                }
+            }),
             // Opening the notification center reads what it lists; closing
             // it reads what arrived while it was open (0.1's
             // `setCenterOpen`). Every way it opens or closes notifies.
@@ -890,6 +901,13 @@ impl Workspace {
             cx.on_focus_lost(window, |ws, window, cx| {
                 if ws.is_phone() {
                     ws.focus.focus(window, cx);
+                } else if let Some(panel) = &ws.settings {
+                    // What had it there is gone (a font taken away): Tab goes
+                    // on from the section it stood in.
+                    let near = window
+                        .focus_lost_restore_target(cx)
+                        .unwrap_or_else(|| panel.focus_handle(cx));
+                    window.focus(&near, cx);
                 } else if ws.right_drawn == ws.right_drawn_before {
                     // Known once the frame before has let go of its handles.
                     cx.defer_in(window, |ws, window, cx| {
@@ -947,6 +965,7 @@ impl Workspace {
             focused_editor: None,
             gave_focus: None,
             keyboard_lent: None,
+            projects_focus: cx.focus_handle(),
             places: HashMap::new(),
             right_drawn: Vec::new(),
             right_drawn_before: Vec::new(),
@@ -996,6 +1015,7 @@ impl Workspace {
             notifications_were_open: false,
             account_open: false,
             dialog: None,
+            dialog_from: None,
             shelf: None,
             shelf_open: false,
             projects: None,
@@ -1704,6 +1724,11 @@ impl Workspace {
         true
     }
 
+    /// What the row of projects holds the keyboard with.
+    pub fn projects_focus(&self) -> FocusHandle {
+        self.projects_focus.clone()
+    }
+
     pub fn set_projects_open(&mut self, open: bool, window: &Window, cx: &mut Context<Self>) {
         if self.projects_open == open {
             return;
@@ -2362,8 +2387,30 @@ impl Workspace {
             })
             .ok();
         });
+        self.lend_to_dialog(window, cx);
         self.dialog = dialogs::make_feedback(opening, close, window, cx);
         cx.notify();
+    }
+
+    /// The keyboard walks what lies under a dialog (XPL-002): the dialog too.
+    fn walked(&self) -> bool {
+        !self.is_phone() && (self.settings.is_some() || self.projects_open)
+    }
+
+    /// Before a dialog opens: remembers the control it was opened from.
+    pub(crate) fn lend_to_dialog(&mut self, window: &Window, cx: &App) {
+        if self.dialog.is_none() {
+            self.dialog_from = window.focused(cx).filter(|_| self.walked());
+        }
+    }
+
+    fn dialog_layer(&self) -> Option<gpui::AnyElement> {
+        let dialog = self.dialog.clone()?;
+        Some(if self.walked() {
+            dr_ui::walk::over(dialog).into_any_element()
+        } else {
+            dialog.into_any_element()
+        })
     }
 
     /// The topmost open layer.
@@ -2506,6 +2553,18 @@ impl Workspace {
                 ws.close_paper(front, cx);
             }
         }))
+        .on_action(cx.listener(|ws, _: &crate::actions::ToggleSplit, _, cx| {
+            if !ws.stilled() && !ws.fill_covers_paper() && ws.nav.toggle_split() {
+                ws.changed(cx);
+            }
+        }))
+        .on_action(
+            cx.listener(|ws, _: &crate::actions::FocusOtherHalf, _, cx| {
+                if !ws.stilled() && !ws.fill_covers_paper() && ws.nav.focus_other_side() {
+                    ws.changed(cx);
+                }
+            }),
+        )
         // The dock's `+` and ⌘N: the 「新建」 page (r1204, the author's
         // prototype 甲). It no longer goes home: the torii does.
         .on_action(cx.listener(|ws, _: &NewEntity, window, cx| {
@@ -2704,7 +2763,7 @@ impl Render for Workspace {
             .children(self.search.clone().filter(|_| !self.phone.on))
             .children(overs)
             .children(self.composer_overlay(window, cx))
-            .when_some(self.dialog.clone(), |el, dialog| el.child(dialog))
+            .children(self.dialog_layer())
             .children(self.toast_overlay(cx))
             .when_some(self.history.clone(), |el, dialog| el.child(dialog))
             .child(chrome::windows_caption(window, cx))
@@ -2932,7 +2991,7 @@ impl Workspace {
             })
             .child(page)
             .child(strip)
-            .when_some(self.dialog.clone(), |el, dialog| el.child(dialog))
+            .children(self.dialog_layer())
             .child(chrome::windows_caption(window, cx))
             .children(crate::release::curtain(window, cx));
         // A dialog over it answers its own keys.
@@ -2992,7 +3051,7 @@ impl Workspace {
             .children(first_run.map(|(view, _)| view))
             .child(strip)
             .when_some(self.settings.clone(), |el, panel| el.child(panel))
-            .when_some(self.dialog.clone(), |el, dialog| el.child(dialog))
+            .children(self.dialog_layer())
             .children(self.toast_overlay(cx))
             .child(chrome::windows_caption(window, cx))
             .when(self.notifications_open, |el| {

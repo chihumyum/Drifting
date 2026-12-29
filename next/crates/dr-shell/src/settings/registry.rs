@@ -585,6 +585,10 @@ impl SettingDef {
                 .filter(|value| (1..=u32::MAX as u64).contains(value))
                 .map(Value::from),
             (Kind::Switch, Value::Bool(_)) => Some(value.clone()),
+            // Written before 「最小」, which looked the same, was taken out.
+            (Kind::Choice(_), Value::String(s)) if self.key == TEXT_SIZE && s == "smallest" => {
+                Some(Value::from("small"))
+            }
             (Kind::Choice(options), Value::String(s)) => {
                 options.iter().any(|o| o.value == s).then(|| value.clone())
             }
@@ -808,10 +812,6 @@ const DENSITIES: &[Opt] = &[
 ];
 
 const TEXT_SIZES: &[Opt] = &[
-    Opt {
-        value: "smallest",
-        label: keys::settings::appearance::INTERFACE_TEXT_SMALLEST,
-    },
     Opt {
         value: "small",
         label: keys::settings::appearance::INTERFACE_TEXT_SMALL,
@@ -1347,6 +1347,13 @@ mod tests {
             Some(Value::from("zh-TW"))
         );
         assert!(locale.validate(&Value::from("ru")).is_none());
+        // SET-014: 「最小」 was 「较小」 under another name.
+        let text = find(TEXT_SIZE).unwrap();
+        assert_eq!(
+            text.validate(&Value::from("smallest")),
+            Some(Value::from("small"))
+        );
+        assert!(matches!(text.kind, Kind::Choice(sizes) if sizes.len() == 4));
     }
 
     #[test]

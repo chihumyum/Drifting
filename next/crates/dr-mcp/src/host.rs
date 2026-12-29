@@ -69,6 +69,8 @@ struct Inner {
     catalogs: watch::Sender<u64>,
     settling: AtomicBool,
     reactor: Handle,
+    /// What is listed while no book is open.
+    base: Arc<Catalog>,
 }
 
 #[derive(Clone)]
@@ -76,6 +78,12 @@ pub struct Host(Arc<Inner>);
 
 impl Host {
     pub fn new(reactor: Handle) -> Self {
+        Self::with_catalog(reactor, Catalog::new())
+    }
+
+    /// A host whose list without a book is `base`: the catalog of the
+    /// `AgentTools` it serves.
+    pub fn with_catalog(reactor: Handle, base: Catalog) -> Self {
         let (changed, _) = watch::channel(Selection::default());
         let (catalogs, _) = watch::channel(0);
         Self(Arc::new(Inner {
@@ -91,7 +99,12 @@ impl Host {
             catalogs,
             settling: AtomicBool::new(false),
             reactor,
+            base: Arc::new(base),
         }))
+    }
+
+    pub(crate) fn base(&self) -> Arc<Catalog> {
+        self.0.base.clone()
     }
 
     pub fn selection(&self) -> Selection {

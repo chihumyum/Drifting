@@ -87,7 +87,7 @@ pub fn init(cx: &mut App) {
         vec![
             KeyBinding::new(keys, SubmitDialog, Some("Shelf")),
             KeyBinding::new(keys, SubmitDialog, Some(templates::NEW_PROJECT_CONTEXT)),
-            KeyBinding::new("enter", SubmitDialog, Some(templates::NEW_PROJECT_CONTEXT)),
+            KeyBinding::new("enter", SubmitDialog, Some(templates::NEW_PROJECT_ENTER)),
         ]
     });
     dr_shell::pages::set_projects(cx, |ws, window, cx| {

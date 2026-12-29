@@ -306,8 +306,58 @@ impl Settings {
         Settings::read(cx)
             .str(registry::UI_LOCALE)
             .map(|code| Locale::from_code(&code))
-            .unwrap_or_else(Locale::from_system)
+            .unwrap_or_else(|| system_locale(cx))
     }
+}
+
+/// The system's language, said by a test instead of the machine.
+pub struct SystemLanguage(pub Locale);
+impl Global for SystemLanguage {}
+
+fn system_locale(cx: &App) -> Locale {
+    cx.try_global::<SystemLanguage>()
+        .map_or_else(Locale::from_system, |system| system.0)
+}
+
+/// Takes up the system's language when it changed since: while the author
+/// follows it, the windows go over to the new one. Called when a window
+/// comes to the front.
+pub(crate) fn follow_system_language(cx: &mut App) {
+    if cx.has_global::<Settings>() {
+        apply(cx);
+    }
+}
+
+/// The languages an author can choose from, in every menu that lists them:
+/// 「跟随系统」 (nothing stored) first, then the nine in their own names.
+pub fn language_names(cx: &App) -> Vec<SharedString> {
+    let follow = crate::strings::t(cx, dr_i18n::keys::settings::appearance::SYSTEM);
+    let own = Locale::ALL.iter().map(|l| l.native_name().into());
+    std::iter::once(follow).chain(own).collect()
+}
+
+/// Which of [`language_names`] is chosen.
+pub fn language_index(cx: &App) -> usize {
+    Settings::read(cx)
+        .str(registry::UI_LOCALE)
+        .and_then(|code| Locale::ALL.iter().position(|l| l.code() == code))
+        .map_or(0, |at| at + 1)
+}
+
+/// Chooses the `index`th of [`language_names`]. Following the system is
+/// having chosen none, on this device and for the account: each device then
+/// goes by its own system.
+pub fn choose_language(index: usize, cx: &mut App) {
+    let locale = index.checked_sub(1).and_then(|at| Locale::ALL.get(at));
+    Settings::update(cx, |file| match locale {
+        Some(locale) => {
+            file.set(registry::UI_LOCALE, locale.code().into(), None)
+                .ok();
+        }
+        None => {
+            file.reset(registry::UI_LOCALE, None);
+        }
+    });
 }
 
 fn schedule_save(cx: &mut App) {
@@ -407,7 +457,6 @@ pub fn reduce_motion(switch: Option<bool>) -> Option<bool> {
 
 pub fn text_size(value: Option<&str>) -> TextSize {
     match value {
-        Some("smallest") => TextSize::Smallest,
         Some("small") => TextSize::Small,
         Some("large") => TextSize::Large,
         Some("largest") => TextSize::Largest,

@@ -76,16 +76,24 @@ pub(crate) fn make_feedback(
 /// Shows `view` as the dialog (in place of any other) of the workspace an
 /// action was dispatched to (`workspace::active_workspace`).
 pub fn show(cx: &mut App, view: AnyView) {
-    crate::workspace::with_workspace(cx, move |ws, _, cx| put(ws, view, cx));
+    crate::workspace::with_workspace(cx, move |ws, window, cx| put(ws, view, window, cx));
 }
 
 /// Shows `view` as the dialog of the workspace in `window` (the one the
 /// author started it in), or, when that window is gone, as [`show`] does.
 pub fn show_in(window: gpui::AnyWindowHandle, cx: &mut App, view: AnyView) {
-    crate::workspace::with_workspace_in(window, cx, move |ws, _, cx| put(ws, view, cx));
+    crate::workspace::with_workspace_in(window, cx, move |ws, window, cx| {
+        put(ws, view, window, cx)
+    });
 }
 
-fn put(ws: &mut crate::Workspace, view: AnyView, cx: &mut gpui::Context<crate::Workspace>) {
+fn put(
+    ws: &mut crate::Workspace,
+    view: AnyView,
+    window: &mut Window,
+    cx: &mut gpui::Context<crate::Workspace>,
+) {
+    ws.lend_to_dialog(window, cx);
     ws.notifications_open = false;
     ws.account_open = false;
     ws.asked_beside(cx);
@@ -94,7 +102,7 @@ fn put(ws: &mut crate::Workspace, view: AnyView, cx: &mut gpui::Context<crate::W
 }
 
 /// Closes `view` in whichever workspace window shows it; that page gets the
-/// keyboard back.
+/// keyboard back, or the control of settings it was opened from.
 pub fn hide(cx: &mut App, view: gpui::EntityId) {
     hide_to(cx, view, None);
 }

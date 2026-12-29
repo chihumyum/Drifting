@@ -4,7 +4,9 @@
 //! a memory, a fact, what is written for the Agent and an entry template have
 //! neither: what a turn did to one of them is taken back here, from the undo
 //! its calls recorded, as a change of the author's own (⌘Z brings the turn's
-//! back). What was written since stays, as with any undo.
+//! back). So is one of my project templates or modules a turn saved over;
+//! they belong to no book, so ⌘Z does not reach them. What was written since
+//! stays, as with any undo.
 use super::*;
 
 use dr_i18n::keys::{agent_turn, project_picker, shell_ui};

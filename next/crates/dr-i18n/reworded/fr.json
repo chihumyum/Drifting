@@ -1,5 +1,12 @@
 {
+  "preAlphaGuide": {
+    "title": "Bienvenue dans Drifting"
+  },
   "settings": {
+    "about": {
+      "knownIssuesDesc": "Limites connues de la version actuelle",
+      "support": "Assistance"
+    },
     "agent": {
       "mcpAccess": {
         "local": "Accès local uniquement. Gardez Drifting ouvert ; l’accès est suspendu tant que vous êtes dans « Tous les projets ». Révoquer bloque immédiatement les nouvelles requêtes ; les modifications validées restent."

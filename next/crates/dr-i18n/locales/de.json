@@ -1261,7 +1261,7 @@
     "copied": "Positionslink kopiert"
   },
   "preAlphaGuide": {
-    "title": "Willkommen bei Drifting Alpha"
+    "title": "Willkommen bei Drifting"
   },
   "projectAgent": {
     "cardActionLabel": "{{title}}, {{action}}",
@@ -1392,6 +1392,7 @@
       "fri": "Fr",
       "label": "Schreib-Heatmap",
       "mon": "Mo",
+      "notYetToday": "Heute noch nichts",
       "streak": "Serie",
       "summary": "{{words}} Wörter im letzten Jahr, geschrieben an {{days}} Tagen",
       "today": "Heute",
@@ -1534,8 +1535,6 @@
   },
   "settings": {
     "about": {
-      "channel": "Kanal",
-      "channelPreAlpha": "Alpha",
       "contact": "Kontakt",
       "credits": "Danksagungen und Lizenzen",
       "emailTeam": "Dem Team schreiben",
@@ -1543,7 +1542,7 @@
       "feedback": "Feedback…",
       "fonts": "Schriften",
       "knownIssues": "Bekannte Probleme",
-      "knownIssuesDesc": "Bekannte Einschränkungen der aktuellen Alpha",
+      "knownIssuesDesc": "Bekannte Einschränkungen der aktuellen Version",
       "license": "Client-Lizenz",
       "licenseDesc": "GNU AGPL v3 oder neuer",
       "openSource": "Open-Source-Abhängigkeiten",
@@ -1552,7 +1551,7 @@
       "sub": "Das ultimative Schreiberlebnis",
       "submitFeedback": "Feedback senden",
       "submitFeedbackDesc": "Kann eine bereinigte Diagnosezusammenfassung enthalten, niemals Manuskripttext.",
-      "support": "Alpha-Support",
+      "support": "Support",
       "supportDesc": "Fehlerbehebung und sichere Meldung von Problemen",
       "tagline": "Für Schreibende, die bis tief in die Nacht wach bleiben.",
       "title": "Drifting",
@@ -1696,7 +1695,6 @@
       "interface_text_size": "Schriftgröße der Oberfläche",
       "interface_text_size_desc": "Passt die Schrift der Desktop-Oberfläche auf diesem Gerät an. Manuskripttext verwendet die Editor-Schriftgröße.",
       "interface_text_small": "Kleiner",
-      "interface_text_smallest": "Am kleinsten",
       "interface_text_standard": "Standard",
       "light": "Hell",
       "reduce_motion": "Animationen ausschalten",
@@ -2419,6 +2417,10 @@
     "entry_count": "{{count}} Einträge",
     "expandTimeline": "Untere Leiste aufklappen",
     "external_unread": "Ungelesene externe Änderungen",
+    "focusOtherHalf": {
+      "desc": "Wechselt bei geteilter Ansicht zwischen linkem und rechtem Bereich",
+      "label": "Zum anderen Bereich wechseln"
+    },
     "grid": "Raster",
     "hideOutline": "Inhaltsverzeichnis ausblenden",
     "islands": "Inseln",
@@ -2442,6 +2444,14 @@
     "toggleBottomPanel": {
       "desc": "Zeigt oder verbirgt die untere Leiste",
       "label": "Untere Leiste umschalten"
+    },
+    "toggleProjects": {
+      "desc": "Zeigt oder verbirgt die Projektreihe oben im Fenster",
+      "label": "Alle Projekte umschalten"
+    },
+    "toggleSplit": {
+      "desc": "Stellt den benachbarten Tab daneben; bei geteilter Ansicht wird der aktuelle Bereich geschlossen",
+      "label": "Teilen / Teilung schließen"
     },
     "trash": "Zu „Zuletzt gelöscht“ verschieben",
     "turnOffLevelBody_one": "{{count}} untergeordneter Eintrag wird nach „Zuletzt gelöscht“ verschoben.",

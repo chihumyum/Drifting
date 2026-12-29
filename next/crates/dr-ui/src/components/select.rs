@@ -369,8 +369,17 @@ impl RenderOnce for Select {
         .text_color(if disabled { p.ink(4) } else { p.ink(1) }.solid())
         .when(!disabled, |el| {
             el.cursor_pointer()
-                .track_focus(&trigger_focus)
-                .tab_index(0)
+                .track_focus(&crate::walk::held(&trigger_focus))
+                .when(!open, |el| {
+                    el.children(crate::walk::ring(
+                        &trigger_focus,
+                        &self.id,
+                        radius::SM,
+                        false,
+                        window,
+                        cx,
+                    ))
+                })
                 .on_key_down(move |e: &KeyDownEvent, w, cx| {
                     let m = &e.keystroke.modifiers;
                     if m.control || m.alt || m.platform || m.function {
@@ -432,8 +441,13 @@ impl RenderOnce for Select {
             .child(div().flex_1().min_w_0().truncate().child(c.label))
         })
         .child(sand::icon(Icon::ChevronDown, 14.0, p.ink(3).solid()))
-        .on_click(move |_, w, cx| {
-            if disabled {
+        .when(!disabled && theme.touch(), |el| {
+            el.child(crate::touch::reach())
+        })
+        .on_click(move |e, w, cx| {
+            // Enter and Space did theirs as they went down; GPUI makes a
+            // click of them as they come up.
+            if disabled || matches!(e, gpui::ClickEvent::Keyboard(_)) {
                 return;
             }
             let now_open = toggle.update(cx, |st, cx| {
@@ -590,6 +604,7 @@ impl RenderOnce for Select {
             }
         });
         let esc = state.clone();
+        let tab = state.clone();
         div()
             .relative()
             .min_w_0()
@@ -597,6 +612,12 @@ impl RenderOnce for Select {
             .when(open, |el| {
                 el.key_context(KEY_CONTEXT)
                     .on_action(move |_: &Close, w, cx| esc.update(cx, |st, cx| st.shut(w, cx)))
+                    // Tab goes on from the select, not into its list.
+                    .on_key_down(move |e: &KeyDownEvent, w, cx| {
+                        if e.keystroke.key == "tab" {
+                            tab.update(cx, |st, cx| st.shut(w, cx));
+                        }
+                    })
             })
             .child(trigger)
             .children(list)

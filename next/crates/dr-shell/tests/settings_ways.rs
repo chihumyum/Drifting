@@ -148,7 +148,11 @@ fn esc_closes_the_list_then_the_page_and_a_number_lets_it_by(cx: &mut TestAppCon
     let there = |vcx: &mut VisualTestContext| view.read_with(vcx, |ws, _| ws.settings.is_some());
 
     open(vcx);
-    let select = bounds(vcx, registry::TEXT_SIZE.into()).unwrap();
+    let rail = bounds(vcx, "settings-rail-language".into()).unwrap();
+    vcx.simulate_click(rail.center(), Modifiers::default());
+    draw(vcx);
+    draw(vcx);
+    let select = bounds(vcx, registry::UI_LOCALE.into()).unwrap();
     vcx.simulate_click(select.center(), Modifiers::default());
     draw(vcx);
     draw(vcx);
@@ -190,6 +194,120 @@ fn esc_closes_the_list_then_the_page_and_a_number_lets_it_by(cx: &mut TestAppCon
     vcx.simulate_keystrokes("escape");
     draw(vcx);
     assert!(!there(vcx));
+}
+
+/// XPL-002: with only a keyboard, Tab did nothing in settings and none of
+/// them could be changed.
+#[gpui::test]
+fn a_setting_is_changed_with_only_the_keyboard(cx: &mut TestAppContext) {
+    use dr_shell::Settings;
+    use gpui::AppContext as _;
+    use serde_json::Value;
+
+    init(Services::default(), cx);
+    let (view, vcx) = cx.add_window_view(Workspace::new);
+    vcx.simulate_resize(size(px(1440.0), px(900.0)));
+    vcx.update(|window, _| window.activate_window());
+    draw(vcx);
+    // A key comes up too: GPUI presses what has the keyboard then.
+    let key = |vcx: &mut VisualTestContext, key: &'static str| {
+        vcx.simulate_keystrokes(key);
+        draw(vcx);
+        let keystroke = gpui::Keystroke::parse(key).unwrap();
+        vcx.simulate_event(gpui::KeyUpEvent { keystroke });
+        draw(vcx);
+        draw(vcx);
+    };
+    let value = |vcx: &mut VisualTestContext, key: &'static str| -> Value {
+        let def = registry::find(key).unwrap();
+        vcx.update(|_, cx| Settings::in_use(def, cx))
+    };
+    let on = |vcx: &mut VisualTestContext, selector: &str| {
+        let ring = vcx.debug_bounds("keyboard-here");
+        let at = bounds(vcx, selector.to_owned());
+        matches!((ring, at), (Some(ring), Some(at)) if at.contains(&ring.center()))
+    };
+    let open = if cfg!(target_os = "macos") {
+        "cmd-,"
+    } else {
+        "ctrl-,"
+    };
+    key(vcx, open);
+    assert!(view.read_with(vcx, |ws, _| ws.settings.is_some()));
+
+    // From the search, down the rail; Enter goes into the section.
+    key(vcx, "tab");
+    assert!(on(vcx, "settings-rail-appearance"));
+    key(vcx, "enter");
+    assert!(!on(vcx, "settings-rail-appearance"));
+    let theme = value(vcx, registry::THEME);
+    key(vcx, "right");
+    assert_ne!(value(vcx, registry::THEME), theme, "the arrows choose");
+
+    // On through the page: a switch far down comes into sight, and Space
+    // turns it.
+    let row = format!("settings-row-{}-control", registry::JUSTIFY);
+    let mut steps = 0;
+    while !on(vcx, &row) {
+        key(vcx, "tab");
+        steps += 1;
+        assert!(steps < 120, "Tab never came to {row}");
+    }
+    let switch = bounds(vcx, row).unwrap();
+    assert!(
+        switch.top() > px(0.0) && switch.bottom() < px(900.0),
+        "{switch:?}"
+    );
+    let was = value(vcx, registry::JUSTIFY);
+    key(vcx, "space");
+    assert_ne!(value(vcx, registry::JUSTIFY), was);
+
+    // A dialog over the page is walked as the page is, and Esc closes it
+    // alone: the keyboard is back on what opened it.
+    let from = vcx.update(|window, cx| window.focused(cx));
+    let asks = vcx.update(|_, cx| {
+        let asks = cx.new(|_| Asks);
+        dr_shell::dialogs::show(cx, asks.clone().into());
+        asks.entity_id()
+    });
+    draw(vcx);
+    draw(vcx);
+    let mut seen = Vec::new();
+    for _ in 0..3 {
+        seen.extend(["asks-no", "asks-yes"].into_iter().find(|b| on(vcx, b)));
+        key(vcx, "tab");
+    }
+    assert!(
+        seen.contains(&"asks-no") && seen.contains(&"asks-yes"),
+        "{seen:?}"
+    );
+    assert_ne!(vcx.update(|window, cx| window.focused(cx)), from);
+    key(vcx, "escape");
+    assert!(view.read_with(vcx, |ws, _| ws.dialog.is_none()), "{asks:?}");
+    assert!(view.read_with(vcx, |ws, _| ws.settings.is_some()));
+    assert_eq!(vcx.update(|window, cx| window.focused(cx)), from);
+
+    // Esc closes the page.
+    key(vcx, "escape");
+    assert!(view.read_with(vcx, |ws, _| ws.settings.is_none()));
+}
+
+/// A dialog another crate shows ([`dr_shell::dialogs`]).
+struct Asks;
+
+impl gpui::Render for Asks {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        cx: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        use dr_ui::components::{Button, Dialog};
+        let id = cx.entity_id();
+        Dialog::new("asks", "?")
+            .on_close(move |_, cx| dr_shell::dialogs::hide(cx, id))
+            .action(Button::new("asks-no", "No").text())
+            .action(Button::new("asks-yes", "Yes").primary())
+    }
 }
 
 /// SET-004: the node with the setting's name could not be pressed, and the
@@ -252,4 +370,45 @@ fn a_screen_reader_finds_one_switch_with_its_name(cx: &mut TestAppContext) {
         }
         assert!(says(&tree, &label, role), "{key} is not named {label}");
     }
+}
+
+/// X-jny-14: once a language was picked there was no way back to the
+/// system's. SET-014: 「最小」 and 「较小」 were one size.
+#[gpui::test]
+fn the_language_can_follow_the_system_again(cx: &mut TestAppContext) {
+    use dr_i18n::Locale;
+    use dr_shell::settings::{SystemLanguage, choose_language, language_index, language_names};
+    use dr_shell::{Settings, strings::Strings};
+
+    init(Services::default(), cx);
+    let (_view, vcx) = cx.add_window_view(Workspace::new);
+    let shown = |vcx: &mut VisualTestContext| vcx.update(|_, cx| Strings::get(cx).locale());
+    let system = |vcx: &mut VisualTestContext, locale: Locale| {
+        vcx.update(|_, cx| cx.set_global(SystemLanguage(locale)));
+        vcx.deactivate_window();
+        vcx.update(|window, _| window.activate_window());
+        vcx.run_until_parked();
+    };
+    system(vcx, Locale::De);
+    assert_eq!(shown(vcx), Locale::De, "nothing is chosen yet");
+    let names = vcx.update(|_, cx| language_names(cx));
+    assert_eq!(names.len(), Locale::ALL.len() + 1);
+    assert_eq!(names[0], "Systemeinstellung");
+    assert_eq!(names[1], "简体中文");
+    assert_eq!(vcx.update(|_, cx| language_index(cx)), 0);
+
+    // A language of one's own stays, whatever the system's is.
+    vcx.update(|_, cx| choose_language(1, cx));
+    assert_eq!(shown(vcx), Locale::ZhCn);
+    system(vcx, Locale::Fr);
+    assert_eq!(shown(vcx), Locale::ZhCn);
+    assert_eq!(vcx.update(|_, cx| language_index(cx)), 1);
+
+    // The first choice goes back to it, and stays with it.
+    vcx.update(|_, cx| choose_language(0, cx));
+    assert_eq!(shown(vcx), Locale::Fr);
+    system(vcx, Locale::Ja);
+    assert_eq!(shown(vcx), Locale::Ja);
+    let locale = registry::find(registry::UI_LOCALE).unwrap();
+    assert!(vcx.update(|_, cx| Settings::read(cx).stored(locale, None).is_none()));
 }

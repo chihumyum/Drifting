@@ -8,6 +8,11 @@
 //! writing in any of the entry's modules (the recommended 甲: a body typed
 //! in, a field, a table or a picture changed). Templates without 「层级」
 //! first, then those with it, each in the book's order.
+//!
+//! An entry nothing said a place for (made while the left column was on
+//! 「全部」, the outermost not chosen) goes in the same step to where the
+//! template's entries usually live (`dr_model::v3::usual_home`): a 「章」
+//! picked on the 「新建」 page lives in 「书稿」, not beside it (X-saf2-7).
 use std::collections::BTreeMap;
 
 use dr_i18n::keys;
@@ -30,7 +35,7 @@ use dr_workspace::{WsError, commands::v3::types};
 use gpui::{prelude::*, *};
 use serde_json::json;
 
-use crate::data::v3::{prepare, switch_templates};
+use crate::data::v3::{prepare, switch_templates, usual_home};
 
 pub fn register(cx: &mut App) {
     dr_shell::v3::add_entry_head_part(cx, |host, _, cx| {
@@ -110,6 +115,7 @@ impl TemplateRow {
     /// A press on `template`'s chip: the row folds away; another template
     /// than the entry's own switches it.
     pub fn pick(&mut self, template: &str, cx: &mut Context<Self>) {
+        let unplaced = dr_shell::v3::fresh::is_unplaced(&self.host.entry, cx);
         dr_shell::v3::fresh::settle(&self.host.entry, cx);
         let host = self.host.page.clone();
         let entry = self.host.entry.clone();
@@ -125,15 +131,27 @@ impl TemplateRow {
         {
             return;
         }
-        change_template(host, entry, template.to_owned(), cx);
+        let home = unplaced
+            .then(|| usual_home(&host.book, &entry, template))
+            .flatten();
+        change_template(host, entry, template.to_owned(), home, cx);
     }
 }
 
 /// The hover card's 「换模板」 write (`dialogs::v3::EntryPicker`): held to
 /// the snapshot shown, off the main thread, 「撤销」 offered once done; a
 /// refusal says so in a notice.
-fn change_template(host: PageViewHost, entry: String, template: String, cx: &mut App) {
-    let input = json!({ "book": host.book_id, "id": entry, "template": template });
+fn change_template(
+    host: PageViewHost,
+    entry: String,
+    template: String,
+    home: Option<String>,
+    cx: &mut App,
+) {
+    let mut input = json!({ "book": host.book_id, "id": entry, "template": template });
+    if let Some(home) = &home {
+        input["settle"] = json!(home);
+    }
     let edit = match prepare(&host.book, "entry.update", input) {
         Ok(edit) => edit,
         Err(error) => {
@@ -147,6 +165,9 @@ fn change_template(host: PageViewHost, entry: String, template: String, cx: &mut
         let answer: Result<serde_json::Value, WsError> = job.await;
         cx.update(|cx| match answer {
             Ok(answer) => {
+                if home.is_some() {
+                    crate::create_page::show_home(&host, home.as_deref(), cx);
+                }
                 let label = t(cx, keys::v3_shell::CHANGE_TEMPLATE);
                 dr_shell::workspace::toast::offer_undo_after(&host, label, &entry, &answer, cx);
             }

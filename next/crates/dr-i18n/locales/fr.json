@@ -1277,7 +1277,7 @@
     "copied": "Lien de position copié"
   },
   "preAlphaGuide": {
-    "title": "Bienvenue dans Drifting Alpha"
+    "title": "Bienvenue dans Drifting"
   },
   "projectAgent": {
     "cardActionLabel": "{{title}}, {{action}}",
@@ -1410,6 +1410,7 @@
       "fri": "ven.",
       "label": "Carte d’activité d’écriture",
       "mon": "lun.",
+      "notYetToday": "Rien aujourd’hui",
       "streak": "Série",
       "summary": "{{words}} mots au cours de l’année passée, écrits sur {{days}} jours",
       "today": "Aujourd’hui",
@@ -1555,8 +1556,6 @@
   },
   "settings": {
     "about": {
-      "channel": "Canal",
-      "channelPreAlpha": "Alpha",
       "contact": "Contact",
       "credits": "Crédits et licences",
       "emailTeam": "Écrire à l’équipe",
@@ -1564,7 +1563,7 @@
       "feedback": "Votre avis…",
       "fonts": "Polices",
       "knownIssues": "Problèmes connus",
-      "knownIssuesDesc": "Limites connues de la version Alpha actuelle",
+      "knownIssuesDesc": "Limites connues de la version actuelle",
       "license": "Licence du client",
       "licenseDesc": "GNU AGPL v3 ou ultérieure",
       "openSource": "Dépendances libres",
@@ -1573,7 +1572,7 @@
       "sub": "L’expérience d’écriture ultime",
       "submitFeedback": "Envoyer un retour",
       "submitFeedbackDesc": "Peut inclure un diagnostic expurgé, jamais le texte du manuscrit.",
-      "support": "Assistance Alpha",
+      "support": "Assistance",
       "supportDesc": "Dépannage et instructions de signalement sécurisé",
       "tagline": "Pour celles et ceux qui écrivent au cœur de la nuit.",
       "title": "Drifting",
@@ -1717,7 +1716,6 @@
       "interface_text_size": "Taille du texte de l’interface",
       "interface_text_size_desc": "Règle le texte de l’interface de bureau sur cet appareil. Le manuscrit utilise la taille de police de l’éditeur.",
       "interface_text_small": "Petit",
-      "interface_text_smallest": "Très petit",
       "interface_text_standard": "Standard",
       "light": "Clair",
       "reduce_motion": "Désactiver les animations",
@@ -2440,6 +2438,10 @@
     "entry_count": "{{count}} entrées",
     "expandTimeline": "Développer le panneau inférieur",
     "external_unread": "Modifications externes non lues",
+    "focusOtherHalf": {
+      "desc": "En vue divisée, passe du volet gauche au volet droit et inversement",
+      "label": "Passer à l’autre volet"
+    },
     "grid": "Grille",
     "hideOutline": "Masquer la table des matières",
     "islands": "Îles",
@@ -2463,6 +2465,14 @@
     "toggleBottomPanel": {
       "desc": "Affiche ou masque le panneau inférieur",
       "label": "Basculer le panneau inférieur"
+    },
+    "toggleProjects": {
+      "desc": "Affiche ou masque la rangée de projets en haut de la fenêtre",
+      "label": "Basculer tous les projets"
+    },
+    "toggleSplit": {
+      "desc": "Place l’onglet voisin à côté ; si la vue est divisée, ferme le volet actuel",
+      "label": "Diviser / fermer la division"
     },
     "trash": "Déplacer vers les suppressions récentes",
     "turnOffLevelBody_one": "{{count}} entrée en dessous sera déplacée vers les suppressions récentes.",

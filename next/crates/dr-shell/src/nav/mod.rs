@@ -735,6 +735,41 @@ impl Navigator {
         true
     }
 
+    /// A split without the mouse: the page in front keeps the left half and
+    /// the tab beside it (the next one, else the one before) takes the right
+    /// one. On a split, the half in front closes, as with its seam's button.
+    pub fn toggle_split(&mut self) -> bool {
+        let Some(active) = self.active else {
+            return false;
+        };
+        let focused = match self.tabs.get(active) {
+            Some(Tab::Split(split)) => Some(split.focused),
+            _ => None,
+        };
+        if let Some(side) = focused {
+            return self.close_side(active, side);
+        }
+        let beside = match active + 1 {
+            next if next < self.tabs.len() => Some(next),
+            _ => active.checked_sub(1),
+        };
+        beside.is_some_and(|tab| self.split_with(tab, Side::Right))
+    }
+
+    /// The half of the split in front that is not focused.
+    pub fn focus_other_side(&mut self) -> bool {
+        let Some(active) = self.active else {
+            return false;
+        };
+        match self.tabs.get(active) {
+            Some(Tab::Split(split)) => {
+                let side = split.focused.other();
+                self.focus_side(active, side)
+            }
+            _ => false,
+        }
+    }
+
     /// Sets a split's width share.
     pub fn set_ratio(&mut self, index: usize, ratio: f32) {
         if let Some(Tab::Split(split)) = self.tabs.get_mut(index) {
@@ -989,6 +1024,35 @@ mod tests {
         nav.focus_side(0, Side::Left);
         assert!(nav.is_selected(&ch(1)));
         assert!(nav.is_open(&ch(2)));
+    }
+
+    #[test]
+    fn a_split_is_made_crossed_and_undone_without_a_mouse() {
+        let mut nav = Navigator::default();
+        // Nothing beside it, and Project Home, are no halves.
+        nav.open(ch(1), Open::KEEP);
+        assert!(!nav.toggle_split());
+        assert!(!nav.focus_other_side());
+        nav.open(ch(2), Open::KEEP);
+        nav.open(ch(3), Open::KEEP);
+        nav.go_home();
+        assert!(!nav.toggle_split());
+        // The next tab takes the right half.
+        nav.activate(0);
+        assert!(nav.toggle_split());
+        assert_eq!(nav.tabs().len(), 2);
+        assert_eq!(nav.current(), Some(&ch(2)));
+        assert!(nav.focus_other_side());
+        assert_eq!(nav.current(), Some(&ch(1)));
+        // Undone, the half in front goes and the other is the page.
+        assert!(nav.toggle_split());
+        assert_eq!(nav.tabs().len(), 2);
+        assert_eq!(nav.current(), Some(&ch(2)));
+        // From the last tab, the one before it.
+        nav.activate(1);
+        assert!(nav.toggle_split());
+        assert_eq!(nav.tabs().len(), 1);
+        assert_eq!(nav.current(), Some(&ch(2)));
     }
 
     #[test]

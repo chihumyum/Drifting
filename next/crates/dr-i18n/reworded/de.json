@@ -1,5 +1,12 @@
 {
+  "preAlphaGuide": {
+    "title": "Willkommen bei Drifting"
+  },
   "settings": {
+    "about": {
+      "knownIssuesDesc": "Bekannte Einschränkungen der aktuellen Version",
+      "support": "Support"
+    },
     "agent": {
       "mcpAccess": {
         "local": "Nur lokaler Zugriff. Drifting geöffnet lassen; auf „Alle Projekte“ ruht der Zugriff. Ein Widerruf blockiert neue Anfragen sofort; bestätigte Änderungen bleiben erhalten."

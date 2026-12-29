@@ -1245,7 +1245,7 @@
     "copied": "已複製位置連結"
   },
   "preAlphaGuide": {
-    "title": "歡迎使用 Drifting Alpha"
+    "title": "歡迎使用 Drifting"
   },
   "projectAgent": {
     "cardActionLabel": "{{title}}，{{action}}",
@@ -1376,6 +1376,7 @@
       "fri": "週五",
       "label": "寫作熱度圖",
       "mon": "週一",
+      "notYetToday": "今天還沒寫",
       "streak": "連續寫作",
       "summary": "過去一年寫了 {{words}} 字，共寫作 {{days}} 天",
       "today": "今天",
@@ -1518,8 +1519,6 @@
   },
   "settings": {
     "about": {
-      "channel": "發行通道",
-      "channelPreAlpha": "Alpha",
       "contact": "聯絡",
       "credits": "致謝與授權",
       "emailTeam": "寄電子郵件給團隊",
@@ -1527,7 +1526,7 @@
       "feedback": "意見回饋…",
       "fonts": "字型",
       "knownIssues": "已知問題",
-      "knownIssuesDesc": "目前 Alpha 版的已知限制",
+      "knownIssuesDesc": "目前版本的已知限制",
       "license": "用戶端授權",
       "licenseDesc": "GNU AGPL 第 3 版或更新版本",
       "openSource": "開放原始碼相依套件",
@@ -1536,7 +1535,7 @@
       "sub": "極致寫作體驗",
       "submitFeedback": "提交意見回饋",
       "submitFeedbackDesc": "可包含去除敏感資訊的診斷摘要，絕不包含書稿文字。",
-      "support": "Alpha 支援",
+      "support": "支援",
       "supportDesc": "疑難排解與安全回報說明",
       "tagline": "獻給深夜仍清醒寫作的人。",
       "title": "Drifting",
@@ -1680,7 +1679,6 @@
       "interface_text_size": "介面文字大小",
       "interface_text_size_desc": "調整這部裝置的桌面介面文字；書稿文字使用編輯器的字級。",
       "interface_text_small": "較小",
-      "interface_text_smallest": "最小",
       "interface_text_standard": "標準",
       "light": "淺色",
       "reduce_motion": "關閉動態效果",
@@ -2403,6 +2401,10 @@
     "entry_count": "{{count}} 項",
     "expandTimeline": "展開底欄",
     "external_unread": "外部未讀變更",
+    "focusOtherHalf": {
+      "desc": "分欄時，在左右兩欄之間切換",
+      "label": "切換到另一欄"
+    },
     "grid": "網格",
     "hideOutline": "隱藏目錄",
     "islands": "島嶼",
@@ -2426,6 +2428,14 @@
     "toggleBottomPanel": {
       "desc": "顯示或隱藏底欄",
       "label": "切換底欄"
+    },
+    "toggleProjects": {
+      "desc": "顯示或隱藏視窗頂端的那一列專案",
+      "label": "切換全部專案"
+    },
+    "toggleSplit": {
+      "desc": "與旁邊的分頁左右並排；已經分欄時關閉目前這一欄",
+      "label": "分欄 / 關閉分欄"
     },
     "trash": "移至最近刪除",
     "turnOffLevelBody_other": "下面的 {{count}} 個條目會移至最近刪除。",

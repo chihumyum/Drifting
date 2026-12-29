@@ -123,7 +123,15 @@ fn a_module_the_agent_made_has_a_card_that_opens_its_workbench(cx: &mut TestAppC
             settings,
             cx,
         );
-        dr_view_agent::init_with(provider(), driver, Arc::new(CompanionTools::default()), cx);
+        dr_view_agent::init_with(
+            provider(),
+            driver,
+            Arc::new(CompanionTools::shared(
+                dr_agent_tools::AgentTools::with_custom_modules(),
+                Default::default(),
+            )),
+            cx,
+        );
         let views = cx.global::<dr_view_agent::AgentViews>();
         let (hub, connections) = (views.hub.clone(), views.connections.clone());
         for provider in PROVIDERS {

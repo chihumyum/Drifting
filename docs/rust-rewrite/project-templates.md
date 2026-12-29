@@ -301,12 +301,13 @@ kernel-v5 的数据层（格式 5）已交回，本页涉及 `project` 根、条
 | `project_template.list`、`project_template.get` | 列出我的模板；读一份 |
 | `project_template.save` | 从一个项目另存：书、名字、描述、勾了哪些条目和时间钉、新建还是替换哪一份。2026-11-15 夜里加（只加不改，任务书 DW）：多收一份写给 Agent 的话，给了就用它、只进模板；替换时名字和描述可以不给，不给就留着那一份原来的。编辑模板的工作区改了就存，也走它；在工作区里不收名字、描述和写给 Agent，改它们用 `project.update`（2026-11-16） |
 | `project_template.edit`、`project_template.working_copies` | 2026-11-15 夜里加（任务书 DW）：用一份我的模板开它的工作区（和 `project.create` 同一条路，留下的照 kernel-v5「替作者定的」DW 那一组复用或清掉）；列出还留在这台设备上的工作区。工作区随改随存，没有保存和放弃的命令 |
+| `project_template.restore` | 2026-12-29 加：Agent 用 `save` 把一份我的模板整份换掉以后，对话里的「恢复」用它放回换掉之前的样子；中间又改过就不动 |
 | `project_template.update` | 改名字和描述 |
 | `project_template.remove` | 删除 |
 | `project_template.import` | 校验一个模板文件，过了就存进书库；不过就什么都不写 |
 | `project_template.export` | 把一份模板写成文件；署名取导出的人的账号显示名，没设名字或没登录就不写（2026-11-15 夜里改，原来是导出时填署名；没有「改自」） |
 
-帮手和 MCP 的工具目录里只有 `list`、`get`、`save`。`import`、`export` 和从社区取要作者亲手做。读社区目录、取模板文件是客户端模块里的网络调用，不是工作区命令。`edit`、`working_copies`、`update`、`remove` 也不在目录里（PT4，2026-11-16）。帮手的 `save` 存的是当前书，没有 `credit`（署名是导出的人的账号名）；覆盖一份（`replace`，或在工作区里存回它编辑的那一份）之前要在这一轮读过那一份、版本没变，和别的写一样「先读后写」；在工作区里给名字、描述或写给 Agent 直接被拒，错误里说去用 `project.update`。细节见 kernel-v5 第 18 节「PT4 交回」。
+帮手和 MCP 的工具目录里只有 `list`、`get`、`save`。`import`、`export` 和从社区取要作者亲手做。读社区目录、取模板文件是客户端模块里的网络调用，不是工作区命令。`edit`、`working_copies`、`update`、`restore`、`remove` 也不在目录里（PT4，2026-11-16）。帮手的 `save` 存的是当前书，没有 `credit`（署名是导出的人的账号名）；覆盖一份（`replace`，或在工作区里存回它编辑的那一份）之前要在这一轮读过那一份、版本没变，和别的写一样「先读后写」；在工作区里给名字、描述或写给 Agent 直接被拒，错误里说去用 `project.update`。细节见 kernel-v5 第 18 节「PT4 交回」。
 
 ## 14. 不变量
 

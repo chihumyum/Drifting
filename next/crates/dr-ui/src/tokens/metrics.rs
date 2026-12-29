@@ -6,7 +6,6 @@
 /// are a base plus an increment per step; the default is Standard.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum TextSize {
-    Smallest,
     Small,
     #[default]
     Standard,
@@ -15,8 +14,7 @@ pub enum TextSize {
 }
 
 impl TextSize {
-    pub const ALL: [TextSize; 5] = [
-        TextSize::Smallest,
+    pub const ALL: [TextSize; 4] = [
         TextSize::Small,
         TextSize::Standard,
         TextSize::Large,
@@ -26,7 +24,7 @@ impl TextSize {
     /// `--ui-text-increment`.
     pub const fn increment(self) -> f32 {
         match self {
-            TextSize::Smallest | TextSize::Small => 0.0,
+            TextSize::Small => 0.0,
             TextSize::Standard => 2.0,
             TextSize::Large => 4.0,
             TextSize::Largest => 6.0,
@@ -40,8 +38,7 @@ impl TextSize {
 
 /// Font sizes and line heights in px for one [`TextSize`]. Text roles
 /// (`micro`, `caption`, `secondary`, `body`, `emphasis`, `heading`, `title`)
-/// follow the renderer's `--ui-font-*` progression; the smallest setting keeps
-/// the Small values.
+/// follow the renderer's `--ui-font-*` progression.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TypeScale {
     pub micro: f32,

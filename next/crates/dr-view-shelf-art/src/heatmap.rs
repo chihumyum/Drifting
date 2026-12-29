@@ -348,7 +348,9 @@ impl RenderOnce for WritingHeatmap {
                 .fold(5.2 * s.secondary, f32::max)
         };
         let figure = |value: String, unit: SharedString| {
+            let said = unit.clone();
             div()
+                .debug_selector(move || format!("heat-figure-{said}"))
                 .flex()
                 .flex_row()
                 .items_baseline()
@@ -356,13 +358,13 @@ impl RenderOnce for WritingHeatmap {
                 .font_role(Role::Index)
                 .type_px(s.caption, s.caption)
                 .text_color(p.ink(4).solid())
-                .child(
+                .children((!value.is_empty()).then(|| {
                     div()
                         .mr(px(3.0))
                         .type_px(s.secondary, s.secondary)
                         .text_color(p.ink(1).solid())
-                        .child(value),
-                )
+                        .child(value)
+                }))
                 .child(unit)
         };
         let term = |text: SharedString| {
@@ -435,7 +437,14 @@ impl RenderOnce for WritingHeatmap {
             ))
             .child(line(
                 term(t(cx, keys::project_picker::heat::STREAK)).into_any_element(),
-                figure(summary.streak.to_string(), days_unit).into_any_element(),
+                match summary.streak {
+                    0 => figure(
+                        String::new(),
+                        t(cx, keys::project_picker::heat::NOT_YET_TODAY),
+                    ),
+                    n => figure(n.to_string(), days_unit),
+                }
+                .into_any_element(),
             ))
             .child(line(
                 term(t(cx, keys::project_picker::heat::TODAY)).into_any_element(),
@@ -697,7 +706,10 @@ impl RenderOnce for WritingWeeks {
                         t(cx, keys::project_picker::heat::DAYS_WRITTEN),
                     ))
                     .child(reading(
-                        days(summary.streak),
+                        match summary.streak {
+                            0 => t(cx, keys::project_picker::heat::NOT_YET_TODAY).to_string(),
+                            n => days(n),
+                        },
                         t(cx, keys::project_picker::heat::STREAK),
                     ))
                     .child(reading(

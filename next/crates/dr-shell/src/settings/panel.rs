@@ -36,7 +36,7 @@ use dr_ui::{
     Theme,
     components::{
         Button, Choice, ColorSwatch, NumberField, Range, SectionHeader, Segmented, Select, Switch,
-        color, menu::section_label, paper, scroll_y,
+        color, keeps_caret, menu::section_label, paper, scroll_y,
     },
     fonts::{Role, weight},
     glass::{self, Ground, Kind as GlassKind, Mode, Spec, Tone},
@@ -44,7 +44,7 @@ use dr_ui::{
     sand::{self, Icon},
     style::DrStyled,
     tokens::{menu as m, radius, space, surface},
-    touch,
+    touch, walk,
 };
 use gpui::{
     AnyElement, App, AppContext as _, Context, ElementId, Entity, EventEmitter, FocusHandle,
@@ -89,6 +89,9 @@ pub struct SettingsPanel {
     /// The section last pressed in the rail or asked for from outside, until
     /// the author scrolls: the last ones cannot come to the top.
     pressed: Option<usize>,
+    /// The sections, in the order of [`Section::ALL`], for the keyboard to go
+    /// to from the rail.
+    places: [FocusHandle; Section::ALL.len()],
     /// The diagnostics summary was copied (or could not be).
     copied: Option<bool>,
     _subscriptions: Vec<Subscription>,
@@ -148,9 +151,12 @@ fn matches(def: &SettingDef, q: &str, strings: &dr_i18n::I18n) -> bool {
         || def.search.iter().any(|term| normalize(term).contains(q))
         || match def.kind {
             Kind::Choice(options) => options.iter().any(|o| hit(o.label)),
-            Kind::Locale => dr_i18n::Locale::ALL
-                .iter()
-                .any(|l| normalize(l.native_name()).contains(q)),
+            Kind::Locale => {
+                hit(keys::settings::appearance::SYSTEM)
+                    || dr_i18n::Locale::ALL
+                        .iter()
+                        .any(|l| normalize(l.native_name()).contains(q))
+            }
             _ => false,
         }
 }
@@ -226,6 +232,7 @@ impl SettingsPanel {
             interceptor: None,
             conflict: None,
             pressed: None,
+            places: Section::ALL.map(|_| cx.focus_handle()),
             copied: None,
             _subscriptions: vec![subscription, font_sub, settings, theme_settings, strings],
         }
@@ -364,6 +371,9 @@ impl Render for SettingsPanel {
             self.search.update(cx, |field, cx| field.set_text("", cx));
         }
         let requested = requested.map(|(section, _)| section);
+        // With only a keyboard: Tab goes through everything on the page
+        // (XPL-002), the rail, then each section's rows.
+        let _walking = (!phone).then(walk::walking);
         let theme = Theme::of(window, cx);
         let p = theme.palette;
         let page = theme.density.page();
@@ -431,36 +441,34 @@ impl Render for SettingsPanel {
         if found.is_empty() {
             sections = sections.child(nothing_found(&theme, cx).pt(px(page.section_gap)));
         }
-        paper::flat_surface(
-            p.desk,
-            div()
-                .id("settings")
-                .track_focus(&self.focus)
-                .on_action(
-                    cx.listener(|panel, _: &crate::actions::FindInEditor, window, cx| {
-                        panel.focus(window, cx);
-                    }),
-                )
-                .absolute()
-                .inset_0()
-                .occlude()
-                .flex()
-                .flex_row()
-                .child(rail)
-                // The content lies on the desk too; each section's slip
-                // declares its own paper.
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .h_full()
-                        .pt(px(TITLEBAR_HEIGHT))
-                        .border_l(px(surface::HAIRLINE))
-                        .border_color(p.subtle_hairline())
-                        .child(sections),
-                ),
-        )
-        .into_any_element()
+        let place = div()
+            .id("settings")
+            .on_action(
+                cx.listener(|panel, _: &crate::actions::FindInEditor, window, cx| {
+                    panel.focus(window, cx);
+                }),
+            )
+            .absolute()
+            .inset_0()
+            .occlude()
+            .flex()
+            .flex_row()
+            .child(rail)
+            // The content lies on the desk too; each section's slip
+            // declares its own paper.
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .pt(px(TITLEBAR_HEIGHT))
+                    .border_l(px(surface::HAIRLINE))
+                    .border_color(p.subtle_hairline())
+                    .child(sections)
+                    .child(keeps_caret(&self.scroll)),
+            );
+        let place = walk::walk(place.bg(p.desk.solid()), &self.focus);
+        glass::surface(Ground::flat(p.desk), place).into_any_element()
     }
 }
 
@@ -736,7 +744,9 @@ impl SettingsPanel {
         // What it is set to, where one word says it.
         let value = match section {
             Section::Appearance => choice_label(registry::THEME, cx),
-            Section::Language => Some(Settings::locale(cx).native_name().into()),
+            Section::Language => super::language_names(cx)
+                .into_iter()
+                .nth(super::language_index(cx)),
             _ => None,
         };
         glass::glass_box(
@@ -840,14 +850,20 @@ fn rail(
     let s = theme.scale;
     let page = theme.density.page();
     let row_h = (s.menu_row - page.rail_row_less).max(24.0);
-    let go_to = |index: usize| {
+    let go_to = |index: usize, section: Section| {
         let panel = panel.clone();
-        move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut App| {
+        move |e: &gpui::ClickEvent, window: &mut Window, cx: &mut App| {
             panel.update(cx, |panel, cx| {
                 panel.scroll.scroll_to_top_of_item(index);
                 panel.pressed = Some(index);
                 cx.notify();
-            })
+            });
+            // The keyboard goes there too, to the first thing in it.
+            if matches!(e, gpui::ClickEvent::Keyboard(_)) {
+                let place = panel.read(cx).place(section).clone();
+                window.focus(&place, cx);
+                walk::step(&place, false, window, cx);
+            }
         }
     };
     let closing = panel.clone();
@@ -950,8 +966,9 @@ fn rail(
             if selected { p.ink(1) } else { p.muted() }.solid(),
         ))
         .child(t(cx, section.label()))
-        .on_click(go_to(i));
-        col = col.child(row);
+        .on_click(go_to(i, *section));
+        let id = ElementId::Name(format!("rail-{}", section.slug()).into());
+        col = col.child(walk::stop(row, &id, radius::MENU_ROW, selected, window, cx));
         if selected && only.is_none() {
             let subs = section_subsections(*section);
             if subs.len() > 1 {
@@ -972,7 +989,7 @@ fn rail(
                             .type_px(s.caption, s.line_caption)
                             .text_color(p.muted().solid())
                             .child(t(cx, sub_key))
-                            .on_click(go_to(i)),
+                            .on_click(go_to(i, *section)),
                     );
                 }
             }
@@ -982,6 +999,11 @@ fn rail(
 }
 
 impl SettingsPanel {
+    fn place(&self, section: Section) -> &FocusHandle {
+        let at = Section::ALL.iter().position(|s| *s == section);
+        &self.places[at.expect("every section is in ALL")]
+    }
+
     fn section(
         &mut self,
         section: Section,
@@ -1184,6 +1206,7 @@ impl SettingsPanel {
             (section == Section::Editor && only.is_none()).then(|| editor_preview(&theme, cx));
         div()
             .id(ElementId::Name(format!("section-{slug}").into()))
+            .track_focus(self.place(section))
             .flex_none()
             .w_full()
             .pt(px(page.section_gap))
@@ -1754,13 +1777,11 @@ fn sub_heading(text: SharedString, theme: &Theme) -> gpui::Div {
         .child(SectionHeader::new(text))
 }
 
-/// 版本 0.2.0-dev · 通道 Alpha · 引擎 GPUI + Loro + SQLite · the platform.
+/// 版本 0.2.0-dev · 引擎 GPUI + Loro + SQLite · the platform.
 pub fn version_line(cx: &App) -> String {
     let version = cx.try_global::<ShellInfo>().map_or("", |i| i.version);
     format!(
-        "{version} · {} {} · {} GPUI + Loro + SQLite · {}",
-        t(cx, keys::settings::about::CHANNEL),
-        t(cx, keys::settings::about::CHANNEL_PRE_ALPHA),
+        "{version} · {} GPUI + Loro + SQLite · {}",
         t(cx, keys::settings::about::ENGINE),
         t(cx, keys::settings::update::CHANNEL_DESC),
     )
@@ -2491,17 +2512,14 @@ fn control(def: &'static SettingDef, window: &mut Window, cx: &mut App) -> AnyEl
             }
         }
         Kind::Locale => {
-            let current = Settings::locale(cx);
-            let locales = dr_i18n::Locale::ALL;
-            let index = locales.iter().position(|l| *l == current).unwrap_or(0);
-            let choices = locales
-                .iter()
-                .map(|l| Choice::new(Icon::Wen, l.native_name()))
+            let choices = super::language_names(cx)
+                .into_iter()
+                .map(|name| Choice::new(Icon::Wen, name))
                 .collect();
-            Select::new(key, choices, index)
+            Select::new(key, choices, super::language_index(cx))
                 .named(t(cx, def.label))
                 .nothing_found(t(cx, keys::global_search::NO_RESULTS))
-                .on_change(move |i, _, cx| set(key, Value::from(locales[i].code()), cx))
+                .on_change(|i, _, cx| super::choose_language(i, cx))
                 .into_any_element()
         }
         Kind::Number {

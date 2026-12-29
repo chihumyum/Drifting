@@ -8,27 +8,36 @@
 //! settles an entry when the author types in one of its bodies
 //! ([`wrote`], from F4's `WritingTyped`), the row itself when a template is
 //! picked or a field or a table of the entry changes.
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
 use gpui::{App, Global};
 
+/// Each with whether it still lives where the page put it for want of a
+/// better place (the outermost level, not chosen).
 #[derive(Default)]
-pub struct FreshEntries(BTreeSet<String>);
+pub struct FreshEntries(BTreeMap<String, bool>);
 
 impl Global for FreshEntries {}
 
-/// `entry` was just made on the 「新建」 page.
-pub fn mark(entry: &str, cx: &mut App) {
+/// `entry` was just made on the 「新建」 page; `unplaced` when nothing said
+/// where it lives, so that a template picked for it decides.
+pub fn mark(entry: &str, unplaced: bool, cx: &mut App) {
     cx.default_global::<FreshEntries>()
         .0
-        .insert(entry.to_owned());
+        .insert(entry.to_owned(), unplaced);
+}
+
+/// Whether `entry` is fresh and nothing said where it lives.
+pub fn is_unplaced(entry: &str, cx: &App) -> bool {
+    cx.try_global::<FreshEntries>()
+        .is_some_and(|fresh| fresh.0.get(entry) == Some(&true))
 }
 
 /// Whether `entry` was just made on the 「新建」 page and nothing has been
 /// picked or written on it since.
 pub fn is_fresh(entry: &str, cx: &App) -> bool {
     cx.try_global::<FreshEntries>()
-        .is_some_and(|fresh| fresh.0.contains(entry))
+        .is_some_and(|fresh| fresh.0.contains_key(entry))
 }
 
 /// A template was picked on `entry`, or something written in it: its row

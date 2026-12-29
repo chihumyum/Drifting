@@ -226,6 +226,14 @@ pub mod v3 {
             attach: true,
         })
     }
+    /// The level the entries on `template` usually live in, for `entry` made
+    /// nowhere in particular (`dr_model::v3::usual_home`).
+    pub fn usual_home(book: &Book, entry: &str, template: &str) -> Option<String> {
+        let graph = book.v3()?.graph()?;
+        let (template, entry) = (template.parse().ok()?, entry.parse().ok()?);
+        model::usual_home(&template, &entry, &graph.entries, &graph.templates)
+            .map(|id| id.to_string())
+    }
     pub fn switch_templates(book: &Book, entry: &str) -> Vec<String> {
         let Some(v) = book.v3() else { return vec![] };
         let Some(graph) = v.graph() else {

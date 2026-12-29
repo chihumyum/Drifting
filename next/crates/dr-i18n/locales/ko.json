@@ -1245,7 +1245,7 @@
     "copied": "위치 링크를 복사했습니다"
   },
   "preAlphaGuide": {
-    "title": "Drifting Alpha에 오신 것을 환영합니다"
+    "title": "Drifting에 오신 것을 환영합니다"
   },
   "projectAgent": {
     "cardActionLabel": "{{title}}, {{action}}",
@@ -1376,6 +1376,7 @@
       "fri": "금",
       "label": "집필 히트맵",
       "mon": "월",
+      "notYetToday": "오늘은 아직",
       "streak": "연속 집필",
       "summary": "지난 1년간 {{days}}일 동안 {{words}}단어 작성",
       "today": "오늘",
@@ -1518,8 +1519,6 @@
   },
   "settings": {
     "about": {
-      "channel": "배포 채널",
-      "channelPreAlpha": "Alpha",
       "contact": "연락처",
       "credits": "크레딧 및 라이선스",
       "emailTeam": "팀에 이메일 보내기",
@@ -1527,7 +1526,7 @@
       "feedback": "피드백…",
       "fonts": "글꼴",
       "knownIssues": "알려진 문제",
-      "knownIssuesDesc": "현재 Alpha 버전의 알려진 제한",
+      "knownIssuesDesc": "현재 버전의 알려진 제한",
       "license": "클라이언트 라이선스",
       "licenseDesc": "GNU AGPL v3 이상",
       "openSource": "오픈 소스 의존성",
@@ -1536,7 +1535,7 @@
       "sub": "최상의 집필 경험",
       "submitFeedback": "피드백 보내기",
       "submitFeedbackDesc": "민감 정보를 제거한 진단 요약을 포함할 수 있으나 원고 텍스트는 포함하지 않습니다.",
-      "support": "Alpha 지원",
+      "support": "지원",
       "supportDesc": "문제 해결 및 안전한 보고 안내",
       "tagline": "깊은 밤에도 깨어 쓰는 사람들을 위해.",
       "title": "Drifting",
@@ -1680,7 +1679,6 @@
       "interface_text_size": "인터페이스 글자 크기",
       "interface_text_size_desc": "이 기기의 데스크톱 인터페이스 글자 크기를 조절합니다. 원고는 편집기 글자 크기를 따릅니다.",
       "interface_text_small": "작게",
-      "interface_text_smallest": "가장 작게",
       "interface_text_standard": "표준",
       "light": "밝게",
       "reduce_motion": "애니메이션 끄기",
@@ -2403,6 +2401,10 @@
     "entry_count": "{{count}}개",
     "expandTimeline": "하단 패널 펼치기",
     "external_unread": "읽지 않은 외부 편집",
+    "focusOtherHalf": {
+      "desc": "분할된 경우 왼쪽과 오른쪽을 오갑니다",
+      "label": "다른 쪽으로 이동"
+    },
     "grid": "그리드",
     "hideOutline": "목차 숨기기",
     "islands": "섬",
@@ -2426,6 +2428,14 @@
     "toggleBottomPanel": {
       "desc": "하단 패널을 표시하거나 숨깁니다",
       "label": "하단 패널 전환"
+    },
+    "toggleProjects": {
+      "desc": "창 위쪽의 프로젝트 줄을 표시하거나 숨깁니다",
+      "label": "모든 프로젝트 전환"
+    },
+    "toggleSplit": {
+      "desc": "옆 탭과 나란히 놓습니다. 이미 분할된 경우 현재 쪽을 닫습니다",
+      "label": "분할 / 분할 닫기"
     },
     "trash": "최근 삭제 항목으로 이동",
     "turnOffLevelBody_other": "아래의 항목 {{count}}개가 최근 삭제 항목으로 이동합니다.",
