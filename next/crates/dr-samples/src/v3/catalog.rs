@@ -615,6 +615,14 @@ impl ProjectedLines {
             owner,
         ))
     }
+
+    /// Whether the words of a marker's comment are its line's, so that the
+    /// comment goes on following it; an author's own words do not.
+    fn says(&self, doc: &DocId, block: &BlockId, task: &str) -> bool {
+        self.0
+            .get(&(doc.to_string(), block.clone()))
+            .is_some_and(|l| dr_workspace::commands::comment::is_marker_line(&l.text, task))
+    }
 }
 
 /// Copy the source catalog. Anchors must already refer to the target prose
@@ -1630,6 +1638,11 @@ fn copy_rest(
                     .unwrap_or_else(|| LinkedText::plain(comment.body.clone())),
             );
             let (_, w) = txn.projected_todo(&projection.kind, &new, &projection.block)?;
+            if projection.kind == ProjectionKind::Marker
+                && lines.says(&new, &projection.block, &comment.body)
+            {
+                w.follows_line(true)?;
+            }
             w
         } else {
             txn.comment(&comment.id)?

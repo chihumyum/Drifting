@@ -228,6 +228,34 @@ fn projected_comments_copy_their_line_and_the_first_projection_writes_nothing() 
     ws.close();
 }
 
+/// A marker's comment brought over follows its line, unless the author gave
+/// it other words in 0.1 (RMS-011).
+#[test]
+fn an_imported_marker_comment_follows_its_line_while_it_says_the_same() {
+    let id = CommentId::for_projection(
+        &ProjectionKind::Marker,
+        &adapter::body_id(CHAPTER, MOD_PROSE),
+        &BlockId::parse("p2").unwrap(),
+    );
+    for (words, follows) in [
+        ("查一查赵太爷的年纪", true),
+        ("赵太爷的年纪", false),
+        ("第三章要用", false),
+    ] {
+        let old = fixture::build();
+        rusqlite::Connection::open(&old.db)
+            .unwrap()
+            .execute(
+                "UPDATE comment SET body_json = ?2 WHERE id = ?1",
+                rusqlite::params![MARKER_TODO, comment_text(words)],
+            )
+            .unwrap();
+        let (_temp, _, book) = import(&old, true);
+        assert_eq!(book.view().comment(&id).unwrap().body.text, words);
+        assert_eq!(book.view().comment_follows_line(&id), follows, "{words}");
+    }
+}
+
 /// Each relation that does not come over is counted once, under the first of
 /// its ends that cannot (the source end first); each is kept in the receipt.
 #[test]
