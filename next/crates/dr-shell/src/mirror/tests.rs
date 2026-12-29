@@ -637,11 +637,11 @@ fn another_accounts_folder_waits_and_keeps_its_files(cx: &mut TestAppContext) {
 
     // 「继续使用」: it goes on where it was.
     cx.update(|cx| left_over::hold(false, cx));
+    // Windows has no swap of two names: the old file goes aside before the
+    // new one has its name, and a read in between finds none.
     let file = f.file.clone();
     wait(cx, || {
-        fs::read_to_string(&file)
-            .unwrap()
-            .contains("words of the next account")
+        fs::read_to_string(&file).is_ok_and(|text| text.contains("words of the next account"))
     });
 
     // 「全部移除」.
