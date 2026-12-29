@@ -776,6 +776,29 @@ impl Manager {
         result
     }
 
+    /// The handshake with an HTTP server, given up when the manager closes
+    /// or after a minute. It is not dropped halfway: the SDK's worker then
+    /// waits for its next message, which no longer comes, and so does
+    /// whoever closes it. What was asked is given up (`closing`), and that
+    /// ends it.
+    async fn shake_hands<E>(
+        &self,
+        serving: impl Future<Output = Result<RunningService<RoleClient, Fence>, E>>,
+        closing: CancellationToken,
+    ) -> crate::Result<RunningService<RoleClient, Fence>> {
+        let mut serving = std::pin::pin!(serving);
+        let given_up = tokio::select! {
+            _ = self.0.cancel.cancelled() => "MCP connection cancelled",
+            result = &mut serving => return result.map_err(|_| "MCP initialization failed".into()),
+            _ = tokio::time::sleep(Duration::from_secs(60)) => "MCP initialization timed out",
+        };
+        closing.cancel();
+        if let Ok(mut service) = serving.await {
+            let _ = service.close().await;
+        }
+        Err(given_up.into())
+    }
+
     async fn connect(
         &self,
         resources: &Resources,
@@ -824,11 +847,8 @@ impl Manager {
                     let mut config=StreamableHttpClientTransportConfig::with_uri(client.endpoint()).custom_headers(http::headers(&values)?).max_concurrent_requests(1).max_sse_event_size(http::RESPONSE_LIMIT).reinit_on_expired_session(false);
                     config.retry_config=Arc::new(NeverRetry::default());
                     let transport=StreamableHttpClientTransport::with_client(client,config);
-                    let (transport,cleanup)=tracked::Tracked::new(transport,self.0.runtime.clone(),closing);
-                    let result=tokio::select! {
-                        _=self.0.cancel.cancelled()=>Err("MCP connection cancelled".to_owned()),
-                        result=tokio::time::timeout(Duration::from_secs(60),fence.serve(transport))=>result.map_err(|_|"MCP initialization timed out".to_owned()).and_then(|r|r.map_err(|_|"MCP initialization failed".to_owned())),
-                    };
+                    let (transport,cleanup)=tracked::Tracked::new(transport,self.0.runtime.clone(),closing.clone());
+                    let result=self.shake_hands(fence.serve(transport),closing).await;
                     match result {Ok(service)=>Connection {service,cleanup:cleanup.clone()},Err(error)=>{cleanup.wait().await?;return Err(error);}}
                 },
             };

@@ -442,6 +442,31 @@ async fn a_server_silent_at_the_handshake_does_not_hold_the_close() {
     server.close().await;
 }
 
+/// Nor must one that is being connected, however far that is.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_close_in_the_middle_of_a_handshake_ends() {
+    for step in 0..1000 {
+        let f = Fixture::new();
+        let server = Server::new().await;
+        let saving = f
+            .manager
+            .save(f.book.to_string(), draft(&server.url, "busy"));
+        let saving = tokio::spawn(saving);
+        tokio::time::sleep(Duration::from_micros(50 * step)).await;
+        let connected = saving.is_finished();
+        tokio::time::timeout(Duration::from_secs(10), f.manager.begin_close())
+            .await
+            .expect("the close ends")
+            .unwrap();
+        let _ = saving.await.unwrap();
+        f.shutdown().await;
+        server.close().await;
+        if connected {
+            break;
+        }
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn dropping_a_save_ack_does_not_abandon_queued_local_or_secret_writes() {
     let f = Fixture::new();
