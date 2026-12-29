@@ -1228,7 +1228,7 @@
     "copied": "위치 링크를 복사했습니다"
   },
   "preAlphaGuide": {
-    "title": "Drifting Alpha에 오신 것을 환영합니다"
+    "title": "Drifting에 오신 것을 환영합니다"
   },
   "projectAgent": {
     "cardActionLabel": "{{title}}, {{action}}",
@@ -1501,8 +1501,6 @@
   },
   "settings": {
     "about": {
-      "channel": "배포 채널",
-      "channelPreAlpha": "Alpha",
       "contact": "연락처",
       "credits": "크레딧 및 라이선스",
       "emailTeam": "팀에 이메일 보내기",
@@ -1510,7 +1508,7 @@
       "feedback": "피드백…",
       "fonts": "글꼴",
       "knownIssues": "알려진 문제",
-      "knownIssuesDesc": "현재 Alpha 버전의 알려진 제한",
+      "knownIssuesDesc": "현재 버전의 알려진 제한",
       "license": "클라이언트 라이선스",
       "licenseDesc": "GNU AGPL v3 이상",
       "openSource": "오픈 소스 의존성",
@@ -1519,7 +1517,7 @@
       "sub": "최상의 집필 경험",
       "submitFeedback": "피드백 보내기",
       "submitFeedbackDesc": "민감 정보를 제거한 진단 요약을 포함할 수 있으나 원고 텍스트는 포함하지 않습니다.",
-      "support": "Alpha 지원",
+      "support": "지원",
       "supportDesc": "문제 해결 및 안전한 보고 안내",
       "tagline": "깊은 밤에도 깨어 쓰는 사람들을 위해.",
       "title": "Drifting",

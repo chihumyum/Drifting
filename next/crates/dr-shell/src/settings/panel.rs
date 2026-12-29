@@ -1754,13 +1754,11 @@ fn sub_heading(text: SharedString, theme: &Theme) -> gpui::Div {
         .child(SectionHeader::new(text))
 }
 
-/// 版本 0.2.0-dev · 通道 Alpha · 引擎 GPUI + Loro + SQLite · the platform.
+/// 版本 0.2.0-dev · 引擎 GPUI + Loro + SQLite · the platform.
 pub fn version_line(cx: &App) -> String {
     let version = cx.try_global::<ShellInfo>().map_or("", |i| i.version);
     format!(
-        "{version} · {} {} · {} GPUI + Loro + SQLite · {}",
-        t(cx, keys::settings::about::CHANNEL),
-        t(cx, keys::settings::about::CHANNEL_PRE_ALPHA),
+        "{version} · {} GPUI + Loro + SQLite · {}",
         t(cx, keys::settings::about::ENGINE),
         t(cx, keys::settings::update::CHANNEL_DESC),
     )

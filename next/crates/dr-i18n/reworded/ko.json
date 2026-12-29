@@ -1,5 +1,12 @@
 {
+  "preAlphaGuide": {
+    "title": "Drifting에 오신 것을 환영합니다"
+  },
   "settings": {
+    "about": {
+      "knownIssuesDesc": "현재 버전의 알려진 제한",
+      "support": "지원"
+    },
     "agent": {
       "mcpAccess": {
         "local": "로컬 접근만 가능합니다. Drifting을 열어 두세요. '모든 프로젝트'에 있는 동안은 접근이 멈춥니다. 연결을 취소하면 새 요청이 즉시 차단되며 커밋된 변경은 유지됩니다."

@@ -16,7 +16,14 @@
   "paperSync": {
     "quota": "云端存储已满"
   },
+  "preAlphaGuide": {
+    "title": "欢迎使用 Drifting"
+  },
   "settings": {
+    "about": {
+      "knownIssuesDesc": "当前版本的已知限制",
+      "support": "支持"
+    },
     "account": {
       "export_all_desc": "导出本机书库中的所有项目及其中的章节、构想、要素、批注和资料笔记；使用双向 Wiki 链接保留关系。不包含图片和 PDF 文件，也不能重新导入 Drifting。"
     },

@@ -1228,7 +1228,7 @@
     "copied": "已複製位置連結"
   },
   "preAlphaGuide": {
-    "title": "歡迎使用 Drifting Alpha"
+    "title": "歡迎使用 Drifting"
   },
   "projectAgent": {
     "cardActionLabel": "{{title}}，{{action}}",
@@ -1501,8 +1501,6 @@
   },
   "settings": {
     "about": {
-      "channel": "發行通道",
-      "channelPreAlpha": "Alpha",
       "contact": "聯絡",
       "credits": "致謝與授權",
       "emailTeam": "寄電子郵件給團隊",
@@ -1510,7 +1508,7 @@
       "feedback": "意見回饋…",
       "fonts": "字型",
       "knownIssues": "已知問題",
-      "knownIssuesDesc": "目前 Alpha 版的已知限制",
+      "knownIssuesDesc": "目前版本的已知限制",
       "license": "用戶端授權",
       "licenseDesc": "GNU AGPL 第 3 版或更新版本",
       "openSource": "開放原始碼相依套件",
@@ -1519,7 +1517,7 @@
       "sub": "極致寫作體驗",
       "submitFeedback": "提交意見回饋",
       "submitFeedbackDesc": "可包含去除敏感資訊的診斷摘要，絕不包含書稿文字。",
-      "support": "Alpha 支援",
+      "support": "支援",
       "supportDesc": "疑難排解與安全回報說明",
       "tagline": "獻給深夜仍清醒寫作的人。",
       "title": "Drifting",

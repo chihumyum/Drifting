@@ -1223,7 +1223,7 @@
     "copied": "已复制位置链接"
   },
   "preAlphaGuide": {
-    "title": "欢迎使用 Drifting Alpha"
+    "title": "欢迎使用 Drifting"
   },
   "projectAgent": {
     "cardActionLabel": "{{title}}，{{action}}",
@@ -1492,8 +1492,6 @@
   },
   "settings": {
     "about": {
-      "channel": "通道",
-      "channelPreAlpha": "Alpha",
       "contact": "联系",
       "credits": "致谢与许可",
       "emailTeam": "写信给团队",
@@ -1501,7 +1499,7 @@
       "feedback": "反馈…",
       "fonts": "字体",
       "knownIssues": "已知问题",
-      "knownIssuesDesc": "当前 Alpha 的已知限制",
+      "knownIssuesDesc": "当前版本的已知限制",
       "license": "客户端许可证",
       "licenseDesc": "GNU AGPL v3 或更高版本",
       "openSource": "开源依赖",
@@ -1510,7 +1508,7 @@
       "sub": "终极写作体验",
       "submitFeedback": "提交反馈",
       "submitFeedbackDesc": "可附上脱敏诊断摘要；不含正文。",
-      "support": "Alpha 支持",
+      "support": "支持",
       "supportDesc": "故障排查与安全反馈说明",
       "tagline": "为夜里不睡的写作人造。",
       "title": "Drifting",

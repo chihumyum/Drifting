@@ -1229,7 +1229,7 @@
     "copied": "位置リンクをコピーしました"
   },
   "preAlphaGuide": {
-    "title": "Drifting Alphaへようこそ"
+    "title": "Driftingへようこそ"
   },
   "projectAgent": {
     "cardActionLabel": "{{title}}、{{action}}",
@@ -1502,8 +1502,6 @@
   },
   "settings": {
     "about": {
-      "channel": "リリースチャンネル",
-      "channelPreAlpha": "Alpha",
       "contact": "連絡先",
       "credits": "謝辞とライセンス",
       "emailTeam": "チームにメールする",
@@ -1511,7 +1509,7 @@
       "feedback": "フィードバック…",
       "fonts": "フォント",
       "knownIssues": "既知の問題",
-      "knownIssuesDesc": "現在のAlpha版の既知の制限",
+      "knownIssuesDesc": "現在のバージョンの既知の制限",
       "license": "クライアントのライセンス",
       "licenseDesc": "GNU AGPL v3以降",
       "openSource": "オープンソースの依存ライブラリ",
@@ -1520,7 +1518,7 @@
       "sub": "最高の執筆体験を",
       "submitFeedback": "フィードバックを送る",
       "submitFeedbackDesc": "機密情報を除いた診断概要を添付できます。原稿は含みません。",
-      "support": "Alphaサポート",
+      "support": "サポート",
       "supportDesc": "問題の解決方法と安全な報告手順",
       "tagline": "夜更けまで書き続ける人へ。",
       "title": "Drifting",

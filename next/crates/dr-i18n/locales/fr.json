@@ -1260,7 +1260,7 @@
     "copied": "Lien de position copié"
   },
   "preAlphaGuide": {
-    "title": "Bienvenue dans Drifting Alpha"
+    "title": "Bienvenue dans Drifting"
   },
   "projectAgent": {
     "cardActionLabel": "{{title}}, {{action}}",
@@ -1538,8 +1538,6 @@
   },
   "settings": {
     "about": {
-      "channel": "Canal",
-      "channelPreAlpha": "Alpha",
       "contact": "Contact",
       "credits": "Crédits et licences",
       "emailTeam": "Écrire à l’équipe",
@@ -1547,7 +1545,7 @@
       "feedback": "Votre avis…",
       "fonts": "Polices",
       "knownIssues": "Problèmes connus",
-      "knownIssuesDesc": "Limites connues de la version Alpha actuelle",
+      "knownIssuesDesc": "Limites connues de la version actuelle",
       "license": "Licence du client",
       "licenseDesc": "GNU AGPL v3 ou ultérieure",
       "openSource": "Dépendances libres",
@@ -1556,7 +1554,7 @@
       "sub": "L’expérience d’écriture ultime",
       "submitFeedback": "Envoyer un retour",
       "submitFeedbackDesc": "Peut inclure un diagnostic expurgé, jamais le texte du manuscrit.",
-      "support": "Assistance Alpha",
+      "support": "Assistance",
       "supportDesc": "Dépannage et instructions de signalement sécurisé",
       "tagline": "Pour celles et ceux qui écrivent au cœur de la nuit.",
       "title": "Drifting",
