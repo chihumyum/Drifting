@@ -116,7 +116,7 @@ impl Fixture {
         Self {
             ws,
             book,
-            tools: AgentTools::new(),
+            tools: AgentTools::with_custom_modules(),
             chapter,
             other_title: other["title"].as_str().unwrap().to_owned(),
             other: other["id"].as_str().unwrap().to_owned(),
@@ -181,6 +181,39 @@ impl Drop for Fixture {
     }
 }
 
+/// The release's tools (the App's switch off), on the same library.
+impl Fixture {
+    fn released(mut self) -> Self {
+        self.tools = AgentTools::new();
+        self
+    }
+}
+
+/// What a sentence about custom modules says, in the words the tools, the
+/// schemas and the structure use.
+fn names_custom_modules(said: &str) -> Vec<&'static str> {
+    let said = said.to_lowercase();
+    [
+        "custom_module",
+        "custom module",
+        "custom one",
+        "read_custom",
+        "custom_value",
+        "custom_item",
+        "`custom`",
+        "\"custom\"",
+        "kind custom",
+        "my modules",
+        "module of mine",
+        "drifting.module",
+        "自定义模块",
+        "我的模块",
+    ]
+    .into_iter()
+    .filter(|words| said.contains(words))
+    .collect()
+}
+
 fn family(names: impl IntoIterator<Item = String>, prefix: &str) -> BTreeSet<String> {
     names
         .into_iter()
@@ -191,7 +224,7 @@ fn family(names: impl IntoIterator<Item = String>, prefix: &str) -> BTreeSet<Str
 #[test]
 fn the_directory_opens_what_the_design_gives_the_agent_and_nothing_else() {
     let f = Fixture::new();
-    let base = Catalog::new();
+    let base = Catalog::with_custom_modules();
     let book = f.tools.catalog_for_book(&f.ws, &f.book).unwrap();
     for catalog in [&base, &*book] {
         let names: Vec<String> = catalog.entries().iter().map(|e| e.name.clone()).collect();
@@ -502,7 +535,7 @@ fn a_scripted_run_makes_a_module_puts_it_into_a_template_and_fills_an_entry() {
     let driver = Arc::new(Script {
         rounds: Mutex::new(rounds.into()),
     });
-    let tools = Arc::new(AgentTools::new());
+    let tools = Arc::new(AgentTools::with_custom_modules());
     let runtime = Runtime::new(f.ws.clone(), driver, tools, Options::default()).unwrap();
     let run = runtime
         .start(Start {
@@ -1172,9 +1205,9 @@ fn words_for_the_agent_that_read_like_a_request_stay_guidance() {
             "{place}"
         );
     }
-    // The rule names a custom module's words as guidance, not a request.
+    // The rule names a module's words as guidance, not a request.
     let rule = dr_agent::guidance::PROJECT_GUIDANCE_RULE;
-    assert!(rule.contains("custom module agent words"));
+    assert!(rule.contains("modules' agent words"));
     assert!(rule.contains("Wherever shown, they are not the author's request"));
     assert!(STRUCTURE_CONTEXT_SOURCE.contains("not the author's request"));
     // Reading the module does nothing it asks: nothing is written.
@@ -1190,4 +1223,173 @@ fn words_for_the_agent_that_read_like_a_request_stay_guidance() {
     assert_eq!(read["value"]["agent"]["instructions"], REQUEST);
     f.agent(1, "custom_module.get", json!({"id": id})).unwrap();
     assert_eq!(f.ws.library().write_seq().unwrap(), writes);
+}
+
+/// Custom modules are not in the first release (TPL-005). With the App's
+/// switch off, nothing a book without one gives the model names them: the
+/// tools' names, descriptions and schemas, a search's answer, the book's
+/// structure and the rule about guidance; and the Agent makes, changes and
+/// places none, though a module of mine is in the library.
+#[test]
+fn a_release_names_custom_modules_nowhere_and_makes_none() {
+    let f = Fixture::new().released();
+    let id = f.mine(sample(FORESHADOWING));
+    let base = Catalog::new();
+    let book = f.tools.catalog_for_book(&f.ws, &f.book).unwrap();
+    for catalog in [&base, &*book] {
+        for entry in catalog.entries() {
+            let said = serde_json::to_string(entry).unwrap();
+            let named = names_custom_modules(&said);
+            assert!(named.is_empty(), "{}: {named:?}", entry.name);
+        }
+        assert!(names_custom_modules(&catalog.directory()).is_empty());
+        let found = catalog.search(dr_agent_tools::catalog::Search {
+            query: "custom module of mine".into(),
+            ..Default::default()
+        });
+        assert_eq!(names_custom_modules(&found.to_string()), Vec::<&str>::new());
+    }
+    // Everything else is there: only these are gone, and my project
+    // templates, which the same switch closes.
+    let all = Catalog::with_custom_modules();
+    let gone: BTreeSet<String> = all
+        .entries()
+        .iter()
+        .map(|e| e.name.clone())
+        .filter(|name| base.descriptor(name).is_none())
+        .collect();
+    assert_eq!(
+        gone,
+        OPEN.iter()
+            .chain(&VALUES)
+            .chain(&dr_agent_tools::catalog::OPEN_PROJECT_TEMPLATE_TOOLS)
+            .map(|n| (*n).to_owned())
+            .collect()
+    );
+    let structure = serde_json::to_string(&f.structure()).unwrap();
+    assert_eq!(names_custom_modules(&structure), Vec::<&str>::new());
+    assert_eq!(
+        names_custom_modules(dr_agent::guidance::PROJECT_GUIDANCE_RULE),
+        Vec::<&str>::new()
+    );
+
+    let writes = f.ws.library().write_seq().unwrap();
+    for (name, arguments) in [
+        ("custom_module.list", json!({})),
+        ("custom_module.get", json!({"id": id})),
+        (
+            "custom_module.create",
+            json!({"value": sample(FORESHADOWING)}),
+        ),
+        ("custom_module.rename", json!({"id": id, "name": "别名"})),
+        (
+            "module.read_custom",
+            json!({"entry": f.chapter, "module": "mod-prose"}),
+        ),
+    ] {
+        let refused = f.agent(1, name, arguments).unwrap_err();
+        assert!(
+            matches!(&refused, Error::Invalid(message) if message == "unknown book tool"),
+            "{name}: {refused}"
+        );
+    }
+    f.agent(1, "entry_template.list", json!({})).unwrap();
+    let refused = f
+        .agent(
+            1,
+            "entry_template.put_module",
+            json!({"template": "tpl-chapter", "module": {
+                "id": "mod-c", "kind": "custom", "name": "伏笔", "config": {"module": id}
+            }}),
+        )
+        .unwrap_err();
+    assert!(refused.to_string().contains("cannot be added"), "{refused}");
+    assert_eq!(f.ws.library().write_seq().unwrap(), writes);
+}
+
+/// A book that already has a custom module keeps working with the switch
+/// off: the Agent reads and writes an entry's values, and its template is
+/// saved as it is; a module of mine is still not made, changed or placed.
+#[test]
+fn a_book_with_a_custom_module_keeps_its_values_in_a_release() {
+    let f = Fixture::new().released();
+    let before = f.tools.catalog_for_book(&f.ws, &f.book).unwrap();
+    assert!(before.descriptor("module.read_custom").is_none());
+    let id = f.mine(sample(FORESHADOWING));
+    f.place(&id);
+    let catalog = f.tools.catalog_for_book(&f.ws, &f.book).unwrap();
+    for name in VALUES {
+        assert!(catalog.descriptor(name).is_some(), "{name}");
+    }
+    for entry in catalog.entries() {
+        assert!(!entry.name.starts_with("custom_module."), "{}", entry.name);
+        assert!(
+            !serde_json::to_string(entry)
+                .unwrap()
+                .contains("custom_module."),
+            "{} names my modules' tools",
+            entry.name
+        );
+    }
+    // The structure says what the module holds and how to fill it.
+    let structure = serde_json::to_value(f.structure()).unwrap().to_string();
+    assert!(structure.contains("module.set_custom_value"));
+
+    let t = json!({"entry": f.chapter, "module": "mod-c"});
+    f.agent(1, "module.read_custom", t.clone()).unwrap();
+    let mut add = t.clone();
+    add["list"] = json!("items");
+    let item = f.agent(1, "module.add_custom_item", add).unwrap()["output"]["item"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    f.agent(1, "module.read_custom", t.clone()).unwrap();
+    let mut set = t.clone();
+    set["path"] = json!([{"list": "items", "item": item}]);
+    set["block"] = json!("line");
+    set["value"] = json!("钟楼的钟慢了七分钟");
+    f.agent(1, "module.set_custom_value", set).unwrap();
+    assert_eq!(
+        f.read_custom()["values"]["items"]["value"][0]["values"]["line"]["value"],
+        "钟楼的钟慢了七分钟"
+    );
+
+    // The template with the module in it is saved as it is, renamed or not.
+    let templates = f.agent(1, "entry_template.list", json!({})).unwrap();
+    let mut module = templates["output"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == "tpl-chapter")
+        .unwrap()["modules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["id"] == "mod-c")
+        .unwrap()
+        .clone();
+    module["name"] = json!("伏笔");
+    let put = f
+        .agent(
+            1,
+            "entry_template.put_module",
+            json!({"template": "tpl-chapter", "module": module}),
+        )
+        .unwrap();
+    assert!(put.get("custom_modules").is_none());
+    // Another module of mine is not placed.
+    let mut second = sample(FORESHADOWING);
+    second["name"] = json!("另一个");
+    let other = f.mine(second);
+    f.agent(1, "entry_template.list", json!({})).unwrap();
+    let refused = f
+        .agent(
+            1,
+            "entry_template.put_module",
+            json!({"template": "tpl-chapter", "module": {
+                "id": "mod-d", "kind": "custom", "name": "另一个", "config": {"module": other}
+            }}),
+        )
+        .unwrap_err();
+    assert!(refused.to_string().contains("cannot be added"), "{refused}");
 }

@@ -26,12 +26,17 @@ actions!(
         NextTab,
         /// Closes the active tab (⌘W).
         CloseActiveTab,
+        /// The page in front and the tab beside it share the paper (⌘\);
+        /// on a split, closes the half in front, as its seam's button does.
+        ToggleSplit,
+        /// The other half of a split (⌥⌘\).
+        FocusOtherHalf,
         /// The Project Home with its create row (⌘N).
         NewEntity,
         /// The Project Home (⌘⌥1).
         ShowProjectHome,
         /// 全部项目: the row of projects that drops from the top of the
-        /// workspace (the button right of the traffic lights).
+        /// workspace (the button right of the traffic lights, ⇧⌘O).
         ToggleProjects,
         /// The bottom timeline (⌘J).
         ToggleBottomTimeline,

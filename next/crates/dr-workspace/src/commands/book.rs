@@ -30,6 +30,10 @@ pub struct BookCreateIn {
     /// Optional project template; omitted uses the built-in writing template.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub template: Option<crate::commands::v3::types::ProjectCreateTemplate>,
+    /// The language of the built-in template's names (`en`, `pt-BR`, …);
+    /// simplified Chinese when omitted. Another template keeps its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub locale: Option<String>,
 }
 
 impl<'de> Deserialize<'de> for BookCreateIn {
@@ -47,6 +51,8 @@ impl<'de> Deserialize<'de> for BookCreateIn {
             template_id: Option<String>,
             #[serde(default)]
             source: Option<crate::commands::v3::types::ProjectTemplateRef>,
+            #[serde(default)]
+            locale: Option<String>,
         }
 
         let raw = RawBookCreateIn::deserialize(deserializer)?;
@@ -81,6 +87,7 @@ impl<'de> Deserialize<'de> for BookCreateIn {
             name: raw.name,
             summary: raw.summary,
             template,
+            locale: raw.locale,
         })
     }
 }
@@ -106,6 +113,9 @@ impl JsonSchema for BookCreateIn {
             /// Optional provenance recorded in `project.source` when `template` is a canonical template value.
             #[serde(default, skip_serializing_if = "Option::is_none")]
             source: Option<crate::commands::v3::types::ProjectTemplateRef>,
+            /// The language of the built-in template's names (`en`, `pt-BR`, …); simplified Chinese when omitted. Another template keeps its own.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            locale: Option<String>,
         }
         BookCreateInSchema::json_schema(generator)
     }
@@ -181,7 +191,8 @@ pub struct ShelfBook {
     pub info: BookInfo,
     /// The 「副标题」 project fact, trimmed, when it has a value.
     pub subtitle: Option<String>,
-    /// Live chapters, storylines and elements.
+    /// Live chapters, storylines and elements (entries under the levels made
+    /// for them, not ideas or notes).
     pub chapters: u32,
     pub storylines: u32,
     pub elements: u32,
@@ -257,6 +268,40 @@ pub fn stored_shelf_book(ws: &crate::Workspace, book: &str) -> Result<ShelfBook>
     shelf_book(ws, &super::pid("book", book)?, now().0)
 }
 
+/// Whether `level` is one for elements (characters, places …): what the
+/// author makes there goes by other names too, so the template of its new
+/// entries has aliases, or is a level (a category) whose new entries' does.
+fn holds_elements(
+    level: &dr_model::id::EntryId,
+    entries: &std::collections::BTreeMap<dr_model::id::EntryId, dr_model::v3::Entry>,
+    templates: &std::collections::BTreeMap<
+        dr_model::id::EntryTemplateId,
+        dr_model::v3::EntryTemplate,
+    >,
+) -> bool {
+    let mut next =
+        dr_model::v3::resolve_level_settings(Some(level), entries, templates).default_template;
+    let mut seen = std::collections::BTreeSet::new();
+    while let Some(template) = next.take().and_then(|id| templates.get(&id)) {
+        if !seen.insert(&template.id) {
+            return false;
+        }
+        if template.modules.iter().any(|m| {
+            m.config.aliases_field.is_some()
+                || m.config
+                    .defs
+                    .iter()
+                    .any(|d| d.field_type == dr_model::v3::FieldType::Aliases)
+        }) {
+            return true;
+        }
+        if template.level {
+            next = template.settings.default_template.clone().flatten();
+        }
+    }
+    false
+}
+
 fn shelf_book(ws: &crate::Workspace, id: &BookId, now: i64) -> Result<ShelfBook> {
     let lib = ws.library();
     let revisions = lib.summary_revisions(id.as_str())?;
@@ -320,6 +365,11 @@ fn shelf_book(ws: &crate::Workspace, id: &BookId, now: i64) -> Result<ShelfBook>
     }
     let views = v.timeline_views_raw();
     let lane_ids = dr_model::v3::active_lane_ids(&views, entries);
+    let element_levels: std::collections::BTreeSet<_> = entries
+        .values()
+        .filter(|e| e.has_below(templates) && holds_elements(&e.id, entries, templates))
+        .map(|e| &e.id)
+        .collect();
     let mut body_ts = std::collections::BTreeMap::new();
     for (doc, rev) in &revisions {
         if let Some((entry, _)) = doc.strip_prefix("body:").and_then(|s| s.split_once('/'))
@@ -416,8 +466,14 @@ fn shelf_book(ws: &crate::Workspace, id: &BookId, now: i64) -> Result<ShelfBook>
             .values()
             .filter(live)
             // Content entries (a `linkable` template, or none) that carry
-            // no book prose, whatever their switch.
+            // no book prose, whatever their switch, under a level for
+            // elements: an idea or a note is none.
             .filter(|e| e.is_linkable(templates) && !with_prose.contains(&e.id))
+            .filter(|e| {
+                dr_model::v3::effective_ancestors(entries, &e.id)
+                    .iter()
+                    .any(|level| element_levels.contains(level))
+            })
             .count() as u32,
         words,
         updated_at,

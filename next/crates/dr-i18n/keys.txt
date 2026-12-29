@@ -553,8 +553,6 @@ rightSidebar.tabs.review
 rightSidebar.tabs.stats
 rightSidebar.top.close
 rightSidebar.top.open
-settings.about.channel
-settings.about.channelPreAlpha
 settings.about.contact
 settings.about.credits
 settings.about.emailTeam
@@ -678,7 +676,6 @@ settings.appearance.interface_text_largest
 settings.appearance.interface_text_size
 settings.appearance.interface_text_size_desc
 settings.appearance.interface_text_small
-settings.appearance.interface_text_smallest
 settings.appearance.interface_text_standard
 settings.appearance.light
 settings.appearance.replay_guides
@@ -945,6 +942,11 @@ settings.update.downloading
 settings.update.downloading_progress
 settings.update.no_update
 settings.update.unavailable
+shareLink.failed
+shareLink.listEmpty
+shareLink.open
+shareLink.reauth
+shareLink.stop
 sidebarLayout.split
 snapshotHistory.confirmRestore
 snapshotHistory.empty

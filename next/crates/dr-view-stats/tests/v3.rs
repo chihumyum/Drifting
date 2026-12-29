@@ -297,6 +297,55 @@ fn changing_the_front_page_keeps_the_latest_scope(cx: &mut gpui::TestAppContext)
     );
 }
 
+/// A day without words is not a run of 0 days.
+#[gpui::test]
+fn a_day_without_words_says_nothing_is_written_yet(cx: &mut gpui::TestAppContext) {
+    use gpui::{Context, ParentElement as _, Render, Styled as _, Window};
+    use std::time::{Duration, Instant};
+    struct Root(String);
+    impl Render for Root {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl gpui::IntoElement {
+            gpui::div()
+                .size_full()
+                .child(dr_view_stats::v3_panel::panel(
+                    "v3-stats-streak",
+                    &self.0,
+                    Scope::Book,
+                    dr_i18n::Locale::En,
+                    dr_i18n::Platform::Mac,
+                    None,
+                    cx,
+                ))
+        }
+    }
+    let (_dir, ws, book) = fixture();
+    let device = "device-0123456789abcdef01234567";
+    let today = dr_view_stats::clock::today().to_string();
+    let words = json!({"book": book, "device": device, "day": today, "words": 12});
+    cx.executor().allow_parking();
+    cx.update(|cx| dr_view_stats::init(Some(ws.clone()), cx));
+    let (_root, cx) = cx.add_window_view(|_, _| Root(book));
+    let mut wait = |selector: &'static str| {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            cx.executor().advance_clock(Duration::from_millis(50));
+            cx.run_until_parked();
+            cx.update(|window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx)
+            });
+            if cx.debug_bounds(selector).is_some() {
+                break;
+            }
+            assert!(Instant::now() < deadline, "{selector}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    wait("stats-streak-Not yet today");
+    call(&ws, "writing_day.record", words);
+    wait("stats-streak-1 days");
+}
+
 #[test]
 fn writing_days_follow_only_manuscript_modules_and_survive_reopening() {
     use dr_view_stats::recorder::{Source, Tracker, WorkspaceSource};

@@ -4,8 +4,10 @@
 pub mod consent;
 pub mod deletion;
 pub mod dialog;
+pub mod left_over;
 pub mod notices;
 pub mod settings_view;
+pub mod shares;
 pub mod sync_mark;
 
 use std::cell::RefCell;
@@ -40,7 +42,7 @@ use futures::channel::oneshot;
 use gpui::{
     AnyElement, App, AppContext as _, BorrowAppContext as _, Context, Entity, Global,
     InteractiveElement as _, IntoElement, ParentElement, Render, RenderImage, SharedString, Styled,
-    Window, div, prelude::FluentBuilder as _, px,
+    Window, div, px,
 };
 use image::{Frame, RgbaImage};
 use smallvec::SmallVec;
@@ -280,6 +282,8 @@ pub fn init(mut service: Service, cx: &mut App) {
     }
     let initial_state = service.state.clone();
     cx.set_global(service);
+    // Before the Markdown folder starts and a book opens.
+    left_over::init(cx);
     if initial_state.hosted_configured {
         notices::install(cx);
     }
@@ -564,9 +568,7 @@ fn open_auth(google: bool, signed_in: Option<Done>, window: &mut Window, cx: &mu
     });
     let view = cx.new(|cx| {
         let mut dialog = AuthDialog::new(close, window, cx);
-        if google {
-            dialog.start_google(cx);
-        }
+        dialog.ask_providers(google, cx);
         dialog
     });
     slot.set(Some(view.entity_id()));
@@ -578,6 +580,9 @@ fn open_auth(google: bool, signed_in: Option<Done>, window: &mut Window, cx: &mu
 /// first or signing out immediately; otherwise signs out directly.
 pub fn request_sign_out(window: &mut Window, cx: &mut App) {
     match dr_shell::sync::pending_count(cx) {
+        // What was typed a moment ago is not counted yet; paused, it stays
+        // here without asking.
+        0 if dr_shell::sync::status(cx).paused => sign_out_immediate(cx),
         0 => upload_then_sign_out(window, cx),
         pending => ask_before_sign_out(window.window_handle(), pending, cx),
     }
@@ -743,7 +748,8 @@ impl SignOutDialog {
         let was_uploading = self.phase == SignOutPhase::Uploading;
         self.task = None;
         (self.close.clone())(window, cx);
-        if was_uploading {
+        // Paused, it stays so: the author goes on by hand.
+        if was_uploading && !dr_shell::sync::status(cx).paused {
             dr_shell::sync::sync_now(cx);
         }
     }
@@ -985,6 +991,8 @@ pub fn apply_account_state(state: AccountState, cx: &mut App) {
     if state.status.has_account() {
         Settings::set_device_memory(cx, FIRST_RUN_ACCOUNT_SEEN_KEY, Some(true.into()));
     }
+
+    left_over::account_changed(&state, cx);
 
     let target_dir = state.active_library_dir.clone();
     let is_account_lib = state.is_account_library;
@@ -1584,9 +1592,6 @@ impl Step for WelcomeStep {
         let theme = Theme::of(window, cx);
         let p = theme.palette;
         let s = theme.scale;
-        let google_enabled = cx
-            .try_global::<Service>()
-            .is_some_and(|svc| svc.state.providers.google);
         // Only an account, or going on without one, answers it: whoever
         // closes the sign-in is back here.
         let answered: Done = Rc::new(move |window, cx| {
@@ -1594,7 +1599,7 @@ impl Step for WelcomeStep {
             done(window, cx);
         });
         if theme.touch() {
-            return phone_welcome(google_enabled, answered, &theme, window, cx);
+            return phone_welcome(answered, &theme, window, cx);
         }
         let (by_google, by_email, locally) = (answered.clone(), answered.clone(), answered);
 
@@ -1611,21 +1616,20 @@ impl Step for WelcomeStep {
                     .text_color(p.ink(1).solid())
                     .child(t(cx, keys::pre_alpha_guide::TITLE)),
             )
-            .when(google_enabled, |el| {
-                el.child(
-                    Button::new(
-                        "first-run-google",
-                        tf(
-                            cx,
-                            keys::auth::social::CONTINUE_WITH,
-                            &[("provider", &"Google")],
-                        ),
-                    )
-                    .on_click(move |_, window, cx| {
-                        open_auth(true, Some(by_google.clone()), window, cx);
-                    }),
+            // Whether the service offers it is asked in the dialog.
+            .child(
+                Button::new(
+                    "first-run-google",
+                    tf(
+                        cx,
+                        keys::auth::social::CONTINUE_WITH,
+                        &[("provider", &"Google")],
+                    ),
                 )
-            })
+                .on_click(move |_, window, cx| {
+                    open_auth(true, Some(by_google.clone()), window, cx);
+                }),
+            )
             .child(
                 div()
                     .flex()
@@ -1654,13 +1658,7 @@ impl Step for WelcomeStep {
 /// The welcome under a finger (the phone prototype's `fr`): the ways on one
 /// under the other, each across the card, the consent line under them. The
 /// sign-in's pages lie over it, and the way back from them is here.
-fn phone_welcome(
-    google: bool,
-    answered: Done,
-    theme: &Theme,
-    window: &mut Window,
-    cx: &mut App,
-) -> AnyElement {
+fn phone_welcome(answered: Done, theme: &Theme, window: &mut Window, cx: &mut App) -> AnyElement {
     let p = theme.palette;
     let account = |id: &'static str, label: SharedString, google: bool| {
         let answered = answered.clone();
@@ -1685,17 +1683,15 @@ fn phone_welcome(
                 .text_color(p.ink(1).solid())
                 .child(t(cx, keys::pre_alpha_guide::TITLE)),
         )
-        .when(google, |el| {
-            el.child(account(
-                "first-run-google",
-                tf(
-                    cx,
-                    keys::auth::social::CONTINUE_WITH,
-                    &[("provider", &"Google")],
-                ),
-                true,
-            ))
-        })
+        .child(account(
+            "first-run-google",
+            tf(
+                cx,
+                keys::auth::social::CONTINUE_WITH,
+                &[("provider", &"Google")],
+            ),
+            true,
+        ))
         .child(account(
             "first-run-email",
             t(cx, keys::first_run::EMAIL),
@@ -2019,6 +2015,70 @@ mod tests {
         }
     }
 
+    /// ACC-002: a start without a session sends the service nothing. What it
+    /// offers to sign in with is asked when the dialog opens, which has the
+    /// form before the answer.
+    #[gpui::test]
+    fn signed_out_nothing_is_sent_until_the_sign_in_opens(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        let server = FakeAuthServer::start();
+        let tmp = TempDir::new().expect("tempdir");
+        let svc = Arc::new(
+            AccountService::new(
+                server.config(),
+                tmp.path(),
+                "cc.drifting.next.dev",
+                Arc::new(SecretStore::in_memory()),
+            )
+            .expect("hosted service"),
+        );
+        cx.update(|cx| {
+            let _ = dr_ui::fonts::register(cx);
+            dr_shell::init(
+                shell_info(),
+                Services::default(),
+                SettingsFile::in_memory(),
+                cx,
+            );
+            init(Service::with_service(svc), cx);
+        });
+        let window = cx.add_window(dr_shell::Workspace::new);
+        let cx = &mut gpui::VisualTestContext::from_window(*window, cx);
+        let draw = |cx: &mut gpui::VisualTestContext| {
+            cx.update(|window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            });
+        };
+        cx.run_until_parked();
+        draw(cx);
+        assert_eq!(server.request_count(), 0);
+
+        cx.update(open_auth_dialog);
+        draw(cx);
+        assert!(cx.debug_bounds("auth-to-signup").is_some());
+        assert!(cx.debug_bounds("auth-google").is_none());
+        cx.run_until_parked();
+        draw(cx);
+        assert_eq!(server.requests_to("GET", "/api/auth/providers"), 1);
+        assert_eq!(server.request_count(), 1);
+        assert!(cx.debug_bounds("auth-google").is_some());
+
+        // The welcome's Google button, of a service that does not offer it:
+        // the form.
+        server.set_google_enabled(false);
+        cx.update(open_auth_dialog_google);
+        cx.run_until_parked();
+        draw(cx);
+        assert!(cx.debug_bounds("auth-to-signup").is_some());
+        assert!(cx.debug_bounds("auth-google").is_none());
+        assert_eq!(cx.opened_url(), None);
+        server.set_google_enabled(true);
+        cx.update(open_auth_dialog_google);
+        cx.run_until_parked();
+        assert!(cx.opened_url().is_some());
+    }
+
     #[gpui::test]
     fn settings_account_sign_out_drains_before_revoking_token(cx: &mut TestAppContext) {
         use std::cell::RefCell;
@@ -2270,7 +2330,7 @@ mod tests {
     #[test]
     fn what_nobody_chose_stays_each_devices_own() {
         use dr_shell::settings::{
-            registry::{FONT_SIZE, LINE_HEIGHT},
+            registry::{FONT_SIZE, LINE_HEIGHT, UI_LOCALE},
             store::KEY_BINDINGS,
         };
         use serde_json::json;
@@ -2320,6 +2380,20 @@ mod tests {
         }
         assert_eq!(own(&on_phone, FONT_SIZE), None);
         assert_eq!(own(&on_computer, FONT_SIZE), None);
+
+        // X-jny-14: 「跟随系统」 chosen on one: neither has a language of its
+        // own, so each goes by its system.
+        on_computer.set(UI_LOCALE, json!("ja"), None).unwrap();
+        sync_preferences_blocking(&computer, &mut on_computer).unwrap();
+        sync_preferences_blocking(&phone, &mut on_phone).unwrap();
+        assert_eq!(own(&on_phone, UI_LOCALE), Some(json!("ja")));
+        on_phone.reset(UI_LOCALE, None);
+        for _ in 0..2 {
+            sync_preferences_blocking(&phone, &mut on_phone).unwrap();
+            sync_preferences_blocking(&computer, &mut on_computer).unwrap();
+        }
+        assert_eq!(own(&on_phone, UI_LOCALE), None);
+        assert_eq!(own(&on_computer, UI_LOCALE), None);
 
         // ⌘W closes a tab: no synced binding takes it from there.
         apply_synced_preference(
@@ -2531,6 +2605,11 @@ mod tests {
                 assert!(!copy.title.is_empty());
                 assert!(!copy.detail.is_empty());
             }
+            assert!(
+                !sync_status_copy(SyncCornerState::Paused, locale)
+                    .title
+                    .is_empty()
+            );
             for action in [
                 SyncStatusAction::Retry,
                 SyncStatusAction::SignIn,
@@ -2633,6 +2712,15 @@ mod tests {
             // Hosted off by the time it resolved: nothing to tell.
             reconcile_sync_problem_notifications(&failing, 8_000, None, cx);
             reconcile_sync_problem_notifications(&SyncHealthSnapshot::default(), 9_000, None, cx);
+            assert_eq!(rows(cx), vec![(restored.clone(), false)]);
+
+            // Paused is not back either.
+            reconcile_sync_problem_notifications(&failing, 10_000, None, cx);
+            let paused = SyncHealthSnapshot {
+                paused: true,
+                ..recovered.clone()
+            };
+            reconcile_sync_problem_notifications(&paused, 11_000, None, cx);
             assert_eq!(rows(cx), vec![(restored, false)]);
         });
     }
@@ -3541,6 +3629,57 @@ mod tests {
             vcx.run_until_parked();
         }
         assert!(svc.current_token().is_none());
+    }
+
+    /// SYN-026: paused, a sign-out nobody was asked about uploads nothing.
+    #[gpui::test]
+    fn a_paused_sign_out_does_not_upload(cx: &mut TestAppContext) {
+        use std::cell::Cell;
+
+        cx.executor().allow_parking();
+        let server = FakeAuthServer::start();
+        server.set_require_signup_verification(false);
+        let tmp = TempDir::new().expect("tempdir");
+        let svc = Arc::new(
+            AccountService::new(
+                server.config(),
+                tmp.path(),
+                "cc.drifting.next.dev",
+                Arc::new(SecretStore::in_memory()),
+            )
+            .expect("hosted service"),
+        );
+        svc.sign_up_email("林昭", "paused-out@example.test", "correct-horse-battery")
+            .expect("sign up");
+        let uploads = Rc::new(Cell::new(0));
+        cx.update(|cx| {
+            let _ = dr_ui::fonts::register(cx);
+            dr_shell::init(
+                shell_info(),
+                Services::default(),
+                SettingsFile::in_memory(),
+                cx,
+            );
+            init(Service::with_service(svc.clone()), cx);
+            apply_account_state(svc.state(), cx);
+            let uploads = Rc::clone(&uploads);
+            dr_shell::sync::set_before_account_action(cx, move |_| {
+                uploads.set(uploads.get() + 1);
+                Some(Box::pin(async { 0 }))
+            });
+            fake_sync_control(cx).0.borrow_mut().paused = true;
+        });
+        let window = cx.add_window(AccountSettingsView::new);
+        window
+            .update(cx, |_, window, cx| request_sign_out(window, cx))
+            .expect("window");
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while svc.current_token().is_some() {
+            assert!(std::time::Instant::now() < deadline, "the sign-out");
+            std::thread::sleep(Duration::from_millis(10));
+            cx.run_until_parked();
+        }
+        assert_eq!(uploads.get(), 0);
     }
 
     /// X-syn-2: Settings → Account inside the settings panel, which makes

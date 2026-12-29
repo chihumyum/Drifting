@@ -20,6 +20,10 @@
 //!   card that would open past the row's edge scrolls into view, and the
 //!   row takes no pointing until it has settled.
 //!
+//! - **With only a keyboard** (XPL-002): the row takes it as it drops, on
+//!   the open project's card. ← and → go along the cards, Tab also to its
+//!   head, Enter opens; Esc puts the row away and gives the keyboard back.
+//!
 //! The shell (`dr_shell::pages::set_projects`) mounts it at the window's
 //! top: it comes down over the title row too, as one sheet, with the
 //! traffic lights and the buttons beside them left on top. Esc, a press
@@ -27,7 +31,7 @@
 //! reads the shelf's own data (`book.shelf`, M25's covers and writing days)
 //! each time it drops.
 
-use std::rc::Rc;
+use std::{collections::HashMap, rc::Rc};
 
 use dr_i18n::{
     keys,
@@ -48,14 +52,15 @@ use dr_ui::{
     sand::{Icon, Readout},
     style::DrStyled,
     tokens::{Rgb, menu as m, motion, radius},
+    walk,
 };
 use dr_view_shelf_art::ShelfCover;
 use dr_workspace::WsEvent;
 use gpui::{
-    AnyElement, App, AppContext as _, Bounds, Context, ElementId, Entity, Focusable as _,
-    InteractiveElement, IntoElement, ParentElement, Pixels, Render, ScrollHandle, SharedString,
-    StatefulInteractiveElement, Styled, Task, WeakEntity, Window, div, prelude::FluentBuilder as _,
-    px,
+    AnyElement, App, AppContext as _, Bounds, ClickEvent, Context, ElementId, Entity, FocusHandle,
+    Focusable as _, InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Pixels, Render,
+    ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Task, WeakEntity, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 
 use crate::art::{self, ShelfArt};
@@ -95,7 +100,19 @@ pub struct Projects {
     drop: Tween,
     scroll: ScrollHandle,
     menu_open: bool,
+    /// 「导入 ▾」, and its menu when the keyboard opened it.
+    import_keys: FocusHandle,
+    menu_keys: FocusHandle,
+    /// The keyboard opened it and goes into it once it is drawn.
+    to_menu: bool,
     import_bounds: Entity<Option<Bounds<Pixels>>>,
+    /// The cards, by project, for the keyboard.
+    cards: HashMap<String, FocusHandle>,
+    /// The row dropped and its cards are still to come: the keyboard goes to
+    /// the first of them.
+    to_first: bool,
+    /// The card the keyboard was on when the row was last drawn.
+    on_card: Option<usize>,
     form: Option<Entity<NewProjectModal>>,
     _events: Option<dr_workspace::Subscription>,
     _store_events: Option<dr_store::LibrarySubscription>,
@@ -126,7 +143,13 @@ impl Projects {
             drop: Tween::still(1.0),
             scroll: ScrollHandle::new(),
             menu_open: false,
+            import_keys: cx.focus_handle(),
+            menu_keys: cx.focus_handle(),
+            to_menu: false,
             import_bounds: cx.new(|_| None),
+            cards: HashMap::new(),
+            to_first: false,
+            on_card: None,
             form: None,
             _events: None,
             _store_events: None,
@@ -182,6 +205,8 @@ impl Projects {
         self.menu_open = false;
         self.form = None;
         self.scroll.set_offset(gpui::point(px(0.0), px(0.0)));
+        self.to_first = !dr_ui::touch::is_phone(cx);
+        self.on_card = None;
         self.listen(cx);
         self.stale = true;
     }
@@ -197,6 +222,7 @@ impl Projects {
             let counts = match event {
                 WsEvent::Book(_) | WsEvent::Stats(_) => true,
                 WsEvent::SaveFailed(_)
+                | WsEvent::SaveWaits(_)
                 | WsEvent::Checkpoints(_)
                 | WsEvent::Layout(_)
                 | WsEvent::Rescued(_) => false,
@@ -304,7 +330,90 @@ impl Projects {
         books
     }
 
-    // Opening a card sideways.
+    // The keyboard.
+
+    /// The keyboard to the card `to` cards along from the one it is on, or
+    /// to the first from anywhere else in the row. Its card comes into view.
+    fn along(&mut self, to: isize, window: &mut Window, cx: &mut Context<Self>) {
+        let books = self.books(cx);
+        let Some(last) = books.len().checked_sub(1) else {
+            return;
+        };
+        let index = match self.card_with_keyboard(&books, window) {
+            Some(at) => at.saturating_add_signed(to).min(last),
+            None => 0,
+        };
+        let card = self.card_focus(&books[index].id, cx);
+        window.focus(&card, cx);
+        cx.notify();
+    }
+
+    fn card_with_keyboard(&self, books: &[ShelfBook], window: &Window) -> Option<usize> {
+        books.iter().position(|book| {
+            self.cards
+                .get(&book.id)
+                .is_some_and(|card| card.is_focused(window))
+        })
+    }
+
+    fn card_focus(&mut self, book: &str, cx: &mut Context<Self>) -> FocusHandle {
+        self.cards
+            .entry(book.to_owned())
+            .or_insert_with(|| cx.focus_handle())
+            .clone()
+    }
+
+    /// Where the keyboard goes as the row is drawn: to the first card once
+    /// the row dropped and has its cards, and into a menu it opened; a card it
+    /// came to is brought into view.
+    fn follow_keyboard(
+        &mut self,
+        books: &[ShelfBook],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.to_first
+            && let Some(ws) = self.ws.upgrade()
+        {
+            // The workspace took it from the page under the row, for the row.
+            let place = ws.read(cx).projects_focus();
+            let lent = ws.focus_handle(cx).is_focused(window);
+            let to = match books.first() {
+                Some(first) if lent || place.is_focused(window) => {
+                    self.to_first = false;
+                    Some(self.card_focus(&first.id, cx))
+                }
+                None if lent => Some(place),
+                _ => None,
+            };
+            if let Some(to) = to {
+                window.defer(cx, move |window, cx| window.focus(&to, cx));
+            }
+        }
+        if std::mem::take(&mut self.to_menu) {
+            let menu = self.menu_keys.clone();
+            window.defer(cx, move |window, cx| {
+                window.focus(&menu, cx);
+                walk::step(&menu, false, window, cx);
+            });
+        }
+        let on_card = self.card_with_keyboard(books, window);
+        if on_card != self.on_card {
+            self.on_card = on_card;
+            if let Some(index) = on_card
+                && window.last_input_was_keyboard()
+            {
+                self.scroll.scroll_to_item(before_items(cx) + index);
+            }
+        }
+    }
+
+    /// 「导入 ▾」's menu, and out of it back to the button.
+    fn set_menu(&mut self, open: bool, by_key: bool, cx: &mut Context<Self>) {
+        self.menu_open = open;
+        self.to_menu = open && by_key;
+        cx.notify();
+    }
 
     // Acting.
 
@@ -333,7 +442,7 @@ impl Projects {
 
     /// 「新建项目」: the same dialog as on 全部项目, holding the keyboard the
     /// same way (the open book's prose under it takes nothing; ↩ and ⌘↵
-    /// create; Esc closes the dialog and leaves the row down). Closing it
+    /// create, ↩ once Tab went to a control presses that; Esc closes the dialog and leaves the row down). Closing it
     /// gives the keyboard back to where it was.
     fn start_create(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.menu_open = false;
@@ -411,15 +520,16 @@ impl Render for Projects {
             self.reload(cx);
         }
         let books = self.books(cx);
+        let phone = dr_ui::touch::is_phone(cx);
+        if !phone {
+            self.follow_keyboard(&books, window, cx);
+        }
+        let walking = (!phone).then(walk::walking);
         let theme = Theme::of(window, cx);
         let p = theme.palette;
         let now = anim::now();
         // On a phone the shell moves the sheet: a finger may be on it.
-        let down = if dr_ui::touch::is_phone(cx) {
-            1.0
-        } else {
-            self.drop.value(now)
-        };
+        let down = if phone { 1.0 } else { self.drop.value(now) };
         anim::keep_going(!self.drop.settled(now), window);
 
         let head = head(self, window, cx);
@@ -436,8 +546,10 @@ impl Render for Projects {
             .pt(px(2.0))
             .pb(px(14.0));
         for book in books {
+            let keys = self.card_focus(&book.id, cx);
             row = row.child(card(
                 self,
+                &keys,
                 book.clone(),
                 book.id == current,
                 1.0,
@@ -474,7 +586,35 @@ impl Render for Projects {
                 ),
         );
         let menu = self.menu_open.then(|| import_menu(self, window, cx));
+        drop(walking);
         let form = self.form.clone();
+        let sheet = div().id("projects-sheet").size_full().child(body);
+        let place = self
+            .ws
+            .upgrade()
+            .map(|ws| ws.read(cx).projects_focus())
+            .filter(|_| !phone);
+        let sheet = match place {
+            Some(place) => {
+                let entity = cx.entity();
+                let sheet = sheet.on_key_down(move |e: &KeyDownEvent, window, cx| {
+                    if e.keystroke.modifiers.modified() {
+                        return;
+                    }
+                    let to = match e.keystroke.key.as_str() {
+                        "left" => -1,
+                        "right" => 1,
+                        "home" => isize::MIN,
+                        "end" => isize::MAX,
+                        _ => return,
+                    };
+                    cx.stop_propagation();
+                    entity.update(cx, |p, cx| p.along(to, window, cx));
+                });
+                walk::walk(sheet, &place).into_any_element()
+            }
+            None => sheet.into_any_element(),
+        };
         div()
             .id("projects")
             .w_full()
@@ -482,9 +622,12 @@ impl Render for Projects {
             .overflow_hidden()
             .occlude()
             .shadow(dr_ui::components::menu::float_shadow(p))
-            .child(body)
+            .child(sheet)
             .children(menu)
-            .children(form)
+            .children(form.map(|form| match phone {
+                true => form.into_any_element(),
+                false => walk::over(form).into_any_element(),
+            }))
     }
 }
 
@@ -494,8 +637,12 @@ fn head(projects: &Projects, window: &mut Window, cx: &mut Context<Projects>) ->
     let p = theme.palette;
     let s = theme.scale;
     let entity = cx.entity();
-    let link = |id: &'static str, selected: bool, window: &mut Window, cx: &mut App| {
-        glass::glass_box(
+    let link = |id: &'static str,
+                selected: bool,
+                keys: Option<&FocusHandle>,
+                window: &mut Window,
+                cx: &mut App| {
+        let row = glass::glass_box(
             id,
             GlassKind::Hidden,
             Mode::default(),
@@ -503,7 +650,12 @@ fn head(projects: &Projects, window: &mut Window, cx: &mut Context<Projects>) ->
             Spec::new(Tone::Clear, radius::MENU_ROW),
             window,
             cx,
-        )
+        );
+        let (id, round) = (id.into(), radius::MENU_ROW);
+        match keys {
+            Some(keys) => walk::stop_as(row, keys, &id, round, selected, window, cx),
+            None => walk::stop(row, &id, round, selected, window, cx),
+        }
         .h(px(28.0))
         .px(px(8.0))
         .flex()
@@ -519,7 +671,7 @@ fn head(projects: &Projects, window: &mut Window, cx: &mut Context<Projects>) ->
     };
     let all = {
         let entity = entity.clone();
-        link("projects-all", false, window, cx)
+        link("projects-all", false, None, window, cx)
             .weight(weight::MEDIUM)
             .aria_label(t(cx, keys::all_projects::TITLE))
             .on_click(move |_, window, cx| {
@@ -534,7 +686,7 @@ fn head(projects: &Projects, window: &mut Window, cx: &mut Context<Projects>) ->
     };
     let new = {
         let entity = entity.clone();
-        link("projects-new", projects.form.is_some(), window, cx)
+        link("projects-new", projects.form.is_some(), None, window, cx)
             .debug_selector(|| "projects-new".into())
             .aria_label(t(cx, keys::all_projects::NEW_PROJECT))
             .on_click(move |_, window, cx| entity.update(cx, |p, cx| p.start_create(window, cx)))
@@ -543,13 +695,13 @@ fn head(projects: &Projects, window: &mut Window, cx: &mut Context<Projects>) ->
     };
     let import = {
         let entity = entity.clone();
-        link("projects-import", projects.menu_open, window, cx)
+        let keys = Some(&projects.import_keys);
+        link("projects-import", projects.menu_open, keys, window, cx)
+            .debug_selector(|| "projects-import".into())
             .aria_label(t(cx, keys::user_menu::IMPORT))
-            .on_click(move |_, _, cx| {
-                entity.update(cx, |p, cx| {
-                    p.menu_open = !p.menu_open;
-                    cx.notify();
-                })
+            .on_click(move |e, _, cx| {
+                let by_key = matches!(e, ClickEvent::Keyboard(_));
+                entity.update(cx, |p, cx| p.set_menu(!p.menu_open, by_key, cx))
             })
             .child(overlay::probe(projects.import_bounds.clone()))
             .child(dr_ui::sand::icon(Icon::ArrowIn, 14.0, p.ink(3).solid()))
@@ -580,6 +732,7 @@ fn head(projects: &Projects, window: &mut Window, cx: &mut Context<Projects>) ->
 /// One project: its cover, name and last change; opened sideways, the rest.
 fn card(
     projects: &Projects,
+    keys: &FocusHandle,
     book: ShelfBook,
     current: bool,
     open: f32,
@@ -702,33 +855,35 @@ fn card(
             .overflow_hidden()
             .child(more(projects, &book, open, window, cx))
     });
+    let card_id = ElementId::Name(format!("projects-card-{}", book.id).into());
     let glass = glass::glass_box(
-        ElementId::Name(format!("projects-card-{}", book.id).into()),
+        card_id.clone(),
         GlassKind::Hidden,
         Mode::default(),
         current,
         Spec::new(Tone::Clear, radius::SM),
         window,
         cx,
-    )
-    .flex_none()
-    .p(px(6.0))
-    .flex()
-    .flex_row()
-    .cursor_pointer()
-    .role(gpui::Role::Button)
-    .aria_label(tf(
-        cx,
-        keys::project_picker::desk::OPEN,
-        &[("name", &title)],
-    ))
-    .debug_selector({
-        let id = book.id.clone();
-        move || format!("projects-card-{id}")
-    })
-    .on_click(move |_, window, cx| entity.update(cx, |p, cx| p.open_book(&id, window, cx)))
-    .child(lead)
-    .children(more);
+    );
+    let glass = walk::stop_as(glass, keys, &card_id, radius::SM, current, window, cx)
+        .flex_none()
+        .p(px(6.0))
+        .flex()
+        .flex_row()
+        .cursor_pointer()
+        .role(gpui::Role::Button)
+        .aria_label(tf(
+            cx,
+            keys::project_picker::desk::OPEN,
+            &[("name", &title)],
+        ))
+        .debug_selector({
+            let id = book.id.clone();
+            move || format!("projects-card-{id}")
+        })
+        .on_click(move |_, window, cx| entity.update(cx, |p, cx| p.open_book(&id, window, cx)))
+        .child(lead)
+        .children(more);
     div()
         .id(ElementId::Name(
             format!("projects-card-place-{}", book.id).into(),
@@ -1009,9 +1164,24 @@ fn heat(days: &[u64], color: Rgb, p: &dr_ui::tokens::color::Palette) -> AnyEleme
 
 /// 「导入 ▾」's menu: a project file, or a Drifting 0.1 library.
 fn import_menu(projects: &Projects, window: &mut Window, cx: &mut Context<Projects>) -> AnyElement {
-    let _ = window;
     let anchor = *projects.import_bounds.read(cx);
     let entity = cx.entity();
+    // Esc closes the menu alone, and the keyboard goes back to its button.
+    let shut = cx.entity();
+    let escape = overlay::escape(
+        "projects-import-escape",
+        window,
+        cx,
+        move |_, window, cx| {
+            shut.update(cx, |p, cx| {
+                let within = p.menu_keys.contains_focused(window, cx);
+                p.set_menu(false, false, cx);
+                if within {
+                    window.focus(&p.import_keys, cx);
+                }
+            })
+        },
+    );
     let pick = move |legacy: bool| {
         let entity = entity.clone();
         move |_: &gpui::ClickEvent, window: &mut Window, cx: &mut App| {
@@ -1048,6 +1218,27 @@ fn import_menu(projects: &Projects, window: &mut Window, cx: &mut Context<Projec
             gap: m::HOVER_CARD_GAP,
         },
         None => Place::Center,
+    };
+    let keys = projects.menu_keys.clone();
+    let menu = div()
+        .id("projects-import-keys")
+        .on_key_down(move |e: &KeyDownEvent, window, cx| {
+            let back = match e.keystroke.key.as_str() {
+                "up" => true,
+                "down" => false,
+                _ => return,
+            };
+            if !e.keystroke.modifiers.modified() {
+                cx.stop_propagation();
+                walk::step(&keys, back, window, cx);
+            }
+        })
+        .child(menu)
+        .child(escape);
+    let menu = if dr_ui::touch::is_phone(cx) {
+        menu.into_any_element()
+    } else {
+        walk::walk(menu, &projects.menu_keys).into_any_element()
     };
     overlay::float_in_dialog(place, menu).into_any_element()
 }

@@ -263,7 +263,8 @@
       "notProject": "這不是 Drifting 匯出的專案。",
       "tooLarge": "這個專案太大，無法匯入。",
       "unreadable": "有 {{count}} 篇內容讀不出來，沒有帶上：{{names}}。",
-      "wholeLibrary": "這是整個資料庫的備份，不是單一專案。要用它，請到「設定 → 本機資料」點「選擇備份…」。"
+      "wholeLibrary": "這是整個資料庫的備份，不是單一專案。要用它，請到「設定 → 本機資料」點「選擇備份…」。",
+      "withConversations": "包含這個專案的 Agent 對話。"
     },
     "trashEmpty": "最近沒有刪除的專案。",
     "trashSub": "專案會在這裡保留 30 天，到期後自動永久刪除。"
@@ -429,6 +430,11 @@
   },
   "consentCard": {
     "crashReports": "應用程式會傳送故障報告，協助修正問題；電腦上的當機報告可能夾帶幾句正在處理的書稿文字。可在「設定 → 本機資料 → 資料使用」關閉。"
+  },
+  "conversationDelete": {
+    "elsewhere": "其他裝置和雲端也會一併刪除，無法復原。",
+    "here": "刪除後無法復原。",
+    "title": "刪除此對話？"
   },
   "customModule": {
     "countOf": "{{count}} 個{{name}}"
@@ -728,7 +734,9 @@
         "already_in_library": "新資料庫裡已經有這本書，沒有動",
         "carries_on": "沒匯入完，再匯入一次這個資料庫會接著匯入",
         "differences": "有 {{count}} 處和舊版不完全一樣",
-        "from_caches": "有 {{count}} 篇照快取匯入，可能少了最後幾秒的字"
+        "from_caches": "有 {{count}} 篇照快取匯入，可能少了最後幾秒的字",
+        "waits": "已寫好的專案要等其餘的也匯入完，才會出現在「全部專案」裡。",
+        "written": "已寫好"
       }
     },
     "v3": {
@@ -798,6 +806,7 @@
     "h2": "H2",
     "h3": "H3",
     "invalidValue": "值無效",
+    "libraryInUse": "另一個程式正在使用資料庫",
     "newPatch": "新增補丁",
     "notStored": "{{where}} 沒存上：{{why}}",
     "quote": "引用",
@@ -812,6 +821,15 @@
     "keyPlaceholder": "欄位",
     "removeRow": "移除此列",
     "valuePlaceholder": "內容"
+  },
+  "leftOver": {
+    "agents": "外部 Agent 連線",
+    "failed": "沒能全部移除，請再試一次。",
+    "folder": "Markdown 資料夾（移除後，裡面的檔案都還在）",
+    "keep": "繼續使用",
+    "keys": "模型金鑰",
+    "remove": "全部移除",
+    "title": "上一個帳號在這台裝置上留下了："
   },
   "leftSidebar": {
     "groups": {
@@ -1228,7 +1246,7 @@
     "copied": "已複製位置連結"
   },
   "preAlphaGuide": {
-    "title": "歡迎使用 Drifting Alpha"
+    "title": "歡迎使用 Drifting"
   },
   "projectAgent": {
     "cardActionLabel": "{{title}}，{{action}}",
@@ -1359,6 +1377,7 @@
       "fri": "週五",
       "label": "寫作熱度圖",
       "mon": "週一",
+      "notYetToday": "今天還沒寫",
       "streak": "連續寫作",
       "summary": "過去一年寫了 {{words}} 字，共寫作 {{days}} 天",
       "today": "今天",
@@ -1501,8 +1520,6 @@
   },
   "settings": {
     "about": {
-      "channel": "發行通道",
-      "channelPreAlpha": "Alpha",
       "contact": "聯絡",
       "credits": "致謝與授權",
       "emailTeam": "寄電子郵件給團隊",
@@ -1510,7 +1527,7 @@
       "feedback": "意見回饋…",
       "fonts": "字型",
       "knownIssues": "已知問題",
-      "knownIssuesDesc": "目前 Alpha 版的已知限制",
+      "knownIssuesDesc": "目前版本的已知限制",
       "license": "用戶端授權",
       "licenseDesc": "GNU AGPL 第 3 版或更新版本",
       "openSource": "開放原始碼相依套件",
@@ -1519,7 +1536,7 @@
       "sub": "極致寫作體驗",
       "submitFeedback": "提交意見回饋",
       "submitFeedbackDesc": "可包含去除敏感資訊的診斷摘要，絕不包含書稿文字。",
-      "support": "Alpha 支援",
+      "support": "支援",
       "supportDesc": "疑難排解與安全回報說明",
       "tagline": "獻給深夜仍清醒寫作的人。",
       "title": "Drifting",
@@ -1552,7 +1569,7 @@
         "add": "新增伺服器",
         "addTitle": "新增 MCP 伺服器",
         "args": "參數（每行一個）",
-        "command": "執行檔絕對路徑",
+        "command": "指令，或執行檔的絕對路徑",
         "cwd": "工作目錄絕對路徑（選填）",
         "deleteConfirm": "刪除 MCP 伺服器「{{name}}」？相關持續授權也會撤銷。",
         "disable": "停用",
@@ -1587,6 +1604,7 @@
           "closed": "連線中斷了，重新連線後可以再用。",
           "credential": "讀不到存下的機密值，請編輯後重新填一次。",
           "entries": "環境變數和標頭每行寫一個 NAME=value，名稱不能重複。",
+          "missing": "找不到 {{name}}。請確認它已經安裝，或寫它的絕對路徑。",
           "name": "請寫一個名稱，不要太長。",
           "other": "沒有成功（{{detail}}）。",
           "silent": "沒有回應。",
@@ -1663,7 +1681,6 @@
       "interface_text_size": "介面文字大小",
       "interface_text_size_desc": "調整這部裝置的桌面介面文字；書稿文字使用編輯器的字級。",
       "interface_text_small": "較小",
-      "interface_text_smallest": "最小",
       "interface_text_standard": "標準",
       "light": "淺色",
       "reduce_motion": "關閉動態效果",
@@ -2028,6 +2045,19 @@
       "unavailable": "此版本沒有更新簽署金鑰，無法檢查更新。從 GitHub 下載的發行版可使用更新功能。"
     }
   },
+  "shareLink": {
+    "failed": "操作未完成。請檢查連線後重試。",
+    "listEmpty": "尚未分享任何內容",
+    "open": "開啟",
+    "reauth": "登入已過期，請重新登入後再試。",
+    "stop": "停止分享"
+  },
+  "sharedLinks": {
+    "elsewhere": "不在這台裝置上的專案",
+    "stopAbout": "連結會失效，停止後無法復原。",
+    "stopTitle": "停止分享「{{title}}」？",
+    "title": "已分享的連結"
+  },
   "shell_ui": {
     "add_fact": "新增欄位",
     "back_plain": "返回",
@@ -2373,6 +2403,10 @@
     "entry_count": "{{count}} 項",
     "expandTimeline": "展開底欄",
     "external_unread": "外部未讀變更",
+    "focusOtherHalf": {
+      "desc": "分欄時，在左右兩欄之間切換",
+      "label": "切換到另一欄"
+    },
     "grid": "網格",
     "hideOutline": "隱藏目錄",
     "islands": "島嶼",
@@ -2396,6 +2430,14 @@
     "toggleBottomPanel": {
       "desc": "顯示或隱藏底欄",
       "label": "切換底欄"
+    },
+    "toggleProjects": {
+      "desc": "顯示或隱藏視窗頂端的那一列專案",
+      "label": "切換全部專案"
+    },
+    "toggleSplit": {
+      "desc": "與旁邊的分頁左右並排；已經分欄時關閉目前這一欄",
+      "label": "分欄 / 關閉分欄"
     },
     "trash": "移至最近刪除",
     "turnOffLevelBody_other": "下面的 {{count}} 個條目會移至最近刪除。",
@@ -2467,6 +2509,7 @@
     "collapseAll": "全部收起",
     "currentSection": "當前",
     "empty": "無檔案",
+    "emptyTrashTitle": "清空「最近刪除」？",
     "empty_trash": "清空",
     "expandAll": "全部展開",
     "fileCount_other": "{{count}} 個檔案",
@@ -2500,6 +2543,10 @@
     "pickFromLibrary": "從素材庫挑…",
     "proseCaptionPlaceholder": "圖注",
     "purge": "永久刪除",
+    "purgeEntries_other": "{{count}} 個條目會永久刪除，無法復原。",
+    "purgeFiles_other": "{{count}} 個檔案會永久刪除，無法復原。",
+    "purgeFinal": "無法復原。",
+    "purgeTitle": "永久刪除「{{name}}」？",
     "removeFromHere": "從這裡拿走",
     "removeFromProse": "從正文拿走",
     "rename": "改名",
@@ -2512,6 +2559,7 @@
     "slashImageOrPdf": "圖片或 PDF…",
     "someSkipped": "有 {{count}} 個檔案沒放進來：{{names}}",
     "topLevel": "最外層",
+    "trashKept": "條目會一直留在這裡，不會自動刪除。",
     "trashSection": "最近刪除",
     "unreadable": "圖片壞了，讀不出來",
     "usageCount_other": "{{count}} 處",

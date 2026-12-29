@@ -540,8 +540,8 @@ pub fn book_list(host: &PageViewHost, window: &mut Window, cx: &mut App) -> AnyE
                                     cx.notify();
                                 })
                             },
-                            Some(Rc::new(move |_, cx| {
-                                super::trash::purge_mount(&empty_host, &TabMount::Book, cx);
+                            Some(Rc::new(move |window, cx| {
+                                super::trash::ask_empty(&empty_host, &TabMount::Book, window, cx);
                             })),
                             window,
                             cx,

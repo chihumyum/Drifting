@@ -635,9 +635,6 @@ impl Workspace {
                 report_selection(&prose, cx);
                 ws.caret_moved(&prose, cx);
             }
-            if matches!(event, EditorEvent::Edited { .. }) {
-                ws.wrote_in_text();
-            }
         });
         page._events.push(selection);
         // Leaving the text: the edited chapters' patch sources are checked.
@@ -1270,6 +1267,13 @@ impl Workspace {
         if in_editor {
             self.gave_focus = focused.clone();
         }
+        let in_text = focused.as_ref().is_some_and(|handle| {
+            let texts = self.all_prose(cx);
+            texts.iter().any(|p| p.focus_handle(cx) == *handle)
+        });
+        if !in_text {
+            self.comments_beside(cx);
+        }
         // The notifications, the account menu and the row of projects have
         // nothing to type in: while one of them is open the keyboard is not
         // with what lies behind it, and goes back there as it closes.
@@ -1294,9 +1298,11 @@ impl Workspace {
                 || self.find.is_some();
             if let Some(lent) = self.keyboard_lent.take()
                 && !taken
-                && focused
-                    .as_ref()
-                    .is_none_or(|now| *now == self.focus || !self.focus.contains(now, window))
+                && focused.as_ref().is_none_or(|now| {
+                    *now == self.focus
+                        || self.projects_focus.contains(now, window)
+                        || !self.focus.contains(now, window)
+                })
             {
                 match lent.filter(|handle| self.focus.contains(handle, window)) {
                     Some(handle) => {
@@ -1446,6 +1452,15 @@ impl Workspace {
     /// keyboard up.
     pub(crate) fn refocus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.focused_editor = None;
+        // A dialog over settings closed: back to the control it came from.
+        if self.dialog.is_none()
+            && let Some(from) = self.dialog_from.take()
+            && self.focus.contains(&from, window)
+        {
+            window.focus(&from, cx);
+            cx.notify();
+            return;
+        }
         let was = self
             .gave_focus
             .clone()

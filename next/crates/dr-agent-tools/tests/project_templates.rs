@@ -37,7 +37,7 @@ impl Fixture {
         Self {
             ws,
             book,
-            tools: AgentTools::new(),
+            tools: AgentTools::with_custom_modules(),
             _dir: dir,
         }
     }
@@ -92,7 +92,12 @@ fn family(names: impl IntoIterator<Item = String>) -> BTreeSet<String> {
 fn the_catalog_offers_project_templates_through_list_get_and_save_only() {
     let f = Fixture::new();
     let open: BTreeSet<String> = OPEN.iter().map(|name| (*name).to_owned()).collect();
-    let base = Catalog::new();
+    // The first release names none of them: the App shows the author none.
+    for released in [Catalog::new(), Catalog::for_book(&f.ws, &f.book).unwrap()] {
+        let entries = released.entries().iter().map(|e| e.name.clone());
+        assert_eq!(family(entries), BTreeSet::new());
+    }
+    let base = Catalog::with_custom_modules();
     let book = f.tools.catalog_for_book(&f.ws, &f.book).unwrap();
     for catalog in [&base, &*book] {
         assert_eq!(

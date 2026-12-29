@@ -2098,6 +2098,14 @@ impl<'a> BookViewV3<'a> {
         super::linked_text::read_rich(&map, "body")
     }
 
+    /// Whether a TODO marker's comment still takes the words of its line: not
+    /// once somebody wrote other words in it, nor one from before this was
+    /// kept.
+    pub fn comment_follows_line(&self, id: &CommentId) -> bool {
+        entity(self.doc, book_v3::COMMENTS, id.as_str())
+            .is_some_and(|v| F(&v).get("follows_line") == Some(&LoroValue::Bool(true)))
+    }
+
     /// A comment's rich body resolved against `entries` and the workspace's
     /// `allow_auto_links` switch (`kernel-v5.md` §16, §19), matching
     /// [`Self::resolve_linked_text`].

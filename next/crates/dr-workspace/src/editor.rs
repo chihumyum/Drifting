@@ -234,8 +234,10 @@ impl ProseSession {
     /// `f` did is in the document all the same, and the holder stores it
     /// before it takes anything else: this answers with what `f` did, as the
     /// editor's caret and undo steps follow the document, and
-    /// [`crate::WsEvent::SaveFailed`] says that it waits. An `Err` means
-    /// `f` did not run, or refused.
+    /// [`crate::WsEvent::SaveFailed`] says that it waits. While another
+    /// program has the library it answers so without waiting for that
+    /// program, and says [`crate::WsEvent::SaveWaits`]. An `Err` means `f`
+    /// did not run, or refused.
     pub fn edit_shown<R, F>(&self, f: F) -> Result<R>
     where
         F: FnOnce(&mut ProseTxn<'_>) -> dr_doc::Result<R> + Send + 'static,
@@ -272,11 +274,13 @@ impl ProseSession {
     {
         let done = Arc::new(Mutex::new(None));
         let kept = done.clone();
-        let result = self.write(move |doc| {
+        self.take_turn();
+        let result = holder::write_shown(&self.slot.handle, move |doc| {
             let r = f(doc)?;
             *lock(&kept) = Some(r.clone());
             Ok(r)
         });
+        self.say_what_waits(&result);
         result.or_else(|e| match lock(&done).take() {
             Some(r) => {
                 log::warn!("{}: an edit waits to be stored: {e}", self.slot.doc);
@@ -293,13 +297,22 @@ impl ProseSession {
     {
         self.take_turn();
         let result = holder::write(&self.slot.handle, dr_store::Origin::User, None, f);
-        if result.is_err()
+        self.say_what_waits(&result);
+        result
+    }
+
+    /// An edit that is in the document and not stored: says so.
+    fn say_what_waits<R>(&self, result: &Result<R>) {
+        if let Err(e) = result
             && self.slot.handle.has_unpersisted()
             && let (Some(ws), Some(book)) = (self.workspace.upgrade(), self.slot.book.clone())
         {
-            crate::events::publish(&ws.bus, &crate::WsEvent::SaveFailed(book));
+            let event = match e {
+                WsError::Store(e) if e.is_in_use_elsewhere() => crate::WsEvent::SaveWaits(book),
+                _ => crate::WsEvent::SaveFailed(book),
+            };
+            crate::events::publish(&ws.bus, &event);
         }
-        result
     }
 
     /// Undo the author's last step; false when there is none. Like

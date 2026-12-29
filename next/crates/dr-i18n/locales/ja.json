@@ -264,7 +264,8 @@
       "notProject": "Drifting で書き出したプロジェクトではありません。",
       "tooLarge": "プロジェクトが大きすぎて読み込めません。",
       "unreadable": "読み取れなかった{{count}}件は含まれていません：{{names}}。",
-      "wholeLibrary": "これはライブラリ全体のバックアップで、1 つのプロジェクトではありません。使うには「設定 → ローカルデータ」で「バックアップを選択…」を押してください。"
+      "wholeLibrary": "これはライブラリ全体のバックアップで、1 つのプロジェクトではありません。使うには「設定 → ローカルデータ」で「バックアップを選択…」を押してください。",
+      "withConversations": "このプロジェクトのAgentとの会話も含まれています。"
     },
     "trashEmpty": "最近削除したプロジェクトはありません。",
     "trashSub": "プロジェクトはここに 30 日間保管され、その後完全に削除されます。"
@@ -430,6 +431,11 @@
   },
   "consentCard": {
     "crashReports": "問題の修正に役立てるため、障害レポートを送信します。パソコンでのクラッシュレポートには、処理中だった原稿の一部が混じることがあります。「設定 → ローカルデータ → データの利用」で無効にできます。"
+  },
+  "conversationDelete": {
+    "elsewhere": "ほかのデバイスとクラウドからも削除され、元に戻せません。",
+    "here": "削除すると元に戻せません。",
+    "title": "この会話を削除しますか？"
   },
   "customModule": {
     "countOf": "{{name}} {{count}} 件"
@@ -729,7 +735,9 @@
         "already_in_library": "すでにライブラリにあるため、そのままにしました",
         "carries_on": "途中で止まりました。このライブラリをもう一度インポートすると続きから取り込みます",
         "differences": "{{count}} 箇所が旧版と完全には同じではありません",
-        "from_caches": "{{count}} 件の本文をキャッシュからインポートしました。最後の数秒が抜けているかもしれません"
+        "from_caches": "{{count}} 件の本文をキャッシュからインポートしました。最後の数秒が抜けているかもしれません",
+        "waits": "「準備完了」のプロジェクトは、残りもすべて読み込むと「すべてのプロジェクト」に表示されます。",
+        "written": "準備完了"
       }
     },
     "v3": {
@@ -799,6 +807,7 @@
     "h2": "H2",
     "h3": "H3",
     "invalidValue": "無効な値",
+    "libraryInUse": "別のプログラムがライブラリを使用しています",
     "newPatch": "パッチを追加",
     "notStored": "{{where}} は保存されていません：{{why}}",
     "quote": "引用",
@@ -813,6 +822,15 @@
     "keyPlaceholder": "項目",
     "removeRow": "行を削除",
     "valuePlaceholder": "内容"
+  },
+  "leftOver": {
+    "agents": "外部Agentの接続",
+    "failed": "一部を削除できませんでした。もう一度お試しください。",
+    "folder": "Markdownフォルダ（削除しても中のファイルは残ります）",
+    "keep": "このまま使う",
+    "keys": "モデルのキー",
+    "remove": "すべて削除",
+    "title": "前のアカウントがこのデバイスに残したもの："
   },
   "leftSidebar": {
     "groups": {
@@ -1229,7 +1247,7 @@
     "copied": "位置リンクをコピーしました"
   },
   "preAlphaGuide": {
-    "title": "Drifting Alphaへようこそ"
+    "title": "Driftingへようこそ"
   },
   "projectAgent": {
     "cardActionLabel": "{{title}}、{{action}}",
@@ -1360,6 +1378,7 @@
       "fri": "金",
       "label": "執筆ヒートマップ",
       "mon": "月",
+      "notYetToday": "今日はまだ",
       "streak": "連続執筆",
       "summary": "過去1年間で{{words}}語、{{days}}日間執筆",
       "today": "今日",
@@ -1502,8 +1521,6 @@
   },
   "settings": {
     "about": {
-      "channel": "リリースチャンネル",
-      "channelPreAlpha": "Alpha",
       "contact": "連絡先",
       "credits": "謝辞とライセンス",
       "emailTeam": "チームにメールする",
@@ -1511,7 +1528,7 @@
       "feedback": "フィードバック…",
       "fonts": "フォント",
       "knownIssues": "既知の問題",
-      "knownIssuesDesc": "現在のAlpha版の既知の制限",
+      "knownIssuesDesc": "現在のバージョンの既知の制限",
       "license": "クライアントのライセンス",
       "licenseDesc": "GNU AGPL v3以降",
       "openSource": "オープンソースの依存ライブラリ",
@@ -1520,7 +1537,7 @@
       "sub": "最高の執筆体験を",
       "submitFeedback": "フィードバックを送る",
       "submitFeedbackDesc": "機密情報を除いた診断概要を添付できます。原稿は含みません。",
-      "support": "Alphaサポート",
+      "support": "サポート",
       "supportDesc": "問題の解決方法と安全な報告手順",
       "tagline": "夜更けまで書き続ける人へ。",
       "title": "Drifting",
@@ -1553,7 +1570,7 @@
         "add": "サーバーを追加",
         "addTitle": "MCPサーバーを追加",
         "args": "引数（1行に1つ）",
-        "command": "実行ファイルの絶対パス",
+        "command": "コマンド、または実行ファイルの絶対パス",
         "cwd": "作業ディレクトリの絶対パス（任意）",
         "deleteConfirm": "MCPサーバー「{{name}}」を削除しますか？継続許可も取り消されます。",
         "disable": "無効化",
@@ -1588,6 +1605,7 @@
           "closed": "接続が切れました。再接続するとまた使えます。",
           "credential": "保存した機密値を読み取れません。編集して入力し直してください。",
           "entries": "環境変数とヘッダーは1行に1つ NAME=value で書きます。同じ名前は使えません。",
+          "missing": "{{name}} が見つかりません。インストールされているか確認するか、絶対パスで書いてください。",
           "name": "名前を入力してください。長すぎる名前は使えません。",
           "other": "うまくいきませんでした（{{detail}}）。",
           "silent": "応答がありません。",
@@ -1664,7 +1682,6 @@
       "interface_text_size": "画面の文字サイズ",
       "interface_text_size_desc": "この端末のデスクトップ画面の文字サイズを調整します。原稿にはエディタの文字サイズが適用されます。",
       "interface_text_small": "小さめ",
-      "interface_text_smallest": "最小",
       "interface_text_standard": "標準",
       "light": "ライト",
       "reduce_motion": "アニメーションをオフにする",
@@ -2029,6 +2046,19 @@
       "unavailable": "このビルドには更新署名キーがなく、更新を確認できません。GitHubからダウンロードしたリリース版では利用できます。"
     }
   },
+  "shareLink": {
+    "failed": "完了できませんでした。接続を確認して再試行してください。",
+    "listEmpty": "共有中の内容はありません",
+    "open": "開く",
+    "reauth": "ログインの有効期限が切れました。再度ログインしてお試しください。",
+    "stop": "共有を停止"
+  },
+  "sharedLinks": {
+    "elsewhere": "このデバイスにないプロジェクト",
+    "stopAbout": "リンクは無効になり、元に戻せません。",
+    "stopTitle": "「{{title}}」の共有を停止しますか？",
+    "title": "共有中のリンク"
+  },
   "shell_ui": {
     "add_fact": "項目を追加",
     "back_plain": "戻る",
@@ -2374,6 +2404,10 @@
     "entry_count": "{{count}} 件",
     "expandTimeline": "下部パネルを展開",
     "external_unread": "未読の外部編集",
+    "focusOtherHalf": {
+      "desc": "分割中に左右のペインを行き来します",
+      "label": "もう一方のペインへ移動"
+    },
     "grid": "グリッド",
     "hideOutline": "目次を非表示",
     "islands": "アイランド",
@@ -2397,6 +2431,14 @@
     "toggleBottomPanel": {
       "desc": "下部パネルを表示・非表示にします",
       "label": "下部パネルを切り替え"
+    },
+    "toggleProjects": {
+      "desc": "ウィンドウ上部のプロジェクトの列を表示・非表示にします",
+      "label": "すべてのプロジェクトを切り替え"
+    },
+    "toggleSplit": {
+      "desc": "隣のタブと左右に並べます。分割中は現在のペインを閉じます",
+      "label": "分割 / 分割を閉じる"
     },
     "trash": "最近削除した項目に移動",
     "turnOffLevelBody_other": "下の {{count}} 件の項目は最近削除した項目に移動します。",
@@ -2468,6 +2510,7 @@
     "collapseAll": "すべて折りたたむ",
     "currentSection": "現在",
     "empty": "ファイルなし",
+    "emptyTrashTitle": "「最近削除した項目」を空にしますか？",
     "empty_trash": "空にする",
     "expandAll": "すべて展開",
     "fileCount_other": "{{count}} 件のファイル",
@@ -2501,6 +2544,10 @@
     "pickFromLibrary": "素材ライブラリから選択…",
     "proseCaptionPlaceholder": "キャプション",
     "purge": "完全に削除",
+    "purgeEntries_other": "{{count}} 件の項目を完全に削除します。取り消せません。",
+    "purgeFiles_other": "{{count}} 件のファイルを完全に削除します。取り消せません。",
+    "purgeFinal": "取り消せません。",
+    "purgeTitle": "「{{name}}」を完全に削除しますか？",
     "removeFromHere": "ここから外す",
     "removeFromProse": "本文から外す",
     "rename": "名前を変更",
@@ -2513,6 +2560,7 @@
     "slashImageOrPdf": "画像または PDF…",
     "someSkipped": "{{count}} 個のファイルを追加できませんでした：{{names}}",
     "topLevel": "最上位",
+    "trashKept": "項目はここに残り、自動では削除されません。",
     "trashSection": "最近削除した項目",
     "unreadable": "画像が壊れていて読めません",
     "usageCount_other": "{{count}} 箇所",

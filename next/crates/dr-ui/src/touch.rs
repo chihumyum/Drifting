@@ -21,9 +21,11 @@
 //!   smaller, what is between them staying there.
 //! - **A page over the window** ([`Page`]), which a finger takes off again.
 //! - **The line being written in** ([`in_sight`]): it stays over the keyboard.
+//! - **A small control** ([`reach`]): a finger beside it hits it too.
 
 mod moving;
 mod pinch;
+mod reach;
 mod reading;
 mod writing;
 
@@ -43,6 +45,7 @@ use gpui::{
 };
 use moving::{Lift, Moving, leave, taken_along};
 pub use pinch::{Fingers, Pinch, pinches};
+pub use reach::{LEAST, reach};
 pub use reading::reads;
 pub(crate) use writing::here as writes_here;
 pub use writing::{InSight, in_sight};
@@ -696,8 +699,24 @@ pub fn lifts() -> impl IntoElement {
                     _ => caught.set(Some((at, moved))),
                 }
             });
+            window.on_mouse_event(|e: &MouseDownEvent, phase, window, cx| {
+                if phase == DispatchPhase::Capture
+                    && e.button == MouseButton::Left
+                    && reach::down(e.position, window, cx)
+                {
+                    cx.stop_propagation();
+                }
+            });
             window.on_mouse_event(|_: &MouseUpEvent, phase, window, cx| {
-                if phase == DispatchPhase::Capture && window.last_input_was_touch() {
+                if phase != DispatchPhase::Capture {
+                    return;
+                }
+                if let Some(at) = reach::up(cx) {
+                    cx.stop_propagation();
+                    window.defer(cx, move |window, cx| tap(at, window, cx));
+                    return;
+                }
+                if window.last_input_was_touch() {
                     hand_on(nowhere(), window, cx);
                 }
             });
@@ -710,6 +729,7 @@ pub fn lifts() -> impl IntoElement {
             lies.workspace.set(false);
             lies.page.set(false);
         }))
+        .child(canvas(|_, _, cx| reach::begin(cx), |_, _, _, _| {}).absolute())
         .child(listens)
 }
 

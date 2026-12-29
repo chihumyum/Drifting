@@ -127,7 +127,8 @@
       "tooLarge": "Ce projet est trop volumineux pour être importé.",
       "noRoom": "Espace insuffisant dans le cloud ({{used}} sur {{quota}} utilisés) : le projet n’a pas été importé. Supprimez les pièces jointes ou projets inutiles, puis réessayez.",
       "wholeLibrary": "C’est la sauvegarde d’une bibliothèque entière, pas d’un seul projet. Pour l’utiliser, allez dans Réglages → Données locales et cliquez sur « Choisir une sauvegarde… ».",
-      "unreadable": "{{count}} éléments illisibles n’ont pas été inclus : {{names}}."
+      "unreadable": "{{count}} éléments illisibles n’ont pas été inclus : {{names}}.",
+      "withConversations": "Contient les conversations avec Agent de ce projet."
     },
     "trashEmpty": "Aucun projet supprimé récemment.",
     "trashSub": "Les projets restent ici 30 jours, puis sont supprimés définitivement."
@@ -346,7 +347,9 @@
         "differences_one": "{{count}} endroit n’est pas tout à fait comme dans la version 0.1",
         "differences_other": "{{count}} endroits ne sont pas tout à fait comme dans la version 0.1",
         "from_caches_one": "{{count}} texte vient de son cache ; ses dernières secondes manquent peut-être",
-        "from_caches_other": "{{count}} textes viennent de leur cache ; leurs dernières secondes manquent peut-être"
+        "from_caches_other": "{{count}} textes viennent de leur cache ; leurs dernières secondes manquent peut-être",
+        "written": "Prêt",
+        "waits": "Les projets marqués « Prêt » apparaîtront dans « Tous les projets » une fois le reste importé lui aussi."
       },
       "failed": {
         "in_use": "L’ancien Drifting est encore ouvert. Quittez-le, puis importez de nouveau.",
@@ -422,6 +425,7 @@
     "h2": "H2",
     "h3": "H3",
     "invalidValue": "Valeur non valide",
+    "libraryInUse": "Un autre programme utilise la bibliothèque",
     "newPatch": "Nouveau correctif",
     "notStored": "{{where}} non enregistré : {{why}}",
     "quote": "Citation",
@@ -658,6 +662,9 @@
     "trash": {
       "bodyWithoutBook": "Ce projet ({{entries}}) quitte Tous les projets. Restaurable 30 jours depuis les suppressions récentes, puis supprimé définitivement.",
       "bodyWithoutChapters": "Ce projet ({{words}} mots · {{elements}} éléments) quitte Tous les projets. Restaurable 30 jours depuis les suppressions récentes, puis supprimé définitivement."
+    },
+    "heat": {
+      "notYetToday": "Rien aujourd’hui"
     }
   },
   "projectTemplates": {
@@ -694,6 +701,7 @@
           "closed": "La connexion a été perdue. Reconnectez-le pour l’utiliser à nouveau.",
           "credential": "La valeur secrète enregistrée n’a pas pu être lue. Modifiez le serveur et saisissez-la de nouveau.",
           "entries": "Écrivez un NAME=value par ligne pour les variables et les en-têtes, chaque nom une seule fois.",
+          "missing": "{{name}} est introuvable. Vérifiez qu’il est installé, ou indiquez son chemin absolu.",
           "name": "Donnez-lui un nom, pas trop long.",
           "other": "Cela n’a pas fonctionné ({{detail}}).",
           "silent": "Aucune réponse.",
@@ -1050,7 +1058,19 @@
     "turnOffLevelQuestion": "Désactiver le niveau de « {{name}} » ?",
     "turnOffLevelTitle": "Désactiver le niveau",
     "untitledEntry": "Entrée sans titre",
-    "untitledNamed": "{{name}} sans titre"
+    "untitledNamed": "{{name}} sans titre",
+    "toggleProjects": {
+      "label": "Basculer tous les projets",
+      "desc": "Affiche ou masque la rangée de projets en haut de la fenêtre"
+    },
+    "toggleSplit": {
+      "label": "Diviser / fermer la division",
+      "desc": "Place l’onglet voisin à côté ; si la vue est divisée, ferme le volet actuel"
+    },
+    "focusOtherHalf": {
+      "label": "Passer à l’autre volet",
+      "desc": "En vue divisée, passe du volet gauche au volet droit et inversement"
+    }
   },
   "v3Tabs": {
     "book": "Manuscrit",
@@ -1168,7 +1188,15 @@
     "notPictureOrPdf": "ni une image ni un PDF",
     "unreadable": "l’image est endommagée",
     "someSkipped": "{{count}} fichiers n’ont pas été ajoutés : {{names}}",
-    "lockedPdf": "Ce PDF est protégé par un mot de passe et ne peut pas être ouvert ici."
+    "lockedPdf": "Ce PDF est protégé par un mot de passe et ne peut pas être ouvert ici.",
+    "purgeTitle": "Supprimer définitivement « {{name}} » ?",
+    "emptyTrashTitle": "Vider « Supprimés récemment » ?",
+    "purgeEntries_one": "{{count}} entrée sera supprimée définitivement. Irréversible.",
+    "purgeEntries_other": "{{count}} entrées seront supprimées définitivement. Irréversible.",
+    "purgeFiles_one": "{{count}} fichier sera supprimé définitivement. Irréversible.",
+    "purgeFiles_other": "{{count}} fichiers seront supprimés définitivement. Irréversible.",
+    "purgeFinal": "Irréversible.",
+    "trashKept": "Les entrées restent ici jusqu’à ce que vous les supprimiez."
   },
   "v5Fill": {
     "attached": "Rattaché à",
@@ -1336,5 +1364,25 @@
       "trashedByAgent": "Agent a placé « {{title}} » dans les suppressions récentes.",
       "purgedByAgent": "Agent a supprimé définitivement « {{title}} »."
     }
+  },
+  "leftOver": {
+    "title": "Le compte précédent a laissé ceci sur cet appareil :",
+    "keys": "Clés de modèles",
+    "agents": "Connexions d’agents externes",
+    "folder": "Dossier Markdown (ses fichiers restent)",
+    "keep": "Continuer à les utiliser",
+    "remove": "Tout retirer",
+    "failed": "Tout n’a pas pu être retiré. Veuillez réessayer."
+  },
+  "conversationDelete": {
+    "title": "Supprimer cette conversation ?",
+    "here": "Cette action est irréversible.",
+    "elsewhere": "Elle est aussi supprimée sur vos autres appareils et dans le cloud. Cette action est irréversible."
+  },
+  "sharedLinks": {
+    "title": "Liens partagés",
+    "stopTitle": "Ne plus partager « {{title}} » ?",
+    "stopAbout": "Le lien ne fonctionnera plus. Cette action est irréversible.",
+    "elsewhere": "Un projet absent de cet appareil"
   }
 }

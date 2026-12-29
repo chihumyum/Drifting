@@ -29,8 +29,9 @@ alpha.11 及以后的 0.1 就会被交给新版。所以 **0.1 的 Release 永�
 ## 一次性准备
 
 在仓库 **Settings › Secrets and variables › Actions** 里配置。`release` environment
-会在第一次运行时自动创建；可以在 **Settings › Environments › release** 加上
-“需要审核人”，让每次构建前都先等你批准。
+只让 `v*` 标签用，而且每次构建都先等作者批准（2026-12-29 起；在运行页点
+**Review deployments**）。放在仓库一级的密钥不受这两条限制，别的工作流也读得到；
+要让它们真的只给发布用，得把密钥挪进 **Settings › Environments › release**。
 
 ### Variables
 

@@ -2720,6 +2720,63 @@ fn on_a_phone_the_composer_stands_over_the_keyboard(cx: &mut TestAppContext) {
     close(&views, &fixture, cx);
 }
 
+/// AGT-038: a press on 「删除对话」 asks first, and signed in it says that the
+/// other devices and the cloud lose it too.
+#[gpui::test]
+fn deleting_a_conversation_asks_first(cx: &mut TestAppContext) {
+    use dr_i18n::keys::conversation_delete as k;
+    use dr_shell::account::{self, AccountViewInfo};
+    let fixture = Fixture::new();
+    let driver = Arc::new(ScriptedDriver::new(vec![reply("答一")]));
+    let (views, cx) = open(cx, &fixture, driver);
+    say(&views.panel, "问一", 1, cx);
+    let id = snapshot(&views.panel, cx).unwrap().conversation;
+    views
+        .panel
+        .update(cx, |panel, cx| panel.show_history(true, cx));
+    let row = leak(format!("agent-history-new-{id}"));
+    let delete = leak(format!("agent-history-delete-{id}"));
+    wait(cx, |cx| cx.debug_bounds(delete).is_some());
+    // The question is the workspace's, which is a window of its own here.
+    let page = &mut VisualTestContext::from_window(*views.shell_window, cx);
+    let asked = |page: &mut VisualTestContext| {
+        draw(page);
+        page.debug_bounds("agent-delete-about").is_some()
+    };
+
+    click_on(cx, delete);
+    assert!(asked(page));
+    page.simulate_keystrokes("escape");
+    assert!(!asked(page));
+    click_on(cx, delete);
+    assert!(asked(page));
+    click_on(page, "agent-delete-cancel");
+    assert!(!asked(page));
+    draw(cx);
+    assert!(cx.debug_bounds(row).is_some(), "nothing was deleted");
+
+    let said = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| dr_view_agent::delete_dialog::about(cx).to_string())
+    };
+    let words = |cx: &mut VisualTestContext, key| {
+        cx.update(|_, cx| dr_shell::strings::t(cx, key).to_string())
+    };
+    assert_eq!(said(cx), words(cx, k::HERE));
+    cx.update(|_, cx| {
+        account::set_hook(cx, |_| AccountViewInfo {
+            signed_in: true,
+            ..Default::default()
+        })
+    });
+    assert_eq!(said(cx), words(cx, k::ELSEWHERE));
+    click_on(cx, delete);
+    assert!(asked(page));
+    click_on(page, "agent-delete-yes");
+    wait(cx, |cx| cx.debug_bounds(row).is_none());
+    assert!(!asked(page));
+    close(&views, &fixture, cx);
+}
+
 /// Y-r2c-11: the panel went on writing to a conversation the settings had
 /// cleared, or deleted since the App was last here, and could not.
 #[gpui::test]

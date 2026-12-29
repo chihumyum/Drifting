@@ -329,7 +329,7 @@ F2 每行上限仍是 1 MiB。超过 512 KiB 的结果正文在审计中保存�
    - `Runtime::recover_external()` 改为按 `local_state` 主键每页 256 条（`RECONCILE_PAGE`）流式扫描 `agent.external.sessions`：已处于 `Closed`／`Interrupted` 的外部会话直接跳过、不读事件表；仅对崩溃遗留的 `Open` 会话进入 `Journal::reconcile()`，后者同样按 `[ "{session}/", "{session}0" )` 范围每页 256 条校验连续序号并核对未结算回执，彻底消除整表装入内存的无界 `Vec`。
 3. **删除对话或清除书时完整回收，且永不进入同步**：
    - 清除单段对话文档（`Library::purge_doc("conversation:<id>")`）在同一个 SQLite 写事务内调 `agent::forget` 删净对应的 `agent_event` 与 `agent_session` 行（`dr-store/src/purge.rs`）。
-   - 在「历史」里删对话、清空历史，都是真的清掉（2026-12-28）：先从列表里去掉，随后删它的文字、日志、名字和它带的图片，另一台设备同步到以后也没有了，导出的书里也没有。那段对话正在跑或正被读着的，等那一轮结束、下一次删别的对话、或下次启动时再清。它的用量跟着没了，本月的数会变小。
+   - 在「历史」里删对话、清空历史，都是真的清掉（2026-12-28）：先从列表里去掉，随后删它的文字、日志、名字和它带的图片，另一台设备同步到以后也没有了，导出的书里也没有。那段对话正在跑或正被读着的，等那一轮结束、下一次删别的对话、或下次启动时再清。按下删除先问一句（2026-12-29，以前按下就删）：「删除后不能恢复。」；登录着的时候说「其他设备和云端也会一起删除，不能恢复。」，「清空历史」的确认里也加上这句。它的用量跟着没了，本月的数会变小。
    - 清除整本书（最后一篇文档被清除，`book_purged == true`）在同一事务内一并删除该书关联的全部 `local_state`（含 `agent.settled`、`agent.context`、`agent.task.*`、`agent-memory`、`agent.proactive`、`agent.external.sessions`、`agent.external.events`）、全部 `agent_session`／`agent_event` 以及该书各文档上的 `agent_settlement` 记录。所有本机表均不参与远端同步导出。
 4. **单轮与年度空间占用**：
    - 流式增量按 100 ms／16 KiB 合并后，一次典型带 2～4 次工具调用的回合在 SQLite 中约占 **12～25 KB**（会话头＋链与结清标记＋`Configured`＋`UserMessage`＋15～30 条合并流式块＋工具调用与结果＋`AssistantMessage`；同步 `ConversationDoc` 另增约 4～10 KB）。

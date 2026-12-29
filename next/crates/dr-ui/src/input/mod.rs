@@ -23,10 +23,15 @@ pub use ime::{
 /// Tab goes from one of `stops` to the next and ⇧Tab to the one before, round
 /// and round, while one of them has the keyboard: the fields of a form, in
 /// order. An input by itself lets Tab through and takes no tab character.
+/// In a place Tab walks from end to end ([`crate::walk`]) a form is a part of
+/// the way: its fields are stops there like everything else.
 pub fn tab_through<E: InteractiveElement>(
     form: E,
     stops: impl IntoIterator<Item = FocusHandle>,
 ) -> E {
+    if crate::walk::walked() {
+        return form;
+    }
     let stops: Vec<FocusHandle> = stops.into_iter().collect();
     form.on_key_down(move |event, window, cx| {
         let m = &event.keystroke.modifiers;

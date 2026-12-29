@@ -293,9 +293,8 @@ fn markers_project_into_todos_by_the_old_rules() {
         .find(|t| t["id"] == todo_id(&ch, 2).as_str())
         .unwrap();
     assert_eq!(empty["body"]["text"], "（此处待办）");
-    // Editing the marker's text does not touch the TODO (the author may have
-    // edited it in the sidebar), and nothing is written.
-    let o = project(&e, &ch, &[(1, "查一查赵太爷的生日"), (2, "")], None);
+    // The same words again: nothing is written.
+    let o = project(&e, &ch, &[(1, "查一查赵太爷的年纪"), (2, "")], None);
     assert!(effects(&o).is_empty());
     assert_eq!(todos(&e, &ch).len(), 2);
     // A resolved TODO is frozen: its marker going away keeps it, and the
@@ -338,6 +337,122 @@ fn markers_project_into_todos_by_the_old_rules() {
         .code(),
         "invalid"
     );
+}
+
+fn todo_text(e: &Env, ch: &Chapter, i: usize) -> Value {
+    todos(e, ch)
+        .into_iter()
+        .find(|t| t["id"] == todo_id(ch, i).as_str())
+        .unwrap()["body"]["text"]
+        .clone()
+}
+
+/// RMS-011: a marker's comment says what its line says, until somebody
+/// writes other words in the comment; taking those back, it follows again.
+#[test]
+fn a_todo_follows_its_line_until_its_own_words_are_written() {
+    let e = env();
+    let b = e.book();
+    let ch = chapter(&e, &b, "TODO: 查赵太爷的年纪\nTODO: 补一场雨\n待办：");
+    let (first, second) = ("查赵太爷的年纪", "补一场雨");
+    project(&e, &ch, &[(0, first), (1, second), (2, "")], None);
+    // The words after the marker change, and so do the comment's: not while
+    // the author is on the line, and with no step to undo.
+    let now = [(0, "查赵太爷的生日"), (1, second), (2, "问钟楼")];
+    project(&e, &ch, &now, Some(0));
+    assert_eq!(todo_text(&e, &ch, 0), first);
+    let o = project(&e, &ch, &now, None);
+    assert!(o["journal"].is_null());
+    assert_eq!(todo_text(&e, &ch, 0), "查赵太爷的生日");
+    assert_eq!(todo_text(&e, &ch, 2), "问钟楼");
+    // Emptied, it asks for words again, and follows on.
+    project(&e, &ch, &[(0, ""), (1, second), (2, "问钟楼")], None);
+    assert_eq!(todo_text(&e, &ch, 0), "（此处待办）");
+    project(&e, &ch, &[(0, first), (1, second), (2, "问钟楼")], None);
+    assert_eq!(todo_text(&e, &ch, 0), first);
+
+    // The author's own words in the review stay, whatever the line says.
+    let own = json!({"book": b, "id": todo_id(&ch, 1), "body": "下一场雨，写在第三章"});
+    e.call("comment.update", own);
+    let line = [(0, first), (1, "补一场大雨"), (2, "问钟楼")];
+    let o = project(&e, &ch, &line, None);
+    assert!(effects(&o).is_empty());
+    assert_eq!(todo_text(&e, &ch, 1), "下一场雨，写在第三章");
+    // Taken back, the comment is the line's again; redone, it is not.
+    assert!(e.ws().undo(&Actor::User).unwrap().is_some());
+    assert_eq!(todo_text(&e, &ch, 1), second);
+    assert!(e.ws().redo(&Actor::User).unwrap().is_some());
+    assert!(effects(&project(&e, &ch, &line, None)).is_empty());
+    assert!(e.ws().undo(&Actor::User).unwrap().is_some());
+    project(&e, &ch, &line, None);
+    assert_eq!(todo_text(&e, &ch, 1), "补一场大雨");
+
+    // Resolved in the review: the words of what was done stay.
+    e.call(
+        "comment.update",
+        json!({"book": b, "id": todo_id(&ch, 0), "status": "resolved"}),
+    );
+    project(
+        &e,
+        &ch,
+        &[(0, "又一件"), (1, "补一场大雨"), (2, "问钟楼")],
+        None,
+    );
+    assert_eq!(todo_text(&e, &ch, 0), first);
+}
+
+/// RMS-011: a line changed on one device and its comment on another.
+#[test]
+fn a_todo_followed_on_one_device_keeps_the_words_written_on_another() {
+    let (a, b_dev) = (env(), env());
+    let b = a.book();
+    let ch = chapter(&a, &b, "TODO: 补一场雨\nTODO: 问钟楼\n");
+    project(&a, &ch, &[(0, "补一场雨"), (1, "问钟楼")], None);
+    sync(a.ws(), b_dev.ws());
+    // Apart: the line on A, the comment on B.
+    let line = [(0, "补一场大雨"), (1, "问钟楼的年代")];
+    project(&a, &ch, &line, None);
+    b_dev.call(
+        "comment.update",
+        json!({"book": b, "id": todo_id(&ch, 0), "body": "补一场雨（第三章）"}),
+    );
+    for _ in 0..2 {
+        sync_doc(a.ws(), b_dev.ws(), &format!("book:{b}"));
+        sync_doc(b_dev.ws(), a.ws(), &format!("book:{b}"));
+        for dev in [&a, &b_dev] {
+            // B's words are in it, and neither device writes over them.
+            assert!(effects(&project(dev, &ch, &line, None)).is_empty());
+            let text = todo_text(dev, &ch, 0);
+            assert!(text.as_str().unwrap().contains("（第三章）"), "{text}");
+            assert_eq!(todo_text(dev, &ch, 1), "问钟楼的年代");
+        }
+    }
+}
+
+/// RMS-011: the book comes before the prose it was written from: an older
+/// line does not turn the comment back.
+#[test]
+fn a_todo_from_a_newer_line_waits_for_the_line() {
+    let (a, b_dev) = (env(), env());
+    let b = a.book();
+    let ch = chapter(&a, &b, "TODO: 补一场雨\n");
+    project(&a, &ch, &[(0, "补一场雨")], None);
+    sync(a.ws(), b_dev.ws());
+    a.ws()
+        .prose_session(&ch.doc)
+        .unwrap()
+        .edit(|t| t.insert_text(9, "大"))
+        .unwrap();
+    project(&a, &ch, &[(0, "补一场大雨")], None);
+    assert_eq!(todo_text(&a, &ch, 0), "补一场大雨");
+    sync_doc(a.ws(), b_dev.ws(), &format!("book:{b}"));
+    let o = project(&b_dev, &ch, &[(0, "补一场雨")], None);
+    assert_eq!(o["output"]["waiting"], json!([todo_id(&ch, 0)]));
+    assert!(effects(&o).is_empty());
+    assert_eq!(todo_text(&b_dev, &ch, 0), "补一场大雨");
+    sync_doc(a.ws(), b_dev.ws(), &ch.doc);
+    let o = project(&b_dev, &ch, &[(0, "补一场大雨")], None);
+    assert!(effects(&o).is_empty());
 }
 
 #[test]

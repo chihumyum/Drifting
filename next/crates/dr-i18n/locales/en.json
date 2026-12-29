@@ -264,7 +264,8 @@
       "notProject": "This is not a project exported from Drifting.",
       "tooLarge": "This project is too large to import.",
       "unreadable": "{{count}} items could not be read and were left out: {{names}}.",
-      "wholeLibrary": "This is a backup of a whole library, not a single project. To use it, go to Settings → Local data and press “Choose backup…”."
+      "wholeLibrary": "This is a backup of a whole library, not a single project. To use it, go to Settings → Local data and press “Choose backup…”.",
+      "withConversations": "Includes this project’s Agent conversations."
     },
     "trashEmpty": "No recently deleted projects.",
     "trashSub": "Projects stay here for 30 days and are then permanently deleted."
@@ -430,6 +431,11 @@
   },
   "consentCard": {
     "crashReports": "The app sends fault reports so problems can be fixed; a crash report from a computer may hold a few words of the manuscript being worked on. Turn this off in Settings → Local data → Data use."
+  },
+  "conversationDelete": {
+    "elsewhere": "It is deleted on your other devices and in the cloud too. This cannot be undone.",
+    "here": "This cannot be undone.",
+    "title": "Delete this conversation?"
   },
   "customModule": {
     "countOf": "{{name}}: {{count}}"
@@ -737,7 +743,9 @@
         "differences_one": "{{count}} place isn't quite the same as in 0.1",
         "differences_other": "{{count}} places aren't quite the same as in 0.1",
         "from_caches_one": "{{count}} text came from its cache and may miss its last few seconds",
-        "from_caches_other": "{{count}} texts came from their caches and may miss their last few seconds"
+        "from_caches_other": "{{count}} texts came from their caches and may miss their last few seconds",
+        "waits": "Projects marked “Ready” will appear in All projects once the rest are imported too.",
+        "written": "Ready"
       }
     },
     "v3": {
@@ -814,6 +822,7 @@
     "h2": "H2",
     "h3": "H3",
     "invalidValue": "Invalid value",
+    "libraryInUse": "Another program is using the library",
     "newPatch": "New patch",
     "notStored": "{{where}} not saved: {{why}}",
     "quote": "Quote",
@@ -828,6 +837,15 @@
     "keyPlaceholder": "Field",
     "removeRow": "Remove row",
     "valuePlaceholder": "Content"
+  },
+  "leftOver": {
+    "agents": "External agent connections",
+    "failed": "Not everything could be removed. Please try again.",
+    "folder": "Markdown folder (the files in it stay)",
+    "keep": "Keep using them",
+    "keys": "Model keys",
+    "remove": "Remove all",
+    "title": "The previous account left these on this device:"
   },
   "leftSidebar": {
     "groups": {
@@ -1244,7 +1262,7 @@
     "copied": "Location link copied"
   },
   "preAlphaGuide": {
-    "title": "Welcome to Drifting Alpha"
+    "title": "Welcome to Drifting"
   },
   "projectAgent": {
     "cardActionLabel": "{{title}}, {{action}}",
@@ -1375,6 +1393,7 @@
       "fri": "Fri",
       "label": "Writing heatmap",
       "mon": "Mon",
+      "notYetToday": "Not yet today",
       "streak": "Streak",
       "summary": "{{words}} words over the past year, written on {{days}} days",
       "today": "Today",
@@ -1517,8 +1536,6 @@
   },
   "settings": {
     "about": {
-      "channel": "Channel",
-      "channelPreAlpha": "Alpha",
       "contact": "Contact",
       "credits": "Credits and licenses",
       "emailTeam": "Email the team",
@@ -1526,7 +1543,7 @@
       "feedback": "Feedback…",
       "fonts": "Fonts",
       "knownIssues": "Known issues",
-      "knownIssuesDesc": "Known limitations of the current Alpha",
+      "knownIssuesDesc": "Known limitations of the current version",
       "license": "Client license",
       "licenseDesc": "GNU AGPL v3 or later",
       "openSource": "Open-source dependencies",
@@ -1535,7 +1552,7 @@
       "sub": "The ultimate writing experience",
       "submitFeedback": "Submit feedback",
       "submitFeedbackDesc": "Can include a sanitized diagnostic summary; never manuscript text.",
-      "support": "Alpha support",
+      "support": "Support",
       "supportDesc": "Troubleshooting and safe reporting instructions",
       "tagline": "Built for writers awake deep into the night.",
       "title": "Drifting",
@@ -1568,7 +1585,7 @@
         "add": "Add server",
         "addTitle": "Add MCP server",
         "args": "Arguments (one per line)",
-        "command": "Absolute executable path",
+        "command": "Command, or absolute executable path",
         "cwd": "Absolute working directory (optional)",
         "deleteConfirm": "Delete MCP server “{{name}}”? Its durable grants will also be revoked.",
         "disable": "Disable",
@@ -1603,6 +1620,7 @@
           "closed": "The connection was lost. Reconnect to use it again.",
           "credential": "The secret value kept for it could not be read. Edit the server and enter it again.",
           "entries": "Write one NAME=value per line for variables and headers, each name once.",
+          "missing": "{{name}} was not found. Make sure it is installed, or give its absolute path.",
           "name": "Give it a name, not too long.",
           "other": "It did not work ({{detail}}).",
           "silent": "It did not answer.",
@@ -1679,7 +1697,6 @@
       "interface_text_size": "Interface text size",
       "interface_text_size_desc": "Adjust desktop interface text on this device. Manuscript text uses the editor font size.",
       "interface_text_small": "Smaller",
-      "interface_text_smallest": "Smallest",
       "interface_text_standard": "Standard",
       "light": "Light",
       "reduce_motion": "Turn off animations",
@@ -2044,6 +2061,19 @@
       "unavailable": "This build has no updater signing key, so it cannot check for updates. Releases downloaded from GitHub can."
     }
   },
+  "shareLink": {
+    "failed": "That did not finish. Check the connection and try again.",
+    "listEmpty": "Nothing is shared yet",
+    "open": "Open",
+    "reauth": "Your sign-in expired. Sign in again and retry.",
+    "stop": "Stop sharing"
+  },
+  "sharedLinks": {
+    "elsewhere": "A project not on this device",
+    "stopAbout": "The link stops working. This cannot be undone.",
+    "stopTitle": "Stop sharing “{{title}}”?",
+    "title": "Shared links"
+  },
   "shell_ui": {
     "add_fact": "Add fact",
     "back_plain": "Back",
@@ -2389,6 +2419,10 @@
     "entry_count": "{{count}} entries",
     "expandTimeline": "Expand Bottom Panel",
     "external_unread": "Unread external edits",
+    "focusOtherHalf": {
+      "desc": "When split, move between the left and right panes",
+      "label": "Other split pane"
+    },
     "grid": "Grid",
     "hideOutline": "Hide TOC",
     "islands": "Islands",
@@ -2412,6 +2446,14 @@
     "toggleBottomPanel": {
       "desc": "Show or hide the bottom panel",
       "label": "Toggle bottom panel"
+    },
+    "toggleProjects": {
+      "desc": "Show or hide the row of projects at the top of the window",
+      "label": "Toggle all projects"
+    },
+    "toggleSplit": {
+      "desc": "Put the tab beside this one next to it; when split, close the current pane",
+      "label": "Split / close split pane"
     },
     "trash": "Move to Recently Deleted",
     "turnOffLevelBody_one": "{{count}} entry below will move to Recently Deleted.",
@@ -2484,6 +2526,7 @@
     "collapseAll": "Collapse all",
     "currentSection": "Current",
     "empty": "No files",
+    "emptyTrashTitle": "Empty Recently Deleted?",
     "empty_trash": "Empty",
     "expandAll": "Expand all",
     "fileCount_one": "{{count}} file",
@@ -2520,6 +2563,12 @@
     "pickFromLibrary": "Pick from library…",
     "proseCaptionPlaceholder": "Caption",
     "purge": "Delete Permanently",
+    "purgeEntries_one": "{{count}} entry will be permanently deleted. This cannot be undone.",
+    "purgeEntries_other": "{{count}} entries will be permanently deleted. This cannot be undone.",
+    "purgeFiles_one": "{{count}} file will be permanently deleted. This cannot be undone.",
+    "purgeFiles_other": "{{count}} files will be permanently deleted. This cannot be undone.",
+    "purgeFinal": "This cannot be undone.",
+    "purgeTitle": "Permanently delete “{{name}}”?",
     "removeFromHere": "Remove from here",
     "removeFromProse": "Remove from text",
     "rename": "Rename",
@@ -2532,6 +2581,7 @@
     "slashImageOrPdf": "Image or PDF…",
     "someSkipped": "{{count}} files were not added: {{names}}",
     "topLevel": "Top level",
+    "trashKept": "Entries stay here until you delete them.",
     "trashSection": "Recently Deleted",
     "unreadable": "the image is damaged",
     "usageCount_one": "{{count}} place",

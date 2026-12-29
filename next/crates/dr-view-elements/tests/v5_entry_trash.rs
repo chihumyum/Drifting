@@ -12,13 +12,13 @@ use dr_shell::{
     Services, SettingsFile, ShellInfo, Workspace as Shell,
     book::Book,
     pages::PageViewHost,
-    v3::{DisplaySurface, LevelHost, ROOT_LEVEL, trash},
+    v3::{DisplaySurface, LevelHost, ROOT_LEVEL, purge::PurgeQuestion, trash},
 };
 use dr_view_elements::panel::v3::{Display, LevelDisplay, Row};
 use dr_workspace::{Actor, Workspace, commands::v3::types::TabMount};
 use gpui::{
-    AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _,
-    TestAppContext, VisualTestContext, WeakEntity, Window, div, px, size,
+    AppContext as _, Context, Entity, IntoElement, Modifiers, ParentElement as _, Render,
+    Styled as _, TestAppContext, VisualTestContext, WeakEntity, Window, div, px, size,
 };
 use serde_json::{Value, json};
 
@@ -279,16 +279,7 @@ fn wait_for(cx: &mut VisualTestContext, what: &str, done: impl Fn(&mut VisualTes
     }
 }
 
-fn tree<'a>(
-    cx: &'a mut TestAppContext,
-    ws: &Workspace,
-    book: &str,
-    level: &str,
-) -> (
-    Entity<Tree>,
-    Entity<LevelDisplay>,
-    &'a mut VisualTestContext,
-) {
+fn init(cx: &mut TestAppContext, ws: &Workspace, book: &str) {
     cx.executor().allow_parking();
     cx.update(|cx| {
         dr_shell::init(
@@ -310,6 +301,19 @@ fn tree<'a>(
         dr_view_elements::init(cx);
         dr_shell::strings::Strings::install(dr_i18n::Locale::ZhCn, cx);
     });
+}
+
+fn tree<'a>(
+    cx: &'a mut TestAppContext,
+    ws: &Workspace,
+    book: &str,
+    level: &str,
+) -> (
+    Entity<Tree>,
+    Entity<LevelDisplay>,
+    &'a mut VisualTestContext,
+) {
+    init(cx, ws, book);
     let (view, vcx) = cx.add_window_view(|window, cx| Tree {
         workspace: cx.new(|cx| Shell::new(window, cx)),
         list: None,
@@ -502,30 +506,110 @@ fn restoring_a_row_puts_it_back_where_it_says_and_the_count_drops(cx: &mut TestA
     );
 }
 
-/// 「永久删除」 asks nothing: the row and what went in with it leave the
-/// section and the book; the rest stays.
+/// The workspace's own window on the book, its left column on 「全部」.
+fn window<'a>(
+    cx: &'a mut TestAppContext,
+    ws: &Workspace,
+    book: &str,
+) -> (Entity<Shell>, &'a mut VisualTestContext) {
+    init(cx, ws, book);
+    // The column stands where it is drawn, not on its way there.
+    cx.update(|cx| dr_ui::theme::set_reduce_motion(Some(true), cx));
+    let (shell, cx) = cx.add_window_view(Shell::new);
+    cx.update(|window, _| window.activate_window());
+    cx.simulate_resize(size(px(1400.0), px(1600.0)));
+    let revision = Book::load(ws, book).unwrap().v3().unwrap().revision.clone();
+    wait_for(cx, "the window opens the book", |cx| {
+        shell.read_with(cx, |w, _| {
+            w.book.v3().is_some_and(|v| v.revision == revision) && w.v3_sidebar.is_some()
+        })
+    });
+    if !shell.read_with(cx, |w, _| w.left.open) {
+        shell.update_in(cx, |w, window, cx| w.toggle_left(window, cx));
+    }
+    let left = shell.read_with(cx, |w, _| w.v3_sidebar.clone().unwrap());
+    left.update(cx, |s, cx| s.select("tab-all", cx));
+    wait_for(cx, "「清空」 on the head", |cx| {
+        cx.debug_bounds(EMPTY_ALL).is_some()
+    });
+    (shell, cx)
+}
+
+const EMPTY_ALL: &str = "v5-trash-empty-all";
+
+fn ask(
+    shell: &Entity<Shell>,
+    ws: &Workspace,
+    book: &str,
+    id: &str,
+    cx: &mut VisualTestContext,
+) -> Entity<PurgeQuestion> {
+    let host = PageViewHost {
+        workspace: shell.downgrade(),
+        library: ws.clone(),
+        book_id: book.to_owned(),
+        book: shell.read_with(cx, |w, _| w.book.clone()),
+    };
+    cx.update(|window, cx| trash::ask_purge(&host, id, window, cx));
+    frame(cx);
+    asked(shell, cx).expect("it asks")
+}
+
+/// The question over the window, when there is one.
+fn asked(shell: &Entity<Shell>, cx: &VisualTestContext) -> Option<Entity<PurgeQuestion>> {
+    shell.read_with(cx, |w, _| {
+        let dialog = w.dialog.clone()?;
+        Some(dialog.downcast::<PurgeQuestion>().expect("the question"))
+    })
+}
+
+fn words(question: &Entity<PurgeQuestion>, cx: &VisualTestContext) -> (String, String) {
+    question.read_with(cx, |q, _| (q.title().to_owned(), q.body().to_owned()))
+}
+
+fn click(selector: &'static str, cx: &mut VisualTestContext) {
+    let at = cx.debug_bounds(selector).expect(selector).center();
+    cx.simulate_click(at, Modifiers::default());
+    frame(cx);
+}
+
+/// 「永久删除」 asks first (ENT-017): how many go, and that it cannot be
+/// undone. A return is 「取消」. Once the author says so, the entry and what
+/// went in with it leave the book; the rest stays.
 #[gpui::test]
-fn permanent_delete_removes_the_row_without_a_question(cx: &mut TestAppContext) {
+fn permanent_delete_asks_first_and_a_return_is_cancel(cx: &mut TestAppContext) {
     let (_dir, ws, book) = seed();
     let d = delete_some(&ws, &book);
-    let (view, list, cx) = tree(cx, &ws, &book, &d.manuscript);
-    let shell = view.read_with(cx, |t, _| t.workspace.clone());
-    assert_eq!(list.read_with(cx, |l, _| section(&l.rows)).unwrap().0, 4);
-    let host = list.read_with(cx, |l, _| l.host.page.clone());
-    let act = d.act.clone();
-    cx.update(|_, cx| trash::purge_entry(&host, &act, cx));
-    assert!(
-        shell.read_with(cx, |w, _| w.top_layer().is_none()),
-        "no question"
+    let (shell, cx) = window(cx, &ws, &book);
+    let question = ask(&shell, &ws, &book, &d.act, cx);
+    assert_eq!(
+        words(&question, cx),
+        (
+            "永久删除「第一幕」？".to_owned(),
+            "2 个条目会永久删除，不能撤回。".to_owned()
+        )
     );
-    catch_up(cx, &view, &list, "the act is gone", |v| {
-        !v.trash.contains_key(&d.act)
+    click("v5-purge-cancel", cx);
+    assert!(asked(&shell, cx).is_none());
+    for key in ["enter", "escape"] {
+        ask(&shell, &ws, &book, &d.act, cx);
+        cx.simulate_keystrokes(key);
+        frame(cx);
+        assert!(asked(&shell, cx).is_none(), "{key} is 「取消」");
+    }
+    let act = json!({"id": d.act});
+    assert!(call(&ws, "entry.get", act, &book)["deleted_at"].is_i64());
+
+    ask(&shell, &ws, &book, &d.act, cx);
+    click("v5-purge-confirm", cx);
+    assert!(asked(&shell, cx).is_none());
+    wait_for(cx, "the act is gone", |cx| {
+        shell.read_with(cx, |w, _| {
+            w.book.v3().is_some_and(|v| !v.trash.contains_key(&d.act))
+        })
     });
-    let (count, shown) = list.read_with(cx, |l, _| section(&l.rows)).unwrap();
-    assert_eq!(count, 2);
-    assert_eq!(shown, vec![(d.old.clone(), 0), (d.c2.clone(), 0)]);
-    let all = call(&ws, "entry.list", json!({"all":true,"trashed":true}), &book);
-    let ids: Vec<&str> = all
+    let left = call(&ws, "entry.list", json!({"trashed":true,"all":true}), &book);
+    let ids: Vec<&str> = left
         .as_array()
         .unwrap()
         .iter()
@@ -533,14 +617,57 @@ fn permanent_delete_removes_the_row_without_a_question(cx: &mut TestAppContext) 
         .collect();
     assert!(!ids.contains(&d.act.as_str()) && !ids.contains(&d.c1.as_str()));
     assert!(ids.contains(&d.c2.as_str()));
-    // The last ones out: nothing shows.
-    for id in [&d.old, &d.c2, &d.note] {
-        let host = list.read_with(cx, |l, _| l.host.page.clone());
-        let id = id.clone();
-        cx.update(|_, cx| trash::purge_entry(&host, &id, cx));
-        catch_up(cx, &view, &list, "purged", |v| !v.trash.contains_key(&id));
-    }
-    assert!(list.read_with(cx, |l, _| section(&l.rows)).is_none());
+}
+
+/// 「清空」 asks too, counting every entry the section holds; it takes what
+/// was listed when it asked, and what is deleted while the question is up
+/// stays.
+#[gpui::test]
+fn empty_asks_first_and_takes_only_what_was_listed(cx: &mut TestAppContext) {
+    let (_dir, ws, book) = seed();
+    let d = delete_some(&ws, &book);
+    let late = entry(&ws, &book, Some(&d.manuscript), "tpl-chapter", "刚写的");
+    let (shell, cx) = window(cx, &ws, &book);
+    click(EMPTY_ALL, cx);
+    let question = asked(&shell, cx).expect("it asks");
+    assert_eq!(
+        words(&question, cx),
+        (
+            "清空「最近删除」？".to_owned(),
+            "5 个条目会永久删除，不能撤回。".to_owned()
+        )
+    );
+    let trashed = |cx: &mut VisualTestContext, done: &dyn Fn(&BTreeSet<String>) -> bool| {
+        shell.read_with(cx, |w, _| {
+            let v = w.book.v3();
+            v.is_some_and(|v| done(&v.trash.keys().cloned().collect()))
+        })
+    };
+    let all = [&d.act, &d.c1, &d.c2, &d.old, &d.note];
+    assert!(trashed(cx, &|t| all.iter().all(|id| t.contains(*id))));
+
+    call(&ws, "entry.trash", json!({"id": late}), &book);
+    click("v5-purge-confirm", cx);
+    wait_for(cx, "emptied", |cx| {
+        trashed(cx, &|t| t.len() == 1 && t.contains(&late))
+    });
+}
+
+/// A Tab empties what it lists: another Tab's stays.
+#[test]
+fn a_tab_lists_only_its_own_to_empty() {
+    let (_dir, ws, book) = seed();
+    let d = delete_some(&ws, &book);
+    let snapshot = Book::load(&ws, &book).unwrap();
+    let v = snapshot.v3().unwrap();
+    let mount = |id: &str| TabMount::Entry {
+        entry: id.to_owned(),
+    };
+    let (ids, count) = trash::listed(v, &mount(&d.manuscript));
+    assert_eq!((ids.len(), count), (3, 4));
+    assert!(!ids.contains(&d.note) && !ids.contains(&d.c1));
+    let (ids, count) = trash::listed(v, &mount(&d.category));
+    assert_eq!((ids.len(), count), (0, 0));
 }
 
 /// A Tab on an entry deleted for good stays, reads gone and keeps its name

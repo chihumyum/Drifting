@@ -353,8 +353,13 @@ impl<'a> ProseView<'a> {
     pub fn next_newline(&self, pos: usize) -> Option<usize> {
         let len = self.len();
         let mut start = pos;
+        // Twice as much at each step: Loro finds a place inside a run of text
+        // from the run's start, so equal steps through one very long
+        // paragraph cost its length squared.
+        let mut step = 512;
         while start < len {
-            let end = (start + 512).min(len);
+            let end = (start + step).min(len);
+            step *= 2;
             let chunk = self.text.slice(start, end).ok()?;
             if let Some(i) = chunk.chars().position(|c| c == PARAGRAPH_END) {
                 return Some(start + i);
@@ -367,8 +372,10 @@ impl<'a> ProseView<'a> {
     /// Start of the paragraph that contains `pos`.
     pub fn paragraph_start(&self, pos: usize) -> usize {
         let mut end = pos.min(self.len());
+        let mut step = 512;
         while end > 0 {
-            let start = end.saturating_sub(512);
+            let start = end.saturating_sub(step);
+            step *= 2;
             let Ok(s) = self.text.slice(start, end) else {
                 return 0;
             };

@@ -53,6 +53,7 @@ pub enum MarkVisual {
     BreathingCloud,
     BlinkingCloud,
     LooseSandCloud,
+    StillCloud,
     DangerExclamation,
 }
 
@@ -74,6 +75,7 @@ pub struct MarkSpec {
     pub visual: MarkVisual,
     pub faded_for_typing: bool,
     pub title: SharedString,
+    /// Empty where the title says it all.
     pub detail: SharedString,
     pub meta: Option<SharedString>,
     pub progress: Option<f32>,
@@ -528,6 +530,10 @@ pub fn paper_corner(
             sand::icon(Icon::Cloud, 16.0, p.muted().alpha(0.52)).into_any_element(),
             1.0,
         ),
+        MarkVisual::StillCloud => (
+            sand::icon(Icon::Cloud, 16.0, p.muted().solid()).into_any_element(),
+            1.0,
+        ),
         MarkVisual::DangerExclamation => (
             sand::icon(Icon::StatusWarning, 16.0, p.danger.solid()).into_any_element(),
             1.0,
@@ -654,14 +660,17 @@ fn render_hover_card(
                 .weight(weight::MEDIUM)
                 .text_color(p.ink(1).solid())
                 .child(spec.title.clone()),
-        )
-        .child(
+        );
+
+    if !spec.detail.is_empty() {
+        body = body.child(
             div()
                 .font_role(Role::Ui)
                 .type_px(s.caption, s.line_caption)
                 .text_color(p.ink(2).solid())
                 .child(dr_ui::text::wrapped(spec.detail.clone())),
         );
+    }
 
     if let Some(meta) = &spec.meta {
         body = body.child(

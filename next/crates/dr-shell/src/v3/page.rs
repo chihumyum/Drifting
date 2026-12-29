@@ -32,11 +32,13 @@ use dr_ui::{
     fonts::Role as FontRole,
     sand::{self, Icon, KindMark},
     style::DrStyled,
+    tokens::color::Rgb,
 };
 use dr_workspace::{Actor, WritePreconditions, commands::v3::types::ModuleSpec};
 use gpui::{prelude::*, *};
 use serde_json::{Value, json};
 use std::{
+    cell::RefCell,
     collections::{BTreeMap, BTreeSet},
     rc::Rc,
 };
@@ -141,6 +143,9 @@ const PHONE_TOOL: f32 = 40.0;
 /// The parts drawn after the page's modules.
 const FOOT: &str = "foot-part:";
 
+/// [`EntryPage::papers`].
+type Papers = Rc<RefCell<Vec<(Bounds<Pixels>, Rgb)>>>;
+
 pub struct EntryPage {
     full_editor: Option<crate::pages::RunRow>,
     host: PageViewHost,
@@ -168,6 +173,7 @@ pub struct EntryPage {
     /// The scroll's child that is the first section (after the head and
     /// what is drawn under it), at the last render.
     first_section: usize,
+    papers: Papers,
     /// A phone's page: the modules before the text that the author opened
     /// from their line ([`Self::folds`]).
     unfolded: BTreeSet<String>,
@@ -213,6 +219,7 @@ impl EntryPage {
             author_scrolled: Rc::default(),
             asked: None,
             first_section: 0,
+            papers: Papers::default(),
             unfolded: BTreeSet::new(),
             _review_focus: review_focus,
             _module_fill: module_fill,
@@ -714,6 +721,11 @@ impl EntryPage {
             ),
         };
         let paper_selector = paper_id(what);
+        let ground = match surface {
+            Surface::Sheet => Some(theme.palette.page),
+            Surface::Slip => Some(theme.palette.paper),
+            Surface::Own => None,
+        };
         div()
             .id(SharedString::from(key.clone()))
             .debug_selector(move || selector.clone())
@@ -736,12 +748,31 @@ impl EntryPage {
                 el.child(
                     div()
                         .debug_selector(move || paper_selector.to_string())
+                        .relative()
                         .w_full()
                         .min_w_0()
+                        .children(ground.map(|ground| self.paper_probe(ground)))
                         .child(body),
                 )
             })
             .into_any_element()
+    }
+
+    /// The sheets and slips of this page as last drawn, each with what it is
+    /// drawn on.
+    pub(crate) fn papers(&self) -> Papers {
+        self.papers.clone()
+    }
+
+    /// Notes where the paper it lies in is, of colour `ground`.
+    fn paper_probe(&self, ground: Rgb) -> impl IntoElement + use<> {
+        let papers = self.papers.clone();
+        gpui::canvas(
+            move |at, _, _| papers.borrow_mut().push((at, ground)),
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .inset_0()
     }
 
     /// A module's line before the text on a phone's page: its name, what it
@@ -1555,6 +1586,7 @@ impl EntryPage {
 impl Render for EntryPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::of(window, cx);
+        self.papers.borrow_mut().clear();
         self.sync_parts(window, cx);
         if let Some(full) = &self.full_editor {
             return self.render_settings(full.clone(), window, cx);

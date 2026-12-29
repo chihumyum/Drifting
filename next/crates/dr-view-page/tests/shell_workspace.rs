@@ -4111,6 +4111,72 @@ fn the_edit_menu_works_on_what_has_the_caret(cx: &mut TestAppContext) {
     assert_eq!(copied(cx), "钟声");
 }
 
+/// DST-005: another program has the library (a tool that looks into it, a
+/// backup). Typing goes on, undo too; after about a second a notice says why
+/// nothing is stored, and all of it is once that program lets go.
+#[gpui::test]
+fn typing_goes_on_while_another_program_has_the_library(cx: &mut TestAppContext) {
+    let (_dir, lib) = slow_clock();
+    let (view, cx) = setup_with(cx, SettingsFile::in_memory(), None, Some(lib.clone()));
+    wait_for(&view, cx, |ws| !ws.book.is_empty());
+    let (book, first) = view.read_with(cx, |ws, _| (ws.book_id.clone(), chapter_of(ws, 0)));
+    let Target::Entry { id, .. } = &first else {
+        unreachable!()
+    };
+    let doc = format!("body:{id}/mod-prose");
+    view.update(cx, |ws, cx| ws.open(first.clone(), Open::KEEP, cx));
+    let editor = open_editor(&view, cx, &first);
+    let begins = |cx: &mut VisualTestContext, words: &str| {
+        let text = editor.read_with(cx, |e, cx| e.plain_text(cx));
+        text.starts_with(words)
+    };
+    let said = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |ws, _| {
+            ws.toast
+                .as_ref()
+                .filter(|t| t.shown)
+                .map(|t| t.text.clone())
+        })
+    };
+    type_text(cx, "钟");
+    let words = cx.update(|_, cx| dr_shell::t(cx, dr_i18n::keys::k4_pages::LIBRARY_IN_USE));
+
+    let other = rusqlite::Connection::open(&lib.library().paths().db).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let since = Instant::now();
+    type_text(cx, "停了又走");
+    draw(cx);
+    keys(cx, "cmd-z");
+    keys(cx, "cmd-shift-z");
+    let took = since.elapsed();
+    assert!(took < Duration::from_secs(4), "typing waited: {took:?}");
+    assert!(begins(cx, "钟停了又走"));
+    assert!(lib.waits_to_save(&book));
+    assert_eq!(said(cx), None, "a short wait is not told");
+    cx.executor().advance_clock(Duration::from_millis(1100));
+    cx.run_until_parked();
+    assert_eq!(said(cx).as_ref(), Some(&words));
+    // For as long as it takes, and typing goes on.
+    for _ in 0..8 {
+        cx.executor().advance_clock(Duration::from_millis(1100));
+        cx.run_until_parked();
+    }
+    type_text(cx, "。");
+    assert_eq!(said(cx).as_ref(), Some(&words));
+
+    other.execute_batch("ROLLBACK").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while lib.waits_to_save(&book) {
+        assert!(Instant::now() < deadline, "it was not stored");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(begins(cx, "钟停了又走。"));
+    assert!(stored(&lib, &doc)[0].starts_with("钟停了又走。"));
+    cx.executor().advance_clock(Duration::from_millis(1100));
+    cx.run_until_parked();
+    assert_eq!(said(cx), None, "it goes with what it says");
+}
+
 /// WIN-044: a link into another book of this library opens that book first;
 /// one into a deleted book says so and leaves the author where they are.
 #[gpui::test]

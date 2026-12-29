@@ -1,8 +1,18 @@
 {
+  "preAlphaGuide": {
+    "title": "Welcome to Drifting"
+  },
   "settings": {
+    "about": {
+      "knownIssuesDesc": "Known limitations of the current version",
+      "support": "Support"
+    },
     "agent": {
       "mcpAccess": {
         "local": "Local access only. Keep Drifting open; access pauses while you are on All projects. Revoking a connection immediately blocks new requests; committed changes remain."
+      },
+      "extensions": {
+        "command": "Command, or absolute executable path"
       }
     },
     "editor": {

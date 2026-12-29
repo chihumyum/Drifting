@@ -12,7 +12,8 @@
 //! - An open comment on the embed puts one sand dot on its corner.
 //! - **Missing / Recently Deleted**: a `.gone` dashed box with the struck-through
 //!   filename (when still in `assets_raw`), folder-trash-aware `恢复`, and
-//!   `从正文拿走`.
+//!   `从正文拿走`. A live file that is no longer on the disk keeps its place
+//!   and says `文件不在了` where its picture would be.
 
 use std::cell::Cell;
 use std::path::PathBuf;
@@ -53,6 +54,8 @@ pub struct MaterialFacts {
     /// The image to show: an image's `display` variant (else `source`),
     /// a PDF's `thumbnail`.
     pub picture: Option<PathBuf>,
+    /// The library has the file, but it is no longer on the disk.
+    pub gone: bool,
     /// The picture's width and height in pixels, when the library knows.
     pub picture_size: Option<(u32, u32)>,
     /// Thumbnail path for the 248px hover card preview.
@@ -128,6 +131,13 @@ impl MaterialBlock {
     pub(crate) fn reload(&mut self, cx: &mut Context<Self>) {
         self.state = None;
         cx.notify();
+    }
+
+    /// Whether it shows a file of `asset`.
+    pub(crate) fn shows(&self, asset: &str) -> bool {
+        self.material
+            .as_ref()
+            .is_some_and(|id| id.as_str() == asset)
     }
 
     /// Re-reads `size` / `align` / `caption` from the prose document (e.g. after ⌘Z).
@@ -207,6 +217,7 @@ impl MaterialBlock {
             };
         }
         let store = self.host.ws.library();
+        store.asset_shown(id.as_str());
         let path_of = |variant: Variant| {
             let r = store.asset(id.as_str(), variant).ok()??;
             r.path.exists().then_some(r)
@@ -220,6 +231,10 @@ impl MaterialBlock {
         } else {
             path_of(Variant::Display).or_else(|| path_of(Variant::Source))
         };
+        let gone = matches!(
+            store.asset(id.as_str(), Variant::Source),
+            Ok(Some(source)) if !source.path.exists()
+        );
         let picture_size = picture
             .as_ref()
             .and_then(|r| r.width.zip(r.height))
@@ -241,6 +256,7 @@ impl MaterialBlock {
             title: rec.name,
             kind: rec.kind,
             picture: picture.map(|r| r.path),
+            gone,
             picture_size,
             thumb,
             has_open_comment,
@@ -897,16 +913,26 @@ impl Render for MaterialBlock {
                             .h(px(120.))
                             .relative()
                             .flex()
+                            .flex_col()
                             .items_center()
                             .justify_center()
+                            .gap(px(4.))
                             .rounded(px(radius::SM))
                             .border(px(surface::HAIRLINE))
                             .border_dashed()
                             .border_color(muted.opacity(0.45))
                             .when(selected, |d| d.border_2().border_color(ring))
+                            .font_role(Role::Ui)
                             .type_px(s.caption, s.line_caption)
                             .text_color(muted)
                             .child(sand::icon(Icon::Image, 20., muted))
+                            .when(facts.gone, |d| {
+                                d.child(
+                                    div()
+                                        .debug_selector(|| "embed-file-gone".into())
+                                        .child(strings.gone.clone()),
+                                )
+                            })
                             .children(comment_dot(facts.has_open_comment))
                             .into_any_element(),
                     };
@@ -996,7 +1022,9 @@ impl Render for MaterialBlock {
                     .as_ref()
                     .and_then(|aid| crate::file_host::pdf_pages(&self.host.ws, aid.as_str(), cx));
                 let mut sub_parts = vec![strings.kind_pdf.to_string()];
-                if let Some(n) = pages {
+                if facts.gone {
+                    sub_parts.push(strings.gone.to_string());
+                } else if let Some(n) = pages {
                     sub_parts.push(crate::file_host::format_page_count(n, cx));
                 }
                 let thumb = match facts.picture.clone() {

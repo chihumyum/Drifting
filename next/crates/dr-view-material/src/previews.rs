@@ -16,7 +16,7 @@
 //!
 //! Without a library (tests, captures without one) there are no previews.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use dr_workspace::{Actor, Workspace as Library, WsEvent};
 use futures::FutureExt as _;
@@ -36,6 +36,8 @@ enum Slot<T> {
     Loading,
     Ready(T),
     Missing,
+    /// The library has the file, but it is no longer on the disk.
+    Gone,
 }
 
 #[derive(Default)]
@@ -44,6 +46,11 @@ struct Previews {
     thumbs: HashMap<String, Slot<Picture>>,
     pages: HashMap<String, Slot<usize>>,
     words: HashMap<String, Slot<String>>,
+    /// Assets whose file went or came back since their thumbnail was made.
+    stale: HashSet<String>,
+    /// How often each asset's thumbnail was asked for: only what was looked
+    /// up last counts.
+    looks: HashMap<String, u32>,
     _sub: Option<dr_workspace::events::Subscription>,
 }
 
@@ -67,16 +74,34 @@ fn previews(cx: &mut App) -> &mut Previews {
     cx.global_mut::<Previews>()
 }
 
-/// A note's words are read again when its prose changes.
+/// What the library says has changed under a preview.
+enum Stale {
+    Words(String),
+    /// A file of this asset went or came back.
+    File(String),
+    /// This asset has a row that is new, or another: its first file here, or
+    /// one that was not there.
+    Row(String),
+}
+
+/// A note's words are read again when its prose changes, a thumbnail is made
+/// again when a file of its asset went, came back, or is new here.
 fn watch(lib: &Library, cx: &mut App) -> dr_workspace::events::Subscription {
-    let (tx, mut rx) = futures::channel::mpsc::unbounded::<String>();
-    let sub = lib.subscribe(move |e| {
-        if let WsEvent::Prose(p) = e {
+    let (tx, mut rx) = futures::channel::mpsc::unbounded::<Stale>();
+    let sub = lib.subscribe(move |e| match e {
+        WsEvent::Prose(p) => {
             let doc = p.doc.to_string();
             if let Some(id) = doc.strip_prefix("material:") {
-                let _ = tx.unbounded_send(id.to_owned());
+                let _ = tx.unbounded_send(Stale::Words(id.to_owned()));
             }
         }
+        WsEvent::Local(c) if c.table == dr_store::asset::FILE_TABLE => {
+            let _ = tx.unbounded_send(Stale::File(c.key.clone()));
+        }
+        WsEvent::Local(c) if c.table == "asset" => {
+            let _ = tx.unbounded_send(Stale::Row(c.key.clone()));
+        }
+        _ => {}
     });
     cx.spawn(async move |cx| {
         use futures::StreamExt as _;
@@ -88,8 +113,21 @@ fn watch(lib: &Library, cx: &mut App) -> dr_workspace::events::Subscription {
             cx.update(|cx| {
                 if cx.has_global::<Previews>() {
                     let p = cx.global_mut::<Previews>();
-                    for id in &ids {
-                        p.words.remove(id);
+                    for id in ids {
+                        match id {
+                            Stale::Words(id) => {
+                                p.words.remove(&id);
+                            }
+                            Stale::File(id) => {
+                                p.stale.insert(id);
+                            }
+                            // Making a thumbnail may write a row itself.
+                            Stale::Row(id) => {
+                                if !matches!(p.thumbs.get(&id), Some(Slot::Ready(_))) {
+                                    p.stale.insert(id);
+                                }
+                            }
+                        }
                     }
                 }
                 cx.refresh_windows();
@@ -121,40 +159,64 @@ pub(crate) fn follow_releases(cx: &mut App) {
 /// `asset`'s thumbnail, if it is made; asks for it if not.
 pub fn thumbnail(asset: &str, kind: MediaKind, cx: &mut App) -> Option<Picture> {
     let p = previews(cx);
-    match p.thumbs.get(asset) {
-        Some(Slot::Ready(pic)) => return Some(pic.clone()),
-        Some(_) => return None,
-        None => {}
+    // The one there is stays until the new one is made.
+    let shown = match p.thumbs.get(asset) {
+        Some(Slot::Ready(pic)) => Some(pic.clone()),
+        _ => None,
+    };
+    let stale = p.stale.remove(asset);
+    if p.thumbs.contains_key(asset) && !stale {
+        return shown;
     }
-    let lib = p.lib.clone()?;
-    p.thumbs.insert(asset.to_owned(), Slot::Loading);
+    let Some(lib) = p.lib.clone() else {
+        return shown;
+    };
+    if shown.is_none() {
+        p.thumbs.insert(asset.to_owned(), Slot::Loading);
+    }
+    let look = p.looks.entry(asset.to_owned()).or_default();
+    *look += 1;
+    let look = *look;
     let id = asset.to_owned();
-    let task = cx
-        .background_executor()
-        .spawn(async move { make_thumbnail(&lib, &id, kind) });
+    let task = cx.background_executor().spawn(async move {
+        match make_thumbnail(&lib, &id, kind) {
+            Some(pic) => Slot::Ready(pic),
+            None if gone(&lib, &id) => Slot::Gone,
+            None => Slot::Missing,
+        }
+    });
     let asset = asset.to_owned();
     cx.spawn(async move |cx| {
         let made = task.await;
         cx.update(|cx| {
             if cx.has_global::<Previews>() {
                 let p = cx.global_mut::<Previews>();
-                p.thumbs.insert(
-                    asset,
-                    match made {
-                        Some(pic) => Slot::Ready(pic),
-                        None => Slot::Missing,
-                    },
-                );
+                if p.looks.get(&asset) == Some(&look) {
+                    p.thumbs.insert(asset, made);
+                }
             }
             cx.refresh_windows();
         });
     })
     .detach();
-    None
+    shown
+}
+
+/// Whether `asset`'s thumbnail could not be made because its file is no
+/// longer on the disk.
+pub fn is_gone(asset: &str, cx: &App) -> bool {
+    cx.try_global::<Previews>()
+        .is_some_and(|p| matches!(p.thumbs.get(asset), Some(Slot::Gone)))
+}
+
+fn gone(lib: &Library, asset: &str) -> bool {
+    let source = lib.library().asset(asset, dr_store::asset::Variant::Source);
+    matches!(source, Ok(Some(source)) if !source.path.exists())
 }
 
 fn make_thumbnail(lib: &Library, asset: &str, kind: MediaKind) -> Option<Picture> {
     let store = lib.library();
+    store.asset_shown(asset);
     if kind == MediaKind::Image {
         // A HEIC, HEIF or AVIF that came without copies (from 0.1, or synced
         // from a device that could not make them) gets them now, kept for
@@ -166,7 +228,8 @@ fn make_thumbnail(lib: &Library, asset: &str, kind: MediaKind) -> Option<Picture
     let thumb = store
         .asset(asset, dr_store::asset::Variant::Thumbnail)
         .ok()
-        .flatten();
+        .flatten()
+        .filter(|record| record.path.exists());
     if let Some(record) = thumb {
         let bytes = std::fs::read(&record.path).ok()?;
         return media::decode_thumbnail(&bytes, SIDE).ok();

@@ -142,6 +142,11 @@ fn the_head_is_the_name_the_synopsis_and_three_large_numbers(cx: &mut TestAppCon
     ] {
         assert_eq!(b(vcx, number).size.height, px(38.0), "{number}");
     }
+    // Nothing is written today: the third says that, not a run of 0 days,
+    // where its number would begin.
+    let not_yet = b(vcx, "v3-home-streak-今天还没写");
+    assert_eq!(not_yet.left(), streak.left());
+    assert!(vcx.debug_bounds("v3-home-streak-天").is_none());
     // The book's progress is a stroke under its number.
     let bar = b(vcx, "v3-home-words-bar");
     assert!(bar.top() >= b(vcx, "v3-home-words-number").bottom());
@@ -152,6 +157,18 @@ fn the_head_is_the_name_the_synopsis_and_three_large_numbers(cx: &mut TestAppCon
             .v3()
             .is_some_and(|v| v.templates.iter().any(|t| !t.verbs.is_empty()))
     }));
+    // The first words of the day make it a run of one.
+    let device = "device-0123456789abcdef01234567";
+    lib.call(
+        &dr_workspace::Actor::User,
+        "writing_day.record",
+        json!({"book": book, "device": device, "day": "2026-11-15", "words": 12}),
+    )
+    .unwrap();
+    wait(vcx, "today's words", |vcx| {
+        vcx.debug_bounds("v3-home-streak-天").is_some()
+    });
+    assert!(vcx.debug_bounds("v3-home-streak-今天还没写").is_none());
     lib.close();
 }
 

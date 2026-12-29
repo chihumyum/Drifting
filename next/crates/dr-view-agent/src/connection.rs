@@ -19,7 +19,7 @@ use dr_agent_providers::{
     credentials::Credentials,
     oauth::{AccountSummary, DeviceCode, OAuthCancellation},
 };
-use dr_shell::{Settings, settings::registry};
+use dr_shell::{Settings, left_over, settings::registry};
 use futures::{FutureExt, StreamExt, future::BoxFuture, future::Shared};
 use gpui::{App, Context, Task};
 use serde::{Deserialize, Serialize};
@@ -509,6 +509,13 @@ impl Connections {
                 let _ = this.update(cx, |connections, cx| connections.follow_settings(cx));
             });
         });
+        // What another account left here waits for the author's answer.
+        let this = cx.weak_entity();
+        left_over::on_hold(cx, move |on, cx| {
+            this.update(cx, |connections, cx| connections.hold(on, cx))
+                .ok();
+        });
+        connections.hold(left_over::held(cx), cx);
         connections.refresh(cx);
         connections
     }
@@ -662,6 +669,23 @@ impl Connections {
         kept.remove(&recipient.id());
         consent::write(&kept, cx);
         cx.notify();
+    }
+
+    /// Another account signed in, and has not said whether it goes on with
+    /// what is connected here: nothing is sent. What the one before agreed
+    /// to is not theirs: kept or not, each provider is asked about again.
+    fn hold(&mut self, on: bool, cx: &mut Context<Self>) {
+        let consents = self.service.driver.consents();
+        consents.hold(on);
+        if on {
+            for recipient in consent::read(cx).keys() {
+                if let Some(recipient) = Recipient::from_id(recipient) {
+                    consents.withdraw(&recipient);
+                }
+            }
+            consent::write(&Default::default(), cx);
+            cx.notify();
+        }
     }
 
     fn save(&self, cx: &mut App) {
@@ -845,7 +869,10 @@ impl Connections {
         done: Option<futures::channel::oneshot::Sender<()>>,
         cx: &mut Context<Self>,
     ) {
-        if self.operation.is_some() || self.readiness(provider) != Readiness::Ready {
+        if self.operation.is_some()
+            || self.readiness(provider) != Readiness::Ready
+            || left_over::held(cx)
+        {
             return;
         }
         let generation = self.catalog_generation.entry(provider).or_default();
@@ -1313,16 +1340,20 @@ impl Connections {
 
     /// 「断开」: the key goes first; the server stays if that fails.
     pub fn disconnect_local(&mut self, id: &str, cx: &mut Context<Self>) {
-        let Some(server) = self.local_server(id).cloned() else {
-            return;
-        };
+        if let Some(task) = self.disconnecting_local(id, cx) {
+            task.detach();
+        }
+    }
+
+    fn disconnecting_local(&mut self, id: &str, cx: &mut Context<Self>) -> Option<Task<()>> {
+        let server = self.local_server(id).cloned()?;
         self.local_generation += 1;
         let generation = self.local_generation;
         let service = self.service.clone();
         let http = service.driver().http().clone();
         let task = http.spawn(async move { service.forget_local_key(&server.id).await });
         let id = id.to_owned();
-        cx.spawn(async move |this, cx| {
+        Some(cx.spawn(async move |this, cx| {
             let result = task.await.unwrap_or(Err(LocalFailure::Storage));
             this.update(cx, |this, cx| {
                 if this.local_generation != generation {
@@ -1351,8 +1382,71 @@ impl Connections {
                 }
             })
             .ok();
+        }))
+    }
+
+    /// Whether anything is connected here, or that cannot be told: a key, a
+    /// signed-in subscription, a server added by address.
+    pub fn any_connected(&self) -> BoxFuture<'static, bool> {
+        let servers = !self.local.is_empty();
+        let driver = self.service.driver.clone();
+        let task = self.service.driver.http().spawn(async move {
+            for provider in [Provider::Deepseek, Provider::Anthropic, Provider::Openai] {
+                if driver
+                    .credentials()
+                    .has_api_key(provider)
+                    .await
+                    .unwrap_or(true)
+                {
+                    return true;
+                }
+            }
+            !matches!(driver.oauth().status().await, Ok(None))
+        });
+        async move { servers || task.await.unwrap_or(true) }.boxed()
+    }
+
+    /// Every connection taken off, each as its own 「断开」 does; whether
+    /// all of them are gone.
+    pub fn disconnect_all(&mut self, cx: &mut Context<Self>) -> Task<bool> {
+        cx.spawn(async move |this, cx| {
+            let mut gone = true;
+            for provider in PROVIDERS {
+                let Ok(task) = this.update(cx, |this, cx| {
+                    let free = this.operation.is_none();
+                    match provider {
+                        Provider::Chatgpt => this.logout(cx),
+                        _ => this.remove_key(provider, cx),
+                    }
+                    // Another operation's task stays with it.
+                    free.then(|| this.task.take()).flatten()
+                }) else {
+                    return false;
+                };
+                if let Some(task) = task {
+                    task.await;
+                }
+                gone &= this
+                    .read_with(cx, |this, _| {
+                        this.operation.is_none() && this.readiness(provider) == Readiness::Missing
+                    })
+                    .unwrap_or(false);
+            }
+            let servers = this.read_with(cx, |this, _| {
+                let ids = this.local.iter().map(|server| server.id.clone());
+                ids.collect::<Vec<_>>()
+            });
+            for id in servers.unwrap_or_default() {
+                if let Ok(Some(task)) =
+                    this.update(cx, |this, cx| this.disconnecting_local(&id, cx))
+                {
+                    task.await;
+                }
+            }
+            gone && this
+                .read_with(cx, |this, _| this.local.is_empty())
+                .unwrap_or(false)
         })
-        .detach();
     }
 
     fn stop_local_test(&mut self) {
@@ -1517,6 +1611,9 @@ impl Connections {
     /// Opening the model menu asks listed servers again, at most every five
     /// minutes each. A server that does not answer keeps its list.
     pub fn load_local_catalogs(&mut self, cx: &mut Context<Self>) {
+        if left_over::held(cx) {
+            return;
+        }
         let due: Vec<LocalServer> = self
             .local
             .iter()

@@ -269,7 +269,8 @@
       "notProject": "Esto no es un proyecto exportado desde Drifting.",
       "tooLarge": "Este proyecto es demasiado grande para importarlo.",
       "unreadable": "No se han podido leer {{count}} elementos y no se incluyeron: {{names}}.",
-      "wholeLibrary": "Es una copia de seguridad de toda la biblioteca, no un solo proyecto. Para usarla, ve a Ajustes → Datos locales y pulsa «Elegir copia…»."
+      "wholeLibrary": "Es una copia de seguridad de toda la biblioteca, no un solo proyecto. Para usarla, ve a Ajustes → Datos locales y pulsa «Elegir copia…».",
+      "withConversations": "Incluye las conversaciones con Agent de este proyecto."
     },
     "trashEmpty": "No hay proyectos eliminados recientemente.",
     "trashSub": "Los proyectos se guardan aquí 30 días y después se eliminan definitivamente."
@@ -435,6 +436,11 @@
   },
   "consentCard": {
     "crashReports": "La aplicación envía informes de fallos para corregir problemas; el de un cierre inesperado en un ordenador puede contener unas palabras del manuscrito en uso. Puedes desactivarlos en Ajustes → Datos locales → Uso de datos."
+  },
+  "conversationDelete": {
+    "elsewhere": "También se elimina en sus otros dispositivos y en la nube. No se puede deshacer.",
+    "here": "No se puede deshacer.",
+    "title": "¿Eliminar esta conversación?"
   },
   "customModule": {
     "countOf": "{{name}}: {{count}}"
@@ -744,7 +750,9 @@
         "differences_one": "{{count}} lugar no es exactamente igual que en la versión 0.1",
         "differences_other": "{{count}} lugares no son exactamente iguales que en la versión 0.1",
         "from_caches_one": "{{count}} texto vino de su caché y puede que le falten los últimos segundos",
-        "from_caches_other": "{{count}} textos vinieron de su caché y puede que les falten los últimos segundos"
+        "from_caches_other": "{{count}} textos vinieron de su caché y puede que les falten los últimos segundos",
+        "waits": "Los proyectos marcados como «Listo» aparecerán en Todos los proyectos cuando se importe también el resto.",
+        "written": "Listo"
       }
     },
     "v3": {
@@ -826,6 +834,7 @@
     "h2": "H2",
     "h3": "H3",
     "invalidValue": "Valor no válido",
+    "libraryInUse": "Otro programa está usando la biblioteca",
     "newPatch": "Nuevo parche",
     "notStored": "{{where}} no se guardó: {{why}}",
     "quote": "Cita",
@@ -840,6 +849,15 @@
     "keyPlaceholder": "Campo",
     "removeRow": "Quitar fila",
     "valuePlaceholder": "Contenido"
+  },
+  "leftOver": {
+    "agents": "Conexiones de agentes externos",
+    "failed": "No se pudo quitar todo. Inténtelo de nuevo.",
+    "folder": "Carpeta Markdown (sus archivos se conservan)",
+    "keep": "Seguir usándolo",
+    "keys": "Claves de modelos",
+    "remove": "Quitar todo",
+    "title": "La cuenta anterior dejó esto en este dispositivo:"
   },
   "leftSidebar": {
     "groups": {
@@ -1260,7 +1278,7 @@
     "copied": "Enlace de posición copiado"
   },
   "preAlphaGuide": {
-    "title": "Bienvenido a Drifting Alpha"
+    "title": "Bienvenido a Drifting"
   },
   "projectAgent": {
     "cardActionLabel": "{{title}}, {{action}}",
@@ -1393,6 +1411,7 @@
       "fri": "vie",
       "label": "Mapa de actividad de escritura",
       "mon": "lun",
+      "notYetToday": "Hoy aún no",
       "streak": "Racha",
       "summary": "{{words}} palabras en el último año, escritas en {{days}} días",
       "today": "Hoy",
@@ -1538,8 +1557,6 @@
   },
   "settings": {
     "about": {
-      "channel": "Canal",
-      "channelPreAlpha": "Alpha",
       "contact": "Contacto",
       "credits": "Créditos y licencias",
       "emailTeam": "Enviar correo al equipo",
@@ -1547,7 +1564,7 @@
       "feedback": "Comentarios…",
       "fonts": "Fuentes",
       "knownIssues": "Problemas conocidos",
-      "knownIssuesDesc": "Limitaciones conocidas de la versión Alpha actual",
+      "knownIssuesDesc": "Limitaciones conocidas de la versión actual",
       "license": "Licencia del cliente",
       "licenseDesc": "GNU AGPL v3 o posterior",
       "openSource": "Dependencias de código abierto",
@@ -1556,7 +1573,7 @@
       "sub": "La mejor experiencia de escritura",
       "submitFeedback": "Enviar comentarios",
       "submitFeedbackDesc": "Puede incluir un diagnóstico sin datos sensibles; nunca texto del manuscrito.",
-      "support": "Soporte de Alpha",
+      "support": "Soporte",
       "supportDesc": "Instrucciones para resolver problemas e informar con seguridad",
       "tagline": "Para quienes escriben hasta bien entrada la noche.",
       "title": "Drifting",
@@ -1589,7 +1606,7 @@
         "add": "Añadir servidor",
         "addTitle": "Añadir servidor MCP",
         "args": "Argumentos (uno por línea)",
-        "command": "Ruta absoluta del ejecutable",
+        "command": "Comando o ruta absoluta del ejecutable",
         "cwd": "Directorio de trabajo absoluto (opcional)",
         "deleteConfirm": "¿Eliminar el servidor MCP «{{name}}»? También se revocarán sus permisos persistentes.",
         "disable": "Deshabilitar",
@@ -1624,6 +1641,7 @@
           "closed": "Se perdió la conexión. Reconecta para volver a usarlo.",
           "credential": "No se pudo leer el valor secreto guardado. Edita el servidor y escríbelo de nuevo.",
           "entries": "Escribe un NAME=value por línea para variables y cabeceras, sin repetir nombres.",
+          "missing": "No se encontró {{name}}. Comprueba que esté instalado o escribe su ruta absoluta.",
           "name": "Ponle un nombre, no demasiado largo.",
           "other": "No funcionó ({{detail}}).",
           "silent": "No respondió.",
@@ -1700,7 +1718,6 @@
       "interface_text_size": "Tamaño del texto de la interfaz",
       "interface_text_size_desc": "Ajusta el texto de la interfaz de escritorio en este dispositivo. El manuscrito usa el tamaño del editor.",
       "interface_text_small": "Pequeño",
-      "interface_text_smallest": "Mínimo",
       "interface_text_standard": "Estándar",
       "light": "Claro",
       "reduce_motion": "Desactivar animaciones",
@@ -2065,6 +2082,19 @@
       "unavailable": "Esta compilación no tiene clave de firma del actualizador y no puede buscar actualizaciones. Las versiones descargadas de GitHub sí pueden."
     }
   },
+  "shareLink": {
+    "failed": "No se completó la acción. Comprueba la conexión y vuelve a intentarlo.",
+    "listEmpty": "Aún no has compartido nada",
+    "open": "Abrir",
+    "reauth": "Tu sesión ha caducado. Inicia sesión de nuevo y reintenta.",
+    "stop": "Dejar de compartir"
+  },
+  "sharedLinks": {
+    "elsewhere": "Un proyecto que no está en este dispositivo",
+    "stopAbout": "El enlace dejará de funcionar. No se puede deshacer.",
+    "stopTitle": "¿Dejar de compartir «{{title}}»?",
+    "title": "Enlaces compartidos"
+  },
   "shell_ui": {
     "add_fact": "Añadir campo",
     "back_plain": "Volver",
@@ -2410,6 +2440,10 @@
     "entry_count": "{{count}} entradas",
     "expandTimeline": "Expandir panel inferior",
     "external_unread": "Cambios externos sin leer",
+    "focusOtherHalf": {
+      "desc": "Con la vista dividida, cambia entre el panel izquierdo y el derecho",
+      "label": "Ir al otro panel"
+    },
     "grid": "Cuadrícula",
     "hideOutline": "Ocultar índice",
     "islands": "Islas",
@@ -2433,6 +2467,14 @@
     "toggleBottomPanel": {
       "desc": "Muestra u oculta el panel inferior",
       "label": "Alternar panel inferior"
+    },
+    "toggleProjects": {
+      "desc": "Muestra u oculta la fila de proyectos en la parte superior de la ventana",
+      "label": "Alternar todos los proyectos"
+    },
+    "toggleSplit": {
+      "desc": "Coloca al lado la pestaña vecina; si ya está dividida, cierra el panel actual",
+      "label": "Dividir / cerrar división"
     },
     "trash": "Mover a Eliminados recientemente",
     "turnOffLevelBody_one": "{{count}} entrada debajo se moverá a Eliminados recientemente.",
@@ -2505,6 +2547,7 @@
     "collapseAll": "Contraer todo",
     "currentSection": "Actual",
     "empty": "Sin archivos",
+    "emptyTrashTitle": "¿Vaciar Eliminados?",
     "empty_trash": "Vaciar",
     "expandAll": "Expandir todo",
     "fileCount_one": "{{count}} archivo",
@@ -2541,6 +2584,12 @@
     "pickFromLibrary": "Elegir de la biblioteca…",
     "proseCaptionPlaceholder": "Pie de foto",
     "purge": "Eliminar definitivamente",
+    "purgeEntries_one": "Se eliminará definitivamente {{count}} entrada. No se puede deshacer.",
+    "purgeEntries_other": "Se eliminarán definitivamente {{count}} entradas. No se puede deshacer.",
+    "purgeFiles_one": "Se eliminará definitivamente {{count}} archivo. No se puede deshacer.",
+    "purgeFiles_other": "Se eliminarán definitivamente {{count}} archivos. No se puede deshacer.",
+    "purgeFinal": "No se puede deshacer.",
+    "purgeTitle": "¿Eliminar «{{name}}» definitivamente?",
     "removeFromHere": "Quitar de aquí",
     "removeFromProse": "Quitar del texto",
     "rename": "Cambiar nombre",
@@ -2553,6 +2602,7 @@
     "slashImageOrPdf": "Imagen o PDF…",
     "someSkipped": "No se añadieron {{count}} archivos: {{names}}",
     "topLevel": "Nivel superior",
+    "trashKept": "Las entradas se quedan aquí hasta que las elimines.",
     "trashSection": "Eliminados",
     "unreadable": "la imagen está dañada",
     "usageCount_one": "{{count}} lugar",

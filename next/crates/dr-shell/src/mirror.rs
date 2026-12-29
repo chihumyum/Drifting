@@ -25,7 +25,7 @@ use gpui::{
 };
 
 use crate::{
-    Services, Settings, ShellInfo,
+    Services, Settings, ShellInfo, left_over,
     notifications::{NoticeAction, Notifications, Source},
     release, settings,
     strings::{Strings, t, tf, tp},
@@ -115,6 +115,16 @@ pub fn init(cx: &mut App) {
     });
     release::after_release(cx, start);
     settings::set_module_row(cx, "local.markdown_folder", setting);
+    left_over::register(
+        cx,
+        keys::left_over::FOLDER,
+        |cx| {
+            let there = folder(cx).is_some() || !project_folders(cx).is_empty();
+            async move { there }.boxed_local()
+        },
+        let_go,
+    );
+    left_over::on_hold(cx, |_, cx| start(cx));
     cx.observe_global::<Strings>(|cx| reconfigure(cx, |_| {}))
         .detach();
     start(cx);
@@ -227,6 +237,18 @@ pub fn set_folder(folder: PathBuf, cx: &mut App) {
     });
 }
 
+/// No folder any more, for all projects or for one of them; whether that is
+/// so. What is in them stays.
+fn let_go(cx: &mut App) -> futures::future::LocalBoxFuture<'static, bool> {
+    let (done, gone) = futures::channel::oneshot::channel();
+    reconfigure(cx, move |cx| {
+        Settings::set_device_memory(cx, FOLDER_KEY, None);
+        Settings::set_device_memory(cx, PROJECT_FOLDERS_KEY, None);
+        let _ = done.send(());
+    });
+    gone.map(|gone| gone.is_ok()).boxed_local()
+}
+
 fn drain(cx: &mut App) -> Drain {
     if let Some(pending) = cx.default_global::<State>().pending.clone() {
         return pending;
@@ -310,6 +332,7 @@ fn projection_names(cx: &App) -> dr_mirror::layout::Names {
 
 fn start(cx: &mut App) {
     if release::is_releasing(cx)
+        || left_over::held(cx)
         || cx.default_global::<State>().pending.is_some()
         || cx.default_global::<State>().running.is_some()
     {

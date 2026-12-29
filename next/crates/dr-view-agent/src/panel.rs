@@ -2909,54 +2909,64 @@ impl AgentPanel {
                 && latest_finished == Some((run.session.as_str(), turn));
             let first_change = index == 0;
             let label = self.change_target_label(target, cx);
+            let named = if target.of_library() {
+                // No page shows it, so its name presses nothing.
+                let key = target.key();
+                div()
+                    .debug_selector(move || format!("agent-change-{key}"))
+                    .py(px(4.))
+                    .type_px(s.caption, s.line_caption)
+                    .text_color(p.ink(2).solid())
+                    .child(label)
+                    .into_any_element()
+            } else {
+                glass::glass_box(
+                    SharedString::from(format!(
+                        "agent-change-{}-{turn}-{}",
+                        run.session,
+                        doc.key()
+                    )),
+                    glass::Kind::Rest,
+                    glass::Mode {
+                        waiting,
+                        ..Default::default()
+                    },
+                    false,
+                    glass::Spec::new(
+                        if waiting {
+                            glass::Tone::Accent
+                        } else {
+                            glass::Tone::Clear
+                        },
+                        radius::SM,
+                    ),
+                    window,
+                    cx,
+                )
+                .role(gpui::Role::Button)
+                .debug_selector(|| format!("agent-change-{}-{turn}-{}", run.session, target.key()))
+                .aria_label(label.clone())
+                .cursor_pointer()
+                .when(theme.touch(), |el| {
+                    el.min_h(px(s.control_height)).flex().items_center()
+                })
+                .px(px(8.))
+                .py(px(4.))
+                .rounded(px(radius::SM))
+                .type_px(s.caption, s.line_caption)
+                .child(label)
+                .on_click(
+                    cx.listener(move |panel, _, window, cx| panel.change(&doc, false, window, cx)),
+                )
+                .into_any_element()
+            };
             column = column.child(
                 div()
                     .flex()
                     .flex_wrap()
                     .items_center()
                     .gap(px(r.item_gap))
-                    .child(
-                        glass::glass_box(
-                            SharedString::from(format!(
-                                "agent-change-{}-{turn}-{}",
-                                run.session,
-                                doc.key()
-                            )),
-                            glass::Kind::Rest,
-                            glass::Mode {
-                                waiting,
-                                ..Default::default()
-                            },
-                            false,
-                            glass::Spec::new(
-                                if waiting {
-                                    glass::Tone::Accent
-                                } else {
-                                    glass::Tone::Clear
-                                },
-                                radius::SM,
-                            ),
-                            window,
-                            cx,
-                        )
-                        .role(gpui::Role::Button)
-                        .debug_selector(|| {
-                            format!("agent-change-{}-{turn}-{}", run.session, target.key())
-                        })
-                        .aria_label(label.clone())
-                        .cursor_pointer()
-                        .when(theme.touch(), |el| {
-                            el.min_h(px(s.control_height)).flex().items_center()
-                        })
-                        .px(px(8.))
-                        .py(px(4.))
-                        .rounded(px(radius::SM))
-                        .type_px(s.caption, s.line_caption)
-                        .child(label)
-                        .on_click(cx.listener(
-                            move |panel, _, window, cx| panel.change(&doc, false, window, cx),
-                        )),
-                    )
+                    .child(named)
                     .children(self.restore_button(
                         format!("{}-{turn}-{}", run.session, target.key()),
                         target,
@@ -3095,6 +3105,20 @@ impl AgentPanel {
     }
 
     fn change_target_label(&self, target: &data::ChangeTarget, cx: &App) -> SharedString {
+        // What it is goes before its name: a template is often named like the
+        // project it was saved from.
+        let of_library = match target.kind.as_str() {
+            "project_template" => Some(dr_i18n::keys::project_home::project_template::TITLE),
+            "custom_module" => Some(dr_i18n::keys::module_bench::MY_MODULE),
+            _ => None,
+        };
+        if let Some(kind) = of_library {
+            let kind = t(cx, kind);
+            return match &target.name {
+                Some(name) => format!("{kind} · {}", head::cut(name.trim(), 36)).into(),
+                None => kind,
+            };
+        }
         if let Some(book) = &self.book_view {
             let key = match target.kind.as_str() {
                 "entry" => Some(format!("entry:{}", target.id)),

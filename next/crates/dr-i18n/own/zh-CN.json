@@ -117,7 +117,8 @@
       "tooLarge": "这个项目太大，无法导入。",
       "noRoom": "云端空间不够（已用 {{used}} / {{quota}}），这个项目没有导入。删掉不需要的附件或项目，腾出空间后再导入。",
       "wholeLibrary": "这是整个资料库的备份，不是单个项目。要用它，请到「设置 → 本地数据」点「选择备份…」。",
-      "unreadable": "有 {{count}} 篇内容读不出来，没有带上：{{names}}。"
+      "unreadable": "有 {{count}} 篇内容读不出来，没有带上：{{names}}。",
+      "withConversations": "包含这个项目的 Agent 对话。"
     },
     "trashEmpty": "最近没有删除的项目。",
     "trashSub": "项目在这里保留 30 天，到期后自动永久删除。"
@@ -330,7 +331,9 @@
         "already_in_library": "新资料库里已经有这本书，没有动",
         "carries_on": "没导入完，再导入一次这个资料库会接着导入",
         "differences": "有 {{count}} 处和旧版不完全一样",
-        "from_caches": "有 {{count}} 篇照缓存导入，可能少了最后几秒的字"
+        "from_caches": "有 {{count}} 篇照缓存导入，可能少了最后几秒的字",
+        "written": "已写好",
+        "waits": "已写好的项目要等其余的也导完，才会出现在「全部项目」里。"
       },
       "failed": {
         "in_use": "旧版的 Drifting 还开着。退出旧版，再导入一次。",
@@ -394,6 +397,7 @@
     "h2": "H2",
     "h3": "H3",
     "invalidValue": "值无效",
+    "libraryInUse": "另一个程序正在使用资料库",
     "newPatch": "新建补丁",
     "notStored": "{{where}} 没存上：{{why}}",
     "quote": "引用",
@@ -627,6 +631,9 @@
     "trash": {
       "bodyWithoutBook": "这个项目（{{entries}}）会从全部项目里移走。30 天内可以在「最近删除」里恢复，之后永久删除。",
       "bodyWithoutChapters": "这个项目（{{words}} 字 · {{elements}} 个要素）会从全部项目里移走。30 天内可以在「最近删除」里恢复，之后永久删除。"
+    },
+    "heat": {
+      "notYetToday": "今天还没写"
     }
   },
   "projectTemplates": {
@@ -663,6 +670,7 @@
           "closed": "连接断了，重连后可以再用。",
           "credential": "读不到存下的私密值，请编辑后重新填一次。",
           "entries": "环境变量和请求头每行写一个 NAME=value，名字不能重复。",
+          "missing": "找不到 {{name}}。请确认它已经安装，或写它的绝对路径。",
           "name": "请写一个名称，不要太长。",
           "other": "没有成功（{{detail}}）。",
           "silent": "没有回应。",
@@ -1018,7 +1026,19 @@
     "turnOffLevelQuestion": "关掉「{{name}}」的层级？",
     "turnOffLevelTitle": "关闭层级",
     "untitledEntry": "无标题条目",
-    "untitledNamed": "无标题{{name}}"
+    "untitledNamed": "无标题{{name}}",
+    "toggleProjects": {
+      "label": "展开 / 收起全部项目",
+      "desc": "切换窗口顶上那一行项目的显示与隐藏"
+    },
+    "toggleSplit": {
+      "label": "分栏 / 关闭分栏",
+      "desc": "和旁边的标签页左右并排；已经分栏时关闭当前这一栏"
+    },
+    "focusOtherHalf": {
+      "label": "切换到另一栏",
+      "desc": "分栏时，在左右两栏之间切换"
+    }
   },
   "v3Tabs": {
     "book": "成书",
@@ -1132,7 +1152,13 @@
     "notPictureOrPdf": "不是图片或 PDF",
     "unreadable": "图片坏了，读不出来",
     "someSkipped": "有 {{count}} 个文件没放进来：{{names}}",
-    "lockedPdf": "这个 PDF 设了密码，这里打不开。"
+    "lockedPdf": "这个 PDF 设了密码，这里打不开。",
+    "purgeTitle": "永久删除「{{name}}」？",
+    "emptyTrashTitle": "清空「最近删除」？",
+    "purgeEntries_other": "{{count}} 个条目会永久删除，不能撤回。",
+    "purgeFiles_other": "{{count}} 个文件会永久删除，不能撤回。",
+    "purgeFinal": "不能撤回。",
+    "trashKept": "条目会一直留在这里，不会自动删除。"
   },
   "v5Fill": {
     "attached": "挂在上面",
@@ -1290,5 +1316,25 @@
       "trashedByAgent": "Agent 把「{{title}}」移到了最近删除。",
       "purgedByAgent": "Agent 永久删除了「{{title}}」。"
     }
+  },
+  "leftOver": {
+    "title": "上一个账号在这台设备上留下了：",
+    "keys": "模型密钥",
+    "agents": "外部 Agent 连接",
+    "folder": "Markdown 文件夹（移除后，里面的文件都还在）",
+    "keep": "继续使用",
+    "remove": "全部移除",
+    "failed": "没能全部移除，请再试一次。"
+  },
+  "conversationDelete": {
+    "title": "删除这条对话？",
+    "here": "删除后不能恢复。",
+    "elsewhere": "其他设备和云端也会一起删除，不能恢复。"
+  },
+  "sharedLinks": {
+    "title": "已分享的链接",
+    "stopTitle": "停止分享「{{title}}」？",
+    "stopAbout": "链接会失效，停止后不能恢复。",
+    "elsewhere": "不在这台设备上的项目"
   }
 }

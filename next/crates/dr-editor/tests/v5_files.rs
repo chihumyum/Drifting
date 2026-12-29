@@ -527,6 +527,72 @@ fn folder_trash_marks_prose_embed_gone_and_restore_recovers_folder_and_file(
     );
 }
 
+/// DST-005: a picture in the text whose file is no longer on the disk says
+/// so instead of looking as if it were still coming.
+#[gpui::test]
+fn an_embed_whose_file_is_gone_from_the_disk_says_so(cx: &mut TestAppContext) {
+    let e = env();
+    let kept = put_image(&e, "老怀表", None, 44);
+    let lost = put_image(&e, "旧码头", None, 45);
+    let pdf = put_pdf(&e, "船期表", None);
+    let path = |id: &str| {
+        let source = e.ws.library().asset(id, dr_store::asset::Variant::Source);
+        source.unwrap().unwrap().path
+    };
+    let bytes = std::fs::read(path(&lost)).unwrap();
+    let (_, _, doc) = chapter(&e, "");
+    let mut o = open(cx, &e, &doc);
+    for id in [&kept, &lost, &pdf] {
+        let end = o
+            .editor
+            .read_with(o.cx, |ed, _| ed.book().chapters[0].doc.max_cursor());
+        o.caret(end);
+        o.view
+            .update_in(o.cx, |v, window, cx| v.insert_material(id, window, cx));
+        draw(o.cx);
+    }
+    for id in [&lost, &pdf] {
+        for file in std::fs::read_dir(path(id).parent().unwrap()).unwrap() {
+            std::fs::remove_file(file.unwrap().path()).unwrap();
+        }
+    }
+    // As when the book is opened again.
+    let o = open(cx, &e, &doc);
+    let blocks: Vec<_> = o.editor.read_with(o.cx, |ed, _| {
+        (0..ed.book().chapters[0].doc.visible_lines())
+            .filter_map(|ix| ed.embed_at(0, ix))
+            .map(|(id, ..)| id)
+            .collect()
+    });
+    let gone = |o: &mut Open<'_>| {
+        let embeds: Vec<_> = o.view.read_with(o.cx, |v, _| {
+            let embeds = v.note_embeds().unwrap();
+            blocks
+                .iter()
+                .map(|id| embeds.material_block(id).unwrap())
+                .collect()
+        });
+        embeds
+            .iter()
+            .map(|b| b.update(o.cx, |b, _| b.facts().unwrap().gone))
+            .collect::<Vec<_>>()
+    };
+    let mut o = o;
+    assert_eq!(gone(&mut o), [false, true, true]);
+    assert!(o.cx.debug_bounds("embed-file-gone").is_some());
+
+    // The file comes back (a sync brings it, or it is put in again).
+    let back = e.dir.path().join("back.png");
+    std::fs::write(&back, bytes).unwrap();
+    let library = e.ws.library();
+    library
+        .restore_asset_file(&lost, dr_store::asset::Variant::Source, &back)
+        .unwrap();
+    draw(o.cx);
+    assert_eq!(gone(&mut o), [false, false, true]);
+    assert!(o.cx.debug_bounds("embed-file-gone").is_none());
+}
+
 #[gpui::test]
 fn pasting_and_dropping_files_into_prose_import_reuse_and_place_at_paragraph_gap(
     cx: &mut TestAppContext,
@@ -1795,4 +1861,50 @@ fn a_section_pasted_in_another_project_brings_its_picture(cx: &mut TestAppContex
         .read_with(o.cx, |v, _| v.note_embeds().unwrap().material_block(&id))
         .unwrap();
     assert!(block.update(o.cx, |b, _| b.facts().unwrap().picture.is_some()));
+}
+
+/// SYN-021: a picture in the text is looked at as it is shown, and drawn
+/// again once the right file is back.
+#[gpui::test]
+fn a_picture_in_the_text_is_shown_again_when_its_file_is_back(cx: &mut TestAppContext) {
+    let e = env();
+    let img_id = put_image(&e, "栈桥暮色", None, 31);
+    let (_, _, doc) = chapter(&e, "");
+    let store = e.ws.library();
+    let shown = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let seen = shown.clone();
+    store.set_asset_watch(Some(std::sync::Arc::new(move |asset| {
+        seen.lock().unwrap().push(asset.to_owned());
+    })));
+    let o = open(cx, &e, &doc);
+    assert!(
+        o.view
+            .update_in(o.cx, |v, window, cx| v.insert_material(&img_id, window, cx))
+    );
+    draw(o.cx);
+    assert!(shown.lock().unwrap().contains(&img_id));
+    let embed_id = o
+        .editor
+        .read_with(o.cx, |ed, _| ed.embed_at(0, 0).unwrap().0);
+    let block = o.view.read_with(o.cx, |v, _| {
+        v.note_embeds().unwrap().material_block(&embed_id).unwrap()
+    });
+    let picture = |cx: &mut VisualTestContext| {
+        draw(cx);
+        block.update(cx, |b, _| b.facts().unwrap().picture.clone())
+    };
+    let record = store
+        .asset(&img_id, dr_store::asset::Variant::Source)
+        .unwrap()
+        .unwrap();
+    assert_eq!(picture(o.cx).as_ref(), Some(&record.path));
+    let bytes = std::fs::read(&record.path).unwrap();
+    store.set_asset_file_aside(&record).unwrap();
+    assert_eq!(picture(o.cx), None);
+    let file = e.dir.path().join("back.png");
+    std::fs::write(&file, bytes).unwrap();
+    store
+        .restore_asset_file(&img_id, record.variant, &file)
+        .unwrap();
+    assert_eq!(picture(o.cx), Some(record.path));
 }

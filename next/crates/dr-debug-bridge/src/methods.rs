@@ -19,8 +19,8 @@ use dr_shell::{Services, ShellInfo, Workspace};
 use dr_workspace::Actor;
 use gpui::{
     AnyWindowHandle, App, AsyncApp, Context, Entity, EntityInputHandler as _, Focusable as _,
-    Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput,
-    Window, WindowHandle, WindowVisibility, point, px,
+    KeyUpEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    PlatformInput, Window, WindowHandle, WindowVisibility, point, px,
 };
 use serde_json::{Value, json};
 
@@ -674,7 +674,13 @@ fn press(p: &Value, cx: &mut App) -> Out {
     in_window(cx, move |_, window, cx| {
         let handled: Vec<bool> = strokes
             .into_iter()
-            .map(|k| window.dispatch_keystroke(k, cx))
+            .map(|keystroke| {
+                let handled = window.dispatch_keystroke(keystroke.clone(), cx);
+                // It comes up again, as a key does: a control that has the
+                // keyboard is pressed only then.
+                window.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke }), cx);
+                handled
+            })
             .collect();
         json!({ "handled": handled })
     })

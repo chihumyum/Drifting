@@ -776,6 +776,83 @@ fn settings_asks_once_connected_and_takes_it_back(cx: &mut TestAppContext) {
     close(&w, cx, &f);
 }
 
+/// ACC-012: another account's key, agreed to on this device, waits for
+/// whoever signed in now to say whether to go on with it. Until then
+/// nothing leaves with it, nor to a server of theirs; 「全部移除」 takes the
+/// key and the server along. The agreement is not whoever signed in now's:
+/// it is asked for again.
+#[gpui::test]
+fn what_another_account_left_sends_nothing_and_can_be_removed(cx: &mut TestAppContext) {
+    use dr_shell::left_over;
+    let (f, service) = (Fixture::new(), Service::new());
+    let mut settings = settings(true);
+    settings.set_device_memory(
+        dr_view_agent::local::SERVERS_KEY,
+        Some(json!([{
+            "id": "synthetic-server", "base_url": "http://localhost:9", "label": "Theirs",
+            "has_key": true, "models": [{"id": "m"}],
+        }])),
+    );
+    let store = Arc::new(SecretStore::in_memory());
+    store.set("byok.deepseek", "synthetic-consent-key").unwrap();
+    store
+        .set("byok.local.synthetic-server", "synthetic-server-key")
+        .unwrap();
+    let credentials = Credentials::new(store.clone());
+    let (w, cx) = open(cx, &f, &service, credentials, settings);
+    w.agree(cx);
+    let config = w.config(cx);
+    cx.update(|_, cx| left_over::hold(true, cx));
+    cx.run_until_parked();
+    assert_eq!(kept(cx), None, "the other account's agreement");
+    assert!(
+        w.connections
+            .read_with(cx, |c, _| c.agreed_run_config())
+            .is_none(),
+        "nothing runs by itself"
+    );
+    let controller = w.controller(cx);
+    let now = chrono::Utc::now().timestamp_millis();
+    block_on(controller.trigger_suggestions(f.book.clone(), Some(config.clone()), now)).unwrap();
+    w.connections
+        .update(cx, |c, cx| c.retest(Provider::Deepseek, cx));
+    wait(cx, "the check of the key", |cx| {
+        w.connections.read_with(cx, |c, _| c.operation.is_none())
+    });
+    assert_eq!(service.count(), 0, "not even a check of the key");
+
+    let there = |cx: &mut VisualTestContext| {
+        let looked = cx.update(|_, cx| left_over::there(cx));
+        cx.foreground_executor().block_test(looked)
+    };
+    assert_eq!(there(cx), ["模型密钥"]);
+    let removed = cx.update(|_, cx| left_over::remove_all(cx));
+    assert!(cx.foreground_executor().block_test(removed));
+    assert!(there(cx).is_empty());
+    assert_eq!(store.get("byok.deepseek").unwrap(), None);
+    assert_eq!(store.get("byok.local.synthetic-server").unwrap(), None);
+    assert_eq!(kept(cx), None);
+    w.connections.read_with(cx, |c, _| {
+        assert!(c.local_servers().is_empty());
+        assert_eq!(c.readiness(Provider::Deepseek), Readiness::Missing);
+    });
+
+    // Kept instead, it goes on once whoever signed in agrees.
+    cx.update(|_, cx| left_over::hold(false, cx));
+    store.set("byok.deepseek", "synthetic-consent-key").unwrap();
+    let ask = |cx: &mut VisualTestContext| {
+        block_on(controller.trigger_suggestions(f.book.clone(), Some(config.clone()), now))
+            .unwrap();
+        cx.run_until_parked();
+    };
+    ask(cx);
+    assert_eq!(service.count(), 0);
+    w.agree(cx);
+    ask(cx);
+    assert_eq!(service.count(), 1);
+    close(&w, cx, &f);
+}
+
 /// What is remembered counts for the provider and the words it was given
 /// for: agreed to in the words in use now, it is not asked again after a
 /// start; agreed to in older words, it is.

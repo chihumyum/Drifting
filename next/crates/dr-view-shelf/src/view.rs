@@ -4,7 +4,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use dr_i18n::{Locale, keys};
+use dr_i18n::keys;
 use dr_shell::actions::{Dismiss, ToggleNotifications};
 use dr_shell::strings::{hint, tf, tp};
 use dr_shell::{Services, Settings, Workspace, t};
@@ -450,6 +450,7 @@ impl Shelf {
                 // heat map, the last thirty); a saved checkpoint is neither.
                 WsEvent::Book(_) | WsEvent::Stats(_) => true,
                 WsEvent::SaveFailed(_)
+                | WsEvent::SaveWaits(_)
                 | WsEvent::Checkpoints(_)
                 | WsEvent::Layout(_)
                 | WsEvent::Rescued(_) => false,
@@ -1452,11 +1453,10 @@ fn rail(shelf: &mut Shelf, window: &mut Window, cx: &mut Context<Shelf>) -> AnyE
 /// (extracted out of the shelf account menu).
 fn rail_language(window: &mut Window, cx: &mut App) -> AnyElement {
     let p = Theme::of(window, cx).palette;
-    let current = Settings::locale(cx);
-    let selected = Locale::ALL.iter().position(|l| *l == current).unwrap_or(0);
-    let choices: Vec<Choice> = Locale::ALL
-        .iter()
-        .map(|l| Choice::plain(l.native_name()))
+    let selected = dr_shell::settings::language_index(cx);
+    let choices: Vec<Choice> = dr_shell::settings::language_names(cx)
+        .into_iter()
+        .map(Choice::plain)
         .collect();
     div()
         .mt(px(4.0))
@@ -1466,15 +1466,12 @@ fn rail_language(window: &mut Window, cx: &mut App) -> AnyElement {
         .items_center()
         .gap(px(8.0))
         .child(dr_ui::sand::icon(Icon::Wen, 15.0, p.muted().solid()))
-        .child(div().flex_1().min_w_0().child(
-            Select::new("shelf-language", choices, selected).on_change(|i, _, cx| {
-                let code = Locale::ALL[i.min(Locale::ALL.len() - 1)].code();
-                Settings::update(cx, |f| {
-                    f.set(dr_shell::settings::registry::UI_LOCALE, code.into(), None)
-                        .ok()
-                });
-            }),
-        ))
+        .child(
+            div().flex_1().min_w_0().child(
+                Select::new("shelf-language", choices, selected)
+                    .on_change(|i, _, cx| dr_shell::settings::choose_language(i, cx)),
+            ),
+        )
         .into_any_element()
 }
 

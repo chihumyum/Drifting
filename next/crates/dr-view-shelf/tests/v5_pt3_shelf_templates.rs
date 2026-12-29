@@ -737,6 +737,48 @@ fn shelf_import_labels_are_two_lines_and_the_new_project_card_has_no_subtitle(
     }
 }
 
+/// TPL-012: a new project is made in the interface language, as the dialog
+/// shows it.
+#[gpui::test]
+fn a_new_project_is_named_in_the_interface_language(cx: &mut TestAppContext) {
+    let (_dir, lib, _book) = library();
+    let (view, vcx) = setup(cx, lib.clone());
+    let shelf = shelf_of(&view, vcx);
+    vcx.update(|_, cx| dr_shell::Strings::install(dr_i18n::Locale::De, cx));
+    wait(vcx, "initial shelf loaded", |vcx| {
+        shelf.read_with(vcx, |s, _| s.data.is_some())
+    });
+    vcx.update(|window, cx| shelf.update(cx, |s, cx| s.start_create(window, cx)));
+    wait(vcx, "new project dialog drawn", |vcx| {
+        vcx.debug_bounds("shelf-new-left-pane").is_some()
+    });
+    vcx.simulate_keystrokes("enter");
+    wait(vcx, "the project is open", |vcx| {
+        view.read_with(vcx, |ws, _| !ws.shelf_open)
+    });
+    let call = |name: &str, input: serde_json::Value| {
+        lib.call(&Actor::User, name, input).unwrap()["output"].clone()
+    };
+    let books = call("book.list", serde_json::json!({}));
+    let named = |book: &serde_json::Value| -> Vec<String> {
+        call(
+            "entry.list",
+            serde_json::json!({"book": book["id"], "all": true}),
+        )
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["title"].as_str().unwrap().to_owned())
+        .collect()
+    };
+    let made: Vec<_> = books.as_array().unwrap().iter().map(named).collect();
+    let german = made.iter().find(|t| t.contains(&"Manuskript".to_owned()));
+    let german = german.unwrap_or_else(|| panic!("{made:?}"));
+    for name in ["Ideen", "Elemente", "Handlungsstränge", "Figuren", "Orte"] {
+        assert!(german.iter().any(|t| t == name), "{name}: {german:?}");
+    }
+}
+
 #[gpui::test]
 fn project_creation_locks_the_template_group_and_shelf_errors_use_the_warning_mark(
     cx: &mut TestAppContext,

@@ -84,8 +84,7 @@ fn bgra(mut rgba: RgbaImage) -> Picture {
 /// The file of an asset's variant this device holds, if any.
 fn variant_path(lib: &dr_store::Library, asset: &str, variant: Variant) -> Option<PathBuf> {
     match lib.asset(asset, variant) {
-        Ok(Some(record)) => Some(record.path),
-        Ok(None) => None,
+        Ok(record) => record.map(|r| r.path).filter(|path| path.exists()),
         Err(e) => {
             log::warn!("material: asset {asset} ({}): {e}", variant.as_str());
             None
@@ -95,6 +94,7 @@ fn variant_path(lib: &dr_store::Library, asset: &str, variant: Variant) -> Optio
 
 /// An image material's bytes: the display variant, else the source.
 pub fn read_image(lib: &dr_store::Library, asset: &str) -> Result<Vec<u8>, Trouble> {
+    lib.asset_shown(asset);
     let path = variant_path(lib, asset, Variant::Display)
         .or_else(|| variant_path(lib, asset, Variant::Source))
         .ok_or(Trouble::Missing)?;
@@ -106,6 +106,7 @@ pub fn read_image(lib: &dr_store::Library, asset: &str) -> Result<Vec<u8>, Troub
 
 /// A PDF material's bytes (its source).
 pub fn read_pdf(lib: &dr_store::Library, asset: &str) -> Result<Vec<u8>, Trouble> {
+    lib.asset_shown(asset);
     let path = variant_path(lib, asset, Variant::Source).ok_or(Trouble::Missing)?;
     std::fs::read(&path).map_err(|e| {
         log::warn!("material: {}: {e}", path.display());

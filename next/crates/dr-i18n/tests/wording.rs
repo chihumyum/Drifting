@@ -90,3 +90,19 @@ fn no_sentence_takes_the_device_for_a_mac() {
         }
     }
 }
+
+/// XPL-009: the words of the public Alpha stayed in the welcome card and in
+/// Settings › About when the client left it.
+#[test]
+fn no_sentence_calls_the_app_an_alpha() {
+    for locale in Locale::ALL {
+        for platform in [Platform::Mac, Platform::Windows] {
+            for (key, text) in every_string(locale, platform) {
+                assert!(
+                    !text.to_lowercase().contains("alpha"),
+                    "{locale:?} {key}: {text:?}"
+                );
+            }
+        }
+    }
+}

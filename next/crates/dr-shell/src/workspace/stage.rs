@@ -113,7 +113,7 @@ impl EditorLook {
 }
 
 /// The key a page's paper is known by (where it lies, for immersion).
-fn page_key(target: Option<&Target>) -> SharedString {
+pub(super) fn page_key(target: Option<&Target>) -> SharedString {
     match target {
         Some(target) => target.key().into(),
         None => "home".into(),

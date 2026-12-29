@@ -520,6 +520,13 @@ pub struct UpdateIn {
         deserialize_with = "crate::commands::double_option"
     )]
     pub overrides: Option<Option<types::LevelSettingsOverride>>,
+    /// With `template`: the level an entry living at the outermost level
+    /// goes to live in, in the same commit and as if it had been made there
+    /// (its own 「自动链接」 starts as that level says). The template row of
+    /// an entry just made; hidden from the Agent's and MCP's schema.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(skip)]
+    pub settle: Option<String>,
 }
 op! {
     EntryUpdate = "entry.update", Write, Book, "Rename an entry, set its mark, switch its template or change the overrides of what lives below it, without deleting retained content or touching its switch.",
@@ -556,6 +563,18 @@ op! {
             m::check_entry_template(&templates, template.as_ref())?;
             e.template = template;
         }
+        let settle: Option<EntryId> = match &input.settle {
+            None => None,
+            Some(_) if !matches!(cx.actor(), crate::Actor::User) => {
+                return Err(WsError::invalid("settling a new entry is a workspace UI operation"));
+            }
+            Some(_) if !set.1 || e.parent.is_some() => {
+                return Err(WsError::invalid(
+                    "only an entry living at the outermost level settles, with its template",
+                ));
+            }
+            Some(level) => Some(pid("settle", level)?),
+        };
         if let Some(overrides) = input.overrides {
             let had_below = e.has_below(&templates);
             let stored = std::mem::replace(&mut e.overrides, overrides.map(convert).transpose()?);
@@ -577,8 +596,21 @@ op! {
         // A mark change alone touches nothing the structural checks read.
         if set.0 || set.1 || set.2 {
             let before = v.graph();
+            if let Some(level) = &settle {
+                m::check_entry_move(&before.entries, &e.id, Some(level))?;
+                m::check_parent_is_level(Some(level), &before.entries)?;
+                e.parent = Some(level.clone());
+                e.auto_link = m::new_entry_auto_link(
+                    Some(level),
+                    e.template.as_ref(),
+                    &before.entries,
+                    &before.templates,
+                );
+            }
             let mut after = before.clone();
             if let Some(h) = after.entries.get_mut(&e.id) {
+                h.parent = e.parent.clone();
+                h.auto_link = e.auto_link;
                 h.title = e.title.clone();
                 h.template = e.template.clone();
                 h.overrides = e.overrides.clone();
@@ -619,6 +651,10 @@ op! {
             }
             if set.3 {
                 w.mark(e.mark.as_deref())?;
+            }
+            if settle.is_some() {
+                w.auto_link(e.auto_link)?;
+                t.entries().move_to(&e.id, settle.as_ref())?;
             }
             let Some(scales) = scales else {
                 return Ok(Vec::new());

@@ -517,6 +517,7 @@ impl StructureContext {
                     &templates_map,
                     &entries_map,
                     &ordered_levels,
+                    false,
                 );
                 &owned_catalog
             }

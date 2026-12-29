@@ -122,7 +122,8 @@
       "tooLarge": "Dieses Projekt ist zu groß zum Importieren.",
       "noRoom": "Zu wenig Cloud-Speicher ({{used}} von {{quota}} belegt): Das Projekt wurde nicht importiert. Lösche nicht mehr benötigte Anhänge oder Projekte und importiere es dann erneut.",
       "wholeLibrary": "Das ist die Sicherung einer ganzen Bibliothek, kein einzelnes Projekt. Um sie zu verwenden, öffne Einstellungen → Lokale Daten und klicke auf „Sicherung auswählen …“.",
-      "unreadable": "{{count}} Inhalte konnten nicht gelesen werden und fehlen im Export: {{names}}."
+      "unreadable": "{{count}} Inhalte konnten nicht gelesen werden und fehlen im Export: {{names}}.",
+      "withConversations": "Enthält die Agent-Gespräche dieses Projekts."
     },
     "trashEmpty": "Keine kürzlich gelöschten Projekte.",
     "trashSub": "Projekte bleiben hier 30 Tage und werden dann endgültig gelöscht."
@@ -341,7 +342,9 @@
         "differences_one": "{{count}} Stelle ist nicht ganz wie in Version 0.1",
         "differences_other": "{{count}} Stellen sind nicht ganz wie in Version 0.1",
         "from_caches_one": "{{count}} Text kam aus dem Cache; die letzten Sekunden fehlen vielleicht",
-        "from_caches_other": "{{count}} Texte kamen aus dem Cache; die letzten Sekunden fehlen vielleicht"
+        "from_caches_other": "{{count}} Texte kamen aus dem Cache; die letzten Sekunden fehlen vielleicht",
+        "written": "Bereit",
+        "waits": "Projekte mit dem Vermerk „Bereit“ erscheinen unter „Alle Projekte“, sobald auch der Rest importiert ist."
       },
       "failed": {
         "in_use": "Das alte Drifting ist noch geöffnet. Beende es und importiere dann erneut.",
@@ -412,6 +415,7 @@
     "h2": "H2",
     "h3": "H3",
     "invalidValue": "Ungültiger Wert",
+    "libraryInUse": "Ein anderes Programm verwendet die Bibliothek",
     "newPatch": "Neuer Patch",
     "notStored": "{{where}} nicht gespeichert: {{why}}",
     "quote": "Zitat",
@@ -646,6 +650,9 @@
     "trash": {
       "bodyWithoutBook": "Dieses Projekt ({{entries}}) verlässt „Alle Projekte“. Es kann 30 Tage lang unter kürzlich Gelöscht wiederhergestellt werden; danach wird es endgültig gelöscht.",
       "bodyWithoutChapters": "Dieses Projekt ({{words}} Wörter · {{elements}} Elemente) verlässt „Alle Projekte“. Es kann 30 Tage lang unter kürzlich Gelöscht wiederhergestellt werden; danach wird es endgültig gelöscht."
+    },
+    "heat": {
+      "notYetToday": "Heute noch nichts"
     }
   },
   "projectTemplates": {
@@ -682,6 +689,7 @@
           "closed": "Die Verbindung ist abgebrochen. Verbinde erneut, um ihn wieder zu verwenden.",
           "credential": "Der gespeicherte geheime Wert ließ sich nicht lesen. Bearbeite den Server und gib ihn neu ein.",
           "entries": "Schreibe pro Zeile ein NAME=value für Variablen und Header, jeden Namen nur einmal.",
+          "missing": "{{name}} wurde nicht gefunden. Prüfe, ob es installiert ist, oder gib den absoluten Pfad an.",
           "name": "Gib ihm einen Namen, nicht zu lang.",
           "other": "Das hat nicht geklappt ({{detail}}).",
           "silent": "Keine Antwort.",
@@ -1038,7 +1046,19 @@
     "turnOffLevelQuestion": "Ebene von „{{name}}“ ausschalten?",
     "turnOffLevelTitle": "Ebene ausschalten",
     "untitledEntry": "Unbenannter Eintrag",
-    "untitledNamed": "{{name}} ohne Titel"
+    "untitledNamed": "{{name}} ohne Titel",
+    "toggleProjects": {
+      "label": "Alle Projekte umschalten",
+      "desc": "Zeigt oder verbirgt die Projektreihe oben im Fenster"
+    },
+    "toggleSplit": {
+      "label": "Teilen / Teilung schließen",
+      "desc": "Stellt den benachbarten Tab daneben; bei geteilter Ansicht wird der aktuelle Bereich geschlossen"
+    },
+    "focusOtherHalf": {
+      "label": "Zum anderen Bereich wechseln",
+      "desc": "Wechselt bei geteilter Ansicht zwischen linkem und rechtem Bereich"
+    }
   },
   "v3Tabs": {
     "book": "Manuskript",
@@ -1156,7 +1176,15 @@
     "notPictureOrPdf": "kein Bild und kein PDF",
     "unreadable": "das Bild ist beschädigt",
     "someSkipped": "{{count}} Dateien wurden nicht hinzugefügt: {{names}}",
-    "lockedPdf": "Dieses PDF ist passwortgeschützt und lässt sich hier nicht öffnen."
+    "lockedPdf": "Dieses PDF ist passwortgeschützt und lässt sich hier nicht öffnen.",
+    "purgeTitle": "„{{name}}“ endgültig löschen?",
+    "emptyTrashTitle": "„Zuletzt gelöscht“ leeren?",
+    "purgeEntries_one": "{{count}} Eintrag wird endgültig gelöscht. Nicht rückgängig zu machen.",
+    "purgeEntries_other": "{{count}} Einträge werden endgültig gelöscht. Nicht rückgängig zu machen.",
+    "purgeFiles_one": "{{count}} Datei wird endgültig gelöscht. Nicht rückgängig zu machen.",
+    "purgeFiles_other": "{{count}} Dateien werden endgültig gelöscht. Nicht rückgängig zu machen.",
+    "purgeFinal": "Nicht rückgängig zu machen.",
+    "trashKept": "Einträge bleiben hier, bis du sie löschst."
   },
   "v5Fill": {
     "attached": "Angehängt",
@@ -1322,5 +1350,25 @@
       "trashedByAgent": "Agent hat „{{title}}“ nach „Zuletzt gelöscht“ verschoben.",
       "purgedByAgent": "Agent hat „{{title}}“ endgültig gelöscht."
     }
+  },
+  "leftOver": {
+    "title": "Das vorige Konto hat auf diesem Gerät hinterlassen:",
+    "keys": "Modellschlüssel",
+    "agents": "Verbindungen externer Agents",
+    "folder": "Markdown-Ordner (die Dateien darin bleiben)",
+    "keep": "Weiter verwenden",
+    "remove": "Alles entfernen",
+    "failed": "Nicht alles konnte entfernt werden. Bitte versuche es erneut."
+  },
+  "conversationDelete": {
+    "title": "Dieses Gespräch löschen?",
+    "here": "Das lässt sich nicht rückgängig machen.",
+    "elsewhere": "Es wird auch auf deinen anderen Geräten und in der Cloud gelöscht. Das lässt sich nicht rückgängig machen."
+  },
+  "sharedLinks": {
+    "title": "Geteilte Links",
+    "stopTitle": "„{{title}}“ nicht mehr teilen?",
+    "stopAbout": "Der Link funktioniert dann nicht mehr. Das lässt sich nicht rückgängig machen.",
+    "elsewhere": "Ein Projekt, das nicht auf diesem Gerät ist"
   }
 }

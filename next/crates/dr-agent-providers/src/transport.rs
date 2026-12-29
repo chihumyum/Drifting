@@ -321,7 +321,7 @@ impl ProviderDriver {
     fn allowed(&self, request: &DriverRequest, carries: Carries) -> Result<()> {
         match carries {
             Carries::Content => self.consents.allow(&request.config.route),
-            Carries::Nothing => Ok(()),
+            Carries::Nothing => self.consents.open(),
         }
     }
 
@@ -643,9 +643,11 @@ impl ProviderDriver {
                     if cancel.is_cancelled() {
                         return ProviderError::cancelled();
                     }
-                    if carries == Carries::Content
-                        && let Err(error) = watched.consents.allow(&route.route)
-                    {
+                    let still = match carries {
+                        Carries::Content => watched.consents.allow(&route.route),
+                        Carries::Nothing => watched.consents.open(),
+                    };
+                    if let Err(error) = still {
                         return error;
                     }
                     tokio::time::sleep(Duration::from_millis(25)).await;

@@ -1,8 +1,18 @@
 {
+  "preAlphaGuide": {
+    "title": "Driftingへようこそ"
+  },
   "settings": {
+    "about": {
+      "knownIssuesDesc": "現在のバージョンの既知の制限",
+      "support": "サポート"
+    },
     "agent": {
       "mcpAccess": {
         "local": "ローカルアクセス専用です。Driftingを開いたままにしてください。「すべてのプロジェクト」に戻っている間はアクセスを停止します。接続を取り消すと新規リクエストを即座に拒否します。確定済みの変更は残ります。"
+      },
+      "extensions": {
+        "command": "コマンド、または実行ファイルの絶対パス"
       }
     },
     "editor": {

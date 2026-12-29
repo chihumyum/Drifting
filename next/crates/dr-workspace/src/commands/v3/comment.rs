@@ -142,6 +142,16 @@ pub fn projected_body(
     body
 }
 
+/// Whether `task` is all a TODO marker's line says after the marker, so an
+/// import knows the comment it brings over follows its line.
+pub fn is_marker_line(line: &str, task: &str) -> bool {
+    let marker = line
+        .trim()
+        .strip_suffix(task.trim())
+        .map(|head| head.trim_end_matches(|c: char| c.is_whitespace() || matches!(c, ':' | '：')));
+    !task.trim().is_empty() && marker.is_some_and(|m| m.eq_ignore_ascii_case("todo") || m == "待办")
+}
+
 fn comments(slot: &BookSlot) -> Vec<Comment> {
     slot.reader_v3.view().comments()
 }
@@ -764,6 +774,7 @@ op! {
             }
         };
         let (id, i) = (old.id.clone(), input.clone());
+        let follows_line = slot.reader_v3.view().comment_follows_line(&id);
         let target_changed = next_target.is_some();
         let ((was, written, was_rich, written_rich), before) = cx.write_book_v3(&slot, Replaces::record(CollectionV3::Comments, &id), move |txn| {
             let was = txn.view().comment_body_raw(&id).unwrap_or_default();
@@ -789,8 +800,11 @@ op! {
             }
             let written = txn.view().comment_body_raw(&id).unwrap_or_default();
             let written_rich = txn.view().comment_body_rich_raw(&id).unwrap_or_default();
-            if was != written
-                || was_rich != written_rich
+            let other_words = was != written || was_rich != written_rich;
+            if follows_line && other_words {
+                w.follows_line(false)?;
+            }
+            if other_words
                 || status.is_some()
                 || task_meta.is_some()
                 || i.agent_conversation.is_some()
@@ -819,6 +833,7 @@ op! {
                     body: was,
                     expected_rich: Some(written_rich),
                     body_rich: Some(was_rich),
+                    follows_line: follows_line.then_some(true),
                 }));
             }
             if meta_changed {
@@ -851,6 +866,10 @@ pub struct CommentRestoreBodyIn {
     /// The rich body to bring back, when recorded with formatting state.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body_rich: Option<RichText>,
+    /// Whether a TODO marker's comment follows its line with that text, when
+    /// the recorded write changed it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follows_line: Option<bool>,
 }
 
 op! {
@@ -861,6 +880,7 @@ op! {
         let id: CommentId = pid("comment", &input.id)?;
         let saved = id.clone();
         let (expected, body) = (input.expected.clone(), input.body.clone());
+        let follows_line = input.follows_line;
         let rich_pair = match (&input.expected_rich, &input.body_rich) {
             (Some(er), Some(br)) => {
                 let er = er.normalized();
@@ -888,7 +908,11 @@ op! {
                         "the comment's text changed after the recorded write".into(),
                     ));
                 }
-                txn.comment(&saved)?.rich_body(body_rich)?.updated_at(Some(now()))?;
+                let w = txn.comment(&saved)?;
+                w.rich_body(body_rich)?.updated_at(Some(now()))?;
+                if let Some(follows) = follows_line {
+                    w.follows_line(follows)?;
+                }
                 let next_linked = txn.view().comment_body_raw(&saved).unwrap_or_default();
                 let next_rich = txn.view().comment_body_rich_raw(&saved).unwrap_or_default();
                 return Ok(Some((next_linked, Some(next_rich))));
@@ -901,7 +925,11 @@ op! {
             if current != expected {
                 return Err(WsError::Conflict("the comment's text changed after the recorded write".into()));
             }
-            txn.comment(&saved)?.linked_body(&body)?.updated_at(Some(now()))?;
+            let w = txn.comment(&saved)?;
+            w.linked_body(&body)?.updated_at(Some(now()))?;
+            if let Some(follows) = follows_line {
+                w.follows_line(follows)?;
+            }
             Ok(txn.view().comment_body_raw(&saved).map(|linked| (linked, None)))
         })?;
         match written {
@@ -920,6 +948,7 @@ op! {
                     body: input.expected,
                     expected_rich,
                     body_rich,
+                    follows_line: input.follows_line.map(|follows| !follows),
                 }));
             }
             None => cx.undo_nothing(),
@@ -1020,7 +1049,7 @@ op! {
 
 op! {
     CommentProject = "comment.project", Write, Book,
-    "Keep projected comments from TODO markers (origin = marker) and checklist items (origin = task) in one prose document in step with it: a new marker or checklist item gets a comment, a marker in a checklist item only the item's; a marker's comment written before its line had words gets them; a marker's open comment whose line is gone is deleted and its resolved one stays; a checklist item's comment follows the line's text and tick (ticked = resolved) and is deleted with the line, resolved or not; deterministic ids merge across devices.",
+    "Keep projected comments from TODO markers (origin = marker) and checklist items (origin = task) in one prose document in step with it: a new marker or checklist item gets a comment, a marker in a checklist item only the item's; a marker's open comment follows the line's text until somebody writes other text in the comment; a marker's open comment whose line is gone is deleted and its resolved one stays; a checklist item's comment follows the line's text and tick (ticked = resolved) and is deleted with the line, resolved or not; deterministic ids merge across devices.",
     fn(cx, input: CommentProjectIn) -> CommentProjected {
         let doc = DocId::parse(&input.doc).map_err(|e| WsError::invalid(format!("{:?}: {e}", input.doc)))?;
         let (owner, module) = match &doc {
@@ -1100,8 +1129,8 @@ op! {
         let mut create: Vec<(ProjectionKind, BlockId, LinkedText, bool)> = Vec::new();
         let mut sync_tasks: Vec<(CommentId, Option<LinkedText>, Option<CommentStatus>)> = Vec::new();
         let mut remove: Vec<CommentId> = Vec::new();
-        // Markers whose comment was written before the line had words.
-        let mut fill: Vec<(CommentId, LinkedText)> = Vec::new();
+        // Markers whose line has other words than their comment.
+        let mut sync_markers: Vec<(CommentId, LinkedText)> = Vec::new();
 
         for (b, body) in marker_bodies {
             if editing.as_ref() == Some(&b) {
@@ -1111,12 +1140,23 @@ op! {
                 create.push((ProjectionKind::Marker, b, body, false));
                 continue;
             };
-            let empty = LinkedText::plain(EMPTY_MARKER_TASK);
-            if existing.status == CommentStatus::Open
-                && body != empty
-                && slot.reader_v3.view().comment_body_raw(&existing.id) == Some(empty)
+            if existing.status != CommentStatus::Open {
+                continue;
+            }
+            let book = slot.reader_v3.view();
+            let written = book.comment_body_raw(&existing.id);
+            // Its own words stay; one written before its line had any has none.
+            if written.as_ref() == Some(&body)
+                || !(book.comment_follows_line(&existing.id)
+                    || written == Some(LinkedText::plain(EMPTY_MARKER_TASK)))
             {
-                fill.push((existing.id.clone(), body));
+                continue;
+            }
+            // Another device wrote it from a newer line, which is not here yet.
+            if has_seen(&vv, existing.metadata.as_deref()) {
+                sync_markers.push((existing.id.clone(), body));
+            } else {
+                out.waiting.push(existing.id.to_string());
             }
         }
         for (b, c) in &existing_markers {
@@ -1171,7 +1211,7 @@ op! {
         }
 
         cx.follows_prose();
-        if create.is_empty() && sync_tasks.is_empty() && fill.is_empty() && remove.is_empty() {
+        if create.is_empty() && sync_tasks.is_empty() && sync_markers.is_empty() && remove.is_empty() {
             cx.undo_nothing();
             return Ok(out);
         }
@@ -1187,7 +1227,7 @@ op! {
         }).map_err(|e| WsError::Internal(e.to_string()))?;
         let agent = matches!(cx.actor(), crate::Actor::Agent { .. });
         let (d2, c2, s2, rm2) = (doc.clone(), create, sync_tasks.clone(), remove.clone());
-        let f2 = fill.clone();
+        let m2 = sync_markers.clone();
         let created = cx.write_book_v3(&slot, Replaces::nothing(), move |txn| {
             let mut ids = Vec::new();
             for (kind, b, task, checked) in &c2 {
@@ -1217,11 +1257,17 @@ op! {
                 // keeps this until it has that prose too.
                 w.metadata(Some(&task_meta))?.updated_at(Some(now()))?;
             }
-            for (id, body) in &f2 {
-                txn.comment(id)?
-                    .linked_body(body)?
+            for (id, body) in &m2 {
+                // Said once: written again it could win over the other words
+                // an author gave the comment on another device meanwhile.
+                let follows = txn.view().comment_follows_line(id);
+                let w = txn.comment(id)?;
+                w.linked_body(body)?
                     .metadata(Some(&marker_meta))?
                     .updated_at(Some(now()))?;
+                if !follows {
+                    w.follows_line(true)?;
+                }
             }
             for c in &rm2 { txn.purge(CollectionV3::Comments, c.as_str())?; }
             Ok(ids)
@@ -1230,7 +1276,7 @@ op! {
             cx.effect(EffectAction::Created, "comment", id.as_str(), None);
             out.created.push(id.to_string());
         }
-        for id in sync_tasks.iter().map(|(id, _, _)| id).chain(fill.iter().map(|(id, _)| id)) {
+        for id in sync_tasks.iter().map(|(id, _, _)| id).chain(sync_markers.iter().map(|(id, _)| id)) {
             cx.effect(EffectAction::Updated, "comment", id.as_str(), None);
         }
         for id in &remove {

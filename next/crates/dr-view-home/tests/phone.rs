@@ -262,6 +262,10 @@ fn home_is_one_column_inside_the_window_and_clear_of_its_rows(cx: &mut TestAppCo
     assert_eq!(seen(cx, "v3-home-today-count").top(), words);
     assert_eq!(seen(cx, "v3-home-streak").top(), words);
     inside(cx, "v3-home-streak");
+    assert_eq!(
+        seen(cx, "v3-home-streak-今天还没写").left(),
+        seen(cx, "v3-home-streak").left()
+    );
     for row in [
         "v3-home-continue-0-row",
         "v3-home-open-whole-book",

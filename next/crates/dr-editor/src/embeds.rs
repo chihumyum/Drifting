@@ -552,6 +552,16 @@ impl NoteEmbeds {
         }
     }
 
+    /// A file of `asset` went or came back.
+    pub(crate) fn file_changed(&self, asset: &str, cx: &mut App) {
+        let blocks: Vec<_> = self.materials.borrow().values().cloned().collect();
+        for block in blocks {
+            if block.read(cx).shows(asset) {
+                block.update(cx, |b, cx| b.reload(cx));
+            }
+        }
+    }
+
     /// The body's look changed.
     pub(crate) fn restyle(&self, style: ProseStyle, cx: &mut App) {
         *self.host.style.borrow_mut() = style;

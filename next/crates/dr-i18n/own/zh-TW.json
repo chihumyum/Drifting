@@ -121,7 +121,8 @@
       "tooLarge": "這個專案太大，無法匯入。",
       "noRoom": "雲端空間不夠（已用 {{used}}／{{quota}}），這個專案沒有匯入。刪掉不需要的附件或專案，騰出空間後再匯入。",
       "wholeLibrary": "這是整個資料庫的備份，不是單一專案。要用它，請到「設定 → 本機資料」點「選擇備份…」。",
-      "unreadable": "有 {{count}} 篇內容讀不出來，沒有帶上：{{names}}。"
+      "unreadable": "有 {{count}} 篇內容讀不出來，沒有帶上：{{names}}。",
+      "withConversations": "包含這個專案的 Agent 對話。"
     },
     "trashEmpty": "最近沒有刪除的專案。",
     "trashSub": "專案會在這裡保留 30 天，到期後自動永久刪除。"
@@ -334,7 +335,9 @@
         "already_in_library": "新資料庫裡已經有這本書，沒有動",
         "carries_on": "沒匯入完，再匯入一次這個資料庫會接著匯入",
         "differences": "有 {{count}} 處和舊版不完全一樣",
-        "from_caches": "有 {{count}} 篇照快取匯入，可能少了最後幾秒的字"
+        "from_caches": "有 {{count}} 篇照快取匯入，可能少了最後幾秒的字",
+        "written": "已寫好",
+        "waits": "已寫好的專案要等其餘的也匯入完，才會出現在「全部專案」裡。"
       },
       "failed": {
         "in_use": "舊版的 Drifting 還開著。結束舊版，再匯入一次。",
@@ -398,6 +401,7 @@
     "h2": "H2",
     "h3": "H3",
     "invalidValue": "值無效",
+    "libraryInUse": "另一個程式正在使用資料庫",
     "newPatch": "新增補丁",
     "notStored": "{{where}} 沒存上：{{why}}",
     "quote": "引用",
@@ -632,6 +636,9 @@
     "trash": {
       "bodyWithoutBook": "此專案（{{entries}}）將從全部專案移走。30 天內可從「最近刪除」還原，之後會永久刪除。",
       "bodyWithoutChapters": "此專案（{{words}} 字 · {{elements}} 個要素）將從全部專案移走。30 天內可從「最近刪除」還原，之後會永久刪除。"
+    },
+    "heat": {
+      "notYetToday": "今天還沒寫"
     }
   },
   "projectTemplates": {
@@ -668,6 +675,7 @@
           "closed": "連線中斷了，重新連線後可以再用。",
           "credential": "讀不到存下的機密值，請編輯後重新填一次。",
           "entries": "環境變數和標頭每行寫一個 NAME=value，名稱不能重複。",
+          "missing": "找不到 {{name}}。請確認它已經安裝，或寫它的絕對路徑。",
           "name": "請寫一個名稱，不要太長。",
           "other": "沒有成功（{{detail}}）。",
           "silent": "沒有回應。",
@@ -1023,7 +1031,19 @@
     "turnOffLevelQuestion": "關掉「{{name}}」的層級？",
     "turnOffLevelTitle": "關閉層級",
     "untitledEntry": "無標題條目",
-    "untitledNamed": "無標題{{name}}"
+    "untitledNamed": "無標題{{name}}",
+    "toggleProjects": {
+      "label": "切換全部專案",
+      "desc": "顯示或隱藏視窗頂端的那一列專案"
+    },
+    "toggleSplit": {
+      "label": "分欄 / 關閉分欄",
+      "desc": "與旁邊的分頁左右並排；已經分欄時關閉目前這一欄"
+    },
+    "focusOtherHalf": {
+      "label": "切換到另一欄",
+      "desc": "分欄時，在左右兩欄之間切換"
+    }
   },
   "v3Tabs": {
     "book": "成書",
@@ -1137,7 +1157,13 @@
     "notPictureOrPdf": "不是圖片或 PDF",
     "unreadable": "圖片壞了，讀不出來",
     "someSkipped": "有 {{count}} 個檔案沒放進來：{{names}}",
-    "lockedPdf": "這個 PDF 設了密碼，這裡打不開。"
+    "lockedPdf": "這個 PDF 設了密碼，這裡打不開。",
+    "purgeTitle": "永久刪除「{{name}}」？",
+    "emptyTrashTitle": "清空「最近刪除」？",
+    "purgeEntries_other": "{{count}} 個條目會永久刪除，無法復原。",
+    "purgeFiles_other": "{{count}} 個檔案會永久刪除，無法復原。",
+    "purgeFinal": "無法復原。",
+    "trashKept": "條目會一直留在這裡，不會自動刪除。"
   },
   "v5Fill": {
     "attached": "掛在上方",
@@ -1295,5 +1321,25 @@
       "trashedByAgent": "Agent 把「{{title}}」移到了最近刪除。",
       "purgedByAgent": "Agent 永久刪除了「{{title}}」。"
     }
+  },
+  "leftOver": {
+    "title": "上一個帳號在這台裝置上留下了：",
+    "keys": "模型金鑰",
+    "agents": "外部 Agent 連線",
+    "folder": "Markdown 資料夾（移除後，裡面的檔案都還在）",
+    "keep": "繼續使用",
+    "remove": "全部移除",
+    "failed": "沒能全部移除，請再試一次。"
+  },
+  "conversationDelete": {
+    "title": "刪除此對話？",
+    "here": "刪除後無法復原。",
+    "elsewhere": "其他裝置和雲端也會一併刪除，無法復原。"
+  },
+  "sharedLinks": {
+    "title": "已分享的連結",
+    "stopTitle": "停止分享「{{title}}」？",
+    "stopAbout": "連結會失效，停止後無法復原。",
+    "elsewhere": "不在這台裝置上的專案"
   }
 }

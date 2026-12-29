@@ -447,7 +447,8 @@ pub(crate) fn lives_in(book: &Book, target: &Target) -> Option<SharedString> {
 }
 
 /// One of the three large numbers: the number, a small part after it, and
-/// under it a label or a stroke.
+/// under it a label or a stroke. Without a number the small part stands
+/// where it would, on its line.
 fn big_number(
     id: &'static str,
     number: SharedString,
@@ -467,7 +468,7 @@ fn big_number(
                 .flex()
                 .flex_row()
                 .items_baseline()
-                .gap(px(6.0))
+                .gap(px(if number.is_empty() { 0.0 } else { 6.0 }))
                 .child(
                     div()
                         .debug_selector(move || format!("{id}-number"))
@@ -480,7 +481,9 @@ fn big_number(
                         .child(number),
                 )
                 .children(small.map(|small| {
+                    let said = small.clone();
                     div()
+                        .debug_selector(move || format!("{id}-{said}"))
                         .font_role(Role::Index)
                         .tabular_nums()
                         .type_px(s.caption, s.line_caption)
@@ -490,6 +493,21 @@ fn big_number(
                 })),
         )
         .children(under)
+}
+
+/// The days written in a row, ending today, as a number and what stands
+/// after it; on a day without words, only that nothing is written yet.
+pub(crate) fn streak_words(streak: u32, cx: &gpui::App) -> (SharedString, SharedString) {
+    match streak {
+        0 => (
+            SharedString::default(),
+            t(cx, keys::project_picker::heat::NOT_YET_TODAY),
+        ),
+        n => (
+            n.to_string().into(),
+            t(cx, keys::project_picker::heat::DAYS_UNIT),
+        ),
+    }
 }
 
 fn big_label(text: SharedString, theme: &Theme) -> AnyElement {
@@ -621,7 +639,15 @@ impl Home {
             } else {
                 0
             };
+            let not_yet = t(cx, keys::project_picker::heat::NOT_YET_TODAY);
             let sentence = match daily_target {
+                _ if streak == 0 => {
+                    let goal = daily_target
+                        .map(|goal| format!(" / {}", grouped(goal as u64, locale)))
+                        .unwrap_or_default();
+                    let label = t(cx, keys::workspace_word_tally::TODAY);
+                    format!("{label} {}{goal} · {not_yet}", grouped(today, locale)).into()
+                }
                 Some(goal) => dr_shell::strings::tf(
                     cx,
                     keys::project_home::TODAY,
@@ -641,7 +667,7 @@ impl Home {
                 .map(|g| SharedString::from(format!("/ {}", grouped(g as u64, locale))));
             let today_label = t(cx, keys::workspace_word_tally::TODAY);
             let streak_label = t(cx, keys::project_picker::heat::STREAK);
-            let days = t(cx, keys::project_picker::heat::DAYS_UNIT);
+            let (streak, days) = streak_words(streak, cx);
             row = row.child(
                 div()
                     .id("v3-home-today")
@@ -663,7 +689,7 @@ impl Home {
                     ))
                     .child(big_number(
                         "v3-home-streak",
-                        streak.to_string().into(),
+                        streak,
                         Some(days),
                         Some(big_label(streak_label, theme)),
                         theme,

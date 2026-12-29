@@ -576,7 +576,6 @@ impl Workspace {
             },
         );
         let at = view.read(cx).position();
-        self.wrote_in_text();
         self.composer = Some(Composer {
             view,
             at,

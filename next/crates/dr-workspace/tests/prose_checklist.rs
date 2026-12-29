@@ -363,5 +363,5 @@ fn a_markers_comment_takes_the_words_written_after_it() {
     p.write(json!([{"block_id":block,"text":"TODO: 查年代"}]));
     assert_eq!(projected(&p, at("查年代")), marker("查年代"));
     p.write(json!([{"block_id":block,"text":"TODO: 查年代和地名"}]));
-    assert_eq!(projected(&p, at("查年代和地名")), marker("查年代"));
+    assert_eq!(projected(&p, at("查年代和地名")), marker("查年代和地名"));
 }

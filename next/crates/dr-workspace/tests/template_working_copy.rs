@@ -113,6 +113,69 @@ fn replacing_without_a_name_keeps_the_templates_name_and_description() {
     );
 }
 
+/// A save over a template keeps what the template held: the save's own undo
+/// puts it back whole (content, name and description), and that undo's undo
+/// brings the save back. Saved again since, the template stays as it is and
+/// the undo says so.
+#[test]
+fn a_template_saved_over_goes_back_as_it_was() {
+    let e = env();
+    let b = e.book();
+    let run = |undo: &Value| -> Value {
+        let step = &undo["undo"][0];
+        e.call(step["command"].as_str().unwrap(), step["input"].clone())
+    };
+    // All but the revision, which only goes up.
+    let held = |t: &str| {
+        let mut held = value(&e, t);
+        held.as_object_mut().unwrap().remove("revision");
+        held
+    };
+    let made = e.call(
+        "project_template.save",
+        json!({"book": b, "name": "双线", "description": "两条线"}),
+    );
+    assert_eq!(made["undo"], Value::Null, "a new template replaces nothing");
+    let t = id(&made["output"]);
+    let first = held(&t);
+
+    e.call(
+        "project.update",
+        json!({"book": b, "agent": {
+            "name": "", "description": "", "instructions": "改过的说明"
+        }}),
+    );
+    let saved = e.call(
+        "project_template.save",
+        json!({"book": b, "replace": t, "name": "单线"}),
+    );
+    let second = held(&t);
+    assert_ne!(second, first);
+    // The undo names a version; it does not carry the template.
+    assert_eq!(saved["undo"].as_array().unwrap().len(), 1);
+    assert_eq!(saved["undo"][0]["command"], "project_template.restore");
+    assert!(saved["undo"].to_string().len() < 600, "{}", saved["undo"]);
+
+    let back = run(&saved);
+    assert_eq!(held(&t), first);
+    assert_eq!(back["output"]["name"], "双线");
+    assert_eq!(back["output"]["revision"], 3);
+    assert_ne!(back["kept"], true);
+    let again = run(&back);
+    assert_eq!(held(&t), second);
+
+    // Someone saves over it once more: neither undo takes that away.
+    e.out(
+        "project_template.update",
+        json!({"id": t, "name": "后来的名字"}),
+    );
+    let later = held(&t);
+    let refused = run(&again);
+    assert_eq!(refused["kept"], true);
+    assert_eq!(refused["effects"], json!([]));
+    assert_eq!(held(&t), later);
+}
+
 /// Editing a template makes a working copy the way `project.create` makes
 /// a project from that template, named and described as the template; it
 /// remembers what it edits and is in none of the lists.

@@ -958,6 +958,7 @@ fn typed_value(kind: BlockKind, text: &str) -> Option<InputValue> {
 /// else its thumbnail, else the file itself; `None` while none is on disk.
 /// A background task's (it reads the library).
 pub fn picture_path(lib: &dr_workspace::Workspace, id: &str) -> Option<std::path::PathBuf> {
+    lib.library().asset_shown(id);
     [
         dr_store::asset::Variant::Display,
         dr_store::asset::Variant::Thumbnail,
@@ -972,6 +973,7 @@ pub fn picture_path(lib: &dr_workspace::Workspace, id: &str) -> Option<std::path
 
 /// Thumbnail-first file path for compact image pickers (`Thumbnail -> Display -> Source`).
 pub fn thumbnail_path(lib: &dr_workspace::Workspace, id: &str) -> Option<std::path::PathBuf> {
+    lib.library().asset_shown(id);
     [
         dr_store::asset::Variant::Thumbnail,
         dr_store::asset::Variant::Display,

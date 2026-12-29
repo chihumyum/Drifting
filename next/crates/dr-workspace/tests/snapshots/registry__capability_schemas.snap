@@ -2025,7 +2025,7 @@ expression: json
           "description": "One book as the bookshelf shows it.",
           "properties": {
             "chapters": {
-              "description": "Live chapters, storylines and elements.",
+              "description": "Live chapters, storylines and elements (entries under the levels made\nfor them, not ideas or notes).",
               "format": "uint32",
               "minimum": 0,
               "type": "integer"
@@ -3602,7 +3602,7 @@ expression: json
       "title": "CommentProjected",
       "type": "object"
     },
-    "summary": "Keep projected comments from TODO markers (origin = marker) and checklist items (origin = task) in one prose document in step with it: a new marker or checklist item gets a comment, a marker in a checklist item only the item's; a marker's comment written before its line had words gets them; a marker's open comment whose line is gone is deleted and its resolved one stays; a checklist item's comment follows the line's text and tick (ticked = resolved) and is deleted with the line, resolved or not; deterministic ids merge across devices."
+    "summary": "Keep projected comments from TODO markers (origin = marker) and checklist items (origin = task) in one prose document in step with it: a new marker or checklist item gets a comment, a marker in a checklist item only the item's; a marker's open comment follows the line's text until somebody writes other text in the comment; a marker's open comment whose line is gone is deleted and its resolved one stays; a checklist item's comment follows the line's text and tick (ticked = resolved) and is deleted with the line, resolved or not; deterministic ids merge across devices."
   },
   {
     "access": "write",
@@ -3895,6 +3895,13 @@ expression: json
             }
           ],
           "description": "The rich body as the recorded write left it, when recorded with formatting state."
+        },
+        "follows_line": {
+          "description": "Whether a TODO marker's comment follows its line with that text, when\nthe recorded write changed it.",
+          "type": [
+            "boolean",
+            "null"
+          ]
         },
         "id": {
           "type": "string"
@@ -15361,6 +15368,13 @@ expression: json
         }
       },
       "properties": {
+        "locale": {
+          "description": "The language of the built-in template's names (`en`, `pt-BR`, …); simplified Chinese when omitted. Another template keeps its own.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "name": {
           "type": "string"
         },
@@ -16317,6 +16331,124 @@ expression: json
       "type": "object"
     },
     "summary": "Permanently delete a saved project template from this library."
+  },
+  {
+    "access": "write",
+    "book_version": 5,
+    "concurrency": "library",
+    "input": {
+      "properties": {
+        "at": {
+          "description": "The version of its document it goes back to.",
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "to": {
+          "description": "The version the save being taken back left: saved again since, the\ntemplate stays as it is.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "at"
+      ],
+      "title": "ProjectTemplateRestoreIn",
+      "type": "object"
+    },
+    "kind": "command",
+    "name": "project_template.restore",
+    "output": {
+      "$defs": {
+        "ProjectTemplateCredit": {
+          "description": "A template's credit: its author's name only (no homepage, no 「改自」;\nan old caller's extra keys are ignored).",
+          "properties": {
+            "author": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "description": "Summary card of a saved project template in `project-template:<id>`.",
+      "properties": {
+        "created_at": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "credit": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ProjectTemplateCredit"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "description": {
+          "type": "string"
+        },
+        "entry_count": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "has_book": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "locale": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "origin": {
+          "description": "`\"own\"` (saved from a project on this library) or `\"file\"` (imported from `.driftingtemplate`).",
+          "type": "string"
+        },
+        "revision": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "template_count": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "updated_at": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "description",
+        "origin",
+        "revision",
+        "locale",
+        "has_book",
+        "template_count",
+        "entry_count"
+      ],
+      "title": "ProjectTemplateSummary",
+      "type": "object"
+    },
+    "summary": "Put a saved project template back as it was before a save over it, unless it was saved again since."
   },
   {
     "access": "write",

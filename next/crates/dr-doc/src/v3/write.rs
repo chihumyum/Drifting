@@ -29,6 +29,8 @@ use crate::v3::CollectionV3;
 use crate::v3::read::{BookViewV3, EntrySnapshotV3, RepairPlanV3, TimelineFieldV3};
 
 const TODO_SEED_V3: &str = "comment-v5-2";
+/// A marker's seed also says that it follows its line.
+const MARKER_SEED_V3: &str = "comment-v5-3";
 const PLOT_GRID_SEED_V3: &str = "plot-grid-v3-1";
 
 const TODO_SEED_KEYS_V3: &[&str] = &[
@@ -41,6 +43,7 @@ const TODO_SEED_KEYS_V3: &[&str] = &[
     "projection_block",
     "body",
     "status",
+    "follows_line",
 ];
 
 /// Open transaction on a v3 book document; see [`crate::v3::BookDocV3::edit`].
@@ -1665,6 +1668,13 @@ impl CommentWriterV3 {
         super::linked_text::write_rich(&self.map, "body", body)?;
         Ok(self)
     }
+
+    /// Whether a TODO marker's comment takes the words of its line. It does
+    /// from its seed on, until somebody writes other words in the comment.
+    pub fn follows_line(&self, v: bool) -> Result<&Self> {
+        set(&self.map, "follows_line", v)?;
+        Ok(self)
+    }
 }
 
 fn projection_origin(kind: &ProjectionKind) -> CommentOrigin {
@@ -1703,6 +1713,9 @@ fn write_todo_v3(
         .status(&CommentStatus::Open)?;
     set(&w.map, "projection", kind)?;
     set(&w.map, "projection_block", block)?;
+    if *kind == ProjectionKind::Marker {
+        w.follows_line(true)?;
+    }
     super::linked_text::seed_projection(&w.map, task)?;
     Ok(())
 }
@@ -1996,7 +2009,11 @@ impl<'a> BookTxnV3<'a> {
         if !live {
             if self.never_written(book_v3::COMMENTS, id.as_str()) {
                 let body = serde_json::to_string(task).expect("linked text serializes");
-                let key = format!("{TODO_SEED_V3}\0{id}\0{doc}\0{block}\0{body}");
+                let seed = match kind {
+                    ProjectionKind::Marker => MARKER_SEED_V3,
+                    _ => TODO_SEED_V3,
+                };
+                let key = format!("{seed}\0{id}\0{doc}\0{block}\0{body}");
                 self.import_seed(&key, |seed| {
                     let map = seed.get_map(book_v3::COMMENTS).nested(id.as_str())?;
                     write_todo_v3(&CommentWriterV3 { map }, kind, doc, block, task)

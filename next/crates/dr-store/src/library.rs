@@ -385,11 +385,69 @@ impl Foreground {
     }
 }
 
+/// Another program that has the library's write lock (a tool that looks into
+/// the database, a backup): how long the writer waits for it.
+pub(crate) struct Outside {
+    clock: Instant,
+    /// When a write was last turned away, in nanoseconds since `clock`.
+    last_ns: AtomicU64,
+    /// How long the write under way waits.
+    patience_ns: AtomicU64,
+}
+
+impl Outside {
+    /// How long a write waits before it fails.
+    const PATIENCE: Duration = Duration::from_secs(5);
+    /// Between two tries.
+    const PAUSE: Duration = Duration::from_millis(10);
+
+    fn new() -> Arc<Self> {
+        Arc::new(Self {
+            clock: Instant::now(),
+            last_ns: AtomicU64::new(0),
+            patience_ns: AtomicU64::new(Self::PATIENCE.as_nanos() as u64),
+        })
+    }
+
+    /// Has `writer` wait as long as [`Writer`] says.
+    fn watch(self: &Arc<Self>, writer: &mut Connection) -> Result<()> {
+        let outside = self.clone();
+        let mut since = Instant::now();
+        writer.busy_handler(Some(move |tries: i32| {
+            if tries == 0 {
+                since = Instant::now();
+            }
+            let now = outside.clock.elapsed().as_nanos() as u64;
+            outside.last_ns.store(now.max(1), Ordering::SeqCst);
+            let patience = Duration::from_nanos(outside.patience_ns.load(Ordering::SeqCst));
+            if since.elapsed() >= patience {
+                return false;
+            }
+            std::thread::sleep(Self::PAUSE);
+            true
+        }))?;
+        Ok(())
+    }
+
+    /// Whether a write of this process is waiting for another program now.
+    fn holds(&self) -> bool {
+        let last = self.last_ns.load(Ordering::SeqCst);
+        last > 0
+            && self
+                .clock
+                .elapsed()
+                .saturating_sub(Duration::from_nanos(last))
+                < Self::PAUSE * 10
+    }
+}
+
 /// The writer connection, held. Dropping it lets go; a foreground writer's
 /// drop also records when.
 pub(crate) struct Writer<'a> {
     guard: MutexGuard<'a, Connection>,
     foreground: Option<&'a Foreground>,
+    /// Set when this one waits for another program less long than others.
+    impatient: Option<&'a Outside>,
 }
 
 impl std::ops::Deref for Writer<'_> {
@@ -407,6 +465,10 @@ impl std::ops::DerefMut for Writer<'_> {
 
 impl Drop for Writer<'_> {
     fn drop(&mut self) {
+        if let Some(outside) = self.impatient {
+            let patience = Outside::PATIENCE.as_nanos() as u64;
+            outside.patience_ns.store(patience, Ordering::SeqCst);
+        }
         if let Some(f) = self.foreground {
             let now = f.clock.elapsed().as_nanos() as u64;
             f.last_ns.fetch_max(now, Ordering::SeqCst);
@@ -421,6 +483,7 @@ pub(crate) struct Inner {
     pub report: OpenReport,
     writer: Mutex<Connection>,
     foreground: Foreground,
+    outside: Arc<Outside>,
     reader: Mutex<Connection>,
     epoch: Mutex<String>,
     pub docs: Mutex<HashMap<String, Slot>>,
@@ -440,6 +503,8 @@ pub(crate) struct Inner {
     pub session: String,
     /// Asked before a new asset's bytes are kept ([`crate::asset::AssetGate`]).
     pub asset_gate: Mutex<Option<crate::asset::AssetGate>>,
+    /// Told what is about to be shown ([`crate::asset::AssetWatch`]).
+    pub asset_watch: Mutex<Option<crate::asset::AssetWatch>>,
     /// Held while an import makes its directory and its marker, and while
     /// what other imports left is collected: a directory without a marker is
     /// then never one that is just being made.
@@ -457,7 +522,38 @@ impl Inner {
         Writer {
             guard: self.writer.lock().unwrap_or_else(|e| e.into_inner()),
             foreground: Some(&self.foreground),
+            impatient: None,
         }
+    }
+
+    /// [`Self::writer`] for a write nobody may wait long for: another
+    /// program that has the library is waited for no longer than `patience`,
+    /// here (behind a write that waits for it) or in SQLite.
+    pub fn writer_within(&self, patience: Duration) -> Result<Writer<'_>> {
+        self.foreground.pending.fetch_add(1, Ordering::SeqCst);
+        let since = Instant::now();
+        let guard = loop {
+            match self.writer.try_lock() {
+                Ok(guard) => break guard,
+                Err(std::sync::TryLockError::Poisoned(e)) => break e.into_inner(),
+                Err(std::sync::TryLockError::WouldBlock) => {
+                    if self.outside.holds() && since.elapsed() >= patience {
+                        self.foreground.pending.fetch_sub(1, Ordering::SeqCst);
+                        return Err(StoreError::in_use_elsewhere());
+                    }
+                    std::thread::sleep(Duration::from_micros(200));
+                }
+            }
+        };
+        let left = patience.saturating_sub(since.elapsed());
+        self.outside
+            .patience_ns
+            .store(left.as_nanos() as u64, Ordering::SeqCst);
+        Ok(Writer {
+            guard,
+            foreground: Some(&self.foreground),
+            impatient: Some(&self.outside),
+        })
     }
 
     /// How long background work should still wait before it writes: zero
@@ -483,6 +579,7 @@ impl Inner {
         self.foreground.quiet_for().is_some().then_some(Writer {
             guard,
             foreground: None,
+            impatient: None,
         })
     }
 
@@ -755,6 +852,7 @@ impl Library {
                 report: OpenReport::default(),
                 writer: Mutex::new(writer),
                 foreground: Foreground::new(),
+                outside: Outside::new(),
                 reader: Mutex::new(reader),
                 epoch: Mutex::new(epoch),
                 docs: Mutex::new(HashMap::new()),
@@ -767,6 +865,7 @@ impl Library {
                 stopping: AtomicBool::new(false),
                 session: format!("{:016x}", random_u64()),
                 asset_gate: Mutex::new(None),
+                asset_watch: Mutex::new(None),
                 asset_begin: Mutex::default(),
                 read_only: true,
                 _lock: None,
@@ -787,7 +886,7 @@ impl Library {
     ) -> Result<Self> {
         // Before an upgrade puts its own file in the library's place.
         let found = file_stamp(&paths.db);
-        let (writer, report) = migrate::open_database(
+        let (mut writer, report) = migrate::open_database(
             &paths.db,
             &paths.safety_snapshots,
             &options.app_version,
@@ -851,6 +950,8 @@ impl Library {
             log::warn!("library {library_id}: new epoch ({epoch_change:?})");
         }
         let reader = migrate::open_connection(&paths.db, options.durability)?;
+        let outside = Outside::new();
+        outside.watch(&mut writer)?;
         reader.pragma_update(None, "query_only", true)?;
         if let Err(e) = lock.mark_opened() {
             log::warn!("the library's folder could not be marked: {e}");
@@ -862,6 +963,7 @@ impl Library {
                 report,
                 writer: Mutex::new(writer),
                 foreground: Foreground::new(),
+                outside,
                 reader: Mutex::new(reader),
                 epoch: Mutex::new(epoch),
                 docs: Mutex::new(HashMap::new()),
@@ -874,6 +976,7 @@ impl Library {
                 stopping: AtomicBool::new(false),
                 session: format!("{:016x}", random_u64()),
                 asset_gate: Mutex::new(None),
+                asset_watch: Mutex::new(None),
                 asset_begin: Mutex::default(),
                 read_only: false,
                 _lock: Some(lock),

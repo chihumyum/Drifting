@@ -130,7 +130,7 @@ impl GlassState {
         self.opacity.set(t.opacity);
         self.g.set(t.g);
         self.sp.set(t.sp);
-        self.set_flow(t.flow, anim::now());
+        self.set_flow(if self.reduce { 0.0 } else { t.flow }, anim::now());
     }
 
     pub fn target(&self) -> Target {

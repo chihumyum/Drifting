@@ -98,6 +98,10 @@ fn opener(runtime: Runtime, scopes: Arc<Mutex<Vec<ExternalScope>>>) -> ScopeOpen
 
 impl Fixture {
     async fn new(unix: bool, options: dr_store::LibraryOptions) -> Self {
+        Self::with_tools(unix, options, AgentTools::new()).await
+    }
+
+    async fn with_tools(unix: bool, options: dr_store::LibraryOptions, tools: AgentTools) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let lib = Library::open(dir.path().join("library"), options).unwrap();
         let mut ids = Vec::new();
@@ -128,7 +132,6 @@ impl Fixture {
                 Book { id, doc, paragraph }
             })
             .collect::<Vec<_>>();
-        let tools = AgentTools::new();
         let runtime = Runtime::new(
             ws.clone(),
             Arc::new(ScriptedDriver::new(vec![])),
@@ -153,7 +156,7 @@ impl Fixture {
             .await
             .unwrap();
         let credential = Credential::read_private(Path::new(&description.config.args[2])).unwrap();
-        let host = Host::new(Handle::current());
+        let host = Host::with_catalog(Handle::current(), tools.catalog().clone());
         let scopes = Arc::new(Mutex::new(Vec::new()));
         host.replace(
             Some(books[0].id.clone()),
@@ -256,6 +259,14 @@ fn text(result: &CallToolResult) -> &str {
 fn reply(result: &CallToolResult) -> Value {
     assert_ne!(result.is_error, Some(true), "{}", text(result));
     serde_json::from_str(text(result)).unwrap()
+}
+/// The names of the listed tools that are about custom modules.
+async fn custom_tools(client: &Peer<RoleClient>) -> Vec<String> {
+    let listed = client.list_tools(None).await.unwrap();
+    names(&listed.tools)
+        .into_iter()
+        .filter(|name| name.contains("custom"))
+        .collect()
 }
 async fn wait(mut ready: impl FnMut() -> bool) {
     let deadline = Instant::now() + WAIT;
@@ -445,7 +456,12 @@ async fn headless_bridge_forwards_the_complete_author_tool_chain() {
 /// about guidance.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn project_templates_reach_mcp_through_list_get_and_save_only() {
-    let f = Fixture::new(false, library_options("pt4-inbound-templates")).await;
+    let f = Fixture::with_tools(
+        false,
+        library_options("pt4-inbound-templates"),
+        AgentTools::with_custom_modules(),
+    )
+    .await;
     let mut client = f.client().await;
     assert!(
         client
@@ -530,6 +546,62 @@ async fn project_templates_reach_mcp_through_list_get_and_save_only() {
     f.finish().await;
 }
 
+/// Custom modules are not in the first release (TPL-005): MCP lists none of
+/// their tools, with a book open or not, and refuses a call to one. A book
+/// that already has a custom module lists the commands on its values, and
+/// they work.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_release_lists_custom_module_tools_only_for_a_book_that_has_one() {
+    let f = Fixture::new(false, library_options("tpl5-inbound-modules")).await;
+    let mut client = f.client().await;
+    assert_eq!(custom_tools(&client).await, Vec::<String>::new());
+    let module: Value = serde_json::from_str(include_str!(
+        "../../dr-testkit/fixtures/modules/foreshadowing.driftingmodule"
+    ))
+    .unwrap();
+    let refused = call(&client, "custom_module.create", json!({"value": module})).await;
+    assert_eq!(refused.is_error, Some(true));
+    assert!(text(&refused).contains("catalog"), "{}", text(&refused));
+
+    let book = f.books[0].id.clone();
+    let author = |name: &str, arguments: Value| {
+        f.ws.call(&Actor::User, name, arguments).unwrap()["output"].clone()
+    };
+    let id = author("custom_module.create", json!({"value": module}))["id"].clone();
+    author(
+        "entry_template.put_module",
+        json!({"book": book, "template": "tpl-chapter", "module": {
+            "id": "mod-c", "kind": "custom", "name": "伏笔", "config": {"module": id}
+        }}),
+    );
+    let mut values: Vec<String> = dr_agent_tools::catalog::CUSTOM_MODULE_VALUE_COMMANDS
+        .map(str::to_owned)
+        .into();
+    values.sort();
+    let mut listed = custom_tools(&client).await;
+    listed.sort();
+    assert_eq!(listed, values);
+    let chapter = author("entry.list", json!({"book": book, "all": true}))
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["template"] == "tpl-chapter")
+        .unwrap()["id"]
+        .clone();
+    let read = reply(
+        &call(
+            &client,
+            "module.read_custom",
+            json!({"entry": chapter, "module": "mod-c"}),
+        )
+        .await,
+    );
+    assert_eq!(read["output"]["output"]["copy"]["id"], id);
+    timeout(WAIT, client.close()).await.unwrap().unwrap();
+    drop(client);
+    f.finish().await;
+}
+
 /// CM4b (`custom-modules.md` §5, §13, §14): MCP lists the in-app Agent's
 /// custom module tools: of my modules list, get, create, update, rename and
 /// save_as, and the commands on an entry's values; nothing that imports,
@@ -538,7 +610,12 @@ async fn project_templates_reach_mcp_through_list_get_and_save_only() {
 /// to what was read, and the result names the module.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn custom_modules_reach_mcp_through_the_agents_tools_only() {
-    let f = Fixture::new(false, library_options("cm4b-inbound-modules")).await;
+    let f = Fixture::with_tools(
+        false,
+        library_options("cm4b-inbound-modules"),
+        AgentTools::with_custom_modules(),
+    )
+    .await;
     let mut client = f.client().await;
     let listed = client.list_tools(None).await.unwrap();
     let names: std::collections::BTreeSet<String> = listed

@@ -122,7 +122,8 @@
       "tooLarge": "This project is too large to import.",
       "noRoom": "Not enough cloud storage ({{used}} of {{quota}} used), so the project was not imported. Delete attachments or projects you no longer need, then import it again.",
       "wholeLibrary": "This is a backup of a whole library, not a single project. To use it, go to Settings → Local data and press “Choose backup…”.",
-      "unreadable": "{{count}} items could not be read and were left out: {{names}}."
+      "unreadable": "{{count}} items could not be read and were left out: {{names}}.",
+      "withConversations": "Includes this project’s Agent conversations."
     },
     "trashEmpty": "No recently deleted projects.",
     "trashSub": "Projects stay here for 30 days and are then permanently deleted."
@@ -341,7 +342,9 @@
         "differences_one": "{{count}} place isn't quite the same as in 0.1",
         "differences_other": "{{count}} places aren't quite the same as in 0.1",
         "from_caches_one": "{{count}} text came from its cache and may miss its last few seconds",
-        "from_caches_other": "{{count}} texts came from their caches and may miss their last few seconds"
+        "from_caches_other": "{{count}} texts came from their caches and may miss their last few seconds",
+        "written": "Ready",
+        "waits": "Projects marked “Ready” will appear in All projects once the rest are imported too."
       },
       "failed": {
         "in_use": "The old Drifting is still open. Quit it, then import again.",
@@ -412,6 +415,7 @@
     "h2": "H2",
     "h3": "H3",
     "invalidValue": "Invalid value",
+    "libraryInUse": "Another program is using the library",
     "newPatch": "New patch",
     "notStored": "{{where}} not saved: {{why}}",
     "quote": "Quote",
@@ -646,6 +650,9 @@
     "trash": {
       "bodyWithoutBook": "This project ({{entries}}) leaves All projects. You can restore it from Recently Deleted for 30 days; after that it is permanently deleted.",
       "bodyWithoutChapters": "This project ({{words}} words · {{elements}} elements) leaves All projects. You can restore it from Recently Deleted for 30 days; after that it is permanently deleted."
+    },
+    "heat": {
+      "notYetToday": "Not yet today"
     }
   },
   "projectTemplates": {
@@ -682,6 +689,7 @@
           "closed": "The connection was lost. Reconnect to use it again.",
           "credential": "The secret value kept for it could not be read. Edit the server and enter it again.",
           "entries": "Write one NAME=value per line for variables and headers, each name once.",
+          "missing": "{{name}} was not found. Make sure it is installed, or give its absolute path.",
           "name": "Give it a name, not too long.",
           "other": "It did not work ({{detail}}).",
           "silent": "It did not answer.",
@@ -1038,7 +1046,19 @@
     "turnOffLevelQuestion": "Turn off Level for “{{name}}”?",
     "turnOffLevelTitle": "Turn off Level",
     "untitledEntry": "Untitled entry",
-    "untitledNamed": "Untitled {{name}}"
+    "untitledNamed": "Untitled {{name}}",
+    "toggleProjects": {
+      "label": "Toggle all projects",
+      "desc": "Show or hide the row of projects at the top of the window"
+    },
+    "toggleSplit": {
+      "label": "Split / close split pane",
+      "desc": "Put the tab beside this one next to it; when split, close the current pane"
+    },
+    "focusOtherHalf": {
+      "label": "Other split pane",
+      "desc": "When split, move between the left and right panes"
+    }
   },
   "v3Tabs": {
     "book": "Manuscript",
@@ -1156,7 +1176,15 @@
     "notPictureOrPdf": "not an image or a PDF",
     "unreadable": "the image is damaged",
     "someSkipped": "{{count}} files were not added: {{names}}",
-    "lockedPdf": "This PDF has a password and can’t be opened here."
+    "lockedPdf": "This PDF has a password and can’t be opened here.",
+    "purgeTitle": "Permanently delete “{{name}}”?",
+    "emptyTrashTitle": "Empty Recently Deleted?",
+    "purgeEntries_one": "{{count}} entry will be permanently deleted. This cannot be undone.",
+    "purgeEntries_other": "{{count}} entries will be permanently deleted. This cannot be undone.",
+    "purgeFiles_one": "{{count}} file will be permanently deleted. This cannot be undone.",
+    "purgeFiles_other": "{{count}} files will be permanently deleted. This cannot be undone.",
+    "purgeFinal": "This cannot be undone.",
+    "trashKept": "Entries stay here until you delete them."
   },
   "v5Fill": {
     "attached": "Hangs on",
@@ -1322,5 +1350,25 @@
       "trashedByAgent": "The Agent moved “{{title}}” to Recently Deleted.",
       "purgedByAgent": "The Agent deleted “{{title}}” for good."
     }
+  },
+  "leftOver": {
+    "title": "The previous account left these on this device:",
+    "keys": "Model keys",
+    "agents": "External agent connections",
+    "folder": "Markdown folder (the files in it stay)",
+    "keep": "Keep using them",
+    "remove": "Remove all",
+    "failed": "Not everything could be removed. Please try again."
+  },
+  "conversationDelete": {
+    "title": "Delete this conversation?",
+    "here": "This cannot be undone.",
+    "elsewhere": "It is deleted on your other devices and in the cloud too. This cannot be undone."
+  },
+  "sharedLinks": {
+    "title": "Shared links",
+    "stopTitle": "Stop sharing “{{title}}”?",
+    "stopAbout": "The link stops working. This cannot be undone.",
+    "elsewhere": "A project not on this device"
   }
 }

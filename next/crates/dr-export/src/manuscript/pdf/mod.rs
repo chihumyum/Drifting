@@ -24,7 +24,10 @@ use krilla::text::{GlyphId, KrillaGlyph};
 
 use fonts::FontSet;
 pub(crate) use fonts::system_fonts;
-use layout::{FontRun, Line, Shaped, Shaper, TextStyle, break_lines, distribute, font_runs};
+use layout::{
+    FontRun, Line, Shaped, Shaper, TextStyle, begins_at_the_right, break_lines, distribute,
+    font_runs, in_reading_order,
+};
 
 use super::text::Language;
 use super::{Align, Block, Book, ListKind, Run, Section};
@@ -713,21 +716,24 @@ impl<'s> Pager<'s> {
     ) {
         let indent = if first { para.first_indent } else { 0.0 };
         let available = width - para.left - para.right - indent;
-        let (offset, extra) = distribute(shaped, line, available, para.align);
+        let order = in_reading_order(shaped, line);
+        let (offset, extra) = distribute(shaped, line, &order, available, para.align);
         let baseline = self.baseline(top, para.line_height, para.size);
-        let mut x = x0 + para.left + indent + offset;
-        let mut index = line.start;
-        while index < line.end {
-            let (face, style) = (shaped.clusters[index].face, shaped.clusters[index].style);
+        let mut x = x0 + para.left + offset;
+        if !begins_at_the_right(shaped, &order) {
+            x += indent;
+        }
+        let mut index = 0;
+        while index < order.len() {
+            let first = &shaped.clusters[order[index]];
+            let (face, style, level) = (first.face, first.style, first.level);
             let start_x = x;
             let mut glyphs = Vec::new();
-            let size = shaped.clusters[index].size;
-            while index < line.end
-                && shaped.clusters[index].face == face
-                && shaped.clusters[index].style == style
+            let size = first.size;
+            while let Some(cluster) = order.get(index).map(|&at| &shaped.clusters[at])
+                && (cluster.face, cluster.style, cluster.level) == (face, style, level)
             {
-                let cluster = &shaped.clusters[index];
-                let gap = extra[index - line.start];
+                let gap = extra[index];
                 let last = cluster.glyphs.len().saturating_sub(1);
                 for (position, glyph) in cluster.glyphs.iter().enumerate() {
                     let advance = glyph.advance + if position == last { gap / size } else { 0.0 };
@@ -1692,5 +1698,55 @@ mod tests {
         let docx =
             crate::manuscript::render_reporting(&source, crate::manuscript::Format::Docx).unwrap();
         assert!(docx.undrawn.is_empty());
+    }
+    /// EXP-009: an Arabic word was drawn from left to right, each letter on
+    /// its own.
+    #[test]
+    fn arabic_is_joined_and_drawn_from_right_to_left() {
+        let word = "\u{645}\u{631}\u{62d}\u{628}";
+        let text = format!("他说{word}完");
+        let database = system_fonts();
+        let Ok(mut fonts) = FontSet::resolve(database, Language::SimplifiedChinese, None) else {
+            if cfg!(target_os = "macos") {
+                panic!("macOS has a font for the text");
+            }
+            return;
+        };
+        let styles = [TextStyle::plain(12.0)];
+        let runs = |fonts: &mut FontSet, text: &str| {
+            font_runs(fonts, database, text, &[(0..text.len(), 0)], &styles, true)
+        };
+        let whole = runs(&mut fonts, &text);
+        let alone: Vec<(String, Vec<FontRun>)> = word
+            .chars()
+            .map(|c| (c.to_string(), runs(&mut fonts, &c.to_string())))
+            .collect();
+        let mut shaper = Shaper::new(&fonts);
+        let shaped = shaper.shape(&text, &whole, &styles, false);
+        let line = &break_lines(&shaped, 500.0, 500.0)[0];
+        let drawn: Vec<usize> = in_reading_order(&shaped, line)
+            .into_iter()
+            .map(|at| shaped.clusters[at].glyphs[0].range.start)
+            .collect();
+        let (from, to) = ("他说".len(), "他说".len() + word.len());
+        assert_eq!(drawn[..2], [0, "他".len()]);
+        assert_eq!(drawn.last(), Some(&to));
+        let inside = &drawn[2..drawn.len() - 1];
+        assert!(inside.is_sorted_by(|a, b| a > b), "{inside:?}");
+        assert!(inside.iter().all(|at| (from..to).contains(at)));
+        // The letters take the shapes they have inside a word.
+        let ids = |shaped: &Shaped| -> Vec<u16> {
+            let glyphs = shaped.clusters.iter().flat_map(|c| &c.glyphs);
+            glyphs.map(|g| g.id).collect()
+        };
+        let joined = ids(&shaped);
+        let apart: Vec<u16> = alone
+            .iter()
+            .flat_map(|(c, runs)| ids(&shaper.shape(c, runs, &styles, false)))
+            .collect();
+        // A system without a font for it draws no letter either way.
+        if apart.iter().all(|id| *id != 0) {
+            assert!(apart.iter().any(|id| !joined.contains(id)));
+        }
     }
 }

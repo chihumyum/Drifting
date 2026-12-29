@@ -464,6 +464,7 @@ impl Bench {
                 UpdateIn {
                     id: id.to_string(),
                     value,
+                    left: None,
                 },
             )?;
             Ok(())

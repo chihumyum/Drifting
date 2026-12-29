@@ -188,8 +188,8 @@ pub fn export(book: String, cx: &mut App) {
 }
 
 /// Writes book `book` of `lib` to `to` (whole or not at all); shows progress
-/// in a transfer dialog, names the files that could not come along and reports
-/// any failure.
+/// in a transfer dialog, says when conversations with the Agent went along,
+/// names the files that could not and reports any failure.
 pub fn export_path(lib: Workspace, book: String, to: impl Into<Destination>, cx: &mut App) {
     if !cx.default_global::<Exporting>().0.insert(book.clone()) {
         return;
@@ -230,6 +230,10 @@ pub fn export_path(lib: Workspace, book: String, to: impl Into<Destination>, cx:
                 Ok((written, left_out)) => {
                     dialog.update(cx, |d, cx| {
                         let mut lines: Vec<SharedString> = Vec::new();
+                        // Whoever gets the file can read them.
+                        if written.conversations > 0 {
+                            lines.push(dr_shell::t(cx, project::WITH_CONVERSATIONS));
+                        }
                         if !left_out.is_empty() {
                             lines.push(
                                 d.i18n

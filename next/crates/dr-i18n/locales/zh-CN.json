@@ -259,7 +259,8 @@
       "notProject": "这不是 Drifting 导出的项目。",
       "tooLarge": "这个项目太大，无法导入。",
       "unreadable": "有 {{count}} 篇内容读不出来，没有带上：{{names}}。",
-      "wholeLibrary": "这是整个资料库的备份，不是单个项目。要用它，请到「设置 → 本地数据」点「选择备份…」。"
+      "wholeLibrary": "这是整个资料库的备份，不是单个项目。要用它，请到「设置 → 本地数据」点「选择备份…」。",
+      "withConversations": "包含这个项目的 Agent 对话。"
     },
     "trashEmpty": "最近没有删除的项目。",
     "trashSub": "项目在这里保留 30 天，到期后自动永久删除。"
@@ -425,6 +426,11 @@
   },
   "consentCard": {
     "crashReports": "应用会自动发送故障报告，方便排查问题；电脑上的崩溃报告可能夹带几句正在处理的正文。可以在 设置 → 本地数据 → 数据使用 中关闭。"
+  },
+  "conversationDelete": {
+    "elsewhere": "其他设备和云端也会一起删除，不能恢复。",
+    "here": "删除后不能恢复。",
+    "title": "删除这条对话？"
   },
   "customModule": {
     "countOf": "{{count}} 个{{name}}"
@@ -724,7 +730,9 @@
         "already_in_library": "新资料库里已经有这本书，没有动",
         "carries_on": "没导入完，再导入一次这个资料库会接着导入",
         "differences": "有 {{count}} 处和旧版不完全一样",
-        "from_caches": "有 {{count}} 篇照缓存导入，可能少了最后几秒的字"
+        "from_caches": "有 {{count}} 篇照缓存导入，可能少了最后几秒的字",
+        "waits": "已写好的项目要等其余的也导完，才会出现在「全部项目」里。",
+        "written": "已写好"
       }
     },
     "v3": {
@@ -794,6 +802,7 @@
     "h2": "H2",
     "h3": "H3",
     "invalidValue": "值无效",
+    "libraryInUse": "另一个程序正在使用资料库",
     "newPatch": "新建补丁",
     "notStored": "{{where}} 没存上：{{why}}",
     "quote": "引用",
@@ -808,6 +817,15 @@
     "keyPlaceholder": "字段",
     "removeRow": "移除这一行",
     "valuePlaceholder": "内容"
+  },
+  "leftOver": {
+    "agents": "外部 Agent 连接",
+    "failed": "没能全部移除，请再试一次。",
+    "folder": "Markdown 文件夹（移除后，里面的文件都还在）",
+    "keep": "继续使用",
+    "keys": "模型密钥",
+    "remove": "全部移除",
+    "title": "上一个账号在这台设备上留下了："
   },
   "leftSidebar": {
     "groups": {
@@ -1223,7 +1241,7 @@
     "copied": "已复制位置链接"
   },
   "preAlphaGuide": {
-    "title": "欢迎使用 Drifting Alpha"
+    "title": "欢迎使用 Drifting"
   },
   "projectAgent": {
     "cardActionLabel": "{{title}}，{{action}}",
@@ -1352,6 +1370,7 @@
       "fri": "五",
       "label": "写作热力图",
       "mon": "一",
+      "notYetToday": "今天还没写",
       "streak": "连续",
       "summary": "过去一年写了 {{words}} 字，在写 {{days}} 天",
       "today": "今天",
@@ -1492,8 +1511,6 @@
   },
   "settings": {
     "about": {
-      "channel": "通道",
-      "channelPreAlpha": "Alpha",
       "contact": "联系",
       "credits": "致谢与许可",
       "emailTeam": "写信给团队",
@@ -1501,7 +1518,7 @@
       "feedback": "反馈…",
       "fonts": "字体",
       "knownIssues": "已知问题",
-      "knownIssuesDesc": "当前 Alpha 的已知限制",
+      "knownIssuesDesc": "当前版本的已知限制",
       "license": "客户端许可证",
       "licenseDesc": "GNU AGPL v3 或更高版本",
       "openSource": "开源依赖",
@@ -1510,7 +1527,7 @@
       "sub": "终极写作体验",
       "submitFeedback": "提交反馈",
       "submitFeedbackDesc": "可附上脱敏诊断摘要；不含正文。",
-      "support": "Alpha 支持",
+      "support": "支持",
       "supportDesc": "故障排查与安全反馈说明",
       "tagline": "为夜里不睡的写作人造。",
       "title": "Drifting",
@@ -1543,7 +1560,7 @@
         "add": "添加服务器",
         "addTitle": "添加 MCP 服务器",
         "args": "参数（每行一个）",
-        "command": "可执行文件绝对路径",
+        "command": "命令，或可执行文件的绝对路径",
         "cwd": "工作目录绝对路径（可选）",
         "deleteConfirm": "删除 MCP 服务器“{{name}}”？它的持续授权也会被撤销。",
         "disable": "停用",
@@ -1578,6 +1595,7 @@
           "closed": "连接断了，重连后可以再用。",
           "credential": "读不到存下的私密值，请编辑后重新填一次。",
           "entries": "环境变量和请求头每行写一个 NAME=value，名字不能重复。",
+          "missing": "找不到 {{name}}。请确认它已经安装，或写它的绝对路径。",
           "name": "请写一个名称，不要太长。",
           "other": "没有成功（{{detail}}）。",
           "silent": "没有回应。",
@@ -1654,7 +1672,6 @@
       "interface_text_size": "界面字号",
       "interface_text_size_desc": "调整此设备的桌面界面文字大小。正文使用编辑器中的字号设置。",
       "interface_text_small": "较小",
-      "interface_text_smallest": "最小",
       "interface_text_standard": "标准",
       "light": "浅色",
       "reduce_motion": "关闭动态效果",
@@ -2019,6 +2036,19 @@
       "unavailable": "这个构建没有内置更新签名公钥，不能检查更新。从 GitHub Releases 下载的正式版可以。"
     }
   },
+  "shareLink": {
+    "failed": "操作没有完成，请检查网络后重试。",
+    "listEmpty": "还没有分享的内容",
+    "open": "打开",
+    "reauth": "登录已过期，请重新登录后再试。",
+    "stop": "停止分享"
+  },
+  "sharedLinks": {
+    "elsewhere": "不在这台设备上的项目",
+    "stopAbout": "链接会失效，停止后不能恢复。",
+    "stopTitle": "停止分享「{{title}}」？",
+    "title": "已分享的链接"
+  },
   "shell_ui": {
     "add_fact": "添加字段",
     "back_plain": "返回",
@@ -2364,6 +2394,10 @@
     "entry_count": "{{count}} 条",
     "expandTimeline": "展开底栏",
     "external_unread": "外部未读改动",
+    "focusOtherHalf": {
+      "desc": "分栏时，在左右两栏之间切换",
+      "label": "切换到另一栏"
+    },
     "grid": "网格",
     "hideOutline": "隐藏目录",
     "islands": "岛屿",
@@ -2387,6 +2421,14 @@
     "toggleBottomPanel": {
       "desc": "切换底栏的显示与隐藏",
       "label": "展开 / 收起底栏"
+    },
+    "toggleProjects": {
+      "desc": "切换窗口顶上那一行项目的显示与隐藏",
+      "label": "展开 / 收起全部项目"
+    },
+    "toggleSplit": {
+      "desc": "和旁边的标签页左右并排；已经分栏时关闭当前这一栏",
+      "label": "分栏 / 关闭分栏"
     },
     "trash": "放进最近删除",
     "turnOffLevelBody_other": "下面的 {{count}} 个条目会放进最近删除。",
@@ -2458,6 +2500,7 @@
     "collapseAll": "全部收起",
     "currentSection": "当前",
     "empty": "无文件",
+    "emptyTrashTitle": "清空「最近删除」？",
     "empty_trash": "清空",
     "expandAll": "全部展开",
     "fileCount_other": "{{count}} 个文件",
@@ -2491,6 +2534,10 @@
     "pickFromLibrary": "从素材库挑…",
     "proseCaptionPlaceholder": "图注",
     "purge": "永久删除",
+    "purgeEntries_other": "{{count}} 个条目会永久删除，不能撤回。",
+    "purgeFiles_other": "{{count}} 个文件会永久删除，不能撤回。",
+    "purgeFinal": "不能撤回。",
+    "purgeTitle": "永久删除「{{name}}」？",
     "removeFromHere": "从这里拿走",
     "removeFromProse": "从正文拿走",
     "rename": "改名",
@@ -2503,6 +2550,7 @@
     "slashImageOrPdf": "图片或 PDF…",
     "someSkipped": "有 {{count}} 个文件没放进来：{{names}}",
     "topLevel": "最外层",
+    "trashKept": "条目会一直留在这里，不会自动删除。",
     "trashSection": "最近删除",
     "unreadable": "图片坏了，读不出来",
     "usageCount_other": "{{count}} 处",

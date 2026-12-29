@@ -16,7 +16,14 @@
   "paperSync": {
     "quota": "云端存储已满"
   },
+  "preAlphaGuide": {
+    "title": "欢迎使用 Drifting"
+  },
   "settings": {
+    "about": {
+      "knownIssuesDesc": "当前版本的已知限制",
+      "support": "支持"
+    },
     "account": {
       "export_all_desc": "导出本机书库中的所有项目及其中的章节、构想、要素、批注和资料笔记；使用双向 Wiki 链接保留关系。不包含图片和 PDF 文件，也不能重新导入 Drifting。"
     },
@@ -25,7 +32,8 @@
         "grantsDesc": "这里只列出精确绑定到项目、服务器配置、工具定义和参数的授权。",
         "publicHeaders": "公开请求头（每行 NAME=value）",
         "secretHeaders": "私密请求头（每行 NAME=value）",
-        "url": "MCP 地址"
+        "url": "MCP 地址",
+        "command": "命令，或可执行文件的绝对路径"
       },
       "mcpAccess": {
         "local": "仅在本机使用。请保持 Drifting 打开；回到「全部项目」时暂停访问。撤销连接后，新请求立即失效。已提交的修改会保留。"

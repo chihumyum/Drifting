@@ -150,14 +150,19 @@ pub(crate) fn newline_attrs(text: &LoroText, nl: usize) -> BlockAttrs {
     BlockAttrs::default()
 }
 
+/// How far the search for a paragraph's end reads first; twice as far at each
+/// step after, so one very long paragraph costs no square of its length (Loro
+/// finds a place inside a run of text from the run's start).
 const SCAN: usize = 2048;
 
 /// Position of the first `\n` at or after `pos` (the last character if none).
 pub(crate) fn next_newline(text: &LoroText, pos: usize) -> usize {
     let len = text.len_unicode();
     let mut start = pos.min(len);
+    let mut step = SCAN;
     while start < len {
-        let end = (start + SCAN).min(len);
+        let end = (start + step).min(len);
+        step *= 2;
         let chunk = text.slice(start, end).unwrap_or_default();
         if let Some(ix) = chunk.chars().position(|c| c == '\n') {
             return start + ix;
@@ -170,8 +175,10 @@ pub(crate) fn next_newline(text: &LoroText, pos: usize) -> usize {
 /// Start of the paragraph that contains `pos`.
 pub(crate) fn paragraph_start(text: &LoroText, pos: usize) -> usize {
     let mut end = pos.min(text.len_unicode());
+    let mut step = SCAN;
     while end > 0 {
-        let start = end.saturating_sub(SCAN);
+        let start = end.saturating_sub(step);
+        step *= 2;
         let chunk: Vec<char> = text.slice(start, end).unwrap_or_default().chars().collect();
         if let Some(ix) = chunk.iter().rposition(|c| *c == '\n') {
             return start + ix + 1;
@@ -373,5 +380,31 @@ mod tests {
         assert_eq!(inherited.kind(), BlockKind::Body);
         attrs.set(block::HEADING, None);
         assert_eq!(attrs.kind(), BlockKind::Body);
+    }
+
+    /// From the middle of one very long paragraph both its ends are found,
+    /// in time with its length (X-exp-8).
+    #[test]
+    fn the_ends_of_a_very_long_paragraph_are_found_in_time_with_its_length() {
+        let doc = loro::LoroDoc::new();
+        let text = doc.get_text("t");
+        let long = "雨下了一夜，灯塔还亮着。".repeat(400_000);
+        let long_len = long.chars().count();
+        text.insert(0, &format!("前一段\n{long}\n后一段\n"))
+            .unwrap();
+        doc.commit();
+        let started = std::time::Instant::now();
+        for at in [4, 4 + long_len / 2, 4 + long_len] {
+            assert_eq!(paragraph_start(&text, at), 4);
+            assert_eq!(next_newline(&text, at), 4 + long_len);
+        }
+        assert_eq!(paragraph_start(&text, 2), 0);
+        assert_eq!(next_newline(&text, 2), 3);
+        assert_eq!(next_newline(&text, 4 + long_len + 2), 4 + long_len + 4);
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(10),
+            "{:?}",
+            started.elapsed()
+        );
     }
 }

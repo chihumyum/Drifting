@@ -72,6 +72,8 @@ pub struct MenuItem {
     danger: bool,
     checked: bool,
     current: bool,
+    /// The list goes along its rows by itself and says which is current.
+    walked: bool,
     disabled: bool,
     trailing: Option<SharedString>,
     description: Option<SharedString>,
@@ -101,6 +103,7 @@ impl MenuItem {
             danger: false,
             checked: false,
             current: false,
+            walked: false,
             disabled: false,
             trailing: None,
             description: None,
@@ -124,6 +127,7 @@ impl MenuItem {
     /// The row the keyboard is on: the ring, still.
     pub fn current(mut self, current: bool) -> Self {
         self.current = current;
+        self.walked = true;
         self
     }
 
@@ -201,7 +205,7 @@ impl RenderOnce for MenuItem {
         let id = self.id.clone();
         let dbg = self.id.clone();
         let label = self.label.clone();
-        glass::glass_box_snap_selected(
+        let row = glass::glass_box_snap_selected(
             self.id,
             Kind::Hidden,
             Mode {
@@ -212,30 +216,32 @@ impl RenderOnce for MenuItem {
             Spec::new(tone, radius::MENU_ROW).rim(3.0),
             window,
             cx,
-        )
-        .debug_selector(move || dbg.to_string())
-        .mx(px(m::ROW_INSET))
-        .min_h(px(s.menu_row))
-        .px(px(m::ROW_PAD_X))
-        .py(px(m::ROW_PAD_Y))
-        .flex()
-        .flex_row()
-        .items_center()
-        .gap(px(m::ICON_GAP))
-        .rounded(px(radius::MENU_ROW))
-        .font_role(Role::Ui)
-        .type_px(s.menu_text, s.menu_line)
-        .text_color(ink.solid())
-        .when(self.checked, |el| el.weight(weight::MEDIUM))
-        .when_some(self.icon, |el, icon| {
-            el.child(row_icon(icon, &id, ink.solid()))
-        })
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .child(self.label)
-                .when_some(self.description, |el, d| {
+        );
+        let row = if interactive && !self.walked {
+            crate::walk::stop(row, &id, radius::MENU_ROW, false, window, cx)
+        } else {
+            row
+        };
+        row.debug_selector(move || dbg.to_string())
+            .mx(px(m::ROW_INSET))
+            .min_h(px(s.menu_row))
+            .px(px(m::ROW_PAD_X))
+            .py(px(m::ROW_PAD_Y))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(m::ICON_GAP))
+            .rounded(px(radius::MENU_ROW))
+            .font_role(Role::Ui)
+            .type_px(s.menu_text, s.menu_line)
+            .text_color(ink.solid())
+            .when(self.checked, |el| el.weight(weight::MEDIUM))
+            .when_some(self.icon, |el, icon| {
+                el.child(row_icon(icon, &id, ink.solid()))
+            })
+            .child(div().flex_1().min_w_0().child(self.label).when_some(
+                self.description,
+                |el, d| {
                     el.flex().flex_col().child(
                         div()
                             .type_px(s.caption, s.line_caption)
@@ -243,32 +249,32 @@ impl RenderOnce for MenuItem {
                             .truncate()
                             .child(d),
                     )
-                }),
-        )
-        .when_some(self.trailing, |el, t| {
-            el.child(
-                div()
-                    .flex_none()
-                    .font_role(Role::Code)
-                    .type_px(s.caption, s.line_caption)
-                    .text_color(p.ink(3).solid())
-                    .child(t),
-            )
-        })
-        .when(self.checked, |el| {
-            el.child(sand::icon(Icon::Check, m::ICON, ink.solid()))
-        })
-        .when(self.opens, |el| {
-            el.child(sand::icon(Icon::ChevronRight, OPENS_ICON, p.ink(4).solid()))
-        })
-        .when(interactive, |el| el.cursor_pointer())
-        // In the accessibility tree by its words (VoiceOver, and the debug
-        // bridge's `ui.press`).
-        .role(gpui::Role::MenuItem)
-        .aria_label(label)
-        .when_some(self.on_click.filter(|_| interactive), |el, f| {
-            el.on_click(move |e, w, cx| f(e, w, cx))
-        })
+                },
+            ))
+            .when_some(self.trailing, |el, t| {
+                el.child(
+                    div()
+                        .flex_none()
+                        .font_role(Role::Code)
+                        .type_px(s.caption, s.line_caption)
+                        .text_color(p.ink(3).solid())
+                        .child(t),
+                )
+            })
+            .when(self.checked, |el| {
+                el.child(sand::icon(Icon::Check, m::ICON, ink.solid()))
+            })
+            .when(self.opens, |el| {
+                el.child(sand::icon(Icon::ChevronRight, OPENS_ICON, p.ink(4).solid()))
+            })
+            .when(interactive, |el| el.cursor_pointer())
+            // In the accessibility tree by its words (VoiceOver, and the debug
+            // bridge's `ui.press`).
+            .role(gpui::Role::MenuItem)
+            .aria_label(label)
+            .when_some(self.on_click.filter(|_| interactive), |el, f| {
+                el.on_click(move |e, w, cx| f(e, w, cx))
+            })
     }
 }
 

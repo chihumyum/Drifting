@@ -10,7 +10,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use dr_i18n::{Locale, keys};
+use dr_i18n::keys;
 use dr_ui::{
     Theme,
     components::{
@@ -212,8 +212,6 @@ pub fn menu(
         2 => Icon::InkDisc,
         _ => Icon::Taiji,
     };
-    let locale = Settings::locale(cx);
-    let locale_index = Locale::ALL.iter().position(|l| *l == locale).unwrap_or(0);
     let child = |name: &str| SharedString::from(format!("{id}-{name}"));
     let row = |icon: Icon, label: SharedString, tail: Option<AnyElement>| {
         div()
@@ -327,17 +325,14 @@ pub fn menu(
     let languages = show_language.then(|| {
         Select::new(
             child("language"),
-            Locale::ALL
-                .iter()
-                .map(|l| Choice::plain(l.native_name()))
+            crate::settings::language_names(cx)
+                .into_iter()
+                .map(Choice::plain)
                 .collect(),
-            locale_index,
+            crate::settings::language_index(cx),
         )
         .nothing_found(t(cx, keys::global_search::NO_RESULTS))
-        .on_change(|i, _, cx| {
-            let code = Locale::ALL[i.min(Locale::ALL.len() - 1)].code();
-            Settings::update(cx, |f| f.set(registry::UI_LOCALE, code.into(), None).ok());
-        })
+        .on_change(|i, _, cx| crate::settings::choose_language(i, cx))
     });
     let to_feedback = close.clone();
     let selector = child("feedback");

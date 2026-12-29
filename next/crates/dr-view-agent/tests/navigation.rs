@@ -123,7 +123,20 @@ fn wait(cx: &mut VisualTestContext, mut done: impl FnMut(&mut VisualTestContext)
 fn open<'a>(
     cx: &'a mut TestAppContext,
     fixture: &Fixture,
+    rounds: Vec<Vec<Step>>,
+) -> (
+    Entity<ShellWorkspace>,
+    Entity<AgentPanel>,
+    &'a mut VisualTestContext,
+) {
+    open_with(cx, fixture, rounds, CompanionTools::default())
+}
+
+fn open_with<'a>(
+    cx: &'a mut TestAppContext,
+    fixture: &Fixture,
     mut rounds: Vec<Vec<Step>>,
+    tools: CompanionTools,
 ) -> (
     Entity<ShellWorkspace>,
     Entity<AgentPanel>,
@@ -176,7 +189,7 @@ fn open<'a>(
         dr_view_agent::init_with(
             provider,
             Arc::new(ScriptedDriver::new(rounds)),
-            Arc::new(CompanionTools::default()),
+            Arc::new(tools),
             cx,
         );
         let views = cx.global::<dr_view_agent::AgentViews>();
@@ -830,6 +843,61 @@ fn what_a_turn_deleted_is_named_and_comes_back_by_its_button(cx: &mut TestAppCon
         wait(cx, |cx| cx.debug_bounds(button).is_none());
     }
     assert_eq!(all(&book), before);
+    close(&fixture, cx);
+}
+
+/// One of my project templates a turn saved over is named and given back: it
+/// has no history of its own, and no page of the book shows it, so its name
+/// is not a button.
+#[gpui::test]
+fn a_project_template_a_turn_saved_over_comes_back_by_its_button(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let book = fixture.book.clone();
+    let user = |command: &str, input: Value| {
+        fixture.ws.call(&Actor::User, command, input).unwrap()["output"].clone()
+    };
+    let template = user(
+        "project_template.save",
+        json!({"book":book,"name":"双线长篇","description":"两条线"}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let held = || {
+        let mut held = user("project_template.get", json!({"id":template}))["value"].clone();
+        held.as_object_mut().unwrap().remove("revision");
+        held
+    };
+    let before = held();
+    let rounds = vec![
+        tool("templates", "project_template.list", json!({})),
+        tool(
+            "over",
+            "project_template.save",
+            json!({"replace":template,"name":"单线短篇"}),
+        ),
+    ];
+    // The App's own switch is on: a release gives the Agent none of these.
+    let tools = CompanionTools::shared(
+        dr_agent_tools::AgentTools::with_custom_modules(),
+        Default::default(),
+    );
+    let (_shell, panel, cx) = open_with(cx, &fixture, rounds, tools);
+    assert_ne!(held(), before);
+    let labels = panel.read_with(cx, |panel, cx| panel.change_labels(cx));
+    assert_eq!(labels, ["Project template · 单线短篇"]);
+    let key = format!("project_template:{template}");
+    let name: &'static str = Box::leak(format!("agent-change-{key}").into_boxed_str());
+    assert!(cx.debug_bounds(name).is_some(), "it is named");
+
+    let session = panel.read_with(cx, |panel, _| {
+        panel.snapshot().unwrap().runs[0].session.clone()
+    });
+    let button = format!("agent-restore-{session}-1-{key}");
+    click(&button, cx);
+    let button: &'static str = Box::leak(button.into_boxed_str());
+    wait(cx, |cx| cx.debug_bounds(button).is_none());
+    assert_eq!(held(), before);
     close(&fixture, cx);
 }
 

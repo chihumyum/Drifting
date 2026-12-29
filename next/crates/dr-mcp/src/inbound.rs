@@ -242,8 +242,8 @@ async fn serve_connection(
             epoch: host.selection().epoch,
             scope: None,
         }),
+        catalog: host.base(),
         host,
-        catalog: Catalog::new(),
         listed: SyncMutex::new(None),
         store: store.clone(),
         lease: lease.clone(),
@@ -318,7 +318,7 @@ struct PeerInner {
     host: Host,
     /// The base catalog: the whole list without a book, and the names a call
     /// may use besides a template action's canonical id.
-    catalog: Catalog,
+    catalog: Arc<Catalog>,
     /// The open book's catalog as this connection last listed it, by epoch.
     listed: SyncMutex<Option<(u64, Arc<Catalog>)>>,
     store: GrantStore,
@@ -388,14 +388,7 @@ impl Peer {
         // Unknown names never open a scope. A template action is screened by
         // its canonical form here and resolved in the open book below.
         let action = ActionRef::parse_canonical(&request.name);
-        if action.is_none()
-            && !self
-                .0
-                .catalog
-                .entries()
-                .iter()
-                .any(|entry| entry.name == request.name)
-        {
+        if action.is_none() && !self.0.catalog.may_know(&request.name) {
             return Err("this tool is not in Drifting's author-tool catalog".into());
         }
         let mut session = self.session(&context).await?;

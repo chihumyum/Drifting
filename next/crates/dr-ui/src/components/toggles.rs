@@ -172,7 +172,7 @@ impl RenderOnce for Switch {
         let dim = if self.disabled { 0.45 } else { 1.0 };
         let paint_rim = rim.clone();
         let el = div()
-            .id(self.id)
+            .id(self.id.clone())
             .relative()
             .w(px(w))
             .h(px(h))
@@ -250,8 +250,8 @@ impl RenderOnce for Switch {
             })
             .when(interactive, |el| el.cursor_pointer())
             .when(interactive && !picture, |el| {
-                el.track_focus(&focus)
-                    .tab_index(0)
+                el.track_focus(&crate::walk::held(&focus))
+                    .children(crate::walk::ring(&focus, &self.id, h / 2.0, on, window, cx))
                     .when_some(key_change, |el, f| {
                         el.on_key_down(move |e: &KeyDownEvent, w, cx| {
                             let m = &e.keystroke.modifiers;
@@ -271,7 +271,14 @@ impl RenderOnce for Switch {
                     })
             })
             .when_some(on_change, |el, f| {
-                el.on_click(move |_, w, cx| f(!on, w, cx))
+                el.when(theme.touch(), |el| el.child(crate::touch::reach()))
+                    .on_click(move |e, w, cx| {
+                        // Space and Enter turned it as they went down; GPUI
+                        // makes a click of them as they come up.
+                        if !matches!(e, gpui::ClickEvent::Keyboard(_)) {
+                            f(!on, w, cx)
+                        }
+                    })
             })
     }
 }
@@ -378,7 +385,8 @@ impl RenderOnce for ScopeToggle {
         .when(interactive, |el| el.cursor_pointer())
         .when_some(self.on_change.filter(|_| interactive), |el, f| {
             let on = self.on;
-            el.on_click(move |_, w, cx| f(!on, w, cx))
+            el.when(theme.touch(), |el| el.child(crate::touch::reach()))
+                .on_click(move |_, w, cx| f(!on, w, cx))
         })
     }
 }
