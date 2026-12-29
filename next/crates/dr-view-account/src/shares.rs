@@ -14,7 +14,7 @@ use dr_shell::{
 };
 use dr_ui::{
     Theme,
-    components::{Button, Dialog},
+    components::{Button, Dialog, scroll_y},
     fonts::Role,
     style::DrStyled,
     touch,
@@ -25,8 +25,8 @@ use dr_workspace::{
 };
 use gpui::{
     AnyElement, App, AppContext as _, Context, FocusHandle, InteractiveElement as _, IntoElement,
-    ParentElement, Render, SharedString, StatefulInteractiveElement as _, Styled, Task, Window,
-    div, prelude::FluentBuilder as _, px,
+    ParentElement, Render, SharedString, Styled, Task, Window, div, prelude::FluentBuilder as _,
+    px,
 };
 
 use crate::Service;
@@ -288,16 +288,14 @@ impl SharesDialog {
         });
         let off = cx.entity();
         let off = move |_: &mut Window, cx: &mut App| off.update(cx, |d, cx| d.leave(cx));
-        let list = div()
-            .id("shares-list")
+        let list = scroll_y("shares-list")
             .debug_selector(|| "shares-list".into())
             .w_full()
             .flex()
             .flex_col()
             .gap(px(12.0))
             .children(none)
-            .children(rows)
-            .overflow_y_scroll();
+            .children(rows);
         if theme.touch() {
             return touch::Page::new("shares-page", title, t(cx, keys::shell_ui::BACK_PLAIN), off)
                 .render(list.flex_1().min_h_0().px(px(20.0)), window, cx)
