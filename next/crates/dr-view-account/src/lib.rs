@@ -579,6 +579,9 @@ fn open_auth(google: bool, signed_in: Option<Done>, window: &mut Window, cx: &mu
 /// first or signing out immediately; otherwise signs out directly.
 pub fn request_sign_out(window: &mut Window, cx: &mut App) {
     match dr_shell::sync::pending_count(cx) {
+        // What was typed a moment ago is not counted yet; paused, it stays
+        // here without asking.
+        0 if dr_shell::sync::status(cx).paused => sign_out_immediate(cx),
         0 => upload_then_sign_out(window, cx),
         pending => ask_before_sign_out(window.window_handle(), pending, cx),
     }
@@ -744,7 +747,8 @@ impl SignOutDialog {
         let was_uploading = self.phase == SignOutPhase::Uploading;
         self.task = None;
         (self.close.clone())(window, cx);
-        if was_uploading {
+        // Paused, it stays so: the author goes on by hand.
+        if was_uploading && !dr_shell::sync::status(cx).paused {
             dr_shell::sync::sync_now(cx);
         }
     }
@@ -3596,6 +3600,57 @@ mod tests {
             vcx.run_until_parked();
         }
         assert!(svc.current_token().is_none());
+    }
+
+    /// SYN-026: paused, a sign-out nobody was asked about uploads nothing.
+    #[gpui::test]
+    fn a_paused_sign_out_does_not_upload(cx: &mut TestAppContext) {
+        use std::cell::Cell;
+
+        cx.executor().allow_parking();
+        let server = FakeAuthServer::start();
+        server.set_require_signup_verification(false);
+        let tmp = TempDir::new().expect("tempdir");
+        let svc = Arc::new(
+            AccountService::new(
+                server.config(),
+                tmp.path(),
+                "cc.drifting.next.dev",
+                Arc::new(SecretStore::in_memory()),
+            )
+            .expect("hosted service"),
+        );
+        svc.sign_up_email("林昭", "paused-out@example.test", "correct-horse-battery")
+            .expect("sign up");
+        let uploads = Rc::new(Cell::new(0));
+        cx.update(|cx| {
+            let _ = dr_ui::fonts::register(cx);
+            dr_shell::init(
+                shell_info(),
+                Services::default(),
+                SettingsFile::in_memory(),
+                cx,
+            );
+            init(Service::with_service(svc.clone()), cx);
+            apply_account_state(svc.state(), cx);
+            let uploads = Rc::clone(&uploads);
+            dr_shell::sync::set_before_account_action(cx, move |_| {
+                uploads.set(uploads.get() + 1);
+                Some(Box::pin(async { 0 }))
+            });
+            fake_sync_control(cx).0.borrow_mut().paused = true;
+        });
+        let window = cx.add_window(AccountSettingsView::new);
+        window
+            .update(cx, |_, window, cx| request_sign_out(window, cx))
+            .expect("window");
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while svc.current_token().is_some() {
+            assert!(std::time::Instant::now() < deadline, "the sign-out");
+            std::thread::sleep(Duration::from_millis(10));
+            cx.run_until_parked();
+        }
+        assert_eq!(uploads.get(), 0);
     }
 
     /// X-syn-2: Settings → Account inside the settings panel, which makes

@@ -297,6 +297,70 @@ fn signing_out_after_the_upload_waits_for_all_of_it() {
     });
 }
 
+/// SYN-026: paused, leaving uploads nothing, and the next start is paused
+/// until the author goes on.
+#[test]
+fn paused_stays_paused_through_leaving_and_the_next_start() {
+    let server = FakeSyncServer::start(TOKEN);
+    let a = Running::start(&server, patient());
+    a.runtime.set_user_paused(true);
+    until("the pause", || a.runtime.snapshot().user_paused);
+    a.device.write("doc:one", "暂停时写的一句。");
+    until("the count of what waits", || {
+        a.runtime.snapshot().pending_docs == 1
+    });
+    let before = server.stored_object_count();
+    a.runtime.drain_and_detach().unwrap();
+    assert_eq!(server.stored_object_count(), before);
+
+    let target = || SyncTarget::new(a.device.lib.clone()).paused(true);
+    a.runtime.configure(Some(target()), connected(&server));
+    let now = a.runtime.snapshot();
+    assert!(now.user_paused && now.health.paused);
+    a.runtime.flush_edits();
+    a.runtime.set_foreground(false);
+    a.runtime.set_foreground(true);
+    sleep(Duration::from_millis(300));
+    assert_eq!(server.stored_object_count(), before);
+
+    a.runtime.set_user_paused(false);
+    until("what was written while paused", || {
+        server.stored_object_count() > before
+    });
+
+    // 「立即同步」 is the other way on.
+    a.runtime.drain_and_detach().unwrap();
+    a.runtime.configure(Some(target()), connected(&server));
+    a.device.write("doc:two", "再一句。");
+    a.runtime.sync_now().unwrap();
+    assert!(!a.runtime.snapshot().user_paused);
+    assert_eq!(
+        server.doc_vv("doc:two"),
+        a.device.lib.head("doc:two").unwrap().unwrap().vv
+    );
+}
+
+/// Paused, 「传完再登出」 still uploads: the author asked for it.
+#[test]
+fn an_upload_asked_for_before_signing_out_goes_while_paused() {
+    let server = FakeSyncServer::start(TOKEN);
+    let a = Running::start(&server, patient());
+    a.runtime.set_user_paused(true);
+    a.device.write("doc:one", "暂停时写的一句。");
+    assert_eq!(a.runtime.drain_before_sign_out(&CancelToken::default()), 0);
+    assert_eq!(
+        server.doc_vv("doc:one"),
+        a.device.lib.head("doc:one").unwrap().unwrap().vv
+    );
+    // Not signed out after all: still paused, and 继续 goes on.
+    assert!(a.runtime.snapshot().user_paused);
+    a.runtime.set_user_paused(false);
+    a.device.write("doc:two", "再一句。");
+    until("the next upload", || {
+        server.doc_vv("doc:two") == a.device.lib.head("doc:two").unwrap().unwrap().vv
+    });
+}
+
 #[test]
 fn a_service_that_never_answers_does_not_keep_the_app_from_quitting() {
     let server = FakeSyncServer::start(TOKEN);

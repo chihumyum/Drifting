@@ -644,7 +644,8 @@ impl AuthDialog {
             return;
         };
         let st = dr_shell::sync::status(cx);
-        if st.connected && st.last_sync_ok_ms.is_some_and(|ok| ok >= step.since_ms) {
+        // Paused on this device, nothing syncs until the author goes on.
+        if st.connected && (st.paused || st.last_sync_ok_ms.is_some_and(|ok| ok >= step.since_ms)) {
             self.syncing = None;
             (self.close.clone())(window, cx);
             return;

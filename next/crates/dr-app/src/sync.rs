@@ -250,7 +250,10 @@ pub fn init(platform: &Identity, cx: &mut App) {
             sync_now: Rc::new(trigger_manual_retry),
             set_paused: Rc::new({
                 let runtime = Arc::clone(&runtime);
-                move |paused, _| runtime.set_user_paused(paused)
+                move |paused, cx| {
+                    remember_paused(paused, cx);
+                    runtime.set_user_paused(paused);
+                }
             }),
             fetch_usage: Rc::new({
                 let runtime = Arc::clone(&runtime);
@@ -363,6 +366,39 @@ fn retry_action_callback() -> MarkActionCallback {
     })
 }
 
+/// Device memory: the ids of the accounts whose sync the author paused here.
+const PAUSED_KEY: &str = "sync.paused_accounts";
+
+fn is_paused(account: &str, cx: &App) -> bool {
+    settings::Settings::device_memory(cx, PAUSED_KEY)
+        .as_ref()
+        .and_then(|ids| ids.as_array())
+        .is_some_and(|ids| ids.iter().any(|id| id == account))
+}
+
+/// Paused stays paused through a restart and a sign-out, until 继续 or
+/// 立即同步 (SYN-026). Only on this device.
+fn remember_paused(paused: bool, cx: &mut App) {
+    let Some(account) = cx
+        .try_global::<AccountUiService>()
+        .and_then(|svc| Some(svc.state.user.as_ref()?.id.clone()))
+    else {
+        return;
+    };
+    if is_paused(&account, cx) == paused {
+        return;
+    }
+    let mut ids = settings::Settings::device_memory(cx, PAUSED_KEY)
+        .and_then(|ids| ids.as_array().cloned())
+        .unwrap_or_default();
+    ids.retain(|id| id != &account);
+    if paused {
+        ids.push(account.into());
+    }
+    let ids = (!ids.is_empty()).then(|| ids.into());
+    settings::Settings::set_device_memory(cx, PAUSED_KEY, ids);
+}
+
 /// Triggers an immediate retry: re-runs supervisor activation if startup had
 /// failed, refreshes an offline Hosted session, and wakes `SyncRuntime`.
 pub fn trigger_manual_retry(cx: &mut App) {
@@ -372,6 +408,7 @@ pub fn trigger_manual_retry(cx: &mut App) {
     else {
         return;
     };
+    remember_paused(false, cx);
     let had_init_failure = cx
         .try_global::<Supervisor>()
         .is_some_and(|s| s.snapshot.health.init_failed);
@@ -675,7 +712,13 @@ fn reconcile(cx: &mut App) {
     }
 
     let runtime = Arc::clone(&cx.global::<Supervisor>().runtime);
-    let target = ws.as_ref().map(|w| attach_workspace_target(w, &runtime));
+    let paused = match &desired_mode {
+        SyncSessionMode::Connected { user_id, .. } => is_paused(user_id, cx),
+        _ => false,
+    };
+    let target = ws
+        .as_ref()
+        .map(|w| attach_workspace_target(w, &runtime).paused(paused));
     let local = matches!(
         desired_mode,
         SyncSessionMode::SignedOut | SyncSessionMode::LocalOnly
@@ -1328,6 +1371,71 @@ mod tests {
 
         cx.update(|window, _| window.activate_window());
         until(cx, "the listener again", &|| server.waiting() == 1);
+        drop(ws);
+    }
+
+    /// SYN-026: a pause is this device's memory of the account, so the next
+    /// start is paused too; 继续 and 立即同步 end it.
+    #[gpui::test]
+    fn a_pause_outlives_the_app(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        let token = "synthetic-paused-token-007".to_owned();
+        let server = FakeSyncServer::start(&token);
+        let origin = HostedOrigin::parse(server.base_url()).unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let secrets = Arc::new(SecretStore::in_memory());
+        SessionTokenStore::new(Arc::clone(&secrets))
+            .write(&origin, &token)
+            .unwrap();
+        let platform = Identity::current();
+        let acct = Arc::new(
+            AccountService::new(
+                HostedConfig::with_origin(origin),
+                tmp.path(),
+                platform.url_scheme,
+                secrets,
+            )
+            .unwrap(),
+        );
+        let settled = acct.bootstrap();
+        let account = settled.user.as_ref().unwrap().id.clone();
+        let ws = Workspace::open_dir(&settled.active_library_dir, "0.2.0-test").unwrap();
+        cx.update(|cx| {
+            install_shell(ws.clone(), cx);
+            settings::Settings::set_device_memory(cx, PAUSED_KEY, Some(json!([account.clone()])));
+            dr_view_account::init(AccountUiService::with_service(acct), cx);
+            init(platform, cx);
+            register_final_drain(cx);
+        });
+        let until = |cx: &mut TestAppContext, what: &str, done: &dyn Fn(&App) -> bool| {
+            let start = Instant::now();
+            while !cx.read(|cx| done(cx)) {
+                assert!(
+                    start.elapsed() < Duration::from_secs(15),
+                    "waiting for {what}"
+                );
+                cx.run_until_parked();
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        let status = |cx: &App| dr_shell::sync::status(cx);
+        until(cx, "the paused sync", &|cx| status(cx).connected);
+        assert!(cx.read(|cx| status(cx).paused));
+        ws.call(&Actor::User, "project.create", json!({ "name": "暂停时" }))
+            .unwrap();
+        until(cx, "what is waiting", &|cx| status(cx).pending_count > 0);
+        assert_eq!(server.stored_object_count(), 0);
+
+        cx.update(|cx| dr_shell::sync::set_paused(false, cx));
+        assert!(!cx.read(|cx| is_paused(&account, cx)));
+        until(cx, "the upload", &|_| server.stored_object_count() > 0);
+
+        cx.update(|cx| dr_shell::sync::set_paused(true, cx));
+        assert!(cx.read(|cx| is_paused(&account, cx)));
+        until(cx, "the pause", &|cx| status(cx).paused);
+        cx.update(dr_shell::sync::sync_now);
+        assert!(!cx.read(|cx| is_paused(&account, cx)));
+        until(cx, "syncing again", &|cx| !status(cx).paused);
         drop(ws);
     }
 

@@ -126,6 +126,7 @@ pub struct SyncTarget {
     id: u64,
     pub library: Library,
     workspace: Option<dr_workspace::WeakWorkspace>,
+    paused: bool,
 }
 
 impl SyncTarget {
@@ -135,7 +136,16 @@ impl SyncTarget {
             id: NEXT_TARGET_ID.fetch_add(1, Ordering::Relaxed),
             library,
             workspace: None,
+            paused: false,
         }
+    }
+
+    /// As the author left it: paused, nothing goes up or comes down until
+    /// they go on ([`SyncRuntime::set_user_paused`], [`SyncRuntime::sync_now`]).
+    #[must_use]
+    pub fn paused(mut self, paused: bool) -> Self {
+        self.paused = paused;
+        self
     }
 
     /// Construct the same coordinated engine for the scheduler and
@@ -681,6 +691,7 @@ impl SyncRuntime {
 
     /// Drain pending local uploads and detach the runtime's [`Library`] handle
     /// so `Workspace::try_shutdown()` / `Library::try_close()` can close cleanly.
+    /// Paused, it uploads nothing.
     pub fn drain_and_detach(&self) -> Result<SyncCycleReport, SyncError> {
         let (tx, rx) = mpsc::channel();
         self.command(WorkerCommand::DrainAndDetach { reply: tx });
@@ -800,7 +811,9 @@ fn drain_outgoing_generation(
         cursor: active.engine.cursor(),
         ..SyncCycleReport::default()
     };
-    if active.drained_for_signout {
+    // Paused, only an upload the author asks for (传完再登出) goes: what is
+    // not up yet stays here.
+    if active.drained_for_signout || (active.user_paused && wanted.is_none()) {
         return Ok(nothing);
     }
     let has_pending = active
@@ -835,7 +848,11 @@ fn drain_outgoing_generation(
 enum NextStep {
     Quit,
     Command(WorkerCommand),
-    RunCycle { manual: bool },
+    RunCycle {
+        manual: bool,
+    },
+    /// Say how much waits: paused, no cycle does.
+    Count,
 }
 
 /// Waits for the next thing to do. A cycle it decides on is `running` before
@@ -914,6 +931,16 @@ fn next_step(
                 } else {
                     wake_at = Some(due);
                 }
+            }
+            if generation.user_paused
+                && run.is_none()
+                && let Some(at) = q.local_dirty_due_at
+            {
+                if now >= at {
+                    q.take_edits();
+                    return NextStep::Count;
+                }
+                wake_at = Some(at);
             }
             if let Some(manual) = run {
                 generation.engine.cancel_handle().reset();
@@ -1038,6 +1065,7 @@ fn worker_loop(
                     ) => match target.engine(&base_url) {
                         Ok(mut engine) => {
                             engine.set_pull_progress(Some(pull_progress_hook(&shared)));
+                            engine.health_mut().set_paused(target.paused);
 
                             let queue_for_sub = Arc::clone(&queue);
                             let debounce = config.edit_debounce;
@@ -1092,7 +1120,7 @@ fn worker_loop(
                                 _subscription: sub,
                                 paused_for_action: false,
                                 paused_for_release: false,
-                                user_paused: false,
+                                user_paused: target.paused,
                                 drained_for_signout: false,
                                 blocked_on_open_doc: false,
                                 completed_cycles: 0,
@@ -1128,6 +1156,10 @@ fn worker_loop(
                     generation.engine.health_mut().set_paused(paused);
                     if !paused {
                         generation.immediate_due = true;
+                        // Signing out was given up meanwhile.
+                        if std::mem::take(&mut generation.drained_for_signout) {
+                            generation.paused_for_action = false;
+                        }
                     }
                     shared.publish(build_active_snapshot(generation));
                 }
@@ -1200,6 +1232,11 @@ fn worker_loop(
                     })
                 });
                 let _ = reply.send(settled);
+            }
+            NextStep::Count => {
+                if let Some(generation) = active.as_ref() {
+                    shared.publish(build_active_snapshot(generation));
+                }
             }
             NextStep::RunCycle { manual } => {
                 if let Some(generation) = active.as_mut() {
