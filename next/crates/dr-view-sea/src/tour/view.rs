@@ -514,29 +514,12 @@ impl TourView {
             });
         let view = cx.entity();
         let (skip, back, next) = (view.clone(), view.clone(), view);
-        let actions = div()
-            .relative()
-            .mx(px(m::HOVER_CARD_PAD))
-            .pt(px(space::S3))
-            .pb(px(space::S4))
-            .border_t(px(m::SEPARATOR))
-            .border_color(p.hairline())
+        let turns = div()
+            .ml_auto()
+            .flex_none()
             .flex()
             .flex_row()
-            .items_center()
             .gap(px(space::S2))
-            .child(
-                Button::new("tour-skip", t(cx, keys::guide::SKIP))
-                    .text()
-                    .small()
-                    .on_click(move |_, window, cx| {
-                        skip.update(cx, |tour, cx| {
-                            tour.finish(window, cx);
-                            cx.notify();
-                        })
-                    }),
-            )
-            .child(div().flex_1())
             .when(index > 0, |el| {
                 el.child(
                     Button::new("tour-back", t(cx, keys::guide::BACK))
@@ -564,6 +547,32 @@ impl TourView {
                     next.update(cx, |tour, cx| tour.go(true, window, cx))
                 }),
             );
+        // In the longer languages the two that turn the steps go under the
+        // one that ends them, together.
+        let actions = div()
+            .relative()
+            .mx(px(m::HOVER_CARD_PAD))
+            .pt(px(space::S3))
+            .pb(px(space::S4))
+            .border_t(px(m::SEPARATOR))
+            .border_color(p.hairline())
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap(px(space::S2))
+            .child(
+                Button::new("tour-skip", t(cx, keys::guide::SKIP))
+                    .text()
+                    .small()
+                    .on_click(move |_, window, cx| {
+                        skip.update(cx, |tour, cx| {
+                            tour.finish(window, cx);
+                            cx.notify();
+                        })
+                    }),
+            )
+            .child(turns);
         glass::surface(
             Ground::flat(p.desk),
             div()

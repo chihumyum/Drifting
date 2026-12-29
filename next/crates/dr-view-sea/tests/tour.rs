@@ -604,3 +604,31 @@ fn it_never_runs_off_the_window() {
         point(px(300.0 + geometry::CARD_GAP), px(geometry::CARD_MARGIN))
     );
 }
+
+/// X-edt2-7: from the second step on, 「下一步」 stood out of the card in the
+/// languages whose words are longer.
+#[gpui::test]
+fn the_buttons_stay_in_the_card_in_every_language(cx: &mut TestAppContext) {
+    let (_, cx) = open(cx, Mock::default());
+    start(cx);
+    for locale in dr_i18n::Locale::ALL {
+        cx.update(|window, cx| {
+            dr_shell::Strings::install(locale, cx);
+            window.refresh();
+        });
+        cx.dispatch_action(tour::Next);
+        frames(cx, 4);
+        // The card may still be on its way there: measured from its first
+        // button, as wide as the card within its padding.
+        let left = cx.debug_bounds("tour-skip").unwrap().left();
+        for button in ["tour-skip", "tour-back", "tour-next"] {
+            let right = cx.debug_bounds(button).unwrap().right() - left;
+            assert!(
+                right <= px(tour::CARD_WIDTH - 28.0),
+                "{locale:?} {button} ends {right:?} in"
+            );
+        }
+        cx.dispatch_action(tour::Back);
+        frames(cx, 4);
+    }
+}
