@@ -1393,6 +1393,7 @@
       "fri": "vie",
       "label": "Mapa de actividad de escritura",
       "mon": "lun",
+      "notYetToday": "Hoy aún no",
       "streak": "Racha",
       "summary": "{{words}} palabras en el último año, escritas en {{days}} días",
       "today": "Hoy",

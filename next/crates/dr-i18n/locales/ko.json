@@ -1359,6 +1359,7 @@
       "fri": "금",
       "label": "집필 히트맵",
       "mon": "월",
+      "notYetToday": "오늘은 아직",
       "streak": "연속 집필",
       "summary": "지난 1년간 {{days}}일 동안 {{words}}단어 작성",
       "today": "오늘",

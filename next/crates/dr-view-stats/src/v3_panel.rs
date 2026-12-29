@@ -1047,16 +1047,25 @@ impl View {
         } else {
             0
         };
+        let streak: SharedString = match streak {
+            0 => ui.t(keys::project_picker::heat::NOT_YET_TODAY),
+            n => format!("{n} {}", ui.t(keys::project_picker::heat::DAYS_UNIT)).into(),
+        };
+        let said = streak.clone();
         let mut recent = ui
             .section(Some(ui.t(stats::RECENT)))
             .child(ui.row(
                 ui.t(keys::dashboard::today::WEEK),
                 ui.words(week.max(0) as u64),
             ))
-            .child(ui.row(
-                ui.t(keys::dashboard::today::STREAK),
-                format!("{streak} {}", ui.t(keys::project_picker::heat::DAYS_UNIT)),
-            ));
+            .child(
+                ui.row(
+                    ui.t(keys::dashboard::today::STREAK),
+                    div()
+                        .debug_selector(move || format!("stats-streak-{said}"))
+                        .child(streak),
+                ),
+            );
 
         const RAIL_RECENT_DAYS: usize = 7;
         let total_days = data.days.days.len();

@@ -632,6 +632,9 @@
     "trash": {
       "bodyWithoutBook": "프로젝트({{entries}})를 모든 프로젝트에서 옮깁니다. 최근 삭제 항목에서 30일 내 복원할 수 있으며 이후 영구 삭제됩니다.",
       "bodyWithoutChapters": "프로젝트({{words}}자 · 요소 {{elements}}개)를 모든 프로젝트에서 옮깁니다. 최근 삭제 항목에서 30일 내 복원할 수 있으며 이후 영구 삭제됩니다."
+    },
+    "heat": {
+      "notYetToday": "오늘은 아직"
     }
   },
   "projectTemplates": {

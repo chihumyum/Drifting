@@ -1393,6 +1393,7 @@
       "fri": "sex.",
       "label": "Mapa de atividade de escrita",
       "mon": "seg.",
+      "notYetToday": "Hoje ainda não",
       "streak": "Sequência",
       "summary": "{{words}} palavras no último ano, escritas em {{days}} dias",
       "today": "Hoje",

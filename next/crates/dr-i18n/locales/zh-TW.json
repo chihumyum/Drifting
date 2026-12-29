@@ -1359,6 +1359,7 @@
       "fri": "週五",
       "label": "寫作熱度圖",
       "mon": "週一",
+      "notYetToday": "今天還沒寫",
       "streak": "連續寫作",
       "summary": "過去一年寫了 {{words}} 字，共寫作 {{days}} 天",
       "today": "今天",

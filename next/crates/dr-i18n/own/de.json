@@ -646,6 +646,9 @@
     "trash": {
       "bodyWithoutBook": "Dieses Projekt ({{entries}}) verlässt „Alle Projekte“. Es kann 30 Tage lang unter kürzlich Gelöscht wiederhergestellt werden; danach wird es endgültig gelöscht.",
       "bodyWithoutChapters": "Dieses Projekt ({{words}} Wörter · {{elements}} Elemente) verlässt „Alle Projekte“. Es kann 30 Tage lang unter kürzlich Gelöscht wiederhergestellt werden; danach wird es endgültig gelöscht."
+    },
+    "heat": {
+      "notYetToday": "Heute noch nichts"
     }
   },
   "projectTemplates": {

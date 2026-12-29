@@ -1352,6 +1352,7 @@
       "fri": "五",
       "label": "写作热力图",
       "mon": "一",
+      "notYetToday": "今天还没写",
       "streak": "连续",
       "summary": "过去一年写了 {{words}} 字，在写 {{days}} 天",
       "today": "今天",

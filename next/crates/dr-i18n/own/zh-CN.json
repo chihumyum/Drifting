@@ -627,6 +627,9 @@
     "trash": {
       "bodyWithoutBook": "这个项目（{{entries}}）会从全部项目里移走。30 天内可以在「最近删除」里恢复，之后永久删除。",
       "bodyWithoutChapters": "这个项目（{{words}} 字 · {{elements}} 个要素）会从全部项目里移走。30 天内可以在「最近删除」里恢复，之后永久删除。"
+    },
+    "heat": {
+      "notYetToday": "今天还没写"
     }
   },
   "projectTemplates": {

@@ -1360,6 +1360,7 @@
       "fri": "金",
       "label": "執筆ヒートマップ",
       "mon": "月",
+      "notYetToday": "今日はまだ",
       "streak": "連続執筆",
       "summary": "過去1年間で{{words}}語、{{days}}日間執筆",
       "today": "今日",

@@ -1375,6 +1375,7 @@
       "fri": "Fri",
       "label": "Writing heatmap",
       "mon": "Mon",
+      "notYetToday": "Not yet today",
       "streak": "Streak",
       "summary": "{{words}} words over the past year, written on {{days}} days",
       "today": "Today",

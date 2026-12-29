@@ -5,7 +5,7 @@
 
 use std::{rc::Rc, time::Duration};
 
-use dr_i18n::keys::project_picker::heat::{DAYS_WRITTEN, STREAK, TODAY};
+use dr_i18n::keys::project_picker::heat::{DAYS_UNIT, DAYS_WRITTEN, NOT_YET_TODAY, STREAK, TODAY};
 use dr_shell::{Services, SettingsFile, ShellInfo};
 use dr_store::Library;
 use dr_ui::{
@@ -335,5 +335,52 @@ fn a_cover_lands_and_a_day_opens_its_card(cx: &mut TestAppContext) {
             assert!(at.size.width >= needs, "{name}: {at:?}, needs {needs}");
             assert!(at.size.height < px(20.0), "{name}: {at:?}");
         }
+    }
+}
+
+/// FRS-001: on a day without words the map said 「连续 0 天」. It says that
+/// nothing is written yet, in the figures' own column and on its own row.
+#[gpui::test]
+fn a_day_without_words_is_not_a_run_of_none(cx: &mut TestAppContext) {
+    let (_dir, ws, book) = book();
+    out(
+        &ws,
+        "writing_day.record",
+        json!({"book": book, "device": DEVICE, "day": "2026-11-08", "words": 420}),
+    );
+    shell(cx);
+    let request = Rc::new(cover_request(&ws, &book, "封面"));
+    let year = |day: &str| Rc::new(WritingYear::load(&ws, std::slice::from_ref(&book), day));
+    let (written, not_yet) = (year("2026-11-08"), year("2026-11-09"));
+    let (view, cx) = cx.add_window_view(|_, _| Board {
+        book: book.clone(),
+        request,
+        style: CoverStyle::Topo,
+        year: written,
+    });
+    let figure = |cx: &mut VisualTestContext, key| {
+        let said = cx.update(|_, cx| dr_shell::strings::t(cx, key));
+        cx.debug_bounds(Box::leak(format!("heat-figure-{said}").into_boxed_str()))
+    };
+    draw(cx);
+    assert!(figure(cx, NOT_YET_TODAY).is_none());
+    view.update(cx, |b, cx| {
+        b.year = not_yet;
+        cx.notify();
+    });
+    for locale in dr_i18n::Locale::ALL {
+        cx.update(|_, cx| dr_shell::strings::Strings::install(locale, cx));
+        draw(cx);
+        let name = |cx: &mut VisualTestContext, key| {
+            let name = cx.update(|_, cx| dr_shell::strings::t(cx, key));
+            cx.debug_bounds(Box::leak(format!("heat-name-{name}").into_boxed_str()))
+                .unwrap_or_else(|| panic!("{name}"))
+        };
+        let [days, streak, today] = [DAYS_WRITTEN, STREAK, TODAY].map(|key| name(cx, key));
+        assert_eq!(streak.top() - days.top(), today.top() - streak.top());
+        let said = figure(cx, NOT_YET_TODAY).unwrap_or_else(|| panic!("{locale:?}"));
+        let above = figure(cx, DAYS_UNIT).unwrap();
+        assert_eq!(said.left(), above.left(), "{locale:?}");
+        assert!(said.top() >= streak.top() - px(4.0) && said.bottom() <= today.top());
     }
 }

@@ -633,6 +633,9 @@
     "trash": {
       "bodyWithoutBook": "プロジェクト（{{entries}}）を「すべてのプロジェクト」から移動します。「最近削除した項目」から30日以内に復元でき、その後は完全削除します。",
       "bodyWithoutChapters": "プロジェクト（{{words}}文字・{{elements}}要素）を「すべてのプロジェクト」から移動します。「最近削除した項目」から30日以内に復元でき、その後は完全削除します。"
+    },
+    "heat": {
+      "notYetToday": "今日はまだ"
     }
   },
   "projectTemplates": {

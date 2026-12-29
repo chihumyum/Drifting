@@ -646,6 +646,9 @@
     "trash": {
       "bodyWithoutBook": "This project ({{entries}}) leaves All projects. You can restore it from Recently Deleted for 30 days; after that it is permanently deleted.",
       "bodyWithoutChapters": "This project ({{words}} words · {{elements}} elements) leaves All projects. You can restore it from Recently Deleted for 30 days; after that it is permanently deleted."
+    },
+    "heat": {
+      "notYetToday": "Not yet today"
     }
   },
   "projectTemplates": {

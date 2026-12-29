@@ -658,6 +658,9 @@
     "trash": {
       "bodyWithoutBook": "Este proyecto ({{entries}}) saldrá de Todos los proyectos. Puedes restaurarlo durante 30 días desde eliminados recientemente; después se borrará definitivamente.",
       "bodyWithoutChapters": "Este proyecto ({{words}} palabras · {{elements}} elementos) saldrá de Todos los proyectos. Puedes restaurarlo durante 30 días desde eliminados recientemente; después se borrará definitivamente."
+    },
+    "heat": {
+      "notYetToday": "Hoy aún no"
     }
   },
   "projectTemplates": {

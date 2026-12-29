@@ -1393,6 +1393,7 @@
       "fri": "ven.",
       "label": "Carte d’activité d’écriture",
       "mon": "lun.",
+      "notYetToday": "Rien aujourd’hui",
       "streak": "Série",
       "summary": "{{words}} mots au cours de l’année passée, écrits sur {{days}} jours",
       "today": "Aujourd’hui",

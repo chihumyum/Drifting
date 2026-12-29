@@ -143,7 +143,7 @@ fn number(
                 .flex()
                 .flex_row()
                 .items_baseline()
-                .gap(px(4.0))
+                .gap(px(if number.is_empty() { 0.0 } else { 4.0 }))
                 .whitespace_nowrap()
                 .child(
                     div()
@@ -154,7 +154,9 @@ fn number(
                         .child(number),
                 )
                 .children(small.map(|small| {
+                    let said = small.clone();
                     div()
+                        .debug_selector(move || format!("{id}-{said}"))
                         .font_role(Role::Index)
                         .tabular_nums()
                         .type_px(s.caption, s.line_caption)
@@ -407,6 +409,7 @@ impl Home {
             } else {
                 0
             };
+            let (streak, days) = crate::v3::streak_words(streak, cx);
             row = row
                 .child(number(
                     "v3-home-today-count",
@@ -419,8 +422,8 @@ impl Home {
                 ))
                 .child(number(
                     "v3-home-streak",
-                    streak.to_string().into(),
-                    Some(t(cx, keys::project_picker::heat::DAYS_UNIT)),
+                    streak,
+                    Some(days),
                     Some(label(t(cx, keys::project_picker::heat::STREAK))),
                     theme,
                 ));

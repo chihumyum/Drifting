@@ -1375,6 +1375,7 @@
       "fri": "Fr",
       "label": "Schreib-Heatmap",
       "mon": "Mo",
+      "notYetToday": "Heute noch nichts",
       "streak": "Serie",
       "summary": "{{words}} Wörter im letzten Jahr, geschrieben an {{days}} Tagen",
       "today": "Heute",
