@@ -2025,7 +2025,7 @@ expression: json
           "description": "One book as the bookshelf shows it.",
           "properties": {
             "chapters": {
-              "description": "Live chapters, storylines and elements.",
+              "description": "Live chapters, storylines and elements (entries under the levels made\nfor them, not ideas or notes).",
               "format": "uint32",
               "minimum": 0,
               "type": "integer"

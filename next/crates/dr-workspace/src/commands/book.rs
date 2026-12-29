@@ -181,7 +181,8 @@ pub struct ShelfBook {
     pub info: BookInfo,
     /// The 「副标题」 project fact, trimmed, when it has a value.
     pub subtitle: Option<String>,
-    /// Live chapters, storylines and elements.
+    /// Live chapters, storylines and elements (entries under the levels made
+    /// for them, not ideas or notes).
     pub chapters: u32,
     pub storylines: u32,
     pub elements: u32,
@@ -267,6 +268,40 @@ fn shelf_book(ws: &crate::Workspace, id: &BookId, now: i64) -> Result<ShelfBook>
         row.days_left = match row.deleted_at {
             Some(at) => Some(ws.trash_days_left(id, at, now)?),
             None => None,
+/// Whether `level` is one for elements (characters, places …): what the
+/// author makes there goes by other names too, so the template of its new
+/// entries has aliases, or is a level (a category) whose new entries' does.
+fn holds_elements(
+    level: &dr_model::id::EntryId,
+    entries: &std::collections::BTreeMap<dr_model::id::EntryId, dr_model::v3::Entry>,
+    templates: &std::collections::BTreeMap<
+        dr_model::id::EntryTemplateId,
+        dr_model::v3::EntryTemplate,
+    >,
+) -> bool {
+    let mut next =
+        dr_model::v3::resolve_level_settings(Some(level), entries, templates).default_template;
+    let mut seen = std::collections::BTreeSet::new();
+    while let Some(template) = next.take().and_then(|id| templates.get(&id)) {
+        if !seen.insert(&template.id) {
+            return false;
+        }
+        if template.modules.iter().any(|m| {
+            m.config.aliases_field.is_some()
+                || m.config
+                    .defs
+                    .iter()
+                    .any(|d| d.field_type == dr_model::v3::FieldType::Aliases)
+        }) {
+            return true;
+        }
+        if template.level {
+            next = template.settings.default_template.clone().flatten();
+        }
+    }
+    false
+}
+
         };
         return Ok(row);
     }
@@ -330,6 +365,11 @@ fn shelf_book(ws: &crate::Workspace, id: &BookId, now: i64) -> Result<ShelfBook>
         }
     }
     let updated_at = revisions
+    let element_levels: std::collections::BTreeSet<_> = entries
+        .values()
+        .filter(|e| e.has_below(templates) && holds_elements(&e.id, entries, templates))
+        .map(|e| &e.id)
+        .collect();
         .values()
         .filter_map(|r| r.ts)
         .max()
@@ -416,7 +456,8 @@ fn shelf_book(ws: &crate::Workspace, id: &BookId, now: i64) -> Result<ShelfBook>
             .values()
             .filter(live)
             // Content entries (a `linkable` template, or none) that carry
-            // no book prose, whatever their switch.
+            // no book prose, whatever their switch, under a level for
+            // elements: an idea or a note is none.
             .filter(|e| e.is_linkable(templates) && !with_prose.contains(&e.id))
             .count() as u32,
         words,
@@ -428,6 +469,11 @@ fn shelf_book(ws: &crate::Workspace, id: &BookId, now: i64) -> Result<ShelfBook>
     crate::holder::lock(&ws.inner.shelf).insert(id.clone(), (revisions, row.clone()));
     Ok(row)
 }
+            .filter(|e| {
+                dr_model::v3::effective_ancestors(entries, &e.id)
+                    .iter()
+                    .any(|level| element_levels.contains(level))
+            })
 
 op! {
     BookShelf = "book.shelf", Read, Shared,

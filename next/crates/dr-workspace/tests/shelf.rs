@@ -18,6 +18,60 @@ fn chapter(e: &Env, book: &str, title: &str, text: &str) -> String {
         .into()
 }
 
+/// The 「elements」 of the project `book` on the shelf.
+fn elements(e: &Env, book: &str) -> u64 {
+    let shelf = e.out("book.shelf", json!({}));
+    let row = shelf.as_array().unwrap().iter().find(|b| b["id"] == book);
+    row.unwrap()["elements"].as_u64().unwrap()
+}
+
+/// FRS-020: the shelf called ideas and text notes elements. What counts is
+/// what lives under a level for elements, whatever template it was made
+/// from there and whatever the levels are called.
+#[test]
+fn the_shelf_counts_what_lives_under_the_levels_for_elements() {
+    let e = env();
+    let b = e.book();
+    let put = |template: &str, title: &str, parent: Option<&str>, level: bool| {
+        let made = e.out(
+            "entry.create",
+            json!({"book": b, "parent": parent, "template": template, "title": title}),
+        );
+        let id = made["id"].as_str().unwrap().to_owned();
+        if level {
+            e.out(
+                "entry.set_level",
+                json!({"book": b, "id": id, "level": true}),
+            );
+        }
+        id
+    };
+    let root = |template: &str| common::acceptance::novel_root(e.ws(), &b, template);
+    let (ideas, all) = (root("tpl-ideas"), root("tpl-elements"));
+    // Ideas, one in a group, and notes in a level of their own.
+    put("tpl-idea", "Thought", Some(&ideas), false);
+    let group = put("tpl-idea-group", "Later", Some(&ideas), true);
+    put("tpl-idea", "Another", Some(&group), false);
+    let notes = put("tpl-group", "Texts", None, true);
+    put("tpl-note", "Letters", Some(&notes), false);
+    assert_eq!(elements(&e, &b), 0);
+
+    common::acceptance::novel_entry(e.ws(), &b, "tpl-character", "Anna", None);
+    assert_eq!(elements(&e, &b), 1);
+    // Beside the categories, in a group in one, and one of another template.
+    put("tpl-character", "Boris", Some(&all), false);
+    let place = common::acceptance::novel_entry(e.ws(), &b, "tpl-location", "Harbour", None);
+    let place = e.out("entry.get", json!({"book": b, "id": place["id"]}));
+    let places = place["residence"].as_str().or(place["parent"].as_str());
+    let coast = put("tpl-group", "Coast", places, true);
+    put("tpl-location", "Pier", Some(&coast), false);
+    put("tpl-note", "How the tides go", Some(&coast), false);
+    assert_eq!(elements(&e, &b), 5);
+    // In Recently Deleted with the level they live in, they do not count.
+    e.out("entry.trash", json!({"book": b, "id": coast}));
+    assert_eq!(elements(&e, &b), 3);
+}
+
 /// Bring the derived index up to date for `docs` (dr-index runs when the
 /// holder is idle; tests do not wait for it).
 fn index(e: &Env, docs: &[String]) {
@@ -91,7 +145,8 @@ fn the_shelf_in_one_read() {
     assert_eq!(mine["subtitle"], "一个副标题");
     assert_eq!(mine["chapters"], 1);
     assert_eq!(mine["storylines"], 1);
-    assert_eq!(mine["elements"], 2);
+    // Anna; the idea is no element.
+    assert_eq!(mine["elements"], 1);
     // Only chapters count (the idea's text does not).
     assert_eq!(mine["words"], 3);
     // The counts follow what an entry holds, not its switch.
