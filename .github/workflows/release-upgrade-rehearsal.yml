@@ -74,7 +74,8 @@ jobs:
         working-directory: next
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
-      # 故意不给 DRIFTING_API_BASE_URL、DRIFTING_SENTRY_DSN：编出来的只在本机用。
+      # 故意不给 DRIFTING_API_BASE_URL。崩溃报告只发到演练专用的项目。
+      DRIFTING_SENTRY_DSN: ${{ vars.REHEARSAL_SENTRY_DSN }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -100,7 +101,7 @@ jobs:
           python -m pip install fonttools==4.60.1
           python crates/dr-ui/script/build-fonts.py
       - name: Give the checkout the release version
-        run: python ../rehearsal/set-version.py "$NEW_VERSION"
+        run: cargo xtask version "$NEW_VERSION"
       - name: One-time updater key, the import tool, the command line
         run: |
           OUT="$RUNNER_TEMP/out"; mkdir -p "$OUT/tools"
@@ -331,7 +332,7 @@ jobs:
           test "$(grep -rh 'the import offers itself, once' "$LOGS" | wc -l | tr -d ' ')" -le 1 || die '导入又弹了一次'
           open 'drifting://e2e'; sleep 5
           pgrep -fl Drifting.app > "$EV/ps.txt" || true
-          test "$(running | wc -l | tr -d ' ')" = 1 || die '点链接多开了一个'
+          test "$(pgrep -P 1 -f '/Applications/Drifting.app/Contents/MacOS/' | wc -l | tr -d ' ')" = 1 || die '点链接多开了一个'
           ok '第二次不再弹导入；drifting: 链接进了同一个进程'
           if [ -s "$EV/mcp-connection.txt" ] && [ -f rehearsal/mcp_client.mjs ]; then
             (cd "$RUNNER_TEMP" && npm i --no-fund --no-audit @modelcontextprotocol/sdk@1.32.2 >/dev/null)
