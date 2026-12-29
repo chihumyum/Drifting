@@ -146,7 +146,11 @@ jobs:
         include:
           # how: updater = 照 0.1 更新器换包；dmg = 从 DMG 拖进去；running = 0.1 还开着就换
           - { v1: v0.1.0-alpha.17, library: yj-wide, how: updater, first_run: real, expect: imported }
+          - { v1: v0.1.0-alpha.17, library: yj-stale, how: dmg, first_run: preset, expect: imported }
+          - { v1: v0.1.0-alpha.17, library: stress, how: running, first_run: preset, expect: imported }
+          - { v1: v0.1.0-alpha.12, library: yj-stale, how: updater, first_run: preset, expect: imported }
           # 文档说 alpha.16 以前有两种情况盖不上章：只记结果，不判失败
+          - { v1: v0.1.0-alpha.16, library: yj-damaged, how: updater, first_run: preset, expect: record }
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -206,7 +210,7 @@ jobs:
           test "$(plutil -extract CFBundleIdentifier raw "$APP/Contents/Info.plist")" = cc.drifting.client
           codesign --verify --deep --strict "$APP"
           codesign -dvv "$APP" 2> "$EV/v1-signature.txt"
-          ok "装好 $V1，签名有效"
+          ok "装好 ${V1}，签名有效"
 
       # M2：合成书库、假 Key、外部 Agent 的连接文件
       - name: Put the synthetic library, a fake key and an MCP connection in place
@@ -384,7 +388,7 @@ jobs:
           cp -R "$HOME/Library/Logs/cc.drifting.client" "$EV/logs" 2>/dev/null || true
           cp -R "$HOME/Library/Application Support/cc.drifting.client.v2" "$EV/own" 2>/dev/null || true
           jq -Rn --arg job "macos $V1 $LIB $HOW" --arg status "${{ job.status }}" '{job:$job,status:$status,asserts:[inputs]}' "$EV/asserts.txt" > "$EV/verdict.json" || true
-          { echo "### macos $V1 $LIB $HOW：${{ job.status }}"; cat "$EV/asserts.txt" "$EV/notes.txt" 2>/dev/null; } >> "$GITHUB_STEP_SUMMARY" || true
+          { echo "### macos $V1 $LIB ${HOW}：${{ job.status }}"; cat "$EV/asserts.txt" "$EV/notes.txt" 2>/dev/null; } >> "$GITHUB_STEP_SUMMARY" || true
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -393,3 +397,346 @@ jobs:
           retention-days: 14
 
   # 最低系统：声明 13.0，GitHub 上能拿到的最老的机器开一次（REL-016）
+  older-macos:
+    needs: bundle-macos
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: rehearsal-bundle-macos
+          path: ${{ runner.temp }}/new
+      - run: |
+          sw_vers; mkdir -p "$RUNNER_TEMP/evidence"
+          tar -xzf "$RUNNER_TEMP"/new/Drifting_*_aarch64.app.tar.gz -C /Applications
+          open -n /Applications/Drifting.app --env DRIFTING_DEV_PROBE="$RUNNER_TEMP/evidence/probe.jsonl"
+          sleep 40; screencapture -x "$RUNNER_TEMP/evidence/first.png" || true
+          cat "$RUNNER_TEMP/evidence/probe.jsonl"
+          grep -q window_opened "$RUNNER_TEMP/evidence/probe.jsonl"
+          pgrep -f /Applications/Drifting.app/Contents/MacOS/
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: evidence-older-macos
+          path: ${{ runner.temp }}/evidence
+          retention-days: 14
+
+  # ---------------------------------------------------------------- Windows：打包
+  bundle-windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, runner: windows-latest, target: x86_64-pc-windows-msvc, platform: windows-x86_64 }
+          - { arch: arm64, runner: windows-11-arm, target: aarch64-pc-windows-msvc, platform: windows-aarch64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 240
+    defaults:
+      run:
+        working-directory: next
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de # master, toolchain input
+        with:
+          toolchain: 1.100.0
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          workspaces: next
+          key: rehearsal-${{ matrix.target }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: fonts
+        with:
+          path: next/.cache/fonts
+          key: dr-ui-fonts-windows-${{ hashFiles('next/crates/dr-ui/assets/fonts/provenance.json', 'next/crates/dr-ui/script/build-fonts.py') }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - if: steps.fonts.outputs.cache-hit != 'true'
+        run: |
+          python -m pip install fonttools==4.60.1
+          python crates/dr-ui/script/build-fonts.py
+      - name: Install NSIS
+        run: |
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue) -and
+              -not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) {
+            choco install nsis --no-progress -y | Out-Null
+          }
+      - name: The import tool, the command line, a one-time updater key
+        run: |
+          $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true
+          $out = "$env:RUNNER_TEMP\out"; New-Item -ItemType Directory -Force "$out\tools", "$out\pair" | Out-Null
+          cargo build --locked -p dr-cli
+          cargo build --locked --release -p dr-import-v1 --bin m10-import
+          Copy-Item target\debug\dr-cli.exe, target\release\m10-import.exe "$out\tools"
+          cargo run --locked -q -p dr-platform --example update-tool -- keygen "$env:RUNNER_TEMP\keys"
+          "DRIFTING_UPDATER_PUBLIC_KEY=$((Get-Content -Raw "$env:RUNNER_TEMP\keys\test-updater.pub").Trim())" >> $env:GITHUB_ENV
+      # 开发身份的两版：给虚拟机用（WND-006 起），也给下面的 quit-update-windows
+      - name: Two development installers and their manifest
+        run: |
+          $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true
+          $pair = "$env:RUNNER_TEMP\out\pair"
+          foreach ($v in '0.2.0-dev', '0.2.1') {
+            cargo xtask version $v
+            script/bundle-windows.ps1 -BuildProfile dist -Target ${{ matrix.target }} -Output $pair
+          }
+          $env:TAURI_SIGNING_PRIVATE_KEY = "$env:RUNNER_TEMP\keys\test-updater.key"
+          foreach ($f in Get-ChildItem "$pair\*-setup.exe") {
+            cargo run --locked -q -p dr-platform --example update-tool -- sign $f.FullName
+          }
+          $new = "Drifting_Next_0.2.1_windows_${{ matrix.arch }}-setup.exe"
+          cargo run --locked -q -p dr-platform --example update-tool -- manifest --version 0.2.1 --platform ${{ matrix.platform }} --url "https://example.invalid/$new" --signature-file "$pair\$new.sig" --output "$pair\update.json"
+          # 开发版也认本机 http；工具只写 https 和 file，所以写完换一下地址
+          (Get-Content -Raw "$pair\update.json").Replace('https://example.invalid/', 'http://127.0.0.1:4791/') | Set-Content -NoNewline -Encoding utf8NoBOM "$pair\update.json"
+          Copy-Item "$env:RUNNER_TEMP\keys\test-updater.pub" $pair
+      - name: The release identity
+        run: |
+          $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true
+          cargo xtask version $env:NEW_VERSION
+          script/bundle-windows.ps1 -BuildProfile dist -Target ${{ matrix.target }} -ReleaseIdentity
+          cargo xtask check-binary --release-identity target/${{ matrix.target }}/dist/drifting.exe
+          script/check-windows-standalone.ps1 -Exe target/${{ matrix.target }}/dist/drifting.exe -Packaged
+          Copy-Item "target\bundle\Drifting_${env:NEW_VERSION}_windows_${{ matrix.arch }}-setup.exe" "$env:RUNNER_TEMP\out"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: rehearsal-bundle-windows-${{ matrix.arch }}
+          path: ${{ runner.temp }}/out
+          if-no-files-found: error
+          retention-days: 14
+
+  # ---------------------------------------------------------------- Windows：升级（REL-043）
+  upgrade-windows:
+    name: upgrade (windows ${{ matrix.arch }}, ${{ matrix.v1 }}, ${{ matrix.library }}, ${{ matrix.how }})
+    needs: [fixtures, bundle-windows]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # how: updater = /P /R /UPDATE /ARGS；running = 同样参数，但 0.1 还开着；silent = /S 盖上去
+          - { arch: x64, runner: windows-latest, v1: v0.1.0-alpha.17, library: yj-wide, how: updater, expect: imported }
+          - { arch: x64, runner: windows-latest, v1: v0.1.0-alpha.17, library: yj-stale, how: running, expect: imported }
+          - { arch: x64, runner: windows-latest, v1: v0.1.0-alpha.12, library: yj-stale, how: silent, expect: imported }
+          - { arch: x64, runner: windows-latest, v1: v0.1.0-alpha.16, library: yj-damaged, how: updater, expect: record }
+          - { arch: arm64, runner: windows-11-arm, v1: v0.1.0-alpha.17, library: yj-wide, how: updater, expect: imported }
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      HOW: ${{ matrix.how }}
+      EXPECT: ${{ matrix.expect }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: rehearsal
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: v1-roots
+          path: ${{ runner.temp }}/v1
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: rehearsal-bundle-windows-${{ matrix.arch }}
+          path: ${{ runner.temp }}/new
+      - name: No way to the official service
+        run: |
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\evidence" | Out-Null
+          "EV=$env:RUNNER_TEMP\evidence" >> $env:GITHUB_ENV
+          "ROOT=$env:RUNNER_TEMP\v1\${{ matrix.library }}" >> $env:GITHUB_ENV
+          Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" "`r`n127.0.0.1 api.drifting.cc drifting.cc"
+
+      # W1–W4
+      - name: Install 0.1 over its synthetic library, open it once, fingerprint
+        run: |
+          . .\rehearsal\windows.ps1
+          gh release download ${{ matrix.v1 }} -D "$env:RUNNER_TEMP\rel" -p "*_windows_${{ matrix.arch }}-setup.exe"
+          New-Item -ItemType Directory -Force $Old | Out-Null
+          Copy-Item -Recurse -Force "$env:ROOT\root\*" $Old
+          Start-Process (Get-Item "$env:RUNNER_TEMP\rel\*-setup.exe").FullName -ArgumentList '/S' -Wait
+          Assert ((Get-ItemProperty $Uninstall).DisplayVersion -eq '${{ matrix.v1 }}'.Substring(1)) '${{ matrix.v1 }} 装在 %LOCALAPPDATA%\Drifting'
+          Get-ChildItem -Recurse $Program | Select-Object FullName, Length | Export-Csv "$env:EV\program-v1.csv"
+          cmdkey /generic:byok.deepseek.Drifting /user:byok.deepseek /pass:synthetic-ci-deepseek-aaaa | Out-Null
+          if (Test-Path rehearsal\v1_mcp.py) { python rehearsal\v1_mcp.py $Old legacy $env:USERPROFILE "$Program\drifting.exe" | Set-Content "$env:EV\mcp-connection.txt" }
+          $p = Start-Process "$Program\drifting.exe" -PassThru
+          Start-Sleep 90; Save-Screen "$env:EV\01-v1.png"
+          # 0.1 的通知区菜单编号没查过：先请它关，不行就结束进程（它的每次写入都已提交）
+          [void]$p.CloseMainWindow(); Start-Sleep 5
+          if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force; Note '0.1 是结束进程退出的' }
+          Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 3
+          $stamp = Read-Old "select length(value_json) from library_state where key='v2-handoff'"
+          if ($env:EXPECT -eq 'imported') { Assert $stamp "有交接章（$stamp 字节）" } else { Note "交接章：$stamp" }
+          Read-Old "select count(*) from book_node" | Set-Content "$env:EV\v1-counts.txt"
+          Get-Hashes $Old | Set-Content "$env:EV\old-before.txt"
+          (Get-Item $Shortcut).LastWriteTimeUtc.Ticks | Set-Content "$env:EV\lnk-before.txt"
+
+      # W5
+      - name: Upgrade
+        run: |
+          . .\rehearsal\windows.ps1
+          $env:DRIFTING_DEV_PROBE = "$env:EV\probe-1.jsonl"; $env:DRIFTING_LOG = 'info'
+          New-Item -ItemType Directory -Force $Own | Out-Null
+          '{"version":1,"device":{"modules":{"first_run.done":true,"guides.seen":["workspace-tour"]}},"account":{"language.ui_locale":"zh-CN"}}' | Set-Content -Encoding utf8NoBOM "$Own\settings.json"
+          $before = $null
+          if ($env:HOW -eq 'running') { $before = Start-Process "$Program\drifting.exe" -PassThru; Start-Sleep 15 }
+          $arguments = if ($env:HOW -eq 'silent') { @('/S') } else { @('/P', '/R', '/UPDATE', '/ARGS') }
+          $t = Get-Date
+          $i = Start-Process (Get-Item "$env:RUNNER_TEMP\new\Drifting_*-setup.exe").FullName -ArgumentList $arguments -PassThru
+          Assert ($i.WaitForExit(180000)) '安装器 3 分钟内结束'
+          Assert ($i.ExitCode -eq 0) '安装器退出码是 0'
+          Note "安装用了 $([int]((Get-Date) - $t).TotalSeconds) 秒"
+          if ($before) { Assert $before.HasExited '0.1 的进程没了'; Get-Hashes $Old | Set-Content "$env:EV\old-before.txt" }
+          if ($env:HOW -eq 'silent') { Start-Process "$Program\drifting.exe" | Out-Null }
+          Start-Sleep 40; Save-Screen "$env:EV\02-first-launch.png"
+          $new = @(Get-Process drifting -ErrorAction SilentlyContinue)
+          Assert ($new.Count -eq 1) '新版开着，只有一份'
+          $probe = Get-Content -Raw "$env:EV\probe-1.jsonl"
+          Assert ($probe -match 'library_opened' -and $probe -match 'window_opened') '资料库和窗口都打开了'
+          Assert (Wait-Log 'the import offers itself, once' 40) '导入自己弹了'
+          Save-Screen "$env:EV\03-offer.png"
+          # 界面层：GPUI 的窗口给不给 UI 自动化没核实，点不动就记下来，不算过
+          $ui = (Press-Ui $new[0].Id 'cc.drifting.client') -and (Press-Ui $new[0].Id '导入到新库') -and (Wait-Log 'imported the 0.1 library' 300)
+          Note "界面层导入：$ui"; "UI=$ui" >> $env:GITHUB_ENV
+          Save-Screen "$env:EV\04-imported.png"
+          Stop-Drifting $new[0].Id
+          Assert ($new[0].WaitForExit(20000)) '通知区「退出」真的退了'
+
+      # W6
+      - name: Reconcile
+        run: |
+          . .\rehearsal\windows.ps1
+          $t = "$env:RUNNER_TEMP\new\tools"
+          & "$t\m10-import.exe" import $OldDb --to "$env:RUNNER_TEMP\headless" --old-root $Old | Set-Content "$env:EV\import.json"
+          $outcome = (Get-Content -Raw "$env:EV\import.json" | ConvertFrom-Json).outcome
+          Note "程序层导入：$outcome"
+          if ($outcome -ne 'imported') { Assert ($env:EXPECT -eq 'record') '导入成功'; exit 0 }
+          $libraries = @{ headless = "$env:RUNNER_TEMP\headless" }
+          if ($env:UI -eq 'True') {
+            $registry = Get-Content -Raw "$Own\libraries.json" | ConvertFrom-Json
+            $libraries.ui = Join-Path $Own ($registry.entries | Where-Object id -eq $registry.activeId).path
+          }
+          foreach ($name in $libraries.Keys) {
+            & "$t\m10-import.exe" check $libraries[$name] --truth "$env:ROOT\truth.jsonl" | Set-Content "$env:EV\check-$name.json"
+            Assert ($LASTEXITCODE -eq 0) "${name}：正文和真值一致"
+            python -I rehearsal\imp-reconcile.py (Copy-OldDb) $Old $libraries[$name] "$t\dr-cli.exe" "$env:EV\reconcile-$name.json" | Set-Content "$env:EV\reconcile-$name.txt"
+            Assert ($LASTEXITCODE -eq 0) "${name}：逐类对账一致"
+          }
+
+      - name: Assert what the machine looks like
+        run: |
+          . .\rehearsal\windows.ps1
+          Get-Hashes $Old | Set-Content "$env:EV\old-after.txt"
+          $d = Compare-Object (Get-Content "$env:EV\old-before.txt") (Get-Content "$env:EV\old-after.txt"); $d | Out-File "$env:EV\old-diff.txt"
+          Assert (-not $d) '0.1 的数据文件夹一个字节没动（mcp、EBWebView 除外）'
+          Assert (-not (Get-ChildItem "$Own\crashes" -File -Recurse -ErrorAction SilentlyContinue)) '没有崩溃报告'
+          Assert (-not (Select-String -Path "$Own\logs\*" -Pattern 'panicked' -ErrorAction SilentlyContinue)) '日志里没有 panic'
+          $all = @(Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue | Where-Object DisplayName -like 'Drifting*')
+          $all | Select-Object DisplayName, DisplayVersion, InstallLocation | Export-Csv "$env:EV\uninstall-entries.csv"
+          Assert ($all.Count -eq 1 -and $all[0].DisplayVersion -eq $env:NEW_VERSION) '「已安装的应用」里一个 Drifting，版本是新的'
+          Assert ((Get-ItemProperty 'HKCU:\Software\Classes\drifting\shell\open\command').'(default)' -eq "`"$Program\drifting.exe`" `"%1`"") 'drifting: 归新版'
+          if ($env:HOW -ne 'silent') { Assert ((Get-Item $Shortcut).LastWriteTimeUtc.Ticks -eq [long](Get-Content "$env:EV\lnk-before.txt")) '开始菜单快捷方式没被重写' }
+          Assert (@(Get-ChildItem "$Program\fonts").Count -eq 9) '9 个字体文件'
+          Get-ChildItem -Recurse $Program | Select-Object FullName, Length | Export-Csv "$env:EV\program-v2.csv"
+          Assert ((cmdkey /list | Out-String) -match 'byok\.deepseek\.Drifting') '假 Key 还在'
+          $p = Start-Process "$Program\drifting.exe" -PassThru; Start-Sleep 15
+          Start-Process 'drifting://e2e'; Start-Sleep 8
+          Assert (@(Get-Process drifting).Count -eq 1) '点 drifting: 链接没有多开一个'
+          Assert (@(Select-String -Path "$Own\logs\*" -Pattern 'the import offers itself, once').Count -le 1) '第二次打开不再弹导入'
+          Stop-Drifting $p.Id; [void]$p.WaitForExit(20000)
+
+      - name: What the other chapters add
+        run: if (Test-Path rehearsal\extra-windows.ps1) { . .\rehearsal\windows.ps1; . .\rehearsal\extra-windows.ps1 }
+
+      # W7
+      - name: Uninstall, then go back to 0.1
+        run: |
+          . .\rehearsal\windows.ps1
+          Start-Process "$Program\uninstall.exe" -ArgumentList '/S', "_?=$Program" -Wait
+          Assert ((Test-Path "$Own\settings.json") -and (Test-Path $OldDb)) '卸载以后两边的书都还在'
+          Get-ChildItem -Force -Recurse $Program -ErrorAction SilentlyContinue | Select-Object FullName | Export-Csv "$env:EV\left-after-uninstall.csv"
+          Start-Process (Get-Item "$env:RUNNER_TEMP\rel\*-setup.exe").FullName -ArgumentList '/S' -Wait
+          $p = Start-Process "$Program\drifting.exe" -PassThru; Start-Sleep 30; Save-Screen "$env:EV\05-back-to-v1.png"
+          Assert (-not $p.HasExited) '装回去的 0.1 开得起来'
+          Stop-Process -Id $p.Id -Force; Start-Sleep 3
+          Assert ((Read-Old 'select count(*) from book_node') -eq (Get-Content "$env:EV\v1-counts.txt")) '0.1 的书和离开时一样多'
+
+      - if: always()
+        run: |
+          Copy-Item -Recurse -ErrorAction SilentlyContinue "$env:LOCALAPPDATA\cc.drifting.client.v2" "$env:EV\own"
+          $asserts = @(Get-Content "$env:EV\asserts.txt" -ErrorAction SilentlyContinue)
+          @{ job = 'windows ${{ matrix.arch }} ${{ matrix.v1 }} ${{ matrix.library }} ${{ matrix.how }}'; status = '${{ job.status }}'; asserts = $asserts } | ConvertTo-Json | Set-Content "$env:EV\verdict.json"
+          "### windows ${{ matrix.arch }} ${{ matrix.v1 }} ${{ matrix.library }} ${{ matrix.how }}：${{ job.status }}" >> $env:GITHUB_STEP_SUMMARY
+          $asserts >> $env:GITHUB_STEP_SUMMARY
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: evidence-windows-${{ matrix.arch }}-${{ matrix.v1 }}-${{ matrix.library }}-${{ matrix.how }}
+          path: ${{ runner.temp }}/evidence
+          retention-days: 14
+
+  # ---------------------------------------------------------------- Windows：退出时更新（WND-006）
+  quit-update-windows:
+    needs: bundle-windows
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, runner: windows-latest }
+          - { arch: arm64, runner: windows-11-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: rehearsal
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: rehearsal-bundle-windows-${{ matrix.arch }}
+          path: ${{ runner.temp }}/new
+      - name: Quitting installs the update
+        run: |
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\evidence" | Out-Null
+          $env:EV = "$env:RUNNER_TEMP\evidence"
+          . .\rehearsal\windows.ps1
+          $pair = "$env:RUNNER_TEMP\new\pair"
+          $server = Start-Process python -ArgumentList '-m', 'http.server', '4791', '--bind', '127.0.0.1', '--directory', $pair -PassThru
+          Start-Process "$pair\Drifting_Next_0.2.0-dev_windows_${{ matrix.arch }}-setup.exe" -ArgumentList '/S' -Wait
+          $env:DRIFTING_PROFILE = 'e2e-win-quit'; $env:DRIFTING_LOG = 'info'
+          $env:DRIFTING_DEV_UPDATE_MANIFEST = 'http://127.0.0.1:4791/update.json'
+          $env:DRIFTING_DEV_UPDATER_PUBLIC_KEY = (Get-Content -Raw "$pair\test-updater.pub").Trim()
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Drifting Next'
+          $data = "$env:LOCALAPPDATA\cc.drifting.next.dev.e2e-win-quit"
+          $p = Start-Process "$env:LOCALAPPDATA\Drifting Next\drifting.exe" -PassThru
+          Assert (Wait-Log 'updates: 0.2.1 downloaded and verified' 120 "$data\logs") '下好并验过签名'
+          Assert ((Get-ItemProperty $key).DisplayVersion -eq '0.2.0-dev') '没退出之前什么都没装'
+          Stop-Drifting $p.Id
+          Assert ($p.WaitForExit(20000)) '20 秒内退出'
+          $t = Get-Date
+          while (((Get-Date) - $t).TotalSeconds -lt 120 -and ((Get-ItemProperty $key).DisplayVersion -ne '0.2.1' -or (Get-Process '*-setup' -ErrorAction SilentlyContinue))) { Start-Sleep 1 }
+          Assert ((Get-ItemProperty $key).DisplayVersion -eq '0.2.1') "退出时装上了，$([int]((Get-Date) - $t).TotalSeconds) 秒"
+          Start-Sleep 10
+          Assert (-not (Get-Process drifting -ErrorAction SilentlyContinue)) '没有自己重开'
+          Remove-Item Env:DRIFTING_DEV_UPDATE_MANIFEST
+          $p = Start-Process "$env:LOCALAPPDATA\Drifting Next\drifting.exe" -PassThru; Start-Sleep 20
+          Save-Screen "$env:EV\after.png"; Assert (-not $p.HasExited) '新版开得起来'
+          Stop-Drifting $p.Id; [void]$p.WaitForExit(20000)
+          Stop-Process -Id $server.Id
+          Copy-Item -Recurse "$data\logs" "$env:EV\logs"
+          if (Test-Path rehearsal\extra-windows-dev.ps1) { . .\rehearsal\extra-windows-dev.ps1 }
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: evidence-quit-update-windows-${{ matrix.arch }}
+          path: ${{ runner.temp }}/evidence
+          retention-days: 14
