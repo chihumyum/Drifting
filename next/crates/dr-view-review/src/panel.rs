@@ -4722,6 +4722,7 @@ impl ReviewView {
             item.body.text.clone().into()
         };
         let pinwheel = self.pinwheel_corner(item, window, cx);
+        let check_sel = format!("{}-card-check-{}", self.id, item.id);
 
         let mut row_inner = div()
             .flex()
@@ -4731,6 +4732,7 @@ impl ReviewView {
             .w_full()
             .child(
                 div()
+                    .debug_selector(move || check_sel.clone())
                     .pt(px(1.0))
                     .child(self.check(item, done, true, window, cx)),
             )
@@ -5302,6 +5304,7 @@ impl ReviewView {
             } => {
                 let toggle = entity.clone();
                 let gk = group_key.clone();
+                let selector = format!("{}-tasks", self.id);
                 let fold_label: SharedString = self
                     .i18n
                     .fmt(keys::v3_review::CHECKLIST_FOLD, &[("count", count)])
@@ -5310,6 +5313,7 @@ impl ReviewView {
                     .id(ElementId::Name(
                         format!("{}-tasks-{group_key}", self.id).into(),
                     ))
+                    .debug_selector(move || selector.clone())
                     .role(gpui::Role::Button)
                     .aria_label(fold_label.clone())
                     .aria_expanded(*open)

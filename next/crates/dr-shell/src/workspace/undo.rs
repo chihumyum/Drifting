@@ -10,9 +10,10 @@
 //!   it was (a 层级 turned off, a move, a rename, a field), and a notice says
 //!   what it was and offers the other direction.
 //! - What the author did with a button beside the text (a row of fields, a
-//!   patch) or in a dialog (the plot grid cleared) leaves the keyboard in
-//!   the text, or gives it back there: until they write on, ⌘Z and ⇧⌘Z there
-//!   are those steps' first ([`BesideText`]).
+//!   patch), in a dialog (the plot grid cleared) or with a comment (written,
+//!   changed, resolved, wherever it is shown) leaves the keyboard in the
+//!   text, or they go back there: until they write on, ⌘Z and ⇧⌘Z there are
+//!   those steps' first ([`BesideText`]).
 //! - An undo takes back what its step wrote and nothing else: where an Agent
 //!   or another device wrote in the same place since, it stays theirs, and
 //!   the notice says so ([`dr_workspace::Outcome::kept`]).
@@ -30,7 +31,8 @@ use std::collections::VecDeque;
 
 use dr_i18n::keys;
 use dr_workspace::{Actor, EffectAction, journal::JournalEntry};
-use gpui::{App, Context, EntityId, Focusable as _, SharedString, Task, Window};
+use gpui::{App, Context, Entity, Focusable as _, SharedString, Task, WeakEntity, Window};
+use gpui_prose::ProseEditor;
 
 use super::Workspace;
 use super::toast::{Offer, offer_text};
@@ -61,14 +63,28 @@ struct Request {
     text: Option<SharedString>,
 }
 
-/// The steps the author took in the book with presses beside the text the
-/// keyboard is in, since they last wrote there: what ⌘Z takes back before
-/// their words, newest first.
-#[derive(Clone, Copy, Debug)]
+/// The steps the author took in the book beside `text` since they last wrote
+/// there: what ⌘Z in it takes back before their words, newest first.
+#[derive(Clone, Debug)]
 struct BesideText {
-    text: EntityId,
+    text: WeakEntity<ProseEditor>,
+    /// [`ProseEditor::writes`] then: written in since, ⌘Z is the text's.
+    writes: u64,
+    /// The keyboard only went elsewhere: steps count from a comment on.
+    comments: bool,
     done: usize,
     undone: usize,
+    /// How many of the text's own steps were undone when a step here last
+    /// came or went: ⇧⌘Z brings back first what was undone after it.
+    words_undone: usize,
+}
+
+impl BesideText {
+    /// Its text, unless the author has written there since.
+    fn text(&self, cx: &App) -> Option<Entity<ProseEditor>> {
+        let text = self.text.upgrade()?;
+        (text.read(cx).writes() == self.writes).then_some(text)
+    }
 }
 
 /// The window's undo and redo of book commands, one at a time.
@@ -159,48 +175,74 @@ impl Workspace {
 
     /// The author pressed beside `text`, which keeps the keyboard
     /// ([`Workspace::pressing_paper`]).
-    pub(super) fn pressed_beside(&mut self, text: EntityId) {
-        let beside = &mut self.structure_undo.beside;
-        if beside.is_none_or(|beside| beside.text != text) {
-            *beside = Some(BesideText {
-                text,
-                done: 0,
-                undone: 0,
-            });
-        }
+    pub(super) fn pressed_beside(&mut self, text: &Entity<ProseEditor>, cx: &App) {
+        self.count_beside(text, false, cx);
     }
 
-    /// A dialog opens: what the author does in the book with it is done
-    /// beside the text that has the keyboard after it, the one they were in
-    /// or the page's own ([`Workspace::refocus`]).
-    pub(crate) fn asked_beside(&mut self, cx: &App) {
-        if self.is_phone() {
+    fn count_beside(&mut self, text: &Entity<ProseEditor>, comments: bool, cx: &App) {
+        let beside = &mut self.structure_undo.beside;
+        if let Some(beside) = beside
+            && beside.text(cx).as_ref() == Some(text)
+        {
+            beside.comments &= comments;
             return;
+        }
+        let read = text.read(cx);
+        *beside = Some(BesideText {
+            text: text.downgrade(),
+            writes: read.writes(),
+            comments,
+            done: 0,
+            undone: 0,
+            words_undone: read.undone_steps(),
+        });
+    }
+
+    /// The text the author was in, or the page's own: the one that has the
+    /// keyboard next ([`Workspace::refocus`]).
+    fn text_left(&self, cx: &App) -> Option<Entity<ProseEditor>> {
+        if self.is_phone() {
+            return None;
         }
         let text = self.gave_focus.as_ref().and_then(|had| {
             let mut texts = self.all_prose(cx).into_iter();
             texts.find(|prose| prose.focus_handle(cx) == *had)
         });
-        if let Some(text) = text.or_else(|| self.focused_prose(cx)) {
-            self.pressed_beside(text.entity_id());
+        text.or_else(|| self.focused_prose(cx))
+    }
+
+    /// A dialog opens: what the author does in the book with it is done
+    /// beside the text that has the keyboard after it.
+    pub(crate) fn asked_beside(&mut self, cx: &App) {
+        if let Some(text) = self.text_left(cx) {
+            self.pressed_beside(&text, cx);
         }
     }
 
-    /// The author wrote in a text, or a comment on it: ⌘Z there is the
-    /// text's again.
-    pub(super) fn wrote_in_text(&mut self) {
-        self.structure_undo.beside = None;
+    /// The keyboard is not in a text, or the author pressed in the right
+    /// column: what they do to a comment now is done beside the text they
+    /// go back to.
+    pub(super) fn comments_beside(&mut self, cx: &App) {
+        if let Some(text) = self.text_left(cx) {
+            self.count_beside(&text, true, cx);
+        }
     }
 
     /// Whether ⌘Z (`redo`: ⇧⌘Z) in the text with the keyboard is first for
     /// a step taken beside it.
     fn beside_text_first(&self, redo: bool, window: &Window, cx: &App) -> bool {
-        self.structure_undo.beside.is_some_and(|beside| {
-            (if redo { beside.undone } else { beside.done }) > 0
-                && self.all_prose(cx).iter().any(|prose| {
-                    prose.entity_id() == beside.text && prose.focus_handle(cx).is_focused(window)
-                })
-        })
+        let Some(beside) = &self.structure_undo.beside else {
+            return false;
+        };
+        let Some(text) = beside.text(cx) else {
+            return false;
+        };
+        text.focus_handle(cx).is_focused(window)
+            && if redo {
+                beside.undone > 0 && text.read(cx).undone_steps() <= beside.words_undone
+            } else {
+                beside.done > 0
+            }
     }
 
     /// Undoes (or with `redo`, redoes) the author's latest command in the
@@ -214,7 +256,9 @@ impl Workspace {
         text: Option<SharedString>,
         cx: &mut Context<Self>,
     ) {
-        if let Some(beside) = &mut self.structure_undo.beside {
+        if let Some(beside) = &mut self.structure_undo.beside
+            && let Some(prose) = beside.text(cx)
+        {
             let (from, to) = if redo {
                 (&mut beside.undone, &mut beside.done)
             } else {
@@ -223,6 +267,7 @@ impl Workspace {
             if *from > 0 {
                 *from -= 1;
                 *to += 1;
+                beside.words_undone = prose.read(cx).undone_steps();
             }
         }
         let request = Request { redo, only, text };
@@ -366,17 +411,22 @@ impl Workspace {
                 };
                 let row = &rows[at];
                 ws.drop_stale_offer(row.seq, row.book.as_deref(), cx);
-                let steps = rows.iter().filter(|row| {
+                let steps = rows.iter().rev().filter(|row| {
                     seqs.contains(&row.seq)
                         && row.undoable
                         && row.state == "live"
                         && row.book.as_deref() == Some(ws.book_id.as_str())
                 });
-                if let Some(beside) = &mut ws.structure_undo.beside {
-                    let steps = steps.count();
-                    if steps > 0 {
-                        beside.done += steps;
+                if let Some(beside) = &mut ws.structure_undo.beside
+                    && let Some(prose) = beside.text(cx)
+                {
+                    for step in steps {
                         beside.undone = 0;
+                        beside.words_undone = prose.read(cx).undone_steps();
+                        let counts = !beside.comments
+                            || beside.done > 0
+                            || step.command.starts_with("comment.");
+                        beside.done += usize::from(counts);
                     }
                 }
                 let in_book = row.book.as_deref() == Some(ws.book_id.as_str());

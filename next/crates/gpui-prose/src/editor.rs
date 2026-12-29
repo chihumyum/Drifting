@@ -112,6 +112,8 @@ pub struct ProseEditor {
     pub(crate) selecting: bool,
     pub(crate) undo_chapters: Vec<usize>,
     pub(crate) redo_chapters: Vec<usize>,
+    /// [`ProseEditor::writes`].
+    writes: u64,
     pub(crate) own_edit: bool,
     last_comp_origin: Option<Point<Pixels>>,
     paint_hooks: Vec<PaintHook>,
@@ -212,6 +214,7 @@ impl ProseEditor {
             selecting: false,
             undo_chapters: Vec::new(),
             redo_chapters: Vec::new(),
+            writes: 0,
             own_edit: false,
             last_comp_origin: None,
             paint_hooks: Vec::new(),
@@ -496,7 +499,7 @@ impl ProseEditor {
             self.book.chapters[chapter].doc.checkpoint();
         }
         window.notify_text_input_changed(&self.focus);
-        cx.emit(EditorEvent::Edited { chapter });
+        self.written(chapter, cx);
         self.emit_selection_changed(cx);
         cx.notify();
         true
@@ -1164,10 +1167,27 @@ impl ProseEditor {
         self.reveal_cursor();
         self.reset_blink(cx);
         window.notify_text_input_changed(&self.focus);
-        cx.emit(EditorEvent::Edited { chapter });
+        self.written(chapter, cx);
         self.emit_selection_changed(cx);
         cx.notify();
         self.present_now(window);
+    }
+
+    /// The author wrote in `chapter`: anything but an undo or a redo.
+    pub(crate) fn written(&mut self, chapter: usize, cx: &mut Context<Self>) {
+        self.writes += 1;
+        cx.emit(EditorEvent::Edited { chapter });
+    }
+
+    /// How many times the author has written here, undo and redo not
+    /// counted: the same as before, nothing was written since.
+    pub fn writes(&self) -> u64 {
+        self.writes
+    }
+
+    /// How many steps [`ProseEditor::redo`] can bring back.
+    pub fn undone_steps(&self) -> usize {
+        self.redo_chapters.len()
     }
 
     /// After an undo or redo moved the caret.

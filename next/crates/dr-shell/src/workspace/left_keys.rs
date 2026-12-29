@@ -107,8 +107,7 @@ impl Workspace {
                 let beside =
                     text.focus_handle(cx).is_focused(window) && !text.read(cx).is_pressed();
                 if beside {
-                    this.update(cx, |ws, _| ws.pressed_beside(text.entity_id()))
-                        .ok();
+                    this.update(cx, |ws, cx| ws.pressed_beside(&text, cx)).ok();
                 }
             });
         }

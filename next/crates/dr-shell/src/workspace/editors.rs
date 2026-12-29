@@ -635,9 +635,6 @@ impl Workspace {
                 report_selection(&prose, cx);
                 ws.caret_moved(&prose, cx);
             }
-            if matches!(event, EditorEvent::Edited { .. }) {
-                ws.wrote_in_text();
-            }
         });
         page._events.push(selection);
         // Leaving the text: the edited chapters' patch sources are checked.
@@ -1269,6 +1266,13 @@ impl Workspace {
         // after a page turn that child may already have left the focus tree.
         if in_editor {
             self.gave_focus = focused.clone();
+        }
+        let in_text = focused.as_ref().is_some_and(|handle| {
+            let texts = self.all_prose(cx);
+            texts.iter().any(|p| p.focus_handle(cx) == *handle)
+        });
+        if !in_text {
+            self.comments_beside(cx);
         }
         // The notifications, the account menu and the row of projects have
         // nothing to type in: while one of them is open the keyboard is not
