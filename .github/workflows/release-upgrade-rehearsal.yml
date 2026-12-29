@@ -87,8 +87,9 @@ jobs:
           copydb() { local d; d=$(mktemp -d); cp -p "$OLD"/databases/drifting-library.db* "$d/"; echo "$d/drifting-library.db"; }
           hashes() { (cd "$OLD" && find . -type f ! -name '*.db-shm' ! -path './mcp/*' ! -path './libraries/*/mcp/*' -print0 | sort -z | xargs -0 shasum -a 256); }
           start_new() { open -n "$APP" --env DRIFTING_DEV_PROBE="$EV/$1.jsonl" --env DRIFTING_LOG=info; }
-          clickat() { osascript -e "tell application \"System Events\" to click at {$1, $2}" >> "$EV/ui.txt" 2>&1; }
-          press() { osascript rehearsal/press.applescript "$1" "${2:-10}" >> "$EV/ui.txt" 2>&1; }
+          ax() { [ -x "$RUNNER_TEMP/ax" ] || swiftc -O -o "$RUNNER_TEMP/ax" rehearsal/ax.swift; "$RUNNER_TEMP/ax" cc.drifting.client "$@"; }
+          clickat() { ax click "$1" "$2" >> "$EV/ui.txt" 2>&1; }
+          press() { ax press "$1" "${2:-10}" >> "$EV/ui.txt" 2>&1; }
           SH
           echo '127.0.0.1 api.drifting.cc drifting.cc' | sudo tee -a /etc/hosts
 
@@ -184,7 +185,7 @@ jobs:
           UI=yes
           if [ "$FIRST_RUN" = real ]; then
             # 没给服务地址的包不问登录，直接问 Markdown 文件夹放哪
-            osascript rehearsal/tree.applescript > "$EV/tree-first-run.txt" 2>&1 || true
+            ax tree > "$EV/tree-first-run.txt" 2>&1 || true
             press '关闭 Markdown 文件夹' 3 || clickat 558 415 || UI=no
             sleep 5; shot 03-after-first-run
           fi
@@ -193,10 +194,10 @@ jobs:
           elif [ "$UI" = yes ]; then die '导入没有自己弹'
           else echo '这台机器点不了界面，首次引导没走完' >> "$EV/notes.txt"; fi
           shot 04-offer
-          osascript rehearsal/tree.applescript > "$EV/tree-offer.txt" 2>&1 || true
+          ax tree > "$EV/tree-offer.txt" 2>&1 || true
           if [ "$UI" = yes ]; then press cc.drifting.client 3 || clickat 530 378 || UI=no; fi
           sleep 4; shot 04b-after-row
-          osascript rehearsal/tree.applescript > "$EV/tree-row.txt" 2>&1 || true
+          ax tree > "$EV/tree-row.txt" 2>&1 || true
           if [ "$UI" = yes ]; then press 导入到新库 5 || UI=no; fi
           if [ "$UI" = yes ]; then
             for _ in $(seq 1 300); do grep -rqs 'imported the 0.1 library' "$LOGS" && break; sleep 1; done
