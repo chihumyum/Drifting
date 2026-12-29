@@ -829,6 +829,7 @@ fn drain_outgoing_generation(
     }
     let start_ms = current_time_ms();
     active.engine.health_mut().begin_cycle(None, start_ms);
+    active.engine.health_mut().carries(start_ms);
     shared.publish(build_active_snapshot(active));
 
     *shared.draining.lock().unwrap_or_else(|e| e.into_inner()) =
@@ -1335,6 +1336,13 @@ fn run_generation_cycle(
 
     let start_ms = current_time_ms();
     generation.engine.health_mut().begin_cycle(None, start_ms);
+    if generation
+        .engine
+        .wants_another_cycle(&generation.library)
+        .unwrap_or(false)
+    {
+        generation.engine.health_mut().carries(start_ms);
+    }
     shared.publish(build_active_snapshot(generation));
 
     let result = if manual {

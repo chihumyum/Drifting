@@ -248,10 +248,12 @@ impl Device {
             .is_some()
     }
 
-    /// What the corner of the paper shows now.
+    /// What the corner of the paper shows once the cloud of the round just
+    /// done has gone.
     pub fn corner(&self) -> Option<dr_sync::SyncCornerState> {
-        self.engine
-            .library_corner_state(u64::try_from(dr_store::now_ms()).unwrap())
+        self.engine.library_corner_state(
+            u64::try_from(dr_store::now_ms()).unwrap() + dr_sync::SYNC_MARK_LEAST_MS,
+        )
     }
 }
 

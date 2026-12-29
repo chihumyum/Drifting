@@ -11,6 +11,11 @@ use dr_workspace::sync::{Awaited, awaited};
 use gpui::{prelude::*, *};
 use std::rc::Rc;
 
+/// The least height of a body that is part of the book, wherever it is
+/// drawn (160 before 2026-12-30, when the author asked for two and a half
+/// times the room).
+pub const BODY_MIN: f32 = 400.0;
+
 pub struct BodyModule {
     host: ModuleHost,
     focus: FocusHandle,
@@ -364,10 +369,44 @@ impl Render for BodyModule {
             .id(SharedString::from(body_id))
             .debug_selector(move || body_dbg.clone())
             .track_focus(&self.focus)
-            .when(self.host.module.config.in_book, |el| el.min_h(px(160.)))
+            .when(self.host.module.config.in_book, |el| el.min_h(px(BODY_MIN)))
             .w_full()
             .min_w_0()
-            .children(self.editor.clone())
+            // As tall as the paper it is given, if that is more.
+            .flex()
+            .flex_col()
+            .flex_grow(1.0)
+            .flex_shrink_0()
+            .children(
+                self.editor
+                    .clone()
+                    .map(|e| div().w_full().flex_none().child(e)),
+            )
+            .children(self.editor.as_ref().map(|_| {
+                // The blank under the text is the page too: a click there
+                // puts the caret at the text's end.
+                let blank = format!("v3-body-blank-{}-{}", self.host.entry, self.host.module.id);
+                let blank_dbg = blank.clone();
+                div()
+                    .id(SharedString::from(blank))
+                    .debug_selector(move || blank_dbg.clone())
+                    .w_full()
+                    .flex_grow(1.0)
+                    .cursor_text()
+                    .on_click(cx.listener(|this, e: &ClickEvent, window, cx| {
+                        let Some(editor) = &this.editor else {
+                            return;
+                        };
+                        let prose = editor.read(cx).editor().clone();
+                        prose.update(cx, |p, cx| {
+                            if p.place_caret_at_point(e.position(), window, cx) && p.touch() {
+                                // The keyboard may be away with the caret
+                                // still here.
+                                window.request_virtual_keyboard();
+                            }
+                        });
+                    }))
+            }))
             .children(self.awaited.as_ref().map(|(why, _)| {
                 use dr_i18n::keys::k4_pages as k;
                 let words = match why {

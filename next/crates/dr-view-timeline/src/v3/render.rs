@@ -1065,6 +1065,25 @@ impl Timeline {
                 ),
                 _ => lane_cell.into_any_element(),
             };
+            // Its lower edge is pulled to make the lanes taller or shorter,
+            // as the column's right edge widens it.
+            let edge_selector = format!("v3-lane-edge-{id}");
+            let lane_edge = div()
+                .id(SharedString::from(edge_selector.clone()))
+                .debug_selector(move || edge_selector)
+                .absolute()
+                .left_0()
+                .right_0()
+                .bottom_0()
+                .h(px(5.0))
+                .cursor_row_resize()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        this.start_lane_resize(e.position.y, i, cx);
+                    }),
+                );
             let row_selector = format!("v3-lane-row-{id}");
             let row = div()
                 .id(SharedString::from(row_selector.clone()))
@@ -1088,7 +1107,8 @@ impl Timeline {
                             .aria_label(count)
                             .child(lane.members.to_string()),
                     )
-                });
+                })
+                .child(lane_edge);
             rail_rows = rail_rows.child(row);
         }
         // The plus heads the room under the last lane, as tall as what the
@@ -1217,6 +1237,7 @@ impl Timeline {
         for starts in row_starts.values_mut() {
             starts.sort_by(f64::total_cmp);
         }
+        self.pin_bounds.borrow_mut().clear();
         let editing_pin_id = self
             .editing
             .as_ref()
@@ -1251,8 +1272,18 @@ impl Timeline {
                 })
                 .role(gpui::Role::Group)
                 .aria_label(layer_label)
+                .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _, cx| {
+                    this.point_at_ruler(layer, e, cx);
+                }))
+                .on_hover(cx.listener(move |this, over: &bool, _, cx| {
+                    if !over {
+                        this.left_ruler(layer, cx);
+                    }
+                }))
+                // Where the plus stands (`point_at_ruler`): a click that
+                // only closes a menu or ends a name puts no pin.
                 .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
-                    if e.click_count() == 2
+                    if this.pin_spot.is_some_and(|(spot, _)| spot == layer)
                         && let Some(at) = this.order_at(e.position().x)
                     {
                         this.new_pin_on_layer(at, layer, w, cx);
@@ -1267,6 +1298,16 @@ impl Timeline {
                     cx.stop_propagation();
                     this.dropped_pin(drag, Some(layer), w, cx);
                 }));
+            if let (Some((spot, x)), Some(bounds)) = (self.pin_spot, self.bounds.get())
+                && spot == layer
+                && !cx.has_active_drag()
+            {
+                band =
+                    band.cursor_pointer().child(
+                        new_pin_mark(&theme, t(cx, keys::v3_timeline::NEW_PIN))
+                            .left(px(f32::from(x - bounds.origin.x) - self.rail_width() + left)),
+                    );
+            }
             for pin in layer_pins {
                 let pin_at = pin.at;
                 let x = (pin_at - min) as f32 * unit;
@@ -1427,7 +1468,18 @@ impl Timeline {
                         .absolute()
                         .left(px(x))
                         .top(px(PIN_PILL_TOP))
-                        .child(pin_hover),
+                        .child(pin_hover)
+                        .child(
+                            canvas(
+                                {
+                                    let drawn = self.pin_bounds.clone();
+                                    move |b, _, _| drawn.borrow_mut().push(b)
+                                },
+                                |_, _, _, _| {},
+                            )
+                            .absolute()
+                            .inset_0(),
+                        ),
                 );
             }
             if !rendered_pin_editor
@@ -2160,6 +2212,16 @@ impl Render for Timeline {
                                                         } else {
                                                             this.rail_resize_ended(cx);
                                                         }
+                                                    } else if this.lane_resize.is_some() {
+                                                        if held {
+                                                            this.lane_resize_moved(
+                                                                event.position.y,
+                                                                cx,
+                                                            );
+                                                            cx.stop_propagation();
+                                                        } else {
+                                                            this.lane_resize_ended(cx);
+                                                        }
                                                     } else if this.resize.is_some() {
                                                         if held {
                                                             this.resize_moved(event.position, cx);
@@ -2186,6 +2248,9 @@ impl Render for Timeline {
                                                     cx.stop_propagation();
                                                 } else if this.rail_resize.is_some() {
                                                     this.rail_resize_ended(cx);
+                                                    cx.stop_propagation();
+                                                } else if this.lane_resize.is_some() {
+                                                    this.lane_resize_ended(cx);
                                                     cx.stop_propagation();
                                                 } else if this.resize.is_some() {
                                                     this.resize_ended(event.position, cx);
@@ -2227,6 +2292,30 @@ impl Render for Timeline {
         paper::flat_surface(theme.palette.desk, panel.children(self.popup(window, cx)))
             .into_any_element()
     }
+}
+
+/// The plus under the pointer on the empty part of the ruler: a pin yet to
+/// be, its left edge where the pin's will be, the sign clear of the arrow.
+fn new_pin_mark(theme: &Theme, label: SharedString) -> Stateful<Div> {
+    let palette = theme.palette;
+    div()
+        .id("v3-new-pin")
+        .debug_selector(|| "v3-new-pin".into())
+        .role(gpui::Role::Button)
+        .aria_label(label)
+        .absolute()
+        .top(px(PIN_PILL_TOP))
+        .h(px(PIN_PILL_H))
+        .w(px(40.0))
+        .pl(px(space::S3))
+        .rounded(px(radius::SM))
+        .bg(palette.paper.solid())
+        .border(px(surface::HAIRLINE))
+        .border_color(palette.hairline())
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(sand::icon(Icon::Plus, 12.0, palette.ink(1).solid()))
 }
 
 fn pin_pill(theme: &Theme, pin_color: dr_ui::tokens::Rgb, max_w: f32, label: SharedString) -> Div {

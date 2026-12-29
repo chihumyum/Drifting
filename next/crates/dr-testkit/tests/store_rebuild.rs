@@ -80,11 +80,18 @@ fn the_rebuild_waits_while_the_author_types_and_catches_up_after() {
     let quiet = Duration::from_millis(1500);
     let opened = Instant::now();
     let lib = Library::open(dir.path(), options(quiet)).unwrap();
-    let stale = lib.stale_index_docs().unwrap().len();
+    // The chapter typed in brings its own index up to date a moment after a
+    // key (`LibraryOptions::derive_idle`), so on a machine that is slow
+    // between two keys; the rebuild is everything else.
+    let others = || {
+        let stale = lib.stale_index_docs().unwrap();
+        stale.iter().filter(|doc| **doc != chapter).count()
+    };
+    let stale = others();
     assert!(stale > 10, "{stale}");
     let h = lib.open_doc(&chapter, OpenDoc::Existing).unwrap();
     let pause = type_for(&h, opened, Duration::from_secs(3));
-    let left = lib.stale_index_docs().unwrap().len();
+    let left = others();
     // A machine that stood still between two keys for that long was quiet.
     assert!(
         left == stale || pause >= quiet,

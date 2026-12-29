@@ -533,7 +533,7 @@ fn an_empty_non_book_body_takes_one_editable_line_and_grows(cx: &mut TestAppCont
                 .size_full()
                 .flex()
                 .flex_col()
-                .children(self.0.clone())
+                .children(self.0.clone().map(|body| gpui::div().child(body)))
         }
     }
     init_shell(cx);
@@ -560,7 +560,20 @@ fn an_empty_non_book_body_takes_one_editable_line_and_grows(cx: &mut TestAppCont
         before > px(0.) && before <= px(55.),
         "one line with paragraph spacing: {before:?}"
     );
-    assert_eq!(bounds(cx, "mod-prose").size.height, px(160.));
+    let book = bounds(cx, "mod-prose");
+    assert_eq!(book.size.height, px(dr_view_page::v3::BODY_MIN));
+    // The blank under its one line is a place to write.
+    let prose = page.read_with(cx, |page, cx| {
+        let body = page.0[1].read(cx);
+        body.editor().unwrap().read(cx).editor().clone()
+    });
+    let low = gpui::point(book.center().x, book.bottom() - px(8.));
+    cx.simulate_click(low, gpui::Modifiers::none());
+    draw(cx);
+    cx.update(|window, cx| {
+        use gpui::Focusable as _;
+        assert!(prose.focus_handle(cx).is_focused(window), "writing there");
+    });
     cx.simulate_click(row.center(), gpui::Modifiers::none());
     cx.simulate_input("第一段\n第二段");
     draw(cx);

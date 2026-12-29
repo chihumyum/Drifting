@@ -2295,6 +2295,188 @@ fn the_lane_name_column_is_pulled_wider_and_narrower_and_remembered(cx: &mut Tes
     assert_eq!(kept(cx), Some(f64::from(widest)));
 }
 
+/// 2026-12-30, the author: 「底栏似乎不能调节垂直缩放。应该支持下。……垂直缩放
+/// 只管lanes的高度。不管底栏高度和幕轨道。」 A lane's lower edge, in the column
+/// of names, makes them taller and shorter; so does ⌘ and the wheel there.
+#[gpui::test]
+fn the_lanes_are_pulled_taller_and_shorter_and_nothing_else_is(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, MouseButton, point, px};
+    let (_dir, lib, id) = seed();
+    let (host, cx) = visual(cx, &lib, &id);
+    let ws = host.read_with(cx, |h, _| h._workspace.clone());
+    wait(cx, |cx| ws.read_with(cx, |ws, _| ws.book.v3().is_some()));
+    refresh(&host, &lib, &id, cx);
+    let lanes = Book::load(&lib, &id).unwrap().v3().unwrap().timeline_views[0]
+        .lanes
+        .clone();
+    assert!(lanes.len() > 1);
+    let named = |what: &str, i: usize| -> &'static str {
+        Box::leak(format!("v3-{what}-{}", lanes[i]).into_boxed_str())
+    };
+    let (edge, first, second) = (named("lane-edge", 1), named("track", 0), named("track", 1));
+    wait(cx, |cx| cx.debug_bounds(edge).is_some());
+    let t = host.read_with(cx, |h, _| h.timeline.clone());
+    let band = |cx: &mut VisualTestContext| f32::from(cx.debug_bounds(first).unwrap().size.height);
+    let rest = |cx: &mut VisualTestContext| {
+        let ruler = cx.debug_bounds("v3-time-ruler").unwrap();
+        (ruler, t.read_with(cx, |t, _| t.min_height()))
+    };
+    let (was, others) = (band(cx), rest(cx));
+
+    // The second lane's edge goes where the hand takes it: both lanes above
+    // it grow by half.
+    let from = cx.debug_bounds(edge).unwrap().center();
+    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(
+        from + point(px(0.), px(40.)),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    frame(cx);
+    cx.simulate_mouse_up(
+        from + point(px(0.), px(40.)),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    frame(cx);
+    assert_eq!(band(cx), was + 20.0);
+    let moved = cx.debug_bounds(edge).unwrap().center();
+    assert!(
+        (moved.y - from.y - px(40.)).abs() < px(1.),
+        "{moved:?} {from:?}"
+    );
+    assert_eq!(rest(cx), others, "the ruler and the panel stay as they are");
+    assert_eq!(
+        cx.debug_bounds(named("lane-row", 1)).unwrap().top(),
+        cx.debug_bounds(second).unwrap().top(),
+        "a name stays beside its lane"
+    );
+    let kept = ws.read_with(cx, |ws, _| {
+        ws.book_memory("timeline-v3")
+            .and_then(|v| v["zoomY"].as_f64())
+    });
+    assert!(kept.is_some_and(|y| y > 1.0), "{kept:?}");
+
+    // ⌘ and the wheel over the names: the same, and no more than the most.
+    let wheel = |cx: &mut VisualTestContext, at, by: f32| {
+        cx.simulate_event(gpui::ScrollWheelEvent {
+            position: at,
+            delta: gpui::ScrollDelta::Pixels(point(px(0.), px(by))),
+            modifiers: Modifiers::command(),
+            ..Default::default()
+        });
+        frame(cx);
+    };
+    let step = t.read_with(cx, |t, _| t.lane_scale().step);
+    let over = cx.debug_bounds(named("lane-row", 0)).unwrap().center();
+    wheel(cx, over, -100.0);
+    assert!(band(cx) < was + 20.0, "shorter");
+    assert_eq!(rest(cx), others);
+    assert_eq!(
+        t.read_with(cx, |t, _| t.lane_scale().step),
+        step,
+        "no wider"
+    );
+    for _ in 0..40 {
+        wheel(cx, over, 100.0);
+    }
+    assert_eq!(band(cx), model::BAND_RANGE.1);
+    // Over the lanes it widens the scale, as before.
+    let over = cx.debug_bounds(first).unwrap().origin + point(px(200.), px(10.));
+    wheel(cx, over, 100.0);
+    assert_eq!(band(cx), model::BAND_RANGE.1);
+    assert!(t.read_with(cx, |t, _| t.lane_scale().step) > step);
+}
+
+/// 2026-12-30, the author: 「底栏的幕轨道好像也没加pin的地方。」 A pin could be
+/// put by a double click alone, which nothing showed. Now a plus stands under
+/// the pointer on the empty part of the ruler, and one click puts the pin
+/// there; escaped before it has a name, it goes again.
+#[gpui::test]
+fn a_plus_stands_under_the_pointer_on_the_ruler_and_a_click_puts_a_pin(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, point, px};
+    let (_dir, lib, id) = seed();
+    let (host, cx) = visual(cx, &lib, &id);
+    let ws = host.read_with(cx, |h, _| h._workspace.clone());
+    wait(cx, |cx| ws.read_with(cx, |ws, _| ws.book.v3().is_some()));
+    refresh(&host, &lib, &id, cx);
+    wait(cx, |cx| cx.debug_bounds("v3-ruler-layer-0").is_some());
+    let pins = || {
+        call(&lib, "timeline_view.list", json!({"book":id}))[0]["pins"]
+            .as_array()
+            .unwrap()
+            .clone()
+    };
+    let before = pins();
+    let band = cx.debug_bounds("v3-ruler-layer-0").unwrap();
+    let drawn: Vec<_> = before
+        .iter()
+        .filter_map(|p| {
+            let id = p["id"].as_str().unwrap();
+            cx.debug_bounds(Box::leak(format!("v3-pin-{id}").into_boxed_str()))
+        })
+        .collect();
+    // An empty place, away from every pin.
+    let spot = (20..900)
+        .map(|x| point(band.left() + px(x as f32), band.center().y))
+        .find(|at| {
+            drawn
+                .iter()
+                .all(|b| at.x < b.left() - px(60.) || at.x > b.right() + px(20.))
+        })
+        .unwrap();
+    assert!(cx.debug_bounds("v3-new-pin").is_none());
+    // A click with no plus there puts nothing.
+    cx.simulate_click(spot, Modifiers::none());
+    frame(cx);
+    assert_eq!(pins(), before);
+
+    cx.simulate_mouse_move(spot, None, Modifiers::none());
+    frame(cx);
+    let plus = cx.debug_bounds("v3-new-pin").expect("a plus there");
+    assert!((plus.left() - spot.x).abs() < px(1.5), "{plus:?} {spot:?}");
+    // Over a pin there is none.
+    if let Some(pin) = drawn.first() {
+        cx.simulate_mouse_move(pin.center(), None, Modifiers::none());
+        frame(cx);
+        assert!(cx.debug_bounds("v3-new-pin").is_none());
+        cx.simulate_mouse_move(spot, None, Modifiers::none());
+        frame(cx);
+    }
+    cx.simulate_click(spot, Modifiers::none());
+    frame(cx);
+    assert!(cx.debug_bounds("v3-new-pin").is_none(), "it is being named");
+    cx.simulate_input("第二幕");
+    cx.simulate_keystrokes("enter");
+    wait(cx, |_| pins().iter().any(|p| p["label"] == "第二幕"));
+    assert_eq!(pins().len(), before.len() + 1);
+    refresh(&host, &lib, &id, cx);
+    frame(cx);
+
+    // Escaped, the next one leaves nothing behind.
+    let next = point(spot.x, spot.y);
+    let new = pins().iter().find(|p| p["label"] == "第二幕").unwrap()["id"].clone();
+    let new = cx
+        .debug_bounds(Box::leak(
+            format!("v3-pin-{}", new.as_str().unwrap()).into_boxed_str(),
+        ))
+        .expect("the pin drawn");
+    let next = point(new.right() + px(30.), next.y);
+    cx.simulate_mouse_move(next, None, Modifiers::none());
+    frame(cx);
+    cx.simulate_click(next, Modifiers::none());
+    frame(cx);
+    wait(cx, |_| pins().len() == before.len() + 2);
+    cx.simulate_keystrokes("escape");
+    wait(cx, |_| pins().len() == before.len() + 1);
+    // The pointer leaves the ruler: nothing stands there.
+    cx.simulate_mouse_move(next, None, Modifiers::none());
+    frame(cx);
+    cx.simulate_mouse_move(next + point(px(0.), px(120.)), None, Modifiers::none());
+    frame(cx);
+    assert!(cx.debug_bounds("v3-new-pin").is_none());
+}
+
 /// TRL-027: a pin whose entry is in Recently Deleted is renamed like any
 /// other, and is bound again once the entry is back.
 #[gpui::test]
@@ -2412,20 +2594,10 @@ fn the_ruler_draws_layer_bands_without_tick_marks(cx: &mut TestAppContext) {
     cx.simulate_click(add_pt, gpui::Modifiers::none());
     frame(cx);
     let layer1 = cx.debug_bounds("v3-ruler-layer-1").unwrap();
-    let dbl_pt = gpui::point(layer1.left() + gpui::px(140.0), layer1.center().y);
-    cx.simulate_event(gpui::MouseDownEvent {
-        position: dbl_pt,
-        button: gpui::MouseButton::Left,
-        modifiers: gpui::Modifiers::none(),
-        click_count: 2,
-        first_mouse: false,
-    });
-    cx.simulate_event(gpui::MouseUpEvent {
-        position: dbl_pt,
-        button: gpui::MouseButton::Left,
-        modifiers: gpui::Modifiers::none(),
-        click_count: 2,
-    });
+    let spot = gpui::point(layer1.left() + gpui::px(140.0), layer1.center().y);
+    cx.simulate_mouse_move(spot, None, gpui::Modifiers::none());
+    frame(cx);
+    cx.simulate_click(spot, gpui::Modifiers::none());
     frame(cx);
     wait(cx, |_| {
         call(&lib, "timeline_view.list", json!({"book":id}))[0]["pins"]

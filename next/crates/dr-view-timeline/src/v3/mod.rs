@@ -166,6 +166,13 @@ pub struct Timeline {
     fill_rail: f32,
     /// The lane-name column's edge in the hand.
     rail_resize: Option<interaction::RailResizing>,
+    /// A lane's lower edge in the hand.
+    lane_resize: Option<interaction::LaneResizing>,
+    /// The empty place on the ruler the pointer is over, where a click puts
+    /// a pin: its layer and the pointer's x in the window.
+    pin_spot: Option<(usize, Pixels)>,
+    /// Where the pins were last drawn, in the window.
+    pin_bounds: Rc<RefCell<Vec<Bounds<Pixels>>>>,
     /// Explicit minimum ruler layer count per view id (persisted in book memory
     /// so empty layers survive reopen).
     ruler_layers: std::collections::BTreeMap<String, usize>,
@@ -250,6 +257,9 @@ impl Timeline {
             bar_rail: model::RAIL,
             fill_rail: model::FILLED_RAIL,
             rail_resize: None,
+            lane_resize: None,
+            pin_spot: None,
+            pin_bounds: Rc::default(),
             ruler_layers: std::collections::BTreeMap::new(),
             show_minimap: true,
             minimap_bounds: Rc::default(),
@@ -274,6 +284,8 @@ impl Timeline {
             self.dropping = None;
             self.pin_drag_x = None;
             self.rail_resize = None;
+            self.lane_resize = None;
+            self.pin_spot = None;
             self.ruler_layers.clear();
             self.show_minimap = !self.phone;
             self.minimap_drag = None;
@@ -620,6 +632,11 @@ impl Timeline {
             return self.sheet.map_or(model::RAIL, |sheet| sheet.corner().0);
         }
         self.bar_rail + (self.fill_rail - self.bar_rail) * self.fill_t
+    }
+    /// The scale the lanes are drawn at now.
+    #[doc(hidden)]
+    pub fn lane_scale(&self) -> model::Scale {
+        self.scale()
     }
     pub fn min_height(&self) -> f32 {
         self.min_height_for(self.density)
@@ -1020,6 +1037,7 @@ impl Timeline {
             fallback_at,
         } = spec;
         self.popup = None;
+        self.pin_spot = None;
         let field = cx.new(|cx| {
             let mut f = TextField::new("v3-timeline-name", window, cx)
                 .small()
@@ -1090,8 +1108,13 @@ impl Timeline {
                     .as_ref()
                     .is_some_and(|e| e.field.entity_id() == field.entity_id())
                 {
-                    t.editing = None;
+                    let edit = t.editing.take();
                     t.latest_edit = None;
+                    // Escaped before it had a name: a pin just put down
+                    // goes again, one click being all it took.
+                    if let Some(new) = edit.filter(|e| e.fallback_at.is_some()) {
+                        t.delete_pin(new.id, cx);
+                    }
                 }
                 cx.notify();
             }

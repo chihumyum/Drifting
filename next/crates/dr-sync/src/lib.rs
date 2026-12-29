@@ -24,11 +24,11 @@ pub use diagnostics::diagnostics_snapshot;
 pub use engine::{PullProgress, PullProgressHook, SyncCycleReport, SyncEngine};
 pub use fake_server::FakeSyncServer;
 pub use health::{
-    PaperSyncMarkPresentation, SYNC_FAILING_CYCLES, SYNC_FAILING_FOR_MS, SYNC_MARK_LINGER_MS,
-    SYNC_MARK_SHOW_AFTER_MS, SYNC_MARK_TYPING_SETTLE_MS, SYNC_RETRY_SHOW_AFTER_MS,
-    SyncBookHealthSnapshot, SyncCornerState, SyncHealthSnapshot, SyncHealthTracker, SyncProblem,
-    SyncStatusAction, SyncStatusVisual, evaluate_paper_sync_mark, sync_corner_for,
-    sync_library_corner_for, sync_problems_of, sync_status_actions_for,
+    PaperSyncMarkPresentation, SYNC_FAILING_CYCLES, SYNC_FAILING_FOR_MS, SYNC_MARK_LEAST_MS,
+    SYNC_MARK_LINGER_MS, SYNC_MARK_SHOW_AFTER_MS, SYNC_MARK_TYPING_SETTLE_MS,
+    SYNC_RETRY_SHOW_AFTER_MS, SyncBookHealthSnapshot, SyncCornerState, SyncHealthSnapshot,
+    SyncHealthTracker, SyncProblem, SyncStatusAction, SyncStatusVisual, evaluate_paper_sync_mark,
+    sync_corner_for, sync_library_corner_for, sync_problems_of, sync_status_actions_for,
 };
 pub use memory::{SYNC_STATE_SCOPE, forget_account};
 pub use protocol::{
@@ -273,7 +273,13 @@ mod tests {
             .sync_once_at(&lib_a, "tok-resume", 2_000)
             .expect("resume sync a");
         assert_eq!(rep_a.uploaded_docs, 3);
-        assert_eq!(engine_a.corner_state(Some("b1"), 2_000), None);
+        // The cloud for what went up, then nothing.
+        assert_eq!(
+            engine_a.corner_state(Some("b1"), 2_000),
+            Some(SyncCornerState::Syncing)
+        );
+        let after = 2_000 + SYNC_MARK_LEAST_MS;
+        assert_eq!(engine_a.corner_state(Some("b1"), after), None);
 
         // Now interrupt replica B halfway through downloading.
         let mut engine_b = SyncEngine::new(server.base_url(), &lib_b).expect("engine b");
@@ -576,6 +582,55 @@ mod tests {
             .sync_once(&lib_second, "tok-progress")
             .expect("a later cycle");
         assert!(seen.lock().expect("seen").is_empty());
+    }
+
+    /// An edit goes up in well under a second: the cloud shows from the
+    /// start of a round that carries something, and long enough to be seen.
+    /// The look every half minute, which finds nothing, still shows none.
+    #[test]
+    fn the_cloud_shows_for_every_round_that_carries_something() {
+        let visual = |t: &SyncHealthTracker, at| t.presentation_for(None, false, at).visual;
+        let mut tracker = SyncHealthTracker::new(true);
+
+        // A look that finds nothing.
+        tracker.begin_cycle(None, 1_000);
+        assert_eq!(visual(&tracker, 1_300), SyncStatusVisual::Hidden);
+        tracker.finish_cycle_ok(None, 1_400);
+        assert_eq!(visual(&tracker, 1_401), SyncStatusVisual::Hidden);
+
+        // An edit going up for 0.4 s: the cloud at once, for 3 s in all.
+        tracker.begin_cycle(None, 10_000);
+        tracker.carries(10_000);
+        assert_eq!(visual(&tracker, 10_001), SyncStatusVisual::BreathingCloud);
+        // The engine's own start of the same round takes nothing back.
+        tracker.begin_cycle(None, 10_050);
+        assert_eq!(visual(&tracker, 10_100), SyncStatusVisual::BreathingCloud);
+        tracker.finish_cycle_ok(None, 10_400);
+        assert_eq!(visual(&tracker, 12_999), SyncStatusVisual::BreathingCloud);
+        assert_eq!(visual(&tracker, 13_000), SyncStatusVisual::Hidden);
+
+        // The next look starts anew.
+        tracker.begin_cycle(None, 20_000);
+        assert_eq!(visual(&tracker, 20_500), SyncStatusVisual::Hidden);
+        // It brought something down from another device.
+        tracker.carries(20_600);
+        tracker.finish_cycle_ok(None, 20_600);
+        assert_eq!(visual(&tracker, 23_599), SyncStatusVisual::BreathingCloud);
+        assert_eq!(visual(&tracker, 23_600), SyncStatusVisual::Hidden);
+
+        // A long one goes on 1.5 s past its end, as before.
+        tracker.begin_cycle(None, 30_000);
+        tracker.carries(30_000);
+        tracker.finish_cycle_ok(None, 40_000);
+        assert_eq!(visual(&tracker, 41_499), SyncStatusVisual::BreathingCloud);
+        assert_eq!(visual(&tracker, 41_500), SyncStatusVisual::Hidden);
+
+        // A failed round shows none of it.
+        tracker.begin_cycle(None, 50_000);
+        tracker.carries(50_000);
+        tracker.finish_cycle_err(None, &SyncError::Offline("x".into()), 50_100);
+        assert_eq!(visual(&tracker, 50_200), SyncStatusVisual::LooseSandCloud);
+        assert_eq!(tracker.snapshot().library_carrying_since_ms, None);
     }
 
     #[test]

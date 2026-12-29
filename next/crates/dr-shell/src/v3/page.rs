@@ -119,9 +119,11 @@ enum Surface {
 }
 
 /// The least height of an empty body's sheet: when it is the entry's only
-/// module, and when it is one of several (the prototype's 320 and 140).
-pub const SHEET_MIN_ALONE: f32 = 320.0;
-pub const SHEET_MIN: f32 = 140.0;
+/// module, and when it is one of several. Two and a half times the
+/// prototype's 320 and 140 (2026-12-30, the author: 「默认没文字的最低高度都
+/// 扩展一下。给个2.5倍吧。」).
+pub const SHEET_MIN_ALONE: f32 = 800.0;
+pub const SHEET_MIN: f32 = 350.0;
 
 /// The desk's room above the page's head and under its last row.
 pub const DESK_TOP: f32 = 64.0;
@@ -700,7 +702,9 @@ impl EntryPage {
                     paper::sheet(
                         paper_id("sheet"),
                         &theme,
-                        div().min_h(px(min)).children(view),
+                        // The body takes all of it, so the blank under the
+                        // text is a place to click.
+                        div().min_h(px(min)).flex().flex_col().children(view),
                     )
                     .into_any_element(),
                 )

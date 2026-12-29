@@ -7,9 +7,16 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-/// Busy work must run continuously for 3 seconds before the breathing cloud
-/// appears on the paper corner.
+/// A round that is not known to carry anything (the look every half minute)
+/// must run for 3 seconds before the breathing cloud appears on the paper
+/// corner. One that carries something shows it at once
+/// ([`SyncHealthTracker::carries`]).
 pub const SYNC_MARK_SHOW_AFTER_MS: u64 = 3_000;
+
+/// A round that carries something shows the cloud for at least this long
+/// (2026-12-30: an edit goes up in well under a second, so with the 3 seconds
+/// above alone the author never saw the cloud).
+pub const SYNC_MARK_LEAST_MS: u64 = 3_000;
 
 /// Once shown, the breathing cloud lingers for 1.5 seconds after work finishes,
 /// and gaps shorter than 1.5 seconds continue the same busy run.
@@ -136,6 +143,10 @@ pub struct SyncHealthSnapshot {
     pub library_busy: bool,
     pub library_busy_since_ms: Option<u64>,
     pub library_busy_until_ms: Option<u64>,
+    /// When the round under way, or just done, was found to carry something
+    /// up or down.
+    #[serde(default)]
+    pub library_carrying_since_ms: Option<u64>,
     pub library_failing_since_ms: Option<u64>,
     pub library_failed_cycles: u32,
     pub last_error: Option<String>,
@@ -184,13 +195,14 @@ fn busy_visible(
     busy: bool,
     busy_since_ms: Option<u64>,
     busy_until_ms: Option<u64>,
+    carrying: bool,
     now_ms: u64,
 ) -> bool {
     let Some(since) = busy_since_ms else {
         return false;
     };
     if busy {
-        now_ms.saturating_sub(since) >= SYNC_MARK_SHOW_AFTER_MS
+        carrying || now_ms.saturating_sub(since) >= SYNC_MARK_SHOW_AFTER_MS
     } else if let Some(until) = busy_until_ms {
         now_ms < until
     } else {
@@ -273,8 +285,10 @@ pub fn sync_corner_for(
         snapshot.library_busy,
         snapshot.library_busy_since_ms,
         snapshot.library_busy_until_ms,
+        snapshot.library_carrying_since_ms.is_some(),
         now_ms,
-    ) || book.is_some_and(|b| busy_visible(b.busy, b.busy_since_ms, b.busy_until_ms, now_ms))
+    ) || book
+        .is_some_and(|b| busy_visible(b.busy, b.busy_since_ms, b.busy_until_ms, false, now_ms))
     {
         return Some(SyncCornerState::Syncing);
     }
@@ -323,11 +337,12 @@ pub fn sync_library_corner_for(
         snapshot.library_busy,
         snapshot.library_busy_since_ms,
         snapshot.library_busy_until_ms,
+        snapshot.library_carrying_since_ms.is_some(),
         now_ms,
     ) || snapshot
         .books
         .values()
-        .any(|b| busy_visible(b.busy, b.busy_since_ms, b.busy_until_ms, now_ms))
+        .any(|b| busy_visible(b.busy, b.busy_since_ms, b.busy_until_ms, false, now_ms))
     {
         return Some(SyncCornerState::Syncing);
     }
@@ -450,6 +465,7 @@ impl SyncHealthTracker {
             self.snapshot.library_busy = false;
             self.snapshot.library_busy_since_ms = None;
             self.snapshot.library_busy_until_ms = None;
+            self.snapshot.library_carrying_since_ms = None;
             self.snapshot.books.clear();
         }
     }
@@ -520,9 +536,20 @@ impl SyncHealthTracker {
                 || (self.snapshot.library_busy && self.snapshot.library_busy_since_ms.is_some());
             if !keep_since || self.snapshot.library_busy_since_ms.is_none() {
                 self.snapshot.library_busy_since_ms = Some(now_ms);
+                self.snapshot.library_carrying_since_ms = None;
             }
             self.snapshot.library_busy = true;
             self.snapshot.library_busy_until_ms = None;
+        }
+    }
+
+    /// The library's round under way carries something up or down: the cloud
+    /// shows at once, for [`SYNC_MARK_LEAST_MS`] at the least.
+    pub fn carries(&mut self, now_ms: u64) {
+        if self.snapshot.library_busy {
+            self.snapshot
+                .library_carrying_since_ms
+                .get_or_insert(now_ms);
         }
     }
 
@@ -553,13 +580,17 @@ impl SyncHealthTracker {
             entry.last_error = None;
             entry.problem = None;
         } else {
-            let was_shown = self
-                .snapshot
-                .library_busy_since_ms
-                .is_some_and(|since| now_ms.saturating_sub(since) >= SYNC_MARK_SHOW_AFTER_MS);
+            let carried = self.snapshot.library_carrying_since_ms;
+            let was_shown = carried.is_some()
+                || self
+                    .snapshot
+                    .library_busy_since_ms
+                    .is_some_and(|since| now_ms.saturating_sub(since) >= SYNC_MARK_SHOW_AFTER_MS);
             self.snapshot.library_busy = false;
             if was_shown {
-                self.snapshot.library_busy_until_ms = Some(now_ms + SYNC_MARK_LINGER_MS);
+                let least = carried.map_or(0, |since| since + SYNC_MARK_LEAST_MS);
+                self.snapshot.library_busy_until_ms =
+                    Some((now_ms + SYNC_MARK_LINGER_MS).max(least));
             } else {
                 self.snapshot.library_busy_since_ms = None;
                 self.snapshot.library_busy_until_ms = None;
@@ -611,6 +642,7 @@ impl SyncHealthTracker {
             self.snapshot.library_busy = false;
             self.snapshot.library_busy_since_ms = None;
             self.snapshot.library_busy_until_ms = None;
+            self.snapshot.library_carrying_since_ms = None;
         }
 
         self.snapshot.last_error = Some(err.to_string());

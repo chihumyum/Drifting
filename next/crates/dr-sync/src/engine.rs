@@ -57,6 +57,20 @@ pub struct SyncCycleReport {
     pub cursor: u64,
 }
 
+impl SyncCycleReport {
+    /// Whether anything went up or came down.
+    pub fn carried(&self) -> bool {
+        self.uploaded_docs
+            + self.uploaded_assets
+            + self.uploaded_purges
+            + self.uploaded_complete
+            + self.downloaded_docs
+            + self.downloaded_assets
+            + self.applied_purges
+            > 0
+    }
+}
+
 /// How far a download of the whole stream has got: a library's first sync on
 /// this device (its books coming down from the account) or a restore, which
 /// both read the channels from their start. Both are listed to their end
@@ -446,6 +460,9 @@ impl SyncEngine {
             (Ok(()), None) => Ok(cycle.report),
         };
         let done_ms = at_ms.unwrap_or_else(|| current_time_ms().max(start_ms));
+        if self.last_report.carried() {
+            self.health.carries(done_ms);
+        }
         match &result {
             Ok(_) if cycle.without_assets => self.health.finish_cycle_in_part(done_ms),
             Ok(_) => self.health.finish_cycle_ok(None, done_ms),

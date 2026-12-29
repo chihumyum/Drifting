@@ -63,6 +63,15 @@ pub(super) struct RailResizing {
     pub from_x: f32,
     pub from_w: f32,
 }
+/// A lane's lower edge in the hand (2026-12-30, the author: 「底栏似乎不能
+/// 调节垂直缩放。应该支持下。可以两个维度缩放。」): where the pointer went
+/// down, how many lanes end at that edge or above it, and how tall each was.
+#[derive(Clone, Copy)]
+pub(super) struct LaneResizing {
+    pub from_y: f32,
+    pub lanes: f32,
+    pub from_h: f32,
+}
 pub(super) struct ClipSpringDrag {
     pub entry: String,
     pub source_lane: String,
@@ -868,6 +877,65 @@ impl Timeline {
         }
         cx.notify();
     }
+    pub(super) fn start_lane_resize(&mut self, y: Pixels, lane: usize, cx: &mut Context<Self>) {
+        self.lane_resize = Some(LaneResizing {
+            from_y: f32::from(y),
+            lanes: (lane + 1) as f32,
+            from_h: self.scale().band.round(),
+        });
+        cx.notify();
+    }
+    /// Every lane is as tall as the next, so the edge follows the hand by
+    /// each lane above it taking its share. The panel and the ruler keep
+    /// their heights.
+    pub(super) fn lane_resize_moved(&mut self, y: Pixels, cx: &mut Context<Self>) {
+        let Some(resize) = self.lane_resize else {
+            return;
+        };
+        let scale = self.active_mut();
+        *scale = model::Scale {
+            band: resize.from_h + (f32::from(y) - resize.from_y) / resize.lanes,
+            ..*scale
+        }
+        .clamped();
+        cx.notify();
+    }
+    pub(super) fn lane_resize_ended(&mut self, cx: &mut Context<Self>) {
+        if self.lane_resize.take().is_some() {
+            self.remember(cx);
+        }
+        cx.notify();
+    }
+    /// The pointer moved over the empty part of ruler `layer`: a plus stands
+    /// under it, where a click puts a pin. Not over a pin, nor while
+    /// something is named, dragged or chosen from a menu.
+    pub(super) fn point_at_ruler(
+        &mut self,
+        layer: usize,
+        e: &MouseMoveEvent,
+        cx: &mut Context<Self>,
+    ) {
+        let free = e.pressed_button.is_none()
+            && self.editing.is_none()
+            && self.popup.is_none()
+            && !cx.has_active_drag()
+            && !self
+                .pin_bounds
+                .borrow()
+                .iter()
+                .any(|b| b.contains(&e.position));
+        let spot = free.then_some((layer, e.position.x));
+        if self.pin_spot != spot {
+            self.pin_spot = spot;
+            cx.notify();
+        }
+    }
+    pub(super) fn left_ruler(&mut self, layer: usize, cx: &mut Context<Self>) {
+        if self.pin_spot.is_some_and(|(at, _)| at == layer) {
+            self.pin_spot = None;
+            cx.notify();
+        }
+    }
     pub(super) fn minimap_mouse_down(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
         let Some(bounds) = self.minimap_bounds.get() else {
             return;
@@ -961,7 +1029,7 @@ impl Timeline {
         let delta = e.delta.pixel_delta(window.line_height());
         if (e.modifiers.platform || e.modifiers.control)
             && let Some(bounds) = self.bounds.get()
-            && self.scroll.bounds().contains(&e.position)
+            && bounds.contains(&e.position)
         {
             let delta = f32::from(delta.y);
             if self.phone {
@@ -969,10 +1037,10 @@ impl Timeline {
                 self.zoom_under(e.position, 1. + delta * 0.002, cx);
                 return;
             }
-            if e.modifiers.alt || e.modifiers.shift {
-                self.zoom_lanes(1. + delta * 0.002);
+            let x = f32::from(e.position.x - bounds.origin.x) - self.rail_width();
+            if e.modifiers.alt || e.modifiers.shift || x < 0.0 {
+                self.zoom_lanes(1. + delta * 0.002, e.position.y);
             } else {
-                let x = f32::from(e.position.x - bounds.origin.x) - self.rail_width();
                 self.zoom_scale(1. + delta * 0.002, x);
             }
             cx.stop_propagation();
@@ -1024,7 +1092,7 @@ impl Timeline {
         };
         let x = f32::from(e.position.x - bounds.origin.x) - self.rail_width();
         if e.modifiers.alt || e.modifiers.shift || x < 0.0 {
-            self.zoom_lanes(1. + e.delta);
+            self.zoom_lanes(1. + e.delta, e.position.y);
         } else {
             self.zoom_scale(1. + e.delta, x);
         }
@@ -1033,14 +1101,23 @@ impl Timeline {
         cx.notify();
     }
     /// The shown state's lane height times `by` (the other state keeps its
-    /// own).
-    fn zoom_lanes(&mut self, by: f32) {
+    /// own), the lane at `y` staying under the pointer. Only the lanes: the
+    /// panel and the ruler keep their heights.
+    fn zoom_lanes(&mut self, by: f32, y: Pixels) {
+        let before = self.scale().band.round();
         let scale = self.active_mut();
         *scale = model::Scale {
             band: scale.band * by,
             ..*scale
         }
         .clamped();
+        let after = self.scale().band.round();
+        let y = f32::from(y - self.v_scroll.bounds().top()).max(0.0);
+        let at = (y - f32::from(self.v_scroll.offset().y)) / before;
+        let top = px(-(at * after - y).max(0.0));
+        self.v_scroll
+            .set_offset(point(self.v_scroll.offset().x, top));
+        self.rail_scroll.set_offset(point(px(0.0), top));
     }
     /// The shown state's scale times `by`, the point `x` px into the tracks
     /// staying under the pointer.
