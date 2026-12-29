@@ -8,16 +8,18 @@
 //! and the text button 「预览」 that opens a read-only hairline card with the
 //! summary in the index face. Actions: cancel (「忽略」 for a crash
 //! follow-up) and send. Once sent: the done mark and 「已发送」, only
-//! 「关闭」 left. When sending fails: 「没能发出」 in the danger colour, and
-//! the primary button becomes 「用邮件发送」 with the outward arrow, which it
-//! is from the start without the Hosted service.
+//! 「关闭」 left. When sending fails: 「没能发出」 in the danger colour, the
+//! primary button becomes 「重试」 and 「用邮件发送」 with the outward arrow
+//! stands beside it. Without the Hosted service 「用邮件发送」 is the primary
+//! button from the start.
 //!
 //! Closing, as in 0.1: the ✕ always closes (a message already on its way
 //! still goes, and still retires its notice); a click on the mist closes
 //! only while nothing is written and nothing is being sent; Esc and Cancel
 //! close unless it is sending. The message is a multi-line field, at least
-//! five lines high: Enter starts a new line, ⌘↩ (Ctrl+Enter elsewhere)
-//! sends.
+//! five lines high and at most twelve, then it scrolls: Enter starts a new
+//! line, ⌘↩ (Ctrl+Enter elsewhere) sends. One that is too long to send is
+//! said beside the actions.
 
 use std::time::SystemTime;
 
@@ -55,6 +57,8 @@ pub const KEY_CONTEXT: &str = "FeedbackDialog";
 pub const WIDTH: f32 = 520.0;
 /// The message field is at least this many lines high (0.1).
 pub const MESSAGE_ROWS: f32 = 5.0;
+/// And at most this many: the address and the buttons stay on screen.
+pub const MESSAGE_MOST_ROWS: f32 = 12.0;
 
 /// Where the dialog is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,7 +66,7 @@ pub enum Phase {
     Editing,
     Sending,
     Sent,
-    /// The send failed; the author can send by mail.
+    /// The send failed; the author can try again, or send by mail.
     Failed,
 }
 
@@ -116,6 +120,7 @@ impl FeedbackDialog {
         let message = cx.new(|cx| {
             TextArea::new("feedback-message", window, cx)
                 .framed(MESSAGE_ROWS)
+                .at_most(MESSAGE_MOST_ROWS)
                 .placeholder(placeholder)
         });
         let contact = cx.new(|cx| {
@@ -234,8 +239,8 @@ impl FeedbackDialog {
     /// Whether this dialog's feedback must carry a reply-to address: what
     /// the Hosted service stores, unless it is a crash follow-up
     /// (`feedback::contact_required`). As in 0.1 it follows where the
-    /// feedback was to go as the dialog opened, so it stays required after a
-    /// failed send offers mail.
+    /// feedback was to go as the dialog opened, so it stays required for the
+    /// mail a failed send offers.
     pub fn contact_required(&self, cx: &gpui::App) -> bool {
         Self::contact_required_for(self.follow_up.is_some(), cx)
     }
@@ -255,10 +260,8 @@ impl FeedbackDialog {
 
     /// Whether the primary button hands the message to the mail client.
     pub fn by_email(&self, cx: &gpui::App) -> bool {
-        self.phase == Phase::Failed
-            || cx
-                .try_global::<Service>()
-                .is_none_or(|s| s.delivery == Delivery::Email)
+        cx.try_global::<Service>()
+            .is_none_or(|s| s.delivery == Delivery::Email)
     }
 
     fn draft(&self, cx: &gpui::App) -> Draft {
@@ -284,24 +287,11 @@ impl FeedbackDialog {
         let Some(service) = cx.try_global::<Service>().cloned() else {
             return;
         };
-        let draft = self.draft(cx);
-        let endpoint = match (&service.delivery, self.by_email(cx)) {
-            (Delivery::Hosted(endpoint), false) => endpoint.clone(),
-            _ => {
-                let subject = t(
-                    cx,
-                    if self.follow_up.is_some() {
-                        fb::crash::EMAIL_SUBJECT
-                    } else {
-                        fb::EMAIL_SUBJECT
-                    },
-                );
-                cx.open_url(&feedback::email_url(&draft, &service.sender(), &subject));
-                self.retire(cx);
-                (self.close.clone())(window, cx);
-                return;
-            }
+        let Delivery::Hosted(endpoint) = service.delivery.clone() else {
+            self.submit_by_email(window, cx);
+            return;
         };
+        let draft = self.draft(cx);
         let payload = feedback::payload(&draft, &service.sender(), SystemTime::now());
         let session = service.session.clone();
         let notice = self.follow_up.as_ref().map(|f| f.notice);
@@ -320,6 +310,52 @@ impl FeedbackDialog {
             }
             this.update(cx, |dialog, cx| dialog.finish(result, cx)).ok();
         }));
+    }
+
+    /// Hands the message to the mail client: the only way without the Hosted
+    /// service, and the other one after a send failed. Under the same
+    /// conditions as [`Self::submit`].
+    pub fn submit_by_email(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.locked() || !self.problems(cx).is_empty() {
+            return;
+        }
+        let Some(service) = cx.try_global::<Service>().cloned() else {
+            return;
+        };
+        let subject = t(
+            cx,
+            if self.follow_up.is_some() {
+                fb::crash::EMAIL_SUBJECT
+            } else {
+                fb::EMAIL_SUBJECT
+            },
+        );
+        let url = feedback::email_url(&self.draft(cx), &service.sender(), &subject);
+        cx.open_url(&url);
+        self.retire(cx);
+        (self.close.clone())(window, cx);
+    }
+
+    /// What the dialog says beside its actions, and whether it is a problem.
+    pub fn said(&self, cx: &gpui::App) -> Option<(SharedString, bool)> {
+        let too_long = self.problems(cx).contains(&Problem::MessageTooLong);
+        let (key, bad) = match self.phase {
+            Phase::Sent => (fb::SENT, false),
+            _ if too_long => (fb::TOO_LONG, true),
+            Phase::Failed => (fb::FAILED, true),
+            Phase::Editing | Phase::Sending => return None,
+        };
+        Some((t(cx, key), bad))
+    }
+
+    /// The primary button's words.
+    fn send_label(&self, by_email: bool) -> dr_i18n::Key {
+        match self.phase {
+            _ if by_email => fb::SEND_BY_EMAIL,
+            Phase::Sending => fb::SENDING,
+            Phase::Failed => fb::RETRY,
+            Phase::Editing | Phase::Sent => fb::SEND,
+        }
     }
 
     fn finish(&mut self, result: Result<(), SendError>, cx: &mut Context<Self>) {
@@ -424,6 +460,7 @@ impl FeedbackDialog {
             )
             .child(
                 Switch::new("feedback-attach", self.attach)
+                    .label(t(cx, fb::ATTACH_DIAGNOSTICS))
                     .disabled(locked)
                     .on_change({
                         let entity = entity.clone();
@@ -457,27 +494,18 @@ impl FeedbackDialog {
                     .into_any_element(),
             );
         }
-        let said = match self.phase {
-            Phase::Sent => Some((fb::SENT, p.ink(2).solid())),
-            Phase::Failed => Some((fb::FAILED, p.danger.solid())),
-            _ => None,
-        }
-        .map(|(key, color)| form::said(t(cx, key), color, &theme));
+        let said = self.said(cx).map(|(words, bad)| {
+            let color = if bad { p.danger } else { p.ink(2) };
+            form::said(words, color.solid(), &theme)
+        });
         let button = if self.phase == Phase::Sent {
             let entity = entity.clone();
             Button::new("feedback-close", t(cx, fb::CLOSE))
                 .wide()
                 .on_click(move |_, window, cx| entity.update(cx, |d, cx| d.dismiss(window, cx)))
         } else {
-            let label = if by_email {
-                fb::SEND_BY_EMAIL
-            } else if self.phase == Phase::Sending {
-                fb::SENDING
-            } else {
-                fb::SEND
-            };
             let entity = entity.clone();
-            Button::new("feedback-send", t(cx, label))
+            Button::new("feedback-send", t(cx, self.send_label(by_email)))
                 .primary()
                 .wide()
                 .disabled(!can_send)
@@ -485,6 +513,16 @@ impl FeedbackDialog {
                 .when(by_email, |b| b.icon(Icon::ArrowOut))
                 .on_click(move |_, window, cx| entity.update(cx, |d, cx| d.submit(window, cx)))
         };
+        let mail = (self.phase == Phase::Failed && !by_email).then(|| {
+            let entity = entity.clone();
+            form::links([form::link(
+                "feedback-mail",
+                t(cx, fb::SEND_BY_EMAIL),
+                !can_send,
+                move |window, cx| entity.update(cx, |d, cx| d.submit_by_email(window, cx)),
+                &theme,
+            )])
+        });
         let ignore = (self.follow_up.is_some() && self.phase != Phase::Sent).then(|| {
             let entity = entity.clone();
             form::links([form::link(
@@ -500,6 +538,7 @@ impl FeedbackDialog {
             .flex_col()
             .children(said)
             .child(button)
+            .children(mail)
             .children(ignore);
         let focused = [
             self.message.read(cx).focus_handle(cx),
@@ -562,6 +601,7 @@ impl Render for FeedbackDialog {
             .gap(px(space::S3))
             .child(
                 Switch::new("feedback-attach", self.attach)
+                    .label(t(cx, fb::ATTACH_DIAGNOSTICS))
                     .disabled(locked)
                     .on_change({
                         let entity = entity.clone();
@@ -608,12 +648,12 @@ impl Render for FeedbackDialog {
                 .child(self.summary.clone())
         });
 
-        let status = match self.phase {
-            Phase::Sent => Some((Icon::StatusDone, fb::SENT, p.ink(2).solid())),
-            Phase::Failed => Some((Icon::StatusWarning, fb::FAILED, p.danger.solid())),
-            _ => None,
-        }
-        .map(|(icon, key, color)| {
+        let status = self.said(cx).map(|(words, bad)| {
+            let (icon, color) = if bad {
+                (Icon::StatusWarning, p.danger.solid())
+            } else {
+                (Icon::StatusDone, p.ink(2).solid())
+            };
             div()
                 .flex()
                 .flex_row()
@@ -623,7 +663,7 @@ impl Render for FeedbackDialog {
                 .type_px(s.secondary, s.line_body)
                 .text_color(color)
                 .child(sand::icon(icon, 14.0, color))
-                .child(t(cx, key))
+                .child(words)
         });
 
         let message = self.message.clone();
@@ -685,14 +725,18 @@ impl Render for FeedbackDialog {
                     })
                 }
             });
-            let send_label = if by_email {
-                fb::SEND_BY_EMAIL
-            } else if self.phase == Phase::Sending {
-                fb::SENDING
-            } else {
-                fb::SEND
-            };
-            let send = Button::new("feedback-send", t(cx, send_label))
+            let mail = (self.phase == Phase::Failed && !by_email).then(|| {
+                Button::new("feedback-mail", t(cx, fb::SEND_BY_EMAIL))
+                    .disabled(!can_send)
+                    .icon(Icon::ArrowOut)
+                    .on_click({
+                        let entity = entity.clone();
+                        move |_, window, cx| {
+                            entity.update(cx, |d, cx| d.submit_by_email(window, cx))
+                        }
+                    })
+            });
+            let send = Button::new("feedback-send", t(cx, self.send_label(by_email)))
                 .primary()
                 .disabled(!can_send)
                 .busy(self.phase == Phase::Sending)
@@ -701,7 +745,10 @@ impl Render for FeedbackDialog {
                     let entity = entity.clone();
                     move |_, window, cx| entity.update(cx, |d, cx| d.submit(window, cx))
                 });
-            dialog.action(cancel).action(send)
+            dialog
+                .action(cancel)
+                .when_some(mail, |d, mail| d.action(mail))
+                .action(send)
         };
 
         tab_through(

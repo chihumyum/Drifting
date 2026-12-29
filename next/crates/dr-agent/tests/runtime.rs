@@ -383,7 +383,10 @@ fn recovery_reconciles_commit_before_result_and_replays_projection_once() {
         ws.library(),
         session,
         5,
-        Event::ToolStarted { call: call.clone() },
+        Event::ToolStarted {
+            call: call.clone(),
+            external: false,
+        },
     );
     ws.call(
         &Actor::agent(session, 1, &call.id),
@@ -421,6 +424,64 @@ fn recovery_reconciles_commit_before_result_and_replays_projection_once() {
         ws.library().settlements(Some(session), None).unwrap().len(),
         1
     );
+    drop(runtime);
+    ws.shutdown().unwrap();
+}
+
+/// No receipt says what a call outside the App did: after a crash the model
+/// is told that nobody knows, not that its effects are accounted for.
+#[test]
+fn an_external_call_cut_by_a_crash_has_an_unknown_outcome() {
+    let (_dir, ws, book, _doc, _prose) = setup();
+    let session = "0195f000-0000-7000-8000-0000000000e1";
+    let conversation = ConversationId::new_v7();
+    ws.library()
+        .agent_create_session(
+            session,
+            &DocId::Conversation(conversation).to_string(),
+            book.as_str(),
+        )
+        .unwrap();
+    let call = ToolCall {
+        id: "outside".into(),
+        name: "mcp_call".into(),
+        arguments: json!({"tool":"echo"}),
+    };
+    for (seq, event) in [
+        Event::Started {
+            version: PROTOCOL_VERSION,
+        },
+        Event::StateChanged {
+            state: State::RunningTools,
+        },
+        Event::ToolProposed { call: call.clone() },
+        Event::ToolStarted {
+            call,
+            external: true,
+        },
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        append(ws.library(), session, seq as i64, event);
+    }
+    let runtime = Runtime::new(
+        ws.clone(),
+        Arc::new(ScriptedDriver::new(vec![])),
+        Arc::new(Commands),
+        Options::default(),
+    )
+    .unwrap();
+    assert_eq!(runtime.recover().unwrap().len(), 1);
+    let log = events(ws.library(), session, 0).unwrap();
+    let output = log
+        .iter()
+        .find_map(|e| match &e.event {
+            Event::ToolFinished { result } => Some(result.output.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(output["outcome"], "unknown", "{output}");
     drop(runtime);
     ws.shutdown().unwrap();
 }

@@ -26,7 +26,7 @@ use gpui::RenderImage;
 use hayro::hayro_interpret::InterpreterSettings;
 use hayro::hayro_interpret::font::{FontData, FontQuery};
 use hayro::hayro_interpret::hayro_cmap::CidFamily;
-use hayro::hayro_syntax::Pdf;
+use hayro::hayro_syntax::{DecryptionError, LoadPdfError, Pdf};
 use hayro::vello_cpu::color::palette::css::WHITE;
 use hayro::{PixmapSettings, RenderCache, RenderSettings};
 use image::{Frame, RgbaImage};
@@ -55,10 +55,15 @@ pub enum Trouble {
     /// No bytes: the material has no asset, or this device does not hold
     /// it (yet).
     Missing,
+    /// This device does not hold it, and it is larger than the sync service
+    /// takes: it is on the device it was added on.
+    NotSynced,
     /// The image could not be decoded.
     Image(String),
-    /// The PDF could not be opened (damaged, or encrypted).
+    /// The PDF could not be opened (damaged).
     OpenPdf(String),
+    /// The PDF asks for a password.
+    LockedPdf,
     /// A page could not be rendered.
     RenderPdf(String),
 }
@@ -180,7 +185,10 @@ impl std::fmt::Debug for PdfDoc {
 
 impl PdfDoc {
     pub fn open(bytes: Vec<u8>) -> Result<PdfDoc, Trouble> {
-        let pdf = Pdf::new(bytes).map_err(|e| Trouble::OpenPdf(format!("{e:?}")))?;
+        let pdf = Pdf::new(bytes).map_err(|e| match e {
+            LoadPdfError::Decryption(DecryptionError::PasswordProtected) => Trouble::LockedPdf,
+            e => Trouble::OpenPdf(format!("{e:?}")),
+        })?;
         let pages: Vec<(f32, f32)> = pdf.pages().iter().map(|p| p.render_dimensions()).collect();
         if pages.is_empty() {
             return Err(Trouble::OpenPdf("no pages".into()));
@@ -303,6 +311,34 @@ mod tests {
         assert!(matches!(
             PdfDoc::open(b"%PDF-1.7 broken".to_vec()),
             Err(Trouble::OpenPdf(_))
+        ));
+    }
+
+    /// One that asks for a password says so, and is not called damaged.
+    #[test]
+    fn a_pdf_with_a_password_is_told_from_a_broken_one() {
+        let key = "ab".repeat(32);
+        let objects = [
+            "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>".to_owned(),
+            format!("<< /Filter /Standard /V 2 /R 3 /Length 128 /P -44 /O <{key}> /U <{key}> >>"),
+        ];
+        let mut pdf = String::from("%PDF-1.7\n");
+        let mut table = String::from("0000000000 65535 f \n");
+        for (i, object) in objects.iter().enumerate() {
+            table.push_str(&format!("{:010} 00000 n \n", pdf.len()));
+            pdf.push_str(&format!("{} 0 obj\n{object}\nendobj\n", i + 1));
+        }
+        let at = pdf.len();
+        let id = "cd".repeat(16);
+        pdf.push_str(&format!(
+            "xref\n0 5\n{table}trailer\n<< /Size 5 /Root 1 0 R /Encrypt 4 0 R \
+             /ID [<{id}> <{id}>] >>\nstartxref\n{at}\n%%EOF\n"
+        ));
+        assert!(matches!(
+            PdfDoc::open(pdf.into_bytes()),
+            Err(Trouble::LockedPdf)
         ));
     }
 

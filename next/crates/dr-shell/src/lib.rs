@@ -61,7 +61,7 @@ pub use dr_editor::decor::ReviewFocus;
 pub use dr_view_review::NewComment;
 pub use dr_view_review::agent_bridge as review_agent;
 pub use settings::{Settings, SettingsFile};
-pub use strings::{Strings, t};
+pub use strings::{Strings, hint, t, tp};
 pub use workspace::Workspace;
 pub use workspace::review::{
     FrameCommentIntent, FrameScope, comment_underline, record_entry_title_bounds, take_frame_intent,
@@ -103,7 +103,8 @@ impl Global for Services {}
 
 /// Installs the shell: strings, settings, shortcuts, menus, the app-wide
 /// actions and the quit flow. Call once, after `dr_ui::init`.
-pub fn init(info: ShellInfo, services: Services, file: SettingsFile, cx: &mut App) {
+pub fn init(info: ShellInfo, services: Services, mut file: SettingsFile, cx: &mut App) {
+    let unreadable = file.take_unreadable();
     // The release gate awaits M40's last pass after other producers settle,
     // before final checkpoints. Failure/replacement restarts it on the live
     // library; successful quitting leaves it stopped.
@@ -141,6 +142,7 @@ pub fn init(info: ShellInfo, services: Services, file: SettingsFile, cx: &mut Ap
     // M18: the Review tab and the comment composer's shortcut.
     dr_view_review::init(services.library.clone(), cx);
     release::before_release(cx, dr_view_review::settle_for_release);
+    release::before_exit(cx, dr_view_review::settle_before_exit);
     keymap::add_bindings(cx, dr_view_review::bindings);
     quit::before_quit(cx, |cx| {
         dr_view_stats::flush(cx);
@@ -153,6 +155,15 @@ pub fn init(info: ShellInfo, services: Services, file: SettingsFile, cx: &mut Ap
     menus::init(cx);
     quit::install(cx);
     notifications::install(cx);
+    if let Some(aside) = unreadable {
+        let name = aside.file_name().unwrap_or_default().to_string_lossy();
+        let text = strings::tf(
+            cx,
+            dr_i18n::keys::notifications::SETTINGS_UNREADABLE,
+            &[("file", &name)],
+        );
+        notifications::Notifications::post(notifications::Source::Settings, text, cx);
+    }
     workspace::init(cx);
     // M06's search panel: ↑↓ through the hits.
     keymap::add_bindings(cx, dr_view_search::key_bindings);
@@ -216,6 +227,24 @@ pub fn open_workspace(
         }
     };
     cx.spawn(async move |_| opening.await.map_err(|error| anyhow::anyhow!("{error:#}")))
+}
+
+/// The app's small windows of view `V` (About) go with the workspace's. On
+/// macOS the app stays when that is closed, and a click in the Dock asks for
+/// it again only while none of the app's windows is there.
+pub fn close_with_workspace<V: gpui::Render>(cx: &App) {
+    cx.on_window_closed(|cx, _| {
+        let windows = cx.windows();
+        if windows.iter().any(|w| w.downcast::<Workspace>().is_some()) {
+            return;
+        }
+        for window in windows.iter().filter_map(|w| w.downcast::<V>()) {
+            if let Err(error) = window.update(cx, |_, window, _| window.remove_window()) {
+                log::warn!("a small window stayed: {error:#}");
+            }
+        }
+    })
+    .detach();
 }
 
 pub mod v3;

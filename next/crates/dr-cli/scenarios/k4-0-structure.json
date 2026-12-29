@@ -127,7 +127,22 @@
       "params": {
         "x": 1050,
         "y": 420,
-        "dy": 2000
+        "dy": 1500
+      }
+    },
+    {
+      "app": "ui.wait",
+      "params": {
+        "until": "time",
+        "ms": 450
+      }
+    },
+    {
+      "app": "input.scroll",
+      "params": {
+        "x": 1050,
+        "y": 420,
+        "dy": -300
       }
     },
     {
@@ -261,6 +276,21 @@
           "kind": "override",
           "entry": "${level.id}"
         }
+      }
+    },
+    {
+      "app": "input.scroll",
+      "params": {
+        "x": 1050,
+        "y": 420,
+        "dy": 250
+      }
+    },
+    {
+      "app": "ui.wait",
+      "params": {
+        "until": "time",
+        "ms": 450
       }
     },
     {

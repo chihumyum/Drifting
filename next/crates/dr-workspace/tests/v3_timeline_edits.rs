@@ -376,17 +376,39 @@ fn invalid_paths_and_bindings_refuse_without_partial_writes() {
     }
 }
 
+/// `action` is refused, or is an undo or a redo all of which was written
+/// again since: nothing is written.
 fn no_change(f: &Fixture, action: impl FnOnce() -> dr_workspace::Result<serde_json::Value>) {
+    let journal = || {
+        let mut rows = serde_json::to_value(f.e.ws().journal(None, 100).unwrap()).unwrap();
+        for row in rows.as_array_mut().unwrap() {
+            // Such a step is passed over from then on.
+            row["state"].take();
+        }
+        rows
+    };
     let before = f.e.ws().observe(&format!("book:{}", f.book)).unwrap();
-    let journal = serde_json::to_value(f.e.ws().journal(None, 100).unwrap()).unwrap();
-    assert!(action().is_err());
+    let recorded = journal();
+    assert!(action().map_or(true, |done| done["kept"] == json!(true)));
     let after = f.e.ws().observe(&before.doc).unwrap();
     assert_eq!(before.version, after.version);
     assert_eq!(before.value, after.value);
-    assert_eq!(
-        journal,
-        serde_json::to_value(f.e.ws().journal(None, 100).unwrap()).unwrap()
-    );
+    assert_eq!(recorded, journal());
+}
+
+/// `raw` without the maps of a record that hold nothing: one an undo
+/// emptied stays, so that what another device puts in it is not lost.
+fn without_empty(raw: &Value) -> Value {
+    match raw {
+        Value::Object(map) => map
+            .iter()
+            .map(|(key, value)| (key.clone(), without_empty(value)))
+            .filter(|(_, value)| value.as_object().is_none_or(|map| !map.is_empty()))
+            .collect::<serde_json::Map<_, _>>()
+            .into(),
+        Value::Array(items) => items.iter().map(without_empty).collect(),
+        value => value.clone(),
+    }
 }
 
 #[test]
@@ -532,6 +554,8 @@ fn offline_edits_to_a_pruned_placement_are_not_erased_by_undo() {
         let peer = handle.read(|d| d.fork()).unwrap();
         let base = peer.oplog_vv();
         let key = &f.leaves[0];
+        let view = || f.raw()["timeline_views"]["edit-view"].clone();
+        let was = view();
         let record = peer
             .get_map("timeline_views")
             .ensure_mergeable_map("edit-view")
@@ -553,12 +577,32 @@ fn offline_edits_to_a_pruned_placement_are_not_erased_by_undo() {
                 d.import(&update).unwrap();
             })
             .unwrap();
-        assert!(f.raw()["timeline_views"]["edit-view"]["placements"][key].is_null());
-        no_change(&f, || {
-            f.e.ws()
-                .undo(&Actor::User)
-                .map(|v| serde_json::to_value(v).unwrap())
-        });
+        assert!(view()["placements"][key].is_null());
+        if rich {
+            // What this build cannot read stops the step whole.
+            f.e.ws().undo(&Actor::User).unwrap_err();
+            assert_eq!(view()["level"], json!(f.second));
+            continue;
+        }
+        // The level goes back, and with it the places nobody wrote in since.
+        let undone = f.e.ws().undo(&Actor::User).unwrap().unwrap();
+        assert!(undone.kept);
+        assert_eq!(view()["level"], was["level"]);
+        assert!(view()["placements"][key].is_null());
+        for leaf in &f.leaves[1..] {
+            assert_eq!(view()["placements"][leaf], was["placements"][leaf]);
+        }
+        // What the other device wrote is still under the place taken away.
+        let held = handle.read(|d| d.fork()).unwrap();
+        let record = held
+            .get_map("timeline_views")
+            .ensure_mergeable_map("edit-view")
+            .unwrap()
+            .ensure_mergeable_map("placements")
+            .unwrap()
+            .ensure_mergeable_map(key)
+            .unwrap();
+        assert!(record.get("peer").is_some());
     }
 }
 
@@ -789,7 +833,7 @@ fn create_from_level_hangs_dwellers_places_members_and_undoes_atomically() {
     assert_eq!(lane_a_after["overrides"]["accept"], json!(true));
 
     f.undo();
-    assert_eq!(before, f.raw());
+    assert_eq!(without_empty(&before), without_empty(&f.raw()));
     let lane_a_undone = f.e.out("entry.get", json!({"book": f.book, "id": lane_a}));
     assert_ne!(lane_a_undone["overrides"]["accept"], json!(true));
 }
@@ -1289,4 +1333,150 @@ fn timeline_view_put_syncs_hidden_lanes() {
         shown_after["lanes"],
         json!([f.lanes[0], f.lanes[1], f.lanes[3]])
     );
+}
+
+/// Moving a card, a pin or a name back leaves what others did in the same
+/// view since: another card, a pin of theirs, a layer's name, the view's.
+#[test]
+fn undoing_a_card_leaves_the_rest_of_the_view_others_changed() {
+    let f = Fixture::new();
+    let helper = Actor::agent("helper", 1, "timeline");
+    let later = |name: &str, mut args: Value| {
+        args["book"] = json!(f.book);
+        args["view"] = json!("edit-view");
+        f.e.ws().call(&helper, name, args).unwrap();
+    };
+    let view = || f.raw()["timeline_views"]["edit-view"].clone();
+    let before = view()["placements"][&f.leaves[0]].clone();
+    f.call(
+        "timeline_view.place",
+        json!({"entry": f.leaves[0], "at": 30.0, "span": 2.0}),
+    );
+    later(
+        "timeline_view.put_pin",
+        json!({"pin": {"id": "late", "at": 50.0, "label": "后来加的钉"}}),
+    );
+    later(
+        "timeline_view.set_layer_name",
+        json!({"layer": 0, "name": "昼"}),
+    );
+    later("timeline_view.rename", json!({"name": "后来的名字"}));
+    later(
+        "timeline_view.place",
+        json!({"entry": f.leaves[1], "at": 60.0, "span": 2.0}),
+    );
+    let mut expected = view();
+    expected["placements"][&f.leaves[0]] = before;
+    f.undo();
+    assert_eq!(view(), expected);
+    f.e.ws().redo(&Actor::User).unwrap().unwrap();
+    assert_eq!(view()["placements"][&f.leaves[0]]["at"], 30.0);
+    assert_eq!(view()["pins"], expected["pins"]);
+    assert_eq!(view()["name"], expected["name"]);
+
+    // The pin's own step the same way.
+    f.call(
+        "timeline_view.put_pin",
+        json!({"pin": {"id": "mine", "at": 5.0, "label": "作者的钉"}}),
+    );
+    later(
+        "timeline_view.put_pin",
+        json!({"pin": {"id": "late", "at": 51.0, "label": "又改过的钉"}}),
+    );
+    f.undo();
+    assert!(view()["pins"].get("mine").is_none());
+    assert_eq!(view()["pins"]["late"]["label"], "又改过的钉");
+}
+
+/// Taking a lane out, bringing it back and taking both back again puts its
+/// cards where they were; undo goes on to the steps before.
+#[test]
+fn a_lane_out_and_back_is_undone_all_the_way() {
+    let f = Fixture::new();
+    f.call("timeline_view.rename", json!({"name": "改过的名字"}));
+    let before = f.raw();
+    f.call(
+        "timeline_view.set_lane_hidden",
+        json!({"lane": f.lanes[0], "hidden": true}),
+    );
+    assert!(
+        f.raw()["timeline_views"]["edit-view"]["placements"]
+            .get(&f.leaves[0])
+            .is_none()
+    );
+    f.call("timeline_view.restore_hidden_lanes", json!({}));
+    let back = f.raw();
+    assert_ne!(
+        back["timeline_views"]["edit-view"]["placements"],
+        before["timeline_views"]["edit-view"]["placements"],
+        "the cards came back at the end of the scale"
+    );
+    f.undo();
+    f.undo();
+    assert_eq!(without_empty(&f.raw()), without_empty(&before));
+    f.undo();
+    assert_eq!(f.raw()["timeline_views"]["edit-view"]["name"], "Original");
+}
+
+/// A pin taken back does not come up again with the next one.
+#[test]
+fn an_undone_pin_stays_gone() {
+    let f = Fixture::new();
+    f.e.call(
+        "timeline_view.put",
+        json!({"book": f.book, "view": {"id": "bare", "name": "没有钉", "level": f.lines, "placements": [], "pins": []}}),
+    );
+    let pin = |id: &str, label: &str| {
+        f.e.call(
+            "timeline_view.put_pin",
+            json!({"book": f.book, "view": "bare", "pin": {"id": id, "at": 1.0, "label": label}}),
+        );
+    };
+    pin("wrong", "写错了的钉");
+    f.undo();
+    pin("right", "第二枚");
+    let pins = f.raw()["timeline_views"]["bare"]["pins"].clone();
+    assert_eq!(
+        pins.as_object().unwrap().keys().collect::<Vec<_>>(),
+        ["right"]
+    );
+}
+
+/// XPL-004: a number a model made up is no ruler layer, and no empty plot
+/// grid has a million rows (TPL-032).
+#[test]
+fn counts_nobody_could_draw_are_refused() {
+    let f = Fixture::new();
+    let refused = |name: &str, args: Value| {
+        let error = f.e.ws().call(&Actor::User, name, args).unwrap_err();
+        assert!(matches!(error, WsError::Invalid(_)), "{name}: {error}");
+    };
+    let pin = |row: u32| json!({"book":f.book,"view":"edit-view","pin":{"id":"far","at":1.0,"label":"远","row":row}});
+    refused("timeline_view.put_pin", pin(1_000_000));
+    f.e.call("timeline_view.put_pin", pin(31));
+    refused(
+        "timeline_view.set_layer_name",
+        json!({"book":f.book,"view":"edit-view","layer":4_000_000_000_u32,"name":"远"}),
+    );
+    // One that is stored already can be edited where it is, and moved back.
+    f.edit_raw(|v| {
+        v.ensure_mergeable_map("pins")
+            .unwrap()
+            .ensure_mergeable_map("far")
+            .unwrap()
+            .insert("row", 1_000_000)
+            .unwrap();
+    });
+    let mut renamed = pin(1_000_000);
+    renamed["pin"]["label"] = json!("改过");
+    f.e.call("timeline_view.put_pin", renamed);
+    f.e.call("timeline_view.put_pin", pin(0));
+
+    let grid = |rows: u32| {
+        json!({"book":f.book,"template":{"id":"tpl-big","name":"大表","modules":[
+            {"id":"mod-grid","kind":"plot_grid","name":"情节规划","config":{"default_rows":rows,"default_cols":1}}
+        ]}})
+    };
+    refused("entry_template.put", grid(1_000_000));
+    f.e.call("entry_template.put", grid(50));
 }

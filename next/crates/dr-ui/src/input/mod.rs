@@ -6,6 +6,7 @@
 
 pub mod area;
 pub mod field;
+mod hint;
 pub mod ime;
 mod menu;
 
@@ -14,6 +15,7 @@ use gpui::{FocusHandle, InteractiveElement};
 pub use area::{AreaEvent, TextArea};
 pub use field::{FieldEvent, TextField};
 pub use gpui_ime::{Change, LineComposer};
+pub use hint::Hint;
 pub use ime::{
     Graphemes, set_discard_marked_text, set_pointer_press_in_flight, set_window_has_keyboard,
 };

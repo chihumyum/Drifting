@@ -4,7 +4,7 @@
 //!
 //! The storage layer refuses and leaves the file as it was; the app logs
 //! and reports `library-open-failed:<code>` and hands the shell no library
-//! but a [`LibraryFailure`] (`Services::library_failure`): which of eight
+//! but a [`LibraryFailure`] (`Services::library_failure`): which of nine
 //! [`Cause`]s it is and the stable code. The window then shows one quiet
 //! page instead of the bookshelf (no 「0 个项目」, no first run, no import
 //! offer, nothing else of the workspace):
@@ -37,6 +37,15 @@
 //! - 「导出安全副本」, with the same snapshot: a save dialog, and the copy
 //!   written there.
 //!
+//! 2026-12-28, for a library that is damaged or missing, before them:
+//!
+//! - 「从备份恢复」: the open panel, then the chosen `.drifting` backup is
+//!   checked and takes the library's place, as in Settings; what is left of
+//!   the library is kept with the pre-restore copies. A backup that cannot
+//!   be used is said in the line under the buttons;
+//! - 「另建新资料库，旧的留着」: the library's folder is moved aside whole
+//!   (`dr_store::Library::move_aside`) and a new library opened in its place.
+//!
 //! While one of them runs its button turns and the others wait. Under the
 //! buttons one line says 「安全副本已导出。」 or, when one could not finish,
 //! 0.1's 「恢复操作未能完成；未激活任何未经校验的数据库。」; a retry or a
@@ -68,8 +77,11 @@ use crate::strings::{Strings, t, tf};
 pub enum Cause {
     /// A newer build wrote it (`schema-newer`).
     Newer,
-    /// The file is damaged (SQLite: corrupt, not a database).
+    /// The file is damaged (SQLite: corrupt, not a database; cut short).
     Damaged,
+    /// The file is gone from the library's folder, or empty
+    /// (`library-missing`).
+    Missing,
     /// An upgrade was attempted and did not finish; the library is exactly
     /// as it was (a migration failure before the replacement).
     UpgradeUnfinished,
@@ -88,9 +100,10 @@ pub enum Cause {
 }
 
 impl Cause {
-    pub const ALL: [Cause; 8] = [
+    pub const ALL: [Cause; 9] = [
         Cause::Newer,
         Cause::Damaged,
+        Cause::Missing,
         Cause::UpgradeUnfinished,
         Cause::UpgradedUnopenable,
         Cause::NoPermission,
@@ -104,6 +117,7 @@ impl Cause {
         match self {
             Cause::Newer => "newer",
             Cause::Damaged => "damaged",
+            Cause::Missing => "missing",
             Cause::UpgradeUnfinished => "upgrade-unfinished",
             Cause::UpgradedUnopenable => "upgraded-unopenable",
             Cause::NoPermission => "no-permission",
@@ -137,7 +151,8 @@ pub struct Lines {
     /// 「没能打开资料库」, always.
     pub heading: SharedString,
     /// 「资料库没有改动。」, or for the upgraded library that does not open
-    /// 「升级前的资料库另外存了一份。」; none for an unknown cause.
+    /// 「升级前的资料库另外存了一份。」; none for an unknown cause and for a
+    /// library that is missing.
     pub second: Option<SharedString>,
     /// What to do, by cause.
     pub what_to_do: SharedString,
@@ -145,7 +160,7 @@ pub struct Lines {
 
 pub fn lines(cause: Cause, cx: &App) -> Lines {
     let second = match cause {
-        Cause::Unknown => None,
+        Cause::Unknown | Cause::Missing => None,
         Cause::UpgradedUnopenable => Some(t(cx, k::KEPT_BEFORE_UPGRADE)),
         _ => Some(t(cx, k::UNCHANGED)),
     };
@@ -154,6 +169,7 @@ pub fn lines(cause: Cause, cx: &App) -> Lines {
         // A phone shows no folder to delete.
         Cause::Damaged if touch::is_phone(cx) => k::cause::DAMAGED_ON_PHONE,
         Cause::Damaged => k::cause::DAMAGED,
+        Cause::Missing => k::cause::MISSING,
         Cause::UpgradeUnfinished => k::cause::UPGRADE_UNFINISHED,
         Cause::UpgradedUnopenable => k::cause::UPGRADED_UNOPENABLE,
         Cause::NoPermission => k::cause::NO_PERMISSION,
@@ -190,6 +206,10 @@ pub enum PageButton {
     Restore,
     /// 「导出安全副本」.
     Export,
+    /// 「从备份恢复」.
+    Backup,
+    /// 「另建新资料库，旧的留着」.
+    StartOver,
     /// 「在访达中打开」 (Windows: 「在文件资源管理器中打开」).
     Reveal,
     /// 「提交反馈」.
@@ -206,6 +226,8 @@ impl PageButton {
             PageButton::Retry => "library-failure-retry",
             PageButton::Restore => "library-failure-restore",
             PageButton::Export => "library-failure-export",
+            PageButton::Backup => "library-failure-backup",
+            PageButton::StartOver => "library-failure-start-over",
             PageButton::Reveal => "library-failure-reveal",
             PageButton::Feedback => "library-failure-feedback",
             PageButton::Quit => "library-failure-quit",
@@ -216,11 +238,12 @@ impl PageButton {
 /// The page's buttons, in their order: 「检查更新」 first for a library a
 /// newer version wrote (when this build can update); with the app's
 /// recovery registered, 「重试升级」 for the two upgrade causes and
-/// 「恢复安全副本」「导出安全副本」 when there is a checked safety snapshot;
+/// 「恢复安全副本」「导出安全副本」 when there is a checked safety snapshot,
+/// 「从备份恢复」「另建新资料库，旧的留着」 for a library damaged or missing;
 /// 「在访达中打开」 when there is a folder to open, 「提交反馈」,
 /// 「退出 Drifting」.
 pub fn buttons(failure: &LibraryFailure, cx: &App) -> Vec<PageButton> {
-    let mut out = Vec::with_capacity(7);
+    let mut out = Vec::with_capacity(9);
     // A phone has no folder to open, is updated by its store, and is left
     // by its own gesture.
     let phone = touch::is_phone(cx);
@@ -237,6 +260,10 @@ pub fn buttons(failure: &LibraryFailure, cx: &App) -> Vec<PageButton> {
         if failure.safety_copy.is_some() {
             out.push(PageButton::Restore);
             out.push(PageButton::Export);
+        }
+        if matches!(failure.cause, Cause::Damaged | Cause::Missing) {
+            out.push(PageButton::Backup);
+            out.push(PageButton::StartOver);
         }
     }
     if !phone && failure.folder.is_some() {
@@ -258,6 +285,8 @@ pub fn button_label(button: PageButton, cx: &App) -> SharedString {
         PageButton::Retry => t(cx, k::RETRY_UPGRADE),
         PageButton::Restore => t(cx, dr_i18n::keys::database_recovery::RESTORE),
         PageButton::Export => t(cx, dr_i18n::keys::database_recovery::EXPORT),
+        PageButton::Backup => t(cx, dr_i18n::keys::settings::sync::backup::RESTORE_TITLE),
+        PageButton::StartOver => t(cx, k::START_OVER),
         PageButton::Reveal => t(cx, dr_i18n::keys::settings::sync::projection::REVEAL),
         PageButton::Feedback => t(cx, dr_i18n::keys::feedback::TITLE),
         PageButton::Quit => quit_label(cx),
@@ -316,12 +345,35 @@ pub enum Recover {
     /// Set the library aside, put the safety snapshot with this recovery id
     /// in its place and open it.
     Restore(String),
+    /// Check the backup at this path, put it in the library's place (what
+    /// is left there kept with the pre-restore copies) and open it.
+    Backup(PathBuf),
+    /// Move the library's folder aside and open a new library.
+    StartOver,
+}
+
+/// Why a chosen backup was not restored; the library is as it was.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refused {
+    /// Not a backup, or damaged.
+    Invalid,
+    /// A newer Drifting made it.
+    Newer,
+    /// The disk has no room for it.
+    NoSpace,
+    /// Anything else; the log has it.
+    Other,
 }
 
 /// Opens the library for [`Recover`], off the main thread: the workspace,
 /// or the failure to show instead.
 pub type OpenLibrary =
     Arc<dyn Fn(Recover) -> Result<dr_workspace::Workspace, LibraryFailure> + Send + Sync>;
+
+/// Puts the backup at the path in the library's place ([`Recover::Backup`])
+/// and opens it, off the main thread.
+pub type RestoreBackup =
+    Arc<dyn Fn(&Path) -> Result<dr_workspace::Workspace, Refused> + Send + Sync>;
 
 /// Writes the safety snapshot with this recovery id to the path, off the
 /// main thread.
@@ -333,6 +385,7 @@ pub type ExportCopy = Arc<dyn Fn(&str, &Path) -> Result<(), String> + Send + Syn
 pub struct Recovery {
     pub open: OpenLibrary,
     pub export: ExportCopy,
+    pub backup: RestoreBackup,
 }
 
 struct RecoveryHook(Recovery);
@@ -352,6 +405,8 @@ pub enum Said {
     Exported,
     /// 「恢复操作未能完成；未激活任何未经校验的数据库。」
     Failed,
+    /// Why the chosen backup was not restored, as Settings says it.
+    Refused(Refused),
 }
 
 /// The recovery buttons' state: which one runs, and the line under them.
@@ -392,12 +447,25 @@ pub fn recover(how: Recover, cx: &mut App) {
     let button = match how {
         Recover::Retry => PageButton::Retry,
         Recover::Restore(_) => PageButton::Restore,
+        Recover::Backup(_) => PageButton::Backup,
+        Recover::StartOver => PageButton::StartOver,
+    };
+    let Some(shown) = current(cx) else {
+        return;
     };
     set_progress(cx, Some(button), None);
+    let refused = Arc::new(std::sync::Mutex::new(None));
+    let why = refused.clone();
     crate::library::open_after_failure(
         cx,
-        move || (recovery.open)(how),
-        |failure, cx| {
+        move || match how {
+            Recover::Backup(from) => (recovery.backup)(&from).map_err(|e| {
+                *why.lock().unwrap_or_else(|e| e.into_inner()) = Some(e);
+                shown
+            }),
+            how => (recovery.open)(how),
+        },
+        move |failure, cx| {
             let failed = failure.is_some();
             if let Some(failure) = failure
                 && cx.has_global::<Services>()
@@ -409,9 +477,44 @@ pub fn recover(how: Recover, cx: &mut App) {
                 );
                 cx.global_mut::<Services>().library_failure = Some(failure);
             }
-            set_progress(cx, None, failed.then_some(Said::Failed));
+            let said = match *refused.lock().unwrap_or_else(|e| e.into_inner()) {
+                Some(why) => Said::Refused(why),
+                None => Said::Failed,
+            };
+            set_progress(cx, None, failed.then_some(said));
         },
     );
+}
+
+/// 「从备份恢复」: the open panel, then [`recover`] with the chosen file.
+pub fn choose_backup(cx: &mut App) {
+    if busy(cx).is_some() {
+        return;
+    }
+    let chosen = dr_ui::files::choose(
+        gpui::PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(t(cx, dr_i18n::keys::settings::sync::backup::RESTORE_BUTTON)),
+        },
+        &[dr_store::backup::EXTENSION],
+        cx,
+    );
+    cx.spawn(async move |cx| {
+        if let Ok(Ok(Some(files))) = chosen.await
+            && let Some(path) = files.first().cloned()
+        {
+            cx.update(|cx| recover(Recover::Backup(path), cx));
+            // A phone's copy of the file lasts as long as `files`.
+            while cx.update(|cx| busy(cx).is_some()) {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(200))
+                    .await;
+            }
+        }
+    })
+    .detach();
 }
 
 /// The name 「导出安全副本」 offers, 0.1's: `Drifting-database-safety-<the
@@ -537,13 +640,19 @@ pub(crate) fn page(
                     }
                 });
             match which {
-                PageButton::Retry | PageButton::Restore | PageButton::Export => {
+                PageButton::Retry
+                | PageButton::Restore
+                | PageButton::Export
+                | PageButton::Backup
+                | PageButton::StartOver => {
                     let copy = failure.safety_copy.clone();
                     button
                         .busy(running == Some(which))
                         .disabled(running.is_some())
                         .on_click(move |_, _, cx| match which {
                             PageButton::Retry => recover(Recover::Retry, cx),
+                            PageButton::Backup => choose_backup(cx),
+                            PageButton::StartOver => recover(Recover::StartOver, cx),
                             PageButton::Restore => {
                                 if let Some(id) = copy.clone() {
                                     recover(Recover::Restore(id), cx)
@@ -642,9 +751,15 @@ pub(crate) fn page(
                         .children(row),
                 )
                 .when_some(said(cx), |el, said| {
+                    use dr_i18n::keys::{database_recovery, settings::sync::backup::errors};
                     let words = match said {
-                        Said::Exported => dr_i18n::keys::database_recovery::EXPORTED,
-                        Said::Failed => dr_i18n::keys::database_recovery::ACTION_FAILED,
+                        Said::Exported => database_recovery::EXPORTED,
+                        Said::Failed | Said::Refused(Refused::Other) => {
+                            database_recovery::ACTION_FAILED
+                        }
+                        Said::Refused(Refused::Invalid) => errors::INVALID,
+                        Said::Refused(Refused::Newer) => errors::NEWER,
+                        Said::Refused(Refused::NoSpace) => errors::NO_SPACE,
                     };
                     el.child(
                         line("library-failure-said", t(cx, words))

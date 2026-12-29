@@ -18,12 +18,14 @@ use std::rc::Rc;
 use dr_i18n::keys;
 use dr_shell::book::MaterialInfo;
 use dr_shell::t;
+use dr_store::asset::{MAX_SYNC_BYTES, Variant};
 use dr_ui::Theme;
 use dr_ui::fonts::{Role, weight};
 use dr_ui::glass::{self, Kind as GlassKind, Mode, Spec, Tone};
 use dr_ui::sand::{self, Icon, KindMark, SandFrame};
 use dr_ui::style::DrStyled;
 use dr_ui::tokens::{radius, surface};
+use dr_workspace::Workspace;
 use gpui::{
     AnyElement, App, ClickEvent, ElementId, IntoElement, ObjectFit, ParentElement, RenderOnce,
     SharedString, StatefulInteractiveElement, Styled, StyledImage as _, Window, div, img,
@@ -53,6 +55,31 @@ pub fn subline(material: &MaterialInfo, cx: &mut App) -> SharedString {
         Some(_) => t(cx, keys::memo_material::card::ADD_SNIPPET_BODY),
         None => kind_label("text", cx),
     }
+}
+
+/// Said on the card of a file the sync service does not take
+/// ([`MAX_SYNC_BYTES`]): it is on this device only, or on the one it was
+/// added on. Nothing while the library does not sync.
+pub fn does_not_sync(lib: &Workspace, asset: &str, size: i64, cx: &App) -> Option<SharedString> {
+    if !over_sync_limit(size) || !dr_shell::sync::status(cx).hosted_enabled {
+        return None;
+    }
+    let here = lib
+        .library()
+        .asset(asset, Variant::Source)
+        .is_ok_and(|stored| stored.is_some_and(|stored| stored.has_file()));
+    Some(t(
+        cx,
+        if here {
+            keys::v5_files::KEPT_HERE
+        } else {
+            keys::v5_files::KEPT_ELSEWHERE
+        },
+    ))
+}
+
+pub(crate) fn over_sync_limit(size: i64) -> bool {
+    u64::try_from(size).is_ok_and(|size| size > MAX_SYNC_BYTES)
 }
 
 /// The material's square: its thumbnail, or a glyph.

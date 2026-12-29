@@ -29,7 +29,7 @@ pub struct AccessView {
 impl AccessView {
     pub fn new(service: Entity<McpService>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let name = cx.new(|cx| {
-            TextField::new("mcp-connection-name", window, cx).placeholder(t(cx, k::NAME))
+            TextField::new("mcp-connection-name", window, cx).placeholder(dr_shell::hint(k::NAME))
         });
         let service_changed = cx.observe(&service, |_, _, cx| cx.notify());
         let input_changed = cx.observe(&name, |_, _, cx| cx.notify());

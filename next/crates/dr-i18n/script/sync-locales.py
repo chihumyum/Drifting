@@ -19,18 +19,25 @@ them). They are merged into `locales/` as they are: no keys.txt entry
 needed. A key that is also in the 0.1 en.json is refused (the 0.1 string is
 the source while it exists).
 
+`crates/dr-i18n/reworded/<lang>.json` holds the 0.1 strings the new client
+says another way, in the languages that need it: the 0.1 client does
+something else there, or its words are not the author's. The key has to be
+one keys.txt takes, with the same placeholders.
+
 The 0.1 locales stay the source until stage 7 (docs/rust-rewrite/
 simplifications.md, section 7): when the old client is deleted, the copies
 here become the source and this script goes.
 """
 
 import json
+import re
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 CRATE = HERE.parent
 OWN = CRATE / "own"
+REWORDED = CRATE / "reworded"
 REPO = CRATE.parent.parent.parent
 SOURCE = REPO / "src" / "renderer" / "locales"
 LOCALES = ["zh-CN", "zh-TW", "en", "ja", "ko", "es", "de", "fr", "pt-BR"]
@@ -126,6 +133,20 @@ def read_own(en_source):
     return own
 
 
+def reword(locale, chosen):
+    """Puts the new client's wording over the 0.1 strings of `chosen`."""
+    path = REWORDED / f"{locale}.json"
+    if not path.exists():
+        return
+    for key, text in flatten(json.loads(path.read_text(encoding="utf-8"))).items():
+        if key not in chosen:
+            raise SystemExit(f"reworded/{locale}.json: {key} is no 0.1 string this client uses")
+        holes = [sorted(re.findall(r"{{.*?}}", t)) for t in (chosen[key], text)]
+        if holes[0] != holes[1]:
+            raise SystemExit(f"reworded/{locale}.json: {key} has other placeholders")
+        chosen[key] = text
+
+
 def main():
     check = "--check" in sys.argv[1:]
     if not SOURCE.is_dir():
@@ -142,6 +163,7 @@ def main():
             flat = flatten(json.loads(source.read_text(encoding="utf-8"))) if source.exists() else {}
             chosen = select(flat, manifest, en)
             if folder == SOURCE:
+                reword(locale, chosen)
                 chosen.update(own[locale])
             text = render(chosen)
             target = out_dir / f"{locale}.json"

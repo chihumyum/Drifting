@@ -210,6 +210,7 @@ pub fn mid(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>)
                             PageSide::Right => "page-right",
                         },
                         Some(&leaf.target),
+                        Some(&split.side(which.other()).target),
                         false,
                         &entity,
                         look,
@@ -408,6 +409,7 @@ pub fn mid(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>)
                 .child(page_turn(
                     "page-main",
                     target.as_ref(),
+                    None,
                     creating,
                     &entity,
                     look,
@@ -522,6 +524,7 @@ pub(super) fn phone_page(
         .child(page_turn(
             "page-main",
             target.as_ref(),
+            None,
             creating,
             &entity,
             look,
@@ -574,15 +577,18 @@ fn drop_zones(window: &mut Window, cx: &mut Context<Workspace>) -> impl IntoElem
 /// The key the 「新建」 page is turned by (no target has it).
 const NEW_PAGE_KEY: &str = "new";
 
+/// `beside`: the page in the other half of the split.
 fn page_turn(
     id: &'static str,
     target: Option<&Target>,
+    beside: Option<&Target>,
     creating: bool,
     ws: &Entity<Workspace>,
     look: EditorLook,
 ) -> PageTurn {
     let ws = ws.clone();
     let shown = target.cloned();
+    let beside = beside.map(|page| turn_key(Some(page)));
     let key = if creating {
         NEW_PAGE_KEY.into()
     } else {
@@ -593,11 +599,14 @@ fn page_turn(
             return create_page(&ws, window, cx);
         }
         // The page in front is drawn for its target, module and all; one
-        // being turned away from, by its page.
-        let target = shown
-            .clone()
-            .filter(|t| turn_key(Some(t)) == *key)
-            .or_else(|| Target::from_key(key));
+        // being turned away from, by its page. The halves swapped, that is
+        // drawn in the other half already: one editor is not drawn twice in
+        // a frame (its screen-reader nodes would have one id twice).
+        let shown = shown.clone().filter(|t| turn_key(Some(t)) == *key);
+        if shown.is_none() && beside.as_ref() == Some(key) {
+            return div().into_any_element();
+        }
+        let target = shown.or_else(|| Target::from_key(key));
         paper(&ws, target.as_ref(), look, window, cx)
     })
 }

@@ -525,11 +525,9 @@ fn stop_finishes_current_write_and_cancels_unstarted_calls() {
     assert_eq!(receipts.len(), 1);
     assert_eq!(receipts[0].call, "write-1");
     let log = events(f.ws.library(), &session, 0).unwrap();
-    assert!(
-        !log.iter().any(
-            |entry| matches!(&entry.event, Event::ToolStarted { call } if call.id == "write-2")
-        )
-    );
+    assert!(!log.iter().any(
+        |entry| matches!(&entry.event, Event::ToolStarted { call, .. } if call.id == "write-2")
+    ));
     assert!(log.iter().any(|entry| matches!(&entry.event, Event::ToolFinished { result } if result.call == "write-2" && result.status == ToolStatus::Cancelled)));
     assert!(
         !log.iter()

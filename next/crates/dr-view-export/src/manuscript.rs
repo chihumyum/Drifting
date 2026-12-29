@@ -8,7 +8,7 @@ use std::time::SystemTime;
 
 use base64::Engine as _;
 use dr_export::v3::{Outline, TreeNode};
-use dr_export::{Cover, Format, Labels, Options};
+use dr_export::{Cover, Format, Labels, LostImage, Options};
 use dr_i18n::{I18n, keys};
 use dr_ui::components::{
     Button, Dialog, Loading, SandCell, Segmented, Switch, paper, scroll_within,
@@ -43,9 +43,18 @@ pub enum Busy {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Feedback {
-    Saved,
+    Saved(Shortfall),
     Failed(String),
     CoverFailed(String),
+}
+
+/// What a written file goes without.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Shortfall {
+    /// Pictures whose file is not on this computer.
+    pub images: Vec<LostImage>,
+    /// Characters no installed font can draw (a PDF).
+    pub undrawn: Vec<char>,
 }
 
 pub struct ManuscriptState {
@@ -428,7 +437,7 @@ impl ManuscriptState {
                         })
                         .await;
                     match written {
-                        Ok(()) => cx.update(|cx| to.finish(cx)).await.then_some(Ok(())),
+                        Ok(short) => cx.update(|cx| to.finish(cx)).await.then_some(Ok(short)),
                         Err(error) => Some(Err(error)),
                     }
                 }
@@ -440,7 +449,7 @@ impl ManuscriptState {
                     m.busy = None;
                     m.feedback = match result {
                         None => None,
-                        Some(Ok(())) => Some(Feedback::Saved),
+                        Some(Ok(short)) => Some(Feedback::Saved(short)),
                         Some(Err(error)) => {
                             log::warn!("export: {error}");
                             Some(Feedback::Failed(error))
@@ -526,6 +535,38 @@ fn option_labels(i18n: &I18n) -> std::collections::BTreeMap<String, String> {
     .collect()
 }
 
+/// 「已导出」, and what the file goes without.
+pub fn saved_text(i18n: &I18n, short: &Shortfall) -> String {
+    /// More would push the dialog off the screen; the count says how many.
+    const NAMED: usize = 5;
+    let mut lines = vec![i18n.t(mx::SAVED).to_owned()];
+    if !short.images.is_empty() {
+        lines.push(i18n.plural(
+            keys::export_shortfall::IMAGES,
+            short.images.len() as u64,
+            &[],
+        ));
+        lines.extend(short.images.iter().take(NAMED).map(|image| {
+            [image.chapter.as_str(), image.name.as_str()]
+                .into_iter()
+                .filter(|part| !part.is_empty())
+                .collect::<Vec<_>>()
+                .join(" / ")
+        }));
+        if short.images.len() > NAMED {
+            lines.push("…".into());
+        }
+    }
+    if !short.undrawn.is_empty() {
+        let mut letters: String = short.undrawn.iter().take(40).collect();
+        if short.undrawn.len() > 40 {
+            letters.push('…');
+        }
+        lines.push(i18n.fmt(keys::export_shortfall::UNDRAWN, &[("letters", &letters)]));
+    }
+    lines.join("\n")
+}
+
 /// Reads, lays out and writes the manuscript (off the main thread).
 #[allow(clippy::too_many_arguments)]
 fn write(
@@ -537,7 +578,7 @@ fn write(
     preferred_font: Option<String>,
     format: Format,
     path: &std::path::Path,
-) -> Result<(), String> {
+) -> Result<Shortfall, String> {
     let manuscript = dr_export::read_manuscript(
         lib,
         book,
@@ -548,8 +589,12 @@ fn write(
         SystemTime::now(),
     )
     .map_err(|e| e.to_string())?;
-    let bytes = dr_export::render(&manuscript, format)?;
-    dr_export::write_file(path, &bytes).map_err(|e| e.to_string())
+    let made = dr_export::render_reporting(&manuscript, format)?;
+    dr_export::write_file(path, &made.bytes).map_err(|e| e.to_string())?;
+    Ok(Shortfall {
+        images: manuscript.lost,
+        undrawn: made.undrawn,
+    })
 }
 
 fn thumbnail(cover: &Cover) -> Option<Arc<gpui::Image>> {
@@ -811,29 +856,47 @@ pub(crate) fn render(
                         .text_color(p.ink(1).solid())
                         .child(only_label.clone())
                         .child(
-                            div()
-                                .id("export-only-book-prose-toggle")
-                                .role(gpui::Role::CheckBox)
-                                .aria_label(only_label)
-                                .aria_toggled(if only_on {
-                                    gpui::Toggled::True
-                                } else {
-                                    gpui::Toggled::False
-                                })
-                                .child(
-                                    Switch::new("export-only-book-prose", only_on)
-                                        .disabled(running)
-                                        .on_change(move |on, _, cx| {
-                                            flip_only.update(cx, |d, cx| {
-                                                if let Some(m) = d.manuscript_mut() {
-                                                    m.set_only_book_prose(on);
-                                                }
-                                                cx.notify();
-                                            })
-                                        }),
-                                ),
+                            Switch::new("export-only-book-prose", only_on)
+                                .label(only_label)
+                                .disabled(running)
+                                .on_change(move |on, _, cx| {
+                                    flip_only.update(cx, |d, cx| {
+                                        if let Some(m) = d.manuscript_mut() {
+                                            m.set_only_book_prose(on);
+                                        }
+                                        cx.notify();
+                                    })
+                                }),
                         ),
                 );
+                let left_out = &outline.discarded;
+                if m.only_book_prose && !(m.book_is_empty() && left_out.is_empty()) {
+                    // How many go in, and how many the author gave up do not.
+                    let count = outline.entries.len();
+                    let mut text = i18n.plural(
+                        keys::k4_book::ENTRY_COUNT,
+                        count as u64,
+                        &[("count", &count)],
+                    );
+                    if !left_out.is_empty() {
+                        text = format!(
+                            "{text} · {}",
+                            i18n.plural(
+                                keys::export_shortfall::DISCARDED,
+                                left_out.len() as u64,
+                                &[]
+                            )
+                        );
+                    }
+                    scope = scope.child(
+                        div()
+                            .debug_selector(|| "export-book-count".into())
+                            .font_role(Role::Index)
+                            .type_px(s.caption, s.line_caption)
+                            .text_color(p.muted().solid())
+                            .child(SharedString::from(text)),
+                    );
+                }
                 if m.book_is_empty() {
                     scope = scope.child(
                         div()
@@ -967,27 +1030,17 @@ pub(crate) fn render(
                         .justify_between()
                         .child(titles_label.clone())
                         .child(
-                            div()
-                                .id("export-entry-titles-toggle")
-                                .role(gpui::Role::CheckBox)
-                                .aria_label(titles_label)
-                                .aria_toggled(if titles_on {
-                                    gpui::Toggled::True
-                                } else {
-                                    gpui::Toggled::False
-                                })
-                                .child(
-                                    Switch::new("export-entry-titles", titles_on)
-                                        .disabled(running)
-                                        .on_change(move |on, _, cx| {
-                                            flip_titles.update(cx, |d, cx| {
-                                                if let Some(m) = d.manuscript_mut() {
-                                                    m.entry_titles = on;
-                                                }
-                                                cx.notify();
-                                            })
-                                        }),
-                                ),
+                            Switch::new("export-entry-titles", titles_on)
+                                .label(titles_label)
+                                .disabled(running)
+                                .on_change(move |on, _, cx| {
+                                    flip_titles.update(cx, |d, cx| {
+                                        if let Some(m) = d.manuscript_mut() {
+                                            m.entry_titles = on;
+                                        }
+                                        cx.notify();
+                                    })
+                                }),
                         ),
                 )
                 .font_role(Role::Ui)
@@ -1065,7 +1118,7 @@ pub(crate) fn render(
 
     let status = match (&m.busy, &m.feedback) {
         (Some(Busy::Export), _) => Some((t(mx::EXPORTING), p.ink(2))),
-        (_, Some(Feedback::Saved)) => Some((t(mx::SAVED), p.ink(2))),
+        (_, Some(Feedback::Saved(short))) => Some((saved_text(i18n, short).into(), p.ink(2))),
         (_, Some(Feedback::Failed(_))) => Some((t(mx::FAILED), p.danger)),
         (_, Some(Feedback::CoverFailed(_))) => Some((t(mx::COVER_FAILED), p.danger)),
         _ => None,
@@ -1122,6 +1175,21 @@ fn row_label(node: &TreeNode, i18n: &I18n) -> String {
     } else {
         node.title.clone()
     }
+}
+
+/// 「已弃用」 beside the title of an entry with that writing status.
+fn discarded_tag(node: &TreeNode, i18n: &I18n, theme: &Theme) -> Option<gpui::Div> {
+    let s = theme.scale;
+    node.discarded.then(|| {
+        div()
+            .flex_none()
+            .font_role(Role::Index)
+            .type_px(s.caption, s.line_caption)
+            .text_color(theme.palette.muted().solid())
+            .child(SharedString::from(
+                i18n.t(keys::editor_top_bar::status::DISCARDED).to_owned(),
+            ))
+    })
 }
 
 /// The tick at a row's end: a check when all of it is ticked, a short bar
@@ -1234,6 +1302,7 @@ fn node_row(
     .mark(entry_mark(node.mark.as_deref(), &node.id))
     .color_opt(node.color.as_deref().and_then(color_of))
     .disabled(tree_disabled)
+    .children(discarded_tag(node, i18n, theme))
     .child(tick(format!("export-tick-{}", node.id), label, state, p))
     .on_click(move |_, _, cx| {
         toggle.update(cx, |d, cx| {
@@ -1279,6 +1348,7 @@ fn hung_row(
     .mark(entry_mark(node.mark.as_deref(), &node.id))
     .color_opt(node.color.as_deref().and_then(color_of))
     .disabled(tree_disabled)
+    .children(discarded_tag(node, i18n, theme))
     .child(tick(
         format!("export-hung-tick-{host}-{}", node.id),
         label,

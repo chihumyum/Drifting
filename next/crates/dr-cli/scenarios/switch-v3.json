@@ -391,9 +391,6 @@
       "input": {
         "book": "${source.book}",
         "all": true
-      },
-      "expect": {
-        "/[template=tpl-act-track]/title": "幕"
       }
     },
     {

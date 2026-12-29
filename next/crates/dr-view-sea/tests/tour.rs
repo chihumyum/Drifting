@@ -13,8 +13,9 @@ use std::time::{Duration, Instant};
 use dr_ui::anim;
 use dr_view_sea::tour::{self, Shortcut, TourState, anchor, geometry, ids};
 use gpui::{
-    Bounds, Context, Entity, IntoElement, Modifiers, ParentElement as _, Pixels, Render, Size,
-    Styled as _, TestAppContext, VisualTestContext, Window, div, point, px, size,
+    AppContext as _, Bounds, Context, Entity, Focusable as _, IntoElement, Modifiers,
+    ParentElement as _, Pixels, Render, Size, Styled as _, TestAppContext, VisualTestContext,
+    Window, div, point, px, size,
 };
 
 /// A workspace reduced to its marked controls.
@@ -30,6 +31,8 @@ struct Mock {
     /// Where the first left Panel Tab label starts.
     tabs_at: f32,
     covered: bool,
+    /// A text the author can write in.
+    text: Option<Entity<dr_ui::input::TextField>>,
 }
 
 impl Default for Mock {
@@ -42,6 +45,7 @@ impl Default for Mock {
             anything: true,
             tabs_at: 40.0,
             covered: false,
+            text: None,
         }
     }
 }
@@ -90,7 +94,8 @@ impl Render for Mock {
                 .child(anchor(ids::TIMELINE_TOGGLE, at(1500.0, 1040.0, 28.0, 28.0)))
                 .child(anchor(ids::LEFT_MOONS, at(300.0, 4.0, 44.0, 32.0)));
         }
-        root.children(tour::layer(self.covered, window, cx))
+        root.children(self.text.clone())
+            .children(tour::layer(self.covered, window, cx))
     }
 }
 
@@ -341,6 +346,71 @@ fn esc_skips_it_and_it_counts_as_seen(cx: &mut TestAppContext) {
     assert!(seen(cx));
 }
 
+/// It comes up while the author writes: what they type goes on into the
+/// text (X-saf2-9: the card took the keyboard, and the words were lost). A
+/// press on the card gives it the keyboard, and the text has it back when
+/// the tour ends.
+#[gpui::test]
+fn it_leaves_the_keyboard_in_a_text(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx, Mock::default());
+    let text = view.update_in(cx, |mock, window, cx| {
+        let text = cx.new(|cx| dr_ui::input::TextField::new("text", window, cx));
+        window.focus(&text.focus_handle(cx), cx);
+        mock.text = Some(text.clone());
+        cx.notify();
+        text
+    });
+    frames(cx, 1);
+    cx.simulate_input("雨夜");
+    // Its card glides in: hold the clock.
+    anim::freeze(Some(Instant::now()));
+    let first = start(cx);
+    assert_eq!(first.id, "tabs");
+    cx.simulate_input("钟停了");
+    frames(cx, 2);
+    assert_eq!(text.read_with(cx, |t, _| t.text().to_owned()), "雨夜钟停了");
+    assert_eq!(current(cx).unwrap().id, "tabs");
+    cx.simulate_click(
+        point(
+            first.card.right() - px(22.0),
+            first.card.bottom() - px(23.0),
+        ),
+        Modifiers::default(),
+    );
+    frames(cx, 3);
+    anim::freeze(None);
+    assert_ne!(current(cx).unwrap().id, "tabs");
+    cx.simulate_keystrokes("escape");
+    frames(cx, 2);
+    assert!(!running(cx));
+    assert!(cx.update(|window, cx| text.focus_handle(cx).is_focused(window)));
+}
+
+/// Y-r2d-3: the text took the keyboard after the card had come up (a new
+/// entry's title); Skip gives it back to the text.
+#[gpui::test]
+fn skip_gives_the_keyboard_back_to_where_it_was_pressed_from(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx, Mock::default());
+    anim::freeze(Some(Instant::now()));
+    let card = start(cx).card;
+    let text = view.update_in(cx, |mock, window, cx| {
+        let text = cx.new(|cx| dr_ui::input::TextField::new("text", window, cx));
+        window.focus(&text.focus_handle(cx), cx);
+        mock.text = Some(text.clone());
+        cx.notify();
+        text
+    });
+    frames(cx, 2);
+    cx.simulate_click(
+        point(card.left() + px(22.0), card.bottom() - px(23.0)),
+        Modifiers::default(),
+    );
+    frames(cx, 2);
+    anim::freeze(None);
+    assert!(!running(cx));
+    assert!(cx.update(|window, cx| text.focus_handle(cx).is_focused(window)));
+}
+
 #[gpui::test]
 fn the_cards_buttons_walk_and_skip(cx: &mut TestAppContext) {
     let (_, cx) = open(
@@ -533,4 +603,32 @@ fn it_never_runs_off_the_window() {
         tall,
         point(px(300.0 + geometry::CARD_GAP), px(geometry::CARD_MARGIN))
     );
+}
+
+/// X-edt2-7: from the second step on, 「下一步」 stood out of the card in the
+/// languages whose words are longer.
+#[gpui::test]
+fn the_buttons_stay_in_the_card_in_every_language(cx: &mut TestAppContext) {
+    let (_, cx) = open(cx, Mock::default());
+    start(cx);
+    for locale in dr_i18n::Locale::ALL {
+        cx.update(|window, cx| {
+            dr_shell::Strings::install(locale, cx);
+            window.refresh();
+        });
+        cx.dispatch_action(tour::Next);
+        frames(cx, 4);
+        // The card may still be on its way there: measured from its first
+        // button, as wide as the card within its padding.
+        let left = cx.debug_bounds("tour-skip").unwrap().left();
+        for button in ["tour-skip", "tour-back", "tour-next"] {
+            let right = cx.debug_bounds(button).unwrap().right() - left;
+            assert!(
+                right <= px(tour::CARD_WIDTH - 28.0),
+                "{locale:?} {button} ends {right:?} in"
+            );
+        }
+        cx.dispatch_action(tour::Back);
+        frames(cx, 4);
+    }
 }

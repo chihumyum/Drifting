@@ -8,10 +8,14 @@
 //! - ATX (`#`) and setext (`===`, `---`) headings; levels 4–6 become H3
 //!   (the editor has three heading levels);
 //! - blockquotes (nested ones are one quote), thematic breaks as rules;
-//! - list items become paragraphs (task markers `[ ]`, `[x]` dropped);
+//! - list items become paragraphs (task markers `[ ]`, `[x]` dropped); a
+//!   number that is not a list counting on from 1 is the author's word (the
+//!   year in `1986. …`) and stays;
 //! - fenced and indented code becomes a paragraph, one line per line;
 //! - a table's cells become paragraphs, row by row;
-//! - link reference definitions are used and leave the text;
+//! - link reference definitions that are used leave the text (one nobody
+//!   refers to stays, and a footnote is no definition);
+//! - the properties (`---`) at the head of a file are dropped, and it says so;
 //! - inline: `**`/`__` bold, `*`/`_` italic, `~~`/`~` strike (CommonMark's
 //!   delimiter rules), `[text](url)`, `[text][ref]`, `<url>` and bare
 //!   `http(s)://` / `www.` addresses as links (only web and mail links keep
@@ -37,12 +41,52 @@ enum Raw {
     Table(Vec<Vec<String>>),
     Rule,
     Code(Vec<String>),
+    /// A link's definition: its label, and the line it is.
+    Definition(String, String),
 }
 
 type Defs = HashMap<String, String>;
 
 pub(super) fn parse(text: &str, warnings: &mut Vec<ImportWarning>) -> Vec<Block> {
-    read(text, warnings, false)
+    let body = after_properties(text);
+    if body.is_some() {
+        warnings.push(ImportWarning::PropertiesDropped);
+    }
+    read(body.unwrap_or(text), warnings, false)
+}
+
+/// The text below the properties (`key: value` lines between two `---`) a
+/// file starts with; `None` when it starts with none. A draft can start with
+/// a rule too: a blank line or a heading before any property is not one, and
+/// neither are lines whose names all have a space in them (「She said: come
+/// in.」).
+fn after_properties(text: &str) -> Option<&str> {
+    let (opening, mut rest) = text.strip_prefix("---")?.split_once('\n')?;
+    if !opening.trim_end().is_empty() {
+        return None;
+    }
+    let mut any = false;
+    let mut named = false;
+    loop {
+        let (line, below) = rest.split_once('\n').unwrap_or((rest, ""));
+        let line = line.trim_end();
+        if matches!(line, "---" | "...") {
+            return named.then_some(below);
+        }
+        let name = line.split_once(':').and_then(|(name, value)| {
+            (!name.is_empty() && (value.is_empty() || value.starts_with(' '))).then_some(name)
+        });
+        let inside = line.is_empty() || line.starts_with([' ', '\t', '-', '#']);
+        if name.is_none() && !(any && inside) {
+            return None;
+        }
+        any = true;
+        named |= name.is_some_and(|name| !name.contains(char::is_whitespace));
+        if below.is_empty() {
+            return None;
+        }
+        rest = below;
+    }
 }
 
 pub(super) fn for_mirror(text: &str) -> Vec<Block> {
@@ -78,7 +122,10 @@ pub(super) fn callout_kind(text: &str) -> Option<&str> {
 fn read(text: &str, warnings: &mut Vec<ImportWarning>, mirror: bool) -> Vec<Block> {
     let lines: Vec<String> = text.split('\n').map(expand_tabs).collect();
     let mut defs = Defs::new();
-    let raw = blocks(&lines, &mut defs, mirror);
+    let mut raw = blocks(&lines, &mut defs, mirror);
+    if !mirror {
+        keep_unused(&mut raw, &mut defs, &normalize_label(text));
+    }
     let mut images = 0;
     let mut out = Vec::new();
     convert(&raw, &defs, &mut images, &mut out, mirror);
@@ -86,6 +133,23 @@ fn read(text: &str, warnings: &mut Vec<ImportWarning>, mirror: bool) -> Vec<Bloc
         warnings.push(ImportWarning::ImagesDropped(images));
     }
     out
+}
+
+/// A definition nothing in `source` refers to is a line of the author's
+/// (`[注]: …`), not an address.
+fn keep_unused(raw: &mut [Raw], defs: &mut Defs, source: &str) {
+    for r in raw {
+        match r {
+            Raw::Definition(label, line)
+                if source.matches(&format!("[{label}]")).take(2).count() < 2 =>
+            {
+                defs.remove(label);
+                *r = Raw::Para(std::mem::take(line));
+            }
+            Raw::Quote(inner) | Raw::Callout(_, inner) => keep_unused(inner, defs, source),
+            _ => {}
+        }
+    }
 }
 
 /// Tabs before the first other character as spaces to the next stop of 4.
@@ -174,25 +238,25 @@ fn fence(line: &str, mirror: bool) -> Option<(char, usize)> {
     Some((c, n))
 }
 
-/// A list item's marker: (content column, is it ordered and not 1).
-fn list_item(line: &str, mirror: bool) -> Option<(usize, bool)> {
+/// A list item's marker: (content column, the number of an ordered one).
+fn list_item(line: &str, mirror: bool) -> Option<(usize, Option<u64>)> {
     let ind = indent(line);
     if ind > 3 {
         return None;
     }
     let s = &line[ind..];
-    let (marker_len, late) = if s.starts_with(['-', '+', '*']) {
-        (1, false)
+    let (marker_len, number) = if s.starts_with(['-', '+', '*']) {
+        (1, None)
     } else {
         let digits = s.chars().take_while(|c| c.is_ascii_digit()).count();
         if !(1..=9).contains(&digits) || !s[digits..].starts_with(['.', ')']) {
             return None;
         }
-        (digits + 1, s[..digits].parse::<u64>().ok() != Some(1))
+        (digits + 1, s[..digits].parse::<u64>().ok())
     };
     let rest = &s[marker_len..];
     if rest.is_empty() {
-        return Some((ind + marker_len + 1, late));
+        return Some((ind + marker_len + 1, number));
     }
     if !rest.starts_with(' ') {
         return None;
@@ -203,7 +267,7 @@ fn list_item(line: &str, mirror: bool) -> Option<(usize, bool)> {
     } else {
         spaces
     };
-    Some((ind + marker_len + pad, late))
+    Some((ind + marker_len + pad, number))
 }
 
 /// `[label]: destination "title"`.
@@ -212,7 +276,8 @@ fn definition(line: &str, mirror: bool) -> Option<(String, String)> {
         return None;
     }
     let s = line.trim_matches(|c| syntax_space(c, mirror));
-    let rest = s.strip_prefix('[')?;
+    // `[^1]: …` is a footnote.
+    let rest = s.strip_prefix('[').filter(|r| !r.starts_with('^'))?;
     let close = if mirror {
         let chars: Vec<_> = s.chars().collect();
         let index = closing_bracket(&chars, 0)?;
@@ -302,6 +367,9 @@ fn blocks(lines: &[String], defs: &mut Defs, mirror: bool) -> Vec<Raw> {
     let mut para: Vec<String> = Vec::new();
     // Inside a list item: its content column (deeper lines are its content).
     let mut item_col: Option<usize> = None;
+    // The last number at each indent of the list under way, and whether its
+    // items keep them.
+    let mut numbers: HashMap<usize, (u64, bool)> = HashMap::new();
     let close = |para: &mut Vec<String>, out: &mut Vec<Raw>| {
         if !para.is_empty() {
             out.push(Raw::Para(para.join("\n")));
@@ -429,10 +497,35 @@ fn blocks(lines: &[String], defs: &mut Defs, mirror: bool) -> Vec<Raw> {
             }
             continue;
         }
-        if let Some((col, late)) = list_item(line, mirror)
-            && !(late && !para.is_empty())
+        // A footnote's words are a paragraph of their own.
+        if !mirror
+            && indent(line) <= 3
+            && line.trim_start().starts_with("[^")
+            && line.contains("]:")
         {
             close(&mut para, &mut out);
+        }
+        // Within a paragraph (of the list item too) only 1 starts a list; a
+        // line beside the item's words is the list's next item, whatever its
+        // number.
+        let beside = item_col.is_some() && line.len() == lines[i].len();
+        if let Some((col, number)) = list_item(line, mirror)
+            && (para.is_empty() || beside || number.is_none_or(|n| n == 1))
+        {
+            close(&mut para, &mut out);
+            if item_col.is_none() {
+                numbers.clear();
+            }
+            let at = indent(&lines[i]);
+            let kept = match (number, numbers.get(&at)) {
+                (None | Some(1), _) => false,
+                (Some(n), Some(&(last, kept))) if n == last || n == last + 1 => kept,
+                (Some(_), _) => true,
+            };
+            match number {
+                Some(n) => numbers.insert(at, (n, kept)),
+                None => numbers.remove(&at),
+            };
             let content = line.get(col.min(line.len())..).unwrap_or("");
             let content = content.trim_start_matches(|c| syntax_space(c, mirror));
             let content = ["[ ] ", "[x] ", "[X] "]
@@ -442,6 +535,11 @@ fn blocks(lines: &[String], defs: &mut Defs, mirror: bool) -> Vec<Raw> {
             // Columns stripped off this line already (a nested item).
             let stripped = lines[i].len() - line.len();
             item_col = Some(stripped + col);
+            let content = if kept && !mirror {
+                line.trim_start()
+            } else {
+                content
+            };
             if !content.trim_matches(|c| syntax_space(c, mirror)).is_empty() {
                 para.push(content.to_owned());
             }
@@ -450,7 +548,8 @@ fn blocks(lines: &[String], defs: &mut Defs, mirror: bool) -> Vec<Raw> {
         }
         if para.is_empty() {
             if let Some((label, dest)) = definition(line, mirror) {
-                defs.entry(label).or_insert(dest);
+                defs.entry(label.clone()).or_insert(dest);
+                out.push(Raw::Definition(label, line.trim().to_owned()));
                 i += 1;
                 continue;
             }
@@ -559,6 +658,7 @@ fn convert(raw: &[Raw], defs: &Defs, images: &mut usize, out: &mut Vec<Block>, m
                 header: false,
             }),
             Raw::Rule => out.push(Block::Break),
+            Raw::Definition(..) => {}
             Raw::Code(lines) => {
                 let text = lines.join("\n");
                 if !text.trim().is_empty() {
@@ -1512,6 +1612,81 @@ mod tests {
         assert_eq!(got[8], para(vec![run("a")]));
         assert!(runs_of(&got[9])[0].bold);
         assert_eq!(got.len(), 10);
+    }
+
+    fn texts(text: &str) -> Vec<String> {
+        md(text)
+            .iter()
+            .map(|b| runs_of(b).iter().map(|r| r.text.as_str()).collect())
+            .collect()
+    }
+
+    /// Items written on lines of their own are paragraphs of their own
+    /// (EXP-031); a number that is no place in a list is a word (EXP-033).
+    #[test]
+    fn numbered_items_part_and_a_year_is_no_marker() {
+        assert_eq!(texts("1. 灯油\n2. 火柴\n3. 绳子"), ["灯油", "火柴", "绳子"]);
+        assert_eq!(texts("1. 甲\n\n2. 乙\n\n3. 丙"), ["甲", "乙", "丙"]);
+        assert_eq!(texts("5. 戊\n6. 己"), ["5. 戊", "6. 己"]);
+        assert_eq!(
+            texts("1. 甲\n   1. 子\n   2. 丑\n   3. 寅\n2. 乙"),
+            ["甲", "子", "丑", "寅", "乙"]
+        );
+        assert_eq!(texts("- 甲\n- 乙\n1. 丙\n2. 丁"), ["甲", "乙", "丙", "丁"]);
+        assert_eq!(texts("1986. 那一年"), ["1986. 那一年"]);
+        assert_eq!(
+            texts("1. 甲\n2. 乙\n\n1986. 那一年"),
+            ["甲", "乙", "1986. 那一年"]
+        );
+        // Within a paragraph a number is a word, as before.
+        assert_eq!(texts("他说\n5. 不算"), ["他说 5. 不算"]);
+    }
+
+    #[test]
+    fn footnotes_and_lines_that_look_like_addresses_stay() {
+        assert_eq!(
+            texts("他说过[^1]。\n\n[^1]: 这是没有空格的脚注\n[^2]: 有 空格的"),
+            [
+                "他说过[^1]。",
+                "[^1]: 这是没有空格的脚注",
+                "[^2]: 有 空格的"
+            ]
+        );
+        assert_eq!(texts("[注]: 见下文"), ["[注]: 见下文"]);
+        assert_eq!(
+            texts("看[那里]。\n\n[那里]: https://e.example"),
+            ["看那里。"]
+        );
+    }
+
+    #[test]
+    fn the_properties_of_a_file_are_dropped_with_a_word() {
+        let read = |text: &str| {
+            let mut warnings = Vec::new();
+            (parse(text, &mut warnings).len(), warnings)
+        };
+        let dropped = vec![ImportWarning::PropertiesDropped];
+        assert_eq!(
+            read("---\ntitle: 头\ntags:\n  - a\n---\n\n# 题\n\n正文"),
+            (2, dropped.clone())
+        );
+        assert_eq!(read("---\ntitle: 头\n---"), (0, dropped.clone()));
+        assert_eq!(
+            read("---\ndate created: 2026\n\n# 注\ntags: []\n---\n正文"),
+            (1, dropped)
+        );
+        // A rule at the top of the text is a rule.
+        assert_eq!(read("---\n\n正文\n\n---\n\n后文"), (4, vec![]));
+        assert_eq!(read("---\n他说：好。\n---\n"), (2, vec![]));
+        for text in [
+            "---\n\n# One\n\nShe said: come in.\n\nPS: no.\n\n---\n\nTwo",
+            "---\n# One\nPS: no.\n---\nTwo",
+            "---\nShe said: come in.\n---\nPS: no.\n---\n",
+        ] {
+            let (blocks, warnings) = read(text);
+            assert!(blocks > 2 && warnings.is_empty(), "{text}: {blocks}");
+        }
+        assert_eq!(read("---"), (1, vec![]));
     }
 
     #[test]

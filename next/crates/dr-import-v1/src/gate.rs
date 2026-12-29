@@ -14,7 +14,8 @@ use crate::legacy::{Freshness, ProseKind, ProseOwner, SyncBlockers};
 /// Where the last 0.1 release is published (`docs/releasing.md`). Once this
 /// client is released, `releases/latest` is this client: the release puts the
 /// final 0.1 tag's page here (`script/check-release` asks for it).
-pub const LAST_RELEASE_URL: &str = "https://github.com/chihumyum/Drifting/releases/latest";
+pub const LAST_RELEASE_URL: &str =
+    "https://github.com/chihumyum/Drifting/releases/tag/v0.1.0-alpha.17";
 
 /// Placeholder message keys of the gate and the receipt (dr-i18n is not
 /// built yet; F6 renders them in nine languages).
@@ -58,6 +59,21 @@ pub struct BodyRef {
     /// A node body that is an idea (构想), not a chapter; filled in by the
     /// caller.
     pub drift: bool,
+}
+
+impl BodyRef {
+    /// `owner`'s body, its titles still to be filled in.
+    pub(crate) fn of(owner: &ProseOwner) -> BodyRef {
+        BodyRef {
+            book: owner.project_id.clone(),
+            kind: owner.kind,
+            doc: owner.old_doc_id(),
+            freshness: owner.freshness,
+            title: None,
+            book_name: None,
+            drift: false,
+        }
+    }
 }
 
 /// Why the gate stops.
@@ -151,15 +167,7 @@ impl Gate {
                 } else {
                     &mut doubtful
                 };
-                list.push(BodyRef {
-                    book: o.project_id.clone(),
-                    kind: o.kind,
-                    doc: o.old_doc_id(),
-                    freshness: o.freshness,
-                    title: None,
-                    book_name: None,
-                    drift: false,
-                });
+                list.push(BodyRef::of(o));
             }
         }
         for list in [&mut doubtful, &mut trashed] {

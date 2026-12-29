@@ -1,0 +1,14 @@
+{
+  "settings": {
+    "agent": {
+      "mcpAccess": {
+        "local": "Apenas acesso local. Mantenha Drifting aberto; o acesso pausa enquanto você está em “Todos os projetos”. Revogar bloqueia novas solicitações imediatamente; alterações confirmadas permanecem."
+      }
+    },
+    "editor": {
+      "font_error_format": "Apenas arquivos TTF e OTF são aceitos.",
+      "font_import_help": "Aceita fontes regulares ou variáveis TTF e OTF de até 64 MB.",
+      "font_scope_desc": "Aplica-se ao texto e à prévia tipográfica. Títulos, resumos, campos, barras laterais e diálogos mantêm a fonte deles. Fica salvo só neste dispositivo e não sincroniza com a conta."
+    }
+  }
+}

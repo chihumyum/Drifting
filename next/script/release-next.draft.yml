@@ -145,6 +145,10 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # CFBundleVersion is how many commits there are.
+          fetch-depth: 0
+          filter: blob:none
       - uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de # master, toolchain input
         with:
           toolchain: 1.100.0
@@ -263,6 +267,9 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "$MOUNTED"
           spctl --assess --type execute --verbose=2 "$MOUNTED"
           test "$(plutil -extract CFBundleIdentifier raw "$MOUNTED/Contents/Info.plist")" = cc.drifting.client
+          # The layered icon, for the light, dark and tinted looks.
+          test "$(plutil -extract CFBundleIconName raw "$MOUNTED/Contents/Info.plist")" = icon
+          test -f "$MOUNTED/Contents/Resources/Assets.car"
           hdiutil detach "$RUNNER_TEMP/drifting-dmg"
       # The trusted comment of the signature names the file, with its
       # version, which the new client checks against the manifest (M42).
@@ -529,8 +536,11 @@ jobs:
       - name: Upload the installers and update.json
         run: |
           gh release download "$GITHUB_REF_NAME" -p SHA256SUMS.txt -D release-manifest
-          (cd release-manifest && sha256sum ./update.json) >> release-manifest/SHA256SUMS.txt
-          (cd windows-release && sha256sum ./*) >> release-manifest/SHA256SUMS.txt
+          # A run of this job alone finds its own lines there already.
+          { grep -v -e ' \./update\.json$' -e '-setup\.exe\(\.sig\)\{0,1\}$' release-manifest/SHA256SUMS.txt || true; } > release-manifest/SHA256SUMS.next
+          (cd release-manifest && sha256sum ./update.json) >> release-manifest/SHA256SUMS.next
+          (cd windows-release && sha256sum ./*) >> release-manifest/SHA256SUMS.next
+          mv release-manifest/SHA256SUMS.next release-manifest/SHA256SUMS.txt
           # The installers first: update.json must never name a file the
           # draft does not have yet.
           gh release upload "$GITHUB_REF_NAME" windows-release/* --clobber

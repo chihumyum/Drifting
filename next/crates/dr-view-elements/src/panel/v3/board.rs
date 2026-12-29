@@ -12,7 +12,9 @@
 //! - **Dragging a card changes the tree's one order** (7 甲), by the left
 //!   tree's own commands (`entry.move`, `membership.add`, …, undone as
 //!   they are): in its own section it changes the order (the left column
-//!   follows); into another section it moves house into that level; with ⌥
+//!   follows), before or after the card it is let go on by which side of it
+//!   (cards stand side by side; one under the other, by its upper or lower
+//!   half); into another section it moves house into that level; with ⌥
 //!   held it is hung there, living where it lived; on the middle of a level's
 //!   card it goes into that level. The places cards were once dragged to
 //!   (`layout:<book>` under `root`, `book` or a level, `board`) are read and
@@ -119,6 +121,24 @@ const HEAD_CARD_GAP: f32 = CARD_GAP / 2.0;
 const TITLE_PAD: (f32, f32, f32) = (9.0, 12.0, 8.0);
 /// The insertion line a drag shows between two cards.
 const DROP_LINE: f32 = 2.0;
+
+/// Which side of a card at `bounds` the pointer is on: before it or after it,
+/// or into it (the middle of a level's). `across`: cards stand side by side,
+/// so left is before and right is after.
+fn card_slot(bounds: Bounds<Pixels>, at: Point<Pixels>, is_level: bool, across: bool) -> DropSlot {
+    if !across {
+        return drop_slot_at(bounds, at, is_level, false, true);
+    }
+    let edge = if is_level { 0.25 } else { 0.5 };
+    let x = (at.x - bounds.left()) / bounds.size.width.max(px(1.0));
+    if x < edge {
+        DropSlot::Before
+    } else if x >= 1.0 - edge {
+        DropSlot::After
+    } else {
+        DropSlot::Into
+    }
+}
 /// A card's mark.
 const MARK: f32 = 14.0;
 /// The width a board is laid out at until it was measured.
@@ -1210,6 +1230,7 @@ impl LevelDisplay {
             ..
         } = laid;
         // Only the cards on or near the board's window are built.
+        let across = columns.len() > 1;
         let mut cells: Vec<Option<AnyElement>> = section
             .cards
             .iter()
@@ -1217,7 +1238,7 @@ impl LevelDisplay {
             .map(|(card, layout)| {
                 layout
                     .near
-                    .then(|| self.board_card(card, &section, layout, window, cx))
+                    .then(|| self.board_card(card, &section, layout, across, window, cx))
             })
             .collect();
         let sel = format!(
@@ -1260,7 +1281,9 @@ impl LevelDisplay {
                     .flex()
                     .flex_row()
                     .items_start()
-                    .gap(px(CARD_GAP))
+                    // Half the room between two cards is each one's, so a
+                    // card let go there goes between them.
+                    .mx(px(-CARD_GAP / 2.0))
                     .children(columns.into_iter().map(|column| {
                         // A run of cards away from the window: one blank
                         // as tall as they and their gaps are.
@@ -1285,7 +1308,7 @@ impl LevelDisplay {
                         // not measured for its least width (r1206 P2).
                         div()
                             .flex_none()
-                            .w(px(card_w))
+                            .w(px(card_w + CARD_GAP))
                             .min_w_0()
                             .flex()
                             .flex_col()
@@ -1508,6 +1531,7 @@ impl LevelDisplay {
         card: &BoardCard,
         section: &Rc<BoardSection>,
         layout: &CardLayout,
+        across: bool,
         window: &mut Window,
         cx: &mut App,
     ) -> AnyElement {
@@ -1565,7 +1589,7 @@ impl LevelDisplay {
             let bounds = bounds.clone();
             move |window: &Window, cx: &App| {
                 bounds.read(cx).as_ref().map_or(DropSlot::After, |b| {
-                    drop_slot_at(*b, window.mouse_position(), is_level, false, true)
+                    card_slot(*b, window.mouse_position(), is_level, across)
                 })
             }
         };
@@ -1755,8 +1779,7 @@ impl LevelDisplay {
             .relative()
             .w_full()
             .min_h_0()
-            .pt(px(half))
-            .pb(px(half))
+            .p(px(half))
             .on_mouse_down(MouseButton::Left, move |event, _, cx| {
                 pressed.update(cx, |start, _| *start = Some(event.position));
             })
@@ -1773,7 +1796,7 @@ impl LevelDisplay {
                 if let Some(press) = *source.start.read(cx)
                     && let Some(bounds) = grab_bounds.read(cx).as_ref()
                 {
-                    drag.set_grab(f32::from(press.x - bounds.origin.x));
+                    drag.set_grab(f32::from(press.x - bounds.origin.x) - half);
                 }
                 let pill = Pill::new(ghost.clone()).mark(mark, color);
                 let at = window.mouse_position();
@@ -1790,12 +1813,20 @@ impl LevelDisplay {
                     can(drag, window, cx).1.is_some()
                 })
             })
-            // Before or after: a line in the gap above or under the card.
+            // Before or after: a line in the gap at that side of the card.
             .drag_over::<EntryDrag>(move |style, drag, window, cx| {
                 if drag.timeline_clip.is_some() || !drag.matches(&over_page) {
                     return style;
                 }
                 match over(drag, window, cx) {
+                    (DropSlot::Before, Some(_)) if across => style
+                        .pl(px(half - DROP_LINE))
+                        .border_l(px(DROP_LINE))
+                        .border_color(line),
+                    (DropSlot::After, Some(_)) if across => style
+                        .pr(px(half - DROP_LINE))
+                        .border_r(px(DROP_LINE))
+                        .border_color(line),
                     (DropSlot::Before, Some(_)) => style
                         .pt(px(half - DROP_LINE))
                         .border_t(px(DROP_LINE))

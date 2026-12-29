@@ -18,7 +18,7 @@
 3. **偏好同步协议与本机假服务（`dr-account::preferences` + `FakeAuthServer`）**：
    - 对接 `GET /api/account/v1/preferences` 与 `PUT /api/account/v1/preferences`。
    - 未改动过的本机默认值使用 `UNCHANGED_AT = "1970-01-01T00:00:00.000Z"`，只填补服务端缺失的键，绝不覆盖服务端已有改动。
-   - 切换账号时（`ledger.account_id` 从旧账号变为新账号）清空上一账号遗留的 `pending` 标记，防止把上一账号的改动带入新账号。
+   - 切换账号时（`ledger.account_id` 从旧账号变为新账号）清空上一账号遗留的 `pending` 标记，防止把上一账号的改动带入新账号。上一账号改过的项，本机沿用它的值，但记在账本的 `inherited` 里：新账号没有这一项时不替它写，等在新账号下改了、或新账号给了值才算新账号的（2026-12-28，以前会连值带时间写进新账号，再传到新账号的每台设备）。
    - 服务端按 key 取 `changedAt` 最晚的一方（LWW），若客户端 `changedAt` 晚于服务端时钟则夹到服务端时钟。
    - 遇到服务端返回 `404 Not Found` 时当不支持处理（`PreferenceEndpointStatus::Unsupported`），不报错、偏好留在本机。
 
@@ -61,4 +61,5 @@
 
 - 代码：`dr-account` 的 `Adopt`、`AccountService::sync_preferences_adopting`、`sync_preferences_with_client_adopting`；`dr-view-account` 的 `adopt_from_v1`（表在 `dr_shell::settings::v1`）。
 - 同时修了：收到 `null` 时只有不接受 `null` 的键才回到默认，`agent.max_model_rounds` 的「不限」（`null`）不再变成 50；`dr-view-agent` 的模型连接跟上设置里改了的迭代上限。
+- **没人选过的不算账号的**（2026-12-28）：另一台设备只是带着它的默认值上传过，这台设备读到时不当成「账号里选了这个」，各用各的默认值（手机登录后排版不再变成电脑的）。真的改过的照旧跟账号走。
 - 测试：`dr-account` `another_clients_value_stands_in_for_a_key_without_a_change_and_is_left_alone`、`dr-view-account` `the_01_clients_synced_preferences_are_adopted_and_left_in_the_bag`。

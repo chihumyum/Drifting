@@ -888,13 +888,7 @@ impl ChapterEditor {
         });
     }
 
-    /// Copy or cut over a selection holding embeds ([`crate::prose_files::copy`]).
-    /// Returns whether it handled the key.
-    fn note_copy(&mut self, cut: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        crate::prose_files::copy(self, cut, window, cx)
-    }
-
-    /// Paste a table, an image or image and PDF files
+    /// Paste a table, an image, image and PDF files or a section with them
     /// ([`crate::prose_files::paste`]). Returns whether it handled the key.
     fn note_paste(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         crate::prose_files::paste(self, window, cx)
@@ -1026,7 +1020,7 @@ impl Render for ChapterEditor {
             DragMoveEvent, ExternalPaths, InteractiveElement as _, ParentElement as _, Styled as _,
             prelude::FluentBuilder as _,
         };
-        use gpui_prose::input::actions::{Copy, Cut, Paste};
+        use gpui_prose::input::actions::Paste;
         let dropline = self
             .drop_gap
             .filter(|_| cx.has_active_drag())
@@ -1063,16 +1057,6 @@ impl Render for ChapterEditor {
             }))
             .on_drop(cx.listener(|this, drag: &crate::embeds::EmbedDrag, _, cx| {
                 this.drop_embed_drag(drag, None, cx);
-            }))
-            .capture_action(cx.listener(|this, _: &Copy, window, cx| {
-                if this.note_copy(false, window, cx) {
-                    cx.stop_propagation();
-                }
-            }))
-            .capture_action(cx.listener(|this, _: &Cut, window, cx| {
-                if this.note_copy(true, window, cx) {
-                    cx.stop_propagation();
-                }
             }))
             .capture_action(cx.listener(|this, _: &Paste, window, cx| {
                 if this.note_paste(window, cx) {

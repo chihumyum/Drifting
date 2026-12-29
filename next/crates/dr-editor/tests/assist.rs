@@ -164,6 +164,26 @@ fn typed_names_link_themselves_and_undo_with_the_typing(cx: &mut TestAppContext)
     assert_eq!(o.text(), "\n");
 }
 
+/// However many names one paragraph has: their links are one commit, joined
+/// to the typing they came from however long the author wrote.
+#[gpui::test]
+fn several_names_undo_with_the_typing_in_one_step(cx: &mut TestAppContext) {
+    let e = env();
+    let ye = element(&e, "叶青知", &[]);
+    let an = element(&e, "安娜", &[]);
+    let doc = chapter(&e, "一", "");
+    let mut o = open(cx, &e, &doc);
+    o.caret(0);
+    o.type_text("安娜和叶青知、安娜。");
+    // Longer than edits of one step may lie apart, as the pause before the
+    // links is.
+    std::thread::sleep(Duration::from_millis(600));
+    o.wait_links();
+    assert!(o.linked(0, &an) && o.linked(3, &ye) && o.linked(7, &an));
+    o.action(Undo);
+    assert_eq!(o.text(), "\n");
+}
+
 #[gpui::test]
 fn only_what_the_author_typed_in_is_linked(cx: &mut TestAppContext) {
     let e = env();
@@ -430,7 +450,9 @@ fn the_slash_menu_turns_the_paragraph(cx: &mut TestAppContext) {
     let doc = chapter(&e, "一", "");
     let mut o = open(cx, &e, &doc);
     o.caret(0);
-    o.type_text("码头/h2");
+    o.type_text("码头");
+    o.caret(0);
+    o.type_text("/h2");
     let rows = o.menu().unwrap().2;
     assert_eq!(rows, [MenuRow::Format(Format::H2)]);
     o.action(Newline);
@@ -441,7 +463,7 @@ fn the_slash_menu_turns_the_paragraph(cx: &mut TestAppContext) {
     assert_eq!(kind, BlockKind::H2);
     // A rule where the caret is, the caret after it.
     o.caret(2);
-    o.type_text("/分隔");
+    o.type_text(" /分隔");
     o.action(Newline);
     let (lines, rule, head) = o.editor.update(o.cx, |e, _| {
         let doc = &e.book().chapters[0].doc;
@@ -460,9 +482,38 @@ fn the_slash_menu_turns_the_paragraph(cx: &mut TestAppContext) {
             .map(|ix| format!("{:?}", doc.line(ix).block))
             .collect()
     });
-    assert_eq!(o.text(), "码头\n\n\n");
+    assert_eq!(o.text(), "码头 \n\n\n");
     assert!(rule && lines == 3, "{lines} {attrs:?}");
-    assert_eq!(head, 4, "the caret on the paragraph after the rule");
+    assert_eq!(head, 5, "the caret on the paragraph after the rule");
+}
+
+/// A word with a slash in it is a word: no menu comes up under it, and Enter
+/// after it is a new paragraph with every character still there.
+#[gpui::test]
+fn enter_after_a_word_with_a_slash_is_enter(cx: &mut TestAppContext) {
+    let e = env();
+    let doc = chapter(&e, "一", "");
+    let mut o = open(cx, &e, &doc);
+    o.caret(0);
+    let words = ["时速60km/h", "and/or", "1/2", "上/下", "见 http://a.com/b"];
+    for word in words {
+        o.type_text(word);
+        assert!(o.menu().is_none(), "{word}");
+        o.action(Newline);
+    }
+    assert_eq!(o.text(), format!("{}\n\n", words.join("\n")));
+    let kinds: Vec<BlockKind> = o.editor.update(o.cx, |e, _| {
+        let doc = &e.book().chapters[0].doc;
+        doc.lines().iter().map(|l| l.kind).collect()
+    });
+    assert!(kinds.iter().all(|k| *k == BlockKind::Body), "{kinds:?}");
+    // After a space it is the menu's, and with nothing by that name in it
+    // Enter is Enter.
+    o.type_text("雨夜 /没有这样");
+    assert!(o.menu().is_none());
+    o.action(Newline);
+    o.type_text("雨夜 /居中");
+    assert_eq!(o.menu().unwrap().2, [MenuRow::Format(Format::Center)]);
 }
 
 /// All the formats are more rows than a list has room for: it is so high and
@@ -472,7 +523,7 @@ fn the_slash_menu_scrolls_to_the_row_the_keys_are_on(cx: &mut TestAppContext) {
     let e = env();
     let doc = chapter(&e, "一", "雨夜。");
     let mut o = open(cx, &e, &doc);
-    o.caret(3);
+    o.caret(0);
     o.type_text("/");
     o.cx.run_until_parked();
     let count = o.menu().unwrap().2.len();
@@ -513,7 +564,7 @@ fn the_slash_menu_centres_and_right_aligns(cx: &mut TestAppContext) {
         })
     };
     // Both come with the formats, after 引用.
-    o.caret(3);
+    o.caret(0);
     o.type_text("/");
     let rows = o.menu().unwrap().2;
     let quote = rows
@@ -562,7 +613,7 @@ fn the_slash_menu_centres_and_right_aligns(cx: &mut TestAppContext) {
             None
         });
     });
-    o.caret(start + 1);
+    o.caret(start);
     o.type_text("/");
     let rows = o.menu().unwrap().2;
     assert!(!rows.contains(&MenuRow::Format(Format::Center)), "{rows:?}");
@@ -716,7 +767,7 @@ fn draftings_own_slash_entries(cx: &mut TestAppContext) {
         });
     }
     // The four come after the formats.
-    o.caret(3);
+    o.caret(0);
     o.type_text("/");
     let rows = o.menu().unwrap().2;
     assert_eq!(
@@ -726,14 +777,14 @@ fn draftings_own_slash_entries(cx: &mut TestAppContext) {
     o.cx.simulate_keystrokes("escape");
     o.action(Backspace);
     // 待办: a marker at the paragraph's start, the caret where it was.
-    o.caret(6);
+    o.caret(4);
     o.type_text("/待办");
     o.action(Newline);
     assert_eq!(o.text(), "雨夜。\n待办：钟停了。\n");
     let todos = o.view.read_with(o.cx, |v, _| v.todo_markers().len());
     assert_eq!(todos, 1);
     // 批注: the host hears the paragraph.
-    o.caret(2);
+    o.caret(0);
     o.type_text("/批注");
     o.action(Newline);
     assert_eq!(*heard_comment.borrow(), Some((0..3, "雨夜。".to_owned())));
@@ -741,7 +792,7 @@ fn draftings_own_slash_entries(cx: &mut TestAppContext) {
     let start = o
         .editor
         .update(o.cx, |e, _| e.book().chapters[0].doc.line_start(1));
-    o.caret(start + 2);
+    o.caret(start);
     o.type_text("/位置");
     o.action(Newline);
     let id = doc.trim_start_matches("body:").split('/').next().unwrap();
@@ -754,7 +805,7 @@ fn draftings_own_slash_entries(cx: &mut TestAppContext) {
     o.action(Newline);
     let (kind, query, _) = o.menu().expect("the @ picker");
     assert_eq!((kind, query.as_str()), (MenuKind::Mention, ""));
-    assert_eq!(o.text(), "雨夜。\n待办@：钟停了。\n");
+    assert_eq!(o.text(), "雨夜。\n@待办：钟停了。\n");
 }
 
 #[gpui::test]
@@ -858,4 +909,11 @@ fn the_at_picker_creates_a_new_entry_when_no_exact_match(cx: &mut TestAppContext
         .editor
         .update(o.cx, |e, _| e.marks_at(0, 0).entities().next().is_some());
     assert!(has_entity, "created entry should be linked in prose");
+    // A person of the first category, never a chapter (EDT-029).
+    let entries = out(&e.ws, "entry.list", json!({"book": e.book, "all": true}));
+    let entries = entries.as_array().unwrap();
+    let made = entries.iter().find(|x| x["title"] == "新人物").unwrap();
+    assert_eq!(made["template"], "tpl-character");
+    let home = entries.iter().find(|x| x["id"] == made["parent"]).unwrap();
+    assert_eq!(home["template"], "tpl-category");
 }

@@ -749,8 +749,11 @@ fn removing_a_lane_from_view_hides_only_in_active_view_restores_and_undoes(
 
     click(cx, "v3-timeline-view-actions");
     assert!(cx.debug_bounds("v3-view-restore-hidden-lanes").is_none());
-    cx.simulate_click(point(px(900.), px(700.)), Modifiers::none());
+    assert!(cx.debug_bounds("v3-view-rename").is_some());
+    // Esc closes the menu as a press outside it does (Y-r2c-13).
+    cx.simulate_keystrokes("escape");
     frame(cx);
+    assert!(cx.debug_bounds("v3-view-rename").is_none());
 
     trigger_remove_lane(&first, cx);
     wait(cx, |_| lanes_of_view(VIEW) == vec![second.clone()]);

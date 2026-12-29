@@ -141,6 +141,8 @@ pub struct MediaPage {
     drawing: bool,
     frame_scope: Option<dr_shell::FrameScope>,
     selected: Option<String>,
+    /// The last jump to a comment followed here ([`Self::follow_jump`]).
+    followed: u64,
     /// The comment whose rectangle or card the pointer is on.
     pointed: Option<String>,
     comments: Vec<Listed>,
@@ -295,7 +297,7 @@ impl MediaPage {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> MediaPage {
-        let untitled = t(cx, keys::top_timeline::untitled::LIBRARY_ITEM);
+        let untitled = dr_shell::hint(keys::top_timeline::untitled::LIBRARY_ITEM);
         let title = cx.new(|cx| {
             TextArea::new(
                 ElementId::Name(format!("material-title-{id}").into()),
@@ -305,7 +307,7 @@ impl MediaPage {
             .submit_on_enter()
             .placeholder(untitled)
         });
-        let hint = t(cx, keys::material_editor::DESCRIPTION_PLACEHOLDER);
+        let hint = dr_shell::hint(keys::material_editor::DESCRIPTION_PLACEHOLDER);
         let description = cx.new(|cx| {
             TextArea::new(
                 ElementId::Name(format!("material-description-{id}").into()),
@@ -332,6 +334,7 @@ impl MediaPage {
             drawing: false,
             frame_scope: None,
             selected: None,
+            followed: 0,
             pointed: None,
             comments: Vec::new(),
             review: None,
@@ -576,6 +579,8 @@ impl MediaPage {
         );
         self._subs.push(title);
         self._subs.push(description);
+        let jumps = cx.observe_global::<dr_shell::ReviewFocus>(|page, cx| page.follow_jump(cx));
+        self._subs.push(jumps);
         // The shell reads the book again after every change: titles,
         // descriptions and assets come from there.
         if let Some(ws) = self.workspace.upgrade() {
@@ -846,6 +851,12 @@ impl MediaPage {
                         })
                 }
             };
+            let media = media.map_err(|trouble| match trouble {
+                Trouble::Missing if library_data::over_sync_limit(&lib, &book, &asset) => {
+                    Trouble::NotSynced
+                }
+                trouble => trouble,
+            });
             let usages = library_data::load_asset_usages(&lib, &book, &asset, &untitled_label);
             (media, usages)
         });
@@ -860,6 +871,7 @@ impl MediaPage {
                 page.usages = usages;
                 page.viewport = Viewport::FIT;
                 page.loading = None;
+                page.follow_jump(cx);
                 cx.notify();
             })
             .ok();
@@ -1453,6 +1465,30 @@ impl MediaPage {
         cx.notify();
     }
 
+    /// Follows a jump to a comment on this file, from the Review tab or a
+    /// mention, once the file and its comments are read: a page just opened
+    /// for it has neither. A comment on a copy in some prose is followed
+    /// there.
+    fn follow_jump(&mut self, cx: &mut Context<Self>) {
+        let Some(jump) = dr_shell::ReviewFocus::get(cx)
+            .jump
+            .filter(|j| j.serial != self.followed)
+        else {
+            return;
+        };
+        let here = |l: &Listed| {
+            l.item.id == jump.comment
+                && !matches!(l.asset_place(), regions::AssetPlace::Embed { .. })
+        };
+        if self.page_count() == 0 || !self.comments.iter().any(here) {
+            return;
+        }
+        self.followed = jump.serial;
+        self.select(&jump.comment, cx);
+        // Over: the file opened again later opens at its start.
+        dr_shell::ReviewFocus::settle(&jump.comment, cx);
+    }
+
     fn wheel(&mut self, e: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
         let delta = e.delta.pixel_delta(px(16.0));
         let (dx, dy) = (f32::from(delta.x), f32::from(delta.y));
@@ -1557,6 +1593,7 @@ impl MediaPage {
             this.update(cx, |page, cx| {
                 page.comments = comments;
                 page.reloading = None;
+                page.follow_jump(cx);
                 cx.notify();
             })
             .ok();
@@ -1843,7 +1880,11 @@ impl MediaPage {
             Media::Loading if pdf => t(cx, k::LOADING_PDF),
             Media::Loading => t(cx, k::LOADING),
             Media::Trouble(Trouble::OpenPdf(_)) => t(cx, k::OPEN_PDF_FAILED),
+            Media::Trouble(Trouble::LockedPdf) => t(cx, keys::v5_files::LOCKED_PDF),
             Media::Trouble(Trouble::RenderPdf(_)) => t(cx, k::RENDER_PDF_FAILED),
+            Media::Trouble(Trouble::NotSynced) if dr_shell::sync::status(cx).hosted_enabled => {
+                t(cx, keys::v5_files::KEPT_ELSEWHERE)
+            }
             Media::Trouble(_) if pdf => t(cx, k::NO_PDF),
             Media::Trouble(_) => t(cx, k::NO_IMAGE),
             _ => return None,

@@ -115,6 +115,50 @@ fn an_older_copy_put_back_gets_a_new_epoch_once() {
     assert_eq!(lib.epoch(), rotated);
 }
 
+/// SYN-029: the whole data folder put back (or copied), so the device's
+/// record of the library is as old as the library.
+#[test]
+fn a_copy_of_the_whole_data_folder_gets_a_new_epoch_once() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (data, backup) = (tmp.path().join("data"), tmp.path().join("backup"));
+    let open_in = |data: &Path| open_on(&data.join("library"), &data.join("device"));
+    let lib = open_in(&data);
+    edit(&lib, "一");
+    lib.close().unwrap();
+    copy_dir(&data, &backup);
+
+    let lib = open_in(&data);
+    edit(&lib, "二");
+    // The edit leaves the device.
+    lib.sync_to_disk().unwrap();
+    let (epoch, peer) = (lib.epoch(), lib.peer_for("node:a").unwrap());
+    lib.close().unwrap();
+
+    fs::remove_dir_all(&data).unwrap();
+    copy_dir(&backup, &data);
+    let lib = open_in(&data);
+    assert_eq!(lib.epoch_change(), Some(EpochChange::OtherFile));
+    assert_ne!(lib.epoch(), epoch);
+    assert_ne!(
+        lib.peer_for("node:a").unwrap(),
+        peer,
+        "no reuse of the ops that left"
+    );
+    let rotated = lib.epoch();
+    lib.close().unwrap();
+    let lib = open_in(&data);
+    assert_eq!(lib.epoch_change(), None, "rotates once, not on every open");
+    assert_eq!(lib.epoch(), rotated);
+    lib.close().unwrap();
+
+    // Moving the folder is no copy.
+    let moved = tmp.path().join("moved");
+    fs::rename(&data, &moved).unwrap();
+    let lib = open_in(&moved);
+    assert_eq!(lib.epoch_change(), None);
+    assert_eq!(lib.epoch(), rotated);
+}
+
 #[test]
 fn the_writing_day_key_comes_from_the_0_1_identity_file() {
     let tmp = tempfile::tempdir().unwrap();

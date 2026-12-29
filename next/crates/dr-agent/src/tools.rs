@@ -200,12 +200,20 @@ pub struct ToolContext {
     pub(crate) access: ToolAccess,
     /// Whether the run's model sees pictures ([`crate::RunConfig::sees_images`]).
     pub(crate) sees_images: bool,
+    /// Whether a client outside the App made the call
+    /// ([`crate::Runtime::open_external`]).
+    pub(crate) external: bool,
     // Keep this last: the context's Workspace must drop before a final lease
     // wakes a library-release waiter. Clones share the same execution lease.
     pub(crate) _execution: Arc<ToolExecutionLease>,
 }
 
 impl ToolContext {
+    /// Whether a client outside the App made the call.
+    pub fn is_external(&self) -> bool {
+        self.external
+    }
+
     /// Capture a typed canonical read at the facade boundary. It becomes
     /// durable evidence only with this call's successful ToolFinished journal
     /// event. Model JSON, cancelled reads and external plugins cannot claim it.

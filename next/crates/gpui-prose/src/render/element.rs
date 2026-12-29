@@ -53,7 +53,12 @@ pub struct ParagraphElement {
     pub cursor: Option<(usize, Affinity)>,
     /// Receives the caret's bounds; the caret layer paints it.
     pub cursor_out: Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
-    pub autoscroll: bool,
+    /// The caret, or the end of the selection that moves: the page goes to
+    /// it.
+    pub reveal: Option<(usize, Affinity)>,
+    /// The page is asked for it once the frame is painted
+    /// ([`FrameCache::wanted`]), not while it is laid out.
+    pub reveal_after: bool,
     /// What covers the page's top and bottom: the caret stays clear of it.
     pub covered: (Pixels, Pixels),
     pub comp: Option<CompSpan>,
@@ -239,18 +244,26 @@ impl Element for ParagraphElement {
         };
         let hitbox = Some(window.insert_hitbox(bounds, HitboxBehavior::Normal));
         let origin = bounds.origin + point(shaped.left, self.pad_top);
-        let cursor = self.cursor.map(|(byte, affinity)| {
+        let place = |(byte, affinity): (usize, Affinity)| {
             let at = shaped
                 .layout
                 .point_for_byte(byte, affinity, self.line_height);
             Bounds::new(origin + at, size(px(2.), self.line_height))
-        });
-        if self.autoscroll
-            && let Some(cursor) = cursor
-        {
+        };
+        let cursor = self.cursor.map(place);
+        if let Some(cursor) = self.reveal.map(place) {
+            let ask = |wanted: Bounds<Pixels>, window: &mut Window| {
+                if self.reveal_after {
+                    self.frame.borrow_mut().wanted = Some(wanted);
+                } else {
+                    window.request_autoscroll(wanted);
+                }
+            };
             // Not while the input method composes (the candidate window
             // would move under the pinyin); the confirmed text realigns.
-            match self.typewriter.filter(|_| self.comp.is_none()) {
+            // Nor for a selection: its end only has to be in sight.
+            let line = self.typewriter.filter(|_| self.comp.is_none());
+            match line.filter(|_| self.cursor.is_some()) {
                 // Typewriter scrolling: the caret's row to the line, by the
                 // editor once this frame is painted
                 // ([`ProseEditor::glides_to_line`]), or at once.
@@ -258,16 +271,17 @@ impl Element for ParagraphElement {
                 Some(position) => {
                     let view = window.content_mask().bounds;
                     if let Some(wanted) = typewriter_bounds(cursor, view, self.covered, position) {
-                        window.request_autoscroll(wanted);
+                        ask(wanted, window);
                     }
                 }
                 // Keep a row of context above and below the cursor.
                 None => {
                     let margin = self.line_height;
-                    window.request_autoscroll(Bounds::from_corners(
+                    let wanted = Bounds::from_corners(
                         point(cursor.left(), cursor.top() - margin - self.covered.0),
                         point(cursor.right(), cursor.bottom() + margin + self.covered.1),
-                    ));
+                    );
+                    ask(wanted, window);
                 }
             }
         }

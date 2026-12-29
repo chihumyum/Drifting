@@ -632,11 +632,17 @@ impl Timeline {
             .max_h(px(360.))
             .track_scroll(&popup.scroll)
             .child(menu);
+        let close = cx.listener(|this, _: &(), _, cx| {
+            this.popup = None;
+            cx.notify();
+        });
+        let escape = overlay::escape("v3-timeline-menu-esc", window, cx, close);
         Some(
             overlay::float(
                 Place::Point(popup.at),
                 Layer::Popover,
                 div()
+                    .child(escape)
                     .child(Menu::new("v3-timeline-menu").child(scroll))
                     .on_mouse_down_out(cx.listener(|this, _, _, cx| {
                         this.popup = None;
@@ -1757,6 +1763,7 @@ impl Timeline {
                             .read(cx)
                             .clone();
                         let (taken, nudged) = (id.clone(), id.clone());
+                        let pressed_focus = resize_focus.clone();
                         div()
                             .id(SharedString::from(resize_selector.clone()))
                             .debug_selector(move || resize_selector.clone())
@@ -1773,7 +1780,11 @@ impl Timeline {
                             .aria_label(t(cx, keys::v3_timeline::RESIZE))
                             .on_mouse_down(
                                 MouseButton::Left,
-                                cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                                cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+                                    // The press goes no further, so the
+                                    // handle takes the keyboard itself: the
+                                    // arrows move the edge from here.
+                                    window.focus(&pressed_focus, cx);
                                     this.start_resize(&taken, side, e.position.x, cx);
                                     cx.stop_propagation();
                                 }),

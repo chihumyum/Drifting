@@ -7,6 +7,8 @@
 
 use std::time::{Duration, Instant};
 
+use dr_export::import::MAX_IMPORT_BYTES;
+use dr_i18n::keys::import_dialog as k;
 use dr_shell::{Services, SettingsFile, ShellInfo, Workspace};
 use dr_store::Library;
 use dr_view_transfer::documents::{DocumentsDialog, Status};
@@ -200,14 +202,10 @@ fn files_become_chapters_of_the_chosen_storyline(cx: &mut TestAppContext) {
     d.update(cx, |d, cx| d.start(cx));
     wait(cx, |cx| d.read_with(cx, |d, _| d.summary.is_some()));
     assert_eq!(d.read_with(cx, |d, _| d.summary), Some((1, 1)));
-    let failed = d.read_with(cx, |d, _| {
-        d.items
-            .iter()
-            .filter(|i| matches!(i.status, Status::Error(_)))
-            .map(|i| i.filename.clone())
-            .collect::<Vec<_>>()
-    });
-    assert_eq!(failed, ["10 尾声.md"]);
+    assert_eq!(
+        failures(&d, cx),
+        [("10 尾声.md".to_owned(), k::reasons::NAME_TAKEN)]
+    );
 
     // 「关闭」.
     cx.cx.update(|cx| d.update(cx, |d, cx| d.close(cx)));
@@ -215,14 +213,96 @@ fn files_become_chapters_of_the_chosen_storyline(cx: &mut TestAppContext) {
     assert!(dialog(&view, cx).is_none());
 }
 
+fn failures(
+    d: &Entity<DocumentsDialog>,
+    cx: &mut VisualTestContext,
+) -> Vec<(String, dr_i18n::Key)> {
+    d.read_with(cx, |d, _| {
+        d.items
+            .iter()
+            .filter_map(|i| match i.status {
+                Status::Error(reason) => Some((i.filename.clone(), reason)),
+                _ => None,
+            })
+            .collect()
+    })
+}
+
+/// A file that cannot be read says why in its row and counts among those
+/// that did not go in; 「停止」 keeps what is not written yet in the list
+/// (EXP-034).
+#[gpui::test]
+fn what_cannot_go_in_says_why_and_a_stopped_import_keeps_the_rest(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = Lib::open(
+        Library::open(dir.path().join("library"), library_options(VERSION)).unwrap(),
+        WorkspaceOptions::default(),
+    )
+    .unwrap();
+    out(&lib, "project.create", json!({"name": "慢钟"}));
+    let files = dir.path().join("drafts");
+    std::fs::create_dir_all(&files).unwrap();
+    std::fs::write(files.join("1.txt"), "雨。").unwrap();
+    std::fs::write(files.join("2.docx"), "not a zip").unwrap();
+    std::fs::File::create(files.join("3.txt"))
+        .unwrap()
+        .set_len(MAX_IMPORT_BYTES + 1)
+        .unwrap();
+    let paths = ["1.txt", "2.docx", "3.txt", "4.txt"].map(|n| files.join(n));
+
+    let (view, cx) = setup(cx, lib.clone());
+    cx.update(|window, cx| {
+        window.dispatch_action(Box::new(dr_shell::actions::ImportDocuments), cx)
+    });
+    wait(cx, |cx| dialog(&view, cx).is_some());
+    let d = dialog(&view, cx).unwrap();
+    cx.update(|window, cx| d.update(cx, |d, cx| d.add(paths.to_vec(), window, cx)));
+    wait(cx, |cx| {
+        d.read_with(cx, |d, _| {
+            d.items.iter().all(|i| i.status != Status::Parsing)
+        })
+    });
+    let unread = [
+        ("2.docx".to_owned(), k::reasons::NOT_WORD),
+        ("3.txt".to_owned(), k::reasons::TOO_LARGE),
+        ("4.txt".to_owned(), k::reasons::UNREADABLE),
+    ];
+    assert_eq!(failures(&d, cx), unread);
+
+    d.update(cx, |d, cx| {
+        d.start(cx);
+        d.stop();
+    });
+    wait(cx, |cx| d.read_with(cx, |d, _| d.summary.is_some()));
+    assert_eq!(
+        d.read_with(cx, |d, _| (d.summary, d.ready())),
+        (Some((0, 3)), 1)
+    );
+
+    d.update(cx, |d, cx| d.start(cx));
+    wait(cx, |cx| {
+        d.read_with(cx, |d, _| d.ready() == 0 && !d.running)
+    });
+    assert_eq!(d.read_with(cx, |d, _| d.summary), Some((1, 3)));
+    assert_eq!(failures(&d, cx), unread);
+}
+
 #[test]
 fn warnings_are_in_the_interface_language() {
-    use dr_export::import::ImportWarning::{ImagesDropped, NotUtf8};
+    use dr_export::import::ImportWarning::{
+        CommentsDropped, FootnotesDropped, ImagesDropped, NotUtf8, PropertiesDropped,
+    };
     use dr_i18n::{I18n, Locale, Platform};
     use dr_view_transfer::documents::warning;
     let zh = I18n::new(Locale::ZhCn, Platform::Mac);
     assert_eq!(warning(&zh, &ImagesDropped(2)), "2 张图片没有导入");
-    assert_eq!(warning(&zh, &NotUtf8), "不是 UTF-8 文本，有些字符被替换了");
+    assert_eq!(
+        warning(&zh, &NotUtf8),
+        "认不出这个文件的文字编码，有些字会变成乱码"
+    );
+    assert_eq!(warning(&zh, &FootnotesDropped(3)), "3 条脚注没有导入");
+    assert_eq!(warning(&zh, &CommentsDropped(1)), "1 条批注没有导入");
+    assert_eq!(warning(&zh, &PropertiesDropped), "文件开头的属性没有导入");
     let en = I18n::new(Locale::En, Platform::Mac);
     assert_eq!(warning(&en, &ImagesDropped(1)), "1 image wasn't imported");
     assert_eq!(warning(&en, &ImagesDropped(3)), "3 images weren't imported");

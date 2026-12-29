@@ -294,6 +294,16 @@ struct ChapterMatches {
 pub(crate) struct FindState {
     matcher: Option<Matcher>,
     chapters: RefCell<Vec<ChapterMatches>>,
+    embeds: RefCell<EmbedMatches>,
+}
+
+/// How many matches the scope's embeds had, and the texts they were counted
+/// in: which chapter, its text, and its undo steps (an edit in a table's
+/// cell is one of the chapter's).
+#[derive(Default)]
+struct EmbedMatches {
+    of: Vec<(usize, (u64, u64), usize)>,
+    count: usize,
 }
 
 impl FindState {
@@ -357,6 +367,7 @@ impl ProseEditor {
         if matcher != self.input.find.matcher {
             self.input.find.matcher = matcher;
             self.input.find.chapters.borrow_mut().clear();
+            self.input.find.embeds.take();
         }
         cx.notify();
         if self.input.find.matcher.is_none() || self.composition.is_some() {
@@ -389,6 +400,42 @@ impl ProseEditor {
             Some(c) => self.input.find.chapter_matches(chapter, &c.doc),
             None => Rc::from([]),
         }
+    }
+
+    /// How many matches there are inside the scope's embeds
+    /// ([`EmbedViews::texts`](crate::EmbedViews::texts)): find neither goes
+    /// to them nor replaces them, so a host says that they are there.
+    pub fn find_in_embeds(&self) -> usize {
+        let (Some(matcher), Some(views)) = (&self.input.find.matcher, &self.embeds) else {
+            return 0;
+        };
+        let scope = self.scope_chapters();
+        let with_embeds = |chapter: usize| {
+            let doc = &self.book.chapters[chapter].doc;
+            doc.lines()
+                .iter()
+                .filter_map(|line| line.embed())
+                .peekable()
+        };
+        let of: Vec<_> = scope
+            .filter(|&chapter| with_embeds(chapter).peek().is_some())
+            .map(|chapter| {
+                let doc = &self.book.chapters[chapter].doc;
+                (chapter, doc.text_key(), doc.undo_count())
+            })
+            .collect();
+        let mut known = self.input.find.embeds.borrow_mut();
+        if known.of != of {
+            known.count = of
+                .iter()
+                .flat_map(|&(chapter, ..)| {
+                    with_embeds(chapter).flat_map(move |id| views.texts(chapter, id))
+                })
+                .map(|text| matcher.find_in(&text).len())
+                .sum();
+            known.of = of;
+        }
+        known.count
     }
 
     /// The match the selection covers exactly, if any.
@@ -514,9 +561,11 @@ impl ProseEditor {
         true
     }
 
-    /// Replaces every match in the scope with `replacement`: one undo step
-    /// per chapter, back to front so earlier matches keep their offsets.
-    /// Returns how many were replaced.
+    /// Replaces every match in the scope with `replacement`, back to front so
+    /// earlier matches keep their offsets: one step in each chapter that had
+    /// one, undone together. The caret's chapter takes part even with no
+    /// match of its own, so undo from where the caret stayed reaches them
+    /// all. Returns how many were replaced.
     pub fn replace_all(
         &mut self,
         replacement: &str,
@@ -528,13 +577,13 @@ impl ProseEditor {
         }
         let home = self.selection.chapter;
         let mut keep = self.selection;
+        let group = self.next_edit_group();
         let mut replaced = 0;
         for chapter in self.scope_chapters() {
             let matches = self.find_matches(chapter);
             if matches.is_empty() {
                 continue;
             }
-            replaced += matches.len();
             self.selection = Selection::caret(chapter, matches[0].start);
             let steps_before = self.book.chapters[chapter].doc.undo_count();
             self.edit(window, cx, |doc, sel| {
@@ -564,7 +613,12 @@ impl ProseEditor {
             // One commit is one step; a source without batches commits each
             // edit, and a slow run of them may span several steps: each needs
             // its own entry so undo reaches them all.
-            let steps = self.book.chapters[chapter].doc.undo_count() - steps_before;
+            let doc = &mut self.book.chapters[chapter].doc;
+            let steps = doc.undo_count() - steps_before;
+            if steps > 0 {
+                replaced += matches.len();
+                doc.tag_last_step(group);
+            }
             for _ in 1..steps {
                 self.undo_chapters.push(chapter);
             }
@@ -575,6 +629,11 @@ impl ProseEditor {
             }
         }
         if replaced > 0 {
+            let doc = &mut self.book.chapters[home].doc;
+            if doc.last_step_group() != Some(group) {
+                doc.record_host_group_marker(group);
+                self.undo_chapters.push(home);
+            }
             self.reveal_cursor();
         }
         cx.notify();

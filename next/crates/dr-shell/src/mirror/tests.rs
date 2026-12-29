@@ -292,6 +292,38 @@ fn an_unavailable_folder_does_not_block_library_replacement(cx: &mut TestAppCont
     close(cx);
 }
 
+/// A folder that is away (a disk not plugged in) reads as failed, not as up
+/// to date, and goes on by itself once it is back.
+#[gpui::test]
+fn a_folder_that_comes_back_syncs_again_and_the_row_says_so(cx: &mut TestAppContext) {
+    let f = setup(cx);
+    cx.update(|cx| {
+        if let Some(mirror) = cx.global_mut::<State>().running.take() {
+            mirror.stop();
+        }
+        let state = cx.global_mut::<State>();
+        state._pump = None;
+        state.last_synced = None;
+    });
+    let away = f.root.with_extension("away");
+    fs::rename(&f.root, &away).unwrap();
+    cx.update(start);
+    use keys::settings::sync::projection as k;
+    settled(cx, |cx| {
+        cx.global::<State>()
+            .active_issues
+            .iter()
+            .any(|issue| issue.path == f.root)
+    });
+    cx.update(|cx| assert_eq!(status(cx), t(cx, k::ERROR).to_string()));
+    assert!(!f.root.exists());
+
+    fs::rename(&away, &f.root).unwrap();
+    settled(cx, |cx| cx.global::<State>().last_synced.is_some());
+    cx.update(|cx| assert!(status(cx).starts_with(&t(cx, k::READY).to_string())));
+    close(cx);
+}
+
 #[gpui::test]
 fn an_unavailable_folder_can_be_disabled(cx: &mut TestAppContext) {
     let f = setup(cx);

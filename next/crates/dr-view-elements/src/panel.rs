@@ -181,6 +181,28 @@ pub mod v3 {
         Trashed(dr_shell::v3::trash::TrashRow),
     }
 
+    impl Row {
+        /// Whether `next` is this row in the list laid out again: a line of
+        /// tiles begins with others once the column's width changed.
+        fn is_still(&self, next: &Row) -> bool {
+            match (self, next) {
+                (
+                    Row::Tiles { ids, depth, host },
+                    Row::Tiles {
+                        ids: next,
+                        depth: next_depth,
+                        host: next_host,
+                    },
+                ) => {
+                    depth == next_depth
+                        && host == next_host
+                        && ids.first().is_some_and(|id| next.contains(id))
+                }
+                _ => next == self,
+            }
+        }
+    }
+
     /// What lives under `level` and what is attached to it (the outermost
     /// entries for [`ROOT_LEVEL`], which nothing is attached to).
     fn below(v: &dr_shell::book::v3::BookV3, level: &str) -> Option<(Vec<String>, Vec<String>)> {
@@ -765,6 +787,8 @@ pub mod v3 {
         pub filter_kind: Option<ListFilter>,
         pub folded: BTreeSet<String>,
         pub rows: Rc<Vec<Row>>,
+        /// The words the rows show ([`dr_shell::book::v3::BookV3`]'s count).
+        words_seen: u64,
         updated: UpdatedMap,
         focus: Option<FocusHandle>,
         /// The keyboard's stops, in order (KB; empty where it walks
@@ -929,10 +953,81 @@ pub mod v3 {
         slip::register(cx);
     }
 
+    /// Where the lists of the left column were left, for as long as the app
+    /// runs: another book opened makes them afresh, and coming back to this
+    /// one finds them where they were.
+    #[derive(Default)]
+    struct Places(HashMap<PlaceKey, Place>);
+    /// The book, the level, the layout, and which half of a split column.
+    type PlaceKey = (String, String, &'static str, bool);
+    impl Global for Places {}
+    struct Place {
+        folded: BTreeSet<String>,
+        top: Option<(Row, Pixels)>,
+    }
+
+    impl LevelDisplay {
+        fn place_key(&self) -> Option<PlaceKey> {
+            let display = match self.display {
+                Display::Compact => "compact",
+                Display::List => "list",
+                _ => return None,
+            };
+            self.host.surface.is_sidebar().then(|| {
+                let host = &self.host;
+                (
+                    host.page.book_id.clone(),
+                    host.level.clone(),
+                    display,
+                    host.second,
+                )
+            })
+        }
+
+        fn leave_place(&mut self, cx: &mut App) {
+            let Some(key) = self.place_key() else {
+                return;
+            };
+            let at = self.list.logical_scroll_top();
+            let place = Place {
+                folded: self.folded.clone(),
+                top: self
+                    .rows
+                    .get(at.item_ix)
+                    .map(|row| (row.clone(), at.offset_in_item)),
+            };
+            cx.default_global::<Places>().0.insert(key, place);
+        }
+
+        fn take_place(&mut self, cx: &mut App) {
+            let Some(key) = self.place_key() else {
+                return;
+            };
+            let Some(place) = cx.default_global::<Places>().0.remove(&key) else {
+                return;
+            };
+            if place.folded != self.folded {
+                self.folded = place.folded;
+                self.rebuild();
+            }
+            if let Some((row, offset_in_item)) = place.top
+                && let Some(item_ix) = self.rows.iter().position(|next| row.is_still(next))
+            {
+                self.list.scroll_to(ListOffset {
+                    item_ix,
+                    offset_in_item,
+                });
+            }
+        }
+    }
+
     pub fn make(host: LevelHost, display: Display, cx: &mut App) -> Rendered {
         let ws = host.page.workspace.upgrade();
         let view = cx.new(|cx| {
             let mut this = LevelDisplay::new(host, display);
+            this.take_place(cx);
+            cx.on_release(|this: &mut LevelDisplay, cx| this.leave_place(cx))
+                .detach();
             this.focus = Some(cx.focus_handle());
             this.me = cx.weak_entity();
             this.board_peek = peek::BoardPeek::make(&this, cx);
@@ -950,7 +1045,9 @@ pub mod v3 {
             if let Some(ws) = &ws {
                 this._observers
                     .push(cx.observe(ws, |this: &mut LevelDisplay, ws, cx| {
-                        if this.sync_workspace_memory(ws.read(cx)) {
+                        let words = ws.read(cx).book.v3().map_or(0, |v| v.words_revision());
+                        let counted = std::mem::replace(&mut this.words_seen, words) != words;
+                        if this.sync_workspace_memory(ws.read(cx)) || counted {
                             cx.notify();
                         }
                     }));
@@ -1082,6 +1179,7 @@ pub mod v3 {
                 filter_kind: None,
                 folded,
                 rows: Rc::default(),
+                words_seen: 0,
                 updated,
                 focus: None,
                 stops: Rc::default(),
@@ -1331,7 +1429,7 @@ pub mod v3 {
         /// How many tiles a grid line holds.
         fn tiles_per_row(&self, depth: usize) -> usize {
             self.tile_space.map_or(1, |(width, body)| {
-                super::tile_columns(width - depth as f32 * 14.0, self.tile_units, body).0
+                super::tile_columns(width - depth.min(20) as f32 * 14.0, self.tile_units, body).0
             })
         }
         /// An entry page's grid: its tiles in lines of equal columns, as
@@ -1437,21 +1535,7 @@ pub mod v3 {
             if *self.rows != rows {
                 let mut offset = self.list.logical_scroll_top();
                 if let Some(row) = self.rows.get(offset.item_ix)
-                    && let Some(index) = rows.iter().position(|next| match (row, next) {
-                        (
-                            Row::Tiles { ids, depth, host },
-                            Row::Tiles {
-                                ids: next,
-                                depth: next_depth,
-                                host: next_host,
-                            },
-                        ) => {
-                            depth == next_depth
-                                && host == next_host
-                                && ids.first().is_some_and(|id| next.contains(id))
-                        }
-                        _ => next == row,
-                    })
+                    && let Some(index) = rows.iter().position(|next| row.is_still(next))
                 {
                     offset.item_ix = index;
                 }
@@ -1775,6 +1859,22 @@ pub mod v3 {
             {
                 let mut at = key.as_str();
                 let mut found = None;
+                // Moved elsewhere (what it was under is still open, without
+                // it): the keyboard goes with it.
+                let moved = self.stops.iter().find(|s| &s.key == key).filter(|was| {
+                    was.parent.as_ref().is_none_or(|parent| {
+                        stops
+                            .iter()
+                            .any(|s| &s.key == parent && s.holds && !s.folded)
+                    })
+                });
+                if let Some(was) = moved
+                    && let Some(now) = stops.iter().find(|s| s.id == was.id && s.hung == was.hung)
+                {
+                    self.keys_row = Some(now.key.clone());
+                    self.stops = Rc::new(stops);
+                    return;
+                }
                 while let Some(cut) = at.rfind('/') {
                     at = &at[..cut];
                     if stops.iter().any(|s| s.key == at) {
@@ -2592,8 +2692,11 @@ pub mod v3 {
                         name.flex_1()
                     };
                     let name = if wide {
-                        // Wraps by the editor's rules, uncut.
-                        name.child(dr_ui::text::wrapped(entry.title.clone()))
+                        // Wraps by the editor's rules, uncut unless it is no
+                        // name but a passage put in its place.
+                        name.child(
+                            dr_ui::text::wrapped(entry.title.clone()).max_lines(super::TILE_LINES),
+                        )
                     } else {
                         name.truncate().child(entry.title.clone())
                     };
@@ -3144,9 +3247,12 @@ pub mod v3 {
                                             )
                                             .label(t(cx, keys::v3_shell::NEW_ENTRY))
                                             .on_click(
-                                                move |_, window, cx| {
+                                                move |event, window, cx| {
                                                     cx.stop_propagation();
-                                                    run(window, cx);
+                                                    // A double click makes one.
+                                                    if event.click_count() <= 1 {
+                                                        run(window, cx);
+                                                    }
                                                 },
                                             ),
                                         ),
@@ -3297,7 +3403,7 @@ pub mod v3 {
                         return self.dressed(i, &look, line, window, cx);
                     }
                     // An entry page's grid: equal columns.
-                    let inset = *depth as f32 * 14.0;
+                    let inset = (*depth).min(20) as f32 * 14.0;
                     let width = self
                         .tile_space
                         .map(|(w, body)| super::tile_columns(w - inset, self.tile_units, body).1);
@@ -3992,6 +4098,9 @@ pub fn too_long_in(name: &str, body_px: f32, mark: bool, chrome: f32) -> bool {
 pub fn too_long(name: &str, body_px: f32, mark: bool) -> bool {
     too_long_in(name, body_px, mark, TILE_CHROME)
 }
+
+/// How many lines a compact tile's name takes at most.
+const TILE_LINES: usize = 8;
 
 /// The room a compact index's tile gives the 「A」 or 「M」 after its name:
 /// the 6px gap, the mark's 4px insets and its letter at 10px.

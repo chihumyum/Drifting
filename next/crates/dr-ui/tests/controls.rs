@@ -322,3 +322,26 @@ fn glass_is_let_go_with_what_is_in_it(cx: &mut TestAppContext) {
     cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::default());
     assert!(depth(cx) < held, "{} of {held}", depth(cx));
 }
+
+struct Tip;
+impl Render for Tip {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let label = "Two short\nand a line that is a good deal longer than a tooltip is wide";
+        div()
+            .size_full()
+            .flex()
+            .items_start()
+            .child(cx.new(|_| dr_ui::components::Tooltip::new(label)))
+    }
+}
+
+/// Y-r2c-7: a tooltip's long line was drawn on over the page.
+#[gpui::test]
+fn a_tooltips_long_line_stays_within_it(cx: &mut TestAppContext) {
+    let (_, cx) = cx.add_window_view(|_, _| Tip);
+    frame(cx);
+    let slip = cx.debug_bounds("tooltip").expect("the slip");
+    let label = cx.debug_bounds("tooltip-label").expect("its words");
+    assert!(label.right() <= slip.right(), "{label:?} in {slip:?}");
+    assert!(label.size.height > px(40.0), "{label:?} is on three lines");
+}

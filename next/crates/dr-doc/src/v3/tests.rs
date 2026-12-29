@@ -2537,6 +2537,41 @@ fn a_whole_module_comment_is_not_located_once_its_module_is_gone() {
     assert_eq!(missing(&doc, &cid), (false, false));
 }
 
+/// TPL-032: a book someone gave, whose template starts its plot grids with a
+/// million rows, opens with no more than can be drawn.
+#[test]
+fn a_plot_grid_starts_with_no_more_lines_than_can_be_drawn() {
+    let (doc, _) = novel_book(79, |t, _| {
+        t.template(&tid("tpl-big"))?
+            .set_full(&EntryTemplate {
+                id: tid("tpl-big"),
+                name: "大表".into(),
+                mark: None,
+                color: None,
+                agent: None,
+                modules: vec![ModuleSpec::plot_grid(
+                    mid("mod-grid"),
+                    "情节规划",
+                    1_000_000,
+                    4_000_000_000,
+                )],
+                level: false,
+                linkable: true,
+                settings: LevelSettingsOverride::default(),
+                verbs: Vec::new(),
+                deleted_at: None,
+            })
+            .map(|_| ())
+    });
+    let config = doc.view().template(&tid("tpl-big")).unwrap().modules[0]
+        .config
+        .clone();
+    assert_eq!(
+        (config.default_rows, config.default_cols),
+        (MAX_PLOT_LINES, MAX_PLOT_LINES)
+    );
+}
+
 fn relation_fixture() -> (BookDocV3, RelationTypeId, RelationId) {
     let mut book = BookDocV3::create(bid(), 101).unwrap();
     let kind = RelationTypeId::parse("friendship").unwrap();
@@ -3722,4 +3757,266 @@ fn restore_shared_records_at_restores_deleted_and_modified_rich_comment_lossless
     .unwrap();
     assert_eq!(doc.view().comment_body_rich_raw(&cid), Some(rich.clone()));
     assert_eq!(doc.view().comment_body_raw(&cid), Some(rich.to_linked()));
+}
+
+/// 卷甲 (`v1`) in 书稿 (`m`) with a chapter each side has, on two devices.
+fn volume_on_two_devices() -> (BookDocV3, BookDocV3) {
+    let mut a = BookDocV3::create(bid(), 101).unwrap();
+    a.edit(Origin::User, |txn| {
+        let entries = txn.entries();
+        for (id, parent, title) in [
+            ("m", None, "书稿"),
+            ("v0", Some("m"), "卷甲"),
+            ("v1", Some("m"), "卷乙"),
+            ("c1", Some("v1"), "第一章"),
+        ] {
+            entries.create(
+                &eid(id),
+                parent.map(eid).as_ref(),
+                title,
+                None,
+                !id.starts_with('c'),
+            )?;
+        }
+        Ok::<_, crate::DocError>(())
+    })
+    .0
+    .unwrap();
+    let b = BookDocV3::load(bid(), 102, &[a.export_snapshot().unwrap()]).unwrap();
+    (a, b)
+}
+
+fn exchange(a: &mut BookDocV3, b: &mut BookDocV3) {
+    let left = a.export_updates_since(&b.version()).unwrap();
+    let right = b.export_updates_since(&a.version()).unwrap();
+    a.import(&right, Origin::Sync).unwrap();
+    b.import(&left, Origin::Sync).unwrap();
+}
+
+/// SYN-006: a volume is deleted for good on one device while another, offline,
+/// writes a chapter in it and moves one there. Both come one level up; what
+/// was seen in the volume stays deleted, and both devices end the same.
+#[test]
+fn what_was_put_into_an_entry_deleted_for_good_elsewhere_lives_on() {
+    let (mut a, mut b) = volume_on_two_devices();
+    a.edit(Origin::User, |txn| {
+        txn.entries()
+            .purge_entries(&[eid("v1"), eid("c1")].into(), Some(&eid("m")))
+    })
+    .0
+    .unwrap();
+    b.edit(Origin::User, |txn| {
+        let entries = txn.entries();
+        entries.create(&eid("c2"), Some(&eid("v1")), "火车上写的", None, true)?;
+        entries.create(&eid("n"), Some(&eid("c2")), "附记", None, false)?;
+        entries.create(&eid("c3"), Some(&eid("v0")), "挪进去的", None, false)?;
+        entries.move_to(&eid("c3"), Some(&eid("v1")))
+    })
+    .0
+    .unwrap();
+    // It is found again after a restart too.
+    exchange(&mut a, &mut b);
+    let mut c = BookDocV3::load(bid(), 103, &[a.export_snapshot().unwrap()]).unwrap();
+    for doc in [&mut a, &mut b, &mut c] {
+        assert!(doc.view().entry_raw(&eid("c2")).is_none());
+        let (plan, committed) = doc.repair().unwrap();
+        assert!(committed.is_some());
+        let rescued: Vec<_> = plan
+            .rescued
+            .iter()
+            .map(|r| {
+                (
+                    r.id.as_str(),
+                    r.title.as_str(),
+                    r.from.as_str(),
+                    r.home.clone(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            rescued,
+            [
+                ("c2", "火车上写的", "卷乙", Some(eid("m"))),
+                ("c3", "挪进去的", "卷乙", Some(eid("m"))),
+            ]
+        );
+        assert!(!doc.view().needs_repair());
+    }
+    exchange(&mut a, &mut b);
+    exchange(&mut b, &mut c);
+    exchange(&mut a, &mut b);
+    let shape = |doc: &BookDocV3| -> Vec<(String, Option<String>)> {
+        doc.view()
+            .entries_raw()
+            .into_iter()
+            .map(|e| (e.id.to_string(), e.parent.map(|p| p.to_string())))
+            .collect()
+    };
+    let under = |id: &str, parent: &str| (id.to_owned(), Some(parent.to_owned()));
+    for doc in [&a, &b, &c] {
+        assert!(!doc.view().needs_repair());
+        let mut shape = shape(doc);
+        shape.sort();
+        assert_eq!(
+            shape,
+            [
+                under("c2", "m"),
+                under("c3", "m"),
+                ("m".to_owned(), None),
+                under("n", "c2"),
+                under("v0", "m"),
+            ]
+        );
+    }
+    assert_eq!(shape(&a), shape(&b));
+    assert_eq!(shape(&a), shape(&c));
+}
+
+/// SYN-006: the chapters `a` deletes for good with the volume, whose bodies
+/// go too, were only put in another order meanwhile by `b`, into another
+/// level of it, or into one `b` just made there. They go with the volume,
+/// and only what was new to `a` lives on.
+#[test]
+fn what_was_only_moved_about_in_an_entry_deleted_for_good_goes_with_it() {
+    let mut a = BookDocV3::create(bid(), 101).unwrap();
+    a.edit(Origin::User, |txn| {
+        let entries = txn.entries();
+        // `c0` was there before the volume it was put into later.
+        for (id, parent) in [
+            ("m", None),
+            ("c0", Some("m")),
+            ("o", Some("m")),
+            ("v1", Some("m")),
+            ("w1", Some("v1")),
+            ("c1", Some("v1")),
+            ("c2", Some("v1")),
+            ("c3", Some("v1")),
+            ("c4", Some("w1")),
+        ] {
+            entries.create(&eid(id), parent.map(eid).as_ref(), id, None, true)?;
+        }
+        entries.move_to(&eid("c0"), Some(&eid("v1")))
+    })
+    .0
+    .unwrap();
+    let mut b = BookDocV3::load(bid(), 102, &[a.export_snapshot().unwrap()]).unwrap();
+    let gone = ["v1", "w1", "c0", "c1", "c2", "c3", "c4"];
+    a.edit(Origin::User, |txn| {
+        txn.entries()
+            .purge_entries(&gone.map(eid).into(), Some(&eid("m")))
+    })
+    .0
+    .unwrap();
+    b.edit(Origin::User, |txn| {
+        let entries = txn.entries();
+        entries.move_to(&eid("c0"), Some(&eid("v1")))?;
+        entries.move_to(&eid("c1"), Some(&eid("v1")))?;
+        entries.move_to(&eid("c2"), Some(&eid("w1")))?;
+        entries.create(&eid("w2"), Some(&eid("v1")), "w2", None, true)?;
+        entries.move_to(&eid("c3"), Some(&eid("w2")))?;
+        // New in what goes, and there before but not in the volume.
+        entries.create(&eid("n"), Some(&eid("c1")), "n", None, false)?;
+        entries.move_to(&eid("o"), Some(&eid("c4")))
+    })
+    .0
+    .unwrap();
+    exchange(&mut a, &mut b);
+    let mut c = BookDocV3::load(bid(), 103, &[a.export_snapshot().unwrap()]).unwrap();
+    for doc in [&mut a, &mut b, &mut c] {
+        let (plan, _) = doc.repair().unwrap();
+        let mut rescued: Vec<_> = plan
+            .rescued
+            .iter()
+            .map(|r| (r.id.as_str(), r.home.clone()))
+            .collect();
+        rescued.sort();
+        let home = Some(eid("m"));
+        assert_eq!(
+            rescued,
+            [("n", home.clone()), ("o", home.clone()), ("w2", home)]
+        );
+        let gone: BTreeSet<_> = plan.gone.iter().map(|g| g.title.as_str()).collect();
+        assert!(gone.is_superset(&["c1", "c2", "c3"].into()), "{gone:?}");
+        assert!(gone.is_subset(&["c0", "c1", "c2", "c3"].into()), "{gone:?}");
+        assert!(!doc.view().needs_repair());
+        // Another device puts something into one of those that went.
+        assert_eq!(
+            doc.view().title_even_gone(&eid("c1")).as_deref(),
+            Some("c1")
+        );
+    }
+    let mut late = BookDocV3::load(bid(), 104, &[a.export_snapshot().unwrap()]).unwrap();
+    exchange(&mut a, &mut b);
+    exchange(&mut b, &mut c);
+    exchange(&mut a, &mut b);
+    exchange(&mut a, &mut late);
+    for doc in [&a, &b, &c, &late] {
+        assert!(!doc.view().needs_repair());
+        let mut shape: Vec<_> = doc
+            .view()
+            .entries_raw()
+            .into_iter()
+            .map(|e| (e.id.to_string(), e.parent.map(|p| p.to_string())))
+            .collect();
+        shape.sort();
+        let under = |id: &str| (id.to_owned(), Some("m".to_owned()));
+        assert_eq!(
+            shape,
+            [("m".to_owned(), None), under("n"), under("o"), under("w2")]
+        );
+    }
+}
+
+/// A device that was away longest puts a chapter into one that went with a
+/// volume deleted for good: it comes to where the volume was.
+#[test]
+fn what_was_put_into_one_that_went_comes_to_where_the_volume_was() {
+    let (mut a, mut b) = volume_on_two_devices();
+    let mut late = BookDocV3::load(bid(), 103, &[a.export_snapshot().unwrap()]).unwrap();
+    a.edit(Origin::User, |txn| {
+        txn.entries()
+            .purge_entries(&[eid("v1"), eid("c1")].into(), Some(&eid("m")))
+    })
+    .0
+    .unwrap();
+    b.edit(Origin::User, |txn| {
+        txn.entries().move_to(&eid("c1"), Some(&eid("v1")))
+    })
+    .0
+    .unwrap();
+    late.edit(Origin::User, |txn| {
+        txn.entries()
+            .create(&eid("x"), Some(&eid("c1")), "晚到的", None, false)
+    })
+    .0
+    .unwrap();
+    exchange(&mut a, &mut b);
+    b.repair().unwrap();
+    exchange(&mut b, &mut late);
+    let (plan, _) = b.repair().unwrap();
+    assert_eq!(plan.rescued.len(), 1);
+    assert_eq!(plan.rescued[0].home, Some(eid("m")));
+    assert!(plan.gone.is_empty());
+}
+
+/// Deleted for good with everything in it, and nothing unseen: nothing comes back.
+#[test]
+fn an_entry_deleted_for_good_takes_what_was_seen_in_it() {
+    let (mut a, mut b) = volume_on_two_devices();
+    b.edit(Origin::User, |txn| {
+        txn.entries()
+            .create(&eid("c2"), Some(&eid("v1")), "第二章", None, false)
+    })
+    .0
+    .unwrap();
+    exchange(&mut a, &mut b);
+    a.edit(Origin::User, |txn| txn.entries().purge_subtree(&eid("v1")))
+        .0
+        .unwrap();
+    exchange(&mut a, &mut b);
+    for doc in [&mut a, &mut b] {
+        assert!(!doc.view().needs_repair());
+        assert_eq!(doc.repair().unwrap().0, RepairPlanV3::default());
+        assert!(doc.view().entry_raw(&eid("c2")).is_none());
+    }
 }

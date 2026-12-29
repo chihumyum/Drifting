@@ -102,8 +102,53 @@ static RUNNING: Mutex<()> = Mutex::new(());
 /// shelf first opens a book (a partial sample left by an interrupted launch
 /// is removed here, which an open book would refuse). Failures come back as
 /// [`Outcome::Failed`]; the lay-out runs under `catch_unwind`.
+/// [`clear_interrupted`] has removed such a sample when the library opened.
 pub fn ensure_built_in(ws: &Workspace) -> Outcome {
     ensure_built_in_with(ws, &MappingChoices::default())
+}
+
+/// Removes what a launch that was cut short wrote of the samples. Call it
+/// when the library has just been opened, before anything reads its books:
+/// the shelf holds a book open while it counts its words, and an open book
+/// cannot be removed. Nothing to do in any other library (one small read).
+pub fn clear_interrupted(lib: &Library) {
+    let _running = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
+    let Ok(Some(marker)) = read_marker(lib, &crate::book_ids()) else {
+        return;
+    };
+    if marker.status != Status::Creating {
+        return;
+    }
+    let choices = MappingChoices::default();
+    let samples = std::panic::catch_unwind(|| {
+        Ok::<_, dr_doc::DocError>([
+            crate::v3::pride_and_prejudice(&choices)?,
+            crate::v3::a_q(&choices)?,
+        ])
+    });
+    let cleared = match samples {
+        Ok(Ok(samples)) => clear_claim(lib, &marker, &samples),
+        Ok(Err(e)) => Err(e.to_string()),
+        Err(_) => Err("sample recipe panicked".into()),
+    };
+    if let Err(e) = cleared {
+        log::warn!("the interrupted built-in samples could not be removed: {e}");
+    }
+}
+
+/// The attempt `marker` claimed never finished: what it wrote goes, and the
+/// next attempt may begin.
+fn clear_claim(lib: &Library, marker: &Marker, samples: &[SampleBookV3]) -> Result<(), String> {
+    cleanup_creating_marker(lib, marker, samples)?;
+    write_marker(
+        lib,
+        Status::Failed,
+        &[],
+        None,
+        marker.attempts,
+        Some("interrupted attempt cleaned up".into()),
+        None,
+    )
 }
 
 /// The ordinary once-only path with the same explicit mapping choices as
@@ -179,21 +224,9 @@ pub fn ensure_built_in_with(ws: &Workspace, choices: &MappingChoices) -> Outcome
     }
     if let Some(m) = &marker
         && m.status == Status::Creating
+        && let Err(error) = clear_claim(lib, m, &samples)
     {
-        if let Err(error) = cleanup_creating_marker(lib, m, &samples) {
-            return Outcome::Failed { error, attempts };
-        }
-        if let Err(error) = write_marker(
-            lib,
-            Status::Failed,
-            &[],
-            None,
-            attempts,
-            Some("interrupted attempt cleaned up".into()),
-            None,
-        ) {
-            return Outcome::Failed { error, attempts };
-        }
+        return Outcome::Failed { error, attempts };
     }
     match has_content(lib) {
         Ok(false) => {}
@@ -333,7 +366,7 @@ fn has_content(lib: &Library) -> Result<bool, String> {
 }
 
 /// The built-in samples in `lib` that are exactly as this build lays them out: nobody
-/// wrote a word in them. A sample an earlier build laid out otherwise is not one of them.
+/// wrote a word in them, though the App may have had them open. A sample an earlier build laid out otherwise is not one of them.
 pub fn untouched(lib: &Library) -> Result<Vec<String>, String> {
     let choices = MappingChoices::default();
     let mut untouched = Vec::new();
@@ -350,7 +383,7 @@ pub fn untouched(lib: &Library) -> Result<Vec<String>, String> {
         let sample = source()
             .and_then(|source| crate::v3::convert(&source, &choices))
             .map_err(|e| e.to_string())?;
-        if crate::v3::is_unmodified_subset(lib, &sample)? {
+        if crate::v3::is_unwritten(lib, &sample)? {
             untouched.push(book);
         }
     }
@@ -414,21 +447,11 @@ fn clear_owner_tokens(lib: &Library, books: &[String]) {
     }
 }
 
-/// Remove every stored document of `book` (prose first, the book document
-/// last, as F3's permanent delete does) and forget that it was purged, so a
+/// Remove `book` with everything stored for it, all or nothing (a book
+/// something holds open stays whole), and forget that it was purged, so a
 /// later attempt can write the same id again.
 fn discard_book(lib: &Library, book: &str) -> Result<(), String> {
-    let book_doc = format!("book:{book}");
-    let mut docs: Vec<String> = lib
-        .docs(Some(book), None)
-        .map_err(|e| e.to_string())?
-        .into_iter()
-        .map(|d| d.doc_id)
-        .collect();
-    docs.sort_by_key(|d| *d == book_doc);
-    for d in &docs {
-        lib.purge_doc(d).map_err(|e| format!("{d}: {e}"))?;
-    }
+    lib.purge_book(book).map_err(|e| e.to_string())?;
     lib.forget_purged_book(book).map_err(|e| e.to_string())?;
     Ok(())
 }

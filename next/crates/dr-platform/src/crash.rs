@@ -32,7 +32,9 @@
 //!
 //! **Privacy**: events are rebuilt through `before_send`: messages and
 //! exception values are sanitized (`sanitize`), the host name, user, request
-//! data and breadcrumbs from other code are dropped.
+//! data and breadcrumbs from other code are dropped. A native crash's memory
+//! snapshot loses the environment, the arguments and the user's name
+//! (`memory`).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -50,6 +52,8 @@ use crate::sanitize;
 mod exits;
 #[cfg(any(target_os = "android", test))]
 pub use exits::{Exit, last_exit, record_exits};
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+mod memory;
 
 /// Compile-time: the public DSN of the client's Sentry project.
 pub const DSN_ENV: &str = "DRIFTING_SENTRY_DSN";
@@ -299,7 +303,20 @@ fn with_native_crashes(
         .crashes_dir(minidumps_dir(&crashes))
         .server_env_var(REPORTER_ENV)
         .process_name("Drifting Crash Reporter")
-        .before_capture(move |scope, _path| {
+        .before_capture(move |scope, path| {
+            // The snapshot as it was written, with the author's name and
+            // environment in it, is replaced by one without them. When it
+            // cannot be read, the report goes without it.
+            scope.clear_attachments();
+            if let Ok(mut snapshot) = std::fs::read(path) {
+                memory::Known::of_this_process().erase(&mut snapshot);
+                scope.add_attachment(sentry::protocol::Attachment {
+                    buffer: snapshot,
+                    filename: "minidump.dmp".into(),
+                    ty: Some(sentry::protocol::AttachmentType::Minidump),
+                    ..Default::default()
+                });
+            }
             let id = new_id();
             scope.set_tag(CRASH_ID_TAG, &id);
             write_follow_up(

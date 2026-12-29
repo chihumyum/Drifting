@@ -380,6 +380,9 @@ pub struct Decoder {
     searches: HashMap<String, (ProviderToolAction, Value)>,
     usage: Usage,
     output_seen: bool,
+    /// A tool's input ended in the middle: the answer was cut there, or is
+    /// no good. How it stops tells which.
+    broken: bool,
 }
 
 impl Decoder {
@@ -394,6 +397,7 @@ impl Decoder {
             searches: HashMap::new(),
             usage: Usage::default(),
             output_seen: false,
+            broken: false,
         }
     }
 
@@ -575,10 +579,12 @@ impl Decoder {
                     .filter(|b| !b.stopped)
                     .ok_or_else(|| ProviderError::protocol("stop outside active block"))?;
                 if !block.json.is_empty() {
-                    let input: Value = serde_json::from_str(&block.json)?;
-                    if !input.is_object() {
-                        return Err(ProviderError::protocol("tool input is not an object"));
-                    }
+                    let input = serde_json::from_str::<Value>(&block.json);
+                    let Some(input) = input.ok().filter(Value::is_object) else {
+                        block.stopped = true;
+                        self.broken = true;
+                        return Ok(out);
+                    };
                     block.wire["input"] = input;
                 }
                 match block.wire["type"].as_str() {
@@ -645,6 +651,15 @@ impl Decoder {
                 self.read_usage(object(&value, "usage")?)?;
             }
             "message_stop" => {
+                if matches!(
+                    self.reason.as_deref(),
+                    Some("max_tokens" | "model_context_window_exceeded")
+                ) {
+                    return Err(ProviderError::cut());
+                }
+                if self.broken {
+                    return Err(ProviderError::protocol("tool input is not a JSON object"));
+                }
                 if self.blocks.values().any(|b| !b.stopped)
                     || self.reason.is_none()
                     || !self.output_seen
@@ -1280,13 +1295,35 @@ mod tests {
             delta(0, json!({"type":"input_json_delta","partial_json":"{"})),
         )
         .unwrap();
-        assert!(push(&mut decoder, stop(0)).is_err());
+        assert!(push(&mut decoder, stop(0)).unwrap().is_empty());
         assert!(push(&mut decoder, block(0, json!({"type":"text","text":text()}))).is_err());
-        let mut decoder = Decoder::new(0);
-        push(&mut decoder, start()).unwrap();
-        let limit = terminal("max_tokens");
-        push(&mut decoder, limit[0].clone()).unwrap();
-        assert!(push(&mut decoder, limit[1].clone()).is_err());
+        // How it stops tells a cut answer from one that is no good.
+        for (reason, category) in [
+            ("tool_use", ModelErrorCategory::InvalidResponse),
+            ("max_tokens", ModelErrorCategory::Length),
+        ] {
+            let mut decoder = Decoder::new(0);
+            push(&mut decoder, start()).unwrap();
+            push(
+                &mut decoder,
+                block(
+                    0,
+                    json!({"type":"tool_use","id":"call","name":"query","input":{}}),
+                ),
+            )
+            .unwrap();
+            push(
+                &mut decoder,
+                delta(0, json!({"type":"input_json_delta","partial_json":"{"})),
+            )
+            .unwrap();
+            push(&mut decoder, stop(0)).unwrap();
+            let end = terminal(reason);
+            push(&mut decoder, end[0].clone()).unwrap();
+            let error = push(&mut decoder, end[1].clone()).unwrap_err();
+            assert_eq!(error.category, category, "{reason}");
+            assert_eq!(error.retryable, category != ModelErrorCategory::Length);
+        }
         let mut decoder = Decoder::new(0);
         assert!(push(&mut decoder, json!({"type":"message_stop"})).is_err());
     }
@@ -1317,7 +1354,7 @@ mod tests {
                 false,
             ),
             ("rate_limit_error", ModelErrorCategory::Quota, true),
-            ("overloaded_error", ModelErrorCategory::Network, true),
+            ("overloaded_error", ModelErrorCategory::Service, true),
         ] {
             let error=push(&mut Decoder::new(0),json!({"type":"error","error":{"type":kind,"message":"synthetic-private-provider-body"}})).unwrap_err();
             assert_eq!(error.category, category);

@@ -297,6 +297,7 @@ mod tests {
             locale: locale.into(),
             preferred_font: None,
             cover: None,
+            lost: Vec::new(),
             sections: vec![Section::Chapter {
                 title: "C".into(),
                 show_title: true,

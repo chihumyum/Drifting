@@ -88,6 +88,7 @@ pub fn show_in(window: gpui::AnyWindowHandle, cx: &mut App, view: AnyView) {
 fn put(ws: &mut crate::Workspace, view: AnyView, cx: &mut gpui::Context<crate::Workspace>) {
     ws.notifications_open = false;
     ws.account_open = false;
+    ws.asked_beside(cx);
     ws.dialog = Some(view);
     cx.notify();
 }
@@ -95,16 +96,26 @@ fn put(ws: &mut crate::Workspace, view: AnyView, cx: &mut gpui::Context<crate::W
 /// Closes `view` in whichever workspace window shows it; that page gets the
 /// keyboard back.
 pub fn hide(cx: &mut App, view: gpui::EntityId) {
+    hide_to(cx, view, None);
+}
+
+/// As [`hide`], the keyboard going back to `back`, what had it when the
+/// dialog opened (a row of the left column), while that is still there.
+pub fn hide_to(cx: &mut App, view: gpui::EntityId, back: Option<gpui::FocusHandle>) {
     let shown: Vec<_> = cx
         .windows()
         .into_iter()
         .filter_map(|w| w.downcast::<crate::Workspace>())
         .collect();
     for handle in shown {
+        let back = back.clone();
         crate::workspace::update_workspace(handle, cx, move |ws, window, cx| {
             if ws.dialog.as_ref().is_some_and(|d| d.entity_id() == view) {
                 ws.dialog = None;
                 ws.refocus(window, cx);
+                if let Some(back) = back.filter(|back| ws.focus_handle().contains(back, window)) {
+                    window.focus(&back, cx);
+                }
             }
         });
     }

@@ -152,12 +152,18 @@ pub struct PaintedDecoration {
 #[derive(Default)]
 pub struct FrameCache {
     pub lines: Vec<PaintedLine>,
+    /// The rows of the frame before, while this one is laid out: `lines` is
+    /// empty from the editor's render to its paint, and with a screen reader
+    /// on what is drawn over the page renders in between.
+    pub last_rows: Vec<Bounds<Pixels>>,
     /// Paragraphs laid out this frame, recorded in prepaint (before the
     /// editor's accessibility children are built); cleared each render.
     pub prepainted: Vec<PaintedLine>,
     /// Decorations painted this frame (for placing things next to them, and
     /// for tests).
     pub decorations: Vec<PaintedDecoration>,
+    /// What the page is to bring into sight once this frame is painted.
+    pub wanted: Option<Bounds<Pixels>>,
 }
 
 impl FrameCache {

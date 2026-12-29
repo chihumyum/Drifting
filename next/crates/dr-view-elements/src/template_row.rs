@@ -231,6 +231,20 @@ impl Render for TemplateRow {
                             .when_some(color, |m, c| m.color(c)),
                     )
                     .child(name)
+                    // A new entry's title waits for its name: it keeps the
+                    // keyboard while the template is chosen.
+                    .on_mouse_down(
+                        gpui::MouseButton::Left,
+                        cx.listener(|row, _, window, cx| {
+                            let head = dr_view_page::entry_head::head_of(&row.host.entry, cx);
+                            if head.is_some_and(|head| {
+                                let title = head.read(cx).title().focus_handle(cx);
+                                title.is_focused(window)
+                            }) {
+                                window.prevent_default();
+                            }
+                        }),
+                    )
                     .on_click(cx.listener(move |row, _, _, cx| row.pick(&pick, cx))),
                 );
             }

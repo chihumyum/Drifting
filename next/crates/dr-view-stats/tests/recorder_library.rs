@@ -83,4 +83,33 @@ fn the_authors_words_are_stored_for_today() {
         dr_view_stats::load_progress(&ws, &book, &dr_view_stats::clock::today(), Some(4)).unwrap();
     assert_eq!((progress.today, progress.streak), (4, 1));
     assert_eq!(progress.words, 9, "钟楼在镇口的石桥边");
+
+    // A chapter made just now and written in at once, nothing else of the
+    // book changing after: its words are today's (X-ent2-4). (Not its first
+    // text, as above.)
+    let parent = dr_testkit::seed::acceptance::novel_root(&ws, &book, "tpl-manuscript");
+    let fresh = out(
+        &ws,
+        "entry.create",
+        json!({"book": book, "parent": parent, "template": "tpl-chapter", "title": "新的一章", "bodies": {"mod-prose": "雨夜"}}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let doc = format!("body:{fresh}/mod-prose");
+    assert!(recorder.flush(Duration::from_secs(5)));
+    assert_eq!(recorder.today(&book), Some(4));
+    ws.library().reindex_doc(&doc).unwrap();
+    assert!(recorder.flush(Duration::from_secs(5)));
+    out(
+        &ws,
+        "prose.replace",
+        json!({"doc": doc, "find": "雨夜", "replace": "雨夜里灯灭了"}),
+    );
+    ws.library().reindex_doc(&doc).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while recorder.today(&book) != Some(8) {
+        assert!(Instant::now() < deadline, "{:?}", recorder.today(&book));
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }

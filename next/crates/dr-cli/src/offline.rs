@@ -21,7 +21,7 @@ use rusqlite::{Connection, OpenFlags};
 /// The app version the command line opens libraries as: the app's own,
 /// so a library is not given a safety snapshot just because the command
 /// line opened it.
-pub const APP_VERSION: &str = "0.2.0-dev";
+pub const APP_VERSION: &str = dr_platform::VERSION;
 
 /// The library's files.
 pub fn db_path(library: &Path) -> PathBuf {

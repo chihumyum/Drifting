@@ -83,6 +83,8 @@ pub struct MarkSpec {
 /// UI-facing summary of Hosted Sync runtime state for Settings › Account and dialogs.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SyncUiStatus {
+    /// This build has a service to sign in to.
+    pub hosted_build: bool,
     pub hosted_enabled: bool,
     pub connected: bool,
     pub paused: bool,
@@ -213,7 +215,7 @@ pub struct SyncControl {
 }
 
 type MarkHookFn = Rc<dyn Fn(Option<&str>, bool, Option<u64>, u64, &App) -> Option<MarkSpec>>;
-type BeforeAccountActionFn = Rc<dyn Fn(&mut App) -> Option<LocalBoxFuture<'static, ()>>>;
+type BeforeAccountActionFn = Rc<dyn Fn(&mut App) -> Option<LocalBoxFuture<'static, usize>>>;
 type HolderReleasedFn = Rc<dyn Fn(&mut App)>;
 type DiagnosticsHookFn = Rc<dyn Fn(&App) -> SyncSnapshot>;
 
@@ -292,9 +294,11 @@ pub fn fetch_usage(cx: &mut App) -> Option<LocalBoxFuture<'static, Result<SyncUs
 
 /// Registers an optional async drain that runs before signing out (from the
 /// sidebar account menu or Settings › Account) while the session token is still valid.
+/// It resolves once nothing more can be uploaded, to how many changes are
+/// left; dropped, it stops.
 pub fn set_before_account_action(
     cx: &mut App,
-    hook: impl Fn(&mut App) -> Option<LocalBoxFuture<'static, ()>> + 'static,
+    hook: impl Fn(&mut App) -> Option<LocalBoxFuture<'static, usize>> + 'static,
 ) {
     cx.set_global(BeforeAccountActionHook(Rc::new(hook)));
 }
@@ -337,9 +341,9 @@ pub(crate) fn notify_holder_released(cx: &mut App) {
 }
 
 /// Invokes the registered pre-sign-out drain hook (if any) while the current
-/// bearer token is still valid, returning a future that resolves once pending
-/// outbound sync uploads have settled best-effort.
-pub fn run_before_sign_out(cx: &mut App) -> Option<LocalBoxFuture<'static, ()>> {
+/// bearer token is still valid, returning a future that resolves once nothing
+/// more can be uploaded, to how many changes are left ([`set_before_account_action`]).
+pub fn run_before_sign_out(cx: &mut App) -> Option<LocalBoxFuture<'static, usize>> {
     cx.try_global::<BeforeAccountActionHook>()
         .map(|h| h.0.clone())
         .and_then(|h| h(cx))

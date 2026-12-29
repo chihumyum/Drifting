@@ -10,7 +10,7 @@ use dr_account::{
     crop_and_encode_avatar_with_transform, decode_avatar_source, validate_profile_name,
 };
 use dr_i18n::{Key, keys};
-use dr_shell::strings::tf;
+use dr_shell::strings::{hint, tf};
 use dr_shell::sync::SyncUsage;
 use dr_shell::t;
 use dr_ui::{
@@ -36,7 +36,7 @@ use smallvec::SmallVec;
 
 use crate::{
     Service, apply_account_state, open_auth_dialog, open_deletion, request_sign_out,
-    shown_account_state, sign_out, sign_out_immediate,
+    shown_account_state, sign_out_immediate, upload_then_sign_out,
 };
 
 mod phone;
@@ -70,10 +70,10 @@ impl AccountSettingsView {
             .unwrap_or_default();
         let initial_user_id = shown_user.as_ref().map(|u| u.id.clone());
 
-        let name_ph = t(cx, h::DISPLAY_NAME);
-        let cur_pw_ph = t(cx, h::CURRENT_PASSWORD);
-        let new_pw_ph = t(cx, h::NEW_PASSWORD);
-        let conf_pw_ph = t(cx, h::CONFIRM_PASSWORD);
+        let name_ph = hint(h::DISPLAY_NAME);
+        let cur_pw_ph = hint(h::CURRENT_PASSWORD);
+        let new_pw_ph = hint(h::NEW_PASSWORD);
+        let conf_pw_ph = hint(h::CONFIRM_PASSWORD);
 
         let display_name = cx.new(|cx| {
             let mut f = TextField::new("account-display-name", window, cx)
@@ -181,6 +181,11 @@ impl AccountSettingsView {
             })
             .ok();
         }));
+    }
+
+    /// Whether an answer from the service is on its way.
+    pub(crate) fn busy(&self) -> bool {
+        self.profile_busy || self.password_busy
     }
 
     #[must_use]
@@ -390,6 +395,15 @@ impl AccountSettingsView {
     }
 }
 
+/// How the account stands, for what the page says and offers: the session is
+/// not asked again while the network is away, but sync notices.
+fn standing(state: &dr_account::AccountState, cx: &App) -> SessionStatus {
+    match state.status {
+        SessionStatus::Connected if dr_shell::sync::status(cx).offline => SessionStatus::Offline,
+        status => status,
+    }
+}
+
 fn map_account_error(err: &AccountError, cx: &App) -> SharedString {
     map_account_error_code(err.code, cx)
 }
@@ -425,8 +439,9 @@ impl Render for AccountSettingsView {
         let entity = cx.entity();
 
         let (state, _, signing_out) = shown_account_state(cx);
+        let standing = standing(&state, cx);
 
-        let status_desc = match state.status {
+        let status_desc = match standing {
             SessionStatus::SignedOut => t(cx, sess::SIGNED_OUT),
             SessionStatus::Checking => t(cx, sess::CHECKING),
             SessionStatus::Connected => t(cx, sess::CONNECTED),
@@ -515,7 +530,9 @@ impl Render for AccountSettingsView {
             )
             .child(status_row);
 
-        if state.status.has_account() {
+        // Whose session it is is not known until the service answers once:
+        // the device's own library is open and nothing syncs.
+        if state.status.has_account() && state.user.is_some() {
             self.refresh_usage_if_needed(cx);
             let sync_st = dr_shell::sync::status(cx);
             let sync_headline = sync_headline(&sync_st, cx);
@@ -597,6 +614,7 @@ impl Render for AccountSettingsView {
                 sync_meta =
                     sync_meta.child(
                         div()
+                            .debug_selector(|| "account-usage".to_owned())
                             .pt(px(rail.item_gap))
                             .flex()
                             .flex_col()
@@ -763,7 +781,12 @@ impl Render for AccountSettingsView {
                         .flex_row()
                         .items_center()
                         .gap(px(rail.card_pad_y))
-                        .child(div().flex_1().child(self.display_name.clone()))
+                        .child(
+                            div()
+                                .debug_selector(|| "account-display-name".to_owned())
+                                .flex_1()
+                                .child(self.display_name.clone()),
+                        )
                         .child(
                             Button::new("account-save-profile", t(cx, h::SAVE_PROFILE))
                                 .small()
@@ -879,7 +902,9 @@ impl Render for AccountSettingsView {
             col = col
                 .child(profile_section)
                 .child(password_section)
-                .child(deletion_row);
+                .when(standing == SessionStatus::Connected, |col| {
+                    col.child(deletion_row)
+                });
         }
 
         col.into_any_element()
@@ -1023,7 +1048,7 @@ impl Render for DisconnectSyncDialog {
             .primary()
             .on_click(move |_, window, cx| {
                 close_drain(window, cx);
-                sign_out(cx);
+                upload_then_sign_out(window, cx);
             });
         if theme.touch() {
             let answers = [Some(cancel), now, Some(confirm)];

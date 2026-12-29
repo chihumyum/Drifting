@@ -60,4 +60,17 @@ pub enum ImportError {
     V3Pending(Vec<crate::v3::Pending>),
 }
 
+impl ImportError {
+    /// Whether the disk has no room left for what was to be written.
+    pub fn is_disk_full(&self) -> bool {
+        use std::io::ErrorKind;
+        match self {
+            Self::Sql(e) => e.sqlite_error_code() == Some(rusqlite::ErrorCode::DiskFull),
+            Self::Io(e) => matches!(e.kind(), ErrorKind::StorageFull | ErrorKind::QuotaExceeded),
+            Self::Store(e) => e.is_disk_full(),
+            _ => false,
+        }
+    }
+}
+
 pub type Result<T, E = ImportError> = std::result::Result<T, E>;

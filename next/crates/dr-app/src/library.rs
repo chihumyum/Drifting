@@ -28,7 +28,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use dr_shell::library_failure::{Cause, LibraryFailure, Recover, Recovery};
+use dr_shell::library_failure::{Cause, LibraryFailure, Recover, Recovery, Refused};
 use dr_workspace::{Workspace, WorkspaceOptions, WsError};
 
 /// The library's folder inside this client's own data folder (F2's
@@ -49,9 +49,11 @@ pub fn open_active(data: &Path, app_version: &str) -> dr_workspace::Result<Works
 }
 
 /// The active library's folder: the registry's (`<data>/libraries.json`,
-/// M35), or `<data>/library` when there is none or it cannot be read.
+/// M35), put back from its copy when it is gone, or `<data>/library` when
+/// there is neither or it cannot be read.
 pub fn active_dir(data: &Path) -> PathBuf {
-    if data.join(dr_account::LIBRARIES_FILE).is_file() {
+    let known = [dr_account::LIBRARIES_FILE, dr_account::LIBRARIES_COPY];
+    if known.iter().any(|name| data.join(name).is_file()) {
         dr_account::LibraryRegistry::load_or_init(data)
             .map(|reg| reg.active_library_dir(data))
             .unwrap_or_else(|_| data.join(LIBRARY_DIR))
@@ -64,12 +66,95 @@ pub fn active_dir(data: &Path) -> PathBuf {
 /// `data` could not be opened ([`open_active`]): the cause, the stable code,
 /// and the folder 「在访达中打开」 opens.
 pub fn failure(error: &WsError, data: Option<&Path>) -> LibraryFailure {
+    // A check that could not be carried out says the same as one that found
+    // damage: on a full disk nothing need be wrong with the file.
+    let cause = match open_failure_cause(error) {
+        cause @ (Cause::Unknown | Cause::Damaged) => data
+            .and_then(|data| what_stands_in_the_way(error, &active_dir(data)))
+            .unwrap_or(cause),
+        known => known,
+    };
     LibraryFailure {
-        cause: open_failure_cause(error),
+        cause,
         code: open_failure_code(error),
         folder: reveal_folder(data),
         safety_copy: data.and_then(|data| safety_copy(error, &active_dir(data))),
     }
+}
+
+/// SQLite says only that it could not open a file, or that reading or
+/// writing one failed: whether the library's file may be read and written,
+/// and whether its folder still takes a file, says why.
+fn what_stands_in_the_way(error: &WsError, library_dir: &Path) -> Option<Cause> {
+    use std::io::{ErrorKind, Write as _};
+
+    use dr_store::StoreError;
+    use rusqlite::ErrorCode;
+
+    let stopped = match error {
+        WsError::Store(StoreError::Sqlite(error)) => {
+            !dr_store::is_damage(error)
+                && matches!(
+                    error.sqlite_error_code(),
+                    Some(ErrorCode::CannotOpen | ErrorCode::SystemIoFailure)
+                )
+        }
+        WsError::Store(StoreError::Invalid {
+            what: "integrity check",
+            value,
+        }) => check_was_stopped(value),
+        _ => false,
+    };
+    if !stopped {
+        return None;
+    }
+    let cause = |error: std::io::Error| match error.kind() {
+        ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem => Some(Cause::NoPermission),
+        ErrorKind::StorageFull | ErrorKind::QuotaExceeded => Some(Cause::DiskFull),
+        _ => None,
+    };
+    for name in ["library.sqlite", "library.sqlite-wal", "library.sqlite-shm"] {
+        let opened = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(library_dir.join(name));
+        if let Err(error) = opened
+            && let Some(cause) = cause(error)
+        {
+            return Some(cause);
+        }
+    }
+    // More than SQLite asks for before it can open a library with a log.
+    let probe = dr_store::file_io::temporary_sibling(&library_dir.join("room")).ok()?;
+    let took = std::fs::File::create(&probe).and_then(|mut file| {
+        file.write_all(&vec![0u8; 1024 * 1024])?;
+        file.sync_all()
+    });
+    let _ = std::fs::remove_file(&probe);
+    took.err().and_then(cause)
+}
+
+/// Whether `PRAGMA integrity_check` answered with the error that stopped it
+/// (a file that could not be read, written or opened, a full disk), as it
+/// does in the place of what it found.
+fn check_was_stopped(said: &str) -> bool {
+    use rusqlite::ffi;
+
+    said.lines().any(|line| {
+        [
+            "disk I/O error",
+            "database or disk is full",
+            "unable to open database file",
+        ]
+        .contains(&line.trim())
+            || line
+                .rsplit_once("error code=")
+                .and_then(|(_, code)| code.trim().parse::<i32>().ok())
+                .is_some_and(|code| {
+                    [ffi::SQLITE_IOERR, ffi::SQLITE_FULL, ffi::SQLITE_CANTOPEN]
+                        .contains(&(code & 0xff))
+                })
+    })
 }
 
 /// The recovery id of the safety snapshot `error` left in the library at
@@ -92,15 +177,20 @@ fn safety_copy(error: &WsError, library_dir: &Path) -> Option<String> {
 /// the active library of the data folder `data` (2026-12-17 作者定):
 /// opening it again; setting it aside (`safety-snapshots/set-aside/`) and
 /// putting the safety snapshot in its place; writing the snapshot where
-/// the author chose.
+/// the author chose. And 「从备份恢复」「另建新资料库，旧的留着」: a backup
+/// checked and put in its place; its folder moved aside and a new library
+/// made.
 pub fn recovery(data: PathBuf, app_version: &'static str) -> Recovery {
     let opening = data.clone();
+    let restoring = data.clone();
     Recovery {
         open: Arc::new(move |how| {
             let data = opening.as_path();
             let opened = match how {
                 Recover::Retry => open_active(data, app_version),
                 Recover::Restore(id) => restore(data, &id, app_version),
+                Recover::StartOver => start_over(data, app_version),
+                Recover::Backup(from) => restore_backup(data, &from, app_version),
             };
             opened.map_err(|error| {
                 log::error!(
@@ -115,6 +205,42 @@ pub fn recovery(data: PathBuf, app_version: &'static str) -> Recovery {
                 .map_err(|e| e.to_string())?;
             copy_durably(&snapshot, to).map_err(|e| e.to_string())
         }),
+        backup: Arc::new(move |from| {
+            restore_backup(&restoring, from, app_version).map_err(|error| {
+                log::error!("the backup was not restored: {error}");
+                refused(&error)
+            })
+        }),
+    }
+}
+
+/// 「另建新资料库，旧的留着」.
+fn start_over(data: &Path, app_version: &str) -> dr_workspace::Result<Workspace> {
+    let aside = dr_store::Library::move_aside(active_dir(data))?;
+    log::info!("the library's folder is now {}", aside.display());
+    open_active(data, app_version)
+}
+
+/// 「从备份恢复」: the backup at `from` checked, then in the library's place
+/// (what was left there kept with the pre-restore copies), and opened.
+fn restore_backup(data: &Path, from: &Path, app_version: &str) -> dr_workspace::Result<Workspace> {
+    let library_dir = active_dir(data);
+    let staged = dr_store::backup::stage(&library_dir, from, app_version)?;
+    let (lib, outcome) =
+        dr_store::Library::restore_staged(&library_dir, &staged, options(data, app_version))?;
+    if let Some(kept) = outcome.pre_restore {
+        log::info!("what was left of the library is in {}", kept.display());
+    }
+    Workspace::open(lib, WorkspaceOptions::default())
+}
+
+fn refused(error: &WsError) -> Refused {
+    use dr_store::{StoreError, backup};
+    match error {
+        WsError::Store(e) if e.is_disk_full() => Refused::NoSpace,
+        WsError::Store(StoreError::Backup { code, .. }) if *code == backup::NEWER => Refused::Newer,
+        WsError::Store(StoreError::Backup { .. }) => Refused::Invalid,
+        _ => Refused::Other,
     }
 }
 
@@ -123,7 +249,10 @@ pub fn recovery(data: PathBuf, app_version: &'static str) -> Recovery {
 fn restore(data: &Path, id: &str, app_version: &str) -> dr_workspace::Result<Workspace> {
     let library_dir = active_dir(data);
     let aside = dr_store::Library::set_aside(&library_dir)?;
-    log::info!("the library was set aside in {}", aside.display());
+    log::info!(
+        "the library was set aside in {:?}",
+        aside.file_name().unwrap_or_default()
+    );
     let lib =
         dr_store::Library::restore_from_receipt(&library_dir, id, options(data, app_version))?;
     Workspace::open(lib, WorkspaceOptions::default())
@@ -175,12 +304,15 @@ fn reveal_folder(data: Option<&Path>) -> Option<PathBuf> {
 /// | error | cause |
 /// | --- | --- |
 /// | `SchemaNewer` | newer |
-/// | SQLite `DatabaseCorrupt`, `NotADatabase`; `Invalid { integrity check }` | damaged |
+/// | SQLite `DatabaseCorrupt`, `NotADatabase`, a page the disk does not give; `Invalid { integrity check }` | damaged |
+/// | `LibraryMissing` | missing |
 /// | `Migration` at a stage that leaves the source unchanged | upgrade unfinished |
 /// | `Migration` at `Reopen` | upgraded library does not open |
 /// | SQLite `PermissionDenied`, `ReadOnly`; I/O `PermissionDenied`, `ReadOnlyFilesystem` | no permission |
 /// | SQLite `DiskFull`; I/O `StorageFull`, `QuotaExceeded` | disk full |
 /// | `LibraryInUse` | another Drifting has it open |
+/// | SQLite `CannotOpen`, `SystemIoFailure` | [`what_stands_in_the_way`]: no permission, disk full, or unknown |
+/// | an integrity check that such an error stopped | the same, or damaged |
 /// | everything else (`SchemaMismatch`, `Recovery`, other SQLite and I/O errors, workspace errors) | unknown |
 pub fn open_failure_cause(error: &WsError) -> Cause {
     use std::io::ErrorKind;
@@ -195,6 +327,8 @@ pub fn open_failure_cause(error: &WsError) -> Cause {
         StoreError::SchemaNewer { .. } => Cause::Newer,
         StoreError::Migration(failure) if failure.source_unchanged() => Cause::UpgradeUnfinished,
         StoreError::Migration(_) => Cause::UpgradedUnopenable,
+        StoreError::LibraryMissing => Cause::Missing,
+        StoreError::Sqlite(error) if dr_store::is_damage(error) => Cause::Damaged,
         StoreError::Sqlite(error) => match error.sqlite_error_code() {
             Some(ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase) => Cause::Damaged,
             Some(ErrorCode::PermissionDenied | ErrorCode::ReadOnly) => Cause::NoPermission,
@@ -229,6 +363,7 @@ pub fn open_failure_code(error: &WsError) -> String {
 
 fn open_at(data: &Path, library_dir: &Path, app_version: &str) -> dr_workspace::Result<Workspace> {
     let lib = dr_store::Library::open(library_dir, options(data, app_version))?;
+    dr_samples::clear_interrupted(&lib);
     Workspace::open(lib, WorkspaceOptions::default())
 }
 
@@ -384,6 +519,8 @@ mod tests {
             (io(ErrorKind::StorageFull), Cause::DiskFull),
             (io(ErrorKind::QuotaExceeded), Cause::DiskFull),
             (store(StoreError::LibraryInUse), Cause::InUse),
+            (store(StoreError::LibraryMissing), Cause::Missing),
+            (sqlite(ffi::SQLITE_IOERR_READ), Cause::Damaged),
             // Unknown: when unsure, the page does not guess.
             (
                 store(StoreError::SchemaMismatch("a table".into())),
@@ -450,6 +587,154 @@ mod tests {
         assert_eq!(
             failure(&io(ErrorKind::PermissionDenied), Some(data.path())).folder,
             Some(data.path().join(LIBRARY_DIR))
+        );
+    }
+
+    /// SAF-020: SQLite says only that it could not open the file.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_may_not_be_read_is_a_matter_of_permission() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let data = tempfile::tempdir().unwrap();
+        close(open(data.path(), VERSION).unwrap());
+        let file = data.path().join(LIBRARY_DIR).join("library.sqlite");
+        let mode =
+            |mode| std::fs::set_permissions(&file, std::fs::Permissions::from_mode(mode)).unwrap();
+        mode(0o000);
+        let error = open_active(data.path(), VERSION).err().expect("refused");
+        let failure = failure(&error, Some(data.path()));
+        mode(0o644);
+        assert_eq!(
+            (failure.cause, failure.code.as_str()),
+            (Cause::NoPermission, "sqlite:cannot-open")
+        );
+        let left: Vec<_> = std::fs::read_dir(data.path().join(LIBRARY_DIR))
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .filter(|n| n.to_string_lossy().starts_with(".room"))
+            .collect();
+        assert!(left.is_empty(), "{left:?}");
+        close(open_active(data.path(), VERSION).unwrap());
+    }
+
+    /// Y-r2b-2: on a full disk the check cannot be carried out, and the page
+    /// said the file was damaged. What stopped it is said when it is known;
+    /// what the check found stays damage.
+    #[test]
+    #[cfg(unix)]
+    fn a_check_that_was_stopped_is_not_a_damaged_file() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let data = tempfile::tempdir().unwrap();
+        close(open(data.path(), VERSION).unwrap());
+        let file = data.path().join(LIBRARY_DIR).join("library.sqlite");
+        let cause = |said: &str| {
+            let error = WsError::Store(dr_store::StoreError::Invalid {
+                what: "integrity check",
+                value: said.into(),
+            });
+            failure(&error, Some(data.path())).cause
+        };
+        let stopped = [
+            "disk I/O error",
+            "database or disk is full",
+            "unable to open database file",
+            "*** in database main ***\nTree 4 page 9: unable to get the page. error code=778",
+        ];
+        let found = [
+            "row 7 missing from index doc_book",
+            "database disk image is malformed",
+            "Tree 4 page 9: unable to get the page. error code=11",
+        ];
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o000)).unwrap();
+        for said in stopped {
+            assert_eq!(cause(said), Cause::NoPermission, "{said}");
+        }
+        for said in found {
+            assert_eq!(cause(said), Cause::Damaged, "{said}");
+        }
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+        // Nothing stands in the way: the file is what is wrong.
+        for said in stopped.into_iter().chain(found) {
+            assert_eq!(cause(said), Cause::Damaged, "{said}");
+        }
+    }
+
+    /// Y-r2a-3: the library opened is the one the registry names when that
+    /// is put back from its copy too, not the first one for one start.
+    #[test]
+    fn a_registry_that_is_gone_does_not_open_another_library() {
+        let data = tempfile::tempdir().unwrap();
+        assert_eq!(active_dir(data.path()), data.path().join(LIBRARY_DIR));
+        assert!(
+            !data.path().join(dr_account::LIBRARIES_FILE).exists(),
+            "asking writes nothing"
+        );
+        std::fs::create_dir_all(data.path().join("reimport-v5-synthetic")).unwrap();
+        let mut registry = dr_account::LibraryRegistry::load_or_init(data.path()).unwrap();
+        let from = registry.activate_account(data.path(), "alice").unwrap();
+        registry
+            .adopt_for_account(data.path(), "alice", &from, "reimport-v5-synthetic")
+            .unwrap();
+        let adopted = active_dir(data.path());
+        assert!(adopted.ends_with("reimport-v5-synthetic"));
+        std::fs::remove_file(data.path().join(dr_account::LIBRARIES_FILE)).unwrap();
+        assert_eq!(active_dir(data.path()), adopted);
+    }
+
+    /// SAF-024, X-saf2-1: a library that is gone is said to be, a backup
+    /// goes in its place from the page, and a new one is only made when the
+    /// author asks, beside what was there.
+    #[test]
+    fn a_missing_library_is_restored_or_started_over_only_when_asked() {
+        let data = tempfile::tempdir().unwrap();
+        let ws = open_active(data.path(), VERSION).unwrap();
+        ws.library().local_set("ws", "mark", "kept", None).unwrap();
+        let package = data.path().join("kept.drifting");
+        ws.library()
+            .export_backup(&package, &Default::default())
+            .unwrap();
+        close(ws);
+        let dir = active_dir(data.path());
+        std::fs::remove_file(dir.join("library.sqlite")).unwrap();
+        let _ = std::fs::remove_file(dir.join("library.sqlite-wal"));
+
+        let error = open_active(data.path(), VERSION).err().expect("refused");
+        assert_eq!(
+            failure(&error, Some(data.path())).cause,
+            Cause::Missing,
+            "{error}"
+        );
+        assert!(!dir.join("library.sqlite").exists());
+
+        let recovery = recovery(data.path().to_path_buf(), VERSION);
+        let noise = data.path().join("noise.drifting");
+        std::fs::write(&noise, b"not a backup").unwrap();
+        assert_eq!(
+            (recovery.backup)(&noise).err(),
+            Some(Refused::Invalid),
+            "said, and nothing changed"
+        );
+        assert!(!dir.join("library.sqlite").exists());
+        let ws = (recovery.backup)(&package).unwrap();
+        assert_eq!(
+            ws.library().local_get("ws", "mark").unwrap().as_deref(),
+            Some("kept")
+        );
+        close(ws);
+
+        std::fs::write(dir.join("library.sqlite"), b"").unwrap();
+        std::fs::write(dir.join("library.sqlite-wal"), b"the last words").unwrap();
+        let ws = (recovery.open)(Recover::StartOver).unwrap();
+        assert_eq!(ws.library().local_get("ws", "mark").unwrap(), None);
+        close(ws);
+        let aside = std::fs::read_dir(data.path())
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .find(|p| p.to_string_lossy().contains(dr_store::MOVED_ASIDE))
+            .expect("the old folder is beside the new one");
+        assert_eq!(
+            std::fs::read(aside.join("library.sqlite-wal")).unwrap(),
+            b"the last words"
         );
     }
 

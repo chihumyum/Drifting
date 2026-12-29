@@ -178,6 +178,64 @@ fn a_branch_goes_on_from_its_turn_and_leaves_the_other_as_it_was() {
     block_on(f.controller.close()).unwrap();
 }
 
+/// AGT-039, X-agt2-8, X-agt2-9: a deleted conversation is gone from the
+/// library with the images sent in it, not only from the history: it does
+/// not go out with the project's file, and nothing opens it again.
+#[test]
+fn a_deleted_conversation_leaves_nothing_behind() {
+    let f = Fixture::new(vec![reply("答一"), reply("答二"), reply("答三")]);
+    let ids = [(); 3].map(|()| ConversationId::new_v7());
+    for (id, words) in ids.iter().zip(["暗号甲", "暗号乙", "暗号丙"]) {
+        f.say(id, words);
+    }
+    let lib = f.ws.library();
+    let doc = |id: &ConversationId| format!("conversation:{id}");
+    let images = |id: &ConversationId| lib.paths().root.join("agent-images").join(id.as_str());
+    for id in &ids {
+        std::fs::create_dir_all(images(id)).unwrap();
+        std::fs::write(images(id).join("sent.png"), b"synthetic").unwrap();
+    }
+    let gone = |id: &ConversationId| {
+        let sessions = lib.agent_sessions(Some(f.book.as_str())).unwrap();
+        // What was asked is kept in the records of its request too.
+        let kept = lib.local_entries("agent.task.chains", None).unwrap();
+        let members = lib.local_entries("agent.task.members", None).unwrap();
+        lib.doc_info(&doc(id)).unwrap().is_none()
+            && kept.iter().all(|e| !e.value.contains(id.as_str()))
+            && members.len() == kept.len()
+            && !images(id).exists()
+            && sessions.iter().all(|s| s.conversation != doc(id))
+    };
+    f.controller
+        .rename_conversation(&f.book, &ids[0], "起的名")
+        .unwrap();
+    f.controller.delete_conversation(&f.book, &ids[0]).unwrap();
+    assert!(gone(&ids[0]) && !gone(&ids[1]));
+    assert!(f.controller.is_deleted(&ids[0]) && !f.controller.is_deleted(&ids[1]));
+
+    // One being read as it is deleted is out of the history at once, and
+    // goes at the next start.
+    let read = lib
+        .open_doc(&doc(&ids[1]), dr_store::OpenDoc::Existing)
+        .unwrap();
+    f.controller.delete_conversation(&f.book, &ids[1]).unwrap();
+    let listed = f.controller.list(&f.book).unwrap();
+    assert_eq!(listed.len(), 1);
+    assert!(!gone(&ids[1]) && f.controller.is_deleted(&ids[1]));
+    drop(read);
+    block_on(f.controller.close()).unwrap();
+    let again = AgentController::new(
+        f.ws.clone(),
+        f.driver.clone(),
+        Arc::new(CompanionTools::default()),
+    )
+    .unwrap();
+    assert!(gone(&ids[1]) && !gone(&ids[2]));
+    assert_eq!(again.clear_history(&f.book).unwrap(), 1);
+    assert!(gone(&ids[2]));
+    block_on(again.close()).unwrap();
+}
+
 #[test]
 fn a_side_chat_can_be_asked_while_the_other_still_runs_and_shows_only_its_own() {
     let (release, blocked) = futures::channel::oneshot::channel();

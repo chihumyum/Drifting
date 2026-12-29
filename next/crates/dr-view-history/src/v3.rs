@@ -30,6 +30,7 @@ pub struct EntryHistoryDialog {
     selected: Option<String>,
     confirming: bool,
     busy: bool,
+    /// What went wrong, as it is shown.
     error: Option<String>,
     task: Option<Task<()>>,
     known_seq: i64,
@@ -181,7 +182,7 @@ impl EntryHistoryDialog {
                         d.points = Some(p);
                         d.summaries = summaries;
                     }
-                    Err(e) => d.error = Some(e.to_string()),
+                    Err(e) => d.unread(&e),
                 }
                 d.points_read(cx);
                 if d.pending_seq > d.known_seq {
@@ -214,7 +215,7 @@ impl EntryHistoryDialog {
                 d.busy = false;
                 match result {
                     Ok(p) => d.preview = Some(p),
-                    Err(e) => d.error = Some(e.to_string()),
+                    Err(e) => d.unread(&e),
                 }
                 if d.pending_seq > d.known_seq {
                     d.reload(cx);
@@ -245,7 +246,8 @@ impl EntryHistoryDialog {
                 match result {
                     Ok(_) => d.reload(cx),
                     Err(e) => {
-                        d.error = Some(e.to_string());
+                        log::warn!("a version was not saved: {e}");
+                        d.error = Some(d.strings.t(keys::common::SAVE_FAILED).to_owned());
                         d.points_read(cx);
                         if d.pending_seq > d.known_seq {
                             d.reload(cx);
@@ -291,7 +293,10 @@ impl EntryHistoryDialog {
                     Ok(_) => {
                         d.error = None;
                         d.restored = true;
-                        d.preview = None;
+                        // The entry has the name it had then.
+                        if let Some(preview) = d.preview.take() {
+                            d.title = preview.point.title;
+                        }
                         d.selected = None;
                         cx.emit(HistoryEvent::Restored {
                             doc: format!("entry:{}", d.target.entry),
@@ -304,7 +309,7 @@ impl EntryHistoryDialog {
                         }
                     }
                     Err(e) => {
-                        d.error = Some(e.to_string());
+                        d.error = Some(d.not_restored(&e.to_string()));
                         d.refused(cx);
                         // Keep the old preview. Selecting again explicitly reads
                         // fresh guards; a refused restore never retries silently.
@@ -318,6 +323,16 @@ impl EntryHistoryDialog {
             .ok();
         }));
         cx.notify();
+    }
+    /// The saved versions, or one of them, cannot be read. Nothing was done
+    /// to the entry.
+    fn unread(&mut self, error: &dr_workspace::WsError) {
+        log::warn!("the saved versions could not be read: {error}");
+        self.error = Some(self.strings.t(keys::entry_snapshot::UNREADABLE).to_owned());
+    }
+    fn not_restored(&self, error: &str) -> String {
+        self.strings
+            .fmt(keys::snapshot_history::RESTORE_FAILED, &[("error", &error)])
     }
     pub fn close(&mut self, cx: &mut Context<Self>) {
         if !self.busy {
@@ -514,14 +529,17 @@ impl Render for EntryHistoryDialog {
             .on_close(move |_, cx| entity.update(cx, |d, cx| d.close(cx)));
         if let Some(error) = &self.error {
             dialog = dialog.status(
-                div().text_color(p.danger.solid()).child(
-                    self.strings
-                        .fmt(keys::snapshot_history::RESTORE_FAILED, &[("error", error)]),
-                ),
+                div()
+                    .debug_selector(|| "entry-history-error".into())
+                    .text_color(p.danger.solid())
+                    .child(error.clone()),
             );
         } else if self.restored {
-            dialog =
-                dialog.status(div().child(self.strings.t(keys::snapshot_history::RESTORE_SUCCESS)));
+            dialog = dialog.status(
+                div()
+                    .debug_selector(|| "entry-history-restored".into())
+                    .child(self.strings.t(keys::snapshot_history::RESTORE_SUCCESS)),
+            );
         }
         div()
             .track_focus(&self.focus)

@@ -258,4 +258,25 @@ fn the_template_editor_color_swatch_picks_and_resets_the_color(cx: &mut TestAppC
             .and_then(|v| v.template(&template))
             .is_some_and(|t| t.color.is_none())
     });
+    // X-ent2-2: the same thing changed elsewhere meanwhile: 保存 says so
+    // beside itself, where it was pressed.
+    let stored = view.read_with(cx, |ws, _| {
+        ws.book.v3().unwrap().template(&template).unwrap().clone()
+    });
+    cx.simulate_click(swatch.center(), gpui::Modifiers::none());
+    pump(cx);
+    let mut theirs = stored.clone();
+    theirs.color = Some("#112233".into());
+    dr_view_templates::model::save(&lib, &id, Some(&stored), &theirs).unwrap();
+    cx.simulate_click(save.center(), gpui::Modifiers::none());
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let refused = loop {
+        pump(cx);
+        if let Some(bounds) = cx.debug_bounds("k5-refused") {
+            break bounds;
+        }
+        assert!(Instant::now() < deadline, "k5-refused drawn");
+    };
+    let head = cx.debug_bounds("k5-head").unwrap();
+    assert!(refused.top() >= head.top() && refused.bottom() <= head.bottom());
 }

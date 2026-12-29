@@ -7,6 +7,7 @@ use std::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
+    time::Duration,
 };
 
 use futures::{StreamExt, stream::BoxStream};
@@ -21,10 +22,13 @@ use rmcp::{
     },
 };
 use sse_stream::{Sse, SseStream};
+use tokio_util::sync::CancellationToken;
 
 pub(super) const REQUEST_LIMIT: usize = 1024 * 1024;
 pub(super) const RESPONSE_LIMIT: usize = 4 * 1024 * 1024;
 const HEADER_LIMIT: usize = 32 * 1024;
+/// How long a server may take to say that a session is closed.
+const CLOSE_WAIT: Duration = Duration::from_secs(5);
 type Error = StreamableHttpError<io::Error>;
 
 fn fail(message: &'static str) -> Error {
@@ -89,16 +93,31 @@ pub(super) struct Http {
     client: reqwest::Client,
     url: Arc<str>,
     opened_get: Arc<AtomicBool>,
+    closing: CancellationToken,
 }
 
 impl Http {
-    pub(super) fn new(url: &str) -> crate::Result<Self> {
+    /// Once `closing` is cancelled what was asked and is not answered is
+    /// given up: the SDK's worker would wait for it before it closes.
+    pub(super) fn new(url: &str, closing: CancellationToken) -> crate::Result<Self> {
         let (client, url) = super::destination::client(url)?;
         Ok(Self {
             client,
             url: Arc::from(url.as_str()),
             opened_get: Arc::new(AtomicBool::new(false)),
+            closing,
         })
+    }
+
+    async fn unless_closing<T>(
+        &self,
+        answer: impl Future<Output = Result<T, Error>>,
+    ) -> Result<T, Error> {
+        tokio::select! {
+            biased;
+            _ = self.closing.cancelled() => Err(fail("MCP connection closed")),
+            answer = answer => answer,
+        }
     }
 
     pub(super) fn endpoint(&self) -> Arc<str> {
@@ -214,7 +233,7 @@ impl StreamableHttpClient for Http {
         let bytes = serde_json::to_vec(&message).map_err(|_| fail("invalid MCP message"))?;
         let had_session = session.is_some();
         let response = self
-            .request(Method::POST, uri, session, auth, custom, Some(bytes))
+            .unless_closing(self.request(Method::POST, uri, session, auth, custom, Some(bytes)))
             .await?;
         let status = response.status();
         if matches!(status.as_u16(), 202 | 204) {
@@ -251,7 +270,7 @@ impl StreamableHttpClient for Http {
         {
             return Err(fail("invalid MCP response content type"));
         }
-        let message = serde_json::from_slice(&body(response).await?)
+        let message = serde_json::from_slice(&self.unless_closing(body(response)).await?)
             .map_err(|_| fail("invalid MCP JSON response"))?;
         Ok(StreamableHttpPostResponse::Json(message, session))
     }
@@ -262,14 +281,19 @@ impl StreamableHttpClient for Http {
         auth: Option<String>,
         custom: HashMap<HeaderName, HeaderValue>,
     ) -> Result<(), Error> {
-        let response = self
-            .request(Method::DELETE, uri, Some(session), auth, custom, None)
-            .await?;
-        if !response.status().is_success() && !matches!(response.status().as_u16(), 404 | 405) {
-            return Err(fail("MCP session could not be closed"));
-        }
-        let _ = body(response).await?;
-        Ok(())
+        let closed = async {
+            let response = self
+                .request(Method::DELETE, uri, Some(session), auth, custom, None)
+                .await?;
+            if !response.status().is_success() && !matches!(response.status().as_u16(), 404 | 405) {
+                return Err(fail("MCP session could not be closed"));
+            }
+            let _ = body(response).await?;
+            Ok(())
+        };
+        tokio::time::timeout(CLOSE_WAIT, closed)
+            .await
+            .unwrap_or_else(|_| Err(fail("MCP session could not be closed")))
     }
     async fn get_stream(
         &self,
@@ -285,7 +309,7 @@ impl StreamableHttpClient for Http {
             return Err(fail("MCP stream reconnect requires an author action"));
         }
         let response = self
-            .request(Method::GET, uri, session, auth, custom, None)
+            .unless_closing(self.request(Method::GET, uri, session, auth, custom, None))
             .await?;
         if response.status().as_u16() == 405 {
             return Err(StreamableHttpError::ServerDoesNotSupportSse);
@@ -368,7 +392,7 @@ mod tests {
     async fn oversized_request_is_rejected_before_any_socket_is_opened() {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let uri: Arc<str> = format!("http://{}/mcp", listener.local_addr().unwrap()).into();
-        let client = Http::new(&uri).unwrap();
+        let client = Http::new(&uri, CancellationToken::new()).unwrap();
         let message: ClientJsonRpcMessage = serde_json::from_value(serde_json::json!({
             "jsonrpc":"2.0", "id":1, "method":"tools/call", "params":{"name":"synthetic", "arguments":{"text":"x".repeat(REQUEST_LIMIT)}}
         })).unwrap();

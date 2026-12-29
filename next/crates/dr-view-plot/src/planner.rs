@@ -10,7 +10,9 @@ use dr_i18n::keys::plot_grid as k;
 use dr_model::id::{PlotColId, PlotRowId};
 use dr_shell::strings::{t, tf};
 use dr_ui::components::overlay::{self, Align, Layer, Place};
-use dr_ui::components::{BarHeader, Button, Menu, MenuItem, paper, scroll_both, scroll_x};
+use dr_ui::components::{
+    BarHeader, Button, Menu, MenuItem, PanelIconButton, paper, scroll_both, scroll_x,
+};
 use dr_ui::fonts::{Role, weight};
 use dr_ui::glass::{self, Kind as GlassKind, Mode, Spec, Tone};
 use dr_ui::input::{FieldEvent, TextArea};
@@ -50,6 +52,11 @@ pub fn ratio_key(node: &str) -> String {
 
 /// The space right of and below the table (the grip sits on its corner).
 const TABLE_MARGIN: f32 = 12.0;
+/// What the page's name keeps of the bar before the tools give up their
+/// words.
+const BAR_NAME_W: f32 = 120.0;
+/// About what the mark before that name takes.
+const MARK_W: f32 = 16.0;
 /// Label type: lanes in the structure face, columns in the index face.
 const ROW_LABEL_PX: f32 = 12.5;
 const ROW_LABEL_LINE: f32 = 17.0;
@@ -82,19 +89,10 @@ pub enum Field {
 }
 
 impl Field {
-    fn label(axis: Axis, id: &str) -> Field {
+    pub(crate) fn label(axis: Axis, id: &str) -> Field {
         match axis {
             Axis::Row => Field::Row(id.to_owned()),
             Axis::Column => Field::Col(id.to_owned()),
-        }
-    }
-
-    fn renamed(&self, map: &BTreeMap<String, String>) -> Field {
-        let id = |s: &String| map.get(s).cloned().unwrap_or_else(|| s.clone());
-        match self {
-            Field::Cell(r, c) => Field::Cell(id(r), id(c)),
-            Field::Row(r) => Field::Row(id(r)),
-            Field::Col(c) => Field::Col(id(c)),
         }
     }
 }
@@ -131,39 +129,14 @@ pub enum Write {
 }
 
 impl Write {
-    fn rename(&mut self, map: &BTreeMap<String, String>) {
-        let fix = |s: &mut String| {
-            if let Some(to) = map.get(s.as_str()) {
-                *s = to.clone();
-            }
-        };
+    /// The field whose text this is.
+    fn field(&self) -> Option<Field> {
         match self {
-            Write::Cell { row, col, .. } => {
-                fix(row);
-                fix(col);
-            }
-            Write::Label { id, .. } | Write::Remove { id, .. } => fix(id),
-            Write::Add { id, after, .. } | Write::Move { id, after, .. } => {
-                fix(id);
-                if let Some(a) = after {
-                    fix(a);
-                }
-            }
-            Write::Size(_) | Write::Clear => {}
+            Write::Cell { row, col, .. } => Some(Field::Cell(row.clone(), col.clone())),
+            Write::Label { axis, id, .. } => Some(Field::label(*axis, id)),
+            _ => None,
         }
     }
-}
-
-/// What a batch of writes left: whether it stored the grid and the ids
-/// `plot_grid.create` gave its `~` lines, and the writes F3 refused.
-#[derive(Default)]
-struct Written {
-    created: bool,
-    stored: BTreeMap<String, String>,
-    refused: Vec<String>,
-    /// V3 batches are all-or-nothing. Keep a refused batch until explicit retry.
-    retained: Vec<Write>,
-    baseline: Option<Grid>,
 }
 
 /// The grip being dragged: where it started and the size then.
@@ -190,7 +163,6 @@ pub struct PlotPlanner {
     module: String,
     host: PlannerHost,
     grid: Grid,
-    baseline: Grid,
     field_bases: HashMap<Field, String>,
     pending_bases: BTreeMap<Field, String>,
     retrying: bool,
@@ -203,7 +175,19 @@ pub struct PlotPlanner {
     store_timer: Option<Task<()>>,
     queue: VecDeque<Write>,
     writing: Option<Task<()>>,
+    /// The last batch could not be stored; it is tried again with the next
+    /// typing, or when the author asks.
     save_failed: bool,
+    /// Texts not stored because someone else wrote in the same field since
+    /// the author began, or its row or column is gone: the author sees them
+    /// and decides ([`PlotPlanner::retry_save`]).
+    held: Vec<Write>,
+    /// The last block pasted at a slip, and what it left there, until
+    /// something else is written or the slip is left: the book's last step
+    /// may be another one then.
+    pasted: Option<(Field, String)>,
+    /// ⌘Z took the paste back before it was stored.
+    undo_when_written: bool,
     /// F3 said the grid changed while writes were out: read it after them.
     stale: bool,
     reading: Option<Task<()>>,
@@ -227,9 +211,6 @@ pub struct PlotPlanner {
     fitted: Rc<Cell<Option<Fitted>>>,
     /// A line added at an end: scroll it into view on the next frames.
     reveal: Option<(Axis, u8)>,
-    /// The ids `plot_grid.create` gave the unstored grid's `~` lines: the
-    /// fields made before keep reporting the old ones.
-    aliases: BTreeMap<String, String>,
     /// The window the planner is drawn in (reads that finish later sync
     /// its fields there).
     window: AnyWindowHandle,
@@ -293,9 +274,7 @@ impl PlotPlanner {
             }
             _ => None,
         });
-        let (raw_r, raw_c) = focused.or_else(|| self.selected_cell.clone())?;
-        let r = self.aliases.get(&raw_r).cloned().unwrap_or(raw_r);
-        let c = self.aliases.get(&raw_c).cloned().unwrap_or(raw_c);
+        let (r, c) = focused.or_else(|| self.selected_cell.clone())?;
         if PlotRowId::parse(&r).is_err() || PlotColId::parse(&c).is_err() {
             return None;
         }
@@ -351,7 +330,6 @@ impl PlotPlanner {
             module,
             host,
             grid: Grid::unstored(),
-            baseline: Grid::unstored(),
             field_bases: HashMap::new(),
             pending_bases: BTreeMap::new(),
             retrying: false,
@@ -364,6 +342,9 @@ impl PlotPlanner {
             queue: VecDeque::new(),
             writing: None,
             save_failed: false,
+            held: Vec::new(),
+            pasted: None,
+            undo_when_written: false,
             stale: false,
             reading: None,
             menu: None,
@@ -378,7 +359,6 @@ impl PlotPlanner {
             scroll: ScrollHandle::new(),
             fitted: Rc::default(),
             reveal: None,
-            aliases: BTreeMap::new(),
             window: window.window_handle(),
             workspace: None,
             shell_book: None,
@@ -509,13 +489,18 @@ impl PlotPlanner {
     pub fn is_settled(&self) -> bool {
         self.typed.is_empty()
             && self.queue.is_empty()
+            && self.held.is_empty()
             && self.writing.is_none()
             && self.reading.is_none()
     }
 
     /// A v3 write failed; local edits remain queued and visible.
     pub fn save_failed(&self) -> bool {
-        self.save_failed || self.ratio_failed
+        self.save_failed || !self.held.is_empty() || self.ratio_failed
+    }
+
+    fn holds(&self, field: &Field) -> bool {
+        self.held.iter().any(|w| w.field().as_ref() == Some(field))
     }
 
     /// Explicitly re-read and apply the retained edits to the latest grid.
@@ -523,8 +508,8 @@ impl PlotPlanner {
         if !self.accepts(cx) {
             return;
         }
-        if self.save_failed || self.ratio_failed {
-            self.retrying = self.save_failed;
+        if self.save_failed() {
+            self.retrying = self.save_failed || !self.held.is_empty();
             self.ratio_failed = false;
             self.pump_ratio(cx);
             self.save_failed = false;
@@ -611,10 +596,28 @@ impl PlotPlanner {
             return;
         }
         let grid = Grid::from_info(info);
+        // What could not be stored stays in view, in the row and column it
+        // was written in: until they are back, the grid is not read again.
+        let gone = |w: &Write| match w {
+            Write::Cell { row, col, .. } => {
+                grid.index(Axis::Row, row).is_none() || grid.index(Axis::Column, col).is_none()
+            }
+            _ => false,
+        };
+        if self.held.iter().any(gone) {
+            self.stale = true;
+            return;
+        }
         // A stored grid is never unstored again (it is only cleared).
         if grid.exists || !self.grid.exists {
-            self.baseline = grid.clone();
             self.grid = grid;
+            for write in &self.held {
+                match write {
+                    Write::Cell { row, col, text } => self.grid.set_cell(row, col, text),
+                    Write::Label { axis, id, label } => self.grid.set_label(*axis, id, label),
+                    _ => {}
+                }
+            }
         }
         self.loaded = true;
         self.sync_fields(window, cx);
@@ -640,12 +643,20 @@ impl PlotPlanner {
             }
         }
         let keep: std::collections::HashSet<&Field> = wanted.iter().map(|(f, _)| f).collect();
+        // The keyboard was in a row or a column that went (removed, undone,
+        // another device's): left there no shortcut would work.
+        let lost = |(f, a): (&Field, &Entity<TextArea>)| {
+            !keep.contains(f) && a.focus_handle(cx).is_focused(window)
+        };
+        if self.fields.iter().any(lost) {
+            window.focus(&self.focus, cx);
+        }
         self.fields.retain(|f, _| keep.contains(f));
         self.subs.retain(|f, _| keep.contains(f));
         for (field, text) in wanted {
             match self.fields.get(&field) {
                 Some(area) => {
-                    let typing = self.typed.contains_key(&field);
+                    let typing = self.typed.contains_key(&field) || self.holds(&field);
                     let mut displayed = false;
                     area.update(cx, |a, cx| {
                         let focused = a.focus_handle(cx).is_focused(window);
@@ -681,8 +692,8 @@ impl PlotPlanner {
         });
         let label = !matches!(field, Field::Cell(..));
         let placeholder = match field {
-            Field::Row(_) => Some(t(cx, k::ROW_PLACEHOLDER)),
-            Field::Col(_) => Some(t(cx, k::COLUMN_PLACEHOLDER)),
+            Field::Row(_) => Some(dr_shell::hint(k::ROW_PLACEHOLDER)),
+            Field::Col(_) => Some(dr_shell::hint(k::COLUMN_PLACEHOLDER)),
             Field::Cell(..) => None,
         };
         let area = cx.new(|cx| {
@@ -708,7 +719,6 @@ impl PlotPlanner {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let field = &field.renamed(&self.aliases);
         if !self.accepts(cx) {
             if matches!(event, FieldEvent::Changed(_))
                 && let Some(area) = self.fields.get(field)
@@ -736,6 +746,7 @@ impl PlotPlanner {
         }
         match event {
             FieldEvent::Changed(text) => {
+                self.pasted = None;
                 self.pending_bases
                     .entry(field.clone())
                     .or_insert_with(|| self.field_bases.get(field).cloned().unwrap_or_default());
@@ -752,7 +763,10 @@ impl PlotPlanner {
                 }));
                 cx.notify();
             }
-            FieldEvent::Blurred => self.store_typed(cx),
+            FieldEvent::Blurred => {
+                self.pasted = None;
+                self.store_typed(cx);
+            }
             FieldEvent::Submitted(_) | FieldEvent::Cancelled => {
                 self.store_typed(cx);
                 window.focus(&self.focus, cx);
@@ -767,6 +781,9 @@ impl PlotPlanner {
             return;
         }
         self.store_timer = None;
+        if !self.typed.is_empty() {
+            self.save_failed = false;
+        }
         for (field, text) in std::mem::take(&mut self.typed) {
             self.queue.push_back(match field {
                 Field::Cell(row, col) => Write::Cell { row, col, text },
@@ -787,8 +804,9 @@ impl PlotPlanner {
 
     /// Paste a spreadsheet block at a slip, as 0.1's `PlotGrid` did:
     /// tabs divide columns, newlines divide rows, and one final newline
-    /// is ignored. A plain string still belongs to the field's ordinary
-    /// paste (inserting at the caret, not replacing the slip).
+    /// is ignored. Text without a tab, paragraphs of it too, belongs to the
+    /// field's ordinary paste (inserting at the caret, not replacing the
+    /// slip and the ones below it).
     pub fn paste_block(
         &mut self,
         field: &Field,
@@ -799,15 +817,15 @@ impl PlotPlanner {
         if !self.accepts(cx) {
             return false;
         }
-        if !text.contains(['\t', '\n']) {
+        if !text.contains('\t') {
             return false;
         }
-        let Field::Cell(row, col) = field.renamed(&self.aliases) else {
+        let Field::Cell(row, col) = field else {
             return false;
         };
         let (Some(row), Some(col)) = (
-            self.grid.index(Axis::Row, &row),
-            self.grid.index(Axis::Column, &col),
+            self.grid.index(Axis::Row, row),
+            self.grid.index(Axis::Column, col),
         ) else {
             return false;
         };
@@ -856,6 +874,7 @@ impl PlotPlanner {
         self.sync_fields(window, cx);
         // `sync_fields` protects the focused field from outside writes;
         // this is the author's own paste, so it replaces that field too.
+        self.pasted = pasted.first().cloned();
         for (field, text) in pasted {
             if let Some(area) = self.fields.get(&field) {
                 area.update(cx, |a, cx| a.set_text(text, cx));
@@ -866,9 +885,34 @@ impl PlotPlanner {
         true
     }
 
+    /// ⌘Z with the caret where a block was just pasted takes the block back.
+    /// That is a step of the book's, not of the field's: the keyboard goes
+    /// to the grid, where ⌘Z is the book's ([`dr_shell::actions::Undo`]).
+    fn undo_paste(&mut self, field: &Field, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let untouched = self.pasted.as_ref().is_some_and(|(at, text)| {
+            at == field
+                && self
+                    .fields
+                    .get(at)
+                    .is_some_and(|area| area.read(cx).text() == *text)
+        });
+        if !untouched {
+            return false;
+        }
+        self.pasted = None;
+        window.focus(&self.focus, cx);
+        if self.writing.is_some() || !self.queue.is_empty() {
+            self.undo_when_written = true;
+        } else {
+            window.dispatch_action(Box::new(dr_shell::actions::Undo), cx);
+        }
+        true
+    }
+
     // ── writing ─────────────────────────────────────────────────────────
 
     fn push(&mut self, write: Write, window: &mut Window, cx: &mut Context<Self>) {
+        self.pasted = None;
         // What was typed goes first.
         self.store_typed(cx);
         self.queue.push_back(write);
@@ -881,7 +925,15 @@ impl PlotPlanner {
     /// time, in order. An unstored grid is stored first
     /// (`plot_grid.create`) and its `~` lines take the ids it was given.
     fn pump(&mut self, cx: &mut Context<Self>) {
-        if self.writing.is_some() || self.queue.is_empty() || self.save_failed {
+        if self.writing.is_some() || self.save_failed {
+            return;
+        }
+        if self.retrying {
+            for write in std::mem::take(&mut self.held).into_iter().rev() {
+                self.queue.push_front(write);
+            }
+        }
+        if self.queue.is_empty() {
             return;
         }
         let batch: Vec<Write> = self.queue.drain(..).collect();
@@ -889,17 +941,9 @@ impl PlotPlanner {
         let (book, node) = (self.host.book.clone(), self.host.node.clone());
         let module = self.module.clone();
 
-        let mut baseline = self.baseline.clone();
-        for (field, value) in &self.pending_bases {
-            match field {
-                Field::Cell(r, c) => baseline.set_cell(r, c, value),
-                Field::Row(id) => baseline.set_label(Axis::Row, id, value),
-                Field::Col(id) => baseline.set_label(Axis::Column, id, value),
-            }
-        }
+        let bases = self.pending_bases.clone();
         let retry = std::mem::take(&mut self.retrying);
         let worker = lib.clone();
-        let retained = batch.clone();
         let sent = batch.clone();
         let (job, ticket) = settlement::write(&lib, cx, async move {
             crate::v3::write_from(
@@ -908,51 +952,14 @@ impl PlotPlanner {
                 &node,
                 &module,
                 batch,
-                (!retry).then_some(&baseline),
+                (!retry).then_some(&bases),
             )
         });
         // The foreground acknowledgement is detached, so leaving this page
         // cannot cancel delivery of an already accepted durable job.
         let ack = cx.spawn(async move |this, cx| {
             let result = job.await;
-            if this
-                .update(cx, |p, cx| {
-                    let written = match result {
-                        Ok(grid) => {
-                            for write in sent {
-                                match write {
-                                    Write::Cell { row, col, text } => {
-                                        let f = Field::Cell(row, col);
-                                        p.field_bases.insert(f.clone(), text.clone());
-                                        if p.pending_bases.contains_key(&f) {
-                                            p.pending_bases.insert(f, text);
-                                        }
-                                    }
-                                    Write::Label { axis, id, label } => {
-                                        let f = Field::label(axis, &id);
-                                        p.field_bases.insert(f.clone(), label.clone());
-                                        if p.pending_bases.contains_key(&f) {
-                                            p.pending_bases.insert(f, label);
-                                        }
-                                    }
-                                    _ => {}
-                                }
-                            }
-                            Written {
-                                baseline: Some(grid),
-                                ..Default::default()
-                            }
-                        }
-                        Err(e) => Written {
-                            refused: vec![e.to_string()],
-                            retained,
-                            ..Default::default()
-                        },
-                    };
-                    p.written(written, cx);
-                })
-                .is_ok()
-            {
+            if this.update(cx, |p, cx| p.written(sent, result, cx)).is_ok() {
                 ticket.acknowledge();
             }
         });
@@ -961,33 +968,58 @@ impl PlotPlanner {
         self.writing = Some(Task::ready(()));
     }
 
-    fn written(&mut self, written: Written, cx: &mut Context<Self>) {
+    /// The batch `sent` is stored, but for the writes `result` gives back;
+    /// or nothing of it is.
+    fn written(
+        &mut self,
+        sent: Vec<Write>,
+        result: Result<Vec<Write>, String>,
+        cx: &mut Context<Self>,
+    ) {
         self.writing = None;
-        if let Some(baseline) = written.baseline {
-            self.baseline = baseline;
-        }
-        if written.created {
-            self.adopt_ids(&written.stored);
-        }
-        for refused in &written.refused {
-            log::warn!("the plot grid refused a change: {refused}");
-        }
-        if !written.refused.is_empty() {
-            // Earlier edits go before anything typed while the call was out.
-            // The nonempty queue prevents a refresh from discarding either.
-            for write in written.retained.into_iter().rev() {
-                self.queue.push_front(write);
+        let refused = match result {
+            Ok(refused) => refused,
+            Err(error) => {
+                log::warn!("the plot grid could not be stored: {error}");
+                // Earlier edits go before anything typed while the call was
+                // out. The nonempty queue prevents a refresh from discarding
+                // either.
+                for write in sent.into_iter().rev() {
+                    self.queue.push_front(write);
+                }
+                self.save_failed = true;
+                self.stale = true;
+                cx.notify();
+                return;
             }
-            self.save_failed = true;
-            self.stale = true;
-            cx.notify();
-            return;
+        };
+        for write in sent {
+            let Some(field) = write.field() else {
+                continue;
+            };
+            self.held.retain(|w| w.field().as_ref() != Some(&field));
+            if refused.contains(&write) {
+                self.held.push(write);
+                continue;
+            }
+            let (Write::Cell { text, .. } | Write::Label { label: text, .. }) = write else {
+                continue;
+            };
+            if self.pending_bases.contains_key(&field) {
+                self.pending_bases.insert(field.clone(), text.clone());
+            }
+            self.field_bases.insert(field, text);
         }
-        if !written.refused.is_empty() {
+        if !self.held.is_empty() {
+            log::warn!("the plot grid changed where the author was writing");
             self.stale = true;
         }
         if self.queue.is_empty() && self.typed.is_empty() {
-            self.pending_bases.clear();
+            let held = std::mem::take(&mut self.pending_bases);
+            self.pending_bases = held
+                .into_iter()
+                .filter(|(field, _)| self.holds(field))
+                .collect();
         }
         self.pump(cx);
         if self.writing.is_none() && self.queue.is_empty() && self.typed.is_empty() && self.stale {
@@ -1001,44 +1033,21 @@ impl PlotPlanner {
                     .ok();
             });
         }
+        if self.undo_when_written && self.writing.is_none() && self.queue.is_empty() {
+            self.undo_when_written = false;
+            let handle = self.window;
+            App::defer(cx, move |cx| {
+                handle
+                    .update(cx, |_, window, cx| {
+                        window.dispatch_action(Box::new(dr_shell::actions::Undo), cx);
+                    })
+                    .ok();
+            });
+        }
         cx.notify();
-    }
-
-    /// The grid is stored: its `~` lines are now the ids F3 gave them.
-    fn adopt_ids(&mut self, map: &BTreeMap<String, String>) {
-        self.grid.exists = true;
-        if map.is_empty() {
-            return;
-        }
-        self.grid.rename(map);
-        for w in self.queue.iter_mut() {
-            w.rename(map);
-        }
-        self.fields = std::mem::take(&mut self.fields)
-            .into_iter()
-            .map(|(f, a)| (f.renamed(map), a))
-            .collect();
-        // The fields' subscriptions keep reporting the old ids:
-        // `field_event` reads them through `aliases`.
-        self.subs = std::mem::take(&mut self.subs)
-            .into_iter()
-            .map(|(f, s)| (f.renamed(map), s))
-            .collect();
-        self.typed = std::mem::take(&mut self.typed)
-            .into_iter()
-            .map(|(f, t)| (f.renamed(map), t))
-            .collect();
-        self.aliases
-            .extend(map.iter().map(|(a, b)| (a.clone(), b.clone())));
-        if let Some((_, id)) = &mut self.menu
-            && let Some(to) = map.get(id.as_str())
-        {
-            *id = to.clone();
-        }
     }
 }
 
-/// A new row's or column's id.
 fn new_id(axis: Axis) -> String {
     match axis {
         Axis::Row => PlotRowId::new_v7().to_string(),
@@ -1350,8 +1359,16 @@ impl PlotPlanner {
         cx.notify();
     }
 
-    /// The ⋯ of a header: opens its menu, or closes it when open.
-    pub fn toggle_menu(&mut self, axis: Axis, id: &str, cx: &mut Context<Self>) {
+    /// The ⋯ of a header: opens its menu, or closes it when open. Open, the
+    /// grid has the keyboard, not the header the press put the caret in: Esc
+    /// closes the menu, and ⌘Z takes back what it did.
+    pub fn toggle_menu(
+        &mut self,
+        axis: Axis,
+        id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if !self.accepts(cx) {
             return;
         }
@@ -1360,6 +1377,9 @@ impl PlotPlanner {
             .as_ref()
             .is_some_and(|(a, i)| *a == axis && i == id);
         self.menu = (!same).then(|| (axis, id.to_owned()));
+        if self.menu.is_some() {
+            window.focus(&self.focus, cx);
+        }
         cx.notify();
     }
 
@@ -1441,6 +1461,13 @@ impl Render for PlotPlanner {
                     cx.stop_propagation();
                     p.comment_selected_cell(None, window, cx);
                 }))
+                .on_action(cx.listener(|p, _: &dr_shell::actions::Dismiss, _, cx| {
+                    if p.menu.take().is_some() {
+                        cx.notify();
+                    } else {
+                        cx.propagate();
+                    }
+                }))
                 .relative()
                 .map(|el| if phone { el.w_full() } else { el.size_full() })
                 .flex()
@@ -1452,7 +1479,7 @@ impl Render for PlotPlanner {
                 } else {
                     self.bar(window, cx).into_any_element()
                 })
-                .when(self.save_failed || self.ratio_failed, |el| {
+                .when(self.save_failed(), |el| {
                     el.child(
                         div()
                             .flex()
@@ -1494,6 +1521,9 @@ impl PlotPlanner {
         } else {
             self.host.title.clone().into()
         };
+        // The grid under the bar is as wide.
+        let room = (*self.body.read(cx))
+            .map(|body| f32::from(body.size.width) - 2.0 * dock.pad_x - 2.0 * dock.gap - MARK_W);
         let mut mark = KindMark::new("plot-mark", self.host.mark);
         if let Some(color) = self.host.color {
             mark = mark.color(color);
@@ -1523,9 +1553,19 @@ impl PlotPlanner {
                             .font_weight(weight::MEDIUM)
                             .child(title),
                     )
-                    .child(div().flex_none().child(t(cx, k::TITLE))),
+                    // Cut before the page's own name is.
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .map(|mut el| {
+                                el.style().flex_shrink = Some(20.0);
+                                el
+                            })
+                            .child(t(cx, k::TITLE)),
+                    ),
             )
-            .trailing(self.tools(window, cx))
+            .trailing(self.tools(room, window, cx))
     }
 
     /// On a phone the page's own head names the grid: its tools alone, in a
@@ -1545,57 +1585,98 @@ impl PlotPlanner {
                     .flex()
                     .flex_row()
                     .items_center()
-                    .child(self.tools(window, cx)),
+                    .child(self.tools(None, window, cx)),
             )
             .child(dr_ui::touch::pans_sideways())
     }
 
     /// What is done to the grid.
-    fn tools(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    /// 批注, ＋行, ＋列, 适应, 清空: their words, or where `room` (the bar's
+    /// own width) leaves the page's name nothing, only their icons.
+    fn tools(
+        &self,
+        room: Option<f32>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        type Act = fn(&mut PlotPlanner, &gpui::ClickEvent, &mut Window, &mut Context<PlotPlanner>);
+        // Two 「＋」 without their words would be the same.
+        let tools: [(&'static str, SharedString, Icon, Icon, Act); 5] = [
+            (
+                "plot-comment",
+                t(cx, keys::v3_review::COMMENT_BUTTON),
+                Icon::CommentPlus,
+                Icon::CommentPlus,
+                |p, e, window, cx| p.comment_selected_cell(Some(e.position()), window, cx),
+            ),
+            (
+                "plot-add-row",
+                t(cx, k::ADD_ROW_SHORT),
+                Icon::Plus,
+                Icon::InsertRow,
+                |p, _, window, cx| p.add_line(Axis::Row, window, cx),
+            ),
+            (
+                "plot-add-column",
+                t(cx, k::ADD_COLUMN_SHORT),
+                Icon::Plus,
+                Icon::InsertCol,
+                |p, _, window, cx| p.add_line(Axis::Column, window, cx),
+            ),
+            (
+                "plot-fit",
+                t(cx, k::FIT),
+                Icon::Fullscreen,
+                Icon::Fullscreen,
+                |p, _, window, cx| p.fit(window, cx),
+            ),
+            (
+                "plot-clear",
+                t(cx, k::CLEAR),
+                Icon::Eraser,
+                Icon::Eraser,
+                |p, _, window, cx| p.ask_clear(window, cx),
+            ),
+        ];
+        let words = room.is_none_or(|room| {
+            let all: f32 = tools
+                .iter()
+                .map(|(_, label, ..)| Button::text_width(label, window, cx) + space::S0)
+                .sum();
+            room - all >= BAR_NAME_W
+        });
+        let no_cell = self.resolved_selected_cell(window, cx).is_none();
         div()
             .flex_none()
             .flex()
             .flex_row()
             .items_center()
             .gap(px(space::S0))
-            .child(
-                Button::new("plot-comment", t(cx, keys::v3_review::COMMENT_BUTTON))
-                    .text()
-                    .small()
-                    .icon(Icon::CommentPlus)
-                    .disabled(self.resolved_selected_cell(window, cx).is_none())
-                    .on_click(cx.listener(|p, e: &gpui::ClickEvent, window, cx| {
-                        p.comment_selected_cell(Some(e.position()), window, cx)
-                    })),
-            )
-            .child(
-                Button::new("plot-add-row", t(cx, k::ADD_ROW_SHORT))
-                    .text()
-                    .small()
-                    .icon(Icon::Plus)
-                    .on_click(cx.listener(|p, _, window, cx| p.add_line(Axis::Row, window, cx))),
-            )
-            .child(
-                Button::new("plot-add-column", t(cx, k::ADD_COLUMN_SHORT))
-                    .text()
-                    .small()
-                    .icon(Icon::Plus)
-                    .on_click(cx.listener(|p, _, window, cx| p.add_line(Axis::Column, window, cx))),
-            )
-            .child(
-                Button::new("plot-fit", t(cx, k::FIT))
-                    .text()
-                    .small()
-                    .icon(Icon::Fullscreen)
-                    .on_click(cx.listener(|p, _, window, cx| p.fit(window, cx))),
-            )
-            .child(
-                Button::new("plot-clear", t(cx, k::CLEAR))
-                    .text()
-                    .small()
-                    .icon(Icon::Eraser)
-                    .on_click(cx.listener(|p, _, window, cx| p.ask_clear(window, cx))),
-            )
+            .children(tools.map(|(id, label, icon, alone, act)| {
+                let disabled = id == "plot-comment" && no_cell;
+                let act = cx.listener(move |p, e: &gpui::ClickEvent, window, cx| {
+                    act(p, e, window, cx);
+                });
+                if words {
+                    Button::new(id, label)
+                        .text()
+                        .small()
+                        .icon(icon)
+                        .disabled(disabled)
+                        .on_click(act)
+                        .into_any_element()
+                } else {
+                    div()
+                        .debug_selector(move || id.into())
+                        .child(
+                            PanelIconButton::new(id, alone)
+                                .label(label)
+                                .disabled(disabled)
+                                .on_click(act),
+                        )
+                        .into_any_element()
+                }
+            }))
     }
 
     /// The grid: column heads along the top, lanes down the left, the slips;
@@ -1691,7 +1772,7 @@ impl PlotPlanner {
                 .relative()
                 .w_full()
                 .flex_none()
-                .child(overlay::probe(self.body.clone()))
+                .child(self.measured(cx))
                 .child(
                     scroll_x("plot-scroll", cx)
                         .debug_selector(|| "plot-scroll".into())
@@ -1716,7 +1797,7 @@ impl PlotPlanner {
             // bubble phase, and stopping propagation here keeps the scroll from
             // bleeding through to an enclosing page (2026-12-09).
             .on_scroll(|_, _, cx| cx.stop_propagation())
-            .child(overlay::probe(self.body.clone()))
+            .child(self.measured(cx))
             .child(
                 scroll_both("plot-scroll")
                     .debug_selector(|| "plot-scroll".into())
@@ -1854,7 +1935,9 @@ impl PlotPlanner {
                         14.0,
                         if open { p.ink(1) } else { p.ink(4) }.solid(),
                     ))
-                    .on_click(cx.listener(move |p, _, _, cx| p.toggle_menu(axis, &line, cx))),
+                    .on_click(
+                        cx.listener(move |p, _, window, cx| p.toggle_menu(axis, &line, window, cx)),
+                    ),
             )
     }
 
@@ -1941,6 +2024,7 @@ impl PlotPlanner {
                     .child(ul)
             });
         let select_r = row.id.clone();
+        let undo_field = field.clone();
         let select_c = col.id.clone();
         paper::flat_surface(
             p.page,
@@ -1974,6 +2058,13 @@ impl PlotPlanner {
                         .font_role(Role::Ui)
                         .type_px(CELL_PX, CELL_LINE)
                         .text_color(p.ink(2).solid())
+                        .capture_action(cx.listener(
+                            move |p, _: &dr_ui::input::field::Undo, window, cx| {
+                                if p.undo_paste(&undo_field, window, cx) {
+                                    cx.stop_propagation();
+                                }
+                            },
+                        ))
                         .capture_action(cx.listener(
                             move |p, _: &dr_ui::input::field::Paste, window, cx| {
                                 if let Some(text) =
@@ -2042,6 +2133,30 @@ impl PlotPlanner {
                     p.start_drag(e.position, cx);
                 }),
             )
+    }
+
+    /// Records where the grid was laid out, and draws once more when it is
+    /// another width than the bar above it was drawn for.
+    fn measured(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let body = self.body.clone();
+        let this = cx.entity().downgrade();
+        canvas(
+            move |bounds, _, cx| {
+                let width = |b: &Option<gpui::Bounds<gpui::Pixels>>| b.map(|b| b.size.width);
+                let before = width(body.read(cx));
+                body.update(cx, |b, _| *b = Some(bounds));
+                if before != Some(bounds.size.width) {
+                    cx.defer(move |cx| {
+                        this.update(cx, |_, cx| cx.notify()).ok();
+                    });
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
     }
 
     /// While the grip is dragged: the pointer anywhere in the window moves
@@ -2247,7 +2362,7 @@ impl Render for ClearDialog {
                     .body(
                         div()
                             .text_color(Theme::of(window, cx).palette.ink(2).solid())
-                            .child(t(cx, k::CLEAR_CONFIRM)),
+                            .child(t(cx, dr_i18n::keys::k4_pages::CLEAR_GRID_CONFIRM)),
                     )
                     .on_close(close)
                     .action(
@@ -2267,6 +2382,10 @@ impl Render for ClearDialog {
 }
 
 impl Drafts for PlotPlanner {
+    fn rest(&mut self, cx: &mut Context<Self>) {
+        self.store_typed(cx);
+    }
+
     fn drain(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Drain {
         self.store_typed(cx);
         self.pump_ratio(cx);
@@ -2277,13 +2396,14 @@ impl Drafts for PlotPlanner {
         {
             return Drain::Pending;
         }
-        if self.save_failed
-            || self.ratio_failed
+        if self.save_failed()
             || !self.queue.is_empty()
             || !self.typed.is_empty()
             || self.ratio_pending.is_some()
         {
-            return Drain::Failed(t(cx, keys::k4_pages::SAVE_FAILED).to_string());
+            let label = t(cx, keys::k4_pages::SAVE_FAILED);
+            let said = dr_shell::workspace::toast::offer_text(label, &self.host.title);
+            return Drain::Failed(said.into());
         }
         Drain::Ready
     }

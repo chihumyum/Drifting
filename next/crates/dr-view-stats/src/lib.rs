@@ -212,6 +212,14 @@ pub fn today_live(book: &str, cx: &App) -> Option<i64> {
         .and_then(|r| r.today(book))
 }
 
+/// This device's words in `book` since the recorder follows it
+/// ([`recorder::Recorder::written`]).
+pub fn written_live(book: &str, cx: &App) -> Option<i64> {
+    cx.try_global::<Hub>()
+        .and_then(|h| h.recorder.as_ref())
+        .and_then(|r| r.written(book))
+}
+
 /// Establish the current manuscript baseline when Home opens, before typing.
 pub fn track_book(book: &str, cx: &App) {
     if let Some(r) = cx.try_global::<Hub>().and_then(|h| h.recorder.as_ref()) {

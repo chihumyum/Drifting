@@ -52,10 +52,13 @@ fn main() {
     let dirs = dr_platform::AppDirs::for_identity(platform).ok();
     // The settings file holds the crash-report consent, which `crash::init`
     // needs before anything else runs. Reading it is plain file I/O.
-    let settings = match &dirs {
+    let mut settings = match &dirs {
         Some(dirs) => SettingsFile::open(&dirs.own),
         None => SettingsFile::in_memory(),
     };
+    if let Some(v1_data) = dr_view_import::v1_data_dir() {
+        dr_view_import::carry::keep_crash_reports_off(&mut settings, &v1_data);
+    }
     let consent = settings.bool(dr_shell::settings::registry::CRASH_REPORTS);
     // First: in the crash-reporter process this never returns.
     let crash_reports = dr_platform::crash::init(CrashConfig::for_build(
@@ -68,6 +71,13 @@ fn main() {
     dr_platform::logging::init(&dr_platform::logging::LogConfig::for_build(
         dirs.as_ref().map(|dirs| dirs.logs.as_path()),
     ));
+    log::info!(
+        "Drifting {} ({}) on {} {}",
+        env!("CARGO_PKG_VERSION"),
+        option_env!("DRIFTING_BUILD_COMMIT").unwrap_or("no commit"),
+        std::env::consts::OS,
+        std::env::consts::ARCH
+    );
     crash_reports.log_status();
 
     // Windows: a second launch hands its arguments (a link) to the running
@@ -200,6 +210,7 @@ fn main() {
         dr_debug_bridge::start(cx);
         probe::shell_ready();
         cx.on_action(about::open);
+        dr_shell::close_with_workspace::<about::AboutWindow>(cx);
         if !cfg!(target_os = "macos") {
             cx.on_window_closed(|cx, _| {
                 if cx.windows().is_empty() && !dr_shell::tray::keeps_in_notification_area(cx) {

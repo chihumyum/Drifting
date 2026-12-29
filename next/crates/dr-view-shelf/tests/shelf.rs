@@ -282,6 +282,35 @@ fn a_last_book_gone_opens_all_projects(cx: &mut TestAppContext) {
     assert!(view.read_with(cx, |ws, _| ws.book.id.is_empty()));
 }
 
+/// FRS-011: a last book that went to Recently Deleted meanwhile: 全部项目
+/// instead, with no way 「返回」 to a project that is not open.
+#[gpui::test]
+fn a_last_book_in_recently_deleted_opens_all_projects(cx: &mut TestAppContext) {
+    let (_dir, library) = library();
+    let book = library
+        .library()
+        .docs(None, Some("book"))
+        .unwrap()
+        .into_iter()
+        .find_map(|d| d.doc_id.strip_prefix("book:").map(str::to_owned))
+        .unwrap();
+    library
+        .call(
+            &Actor::User,
+            "book.trash",
+            serde_json::json!({"book": book}),
+        )
+        .unwrap();
+    let mut settings = SettingsFile::in_memory();
+    settings.set_last_book(&book);
+    let (view, cx) = setup_with(cx, library, settings);
+    wait_for(cx, |cx| {
+        cx.update(|window, _| window.refresh());
+        view.read_with(cx, |ws, _| ws.shelf_open)
+    });
+    assert!(view.read_with(cx, |ws, _| ws.book_id.is_empty() && ws.book.id.is_empty()));
+}
+
 /// DW (`WORKING-COPY-LOCAL`): a template's working copy is never the
 /// project the window opens on: one remembered as the last book opens
 /// 全部项目, it is no card there, and opening it remembers nothing.
@@ -741,6 +770,26 @@ fn a_double_click_on_the_band_over_the_desk_starts_no_book(cx: &mut TestAppConte
     );
 }
 
+/// X-upd-7: with no project open a new notice shows under the bell too.
+#[gpui::test]
+fn a_new_notice_shows_under_the_shelfs_bell(cx: &mut TestAppContext) {
+    let (_dir, lib) = library();
+    let (view, cx) = setup(cx, lib);
+    shelf_of(&view, cx);
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("notification-arrival-flash").is_none());
+    cx.update(|_, cx| {
+        use dr_shell::notifications::{Notifications, Source};
+        Notifications::post(Source::Update, "Drifting 0.2.1", cx)
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    assert!(cx.debug_bounds("notification-arrival-flash").is_some());
+}
+
 #[gpui::test]
 fn without_a_library_the_shelf_is_empty_and_the_account_menu_works(cx: &mut TestAppContext) {
     cx.update(|cx| {
@@ -820,11 +869,15 @@ fn the_cards_carry_their_covers_and_days_and_the_button_turns_them(cx: &mut Test
     assert_eq!(&recent[28..], [80, 420]);
     // The cover is drawn off the main thread, in the default style.
     assert_eq!(cx.update(|_, cx| art::cover_style(cx)), CoverStyle::Topo);
-    let key = cover_key(&slow, CoverStyle::Topo, &book.cover);
-    wait_for(cx, |cx| {
+    // The shelf reads its books again once their words are counted, and the
+    // cover is another one then: the key is the present one's.
+    let drawn = |style: CoverStyle, cx: &mut VisualTestContext| {
         cx.update(|window, _| window.refresh());
+        let art = shelf.read_with(cx, |s, _| s.art.clone().unwrap());
+        let key = cover_key(&slow, style, &art.books[&slow].cover);
         cx.update(|_, cx| cover_is_dark(&key, cx)).is_some()
-    });
+    };
+    wait_for(cx, |cx| drawn(CoverStyle::Topo, cx));
     // The pointer on the card: the heat map shows that book alone.
     let card = cx
         .debug_bounds(Box::leak(format!("shelf-card-{slow}").into_boxed_str()))
@@ -846,11 +899,7 @@ fn the_cards_carry_their_covers_and_days_and_the_button_turns_them(cx: &mut Test
         CoverStyle::Topo.next()
     );
     assert_eq!(shelf.read_with(cx, |s, _| s.dialog()), None);
-    let key = cover_key(&slow, CoverStyle::Topo.next(), &book.cover);
-    wait_for(cx, |cx| {
-        cx.update(|window, _| window.refresh());
-        cx.update(|_, cx| cover_is_dark(&key, cx)).is_some()
-    });
+    wait_for(cx, |cx| drawn(CoverStyle::Topo.next(), cx));
 }
 
 /// The day before `day` (`YYYY-MM-DD`).
@@ -1038,7 +1087,9 @@ fn bookless_project_hides_words_and_heatmap_and_shows_recent_entries_on_shelf_an
                 template: None,
                 level: Some(false),
                 bodies: Default::default(),
+                looks: Default::default(),
                 auto_link: None,
+                place: None,
             },
         )
         .unwrap()

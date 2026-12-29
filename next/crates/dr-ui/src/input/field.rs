@@ -43,6 +43,7 @@ use crate::{
 
 use gpui_ime::{Change, LineComposer, Told};
 
+use super::hint::Hint;
 use super::ime::{self, EditHistory, EditKind, EditSnapshot, Graphemes};
 
 actions!(
@@ -182,7 +183,7 @@ pub struct TextField {
     /// What the system's keyboard knows of the text (iOS, [`gpui_ime::told`]).
     told: Told<LineComposer>,
     history: EditHistory,
-    placeholder: SharedString,
+    placeholder: Hint,
     icon: Option<Icon>,
     meta: Option<SharedString>,
     disabled: bool,
@@ -191,6 +192,7 @@ pub struct TextField {
     mono: bool,
     bare: bool,
     secure: bool,
+    kept: Option<String>,
     trailing: Option<crate::components::Build>,
     last_layout: Option<ShapedLine>,
     last_bounds: Option<Bounds<Pixels>>,
@@ -238,7 +240,7 @@ impl TextField {
             focus,
             composer: LineComposer::default(),
             history: EditHistory::default(),
-            placeholder: SharedString::default(),
+            placeholder: Hint::default(),
             icon: None,
             meta: None,
             disabled: false,
@@ -247,6 +249,7 @@ impl TextField {
             mono: false,
             bare: false,
             secure: false,
+            kept: None,
             trailing: None,
             last_layout: None,
             last_bounds: None,
@@ -262,7 +265,7 @@ impl TextField {
         }
     }
 
-    pub fn placeholder(mut self, text: impl Into<SharedString>) -> Self {
+    pub fn placeholder(mut self, text: impl Into<Hint>) -> Self {
         self.placeholder = text.into();
         self
     }
@@ -329,6 +332,18 @@ impl TextField {
         }
     }
 
+    /// Esc puts `text`, what is stored, back over what was typed; with it
+    /// there already Esc is for what the field is on (a page closes).
+    pub fn kept(mut self, text: impl Into<String>) -> Self {
+        self.kept = Some(text.into());
+        self
+    }
+
+    /// Another text is stored now ([`Self::kept`]).
+    pub fn set_kept(&mut self, text: impl Into<String>) {
+        self.kept = Some(text.into());
+    }
+
     /// No frame: the words alone, in the type of the text around them.
     pub fn bare(mut self) -> Self {
         self.bare = true;
@@ -363,18 +378,15 @@ impl TextField {
     }
 
     /// The words shown while the field is empty (a search field has none).
-    pub fn placeholder_text(&self) -> &SharedString {
-        &self.placeholder
+    pub fn placeholder_text(&self, cx: &App) -> SharedString {
+        self.placeholder.words(cx)
     }
 
     /// Other words for the empty field (a password asked for signing in, then
     /// one being chosen).
-    pub fn set_placeholder(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
-        let text = text.into();
-        if self.placeholder != text {
-            self.placeholder = text;
-            cx.notify();
-        }
+    pub fn set_placeholder(&mut self, text: impl Into<Hint>, cx: &mut Context<Self>) {
+        self.placeholder = text.into();
+        cx.notify();
     }
 
     pub fn set_disabled(&mut self, disabled: bool, cx: &mut Context<Self>) {
@@ -788,8 +800,16 @@ impl TextField {
     }
 
     fn cancel(&mut self, _: &Cancel, _: &mut Window, cx: &mut Context<Self>) {
-        if !self.composer.is_composing() {
-            cx.emit(FieldEvent::Cancelled);
+        if self.composer.is_composing() {
+            return;
+        }
+        match self.kept.clone() {
+            Some(kept) if kept == self.composer.text() => cx.propagate(),
+            Some(kept) => {
+                self.set_text(kept, cx);
+                cx.emit(FieldEvent::Cancelled);
+            }
+            None => cx.emit(FieldEvent::Cancelled),
         }
     }
 
@@ -1280,7 +1300,7 @@ impl gpui::Element for LineElement {
         let (text, color): (SharedString, _) = if composer.text().is_empty() {
             (
                 fitted(
-                    field.placeholder.clone(),
+                    field.placeholder.words(cx),
                     bounds.size.width,
                     &style,
                     font_size,

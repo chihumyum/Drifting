@@ -31,6 +31,28 @@
     "withdrawnChanged_other": "后面 {{count}} 轮已撤回，改过的内容不变",
     "withdrawn_other": "后面 {{count}} 轮已撤回"
   },
+  "agentContext": {
+    "allSent": "都发给了模型",
+    "earlier": "较早的对话",
+    "leftOut": "较早的 {{count}} 条没有发给模型（约 {{saved}} tokens）：上下文装不下",
+    "leftOutNote": "省略说明"
+  },
+  "agentErrors": {
+    "authentication": "连不上这家模型：密钥或登录不对，或者过期了。请到设置里重新连接。",
+    "balance": "这家模型的余额用完了。充值以后再试。",
+    "closed": "这一轮已经停了。可以在这里接着说。",
+    "diskFull": "磁盘满了，这一步没有存上。腾出空间以后可以在这里接着说。",
+    "invalid": "模型的回答不完整，没法用。请再试一次。",
+    "length": "回答到了模型一次能写的上限，后面的没有写出来。可以让它接着写。",
+    "network": "连不上这家模型。检查一下网络，过一会儿再试。",
+    "outcomeUnknown": "外部工具「{{tool}}」那一步没有等到回音，不知道做成没有。",
+    "quota": "发得太频繁，或者这段时间的用量到了上限。过一会儿再试。",
+    "service": "这家模型的服务自己出了错，或者太忙。过一会儿再试。",
+    "unsupported": "这个模型接不了这次请求：内容可能太长，或者没有这个模型。"
+  },
+  "agentHistory": {
+    "desc": "本项目的所有 Agent 对话。删掉的找不回来，右栏「历史」里也一起没有；不影响其它项目。"
+  },
   "agentImages": {
     "image": "图片",
     "remove": "移除图片",
@@ -76,9 +98,8 @@
       "breakdownTitle": "当前输入由什么组成",
       "categories": {
         "assistant_messages": "Agent 消息",
-        "compaction_summaries": "Compaction 摘要",
-        "provider_overhead": "Provider framing",
-        "system_prompt": "System prompt",
+        "provider_overhead": "服务商附加的内容",
+        "system_prompt": "系统提示词",
         "task_constraints": "任务约束",
         "task_plan": "任务计划",
         "thinking": "思考内容",
@@ -87,14 +108,11 @@
         "tool_results": "工具结果",
         "user_messages": "用户消息"
       },
-      "compaction": "Compaction",
-      "compactionDetail": "节省 {{saved}} · {{stages}} · {{count}} 份摘要",
-      "compactionNone": "本次未触发 compaction",
-      "description": "基于最近一次实际提交给模型的已验证 context 规划快照；不是整场会话的累计 token 用量。",
-      "progressAria": "当前 Agent context 占用",
+      "description": "按最近一次实际发给模型的内容计算，不是整场对话累计的 token 用量。",
+      "progressAria": "当前 Agent 上下文用量",
       "sources": "{{count}} 项来源",
       "summary": "{{used}} / {{limit}}（{{percent}}%）",
-      "title": "Context 占用",
+      "title": "上下文用量",
       "tooltip": "{{used}} / {{limit}} tokens（{{percent}}%）\n输出预留：{{output}} · 安全余量：{{safety}}"
     },
     "control": {
@@ -189,6 +207,11 @@
     "overContext": "要发给模型的内容超过了它的上下文（{{limit}}），没有发出去。换一个上下文更长的模型再继续。",
     "overContextOwn": "要发给模型的内容超过了它的上下文（{{limit}}），没有发出去。模型其实支持更长的话，在设置里把「{{field}}」改成实际长度；不支持就换一个上下文更长的模型，再继续。"
   },
+  "agentTurn": {
+    "removed": "已删除「{{name}}」",
+    "restore": "恢复",
+    "restored": "已恢复"
+  },
   "aiConsent": {
     "agree": "同意",
     "agreed": "已同意发送内容",
@@ -226,11 +249,17 @@
     },
     "title": "全部项目",
     "transfer": {
+      "exportChanging": "这个项目一直在被修改，没能导出。停一下再试。",
       "exportFailed": "这个项目没能导出，请稍后再试。",
+      "exported": "已导出",
       "importFailed": "这个项目没能导入，请稍后再试。",
+      "missingFiles_other": "有 {{count}} 个素材的文件不在这台设备上，没有带上：",
       "newer": "这个项目由更新版本的 Drifting 导出，请先更新 Drifting。",
+      "noRoom": "云端空间不够（已用 {{used}} / {{quota}}），这个项目没有导入。删掉不需要的附件或项目，腾出空间后再导入。",
       "notProject": "这不是 Drifting 导出的项目。",
-      "tooLarge": "这个项目太大，无法导入。"
+      "tooLarge": "这个项目太大，无法导入。",
+      "unreadable": "有 {{count}} 篇内容读不出来，没有带上：{{names}}。",
+      "wholeLibrary": "这是整个资料库的备份，不是单个项目。要用它，请到「设置 → 本地数据」点「选择备份…」。"
     },
     "trashEmpty": "最近没有删除的项目。",
     "trashSub": "项目在这里保留 30 天，到期后自动永久删除。"
@@ -395,7 +424,7 @@
     "wordsCount": "{{count}} 字"
   },
   "consentCard": {
-    "crashReports": "应用会自动发送不含正文的故障报告，方便排查问题；可以在 设置 → 本地数据 → 数据使用 中关闭。"
+    "crashReports": "应用会自动发送故障报告，方便排查问题；电脑上的崩溃报告可能夹带几句正在处理的正文。可以在 设置 → 本地数据 → 数据使用 中关闭。"
   },
   "customModule": {
     "countOf": "{{count}} 个{{name}}"
@@ -477,8 +506,16 @@
   "entrySnapshot": {
     "empty": "暂无快照",
     "open": "历史快照…",
+    "redoChanged": "撤销恢复以后这里又改过，重做不了这一步。",
     "save": "保存快照",
-    "title": "历史快照"
+    "title": "历史快照",
+    "undoChanged": "恢复快照以后这里又改过，撤不了这一步。再撤一次，会撤更早的一步。",
+    "unreadable": "快照读不出来。现在的内容没有动过。"
+  },
+  "exportShortfall": {
+    "discarded_other": "{{count}} 个已弃用，不导出",
+    "images_other": "{{count}} 张图片不在这台电脑上，没有导出：",
+    "undrawn": "这些字没有字体画得出，在 PDF 里是空框：{{letters}}"
   },
   "feedback": {
     "attachDiagnostics": "附上脱敏诊断摘要",
@@ -498,11 +535,13 @@
     "hidePreview": "收起",
     "placeholder": "问题或建议",
     "preview": "预览",
+    "retry": "重试",
     "send": "发送",
     "sendByEmail": "用邮件发送",
     "sending": "发送中…",
     "sent": "已发送",
-    "title": "提交反馈"
+    "title": "提交反馈",
+    "tooLong": "超过 5000 字，发不出去"
   },
   "fileSheet": {
     "save": "保存到文件"
@@ -511,6 +550,7 @@
     "bookPlaceholder": "在全书中查找…",
     "closeTitle": "关闭 (Esc)",
     "currentPlaceholder": "在当前编辑器中查找…",
+    "inTables": "表格里还有 {{count}} 处",
     "nextTitle": "下一个 (Enter)",
     "previousTitle": "上一个 (Shift+Enter)",
     "replace": "替换",
@@ -545,7 +585,7 @@
     }
   },
   "hostedQuota": {
-    "exceeded": "Hosted 存储空间不足（已用 {{used}} / {{quota}}），这个附件没有导入。正文和结构照常同步；删除不需要的附件或项目可以释放空间。"
+    "exceeded": "云端存储空间不足（已用 {{used}} / {{quota}}），这个附件没有导入。正文和结构照常同步；删除不需要的附件或项目可以释放空间。"
   },
   "immersiveWriting": {
     "enter": "沉浸写作",
@@ -608,8 +648,9 @@
           "writing_day_invalid": "日期或设备读不出来的写作日没有地方放，没有带过来"
         },
         "lossy": {
+          "act_became_pin": "幕变成了时间线上的标尺钉",
           "align_unsupported": "两端对齐按左对齐导入",
-          "built_in_relation_type_dropped": "内置的「关联」类型没有导入",
+          "built_in_relation_kept": "旧版自带的「关联」换成了一种普通的关系，也叫「关联」，下面的关系都带过来了",
           "comment_action_dropped": "已退役的 {{product}} 批注动作（采纳 / 拒绝）不再导入",
           "comment_priority_dropped": "批注的优先级没有导入（批注不再分优先级）",
           "entity_link_same_target_overlap": "同一段文字上有两条指向同一对象、但范围不同的链接，保留了后一条",
@@ -634,6 +675,7 @@
           "task_status_follows_tick": "清单项关联的待办状态与勾选不一致，已按清单项的勾选为准，逐条列在下方",
           "task_todo_link_replaced_by_projection": "清单项不再单独链接旧版待办，保留自身的勾选并对应为清单批注",
           "template_unreadable": "有模板读不出来，没有导入（旧的字段原样留着）",
+          "timeline_opened": "时间线上挨得太近的章拉开了，先后没变",
           "unknown_block": "有新版不认识的段落类型，按普通段落导入",
           "unknown_inline": "正文里有新版不认识的行内对象，已从正文里去掉，原样记在回执里",
           "unknown_mark": "有新版不认识的文字格式，文字保留，格式去掉"
@@ -650,12 +692,31 @@
         },
         "materials_heading": "旧版素材里没有带过来的"
       },
+      "failed": {
+        "account_only": "这里的旧版资料库是账号的。登录那个账号，就能导入。",
+        "damaged": "这个旧版资料库的文件坏了，读不出来。原来的文件没有动过。",
+        "in_use": "旧版的 Drifting 还开着。退出旧版，再导入一次。",
+        "newer": "这个旧版资料库比这一版认识的还新。请先更新 Drifting，再导入。",
+        "no_space": "磁盘空间不够，没有导完。腾出空间，再导入一次。",
+        "not_a_library": "这个文件夹里没有 Drifting 0.1 的资料库。",
+        "other": "没有导完。旧版的资料库没有动过，可以再导入一次。"
+      },
       "notice": {
         "carry_on": "接着导入",
-        "unfinished": "《{{name}}》没导完"
+        "in_old_cloud": "旧版的云端里还有你的书，新版不会自己搬过来。在装过旧版的电脑上打开新版，登录这个账号，就能导入。",
+        "kept_local": "登录前写的项目没有跟过来，还在这台设备上，退出账号就能看到。要放进账号，先在那边导出项目，登录后再导入。",
+        "left_behind": "这台电脑上还有旧版的资料库，里面没同步出去的字不会出现在这里。要拿出来：先退出账号，用「导入 Drifting 0.1」导进来，导出项目，登录后再导入。",
+        "sign_in": "旧版的书是账号里的，登录那个账号就能导进来。",
+        "unfinished": "《{{name}}》没导完",
+        "unfinished_library": "旧版的资料库还没导完。"
       },
       "refused": {
-        "account_has_books": "这个账号已经有书了，直接同步就行。"
+        "account_has_books": "这个账号在新版里已经有过书，不能再导入一次；云端的书会自己同步过来。这台电脑的旧版里还没同步出去的内容不会跟着来：要单独拿出来，先登出账号，再用「选择文件夹」导入它。",
+        "other_account": "这是另一个账号的资料库。请登录那个账号，再导入它。"
+      },
+      "settings": {
+        "clamped": "「{{name}}」原来是 {{old}}，超出新版的范围，改成了 {{new}}。",
+        "font": "正文字体没有带过来：旧版里那个字体是导入的，新版用的是默认字体。"
       },
       "summary": {
         "account_libraries_left": "文件夹里还有 {{count}} 个账号资料库没导入",
@@ -671,7 +732,8 @@
       "pending": "导入前需要映射选择",
       "start": "导入到新库",
       "switching": "正在打开已完成的新库",
-      "title": "导入到新库"
+      "title": "导入到新库",
+      "unreadable": "下面几篇在旧版里存坏了，新版读不出来："
     }
   },
   "importDialog": {
@@ -679,6 +741,13 @@
     "chooseFolder": "选择文件夹",
     "clear": "清空",
     "importing": "导入中…",
+    "reasons": {
+      "nameTaken": "这个名字已经有条目在用，请改个标题",
+      "notWord": "不是 Word 文档，或者文件已损坏",
+      "notWritten": "没能写进这个项目",
+      "tooLarge": "文件太大，请分成几份再导入",
+      "unreadable": "读不到这个文件，请检查它还在不在、有没有读取权限"
+    },
     "start": "开始导入 ({{count}})",
     "status": {
       "committed": "已导入",
@@ -686,6 +755,7 @@
       "parsing": "解析中",
       "ready": "就绪"
     },
+    "stop": "停止",
     "summary": {
       "done": "完成",
       "failed": "失败",
@@ -693,8 +763,14 @@
     },
     "title": "导入文件",
     "warnings": {
+      "closedFolders_other": "{{count}} 个文件夹打不开，里面的文件没有列出来",
+      "commentsDropped_other": "{{count}} 条批注没有导入",
+      "footnotesDropped_other": "{{count}} 条脚注没有导入",
+      "formulasDropped_other": "{{count}} 个公式没有导入",
       "imagesDropped": "{{count}} 张图片没有导入",
-      "notUtf8": "不是 UTF-8 文本，有些字符被替换了"
+      "propertiesDropped": "文件开头的属性没有导入",
+      "textBoxesDropped_other": "{{count}} 个文本框没有导入",
+      "unknownEncoding": "认不出这个文件的文字编码，有些字会变成乱码"
     }
   },
   "k4Book": {
@@ -710,12 +786,16 @@
   },
   "k4Pages": {
     "body": "正文",
+    "bodyComing": "这一篇还在从云端下载。",
+    "bodyFailed": "这一篇没能从云端下载下来，会自动再试。",
+    "clearGridConfirm": "清空当前情节规划器的所有行列标题和单元格文字？表格结构、尺寸和正文将保留。清空以后可以撤销。",
     "entries": "条目",
     "h1": "H1",
     "h2": "H2",
     "h3": "H3",
     "invalidValue": "值无效",
     "newPatch": "新建补丁",
+    "notStored": "{{where}} 没存上：{{why}}",
     "quote": "引用",
     "retained": "原来的内容",
     "rule": "分隔线",
@@ -749,6 +829,7 @@
       "damagedOnPhone": "资料库文件已损坏，请提交反馈。",
       "diskFull": "磁盘已满，请腾出一些空间后重新打开 Drifting。",
       "inUse": "另一个 Drifting 正开着这份资料库，请先退出它，再重新打开 Drifting。",
+      "missing": "资料库文件不见了。可以从备份恢复，或另建一份新的。",
       "newer": "它被更新版本的 Drifting 打开过，请先更新 Drifting。",
       "noPermission": "Drifting 不能读写这个文件夹，请检查它的权限。",
       "unknown": "请提交反馈。",
@@ -758,6 +839,7 @@
     "feedbackMessage": "{{title}}（{{code}}）",
     "keptBeforeUpgrade": "升级前的资料库另外存了一份。",
     "retryUpgrade": "重试升级",
+    "startOver": "另建新资料库，旧的留着",
     "title": "没能打开资料库",
     "unchanged": "资料库没有改动。"
   },
@@ -867,7 +949,8 @@
     "owned": "这个文件夹由另一套 Drifting 安装使用。",
     "readOnly": "改过的只读属性已按项目里的值写回。",
     "unknownImage": "图片未指向素材库里已有的文件，这行按普通文字合入。",
-    "unsafePath": "文件的路径不在可用的项目文件夹内。"
+    "unsafePath": "文件的路径不在可用的项目文件夹内。",
+    "unwritable": "写不进去：磁盘满了，或者没有写入权限。"
   },
   "mobileWorkspace": {
     "editorAccessory": {
@@ -1034,6 +1117,14 @@
       "source": "Drifting"
     },
     "empty": "暂无通知",
+    "gone": {
+      "purged": "「{{title}}」已永久删除。",
+      "purgedByAgent": "Agent 永久删除了「{{title}}」。",
+      "purgedElsewhere": "「{{title}}」在另一台设备上永久删除了。",
+      "trashed": "「{{title}}」已移到最近删除。",
+      "trashedByAgent": "Agent 把「{{title}}」移到了最近删除。",
+      "trashedElsewhere": "「{{title}}」在另一台设备上移到了最近删除。"
+    },
     "markdownFolder": {
       "issue": {
         "empty": "正文被清空，未合并，原文件已另存",
@@ -1052,6 +1143,12 @@
       "source": "公告"
     },
     "remove": "移除",
+    "rescued": {
+      "lost": "已经永久删除，还没同步的改动没能留下：{{titles}}。",
+      "outermost": "「{{from}}」已经永久删除。那时在另一台设备上写进去的还在，移到了最外层：{{titles}}。",
+      "under": "「{{from}}」已经永久删除。那时在另一台设备上写进去的还在，移到了「{{home}}」：{{titles}}。"
+    },
+    "settingsUnreadable": "设置文件读不出来，现在用的是默认设置。原来的文件改名为「{{file}}」留着。",
     "shareComments": {
       "source": "读者评论"
     },
@@ -1072,7 +1169,7 @@
     "offlineDetail": "你可以继续在本地写作。",
     "offlinePending": "{{count}} 项待同步",
     "openSettings": "打开设置",
-    "quota": "Hosted 存储已满",
+    "quota": "云端存储已满",
     "reauth": "登录已过期",
     "reauthDetail": "请重新登录同一账号。",
     "restored": "同步已恢复",
@@ -1102,7 +1199,6 @@
     "addColumnShort": "列",
     "addRowShort": "行",
     "clear": "清空",
-    "clearConfirm": "清空当前情节规划器的所有行列标题和单元格文字？表格结构、尺寸和正文将保留。此操作无法撤销。",
     "clearTitle": "清空情节规划器内容",
     "columnPlaceholder": "列",
     "deleteClears": "会清空 {{count}} 格",
@@ -1427,7 +1523,7 @@
     "account": {
       "export_all": "导出关系型 Markdown",
       "export_all_btn": "导出 Markdown ZIP",
-      "export_all_desc": "导出本机书库中的所有项目及其中的章节、构想、要素、注释和资料笔记；使用双向 Wiki 链接保留关系。不包含图片和 PDF 文件，也不能重新导入 Drifting。",
+      "export_all_desc": "导出本机书库中的所有项目及其中的章节、构想、要素、批注和资料笔记；使用双向 Wiki 链接保留关系。不包含图片和 PDF 文件，也不能重新导入 Drifting。",
       "export_done": "已导出 {{count}} 个 Markdown 文档。",
       "export_failed": "导出失败：{{error}}",
       "exporting": "正在导出…"
@@ -1454,7 +1550,7 @@
         "editTitle": "编辑 MCP 服务器",
         "empty": "当前项目还没有 MCP 服务器。",
         "enable": "启用",
-        "grantsDesc": "这里只列出精确绑定到项目、服务器配置、工具 schema 与参数哈希的授权。",
+        "grantsDesc": "这里只列出精确绑定到项目、服务器配置、工具定义和参数的授权。",
         "grantsTitle": "持续授权",
         "loadFailed": "无法读取 MCP 配置。",
         "name": "名称",
@@ -1468,15 +1564,28 @@
           "disabled": "禁用"
         },
         "publicEnv": "公开环境变量（每行 NAME=value）",
-        "publicHeaders": "公开 Header（每行 NAME=value）",
+        "publicHeaders": "公开请求头（每行 NAME=value）",
         "reconnect": "重连",
         "revoke": "撤销",
         "secretEnv": "私密环境变量（每行 NAME=value）",
-        "secretHeaders": "私密 Header（每行 NAME=value）",
+        "secretHeaders": "私密请求头（每行 NAME=value）",
         "secretHint": "私密值只写入系统 Keychain。编辑时保留空值代表沿用现有密钥。",
         "title": "MCP 扩展",
         "transport": "传输方式",
-        "url": "MCP Endpoint"
+        "trouble": {
+          "address": "这个地址不能用。公开网址要用 https；http 只能连这台设备上的服务。",
+          "changed": "配置刚刚变过，请再打开看一下。",
+          "closed": "连接断了，重连后可以再用。",
+          "credential": "读不到存下的私密值，请编辑后重新填一次。",
+          "entries": "环境变量和请求头每行写一个 NAME=value，名字不能重复。",
+          "name": "请写一个名称，不要太长。",
+          "other": "没有成功（{{detail}}）。",
+          "silent": "没有回应。",
+          "start": "没能启动。请检查可执行文件、参数和工作目录，路径要写绝对路径。",
+          "tools": "连上了，但读不出它的工具列表。",
+          "unreachable": "没能连上。请检查地址或命令；要密钥的服务，也检查私密的那几行。"
+        },
+        "url": "MCP 地址"
       },
       "mcpAccess": {
         "automatic": "自动添加到本机客户端的 MCP 配置。无需复制配置或运行终端命令。",
@@ -1488,7 +1597,7 @@
         "create": "创建连接",
         "installed": "已配置 {{client}}。请重新打开客户端或重启它的 MCP 服务以加载连接；首次使用时按客户端提示确认工具权限。",
         "installedLeftover": "已配置 {{client}}，旧的按书连接也已撤销，但其中一条客户端配置已被改动或无法写入，请在客户端里删掉以 drifting_ 开头的旧条目。",
-        "local": "仅在本机使用。请保持 Drifting 打开；回到书架时暂停访问。撤销连接后，新请求立即失效。已提交的修改会保留。",
+        "local": "仅在本机使用。请保持 Drifting 打开；回到「全部项目」时暂停访问。撤销连接后，新请求立即失效。已提交的修改会保留。",
         "manual": "其他客户端 · 手动配置",
         "name": "连接名称",
         "reinstall": "重新配置",
@@ -1518,7 +1627,6 @@
       "conversationsTurns": "对话 / 轮次",
       "deleteConversation": "删除这条对话",
       "history": "对话历史",
-      "historyDesc": "本项目的所有 Agent 对话。删除为软删除，会与右栏「历史」同步移除，不影响其它项目。",
       "month": "本月",
       "noHistory": "还没有对话 — 给 Agent 发一条消息试试。",
       "noProjectHistory": "打开一个项目后管理其对话历史。",
@@ -1533,7 +1641,7 @@
       "accent_color": "界面强调色",
       "accent_color_desc": "用于按钮、焦点与活动状态，不影响编辑器光标颜色。",
       "accent_reset": "恢复默认",
-      "agent_edit_reveal": "改动 reveal 动画",
+      "agent_edit_reveal": "改动显现动画",
       "agent_edit_reveal_desc": "逐字展示 Agent 对正文和字段的修改，以及在其他编辑器里改过的章节和构想。关闭后直接显示结果，未读改动标记保留到看过或点击标记后。",
       "animations": "动效与过渡",
       "dark": "深色",
@@ -1562,7 +1670,7 @@
       "invalidKey": "密钥无效",
       "keyPlaceholder": "粘贴密钥...",
       "notConnected": "未连接",
-      "requestFailed": "请求失败（provider 不可用或网络问题）"
+      "requestFailed": "请求失败（服务商不可用或网络问题）"
     },
     "codexSubscription": {
       "cancelled": "已取消登录。",
@@ -1598,11 +1706,11 @@
       "auto_immersive_desc": "开始写正文就收起侧栏与工具；按 Esc 或点正文以外的地方回来。",
       "caret_color": "光标颜色",
       "caret_color_desc": "选择正文输入光标的颜色。",
-      "entity_link_band_style": "Entity Link 色带样式",
+      "entity_link_band_style": "链接色带样式",
       "entity_link_band_style_desc": "使用连续的淡色色带，或文字下方一行类似省略号的细点。",
       "entity_link_band_style_dots": "细点",
       "entity_link_band_style_wash": "连续色带",
-      "entity_link_highlight": "Entity Link 高亮方式",
+      "entity_link_highlight": "链接高亮方式",
       "entity_link_highlight_band": "色带",
       "entity_link_highlight_both": "两者都有",
       "entity_link_highlight_desc": "选择用色带、文字变色，或两者同时标记实体链接；也适用于悬停时的高亮。",
@@ -1613,24 +1721,24 @@
       "entity_link_kind_element": "要素",
       "entity_link_kind_patch": "补丁",
       "entity_link_kind_storyline": "故事线",
-      "entity_link_style": "Entity Link 高亮",
+      "entity_link_style": "链接高亮",
       "entity_link_style_contextual": "随归属",
       "entity_link_style_desc": "选择正文实体链接使用归属色、按实体类型统一配色、仅悬停时显示归属色，或保持正文文字颜色并显示色带。",
-      "entity_link_style_hover": "仅 Hover",
+      "entity_link_style_hover": "仅悬停时",
       "entity_link_style_kind": "按类型",
       "entity_link_style_prose": "正文",
       "flow": "书写体验",
       "font_error_empty": "这个字体文件是空的。",
-      "font_error_format": "仅支持 TTF、OTF、WOFF 或 WOFF2 字体文件。",
-      "font_error_invalid": "无法解析这个字体文件，请确认它是有效的 Regular 或 Variable Font。",
+      "font_error_format": "仅支持 TTF、OTF 字体文件。",
+      "font_error_invalid": "无法解析这个字体文件，请确认它是有效的常规体或可变字体。",
       "font_error_size": "字体文件不能超过 64 MB。",
       "font_import": "导入字体",
       "font_import_done": "字体已保存在本机并应用到创作内容。",
-      "font_import_help": "支持 TTF、OTF、WOFF、WOFF2；可导入 Regular 或 Variable Font，最大 64 MB。",
+      "font_import_help": "支持 TTF、OTF；常规体和可变字体都可以，最大 64 MB。",
       "font_remove": "移除",
       "font_remove_done": "已移除应用内保存的字体副本。",
       "font_replace": "替换",
-      "font_scope_desc": "作用于章节正文、实体标题与摘要、实体长文、字段值、补丁和引用内容，以及排版预览。UI、侧栏、弹窗与节点卡片始终使用统一无衬线字体；字体选择只保存在本机，不属于作品同步数据。",
+      "font_scope_desc": "用于正文和排版预览。标题、摘要、字段、侧栏和弹窗的字体不变。只保存在这台设备上，不随账号同步。",
       "font_size": "字号",
       "font_size_desc": "编辑视图字号；导出稿件不受影响。",
       "font_source": "创作内容字体",
@@ -1723,7 +1831,7 @@
       "pending": "正在同步或等待同步完成。",
       "profile_saved": "资料已保存。",
       "profile_title": "个人资料",
-      "quota_blocked": "Hosted 存储已满，有附件无法上传，这个项目暂时无法继续同步。删除不需要的附件或项目后会自动恢复；本地内容不受影响。",
+      "quota_blocked": "云端存储已满，有附件无法上传，这个项目暂时无法继续同步。删除不需要的附件或项目后会自动恢复；本地内容不受影响。",
       "remove_avatar": "移除",
       "restore": {
         "downloading": "已下载 {{done}} / {{total}}",
@@ -1741,7 +1849,7 @@
       },
       "sign_in": "登录 / 注册",
       "sign_out": "退出账号",
-      "storage": "Hosted 存储",
+      "storage": "云端存储",
       "storage_description": "已用 {{used}} / {{quota}}。附件计入用量，正文和结构不受限制。",
       "sync_now": "立即同步",
       "sync_title": "托管同步",
@@ -1809,14 +1917,15 @@
     "privacy": {
       "copyDiagnostics": "复制摘要",
       "crashLogs": "自动发送故障诊断",
-      "crashLogsDesc": "发送脱敏的错误位置、版本和系统信息，帮助维护者排查故障；不包含正文。可随时关闭。",
+      "crashReportsDesc": "发送错误位置、版本和系统信息，帮助维护者排查故障；不带用户名和环境变量。电脑上的崩溃报告附有一小段内存，可能夹带几句正在处理的正文。可随时关闭。",
       "dataUsage": "数据使用",
       "diagnostics": "脱敏诊断摘要",
       "diagnosticsCopied": "已复制脱敏诊断摘要。",
       "diagnosticsCopyFailed": "无法写入剪贴板，可能没有剪贴板权限。",
       "diagnosticsDesc": "复制版本、平台、功能可用性、同步计数/错误类别与更新状态；不含稿件、凭据、项目标识或绝对路径，也不会自动上传。",
       "fullPolicy": "查看完整隐私政策",
-      "noteLocal": "这个构建不连接 Drifting 服务端，作品只保存在这台设备上。AI 请求从本机直接发往你选择的服务商，适用该服务商的数据与训练条款；你添加的远程 MCP 扩展也会访问网络。"
+      "noteLocal": "这个构建不连接 Drifting 服务端，作品只保存在这台设备上。AI 请求从本机直接发往你选择的服务商，适用该服务商的数据与训练条款；你添加的远程 MCP 扩展也会访问网络。",
+      "note_account": "作品先保存在这台设备上，连接托管同步后，项目与原始素材才会传到 Drifting 服务端，外观、排版、快捷键等偏好设置也会跟着账号同步。你主动发送的反馈、上方开启的故障诊断也会发给维护者。AI 请求从本机直接发往你选择的服务商，不经过 Drifting，适用该服务商的数据与训练条款；你添加的远程 MCP 扩展也会访问网络。"
     },
     "rail": {
       "about_app": "关于 Drifting",
@@ -1834,10 +1943,11 @@
           "invalid": "这个文件不是有效的 Drifting 备份，或已经损坏。当前资料库没有改动。",
           "legacy": "这是 Drifting 0.1 的备份，要用「导入 · Drifting 0.1」导入，现在没能开始导入。当前资料库没有改动。",
           "newer": "这个备份来自更新版本的 Drifting。请先更新应用再恢复。",
+          "noSpace": "磁盘空间不够，操作没有完成。当前资料库没有改动，请腾出一些空间再试。",
           "unknown": "操作没有完成，当前资料库没有改动：{{detail}}"
         },
         "exportButton": "导出备份…",
-        "exportDesc": "把所有项目的数据库，连同图片、PDF 原文件，打包成一个 .drifting 文件。可用来恢复，也可以带到另一台电脑。",
+        "exportContents": "把所有项目，连同图片、PDF 原文件，打包成一个 .drifting 文件。可用来恢复，也可以带到另一台电脑。主题、字号、快捷键这些设置不在里面。",
         "exportTitle": "资料库备份",
         "exported": "已保存「{{file}}」。",
         "exporting": "正在备份…",
@@ -1849,9 +1959,11 @@
         "restoreConfirm": "将用「{{file}}」替换当前资料库。\n\n备份时间：{{date}}\n内容：{{summary}}\n项目：{{projects}}\n\n当前资料库会先自动存成恢复前副本，可在「打开恢复前副本」中找到。恢复完成后应用会重新载入。",
         "restoreConfirmButton": "替换并恢复",
         "restoreDesc": "用 .drifting 备份替换当前资料库。恢复前，当前资料库会自动存成一份恢复前副本。",
+        "restoreSynced": "这份资料库和账号同步：恢复后会和云端合并，备份之后的改动会回来。",
         "restoreTitle": "从备份恢复",
         "restoring": "正在恢复…",
-        "summary": "共 {{projects}} 个项目、{{assets}} 个素材文件，{{size}}。"
+        "summary": "共 {{projects}} 个项目、{{assets}} 个素材文件，{{size}}。",
+        "unreadable": "有 {{count}} 篇内容读不出来，没有放进备份：{{names}}。"
       },
       "import_files": "导入",
       "import_files_desc": "从 Word（.docx）、Markdown 或纯文本导入。",
@@ -1879,7 +1991,9 @@
         "turnOff": "关闭 Markdown 文件夹",
         "turnOn": "开启"
       },
-      "select_file": "选择文件…"
+      "select_file": "选择文件…",
+      "synced_sub": "你可以随时导出一份可阅读的副本。",
+      "synced_title": "作品保存在这台设备上，也同步到你的账号。"
     },
     "update": {
       "channel_desc": "Apple Silicon · macOS 13+",
@@ -1891,6 +2005,7 @@
       "downloading_progress": "正在下载并校验… {{progress}}%",
       "install_failed": "上次退出时没能装上 Drifting {{version}}，当前版本没有改动。下次退出时再试。",
       "install_failed_admin": "上次退出时没能装上 Drifting {{version}}：Drifting 所在的文件夹不能写入。当前版本没有改动。",
+      "install_failed_read_only": "上次退出时没能装上 Drifting {{version}}：Drifting 是直接从安装盘里打开的。把它拖进「应用程序」文件夹，再从那里打开。",
       "interrupted": "更新没有下载完整，已丢弃。下次检查时会重新下载。",
       "local_error": "更新没能存进这台电脑，已停止。当前版本照常可用。",
       "no_update": "已是最新版本。",
@@ -1907,6 +2022,7 @@
   "shell_ui": {
     "add_fact": "添加字段",
     "back_plain": "返回",
+    "disk_full": "磁盘满了，还有字没存上。腾出空间后再退出。",
     "empty_book_hint": "新建一个条目并写下正文，即可在这里通览全书。",
     "empty_book_title": "这里还没有正文内容",
     "fact_key_placeholder": "名称（如：副标题、体裁）",
@@ -1914,6 +2030,7 @@
     "find_results": "查找结果",
     "hosted_purge_note": "永久删除将同步清除本机与所有云端设备上的副本，无法撤销。",
     "hosted_trash_note": "将同时从本机与云端移除，30 天内可在「最近删除」中恢复。",
+    "link_not_found": "没有找到这条链接指向的内容",
     "menu_about": "关于 {{app}}",
     "menu_bring_all_to_front": "前置全部窗口",
     "menu_close_window": "关闭窗口",
@@ -1937,6 +2054,9 @@
     "pick_relation_target": "正在从「{{name}}」连线 — 点击目标条目（按 Esc 取消）",
     "preparing_samples": "正在准备示例项目…",
     "project_facts": "作品设定",
+    "quit_stopped": "没有退出：{{why}}",
+    "quit_unsaved": "不存，直接退出",
+    "quitting": "正在退出…",
     "search_hint": "输入关键词搜索整个项目",
     "search_placeholder": "搜索标题、正文、字段与素材…",
     "single_column": "收起双栏",
@@ -1944,6 +2064,7 @@
     "templates_plain": "模板",
     "toggle_comment_marks": "显示批注砂痕",
     "toggle_entity_links": "启用条目链接",
+    "undo_kept": "后来又改过的地方没有动",
     "unpin_island": "取消固定位置",
     "unsplit": "关闭分栏",
     "words_short": "{{count}} 字"
@@ -2120,7 +2241,6 @@
   },
   "topTimeline": {
     "closeTab": "关闭标签页",
-    "newEntity": "新建实体",
     "untitled": {
       "library_item": "未命名素材"
     }
@@ -2166,7 +2286,8 @@
     "sourceDefault": "默认值",
     "sourceOverride": "覆盖 · {{name}}",
     "sourceTemplate": "模板 · {{name}} · {{level}}",
-    "thisLevel": "本层"
+    "thisLevel": "本层",
+    "titleTaken": "没有存上：「{{name}}」已经是「{{other}}」的名字或别名。"
   },
   "v3Review": {
     "backToReview": "回审阅",
@@ -2175,10 +2296,13 @@
     "commentFromHeader": "批注 · {{where}}",
     "commentFromSimple": "批注",
     "drawRegionComment": "框一块写批注",
+    "dropWords": "不要了",
+    "goneElsewhere": "这条批注已经在别处删掉了。",
     "groupEntry": "按条目",
     "handToAgent": "交给 Agent",
     "jumpToPlace": "去那一处",
     "noteForAgent": "写给 Agent…",
+    "oneEntryOnly": "批注只能写在同一个条目的字上。",
     "openConversation": "打开对话",
     "originAgent": "Agent",
     "originManual": "手写",
@@ -2189,6 +2313,7 @@
     "regionPlace": "框选",
     "regionPlacePaged": "第 {{page}} 页",
     "retarget": "改绑目标…",
+    "saveAsNew": "另存成新的一条",
     "sortNewest": "最新优先",
     "sortOldest": "最早优先",
     "sortPosition": "按位置",
@@ -2196,6 +2321,7 @@
     "taskEditInProse": "清单项请在正文中修改",
     "unbindTarget": "解除绑定",
     "unlocated": "找不到原处",
+    "unsavedComment": "审阅里有一条批注没存好，先处理好它。",
     "viewOriginal": "查看原文",
     "wholeFile": "整个文件",
     "writeComment": "写批注"
@@ -2327,6 +2453,7 @@
     "alignLeft": "靠左",
     "alignRight": "靠右",
     "allFolders": "全部",
+    "cannotOpen": "这个文件打不开。",
     "clearField": "清除",
     "collapseAll": "全部收起",
     "currentSection": "当前",
@@ -2335,7 +2462,10 @@
     "expandAll": "全部展开",
     "fileCount_other": "{{count}} 个文件",
     "findFile": "找文件",
+    "gone": "文件不在了",
     "itemCount_other": "{{count}} 个",
+    "keptElsewhere": "超过 64 MB，不会同步，文件在另一台设备上。",
+    "keptHere": "超过 64 MB，不会同步，只存在这台设备上。",
     "kindImage": "图片",
     "kindPdf": "PDF",
     "layoutFeatured": "大图",
@@ -2343,11 +2473,15 @@
     "layoutList": "列表",
     "libraryRoot": "素材库",
     "locateInLibrary": "在素材库里找到",
+    "lockedPdf": "这个 PDF 设了密码，这里打不开。",
     "mediaCaptionPlaceholder": "说明",
     "moveToFolder": "移到素材夹",
     "moveToTrash": "放进最近删除",
     "newFolder": "新建素材夹",
     "newSubfolder": "在里面新建素材夹",
+    "notCopied": "没有复制。",
+    "notPasted": "没有粘贴进来。",
+    "notPictureOrPdf": "不是图片或 PDF",
     "open": "打开",
     "openInSystem": "在系统里打开",
     "otherSection": "其他",
@@ -2367,8 +2501,10 @@
     "sizeMedium": "中",
     "sizeSmall": "小",
     "slashImageOrPdf": "图片或 PDF…",
+    "someSkipped": "有 {{count}} 个文件没放进来：{{names}}",
     "topLevel": "最外层",
     "trashSection": "最近删除",
+    "unreadable": "图片坏了，读不出来",
     "usageCount_other": "{{count}} 处",
     "usedIn": "用在",
     "viewList": "列表",
@@ -2409,8 +2545,11 @@
     "description": "描述",
     "direction": "单向或双向",
     "duplicatePair": "「{{pair}}」已经在另一行里。",
+    "find": "找关系、条目",
+    "gone": "这种关系已经删掉了。",
     "kinds_other": "{{count}} 种",
     "newRelation": "新的关系",
+    "noneHere": "这一页没有相关的关系。",
     "pairs_other": "{{count}} 对",
     "removeEntry": "移出「{{name}}」",
     "swapSides": "左右对调",

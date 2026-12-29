@@ -315,6 +315,11 @@ fn entry_ids(ws: &Entity<Shell>, cx: &mut VisualTestContext) -> Vec<String> {
 fn make_entry(ws: &Entity<Shell>, cx: &mut VisualTestContext) -> String {
     let before = entry_ids(ws, cx);
     press(cx, NEW_ENTRY);
+    entry_made(ws, cx, &before)
+}
+
+/// The one entry made since `before`, once its title waits for a name.
+fn entry_made(ws: &Entity<Shell>, cx: &mut VisualTestContext, before: &[String]) -> String {
     wait(ws, cx, "one new untitled entry, open and kept", |w, _| {
         let v = w.book.v3().unwrap();
         let made: Vec<_> = v
@@ -467,6 +472,44 @@ fn a_new_entry_lives_where_the_tab_is_and_opens_with_its_title_selected(cx: &mut
     assert!(!drawn(cx, ROW), "only a new entry's page has the row");
 }
 
+/// Y-r2d-3: the tour's first cards lie over the new page's title and
+/// templates. Once the author makes an entry the tour is put away, a
+/// template picked or not, until a book is opened again.
+#[gpui::test]
+fn making_an_entry_puts_the_tour_away(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = seed();
+    let ids = ids(&lib, &book);
+    let (ws, cx) = open(cx, &lib, &book, Rc::default());
+    let covered = Rc::new(Cell::new(true));
+    let told = covered.clone();
+    cx.update(|_, cx| {
+        dr_shell::pages::set_guide(
+            cx,
+            dr_shell::pages::Guide {
+                anchor: Rc::new(|_, el| el),
+                start: Rc::new(|_, _| {}),
+                layer: Rc::new(move |covered, _, _| {
+                    told.set(covered);
+                    None
+                }),
+                reset: Rc::new(|_| {}),
+                has_seen: Rc::new(|_| false),
+                points_at: Rc::new(|_, _, _| false),
+            },
+        );
+    });
+    new_page(&ws, cx);
+    assert!(!covered.get());
+    let made = make_entry(&ws, cx);
+    assert!(covered.get(), "put away");
+    cx.update(|_, cx| dr_shell::v3::fresh::settle(&made, cx));
+    ws.update(cx, |w, cx| w.open(entry(&ids.chapter), Open::KEEP, cx));
+    pump(cx);
+    assert!(covered.get(), "still away");
+    ws.update_in(cx, |w, window, cx| w.open_book(&book, window, cx));
+    wait(&ws, cx, "offered again", |_, _| !covered.get());
+}
+
 /// A press on another template in the row switches the entry to it, as the
 /// hover card's 「换模板」 does, and the row folds away; a press on its own
 /// template folds the row and writes nothing.
@@ -493,6 +536,12 @@ fn picking_a_template_in_the_row_switches_it_and_folds_the_row(cx: &mut TestAppC
     pump(cx);
     assert!(!fresh(cx, &made));
     assert!(!drawn(cx, ROW), "the row folded away");
+    // The title still waits for its name.
+    cx.simulate_input("新的笔记");
+    keys(cx, "enter");
+    wait(&ws, cx, "the title saved", |w, _| {
+        w.book.v3().unwrap().entry(&made).unwrap().title == "新的笔记"
+    });
 
     // Its own template: the row folds, the template stays.
     new_page(&ws, cx);
@@ -504,6 +553,62 @@ fn picking_a_template_in_the_row_switches_it_and_folds_the_row(cx: &mut TestAppC
     assert!(!drawn(cx, ROW));
     assert!(!fresh(cx, &again));
     assert_eq!(stored(&ws, cx, &again).0.as_deref(), Some(own.as_str()));
+}
+
+/// ⌘N and ↵ make an entry without the mouse, and its title takes what is typed
+/// next.
+#[gpui::test]
+fn enter_on_the_new_page_makes_an_entry(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = seed();
+    let (ws, cx) = open(cx, &lib, &book, Rc::default());
+    new_page(&ws, cx);
+    let before = entry_ids(&ws, cx);
+    pump(cx);
+    keys(cx, "enter");
+    let made = entry_made(&ws, cx, &before);
+    cx.simulate_input("只用键盘");
+    keys(cx, "enter");
+    wait(&ws, cx, "its name", |w, _| {
+        w.book.v3().unwrap().entry(&made).unwrap().title == "只用键盘"
+    });
+}
+
+/// Picked with the first press of a new entry, 「章」 brings a text the page
+/// did not have: the keyboard stays in the title, which waits for its name.
+#[gpui::test]
+fn a_chapter_made_from_the_row_is_named_first(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = seed();
+    let (ws, cx) = open(cx, &lib, &book, Rc::default());
+    new_page(&ws, cx);
+    let made = make_entry(&ws, cx);
+    wait_until(cx, "the row of templates", |cx| drawn(cx, ROW));
+    press(cx, &chip("tpl-chapter"));
+    wait(&ws, cx, "the entry on 「章」's template", |w, _| {
+        let entry = w.book.v3().unwrap().entry(&made).unwrap().clone();
+        entry.template.as_deref() == Some("tpl-chapter")
+    });
+    for _ in 0..5 {
+        pump(cx);
+    }
+    cx.simulate_input("第九章");
+    keys(cx, "enter");
+    wait(&ws, cx, "the title saved", |w, _| {
+        w.book.v3().unwrap().entry(&made).unwrap().title == "第九章"
+    });
+    // Enter hands the caret to its text.
+    for _ in 0..5 {
+        pump(cx);
+    }
+    cx.simulate_input("第一句话。");
+    let doc = format!("body:{made}/{BODY}");
+    wait_until(cx, "the first words in the text", |_| {
+        lib.call(
+            &dr_workspace::Actor::User,
+            "prose.read",
+            serde_json::json!({"doc": doc}),
+        )
+        .is_ok_and(|read| read.to_string().contains("第一句话。"))
+    });
 }
 
 /// Typing in the new entry's body folds the row away too (the recommended
@@ -591,6 +696,14 @@ fn where_it_lives_can_be_chosen_for_one_visit(cx: &mut TestAppContext) {
     new_page(&ws, cx);
     assert_eq!(home(&ws, cx), Some(ids.ideas.clone()));
 
+    // Esc closes the menu and leaves the page as it is (Y-r2c-13).
+    press(cx, LIVES_IN);
+    assert!(drawn(cx, &root_row));
+    cx.simulate_keystrokes("escape");
+    assert!(!drawn(cx, &root_row), "Esc closed it");
+    assert!(ws.read_with(cx, |w, _| w.nav.creating()));
+    assert_eq!(home(&ws, cx), Some(ids.ideas.clone()));
+
     // 「全部」 is the outermost; the left column goes to 「全部」.
     press(cx, LIVES_IN);
     press(cx, &root_row);
@@ -616,4 +729,65 @@ fn new_template_is_the_columns(cx: &mut TestAppContext) {
     press(cx, NEW_TEMPLATE);
     assert_eq!(presses.get(), 1);
     let _ = ws;
+}
+
+/// ENT-032: another template switched to, what it has no module or field for
+/// is one folded line at the foot of the page, all of it there when it is
+/// opened; a value its options do not have says its own name.
+#[gpui::test]
+fn what_a_new_template_has_no_place_for_is_kept_at_the_foot_of_the_page(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = seed();
+    let call = |name: &str, input: serde_json::Value| {
+        lib.call(&dr_workspace::Actor::User, name, input).unwrap()["output"].clone()
+    };
+    let snapshot = dr_shell::book::Book::load(&lib, &book).unwrap();
+    let v = snapshot.v3().unwrap();
+    let of = |template: &str| {
+        let e = v
+            .entries
+            .iter()
+            .find(|e| e.template.as_deref() == Some(template));
+        e.unwrap().id.clone()
+    };
+    let who = of("tpl-character");
+    let place = |kind: &str| {
+        let t = v.template("tpl-character").unwrap();
+        t.modules
+            .iter()
+            .find(|m| m.kind == kind)
+            .unwrap()
+            .id
+            .clone()
+    };
+    call(
+        "module.put_kv",
+        serde_json::json!({"book":book,"entry":who,"module":place("kv"),"row":{"id":"kv-word","key":"口头禅","value":"再等等"}}),
+    );
+    call(
+        "module.put_patch",
+        serde_json::json!({"book":book,"entry":who,"module":place("patches"),"title":"补一刀","body":"他没有回头"}),
+    );
+    let (ws, cx) = open(cx, &lib, &book, Rc::default());
+    let target = entry(&who);
+    ws.update(cx, |ws, cx| ws.open(target, Open::KEEP, cx));
+    wait_until(cx, "the character's page", |cx| drawn(cx, "v3-entry-page"));
+    for _ in 0..20 {
+        pump(cx);
+    }
+    assert!(!drawn(cx, dr_view_elements::retained::LINE));
+
+    call(
+        "entry.update",
+        serde_json::json!({"book":book,"id":who,"template":"tpl-chapter"}),
+    );
+    wait_until(cx, "what is kept, one line", |cx| {
+        drawn(cx, dr_view_elements::retained::LINE)
+    });
+    assert!(!drawn(cx, dr_view_elements::retained::BODY));
+    // The foot is below the fold of a chapter's page.
+    cx.simulate_resize(size(px(1280.0), px(1200.0)));
+    press(cx, dr_view_elements::retained::LINE);
+    wait_until(cx, "it opened", |cx| {
+        drawn(cx, dr_view_elements::retained::BODY)
+    });
 }

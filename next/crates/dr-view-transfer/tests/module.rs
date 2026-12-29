@@ -163,6 +163,11 @@ fn export_is_the_same_bytes_and_import_or_drop_always_adds_a_new_module(cx: &mut
     assert!(view.read_with(cx, |ws, _| ws.shelf_open));
     drop_files(cx, vec![file.clone()], point(px(600.0), px(400.0)));
     wait_for(cx, |_| modules(&lib).len() == 3);
+    // And right after a key, the mouse not back in the window yet.
+    cx.simulate_keystrokes("a");
+    assert!(cx.update(|window, _| window.last_input_was_keyboard()));
+    drop_files(cx, vec![file.clone()], point(px(600.0), px(400.0)));
+    wait_for(cx, |_| modules(&lib).len() == 4);
 }
 
 #[gpui::test]

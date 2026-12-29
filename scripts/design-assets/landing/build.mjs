@@ -8,6 +8,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync,
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HOMES, ORIGIN } from './locales.mjs';
+import { version } from './version.mjs';
 import { charSeaScript } from '../../../src/renderer/lib/char-sea/char-sea-text.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -57,7 +58,6 @@ const withAssets = (text) => text.replace(/\{\{asset:([^}]+)\}\}/g, (_, rel) => 
   return `/assets/${name}`;
 });
 // The version the hero and the structured data name is the app's own.
-const { version } = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
 const template = withAssets(readFileSync(path.join(here, 'index.html'), 'utf8')).replaceAll('{{version}}', version);
 // The download buttons fetch the installers of the latest published release
 // by name, so the site is built from the version that release carries

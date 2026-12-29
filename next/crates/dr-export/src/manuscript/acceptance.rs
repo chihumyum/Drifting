@@ -591,7 +591,7 @@ fn epub_is_a_valid_package_with_navigation_cover_and_book_order() {
     let manuscript = sample();
     let book = prepare(&manuscript).unwrap();
     assert_eq!(book.language, Language::SimplifiedChinese);
-    let bytes = render_book(&book, Format::Epub).unwrap();
+    let bytes = render_book(&book, Format::Epub).unwrap().bytes;
     assert_eq!(check_epub(&bytes), ORDER);
     let entries = unzip(&bytes);
     let chapter = |needle: &str| {
@@ -631,7 +631,7 @@ fn epub_is_a_valid_package_with_navigation_cover_and_book_order() {
 fn docx_maps_the_outline_to_word_heading_styles_in_book_order() {
     let manuscript = sample();
     let book = prepare(&manuscript).unwrap();
-    let facts = check_docx(&render_book(&book, Format::Docx).unwrap());
+    let facts = check_docx(&render_book(&book, Format::Docx).unwrap().bytes);
     let headings: Vec<(&str, &str)> = facts
         .headings
         .iter()
@@ -678,7 +678,7 @@ fn docx_without_acts_or_titles_starts_chapters_at_heading_one() {
         }
     }
     let book = prepare(&manuscript).unwrap();
-    let bytes = render_book(&book, Format::Docx).unwrap();
+    let bytes = render_book(&book, Format::Docx).unwrap().bytes;
     let entries = unzip(&bytes);
     let document = String::from_utf8_lossy(
         &entries
@@ -723,7 +723,7 @@ fn pdf_embeds_subset_fonts_cover_and_bookmarks() {
         }
         Err(error) => panic!("{error}"),
     }
-    let bytes = render_book(&book, Format::Pdf).unwrap();
+    let bytes = render_book(&book, Format::Pdf).unwrap().bytes;
     let facts = check_pdf(&bytes);
     // Cover, title page, contents and at least one page per act and chapter.
     assert!(facts.pages >= 3 + ORDER.len(), "{} pages", facts.pages);
@@ -756,7 +756,7 @@ fn pdf_lays_out_a_latin_book_with_the_latin_serif_first() {
         }
         return;
     }
-    let facts = check_pdf(&render_book(&book, Format::Pdf).unwrap());
+    let facts = check_pdf(&render_book(&book, Format::Pdf).unwrap().bytes);
     assert!(facts.pages >= 3);
 }
 
@@ -803,7 +803,7 @@ fn write_sample_outputs() {
     let book = prepare(&manuscript).unwrap();
     for format in [Format::Epub, Format::Docx, Format::Pdf] {
         let started = std::time::Instant::now();
-        let bytes = render_book(&book, format).unwrap();
+        let bytes = render_book(&book, format).unwrap().bytes;
         let elapsed = started.elapsed().as_millis();
         std::fs::write(format!("{directory}/sample.{}", format.extension()), &bytes).unwrap();
         std::fs::write(

@@ -175,7 +175,7 @@ impl OverviewHeadEnd {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let hint = t(cx, k_isles::FIND);
+        let hint = dr_shell::hint(k_isles::FIND);
         // One frame, the field's own, at the height of the buttons beside
         // it (r1206: a second frame drawn around a taller field sat askew).
         let search_field = cx.new(|cx| {

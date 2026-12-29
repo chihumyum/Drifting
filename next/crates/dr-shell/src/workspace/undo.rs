@@ -9,6 +9,13 @@
 //!   ([`dr_workspace::Workspace::undo_in`]), in the journal's order whatever
 //!   it was (a 层级 turned off, a move, a rename, a field), and a notice says
 //!   what it was and offers the other direction.
+//! - What the author did with a button beside the text (a row of fields, a
+//!   patch) or in a dialog (the plot grid cleared) leaves the keyboard in
+//!   the text, or gives it back there: until they write on, ⌘Z and ⇧⌘Z there
+//!   are those steps' first ([`BesideText`]).
+//! - An undo takes back what its step wrote and nothing else: where an Agent
+//!   or another device wrote in the same place since, it stays theirs, and
+//!   the notice says so ([`dr_workspace::Outcome::kept`]).
 //! - The notice after turning a 层级 off, moving an entry or changing its
 //!   template ([`super::toast`]) undoes exactly that step, and nothing if a
 //!   newer step of the author's came after it in the book.
@@ -23,10 +30,13 @@ use std::collections::VecDeque;
 
 use dr_i18n::keys;
 use dr_workspace::{Actor, EffectAction, journal::JournalEntry};
-use gpui::{App, Context, SharedString, Task, Window};
+use gpui::{App, Context, EntityId, Focusable as _, SharedString, Task, Window};
 
 use super::Workspace;
 use super::toast::{Offer, offer_text};
+
+/// The command that puts an entry back as a snapshot has it.
+const RESTORE: &str = "entry_snapshot.restore";
 
 /// Key contexts where ⌘Z is never the book's: typing in them is not a
 /// journal step (dr-ui's inputs, the find bar), or a prose editor whose own
@@ -51,9 +61,20 @@ struct Request {
     text: Option<SharedString>,
 }
 
+/// The steps the author took in the book with presses beside the text the
+/// keyboard is in, since they last wrote there: what ⌘Z takes back before
+/// their words, newest first.
+#[derive(Clone, Copy, Debug)]
+struct BesideText {
+    text: EntityId,
+    done: usize,
+    undone: usize,
+}
+
 /// The window's undo and redo of book commands, one at a time.
 #[derive(Default)]
 pub struct StructureUndo {
+    beside: Option<BesideText>,
     running: Option<Task<()>>,
     queued: VecDeque<Request>,
     /// On a phone, the step 「撤销」 takes back now, in the book it was read
@@ -69,7 +90,7 @@ impl Workspace {
     ///
     /// [`structure_has_keyboard`]: Workspace::structure_has_keyboard
     pub(super) fn on_edit_undo(&mut self, redo: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.structure_has_keyboard(window, cx) {
+        if !self.structure_has_keyboard(window, cx) && !self.beside_text_first(redo, window, cx) {
             // The caret is in a prose editor: hand it the editor's own
             // undo. A key would fall through to the editor's binding once
             // this propagates, but the edit menu's item has no key to fall
@@ -82,6 +103,15 @@ impl Workspace {
                 } else {
                     window.dispatch_action(Box::new(prose_undo), cx);
                 }
+                return;
+            }
+            let field: Box<dyn gpui::Action> = if redo {
+                Box::new(dr_ui::input::field::Redo)
+            } else {
+                Box::new(dr_ui::input::field::Undo)
+            };
+            if window.is_action_available(&*field, cx) {
+                window.dispatch_action(field, cx);
                 return;
             }
             cx.propagate();
@@ -127,6 +157,52 @@ impl Workspace {
             .any(|c| KEEP_CONTEXTS.iter().any(|name| c.contains(name)))
     }
 
+    /// The author pressed beside `text`, which keeps the keyboard
+    /// ([`Workspace::pressing_paper`]).
+    pub(super) fn pressed_beside(&mut self, text: EntityId) {
+        let beside = &mut self.structure_undo.beside;
+        if beside.is_none_or(|beside| beside.text != text) {
+            *beside = Some(BesideText {
+                text,
+                done: 0,
+                undone: 0,
+            });
+        }
+    }
+
+    /// A dialog opens: what the author does in the book with it is done
+    /// beside the text that has the keyboard after it, the one they were in
+    /// or the page's own ([`Workspace::refocus`]).
+    pub(crate) fn asked_beside(&mut self, cx: &App) {
+        if self.is_phone() {
+            return;
+        }
+        let text = self.gave_focus.as_ref().and_then(|had| {
+            let mut texts = self.all_prose(cx).into_iter();
+            texts.find(|prose| prose.focus_handle(cx) == *had)
+        });
+        if let Some(text) = text.or_else(|| self.focused_prose(cx)) {
+            self.pressed_beside(text.entity_id());
+        }
+    }
+
+    /// The author wrote in a text, or a comment on it: ⌘Z there is the
+    /// text's again.
+    pub(super) fn wrote_in_text(&mut self) {
+        self.structure_undo.beside = None;
+    }
+
+    /// Whether ⌘Z (`redo`: ⇧⌘Z) in the text with the keyboard is first for
+    /// a step taken beside it.
+    fn beside_text_first(&self, redo: bool, window: &Window, cx: &App) -> bool {
+        self.structure_undo.beside.is_some_and(|beside| {
+            (if redo { beside.undone } else { beside.done }) > 0
+                && self.all_prose(cx).iter().any(|prose| {
+                    prose.entity_id() == beside.text && prose.focus_handle(cx).is_focused(window)
+                })
+        })
+    }
+
     /// Undoes (or with `redo`, redoes) the author's latest command in the
     /// open book, or only journal row `only` when that is still the one.
     /// Then a notice says what (`text`, or the row described) and offers the
@@ -138,6 +214,17 @@ impl Workspace {
         text: Option<SharedString>,
         cx: &mut Context<Self>,
     ) {
+        if let Some(beside) = &mut self.structure_undo.beside {
+            let (from, to) = if redo {
+                (&mut beside.undone, &mut beside.done)
+            } else {
+                (&mut beside.done, &mut beside.undone)
+            };
+            if *from > 0 {
+                *from -= 1;
+                *to += 1;
+            }
+        }
         let request = Request { redo, only, text };
         if self.structure_undo.running.is_some() {
             self.structure_undo.queued.push_back(request);
@@ -170,13 +257,32 @@ impl Workspace {
                 ws.read_next_undo(cx);
                 match result {
                     Ok(Some(done)) if ws.book_id == book => {
-                        let text = text.unwrap_or_else(|| describe(&done.entry, &ws.book, cx));
-                        let offer = Offer {
-                            book: book.clone(),
-                            seq: done.entry.seq,
-                            redo: !redo,
-                        };
-                        ws.notice(text, Some(offer), cx);
+                        let dead = done.entry.state == "dead";
+                        // A restored snapshot is taken back whole or not at
+                        // all: written in since, it stays, and why is said.
+                        if dead && done.outcome.kept && done.entry.command == RESTORE {
+                            let why = if redo {
+                                keys::entry_snapshot::REDO_CHANGED
+                            } else {
+                                keys::entry_snapshot::UNDO_CHANGED
+                            };
+                            ws.toast_error(crate::t(cx, why), cx);
+                        } else {
+                            let text = text.unwrap_or_else(|| describe(&done.entry, &ws.book, cx));
+                            // Others wrote over it since: said, with nothing
+                            // to take back when none of the step went back.
+                            let text = if done.outcome.kept {
+                                offer_text(text, &crate::t(cx, keys::shell_ui::UNDO_KEPT))
+                            } else {
+                                text
+                            };
+                            let offer = (!dead).then(|| Offer {
+                                book: book.clone(),
+                                seq: done.entry.seq,
+                                redo: !redo,
+                            });
+                            ws.notice(text, offer, cx);
+                        }
                     }
                     Ok(_) => {}
                     Err(error) => {
@@ -237,10 +343,10 @@ impl Workspace {
     }
 
     /// New journal rows (`ws_journal` inserts, their `seq`): a step of the
-    /// author's makes an older offer stale, and a move of an entry in the
-    /// open book offers its own 「撤销」 — wherever it was made from (the
-    /// sidebar, a list, a board, the element overview). On a phone, deleting
-    /// one does too.
+    /// author's makes an older offer stale, and a move or a deletion of an
+    /// entry in the open book offers its own 「撤销」 — wherever it was made
+    /// from (the sidebar, a list, a board, the element overview, the card of
+    /// a name in the text, where ⌘Z is the text's).
     pub(super) fn journal_recorded(&mut self, seqs: Vec<i64>, cx: &mut Context<Self>) {
         let (Some(lib), Some(&newest)) = (self.library.clone(), seqs.iter().max()) else {
             return;
@@ -260,9 +366,22 @@ impl Workspace {
                 };
                 let row = &rows[at];
                 ws.drop_stale_offer(row.seq, row.book.as_deref(), cx);
+                let steps = rows.iter().filter(|row| {
+                    seqs.contains(&row.seq)
+                        && row.undoable
+                        && row.state == "live"
+                        && row.book.as_deref() == Some(ws.book_id.as_str())
+                });
+                if let Some(beside) = &mut ws.structure_undo.beside {
+                    let steps = steps.count();
+                    if steps > 0 {
+                        beside.done += steps;
+                        beside.undone = 0;
+                    }
+                }
                 let in_book = row.book.as_deref() == Some(ws.book_id.as_str());
                 let made_with = rows.get(at + 1);
-                let offered = is_offered_move(row, made_with) || ws.phone.on && is_deletion(row);
+                let offered = is_offered_move(row, made_with) || is_deletion(row);
                 if in_book && offered {
                     let text = describe(row, &ws.book, cx);
                     let book = ws.book_id.clone();
@@ -332,17 +451,22 @@ pub(super) fn step(row: &JournalEntry, book: &crate::book::Book, cx: &App) -> Op
                 Some(keys::relation_graph::RELATIONS)
             }
             ("memory", _) => Some(keys::project_memory::TITLE),
+            ("plot_grid", _) => Some(keys::template_editor::PLOT_GRID),
+            ("patch", _) => Some(keys::template_editor::PATCHES),
             _ => None,
         }),
     }
     .map(|key| crate::t(cx, key));
+    let title = |id: &str| {
+        let live = v3?.entry(id).map(|entry| entry.title.clone());
+        live.or_else(|| v3?.trashed_titles.get(id).cloned())
+    };
     let name = row.effects.iter().find_map(|e| {
         let name = match &e.name {
             Some(name) => name.clone(),
-            None if e.kind == "entry" => v3?
-                .entry(&e.id)
-                .map(|entry| entry.title.clone())
-                .or_else(|| v3?.trashed_titles.get(&e.id).cloned())?,
+            None if e.kind == "entry" => title(&e.id)?,
+            // `<entry>/<module>`.
+            None if e.kind == "plot_grid" => title(e.id.split('/').next()?)?,
             None if e.kind == "timeline_view" => v3?.timeline_view(&e.id)?.name.clone(),
             None => return None,
         };

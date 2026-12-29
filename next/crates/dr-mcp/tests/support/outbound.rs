@@ -177,6 +177,8 @@ pub async fn finish(runtime: Runtime, run: RunHandle) -> State {
 #[derive(Clone, Default)]
 pub struct Behavior {
     pub hold: bool,
+    /// Takes the handshake and does not answer.
+    pub silent: bool,
     pub expire: bool,
     pub duplicate: bool,
     pub loop_cursor: bool,
@@ -288,6 +290,7 @@ async fn serve(mut socket: TcpStream, state: Arc<Shared>) -> std::io::Result<()>
     } else {
         state.requests.lock().unwrap().push(request.clone());
         match request["method"].as_str().unwrap_or("") {
+            "initialize" if behavior.silent => std::future::pending().await,
             "initialize" => (
                 200,
                 Some(

@@ -736,6 +736,10 @@ pub fn prepare_with_budget_scale(
         // provider replay group cannot be safely summarized away.
         // Dropping the last tool result would ask the model to continue
         // without knowing what it just did, potentially repeating a write.
+        // A read can be asked for again, so its result may go for an error.
+        if units.len() == 1 && units[0].complete && leave_out_a_read(&mut units[0].entries)? {
+            continue;
+        }
         if units.first().is_none_or(|unit| !unit.complete)
             || (units.len() == 1
                 && units[0]
@@ -750,6 +754,36 @@ pub fn prepare_with_budget_scale(
         }
         covered.extend(units.remove(0).entries);
     }
+}
+
+/// Puts an error in the place of the largest read among `entries`, so the
+/// model asks for less of it. `false`: none is left. What a write did stays.
+fn leave_out_a_read(entries: &mut [ConversationEntry]) -> Result<bool> {
+    let mut largest: Option<(u64, &mut ConversationEntry)> = None;
+    for entry in entries {
+        let payload = &entry.payload;
+        let none = |list: &Value| list.as_array().is_none_or(Vec::is_empty);
+        if entry.kind != ConversationEntryKind::ToolResult
+            || payload["output"].get("output").is_none()
+            || !none(&payload["output"]["effects"])
+            || !none(&payload["settlements"])
+        {
+            continue;
+        }
+        let cost = record_cost(entry)?;
+        if largest.as_ref().is_none_or(|(most, _)| cost > *most) {
+            largest = Some((cost, entry));
+        }
+    }
+    let Some((_, entry)) = largest else {
+        return Ok(false);
+    };
+    entry.payload["status"] = json!("error");
+    entry.payload["output"] = json!({"error":{
+        "code":"too_large",
+        "message":"The result does not fit in the context, and none of it was shown. Read less at once: a smaller `limit`, and `from` or `offset` for the rest."
+    }});
+    Ok(true)
 }
 
 pub fn load_checkpoint(lib: &Library, chain: &str) -> Result<Option<Checkpoint>> {

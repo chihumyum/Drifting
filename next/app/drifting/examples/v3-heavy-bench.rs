@@ -914,6 +914,7 @@ fn main() {
             },
             level: manuscript_level_id.clone(),
             surface: DisplaySurface::Page,
+            second: false,
         });
         let mut samples = Vec::new();
         for _ in 0..(if cfg.quick { 3 } else { 10 }) {
@@ -927,6 +928,7 @@ fn main() {
                 },
                 level: host.level.clone(),
                 surface: DisplaySurface::Page,
+                second: false,
             };
             let cpu0 = thread_cpu_ms();
             h.update(|_, _, cx| {

@@ -15,6 +15,9 @@ pub use types::*;
 
 /// A disabled tool's call, refused (the 0.1 client's words).
 pub const DISABLED: &str = "This external tool is disabled by local policy.";
+const INTERRUPTED: &str = "MCP call interrupted; remote outcome is unknown";
+/// A tool's revision goes with its connection.
+const NOT_CURRENT: &str = "This revision is not current, or the server is not connected; nothing was called. Get the tool's revision from mcp_search again.";
 
 use std::{
     collections::BTreeMap,
@@ -773,6 +776,29 @@ impl Manager {
         result
     }
 
+    /// The handshake with an HTTP server, given up when the manager closes
+    /// or after a minute. It is not dropped halfway: the SDK's worker then
+    /// waits for its next message, which no longer comes, and so does
+    /// whoever closes it. What was asked is given up (`closing`), and that
+    /// ends it.
+    async fn shake_hands<E>(
+        &self,
+        serving: impl Future<Output = Result<RunningService<RoleClient, Fence>, E>>,
+        closing: CancellationToken,
+    ) -> crate::Result<RunningService<RoleClient, Fence>> {
+        let mut serving = std::pin::pin!(serving);
+        let given_up = tokio::select! {
+            _ = self.0.cancel.cancelled() => "MCP connection cancelled",
+            result = &mut serving => return result.map_err(|_| "MCP initialization failed".into()),
+            _ = tokio::time::sleep(Duration::from_secs(60)) => "MCP initialization timed out",
+        };
+        closing.cancel();
+        if let Ok(mut service) = serving.await {
+            let _ = service.close().await;
+        }
+        Err(given_up.into())
+    }
+
     async fn connect(
         &self,
         resources: &Resources,
@@ -808,7 +834,7 @@ impl Manager {
             let mut connection=match &slot.record.info.transport {
                 TransportConfig::Stdio{command,args,cwd,..}=> {
                     let (transport,_process)=stdio::spawn(command,args,cwd.as_deref(),&values,self.0.runtime.clone()).await?;
-                    let (transport,cleanup)=tracked::Tracked::new(transport,self.0.runtime.clone());
+                    let (transport,cleanup)=tracked::Tracked::new(transport,self.0.runtime.clone(),CancellationToken::new());
                     let result=tokio::select! {
                         _=self.0.cancel.cancelled()=>Err("MCP connection cancelled".to_owned()),
                         result=tokio::time::timeout(Duration::from_secs(60),fence.serve(transport))=>result.map_err(|_|"MCP initialization timed out".to_owned()).and_then(|r|r.map_err(|_|"MCP initialization failed".to_owned())),
@@ -816,15 +842,13 @@ impl Manager {
                     match result {Ok(service)=>Connection {service,cleanup:cleanup.clone()},Err(error)=>{cleanup.wait().await?;return Err(error);}}
                 },
                 TransportConfig::Http{url,..}=> {
-                    let client=http::Http::new(url)?;
+                    let closing=CancellationToken::new();
+                    let client=http::Http::new(url,closing.clone())?;
                     let mut config=StreamableHttpClientTransportConfig::with_uri(client.endpoint()).custom_headers(http::headers(&values)?).max_concurrent_requests(1).max_sse_event_size(http::RESPONSE_LIMIT).reinit_on_expired_session(false);
                     config.retry_config=Arc::new(NeverRetry::default());
                     let transport=StreamableHttpClientTransport::with_client(client,config);
-                    let (transport,cleanup)=tracked::Tracked::new(transport,self.0.runtime.clone());
-                    let result=tokio::select! {
-                        _=self.0.cancel.cancelled()=>Err("MCP connection cancelled".to_owned()),
-                        result=tokio::time::timeout(Duration::from_secs(60),fence.serve(transport))=>result.map_err(|_|"MCP initialization timed out".to_owned()).and_then(|r|r.map_err(|_|"MCP initialization failed".to_owned())),
-                    };
+                    let (transport,cleanup)=tracked::Tracked::new(transport,self.0.runtime.clone(),closing.clone());
+                    let result=self.shake_hands(fence.serve(transport),closing).await;
                     match result {Ok(service)=>Connection {service,cleanup:cleanup.clone()},Err(error)=>{cleanup.wait().await?;return Err(error);}}
                 },
             };
@@ -1037,8 +1061,10 @@ impl Manager {
         revision: &str,
         arguments: Value,
     ) -> crate::Result<ToolOutput> {
-        if context.descriptor.revision != revision
-            || context.descriptor.policy != dr_agent::ToolPolicy::ExternalPlugin
+        if context.descriptor.revision != revision {
+            return Err(NOT_CURRENT.into());
+        }
+        if context.descriptor.policy != dr_agent::ToolPolicy::ExternalPlugin
             || context.descriptor.access != dr_agent::ToolAccess::Write
         {
             return Err("MCP approval does not match this call".into());
@@ -1091,7 +1117,7 @@ impl Manager {
         };
         let result = tokio::select! {
             _=self.0.cancel.cancelled()=>Err("MCP connection closed; remote outcome is unknown".to_owned()),
-            _=cancelled=>Err("MCP call interrupted; remote outcome is unknown".to_owned()),
+            _=cancelled=>Err(INTERRUPTED.to_owned()),
             result=tokio::time::timeout(Duration::from_secs(300),active.service.call_tool_once(params))=>result.map_err(|_|"MCP call timed out; remote outcome is unknown".to_owned()).and_then(|r|r.map_err(|_|"MCP call failed; remote outcome is unknown".to_owned())),
         };
         match result {
@@ -1143,6 +1169,17 @@ impl Manager {
                             message: error.clone(),
                         };
                     });
+                }
+                // After Stop the call is not made again, but the server is
+                // there for the next one, as it was. One that failed by
+                // itself stays failed until the author reconnects it.
+                drop(connection);
+                if error == INTERRUPTED {
+                    drop(self.reconnect(
+                        book.to_owned(),
+                        server.to_owned(),
+                        slot.record.info.revision.clone(),
+                    ));
                 }
                 Err(error)
             }

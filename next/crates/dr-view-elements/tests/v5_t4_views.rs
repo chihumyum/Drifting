@@ -641,6 +641,7 @@ fn lane_level_display_hides_sort_controls_and_keeps_reorder_enabled(cx: &mut Tes
                 },
                 level: folder_id,
                 surface: DisplaySurface::Page,
+                second: false,
             },
             Display::List,
         )

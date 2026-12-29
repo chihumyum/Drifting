@@ -331,10 +331,14 @@ pub fn validate_project_template_value(
                     module.id
                 ));
             }
-            if module.config.default_rows == 0 || module.config.default_cols == 0 {
+            let lines = 1..=crate::v3::MAX_PLOT_LINES;
+            if !lines.contains(&module.config.default_rows)
+                || !lines.contains(&module.config.default_cols)
+            {
                 return inv(format!(
-                    "module {:?} plot dimensions must be >= 1",
-                    module.id
+                    "module {:?} plot dimensions must be from 1 to {}",
+                    module.id,
+                    lines.end()
                 ));
             }
             // A custom module draws one of the template's modules and is

@@ -195,6 +195,8 @@ impl AgentController {
         driver: Arc<dyn Driver>,
         tools: Arc<dyn ToolExecutor>,
     ) -> Result<Self, String> {
+        // What was deleted while it could not be removed yet.
+        clear_deleted(workspace.library());
         let runtime = Runtime::new(workspace.clone(), driver.clone(), tools, Options::default())
             .map_err(string)?;
         runtime.recover().map_err(string)?;
@@ -674,7 +676,19 @@ impl AgentController {
         lib.local_set(DELETED_SCOPE, id.as_str(), "1", Some(book.as_str()))
             .map_err(string)?;
         self.inner.notify();
+        clear_deleted(lib);
         Ok(())
+    }
+
+    /// Whether the author deleted this conversation, here or on another
+    /// device.
+    pub fn is_deleted(&self, id: &ConversationId) -> bool {
+        self.read_lease().is_ok_and(|lease| {
+            let lib = lease.resources().workspace.library();
+            let doc = DocId::Conversation(id.clone()).to_string();
+            matches!(lib.local_get(DELETED_SCOPE, id.as_str()), Ok(Some(_)))
+                || matches!(lib.purged(&doc), Ok(Some(_)))
+        })
     }
 
     pub fn clear_history(&self, book: &BookId) -> Result<usize, String> {
@@ -696,7 +710,15 @@ impl AgentController {
         })
         .map_err(string)?;
         self.inner.notify();
+        clear_deleted(lib);
         Ok(count)
+    }
+
+    /// The run of a deleted conversation is over: it can go now.
+    fn clear_deleted_after_run(&self) {
+        if let Ok(lease) = self.read_lease() {
+            clear_deleted(lease.resources().workspace.library());
+        }
     }
 
     pub fn usage_stats(&self, book: &BookId) -> Result<BookAgentUsage, String> {
@@ -940,6 +962,49 @@ impl Drop for Inner {
     }
 }
 
+/// Removes for good the conversations the author deleted. They are out of
+/// the history from the moment they are marked; one still in use (its run is
+/// ending, a view is reading it) goes when that run is over, with the next
+/// one deleted, or at the next start.
+pub(super) fn clear_deleted(lib: &dr_store::Library) {
+    let marked = match lib.local_entries(DELETED_SCOPE, None) {
+        Ok(marked) => marked,
+        Err(error) => return log::warn!("deleted conversations: {error}"),
+    };
+    for entry in marked {
+        let Ok(id) = ConversationId::parse(&entry.key) else {
+            continue;
+        };
+        let mut tries = 0;
+        let forgotten = loop {
+            match dr_agent::images::forget_conversation(lib, &id) {
+                Err(dr_store::StoreError::AlreadyOpen(_)) if tries < 10 => {
+                    tries += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+                done => break done,
+            }
+        };
+        let gone = DocId::Conversation(id).to_string();
+        let done = forgotten.and_then(|()| {
+            // One that was never stored keeps its mark: runs may name it.
+            if lib.purged(&gone)?.is_none() {
+                return Ok(());
+            }
+            lib.local_write(|tx| {
+                for scope in [DELETED_SCOPE, TITLE_SCOPE, titles::MADE_SCOPE] {
+                    tx.remove_state(scope, &entry.key)?;
+                }
+                Ok(())
+            })
+        });
+        match done {
+            Ok(()) | Err(dr_store::StoreError::AlreadyOpen(_)) => {}
+            Err(error) => log::warn!("a deleted conversation is still stored: {error}"),
+        }
+    }
+}
+
 fn monitor_runs(mut incoming: mpsc::UnboundedReceiver<WatchedRun>, inner: Weak<Inner>) {
     futures::executor::block_on(async move {
         let mut pending = FuturesUnordered::<BoxFuture<'static, ()>>::new();
@@ -979,6 +1044,7 @@ fn watch(run: WatchedRun, inner: Weak<Inner>) -> BoxFuture<'static, ()> {
                 .name("agent-continuation".into())
                 .spawn(move || {
                     controller.after_run(&session);
+                    controller.clear_deleted_after_run();
                     let _ = send.send(());
                 });
             if spawned.is_ok() {
@@ -1008,6 +1074,8 @@ fn read_snapshot(
     }) {
         return Err("conversation belongs to another book".into());
     }
+    // One of its runs may have ended on a full disk: there may be room now.
+    let _ = resources.runtime.settle_failed(None);
     let mut entries = if info.is_some() {
         dr_agent::conversation(lib, id).map_err(string)?
     } else {
@@ -1037,7 +1105,14 @@ fn read_snapshot(
                 None => entries.push(entry.clone()),
             }
         }
-        runs.push(state.snapshot());
+        let mut run = state.snapshot();
+        if !run.state.is_terminal()
+            && let Some(error) = resources.runtime.unsettled(&session.session)
+        {
+            run.state = dr_agent::State::Failed;
+            run.error = Some(error);
+        }
+        runs.push(run);
     }
     let (entries, withdrawn) = without_rewound(entries, &mut runs);
     let context = runs.last().and_then(|run| {

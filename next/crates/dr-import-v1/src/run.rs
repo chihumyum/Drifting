@@ -16,10 +16,10 @@
 //!
 //! [`import_with`] reports [`Progress`] all the way.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 use std::time::Instant;
 
 use dr_doc::Anchor;
@@ -40,7 +40,7 @@ use serde_json::Value;
 use crate::anchors::{self, Resolution};
 use crate::book;
 use crate::error::{ImportError, Result};
-use crate::gate::{Accept, Gate};
+use crate::gate::{Accept, BodyRef, Gate};
 use crate::handoff::BookSettings;
 use crate::legacy::{BookRows, HistoryRow, Legacy, ProseKind, ProseOwner};
 use crate::locate;
@@ -51,8 +51,10 @@ use crate::receipt::{self, AnchorRecord, BookRecord, DocRecord, Receipt};
 use crate::staging::{self, Staged};
 use crate::time::parse_iso_ms;
 
-/// The importer's name in receipts.
-pub const IMPORTER: &str = concat!("dr-import-v1 ", env!("CARGO_PKG_VERSION"));
+/// The importer's name in receipts, with the version of the app it is in.
+fn importer(options: &Options) -> String {
+    format!("dr-import-v1 {}", options.app_version)
+}
 
 /// Local recovery checkpoint. Allocated v3 identities and the complete catalog
 /// operation log are fixed before the first catalog write. Resume imports the
@@ -102,12 +104,15 @@ pub struct Options {
     pub history_retention: LabelRetention,
     /// Stops the import ([`Cancel`]); clone it before starting and keep it.
     pub cancel: Cancel,
+    /// Books this device has already ([`receipt::books_here`]): not written,
+    /// and `already-imported` in the receipt.
+    pub already: BTreeSet<String>,
 }
 
 /// Stops an import that is running (`m10-import.md` 「取消」). Clones share
 /// the request.
 #[derive(Clone, Debug, Default)]
-pub struct Cancel(Arc<AtomicU8>);
+pub struct Cancel(Arc<AtomicU8>, Arc<AtomicBool>);
 
 impl Cancel {
     const AFTER_BOOK: u8 = 1;
@@ -126,6 +131,18 @@ impl Cancel {
     /// next import of the same library carries it on. No indexes are built.
     pub fn now(&self) {
         self.0.fetch_max(Self::NOW, Ordering::SeqCst);
+    }
+
+    /// The app quits: it is not the author who stops the import, and they are
+    /// told at the next start that it did not finish.
+    pub fn leave(&self) {
+        self.1.store(true, Ordering::SeqCst);
+        self.after_book();
+    }
+
+    /// Whether it stops for the app to quit ([`Self::leave`]).
+    pub fn leaving(&self) -> bool {
+        self.1.load(Ordering::SeqCst)
     }
 
     /// Whether a stop was asked for.
@@ -152,6 +169,7 @@ impl Options {
             index: true,
             history_retention: LabelRetention::Kept,
             cancel: Cancel::default(),
+            already: BTreeSet::new(),
         }
     }
 }
@@ -217,12 +235,33 @@ fn analyse_reporting(
         &owners,
         sync,
     );
-    fill_titles(&legacy, &mut gate)?;
+    fill_titles(&legacy, gate.doubtful.iter_mut().chain(&mut gate.trashed))?;
     Ok((staged, legacy, owners, gate))
 }
 
-fn fill_titles(legacy: &Legacy, gate: &mut Gate) -> Result<()> {
-    for d in gate.doubtful.iter_mut().chain(&mut gate.trashed) {
+/// The bodies whose text `pending` says cannot be read: which they are and in
+/// which book.
+pub fn unreadable(
+    legacy: &Legacy,
+    owners: &[ProseOwner],
+    pending: &[crate::v3::Pending],
+) -> Result<Vec<BodyRef>> {
+    let mut bodies: Vec<BodyRef> = owners
+        .iter()
+        .filter(|o| {
+            let doc = o.old_doc_id();
+            pending
+                .iter()
+                .any(|p| p.code == crate::v3::UNREADABLE && p.source == doc)
+        })
+        .map(BodyRef::of)
+        .collect();
+    fill_titles(legacy, bodies.iter_mut())?;
+    Ok(bodies)
+}
+
+fn fill_titles<'a>(legacy: &Legacy, bodies: impl Iterator<Item = &'a mut BodyRef>) -> Result<()> {
+    for d in bodies {
         d.book_name = legacy
             .conn
             .query_row("SELECT name FROM project WHERE id = ?1", [&d.book], |r| {
@@ -672,8 +711,31 @@ pub fn import(source: &Path, target: &Path, options: &Options) -> Result<(Outcom
     import_with(source, target, options, &mut |_| {})
 }
 
-/// [`import`], reporting what it is doing to `progress`.
+/// [`import`], reporting what it is doing to `progress`. A failed import
+/// leaves no copy of the 0.1 library; what it wrote stays, to be carried on.
 pub fn import_with(
+    source: &Path,
+    target: &Path,
+    options: &Options,
+    progress: Callback<'_>,
+) -> Result<(Outcome, Timing)> {
+    let result = import_new(source, target, options, progress);
+    if result.is_err() && !options.keep_staging {
+        clear_staging(target);
+    }
+    result
+}
+
+/// Removes the copy of the 0.1 library that an import into `root` made to
+/// read, and the folders that held nothing else.
+pub fn clear_staging(root: &Path) {
+    let receipts = receipt::directory(root);
+    let _ = std::fs::remove_dir_all(receipts.join("staging"));
+    let _ = std::fs::remove_dir(receipts);
+    let _ = std::fs::remove_dir(root);
+}
+
+fn import_new(
     source: &Path,
     target: &Path,
     options: &Options,
@@ -895,6 +957,7 @@ fn write_library(
         Ok(Some(receipt::begin_run(
             tx,
             &receipt::RunStart {
+                importer: &importer(options),
                 started_ms,
                 source_database: &source,
                 source_root: options.old_root.as_deref(),
@@ -960,7 +1023,7 @@ fn write_library(
         let (finished, interrupted) =
             lib.local_read(|c| Ok(receipt::book_state(c, &project.id)?))?;
         let exists = lib.doc_info(&book_doc_s)?.is_some();
-        let status = if finished {
+        let status = if finished || (options.already.contains(&project.id) && !exists) {
             Some("already-imported")
         } else if exists && !interrupted {
             Some("already-in-library")
@@ -1740,6 +1803,23 @@ fn write_library(
         if options.cancel.now_requested() {
             stop_in_book!();
         }
+        // The chapters 0.1 let stand on each other were moved apart, and what
+        // came after them moved on by as much: one thing about the book,
+        // however many of its chapters moved.
+        {
+            let placed = v3doc.view().timeline_views_raw();
+            let placed = placed.iter().flat_map(|view| &view.placements);
+            let placed: HashMap<&str, f64> = placed.map(|p| (p.entry.as_str(), p.at)).collect();
+            let opened = bdoc.view().chapters().iter().any(|node| {
+                let at = placed.get(node.id.as_str());
+                node.narrative_order
+                    .zip(at)
+                    .is_some_and(|(was, at)| (at - was).abs() > 1e-6)
+            });
+            if opened {
+                notes.add("timeline-opened");
+            }
+        }
         // The documents beside the book before the book itself, like its
         // bodies: writing days from the source, an empty checkpoint list (the
         // 0.1 history's checkpoints follow once the book is stored), and
@@ -1986,7 +2066,7 @@ fn write_library(
             .collect()
     };
     let receipt = Receipt {
-        importer: IMPORTER,
+        importer: importer(options),
         started_ms,
         finished_ms: dr_store::now_ms(),
         source_sha256: staged.source.sha256.clone(),

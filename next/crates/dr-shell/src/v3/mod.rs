@@ -171,6 +171,8 @@ pub struct LevelHost {
     pub page: PageViewHost,
     pub level: String,
     pub surface: DisplaySurface,
+    /// In the left column's half by the paper, while it is split.
+    pub second: bool,
 }
 
 /// A stateful view is constructed once per part, retained while its tab is
@@ -395,6 +397,7 @@ struct Registry {
     settings: Option<DisplayMaker>,
     head: Option<HeadMaker>,
     head_parts: Vec<HeadPartMaker>,
+    foot_parts: Vec<HeadPartMaker>,
     entry_overlay: Option<EntryOverlayMaker>,
     actions: BTreeMap<card::EntryAction, ActionMaker>,
     cards: Vec<CardMaker>,
@@ -470,6 +473,23 @@ pub fn add_entry_head_part(
 pub(crate) fn entry_head_parts(cx: &App) -> Vec<HeadPartMaker> {
     cx.try_global::<Registry>()
         .map(|r| r.head_parts.clone())
+        .unwrap_or_default()
+}
+
+/// As [`add_entry_head_part`], drawn at the foot of the page, after its
+/// modules. Its reveal is asked for a module the page does not draw.
+pub fn add_entry_foot_part(
+    cx: &mut App,
+    make: impl Fn(EntryHost, &mut Window, &mut App) -> Option<Rendered> + 'static,
+) {
+    cx.default_global::<Registry>()
+        .foot_parts
+        .push(Rc::new(make));
+}
+
+pub(crate) fn entry_foot_parts(cx: &App) -> Vec<HeadPartMaker> {
+    cx.try_global::<Registry>()
+        .map(|r| r.foot_parts.clone())
         .unwrap_or_default()
 }
 

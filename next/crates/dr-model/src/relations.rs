@@ -83,9 +83,11 @@ impl LinkedText {
         }
     }
 
-    /// Project live links using their target's current title. Characters under
-    /// a missing link keep their saved spelling, with no exposed link.
-    pub fn with_titles(&self, mut title: impl FnMut(&EntryId) -> Option<String>) -> Self {
+    /// Project live links under what each reads as now: `title` is asked with
+    /// the target and the words the link was saved over
+    /// ([`super::v3::Entry::link_words`]). Characters under a missing link
+    /// keep their saved spelling, with no exposed link.
+    pub fn with_titles(&self, mut title: impl FnMut(&EntryId, &str) -> Option<String>) -> Self {
         if self.links.is_empty() {
             return self.clone();
         }
@@ -97,14 +99,9 @@ impl LinkedText {
             let gap = link.start - consumed;
             result.text.extend(chars.by_ref().take(gap));
             written += gap;
-            let original = chars.by_ref().take(link.end - link.start);
-            if let Some(label) = title(&link.entry) {
-                let label: String = if label.is_empty() {
-                    original.collect()
-                } else {
-                    original.for_each(drop);
-                    label
-                };
+            let original: String = chars.by_ref().take(link.end - link.start).collect();
+            if let Some(label) = title(&link.entry, &original) {
+                let label = if label.is_empty() { original } else { label };
                 let end = written + label.chars().count();
                 result.text.push_str(&label);
                 result.links.push(EntryTextLink {
@@ -115,7 +112,7 @@ impl LinkedText {
                 });
                 written = end;
             } else {
-                result.text.extend(original);
+                result.text.push_str(&original);
                 written += link.end - link.start;
             }
             consumed = link.end;

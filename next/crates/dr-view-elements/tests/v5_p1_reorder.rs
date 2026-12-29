@@ -161,6 +161,23 @@ fn same_folder_reorder_persists_across_reopen_and_single_step_undo_restores_manu
     let after_noop = Book::load(&ws, &book).unwrap();
     assert_eq!(after_noop.v3().unwrap().revision, rev_before_noop);
 
+    // ENT-005: nor is it a move with a trashed one between the two.
+    let gone = create_entry(&ws, &book, &folder_a, "tpl-chapter", "Synthetic Gone", None);
+    let place =
+        |id: &str, index: usize| json!({"book":book,"id":id,"parent":folder_a,"index":index});
+    call(&ws, "entry.move", place(&gone, 1));
+    call(&ws, "entry.trash", json!({"book":book,"id":gone}));
+    let rev_before_noop = Book::load(&ws, &book)
+        .unwrap()
+        .v3()
+        .unwrap()
+        .revision
+        .clone();
+    assert!(!drag_reorder(&ws, &book, &sub_1, &sub_2, DropSlot::Before));
+    assert!(!drag_reorder(&ws, &book, &sub_2, &sub_1, DropSlot::After));
+    let after_noop = Book::load(&ws, &book).unwrap();
+    assert_eq!(after_noop.v3().unwrap().revision, rev_before_noop);
+
     // Reorder inside the sub-folder: place sub_2 Before sub_1.
     assert!(drag_reorder(&ws, &book, &sub_2, &sub_1, DropSlot::Before));
     let sub_reordered = Book::load(&ws, &book).unwrap();
@@ -413,6 +430,7 @@ fn time_and_name_sort_are_device_local_keep_manual_order_intact_and_refuse_reord
             },
             level: folder.clone(),
             surface: DisplaySurface::Page,
+            second: false,
         },
         Display::Islands,
     );
@@ -427,6 +445,7 @@ fn time_and_name_sort_are_device_local_keep_manual_order_intact_and_refuse_reord
             },
             level: folder.clone(),
             surface: DisplaySurface::Page,
+            second: false,
         },
         Display::Board,
     );
@@ -462,6 +481,7 @@ fn time_and_name_sort_are_device_local_keep_manual_order_intact_and_refuse_reord
             },
             level: folder.clone(),
             surface: DisplaySurface::Page,
+            second: false,
         },
         Display::Grid,
     );
@@ -484,6 +504,7 @@ fn time_and_name_sort_are_device_local_keep_manual_order_intact_and_refuse_reord
             },
             level: folder.clone(),
             surface: DisplaySurface::Sidebar,
+            second: false,
         },
         Display::List,
     );
@@ -505,6 +526,7 @@ fn time_and_name_sort_are_device_local_keep_manual_order_intact_and_refuse_reord
                     },
                     level: folder.clone(),
                     surface: DisplaySurface::Page,
+                    second: false,
                 },
                 Display::List,
             )

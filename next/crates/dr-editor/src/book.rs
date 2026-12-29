@@ -112,6 +112,23 @@ pub struct ReadingPosition {
     pub at_title: bool,
 }
 
+/// What the author had before the view is built again ([`BookEditor::reload`]).
+struct Kept {
+    /// Where the reader was.
+    at: Option<ReadingPosition>,
+    /// The selection's ends, by document.
+    anchor: Option<(String, usize)>,
+    head: Option<(String, usize)>,
+    keyboard: Keyboard,
+}
+
+enum Keyboard {
+    Elsewhere,
+    Text,
+    /// In a table's cell of this document.
+    Cell(String, crate::embeds::FocusedCell),
+}
+
 /// One prose chapter as the flattened book lists it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Listed {
@@ -295,6 +312,29 @@ impl gpui_prose::EmbedViews for BookEmbeds {
             .and_then(Option::as_ref)
             .is_some_and(|e| e.enter(chapter, id, from_below, window, cx))
     }
+
+    fn texts(&self, chapter: usize, id: &str) -> Vec<String> {
+        self.0
+            .get(chapter)
+            .and_then(Option::as_ref)
+            .map_or_else(Vec::new, |e| e.texts(chapter, id))
+    }
+
+    fn as_any(&self) -> Option<&dyn std::any::Any> {
+        Some(self)
+    }
+}
+
+/// `chapter`'s tables and files behind a book view's editor.
+pub(crate) fn embeds_behind(
+    views: &dyn std::any::Any,
+    chapter: usize,
+) -> Option<&crate::embeds::NoteEmbeds> {
+    views
+        .downcast_ref::<BookEmbeds>()?
+        .0
+        .get(chapter)?
+        .as_deref()
 }
 
 /// A flattened book view, being read and edited.
@@ -814,7 +854,8 @@ impl BookEditor {
                 // `root` was trashed or invalidated; clear any stale content
                 // until the host closes this view.
                 if !self.sections.is_empty() || !self.chapters.is_empty() {
-                    self.install_sections(Vec::new(), Vec::new(), window, cx);
+                    let kept = self.keep(window, cx);
+                    self.install_sections(Vec::new(), Vec::new(), kept, window, cx);
                 }
                 return;
             }
@@ -848,23 +889,110 @@ impl BookEditor {
         }
     }
 
+    /// The author's place in the view as it is now. Read before the editor
+    /// gives up its chapters.
+    fn keep(&self, window: &Window, cx: &App) -> Kept {
+        let selection = self.editor.read(cx).selection();
+        let end = |chapter: usize, offset| Some((self.chapters.get(chapter)?.doc.clone(), offset));
+        let cell = || {
+            self.chapters
+                .iter()
+                .zip(&self.embeds)
+                .find_map(|(c, embeds)| {
+                    let cell = embeds.as_ref()?.focused_cell(window, cx)?;
+                    Some(Keyboard::Cell(c.doc.clone(), cell))
+                })
+        };
+        Kept {
+            at: self.reading_position(cx),
+            anchor: end(selection.anchor_chapter, selection.anchor),
+            head: end(selection.chapter, selection.head),
+            keyboard: if self.editor.read(cx).focus_handle(cx).is_focused(window) {
+                Keyboard::Text
+            } else {
+                cell().unwrap_or(Keyboard::Elsewhere)
+            },
+        }
+    }
+
+    /// The chapter to stand at when `doc`, one of the chapters `before`, is
+    /// gone: the next one that is still here, else the last before it.
+    fn beside(&self, before: &[Listed], doc: &str) -> Option<usize> {
+        let was = before.iter().position(|c| c.doc == doc)?;
+        let here = |c: &Listed| self.chapter_of(&c.doc);
+        before[was..]
+            .iter()
+            .find_map(here)
+            .or_else(|| before[..was].iter().rev().find_map(here))
+    }
+
+    /// Puts the author back where they were. A chapter that is gone takes
+    /// neither the reader to the book's start nor the keyboard along: what
+    /// is typed next would go into another one.
+    fn put_back(
+        &mut self,
+        kept: Kept,
+        before: &[Listed],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let pos = |this: &Self, end: Option<(String, usize)>| {
+            let (doc, offset) = end?;
+            Some(gpui_prose::layout::BookPos {
+                chapter: this.chapter_of(&doc)?,
+                offset,
+            })
+        };
+        let gone = kept.head.as_ref().map(|(doc, _)| doc.clone());
+        let (anchor, head) = (pos(self, kept.anchor), pos(self, kept.head));
+        let stays = head.is_some();
+        let beside = gone.and_then(|doc| self.beside(before, &doc));
+        let head = head
+            .or_else(|| beside.map(|chapter| gpui_prose::layout::BookPos { chapter, offset: 0 }));
+        if let Some(head) = head {
+            let anchor = anchor.filter(|_| stays).unwrap_or(head);
+            self.editor
+                .update(cx, |e, cx| e.restore_selection(anchor, head, cx));
+        }
+        match kept.keyboard {
+            Keyboard::Text if stays => {
+                self.editor.read(cx).focus_handle(cx).focus(window, cx);
+            }
+            Keyboard::Cell(doc, cell) => {
+                let embeds = self
+                    .chapter_of(&doc)
+                    .and_then(|c| self.embeds.get(c)?.clone());
+                if let Some(embeds) = embeds {
+                    embeds.focus_cell(&cell, window, cx);
+                }
+            }
+            _ => {}
+        }
+        if let Some(at) = kept.at
+            && !self.restore(&at, cx)
+            && let Some(chapter) = self.beside(before, &at.doc)
+        {
+            let at = ReadingPosition {
+                doc: self.chapters[chapter].doc.clone(),
+                block: None,
+                paragraph: 0,
+                offset: 0.,
+                at_title: true,
+            };
+            self.restore(&at, cx);
+        }
+    }
+
     fn install_sections(
         &mut self,
         sections: Vec<BookSection>,
         docs: Vec<ProseDoc>,
+        kept: Kept,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let at = self.reading_position(cx);
         let style = self.settings.style_for(&self.base_style, self.immersive);
-        let selection = self.editor.read(cx).selection();
-        let selected_docs = (
-            self.chapters
-                .get(selection.anchor_chapter)
-                .map(|c| c.doc.clone()),
-            self.chapters.get(selection.chapter).map(|c| c.doc.clone()),
-        );
-        let focused = self.editor.read(cx).focus_handle(cx).is_focused(window);
+        let before = std::mem::take(&mut self.chapters);
         let (listed, headings) = partition(&sections);
         let (chapters, editor, events, embeds) = Self::install(
             &self.ws,
@@ -890,7 +1018,9 @@ impl BookEditor {
             .map(|(i, c)| (c.doc.clone(), i))
             .collect();
         self.chapters = chapters;
-        self.editor = editor;
+        let replaced = std::mem::replace(&mut self.editor, editor);
+        self.editor
+            .update(cx, |e, cx| e.covered_as(replaced.read(cx)));
         self.embeds = embeds;
         self._editor_events = events;
         if let Some(options) = self.commit_playback.clone() {
@@ -924,33 +1054,8 @@ impl BookEditor {
                 .update(cx, |l, cx| l.set_comment_marks_visible(false, cx));
         }
 
-        if let (Some(anchor), Some(head)) = (
-            selected_docs.0.as_deref().and_then(|d| self.chapter_of(d)),
-            selected_docs.1.as_deref().and_then(|d| self.chapter_of(d)),
-        ) {
-            self.editor.update(cx, |e, cx| {
-                e.select_across(
-                    gpui_prose::layout::BookPos {
-                        chapter: anchor,
-                        offset: selection.anchor,
-                    },
-                    gpui_prose::layout::BookPos {
-                        chapter: head,
-                        offset: selection.head,
-                    },
-                    window,
-                    cx,
-                )
-            });
-        }
-        if focused {
-            self.editor.read(cx).focus_handle(cx).focus(window, cx);
-        }
+        self.put_back(kept, &before, window, cx);
         self.sync_chapter_shortcuts(cx);
-
-        if let Some(at) = at {
-            self.restore(&at, cx);
-        }
         cx.emit(BookEditorEvent::Reloaded);
         cx.notify();
     }
@@ -979,6 +1084,7 @@ impl BookEditor {
                 Err(error) => log::warn!("dr-editor: new manuscript comment anchors: {error}"),
             }
         }
+        let kept = self.keep(window, cx);
         let held = self
             .editor
             .update(cx, |e, _| std::mem::take(&mut e.book_mut().chapters));
@@ -996,7 +1102,7 @@ impl BookEditor {
                     .expect("every listed document was opened")
             })
             .collect();
-        self.install_sections(sections, docs, window, cx);
+        self.install_sections(sections, docs, kept, window, cx);
         Ok(())
     }
 
@@ -1287,22 +1393,14 @@ impl BookEditor {
                     at_title: false,
                 })
             }
-            // Past a chapter's text, at its end: its last paragraph.
-            Item::End(c) => {
-                let doc = &book.chapters[c].doc;
-                let paragraph = doc.visible_lines().saturating_sub(1);
-                Some(ReadingPosition {
-                    doc: self.chapters.get(c)?.doc.clone(),
-                    block: doc
-                        .lines()
-                        .get(paragraph)
-                        .and_then(|ln| ln.bid())
-                        .map(str::to_owned),
-                    paragraph,
-                    offset: 0.,
-                    at_title: false,
-                })
-            }
+            // Past a chapter's text, at its end: the paragraph after its last.
+            Item::End(c) => Some(ReadingPosition {
+                doc: self.chapters.get(c)?.doc.clone(),
+                block: None,
+                paragraph: book.chapters[c].doc.visible_lines(),
+                offset: f32::from(top.offset_in_item),
+                at_title: false,
+            }),
         }
     }
 
@@ -1319,10 +1417,14 @@ impl BookEditor {
             return false;
         };
         self.editor.update(cx, |e, cx| {
+            let doc = &e.book().chapters[chapter].doc;
+            let past = at.block.is_none() && at.paragraph >= doc.visible_lines();
+            let end = e.book().end_item(chapter).filter(|_| past);
             let item = if at.at_title {
                 e.book().chapter_item(chapter)
+            } else if let Some(end) = end {
+                end
             } else {
-                let doc = &e.book().chapters[chapter].doc;
                 let paragraph = at
                     .block
                     .as_deref()
@@ -1542,7 +1644,7 @@ enum Notice {
 impl Render for BookEditor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         use gpui::{DragMoveEvent, ExternalPaths};
-        use gpui_prose::input::actions::{Copy, Cut, Paste};
+        use gpui_prose::input::actions::Paste;
         if !cx.has_active_drag() && self.drop_gap.is_some() {
             self.drop_gap = None;
         }
@@ -1593,16 +1695,6 @@ impl Render for BookEditor {
             }))
             .on_drop(cx.listener(|this, drag: &crate::embeds::EmbedDrag, _, cx| {
                 this.drop_embed_drag(drag, None, cx);
-            }))
-            .capture_action(cx.listener(|this, _: &Copy, window, cx| {
-                if crate::prose_files::copy(this, false, window, cx) {
-                    cx.stop_propagation();
-                }
-            }))
-            .capture_action(cx.listener(|this, _: &Cut, window, cx| {
-                if crate::prose_files::copy(this, true, window, cx) {
-                    cx.stop_propagation();
-                }
             }))
             .capture_action(cx.listener(|this, _: &Paste, window, cx| {
                 if crate::prose_files::paste(this, window, cx) {

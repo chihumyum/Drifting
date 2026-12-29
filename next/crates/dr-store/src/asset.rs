@@ -17,7 +17,8 @@
 //! - Garbage collection looks only at directories that still carry a marker:
 //!   with rows, the marker is cleared; without rows and owned by another
 //!   process, the directory is deleted; this process's imports in flight are
-//!   kept. Directories without a marker are never collected.
+//!   kept. A directory without a marker is collected only when it has no rows
+//!   and nothing in it: its import was cut short before it wrote the marker.
 //! - Deleting removes the rows first, then the directory durably: on Unix the
 //!   asset directory goes, the book directory is synced, an empty book
 //!   directory goes and the root is synced; on Windows the directories are
@@ -291,6 +292,22 @@ fn marker(dir: &Path) -> PathBuf {
     dir.join(IMPORT_MARKER)
 }
 
+/// Whether an import only got as far as making `dir`: nothing is in it, or
+/// the marker as it was being written.
+fn never_began(dir: &Path) -> io::Result<bool> {
+    let unfinished = format!(".{IMPORT_MARKER}.");
+    for file in fs::read_dir(dir)? {
+        let name = file?.file_name();
+        let marker = name
+            .to_str()
+            .is_some_and(|n| n.starts_with(&unfinished) && n.ends_with(".part"));
+        if !marker {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 fn clear_marker(dir: &Path) -> io::Result<bool> {
     let m = marker(dir);
     match fs::symlink_metadata(&m) {
@@ -520,7 +537,13 @@ pub(crate) fn collect_imports(
                     ));
                 }
                 Ok(meta) => meta,
-                Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                    if !retained.contains(&(book_name.clone(), asset_name)) && never_began(&dir)? {
+                        durable_delete(root, &dir)?;
+                        result.removed_orphans += 1;
+                    }
+                    continue;
+                }
                 Err(e) => return Err(e),
             };
             if marker_meta.len() > MAX_MARKER_BYTES {
@@ -636,6 +659,43 @@ impl AssetImport<'_> {
             v.bytes.len() as u64,
             sha,
             Some((v.width, v.height)),
+            path,
+        ))
+    }
+
+    /// Write bytes as a variant the way another library stored it: a PDF has
+    /// no pixel size, and a source may be as large as [`MAX_COPY_BYTES`].
+    pub fn write_stored(
+        &mut self,
+        variant: Variant,
+        bytes: &[u8],
+        mime: &str,
+        ext: &str,
+        dimensions: Option<(u32, u32)>,
+    ) -> Result<AssetRecord> {
+        check_dimensions(dimensions)?;
+        if bytes.len() as u64 > MAX_COPY_BYTES {
+            return Err(StoreError::Asset(format!(
+                "file exceeds the {MAX_COPY_BYTES} byte limit"
+            )));
+        }
+        let ext = sanitized_extension(ext)?;
+        let path = variant_path(
+            &self.lib.paths().assets,
+            &self.book_id,
+            &self.asset_id,
+            variant,
+            &ext,
+        )?;
+        atomic_write(&path, bytes)?;
+        let sha = sha256_hex(bytes);
+        Ok(self.record(
+            variant,
+            mime,
+            ext,
+            bytes.len() as u64,
+            sha,
+            dimensions,
             path,
         ))
     }
@@ -798,6 +858,11 @@ impl Library {
         reject_symlinks(root, &book, &asset, None)?;
         crate::purge::check_asset_creatable(&self.reader(), asset_id, book_id)?;
         let dir = root.join(&book).join(&asset);
+        let _beginning = self
+            .inner
+            .asset_begin
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         if dir.exists() || self.asset(asset_id, Variant::Source)?.is_some() {
             return Err(StoreError::Asset(format!(
                 "asset {asset_id} already exists"
@@ -1143,8 +1208,14 @@ impl Library {
     }
 
     /// Collect abandoned imports: clear markers of directories with rows,
-    /// delete marked directories without rows that another process left.
+    /// delete directories without rows that another process left, marked or
+    /// still empty.
     pub fn collect_asset_garbage(&self) -> Result<AssetGarbage> {
+        let _none_begins = self
+            .inner
+            .asset_begin
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let retained: HashSet<(String, String)> = {
             let conn = self.reader();
             let pairs: Vec<(String, String)> = conn
@@ -1212,6 +1283,17 @@ mod tests {
         let orphan = root.join("book-a/asset-orphan");
         let active = root.join("book-a/asset-active");
         let unmarked = root.join("book-a/asset-unmarked");
+        // Cut short before the marker was there, or was whole (FRS-009).
+        let empty = root.join("book-a/asset-empty");
+        let begun = root.join("book-a/asset-begun");
+        for a in [&empty, &begun] {
+            fs::create_dir_all(a).unwrap();
+        }
+        fs::write(
+            crate::file_io::temporary_sibling(&marker(&begun)).unwrap(),
+            b"prev",
+        )
+        .unwrap();
         for a in [&committed, &orphan, &active, &unmarked] {
             fs::create_dir_all(a).unwrap();
             fs::write(a.join("source.bin"), b"bytes").unwrap();
@@ -1221,8 +1303,9 @@ mod tests {
         fs::write(marker(&active), b"current-session").unwrap();
         let retained = HashSet::from([("book-a".to_string(), "asset-committed".to_string())]);
         let r = collect_imports(&root, &retained, "current-session").unwrap();
-        assert_eq!(r.removed_orphans, 1);
+        assert_eq!(r.removed_orphans, 3);
         assert_eq!(r.cleared_committed_markers, 1);
+        assert!(!empty.exists() && !begun.exists());
         assert!(committed.join("source.bin").exists());
         assert!(!marker(&committed).exists());
         assert!(!orphan.exists());

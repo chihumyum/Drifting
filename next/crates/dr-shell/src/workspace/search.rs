@@ -28,6 +28,11 @@ impl Workspace {
         if self.book.is_empty() {
             return;
         }
+        // What dropped from the row over the page lies above search: it goes.
+        self.account_open = false;
+        self.corner_menu = None;
+        self.notifications_open = false;
+        self.set_projects_open(false, window, cx);
         // A phone's is in the left panel ([`super::sidebar::phone_left`]).
         if self.phone.on && self.stand(cx).side() != Some(Side::Left) {
             self.stand_at(Stand::Side(Side::Left), window, cx);

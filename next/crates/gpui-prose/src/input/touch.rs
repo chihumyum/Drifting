@@ -72,9 +72,6 @@ impl ProseEditor {
     pub fn set_touch(&mut self, on: bool, cx: &mut Context<Self>) {
         if self.input.touch.on != on {
             self.input.touch.on = on;
-            let focus = on.then(|| self.focus.clone());
-            self.cursor_layer
-                .update(cx, |layer, _| layer.only_with = focus);
             cx.notify();
         }
     }
@@ -83,10 +80,10 @@ impl ProseEditor {
         self.input.touch.on
     }
 
-    /// How much of the page's top and bottom something covers (the status
-    /// bar; the keyboard and the row on it). The caret stays clear of it:
-    /// when the cover changes over a caret that has the keyboard, the page
-    /// goes to it.
+    /// How much of the page's top and bottom something covers (the tabs over
+    /// it; a phone's status bar, its keyboard and the row on it). The caret
+    /// stays clear of it: when the cover changes over a caret that has the
+    /// keyboard, the page goes to it.
     pub fn set_covered(
         &mut self,
         top: Pixels,
@@ -102,6 +99,13 @@ impl ProseEditor {
             self.reveal_cursor();
         }
         cx.notify();
+    }
+
+    /// An editor built again in the place of `before` (a host's whole-book
+    /// view when a chapter came or went): the page is covered as it was, so
+    /// being told of it again does not take the reader to the caret.
+    pub fn covered_as(&mut self, before: &ProseEditor) {
+        self.input.touch.covered = before.input.touch.covered;
     }
 
     /// The text position under a window position; `None` off the painted

@@ -1,0 +1,17 @@
+{
+  "settings": {
+    "agent": {
+      "mcpAccess": {
+        "local": "Nur lokaler Zugriff. Drifting geöffnet lassen; auf „Alle Projekte“ ruht der Zugriff. Ein Widerruf blockiert neue Anfragen sofort; bestätigte Änderungen bleiben erhalten."
+      }
+    },
+    "editor": {
+      "font_error_format": "Nur TTF- und OTF-Schriftdateien werden unterstützt.",
+      "font_import_help": "Unterstützt reguläre und variable TTF- und OTF-Schriften bis 64 MB.",
+      "font_scope_desc": "Gilt für den Text und die Satzvorschau. Titel, Zusammenfassungen, Felder, Seitenleisten und Dialoge behalten ihre Schrift. Wird nur auf diesem Gerät gespeichert und nicht mit dem Konto synchronisiert."
+    }
+  },
+  "snapshotHistory": {
+    "title": "Frühere Versionen · 30 Tage"
+  }
+}

@@ -59,6 +59,10 @@ impl Global for Opening {}
 
 pub fn open(_: &About, cx: &mut App) {
     menus::after_dispatch(cx, |cx| {
+        // It never stands alone (`dr_shell::close_with_workspace`).
+        if dr_shell::workspace::active_workspace(cx).is_none() {
+            crate::open_workspace(cx);
+        }
         let existing = cx
             .windows()
             .into_iter()
@@ -93,7 +97,7 @@ fn open_window(cx: &mut App) -> Task<anyhow::Result<WindowHandle<AboutWindow>>> 
             cx,
         ))),
         titlebar: Some(TitlebarOptions {
-            title: Some(format!("About {APP_NAME}").into()),
+            title: Some(menus::about_label(cx).into()),
             appears_transparent: false,
             traffic_light_position: None,
         }),

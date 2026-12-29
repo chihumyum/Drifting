@@ -40,12 +40,12 @@ impl ProseEditor {
                 if let Some(slots) = self.slots.clone()
                     && let Some(head) = slots.head(chapter, window, cx)
                 {
-                    return crate::slots::slot_item(ix, self.heights.clone(), Some(head));
+                    return crate::slots::slot_item(ix, self.heights.clone(), Some(head), true);
                 }
                 // A small editor that fits its text, or one that is part of a
                 // page, has no title rows without slots.
                 if self.options.fit_content || self.options.flow {
-                    return crate::slots::slot_item(ix, self.heights.clone(), None);
+                    return crate::slots::slot_item(ix, self.heights.clone(), None, true);
                 }
                 let title = self.book.chapters[chapter].title.clone();
                 let top = if chapter == 0 { px(56.) } else { px(96.) };
@@ -75,7 +75,11 @@ impl ProseEditor {
                 if let Some(embed) = self.render_embed(ix, chapter, line, window, cx) {
                     return embed;
                 }
-                let element = self.paragraph(ix, chapter, line, cx);
+                let mut element = self.paragraph(ix, chapter, line, cx);
+                // The list would lay the frame out again at once, and a
+                // screen reader would be told of it twice.
+                element.reveal_after =
+                    window.is_a11y_active() && !self.is_flow() && !self.options.fit_content;
                 if std::mem::take(&mut self.paint.animating) {
                     window.request_animation_frame();
                 }
@@ -86,7 +90,7 @@ impl ProseEditor {
                     .slots
                     .clone()
                     .and_then(|slots| slots.end(chapter, window, cx));
-                crate::slots::slot_item(ix, self.heights.clone(), end)
+                crate::slots::slot_item(ix, self.heights.clone(), end, false)
             }
         }
     }
@@ -321,10 +325,10 @@ impl ProseEditor {
         let last = item_ix + 1 == self.book.item_count();
 
         let playback = self.paragraph_playback(chapter, line_ix, now);
-        let show_cursor = display
+        let head = display
             .cursor
-            .is_some_and(|(at, _)| playback.as_ref().is_none_or(|p| !p.hidden.contains(&at)))
-            && (self.selection.is_empty() || display.comp.is_some());
+            .filter(|(at, _)| playback.as_ref().is_none_or(|p| !p.hidden.contains(at)));
+        let cursor = head.filter(|_| self.selection.is_empty() || display.comp.is_some());
         ParagraphElement {
             item_ix,
             chapter,
@@ -339,9 +343,10 @@ impl ProseEditor {
             max_width: self.style.max_width,
             gutter: self.style.gutter,
             selection,
-            cursor: if show_cursor { display.cursor } else { None },
+            cursor,
             cursor_out: self.cursor_rect.clone(),
-            autoscroll: self.autoscroll && show_cursor,
+            reveal: head.filter(|_| self.autoscroll),
+            reveal_after: false,
             covered: self.input.touch.covered,
             comp: display.comp,
             selection_color: self.style.selection,

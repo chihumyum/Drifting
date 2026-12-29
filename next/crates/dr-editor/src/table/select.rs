@@ -245,7 +245,11 @@ impl TableView {
         };
         if receipt.before != p.observed {
             // Keep already accepted input, refuse stale selection cleanup.
-            crate::links::clipboard_refused(cx, "selected cells changed before accepted input");
+            crate::links::clipboard_refused(
+                cx,
+                crate::links::Refused::Edit,
+                "selected cells changed before accepted input",
+            );
             self.end_cell_selection(cx);
             return true;
         }
@@ -470,7 +474,7 @@ impl TableView {
         let item = match clip::table_item(&texts, &marks, header) {
             Ok(item) => item,
             Err(e) => {
-                crate::links::clipboard_refused(cx, e);
+                crate::links::clipboard_refused(cx, crate::links::Refused::Copy, e);
                 return true;
             }
         };
@@ -521,7 +525,7 @@ impl TableView {
         let marks = match clip::marks_from_clipboard(item) {
             Ok(m) => tile(&m, rows.len(), cols.len()),
             Err(e) => {
-                crate::links::clipboard_refused(cx, e);
+                crate::links::clipboard_refused(cx, crate::links::Refused::Paste, e);
                 return true;
             }
         };

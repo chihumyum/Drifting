@@ -769,7 +769,8 @@ impl RenderOnce for NumberField {
                 let field = cx.new(|cx| {
                     let mut f = TextField::new(field_id, window, cx)
                         .small()
-                        .with_text(start);
+                        .with_text(start.clone())
+                        .kept(start);
                     f.set_meta(unit, cx);
                     f.set_disabled(disabled, cx);
                     f.set_trailing(
@@ -806,9 +807,8 @@ impl RenderOnce for NumberField {
                                 changes(&heard, next, window, cx);
                                 field.update(cx, |f, cx| f.set_text(format.write(next), cx));
                             }
-                            FieldEvent::Cancelled => {
-                                field.update(cx, |f, cx| f.set_text(format.write(value), cx));
-                            }
+                            // The field has put the number back itself.
+                            FieldEvent::Cancelled => {}
                         }
                     },
                 );
@@ -841,6 +841,7 @@ impl RenderOnce for NumberField {
         let shown = format.write(value);
         let unit = self.unit.clone();
         field.update(cx, |f, cx| {
+            f.set_kept(shown.clone());
             if !focused && f.text() != shown && format.read(&f.text()) != Some(value) {
                 f.set_text(shown.clone(), cx);
             }
@@ -852,8 +853,10 @@ impl RenderOnce for NumberField {
             }
         });
         let key_live = live.clone();
+        let selector = id.to_string();
         div()
             .id(id)
+            .debug_selector(move || selector)
             .w(px(FIELD_WIDTH))
             .flex_none()
             .role(gpui::Role::SpinButton)

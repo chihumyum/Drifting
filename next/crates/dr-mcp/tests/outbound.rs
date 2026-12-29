@@ -1,12 +1,17 @@
 #[path = "support/outbound.rs"]
 mod support;
 
-use dr_agent::{Event, State, ToolAccess, ToolCall, ToolExecutor, ToolPolicy, ToolStatus, events};
+use dr_agent::{
+    DriverEvent, Event, FinishReason, Options, Provider, RunConfig, Runtime, Start, State,
+    ToolAccess, ToolCall, ToolExecutor, ToolPolicy, ToolStatus,
+    driver::scripted::{ScriptedDriver, Step},
+    events,
+};
 use dr_mcp::outbound::*;
 use dr_model::id::ConversationId;
 use futures::FutureExt;
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, time::Duration};
+use std::{collections::BTreeMap, sync::Arc, time::Duration};
 use support::*;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -413,6 +418,55 @@ async fn dropping_close_ack_still_drains_an_entered_call_and_releases_library_cl
     server.close().await;
 }
 
+/// The App closes the manager when it quits: a server that takes the
+/// handshake and says nothing must not keep it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_server_silent_at_the_handshake_does_not_hold_the_close() {
+    let f = Fixture::new();
+    let server = Server::new().await;
+    server.behavior(Behavior {
+        silent: true,
+        ..Default::default()
+    });
+    let saving = tokio::spawn(
+        f.manager
+            .save(f.book.to_string(), draft(&server.url, "silent")),
+    );
+    until(|| !server.requests().is_empty()).await;
+    tokio::time::timeout(Duration::from_secs(10), f.manager.begin_close())
+        .await
+        .expect("the silent server is not waited for")
+        .unwrap();
+    let _ = saving.await.unwrap();
+    f.shutdown().await;
+    server.close().await;
+}
+
+/// Nor must one that is being connected, however far that is.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_close_in_the_middle_of_a_handshake_ends() {
+    for step in 0..1000 {
+        let f = Fixture::new();
+        let server = Server::new().await;
+        let saving = f
+            .manager
+            .save(f.book.to_string(), draft(&server.url, "busy"));
+        let saving = tokio::spawn(saving);
+        tokio::time::sleep(Duration::from_micros(50 * step)).await;
+        let connected = saving.is_finished();
+        tokio::time::timeout(Duration::from_secs(10), f.manager.begin_close())
+            .await
+            .expect("the close ends")
+            .unwrap();
+        let _ = saving.await.unwrap();
+        f.shutdown().await;
+        server.close().await;
+        if connected {
+            break;
+        }
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn dropping_a_save_ack_does_not_abandon_queued_local_or_secret_writes() {
     let f = Fixture::new();
@@ -574,10 +628,101 @@ async fn runtime_abort_settles_the_entered_plugin_as_unknown_without_retry() {
     );
     assert_eq!(server.calls(), 1);
     assert!(events(f.ws.library(), &session, 0).unwrap().iter().any(|e| matches!(&e.event, Event::ToolFinished { result } if result.output.to_string().contains("outcome is unknown"))));
-    assert!(matches!(
-        f.manager.list(f.book.to_string()).await.unwrap()[0].status,
-        Status::Failed { .. }
-    ));
+    // The server is there again by itself (Y-r2c-6), and nothing was sent
+    // to it a second time. What was looked up before is not current.
+    let back = connected_again(&f, &info).await;
+    assert_eq!(server.calls(), 1);
+    server.behavior(Behavior::default());
+    let (runtime, run) = f.start(f.book.clone(), call(&back, &f.text));
+    let request = permission(&f, &run).await;
+    run.control.permit(request, true).await.unwrap();
+    assert_eq!(finish(runtime, run).await, State::Completed);
+    assert_eq!(server.calls(), 2);
+    f.shutdown().await;
+    server.close().await;
+}
+
+/// The server of `info` once it is connected anew.
+async fn connected_again(f: &Fixture, info: &ServerInfo) -> ServerInfo {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let now = f.manager.list(f.book.to_string()).await.unwrap().remove(0);
+            if now.status == Status::Ready && now.tools[0].revision != info.tools[0].revision {
+                return now;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the server is connected again")
+}
+
+/// 「停止」 ends a call that is not answered, and another conversation's
+/// tools do not wait for it meanwhile.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_plugin_that_does_not_answer_holds_up_neither_stop_nor_another_run() {
+    let f = Fixture::new();
+    let server = Server::new().await;
+    let info = f
+        .manager
+        .save(f.book.to_string(), draft(&server.url, "stuck"))
+        .await
+        .unwrap();
+    server.behavior(Behavior {
+        hold: true,
+        ..Default::default()
+    });
+    let search = ToolCall {
+        id: "search".into(),
+        name: "mcp_search".into(),
+        arguments: json!({"query":"echo"}),
+    };
+    let asks = |call| {
+        vec![
+            Step::Event(DriverEvent::ToolCall(call)),
+            Step::Event(DriverEvent::Finish(FinishReason::Tools)),
+        ]
+    };
+    let driver = Arc::new(ScriptedDriver::new(vec![
+        asks(call(&info, &f.text)),
+        asks(search),
+        vec![Step::Event(DriverEvent::Finish(FinishReason::Complete))],
+    ]));
+    let runtime = Runtime::new(f.ws.clone(), driver, f.tools.clone(), Options::default()).unwrap();
+    let start = || {
+        runtime
+            .start(Start {
+                skills: Vec::new(),
+                book: f.book.clone(),
+                conversation: ConversationId::new_v7(),
+                input: f.text.clone(),
+                config: RunConfig::new(Provider::Openai, "synthetic-model"),
+            })
+            .unwrap()
+    };
+    let run = start();
+    let session = run.session.clone();
+    let request = permission(&f, &run).await;
+    run.control.permit(request, true).await.unwrap();
+    until(|| server.calls() == 1).await;
+
+    let other = start();
+    let other = tokio::task::spawn_blocking(move || other.join().unwrap());
+    let other = tokio::time::timeout(Duration::from_secs(10), other).await;
+    assert_eq!(
+        other.expect("the other run does not wait").unwrap(),
+        State::Completed
+    );
+
+    run.control.stop_after_tool().await.unwrap();
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(10), finish(runtime, run))
+            .await
+            .expect("Stop does not wait for the answer"),
+        State::Stopped
+    );
+    assert_eq!(server.calls(), 1);
+    assert!(events(f.ws.library(), &session, 0).unwrap().iter().any(|e| matches!(&e.event, Event::ToolFinished { result } if result.output.to_string().contains("outcome is unknown"))));
     f.shutdown().await;
     server.close().await;
 }

@@ -33,6 +33,8 @@ futures.workspace = true
 gpui.workspace = true
 gpui_platform = { workspace = true, optional = true }
 log.workspace = true
+# Documents carried between two libraries (`src/reimport.rs`).
+loro.workspace = true
 png = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true

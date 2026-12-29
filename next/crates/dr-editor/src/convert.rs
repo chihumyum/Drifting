@@ -12,8 +12,8 @@ use dr_doc::prose::{ProseTxn, StyleKey};
 use dr_doc::schema::{block, inline};
 use dr_model::id::CommentId;
 use dr_model::kind::ListKind;
-use dr_model::prose::{Align, EntityLink, Heading, InlineStyle, MAX_INDENT};
-use gpui_prose::text::{Edit, EditResult, source::MarkOverride};
+use dr_model::prose::{Align, EntityLink, Heading, InlineStyle, MAX_INDENT, OBJECT_CHAR};
+use gpui_prose::text::{Edit, EditResult, TextOp, source::MarkOverride};
 use loro::LoroValue;
 
 /// An [`Edit`] that owns its data, so it can travel to the document holder's
@@ -45,6 +45,13 @@ pub enum OwnedEdit {
         range: Range<usize>,
         key: String,
     },
+    /// The empty paragraph at `at` becomes embed `id`'s, with what was
+    /// copied.
+    Embed {
+        at: usize,
+        id: dr_model::id::EmbedId,
+        embed: Box<crate::clipboard::CopiedEmbed>,
+    },
 }
 
 impl From<Edit<'_>> for OwnedEdit {
@@ -56,7 +63,9 @@ impl From<Edit<'_>> for OwnedEdit {
                 overrides,
             } => OwnedEdit::Replace {
                 range,
-                text: text.to_owned(),
+                // An embed's placeholder is never text: other programs put
+                // one in the plain text where a picture was.
+                text: text.replace(OBJECT_CHAR, ""),
                 overrides: overrides.to_vec(),
             },
             Edit::Delete { range } => OwnedEdit::Delete { range },
@@ -80,6 +89,88 @@ impl From<Edit<'_>> for OwnedEdit {
                 key: key.to_owned(),
             },
         }
+    }
+}
+
+/// An edit with its places in the text it was made for ([`over`]).
+pub(crate) trait Placed: Sized {
+    /// The edit after `op`.
+    fn after(self, op: &TextOp) -> Self;
+    /// What the edit does to positions.
+    fn op(&self) -> Option<TextOp>;
+}
+
+impl Placed for OwnedEdit {
+    fn after(mut self, op: &TextOp) -> OwnedEdit {
+        match &mut self {
+            OwnedEdit::Replace { range, .. }
+            | OwnedEdit::Delete { range }
+            | OwnedEdit::Mark { range, .. }
+            | OwnedEdit::Unmark { range, .. } => {
+                *range = op.transform(range.start)..op.transform(range.end);
+            }
+            OwnedEdit::Split { at } | OwnedEdit::Embed { at, .. } => *at = op.transform(*at),
+            // The paragraph's own line break: what goes in right before it
+            // pushes it on.
+            OwnedEdit::SetBlockAttr { newline, .. } => {
+                *newline = op.transform(*newline + 1).saturating_sub(1)
+            }
+        }
+        self
+    }
+
+    fn op(&self) -> Option<TextOp> {
+        let (pos, deleted, inserted) = match self {
+            OwnedEdit::Replace { range, text, .. } => {
+                (range.start, range.len(), text.chars().count())
+            }
+            OwnedEdit::Delete { range } => (range.start, range.len(), 0),
+            OwnedEdit::Split { at } | OwnedEdit::Embed { at, .. } => (*at, 0, 1),
+            _ => return None,
+        };
+        Some(TextOp {
+            pos,
+            deleted,
+            inserted,
+        })
+    }
+}
+
+/// `edits` (each where the ones before it left the text), made on a text
+/// that lacks `others`, for the text that has them: the positions the editor
+/// would have given had it seen the others' changes first.
+pub(crate) fn over<E: Placed>(edits: Vec<E>, mut others: Vec<TextOp>) -> Vec<E> {
+    if others.is_empty() {
+        return edits;
+    }
+    edits
+        .into_iter()
+        .map(|mut edit| {
+            for other in &mut others {
+                let own = edit.op();
+                edit = edit.after(other);
+                if let Some(own) = own {
+                    *other = after_own(other, &own);
+                }
+            }
+            edit
+        })
+        .collect()
+}
+
+/// `op` on the text that already has `own`. Where both put text at one
+/// place, the author's stands first ([`TextOp::transform`]).
+fn after_own(op: &TextOp, own: &TextOp) -> TextOp {
+    let at = |offset: usize| match offset == own.pos {
+        true => offset + own.inserted,
+        false => own.transform(offset),
+    };
+    let start = at(op.pos);
+    let end = own.transform(op.pos + op.deleted).max(start);
+    TextOp {
+        pos: start,
+        deleted: op.deleted.min(end - start),
+        inserted: op.inserted,
     }
 }
 
@@ -144,6 +235,11 @@ fn apply_inner(txn: &mut ProseTxn<'_>, edit: OwnedEdit) -> dr_doc::Result<EditRe
         OwnedEdit::Unmark { range, key } => {
             unmark(txn, range.clone(), &key)?;
             result.caret = range.end;
+        }
+        OwnedEdit::Embed { at, id, embed } => {
+            embed.write(txn, at, &id)?;
+            result.inserted = at..at + 1;
+            result.caret = at + 1;
         }
     }
     Ok(result)

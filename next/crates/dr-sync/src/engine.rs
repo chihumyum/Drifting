@@ -124,10 +124,10 @@ impl Cycle<'_> {
     /// chance is kept for the end; the most telling one wins.
     fn step(&mut self, result: Result<(), SyncError>) -> Result<(), SyncError> {
         let Err(e) = result else { return Ok(()) };
+        log::warn!("sync: a step failed: {e}");
         if e.ends_cycle() {
             return Err(e);
         }
-        log::warn!("sync: a step failed: {e}");
         // A full quota is what the author can do something about, but it
         // must not hide that nothing else works either.
         let weight = |e: &SyncError| u8::from(!e.is_quota_exceeded());

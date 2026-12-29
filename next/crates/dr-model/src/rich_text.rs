@@ -553,17 +553,21 @@ impl RichText {
     /// Resolve entity links across all blocks, mirroring
     /// [`LinkedText::with_titles`]:
     ///
-    /// - When `resolve(id, entity_manual)` returns `None` (hidden automatic
+    /// - `resolve` is asked with the words the link was saved over.
+    /// - When `resolve(id, entity_manual, words)` returns `None` (hidden automatic
     ///   link, trashed or missing entry), `entity` and `entity_manual` are
     ///   cleared while preserving the run's saved text and all non-entity
     ///   formatting marks.
-    /// - When `resolve(id, entity_manual)` returns `Some(title)`, contiguous
+    /// - When `resolve(id, entity_manual, words)` returns `Some(title)`, contiguous
     ///   runs in a block sharing `(entity, entity_manual)` are resolved as one
     ///   link: if `title` is empty or matches the group's concatenated text,
     ///   every run keeps its text and mixed formatting; otherwise the first run
     ///   receives `title` (keeping its formatting marks) and the remaining runs
     ///   in the group are dropped so the title is never duplicated.
-    pub fn resolve_links(&self, mut resolve: impl FnMut(&str, bool) -> Option<String>) -> Self {
+    pub fn resolve_links(
+        &self,
+        mut resolve: impl FnMut(&str, bool, &str) -> Option<String>,
+    ) -> Self {
         let has_links = self
             .blocks
             .iter()
@@ -601,23 +605,10 @@ impl RichText {
                         j += 1;
                     }
                     let group = &clean[i..j];
-                    match resolve(entity_id, manual) {
+                    let words: String = group.iter().map(|r| r.text.as_str()).collect();
+                    match resolve(entity_id, manual, &words) {
                         Some(title) => {
-                            let same_text = title.is_empty() || {
-                                let total_len: usize = group.iter().map(|r| r.text.len()).sum();
-                                total_len == title.len() && {
-                                    let mut rest = title.as_str();
-                                    group.iter().all(|r| {
-                                        if let Some(after) = rest.strip_prefix(r.text.as_str()) {
-                                            rest = after;
-                                            true
-                                        } else {
-                                            false
-                                        }
-                                    }) && rest.is_empty()
-                                }
-                            };
-                            if same_text {
+                            if title.is_empty() || title == words {
                                 for run in group {
                                     push_run(&mut out, &run.text, &run.marks);
                                 }
@@ -974,7 +965,10 @@ mod tests {
         };
 
         let mut lookups = 0usize;
-        let resolved = rich.resolve_links(|id, manual| {
+        let resolved = rich.resolve_links(|id, manual, words| {
+            if id == "e1" {
+                assert_eq!(words, "林立", "the words of all its runs");
+            }
             lookups += 1;
             if !manual && id == "e3" {
                 return None;

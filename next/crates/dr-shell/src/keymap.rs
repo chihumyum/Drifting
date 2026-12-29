@@ -51,6 +51,8 @@ pub struct Shortcut {
     pub action: &'static str,
     /// The default keystrokes, in GPUI's syntax with `secondary-`.
     pub keys: &'static [&'static str],
+    /// The defaults on Windows, where they differ.
+    pub windows: Option<&'static [&'static str]>,
     pub context: Option<&'static str>,
     /// Listed in Settings → Keys, and so rebindable: its label and line.
     pub listed: Option<(Key, Key)>,
@@ -68,6 +70,7 @@ const fn listed(
         id,
         action,
         keys,
+        windows: None,
         context: Some(WORKSPACE),
         listed: Some((label, desc)),
         only: Only::All,
@@ -84,6 +87,7 @@ const fn fixed(
         id: action,
         action,
         keys,
+        windows: None,
         context,
         listed: None,
         only,
@@ -108,13 +112,18 @@ pub static REGISTRY: &[Shortcut] = &[
         a::find_in_editor::LABEL,
         a::find_in_editor::DESC,
     ),
-    listed(
-        "globalSearch",
-        "workspace::GlobalSearch",
-        &["secondary-shift-f"],
-        a::global_search::LABEL,
-        a::global_search::DESC,
-    ),
+    // Microsoft Pinyin takes Ctrl+Shift+F while it writes Chinese (it changes
+    // between simplified and traditional), so Windows has another key first.
+    Shortcut {
+        windows: Some(&["secondary-k", "secondary-shift-f"]),
+        ..listed(
+            "globalSearch",
+            "workspace::GlobalSearch",
+            &["secondary-shift-f"],
+            a::global_search::LABEL,
+            a::global_search::DESC,
+        )
+    },
     listed(
         "goBack",
         "workspace::GoBack",
@@ -296,9 +305,9 @@ impl Shortcut {
         }
     }
 
-    /// The keystrokes in force: the rebinding if any ("" = none), else the
-    /// defaults.
-    pub fn effective(&self, overrides: &Map<String, Value>) -> Vec<String> {
+    /// The keystrokes in force on `os`: the rebinding if any ("" = none),
+    /// else the defaults.
+    pub fn effective(&self, os: OperatingSystem, overrides: &Map<String, Value>) -> Vec<String> {
         if self.listed.is_some()
             && let Some(Value::String(keys)) = overrides.get(self.id)
         {
@@ -308,7 +317,11 @@ impl Shortcut {
                 vec![keys.clone()]
             };
         }
-        self.keys.iter().map(|k| (*k).to_owned()).collect()
+        let keys = match (os, self.windows) {
+            (OperatingSystem::Windows, Some(keys)) => keys,
+            _ => self.keys,
+        };
+        keys.iter().map(|k| (*k).to_owned()).collect()
     }
 }
 
@@ -331,7 +344,7 @@ pub fn bindings(
         .iter()
         .filter(|s| s.applies(os))
         .flat_map(|s| {
-            s.effective(overrides)
+            s.effective(os, overrides)
                 .into_iter()
                 .map(move |k| (s.action, k, s.context))
         })
@@ -348,6 +361,7 @@ pub fn apply(overrides: &Map<String, Value>, cx: &mut App) {
     // card the keyboard walks.
     cx.bind_keys(left_column_bindings());
     cx.bind_keys(dr_ui::components::hover_card::key_bindings());
+    cx.bind_keys(dr_ui::components::select::key_bindings());
     // The editor's own keys (moving, deleting, Enter …) in its context; its
     // formatting keys are the registry's below as well.
     cx.bind_keys(gpui_prose::input::actions::key_bindings(
@@ -430,8 +444,7 @@ pub fn portable(keystroke: &Keystroke, os: OperatingSystem) -> Option<String> {
         m.control
     };
     // Without ⌘/Ctrl (or ⌥ with something), a key types text.
-    let function_key = key.starts_with('f') && key.len() > 1 && key[1..].parse::<u8>().is_ok();
-    if !primary && !m.alt && !function_key {
+    if !primary && !m.alt && !function_key(key) {
         return None;
     }
     let mut out = String::new();
@@ -452,6 +465,12 @@ pub fn portable(keystroke: &Keystroke, os: OperatingSystem) -> Option<String> {
     }
     out.push_str(key);
     Some(out)
+}
+
+/// F1 and on.
+fn function_key(key: &str) -> bool {
+    key.strip_prefix('f')
+        .is_some_and(|number| number.parse::<u8>().is_ok())
 }
 
 /// How a binding reads: `⌘⇧F` on macOS, `Ctrl+Shift+F` elsewhere (the 0.1
@@ -498,7 +517,7 @@ pub fn display(keys: &str, os: OperatingSystem) -> String {
         "backspace" => if mac { "⌫" } else { "Backspace" }.to_owned(),
         "space" => if mac { "␣" } else { "Space" }.to_owned(),
         "tab" => if mac { "⇥" } else { "Tab" }.to_owned(),
-        k if k.chars().count() == 1 => k.to_uppercase(),
+        k if k.chars().count() == 1 || function_key(k) => k.to_uppercase(),
         k => k.to_owned(),
     };
     parts.push(key);
@@ -518,16 +537,77 @@ pub fn conflict(
         s.id != id
             && s.applies(os)
             && s.context != Some(EDITOR)
-            && s.effective(overrides).iter().any(|k| {
+            && s.effective(os, overrides).iter().any(|k| {
                 Keystroke::parse_with_os(k, os)
                     .is_ok_and(|k| k.modifiers == wanted.modifiers && k.key == wanted.key)
             })
     })
 }
 
+/// What a shortcut is called on the screen: its line in Settings, or for one
+/// that cannot be changed its name in the menus and on its page. `{{app}}`
+/// is the app's name.
+pub fn name(shortcut: &Shortcut) -> Option<Key> {
+    use keys::shell_ui as menu;
+    if let Some((label, _)) = shortcut.listed {
+        return Some(label);
+    }
+    Some(match shortcut.action {
+        "workspace::ShowProjectHome" => keys::project_home::KICKER,
+        "workspace::ReplaceInEditor" => keys::find_panel::REPLACE,
+        "workspace::Dismiss" => keys::shell_ui::BACK_PLAIN,
+        "app::OpenSettings" => keys::v3_shell::SETTINGS,
+        "app::Quit" => menu::MENU_QUIT,
+        "app::Hide" => menu::MENU_HIDE,
+        "app::HideOthers" => menu::MENU_HIDE_OTHERS,
+        "window::Minimize" => menu::MENU_MINIMIZE,
+        "window::ToggleFullScreen" => keys::memo_material::preview::FULLSCREEN,
+        "window::CloseWindow" => menu::MENU_CLOSE_WINDOW,
+        "edit::Undo" => menu::MENU_UNDO,
+        "edit::Redo" => menu::MENU_REDO,
+        "edit::Cut" => menu::MENU_CUT,
+        "edit::Copy" => menu::MENU_COPY,
+        "edit::Paste" => menu::MENU_PASTE,
+        "edit::SelectAll" => menu::MENU_SELECT_ALL,
+        _ => return None,
+    })
+}
+
+/// What `keys` do while a body has the keyboard: the editor's own keys go
+/// before the workspace's, so a shortcut set to one would do nothing there.
+/// A key without a name of its own is the body's.
+pub fn taken_in_the_text(keys: &str, os: OperatingSystem, cx: &App) -> Option<Key> {
+    let wanted = Keystroke::parse_with_os(keys, os).ok()?;
+    let keymap = cx.key_bindings();
+    let keymap = keymap.borrow();
+    let taken = keymap.bindings().find(|binding| {
+        binding
+            .predicate()
+            .is_some_and(|context| context.to_string() == EDITOR)
+            && matches!(binding.keystrokes(), [only]
+                if *only.modifiers() == wanted.modifiers && only.key() == wanted.key)
+    })?;
+    Some(match taken.action().name() {
+        "prose_editor::ToggleBold" => keys::editor_ui::FMT_BOLD,
+        "prose_editor::ToggleItalic" => keys::editor_ui::FMT_ITALIC,
+        "prose_editor::ToggleUnderline" => keys::editor_ui::FMT_UNDERLINE,
+        "prose_editor::ToggleStrikethrough" => keys::editor_ui::FMT_STRIKE,
+        name if name.ends_with("::ToggleHighlight") => keys::editor_ui::FMT_HIGHLIGHT,
+        _ => keys::template_editor::PROSE,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_shortcut_has_a_name_on_the_screen() {
+        for shortcut in REGISTRY.iter().filter(|s| s.context != Some(EDITOR)) {
+            assert!(name(shortcut).is_some(), "{}", shortcut.action);
+        }
+        assert_eq!(display("f6", OperatingSystem::Mac), "F6");
+    }
 
     #[test]
     fn the_defaults_are_the_0_1_clients_without_save() {
@@ -543,7 +623,7 @@ mod tests {
             }
         }
         let back = find("goBack").unwrap();
-        assert_eq!(back.effective(&none), ["secondary-["]);
+        assert_eq!(back.effective(OperatingSystem::Mac, &none), ["secondary-["]);
         assert_eq!(display("secondary-shift-f", OperatingSystem::Mac), "⌘⇧F");
         assert_eq!(
             display("secondary-shift-f", OperatingSystem::Windows),
@@ -554,13 +634,51 @@ mod tests {
         // 进出左栏 (⌘⇧L) came with KB on 2026-11-17.
         assert_eq!(listed_shortcuts().count(), 11);
         let left = find("focusLeftSidebar").unwrap();
-        assert_eq!(left.effective(&none), ["secondary-shift-l"]);
+        assert_eq!(
+            left.effective(OperatingSystem::Windows, &none),
+            ["secondary-shift-l"]
+        );
         assert_eq!(display("secondary-shift-l", OperatingSystem::Mac), "⌘⇧L");
         assert_eq!(
             display("secondary-shift-l", OperatingSystem::Windows),
             "Ctrl+Shift+L"
         );
         assert!(find("closeProject").is_none());
+    }
+
+    /// X-wnd-3: with Microsoft Pinyin writing Chinese, Ctrl+Shift+F never
+    /// reaches the app, so on Windows searching has a key it leaves alone,
+    /// shown first, and no other command has it.
+    #[test]
+    fn searching_has_a_key_microsoft_pinyin_leaves_alone() {
+        let none = Map::new();
+        let taken = ["ctrl-shift-f", "ctrl-space", "ctrl-.", "shift-space"]
+            .map(|k| Keystroke::parse(k).unwrap());
+        let search = find("globalSearch").unwrap();
+        assert_eq!(
+            search.effective(OperatingSystem::Mac, &none),
+            ["secondary-shift-f"]
+        );
+        let on_windows = search.effective(OperatingSystem::Windows, &none);
+        assert_eq!(display(&on_windows[0], OperatingSystem::Windows), "Ctrl+K");
+        let all = bindings(OperatingSystem::Windows, &none);
+        for s in REGISTRY
+            .iter()
+            .filter(|s| s.applies(OperatingSystem::Windows))
+        {
+            let keys = s.effective(OperatingSystem::Windows, &none);
+            let free = keys.iter().any(|k| {
+                let k = Keystroke::parse_with_os(k, OperatingSystem::Windows).unwrap();
+                !taken
+                    .iter()
+                    .any(|t| t.modifiers == k.modifiers && t.key == k.key)
+            });
+            assert!(free, "{} only has a key the input method takes", s.action);
+        }
+        assert_eq!(
+            all.iter().filter(|(_, k, _)| *k == on_windows[0]).count(),
+            1
+        );
     }
 
     /// S2 (作者 2026-11-24): ⇧⌘V, Ctrl+Shift+V off macOS, pastes only the

@@ -8,11 +8,14 @@ use std::path::{Path, PathBuf};
 
 use dr_export::book_file::{self, BookFileError};
 use dr_i18n::{Key, keys};
+use dr_shell::sync::format_storage_bytes;
+use dr_store::StoreError;
 use dr_ui::files::{Chosen, Destination};
 use dr_workspace::Workspace;
 use futures::StreamExt as _;
-use gpui::{App, Entity, PathPromptOptions};
+use gpui::{App, Entity, PathPromptOptions, SharedString};
 
+use crate::backup::{book_names, few, names_of};
 use crate::dialog::{State, TransferDialog};
 
 use keys::all_projects::transfer as project;
@@ -39,7 +42,16 @@ pub fn import_reason(e: &BookFileError) -> Key {
         BookFileError::Older => reason::OLDER,
         BookFileError::TooLarge => project::TOO_LARGE,
         BookFileError::Damaged(_) => reason::INVALID,
+        BookFileError::Store(StoreError::QuotaExceeded { .. }) => project::NO_ROOM,
         _ => project::IMPORT_FAILED,
+    }
+}
+
+/// What the export dialog says for `e`.
+pub fn export_reason(e: &BookFileError) -> Key {
+    match e {
+        BookFileError::Changing => project::EXPORT_CHANGING,
+        _ => project::EXPORT_FAILED,
     }
 }
 
@@ -95,9 +107,12 @@ pub fn import_path(
     let (tx, mut rx) = futures::channel::mpsc::unbounded::<book_file::Progress>();
     let job = cx.background_executor().spawn(async move {
         let path = chosen.first().map_or(Path::new(""), PathBuf::as_path);
-        book_file::import_book(&lib, path, &move |p| {
+        let result = book_file::import_book(&lib, path, &move |p| {
             let _ = tx.unbounded_send(p);
-        })
+        });
+        let whole_library =
+            matches!(result, Err(BookFileError::NotABook)) && dr_store::backup::is_backup(path);
+        (result, whole_library)
     });
     let shown = dialog.clone();
     cx.spawn(async move |cx| {
@@ -108,9 +123,32 @@ pub fn import_path(
     .detach();
     let shown = dialog.clone();
     cx.spawn(async move |cx| {
-        let result = job.await;
+        let (result, whole_library) = job.await;
         shown.update(cx, |d, cx| match result {
             Ok(_) => d.done(cx),
+            Err(e) if whole_library => d.fail(
+                reason::IMPORT_FAILED_TITLE,
+                project::WHOLE_LIBRARY,
+                e.to_string(),
+                cx,
+            ),
+            Err(BookFileError::Store(StoreError::QuotaExceeded { used, quota })) => {
+                log::warn!("transfer: no room for the project: {used} of {quota} bytes used");
+                let text = dr_shell::strings::tf(
+                    cx,
+                    project::NO_ROOM,
+                    &[
+                        ("used", &format_storage_bytes(used)),
+                        ("quota", &format_storage_bytes(quota)),
+                    ],
+                );
+                d.failed(
+                    reason::IMPORT_FAILED_TITLE,
+                    project::NO_ROOM,
+                    text.to_string(),
+                    cx,
+                );
+            }
             Err(e) => d.fail(
                 reason::IMPORT_FAILED_TITLE,
                 import_reason(&e),
@@ -150,7 +188,8 @@ pub fn export(book: String, cx: &mut App) {
 }
 
 /// Writes book `book` of `lib` to `to` (whole or not at all); shows progress
-/// in a transfer dialog and reports any failure.
+/// in a transfer dialog, names the files that could not come along and reports
+/// any failure.
 pub fn export_path(lib: Workspace, book: String, to: impl Into<Destination>, cx: &mut App) {
     if !cx.default_global::<Exporting>().0.insert(book.clone()) {
         return;
@@ -166,11 +205,15 @@ pub fn export_path(lib: Workspace, book: String, to: impl Into<Destination>, cx:
         cx,
     );
     let (tx, mut rx) = futures::channel::mpsc::unbounded::<book_file::Progress>();
+    // The words of the last minute are counted, not stored yet.
+    dr_view_stats::flush(cx);
     let book_key = book.clone();
     let job = cx.background_executor().spawn(async move {
-        book_file::export_book(&lib, &book, &path, &move |p| {
+        let written = book_file::export_book(&lib, &book, &path, &move |p| {
             let _ = tx.unbounded_send(p);
-        })
+        })?;
+        let left_out = names_of(&lib, &written.unreadable, &book_names(&lib));
+        Ok::<_, BookFileError>((written, left_out))
     });
     let shown = dialog.clone();
     cx.spawn(async move |cx| {
@@ -184,14 +227,42 @@ pub fn export_path(lib: Workspace, book: String, to: impl Into<Destination>, cx:
         cx.update(|cx| {
             cx.default_global::<Exporting>().0.remove(&book_key);
             match result {
-                Ok(_) => {
-                    dialog.update(cx, |d, cx| d.done(cx));
+                Ok((written, left_out)) => {
+                    dialog.update(cx, |d, cx| {
+                        let mut lines: Vec<SharedString> = Vec::new();
+                        if !left_out.is_empty() {
+                            lines.push(
+                                d.i18n
+                                    .fmt(
+                                        project::UNREADABLE,
+                                        &[("count", &left_out.len()), ("names", &few(&left_out))],
+                                    )
+                                    .into(),
+                            );
+                        }
+                        if !written.missing.is_empty() {
+                            let count = written.missing.len() as u64;
+                            lines.push(dr_shell::tp(cx, project::MISSING_FILES, count, &[]));
+                            lines.extend(written.missing.into_iter().map(Into::into));
+                        }
+                        if lines.is_empty() {
+                            return d.done(cx);
+                        }
+                        let text = lines.join("\n");
+                        d.set(
+                            State::Done {
+                                title: project::EXPORTED,
+                                text,
+                            },
+                            cx,
+                        )
+                    });
                     to.finish(cx).detach();
                 }
                 Err(e) => dialog.update(cx, |d, cx| {
                     d.fail(
                         reason::EXPORT_FAILED_TITLE,
-                        project::EXPORT_FAILED,
+                        export_reason(&e),
                         e.to_string(),
                         cx,
                     )

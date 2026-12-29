@@ -2,6 +2,7 @@
 use super::fields::{IntoField, set};
 use super::read::CatalogView;
 use crate::error::{DocError, Result};
+use crate::nested::Nested as _;
 use crate::schema::book_v3 as book;
 use dr_model::Timestamp;
 use dr_model::id::*;
@@ -63,10 +64,7 @@ setters!(PlotGridWriter {
 });
 impl PlotGridWriter {
     fn line(&self, which: &str, id: &str, pos: &str, label: &str) -> Result<()> {
-        let m = self
-            .map
-            .ensure_mergeable_map(which)?
-            .ensure_mergeable_map(id)?;
+        let m = self.map.nested(which)?.nested(id)?;
         m.insert("pos", pos)?;
         m.insert("label", label)?;
         Ok(())
@@ -80,14 +78,14 @@ impl PlotGridWriter {
         Ok(self)
     }
     pub fn remove_row(&self, id: &PlotRowId) -> Result<&Self> {
-        let m = self.map.ensure_mergeable_map("rows")?;
+        let m = self.map.nested("rows")?;
         if m.get(id.as_str()).is_some() {
             m.delete(id.as_str())?;
         }
         Ok(self)
     }
     pub fn remove_col(&self, id: &PlotColId) -> Result<&Self> {
-        let m = self.map.ensure_mergeable_map("cols")?;
+        let m = self.map.nested("cols")?;
         if m.get(id.as_str()).is_some() {
             m.delete(id.as_str())?;
         }
@@ -95,7 +93,7 @@ impl PlotGridWriter {
     }
     /// Set (or clear with `None`) one cell's text.
     pub fn cell(&self, row: &PlotRowId, col: &PlotColId, text: Option<&str>) -> Result<&Self> {
-        let cells = self.map.ensure_mergeable_map("cells")?;
+        let cells = self.map.nested("cells")?;
         set(&cells, &format!("{row}/{col}"), text)?;
         Ok(self)
     }
@@ -135,7 +133,7 @@ setters!(AssetWriter {
 
 impl CatalogTxn<'_> {
     pub(super) fn entity(&self, root: &str, id: &str) -> Result<LoroMap> {
-        Ok(self.view.doc.get_map(root).ensure_mergeable_map(id)?)
+        self.view.doc.get_map(root).nested(id)
     }
     pub fn asset(&mut self, id: &AssetId) -> Result<AssetWriter> {
         Ok(AssetWriter {
@@ -187,11 +185,7 @@ impl CatalogTxn<'_> {
         })
     }
     pub fn put_fact(&mut self, e: &KvEntry) -> Result<()> {
-        let m = self
-            .view
-            .doc
-            .get_map(book::FACTS)
-            .ensure_mergeable_map(e.id.as_str())?;
+        let m = self.view.doc.get_map(book::FACTS).nested(e.id.as_str())?;
         m.insert("key", e.key.as_str())?;
         m.insert("value", e.value.as_str())?;
         set(&m, "pos", e.pos.as_ref())
@@ -219,7 +213,7 @@ impl CatalogTxn<'_> {
                 }
                 Some(LoroValue::Map(want)) => {
                     // A set or a key/value list: make the members equal.
-                    let sub = map.ensure_mergeable_map(key)?;
+                    let sub = map.nested(key)?;
                     let have: Vec<String> = sub.keys().map(|k| k.to_string()).collect();
                     for k in have {
                         if !want.contains_key(&k) {
@@ -229,7 +223,7 @@ impl CatalogTxn<'_> {
                     for (k, v) in want.iter() {
                         match v {
                             LoroValue::Map(entry) => {
-                                let e = sub.ensure_mergeable_map(k)?;
+                                let e = sub.nested(k)?;
                                 for (ek, ev) in entry.iter() {
                                     e.insert(ek, ev.clone())?;
                                 }

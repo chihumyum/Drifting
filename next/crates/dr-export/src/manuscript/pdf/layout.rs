@@ -173,7 +173,9 @@ pub(crate) fn font_runs(
         }
         let style_id = spans.get(span_index).map(|span| span.1).unwrap_or(0);
         let style = &styles[style_id];
-        let face = if c == '\n' {
+        let face = if c == '\n' || draws_nothing(c) {
+            // Joiners and selectors go with what they join: a face change
+            // in between would take a joined emoji apart.
             runs.last().map(|run| run.face).unwrap_or(fonts.chain[0])
         } else {
             let regular = if style.code
@@ -183,7 +185,7 @@ pub(crate) fn font_runs(
             {
                 mono
             } else {
-                fonts.face_for(c, latin_flags[index], cjk_book)
+                fonts.face_for(database, c, latin_flags[index], cjk_book)
             };
             fonts.variant(database, regular, style.bold, style.italic)
         };
@@ -200,6 +202,15 @@ pub(crate) fn font_runs(
         }
     }
     runs
+}
+
+/// Characters with no picture of their own: joiners, variation selectors,
+/// marks of direction, tags.
+fn draws_nothing(c: char) -> bool {
+    matches!(c,
+        '\u{00ad}' | '\u{034f}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
+        | '\u{2060}'..='\u{206f}' | '\u{fe00}'..='\u{fe0f}' | '\u{feff}'
+        | '\u{e0000}'..='\u{e0fff}')
 }
 
 /// Parsed shaping faces, shared by every paragraph of one export.

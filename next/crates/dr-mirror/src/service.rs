@@ -93,6 +93,7 @@ enum Msg {
 }
 
 type IssueListener = Arc<dyn Fn(&[Issue]) + Send + Sync>;
+type SyncedListener = Arc<dyn Fn() + Send + Sync>;
 type PreservedListener = Arc<dyn Fn(&[PathBuf]) + Send + Sync>;
 
 #[derive(Default)]
@@ -100,6 +101,7 @@ struct State {
     issues: BTreeMap<String, Vec<Issue>>,
     listeners: Vec<IssueListener>,
     preserved: Vec<PreservedListener>,
+    synced: Vec<SyncedListener>,
 }
 
 /// Only this worker advances the ledger or edits files under the chosen
@@ -108,22 +110,19 @@ pub struct Mirror {
     options: Options,
     tx: mpsc::Sender<Msg>,
     shared: Arc<Mutex<State>>,
-    _watcher: notify::RecommendedWatcher,
     _subscription: Subscription,
     worker: Option<JoinHandle<()>>,
 }
 
 impl Mirror {
+    /// Never makes a chosen folder: one that is away (moved, renamed, on a
+    /// disk not plugged in) comes back with the files it had. A new one
+    /// written in its place would later be taken for an older version of
+    /// them, or the other way around. The worker waits for it.
     pub fn start(ws: Workspace, mut options: Options) -> std::io::Result<Self> {
-        std::fs::create_dir_all(&options.root)?;
-        options.root = options.root.canonicalize()?;
-        // A project's own folder that cannot be made or reached now is the
-        // pass's to report; the others go on.
+        options.root = canonical(&options.root);
         for root in options.book_roots.values_mut() {
-            let _ = std::fs::create_dir_all(&*root);
-            if let Ok(canonical) = root.canonicalize() {
-                *root = canonical;
-            }
+            *root = canonical(root);
         }
         let (tx, rx) = mpsc::channel();
         let events = tx.clone();
@@ -141,53 +140,47 @@ impl Mirror {
         let file_events = tx.clone();
         let roots = options.roots();
         let watched = roots.clone();
-        let mut watcher =
-            notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-                let Ok(event) = event else { return };
-                if event.kind.is_access() {
-                    return;
-                }
-                if event.need_rescan() {
-                    let _ = file_events.send(Msg::Disk(Vec::new()));
-                    return;
-                }
-                let paths: Vec<_> = event
-                    .paths
-                    .into_iter()
-                    .filter(|p| {
-                        let inside = watched
-                            .iter()
-                            .filter_map(|root| p.strip_prefix(root).ok())
-                            .min_by_key(|rest| rest.components().count());
-                        !ignored(inside.unwrap_or(p))
-                    })
-                    .collect();
-                if !paths.is_empty() {
-                    let _ = file_events.send(Msg::Disk(paths));
-                }
-            })
-            .map_err(std::io::Error::other)?;
-        watcher
-            .watch(&options.root, notify::RecursiveMode::Recursive)
-            .map_err(std::io::Error::other)?;
-        for root in roots.iter().filter(|root| **root != options.root) {
-            // The metadata check still finds its changes (`Index::check`).
-            if let Err(error) = watcher.watch(root, notify::RecursiveMode::Recursive) {
-                log::warn!("Markdown folder: a project's own folder is not watched: {error}");
+        let watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+            let Ok(event) = event else { return };
+            if event.kind.is_access() {
+                return;
             }
-        }
+            if event.need_rescan() {
+                let _ = file_events.send(Msg::Disk(Vec::new()));
+                return;
+            }
+            let paths: Vec<_> = event
+                .paths
+                .into_iter()
+                .filter(|p| {
+                    let inside = watched
+                        .iter()
+                        .filter_map(|root| p.strip_prefix(root).ok())
+                        .min_by_key(|rest| rest.components().count());
+                    !ignored(inside.unwrap_or(p))
+                })
+                .collect();
+            if !paths.is_empty() {
+                let _ = file_events.send(Msg::Disk(paths));
+            }
+        })
+        .map_err(std::io::Error::other)?;
+        let watch = Watch {
+            watcher: Some(watcher),
+            roots,
+            watched: BTreeSet::new(),
+        };
         let shared = Arc::new(Mutex::new(State::default()));
         let state = shared.clone();
         let kept = options.clone();
         let worker = std::thread::Builder::new()
             .name("dr-mirror".into())
-            .spawn(move || run(ws, options, rx, state))?;
+            .spawn(move || run(ws, options, rx, state, watch))?;
         Ok(Self {
             options: kept,
             tx,
             shared,
             worker: Some(worker),
-            _watcher: watcher,
             _subscription: subscription,
         })
     }
@@ -221,7 +214,7 @@ impl Mirror {
     }
 
     pub fn can_acknowledge(&self, issue: &Issue) -> bool {
-        preserved_relative(issue_root(&self.options, issue), issue).is_some()
+        preserved_relative(&issue_root(&self.options, issue), issue).is_some()
     }
 
     /// Queue a durable acknowledgement. Issue listeners see the removal
@@ -232,6 +225,11 @@ impl Mirror {
 
     pub fn on_preserved(&self, f: impl Fn(&[PathBuf]) + Send + Sync + 'static) {
         lock(&self.shared).preserved.push(Arc::new(f));
+    }
+
+    /// `f` hears each pass that read and wrote everything it covers.
+    pub fn on_synced(&self, f: impl Fn() + Send + Sync + 'static) {
+        lock(&self.shared).synced.push(Arc::new(f));
     }
 
     pub fn stop(mut self) {
@@ -249,6 +247,43 @@ impl Mirror {
 impl Drop for Mirror {
     fn drop(&mut self) {
         self.halt();
+    }
+}
+
+/// `root` as the system names it, when it is there.
+fn canonical(root: &Path) -> PathBuf {
+    root.canonicalize().unwrap_or_else(|_| root.to_path_buf())
+}
+
+/// The native watcher and which chosen folders it follows. One that is away
+/// is followed once it is back.
+struct Watch {
+    watcher: Option<notify::RecommendedWatcher>,
+    roots: BTreeSet<PathBuf>,
+    watched: BTreeSet<PathBuf>,
+}
+
+impl Watch {
+    fn follow(&mut self) {
+        let Some(watcher) = &mut self.watcher else {
+            return;
+        };
+        for root in &self.roots {
+            if !root.is_dir() {
+                // The system may drop the watch of a folder that left.
+                if self.watched.remove(root) {
+                    let _ = watcher.unwatch(root);
+                }
+            } else if !self.watched.contains(root) {
+                // The metadata check still finds its changes (`Index::check`).
+                match watcher.watch(root, notify::RecursiveMode::Recursive) {
+                    Ok(()) => {
+                        self.watched.insert(root.clone());
+                    }
+                    Err(error) => log::warn!("Markdown folder is not watched: {error}"),
+                }
+            }
+        }
     }
 }
 
@@ -327,6 +362,35 @@ enum Target {
     None,
     All,
     Book(BookId),
+}
+
+/// Projects a pass could not finish: the chosen folder is away, a file or
+/// folder cannot be read or written, the disk is full, a program may still
+/// be writing a file. Nothing tells when that ends, so the metadata check
+/// has a pass try again.
+#[derive(Default)]
+struct Stuck {
+    all: bool,
+    books: BTreeSet<BookId>,
+}
+
+impl Stuck {
+    /// `covered`: the projects the pass was for (all when `None`).
+    fn note(&mut self, report: &Report, covered: Option<&BTreeSet<BookId>>) {
+        match covered {
+            Some(books) => self.books.retain(|book| !books.contains(book)),
+            None => *self = Self::default(),
+        }
+        self.books.extend(report.writing.iter().cloned());
+        for issue in report.issues.iter().filter(|issue| issue.stops()) {
+            match BookId::parse(&issue.book) {
+                Ok(book) => {
+                    self.books.insert(book);
+                }
+                Err(_) => self.all = true,
+            }
+        }
+    }
 }
 
 /// The project folders as the last passes left them.
@@ -416,8 +480,17 @@ impl Index {
 #[cfg(test)]
 static CHECKS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-fn run(ws: Workspace, options: Options, rx: mpsc::Receiver<Msg>, state: Arc<Mutex<State>>) {
-    let pass = Pass::new(&ws, &options);
+fn run(
+    ws: Workspace,
+    options: Options,
+    rx: mpsc::Receiver<Msg>,
+    state: Arc<Mutex<State>>,
+    mut watch: Watch,
+) {
+    let mut pass = Pass::new(&ws, &options);
+    pass.read_everything_once();
+    watch.follow();
+    let mut stuck = Stuck::default();
     let mut schedule = Schedule {
         disk: Some(Instant::now()),
         dirty: Dirty {
@@ -457,6 +530,7 @@ fn run(ws: Workspace, options: Options, rx: mpsc::Receiver<Msg>, state: Arc<Mute
                 let result = pass.run();
                 if let Ok(report) = &result {
                     publish(&state, report, None);
+                    stuck.note(report, None);
                     index.absorb(report);
                     schedule.retry(report, &options);
                 }
@@ -464,7 +538,7 @@ fn run(ws: Workspace, options: Options, rx: mpsc::Receiver<Msg>, state: Arc<Mute
             }
             Ok(Msg::Acknowledge(issue)) => {
                 let root = issue_root(&options, &issue);
-                if let Err(err) = acknowledge(ws.library(), root, &state, &issue) {
+                if let Err(err) = acknowledge(ws.library(), &root, &state, &issue) {
                     log::warn!("Markdown folder acknowledgement: {err}");
                 }
             }
@@ -480,6 +554,13 @@ fn run(ws: Workspace, options: Options, rx: mpsc::Receiver<Msg>, state: Arc<Mute
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         }
         if check_disk_at <= now {
+            watch.follow();
+            if stuck.all {
+                schedule.disk_changed(now, &options, Target::All);
+            }
+            for book in &stuck.books {
+                schedule.disk_changed(now, &options, Target::Book(book.clone()));
+            }
             for book in index.check() {
                 schedule.disk_changed(now, &options, Target::Book(book));
             }
@@ -507,6 +588,7 @@ fn run(ws: Workspace, options: Options, rx: mpsc::Receiver<Msg>, state: Arc<Mute
             match pass.reconcile(books, |book| !schedule.app.contains_key(book)) {
                 Ok(report) => {
                     publish(&state, &report, books);
+                    stuck.note(&report, books);
                     index.absorb(&report);
                     schedule.retry(&report, &options);
                 }
@@ -525,6 +607,7 @@ fn run(ws: Workspace, options: Options, rx: mpsc::Receiver<Msg>, state: Arc<Mute
             match pass.reconcile(Some(&books), |_| true) {
                 Ok(report) => {
                     publish(&state, &report, Some(&books));
+                    stuck.note(&report, Some(&books));
                     index.absorb(&report);
                     schedule.retry(&report, &options);
                 }
@@ -535,11 +618,11 @@ fn run(ws: Workspace, options: Options, rx: mpsc::Receiver<Msg>, state: Arc<Mute
 }
 
 /// The folder the project of `issue` goes in.
-fn issue_root<'a>(options: &'a Options, issue: &Issue) -> &'a Path {
-    match BookId::parse(&issue.book) {
+fn issue_root(options: &Options, issue: &Issue) -> PathBuf {
+    canonical(match BookId::parse(&issue.book) {
         Ok(book) => options.root_of(&book),
         Err(_) => &options.root,
-    }
+    })
 }
 
 /// A project's folder name can change between reporting and clicking.
@@ -592,7 +675,7 @@ fn acknowledge(
 /// `books`: the projects the pass covered (all when `None`). An issue about
 /// the chosen folder itself is replaced by every pass.
 fn publish(state: &Mutex<State>, report: &Report, books: Option<&BTreeSet<BookId>>) {
-    let (listeners, current, preserved) = {
+    let (listeners, current, preserved, synced) = {
         let mut state = lock(state);
         let before = state.issues.clone();
         let unreachable = report.issues.iter().any(|issue| issue.book.is_empty());
@@ -632,7 +715,12 @@ fn publish(state: &Mutex<State>, report: &Report, books: Option<&BTreeSet<BookId
             state.listeners.clone()
         };
         let current: Vec<_> = state.issues.values().flatten().cloned().collect();
-        (listeners, current, state.preserved.clone())
+        let synced = if report.waiting || state.issues.values().flatten().any(Issue::stops) {
+            Vec::new()
+        } else {
+            state.synced.clone()
+        };
+        (listeners, current, state.preserved.clone(), synced)
     };
     for listener in listeners {
         listener(&current);
@@ -641,6 +729,9 @@ fn publish(state: &Mutex<State>, report: &Report, books: Option<&BTreeSet<BookId
         for listener in preserved {
             listener(&report.preserved);
         }
+    }
+    for listener in synced {
+        listener();
     }
 }
 
@@ -867,7 +958,14 @@ mod tests {
         let worker = std::thread::spawn({
             let ws = ws.clone();
             let options = options.clone();
-            move || run(ws, options, rx, Arc::new(Mutex::new(State::default())))
+            move || {
+                let unwatched = Watch {
+                    watcher: None,
+                    roots: BTreeSet::new(),
+                    watched: BTreeSet::new(),
+                };
+                run(ws, options, rx, Arc::default(), unwatched)
+            }
         });
         let (reply, ack) = mpsc::channel();
         tx.send(Msg::Sync(reply)).unwrap();
@@ -905,5 +1003,164 @@ mod tests {
         }
         tx.send(Msg::Stop).unwrap();
         worker.join().unwrap();
+    }
+
+    /// A library with a chapter, for a real worker over a chosen folder.
+    struct Live {
+        _db: tempfile::TempDir,
+        out: tempfile::TempDir,
+        ws: Workspace,
+        book: BookId,
+        doc: String,
+        options: Options,
+    }
+
+    impl Live {
+        fn new() -> Self {
+            let db = tempfile::tempdir().unwrap();
+            let out = tempfile::tempdir().unwrap();
+            let ws = Workspace::open_dir(db.path(), "mirror-acceptance").unwrap();
+            let seeded = generate_v3(Preset::Tiny, DEFAULT_SEED).unwrap();
+            let book = seeded.books[0].book_id().clone();
+            seeded.write_to(ws.library()).unwrap();
+            let entry = novel_entry(
+                &ws,
+                book.as_str(),
+                "tpl-chapter",
+                "拔盘",
+                Some("灯还亮着。"),
+            );
+            let root = out.path().join("稿");
+            fs::create_dir(&root).unwrap();
+            Self {
+                doc: format!("body:{}/mod-prose", entry["id"].as_str().unwrap()),
+                options: Options {
+                    settle: Duration::from_millis(20),
+                    quiet: Duration::from_millis(50),
+                    ..Options::new(root, "test-installation", "test-app")
+                },
+                _db: db,
+                out,
+                ws,
+                book,
+            }
+        }
+
+        fn start(&self) -> Mirror {
+            Mirror::start(self.ws.clone(), self.options.clone()).unwrap()
+        }
+
+        fn root(&self) -> PathBuf {
+            self.out.path().join("稿")
+        }
+
+        fn file(&self) -> PathBuf {
+            Pass::new(&self.ws, &self.options)
+                .folder(&self.book)
+                .unwrap()
+                .unwrap()
+                .join("书稿/拔盘.md")
+        }
+
+        fn replace(&self, find: &str, replace: &str) {
+            self.ws
+                .call(
+                    &Actor::User,
+                    "prose.replace",
+                    json!({"doc": self.doc, "find": find, "replace": replace}),
+                )
+                .unwrap();
+        }
+
+        fn text(&self) -> String {
+            self.ws
+                .call(&Actor::User, "prose.read", json!({"doc": self.doc}))
+                .unwrap()["output"]["paragraphs"][0]["text"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        }
+    }
+
+    fn eventually(what: &str, mut done: impl FnMut() -> bool) {
+        let start = Instant::now();
+        while !done() {
+            assert!(start.elapsed() < Duration::from_secs(20), "never: {what}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    /// The folder was renamed, moved or on a disk not plugged in when the App
+    /// started: it is not made again, what is written meanwhile stays, and
+    /// both sides go on once it is back.
+    #[test]
+    fn a_folder_that_is_away_at_the_start_is_waited_for() {
+        let live = Live::new();
+        let mirror = live.start();
+        mirror.sync_now().unwrap();
+        mirror.stop();
+        let away = live.out.path().join("稿2");
+        fs::rename(live.root(), &away).unwrap();
+
+        let mirror = live.start();
+        let synced = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        mirror.on_synced({
+            let synced = synced.clone();
+            move || {
+                synced.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            }
+        });
+        eventually("the folder is said to be away", || {
+            mirror
+                .issues()
+                .iter()
+                .any(|i| i.problem == sync::Problem::Disk && i.path == live.root())
+        });
+        live.replace("灯还亮着。", "灯还亮着。门关上了。");
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(!live.root().exists(), "made again in its place");
+        assert_eq!(synced.load(std::sync::atomic::Ordering::SeqCst), 0);
+
+        fs::rename(&away, live.root()).unwrap();
+        eventually("what was written reaches the file", || {
+            fs::read_to_string(live.file()).is_ok_and(|t| t.contains("灯还亮着。门关上了。"))
+        });
+        assert_eq!(live.text(), "灯还亮着。门关上了。");
+        eventually("nothing is wrong any more", || mirror.issues().is_empty());
+        assert!(synced.load(std::sync::atomic::Ordering::SeqCst) > 0);
+        let file = live.file();
+        let changed = fs::read_to_string(&file).unwrap().replace("门关", "窗关");
+        fs::write(&file, changed).unwrap();
+        eventually("an edit outside reaches the App", || {
+            live.text() == "灯还亮着。窗关上了。"
+        });
+        mirror.stop();
+    }
+
+    /// Nothing in the App changes and no file does when a disk has room again
+    /// or a folder may be written again.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_could_not_be_written_is_written_once_it_can_be() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let live = Live::new();
+        let mirror = live.start();
+        mirror.sync_now().unwrap();
+        let file = live.file();
+        let folder = file.parent().unwrap().to_owned();
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o555)).unwrap();
+        live.replace("灯还亮着。", "灯灭了。");
+        eventually("the folder is said not to take writes", || {
+            mirror
+                .issues()
+                .iter()
+                .any(|i| i.problem == sync::Problem::Unwritable && i.path.ends_with("拔盘.md"))
+        });
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o755)).unwrap();
+        eventually("the file is written", || {
+            fs::read_to_string(&file).unwrap().contains("灯灭了。")
+        });
+        eventually("nothing is wrong any more", || mirror.issues().is_empty());
+        mirror.stop();
     }
 }

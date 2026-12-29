@@ -388,6 +388,7 @@ impl Render for AgentUsageSettingsView {
                         ],
                         scope_idx,
                     )
+                    .named(t(cx, keys::settings::agent_usage::USAGE))
                     .on_change(move |idx, _, cx| {
                         me.update(cx, |v, cx| {
                             v.month_scope = idx == 0;
@@ -839,6 +840,14 @@ fn preference_control(
 ) -> AnyElement {
     let state = connections.read(cx);
     let busy = state.operation.is_some();
+    let name = registry::find(key).map(|def| t(cx, def.label));
+    let select = |choices, selected| {
+        let select = Select::new(key, choices, selected);
+        match name {
+            Some(name) => select.named(name),
+            None => select,
+        }
+    };
     match key {
         registry::AGENT_PROVIDER => {
             // A local server is chosen like a provider, by its own name.
@@ -879,7 +888,7 @@ fn preference_control(
                 );
             }
             let offset = usize::from(selected.is_none());
-            Select::new(key, choices, selected.unwrap_or(0))
+            select(choices, selected.unwrap_or(0))
                 .disabled(busy || providers.is_empty())
                 .on_change(move |index, _, cx| {
                     if let Some((provider, server, _)) = index
@@ -948,7 +957,8 @@ fn preference_control(
             let offset = usize::from(selected.is_none());
             let ready = local.is_some() || state.readiness(provider) == Readiness::Ready;
             let server = local.map(|server| server.id);
-            Select::new(key, choices, selected.unwrap_or(0))
+            select(choices, selected.unwrap_or(0))
+                .nothing_found(t(cx, keys::global_search::NO_RESULTS))
                 .disabled(busy || !ready)
                 .on_change(move |index, _, cx| {
                     if let Some((id, _)) = index
@@ -980,7 +990,7 @@ fn preference_control(
                 .iter()
                 .map(|level| Choice::new(Icon::Thinking, thinking_label(*level, cx)))
                 .collect();
-            Select::new(key, choices, selected)
+            select(choices, selected)
                 .disabled(busy || levels.is_empty())
                 .on_change(move |index, _, cx| {
                     if let Some(level) = levels.get(index) {
@@ -1017,7 +1027,7 @@ fn preference_control(
                     )
                 })
                 .collect();
-            let control = Select::new(key, choices, selected).on_change(move |index, _, cx| {
+            let control = select(choices, selected).on_change(move |index, _, cx| {
                 if let Some(rounds) = limits.get(index) {
                     connections.update(cx, |connections, cx| {
                         connections.set_max_model_rounds(*rounds, cx);

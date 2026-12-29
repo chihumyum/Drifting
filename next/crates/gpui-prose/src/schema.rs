@@ -128,6 +128,14 @@ pub const STYLE_TABLE: &[(&str, ExpandType)] = &[
     (inline::EMBED, ExpandType::None),
 ];
 
+/// Whether text typed at the end of a `key` mark is in it: Loro carries bold
+/// on by itself, a highlight or code not.
+pub fn grows_at_end(key: &str) -> bool {
+    STYLE_TABLE
+        .iter()
+        .any(|(k, expand)| *k == key && matches!(expand, ExpandType::After))
+}
+
 /// How keys not in [`STYLE_TABLE`] expand (a mark a newer version added).
 pub const DEFAULT_EXPAND: ExpandType = ExpandType::None;
 

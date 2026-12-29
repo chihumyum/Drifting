@@ -597,3 +597,190 @@ fn workspace_publishes_initial_and_updated_prose_settings(cx: &mut TestAppContex
     assert_eq!(published.line_height, 1.8);
     assert_eq!(published, expected);
 }
+
+/// What another device wrote in the book, as sync brings it here.
+fn bring(from: &Library, to: &Library, book: &str) {
+    let doc = format!("book:{book}");
+    let copy = from.library().load_copy(&doc).unwrap();
+    let info = from.library().doc_info(&doc).unwrap().unwrap();
+    let bytes = copy.export(loro::ExportMode::all_updates()).unwrap();
+    dr_workspace::sync::apply_remote_updates(Some(to), to.library(), &info, vec![bytes]).unwrap();
+}
+
+/// Y-r2b-5: the same when an Agent on this computer moves the chapter being
+/// written, or the volume it is in, to Recently Deleted.
+#[gpui::test]
+fn a_page_taken_by_an_agent_hands_its_keyboard_to_nobody(cx: &mut TestAppContext) {
+    let (_dir, lib, book, entry) = fixture();
+    let listed = call(&lib, "entry.list", json!({"book":book,"all":true}));
+    let text = |e: &Value, key: &str| e[key].as_str().unwrap_or_default().to_owned();
+    let all: Vec<Value> = listed.as_array().unwrap().clone();
+    let written = all.iter().find(|e| e["id"] == entry.as_str()).unwrap();
+    let (title, volume) = (text(written, "title"), text(written, "parent"));
+    let other = all
+        .iter()
+        .find(|e| e["template"] == "tpl-chapter" && text(e, "parent") != volume)
+        .map(|e| text(e, "id"))
+        .expect("a chapter somewhere else");
+    let (view, _, cx) = setup(cx, &lib, &book, None);
+    let beside = open(&view, cx, &target(&other, None));
+    drop(open(&view, cx, &target(&entry, None)));
+    wait(&view, cx, |_, _| true);
+    lib.call(
+        &Actor::agent("outside", 1, "call-1"),
+        "entry.trash",
+        json!({"book": book, "id": volume}),
+    )
+    .unwrap();
+    let gone = target(&entry, None);
+    wait(&view, cx, |w, _| {
+        w.editor_of(&gone).is_none() && w.editor_of(&target(&other, None)).is_some()
+    });
+    wait(&view, cx, |w, _| {
+        w.book.v3().is_some_and(|b| b.entry(&entry).is_none())
+    });
+    let has_keys = cx.update(|window, cx| {
+        let prose = beside.read(cx).editor().clone();
+        prose.focus_handle(cx).is_focused(window)
+    });
+    assert!(!has_keys);
+    cx.simulate_input("句话还在接着往下打");
+    draw(cx);
+    let body = call(
+        &lib,
+        "module.read_prose",
+        json!({"book":book,"owner":other,"module":"mod-prose"}),
+    );
+    assert!(!body.to_string().contains("句话还在接着往下打"));
+    let toast = view.read_with(cx, |w, _| w.toast.as_ref().map(|t| t.text.to_string()));
+    let toast = toast.expect("the author is told");
+    assert!(toast.contains(&title) && toast.contains("Agent"), "{toast}");
+}
+
+/// X-jny-6, SYN-006: the chapter being written goes to Recently Deleted on
+/// another device. The author is told, and the entry whose page comes to the
+/// front does not get the rest of the sentence.
+#[gpui::test]
+fn a_page_taken_by_another_device_hands_its_keyboard_to_nobody(cx: &mut TestAppContext) {
+    use dr_shell::notifications::{Notifications, Source};
+    let (_dir, lib, book, entry) = fixture();
+    let there_dir = tempfile::tempdir().unwrap();
+    let there = Library::open_dir(there_dir.path(), "0.2.0-dev").unwrap();
+    let chapters: Vec<(String, String)> = call(&lib, "entry.list", json!({"book":book,"all":true}))
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["template"] == "tpl-chapter")
+        .map(|e| {
+            let text = |key: &str| e[key].as_str().unwrap().to_owned();
+            (text("id"), text("title"))
+        })
+        .collect();
+    let title = &chapters.iter().find(|(id, _)| *id == entry).unwrap().1;
+    let other = &chapters.iter().find(|(id, _)| *id != entry).unwrap().0;
+    let (view, _, cx) = setup(cx, &lib, &book, None);
+    let beside = open(&view, cx, &target(other, None));
+    let written = open(&view, cx, &target(&entry, None));
+    let typed_into = |editor: &Entity<ChapterEditor>, cx: &mut VisualTestContext| {
+        cx.update(|window, cx| {
+            let prose = editor.read(cx).editor().clone();
+            prose.focus_handle(cx).is_focused(window)
+        })
+    };
+    wait(&view, cx, |_, _| true);
+    assert!(typed_into(&written, cx));
+    drop(written);
+
+    bring(&lib, &there, &book);
+    call(&there, "entry.trash", json!({"book": book, "id": entry}));
+    bring(&there, &lib, &book);
+    let gone = target(&entry, None);
+    wait(&view, cx, |w, _| {
+        w.editor_of(&gone).is_none() && w.editor_of(&target(other, None)).is_some()
+    });
+    wait(&view, cx, |w, _| {
+        w.book.v3().is_some_and(|b| b.entry(&entry).is_none())
+    });
+    assert!(!typed_into(&beside, cx));
+    cx.simulate_input("句话还在接着往下打");
+    draw(cx);
+    let body = call(
+        &lib,
+        "module.read_prose",
+        json!({"book":book,"owner":other,"module":"mod-prose"}),
+    );
+    assert!(!body.to_string().contains("句话还在接着往下打"));
+    let told = |view: &Entity<Workspace>, cx: &mut VisualTestContext| {
+        let toast = view.read_with(cx, |w, _| w.toast.as_ref().map(|t| t.text.clone()));
+        let bell: Vec<_> = cx.update(|_, cx| {
+            let notices = Notifications::items(cx).iter();
+            let sync = notices.filter(|n| n.source == Source::Sync);
+            sync.map(|n| n.text.to_string()).collect()
+        });
+        (toast.unwrap_or_default().to_string(), bell)
+    };
+    let (toast, bell) = told(&view, cx);
+    assert!(toast.contains(title.as_str()), "{toast}");
+    assert_eq!(bell, [toast]);
+    // It is a page like any other: the author's click gives it the keyboard.
+    view.update(cx, |w, cx| w.open(target(other, None), Open::KEEP, cx));
+
+    // The whole book goes while it is open: nothing here to go on writing.
+    call(&there, "book.trash", json!({"book": book}));
+    bring(&there, &lib, &book);
+    wait(&view, cx, |w, _| w.book_id.is_empty());
+    let (toast, bell) = told(&view, cx);
+    assert_eq!(bell.len(), 2);
+    assert_eq!(bell[0], toast);
+}
+
+/// Another device deletes a volume for good. The page of a chapter it had seen
+/// there closes and the author is told; the one being written there meanwhile
+/// is moved up a level and stays open, and nothing says that it went.
+#[gpui::test]
+fn a_chapter_saved_from_a_deleted_volume_stays_open(cx: &mut TestAppContext) {
+    use dr_shell::notifications::Notifications;
+    let (_dir, lib, book, entry) = fixture();
+    let there_dir = tempfile::tempdir().unwrap();
+    let there = Library::open_dir(there_dir.path(), "0.2.0-dev").unwrap();
+    let parent = call(&lib, "entry.get", json!({"book":book,"id":entry}))["parent"].clone();
+    let make = |parent: &serde_json::Value, title: &str, template: &str| {
+        let input = json!({"book":book,"parent":parent,"title":title,"template":template});
+        call(&lib, "entry.create", input)["id"].clone()
+    };
+    let volume = make(&parent, "卷乙", "tpl-group");
+    let seen = make(&volume, "卷乙内一", "tpl-chapter");
+    bring(&lib, &there, &book);
+    let written = make(&volume, "路上写的一章", "tpl-chapter");
+    let page = |id: &serde_json::Value| target(id.as_str().unwrap(), None);
+    let (view, _, cx) = setup(cx, &lib, &book, None);
+    open(&view, cx, &page(&seen));
+    open(&view, cx, &page(&written));
+
+    call(&there, "entry.trash", json!({"book":book,"id":volume}));
+    call(&there, "entry.purge", json!({"book":book,"id":volume}));
+    bring(&there, &lib, &book);
+    wait(&view, cx, |w, _| {
+        let entry = |id: &serde_json::Value| w.book.v3()?.entry(id.as_str()?);
+        entry(&volume).is_none()
+            && entry(&written).is_some_and(|e| e.parent.as_deref() == parent.as_str())
+    });
+    view.read_with(cx, |w, _| {
+        assert!(w.editor_of(&page(&written)).is_some());
+        assert!(w.editor_of(&page(&seen)).is_none());
+        let said = w.toast.as_ref().map(|t| t.text.to_string());
+        let said = said.unwrap_or_default();
+        assert!(
+            said.contains("卷乙内一") && !said.contains("路上写的一章"),
+            "{said}"
+        );
+    });
+    let bell: Vec<String> = cx.update(|_, cx| {
+        let notices = Notifications::items(cx).iter();
+        notices.map(|n| n.text.to_string()).collect()
+    });
+    assert!(
+        bell.iter().all(|said| !said.contains("路上写的一章")),
+        "{bell:?}"
+    );
+}

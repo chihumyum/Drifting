@@ -151,6 +151,33 @@ pub struct InfoRow {
     pub action: RowAction,
 }
 
+/// What the buttons on the row `id` say, which the search finds it by.
+pub fn button_words(id: &str) -> &'static [Key] {
+    use keys::settings::{
+        about, account, agent::extensions, agent_usage, appearance, hosted, privacy, sync,
+    };
+    match id {
+        "account.hosted" => &[
+            hosted::SIGN_IN,
+            hosted::DISCONNECT,
+            hosted::SYNC_NOW,
+            hosted::CHANGE_PASSWORD,
+            keys::auth::deletion::OPEN,
+        ],
+        "agent.history" => &[agent_usage::CLEAR_HISTORY, agent_usage::DELETE_CONVERSATION],
+        "agent.extensions" => &[extensions::ADD, extensions::RECONNECT, extensions::REVOKE],
+        "skill.library" => &[keys::skills::IMPORT, keys::skills::EXPORT],
+        "local.backup" => &[sync::backup::EXPORT_BUTTON],
+        "local.restore" => &[sync::backup::RESTORE_BUTTON],
+        "local.export_all_markdown" => &[account::EXPORT_ALL_BTN],
+        "local.import_files" => &[sync::SELECT_FILE],
+        "local.diagnostics" => &[privacy::COPY_DIAGNOSTICS],
+        "appearance.replay_guides" => &[appearance::REPLAY_GUIDES_ACTION],
+        "about.feedback" => &[about::FEEDBACK],
+        _ => &[],
+    }
+}
+
 /// The 0.1 client's links (ControlSettingsPanels.tsx, lib/config.ts).
 pub const REPO_URL: &str = "https://github.com/chihumyum/Drifting";
 pub const SUPPORT_URL: &str = "https://drifting.cc/support";
@@ -244,7 +271,7 @@ pub static INFO_ROWS: &[InfoRow] = &[
         section: Section::Agent,
         group: None,
         label: keys::settings::agent_usage::HISTORY,
-        description: Some(keys::settings::agent_usage::HISTORY_DESC),
+        description: Some(keys::agent_history::DESC),
         action: RowAction::Module,
     },
     InfoRow {
@@ -286,7 +313,7 @@ pub static INFO_ROWS: &[InfoRow] = &[
         section: Section::LocalData,
         group: None,
         label: keys::settings::sync::backup::EXPORT_TITLE,
-        description: Some(keys::settings::sync::backup::EXPORT_DESC),
+        description: Some(keys::settings::sync::backup::EXPORT_CONTENTS),
         action: RowAction::Backup,
     },
     InfoRow {
@@ -1001,14 +1028,7 @@ pub static REGISTRY: &[SettingDef] = &[
         group: Some(keys::settings::editor::TYPESETTING),
         label: keys::settings::editor::FONT_SYSTEM_CUSTOM,
         description: None,
-        search: &[
-            "font family",
-            "system font",
-            "ttf",
-            "otf",
-            "woff2",
-            "系统字体",
-        ],
+        search: &["font family", "system font", "ttf", "otf", "系统字体"],
     },
     SettingDef {
         key: FONT_SIZE,
@@ -1266,7 +1286,7 @@ pub static REGISTRY: &[SettingDef] = &[
         section: Section::LocalData,
         group: Some(keys::settings::privacy::DATA_USAGE),
         label: keys::settings::privacy::CRASH_LOGS,
-        description: Some(keys::settings::privacy::CRASH_LOGS_DESC),
+        description: Some(keys::settings::privacy::CRASH_REPORTS_DESC),
         search: &["crash", "sentry", "diagnostics", "崩溃", "故障"],
     },
 ];

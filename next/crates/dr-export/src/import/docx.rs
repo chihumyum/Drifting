@@ -11,10 +11,12 @@
 //! - Runs keep bold, italic, underline, strike and double strike; a link
 //!   (a hyperlink relationship, or a `HYPERLINK` field) keeps its address
 //!   when it is a web or mail one. Line breaks stay; page and column breaks
-//!   go. Tracked deletions go, insertions stay.
+//!   go. Tracked deletions go, insertions stay; of a passage moved with
+//!   tracking on, the one where it went stays.
 //! - Lists are paragraphs; a table's cells are paragraphs, row by row.
-//! - Pictures are dropped and counted; empty paragraphs are dropped
-//!   (mammoth's default).
+//! - Pictures are dropped and counted, and so are the words outside the
+//!   text: notes, text boxes, comments, formulas. Empty paragraphs are
+//!   dropped (mammoth's default).
 //! - Whitespace runs as the editor's HTML parser read them in 0.1: spaces
 //!   and tabs collapse to one space, none at a paragraph's ends.
 
@@ -57,6 +59,10 @@ struct Cx {
     styles: HashMap<String, String>,
     rels: HashMap<String, String>,
     images: usize,
+    notes: usize,
+    text_boxes: usize,
+    comments: usize,
+    formulas: usize,
     field: Field,
 }
 
@@ -158,13 +164,26 @@ pub(super) fn parse(
         styles,
         rels,
         images: 0,
+        notes: 0,
+        text_boxes: 0,
+        comments: 0,
+        formulas: 0,
         field: Field::None,
     };
     let mut paras = Vec::new();
     blocks(body, &mut cx, &mut paras);
-    if cx.images > 0 {
-        warnings.push(ImportWarning::ImagesDropped(cx.images));
-    }
+    warnings.extend(
+        [
+            (cx.images, ImportWarning::ImagesDropped as fn(usize) -> _),
+            (cx.notes, ImportWarning::FootnotesDropped),
+            (cx.text_boxes, ImportWarning::TextBoxesDropped),
+            (cx.comments, ImportWarning::CommentsDropped),
+            (cx.formulas, ImportWarning::FormulasDropped),
+        ]
+        .into_iter()
+        .filter(|(n, _)| *n > 0)
+        .map(|(n, warning)| warning(n)),
+    );
     Ok(assemble(paras))
 }
 
@@ -208,7 +227,7 @@ fn blocks(node: Node<'_, '_>, cx: &mut Cx, out: &mut Vec<Para>) {
                     blocks(content, cx, out);
                 }
             }
-            "customXml" | "ins" | "sdtContent" => blocks(c, cx, out),
+            "customXml" | "ins" | "moveTo" | "sdtContent" => blocks(c, cx, out),
             _ => {}
         }
     }
@@ -258,8 +277,12 @@ fn inline(node: Node<'_, '_>, cx: &mut Cx, href: Option<&str>, runs: &mut Vec<Ru
                     inline(content, cx, href, runs);
                 }
             }
-            "ins" | "smartTag" | "customXml" | "sdtContent" | "bdo" | "dir" => {
+            "ins" | "moveTo" | "smartTag" | "customXml" | "sdtContent" | "bdo" | "dir" => {
                 inline(c, cx, href, runs)
+            }
+            "oMath" => cx.formulas += 1,
+            "oMathPara" => {
+                cx.formulas += c.children().filter(|m| name(m) == "oMath").count();
             }
             _ => {}
         }
@@ -319,7 +342,15 @@ fn run(r: Node<'_, '_>, cx: &mut Cx, href: Option<&str>, runs: &mut Vec<Run>) {
             }
             "cr" => text.push('\n'),
             "noBreakHyphen" => text.push('-'),
-            "drawing" | "pict" | "object" => cx.images += 1,
+            "drawing" | "pict" | "object" => dropped_drawing(c, cx),
+            // The same drawing twice, for a newer and an older Word.
+            "AlternateContent" => {
+                if let Some(drawing) = child(&c, "Choice").and_then(|c| c.first_element_child()) {
+                    dropped_drawing(drawing, cx);
+                }
+            }
+            "footnoteReference" | "endnoteReference" => cx.notes += 1,
+            "commentReference" => cx.comments += 1,
             _ => {}
         }
     }
@@ -331,6 +362,15 @@ fn run(r: Node<'_, '_>, cx: &mut Cx, href: Option<&str>, runs: &mut Vec<Run>) {
     if !text.is_empty() {
         style.text = text;
         runs.push(style);
+    }
+}
+
+/// Counts a drawing as what the author misses: a box of words, or a picture.
+fn dropped_drawing(drawing: Node<'_, '_>, cx: &mut Cx) {
+    if drawing.descendants().any(|n| name(&n) == "txbxContent") {
+        cx.text_boxes += 1;
+    } else {
+        cx.images += 1;
     }
 }
 
@@ -586,6 +626,40 @@ pub(crate) mod tests {
         );
         assert_eq!(got.len(), 10);
         assert_eq!(warnings, vec![ImportWarning::ImagesDropped(1)]);
+    }
+
+    /// A passage moved with tracking on is in the text once, where it went;
+    /// what stands outside the text is counted (EXP-032).
+    #[test]
+    fn moved_words_stay_and_words_outside_the_text_are_counted() {
+        let body = [
+            r#"<w:p><w:moveFrom><w:r><w:t>挪走的</w:t></w:r></w:moveFrom><w:r><w:t>前。</w:t></w:r></w:p>"#,
+            r#"<w:p><w:r><w:t>后</w:t></w:r><w:moveTo><w:r><w:t>挪走的</w:t></w:r></w:moveTo></w:p>"#,
+            r#"<w:moveTo><w:p><w:r><w:t>整段</w:t></w:r></w:p></w:moveTo>"#,
+            r#"<w:p><w:r><w:t>句</w:t><w:footnoteReference w:id="2"/></w:r><w:r><w:endnoteReference w:id="3"/></w:r><w:r><w:commentReference w:id="4"/></w:r></w:p>"#,
+            r#"<w:p><w:r><mc:AlternateContent xmlns:mc="mc"><mc:Choice><w:drawing><w:txbxContent><w:p/></w:txbxContent></w:drawing></mc:Choice><mc:Fallback><w:pict><w:txbxContent><w:p/></w:txbxContent></w:pict></mc:Fallback></mc:AlternateContent></w:r><w:r><w:drawing/></w:r><m:oMathPara xmlns:m="m"><m:oMath/></m:oMathPara><m:oMath xmlns:m="m"/></w:p>"#,
+        ]
+        .concat();
+        let mut warnings = Vec::new();
+        let got = parse(&docx(&body, "", ""), &mut warnings).unwrap();
+        let texts: Vec<String> = got
+            .iter()
+            .map(|b| match b {
+                Block::Paragraph { runs, .. } => runs.iter().map(|r| r.text.as_str()).collect(),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(texts, ["前。", "后挪走的", "整段", "句"]);
+        assert_eq!(
+            warnings,
+            [
+                ImportWarning::ImagesDropped(1),
+                ImportWarning::FootnotesDropped(2),
+                ImportWarning::TextBoxesDropped(1),
+                ImportWarning::CommentsDropped(1),
+                ImportWarning::FormulasDropped(2),
+            ]
+        );
     }
 
     #[test]

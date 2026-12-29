@@ -1675,59 +1675,9 @@ impl LibraryPanel {
     }
 
     fn report(&mut self, skipped: &[(PathBuf, String)], cx: &mut Context<Self>) {
-        // What Hosted's quota turned away was told already.
-        let skipped: Vec<&(PathBuf, String)> = skipped
-            .iter()
-            .filter(|(_, reason)| reason != import::QUOTA_REFUSED)
-            .collect();
-        if skipped.is_empty() {
-            return;
-        }
-        let max_mib = dr_store::asset::MAX_COPY_BYTES / (1024 * 1024);
-        let mut details: Vec<String> = Vec::with_capacity(skipped.len());
-        for (path, reason) in skipped {
-            let name = path
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            let lower = reason.to_ascii_lowercase();
-            let msg = if let Some(fmt) = reason.strip_prefix("codec:") {
-                format!(
-                    "{name}: {} ({})",
-                    tf(
-                        cx,
-                        keys::memo_material::error::CODEC_UNAVAILABLE,
-                        &[("format", &fmt)],
-                    ),
-                    t(cx, keys::memo_material::error::CODEC_STORE)
-                )
-            } else if lower.contains("too large")
-                || lower.contains("exceeds")
-                || lower.contains("limit")
-            {
-                format!(
-                    "{name}: {}",
-                    tf(
-                        cx,
-                        keys::memo_material::error::FILE_TOO_LARGE,
-                        &[("maxSizeMiB", &max_mib)],
-                    )
-                )
-            } else if reason.is_empty() {
-                name
-            } else if name.is_empty() {
-                reason.clone()
-            } else {
-                format!("{name} ({reason})")
-            };
-            details.push(msg);
-        }
-        let text = tf(
-            cx,
-            keys::memo_material::error::PICK_FAILED,
-            &[("error", &details.join("；"))],
-        );
-        if let Some(ws) = self.shell.upgrade() {
+        if let Some(text) = skipped_words(skipped, cx)
+            && let Some(ws) = self.shell.upgrade()
+        {
             ws.update(cx, |ws, cx| ws.toast_error(text, cx));
         }
     }
@@ -1842,7 +1792,7 @@ impl LibraryPanel {
                 let text = tf(
                     cx,
                     keys::memo_material::error::OPEN_FILE,
-                    &[("error", &"source file missing")],
+                    &[("error", &t(cx, keys::v5_files::GONE))],
                 );
                 if let Some(ws) = self.shell.upgrade() {
                     ws.update(cx, |ws, cx| ws.toast_error(text, cx));
@@ -1951,4 +1901,68 @@ pub fn make(
         head: head.into(),
         body: panel.into(),
     }
+}
+
+/// How many files are told by name when more are left out.
+const NAMED: usize = 3;
+
+/// What the author is told of the files an import left out: a few by their
+/// names, each with why; of more, how many and the first names. `None` when
+/// there is nothing to tell (what Hosted's quota turned away was told).
+pub fn skipped_words(skipped: &[(PathBuf, String)], cx: &gpui::App) -> Option<SharedString> {
+    use keys::{memo_material::error, v5_files};
+    let skipped: Vec<(String, &str)> = skipped
+        .iter()
+        .filter(|(_, reason)| reason != import::QUOTA_REFUSED)
+        .map(|(path, reason)| {
+            let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
+            (name.unwrap_or_default(), reason.as_str())
+        })
+        .collect();
+    if skipped.is_empty() {
+        return None;
+    }
+    if skipped.len() > NAMED {
+        let names: Vec<&str> = skipped[..NAMED].iter().map(|(n, _)| n.as_str()).collect();
+        let names = format!("{}…", names.join("、"));
+        let count = skipped.len();
+        return Some(tf(
+            cx,
+            v5_files::SOME_SKIPPED,
+            &[("count", &count), ("names", &names)],
+        ));
+    }
+    let max_mib = dr_store::asset::MAX_COPY_BYTES / (1024 * 1024);
+    let details: Vec<String> = skipped
+        .into_iter()
+        .map(|(name, reason)| {
+            let lower = reason.to_ascii_lowercase();
+            let why: SharedString = if let Some(format) = reason.strip_prefix("codec:") {
+                let what = tf(cx, error::CODEC_UNAVAILABLE, &[("format", &format)]);
+                format!("{what} ({})", t(cx, error::CODEC_STORE)).into()
+            } else if ["too large", "exceeds", "limit"]
+                .iter()
+                .any(|w| lower.contains(w))
+            {
+                tf(cx, error::FILE_TOO_LARGE, &[("maxSizeMiB", &max_mib)])
+            } else if reason == import::NOT_A_MATERIAL {
+                t(cx, v5_files::NOT_PICTURE_OR_PDF)
+            } else if reason == import::UNREADABLE {
+                t(cx, v5_files::UNREADABLE)
+            } else {
+                // The rest is the log's.
+                return name;
+            };
+            if name.is_empty() {
+                why.to_string()
+            } else {
+                format!("{name}: {why}")
+            }
+        })
+        .collect();
+    Some(tf(
+        cx,
+        error::PICK_FAILED,
+        &[("error", &details.join("；"))],
+    ))
 }

@@ -17,8 +17,8 @@ use dr_ui::components::CardKeys;
 use dr_view_elements::panel::v3::LevelDisplay;
 use dr_workspace::{Actor, Workspace};
 use gpui::{
-    App, Entity, Focusable, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, Point,
-    TestAppContext, VisualTestContext, point, px, size,
+    App, AppContext as _, Entity, Focusable, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent,
+    Point, TestAppContext, VisualTestContext, point, px, size,
 };
 use serde_json::{Value, json};
 
@@ -109,6 +109,7 @@ fn open<'a>(
         dr_shell::strings::Strings::install(dr_i18n::Locale::ZhCn, cx);
         dr_view_page::init(cx);
         dr_view_elements::init(cx);
+        dr_view_plot::init(cx);
     });
     let (ws, vcx) = cx.add_window_view(Shell::new);
     vcx.update(|window, _| window.activate_window());
@@ -191,6 +192,10 @@ fn open_page(ws: &Entity<Shell>, cx: &mut VisualTestContext, id: &str) {
         editor_has_keys(ws, cx, id)
     });
     pump(cx);
+    // While the pages blend a press is swallowed; no hand is that fast.
+    wait_until(cx, "the page turned", |cx| {
+        cx.debug_bounds("page-main-under").is_none()
+    });
 }
 
 fn editor_has_keys(ws: &Entity<Shell>, cx: &mut VisualTestContext, id: &str) -> bool {
@@ -631,6 +636,362 @@ fn leaving_a_filled_column_gives_the_page_back_the_keyboard(cx: &mut TestAppCont
     assert!(!ws.read_with(cx, |w, _| w.right.open));
     cx.dispatch_action(dr_shell::actions::ToggleRightSidebar);
     wait(&ws, cx, "the right column open", |w, _| w.right.open);
+}
+
+/// Written in the body of a page opened as an entry (from the tree, a
+/// link): Settings, the feedback dialog and the notification center, once
+/// closed, give the caret its keyboard back, and what is typed next goes on
+/// where it was. The entry page itself had it: nothing typed went anywhere.
+#[gpui::test]
+fn closing_a_layer_gives_the_caret_its_keyboard_back(cx: &mut TestAppContext) {
+    use dr_shell::workspace::Layer;
+    let (_dir, lib, book) = seed();
+    let ids = ids(&lib, &book);
+    let (ws, cx) = open(cx, &lib, &book);
+    let ch1 = ids.ch[0].clone();
+    write_on_entry_page(&ws, cx, &ch1, 2);
+    let before = stored(&lib, &ch1);
+    let has_keys = |cx: &mut VisualTestContext| entry_text_has_keys(&ws, cx, &ch1);
+    cx.simulate_input("甲");
+    pump(cx);
+
+    ws.update_in(cx, |w, window, cx| w.open_settings(window, cx));
+    pump(cx);
+    assert!(!has_keys(cx));
+    ws.update_in(cx, |w, window, cx| w.dismiss(window, cx));
+    pump(cx);
+    assert!(has_keys(cx), "Settings closed");
+    cx.simulate_input("乙");
+    pump(cx);
+
+    let closed: Rc<std::cell::RefCell<Option<dr_shell::dialogs::Close>>> = Rc::default();
+    let kept = closed.clone();
+    cx.update(|_, cx| {
+        dr_shell::dialogs::set_feedback(cx, move |_, close, window, cx| {
+            *kept.borrow_mut() = Some(close);
+            let field = cx.new(|cx| dr_ui::input::TextField::new("note", window, cx));
+            window.focus(&field.focus_handle(cx), cx);
+            field.into()
+        })
+    });
+    ws.update_in(cx, |w, window, cx| w.open_feedback(None, window, cx));
+    pump(cx);
+    assert!(!has_keys(cx));
+    let close = closed.borrow_mut().take().unwrap();
+    cx.update(|window, cx| close(window, cx));
+    pump(cx);
+    assert!(has_keys(cx), "the feedback dialog closed");
+    cx.simulate_input("丙");
+    pump(cx);
+
+    // The bell's button, as any press that is on nothing, takes the
+    // keyboard to the workspace.
+    ws.update_in(cx, |w, window, cx| {
+        w.focus_handle().focus(window, cx);
+        w.notifications_open = true;
+        cx.notify();
+    });
+    pump(cx);
+    assert_eq!(
+        ws.read_with(cx, |w, _| w.top_layer()),
+        Some(Layer::Notifications)
+    );
+    ws.update_in(cx, |w, window, cx| w.dismiss(window, cx));
+    pump(cx);
+    assert!(has_keys(cx), "the notification center closed");
+    cx.simulate_input("丁");
+    pump(cx);
+    let (head, rest) = {
+        let at = before.char_indices().nth(2).unwrap().0;
+        before.split_at(at)
+    };
+    assert_eq!(stored(&lib, &ch1), format!("{head}甲乙丙丁{rest}"));
+}
+
+/// Opens `id` as an entry (as the tree and a link do), its body's text
+/// clicked into at `offset`.
+fn write_on_entry_page(ws: &Entity<Shell>, cx: &mut VisualTestContext, id: &str, offset: usize) {
+    ws.update(cx, |w, cx| w.open(entry(id), Open::KEEP, cx));
+    wait(ws, cx, "the page's editor", |w, _| {
+        w.editor_of(&entry(id)).is_some()
+    });
+    pump(cx);
+    cx.update(|window, cx| {
+        let page = ws.read(cx).editor_of(&entry(id)).unwrap();
+        let prose = page.read(cx).editor().clone();
+        prose.update(cx, |p, cx| {
+            p.select(0, offset..offset, window, cx);
+            window.focus(&p.focus_handle(cx), cx);
+        });
+    });
+    pump(cx);
+    assert!(entry_text_has_keys(ws, cx, id));
+}
+
+fn entry_text_has_keys(ws: &Entity<Shell>, cx: &mut VisualTestContext, id: &str) -> bool {
+    cx.update(|window, cx| {
+        ws.read(cx)
+            .editor_of(&entry(id))
+            .is_some_and(|e| e.read(cx).editor().focus_handle(cx).is_focused(window))
+    })
+}
+
+/// Pressed while the page is still turning, the text that comes in has the
+/// caret and the keyboard, and keeps them; the page turned away from, still
+/// whole under it, hears nothing. It took the keyboard and left with it, and
+/// what was typed next went nowhere (X-jny-11).
+#[gpui::test]
+fn a_press_while_the_page_turns_is_the_next_pages(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = seed();
+    let ids = ids(&lib, &book);
+    let (ws, cx) = open(cx, &lib, &book);
+    let (ch1, ch2) = (ids.ch[0].clone(), ids.ch[1].clone());
+    for id in [&ch2, &ch1] {
+        write_on_entry_page(&ws, cx, id, 1);
+    }
+    let before = stored(&lib, &ch2);
+    let t0 = Instant::now() + Duration::from_secs(5);
+    dr_ui::anim::freeze(Some(t0));
+    pump(cx);
+    ws.update(cx, |w, cx| w.open(entry(&ch2), Open::KEEP, cx));
+    pump(cx);
+    dr_ui::anim::freeze(Some(t0 + Duration::from_millis(90)));
+    pump(cx);
+    assert!(painted(cx, "page-main-under".into()), "still turning");
+    let text = cx.update(|_, cx| {
+        let page = ws.read(cx).editor_of(&entry(&ch2)).unwrap();
+        page.read(cx)
+            .editor()
+            .read(cx)
+            .range_bounds(0, 2..4)
+            .unwrap()
+    });
+    click(cx, text.center(), 1);
+    dr_ui::anim::freeze(Some(t0 + Duration::from_secs(2)));
+    pump(cx);
+    pump(cx);
+    dr_ui::anim::freeze(None);
+    assert!(!painted(cx, "page-main-under".into()));
+    assert!(entry_text_has_keys(&ws, cx, &ch2));
+    cx.simulate_input("字");
+    pump(cx);
+    assert_ne!(stored(&lib, &ch2), before);
+}
+
+/// A press on the paper beside the text takes nothing away from it: the
+/// keyboard stays with the caret, and ⌘Z takes back what was written there,
+/// not the last thing done to the book.
+#[gpui::test]
+fn a_press_beside_the_text_leaves_it_the_keyboard(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = seed();
+    let ids = ids(&lib, &book);
+    let (ws, cx) = open(cx, &lib, &book);
+    let ch1 = ids.ch[0].clone();
+    call(
+        &lib,
+        "entry.update",
+        json!({"book": book, "id": ids.ch[1], "title": "改过的名字"}),
+    );
+    write_on_entry_page(&ws, cx, &ch1, 0);
+    let before = stored(&lib, &ch1);
+    cx.simulate_input("今天刚写的一句。");
+    pump(cx);
+    assert_ne!(stored(&lib, &ch1), before);
+    // The strip right of the text, at the caret's line.
+    let caret = cx.update(|_, cx| {
+        let page = ws.read(cx).editor_of(&entry(&ch1)).unwrap();
+        page.read(cx).editor().read(cx).caret_bounds().unwrap()
+    });
+    let beside = point(px(1280.0 - 24.0), caret.center().y);
+    click(cx, beside, 1);
+    pump(cx);
+    assert!(entry_text_has_keys(&ws, cx, &ch1));
+    keys(cx, "secondary-z");
+    assert_eq!(stored(&lib, &ch1), before);
+    let title = call(&lib, "entry.get", json!({"book": book, "id": ids.ch[1]}));
+    assert_eq!(title["title"], "改过的名字");
+}
+
+/// What a button beside the text did is taken back first (Y-r2b-4): a row of
+/// fields taken out while the text has the keyboard comes back with ⌘Z, the
+/// words written before it stay, and the next ⌘Z is theirs. Written on
+/// after it, ⌘Z is the text's.
+#[gpui::test]
+fn undo_after_a_button_under_the_text_takes_that_back_first(cx: &mut TestAppContext) {
+    undo_after_a_button_beside_the_text([0, 1], cx);
+}
+
+/// The same with the fields over the text, in its head.
+#[gpui::test]
+fn undo_after_a_button_over_the_text_takes_that_back_first(cx: &mut TestAppContext) {
+    undo_after_a_button_beside_the_text([1, 0], cx);
+}
+
+/// The same when the button asks first: what the answer did in the book goes
+/// back before the author's words, the keyboard back in the text.
+#[gpui::test]
+fn undo_after_a_question_over_the_text_takes_that_back_first(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = seed();
+    let modules = json!([
+        {"id": BODY, "kind": "prose", "name": "正文"},
+        {"id": "mod-plot-grid", "kind": "plot_grid", "name": "情节规划"},
+    ]);
+    call(
+        &lib,
+        "entry_template.put",
+        json!({"book": book, "template": {"id": "tpl-text-grid", "name": "章", "modules": modules}}),
+    );
+    let one = call(
+        &lib,
+        "entry.create",
+        json!({"book": book, "parent": null, "title": "第一章", "template": "tpl-text-grid"}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let grid = |lib: &Workspace| {
+        call(
+            lib,
+            "module.read",
+            json!({"book": book, "entry": one, "module": "mod-plot-grid"}),
+        )
+    };
+    let mut wanted = grid(&lib)["grid"].clone();
+    let (row, column) = (&wanted["rows"][0]["id"], &wanted["columns"][0]["id"]);
+    wanted["cells"] = json!([{"row": row, "column": column, "text": "雨夜"}]);
+    call(
+        &lib,
+        "module.put_grid",
+        json!({"book": book, "entry": one, "module": "mod-plot-grid", "grid": wanted}),
+    );
+    let (ws, cx) = open(cx, &lib, &book);
+    write_on_entry_page(&ws, cx, &one, 0);
+    wait_until(cx, "the page turned", |cx| {
+        pump(cx);
+        cx.debug_bounds("page-main-under").is_none()
+    });
+    cx.simulate_input("刚写的一段话");
+    pump(cx);
+    assert_eq!(stored(&lib, &one), "刚写的一段话");
+    let clear = cx.debug_bounds("plot-clear").expect("the grid's button");
+    click(cx, clear.center(), 1);
+    pump(cx);
+    assert!(!entry_text_has_keys(&ws, cx, &one), "the question has them");
+    let yes = cx.debug_bounds("plot-clear-confirm").expect("the answer");
+    click(cx, yes.center(), 1);
+    pump(cx);
+    let filled = |cx: &mut VisualTestContext, n: usize, what: &str| {
+        let lib = lib.clone();
+        let ask = json!({"book": book, "entry": one, "module": "mod-plot-grid"});
+        wait_until(cx, what, move |_| {
+            let read = call(&lib, "module.read", ask.clone());
+            read.to_string().matches("雨夜").count() == n
+        });
+    };
+    filled(cx, 0, "the grid is empty");
+    pump(cx);
+    assert!(entry_text_has_keys(&ws, cx, &one), "the author types on");
+    keys(cx, "secondary-z");
+    filled(cx, 1, "the grid is back");
+    pump(cx);
+    assert_eq!(stored(&lib, &one), "刚写的一段话");
+    keys(cx, "secondary-shift-z");
+    filled(cx, 0, "and empty again");
+    keys(cx, "secondary-z");
+    filled(cx, 1, "and back");
+    pump(cx);
+    keys(cx, "secondary-z");
+    pump(cx);
+    assert_eq!(stored(&lib, &one), "", "then what was written before");
+    filled(cx, 1, "nothing else of the book's");
+}
+
+fn undo_after_a_button_beside_the_text(order: [usize; 2], cx: &mut TestAppContext) {
+    let (_dir, lib, book) = seed();
+    let modules = [
+        json!({"id": BODY, "kind": "prose", "name": "正文"}),
+        json!({"id": "mod-kv", "kind": "kv", "name": "字段"}),
+    ];
+    let modules = order.map(|ix| modules[ix].clone());
+    call(
+        &lib,
+        "entry_template.put",
+        json!({"book": book, "template": {"id": "tpl-text-fields", "name": "人物", "modules": modules}}),
+    );
+    let one = call(
+        &lib,
+        "entry.create",
+        json!({"book": book, "parent": null, "title": "周大", "template": "tpl-text-fields"}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let row = |n: &str| {
+        json!({"book": book, "entry": one, "module": "mod-kv",
+               "row": {"id": n, "key": n, "value": "六十"}})
+    };
+    for n in ["甲", "乙"] {
+        call(&lib, "module.put_kv", row(n));
+    }
+    let (ws, cx) = open(cx, &lib, &book);
+    let rows = |cx: &mut VisualTestContext, n: usize, what: &str| {
+        let (lib, book, one) = (lib.clone(), book.clone(), one.clone());
+        wait_until(cx, what, move |_| {
+            let read = call(
+                &lib,
+                "module.read",
+                json!({"book": book, "entry": one, "module": "mod-kv"}),
+            );
+            read.to_string().matches("六十").count() == n
+        });
+    };
+    let take_out = |cx: &mut VisualTestContext| {
+        let row = cx.debug_bounds("kv-mod-kv-0-row").expect("the row");
+        cx.simulate_mouse_move(row.center(), None, Modifiers::default());
+        pump(cx);
+        let button = cx.debug_bounds("kv-mod-kv-0-remove").expect("its button");
+        click(cx, button.center(), 1);
+        pump(cx);
+    };
+    write_on_entry_page(&ws, cx, &one, 0);
+    wait_until(cx, "the page turned", |cx| {
+        pump(cx);
+        cx.debug_bounds("page-main-under").is_none()
+    });
+    cx.simulate_input("刚写的一段话");
+    pump(cx);
+    assert_eq!(stored(&lib, &one), "刚写的一段话");
+    take_out(cx);
+    rows(cx, 1, "one row out");
+    take_out(cx);
+    rows(cx, 0, "both out");
+    pump(cx);
+    assert!(entry_text_has_keys(&ws, cx, &one), "the author types on");
+    for left in [1, 2] {
+        keys(cx, "secondary-z");
+        rows(cx, left, "the row back");
+        pump(cx);
+        assert_eq!(stored(&lib, &one), "刚写的一段话");
+    }
+    keys(cx, "secondary-shift-z");
+    rows(cx, 1, "and out again");
+    keys(cx, "secondary-z");
+    rows(cx, 2, "and back");
+    pump(cx);
+    keys(cx, "secondary-z");
+    pump(cx);
+    assert_eq!(stored(&lib, &one), "", "then what was written before");
+    rows(cx, 2, "nothing else of the book's");
+
+    take_out(cx);
+    rows(cx, 1, "a row out");
+    pump(cx);
+    cx.simulate_input("接着写");
+    pump(cx);
+    keys(cx, "secondary-z");
+    pump(cx);
+    assert_eq!(stored(&lib, &one), "");
+    rows(cx, 1, "the words were the last thing done");
 }
 
 /// ↑↓ go row by row and stop at either end; → unfolds, then goes to the
@@ -1833,13 +2194,25 @@ fn a_level_rows_add_button_is_inside_the_row_and_clear_of_its_card(cx: &mut Test
     });
     pump(cx);
     assert!(popup(cx).is_none(), "a press on the 「＋」 closes the card");
+    let count = |lib: &Workspace| {
+        Book::load(lib, &book).unwrap().v3().unwrap().levels[&ids.act1]
+            .children
+            .len()
+    };
+    let before = count(&lib);
     cx.simulate_event(MouseUpEvent {
         button: MouseButton::Left,
         position: add.center(),
         modifiers: Modifiers::none(),
         click_count: 1,
     });
-    pump(cx);
+    // A second press at once, a double click: still one entry.
+    click(cx, add.center(), 2);
+    for _ in 0..40 {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        pump(cx);
+    }
+    assert_eq!(count(&lib), before + 1);
 }
 
 /// The keyboard's row has the still ring, beside the brush frame of the
@@ -2299,4 +2672,81 @@ fn the_keyboard_follows_the_cards_rows(cx: &mut TestAppContext) {
     wait_until(cx, "the keyboard back on the row", |cx| {
         in_tree(&ws, cx, &ch[1])
     });
+}
+
+/// ENT-025: 「移动到…」 and 「归属到」 opened from the row give the keyboard
+/// back to it, done or not: ⌘Z then takes back the move, not the last words.
+#[gpui::test]
+fn a_dialog_opened_from_a_row_gives_the_keyboard_back_to_it(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = seed();
+    let ids = ids(&lib, &book);
+    let (ws, cx) = open(cx, &lib, &book);
+    tab(&ws, cx, Some(&ids.manuscript));
+    let ch = ids.ch.clone();
+    open_page(&ws, cx, &ch[0]);
+    keys(cx, "secondary-shift-l");
+    walk_to(&ws, cx, &ch[1]);
+    let run = |ws: &Entity<Shell>, cx: &mut VisualTestContext, row: &str| {
+        keys(cx, "space");
+        let rows = card_rows(ws, cx, &ch[1]);
+        card_to(ws, cx, rows.iter().position(|r| r == row).unwrap());
+        keys(cx, "enter");
+        wait(ws, cx, "the dialog", |w, _| w.dialog.is_some());
+    };
+    for row in ["entry-move-to", "entry-belong-to"] {
+        run(&ws, cx, row);
+        keys(cx, "escape");
+        wait(&ws, cx, "the dialog gone", |w, _| w.dialog.is_none());
+        wait_until(cx, "the keyboard back on the row", |cx| {
+            in_tree(&ws, cx, &ch[1])
+        });
+    }
+    let parent = |ws: &Entity<Shell>, cx: &mut VisualTestContext| {
+        ws.read_with(cx, |w, _| {
+            w.book.v3().unwrap().entry(&ch[1]).unwrap().parent.clone()
+        })
+    };
+    let was = parent(&ws, cx);
+    run(&ws, cx, "entry-move-to");
+    // Past the outermost place, onto the manuscript.
+    keys(cx, "down down enter");
+    wait(&ws, cx, "the dialog gone", |w, _| w.dialog.is_none());
+    wait_until(cx, "the move", |cx| parent(&ws, cx) != was);
+    let moved = ch[1].clone();
+    wait_until(cx, "the keyboard with the row it moved", |cx| {
+        in_tree(&ws, cx, &moved)
+    });
+    keys(cx, "secondary-z");
+    wait_until(cx, "the move taken back", |cx| parent(&ws, cx) == was);
+
+    // ENT-010: the other two are chosen from with the keys as well.
+    wait_until(cx, "the keyboard back on the row", |cx| {
+        in_tree(&ws, cx, &ch[1])
+    });
+    let hosts = |ws: &Entity<Shell>, cx: &mut VisualTestContext| {
+        ws.read_with(cx, |w, _| {
+            let v = w.book.v3().unwrap();
+            let on = v.memberships.iter().filter(|m| m.member == ch[1]);
+            on.count()
+        })
+    };
+    let before = hosts(&ws, cx);
+    run(&ws, cx, "entry-belong-to");
+    keys(cx, "down enter");
+    wait_until(cx, "the first of the list turned", |cx| {
+        hosts(&ws, cx) != before
+    });
+    assert!(ws.read_with(cx, |w, _| w.dialog.is_some()), "it stays open");
+    keys(cx, "escape");
+    wait(&ws, cx, "the dialog gone", |w, _| w.dialog.is_none());
+    let template = |ws: &Entity<Shell>, cx: &mut VisualTestContext| {
+        ws.read_with(cx, |w, _| {
+            w.book.v3().unwrap().entry(&ch[1]).unwrap().template.clone()
+        })
+    };
+    let was = template(&ws, cx);
+    run(&ws, cx, "entry-change-template");
+    keys(cx, "down enter");
+    wait(&ws, cx, "the dialog gone", |w, _| w.dialog.is_none());
+    wait_until(cx, "another template", |cx| template(&ws, cx) != was);
 }

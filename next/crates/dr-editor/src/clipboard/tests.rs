@@ -352,7 +352,9 @@ fn unsupported_typed_clipboard_preserves_selection_values_and_versions(cx: &mut 
     editor.update_in(cx, |p, w, cx| p.select(0, 1..4, w, cx));
     let notices = std::rc::Rc::new(std::cell::Cell::new(0));
     let seen = notices.clone();
-    cx.update(|_, cx| crate::links::set_clipboard_refusal(cx, move |_| seen.set(seen.get() + 1)));
+    cx.update(|_, cx| {
+        crate::links::set_clipboard_refusal(cx, move |_, _| seen.set(seen.get() + 1))
+    });
     let before = e.ws.observe(&e.doc).unwrap();
     let data = durable(&e);
     for (key, value) in [
@@ -843,7 +845,9 @@ fn selected_cells_peer_case(cx: &mut TestAppContext, after_input: bool) {
     draw(cx);
     let notices = std::rc::Rc::new(std::cell::Cell::new(0));
     let seen = notices.clone();
-    cx.update(|_, cx| crate::links::set_clipboard_refusal(cx, move |_| seen.set(seen.get() + 1)));
+    cx.update(|_, cx| {
+        crate::links::set_clipboard_refusal(cx, move |_, _| seen.set(seen.get() + 1))
+    });
     let input = table.read_with(cx, |t, _| t.cell_editor(0, 0).unwrap().clone());
     let handle =
         e.ws.library()
@@ -1021,5 +1025,104 @@ fn a_phones_copy_keeps_the_formatting_without_the_keyboard(cx: &mut TestAppConte
         html.borrow().contains("<h1>主标题</h1>"),
         "{}",
         html.borrow()
+    );
+}
+
+/// A whole line cut and pasted in front of another leaves that one as it
+/// was: its look and its block id, and a done item its tick. It had taken
+/// the look of the paragraph that stood after the cut one (X-exp2-2).
+#[gpui::test]
+fn a_whole_line_moved_leaves_the_line_it_lands_at_alone(cx: &mut TestAppContext) {
+    use gpui_prose::schema::block;
+    let e = env();
+    let (_view, editor, cx) = open(cx, &e, &e.doc);
+    editor.update_in(cx, |p, w, cx| {
+        p.edit_chapter(0, HostStep::Own, w, cx, |doc| {
+            let max = doc.max_cursor();
+            doc.replace(0..max, "画地图\n改名字\n大标题", ORIGIN_USER);
+            for line in 0..2 {
+                doc.set_block_attr(line, block::LIST, Some("task".into()), ORIGIN_USER);
+            }
+            doc.set_block_attr(0, block::CHECKED, Some(true.into()), ORIGIN_USER);
+            doc.set_kind(2, gpui_prose::text::BlockKind::H1, ORIGIN_USER);
+            Some(0)
+        });
+    });
+    draw(cx);
+    let id = |cx: &mut VisualTestContext, line: usize| {
+        editor.read_with(cx, |p, _| {
+            p.book().chapters[0]
+                .doc
+                .line(line)
+                .block
+                .get(block::ID)
+                .cloned()
+        })
+    };
+    let done = id(cx, 0);
+    // 改名字 and its line break.
+    editor.update_in(cx, |p, w, cx| p.select(0, 4..8, w, cx));
+    cx.update(|w, cx| assert!(copy(&editor, true, w, cx)));
+    draw(cx);
+    editor.update_in(cx, |p, w, cx| p.select(0, 0..0, w, cx));
+    cx.update(|w, cx| assert!(paste(&editor, w, cx)));
+    draw(cx);
+    let look = |p: &ProseEditor| -> Vec<(String, bool, bool, bool)> {
+        let doc = &p.book().chapters[0].doc;
+        (0..doc.visible_lines())
+            .map(|ix| {
+                let line = doc.line(ix);
+                let has = |key| line.block.get(key).is_some();
+                (
+                    line.text.to_string(),
+                    has(block::LIST),
+                    has(block::CHECKED),
+                    has(block::HEADING),
+                )
+            })
+            .collect()
+    };
+    assert_eq!(
+        editor.read_with(cx, |p, _| look(p)),
+        [
+            ("改名字".into(), true, false, false),
+            ("画地图".into(), true, true, false),
+            ("大标题".into(), false, false, true),
+        ]
+    );
+    assert_eq!(id(cx, 1), done, "the item is the same block");
+}
+
+/// EDT-062: a line break inside a paragraph is an ordinary one in the plain
+/// text other programs read, and still one paragraph when pasted here.
+#[gpui::test]
+fn a_line_break_inside_a_paragraph_is_an_ordinary_one_for_others(cx: &mut TestAppContext) {
+    let e = env();
+    let (_view, editor, cx) = open(cx, &e, &e.doc);
+    editor.update_in(cx, |p, w, cx| {
+        p.edit_chapter(0, HostStep::Own, w, cx, |doc| {
+            let max = doc.max_cursor();
+            doc.replace(0..max, "第一行\u{2028}第二行\n下一段", ORIGIN_USER);
+            Some(0)
+        });
+    });
+    draw(cx);
+    editor.update_in(cx, |p, w, cx| p.select(0, 0..11, w, cx));
+    let item = cx.update(|w, cx| {
+        assert!(copy(&editor, false, w, cx));
+        cx.read_from_clipboard().unwrap()
+    });
+    assert_eq!(item.text().as_deref(), Some("第一行\n第二行\n下一段"));
+    editor.update_in(cx, |p, w, cx| p.select(0, 11..11, w, cx));
+    cx.update(|w, cx| assert!(paste(&editor, w, cx)));
+    draw(cx);
+    let texts: Vec<String> = stored(&e, &e.doc).into_iter().map(|p| p.0).collect();
+    assert_eq!(
+        texts,
+        [
+            "第一行\u{2028}第二行",
+            "下一段第一行\u{2028}第二行",
+            "下一段"
+        ]
     );
 }

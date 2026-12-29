@@ -243,6 +243,32 @@ pub struct CreateIn {
     /// Optional explicit initial text by prose module ID; omitted modules copy template prose.
     #[serde(default)]
     pub bodies: BTreeMap<String, String>,
+    /// How the paragraphs of `bodies` look, in order, written with their
+    /// words: the import's, never half there after a crash. Not offered to
+    /// callers by name.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[schemars(skip)]
+    pub looks: BTreeMap<String, Vec<ParagraphLook>>,
+    /// Where on the scale of a view `host` is a lane of it goes, in the same
+    /// commit; at the scale's end when omitted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(skip)]
+    pub place: Option<CreatePlace>,
+}
+
+/// The attributes of one paragraph and the styles within it (character
+/// ranges from its start).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ParagraphLook {
+    #[serde(default)]
+    pub attrs: dr_model::prose::BlockAttrs,
+    #[serde(default)]
+    pub styles: Vec<(std::ops::Range<usize>, dr_model::prose::InlineStyle)>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+pub struct CreatePlace {
+    pub view: String,
+    pub at: f64,
 }
 op! {
     EntryCreate = "entry.create", Write, Book, "Create an entry either residing under `parent` (without membership) or attached to `host` (residing in `host`'s home, `host` itself when `level`, or the root). A `host` that is a lane of a live view and takes nothing from elsewhere yet has its 「收别处的条目」 turned on.",
@@ -254,6 +280,18 @@ op! {
         if input.parent.is_some() && input.host.is_some() {
             return Err(WsError::invalid("parent and host cannot both be set"));
         }
+        // The timeline's double click, hidden from the Agent's and MCP's
+        // schema; they place with `timeline_view.place`.
+        let place = match &input.place {
+            None => None,
+            Some(_) if !matches!(cx.actor(), crate::Actor::User) => {
+                return Err(WsError::invalid("placing a new entry is a workspace UI operation"));
+            }
+            Some(place) => {
+                super::timeline::finite(place.at, None)?;
+                Some((pid::<TimelineViewId>("view", &place.view)?, place.at))
+            }
+        };
         // A lane is drawn whether or not it takes entries from elsewhere;
         // the first card made on it turns its 「收别处的条目」 on, in the
         // same commit (2026-12-04 作者定：视图绑一个层级).
@@ -375,10 +413,16 @@ op! {
                     &before.entries,
                     &before.templates,
                 ));
-                auto_views.push((tv.id, end));
+                let at = place.as_ref().filter(|(view, _)| *view == tv.id);
+                auto_views.push((tv.id, at.map_or(end, |(_, at)| *at)));
             }
         }
-        module::initialize(cx, &slot, &e, &before.templates, &input.bodies)?;
+        if let Some((view, _)) = &place
+            && !auto_views.iter().any(|(tv, _)| tv == view)
+        {
+            return Err(WsError::invalid("host is not a lane of this view"));
+        }
+        module::initialize(cx, &slot, &e, &before.templates, &input.bodies, &input.looks)?;
         let saved = e.clone();
         let h = host.clone();
         let placed_views = auto_views.clone();
@@ -388,7 +432,15 @@ op! {
             .map(|h| rec(CollectionV3::Entries, h).at(["overrides", "accept"]))
             .collect();
         let (also_placed, at) = cx.write_book_v3(&slot, Replaces::records(replaced), move |t| {
-            let scales = h.is_some().then(|| Scales::read(&t.view()));
+            let scales = h.is_some().then(|| {
+                let scales = Scales::read(&t.view());
+                match &place {
+                    Some((view, _)) => scales.place(view, &saved.id),
+                    None => scales,
+                }
+            });
+            // One put on others makes them give way, as a card let go does.
+            let moved = place.as_ref().map(|_| m::MovedCard::Dropped(&saved.id));
             let w = t.entries().create(
                 &saved.id,
                 saved.parent.as_ref(),
@@ -420,7 +472,7 @@ op! {
                 t.timeline_view(vid)?.put_placement(&saved.id, *end, None)?;
             }
             let mut written = match scales {
-                Some(scales) => scales.settle(t, None)?,
+                Some(scales) => scales.settle(t, moved)?,
                 None => Vec::new(),
             };
             // What was hung on the lane while its switch was off comes back
@@ -474,7 +526,7 @@ op! {
     fn(cx,input:UpdateIn)->Done {
         let slot = cx.book_v3(&input.book)?;
         let v = slot.reader_v3.view();
-        let mut e = live(&v, &input.id)?;
+        let mut e = written_entry(cx, &v, &input.id)?;
         let templates = v.templates_map();
         let set = (
             input.title.is_some(),
@@ -506,7 +558,7 @@ op! {
         }
         if let Some(overrides) = input.overrides {
             let had_below = e.has_below(&templates);
-            e.overrides = overrides.map(convert).transpose()?;
+            let stored = std::mem::replace(&mut e.overrides, overrides.map(convert).transpose()?);
             let has_below = e.has_below(&templates);
             if let Some(s) = &e.overrides {
                 let has_below_only_fields = s.default_template.is_some()
@@ -519,7 +571,7 @@ op! {
                         "only an entry with its level or accept switch on has below settings; turn one on first",
                     ));
                 }
-                settings_ok(s, &v)?;
+                settings_ok(s, stored.as_ref(), &v)?;
             }
         }
         // A mark change alone touches nothing the structural checks read.
@@ -534,7 +586,7 @@ op! {
             changes_ok(&before, &after)?;
         }
         if set.1 {
-            module::initialize(cx, &slot, &e, &templates, &BTreeMap::new())?;
+            module::initialize(cx, &slot, &e, &templates, &BTreeMap::new(), &BTreeMap::new())?;
         }
         let id = e.id.clone();
         let name = e.title.clone();

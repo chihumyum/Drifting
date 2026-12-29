@@ -976,13 +976,13 @@ fn dragging_a_card_on_the_board_changes_the_trees_one_order(cx: &mut TestAppCont
         [one.clone(), two.clone()]
     );
 
-    // 第2章 let go on the top of 第1章: before it, in the act and so in
-    // the tree.
+    // 第2章 let go on the left of 第1章, low on it: before it, in the act and
+    // so in the tree. Cards stand side by side.
     let (at_one, at_two) = (card(cx, &one).unwrap(), card(cx, &two).unwrap());
     drag_card(
         cx,
         at_two.center(),
-        point(at_one.center().x, at_one.top() + px(2.0)),
+        point(at_one.left() + px(4.0), at_one.bottom() - px(2.0)),
         Modifiers::none(),
     );
     wait_book(cx, &lib, &book, "第2章 before 第1章", |b| {
@@ -994,19 +994,41 @@ fn dragging_a_card_on_the_board_changes_the_trees_one_order(cx: &mut TestAppCont
         |cx| matches!((card(cx, &two), card(cx, &one)), (Some(a), Some(b)) if a.left() < b.left()),
     );
 
-    // 第3章, in the second act, let go on the bottom of 第1章: it moves
+    // 第3章, in the second act, let go in the room right of 第1章: it moves
     // house into the first act, after 第1章.
     let (at_one, at_three) = (card(cx, &one).unwrap(), card(cx, &three).unwrap());
     drag_card(
         cx,
         at_three.center(),
-        point(at_one.center().x, at_one.bottom() - px(2.0)),
+        point(at_one.right() + px(3.0), at_one.top() + px(2.0)),
         Modifiers::none(),
     );
     wait_book(cx, &lib, &book, "第3章 in the first act", |b| {
         children(b, &ids.act1)[..3] == [two.clone(), one.clone(), three.clone()]
     });
     assert!(!children(&Book::load(&lib, &book).unwrap(), &act2).contains(&three));
+
+    // The first card let go in the room right of the second: between the
+    // second and the third.
+    wait_until(
+        cx,
+        "第3章 beside 第1章",
+        |cx| matches!((card(cx, &one), card(cx, &three)), (Some(a), Some(b)) if a.right() < b.left()),
+    );
+    let (at_one, at_two) = (card(cx, &one).unwrap(), card(cx, &two).unwrap());
+    drag_card(
+        cx,
+        at_two.center(),
+        point(at_one.right() + px(3.0), at_one.top() + px(12.0)),
+        Modifiers::none(),
+    );
+    wait_book(
+        cx,
+        &lib,
+        &book,
+        "第2章 between 第1章 and 第3章",
+        |b| children(b, &ids.act1)[..3] == [one.clone(), two.clone(), three.clone()],
+    );
 
     // 第4章 let go on 灯塔's card with ⌥ held: hung on the storyline, it
     // lives in the second act still, and its card is there alone.
@@ -2830,6 +2852,7 @@ fn scrolling_embedded_level_display_does_not_bleed_into_outer_page(cx: &mut Test
         },
         level: list_level.clone(),
         surface: DisplaySurface::Page,
+        second: false,
     };
     let board_host = LevelHost {
         page: PageViewHost {
@@ -2840,6 +2863,7 @@ fn scrolling_embedded_level_display_does_not_bleed_into_outer_page(cx: &mut Test
         },
         level: short_board_level.clone(),
         surface: DisplaySurface::Page,
+        second: false,
     };
     let (page, cx) = cx.add_window_view(move |_, cx| {
         let list_display = cx.new(|_| LevelDisplay::new(list_host, Display::List));
@@ -3022,4 +3046,136 @@ fn left_sidebar_toggle_all_tracks_expanded_state_and_reacts_to_single_fold(
     let flat_state = flat_tree.read_with(cx, |t, _| t.collapse_all_state());
     assert!(!flat_state.has_foldable);
     assert!(!flat_state.any_expanded);
+}
+
+/// WIN-019: another book and back, and the list was at its top again.
+#[gpui::test]
+fn the_list_is_where_it_was_when_the_book_comes_back(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = seed();
+    let other = dr_testkit::seed::generate_v3(
+        dr_testkit::seed::Preset::Tiny,
+        dr_testkit::seed::DEFAULT_SEED + 1,
+    )
+    .unwrap();
+    other.write_to(lib.library()).unwrap();
+    let other = other.books[0].book_id().to_string();
+    assert_ne!(other, book);
+    let (ws, cx) = open(cx, &lib, &book);
+    for display in [Display::Compact, Display::List] {
+        let sb = sidebar(&ws, cx);
+        sb.update(cx, |s, cx| {
+            s.select("tab-all", cx);
+            s.choose_unfilled_layout(
+                match display {
+                    Display::List => UnfilledLayout::List,
+                    _ => UnfilledLayout::Compact,
+                },
+                cx,
+            )
+        });
+        drop(sb);
+        shown_as(&ws, cx, display);
+        let tree = tree_of(&ws, cx).unwrap();
+        let (row, folded) = tree.update(cx, |tree, cx| {
+            assert!(tree.rows.len() > 8, "{display:?}: {}", tree.rows.len());
+            tree.scroll_state().scroll_to(gpui::ListOffset {
+                item_ix: 4,
+                offset_in_item: px(3.0),
+            });
+            cx.notify();
+            (tree.rows[4].clone(), tree.folded.clone())
+        });
+        pump(cx);
+        drop(tree);
+        for id in [&other, &book] {
+            ws.update_in(cx, |ws, window, cx| ws.open_book(id, window, cx));
+            wait(&ws, cx, "the book", |ws, _| {
+                ws.book_id == *id && ws.book.v3().is_some()
+            });
+            sidebar(&ws, cx);
+        }
+        shown_as(&ws, cx, display);
+        let tree = tree_of(&ws, cx).expect("the list");
+        tree.read_with(cx, |tree, _| {
+            let at = tree.scroll_state().logical_scroll_top();
+            assert_eq!(tree.rows[at.item_ix], row, "{display:?}");
+            assert_eq!(at.offset_in_item, px(3.0));
+            assert_eq!(tree.folded, folded);
+        });
+    }
+}
+
+/// WIN-019: and with the column split, each half where it was.
+#[gpui::test]
+fn each_half_of_a_split_column_is_where_it_was(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = seed();
+    let other = dr_testkit::seed::generate_v3(
+        dr_testkit::seed::Preset::Tiny,
+        dr_testkit::seed::DEFAULT_SEED + 1,
+    )
+    .unwrap();
+    other.write_to(lib.library()).unwrap();
+    let other = other.books[0].book_id().to_string();
+    let (ws, cx) = open(cx, &lib, &book);
+    let halves = |cx: &mut VisualTestContext| {
+        sidebar(&ws, cx);
+        ws.update(cx, |ws, cx| {
+            ws.left.width = 1000.0;
+            cx.notify();
+        });
+        wait(&ws, cx, "both halves", |ws, _| {
+            ws.v3_sidebar.is_some() && ws.v3_sidebar_secondary.is_some()
+        });
+        let both = ws.read_with(cx, |ws, _| {
+            [&ws.v3_sidebar, &ws.v3_sidebar_secondary].map(|half| half.clone().unwrap())
+        });
+        for half in &both {
+            half.update(cx, |half, cx| {
+                half.select("tab-all", cx);
+                half.choose_unfilled_layout(UnfilledLayout::List, cx);
+            });
+        }
+        let list = |half: &Entity<dr_shell::v3::sidebar::Sidebar>, cx: &App| {
+            let view = half.read(cx).shown_display()?;
+            view.downcast::<LevelDisplay>().ok()
+        };
+        wait_until(cx, "each half's list", |cx| {
+            cx.read(|cx| {
+                both.iter()
+                    .all(|half| list(half, cx).is_some_and(|l| l.read(cx).display == Display::List))
+            })
+        });
+        for _ in 0..4 {
+            pump(cx);
+        }
+        cx.read(|cx| both.map(|half| list(&half, cx).unwrap()))
+    };
+    let lists = halves(cx);
+    for (list, item_ix) in lists.iter().zip([4, 2]) {
+        list.update(cx, |list, cx| {
+            list.scroll_state().scroll_to(gpui::ListOffset {
+                item_ix,
+                offset_in_item: px(3.0),
+            });
+            cx.notify();
+        });
+    }
+    pump(cx);
+    drop(lists);
+    // Twice: what was taken back is left again.
+    for _ in 0..2 {
+        for id in [&other, &book] {
+            ws.update_in(cx, |ws, window, cx| ws.open_book(id, window, cx));
+            wait(&ws, cx, "the book", |ws, _| {
+                ws.book_id == *id && ws.book.v3().is_some()
+            });
+            halves(cx);
+        }
+        let at = halves(cx).map(|list| {
+            list.read_with(cx, |list, _| {
+                list.scroll_state().logical_scroll_top().item_ix
+            })
+        });
+        assert_eq!(at, [4, 2]);
+    }
 }

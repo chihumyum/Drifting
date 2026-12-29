@@ -100,6 +100,10 @@ $faces = @(
   'OFL-1.1.txt'
 )
 $hasAllFonts = ($faces | Where-Object { -not (Test-Path (Join-Path $fontsDir $_)) }).Count -eq 0
+# The licences of what the app is built from.
+$notices = Join-Path $targetDir 'THIRD_PARTY_LICENSES.txt'
+Push-Location $next
+try { & cargo xtask notices $notices; if ($LASTEXITCODE -ne 0) { throw 'the third-party licences could not be written' } } finally { Pop-Location }
 $productName = if ($ReleaseIdentity) { $releaseProductName } else { 'Drifting Next' }
 $installer = Join-Path $Output "$($productName.Replace(' ', '_'))_${version}_windows_${arch}-setup.exe"
 $nsisArgs = @(
@@ -108,6 +112,7 @@ $nsisArgs = @(
   "/DVERSION=$version",
   "/DVERSION_NUMERIC=$numeric",
   "/DEXE_SOURCE=$exe",
+  "/DNOTICES_SOURCE=$notices",
   "/DOUTFILE=$installer"
 )
 if ($ReleaseIdentity) {

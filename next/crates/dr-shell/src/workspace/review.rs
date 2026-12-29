@@ -316,6 +316,10 @@ impl Workspace {
             return;
         };
         let prose = view.prose(cx);
+        if prose.read(cx).selection().spans_chapters() {
+            self.toast_error(crate::t(cx, dr_i18n::keys::v3_review::ONE_ENTRY_ONLY), cx);
+            return;
+        }
         // The document the selection is in.
         let doc = match view {
             PageView::Doc(e) => Some(e.read(cx).doc_id().to_owned()),
@@ -334,9 +338,10 @@ impl Workspace {
         self.show_composer(composer, prose, window, cx);
     }
 
-    /// The selection bar's 添加批注 (F4's `CommentRequested`): the composer on
-    /// that range of `req.doc`, under its last row. `chapter` is the
-    /// document's chapter in `prose` (0 on one document's page).
+    /// The selection bar's 添加批注, or the slash menu's 批注 on the caret's
+    /// paragraph (F4's `CommentRequested`): the composer on that range of
+    /// `req.doc`, under its last row. `chapter` is the document's chapter in
+    /// `prose` (0 on one document's page).
     pub(super) fn on_comment_requested(
         &mut self,
         req: &CommentRequested,
@@ -351,14 +356,20 @@ impl Workspace {
         if self.book.is_empty() {
             return;
         }
-        let selection = prose.read(cx).selection();
-        if selection.chapter != chapter || selection.range() != req.range {
+        if prose.read(cx).selection().chapter != chapter {
             return;
         }
         let locale = crate::Strings::get(cx).locale();
-        if let Some(composer) =
-            CommentComposer::for_prose(&prose, lib, &self.book_id, &req.doc, locale, window, cx)
-        {
+        if let Some(composer) = CommentComposer::on_range(
+            &prose,
+            lib,
+            &self.book_id,
+            &req.doc,
+            (chapter, req.range.clone()),
+            locale,
+            window,
+            cx,
+        ) {
             self.show_composer(composer, prose, window, cx);
         }
     }
@@ -565,6 +576,7 @@ impl Workspace {
             },
         );
         let at = view.read(cx).position();
+        self.wrote_in_text();
         self.composer = Some(Composer {
             view,
             at,

@@ -106,6 +106,8 @@ pub enum Problem {
     WrongApp,
     /// The app's folder is not writable by this user.
     NeedsAdmin,
+    /// The app runs from a disk image: it has to be moved out of it first.
+    ReadOnly,
     /// Writing on this machine failed, or the archive is malformed.
     Local,
 }
@@ -130,6 +132,7 @@ impl UpdateError {
                 InstallError::WrongApp { .. } => Problem::WrongApp,
                 InstallError::WrongVersion { .. } => Problem::Version,
                 InstallError::NeedsAuthorization => Problem::NeedsAdmin,
+                InstallError::ReadOnly => Problem::ReadOnly,
                 InstallError::Archive(_) | InstallError::Io(_) => Problem::Local,
             },
             UpdateError::Io(_) => Problem::Local,
@@ -311,10 +314,15 @@ impl<F: Fetch> Updater<F> {
         Ok(downloaded)
     }
 
-    /// The signature is good, and the file it names is the offered version's.
+    /// The signature is good, the file it names is the offered version's, and
+    /// (on macOS, whose archive can be read) so is the app in it.
     fn verify(&self, path: &Path, update: &Available) -> Result<(), UpdateError> {
         let verified = self.key.verify_file(path, &update.artifact.signature)?;
-        check_signed_version(&verified, &update.version)
+        check_signed_version(&verified, &update.version)?;
+        if self.config.target.os != "windows" {
+            install::check_archive(path, &self.config.bundle_id, &update.version)?;
+        }
+        Ok(())
     }
 }
 
@@ -674,8 +682,7 @@ mod tests {
 
     /// An older release, signed with the real key, offered under a newer
     /// number: the signature names its own version, so it is refused before
-    /// it is kept; and a bundle whose own version differs is refused before
-    /// it is installed.
+    /// it is kept; and so is a bundle whose own version differs.
     #[test]
     fn an_older_signed_release_offered_as_newer_is_refused() {
         let replayed = release(Build {
@@ -705,21 +712,15 @@ mod tests {
         });
         let updater_b = updater(local_manifest(&relabelled), &relabelled.key, "0.2.1");
         let available = newer(&updater_b);
-        let downloaded = updater_b
+        let error = updater_b
             .download(&available, downloads.path(), &mut |_| {})
-            .unwrap();
-        let applications = tempfile::tempdir().unwrap();
-        let installed = write_app(applications.path(), DEV, "v0.2.1", "0.2.1");
-        let error = downloaded.replace_bundle(&installed).unwrap_err();
+            .unwrap_err();
         assert_eq!(error.problem(), Problem::Version, "{error}");
-        assert_eq!(
-            std::fs::read_to_string(installed.join("Contents/MacOS/drifting")).unwrap(),
-            "v0.2.1"
-        );
+        assert_eq!(files_in(downloads.path()), 0);
     }
 
     #[test]
-    fn a_signed_archive_of_another_app_does_not_install() {
+    fn a_signed_archive_of_another_app_is_not_kept() {
         let release = release(Build {
             bundle_id: "com.example.other",
             ..Build::of("0.2.1")
@@ -727,21 +728,15 @@ mod tests {
         let updater = updater(local_manifest(&release), &release.key, "0.2.0");
         let available = newer(&updater);
         let downloads = tempfile::tempdir().unwrap();
-        let downloaded = updater
+        let error = updater
             .download(&available, downloads.path(), &mut |_| {})
-            .unwrap();
-        let applications = tempfile::tempdir().unwrap();
-        let installed = write_app(applications.path(), DEV, "v0.2.0", "0.2.0");
-        let error = downloaded.replace_bundle(&installed).unwrap_err();
+            .unwrap_err();
         assert!(matches!(
             error,
             UpdateError::Install(InstallError::WrongApp { .. })
         ));
         assert_eq!(error.problem(), Problem::WrongApp);
-        assert_eq!(
-            std::fs::read_to_string(installed.join("Contents/MacOS/drifting")).unwrap(),
-            "v0.2.0"
-        );
+        assert_eq!(files_in(downloads.path()), 0);
     }
 
     #[test]

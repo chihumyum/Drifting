@@ -33,6 +33,28 @@
     "withdrawn_one": "이후 {{count}}턴을 되돌렸습니다",
     "withdrawn_other": "이후 {{count}}턴을 되돌렸습니다"
   },
+  "agentContext": {
+    "allSent": "모두 모델에 보냈습니다",
+    "earlier": "이전 대화",
+    "leftOut": "이전 {{count}}개는 모델에 보내지 않았습니다(약 {{saved}} 토큰). 컨텍스트에 들어가지 않습니다",
+    "leftOutNote": "생략 안내"
+  },
+  "agentErrors": {
+    "authentication": "이 모델 제공업체에 연결할 수 없습니다. 키나 로그인이 올바르지 않거나 만료되었습니다. 설정에서 다시 연결하세요.",
+    "balance": "이 모델 제공업체의 잔액을 모두 썼습니다. 충전한 뒤 다시 시도하세요.",
+    "closed": "이번 실행은 이미 멈췄습니다. 여기서 이어서 말하면 됩니다.",
+    "diskFull": "디스크가 가득 차 이 단계가 저장되지 않았습니다. 공간을 비운 뒤 여기서 이어 가세요.",
+    "invalid": "모델의 답변이 불완전해 사용할 수 없습니다. 다시 시도하세요.",
+    "length": "답변이 이 모델이 한 번에 쓸 수 있는 한도에 닿아 뒷부분이 없습니다. 이어서 쓰게 할 수 있습니다.",
+    "network": "모델 제공업체에 연결하지 못했습니다. 네트워크를 확인하고 잠시 후 다시 시도하세요.",
+    "outcomeUnknown": "외부 도구 “{{tool}}”에서 응답이 없어 실행되었는지 알 수 없습니다.",
+    "quota": "요청이 너무 잦거나 이 기간의 한도에 도달했습니다. 잠시 후 다시 시도하세요.",
+    "service": "모델 제공업체 쪽에 오류가 있거나 너무 붐빕니다. 잠시 후 다시 시도하세요.",
+    "unsupported": "이 모델은 이 요청을 처리할 수 없습니다. 내용이 너무 길거나 없는 모델일 수 있습니다."
+  },
+  "agentHistory": {
+    "desc": "이 프로젝트의 모든 Agent 대화입니다. 삭제한 대화는 되돌릴 수 없고 오른쪽 「기록」에서도 사라집니다. 다른 프로젝트에는 영향이 없습니다."
+  },
   "agentImages": {
     "image": "이미지",
     "remove": "이미지 제거",
@@ -44,6 +66,11 @@
   "agentStopped": {
     "overContext": "모델에 보낼 내용이 컨텍스트({{limit}})에 들어가지 않아 보내지 않았습니다. 컨텍스트가 더 긴 모델로 바꾼 뒤 계속하세요.",
     "overContextOwn": "모델에 보낼 내용이 컨텍스트({{limit}})에 들어가지 않아 보내지 않았습니다. 모델이 실제로 더 길게 지원한다면 설정에서 ‘{{field}}’ 값을 실제 길이로 바꾸고, 아니라면 컨텍스트가 더 긴 모델로 바꾼 뒤 계속하세요."
+  },
+  "agentTurn": {
+    "removed": "“{{name}}” 삭제됨",
+    "restore": "복원",
+    "restored": "복원했습니다"
   },
   "aiConsent": {
     "agree": "동의",
@@ -84,11 +111,17 @@
     },
     "title": "모든 프로젝트",
     "transfer": {
+      "exportChanging": "프로젝트가 계속 바뀌고 있어 내보내지 못했습니다. 변경을 멈춘 뒤 다시 시도해 주세요.",
       "exportFailed": "프로젝트를 내보내지 못했습니다. 다시 시도해 주세요.",
+      "exported": "내보냈습니다",
       "importFailed": "프로젝트를 가져오지 못했습니다. 다시 시도해 주세요.",
+      "missingFiles_other": "자료 {{count}}개는 파일이 이 기기에 없어 포함되지 않았습니다:",
       "newer": "더 새로운 Drifting에서 내보낸 프로젝트입니다. 먼저 Drifting을 업데이트하세요.",
       "notProject": "Drifting에서 내보낸 프로젝트가 아닙니다.",
-      "tooLarge": "프로젝트가 너무 커서 가져올 수 없습니다."
+      "tooLarge": "프로젝트가 너무 커서 가져올 수 없습니다.",
+      "noRoom": "클라우드 공간이 부족하여({{quota}} 중 {{used}} 사용) 프로젝트를 가져오지 않았습니다. 필요 없는 첨부 파일이나 프로젝트를 삭제한 뒤 다시 가져오세요.",
+      "wholeLibrary": "이 파일은 프로젝트 하나가 아니라 라이브러리 전체의 백업입니다. 사용하려면 설정 → 로컬 데이터에서 「백업 선택…」을 누르세요.",
+      "unreadable": "읽을 수 없는 {{count}}개는 포함되지 않았습니다: {{names}}."
     },
     "trashEmpty": "최근 삭제한 프로젝트가 없습니다.",
     "trashSub": "프로젝트는 여기에 30일 동안 보관된 뒤 영구 삭제됩니다."
@@ -119,7 +152,7 @@
     }
   },
   "consentCard": {
-    "crashReports": "문제를 수정할 수 있도록 원고 텍스트가 없는 오류 보고서를 전송합니다. 설정 → 로컬 데이터 → 데이터 사용에서 끌 수 있습니다."
+    "crashReports": "문제를 수정할 수 있도록 오류 보고서를 전송합니다. 컴퓨터에서 보내는 충돌 보고서에는 처리 중이던 원고 문장이 조금 섞일 수 있습니다. 설정 → 로컬 데이터 → 데이터 사용에서 끌 수 있습니다."
   },
   "customModule": {
     "countOf": "{{name}} {{count}}개"
@@ -167,7 +200,10 @@
     "empty": "아직 스냅샷이 없습니다",
     "open": "기록 스냅샷…",
     "save": "스냅샷 저장",
-    "title": "기록 스냅샷"
+    "title": "기록 스냅샷",
+    "unreadable": "스냅샷을 읽을 수 없습니다. 지금 내용은 그대로입니다.",
+    "undoChanged": "스냅샷을 복원한 뒤에 다시 바뀌어서 이 단계는 실행 취소할 수 없습니다. 한 번 더 실행 취소하면 그 전 단계를 되돌립니다.",
+    "redoChanged": "복원을 실행 취소한 뒤에 다시 바뀌어서 이 단계는 다시 실행할 수 없습니다."
   },
   "fileSheet": {
     "save": "파일로 저장"
@@ -175,7 +211,8 @@
   "findPanel": {
     "replace": "바꾸기",
     "replaceAll": "모두 바꾸기",
-    "replacePlaceholder": "바꿀 내용…"
+    "replacePlaceholder": "바꿀 내용…",
+    "inTables": "표 안에 {{count}}개 더 있음"
   },
   "import": {
     "v1": {
@@ -234,8 +271,9 @@
           "writing_day_invalid": "날짜나 기기를 읽을 수 없는 집필일은 둘 곳이 없어 가져오지 않았습니다"
         },
         "lossy": {
+          "act_became_pin": "「막」은 타임라인의 눈금 핀이 되었습니다",
           "align_unsupported": "양쪽 맞춤은 왼쪽 맞춤으로 가져왔습니다",
-          "built_in_relation_type_dropped": "기본 제공 「연관」 유형은 가져오지 않았습니다",
+          "built_in_relation_kept": "기본 제공 「연관」은 같은 이름의 일반 관계가 되었고, 그 아래 관계는 모두 가져왔습니다",
           "comment_action_dropped": "없어진 {{product}}의 댓글 동작(수락 / 거절)은 더 이상 가져오지 않습니다",
           "comment_priority_dropped": "댓글의 우선순위는 가져오지 않았습니다(댓글에는 더 이상 우선순위가 없습니다)",
           "entity_link_same_target_overlap": "같은 글자에 같은 대상을 가리키지만 범위가 다른 링크가 두 개 있어, 뒤의 것을 남겼습니다",
@@ -260,6 +298,7 @@
           "task_status_follows_tick": "체크리스트 항목에 연결된 할 일의 상태가 체크와 달라, 항목의 체크를 따랐습니다. 하나씩 아래에 적었습니다",
           "task_todo_link_replaced_by_projection": "체크리스트 항목은 더 이상 이전 버전의 할 일과 따로 연결되지 않고, 자기 체크를 유지한 채 체크리스트 댓글이 되었습니다",
           "template_unreadable": "읽을 수 없는 템플릿은 가져오지 않았습니다(이전 필드는 그대로 남아 있습니다)",
+          "timeline_opened": "타임라인에서 너무 가까운 장의 간격을 벌렸습니다. 순서는 그대로입니다",
           "unknown_block": "새 버전이 모르는 문단 종류는 일반 문단으로 가져왔습니다",
           "unknown_inline": "새 버전이 모르는 인라인 개체를 본문에서 빼고, 원래 모습 그대로 가져오기 기록에 남겼습니다",
           "unknown_mark": "새 버전이 모르는 글자 서식이 있었습니다. 글자는 남기고 서식은 뺐습니다"
@@ -278,10 +317,16 @@
       },
       "notice": {
         "carry_on": "이어서 가져오기",
-        "unfinished": "“{{name}}” 가져오기가 끝나지 않았습니다"
+        "unfinished": "“{{name}}” 가져오기가 끝나지 않았습니다",
+        "sign_in": "이전 버전의 책은 계정에 속해 있습니다. 그 계정으로 로그인하면 가져올 수 있습니다.",
+        "kept_local": "로그인 전에 쓴 프로젝트는 따라오지 않고 이 기기에 남아 있으며, 로그아웃하면 볼 수 있습니다. 계정에 넣으려면 거기서 내보낸 다음 로그인하여 가져오세요.",
+        "in_old_cloud": "이전 버전의 클라우드에 아직 책이 있습니다. 저절로 옮겨지지는 않습니다. 이전 버전을 쓰던 컴퓨터에서 새 버전을 열고 이 계정으로 로그인하면 가져올 수 있습니다.",
+        "left_behind": "이 컴퓨터에 이전 버전의 라이브러리가 남아 있습니다. 동기화되지 않은 글은 여기에 나타나지 않습니다. 꺼내려면 로그아웃하고 ‘Drifting 0.1 가져오기’로 가져온 뒤, 프로젝트를 내보내고 로그인하여 다시 가져오세요.",
+        "unfinished_library": "이전 버전의 라이브러리를 아직 다 가져오지 못했습니다."
       },
       "refused": {
-        "account_has_books": "이 계정에는 이미 책이 있습니다. 동기화만 하면 됩니다."
+        "account_has_books": "이 계정은 새 버전에서 이미 책을 가진 적이 있어 다시 가져올 수 없습니다. 클라우드의 책은 저절로 동기화됩니다. 이 기기의 이전 버전에서 동기화되지 않은 내용은 함께 오지 않습니다. 따로 꺼내려면 로그아웃한 다음 ‘폴더 선택’으로 이 라이브러리를 가져오세요.",
+        "other_account": "다른 계정의 라이브러리입니다. 그 계정으로 로그인한 다음 가져오세요."
       },
       "summary": {
         "account_libraries_left": "폴더의 계정 라이브러리 {{count}}개는 가져오지 않았습니다",
@@ -290,6 +335,19 @@
         "carries_on": "다 가져오지 못했습니다. 이 라이브러리를 다시 가져오면 이어서 가져옵니다",
         "differences": "{{count}}곳이 이전 버전과 완전히 같지 않습니다",
         "from_caches": "본문 {{count}}개를 캐시에서 가져왔습니다. 마지막 몇 초가 빠졌을 수 있습니다"
+      },
+      "failed": {
+        "in_use": "이전 버전의 Drifting이 아직 열려 있습니다. 종료한 뒤 다시 가져오세요.",
+        "newer": "이 0.1 라이브러리는 이 버전이 아는 것보다 새로운 형식입니다. Drifting을 업데이트한 뒤 가져오세요.",
+        "no_space": "디스크 공간이 부족하여 가져오기를 마치지 못했습니다. 공간을 확보한 뒤 다시 가져오세요.",
+        "account_only": "여기 있는 이전 버전 라이브러리는 계정의 것입니다. 그 계정으로 로그인하면 가져올 수 있습니다.",
+        "not_a_library": "이 폴더에는 Drifting 0.1 라이브러리가 없습니다.",
+        "damaged": "이 이전 버전 라이브러리의 파일이 손상되어 읽을 수 없습니다. 원본은 그대로 두었습니다.",
+        "other": "가져오기를 마치지 못했습니다. 이전 버전 라이브러리는 그대로이니 다시 가져올 수 있습니다."
+      },
+      "settings": {
+        "font": "본문 글꼴은 가져오지 못했습니다. 이전 버전에 직접 가져온 글꼴이어서 기본 글꼴을 사용합니다.",
+        "clamped": "「{{name}}」은(는) {{old}}이었지만 새 버전의 범위를 벗어나 {{new}}(으)로 바꿨습니다."
       }
     },
     "v3": {
@@ -297,14 +355,29 @@
       "pending": "가져오기 전에 매핑 선택이 필요합니다",
       "start": "새 보관함으로 가져오기",
       "switching": "완료된 보관함을 여는 중",
-      "title": "새 보관함으로 가져오기"
+      "title": "새 보관함으로 가져오기",
+      "unreadable": "다음 글은 이전 버전에서 손상되어 읽을 수 없습니다:"
     }
   },
   "importDialog": {
     "warnings": {
+      "closedFolders_other": "폴더 {{count}}개를 열 수 없어 그 안의 파일은 목록에 없습니다",
+      "commentsDropped_other": "댓글 {{count}}개는 가져오지 않았습니다",
+      "footnotesDropped_other": "각주 {{count}}개는 가져오지 않았습니다",
+      "formulasDropped_other": "수식 {{count}}개는 가져오지 않았습니다",
       "imagesDropped": "이미지 {{count}}개는 가져오지 않았습니다",
-      "notUtf8": "UTF-8 텍스트가 아니어서 일부 문자를 바꿨습니다"
-    }
+      "propertiesDropped": "파일 맨 앞의 속성은 가져오지 않았습니다",
+      "textBoxesDropped_other": "텍스트 상자 {{count}}개는 가져오지 않았습니다",
+      "unknownEncoding": "이 파일의 문자 인코딩을 알 수 없어 일부 글자가 깨집니다"
+    },
+    "reasons": {
+      "nameTaken": "이미 같은 이름의 항목이 있습니다. 제목을 바꾸세요",
+      "notWord": "Word 문서가 아니거나 파일이 손상되었습니다",
+      "notWritten": "이 프로젝트에 쓰지 못했습니다",
+      "tooLarge": "파일이 너무 큽니다. 나누어서 가져오세요",
+      "unreadable": "이 파일을 읽을 수 없습니다. 파일이 있는지, 읽기 권한이 있는지 확인하세요"
+    },
+    "stop": "중지"
   },
   "k4Book": {
     "book_prose_empty": "책 본문이 아직 없습니다",
@@ -319,18 +392,22 @@
   },
   "k4Pages": {
     "body": "본문",
+    "clearGridConfirm": "플롯 계획의 행·열 이름과 셀 텍스트를 모두 지울까요? 표 구조·크기와 본문은 유지됩니다. 지운 뒤 실행 취소할 수 있습니다.",
     "entries": "항목",
     "h1": "H1",
     "h2": "H2",
     "h3": "H3",
     "invalidValue": "잘못된 값",
     "newPatch": "새 패치",
+    "notStored": "{{where}} 저장되지 않음: {{why}}",
     "quote": "인용",
     "retained": "이전 내용",
     "rule": "구분선",
     "saveFailed": "저장할 수 없음",
     "title": "제목",
-    "unset": "설정 안 됨"
+    "unset": "설정 안 됨",
+    "bodyComing": "이 본문은 아직 클라우드에서 내려받는 중입니다.",
+    "bodyFailed": "이 본문을 클라우드에서 내려받지 못했습니다. 자동으로 다시 시도합니다."
   },
   "libraryOpenFailed": {
     "cause": {
@@ -342,13 +419,15 @@
       "noPermission": "Drifting이 이 폴더를 읽거나 쓸 수 없습니다. 폴더 권한을 확인하세요.",
       "unknown": "피드백을 보내 주세요.",
       "upgradeUnfinished": "이 버전에서 업그레이드하지 못했습니다. 이전 버전의 Drifting을 사용하고 피드백을 보내 주세요.",
-      "upgradedUnopenable": "업그레이드한 라이브러리를 열 수 없습니다. 피드백을 보내 주세요."
+      "upgradedUnopenable": "업그레이드한 라이브러리를 열 수 없습니다. 피드백을 보내 주세요.",
+      "missing": "라이브러리 파일이 없습니다. 백업에서 복원하거나 새 라이브러리를 만들 수 있습니다."
     },
     "feedbackMessage": "{{title}} ({{code}})",
     "keptBeforeUpgrade": "업그레이드 전의 라이브러리를 따로 보관해 두었습니다.",
     "retryUpgrade": "업그레이드 다시 시도",
     "title": "라이브러리를 열지 못했습니다",
-    "unchanged": "라이브러리는 변경되지 않았습니다."
+    "unchanged": "라이브러리는 변경되지 않았습니다.",
+    "startOver": "새 라이브러리 만들기(기존 것은 보관)"
   },
   "mirrorV5": {
     "acknowledgePreserved": "확인",
@@ -366,7 +445,8 @@
     "owned": "다른 Drifting 설치에서 이 폴더를 사용합니다.",
     "readOnly": "읽기 전용 속성을 프로젝트의 값으로 되돌렸습니다.",
     "unknownImage": "이미지가 자료함에 있는 파일을 가리키지 않아 이 줄을 일반 텍스트로 가져왔습니다.",
-    "unsafePath": "프로젝트 폴더의 이 경로에 안전하게 접근할 수 없습니다."
+    "unsafePath": "프로젝트 폴더의 이 경로에 안전하게 접근할 수 없습니다.",
+    "unwritable": "쓸 수 없습니다. 디스크가 가득 찼거나 쓰기 권한이 없습니다."
   },
   "moduleBench": {
     "adopt": "내 모듈에 저장",
@@ -580,6 +660,23 @@
     "title": "관계 만들기"
   },
   "settings": {
+    "agent": {
+      "extensions": {
+        "trouble": {
+          "address": "이 주소는 사용할 수 없습니다. 공개 주소에는 https가 필요하고, http는 이 기기의 서버에만 쓸 수 있습니다.",
+          "changed": "설정이 방금 바뀌었습니다. 다시 열어 확인하세요.",
+          "closed": "연결이 끊겼습니다. 다시 연결하면 쓸 수 있습니다.",
+          "credential": "저장된 비밀 값을 읽을 수 없습니다. 편집해서 다시 입력하세요.",
+          "entries": "환경 변수와 헤더는 한 줄에 하나씩 NAME=value로 쓰고, 이름은 겹치지 않아야 합니다.",
+          "name": "이름을 입력하세요. 너무 길면 안 됩니다.",
+          "other": "잘되지 않았습니다({{detail}}).",
+          "silent": "응답이 없습니다.",
+          "start": "시작하지 못했습니다. 실행 파일, 인수, 작업 디렉터리를 확인하세요. 경로는 절대 경로여야 합니다.",
+          "tools": "연결했지만 도구 목록을 읽을 수 없습니다.",
+          "unreachable": "연결하지 못했습니다. 주소나 명령을 확인하세요. 키가 필요한 서버라면 비밀 값도 확인하세요."
+        }
+      }
+    },
     "appearance": {
       "interface_density": "인터페이스 밀도",
       "interface_density_dense": "촘촘하게",
@@ -611,13 +708,20 @@
     "sync": {
       "backup": {
         "errors": {
-          "legacy": "Drifting 0.1의 백업이라 “가져오기 · Drifting 0.1”로 가져옵니다. 지금은 가져오기를 시작하지 못했습니다. 현재 라이브러리는 변경되지 않았습니다."
-        }
-      }
+          "legacy": "Drifting 0.1의 백업이라 “가져오기 · Drifting 0.1”로 가져옵니다. 지금은 가져오기를 시작하지 못했습니다. 현재 라이브러리는 변경되지 않았습니다.",
+          "noSpace": "디스크 공간이 부족해 작업을 마치지 못했습니다. 현재 라이브러리는 변경되지 않았습니다. 공간을 확보한 뒤 다시 시도하세요."
+        },
+        "unreadable": "읽을 수 없는 {{count}}개는 백업에 포함되지 않았습니다: {{names}}.",
+        "restoreSynced": "이 라이브러리는 계정과 동기화됩니다. 복원한 뒤 클라우드와 병합되어 백업 이후의 변경 사항이 다시 돌아옵니다.",
+        "exportContents": "모든 프로젝트를 원본 이미지, PDF 파일과 함께 하나의 .drifting 파일로 묶습니다. 복원하거나 다른 컴퓨터로 옮길 때 쓸 수 있습니다. 테마, 글자 크기, 단축키 같은 설정은 들어 있지 않습니다."
+      },
+      "synced_title": "작품은 이 기기에 저장되고 계정에도 동기화됩니다.",
+      "synced_sub": "언제든지 읽을 수 있는 사본을 내보낼 수 있습니다."
     },
     "update": {
       "install_failed": "지난번 종료할 때 Drifting {{version}}을 설치하지 못했습니다. 현재 버전은 변경되지 않았으며 다음 종료 때 다시 시도합니다.",
       "install_failed_admin": "지난번 종료할 때 Drifting {{version}}을 설치하지 못했습니다. Drifting이 있는 폴더에 쓸 수 없습니다. 현재 버전은 변경되지 않았습니다.",
+      "install_failed_read_only": "지난번 종료할 때 Drifting {{version}}을 설치하지 못했습니다. Drifting을 디스크 이미지에서 바로 열었습니다. '응용 프로그램' 폴더로 옮긴 다음 거기에서 여세요.",
       "interrupted": "업데이트를 끝까지 내려받지 못해 버렸습니다. 다음 확인 때 다시 내려받습니다.",
       "local_error": "업데이트를 이 컴퓨터에 저장하지 못해 중지했습니다. 현재 버전은 계속 사용할 수 있습니다.",
       "older_offered": "최신 버전입니다. 업데이트 서비스가 제공하는 {{version}}은 이 버전보다 오래되어 설치하지 않습니다.",
@@ -628,11 +732,16 @@
       "restart": "다시 시작하여 업데이트",
       "server_error": "업데이트 서비스에 지금 문제가 있습니다. 나중에 다시 시도해 주세요. 현재 버전은 계속 사용할 수 있습니다."
     },
-    "agentProvider": "제공업체"
+    "agentProvider": "제공업체",
+    "privacy": {
+      "crashReportsDesc": "오류 위치, 버전, 시스템 정보를 유지관리자에게 보내 문제를 진단합니다. 사용자 이름과 환경 변수는 포함하지 않습니다. 컴퓨터에서 보내는 충돌 보고서에는 메모리 일부가 들어 있어, 처리 중이던 원고 문장이 조금 섞일 수 있습니다. 언제든 끌 수 있습니다.",
+      "note_account": "작품은 먼저 이 기기에 저장됩니다. Hosted 동기화를 연결한 경우에만 작품과 원본 자료를 Drifting 서버로 보냅니다. 동기화 중에는 모양·조판·단축키 등의 환경설정도 계정을 따라갑니다. 직접 보낸 피드백과 위 설정을 켠 경우의 오류 진단도 유지관리자에게 전송됩니다. AI 요청은 Drifting을 거치지 않고 기기에서 선택한 제공업체로 직접 전송되며 해당 업체의 데이터·학습 약관이 적용됩니다. 추가한 원격 MCP 확장 기능도 네트워크를 사용합니다."
+    }
   },
   "shell_ui": {
     "add_fact": "항목 추가",
     "back_plain": "뒤로",
+    "disk_full": "디스크가 가득 차서 아직 저장하지 못한 글이 있습니다. 공간을 확보한 뒤 종료하세요.",
     "empty_book_hint": "항목을 만들고 본문을 작성하면 여기에서 전체를 읽을 수 있습니다.",
     "empty_book_title": "아직 본문이 없습니다",
     "fact_key_placeholder": "이름(예: 부제, 장르)",
@@ -640,6 +749,7 @@
     "find_results": "일치 항목",
     "hosted_purge_note": "이 기기와 동기화된 모든 클라우드 기기에서 영구 삭제되며 되돌릴 수 없습니다.",
     "hosted_trash_note": "이 기기와 클라우드에서 제거되며 30일 동안 최근 삭제에서 복원할 수 있습니다.",
+    "link_not_found": "이 링크가 가리키는 내용을 찾을 수 없습니다",
     "menu_about": "{{app}} 정보",
     "menu_bring_all_to_front": "모두 앞으로 가져오기",
     "menu_close_window": "윈도우 닫기",
@@ -663,6 +773,9 @@
     "pick_relation_target": "“{{name}}”에서 연결 중 — 대상 항목 클릭 (Esc로 취소)",
     "preparing_samples": "샘플 프로젝트 준비 중…",
     "project_facts": "작품 정보",
+    "quit_stopped": "종료하지 않았습니다: {{why}}",
+    "quit_unsaved": "저장하지 않고 종료",
+    "quitting": "종료하는 중…",
     "search_hint": "프로젝트 전체를 검색할 키워드를 입력하세요",
     "search_placeholder": "제목, 본문, 필드 및 자료 검색…",
     "single_column": "한 열로 보기",
@@ -670,6 +783,7 @@
     "templates_plain": "템플릿",
     "toggle_comment_marks": "주석 표시 보이기",
     "toggle_entity_links": "항목 링크 활성화",
+    "undo_kept": "그 뒤에 바뀐 부분은 그대로 두었습니다",
     "unpin_island": "위치 고정 해제",
     "unsplit": "분할 닫기",
     "words_short": "{{count}}자"
@@ -801,7 +915,8 @@
     "sourceDefault": "기본값",
     "sourceOverride": "재정의 · {{name}}",
     "sourceTemplate": "템플릿 · {{name}} · {{level}}",
-    "thisLevel": "이 계층"
+    "thisLevel": "이 계층",
+    "titleTaken": "저장되지 않음: “{{name}}”은(는) 이미 “{{other}}”의 이름 또는 별칭입니다."
   },
   "v3Review": {
     "backToReview": "검토로 돌아가기",
@@ -833,7 +948,12 @@
     "unlocated": "원래 위치를 찾을 수 없음",
     "viewOriginal": "원문 보기",
     "wholeFile": "파일 전체",
-    "writeComment": "메모 작성"
+    "writeComment": "메모 작성",
+    "oneEntryOnly": "댓글은 한 항목의 글에만 달 수 있습니다.",
+    "goneElsewhere": "이 댓글은 다른 곳에서 삭제되었습니다.",
+    "saveAsNew": "새 댓글로 저장",
+    "dropWords": "버리기",
+    "unsavedComment": "검토에 저장되지 않은 댓글이 있습니다. 먼저 처리해 주세요."
   },
   "v3Settings": {
     "codeCopied": "복사됨",
@@ -1007,7 +1127,17 @@
     "usageCount_other": "{{count}}곳",
     "usedIn": "사용처",
     "viewList": "목록",
-    "viewMasonry": "폭포형"
+    "viewMasonry": "폭포형",
+    "keptHere": "64MB를 넘어 동기화되지 않습니다. 이 기기에만 있습니다.",
+    "keptElsewhere": "64MB를 넘어 동기화되지 않습니다. 파일은 다른 기기에 있습니다.",
+    "notCopied": "복사하지 못했습니다.",
+    "notPasted": "붙여넣지 못했습니다.",
+    "cannotOpen": "이 파일을 열 수 없습니다.",
+    "gone": "파일이 더 이상 없습니다",
+    "notPictureOrPdf": "이미지나 PDF가 아닙니다",
+    "unreadable": "이미지가 손상되어 읽을 수 없습니다",
+    "someSkipped": "파일 {{count}}개를 추가하지 못했습니다: {{names}}",
+    "lockedPdf": "이 PDF에는 비밀번호가 있어 여기에서 열 수 없습니다."
   },
   "v5Fill": {
     "attached": "연결 대상",
@@ -1044,8 +1174,11 @@
     "description": "설명",
     "direction": "단방향 또는 양방향",
     "duplicatePair": "‘{{pair}}’이(가) 이미 다른 행에 있습니다.",
+    "find": "관계·항목 찾기",
+    "gone": "이 관계는 이미 삭제되었습니다.",
     "kinds_other": "{{count}}종",
     "newRelation": "새 관계",
+    "noneHere": "이 페이지와 관련된 관계가 없습니다.",
     "pairs_other": "{{count}}쌍",
     "removeEntry": "‘{{name}}’ 빼기",
     "swapSides": "양쪽 바꾸기",
@@ -1136,6 +1269,31 @@
     "timeline": {
       "body": "페이지 아래에서 올라와 연결된 항목을 보기별로 배치합니다.",
       "title": "하단 패널"
+    }
+  },
+  "exportShortfall": {
+    "discarded_other": "{{count}}개는 폐기되어 내보내지 않음",
+    "images_other": "이미지 {{count}}개가 이 컴퓨터에 없어 내보내지 않았습니다:",
+    "undrawn": "다음 글자를 표시할 글꼴이 없어 PDF에서는 빈 상자로 나옵니다: {{letters}}"
+  },
+  "feedback": {
+    "retry": "다시 시도",
+    "tooLong": "5,000자를 넘어 보낼 수 없습니다"
+  },
+  "notifications": {
+    "settingsUnreadable": "설정 파일을 읽을 수 없어 기본 설정을 사용 중입니다. 원래 파일은 “{{file}}”(으)로 보관했습니다.",
+    "rescued": {
+      "under": "‘{{from}}’은(는) 완전히 삭제되었습니다. 그때 다른 기기에서 쓰던 것은 남아 있으며 ‘{{home}}’(으)로 옮겼습니다: {{titles}}.",
+      "outermost": "‘{{from}}’은(는) 완전히 삭제되었습니다. 그때 다른 기기에서 쓰던 것은 남아 있으며 맨 위로 옮겼습니다: {{titles}}.",
+      "lost": "완전히 삭제되어 아직 동기화되지 않은 변경 내용은 남지 않았습니다: {{titles}}."
+    },
+    "gone": {
+      "trashed": "“{{title}}”을(를) 최근 삭제 항목으로 옮겼습니다.",
+      "purged": "“{{title}}”이(가) 영구 삭제되었습니다.",
+      "trashedElsewhere": "다른 기기에서 “{{title}}”을(를) 최근 삭제 항목으로 옮겼습니다.",
+      "purgedElsewhere": "다른 기기에서 “{{title}}”을(를) 영구 삭제했습니다.",
+      "trashedByAgent": "Agent가 “{{title}}”을(를) 최근 삭제 항목으로 옮겼습니다.",
+      "purgedByAgent": "Agent가 “{{title}}”을(를) 영구 삭제했습니다."
     }
   }
 }

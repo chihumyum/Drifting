@@ -6,7 +6,10 @@ use std::ops::Range;
 
 use gpui::Pixels;
 
-use crate::layout::{Affinity, BookPos, BookRange};
+use crate::{
+    layout::{Affinity, BookPos, BookRange},
+    text::TextOp,
+};
 
 /// The selection; offsets are scalars in their chapter's text. `chapter` is
 /// the head's (the caret's) chapter, `anchor_chapter` the anchor's; they
@@ -103,6 +106,18 @@ impl Selection {
         BookRange {
             start: self.start(),
             end: self.end(),
+        }
+    }
+
+    /// Moves the ends that are in `chapter` over what changed there.
+    pub(crate) fn follow(&mut self, chapter: usize, ops: &[TextOp]) {
+        for op in ops {
+            if self.anchor_chapter == chapter {
+                self.anchor = op.transform(self.anchor);
+            }
+            if self.chapter == chapter {
+                self.head = op.transform(self.head);
+            }
         }
     }
 

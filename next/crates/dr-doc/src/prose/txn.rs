@@ -146,6 +146,9 @@ impl<'a> ProseTxn<'a> {
     /// ([`Self::split`]), so pasted paragraphs get fresh block ids. Returns
     /// the caret after the inserted text.
     pub fn insert_paragraphs(&mut self, pos: usize, s: &str) -> Result<usize> {
+        if s.contains(PARAGRAPH_END) && self.is_plain_empty_paragraph(pos)? {
+            return self.fill_paragraph(pos, s);
+        }
         let mut caret = pos;
         for (i, line) in s.split(PARAGRAPH_END).enumerate() {
             if i > 0 {
@@ -155,6 +158,68 @@ impl<'a> ProseTxn<'a> {
             caret += line.chars().count();
         }
         Ok(caret)
+    }
+
+    /// Whether the paragraph at `pos` is empty and text written there takes
+    /// no inline mark.
+    fn is_plain_empty_paragraph(&self, pos: usize) -> Result<bool> {
+        self.check_insert_pos(pos)?;
+        let plain = |at: usize| {
+            self.view
+                .raw_attrs_at(at)
+                .keys()
+                .all(|k| block::is_block_key(k))
+        };
+        Ok(self.newline_at_or_after(pos)? == pos
+            && self.view.paragraph_start(pos) == pos
+            && plain(pos)
+            && (pos == 0 || plain(pos - 1)))
+    }
+
+    /// The same paragraphs as a [`Self::split`] per line, with the text in
+    /// one piece and each newline marked once. A split per line marks the
+    /// last newline again every time and Loro keeps every mark it had, so
+    /// the time grew with the square of the lines: minutes for a novel.
+    fn fill_paragraph(&mut self, pos: usize, s: &str) -> Result<usize> {
+        if s.contains(OBJECT_CHAR) {
+            return Err(DocError::ObjectCharInText);
+        }
+        let (mut id, mut attrs) = self.view.newline_block(pos);
+        self.view.text.insert(pos, s)?;
+        let mut at = pos;
+        let mut marks = Vec::new();
+        let mut lines = s.split(PARAGRAPH_END).peekable();
+        while let Some(line) = lines.next() {
+            let len = line.chars().count();
+            at += len;
+            if lines.peek().is_none() {
+                break;
+            }
+            let fresh = self.fresh_block_id(at)?;
+            let below = attrs.inherited_at_end();
+            if len > 0 {
+                marks.push((at, id.replace(fresh), std::mem::replace(&mut attrs, below)));
+            } else {
+                marks.push((at, Some(fresh), below));
+            }
+            at += 1;
+        }
+        marks.push((at, id, attrs));
+        // The middle one first, then the middle of each half: for the event
+        // of this edit Loro cuts the text at every mark and counts what is
+        // left of the piece it cut. From one end that is the whole rest of
+        // the text each time (a novel of a million characters: minutes).
+        let mut parts = std::collections::VecDeque::from([marks.as_slice()]);
+        while let Some(part) = parts.pop_front() {
+            if part.is_empty() {
+                continue;
+            }
+            let (before, rest) = part.split_at(part.len() / 2);
+            let (newline, id, attrs) = &rest[0];
+            self.set_newline(*newline, id.as_ref(), attrs)?;
+            parts.extend([before, &rest[1..]]);
+        }
+        Ok(at)
     }
 
     /// Copy the whole of `from` (a template, `template:` document) in front
@@ -605,12 +670,43 @@ impl<'a> ProseTxn<'a> {
         }
         let s: String = [OBJECT_CHAR, PARAGRAPH_END].iter().collect();
         self.view.text.insert(para_start, &s)?;
-        self.view
-            .text
-            .mark(para_start..para_start + 1, inline::EMBED, id.as_str())?;
         let nl = para_start + 1;
         let fresh = self.fresh_block_id(nl)?;
         self.set_newline(nl, Some(&fresh), &BlockAttrs::default())?;
+        self.write_embed(para_start, id, kind)
+    }
+
+    /// Makes the empty paragraph that starts at `para_start` an embed's (a
+    /// paste leaves one for each): its placeholder goes in and its entry is
+    /// written; the paragraph's own block id and attributes stay. Returns a
+    /// writer for a table's structure (unused for a file embed).
+    pub fn fill_embed(
+        &mut self,
+        para_start: usize,
+        id: &EmbedId,
+        kind: &EmbedKind,
+    ) -> Result<TableWriter> {
+        self.check_insert_pos(para_start)?;
+        if self.view.paragraph_start(para_start) != para_start
+            || self.view.next_newline(para_start) != Some(para_start)
+        {
+            return Err(DocError::BadRange {
+                start: para_start,
+                end: para_start,
+                len: self.len(),
+            });
+        }
+        self.view
+            .text
+            .insert(para_start, &OBJECT_CHAR.to_string())?;
+        self.write_embed(para_start, id, kind)
+    }
+
+    /// The mark of the placeholder at `at` and the entry of embed `id`.
+    fn write_embed(&mut self, at: usize, id: &EmbedId, kind: &EmbedKind) -> Result<TableWriter> {
+        self.view
+            .text
+            .mark(at..at + 1, inline::EMBED, id.as_str())?;
         let entry = self.view.embeds.ensure_mergeable_map(id.as_str())?;
         match kind {
             EmbedKind::Table => {

@@ -530,7 +530,7 @@ fn the_bottom_fill_has_no_height_grip_and_its_edges_drag_the_sidebars(cx: &mut T
         "filled, the height is not dragged"
     );
     let widths = |cx: &mut VisualTestContext| {
-        view.read_with(cx, |ws, _| (ws.left.width, ws.right.width, ws.filled()))
+        view.read_with(cx, |ws, _| (ws.left.drawn, ws.right.drawn, ws.filled()))
     };
     let (left, right, _) = widths(cx);
 

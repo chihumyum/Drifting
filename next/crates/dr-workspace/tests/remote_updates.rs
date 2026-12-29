@@ -278,3 +278,70 @@ fn an_update_with_no_operations_only_makes_the_document_known() {
         Err(StoreError::OtherDocument(_))
     ));
 }
+
+/// Two devices fill in different slips of one plot grid while apart: both
+/// stay, and so does a row renamed on one of them.
+#[test]
+fn different_cells_of_one_plot_grid_written_apart_both_stay() {
+    let (a, b) = (env(), env());
+    let book = a.book();
+    let chapter =
+        acceptance::novel_entry(a.ws(), &book, "tpl-chapter", "第一章", None)["id"].clone();
+    let at = json!({"book": book, "entry": chapter, "module": "mod-plot-grid"});
+    let read = |e: &Env| e.out("module.read", at.clone())["grid"].clone();
+    let put = |e: &Env, grid: serde_json::Value| {
+        let mut input = at.clone();
+        input["grid"] = grid;
+        e.call("module.put_grid", input);
+    };
+    let mut grid = read(&a);
+    let (rows, columns) = (grid["rows"].clone(), grid["columns"].clone());
+    let cell = |r: usize, c: usize, text: &str| json!({"row": rows[r]["id"], "column": columns[c]["id"], "text": text});
+    grid["cells"] = json!([
+        cell(0, 0, "x"),
+        cell(0, 1, "x"),
+        cell(1, 0, "x"),
+        cell(1, 1, "x")
+    ]);
+    put(&a, grid);
+    let send = |from: &Env, to: &Env| {
+        for doc in from.ws().library().syncable_docs().unwrap() {
+            let updates = updates(from.ws().library(), &doc.doc_id);
+            apply_remote_updates(Some(to.ws()), to.ws().library(), &doc, updates).unwrap();
+        }
+    };
+    send(&a, &b);
+
+    let write = |e: &Env, r: usize, c: usize, text: &str, label: Option<&str>| {
+        let mut grid = read(e);
+        for cell in grid["cells"].as_array_mut().unwrap() {
+            if cell["row"] == rows[r]["id"] && cell["column"] == columns[c]["id"] {
+                cell["text"] = json!(text);
+            }
+        }
+        if let Some(label) = label {
+            grid["rows"][0]["label"] = json!(label);
+        }
+        put(e, grid);
+    };
+    write(&a, 0, 0, "这台写的", None);
+    write(&b, 1, 1, "那台写的", Some("改过的行名"));
+    send(&a, &b);
+    send(&b, &a);
+    let merged = read(&a);
+    assert_eq!(merged, read(&b));
+    let text = |r: usize, c: usize| {
+        merged["cells"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|cell| cell["row"] == rows[r]["id"] && cell["column"] == columns[c]["id"])
+            .unwrap()["text"]
+            .clone()
+    };
+    assert_eq!(
+        [text(0, 0), text(0, 1), text(1, 0), text(1, 1)],
+        ["这台写的", "x", "x", "那台写的"]
+    );
+    assert_eq!(merged["rows"][0]["label"], "改过的行名");
+}

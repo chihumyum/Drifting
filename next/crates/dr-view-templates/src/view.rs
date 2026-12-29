@@ -843,7 +843,7 @@ impl TemplateEditor {
             module.config.aliases_field = None;
         }
     }
-    fn picker(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn picker(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (which, at) = self.picker.clone()?;
         let values: Vec<&str> = match which {
             Picker::Add => self.addable(),
@@ -869,6 +869,11 @@ impl TemplateEditor {
         }
         let theme = Theme::of(window, cx);
         menu = self.my_modules_menu(menu, &theme, cx);
+        let close = cx.listener(|this, _: &(), _, cx| {
+            this.picker = None;
+            cx.notify();
+        });
+        let escape = overlay::escape("k5-menu-esc", window, cx, close);
         let list = scroll_y("k5-menu-scroll")
             .max_h(px(560.))
             .occlude()
@@ -876,6 +881,7 @@ impl TemplateEditor {
                 this.picker = None;
                 cx.notify();
             }))
+            .child(escape)
             .child(menu);
         Some(if self.in_dialog() {
             overlay::float_in_dialog(Place::Point(at), list).into_any_element()
@@ -1051,18 +1057,12 @@ impl TemplateEditor {
                     .child(
                         div()
                             .id(SharedString::from(format!("k5-in-book-toggle-{mid}")))
-                            .role(gpui::Role::CheckBox)
-                            .aria_label(switch_label.clone())
-                            .aria_toggled(if on {
-                                gpui::Toggled::True
-                            } else {
-                                gpui::Toggled::False
-                            })
                             .child(
                                 Switch::new(
                                     SharedString::from(format!("k5-in-book-switch-{mid}")),
                                     on,
                                 )
+                                .label(switch_label.clone())
                                 .on_change(move |value, _, cx| {
                                     entity.update(cx, |this, cx| {
                                         if let Some(m) =
@@ -1224,6 +1224,24 @@ impl Render for TemplateEditor {
         if let Some(rgb) = parsed_color {
             mark_symbol = mark_symbol.color(rgb);
         }
+        // Beside the button that was pressed: the page's foot may be far
+        // below.
+        let refused = self.error.map(|conflict| {
+            if conflict {
+                k::CONFLICT
+            } else {
+                common::SAVE_FAILED
+            }
+        });
+        let status = if self.saving {
+            common::SAVING
+        } else if let Some(refused) = refused {
+            refused
+        } else if self.dirty() {
+            k::UNSAVED
+        } else {
+            k::SAVED
+        };
         let head = div()
             .debug_selector(|| "k5-head".into())
             .flex()
@@ -1250,27 +1268,15 @@ impl Render for TemplateEditor {
                 div()
                     .id("k5-status")
                     .role(gpui::Role::Status)
-                    .aria_label(t(
-                        cx,
-                        if self.saving {
-                            common::SAVING
-                        } else if self.dirty() {
-                            k::UNSAVED
-                        } else {
-                            k::SAVED
-                        },
-                    ))
-                    .text_color(p.ink(4).solid())
-                    .child(t(
-                        cx,
-                        if self.saving {
-                            common::SAVING
-                        } else if self.dirty() {
-                            k::UNSAVED
-                        } else {
-                            k::SAVED
-                        },
-                    )),
+                    .aria_label(t(cx, status))
+                    .when(refused.is_some(), |el| {
+                        el.debug_selector(|| "k5-refused".into())
+                    })
+                    .text_color(match refused {
+                        Some(_) if !self.saving => p.danger.solid(),
+                        _ => p.ink(4).solid(),
+                    })
+                    .child(t(cx, status)),
             )
             .child(
                 Button::new("k5-restore", t(cx, k::RESTORE))
@@ -1295,21 +1301,16 @@ impl Render for TemplateEditor {
                 div()
                     .id("k5-toggle-level")
                     .debug_selector(|| "k5-toggle-level".into())
-                    .role(gpui::Role::CheckBox)
-                    .aria_label(t(cx, k::LEVEL))
-                    .aria_toggled(if level_on {
-                        gpui::Toggled::True
-                    } else {
-                        gpui::Toggled::False
-                    })
-                    .child(Switch::new("k5-switch-level", level_on).on_change(
-                        move |value, _, cx| {
-                            entity.update(cx, |this, cx| {
-                                this.draft.level = value;
-                                cx.notify();
-                            })
-                        },
-                    )),
+                    .child(
+                        Switch::new("k5-switch-level", level_on)
+                            .label(t(cx, k::LEVEL))
+                            .on_change(move |value, _, cx| {
+                                entity.update(cx, |this, cx| {
+                                    this.draft.level = value;
+                                    cx.notify();
+                                })
+                            }),
+                    ),
             )
             .child(t(cx, k::LEVEL))
             .child(
@@ -1332,23 +1333,16 @@ impl Render for TemplateEditor {
             .items_center()
             .gap(px(rail.pad_x))
             .child(
-                div()
-                    .id("k5-toggle-linkable")
-                    .role(gpui::Role::CheckBox)
-                    .aria_label(t(cx, k::LINKABLE))
-                    .aria_toggled(if linkable_on {
-                        gpui::Toggled::True
-                    } else {
-                        gpui::Toggled::False
-                    })
-                    .child(Switch::new("k5-switch-linkable", linkable_on).on_change(
-                        move |value, _, cx| {
+                div().id("k5-toggle-linkable").child(
+                    Switch::new("k5-switch-linkable", linkable_on)
+                        .label(t(cx, k::LINKABLE))
+                        .on_change(move |value, _, cx| {
                             entity.update(cx, |this, cx| {
                                 this.draft.linkable = value;
                                 cx.notify();
                             })
-                        },
-                    )),
+                        }),
+                ),
             )
             .child(t(cx, k::LINKABLE));
         let has_color = self
@@ -1471,16 +1465,6 @@ impl Render for TemplateEditor {
                 content = content.child(self.actions(window, cx));
             }
             content = content.child(self.guidance(window, cx));
-        }
-        if let Some(conflict) = self.error {
-            content = content.child(div().text_color(p.danger.solid()).child(t(
-                cx,
-                if conflict {
-                    k::CONFLICT
-                } else {
-                    common::SAVE_FAILED
-                },
-            )));
         }
         let body = scroll_y("k5-body")
             .track_scroll(&self.scroll)

@@ -3,7 +3,7 @@
 use dr_i18n::keys::common;
 use dr_i18n::keys::relation_graph as k;
 use dr_model::{shared::normalize_relation_type_name, v3::RelationDirection};
-use dr_shell::strings::t;
+use dr_shell::strings::{hint, t};
 use dr_ui::{
     Theme,
     components::{Button, paper, scroll_y},
@@ -135,7 +135,7 @@ impl ElementOverview {
             direction: PairDirection::Forward,
         });
         self.relation_error = false;
-        let placeholder = t(cx, k::NAME);
+        let placeholder = hint(k::NAME);
         let field =
             cx.new(|cx| TextField::new("se-relation-name", window, cx).placeholder(placeholder));
         self.relation_field_sub =

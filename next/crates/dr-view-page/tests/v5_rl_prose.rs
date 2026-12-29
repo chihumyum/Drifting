@@ -408,6 +408,16 @@ fn an_entry_page_draws_across_body_modules_at_the_pointed_occurrence(cx: &mut Te
         (label.center().x - px(x)).abs() <= px(1.) && (label.center().y - px(y)).abs() <= px(1.),
         "the label follows the exact hovered source and the nearest target: {label:?}, {x}, {y}"
     );
+    // With a screen reader on, the names are laid out after the prose has let
+    // go of the rows it painted: they stay between them (X-ent2-8: a name went
+    // to the middle of its line, over the words there).
+    vcx.simulate_accessibility_activation();
+    draw(&mut vcx);
+    draw(&mut vcx);
+    let again = vcx.debug_bounds(selectors[0]).unwrap();
+    let middle = curve.at(0.5).1;
+    assert!((middle - y).abs() > 2., "{middle}, {y}");
+    assert_eq!(again, label);
 
     editors[0].update(&mut vcx, |_, cx| {
         cx.emit(DecorationEvent::Pointed { ids: Vec::new() })

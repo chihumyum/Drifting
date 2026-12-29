@@ -56,6 +56,8 @@ pub struct TreeNode {
     pub mark: Option<String>,
     pub color: Option<String>,
     pub level: bool,
+    /// Its writing status is 「已弃用」.
+    pub discarded: bool,
     pub children: Vec<TreeNode>,
     /// Entries hung on this one (its 「收别处的条目」 on), in its member
     /// order, listed after the ones living under it as the left sidebar's
@@ -70,6 +72,9 @@ pub struct Outline {
     pub title: String,
     pub has_book: bool,
     pub entries: Vec<Entry>,
+    /// The entries with book prose left out of `entries` because their
+    /// writing status is 「已弃用」, in book order.
+    pub discarded: Vec<String>,
     pub tree: Vec<TreeNode>,
 }
 
@@ -151,6 +156,7 @@ fn build_tree(
                         .effective_template(templates)
                         .and_then(|t| t.color.clone()),
                     level: member.is_level(),
+                    discarded: is_entry_discarded(member, templates),
                     children: Vec::new(),
                     hung: Vec::new(),
                 })
@@ -161,6 +167,7 @@ fn build_tree(
                 mark: entry.effective_mark(templates).map(str::to_owned),
                 color: tpl.and_then(|t| t.color.clone()),
                 level: entry.is_level(),
+                discarded: is_entry_discarded(entry, templates),
                 children,
                 hung,
             }
@@ -218,10 +225,13 @@ pub fn outline(ws: &Workspace, book: &str) -> Result<Outline> {
             let structure = view.structure_snapshot();
             let has_book = structure.project().book.is_some();
             let templates = structure.templates_map();
-            let entries: Vec<Entry> = structure
+            let (discarded, kept): (Vec<_>, Vec<_>) = structure
                 .book_sequence()
                 .into_iter()
-                .filter(|e| !e.prose.is_empty() && !is_entry_discarded(e.entry, templates))
+                .filter(|e| !e.prose.is_empty())
+                .partition(|e| is_entry_discarded(e.entry, templates));
+            let entries: Vec<Entry> = kept
+                .into_iter()
                 .map(|e| Entry {
                     id: e.entry.id.to_string(),
                     title: e.entry.title.clone(),
@@ -235,6 +245,7 @@ pub fn outline(ws: &Workspace, book: &str) -> Result<Outline> {
                 title: meta.name,
                 has_book,
                 entries,
+                discarded: discarded.iter().map(|e| e.entry.id.to_string()).collect(),
                 tree,
             })
         })
@@ -691,6 +702,14 @@ fn load_tree_context(view: &BookViewV3, live_assets: Arc<HashMap<AssetId, Asset>
     }
 }
 
+/// Notes a picture that is left out: by its name, else its caption.
+fn lose(lost: &Mutex<Vec<String>>, name: &str, caption: &str) {
+    let name = Some(crate::convert::one_line(name)).filter(|n| !n.is_empty());
+    if let Ok(mut lost) = lost.lock() {
+        lost.push(name.unwrap_or_else(|| clamp_caption(caption)));
+    }
+}
+
 fn resolve_asset_block(
     asset_id: &AssetId,
     caption: &str,
@@ -698,6 +717,7 @@ fn resolve_asset_block(
     image_cache: &Mutex<HashMap<AssetId, Option<Cover>>>,
     lib: &dr_store::Library,
     book_key: &str,
+    lost: &Mutex<Vec<String>>,
 ) -> Option<Block> {
     let asset = live_assets.get(asset_id)?;
     match asset.kind {
@@ -745,7 +765,11 @@ fn resolve_asset_block(
                     }
                     loaded
                 }
-            }?;
+            };
+            let Some(cover) = cover else {
+                lose(lost, &asset.name, caption);
+                return None;
+            };
             Some(Block::Image {
                 media_type: cover.media_type,
                 data: cover.data,
@@ -896,6 +920,8 @@ pub fn read_manuscript(
         .into_iter()
         .map(|d| d.doc_id)
         .collect();
+    let lost_here: Arc<Mutex<Vec<String>>> = Arc::default();
+    let mut lost = Vec::new();
     let mut sections = Vec::with_capacity(plans.len());
     for plan in plans {
         let mut blocks = Vec::new();
@@ -910,6 +936,7 @@ pub fn read_manuscript(
                         &image_cache,
                         ws.library(),
                         book,
+                        &lost_here,
                     ) {
                         blocks.push(block);
                     }
@@ -922,6 +949,7 @@ pub fn read_manuscript(
                     let done_todos = Arc::clone(&done_todos);
                     let live_assets = Arc::clone(&live_assets);
                     let image_cache = Arc::clone(&image_cache);
+                    let lost_here = Arc::clone(&lost_here);
                     let lib = ws.library().clone();
                     let book_key = book.to_owned();
                     let handle = match ws.library().open_doc(&id, OpenDoc::Existing) {
@@ -949,6 +977,7 @@ pub fn read_manuscript(
                                         &image_cache,
                                         &lib,
                                         &book_key,
+                                        &lost_here,
                                     )
                                 };
                             Ok::<_, ExportError>(crate::convert::blocks_with_context(
@@ -962,6 +991,17 @@ pub fn read_manuscript(
                 }
             }
         }
+        lost.extend(
+            lost_here
+                .lock()
+                .map(|mut names| std::mem::take(&mut *names))
+                .unwrap_or_default()
+                .into_iter()
+                .map(|name| crate::LostImage {
+                    name,
+                    chapter: plan.title.clone(),
+                }),
+        );
         sections.push(Section::Chapter {
             title: plan.title,
             show_title: options.chapter_titles,
@@ -983,5 +1023,6 @@ pub fn read_manuscript(
         preferred_font: preferred_font.filter(|f| !f.trim().is_empty()),
         cover: options.cover.clone(),
         sections,
+        lost,
     })
 }

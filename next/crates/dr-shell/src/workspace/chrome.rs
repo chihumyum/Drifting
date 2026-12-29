@@ -8,7 +8,7 @@
 
 use dr_ui::{
     Theme,
-    components::{IconButton, overlay},
+    components::{IconButton, overlay, tooltip},
     glass::{self, Kind, Mode, Spec, Tone},
     sand::{self, Icon, MoonOutline},
     tokens::glass as g,
@@ -549,7 +549,8 @@ fn moon_pair(
         .h(px(g::ROUND))
         .cursor_pointer()
         .role(gpui::Role::Button)
-        .aria_label(cresc_label)
+        .aria_label(cresc_label.clone())
+        .tooltip(tooltip(cresc_label))
         .on_hover(cx.listener(move |ws, &hovered, _, cx| {
             let next = if hovered {
                 Some(cresc_half)
@@ -586,10 +587,11 @@ fn moon_pair(
         .w(px(half_w))
         .h(px(g::ROUND))
         .role(gpui::Role::Button)
-        .aria_label(full_label);
+        .aria_label(full_label.clone());
     if can_fill {
         full_hit = full_hit
             .cursor_pointer()
+            .tooltip(tooltip(full_label))
             .on_hover(cx.listener(move |ws, &hovered, _, cx| {
                 let next = if hovered {
                     Some(full_half)
@@ -728,16 +730,24 @@ pub(super) fn cluster(
         });
     // A phone has the search's field in this place.
     let search = (!dr_ui::touch::is_phone(cx)).then(|| {
-        puts_projects_away(div().flex_none().flex(), cx).child(
-            seat(
-                IconButton::new("search", Icon::Search)
-                    .label(t(cx, keys::settings::keys::actions::global_search::LABEL))
-                    .selected(ws.search.is_some()),
+        puts_projects_away(div().flex_none().flex(), cx)
+            // The press puts an open search away as one outside it: the
+            // click after it does not open it again.
+            .capture_any_mouse_down(cx.listener(|ws, _, _, _| {
+                ws.search_pressed_away = ws.search.is_some();
+            }))
+            .child(
+                seat(
+                    IconButton::new("search", Icon::Search)
+                        .label(t(cx, keys::settings::keys::actions::global_search::LABEL))
+                        .selected(ws.search.is_some()),
+                )
+                .on_click(cx.listener(|ws, _, window, cx| {
+                    if !std::mem::take(&mut ws.search_pressed_away) {
+                        window.dispatch_action(Box::new(crate::actions::GlobalSearch), cx)
+                    }
+                })),
             )
-            .on_click(|_, window, cx| {
-                window.dispatch_action(Box::new(crate::actions::GlobalSearch), cx)
-            }),
-        )
     });
     div()
         .flex()

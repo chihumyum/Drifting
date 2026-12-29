@@ -156,6 +156,8 @@ pub(crate) struct TourView {
     shown_any: bool,
     focus: FocusHandle,
     focused_step: Option<usize>,
+    /// The author asked for the step that comes up next.
+    walked: bool,
     /// What had the keyboard before the card took it.
     before: Option<FocusHandle>,
 }
@@ -199,6 +201,7 @@ impl TourView {
             shown_any: false,
             focus: cx.focus_handle(),
             focused_step: None,
+            walked: false,
             before: None,
         }
     }
@@ -283,6 +286,7 @@ impl TourView {
             self.finish(window, cx);
         } else {
             self.forward = forward;
+            self.walked = true;
             self.index = if forward {
                 self.index + 1
             } else {
@@ -510,29 +514,12 @@ impl TourView {
             });
         let view = cx.entity();
         let (skip, back, next) = (view.clone(), view.clone(), view);
-        let actions = div()
-            .relative()
-            .mx(px(m::HOVER_CARD_PAD))
-            .pt(px(space::S3))
-            .pb(px(space::S4))
-            .border_t(px(m::SEPARATOR))
-            .border_color(p.hairline())
+        let turns = div()
+            .ml_auto()
+            .flex_none()
             .flex()
             .flex_row()
-            .items_center()
             .gap(px(space::S2))
-            .child(
-                Button::new("tour-skip", t(cx, keys::guide::SKIP))
-                    .text()
-                    .small()
-                    .on_click(move |_, window, cx| {
-                        skip.update(cx, |tour, cx| {
-                            tour.finish(window, cx);
-                            cx.notify();
-                        })
-                    }),
-            )
-            .child(div().flex_1())
             .when(index > 0, |el| {
                 el.child(
                     Button::new("tour-back", t(cx, keys::guide::BACK))
@@ -560,6 +547,32 @@ impl TourView {
                     next.update(cx, |tour, cx| tour.go(true, window, cx))
                 }),
             );
+        // In the longer languages the two that turn the steps go under the
+        // one that ends them, together.
+        let actions = div()
+            .relative()
+            .mx(px(m::HOVER_CARD_PAD))
+            .pt(px(space::S3))
+            .pb(px(space::S4))
+            .border_t(px(m::SEPARATOR))
+            .border_color(p.hairline())
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap(px(space::S2))
+            .child(
+                Button::new("tour-skip", t(cx, keys::guide::SKIP))
+                    .text()
+                    .small()
+                    .on_click(move |_, window, cx| {
+                        skip.update(cx, |tour, cx| {
+                            tour.finish(window, cx);
+                            cx.notify();
+                        })
+                    }),
+            )
+            .child(turns);
         glass::surface(
             Ground::flat(p.desk),
             div()
@@ -573,6 +586,13 @@ impl TourView {
                 .occlude()
                 .key_context(KEY_CONTEXT)
                 .track_focus(&self.focus)
+                // A press on the card moves the keyboard here: where it is
+                // now has it back, not where it was when the step came up.
+                .capture_any_mouse_down(cx.listener(|tour, _, window, cx| {
+                    if !tour.focus.contains_focused(window, cx) {
+                        tour.before = window.focused(cx);
+                    }
+                }))
                 .on_action(cx.listener(|tour, _: &Next, window, cx| tour.go(true, window, cx)))
                 .on_action(cx.listener(|tour, _: &Back, window, cx| tour.go(false, window, cx)))
                 .on_action(cx.listener(|tour, _: &Skip, window, cx| {
@@ -637,14 +657,18 @@ impl Render for TourView {
         }
         anim::keep_going(!self.text_in.settled(now), window);
         // Next takes the keyboard when a step comes up, so Return walks the
-        // tour and Esc skips it.
+        // tour and Esc skips it. Not from a text, until the author has
+        // pressed on the card: they may be writing in it, and what they type
+        // goes on into it.
         if self.focused_step != Some(index) {
             self.focused_step = Some(index);
-            if self.before.is_none() {
+            if !self.focus.contains_focused(window, cx) {
                 self.before = window.focused(cx);
             }
-            let focus = self.focus.clone();
-            cx.defer_in(window, move |_, window, cx| window.focus(&focus, cx));
+            if std::mem::take(&mut self.walked) || !in_text(window) {
+                let focus = self.focus.clone();
+                cx.defer_in(window, move |_, window, cx| window.focus(&focus, cx));
+            }
         }
         let card = self.card(index, target, self.text_in.value(now), window, cx);
         let built = Built {
@@ -658,6 +682,20 @@ impl Render for TourView {
         )
         .into_any_element()
     }
+}
+
+/// Whether the keyboard is in a text: a page's prose, or a field.
+fn in_text(window: &Window) -> bool {
+    use dr_ui::input::{area, field};
+    window.context_stack().iter().any(|context| {
+        [
+            dr_shell::keymap::EDITOR,
+            area::KEY_CONTEXT,
+            field::KEY_CONTEXT,
+        ]
+        .iter()
+        .any(|text| context.contains(text))
+    })
 }
 
 /// What [`TourView::settle`] found.

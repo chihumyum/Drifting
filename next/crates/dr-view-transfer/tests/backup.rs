@@ -23,7 +23,10 @@ const VERSION: &str = "0.2.0-dev";
 
 fn library() -> (tempfile::TempDir, Lib) {
     let dir = tempfile::tempdir().unwrap();
-    let lib = Library::open(dir.path().join("library"), library_options(VERSION)).unwrap();
+    // Writing days are kept for a device.
+    let mut options = library_options(VERSION);
+    options.device = Some(dr_store::Device::open(dir.path().join("device")).unwrap());
+    let lib = Library::open(dir.path().join("library"), options).unwrap();
     let ws = Lib::open(lib, WorkspaceOptions::default()).unwrap();
     let book = ws
         .call(&Actor::User, "project.create", json!({"name": "慢钟"}))
@@ -64,6 +67,7 @@ fn setup(cx: &mut TestAppContext, lib: Lib) -> (Entity<Workspace>, &mut VisualTe
     (view, cx)
 }
 
+#[track_caller]
 fn wait(cx: &mut VisualTestContext, mut done: impl FnMut(&mut VisualTestContext) -> bool) {
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
@@ -163,6 +167,102 @@ fn a_backup_is_written_then_checked_asked_about_and_handed_over(cx: &mut TestApp
     cx.cx.update(|cx| d.update(cx, |d, cx| d.confirm(cx)));
     wait(cx, |cx| !shown(&view, cx));
     assert_eq!(*seen.borrow(), vec![1]);
+}
+
+/// SAF-041: restored while signed in, the library was back at its newest a
+/// few seconds later and nothing had said so.
+#[gpui::test]
+fn restoring_a_synced_library_says_it_merges_with_the_cloud(cx: &mut TestAppContext) {
+    let (dir, lib) = library();
+    let (_view, cx) = setup(cx, lib.clone());
+    let file = dir.path().join("b.drifting");
+    let d = cx
+        .cx
+        .update(|cx| backup::backup_path(lib.clone(), file.clone(), cx));
+    wait(cx, |cx| !d.read_with(cx, |d, _| d.is_working()));
+    let merges =
+        cx.update(|_, cx| dr_shell::t(cx, dr_i18n::keys::settings::sync::backup::RESTORE_SYNCED));
+    for synced in [false, true] {
+        if synced {
+            use dr_workspace::sync::{STREAM_KEY, SYNC_STATE_SCOPE};
+            lib.library()
+                .local_set(SYNC_STATE_SCOPE, STREAM_KEY, "\"s\"", None)
+                .unwrap();
+        }
+        let (replace, _) = recording(Ok(()));
+        let d = cx
+            .cx
+            .update(|cx| backup::restore_path(lib.clone(), file.clone(), replace, cx));
+        wait(cx, |cx| matches!(state(&d, cx), State::Confirm { .. }));
+        let State::Confirm { text, .. } = state(&d, cx) else {
+            unreachable!()
+        };
+        assert_eq!(text.contains(merges.as_ref()), synced, "{text}");
+        cx.cx.update(|cx| d.update(cx, |d, cx| d.close(cx)));
+        cx.run_until_parked();
+    }
+}
+
+/// SAF-023: a chapter whose page on the disk is bad is named, and the rest
+/// is in the backup.
+#[gpui::test]
+fn a_backup_names_the_chapter_it_could_not_read(cx: &mut TestAppContext) {
+    let (dir, lib) = library();
+    let book = lib.call(&Actor::User, "book.list", json!({})).unwrap()["output"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let long: String = (0..6000u64)
+        .map(|n| format!("{:x}", n.wrapping_mul(0x9E37_79B9_7F4A_7C15)))
+        .collect();
+    let parent = dr_testkit::seed::acceptance::novel_root(&lib, &book, "tpl-manuscript");
+    lib.call(
+        &Actor::User,
+        "entry.create",
+        json!({"book": book, "parent": parent, "template": "tpl-chapter",
+               "title": "坏的一章", "bodies": {"mod-prose": long}}),
+    )
+    .unwrap();
+    lib.before_quit();
+    let db = lib.library().paths().db.clone();
+    lib.shutdown().unwrap();
+    let marker = &long.as_bytes()[long.len() / 2..long.len() / 2 + 24];
+    let mut bytes = std::fs::read(&db).unwrap();
+    let page = usize::from(u16::from_be_bytes([bytes[16], bytes[17]]));
+    let at: Vec<usize> = bytes
+        .windows(marker.len())
+        .enumerate()
+        .filter(|(_, w)| *w == marker)
+        .map(|(at, _)| at / page * page)
+        .collect();
+    assert!(!at.is_empty());
+    for start in at {
+        bytes[start..start + page].fill(0xFF);
+    }
+    std::fs::write(&db, bytes).unwrap();
+
+    let lib = Lib::open_dir(db.parent().unwrap(), VERSION).unwrap();
+    let (_view, cx) = setup(cx, lib.clone());
+    let file = dir.path().join("rest.drifting");
+    let d = cx
+        .cx
+        .update(|cx| backup::backup_path(lib.clone(), file.clone(), cx));
+    wait(cx, |cx| !d.read_with(cx, |d, _| d.is_working()));
+    let State::Done { text, .. } = state(&d, cx) else {
+        panic!("{:?}", state(&d, cx))
+    };
+    let said = cx.update(|_, cx| {
+        dr_shell::strings::tf(
+            cx,
+            dr_i18n::keys::settings::sync::backup::UNREADABLE,
+            &[
+                ("count", &1 as &dyn std::fmt::Display),
+                ("names", &"坏的一章"),
+            ],
+        )
+    });
+    assert!(text.contains(said.as_ref()), "{text}");
+    assert!(file.exists());
 }
 
 #[gpui::test]
@@ -562,4 +662,152 @@ fn on_a_phone_a_backup_is_told_of_once_it_was_taken(cx: &mut TestAppContext) {
     assert!(text.contains(&name), "{text}");
     assert!(!text.contains(folder.to_str().unwrap()), "{text}");
     assert_eq!(sheets::passing(&folder), 0);
+}
+
+/// X-saf-1, X-jny-9: a backup that names no book (the copy an earlier version
+/// saved before a restore) is asked about by the names the books have here,
+/// never by an id, and it says when there are more than it lists.
+#[gpui::test]
+fn the_question_names_the_books_and_says_when_there_are_more(cx: &mut TestAppContext) {
+    let (dir, lib) = library();
+    for n in 2..=6 {
+        lib.call(
+            &Actor::User,
+            "project.create",
+            json!({"name": format!("第{n}本")}),
+        )
+        .unwrap();
+    }
+    let gone = lib
+        .call(&Actor::User, "project.create", json!({"name": "不在了"}))
+        .unwrap()["output"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let nameless = dir.path().join("pre-restore.drifting");
+    lib.library()
+        .export_backup(&nameless, &Default::default())
+        .unwrap();
+    let (_view, cx) = setup(cx, lib.clone());
+    let (replace, _) = recording(Ok(()));
+    let ask = |cx: &mut VisualTestContext, replace: Replace| {
+        let (lib, file) = (lib.clone(), nameless.clone());
+        let d = cx
+            .cx
+            .update(|cx| backup::restore_path(lib, file, replace, cx));
+        wait(cx, |cx| !d.read_with(cx, |d, _| d.is_working()));
+        let State::Confirm { text, .. } = state(&d, cx) else {
+            panic!("{:?}", state(&d, cx))
+        };
+        cx.cx.update(|cx| d.update(cx, |d, cx| d.close(cx)));
+        cx.run_until_parked();
+        text
+    };
+    let text = ask(cx, replace.clone());
+    let books = lib.call(&Actor::User, "book.list", json!({})).unwrap()["output"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert_eq!(books.len(), 7);
+    let named = books
+        .iter()
+        .filter(|b| text.contains(b["name"].as_str().unwrap()))
+        .count();
+    assert_eq!(named, 5, "{text}");
+    assert!(
+        books
+            .iter()
+            .all(|b| !text.contains(b["id"].as_str().unwrap())),
+        "{text}"
+    );
+    assert!(text.contains("……"), "there are two more: {text}");
+
+    // One that is here no longer has no name to be found.
+    lib.call(&Actor::User, "book.trash", json!({"book": gone}))
+        .unwrap();
+    for b in &books {
+        if b["id"] != json!(gone) {
+            lib.call(&Actor::User, "book.trash", json!({"book": b["id"]}))
+                .unwrap();
+        }
+        lib.call(&Actor::User, "book.purge", json!({"book": b["id"]}))
+            .unwrap();
+    }
+    let text = ask(cx, replace);
+    let untitled = cx.update(|_, cx| dr_shell::t(cx, dr_i18n::keys::common::UNTITLED));
+    assert!(text.contains(untitled.as_ref()), "{text}");
+    assert!(!text.contains(books[0]["id"].as_str().unwrap()), "{text}");
+}
+
+/// X-saf-2: the words of the last minute are counted but not stored yet; a
+/// backup, or a book's file, was made without them.
+#[gpui::test]
+fn todays_words_are_in_the_file(cx: &mut TestAppContext) {
+    use dr_workspace::commands::stats::stored_writing_days;
+    let (dir, lib) = library();
+    let (_view, cx) = setup(cx, lib.clone());
+    cx.cx
+        .update(|cx| dr_view_stats::init(Some(lib.clone()), cx));
+    let book = lib.call(&Actor::User, "book.list", json!({})).unwrap()["output"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let chapter = lib
+        .call(
+            &Actor::User,
+            "entry.list",
+            json!({"book": book, "all": true}),
+        )
+        .unwrap()["output"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["title"] == "一")
+        .unwrap()["id"]
+        .clone();
+    let words = |lib: &Lib| -> u64 {
+        stored_writing_days(lib, &book)
+            .unwrap()
+            .iter()
+            .map(|(_, n)| n)
+            .sum()
+    };
+    let write = |text: &str| {
+        lib.call(
+            &Actor::User,
+            "module.set_prose",
+            json!({"book": book, "owner": chapter, "module": "mod-prose", "paragraphs": [{"text": text}]}),
+        )
+        .unwrap();
+    };
+    // The shell follows the open book; a chapter's words count once its
+    // writing paused.
+    let counted = |cx: &mut VisualTestContext, more_than: i64| {
+        wait(cx, |cx| {
+            cx.read(|cx| dr_view_stats::today_live(&book, cx))
+                .is_some_and(|n| n > more_than)
+        });
+    };
+    cx.cx.update(|cx| dr_view_stats::track_book(&book, cx));
+    counted(cx, -1);
+    write("钟停了。潮水退了。");
+    counted(cx, 0);
+    assert_eq!(words(&lib), 0, "not stored yet");
+    let file = dir.path().join("b.drifting");
+    let d = cx
+        .cx
+        .update(|cx| backup::backup_path(lib.clone(), file, cx));
+    let first = words(&lib);
+    assert!(first > 0);
+    wait(cx, |cx| !d.read_with(cx, |d, _| d.is_working()));
+    cx.cx.update(|cx| d.update(cx, |d, cx| d.close(cx)));
+
+    write("钟停了。潮水退了。灯塔又亮了。");
+    counted(cx, first as i64);
+    let file = dir.path().join("b.driftingproject");
+    cx.cx.update(|cx| {
+        dr_view_transfer::book::export_path(lib.clone(), book.clone(), file.clone(), cx)
+    });
+    assert!(words(&lib) > first);
+    wait(cx, |_| file.exists());
 }

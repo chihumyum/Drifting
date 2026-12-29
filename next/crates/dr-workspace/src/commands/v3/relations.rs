@@ -243,6 +243,7 @@ fn linked_description(
         stored,
         text,
         auto_links,
+        false,
     )
 }
 

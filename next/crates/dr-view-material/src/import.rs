@@ -21,8 +21,9 @@
 //!   came without them (a 0.1 import, a sync from a device that could not
 //!   make them); where the system cannot decode it, it shows as any image
 //!   that cannot be decoded.
+//! - What a file is, its first bytes say, not its name.
 //! - Anything else (a folder, a Word file) and an image whose size cannot be
-//!   read are skipped and reported.
+//!   read are skipped and reported ([`crate::library::skipped_words`]).
 //!
 //! Run these off the main thread.
 
@@ -103,6 +104,21 @@ pub fn kind_of_bytes(bytes: &[u8]) -> Option<FileKind> {
         ImageFormat::Tiff => image_kind("image/tiff", "tiff"),
         _ => return None,
     })
+}
+
+/// A file's kind by how it begins, whatever it is called: pictures saved from
+/// the web often have another kind's extension. By its extension when its
+/// first bytes say nothing. (A camera's raw file is a TIFF inside: under a
+/// name that is not a picture's it is none.)
+fn kind_of_file(path: &Path) -> Option<FileKind> {
+    let mut head = [0u8; 512];
+    let n = std::fs::File::open(path)
+        .and_then(|mut f| f.read(&mut head))
+        .unwrap_or(0);
+    let named = kind_of_path(path);
+    kind_of_bytes(&head[..n])
+        .filter(|kind| kind.ext != "tiff" || named.is_some())
+        .or(named)
 }
 
 /// A file put into the asset library.
@@ -190,13 +206,23 @@ impl ImageDeriver for Deriver {
             let bytes = std::fs::read(source).map_err(|e| e.to_string())?;
             system_image(&bytes, DISPLAY_SIDE)?
         } else {
-            image::open(source).map_err(|e| e.to_string())?
+            image_reader(source)
+                .map_err(|e| e.to_string())?
+                .decode()
+                .map_err(|e| e.to_string())?
         };
         Ok(Derived {
             display: encode(&bounded(&image, DISPLAY_SIDE))?,
             thumbnail: encode(&bounded(&image, THUMB_SIDE))?,
         })
     }
+}
+
+/// An image file, read as what it is, not as what it is called.
+fn image_reader(
+    path: &Path,
+) -> std::io::Result<image::ImageReader<impl std::io::BufRead + std::io::Seek>> {
+    image::ImageReader::open(path)?.with_guessed_format()
 }
 
 /// The system format a file is in, by its first bytes.
@@ -223,7 +249,7 @@ fn image_dimensions(path: &Path) -> Option<(u32, u32)> {
         let bytes = std::fs::read(path).ok()?;
         return image_codec::dimensions(&bytes).ok();
     }
-    image::image_dimensions(path).ok()
+    image_reader(path).ok()?.into_dimensions().ok()
 }
 
 /// The display copy and thumbnail of an image only the system can decode
@@ -363,6 +389,10 @@ fn record(
 /// supervisor has told the author already (`dr_shell::sync::show_quota_refusal`),
 /// so the import's own report leaves it out.
 pub const QUOTA_REFUSED: &str = "quota";
+/// Why a file was skipped: it is something else.
+pub const NOT_A_MATERIAL: &str = "not an image or a PDF";
+/// Why a file was skipped: an image that is damaged.
+pub const UNREADABLE: &str = "the image's size cannot be read";
 
 fn store_reason(e: dr_store::StoreError) -> String {
     match e {
@@ -378,7 +408,7 @@ pub fn import_path(
     folder: Option<&str>,
     path: &Path,
 ) -> Result<Imported, String> {
-    let kind = kind_of_path(path).ok_or("not an image or a PDF")?;
+    let kind = kind_of_file(path).ok_or(NOT_A_MATERIAL)?;
     let dimensions = (kind.kind == "image")
         .then(|| image_dimensions(path))
         .flatten();
@@ -389,7 +419,7 @@ pub fn import_path(
         if let Some(sys_fmt) = system_format_of(path) {
             return Err(format!("codec:{}", sys_fmt.ext().to_ascii_uppercase()));
         }
-        return Err("the image's size cannot be read".into());
+        return Err(UNREADABLE.into());
     }
     let asset = dr_model::id::new_uuid_v7();
     lib.library()
@@ -416,7 +446,7 @@ pub fn import_bytes(
     bytes: Vec<u8>,
     title: &str,
 ) -> Result<Imported, String> {
-    let kind = kind_of_bytes(&bytes).ok_or("not an image or a PDF")?;
+    let kind = kind_of_bytes(&bytes).ok_or(NOT_A_MATERIAL)?;
     if bytes.len() > MAX_WRITE_BYTES {
         return Err("too large".into());
     }
@@ -462,7 +492,11 @@ pub fn import_paths(lib: &Library, book: &str, folder: Option<&str>, paths: &[Pa
         match import_path(lib, book, folder, path) {
             Ok(done) => report.imported.push(done),
             Err(e) => {
-                log::info!("material: {} not imported: {e}", path.display());
+                // The name is the author's: only what kind of file it is.
+                log::info!(
+                    "material: a {:?} file not imported: {e}",
+                    path.extension().unwrap_or_default()
+                );
                 report.skipped.push((path.clone(), e));
             }
         }

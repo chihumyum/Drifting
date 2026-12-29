@@ -70,6 +70,125 @@ pub struct SyncNowOutput {
 pub trait SyncController: Send + Sync {
     fn status(&self) -> SyncStatusSnapshot;
     fn sync_now(&self) -> Result<SyncNowOutput>;
+    /// Runs a cycle now, unless the author paused sync. `None` unless
+    /// everything went up and everything the account has came down.
+    fn settle(&self) -> Option<Settled> {
+        None
+    }
+}
+
+/// This device and its account are in step.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Settled {
+    /// The service's clock (Unix milliseconds), if it told.
+    pub service_ms: Option<u64>,
+}
+
+/// Scope of the sync engine's rows in `local_state` (dr-sync's `memory`).
+pub const SYNC_STATE_SCOPE: &str = "sync-log";
+/// The account's stream the library syncs with.
+pub const STREAM_KEY: &str = "stream";
+
+/// Whether the library has synced with an account. Not after that account
+/// was deleted: then it is this device's alone.
+pub fn belongs_to_account(lib: &dr_store::Library) -> dr_store::Result<bool> {
+    Ok(lib.local_get(SYNC_STATE_SCOPE, STREAM_KEY)?.is_some())
+}
+
+/// Rows, one a document, of the bodies the account has words for while there
+/// are none here (dr-sync writes them, [`awaited`] reads them).
+pub const AWAITED_KEY: &str = "awaited/";
+
+/// Why a body has no words to show here though the account has some.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Awaited {
+    /// They are on their way.
+    Coming,
+    /// They could not be fetched or used; it is tried again.
+    Failed,
+}
+
+impl Awaited {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Awaited::Coming => "coming",
+            Awaited::Failed => "failed",
+        }
+    }
+}
+
+/// Whether the account has words for the body `doc_id` that are not here: it
+/// is no blank page.
+pub fn awaited(lib: &dr_store::Library, doc_id: &str) -> dr_store::Result<Option<Awaited>> {
+    let row = lib.local_get(SYNC_STATE_SCOPE, &format!("{AWAITED_KEY}{doc_id}"))?;
+    if row.is_none() || !is_blank_body(lib, doc_id)? {
+        return Ok(None);
+    }
+    Ok(Some(if row.as_deref() == Some(Awaited::Failed.as_str()) {
+        Awaited::Failed
+    } else {
+        Awaited::Coming
+    }))
+}
+
+/// The bodies of `book_id` whose words are on their way
+/// ([`Awaited::Coming`]): nothing is known of how many they are.
+pub fn coming_bodies(
+    lib: &dr_store::Library,
+    book_id: &str,
+) -> dr_store::Result<std::collections::BTreeSet<String>> {
+    let mut coming = std::collections::BTreeSet::new();
+    for row in lib.local_entries(SYNC_STATE_SCOPE, Some(book_id))? {
+        if let Some(doc_id) = row.key.strip_prefix(AWAITED_KEY)
+            && row.value == Awaited::Coming.as_str()
+            && is_blank_body(lib, doc_id)?
+        {
+            coming.insert(doc_id.to_owned());
+        }
+    }
+    Ok(coming)
+}
+
+/// Whether nobody has written in the body `doc_id`, as far as this device
+/// knows: it is not here, or only as every device begins it.
+pub fn is_blank_body(lib: &dr_store::Library, doc_id: &str) -> dr_store::Result<bool> {
+    if !matches!(dr_model::DocId::parse(doc_id), Ok(dr_model::DocId::Body(_))) {
+        return Ok(false);
+    }
+    let genesis = dr_doc::peer::genesis_peer(doc_id, dr_doc::schema::GENESIS_VERSION);
+    Ok(lib
+        .head(doc_id)?
+        .is_none_or(|head| head.vv.iter().all(|(peer, _)| *peer == genesis)))
+}
+
+/// Whether the body `doc_id` has words here that the account never got:
+/// nobody who deletes it elsewhere can have seen them. What linking and
+/// other marks changed is no word.
+pub fn unsent_words(lib: &dr_store::Library, doc_id: &str) -> dr_store::Result<bool> {
+    let Ok(id @ dr_model::DocId::Body(_)) = dr_model::DocId::parse(doc_id) else {
+        return Ok(false);
+    };
+    let sent = lib.remote_vv(doc_id)?;
+    if lib
+        .head(doc_id)?
+        .is_none_or(|head| dr_store::vv::covers(&sent, &head.vv))
+        || is_blank_body(lib, doc_id)?
+    {
+        return Ok(false);
+    }
+    let now = lib.load_copy(doc_id)?;
+    let have = now.oplog_vv();
+    let sent: loro::VersionVector = sent
+        .iter()
+        .filter_map(|(peer, end)| Some((*peer, *have.get(peer)?.min(end))))
+        .collect();
+    let before = now.fork_at(&now.vv_to_frontiers(&sent))?;
+    let text = |doc: &loro::LoroDoc| {
+        dr_doc::prose::ProseReader::from_loro(id.clone(), doc)
+            .map(|prose| prose.view().plain_text())
+            .ok()
+    };
+    Ok(text(&now) != text(&before))
 }
 
 /// Whether `info` is a body or template a project registered and no editor
@@ -210,7 +329,9 @@ pub fn apply_remote_updates(
 /// Apply another device's deletion of a whole book: whatever this workspace
 /// only keeps cached of it is let go first. `Err` is
 /// [`AlreadyOpen`](dr_store::StoreError::AlreadyOpen), with nothing
-/// deleted, while the book is on screen or one of its documents is in use.
+/// deleted, while the book is on screen or one of its documents is in use;
+/// the window it is on is told that it goes ([`Removed`](crate::Removed)),
+/// and lets go of it.
 pub fn apply_remote_book_purge(
     workspace: Option<&crate::Workspace>,
     lib: &dr_store::Library,
@@ -234,10 +355,16 @@ pub fn apply_remote_book_purge(
         }
         Ok(purged)
     };
-    match workspace {
-        Some(ws) => ws.with_remote_write(&book_doc, Some(book_id), apply),
-        None => apply(),
+    let Some(ws) = workspace else {
+        return apply();
+    };
+    let purged = ws.with_remote_write(&book_doc, Some(book_id), apply);
+    if matches!(purged, Err(dr_store::StoreError::AlreadyOpen(_)))
+        && let Some(open) = ws.active_book().filter(|open| open.as_str() == book_id)
+    {
+        ws.publish_purged(open);
     }
+    purged
 }
 
 /// What became of the updates given to [`apply_remote_updates`].

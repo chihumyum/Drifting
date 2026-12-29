@@ -166,6 +166,37 @@ fn dropped_files_become_materials_and_keep_thumbnails(cx: &mut TestAppContext) {
     assert_eq!(keys(&panel, cx).len(), 2);
 }
 
+/// What was left out is said in the author's words: a few files by their
+/// names and why, many as how many (RMS-027).
+#[gpui::test]
+fn files_left_out_are_said_in_the_authors_words(cx: &mut TestAppContext) {
+    use dr_view_material::import::{NOT_A_MATERIAL, QUOTA_REFUSED, UNREADABLE};
+    let e = env();
+    let (_panel, mut cx) = open(cx, &e);
+    let said = |cx: &mut VisualTestContext, files: &[(&str, &str)]| {
+        let files: Vec<_> = files
+            .iter()
+            .map(|(name, why)| (std::path::PathBuf::from(name), why.to_string()))
+            .collect();
+        cx.update(|_, cx| dr_view_material::library::skipped_words(&files, cx))
+    };
+    let cx = &mut cx;
+    assert_eq!(said(cx, &[("大.png", QUOTA_REFUSED)]), None);
+    assert_eq!(
+        said(
+            cx,
+            &[("a/坏图.png", UNREADABLE), ("提纲.docx", NOT_A_MATERIAL)]
+        )
+        .unwrap(),
+        "无法导入文件：坏图.png: 图片坏了，读不出来；提纲.docx: 不是图片或 PDF"
+    );
+    let many = [("一.txt", NOT_A_MATERIAL); 7];
+    assert_eq!(
+        said(cx, &many).unwrap(),
+        "有 7 个文件没放进来：一.txt、一.txt、一.txt…"
+    );
+}
+
 #[gpui::test]
 fn a_copied_image_pastes_as_a_material(cx: &mut TestAppContext) {
     let e = env();
@@ -373,6 +404,26 @@ fn view_mode_persists_current_dedupes_keeping_zero_count_folders_and_trash_resto
     wait_for(&mut vcx2, |cx| {
         panel2.read_with(cx, |p, _| p.trashed_assets().is_empty())
     });
+
+    // SAF-055: in Recently Deleted a file still says where it is used, before
+    // it goes for good.
+    panel2.update(&mut vcx2, |p, cx| {
+        p.delete(
+            Selection {
+                materials: vec![used_file.clone()],
+                folders: Vec::new(),
+            },
+            cx,
+        )
+    });
+    wait_for(&mut vcx2, |cx| {
+        panel2.read_with(cx, |p, _| {
+            p.trashed_assets().iter().any(|a| a.id == used_file)
+        })
+    });
+    let used = panel2.read_with(&vcx2, |p, _| p.usages_of(&used_file).to_vec());
+    assert_eq!(used.len(), 1);
+    assert_eq!(used[0].entry_title, "东岸");
 }
 
 #[gpui::test]
@@ -1003,6 +1054,111 @@ fn a_file_has_its_card_under_a_resting_pointer(cx: &mut TestAppContext) {
         rest(cx, away, 400);
         assert!(cx.debug_bounds(folders).is_none(), "it goes, {mode:?}");
     }
+}
+
+/// A file larger than the sync service takes says on its card where it is:
+/// on this device only, or on the one it was added on; its page there says so
+/// in place of the picture. Without an account nothing syncs and nothing is
+/// said.
+#[gpui::test]
+fn a_file_too_large_to_sync_says_where_it_is(cx: &mut TestAppContext) {
+    use dr_i18n::keys::v5_files as k;
+    use dr_shell::sync::{SyncControl, SyncUiStatus};
+    use dr_view_material::card::does_not_sync;
+    use gpui::{Modifiers, point};
+
+    let e = env();
+    let big = dr_store::asset::MAX_SYNC_BYTES + 1;
+    let source = file(&e, "大图.png", dr_testkit::media::png(8, 8));
+    std::fs::File::options()
+        .write(true)
+        .open(&source)
+        .unwrap()
+        .set_len(big)
+        .unwrap();
+    let id = dr_model::id::new_uuid_v7();
+    let stored =
+        e.ws.library()
+            .import_asset(&dr_store::asset::SourceImport {
+                book_id: &e.book,
+                asset_id: &id,
+                source: &source,
+                mime: "image/png",
+                ext: "png",
+                dimensions: Some((8, 8)),
+                limit: dr_store::asset::MAX_COPY_BYTES,
+            })
+            .unwrap();
+    out(
+        &e.ws,
+        "asset.put",
+        json!({"book": e.book, "id": id, "name": "大图", "kind": "image", "mime": "image/png",
+               "size": big, "sha256": stored.sha256, "width": 8, "height": 8}),
+    );
+    let (_, mut cx) = open(cx, &e);
+    let cx = &mut cx;
+    cx.simulate_resize(size(px(900.), px(700.)));
+    let row: &'static str = Box::leak(format!("library-card-{id}").into_boxed_str());
+    let card = |cx: &mut VisualTestContext| {
+        let away = point(px(890.), px(690.));
+        wait_for(cx, |cx| cx.debug_bounds(row).is_some());
+        let at = cx.debug_bounds(row).unwrap().center();
+        for (at, ms) in [(away, 400), (at, 100), (at, 200)] {
+            cx.simulate_mouse_move(at, None, Modifiers::none());
+            draw(cx);
+            cx.executor().advance_clock(Duration::from_millis(ms));
+            draw(cx);
+            draw(cx);
+        }
+        f32::from(cx.debug_bounds("library-hc-move-toggle").unwrap().origin.y)
+    };
+    let said =
+        |cx: &mut VisualTestContext| cx.update(|_, cx| does_not_sync(&e.ws, &id, big as i64, cx));
+    assert_eq!(said(cx), None);
+    let without = card(cx);
+
+    cx.update(|_, cx| {
+        dr_shell::sync::set_control_hook(
+            cx,
+            SyncControl {
+                status: Rc::new(|_| SyncUiStatus {
+                    hosted_enabled: true,
+                    ..SyncUiStatus::default()
+                }),
+                sync_now: Rc::new(|_| {}),
+                set_paused: Rc::new(|_, _| {}),
+                fetch_usage: Rc::new(|_| None),
+            },
+        );
+    });
+    let text = |cx: &mut VisualTestContext, key| cx.update(|_, cx| dr_shell::t(cx, key));
+    assert_eq!(said(cx), Some(text(cx, k::KEPT_HERE)));
+    assert!(card(cx) > without + 10., "a line more on its card");
+    assert_eq!(
+        cx.update(|_, cx| does_not_sync(&e.ws, &id, (big - 1) as i64, cx)),
+        None
+    );
+
+    // On another device the record comes and the file does not.
+    e.ws.library().remove_asset(&id).unwrap();
+    assert_eq!(said(cx), Some(text(cx, k::KEPT_ELSEWHERE)));
+    let book = Rc::new(Book::load(&e.ws, &e.book).unwrap());
+    let host = dr_shell::pages::PageViewHost {
+        workspace: WeakEntity::new_invalid(),
+        library: e.ws.clone(),
+        book_id: e.book.clone(),
+        book,
+    };
+    let page = cx.update(|window, cx| {
+        use gpui::AppContext as _;
+        let kind = dr_view_material::MediaKind::Image;
+        cx.new(|cx| dr_view_material::MediaPage::new(id.clone(), kind, host, window, cx))
+    });
+    wait_for(cx, |cx| page.read_with(cx, |p, _| p.trouble().is_some()));
+    assert_eq!(
+        page.read_with(cx, |p, _| p.trouble().cloned()),
+        Some(dr_view_material::media::Trouble::NotSynced)
+    );
 }
 
 /// A phone's filled library is the same column, wider: two columns of cards

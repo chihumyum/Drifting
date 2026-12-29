@@ -131,6 +131,18 @@ impl RenderOnce for PageTurn {
                         .size_full()
                         .child(render(&key, 1.0, window, cx)),
                 )
+                // The page being turned away from is a picture: a press is
+                // the next page's. On both, it left the keyboard in the one
+                // about to go. It stops here instead of the pointer
+                // (`occlude`), so what is under both still sees the press.
+                .child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full()
+                        .on_any_mouse_down(|_, _, cx| cx.stop_propagation()),
+                )
             })
             .child(
                 div()

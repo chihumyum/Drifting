@@ -165,3 +165,84 @@ fn failed_abort_journal_waits_for_entered_write_before_join_and_failure() {
     drop(runtime);
     ws.shutdown().unwrap();
 }
+
+/// Every line of a run's log is refused, as on a full disk.
+fn fill_the_disk(ws: &Workspace, full: bool) {
+    let sql = if full {
+        "CREATE TEMP TRIGGER m27_full_disk BEFORE INSERT ON agent_event
+         BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END;"
+    } else {
+        "DROP TRIGGER m27_full_disk;"
+    };
+    ws.library()
+        .local_transaction(|tx| Ok(tx.execute_batch(sql)?))
+        .unwrap();
+}
+
+/// The run is over though its log cannot say so; once there is room the log
+/// says it, and the conversation goes on.
+#[test]
+fn a_run_a_full_disk_ended_is_over_and_its_conversation_goes_on_after() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = Library::open(dir.path(), library_options("m27-full-disk-test")).unwrap();
+    let seed = seed::generate_v3(Preset::Tiny, seed::DEFAULT_SEED).unwrap();
+    seed.write_to(&lib).unwrap();
+    let ws = Workspace::open(lib, WorkspaceOptions::default()).unwrap();
+    let (entered, entry) = mpsc::channel();
+    let (_release, gate) = mpsc::channel();
+    let tools = Arc::new(EnteredWrite {
+        entered,
+        release: Arc::new(Mutex::new(gate)),
+    });
+    let (fill, filled) = oneshot::channel();
+    let answer = || {
+        vec![
+            Step::Event(DriverEvent::TextDelta {
+                index: 0,
+                text: "北角灯塔".into(),
+            }),
+            Step::Event(DriverEvent::Finish(FinishReason::Complete)),
+        ]
+    };
+    let mut cut = vec![Step::Wait(filled)];
+    cut.extend(answer());
+    let driver = Arc::new(ScriptedDriver::new(vec![cut, answer()]));
+    let runtime = Runtime::new(ws.clone(), driver.clone(), tools, Options::default()).unwrap();
+    let conversation = ConversationId::new_v7();
+    let start = || {
+        runtime.start(Start {
+            skills: Vec::new(),
+            config: dr_agent::RunConfig::new(dr_agent::Provider::Openai, "synthetic-model"),
+            book: seed.books[0].book_id().clone(),
+            conversation: conversation.clone(),
+            input: "北角灯塔".into(),
+        })
+    };
+    let run = start().unwrap();
+    let session = run.session.clone();
+    while driver.requests().is_empty() {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    fill_the_disk(&ws, true);
+    fill.send(()).unwrap();
+    assert!(run.join().is_err());
+    let unsettled = runtime.unsettled(&session).expect("the log is not closed");
+    assert!(unsettled.contains("disk is full"), "{unsettled}");
+    // Nothing goes on from a log with its end missing.
+    assert!(start().is_err());
+    assert_eq!(driver.requests().len(), 1);
+
+    fill_the_disk(&ws, false);
+    assert_eq!(start().unwrap().join().unwrap(), State::Completed);
+    assert!(runtime.unsettled(&session).is_none());
+    let log = events(ws.library(), &session, 0).unwrap();
+    assert!(matches!(
+        log.last().unwrap().event,
+        Event::StateChanged {
+            state: State::Failed
+        }
+    ));
+    assert!(entry.try_recv().is_err());
+    drop(runtime);
+    ws.shutdown().unwrap();
+}

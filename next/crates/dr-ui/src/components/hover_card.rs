@@ -352,7 +352,9 @@ fn pointer_on_target(
     window: &Window,
     cx: &mut App,
 ) {
-    if crate::scroll_activity::is_scrolling(cx) {
+    // Something carried past a thing does not point at it, and GPUI would
+    // not say when it has gone by.
+    if crate::scroll_activity::is_scrolling(cx) || cx.has_active_drag() {
         return;
     }
     state.update(cx, |s, cx| {
@@ -1019,7 +1021,17 @@ impl RenderOnce for CardAction {
             .role(gpui::Role::MenuItem)
             .aria_label(self.label.clone())
             .child(row_icon(self.icon, &id, ink.solid()))
-            .child(div().flex_1().min_w_0().truncate().child(self.label))
+            .child(match touch {
+                true => div().flex_1().min_w_0().truncate().child(self.label),
+                // Words one line has no room for (some languages' for 「放进
+                // 最近删除」) go on to a second.
+                false => div()
+                    .flex_1()
+                    .min_w_0()
+                    .line_clamp(2)
+                    .text_ellipsis()
+                    .child(crate::text::wrapped(self.label)),
+            })
             .when_some(self.on_click, |el, f| {
                 el.on_click(move |e, w, cx| f(e, w, cx))
             })
@@ -1113,6 +1125,9 @@ pub struct CardBody {
     sections: Vec<Vec<AnyElement>>,
 }
 
+/// How many lines of a name a card shows.
+const TITLE_LINES: usize = 3;
+
 impl CardBody {
     pub fn new(id: impl Into<ElementId>, title: impl Into<SharedString>) -> CardBody {
         CardBody {
@@ -1204,7 +1219,11 @@ impl RenderOnce for CardBody {
                     .min_w_0()
                     .weight(weight::SEMIBOLD)
                     .text_color(p.ink(1).solid())
-                    .child(self.title),
+                    // However long a name, the card's rows stay in reach.
+                    .line_clamp(TITLE_LINES)
+                    .text_ellipsis()
+                    .debug_selector(|| "card-title".into())
+                    .child(crate::text::wrapped(self.title)),
             )
             .when_some(self.count, |el, c| {
                 el.child(

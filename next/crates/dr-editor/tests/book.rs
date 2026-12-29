@@ -1,5 +1,7 @@
 //! Flattened book view in one editor (M05, 整书视图) on a real workspace.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use dr_doc::v3::novel::{
@@ -26,8 +28,16 @@ fn out(ws: &Workspace, actor: &Actor, name: &str, input: Value) -> Value {
 }
 
 fn env() -> Env {
+    env_with(None)
+}
+
+/// A library that refuses to store while `faults` is above zero (a full
+/// disk).
+fn env_with(faults: Option<Arc<AtomicUsize>>) -> Env {
     let dir = tempfile::tempdir().unwrap();
-    let lib = Library::open(dir.path(), library_options("test")).unwrap();
+    let mut options = library_options("test");
+    options.append_faults = faults;
+    let lib = Library::open(dir.path(), options).unwrap();
     let ws = Workspace::open(lib, WorkspaceOptions::default()).unwrap();
     let book = out(&ws, &Actor::User, "project.create", json!({"name": "全书"}))["id"]
         .as_str()
@@ -239,6 +249,85 @@ fn undo_stays_in_the_caret_chapter(cx: &mut TestAppContext) {
     assert_eq!(stored(&e, &two), ["钟停了。乙"]);
 }
 
+/// Replace all over the book is one step, wherever the caret stayed: also
+/// in a chapter with no match, where it leaves what was typed before alone.
+#[gpui::test]
+fn replacing_all_over_the_book_undoes_in_one_step(cx: &mut TestAppContext) {
+    let e = env();
+    let one = chapter(&e, "一", "档案在桌上，档案。");
+    let two = chapter(&e, "二", "雨夜。");
+    let three = chapter(&e, "三", "没有档案。");
+    let (view, cx) = open(cx, &e);
+    let editor = view.read_with(cx, |v, _| v.editor().clone());
+    for caret in [0, 1, 2] {
+        type_at(&view, cx, caret, 0, "写");
+        let before = [stored(&e, &one), stored(&e, &two), stored(&e, &three)];
+        let replaced = editor.update_in(cx, |e, window, cx| {
+            let options = gpui_prose::input::FindOptions {
+                scope: gpui_prose::input::FindScope::Book,
+                ..Default::default()
+            };
+            e.set_find("档案", options, window, cx);
+            e.select(caret, 1..1, window, cx);
+            e.replace_all("记录", window, cx)
+        });
+        cx.run_until_parked();
+        assert_eq!(replaced, 3);
+        assert!(stored(&e, &one)[0].contains("记录在桌上，记录。"));
+        assert!(stored(&e, &three)[0].contains("没有记录。"));
+        assert!(view.update_in(cx, |v, window, cx| v.undo(window, cx)));
+        cx.run_until_parked();
+        assert_eq!(
+            [stored(&e, &one), stored(&e, &two), stored(&e, &three)],
+            before,
+            "the caret in chapter {caret}"
+        );
+        // Again and back again.
+        assert!(view.update_in(cx, |v, window, cx| v.redo(window, cx)));
+        cx.run_until_parked();
+        assert!(stored(&e, &one)[0].contains("记录在桌上，记录。"));
+        assert!(stored(&e, &three)[0].contains("没有记录。"));
+        assert!(view.update_in(cx, |v, window, cx| v.undo(window, cx)));
+        // Then what was typed before it.
+        assert!(view.update_in(cx, |v, window, cx| v.undo(window, cx)));
+        cx.run_until_parked();
+        assert_eq!(stored(&e, &one), ["档案在桌上，档案。"]);
+        assert_eq!(stored(&e, &two), ["雨夜。"]);
+        assert_eq!(stored(&e, &three), ["没有档案。"]);
+    }
+}
+
+/// A deletion through several chapters while nothing can be stored: what
+/// left the screen is stored once there is room, and one ⌘Z has all of it
+/// back.
+#[gpui::test]
+fn a_deletion_across_chapters_on_a_full_disk_can_be_undone(cx: &mut TestAppContext) {
+    let faults = Arc::new(AtomicUsize::new(0));
+    let e = env_with(Some(faults.clone()));
+    let docs = [
+        chapter(&e, "一", "雨夜。"),
+        chapter(&e, "二", "钟停了。"),
+        chapter(&e, "三", "天明。"),
+    ];
+    let texts = |e: &Env| docs.each_ref().map(|d| stored(e, d).join("\n"));
+    let (view, cx) = open(cx, &e);
+    let editor = view.read_with(cx, |v, _| v.editor().clone());
+    faults.store(usize::MAX, Ordering::Relaxed);
+    let at = |chapter, offset| BookPos { chapter, offset };
+    editor.update_in(cx, |e, window, cx| {
+        e.select_across(at(0, 1), at(2, 1), window, cx);
+        e.press_backspace(window, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(texts(&e), ["雨", "", "明。"]);
+    // No room yet: undo takes nothing back and loses nothing.
+    view.update_in(cx, |v, window, cx| v.undo(window, cx));
+    faults.store(0, Ordering::Relaxed);
+    assert!(view.update_in(cx, |v, window, cx| v.undo(window, cx)));
+    cx.run_until_parked();
+    assert_eq!(texts(&e), ["雨夜。", "钟停了。", "天明。"]);
+}
+
 #[gpui::test]
 fn selected_words_dragged_into_another_chapter_undo_in_one_step(cx: &mut TestAppContext) {
     let e = env();
@@ -437,6 +526,170 @@ fn the_view_follows_the_books_chapters(cx: &mut TestAppContext) {
     });
     assert!(reloaded.get());
     assert_eq!(text_of(&view, cx, &two), "新的一章。\n");
+}
+
+/// Chapters come and go elsewhere (an Agent, the sidebar) while the author
+/// reads: what is at the top of the view stays there, however far the caret
+/// is; when it is the chapter read that goes, the next one is there.
+#[gpui::test]
+fn chapters_coming_and_going_leave_the_reader_where_they_were(cx: &mut TestAppContext) {
+    let e = env();
+    let long = |name: &str| {
+        (0..60)
+            .map(|i| format!("{name}第{i}段。"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let docs: Vec<String> = ["一", "二", "三"]
+        .iter()
+        .map(|t| chapter(&e, t, &long(t)))
+        .collect();
+    let (view, cx) = open(cx, &e);
+    draw(cx);
+    let editor = view.read_with(cx, |v, _| v.editor().clone());
+    editor.update(cx, |ed, cx| {
+        let item = ed.book().line_item(1, 30);
+        ed.list_state().scroll_to(gpui::ListOffset {
+            item_ix: item,
+            offset_in_item: px(7.),
+        });
+        cx.notify();
+    });
+    draw(cx);
+    let at = |cx: &mut VisualTestContext| {
+        draw(cx);
+        view.read_with(cx, |v, cx| v.reading_position(cx)).unwrap()
+    };
+    let was = at(cx);
+    assert_eq!((was.doc.as_str(), was.paragraph), (docs[1].as_str(), 30));
+
+    let new = chapter(&e, "四", "新的一章。");
+    wait_for(cx, |cx| {
+        view.read_with(cx, |v, _| v.chapter_of(&new).is_some())
+    });
+    assert_eq!(at(cx), was, "a chapter was added");
+    // Past the last paragraph of a chapter, the next one's title in view.
+    editor_of(&view, cx).update(cx, |ed, cx| {
+        let end = ed.book().end_item(1).expect("the chapter's end");
+        ed.list_state().scroll_to(gpui::ListOffset {
+            item_ix: end,
+            offset_in_item: px(3.),
+        });
+        cx.notify();
+    });
+    let was = at(cx);
+    assert_eq!((was.doc.as_str(), was.at_title), (docs[1].as_str(), false));
+    let new = chapter(&e, "五", "又新的一章。");
+    wait_for(cx, |cx| {
+        view.read_with(cx, |v, _| v.chapter_of(&new).is_some())
+    });
+    assert_eq!(at(cx), was, "at a chapter's end too");
+    let trash = |doc: &str| {
+        out(
+            &e.ws,
+            &Actor::User,
+            "entry.trash",
+            json!({"book": e.book, "id": entry_id_of(doc)}),
+        );
+    };
+    trash(&docs[0]);
+    wait_for(cx, |cx| {
+        view.read_with(cx, |v, _| v.chapter_of(&docs[0]).is_none())
+    });
+    assert_eq!(at(cx), was, "a chapter before it went, with the caret");
+    trash(&docs[1]);
+    wait_for(cx, |cx| {
+        view.read_with(cx, |v, _| v.chapter_of(&docs[1]).is_none())
+    });
+    let now = at(cx);
+    assert!(now.at_title && now.doc == docs[2], "{now:?}");
+}
+
+fn editor_of(
+    view: &gpui::Entity<BookEditor>,
+    cx: &mut VisualTestContext,
+) -> gpui::Entity<gpui_prose::ProseEditor> {
+    view.read_with(cx, |v, _| v.editor().clone())
+}
+
+/// The chapter the caret is in goes to Recently Deleted elsewhere: what is
+/// typed next goes into no other chapter. In one that stays, writing goes
+/// on, in a table's cell too.
+#[gpui::test]
+fn the_caret_does_not_move_into_another_chapter_with_the_keyboard(cx: &mut TestAppContext) {
+    let e = env();
+    let docs: Vec<String> = ["一", "二", "三"]
+        .iter()
+        .map(|t| chapter(&e, t, &format!("{t}的字。")))
+        .collect();
+    let (view, cx) = open(cx, &e);
+    // In a cell of chapter one.
+    view.update_in(cx, |v, window, cx| {
+        v.editor()
+            .clone()
+            .update(cx, |ed, cx| ed.focus_at(0, 4, window, cx));
+        assert!(v.insert_table(0, window, cx));
+    });
+    draw(cx);
+    cx.simulate_input("甲");
+    let new = chapter(&e, "四", "新的一章。");
+    wait_for(cx, |cx| {
+        view.read_with(cx, |v, _| v.chapter_of(&new).is_some())
+    });
+    draw(cx);
+    cx.simulate_input("乙");
+    cx.dispatch_action(gpui_prose::input::actions::SelectAll);
+    cx.dispatch_action(gpui_prose::input::actions::Copy);
+    assert_eq!(
+        cx.update(|_, cx| cx.read_from_clipboard().and_then(|c| c.text())),
+        Some("甲乙".into())
+    );
+
+    let editor = view.read_with(cx, |v, _| v.editor().clone());
+    editor.update_in(cx, |ed, window, cx| ed.focus_at(1, 1, window, cx));
+    draw(cx);
+    cx.simulate_input("新");
+    assert_eq!(stored(&e, &docs[1]), ["二新的字。"]);
+    let rest: Vec<_> = [&docs[0], &docs[2], &new]
+        .iter()
+        .map(|d| stored(&e, d))
+        .collect();
+    out(
+        &e.ws,
+        &Actor::User,
+        "entry.trash",
+        json!({"book": e.book, "id": entry_id_of(&docs[1])}),
+    );
+    wait_for(cx, |cx| {
+        view.read_with(cx, |v, _| v.chapter_of(&docs[1]).is_none())
+    });
+    draw(cx);
+    cx.simulate_input("落在哪");
+    let now: Vec<_> = [&docs[0], &docs[2], &new]
+        .iter()
+        .map(|d| stored(&e, d))
+        .collect();
+    assert_eq!(now, rest);
+    let shows = |cx: &mut VisualTestContext| {
+        let layer = editor_of(&view, cx).read_with(cx, |ed, _| ed.cursor_layer());
+        cx.update(|window, cx| layer.read(cx).shows(window))
+    };
+    assert!(!shows(cx), "no caret where nothing can be typed");
+    assert_eq!(
+        view.read_with(cx, |v, cx| v.current_doc(cx).map(str::to_owned)),
+        Some(docs[2].clone()),
+        "the caret waits in the next chapter"
+    );
+    // With the keyboard it is there, built again or not.
+    let editor = editor_of(&view, cx);
+    editor.update_in(cx, |ed, window, cx| ed.focus_at(1, 1, window, cx));
+    draw(cx);
+    let new = chapter(&e, "五", "又新的一章。");
+    wait_for(cx, |cx| {
+        view.read_with(cx, |v, _| v.chapter_of(&new).is_some())
+    });
+    draw(cx);
+    assert!(shows(cx));
 }
 
 fn entry_id_of(doc: &str) -> String {

@@ -33,6 +33,28 @@
     "withdrawn_one": "{{count}} later turn taken back",
     "withdrawn_other": "{{count}} later turns taken back"
   },
+  "agentContext": {
+    "allSent": "All of it was sent to the model",
+    "earlier": "Earlier messages",
+    "leftOut": "The {{count}} earliest items were not sent to the model (about {{saved}} tokens): they do not fit its context",
+    "leftOutNote": "Note on what was left out"
+  },
+  "agentErrors": {
+    "authentication": "This model provider refused the key or sign-in: it is wrong or has expired. Connect it again in Settings.",
+    "balance": "The balance with this model provider is used up. Top it up, then try again.",
+    "closed": "This run has stopped. You can go on from here.",
+    "diskFull": "The disk is full and this step was not saved. Free some space, then go on here.",
+    "invalid": "The model’s answer was incomplete and cannot be used. Try again.",
+    "length": "The answer reached the most this model writes at once; the rest is missing. Ask it to go on.",
+    "network": "The model provider could not be reached. Check the network and try again in a while.",
+    "outcomeUnknown": "No answer came back from the external tool “{{tool}}”: it is not known whether it was done.",
+    "quota": "Too many requests, or this period’s limit is reached. Try again in a while.",
+    "service": "The model provider had an error of its own, or is too busy. Try again in a while.",
+    "unsupported": "This model cannot take the request: it may be too long, or there is no such model."
+  },
+  "agentHistory": {
+    "desc": "All Agent conversations in this project. A deleted one cannot be brought back, and goes from History in the right column too. Other projects are not affected."
+  },
   "agentImages": {
     "image": "Image",
     "remove": "Remove image",
@@ -78,7 +100,6 @@
       "breakdownTitle": "What the current input contains",
       "categories": {
         "assistant_messages": "Agent messages",
-        "compaction_summaries": "Compaction summaries",
         "provider_overhead": "Provider framing",
         "system_prompt": "System prompt",
         "task_constraints": "Task constraints",
@@ -89,9 +110,6 @@
         "tool_results": "Tool results",
         "user_messages": "User messages"
       },
-      "compaction": "Compaction",
-      "compactionDetail": "Saved {{saved}} · {{stages}} · {{count}} summaries",
-      "compactionNone": "Compaction was not needed for this call",
       "description": "Based on the latest verified context plan actually sent to the model, not cumulative token usage for the whole chat.",
       "progressAria": "Current Agent context usage",
       "sources": "{{count}} sources",
@@ -191,6 +209,11 @@
     "overContext": "What the model has to be sent doesn’t fit its context ({{limit}}), so nothing was sent. Switch to a model with a longer context, then continue.",
     "overContextOwn": "What the model has to be sent doesn’t fit its context ({{limit}}), so nothing was sent. If the model takes more than that, set “{{field}}” to its real length in Settings; if not, switch to a model with a longer context. Then continue."
   },
+  "agentTurn": {
+    "removed": "Deleted “{{name}}”",
+    "restore": "Restore",
+    "restored": "Restored"
+  },
   "aiConsent": {
     "agree": "Agree",
     "agreed": "You agreed to send content",
@@ -230,11 +253,18 @@
     },
     "title": "All projects",
     "transfer": {
+      "exportChanging": "The project kept changing, so it could not be exported. Pause the changes and try again.",
       "exportFailed": "The project could not be exported. Please try again.",
+      "exported": "Exported",
       "importFailed": "The project could not be imported. Please try again.",
+      "missingFiles_one": "The file of {{count}} material is not on this device and was left out:",
+      "missingFiles_other": "The files of {{count}} materials are not on this device and were left out:",
       "newer": "This project was exported by a newer Drifting. Update Drifting first.",
+      "noRoom": "Not enough cloud storage ({{used}} of {{quota}} used), so the project was not imported. Delete attachments or projects you no longer need, then import it again.",
       "notProject": "This is not a project exported from Drifting.",
-      "tooLarge": "This project is too large to import."
+      "tooLarge": "This project is too large to import.",
+      "unreadable": "{{count}} items could not be read and were left out: {{names}}.",
+      "wholeLibrary": "This is a backup of a whole library, not a single project. To use it, go to Settings → Local data and press “Choose backup…”."
     },
     "trashEmpty": "No recently deleted projects.",
     "trashSub": "Projects stay here for 30 days and are then permanently deleted."
@@ -399,7 +429,7 @@
     "wordsCount": "{{count}} words"
   },
   "consentCard": {
-    "crashReports": "The app sends fault reports without manuscript text so problems can be fixed; turn this off in Settings → Local data → Data use."
+    "crashReports": "The app sends fault reports so problems can be fixed; a crash report from a computer may hold a few words of the manuscript being worked on. Turn this off in Settings → Local data → Data use."
   },
   "customModule": {
     "countOf": "{{name}}: {{count}}"
@@ -481,8 +511,18 @@
   "entrySnapshot": {
     "empty": "No snapshots yet",
     "open": "History snapshots…",
+    "redoChanged": "This changed after the restore was undone, so that step can’t be redone.",
     "save": "Save snapshot",
-    "title": "History snapshots"
+    "title": "History snapshots",
+    "undoChanged": "This was changed after the snapshot was restored, so that step can’t be undone. Undo again for the step before it.",
+    "unreadable": "The snapshots can’t be read. What is here now has not changed."
+  },
+  "exportShortfall": {
+    "discarded_one": "{{count}} discarded, not exported",
+    "discarded_other": "{{count}} discarded, not exported",
+    "images_one": "{{count}} image isn't on this computer and wasn't exported:",
+    "images_other": "{{count}} images aren't on this computer and weren't exported:",
+    "undrawn": "No installed font has these characters, so they are empty boxes in the PDF: {{letters}}"
   },
   "feedback": {
     "attachDiagnostics": "Attach sanitized diagnostics",
@@ -502,11 +542,13 @@
     "hidePreview": "Hide",
     "placeholder": "A problem or an idea",
     "preview": "Preview",
+    "retry": "Try again",
     "send": "Send",
     "sendByEmail": "Send by email",
     "sending": "Sending…",
     "sent": "Sent",
-    "title": "Send feedback"
+    "title": "Send feedback",
+    "tooLong": "Over 5,000 characters: too long to send"
   },
   "fileSheet": {
     "save": "Save to file"
@@ -515,6 +557,7 @@
     "bookPlaceholder": "Find in whole book…",
     "closeTitle": "Close (Esc)",
     "currentPlaceholder": "Find in current editor…",
+    "inTables": "{{count}} more in tables",
     "nextTitle": "Next (Enter)",
     "previousTitle": "Previous (Shift+Enter)",
     "replace": "Replace",
@@ -615,8 +658,9 @@
           "writing_day_invalid": "Writing days whose date or device could not be read had nowhere to go and were not brought over"
         },
         "lossy": {
+          "act_became_pin": "Acts became scale pins on the timeline",
           "align_unsupported": "Justified text was imported as left-aligned",
-          "built_in_relation_type_dropped": "The built-in “Association” relation type was not imported",
+          "built_in_relation_kept": "The built-in “Association” became an ordinary relation of the same name; its relations came over",
           "comment_action_dropped": "Actions of the retired {{product}} on comments (accept / reject) are no longer imported",
           "comment_priority_dropped": "Comment priorities were not imported (comments no longer have priorities)",
           "entity_link_same_target_overlap": "Where two links to the same thing covered different spans of the same text, the later one was kept",
@@ -641,6 +685,7 @@
           "task_status_follows_tick": "Where a checklist item's to-do status disagreed with its tick, the tick was followed; each is listed below",
           "task_todo_link_replaced_by_projection": "Checklist items no longer link to a separate 0.1 to-do; each keeps its own tick and becomes a checklist comment",
           "template_unreadable": "Templates that could not be read were not imported (their old fields were kept as they were)",
+          "timeline_opened": "Chapters too close together on the timeline were moved apart; their order is the same",
           "unknown_block": "Paragraph types the new version doesn't know were imported as plain paragraphs",
           "unknown_inline": "Inline objects the new version doesn't know were removed from the text and recorded as they were in the import record",
           "unknown_mark": "Text formatting the new version doesn't know: the text was kept, the formatting removed"
@@ -657,12 +702,31 @@
         },
         "materials_heading": "Materials from 0.1 that did not come over"
       },
+      "failed": {
+        "account_only": "The 0.1 library here belongs to an account. Sign in to it, then import.",
+        "damaged": "This 0.1 library’s file is damaged and cannot be read. The original was left as it is.",
+        "in_use": "The old Drifting is still open. Quit it, then import again.",
+        "newer": "This 0.1 library is newer than this Drifting knows. Update Drifting, then import it.",
+        "no_space": "The disk is full, so the import did not finish. Free some space, then import again.",
+        "not_a_library": "There is no Drifting 0.1 library in this folder.",
+        "other": "The import did not finish. The 0.1 library was left as it is; you can import it again."
+      },
       "notice": {
         "carry_on": "Resume import",
-        "unfinished": "“{{name}}” didn't finish importing"
+        "in_old_cloud": "The old version’s cloud still holds books of yours; they do not move over by themselves. Open the new version on a computer that had the old one, sign in to this account, and import them.",
+        "kept_local": "The projects from before you signed in stayed on this device; sign out to see them. To put one in the account, export it there, sign in, then import it.",
+        "left_behind": "This computer still has a library from the old version; words it never synced do not show up here. To get them: sign out, import it with “Import Drifting 0.1”, export the project, then sign in and import that.",
+        "sign_in": "Your books from the old version belong to an account. Sign in to it to bring them in.",
+        "unfinished": "“{{name}}” didn't finish importing",
+        "unfinished_library": "The library from the old version did not finish importing."
       },
       "refused": {
-        "account_has_books": "This account already has books; just sync."
+        "account_has_books": "This account has had books in the new version, so it can’t be imported into again; the books in the cloud sync on their own. Anything the old version on this device never synced does not come along: to get it out, sign out, then import this library with “Choose folder”.",
+        "other_account": "This library belongs to another account. Sign in to that account, then import it."
+      },
+      "settings": {
+        "clamped": "“{{name}}” was {{old}}, outside this version’s range; it is now {{new}}.",
+        "font": "The body font did not come over: it was a font you had imported into the old version. The default font is used instead."
       },
       "summary": {
         "account_libraries_left_one": "{{count}} account library in the folder was not imported",
@@ -681,7 +745,8 @@
       "pending": "Mapping choices required before import",
       "start": "Import into new library",
       "switching": "Opening the completed library",
-      "title": "Import into new library"
+      "title": "Import into new library",
+      "unreadable": "These texts were damaged in the old version and cannot be read:"
     }
   },
   "importDialog": {
@@ -689,6 +754,13 @@
     "chooseFolder": "Choose folder",
     "clear": "Clear",
     "importing": "Importing…",
+    "reasons": {
+      "nameTaken": "An entry already has this name. Change the title",
+      "notWord": "This isn't a Word document, or it's damaged",
+      "notWritten": "It couldn't be written to this project",
+      "tooLarge": "The file is too large. Split it and import the parts",
+      "unreadable": "This file can't be read. Check that it's still there and that you may open it"
+    },
     "start": "Start import ({{count}})",
     "status": {
       "committed": "imported",
@@ -696,6 +768,7 @@
       "parsing": "parsing",
       "ready": "ready"
     },
+    "stop": "Stop",
     "summary": {
       "done": "Done",
       "failed": "failed",
@@ -703,9 +776,20 @@
     },
     "title": "Import files",
     "warnings": {
+      "closedFolders_one": "{{count}} folder couldn't be opened, so its files aren't listed",
+      "closedFolders_other": "{{count}} folders couldn't be opened, so their files aren't listed",
+      "commentsDropped_one": "{{count}} comment wasn't imported",
+      "commentsDropped_other": "{{count}} comments weren't imported",
+      "footnotesDropped_one": "{{count}} footnote wasn't imported",
+      "footnotesDropped_other": "{{count}} footnotes weren't imported",
+      "formulasDropped_one": "{{count}} formula wasn't imported",
+      "formulasDropped_other": "{{count}} formulas weren't imported",
       "imagesDropped_one": "{{count}} image wasn't imported",
       "imagesDropped_other": "{{count}} images weren't imported",
-      "notUtf8": "Not UTF-8 text; some characters were replaced"
+      "propertiesDropped": "The properties at the top of the file weren't imported",
+      "textBoxesDropped_one": "{{count}} text box wasn't imported",
+      "textBoxesDropped_other": "{{count}} text boxes weren't imported",
+      "unknownEncoding": "This file's text encoding isn't recognized, so some characters will be garbled"
     }
   },
   "k4Book": {
@@ -722,12 +806,16 @@
   },
   "k4Pages": {
     "body": "Body",
+    "bodyComing": "This is still being downloaded from the cloud.",
+    "bodyFailed": "This could not be downloaded from the cloud. It will be tried again automatically.",
+    "clearGridConfirm": "Clear all row and column labels and cell text in this plot planner? The table structure, dimensions, and prose will be preserved. You can undo this.",
     "entries": "Entries",
     "h1": "H1",
     "h2": "H2",
     "h3": "H3",
     "invalidValue": "Invalid value",
     "newPatch": "New patch",
+    "notStored": "{{where}} not saved: {{why}}",
     "quote": "Quote",
     "retained": "Previous content",
     "rule": "Divider",
@@ -761,6 +849,7 @@
       "damagedOnPhone": "The library file is damaged. Send feedback.",
       "diskFull": "The disk is full. Free up some space, then open Drifting again.",
       "inUse": "Another Drifting has this library open. Quit it, then open Drifting again.",
+      "missing": "The library file is missing. Restore it from a backup, or start a new library.",
       "newer": "A newer version of Drifting has opened it. Update Drifting first.",
       "noPermission": "Drifting can't read or write this folder. Check its permissions.",
       "unknown": "Send feedback.",
@@ -770,6 +859,7 @@
     "feedbackMessage": "{{title}} ({{code}})",
     "keptBeforeUpgrade": "A copy of the library from before the upgrade was kept.",
     "retryUpgrade": "Retry upgrade",
+    "startOver": "Start a new library and keep the old one",
     "title": "Couldn't open the library",
     "unchanged": "The library was not changed."
   },
@@ -879,7 +969,8 @@
     "owned": "Another Drifting installation owns this folder.",
     "readOnly": "The read-only properties were restored from the project.",
     "unknownImage": "The image points outside the project’s file library. The line was imported as text.",
-    "unsafePath": "Drifting could not safely access this path in the project folder."
+    "unsafePath": "Drifting could not safely access this path in the project folder.",
+    "unwritable": "Could not be written: the disk is full, or writing there is not allowed."
   },
   "mobileWorkspace": {
     "editorAccessory": {
@@ -1047,6 +1138,14 @@
       "source": "Drifting"
     },
     "empty": "No notifications",
+    "gone": {
+      "purged": "“{{title}}” was deleted for good.",
+      "purgedByAgent": "The Agent deleted “{{title}}” for good.",
+      "purgedElsewhere": "“{{title}}” was deleted for good on another device.",
+      "trashed": "“{{title}}” was moved to Recently Deleted.",
+      "trashedByAgent": "The Agent moved “{{title}}” to Recently Deleted.",
+      "trashedElsewhere": "“{{title}}” was moved to Recently Deleted on another device."
+    },
     "markdownFolder": {
       "issue": {
         "empty": "The text was emptied; not merged, file kept",
@@ -1065,6 +1164,12 @@
       "source": "Announcement"
     },
     "remove": "Remove",
+    "rescued": {
+      "lost": "Deleted for good, along with changes that had not synced yet: {{titles}}.",
+      "outermost": "“{{from}}” was deleted for good. What another device was writing in it is still here, now at the top level: {{titles}}.",
+      "under": "“{{from}}” was deleted for good. What another device was writing in it is still here, now in “{{home}}”: {{titles}}."
+    },
+    "settingsUnreadable": "The settings file could not be read, so the default settings are in use. The old file was kept as “{{file}}”.",
     "shareComments": {
       "source": "Reader comment"
     },
@@ -1115,7 +1220,6 @@
     "addColumnShort": "Column",
     "addRowShort": "Row",
     "clear": "Clear",
-    "clearConfirm": "Clear all row and column labels and cell text in this plot planner? The table structure, dimensions, and prose will be preserved. This cannot be undone.",
     "clearTitle": "Clear plot planner contents",
     "columnPlaceholder": "Column",
     "deleteClears": "Clears {{count}} cells",
@@ -1493,6 +1597,19 @@
         "secretHint": "Secret values are written only to the system Keychain. Leave an existing value blank to keep it.",
         "title": "MCP extensions",
         "transport": "Transport",
+        "trouble": {
+          "address": "This address cannot be used. A public address needs https; http is only for a server on this device.",
+          "changed": "The configuration has just changed. Open it again to see it.",
+          "closed": "The connection was lost. Reconnect to use it again.",
+          "credential": "The secret value kept for it could not be read. Edit the server and enter it again.",
+          "entries": "Write one NAME=value per line for variables and headers, each name once.",
+          "name": "Give it a name, not too long.",
+          "other": "It did not work ({{detail}}).",
+          "silent": "It did not answer.",
+          "start": "It could not be started. Check the executable, the arguments and the working directory; paths must be absolute.",
+          "tools": "It is connected, but its list of tools could not be read.",
+          "unreachable": "It could not be reached. Check the address or the command, and the secret values if it needs a key."
+        },
         "url": "MCP endpoint"
       },
       "mcpAccess": {
@@ -1505,7 +1622,7 @@
         "create": "Create connection",
         "installed": "{{client}} is configured. Reopen the client or restart its MCP server to load the connection; follow its tool approval prompts on first use.",
         "installedLeftover": "{{client}} is configured and its earlier per-book connections are revoked, but one of their client entries changed or could not be updated; remove the old entry starting with drifting_ in your client.",
-        "local": "Local access only. Keep Drifting open; access pauses while you are on the shelf. Revoking a connection immediately blocks new requests; committed changes remain.",
+        "local": "Local access only. Keep Drifting open; access pauses while you are on All projects. Revoking a connection immediately blocks new requests; committed changes remain.",
         "manual": "Other clients · Manual setup",
         "name": "Connection name",
         "reinstall": "Reconfigure",
@@ -1535,7 +1652,6 @@
       "conversationsTurns": "Conversations / turns",
       "deleteConversation": "Delete this conversation",
       "history": "Conversation history",
-      "historyDesc": "All Agent conversations in this project. Delete is soft delete and syncs with the right rail History without affecting other projects.",
       "month": "This month",
       "noHistory": "No conversations yet. Send Agent a message to start.",
       "noProjectHistory": "Open a project to manage conversation history.",
@@ -1638,16 +1754,16 @@
       "entity_link_style_prose": "Prose",
       "flow": "Flow",
       "font_error_empty": "This font file is empty.",
-      "font_error_format": "Only TTF, OTF, WOFF, and WOFF2 font files are supported.",
+      "font_error_format": "Only TTF and OTF font files are supported.",
       "font_error_invalid": "This file could not be decoded. Choose a valid Regular or Variable font.",
       "font_error_size": "The font file must be no larger than 64 MB.",
       "font_import": "Import font",
       "font_import_done": "The font is stored on this device and applied to authored content.",
-      "font_import_help": "Supports TTF, OTF, WOFF, and WOFF2 Regular or Variable fonts, up to 64 MB.",
+      "font_import_help": "Supports TTF and OTF, regular or variable fonts, up to 64 MB.",
       "font_remove": "Remove",
       "font_remove_done": "Removed the font copy stored by the app.",
       "font_replace": "Replace",
-      "font_scope_desc": "Applies to chapter prose, entity titles and summaries, entity long-form text, field values, patches and reference content, plus the typesetting preview. UI, sidebars, dialogs, and node cards always use the unified sans-serif face. Font choices are device-local and excluded from the authored SyncEngine domain.",
+      "font_scope_desc": "Applies to prose and the typesetting preview. Titles, summaries, fields, sidebars and dialogs keep their own fonts. Saved on this device only; it does not sync with your account.",
       "font_size": "Font size",
       "font_size_desc": "Editor view only; export is unaffected.",
       "font_source": "Content font",
@@ -1826,14 +1942,15 @@
     "privacy": {
       "copyDiagnostics": "Copy summary",
       "crashLogs": "Send fault diagnostics automatically",
-      "crashLogsDesc": "Send sanitized error locations, version and platform to the maintainer to diagnose failures. No manuscript text is included. You can turn this off at any time.",
+      "crashReportsDesc": "Send error locations, version and system to the maintainer to diagnose failures, without your user name or environment variables. On a computer, a crash report carries a small piece of memory, which may hold a few words of the manuscript being worked on. You can turn this off at any time.",
       "dataUsage": "Data use",
       "diagnostics": "Sanitized diagnostic summary",
       "diagnosticsCopied": "Sanitized diagnostic summary copied.",
       "diagnosticsCopyFailed": "Could not write to the clipboard. Clipboard permission may be unavailable.",
       "diagnosticsDesc": "Copy version, platform, feature availability, sync counts/error categories, and update state. It contains no manuscript, credential, project identifier, or absolute path and is never uploaded automatically.",
       "fullPolicy": "View full privacy policy",
-      "noteLocal": "This build never contacts a Drifting server; your work stays on this device. AI requests go straight from this device to the provider you chose, under that provider's data and training terms; remote MCP extensions you add also use the network."
+      "noteLocal": "This build never contacts a Drifting server; your work stays on this device. AI requests go straight from this device to the provider you chose, under that provider's data and training terms; remote MCP extensions you add also use the network.",
+      "note_account": "Your work is saved on this device first and reaches the Drifting server only when you connect hosted sync (projects and original assets). With hosted sync connected, preferences such as appearance, typography and shortcuts also follow your account. Feedback you send and, when turned on above, crash diagnostics also go to the maintainer. AI requests go straight from this device to the provider you chose, never through Drifting, under that provider's data and training terms; remote MCP extensions you add also use the network."
     },
     "rail": {
       "about_app": "About Drifting",
@@ -1851,10 +1968,11 @@
           "invalid": "This file is not a valid Drifting backup, or it is damaged. The current library was not changed.",
           "legacy": "This is a Drifting 0.1 backup, which “Import · Drifting 0.1” reads, and the import could not start now. The current library was not changed.",
           "newer": "This backup was made by a newer version of Drifting. Update the app before restoring it.",
+          "noSpace": "There isn’t enough disk space, so the operation did not finish. The current library was not changed. Free up some space and try again.",
           "unknown": "The operation did not finish and the current library was not changed: {{detail}}"
         },
         "exportButton": "Export backup…",
-        "exportDesc": "Package every project's database together with original image and PDF files into one .drifting file. Use it to restore, or to move to another computer.",
+        "exportContents": "Packages every project, with its original image and PDF files, into one .drifting file. Use it to restore, or to move to another computer. Settings such as theme, text size and shortcuts are not in it.",
         "exportTitle": "Library backup",
         "exported": "Saved “{{file}}”.",
         "exporting": "Backing up…",
@@ -1866,9 +1984,11 @@
         "restoreConfirm": "Replace the current library with “{{file}}”.\n\nCreated: {{date}}\nContents: {{summary}}\nProjects: {{projects}}\n\nThe current library is saved as a pre-restore copy first; find it under “Open pre-restore copies”. Drifting reloads when the restore finishes.",
         "restoreConfirmButton": "Replace and restore",
         "restoreDesc": "Replace the current library with a .drifting backup. The current library is saved as a pre-restore copy first.",
+        "restoreSynced": "This library syncs with your account: after the restore it merges with the cloud, and changes made since the backup come back.",
         "restoreTitle": "Restore from backup",
         "restoring": "Restoring…",
-        "summary": "{{projects}} projects, {{assets}} asset files, {{size}}."
+        "summary": "{{projects}} projects, {{assets}} asset files, {{size}}.",
+        "unreadable": "{{count}} items could not be read and are not in the backup: {{names}}."
       },
       "import_files": "Import",
       "import_files_desc": "From Word (.docx), Markdown or plain text.",
@@ -1896,7 +2016,9 @@
         "turnOff": "Turn off Markdown folder",
         "turnOn": "Turn on"
       },
-      "select_file": "Choose file…"
+      "select_file": "Choose file…",
+      "synced_sub": "Export a readable copy whenever you want.",
+      "synced_title": "Your work is on this device and syncs to your account."
     },
     "update": {
       "channel_desc": "Apple Silicon · macOS 13+",
@@ -1908,6 +2030,7 @@
       "downloading_progress": "Downloading and verifying… {{progress}}%",
       "install_failed": "Drifting {{version}} couldn't be installed when you last quit. This version is unchanged; it tries again next time you quit.",
       "install_failed_admin": "Drifting {{version}} couldn't be installed when you last quit: the folder Drifting is in can't be written to. This version is unchanged.",
+      "install_failed_read_only": "Drifting {{version}} couldn't be installed when you last quit: Drifting was opened from its disk image. Drag it into your Applications folder and open it from there.",
       "interrupted": "The update didn't finish downloading and was discarded. It downloads again at the next check.",
       "local_error": "The update couldn't be saved on this computer and was stopped. This version keeps working.",
       "no_update": "You're up to date.",
@@ -1924,6 +2047,7 @@
   "shell_ui": {
     "add_fact": "Add fact",
     "back_plain": "Back",
+    "disk_full": "the disk is full and some words are not stored yet. Free up some space, then quit again.",
     "empty_book_hint": "Create an entry and write prose to read the whole book here.",
     "empty_book_title": "No manuscript prose yet",
     "fact_key_placeholder": "Key (e.g. Subtitle, Genre)",
@@ -1931,6 +2055,7 @@
     "find_results": "Matches",
     "hosted_purge_note": "Permanently deletes from this device and all synced cloud devices. This cannot be undone.",
     "hosted_trash_note": "Removes from this device and cloud; recoverable from Recently Deleted for 30 days.",
+    "link_not_found": "What this link points to was not found",
     "menu_about": "About {{app}}",
     "menu_bring_all_to_front": "Bring All to Front",
     "menu_close_window": "Close Window",
@@ -1954,6 +2079,9 @@
     "pick_relation_target": "Connecting from “{{name}}” — click another entry (Esc to cancel)",
     "preparing_samples": "Preparing sample projects…",
     "project_facts": "Project facts",
+    "quit_stopped": "Drifting did not quit: {{why}}",
+    "quit_unsaved": "Quit without saving it",
+    "quitting": "Quitting…",
     "search_hint": "Type to search across this project",
     "search_placeholder": "Search titles, prose, fields, and files…",
     "single_column": "Back to one column",
@@ -1961,6 +2089,7 @@
     "templates_plain": "Templates",
     "toggle_comment_marks": "Show comment marks",
     "toggle_entity_links": "Interactive entity links",
+    "undo_kept": "What changed since was left as it is",
     "unpin_island": "Unpin island",
     "unsplit": "Close split pane",
     "words_short": "{{count}} w"
@@ -2137,7 +2266,6 @@
   },
   "topTimeline": {
     "closeTab": "Close tab",
-    "newEntity": "Create entity",
     "untitled": {
       "library_item": "Untitled material"
     }
@@ -2183,7 +2311,8 @@
     "sourceDefault": "Default",
     "sourceOverride": "Override · {{name}}",
     "sourceTemplate": "Template · {{name}} · {{level}}",
-    "thisLevel": "This level"
+    "thisLevel": "This level",
+    "titleTaken": "Not saved: “{{name}}” is already a name or alias of “{{other}}”."
   },
   "v3Review": {
     "backToReview": "Back to Review",
@@ -2192,10 +2321,13 @@
     "commentFromHeader": "Comment · {{where}}",
     "commentFromSimple": "Comment",
     "drawRegionComment": "Select region to comment",
+    "dropWords": "Discard",
+    "goneElsewhere": "This comment was deleted somewhere else.",
     "groupEntry": "By entry",
     "handToAgent": "Hand to Agent",
     "jumpToPlace": "Go to source",
     "noteForAgent": "Note for Agent…",
+    "oneEntryOnly": "A comment can only be on text in one entry.",
     "openConversation": "Open conversation",
     "originAgent": "Agent",
     "originManual": "Manual",
@@ -2206,6 +2338,7 @@
     "regionPlace": "Region",
     "regionPlacePaged": "Page {{page}}",
     "retarget": "Retarget…",
+    "saveAsNew": "Save as a new one",
     "sortNewest": "Newest first",
     "sortOldest": "Oldest first",
     "sortPosition": "By position",
@@ -2213,6 +2346,7 @@
     "taskEditInProse": "Edit checklist items in the manuscript",
     "unbindTarget": "Unbind target",
     "unlocated": "Original place missing",
+    "unsavedComment": "A comment in Review is not saved. See to it first.",
     "viewOriginal": "View original",
     "wholeFile": "Whole file",
     "writeComment": "Write comment"
@@ -2345,6 +2479,7 @@
     "alignLeft": "Left",
     "alignRight": "Right",
     "allFolders": "All",
+    "cannotOpen": "This file can’t be opened.",
     "clearField": "Clear",
     "collapseAll": "Collapse all",
     "currentSection": "Current",
@@ -2354,8 +2489,11 @@
     "fileCount_one": "{{count}} file",
     "fileCount_other": "{{count}} files",
     "findFile": "Find file",
+    "gone": "File no longer here",
     "itemCount_one": "{{count}} item",
     "itemCount_other": "{{count}} items",
+    "keptElsewhere": "Over 64 MB, so it does not sync: the file is on another device.",
+    "keptHere": "Over 64 MB, so it does not sync: it is on this device only.",
     "kindImage": "Image",
     "kindPdf": "PDF",
     "layoutFeatured": "Featured",
@@ -2363,11 +2501,15 @@
     "layoutList": "List",
     "libraryRoot": "Library",
     "locateInLibrary": "Show in library",
+    "lockedPdf": "This PDF has a password and can’t be opened here.",
     "mediaCaptionPlaceholder": "Caption",
     "moveToFolder": "Move to folder",
     "moveToTrash": "Move to Recently Deleted",
     "newFolder": "New folder",
     "newSubfolder": "New subfolder",
+    "notCopied": "Nothing was copied.",
+    "notPasted": "Nothing was pasted.",
+    "notPictureOrPdf": "not an image or a PDF",
     "open": "Open",
     "openInSystem": "Open in system",
     "otherSection": "Other",
@@ -2388,8 +2530,10 @@
     "sizeMedium": "Medium",
     "sizeSmall": "Small",
     "slashImageOrPdf": "Image or PDF…",
+    "someSkipped": "{{count}} files were not added: {{names}}",
     "topLevel": "Top level",
     "trashSection": "Recently Deleted",
+    "unreadable": "the image is damaged",
     "usageCount_one": "{{count}} place",
     "usageCount_other": "{{count}} places",
     "usedIn": "Used in",
@@ -2435,9 +2579,12 @@
     "description": "Description",
     "direction": "One-way or two-way",
     "duplicatePair": "“{{pair}}” is already in another row.",
+    "find": "Find relations or entries",
+    "gone": "This relation has been deleted.",
     "kinds_one": "{{count}} relation",
     "kinds_other": "{{count}} relations",
     "newRelation": "New relation",
+    "noneHere": "No relations with anything on this page.",
     "pairs_one": "{{count}} pair",
     "pairs_other": "{{count}} pairs",
     "removeEntry": "Remove “{{name}}”",

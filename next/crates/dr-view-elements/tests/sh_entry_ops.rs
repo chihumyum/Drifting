@@ -409,6 +409,7 @@ fn level_display<'a>(
                 },
                 level: level_id,
                 surface: DisplaySurface::Page,
+                second: false,
             },
             Display::List,
         )

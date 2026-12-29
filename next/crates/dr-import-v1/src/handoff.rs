@@ -14,8 +14,9 @@
 //! values out of the raw `settings.entries`, the way the 0.1 renderer does.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -166,6 +167,34 @@ pub fn books_from_settings(settings: &BTreeMap<String, String>) -> BTreeMap<Stri
     }
     out.retain(|_, b| !b.is_empty());
     out
+}
+
+/// Read the stamp of the 0.1 library whose database is `database`, where it
+/// lies: nothing of it is written, and no file is left beside it.
+pub fn read_in_place(database: &Path) -> Result<Option<Stamp>> {
+    let mut wal = database.as_os_str().to_owned();
+    wal.push("-wal");
+    // What a running or crashed 0.1 has not moved into the database yet
+    // stands in its write-ahead log, which only an ordinary reader sees.
+    let settled = !std::fs::metadata(wal).is_ok_and(|log| log.len() > 0);
+    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    let conn = if settled {
+        let mut path = String::new();
+        for c in database.to_string_lossy().replace('\\', "/").chars() {
+            match c {
+                '%' | '?' | '#' => path.push_str(&format!("%{:02X}", u32::from(c))),
+                c => path.push(c),
+            }
+        }
+        let root = if path.starts_with('/') { "" } else { "/" };
+        Connection::open_with_flags(
+            format!("file://{root}{path}?immutable=1"),
+            flags | OpenFlags::SQLITE_OPEN_URI,
+        )?
+    } else {
+        Connection::open_with_flags(database, flags)?
+    };
+    read(&conn)
 }
 
 /// Read the stamp of a staged library. `None` when the library never ran a

@@ -9,10 +9,19 @@ pub const PROTOCOL_VERSION: u32 = 1;
 #[serde(rename_all = "snake_case")]
 pub enum ModelErrorCategory {
     Authentication,
+    /// Asked too often, or the period's allowance is used up: later.
     Quota,
+    /// There is nothing left to pay with.
+    Balance,
+    /// The provider could not be reached.
     Network,
+    /// It was reached, and failed or is too busy: later.
+    Service,
     Unsupported,
     InvalidResponse,
+    /// The answer reached the most the model writes at once: the same
+    /// question ends at the same place again.
+    Length,
     Cancelled,
     /// The author has not agreed to send their writing to this provider, or
     /// took it back: nothing (more) was sent.
@@ -278,6 +287,10 @@ pub enum Event {
     },
     ToolStarted {
         call: ToolCall,
+        /// What it does happens outside the App, where nothing can be looked
+        /// up afterwards.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        external: bool,
     },
     ToolFinished {
         result: ToolResult,

@@ -1416,7 +1416,7 @@ expression: json
           "type": "array"
         },
         "waiting": {
-          "description": "Books that were due but are in use; the next run tries again.",
+          "description": "Books whose 30 days are over that stay for now: in use, not seen here\nfor all of those days, or the account could not be asked. The next\nrun tries again.",
           "items": {
             "type": "string"
           },
@@ -1430,7 +1430,7 @@ expression: json
       "title": "ExpiredPurged",
       "type": "object"
     },
-    "summary": "Delete for good every book whose 30 days in Recently Deleted are over (the shelf runs it a while after it opens, so a restore made on another device can arrive first). Cannot be undone."
+    "summary": "Delete for good every book whose 30 days in Recently Deleted are over, by the clock and by the days this device has seen pass; in an account's library only right after everything other devices did has arrived (the shelf runs it a while after it opens). Cannot be undone."
   },
   {
     "access": "write",
@@ -3602,7 +3602,7 @@ expression: json
       "title": "CommentProjected",
       "type": "object"
     },
-    "summary": "Keep projected comments from TODO markers (origin = marker) and checklist items (origin = task) in one prose document in step with it: a new marker or checklist item gets a comment; a marker's open comment whose line is gone is deleted and its resolved one stays; a checklist item's comment follows the line's text and tick (ticked = resolved) and is deleted with the line, resolved or not; deterministic ids merge across devices."
+    "summary": "Keep projected comments from TODO markers (origin = marker) and checklist items (origin = task) in one prose document in step with it: a new marker or checklist item gets a comment, a marker in a checklist item only the item's; a marker's comment written before its line had words gets them; a marker's open comment whose line is gone is deleted and its resolved one stays; a checklist item's comment follows the line's text and tick (ticked = resolved) and is deleted with the line, resolved or not; deterministic ids merge across devices."
   },
   {
     "access": "write",

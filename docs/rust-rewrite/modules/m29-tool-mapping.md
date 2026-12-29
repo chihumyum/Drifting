@@ -4,7 +4,7 @@
 
 这份表以旧版生成清单的 **97 个内置工具**逐项核对（其中作者域段落列出 88 个）。旧工具名称只用于迁移核对，不是新版的第二份工具目录，也不会恢复旧虚拟路径。新版可用入口由 `dr_workspace::registry` 自动生成；实际可发现的目录及作用域排除项由 `dr-agent-tools/tests/catalog.rs` 的 insta 快照验证。
 
-模型只收到 `tool_search` 和 `call_tool`。检索返回注册名称、说明、输入输出 Schema、读写类别、并发类别与内容修订号；作者名称在执行前解析为当前书籍内的身份。元数据观察按具体对象记录，正文观察保留页和块覆盖，版本变化会使旧观察失效。
+模型只收到 `tool_search` 和 `call_tool`。检索返回注册名称、说明、输入输出 Schema、读写类别、并发类别与内容修订号；作者名称在执行前解析为当前书籍内的身份。元数据观察按具体对象记录，正文观察保留页和块覆盖，版本变化会使旧观察失效（指明了段落的替换只看那一段变没变）。
 
 合入 F3 第十轮并应用审查限制后，注册表共 136 项，当前目录开放 110 项、排除 26 项。排除项不会因 F3 增加了注册命令就自动变成模型可执行能力。
 
@@ -30,7 +30,7 @@
 | `create_timeline_marker` | `time_pin.create` | 对应注册命令 | — |
 | `delete_act` | `act.delete` | 对应注册命令 | — |
 | `delete_chapter` | `chapter.trash` | 对应注册命令 | — |
-| `delete_comment` | `comment.delete` | 对应注册命令 | 2026-12-17 作者定：Agent 能删批注。写前快照拍下批注所在条目；清单项的批注随正文那一行走，这里删不了。 |
+| `delete_comment` | `comment.delete` | 对应注册命令 | 2026-12-17 作者定：Agent 能删批注。作者在那一轮的改动后面按「恢复」取回；清单项的批注随正文那一行走，这里删不了。 |
 | `delete_element` | `element.trash` | 对应注册命令 | — |
 | `delete_element_category` | `category.trash` | 对应注册命令 | — |
 | `delete_element_patch` | — | 待 F3 关联查询 | patch.delete 会级联删除隐藏关联；现有 relation.list 不能提供全部受影响记录，目录暂不暴露。 |

@@ -12,6 +12,46 @@ use dr_ui::{
 use gpui::{Focusable as _, prelude::FluentBuilder as _};
 use keys::settings::agent::extensions as k;
 
+/// What went wrong with a server, in the author's language and with what to
+/// look at. The manager's own words are for the log and the model.
+fn trouble(message: &str, cx: &App) -> SharedString {
+    let any = |words: &[&str]| words.iter().any(|word| message.contains(word));
+    let key = if any(&["timed out"]) {
+        k::trouble::SILENT
+    } else if any(&["server name"]) {
+        k::trouble::NAME
+    } else if any(&["credential"]) {
+        k::trouble::CREDENTIAL
+    } else if any(&[
+        "absolute",
+        "could not start",
+        "process pipes",
+        "argument limit",
+    ]) {
+        k::trouble::START
+    } else if any(&["NAME=value", "value name", " header", "environment"]) {
+        k::trouble::ENTRIES
+    } else if any(&["destination", "DNS", "endpoint", "URL"]) {
+        k::trouble::ADDRESS
+    } else if any(&["configuration changed", "catalog changed"]) {
+        k::trouble::CHANGED
+    } else if any(&["discovery", "pagination", "schema", "catalog"]) {
+        k::trouble::TOOLS
+    } else if any(&[
+        "interrupted",
+        "closed",
+        "outcome is unknown",
+        "disconnected",
+    ]) {
+        k::trouble::CLOSED
+    } else if any(&["initialization", "HTTP request", "rejected"]) {
+        k::trouble::UNREACHABLE
+    } else {
+        return tf(cx, k::trouble::OTHER, &[("detail", &message)]);
+    };
+    t(cx, key)
+}
+
 struct SecretRow {
     id: u64,
     name: Entity<TextField>,
@@ -476,7 +516,7 @@ impl ExtensionsView {
             Status::Disconnected => t(cx, k::NOT_CHECKED),
             Status::Connecting => t(cx, keys::agent_panel::CHECKING),
             Status::Ready => t(cx, keys::settings::byok_provider::AVAILABLE),
-            Status::Failed { message } => message.clone().into(),
+            Status::Failed { message } => trouble(message, cx),
         };
         let theme = Theme::of(window, cx);
         let (p, s) = (theme.palette, theme.scale);
@@ -576,6 +616,7 @@ impl ExtensionsView {
                                 choices,
                                 selected,
                             )
+                            .named(tool.name.clone())
                             .disabled(blocked)
                             .on_change(move |index, _, cx| {
                                 let Some(level) = ToolLevel::ALL.get(index).copied() else {
@@ -730,6 +771,7 @@ impl ExtensionsView {
                 ],
                 usize::from(editor.stdio),
             )
+            .named(t(cx, k::TRANSPORT))
             .disabled(blocked)
             .on_change(move |index, _, cx| {
                 entity.update(cx, |view, cx| {
@@ -928,8 +970,14 @@ impl Render for ExtensionsView {
                 note(t(cx, k::LOAD_FAILED), window, cx).debug_selector(|| "mcp-load-error".into()),
             );
         }
-        if let Some(error) = self.error.as_deref() {
-            col = col.child(note(error.to_owned(), window, cx));
+        // Said once: a server it is about says it in its own row.
+        let said = |error: &str| {
+            servers.iter().any(
+                |server| matches!(&server.status, Status::Failed { message } if message == error),
+            )
+        };
+        if let Some(error) = self.error.as_deref().filter(|error| !said(error)) {
+            col = col.child(note(trouble(error, cx), window, cx));
         }
         if let Some(target) = self.confirm_delete.clone() {
             let cancel_ent = cx.entity();
@@ -1348,6 +1396,46 @@ mod tests {
             agent.await.unwrap();
         });
         ws.close();
+    }
+
+    /// Y-r2c-6: the settings said it in the manager's English.
+    #[gpui::test]
+    fn what_is_wrong_with_a_server_is_said_in_the_authors_language(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            dr_shell::strings::Strings::install(dr_i18n::Locale::ZhCn, cx);
+            for (message, says) in [
+                ("MCP initialization timed out", "没有回应。"),
+                (
+                    "MCP call interrupted; remote outcome is unknown",
+                    "连接断了",
+                ),
+                (
+                    "MCP connection closed; remote outcome is unknown",
+                    "连接断了",
+                ),
+                ("MCP process could not start", "没能启动"),
+                (
+                    "MCP stdio command must be an absolute executable path",
+                    "没能启动",
+                ),
+                ("MCP initialization failed", "没能连上"),
+                ("MCP tool discovery failed", "读不出它的工具列表"),
+                ("invalid or oversized MCP tool schema", "读不出它的工具列表"),
+                ("MCP credential is unavailable", "读不到存下的私密值"),
+                ("public MCP endpoints require HTTPS", "这个地址不能用"),
+                ("invalid MCP HTTP URL", "这个地址不能用"),
+                ("Invalid MCP NAME=value entry", "每行写一个 NAME=value"),
+                ("invalid MCP server name", "请写一个名称"),
+                (
+                    "MCP configuration changed; reload before editing",
+                    "配置刚刚变过",
+                ),
+                ("MCP worker failed", "没有成功（MCP worker failed）"),
+            ] {
+                let said = super::trouble(message, cx);
+                assert!(said.contains(says), "{message}: {said}");
+            }
+        });
     }
 
     #[gpui::test]

@@ -6,8 +6,9 @@ use std::{cell::Cell, rc::Rc, time::Duration};
 
 use dr_ui::components::HoverCard;
 use gpui::{
-    Context, IntoElement, Modifiers, ParentElement as _, Render, ScrollDelta, ScrollEvent,
-    Styled as _, TestAppContext, VisualTestContext, Window, div, point, px,
+    AppContext as _, Context, InteractiveElement as _, IntoElement, Modifiers, ParentElement as _,
+    Render, ScrollDelta, ScrollEvent, StatefulInteractiveElement as _, Styled as _, TestAppContext,
+    VisualTestContext, Window, div, point, px,
 };
 
 struct Host {
@@ -177,6 +178,30 @@ fn entering_card_body_keeps_hover_card_open_past_grace_and_actions_click(cx: &mu
     assert!(!open(cx, &builds), "card did not close after leaving");
 }
 
+/// TPL-031: a title of thousands of characters keeps to three rows, so the
+/// card's own rows stay in the window.
+#[gpui::test]
+fn a_very_long_title_leaves_the_cards_rows_in_reach(cx: &mut TestAppContext) {
+    use dr_ui::components::CardBody;
+
+    struct Long;
+    impl Render for Long {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .size_full()
+                .child(CardBody::new("long", "名".repeat(5000)))
+        }
+    }
+
+    cx.update(|cx| {
+        let _ = dr_ui::init(cx);
+    });
+    let (_, cx) = cx.add_window_view(|_, _| Long);
+    frame(cx);
+    let title = cx.debug_bounds("card-title").unwrap();
+    assert!(title.size.height < px(80.0), "{title:?}");
+}
+
 /// Words with a card behind them (the consent line's 「相关条款」): a press
 /// opens the card at once instead of closing it, Escape and a press
 /// elsewhere close it, Enter opens it again from the keyboard.
@@ -302,4 +327,121 @@ fn force_open_false_suppresses_waiting_and_reopens_when_lifted_over_target(
         !open(cx, &builds),
         "re-suppressing must dismiss open hover card"
     );
+}
+
+/// A thing to carry, over two things with cards.
+struct Carried {
+    builds: Rc<Cell<usize>>,
+}
+
+struct Ghost;
+
+impl Render for Ghost {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().size(px(10.0))
+    }
+}
+
+impl Render for Carried {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let builds = self.builds.clone();
+        let row = |id: &'static str| div().id(id).w(px(120.0)).h(px(30.0));
+        div()
+            .size_full()
+            .child(row("carried").on_drag((), |_, _, _, cx| cx.new(|_| Ghost)))
+            .child(row("passed").child(HoverCard::new(
+                "passed-card",
+                div().w(px(120.0)).h(px(30.0)).child("林岚"),
+                move |_, _| {
+                    builds.set(builds.get() + 1);
+                    div().w(px(100.0)).h(px(60.0)).into_any_element()
+                },
+            )))
+            .child(row("target").on_drop(|_: &(), _, _| {}))
+    }
+}
+
+/// X-ent2-1, TPL-012: a name as long as a pasted paragraph is cut after a few
+/// lines, so the card's rows stay in reach; a row's words one line has no room
+/// for go on to a second.
+#[gpui::test]
+fn a_very_long_name_leaves_the_cards_rows_in_reach(cx: &mut TestAppContext) {
+    use dr_ui::{
+        components::{CardAction, CardBody},
+        sand::Icon,
+    };
+    struct Card;
+    impl Render for Card {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().flex().flex_col().items_start().child(
+                CardBody::new("long-card", "长".repeat(400)).section(vec![
+                    div()
+                        .debug_selector(|| "short-row".into())
+                        .w_full()
+                        .child(CardAction::new("short", Icon::Trash, "Öffnen"))
+                        .into_any_element(),
+                    div()
+                        .debug_selector(|| "long-row".into())
+                        .w_full()
+                        .child(CardAction::new(
+                            "long",
+                            Icon::Trash,
+                            "Zu „Zuletzt gelöscht“ verschieben",
+                        ))
+                        .into_any_element(),
+                ]),
+            )
+        }
+    }
+    cx.update(|cx| {
+        let _ = dr_ui::init(cx);
+    });
+    let (_, cx) = cx.add_window_view(|_, _| Card);
+    frame(cx);
+    let short = cx.debug_bounds("short-row").unwrap();
+    let long = cx.debug_bounds("long-row").unwrap();
+    assert!(long.bottom() < px(260.0), "in reach: {long:?}");
+    assert!(
+        long.size.height > short.size.height + px(10.0),
+        "two lines: {long:?} {short:?}"
+    );
+}
+
+/// What a carried thing passes does not open its card, which nothing would
+/// close again.
+#[gpui::test]
+fn carrying_something_past_a_thing_leaves_its_card_shut(cx: &mut TestAppContext) {
+    let builds = Rc::new(Cell::new(0));
+    let b = builds.clone();
+    let (_, cx) = cx.add_window_view(move |_, _| Carried { builds: b });
+    frame(cx);
+    let held = Some(gpui::MouseButton::Left);
+    cx.simulate_mouse_down(
+        point(px(10.0), px(10.0)),
+        gpui::MouseButton::Left,
+        Modifiers::default(),
+    );
+    for y in [16.0, 24.0, 40.0, 44.0, 48.0] {
+        cx.simulate_mouse_move(point(px(12.0), px(y)), held, Modifiers::default());
+        frame(cx);
+    }
+    wait(cx, 300);
+    assert!(!open(cx, &builds), "opened under what is carried");
+    cx.simulate_mouse_move(point(px(12.0), px(75.0)), held, Modifiers::default());
+    frame(cx);
+    cx.simulate_mouse_up(
+        point(px(12.0), px(75.0)),
+        gpui::MouseButton::Left,
+        Modifiers::default(),
+    );
+    frame(cx);
+    cx.simulate_mouse_move(point(px(600.0), px(500.0)), None, Modifiers::default());
+    wait(cx, 3000);
+    assert!(!open(cx, &builds), "stayed after the drop");
+
+    // Pointed at, it opens as before.
+    cx.simulate_mouse_move(point(px(12.0), px(44.0)), None, Modifiers::default());
+    frame(cx);
+    wait(cx, 240);
+    assert!(open(cx, &builds));
 }

@@ -16,7 +16,7 @@ use dr_i18n::keys;
 use dr_i18n::keys::auth::deletion as d;
 use dr_shell::dialogs::Close;
 use dr_shell::notifications::{Notifications, Source};
-use dr_shell::strings::tf;
+use dr_shell::strings::{hint, tf};
 use dr_shell::sync::SyncUiStatus;
 use dr_shell::t;
 use dr_ui::components::{Button, Dialog};
@@ -93,7 +93,7 @@ pub fn open_deletion(window: &mut Window, cx: &mut App) {
 
 impl DeletionDialog {
     pub fn new(email: String, close: Close, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let placeholder = t(cx, keys::auth::fields::CODE_PLACEHOLDER);
+        let placeholder = hint(keys::auth::fields::CODE_PLACEHOLDER);
         let code = cx.new(|cx| {
             let field =
                 TextField::new("account-deletion-code", window, cx).placeholder(placeholder);
@@ -425,6 +425,8 @@ fn said(error: &AccountError, cx: &App) -> SharedString {
             | AccountErrorCode::MailQuotaExhausted
             | AccountErrorCode::MailDeliveryFailed => d::UNAVAILABLE,
             AccountErrorCode::Unauthorized => ae::UNAUTHORIZED,
+            // It answered: nothing to look for in the network.
+            _ if error.status.is_some_and(|status| status >= 500) => d::UNAVAILABLE,
             _ => ae::GENERIC,
         },
     )

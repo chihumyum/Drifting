@@ -119,15 +119,19 @@
 4. **原地更新保留快捷方式**：在 PowerShell 运行 `.\Drifting_Next_<version>_windows_<arch>-setup.exe /P /UPDATE`，确认只显示进度条、自动覆盖可执行文件，且不重置已有快捷方式。
 5. **卸载保留作者数据**：运行 `%LOCALAPPDATA%\Drifting Next\uninstall.exe`，确认程序目录、开始菜单快捷方式和注册表协议键被清理，但 `%LOCALAPPDATA%\cc.drifting.next.dev\` 下的书库与日志完好保留。
 6. **从 0.1 最后一版原位升级到 `0.2.0`，书库和登录都还在**（要正式身份的安装包 `Drifting_0.2.0_windows_arm64-setup.exe`：发布工作流草稿里的，或私有测试仓库跑出来的；会读写这台虚拟机上正式版 Drifting 的数据，先拍快照，别在日常用的 Windows 上做）：
-   - 先装 0.1 最后一版（现在是 `0.1.0-alpha.12` 的 `Drifting_0.1.0-alpha.12_windows_arm64-setup.exe`），新建一本书写几段字、登录 Hosted 账号、在设置里存一个测试 API Key，把开始菜单里的 Drifting 固定到「开始」，然后关掉；
+   - 先装 0.1 最后一版（现在是 `0.1.0-alpha.17` 的 `Drifting_0.1.0-alpha.17_windows_arm64-setup.exe`），新建一本书写几段字、登录 Hosted 账号、在设置里存一个测试 API Key，把开始菜单里的 Drifting 固定到「开始」，然后关掉；
    - 运行 `0.2.0` 的安装包升级（和 0.1 更新器一样的参数：`.\Drifting_0.2.0_windows_arm64-setup.exe /P /R /UPDATE`；草稿 Publish 之后也可以在 0.1 的「设置 › 更新」里点「安装并重启」，走真正的自动更新）；
    - 确认：装进的还是 `%LOCALAPPDATA%\Drifting\`，「已安装的应用」里只有一个 Drifting、版本 `0.2.0`；开始菜单的固定还在；升级完新版自己打开；
    - 新版里：「导入 · Drifting 0.1」找得到那本书，导入后字一个不少；不用重新登录；API Key 还在（设置里显示已保存）；在浏览器里打开一个 `drifting://` 链接会跳进新版；
    - 数据文件夹：`%LOCALAPPDATA%\cc.drifting.client\` 里 0.1 的 `libraries.json`、`databases\`、`libraries\` 修改时间没变；新版的书库和设置在 `%LOCALAPPDATA%\cc.drifting.client.v2\`。
 
+5. **图标和属性**（2026-12-28）：资源管理器、任务栏、开始菜单、通知区里都是 Drifting 的图标，不是系统的默认图标；右键 `drifting.exe` 看属性，「详细信息」里有产品名 `Drifting Next`（正式包是 `Drifting`）和版本。资源由 `app/drifting/build.rs` 嵌进程序，通知区用同一个。
+6. **更新换上程序的那一刻**（2026-12-28）：装着旧版时再跑一次新的安装器，装到一半把它结束掉，旧版照样能开；开着 Drifting 时跑安装器，它等 Drifting 退出再换。
+
 ### 二、单实例与深链接（`single_instance` + `deep_link`）
 1. **单实例唤醒**：先启动 `Drifting Next`，再在终端运行一次 `%LOCALAPPDATA%\Drifting Next\drifting.exe`，确认第二个进程立即退出，不会开出第二个窗口，且已运行的窗口被切到前台。
 2. **关窗收进通知区后再次启动唤醒**：点左上角关闭按钮让窗口收进通知区（在书里、在全部项目里都一样），再从开始菜单或终端启动一次 `Drifting Next`，确认收起的主窗口立即恢复显示并获得焦点，还是收起前那一页。
+   - **正在退出时再启动**（2026-12-28）：点「退出」后马上再点图标，第二个等第一个退干净以后自己打开，不会两个都没了。
 3. **协议深链接唤醒与投递**：在 `Win + R` 或浏览器地址栏输入 `drifting-next-dev://auth/callback?nativeState=test-state&handoff=test-code`，确认运行中的（或隐藏在通知区的）`Drifting Next` 被唤起并收到该深链接，日志中不打印完整敏感参数。
 
 ### 三、Windows 凭据管理器钥匙串（`secrets`）

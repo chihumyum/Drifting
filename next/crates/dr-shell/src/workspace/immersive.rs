@@ -177,7 +177,7 @@ impl Workspace {
         self.immersion.goal_read = None;
         if on {
             self.exit_fill_in_cx(cx);
-            self.immersion.from_words = dr_view_stats::today_live(&self.book_id, cx);
+            self.immersion.from_words = dr_view_stats::written_live(&self.book_id, cx);
             self.read_goal(cx);
         } else {
             self.immersion.from_words = None;
@@ -226,12 +226,13 @@ impl Workspace {
 
     /// The words written since entering, and today's share of the goal.
     pub fn immersed_words(&self, cx: &App) -> (i64, Option<f32>) {
-        let now = dr_view_stats::today_live(&self.book_id, cx);
+        let now = dr_view_stats::written_live(&self.book_id, cx);
         let written = match (now, self.immersion.from_words) {
             (Some(now), Some(from)) => now - from,
             _ => 0,
         };
-        let share = match (now, self.immersion.goal) {
+        let today = dr_view_stats::today_live(&self.book_id, cx);
+        let share = match (today, self.immersion.goal) {
             (Some(now), Some(goal)) if goal > 0 => Some((now.max(0) as f32 / goal as f32).min(1.0)),
             _ => None,
         };

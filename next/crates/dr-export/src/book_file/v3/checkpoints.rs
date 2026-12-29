@@ -113,50 +113,28 @@ pub(super) fn prepare(
                 })
                 .collect::<Result<_>>()?;
 
-            let mut original = BTreeMap::new();
-            let mut rewritten = BTreeMap::new();
-            for (id, version) in
-                std::iter::once((format!("book:{}", point.book), point.book_version.clone()))
-                    .chain(point.bodies.clone())
-            {
-                let old = document(&mut source_docs, read, None, &id)?
-                    .fork_at(&frontiers(&version)?)
-                    .map_err(damaged)?;
-                let new = document(&mut rewritten_docs, read, Some(rw), &id)?
-                    .fork_at(&frontiers(&mapped_version(rw, &version)?)?)
-                    .map_err(damaged)?;
-                original.insert(id.clone(), old);
-                rewritten.insert(
-                    rw.doc_id(&id)
-                        .ok_or_else(|| damaged("missing checkpoint document"))?,
-                    new,
-                );
+            // One whose body was damaged where it was stored: the export
+            // went without it, or the author wrote the body anew since.
+            // There is no history to check it against, or to go back to. It
+            // stays in the list with the fingerprint it had, which matches
+            // nothing, so a preview or a restore of it is refused.
+            let mut whole = true;
+            for (id, version) in &point.bodies {
+                whole = read.docs.iter().any(|(doc, _)| doc == id)
+                    && reaches(document(&mut source_docs, read, None, id)?, version)?;
+                if !whole {
+                    break;
+                }
             }
-            if !api::checkpoint_history_matches(
-                &original,
-                &api::EntryIn {
-                    book: point.book,
-                    entry: point.entry,
-                },
-                &point.content_hash,
-            )
-            .map_err(damaged)?
-            {
-                return Err(damaged(
-                    "checkpoint historical content does not match its manifest",
-                ));
+            if whole {
+                mapped.content_hash = moved_hash(
+                    read,
+                    rw,
+                    &point,
+                    &mapped,
+                    (&mut source_docs, &mut rewritten_docs),
+                )?;
             }
-            // The fingerprint covers entry-owned state and body versions; the
-            // manifests themselves live in another document. A rewritten
-            // manifest carries the fingerprint of its rewritten history.
-            mapped.content_hash = api::checkpoint_history_fingerprint(
-                &rewritten,
-                &api::EntryIn {
-                    book: mapped.book.clone(),
-                    entry: mapped.entry.clone(),
-                },
-            )
-            .map_err(damaged)?;
             mapped.checksum = api::checkpoint_manifest_checksum(&mapped).map_err(damaged)?;
             let fields = serde_json::to_value(mapped).map_err(damaged)?;
             payload
@@ -170,4 +148,65 @@ pub(super) fn prepare(
         }
     }
     Ok(())
+}
+
+/// Whether `doc`'s history goes back to `version`.
+fn reaches(doc: &LoroDoc, version: &str) -> Result<bool> {
+    let has = doc.oplog_vv();
+    Ok(frontiers(version)?.iter().all(|id| has.includes_id(id)))
+}
+
+/// The fingerprint of `point`'s history once rewritten (`mapped`: the point
+/// with its identities moved), the history as it came checked first.
+fn moved_hash(
+    read: &Contents,
+    rw: &Rewrite,
+    point: &api::Point,
+    mapped: &api::Point,
+    (source_docs, rewritten_docs): (&mut HashMap<String, LoroDoc>, &mut HashMap<String, LoroDoc>),
+) -> Result<String> {
+    let mut original = BTreeMap::new();
+    let mut rewritten = BTreeMap::new();
+    for (id, version) in
+        std::iter::once((format!("book:{}", point.book), point.book_version.clone()))
+            .chain(point.bodies.clone())
+    {
+        let old = document(source_docs, read, None, &id)?
+            .fork_at(&frontiers(&version)?)
+            .map_err(damaged)?;
+        let new = document(rewritten_docs, read, Some(rw), &id)?
+            .fork_at(&frontiers(&mapped_version(rw, &version)?)?)
+            .map_err(damaged)?;
+        original.insert(id.clone(), old);
+        rewritten.insert(
+            rw.doc_id(&id)
+                .ok_or_else(|| damaged("missing checkpoint document"))?,
+            new,
+        );
+    }
+    if !api::checkpoint_history_matches(
+        &original,
+        &api::EntryIn {
+            book: point.book.clone(),
+            entry: point.entry.clone(),
+        },
+        &point.content_hash,
+    )
+    .map_err(damaged)?
+    {
+        return Err(damaged(
+            "checkpoint historical content does not match its manifest",
+        ));
+    }
+    // The fingerprint covers entry-owned state and body versions; the
+    // manifests themselves live in another document. A rewritten
+    // manifest carries the fingerprint of its rewritten history.
+    api::checkpoint_history_fingerprint(
+        &rewritten,
+        &api::EntryIn {
+            book: mapped.book.clone(),
+            entry: mapped.entry.clone(),
+        },
+    )
+    .map_err(damaged)
 }

@@ -141,6 +141,10 @@ impl BookPass<'_> {
                 self.issue(project, None, copy.rel, Problem::UnsafePath);
                 return Ok(None);
             }
+            Err(err) if err.kind() == io::ErrorKind::PermissionDenied => {
+                self.issue(project, None, copy.rel, Problem::Disk);
+                return Ok(None);
+            }
             Err(err) if raced(&err) => {
                 self.wait();
                 return Ok(None);
@@ -175,6 +179,10 @@ impl BookPass<'_> {
                 }
                 Err(err) if unsafe_io(&err) => {
                     self.unsafe_issue(project, None, copy.rel, &err)?;
+                    return Ok(None);
+                }
+                Err(err) if err.kind() == io::ErrorKind::PermissionDenied => {
+                    self.issue(project, None, copy.rel, Problem::Unwritable);
                     return Ok(None);
                 }
                 Err(err) => return Err(err.into()),

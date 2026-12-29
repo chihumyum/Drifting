@@ -356,7 +356,12 @@ impl Decoder {
         match kind {
             "error" | "response.failed" => return Err(stream_error(&value)),
             "response.incomplete" => {
-                return Err(ProviderError::protocol("Responses response was incomplete"));
+                let why = &value["response"]["incomplete_details"]["reason"];
+                return Err(if why == "max_output_tokens" {
+                    ProviderError::cut()
+                } else {
+                    ProviderError::protocol("Responses response was incomplete")
+                });
             }
             "response.output_text.delta"
             | "response.refusal.delta"
@@ -998,7 +1003,20 @@ mod tests {
         decoder.push(&event(json!({"type":"response.function_call_arguments.delta","item_id":"item-1","delta":"{\"n\":2}"}))).unwrap();
         assert!(decoder.push(&completed(vec![function()])).is_err());
         assert!(Decoder::new(0).push(&event(json!({"type":"response.failed","response":{"error":{"code":"insufficient_quota"}}}))).is_err());
-        assert!(Decoder::new(0).push(&event(json!({"type":"response.incomplete","response":{"incomplete_details":{"reason":"max_output_tokens"}}}))).is_err());
+        for (reason, category) in [
+            ("max_output_tokens", dr_agent::ModelErrorCategory::Length),
+            (
+                "content_filter",
+                dr_agent::ModelErrorCategory::InvalidResponse,
+            ),
+        ] {
+            let error = Decoder::new(0).push(&event(json!({"type":"response.incomplete","response":{"incomplete_details":{"reason":reason}}}))).unwrap_err();
+            assert_eq!(error.category, category);
+            assert_eq!(
+                error.retryable,
+                category != dr_agent::ModelErrorCategory::Length
+            );
+        }
         assert!(Decoder::new(0).finish().is_err());
     }
 }

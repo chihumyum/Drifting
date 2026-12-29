@@ -159,6 +159,39 @@ fn manuscript_keeps_resident_order_and_each_prose_module_once() {
     ws.shutdown().unwrap();
 }
 
+/// A chapter the author marked 「已弃用」 is left out of the book, and the
+/// dialog is told which (EXP-006).
+#[test]
+fn a_discarded_chapter_stays_out_of_the_book_and_is_named() {
+    let (_dir, ws, book) = fixture();
+    let before = v3::outline(&ws, &book).unwrap();
+    assert!(before.discarded.is_empty());
+    let gone = before.entries[0].id.clone();
+    call(
+        &ws,
+        "module.set_field",
+        json!({
+            "book": book, "entry": gone, "module": "mod-fields",
+            "field": "status", "value": "discarded"
+        }),
+    );
+    let after = v3::outline(&ws, &book).unwrap();
+    assert_eq!(after.discarded, std::slice::from_ref(&gone));
+    assert_eq!(after.entries.len() + 1, before.entries.len());
+    fn marked(nodes: &[v3::TreeNode], out: &mut Vec<String>) {
+        for n in nodes {
+            out.extend(n.discarded.then(|| n.id.clone()));
+            marked(&n.children, out);
+        }
+    }
+    let mut in_tree = Vec::new();
+    marked(&after.tree, &mut in_tree);
+    assert_eq!(in_tree, std::slice::from_ref(&gone));
+    assert_eq!(read(&ws, &book, None).sections.len(), after.entries.len());
+    // Ticked by hand it goes in.
+    assert_eq!(read(&ws, &book, Some(vec![gone])).sections.len(), 1);
+}
+
 #[test]
 fn trashed_entries_stay_out_ticked_non_book_entries_export_and_old_books_are_refused() {
     let (_dir, ws, book) = fixture();

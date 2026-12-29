@@ -158,7 +158,7 @@ fn book_project_defaults_to_only_book_prose_and_tree_selection_cascades_levels(
     dialog.read_with(cx, |d, _| {
         assert_eq!(
             d.manuscript().unwrap().feedback,
-            Some(dr_view_export::ManuscriptFeedback::Saved)
+            Some(dr_view_export::ManuscriptFeedback::Saved(Default::default()))
         )
     });
     let bytes = std::fs::read(&epub).unwrap();
@@ -367,7 +367,7 @@ fn export_dialog_reads_book_from_root_and_bookless_project_starts_with_whole_tre
     });
     assert_eq!(
         bookless_dialog.read_with(cx_bookless, |d, _| d.manuscript().unwrap().feedback.clone()),
-        Some(dr_view_export::ManuscriptFeedback::Saved)
+        Some(dr_view_export::ManuscriptFeedback::Saved(Default::default()))
     );
     let epub_bytes = std::fs::read(&epub).unwrap();
     assert_eq!(&epub_bytes[..2], b"PK");
@@ -654,9 +654,64 @@ fn on_a_phone_the_written_file_is_handed_over(cx: &mut TestAppContext) {
         dialog.read_with(cx, |d, _| {
             assert_eq!(
                 d.manuscript().unwrap().feedback,
-                taken.then_some(dr_view_export::ManuscriptFeedback::Saved)
+                taken.then_some(dr_view_export::ManuscriptFeedback::Saved(Default::default()))
             )
         });
         assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0);
     }
+}
+
+/// What the file goes without is said with 「已导出」 (EXP-007, EXP-009).
+#[test]
+fn an_export_says_which_pictures_and_letters_are_missing() {
+    use dr_export::LostImage;
+    use dr_view_export::{Shortfall, saved_text};
+    let zh = dr_i18n::I18n::new(Locale::ZhCn, Platform::Mac);
+    assert_eq!(saved_text(&zh, &Shortfall::default()), "已导出");
+    let image = |name: &str, chapter: &str| LostImage {
+        name: name.into(),
+        chapter: chapter.into(),
+    };
+    let short = Shortfall {
+        images: vec![image("雨夜.png", "停摆"), image("", "面馆")],
+        undrawn: vec!['\u{2a6a5}', '\u{30edd}'],
+    };
+    assert_eq!(
+        saved_text(&zh, &short),
+        "已导出\n2 张图片不在这台电脑上，没有导出：\n停摆 / 雨夜.png\n面馆\n\
+         这些字没有字体画得出，在 PDF 里是空框：\u{2a6a5}\u{30edd}"
+    );
+    let many = Shortfall {
+        images: vec![image("图", "章"); 7],
+        undrawn: Vec::new(),
+    };
+    assert_eq!(saved_text(&zh, &many).lines().count(), 8);
+}
+
+/// With 「只导成书正文」 on, the dialog counts what goes in and names what a
+/// 「已弃用」 status keeps out (EXP-006).
+#[gpui::test]
+fn a_discarded_chapter_is_counted_out_loud(cx: &mut TestAppContext) {
+    let e = env();
+    out(
+        &e.ws,
+        "module.set_field",
+        json!({
+            "book": e.book, "entry": e.chapters[1], "module": "mod-fields",
+            "field": "status", "value": "discarded"
+        }),
+    );
+    let (dialog, cx) = open(cx, &e, Request::Manuscript);
+    wait_for(cx, |cx| {
+        dialog.read_with(cx, |d, _| d.manuscript().unwrap().outline.is_some())
+    });
+    dialog.read_with(cx, |d, _| {
+        let m = d.manuscript().unwrap();
+        assert_eq!(m.chapters(), [e.chapters[0].clone()]);
+        let outline = m.outline.as_ref().unwrap();
+        assert_eq!(outline.discarded, [e.chapters[1].clone()]);
+        assert!(m.node(&e.chapters[1]).unwrap().discarded);
+    });
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(cx.debug_bounds("export-book-count").is_some());
 }

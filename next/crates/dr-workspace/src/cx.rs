@@ -107,13 +107,20 @@ pub struct Outcome<T> {
     pub undo: Option<Vec<Invocation>>,
     /// The journal row (absent for reads, no-ops and inverse runs).
     pub journal: Option<i64>,
+    /// An undo or a redo left something as it is, because it was written
+    /// again after the step.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub kept: bool,
 }
 
 /// Test hook: make one named point of the write path fail once.
 #[derive(Default)]
 pub struct Faults {
     point: Mutex<Option<&'static str>>,
+    passed: Mutex<Option<Passed>>,
 }
+
+type Passed = Arc<dyn Fn(&'static str) + Send + Sync>;
 
 impl Faults {
     /// Fail the next time `point` is reached: `after_prose` (between the
@@ -123,11 +130,21 @@ impl Faults {
         *lock(&self.point) = Some(point);
     }
 
+    /// Calls `f` at every such point (what is on the disk then is what a
+    /// process killed there leaves).
+    pub fn on_passing(&self, f: impl Fn(&'static str) + Send + Sync + 'static) {
+        *lock(&self.passed) = Some(Arc::new(f));
+    }
+
     pub fn disarm(&self) {
         *lock(&self.point) = None;
     }
 
     pub(crate) fn hit(&self, point: &'static str) -> bool {
+        let passed = lock(&self.passed).clone();
+        if let Some(passed) = passed {
+            passed(point);
+        }
         let mut p = lock(&self.point);
         if *p == Some(point) {
             *p = None;
@@ -207,6 +224,7 @@ struct State {
     undo: Vec<Invocation>,
     undo_declared: bool,
     irreversible: bool,
+    kept: bool,
     /// Not an entry of the journal (see [`Cx::follows_prose`]).
     unjournaled: bool,
     summary: Option<String>,
@@ -229,6 +247,7 @@ pub struct Cx<'a> {
 pub(crate) struct Finished {
     pub effects: Vec<Effect>,
     pub undo: Option<Vec<Invocation>>,
+    pub kept: bool,
     /// Record a journal row (unless nothing changed).
     pub journaled: bool,
     pub book: Option<BookId>,
@@ -280,6 +299,7 @@ impl<'a> Cx<'a> {
         Finished {
             effects: st.effects,
             undo,
+            kept: st.kept,
             journaled: !st.unjournaled,
             book: st.book_hint,
             leases: st.leases,
@@ -688,6 +708,12 @@ impl<'a> Cx<'a> {
     /// Declare that the command did nothing that needs undoing.
     pub(crate) fn undo_nothing(&self) {
         self.st.borrow_mut().undo_declared = true;
+    }
+
+    /// Declare that this undo left something as it is, because it was
+    /// written again since ([`Outcome::kept`]).
+    pub(crate) fn undo_kept(&self) {
+        self.st.borrow_mut().kept = true;
     }
 
     /// Declare that this command cannot be undone by another command

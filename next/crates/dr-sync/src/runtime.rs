@@ -29,7 +29,9 @@ use std::thread::{self, JoinHandle, ThreadId};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use dr_store::{Library, LibrarySubscription, Origin, StoreEvent};
-use dr_workspace::{SyncController, SyncNowOutput, SyncStatusSnapshot, Workspace, WsError};
+use dr_workspace::{
+    Settled, SyncController, SyncNowOutput, SyncStatusSnapshot, Workspace, WsError,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::backoff::Backoff;
@@ -183,6 +185,8 @@ pub struct SyncRuntimeSnapshot {
 /// How often a pull from the feed's start tells the snapshot's watchers
 /// about its progress, at most (its first and last step always do).
 const PULL_PROGRESS_EVERY: Duration = Duration::from_millis(100);
+/// How long a stopped last upload may take to let go of the library.
+const LETTING_GO: Duration = Duration::from_secs(1);
 
 pub type StateChangeCallback = Arc<dyn Fn(&SyncRuntimeSnapshot) + Send + Sync>;
 
@@ -202,8 +206,12 @@ enum WorkerCommand {
     SyncNow {
         reply: mpsc::Sender<Result<SyncCycleReport, SyncError>>,
     },
+    Settle {
+        reply: mpsc::Sender<Option<Settled>>,
+    },
     DrainBeforeSignOut {
-        reply: mpsc::Sender<Result<SyncCycleReport, SyncError>>,
+        wanted: CancelToken,
+        reply: mpsc::Sender<usize>,
     },
     DrainAndDetach {
         reply: mpsc::Sender<Result<SyncCycleReport, SyncError>>,
@@ -273,6 +281,8 @@ struct SharedState {
     account: Mutex<Option<(SyncHttpClient, String)>>,
     /// Stops a drain that ran out of time.
     draining: Mutex<Option<CancelToken>>,
+    /// How long the last release has waited for the pause so far.
+    paused_for: Mutex<Duration>,
 }
 
 impl SharedState {
@@ -305,6 +315,12 @@ impl SharedState {
     fn publish(&self, next: SyncRuntimeSnapshot) {
         let cb = {
             let mut snap = self.snapshot.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some((level, said)) = failure_changed(
+                snap.health.last_error_code.as_deref(),
+                next.health.last_error_code.as_deref(),
+            ) {
+                log::log!(level, "{said}");
+            }
             *snap = next.clone();
             self.on_change
                 .lock()
@@ -314,6 +330,18 @@ impl SharedState {
         if let Some(cb) = cb {
             cb(&next);
         }
+    }
+}
+
+/// What the log says when sync starts failing, fails another way or works
+/// again: the failure's code, once, never its text.
+fn failure_changed(before: Option<&str>, now: Option<&str>) -> Option<(log::Level, String)> {
+    match (before, now) {
+        (before, Some(code)) if before != Some(code) => {
+            Some((log::Level::Warn, format!("sync: failing: {code}")))
+        }
+        (Some(_), None) => Some((log::Level::Info, "sync: working again".into())),
+        _ => None,
     }
 }
 
@@ -410,6 +438,7 @@ impl SyncRuntime {
             on_asset_refused: Mutex::new(None),
             account: Mutex::new(None),
             draining: Mutex::new(None),
+            paused_for: Mutex::new(Duration::ZERO),
         });
 
         let queue_bg = Arc::clone(&queue);
@@ -481,26 +510,25 @@ impl SyncRuntime {
         });
     }
 
-    /// Waits for a drain for its time limit, then stops it: the worker lets
-    /// go of the library either way.
+    /// Waits for a drain for `limit`, then stops it: the worker lets go of
+    /// the library either way.
     fn drained(
         &self,
         reply: &mpsc::Receiver<Result<SyncCycleReport, SyncError>>,
+        limit: Duration,
     ) -> Result<SyncCycleReport, SyncError> {
-        reply
-            .recv_timeout(self.config.drain_timeout)
-            .unwrap_or_else(|_| {
-                if let Some(draining) = &*self
-                    .shared
-                    .draining
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                {
-                    draining.cancel();
-                }
-                let _ = reply.recv_timeout(Duration::from_secs(1));
-                Err(SyncError::Offline("the last upload ran out of time".into()))
-            })
+        reply.recv_timeout(limit).unwrap_or_else(|_| {
+            if let Some(draining) = &*self
+                .shared
+                .draining
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+            {
+                draining.cancel();
+            }
+            let _ = reply.recv_timeout(LETTING_GO);
+            Err(SyncError::Offline("the last upload ran out of time".into()))
+        })
     }
 
     /// Reconfigure the attached library and session mode asynchronously.
@@ -590,13 +618,42 @@ impl SyncRuntime {
             .map_err(|_| SyncError::Interrupted("sync goes on in the background".into()))?
     }
 
-    /// Drain pending local uploads while keeping the library attached, then
-    /// pause automatic sync until the session reconfigures (used right before
-    /// `POST /api/auth/sign-out` revokes the current bearer token).
-    pub fn drain_before_sign_out(&self) -> Result<SyncCycleReport, SyncError> {
+    /// Runs one full cycle now, as the schedule would (a paused sync stays
+    /// paused). `None` unless it brought this device and the account in step.
+    pub fn settle(&self) -> Option<Settled> {
         let (tx, rx) = mpsc::channel();
-        self.command(WorkerCommand::DrainBeforeSignOut { reply: tx });
-        self.drained(&rx)
+        self.wake(|q| q.commands.push_back(WorkerCommand::Settle { reply: tx }));
+        rx.recv_timeout(self.config.drain_timeout.saturating_mul(3))
+            .ok()
+            .flatten()
+    }
+
+    /// Drain pending local uploads while keeping the library attached (used
+    /// right before `POST /api/auth/sign-out` revokes the current bearer
+    /// token): waits as long as that takes, or until `wanted` is given up
+    /// ([`Self::give_up_drain`]). Returns how many changes are left. With
+    /// none, automatic sync pauses until the session reconfigures.
+    pub fn drain_before_sign_out(&self, wanted: &CancelToken) -> usize {
+        let (tx, rx) = mpsc::channel();
+        self.command(WorkerCommand::DrainBeforeSignOut {
+            wanted: wanted.clone(),
+            reply: tx,
+        });
+        rx.recv().unwrap_or_default()
+    }
+
+    /// Nobody waits for the drain of `wanted` any more: it stops, and sync
+    /// goes on as before.
+    pub fn give_up_drain(&self, wanted: &CancelToken) {
+        wanted.cancel();
+        if let Some(draining) = &*self
+            .shared
+            .draining
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+        {
+            draining.cancel();
+        }
     }
 
     /// Freeze automatic background cycles and wait for any in-flight cycle to
@@ -605,7 +662,21 @@ impl SyncRuntime {
     pub fn pause_for_release(&self) {
         let (tx, rx) = mpsc::channel();
         self.command(WorkerCommand::PauseForRelease { reply: tx });
-        let _ = rx.recv_timeout(self.config.drain_timeout);
+        let start = Instant::now();
+        let _ = rx.recv_timeout(self.release_limit());
+        *self
+            .shared
+            .paused_for
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = start.elapsed();
+    }
+
+    /// The longest a release waits for the pause and the last upload
+    /// together, with what is left for a stopped upload to let go: the
+    /// author has asked to leave.
+    fn release_limit(&self) -> Duration {
+        let limit = self.config.drain_timeout;
+        limit - LETTING_GO.min(limit / 5)
     }
 
     /// Drain pending local uploads and detach the runtime's [`Library`] handle
@@ -613,7 +684,14 @@ impl SyncRuntime {
     pub fn drain_and_detach(&self) -> Result<SyncCycleReport, SyncError> {
         let (tx, rx) = mpsc::channel();
         self.command(WorkerCommand::DrainAndDetach { reply: tx });
-        self.drained(&rx)
+        let paused = std::mem::take(
+            &mut *self
+                .shared
+                .paused_for
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()),
+        );
+        self.drained(&rx, self.release_limit().saturating_sub(paused))
     }
 }
 
@@ -716,6 +794,7 @@ fn build_inactive_snapshot(
 fn drain_outgoing_generation(
     active: &mut ActiveGeneration,
     shared: &SharedState,
+    wanted: Option<&CancelToken>,
 ) -> Result<SyncCycleReport, SyncError> {
     let nothing = SyncCycleReport {
         cursor: active.engine.cursor(),
@@ -737,9 +816,13 @@ fn drain_outgoing_generation(
 
     *shared.draining.lock().unwrap_or_else(|e| e.into_inner()) =
         Some(active.engine.cancel_handle());
-    let res = active
-        .engine
-        .drain_local_changes(&active.library, &active.access_token);
+    // Given up before the handle was there to stop it.
+    let given_up = wanted.map_or(Ok(()), CancelToken::check);
+    let res = given_up.and_then(|()| {
+        active
+            .engine
+            .drain_local_changes(&active.library, &active.access_token)
+    });
     *shared.draining.lock().unwrap_or_else(|e| e.into_inner()) = None;
     if let Ok(rep) = &res {
         active.last_sync_ok_ms = Some(current_time_ms());
@@ -774,7 +857,10 @@ fn next_step(
             if let Some(generation) = active {
                 generation.engine.cancel_handle().reset();
             }
-            if matches!(cmd, WorkerCommand::SyncNow { .. }) {
+            if matches!(
+                cmd,
+                WorkerCommand::SyncNow { .. } | WorkerCommand::Settle { .. }
+            ) {
                 q.take_edits();
                 q.running = active.as_ref().map(|g| g.engine.cancel_handle());
             }
@@ -933,7 +1019,7 @@ fn worker_loop(
                 // then drop its Library handle before attaching the next one.
                 if let Some(mut outgoing) = active.take() {
                     listener.set_line(None);
-                    let _ = drain_outgoing_generation(&mut outgoing, &shared);
+                    let _ = drain_outgoing_generation(&mut outgoing, &shared, None);
                     shared.set_account(None);
                     drop(outgoing);
                 }
@@ -974,6 +1060,7 @@ fn worker_loop(
                                                 | "purged_doc"
                                                 | "purged_book"
                                                 | "purged_asset"
+                                                | dr_store::local_book::TABLE
                                         ) {
                                             mark_local_dirty(&queue_for_sub, debounce, max_wait);
                                         }
@@ -1054,22 +1141,29 @@ fn worker_loop(
                 }
                 let _ = reply.send(());
             }
-            NextStep::Command(WorkerCommand::DrainBeforeSignOut { reply }) => {
-                let res = if let Some(generation) = active.as_mut() {
+            NextStep::Command(WorkerCommand::DrainBeforeSignOut { wanted, reply }) => {
+                let mut left = 0;
+                if let Some(generation) = active.as_mut() {
                     listener.set_line(None);
-                    let r = drain_outgoing_generation(generation, &shared);
-                    generation.paused_for_action = true;
-                    generation.drained_for_signout = true;
-                    r
-                } else {
-                    Ok(SyncCycleReport::default())
-                };
-                let _ = reply.send(res);
+                    if let Err(e) = drain_outgoing_generation(generation, &shared, Some(&wanted)) {
+                        log::warn!("the upload before signing out did not finish: {e}");
+                    }
+                    let (docs, assets, purges) = generation
+                        .engine
+                        .pending_upload_counts(&generation.library)
+                        .unwrap_or_default();
+                    left = docs + assets + purges;
+                    if left == 0 {
+                        generation.paused_for_action = true;
+                        generation.drained_for_signout = true;
+                    }
+                }
+                let _ = reply.send(left);
             }
             NextStep::Command(WorkerCommand::DrainAndDetach { reply }) => {
                 let res = if let Some(mut outgoing) = active.take() {
                     listener.set_line(None);
-                    let r = drain_outgoing_generation(&mut outgoing, &shared);
+                    let r = drain_outgoing_generation(&mut outgoing, &shared, None);
                     shared.set_account(None);
                     drop(outgoing);
                     r
@@ -1094,6 +1188,18 @@ fn worker_loop(
                     )))
                 };
                 let _ = reply.send(res);
+            }
+            NextStep::Command(WorkerCommand::Settle { reply }) => {
+                let settled = active.as_mut().filter(|g| g.automatic()).and_then(|g| {
+                    listener.set_busy(true);
+                    let done = run_generation_cycle(g, false, &config, &queue, &shared).ok();
+                    listener.set_line(g.line());
+                    listener.set_busy(false);
+                    done.map(|_| Settled {
+                        service_ms: g.engine.client().service_ms(),
+                    })
+                });
+                let _ = reply.send(settled);
             }
             NextStep::RunCycle { manual } => {
                 if let Some(generation) = active.as_mut() {
@@ -1272,6 +1378,10 @@ impl SyncController for WorkspaceSyncController {
             cursor: report.cursor,
         })
     }
+
+    fn settle(&self) -> Option<Settled> {
+        self.runtime.upgrade()?.settle()
+    }
 }
 
 /// Build a [`SyncTarget`] that works through `ws` (what it only keeps cached
@@ -1286,4 +1396,24 @@ pub fn attach_workspace_target(ws: &Workspace, runtime: &Arc<SyncRuntime>) -> Sy
     let mut target = SyncTarget::new(ws.library().clone());
     target.workspace = Some(ws.downgrade());
     target
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failure_is_logged_by_its_code_when_it_starts_changes_and_ends() {
+        let offline = Some("sync.offline");
+        let unavailable = Some("sync.http-503");
+        let said = |before, now| failure_changed(before, now).map(|(_, said)| said);
+        assert_eq!(said(None, None), None);
+        assert_eq!(said(None, offline).unwrap(), "sync: failing: sync.offline");
+        assert_eq!(said(offline, offline), None);
+        assert_eq!(
+            said(offline, unavailable).unwrap(),
+            "sync: failing: sync.http-503"
+        );
+        assert_eq!(said(unavailable, None).unwrap(), "sync: working again");
+    }
 }

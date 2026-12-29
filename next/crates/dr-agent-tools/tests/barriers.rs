@@ -98,7 +98,7 @@ impl Fixture {
             tools,
             actor,
             "prose.read",
-            json!({"doc":self.doc,"limit":usize::MAX}),
+            json!({"doc":self.doc,"limit":usize::MAX,"projection":true}),
         )
         .unwrap()["output"]["projection"]
             .clone()
@@ -364,12 +364,17 @@ fn changing_prose_tools_does_not_reset_the_same_documents_conflict_budget() {
     let f = Fixture::new();
     let tools = AgentTools::new();
     let actor = Actor::agent("mixed-conflicts", 1, "write");
-    let author_edit = || {
-        let text = f.text().chars().next().unwrap().to_string();
-        f.ws.prose_session(&f.doc)
-            .unwrap()
-            .edit(move |txn| txn.insert_text(0, &text))
-            .unwrap();
+    // The author writes in the paragraph the Agent is about to replace, and
+    // what it looks for is still there.
+    let mut words = f.text().to_owned();
+    let mut author_edit = || {
+        let more = format!("{words}{}", f.text().chars().next().unwrap());
+        author(
+            &f.ws,
+            "prose.replace",
+            json!({"doc":f.doc,"block_id":f.prose["paragraphs"][1]["block_id"],"find":words,"replace":more}),
+        );
+        words = more;
     };
 
     f.projection(&tools, &actor);
@@ -406,6 +411,49 @@ fn changing_prose_tools_does_not_reset_the_same_documents_conflict_budget() {
     assert_eq!(f.bytes(&f.doc), prose);
     assert_eq!(f.book_bytes(), book);
     assert_eq!(f.receipts(), receipts);
+}
+
+/// The author goes on writing further up while the Agent changes a paragraph:
+/// the paragraph is as the Agent read it, so its change goes in.
+#[test]
+fn a_replacement_is_held_to_its_own_paragraph() {
+    let f = Fixture::new();
+    let tools = AgentTools::new();
+    let actor = Actor::agent("own-paragraph", 1, "write");
+    f.projection(&tools, &actor);
+    let first = &f.prose["paragraphs"][0];
+    let words = first["text"].as_str().unwrap();
+    author(
+        &f.ws,
+        "prose.replace",
+        json!({"doc":f.doc,"block_id":first["block_id"],"find":words,"replace":format!("{words}又写了一句")}),
+    );
+    f.invoke(&tools, &actor, "prose.replace", f.replacement(1))
+        .expect("the paragraph it read is unchanged");
+    let now = author(&f.ws, "prose.read", json!({"doc":f.doc}));
+    let text = |at: usize| now["paragraphs"][at]["text"].as_str().unwrap().to_owned();
+    assert_eq!(text(0), format!("{words}又写了一句"));
+    assert_eq!(text(1), f.text().chars().rev().collect::<String>());
+}
+
+/// A read gives the paragraphs once. The editable text is a second copy of
+/// them, for who asks.
+#[test]
+fn a_read_gives_the_text_once_unless_the_editable_one_is_asked_for() {
+    let f = Fixture::new();
+    let tools = AgentTools::new();
+    let actor = Actor::agent("once", 1, "read");
+    let read = f
+        .invoke(&tools, &actor, "prose.read", json!({"doc":f.doc}))
+        .unwrap();
+    assert_eq!(
+        read.to_string().matches(f.text()).count(),
+        1,
+        "the paragraph is in the result once"
+    );
+    assert_eq!(read["output"]["projection"]["doc"], f.doc.as_str());
+    assert!(read["output"]["projection"]["comments"].is_array());
+    assert!(f.projection(&tools, &actor)["text"].is_string());
 }
 
 #[test]

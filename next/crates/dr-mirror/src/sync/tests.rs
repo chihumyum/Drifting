@@ -81,6 +81,16 @@ impl Fixture {
             .collect::<Vec<_>>()
             .join("\n")
     }
+    fn replace(&self, find: &str, text: &str) {
+        let doc = DocId::Body(self.id.clone()).to_string();
+        self.ws
+            .call(
+                &Actor::User,
+                "prose.replace",
+                json!({"doc": doc, "find": find, "replace": text}),
+            )
+            .unwrap();
+    }
     fn outside(&self, text: &str) -> Vec<u8> {
         let bytes = fs::read_to_string(self.path())
             .unwrap()
@@ -499,4 +509,195 @@ fn a_kept_receipt_survives_a_later_error_aborting_the_book_pass() {
             .iter()
             .any(|issue| issue.kept.as_ref() == Some(&kept))
     );
+}
+
+/// A folder the author put in the project's: one Finder shows as 「12/28」, one
+/// nobody may open.
+#[cfg(unix)]
+#[test]
+fn a_folder_of_the_authors_own_does_not_stop_the_project() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let f = Fixture::new();
+    let dir = f.pass().folder(&f.book).unwrap().unwrap();
+    let locked = dir.join("锁着");
+    for own in [dir.join("12:28"), dir.join("反\\斜"), locked.clone()] {
+        fs::create_dir(&own).unwrap();
+        fs::write(own.join("随手.md"), "随手记。").unwrap();
+    }
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+    f.outside("灯灭了。");
+    let report = f.pass().run().unwrap();
+    f.replace("灭了。", "灭了，又亮了。");
+    let written = f.pass().run().unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!((report.issues, written.issues), (vec![], vec![]));
+    assert_eq!(report.merged.len(), 1);
+    assert!(
+        fs::read_to_string(f.path())
+            .unwrap()
+            .contains("灯灭了，又亮了。")
+    );
+}
+
+/// A copy that keeps times, or a restored backup, changes a file without its
+/// size or time.
+#[test]
+fn a_change_that_kept_size_and_time_is_found_when_the_app_writes_or_starts() {
+    let f = Fixture::new();
+    let same_stat = |from: &str, to: &str| {
+        let path = f.path();
+        let time = fs::metadata(&path).unwrap().modified().unwrap();
+        let text = fs::read_to_string(&path).unwrap().replace(from, to);
+        fs::write(&path, text).unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(time)
+            .unwrap();
+    };
+    // The App writes the chapter and finds other bytes there.
+    same_stat("灯还", "火还");
+    f.replace("着。", "着。门关着。");
+    for _ in 0..3 {
+        f.pass().run().unwrap();
+    }
+    assert_eq!(f.text(), "火还亮着。门关着。");
+    assert!(
+        fs::read_to_string(f.path())
+            .unwrap()
+            .contains("火还亮着。门关着。")
+    );
+    // Nothing is written: the first pass after the App starts reads it.
+    same_stat("门关", "窗关");
+    f.pass().run().unwrap();
+    assert_eq!(f.text(), "火还亮着。门关着。");
+    let mut started = f.pass();
+    started.read_everything_once();
+    started.run().unwrap();
+    assert_eq!(f.text(), "火还亮着。窗关着。");
+}
+
+/// A program that writes in place and pauses: half a file is not the author
+/// deleting the rest. Left that way, it is, and the chapter is kept first.
+#[test]
+fn half_a_file_waits_for_the_rest() {
+    let mut f = Fixture::new();
+    let whole = "灯还亮着。门关着，风从窗缝里钻进来，桌上的纸动了一下。";
+    f.replace("灯还亮着。", whole);
+    f.pass().run().unwrap();
+    let path = f.path();
+    let file = fs::read_to_string(&path).unwrap();
+    let half = file.split_once("门关着").unwrap().0.to_owned();
+    f.options.settle = Duration::from_millis(40);
+    let snapshots = || {
+        f.ws.call(
+            &Actor::User,
+            "entry_snapshot.list",
+            json!({"book": f.book, "entry": f.id.entry()}),
+        )
+        .unwrap()["output"]
+            .as_array()
+            .unwrap()
+            .len()
+    };
+    let before = snapshots();
+    fs::write(&path, &half).unwrap();
+    std::thread::sleep(Duration::from_millis(120));
+    let report = f.pass().run().unwrap();
+    assert!(report.waiting && report.merged.is_empty(), "{report:?}");
+    assert_eq!(f.text(), whole);
+    assert_eq!(fs::read_to_string(&path).unwrap(), half);
+
+    fs::write(&path, file.replace("动了一下", "全飞了")).unwrap();
+    std::thread::sleep(Duration::from_millis(120));
+    f.pass().run().unwrap();
+    assert_eq!(f.text(), whole.replace("动了一下", "全飞了"));
+    assert_eq!(snapshots(), before);
+
+    fs::write(&path, &half).unwrap();
+    std::thread::sleep(Duration::from_millis(1200));
+    f.pass().run().unwrap();
+    assert_eq!(f.text(), "灯还亮着。");
+    assert_eq!(snapshots(), before + 1);
+}
+
+/// A program that goes on writing after a pause: what it writes later is
+/// read too, whatever the App did meanwhile.
+#[test]
+fn a_file_is_not_replaced_while_its_program_writes_on() {
+    use std::io::Write as _;
+    let mut f = Fixture::new();
+    f.options.settle = Duration::from_millis(40);
+    let path = f.path();
+    let pass = |f: &Fixture| {
+        std::thread::sleep(Duration::from_millis(120));
+        f.pass().reconcile(None, |_| true).unwrap()
+    };
+    let mut file = fs::OpenOptions::new().append(true).open(&path).unwrap();
+    write!(file, "\n第一段还没").unwrap();
+    let report = pass(&f);
+    assert_eq!(f.text(), "灯还亮着。\n第一段还没");
+    assert_eq!(report.writing.iter().collect::<Vec<_>>(), [&f.book]);
+    assert!(!report.waiting && report.issues.is_empty(), "{report:?}");
+
+    write!(file, "写完。\n\n第二段").unwrap();
+    f.replace("灯还亮着。", "灯灭了。");
+    pass(&f);
+    assert_eq!(f.text(), "灯灭了。\n第一段还没写完。\n第二段");
+
+    // Longer than a pause, with the file open.
+    #[cfg(target_os = "macos")]
+    std::thread::sleep(Duration::from_millis(1100));
+    pass(&f);
+    write!(file, "也写完了。").unwrap();
+    pass(&f);
+    assert_eq!(f.text(), "灯灭了。\n第一段还没写完。\n第二段也写完了。");
+    assert!(fs::read_to_string(&path).unwrap().contains("灯还亮着。"));
+
+    drop(file);
+    std::thread::sleep(Duration::from_millis(1100));
+    let report = pass(&f);
+    assert!(
+        report.writing.is_empty() && report.preserved.is_empty(),
+        "{report:?}"
+    );
+    let text = fs::read_to_string(&path).unwrap();
+    assert!(
+        text.contains("灯灭了。\n\n第一段还没写完。\n\n第二段也写完了。\n")
+            && !text.contains("灯还亮着"),
+        "{text}"
+    );
+    assert_eq!(f.text(), "灯灭了。\n第一段还没写完。\n第二段也写完了。");
+}
+
+/// A file cut in the middle of a character or of its header is not kept
+/// aside while its program writes it.
+#[test]
+fn a_broken_file_waits_for_its_program() {
+    let mut f = Fixture::new();
+    f.options.settle = Duration::from_millis(40);
+    let path = f.path();
+    let file = fs::read_to_string(&path).unwrap();
+    let mut longer = file.clone().into_bytes();
+    longer.extend("\n门".as_bytes());
+    longer.extend(&"外".as_bytes()[..2]);
+    for broken in [
+        longer,
+        format!("{file}{file}")
+            .replace("drifting", "x")
+            .into_bytes(),
+    ] {
+        fs::write(&path, &broken).unwrap();
+        std::thread::sleep(Duration::from_millis(120));
+        let report = f.pass().reconcile(None, |_| true).unwrap();
+        assert!(report.waiting && report.preserved.is_empty(), "{report:?}");
+        assert!(report.issues.is_empty(), "{report:?}");
+        assert_eq!(fs::read(&path).unwrap(), broken);
+        assert_eq!(f.text(), "灯还亮着。");
+    }
+    fs::write(&path, format!("{file}\n门外。\n")).unwrap();
+    std::thread::sleep(Duration::from_millis(120));
+    f.pass().reconcile(None, |_| true).unwrap();
+    assert_eq!(f.text(), "灯还亮着。\n门外。");
 }

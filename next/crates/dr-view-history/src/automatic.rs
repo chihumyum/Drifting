@@ -10,8 +10,9 @@
 //! app quits, the last sweep takes, batched as well.
 use dr_doc::v3::BorrowedBookV3;
 use dr_model::{DocId, id::BookId};
+use dr_store::history::{PERIODIC_INTERVAL_MS, periodic_due};
 use dr_store::{LibrarySubscription, Origin, StoreEvent};
-use dr_workspace::{Workspace, commands::v3::snapshots as api};
+use dr_workspace::{Workspace, WsError, commands::v3::snapshots as api};
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     sync::mpsc,
@@ -19,8 +20,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub const PERIODIC_INTERVAL: Duration =
-    Duration::from_millis(dr_store::history::PERIODIC_INTERVAL_MS as u64);
+pub const PERIODIC_INTERVAL: Duration = Duration::from_millis(PERIODIC_INTERVAL_MS as u64);
 
 /// How long after the worker starts it begins giving entries without a
 /// checkpoint their first one: opening the library and its first book come
@@ -131,7 +131,7 @@ impl FirstPoints {
             _ => api::CapturePlan::read(ws, &book),
         };
         let written = plan.and_then(|mut plan| {
-            let r = plan.capture(ws, &batch, api::CaptureReason::Periodic);
+            let r = capture_batch(ws, &mut plan, &batch, api::CaptureReason::Periodic);
             self.plan = Some((book.clone(), plan));
             r
         });
@@ -218,12 +218,16 @@ fn book_owners_at(
 }
 /// The periodic captures of the entries in `pending`, a book at a time and
 /// [`BACKGROUND_BATCH`] entries per write. Those whose write failed stay in
-/// `dirty` for the next round.
+/// `dirty` for the next round, and so do those whose last checkpoint is too
+/// young to be followed by another; the time until the first of these may
+/// have one is returned.
 fn capture_periodic(
     ws: &Workspace,
     pending: BTreeSet<(String, String)>,
     dirty: &mut BTreeSet<(String, String)>,
-) {
+) -> Option<Duration> {
+    let now = dr_store::now_ms();
+    let mut wait = None;
     let mut by_book: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for (book, entry) in pending {
         by_book.entry(book).or_default().push(entry);
@@ -237,13 +241,40 @@ fn capture_periodic(
                 continue;
             }
         };
+        let mut young: BTreeMap<String, i64> = BTreeMap::new();
         for batch in entries.chunks(BACKGROUND_BATCH) {
-            if let Err(e) = plan.capture(ws, batch, api::CaptureReason::Periodic) {
-                log::warn!("periodic entry checkpoint failed: {e}");
-                dirty.extend(batch.iter().map(|entry| (book.clone(), entry.clone())));
+            match capture_batch(ws, &mut plan, batch, api::CaptureReason::Periodic) {
+                Ok(points) => young.extend(
+                    points
+                        .into_iter()
+                        .map(|(entry, point)| (entry, point.ts))
+                        .filter(|(_, ts)| *ts < now && !periodic_due(Some(*ts), now)),
+                ),
+                Err(e) => {
+                    log::warn!("periodic entry checkpoint failed: {e}");
+                    dirty.extend(batch.iter().map(|entry| (book.clone(), entry.clone())));
+                }
             }
         }
+        if young.is_empty() {
+            continue;
+        }
+        // Which of them have changed since.
+        match api::entries_due_for_capture(ws, &book) {
+            Ok(due) => {
+                for entry in due {
+                    if let Some(ts) = young.get(&entry) {
+                        let left = (ts + PERIODIC_INTERVAL_MS - now).max(0) as u64;
+                        let left = Duration::from_millis(left);
+                        wait = Some(wait.map_or(left, |w: Duration| w.min(left)));
+                        dirty.insert((book.clone(), entry));
+                    }
+                }
+            }
+            Err(e) => log::warn!("periodic entry checkpoint not looked at again: {e}"),
+        }
     }
+    wait
 }
 /// Whether a persisted change can have changed what some entry owns: an
 /// entry's prose, or a commit to the book document that touched the entry
@@ -326,9 +357,10 @@ impl AutomaticHistory {
                             if deadline.is_some_and(|at| at <= now) {
                                 deadline = None;
                                 let pending = std::mem::take(&mut dirty);
-                                capture_periodic(&ws, pending, &mut dirty);
+                                let wait = capture_periodic(&ws, pending, &mut dirty);
                                 if !dirty.is_empty() {
-                                    deadline = Some(Instant::now() + interval);
+                                    let wait = wait.map_or(interval, |w| w.min(interval));
+                                    deadline = Some(Instant::now() + wait);
                                 }
                             }
                             if first_at.is_some_and(|at| at <= now) {
@@ -513,6 +545,11 @@ impl Drop for AutomaticHistory {
 /// checkpoint is a handful of writes. A write that fails stops the sweep
 /// (and the quit) with its error; the writes before it are kept, and its
 /// entries are still due.
+///
+/// What cannot be read however often it is tried (a damaged text, a book
+/// whose history is damaged) has nothing to save and is left out with a line
+/// in the log: it must not keep the author in the app, nor the rest of the
+/// library without its points.
 pub fn capture_on_close(ws: &Workspace) -> Result<(), String> {
     for info in ws
         .library()
@@ -522,17 +559,50 @@ pub fn capture_on_close(ws: &Workspace) -> Result<(), String> {
         let Ok(DocId::Book(book)) = DocId::parse(&info.doc_id) else {
             continue;
         };
-        let due = api::entries_due_for_capture(ws, book.as_str()).map_err(|e| e.to_string())?;
-        if due.is_empty() {
-            continue;
-        }
-        let mut plan = api::CapturePlan::read(ws, book.as_str()).map_err(|e| e.to_string())?;
-        for batch in due.chunks(api::CAPTURE_BATCH) {
-            plan.capture(ws, batch, api::CaptureReason::Close)
-                .map_err(|e| e.to_string())?;
+        match capture_book(ws, book.as_str()) {
+            Err(e) if e.is_unreadable() => {
+                log::warn!("book {book}: no checkpoints, it cannot be read: {e}");
+            }
+            taken => taken.map_err(|e| e.to_string())?,
         }
     }
     Ok(())
+}
+
+fn capture_book(ws: &Workspace, book: &str) -> Result<(), WsError> {
+    let due = api::entries_due_for_capture(ws, book)?;
+    if due.is_empty() {
+        return Ok(());
+    }
+    let mut plan = api::CapturePlan::read(ws, book)?;
+    for batch in due.chunks(api::CAPTURE_BATCH) {
+        capture_batch(ws, &mut plan, batch, api::CaptureReason::Close)?;
+    }
+    Ok(())
+}
+
+/// One write for the whole batch. When one of its entries cannot be read,
+/// the others one by one: a damaged text takes no point from its neighbours.
+fn capture_batch(
+    ws: &Workspace,
+    plan: &mut api::CapturePlan,
+    batch: &[String],
+    reason: api::CaptureReason,
+) -> Result<BTreeMap<String, api::Point>, WsError> {
+    match plan.capture(ws, batch, reason) {
+        Err(e) if e.is_unreadable() => log::warn!("a checkpoint one by one: {e}"),
+        taken => return taken,
+    }
+    let mut points = BTreeMap::new();
+    for entry in batch {
+        match plan.capture(ws, std::slice::from_ref(entry), reason) {
+            Err(e) if e.is_unreadable() => {
+                log::warn!("entry {entry}: no checkpoint, it cannot be read: {e}");
+            }
+            taken => points.extend(taken?),
+        }
+    }
+    Ok(points)
 }
 
 #[cfg(test)]
@@ -624,6 +694,68 @@ mod tests {
                 .bodies
                 .iter()
                 .any(|b| b.text.contains("Author text survives checkpoint failure"))
+        );
+        ws.shutdown().unwrap();
+    }
+
+    /// Damaged bytes where a document's stored ones were.
+    fn damage(ws: &Workspace, doc: &str) {
+        let doc = doc.to_owned();
+        ws.library()
+            .local_transaction(move |tx| {
+                let rows = tx.execute(
+                    "UPDATE loro_update SET bytes = zeroblob(40) WHERE doc_id = ?1",
+                    [&doc],
+                )? + tx.execute(
+                    "UPDATE loro_snapshot SET bytes = zeroblob(40) WHERE doc_id = ?1",
+                    [&doc],
+                )?;
+                assert!(rows > 0, "{doc} is stored");
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    /// X-upd-3: a chapter that cannot be read has nothing to save, so it
+    /// does not keep the author in the app; its neighbours get their points.
+    #[test]
+    fn a_damaged_chapter_does_not_stop_the_close() {
+        let (dir, ws, t) = setup();
+        ws.shutdown().unwrap();
+        let ws = Workspace::open_dir(dir.path(), "test").unwrap();
+        damage(&ws, &format!("body:{}/mod-prose", t.entry));
+        capture_on_close(&ws).unwrap();
+        ws.flush_unsaved().unwrap();
+        let mut taken = checkpoints(&ws, &t.book);
+        assert!(taken.remove(&t.entry).unwrap().is_empty());
+        assert!(taken.len() > 3 && taken.values().all(|points| points.len() == 1));
+        ws.shutdown().unwrap();
+    }
+
+    /// SAF-035: the history itself is damaged, every text is sound.
+    #[test]
+    fn a_damaged_history_does_not_stop_the_close() {
+        let (dir, ws, t) = setup();
+        capture_on_close(&ws).unwrap();
+        ws.shutdown().unwrap();
+        let ws = Workspace::open_dir(dir.path(), "test").unwrap();
+        damage(&ws, &format!("checkpoints:{}", t.book));
+        call(
+            &ws,
+            "module.set_prose",
+            json!({"book":t.book,"owner":t.entry,"module":"mod-prose","paragraphs":[{"text":"Written beside a damaged history"}]}),
+        );
+        AutomaticHistory::start(ws.clone()).finish().unwrap();
+        ws.flush_unsaved().unwrap();
+        ws.shutdown().unwrap();
+        let ws = Workspace::open_dir(dir.path(), "test").unwrap();
+        assert_eq!(
+            call(
+                &ws,
+                "module.read_prose",
+                json!({"book":t.book,"owner":t.entry,"module":"mod-prose"})
+            )["paragraphs"][0]["text"],
+            "Written beside a damaged history"
         );
         ws.shutdown().unwrap();
     }
@@ -887,6 +1019,47 @@ mod tests {
             "untouched sibling entries must not receive periodic checkpoints"
         );
 
+        service.finish().unwrap();
+        ws.shutdown().unwrap();
+    }
+
+    /// SAF-044: an entry whose last checkpoint was too young for another (one
+    /// taken on closing, or before the Agent wrote) was forgotten until the
+    /// author changed it again.
+    #[test]
+    fn a_change_too_soon_after_a_checkpoint_is_not_forgotten() {
+        let (_dir, ws, t) = setup();
+        let service = AutomaticHistory::start_with_interval(ws.clone(), Duration::from_millis(25));
+        let write = |text: &str| {
+            call(
+                &ws,
+                "module.set_prose",
+                json!({
+                    "book": t.book,
+                    "owner": t.entry,
+                    "module": "mod-prose",
+                    "paragraphs": [{"text": text}]
+                }),
+            );
+        };
+        let points = || {
+            let points = ws.run::<api::List>(&Actor::User, t.clone()).unwrap().output;
+            points.len()
+        };
+        write("before the checkpoint");
+        let until = Instant::now() + Duration::from_secs(5);
+        while points() == 0 || !service.dirty_for_test().is_empty() {
+            assert!(Instant::now() < until, "no periodic checkpoint");
+            thread::sleep(Duration::from_millis(5));
+        }
+        write("a moment after it");
+        // Several rounds, each too soon.
+        thread::sleep(Duration::from_millis(300));
+        assert_eq!(points(), 1);
+        assert_eq!(
+            service.dirty_for_test(),
+            BTreeSet::from([(t.book.clone(), t.entry.clone())])
+        );
         service.finish().unwrap();
         ws.shutdown().unwrap();
     }

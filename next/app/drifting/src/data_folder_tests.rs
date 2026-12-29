@@ -503,9 +503,9 @@ fn the_0_1_connections_follow_the_owner_of_the_open_library() {
 
 /// The negative control: the layout before the fix (the new client's files
 /// in the 0.1 folder itself, as a development build keeps them in its own)
-/// changes the 0.1 folder, and with no registry yet it writes a
-/// `libraries.json` the 0.1 rules call corrupt, after which 「导入 Drifting
-/// 0.1」 no longer finds the 0.1 library.
+/// changes the 0.1 folder: it moves the 0.1 registry aside or, with none yet,
+/// writes a `libraries.json` the 0.1 rules call corrupt. (「导入 Drifting 0.1」
+/// finds the library all the same.)
 #[test]
 fn the_layout_before_the_fix_writes_into_the_0_1_data_folder() {
     for (layout, registry) in LAYOUTS.into_iter().flat_map(|l| [(l, true), (l, false)]) {
@@ -524,14 +524,14 @@ fn the_layout_before_the_fix_writes_into_the_0_1_data_folder() {
         );
         let found = dr_view_import::find_local_libraries(&dirs.data);
         if registry {
-            // The 0.1 registry is not the new client's format: the account
-            // service cannot start on it (the app fell back to a temporary
-            // folder), signing in cannot record the account library.
+            // The 0.1 registry is not the new client's format: it is moved
+            // aside as a damaged one, and the 0.1 client starts without it.
             assert!(
-                errors.iter().any(|e| e.starts_with("account:")),
-                "{case}: {errors:?}"
+                changed
+                    .iter()
+                    .any(|c| c.starts_with("added libraries.json.unreadable-")),
+                "{case}: {changed:?} {errors:?}"
             );
-            assert_eq!(found.len(), 1, "{case}");
         } else {
             assert!(
                 changed.contains(&"added libraries.json".to_owned()),
@@ -543,11 +543,7 @@ fn the_layout_before_the_fix_writes_into_the_0_1_data_folder() {
                     .any(|c| c.starts_with("added libraries/account-")),
                 "{case}: {changed:?}"
             );
-            assert_eq!(
-                found.len(),
-                0,
-                "{case}: the 0.1 library is lost to the import"
-            );
         }
+        assert_eq!(found.len(), 1, "{case}");
     }
 }

@@ -122,6 +122,15 @@ impl Focusable for SearchPanel {
     }
 }
 
+/// What the empty field says.
+fn field_hint(i18n: &I18n, cx: &App) -> &'static str {
+    i18n.t(if touch::is_phone(cx) {
+        keys::phone::SEARCH
+    } else {
+        keys::shell_ui::SEARCH_PLACEHOLDER
+    })
+}
+
 impl SearchPanel {
     fn new(
         lib: Option<Workspace>,
@@ -132,15 +141,15 @@ impl SearchPanel {
         cx: &mut Context<Self>,
     ) -> SearchPanel {
         let i18n = I18n::new(locale, platform);
-        let placeholder: SharedString = i18n.t(keys::shell_ui::SEARCH_PLACEHOLDER).into();
+        let words = field_hint(&i18n, cx);
         let phone = touch::is_phone(cx);
         let field = cx.new(|cx| {
             let field = TextField::new("search-field", window, cx);
             if phone {
                 // The head it stands in says so already ([`Self::head`]).
-                field.bare().placeholder(i18n.t(keys::phone::SEARCH))
+                field.bare().placeholder(words)
             } else {
-                field.icon(Icon::Search).placeholder(placeholder)
+                field.icon(Icon::Search).placeholder(words)
             }
         });
         let sub = cx.subscribe(&field, |panel, _, event, cx| match event {
@@ -264,9 +273,13 @@ impl SearchPanel {
     }
 
     /// The language changed while the panel is open.
-    pub fn set_locale(&mut self, locale: Locale, platform: Platform) {
+    pub fn set_locale(&mut self, locale: Locale, platform: Platform, cx: &mut Context<Self>) {
         if self.i18n.locale() != locale || self.i18n.platform() != platform {
             self.i18n = I18n::new(locale, platform);
+            let words = field_hint(&self.i18n, cx);
+            self.field
+                .update(cx, |field, cx| field.set_placeholder(words, cx));
+            cx.notify();
         }
     }
 
@@ -632,6 +645,13 @@ impl Render for SearchPanel {
                     let row = row.on_click(move |_, _, cx| {
                         entity.update(cx, |panel, cx| panel.choose(i, cx))
                     });
+                    let said = match line {
+                        Line::Header(g) => groups[g].title.clone(),
+                        Line::Hit(g, r) => {
+                            format!("{} {}", fields[g][r], groups[g].rows[r].snippet)
+                        }
+                    };
+                    let row = row.role(gpui::Role::Button).aria_label(said);
                     let row = match line {
                         Line::Header(g) => {
                             let group = &groups[g];

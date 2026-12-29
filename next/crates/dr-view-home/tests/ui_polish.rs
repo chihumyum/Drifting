@@ -106,6 +106,32 @@ fn open_workspace<'a>(
     (ws, home, vcx)
 }
 
+/// SET-028: in a language with a long 「添加」 the field for the value was a
+/// few pixels wide, and what was typed in it out of sight.
+#[gpui::test]
+fn the_value_of_a_new_fact_has_room_in_every_language(cx: &mut TestAppContext) {
+    let (_dir, _root, lib, book) = seed_library();
+    let (_ws, _home, vcx) = open_workspace(cx, &lib, &book);
+    for locale in ["zh-CN", "en", "de", "fr", "es", "pt-BR"] {
+        vcx.update(|_, cx| {
+            Settings::update(cx, |s| {
+                use dr_shell::settings::registry::{TEXT_SIZE, UI_LOCALE};
+                s.set(UI_LOCALE, locale.into(), None).unwrap();
+                s.set(TEXT_SIZE, "largest".into(), None).unwrap();
+            })
+        });
+        vcx.run_until_parked();
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        let slip = vcx.debug_bounds("v3-home-facts").unwrap();
+        let value = vcx.debug_bounds("v3-home-fact-value-box").unwrap();
+        assert!(value.size.width >= px(120.0), "{locale}: {value:?}");
+        assert!(
+            value.right() <= slip.right(),
+            "{locale}: {value:?} {slip:?}"
+        );
+    }
+}
+
 /// On the desk (r1204 H) a 继续写 row is as wide as its slip's inside, and
 /// its name starts right after its mark: at the slip's left, not centred.
 #[gpui::test]

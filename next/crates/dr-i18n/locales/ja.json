@@ -33,6 +33,28 @@
     "withdrawn_one": "以降の{{count}}ターンを取り消しました",
     "withdrawn_other": "以降の{{count}}ターンを取り消しました"
   },
+  "agentContext": {
+    "allSent": "すべてモデルに送りました",
+    "earlier": "以前のやり取り",
+    "leftOut": "以前の {{count}} 件はモデルに送っていません（約 {{saved}} トークン）。コンテキストに入りません",
+    "leftOutNote": "省略の説明"
+  },
+  "agentErrors": {
+    "authentication": "このモデル提供元に接続できません。キーまたはログインが正しくないか、期限が切れています。設定でもう一度接続してください。",
+    "balance": "このモデル提供元の残高がなくなりました。チャージしてからもう一度お試しください。",
+    "closed": "この回はもう止まっています。ここから続けられます。",
+    "diskFull": "ディスクがいっぱいで、この手順は保存されませんでした。空き容量を増やせば、ここで続けられます。",
+    "invalid": "モデルの回答が不完全なため使えません。もう一度お試しください。",
+    "length": "回答がこのモデルの一度に書ける上限に達し、続きは書かれていません。続きを書くよう頼めます。",
+    "network": "モデル提供元に接続できませんでした。ネットワークを確認し、しばらくしてからもう一度お試しください。",
+    "outcomeUnknown": "外部ツール「{{tool}}」から返事がなく、実行されたかどうかわかりません。",
+    "quota": "リクエストが多すぎるか、この期間の上限に達しました。しばらくしてからもう一度お試しください。",
+    "service": "モデル提供元の側でエラーが起きているか、混み合っています。しばらくしてからもう一度お試しください。",
+    "unsupported": "このモデルではこのリクエストを処理できません。内容が長すぎるか、モデルが存在しない可能性があります。"
+  },
+  "agentHistory": {
+    "desc": "このプロジェクトのすべての Agent との会話です。削除した会話は元に戻せず、右の「履歴」からも消えます。ほかのプロジェクトには影響しません。"
+  },
   "agentImages": {
     "image": "画像",
     "remove": "画像を削除",
@@ -78,7 +100,6 @@
       "breakdownTitle": "現在の入力の内訳",
       "categories": {
         "assistant_messages": "Agentのメッセージ",
-        "compaction_summaries": "圧縮の要約",
         "provider_overhead": "提供元の付加情報",
         "system_prompt": "システムプロンプト",
         "task_constraints": "タスク制約",
@@ -89,9 +110,6 @@
         "tool_results": "ツールの結果",
         "user_messages": "ユーザーメッセージ"
       },
-      "compaction": "コンテキスト圧縮",
-      "compactionDetail": "{{saved}}削減・{{stages}}・要約{{count}}件",
-      "compactionNone": "今回は圧縮不要でした",
       "description": "実際にモデルへ送った最新の検証済みコンテキスト構成です。会話全体の累積トークン使用量ではありません。",
       "progressAria": "現在のAgentコンテキスト使用量",
       "sources": "{{count}}件のソース",
@@ -191,6 +209,11 @@
     "overContext": "モデルに送る内容がコンテキスト（{{limit}}）に収まらないため、送信していません。コンテキストの長いモデルに切り替えてから続行してください。",
     "overContextOwn": "モデルに送る内容がコンテキスト（{{limit}}）に収まらないため、送信していません。モデルが実際にはもっと長く扱える場合は、設定の「{{field}}」を実際の長さに変更してください。扱えない場合は、コンテキストの長いモデルに切り替えてから続行してください。"
   },
+  "agentTurn": {
+    "removed": "「{{name}}」を削除",
+    "restore": "復元",
+    "restored": "復元しました"
+  },
   "aiConsent": {
     "agree": "同意する",
     "agreed": "内容の送信に同意済み",
@@ -230,11 +253,18 @@
     },
     "title": "すべてのプロジェクト",
     "transfer": {
+      "exportChanging": "プロジェクトが変更され続けているため、書き出せませんでした。変更を止めてからもう一度お試しください。",
       "exportFailed": "プロジェクトを書き出せませんでした。もう一度お試しください。",
+      "exported": "書き出しました",
       "importFailed": "プロジェクトを読み込めませんでした。もう一度お試しください。",
+      "missingFiles_one": "{{count}}件の素材はファイルがこのデバイスにないため、含まれていません：",
+      "missingFiles_other": "{{count}}件の素材はファイルがこのデバイスにないため、含まれていません：",
       "newer": "新しい Drifting で書き出されたプロジェクトです。先に Drifting を更新してください。",
+      "noRoom": "クラウドの空き容量が足りない（{{used}} / {{quota}} 使用済み）ため、プロジェクトは読み込まれませんでした。不要な添付ファイルやプロジェクトを削除してから、もう一度読み込んでください。",
       "notProject": "Drifting で書き出したプロジェクトではありません。",
-      "tooLarge": "プロジェクトが大きすぎて読み込めません。"
+      "tooLarge": "プロジェクトが大きすぎて読み込めません。",
+      "unreadable": "読み取れなかった{{count}}件は含まれていません：{{names}}。",
+      "wholeLibrary": "これはライブラリ全体のバックアップで、1 つのプロジェクトではありません。使うには「設定 → ローカルデータ」で「バックアップを選択…」を押してください。"
     },
     "trashEmpty": "最近削除したプロジェクトはありません。",
     "trashSub": "プロジェクトはここに 30 日間保管され、その後完全に削除されます。"
@@ -399,7 +429,7 @@
     "wordsCount": "{{count}}文字"
   },
   "consentCard": {
-    "crashReports": "問題の修正に役立てるため、原稿を含まない障害レポートを送信します。「設定 → ローカルデータ → データの利用」で無効にできます。"
+    "crashReports": "問題の修正に役立てるため、障害レポートを送信します。パソコンでのクラッシュレポートには、処理中だった原稿の一部が混じることがあります。「設定 → ローカルデータ → データの利用」で無効にできます。"
   },
   "customModule": {
     "countOf": "{{name}} {{count}} 件"
@@ -481,8 +511,16 @@
   "entrySnapshot": {
     "empty": "スナップショットはまだありません",
     "open": "履歴スナップショット…",
+    "redoChanged": "復元を取り消した後に変更されたため、この操作はやり直せません。",
     "save": "スナップショットを保存",
-    "title": "履歴スナップショット"
+    "title": "履歴スナップショット",
+    "undoChanged": "スナップショットを復元した後に変更されたため、この操作は取り消せません。もう一度取り消すと、その前の操作を取り消します。",
+    "unreadable": "スナップショットを読み込めません。今の内容はそのままです。"
+  },
+  "exportShortfall": {
+    "discarded_other": "{{count}} 件は不採用のためエクスポートしません",
+    "images_other": "{{count}} 枚の画像はこのコンピュータにないため、エクスポートされませんでした：",
+    "undrawn": "次の文字を表示できるフォントがなく、PDF では空の四角になります：{{letters}}"
   },
   "feedback": {
     "attachDiagnostics": "機密情報を除去した診断情報を添付",
@@ -502,11 +540,13 @@
     "hidePreview": "非表示",
     "placeholder": "問題やアイデア",
     "preview": "プレビュー",
+    "retry": "再試行",
     "send": "送信",
     "sendByEmail": "メールで送信",
     "sending": "送信中…",
     "sent": "送信済み",
-    "title": "フィードバックを送る"
+    "title": "フィードバックを送る",
+    "tooLong": "5,000文字を超えているため送信できません"
   },
   "fileSheet": {
     "save": "ファイルに保存"
@@ -515,6 +555,7 @@
     "bookPlaceholder": "全編を検索…",
     "closeTitle": "閉じる（Esc）",
     "currentPlaceholder": "現在のエディタ内を検索…",
+    "inTables": "表の中にあと {{count}} 件",
     "nextTitle": "次へ（Enter）",
     "previousTitle": "前へ（Shift+Enter）",
     "replace": "置換",
@@ -612,8 +653,9 @@
           "writing_day_invalid": "日付やデバイスを読み取れない執筆日は置き場所がないため、持ってきていません"
         },
         "lossy": {
+          "act_became_pin": "「幕」はタイムラインの目盛りピンになりました",
           "align_unsupported": "両端揃えは左揃えとしてインポートしました",
-          "built_in_relation_type_dropped": "組み込みの「関連」タイプはインポートしていません",
+          "built_in_relation_kept": "組み込みの「関連」は同じ名前の普通の関係になり、その下の関係はすべて引き継ぎました",
           "comment_action_dropped": "廃止された {{product}} のコメント操作（採用 / 却下）はインポートしません",
           "comment_priority_dropped": "コメントの優先度はインポートしていません（コメントに優先度はなくなりました）",
           "entity_link_same_target_overlap": "同じ文字列に、同じ対象を指すが範囲の違うリンクが二つあったため、後のほうを残しました",
@@ -638,6 +680,7 @@
           "task_status_follows_tick": "チェックリスト項目の ToDo の状態がチェックと食い違っていたため、項目のチェックに合わせました。一件ずつ下に記しています",
           "task_todo_link_replaced_by_projection": "チェックリストの項目は旧版の ToDo と別にリンクしなくなり、自分のチェックを残してチェックリストのコメントになりました",
           "template_unreadable": "読み取れないテンプレートはインポートしていません（古い項目はそのまま残っています）",
+          "timeline_opened": "タイムライン上で近すぎた章の間隔を広げました。順序は変わりません",
           "unknown_block": "新版が認識できない段落の種類は、普通の段落としてインポートしました",
           "unknown_inline": "新版が認識できないインライン要素を本文から取り除き、元のままインポート記録に残しました",
           "unknown_mark": "新版が認識できない文字書式がありました。文字は残し、書式を外しました"
@@ -654,12 +697,31 @@
         },
         "materials_heading": "旧版の資料で持ってこなかったもの"
       },
+      "failed": {
+        "account_only": "ここにある旧版のライブラリはアカウントのものです。そのアカウントにログインするとインポートできます。",
+        "damaged": "この旧版のライブラリはファイルが壊れていて読み取れません。元のファイルには手を加えていません。",
+        "in_use": "旧版の Drifting がまだ開いています。終了してから、もう一度インポートしてください。",
+        "newer": "この 0.1 のライブラリは、このバージョンより新しい形式です。Drifting を更新してからインポートしてください。",
+        "no_space": "ディスクの空き容量が足りず、インポートを終えられませんでした。空きを作ってから、もう一度インポートしてください。",
+        "not_a_library": "このフォルダに Drifting 0.1 のライブラリはありません。",
+        "other": "インポートを終えられませんでした。旧版のライブラリはそのままです。もう一度インポートできます。"
+      },
       "notice": {
         "carry_on": "インポートを再開",
-        "unfinished": "「{{name}}」のインポートが終わっていません"
+        "in_old_cloud": "旧版のクラウドに本が残っています。自動では移りません。旧版を使っていたパソコンで新しいバージョンを開き、このアカウントでログインするとインポートできます。",
+        "kept_local": "ログイン前のプロジェクトは引き継がれず、このデバイスに残っています。ログアウトすると表示されます。アカウントに入れるには、そこで書き出し、ログインしてから読み込んでください。",
+        "left_behind": "このパソコンには旧版のライブラリが残っています。同期されていない文章はここには出てきません。取り出すには、ログアウトして「Drifting 0.1 を読み込む」で読み込み、プロジェクトを書き出してから、ログインして読み込んでください。",
+        "sign_in": "旧版の本はアカウントのものです。そのアカウントにログインすると読み込めます。",
+        "unfinished": "「{{name}}」のインポートが終わっていません",
+        "unfinished_library": "旧版のライブラリの読み込みが途中で止まっています。"
       },
       "refused": {
-        "account_has_books": "このアカウントにはもう本があります。同期するだけで大丈夫です。"
+        "account_has_books": "このアカウントは新しいバージョンですでに本を持ったことがあるため、もう一度インポートすることはできません。クラウドの本は自動で同期されます。この端末の旧バージョンで同期されていない内容は含まれません。取り出すには、ログアウトしてから「フォルダを選択」でこのライブラリをインポートしてください。",
+        "other_account": "これは別のアカウントのライブラリです。そのアカウントでログインしてからインポートしてください。"
+      },
+      "settings": {
+        "clamped": "「{{name}}」は {{old}} でしたが、新しい版の範囲外なので {{new}} にしました。",
+        "font": "本文フォントは引き継がれませんでした。旧版で読み込んだフォントだったため、既定のフォントを使っています。"
       },
       "summary": {
         "account_libraries_left": "フォルダー内のアカウントライブラリ {{count}} 件はインポートしていません",
@@ -675,7 +737,8 @@
       "pending": "読み込み前にマッピングの指定が必要です",
       "start": "新しいライブラリに読み込む",
       "switching": "読み込み済みのライブラリを開いています",
-      "title": "新しいライブラリに読み込む"
+      "title": "新しいライブラリに読み込む",
+      "unreadable": "次の本文は旧版で壊れていて、読み取れません："
     }
   },
   "importDialog": {
@@ -683,6 +746,13 @@
     "chooseFolder": "フォルダを選択",
     "clear": "消去",
     "importing": "インポート中…",
+    "reasons": {
+      "nameTaken": "この名前はすでに使われています。タイトルを変えてください",
+      "notWord": "Word 文書ではないか、ファイルが壊れています",
+      "notWritten": "このプロジェクトに書き込めませんでした",
+      "tooLarge": "ファイルが大きすぎます。分割してからインポートしてください",
+      "unreadable": "このファイルを読み取れません。まだあるか、開く権限があるか確認してください"
+    },
     "start": "インポート開始（{{count}}）",
     "status": {
       "committed": "インポート済み",
@@ -690,6 +760,7 @@
       "parsing": "解析中",
       "ready": "準備完了"
     },
+    "stop": "停止",
     "summary": {
       "done": "完了",
       "failed": "失敗",
@@ -697,8 +768,14 @@
     },
     "title": "ファイルをインポート",
     "warnings": {
+      "closedFolders_other": "{{count}} 個のフォルダを開けなかったため、中のファイルは一覧にありません",
+      "commentsDropped_other": "コメント {{count}} 件はインポートされませんでした",
+      "footnotesDropped_other": "脚注 {{count}} 件はインポートされませんでした",
+      "formulasDropped_other": "数式 {{count}} 個はインポートされませんでした",
       "imagesDropped": "{{count}} 枚の画像はインポートされませんでした",
-      "notUtf8": "UTF-8 のテキストではないため、一部の文字を置き換えました"
+      "propertiesDropped": "ファイル先頭のプロパティはインポートされませんでした",
+      "textBoxesDropped_other": "テキストボックス {{count}} 個はインポートされませんでした",
+      "unknownEncoding": "このファイルの文字コードを判別できないため、一部の文字が化けます"
     }
   },
   "k4Book": {
@@ -714,12 +791,16 @@
   },
   "k4Pages": {
     "body": "本文",
+    "bodyComing": "この本文はクラウドからダウンロード中です。",
+    "bodyFailed": "この本文はクラウドからダウンロードできませんでした。自動でもう一度試します。",
+    "clearGridConfirm": "プロット表の行名、列名、セル内テキストをすべて消去しますか？表の構造・寸法と本文は保ちます。消去は取り消せます。",
     "entries": "項目",
     "h1": "H1",
     "h2": "H2",
     "h3": "H3",
     "invalidValue": "無効な値",
     "newPatch": "パッチを追加",
+    "notStored": "{{where}} は保存されていません：{{why}}",
     "quote": "引用",
     "retained": "以前の内容",
     "rule": "区切り線",
@@ -753,6 +834,7 @@
       "damagedOnPhone": "ライブラリのファイルが破損しています。フィードバックを送ってください。",
       "diskFull": "ディスクがいっぱいです。空き容量を確保してから Drifting を開き直してください。",
       "inUse": "別の Drifting がこのライブラリを開いています。そちらを終了してから Drifting を開き直してください。",
+      "missing": "ライブラリのファイルが見つかりません。バックアップから復元するか、新しいライブラリを作成できます。",
       "newer": "新しいバージョンの Drifting で開かれたライブラリです。先に Drifting を更新してください。",
       "noPermission": "Drifting はこのフォルダーを読み書きできません。アクセス権を確認してください。",
       "unknown": "フィードバックを送ってください。",
@@ -762,6 +844,7 @@
     "feedbackMessage": "{{title}}（{{code}}）",
     "keptBeforeUpgrade": "アップグレード前のライブラリは別に保存してあります。",
     "retryUpgrade": "アップグレードを再試行",
+    "startOver": "新しいライブラリを作成（古いものは残す）",
     "title": "ライブラリを開けませんでした",
     "unchanged": "ライブラリは変更されていません。"
   },
@@ -871,7 +954,8 @@
     "owned": "このフォルダは別の Drifting インストールが使用しています。",
     "readOnly": "読み取り専用のプロパティをプロジェクトの値に戻しました。",
     "unknownImage": "画像は素材ライブラリにあるファイルを参照していません。この行はテキストとして取り込みました。",
-    "unsafePath": "プロジェクトフォルダ内のこのパスに安全にアクセスできませんでした。"
+    "unsafePath": "プロジェクトフォルダ内のこのパスに安全にアクセスできませんでした。",
+    "unwritable": "書き込めませんでした。ディスクがいっぱいか、書き込みが許可されていません。"
   },
   "mobileWorkspace": {
     "editorAccessory": {
@@ -1039,6 +1123,14 @@
       "source": "Drifting"
     },
     "empty": "通知なし",
+    "gone": {
+      "purged": "「{{title}}」は完全に削除されました。",
+      "purgedByAgent": "Agent が「{{title}}」を完全に削除しました。",
+      "purgedElsewhere": "「{{title}}」は別のデバイスで完全に削除されました。",
+      "trashed": "「{{title}}」は「最近削除した項目」に移動しました。",
+      "trashedByAgent": "Agent が「{{title}}」を「最近削除した項目」に移動しました。",
+      "trashedElsewhere": "「{{title}}」は別のデバイスで「最近削除した項目」に移動されました。"
+    },
     "markdownFolder": {
       "issue": {
         "empty": "本文が空です。統合せずファイルを保存しました",
@@ -1057,6 +1149,12 @@
       "source": "お知らせ"
     },
     "remove": "削除",
+    "rescued": {
+      "lost": "完全に削除されたため、まだ同期していなかった変更は残っていません：{{titles}}。",
+      "outermost": "「{{from}}」は完全に削除されました。そのとき別のデバイスで書いていたものは残っていて、いちばん上の階層に移しました：{{titles}}。",
+      "under": "「{{from}}」は完全に削除されました。そのとき別のデバイスで書いていたものは残っていて、「{{home}}」に移しました：{{titles}}。"
+    },
+    "settingsUnreadable": "設定ファイルを読み取れないため、既定の設定を使用しています。元のファイルは「{{file}}」として残しています。",
     "shareComments": {
       "source": "読者のコメント"
     },
@@ -1107,7 +1205,6 @@
     "addColumnShort": "列",
     "addRowShort": "行",
     "clear": "消去",
-    "clearConfirm": "プロット表の行名、列名、セル内テキストをすべて消去しますか？表の構造・寸法と本文は保ちます。取り消せません。",
     "clearTitle": "プロット表の内容を消去",
     "columnPlaceholder": "列",
     "deleteClears": "{{count}}セルを消去",
@@ -1485,6 +1582,19 @@
         "secretHint": "機密値はシステムキーチェーンだけに保存します。既存の値を空欄にすると元の値を保ちます。",
         "title": "MCP拡張",
         "transport": "通信方式",
+        "trouble": {
+          "address": "このアドレスは使えません。公開アドレスには https が必要です。http はこの端末上のサーバーだけに使えます。",
+          "changed": "設定が変わりました。もう一度開いて確認してください。",
+          "closed": "接続が切れました。再接続するとまた使えます。",
+          "credential": "保存した機密値を読み取れません。編集して入力し直してください。",
+          "entries": "環境変数とヘッダーは1行に1つ NAME=value で書きます。同じ名前は使えません。",
+          "name": "名前を入力してください。長すぎる名前は使えません。",
+          "other": "うまくいきませんでした（{{detail}}）。",
+          "silent": "応答がありません。",
+          "start": "起動できませんでした。実行ファイル、引数、作業ディレクトリを確認してください。パスは絶対パスで書きます。",
+          "tools": "接続しましたが、ツールの一覧を読み取れません。",
+          "unreachable": "接続できませんでした。アドレスまたはコマンドを確認してください。キーが必要なサーバーなら、機密値も確認してください。"
+        },
         "url": "MCPエンドポイント"
       },
       "mcpAccess": {
@@ -1497,7 +1607,7 @@
         "create": "接続を作成",
         "installed": "{{client}}を設定しました。クライアントまたはMCPサーバーを再起動して接続を読み込み、初回はツール承認の案内に従ってください。",
         "installedLeftover": "{{client}}を設定し、以前の作品ごとの接続も取り消しました。ただしクライアント設定の一部が変更済みか更新できません。クライアント側でdrifting_で始まる古い項目を削除してください。",
-        "local": "ローカルアクセス専用です。Driftingを開いたままにしてください。本棚にいる間はアクセスを停止します。接続を取り消すと新規リクエストを即座に拒否します。確定済みの変更は残ります。",
+        "local": "ローカルアクセス専用です。Driftingを開いたままにしてください。「すべてのプロジェクト」に戻っている間はアクセスを停止します。接続を取り消すと新規リクエストを即座に拒否します。確定済みの変更は残ります。",
         "manual": "その他のクライアント・手動設定",
         "name": "接続名",
         "reinstall": "再設定",
@@ -1527,7 +1637,6 @@
       "conversationsTurns": "会話／ターン",
       "deleteConversation": "この会話を削除",
       "history": "会話履歴",
-      "historyDesc": "この作品のAgent会話一覧です。削除は仮削除で、右側の履歴に反映されます。他の作品には影響しません。",
       "month": "今月",
       "noHistory": "会話はまだありません。Agentにメッセージを送って始めましょう。",
       "noProjectHistory": "作品を開いて会話履歴を管理してください。",
@@ -1630,16 +1739,16 @@
       "entity_link_style_prose": "本文",
       "flow": "執筆の流れ",
       "font_error_empty": "フォントファイルが空です。",
-      "font_error_format": "TTF、OTF、WOFF、WOFF2のみ対応しています。",
+      "font_error_format": "TTF、OTFのみ対応しています。",
       "font_error_invalid": "ファイルを読み取れません。有効な標準フォントまたは可変フォントを選んでください。",
       "font_error_size": "フォントファイルは64 MB以下にしてください。",
       "font_import": "フォントをインポート",
       "font_import_done": "フォントをこの端末に保存し、執筆内容に適用しました。",
-      "font_import_help": "TTF、OTF、WOFF、WOFF2の標準・可変フォントに対応。上限64 MB。",
+      "font_import_help": "TTF、OTFの標準・可変フォントに対応。上限64 MB。",
       "font_remove": "削除",
       "font_remove_done": "アプリが保存したフォントのコピーを削除しました。",
       "font_replace": "置き換え",
-      "font_scope_desc": "章の本文、エンティティのタイトル・要約・長文、項目値、変化記録、参照内容、組版プレビューに適用します。画面、サイドバー、ダイアログ、ノードカードは共通のサンセリフ体です。フォント選択は端末固有で、執筆内容のSyncEngine同期対象に含まれません。",
+      "font_scope_desc": "本文と組版プレビューに適用します。タイトル、要約、項目、サイドバー、ダイアログのフォントは変わりません。この端末にだけ保存され、アカウントでは同期されません。",
       "font_size": "文字サイズ",
       "font_size_desc": "エディタ表示のみに適用し、出力には影響しません。",
       "font_source": "本文のフォント",
@@ -1818,14 +1927,15 @@
     "privacy": {
       "copyDiagnostics": "概要をコピー",
       "crashLogs": "障害の診断情報を自動送信",
-      "crashLogsDesc": "機密情報を除いたエラー箇所、バージョン、環境を開発者へ送信し、障害の調査に役立てます。原稿は含みません。いつでも無効にできます。",
+      "crashReportsDesc": "エラー箇所、バージョン、システム情報を開発者へ送信し、障害の調査に役立てます。ユーザー名と環境変数は含みません。パソコンでのクラッシュレポートにはメモリの一部が付き、処理中だった原稿の一部が混じることがあります。いつでも無効にできます。",
       "dataUsage": "データの利用",
       "diagnostics": "機密情報を除いた診断概要",
       "diagnosticsCopied": "機密情報を除いた診断概要をコピーしました。",
       "diagnosticsCopyFailed": "クリップボードへ書き込めません。アクセス権限がない可能性があります。",
       "diagnosticsDesc": "バージョン、環境、機能の利用可否、同期件数・エラー種別、更新状態をコピーします。原稿、認証情報、作品ID、絶対パスは含まず、自動送信もしません。",
       "fullPolicy": "プライバシーポリシー全文",
-      "noteLocal": "このビルドはDriftingのサーバーへ接続せず、作品は端末に残ります。AIリクエストは端末から選択した提供元へ直接送られ、その提供元のデータ・学習規約が適用されます。追加したリモートMCP拡張もネットワークを使います。"
+      "noteLocal": "このビルドはDriftingのサーバーへ接続せず、作品は端末に残ります。AIリクエストは端末から選択した提供元へ直接送られ、その提供元のデータ・学習規約が適用されます。追加したリモートMCP拡張もネットワークを使います。",
+      "note_account": "作品はまずこの端末に保存されます。Hosted同期を接続したときだけ、作品と元の素材がDriftingのサーバーへ送られます。同期中は外観、組版、ショートカットなどの設定もアカウントに同期します。送信したフィードバックと、上で有効にした場合の障害診断も開発者へ届きます。AIリクエストはDriftingを経由せず端末から選択した提供元へ直接送信され、その提供元のデータ・学習規約が適用されます。追加したリモートMCP拡張もネットワークを使います。"
     },
     "rail": {
       "about_app": "Driftingについて",
@@ -1843,10 +1953,11 @@
           "invalid": "有効なDriftingバックアップではないか、破損しています。現在のライブラリは変更されていません。",
           "legacy": "これは Drifting 0.1 のバックアップで、「読み込む · Drifting 0.1」で読み込みます。いまは読み込みを始められませんでした。現在のライブラリは変更されていません。",
           "newer": "新しいバージョンのDriftingで作成されたバックアップです。アプリを更新してから復元してください。",
+          "noSpace": "ディスクの空き容量が足りないため、完了できませんでした。現在のライブラリは変更されていません。空き容量を確保してからもう一度お試しください。",
           "unknown": "操作を完了できませんでした。現在のライブラリは変更されていません：{{detail}}"
         },
         "exportButton": "バックアップを出力…",
-        "exportDesc": "全作品のデータベースと元の画像・PDFを1つの.driftingファイルにまとめます。復元や他のパソコンへの移行に使えます。",
+        "exportContents": "すべてのプロジェクトを、元の画像や PDF と一緒に 1 つの .drifting ファイルにまとめます。復元にも、別のパソコンへの移行にも使えます。テーマ、文字サイズ、ショートカットなどの設定は含まれません。",
         "exportTitle": "ライブラリのバックアップ",
         "exported": "「{{file}}」を保存しました。",
         "exporting": "バックアップ中…",
@@ -1858,9 +1969,11 @@
         "restoreConfirm": "「{{file}}」で現在のライブラリを置き換えます。\n\n作成日時：{{date}}\n内容：{{summary}}\n作品：{{projects}}\n\n現在のライブラリは復元前コピーとして保存します。「復元前のコピーを開く」から確認できます。完了後、Driftingを再読み込みします。",
         "restoreConfirmButton": "置き換えて復元",
         "restoreDesc": ".driftingバックアップで現在のライブラリを置き換えます。実行前に現在のコピーを保存します。",
+        "restoreSynced": "このライブラリはアカウントと同期しています。復元後にクラウドと統合され、バックアップ以降の変更は戻ってきます。",
         "restoreTitle": "バックアップから復元",
         "restoring": "復元中…",
-        "summary": "{{projects}}作品、素材{{assets}}ファイル、{{size}}。"
+        "summary": "{{projects}}作品、素材{{assets}}ファイル、{{size}}。",
+        "unreadable": "読み取れなかった{{count}}件はバックアップに含まれていません：{{names}}。"
       },
       "import_files": "インポート",
       "import_files_desc": "Word（.docx）、Markdown、プレーンテキストから。",
@@ -1888,7 +2001,9 @@
         "turnOff": "Markdownフォルダを無効化",
         "turnOn": "有効にする"
       },
-      "select_file": "ファイルを選択…"
+      "select_file": "ファイルを選択…",
+      "synced_sub": "読める形のコピーをいつでも書き出せます。",
+      "synced_title": "作品はこのデバイスに保存され、アカウントにも同期されます。"
     },
     "update": {
       "channel_desc": "Apple Silicon・macOS 13以降",
@@ -1900,6 +2015,7 @@
       "downloading_progress": "ダウンロード・検証中… {{progress}}%",
       "install_failed": "前回の終了時に Drifting {{version}} をインストールできませんでした。現在の版は変更されていません。次の終了時に再試行します。",
       "install_failed_admin": "前回の終了時に Drifting {{version}} をインストールできませんでした。Drifting のあるフォルダに書き込めません。現在の版は変更されていません。",
+      "install_failed_read_only": "前回の終了時に Drifting {{version}} をインストールできませんでした。Drifting がディスクイメージから直接開かれています。「アプリケーション」フォルダにドラッグし、そこから開いてください。",
       "interrupted": "更新のダウンロードが完了しなかったため破棄しました。次の確認で再度ダウンロードします。",
       "local_error": "更新をこのコンピュータに保存できなかったため中止しました。現在の版は引き続き使えます。",
       "no_update": "最新のバージョンです。",
@@ -1916,6 +2032,7 @@
   "shell_ui": {
     "add_fact": "項目を追加",
     "back_plain": "戻る",
+    "disk_full": "ディスクがいっぱいで、まだ保存できていない文字があります。空き容量を作ってから終了してください。",
     "empty_book_hint": "項目を作成して本文を書くと、ここで全体を通読できます。",
     "empty_book_title": "まだ本文がありません",
     "fact_key_placeholder": "項目名（例：副題、ジャンル）",
@@ -1923,6 +2040,7 @@
     "find_results": "一致箇所",
     "hosted_purge_note": "この端末とすべてのクラウド同期端末から完全に削除され、元に戻せません。",
     "hosted_trash_note": "この端末とクラウドから移動され、30日間は「最近削除した項目」から復元できます。",
+    "link_not_found": "このリンクの指す内容が見つかりません",
     "menu_about": "{{app}} について",
     "menu_bring_all_to_front": "すべてを手前に移動",
     "menu_close_window": "ウインドウを閉じる",
@@ -1946,6 +2064,9 @@
     "pick_relation_target": "「{{name}}」から接続中 — 別の項目をクリック（Esc でキャンセル）",
     "preparing_samples": "サンプルプロジェクトを準備中…",
     "project_facts": "作品情報",
+    "quit_stopped": "終了していません：{{why}}",
+    "quit_unsaved": "保存せずに終了",
+    "quitting": "終了しています…",
     "search_hint": "キーワードを入力してプロジェクト全体を検索",
     "search_placeholder": "タイトル、本文、フィールド、資料を検索…",
     "single_column": "1列表示に戻す",
@@ -1953,6 +2074,7 @@
     "templates_plain": "テンプレート",
     "toggle_comment_marks": "注釈マークを表示",
     "toggle_entity_links": "項目リンクを有効化",
+    "undo_kept": "その後に変わった箇所はそのままにしました",
     "unpin_island": "固定を解除",
     "unsplit": "分割を閉じる",
     "words_short": "{{count}} 字"
@@ -2129,7 +2251,6 @@
   },
   "topTimeline": {
     "closeTab": "タブを閉じる",
-    "newEntity": "エンティティを作成",
     "untitled": {
       "library_item": "無題の資料"
     }
@@ -2175,7 +2296,8 @@
     "sourceDefault": "既定値",
     "sourceOverride": "上書き · {{name}}",
     "sourceTemplate": "テンプレート · {{name}} · {{level}}",
-    "thisLevel": "この階層"
+    "thisLevel": "この階層",
+    "titleTaken": "保存されませんでした：「{{name}}」はすでに「{{other}}」の名前か別名です。"
   },
   "v3Review": {
     "backToReview": "レビューに戻る",
@@ -2184,10 +2306,13 @@
     "commentFromHeader": "コメント · {{where}}",
     "commentFromSimple": "コメント",
     "drawRegionComment": "範囲を囲んでコメント",
+    "dropWords": "破棄",
+    "goneElsewhere": "このコメントは別の場所で削除されました。",
     "groupEntry": "項目別",
     "handToAgent": "Agent に渡す",
     "jumpToPlace": "元の場所へ",
     "noteForAgent": "Agent へのメモ…",
+    "oneEntryOnly": "コメントは一つの項目の本文にだけ付けられます。",
     "openConversation": "会話を開く",
     "originAgent": "Agent",
     "originManual": "手書き",
@@ -2198,6 +2323,7 @@
     "regionPlace": "選択範囲",
     "regionPlacePaged": "{{page}} ページ",
     "retarget": "紐付け先を変更…",
+    "saveAsNew": "新しいコメントとして保存",
     "sortNewest": "新しい順",
     "sortOldest": "古い順",
     "sortPosition": "位置順",
@@ -2205,6 +2331,7 @@
     "taskEditInProse": "チェックリスト項目は本文で編集してください",
     "unbindTarget": "紐付けを解除",
     "unlocated": "元の場所が見つかりません",
+    "unsavedComment": "レビューに保存できていないコメントがあります。先に対応してください。",
     "viewOriginal": "原文を表示",
     "wholeFile": "ファイル全体",
     "writeComment": "コメントを書く"
@@ -2320,7 +2447,7 @@
     "resize": "長さを調整",
     "restoreHiddenLanes": "非表示のレーンを表示（{{count}}）",
     "ruler": "目盛り",
-    "rulerLayer": "レイヤー {{n}}",
+    "rulerLayer": "第{{n}}層",
     "showMinimap": "ミニマップを表示",
     "view_actions": "ビュー操作",
     "views": "ビュー"
@@ -2336,6 +2463,7 @@
     "alignLeft": "左寄せ",
     "alignRight": "右寄せ",
     "allFolders": "すべて",
+    "cannotOpen": "このファイルは開けません。",
     "clearField": "クリア",
     "collapseAll": "すべて折りたたむ",
     "currentSection": "現在",
@@ -2344,7 +2472,10 @@
     "expandAll": "すべて展開",
     "fileCount_other": "{{count}} 件のファイル",
     "findFile": "ファイルを検索",
+    "gone": "ファイルはもうありません",
     "itemCount_other": "{{count}} 件",
+    "keptElsewhere": "64 MB を超えるため同期されません。ファイルは別のデバイスにあります。",
+    "keptHere": "64 MB を超えるため同期されません。このデバイスにだけあります。",
     "kindImage": "画像",
     "kindPdf": "PDF",
     "layoutFeatured": "大きく表示",
@@ -2352,11 +2483,15 @@
     "layoutList": "リスト",
     "libraryRoot": "素材ライブラリ",
     "locateInLibrary": "素材ライブラリで表示",
+    "lockedPdf": "この PDF にはパスワードが設定されているため、ここでは開けません。",
     "mediaCaptionPlaceholder": "キャプション",
     "moveToFolder": "フォルダへ移動",
     "moveToTrash": "最近削除した項目へ移動",
     "newFolder": "新規フォルダ",
     "newSubfolder": "中に新規フォルダ",
+    "notCopied": "コピーできませんでした。",
+    "notPasted": "貼り付けできませんでした。",
+    "notPictureOrPdf": "画像でも PDF でもありません",
     "open": "開く",
     "openInSystem": "システムで開く",
     "otherSection": "その他",
@@ -2376,8 +2511,10 @@
     "sizeMedium": "中",
     "sizeSmall": "小",
     "slashImageOrPdf": "画像または PDF…",
+    "someSkipped": "{{count}} 個のファイルを追加できませんでした：{{names}}",
     "topLevel": "最上位",
     "trashSection": "最近削除した項目",
+    "unreadable": "画像が壊れていて読めません",
     "usageCount_other": "{{count}} 箇所",
     "usedIn": "使用箇所",
     "viewList": "リスト",
@@ -2418,8 +2555,11 @@
     "description": "説明",
     "direction": "一方向か双方向か",
     "duplicatePair": "「{{pair}}」はすでに別の行にあります。",
+    "find": "関係・項目を探す",
+    "gone": "この関係はすでに削除されています。",
     "kinds_other": "{{count}} 種類",
     "newRelation": "新しい関係",
+    "noneHere": "このページに関わる関係はありません。",
     "pairs_other": "{{count}} 組",
     "removeEntry": "「{{name}}」を外す",
     "swapSides": "左右を入れ替え",

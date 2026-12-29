@@ -1,7 +1,7 @@
 //! A patch module: editable title and text, with source references kept by F3.
 use crate::fields::guarded;
 use dr_shell::{
-    t,
+    hint, t,
     v3::{ModuleHost, Rendered},
 };
 use dr_ui::{
@@ -162,7 +162,7 @@ impl Patches {
                     cx,
                 )
                 .submit_on_enter()
-                .placeholder(t(cx, dr_i18n::keys::k4_pages::TITLE))
+                .placeholder(hint(dr_i18n::keys::k4_pages::TITLE))
                 .with_text(stored.0.clone())
             });
             let body = cx.new(|cx| {
@@ -171,7 +171,7 @@ impl Patches {
                     window,
                     cx,
                 )
-                .placeholder(t(cx, dr_i18n::keys::k4_pages::BODY))
+                .placeholder(hint(dr_i18n::keys::k4_pages::BODY))
                 .with_text(stored.1.clone())
             });
             let events = [title.clone(), body.clone()]
@@ -189,6 +189,7 @@ impl Patches {
                                         row.draft.1 = value.clone();
                                     }
                                     row.dirty = true;
+                                    settlement::typed(cx);
                                 } else {
                                     let text = if index == 0 {
                                         &row.draft.0
@@ -670,9 +671,29 @@ impl Drafts for Patches {
             || self.pending_add != 0
             || self.rows.values().any(|r| r.error || r.dirty || r.removing)
         {
-            return Drain::Failed(t(cx, dr_i18n::keys::k4_pages::SAVE_FAILED).to_string());
+            return settlement::refused(
+                &self.host.page.book,
+                &self.host.entry,
+                &self.host.module.name,
+                None,
+                cx,
+            );
         }
         Drain::Ready
+    }
+
+    fn rest(&mut self, cx: &mut Context<Self>) {
+        let mut ready = Vec::new();
+        for (id, row) in self.rows.iter().filter(|(_, r)| r.dirty) {
+            if row.title.read(cx).is_composing() || row.body.read(cx).is_composing() {
+                settlement::typed(cx);
+            } else {
+                ready.push(id.clone());
+            }
+        }
+        for id in ready {
+            self.save(&id, cx);
+        }
     }
 }
 

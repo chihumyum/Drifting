@@ -1,6 +1,7 @@
 //! A short notice floating at the bottom of the window (dr-ui's
 //! `NotificationPill`): 「已复制位置链接」 after the slash menu's 位置链接.
-//! It floats in, stays [`SHOWN`], fades and goes; a new one replaces it.
+//! It floats in, stays [`SHOWN`] (a failure [`OFFERED`]), fades and goes; a
+//! new one replaces it.
 //!
 //! A notice can offer to undo one step of the author's (author 2026-11-13):
 //! after turning a 层级 off, moving an entry or changing its template, it
@@ -27,7 +28,8 @@ use crate::pages::PageViewHost;
 
 /// How long a notice stays before it fades.
 pub const SHOWN: Duration = Duration::from_millis(1600);
-/// How long a notice offering 「撤销」 or 「重做」 stays before it fades.
+/// How long a notice offering 「撤销」 or 「重做」, or saying what failed, stays
+/// before it fades.
 pub const OFFERED: Duration = Duration::from_secs(6);
 /// How long its fade takes before it is gone.
 const FADE: Duration = Duration::from_millis(400);
@@ -50,7 +52,16 @@ pub struct Toast {
     pub offer: Option<Offer>,
     /// Its button opens a phone's papers again (「全部关闭」).
     pub papers: bool,
+    /// Its button quits without what could not be stored.
+    pub quit: bool,
     serial: u64,
+}
+
+/// What a notice's button does when it undoes no step.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Press {
+    Papers,
+    Quit,
 }
 
 /// What a notice's 「撤销」 / 「重做」 acts on: one journal row of the author's
@@ -71,13 +82,25 @@ impl Workspace {
 
     /// Shows a failure at the bottom of the window.
     pub fn toast_error(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
-        self.show_toast(text.into(), Icon::StatusWarning, None, false, cx);
+        self.show_toast(text.into(), Icon::StatusWarning, None, None, cx);
+    }
+
+    /// Says that the app is quitting, until it has gone or says why not.
+    pub(crate) fn toast_quitting(&mut self, text: SharedString, cx: &mut Context<Self>) {
+        self.show_toast(text, Icon::Loader, None, None, cx);
+        self.toast_timer = None;
+    }
+
+    /// Says what kept the app from quitting, with a button to go without it
+    /// ([`crate::quit::give_up`]).
+    pub(crate) fn toast_not_quit(&mut self, text: SharedString, cx: &mut Context<Self>) {
+        self.show_toast(text, Icon::StatusWarning, None, Some(Press::Quit), cx);
     }
 
     /// Shows `text` with 「撤销」 for the papers just closed
     /// ([`Workspace::reopen_papers`]).
     pub(super) fn offer_papers(&mut self, text: SharedString, cx: &mut Context<Self>) {
-        self.show_toast(text, Icon::Check, None, true, cx);
+        self.show_toast(text, Icon::Check, None, Some(Press::Papers), cx);
     }
 
     /// Shows `text` with 「撤销」 for the author's step that journal row
@@ -103,7 +126,7 @@ impl Workspace {
         offer: Option<Offer>,
         cx: &mut Context<Self>,
     ) {
-        self.show_toast(text, Icon::Check, offer, false, cx);
+        self.show_toast(text, Icon::Check, offer, None, cx);
     }
 
     fn show_toast(
@@ -111,11 +134,26 @@ impl Workspace {
         text: SharedString,
         icon: Icon,
         offer: Option<Offer>,
-        papers: bool,
+        press: Option<Press>,
         cx: &mut Context<Self>,
     ) {
-        let serial = self.toast.as_ref().map_or(0, |t| t.serial) + 1;
-        let stays = if offer.is_some() || papers {
+        let (papers, quit) = (press == Some(Press::Papers), press == Some(Press::Quit));
+        // The same notice again (every key while the disk is full) stays as it
+        // is, only longer: a new one would fade in from the start each time.
+        let again = self.toast.as_ref().filter(|t| {
+            t.shown
+                && t.text == text
+                && t.icon == icon
+                && t.offer == offer
+                && t.papers == papers
+                && t.quit == quit
+        });
+        let serial = match again {
+            Some(shown) => shown.serial,
+            None => self.toast.as_ref().map_or(0, |t| t.serial) + 1,
+        };
+        // A failure is read to its end; often it says what to do about it.
+        let stays = if offer.is_some() || press.is_some() || icon == Icon::StatusWarning {
             OFFERED
         } else {
             SHOWN
@@ -126,6 +164,7 @@ impl Workspace {
             icon,
             offer,
             papers,
+            quit,
             serial,
         });
         self.toast_timer = Some(cx.spawn(async move |this, cx| {
@@ -186,6 +225,15 @@ impl Workspace {
         }
     }
 
+    /// The notice's 「不存，直接退出」.
+    pub fn press_toast_quit(&mut self, cx: &mut Context<Self>) {
+        if self.toast.take_if(|toast| toast.quit).is_some() {
+            self.toast_timer = None;
+            cx.notify();
+            cx.defer(crate::quit::give_up);
+        }
+    }
+
     /// The offer of the notice on screen, while its book is the open one.
     fn live_offer(&self) -> Option<&Offer> {
         let offer = self.toast.as_ref()?.offer.as_ref()?;
@@ -241,6 +289,9 @@ impl Workspace {
         } else if toast.papers {
             let press = cx.listener(|ws, _, _, cx| ws.press_toast_papers(cx));
             pill = pill.action(button(undo).on_click(press));
+        } else if toast.quit {
+            let press = cx.listener(|ws, _, _, cx| ws.press_toast_quit(cx));
+            pill = pill.action(button(keys::shell_ui::QUIT_UNSAVED).on_click(press));
         }
         let (bottom, sides) = if dr_ui::touch::is_phone(cx) {
             let foot = dr_ui::touch::foot(cx);

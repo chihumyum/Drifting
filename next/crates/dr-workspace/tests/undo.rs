@@ -321,3 +321,217 @@ fn undo_in_a_book_takes_back_that_books_latest_command_of_the_author_only() {
     assert_eq!(live(&a), [json!("Agent's")]);
     assert!(e.ws().redo_in(&u, &a, None).unwrap().is_none());
 }
+
+/// An undo is a step of the one who made it: what an Agent or another device
+/// wrote in the same entry since stays, and so does a place it wrote over.
+#[test]
+fn an_undo_leaves_what_others_wrote_since() {
+    let e = env();
+    let b = e.book();
+    let u = Actor::User;
+    let agent = Actor::agent("later", 1, "write");
+    let who = acceptance::novel_entry(e.ws(), &b, "tpl-character", "沈砚", None)["id"].clone();
+    let people = e.out("entry.get", json!({"book": b, "id": who}))["parent"].clone();
+    let field = |field: &str, value: Value| json!({"book": b, "entry": who, "module": "mod-fields", "field": field, "value": value});
+    let read = || {
+        let entry = e.out("entry.get", json!({"book": b, "id": who}));
+        let fields = e.out(
+            "module.read",
+            json!({"book": b, "entry": who, "module": "mod-fields"}),
+        );
+        (entry["title"].clone(), fields["fields"].clone())
+    };
+
+    e.call(
+        "entry.update",
+        json!({"book": b, "id": who, "title": "沈砚之"}),
+    );
+    call(
+        e.ws(),
+        &agent,
+        "module.set_field",
+        field("summary", json!("后来写的")),
+    );
+    let (_, written) = read();
+    let undone = e.ws().undo(&u).unwrap().unwrap();
+    assert!(!undone.kept, "nobody wrote in the title");
+    assert_eq!(read(), (json!("沈砚"), written.clone()));
+    let redone = e.ws().redo(&u).unwrap().unwrap();
+    assert!(!redone.kept);
+    assert_eq!(read(), (json!("沈砚之"), written.clone()));
+
+    // Moved, and moved back: the same.
+    let elsewhere = e.out(
+        "entry.create",
+        json!({"book": b, "parent": people, "title": "旧人", "level": true}),
+    )["id"]
+        .clone();
+    e.call(
+        "entry.move",
+        json!({"book": b, "id": who, "parent": elsewhere}),
+    );
+    call(
+        e.ws(),
+        &agent,
+        "module.set_field",
+        field("summary", json!("又写了一遍")),
+    );
+    let (_, written) = read();
+    e.ws().undo(&u).unwrap().unwrap();
+    assert_eq!(read(), (json!("沈砚之"), written));
+    let entry = e.out("entry.get", json!({"book": b, "id": who}));
+    assert_eq!(entry["parent"], people);
+
+    // The Agent wrote over the author's words: they stay the Agent's, the
+    // outcome says so, and the next undo goes on to the step before.
+    e.call(
+        "entry.update",
+        json!({"book": b, "id": who, "title": "沈砚秋"}),
+    );
+    e.call("module.set_field", field("summary", json!("作者写的")));
+    call(
+        e.ws(),
+        &agent,
+        "module.set_field",
+        field("summary", json!("盖过去的")),
+    );
+    let (_, written) = read();
+    let undone = e.ws().undo(&u).unwrap().unwrap();
+    assert!(undone.kept && undone.effects.is_empty(), "{undone:?}");
+    assert_eq!(read(), (json!("沈砚秋"), written.clone()));
+    let undone = e.ws().undo(&u).unwrap().unwrap();
+    assert!(!undone.kept);
+    assert_eq!(read(), (json!("沈砚之"), written));
+}
+
+/// A step of two parts: the one the Agent wrote over stays, the other goes
+/// back.
+#[test]
+fn an_undo_takes_back_the_part_nobody_wrote_over() {
+    let e = env();
+    let b = e.book();
+    let u = Actor::User;
+    let agent = Actor::agent("later", 1, "write");
+    let id = e.out("comment.create", json!({"book": b, "body": "初稿"}))["id"].clone();
+    let read = || {
+        let comment = e.out("comment.list", json!({"book": b}))[0].clone();
+        (comment["body"]["text"].clone(), comment["status"].clone())
+    };
+    let (_, open) = read();
+    e.call(
+        "comment.update",
+        json!({"book": b, "id": id, "body": "二稿", "status": "resolved"}),
+    );
+    let (_, resolved) = read();
+    assert_ne!(open, resolved);
+    call(
+        e.ws(),
+        &agent,
+        "comment.update",
+        json!({"book": b, "id": id, "body": "Agent 的"}),
+    );
+    let undone = e.ws().undo(&u).unwrap().unwrap();
+    assert!(undone.kept && !undone.effects.is_empty(), "{undone:?}");
+    assert_eq!(read(), (json!("Agent 的"), open));
+    e.ws().redo(&u).unwrap().unwrap();
+    assert_eq!(read(), (json!("Agent 的"), resolved));
+}
+
+/// Two cells of one table are two places.
+#[test]
+fn an_undo_in_a_table_leaves_the_cells_others_wrote() {
+    let e = env();
+    let b = e.book();
+    let u = Actor::User;
+    let agent = Actor::agent("later", 1, "write");
+    let chapter = acceptance::novel_entry(e.ws(), &b, "tpl-chapter", "一", None)["id"].clone();
+    let at = json!({"book": b, "entry": chapter, "module": "mod-plot-grid"});
+    let read = || e.out("module.read", at.clone())["grid"].clone();
+    let texts = || -> Vec<String> {
+        let mut texts: Vec<String> = read()["cells"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|c| c["text"].as_str().map(str::to_owned))
+            .filter(|t| !t.is_empty())
+            .collect();
+        texts.sort();
+        texts
+    };
+    let put = |actor: &Actor, change: &dyn Fn(&mut Value)| {
+        let mut grid = read();
+        change(&mut grid);
+        let mut input = at.clone();
+        input["grid"] = grid;
+        call(e.ws(), actor, "module.put_grid", input);
+    };
+    put(&u, &|grid| {
+        grid["rows"] = json!([{"id": "r1", "label": "", "pos": "a1"}]);
+        grid["columns"] = json!([
+            {"id": "c1", "label": "", "pos": "a1"},
+            {"id": "c2", "label": "", "pos": "a2"},
+        ]);
+    });
+    let cell =
+        |row: &str, column: &str, text: &str| json!({"row": row, "column": column, "text": text});
+    put(&u, &|grid| {
+        grid["cells"]
+            .as_array_mut()
+            .unwrap()
+            .push(cell("r1", "c1", "作者的"));
+    });
+    put(&agent, &|grid| {
+        grid["cells"]
+            .as_array_mut()
+            .unwrap()
+            .push(cell("r1", "c2", "帮手的"));
+    });
+    assert_eq!(texts(), ["作者的", "帮手的"]);
+    e.ws().undo(&u).unwrap().unwrap();
+    assert_eq!(texts(), ["帮手的"]);
+    e.ws().redo(&u).unwrap().unwrap();
+    assert_eq!(texts(), ["作者的", "帮手的"]);
+}
+
+/// The first thing written in a table, taken back, does not come up again
+/// with the next one: the table is empty, not hidden.
+#[test]
+fn what_was_undone_stays_gone_when_the_next_one_is_written() {
+    let e = env();
+    let b = e.book();
+    let u = Actor::User;
+    let who = acceptance::novel_entry(e.ws(), &b, "tpl-character", "丁人", None)["id"].clone();
+    let read = |module: &str, of: &str| {
+        e.out(
+            "module.read",
+            json!({"book": b, "entry": who, "module": module}),
+        )[of]
+            .clone()
+    };
+    let set = |field: &str, value: Value| {
+        e.call(
+            "module.set_field",
+            json!({"book": b, "entry": who, "module": "mod-fields", "field": field, "value": value}),
+        );
+    };
+    set("summary", json!("写错了的摘要"));
+    e.ws().undo(&u).unwrap().unwrap();
+    set("aliases", json!(["阿丁"]));
+    let fields = read("mod-fields", "fields");
+    assert_eq!(
+        fields.as_object().unwrap().keys().collect::<Vec<_>>(),
+        ["aliases"]
+    );
+
+    let row = |id: &str, key: &str| {
+        e.call(
+            "module.put_kv",
+            json!({"book": b, "entry": who, "module": "mod-kv", "row": {"id": id, "key": key, "value": "值"}}),
+        );
+    };
+    row("wrong", "写错了的一行");
+    e.ws().undo(&u).unwrap().unwrap();
+    row("right", "口头禅");
+    let rows = read("mod-kv", "kv");
+    assert_eq!(field(&rows, "key"), [json!("口头禅")]);
+}

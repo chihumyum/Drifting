@@ -1,14 +1,14 @@
 //! The workspace: the open library, the open books and prose documents, the
 //! event bus, the journal, and the entry points every caller uses.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::{Arc, Mutex, Weak};
 
 use dr_doc::prose::{BorrowedProse, ProseReader};
 use dr_doc::v3::CollectionV3 as Collection;
 use dr_model::DocId;
-use dr_model::id::BookId;
+use dr_model::id::{BookId, EntryId};
 use dr_store::{
     DocHandle, Library, LibraryOptions, LibrarySubscription, OpenDoc, StoreError, StoreEvent,
 };
@@ -32,9 +32,14 @@ use crate::sync::{SyncController, SyncNowOutput, SyncStatusSnapshot};
 /// Every `<scope>/<mode>` position map stored in `layout:<book>`.
 pub type LayoutPositions = BTreeMap<String, BTreeMap<String, (f64, f64)>>;
 
-/// What running a journal step's inverses gives: their effects, and the
-/// inverses that take them back (`None`: not reversible).
-type StepDone = (Vec<crate::cx::Effect>, Option<Vec<Invocation>>);
+/// What running a journal step's inverses gives: their effects, the
+/// inverses that take them back (`None`: not reversible), and whether
+/// something was left as it is ([`Outcome::kept`]).
+struct StepDone {
+    effects: Vec<crate::cx::Effect>,
+    back: Option<Vec<Invocation>>,
+    kept: bool,
+}
 
 /// Options of a workspace.
 #[derive(Clone)]
@@ -173,25 +178,120 @@ pub(crate) struct ProseSlot {
     pub book: Option<BookId>,
     pub handle: DocHandle,
     pub reader: ProseReader,
+    /// The undo history of every editor open on the document
+    /// ([`crate::ProseSession`]).
+    pub editors: Mutex<Vec<std::sync::Weak<Mutex<dr_doc::undo::ProseUndo>>>>,
 }
 
 /// dr-doc's deterministic background repair of a book document, as one
 /// write with origin `repair` when there is anything to repair (cheap to
 /// ask: dr-doc's `needs_repair`). Run when a book opens and after remote
-/// updates arrive.
-pub(crate) fn repair_book(slot: &BookSlot) -> Result<()> {
-    if !slot.reader_v3.view().needs_repair() {
+/// updates arrive. The author is told what it saved ([`Rescued`]) and what
+/// it could not ([`Lost`]).
+fn repair_book(inner: &Inner, slot: &BookSlot) -> Result<()> {
+    let bodiless = bodiless(inner, slot)?;
+    if bodiless.is_empty() && !slot.reader_v3.view().needs_repair() {
         return Ok(());
     }
     let book = slot.book.clone();
-    holder::write(&slot.handle, dr_store::Origin::Repair, None, move |doc| {
-        let b = dr_doc::v3::BorrowedBookV3::new(doc, &book)?;
-        let plan = b.view().repair_plan();
-        if !plan.is_empty() {
-            b.txn().apply_repair(&plan)?;
-        }
-        Ok(())
-    })
+    let (rescued, lost) =
+        holder::write(&slot.handle, dr_store::Origin::Repair, None, move |doc| {
+            let b = dr_doc::v3::BorrowedBookV3::new(doc, &book)?;
+            let lost = |entry, title| Lost {
+                book: book.clone(),
+                entry,
+                title,
+            };
+            let plan = b.view().repair_plan();
+            if !plan.is_empty() {
+                b.txn().apply_repair(&plan)?;
+            }
+            let v = b.view();
+            let rescued: Vec<_> = plan
+                .rescued
+                .into_iter()
+                .map(|r| Rescued {
+                    book: book.clone(),
+                    title: r.title,
+                    from: r.from,
+                    home: r.home.and_then(|h| v.entry_raw(&h)).map(|h| h.title),
+                    entry: r.id,
+                })
+                .collect();
+            let mut gone: Vec<_> = plan.gone.into_iter().map(|g| lost(g.id, g.title)).collect();
+            for id in bodiless {
+                let entries: BTreeMap<_, _> = v
+                    .entries_raw()
+                    .into_iter()
+                    .map(|e| (e.id.clone(), e))
+                    .collect();
+                let Some(e) = entries.get(&id) else { continue };
+                let with = if e.is_trashed() {
+                    dr_model::v3::trashed_with(&entries, &id)
+                } else {
+                    gone.push(lost(id.clone(), e.title.clone()));
+                    [id].into()
+                };
+                b.txn().entries().purge_entries(&with, e.parent.as_ref())?;
+            }
+            Ok((rescued, gone))
+        })?;
+    for r in &rescued {
+        log::warn!("book {}: entry {} had lost its place", r.book, r.entry);
+    }
+    if !rescued.is_empty() {
+        lock(&inner.rescued).extend(rescued);
+        events::publish(&inner.bus, &WsEvent::Rescued(slot.book.clone()));
+    }
+    inner.tell_lost(lost);
+    Ok(())
+}
+
+/// The entries of the book whose bodies were deleted for good on another
+/// device (only [`entry.purge`](crate::commands) deletes one while its book
+/// stays) while they were being moved, or taken out of Recently Deleted,
+/// here: what was deleted for good stays so (`kernel-v5.md` §16), and nobody
+/// could write in them.
+fn bodiless(inner: &Inner, slot: &BookSlot) -> Result<BTreeSet<EntryId>> {
+    let library = &inner.lib;
+    let book = slot.book.as_str();
+    let purged = library.purged_docs(Some(book))?;
+    // Those open in an editor are deleted once closed.
+    let waiting = library.quarantined()?.into_iter().filter(|aside| {
+        aside.reason == dr_store::QuarantineReason::Busy && aside.book_id.as_deref() == Some(book)
+    });
+    let bodies = purged
+        .into_iter()
+        .map(|doc| doc.doc_id)
+        .chain(waiting.filter_map(|aside| aside.subject))
+        .filter_map(|doc| match DocId::parse(&doc) {
+            Ok(DocId::Body(body)) => Some(body.entry().clone()),
+            _ => None,
+        })
+        .collect();
+    Ok(slot.reader_v3.view().stored_among(bodies))
+}
+
+/// An entry deleted for good whose changes from before the deletion was
+/// known went with it: words written in it here, or where it was put.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Lost {
+    pub book: BookId,
+    pub entry: EntryId,
+    pub title: String,
+}
+
+/// An entry that was being put into another one while a second device deleted
+/// that for good: it lives on, one level up.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Rescued {
+    pub book: BookId,
+    pub entry: dr_model::id::EntryId,
+    pub title: String,
+    /// The title of the entry deleted for good.
+    pub from: String,
+    /// The title of the one it lives in now; `None`: the outermost level.
+    pub home: Option<String>,
 }
 
 /// dr-doc's block-id repair of a prose document (duplicate ids a merge can
@@ -237,6 +337,10 @@ pub(crate) struct Inner {
     /// ([`crate::autolink::backfill`]).
     pub(crate) backfill: Arc<crate::autolink::backfill::Backfill>,
     active_book: Mutex<Option<BookId>>,
+    /// [`Workspace::take_rescued`].
+    rescued: Mutex<Vec<Rescued>>,
+    /// [`Workspace::take_lost`], and which were told of before.
+    lost: Mutex<(Vec<Lost>, BTreeSet<EntryId>)>,
     sync_controller: Mutex<Option<Arc<dyn SyncController>>>,
     /// Saves template working copies over their templates after each write
     /// (`WORKING-COPY-LOCAL`).
@@ -315,12 +419,25 @@ impl Workspace {
             subscription: Mutex::new(None),
             auto_links: std::sync::atomic::AtomicBool::new(true),
             backfill: Arc::default(),
+            rescued: Mutex::default(),
+            lost: Mutex::default(),
             active_book: Mutex::new(None),
             sync_controller: Mutex::new(None),
             saver: Arc::default(),
         });
         inner.backfill.attach(Arc::downgrade(&inner));
         subscribe(&inner);
+        // What a file on its way in left when the app was cut short.
+        match inner.lib.collect_asset_garbage() {
+            Ok(found) if found.removed_orphans > 0 => {
+                log::info!(
+                    "workspace: {} unfinished files removed",
+                    found.removed_orphans
+                );
+            }
+            Ok(_) => {}
+            Err(e) => log::warn!("workspace: unfinished files: {e}"),
+        }
         Ok(Self { inner })
     }
 
@@ -466,11 +583,18 @@ impl Workspace {
             .collect()
     }
 
-    /// Final checkpoint while the outgoing workspace is still recoverable.
+    /// Final checkpoint while the outgoing workspace is still recoverable:
+    /// fails while a document holds words that are not on the disk. One
+    /// that has none does not, whatever its file is like.
     /// Never wait for the holder with a slot map locked.
     pub fn flush_unsaved(&self) -> Result<()> {
         for handle in self.open_handles() {
-            handle.flush()?;
+            if let Err(e) = handle.flush() {
+                if handle.has_unpersisted() {
+                    return Err(e.into());
+                }
+                log::warn!("{}: nothing to save, and {e}", handle.doc_id());
+            }
         }
         Ok(())
     }
@@ -502,6 +626,9 @@ impl Workspace {
         let (closed, kept) = self.close_slots();
         report.closed = closed;
         report.in_use = kept;
+        if let Err(e) = self.library().checkpoint() {
+            log::warn!("the last words stay in the library's log: {e}");
+        }
         report.ms = started.elapsed().as_secs_f64() * 1e3;
         report
     }
@@ -807,6 +934,7 @@ impl Workspace {
                     effects: Vec::new(),
                     undo: None,
                     journal: None,
+                    kept: false,
                 });
             }
             "sync.now" => {
@@ -820,6 +948,7 @@ impl Workspace {
                     effects: Vec::new(),
                     undo: None,
                     journal: None,
+                    kept: false,
                 });
             }
             _ => {}
@@ -918,6 +1047,13 @@ impl Workspace {
         ctrl.sync_now()
     }
 
+    /// Bring this device and its account in step; `None` when they are not
+    /// afterwards, whatever kept them.
+    pub(crate) fn sync_settle(&self) -> Option<crate::sync::Settled> {
+        let ctrl = lock(&self.inner.sync_controller).clone()?;
+        ctrl.settle()
+    }
+
     /// Record which book is currently open on screen in the shell so remote
     /// purges never close an active book's cached slots behind the author's back.
     pub fn set_active_book(&self, book: Option<BookId>) {
@@ -926,6 +1062,10 @@ impl Workspace {
 
     pub fn active_book(&self) -> Option<BookId> {
         lock(&self.inner.active_book).clone()
+    }
+
+    pub(crate) fn publish_purged(&self, book: BookId) {
+        publish_purged(&self.inner.bus, book);
     }
 
     /// Release an unheld cached slot in `Workspace` right before a remote
@@ -1032,7 +1172,7 @@ impl Workspace {
             DocId::Book(book) => {
                 let slot = lock(&self.inner.books).get(&book).cloned();
                 if let Some(slot) = slot {
-                    let _ = repair_book(&slot);
+                    let _ = repair_book(&self.inner, &slot);
                 }
             }
             DocId::Module(id) => crate::commands::v3::custom_module::sync_open_books(self, &id),
@@ -1047,6 +1187,44 @@ impl Workspace {
                 }
             }
         }
+    }
+
+    /// What repairs saved since this was last asked, for the author to be told
+    /// (after [`WsEvent::Rescued`], and once for what came before).
+    pub fn take_rescued(&self) -> Vec<Rescued> {
+        std::mem::take(&mut *lock(&self.inner.rescued))
+    }
+
+    /// What went with entries deleted for good since this was last asked, as
+    /// [`Self::take_rescued`].
+    pub fn take_lost(&self) -> Vec<Lost> {
+        std::mem::take(&mut lock(&self.inner.lost).0)
+    }
+
+    /// Another device deleted the body `doc_id` for good, and with it words
+    /// that were only here ([`crate::sync::unsent_words`]).
+    pub fn words_lost(&self, book: &str, doc_id: &str) {
+        let (Ok(book), Ok(DocId::Body(body))) = (BookId::parse(book), DocId::parse(doc_id)) else {
+            return;
+        };
+        let entry = body.entry().clone();
+        let slot = lock(&self.inner.books).get(&book).cloned();
+        let title = match slot {
+            Some(slot) => slot.reader_v3.view().title_even_gone(&entry),
+            None => self
+                .library()
+                .load_copy(&format!("book:{book}"))
+                .ok()
+                .and_then(|doc| {
+                    let b = dr_doc::v3::BorrowedBookV3::new(&doc, &book).ok()?;
+                    b.view().title_even_gone(&entry)
+                }),
+        };
+        self.inner.tell_lost(vec![Lost {
+            book,
+            entry,
+            title: title.unwrap_or_default(),
+        }]);
     }
 
     /// Forget undo journal rows and per-book concurrency gates after a book is
@@ -1093,6 +1271,7 @@ impl Workspace {
             effects: done.effects,
             undo,
             journal: row,
+            kept: done.kept,
         })
     }
 
@@ -1104,16 +1283,13 @@ impl Workspace {
             let Some((seq, inverses)) = self.inner.journal.last_undoable(&key)? else {
                 return Ok(None);
             };
-            let Some((effects, redo)) = self.run_step(actor, seq, &inverses)? else {
+            let Some(done) = self.run_step(actor, seq, &inverses)? else {
                 continue;
             };
-            self.inner.journal.mark_undone(seq, redo.as_deref())?;
-            return Ok(Some(Outcome {
-                output: Value::Null,
-                effects,
-                undo: redo,
-                journal: Some(seq),
-            }));
+            if !done.is_retired() {
+                self.inner.journal.mark_undone(seq, done.back.as_deref())?;
+            }
+            return Ok(Some(done.outcome(Some(seq))));
         }
     }
 
@@ -1124,16 +1300,13 @@ impl Workspace {
             let Some((seq, redo)) = self.inner.journal.last_redoable(&key)? else {
                 return Ok(None);
             };
-            let Some((effects, undo)) = self.run_step(actor, seq, &redo)? else {
+            let Some(done) = self.run_step(actor, seq, &redo)? else {
                 continue;
             };
-            self.inner.journal.mark_redone(seq, undo.as_deref())?;
-            return Ok(Some(Outcome {
-                output: Value::Null,
-                effects,
-                undo,
-                journal: Some(seq),
-            }));
+            if !done.is_retired() {
+                self.inner.journal.mark_redone(seq, done.back.as_deref())?;
+            }
+            return Ok(Some(done.outcome(Some(seq))));
         }
     }
 
@@ -1155,25 +1328,25 @@ impl Workspace {
             if only.is_some_and(|seq| seq != entry.seq) {
                 return Ok(None);
             }
-            let Some((effects, redo)) = self.run_step(actor, entry.seq, &inverses)? else {
+            let Some(done) = self.run_step(actor, entry.seq, &inverses)? else {
                 // The step asked for is retired: nothing was undone.
                 if only.is_some() {
                     return Ok(None);
                 }
                 continue;
             };
-            self.inner.journal.mark_undone(entry.seq, redo.as_deref())?;
+            if !done.is_retired() {
+                self.inner
+                    .journal
+                    .mark_undone(entry.seq, done.back.as_deref())?;
+            }
+            let state = if done.is_retired() { "dead" } else { "undone" };
             return Ok(Some(Undone {
                 entry: JournalEntry {
-                    state: "undone".into(),
+                    state: state.into(),
                     ..entry
                 },
-                outcome: Outcome {
-                    output: Value::Null,
-                    effects,
-                    undo: redo,
-                    journal: None,
-                },
+                outcome: done.outcome(None),
             }));
         }
     }
@@ -1200,25 +1373,25 @@ impl Workspace {
             if only.is_some_and(|seq| seq != entry.seq) {
                 return Ok(None);
             }
-            let Some((effects, undo)) = self.run_step(actor, entry.seq, &redo)? else {
+            let Some(done) = self.run_step(actor, entry.seq, &redo)? else {
                 // The step asked for is retired: nothing was redone.
                 if only.is_some() {
                     return Ok(None);
                 }
                 continue;
             };
-            self.inner.journal.mark_redone(entry.seq, undo.as_deref())?;
+            if !done.is_retired() {
+                self.inner
+                    .journal
+                    .mark_redone(entry.seq, done.back.as_deref())?;
+            }
+            let state = if done.is_retired() { "dead" } else { "live" };
             return Ok(Some(Undone {
                 entry: JournalEntry {
-                    state: "live".into(),
+                    state: state.into(),
                     ..entry
                 },
-                outcome: Outcome {
-                    output: Value::Null,
-                    effects,
-                    undo,
-                    journal: None,
-                },
+                outcome: done.outcome(None),
             }));
         }
     }
@@ -1240,41 +1413,71 @@ impl Workspace {
     /// when what the step would change is no longer there (`NotFound`: a
     /// comment that went with its checklist line, a file purged on another
     /// device): the row is retired, so Undo and Redo go on to the next step
-    /// instead of failing on this one for ever. Any other error leaves the
-    /// row as it is (a refused write can be tried again).
+    /// instead of failing on this one for ever. So is a step nothing of which
+    /// can go back, because all it wrote was written again since
+    /// ([`StepDone::is_retired`]): the caller says so. Any other error leaves
+    /// the row as it is (a refused write can be tried again).
     fn run_step(
         &self,
         actor: &Actor,
         seq: i64,
         inverses: &[Invocation],
     ) -> Result<Option<StepDone>> {
-        match self.run_inverses(actor, inverses) {
-            Ok(done) => Ok(Some(done)),
-            Err(WsError::NotFound { .. }) => {
-                self.inner.journal.retire(seq)?;
-                Ok(None)
-            }
-            Err(e) => Err(e),
+        let Some(done) = self.run_inverses(actor, seq, inverses)? else {
+            self.inner.journal.retire(seq)?;
+            return Ok(None);
+        };
+        if done.is_retired() {
+            self.inner.journal.retire(seq)?;
         }
+        Ok(Some(done))
     }
 
-    fn run_inverses(&self, actor: &Actor, inverses: &[Invocation]) -> Result<StepDone> {
+    /// `None` when all that the inverses would change is gone.
+    fn run_inverses(
+        &self,
+        actor: &Actor,
+        seq: i64,
+        inverses: &[Invocation],
+    ) -> Result<Option<StepDone>> {
+        let mut gone = 0;
         let mut effects = Vec::new();
         let mut back: Vec<Vec<Invocation>> = Vec::new();
         let mut reversible = true;
+        let mut kept = false;
         for inv in inverses {
-            let o = self.call_outcome(actor, &inv.command, inv.input.clone(), false)?;
+            let o = match self.call_outcome(actor, &inv.command, inv.input.clone(), false) {
+                Ok(o) => o,
+                Err(WsError::NotFound { .. }) => {
+                    gone += 1;
+                    continue;
+                }
+                // It could be done when it was recorded: what was written
+                // since is in its way, and stays there. The other parts of
+                // the step go back.
+                Err(why @ (WsError::Conflict(_) | WsError::Invalid(_) | WsError::Violation(_))) => {
+                    log::info!("part of journal step {seq} is not taken back: {why}");
+                    kept = true;
+                    continue;
+                }
+                Err(e) => return Err(e),
+            };
             effects.extend(o.effects);
+            kept |= o.kept;
             match o.undo {
                 Some(u) => back.push(u),
                 None => reversible = false,
             }
         }
+        if gone > 0 && gone == inverses.len() {
+            return Ok(None);
+        }
         back.reverse();
-        Ok((
+        Ok(Some(StepDone {
             effects,
-            reversible.then(|| back.into_iter().flatten().collect()),
-        ))
+            back: reversible.then(|| back.into_iter().flatten().collect()),
+            kept,
+        }))
     }
 
     /// The journal, newest first (`actor`: one actor's key, see
@@ -1372,7 +1575,7 @@ impl Workspace {
             DocId::Book(book) => {
                 let slot = self.book_slot_or_create_v3(book)?;
                 slot.handle.import(bytes, origin)?;
-                repair_book(&slot)?;
+                repair_book(&self.inner, &slot)?;
             }
             DocId::Stats(book) | DocId::Checkpoints(book) | DocId::Layout(book) => {
                 self.side_slot(&doc, book, true)?
@@ -1720,7 +1923,7 @@ impl Workspace {
             switches: std::sync::Mutex::new(switches),
         });
         // dr-doc's deterministic background repair, once per open.
-        repair_book(&slot)?;
+        repair_book(&self.inner, &slot)?;
         // Copies of my modules that changed since the book was last open
         // take the new ones (`custom-modules.md` §7 丙); a failure leaves
         // the copies as they are and the book opens.
@@ -1994,6 +2197,7 @@ impl Workspace {
             book: info.book_id.as_deref().and_then(|b| BookId::parse(b).ok()),
             handle,
             reader,
+            editors: Mutex::default(),
         });
         // dr-doc asks for one block-id repair after opening.
         repair_prose(&slot)?;
@@ -2019,6 +2223,23 @@ impl Workspace {
             p.map.remove(&oldest);
         }
         Ok(slot)
+    }
+}
+
+impl StepDone {
+    /// Nothing of the step went back, and nothing of it can.
+    fn is_retired(&self) -> bool {
+        self.kept && self.effects.is_empty()
+    }
+
+    fn outcome(self, journal: Option<i64>) -> Outcome<Value> {
+        Outcome {
+            output: Value::Null,
+            effects: self.effects,
+            undo: self.back,
+            journal,
+            kept: self.kept,
+        }
     }
 }
 
@@ -2049,10 +2270,27 @@ fn removable(c: Collection) -> bool {
     )
 }
 
+/// `book` is deleted for good, or is to be once nothing here has it open.
+fn publish_purged(bus: &events::Bus, book: BookId) {
+    events::publish(
+        bus,
+        &WsEvent::Removed(Removed {
+            book,
+            seq: 0,
+            origin: dr_store::Origin::Sync,
+            entities: vec![RemovedEntity {
+                target: NavTarget::Book,
+                purged: true,
+            }],
+        }),
+    );
+}
+
 /// Which of `changes` trashed or purged something a tab can show. Reads the
 /// holder's document as it is right after the change (this runs on the
 /// holder thread, in its event callback): only the entities whose trash
-/// mark changed or that changed whole, one map lookup each.
+/// mark changed or that changed whole, one map lookup each. An entry deleted
+/// for good names what went with it.
 fn removed_by(slot: &BookSlot, changes: &[EntityChange]) -> Vec<RemovedEntity> {
     let mut out = Vec::new();
     let doc = slot.handle.doc();
@@ -2062,6 +2300,7 @@ fn removed_by(slot: &BookSlot, changes: &[EntityChange]) -> Vec<RemovedEntity> {
             Some(loro::ValueOrContainer::Value(v)) if !v.is_null()
         )
     };
+    let mut purged_entries = BTreeSet::new();
     for ch in changes.iter().filter(|c| removable(c.collection)) {
         let marks = ch
             .fields
@@ -2080,46 +2319,67 @@ fn removed_by(slot: &BookSlot, changes: &[EntityChange]) -> Vec<RemovedEntity> {
             continue;
         }
         let Some(id) = &ch.id else { continue };
-        let state =
-            if ch.collection == Collection::Entries {
-                slot.reader_v3
-                    .view()
-                    .entry(&match id.parse() {
-                        Ok(id) => id,
-                        Err(_) => continue,
-                    })
-                    .map_or(Some(true), |e| e.deleted_at.map(|_| false))
-            } else {
-                match doc.get_map(ch.collection.root()).get(id) {
-                    Some(loro::ValueOrContainer::Container(loro::Container::Map(m))) => {
-                        if trashed(&m) { Some(false) } else { None }
+        let (target, purged) = match ch.collection {
+            Collection::Entries => {
+                let Ok(id) = id.parse::<EntryId>() else {
+                    continue;
+                };
+                match slot.reader_v3.view().entry(&id) {
+                    Some(e) if e.is_trashed() => (NavTarget::Entry { id, module: None }, false),
+                    Some(_) => continue,
+                    None => {
+                        purged_entries.insert(id);
+                        continue;
                     }
-                    Some(_) => None,
-                    None => Some(true),
                 }
-            };
-        let Some(purged) = state else { continue };
-        let targets: Vec<NavTarget> = match ch.collection {
-            Collection::Entries => match id.parse() {
-                Ok(id) => vec![NavTarget::Entry { id, module: None }],
-                Err(_) => continue,
-            },
-            Collection::Templates => match id.parse() {
-                Ok(id) => vec![NavTarget::Template(id)],
-                Err(_) => continue,
-            },
+            }
+            Collection::Templates => {
+                let Ok(target) = id.parse().map(NavTarget::Template) else {
+                    continue;
+                };
+                match doc.get_map(ch.collection.root()).get(id) {
+                    Some(loro::ValueOrContainer::Container(loro::Container::Map(m)))
+                        if trashed(&m) =>
+                    {
+                        (target, false)
+                    }
+                    Some(_) => continue,
+                    None => (target, true),
+                }
+            }
             _ => continue,
         };
-        out.extend(
-            targets
-                .into_iter()
-                .map(|target| RemovedEntity { target, purged }),
-        );
+        out.push(RemovedEntity { target, purged });
+    }
+    if !purged_entries.is_empty() {
+        let went = slot.reader_v3.view().purged_with(&purged_entries);
+        out.extend(went.into_iter().map(|id| RemovedEntity {
+            target: NavTarget::Entry { id, module: None },
+            purged: true,
+        }));
     }
     out
 }
 
 impl Inner {
+    fn tell_lost(&self, lost: Vec<Lost>) {
+        let mut told = Vec::new();
+        {
+            let mut known = lock(&self.lost);
+            for l in lost {
+                if known.1.insert(l.entry.clone()) {
+                    log::warn!("book {}: entry {} went with its changes", l.book, l.entry);
+                    told.push(l.book.clone());
+                    known.0.push(l);
+                }
+            }
+        }
+        told.dedup();
+        for book in told {
+            events::publish(&self.bus, &WsEvent::Rescued(book));
+        }
+    }
+
     /// After a commit of `slot`'s book that can change an entry's
     /// 「自动链接」 (on the holder thread, right after it): the switches it
     /// turned on, of entries that were there and stay out of Recently
@@ -2313,18 +2573,7 @@ impl Inner {
                     && let Ok(DocId::Book(book)) = DocId::parse(&c.key)
                 {
                     lock(&self.shelf).remove(&book);
-                    events::publish(
-                        &self.bus,
-                        &WsEvent::Removed(Removed {
-                            book,
-                            seq: 0,
-                            origin: dr_store::Origin::Sync,
-                            entities: vec![RemovedEntity {
-                                target: NavTarget::Book,
-                                purged: true,
-                            }],
-                        }),
-                    );
+                    publish_purged(&self.bus, book);
                 }
             }
         }

@@ -108,6 +108,16 @@ fn preview_confirmation_and_failed_restore_preserve_author_input_and_require_fre
     assert!(d.read_with(cx, |d, _| d.error.is_none()
         && d.restored
         && d.preview.is_none()));
+    // X-agt2-2: the card is headed by the name the entry has now, and what
+    // was done is said inside it (in English it ran out past its edge).
+    let title = call(&ws, "entry.get", json!({"book":book,"id":entry}))["title"].clone();
+    assert_eq!(d.read_with(cx, |d, _| json!(d.title)), title);
+    let card = cx.debug_bounds("entry-history-dialog").unwrap();
+    let told = cx.debug_bounds("entry-history-restored").unwrap();
+    assert!(
+        told.left() >= card.left() && told.right() <= card.right(),
+        "{told:?} in {card:?}"
+    );
     assert_eq!(
         call(
             &ws,
@@ -480,5 +490,36 @@ fn preview_entries_localizes_builtin_status_enum_values() {
     assert!(entries.iter().any(|(k, v)| {
         k == "status" && matches!(v, super::PreviewValue::Text(s) if s == &draft_zh)
     }));
+    ws.close();
+}
+
+/// SAF-019, SAF-035: a snapshot that was not saved and one that cannot be
+/// read each say that. 「恢复失败」 is only said of a restore.
+#[gpui::test]
+fn a_failed_save_and_an_unreadable_snapshot_are_not_a_failed_restore(cx: &mut TestAppContext) {
+    use dr_i18n::keys;
+    cx.executor().allow_parking();
+    let (_dir, ws, mut target) = setup();
+    // An entry that is not in the book: saving a snapshot of it fails.
+    target.entry = dr_model::id::new_uuid_v7();
+    let library = ws.clone();
+    let (d, cx) = cx.add_window_view(move |_, cx| {
+        let title = "第一章".into();
+        EntryHistoryDialog::new(library, target, title, Locale::ZhCn, Platform::Mac, cx)
+    });
+    settle(&d, cx);
+    let zh = dr_i18n::I18n::new(Locale::ZhCn, Platform::Mac);
+    let error = |cx: &mut VisualTestContext| d.read_with(cx, |d, _| d.error.clone());
+
+    d.update(cx, |d, cx| d.save(cx));
+    settle(&d, cx);
+    assert_eq!(error(cx).as_deref(), Some(zh.t(keys::common::SAVE_FAILED)));
+
+    d.update(cx, |d, cx| d.select("not-a-snapshot".into(), cx));
+    settle(&d, cx);
+    let unreadable = zh.t(keys::entry_snapshot::UNREADABLE);
+    assert_eq!(error(cx).as_deref(), Some(unreadable));
+    assert!(cx.debug_bounds("entry-history-error").is_some());
+    drop(d);
     ws.close();
 }

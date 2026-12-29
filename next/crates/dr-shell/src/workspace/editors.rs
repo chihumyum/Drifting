@@ -147,6 +147,16 @@ impl PageView {
     }
 }
 
+/// Where the author was in one body of a page: the caret or selection, and
+/// what was at the top of the view. With none of the page's bodies in view
+/// (its fields were), how far the page was scrolled.
+pub(super) struct Place {
+    module: String,
+    caret: std::ops::Range<usize>,
+    reading: Option<(gpui_prose::layout::BookPos, f32)>,
+    page: Option<gpui::Point<gpui::Pixels>>,
+}
+
 /// One tab's editor.
 pub struct PageEditor {
     /// The prose document (`node:<id>`, `element:<id>` …); `None` for the
@@ -625,6 +635,9 @@ impl Workspace {
                 report_selection(&prose, cx);
                 ws.caret_moved(&prose, cx);
             }
+            if matches!(event, EditorEvent::Edited { .. }) {
+                ws.wrote_in_text();
+            }
         });
         page._events.push(selection);
         // Leaving the text: the edited chapters' patch sources are checked.
@@ -663,10 +676,16 @@ impl Workspace {
                 if doc.starts_with("body:") {
                     self.unchecked.insert(doc.clone());
                 }
+                // The page that is being written in: another page with the
+                // same text (the read-through) has not taken the words yet.
                 let key = self
                     .editors
                     .iter()
-                    .find(|(_, p)| p.docs(cx).contains(&doc))
+                    .find(|(_, p)| {
+                        p.views()
+                            .iter()
+                            .any(|v| matches!(v, PageView::Doc(e) if e == editor))
+                    })
                     .map(|(k, _)| k.clone());
                 if let Some(key) = key {
                     self.report_words(&key, Some(&doc), cx);
@@ -952,7 +971,9 @@ impl Workspace {
                 // open is where it scrolls (and reveals a location) and what
                 // takes typing.
                 let section = self.nav.take_section(target).map(|m| m.to_string());
-                match (self.nav.take_reveal(target), section) {
+                let lines = self.nav.take_reveal(target);
+                let asked = section.is_some() || lines.is_some();
+                match (lines, section) {
                     (Some(lines), section) => {
                         view.update(cx, |v, cx| v.reveal_in(section, lines, cx))
                     }
@@ -966,8 +987,19 @@ impl Workspace {
                     .and_then(|p| p.module.as_mut())
                     && module.focus != focus
                 {
+                    // The text came, or another module's is meant: it takes
+                    // the keyboard, unless the author is somewhere else on
+                    // the page and only the entry's template changed. A new
+                    // entry's title waits for its name.
+                    let page = view.read(cx).focus.clone();
+                    let elsewhere = !asked
+                        && page.contains_focused(window, cx)
+                        && !page.is_focused(window)
+                        && (module.focus == page || !module.focus.contains_focused(window, cx));
                     module.focus = focus;
-                    self.focused_editor = None;
+                    if !elsewhere {
+                        self.focused_editor = None;
+                    }
                 }
                 continue;
             }
@@ -1043,6 +1075,89 @@ impl Workspace {
         moved
     }
 
+    /// The pages open now are about to close with their book: where the
+    /// author is in each stays, for when they come back to it.
+    pub(super) fn keep_places(&mut self, cx: &App) {
+        for (key, page) in &self.editors {
+            let mut places: Vec<Place> = page
+                .mounted
+                .iter()
+                .filter_map(|(module, mounted)| {
+                    let PageView::Doc(editor) = &mounted.view else {
+                        return None;
+                    };
+                    let prose = editor.read(cx).editor().read(cx);
+                    Some(Place {
+                        module: module.clone(),
+                        caret: prose.selection().range(),
+                        reading: prose.place(),
+                        page: None,
+                    })
+                })
+                .collect();
+            if let Some(page) = &page.v3
+                && places.iter().all(|place| place.reading.is_none())
+            {
+                let at = page.read(cx).scroll_handle().offset();
+                places.iter_mut().for_each(|place| place.page = Some(at));
+            }
+            if !places.is_empty() {
+                let at = (self.book_id.clone(), key.clone());
+                self.places.insert(at, places);
+            }
+        }
+    }
+
+    /// Puts the caret and the page back where [`Self::keep_places`] left
+    /// them, unless the page was opened for a place of its own.
+    pub(super) fn restore_place(
+        &mut self,
+        key: &str,
+        module: &str,
+        view: &PageView,
+        cx: &mut Context<Self>,
+    ) {
+        let PageView::Doc(editor) = view else {
+            return;
+        };
+        let at = (self.book_id.clone(), key.to_owned());
+        let Some(places) = self.places.get_mut(&at) else {
+            return;
+        };
+        let Some(ix) = places.iter().position(|place| place.module == module) else {
+            return;
+        };
+        let place = places.swap_remove(ix);
+        if places.is_empty() {
+            self.places.remove(&at);
+        }
+        let asked = self
+            .editors
+            .get(key)
+            .and_then(|page| page.v3.as_ref())
+            .is_some_and(|page| page.read(cx).revealed.is_some());
+        if asked {
+            return;
+        }
+        // Nor does the page hold the body's top in view.
+        if let Some(page) = self.editors.get(key).and_then(|page| page.v3.clone()) {
+            page.update(cx, |page, cx| {
+                page.release_pin(cx);
+                if let Some(at) = place.page {
+                    page.scroll_handle().set_offset(at);
+                }
+            });
+        }
+        let prose = editor.read(cx).editor().clone();
+        prose.update(cx, |prose, cx| {
+            // Not into view: the caret may be far from where they read.
+            prose.select_in_place(0, place.caret, cx);
+            if let Some(reading) = place.reading {
+                prose.go_to_place(reading, cx);
+            }
+        });
+    }
+
     /// The prose editors of every open page.
     pub(super) fn all_page_views(&self) -> Vec<PageView> {
         self.editors
@@ -1057,7 +1172,7 @@ impl Workspace {
     }
 
     /// The focused page's prose editor, if it is open.
-    fn focused_prose(&self, cx: &App) -> Option<Entity<ProseEditor>> {
+    pub(super) fn focused_prose(&self, cx: &App) -> Option<Entity<ProseEditor>> {
         let target = self.nav.active_tab()?.focused().target.clone();
         Some(self.page_view(&target)?.prose(cx))
     }
@@ -1155,6 +1270,43 @@ impl Workspace {
         if in_editor {
             self.gave_focus = focused.clone();
         }
+        // The notifications, the account menu and the row of projects have
+        // nothing to type in: while one of them is open the keyboard is not
+        // with what lies behind it, and goes back there as it closes.
+        if !self.is_phone() {
+            let over = self.notifications_open || self.account_open || self.projects_open;
+            // Not while this frame is drawn: what is drawn again as it was
+            // would go on taking what is typed until the next one.
+            if over {
+                if self.keyboard_lent.is_none() {
+                    self.keyboard_lent = Some(focused);
+                    let own = self.focus.clone();
+                    window.defer(cx, move |window, cx| own.focus(window, cx));
+                }
+                return;
+            }
+            // What it opened over the desk (a dialog, the search, Settings)
+            // has the keyboard now, though it is not drawn yet, and gives
+            // it back itself.
+            let taken = self.modal()
+                || self.settings.is_some()
+                || self.search.is_some()
+                || self.find.is_some();
+            if let Some(lent) = self.keyboard_lent.take()
+                && !taken
+                && focused
+                    .as_ref()
+                    .is_none_or(|now| *now == self.focus || !self.focus.contains(now, window))
+            {
+                match lent.filter(|handle| self.focus.contains(handle, window)) {
+                    Some(handle) => {
+                        window.defer(cx, move |window, cx| window.focus(&handle, cx));
+                        return;
+                    }
+                    None => self.refocus(window, cx),
+                }
+            }
+        }
         let paper_hidden = self.covered() || self.fill_covers_paper();
         if paper_hidden || self.search.is_some() || self.find.is_some() {
             // Nothing under a covering layer or a search takes typing.
@@ -1202,6 +1354,10 @@ impl Workspace {
         if want.is_some() && key.is_some() && key == self.stay_keyboard {
             self.stay_keyboard = None;
             self.focused_editor = want;
+            // The page that had it went (`gone.rs`): nobody has it now.
+            if focused.is_none() {
+                self.focus.focus(window, cx);
+            }
             return;
         }
         // The keyboard is already in the page in front (a field on it, the
@@ -1284,10 +1440,20 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The keyboard back to the page (closing Settings or a fill).
+    /// The keyboard back to the page (closing Settings or a fill): where it
+    /// was in it, so the author types on where the caret is; else the page's
+    /// own place when it is next drawn. On a phone only a tap brings the
+    /// keyboard up.
     pub(crate) fn refocus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.focused_editor = None;
-        self.focus.focus(window, cx);
+        let was = self
+            .gave_focus
+            .clone()
+            .filter(|handle| !self.is_phone() && self.front_page_holds(handle, window, cx));
+        match was {
+            Some(handle) => window.focus(&handle, cx),
+            None => self.focus.focus(window, cx),
+        }
         cx.notify();
     }
 
@@ -1430,6 +1596,31 @@ fn set_title(
             cx.notify();
         }
     });
+}
+
+/// The edit menu's 「剪切」 「拷贝」 「粘贴」 「全选」 for whatever has the
+/// caret, prose or a field: its items have no key to fall through with to
+/// that one's own binding (「撤销」 and 「重做」: `Workspace::on_edit_undo`).
+pub(super) fn menu_edits(el: gpui::Stateful<gpui::Div>) -> gpui::Stateful<gpui::Div> {
+    use dr_ui::input::field;
+    use gpui_prose::input::actions as prose;
+    fn hand_on(actions: [&dyn gpui::Action; 2], window: &mut Window, cx: &mut App) {
+        let taken = actions
+            .into_iter()
+            .find(|action| window.is_action_available(*action, cx));
+        match taken {
+            Some(action) => window.dispatch_action(action.boxed_clone(), cx),
+            None => cx.propagate(),
+        }
+    }
+    el.on_action(|_: &edit::Cut, window, cx| hand_on([&prose::Cut, &field::Cut], window, cx))
+        .on_action(|_: &edit::Copy, window, cx| hand_on([&prose::Copy, &field::Copy], window, cx))
+        .on_action(|_: &edit::Paste, window, cx| {
+            hand_on([&prose::Paste, &field::Paste], window, cx)
+        })
+        .on_action(|_: &edit::SelectAll, window, cx| {
+            hand_on([&prose::SelectAll, &field::SelectAll], window, cx)
+        })
 }
 
 /// Hands the edit menu's commands to the editor inside `el`. They are bound

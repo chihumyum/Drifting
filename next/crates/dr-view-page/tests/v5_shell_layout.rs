@@ -554,7 +554,7 @@ fn the_right_moons_stand_left_of_the_right_tabs_and_stay_put(cx: &mut TestAppCon
     );
 
     drag(cx, "resize-right", 1.0, -80.0);
-    assert!(view.read_with(cx, |ws, _| ws.right.width > 420.0));
+    assert!(view.read_with(cx, |ws, _| ws.right.drawn > 420.0));
     assert_eq!(
         (bounds(cx, tabs), moons(cx, "toggle-right", "fill-right")),
         at_rest,
@@ -575,6 +575,35 @@ fn the_right_moons_stand_left_of_the_right_tabs_and_stay_put(cx: &mut TestAppCon
         (f32::from(shut.right()) - (1440.0 - 8.0)).abs() <= 1.0,
         "shut, the moons are in the corner: {shut:?}"
     );
+}
+
+/// WIN-005: a window made small and large again left both columns narrow,
+/// and kept them so.
+#[gpui::test]
+fn the_columns_are_as_they_were_after_a_small_window(cx: &mut TestAppContext) {
+    let (_dir, _lib, view, cx) = setup(cx);
+    cx.simulate_resize(size(px(1800.0), px(900.0)));
+    view.update_in(cx, |ws, window, cx| {
+        ws.toggle_left(window, cx);
+        ws.toggle_right(window, cx);
+        ws.left.width = 520.0;
+        ws.right.width = 430.0;
+    });
+    let drawn = |cx: &mut VisualTestContext| {
+        draw(cx);
+        view.read_with(cx, |ws, _| (ws.left.drawn, ws.right.drawn))
+    };
+    assert_eq!(drawn(cx), (520.0, 430.0));
+    cx.simulate_resize(size(px(1000.0), px(700.0)));
+    let small = drawn(cx);
+    assert!(
+        small.0 + small.1 < 900.0,
+        "the paper has its room: {small:?}"
+    );
+    let kept = view.read_with(cx, |ws, _| ws.layout());
+    assert_eq!((kept.left.width, kept.right.width), (520.0, 430.0));
+    cx.simulate_resize(size(px(1800.0), px(900.0)));
+    assert_eq!(drawn(cx), (520.0, 430.0));
 }
 
 /// The author, 2026-12-03: 「用0.1的双栏icon作为双栏Toggle，放在侧栏的Toggle
@@ -804,6 +833,57 @@ fn the_wheel_over_the_desk_beside_an_entry_page_scrolls_its_slips_and_sheet(
         moved,
         "the slip went with the sheet"
     );
+}
+
+/// A module's name lies on the desk and goes under the title row's
+/// see-through buttons as the page scrolls: it is gone by then, and back when
+/// it comes down (X-saf2-4, 「正文」 between two of them). So too when the page
+/// is put at a module.
+#[gpui::test]
+fn a_modules_name_is_gone_before_it_is_under_the_title_row(cx: &mut TestAppContext) {
+    let (_dir, lib, view, cx) = setup(cx);
+    let (target, body) = long_entry(&lib, &view, cx, "tpl-character", 0);
+    let page = Target::from_key(target.key().split('/').next().unwrap()).unwrap();
+    view.update(cx, |ws, cx| ws.open(page.clone(), Open::KEEP, cx));
+    settle(&view, cx, &page, body);
+    let desk = point(column(cx, &page).right() + px(80.0), px(400.0));
+    let name = "v3-mod-name-mod-fields";
+    let top = |cx: &mut VisualTestContext| f32::from(bounds(cx, "v3-section-mod-fields").top());
+    let title_row = dr_shell::workspace::TITLEBAR_HEIGHT;
+    let start = top(cx);
+    assert!(start > title_row);
+    let (mut seen, mut gone) = (0, 0);
+    for dy in std::iter::repeat_n(-8.0, 60).chain([8.0; 60]) {
+        wheel_at(cx, desk, dy);
+        let at = top(cx);
+        let shows = cx.debug_bounds(name).is_some();
+        if at >= title_row {
+            assert!(shows, "{at}: under nothing");
+            seen += 1;
+        }
+        // The buttons end 7 above the row's foot.
+        if at <= title_row - 14.0 {
+            assert!(!shows, "{at}: under the buttons");
+            gone += 1;
+        }
+    }
+    assert!(seen > 10 && gone > 10, "{seen} {gone}");
+    assert_eq!(top(cx), start);
+
+    view.update(cx, |ws, cx| {
+        let host = ws.editors.get(&page.key()).and_then(|p| p.v3.clone());
+        let host = host.expect("its page");
+        let ix = |p: &dr_shell::v3::page::EntryPage| {
+            p.sections
+                .iter()
+                .position(|s| s.id == "mod-fields")
+                .unwrap()
+        };
+        host.update(cx, |p, cx| p.scroll_to_section(ix(p), cx));
+    });
+    wheel_at(cx, desk, 0.0);
+    assert!(top(cx) < title_row - 14.0, "at the window's top");
+    assert!(cx.debug_bounds(name).is_none());
 }
 
 /// Split, each half's desk is its own page's: the wheel beside one half's
@@ -1501,4 +1581,26 @@ fn an_entry_sheet_widens_until_it_touches_the_columns(cx: &mut TestAppContext) {
     let s = bounds(cx, sheet);
     assert_eq!(s.size.width, px(1560.0));
     assert_eq!(s.left(), px(20.0));
+}
+
+/// X-win2-2: 6 px of handle, of which the half past the column was cut off.
+#[gpui::test]
+fn a_column_is_dragged_by_either_half_of_its_handle(cx: &mut TestAppContext) {
+    let (_dir, _lib, view, cx) = setup(cx);
+    view.update_in(cx, |ws, window, cx| {
+        ws.toggle_left(window, cx);
+        ws.toggle_right(window, cx);
+    });
+    draw(cx);
+    for (selector, inward) in [("resize-left", -1.0), ("resize-right", 1.0)] {
+        for half in [1.0, -1.0] {
+            let width = |cx: &VisualTestContext| {
+                view.read_with(cx, |ws, _| (ws.left.width, ws.right.width))
+            };
+            let before = width(cx);
+            // `drag` presses 1.5 px to that side of the middle.
+            drag(cx, selector, half, -inward * half * 24.0);
+            assert_ne!(width(cx), before, "{selector} {half}");
+        }
+    }
 }

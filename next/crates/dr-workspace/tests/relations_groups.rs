@@ -320,7 +320,7 @@ fn group_undo_and_redo_keep_a_remote_members_pairs_and_description() {
 }
 
 #[test]
-fn undo_refuses_an_inseparable_later_grid_instead_of_deleting_others_pairs() {
+fn undo_leaves_an_inseparable_later_grid_instead_of_deleting_others_pairs() {
     let f = Fixture::new("directed");
     let made = f.group(&[0, 1], &[2, 3]);
     let agent = Actor::agent("rl-group", 1, "relations");
@@ -334,10 +334,7 @@ fn undo_refuses_an_inseparable_later_grid_instead_of_deleting_others_pairs() {
         );
     }
     let before = f.head();
-    assert!(matches!(
-        f.env.ws().undo(&Actor::User),
-        Err(WsError::Conflict(_))
-    ));
+    assert!(f.env.ws().undo(&Actor::User).unwrap().unwrap().kept);
     assert_eq!(f.head(), before);
     assert_eq!(f.pairs().len(), 9);
 }

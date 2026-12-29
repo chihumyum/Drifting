@@ -24,7 +24,9 @@ use dr_i18n::{I18n, Locale, Platform};
 use dr_workspace::Workspace;
 use gpui::{Context, EventEmitter, IntoElement, Render, Window, div, prelude::*};
 
-pub use manuscript::{Busy, Feedback as ManuscriptFeedback, ManuscriptState};
+pub use manuscript::{
+    Busy, Feedback as ManuscriptFeedback, ManuscriptState, Shortfall, saved_text,
+};
 
 /// What the author asked for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

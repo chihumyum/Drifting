@@ -12,6 +12,7 @@ mod raw;
 pub mod read;
 mod record;
 mod structure;
+mod take_back;
 pub mod write;
 
 use std::collections::BTreeSet;
@@ -39,11 +40,15 @@ pub use novel::{
     novel_project_template_with, novel_project_templates,
 };
 pub use raw::raw_document_state;
-pub use read::{BookGraphV3, BookViewV3, EntrySnapshotV3, RepairPlanV3, TimelineFieldV3};
+pub use read::{
+    BookGraphV3, BookViewV3, EntrySnapshotV3, GoneEntry, RepairPlanV3, RescuedEntry,
+    TimelineFieldV3,
+};
 pub use record::{RecordKeyV3, RecordReaderV3, RecordStateV3};
 pub use structure::{
     BookStructureV3, FlatEntry, FlatProse, Flatten, InvalidFlattenFrom, NotALevel,
 };
+pub use take_back::{TakenBack, take_back};
 pub use write::BookTxnV3;
 
 /// Whether `doc` is a book document of the current format and genesis.

@@ -93,7 +93,7 @@ pub mod chapter_suite {
     }
 
     fn expect_quick() -> Value {
-        json!({"devices12k": {"burst": 20, "changes": 9, "chars": 1318, "commits": 1977, "concurrentSessions": 0, "days": 11, "devices": 3, "keystrokes": 20, "opRuns": 882, "ops": 12044, "peers": 5, "sessions": 3, "undoBursts": 2, "undoItems": 5}, "fresh": {"burst": 20, "changes": 3, "chars": 1318, "keystrokes": 20, "opRuns": 71, "ops": 1380, "peers": 2, "undoBursts": 2, "undoItems": 5}, "ops4k": {"burst": 20, "changes": 5, "chars": 1318, "commits": 645, "concurrentSessions": 0, "days": 5, "devices": 1, "keystrokes": 20, "opRuns": 302, "ops": 4798, "peers": 3, "sessions": 2, "undoBursts": 2, "undoItems": 5}})
+        json!({"devices12k": {"burst": 20, "changes": 9, "chars": 1318, "commits": 1977, "concurrentSessions": 0, "days": 11, "devices": 3, "keystrokes": 20, "opRuns": 863, "ops": 12032, "peers": 5, "sessions": 3, "undoBursts": 2, "undoItems": 5}, "fresh": {"burst": 20, "changes": 3, "chars": 1318, "keystrokes": 20, "opRuns": 52, "ops": 1368, "peers": 2, "undoBursts": 2, "undoItems": 5}, "ops4k": {"burst": 20, "changes": 5, "chars": 1318, "commits": 645, "concurrentSessions": 0, "days": 5, "devices": 1, "keystrokes": 20, "opRuns": 283, "ops": 4786, "peers": 3, "sessions": 2, "undoBursts": 2, "undoItems": 5}})
     }
 
     /// The tiers: a name and how to age (`None`: the seed as it is).

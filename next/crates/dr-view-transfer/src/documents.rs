@@ -14,10 +14,12 @@
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use dr_export::import::{
-    IMPORT_EXTENSIONS, ImportTarget, ImportWarning, ImportedItem, ParsedDoc, files_in_folder,
-    import_docs, order_import_files, parse_file,
+    FolderFiles, IMPORT_EXTENSIONS, ImportError, ImportTarget, ImportWarning, ImportedItem,
+    ParsedDoc, files_in_folder, import_docs, order_import_files, parse_file,
 };
 use dr_i18n::{I18n, Key, keys};
 use dr_ui::components::{Button, Choice, Dialog, RowIcon, Select, paper, scroll_within};
@@ -55,14 +57,37 @@ pub enum Status {
     Parsing,
     Ready,
     Committed,
-    Error(String),
+    /// It did not go in: why, as a string key.
+    Error(Key),
+}
+
+/// Why a file could not be read, as the row says it.
+fn read_reason(e: &ImportError) -> Key {
+    match e {
+        ImportError::TooLarge => k::reasons::TOO_LARGE,
+        ImportError::NotDocx(_) => k::reasons::NOT_WORD,
+        ImportError::Io(_) | ImportError::Unsupported(_) => k::reasons::UNREADABLE,
+    }
 }
 
 /// What the file held that the import leaves out or changed, in words.
 pub fn warning(i18n: &I18n, w: &ImportWarning) -> String {
     match w {
         ImportWarning::ImagesDropped(n) => i18n.plural(k::warnings::IMAGES_DROPPED, *n as u64, &[]),
-        ImportWarning::NotUtf8 => i18n.t(k::warnings::NOT_UTF8).to_owned(),
+        ImportWarning::FootnotesDropped(n) => {
+            i18n.plural(k::warnings::FOOTNOTES_DROPPED, *n as u64, &[])
+        }
+        ImportWarning::TextBoxesDropped(n) => {
+            i18n.plural(k::warnings::TEXT_BOXES_DROPPED, *n as u64, &[])
+        }
+        ImportWarning::CommentsDropped(n) => {
+            i18n.plural(k::warnings::COMMENTS_DROPPED, *n as u64, &[])
+        }
+        ImportWarning::FormulasDropped(n) => {
+            i18n.plural(k::warnings::FORMULAS_DROPPED, *n as u64, &[])
+        }
+        ImportWarning::PropertiesDropped => i18n.t(k::warnings::PROPERTIES_DROPPED).to_owned(),
+        ImportWarning::NotUtf8 => i18n.t(k::warnings::UNKNOWN_ENCODING).to_owned(),
     }
 }
 
@@ -91,6 +116,10 @@ pub struct DocumentsDialog {
     pub running: bool,
     /// After an import: how many went in and how many did not.
     pub summary: Option<(usize, usize)>,
+    /// How many folders among those chosen could not be opened.
+    pub closed: usize,
+    /// Ends the running import before its next file.
+    stop: Arc<AtomicBool>,
     next: usize,
     tasks: Vec<Task<()>>,
     /// Holds the keyboard so Esc reaches it; taken on the first frame.
@@ -205,6 +234,8 @@ impl DocumentsDialog {
             items: Vec::new(),
             running: false,
             summary: None,
+            closed: 0,
+            stop: Arc::default(),
             next: 0,
             tasks: Vec::new(),
             focus: None,
@@ -268,7 +299,7 @@ impl DocumentsDialog {
     fn parsed(
         &mut self,
         index: usize,
-        parsed: Result<ParsedDoc, dr_export::import::ImportError>,
+        parsed: Result<ParsedDoc, ImportError>,
         cx: &mut Context<Self>,
     ) {
         let warnings: Vec<String> = parsed.as_ref().map_or_else(
@@ -292,8 +323,11 @@ impl DocumentsDialog {
                 item.status = Status::Ready;
             }
             Err(e) => {
-                log::warn!("import: {}: {e}", item.filename);
-                item.status = Status::Error(e.to_string());
+                log::warn!(
+                    "import: a {} file: {e}",
+                    crate::dialog::kind_of(&item.filename)
+                );
+                item.status = Status::Error(read_reason(&e));
             }
         }
         cx.notify();
@@ -313,6 +347,7 @@ impl DocumentsDialog {
     pub fn clear(&mut self, cx: &mut Context<Self>) {
         if !self.running {
             self.items.clear();
+            self.closed = 0;
             self.summary = None;
             cx.notify();
         }
@@ -355,14 +390,22 @@ impl DocumentsDialog {
             .collect();
         let (lib, book) = (self.lib.clone(), self.book.clone());
         self.running = true;
+        self.stop = Arc::default();
+        let stop = self.stop.clone();
         cx.notify();
-        let job = cx
-            .background_executor()
-            .spawn(async move { import_docs(&lib, &Actor::User, &book, &target, &docs, None) });
+        let job = cx.background_executor().spawn(async move {
+            import_docs(&lib, &Actor::User, &book, &target, &docs, Some(&stop))
+        });
         self.tasks.push(cx.spawn(async move |this, cx| {
             let result = job.await;
             this.update(cx, |d, cx| d.finished(picked, result, cx)).ok();
         }));
+    }
+
+    /// 「停止」: the file being written goes in whole, those after it stay
+    /// in the list.
+    pub fn stop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
     }
 
     fn finished(
@@ -372,7 +415,7 @@ impl DocumentsDialog {
         cx: &mut Context<Self>,
     ) {
         self.running = false;
-        let (mut ok, mut failed) = (0, 0);
+        let mut ok = 0;
         match result {
             Ok(items) => {
                 for (i, done) in picked.iter().zip(items) {
@@ -383,9 +426,15 @@ impl DocumentsDialog {
                             ok += 1;
                         }
                         Err(e) => {
-                            log::warn!("import: {}: {e}", item.filename);
-                            item.status = Status::Error(e);
-                            failed += 1;
+                            log::warn!(
+                                "import: a {} file: {e}",
+                                crate::dialog::kind_of(&item.filename)
+                            );
+                            item.status = Status::Error(if done.name_taken {
+                                k::reasons::NAME_TAKEN
+                            } else {
+                                k::reasons::NOT_WRITTEN
+                            });
                         }
                     }
                 }
@@ -393,11 +442,16 @@ impl DocumentsDialog {
             Err(e) => {
                 log::warn!("import: {e}");
                 for i in &picked {
-                    self.items[*i].status = Status::Error(e.to_string());
+                    self.items[*i].status = Status::Error(k::reasons::NOT_WRITTEN);
                 }
-                failed = picked.len();
             }
         }
+        // Those that could not even be read are among the rows in red too.
+        let failed = self
+            .items
+            .iter()
+            .filter(|i| matches!(i.status, Status::Error(_)))
+            .count();
         self.summary = Some((ok, failed));
         cx.notify();
     }
@@ -439,21 +493,27 @@ impl DocumentsDialog {
                 Ok(Ok(Some(paths))) => paths,
                 _ => return,
             };
-            let files = if folder {
+            let (files, closed) = if folder {
                 cx.background_executor()
                     .spawn(async move {
-                        let found = picked
-                            .first()
-                            .and_then(|dir| files_in_folder(dir).ok())
-                            .unwrap_or_default();
-                        picked.with(found)
+                        let found = picked.first().map(|dir| {
+                            files_in_folder(dir).unwrap_or(FolderFiles {
+                                files: Vec::new(),
+                                closed: 1,
+                            })
+                        });
+                        let FolderFiles { files, closed } = found.unwrap_or_default();
+                        (picked.with(files), closed)
                     })
                     .await
             } else {
-                picked
+                (picked, 0)
             };
-            this.update_in(cx, |d, window, cx| d.add(files, window, cx))
-                .ok();
+            this.update_in(cx, |d, window, cx| {
+                d.closed += closed;
+                d.add(files, window, cx)
+            })
+            .ok();
         }));
     }
 }
@@ -560,10 +620,10 @@ impl Render for DocumentsDialog {
                 .and_then(|e| e.to_str())
                 .map(|e| format!(".{}", e.to_ascii_lowercase()))
                 .unwrap_or_default();
-            // A failure is said by its translated status; the reason in
-            // English only goes to the log.
+            // The reason is the translated one; the English detail only
+            // goes to the log.
             let detail = match &item.status {
-                Status::Error(_) => None,
+                Status::Error(reason) => Some((i18n.t(*reason).to_owned(), p.muted())),
                 _ if !item.warnings.is_empty() => Some((item.warnings.join(" "), p.muted())),
                 _ => None,
             };
@@ -671,6 +731,12 @@ impl Render for DocumentsDialog {
         }
         let files = section(t(keys::v3_transfer::FILES_TITLE))
             .child(pickers)
+            .children((self.closed > 0).then(|| {
+                label(
+                    i18n.plural(k::warnings::CLOSED_FOLDERS, self.closed as u64, &[])
+                        .into(),
+                )
+            }))
             .children((!self.items.is_empty()).then_some(list));
 
         let body = div()
@@ -721,11 +787,13 @@ impl Render for DocumentsDialog {
             let mut dialog = Dialog::new("import-documents", t(k::TITLE))
                 .width(WIDTH)
                 .body(body)
-                .action(
+                .action(if running {
+                    Button::new("import-stop", t(k::STOP))
+                        .on_click(move |_, _, cx| close.update(cx, |d, _| d.stop()))
+                } else {
                     Button::new("import-close", t(keys::common::CLOSE))
-                        .disabled(running)
-                        .on_click(move |_, _, cx| close.update(cx, |d, cx| d.close(cx))),
-                )
+                        .on_click(move |_, _, cx| close.update(cx, |d, cx| d.close(cx)))
+                })
                 .action(start)
                 .on_close(move |_, cx| dismiss.update(cx, |d, cx| d.close(cx)));
             if let Some(status) = status {

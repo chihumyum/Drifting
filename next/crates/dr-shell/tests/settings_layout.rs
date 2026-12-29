@@ -15,6 +15,10 @@ use gpui::{Bounds, Pixels, TestAppContext, VisualTestContext, px, size};
 use serde_json::json;
 
 fn init(cx: &mut TestAppContext) {
+    init_with(Services::default(), cx);
+}
+
+fn init_with(services: Services, cx: &mut TestAppContext) {
     cx.update(|cx| {
         let _ = dr_ui::init(cx);
         dr_shell::init(
@@ -25,7 +29,7 @@ fn init(cx: &mut TestAppContext) {
                 url_scheme: "drifting-next-dev",
                 forced_appearance: None,
             },
-            Services::default(),
+            services,
             SettingsFile::in_memory(),
             cx,
         );
@@ -157,6 +161,42 @@ fn the_controls_line_up_and_a_long_name_wraps_in_its_column(cx: &mut TestAppCont
     );
 }
 
+/// SET-028: at the largest text the longest languages' choices ran off the
+/// slip. One that does not fit side by side is a drop-down.
+#[gpui::test]
+fn no_choice_runs_off_its_slip(cx: &mut TestAppContext) {
+    init(cx);
+    let (_panel, vcx) = cx.add_window_view(SettingsPanel::new);
+    for locale in ["zh-CN", "de", "fr", "es", "pt-BR"] {
+        for text in ["standard", "largest"] {
+            vcx.update(|_, cx| {
+                Settings::update(cx, |file| {
+                    file.set(registry::UI_LOCALE, json!(locale), None).unwrap();
+                    file.set(registry::TEXT_SIZE, json!(text), None).unwrap();
+                });
+            });
+            for width in [1440.0, 900.0] {
+                draw_at(vcx, width, 900.0);
+                let slip = bounds(vcx, "settings-slip-appearance".into());
+                for section in [Section::Appearance, Section::Editor] {
+                    for def in registry::in_section(section) {
+                        let Kind::Choice(options) = def.kind else {
+                            continue;
+                        };
+                        let c = bounds(vcx, def.key.to_owned());
+                        assert!(
+                            c.right() <= slip.right(),
+                            "{} of {} in {locale}, {text}, at {width}: {c:?} {slip:?}",
+                            def.key,
+                            options.len()
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// The rail's title stands beside the way back where both fit (中文), and is
 /// not there at all where they do not (Zurück, Einstellungen): it is never cut
 /// off in the middle.
@@ -183,6 +223,29 @@ fn the_title_beside_the_way_back_is_whole_or_not_there(cx: &mut TestAppContext) 
             assert!(title.top() >= px(dr_shell::workspace::TITLEBAR_HEIGHT));
         }
     }
+}
+
+/// What an empty field says follows the language while the field stays open:
+/// it used to keep the words of the language it was made in.
+#[gpui::test]
+fn an_empty_field_says_it_in_the_new_language(cx: &mut TestAppContext) {
+    init(cx);
+    let key = dr_i18n::keys::settings::SEARCH_PLACEHOLDER;
+    let (field, vcx) = cx.add_window_view(|window, cx| {
+        dr_ui::input::TextField::new("a-field", window, cx).placeholder(dr_shell::hint(key))
+    });
+    let mut said = std::collections::BTreeSet::new();
+    for locale in ["zh-CN", "de", "ja"] {
+        vcx.update(|_, cx| {
+            Settings::update(cx, |file| {
+                file.set(registry::UI_LOCALE, json!(locale), None).unwrap()
+            });
+        });
+        let words = field.read_with(vcx, |field, cx| field.placeholder_text(cx));
+        assert_eq!(words, vcx.update(|_, cx| dr_shell::t(cx, key)));
+        said.insert(words);
+    }
+    assert_eq!(said.len(), 3);
 }
 
 /// A long line of words in the control's place (the version) wraps inside
@@ -255,4 +318,43 @@ fn settings_back_button_standalone_preview_and_density_space(cx: &mut TestAppCon
         row_dense.size.height < row_std.size.height,
         "dense mode tightens settings rows: std={row_std:?}, dense={row_dense:?}"
     );
+}
+
+/// The switch of the crash reports is there in a build that has an address
+/// to send them to, on or off, and nowhere in one that has none (REL-030).
+#[gpui::test]
+fn a_build_that_sends_no_crash_reports_has_no_switch_for_them(cx: &mut TestAppContext) {
+    let reports = |dsn: Option<&str>| {
+        dr_platform::crash::init(dr_platform::crash::CrashConfig {
+            dsn: dsn.map(str::to_owned),
+            channel: dr_platform::Channel::Release,
+            consent: false,
+            dev_opt_in: false,
+            crashes_dir: None,
+            release: "drifting@0.2.0".into(),
+            app_version: "0.2.0".into(),
+            environment: "production",
+            build_commit: None,
+        })
+    };
+    init_with(
+        Services {
+            crash_reports: Some(reports(Some("https://public@example.invalid/1"))),
+            ..Default::default()
+        },
+        cx,
+    );
+    let (_panel, vcx) = cx.add_window_view(SettingsPanel::new);
+    draw_at(vcx, 1440.0, 6000.0);
+    let row: &'static str = Box::leak(format!("settings-row-{}", registry::CRASH_REPORTS).into());
+    assert!(vcx.debug_bounds(row).is_some());
+    for none in [Some(reports(None)), None] {
+        vcx.update(|_, cx| cx.global_mut::<Services>().crash_reports = none);
+        draw_at(vcx, 1440.0, 6000.0);
+        assert!(vcx.debug_bounds(row).is_none());
+        assert!(
+            vcx.debug_bounds("settings-row-local.diagnostics").is_some(),
+            "the rest of the section stays"
+        );
+    }
 }

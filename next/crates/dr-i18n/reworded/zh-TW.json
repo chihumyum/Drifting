@@ -1,0 +1,14 @@
+{
+  "settings": {
+    "agent": {
+      "mcpAccess": {
+        "local": "僅限本機存取。請保持 Drifting 開啟；返回「全部專案」時會暫停存取。撤銷連線會立即阻擋新請求，已提交的變更仍會保留。"
+      }
+    },
+    "editor": {
+      "font_error_format": "僅支援 TTF、OTF 字型檔案。",
+      "font_import_help": "支援 TTF、OTF 的標準或可變字型，上限 64 MB。",
+      "font_scope_desc": "用於正文和排版預覽。標題、摘要、欄位、側欄和對話框的字型不變。只儲存在這部裝置上，不隨帳號同步。"
+    }
+  }
+}

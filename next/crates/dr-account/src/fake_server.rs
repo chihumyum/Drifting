@@ -67,6 +67,8 @@ struct ServerState {
     preferences_by_email: HashMap<String, BTreeMap<String, RemotePreference>>,
     next_id: u64,
     require_signup_verification: bool,
+    /// Verifying an address answers without a session, as the service does.
+    verify_without_session: bool,
     google_enabled: bool,
     preferences_supported: bool,
     server_clock_override: Option<String>,
@@ -178,6 +180,12 @@ impl FakeAuthServer {
 
     pub fn set_offline(&self, is_offline: bool) {
         self.offline.store(is_offline, Ordering::SeqCst);
+    }
+
+    /// Verifying an address answers without a session, as the service does.
+    pub fn verify_without_session(&self) {
+        let mut guard = self.state.lock().expect("fake state");
+        guard.verify_without_session = true;
     }
 
     /// Every request to `path` answers `status` with the service's error
@@ -937,6 +945,14 @@ fn route_request(
             };
             acc.user.email_verified = true;
             let user = acc.user.clone();
+            if guard.verify_without_session {
+                let user = user_to_json(&user);
+                return (
+                    200,
+                    None,
+                    json!({ "status": true, "token": null, "user": user }),
+                );
+            }
             let token = issue_token(&mut guard, &email);
             (
                 200,

@@ -17,7 +17,7 @@
 //! staging database with `ATTACH`, which SQLite does not allow inside the
 //! library's transactions. Everything here is device-local.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, params};
@@ -244,7 +244,7 @@ pub struct BookRecord {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Receipt {
-    pub importer: &'static str,
+    pub importer: String,
     pub started_ms: i64,
     pub finished_ms: i64,
     pub source_sha256: String,
@@ -292,6 +292,7 @@ fn json<T: Serialize>(v: &T) -> rusqlite::Result<String> {
 
 /// What the receipt knows when an import starts.
 pub struct RunStart<'a> {
+    pub importer: &'a str,
     pub started_ms: i64,
     /// Where the 0.1 library is on this device: its database and data root.
     /// Recorded in the run's `summary_json` (`source`) when it begins, so a
@@ -320,7 +321,7 @@ pub fn begin_run(tx: &rusqlite::Transaction<'_>, start: &RunStart<'_>) -> rusqli
     tx.execute(
         "INSERT INTO import_run (importer, started_ms, finished_ms, source_sha256, source_bytes, schema_level_before, gate_json, accepted_json, summary_json) VALUES (?1, ?2, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         params![
-            crate::run::IMPORTER,
+            start.importer,
             start.started_ms,
             start.source_sha256,
             start.source_bytes as i64,
@@ -356,6 +357,49 @@ pub fn book_state(conn: &Connection, book: &str) -> rusqlite::Result<(bool, bool
         [book],
         |r| Ok((r.get::<_, bool>(0)?, r.get::<_, bool>(1)?)),
     )
+}
+
+/// Whether an import on this device brought any book into this library.
+pub fn imported_any(conn: &Connection) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM import_book WHERE status = 'imported')",
+        [],
+        |r| r.get(0),
+    )
+}
+
+/// Which of the 0.1 library's `books` the library at `root` has already, so an
+/// import beside it leaves them out: the author has gone on with them there
+/// since. A built-in sample has one id in 0.1 and here, so it counts only
+/// where it came from 0.1. A book that was deleted for good there is not in it
+/// any more. Reads `root`'s database beside whoever has it open.
+pub fn books_here(root: &Path, books: &[&str]) -> Result<BTreeSet<String>> {
+    let conn = Connection::open_with_flags(
+        root.join("library.sqlite"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )?;
+    conn.busy_timeout(std::time::Duration::from_secs(5))?;
+    let samples = dr_samples::book_ids();
+    let mut here = BTreeSet::new();
+    for book in books {
+        let stored: bool = conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM loro_doc WHERE doc_id = 'book:' || ?1)",
+            [book],
+            |r| r.get(0),
+        )?;
+        let imported = || -> rusqlite::Result<bool> {
+            conn.query_row(
+                "SELECT EXISTS (SELECT 1 FROM import_book
+                                WHERE book_id = ?1 AND status IN ('imported', 'already-imported'))",
+                [book],
+                |r| r.get(0),
+            )
+        };
+        if stored && (!samples.iter().any(|s| s == book) || imported()?) {
+            here.insert((*book).to_owned());
+        }
+    }
+    Ok(here)
 }
 
 /// A book an import on this device started and never finished: the app quit
@@ -705,7 +749,13 @@ pub fn lossy_sentence(key: &str) -> Option<Key> {
         "material-embed-dropped" => k::lossy::MATERIAL_EMBED_DROPPED,
         "comment-priority-dropped" => k::lossy::COMMENT_PRIORITY_DROPPED,
         "heading-level-clamped" | "indent-clamped" => k::lossy::HEADING_OR_INDENT_CLAMPED,
-        "built-in-relation-type-dropped" => k::lossy::BUILT_IN_RELATION_TYPE_DROPPED,
+        // One for each relation under it that came over
+        // (`built-in-relation-type-dropped`, the type itself, is
+        // bookkeeping).
+        "built-in-relation-kept" => k::lossy::BUILT_IN_RELATION_KEPT,
+        // One for each act, and for each chapter moved along the scale.
+        "act-became-pin" => k::lossy::ACT_BECAME_PIN,
+        "timeline-opened" => k::lossy::TIMELINE_OPENED,
         // Each relation not brought over is counted once, under the first
         // of its ends that cannot come (the source end first); each is in
         // the receipt's originals (`relations`, `dropped`).
@@ -1288,7 +1338,9 @@ mod tests {
         "comment-priority-dropped",
         "heading-level-clamped",
         "indent-clamped",
-        "built-in-relation-type-dropped",
+        "built-in-relation-kept",
+        "act-became-pin",
+        "timeline-opened",
         "relation-image-end-dropped",
         "relation-pdf-end-dropped",
         "relation-comment-end-dropped",
@@ -1405,7 +1457,7 @@ mod tests {
             "已退役的 Copilot 批注动作（采纳 / 拒绝）不再导入"
         );
         assert!(summary_zh(&Receipt {
-            importer: "t",
+            importer: "t".into(),
             started_ms: 0,
             finished_ms: 0,
             source_sha256: String::new(),
@@ -1530,7 +1582,7 @@ mod tests {
         assert!(shown.contains(&"两头是同一个对象的关系没有导入".to_owned()));
         assert!(!shown.iter().any(|t| t.contains("逐条列在下方")));
         let summary = summary_zh(&Receipt {
-            importer: "t",
+            importer: "t".into(),
             started_ms: 0,
             finished_ms: 0,
             source_sha256: String::new(),

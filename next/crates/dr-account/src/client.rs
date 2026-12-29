@@ -1102,6 +1102,10 @@ pub struct AccountService {
     /// ([`Self::delete_account`]): the 401 every other request gets meanwhile is
     /// that deletion, not one made on another device.
     pub(crate) deleting: Mutex<()>,
+    /// The address and code verified last. The service takes a code once and
+    /// signs nobody in for it: when the sign-in after it failed (turned
+    /// away, offline), trying again is only that sign-in.
+    verified: Mutex<Option<(String, String)>>,
 }
 
 impl AccountService {
@@ -1170,6 +1174,7 @@ impl AccountService {
             client,
             state: Mutex::new(initial_state),
             deleting: Mutex::new(()),
+            verified: Mutex::new(None),
         })
     }
 
@@ -1330,9 +1335,15 @@ impl AccountService {
         password_fallback: Option<&str>,
     ) -> Result<AccountState, AccountError> {
         let origin = self.require_origin()?;
-        let (user_opt, token_opt) = self.client.verify_email_otp(origin, email, otp)?;
-        if let (Some(user), Some(token)) = (user_opt, token_opt) {
-            return self.finish_sign_in(origin, user, &token);
+        let this = Some((email.trim().to_owned(), otp.trim().to_owned()));
+        let verified = || self.verified.lock().unwrap_or_else(|e| e.into_inner());
+        let again = *verified() == this;
+        if !again {
+            let (user_opt, token_opt) = self.client.verify_email_otp(origin, email, otp)?;
+            if let (Some(user), Some(token)) = (user_opt, token_opt) {
+                return self.finish_sign_in(origin, user, &token);
+            }
+            *verified() = this;
         }
         if let Some(pw) = password_fallback.filter(|p| !p.is_empty()) {
             return self.sign_in_email(email, pw);

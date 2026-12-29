@@ -31,7 +31,7 @@ fn the_history_snapshots_have_one_name() {
             Locale::Es,
             &["istorial de instantáneas", "apturas históricas"],
         ),
-        (Locale::De, &["Momentaufnahme"]),
+        (Locale::De, &["Momentaufnahme", "Verlaufsschnappsch"]),
         (Locale::Fr, &["istorique des instantanés"]),
         (Locale::PtBr, &["istórico de instantâneos"]),
     ];
@@ -51,6 +51,21 @@ fn the_history_snapshots_have_one_name() {
         for (key, text) in every_string(locale, Platform::Mac) {
             for other in others {
                 assert!(!text.contains(other), "{locale:?} {key}: {text:?}");
+            }
+        }
+    }
+}
+
+/// SET-026: half of the statistics page was English in four languages.
+#[test]
+fn the_statistics_are_in_the_language_of_the_page() {
+    let english = every_string(Locale::En, Platform::Mac);
+    // Words the two languages share.
+    let shared = ["v5Stats.medianWords", "v5Stats.readingMinutes"];
+    for locale in [Locale::Es, Locale::De, Locale::Fr, Locale::PtBr] {
+        for ((key, text), (_, en)) in every_string(locale, Platform::Mac).iter().zip(&english) {
+            if key.starts_with("v5Stats.") && !shared.contains(key) {
+                assert_ne!(text, en, "{locale:?} {key}");
             }
         }
     }

@@ -68,6 +68,11 @@ pub struct Button {
 
 /// How high a [`Button::wide`] is; its ends are round.
 const WIDE: f32 = 48.0;
+/// A text button's: before and after its words, its icon when small, and
+/// what is between the two.
+const TEXT_PAD_X: f32 = 7.0;
+const TEXT_ICON: f32 = 13.0;
+const TEXT_GAP: f32 = 5.0;
 
 impl Button {
     pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button {
@@ -86,6 +91,24 @@ impl Button {
             shortcut: None,
             on_click: None,
         }
+    }
+
+    /// How wide a small text button with an icon is with `label`, for a
+    /// place that has only so much room for its words.
+    pub fn text_width(label: &SharedString, window: &Window, cx: &App) -> f32 {
+        let run = gpui::TextRun {
+            len: label.len(),
+            font: Role::Ui.font(weight::MEDIUM),
+            color: gpui::black(),
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
+        let size = px(Theme::of(window, cx).scale.caption);
+        let line = window
+            .text_system()
+            .shape_line(label.clone(), size, &[run], None);
+        2.0 * TEXT_PAD_X + TEXT_ICON + TEXT_GAP + f32::from(line.width())
     }
 
     pub fn primary(mut self) -> Self {
@@ -227,7 +250,7 @@ impl RenderOnce for Button {
         let deeper = p.ink(1).solid();
         let wash = p.ink(1).alpha(0.05);
         let content = |el: gpui::Stateful<gpui::Div>, window: &Window| {
-            let icon_size = if text_small { 13.0 } else { 14.0 };
+            let icon_size = if text_small { TEXT_ICON } else { 14.0 };
             let (font_px, line_px) = if text_small {
                 (s.caption, s.line_caption)
             } else if self.wide {
@@ -237,7 +260,7 @@ impl RenderOnce for Button {
             };
             el.h(px(height))
                 .px(px(if self.variant == Variant::Text {
-                    7.0
+                    TEXT_PAD_X
                 } else {
                     12.0
                 }))
@@ -247,7 +270,7 @@ impl RenderOnce for Button {
                 .when(self.truncate, |el| el.flex_shrink_1().min_w_0())
                 .items_center()
                 .justify_center()
-                .gap(px(if text_small { 5.0 } else { 6.0 }))
+                .gap(px(if text_small { TEXT_GAP } else { 6.0 }))
                 .rounded(px(round))
                 .font_role(Role::Ui)
                 .type_px(font_px, line_px)

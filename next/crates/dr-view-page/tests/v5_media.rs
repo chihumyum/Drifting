@@ -268,6 +268,30 @@ fn media_asset_once_captions_reorder_and_folder_trash_restore(cx: &mut TestAppCo
     assert_eq!(live_assets.as_array().unwrap().len(), 2);
 }
 
+/// A picture deleted for good leaves no name behind: its place says that the
+/// file is gone, not the file's number (X-exp-4).
+#[gpui::test]
+fn a_picture_deleted_for_good_is_said_to_be_gone(cx: &mut TestAppContext) {
+    let e = env();
+    let a = put_asset(&e, "灯塔.png", dr_testkit::media::png(60, 40), None);
+    let (view, mut vcx) = open(cx, &e);
+    view.update(&mut vcx, |v, cx| v.put_assets(vec![a.clone()], cx));
+    wait_settled(&view, &mut vcx);
+    let said = |vcx: &mut VisualTestContext, what: &'static str| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while vcx.debug_bounds(what).is_none() {
+            assert!(Instant::now() < deadline, "{what} is not drawn");
+            std::thread::sleep(Duration::from_millis(5));
+            draw(vcx);
+        }
+    };
+    call(&e.ws, "asset.trash", json!({"book": e.book, "id": a}));
+    said(&mut vcx, "media-gone-name-named");
+    call(&e.ws, "asset.purge", json!({"book": e.book, "id": a}));
+    said(&mut vcx, "media-gone-name-gone");
+    assert!(vcx.debug_bounds("media-gone-name-named").is_none());
+}
+
 /// A HEIC that came without its display copy and thumbnail (imported from a
 /// 0.1 library that had none, or synced from a device that could not make
 /// them) gets them when an entry's media module shows it, decoded by the

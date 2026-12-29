@@ -17,9 +17,10 @@ pub struct CursorLayer {
     pub(crate) blink: Option<Duration>,
     /// Where dragged text would be dropped (window coordinates).
     drop: Option<Bounds<Pixels>>,
-    /// The caret shows only while this has the keyboard (under a finger the
-    /// text can have a selection, and then a caret, without it).
-    pub(crate) only_with: Option<FocusHandle>,
+    /// The text's. Its caret moves without the keyboard too (its page is
+    /// built again or comes back, a finger selects, the text changes
+    /// elsewhere): none shows where nothing can be typed.
+    keyboard: FocusHandle,
     visible: bool,
     epoch: u64,
     _task: Option<Task<()>>,
@@ -33,6 +34,7 @@ impl CursorLayer {
     }
 
     pub(crate) fn new(
+        keyboard: FocusHandle,
         rect: Rc<Cell<Option<Bounds<Pixels>>>>,
         color: Hsla,
         blink: Option<Duration>,
@@ -42,7 +44,7 @@ impl CursorLayer {
             color,
             blink,
             drop: None,
-            only_with: None,
+            keyboard,
             visible: false,
             epoch: 0,
             _task: None,
@@ -96,6 +98,12 @@ impl CursorLayer {
         self.restart(cx);
     }
 
+    /// Whether the caret is there to blink, in this half of it or not.
+    #[doc(hidden)]
+    pub fn shows(&self, window: &Window) -> bool {
+        (self.visible || self._task.is_some()) && self.keyboard.is_focused(window)
+    }
+
     /// Hides the caret (the editor lost focus).
     pub(crate) fn stop(&mut self, cx: &mut Context<Self>) {
         self.epoch += 1;
@@ -108,11 +116,7 @@ impl CursorLayer {
 impl Render for CursorLayer {
     fn render(&mut self, window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         let (rect, color, drop) = (self.rect.clone(), self.color, self.drop);
-        let away = self
-            .only_with
-            .as_ref()
-            .is_some_and(|focus| !focus.is_focused(window));
-        let visible = self.visible && !away;
+        let visible = self.visible && self.keyboard.is_focused(window);
         div().absolute().top_0().left_0().size_full().child(
             canvas(
                 |_, _, _| {},

@@ -49,6 +49,10 @@ pub(super) const FRAME_RIGHT: f32 = 6.0;
 pub(super) const LEGEND_AT: f32 = 5.0;
 pub(super) const LEGEND_CLEAR: f32 = 14.0;
 
+/// The least a row leaves for its name, its fold and its mark, however deep:
+/// from there on the rows below one another stand in one column.
+const NAME_LEAST: f32 = 156.0;
+
 /// Whether `id` is framed in the compact index: a level something is shown
 /// in as a name tile, an entry holding none living there or anything
 /// attached there.
@@ -111,6 +115,10 @@ pub(super) fn lay_out(v: &BookV3, raw: Vec<Row>, at: &Layout) -> (Vec<Row>, Vec<
     let body = at.space.map_or(14.0, |(_, body)| body);
     let row_h = body + 18.0 - room.row_less;
     let line_h = body + 6.0 + 2.0 * room.tile_pad_y + 2.0 * room.line_pad_y;
+    let deepest = at.space.map_or(20, |(width, _)| {
+        ((width - NAME_LEAST) / step).max(1.0) as usize
+    });
+    let indent = |depth: usize| step * depth.min(deepest) as f32;
     let mut rows = Vec::with_capacity(raw.len());
     let mut looks = Vec::with_capacity(raw.len());
     // The row last met at each depth (its stop's key): the way down to the
@@ -127,7 +135,7 @@ pub(super) fn lay_out(v: &BookV3, raw: Vec<Row>, at: &Layout) -> (Vec<Row>, Vec<
     // The guides of a row `depth` deep outside frames: one under each
     // level above it.
     let path_guides = |above: &[String], depth: usize| -> Vec<Guide> {
-        (1..=depth)
+        (1..=depth.min(deepest))
             .map(|k| Guide {
                 x: step * k as f32 - room.guide_back,
                 under: above.get(k - 1).cloned().unwrap_or_default(),
@@ -155,7 +163,7 @@ pub(super) fn lay_out(v: &BookV3, raw: Vec<Row>, at: &Layout) -> (Vec<Row>, Vec<
                 };
                 let (body_left, body_right, guides) = match open.last() {
                     Some(f) => (f.left + inset, f.right + inset, open[0].guides.clone()),
-                    None => (step * depth as f32, FRAME_RIGHT, path_guides(&above, depth)),
+                    None => (indent(depth), FRAME_RIGHT, path_guides(&above, depth)),
                 };
                 let inside = !open.is_empty();
                 if at.framing && !hung && framed(v, id) {
@@ -164,7 +172,7 @@ pub(super) fn lay_out(v: &BookV3, raw: Vec<Row>, at: &Layout) -> (Vec<Row>, Vec<
                     } else if depth == 0 {
                         (0.0, FRAME_RIGHT)
                     } else {
-                        (step * depth as f32 + room.frame_gap, FRAME_RIGHT)
+                        (indent(depth) + room.frame_gap, FRAME_RIGHT)
                     };
                     let is_open = !at.folded.contains(id);
                     look.frames.push(FramePart {
@@ -213,7 +221,7 @@ pub(super) fn lay_out(v: &BookV3, raw: Vec<Row>, at: &Layout) -> (Vec<Row>, Vec<
                 above.truncate(depth);
                 let (left, right, guides) = match open.last() {
                     Some(f) => (f.left + inset, f.right + inset, open[0].guides.clone()),
-                    None => (step * depth as f32, FRAME_RIGHT, path_guides(&above, depth)),
+                    None => (indent(depth), FRAME_RIGHT, path_guides(&above, depth)),
                 };
                 let frames: Vec<FramePart> = open.iter().map(Open::part).collect();
                 let width = at.space.map(|(width, body)| (width - left - right, body));
@@ -423,6 +431,31 @@ mod tests {
                 "unframed list row {idx} must reserve >= 6px right clearance, got {}",
                 look.right
             );
+        }
+
+        // ENT-042: a row thirty levels deep is still in the column, with
+        // room for its name.
+        let deep = (0..30)
+            .map(|depth| Row::Entry {
+                id: manuscript.clone(),
+                depth,
+            })
+            .collect();
+        let (_, deep_looks) = lay_out(
+            v,
+            deep,
+            &Layout {
+                header: None,
+                space: Some((240.0, 14.0)),
+                folded: &empty,
+                marked: &empty,
+                framing: false,
+                room: ColumnSpace::STANDARD,
+            },
+        );
+        for look in &deep_looks {
+            assert!(240.0 - look.left - look.right >= 100.0, "{look:?}");
+            assert!(look.guides.iter().all(|guide| guide.x < look.left));
         }
 
         let mut folded = BTreeSet::new();

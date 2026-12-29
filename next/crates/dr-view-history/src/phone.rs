@@ -615,7 +615,7 @@ impl EntryHistoryDialog {
                         Ok(out) => d.whole_read(out.output, cx),
                         Err(e) => {
                             d.confirming = false;
-                            d.error = Some(e.to_string());
+                            d.unread(&e);
                         }
                     }
                     cx.notify();
@@ -642,14 +642,19 @@ impl EntryHistoryDialog {
                 },
                 read.whole,
             ),
-            Err(e) => (
-                Version {
-                    words: 0,
-                    content: Content::Failed(e),
-                    facts: Rc::default(),
-                },
-                None,
-            ),
+            Err(e) => {
+                log::warn!("a saved version could not be read: {e}");
+                (
+                    Version {
+                        words: 0,
+                        content: Content::Failed(
+                            self.strings.t(keys::entry_snapshot::UNREADABLE).into(),
+                        ),
+                        facts: Rc::default(),
+                    },
+                    None,
+                )
+            }
         };
         if phone.tick(&id).is_some() {
             if let Some(whole) = &whole {
@@ -1009,7 +1014,7 @@ impl EntryHistoryDialog {
                 .pt(px(24.0))
                 .type_px(s.secondary, s.line_body)
                 .text_color(p.danger.solid())
-                .child(self.failure(error))
+                .child(error.clone())
                 .into_any_element(),
         };
         let paged = phone.paged.clone();
@@ -1057,12 +1062,6 @@ impl EntryHistoryDialog {
                     ),
             )
             .into_any_element()
-    }
-
-    fn failure(&self, error: &str) -> SharedString {
-        self.strings
-            .fmt(keys::snapshot_history::RESTORE_FAILED, &[("error", &error)])
-            .into()
     }
 
     /// When the version is from, its ticks, and 「恢复…」.
@@ -1141,7 +1140,7 @@ impl EntryHistoryDialog {
                                 .pb(px(10.0))
                                 .type_px(s.secondary, s.line_body)
                                 .text_color(p.danger.solid())
-                                .child(self.failure(error))
+                                .child(error.clone())
                         }))
                         .child(
                             Button::new(

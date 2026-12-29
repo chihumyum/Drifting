@@ -265,6 +265,42 @@ fn a_format_3_book_file_is_refused_without_writing_anything(cx: &mut TestAppCont
     }
 }
 
+/// IMP-061: a backup of the whole library chosen for 「导入项目」 was only
+/// said to be no Drifting project.
+#[gpui::test]
+fn a_backup_of_the_whole_library_says_where_it_goes(cx: &mut TestAppContext) {
+    use dr_i18n::keys::project_picker::book_transfer as k;
+    let (dir, lib, _) = library();
+    let file = dir.path().join("Drifting.drifting");
+    lib.library()
+        .export_backup(&file, &Default::default())
+        .unwrap();
+    let (_view, cx) = setup(cx, lib.clone());
+    let refused = |cx: &mut VisualTestContext, file: std::path::PathBuf| {
+        let dialog = cx.cx.update(|cx| book::import_path(lib.clone(), file, cx));
+        wait_for(cx, |cx| !dialog.read_with(cx, |d, _| d.is_working()));
+        let state = dialog.read_with(cx, |d, _| d.state.clone());
+        let State::Failed { title, reason, .. } = state else {
+            panic!("{state:?}")
+        };
+        assert_eq!(title, k::IMPORT_FAILED_TITLE);
+        cx.cx.update(|cx| dialog.update(cx, |d, cx| d.close(cx)));
+        cx.run_until_parked();
+        reason
+    };
+    assert_eq!(
+        refused(cx, file),
+        dr_i18n::keys::all_projects::transfer::WHOLE_LIBRARY
+    );
+    let other = dir.path().join("other.driftingproject");
+    std::fs::write(&other, b"not a book").unwrap();
+    assert_eq!(
+        refused(cx, other),
+        dr_i18n::keys::all_projects::transfer::NOT_PROJECT
+    );
+    assert_eq!(books(&lib), 1);
+}
+
 #[gpui::test]
 fn a_v3_book_uses_the_same_save_and_import_flow(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
@@ -358,4 +394,84 @@ fn on_a_phone_a_project_is_handed_over_and_picked_again(cx: &mut TestAppContext)
     let asked = phone.asked.borrow();
     assert_eq!(asked[0].reads, ["driftingproject", "driftingbook"]);
     assert!(asked[0].files && !asked[0].folders && !asked[0].multiple);
+}
+
+/// An image or PDF whose file is gone: the project is exported all the same,
+/// and the dialog names it.
+#[gpui::test]
+fn an_export_without_a_file_names_it(cx: &mut TestAppContext) {
+    let (dir, lib, _) = library();
+    let mut seed = dr_testkit::seed::generate_v3(
+        dr_testkit::seed::Preset::Tiny,
+        dr_testkit::seed::DEFAULT_SEED,
+    )
+    .unwrap();
+    dr_testkit::seed::with_showcase_files(&mut seed.books[0]).unwrap();
+    seed.write_to(lib.library()).unwrap();
+    seed.write_files_to(lib.library()).unwrap();
+    let id = seed.books[0].book_id().to_string();
+    let gone = lib
+        .library()
+        .assets_of_book(&id)
+        .unwrap()
+        .into_iter()
+        .find(|a| a.ext == "pdf")
+        .unwrap();
+    std::fs::remove_file(gone.path).unwrap();
+    let (view, cx) = setup(cx, lib.clone());
+    let file = dir.path().join("缺一个.driftingproject");
+    cx.cx
+        .update(|cx| book::export_path(lib.clone(), id, file.clone(), cx));
+    wait_for(cx, |cx| {
+        shown(&view, cx).is_some_and(|d| !d.read_with(cx, |d, _| d.is_working()))
+    });
+    let state = shown(&view, cx)
+        .unwrap()
+        .read_with(cx, |d, _| d.state.clone());
+    let State::Done { title, text } = state else {
+        panic!("{state:?}")
+    };
+    assert_eq!(title, dr_i18n::keys::all_projects::transfer::EXPORTED);
+    let lines: Vec<_> = text.lines().collect();
+    assert_eq!(lines.len(), 2, "{text}");
+    assert!(lines[1].ends_with(".pdf"), "{text}");
+    assert!(file.exists());
+}
+
+/// An account with no room for the project's pictures: none of it comes in,
+/// and the dialog says why.
+#[gpui::test]
+fn a_project_the_account_has_no_room_for_says_so(cx: &mut TestAppContext) {
+    let (dir, lib, book) = library();
+    let picture = dir.path().join("picture.png");
+    std::fs::write(&picture, vec![7u8; 2_000]).unwrap();
+    lib.library()
+        .import_asset(&dr_store::asset::SourceImport {
+            book_id: &book,
+            asset_id: "asset-1",
+            source: &picture,
+            mime: "image/png",
+            ext: "png",
+            dimensions: Some((4, 4)),
+            limit: dr_store::asset::MAX_COPY_BYTES,
+        })
+        .unwrap();
+    let file = dir.path().join("慢钟.driftingproject");
+    dr_export::book_file::export_book(&lib, &book, &file, &|_| {}).unwrap();
+    lib.library()
+        .set_asset_gate(Some(std::sync::Arc::new(|_, _, _| {
+            Err(dr_store::StoreError::QuotaExceeded {
+                used: 450 * 1024 * 1024,
+                quota: 500 * 1024 * 1024,
+            })
+        })));
+    let (_, cx) = setup(cx, lib.clone());
+    let dialog = cx.cx.update(|cx| book::import_path(lib.clone(), file, cx));
+    wait_for(cx, |cx| !dialog.read_with(cx, |d, _| d.is_working()));
+    let state = dialog.read_with(cx, |d, _| d.state.clone());
+    let State::Failed { text, .. } = state else {
+        panic!("{state:?}");
+    };
+    assert!(text.contains("450 MB of 500 MB"), "{text}");
+    assert_eq!(books(&lib), 1);
 }

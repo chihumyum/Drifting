@@ -113,9 +113,12 @@ struct CommentMark {
     id: String,
     todo: bool,
     resolved: bool,
-    /// Where it was found; once handed to the editor, the editor moves it
-    /// with every edit and [`Layers::current_comments`] reads it back.
+    /// Where it was found (empty: where its words were); once handed to the
+    /// editor, the editor moves it with every edit and
+    /// [`Layers::current_comments`] reads it back. While it is not drawn
+    /// (resolved, or the marks are off) [`Layers::find_again`] does.
     range: Range<usize>,
+    anchor: Option<gpui_prose::text::Anchor>,
     /// Handed to the editor.
     drawn: bool,
 }
@@ -641,12 +644,13 @@ impl Layers {
             }
             part.comments = list
                 .into_iter()
-                .filter_map(|(id, todo, resolved, _, range)| {
+                .filter_map(|(id, todo, resolved, anchor, range)| {
                     Some(CommentMark {
                         id,
                         todo,
                         resolved,
                         range: range?,
+                        anchor: anchors::decode(&anchor),
                         drawn: false,
                     })
                 })
@@ -656,24 +660,46 @@ impl Layers {
         self.apply_review_jump(window, cx);
     }
 
-    /// Brings a chapter's comment ranges up to where the editor has moved
-    /// them (typing, undo, an Agent's write); one whose words the edits took
-    /// away is dropped, as the editor dropped it.
+    /// Brings a chapter's drawn comment ranges up to where the editor has
+    /// moved them (typing, undo, an Agent's write); one whose words the
+    /// edits took away is not drawn any more, as the editor dropped it.
     fn current_comments(&mut self, chapter: usize, cx: &App) {
         let Some(editor) = self.editor.upgrade() else {
             return;
         };
         let e = editor.read(cx);
-        self.parts[chapter].comments.retain_mut(|c| {
-            if !c.drawn {
-                return true;
-            }
+        for c in self.parts[chapter].comments.iter_mut().filter(|c| c.drawn) {
             match e.decoration_range(chapter, "comments", &c.id) {
-                Some(r) => {
-                    c.range = r;
-                    true
+                Some(r) => c.range = r,
+                None => {
+                    c.range.end = c.range.start;
+                    c.drawn = false;
                 }
-                None => false,
+            }
+        }
+    }
+
+    /// Where the comments of `chapter` that are not drawn and that `wanted`
+    /// names are now, from their anchors: nothing moved them with the edits
+    /// since they were found.
+    fn find_again(&mut self, chapter: usize, wanted: impl Fn(&CommentMark) -> bool, cx: &mut App) {
+        let Some(editor) = self.editor.upgrade() else {
+            return;
+        };
+        let comments = &mut self.parts[chapter].comments;
+        editor.update(cx, |e, _| {
+            let Some(c) = e.book_mut().chapters.get_mut(chapter) else {
+                return;
+            };
+            for mark in comments.iter_mut().filter(|c| !c.drawn && wanted(c)) {
+                // The editor's own copy follows an open one through undo.
+                let found = c.doc.anchor(&mark.id).or_else(|| {
+                    let anchor = mark.anchor.as_ref()?;
+                    c.doc.source().resolve(anchor)
+                });
+                if let Some(found) = found {
+                    mark.range = found.range;
+                }
             }
         });
     }
@@ -762,14 +788,18 @@ impl Layers {
             return;
         }
         self.current_comments(chapter, cx);
+        let wanted = |c: &CommentMark| {
+            let is_transient = transient.as_ref().is_some_and(|t| t.comment == c.id);
+            ((show_all_open && !c.resolved) || is_transient) && !c.range.is_empty()
+        };
+        self.find_again(chapter, wanted, cx);
         let part = &mut self.parts[chapter];
         let focus = ReviewFocus::get(cx);
         let mut decorations = Vec::new();
         for c in &mut part.comments {
             let is_transient = transient.as_ref().is_some_and(|t| t.comment == c.id);
-            let keep = (show_all_open && !c.resolved) || is_transient;
-            c.drawn = keep;
-            if !keep {
+            c.drawn = wanted(c);
+            if !c.drawn {
                 continue;
             }
             let (wash, color) = if c.todo {
@@ -806,6 +836,7 @@ impl Layers {
         };
         let found = (0..self.parts.len()).find_map(|chapter| {
             self.current_comments(chapter, cx);
+            self.find_again(chapter, |c| c.id == jump.comment, cx);
             self.parts[chapter]
                 .comments
                 .iter()
@@ -813,6 +844,12 @@ impl Layers {
                 .map(|c| (chapter, c.range.clone(), c.resolved))
         });
         let Some((chapter, range, resolved)) = found else {
+            if let Some((chapter, at)) = self.projected_line(&jump.comment, cx)
+                && let Some(editor) = self.editor.upgrade()
+            {
+                self.shown_jump = jump.serial;
+                editor.update(cx, |e, cx| e.select(chapter, at..at, window, cx));
+            }
             return;
         };
         self.shown_jump = jump.serial;
@@ -848,6 +885,23 @@ impl Layers {
                 e.select(chapter, range.start..range.start, window, cx);
             });
         }
+    }
+
+    /// Where the line of a comment projected from the prose (a TODO, a
+    /// checklist item) starts: it has no anchor, its id names the line
+    /// (`CommentId::for_projection`).
+    fn projected_line(&self, comment: &str, cx: &App) -> Option<(usize, usize)> {
+        let projected = comment.strip_prefix("todo:")?;
+        let editor = self.editor.upgrade()?;
+        let book = editor.read(cx).book();
+        self.parts.iter().enumerate().find_map(|(chapter, part)| {
+            let (_, block) = projected.split_once(&format!(":{}#", part.doc))?;
+            let doc = &book.chapters.get(chapter)?.doc;
+            let line = doc.lines()[..doc.visible_lines()]
+                .iter()
+                .position(|l| l.bid() == Some(block))?;
+            Some((chapter, doc.line_start(line)))
+        })
     }
 
     fn on_review_focus(&mut self, window: &mut Window, cx: &mut Context<Layers>) {
@@ -1567,7 +1621,6 @@ fn comment_ranges(
                     .map(|(id, todo, resolved, enc)| {
                         let range = anchors::decode(&enc)
                             .and_then(|a| a.resolve(d))
-                            .filter(|r| !r.collapsed)
                             .map(|r| r.range);
                         (id, todo, resolved, enc, range)
                     })

@@ -1,5 +1,5 @@
-//! Prose font resolution and custom font file import (`.ttf`, `.otf`,
-//! `.woff`, `.woff2`) for M08 Editor Settings.
+//! Prose font resolution and custom font file import (`.ttf`, `.otf`) for
+//! M08 Editor Settings.
 
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
@@ -19,8 +19,8 @@ pub const CUSTOM_FONT_FILE_KEY: &str = "editor.custom_font_file";
 /// Device memory key holding the resolved family name of the imported custom font.
 pub const CUSTOM_FONT_FAMILY_KEY: &str = "editor.custom_font_family";
 
-/// Allowed font file extensions.
-pub const FONT_EXTENSIONS: &[&str] = &["ttf", "otf", "woff", "woff2"];
+/// Allowed font file extensions: what GPUI's text system reads (no WOFF).
+pub const FONT_EXTENSIONS: &[&str] = &["ttf", "otf"];
 
 /// Resolves the active prose font family name according to `editor.font_source`
 /// and `editor.font_family`. `None` uses the theme's default `Role::Prose`
@@ -107,7 +107,7 @@ pub fn system_font_families(cx: &App) -> Vec<String> {
     names
 }
 
-/// Imports a `.ttf` / `.otf` / `.woff` / `.woff2` file from `source`, persists
+/// Imports a `.ttf` / `.otf` file from `source`, persists
 /// a copy in `<app_data_dir>/custom-fonts/`, registers it with GPUI's text
 /// system, and switches `editor.font_source` to `"custom"`.
 pub fn import_font_file(source: &Path, cx: &mut App) -> Result<String, Key> {

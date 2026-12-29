@@ -390,6 +390,21 @@ impl Library {
         }
     }
 
+    /// The sync service has just taken bytes of an attachment that may have
+    /// been taken back here while they were on their way: when nothing of it
+    /// is stored any more, its deletion is recorded after all.
+    pub fn purge_discarded_asset(&self, book_id: &str, asset_id: &str) -> Result<()> {
+        let stored: bool = self.local_read(|conn| {
+            Ok(conn
+                .prepare_cached("SELECT EXISTS (SELECT 1 FROM asset WHERE asset_id = ?1)")?
+                .query_row([asset_id], |r| r.get(0))?)
+        })?;
+        if !stored {
+            self.purge_asset(book_id, asset_id)?;
+        }
+        Ok(())
+    }
+
     /// Apply another device's deletion of an attachment. An attachment this
     /// device knows under another book is [`StoreError::OtherDocument`].
     pub fn apply_remote_asset_purge(&self, record: &PurgedAsset) -> Result<bool> {

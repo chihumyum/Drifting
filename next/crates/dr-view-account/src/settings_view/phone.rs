@@ -105,7 +105,7 @@ impl AccountSettingsView {
                 el.on_click(|_, window, cx| request_sign_out(window, cx))
             }),
         )
-        .when(connected, |slip| {
+        .when(standing(&state, cx) == SessionStatus::Connected, |slip| {
             slip.child(
                 press_line(
                     "account-delete",
@@ -135,7 +135,7 @@ impl AccountSettingsView {
         let (state, _, _) = shown_account_state(cx);
         let entity = cx.entity();
         let mail = state.user.as_ref().map(|u| u.email.clone());
-        let standing = match state.status {
+        let standing = match standing(&state, cx) {
             SessionStatus::Connected => None,
             SessionStatus::Checking => Some(sess::CHECKING),
             SessionStatus::Offline => Some(sess::OFFLINE),

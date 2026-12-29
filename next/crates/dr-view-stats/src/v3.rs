@@ -48,7 +48,8 @@ pub struct ChapterBar {
     pub status: Option<String>,
     pub group_id: Option<String>,
     pub group_title: Option<String>,
-    pub doc_ids: Vec<String>,
+    /// Its documents, each with the words `words` counts for it.
+    pub docs: Vec<(String, u64)>,
 }
 
 /// Universal Markdown heading counts (`H1`, `H2`, `H3` only).
@@ -222,22 +223,10 @@ impl Loaded {
 
 impl ChapterBar {
     /// Word count incorporating any unsaved live editor updates for this entry's docs.
-    pub fn effective_words(&self, live: &Live, docs: &[Document]) -> u64 {
-        if self.doc_ids.is_empty() || live.docs.is_empty() {
-            return self.words;
-        }
-        let mut adjusted = self.words as i64;
-        for doc_id in &self.doc_ids {
-            if let Some(live_m) = live.docs.get(doc_id) {
-                let indexed = docs
-                    .iter()
-                    .find(|d| &d.id == doc_id)
-                    .and_then(|d| d.metrics)
-                    .map_or(0, |m| m.words);
-                adjusted += live_m.words as i64 - indexed as i64;
-            }
-        }
-        adjusted.max(0) as u64
+    pub fn effective_words(&self, live: &Live) -> u64 {
+        let docs = self.docs.iter();
+        docs.map(|(id, indexed)| live.docs.get(id).map_or(*indexed, |m| m.words))
+            .sum()
     }
 }
 
@@ -344,6 +333,7 @@ pub fn load_at(ws: &Workspace, book: &str, scope: Scope, today: &Day) -> Result<
         .into_iter()
         .map(|d| d.doc_id)
         .collect();
+    let coming = dr_workspace::sync::coming_bodies(ws.library(), book)?;
     // Single SQLite read for all indexed prose module stats in this book (words, chars, paragraphs).
     let indexed_stats: HashMap<String, EntryModuleStats> = ws
         .library()
@@ -354,7 +344,9 @@ pub fn load_at(ws: &Workspace, book: &str, scope: Scope, today: &Day) -> Result<
     let document =
         |entry: &m::Entry, module: &str, name: &str, retained: bool| -> Result<Document> {
             let id = format!("body:{}/{module}", entry.id);
-            let metrics = if stored.contains(&id) {
+            let metrics = if coming.contains(&id) {
+                None
+            } else if stored.contains(&id) {
                 indexed_stats.get(&id).map(|s| TextMetrics {
                     words: s.words,
                     chars: s.chars,
@@ -406,11 +398,12 @@ pub fn load_at(ws: &Workspace, book: &str, scope: Scope, today: &Day) -> Result<
         let entry = &map[id];
         book_pos.insert(id.to_string(), idx + 1);
         let mut entry_words = 0u64;
-        let mut doc_ids = Vec::with_capacity(prose.len());
+        let mut docs = Vec::with_capacity(prose.len());
         for (module, name) in prose {
             let doc = document(entry, module, name, false)?;
-            entry_words += doc.metrics.map_or(0, |m| m.words);
-            doc_ids.push(doc.id.clone());
+            let words = doc.metrics.map_or(0, |m| m.words);
+            entry_words += words;
+            docs.push((doc.id.clone(), words));
             manuscript.push(doc);
         }
         let status = entry_status(entry, &templates);
@@ -443,7 +436,7 @@ pub fn load_at(ws: &Workspace, book: &str, scope: Scope, today: &Day) -> Result<
             status,
             group_id,
             group_title,
-            doc_ids,
+            docs,
         });
     }
     let group_rhythm: Vec<GroupRhythm> = if group_order.len() > 1 {
@@ -742,10 +735,11 @@ pub fn load_at(ws: &Workspace, book: &str, scope: Scope, today: &Day) -> Result<
     for entry in entries.iter().filter(|e| live(e)) {
         let docs = docs_for(entry, false)?;
         let mut entry_words = 0u64;
-        let mut doc_ids = Vec::with_capacity(docs.len());
+        let mut counted = Vec::with_capacity(docs.len());
         for doc in &docs {
-            entry_words += doc.metrics.map_or(0, |m| m.words);
-            doc_ids.push(doc.id.clone());
+            let words = doc.metrics.map_or(0, |m| m.words);
+            entry_words += words;
+            counted.push((doc.id.clone(), words));
             all_live_prose_doc_ids.push(doc.id.clone());
         }
         let tpl_name = entry
@@ -756,7 +750,7 @@ pub fn load_at(ws: &Workspace, book: &str, scope: Scope, today: &Day) -> Result<
         slot.0 += 1;
         slot.1 += entry_words;
 
-        if chapters.is_empty() && !doc_ids.is_empty() {
+        if chapters.is_empty() && !counted.is_empty() {
             let (group_id, group_title) = entry
                 .parent
                 .as_ref()
@@ -770,7 +764,7 @@ pub fn load_at(ws: &Workspace, book: &str, scope: Scope, today: &Day) -> Result<
                 status: entry_status(entry, &templates),
                 group_id,
                 group_title,
-                doc_ids,
+                docs: counted,
             });
         }
     }

@@ -44,6 +44,49 @@ fn builtin_novel_template_passes_unified_validator_and_round_trips() {
     assert_eq!(src.version, 5);
 }
 
+/// TPL-030: the tree was read again for each entry made, and a reading costs
+/// more the deeper it goes: 500 levels took half a minute, 1000 four.
+#[test]
+fn entries_deep_in_each_other_are_made_about_as_fast_as_beside_each_other() {
+    use dr_doc::project_template::{
+        apply_materialized_project_template, materialize_project_template,
+    };
+    let made = |deep: bool| {
+        let mut value = novel_project_template_value();
+        let mut one = value.entries[0].clone();
+        one.parent = None;
+        one.level = true;
+        value.views.clear();
+        value.entries = (1..=400)
+            .map(|n: usize| {
+                let mut entry = one.clone();
+                entry.sym_ref = format!("e{n}");
+                entry.parent = match n {
+                    1 => None,
+                    n if deep => Some(format!("e{}", n - 1)),
+                    _ => Some("e1".into()),
+                };
+                entry
+            })
+            .collect();
+        let made = materialize_project_template(&value, None).unwrap();
+        let mut book = dr_doc::v3::BookDocV3::create(dr_model::id::BookId::new_v7(), 9).unwrap();
+        let began = std::time::Instant::now();
+        let (done, _) = book.edit(Origin::User, |txn| {
+            apply_materialized_project_template(txn, &made, Timestamp(1))
+        });
+        done.unwrap();
+        assert_eq!(book.view().entries().len(), 400);
+        began.elapsed()
+    };
+    let (beside, deep) = (made(false), made(true));
+    println!("beside each other {beside:?}, in each other {deep:?}");
+    assert!(
+        deep < beside * 8 + std::time::Duration::from_secs(1),
+        "beside each other {beside:?}, in each other {deep:?}"
+    );
+}
+
 #[test]
 fn project_template_doc_lww_replaces_whole_payload_and_update_touches_only_info() {
     let id = ProjectTemplateDocId::new_v7();

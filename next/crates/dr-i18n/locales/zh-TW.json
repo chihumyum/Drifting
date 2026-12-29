@@ -33,6 +33,28 @@
     "withdrawn_one": "後面 {{count}} 輪已撤回",
     "withdrawn_other": "後面 {{count}} 輪已撤回"
   },
+  "agentContext": {
+    "allSent": "都傳給了模型",
+    "earlier": "較早的對話",
+    "leftOut": "較早的 {{count}} 條沒有傳給模型（約 {{saved}} tokens）：上下文裝不下",
+    "leftOutNote": "省略說明"
+  },
+  "agentErrors": {
+    "authentication": "連不上這家模型：金鑰或登入不對，或者過期了。請到設定裡重新連接。",
+    "balance": "這家模型的餘額用完了。儲值以後再試。",
+    "closed": "這一輪已經停了。可以在這裡接著說。",
+    "diskFull": "磁碟滿了，這一步沒有存上。騰出空間以後可以在這裡接著說。",
+    "invalid": "模型的回答不完整，沒辦法用。請再試一次。",
+    "length": "回答到了模型一次能寫的上限，後面的沒有寫出來。可以讓它接著寫。",
+    "network": "連不上這家模型。檢查一下網路，過一會兒再試。",
+    "outcomeUnknown": "外部工具「{{tool}}」那一步沒有等到回音，不知道做成沒有。",
+    "quota": "傳得太頻繁，或者這段時間的用量到了上限。過一會兒再試。",
+    "service": "這家模型的服務自己出了錯，或者太忙。過一會兒再試。",
+    "unsupported": "這個模型接不了這次請求：內容可能太長，或者沒有這個模型。"
+  },
+  "agentHistory": {
+    "desc": "本專案的所有 Agent 對話。刪掉的找不回來，右欄「歷史」裡也一起沒有；不影響其它專案。"
+  },
   "agentImages": {
     "image": "圖片",
     "remove": "移除圖片",
@@ -78,7 +100,6 @@
       "breakdownTitle": "目前輸入包含的內容",
       "categories": {
         "assistant_messages": "Agent 訊息",
-        "compaction_summaries": "壓縮摘要",
         "provider_overhead": "服務商封裝",
         "system_prompt": "系統提示詞",
         "task_constraints": "任務限制",
@@ -89,9 +110,6 @@
         "tool_results": "工具結果",
         "user_messages": "使用者訊息"
       },
-      "compaction": "上下文壓縮",
-      "compactionDetail": "已節省 {{saved}} · {{stages}} · {{count}} 份摘要",
-      "compactionNone": "這次呼叫不需要壓縮",
       "description": "以實際傳送給模型的最新已驗證上下文計畫為準，不是整段對話的累計 token 用量。",
       "progressAria": "目前 Agent 上下文用量",
       "sources": "{{count}} 個來源",
@@ -191,6 +209,11 @@
     "overContext": "要傳給模型的內容超過了它的上下文（{{limit}}），沒有送出。換一個上下文更長的模型再繼續。",
     "overContextOwn": "要傳給模型的內容超過了它的上下文（{{limit}}），沒有送出。模型其實支援更長的話，在設定裡把「{{field}}」改成實際長度；不支援就換一個上下文更長的模型，再繼續。"
   },
+  "agentTurn": {
+    "removed": "已刪除「{{name}}」",
+    "restore": "恢復",
+    "restored": "已恢復"
+  },
   "aiConsent": {
     "agree": "同意",
     "agreed": "已同意傳送內容",
@@ -230,11 +253,17 @@
     },
     "title": "全部專案",
     "transfer": {
+      "exportChanging": "這個專案一直在被修改，沒能匯出。停一下再試。",
       "exportFailed": "這個專案沒能匯出，請稍後再試。",
+      "exported": "已匯出",
       "importFailed": "這個專案沒能匯入，請稍後再試。",
+      "missingFiles_other": "有 {{count}} 個素材的檔案不在這台裝置上，沒有帶上：",
       "newer": "這個專案由較新版本的 Drifting 匯出，請先更新 Drifting。",
+      "noRoom": "雲端空間不夠（已用 {{used}}／{{quota}}），這個專案沒有匯入。刪掉不需要的附件或專案，騰出空間後再匯入。",
       "notProject": "這不是 Drifting 匯出的專案。",
-      "tooLarge": "這個專案太大，無法匯入。"
+      "tooLarge": "這個專案太大，無法匯入。",
+      "unreadable": "有 {{count}} 篇內容讀不出來，沒有帶上：{{names}}。",
+      "wholeLibrary": "這是整個資料庫的備份，不是單一專案。要用它，請到「設定 → 本機資料」點「選擇備份…」。"
     },
     "trashEmpty": "最近沒有刪除的專案。",
     "trashSub": "專案會在這裡保留 30 天，到期後自動永久刪除。"
@@ -399,7 +428,7 @@
     "wordsCount": "{{count}} 字"
   },
   "consentCard": {
-    "crashReports": "應用程式會傳送不含書稿文字的故障報告，協助修正問題；可在「設定 → 本機資料 → 資料使用」關閉。"
+    "crashReports": "應用程式會傳送故障報告，協助修正問題；電腦上的當機報告可能夾帶幾句正在處理的書稿文字。可在「設定 → 本機資料 → 資料使用」關閉。"
   },
   "customModule": {
     "countOf": "{{count}} 個{{name}}"
@@ -481,8 +510,16 @@
   "entrySnapshot": {
     "empty": "尚無快照",
     "open": "歷史快照…",
+    "redoChanged": "復原還原以後這裡又改過，無法重做這一步。",
     "save": "儲存快照",
-    "title": "歷史快照"
+    "title": "歷史快照",
+    "undoChanged": "還原快照以後這裡又改過，無法復原這一步。再復原一次，會復原更早的一步。",
+    "unreadable": "快照讀不出來。目前的內容沒有動過。"
+  },
+  "exportShortfall": {
+    "discarded_other": "{{count}} 個已棄用，不匯出",
+    "images_other": "{{count}} 張圖片不在這台電腦上，沒有匯出：",
+    "undrawn": "這些字沒有字型畫得出，在 PDF 裡是空框：{{letters}}"
   },
   "feedback": {
     "attachDiagnostics": "附上已去識別的診斷資料",
@@ -502,11 +539,13 @@
     "hidePreview": "隱藏",
     "placeholder": "問題或想法",
     "preview": "預覽",
+    "retry": "重試",
     "send": "傳送",
     "sendByEmail": "以電子郵件傳送",
     "sending": "正在傳送…",
     "sent": "已傳送",
-    "title": "傳送意見回饋"
+    "title": "傳送意見回饋",
+    "tooLong": "超過 5000 字，無法傳送"
   },
   "fileSheet": {
     "save": "儲存到檔案"
@@ -515,6 +554,7 @@
     "bookPlaceholder": "搜尋全書…",
     "closeTitle": "關閉（Esc）",
     "currentPlaceholder": "在目前編輯器中尋找…",
+    "inTables": "表格裡還有 {{count}} 處",
     "nextTitle": "下一個（Enter）",
     "previousTitle": "上一個（Shift+Enter）",
     "replace": "取代",
@@ -612,8 +652,9 @@
           "writing_day_invalid": "日期或裝置讀不出來的寫作日沒有地方放，沒有帶過來"
         },
         "lossy": {
+          "act_became_pin": "幕變成了時間線上的標尺釘",
           "align_unsupported": "兩端對齊以靠左對齊匯入",
-          "built_in_relation_type_dropped": "內建的「關聯」類型沒有匯入",
+          "built_in_relation_kept": "舊版內建的「關聯」換成了一種普通的關係，也叫「關聯」，底下的關係都帶過來了",
           "comment_action_dropped": "已退役的 {{product}} 註解動作（採納／拒絕）不再匯入",
           "comment_priority_dropped": "註解的優先順序沒有匯入（註解不再分優先順序）",
           "entity_link_same_target_overlap": "同一段文字上有兩個指向同一對象、但範圍不同的連結，保留了後一個",
@@ -638,6 +679,7 @@
           "task_status_follows_tick": "清單項目關聯的待辦狀態與勾選不一致，已以清單項目的勾選為準，逐條列在下方",
           "task_todo_link_replaced_by_projection": "清單項目不再單獨連結舊版待辦，保留自身的勾選並對應為清單註解",
           "template_unreadable": "有範本讀不出來，沒有匯入（舊的欄位原樣留著）",
+          "timeline_opened": "時間線上挨得太近的章拉開了，先後沒變",
           "unknown_block": "有新版不認識的段落類型，以一般段落匯入",
           "unknown_inline": "正文裡有新版不認識的行內物件，已從正文裡移除，原樣記在回執裡",
           "unknown_mark": "有新版不認識的文字格式，文字保留，格式移除"
@@ -654,12 +696,31 @@
         },
         "materials_heading": "舊版素材裡沒有帶過來的"
       },
+      "failed": {
+        "account_only": "這裡的舊版資料庫是帳號的。登入那個帳號，就能匯入。",
+        "damaged": "這個舊版資料庫的檔案壞了，讀不出來。原來的檔案沒有動過。",
+        "in_use": "舊版的 Drifting 還開著。結束舊版，再匯入一次。",
+        "newer": "這個舊版資料庫比這一版認識的還新。請先更新 Drifting，再匯入。",
+        "no_space": "磁碟空間不夠，沒有匯完。騰出空間，再匯入一次。",
+        "not_a_library": "這個資料夾裡沒有 Drifting 0.1 的資料庫。",
+        "other": "沒有匯完。舊版的資料庫沒有動過，可以再匯入一次。"
+      },
       "notice": {
         "carry_on": "接著匯入",
-        "unfinished": "《{{name}}》沒匯入完"
+        "in_old_cloud": "舊版的雲端裡還有你的書，新版不會自己搬過來。在裝過舊版的電腦上打開新版，登入這個帳號，就能匯入。",
+        "kept_local": "登入前寫的專案沒有跟過來，還在這台裝置上，登出就能看到。要放進帳號，先在那邊匯出專案，登入後再匯入。",
+        "left_behind": "這台電腦上還有舊版的資料庫，裡面沒同步出去的字不會出現在這裡。要拿出來：先登出，用「匯入 Drifting 0.1」匯進來，匯出專案，登入後再匯入。",
+        "sign_in": "舊版的書是帳號裡的，登入那個帳號就能匯進來。",
+        "unfinished": "《{{name}}》沒匯入完",
+        "unfinished_library": "舊版的資料庫還沒匯入完。"
       },
       "refused": {
-        "account_has_books": "這個帳號已經有書了，直接同步就行。"
+        "account_has_books": "這個帳號在新版裡已經有過書，不能再匯入一次；雲端的書會自己同步過來。這台電腦的舊版裡還沒同步出去的內容不會跟著來：要單獨拿出來，先登出，再用「選擇資料夾」匯入它。",
+        "other_account": "這是另一個帳號的資料庫。請登入那個帳號，再匯入它。"
+      },
+      "settings": {
+        "clamped": "「{{name}}」原來是 {{old}}，超出新版的範圍，改成了 {{new}}。",
+        "font": "內文字體沒有帶過來：舊版裡那個字體是匯入的，新版用的是預設字體。"
       },
       "summary": {
         "account_libraries_left": "資料夾裡還有 {{count}} 個帳號資料庫沒匯入",
@@ -675,7 +736,8 @@
       "pending": "匯入前需要選擇對應方式",
       "start": "匯入至新資料庫",
       "switching": "正在開啟已完成的新資料庫",
-      "title": "匯入至新資料庫"
+      "title": "匯入至新資料庫",
+      "unreadable": "下面幾篇在舊版裡存壞了，新版讀不出來："
     }
   },
   "importDialog": {
@@ -683,6 +745,13 @@
     "chooseFolder": "選擇資料夾",
     "clear": "清除",
     "importing": "匯入中…",
+    "reasons": {
+      "nameTaken": "這個名稱已經有條目在用，請改個標題",
+      "notWord": "不是 Word 文件，或者檔案已損毀",
+      "notWritten": "沒能寫進這個專案",
+      "tooLarge": "檔案太大，請分成幾份再匯入",
+      "unreadable": "讀不到這個檔案，請檢查它還在不在、有沒有讀取權限"
+    },
     "start": "開始匯入（{{count}}）",
     "status": {
       "committed": "已匯入",
@@ -690,6 +759,7 @@
       "parsing": "解析中",
       "ready": "已就緒"
     },
+    "stop": "停止",
     "summary": {
       "done": "完成",
       "failed": "失敗",
@@ -697,8 +767,14 @@
     },
     "title": "匯入檔案",
     "warnings": {
+      "closedFolders_other": "{{count}} 個資料夾打不開，裡面的檔案沒有列出來",
+      "commentsDropped_other": "{{count}} 則註解沒有匯入",
+      "footnotesDropped_other": "{{count}} 則註腳沒有匯入",
+      "formulasDropped_other": "{{count}} 個公式沒有匯入",
       "imagesDropped": "{{count}} 張圖片沒有匯入",
-      "notUtf8": "不是 UTF-8 文字，有些字元被替換了"
+      "propertiesDropped": "檔案開頭的屬性沒有匯入",
+      "textBoxesDropped_other": "{{count}} 個文字方塊沒有匯入",
+      "unknownEncoding": "認不出這個檔案的文字編碼，有些字會變成亂碼"
     }
   },
   "k4Book": {
@@ -714,12 +790,16 @@
   },
   "k4Pages": {
     "body": "正文",
+    "bodyComing": "這一篇還在從雲端下載。",
+    "bodyFailed": "這一篇沒能從雲端下載下來，會自動再試。",
+    "clearGridConfirm": "清除情節規劃中全部列名、欄名與儲存格文字？表格結構、尺寸和正文會保留。清除以後可以復原。",
     "entries": "條目",
     "h1": "H1",
     "h2": "H2",
     "h3": "H3",
     "invalidValue": "值無效",
     "newPatch": "新增補丁",
+    "notStored": "{{where}} 沒存上：{{why}}",
     "quote": "引用",
     "retained": "原來的內容",
     "rule": "分隔線",
@@ -753,6 +833,7 @@
       "damagedOnPhone": "資料庫檔案已損壞，請傳送意見回饋。",
       "diskFull": "磁碟已滿，請騰出一些空間後重新開啟 Drifting。",
       "inUse": "另一個 Drifting 正開著這份資料庫，請先結束它，再重新開啟 Drifting。",
+      "missing": "資料庫檔案不見了。可以從備份還原，或另建一份新的。",
       "newer": "它曾被較新版本的 Drifting 開啟，請先更新 Drifting。",
       "noPermission": "Drifting 無法讀寫這個資料夾，請檢查它的權限。",
       "unknown": "請傳送意見回饋。",
@@ -762,6 +843,7 @@
     "feedbackMessage": "{{title}}（{{code}}）",
     "keptBeforeUpgrade": "升級前的資料庫另外存了一份。",
     "retryUpgrade": "重試升級",
+    "startOver": "另建新資料庫，舊的留著",
     "title": "沒能開啟資料庫",
     "unchanged": "資料庫沒有變更。"
   },
@@ -871,7 +953,8 @@
     "owned": "這個資料夾由另一套 Drifting 安裝使用。",
     "readOnly": "修改過的唯讀屬性已按專案中的值寫回。",
     "unknownImage": "圖片未指向素材庫中已有的檔案，這一行以純文字合入。",
-    "unsafePath": "檔案路徑不在可用的專案資料夾內。"
+    "unsafePath": "檔案路徑不在可用的專案資料夾內。",
+    "unwritable": "寫不進去：磁碟滿了，或者沒有寫入權限。"
   },
   "mobileWorkspace": {
     "editorAccessory": {
@@ -1039,6 +1122,14 @@
       "source": "Drifting"
     },
     "empty": "沒有通知",
+    "gone": {
+      "purged": "「{{title}}」已永久刪除。",
+      "purgedByAgent": "Agent 永久刪除了「{{title}}」。",
+      "purgedElsewhere": "「{{title}}」在另一台裝置上永久刪除了。",
+      "trashed": "「{{title}}」已移到最近刪除。",
+      "trashedByAgent": "Agent 把「{{title}}」移到了最近刪除。",
+      "trashedElsewhere": "「{{title}}」在另一台裝置上移到了最近刪除。"
+    },
     "markdownFolder": {
       "issue": {
         "empty": "正文已清空，未合併，檔案已保留",
@@ -1057,6 +1148,12 @@
       "source": "公告"
     },
     "remove": "移除",
+    "rescued": {
+      "lost": "已經永久刪除，還沒同步的改動沒能留下：{{titles}}。",
+      "outermost": "「{{from}}」已經永久刪除。那時在另一台裝置上寫進去的還在，移到了最外層：{{titles}}。",
+      "under": "「{{from}}」已經永久刪除。那時在另一台裝置上寫進去的還在，移到了「{{home}}」：{{titles}}。"
+    },
+    "settingsUnreadable": "設定檔讀不出來，現在使用預設設定。原來的檔案已改名為「{{file}}」保留。",
     "shareComments": {
       "source": "讀者留言"
     },
@@ -1107,7 +1204,6 @@
     "addColumnShort": "欄",
     "addRowShort": "列",
     "clear": "清除",
-    "clearConfirm": "清除情節規劃中全部列名、欄名與儲存格文字？表格結構、尺寸和正文會保留。此操作無法復原。",
     "clearTitle": "清除情節規劃內容",
     "columnPlaceholder": "欄",
     "deleteClears": "清除 {{count}} 個儲存格",
@@ -1485,6 +1581,19 @@
         "secretHint": "機密值僅寫入系統鑰匙圈。現有欄位留白即可保留原值。",
         "title": "MCP 擴充功能",
         "transport": "傳輸方式",
+        "trouble": {
+          "address": "這個位址不能用。公開網址要用 https；http 只能連這台裝置上的服務。",
+          "changed": "設定剛剛變過，請再打開看一下。",
+          "closed": "連線中斷了，重新連線後可以再用。",
+          "credential": "讀不到存下的機密值，請編輯後重新填一次。",
+          "entries": "環境變數和標頭每行寫一個 NAME=value，名稱不能重複。",
+          "name": "請寫一個名稱，不要太長。",
+          "other": "沒有成功（{{detail}}）。",
+          "silent": "沒有回應。",
+          "start": "沒能啟動。請檢查執行檔、參數和工作目錄，路徑要寫絕對路徑。",
+          "tools": "連上了，但讀不出它的工具清單。",
+          "unreachable": "沒能連上。請檢查位址或指令；要金鑰的服務，也檢查機密的那幾行。"
+        },
         "url": "MCP 端點"
       },
       "mcpAccess": {
@@ -1497,7 +1606,7 @@
         "create": "建立連線",
         "installed": "已設定 {{client}}。請重新開啟用戶端或重新啟動其 MCP 伺服器載入連線，初次使用時依其工具核准提示操作。",
         "installedLeftover": "已設定 {{client}}，舊的按作品連線也已撤銷，但其中一條用戶端設定已變更或無法更新，請在用戶端刪除以 drifting_ 開頭的舊項目。",
-        "local": "僅限本機存取。請保持 Drifting 開啟；返回書架時會暫停存取。撤銷連線會立即阻擋新請求，已提交的變更仍會保留。",
+        "local": "僅限本機存取。請保持 Drifting 開啟；返回「全部專案」時會暫停存取。撤銷連線會立即阻擋新請求，已提交的變更仍會保留。",
         "manual": "其他用戶端 · 手動設定",
         "name": "連線名稱",
         "reinstall": "重新設定",
@@ -1527,7 +1636,6 @@
       "conversationsTurns": "對話／回合",
       "deleteConversation": "刪除此對話",
       "history": "對話歷史",
-      "historyDesc": "此作品的所有 Agent 對話。刪除為暫時刪除，與右側歷史記錄同步，不影響其他作品。",
       "month": "本月",
       "noHistory": "尚無對話，傳送訊息給 Agent 即可開始。",
       "noProjectHistory": "開啟作品以管理對話歷史。",
@@ -1630,16 +1738,16 @@
       "entity_link_style_prose": "正文",
       "flow": "寫作節奏",
       "font_error_empty": "這個字型檔案是空的。",
-      "font_error_format": "僅支援 TTF、OTF、WOFF、WOFF2 字型檔案。",
+      "font_error_format": "僅支援 TTF、OTF 字型檔案。",
       "font_error_invalid": "無法解碼此檔案，請選擇有效的標準或可變字型。",
       "font_error_size": "字型檔案不得超過 64 MB。",
       "font_import": "匯入字型",
       "font_import_done": "字型已儲存於此裝置，並套用至作者內容。",
-      "font_import_help": "支援 TTF、OTF、WOFF、WOFF2 的標準或可變字型，上限 64 MB。",
+      "font_import_help": "支援 TTF、OTF 的標準或可變字型，上限 64 MB。",
       "font_remove": "移除",
       "font_remove_done": "已移除應用程式儲存的字型副本。",
       "font_replace": "取代",
-      "font_scope_desc": "套用於章節正文、實體標題與摘要、實體長文、欄位值、演化記錄、引用內容及排版預覽。介面、側欄、對話框與節點卡片固定使用統一的無襯線字型。字型選擇僅存於本機，不納入作者內容的 SyncEngine 同步範圍。",
+      "font_scope_desc": "用於正文和排版預覽。標題、摘要、欄位、側欄和對話框的字型不變。只儲存在這部裝置上，不隨帳號同步。",
       "font_size": "字級",
       "font_size_desc": "僅影響編輯器畫面，不影響匯出。",
       "font_source": "內容字型",
@@ -1818,14 +1926,15 @@
     "privacy": {
       "copyDiagnostics": "複製摘要",
       "crashLogs": "自動傳送故障診斷資訊",
-      "crashLogsDesc": "向維護者傳送去除敏感資訊的錯誤位置、版本及平台資料，以利診斷。不含書稿文字，可隨時關閉。",
+      "crashReportsDesc": "向維護者傳送錯誤位置、版本及系統資訊，協助診斷；不含使用者名稱與環境變數。電腦上的當機報告會附上一小段記憶體內容，可能夾帶幾句正在處理的書稿文字。可隨時關閉。",
       "dataUsage": "資料使用",
       "diagnostics": "去除敏感資訊的診斷摘要",
       "diagnosticsCopied": "已複製去除敏感資訊的診斷摘要。",
       "diagnosticsCopyFailed": "無法寫入剪貼簿，可能未取得剪貼簿權限。",
       "diagnosticsDesc": "複製版本、平台、功能可用狀態、同步計數與錯誤類型，以及更新狀態。不含書稿、憑證、作品識別碼或絕對路徑，也不會自動上傳。",
       "fullPolicy": "檢視完整隱私權政策",
-      "noteLocal": "此版本不會連接 Drifting 伺服器，作品留在這部裝置上。AI 請求直接從本裝置送往所選服務商，並適用其資料與訓練條款；你新增的遠端 MCP 擴充功能也會使用網路。"
+      "noteLocal": "此版本不會連接 Drifting 伺服器，作品留在這部裝置上。AI 請求直接從本裝置送往所選服務商，並適用其資料與訓練條款；你新增的遠端 MCP 擴充功能也會使用網路。",
+      "note_account": "作品會先儲存於這部裝置；只有連接 Hosted 同步時，作品與原始素材才會傳至 Drifting 伺服器。連接同步後，外觀、排版與快捷鍵等偏好設定也會隨帳號同步。你傳送的意見回饋，以及啟用上方設定後的故障診斷，也會送給維護者。AI 請求從本裝置直接送往你選擇的服務商，不經 Drifting，並適用該服務商的資料與訓練條款；你新增的遠端 MCP 擴充功能也會使用網路。"
     },
     "rail": {
       "about_app": "關於 Drifting",
@@ -1843,10 +1952,11 @@
           "invalid": "此檔案不是有效的 Drifting 備份，或已損壞。目前資料庫未變更。",
           "legacy": "這是 Drifting 0.1 的備份，要用「匯入 · Drifting 0.1」匯入，現在沒能開始匯入。目前資料庫未變更。",
           "newer": "此備份由較新的 Drifting 版本建立，請先更新應用程式再還原。",
+          "noSpace": "磁碟空間不足，操作沒有完成。目前資料庫未變更，請騰出一些空間再試。",
           "unknown": "操作未完成，目前資料庫未變更：{{detail}}"
         },
         "exportButton": "匯出備份…",
-        "exportDesc": "將所有作品的資料庫及原始圖片、PDF 檔案封裝為一個 .drifting 檔，用於還原或搬到另一部電腦。",
+        "exportContents": "把所有專案，連同圖片、PDF 原檔，打包成一個 .drifting 檔案。可用來還原，也可以帶到另一台電腦。主題、字級、快捷鍵這些設定不在裡面。",
         "exportTitle": "資料庫備份",
         "exported": "已儲存「{{file}}」。",
         "exporting": "正在備份…",
@@ -1858,9 +1968,11 @@
         "restoreConfirm": "以「{{file}}」取代目前資料庫。\n\n建立時間：{{date}}\n內容：{{summary}}\n作品：{{projects}}\n\n會先保留目前資料庫的還原前副本，可由「開啟還原前副本」查看。還原完成後 Drifting 會重新載入。",
         "restoreConfirmButton": "取代並還原",
         "restoreDesc": "用 .drifting 備份取代目前資料庫。還原前會先儲存目前資料庫的副本。",
+        "restoreSynced": "這份資料庫與帳號同步：還原後會與雲端合併，備份之後的變更會回來。",
         "restoreTitle": "從備份還原",
         "restoring": "正在還原…",
-        "summary": "{{projects}} 部作品、{{assets}} 個素材檔案，共 {{size}}。"
+        "summary": "{{projects}} 部作品、{{assets}} 個素材檔案，共 {{size}}。",
+        "unreadable": "有 {{count}} 篇內容讀不出來，未納入備份：{{names}}。"
       },
       "import_files": "匯入",
       "import_files_desc": "從 Word（.docx）、Markdown 或純文字匯入。",
@@ -1888,7 +2000,9 @@
         "turnOff": "關閉 Markdown 資料夾",
         "turnOn": "開啟"
       },
-      "select_file": "選擇檔案…"
+      "select_file": "選擇檔案…",
+      "synced_sub": "你可以隨時匯出一份可閱讀的副本。",
+      "synced_title": "作品儲存在這台裝置上，也同步到你的帳號。"
     },
     "update": {
       "channel_desc": "Apple Silicon · macOS 13 以上",
@@ -1900,6 +2014,7 @@
       "downloading_progress": "正在下載並驗證… {{progress}}%",
       "install_failed": "上次結束時沒能安裝 Drifting {{version}}，目前版本未變更。下次結束時會再試。",
       "install_failed_admin": "上次結束時沒能安裝 Drifting {{version}}：Drifting 所在的資料夾無法寫入。目前版本未變更。",
+      "install_failed_read_only": "上次結束時沒能安裝 Drifting {{version}}：Drifting 是直接從安裝磁碟開啟的。把它拖進「應用程式」資料夾，再從那裡開啟。",
       "interrupted": "更新沒有下載完整，已捨棄。下次檢查時會重新下載。",
       "local_error": "更新無法存進這台電腦，已停止。目前版本仍可繼續使用。",
       "no_update": "目前已是最新版本。",
@@ -1916,6 +2031,7 @@
   "shell_ui": {
     "add_fact": "新增欄位",
     "back_plain": "返回",
+    "disk_full": "磁碟滿了，還有字沒存上。騰出空間後再結束。",
     "empty_book_hint": "新建一個條目並寫下正文，即可在這裡通覽全書。",
     "empty_book_title": "這裡還沒有正文內容",
     "fact_key_placeholder": "名稱（如：副標題、體裁）",
@@ -1923,6 +2039,7 @@
     "find_results": "尋找結果",
     "hosted_purge_note": "永久刪除將同步清除本機與所有雲端裝置上的副本，無法復原。",
     "hosted_trash_note": "將同時從本機與雲端移除，30 天內可在「最近刪除」中還原。",
+    "link_not_found": "沒有找到這條連結指向的內容",
     "menu_about": "關於 {{app}}",
     "menu_bring_all_to_front": "將所有視窗移至最前",
     "menu_close_window": "關閉視窗",
@@ -1946,6 +2063,9 @@
     "pick_relation_target": "正在從「{{name}}」連線 — 點擊目標條目（按 Esc 取消）",
     "preparing_samples": "正在準備範例專案…",
     "project_facts": "作品設定",
+    "quit_stopped": "沒有結束：{{why}}",
+    "quit_unsaved": "不存，直接結束",
+    "quitting": "正在結束…",
     "search_hint": "輸入關鍵字搜尋整個專案",
     "search_placeholder": "搜尋標題、正文、欄位與素材…",
     "single_column": "收起雙欄",
@@ -1953,6 +2073,7 @@
     "templates_plain": "範本",
     "toggle_comment_marks": "顯示批註砂痕",
     "toggle_entity_links": "啟用條目連結",
+    "undo_kept": "後來又改過的地方沒有動",
     "unpin_island": "取消固定位置",
     "unsplit": "關閉分欄",
     "words_short": "{{count}} 字"
@@ -2129,7 +2250,6 @@
   },
   "topTimeline": {
     "closeTab": "關閉分頁",
-    "newEntity": "建立實體",
     "untitled": {
       "library_item": "未命名素材"
     }
@@ -2175,7 +2295,8 @@
     "sourceDefault": "預設值",
     "sourceOverride": "覆寫 · {{name}}",
     "sourceTemplate": "範本 · {{name}} · {{level}}",
-    "thisLevel": "本層"
+    "thisLevel": "本層",
+    "titleTaken": "沒有存上：「{{name}}」已經是「{{other}}」的名字或別名。"
   },
   "v3Review": {
     "backToReview": "回審閱",
@@ -2184,10 +2305,13 @@
     "commentFromHeader": "批註 · {{where}}",
     "commentFromSimple": "批註",
     "drawRegionComment": "框一塊寫批註",
+    "dropWords": "不要了",
+    "goneElsewhere": "這條批註已經在別處刪掉了。",
     "groupEntry": "依條目",
     "handToAgent": "交給 Agent",
     "jumpToPlace": "去那一處",
     "noteForAgent": "寫給 Agent…",
+    "oneEntryOnly": "批註只能寫在同一個條目的字上。",
     "openConversation": "打開對話",
     "originAgent": "Agent",
     "originManual": "手寫",
@@ -2198,6 +2322,7 @@
     "regionPlace": "框選",
     "regionPlacePaged": "第 {{page}} 頁",
     "retarget": "重新綁定目標…",
+    "saveAsNew": "另存成新的一條",
     "sortNewest": "最新優先",
     "sortOldest": "最早優先",
     "sortPosition": "按位置",
@@ -2205,6 +2330,7 @@
     "taskEditInProse": "清單項目請在正文中修改",
     "unbindTarget": "解除綁定",
     "unlocated": "找不到原處",
+    "unsavedComment": "審閱裡有一條批註沒存好，先處理好它。",
     "viewOriginal": "查看原文",
     "wholeFile": "整個檔案",
     "writeComment": "寫批註"
@@ -2336,6 +2462,7 @@
     "alignLeft": "靠左",
     "alignRight": "靠右",
     "allFolders": "全部",
+    "cannotOpen": "這個檔案打不開。",
     "clearField": "清除",
     "collapseAll": "全部收起",
     "currentSection": "當前",
@@ -2344,7 +2471,10 @@
     "expandAll": "全部展開",
     "fileCount_other": "{{count}} 個檔案",
     "findFile": "找檔案",
+    "gone": "檔案不在了",
     "itemCount_other": "{{count}} 個",
+    "keptElsewhere": "超過 64 MB，不會同步，檔案在另一台裝置上。",
+    "keptHere": "超過 64 MB，不會同步，只存在這台裝置上。",
     "kindImage": "圖片",
     "kindPdf": "PDF",
     "layoutFeatured": "大圖",
@@ -2352,11 +2482,15 @@
     "layoutList": "列表",
     "libraryRoot": "素材庫",
     "locateInLibrary": "在素材庫裡找到",
+    "lockedPdf": "這個 PDF 設了密碼，這裡打不開。",
     "mediaCaptionPlaceholder": "說明",
     "moveToFolder": "移到素材夾",
     "moveToTrash": "放進最近刪除",
     "newFolder": "新增素材夾",
     "newSubfolder": "在裡面新增素材夾",
+    "notCopied": "沒有複製。",
+    "notPasted": "沒有貼上。",
+    "notPictureOrPdf": "不是圖片或 PDF",
     "open": "打開",
     "openInSystem": "在系統裡打開",
     "otherSection": "其他",
@@ -2376,8 +2510,10 @@
     "sizeMedium": "中",
     "sizeSmall": "小",
     "slashImageOrPdf": "圖片或 PDF…",
+    "someSkipped": "有 {{count}} 個檔案沒放進來：{{names}}",
     "topLevel": "最外層",
     "trashSection": "最近刪除",
+    "unreadable": "圖片壞了，讀不出來",
     "usageCount_other": "{{count}} 處",
     "usedIn": "用在",
     "viewList": "列表",
@@ -2418,8 +2554,11 @@
     "description": "描述",
     "direction": "單向或雙向",
     "duplicatePair": "「{{pair}}」已經在另一列裡。",
+    "find": "找關係、條目",
+    "gone": "這種關係已經刪掉了。",
     "kinds_other": "{{count}} 種",
     "newRelation": "新的關係",
+    "noneHere": "這一頁沒有相關的關係。",
     "pairs_other": "{{count}} 對",
     "removeEntry": "移出「{{name}}」",
     "swapSides": "左右對調",

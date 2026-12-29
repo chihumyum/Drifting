@@ -419,6 +419,9 @@ fn reveal_here(state: Entity<ChoiceState>, scroll: gpui::ScrollHandle) -> impl I
     .size_full()
 }
 
+/// Before and after an option's words.
+const PAD_X: f32 = 10.0;
+
 #[derive(IntoElement)]
 pub struct Segmented {
     id: ElementId,
@@ -437,6 +440,7 @@ pub struct Segmented {
     reveal_in: Option<gpui::ScrollHandle>,
     keys: Vec<SharedString>,
     close: Option<Closable>,
+    named: Option<SharedString>,
 }
 
 /// The options that can be closed ([`Segmented::closable`]).
@@ -465,14 +469,43 @@ impl Segmented {
             font: Role::Ui,
             text_size: None,
             faint: Vec::new(),
-            pad_x: 10.0,
+            pad_x: PAD_X,
             less: 0.0,
             keyboard: None,
             wrap: None,
             reveal_in: None,
             keys: Vec::new(),
             close: None,
+            named: None,
         }
+    }
+
+    /// What is chosen here, for a screen reader.
+    pub fn named(mut self, name: impl Into<SharedString>) -> Self {
+        self.named = Some(name.into());
+        self
+    }
+
+    /// How wide `options` are side by side, for a place that has only so
+    /// much room for them.
+    pub fn width_of(options: &[SharedString], window: &Window, cx: &App) -> f32 {
+        let s = Theme::of(window, cx).scale;
+        let text = window.text_system();
+        options
+            .iter()
+            .map(|words| {
+                let run = gpui::TextRun {
+                    len: words.len(),
+                    font: Role::Ui.font(crate::fonts::weight::REGULAR),
+                    color: gpui::black(),
+                    background_color: None,
+                    underline: None,
+                    strikethrough: None,
+                };
+                let line = text.shape_line(words.clone(), px(s.secondary), &[run], None);
+                f32::from(line.width()) + 2.0 * PAD_X
+            })
+            .sum()
     }
 
     /// Who each option is, where two could share their words (two open
@@ -658,6 +691,7 @@ impl RenderOnce for Segmented {
             .id(self.id.clone())
             .debug_selector(move || row_selector.to_string())
             .role(gpui::Role::RadioGroup)
+            .when_some(self.named, |el, name| el.aria_label(name))
             .relative()
             .h(px(height))
             .flex()

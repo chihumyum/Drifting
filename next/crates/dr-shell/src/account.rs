@@ -333,12 +333,14 @@ pub fn menu(
                 .collect(),
             locale_index,
         )
+        .nothing_found(t(cx, keys::global_search::NO_RESULTS))
         .on_change(|i, _, cx| {
             let code = Locale::ALL[i.min(Locale::ALL.len() - 1)].code();
             Settings::update(cx, |f| f.set(registry::UI_LOCALE, code.into(), None).ok());
         })
     });
     let to_feedback = close.clone();
+    let selector = child("feedback");
     let feedback = glass::glass_box(
         child("feedback"),
         GlassKind::Hidden,
@@ -348,6 +350,9 @@ pub fn menu(
         window,
         cx,
     )
+    .role(gpui::Role::MenuItem)
+    .aria_label(t(cx, keys::user_menu::FEEDBACK))
+    .debug_selector(move || selector.to_string())
     .cursor_pointer()
     .on_click(move |_, window, cx| {
         to_feedback(window, cx);
@@ -368,6 +373,8 @@ pub fn menu(
             window,
             cx,
         )
+        .role(gpui::Role::MenuItem)
+        .aria_label(t(cx, keys::user_menu::IMPORT))
         .debug_selector(move || selector.to_string())
         .cursor_pointer()
         .on_click(move |_, window, cx| {
@@ -423,6 +430,8 @@ pub fn menu(
         window,
         cx,
     )
+    .role(gpui::Role::MenuItem)
+    .aria_label(t(cx, keys::settings::rail::KEYS))
     .cursor_pointer()
     .on_click(move |_, window, cx| {
         to_keys(window, cx);
@@ -444,6 +453,8 @@ pub fn menu(
         window,
         cx,
     )
+    .role(gpui::Role::MenuItem)
+    .aria_label(t(cx, keys::v3_shell::SETTINGS))
     .cursor_pointer()
     .on_click(move |_, window, cx| {
         to_settings(window, cx);

@@ -19,7 +19,7 @@ use dr_shell::workspace::editors::PageView;
 use dr_shell::workspace::{FillPlace, Layer};
 use dr_shell::{Services, Settings, SettingsFile, ShellInfo, Workspace};
 use dr_workspace::{Actor, Workspace as Library};
-use gpui::{AppContext as _, Entity, Focusable as _, TestAppContext, VisualTestContext};
+use gpui::{AppContext as _, Entity, Focusable as _, TestAppContext, VisualTestContext, px, size};
 use serde_json::{Value, json};
 
 const SCHEME: &str = "drifting-next-dev";
@@ -168,6 +168,7 @@ fn draw(cx: &mut VisualTestContext) {
 
 /// Draws until `target`'s editor is open and has the keyboard, and once more
 /// so it is painted (an editor takes typing once it has painted focused).
+#[track_caller]
 fn open_editor(
     view: &Entity<Workspace>,
     cx: &mut VisualTestContext,
@@ -485,7 +486,7 @@ fn a_deep_link_opens_its_page_on_the_main_thread(cx: &mut TestAppContext) {
         view.read_with(cx, |ws, _| ws.nav.page()),
         Page::Target(fifth)
     );
-    // Another book's link does not navigate.
+    // A book this library does not have: nothing opens.
     let opened = view.update_in(cx, |ws, window, cx| {
         ws.open_link(
             &format!("{SCHEME}://open/other/entries/id-{third_id}/modules/id-mod-prose/prose.md"),
@@ -742,6 +743,86 @@ fn the_whole_book_is_one_editor(cx: &mut TestAppContext) {
     assert_eq!(position.doc, saved["doc"].as_str().unwrap());
 }
 
+/// EDT-061: only read on by scrolling, the read-through stays where it is
+/// when a chapter comes or goes elsewhere; the keyboard and the caret, still
+/// at the start of the book, do not take it back there.
+#[gpui::test]
+fn the_read_through_stays_where_it_is_when_a_chapter_comes(cx: &mut TestAppContext) {
+    let (_dir, lib) = slow_clock();
+    let (view, cx) = setup_with(cx, SettingsFile::in_memory(), None, Some(lib.clone()));
+    wait_for(&view, cx, |ws| !ws.book.is_empty());
+    let (book, manuscript, act) = view.read_with(cx, |ws, _| {
+        let v3 = ws.book.v3().unwrap();
+        let first = v3.manuscript[0].entry.clone();
+        (
+            ws.book_id.clone(),
+            v3.roots[0].clone(),
+            v3.entry(&first).unwrap().parent.clone(),
+        )
+    });
+    let target = Target::Book(manuscript.parse().unwrap());
+    view.update(cx, |ws, cx| ws.open(target.clone(), Open::KEEP, cx));
+    let PageView::Book(editor) = open_page(&view, cx, &target) else {
+        panic!("the whole book's page is a BookEditor")
+    };
+    draw(cx);
+    let scroll = |cx: &mut VisualTestContext, chapter: usize, line: usize| {
+        editor.update(cx, |e, cx| {
+            e.editor().clone().update(cx, |ed, cx| {
+                let item_ix = ed.book().line_item(chapter, line);
+                ed.list_state().scroll_to(gpui::ListOffset {
+                    item_ix,
+                    offset_in_item: px(5.),
+                });
+                cx.notify();
+            })
+        });
+    };
+    let at = |cx: &mut VisualTestContext| {
+        for _ in 0..4 {
+            draw(cx);
+        }
+        editor
+            .read_with(cx, |e, cx| e.reading_position(cx))
+            .unwrap()
+    };
+    let keyboard = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| {
+            let prose = editor.read(cx).editor().clone();
+            prose.focus_handle(cx).is_focused(window)
+        })
+    };
+    assert!(keyboard(cx), "the page opened with the keyboard");
+    for (n, caret) in [(1, None), (2, Some(1))] {
+        if let Some(chapter) = caret {
+            cx.update(|window, cx| {
+                let prose = editor.read(cx).editor().clone();
+                prose.update(cx, |p, cx| p.focus_at(chapter, 3, window, cx));
+            });
+            draw(cx);
+        }
+        scroll(cx, 4, 3);
+        let was = at(cx);
+        assert_eq!(was.paragraph, 3);
+        let count = editor.read_with(cx, |e, _| e.chapter_docs().count());
+        lib.call(
+            &Actor::User,
+            "entry.create",
+            json!({"book": book, "parent": act, "template": "tpl-chapter", "title": "新的一章"}),
+        )
+        .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while editor.read_with(cx, |e, _| e.chapter_docs().count()) == count {
+            cx.run_until_parked();
+            draw(cx);
+            assert!(Instant::now() < deadline, "the chapter did not come");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert_eq!(at(cx), was, "chapter {n} came");
+        assert!(keyboard(cx), "the keyboard is the text's still");
+    }
+}
+
 /// ⌘F: the find bar over the page finds in the chapter, Enter steps to the
 /// next match, Esc closes it and the page gets the keyboard back. M07's
 /// live count follows typing.
@@ -814,6 +895,151 @@ fn the_find_bar_steps_through_matches_and_live_words_follow(cx: &mut TestAppCont
     assert!(back, "the page has the keyboard again");
     let cleared = cx.update(|_, cx| page.prose(cx).read(cx).find_query().is_none());
     assert!(cleared, "the query went with the bar");
+}
+
+/// With a screen reader reading the window, the caret goes from chapter to
+/// chapter with the page after it, and the halves of a split swap: nothing is
+/// told to it twice in one frame (X-edt-2, X-win2-1: a debug build stopped).
+#[gpui::test]
+fn a_screen_reader_is_told_of_each_thing_once(cx: &mut TestAppContext) {
+    let (_dir, lib) = slow_clock();
+    let (view, cx) = setup_with(cx, SettingsFile::in_memory(), None, Some(lib));
+    wait_for(&view, cx, |ws| !ws.book.is_empty());
+    cx.simulate_accessibility_activation();
+    let book = view.read_with(cx, |ws, _| ws.book.v3().unwrap().roots[0].clone());
+    let book = Target::Book(book.parse().unwrap());
+    view.update(cx, |ws, cx| ws.open(book.clone(), Open::KEEP, cx));
+    let page = open_page(&view, cx, &book);
+    let prose = cx.update(|_, cx| page.prose(cx));
+    cx.simulate_resize(gpui::size(gpui::px(1200.0), gpui::px(420.0)));
+    cx.update(|window, cx| {
+        prose.update(cx, |p, cx| {
+            p.select(0, 0..0, window, cx);
+            window.focus(&p.focus_handle(cx), cx);
+        })
+    });
+    draw(cx);
+    let mut presses = 0;
+    while prose.read_with(cx, |p, _| p.selection().chapter) < 2 {
+        keys(cx, "down");
+        cx.run_until_parked();
+        for _ in 0..2 {
+            cx.update(|window, cx| {
+                window.simulate_next_frame(cx);
+                window.draw(cx).clear(cx);
+            });
+        }
+        presses += 1;
+        assert!(presses < 400, "the caret does not get on");
+        let caret = prose.read_with(cx, |p, _| p.caret_bounds());
+        let caret = caret.unwrap_or_else(|| panic!("press {presses}: no caret in sight"));
+        assert!(
+            caret.top() >= gpui::px(0.0) && caret.bottom() <= gpui::px(420.0),
+            "press {presses}: {caret:?}"
+        );
+    }
+
+    let (first, second) = view.read_with(cx, |ws, _| (chapter_of(ws, 0), chapter_of(ws, 1)));
+    view.update(cx, |ws, cx| {
+        ws.open(first.clone(), Open::KEEP, cx);
+        ws.open(second.clone(), Open::KEEP, cx);
+        let tab = ws.nav.active_index().unwrap() - 1;
+        assert!(ws.nav.split_with(tab, dr_shell::nav::Side::Right));
+        cx.notify();
+    });
+    wait_for(&view, cx, |ws| {
+        [&first, &second].iter().all(|t| ws.page_view(t).is_some())
+    });
+    let half = view.read_with(cx, |ws, _| ws.page_view(&second).cloned());
+    cx.update(|window, cx| {
+        let focus = half.unwrap().prose(cx).focus_handle(cx);
+        window.focus(&focus, cx)
+    });
+    draw(cx);
+    view.update(cx, |ws, cx| {
+        let index = ws.nav.active_index().unwrap();
+        assert!(ws.nav.swap_split(index));
+        cx.notify();
+    });
+    for _ in 0..30 {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(16));
+        draw(cx);
+    }
+}
+
+/// A match gone to in the whole book, up or down it, stands clear of the tabs
+/// over the top of the page (X-edt2-3: it stopped under them).
+#[gpui::test]
+fn a_match_gone_to_is_clear_of_the_tabs(cx: &mut TestAppContext) {
+    matches_are_clear_of_the_tabs(cx, true, false);
+}
+
+/// The same with a screen reader reading the window, where the page goes
+/// there in the frames after.
+#[gpui::test]
+fn a_match_gone_to_is_clear_of_the_tabs_for_a_screen_reader(cx: &mut TestAppContext) {
+    matches_are_clear_of_the_tabs(cx, true, true);
+}
+
+/// The same on an entry's page.
+#[gpui::test]
+fn a_match_gone_to_on_a_page_is_clear_of_the_tabs(cx: &mut TestAppContext) {
+    matches_are_clear_of_the_tabs(cx, false, false);
+}
+
+fn matches_are_clear_of_the_tabs(cx: &mut TestAppContext, whole: bool, read_out: bool) {
+    let (_dir, lib) = slow_clock();
+    let (view, cx) = setup_with(cx, SettingsFile::in_memory(), None, Some(lib));
+    cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(420.)));
+    wait_for(&view, cx, |ws| !ws.book.is_empty());
+    if read_out {
+        cx.simulate_accessibility_activation();
+    }
+    let target = if whole {
+        let root = view.read_with(cx, |ws, _| ws.book.v3().unwrap().roots[0].clone());
+        Target::Book(root.parse().unwrap())
+    } else {
+        view.read_with(cx, |ws, _| chapter_of(ws, 2))
+    };
+    view.update(cx, |ws, cx| ws.open(target.clone(), Open::KEEP, cx));
+    let page = open_page(&view, cx, &target);
+    let prose = cx.update(|_, cx| page.prose(cx));
+    keys(cx, "cmd-f");
+    draw(cx);
+    type_text(cx, "的");
+    draw(cx);
+    let bar = view.read_with(cx, |ws, _| ws.find.clone().unwrap());
+    let total = bar.read_with(cx, |b, _| b.status()).total;
+    assert!(total > 6, "{total}");
+    let tabs = gpui::px(dr_shell::workspace::TITLEBAR_HEIGHT);
+    let mut at_the_top = 0;
+    let mut clear = |cx: &mut VisualTestContext, step: &str| {
+        for _ in 0..6 {
+            cx.run_until_parked();
+            draw(cx);
+        }
+        let at = prose.read_with(cx, |p, _| {
+            let s = p.selection();
+            p.range_bounds(s.chapter, s.range())
+        });
+        let at = at.unwrap_or_else(|| panic!("{step}: the match is not drawn"));
+        assert!(at.top() >= tabs, "{step}: {at:?} is under the tabs");
+        if at.top() < tabs + at.size.height * 1.5 {
+            at_the_top += 1;
+        }
+    };
+    clear(cx, "the first");
+    let steps = total.min(40);
+    for step in 0..steps {
+        keys(cx, "enter");
+        clear(cx, &format!("down {step}"));
+    }
+    for step in 0..steps {
+        keys(cx, "shift-enter");
+        clear(cx, &format!("up {step}"));
+    }
+    assert!(at_the_top > 0, "the page went up to one");
 }
 
 /// The acceptance of F6's third milestone: a chapter written in the app is
@@ -1500,6 +1726,94 @@ fn a_comment_asked_for_from_the_selection_bar_is_written(cx: &mut TestAppContext
         .collect();
     assert_eq!(mine.len(), 1, "{list}");
     assert_eq!(mine[0]["target"]["id"], id.to_string());
+}
+
+/// 「批注」 in the slash menu: the composer comes up on the caret's
+/// paragraph, and what is typed next is the comment's (EDT-023: it went into
+/// the text).
+#[gpui::test]
+fn the_slash_menus_comment_is_on_the_carets_paragraph(cx: &mut TestAppContext) {
+    let (_dir, lib) = slow_clock();
+    let (view, cx) = setup_with(cx, SettingsFile::in_memory(), None, Some(lib.clone()));
+    wait_for(&view, cx, |ws| !ws.book.is_empty());
+    let (book, first) = view.read_with(cx, |ws, _| (ws.book_id.clone(), chapter_of(ws, 0)));
+    let Target::Entry { id, .. } = &first else {
+        unreachable!()
+    };
+    let doc = format!("body:{id}/mod-prose");
+    let original = stored(&lib, &doc);
+    view.update(cx, |ws, cx| ws.open(first.clone(), Open::KEEP, cx));
+    let editor = open_editor(&view, cx, &first);
+    let prose = editor.read_with(cx, |e, _| e.editor().clone());
+    prose.update_in(cx, |p, window, cx| p.select(0, 0..0, window, cx));
+    type_text(cx, "/批注");
+    draw(cx);
+    keys(cx, "enter");
+    draw(cx);
+    assert!(view.read_with(cx, |ws, _| ws.composer.is_some()));
+    assert_eq!(
+        prose.read_with(cx, |p, _| (p.selection().head, p.selection().is_empty())),
+        (0, true),
+        "the caret stays where it was"
+    );
+    type_text(cx, "写在这");
+    keys(cx, "cmd-enter");
+    wait_for(&view, cx, |ws| ws.composer.is_none());
+    assert_eq!(stored(&lib, &doc), original, "the text is as it was");
+    let list = out(&lib, "comment.list", json!({ "book": book }));
+    let made = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["body"]["text"] == "写在这")
+        .expect("the comment is written");
+    assert_eq!(made["target"]["id"], id.to_string());
+    assert_eq!(made["quote"], original[0].as_str());
+}
+
+/// A comment is on one entry's words. With words of two selected in the book
+/// view, the selection bar has no 「添加批注」, and ⌘⌥M says why (EDT-024:
+/// both did nothing, and what was typed next replaced the words).
+#[gpui::test]
+fn words_of_two_entries_get_no_comment(cx: &mut TestAppContext) {
+    let (_dir, lib) = slow_clock();
+    let (view, cx) = setup_with(cx, SettingsFile::in_memory(), None, Some(lib));
+    cx.update(|_, cx| dr_shell::strings::Strings::install(dr_i18n::Locale::ZhCn, cx));
+    wait_for(&view, cx, |ws| !ws.book.is_empty());
+    let book_target = view.read_with(cx, |ws, _| {
+        Target::Book(ws.book.v3().unwrap().roots[0].parse().unwrap())
+    });
+    view.update(cx, |ws, cx| ws.open(book_target.clone(), Open::KEEP, cx));
+    let page = open_page(&view, cx, &book_target);
+    let prose = cx.update(|_, cx| page.prose(cx));
+    let button = |cx: &mut VisualTestContext| {
+        cx.executor()
+            .advance_clock(dr_editor::assist::BAR_DELAY + Duration::from_millis(20));
+        draw(cx);
+        assert!(cx.debug_bounds("dr-editor-bar").is_some());
+        cx.debug_bounds("dr-editor-bar-comment").is_some()
+    };
+    prose.update_in(cx, |p, window, cx| {
+        window.focus(&p.focus_handle(cx), cx);
+        p.select(0, 0..2, window, cx)
+    });
+    assert!(button(cx));
+    prose.update_in(cx, |p, window, cx| {
+        let end = p.book().chapters[0].doc.max_cursor();
+        let at = |chapter, offset| gpui_prose::layout::BookPos { chapter, offset };
+        p.select_across(at(0, end - 2), at(1, 2), window, cx)
+    });
+    draw(cx);
+    assert!(!button(cx));
+    keys(cx, "cmd-alt-m");
+    draw(cx);
+    view.read_with(cx, |ws, _| {
+        assert!(ws.composer.is_none());
+        assert_eq!(
+            ws.toast.as_ref().unwrap().text.as_ref(),
+            "批注只能写在同一个条目的字上。"
+        );
+    });
 }
 
 /// Round six: a page opened at its title (a create row, `Open::at_title`)
@@ -2973,6 +3287,73 @@ fn a_page_holding_a_section_in_view_and_cmd_z_leave_each_other_alone(cx: &mut Te
     assert_eq!(pinned(cx, &body), None, "⌘Z let go of the module");
 }
 
+/// SAF-052: a snapshot was restored and the entry written in again. ⌘Z does
+/// not take the restore back from under what was written: it says why, not
+/// that saving failed, and the next one takes back the step before.
+#[gpui::test]
+fn undo_goes_on_past_a_restore_that_was_written_over(cx: &mut TestAppContext) {
+    let (_dir, lib) = slow_clock();
+    let (view, cx) = setup_with(cx, SettingsFile::in_memory(), None, Some(lib.clone()));
+    cx.update(|_, cx| dr_shell::strings::Strings::install(dr_i18n::Locale::ZhCn, cx));
+    wait_for(&view, cx, |ws| !ws.book.is_empty());
+    let (book, first) = view.read_with(cx, |ws, _| (ws.book_id.clone(), chapter_of(ws, 0)));
+    let Target::Entry { id, .. } = &first else {
+        unreachable!()
+    };
+    let chapter = id.to_string();
+    let title = |ws: &Workspace| {
+        let v = ws.book.v3().unwrap();
+        v.entry(&chapter).unwrap().title.clone()
+    };
+    let was = view.read_with(cx, |ws, _| title(ws));
+    out(
+        &lib,
+        "entry.update",
+        json!({"book": book, "id": chapter, "title": "新名字"}),
+    );
+    let point = out(
+        &lib,
+        "entry_snapshot.create",
+        json!({"book": book, "entry": chapter}),
+    )["id"]
+        .clone();
+    let expected = out(
+        &lib,
+        "entry_snapshot.preview",
+        json!({"book": book, "entry": chapter, "point": point}),
+    )["expected"]
+        .clone();
+    out(
+        &lib,
+        "entry_snapshot.restore",
+        json!({"book": book, "entry": chapter, "point": point, "expected": expected}),
+    );
+    view.update(cx, |ws, cx| ws.open(first.clone(), Open::KEEP, cx));
+    open_editor(&view, cx, &first);
+    type_text(cx, "钟");
+    let doc = format!("body:{chapter}/mod-prose");
+    let typed = stored(&lib, &doc);
+    wait_for(&view, cx, |ws| title(ws) == "新名字");
+
+    cx.update(|window, cx| {
+        let handle = view.read(cx).focus_handle().clone();
+        handle.focus(window, cx);
+    });
+    draw(cx);
+    keys(cx, "cmd-z");
+    wait_for(&view, cx, |ws| ws.toast.is_some());
+    view.read_with(cx, |ws, _| {
+        assert_eq!(
+            ws.toast.as_ref().unwrap().text.as_ref(),
+            "恢复快照以后这里又改过，撤不了这一步。再撤一次，会撤更早的一步。"
+        );
+        assert_eq!(title(ws), "新名字");
+    });
+    keys(cx, "cmd-z");
+    wait_for(&view, cx, |ws| title(ws) == was);
+    assert_eq!(stored(&lib, &doc), typed, "what was written stays");
+}
+
 /// Author 2026-11-13: the book's structure undoes from the window. With the
 /// caret in the prose, ⌘Z stays the editor's and undoes only its typing; in
 /// the find bar's field and in a dialog it undoes nothing of the book's.
@@ -3097,7 +3478,8 @@ fn the_books_structure_undoes_from_the_notice_and_outside_the_prose(cx: &mut Tes
         );
     });
 
-    // The caret is back in the prose: ⌘Z undoes the typing only.
+    // The caret is back in the prose: ⌘Z takes back what the dialog did,
+    // the latest, and then the typing before it.
     draw(cx);
     cx.update(|window, cx| {
         let prose = editor.read(cx).editor().focus_handle(cx);
@@ -3107,14 +3489,27 @@ fn the_books_structure_undoes_from_the_notice_and_outside_the_prose(cx: &mut Tes
             "the editor has the keyboard"
         );
     });
+    let typed = stored(&lib, &doc);
+    assert_ne!(typed, original);
+    let offers = |ws: &Workspace, redo: bool| {
+        let offer = ws.toast.as_ref().and_then(|t| t.offer.as_ref());
+        offer.is_some_and(|o| o.redo == redo)
+    };
+    keys(cx, "cmd-z");
+    wait_for(&view, cx, |ws| {
+        children(ws) == Some(below.clone()) && offers(ws, true)
+    });
+    assert_eq!(stored(&lib, &doc), typed, "the words stay");
     keys(cx, "cmd-z");
     cx.run_until_parked();
     assert_eq!(stored(&lib, &doc), original, "the editor undid its typing");
     assert_eq!(
         out(&lib, "entry.get", json!({"book": book, "id": chapter}))["level"],
-        false,
-        "the switch stays off"
+        true,
+        "the switch stays on"
     );
+    view.update(cx, |ws, cx| ws.press_toast_offer(cx));
+    wait_for(&view, cx, |ws| children(ws).is_none() && offers(ws, false));
 
     // The notice's 「撤销」: the switch and both entries back in one step.
     let off = top(&lib);
@@ -3188,6 +3583,20 @@ fn the_books_structure_undoes_from_the_notice_and_outside_the_prose(cx: &mut Tes
         children(ws) == Some(vec![])
             && ws.toast.as_ref().is_some_and(|t| {
                 t.offer.as_ref().is_some_and(|o| !o.redo) && t.text.as_ref() == "移动 · 帮手改的"
+            })
+    });
+    view.update(cx, |ws, cx| ws.press_toast_offer(cx));
+    wait_for(&view, cx, |ws| children(ws) == Some(vec![below[0].clone()]));
+
+    // So does one put in Recently Deleted, whichever card or list it was
+    // done from (EDT-033: from a name in the text nothing was said, and ⌘Z
+    // there is the text's).
+    out(&lib, "entry.trash", json!({"book": book, "id": below[0]}));
+    wait_for(&view, cx, |ws| {
+        children(ws) == Some(vec![])
+            && ws.toast.as_ref().is_some_and(|t| {
+                t.offer.as_ref().is_some_and(|o| !o.redo)
+                    && t.text.as_ref() == "放进最近删除 · 帮手改的"
             })
     });
     view.update(cx, |ws, cx| ws.press_toast_offer(cx));
@@ -3277,4 +3686,625 @@ fn an_entry_pages_more_menu_lists_what_its_hover_card_does(cx: &mut TestAppConte
     wait_for(&view, cx, |ws| {
         ws.book_id == book && ws.book.v3().is_some_and(|v| v.entry(&id).is_none())
     });
+}
+
+/// EDT-031: the switch on a name's card in the prose is held to the book as
+/// it is, not as it was when the page opened: it turned off once and never
+/// back on.
+#[gpui::test]
+fn the_name_cards_automatic_link_turns_off_and_on_again(cx: &mut TestAppContext) {
+    let (_dir, lib) = slow_clock();
+    let (view, cx) = setup_with(cx, SettingsFile::in_memory(), None, Some(lib));
+    wait_for(&view, cx, |ws| !ws.book.is_empty());
+    let first = view.read_with(cx, |ws, _| chapter_of(ws, 0));
+    view.update(cx, |ws, cx| ws.open(first.clone(), Open::KEEP, cx));
+    let editor = open_editor(&view, cx, &first);
+    let assist = editor.read_with(cx, |e, _| e.assist().clone());
+    let entry = view.read_with(cx, |ws, _| {
+        let v3 = ws.book.v3().unwrap();
+        let named = v3.entries.iter().find(|e| e.auto_link).unwrap();
+        named.id.clone()
+    });
+    for on in [false, true, false, true] {
+        assist.update(cx, |_, cx| {
+            cx.emit(dr_editor::assist::AssistEvent::AutoLink {
+                entry: entry.clone(),
+                on,
+            })
+        });
+        wait_for(&view, cx, |ws| {
+            ws.book.v3().unwrap().entry(&entry).unwrap().auto_link == on
+        });
+    }
+}
+
+/// EDT-035: more results than fit keep their height and scroll. X-edt-3:
+/// ⌥⌘F with nothing to look for yet asks for that first.
+#[gpui::test]
+fn find_keeps_its_rows_whole_and_asks_for_the_word_first(cx: &mut TestAppContext) {
+    let (_dir, lib) = slow_clock();
+    let (view, cx) = setup_with(cx, SettingsFile::in_memory(), None, Some(lib));
+    wait_for(&view, cx, |ws| !ws.book.is_empty());
+    let first = view.read_with(cx, |ws, _| chapter_of(ws, 0));
+    view.update(cx, |ws, cx| ws.open(first.clone(), Open::KEEP, cx));
+    let editor = open_editor(&view, cx, &first);
+    view.update_in(cx, |ws, window, cx| ws.open_replace(window, cx));
+    draw(cx);
+    let bar = view.read_with(cx, |ws, _| ws.find.clone().unwrap());
+    cx.simulate_input("的");
+    cx.run_until_parked();
+    assert_eq!(bar.read_with(cx, |b, cx| b.replacement(cx)), "");
+    assert!(
+        bar.read_with(cx, |b, _| b.status().total) > 0,
+        "it looks for it"
+    );
+    view.update_in(cx, |ws, window, cx| ws.open_replace(window, cx));
+    draw(cx);
+    cx.simulate_input("地");
+    assert_eq!(bar.read_with(cx, |b, cx| b.replacement(cx)), "地");
+
+    // A chapter with forty places.
+    let prose = editor.read_with(cx, |e, _| e.editor().clone());
+    prose.update_in(cx, |p, window, cx| {
+        let end = p.book().chapters[0].doc.max_cursor();
+        p.select(0, end..end, window, cx);
+        p.paste_text(&"\n渔火一点".repeat(40), window, cx);
+    });
+    bar.update_in(cx, |b, window, cx| {
+        b.results_open = true;
+        b.set_query("渔火", window, cx);
+    });
+    draw(cx);
+    draw(cx);
+    let line = cx.update(|window, cx| gpui::px(dr_ui::Theme::of(window, cx).scale.line_caption));
+    let rows: Vec<_> = (0..40)
+        .map(|i| {
+            let selector: &'static str = Box::leak(format!("find-hit-{i}").into_boxed_str());
+            cx.debug_bounds(selector).unwrap().size.height
+        })
+        .collect();
+    assert!(rows.iter().all(|h| *h == rows[0] && *h >= line), "{rows:?}");
+}
+
+/// Find does not go into a table's cells, nor does replacing reach them:
+/// the bar says how many are there (EDT-037).
+#[gpui::test]
+fn find_says_what_is_left_in_the_tables(cx: &mut TestAppContext) {
+    let (_dir, lib) = slow_clock();
+    let (view, cx) = setup_with(cx, SettingsFile::in_memory(), None, Some(lib));
+    wait_for(&view, cx, |ws| !ws.book.is_empty());
+    let first = view.read_with(cx, |ws, _| chapter_of(ws, 0));
+    view.update(cx, |ws, cx| ws.open(first.clone(), Open::KEEP, cx));
+    let editor = open_editor(&view, cx, &first);
+    let prose = editor.read_with(cx, |e, _| e.editor().clone());
+    prose.update_in(cx, |p, window, cx| {
+        p.select(0, 0..0, window, cx);
+        p.paste_text("渔火在外面\n\n", window, cx);
+        p.select(0, 6..6, window, cx);
+    });
+    assert!(editor.update_in(cx, |e, window, cx| e.insert_table(window, cx)));
+    draw(cx);
+    let table = editor.read_with(cx, |e, _| e.note_embeds().unwrap().tables()[0].clone());
+    table.update_in(cx, |t, window, cx| {
+        let row = ["渔火在格里", "渔火、渔火"].map(str::to_owned);
+        t.paste_grid(0, 0, vec![row.to_vec()], window, cx)
+    });
+    cx.run_until_parked();
+    view.update_in(cx, |ws, window, cx| ws.open_replace(window, cx));
+    draw(cx);
+    let bar = view.read_with(cx, |ws, _| ws.find.clone().unwrap());
+    let said = |cx: &mut VisualTestContext| {
+        draw(cx);
+        cx.debug_bounds("find-in-tables").is_some()
+    };
+    bar.update_in(cx, |b, window, cx| b.set_query("渔火", window, cx));
+    assert!(said(cx));
+    assert_eq!(prose.read_with(cx, |p, _| p.find_in_embeds()), 3);
+    bar.update_in(cx, |b, window, cx| {
+        b.set_replacement("小灯", cx);
+        assert_eq!(b.replace_all(window, cx), 1);
+    });
+    assert!(said(cx), "still there, and said so");
+    // Changed by hand, one cell after another.
+    let cells: Vec<_> = (0..2)
+        .map(|col| table.read_with(cx, |t, _| t.cell_editor(0, col).unwrap().clone()))
+        .collect();
+    for (cell, left) in cells.iter().zip([2, 0]) {
+        cell.update_in(cx, |c, window, cx| {
+            let end = c.book().chapters[0].doc.max_cursor();
+            c.select(0, 0..end, window, cx);
+            c.paste_text("小灯", window, cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(prose.read_with(cx, |p, _| p.find_in_embeds()), left);
+        assert_eq!(said(cx), left > 0);
+    }
+    bar.update_in(cx, |b, window, cx| b.set_query("小灯", window, cx));
+    assert!(said(cx));
+}
+
+/// A second book in `lib`, with one chapter.
+fn second_book(lib: &Library) -> String {
+    let made = out(lib, "project.create", json!({"name":"另一本"}));
+    made["id"].as_str().unwrap().to_owned()
+}
+
+fn caret(editor: &Entity<ChapterEditor>, cx: &VisualTestContext) -> std::ops::Range<usize> {
+    editor.read_with(cx, |e, cx| e.editor().read(cx).selection().range())
+}
+
+fn select(editor: &Entity<ChapterEditor>, at: std::ops::Range<usize>, cx: &mut VisualTestContext) {
+    let prose = editor.read_with(cx, |e, _| e.editor().clone());
+    prose.update_in(cx, |prose, window, cx| prose.select(0, at, window, cx));
+    cx.run_until_parked();
+    draw(cx);
+}
+
+/// WIN-027: to another book and back, the page is where it was left and
+/// typing goes on where the caret was, not before the chapter's first word.
+#[gpui::test]
+fn a_book_come_back_to_has_its_caret_where_it_was(cx: &mut TestAppContext) {
+    let (_dir, lib) = slow_clock();
+    let other = second_book(&lib);
+    let (view, cx) = setup_with(cx, SettingsFile::in_memory(), None, Some(lib.clone()));
+    wait_for(&view, cx, |ws| !ws.book.is_empty());
+    let home = out(&lib, "book.list", json!({}))
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| b["id"].as_str().unwrap().to_owned())
+        .find(|id| *id != other)
+        .unwrap();
+    view.update_in(cx, |ws, window, cx| ws.open_book(&home, window, cx));
+    wait_for(&view, cx, |ws| ws.book_id == home && !ws.book.is_empty());
+    let chapter = view.read_with(cx, |ws, _| chapter_of(ws, 0));
+    view.update(cx, |ws, cx| ws.open(chapter.clone(), Open::KEEP, cx));
+    let editor = open_editor(&view, cx, &chapter);
+    let end = editor.read_with(cx, |e, cx| {
+        e.editor().read(cx).book().chapters[0].doc.max_cursor()
+    });
+    let at = end - 5;
+    select(&editor, at..at, cx);
+    let place = |editor: &Entity<ChapterEditor>, cx: &VisualTestContext| {
+        editor.read_with(cx, |e, cx| e.editor().read(cx).place())
+    };
+    let was = place(&editor, cx).unwrap();
+    drop(editor);
+
+    let visit = |view: &Entity<Workspace>, book: &str, cx: &mut VisualTestContext| {
+        view.update_in(cx, |ws, window, cx| ws.open_book(book, window, cx));
+        wait_for(view, cx, |ws| ws.book_id == book && !ws.book.is_empty());
+        draw(cx);
+    };
+    visit(&view, &other, cx);
+    visit(&view, &home, cx);
+    let editor = open_editor(&view, cx, &chapter);
+    assert_eq!(caret(&editor, cx), at..at);
+    for _ in 0..4 {
+        draw(cx);
+        cx.run_until_parked();
+    }
+    let now = place(&editor, cx).unwrap();
+    assert_eq!(now.0, was.0, "the page is where it was");
+    assert!((now.1 - was.1).abs() < 2.0, "{now:?} for {was:?}");
+
+    // By way of the bookshelf, too.
+    drop(editor);
+    view.update_in(cx, |ws, window, cx| {
+        dr_shell::pages::set_shelf(cx, |_, _, cx| dr_shell::pages::ShelfPage {
+            view: cx.new(|_| Blank).into(),
+            bell: None,
+        });
+        assert!(ws.show_shelf(window, cx));
+    });
+    draw(cx);
+    visit(&view, &home, cx);
+    let editor = open_editor(&view, cx, &chapter);
+    assert_eq!(caret(&editor, cx), at..at);
+}
+
+/// Y-r2c-14: a page left at its head, its text below the view, comes back at
+/// its head, not at the caret in the text.
+#[gpui::test]
+fn a_page_left_above_its_text_comes_back_there(cx: &mut TestAppContext) {
+    let (_dir, lib) = slow_clock();
+    let other = second_book(&lib);
+    let (view, cx) = setup_with(cx, SettingsFile::in_memory(), None, Some(lib));
+    wait_for(&view, cx, |ws| !ws.book.is_empty());
+    let home = view.read_with(cx, |ws, _| ws.book_id.clone());
+    let chapter = view.read_with(cx, |ws, _| chapter_of(ws, 0));
+    view.update(cx, |ws, cx| ws.open(chapter.clone(), Open::KEEP, cx));
+    let editor = open_editor(&view, cx, &chapter);
+    cx.simulate_resize(size(px(1100.0), px(70.0)));
+    let page = |cx: &VisualTestContext| {
+        view.read_with(cx, |ws, cx| {
+            let page = ws.editors[&chapter.key()].v3.clone().unwrap();
+            f32::from(page.read(cx).scroll_handle().offset().y)
+        })
+    };
+    let settle = |cx: &mut VisualTestContext| {
+        for _ in 0..4 {
+            draw(cx);
+            cx.run_until_parked();
+        }
+    };
+    settle(cx);
+    // Scrolled up to its head: the page opened at its text.
+    view.update(cx, |ws, cx| {
+        let page = ws.editors[&chapter.key()].v3.clone().unwrap();
+        page.update(cx, |page, cx| {
+            page.release_pin(cx);
+            page.scroll_handle().set_offset(gpui::Point::default());
+            cx.notify();
+        });
+    });
+    settle(cx);
+    let was = page(cx);
+    let unseen = |editor: &Entity<ChapterEditor>, cx: &VisualTestContext| {
+        editor.read_with(cx, |e, cx| e.editor().read(cx).place().is_none())
+    };
+    assert!(unseen(&editor, cx), "the text is below the view");
+    drop(editor);
+    for book in [&other, &home] {
+        view.update_in(cx, |ws, window, cx| ws.open_book(book, window, cx));
+        wait_for(&view, cx, |ws| ws.book_id == *book && !ws.book.is_empty());
+        draw(cx);
+    }
+    let editor = open_editor(&view, cx, &chapter);
+    settle(cx);
+    assert!(unseen(&editor, cx), "it went to the text");
+    assert_eq!(page(cx), was);
+}
+
+/// WIN-023: with Settings or the row of projects over the desk its shortcuts
+/// do nothing there; X-edt-5: and with the row, the account menu or the
+/// notifications open, what is typed is not written behind them.
+#[gpui::test]
+fn what_lies_over_the_page_keeps_the_keys_from_it(cx: &mut TestAppContext) {
+    let (_dir, lib) = slow_clock();
+    let (view, cx) = setup_with(cx, SettingsFile::in_memory(), None, Some(lib.clone()));
+    wait_for(&view, cx, |ws| !ws.book.is_empty());
+    let (first, second) = view.read_with(cx, |ws, _| (chapter_of(ws, 0), chapter_of(ws, 1)));
+    view.update(cx, |ws, cx| ws.open(first.clone(), Open::KEEP, cx));
+    open_editor(&view, cx, &first);
+    view.update(cx, |ws, cx| ws.open(second.clone(), Open::KEEP, cx));
+    let editor = open_editor(&view, cx, &second);
+    let state = |cx: &VisualTestContext| {
+        view.read_with(cx, |ws, _| {
+            (
+                ws.nav.page(),
+                ws.nav.tabs().len(),
+                ws.bottom.layout.timeline_hidden,
+                ws.immersive,
+            )
+        })
+    };
+    let before = state(cx);
+    let press_all = |over: &str, cx: &mut VisualTestContext| {
+        for stroke in [
+            "cmd-[",
+            "cmd-n",
+            "cmd-alt-1",
+            "cmd-j",
+            "cmd-shift-enter",
+            "cmd-alt-left",
+            "cmd-w",
+        ] {
+            keys(cx, stroke);
+            cx.run_until_parked();
+            assert_eq!(state(cx), before, "{stroke} under {over}");
+        }
+    };
+    view.update_in(cx, |ws, window, cx| ws.open_settings(window, cx));
+    draw(cx);
+    press_all("Settings", cx);
+    view.update_in(cx, |ws, window, cx| ws.dismiss(window, cx));
+    open_editor(&view, cx, &second);
+
+    let Target::Entry { id, .. } = &second else {
+        unreachable!()
+    };
+    let doc = format!("body:{id}/mod-prose");
+    let text = stored(&lib, &doc);
+    let open = |name: &str, on: bool, cx: &mut VisualTestContext| {
+        view.update_in(cx, |ws, window, cx| {
+            match name {
+                "projects" => ws.set_projects_open(on, window, cx),
+                "account" => ws.account_open = on,
+                _ => ws.notifications_open = on,
+            }
+            cx.notify();
+        });
+        draw(cx);
+        cx.run_until_parked();
+    };
+    for name in ["projects", "account", "notifications"] {
+        cx.update(|window, cx| {
+            let prose = editor.read(cx).editor().clone();
+            prose.update(cx, |p, cx| p.select(0, 0..2, window, cx));
+        });
+        cx.executor().advance_clock(Duration::from_secs(1));
+        draw(cx);
+        assert!(cx.debug_bounds("dr-editor-bar").is_some(), "no bar");
+        open(name, true, cx);
+        assert!(
+            cx.debug_bounds("dr-editor-bar").is_none(),
+            "the selection's bar over {name}"
+        );
+        if name == "projects" {
+            press_all(name, cx);
+        }
+        type_text(cx, "写到背后");
+        keys(cx, "cmd-a");
+        keys(cx, "backspace");
+        cx.run_until_parked();
+        assert_eq!(stored(&lib, &doc), text, "typed behind {name}");
+        open(name, false, cx);
+        let focused = cx.update(|window, cx| {
+            window.focused(cx) == Some(editor.read(cx).editor().focus_handle(cx))
+        });
+        assert!(focused, "{name} closed and the page has no keyboard");
+    }
+}
+
+/// Esc takes the notifications before the search they lie over.
+#[gpui::test]
+fn escape_closes_the_notifications_before_the_search_under_them(cx: &mut TestAppContext) {
+    let (_dir, lib) = slow_clock();
+    let (view, cx) = setup_with(cx, SettingsFile::in_memory(), None, Some(lib));
+    wait_for(&view, cx, |ws| !ws.book.is_empty());
+    keys(cx, "cmd-shift-f");
+    draw(cx);
+    let top = |cx: &mut VisualTestContext| view.read_with(cx, |ws, _| ws.top_layer());
+    assert_eq!(top(cx), Some(Layer::Search));
+    view.update(cx, |ws, cx| {
+        ws.notifications_open = true;
+        cx.notify();
+    });
+    draw(cx);
+    cx.run_until_parked();
+    keys(cx, "escape");
+    draw(cx);
+    assert_eq!(top(cx), Some(Layer::Search));
+    keys(cx, "escape");
+    draw(cx);
+    assert_eq!(top(cx), None);
+}
+
+/// WIN-032: the edit menu's items reach what has the caret, the prose and a
+/// field alike (a click on one is this action, with no key to fall through).
+#[gpui::test]
+fn the_edit_menu_works_on_what_has_the_caret(cx: &mut TestAppContext) {
+    use dr_shell::actions::{Copy, Cut, Paste, SelectAll, Undo};
+    let (_dir, lib) = slow_clock();
+    let (view, cx) = setup_with(cx, SettingsFile::in_memory(), None, Some(lib.clone()));
+    wait_for(&view, cx, |ws| !ws.book.is_empty());
+    let first = view.read_with(cx, |ws, _| chapter_of(ws, 0));
+    view.update(cx, |ws, cx| ws.open(first.clone(), Open::KEEP, cx));
+    let editor = open_editor(&view, cx, &first);
+    let end = editor.read_with(cx, |e, cx| {
+        e.editor().read(cx).book().chapters[0].doc.max_cursor()
+    });
+    cx.dispatch_action(SelectAll);
+    assert_eq!(caret(&editor, cx), 0..end);
+    cx.dispatch_action(Copy);
+    let copied = |cx: &mut VisualTestContext| {
+        cx.read_from_clipboard()
+            .and_then(|item| item.text())
+            .unwrap_or_default()
+    };
+    assert!(copied(cx).chars().count() > 20);
+
+    keys(cx, "cmd-shift-f");
+    draw(cx);
+    type_text(cx, "钟声");
+    cx.dispatch_action(SelectAll);
+    cx.dispatch_action(Cut);
+    assert_eq!(copied(cx), "钟声");
+    cx.dispatch_action(Undo);
+    cx.dispatch_action(SelectAll);
+    cx.dispatch_action(Copy);
+    assert_eq!(copied(cx), "钟声", "the menu's undo gave the word back");
+    cx.dispatch_action(Paste);
+    cx.dispatch_action(SelectAll);
+    cx.dispatch_action(Cut);
+    assert_eq!(copied(cx), "钟声");
+}
+
+/// WIN-044: a link into another book of this library opens that book first;
+/// one into a deleted book says so and leaves the author where they are.
+#[gpui::test]
+fn a_link_into_another_book_opens_it_and_a_deleted_one_is_told(cx: &mut TestAppContext) {
+    let (_dir, lib) = slow_clock();
+    let other = second_book(&lib);
+    let links = DeepLinks::new(SCHEME);
+    let (view, cx) = setup_with(
+        cx,
+        SettingsFile::in_memory(),
+        Some(links.clone()),
+        Some(lib.clone()),
+    );
+    wait_for(&view, cx, |ws| !ws.book.is_empty());
+    view.update_in(cx, |ws, window, cx| ws.open_book(&other, window, cx));
+    wait_for(&view, cx, |ws| ws.book_id == other && !ws.book.is_empty());
+    let home = out(&lib, "book.list", json!({}))
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| b["id"].as_str().unwrap().to_owned())
+        .find(|id| *id != other)
+        .unwrap();
+    let third = dr_shell::book::Book::load(&lib, &home).unwrap();
+    let third = third.v3().unwrap().manuscript[2].entry.clone();
+    let link =
+        format!("{SCHEME}://open/{home}/entries/id-{third}/modules/id-mod-prose/prose.md#L5");
+    links.push_all([link.clone()]);
+    let there = Page::Target(Target::Entry {
+        id: third.parse().unwrap(),
+        module: Some("mod-prose".parse().unwrap()),
+    });
+    wait_for(&view, cx, |ws| ws.book_id == home && !ws.book.is_empty());
+    draw(cx);
+    wait_for(&view, cx, |ws| ws.nav.page() == there);
+
+    view.update_in(cx, |ws, window, cx| ws.open_book(&other, window, cx));
+    wait_for(&view, cx, |ws| ws.book_id == other && !ws.book.is_empty());
+    out(&lib, "book.trash", json!({"book":home}));
+    links.push_all([link]);
+    cx.run_until_parked();
+    let (book, said) = view.read_with(cx, |ws, _| {
+        (
+            ws.book_id.clone(),
+            ws.toast.as_ref().map(|t| t.text.to_string()),
+        )
+    });
+    assert_eq!(book, other);
+    assert!(said.is_some(), "nothing was said");
+}
+
+/// WIN-047, WIN-032: with the window closed the app is still there; a link
+/// opens the window on what it points to, and so does 「设置…」.
+#[gpui::test]
+fn a_link_and_settings_open_the_window_when_there_is_none(cx: &mut TestAppContext) {
+    let (_dir, lib) = slow_clock();
+    let links = DeepLinks::new(SCHEME);
+    let (book, first) = {
+        let book = out(&lib, "book.list", json!({}))[0]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let read = dr_shell::book::Book::load(&lib, &book).unwrap();
+        (book, read.v3().unwrap().manuscript[1].entry.clone())
+    };
+    cx.executor().allow_parking();
+    cx.update(|cx| {
+        dr_shell::init(
+            info(),
+            Services {
+                deep_links: Some(links.clone()),
+                crash_reports: None,
+                library: Some(lib),
+                library_failure: None,
+                book: None,
+            },
+            SettingsFile::in_memory(),
+            cx,
+        );
+        dr_view_page::init(cx);
+    });
+    cx.run_until_parked();
+    assert!(cx.windows().is_empty());
+    links.push_all([format!(
+        "{SCHEME}://open/{book}/entries/id-{first}/modules/id-mod-prose/prose.md#L1"
+    )]);
+    let shown = |cx: &mut TestAppContext| {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            cx.run_until_parked();
+            if let Some(window) = cx.windows().first() {
+                return window.downcast::<Workspace>().unwrap();
+            }
+            assert!(Instant::now() < deadline, "no window opened");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    };
+    let window = shown(cx);
+    let there = Page::Target(Target::Entry {
+        id: first.parse().unwrap(),
+        module: Some("mod-prose".parse().unwrap()),
+    });
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while window.read_with(cx, |ws, _| ws.nav.page()).unwrap() != there {
+        assert!(Instant::now() < deadline, "the link was not followed");
+        cx.run_until_parked();
+        cx.update_window(*window, |_, window, cx| window.draw(cx).clear(cx))
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(2));
+    }
+
+    // (The test platform goes on calling a closed window the active one.)
+    VisualTestContext::from_window(*window, cx).deactivate_window();
+    cx.update_window(*window, |_, window, _| window.remove_window())
+        .unwrap();
+    cx.run_until_parked();
+    assert!(cx.windows().is_empty());
+    cx.update(|cx| cx.dispatch_action(&dr_shell::actions::OpenSettings));
+    let window = shown(cx);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !window.read_with(cx, |ws, _| ws.settings.is_some()).unwrap() {
+        assert!(Instant::now() < deadline, "Settings did not open");
+        cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+/// X-jny-2: with the read-through kept in a tab behind, the count was the
+/// one before the last keystrokes.
+#[gpui::test]
+fn the_words_counted_are_those_of_the_page_written_in(cx: &mut TestAppContext) {
+    let (_dir, lib) = slow_clock();
+    let (view, cx) = setup_with(cx, SettingsFile::in_memory(), None, Some(lib.clone()));
+    wait_for(&view, cx, |ws| !ws.book.is_empty());
+    let (chapter, whole) = view.read_with(cx, |ws, _| {
+        let chapter = chapter_of(ws, 0);
+        let id = match &chapter {
+            Target::Entry { id, .. } => id.to_string(),
+            _ => unreachable!(),
+        };
+        let parent = ws.book.v3().unwrap().entry(&id).unwrap().parent.clone();
+        let parent = parent.expect("in the manuscript");
+        (chapter, Target::Book(parent.parse().unwrap()))
+    });
+    view.update(cx, |ws, cx| ws.open(whole.clone(), Open::KEEP, cx));
+    open_page(&view, cx, &whole);
+    view.update(cx, |ws, cx| ws.open(chapter.clone(), Open::KEEP, cx));
+    let editor = open_editor(&view, cx, &chapter);
+    let doc = editor.read_with(cx, |e, _| e.doc_id().to_owned());
+    select(&editor, 0..0, cx);
+    let live = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            dr_view_stats::LiveWords::read(cx)
+                .docs
+                .get(&doc)
+                .map(|m| m.words)
+        })
+    };
+    let before = live(cx).expect("counted while it is open");
+    for n in 1..=3 {
+        type_text(cx, "一二三四五六七八九十");
+        assert_eq!(live(cx), Some(before + 10 * n));
+    }
+}
+
+/// X-upd-7: a notice that came while the bookshelf was up said nothing.
+#[gpui::test]
+fn a_notice_says_so_on_the_bookshelf_too(cx: &mut TestAppContext) {
+    let (_dir, lib) = slow_clock();
+    let (view, cx) = setup_with(cx, SettingsFile::in_memory(), None, Some(lib));
+    wait_for(&view, cx, |ws| !ws.book.is_empty());
+    view.update_in(cx, |ws, window, cx| {
+        let bell = cx.new(|_| {
+            Some(gpui::Bounds {
+                origin: gpui::point(gpui::px(200.0), gpui::px(8.0)),
+                size: gpui::size(gpui::px(28.0), gpui::px(28.0)),
+            })
+        });
+        dr_shell::pages::set_shelf(cx, move |_, _, cx| dr_shell::pages::ShelfPage {
+            view: cx.new(|_| Blank).into(),
+            bell: Some(bell.clone()),
+        });
+        assert!(ws.show_shelf(window, cx));
+    });
+    draw(cx);
+    assert!(cx.debug_bounds("notification-arrival-flash").is_none());
+    cx.update(|_, cx| {
+        dr_shell::notifications::Notifications::post(
+            dr_shell::notifications::Source::Update,
+            "上次出了故障",
+            cx,
+        );
+    });
+    view.update(cx, |_, cx| cx.notify());
+    draw(cx);
+    assert!(cx.debug_bounds("notification-arrival-flash").is_some());
 }

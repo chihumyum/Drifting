@@ -362,6 +362,25 @@ impl ProseLayout {
             if start > end || (start == end && !continues) {
                 continue;
             }
+            if let Some(spans) = self.visual_spans(ix, start..end) {
+                let (top, bottom) = (line_height * ix as f32, line_height * (ix + 1) as f32);
+                let row_end = self.x_at(ix, row.end);
+                let tail = continues.then(|| {
+                    let to = if last {
+                        row_end + px(6.)
+                    } else {
+                        row_end.max(self.wrap_width)
+                    };
+                    (row_end, to)
+                });
+                rects.extend(
+                    spans
+                        .into_iter()
+                        .chain(tail)
+                        .map(|(x0, x1)| Bounds::from_corners(point(x0, top), point(x1, bottom))),
+                );
+                continue;
+            }
             let x0 = self.x_at(ix, start);
             let row_end = self.x_at(ix, end);
             let x1 = if continues && !last {
@@ -377,6 +396,34 @@ impl ProseLayout {
             ));
         }
         rects
+    }
+
+    /// Where the characters of `bytes` stand in a row that has Hebrew or
+    /// Arabic in it, left to right: one selection may be several stretches
+    /// there. `None` for a row that is all in reading order.
+    fn visual_spans(&self, row: usize, bytes: Range<usize>) -> Option<Vec<(Pixels, Pixels)>> {
+        let place = &self.places[row];
+        let mut stands: Vec<(f32, usize)> = (place.first..=place.end)
+            .map(|k| (self.placed(place, k), self.stops[k].0))
+            .collect();
+        if stands.is_sorted_by(|a, b| a.0 <= b.0) {
+            return None;
+        }
+        let (row_end, _) = stands.pop()?;
+        stands.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut spans: Vec<(Pixels, Pixels)> = Vec::new();
+        for (ix, &(x, byte)) in stands.iter().enumerate() {
+            if !bytes.contains(&byte) {
+                continue;
+            }
+            // As wide as up to whatever stands to its right.
+            let next = stands.get(ix + 1).map_or(row_end.max(x), |(x, _)| *x);
+            match spans.last_mut() {
+                Some(span) if f32::from(span.1) >= x => span.1 = px(next),
+                _ => spans.push((px(x), px(next))),
+            }
+        }
+        Some(spans)
     }
 
     /// Each character's (cluster's) placed start in row `row`, with the
@@ -575,6 +622,36 @@ mod tests {
         let text = "一二三四五六七八：“九”十";
         assert_eq!(set(text, 100., RowSetting::default()).row_count(), 2);
         assert_eq!(set(text, 110., squeeze).rows[0], 0..text.len() - "十".len());
+    }
+
+    /// X-edt-4: letters set right to left are washed where they stand, in as
+    /// many stretches as that takes.
+    #[test]
+    fn a_selection_in_right_to_left_text_is_where_its_letters_are() {
+        // 甲 אבגד 乙: the four letters stand in the order דגבא.
+        let text = "甲אבגד乙";
+        let mut shaped = Arc::into_inner(line(text, 10.)).unwrap();
+        let mut glyphs = shaped.runs[0].glyphs.to_vec();
+        let xs: Vec<_> = glyphs.iter().map(|g| g.position.x).collect();
+        for k in 1..5 {
+            glyphs[k].position.x = xs[5 - k];
+        }
+        glyphs[1..5].reverse();
+        shaped.runs[0].glyphs = glyphs.into_iter().collect();
+        let layout = ProseLayout::set(Arc::new(shaped), text, px(500.), RowSetting::default());
+        let washed = |range: Range<usize>, past_end: bool| -> Vec<(f32, f32)> {
+            layout
+                .selection_rects(range, past_end, px(20.))
+                .into_iter()
+                .map(|b| (f32::from(b.left()), f32::from(b.right())))
+                .collect()
+        };
+        let at = |c: char| text.find(c).unwrap();
+        // 甲 is at 0, ד 10, ג 16, ב 22, א 28, 乙 34 to 44.
+        assert_eq!(washed(at('א')..at('ג'), false), [(22., 34.)]);
+        assert_eq!(washed(0..at('ג'), false), [(0., 10.), (22., 34.)]);
+        assert_eq!(washed(at('ג')..text.len(), false), [(10., 22.), (34., 44.)]);
+        assert_eq!(washed(0..text.len(), true), [(0., 44.), (44., 50.)]);
     }
 
     #[test]

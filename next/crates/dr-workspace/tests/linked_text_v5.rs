@@ -324,11 +324,10 @@ fn comments_and_descriptions_link_latin_names_only_between_word_boundaries() {
     let darcy = f.entry("tpl-character", "Darcy");
     let q = f.entry("tpl-character", "阿Q");
     let text = "Darcy declines to dance with Elizabeth; Eliza laughs. 阿Q正传";
-    // Read as readers show it: each link under its entry's title, so
-    // 「Eliza」 reads 「Elizabeth Bennet」 and 「Elizabeth」 stays as written.
+    // An alias reads as it was written (§19, 2026-12-28).
     let want = json!({
-        "text": "Darcy declines to dance with Elizabeth; Elizabeth Bennet laughs. 阿Q正传",
-        "links": [link(0, 5, &darcy), link(40, 56, &liz), link(65, 67, &q)],
+        "text": text,
+        "links": [link(0, 5, &darcy), link(40, 45, &liz), link(54, 56, &q)],
     });
     let c = f.comment(json!(text));
     assert_eq!(f.body(&c), want);

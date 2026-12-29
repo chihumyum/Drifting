@@ -422,6 +422,30 @@ fn words_indexed_in_the_background_reach_the_window(cx: &mut gpui::TestAppContex
         revision,
         "the book document did not move"
     );
+
+    // Written while something holds it open: its words come too, and the
+    // book is not read for them.
+    let (reads, words) = view.read_with(cx, |ws, _| {
+        (ws.book_reads, ws.book.v3().unwrap().entry_words(&entry))
+    });
+    let parsed: dr_model::DocId = body.parse().unwrap();
+    let handle = lib
+        .library()
+        .open_doc(&body, dr_store::OpenDoc::Existing)
+        .unwrap();
+    handle
+        .write(dr_store::Origin::User, move |raw| {
+            let prose = dr_doc::prose::BorrowedProse::new(raw, &parsed).unwrap();
+            prose.txn().insert_text(0, "一二三四五").unwrap();
+        })
+        .unwrap();
+    wait(
+        cx,
+        "the words of the open chapter reach the window",
+        &|ws| ws.book.v3().unwrap().entry_words(&entry) == words + 5,
+    );
+    view.read_with(cx, |ws, _| assert_eq!(ws.book_reads, reads));
+    handle.close();
 }
 
 #[gpui::test]

@@ -5,9 +5,14 @@
 
 use std::{rc::Rc, time::Duration};
 
+use dr_i18n::keys::project_picker::heat::{DAYS_WRITTEN, STREAK, TODAY};
 use dr_shell::{Services, SettingsFile, ShellInfo};
 use dr_store::Library;
-use dr_ui::{Appearance, tokens::color::Rgb};
+use dr_ui::{
+    Appearance,
+    fonts::{Role, weight},
+    tokens::color::Rgb,
+};
 use dr_view_shelf_art::{
     CoverStyle, HeatmapBook, ShelfCover, WritingHeatmap, WritingYear, art, cover_is_dark,
     cover_key, cover_request, heat::HEAT_STEP,
@@ -15,7 +20,7 @@ use dr_view_shelf_art::{
 use dr_workspace::{Actor, Workspace, WorkspaceOptions, library_options};
 use gpui::{
     Context, IntoElement, Modifiers, ParentElement as _, Render, Styled as _, TestAppContext,
-    VisualTestContext, Window, div, point, px,
+    TextRun, VisualTestContext, Window, div, point, px,
 };
 use serde_json::{Value, json};
 
@@ -305,6 +310,30 @@ fn a_cover_lands_and_a_day_opens_its_card(cx: &mut TestAppContext) {
             assert!(at.size.height <= px(HEAT_STEP), "{what}");
             assert!(at.right() < cells.left(), "{what}");
             assert_eq!(at.top(), cells.top() + px(row * HEAT_STEP), "{what}");
+        }
+        // The column of names beside the figures holds each of them on one
+        // line (X-upd-8).
+        for key in [DAYS_WRITTEN, STREAK, TODAY] {
+            let (name, needs) = cx.update(|window, cx| {
+                let name = dr_shell::strings::t(cx, key);
+                let size = dr_ui::Theme::of(window, cx).scale.secondary;
+                let run = TextRun {
+                    len: name.len(),
+                    font: Role::Ui.font(weight::REGULAR),
+                    color: gpui::black(),
+                    background_color: None,
+                    underline: None,
+                    strikethrough: None,
+                };
+                let line = window
+                    .text_system()
+                    .layout_line(&name, px(size), &[run], None);
+                (name, line.width)
+            });
+            let at = cx.debug_bounds(Box::leak(format!("heat-name-{name}").into_boxed_str()));
+            let at = at.unwrap_or_else(|| panic!("{name}"));
+            assert!(at.size.width >= needs, "{name}: {at:?}, needs {needs}");
+            assert!(at.size.height < px(20.0), "{name}: {at:?}");
         }
     }
 }

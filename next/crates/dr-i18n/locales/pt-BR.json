@@ -35,6 +35,28 @@
     "withdrawn_one": "{{count}} turno posterior desfeito",
     "withdrawn_other": "{{count}} turnos posteriores desfeitos"
   },
+  "agentContext": {
+    "allSent": "Tudo foi enviado ao modelo",
+    "earlier": "Mensagens anteriores",
+    "leftOut": "Os {{count}} itens mais antigos não foram enviados ao modelo (cerca de {{saved}} tokens): não cabem no contexto dele",
+    "leftOutNote": "Nota sobre o que ficou de fora"
+  },
+  "agentErrors": {
+    "authentication": "Este provedor recusou a chave ou o login: está incorreto ou expirou. Conecte de novo nas Configurações.",
+    "balance": "O saldo com este provedor acabou. Recarregue e tente de novo.",
+    "closed": "Esta rodada já parou. Você pode continuar daqui.",
+    "diskFull": "O disco está cheio e este passo não foi salvo. Libere espaço e continue aqui.",
+    "invalid": "A resposta do modelo veio incompleta e não pode ser usada. Tente de novo.",
+    "length": "A resposta chegou ao máximo que este modelo escreve de uma vez; o resto não veio. Peça para continuar.",
+    "network": "Não foi possível conectar ao provedor do modelo. Verifique a rede e tente de novo daqui a pouco.",
+    "outcomeUnknown": "A ferramenta externa “{{tool}}” não respondeu: não se sabe se foi feito.",
+    "quota": "Solicitações demais, ou o limite deste período foi atingido. Tente de novo daqui a pouco.",
+    "service": "O provedor do modelo teve um erro ou está sobrecarregado. Tente de novo daqui a pouco.",
+    "unsupported": "Este modelo não consegue atender ao pedido: talvez seja longo demais ou o modelo não exista."
+  },
+  "agentHistory": {
+    "desc": "Todas as conversas com o Agent neste projeto. Uma conversa excluída não pode ser recuperada e também some do Histórico à direita. Outros projetos não são afetados."
+  },
   "agentImages": {
     "image": "Imagem",
     "remove": "Remover imagem",
@@ -80,7 +102,6 @@
       "breakdownTitle": "Conteúdo da entrada atual",
       "categories": {
         "assistant_messages": "Mensagens do Agent",
-        "compaction_summaries": "Resumos de compactação",
         "provider_overhead": "Formatação do provedor",
         "system_prompt": "Instruções do sistema",
         "task_constraints": "Restrições da tarefa",
@@ -91,9 +112,6 @@
         "tool_results": "Resultados de ferramentas",
         "user_messages": "Mensagens do usuário"
       },
-      "compaction": "Compactação",
-      "compactionDetail": "{{saved}} economizados · {{stages}} · {{count}} resumos",
-      "compactionNone": "Esta chamada não precisou de compactação",
       "description": "Baseado no último plano de contexto verificado enviado ao modelo, não no uso acumulado do chat inteiro.",
       "progressAria": "Uso atual do contexto do Agent",
       "sources": "{{count}} fontes",
@@ -193,6 +211,11 @@
     "overContext": "O que precisa ser enviado ao modelo não cabe no contexto dele ({{limit}}), então nada foi enviado. Troque para um modelo com contexto maior e continue.",
     "overContextOwn": "O que precisa ser enviado ao modelo não cabe no contexto dele ({{limit}}), então nada foi enviado. Se o modelo aceitar mais, coloque o tamanho real em “{{field}}”, nas configurações; se não, troque para um modelo com contexto maior. Depois, continue."
   },
+  "agentTurn": {
+    "removed": "“{{name}}” excluído",
+    "restore": "Restaurar",
+    "restored": "Restaurado"
+  },
   "aiConsent": {
     "agree": "Concordar",
     "agreed": "Você concordou em enviar conteúdo",
@@ -234,11 +257,19 @@
     },
     "title": "Todos os projetos",
     "transfer": {
+      "exportChanging": "O projeto não parou de mudar e não pôde ser exportado. Interrompa as alterações e tente de novo.",
       "exportFailed": "Não foi possível exportar o projeto. Tente novamente.",
+      "exported": "Exportado",
       "importFailed": "Não foi possível importar o projeto. Tente novamente.",
+      "missingFiles_many": "Os arquivos de {{count}} materiais não estão neste dispositivo e ficaram de fora:",
+      "missingFiles_one": "O arquivo de {{count}} material não está neste dispositivo e ficou de fora:",
+      "missingFiles_other": "Os arquivos de {{count}} materiais não estão neste dispositivo e ficaram de fora:",
       "newer": "Este projeto foi exportado por um Drifting mais recente. Atualize o Drifting primeiro.",
+      "noRoom": "Não há espaço suficiente na nuvem ({{used}} de {{quota}} usados), então o projeto não foi importado. Exclua anexos ou projetos desnecessários e importe de novo.",
       "notProject": "Este não é um projeto exportado do Drifting.",
-      "tooLarge": "Este projeto é grande demais para importar."
+      "tooLarge": "Este projeto é grande demais para importar.",
+      "unreadable": "{{count}} itens não puderam ser lidos e ficaram de fora: {{names}}.",
+      "wholeLibrary": "Este é o backup de uma biblioteca inteira, não de um único projeto. Para usá-lo, vá em Ajustes → Dados locais e clique em “Escolher backup…”."
     },
     "trashEmpty": "Nenhum projeto excluído recentemente.",
     "trashSub": "Os projetos ficam aqui por 30 dias e depois são excluídos permanentemente."
@@ -403,7 +434,7 @@
     "wordsCount": "{{count}} palavras"
   },
   "consentCard": {
-    "crashReports": "O aplicativo envia relatórios de falha sem o texto do manuscrito para ajudar a corrigir problemas. Desative em Configurações → Dados locais → Uso de dados."
+    "crashReports": "O aplicativo envia relatórios de falha para ajudar a corrigir problemas; o de uma falha em um computador pode conter algumas palavras do manuscrito em uso. Desative em Configurações → Dados locais → Uso de dados."
   },
   "customModule": {
     "countOf": "{{name}}: {{count}}"
@@ -485,8 +516,20 @@
   "entrySnapshot": {
     "empty": "Ainda não há snapshots",
     "open": "Snapshots do histórico…",
+    "redoChanged": "Isto mudou depois que a restauração foi desfeita, então essa etapa não pode ser refeita.",
     "save": "Salvar snapshot",
-    "title": "Snapshots do histórico"
+    "title": "Snapshots do histórico",
+    "undoChanged": "Isto mudou depois que o snapshot foi restaurado, então essa etapa não pode ser desfeita. Desfaça de novo para a etapa anterior.",
+    "unreadable": "Não foi possível ler os snapshots. O conteúdo atual não mudou."
+  },
+  "exportShortfall": {
+    "discarded_many": "{{count}} descartadas, não exportadas",
+    "discarded_one": "{{count}} descartada, não exportada",
+    "discarded_other": "{{count}} descartadas, não exportadas",
+    "images_many": "{{count}} imagens não estão neste computador e não foram exportadas:",
+    "images_one": "{{count}} imagem não está neste computador e não foi exportada:",
+    "images_other": "{{count}} imagens não estão neste computador e não foram exportadas:",
+    "undrawn": "Nenhuma fonte instalada tem estes caracteres; no PDF são caixas vazias: {{letters}}"
   },
   "feedback": {
     "attachDiagnostics": "Anexar diagnósticos sem dados sensíveis",
@@ -506,11 +549,13 @@
     "hidePreview": "Ocultar",
     "placeholder": "Um problema ou uma ideia",
     "preview": "Prévia",
+    "retry": "Tentar de novo",
     "send": "Enviar",
     "sendByEmail": "Enviar por e-mail",
     "sending": "Enviando…",
     "sent": "Enviado",
-    "title": "Enviar feedback"
+    "title": "Enviar feedback",
+    "tooLong": "Mais de 5.000 caracteres: longo demais para enviar"
   },
   "fileSheet": {
     "save": "Salvar em arquivo"
@@ -519,6 +564,7 @@
     "bookPlaceholder": "Buscar no livro inteiro…",
     "closeTitle": "Fechar (Esc)",
     "currentPlaceholder": "Buscar no editor atual…",
+    "inTables": "Mais {{count}} em tabelas",
     "nextTitle": "Próximo (Enter)",
     "previousTitle": "Anterior (Shift+Enter)",
     "replace": "Substituir",
@@ -619,8 +665,9 @@
           "writing_day_invalid": "Dias de escrita cuja data ou dispositivo não pôde ser lido não tinham onde ficar e não foram trazidos"
         },
         "lossy": {
+          "act_became_pin": "Os atos viraram marcadores de escala na linha do tempo",
           "align_unsupported": "O texto justificado foi importado alinhado à esquerda",
-          "built_in_relation_type_dropped": "O tipo integrado “Associação” não foi importado",
+          "built_in_relation_kept": "A “Associação” integrada virou uma relação comum de mesmo nome; as relações dela foram mantidas",
           "comment_action_dropped": "As ações do {{product}} descontinuado em comentários (aceitar / recusar) não são mais importadas",
           "comment_priority_dropped": "A prioridade dos comentários não foi importada (os comentários não têm mais prioridade)",
           "entity_link_same_target_overlap": "Quando dois links para o mesmo destino cobriam trechos diferentes do mesmo texto, o último foi mantido",
@@ -645,6 +692,7 @@
           "task_status_follows_tick": "Quando o status da tarefa de um item de lista não batia com a marcação, valeu a marcação; cada caso está listado abaixo",
           "task_todo_link_replaced_by_projection": "Os itens de lista não ligam mais a uma tarefa separada da versão 0.1; mantêm a própria marcação e viram comentários de lista",
           "template_unreadable": "Modelos que não puderam ser lidos não foram importados (os campos antigos ficaram como estavam)",
+          "timeline_opened": "Capítulos muito próximos na linha do tempo foram afastados; a ordem não mudou",
           "unknown_block": "Tipos de parágrafo que a nova versão não reconhece foram importados como parágrafos comuns",
           "unknown_inline": "Objetos em linha que a nova versão não reconhece foram tirados do texto e registrados como estavam no registro da importação",
           "unknown_mark": "Formatação de texto que a nova versão não reconhece: o texto foi mantido e a formatação, removida"
@@ -661,12 +709,31 @@
         },
         "materials_heading": "Materiais da versão 0.1 que não foram trazidos"
       },
+      "failed": {
+        "account_only": "A biblioteca antiga daqui é de uma conta. Entre nessa conta para importar.",
+        "damaged": "O arquivo desta biblioteca 0.1 está danificado e não pode ser lido. O original não foi alterado.",
+        "in_use": "O Drifting antigo ainda está aberto. Feche-o e importe de novo.",
+        "newer": "Esta biblioteca 0.1 é mais nova do que esta versão conhece. Atualize o Drifting e depois importe.",
+        "no_space": "O disco está cheio e a importação não terminou. Libere espaço e importe de novo.",
+        "not_a_library": "Não há nenhuma biblioteca do Drifting 0.1 nesta pasta.",
+        "other": "A importação não terminou. A biblioteca 0.1 não foi alterada; você pode importar de novo."
+      },
       "notice": {
         "carry_on": "Retomar importação",
-        "unfinished": "“{{name}}” não terminou de ser importado"
+        "in_old_cloud": "A nuvem da versão antiga ainda tem livros seus; eles não passam sozinhos. Abra a versão nova em um computador que tinha a antiga, entre nesta conta e importe-os.",
+        "kept_local": "Os projetos de antes do login ficaram neste dispositivo; saia da conta para vê-los. Para colocar um na conta, exporte-o lá, entre e importe-o.",
+        "left_behind": "Este computador ainda tem uma biblioteca da versão antiga; o que ela nunca sincronizou não aparece aqui. Para recuperar: saia da conta, importe-a com “Importar Drifting 0.1”, exporte o projeto, entre e importe-o.",
+        "sign_in": "Seus livros da versão antiga são de uma conta. Entre nessa conta para importá-los.",
+        "unfinished": "“{{name}}” não terminou de ser importado",
+        "unfinished_library": "A biblioteca da versão antiga não terminou de ser importada."
       },
       "refused": {
-        "account_has_books": "Esta conta já tem livros; basta sincronizar."
+        "account_has_books": "Esta conta já teve livros na versão nova, então não dá para importar de novo; os livros da nuvem sincronizam sozinhos. O que a versão antiga deste dispositivo nunca sincronizou não vem junto: para recuperar, saia da conta e importe esta biblioteca com “Escolher pasta”.",
+        "other_account": "Esta biblioteca é de outra conta. Entre nessa conta e depois importe."
+      },
+      "settings": {
+        "clamped": "“{{name}}” era {{old}}, fora do intervalo desta versão; agora é {{new}}.",
+        "font": "A fonte do texto não veio junto: ela tinha sido importada na versão antiga. A fonte padrão é usada no lugar."
       },
       "summary": {
         "account_libraries_left_one": "{{count}} biblioteca de conta na pasta não foi importada",
@@ -685,7 +752,8 @@
       "pending": "Opções de mapeamento necessárias antes da importação",
       "start": "Importar para nova biblioteca",
       "switching": "Abrindo a biblioteca concluída",
-      "title": "Importar para nova biblioteca"
+      "title": "Importar para nova biblioteca",
+      "unreadable": "Estes textos estão danificados na versão antiga e não podem ser lidos:"
     }
   },
   "importDialog": {
@@ -693,6 +761,13 @@
     "chooseFolder": "Escolher pasta",
     "clear": "Limpar",
     "importing": "Importando…",
+    "reasons": {
+      "nameTaken": "Já existe uma entrada com este nome. Mude o título",
+      "notWord": "Não é um documento do Word ou está danificado",
+      "notWritten": "Não foi possível gravar neste projeto",
+      "tooLarge": "O arquivo é grande demais. Divida-o e importe as partes",
+      "unreadable": "Não foi possível ler este arquivo. Verifique se ele ainda existe e se você tem permissão"
+    },
     "start": "Iniciar importação ({{count}})",
     "status": {
       "committed": "importado",
@@ -700,6 +775,7 @@
       "parsing": "analisando",
       "ready": "pronto"
     },
+    "stop": "Parar",
     "summary": {
       "done": "Concluir",
       "failed": "falha",
@@ -707,9 +783,25 @@
     },
     "title": "Importar arquivos",
     "warnings": {
+      "closedFolders_many": "Não foi possível abrir {{count}} pastas; os arquivos delas não estão na lista",
+      "closedFolders_one": "Não foi possível abrir {{count}} pasta; os arquivos dela não estão na lista",
+      "closedFolders_other": "Não foi possível abrir {{count}} pastas; os arquivos delas não estão na lista",
+      "commentsDropped_many": "{{count}} comentários não foram importados",
+      "commentsDropped_one": "{{count}} comentário não foi importado",
+      "commentsDropped_other": "{{count}} comentários não foram importados",
+      "footnotesDropped_many": "{{count}} notas de rodapé não foram importadas",
+      "footnotesDropped_one": "{{count}} nota de rodapé não foi importada",
+      "footnotesDropped_other": "{{count}} notas de rodapé não foram importadas",
+      "formulasDropped_many": "{{count}} fórmulas não foram importadas",
+      "formulasDropped_one": "{{count}} fórmula não foi importada",
+      "formulasDropped_other": "{{count}} fórmulas não foram importadas",
       "imagesDropped_one": "{{count}} imagem não foi importada",
       "imagesDropped_other": "{{count}} imagens não foram importadas",
-      "notUtf8": "Não é texto UTF-8; alguns caracteres foram substituídos"
+      "propertiesDropped": "As propriedades no início do arquivo não foram importadas",
+      "textBoxesDropped_many": "{{count}} caixas de texto não foram importadas",
+      "textBoxesDropped_one": "{{count}} caixa de texto não foi importada",
+      "textBoxesDropped_other": "{{count}} caixas de texto não foram importadas",
+      "unknownEncoding": "A codificação deste arquivo não foi reconhecida; alguns caracteres sairão ilegíveis"
     }
   },
   "k4Book": {
@@ -726,12 +818,16 @@
   },
   "k4Pages": {
     "body": "Texto",
+    "bodyComing": "Este texto ainda está sendo baixado da nuvem.",
+    "bodyFailed": "Não foi possível baixar este texto da nuvem. Uma nova tentativa será feita automaticamente.",
+    "clearGridConfirm": "Limpar todos os nomes de linhas e colunas e textos das células? Estrutura, dimensões e manuscrito serão preservados. É possível desfazer.",
     "entries": "Entradas",
     "h1": "H1",
     "h2": "H2",
     "h3": "H3",
     "invalidValue": "Valor inválido",
     "newPatch": "Novo patch",
+    "notStored": "{{where}} não foi salvo: {{why}}",
     "quote": "Citação",
     "retained": "Conteúdo anterior",
     "rule": "Separador",
@@ -766,6 +862,7 @@
       "damagedOnPhone": "O arquivo da biblioteca está danificado. Envie feedback.",
       "diskFull": "O disco está cheio. Libere algum espaço e abra o Drifting de novo.",
       "inUse": "Outro Drifting está com esta biblioteca aberta. Encerre-o e abra o Drifting de novo.",
+      "missing": "O arquivo da biblioteca não foi encontrado. Restaure de um backup ou crie uma nova biblioteca.",
       "newer": "Uma versão mais recente do Drifting abriu esta biblioteca. Atualize o Drifting primeiro.",
       "noPermission": "O Drifting não consegue ler nem gravar nesta pasta. Verifique as permissões dela.",
       "unknown": "Envie feedback.",
@@ -775,6 +872,7 @@
     "feedbackMessage": "{{title}} ({{code}})",
     "keptBeforeUpgrade": "Uma cópia da biblioteca de antes da atualização foi guardada.",
     "retryUpgrade": "Tentar atualizar novamente",
+    "startOver": "Criar uma nova biblioteca e manter a antiga",
     "title": "Não foi possível abrir a biblioteca",
     "unchanged": "A biblioteca não foi alterada."
   },
@@ -884,7 +982,8 @@
     "owned": "Outra instalação do Drifting usa esta pasta.",
     "readOnly": "As propriedades somente leitura foram restauradas com os valores do projeto.",
     "unknownImage": "A imagem não aponta para um arquivo na biblioteca do projeto. A linha foi importada como texto.",
-    "unsafePath": "O Drifting não pôde acessar com segurança este caminho na pasta do projeto."
+    "unsafePath": "O Drifting não pôde acessar com segurança este caminho na pasta do projeto.",
+    "unwritable": "Não foi possível gravar: o disco está cheio ou não há permissão de gravação."
   },
   "mobileWorkspace": {
     "editorAccessory": {
@@ -1053,6 +1152,14 @@
       "source": "Drifting"
     },
     "empty": "Nenhuma notificação",
+    "gone": {
+      "purged": "“{{title}}” foi excluído definitivamente.",
+      "purgedByAgent": "O Agent excluiu “{{title}}” definitivamente.",
+      "purgedElsewhere": "“{{title}}” foi excluído definitivamente em outro dispositivo.",
+      "trashed": "“{{title}}” foi para Excluídos recentemente.",
+      "trashedByAgent": "O Agent moveu “{{title}}” para Excluídos recentemente.",
+      "trashedElsewhere": "“{{title}}” foi para Excluídos recentemente em outro dispositivo."
+    },
     "markdownFolder": {
       "issue": {
         "empty": "Texto esvaziado; não mesclado, arquivo preservado",
@@ -1072,6 +1179,12 @@
       "source": "Aviso"
     },
     "remove": "Remover",
+    "rescued": {
+      "lost": "Excluído definitivamente, junto com alterações que ainda não tinham sido sincronizadas: {{titles}}.",
+      "outermost": "“{{from}}” foi excluído definitivamente. O que outro dispositivo estava escrevendo ali continua aqui, agora no nível superior: {{titles}}.",
+      "under": "“{{from}}” foi excluído definitivamente. O que outro dispositivo estava escrevendo ali continua aqui, agora em “{{home}}”: {{titles}}."
+    },
+    "settingsUnreadable": "Não foi possível ler o arquivo de ajustes, e os ajustes padrão estão em uso. O arquivo antigo foi mantido como “{{file}}”.",
     "shareComments": {
       "source": "Comentário de leitor"
     },
@@ -1123,7 +1236,6 @@
     "addColumnShort": "Coluna",
     "addRowShort": "Linha",
     "clear": "Limpar",
-    "clearConfirm": "Limpar todos os nomes de linhas e colunas e textos das células? Estrutura, dimensões e manuscrito serão preservados. Não é possível desfazer.",
     "clearTitle": "Limpar conteúdo do planejamento narrativo",
     "columnPlaceholder": "Coluna",
     "deleteClears": "Limpa {{count}} células",
@@ -1506,6 +1618,19 @@
         "secretHint": "Valores secretos ficam apenas no chaveiro do sistema. Deixe um valor existente vazio para mantê-lo.",
         "title": "Extensões MCP",
         "transport": "Transporte",
+        "trouble": {
+          "address": "Este endereço não pode ser usado. Um endereço público precisa de https; http só serve para um servidor neste dispositivo.",
+          "changed": "A configuração acabou de mudar. Abra de novo para ver.",
+          "closed": "A conexão caiu. Reconecte para usar de novo.",
+          "credential": "Não foi possível ler o valor secreto guardado. Edite o servidor e digite-o de novo.",
+          "entries": "Escreva um NAME=value por linha para variáveis e cabeçalhos, sem repetir nomes.",
+          "name": "Dê um nome a ele, não muito longo.",
+          "other": "Não funcionou ({{detail}}).",
+          "silent": "Não respondeu.",
+          "start": "Não foi possível iniciar. Confira o executável, os argumentos e a pasta de trabalho; os caminhos devem ser absolutos.",
+          "tools": "Está conectado, mas não foi possível ler a lista de ferramentas.",
+          "unreachable": "Não foi possível conectar. Confira o endereço ou o comando e, se precisar de chave, os valores secretos."
+        },
         "url": "Endpoint MCP"
       },
       "mcpAccess": {
@@ -1518,7 +1643,7 @@
         "create": "Criar conexão",
         "installed": "{{client}} configurado. Reabra o cliente ou reinicie seu servidor MCP para carregar a conexão; siga as aprovações de ferramentas no primeiro uso.",
         "installedLeftover": "{{client}} configurado e suas conexões anteriores por livro revogadas, mas uma das entradas do cliente mudou ou não pôde ser atualizada; remova no cliente a entrada antiga que começa com drifting_.",
-        "local": "Apenas acesso local. Mantenha Drifting aberto; o acesso pausa enquanto você está na estante. Revogar bloqueia novas solicitações imediatamente; alterações confirmadas permanecem.",
+        "local": "Apenas acesso local. Mantenha Drifting aberto; o acesso pausa enquanto você está em “Todos os projetos”. Revogar bloqueia novas solicitações imediatamente; alterações confirmadas permanecem.",
         "manual": "Outros clientes · Configuração manual",
         "name": "Nome da conexão",
         "reinstall": "Reconfigurar",
@@ -1548,7 +1673,6 @@
       "conversationsTurns": "Conversas / turnos",
       "deleteConversation": "Excluir esta conversa",
       "history": "Histórico de conversas",
-      "historyDesc": "Todas as conversas do Agent deste projeto. A exclusão é recuperável e sincroniza com o histórico à direita sem afetar outros projetos.",
       "month": "Este mês",
       "noHistory": "Ainda não há conversas. Envie uma mensagem ao Agent para começar.",
       "noProjectHistory": "Abra um projeto para gerenciar o histórico de conversas.",
@@ -1651,16 +1775,16 @@
       "entity_link_style_prose": "Texto",
       "flow": "Fluxo de escrita",
       "font_error_empty": "Este arquivo de fonte está vazio.",
-      "font_error_format": "Apenas arquivos TTF, OTF, WOFF e WOFF2 são aceitos.",
+      "font_error_format": "Apenas arquivos TTF e OTF são aceitos.",
       "font_error_invalid": "Não foi possível decodificar o arquivo. Escolha uma fonte regular ou variável válida.",
       "font_error_size": "O arquivo de fonte deve ter no máximo 64 MB.",
       "font_import": "Importar fonte",
       "font_import_done": "A fonte foi salva neste dispositivo e aplicada ao conteúdo escrito.",
-      "font_import_help": "Aceita fontes regulares ou variáveis TTF, OTF, WOFF e WOFF2 de até 64 MB.",
+      "font_import_help": "Aceita fontes regulares ou variáveis TTF e OTF de até 64 MB.",
       "font_remove": "Remover",
       "font_remove_done": "A cópia da fonte armazenada pelo aplicativo foi removida.",
       "font_replace": "Substituir",
-      "font_scope_desc": "Aplica-se ao texto, títulos, resumos, textos longos de entidades, campos, alterações, referências e prévia tipográfica. Interface, barras laterais, diálogos e cartões usam a fonte sem serifa comum. A escolha é local e não integra o conteúdo sincronizado pelo SyncEngine.",
+      "font_scope_desc": "Aplica-se ao texto e à prévia tipográfica. Títulos, resumos, campos, barras laterais e diálogos mantêm a fonte deles. Fica salvo só neste dispositivo e não sincroniza com a conta.",
       "font_size": "Tamanho da fonte",
       "font_size_desc": "Só afeta o editor; a exportação não muda.",
       "font_source": "Fonte do conteúdo",
@@ -1839,14 +1963,15 @@
     "privacy": {
       "copyDiagnostics": "Copiar resumo",
       "crashLogs": "Enviar diagnósticos de falha automaticamente",
-      "crashLogsDesc": "Envia ao mantenedor locais de erros sem dados sensíveis, versão e plataforma para diagnosticar falhas. Não inclui texto do manuscrito e pode ser desativado a qualquer momento.",
+      "crashReportsDesc": "Envia ao mantenedor o local dos erros, a versão e o sistema para diagnosticar falhas, sem seu nome de usuário nem as variáveis de ambiente. Em um computador, o relatório de uma falha leva um pequeno trecho da memória, que pode conter algumas palavras do manuscrito em uso. Pode ser desativado a qualquer momento.",
       "dataUsage": "Uso de dados",
       "diagnostics": "Resumo de diagnóstico sem dados sensíveis",
       "diagnosticsCopied": "Resumo de diagnóstico sem dados sensíveis copiado.",
       "diagnosticsCopyFailed": "Não foi possível escrever na área de transferência. A permissão pode estar indisponível.",
       "diagnosticsDesc": "Copia versão, plataforma, disponibilidade de funções, contagens e categorias de erros de sincronização e status de atualização. Sem manuscrito, credenciais, identificadores de projeto ou caminhos absolutos; nunca é enviado automaticamente.",
       "fullPolicy": "Ver política de privacidade completa",
-      "noteLocal": "Esta compilação nunca contata um servidor Drifting; seu trabalho fica neste dispositivo. Solicitações de IA vão diretamente ao provedor escolhido, sob os termos de dados e treinamento dele. Extensões MCP remotas adicionadas também usam a rede."
+      "noteLocal": "Esta compilação nunca contata um servidor Drifting; seu trabalho fica neste dispositivo. Solicitações de IA vão diretamente ao provedor escolhido, sob os termos de dados e treinamento dele. Extensões MCP remotas adicionadas também usam a rede.",
+      "note_account": "Seu trabalho é salvo primeiro neste dispositivo. Só chega ao servidor Drifting ao conectar Hosted (projetos e recursos originais). Com a sincronização, preferências de aparência, tipografia e atalhos acompanham sua conta. Feedback enviado e diagnósticos de falha, se ativados acima, chegam ao mantenedor. Solicitações de IA vão diretamente ao provedor escolhido, sem passar pelo Drifting, sob os termos de dados e treinamento dele. Extensões MCP remotas adicionadas também usam a rede."
     },
     "rail": {
       "about_app": "Sobre o Drifting",
@@ -1864,10 +1989,11 @@
           "invalid": "Este arquivo não é um backup válido do Drifting ou está danificado. A biblioteca atual não foi alterada.",
           "legacy": "Este é um backup do Drifting 0.1, que é lido por “Importar · Drifting 0.1”, e a importação não pôde começar agora. A biblioteca atual não foi alterada.",
           "newer": "Este backup foi criado numa versão mais recente do Drifting. Atualize o aplicativo antes de restaurá-lo.",
+          "noSpace": "Não há espaço suficiente no disco e a operação não terminou. A biblioteca atual não foi alterada. Libere algum espaço e tente de novo.",
           "unknown": "A operação não foi concluída e a biblioteca atual não foi alterada: {{detail}}"
         },
         "exportButton": "Exportar backup…",
-        "exportDesc": "Reúne os bancos de todos os projetos, imagens e PDFs originais num arquivo .drifting, para restaurar ou mudar de computador.",
+        "exportContents": "Reúne todos os projetos, com as imagens e os PDFs originais, em um único arquivo .drifting. Serve para restaurar ou para levar a outro computador. Ajustes como tema, tamanho do texto e atalhos não vão junto.",
         "exportTitle": "Backup da biblioteca",
         "exported": "“{{file}}” foi salvo.",
         "exporting": "Fazendo backup…",
@@ -1879,9 +2005,11 @@
         "restoreConfirm": "Substituir a biblioteca atual por “{{file}}”.\n\nCriado em: {{date}}\nConteúdo: {{summary}}\nProjetos: {{projects}}\n\nUma cópia prévia da biblioteca atual será salva e poderá ser aberta em “Abrir cópias anteriores à restauração”. O Drifting será recarregado ao terminar.",
         "restoreConfirmButton": "Substituir e restaurar",
         "restoreDesc": "Substitui a biblioteca atual por um backup .drifting. Antes, uma cópia da biblioteca atual é salva.",
+        "restoreSynced": "Esta biblioteca é sincronizada com a sua conta: depois de restaurada, ela é mesclada com a nuvem e as alterações feitas após o backup voltam.",
         "restoreTitle": "Restaurar de um backup",
         "restoring": "Restaurando…",
-        "summary": "{{projects}} projetos, {{assets}} arquivos de recursos, {{size}}."
+        "summary": "{{projects}} projetos, {{assets}} arquivos de recursos, {{size}}.",
+        "unreadable": "{{count}} itens não puderam ser lidos e não estão no backup: {{names}}."
       },
       "import_files": "Importar",
       "import_files_desc": "De Word (.docx), Markdown ou texto simples.",
@@ -1909,7 +2037,9 @@
         "turnOff": "Desativar pasta Markdown",
         "turnOn": "Ativar"
       },
-      "select_file": "Escolher arquivo…"
+      "select_file": "Escolher arquivo…",
+      "synced_sub": "Exporte uma cópia legível quando quiser.",
+      "synced_title": "Seu trabalho fica neste dispositivo e é sincronizado com sua conta."
     },
     "update": {
       "channel_desc": "Apple Silicon · macOS 13 ou posterior",
@@ -1921,6 +2051,7 @@
       "downloading_progress": "Baixando e verificando… {{progress}}%",
       "install_failed": "Não foi possível instalar o Drifting {{version}} quando você saiu da última vez. Esta versão não mudou; será tentado de novo na próxima saída.",
       "install_failed_admin": "Não foi possível instalar o Drifting {{version}} quando você saiu: a pasta onde o Drifting está não pode ser gravada. Esta versão não mudou.",
+      "install_failed_read_only": "Não foi possível instalar o Drifting {{version}} quando você saiu da última vez: o Drifting foi aberto direto da imagem de disco. Arraste-o para a pasta Aplicativos e abra-o por lá.",
       "interrupted": "A atualização não terminou de baixar e foi descartada. Ela será baixada de novo na próxima verificação.",
       "local_error": "Não foi possível salvar a atualização neste computador, e ela foi interrompida. Esta versão continua funcionando.",
       "no_update": "Você está atualizado.",
@@ -1937,6 +2068,7 @@
   "shell_ui": {
     "add_fact": "Adicionar campo",
     "back_plain": "Voltar",
+    "disk_full": "o disco está cheio e há palavras ainda não salvas. Libere espaço e saia de novo.",
     "empty_book_hint": "Crie uma entrada e escreva texto para ler o livro completo aqui.",
     "empty_book_title": "Ainda não há texto",
     "fact_key_placeholder": "Nome (ex.: Subtítulo, Gênero)",
@@ -1944,6 +2076,7 @@
     "find_results": "Ocorrências",
     "hosted_purge_note": "Exclui permanentemente deste dispositivo e de todos os dispositivos sincronizados na nuvem.",
     "hosted_trash_note": "Remove deste dispositivo e da nuvem; recuperável por 30 dias em Excluídos Recentemente.",
+    "link_not_found": "O destino deste link não foi encontrado",
     "menu_about": "Sobre {{app}}",
     "menu_bring_all_to_front": "Trazer Todas para a Frente",
     "menu_close_window": "Fechar Janela",
@@ -1967,6 +2100,9 @@
     "pick_relation_target": "Conectando de “{{name}}” — clique em outra entrada (Esc para cancelar)",
     "preparing_samples": "Preparando projetos de exemplo…",
     "project_facts": "Dados do projeto",
+    "quit_stopped": "O Drifting não foi encerrado: {{why}}",
+    "quit_unsaved": "Sair sem salvar",
+    "quitting": "Saindo…",
     "search_hint": "Digite para pesquisar em todo o projeto",
     "search_placeholder": "Pesquisar títulos, textos, campos e arquivos…",
     "single_column": "Voltar a uma coluna",
@@ -1974,6 +2110,7 @@
     "templates_plain": "Modelos",
     "toggle_comment_marks": "Mostrar marcas de comentário",
     "toggle_entity_links": "Links de entradas interativos",
+    "undo_kept": "O que mudou depois ficou como está",
     "unpin_island": "Desafixar posição",
     "unsplit": "Fechar divisão",
     "words_short": "{{count}} p."
@@ -2150,7 +2287,6 @@
   },
   "topTimeline": {
     "closeTab": "Fechar aba",
-    "newEntity": "Criar entidade",
     "untitled": {
       "library_item": "Material sem título"
     }
@@ -2196,7 +2332,8 @@
     "sourceDefault": "Valor padrão",
     "sourceOverride": "Substituição · {{name}}",
     "sourceTemplate": "Modelo · {{name}} · {{level}}",
-    "thisLevel": "Este nível"
+    "thisLevel": "Este nível",
+    "titleTaken": "Não foi salvo: “{{name}}” já é um nome ou apelido de “{{other}}”."
   },
   "v3Review": {
     "backToReview": "Voltar à revisão",
@@ -2205,10 +2342,13 @@
     "commentFromHeader": "Comentário · {{where}}",
     "commentFromSimple": "Comentário",
     "drawRegionComment": "Selecionar área e comentar",
+    "dropWords": "Descartar",
+    "goneElsewhere": "Este comentário foi excluído em outro lugar.",
     "groupEntry": "Por entrada",
     "handToAgent": "Passar ao Agent",
     "jumpToPlace": "Ir ao local",
     "noteForAgent": "Nota para Agent…",
+    "oneEntryOnly": "Um comentário só pode ficar no texto de uma entrada.",
     "openConversation": "Abrir conversa",
     "originAgent": "Agent",
     "originManual": "Manual",
@@ -2219,6 +2359,7 @@
     "regionPlace": "Área",
     "regionPlacePaged": "Página {{page}}",
     "retarget": "Alterar destino…",
+    "saveAsNew": "Salvar como novo",
     "sortNewest": "Mais recentes",
     "sortOldest": "Mais antigos",
     "sortPosition": "Por posição",
@@ -2226,6 +2367,7 @@
     "taskEditInProse": "Edite os itens da lista no manuscrito",
     "unbindTarget": "Desvincular destino",
     "unlocated": "Local original não encontrado",
+    "unsavedComment": "Há um comentário não salvo na revisão. Resolva-o primeiro.",
     "viewOriginal": "Ver original",
     "wholeFile": "Arquivo inteiro",
     "writeComment": "Escrever comentário"
@@ -2342,7 +2484,7 @@
     "resize": "Ajustar comprimento",
     "restoreHiddenLanes": "Mostrar faixas ocultas ({{count}})",
     "ruler": "Régua de escala",
-    "rulerLayer": "Camada {{n}}",
+    "rulerLayer": "Nº {{n}}",
     "showMinimap": "Mostrar minimapa",
     "view_actions": "Ações da visualização",
     "views": "Visualizações"
@@ -2358,6 +2500,7 @@
     "alignLeft": "Esquerda",
     "alignRight": "Direita",
     "allFolders": "Tudo",
+    "cannotOpen": "Não é possível abrir este arquivo.",
     "clearField": "Limpar",
     "collapseAll": "Recolher tudo",
     "currentSection": "Atual",
@@ -2367,8 +2510,11 @@
     "fileCount_one": "{{count}} arquivo",
     "fileCount_other": "{{count}} arquivos",
     "findFile": "Buscar arquivo",
+    "gone": "O arquivo não está mais aqui",
     "itemCount_one": "{{count}} item",
     "itemCount_other": "{{count}} itens",
+    "keptElsewhere": "Passa de 64 MB: não é sincronizado e o arquivo está em outro dispositivo.",
+    "keptHere": "Passa de 64 MB: não é sincronizado e está só neste dispositivo.",
     "kindImage": "Imagem",
     "kindPdf": "PDF",
     "layoutFeatured": "Destaque",
@@ -2376,11 +2522,15 @@
     "layoutList": "Lista",
     "libraryRoot": "Biblioteca",
     "locateInLibrary": "Mostrar na biblioteca",
+    "lockedPdf": "Este PDF tem senha e não pode ser aberto aqui.",
     "mediaCaptionPlaceholder": "Legenda",
     "moveToFolder": "Mover para pasta",
     "moveToTrash": "Mover para Apagados",
     "newFolder": "Nova pasta",
     "newSubfolder": "Nova subpasta",
+    "notCopied": "Nada foi copiado.",
+    "notPasted": "Nada foi colado.",
+    "notPictureOrPdf": "não é uma imagem nem um PDF",
     "open": "Abrir",
     "openInSystem": "Abrir no sistema",
     "otherSection": "Outros",
@@ -2401,8 +2551,10 @@
     "sizeMedium": "Médio",
     "sizeSmall": "Pequeno",
     "slashImageOrPdf": "Imagem ou PDF…",
+    "someSkipped": "{{count}} arquivos não foram adicionados: {{names}}",
     "topLevel": "Nível superior",
     "trashSection": "Apagados",
+    "unreadable": "a imagem está danificada",
     "usageCount_one": "{{count}} local",
     "usageCount_other": "{{count}} locais",
     "usedIn": "Usado em",
@@ -2448,9 +2600,12 @@
     "description": "Descrição",
     "direction": "Unidirecional ou bidirecional",
     "duplicatePair": "“{{pair}}” já está em outra linha.",
+    "find": "Buscar relações ou entradas",
+    "gone": "Esta relação já foi excluída.",
     "kinds_one": "{{count}} relação",
     "kinds_other": "{{count}} relações",
     "newRelation": "Nova relação",
+    "noneHere": "Nenhuma relação com algo desta página.",
     "pairs_one": "{{count}} par",
     "pairs_other": "{{count}} pares",
     "removeEntry": "Remover “{{name}}”",
@@ -2466,58 +2621,58 @@
     "relation": "Relação"
   },
   "v5Stats": {
-    "activeDays30": "Active (30d)",
-    "activityHeatmap": "Writing activity",
-    "averageLine": "Avg",
-    "avgParagraph": "Avg paragraph",
-    "bestDay": "Best day",
+    "activeDays30": "Ativos (30 d)",
+    "activityHeatmap": "Atividade de escrita",
+    "averageLine": "Média",
+    "avgParagraph": "Parágrafo médio",
+    "bestDay": "Melhor dia",
     "childrenAggregate": "Resumo dos itens",
     "coreEntries": "Entradas centrais",
-    "cumulativeGrowth": "Cumulative growth",
-    "dailyTargetLine": "Daily target",
-    "dailyTrend": "Daily output",
-    "daysHit": "{{hit}} / {{total}} days",
-    "entriesCount": "{{count}} entries",
+    "cumulativeGrowth": "Crescimento acumulado",
+    "dailyTargetLine": "Meta diária",
+    "dailyTrend": "Produção diária",
+    "daysHit": "{{hit}} / {{total}} dias",
+    "entriesCount": "{{count}} entradas",
     "entryCoordinates": "Coordenadas",
-    "etaDays": "~{{days}} days at recent pace ({{date}})",
-    "etaNoPace": "No recent daily output yet",
-    "etaTargetReached": "Target reached",
+    "etaDays": "~{{days}} dias no ritmo recente ({{date}})",
+    "etaNoPace": "Ainda não há produção recente",
+    "etaTargetReached": "Meta alcançada",
     "groupRhythm": "Ritmo por grupo",
-    "headingsCount": "Headings",
+    "headingsCount": "Títulos",
     "inboundLinks": "Referenciado por",
-    "lengthDistribution": "Length distribution",
-    "longestStreak": "Longest streak",
-    "meanWords": "Mean",
-    "medianWords": "Median",
+    "lengthDistribution": "Distribuição de tamanho",
+    "longestStreak": "Maior sequência",
+    "meanWords": "Média",
+    "medianWords": "Mediana",
     "membershipDistribution": "Onde aparecem",
     "outboundLinks": "Referências",
-    "paragraphsCount": "Paragraphs",
+    "paragraphsCount": "Parágrafos",
     "projectOverview": "Visão geral do projeto",
-    "projectedEta": "Projected finish",
-    "range30d": "30d",
-    "range365d": "365d",
-    "range90d": "90d",
-    "readingHoursMinutes": "~{{hours}}h {{minutes}}m",
+    "projectedEta": "Conclusão prevista",
+    "range30d": "30 d",
+    "range365d": "365 d",
+    "range90d": "90 d",
+    "readingHoursMinutes": "~{{hours}} h {{minutes}} min",
     "readingMinutes": "~{{minutes}} min",
-    "readingTime": "Reading time",
-    "rollingAvg7": "7-day avg",
-    "scopeCurrent": "Current",
-    "scopeProject": "Project",
-    "shareOfTotal": "{{pct}}% of total",
-    "structureDensity": "Structure & reading",
-    "targetHitRate": "Target hit rate",
+    "readingTime": "Tempo de leitura",
+    "rollingAvg7": "Média de 7 dias",
+    "scopeCurrent": "Atual",
+    "scopeProject": "Projeto",
+    "shareOfTotal": "{{pct}}% do total",
+    "structureDensity": "Estrutura e leitura",
+    "targetHitRate": "Metas cumpridas",
     "templatesTotal": "Modelos",
     "unreferencedNote": "Ainda não mencionado no texto",
-    "vsAvg": "{{delta}} vs avg",
-    "weekdayDistribution": "By weekday",
-    "weekdayFri": "Fri",
-    "weekdayMon": "Mon",
-    "weekdaySat": "Sat",
-    "weekdaySun": "Sun",
-    "weekdayThu": "Thu",
-    "weekdayTue": "Tue",
-    "weekdayWed": "Wed",
-    "wordTargetLine": "Word target"
+    "vsAvg": "{{delta}} em relação à média",
+    "weekdayDistribution": "Por dia da semana",
+    "weekdayFri": "sex",
+    "weekdayMon": "seg",
+    "weekdaySat": "sáb",
+    "weekdaySun": "dom",
+    "weekdayThu": "qui",
+    "weekdayTue": "ter",
+    "weekdayWed": "qua",
+    "wordTargetLine": "Meta de palavras"
   },
   "v5Tour": {
     "agent": {

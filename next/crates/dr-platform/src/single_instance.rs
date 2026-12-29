@@ -11,6 +11,10 @@
 //!   lets the first take the foreground, and exits. The primary reads each
 //!   message on a background thread and hands the arguments on (to
 //!   `DeepLinks::push_args`, which keeps only our links).
+//!   A primary that has begun to quit ([`set_leaving`], the named event
+//!   `Local\<instance name>.instance.leaving`) opens no window any more, and
+//!   one ended from the Task Manager never reads its message, so a later
+//!   launch waits for it to go and becomes the primary itself.
 //!
 //! The pipe takes local clients only, uses the default security descriptor
 //! (only this user, administrators and SYSTEM may write), and is created with
@@ -28,6 +32,8 @@
 
 // The message format is tested everywhere; only Windows sends it.
 #![cfg_attr(not(windows), allow(dead_code))]
+
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
@@ -96,6 +102,68 @@ impl Primary {
     }
 }
 
+/// Says that this process, when it is the primary, is quitting (or, after a
+/// quit that could not be prepared, that it stays): launches from now on
+/// wait for it to go instead of handing it their arguments.
+pub fn set_leaving(leaving: bool) {
+    #[cfg(windows)]
+    windows_impl::set_leaving(leaving);
+    #[cfg(not(windows))]
+    let _ = leaving;
+}
+
+/// What a later launch can do about the copy that is running.
+trait Running {
+    /// Becomes the primary, when that copy has gone.
+    fn take_over(&mut self) -> bool;
+    fn is_leaving(&mut self) -> bool;
+    /// Hands it the arguments; false when it did not take them now.
+    fn send(&mut self) -> bool;
+    /// Whether it goes within `time` of having been handed them.
+    fn goes_within(&mut self, time: Duration) -> bool;
+    fn pause(&mut self, time: Duration);
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Settled {
+    TookOver,
+    Forwarded,
+    Failed,
+}
+
+const STEP: Duration = Duration::from_millis(50);
+/// The primary may be between two pipe instances, or still starting.
+const SEND_TRIES: u32 = 20;
+/// A process ended from the Task Manager is gone within about 0.3 s.
+const AFTER_SENDING: Duration = Duration::from_secs(1);
+/// Quitting with an update waits for Defender to read the installer: 23 s on
+/// a busy machine.
+const LONGEST_QUIT: Duration = Duration::from_secs(60);
+
+fn settle(running: &mut impl Running) -> Settled {
+    let (mut waited, mut refused) = (Duration::ZERO, 0);
+    while waited < LONGEST_QUIT {
+        if running.take_over() {
+            return Settled::TookOver;
+        }
+        if !running.is_leaving() {
+            if running.send() {
+                if !running.goes_within(AFTER_SENDING) && !running.is_leaving() {
+                    return Settled::Forwarded;
+                }
+            } else {
+                refused += 1;
+                if refused == SEND_TRIES {
+                    break;
+                }
+            }
+        }
+        running.pause(STEP);
+        waited += STEP;
+    }
+    Settled::Failed
+}
+
 /// Becomes the primary, or forwards `args` (without the program name) to it.
 pub fn acquire(identity: &Identity, args: &[String]) -> Instance {
     #[cfg(windows)]
@@ -115,27 +183,34 @@ mod windows_impl {
 
     use windows::Win32::Foundation::{
         CloseHandle, ERROR_ALREADY_EXISTS, ERROR_MORE_DATA, ERROR_PIPE_CONNECTED, GENERIC_WRITE,
-        GetLastError, HANDLE, INVALID_HANDLE_VALUE,
+        GetLastError, HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0,
     };
     use windows::Win32::Storage::FileSystem::{
         CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_NONE,
         OPEN_EXISTING, PIPE_ACCESS_INBOUND, ReadFile, WriteFile,
     };
     use windows::Win32::System::Pipes::{
-        ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_READMODE_MESSAGE,
-        PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_MESSAGE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
-        WaitNamedPipeW,
+        ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeServerProcessId,
+        PIPE_READMODE_MESSAGE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_MESSAGE,
+        PIPE_UNLIMITED_INSTANCES, PIPE_WAIT, WaitNamedPipeW,
     };
     use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
-    use windows::Win32::System::Threading::{CreateMutexW, GetCurrentProcessId};
+    use windows::Win32::System::Threading::{
+        CreateEventW, CreateMutexW, GetCurrentProcessId, OpenEventW, OpenProcess,
+        PROCESS_SYNCHRONIZE, ResetEvent, SYNCHRONIZATION_SYNCHRONIZE, SetEvent,
+        WaitForSingleObject,
+    };
     use windows::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow};
     use windows::core::PCWSTR;
 
-    use super::{Instance, MAX_MESSAGE_BYTES, Primary, decode, encode};
+    use super::{Instance, MAX_MESSAGE_BYTES, Primary, Running, Settled, decode, encode, settle};
     use crate::identity::Identity;
 
     /// The mutex lives as long as the process; the OS releases it on exit.
     static MUTEX: OnceLock<isize> = OnceLock::new();
+    /// The primary's event, set while it is quitting; it goes with the
+    /// process too.
+    static LEAVING: OnceLock<isize> = OnceLock::new();
 
     pub(super) struct PipeName(Vec<u16>);
 
@@ -153,7 +228,15 @@ mod windows_impl {
         )))
     }
 
-    pub(super) fn acquire(identity: &Identity, args: &[String]) -> Instance {
+    fn leaving_name(identity: &Identity) -> Vec<u16> {
+        wide(&format!(
+            r"Local\{}.instance.leaving",
+            identity.instance_name()
+        ))
+    }
+
+    /// Takes the mutex; false when another process has it.
+    fn claim(identity: &Identity) -> bool {
         let name = wide(&format!(r"Local\{}.instance", identity.instance_name()));
         // SAFETY: `name` is NUL-terminated and outlives the call.
         let mutex = unsafe { CreateMutexW(None, true, PCWSTR::from_raw(name.as_ptr())) };
@@ -162,23 +245,52 @@ mod windows_impl {
         match mutex {
             Ok(handle) if !already => {
                 let _ = MUTEX.set(handle.0 as isize);
-                Instance::Primary(Primary {
-                    pipe: pipe_name(identity),
-                })
             }
             Ok(handle) => {
                 // SAFETY: our own handle to the existing mutex.
                 let _ = unsafe { CloseHandle(handle) };
-                forward(&pipe_name(identity), args)
+                return false;
             }
             // Without a mutex there is no way to tell; carry on alone.
-            Err(_) => Instance::Primary(Primary {
-                pipe: pipe_name(identity),
-            }),
+            Err(_) => {}
         }
+        let name = leaving_name(identity);
+        // SAFETY: `name` is NUL-terminated and outlives the call; the event
+        // stays open for as long as the process lives.
+        unsafe {
+            if let Ok(event) = CreateEventW(None, true, false, PCWSTR::from_raw(name.as_ptr())) {
+                // A launch looking at the last primary's still held it open.
+                let _ = ResetEvent(event);
+                let _ = LEAVING.set(event.0 as isize);
+            }
+        }
+        true
     }
 
-    fn forward(pipe: &PipeName, args: &[String]) -> Instance {
+    pub(super) fn set_leaving(leaving: bool) {
+        let Some(event) = LEAVING.get() else {
+            return;
+        };
+        let event = HANDLE(*event as *mut _);
+        // SAFETY: the primary's own event, never closed.
+        let _ = unsafe {
+            if leaving {
+                SetEvent(event)
+            } else {
+                ResetEvent(event)
+            }
+        };
+    }
+
+    pub(super) fn acquire(identity: &Identity, args: &[String]) -> Instance {
+        let primary = || {
+            Instance::Primary(Primary {
+                pipe: pipe_name(identity),
+            })
+        };
+        if claim(identity) {
+            return primary();
+        }
         let Some(message) = encode(args) else {
             return Instance::ForwardFailed;
         };
@@ -186,35 +298,98 @@ mod windows_impl {
         // foreground from the user's click.
         // SAFETY: no pointers involved.
         let _ = unsafe { AllowSetForegroundWindow(ASFW_ANY) };
-        // The primary may be between two pipe instances, or still starting.
-        for _ in 0..20 {
-            // SAFETY: the name is NUL-terminated and outlives the calls; the
-            // handle is closed below.
+        let mut running = Other {
+            identity,
+            pipe: pipe_name(identity),
+            message,
+            process: None,
+        };
+        let settled = settle(&mut running);
+        if let Some(process) = running.process {
+            // SAFETY: our own handle, not used again.
+            let _ = unsafe { CloseHandle(process) };
+        }
+        match settled {
+            Settled::TookOver => primary(),
+            Settled::Forwarded => Instance::Forwarded,
+            Settled::Failed => Instance::ForwardFailed,
+        }
+    }
+
+    /// The copy that holds the mutex.
+    struct Other<'a> {
+        identity: &'a Identity,
+        pipe: PipeName,
+        message: Vec<u8>,
+        /// Its process, once it has been handed the arguments.
+        process: Option<HANDLE>,
+    }
+
+    impl Running for Other<'_> {
+        fn take_over(&mut self) -> bool {
+            claim(self.identity)
+        }
+
+        fn is_leaving(&mut self) -> bool {
+            let name = leaving_name(self.identity);
+            // SAFETY: `name` is NUL-terminated and outlives the call; the
+            // handle is closed here.
             unsafe {
-                if let Ok(handle) = CreateFileW(
-                    PCWSTR::from_raw(pipe.0.as_ptr()),
+                let Ok(event) = OpenEventW(
+                    SYNCHRONIZATION_SYNCHRONIZE,
+                    false,
+                    PCWSTR::from_raw(name.as_ptr()),
+                ) else {
+                    return false;
+                };
+                let set = WaitForSingleObject(event, 0) == WAIT_OBJECT_0;
+                let _ = CloseHandle(event);
+                set
+            }
+        }
+
+        fn send(&mut self) -> bool {
+            // SAFETY: the name is NUL-terminated and outlives the calls; the
+            // pipe's handle is closed below, the process's in `acquire` or
+            // when another takes its place.
+            unsafe {
+                let Ok(handle) = CreateFileW(
+                    PCWSTR::from_raw(self.pipe.0.as_ptr()),
                     GENERIC_WRITE.0,
                     FILE_SHARE_NONE,
                     None,
                     OPEN_EXISTING,
                     FILE_FLAGS_AND_ATTRIBUTES(0),
                     None,
-                ) {
-                    let mut written = 0_u32;
-                    let sent = WriteFile(handle, Some(&message), Some(&mut written), None).is_ok()
-                        && written as usize == message.len();
-                    let _ = CloseHandle(handle);
-                    return if sent {
-                        Instance::Forwarded
-                    } else {
-                        Instance::ForwardFailed
-                    };
+                ) else {
+                    let _ = WaitNamedPipeW(PCWSTR::from_raw(self.pipe.0.as_ptr()), 100);
+                    return false;
+                };
+                let mut pid = 0_u32;
+                let process = GetNamedPipeServerProcessId(handle, &mut pid)
+                    .and_then(|()| OpenProcess(PROCESS_SYNCHRONIZE, false, pid))
+                    .ok();
+                if let Some(before) = std::mem::replace(&mut self.process, process) {
+                    let _ = CloseHandle(before);
                 }
-                let _ = WaitNamedPipeW(PCWSTR::from_raw(pipe.0.as_ptr()), 100);
+                let mut written = 0_u32;
+                let sent = WriteFile(handle, Some(&self.message), Some(&mut written), None).is_ok()
+                    && written as usize == self.message.len();
+                let _ = CloseHandle(handle);
+                sent
             }
-            std::thread::sleep(std::time::Duration::from_millis(50));
         }
-        Instance::ForwardFailed
+
+        fn goes_within(&mut self, time: std::time::Duration) -> bool {
+            // SAFETY: our own handle to that process.
+            self.process.is_some_and(|process| unsafe {
+                WaitForSingleObject(process, time.as_millis() as u32) == WAIT_OBJECT_0
+            })
+        }
+
+        fn pause(&mut self, time: std::time::Duration) {
+            std::thread::sleep(time);
+        }
     }
 
     pub(super) fn listen(pipe: PipeName, on_args: impl Fn(Vec<String>) + Send + 'static) {
@@ -304,6 +479,103 @@ mod tests {
         assert_eq!(decode(br#"{"drifting.instance":2,"args":[]}"#), None);
         assert_eq!(decode(br#"{"args":["x"]}"#), None);
         assert!(encode(&["x".repeat(MAX_MESSAGE_BYTES)]).is_none());
+    }
+
+    /// The running copy, by what happens to it over time.
+    #[derive(Default)]
+    struct Copy {
+        now: Duration,
+        goes_at: Option<Duration>,
+        /// Begins to quit, and (a quit that could not be prepared) stays.
+        leaves: Option<(Duration, Option<Duration>)>,
+        listens_from: Duration,
+        handed: Vec<Duration>,
+    }
+
+    impl Running for Copy {
+        fn take_over(&mut self) -> bool {
+            self.goes_at.is_some_and(|at| self.now >= at)
+        }
+        fn is_leaving(&mut self) -> bool {
+            self.leaves.is_some_and(|(from, until)| {
+                self.now >= from && until.is_none_or(|until| self.now < until)
+            })
+        }
+        fn send(&mut self) -> bool {
+            let took = self.now >= self.listens_from;
+            if took {
+                self.handed.push(self.now);
+            }
+            took
+        }
+        fn goes_within(&mut self, time: Duration) -> bool {
+            match self.goes_at {
+                Some(at) if at <= self.now + time => {
+                    self.now = self.now.max(at);
+                    true
+                }
+                _ => {
+                    self.now += time;
+                    false
+                }
+            }
+        }
+        fn pause(&mut self, time: Duration) {
+            self.now += time;
+        }
+    }
+
+    /// X-wnd-6: opening the app again right after quitting it opens it.
+    #[test]
+    fn a_launch_waits_for_a_copy_that_is_going_and_takes_its_place() {
+        let ms = Duration::from_millis;
+        // Quitting: nothing is handed to it, and its place is taken.
+        let mut quitting = Copy {
+            leaves: Some((ms(0), None)),
+            goes_at: Some(ms(3600)),
+            ..Copy::default()
+        };
+        assert_eq!(settle(&mut quitting), Settled::TookOver);
+        assert!(quitting.handed.is_empty());
+        // Ended from the Task Manager: its pipe still took the message.
+        let mut ended = Copy {
+            goes_at: Some(ms(300)),
+            ..Copy::default()
+        };
+        assert_eq!(settle(&mut ended), Settled::TookOver);
+        // It began to quit just as it was handed the arguments.
+        let mut turning = Copy {
+            leaves: Some((ms(10), None)),
+            goes_at: Some(ms(5000)),
+            ..Copy::default()
+        };
+        assert_eq!(settle(&mut turning), Settled::TookOver);
+        // The quit could not be prepared: it stays, and gets them.
+        let mut staying = Copy {
+            leaves: Some((ms(0), Some(ms(2000)))),
+            ..Copy::default()
+        };
+        assert_eq!(settle(&mut staying), Settled::Forwarded);
+        assert_eq!(staying.handed, [ms(2000)]);
+    }
+
+    #[test]
+    fn a_launch_hands_its_arguments_to_the_running_copy() {
+        let ms = Duration::from_millis;
+        let mut running = Copy::default();
+        assert_eq!(settle(&mut running), Settled::Forwarded);
+        assert_eq!(running.handed.len(), 1);
+        let mut starting = Copy {
+            listens_from: ms(400),
+            ..Copy::default()
+        };
+        assert_eq!(settle(&mut starting), Settled::Forwarded);
+        let mut deaf = Copy {
+            listens_from: ms(600_000),
+            ..Copy::default()
+        };
+        assert_eq!(settle(&mut deaf), Settled::Failed);
+        assert!(deaf.now < ms(2000), "a launch does not hang about");
     }
 
     #[cfg(not(windows))]

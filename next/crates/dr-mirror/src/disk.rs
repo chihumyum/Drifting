@@ -3,6 +3,8 @@
 //! to, writes that replace a file whole or not at all (owner-only
 //! permissions), and copies of files kept before they are replaced.
 
+#[cfg(target_os = "macos")]
+use std::collections::HashSet;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -85,6 +87,102 @@ pub fn read(path: &Path) -> io::Result<Option<(Vec<u8>, SystemTime, Stat)>> {
         ));
     }
     Ok(Some((bytes, meta.modified()?, stat)))
+}
+
+/// The files programs have open for writing, looked up at most once. What a
+/// program writes next goes into the file it opened, also when another one
+/// has its name by then. Only macOS tells; Windows does not let such a file
+/// be replaced.
+#[derive(Default)]
+pub struct Writers(#[cfg(target_os = "macos")] std::cell::OnceCell<HashSet<(u64, u64)>>);
+
+impl Writers {
+    #[cfg(target_os = "macos")]
+    pub fn have(&self, path: &Path) -> bool {
+        use std::os::unix::fs::MetadataExt;
+        fs::symlink_metadata(path).is_ok_and(|meta| {
+            self.0
+                .get_or_init(written_files)
+                .contains(&(meta.dev(), meta.ino()))
+        })
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    pub fn have(&self, _: &Path) -> bool {
+        false
+    }
+}
+
+/// The volume and number of every file a process of this account has open for
+/// writing.
+#[cfg(target_os = "macos")]
+fn written_files() -> HashSet<(u64, u64)> {
+    use std::{
+        ffi::{c_int, c_void},
+        mem::{MaybeUninit, size_of},
+    };
+
+    const FD_VNODE_INFO: c_int = 1;
+    const FD_WRITES: u32 = 2;
+    /// `vnode_fdinfo` of `sys/proc_info.h`.
+    #[repr(C)]
+    struct OpenFile {
+        flags: u32,
+        status: u32,
+        offset: i64,
+        kind: i32,
+        guard: u32,
+        vnode: libc::vnode_info,
+    }
+    /// What `fill` puts in a buffer it is given with its size, and answers
+    /// the size of.
+    fn list<T>(capacity: usize, fill: impl FnOnce(*mut c_void, c_int) -> c_int) -> Vec<T> {
+        let mut items: Vec<T> = Vec::with_capacity(capacity);
+        let len = fill(
+            items.as_mut_ptr().cast(),
+            (capacity * size_of::<T>()) as c_int,
+        );
+        let len = usize::try_from(len).unwrap_or(0) / size_of::<T>();
+        // SAFETY: the kernel filled in that many, and never more than fit.
+        unsafe { items.set_len(len.min(capacity)) };
+        items
+    }
+
+    let mut found = HashSet::new();
+    // SAFETY: each call gets a buffer of the size it is told.
+    let pids: Vec<libc::pid_t> = list(16_384, |buffer, size| unsafe {
+        libc::proc_listallpids(buffer, size) * size_of::<libc::pid_t>() as c_int
+    });
+    for pid in pids {
+        let fds: Vec<libc::proc_fdinfo> = list(4096, |buffer, size| unsafe {
+            libc::proc_pidinfo(pid, libc::PROC_PIDLISTFDS, 0, buffer, size)
+        });
+        for fd in fds {
+            if fd.proc_fdtype != libc::PROX_FDTYPE_VNODE as u32 {
+                continue;
+            }
+            let mut open = MaybeUninit::<OpenFile>::uninit();
+            let size = size_of::<OpenFile>() as c_int;
+            let got = unsafe {
+                libc::proc_pidfdinfo(
+                    pid,
+                    fd.proc_fd,
+                    FD_VNODE_INFO,
+                    open.as_mut_ptr().cast(),
+                    size,
+                )
+            };
+            if got == size {
+                // SAFETY: all of it was filled in.
+                let open = unsafe { open.assume_init() };
+                if open.flags & FD_WRITES != 0 {
+                    let stat = open.vnode.vi_stat;
+                    found.insert((u64::from(stat.vst_dev), stat.vst_ino));
+                }
+            }
+        }
+    }
+    found
 }
 
 /// Replace `path` with `bytes`: a file beside it, flushed, then renamed
@@ -1066,5 +1164,22 @@ mod tests {
         );
         let kept = preserve(dir.path(), "正文/001 雨.md", b"x", "20261108-120000").unwrap();
         assert!(kept.ends_with(".drifting/preserved/20261108-120000/正文/001 雨.md"));
+    }
+
+    /// Its reader is no reason to wait.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_program_with_the_file_open_for_writing_is_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("第一章.md");
+        fs::write(&path, "灯").unwrap();
+        let written = || Writers::default().have(&path);
+        assert!(!written());
+        let reader = fs::File::open(&path).unwrap();
+        assert!(!written());
+        let writer = fs::OpenOptions::new().append(true).open(&path).unwrap();
+        assert!(written());
+        drop((reader, writer));
+        assert!(!written());
     }
 }

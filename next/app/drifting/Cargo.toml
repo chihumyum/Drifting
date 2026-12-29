@@ -63,6 +63,10 @@ log.workspace = true
 # DRIFTING_CHECK (development builds): F3's queries the self-check reads.
 serde_json.workspace = true
 
+[build-dependencies]
+# The Windows executable's icon and version (build.rs).
+embed-resource.workspace = true
+
 [dev-dependencies]
 # `custom-service-acceptance`: a stand-in for a service on the internet.
 dr-agent-providers = { workspace = true, features = ["test-support"] }

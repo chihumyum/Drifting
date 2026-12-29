@@ -165,11 +165,18 @@ op! {
             }
         }
         let mut pins = BTreeSet::new();
-        for pin in &tv.pins {
-            pin_ok(&v, pin)?;
+        for pin in &mut tv.pins {
+            pin_ok(&v, pin, old.as_ref())?;
+            keep_unseen_binding(&v, pin, old.as_ref());
             if !pins.insert(&pin.id) {
                 return Err(WsError::invalid("duplicate pin"));
             }
+        }
+        for layer in tv.layer_names.keys() {
+            let kept = old
+                .as_ref()
+                .is_some_and(|old| old.layer_names.contains_key(layer));
+            layer_ok(*layer, kept)?;
         }
         let snapshot = v.structure_snapshot();
         let lanes = v.timeline_view_lanes(&tv);
@@ -486,6 +493,7 @@ op! {
             }
         }
         let trashed = rec(CollectionV3::TimelineViews, &id).at(["deleted_at"]);
+        let name = tv.name.clone();
         let (_, at) = cx.write_book_v3(&s, Replaces::records([trashed]), move |t| {
             t.timeline_view(&tv.id)?.deleted_at(Some(now()))?;
             for (lane_id, wb) in &exit_writebacks {
@@ -500,7 +508,7 @@ op! {
             Ok(())
         })?;
         undo(cx, &s, &at, keys);
-        cx.effect(EffectAction::Trashed, "timeline_view", id.as_str(), None);
+        cx.effect(EffectAction::Trashed, "timeline_view", id.as_str(), Some(&name));
         Ok(Done { id: input.id })
     }
 }
@@ -730,12 +738,43 @@ op! {
         )
     }
 }
-fn pin_ok(v: &BookViewV3<'_>, pin: &m::TimelinePin) -> Result<()> {
+/// A layer the ruler has. One stored beyond them (another build's, another
+/// device's) is drawn on the last, and may be kept as it is (`kept`).
+pub(super) fn layer_ok(layer: u32, kept: bool) -> Result<()> {
+    if layer < m::MAX_RULER_LAYERS || kept {
+        return Ok(());
+    }
+    Err(WsError::invalid(format!(
+        "a timeline's ruler has the layers 0 to {}",
+        m::MAX_RULER_LAYERS - 1
+    )))
+}
+
+fn pin_ok(v: &BookViewV3<'_>, pin: &m::TimelinePin, view: Option<&m::TimelineView>) -> Result<()> {
     finite(pin.at, pin.span)?;
+    if let Some(row) = pin.row {
+        let stored = view.and_then(|view| view.pins.iter().find(|p| p.id == pin.id));
+        layer_ok(row, stored.is_some_and(|stored| stored.row == pin.row))?;
+    }
     if let Some(e) = &pin.entry {
         live(v, e.as_str())?;
     }
     Ok(())
+}
+/// A binding to an entry in Recently Deleted reads as none, so whoever writes
+/// the pin back does not name it: it stays, and is back with its entry.
+fn keep_unseen_binding(
+    v: &BookViewV3<'_>,
+    pin: &mut m::TimelinePin,
+    view: Option<&m::TimelineView>,
+) {
+    if pin.entry.is_some() {
+        return;
+    }
+    pin.entry = view
+        .and_then(|view| view.pins.iter().find(|p| p.id == pin.id))
+        .and_then(|stored| stored.entry.clone())
+        .filter(|entry| v.entry_raw(entry).is_some_and(|e| e.is_trashed()));
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 pub struct PinIn {
@@ -748,8 +787,9 @@ op! {
         let s = cx.book_v3(&input.book)?;
         let v = s.reader_v3.view();
         let tv = view(&v, &input.view)?;
-        let p: m::TimelinePin = convert(input.pin)?;
-        pin_ok(&v, &p)?;
+        let mut p: m::TimelinePin = convert(input.pin)?;
+        pin_ok(&v, &p, Some(&tv))?;
+        keep_unseen_binding(&v, &mut p, Some(&tv));
         let id = p.id.clone();
         let vid = tv.id.clone();
         let replaced = rec(CollectionV3::TimelineViews, &vid).at(["pins", id.as_str()]);

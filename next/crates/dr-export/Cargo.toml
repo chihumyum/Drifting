@@ -15,6 +15,8 @@ dr-platform.workspace = true
 # `.driftingproject`: documents and asset files are read and written below F3.
 dr-store.workspace = true
 dr-workspace.workspace = true
+# Text files in the Chinese encodings before UTF-8 (the import).
+encoding_rs.workspace = true
 fontdb.workspace = true
 # The cover picker reads what the 0.1 picker offered: PNG, JPEG, GIF, WebP,
 # BMP and TIFF (GPUI's image stack already builds their decoders).
@@ -32,9 +34,12 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
+unicode-segmentation.workspace = true
 zip.workspace = true
 
 [dev-dependencies]
 dr-testkit.workspace = true
 flate2.workspace = true
+# Damages a stored document (book_file_v3.rs tests).
+rusqlite.workspace = true
 tempfile.workspace = true

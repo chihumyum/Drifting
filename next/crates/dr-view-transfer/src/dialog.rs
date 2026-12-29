@@ -49,6 +49,16 @@ pub enum State {
     },
 }
 
+/// What the log may say of a file: its kind. Its name is the author's, most
+/// often the title of the book or the chapter.
+pub(crate) fn kind_of(name: &str) -> &str {
+    std::path::Path::new(name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .filter(|e| e.len() <= 8 && e.bytes().all(|b| b.is_ascii_alphanumeric()))
+        .unwrap_or("nameless")
+}
+
 /// What 「替换并恢复」 or a confirmed question goes on to do.
 pub type Proceed = Box<dyn FnOnce(Entity<TransferDialog>, &mut App)>;
 
@@ -101,6 +111,11 @@ impl TransferDialog {
     pub fn fail(&mut self, title: Key, reason: Key, detail: String, cx: &mut Context<Self>) {
         log::warn!("transfer: {detail}");
         let text = self.i18n.fmt(reason, &[("detail", &detail)]);
+        self.failed(title, reason, text, cx);
+    }
+
+    /// Failed with `text`, the sentence of `reason` filled in.
+    pub fn failed(&mut self, title: Key, reason: Key, text: String, cx: &mut Context<Self>) {
         self.state = State::Failed {
             title,
             reason,
@@ -121,7 +136,7 @@ impl TransferDialog {
         let files = files
             .into_iter()
             .map(|(name, reason, detail)| {
-                log::warn!("transfer: {name}: {detail}");
+                log::warn!("transfer: a {} file: {detail}", kind_of(&name));
                 let text = self.i18n.fmt(reason, &[("detail", &detail)]);
                 (name, reason, text)
             })
@@ -385,5 +400,17 @@ impl Render for TransferDialog {
             // Esc closes it as 「关闭」 does (not while it works).
             .on_action(cx.listener(|d, _: &dr_shell::actions::Dismiss, _, cx| d.close(cx)))
             .child(dialog)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_log_says_what_kind_of_file_it_was_and_not_its_name() {
+        assert_eq!(kind_of("雨季手稿.docx"), "docx");
+        assert_eq!(kind_of("第三章.雨季"), "nameless");
+        assert_eq!(kind_of("雨季"), "nameless");
     }
 }

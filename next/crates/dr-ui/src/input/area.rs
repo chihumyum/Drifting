@@ -35,12 +35,13 @@ use gpui::{
     ElementInputHandler, Entity, EntityInputHandler, EventEmitter, FocusHandle, Focusable,
     GlobalElementId, InspectorElementId, InteractiveElement, IntoElement, KeyBinding, LayoutId,
     MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad, ParentElement, Pixels,
-    Point, Render, SharedString, Style, Styled, Task, TextAlign, TextRun, TextStyle,
-    UTF16Selection, UnderlineStyle, Window, actions, fill, point, prelude::FluentBuilder as _, px,
-    relative, size,
+    Point, Render, ScrollHandle, SharedString, StatefulInteractiveElement as _, Style, Styled,
+    Task, TextAlign, TextRun, TextStyle, UTF16Selection, UnderlineStyle, Window, actions, fill,
+    point, prelude::FluentBuilder as _, px, relative, size,
 };
 use gpui_ime::{Change, LineComposer, Told};
 
+use super::hint::Hint;
 use super::{
     field::{
         Backspace, Cancel, Copy, Cut, Delete, DeleteToLineEnd, DeleteToLineStart,
@@ -51,6 +52,7 @@ use super::{
     ime::{self, EditHistory, EditKind, EditSnapshot, Graphemes},
 };
 use crate::{
+    components::{keeps_caret, scroll_y},
     fonts::Role,
     glass::{self, GlassState, Kind, Mode, Spec, Tone},
     style::DrStyled as _,
@@ -161,7 +163,7 @@ pub struct TextArea {
     /// What the system's keyboard knows of the text (iOS, [`gpui_ime::told`]).
     told: Told<LineComposer>,
     history: EditHistory,
-    placeholder: SharedString,
+    placeholder: Hint,
     disabled: bool,
     submit_on_enter: bool,
     overflow: prose_linebreak::Overflow,
@@ -179,6 +181,11 @@ pub struct TextArea {
     id: ElementId,
     /// In a slip at least this many rows high ([`TextArea::framed`]).
     frame: Option<f32>,
+    /// No higher than this many rows ([`TextArea::at_most`]), its scroller,
+    /// and the caret (with the text's length) it last brought into sight.
+    most: Option<f32>,
+    scroll: ScrollHandle,
+    sighted: Option<(usize, usize)>,
     glass: Option<Entity<GlassState>>,
     /// Entry links in the committed text (byte ranges, in order): drawn in
     /// the accent over a dry sand stroke ([`crate::linked::LinkedArea`]).
@@ -214,7 +221,7 @@ impl TextArea {
             focus,
             composer: LineComposer::default(),
             history: EditHistory::default(),
-            placeholder: SharedString::default(),
+            placeholder: Hint::default(),
             disabled: false,
             submit_on_enter: false,
             overflow: prose_linebreak::Overflow::Hang,
@@ -229,6 +236,9 @@ impl TextArea {
             blink: None,
             id: id.into(),
             frame: None,
+            most: None,
+            scroll: Default::default(),
+            sighted: None,
             glass: None,
             links: Vec::new(),
         }
@@ -242,7 +252,15 @@ impl TextArea {
         self
     }
 
-    pub fn placeholder(mut self, text: impl Into<SharedString>) -> Self {
+    /// A [`Self::framed`] area stops growing at `rows` rows (or two fifths of
+    /// a low window) and scrolls inside its slip, the caret kept in sight, so
+    /// what is under it stays on screen. On a phone the page scrolls instead.
+    pub fn at_most(mut self, rows: f32) -> Self {
+        self.most = Some(rows);
+        self
+    }
+
+    pub fn placeholder(mut self, text: impl Into<Hint>) -> Self {
         self.placeholder = text.into();
         self
     }
@@ -982,12 +1000,18 @@ impl TextArea {
 
     /// The text to shape and its runs: the placeholder in ink 4 when empty,
     /// the composition underlined.
-    fn shaping(&self, style: &TextStyle, p: &Palette) -> (SharedString, Vec<TextRun>, bool) {
+    fn shaping(
+        &self,
+        style: &TextStyle,
+        p: &Palette,
+        cx: &App,
+    ) -> (SharedString, Vec<TextRun>, bool) {
         let text = self.composer.text();
         if text.is_empty() {
-            let mut run = style.to_run(self.placeholder.len());
+            let hint = self.placeholder.words(cx);
+            let mut run = style.to_run(hint.len());
             run.color = p.ink(4).solid();
-            return (self.placeholder.clone(), vec![run], true);
+            return (hint, vec![run], true);
         }
         let run = style.to_run(text.len());
         if !self.links.is_empty() {
@@ -1399,12 +1423,26 @@ impl Render for TextArea {
                     .font_role(Role::Ui)
                     .type_px(s.body, s.line_body)
                     .text_color(if self.disabled { p.ink(4) } else { p.ink(1) }.solid())
-                    .child(
-                        gpui::div()
+                    .map(|el| {
+                        let rows = gpui::div()
                             .w_full()
                             .min_h(px(s.line_body * rows))
-                            .child(area),
-                    ),
+                            .child(area);
+                        match self.most.filter(|_| !crate::touch::is_phone(cx)) {
+                            None => el.child(rows),
+                            Some(most) => el
+                                .child(
+                                    scroll_y("area-rows")
+                                        .max_h(
+                                            px(s.line_body * most)
+                                                .min(window.viewport_size().height * 0.4),
+                                        )
+                                        .track_scroll(&self.scroll)
+                                        .child(rows),
+                                )
+                                .child(keeps_caret(&self.scroll)),
+                        }
+                    }),
             })
     }
 }
@@ -1627,7 +1665,7 @@ impl gpui::Element for AreaElement {
         cx: &mut App,
     ) -> (LayoutId, ()) {
         let p = Theme::of(window, cx).palette;
-        let (text, runs, _) = self.area.read(cx).shaping(&window.text_style(), p);
+        let (text, runs, _) = self.area.read(cx).shaping(&window.text_style(), p, cx);
         let overflow = self.area.read(cx).overflow;
         let (font_size, line_height) = metrics(window);
         let mut style = Style::default();
@@ -1662,7 +1700,7 @@ impl gpui::Element for AreaElement {
         let theme = Theme::of(window, cx);
         let p = theme.palette;
         let area = self.area.read(cx);
-        let (text, runs, placeholder) = area.shaping(&window.text_style(), p);
+        let (text, runs, placeholder) = area.shaping(&window.text_style(), p, cx);
         let (font_size, line_height) = metrics(window);
         let paragraphs = shape(
             &text,
@@ -1717,6 +1755,14 @@ impl gpui::Element for AreaElement {
         self.area.update(cx, |a, _| {
             a.layout = Some(stored);
             a.pressed_out = None;
+            // Only when the caret moved: the author may have scrolled away.
+            let at = (a.composer.cursor(), a.composer.text().len());
+            if a.most.is_some()
+                && let Some(line) = written
+                && a.sighted.replace(at) != Some(at)
+            {
+                window.request_autoscroll(line);
+            }
         });
         if let Some(line) = written {
             crate::touch::writes_here(line, cx);

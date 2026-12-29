@@ -143,15 +143,6 @@ fn another_devices_deletion_of_a_book_waits_until_it_is_closed_here() {
     let lib = e.ws().library();
     let apply = || apply_remote_book_purge(Some(e.ws()), lib, &record);
 
-    let session = e.ws().prose_session(&doc).unwrap();
-    assert!(matches!(apply(), Err(StoreError::AlreadyOpen(_))));
-    drop(session);
-    let on_screen = dr_model::id::BookId::parse(&b).unwrap();
-    e.ws().set_active_book(Some(on_screen.clone()));
-    assert!(matches!(apply(), Err(StoreError::AlreadyOpen(_))));
-    assert!(lib.docs(Some(&b), None).unwrap().len() > 1);
-    e.ws().set_active_book(None);
-
     let removed = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let sink = removed.clone();
     let _sub = e.ws().subscribe(move |event| {
@@ -159,6 +150,19 @@ fn another_devices_deletion_of_a_book_waits_until_it_is_closed_here() {
             sink.lock().unwrap().push(r.book.clone());
         }
     });
+
+    let session = e.ws().prose_session(&doc).unwrap();
+    assert!(matches!(apply(), Err(StoreError::AlreadyOpen(_))));
+    drop(session);
+    assert_eq!(*removed.lock().unwrap(), []);
+    let on_screen = dr_model::id::BookId::parse(&b).unwrap();
+    e.ws().set_active_book(Some(on_screen.clone()));
+    assert!(matches!(apply(), Err(StoreError::AlreadyOpen(_))));
+    assert!(lib.docs(Some(&b), None).unwrap().len() > 1);
+    // The window it is on is told, and lets go of it.
+    assert_eq!(removed.lock().unwrap().drain(..).count(), 1);
+    e.ws().set_active_book(None);
+
     let purged = apply().unwrap();
     assert!(purged.documents > 1);
     assert_eq!(purged.assets, 1);

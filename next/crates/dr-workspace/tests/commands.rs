@@ -2330,3 +2330,32 @@ fn asset_read_content_extracts_pdf_text_and_image_data_uri() {
             .is_some_and(|u| u.starts_with("data:image/png;base64,"))
     );
 }
+
+/// A file on its way in when the app was cut short leaves its bytes on the
+/// disk, and nothing in the library: the next opening removes them
+/// (X-exp2-5: they stayed for good).
+#[test]
+fn a_file_cut_short_on_its_way_in_goes_at_the_next_opening() {
+    let mut e = env();
+    let b = e.book();
+    let asset = dr_model::id::new_uuid_v7();
+    let mut import = e.ws().library().begin_asset_import(&b, &asset).unwrap();
+    import
+        .write_variant(
+            dr_store::asset::Variant::Source,
+            &dr_store::asset::VariantBytes {
+                bytes: vec![7; 64],
+                mime: "image/png".into(),
+                ext: "png".into(),
+                width: 1,
+                height: 1,
+            },
+        )
+        .unwrap();
+    let left = import.dir().to_owned();
+    std::mem::forget(import);
+    std::fs::write(left.join(dr_store::asset::IMPORT_MARKER), "another run").unwrap();
+    assert!(left.join("source.png").is_file());
+    e.reopen();
+    assert!(!left.exists());
+}

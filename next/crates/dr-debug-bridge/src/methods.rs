@@ -263,7 +263,8 @@ pub async fn call(method: &str, params: Value, cx: &mut AsyncApp) -> Out {
         }
         "window.focus" => cx.update(focus),
         "window.close" => cx.update(|cx| {
-            in_window(cx, |_, window, _| window.remove_window())?;
+            let handle = workspace_window(cx)?;
+            dr_shell::menus::close_window(handle.into(), cx);
             Ok(json!({ "closed": true }))
         }),
         "window.open" => {
@@ -461,13 +462,16 @@ fn import_state(import: &dr_view_import::LegacyImport) -> Value {
         }
         State::Running(r) => json!({"phase":"running","cancelling":r.cancelling}),
         State::Blocked(_) => json!({"phase":"blocked"}),
+        State::Unreadable(u) => {
+            json!({"phase":"unreadable","bodies":u.bodies.iter().map(|b|&b.title).collect::<Vec<_>>()})
+        }
         State::Switching(_) => json!({"phase":"switching"}),
         State::Done(d) => {
             // What differs from 0.1: the dialog's total, whether its list is
             // open, and each book's lines (sentence key, count, codes).
             json!({"phase":"done","cancelled":d.cancelled,"differences":{"total":d.differences(),"open":import.differences_open()},"books":d.books.iter().map(|b|json!({"id":b.id,"status":b.status,"words":b.words,"differing":b.differences.iter().map(|l|l.count).sum::<usize>(),"differences":b.differences.iter().map(|l|json!({"sentence":l.sentence.name(),"count":l.count,"counted":l.counted,"codes":l.codes})).collect::<Vec<_>>()})).collect::<Vec<_>>()})
         }
-        State::Failed(f) => json!({"phase":"failed","message":f.message}),
+        State::Failed(f) => json!({"phase":"failed","message":f.message,"detail":f.detail}),
     };
     state["target"] = import
         .destination()
@@ -1087,11 +1091,11 @@ fn state_of(owner: gpui::EntityId, ws: &Workspace, window: &Window, cx: &App) ->
         "fill": ws.filled().map(|place| place.slug()),
         "fillWidth": ws.fill_width(),
         "left": {
-            "open": ws.left.open, "width": ws.left.width,
+            "open": ws.left.open, "width": ws.left.width, "drawn": ws.left.drawn,
             "panes": serde_json::to_value(&ws.left.panes).unwrap_or(Value::Null),
         },
         "right": {
-            "open": ws.right.open, "width": ws.right.width,
+            "open": ws.right.open, "width": ws.right.width, "drawn": ws.right.drawn,
             "panes": serde_json::to_value(&ws.right.panes).unwrap_or(Value::Null),
         },
         // The Bottom Panel under the paper (M14's timeline).

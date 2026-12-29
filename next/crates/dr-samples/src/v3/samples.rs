@@ -352,11 +352,30 @@ pub fn write_book(
 }
 
 /// Returns `true` when every stored document for `sample.book_id()` in `lib`
-/// belongs to `sample` and matches its unmodified deterministic CRDT state.
+/// belongs to `sample` and holds nothing its unmodified deterministic CRDT
+/// state does not: all of it, or, where a quit cut the writing short, less.
 /// Any extra document, trashed document, or post-import edit returns `false`.
 pub fn is_unmodified_subset(
     lib: &dr_store::Library,
     sample: &SampleBookV3,
+) -> std::result::Result<bool, String> {
+    holds_no_more(lib, sample, false)
+}
+
+/// The same once the App has had the book open: it makes the empty document
+/// of a description nobody wrote, and keeps snapshots of the entries when the
+/// library closes. Neither is anything of the author's.
+pub fn is_unwritten(
+    lib: &dr_store::Library,
+    sample: &SampleBookV3,
+) -> std::result::Result<bool, String> {
+    holds_no_more(lib, sample, true)
+}
+
+fn holds_no_more(
+    lib: &dr_store::Library,
+    sample: &SampleBookV3,
+    opened: bool,
 ) -> std::result::Result<bool, String> {
     let stored = lib
         .docs(Some(sample.book_id().as_str()), None)
@@ -410,16 +429,28 @@ pub fn is_unmodified_subset(
         } else {
             None
         };
-        let Some((genesis, updates)) = expected_pair else {
-            return Ok(false);
-        };
+        if opened && sample.checkpoints.doc_id().to_string() == info.doc_id {
+            continue;
+        }
         let expected = loro::LoroDoc::new();
-        expected.import(&genesis).map_err(|e| e.to_string())?;
-        expected.import(&updates).map_err(|e| e.to_string())?;
+        match expected_pair {
+            Some((genesis, updates)) => {
+                expected.import(&genesis).map_err(|e| e.to_string())?;
+                expected.import(&updates).map_err(|e| e.to_string())?;
+            }
+            None if opened && info.kind == "body" => {
+                let id = info
+                    .doc_id
+                    .parse::<dr_model::DocId>()
+                    .map_err(|e| e.to_string())?;
+                expected
+                    .import(&dr_doc::prose::genesis(&id))
+                    .map_err(|e| e.to_string())?;
+            }
+            None => return Ok(false),
+        }
         let actual = lib.load_copy(&info.doc_id).map_err(|e| e.to_string())?;
-        if actual.oplog_frontiers() != expected.oplog_frontiers()
-            || actual.state_vv() != expected.state_vv()
-        {
+        if !expected.oplog_vv().includes_vv(&actual.oplog_vv()) {
             return Ok(false);
         }
     }

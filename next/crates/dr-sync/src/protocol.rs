@@ -24,6 +24,9 @@ use crate::client::CancelToken;
 
 /// Namespace of the account's Loro log (`/api/sync/v1/loro-v2/...`).
 pub const SYNC_NAMESPACE_LORO_V2: &str = "loro-v2";
+/// Drifting 0.1's, which this client never reads or writes: `GET /usage` says
+/// how much is in it.
+pub(crate) const OLD_NAMESPACE: &str = "project-v1";
 
 /// Protocol number sent on every request; the service answers another one
 /// with `426`.

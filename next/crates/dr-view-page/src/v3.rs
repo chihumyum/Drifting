@@ -6,6 +6,8 @@ use dr_shell::{
     pages::{PageEditorRef, PageHost},
     v3::{ModuleHost, Rendered},
 };
+use dr_workspace::WsEvent;
+use dr_workspace::sync::{Awaited, awaited};
 use gpui::{prelude::*, *};
 use std::rc::Rc;
 
@@ -16,12 +18,18 @@ pub struct BodyModule {
     reveal: Option<Lines>,
     loading: Option<Task<()>>,
     error: Option<String>,
+    /// The account has words for this body that are not here: a line says so
+    /// where a blank page would stand, and the body opens when they come.
+    awaited: Option<(Awaited, Arrival)>,
     /// The entry page's scroll, handed to the body's editor (it scrolls the
     /// page to follow the caret and keep the text in place).
     page_scroll: Option<dr_editor::PageScroll>,
     page_draws_lines: bool,
     _links: Option<Subscription>,
 }
+
+/// Tries the body again when something of it arrives.
+type Arrival = (dr_workspace::Subscription, Task<()>);
 
 pub fn register(cx: &mut App) {
     crate::whole::register(cx);
@@ -101,6 +109,7 @@ impl BodyModule {
             reveal: None,
             loading: None,
             error: None,
+            awaited: None,
             page_scroll: None,
             page_draws_lines: false,
             _links: None,
@@ -125,22 +134,28 @@ impl BodyModule {
     fn load(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.error = None;
         let host = self.host.clone();
+        let doc = self.doc();
         let prepare = cx.background_spawn(async move {
-            dr_editor::v3::prepare_body(
-                &host.page.library,
-                &host.page.book_id,
-                &host.entry,
-                &host.module.id,
-            )
+            let lib = &host.page.library;
+            if let Some(why) = awaited(lib.library(), &doc)? {
+                return Ok(Err(why));
+            }
+            dr_editor::v3::prepare_body(lib, &host.page.book_id, &host.entry, &host.module.id)
+                .map(Ok)
         });
         self.loading = Some(cx.spawn_in(window, async move |this, cx| {
             let ready = prepare.await;
             this.update_in(cx, |view, window, cx| {
                 view.loading = None;
+                let missing = matches!(ready, Ok(Err(_)));
+                if !missing {
+                    view.awaited = None;
+                }
                 match ready {
-                    Ok(source) => {
+                    Ok(Err(why)) => view.wait_for_words(why, window, cx),
+                    Ok(Ok(source)) => {
+                        let doc = view.doc();
                         let host = &view.host;
-                        let doc = format!("body:{}/{}", host.entry, host.module.id);
                         let settings = dr_shell::workspace::editors::editor_settings(cx);
                         let editor = cx.new(|cx| {
                             ChapterEditor::with_session(
@@ -236,6 +251,49 @@ impl BodyModule {
         }));
     }
 
+    fn doc(&self) -> String {
+        format!("body:{}/{}", self.host.entry, self.host.module.id)
+    }
+
+    fn wait_for_words(&mut self, why: Awaited, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((now, _)) = &mut self.awaited {
+            *now = why;
+            return;
+        }
+        let (tx, mut rx) = futures::channel::mpsc::unbounded::<()>();
+        let doc = self.doc();
+        let library = self.host.page.library.clone();
+        let events = library.subscribe({
+            let doc = doc.clone();
+            move |event| {
+                let about = match event {
+                    WsEvent::Prose(prose) => prose.doc.to_string() == doc,
+                    WsEvent::Local(row) => row.table == "local_state" && row.key.ends_with(&doc),
+                    _ => false,
+                };
+                if about {
+                    let _ = tx.unbounded_send(());
+                }
+            }
+        });
+        let again = cx.spawn_in(window, async move |this, cx| {
+            use futures::StreamExt as _;
+            while rx.next().await.is_some() {
+                if this
+                    .update_in(cx, |view, window, cx| view.load(window, cx))
+                    .is_err()
+                {
+                    return;
+                }
+            }
+        });
+        self.awaited = Some((why, (events, again)));
+        // It came before anyone listened.
+        if !matches!(awaited(library.library(), &doc), Ok(Some(now)) if now == why) {
+            self.load(window, cx);
+        }
+    }
+
     pub fn refresh(&mut self, book: Rc<Book>, cx: &mut Context<Self>) {
         if let Some(module) = book
             .v3()
@@ -245,7 +303,7 @@ impl BodyModule {
             self.host.module = module.clone();
         }
         self.host.page.book = book.clone();
-        let doc = format!("body:{}/{}", self.host.entry, self.host.module.id);
+        let doc = self.doc();
         if let Some((head, _)) = crate::page_views(&doc, cx) {
             head.update(cx, |h, cx| h.set_book(book, cx));
         }
@@ -310,8 +368,27 @@ impl Render for BodyModule {
             .w_full()
             .min_w_0()
             .children(self.editor.clone())
+            .children(self.awaited.as_ref().map(|(why, _)| {
+                use dr_i18n::keys::k4_pages as k;
+                let words = match why {
+                    Awaited::Coming => k::BODY_COMING,
+                    Awaited::Failed => k::BODY_FAILED,
+                };
+                div()
+                    .debug_selector(|| "v3-body-awaited".into())
+                    // Where the text will stand: the editor has the sheet's
+                    // margin, and there is none yet.
+                    .when(self.host.module.config.in_book, |el| {
+                        el.px(px(dr_shell::workspace::editors::page_gutter(cx)))
+                    })
+                    .text_color(dr_ui::Theme::of(window, cx).palette.muted().solid())
+                    .child(dr_shell::t(cx, words))
+            }))
             .children(self.error.as_ref().map(|_| {
                 div()
+                    .when(self.host.module.config.in_book, |el| {
+                        el.px(px(dr_shell::workspace::editors::page_gutter(cx)))
+                    })
                     .child(dr_shell::t(cx, dr_i18n::keys::markdown_share::LOAD_FAILED))
                     .child(
                         dr_ui::components::Button::new(
@@ -367,11 +444,19 @@ pub(crate) fn bind_links<T: 'static>(
     let host = host.clone();
     let relations = bind_relations(assist, window, cx);
     // The link card's 「自动链接」 (`kernel-v5.md` §16): a refused write
-    // says 「未能保存」.
+    // says 「未能保存」. Held to the book as it is now: the page was given
+    // its own when it opened, and against that one the switch worked once.
     let switch_host = host.clone();
     let switches = cx.subscribe_in(assist, window, move |_, _, event, _, cx| {
         if let dr_editor::assist::AssistEvent::AutoLink { entry, on } = event {
-            dr_shell::v3::page::set_auto_link(&switch_host, entry, *on, false, cx);
+            let mut host = switch_host.clone();
+            if let Some(ws) = host.workspace.upgrade() {
+                let ws = ws.read(cx);
+                if ws.book_id == host.book_id {
+                    host.book = ws.book.clone();
+                }
+            }
+            dr_shell::v3::page::set_auto_link(&host, entry, *on, false, cx);
         }
     });
     let relations = Subscription::join(relations, switches);

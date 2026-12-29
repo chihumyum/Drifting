@@ -28,6 +28,10 @@
 //! [`proxy::system`]: the proxy the system is set to use, never for this
 //! computer or the local network.
 
+/// The app's version, for what names the app to a server or another program:
+/// this crate's own, which `cargo xtask version` sets with the app's.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
 #[cfg(target_os = "android")]
 pub mod android;
 pub mod cli;

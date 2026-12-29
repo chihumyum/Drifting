@@ -398,3 +398,37 @@ fn shared_project_root_adds_numbers_and_compares_normalized_names() {
     assert_eq!(project_folder_name("ＦＯＯ", &names(), ["foo"]), "FOO 2");
     assert_eq!(project_folder_name("", &names(), []), "未命名");
 }
+
+/// X-wnd-4: the asset library keeps names without their extension; the
+/// copies have it, or no other program opens them.
+#[test]
+fn a_file_without_an_extension_in_its_name_has_its_kinds_on_disk() {
+    let mut seed = BuilderV3::new(BookId::parse("mirror-assets").unwrap()).unwrap();
+    let mut jpeg = SeedFile::image("d", 32, 32).record("旧照.JPEG", None);
+    jpeg.mime = "image/jpeg".into();
+    seed.edit_book(|t| {
+        t.meta().name("雾港来信")?;
+        t.put_asset(&SeedFile::image("a", 32, 32).record("雨 伞", None))?;
+        t.put_asset(&SeedFile::image("b", 32, 32).record("草图 v1.2", None))?;
+        t.put_asset(&SeedFile::image("c", 32, 32).record("钟楼.png", None))?;
+        t.put_asset(&jpeg)?;
+        t.put_asset(&SeedFile::pdf("e").record("潮汐笔记", None))?;
+        Ok(())
+    })
+    .unwrap();
+    let mut paths: Vec<_> = plan(&seed, &[])
+        .assets
+        .into_iter()
+        .map(|a| a.path)
+        .collect();
+    paths.sort();
+    let mut want = [
+        "素材库/雨 伞.png",
+        "素材库/草图 v1.2.png",
+        "素材库/钟楼.png",
+        "素材库/旧照.JPEG",
+        "素材库/潮汐笔记.pdf",
+    ];
+    want.sort();
+    assert_eq!(paths, want);
+}

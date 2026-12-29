@@ -265,6 +265,31 @@ fn on_the_page_at_the_usual_widths_a_kv_row_is_as_it_was(cx: &mut TestAppContext
     );
 }
 
+/// ⌘⌥M in a row's value opens the comment box on the row (RMS-014: the
+/// shortcut was heard in the prose only).
+#[gpui::test]
+fn the_shortcut_comments_on_the_row_with_the_keyboard(cx: &mut TestAppContext) {
+    let s = sample();
+    let (ws, cx) = open(cx, &s);
+    let target = Target::Entry {
+        id: s.entry.parse().unwrap(),
+        module: None,
+    };
+    ws.update(cx, |w, cx| w.open(target, Open::KEEP, cx));
+    wait(cx, "the 「字段」 row", |cx| row(cx).is_some());
+    let value = row(cx).unwrap().value;
+    cx.simulate_click(value.center(), gpui::Modifiers::default());
+    pump(cx);
+    cx.simulate_keystrokes(if cfg!(target_vendor = "apple") {
+        "cmd-alt-m"
+    } else {
+        "ctrl-alt-m"
+    });
+    wait(cx, "the comment box", |cx| {
+        ws.read_with(cx, |w, _| w.composer.is_some())
+    });
+}
+
 /// What a filled canvas puts its detail card in: the card at its top right,
 /// the sheet at its right.
 struct Canvas {

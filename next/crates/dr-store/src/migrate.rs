@@ -462,7 +462,12 @@ pub(crate) fn open_connection(path: &Path, durability: Durability) -> Result<Con
         | OpenFlags::SQLITE_OPEN_CREATE
         | OpenFlags::SQLITE_OPEN_NO_MUTEX;
     let conn = Connection::open_with_flags(path, flags)?;
+    // A file that is refused stays as it was, and so does its log: closing
+    // the last connection would write the log into it and delete it.
+    let keep_log = rusqlite::config::DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE;
+    conn.set_db_config(keep_log, true)?;
     configure(&conn, durability)?;
+    conn.set_db_config(keep_log, false)?;
     Ok(conn)
 }
 

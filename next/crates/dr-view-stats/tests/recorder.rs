@@ -2,11 +2,13 @@
 //! reopening, storing; then the same over a real library.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use dr_model::Day;
-use dr_view_stats::recorder::{Source, Tracker};
+use dr_view_stats::recorder::{Recorder, Source, Tracker};
+use dr_workspace::commands::stats::day_of_number;
 
 #[derive(Clone, Default)]
 struct Fake(Arc<Mutex<State>>);
@@ -34,12 +36,12 @@ impl Fake {
 }
 
 impl Source for Fake {
-    fn chapters(&self, book: &str) -> Option<Vec<(String, u64)>> {
+    fn chapters(&self, book: &str) -> Option<Vec<(String, Option<u64>)>> {
         let s = self.0.lock().unwrap();
         let docs = s.chapters.get(book)?;
         Some(
             docs.iter()
-                .map(|d| (d.clone(), s.words.get(d).copied().unwrap_or(0)))
+                .map(|d| (d.clone(), s.words.get(d).copied()))
                 .collect(),
         )
     }
@@ -132,6 +134,41 @@ fn chapters_that_come_or_go_are_not_writing() {
     assert_eq!(t.today("b"), Some(30));
 }
 
+/// Words written in a chapter made just now count, though its index was not
+/// there when it came (X-ent2-4: none did until the chapter was given a name).
+#[test]
+fn a_chapter_made_just_now_counts_from_its_first_word() {
+    let (fake, mut t) = book();
+    let today = day("2026-11-08");
+    t.track("b", &today);
+    let come = |doc: &str| {
+        fake.with(|s| s.chapters.get_mut("b").unwrap().push(doc.into()));
+    };
+    // Made here: its empty text is a change of its own, before the book's.
+    t.prose("node:new", Some("b"), true, &today, Instant::now());
+    come("node:new");
+    t.chapters_changed("b", &today, Instant::now());
+    assert_eq!(t.today("b"), Some(0));
+    write(&fake, &mut t, "node:new", 10, true, &today);
+    assert_eq!(t.today("b"), Some(10));
+    write(&fake, &mut t, "node:new", 24, true, &today);
+    assert_eq!(t.today("b"), Some(24));
+    // Made with words in it, they are no writing; nor are another device's.
+    t.prose("node:filled", Some("b"), true, &today, Instant::now());
+    come("node:filled");
+    t.chapters_changed("b", &today, Instant::now());
+    fake.with(|s| {
+        s.words.insert("node:filled".into(), 300);
+    });
+    t.indexed("node:filled", &today, Instant::now());
+    come("node:theirs");
+    t.chapters_changed("b", &today, Instant::now());
+    write(&fake, &mut t, "node:theirs", 500, false, &today);
+    assert_eq!(t.today("b"), Some(24));
+    write(&fake, &mut t, "node:filled", 305, true, &today);
+    assert_eq!(t.today("b"), Some(29));
+}
+
 #[test]
 fn a_new_day_stores_the_old_one_and_reopening_keeps_the_morning() {
     let (fake, mut t) = book();
@@ -152,6 +189,43 @@ fn a_new_day_stores_the_old_one_and_reopening_keeps_the_morning() {
     assert_eq!(again.today("b"), Some(20));
     write(&fake, &mut again, "node:a", 180, true, &tue);
     assert_eq!(again.today("b"), Some(30));
+}
+
+/// WIN-053, FRS-038: with the app left open past midnight, 「今日」 kept
+/// yesterday's words until something was written, and the words of an
+/// immersion went below zero.
+#[test]
+fn midnight_turns_the_day_with_nothing_written() {
+    static DAY: AtomicI64 = AtomicI64::new(20_000);
+    fn clock() -> Day {
+        day_of_number(DAY.load(Ordering::SeqCst))
+    }
+    let (fake, _) = book();
+    let monday = clock().to_string();
+    fake.with(|s| {
+        s.stored.insert(("b".into(), monday.clone()), 30);
+    });
+    let (told, turned) = mpsc::channel();
+    let recorder = Recorder::start(
+        fake.clone(),
+        clock,
+        Duration::from_millis(20),
+        move |book| {
+            told.send(book.to_owned()).unwrap();
+        },
+    );
+    let wait = || turned.recv_timeout(Duration::from_secs(20)).unwrap();
+    recorder.track("b");
+    assert_eq!(wait(), "b");
+    assert_eq!(recorder.today("b"), Some(30));
+    let written = recorder.written("b").unwrap();
+
+    DAY.fetch_add(1, Ordering::SeqCst);
+    assert_eq!(recorder.today("b"), Some(0), "at once, before it is told");
+    assert_eq!(wait(), "b", "what shows it reads it again");
+    assert_eq!(recorder.today("b"), Some(0));
+    assert_eq!(recorder.written("b"), Some(written), "and nothing is lost");
+    assert_eq!(fake.stored("b", &monday), Some(30));
 }
 
 #[test]

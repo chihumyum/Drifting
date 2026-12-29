@@ -1,5 +1,5 @@
 //! V3 storage adapter for the existing plot planner and its interactions.
-use crate::{Grid, Line, PlannerHost, PlotPlanner, Write};
+use crate::{Field, Grid, Line, PlannerHost, PlotPlanner, Write};
 use dr_model::pos::PosKey;
 use dr_workspace::{
     Actor, RecordKey, Workspace, WritePreconditions, WsError,
@@ -9,6 +9,7 @@ use dr_workspace::{
     },
 };
 use gpui::{prelude::*, *};
+use std::collections::{BTreeMap, BTreeSet};
 
 fn target(book: &str, entry: &str, module: &str) -> module::In {
     module::In {
@@ -59,13 +60,16 @@ pub fn write(
     module: &str,
     writes: Vec<Write>,
 ) -> Result<(), WsError> {
-    prepare(lib, book, entry, module, writes)?.commit(lib, &Actor::User)
+    let (prepared, refused) = prepare(lib, book, entry, module, writes, None)?;
+    if !refused.is_empty() {
+        return Err(WsError::Invalid("plot cell was removed".into()));
+    }
+    prepared.commit(lib, &Actor::User)
 }
 
 struct PreparedWrite {
     input: content::GridIn,
     guard: WritePreconditions,
-    grid: Grid,
 }
 
 impl PreparedWrite {
@@ -80,40 +84,50 @@ impl PreparedWrite {
     }
 }
 
-fn prepare(
-    lib: &Workspace,
-    book: &str,
-    entry: &str,
-    module: &str,
-    writes: Vec<Write>,
-) -> Result<PreparedWrite, WsError> {
-    prepare_from(lib, book, entry, module, writes, None)
-}
+/// How often a batch is made again because the grid changed between reading
+/// it and writing it.
+const ATTEMPTS: usize = 8;
 
+/// Writes a batch onto the grid as it is now, whoever else wrote in it
+/// since. `bases`: the text each field had when the author began on it; a
+/// field someone else wrote in meanwhile is not written over. Gives back the
+/// writes that were refused, for that or because their row or column is
+/// gone; everything else is stored.
 pub(crate) fn write_from(
     lib: &Workspace,
     book: &str,
     entry: &str,
     module: &str,
     writes: Vec<Write>,
-    base: Option<&Grid>,
-) -> Result<Grid, WsError> {
-    let prepared = prepare_from(lib, book, entry, module, writes, base)?;
-    let saved = prepared.grid.clone();
-    prepared.commit(lib, &Actor::User)?;
-    Ok(saved)
+    bases: Option<&BTreeMap<Field, String>>,
+) -> Result<Vec<Write>, WsError> {
+    for attempt in 1.. {
+        let done = prepare(lib, book, entry, module, writes.clone(), bases).and_then(
+            |(prepared, refused)| {
+                if refused.len() < writes.len() {
+                    prepared.commit(lib, &Actor::User)?;
+                }
+                Ok(refused)
+            },
+        );
+        match done {
+            Err(WsError::Conflict(_)) if attempt < ATTEMPTS => {}
+            done => return done,
+        }
+    }
+    unreachable!("the last attempt returns")
 }
 
-fn prepare_from(
+fn prepare(
     lib: &Workspace,
     book: &str,
     entry: &str,
     module: &str,
     writes: Vec<Write>,
-    base: Option<&Grid>,
-) -> Result<PreparedWrite, WsError> {
+    bases: Option<&BTreeMap<Field, String>>,
+) -> Result<(PreparedWrite, Vec<Write>), WsError> {
     // Observe before reading: any intervening change to this grid invalidates
-    // the whole-grid replacement. Never retry a failed guarded command here.
+    // the whole-grid replacement.
     let key = [RecordKey::plot_grid(entry, module)];
     let observe = || -> Result<_, WsError> {
         Ok(lib
@@ -122,9 +136,8 @@ fn prepare_from(
     };
     let stored = observe()?;
     let mut grid = Grid::from_info(&read(lib, book, entry, module)?);
-    if base.is_some_and(|base| *base != grid) {
-        return Err(WsError::Conflict("plot grid changed while editing".into()));
-    }
+    let mut refused: Vec<Write> = Vec::new();
+    let mut written = BTreeSet::new();
     for write in writes {
         match write {
             Write::Cell { row, col, text } => {
@@ -135,15 +148,36 @@ fn prepare_from(
                     // grid's first write stores the grid before its lines.
                     // Observations run between writes, so a second one tells
                     // that write from a line that is really gone.
-                    return Err(if observe()?.digest == stored.digest {
-                        WsError::Invalid("plot cell was removed".into())
-                    } else {
-                        WsError::Conflict("plot grid changed while editing".into())
-                    });
+                    if observe()?.digest != stored.digest {
+                        return Err(WsError::Conflict("plot grid changed while editing".into()));
+                    }
+                    refused.push(Write::Cell { row, col, text });
+                    continue;
                 }
-                grid.set_cell(&row, &col, &text);
+                let field = Field::Cell(row.clone(), col.clone());
+                if may_write(&mut written, field, grid.cell(&row, &col), &text, bases) {
+                    grid.set_cell(&row, &col, &text);
+                } else {
+                    refused.push(Write::Cell { row, col, text });
+                }
             }
-            Write::Label { axis, id, label } => grid.set_label(axis, &id, &label),
+            Write::Label { axis, id, label } => {
+                let Some(at) = grid.index(axis, &id) else {
+                    continue;
+                };
+                let field = Field::label(axis, &id);
+                if may_write(
+                    &mut written,
+                    field,
+                    &grid.lines(axis)[at].label,
+                    &label,
+                    bases,
+                ) {
+                    grid.set_label(axis, &id, &label);
+                } else {
+                    refused.push(Write::Label { axis, id, label });
+                }
+            }
             Write::Add { axis, id, after } => {
                 let index = after
                     .as_ref()
@@ -193,8 +227,7 @@ fn prepare_from(
             })
             .collect()
     };
-    Ok(PreparedWrite {
-        grid: grid.clone(),
+    let prepared = PreparedWrite {
         input: content::GridIn {
             target: target(book, entry, module),
             grid: content::Grid {
@@ -210,7 +243,29 @@ fn prepare_from(
             },
         },
         guard: WritePreconditions::from_records([stored]),
-    })
+    };
+    Ok((prepared, refused))
+}
+
+/// Whether `text` may go where the grid has `there`: not when someone else
+/// put that there since the author began (`bases`). A field the batch wrote
+/// already is the batch's (`written`).
+fn may_write(
+    written: &mut BTreeSet<Field>,
+    field: Field,
+    there: &str,
+    text: &str,
+    bases: Option<&BTreeMap<Field, String>>,
+) -> bool {
+    let free = written.contains(&field)
+        || there == text
+        || bases
+            .and_then(|bases| bases.get(&field))
+            .is_none_or(|base| base == there);
+    if free {
+        written.insert(field);
+    }
+    free
 }
 struct ModuleView(Entity<PlotPlanner>);
 impl Render for ModuleView {
@@ -302,8 +357,13 @@ mod tests {
                 text: format!("G1 {n}"),
             }]
         };
-        let author = prepare(&ws, &book, entry, "mod-plot-grid", batch(0)).unwrap();
-        let agent = prepare(&ws, &book, entry, "mod-plot-grid", batch(1)).unwrap();
+        let made = |n| {
+            let (made, refused) =
+                prepare(&ws, &book, entry, "mod-plot-grid", batch(n), None).unwrap();
+            assert!(refused.is_empty());
+            made
+        };
+        let (author, agent) = (made(0), made(1));
         agent
             .commit(&ws, &Actor::agent("g1-grid", 1, "cell"))
             .unwrap();

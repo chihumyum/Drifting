@@ -157,6 +157,7 @@ fn host(ws: &Workspace, book: &str, level: &str) -> LevelHost {
         },
         level: level.to_owned(),
         surface: DisplaySurface::Sidebar,
+        second: false,
     }
 }
 
@@ -330,6 +331,7 @@ fn tree<'a>(
         },
         level: level.to_owned(),
         surface: DisplaySurface::Sidebar,
+        second: false,
     };
     let list = view.update(vcx, |t, cx| {
         let list = cx.new(|_| LevelDisplay::new(host, Display::List));

@@ -305,6 +305,8 @@ async fn device_flow_polls_pending_exchanges_pkce_and_stores_legacy_tokens() {
     assert_eq!(auth.account_id, summary.account_id);
     let request = auth.apply(http.raw().get(&server.url)).build().unwrap();
     assert_eq!(request.headers()["originator"], "codex_cli_rs");
+    let agent = request.headers()["user-agent"].to_str().unwrap();
+    assert!(agent.ends_with(&format!("(Drifting/{})", dr_platform::VERSION)));
     assert_eq!(request.headers()["chatgpt-account-id"], "synthetic-account");
     oauth.logout().await.unwrap();
     assert!(oauth.status().await.unwrap().is_none());
@@ -573,7 +575,7 @@ async fn failed_or_unrecognized_catalog_uses_exact_bundled_fallback() {
         .await;
     assert_eq!(a.source, CatalogSource::Bundled);
     assert_eq!(a.models, bundled_models(Provider::Deepseek));
-    assert_eq!(a.failure, Some(ModelErrorCategory::Network));
+    assert_eq!(a.failure, Some(ModelErrorCategory::Service));
     let b = cache
         .list_with_key_at(http.raw(), Provider::Anthropic, "synthetic", &endpoint, 0)
         .await;

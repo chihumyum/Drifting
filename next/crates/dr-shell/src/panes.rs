@@ -13,13 +13,14 @@
 //!   (`keep_single`): crossing the width again does not split until the
 //!   author splits by hand; the split comes back on the side last closed.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 /// The stable identity of a half: closing the first leaves the second
 /// mounted, even when it fills the sidebar.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum PaneId {
+    #[default]
     Primary,
     Secondary,
 }
@@ -52,20 +53,69 @@ fn default_split_ratio() -> f32 {
     0.5
 }
 
+/// A kept value that does not read as what it is here (a file edited by
+/// hand, or written by another build) is as if it had not been kept: what
+/// stands beside it is not lost with it.
+pub(crate) fn lenient<'de, D, T>(de: D) -> Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Default + for<'a> Deserialize<'a>,
+{
+    let raw = serde_json::Value::deserialize(de)?;
+    Ok(serde_json::from_value(raw).unwrap_or_default())
+}
+
+/// As [`lenient`], for a split's share: half when it does not read.
+pub(crate) fn lenient_ratio<'de, D: Deserializer<'de>>(de: D) -> Result<f32, D::Error> {
+    let raw = serde_json::Value::deserialize(de)?;
+    Ok(raw.as_f64().map_or(default_split_ratio(), |r| r as f32))
+}
+
+/// As [`lenient`], for the halves: each on its own.
+fn lenient_panes<'de, D, T>(de: D) -> Result<Vec<Pane<T>>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: for<'a> Deserialize<'a>,
+{
+    let raw: Vec<serde_json::Value> = lenient(de)?;
+    Ok(raw
+        .into_iter()
+        .filter_map(|pane| serde_json::from_value(pane).ok())
+        .collect())
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(bound(deserialize = "T: for<'a> Deserialize<'a>"))]
 pub struct Panes<T> {
     /// One or two, in order from the window's edge inwards.
+    #[serde(default, deserialize_with = "lenient_panes")]
     pub panes: Vec<Pane<T>>,
+    #[serde(default, deserialize_with = "lenient")]
     pub focused: PaneId,
     /// Two halves fit at the current width.
+    #[serde(default, deserialize_with = "lenient")]
     pub can_split: bool,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lenient")]
     pub split_edge: Edge,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lenient")]
     pub keep_single: bool,
     /// Width share of the first pane (`panes[0]`) when two halves are shown.
-    #[serde(default = "default_split_ratio")]
+    #[serde(default = "default_split_ratio", deserialize_with = "lenient_ratio")]
     pub ratio: f32,
+}
+
+/// Nothing kept: [`Panes::restored`] shows the one it falls back to.
+impl<T> Default for Panes<T> {
+    fn default() -> Panes<T> {
+        Panes {
+            panes: Vec::new(),
+            focused: PaneId::Primary,
+            can_split: false,
+            split_edge: Edge::End,
+            keep_single: false,
+            ratio: default_split_ratio(),
+        }
+    }
 }
 
 impl<T: Copy + PartialEq> Panes<T> {
@@ -209,6 +259,7 @@ impl<T: Copy + PartialEq> Panes<T> {
         if !self.panes.iter().any(|p| p.id == self.focused) {
             self.focused = self.panes[0].id;
         }
+        self.set_ratio(self.ratio);
         self
     }
 }

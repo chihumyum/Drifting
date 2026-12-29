@@ -21,6 +21,7 @@ use serde_json::json;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
+use crate::markdown::{escape_destination, markdown_link};
 use crate::{ExportError, Result, timestamp};
 
 /// Summary of an exported relational Markdown archive.
@@ -597,8 +598,8 @@ fn render_runs(runs: &[ProseRun], paths: &HashMap<String, (String, String)>) -> 
         if run.marks.underline {
             seg = format!("<u>{seg}</u>");
         }
-        if let Some(href) = &run.marks.link {
-            seg = format!("[{seg}]({href})");
+        if let Some(href) = run.marks.link.as_deref().and_then(markdown_link) {
+            seg = format!("[{seg}]({})", escape_destination(&href));
         }
         out.push_str(&seg);
     }
@@ -613,6 +614,35 @@ mod tests {
     fn safe_segment_cleans_forbidden_chars() {
         assert_eq!(safe_segment("A/B:C*D?E[F]"), "A-B-C-D-E-F-");
         assert_eq!(safe_segment("   "), "Untitled");
+    }
+
+    /// TPL-031: the archive opens elsewhere, where a link nobody checked would
+    /// run; and an address with a bracket in it stays whole.
+    #[test]
+    fn only_addresses_an_author_would_open_are_links() {
+        let written = |href: &str| {
+            let run = ProseRun {
+                text: "字".into(),
+                marks: dr_model::prose::InlineMarks {
+                    link: Some(href.into()),
+                    ..Default::default()
+                },
+            };
+            render_runs(&[run], &HashMap::new())
+        };
+        for bad in [
+            "javascript:alert(1)",
+            "file:///etc/hosts",
+            "ssh://127.0.0.1",
+            "https://a.example/\u{7}",
+        ] {
+            assert_eq!(written(bad), "字", "{bad}");
+        }
+        assert_eq!(
+            written("https://a.example/雨_(夜) 一"),
+            "[字](https://a.example/雨_%28夜%29%20一)"
+        );
+        assert_eq!(written("mailto:me@a.example"), "[字](mailto:me@a.example)");
     }
 
     #[test]

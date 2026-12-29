@@ -74,6 +74,8 @@ struct Draft {
     failed: bool,
     /// Stored; the book has not said so yet.
     awaiting: bool,
+    /// The keyboard is in the title: the field keeps what it shows.
+    typing: bool,
 }
 
 impl Draft {
@@ -84,10 +86,13 @@ impl Draft {
             writing: false,
             failed: false,
             awaiting: false,
+            typing: false,
         }
     }
+    /// A title is stored without the space around it; while the author is
+    /// still typing, that space alone is nothing to store.
     fn dirty(&self) -> bool {
-        self.text != self.base
+        self.text != self.base && !(self.typing && self.text.trim() == self.base)
     }
     /// The book says the title is `value`: shown unless the author is
     /// typing or a write of theirs is pending or refused.
@@ -96,6 +101,10 @@ impl Draft {
             self.awaiting = false;
         }
         if self.writing || self.failed || self.dirty() || self.awaiting {
+            return false;
+        }
+        if self.typing && self.text.trim() == value {
+            self.base = value.into();
             return false;
         }
         self.text = value.into();
@@ -108,6 +117,8 @@ pub struct EntryHead {
     host: EntryHost,
     title: Entity<TextArea>,
     draft: Draft,
+    /// Why the title was refused, when there is more to say than that.
+    refusal: Option<SharedString>,
     picker: Option<Entity<MarkPicker>>,
     _subscriptions: Vec<Subscription>,
 }
@@ -156,6 +167,7 @@ impl EntryHead {
             host,
             title,
             draft: Draft::new(&stored),
+            refusal: None,
             picker: None,
             _subscriptions: subscriptions,
         }
@@ -195,6 +207,11 @@ impl EntryHead {
         self.draft.failed
     }
 
+    /// Why it was refused, when there is more to say than that.
+    pub fn refusal(&self) -> Option<SharedString> {
+        self.refusal.clone()
+    }
+
     fn on_title(
         &mut self,
         _: &Entity<TextArea>,
@@ -210,8 +227,18 @@ impl EntryHead {
             return;
         }
         match event {
-            FieldEvent::Changed(value) => self.draft.text = value.clone(),
+            FieldEvent::Changed(value) => {
+                self.draft.text = value.clone();
+                self.draft.typing = true;
+                // Another name than the one refused.
+                self.draft.failed = false;
+                self.refusal = None;
+                if !settlement::links_its_name(&self.host.page.book, &self.host.entry) {
+                    settlement::typed(cx);
+                }
+            }
             FieldEvent::Submitted(_) => {
+                self.draft.typing = false;
                 self.save(false, cx);
                 // Enter hands the caret to the text, when there is one.
                 let body = self
@@ -224,7 +251,10 @@ impl EntryHead {
                     None => window.blur(cx),
                 }
             }
-            FieldEvent::Blurred => self.save(false, cx),
+            FieldEvent::Blurred => {
+                self.draft.typing = false;
+                self.save(false, cx);
+            }
             FieldEvent::Cancelled => {
                 // A write already accepted, or one refused, stays for retry:
                 // Esc cannot take it back.
@@ -233,6 +263,7 @@ impl EntryHead {
                 }
                 let base = self.draft.base.clone();
                 self.draft.text = base.clone();
+                self.draft.typing = false;
                 self.title.update(cx, |f, cx| f.set_text(base, cx));
                 window.blur(cx);
             }
@@ -268,11 +299,15 @@ impl EntryHead {
         let (sent, base) = (draft.text.clone(), draft.base.clone());
         draft.writing = true;
         draft.failed = false;
+        self.refusal = None;
         let lib = self.host.page.library.clone();
         let worker = lib.clone();
         let book = self.host.page.book_id.clone();
         let entry = self.host.entry.clone();
         let stored = value.clone();
+        // Whose name it already is, when that is why it was refused.
+        let clash = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let told = clash.clone();
         let (job, ticket) = settlement::write(&lib, cx, async move {
             let guard = settlement::held_to(
                 &worker,
@@ -282,13 +317,16 @@ impl EntryHead {
                 json!(stored),
                 retry,
             )?;
-            worker.call_guarded(
+            let renamed = worker.call_guarded(
                 &Actor::User,
                 "entry.update",
                 json!({ "book": book, "id": entry, "title": stored }),
                 guard,
-            )?;
-            Ok::<_, WsError>(stored)
+            );
+            if let Err(WsError::Violation(why)) = &renamed {
+                *told.lock().unwrap_or_else(|e| e.into_inner()) = why.clash.clone();
+            }
+            renamed.map(|_| stored)
         });
         cx.spawn(async move |this, cx| {
             let result = job.await;
@@ -302,7 +340,7 @@ impl EntryHead {
                             let untouched = draft.text == sent;
                             draft.base = saved.clone();
                             draft.awaiting = true;
-                            if untouched {
+                            if untouched && !draft.typing {
                                 draft.text = saved.clone();
                                 head.title.update(cx, |f, cx| f.set_text(saved, cx));
                             }
@@ -311,6 +349,14 @@ impl EntryHead {
                         Err(e) => {
                             log::warn!("the entry's title was not stored: {e}");
                             draft.failed = true;
+                            let clash = clash.lock().unwrap_or_else(|e| e.into_inner()).take();
+                            head.refusal = clash.map(|clash| {
+                                tf(
+                                    cx,
+                                    keys::v3_levels::TITLE_TAKEN,
+                                    &[("name", &clash.name), ("other", &clash.other_title)],
+                                )
+                            });
                         }
                     }
                     if again {
@@ -413,9 +459,23 @@ impl Drafts for EntryHead {
             return Drain::Pending;
         }
         if self.draft.failed || self.draft.dirty() {
-            return Drain::Failed(t(cx, keys::k4_pages::SAVE_FAILED).to_string());
+            return settlement::refused(
+                &self.host.page.book,
+                &self.host.entry,
+                &t(cx, keys::k4_pages::TITLE),
+                None,
+                cx,
+            );
         }
         Drain::Ready
+    }
+
+    fn rest(&mut self, cx: &mut Context<Self>) {
+        if self.title.read(cx).is_composing() {
+            settlement::typed(cx);
+        } else if !self.draft.text.trim().is_empty() {
+            self.save(false, cx);
+        }
     }
 }
 
@@ -507,6 +567,13 @@ impl Render for EntryHead {
                             .when(phone, |el| {
                                 el.p(px(reach)).ml(px(-reach)).mb(px(-reach)).mr(px(-reach))
                             })
+                            // Not over the open picker.
+                            .when(!phone && self.picker.is_none(), |el| {
+                                el.tooltip(dr_ui::components::tooltip::tooltip(t(
+                                    cx,
+                                    keys::v3_shell::MARK,
+                                )))
+                            })
                             .cursor_pointer()
                             .child(overlay::probe(bounds))
                             .child(
@@ -566,7 +633,11 @@ impl Render for EntryHead {
                         .font_role(Role::Ui)
                         .type_px(theme.scale.caption, theme.scale.line_caption)
                         .text_color(theme.palette.danger.solid())
-                        .child(t(cx, keys::k4_pages::SAVE_FAILED))
+                        .child(
+                            self.refusal
+                                .clone()
+                                .unwrap_or_else(|| t(cx, keys::k4_pages::SAVE_FAILED)),
+                        )
                         .child(
                             dr_ui::components::Button::new(
                                 "retry-entry-title",

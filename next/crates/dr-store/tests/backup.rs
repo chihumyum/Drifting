@@ -607,6 +607,80 @@ fn a_cancelled_backup_leaves_nothing_behind() {
     lib.close().unwrap();
 }
 
+/// The App killed while it writes a backup, or while it saves the library
+/// before a restore: what it was writing (each a copy of the whole library)
+/// goes the next time the library opens. A backup staged by this process and
+/// not restored yet stays.
+#[test]
+fn an_interrupted_backup_or_restore_leaves_no_copy_of_the_library() {
+    use backup::Step::*;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("library");
+    let out = dir.path().join("out");
+    let kept = dir.path().join("kept");
+    fs::create_dir_all(&out).unwrap();
+    let lib = open(&root);
+    create_in(&lib, "node:a", "book-1", "原文");
+    let package = out.join("b.drifting");
+    lib.export_backup(&package, &HashMap::new()).unwrap();
+    let theirs = out.join(".notes.part");
+    fs::write(&theirs, "作者自己的").unwrap();
+
+    // What is on the disk in the middle of it, put back once it is over.
+    let copy = |from: &Path, to: &Path| {
+        fs::create_dir_all(to).unwrap();
+        for e in fs::read_dir(from).unwrap().map(|e| e.unwrap().path()) {
+            if e.is_file() {
+                fs::copy(&e, to.join(e.file_name().unwrap())).unwrap();
+            }
+        }
+    };
+    let staging = root.join("export-staging");
+    lib.export_backup_with(&package, &HashMap::new(), &mut |p| {
+        if p.step == Pack && p.done > 0 && !kept.exists() {
+            copy(&staging, &kept.join("staging"));
+            copy(&out, &kept.join("out"));
+        }
+        true
+    })
+    .unwrap();
+    let staged = backup::stage(&root, &package, VERSION).unwrap();
+    lib.close().unwrap();
+    let saved = root.join("safety-snapshots").join("pre-restore");
+    let killed = Library::restore_staged_with(&root, &staged, options(), &mut |p| {
+        if p.step == SaveCurrent && p.done > 0 && !kept.join("saved").exists() {
+            copy(&saved, &kept.join("saved"));
+        }
+        p.step != CopyAssets
+    });
+    assert!(killed.is_err(), "stopped");
+    copy(&kept.join("staging"), &staging);
+    copy(&kept.join("out"), &out);
+    copy(&kept.join("saved"), &saved);
+    let old = root.join("restore-staging").join("0000000000001-left");
+    fs::create_dir_all(&old).unwrap();
+    let parts = |dir: &Path| {
+        fs::read_dir(dir)
+            .unwrap()
+            .filter(|e| {
+                let name = e.as_ref().unwrap().file_name();
+                name.to_string_lossy().ends_with(".part")
+            })
+            .count()
+    };
+    assert_eq!((parts(&out), parts(&saved)), (2, 1), "as a kill leaves it");
+
+    let lib = open(&root);
+    assert!(!staging.exists());
+    assert_eq!((parts(&out), parts(&saved)), (1, 0));
+    assert!(theirs.exists() && package.exists());
+    assert!(!old.exists());
+    lib.close().unwrap();
+    let (lib, _) = Library::restore_staged(&root, &staged, options()).unwrap();
+    assert_eq!(body(&lib, "node:a"), "原文\n");
+    lib.close().unwrap();
+}
+
 /// A Drifting 0.1 backup's manifest (its `library_backup.rs`, format
 /// version 1) listing `files`: the database first, then the asset files.
 fn v1_manifest(files: &[(&str, &[u8])]) -> String {
@@ -714,4 +788,212 @@ fn a_01_backup_is_checked_and_extracted_for_the_01_import() {
     let v2 = serde_json::json!({"format": "drifting-library-backup", "formatVersion": 2});
     v1_package(&path("v2.drifting"), &files, &v2.to_string());
     assert_eq!(refused(&path("v2.drifting")), backup::INVALID);
+}
+
+/// Writes over the page of the closed library's file that holds `marker`.
+fn damage_page_with(root: &Path, marker: &str) {
+    damage_at(root, |bytes, page| {
+        let at = bytes
+            .windows(marker.len())
+            .position(|w| w == marker.as_bytes())
+            .expect("the marker is stored as it is written");
+        at / page * page
+    });
+}
+
+/// Writes over one page of the closed library's file, the one that starts
+/// where `find` says (in a file of `page` bytes a page).
+fn damage_at(root: &Path, find: impl Fn(&[u8], usize) -> usize) {
+    let db = root.join("library.sqlite");
+    let page: usize = {
+        let conn = rusqlite::Connection::open(&db).unwrap();
+        conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+            .unwrap();
+        conn.query_row("PRAGMA page_size", [], |r| r.get::<_, i64>(0))
+            .unwrap() as usize
+    };
+    let mut bytes = fs::read(&db).unwrap();
+    let start = find(&bytes, page);
+    bytes[start..start + page].fill(0xFF);
+    fs::write(&db, bytes).unwrap();
+}
+
+/// SAF-023: one bad page in one chapter kept the whole library out of every
+/// backup.
+#[test]
+fn a_damaged_page_leaves_one_document_out_of_the_backup() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("library");
+    let lib = open(&root);
+    // Long enough to need many pages of its own; not compressible.
+    let long: String = (0..6000u64)
+        .map(|n| format!("{:x}", n.wrapping_mul(0x9E37_79B9_7F4A_7C15)))
+        .collect();
+    let middle = &long[long.len() / 2..long.len() / 2 + 24];
+    create_in(&lib, "node:a", "book-1", "第一章");
+    create_in(&lib, "node:b", "book-1", &long);
+    create_in(&lib, "node:c", "book-2", "第三章");
+    lib.local_set("ws", "recent", "[1]", None).unwrap();
+    lib.close().unwrap();
+    damage_page_with(&root, middle);
+
+    let lib = open(&root);
+    assert!(lib.load_copy("node:b").is_err());
+    // The ones beside it are found all the same.
+    for doc in ["node:a", "node:c"] {
+        lib.open_doc(doc, OpenDoc::Existing).unwrap().close();
+    }
+    let package = dir.path().join("rest.drifting");
+    let exported = lib.export_backup(&package, &HashMap::new()).unwrap();
+    assert_eq!(exported.unreadable, ["node:b"]);
+    assert_eq!(exported.documents, 2);
+    lib.close().unwrap();
+
+    let other = dir.path().join("other");
+    fs::create_dir_all(&other).unwrap();
+    let staged = backup::stage(&other, &package, VERSION).unwrap();
+    let (lib, _) = Library::restore_staged(&other, &staged, options()).unwrap();
+    assert_eq!(body(&lib, "node:a"), "第一章\n");
+    assert_eq!(body(&lib, "node:c"), "第三章\n");
+    assert_eq!(
+        lib.local_get("ws", "recent").unwrap().as_deref(),
+        Some("[1]")
+    );
+    lib.close().unwrap();
+}
+
+/// SAF-023: the last page of a chapter names no next one, so SQLite read a
+/// bad one without a word and the backup said nothing of it.
+#[test]
+fn a_damaged_last_page_is_told_too() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("library");
+    let lib = open(&root);
+    let long: String = (0..6000u64)
+        .map(|n| format!("{:x}", n.wrapping_mul(0x9E37_79B9_7F4A_7C15)))
+        .collect();
+    create_in(&lib, "node:a", "book-1", "第一章");
+    create_in(&lib, "node:b", "book-1", &long);
+    create_in(&lib, "node:c", "book-2", "第三章");
+    lib.close().unwrap();
+    // Its pages follow one another by the number each begins with: from the
+    // one that holds the middle to the one with none after it.
+    let middle = long[long.len() / 2..long.len() / 2 + 24].to_owned();
+    damage_at(&root, |bytes, page| {
+        let at = bytes
+            .windows(middle.len())
+            .position(|w| w == middle.as_bytes())
+            .unwrap();
+        let mut start = at / page * page;
+        loop {
+            let next = u32::from_be_bytes(bytes[start..start + 4].try_into().unwrap());
+            match next {
+                0 => return start,
+                n => start = (n as usize - 1) * page,
+            }
+        }
+    });
+
+    let lib = open(&root);
+    assert!(lib.load_copy("node:b").is_err());
+    let package = dir.path().join("rest.drifting");
+    let exported = lib.export_backup(&package, &HashMap::new()).unwrap();
+    assert_eq!(exported.unreadable, ["node:b"]);
+    assert_eq!(exported.documents, 2);
+    lib.close().unwrap();
+    let other = dir.path().join("other");
+    fs::create_dir_all(&other).unwrap();
+    let staged = backup::stage(&other, &package, VERSION).unwrap();
+    let (lib, _) = Library::restore_staged(&other, &staged, options()).unwrap();
+    assert_eq!(body(&lib, "node:a"), "第一章\n");
+    assert_eq!(body(&lib, "node:c"), "第三章\n");
+    lib.close().unwrap();
+}
+
+/// The log of a database that is missing or does not open is kept beside
+/// the other pre-restore copies and does not stand in the restore's way.
+#[test]
+fn a_backup_is_restored_where_only_the_log_of_the_library_is_left() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("library");
+    let lib = open(&root);
+    create_in(&lib, "node:a", "book-1", "第一章");
+    let png = dir.path().join("a.png");
+    fs::write(&png, b"\x89PNG one").unwrap();
+    lib.import_asset(&source("book-1", "asset-1", &png))
+        .unwrap();
+    let package = dir.path().join("good.drifting");
+    lib.export_backup(&package, &HashMap::new()).unwrap();
+    lib.close().unwrap();
+    let wal = root.join("library.sqlite-wal");
+    for left in ["missing", "damaged"] {
+        fs::write(&wal, b"the last words").unwrap();
+        if left == "missing" {
+            fs::remove_file(root.join("library.sqlite")).unwrap();
+        } else {
+            fs::write(root.join("library.sqlite"), b"not a database").unwrap();
+        }
+        assert!(Library::open(&root, options()).is_err());
+        let staged = backup::stage(&root, &package, VERSION).unwrap();
+        // Stopped before the replacement, it is still where it was.
+        let stopped = Library::restore_staged_with(&root, &staged, options(), &mut |p| {
+            p.step != backup::Step::CopyAssets
+        });
+        assert!(stopped.is_err());
+        assert_eq!(fs::read(&wal).unwrap(), b"the last words", "{left}");
+        let (lib, outcome) = Library::restore_staged(&root, &staged, options()).unwrap();
+        assert_eq!(body(&lib, "node:a"), "第一章\n");
+        lib.close().unwrap();
+        let kept = outcome.pre_restore.expect("what was there is kept");
+        let log = if left == "missing" {
+            kept
+        } else {
+            assert_eq!(fs::read(&kept).unwrap(), b"not a database");
+            kept.with_extension("sqlite-wal")
+        };
+        assert_eq!(fs::read(log).unwrap(), b"the last words");
+    }
+}
+
+/// X-saf-1: the copy saved before a restore called every book by its id.
+#[test]
+fn the_copy_before_a_restore_names_its_books() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("library");
+    let lib = open(&root);
+    create_in(&lib, "node:a", "book-1", "第一章");
+    let package = dir.path().join("b.drifting");
+    lib.export_backup(&package, &HashMap::new()).unwrap();
+    let mut staged = backup::stage(&root, &package, VERSION).unwrap();
+    staged.name_current(HashMap::from([("book-1".into(), "甲书".into())]));
+    lib.close().unwrap();
+    let (lib, outcome) = Library::restore_staged(&root, &staged, options()).unwrap();
+    let saved = backup::stage(&root, &outcome.pre_restore.unwrap(), VERSION).unwrap();
+    assert_eq!(saved.summary().books[0].name.as_deref(), Some("甲书"));
+    lib.close().unwrap();
+}
+
+/// IMP-061: a backup of a whole library is told from one book's file.
+#[test]
+fn a_whole_library_is_told_from_other_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = open(&dir.path().join("library"));
+    create_in(&lib, "node:a", "book-1", "第一章");
+    let package = dir.path().join("b.drifting");
+    lib.export_backup(&package, &HashMap::new()).unwrap();
+    assert!(backup::is_backup(&package));
+    let v1 = dir.path().join("v1.drifting");
+    let files: [(&str, &[u8]); 1] = [("drifting.db", b"db")];
+    v1_package(&v1, &files, &v1_manifest(&files));
+    assert!(backup::is_backup(&v1), "0.1's too");
+    let other = dir.path().join("other");
+    v1_package(
+        &other,
+        &[],
+        r#"{"format":"drifting.book","formatVersion":5}"#,
+    );
+    assert!(!backup::is_backup(&other));
+    fs::write(&other, b"not a zip").unwrap();
+    assert!(!backup::is_backup(&other));
+    assert!(!backup::is_backup(&dir.path().join("missing")));
 }

@@ -93,15 +93,31 @@ pub fn compare_names(a: &str, b: &str) -> std::cmp::Ordering {
     }
 }
 
-/// The prose picker puts literal matches ahead of phonetic ones, then
-/// orders the matching names by pinyin.
-fn picker_match(name: &str, initials: &crate::pinyin::Initials, query: &str) -> Option<bool> {
-    let literal = name.to_lowercase().contains(query);
-    (literal || initials.matches(query)).then_some(literal)
+/// How a name answers what is written after the `@`, the best first: Enter
+/// takes the first row, so the name written out is that row (X-ent2-7: a
+/// chapter called after 阿Q came before him).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Matched {
+    Whole,
+    Part,
+    /// By its pinyin initials.
+    Initials,
 }
 
-fn compare_picker_matches(a: (bool, &str), b: (bool, &str)) -> std::cmp::Ordering {
-    b.0.cmp(&a.0).then_with(|| compare_names(a.1, b.1))
+/// Matches of one kind are ordered by pinyin ([`compare_picker_matches`]).
+fn picker_match(name: &str, initials: &crate::pinyin::Initials, query: &str) -> Option<Matched> {
+    let name = name.trim().to_lowercase();
+    if name == query {
+        Some(Matched::Whole)
+    } else if name.contains(query) {
+        Some(Matched::Part)
+    } else {
+        initials.matches(query).then_some(Matched::Initials)
+    }
+}
+
+fn compare_picker_matches(a: (Matched, &str), b: (Matched, &str)) -> std::cmp::Ordering {
+    a.0.cmp(&b.0).then_with(|| compare_names(a.1, b.1))
 }
 
 /// Search names for entry pickers that show one row per entry. Their host
@@ -140,7 +156,7 @@ impl EntrySearch {
             .filter_map(|id| {
                 let names = self.names.get(id)?;
                 let best = if query.is_empty() {
-                    (true, names.first()?.0.as_str())
+                    (Matched::Part, names.first()?.0.as_str())
                 } else {
                     names
                         .iter()
@@ -303,12 +319,13 @@ impl NameIndex {
 
     /// Names that contain `query` (case-insensitive) or whose pinyin
     /// initials it spells ([`crate::pinyin`]: `yg` for 约格), grouped
-    /// (elements, then chapters, then ideas); within a group the names that
-    /// contain it first, then by pinyin: the @ picker's rows. Each row is
+    /// (elements, then chapters, then ideas); within a group the name that is
+    /// it first, then those that contain it, then those that spell it, each by
+    /// pinyin: the @ picker's rows. Each row is
     /// `(name, target, group)`; an alias is a row of its own.
     pub fn search(&self, query: &str, limit: usize) -> Vec<(String, LinkTarget, NameGroup)> {
         let q = query.to_lowercase();
-        let mut rows: Vec<(bool, String, LinkTarget, NameGroup)> = self
+        let mut rows: Vec<(Matched, String, LinkTarget, NameGroup)> = self
             .matcher
             .names()
             .iter()
@@ -481,24 +498,33 @@ pub fn picked_link_value(target: &LinkTarget) -> LoroValue {
     })
 }
 
-/// Applies `edits` on paragraph `line_ix` of `doc` as the author.
+/// Applies `edits` on paragraph `line_ix` of `doc` as the author: one
+/// commit, so however many names a paragraph has, one undo takes their links
+/// back with the typing.
 pub fn apply(doc: &mut ProseDoc, line_ix: usize, edits: &[LinkEdit]) {
+    use gpui_prose::{schema::inline::entity_key, text::Edit};
     let start = doc.line_start(line_ix);
-    for edit in edits {
-        match edit {
-            LinkEdit::Unlink { range, target } => doc.unmark(
-                start + range.start..start + range.end,
-                &gpui_prose::schema::inline::entity_key(target),
-                gpui_prose::text::ORIGIN_USER,
-            ),
-            LinkEdit::Link { range, target } => doc.mark(
-                start + range.start..start + range.end,
-                &gpui_prose::schema::inline::entity_key(&target.id),
-                link_value(target),
-                gpui_prose::text::ORIGIN_USER,
-            ),
-        }
-    }
+    let edits: Vec<_> = edits
+        .iter()
+        .map(|edit| match edit {
+            LinkEdit::Unlink { range, target } => (range, entity_key(target), None),
+            LinkEdit::Link { range, target } => {
+                (range, entity_key(&target.id), Some(link_value(target)))
+            }
+        })
+        .map(|(range, key, value)| (start + range.start..start + range.end, key, value))
+        .collect();
+    let edits: Vec<_> = edits
+        .iter()
+        .map(|(range, key, value)| {
+            let range = range.clone();
+            match value.clone() {
+                Some(value) => Edit::Mark { range, key, value },
+                None => Edit::Unmark { range, key },
+            }
+        })
+        .collect();
+    doc.edit_batch(&edits, gpui_prose::text::ORIGIN_USER);
 }
 
 /// Automatic matching and repair may only change bare v3 entry marks.
@@ -717,6 +743,27 @@ mod tests {
         ]);
         let rows: Vec<String> = ix.search("ly", 30).into_iter().map(|r| r.0).collect();
         assert_eq!(rows, ["Lynn", "林雨"]);
+    }
+
+    /// The name written out comes before the ones it is part of (X-ent2-7),
+    /// an alias too, in both searches.
+    #[test]
+    fn the_picker_puts_the_name_written_out_first() {
+        let chapter = "《阿Q正传》的发表";
+        let ix = NameIndex::new(vec![
+            LinkName::new(chapter, LinkTarget::new(EntityKind::Entry, "c")),
+            LinkName::new("阿Q", LinkTarget::new(EntityKind::Entry, "q")),
+        ]);
+        let first = |ix: &NameIndex, q: &str| ix.search(q, 30).remove(0).0;
+        assert_eq!(first(&ix, "阿q"), "阿Q");
+        assert_eq!(first(&ix, "阿Q正"), chapter);
+
+        let none = Vec::<String>::new();
+        let search = EntrySearch::new([
+            ("c".to_owned(), chapter.to_owned(), none.clone()),
+            ("q".to_owned(), "阿桂".to_owned(), vec!["阿Q".to_owned()]),
+        ]);
+        assert_eq!(search.search("阿Q ", ["c", "q"]), ["q", "c"]);
     }
 
     #[test]

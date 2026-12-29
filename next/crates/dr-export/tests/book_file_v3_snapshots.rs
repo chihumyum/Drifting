@@ -692,3 +692,92 @@ fn damaged_checkpoint_metadata_is_refused_before_any_import_writes() {
         ws.shutdown().unwrap();
     }
 }
+
+/// SAF-023: a chapter damaged where it is stored stays out of the file, and
+/// its snapshots name a text the file has not. The file was refused for it;
+/// the book comes in, those snapshots alone cannot be read.
+#[test]
+fn snapshots_of_a_chapter_left_out_do_not_keep_the_book_out() {
+    let (dir, ws, book, damaged) = checkpoint_fixture();
+    let sound = output(&ws, "entry.list", json!({"book":book,"all":true}))
+        .unwrap()
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["template"] == "tpl-chapter")
+        .map(|e| e["id"].as_str().unwrap().to_owned())
+        .find(|id| *id != damaged)
+        .unwrap();
+    for entry in [&damaged, &sound] {
+        output(
+            &ws,
+            "entry_snapshot.create",
+            json!({"book":book,"entry":entry}),
+        )
+        .unwrap();
+    }
+    let kept = body_texts(&ws, &book, &sound, PRIMARY);
+    let body = format!("body:{damaged}/{PRIMARY}");
+    ws.shutdown().unwrap();
+    let root = dir.path().join("library");
+    let db = rusqlite::Connection::open(root.join("library.sqlite")).unwrap();
+    for table in ["loro_snapshot", "loro_update"] {
+        db.execute(
+            &format!("UPDATE {table} SET bytes = x'00' WHERE doc_id = ?1"),
+            [&body],
+        )
+        .unwrap();
+    }
+    drop(db);
+
+    let ws = Workspace::open_dir(root, "test").unwrap();
+    let mut file = dir.path().join("rest.driftingproject");
+    let exported = export_book(&ws, &book, &file, &|_| {}).unwrap();
+    assert_eq!(exported.unreadable, [body]);
+    let title =
+        |id: &str| output(&ws, "entry.get", json!({"book":book,"id":id})).unwrap()["title"].clone();
+    let (bad_title, good_title) = (title(&damaged), title(&sound));
+    // And again, out of the book that came in without it.
+    for again in ["again", "once-more"] {
+        let read = import_book(&ws, &file, &|_| {}).unwrap();
+        let named = |title: &Value| {
+            output(&ws, "entry.list", json!({"book":read.book,"all":true}))
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|e| e["title"] == *title)
+                .unwrap()["id"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        let (bad, good) = (named(&bad_title), named(&good_title));
+        assert_eq!(body_texts(&ws, &read.book, &good, PRIMARY), kept);
+        for (entry, readable) in [(&bad, false), (&good, true)] {
+            let points = output(
+                &ws,
+                "entry_snapshot.list",
+                json!({"book":read.book,"entry":entry}),
+            )
+            .unwrap();
+            let point = points.as_array().unwrap()[0]["id"].clone();
+            let preview = output(
+                &ws,
+                "entry_snapshot.preview",
+                json!({"book":read.book,"entry":entry,"point":point}),
+            );
+            assert_eq!(preview.is_ok(), readable, "{again}: {preview:?}");
+        }
+        // The author opens it and writes it anew: the snapshots of what was
+        // there are of another body.
+        if again == "again" {
+            set_body(&ws, &read.book, &bad, PRIMARY, &["重新写的".to_owned()]);
+        } else {
+            assert_eq!(body_texts(&ws, &read.book, &bad, PRIMARY), ["重新写的"]);
+        }
+        file = dir.path().join(format!("{again}.driftingproject"));
+        export_book(&ws, &read.book, &file, &|_| {}).unwrap();
+    }
+    ws.shutdown().unwrap();
+}

@@ -37,12 +37,13 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use dr_doc::peer::genesis_peer;
 use dr_doc::schema::{self, GENESIS_VERSION};
 use dr_model::id::{BookId, DocId, DocKind, new_uuid_v7};
-use dr_store::Library;
-use dr_store::asset::{MAX_COPY_BYTES, Variant, VariantBytes};
+use dr_store::asset::{AssetRecord, MAX_COPY_BYTES, Variant};
+use dr_store::{DocHead, Library};
 use dr_workspace::Workspace;
 use loro::json::{JsonChange, JsonOpContent, ListOp, MapOp, MovableListOp, TextOp, TreeOp};
 use loro::{ContainerID, ExportMode, LoroDoc, LoroValue, VersionVector};
@@ -90,6 +91,9 @@ pub enum BookFileError {
     Older,
     #[error("the book is larger than a book file can hold")]
     TooLarge,
+    /// It never stood still long enough to be read as it was at one moment.
+    #[error("the book kept changing while it was exported")]
+    Changing,
     /// Damaged: a checksum, a document or the manifest does not hold up.
     #[error("the book file is damaged: {0}")]
     Damaged(String),
@@ -165,6 +169,12 @@ pub struct BookFileSummary {
     pub assets: usize,
     /// The file's size (0 without a file: [`copy_book`]).
     pub bytes: u64,
+    /// The names of the images and PDFs whose file is gone from this device,
+    /// so an export went without them; the book still names them.
+    pub missing: Vec<String>,
+    /// The documents an export went without, damaged where they are stored
+    /// (their ids).
+    pub unreadable: Vec<String>,
 }
 
 /// How far an export or import is.
@@ -224,20 +234,96 @@ fn snapshot_of(lib: &Library, doc: &str) -> Result<Option<Vec<u8>>> {
     }
 }
 
-/// Writes book `book` of `ws` to `dest` (whole or not at all). `progress`
-/// hears each document and asset file as it is written.
+/// How long an export waits for a book that is being written to stand still.
+const SETTLE: Duration = Duration::from_secs(30);
+
+/// A book as it is at one moment.
+struct Captured {
+    title: String,
+    /// Each document's id and snapshot, the book document last.
+    docs: Vec<(String, Vec<u8>)>,
+    assets: Vec<AssetRecord>,
+    /// The documents that cannot be read: never the book document, without
+    /// which there is no book.
+    unreadable: Vec<String>,
+}
+
+/// Reads book `book` of `lib` at one moment, though an Agent, sync or the
+/// author may be writing it: what changed while it was read is read again
+/// until nothing did. `read` hears how many of its documents are in.
+fn capture(lib: &Library, book: &str, read: &dyn Fn(usize)) -> Result<Captured> {
+    let until = Instant::now() + SETTLE;
+    let mut docs: BTreeMap<String, (Option<DocHead>, Option<Vec<u8>>)> = BTreeMap::new();
+    let mut unreadable: BTreeSet<String> = BTreeSet::new();
+    let book_doc = DocId::Book(book.parse().map_err(|_| BookFileError::NotABook)?).to_string();
+    loop {
+        let state = v3::State::read(lib, book)?;
+        docs.retain(|id, _| state.docs.contains_key(id));
+        unreadable.retain(|id| state.docs.contains_key(id));
+        let stale: Vec<_> = state
+            .docs
+            .iter()
+            .filter(|(id, head)| docs.get(*id).is_none_or(|(had, _)| had != *head))
+            .collect();
+        for (id, head) in stale {
+            unreadable.remove(id);
+            let bytes = match snapshot_of(lib, id) {
+                Err(BookFileError::Store(e)) if e.is_unreadable() && *id != book_doc => {
+                    unreadable.insert(id.clone());
+                    None
+                }
+                read => read?,
+            };
+            docs.insert(id.clone(), (head.clone(), bytes));
+            read(docs.len());
+        }
+        let assets = lib.assets_of_book(book)?;
+        if v3::State::read(lib, book)? == state {
+            let docs: Vec<_> = documents_of(lib, book)?
+                .into_iter()
+                .filter_map(|id| {
+                    let bytes = docs.remove(&id)?.1?;
+                    Some((id, bytes))
+                })
+                .collect();
+            let (_, book_doc) = docs.last().ok_or(BookFileError::NotABook)?;
+            return Ok(Captured {
+                title: v3::title_in(book, book_doc)?,
+                docs,
+                assets,
+                unreadable: unreadable.into_iter().collect(),
+            });
+        }
+        if Instant::now() > until {
+            return Err(BookFileError::Changing);
+        }
+    }
+}
+
+/// Writes book `book` of `ws` to `dest` (whole or not at all), as it is at one
+/// moment. An image or PDF whose file is gone from this device stays behind
+/// ([`BookFileSummary::missing`]), and so does a document whose stored bytes
+/// are damaged ([`BookFileSummary::unreadable`]). `progress` hears each
+/// document and asset file.
 pub fn export_book(
     ws: &Workspace,
     book: &str,
     dest: &Path,
     progress: &dyn Fn(Progress),
 ) -> Result<BookFileSummary> {
-    let before = Some(v3::State::read(ws.library(), book)?);
-    let title = book_title(ws, book)?;
     let lib = ws.library();
-    let docs = documents_of(lib, book)?;
-    let assets = lib.assets_of_book(book)?;
-    let total = docs.len() + assets.len();
+    let total = lib.docs(Some(book), None)?.len() + lib.assets_of_book(book)?.len();
+    let Captured {
+        title,
+        docs,
+        assets,
+        unreadable,
+    } = capture(lib, book, &|done| {
+        progress(Progress {
+            done: done.min(total),
+            total,
+        })
+    })?;
 
     let dir = match dest.parent() {
         Some(d) if !d.as_os_str().is_empty() => d.to_path_buf(),
@@ -248,6 +334,7 @@ pub fn export_book(
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| book_filename(&title));
     let temp = dir.join(format!(".{name}.{}.part", std::process::id()));
+    let mut missing = BTreeSet::new();
     let written = (|| -> Result<Manifest> {
         let mut zip = ZipWriter::new(File::create(&temp)?);
         let deflated = SimpleFileOptions::default()
@@ -258,26 +345,36 @@ pub fn export_book(
             .large_file(true);
         let mut size = 0u64;
         let mut documents = Vec::new();
-        for (i, id) in docs.iter().enumerate() {
-            let Some(bytes) = snapshot_of(lib, id)? else {
-                continue;
-            };
+        for (id, bytes) in &docs {
             let path = format!("docs/{}.loro", documents.len());
             zip.start_file(&path, deflated)
                 .map_err(|e| BookFileError::Damaged(e.to_string()))?;
-            zip.write_all(&bytes)?;
+            zip.write_all(bytes)?;
             size += bytes.len() as u64;
             documents.push(DocEntry {
                 id: id.clone(),
                 path,
-                sha256: sha256_hex(&bytes),
+                sha256: sha256_hex(bytes),
                 size_bytes: bytes.len() as u64,
             });
-            progress(Progress { done: i + 1, total });
         }
+        let with_source = with_source(&assets);
         let mut files = Vec::new();
         for (i, a) in assets.iter().enumerate() {
-            let bytes = std::fs::read(&a.path)?;
+            let bytes = match std::fs::read(&a.path) {
+                _ if !with_source.contains(&a.asset_id) => None,
+                Ok(bytes) if bytes.len() as u64 == a.size => Some(bytes),
+                Ok(_) => None,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                Err(e) => return Err(e.into()),
+            };
+            let Some(bytes) = bytes else {
+                // A smaller copy that is gone is made again from its source.
+                if a.variant == Variant::Source {
+                    missing.insert(a.asset_id.clone());
+                }
+                continue;
+            };
             let path = format!("assets/{}/{}.{}", a.asset_id, a.variant.as_str(), a.ext);
             zip.start_file(&path, stored)
                 .map_err(|e| BookFileError::Damaged(e.to_string()))?;
@@ -298,7 +395,7 @@ pub fn export_book(
                 size_bytes: bytes.len() as u64,
             });
             progress(Progress {
-                done: docs.len() + i + 1,
+                done: (docs.len() + i + 1).min(total),
                 total,
             });
         }
@@ -319,13 +416,6 @@ pub fn export_book(
             .finish()
             .map_err(|e| BookFileError::Damaged(e.to_string()))?;
         file.sync_all()?;
-        if let Some(before) = &before
-            && before != &v3::State::read(lib, book)?
-        {
-            return Err(
-                dr_workspace::WsError::Conflict("book changed during export".into()).into(),
-            );
-        }
         Ok(manifest)
     })();
     let manifest = match written {
@@ -340,13 +430,25 @@ pub fn export_book(
         return Err(e.into());
     }
     let bytes = std::fs::metadata(dest)?.len();
+    let (_, book_doc) = docs.last().ok_or(BookFileError::NotABook)?;
     Ok(BookFileSummary {
         book: book.to_owned(),
         title,
         documents: manifest.documents.len(),
         assets: manifest.assets.len(),
         bytes,
+        missing: v3::asset_names(book, book_doc, &missing)?,
+        unreadable,
     })
+}
+
+/// The assets of `stored` whose source file is on this device.
+fn with_source(stored: &[AssetRecord]) -> BTreeSet<String> {
+    stored
+        .iter()
+        .filter(|a| a.variant == Variant::Source && a.has_file())
+        .map(|a| a.asset_id.clone())
+        .collect()
 }
 
 /// A book on its way into a library: a checked book file, or a book of another library.
@@ -691,14 +793,10 @@ pub fn copy_book(
         }
     }
     let stored = from.assets_of_book(book)?;
-    let with_source: BTreeSet<&str> = stored
-        .iter()
-        .filter(|a| a.variant == Variant::Source && a.has_file())
-        .map(|a| a.asset_id.as_str())
-        .collect();
+    let with_source = with_source(&stored);
     let assets = stored
         .iter()
-        .filter(|a| with_source.contains(a.asset_id.as_str()) && a.has_file())
+        .filter(|a| with_source.contains(&a.asset_id) && a.has_file())
         .map(|a| AssetFile {
             asset: a.asset_id.clone(),
             variant: a.variant,
@@ -761,6 +859,9 @@ fn bring_in(
     let new_book = rw.ids[&read.book].clone();
     // A book that is on this device already is kept whatever the account's quota is.
     let copying = new.is_some();
+    // Whatever stops the App from here on, no half of it stays: the library
+    // settles it when it next opens.
+    lib.begin_book(&new_book)?;
     let total = read.docs.len() + read.assets.len();
     let mut written = Written::default();
     let result = (|| -> Result<()> {
@@ -781,15 +882,12 @@ fn bring_in(
             variants.sort_by_key(|a| a.variant != Variant::Source);
             for a in variants {
                 match &a.bytes {
-                    AssetBytes::Read(bytes) => import.write_variant(
+                    AssetBytes::Read(bytes) => import.write_stored(
                         a.variant,
-                        &VariantBytes {
-                            bytes: bytes.clone(),
-                            mime: a.mime.clone(),
-                            ext: a.ext.clone(),
-                            width: a.width.unwrap_or(0),
-                            height: a.height.unwrap_or(0),
-                        },
+                        bytes,
+                        &a.mime,
+                        &a.ext,
+                        a.width.zip(a.height),
                     )?,
                     AssetBytes::At(path) => import.copy_variant(
                         a.variant,
@@ -868,13 +966,17 @@ fn bring_in(
                 cleanup,
             });
         }
+        lib.finish_book(&new_book)?;
         return Err(e);
     }
+    lib.finish_book(&new_book)?;
     Ok(BookFileSummary {
         book: new_book,
         title: read.title.clone(),
         documents: read.docs.len(),
         assets: read.assets.len(),
         bytes: 0,
+        missing: Vec::new(),
+        unreadable: Vec::new(),
     })
 }

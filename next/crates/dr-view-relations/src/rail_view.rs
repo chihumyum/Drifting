@@ -327,6 +327,24 @@ impl Render for RelationsRail {
         } else {
             self.picker_float(window, cx)
         };
+        // What is on hides every card: say so.
+        let nothing = cards_data.is_empty().then(|| {
+            if !self.filter_query.trim().is_empty() {
+                Some(keys::global_search::NO_RESULTS)
+            } else {
+                (self.current && self.page.is_some()).then_some(keys::v5_relations::NONE_HERE)
+            }
+        });
+        let nothing = nothing.flatten().map(|words| {
+            div()
+                .debug_selector(|| "relations-nothing".into())
+                .px(px(pad_x))
+                .py(px(r.pad_y))
+                .font_role(Role::Ui)
+                .type_px(theme.scale.secondary, theme.scale.line_body)
+                .text_color(p.ink(3).solid())
+                .child(dr_ui::text::wrapped(t(cx, words)))
+        });
         let cards_rc = Rc::new(cards_data);
         let items_rc = Rc::new(items);
         let total_items = items_rc.len();
@@ -337,6 +355,7 @@ impl Render for RelationsRail {
             .min_h_0()
             .w_full()
             .text_color(p.ink(1).solid())
+            .children(nothing)
             .child(
                 list(self.list.clone(), move |ix, window, cx| {
                     let Some(entity) = rail_weak.upgrade() else {
@@ -527,15 +546,7 @@ impl RelationsRail {
                     .relation
                     .as_ref()
                     .map_or(RelationDirection::Directed, |r| r.direction);
-                let inner = self.row(
-                    card,
-                    RowKey::Stored(row.id.clone()),
-                    &row.left,
-                    &row.right,
-                    direction,
-                    window,
-                    cx,
-                );
+                let inner = self.stored_row(card, row, direction, window, cx);
                 div()
                     .w_full()
                     .px(px(r.card_pad_x))
@@ -608,8 +619,7 @@ impl RelationsRail {
             body = body.child(desc);
         }
         for row in &card.rows {
-            let key = RowKey::Stored(row.id.clone());
-            body = body.child(self.row(&card, key, &row.left, &row.right, direction, window, cx));
+            body = body.child(self.stored_row(&card, row, direction, window, cx));
         }
         for d in &card.drafts {
             body = body.child(self.draft_row(&card, d, direction, window, cx));
@@ -828,15 +838,21 @@ impl RelationsRail {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = Theme::of(window, cx);
-        div()
+        let line = div()
             .flex()
             .flex_row()
             .items_center()
             .gap(px(space::S3))
             .font_role(Role::Ui)
             .type_px(theme.scale.caption, theme.scale.line_caption)
-            .text_color(theme.palette.danger.solid())
-            .child(t(cx, keys::k4_pages::SAVE_FAILED))
+            .text_color(theme.palette.danger.solid());
+        // Nothing to try again: the relation is not in the book any more.
+        if self.gone.contains(key) {
+            return line
+                .child(t(cx, keys::v5_relations::GONE))
+                .into_any_element();
+        }
+        line.child(t(cx, keys::k4_pages::SAVE_FAILED))
             .child(
                 Button::new(
                     ElementId::Name(format!("relations-card-{key}-{part}-retry").into()),
@@ -1117,6 +1133,63 @@ impl RelationsRail {
         row.into_any_element()
     }
 
+    fn stored_row(
+        &self,
+        card: &Card,
+        row: &dr_workspace::commands::v3::relations::RowInfo,
+        direction: RelationDirection,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let key = RowKey::Stored(row.id.clone());
+        let line = self.row(card, key, &row.left, &row.right, direction, window, cx);
+        let taken = self.swap_taken.as_ref().filter(|(id, _)| id == &row.id);
+        let Some((_, pair)) = taken else {
+            return line;
+        };
+        let why = self.duplicate_line(&format!("row-{}", row.id), pair, direction, window, cx);
+        div()
+            .flex()
+            .flex_col()
+            .child(line)
+            .child(why)
+            .into_any_element()
+    }
+
+    /// 「…」已经在另一行里, under the row that would have said it again.
+    fn duplicate_line(
+        &self,
+        row: &str,
+        pair: &crate::rail::DuplicatePair,
+        direction: RelationDirection,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let title = |id: &str| {
+            self.entry_look(id)
+                .map(|entry| entry.title)
+                .unwrap_or_default()
+        };
+        let left = title(&pair.left);
+        let right = title(&pair.right);
+        let arrow = if direction == RelationDirection::Symmetric {
+            "↔"
+        } else {
+            "→"
+        };
+        let pair = format!("{left} {arrow} {right}");
+        let message = tf(cx, keys::v5_relations::DUPLICATE_PAIR, &[("pair", &pair)]);
+        let selector = format!("relations-{row}-duplicate");
+        div()
+            .id(ElementId::Name(selector.clone().into()))
+            .debug_selector(move || selector.clone())
+            .role(gpui::Role::Status)
+            .aria_label(message.clone())
+            .text_color(Theme::of(window, cx).palette.danger.solid())
+            .child(message)
+            .into_any_element()
+    }
+
     fn draft_row(
         &self,
         card: &Card,
@@ -1126,6 +1199,11 @@ impl RelationsRail {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let key = d.key;
+        let gone = d.relation.as_ref().is_some_and(|r| self.gone.contains(r));
+        let duplicate = d
+            .duplicate
+            .as_ref()
+            .map(|pair| self.duplicate_line(&format!("draft-{key}"), pair, direction, window, cx));
         div()
             .flex()
             .flex_col()
@@ -1138,32 +1216,18 @@ impl RelationsRail {
                 window,
                 cx,
             ))
-            .when_some(d.duplicate.as_ref(), |el, pair| {
-                let title = |id: &str| {
-                    self.entry_look(id)
-                        .map(|entry| entry.title)
-                        .unwrap_or_default()
-                };
-                let left = title(&pair.left);
-                let right = title(&pair.right);
-                let arrow = if direction == RelationDirection::Symmetric {
-                    "↔"
-                } else {
-                    "→"
-                };
-                let pair = format!("{left} {arrow} {right}");
-                let message = tf(cx, keys::v5_relations::DUPLICATE_PAIR, &[("pair", &pair)]);
+            .children(duplicate)
+            .when(gone, |el| {
                 el.child(
                     div()
-                        .id(("relations-duplicate-pair", key))
-                        .debug_selector(move || format!("relations-draft-{key}-duplicate"))
+                        .id("relations-draft-gone")
+                        .debug_selector(move || format!("relations-draft-{key}-gone"))
                         .role(gpui::Role::Status)
-                        .aria_label(message.clone())
                         .text_color(Theme::of(window, cx).palette.danger.solid())
-                        .child(message),
+                        .child(t(cx, keys::v5_relations::GONE)),
                 )
             })
-            .when(d.failed, |el| {
+            .when(d.failed && !gone, |el| {
                 el.child(
                     div()
                         .flex()

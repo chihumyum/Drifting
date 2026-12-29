@@ -184,13 +184,36 @@ fn image_field_shows_gone_placeholder_restores_trashed_folder_and_clears_purged_
     view.update(&mut vcx, |v, cx| v.restore_image_field("avatar", cx));
     wait_ready(&mut vcx, &|v| !v.image_is_gone("avatar"));
 
-    // Exact `v5-tracks.md:417` scenario: trashing the entry, purging the asset,
-    // and restoring the entry leaves a dangling purged asset id on `avatar`
-    // (reads as missing placeholder, not restorable in book).
+    // Purging a file empties the fields that hold it, in a trashed entry
+    // too, and taking the entry's deletion back leaves them empty.
     call(&ws, "entry.trash", json!({"book": book, "id": entry}));
     call(&ws, "asset.trash", json!({"book": book, "id": asset}));
     call(&ws, "asset.purge", json!({"book": book, "id": asset}));
     ws.undo_in(&Actor::User, &book, None).unwrap();
+    let at = json!({"book": book, "entry": entry, "module": "mod-profile"});
+    assert!(call(&ws, "module.read", at)["fields"]["avatar"].is_null());
+
+    // Another device that had not heard of it put the file there meanwhile:
+    // the purged id reads as a missing placeholder, not restorable in book.
+    let doc = format!("book:{book}");
+    let stored = ws.library().updates_since(&doc, 0).unwrap();
+    let stored: Vec<_> = stored.into_iter().map(|update| update.bytes).collect();
+    let mut other = dr_doc::v3::BookDocV3::load(book.parse().unwrap(), 4242, &stored).unwrap();
+    let before = other.version();
+    let avatar = dr_model::v3::FieldValue::Text(asset.clone());
+    other
+        .edit(dr_model::origin::Origin::User, |txn| {
+            txn.entries().entry(&entry.parse().unwrap())?.set_field(
+                &"mod-profile".parse().unwrap(),
+                "avatar",
+                Some(&avatar),
+            )?;
+            Ok(())
+        })
+        .0
+        .unwrap();
+    let bytes = other.export_updates_since(&before).unwrap();
+    ws.import_remote(&doc, None, bytes, &Actor::Sync).unwrap();
     let reloaded = Rc::new(Book::load(&ws, &book).unwrap());
     view.update(&mut vcx, |v, cx| v.refresh(reloaded, cx));
     wait_ready(&mut vcx, &|v| {
@@ -433,4 +456,38 @@ fn image_field_picker_shows_thumbnail_grid_and_selects_or_clears_image(cx: &mut 
             )["fields"]["avatar"]
                 .is_null()
     });
+
+    // ENT-031: only the pointer could pick, and Escape did nothing.
+    click_selector(&mut vcx, "v3-mount-mod-profile-avatar-empty");
+    wait_until(&mut vcx, "picker opened for the keys", &|vcx| {
+        vcx.debug_bounds("v3-field-image-menu-row-1").is_some()
+    });
+    vcx.simulate_keystrokes("down down enter");
+    wait_until(&mut vcx, "first image picked with the keys", &|vcx| {
+        vcx.debug_bounds("v3-field-menu-mod-profile-avatar")
+            .is_none()
+            && view.read_with(vcx, |v, _| v.is_settled())
+            && call(
+                &ws,
+                "module.read",
+                json!({"book": book, "entry": entry, "module": "mod-profile"}),
+            )["fields"]["avatar"]
+                == first
+    });
+    click_selector(&mut vcx, "v3-mount-mod-profile-avatar-picture");
+    wait_until(&mut vcx, "picker opened again", &|vcx| {
+        vcx.debug_bounds("v3-field-image-menu-row-1").is_some()
+    });
+    vcx.simulate_keystrokes("down escape");
+    draw(&mut vcx);
+    assert!(
+        vcx.debug_bounds("v3-field-menu-mod-profile-avatar")
+            .is_none()
+    );
+    let kept = call(
+        &ws,
+        "module.read",
+        json!({"book": book, "entry": entry, "module": "mod-profile"}),
+    );
+    assert_eq!(kept["fields"]["avatar"], first);
 }

@@ -12,7 +12,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use crate::reimport::{self, AccountCheck, Destination, Refusal, ResultOfImport};
 use dr_account::{LibraryOwner, SessionStatus};
 use dr_i18n::keys;
-use dr_import_v1::gate::{Accept, Gate, Reason};
+use dr_import_v1::gate::{Accept, BodyRef, Gate, Reason};
 use dr_import_v1::locate::{self, Owner, Picked};
 use dr_import_v1::progress::Progress;
 use dr_import_v1::receipt::{Difference, Receipt, Unfinished};
@@ -24,11 +24,12 @@ use dr_import_v1::{
 use dr_shell::notifications::{NoticeAction, Notifications, Source};
 use dr_shell::strings::tf;
 use dr_shell::{Services, Settings, ShellInfo, t};
+use dr_store::StoreError;
 use dr_ui::files::Chosen;
 use futures::StreamExt as _;
 use gpui::{
-    AnyWindowHandle, App, AppContext as _, Context, Entity, FocusHandle, PathPromptOptions, Task,
-    Window,
+    AnyWindowHandle, App, AppContext as _, Context, Entity, FocusHandle, PathPromptOptions,
+    SharedString, Task, Window,
 };
 
 /// Where the 0.1 client keeps its libraries on this device, by its own rule
@@ -41,8 +42,12 @@ use gpui::{
 pub const V1_DATA_DIR_ENV: &str = "DRIFTING_APP_DATA_DIR";
 
 /// The device value: the import's dialog was shown on this device (by itself
-/// or from the bookshelf), so it does not show by itself again.
+/// or from the bookshelf), so it does not show by itself again. `true`, or
+/// [`OFFERED_SIGNED_OUT`].
 pub const OFFERED: &str = "import.v1_offered";
+/// [`OFFERED`] when an account's 0.1 library is here and nobody was signed in:
+/// signed in, it shows by itself once more.
+pub const OFFERED_SIGNED_OUT: &str = "signed-out";
 
 /// While the session is still being checked at launch, how often
 /// [`LegacyImport::offer`] looks again, and how many times before it leaves
@@ -71,6 +76,8 @@ pub enum State {
     Switching(Done),
     /// The gate stopped it; nothing was written.
     Blocked(Box<Blocked>),
+    /// Some bodies cannot be read; nothing was written.
+    Unreadable(Unreadable),
     Done(Done),
     Failed(Failed),
 }
@@ -78,14 +85,17 @@ pub enum State {
 #[derive(Clone, Debug)]
 pub struct Found {
     pub libraries: Vec<FoundLibrary>,
+    /// Nobody is signed in, and an account's library is here.
+    pub sign_in: bool,
 }
 
-/// A 0.1 library on this device: a local one, or the signed-in account's.
+/// A 0.1 library on this device: a local one, or an account's (signed in,
+/// only that account's own).
 #[derive(Clone, Debug)]
 pub struct FoundLibrary {
     /// What the dialogs call it: the last part of its folder.
     pub folder: String,
-    /// The signed-in account's 0.1 library (else a local one).
+    /// An account's 0.1 library (else a local one).
     pub account: bool,
     pub picked: Picked,
     /// When its database last changed, ms since the epoch.
@@ -119,6 +129,12 @@ pub struct Blocked {
 }
 
 #[derive(Clone, Debug)]
+pub struct Unreadable {
+    pub folder: String,
+    pub bodies: Vec<BodyRef>,
+}
+
+#[derive(Clone, Debug)]
 pub struct Done {
     pub folder: String,
     pub books: Vec<DoneBook>,
@@ -132,6 +148,8 @@ pub struct Done {
     pub cancelled: bool,
     /// The device took over the 0.1 library's installation id.
     pub identity_adopted: bool,
+    /// The 0.1 settings that are not as they were ([`crate::carry`]).
+    pub settings: Vec<SharedString>,
     pub total_ms: f64,
 }
 
@@ -166,8 +184,92 @@ impl Done {
 #[derive(Clone, Debug)]
 pub struct Failed {
     pub folder: Option<String>,
-    /// What went wrong, as the import says it.
+    /// What went wrong, and what the author can do about it.
     pub message: String,
+    /// What the import itself says, when `message` cannot say what it was.
+    pub detail: Option<String>,
+    /// Signing in gets past it.
+    pub sign_in: bool,
+}
+
+impl Failed {
+    /// `message` is a sentence of the App's already.
+    fn said(folder: Option<String>, message: impl Into<String>) -> Failed {
+        Failed {
+            folder,
+            message: message.into(),
+            detail: None,
+            sign_in: false,
+        }
+    }
+
+    fn of(folder: Option<String>, (why, detail): (Why, String), cx: &App) -> Failed {
+        log::warn!("the 0.1 library import failed: {detail}");
+        use keys::import::v1::failed as k;
+        let key = match why {
+            Why::InUse => k::IN_USE,
+            Why::Newer => k::NEWER,
+            Why::NoSpace => k::NO_SPACE,
+            Why::AccountOnly => k::ACCOUNT_ONLY,
+            Why::NotALibrary => k::NOT_A_LIBRARY,
+            Why::Damaged => k::DAMAGED,
+            Why::Other => k::OTHER,
+        };
+        Failed {
+            folder,
+            message: t(cx, key).to_string(),
+            detail: (why == Why::Other).then_some(detail),
+            sign_in: why == Why::AccountOnly && can_sign_in(cx),
+        }
+    }
+}
+
+/// What stopped an import, as far as the author can do something about it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Why {
+    InUse,
+    Newer,
+    NoSpace,
+    AccountOnly,
+    NotALibrary,
+    Damaged,
+    Other,
+}
+
+impl From<&ImportError> for Why {
+    fn from(error: &ImportError) -> Why {
+        match error {
+            ImportError::InUse(_) => Why::InUse,
+            ImportError::Newer { .. } => Why::Newer,
+            ImportError::AccountLibrariesOnly(_) => Why::AccountOnly,
+            ImportError::NotALibrary(_) => Why::NotALibrary,
+            ImportError::Damaged(_) => Why::Damaged,
+            e if e.is_disk_full() => Why::NoSpace,
+            _ => Why::Other,
+        }
+    }
+}
+
+impl From<&StoreError> for Why {
+    fn from(error: &StoreError) -> Why {
+        if error.is_disk_full() {
+            Why::NoSpace
+        } else {
+            Why::Other
+        }
+    }
+}
+
+fn failure<E>(error: &E) -> (Why, String)
+where
+    E: std::fmt::Display,
+    for<'a> Why: From<&'a E>,
+{
+    (Why::from(error), error.to_string())
+}
+
+fn other(detail: impl Into<String>) -> (Why, String) {
+    (Why::Other, detail.into())
 }
 
 /// From the import's thread.
@@ -176,9 +278,12 @@ enum Msg {
     Blocked(Gate),
     Cancelled,
     Refused(Refusal),
+    /// Every book, (id, name), was here already: nothing was written.
+    AlreadyHere(Vec<(String, String)>),
     Done(Done, Box<Destination>),
     Pending(Vec<Pending>),
-    Failed(String),
+    Unreadable(Vec<BodyRef>),
+    Failed((Why, String)),
 }
 
 /// The app's import: its state, the dialog's focus, the import's thread and
@@ -203,9 +308,12 @@ pub struct LegacyImport {
     reminders: Vec<(u64, String)>,
     /// [`Self::offer`] asking the server about the account.
     offering: Option<Task<()>>,
-    /// The window an offer came from while the library was being swapped:
-    /// made again once the swap is over ([`Self::offer_again`]).
-    offer_waits: Option<AnyWindowHandle>,
+    /// The window the last offer was made in, and the folder of the library
+    /// it was about (none while the libraries were being swapped): made again
+    /// once another library is open ([`Self::offer_again`]).
+    offered: Option<(AnyWindowHandle, Option<PathBuf>)>,
+    /// What the import says by itself of books that did not come along.
+    pub(crate) told: crate::notices::Told,
     /// The done dialog's list of what differs from 0.1 is open (its line
     /// was pressed). Closed again for each import and each dialog.
     differences_open: bool,
@@ -235,7 +343,8 @@ impl LegacyImport {
             window: None,
             reminders: Vec::new(),
             offering: None,
-            offer_waits: None,
+            offered: None,
+            told: Default::default(),
             differences_open: false,
             extracted: None,
             chosen: Chosen::default(),
@@ -302,16 +411,23 @@ impl LegacyImport {
             LibraryOwner::Account { subject } => Some(subject),
             LibraryOwner::Local => None,
         });
-        let libraries = self
-            .v1_dir
-            .as_deref()
+        let dir = self.v1_dir.as_deref();
+        let mut libraries = dir
             .map(|dir| find_libraries(dir, subject.as_deref()))
             .unwrap_or_default();
+        // Signed out: the accounts' too, last. Each goes into this library,
+        // or into the account's once the author signs in.
+        let accounts = match (dir, &subject) {
+            (Some(dir), None) => find_account_libraries(dir),
+            _ => Vec::new(),
+        };
+        let sign_in = !accounts.is_empty() && can_sign_in(cx);
+        libraries.extend(accounts);
         if libraries.is_empty() {
             self.choose_folder(window, cx);
         } else {
-            log::info!("{} local 0.1 libraries on this device", libraries.len());
-            self.state = State::Found(Found { libraries });
+            log::info!("{} 0.1 libraries on this device", libraries.len());
+            self.state = State::Found(Found { libraries, sign_in });
             self.take_focus(window, cx);
             cx.notify();
         }
@@ -323,33 +439,54 @@ impl LegacyImport {
     /// offered the import only while it would be let in: nothing in it here
     /// and, asked first, nothing on the server. Unanswered, nothing shows and
     /// the next launch asks again.
+    ///
+    /// What does not come along by itself is told in the notification centre
+    /// ([`crate::notices`]).
     pub fn offer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.offering.is_some() || self.is_open() || self.draining || was_offered(cx) {
+        let swapping = dr_shell::release::is_releasing(cx);
+        let about = if swapping { None } else { open_folder(cx) };
+        self.offered = Some((window.window_handle(), about));
+        if swapping || self.offering.is_some() || self.is_open() || self.draining {
             return;
         }
-        if dr_shell::release::is_releasing(cx) {
-            self.offer_waits = Some(window.window_handle());
-            return;
-        }
-        let Some(dir) = self.v1_dir.clone().filter(|dir| dir.is_dir()) else {
-            return;
-        };
         let Some(owner) = open_owner(cx) else {
             return;
         };
-        let subject = match owner {
-            LibraryOwner::Account { subject } => Some(subject),
-            LibraryOwner::Local => None,
+        self.told.now_open(&owner, cx);
+        let dir = self.v1_dir.clone().filter(|dir| dir.is_dir());
+        let found = |subject: Option<&str>| {
+            dir.as_deref()
+                .map(|dir| find_libraries(dir, subject))
+                .unwrap_or_default()
         };
-        if find_libraries(&dir, subject.as_deref()).is_empty() {
+        let subject = match owner {
+            LibraryOwner::Account { subject } => subject,
+            LibraryOwner::Local => {
+                if found(None).is_empty() {
+                    let theirs = dir
+                        .as_deref()
+                        .is_some_and(|d| !find_account_libraries(d).is_empty());
+                    if theirs && can_sign_in(cx) && !crate::notices::has_own_books(cx) {
+                        self.told.sign_in(cx);
+                    }
+                } else if !was_offered(false, cx) {
+                    log::info!("0.1 libraries on this device: the import offers itself, once");
+                    self.choose(window, cx);
+                }
+                return;
+            }
+        };
+        let libraries = found(Some(&subject));
+        let mine = libraries.iter().any(|l| l.account);
+        let left_behind = mine && crate::notices::may_be_left_behind(cx);
+        if !open_library_is_empty(cx) {
+            if left_behind {
+                self.told.left_behind(cx);
+            }
             return;
         }
-        let Some(subject) = subject else {
-            log::info!("0.1 libraries on this device: the import offers itself, once");
-            self.choose(window, cx);
-            return;
-        };
-        if !open_library_is_empty(cx) {
+        let offers = !libraries.is_empty() && !was_offered(true, cx);
+        if mine && !offers && !left_behind {
             return;
         }
         self.offering = Some(cx.spawn_in(window, async move |this, cx| {
@@ -367,16 +504,32 @@ impl LegacyImport {
                 }
             }
             let asked = match check {
-                Some(check) => Some(cx.background_spawn(async move { check.ask() }).await),
+                Some(check) => {
+                    let asked = cx.background_spawn(async move {
+                        check.ask()?;
+                        Ok(!mine && check.old_cloud_has_books())
+                    });
+                    Some(asked.await)
+                }
                 None => None,
             };
             cx.update(|window, cx| {
                 this.update(cx, |import, cx| {
                     import.offering = None;
                     match asked {
-                        Some(Ok(())) => import.offer_to(&subject, window, cx),
+                        Some(Ok(in_old_cloud)) => {
+                            if in_old_cloud && still_open(&subject, cx) {
+                                import.told.in_old_cloud(cx);
+                            }
+                            if offers {
+                                import.offer_to(&subject, window, cx);
+                            }
+                        }
                         Some(Err(Refusal::AccountHasBooks)) => {
-                            log::info!("the account has books already: the import is not offered")
+                            log::info!("the account has books already: the import is not offered");
+                            if left_behind && still_open(&subject, cx) {
+                                import.told.left_behind(cx);
+                            }
                         }
                         Some(Err(Refusal::Unasked { why, .. })) => log::info!(
                             "the server could not be asked about the account ({why}): the import is not offered now"
@@ -394,20 +547,23 @@ impl LegacyImport {
     /// The server says the account `subject` has nothing: the list shows,
     /// when the account's library is still the open one and still empty.
     fn offer_to(&mut self, subject: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let still = matches!(
-            open_owner(cx),
-            Some(LibraryOwner::Account { subject: open }) if open.trim() == subject.trim()
-        );
-        if !still || !open_library_is_empty(cx) || was_offered(cx) {
+        if !still_open(subject, cx) || !open_library_is_empty(cx) || was_offered(true, cx) {
             return;
         }
         log::info!("the account's 0.1 library on this device: the import offers itself, once");
         self.choose(window, cx);
     }
 
-    /// A library swap is over: the offer it kept waiting, made again.
-    pub(crate) fn offer_again(&mut self) -> Option<AnyWindowHandle> {
-        self.offer_waits.take()
+    /// A library swap may be over: the window to offer the import in again,
+    /// when another library is open than the one it was last offered for.
+    pub(crate) fn offer_again(&mut self, cx: &App) -> Option<AnyWindowHandle> {
+        let (window, about) = self.offered.as_ref()?;
+        let open = open_folder(cx)?;
+        if about.as_ref() == Some(&open) {
+            return None;
+        }
+        self.offering = None;
+        Some(*window)
     }
 
     /// The system's folder panel (from the list too: 「选择文件夹」).
@@ -442,7 +598,10 @@ impl LegacyImport {
                     Ok(Ok(Some(paths))) if !paths.is_empty() => {
                         import.start(paths, window, cx);
                     }
-                    Ok(Err(error)) => import.fail(None, error.to_string(), window, cx),
+                    Ok(Err(error)) => {
+                        let failed = Failed::of(None, other(error.to_string()), cx);
+                        import.fail(failed, window, cx)
+                    }
                     // Cancelled.
                     _ => import.close_now(window, cx),
                 })
@@ -505,7 +664,10 @@ impl LegacyImport {
         let name = folder_name(&folder);
         match locate::resolve(&folder) {
             Ok(picked) => self.configure(name, picked, window, cx),
-            Err(error) => self.fail(Some(name), error.to_string(), window, cx),
+            Err(error) => {
+                let failed = Failed::of(Some(name), failure(&error), cx);
+                self.fail(failed, window, cx)
+            }
         }
     }
 
@@ -517,6 +679,16 @@ impl LegacyImport {
         cx: &mut Context<Self>,
     ) {
         self.window = Some(window.window_handle());
+        // Another account's words do not go into this one's library, which
+        // would send them to its service.
+        if let Some(LibraryOwner::Account { subject: here }) = open_owner(cx)
+            && let Some(Owner::Account { subject }) = locate::owner_of(&picked.root)
+            && subject.trim() != here.trim()
+        {
+            let message = t(cx, keys::import::v1::refused::OTHER_ACCOUNT);
+            self.fail(Failed::said(Some(folder), message), window, cx);
+            return;
+        }
         let library = cx.try_global::<Services>().and_then(|s| s.library.as_ref());
         let original = library.map(|ws| ws.library().paths().root.clone());
         // The author's 「自动要素链接」 decides whether names in the imported
@@ -534,7 +706,7 @@ impl LegacyImport {
                     && !reimport::library_is_empty(ws).unwrap_or(false)
                 {
                     let message = refusal_text(&Refusal::AccountHasBooks, cx);
-                    self.fail(Some(folder), message, window, cx);
+                    self.fail(Failed::said(Some(folder), message), window, cx);
                     return;
                 }
                 let explicit_choices = serde_json::to_value(&job.choices).ok()
@@ -556,7 +728,10 @@ impl LegacyImport {
                 self.take_focus(window, cx);
                 cx.notify();
             }
-            Err(error) => self.fail(Some(folder), error, window, cx),
+            Err(error) => {
+                let failed = Failed::of(Some(folder), other(error), cx);
+                self.fail(failed, window, cx)
+            }
         }
     }
 
@@ -701,7 +876,11 @@ impl LegacyImport {
             } else {
                 book.name.clone().into()
             };
-            let text = tf(cx, k_notice::UNFINISHED, &[("name", &name)]);
+            let text = if book.book_id.starts_with(reimport::PREFIX) {
+                t(cx, k_notice::UNFINISHED_LIBRARY)
+            } else {
+                tf(cx, k_notice::UNFINISHED, &[("name", &name)])
+            };
             let id = book.book_id.clone();
             let import = this.clone();
             let action = NoticeAction {
@@ -732,6 +911,11 @@ impl LegacyImport {
 
     pub(crate) fn begin_drain(&mut self) -> Option<(JoinHandle<()>, Cancel)> {
         self.draining = true;
+        if let State::Running(running) = &self.state
+            && !running.cancelling
+        {
+            self.cancel.leave();
+        }
         self.cancel.after_book();
         self.thread
             .take()
@@ -782,15 +966,8 @@ impl LegacyImport {
         }
     }
 
-    fn fail(
-        &mut self,
-        folder: Option<String>,
-        message: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        log::warn!("the 0.1 library import failed: {message}");
-        self.state = State::Failed(Failed { folder, message });
+    fn fail(&mut self, failed: Failed, window: &mut Window, cx: &mut Context<Self>) {
+        self.state = State::Failed(failed);
         self.task = None;
         self.take_focus(window, cx);
         cx.notify();
@@ -809,12 +986,8 @@ impl LegacyImport {
         }
         self.window = Some(window.window_handle());
         let Some(job) = self.destination.clone() else {
-            self.fail(
-                Some(folder),
-                "no explicit import destination".into(),
-                window,
-                cx,
-            );
+            let failed = Failed::of(Some(folder), other("no explicit import destination"), cx);
+            self.fail(failed, window, cx);
             return;
         };
         let Some(options) = cx
@@ -822,7 +995,8 @@ impl LegacyImport {
             .and_then(|s| s.library.as_ref())
             .map(|ws| ws.library().options().clone())
         else {
-            self.fail(Some(folder), "no library is open".into(), window, cx);
+            let failed = Failed::of(Some(folder), other("no library is open"), cx);
+            self.fail(failed, window, cx);
             return;
         };
         let version = cx
@@ -840,13 +1014,14 @@ impl LegacyImport {
                     };
                     log::warn!("the 0.1 library import was refused: {refusal:?}");
                     let message = refusal_text(&refusal, cx);
-                    self.fail(Some(folder), message, window, cx);
+                    self.fail(Failed::said(Some(folder), message), window, cx);
                     return;
                 }
             },
             Ok(LibraryOwner::Local) => None,
             Err(error) => {
-                self.fail(Some(folder), error, window, cx);
+                let failed = Failed::of(Some(folder), other(error), cx);
+                self.fail(failed, window, cx);
                 return;
             }
         };
@@ -877,6 +1052,8 @@ impl LegacyImport {
                         Ok(ResultOfImport::Blocked(gate)) => Msg::Blocked(gate),
                         Ok(ResultOfImport::Cancelled) => Msg::Cancelled,
                         Ok(ResultOfImport::Refused(refusal)) => Msg::Refused(refusal),
+                        Ok(ResultOfImport::AlreadyHere(books)) => Msg::AlreadyHere(books),
+                        Ok(ResultOfImport::Unreadable(bodies)) => Msg::Unreadable(bodies),
                         Ok(ResultOfImport::Imported {
                             job,
                             receipt,
@@ -885,13 +1062,16 @@ impl LegacyImport {
                             // Import's unindexed store is closed already. Rebuild canonical
                             // indexes using an ordinary workspace, then close that too.
                             match dr_store::Library::open(job.target(), options)
-                                .map_err(|e| e.to_string())
+                                .map_err(|e| failure(&e))
                                 .and_then(|lib| {
                                     dr_workspace::Workspace::open(
                                         lib,
                                         dr_workspace::WorkspaceOptions::default(),
                                     )
-                                    .map_err(|e| e.to_string())
+                                    .map_err(|e| match &e {
+                                        dr_workspace::WsError::Store(e) => failure(e),
+                                        e => other(e.to_string()),
+                                    })
                                 }) {
                                 Ok(ws) => {
                                     // Each book's 0.1 working memory, where the
@@ -908,17 +1088,17 @@ impl LegacyImport {
                                         summary(&ws, folder, &picked, &receipt, timing.total_ms);
                                     match ws.try_shutdown() {
                                         Ok(()) => Msg::Done(done, job),
-                                        Err(error) => Msg::Failed(format!(
+                                        Err(error) => Msg::Failed(other(format!(
                                             "import target could not close: {}",
                                             error.error
-                                        )),
+                                        ))),
                                     }
                                 }
                                 Err(error) => Msg::Failed(error),
                             }
                         }
                         Err(ImportError::V3Pending(pending)) => Msg::Pending(pending),
-                        Err(error) => Msg::Failed(error.to_string()),
+                        Err(error) => Msg::Failed(failure(&error)),
                     };
                     let _ = tx.unbounded_send(msg);
                 })
@@ -926,12 +1106,13 @@ impl LegacyImport {
         let thread = match spawned {
             Ok(thread) => thread,
             Err(error) => {
-                self.fail(Some(folder), error.to_string(), window, cx);
+                let failed = Failed::of(Some(folder), other(error.to_string()), cx);
+                self.fail(failed, window, cx);
                 return;
             }
         };
         self.thread = Some(thread);
-        log::info!("importing the 0.1 library in {folder:?} (accepting {accept:?})");
+        log::info!("importing a 0.1 library (accepting {accept:?})");
         self.state = State::Running(Running {
             folder: folder.clone(),
             accept,
@@ -939,49 +1120,62 @@ impl LegacyImport {
             cancelling: false,
         });
         self.take_focus(window, cx);
-        self.task = Some(cx.spawn_in(window, async move |this, cx| {
+        // Not the window's task: the import goes on, and is taken up, when the
+        // author closes the window meanwhile.
+        self.task = Some(cx.spawn(async move |this, cx| {
             // Progress comes in bursts; take what is there and paint once.
             while let Some(first) = rx.next().await {
                 let mut batch = vec![first];
                 while let Ok(more) = rx.try_recv() {
                     batch.push(more);
                 }
-                let alive = this.update_in(cx, |import, window, cx| {
-                    for msg in batch {
-                        import.receive(&folder, &picked, msg, window, cx);
-                    }
+                let heard = this.update(cx, |import, cx| {
+                    let closed = batch
+                        .into_iter()
+                        .any(|msg| import.receive(&folder, &picked, msg, cx));
                     cx.notify();
+                    closed.then_some(import.window).flatten()
                 });
-                if alive.is_err() {
-                    return;
+                match heard {
+                    Ok(None) => {}
+                    // Cancelled: the page under the dialog gets the keyboard back.
+                    Ok(Some(window)) => {
+                        let _ = window.update(cx, |_, window, cx| {
+                            this.update(cx, |import, cx| import.close_now(window, cx))
+                        });
+                    }
+                    Err(_) => return,
                 }
             }
             // The thread ended without a word (it panicked).
-            cx.update(|window, cx| {
-                this.update(cx, |import, cx| {
-                    if matches!(import.state, State::Running(_)) {
-                        import.fail(
-                            Some(folder.clone()),
-                            "the import stopped unexpectedly".into(),
-                            window,
-                            cx,
-                        );
-                    }
-                })
-            })
-            .ok();
+            let _ = this.update(cx, |import, cx| {
+                if matches!(import.state, State::Running(_)) {
+                    import.state = State::Failed(Failed::of(
+                        Some(folder.clone()),
+                        other("the import stopped unexpectedly"),
+                        cx,
+                    ));
+                    cx.notify();
+                }
+            });
         }));
         cx.notify();
     }
 
-    fn receive(
-        &mut self,
-        folder: &str,
-        picked: &Picked,
-        msg: Msg,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    /// The window the dialog was in is gone: it shows in `window` from now on.
+    /// (The system's folder panel went with its window.)
+    pub(crate) fn take_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.window = Some(window.window_handle());
+        if matches!(self.state, State::Picking) {
+            self.close_now(window, cx);
+        } else {
+            self.take_focus(window, cx);
+            cx.notify();
+        }
+    }
+
+    /// Takes a message from the import's thread; true when the dialog is over.
+    fn receive(&mut self, folder: &str, picked: &Picked, msg: Msg, cx: &mut Context<Self>) -> bool {
         match msg {
             Msg::Progress(p) => {
                 if let State::Running(running) = &mut self.state {
@@ -1001,14 +1195,37 @@ impl LegacyImport {
             }
             Msg::Cancelled => {
                 log::info!("the 0.1 library import was cancelled before writing anything");
-                self.close_now(window, cx);
+                self.state = State::Idle;
+                return true;
+            }
+            Msg::AlreadyHere(books) => {
+                log::info!("every book of the 0.1 library is here already");
+                self.state = State::Done(Done {
+                    folder: folder.to_owned(),
+                    books: books
+                        .into_iter()
+                        .map(|(id, name)| DoneBook {
+                            id,
+                            name,
+                            status: "already-imported".into(),
+                            words: None,
+                            differences: Vec::new(),
+                        })
+                        .collect(),
+                    from_caches: 0,
+                    left: picked.left.clone(),
+                    cancelled: false,
+                    identity_adopted: false,
+                    settings: Vec::new(),
+                    total_ms: 0.0,
+                });
             }
             Msg::Refused(refusal) => {
                 log::warn!("the 0.1 library import was refused: {refusal:?}");
-                self.state = State::Failed(Failed {
-                    folder: Some(folder.to_owned()),
-                    message: refusal_text(&refusal, cx),
-                });
+                self.state = State::Failed(Failed::said(
+                    Some(folder.to_owned()),
+                    refusal_text(&refusal, cx),
+                ));
             }
             Msg::Done(done, job) => {
                 let job = *job;
@@ -1036,20 +1253,10 @@ impl LegacyImport {
                 );
                 if done.cancelled || !job.completed || self.draining {
                     self.state = State::Done(done);
-                } else if matches!(job.owner(), Ok(LibraryOwner::Account { .. }))
-                    && !open_library_is_empty(cx)
-                {
-                    // Books came into the account's library meanwhile (synced
-                    // from another device): the complete target is kept, not
-                    // taken up.
-                    log::warn!(
-                        "the account's library is no longer empty; the import is kept aside"
-                    );
-                    self.state = State::Failed(Failed {
-                        folder: Some(done.folder),
-                        message: refusal_text(&Refusal::AccountHasBooks, cx),
-                    });
                 } else {
+                    // An account is this import's by now: what came into its
+                    // library here meanwhile is the import itself, synced back
+                    // without its files, or comes along (`open_target`).
                     self.activate(job, done, cx);
                 }
             }
@@ -1064,14 +1271,21 @@ impl LegacyImport {
                     });
                 }
             }
-            Msg::Failed(message) => {
-                log::warn!("the 0.1 library import failed: {message}");
-                self.state = State::Failed(Failed {
-                    folder: Some(folder.to_owned()),
-                    message,
+            Msg::Unreadable(bodies) => {
+                log::warn!(
+                    "the 0.1 library import stopped: {} bodies cannot be read",
+                    bodies.len()
+                );
+                self.state = State::Unreadable(Unreadable {
+                    folder: folder.to_owned(),
+                    bodies,
                 });
             }
+            Msg::Failed(why) => {
+                self.state = State::Failed(Failed::of(Some(folder.to_owned()), why, cx));
+            }
         }
+        false
     }
     fn activate(&mut self, job: Destination, done: Done, cx: &mut Context<Self>) {
         self.state = State::Switching(done.clone());
@@ -1091,10 +1305,8 @@ impl LegacyImport {
             cx.update(|cx| {
                 if let Err(message) = joined {
                     this.update(cx, |import, cx| {
-                        import.state = State::Failed(Failed {
-                            folder: Some(done.folder),
-                            message,
-                        });
+                        import.state =
+                            State::Failed(Failed::of(Some(done.folder), other(message), cx));
                         cx.notify();
                     });
                     return;
@@ -1108,13 +1320,14 @@ impl LegacyImport {
                     move |old, options| job.open_target(old, options),
                     move |ws| commit.commit_selection(ws),
                     move |result, cx| {
+                        let mut done = done;
                         // Signed in: the account now owns the imported library
                         // and sync connects to it.
                         if result.is_ok() {
                             dr_view_account::follow_library_registry(cx);
                             // The 0.1 settings and shortcuts of this device,
                             // once per device.
-                            crate::carry::adopt_settings(&root, cx);
+                            done.settings = crate::carry::adopt_settings(&root, cx);
                         }
                         this.update(cx, |import, cx| {
                             if result.is_ok()
@@ -1124,10 +1337,9 @@ impl LegacyImport {
                             }
                             import.state = match result {
                                 Ok(()) => State::Done(done),
-                                Err(message) => State::Failed(Failed {
-                                    folder: Some(done.folder),
-                                    message,
-                                }),
+                                Err(message) => {
+                                    State::Failed(Failed::of(Some(done.folder), other(message), cx))
+                                }
                             };
                             cx.notify();
                         })
@@ -1143,13 +1355,16 @@ use dr_i18n::keys::import::v1::notice as k_notice;
 
 /// At launch: the books this device's imports left unfinished, read from the
 /// library's receipt off the main thread, each posted as a reminder in the
-/// notification center ([`LegacyImport::remind`]).
+/// notification center ([`LegacyImport::remind`]). The copies those imports
+/// were reading go.
 pub(crate) fn check_unfinished(import: Entity<LegacyImport>, cx: &mut App) {
     let Some(ws) = cx.try_global::<Services>().and_then(|s| s.library.clone()) else {
         return;
     };
     let root = ws.library().paths().root.clone();
+    let interrupted = reimport::Interrupted::list(&root);
     let read = cx.background_spawn(async move {
+        interrupted.remove();
         let mut books = ws
             .library()
             .local_read(|c| Ok(dr_import_v1::receipt::unfinished(c)?))
@@ -1235,18 +1450,13 @@ pub fn find_local_libraries(base: &Path) -> Vec<FoundLibrary> {
 /// by the owner its registry records), then the local ones; other accounts'
 /// libraries are left. Reads the registry and the files' times only.
 pub fn find_libraries(base: &Path, subject: Option<&str>) -> Vec<FoundLibrary> {
-    let all = match locate::discover(base) {
-        Ok(all) => all,
-        Err(error) => {
-            log::warn!("the 0.1 libraries on this device could not be listed: {error}");
-            return Vec::new();
-        }
-    };
-    let existing: Vec<_> = all.into_iter().filter(|l| l.exists).collect();
-    let is_local = |l: &locate::LegacyLibrary| matches!(l.owner, None | Some(Owner::Local));
+    let existing = existing_libraries(base);
     let is_mine = |l: &locate::LegacyLibrary| {
         subject.is_some_and(|me| {
-            matches!(&l.owner, Some(Owner::Account { subject }) if subject.trim() == me.trim())
+            matches!(&l.owner, Some(Owner::Account { subject })
+                if subject.trim() == me.trim()
+                    // Its registry cannot be read: 0.1 named the folder so.
+                    || subject.is_empty() && l.id == dr_account::account_library_id(me))
         })
     };
     let offered = |l: &&locate::LegacyLibrary| is_mine(l) || is_local(l);
@@ -1274,10 +1484,47 @@ pub fn find_libraries(base: &Path, subject: Option<&str>) -> Vec<FoundLibrary> {
     out
 }
 
+/// The accounts' 0.1 libraries in `base`, whoever's they are.
+fn find_account_libraries(base: &Path) -> Vec<FoundLibrary> {
+    existing_libraries(base)
+        .iter()
+        .filter(|l| !is_local(l))
+        .map(|l| FoundLibrary {
+            folder: folder_name(&l.root),
+            account: true,
+            picked: Picked {
+                database: l.database.clone(),
+                root: l.root.clone(),
+                id: Some(l.id.clone()),
+                left: Vec::new(),
+            },
+            modified_ms: modified_ms(&l.database),
+        })
+        .collect()
+}
+
+fn existing_libraries(base: &Path) -> Vec<locate::LegacyLibrary> {
+    match locate::discover_or_known(base) {
+        Ok(all) => all.into_iter().filter(|l| l.exists).collect(),
+        Err(error) => {
+            log::warn!("the 0.1 libraries on this device could not be listed: {error}");
+            Vec::new()
+        }
+    }
+}
+
+fn is_local(l: &locate::LegacyLibrary) -> bool {
+    matches!(l.owner, None | Some(Owner::Local))
+}
+
 /// Who owns the library open now ([`Destination::owner`]'s rule).
-fn open_owner(cx: &App) -> Option<LibraryOwner> {
+fn open_folder(cx: &App) -> Option<PathBuf> {
     let ws = cx.try_global::<Services>()?.library.as_ref()?;
-    reimport::library_owner(&ws.library().paths().root).ok()
+    Some(ws.library().paths().root.clone())
+}
+
+fn open_owner(cx: &App) -> Option<LibraryOwner> {
+    reimport::library_owner(&open_folder(cx)?).ok()
 }
 
 fn open_library_is_empty(cx: &App) -> bool {
@@ -1287,10 +1534,23 @@ fn open_library_is_empty(cx: &App) -> bool {
 }
 
 /// Whether the import's dialog was shown on this device ([`OFFERED`]).
-fn was_offered(cx: &App) -> bool {
-    Settings::device_memory(cx, OFFERED)
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false)
+fn was_offered(signed_in: bool, cx: &App) -> bool {
+    Settings::device_memory(cx, OFFERED).is_some_and(|v| {
+        v.as_bool().unwrap_or(false) || !signed_in && v.as_str() == Some(OFFERED_SIGNED_OUT)
+    })
+}
+
+fn still_open(subject: &str, cx: &App) -> bool {
+    matches!(
+        open_owner(cx),
+        Some(LibraryOwner::Account { subject: open }) if open.trim() == subject.trim()
+    )
+}
+
+/// Nobody is signed in, and there is a service to sign in to.
+fn can_sign_in(cx: &App) -> bool {
+    cx.try_global::<dr_view_account::Service>()
+        .is_some_and(|svc| svc.state.status == SessionStatus::SignedOut)
 }
 
 /// The account's session, for [`LegacyImport::offer`].
@@ -1415,6 +1675,7 @@ fn summary(
         left: picked.left.clone(),
         cancelled: receipt.cancelled,
         identity_adopted: receipt.installation_id_adopted,
+        settings: Vec::new(),
         total_ms,
     }
 }
@@ -1431,4 +1692,48 @@ fn remove_extracted(copy: PathBuf, cx: &App) {
             }
         })
         .detach();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// X-imp-4: what the author can do something about is said in their own
+    /// language; only what nobody can name keeps the import's own words.
+    #[gpui::test]
+    fn a_failure_says_what_to_do(cx: &mut gpui::TestAppContext) {
+        let full = || std::io::Error::from(std::io::ErrorKind::StorageFull);
+        let errors = [
+            (ImportError::InUse("held by process 1".into()), "退出旧版"),
+            (
+                ImportError::Newer {
+                    found: 20,
+                    known: 19,
+                },
+                "请先更新 Drifting",
+            ),
+            (full().into(), "磁盘空间不够"),
+            (StoreError::from(full()).into(), "磁盘空间不够"),
+            (
+                ImportError::AccountLibrariesOnly("account-1".into()),
+                "登录那个账号",
+            ),
+            (
+                ImportError::NotALibrary("no database".into()),
+                "没有 Drifting 0.1 的资料库",
+            ),
+            (ImportError::Damaged("malformed".into()), "文件坏了"),
+        ];
+        cx.update(|cx| {
+            dr_shell::Strings::install(dr_i18n::Locale::ZhCn, cx);
+            for (error, says) in errors {
+                let failed = Failed::of(None, failure(&error), cx);
+                assert!(failed.message.contains(says), "{error}: {}", failed.message);
+                assert_eq!(failed.detail, None, "{error}");
+            }
+            let odd = ImportError::Invalid("odd".into());
+            let failed = Failed::of(None, failure(&odd), cx);
+            assert_eq!(failed.detail.as_deref(), Some("odd"));
+        });
+    }
 }

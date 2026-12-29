@@ -16,8 +16,9 @@ drifting://open/<projectId>/chapters/id-<id>/prose.md#L12  operating-system form
 
 Groups are `chapters`, `drifts`, `elements`, `categories` and `storylines`;
 elements also accept the Agent workspace path `elements/<category>/<name>/body.md`.
-`#L12`, `#L12-L18` and `#L12-18` are accepted; without a fragment the link opens
-the entity. A blank separator line cites the block above it. Names escape `%`,
+`#L12`, `#L12-L18` and `#L12-18` are accepted (the 0.2 client in `next/`, whose
+links are `drifting:entries/id-<id>/modules/id-<id>/prose.md#L12-L18`, wants the
+second `L` too); without a fragment the link opens the entity. A blank separator line cites the block above it. Names escape `%`,
 `/`, `\`, `#` and `?`; a Markdown destination also encodes spaces (`%20`). When
 the Agent's answer leaves a space in a `drifting:` destination (a chapter named
 `第七章 革命`), its Markdown renderer encodes it before parsing, so the link

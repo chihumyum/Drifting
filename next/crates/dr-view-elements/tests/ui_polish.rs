@@ -245,6 +245,39 @@ fn a_grid_tile_is_drawn_wide_enough_for_its_name(cx: &mut TestAppContext) {
     }
 }
 
+/// A passage pasted where a name goes does not take the whole column: its tile
+/// stops after a few lines.
+#[gpui::test]
+fn a_passage_for_a_name_does_not_fill_the_compact_index(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = seed();
+    let snapshot = dr_shell::book::Book::load(&lib, &book).unwrap();
+    let v = snapshot.v3().unwrap();
+    let people = v.entries.iter().find(|e| e.title == "人物").unwrap();
+    let people = people.id.clone();
+    let tile = v.levels[&people].children[0].clone();
+    call(
+        &lib,
+        "entry.update",
+        json!({"book": book, "id": tile, "title": "一段误贴进来的话。".repeat(300)}),
+    );
+    call(
+        &lib,
+        "tab.put",
+        json!({"book": book, "mount": {"kind": "entry", "entry": people}}),
+    );
+    let (ws, cx) = open(cx, &lib, &book);
+    tab(&ws, cx, Some(&people));
+    let selector: &'static str = Box::leak(format!("g2-tile-name-{tile}").into_boxed_str());
+    wait_until(cx, "the tile drawn", |cx| {
+        cx.debug_bounds(selector).is_some()
+    });
+    let drawn = cx.debug_bounds(selector).unwrap();
+    assert!(
+        drawn.size.height > px(60.0) && drawn.size.height < px(240.0),
+        "{drawn:?}"
+    );
+}
+
 /// 2026-12-05, the author (r1205, 已定 1, 0.1's way): a compact index tile
 /// is as wide as its name asks (up to 172), as many to a line as fit, and
 /// every line's tiles, the last line's too, stretch to fill it. (Until then,

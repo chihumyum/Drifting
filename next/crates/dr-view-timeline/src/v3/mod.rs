@@ -662,7 +662,10 @@ impl Timeline {
             .max()
             .unwrap_or(1);
         let explicit = self.ruler_layers.get(&view.id).copied().unwrap_or(1);
-        from_pins.max(from_names).max(explicit).max(1)
+        from_pins
+            .max(from_names)
+            .max(explicit)
+            .clamp(1, MAX_RULER_LAYERS)
     }
     pub fn add_ruler_layer(&mut self, cx: &mut Context<Self>) {
         let Some(view) = self.view() else {
@@ -1111,4 +1114,4 @@ impl Timeline {
     }
 }
 
-const MAX_RULER_LAYERS: usize = 32;
+const MAX_RULER_LAYERS: usize = dr_model::v3::MAX_RULER_LAYERS as usize;

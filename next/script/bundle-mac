@@ -131,6 +131,10 @@ commit=$(git -C "$repo_dir" rev-parse --short=8 HEAD 2>/dev/null || echo unknown
 if ! git -C "$repo_dir" diff --quiet HEAD -- "$next_dir" 2>/dev/null; then
   commit="$commit-dirty"
 fi
+# How many commits there are: every release's is higher than the last one's.
+if ((release_identity)) && [[ $(git -C "$repo_dir" rev-parse --is-shallow-repository) != false ]]; then
+  die "--release-identity: CFBundleVersion counts the commits; check out the whole history (fetch-depth: 0)"
+fi
 build_number=$(git -C "$repo_dir" rev-list --count HEAD 2>/dev/null || echo 1)
 
 cargo_args=(build --locked -p drifting)
@@ -170,10 +174,19 @@ fi
 "$next_dir/crates/dr-ui/script/install-fonts" "$contents/Resources" >/dev/null ||
   die "the fonts are missing; build them first (see the message above)"
 
+# The licences of what the app is built from.
+(cd "$next_dir" && cargo xtask notices "$contents/Resources/THIRD_PARTY_LICENSES.txt") >/dev/null ||
+  die "the third-party licences could not be written"
+
 # The icon: the checked-in .icns for every macOS, plus the layered Icon
 # Composer catalog that macOS 26 and later draw (needs Xcode 26's actool).
 cp "$repo_dir/src/assets/icon.icns" "$contents/Resources/icon.icns"
 icon_name_entry=""
+# A release never ships without them; a development bundle may.
+without_layers() {
+  ((release_identity == 0)) || die "$1: a release ships the layered icon"
+  echo "bundle-mac: $1; shipping the .icns only" >&2
+}
 if xcrun --find actool >/dev/null 2>&1; then
   icon_build=$(mktemp -d)
   trap 'rm -rf "$icon_build"' EXIT
@@ -190,10 +203,10 @@ if xcrun --find actool >/dev/null 2>&1; then
     cp "$icon_build/Assets.car" "$contents/Resources/Assets.car"
     icon_name_entry="<key>CFBundleIconName</key><string>icon</string>"
   else
-    echo "bundle-mac: actool could not compile the layered icon; shipping the .icns only" >&2
+    without_layers "actool could not compile the layered icon"
   fi
 else
-  echo "bundle-mac: no actool (Xcode 26 or later); shipping the .icns only" >&2
+  without_layers "no actool (Xcode 26 or later)"
 fi
 
 cat >"$contents/Info.plist" <<PLIST

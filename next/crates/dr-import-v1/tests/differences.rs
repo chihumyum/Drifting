@@ -102,7 +102,9 @@ fn every_kind() -> Receipt {
         "comment-priority-dropped",
         "heading-level-clamped",
         "indent-clamped",
-        "built-in-relation-type-dropped",
+        "built-in-relation-kept",
+        "act-became-pin",
+        "timeline-opened",
         "relation-image-end-dropped",
         "relation-pdf-end-dropped",
         "relation-comment-end-dropped",
@@ -186,7 +188,7 @@ fn every_kind() -> Receipt {
         ..Default::default()
     };
     Receipt {
-        importer: "t",
+        importer: "t".into(),
         started_ms: 0,
         finished_ms: 0,
         source_sha256: "0123456789abcdef".into(),

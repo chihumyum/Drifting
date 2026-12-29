@@ -18,7 +18,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use dr_model::{
     DocId,
@@ -58,7 +58,11 @@ pub enum Problem {
     MalformedTable,
     UnknownImage,
     FieldConflict,
+    /// The file or folder cannot be read, or is not there.
     Disk,
+    /// It cannot be written: the disk is full, or nothing may be written
+    /// there.
+    Unwritable,
     /// A kept property has the key of a field added since: the file is held
     /// when the outside value cannot be taken into that field.
     KeyCollision,
@@ -76,6 +80,18 @@ pub struct Issue {
     pub kept: Option<PathBuf>,
 }
 
+impl Issue {
+    /// It keeps the pass from reading or writing what it covers; the App
+    /// goes on by itself once it is gone.
+    pub fn stops(&self) -> bool {
+        self.kept.is_none()
+            && matches!(
+                self.problem,
+                Problem::Disk | Problem::Unwritable | Problem::UnsafePath
+            )
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct Report {
     pub merged: Vec<String>,
@@ -88,6 +104,9 @@ pub struct Report {
     pub(crate) retry: BTreeSet<BookId>,
     /// Projects with a file waiting only for the author's composition.
     pub(crate) composing: BTreeSet<BookId>,
+    /// Projects with a file its program may still be writing: looked at
+    /// again with the folder's metadata, not at once.
+    pub(crate) writing: BTreeSet<BookId>,
     /// Each project folder as the pass left it.
     pub(crate) seen: BTreeMap<BookId, Seen>,
 }
@@ -111,6 +130,7 @@ impl Report {
         self.waiting |= other.waiting;
         self.retry.extend(other.retry);
         self.composing.extend(other.composing);
+        self.writing.extend(other.writing);
         self.seen.extend(other.seen);
     }
 
@@ -157,6 +177,11 @@ struct Cache {
     levels: HashMap<DocId, (Frontiers, bool)>,
     /// What this process last rendered for a body.
     rendered: HashMap<BodyDocId, Rendered>,
+    /// The projects whose every file was read once, whatever its size and
+    /// time say ([`Pass::read_everything_once`]).
+    read_through: BTreeSet<BookId>,
+    /// Each failing project's error, logged when it changes.
+    failing: HashMap<BookId, String>,
 }
 
 struct Rendered {
@@ -178,6 +203,7 @@ pub struct Pass<'a> {
     ws: &'a Workspace,
     options: &'a Options,
     cache: RefCell<Cache>,
+    read_through: bool,
 }
 
 impl<'a> Pass<'a> {
@@ -186,7 +212,15 @@ impl<'a> Pass<'a> {
             ws,
             options,
             cache: RefCell::default(),
+            read_through: false,
         }
+    }
+
+    /// Has the first pass over each project read its files even where size
+    /// and time are as recorded: a copy that keeps times, a restored backup or
+    /// a cloud drive can change a file without either.
+    pub(crate) fn read_everything_once(&mut self) {
+        self.read_through = true;
     }
 
     /// The folder `book`'s project folder goes in: its own when the author
@@ -210,15 +244,26 @@ impl<'a> Pass<'a> {
             .transpose()
     }
 
+    /// Every project, as if no pass followed.
     pub fn run(&self) -> Result<Report> {
-        self.reconcile(None, |_| true)
+        self.all(None, |_| true, false)
     }
 
-    /// `books`: only these projects (all when `None`).
+    /// One of the worker's passes. `books`: only these projects (all when
+    /// `None`).
     pub(crate) fn reconcile(
         &self,
         books: Option<&BTreeSet<BookId>>,
         writeback: impl Fn(&BookId) -> bool,
+    ) -> Result<Report> {
+        self.all(books, writeback, true)
+    }
+
+    fn all(
+        &self,
+        books: Option<&BTreeSet<BookId>>,
+        writeback: impl Fn(&BookId) -> bool,
+        patient: bool,
     ) -> Result<Report> {
         let own = &self.options.book_roots;
         let shared = Self::reachable(&self.options.root);
@@ -281,19 +326,29 @@ impl<'a> Pass<'a> {
             located.push((book, title, root));
         }
         for (book, title, root) in located {
-            match self.reconcile_book(&root, &book, writeback(&book)) {
-                Ok(one) => report.join(one),
+            match self.reconcile_book(&root, &book, writeback(&book), patient) {
+                Ok(one) => {
+                    self.cache.borrow_mut().failing.remove(&book);
+                    report.join(one);
+                }
                 Err(err) => {
-                    log::warn!("Markdown folder project pass: {err}");
+                    let said = err.to_string();
+                    let before = self
+                        .cache
+                        .borrow_mut()
+                        .failing
+                        .insert(book.clone(), said.clone());
+                    if before.as_deref() != Some(&said) {
+                        log::warn!("Markdown folder project pass: {said}");
+                    }
                     report.issues.push(Issue {
                         book: book.to_string(),
                         doc: None,
                         title,
                         path: self.root_of(&book).to_path_buf(),
-                        problem: if matches!(&err, SyncError::Io(io) if unsafe_io(io)) {
-                            Problem::UnsafePath
-                        } else {
-                            Problem::Disk
+                        problem: match &err {
+                            SyncError::Io(io) => self.io_problem(&root, &book, io),
+                            _ => Problem::Disk,
                         },
                         kept: None,
                     });
@@ -303,14 +358,43 @@ impl<'a> Pass<'a> {
         Ok(report)
     }
 
+    /// What to say about `err`, which ended the pass over `book` in `root`.
+    fn io_problem(&self, root: &Path, book: &BookId, err: &io::Error) -> Problem {
+        if unsafe_io(err) {
+            return Problem::UnsafePath;
+        }
+        if unwritable(err) {
+            return Problem::Unwritable;
+        }
+        // Refused by the system: what can be read could not be written.
+        let readable = || {
+            let row = Ledger::new(self.ws.library(), book, root)
+                .project()
+                .ok()??;
+            let dir = root.join(row.folder);
+            fs::read_dir(if dir.exists() { &dir } else { root }).ok()
+        };
+        if err.kind() == io::ErrorKind::PermissionDenied && readable().is_some() {
+            Problem::Unwritable
+        } else {
+            Problem::Disk
+        }
+    }
+
     pub fn book(&self, book: &BookId) -> Result<Report> {
         match Self::reachable(self.root_of(book)) {
-            Some(root) => self.reconcile_book(&root, book, true),
+            Some(root) => self.reconcile_book(&root, book, true, false),
             None => Ok(Report::unreachable(self.root_of(book))),
         }
     }
 
-    fn reconcile_book(&self, root: &Path, book: &BookId, writeback: bool) -> Result<Report> {
+    fn reconcile_book(
+        &self,
+        root: &Path,
+        book: &BookId,
+        writeback: bool,
+        patient: bool,
+    ) -> Result<Report> {
         let Some(project) = Project::read(self.ws, book)? else {
             return Ok(Report::default());
         };
@@ -329,8 +413,12 @@ impl<'a> Pass<'a> {
             cache: &self.cache,
             retry: false,
             composing: false,
+            writing: false,
+            patient,
+            writers: disk::Writers::default(),
             read: false,
             standing: Vec::new(),
+            everything: self.read_through && !self.cache.borrow().read_through.contains(book),
         };
         match disk::claim_for(
             &state.dir,
@@ -351,6 +439,9 @@ impl<'a> Pass<'a> {
         }
         let (project, files) = state.steps(project, &mut row, root, writeback)?;
         state.settle(&project, &files, &row)?;
+        if state.everything {
+            self.cache.borrow_mut().read_through.insert(book.clone());
+        }
         Ok(state.report)
     }
 }
@@ -416,10 +507,17 @@ struct BookPass<'a> {
     retry: bool,
     /// Waiting for the author's composition to end.
     composing: bool,
+    /// Waiting for a program to be done with a file.
+    writing: bool,
+    /// More passes follow: a file that is still being written can wait.
+    patient: bool,
+    writers: disk::Writers,
     /// A changed file was read: the project may have changed with it.
     read: bool,
     /// Files kept and rewritten in this pass.
     standing: Vec<Standing>,
+    /// Read every file, also one with the size and time recorded.
+    everything: bool,
 }
 
 impl BookPass<'_> {
@@ -466,6 +564,8 @@ impl BookPass<'_> {
             let desired = active.get(id).filter(|f| f.present);
             if desired.is_none_or(|want| want.path != file.current.path) {
                 if !self.take_away(&project, id, &file.current)? {
+                    file.current.look_again();
+                    self.ledger.put_file(id, file)?;
                     held.insert(id.clone());
                     continue;
                 }
@@ -665,6 +765,9 @@ impl BookPass<'_> {
         if self.composing {
             self.report.composing.insert(book.clone());
         }
+        if self.writing {
+            self.report.writing.insert(book.clone());
+        }
         let mut seen = Seen {
             dir: self.dir.clone(),
             files: BTreeMap::new(),
@@ -692,6 +795,12 @@ impl BookPass<'_> {
     fn wait(&mut self) {
         self.report.waiting = true;
         self.retry = true;
+    }
+
+    /// The file is for a later pass: its program may not be done with it.
+    fn wait_writing(&mut self) {
+        self.report.waiting = true;
+        self.writing = true;
     }
 
     fn wait_composing(&mut self) {
@@ -802,10 +911,7 @@ impl BookPass<'_> {
                     if fs::symlink_metadata(retained).is_err() {
                         return Err(err.into());
                     }
-                    log::warn!(
-                        "Markdown folder: displaced save retained at {}: {err}",
-                        retained.display()
-                    );
+                    log::warn!("Markdown folder: a displaced save is kept where it is: {err}");
                     // Do not count this as a successful move into preserved.
                     // The standing issue names the actual retained entry.
                     retained.to_path_buf()
@@ -868,7 +974,7 @@ impl BookPass<'_> {
             .collect();
         let settling_unknown_path = probes
             .iter()
-            .any(|(path, probe)| matches!(probe, Probe::Young) && !tracked.contains(path));
+            .any(|(path, probe)| probe.unsettled() && !tracked.contains(path));
         let mut held = BTreeSet::new();
         let work: BTreeSet<_> = desired
             .keys()
@@ -893,6 +999,7 @@ impl BookPass<'_> {
                         row.current.disk = None;
                     }
                 } else {
+                    row.current.look_again();
                     held.insert(id.clone());
                 }
                 self.ledger.put_file(&id, &row)?;
@@ -942,11 +1049,15 @@ impl BookPass<'_> {
                 held.insert(id.clone());
             }
             let found = probes.get(source).unwrap_or(&Probe::Missing);
-            if matches!(found, Probe::Young) {
-                self.wait();
+            if found.unsettled() {
+                if matches!(found, Probe::Torn) {
+                    self.wait_writing();
+                } else {
+                    self.wait();
+                }
                 held.insert(id.clone());
-            } else if let Probe::Unsafe = found {
-                self.issue(project, Some(&id), source, Problem::UnsafePath);
+            } else if let Probe::Barred(problem) = found {
+                self.issue(project, Some(&id), source, *problem);
                 held.insert(id.clone());
             } else if let Some(fingerprint) = found.fingerprint() {
                 let occupied = previous.disk.is_none()
@@ -980,7 +1091,8 @@ impl BookPass<'_> {
                     let contents = match found {
                         Probe::File(contents) => contents,
                         _ => {
-                            rescanned = scan(&self.dir, source, self.options.settle);
+                            rescanned =
+                                scan(&self.dir, source, self.options.settle, None, &self.writers);
                             match &rescanned {
                                 Probe::File(contents) => contents,
                                 _ => {
@@ -1014,12 +1126,28 @@ impl BookPass<'_> {
             } else if matches!(found, Probe::Missing) {
                 row.current.disk = None;
             }
+            // What the file said is in the App. The App's own text replaces
+            // the file only once its program is done: whatever that writes
+            // next would go into the file taken away, unseen.
+            if !row.current.projected
+                && let Some(disk) = &row.current.disk
+                && self.still_written(&row.current.path, disk.stat)
+            {
+                self.writing = true;
+                held.insert(id.clone());
+            }
             if stored.as_ref() != Some(&row) {
                 self.ledger.put_file(&id, &row)?;
             }
             rows.insert(id, row);
         }
         Ok(held)
+    }
+
+    fn still_written(&self, rel: &str, stat: disk::Stat) -> bool {
+        let changed = SystemTime::UNIX_EPOCH + Duration::from_nanos(stat.mtime);
+        disk::checked(&self.dir, rel, false)
+            .is_ok_and(|path| still_written(&path, changed, self.options.settle, &self.writers))
     }
 
     /// A file the ledger knows, with the size and time it had when the App
@@ -1030,20 +1158,23 @@ impl BookPass<'_> {
         owners: &BTreeMap<String, BTreeSet<BodyDocId>>,
         rows: &BTreeMap<BodyDocId, Row>,
     ) -> Probe {
-        if let Some(ids) = owners.get(rel)
-            && ids.len() == 1
-            && let Some(id) = ids.first()
-            && let Some(row) = rows.get(id)
+        let known = owners
+            .get(rel)
+            .filter(|ids| ids.len() == 1)
+            .and_then(|ids| rows.get_key_value(ids.first()?))
+            .filter(|(_, row)| row.current.path == rel)
+            .and_then(|(id, row)| Some((id, row, row.current.disk.as_ref()?)));
+        if let Some((id, row, known)) = known
+            && !self.everything
             && row.outgoing.is_none()
             && row.applying.is_none()
-            && row.current.path == rel
-            && let Some(known) = &row.current.disk
             && let Ok(path) = disk::checked(&self.dir, rel, false)
             && disk::stat(&path).ok().flatten() == Some(known.stat)
         {
             return Probe::Same(id.clone(), known.clone());
         }
-        scan(&self.dir, rel, self.options.settle)
+        let was = known.map(|(_, _, known)| known.stat.size);
+        scan(&self.dir, rel, self.options.settle, was, &self.writers)
     }
 
     /// Settle a write (App → file) or a merge (file → App) the ledger saw
@@ -1059,7 +1190,9 @@ impl BookPass<'_> {
         let mut stale = None;
         if let Some(outgoing) = row.outgoing.take() {
             match probes.get(&outgoing.path) {
-                Some(Probe::Young | Probe::Unsafe) => row.outgoing = Some(outgoing),
+                Some(Probe::Young | Probe::Torn | Probe::Barred(_)) => {
+                    row.outgoing = Some(outgoing);
+                }
                 Some(found) => match found.fingerprint() {
                     Some(f) if Some(f.sha.as_str()) == outgoing.sha() => row.current = outgoing,
                     Some(f)
@@ -1094,7 +1227,11 @@ impl BookPass<'_> {
                         sha: f.sha.clone(),
                     });
                 }
-                None if matches!(probes.get(&at), Some(Probe::Young | Probe::Unsafe)) => {
+                None if matches!(
+                    probes.get(&at),
+                    Some(Probe::Young | Probe::Torn | Probe::Barred(_))
+                ) =>
+                {
                     row.applying = Some(applying);
                 }
                 _ => {}
@@ -1195,8 +1332,13 @@ impl BookPass<'_> {
         row: &mut Row,
     ) -> Result<bool> {
         let id = &planned.id;
+        let unfinished = self.patient && self.still_written(source, input.fingerprint.stat);
         let parsed = match &input.parsed {
             Ok(parsed) => parsed,
+            Err(_) if unfinished => {
+                self.wait_writing();
+                return Ok(false);
+            }
             Err(problem) => {
                 if *problem == Problem::Frontmatter || row.current.disk.is_none() {
                     self.issue(project, Some(id), source, *problem);
@@ -1214,6 +1356,10 @@ impl BookPass<'_> {
         };
         let vacant_level = !planned.present && row.current.disk.is_none() && source == planned.path;
         if parsed.id.as_deref() != Some(id.as_str()) && !(vacant_level && parsed.id.is_none()) {
+            if unfinished {
+                self.wait_writing();
+                return Ok(false);
+            }
             if row.current.disk.is_none() {
                 self.issue(project, Some(id), source, Problem::WrongId);
                 return Ok(false);
@@ -1263,6 +1409,10 @@ impl BookPass<'_> {
             &links,
         )? {
             Ok(merged) => merged,
+            Err(_) if unfinished => {
+                self.wait_writing();
+                return Ok(false);
+            }
             Err(refusal) => {
                 let problem = match refusal {
                     Refusal::Emptied => Problem::Emptied,
@@ -1278,6 +1428,13 @@ impl BookPass<'_> {
             }
         };
         let edits = parsed.edits(&row.current.fields);
+        // Such a file is kept, with a notice: once, when it is whole.
+        if unfinished
+            && (edits.read_only_changed || !read.issues.is_empty() || source != row.current.path)
+        {
+            self.wait_writing();
+            return Ok(false);
+        }
         if !project::check_active(self.ws.library(), &project.book, id, &row.current)? {
             self.wait();
             return Ok(false);
@@ -1501,14 +1658,23 @@ impl BookPass<'_> {
                 Ok(installed) => installed,
                 Err(err) if raced(&err) => {
                     // Refused before anything was installed: an outside
-                    // save is there, for the next pass to read.
+                    // save is there, for the next pass to read, also when it
+                    // left size and time as they were.
                     pre.outgoing = None;
+                    pre.current.look_again();
                     self.ledger.put_file(id, &pre)?;
                     self.wait();
                     return Ok(Some(pre));
                 }
                 Err(err) if unsafe_io(&err) => {
                     self.unsafe_issue(project, Some(id), &file.path, &err)?;
+                    return Ok(Some(pre));
+                }
+                Err(err) if err.kind() == io::ErrorKind::PermissionDenied => {
+                    // Only this file or its folder; the others go on.
+                    pre.outgoing = None;
+                    self.ledger.put_file(id, &pre)?;
+                    self.issue(project, Some(id), &file.path, Problem::Unwritable);
                     return Ok(Some(pre));
                 }
                 Err(err) => return Err(err.into()),
@@ -1575,6 +1741,10 @@ impl BookPass<'_> {
                 self.unsafe_issue(project, id, rel, &err)?;
                 Ok(false)
             }
+            Err(err) if err.kind() == io::ErrorKind::PermissionDenied => {
+                self.issue(project, id, rel, Problem::Unwritable);
+                Ok(false)
+            }
             Err(err) => Err(err.into()),
         }
     }
@@ -1635,13 +1805,21 @@ struct Stale {
 enum Probe {
     Missing,
     Young,
-    Unsafe,
+    /// Not young any more, but it looks half written.
+    Torn,
+    /// It cannot be read, or not safely.
+    Barred(Problem),
     File(Box<ReadFile>),
     /// Unchanged since the App last read or wrote it for this body: not read.
     Same(BodyDocId, Fingerprint),
 }
 
 impl Probe {
+    /// Not read yet: it may not be whole.
+    fn unsettled(&self) -> bool {
+        matches!(self, Self::Young | Self::Torn)
+    }
+
     fn fingerprint(&self) -> Option<&Fingerprint> {
         match self {
             Self::File(file) => Some(&file.fingerprint),
@@ -1665,9 +1843,44 @@ impl Probe {
     }
 }
 
-fn scan(root: &Path, rel: &str, settle: std::time::Duration) -> Probe {
-    let Ok(path) = disk::checked(root, rel, false) else {
-        return Probe::Unsafe;
+/// How much longer than `settle` a program may pause between two writes.
+const PAUSE: u32 = 25;
+/// The same while it has the file open.
+const PAUSE_OPEN: u32 = 1500;
+
+/// Whether a program may not be done with the file, last changed at
+/// `changed`.
+fn still_written(
+    path: &Path,
+    changed: SystemTime,
+    settle: Duration,
+    writers: &disk::Writers,
+) -> bool {
+    // A time to come is a wrong clock's.
+    let Ok(quiet) = SystemTime::now().duration_since(changed) else {
+        return false;
+    };
+    quiet < settle * PAUSE || quiet < settle * PAUSE_OPEN && writers.have(path)
+}
+
+/// Whether `bytes`, in the place of `was` of them, looks like a file a program
+/// is still writing: the end the App writes is missing, or most of it is.
+fn torn(bytes: &[u8], was: u64) -> bool {
+    let now = bytes.len() as u64;
+    now < was && (!bytes.ends_with(b"\n") || now < was / 2)
+}
+
+/// `was`: how large the file was when the App last read or wrote it.
+fn scan(
+    root: &Path,
+    rel: &str,
+    settle: Duration,
+    was: Option<u64>,
+    writers: &disk::Writers,
+) -> Probe {
+    let path = match disk::checked(root, rel, false) {
+        Ok(path) => path,
+        Err(err) => return Probe::Barred(barred(&err)),
     };
     let fresh = |modified| {
         SystemTime::now()
@@ -1681,6 +1894,11 @@ fn scan(root: &Path, rel: &str, settle: std::time::Duration) -> Probe {
             READS.set(READS.get() + 1);
             if fresh(modified) {
                 return Probe::Young;
+            }
+            if was.is_some_and(|was| torn(&bytes, was))
+                && still_written(&path, modified, settle, writers)
+            {
+                return Probe::Torn;
             }
             let sha = disk::sha256_hex(&bytes);
             let parsed = std::str::from_utf8(&bytes)
@@ -1707,13 +1925,25 @@ fn scan(root: &Path, rel: &str, settle: std::time::Duration) -> Probe {
                     bytes: Vec::new(),
                     parsed: Err(Problem::TooLarge),
                 })),
-                _ => Probe::Unsafe,
+                (Err(err), _) | (_, Err(err)) => Probe::Barred(barred(&err)),
+                _ => Probe::Young,
             }
         }
-        Err(_) => Probe::Unsafe,
+        Err(err) => Probe::Barred(barred(&err)),
     }
 }
 
+fn barred(err: &io::Error) -> Problem {
+    if unsafe_io(err) {
+        Problem::UnsafePath
+    } else {
+        Problem::Disk
+    }
+}
+
+/// The Markdown files under `root/rel`. A folder below it that cannot be
+/// opened, or has a name the App uses none like (「12/28」 in Finder), is the
+/// author's own: left out, as the files in it are.
 pub(crate) fn disk_markdown(
     root: &Path,
     rel: &str,
@@ -1740,7 +1970,7 @@ pub(crate) fn disk_markdown(
             format!("{rel}/{name}")
         };
         if ty.is_dir() {
-            files.extend(disk_markdown(root, &path, contents)?);
+            files.extend(disk_markdown(root, &path, contents).unwrap_or_default());
         } else if ty.is_file()
             && path != contents
             && Path::new(&path)
@@ -1760,9 +1990,21 @@ fn raced(err: &io::Error) -> bool {
     )
 }
 
+/// A path that leaves the project folder ([`disk::checked`]), not one the
+/// system does not let the App read or write.
 fn unsafe_io(err: &io::Error) -> bool {
+    match err.kind() {
+        io::ErrorKind::PermissionDenied => err.raw_os_error().is_none(),
+        io::ErrorKind::NotADirectory => true,
+        _ => false,
+    }
+}
+
+fn unwritable(err: &io::Error) -> bool {
     matches!(
         err.kind(),
-        io::ErrorKind::PermissionDenied | io::ErrorKind::NotADirectory
+        io::ErrorKind::StorageFull
+            | io::ErrorKind::ReadOnlyFilesystem
+            | io::ErrorKind::QuotaExceeded
     )
 }

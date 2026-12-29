@@ -516,12 +516,15 @@ pub fn load_snapshot(
 
     let entries = read_entry_metas(lib, book);
     let mut by_id = HashMap::with_capacity(live_assets.len());
-    let mut usages = HashMap::with_capacity(live_assets.len());
+    let usages = live_assets
+        .iter()
+        .chain(&trashed_assets)
+        .map(|a| {
+            let usages = resolve_usages_for_asset(&a.id, &a.usages, &entries, untitled_label);
+            (a.id.clone(), usages)
+        })
+        .collect();
     for a in &live_assets {
-        usages.insert(
-            a.id.clone(),
-            resolve_usages_for_asset(&a.id, &a.usages, &entries, untitled_label),
-        );
         by_id.insert(a.id.clone(), a.clone());
     }
 
@@ -535,6 +538,19 @@ pub fn load_snapshot(
         usages,
         entries,
     })
+}
+
+/// Whether the file is recorded as larger than the sync service takes.
+pub fn over_sync_limit(lib: &Library, book: &str, asset_id: &str) -> bool {
+    lib.run::<AssetGet>(
+        &Actor::User,
+        AssetGetIn {
+            book: book.to_owned(),
+            id: asset_id.to_owned(),
+            usages: false,
+        },
+    )
+    .is_ok_and(|out| crate::card::over_sync_limit(out.output.size))
 }
 
 /// Loads resolved usages for a single file (`MediaPage`'s `用在` bar).

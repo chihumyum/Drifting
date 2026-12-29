@@ -176,13 +176,20 @@ pub fn init_with_service(
             .downcast::<AgentPanel>()
             .is_ok_and(|panel| panel.update(cx, |panel, cx| panel.close_dock(cx)))
     });
+    // Once the workspace that asked is let go of: closing reads it.
     dr_shell::release::before_release(cx, |cx| {
-        for panel in panels(cx) {
-            panel.update(cx, |panel, cx| {
-                panel.close_dock(cx);
+        let app = cx.to_async();
+        async move {
+            app.update(|cx| {
+                for panel in panels(cx) {
+                    panel.update(cx, |panel, cx| {
+                        panel.close_dock(cx);
+                    });
+                }
             });
+            Ok(())
         }
-        async { Ok(()) }.boxed_local()
+        .boxed_local()
     });
     // Agent Fill mode ("Agent Rewind"): notify panel when the right pane fills.
     dr_shell::pages::set_companion_fill_width(cx, |body, width, cx| {

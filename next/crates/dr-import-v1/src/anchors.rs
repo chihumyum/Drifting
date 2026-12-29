@@ -271,7 +271,11 @@ pub fn resolve_text(
             let last = block_legacy_text(prose, e_first, e_last);
             let head = utf16_slice(&first, anchor.start_offset, first.encode_utf16().count());
             let tail = utf16_slice(&last, 0, anchor.end_offset);
-            head.zip(tail).map(|(h, t)| format!("{h}{t}"))
+            // The quote is the whole selection, the blocks between included.
+            let between: String = (s_last + 1..e_first)
+                .map(|i| prose.lines[i].legacy_text())
+                .collect();
+            head.zip(tail).map(|(h, t)| format!("{h}{between}{t}"))
         };
         // A cross-block quote may or may not contain the separator.
         let squash = |s: &str| s.chars().filter(|c| !c.is_whitespace()).collect::<String>();
@@ -390,6 +394,35 @@ mod tests {
         assert_eq!(r, Resolution::Exact);
         let range = range.unwrap();
         assert_eq!(body[range].iter().collect::<String>(), "段\n第");
+        // Over a block in between: the quote holds all of it (RMS-010).
+        let three = parse(
+            r#"{"type":"doc","content":[
+              {"type":"paragraph","attrs":{"id":"a"},"content":[{"type":"text","text":"他起来之后，也仍旧"}]},
+              {"type":"paragraph","attrs":{"id":"b"},"content":[{"type":"text","text":"在街上逛"}]},
+              {"type":"paragraph","attrs":{"id":"c"},"content":[{"type":"text","text":"虽然不比"}]}
+            ]}"#,
+        )
+        .unwrap();
+        let blocks = doc_blocks(&three);
+        let context = Context {
+            profile: ProseProfile::Prose,
+            span: &|_| None,
+            todo: &|_| None,
+            asset: &|_| None,
+            non_text_material: &|_| None,
+        };
+        let plan3 = plan(&three, &blocks, &context);
+        let text: Vec<char> = plan3.body_text().chars().collect();
+        let across = TextAnchor {
+            end_block: "c".into(),
+            ..anchor("a", 6, 2, "也仍旧\n在街上逛\n虽然")
+        };
+        let (r, range) = resolve_text(&three, &plan3, &plan3.starts(), &across);
+        assert_eq!(r, Resolution::Exact);
+        assert_eq!(
+            text[range.unwrap()].iter().collect::<String>(),
+            "也仍旧\n在街上逛\n虽然"
+        );
         let (r, _) = resolve_text(&prose, &p, &starts, &anchor("a", 0, 3, "那里配"));
         assert_eq!(r, Resolution::Relocated);
         let (r, range) = resolve_text(&prose, &p, &starts, &anchor("a", 0, 3, "哪里配"));

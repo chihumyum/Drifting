@@ -10,7 +10,7 @@ pub use catalog::{
     side_documents, sync_catalog, sync_catalog_with_relation_times, validate,
 };
 pub use samples::{
-    SampleBookV3, a_q, convert, is_unmodified_subset, pride_and_prejudice, write_book,
+    SampleBookV3, a_q, convert, is_unmodified_subset, is_unwritten, pride_and_prejudice, write_book,
 };
 
 use dr_doc::import_v1::BookView;

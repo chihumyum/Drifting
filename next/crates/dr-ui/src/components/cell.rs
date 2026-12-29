@@ -249,6 +249,11 @@ pub fn with_ring(
         cx,
     );
     let pointer = window.use_keyed_state(child_id(id, "pointer"), cx, |_, _| false);
+    if cx.has_active_drag() {
+        // The row being dragged is not pointed at any more either, and its
+        // last move before the drag said it was.
+        pointer.update(cx, |p, _| *p = false);
+    }
     let over = *pointer.read(cx) && interactive && !selected;
     ring.update(cx, |r, _| {
         r.set_hover(over);
@@ -263,41 +268,53 @@ pub fn with_ring(
     let ring_hover = ring.clone();
     let ring_move = ring.clone();
     let pointer_move = pointer.clone();
-    el.when(show_ring, |el| el.child(glass::layer(ring, spec, theme)))
-        .on_hover(move |hovered, _, cx| {
-            if *hovered && crate::scroll_activity::is_scrolling(cx) {
-                return;
-            }
-            if *pointer.read(cx) != *hovered {
-                pointer.update(cx, |p, _| *p = *hovered);
-            }
-            let show = *hovered && interactive && !selected;
-            if ring_hover.read(cx).hover != show {
-                ring_hover.update(cx, |r, cx| {
+    let name = id.clone();
+    el.when(show_ring, |el| {
+        el.child(
+            div()
+                .debug_selector(move || format!("{name}-ring"))
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .child(glass::layer(ring, spec, theme)),
+        )
+    })
+    .on_hover(move |hovered, _, cx| {
+        if *hovered && crate::scroll_activity::is_scrolling(cx) {
+            return;
+        }
+        if *pointer.read(cx) != *hovered {
+            pointer.update(cx, |p, _| *p = *hovered);
+        }
+        let show = *hovered && interactive && !selected;
+        if ring_hover.read(cx).hover != show {
+            ring_hover.update(cx, |r, cx| {
+                if r.set_hover(show) {
+                    cx.notify();
+                }
+            });
+        }
+    })
+    .on_mouse_move(move |_, _, cx| {
+        // A thing carried over the row lands there or does not (its
+        // drop's own wash): the row is not pointed at. And nothing would
+        // say the pointer left it, so its ring would stay.
+        if cx.has_active_drag() {
+            return;
+        }
+        if !*pointer_move.read(cx) && !crate::scroll_activity::is_scrolling(cx) {
+            pointer_move.update(cx, |p, _| *p = true);
+            let show = interactive && !selected;
+            if ring_move.read(cx).hover != show {
+                ring_move.update(cx, |r, cx| {
                     if r.set_hover(show) {
                         cx.notify();
                     }
                 });
             }
-        })
-        .on_mouse_move(move |_, _, cx| {
-            // A thing carried by a finger over the row: it lands there or
-            // does not (its drop's own wash), it is not pointed at.
-            if cx.has_active_drag() && crate::touch::is_phone(cx) {
-                return;
-            }
-            if !*pointer_move.read(cx) && !crate::scroll_activity::is_scrolling(cx) {
-                pointer_move.update(cx, |p, _| *p = true);
-                let show = interactive && !selected;
-                if ring_move.read(cx).hover != show {
-                    ring_move.update(cx, |r, cx| {
-                        if r.set_hover(show) {
-                            cx.notify();
-                        }
-                    });
-                }
-            }
-        })
+        }
+    })
 }
 
 impl RenderOnce for SandCell {

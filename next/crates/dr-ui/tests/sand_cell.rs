@@ -7,8 +7,9 @@
 
 use dr_ui::{components::SandCell, sand::Kind, tokens::ColumnSpace};
 use gpui::{
-    Context, InteractiveElement as _, IntoElement, ParentElement as _, Render, Styled as _,
-    TestAppContext, Window, div, px,
+    AppContext as _, Context, InteractiveElement as _, IntoElement, Modifiers, MouseButton,
+    ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, TestAppContext,
+    Window, div, point, px,
 };
 
 /// What stands first in a cell: where it is drawn says where the cell's
@@ -117,4 +118,88 @@ fn a_selected_cell_keeps_what_it_holds_where_it_was(cx: &mut TestAppContext) {
         );
         assert_eq!(selected, rest, "{selected_lead}: where it was at rest");
     }
+}
+
+/// Something to carry, over three rows.
+struct Carried;
+
+impl Render for Carried {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().size(px(4.0))
+    }
+}
+
+struct Rows;
+
+impl Render for Rows {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .id("carry")
+                    .h(px(30.0))
+                    .on_drag((), |_, _, _, cx| cx.new(|_| Carried)),
+            )
+            .children(["one", "two", "three"].map(|id| {
+                div()
+                    .id(gpui::SharedString::from(format!("{id}-drag")))
+                    .on_drag((), |_, _, _, cx| cx.new(|_| Carried))
+                    .child(SandCell::new(id, id).on_click(|_, _, _| {}))
+            }))
+    }
+}
+
+/// Y-r2c-10: the rows a drag had passed kept the ring of a row pointed at.
+#[gpui::test]
+fn a_row_a_drag_passes_is_not_ringed(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.set_global(dr_ui::theme::ThemeSettings {
+            reduce_motion: Some(true),
+            ..Default::default()
+        })
+    });
+    let (_, cx) = cx.add_window_view(|_, _| Rows);
+    cx.run_until_parked();
+    let none = Modifiers::none();
+    let ringed = |cx: &mut gpui::VisualTestContext| {
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        });
+        ["one-ring", "two-ring", "three-ring"].map(|ring| cx.debug_bounds(ring).is_some())
+    };
+    let row = |n: f32| point(px(60.0), px(30.0 + 6.0 + n * 34.0));
+
+    cx.simulate_mouse_move(row(1.0), None, none);
+    assert_eq!(ringed(cx), [false, true, false], "pointed at");
+    cx.simulate_mouse_move(point(px(60.0), px(10.0)), None, none);
+    assert_eq!(ringed(cx), [false; 3]);
+
+    cx.simulate_mouse_down(point(px(60.0), px(10.0)), MouseButton::Left, none);
+    for n in [0.0, 1.0, 2.0] {
+        cx.simulate_mouse_move(row(n), Some(MouseButton::Left), none);
+    }
+    cx.simulate_mouse_move(point(px(60.0), px(500.0)), Some(MouseButton::Left), none);
+    cx.simulate_mouse_up(point(px(60.0), px(500.0)), MouseButton::Left, none);
+    assert_eq!(ringed(cx), [false; 3], "passed, not pointed at");
+
+    // Nor does the row it began on, when that is one of them.
+    cx.simulate_mouse_move(row(1.0), None, none);
+    assert_eq!(ringed(cx), [false, true, false]);
+    cx.simulate_mouse_down(row(1.0), MouseButton::Left, none);
+    for y in [1.0, 6.0, 40.0, 400.0] {
+        cx.simulate_mouse_move(
+            row(1.0) + point(px(0.0), px(y)),
+            Some(MouseButton::Left),
+            none,
+        );
+        cx.run_until_parked();
+    }
+    cx.simulate_mouse_up(point(px(60.0), px(500.0)), MouseButton::Left, none);
+    cx.simulate_mouse_move(point(px(60.0), px(510.0)), None, none);
+    assert_eq!(ringed(cx), [false; 3], "dragged away");
 }

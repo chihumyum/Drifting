@@ -61,6 +61,114 @@ fn v3_archive_carries_the_seed_twice_without_mutating_source() {
     store.close().unwrap();
 }
 
+/// SAF-023: one chapter damaged where it is stored kept its whole book from
+/// being exported. The file has the others, and says which it goes without.
+#[test]
+fn a_book_with_a_damaged_chapter_is_exported_without_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("library");
+    let store = dr_store::Library::open(&root, dr_workspace::library_options("test")).unwrap();
+    let seed = generate_v3(Preset::Tiny, DEFAULT_SEED).unwrap();
+    let book = seed.books[0].book_id().to_string();
+    seed.write_to(&store).unwrap();
+    let docs = store.docs(Some(&book), None).unwrap();
+    let bad = docs
+        .iter()
+        .map(|d| d.doc_id.clone())
+        .find(|id| id.starts_with("body:"))
+        .unwrap();
+    store.close().unwrap();
+    {
+        let db = rusqlite::Connection::open(root.join("library.sqlite")).unwrap();
+        let changed: usize = ["loro_snapshot", "loro_update"]
+            .iter()
+            .map(|table| {
+                db.execute(
+                    &format!(
+                        "UPDATE {table} SET bytes = \
+                         CAST(substr(bytes, 1, length(bytes) - 8) || x'FFFFFFFFFFFFFFFF' AS BLOB) \
+                         WHERE doc_id = ?1"
+                    ),
+                    [&bad],
+                )
+                .unwrap()
+            })
+            .sum();
+        assert!(changed > 0);
+    }
+    let ws = Workspace::open_dir(&root, "test").unwrap();
+    assert!(ws.library().load_copy(&bad).is_err());
+    let file = dir.path().join("rest.driftingproject");
+    let exported = export_book(&ws, &book, &file, &|_| {}).unwrap();
+    assert_eq!(exported.unreadable, [bad]);
+    let read = import_book(&ws, &file, &|_| {}).unwrap();
+    assert_eq!(read.documents, exported.documents);
+    let copied = ws.library().docs(Some(&read.book), None).unwrap();
+    for doc in &copied {
+        ws.library().load_copy(&doc.doc_id).unwrap();
+    }
+    // Without its book document there is no book.
+    let db = rusqlite::Connection::open(root.join("library.sqlite")).unwrap();
+    for table in ["loro_snapshot", "loro_update"] {
+        db.execute(
+            &format!("UPDATE {table} SET bytes = x'00' WHERE doc_id = ?1"),
+            [format!("book:{book}")],
+        )
+        .unwrap();
+    }
+    assert!(export_book(&ws, &book, &file, &|_| {}).is_err());
+    ws.close();
+}
+
+/// SAF-009, EXP-019: the App is killed while it imports a project. The next
+/// launch finds the library as it was, or with the whole book.
+#[test]
+fn an_import_cut_short_leaves_nothing_behind() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("library");
+    let store = dr_store::Library::open(&root, dr_workspace::library_options("test")).unwrap();
+    let seed = generate_v3(Preset::Tiny, DEFAULT_SEED).unwrap();
+    let book = seed.books[0].book_id().to_string();
+    seed.write_to(&store).unwrap();
+    store.close().unwrap();
+    let ws = Workspace::open_dir(&root, "test").unwrap();
+    let file = dir.path().join("synthetic.driftingproject");
+    export_book(&ws, &book, &file, &|_| {}).unwrap();
+    let before = ws.library().docs(None, None).unwrap();
+
+    let stops = std::cell::RefCell::new(Vec::new());
+    let imported = import_book(&ws, &file, &|p| {
+        if p.done % 16 != 1 && p.total - p.done > 2 {
+            return;
+        }
+        // The files as a process killed now leaves them.
+        let at = dir.path().join(format!("killed-{}", p.done));
+        std::fs::create_dir(&at).unwrap();
+        for name in ["library.sqlite", "library.sqlite-wal"] {
+            std::fs::copy(root.join(name), at.join(name)).unwrap();
+        }
+        stops.borrow_mut().push((p.done == p.total, at));
+    })
+    .unwrap();
+    ws.close();
+    let stops = stops.into_inner();
+    assert!(stops.len() > 3);
+    for (whole, at) in stops {
+        let store = dr_store::Library::open(&at, dr_workspace::library_options("test")).unwrap();
+        let docs = store.docs(None, None).unwrap();
+        if whole {
+            assert_eq!(docs.len(), before.len() + imported.documents);
+            assert_eq!(
+                digest_v3(&store, &imported.book).unwrap(),
+                digest_v3(&store, &book).unwrap()
+            );
+        } else {
+            assert_eq!(docs, before);
+        }
+        store.close().unwrap();
+    }
+}
+
 #[test]
 fn v3_archive_keeps_retained_bodies_hidden_bindings_and_literal_ids() {
     use dr_doc::{prose::ProseDoc, v3::BookDocV3};
@@ -559,7 +667,7 @@ fn v3_import_reports_incomplete_cleanup_and_still_removes_other_documents() {
 }
 
 #[test]
-fn changing_v3_book_does_not_publish_an_incomplete_file() {
+fn a_change_during_the_export_is_whole_in_the_file() {
     let dir = tempfile::tempdir().unwrap();
     let store = dr_store::Library::open(
         dir.path().join("library"),
@@ -572,9 +680,9 @@ fn changing_v3_book_does_not_publish_an_incomplete_file() {
     seed.write_to(&store).unwrap();
     store.close().unwrap();
     let ws = Workspace::open_dir(dir.path().join("library"), "test").unwrap();
-    let file = dir.path().join("incomplete.driftingproject");
+    let file = dir.path().join("changing.driftingproject");
     let changed = std::cell::Cell::new(false);
-    let result = export_book(&ws, &book, &file, &|_| {
+    export_book(&ws, &book, &file, &|_| {
         if !changed.replace(true) {
             ws.call(
                 &dr_workspace::Actor::User,
@@ -583,14 +691,19 @@ fn changing_v3_book_does_not_publish_an_incomplete_file() {
             )
             .unwrap();
         }
-    });
-    assert!(matches!(
-        result,
-        Err(dr_export::book_file::BookFileError::Workspace(
-            dr_workspace::WsError::Conflict(_)
-        ))
-    ));
-    assert!(!file.exists());
+    })
+    .unwrap();
+    assert!(changed.get());
+    let copy = import_book(&ws, &file, &|_| {}).unwrap().book;
+    let entries = ws
+        .call(
+            &dr_workspace::Actor::User,
+            "entry.list",
+            serde_json::json!({"book": copy}),
+        )
+        .unwrap()["output"]
+        .to_string();
+    assert!(entries.contains(&book), "the new title is in the file");
     assert!(
         !std::fs::read_dir(dir.path()).unwrap().any(|p| p
             .unwrap()

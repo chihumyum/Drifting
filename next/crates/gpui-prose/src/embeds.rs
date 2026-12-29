@@ -62,6 +62,18 @@ pub trait EmbedViews: 'static {
     ) -> bool {
         false
     }
+
+    /// The texts inside embed `id` (a table's cells), for find to count what
+    /// it cannot go to ([`ProseEditor::find_in_embeds`]).
+    fn texts(&self, _chapter: usize, _id: &str) -> Vec<String> {
+        Vec::new()
+    }
+
+    /// The host itself, for its own code that has only the editor
+    /// ([`ProseEditor::embed_views`]): copying an embed with the text.
+    fn as_any(&self) -> Option<&dyn std::any::Any> {
+        None
+    }
 }
 
 /// An embed's list item: the host's element in the text column, its height
@@ -103,6 +115,11 @@ pub(crate) fn embed_item(
 }
 
 impl ProseEditor {
+    /// What draws the embeds ([`Self::set_embed_views`]).
+    pub fn embed_views(&self) -> Option<&Rc<dyn EmbedViews>> {
+        self.embeds.as_ref()
+    }
+
     /// Lets the host draw embed paragraphs ([`EmbedViews`]), or draws them
     /// as text again (`None`).
     pub fn set_embed_views(&mut self, views: Option<Rc<dyn EmbedViews>>, cx: &mut Context<Self>) {

@@ -82,6 +82,30 @@ pub struct Manuscript {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cover: Option<Cover>,
     pub sections: Vec<Section>,
+    /// The pictures of the chosen entries whose file is not here: left out,
+    /// for whoever asked to be told.
+    #[serde(skip)]
+    pub lost: Vec<LostImage>,
+}
+
+/// A picture the manuscript goes without.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LostImage {
+    /// What it is called in the material library, else its caption; may be
+    /// empty.
+    pub name: String,
+    /// The entry it stands in.
+    pub chapter: String,
+}
+
+/// A file made of a manuscript.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Rendered {
+    pub bytes: Vec<u8>,
+    /// The characters no installed font can draw, in the order met: empty
+    /// boxes in the PDF. The other formats leave fonts to the reader's
+    /// program.
+    pub undrawn: Vec<char>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -455,6 +479,11 @@ pub(crate) fn prepare(manuscript: &Manuscript) -> Result<Book<'_>, String> {
 /// Validates `manuscript` and lays it out as `format`: the file's bytes.
 /// Errors are short English sentences (0.1's), for the log and a tooltip.
 pub fn render(manuscript: &Manuscript, format: Format) -> Result<Vec<u8>, String> {
+    Ok(render_reporting(manuscript, format)?.bytes)
+}
+
+/// [`render`], with what the file could not show.
+pub fn render_reporting(manuscript: &Manuscript, format: Format) -> Result<Rendered, String> {
     render_book(&prepare(manuscript)?, format)
 }
 
@@ -469,25 +498,25 @@ pub fn language(manuscript: &Manuscript) -> Language {
 }
 
 /// Generate the file bytes for one format.
-pub(crate) fn render_book(book: &Book<'_>, format: Format) -> Result<Vec<u8>, String> {
-    let bytes = match format {
-        Format::Epub => epub::write(book)?,
-        Format::Docx => docx::write(book)?,
+pub(crate) fn render_book(book: &Book<'_>, format: Format) -> Result<Rendered, String> {
+    let (bytes, undrawn) = match format {
+        Format::Epub => (epub::write(book)?, Vec::new()),
+        Format::Docx => (docx::write(book)?, Vec::new()),
         Format::Pdf => render_pdf(book)?,
     };
     if bytes.len() > OUTPUT_LIMIT {
         return Err("the exported file exceeds 512 MiB".into());
     }
-    Ok(bytes)
+    Ok(Rendered { bytes, undrawn })
 }
 
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
-fn render_pdf(book: &Book<'_>) -> Result<Vec<u8>, String> {
+fn render_pdf(book: &Book<'_>) -> Result<(Vec<u8>, Vec<char>), String> {
     pdf::write(book, pdf::system_fonts())
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
-fn render_pdf(_book: &Book<'_>) -> Result<Vec<u8>, String> {
+fn render_pdf(_book: &Book<'_>) -> Result<(Vec<u8>, Vec<char>), String> {
     Err("PDF export is available on desktop".into())
 }
 

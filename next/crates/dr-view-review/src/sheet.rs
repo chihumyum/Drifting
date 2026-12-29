@@ -9,6 +9,7 @@ use std::rc::Rc;
 
 use dr_editor::CommentEditor;
 use dr_i18n::keys;
+use dr_model::id::CommentId;
 use dr_model::v3::RichText;
 use dr_ui::Theme;
 use dr_ui::components::{
@@ -34,12 +35,17 @@ use crate::panel::{InlineCardMetrics, PAPER_PAD_X, PAPER_PAD_Y, ReviewView, Sour
 pub(crate) enum SheetSaveError {
     Conflict(String),
     Failed(String),
+    /// The comment was deleted elsewhere while it was written in: no write
+    /// of it can go through. Its words can be saved as a comment of their
+    /// own, under this id.
+    Gone(CommentId),
 }
 
 impl SheetSaveError {
     pub(crate) fn message(&self) -> &str {
         match self {
             Self::Conflict(msg) | Self::Failed(msg) => msg,
+            Self::Gone(_) => "the comment was deleted",
         }
     }
 }
@@ -56,6 +62,12 @@ pub(crate) struct SheetDraft {
     pub(crate) base_server_rich: RichText,
     pub(crate) debounce: Option<Task<()>>,
     pub(crate) error: Option<SheetSaveError>,
+    /// A save the disk refused is in the open book, and goes to the disk with
+    /// the next write there: `acked_rich` is not what the comment will be.
+    pub(crate) left_in_book: bool,
+    /// The comment as last loaded, kept once a load no longer has it: where
+    /// its words go if they are saved as a new comment.
+    pub(crate) last: Option<Box<crate::v3::Item>>,
     pub(crate) agent_note: Entity<TextField>,
     pub(crate) _subs: Vec<Subscription>,
 }
@@ -64,36 +76,35 @@ impl SheetDraft {
     pub(crate) fn has_unsaved_work(&self) -> bool {
         self.dirty || self.in_flight_rich.is_some() || self.error.is_some()
     }
+
+    /// Whether the author has to say what becomes of the words: nothing is
+    /// saved by itself until then.
+    pub(crate) fn is_held(&self) -> bool {
+        matches!(
+            self.error,
+            Some(SheetSaveError::Conflict(_) | SheetSaveError::Gone(_))
+        )
+    }
 }
 
-/// Formats a Unix timestamp (seconds, or ms defensively) as `YYYY-MM-DD HH:MM` UTC.
+/// Formats a Unix timestamp (seconds, or ms defensively) as
+/// `YYYY-MM-DD HH:MM` in this computer's time.
 pub(crate) fn format_timestamp(raw: i64) -> String {
+    timestamp_in(raw, &chrono::Local)
+}
+
+fn timestamp_in<Z: chrono::TimeZone>(raw: i64, zone: &Z) -> String
+where
+    Z::Offset: std::fmt::Display,
+{
     let secs = if raw.abs() > 10_000_000_000 {
         raw / 1000
     } else {
         raw
     };
-    let days = secs.div_euclid(86_400);
-    let day_secs = secs.rem_euclid(86_400);
-    let hour = day_secs / 3_600;
-    let minute = (day_secs % 3_600) / 60;
-    let (year, month, day) = civil_from_days(days);
-    format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}")
-}
-
-/// Howard Hinnant's civil-from-days algorithm (days since 1970-01-01 -> Y/M/D).
-fn civil_from_days(z: i64) -> (i64, u32, u32) {
-    let z = z + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = (z - era * 146_097) as u64;
-    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe as i64 + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = if m <= 2 { y + 1 } else { y };
-    (y, m as u32, d as u32)
+    chrono::DateTime::from_timestamp(secs, 0)
+        .map(|at| at.with_timezone(zone).format("%Y-%m-%d %H:%M").to_string())
+        .unwrap_or_default()
 }
 
 struct SheetContext<'a> {
@@ -133,7 +144,12 @@ impl ReviewView {
         })
     }
 
-    fn sheet_context<'a>(&'a self, item: &'a CommentInfo, interactive: bool) -> SheetContext<'a> {
+    fn sheet_context<'a>(
+        &'a self,
+        item: &'a CommentInfo,
+        interactive: bool,
+        cx: &mut Context<Self>,
+    ) -> SheetContext<'a> {
         let cid = &item.id;
         let is_task = item.origin == "task";
         let is_marker = item.origin == "marker";
@@ -154,10 +170,7 @@ impl ReviewView {
         let can_jump = v3_item
             .map(|i| matches!(i.place, crate::v3::Place::On(_)) && i.target.is_some())
             .unwrap_or(item.target.is_some() && !item.unlocated);
-        let orig_changed = (!is_marker)
-            && self
-                .original_of(cid)
-                .is_some_and(|o| o.changed == Some(true));
+        let orig_changed = !is_marker && self.original_changed(cid, cx);
         let quote_text = (!is_marker)
             .then(|| {
                 source
@@ -315,7 +328,7 @@ impl ReviewView {
     ) -> AnyElement {
         let (p, s, rail) = (theme.palette, theme.scale, theme.density.rail());
         let pad = rail.card_pad_y;
-        let ctx = self.sheet_context(item, interactive);
+        let ctx = self.sheet_context(item, interactive, cx);
         let entity = cx.entity();
         let metrics = self
             .inline_metrics
@@ -811,7 +824,7 @@ impl ReviewView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = Theme::of(window, cx);
-        let ctx = self.sheet_context(item, true);
+        let ctx = self.sheet_context(item, true, cx);
         let header = self.sheet_header(&ctx, &theme, window, cx);
         let body = self.build_detail_body(&ctx, &theme, cx);
 
@@ -1194,9 +1207,9 @@ impl ReviewView {
         &self,
         item: &CommentInfo,
         theme: &Theme,
-        cx: &Context<Self>,
+        cx: &mut Context<Self>,
     ) -> AnyElement {
-        let ctx = self.sheet_context(item, true);
+        let ctx = self.sheet_context(item, true, cx);
         self.sheet_body_section(&ctx, None, true, &cx.entity(), theme, cx)
             .into_any_element()
     }
@@ -1309,10 +1322,17 @@ impl ReviewView {
         let other_err = self.write_errors.contains_key(cid);
         let error_row = (draft_err.is_some() || other_err).then(|| {
             let e_retry = entity.clone();
-            let show_retry = draft_err.is_some();
+            let gone = matches!(draft_err, Some(SheetSaveError::Gone(_)));
+            let show_retry = draft_err.is_some() && !gone;
+            let said = if gone && !other_err {
+                keys::v3_review::GONE_ELSEWHERE
+            } else {
+                keys::common::SAVE_FAILED
+            };
             div()
                 .flex()
                 .flex_row()
+                .flex_wrap()
                 .items_center()
                 .justify_between()
                 .gap(px(rail.item_gap))
@@ -1323,8 +1343,42 @@ impl ReviewView {
                         .font_role(Role::Ui)
                         .type_px(s.label, s.line_caption)
                         .text_color(p.danger.solid())
-                        .child(self.i18n.t(keys::common::SAVE_FAILED).to_owned()),
+                        .child(self.i18n.t(said).to_owned()),
                 )
+                .when(gone, |el| {
+                    let (e_new, e_drop) = (entity.clone(), entity.clone());
+                    el.child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .child(
+                                Button::new(
+                                    "review-sheet-save-new",
+                                    self.i18n.t(keys::v3_review::SAVE_AS_NEW).to_owned(),
+                                )
+                                .text()
+                                .small()
+                                .disabled(ctx.writing)
+                                .on_click(move |_, _, cx| {
+                                    e_new.update(cx, |this, cx| this.save_gone_as_new(cx));
+                                }),
+                            )
+                            .child(
+                                Button::new(
+                                    "review-sheet-drop",
+                                    self.i18n.t(keys::v3_review::DROP_WORDS).to_owned(),
+                                )
+                                .text()
+                                .small()
+                                .disabled(ctx.writing)
+                                .on_click(move |_, _, cx| {
+                                    e_drop.update(cx, |this, cx| {
+                                        this.dismiss_sheet(cx);
+                                    });
+                                }),
+                            ),
+                    )
+                })
                 .when(show_retry, |el| {
                     el.child(
                         Button::new(
@@ -1600,12 +1654,19 @@ impl ReviewView {
 
 #[cfg(test)]
 mod tests {
-    use super::format_timestamp;
+    use super::{format_timestamp, timestamp_in};
 
+    /// In the author's own time (X-exp2-3: in UTC, a comment written in the
+    /// evening said noon).
     #[test]
-    fn formats_unix_seconds_and_millis() {
-        assert_eq!(format_timestamp(0), "1970-01-01 00:00");
-        assert_eq!(format_timestamp(1_700_000_000), "2023-11-14 22:13");
-        assert_eq!(format_timestamp(1_700_000_000_000), "2023-11-14 22:13");
+    fn formats_unix_seconds_and_millis_in_local_time() {
+        let utc = chrono::Utc;
+        assert_eq!(timestamp_in(0, &utc), "1970-01-01 00:00");
+        assert_eq!(timestamp_in(1_700_000_000, &utc), "2023-11-14 22:13");
+        let shanghai = chrono::FixedOffset::east_opt(8 * 3600).unwrap();
+        assert_eq!(timestamp_in(1_700_000_000, &shanghai), "2023-11-15 06:13");
+        let here = timestamp_in(1_700_000_000, &chrono::Local);
+        assert_eq!(format_timestamp(1_700_000_000), here);
+        assert_eq!(format_timestamp(1_700_000_000_000), here);
     }
 }

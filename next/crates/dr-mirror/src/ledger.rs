@@ -51,6 +51,14 @@ impl Version {
         Frontiers::decode(&self.base).ok()
     }
 
+    /// The bytes on the disk are not those recorded although size and time
+    /// may be: the next pass reads the file.
+    pub fn look_again(&mut self) {
+        if let Some(disk) = &mut self.disk {
+            disk.stat.mtime = 0;
+        }
+    }
+
     pub fn sha(&self) -> Option<&str> {
         self.disk.as_ref().map(|f| f.sha.as_str())
     }

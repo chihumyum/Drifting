@@ -274,7 +274,7 @@ pub async fn run_checkin_with_guidance(
         }
         let result = match event {
             Err(Error::Provider(error)) => Err(match error.category {
-                ModelErrorCategory::Network => Connection,
+                ModelErrorCategory::Network | ModelErrorCategory::Service => Connection,
                 ModelErrorCategory::InvalidResponse => InvalidResponse,
                 ModelErrorCategory::Consent => NotAgreed,
                 _ => Other,

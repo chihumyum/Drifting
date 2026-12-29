@@ -19,6 +19,8 @@ struct Draft {
     writing: bool,
     failed: bool,
     awaiting: bool,
+    /// The keyboard is in the field: it keeps what it shows.
+    typing: bool,
 }
 impl Draft {
     fn new(value: &str) -> Self {
@@ -28,10 +30,13 @@ impl Draft {
             writing: false,
             failed: false,
             awaiting: false,
+            typing: false,
         }
     }
+    /// Both are stored without the space around them; while the author is
+    /// still typing, that space alone is nothing to store.
     fn dirty(&self) -> bool {
-        self.text != self.base
+        self.text != self.base && !(self.typing && self.text.trim() == self.base)
     }
     fn refresh(&mut self, value: &str, focused: bool) -> bool {
         if self.awaiting && value == self.base {
@@ -123,10 +128,20 @@ impl PageHead {
         }
         match event {
             FieldEvent::Changed(value) => {
-                self.drafts.as_mut().unwrap().get_mut(summary).text = value.clone()
+                let draft = self.drafts.as_mut().unwrap().get_mut(summary);
+                draft.text = value.clone();
+                draft.typing = true;
+                draft.failed = false;
+                if summary || !self.links_its_name(cx) {
+                    settlement::typed(cx);
+                }
             }
-            FieldEvent::Blurred => self.save_v3(summary, false, cx),
+            FieldEvent::Blurred => {
+                self.drafts.as_mut().unwrap().get_mut(summary).typing = false;
+                self.save_v3(summary, false, cx);
+            }
             FieldEvent::Submitted(_) => {
+                self.drafts.as_mut().unwrap().get_mut(summary).typing = false;
                 self.save_v3(summary, false, cx);
                 if summary {
                     window.blur(cx);
@@ -143,11 +158,22 @@ impl PageHead {
                 }
                 let value = draft.base.clone();
                 draft.text = value.clone();
+                draft.typing = false;
                 input.update(cx, |f, cx| f.set_text(value, cx));
                 window.blur(cx);
             }
         }
         cx.notify();
+    }
+    /// [`settlement::links_its_name`] of this page's entry.
+    fn links_its_name(&self, cx: &gpui::App) -> bool {
+        let Some((entry, _)) = dr_editor::v3::body(&self.page.doc) else {
+            return false;
+        };
+        let shown = self.host.workspace.upgrade();
+        let shown = shown.map(|ws| ws.read(cx).book.clone());
+        let book = shown.as_deref().or(self.book.as_deref());
+        book.is_some_and(|book| settlement::links_its_name(book, &entry))
     }
     pub(super) fn refresh_v3(
         &mut self,
@@ -234,7 +260,7 @@ impl PageHead {
                     let mut again = false;
                     match result {
                         Ok(saved) => {
-                            let untouched = draft.text == sent;
+                            let untouched = draft.text == sent && !draft.typing;
                             draft.base = saved.clone();
                             draft.awaiting = true;
                             if untouched {
@@ -309,6 +335,22 @@ impl Drafts for PageHead {
             return Drain::Failed(t(cx, keys::k4_pages::SAVE_FAILED).to_string());
         }
         Drain::Ready
+    }
+
+    fn rest(&mut self, cx: &mut Context<Self>) {
+        if self.title.read(cx).is_composing() || self.synopsis.read(cx).is_composing() {
+            settlement::typed(cx);
+            return;
+        }
+        let Some(state) = &self.drafts else {
+            return;
+        };
+        if !state.title.text.trim().is_empty() {
+            self.save_v3(false, false, cx);
+        }
+        if self.page.has_synopsis {
+            self.save_v3(true, false, cx);
+        }
     }
 }
 fn save_title(

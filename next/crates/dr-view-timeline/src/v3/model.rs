@@ -310,8 +310,10 @@ pub fn drawn_length(wish: f32, room: Option<f32>) -> f32 {
 }
 
 /// Explicit 0-based ruler layer of `pin` (omitted or `0` is layer `0`).
+/// One stored beyond the ruler's layers stands on the last.
 pub fn pin_layer(pin: &TimelinePin) -> usize {
-    pin.row.unwrap_or(0) as usize
+    let last = dr_model::v3::MAX_RULER_LAYERS - 1;
+    pin.row.unwrap_or(0).min(last) as usize
 }
 
 /// Which explicit ruler layer each single-point pin sits on. Pins never

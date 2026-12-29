@@ -696,8 +696,13 @@ impl AgentTools {
                 )?);
             }
             if let Some(projection) = projection {
-                value["output"]["projection"] =
-                    serde_json::to_value(projection).map_err(|e| Error::Invalid(e.to_string()))?;
+                // The paragraphs are in the result already: a second copy of
+                // them only for who edits that copy.
+                value["output"]["projection"] = if call.arguments["projection"] == true {
+                    serde_json::to_value(projection).map_err(|e| Error::Invalid(e.to_string()))?
+                } else {
+                    json!({"doc":projection.doc,"version":projection.version,"comments":projection.comments})
+                };
             }
             return Ok(value);
         }
@@ -1041,6 +1046,48 @@ impl AgentTools {
         result
     }
 
+    /// A replacement inside one paragraph is held to that paragraph: what
+    /// was written elsewhere in the document since it was read, the author
+    /// typing on, does not refuse it. The version to write at, when the
+    /// document has moved on and the paragraph is as it was shown.
+    fn follow_paragraph(
+        &self,
+        ws: &Workspace,
+        actor: &Actor,
+        key: &TurnKey,
+        call: &ResolvedCall,
+    ) -> Result<Option<(String, String)>> {
+        let doc = match call.name.as_str() {
+            "prose.replace" => call.arguments["doc"].as_str().map(str::to_owned),
+            "module.replace_prose" => resolve::prose_doc_from_module_args(&call.arguments),
+            _ => None,
+        };
+        let (Some(doc), Some(block)) = (doc, call.arguments["block_id"].as_str()) else {
+            return Ok(None);
+        };
+        let shown = {
+            let turns = self.turns.lock().expect("tool observations");
+            let read = turns.get(key).and_then(|turn| turn.reads.get(&doc));
+            read.and_then(|read| Some((read.version.clone(), read.blocks.get(block)?.clone())))
+        };
+        let Some((version, text)) = shown else {
+            return Ok(None);
+        };
+        if ws.version(&doc)? == version {
+            return Ok(None);
+        }
+        let now = ws.call(actor, "prose.read", json!({"doc":doc,"limit":usize::MAX}))?;
+        let same = now["output"]["paragraphs"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|p| p["block_id"] == block && p["text"] == text.as_str());
+        Ok(now["output"]["version"]
+            .as_str()
+            .filter(|_| same)
+            .map(|version| (doc, version.to_owned())))
+    }
+
     fn write_with_checkpoint(
         &self,
         ws: &Workspace,
@@ -1102,6 +1149,7 @@ impl AgentTools {
         } else {
             None
         };
+        let followed = self.follow_paragraph(ws, actor, key, &call)?;
         // What this write has to have read: the subjects of the call, each as
         // the read that covers it. Those reads are forgotten once it ran.
         let mut used: Vec<String> = Vec::new();
@@ -1137,7 +1185,11 @@ impl AgentTools {
                     .reads
                     .get(doc)
                     .ok_or_else(|| Error::ReadRequired(doc.clone()))?;
-                versions.insert(doc.clone(), read.version.clone());
+                let version = match &followed {
+                    Some((followed, version)) if followed == doc => version,
+                    _ => &read.version,
+                };
+                versions.insert(doc.clone(), version.clone());
             }
             let mut records: Vec<RecordPrecondition> = Vec::new();
             for subject in &used {
@@ -1955,7 +2007,9 @@ impl ToolExecutor for AgentTools {
         call: ToolCall,
     ) -> BoxFuture<'static, dr_agent::Result<ToolOutput>> {
         let facade = self.clone();
-        let lease = self.lease(&turn_key(&context.book, &context.actor).session);
+        let key = turn_key(&context.book, &context.actor);
+        let lease = self.lease(&key.session);
+        let (external, turns) = (context.is_external(), self.turns.clone());
         async move {
             let (tx, rx) = oneshot::channel();
             std::thread::Builder::new()
@@ -2007,6 +2061,15 @@ impl ToolExecutor for AgentTools {
                 .map_err(|_| dr_agent::Error::Tool("tool facade worker panicked".into()))?;
             Ok(match result {
                 Ok(value) => ToolOutput::Value(value),
+                // A client outside has no turn to stop, only its connection.
+                // It reads again and goes on, as often as it likes.
+                Err(Error::ConflictLimit(target)) if external => {
+                    let mut turns = turns.lock().expect("tool observations");
+                    if let Some(turn) = turns.get_mut(&key) {
+                        turn.conflicts.remove(&target);
+                    }
+                    ToolOutput::Error(error_value(Error::Conflict(target)))
+                }
                 Err(error @ Error::ConflictLimit(_)) => ToolOutput::Stop(error_value(error)),
                 Err(error) => ToolOutput::Error(error_value(error)),
             })
@@ -2067,19 +2130,41 @@ fn error_value(error: Error) -> Value {
         Error::Workspace(error) => error.code(),
         _ => "invalid".into(),
     };
-    json!({"error":{"code":code,"message":error.to_string()}})
+    let mut message = error.to_string();
+    if let Error::ReadRequired(subject) = &error
+        && let Some(read) = resolve::read_of(subject)
+    {
+        message = format!("{message}; {read} reads it");
+    }
+    json!({"error":{"code":code,"message":message}})
 }
 fn search_descriptor() -> ToolDescriptor {
-    ToolDescriptor{name:"tool_search".into(),revision:"m29-search-v1".into(),description:"Find registered book tools by name or description. Search before calling an unfamiliar tool.".into(),input_schema:json!({"type":"object","properties":{"query":{"type":"string"},"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":50}},"additionalProperties":false}),access:ToolAccess::Read,policy:ToolPolicy::Local}
+    ToolDescriptor{name:"tool_search".into(),revision:"m29-search-v2".into(),description:"Find book tools by a few words, English or Chinese. Search before calling an unfamiliar tool.".into(),input_schema:json!({"type":"object","properties":{"query":{"type":"string"},"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":50}},"additionalProperties":false}),access:ToolAccess::Read,policy:ToolPolicy::Local}
 }
 fn call_descriptor() -> ToolDescriptor {
-    ToolDescriptor{name:"call_tool".into(),revision:"m29-call-v1".into(),description:"Call a discovered book tool or template action. Read a target before editing it; reread after any conflict. For prose.replace, edited_text may contain the edited projection returned by prose.read. Structural prose edits are not available.".into(),input_schema:json!({"type":"object","properties":{"name":{"type":"string"},"action":{"type":"object","properties":{"level":{"type":"string"},"path":{"type":"array","items":{"type":"string"},"minItems":1},"verb":{"type":"string"}},"required":["verb"],"additionalProperties":false},"arguments":{"type":"object"},"revision":{"type":"string"},"edited_text":{"type":"string"}},"required":["arguments"],"oneOf":[{"required":["name"]},{"required":["action"]}],"additionalProperties":false}),access:ToolAccess::Write,policy:ToolPolicy::Local}
+    ToolDescriptor{name:"call_tool".into(),revision:"m29-call-v2".into(),description:"Call a discovered book tool or template action. Read a target before editing it; reread after any conflict. For prose.replace, edited_text may be the edited text of prose.read with `projection: true`. Structural prose edits are not available.".into(),input_schema:json!({"type":"object","properties":{"name":{"type":"string"},"action":{"type":"object","properties":{"level":{"type":"string"},"path":{"type":"array","items":{"type":"string"},"minItems":1},"verb":{"type":"string"}},"required":["verb"],"additionalProperties":false},"arguments":{"type":"object"},"revision":{"type":"string"},"edited_text":{"type":"string"}},"required":["arguments"],"oneOf":[{"required":["name"]},{"required":["action"]}],"additionalProperties":false}),access:ToolAccess::Write,policy:ToolPolicy::Local}
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use dr_testkit::seed::{self, Preset};
+
+    #[test]
+    fn a_write_refused_unread_names_the_tool_that_reads_it() {
+        for (subject, read) in [
+            ("prose:body/x", "prose.read"),
+            ("entry:x", "entry.get"),
+            ("entry:*", "entry.list"),
+            ("timeline_view:x", "timeline_view.list"),
+            ("paragraph in prose:body/x", "prose.read"),
+        ] {
+            let said = error_value(Error::ReadRequired(subject.into()));
+            assert_eq!(said["error"]["code"], "read_required");
+            let said = said["error"]["message"].as_str().unwrap();
+            assert!(said.contains(read), "{subject}: {said}");
+        }
+    }
 
     #[test]
     fn read_finishing_after_session_end_cannot_publish_write_authority() {

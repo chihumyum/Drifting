@@ -99,18 +99,12 @@ impl TemplateEditor {
             .child(
                 div()
                     .id(SharedString::from(format!("k5-toggle-{key}")))
-                    .role(gpui::Role::CheckBox)
-                    .aria_label(t(cx, label))
-                    .aria_toggled(if own.unwrap_or(false) {
-                        gpui::Toggled::True
-                    } else {
-                        gpui::Toggled::False
-                    })
                     .child(
                         Switch::new(
                             SharedString::from(format!("k5-switch-{key}")),
                             own.unwrap_or(false),
                         )
+                        .label(t(cx, label))
                         .on_change(move |value, _, cx| {
                             entity.update(cx, |this, cx| {
                                 match key {
@@ -198,23 +192,16 @@ impl TemplateEditor {
             .items_center()
             .gap(px(rail.pad_x))
             .child(
-                div()
-                    .id("k5-toggle-accept")
-                    .role(gpui::Role::CheckBox)
-                    .aria_label(t(cx, k::ACCEPT))
-                    .aria_toggled(if on {
-                        gpui::Toggled::True
-                    } else {
-                        gpui::Toggled::False
-                    })
-                    .child(
-                        Switch::new("k5-switch-accept", on).on_change(move |value, _, cx| {
+                div().id("k5-toggle-accept").child(
+                    Switch::new("k5-switch-accept", on)
+                        .label(t(cx, k::ACCEPT))
+                        .on_change(move |value, _, cx| {
                             entity.update(cx, |this, cx| {
                                 this.draft.settings.accept = Some(value);
                                 cx.notify();
                             })
                         }),
-                    ),
+                ),
             )
             .child(t(cx, k::ACCEPT))
             .into_any_element()

@@ -8,7 +8,7 @@ use super::actions::*;
 use crate::{
     EditorEvent, ProseEditor, ProseStyle,
     layout::{Book, Chapter},
-    schema::{BODY, inline},
+    schema::{BODY, block, inline},
     text::{BlockKind, ProseDoc},
 };
 
@@ -516,6 +516,150 @@ fn input_rules_apply_as_their_own_step(cx: &mut TestAppContext) {
         "a**b**\n",
         "undo brings the literal text back"
     );
+}
+
+/// An extension that turns `# ` into H1 and `--- ` into a horizontal rule.
+struct Blocks;
+
+impl crate::ProseExtension for Blocks {
+    fn input_rule(&self, typed: &crate::Typed<'_>) -> Option<crate::InputRule> {
+        let (key, value) = match typed.before {
+            "# " => (block::HEADING, 1.into()),
+            "--- " => (block::RULE, true.into()),
+            _ => return None,
+        };
+        Some(crate::InputRule::Block {
+            prefix: 0..typed.before.chars().count(),
+            key,
+            value,
+        })
+    }
+}
+
+fn type_out(editor: &Entity<ProseEditor>, cx: &mut VisualTestContext, text: &str) {
+    for c in text.chars() {
+        commit(editor, cx, &c.to_string());
+    }
+}
+
+/// EDT-027: `--- ` at the start of a paragraph is a rule with the caret in
+/// the paragraph under it; what was after the caret goes on there.
+#[gpui::test]
+fn a_typed_rule_is_a_line_with_the_caret_under_it(cx: &mut TestAppContext) {
+    let (editor, cx) = editor(
+        cx,
+        &[&[
+            (BlockKind::Body, "上面"),
+            (BlockKind::Body, ""),
+            (BlockKind::Body, "尾巴"),
+        ]],
+    );
+    editor.update(cx, |e, _| e.set_extension(std::rc::Rc::new(Blocks)));
+    let rules = |cx: &mut VisualTestContext| {
+        editor.update(cx, |e, _| {
+            let doc = &e.book().chapters[0].doc;
+            (0..doc.visible_lines())
+                .map(|ix| doc.line(ix).block.get(block::RULE).is_some())
+                .collect::<Vec<_>>()
+        })
+    };
+    select(&editor, cx, 0, 3);
+    type_out(&editor, cx, "--- 下面");
+    assert_eq!(loro_text(&editor, cx, 0), "上面\n\n下面\n尾巴\n");
+    assert_eq!(rules(cx), [false, true, false, false]);
+
+    let start = loro_text(&editor, cx, 0).chars().count() - 3;
+    select(&editor, cx, 0, start);
+    type_out(&editor, cx, "--- ");
+    assert_eq!(loro_text(&editor, cx, 0), "上面\n\n下面\n\n尾巴\n");
+    assert_eq!(rules(cx), [false, true, false, true, false]);
+    assert_eq!(head(&editor, cx), start + 1, "before what goes on");
+    undo(&editor, cx);
+    assert_eq!(loro_text(&editor, cx, 0), "上面\n\n下面\n--- 尾巴\n");
+}
+
+/// EDT-021: what is typed in a code block stays what was typed.
+#[gpui::test]
+fn no_shortcut_works_in_a_code_block(cx: &mut TestAppContext) {
+    let (editor, cx) = editor(cx, &[&[(BlockKind::Body, "")]]);
+    editor.update(cx, |e, _| {
+        e.set_extension(std::rc::Rc::new(Blocks));
+        e.set_list_shortcuts(true);
+        e.book.chapters[0].doc.set_block_attr(
+            0,
+            block::CODE_BLOCK,
+            Some("".into()),
+            crate::text::ORIGIN_USER,
+        );
+    });
+    select(&editor, cx, 0, 0);
+    for line in ["# 注释", "--- ", "- 项"] {
+        type_out(&editor, cx, line);
+        assert_eq!(loro_text(&editor, cx, 0), format!("{line}\n"));
+        let (code, kind) = editor.update(cx, |e, _| {
+            let line = e.book().chapters[0].doc.line(0);
+            (line.block.get(block::CODE_BLOCK).is_some(), line.kind)
+        });
+        assert!(code && kind == BlockKind::Body);
+        editor.update_in(cx, |e, window, cx| {
+            e.select(0, 0..line.chars().count(), window, cx);
+            e.press_backspace(window, cx);
+        });
+    }
+}
+
+/// EDT-042: a paragraph's style, like every other one, waits for the
+/// composition to end.
+#[gpui::test]
+fn a_paragraphs_kind_does_not_change_while_composing(cx: &mut TestAppContext) {
+    let (editor, cx) = editor(cx, &[&[(BlockKind::Body, "开头。"), (BlockKind::H2, "节")]]);
+    let kind = |cx: &mut VisualTestContext, line: usize| {
+        editor.update(cx, |e, _| e.book().chapters[0].doc.line(line).kind)
+    };
+    select(&editor, cx, 0, 3);
+    mark(&editor, cx, "ni");
+    editor.update_in(cx, |e, window, cx| e.on_set_h1(&SetH1, window, cx));
+    assert_eq!(kind(cx, 0), BlockKind::Body);
+    commit(&editor, cx, "你");
+    editor.update_in(cx, |e, window, cx| e.on_set_h1(&SetH1, window, cx));
+    assert_eq!(kind(cx, 0), BlockKind::H1);
+
+    select(&editor, cx, 0, 6);
+    mark(&editor, cx, "ni");
+    editor.update_in(cx, |e, window, cx| e.on_set_body(&SetBody, window, cx));
+    assert_eq!(kind(cx, 1), BlockKind::H2);
+}
+
+/// X-edt2-1: a highlight or code chosen before typing is on all that is
+/// typed, not on its first keystroke only.
+#[gpui::test]
+fn a_highlight_chosen_before_typing_stays_on(cx: &mut TestAppContext) {
+    for key in [inline::HIGHLIGHT, inline::CODE] {
+        let (editor, cx) = editor(cx, &[&[(BlockKind::Body, "")]]);
+        let has = |cx: &mut VisualTestContext, range: Range<usize>| {
+            editor.update(cx, |e, _| {
+                e.book().chapters[0].doc.range_has_mark(range, key)
+            })
+        };
+        select(&editor, cx, 0, 0);
+        editor.update_in(cx, |e, window, cx| e.toggle_mark(key, window, cx));
+        commit(&editor, cx, "我");
+        commit(&editor, cx, "今天");
+        mark(&editor, cx, "qu");
+        commit(&editor, cx, "去了");
+        assert!(has(cx, 0..5), "{key}: all of it");
+        assert!(editor.update(cx, |e, _| e.mark_active(key)));
+        // Off again, or another place: not on.
+        editor.update_in(cx, |e, window, cx| e.toggle_mark(key, window, cx));
+        commit(&editor, cx, "店");
+        commit(&editor, cx, "里");
+        assert!(!has(cx, 5..6) && !has(cx, 6..7), "{key}: turned off");
+        editor.update_in(cx, |e, window, cx| e.toggle_mark(key, window, cx));
+        select(&editor, cx, 0, 7);
+        select(&editor, cx, 0, 6);
+        commit(&editor, cx, "的");
+        assert!(!has(cx, 6..7), "{key}: the caret went elsewhere");
+    }
 }
 
 // ----- F4c: find and replace ------------------------------------------------------------

@@ -388,9 +388,12 @@ fn connecting_selects_the_first_tool_model_and_freezes_its_server(cx: &mut TestA
         server
             .models
             .iter()
-            .map(|m| (m.id.as_str(), m.context))
+            .map(|m| (m.id.as_str(), m.context, m.image_input))
             .collect::<Vec<_>>(),
-        [("qwen3:14b", Some(40_960)), ("llama3.1:8b", Some(131_072))]
+        [
+            ("qwen3:14b", Some(40_960), Some(false)),
+            ("llama3.1:8b", Some(131_072), Some(false))
+        ]
     );
     let asked: Vec<String> = fake.requests().into_iter().map(|seen| seen.path).collect();
     assert!(asked.iter().any(|path| path == "/api/version"));
@@ -1095,7 +1098,7 @@ fn a_model_that_does_not_answer_in_time_fails_the_test(cx: &mut TestAppContext) 
     // The words are the existing request-failed line.
     assert_eq!(
         vcx.update(|_, cx| local_view::failure_text(LocalFailure::RequestFailed, cx)),
-        "请求失败（provider 不可用或网络问题）"
+        "请求失败（服务商不可用或网络问题）"
     );
     gate.open();
 }
