@@ -4,7 +4,9 @@
 //! never hidden under the hand; it stands on the desk beside the page and
 //! does not scroll (and rides above the Bottom Panel when that is open).
 //! Clear glass with no fill of its own, as the dock's pills on the paper's
-//! top edge: the round buttons and the tray each keep a resting line.
+//! top edge: the round buttons and the tray each keep a resting line. Where
+//! the paper reaches under them they lie, as those pills do, on most of its
+//! ground: the text there passes under them, not through them.
 //!
 //! - **Bamboo** (`bamboo`): [`ToggleBottomTimeline`] (⌘J), the timeline in
 //!   the Bottom Panel. Like the incense stick, only on the right page of a
@@ -24,22 +26,25 @@
 //! The writing status and the trash go through F3's commands as the author,
 //! off the main thread; the lists change when F3's bus says the book did.
 
+use std::rc::Rc;
+
 use dr_i18n::keys;
 use dr_ui::{
     Theme,
     components::{
-        IconButton, Menu, MenuItem,
+        IconButton, Menu, MenuItem, PILL_COVER,
         overlay::{self, Align, Layer, Place},
     },
     glass::{self, Kind, Mode, Spec, Tone},
     sand::Icon,
     style::DrStyled as _,
-    tokens::glass as g,
+    tokens::{color::Rgb, glass as g},
 };
 use dr_workspace::Actor;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, InteractiveElement, IntoElement,
-    ParentElement, Styled, Window, div, prelude::FluentBuilder as _, px,
+    AnyElement, App, AppContext as _, Bounds, ContentMask, Context, Entity, InteractiveElement,
+    IntoElement, ParentElement, Pixels, Styled, Window, canvas, div, fill,
+    prelude::FluentBuilder as _, px,
 };
 
 use super::Workspace;
@@ -78,6 +83,54 @@ fn count_open_comments(book: &crate::book::Book, target: Option<&Target>) -> usi
         Some(t) if t.is_book() => v3.open_comments.len(),
         _ => 0,
     }
+}
+
+/// The papers of the frame being painted, each with its ground.
+type PapersNow = Rc<dyn Fn() -> Vec<(Bounds<Pixels>, Rgb)>>;
+
+/// Where the page showing `target` has paper this frame, and its ground: an
+/// entry's sheets and slips, the column of any other page.
+fn papers(w: &Workspace, target: Option<&Target>, theme: &Theme, cx: &App) -> PapersNow {
+    let page = target.and_then(|target| w.page_of(target));
+    if let Some(entry) = page.and_then(|page| page.v3.as_ref()) {
+        let papers = entry.read(cx).papers();
+        return Rc::new(move || papers.borrow().clone());
+    }
+    let ground = match target {
+        Some(_) => theme.palette.page,
+        // Project Home lies on the desk.
+        None => theme.palette.desk,
+    };
+    let key = super::stage::page_key(target);
+    let columns = w.immersion.papers.clone();
+    Rc::new(move || {
+        let column = columns.borrow().get(key.as_ref()).copied();
+        column.map(|at| (at, ground)).into_iter().collect()
+    })
+}
+
+/// `button` on its ground wherever one of `papers` is under it.
+fn over_papers(button: AnyElement, papers: &PapersNow) -> AnyElement {
+    let papers = papers.clone();
+    let ground = canvas(
+        |_, _, _| {},
+        move |button, _, window, _| {
+            for (paper, ground) in papers() {
+                if !paper.intersects(&button) {
+                    continue;
+                }
+                window.with_content_mask(Some(ContentMask { bounds: paper }), |window| {
+                    let round = button.size.height / 2.0;
+                    window.paint_quad(fill(button, ground.alpha(PILL_COVER)).corner_radii(round));
+                });
+            }
+        },
+    );
+    div()
+        .relative()
+        .child(ground.absolute().inset_0())
+        .child(button)
+        .into_any_element()
 }
 
 /// The corner of the page showing `target`; `trailing`: the right page of a
@@ -318,6 +371,7 @@ pub fn corner(
         _ => None,
     };
 
+    let papers = papers(w, target, &theme, cx);
     div()
         .debug_selector(|| "paper-corner".into())
         .absolute()
@@ -327,11 +381,12 @@ pub fn corner(
         .flex_row()
         .items_center()
         .gap(px(8.0))
-        .children(
-            timeline.map(|t| crate::pages::anchor(crate::pages::anchors::TIMELINE_TOGGLE, t, cx)),
-        )
-        .children(tray)
-        .children(incense)
+        .children(timeline.map(|t| {
+            let t = crate::pages::anchor(crate::pages::anchors::TIMELINE_TOGGLE, t, cx);
+            over_papers(t, &papers)
+        }))
+        .children(tray.map(|t| over_papers(t.into_any_element(), &papers)))
+        .children(incense.map(|i| over_papers(i.into_any_element(), &papers)))
         .children(menu)
         .when(kept < 1.0, |el| el.opacity(kept))
         .into_any_element()
