@@ -813,6 +813,15 @@
     "removeRow": "移除此列",
     "valuePlaceholder": "內容"
   },
+  "leftOver": {
+    "agents": "外部 Agent 連線",
+    "failed": "沒能全部移除，請再試一次。",
+    "folder": "Markdown 資料夾（移除後，裡面的檔案都還在）",
+    "keep": "繼續使用",
+    "keys": "模型金鑰",
+    "remove": "全部移除",
+    "title": "上一個帳號在這台裝置上留下了："
+  },
   "leftSidebar": {
     "groups": {
       "driftCount_one": "{{count}} 個構想",

@@ -1336,5 +1336,14 @@
       "trashedByAgent": "Agent movió «{{title}}» a Eliminados recientemente.",
       "purgedByAgent": "Agent eliminó «{{title}}» definitivamente."
     }
+  },
+  "leftOver": {
+    "title": "La cuenta anterior dejó esto en este dispositivo:",
+    "keys": "Claves de modelos",
+    "agents": "Conexiones de agentes externos",
+    "folder": "Carpeta Markdown (sus archivos se conservan)",
+    "keep": "Seguir usándolo",
+    "remove": "Quitar todo",
+    "failed": "No se pudo quitar todo. Inténtelo de nuevo."
   }
 }

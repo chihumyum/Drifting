@@ -841,6 +841,15 @@
     "removeRow": "Quitar fila",
     "valuePlaceholder": "Contenido"
   },
+  "leftOver": {
+    "agents": "Conexiones de agentes externos",
+    "failed": "No se pudo quitar todo. Inténtelo de nuevo.",
+    "folder": "Carpeta Markdown (sus archivos se conservan)",
+    "keep": "Seguir usándolo",
+    "keys": "Claves de modelos",
+    "remove": "Quitar todo",
+    "title": "La cuenta anterior dejó esto en este dispositivo:"
+  },
   "leftSidebar": {
     "groups": {
       "driftCount_many": "{{count}} ideas",

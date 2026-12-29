@@ -1322,5 +1322,14 @@
       "trashedByAgent": "The Agent moved “{{title}}” to Recently Deleted.",
       "purgedByAgent": "The Agent deleted “{{title}}” for good."
     }
+  },
+  "leftOver": {
+    "title": "The previous account left these on this device:",
+    "keys": "Model keys",
+    "agents": "External agent connections",
+    "folder": "Markdown folder (the files in it stay)",
+    "keep": "Keep using them",
+    "remove": "Remove all",
+    "failed": "Not everything could be removed. Please try again."
   }
 }

@@ -1336,5 +1336,14 @@
       "trashedByAgent": "O Agent moveu “{{title}}” para Excluídos recentemente.",
       "purgedByAgent": "O Agent excluiu “{{title}}” definitivamente."
     }
+  },
+  "leftOver": {
+    "title": "A conta anterior deixou isto neste dispositivo:",
+    "keys": "Chaves de modelos",
+    "agents": "Conexões de agentes externos",
+    "folder": "Pasta Markdown (os arquivos dela continuam)",
+    "keep": "Continuar usando",
+    "remove": "Remover tudo",
+    "failed": "Não foi possível remover tudo. Tente de novo."
   }
 }

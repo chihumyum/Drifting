@@ -809,6 +809,15 @@
     "removeRow": "移除这一行",
     "valuePlaceholder": "内容"
   },
+  "leftOver": {
+    "agents": "外部 Agent 连接",
+    "failed": "没能全部移除，请再试一次。",
+    "folder": "Markdown 文件夹（移除后，里面的文件都还在）",
+    "keep": "继续使用",
+    "keys": "模型密钥",
+    "remove": "全部移除",
+    "title": "上一个账号在这台设备上留下了："
+  },
   "leftSidebar": {
     "groups": {
       "driftCount_one": "{{count}} 条构想",

@@ -1296,5 +1296,14 @@
       "trashedByAgent": "Agent が「{{title}}」を「最近削除した項目」に移動しました。",
       "purgedByAgent": "Agent が「{{title}}」を完全に削除しました。"
     }
+  },
+  "leftOver": {
+    "title": "前のアカウントがこのデバイスに残したもの：",
+    "keys": "モデルのキー",
+    "agents": "外部Agentの接続",
+    "folder": "Markdownフォルダ（削除しても中のファイルは残ります）",
+    "keep": "このまま使う",
+    "remove": "すべて削除",
+    "failed": "一部を削除できませんでした。もう一度お試しください。"
   }
 }

@@ -1290,5 +1290,14 @@
       "trashedByAgent": "Agent 把「{{title}}」移到了最近删除。",
       "purgedByAgent": "Agent 永久删除了「{{title}}」。"
     }
+  },
+  "leftOver": {
+    "title": "上一个账号在这台设备上留下了：",
+    "keys": "模型密钥",
+    "agents": "外部 Agent 连接",
+    "folder": "Markdown 文件夹（移除后，里面的文件都还在）",
+    "keep": "继续使用",
+    "remove": "全部移除",
+    "failed": "没能全部移除，请再试一次。"
   }
 }

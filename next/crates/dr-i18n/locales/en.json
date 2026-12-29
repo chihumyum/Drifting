@@ -829,6 +829,15 @@
     "removeRow": "Remove row",
     "valuePlaceholder": "Content"
   },
+  "leftOver": {
+    "agents": "External agent connections",
+    "failed": "Not everything could be removed. Please try again.",
+    "folder": "Markdown folder (the files in it stay)",
+    "keep": "Keep using them",
+    "keys": "Model keys",
+    "remove": "Remove all",
+    "title": "The previous account left these on this device:"
+  },
   "leftSidebar": {
     "groups": {
       "driftCount_one": "{{count}} idea",

@@ -1336,5 +1336,14 @@
       "trashedByAgent": "Agent a placé « {{title}} » dans les suppressions récentes.",
       "purgedByAgent": "Agent a supprimé définitivement « {{title}} »."
     }
+  },
+  "leftOver": {
+    "title": "Le compte précédent a laissé ceci sur cet appareil :",
+    "keys": "Clés de modèles",
+    "agents": "Connexions d’agents externes",
+    "folder": "Dossier Markdown (ses fichiers restent)",
+    "keep": "Continuer à les utiliser",
+    "remove": "Tout retirer",
+    "failed": "Tout n’a pas pu être retiré. Veuillez réessayer."
   }
 }

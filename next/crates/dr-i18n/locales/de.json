@@ -829,6 +829,15 @@
     "removeRow": "Zeile entfernen",
     "valuePlaceholder": "Inhalt"
   },
+  "leftOver": {
+    "agents": "Verbindungen externer Agents",
+    "failed": "Nicht alles konnte entfernt werden. Bitte versuche es erneut.",
+    "folder": "Markdown-Ordner (die Dateien darin bleiben)",
+    "keep": "Weiter verwenden",
+    "keys": "Modellschlüssel",
+    "remove": "Alles entfernen",
+    "title": "Das vorige Konto hat auf diesem Gerät hinterlassen:"
+  },
   "leftSidebar": {
     "groups": {
       "driftCount_one": "{{count}} Idee",

@@ -3,6 +3,9 @@
 //! The endpoint lists the open book's catalog from the companion's own book
 //! tools, read under that controller's lease.
 //!
+//! While what another account left on this device waits for the author's
+//! answer ([`left_over`]), this app's own connections see no book open.
+//!
 //! Under the release identity it also serves the 0.1 client's other
 //! libraries' MCP folders (`dr_mcp::v1`): each one's connections reach the
 //! open book only while the open library is that 0.1 library's owner's.
@@ -20,7 +23,7 @@ use dr_mcp::{
 };
 use dr_model::id::BookId;
 use dr_platform::{AppDirs, Identity, secrets::SecretStore};
-use dr_shell::{Services, Workspace};
+use dr_shell::{Services, Workspace, left_over};
 use futures::{
     FutureExt as _,
     channel::oneshot,
@@ -53,6 +56,8 @@ pub struct McpService {
     host: Option<Host>,
     opening: Option<Opening>,
     network: Option<Network>,
+    /// What the attached library lends this app's own connections.
+    backend: Option<Backend>,
     manager: Option<Manager>,
     slot: PluginSlot,
     tools: AgentTools,
@@ -132,6 +137,7 @@ impl McpService {
             host: None,
             opening: None,
             network: None,
+            backend: None,
             manager: None,
             slot,
             tools,
@@ -296,13 +302,59 @@ impl McpService {
         self.attached = true;
         self.generation += 1;
         let backend = Backend { opener, catalog };
-        host.replace(self.selected.clone(), Some(backend.clone()));
+        self.backend = Some(backend.clone());
+        self.lend(left_over::held(cx));
         self.v1
             .attach(owner.as_ref(), self.selected.clone(), Some(backend));
         self.follow = Some(follow);
         self.v1_follow = v1_follow;
         self.activate_plugins(cx);
         cx.notify();
+    }
+
+    /// Lends the attached library to this app's own connections, or, while
+    /// they are `held`, nothing.
+    fn lend(&self, held: bool) {
+        if let Some(host) = &self.host {
+            let backend = self.backend.clone().filter(|_| !held);
+            host.replace(self.selected.clone(), backend);
+        }
+    }
+
+    /// Whether an external Agent has a connection of this app's own.
+    fn any_connection(&self) -> BoxFuture<'static, bool> {
+        let network = self.own_network();
+        async move { network.await.is_some_and(|n| !n.grants.list().is_empty()) }.boxed()
+    }
+
+    /// Every connection of this app's own revoked, as its row in Settings
+    /// does; whether none is left.
+    fn revoke_all(&self) -> BoxFuture<'static, bool> {
+        let network = self.own_network();
+        async move {
+            let Some(network) = network.await else {
+                return true;
+            };
+            for grant in network.grants.list() {
+                if let Err(error) = network.grants.revoke(&grant.id).await {
+                    log::warn!("an external Agent's connection was not revoked: {error}");
+                }
+            }
+            network.grants.list().is_empty()
+        }
+        .boxed()
+    }
+
+    fn own_network(&self) -> BoxFuture<'static, Option<Network>> {
+        let (network, opening) = (self.network.clone(), self.opening.clone());
+        async move {
+            match (network, opening) {
+                (Some(network), _) => Some(network),
+                (_, Some(opening)) => opening.await.ok(),
+                _ => None,
+            }
+        }
+        .boxed()
     }
 
     fn activate_plugins(&mut self, cx: &mut Context<Self>) {
@@ -381,6 +433,7 @@ impl McpService {
         if let Some(host) = &self.host {
             host.suspend();
         }
+        self.backend = None;
         self.v1.suspend();
         self.follow = None;
         self.v1_follow.clear();
@@ -389,8 +442,7 @@ impl McpService {
         self.activation_task = None;
         self.plugin_error = None;
         self.watch_task = None;
-        let opening = self.opening.clone();
-        let network = self.network.clone();
+        let network = self.own_network();
         let v1 = self.v1.drain();
         cx.notify();
         async move {
@@ -402,12 +454,7 @@ impl McpService {
                 }
             };
             let grants = async {
-                let network = match (network, opening) {
-                    (Some(network), _) => Some(network),
-                    (_, Some(opening)) => opening.await.ok(),
-                    _ => None,
-                };
-                if let Some(network) = network {
+                if let Some(network) = network.await {
                     network.grants.drain().await
                 } else {
                     Ok(())
@@ -432,17 +479,11 @@ impl McpService {
     }
 
     fn close_network(&self) -> BoxFuture<'static, ()> {
-        let opening = self.opening.clone();
-        let network = self.network.clone();
+        let network = self.own_network();
         let v1 = self.v1.close();
         async move {
-            let network = match (network, opening) {
-                (Some(network), _) => Some(network),
-                (_, Some(opening)) => opening.await.ok(),
-                _ => None,
-            };
             let own = async {
-                if let Some(network) = network {
+                if let Some(network) = network.await {
                     let _ = network.server.close().await;
                 }
             };
@@ -615,6 +656,34 @@ pub(crate) fn attach_agent(hub: &Entity<crate::AgentHub>, cx: &mut App) {
             .detach();
         service.attach(cx);
     });
+    let weak = service.downgrade();
+    left_over::on_hold(cx, move |held, cx| {
+        if let Some(service) = weak.upgrade() {
+            service.read(cx).lend(held);
+        }
+    });
+    let (there, gone) = (service.downgrade(), service.downgrade());
+    left_over::register(
+        cx,
+        dr_i18n::keys::left_over::AGENTS,
+        move |cx| match there.upgrade() {
+            Some(service) => service.read(cx).any_connection().boxed_local(),
+            None => async { false }.boxed_local(),
+        },
+        move |cx| {
+            let Some(service) = gone.upgrade() else {
+                return async { true }.boxed_local();
+            };
+            let revoked = service.read(cx).revoke_all();
+            let app = cx.to_async();
+            async move {
+                let gone = revoked.await;
+                app.update(|cx| service.update(cx, |_, cx| cx.notify()));
+                gone
+            }
+            .boxed_local()
+        },
+    );
 }
 
 #[cfg(test)]

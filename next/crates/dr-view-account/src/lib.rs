@@ -4,6 +4,7 @@
 pub mod consent;
 pub mod deletion;
 pub mod dialog;
+pub mod left_over;
 pub mod notices;
 pub mod settings_view;
 pub mod sync_mark;
@@ -281,6 +282,8 @@ pub fn init(mut service: Service, cx: &mut App) {
     let initial_state = service.state.clone();
     cx.set_global(service);
     if initial_state.hosted_configured {
+    // Before the Markdown folder starts and a book opens.
+    left_over::init(cx);
         notices::install(cx);
     }
 
@@ -988,6 +991,8 @@ pub fn apply_account_state(state: AccountState, cx: &mut App) {
 
     let target_dir = state.active_library_dir.clone();
     let is_account_lib = state.is_account_library;
+
+    left_over::account_changed(&state, cx);
 
     let is_connected = state.status == SessionStatus::Connected;
     let shown_before = cx.update_global::<Service, _>(|svc, _| {

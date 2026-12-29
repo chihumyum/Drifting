@@ -841,6 +841,15 @@
     "removeRow": "Remover linha",
     "valuePlaceholder": "Conteúdo"
   },
+  "leftOver": {
+    "agents": "Conexões de agentes externos",
+    "failed": "Não foi possível remover tudo. Tente de novo.",
+    "folder": "Pasta Markdown (os arquivos dela continuam)",
+    "keep": "Continuar usando",
+    "keys": "Chaves de modelos",
+    "remove": "Remover tudo",
+    "title": "A conta anterior deixou isto neste dispositivo:"
+  },
   "leftSidebar": {
     "groups": {
       "driftCount_many": "{{count}} ideias",

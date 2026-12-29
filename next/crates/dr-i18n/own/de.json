@@ -1322,5 +1322,14 @@
       "trashedByAgent": "Agent hat „{{title}}“ nach „Zuletzt gelöscht“ verschoben.",
       "purgedByAgent": "Agent hat „{{title}}“ endgültig gelöscht."
     }
+  },
+  "leftOver": {
+    "title": "Das vorige Konto hat auf diesem Gerät hinterlassen:",
+    "keys": "Modellschlüssel",
+    "agents": "Verbindungen externer Agents",
+    "folder": "Markdown-Ordner (die Dateien darin bleiben)",
+    "keep": "Weiter verwenden",
+    "remove": "Alles entfernen",
+    "failed": "Nicht alles konnte entfernt werden. Bitte versuche es erneut."
   }
 }

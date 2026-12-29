@@ -589,3 +589,72 @@ fn the_open_project_has_its_own_location_row(cx: &mut TestAppContext) {
     settled(cx, move |cx| project_folder(&book, cx).is_none());
     close(cx);
 }
+
+/// ACC-012: the folder another account chose is not written with this
+/// one's books until its author says so; taken away, what is in it stays.
+#[gpui::test]
+fn another_accounts_folder_waits_and_keeps_its_files(cx: &mut TestAppContext) {
+    use crate::left_over;
+    let f = setup(cx);
+    let write = |cx: &mut TestAppContext, text: &str| {
+        cx.update(|cx| {
+            let ws = cx.global::<Services>().library.clone().unwrap();
+            ws.call(
+                &Actor::User,
+                "module.set_prose",
+                json!({
+                    "book":f.book, "owner":f.entry, "module":"mod-prose",
+                    "paragraphs":[{"text":text}]
+                }),
+            )
+            .unwrap();
+        });
+    };
+    // As an account's library taken up while the question is open.
+    let taken = Rc::new(Cell::new(false));
+    let up = taken.clone();
+    cx.update(|cx| {
+        left_over::hold(true, cx);
+        library::replace(
+            cx,
+            |root, options| dr_store::Library::open(root, options).map_err(|e| e.to_string()),
+            move |result, _| {
+                result.unwrap();
+                up.set(true);
+            },
+        );
+    });
+    wait(cx, || taken.get());
+    let before = fs::read(&f.file).unwrap();
+    write(cx, "words of the next account");
+    let settings_changed = |cx: &mut TestAppContext| {
+        cx.update(|cx| reconfigure(cx, |_| {}));
+        cx.run_until_parked();
+        cx.read(|cx| cx.global::<State>().running.is_some())
+    };
+    assert!(!settings_changed(cx));
+    assert_eq!(fs::read(&f.file).unwrap(), before);
+
+    // 「继续使用」: it goes on where it was.
+    cx.update(|cx| left_over::hold(false, cx));
+    let file = f.file.clone();
+    wait(cx, || {
+        fs::read_to_string(&file)
+            .unwrap()
+            .contains("words of the next account")
+    });
+
+    // 「全部移除」.
+    let there = cx.update(left_over::there);
+    assert_eq!(cx.foreground_executor().block_test(there).len(), 1);
+    let removed = cx.update(left_over::remove_all);
+    assert!(cx.foreground_executor().block_test(removed));
+    let there = cx.update(left_over::there);
+    assert!(cx.foreground_executor().block_test(there).is_empty());
+    cx.read(|cx| {
+        assert_eq!(folder(cx), None);
+        assert!(cx.global::<State>().running.is_none());
+    });
+    assert!(f.file.is_file());
+    close(cx);
+}

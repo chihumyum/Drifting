@@ -841,6 +841,15 @@
     "removeRow": "Retirer la ligne",
     "valuePlaceholder": "Contenu"
   },
+  "leftOver": {
+    "agents": "Connexions d’agents externes",
+    "failed": "Tout n’a pas pu être retiré. Veuillez réessayer.",
+    "folder": "Dossier Markdown (ses fichiers restent)",
+    "keep": "Continuer à les utiliser",
+    "keys": "Clés de modèles",
+    "remove": "Tout retirer",
+    "title": "Le compte précédent a laissé ceci sur cet appareil :"
+  },
   "leftSidebar": {
     "groups": {
       "driftCount_many": "{{count}} idées",

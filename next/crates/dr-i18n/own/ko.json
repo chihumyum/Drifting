@@ -1295,5 +1295,14 @@
       "trashedByAgent": "Agent가 “{{title}}”을(를) 최근 삭제 항목으로 옮겼습니다.",
       "purgedByAgent": "Agent가 “{{title}}”을(를) 영구 삭제했습니다."
     }
+  },
+  "leftOver": {
+    "title": "이전 계정이 이 기기에 남긴 항목:",
+    "keys": "모델 키",
+    "agents": "외부 Agent 연결",
+    "folder": "Markdown 폴더(제거해도 안의 파일은 그대로 남습니다)",
+    "keep": "계속 사용",
+    "remove": "모두 제거",
+    "failed": "일부를 제거하지 못했습니다. 다시 시도해 주세요."
   }
 }

@@ -1604,13 +1604,7 @@ impl AccountService {
         };
         signed_in
             .or_else(|| self.profile_cache.read(origin).map(|u| u.id))
-            .or_else(|| {
-                let _held = registry_lock();
-                LibraryRegistry::load_or_init(&self.data_dir)
-                    .ok()?
-                    .active_account_subject()
-                    .map(ToOwned::to_owned)
-            })
+            .or_else(|| self.library_account())
             .filter(|id| !id.trim().is_empty())
     }
 
@@ -1691,6 +1685,16 @@ impl AccountService {
             reg.activate_account(&self.data_dir, &user.id)
                 .map_err(|e| AccountError::new(AccountErrorCode::Unknown, e.to_string()))?
         };
+    /// The id of the account whose library is the active one.
+    #[must_use]
+    pub fn library_account(&self) -> Option<String> {
+        let _held = registry_lock();
+        LibraryRegistry::load_or_init(&self.data_dir)
+            .ok()?
+            .active_account_subject()
+            .map(ToOwned::to_owned)
+    }
+
 
         let mut guard = self.state.lock().expect("account state lock");
         if let Some(p) = providers_override {
