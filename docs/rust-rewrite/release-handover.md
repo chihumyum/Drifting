@@ -62,7 +62,9 @@
 
 装着更早 0.1（alpha.10 以前、只读 `latest.json`）的人也不会跳过交接：新版的 Release 原样带着最后一个 0.1（现在是 alpha.17）的 `latest.json`，他们先升到那一版，它下一次检查时读到 `update.json`，装新版之前先交接。所以不用专门「等大家都升到最后一版」。只有自己手动下载新版 DMG 的人会跳过交接，导入时被拦下、给「仍然导入」（M10）。
 
-要是还想再发一个 0.1（比如 alpha.18 修个问题）：照 `docs/releasing.md` 发，它的 Release 不会带 `update.json`；然后把 `DRIFTING_LAST_V1_TAG` 和 `gate.rs` 的 `LAST_RELEASE_URL` 都改成新的标签。
+**0.2.0 发布以后不再发 0.1**（作者 2026-12-29 定）。再发一个 0.1 会成为「最新」的那个 Release，它下面没有 `update.json`：装着新版的 App 检查更新会报错，装着 0.1 的人又会停在 0.1。出了问题只发 0.2.1。
+
+0.2.0 发布之前要是还想再发一个 0.1（比如 alpha.18 修个问题）：照 `docs/releasing.md` 发，它的 Release 不会带 `update.json`；然后把 `DRIFTING_LAST_V1_TAG` 和 `gate.rs` 的 `LAST_RELEASE_URL` 都改成新的标签。
 
 ### 以后每一版（0.2.1 起）
 
@@ -132,7 +134,7 @@ cargo xtask check-binary --precompiled-shaders "target/bundle/Drifting Next.app/
 | --- | --- | --- |
 | Windows 签不签名（D10） | 不签，照 0.1。第一次运行 SmartScreen 会提示，发布说明里照 0.1 写一句；更新照样由 minisign 签名保证 | 写发布说明时带上那一句（第 4 步） |
 | GPUI 的补丁 | 挂 `0001`（空闲时停掉显示链接，不挂的话窗口空闲时也有约 1% 的 CPU）。读屏和组字那几个不挂，等真实输入法验收再定 | 挂上了（2026-11-21，作者说 fork 由监管会话建）：公开 fork [chihumyum/zed](https://github.com/chihumyum/zed) 的标签 `v1.27.0-drifting.1`，`next/Cargo.toml` 三处改指它，macOS 上全套检查过了。没做的：空闲 CPU 没在安静的机器上重量（当时机器在用），数字仍是 2026-11-07 高负载下的参考值（约 0.7% 到约 0）；Windows 要等 CI。**这个 fork 是临时的**：上游在 `v1.28.1` 起自己做了空闲暂停（macOS 14 起），还修了 M5 上动画只有 30 帧的问题，GPUI 升上去以后补丁和 fork 都撤（[f4 的补丁台账](foundations/f4-editor.md#gpui-补丁台账)）。2026-11-21 试升到 `v1.29.3`：三处直接指向 Zed 的标签，不挂补丁；合不合进 `main`、在 0.2.0 之前还是之后，等作者定。2026-11-24 作者定「升并打开」：升到 `v1.29.3`、不再用 fork，同时在 macOS 上打开编辑器的「改完立刻画」（`v1.29.3` 照原节奏每次按键到显示慢约 19 ms，打开以后中位和升级前一样，[f4 文首](foundations/f4-editor.md)）；监管会话在安静的机器上重量、验过真实输入法再合。2026-12-25 GPUI 换成 crates.io 的 `=0.3.0`，仍不挂补丁 |
-| 崩溃上报 | 开 | 本机没有 Sentry 的令牌，要作者先在浏览器里登录 sentry.io。之后监管会话建客户端项目，把 `DRIFTING_SENTRY_DSN`、`SENTRY_ORG`、`SENTRY_PROJECT` 填进仓库变量；`SENTRY_AUTH_TOKEN`（上传符号用）是密钥，要作者自己放进仓库的 `release` 环境，不放也能发，只是崩溃栈没有函数名。开之前在签名的正式包上验一次 ⌘Q（[f7 发版前第 4 条](foundations/f7-platform.md#发版前必须由作者做的事)） |
+| 崩溃上报 | 开 | 2026-12-29 建了客户端项目 `drifting-desktop`（不记 IP、清洗敏感字段），`DRIFTING_SENTRY_DSN`、`SENTRY_ORG`、`SENTRY_PROJECT` 都填进了仓库变量。还差：`SENTRY_AUTH_TOKEN`（上传符号用）是密钥，要作者自己放进仓库的 `release` 环境，不放也能发，只是崩溃栈没有函数名。开之前在签名的正式包上验一次 ⌘Q（[f7 发版前第 4 条](foundations/f7-platform.md#发版前必须由作者做的事)） |
 | 新版自己的文件夹名 | `cc.drifting.client.v2`，就用它。**发了 0.2.0 以后不能再改** | — |
 | 老用户升级后第一次打开 | 找到旧书库就自己弹出现有的导入对话框，不加新界面和新文案 | 做了（[m10](modules/m10-import.md#第一次打开时自己弹出2026-11-20)）；正式身份的包上要在第 8 步看一眼 |
 | 登录状态下导入的两句文案 | 照现在：「这个账号已经有书了，直接同步就行。」「文件夹里还有 N 个账号资料库没导入」 | 第一句 2026-12-28 改了（发版前测试指出它没说这台电脑上没同步出去的内容不会过来），新的话在 [m10](modules/m10-import.md#界面上的字) |
