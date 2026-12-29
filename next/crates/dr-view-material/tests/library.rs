@@ -1259,7 +1259,7 @@ fn deleting_a_file_or_a_folder_for_good_asks_first(cx: &mut TestAppContext) {
     let left: Vec<String> = panel.read_with(cx, |p, _| {
         p.trashed_assets().iter().map(|a| a.id.clone()).collect()
     });
-    assert_eq!(left, [loose.clone()], "{inside} and {deep} went");
+    assert_eq!(left, [loose], "{inside} and {deep} went");
 }
 
 /// A phone's filled library is the same column, wider: two columns of cards
