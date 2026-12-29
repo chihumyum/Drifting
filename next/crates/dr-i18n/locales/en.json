@@ -737,7 +737,9 @@
         "differences_one": "{{count}} place isn't quite the same as in 0.1",
         "differences_other": "{{count}} places aren't quite the same as in 0.1",
         "from_caches_one": "{{count}} text came from its cache and may miss its last few seconds",
-        "from_caches_other": "{{count}} texts came from their caches and may miss their last few seconds"
+        "from_caches_other": "{{count}} texts came from their caches and may miss their last few seconds",
+        "waits": "They will appear in All projects once the rest are imported.",
+        "written": "Ready"
       }
     },
     "v3": {

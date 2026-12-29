@@ -346,7 +346,9 @@
         "differences_one": "{{count}} local não está exatamente como na versão 0.1",
         "differences_other": "{{count}} locais não estão exatamente como na versão 0.1",
         "from_caches_one": "{{count}} texto veio do cache e pode estar sem os últimos segundos",
-        "from_caches_other": "{{count}} textos vieram do cache e podem estar sem os últimos segundos"
+        "from_caches_other": "{{count}} textos vieram do cache e podem estar sem os últimos segundos",
+        "written": "Pronto",
+        "waits": "Eles aparecerão em Todos os projetos quando o restante for importado."
       },
       "failed": {
         "in_use": "O Drifting antigo ainda está aberto. Feche-o e importe de novo.",

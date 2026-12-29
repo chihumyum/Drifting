@@ -346,7 +346,9 @@
         "differences_one": "{{count}} lugar no es exactamente igual que en la versión 0.1",
         "differences_other": "{{count}} lugares no son exactamente iguales que en la versión 0.1",
         "from_caches_one": "{{count}} texto vino de su caché y puede que le falten los últimos segundos",
-        "from_caches_other": "{{count}} textos vinieron de su caché y puede que les falten los últimos segundos"
+        "from_caches_other": "{{count}} textos vinieron de su caché y puede que les falten los últimos segundos",
+        "written": "Listo",
+        "waits": "Aparecerán en Todos los proyectos cuando se importe el resto."
       },
       "failed": {
         "in_use": "El Drifting anterior sigue abierto. Ciérrelo y vuelva a importar.",

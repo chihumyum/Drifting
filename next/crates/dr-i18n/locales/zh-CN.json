@@ -724,7 +724,9 @@
         "already_in_library": "新资料库里已经有这本书，没有动",
         "carries_on": "没导入完，再导入一次这个资料库会接着导入",
         "differences": "有 {{count}} 处和旧版不完全一样",
-        "from_caches": "有 {{count}} 篇照缓存导入，可能少了最后几秒的字"
+        "from_caches": "有 {{count}} 篇照缓存导入，可能少了最后几秒的字",
+        "waits": "导完其余的才会出现在「全部项目」里。",
+        "written": "已写好"
       }
     },
     "v3": {

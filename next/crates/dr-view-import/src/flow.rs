@@ -146,6 +146,9 @@ pub struct Done {
     pub left: Vec<String>,
     /// Stopped with 「取消」 before the last book.
     pub cancelled: bool,
+    /// Not every book is in: what was written waits in a library of its own,
+    /// which is taken up, and its books show, once the rest are too.
+    pub unfinished: bool,
     /// The device took over the 0.1 library's installation id.
     pub identity_adopted: bool,
     /// The 0.1 settings that are not as they were ([`crate::carry`]).
@@ -934,7 +937,25 @@ impl LegacyImport {
         ) {
             return;
         }
+        // The bell has the way on from here, as after a start.
+        if matches!(&self.state, State::Done(done) if done.unfinished)
+            && let Some(job) = &self.destination
+        {
+            self.remind(vec![unfinished(job)], cx);
+        }
         self.close_now(window, cx);
+    }
+
+    /// The summary's 「接着导入」: the rest of the books, into the same new
+    /// library, as the import the author stopped was set up.
+    pub fn resume(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (State::Done(done), Some(job)) = (&self.state, &self.destination) else {
+            return;
+        };
+        if done.unfinished {
+            let (folder, picked) = (done.folder.clone(), job.picked());
+            self.run(folder, picked, Accept::NOTHING, window, cx);
+        }
     }
 
     fn close_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1215,6 +1236,7 @@ impl LegacyImport {
                     from_caches: 0,
                     left: picked.left.clone(),
                     cancelled: false,
+                    unfinished: false,
                     identity_adopted: false,
                     settings: Vec::new(),
                     total_ms: 0.0,
@@ -1252,7 +1274,10 @@ impl LegacyImport {
                     if done.cancelled { " (cancelled)" } else { "" }
                 );
                 if done.cancelled || !job.completed || self.draining {
-                    self.state = State::Done(done);
+                    self.state = State::Done(Done {
+                        unfinished: !job.completed,
+                        ..done
+                    });
                 } else {
                     // An account is this import's by now: what came into its
                     // library here meanwhile is the import itself, synced back
@@ -1370,12 +1395,7 @@ pub(crate) fn check_unfinished(import: Entity<LegacyImport>, cx: &mut App) {
             .local_read(|c| Ok(dr_import_v1::receipt::unfinished(c)?))
             .map_err(|e| e.to_string())?;
         if let Some(job) = Destination::unfinished(&root)? {
-            books.push(Unfinished {
-                book_id: job.id,
-                name: folder_name(&job.source_root),
-                database: Some(job.database),
-                root: Some(job.source_root),
-            });
+            books.push(unfinished(&job));
         }
         Ok::<_, String>(books)
     });
@@ -1394,6 +1414,16 @@ pub(crate) fn check_unfinished(import: Entity<LegacyImport>, cx: &mut App) {
         cx.update(|cx| import.update(cx, |import, cx| import.remind(books, cx)));
     })
     .detach();
+}
+
+/// The import `job` stopped short, as a reminder has it.
+fn unfinished(job: &Destination) -> Unfinished {
+    Unfinished {
+        book_id: job.id.clone(),
+        name: folder_name(&job.source_root),
+        database: Some(job.database.clone()),
+        root: Some(job.source_root.clone()),
+    }
 }
 
 struct WorkerLive(Arc<AtomicBool>);
@@ -1674,6 +1704,7 @@ fn summary(
         from_caches,
         left: picked.left.clone(),
         cancelled: receipt.cancelled,
+        unfinished: false,
         identity_adopted: receipt.installation_id_adopted,
         settings: Vec::new(),
         total_ms,

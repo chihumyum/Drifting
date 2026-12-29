@@ -744,7 +744,9 @@
         "differences_one": "{{count}} endroit n’est pas tout à fait comme dans la version 0.1",
         "differences_other": "{{count}} endroits ne sont pas tout à fait comme dans la version 0.1",
         "from_caches_one": "{{count}} texte vient de son cache ; ses dernières secondes manquent peut-être",
-        "from_caches_other": "{{count}} textes viennent de leur cache ; leurs dernières secondes manquent peut-être"
+        "from_caches_other": "{{count}} textes viennent de leur cache ; leurs dernières secondes manquent peut-être",
+        "waits": "Ils apparaîtront dans « Tous les projets » une fois le reste importé.",
+        "written": "Prêt"
       }
     },
     "v3": {

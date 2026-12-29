@@ -6,6 +6,7 @@
 use std::collections::BTreeMap;
 
 use dr_i18n::keys;
+use dr_i18n::keys::import::v1::notice as k_notice;
 use dr_i18n::number::grouped;
 use dr_import_v1::gate::{BodyRef, LAST_RELEASE_URL, Reason};
 use dr_import_v1::legacy::{Freshness, ProseKind};
@@ -705,6 +706,9 @@ fn done(d: &Done, open: bool, window: &mut Window, cx: &mut Context<LegacyImport
         .border_color(p.hairline());
     for book in &d.books {
         let status = match book.status.as_str() {
+            "imported" | "already-imported" if d.unfinished => {
+                quiet(copy::text(copy::WRITTEN, None, cx), window, cx).into_any_element()
+            }
             "imported" => {
                 quiet(t(cx, keys::import_dialog::status::COMMITTED), window, cx).into_any_element()
             }
@@ -752,7 +756,16 @@ fn done(d: &Done, open: bool, window: &mut Window, cx: &mut Context<LegacyImport
         .eyebrow(EYEBROW)
         .subtitle(d.folder.clone())
         .width(WIDTH)
-        .when(!imported.is_empty(), |dialog| {
+        .when(d.unfinished, |dialog| {
+            let waits = dr_ui::text::wrapped(copy::text(copy::WAITS, None, cx));
+            dialog.body(
+                div()
+                    .debug_selector(|| "legacy-import-waits".into())
+                    .text_color(p.ink(1).solid())
+                    .child(waits),
+            )
+        })
+        .when(!d.unfinished && !imported.is_empty(), |dialog| {
             dialog.body(div().text_color(p.ink(1).solid()).child(headline))
         })
         .body(rows)
@@ -794,17 +807,31 @@ fn done(d: &Done, open: bool, window: &mut Window, cx: &mut Context<LegacyImport
                     ),
             )
         })
-        .action(
-            Button::new(
+        .action({
+            let button = Button::new(
                 "legacy-import-finish",
                 t(cx, keys::import_dialog::summary::DONE),
-            )
-            .primary()
-            .on_click({
+            );
+            let button = if d.unfinished {
+                button.text()
+            } else {
+                button.primary()
+            };
+            button.on_click({
                 let close = close.clone();
                 move |_, window, cx| close(window, cx)
-            }),
-        )
+            })
+        })
+        .when(d.unfinished, |dialog| {
+            let import = cx.entity();
+            dialog.action(
+                Button::new("legacy-import-resume", t(cx, k_notice::CARRY_ON))
+                    .primary()
+                    .on_click(move |_, window, cx| {
+                        import.update(cx, |import, cx| import.resume(window, cx))
+                    }),
+            )
+        })
         .on_close(close)
         .into_any_element()
 }
