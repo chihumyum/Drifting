@@ -2,7 +2,7 @@
 
 > 2026-12-29（发版前修复，TPL-005、AGT-062）：现在注册表 **175** 项，以 `next/crates/dr-agent-tools/tests/snapshots/` 下的两份目录快照为准。
 >
-> - **自定义模块首发关着，Agent 也不提它。** `dr_shell::v3::custom_templates_enabled` 关着时，目录里没有建、改、删自定义模块的命令，工具说明、系统提示和能力清单里都不出现它：开放 **107**、排除 **68**（`catalog__directory.snap`）。书里已经有的自定义模块，读和写字段的值照旧。开关打开时是 `Catalog::with_custom_modules()`：开放 **118**、排除 **57**（`catalog__custom_modules_directory.snap`）。规则见 [custom-modules.md](../custom-modules.md)。
+> - **自定义模块首发关着，Agent 也不提它。** `dr_shell::v3::custom_templates_enabled` 关着时，目录里没有建、改、删自定义模块的命令，工具说明、系统提示和能力清单里都不出现它；`project_template.list`、`get`、`save` 也一起收起：开放 **104**、排除 **71**（`catalog__directory.snap`）。书里已经有的自定义模块，读和写字段的值照旧。开关打开时是 `Catalog::with_custom_modules()`：开放 **118**、排除 **57**（`catalog__custom_modules_directory.snap`）。规则见 [custom-modules.md](../custom-modules.md)。
 > - 多了一条 `project_template.restore`：把一份「我的模板」放回被整份换掉之前的样子，只给对话里的「恢复」用（见 [M31](m31-agent-panel.md)「恢复这一轮删改的」），不进目录。
 
 > 2026-12-17（M31 回复里的位置链接）：`prose.read`、`entry.search` 给的 block id 也是 Agent 回复里指向段落的链接地址：`drifting:entry/<条目>/<正文模块>#<block id>`，几段写 `#<第一段>..<最后一段>`。系统提示词教模型这样写（`dr-view-agent/src/prompt.rs`），工具说明不变（它也发给外部 MCP 客户端，那边点不了）。见 [M31](m31-agent-panel.md)「回复的字能选、能复制；位置链接（2026-12-17）」。

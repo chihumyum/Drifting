@@ -47,6 +47,12 @@ module.remove_custom_item [write] Remove an item, with what it keeps, from a lis
 book 3265c49b67148e79f48ac83fe4797bf64eae9ac1b3d2b04f50aeff4405bb2c22
 module.set_custom_value [write] Set or clear one block's value in an entry's custom module, checked against the block's kind; a block in a list is reached through its items (`path`). Read the entry's module with module.read_custom first, and again after each write to it. `block` is a block id. `path` leads from the entry down to the block's place: one {list, item} per list on the way (a list block id and an item id from module.read_custom), empty for a block the entry keeps directly. `value`: one line of text for text, text for long_text, a number, YYYY-MM-DD for date, one of the options for select, a list of options for multi_select, true or false for toggle, a list of entry ids or exact entry names for entry, an asset id or exact file name for image; null clears it.
 book abcd3e30f25ba1e13985ee1940098e2ecdbb89a8249d24ff137ae36473efd901
+project_template.get [read] Read a saved project template and its validated value.
+shared d1d3c95c35ddd3b76dfb328394c458c3eb6f6849d757ad94c48a8143a61bbb51
+project_template.list [read] List saved project templates in this library.
+shared 56ec1ce8adcbb6197d7657e3cf0bd4a6b44f2340ad151615fffe0285d49c23ad
+project_template.save [write] Save a project's structure and selected sample items as a project template, or a template's working copy over that template. It saves the current project. A new template needs `name`; with `replace` (a template read in this turn with project_template.list or project_template.get) it keeps that template's name and description unless they are given. `agent` is the words for the Agent the template carries: left out, the project's; null, none; given, these, in the template only (the project keeps its own). A template's working copy saves only over the template it edits, which has to be read first too; there `name`, `description` and `agent` are refused, since the template takes them from the copy's own project: change those with project.update (`name`, `summary`, `agent`).
+library 43649bf9f068c447ebf0867e7d5e886cd0dcab99d2377559580d59fcb911b390
 
 Excluded registry operations:
 custom_module.adopt: a module of mine reaches the Agent through list, get, create, update, rename and save_as; importing, exporting, removing, keeping someone else's module, its uses, copy upkeep and the community are the author's

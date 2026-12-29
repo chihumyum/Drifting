@@ -1249,7 +1249,8 @@ fn a_release_names_custom_modules_nowhere_and_makes_none() {
         });
         assert_eq!(names_custom_modules(&found.to_string()), Vec::<&str>::new());
     }
-    // Everything else is there: only these are gone.
+    // Everything else is there: only these are gone, and my project
+    // templates, which the same switch closes.
     let all = Catalog::with_custom_modules();
     let gone: BTreeSet<String> = all
         .entries()
@@ -1261,6 +1262,7 @@ fn a_release_names_custom_modules_nowhere_and_makes_none() {
         gone,
         OPEN.iter()
             .chain(&VALUES)
+            .chain(&dr_agent_tools::catalog::OPEN_PROJECT_TEMPLATE_TOOLS)
             .map(|n| (*n).to_owned())
             .collect()
     );

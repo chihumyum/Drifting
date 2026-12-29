@@ -456,7 +456,12 @@ async fn headless_bridge_forwards_the_complete_author_tool_chain() {
 /// about guidance.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn project_templates_reach_mcp_through_list_get_and_save_only() {
-    let f = Fixture::new(false, library_options("pt4-inbound-templates")).await;
+    let f = Fixture::with_tools(
+        false,
+        library_options("pt4-inbound-templates"),
+        AgentTools::with_custom_modules(),
+    )
+    .await;
     let mut client = f.client().await;
     assert!(
         client

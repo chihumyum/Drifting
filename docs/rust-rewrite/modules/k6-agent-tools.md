@@ -1,6 +1,6 @@
 # K6：通用帮手工具与书的结构说明（方案）
 
-> 2026-12-29（首发不提自定义模块）：自定义模块首发关着，Agent 和 MCP 的目录、说明、Schema、系统提示也不再提它，不能建、改、放；书里已经有的，读写值照旧。见 [M44](m44-custom-modules.md)「Agent 的工具（CM4b）」的「首发关着」。
+> 2026-12-29（首发不提自定义模块）：自定义模块首发关着，Agent 和 MCP 的目录、说明、Schema、系统提示也不再提它，不能建、改、放；书里已经有的，读写值照旧。同一个开关也收起「我的项目模板」：首发目录里没有 `project_template.list`、`get`、`save`，因为首发的界面不显示它们，Agent 存了作者也找不到。见 [M44](m44-custom-modules.md)「Agent 的工具（CM4b）」的「首发关着」。
 
 > 2026-12-02（`prose.replace` 原样撤销）：作者拍板发布前补齐。`dr-doc` 新增 `InlineRun`、`ProseView::inline_runs(range)` 与 `ProseTxn::replace_inline_runs(range, runs)`（插入后清除继承自前字的 `ExpandType::After` 行内样式，再无损恢复原有行内样式与手动／自动条目链接）；`dr-workspace` 新增内部命令 `prose.restore_span`，`prose.replace` 改用它记录撤销／重做载荷（含原锚点、并发修改冲突检测及恢复目标已彻底清除时报错）。`prose.restore_span` 在 `dr-agent-tools/src/catalog.rs` 显式排除出 Agent 与 MCP 工具目录（`exclusion_v3`），目录快照与注册表快照同步更新。回归：`dr-doc` `inline_runs_and_replace_inline_runs_round_trip_marks_and_block_inherited_styles`、`dr-workspace/tests/prose_links.rs`、`dr-agent-tools/tests/prose_links.rs`。
 

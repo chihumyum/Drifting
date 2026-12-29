@@ -123,7 +123,20 @@ fn wait(cx: &mut VisualTestContext, mut done: impl FnMut(&mut VisualTestContext)
 fn open<'a>(
     cx: &'a mut TestAppContext,
     fixture: &Fixture,
+    rounds: Vec<Vec<Step>>,
+) -> (
+    Entity<ShellWorkspace>,
+    Entity<AgentPanel>,
+    &'a mut VisualTestContext,
+) {
+    open_with(cx, fixture, rounds, CompanionTools::default())
+}
+
+fn open_with<'a>(
+    cx: &'a mut TestAppContext,
+    fixture: &Fixture,
     mut rounds: Vec<Vec<Step>>,
+    tools: CompanionTools,
 ) -> (
     Entity<ShellWorkspace>,
     Entity<AgentPanel>,
@@ -176,7 +189,7 @@ fn open<'a>(
         dr_view_agent::init_with(
             provider,
             Arc::new(ScriptedDriver::new(rounds)),
-            Arc::new(CompanionTools::default()),
+            Arc::new(tools),
             cx,
         );
         let views = cx.global::<dr_view_agent::AgentViews>();
@@ -864,7 +877,12 @@ fn a_project_template_a_turn_saved_over_comes_back_by_its_button(cx: &mut TestAp
             json!({"replace":template,"name":"单线短篇"}),
         ),
     ];
-    let (_shell, panel, cx) = open(cx, &fixture, rounds);
+    // The App's own switch is on: a release gives the Agent none of these.
+    let tools = CompanionTools::shared(
+        dr_agent_tools::AgentTools::with_custom_modules(),
+        Default::default(),
+    );
+    let (_shell, panel, cx) = open_with(cx, &fixture, rounds, tools);
     assert_ne!(held(), before);
     let labels = panel.read_with(cx, |panel, cx| panel.change_labels(cx));
     assert_eq!(labels, ["Project template · 单线短篇"]);

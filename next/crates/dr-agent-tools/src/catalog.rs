@@ -70,12 +70,14 @@ pub const MODULE_RESULT_TOOLS: [&str; 6] = [
 
 const CLOSED_CUSTOM_MODULE: &str = "a module of mine reaches the Agent through list, get, create, update, rename and save_as; importing, exporting, removing, keeping someone else's module, its uses, copy upkeep and the community are the author's";
 
-const NO_CUSTOM_MODULES: &str = "custom modules are not in this release";
+const NOT_IN_THIS_RELEASE: &str = "custom modules and my project templates are not in this release";
 
 /// How far custom modules reach the Agent and MCP. The first release opens
 /// none (`dr_shell::v3::custom_templates_enabled`), so nothing the Agent is
 /// told names them and it can make, change or place none; a book that
-/// already has one keeps having its values read and written.
+/// already has one keeps having its values read and written. My project
+/// templates are closed by the same switch, so they come with [`Self::On`]:
+/// one the Agent saved would be nowhere for the author to find.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum CustomModules {
     /// Named nowhere.
@@ -89,12 +91,11 @@ enum CustomModules {
 
 impl CustomModules {
     fn closes(self, name: &str) -> bool {
+        let of_mine = name.starts_with("custom_module.") || name.starts_with("project_template.");
         match self {
             Self::On => false,
-            Self::Values => name.starts_with("custom_module."),
-            Self::Off => {
-                name.starts_with("custom_module.") || CUSTOM_MODULE_VALUE_COMMANDS.contains(&name)
-            }
+            Self::Values => of_mine,
+            Self::Off => of_mine || CUSTOM_MODULE_VALUE_COMMANDS.contains(&name),
         }
     }
 }
@@ -408,8 +409,9 @@ impl Catalog {
     }
 
     /// The catalog with custom modules open: my modules can be made, changed
-    /// and put into an entry template (`custom-modules.md` §5). The App uses
-    /// it only where its own switch is on.
+    /// and put into an entry template (`custom-modules.md` §5), and my
+    /// project templates listed, read and saved. The App uses it only where
+    /// its own switch is on.
     pub fn with_custom_modules() -> Self {
         Self::base(CustomModules::On)
     }
@@ -513,7 +515,7 @@ impl Catalog {
                 continue;
             }
             if custom_modules.closes(spec.name) {
-                excluded.push((spec.name.to_owned(), NO_CUSTOM_MODULES.to_owned()));
+                excluded.push((spec.name.to_owned(), NOT_IN_THIS_RELEASE.to_owned()));
                 continue;
             }
             let mut input_schema =
