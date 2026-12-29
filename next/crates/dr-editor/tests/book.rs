@@ -568,6 +568,22 @@ fn chapters_coming_and_going_leave_the_reader_where_they_were(cx: &mut TestAppCo
         view.read_with(cx, |v, _| v.chapter_of(&new).is_some())
     });
     assert_eq!(at(cx), was, "a chapter was added");
+    // Past the last paragraph of a chapter, the next one's title in view.
+    editor_of(&view, cx).update(cx, |ed, cx| {
+        let end = ed.book().end_item(1).expect("the chapter's end");
+        ed.list_state().scroll_to(gpui::ListOffset {
+            item_ix: end,
+            offset_in_item: px(3.),
+        });
+        cx.notify();
+    });
+    let was = at(cx);
+    assert_eq!((was.doc.as_str(), was.at_title), (docs[1].as_str(), false));
+    let new = chapter(&e, "五", "又新的一章。");
+    wait_for(cx, |cx| {
+        view.read_with(cx, |v, _| v.chapter_of(&new).is_some())
+    });
+    assert_eq!(at(cx), was, "at a chapter's end too");
     let trash = |doc: &str| {
         out(
             &e.ws,
@@ -587,6 +603,13 @@ fn chapters_coming_and_going_leave_the_reader_where_they_were(cx: &mut TestAppCo
     });
     let now = at(cx);
     assert!(now.at_title && now.doc == docs[2], "{now:?}");
+}
+
+fn editor_of(
+    view: &gpui::Entity<BookEditor>,
+    cx: &mut VisualTestContext,
+) -> gpui::Entity<gpui_prose::ProseEditor> {
+    view.read_with(cx, |v, _| v.editor().clone())
 }
 
 /// The chapter the caret is in goes to Recently Deleted elsewhere: what is
@@ -647,11 +670,26 @@ fn the_caret_does_not_move_into_another_chapter_with_the_keyboard(cx: &mut TestA
         .map(|d| stored(&e, d))
         .collect();
     assert_eq!(now, rest);
+    let shows = |cx: &mut VisualTestContext| {
+        let layer = editor_of(&view, cx).read_with(cx, |ed, _| ed.cursor_layer());
+        layer.read_with(cx, |layer, _| layer.shows())
+    };
+    assert!(!shows(cx), "no caret where nothing can be typed");
     assert_eq!(
         view.read_with(cx, |v, cx| v.current_doc(cx).map(str::to_owned)),
         Some(docs[2].clone()),
         "the caret waits in the next chapter"
     );
+    // With the keyboard it is there, built again or not.
+    let editor = editor_of(&view, cx);
+    editor.update_in(cx, |ed, window, cx| ed.focus_at(1, 1, window, cx));
+    draw(cx);
+    let new = chapter(&e, "五", "又新的一章。");
+    wait_for(cx, |cx| {
+        view.read_with(cx, |v, _| v.chapter_of(&new).is_some())
+    });
+    draw(cx);
+    assert!(shows(cx));
 }
 
 fn entry_id_of(doc: &str) -> String {

@@ -96,6 +96,12 @@ impl CursorLayer {
         self.restart(cx);
     }
 
+    /// Whether the caret is there to blink, in this half of it or not.
+    #[doc(hidden)]
+    pub fn shows(&self) -> bool {
+        self.visible || self._task.is_some()
+    }
+
     /// Hides the caret (the editor lost focus).
     pub(crate) fn stop(&mut self, cx: &mut Context<Self>) {
         self.epoch += 1;

@@ -1348,6 +1348,12 @@ impl ProseEditor {
         heights.top(item) as f32 + shift
     }
 
+    /// No caret until the text has the keyboard (a host that built the
+    /// editor again and gives it to nobody).
+    pub fn hide_caret(&mut self, cx: &mut Context<Self>) {
+        self.cursor_layer.update(cx, |layer, cx| layer.stop(cx));
+    }
+
     pub(crate) fn reset_blink(&mut self, cx: &mut Context<Self>) {
         self.cursor_layer.update(cx, |layer, cx| layer.restart(cx));
     }

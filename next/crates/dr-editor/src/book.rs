@@ -954,8 +954,12 @@ impl BookEditor {
             self.editor
                 .update(cx, |e, cx| e.restore_selection(anchor, head, cx));
         }
+        let typing = stays && matches!(kept.keyboard, Keyboard::Text);
+        if !typing {
+            self.editor.update(cx, |e, cx| e.hide_caret(cx));
+        }
         match kept.keyboard {
-            Keyboard::Text if stays => {
+            Keyboard::Text if typing => {
                 self.editor.read(cx).focus_handle(cx).focus(window, cx);
             }
             Keyboard::Cell(doc, cell) => {
@@ -1393,22 +1397,14 @@ impl BookEditor {
                     at_title: false,
                 })
             }
-            // Past a chapter's text, at its end: its last paragraph.
-            Item::End(c) => {
-                let doc = &book.chapters[c].doc;
-                let paragraph = doc.visible_lines().saturating_sub(1);
-                Some(ReadingPosition {
-                    doc: self.chapters.get(c)?.doc.clone(),
-                    block: doc
-                        .lines()
-                        .get(paragraph)
-                        .and_then(|ln| ln.bid())
-                        .map(str::to_owned),
-                    paragraph,
-                    offset: 0.,
-                    at_title: false,
-                })
-            }
+            // Past a chapter's text, at its end: the paragraph after its last.
+            Item::End(c) => Some(ReadingPosition {
+                doc: self.chapters.get(c)?.doc.clone(),
+                block: None,
+                paragraph: book.chapters[c].doc.visible_lines(),
+                offset: f32::from(top.offset_in_item),
+                at_title: false,
+            }),
         }
     }
 
@@ -1425,10 +1421,14 @@ impl BookEditor {
             return false;
         };
         self.editor.update(cx, |e, cx| {
+            let doc = &e.book().chapters[chapter].doc;
+            let past = at.block.is_none() && at.paragraph >= doc.visible_lines();
+            let end = e.book().end_item(chapter).filter(|_| past);
             let item = if at.at_title {
                 e.book().chapter_item(chapter)
+            } else if let Some(end) = end {
+                end
             } else {
-                let doc = &e.book().chapters[chapter].doc;
                 let paragraph = at
                     .block
                     .as_deref()
