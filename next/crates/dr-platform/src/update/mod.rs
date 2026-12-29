@@ -682,7 +682,7 @@ mod tests {
 
     /// An older release, signed with the real key, offered under a newer
     /// number: the signature names its own version, so it is refused before
-    /// it is kept; and so is a bundle whose own version differs.
+    /// it is kept.
     #[test]
     fn an_older_signed_release_offered_as_newer_is_refused() {
         let replayed = release(Build {
@@ -703,7 +703,13 @@ mod tests {
         );
         assert_eq!(error.problem(), Problem::Version);
         assert_eq!(files_in(downloads.path()), 0);
+    }
 
+    /// Only macOS's archive can be read before it is installed (`verify`);
+    /// a Windows installer has its signature alone.
+    #[cfg(not(windows))]
+    #[test]
+    fn an_older_app_under_a_newer_signed_name_is_refused() {
         let relabelled = release(Build {
             offered: "0.2.2",
             bundle_version: "0.2.0",
@@ -712,6 +718,7 @@ mod tests {
         });
         let updater_b = updater(local_manifest(&relabelled), &relabelled.key, "0.2.1");
         let available = newer(&updater_b);
+        let downloads = tempfile::tempdir().unwrap();
         let error = updater_b
             .download(&available, downloads.path(), &mut |_| {})
             .unwrap_err();
@@ -719,6 +726,7 @@ mod tests {
         assert_eq!(files_in(downloads.path()), 0);
     }
 
+    #[cfg(not(windows))]
     #[test]
     fn a_signed_archive_of_another_app_is_not_kept() {
         let release = release(Build {

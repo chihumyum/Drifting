@@ -44,11 +44,13 @@ fn killed(root: &Path) {
     insert(&h, Origin::User, 0, "最后一句。");
     h.flush().unwrap();
     fs::create_dir_all(root).unwrap();
-    for file in ["library.sqlite", "library.sqlite-wal", "library.lock"] {
+    for file in ["library.sqlite", "library.sqlite-wal"] {
         fs::copy(at.join(file), root.join(file)).unwrap();
     }
     drop(h);
     lib.close().unwrap();
+    // Windows does not read a file another handle has locked.
+    fs::copy(at.join("library.lock"), root.join("library.lock")).unwrap();
 }
 
 #[test]

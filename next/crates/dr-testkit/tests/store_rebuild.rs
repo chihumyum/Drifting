@@ -53,15 +53,21 @@ fn options(quiet: Duration) -> dr_store::LibraryOptions {
     o
 }
 
-fn type_for(h: &dr_store::DocHandle, how_long: Duration) {
+/// Types for `how_long`; the longest the library went without a key since
+/// `last`, as a busy machine makes it.
+fn type_for(h: &dr_store::DocHandle, mut last: Instant, how_long: Duration) -> Duration {
     let until = Instant::now() + how_long;
+    let mut pause = Duration::ZERO;
     while Instant::now() < until {
         h.write(Origin::User, |doc| {
             doc.get_text("body").insert(1, "字").unwrap();
         })
         .unwrap();
+        pause = pause.max(last.elapsed());
+        last = Instant::now();
         std::thread::sleep(Duration::from_millis(20));
     }
+    pause
 }
 
 /// While the author keeps typing, the rebuild on open writes nothing (each
@@ -71,15 +77,19 @@ fn type_for(h: &dr_store::DocHandle, how_long: Duration) {
 fn the_rebuild_waits_while_the_author_types_and_catches_up_after() {
     let dir = tempfile::tempdir().unwrap();
     let chapter = stale_library(dir.path(), dr_testkit::seed::Preset::Tiny);
-    let lib = Library::open(dir.path(), options(Duration::from_millis(1500))).unwrap();
+    let quiet = Duration::from_millis(1500);
+    let opened = Instant::now();
+    let lib = Library::open(dir.path(), options(quiet)).unwrap();
     let stale = lib.stale_index_docs().unwrap().len();
     assert!(stale > 10, "{stale}");
     let h = lib.open_doc(&chapter, OpenDoc::Existing).unwrap();
-    type_for(&h, Duration::from_secs(3));
-    assert_eq!(
-        lib.stale_index_docs().unwrap().len(),
-        stale,
-        "nothing rebuilt while the author typed"
+    let pause = type_for(&h, opened, Duration::from_secs(3));
+    let left = lib.stale_index_docs().unwrap().len();
+    // A machine that stood still between two keys for that long was quiet.
+    assert!(
+        left == stale || pause >= quiet,
+        "{} rebuilt while the author typed, never {pause:?} apart",
+        stale - left
     );
     h.close();
     let t = Instant::now();
@@ -101,7 +111,7 @@ fn closing_does_not_wait_for_a_quiet_moment() {
     let chapter = stale_library(dir.path(), dr_testkit::seed::Preset::Tiny);
     let lib = Library::open(dir.path(), options(Duration::from_secs(600))).unwrap();
     let h = lib.open_doc(&chapter, OpenDoc::Existing).unwrap();
-    type_for(&h, Duration::from_millis(100));
+    type_for(&h, Instant::now(), Duration::from_millis(100));
     h.close();
     let t = Instant::now();
     lib.close().unwrap();
@@ -203,7 +213,7 @@ fn a_dropped_library_is_released_while_the_rebuild_waits() {
     let chapter = stale_library(dir.path(), dr_testkit::seed::Preset::Tiny);
     let lib = Library::open(dir.path(), options(Duration::from_secs(600))).unwrap();
     let h = lib.open_doc(&chapter, OpenDoc::Existing).unwrap();
-    type_for(&h, Duration::from_millis(100));
+    type_for(&h, Instant::now(), Duration::from_millis(100));
     h.close();
     drop(lib);
     let t = Instant::now();
