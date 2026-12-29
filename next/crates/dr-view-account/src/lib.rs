@@ -2270,7 +2270,7 @@ mod tests {
     #[test]
     fn what_nobody_chose_stays_each_devices_own() {
         use dr_shell::settings::{
-            registry::{FONT_SIZE, LINE_HEIGHT},
+            registry::{FONT_SIZE, LINE_HEIGHT, UI_LOCALE},
             store::KEY_BINDINGS,
         };
         use serde_json::json;
@@ -2320,6 +2320,20 @@ mod tests {
         }
         assert_eq!(own(&on_phone, FONT_SIZE), None);
         assert_eq!(own(&on_computer, FONT_SIZE), None);
+
+        // X-jny-14: 「跟随系统」 chosen on one: neither has a language of its
+        // own, so each goes by its system.
+        on_computer.set(UI_LOCALE, json!("ja"), None).unwrap();
+        sync_preferences_blocking(&computer, &mut on_computer).unwrap();
+        sync_preferences_blocking(&phone, &mut on_phone).unwrap();
+        assert_eq!(own(&on_phone, UI_LOCALE), Some(json!("ja")));
+        on_phone.reset(UI_LOCALE, None);
+        for _ in 0..2 {
+            sync_preferences_blocking(&phone, &mut on_phone).unwrap();
+            sync_preferences_blocking(&computer, &mut on_computer).unwrap();
+        }
+        assert_eq!(own(&on_phone, UI_LOCALE), None);
+        assert_eq!(own(&on_computer, UI_LOCALE), None);
 
         // ⌘W closes a tab: no synced binding takes it from there.
         apply_synced_preference(

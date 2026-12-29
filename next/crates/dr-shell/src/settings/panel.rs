@@ -148,9 +148,12 @@ fn matches(def: &SettingDef, q: &str, strings: &dr_i18n::I18n) -> bool {
         || def.search.iter().any(|term| normalize(term).contains(q))
         || match def.kind {
             Kind::Choice(options) => options.iter().any(|o| hit(o.label)),
-            Kind::Locale => dr_i18n::Locale::ALL
-                .iter()
-                .any(|l| normalize(l.native_name()).contains(q)),
+            Kind::Locale => {
+                hit(keys::settings::appearance::SYSTEM)
+                    || dr_i18n::Locale::ALL
+                        .iter()
+                        .any(|l| normalize(l.native_name()).contains(q))
+            }
             _ => false,
         }
 }
@@ -736,7 +739,9 @@ impl SettingsPanel {
         // What it is set to, where one word says it.
         let value = match section {
             Section::Appearance => choice_label(registry::THEME, cx),
-            Section::Language => Some(Settings::locale(cx).native_name().into()),
+            Section::Language => super::language_names(cx)
+                .into_iter()
+                .nth(super::language_index(cx)),
             _ => None,
         };
         glass::glass_box(
@@ -2489,17 +2494,14 @@ fn control(def: &'static SettingDef, window: &mut Window, cx: &mut App) -> AnyEl
             }
         }
         Kind::Locale => {
-            let current = Settings::locale(cx);
-            let locales = dr_i18n::Locale::ALL;
-            let index = locales.iter().position(|l| *l == current).unwrap_or(0);
-            let choices = locales
-                .iter()
-                .map(|l| Choice::new(Icon::Wen, l.native_name()))
+            let choices = super::language_names(cx)
+                .into_iter()
+                .map(|name| Choice::new(Icon::Wen, name))
                 .collect();
-            Select::new(key, choices, index)
+            Select::new(key, choices, super::language_index(cx))
                 .named(t(cx, def.label))
                 .nothing_found(t(cx, keys::global_search::NO_RESULTS))
-                .on_change(move |i, _, cx| set(key, Value::from(locales[i].code()), cx))
+                .on_change(|i, _, cx| super::choose_language(i, cx))
                 .into_any_element()
         }
         Kind::Number {

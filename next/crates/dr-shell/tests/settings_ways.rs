@@ -148,7 +148,11 @@ fn esc_closes_the_list_then_the_page_and_a_number_lets_it_by(cx: &mut TestAppCon
     let there = |vcx: &mut VisualTestContext| view.read_with(vcx, |ws, _| ws.settings.is_some());
 
     open(vcx);
-    let select = bounds(vcx, registry::TEXT_SIZE.into()).unwrap();
+    let rail = bounds(vcx, "settings-rail-language".into()).unwrap();
+    vcx.simulate_click(rail.center(), Modifiers::default());
+    draw(vcx);
+    draw(vcx);
+    let select = bounds(vcx, registry::UI_LOCALE.into()).unwrap();
     vcx.simulate_click(select.center(), Modifiers::default());
     draw(vcx);
     draw(vcx);
@@ -252,4 +256,45 @@ fn a_screen_reader_finds_one_switch_with_its_name(cx: &mut TestAppContext) {
         }
         assert!(says(&tree, &label, role), "{key} is not named {label}");
     }
+}
+
+/// X-jny-14: once a language was picked there was no way back to the
+/// system's. SET-014: 「最小」 and 「较小」 were one size.
+#[gpui::test]
+fn the_language_can_follow_the_system_again(cx: &mut TestAppContext) {
+    use dr_i18n::Locale;
+    use dr_shell::settings::{SystemLanguage, choose_language, language_index, language_names};
+    use dr_shell::{Settings, strings::Strings};
+
+    init(Services::default(), cx);
+    let (_view, vcx) = cx.add_window_view(Workspace::new);
+    let shown = |vcx: &mut VisualTestContext| vcx.update(|_, cx| Strings::get(cx).locale());
+    let system = |vcx: &mut VisualTestContext, locale: Locale| {
+        vcx.update(|_, cx| cx.set_global(SystemLanguage(locale)));
+        vcx.deactivate_window();
+        vcx.update(|window, _| window.activate_window());
+        vcx.run_until_parked();
+    };
+    system(vcx, Locale::De);
+    assert_eq!(shown(vcx), Locale::De, "nothing is chosen yet");
+    let names = vcx.update(|_, cx| language_names(cx));
+    assert_eq!(names.len(), Locale::ALL.len() + 1);
+    assert_eq!(names[0], "Systemeinstellung");
+    assert_eq!(names[1], "简体中文");
+    assert_eq!(vcx.update(|_, cx| language_index(cx)), 0);
+
+    // A language of one's own stays, whatever the system's is.
+    vcx.update(|_, cx| choose_language(1, cx));
+    assert_eq!(shown(vcx), Locale::ZhCn);
+    system(vcx, Locale::Fr);
+    assert_eq!(shown(vcx), Locale::ZhCn);
+    assert_eq!(vcx.update(|_, cx| language_index(cx)), 1);
+
+    // The first choice goes back to it, and stays with it.
+    vcx.update(|_, cx| choose_language(0, cx));
+    assert_eq!(shown(vcx), Locale::Fr);
+    system(vcx, Locale::Ja);
+    assert_eq!(shown(vcx), Locale::Ja);
+    let locale = registry::find(registry::UI_LOCALE).unwrap();
+    assert!(vcx.update(|_, cx| Settings::read(cx).stored(locale, None).is_none()));
 }

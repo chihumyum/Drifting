@@ -1012,9 +1012,9 @@ fn switching_language_from_shelf_account_menu_updates_locale_and_repaints(cx: &m
         window.draw(cx).clear(cx);
     });
 
-    // Locale::ALL[2] is English.
+    // The system's language is first, then Locale::ALL: English is its third.
     let choice_sel: &'static str = Box::leak(
-        dr_ui::style::child_id(&"shelf-language".into(), "choice-2")
+        dr_ui::style::child_id(&"shelf-language".into(), "choice-3")
             .to_string()
             .into_boxed_str(),
     );

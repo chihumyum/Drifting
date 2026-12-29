@@ -870,6 +870,11 @@ impl Workspace {
                 cx.notify()
             }),
             cx.observe_global::<Notifications>(|_, cx| cx.notify()),
+            cx.observe_window_activation(window, |_, window, cx| {
+                if window.is_window_active() {
+                    crate::settings::follow_system_language(cx);
+                }
+            }),
             // Opening the notification center reads what it lists; closing
             // it reads what arrived while it was open (0.1's
             // `setCenterOpen`). Every way it opens or closes notifies.
