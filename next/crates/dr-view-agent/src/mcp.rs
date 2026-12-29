@@ -155,7 +155,7 @@ impl McpService {
         match reactor {
             Ok(reactor) => {
                 let handle = reactor.handle().clone();
-                let host = Host::new(handle.clone());
+                let host = Host::with_catalog(handle.clone(), service.tools.catalog().clone());
                 service.host = Some(host.clone());
                 service.reactor = Some(reactor);
                 let legacy_host = legacy_scope.as_ref().map(|_| Host::new(handle.clone()));
@@ -510,7 +510,13 @@ pub fn init_with(
         _ => None,
     };
     let slot = PluginSlot::default();
-    let tools = AgentTools::new();
+    // Custom modules are not in the first release: the Agent is told of them
+    // and makes them only where the App's own switch is on.
+    let tools = if dr_shell::v3::custom_templates_enabled(cx) {
+        AgentTools::with_custom_modules()
+    } else {
+        AgentTools::new()
+    };
     let service = cx.new(|cx| McpService::new(paths, v1, secrets, slot.clone(), tools.clone(), cx));
     cx.set_global(McpGlobal {
         service: service.clone(),

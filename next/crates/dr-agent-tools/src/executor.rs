@@ -291,6 +291,16 @@ impl AgentTools {
             focus: Arc::default(),
         }
     }
+
+    /// Tools that also make, change and place custom modules (the App's own
+    /// switch, off in a release).
+    pub fn with_custom_modules() -> Self {
+        Self {
+            catalog: Arc::new(Catalog::with_custom_modules()),
+            ..Self::new()
+        }
+    }
+
     pub fn catalog(&self) -> &Catalog {
         &self.catalog
     }
@@ -338,6 +348,7 @@ impl AgentTools {
             cache.get(&cache_key).cloned()
         };
         let book_id = book.clone();
+        let custom_modules = self.catalog.opens_custom_modules();
         let (live_version, stamp, catalog) =
             ws.read_book_v3(book.as_str(), move |doc, live_version| {
                 Ok((|| -> Result<(String, CatalogStamp, Arc<Catalog>)> {
@@ -355,6 +366,7 @@ impl AgentTools {
                         &stamp.templates,
                         &headers,
                         &ordered_levels,
+                        custom_modules,
                     ));
                     Ok((live_version, stamp, catalog))
                 })())
@@ -747,7 +759,17 @@ impl AgentTools {
             .collect();
         let template = placed[0].1.clone();
         let before = custom_modules_of(ws, &key.book, &template)?;
+        let opens = self.catalog.opens_custom_modules();
+        if !opens && placed.iter().any(|(id, _)| !before.contains(id)) {
+            return Err(Error::Invalid(
+                "a module of kind custom stays where it is; it cannot be added to an entry template"
+                    .into(),
+            ));
+        }
         let mut value = self.write_with_checkpoint_and(ws, actor, key, call, copies, || {})?;
+        if !opens {
+            return Ok(value);
+        }
         // What it put into the template that was not there before, named
         // for the conversation's 「打开工作台」 card (CM3).
         let names = copy_names(ws, &key.book)?;

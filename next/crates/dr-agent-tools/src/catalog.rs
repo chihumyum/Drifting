@@ -6,7 +6,7 @@ use dr_doc::v3::{BookViewV3, BorrowedBookV3, CollectionV3, RecordKeyV3, RecordRe
 use dr_model::{
     id::{BookId, EntryId},
     v3::{
-        Entry as V3Entry, EntryTemplate, EntryTemplateId, LevelSettingsOverride,
+        Entry as V3Entry, EntryTemplate, EntryTemplateId, LevelSettingsOverride, ModuleKind,
         check_parent_is_level, effective_parent_id, resolve_level_settings,
     },
 };
@@ -69,6 +69,47 @@ pub const MODULE_RESULT_TOOLS: [&str; 6] = [
 ];
 
 const CLOSED_CUSTOM_MODULE: &str = "a module of mine reaches the Agent through list, get, create, update, rename and save_as; importing, exporting, removing, keeping someone else's module, its uses, copy upkeep and the community are the author's";
+
+const NO_CUSTOM_MODULES: &str = "custom modules are not in this release";
+
+/// How far custom modules reach the Agent and MCP. The first release opens
+/// none (`dr_shell::v3::custom_templates_enabled`), so nothing the Agent is
+/// told names them and it can make, change or place none; a book that
+/// already has one keeps having its values read and written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CustomModules {
+    /// Named nowhere.
+    Off,
+    /// The book has one: the commands on an entry's values
+    /// ([`CUSTOM_MODULE_VALUE_COMMANDS`]), and its templates as they are.
+    Values,
+    /// All of it: my modules, placing one, and the values.
+    On,
+}
+
+impl CustomModules {
+    fn closes(self, name: &str) -> bool {
+        match self {
+            Self::On => false,
+            Self::Values => name.starts_with("custom_module."),
+            Self::Off => {
+                name.starts_with("custom_module.") || CUSTOM_MODULE_VALUE_COMMANDS.contains(&name)
+            }
+        }
+    }
+}
+
+/// The schemas of an entry template say which module a custom one draws
+/// (`ModuleConfig.module`). With custom modules named nowhere that key is
+/// left out, in the input and the output schema alike.
+fn leave_out_custom_config(schema: &mut Value) {
+    if let Some(properties) = schema
+        .pointer_mut("/$defs/ModuleConfig/properties")
+        .and_then(Value::as_object_mut)
+    {
+        properties.remove("module");
+    }
+}
 
 const CLOSED_SKILL: &str = "imported Skills are the author's; the in-app Agent reads the ones on in this book with its own read_skill";
 
@@ -345,6 +386,7 @@ impl Search {
 #[derive(Clone, Debug)]
 pub struct Catalog {
     version: BookKernelVersion,
+    custom_modules: CustomModules,
     entries: Vec<Entry>,
     excluded: Vec<(String, String)>,
     diagnostics: Vec<ActionDiagnostic>,
@@ -362,10 +404,42 @@ impl Catalog {
     }
 
     pub fn new_v3() -> Self {
-        static BASE_V3: OnceLock<Catalog> = OnceLock::new();
-        BASE_V3
-            .get_or_init(|| Self::build_base(BookKernelVersion::V3))
-            .clone()
+        Self::base(CustomModules::Off)
+    }
+
+    /// The catalog with custom modules open: my modules can be made, changed
+    /// and put into an entry template (`custom-modules.md` §5). The App uses
+    /// it only where its own switch is on.
+    pub fn with_custom_modules() -> Self {
+        Self::base(CustomModules::On)
+    }
+
+    fn base(custom_modules: CustomModules) -> Self {
+        static OFF: OnceLock<Catalog> = OnceLock::new();
+        static VALUES: OnceLock<Catalog> = OnceLock::new();
+        static ON: OnceLock<Catalog> = OnceLock::new();
+        match custom_modules {
+            CustomModules::Off => &OFF,
+            CustomModules::Values => &VALUES,
+            CustomModules::On => &ON,
+        }
+        .get_or_init(|| Self::build_base(BookKernelVersion::V3, custom_modules))
+        .clone()
+    }
+
+    /// Whether the Agent may make, change and place a custom module.
+    pub fn opens_custom_modules(&self) -> bool {
+        self.custom_modules == CustomModules::On
+    }
+
+    /// Whether some open book's catalog may hold a tool of this name: one of
+    /// this catalog's, or one of custom modules, which a book that has one
+    /// adds. What the MCP server screens a name by; the open book's own
+    /// catalog decides after it.
+    pub fn may_know(&self, name: &str) -> bool {
+        self.entries.iter().any(|entry| entry.name == name)
+            || CUSTOM_MODULE_VALUE_COMMANDS.contains(&name)
+            || OPEN_CUSTOM_MODULE_TOOLS.contains(&name)
     }
 
     pub fn for_book(ws: &Workspace, book: &BookId) -> crate::Result<Self> {
@@ -386,7 +460,7 @@ impl Catalog {
 
     pub fn from_v3_view(book: &BookId, view: &BookViewV3<'_>) -> Self {
         let (stamp, headers, ordered_levels) = catalog_inputs(view);
-        Self::from_v3_parts(book, &stamp.templates, &headers, &ordered_levels)
+        Self::from_v3_parts(book, &stamp.templates, &headers, &ordered_levels, false)
     }
 
     pub(crate) fn from_v3_parts(
@@ -394,8 +468,20 @@ impl Catalog {
         templates_map: &BTreeMap<EntryTemplateId, EntryTemplate>,
         entries_map: &BTreeMap<EntryId, V3Entry>,
         ordered_levels: &[EntryId],
+        custom_modules: bool,
     ) -> Self {
-        let mut catalog = Self::new_v3();
+        let mut catalog = Self::base(if custom_modules {
+            CustomModules::On
+        } else if templates_map
+            .values()
+            .filter(|template| !template.is_trashed())
+            .flat_map(|template| &template.modules)
+            .any(|module| module.kind == ModuleKind::Custom)
+        {
+            CustomModules::Values
+        } else {
+            CustomModules::Off
+        });
         let Some(create_entry) = catalog
             .entries
             .iter()
@@ -416,7 +502,7 @@ impl Catalog {
         catalog
     }
 
-    fn build_base(version: BookKernelVersion) -> Self {
+    fn build_base(version: BookKernelVersion, custom_modules: CustomModules) -> Self {
         let mut entries = Vec::new();
         let mut excluded = Vec::new();
         let facade = FACADE_REVISION_V3;
@@ -424,6 +510,10 @@ impl Catalog {
             let reason = exclusion_v3(spec);
             if let Some(reason) = reason {
                 excluded.push((spec.name.to_owned(), reason.to_owned()));
+                continue;
+            }
+            if custom_modules.closes(spec.name) {
+                excluded.push((spec.name.to_owned(), NO_CUSTOM_MODULES.to_owned()));
                 continue;
             }
             let mut input_schema =
@@ -454,7 +544,16 @@ impl Catalog {
                     "The whole module, one JSON object in the closed drifting.module format (formatVersion 1) that custom_module.create's description spells out.{given}"
                 ));
             }
-            let output_schema = outcome_schema(spec.name, output_schema_for(spec, version));
+            let mut output_schema = outcome_schema(spec.name, output_schema_for(spec, version));
+            if custom_modules != CustomModules::On
+                && let Some(properties) = output_schema["properties"].as_object_mut()
+            {
+                properties.remove("custom_modules");
+            }
+            if custom_modules == CustomModules::Off {
+                leave_out_custom_config(&mut input_schema);
+                leave_out_custom_config(&mut output_schema);
+            }
             let description = if spec.name.ends_with("_template.set_body") {
                 format!(
                     "{} Available for existing template documents; creation is not exposed by the Agent facade yet.",
@@ -499,7 +598,10 @@ impl Catalog {
                     "{} Link targets may be entries or asset-library files (kind = \"asset\"). Read the full prose document first.",
                     spec.summary
                 )
-            } else if let Some(words) = module_tool_words(spec.name) {
+            } else if let Some(words) = module_tool_words(spec.name).filter(|_| {
+                custom_modules == CustomModules::On
+                    || CUSTOM_MODULE_VALUE_COMMANDS.contains(&spec.name)
+            }) {
                 format!("{} {words}", spec.summary)
             } else {
                 spec.summary.to_owned()
@@ -530,6 +632,7 @@ impl Catalog {
         }
         Self {
             version,
+            custom_modules,
             entries,
             excluded,
             diagnostics: Vec::new(),

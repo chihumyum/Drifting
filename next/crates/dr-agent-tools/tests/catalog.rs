@@ -69,10 +69,44 @@ fn generated_directory_snapshot() {
     insta::assert_snapshot!("directory", table);
 }
 
+/// What the App's own switch adds: the tools of custom modules, and the
+/// entry template tools that say how to place one.
+#[test]
+fn generated_custom_modules_directory_snapshot() {
+    let released = Catalog::new();
+    let catalog = Catalog::with_custom_modules();
+    let mut table = String::new();
+    for entry in catalog.entries() {
+        let was = released.entries().iter().find(|e| e.name == entry.name);
+        if was.is_some_and(|e| e.revision == entry.revision) {
+            continue;
+        }
+        let access = if entry.access == ToolAccess::Read {
+            "read"
+        } else {
+            "write"
+        };
+        table.push_str(&format!(
+            "{} [{access}] {}\n{} {}\n",
+            entry.name, entry.description, entry.concurrency, entry.revision
+        ));
+    }
+    table.push_str("\nExcluded registry operations:\n");
+    for (name, reason) in catalog.exclusions() {
+        if name.starts_with("custom_module.") {
+            table.push_str(&format!("{name}: {reason}\n"));
+        }
+    }
+    insta::assert_snapshot!("custom_modules_directory", table);
+}
+
 #[test]
 fn descriptors_are_generated_stable_and_book_scoped() {
-    let catalog = Catalog::new();
-    let second = Catalog::new();
+    // The release's catalog leaves words out of a schema or two
+    // (`custom_modules.rs`); everything here is the registry's own.
+    assert_eq!(Catalog::new().manifest(), Catalog::new().manifest());
+    let catalog = Catalog::with_custom_modules();
+    let second = Catalog::with_custom_modules();
     assert_eq!(catalog.manifest(), second.manifest());
     assert_eq!(
         catalog.entries().len() + catalog.exclusions().len(),

@@ -239,7 +239,10 @@ fn main() -> anyhow::Result<()> {
                 Arc::new(Script {
                     rounds: Mutex::new(rounds.into()),
                 }),
-                Arc::new(dr_view_agent::tools::CompanionTools::default()),
+                Arc::new(dr_view_agent::tools::CompanionTools::shared(
+                    dr_agent_tools::AgentTools::with_custom_modules(),
+                    Default::default(),
+                )),
                 cx,
             );
             cx.set_global(Fixture {
