@@ -29,6 +29,7 @@ use gpui_prose::text::Anchor;
 
 use crate::clipboard::{CopiedEmbed, Rich};
 use crate::embeds::NoteEmbeds;
+use crate::file_host::NotTaken;
 use crate::links::Refused;
 
 /// Where a dragged file would land: before paragraph `line` of chapter
@@ -472,21 +473,16 @@ pub(crate) fn import_files<V: FileView>(
     let book = this.file_book().to_owned();
     let host_fn = crate::file_host::import_paths_fn(cx);
     cx.spawn(async move |this, cx| {
-        let (imported, unread) = cx
+        let imported = cx
             .background_spawn(async move {
-                let imported =
-                    crate::file_host::import_paths_blocking(host_fn.as_ref(), &ws, &book, &paths);
-                // A folder is no file that would not open.
-                let files = paths.iter().filter(|p| !p.is_dir()).count();
-                let unread = files > 0 && imported.len() < files;
-                (imported, unread)
+                crate::file_host::import_paths_blocking(host_fn.as_ref(), &ws, &book, &paths)
             })
             .await;
         this.update(cx, |this, cx| {
-            if unread {
-                crate::links::clipboard_refused(cx, Refused::File, "not every file was imported");
+            if let Some(why) = imported.failed {
+                crate::links::clipboard_refused(cx, Refused::File, why);
             }
-            let ids = imported.into_iter().map(|f| f.id);
+            let ids = imported.files.into_iter().map(|f| f.id);
             let line = match (place, landing) {
                 (Place::Caret(_), Some(landing)) => {
                     return landings.land(this, &doc, landing, ids.collect(), cx);
@@ -552,8 +548,8 @@ fn paste_image<V: FileView>(
         this.update(cx, |this, cx| {
             let assets = match imported {
                 Ok(file) => vec![file.id],
-                Err(e) => {
-                    crate::links::clipboard_refused(cx, Refused::File, e);
+                Err(why) => {
+                    crate::links::file_refused(cx, Refused::File, why);
                     Vec::new()
                 }
             };
@@ -625,7 +621,7 @@ fn paste_section<V: FileView>(this: &mut V, rich: Rich, window: &mut Window, cx:
                             dr_model::id::AssetId::parse(&file.id).map_err(|e| e.to_string())?;
                         Ok((ix, id))
                     })
-                    .collect::<Result<Vec<_>, String>>()
+                    .collect::<Result<Vec<_>, NotTaken>>()
             })
             .await;
         this.update_in(cx, |this, window, cx| {
@@ -643,11 +639,11 @@ fn paste_section<V: FileView>(this: &mut V, rich: Rich, window: &mut Window, cx:
                         && e.composition().is_none()
                         && crate::clipboard::paste_rich(e, &rich, window, cx))
                     .then_some(())
-                    .ok_or_else(|| "stale or failed paste".to_owned())
+                    .ok_or_else(|| "stale or failed paste".into())
                 })
             });
-            if let Err(e) = pasted {
-                crate::links::clipboard_refused(cx, Refused::Paste, e);
+            if let Err(why) = pasted {
+                crate::links::file_refused(cx, Refused::Paste, why);
             }
         })
         .ok();

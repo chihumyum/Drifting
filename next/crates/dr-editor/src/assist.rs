@@ -1759,8 +1759,11 @@ impl Assist {
                 })
                 .await;
             this.update(cx, |_, cx| {
+                if let Some(why) = imported.failed {
+                    crate::links::clipboard_refused(cx, crate::links::Refused::File, why);
+                }
                 let mut flash_keys = Vec::new();
-                for file in imported {
+                for file in imported.files {
                     flash_keys.push(format!("library-asset:{}", file.id));
                     flash_keys.push(file.id.clone());
                     cx.emit(AssistEvent::InsertMaterial {

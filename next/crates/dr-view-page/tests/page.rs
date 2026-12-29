@@ -311,3 +311,60 @@ fn an_idea_page_stores_its_title_and_synopsis(cx: &mut TestAppContext) {
     assert_eq!(i["title"], "雾中灯塔");
     assert_eq!(i["summary"], "守灯人的最后一夜。");
 }
+
+/// A picture there is no room for in the account is not called one that does
+/// not open: the sync has said why it did not come in (Y-r2d-8).
+#[gpui::test]
+fn a_picture_without_room_is_not_called_a_broken_one(cx: &mut TestAppContext) {
+    use dr_editor::links::Refused;
+    use dr_testkit::media::png;
+    let e = env();
+    let doc = chapter(&e, "雾起", "正文");
+    let (view, mut cx) = open(cx, &e, &doc);
+    let cx = &mut cx;
+    let said = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let seen = said.clone();
+    cx.update(|_, cx| {
+        dr_view_page::init(cx);
+        dr_editor::links::set_clipboard_refusal(cx, move |what, _| seen.borrow_mut().push(what));
+    });
+    let (picture, broken) = (e._dir.path().join("灯塔.png"), e._dir.path().join("坏.png"));
+    std::fs::write(&picture, png(8, 8)).unwrap();
+    std::fs::write(&broken, b"not a picture").unwrap();
+    e.ws.library()
+        .set_asset_gate(Some(std::sync::Arc::new(|_, _, _| {
+            Err(dr_store::StoreError::QuotaExceeded { used: 9, quota: 9 })
+        })));
+    let drop = |cx: &mut VisualTestContext, path: &std::path::Path| {
+        let paths = vec![path.to_owned()];
+        view.update(cx, |v, cx| v.drop_external_paths(paths, Some(1), cx));
+        draw(cx);
+        draw(cx);
+    };
+    drop(cx, &picture);
+    let bytes = std::fs::read(&picture).unwrap();
+    cx.write_to_clipboard(gpui::ClipboardItem::new_image(&gpui::Image::from_bytes(
+        gpui::ImageFormat::Png,
+        bytes,
+    )));
+    view.update_in(cx, |v, window, cx| v.focus_body(window, cx));
+    cx.dispatch_action(gpui_prose::input::actions::Paste);
+    draw(cx);
+    draw(cx);
+    assert_eq!(*said.borrow(), []);
+    drop(cx, &broken);
+    assert_eq!(*said.borrow(), [Refused::File]);
+    e.ws.library().set_asset_gate(None);
+    drop(cx, &picture);
+    assert_eq!(said.borrow().len(), 1);
+    let files = out(
+        &e.ws,
+        "asset.list",
+        json!({"book": e.book, "trashed": false}),
+    );
+    assert_eq!(
+        files.as_array().unwrap().len(),
+        1,
+        "with room again it comes in"
+    );
+}

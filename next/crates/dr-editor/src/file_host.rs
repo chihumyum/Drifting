@@ -26,6 +26,35 @@ pub struct ImportedFile {
     pub reused: bool,
 }
 
+/// What came of importing files.
+#[derive(Clone, Debug, Default)]
+pub struct Imported {
+    pub files: Vec<ImportedFile>,
+    /// Why one of the others did not come in, when the author is still to be
+    /// told. A folder is no file that would not open.
+    pub failed: Option<String>,
+}
+
+/// Why a file did not come in.
+#[derive(Clone, Debug)]
+pub enum NotTaken {
+    /// The host has said so, with the reason (no room in the account).
+    Told,
+    Failed(String),
+}
+
+impl From<String> for NotTaken {
+    fn from(why: String) -> NotTaken {
+        NotTaken::Failed(why)
+    }
+}
+
+impl From<&str> for NotTaken {
+    fn from(why: &str) -> NotTaken {
+        NotTaken::Failed(why.into())
+    }
+}
+
 /// Localized labels used by `dr-editor`'s v5 file UI.
 #[derive(Clone, Debug)]
 pub struct EditorFileStrings {
@@ -158,9 +187,9 @@ impl Default for EditorFileStrings {
 type StringsFn = Rc<dyn Fn(&App) -> EditorFileStrings>;
 type PageCountStrFn = Rc<dyn Fn(usize, &App) -> String>;
 type PastedTitleFn = Rc<dyn Fn(&App) -> String>;
-type ImportPathsFn = Box<dyn Fn(&Workspace, &str, &[PathBuf]) -> Vec<ImportedFile> + Send + Sync>;
+type ImportPathsFn = Box<dyn Fn(&Workspace, &str, &[PathBuf]) -> Imported + Send + Sync>;
 type ImportBytesFn =
-    Box<dyn Fn(&Workspace, &str, Vec<u8>, &str) -> Result<ImportedFile, String> + Send + Sync>;
+    Box<dyn Fn(&Workspace, &str, Vec<u8>, &str) -> Result<ImportedFile, NotTaken> + Send + Sync>;
 type PdfPagesFn = Box<dyn Fn(&Workspace, &str) -> Option<usize> + Send + Sync>;
 type LocateFn = Rc<dyn Fn(&str, &mut Window, &mut App)>;
 type TriggerFlashFn = Rc<dyn Fn(Vec<String>, &mut App)>;
@@ -224,7 +253,7 @@ pub fn import_paths_blocking(
     ws: &Workspace,
     book: &str,
     paths: &[PathBuf],
-) -> Vec<ImportedFile> {
+) -> Imported {
     match host_fn {
         Some(f) => f(ws, book, paths),
         None => fallback_import_paths(ws, book, paths),
@@ -237,7 +266,7 @@ pub fn import_pasted_bytes_blocking(
     book: &str,
     bytes: Vec<u8>,
     title: &str,
-) -> Result<ImportedFile, String> {
+) -> Result<ImportedFile, NotTaken> {
     let imported = match host_fn {
         Some(f) => f(ws, book, bytes, title)?,
         None => fallback_import_bytes(ws, book, bytes, title)?,
@@ -458,11 +487,16 @@ fn fallback_import_path(ws: &Workspace, book: &str, path: &Path) -> Result<Impor
     })
 }
 
-fn fallback_import_paths(ws: &Workspace, book: &str, paths: &[PathBuf]) -> Vec<ImportedFile> {
-    paths
-        .iter()
-        .filter_map(|p| fallback_import_path(ws, book, p).ok())
-        .collect()
+fn fallback_import_paths(ws: &Workspace, book: &str, paths: &[PathBuf]) -> Imported {
+    let mut out = Imported::default();
+    for path in paths {
+        match fallback_import_path(ws, book, path) {
+            Ok(file) => out.files.push(file),
+            Err(_) if path.is_dir() => {}
+            Err(why) => out.failed = Some(why),
+        }
+    }
+    out
 }
 
 fn fallback_import_bytes(

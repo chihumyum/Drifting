@@ -98,22 +98,28 @@ pub fn init(cx: &mut App) {
                 dr_view_material::import::pasted_image_title(prefix.as_ref())
             }),
             import_paths: std::sync::Arc::new(Box::new(|ws, book, paths| {
-                dr_view_material::import::import_paths(ws, book, None, paths)
-                    .imported
-                    .into_iter()
-                    .map(|imp| dr_editor::file_host::ImportedFile {
-                        id: imp.material,
-                        reused: imp.reused,
-                    })
-                    .collect()
+                let report = dr_view_material::import::import_paths(ws, book, None, paths);
+                dr_editor::file_host::Imported {
+                    files: report.imported.into_iter().map(imported).collect(),
+                    failed: report
+                        .skipped
+                        .into_iter()
+                        .find(|(path, why)| {
+                            why != dr_view_material::import::QUOTA_REFUSED && !path.is_dir()
+                        })
+                        .map(|(_, why)| why),
+                }
             })),
             import_bytes: std::sync::Arc::new(Box::new(|ws, book, bytes, title| {
-                dr_view_material::import::import_bytes(ws, book, None, bytes, title).map(|imp| {
-                    dr_editor::file_host::ImportedFile {
-                        id: imp.material,
-                        reused: imp.reused,
-                    }
-                })
+                dr_view_material::import::import_bytes(ws, book, None, bytes, title)
+                    .map(imported)
+                    .map_err(|why| match why.as_str() {
+                        // The sync has told the author.
+                        dr_view_material::import::QUOTA_REFUSED => {
+                            dr_editor::file_host::NotTaken::Told
+                        }
+                        _ => why.into(),
+                    })
             })),
             pdf_pages: std::sync::Arc::new(Box::new(|ws, asset_id| {
                 let source = ws
@@ -233,4 +239,11 @@ pub fn init(cx: &mut App) {
         })
         .detach();
     });
+}
+
+fn imported(done: dr_view_material::import::Imported) -> dr_editor::file_host::ImportedFile {
+    dr_editor::file_host::ImportedFile {
+        id: done.material,
+        reused: done.reused,
+    }
 }

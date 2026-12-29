@@ -523,6 +523,13 @@ pub fn set_clipboard_refusal(
 ) {
     cx.set_global(ClipboardRefusal(std::rc::Rc::new(notify)));
 }
+/// [`clipboard_refused`] for a file that did not come in.
+pub(crate) fn file_refused(cx: &mut gpui::App, what: Refused, why: crate::file_host::NotTaken) {
+    match why {
+        crate::file_host::NotTaken::Told => {}
+        crate::file_host::NotTaken::Failed(why) => clipboard_refused(cx, what, why),
+    }
+}
 pub(crate) fn clipboard_refused(cx: &mut gpui::App, what: Refused, error: impl std::fmt::Display) {
     log::error!("{what:?} refused: {error}");
     if let Some(notify) = cx.try_global::<ClipboardRefusal>().map(|n| n.0.clone()) {
