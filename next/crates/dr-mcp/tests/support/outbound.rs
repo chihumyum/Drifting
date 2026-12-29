@@ -179,6 +179,8 @@ pub struct Behavior {
     pub hold: bool,
     /// Takes the handshake and does not answer.
     pub silent: bool,
+    /// Answers the handshake with a stream's headers and nothing after them.
+    pub stalled: bool,
     pub expire: bool,
     pub duplicate: bool,
     pub loop_cursor: bool,
@@ -291,6 +293,12 @@ async fn serve(mut socket: TcpStream, state: Arc<Shared>) -> std::io::Result<()>
         state.requests.lock().unwrap().push(request.clone());
         match request["method"].as_str().unwrap_or("") {
             "initialize" if behavior.silent => std::future::pending().await,
+            "initialize" if behavior.stalled => {
+                socket
+                    .write_all(b"HTTP/1.1 200 fixture\r\nContent-Type: text/event-stream\r\n\r\n")
+                    .await?;
+                std::future::pending().await
+            }
             "initialize" => (
                 200,
                 Some(

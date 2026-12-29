@@ -178,7 +178,12 @@ impl Http {
     }
 }
 
-fn sse(response: Response) -> BoxStream<'static, Result<Sse, SseError>> {
+/// The answer's events, over when `closing` is cancelled: a server may have
+/// sent its headers and nothing after them.
+fn sse(
+    response: Response,
+    closing: CancellationToken,
+) -> BoxStream<'static, Result<Sse, SseError>> {
     let bytes = response
         .bytes_stream()
         .scan((0usize, false), |(total, failed), chunk| {
@@ -202,7 +207,9 @@ fn sse(response: Response) -> BoxStream<'static, Result<Sse, SseError>> {
             };
             futures::future::ready(item)
         });
-    SseStream::from_bytes_stream(bytes).boxed()
+    SseStream::from_bytes_stream(bytes)
+        .take_until(closing.cancelled_owned())
+        .boxed()
 }
 
 async fn body(mut response: Response) -> Result<Vec<u8>, Error> {
@@ -261,7 +268,10 @@ impl StreamableHttpClient for Http {
             .next()
             .is_some_and(|v| v.trim() == "text/event-stream")
         {
-            return Ok(StreamableHttpPostResponse::Sse(sse(response), session));
+            return Ok(StreamableHttpPostResponse::Sse(
+                sse(response, self.closing.clone()),
+                session,
+            ));
         }
         if !content
             .split(';')
@@ -329,7 +339,7 @@ impl StreamableHttpClient for Http {
         {
             return Err(fail("invalid MCP stream content type"));
         }
-        Ok(sse(response))
+        Ok(sse(response, self.closing.clone()))
     }
 }
 
