@@ -258,16 +258,6 @@ pub fn stored_shelf_book(ws: &crate::Workspace, book: &str) -> Result<ShelfBook>
     shelf_book(ws, &super::pid("book", book)?, now().0)
 }
 
-fn shelf_book(ws: &crate::Workspace, id: &BookId, now: i64) -> Result<ShelfBook> {
-    let lib = ws.library();
-    let revisions = lib.summary_revisions(id.as_str())?;
-    if let Some((seen, cached)) = crate::holder::lock(&ws.inner.shelf).get(id)
-        && *seen == revisions
-    {
-        let mut row = cached.clone();
-        row.days_left = match row.deleted_at {
-            Some(at) => Some(ws.trash_days_left(id, at, now)?),
-            None => None,
 /// Whether `level` is one for elements (characters, places …): what the
 /// author makes there goes by other names too, so the template of its new
 /// entries has aliases, or is a level (a category) whose new entries' does.
@@ -302,6 +292,16 @@ fn holds_elements(
     false
 }
 
+fn shelf_book(ws: &crate::Workspace, id: &BookId, now: i64) -> Result<ShelfBook> {
+    let lib = ws.library();
+    let revisions = lib.summary_revisions(id.as_str())?;
+    if let Some((seen, cached)) = crate::holder::lock(&ws.inner.shelf).get(id)
+        && *seen == revisions
+    {
+        let mut row = cached.clone();
+        row.days_left = match row.deleted_at {
+            Some(at) => Some(ws.trash_days_left(id, at, now)?),
+            None => None,
         };
         return Ok(row);
     }
@@ -355,6 +355,11 @@ fn holds_elements(
     }
     let views = v.timeline_views_raw();
     let lane_ids = dr_model::v3::active_lane_ids(&views, entries);
+    let element_levels: std::collections::BTreeSet<_> = entries
+        .values()
+        .filter(|e| e.has_below(templates) && holds_elements(&e.id, entries, templates))
+        .map(|e| &e.id)
+        .collect();
     let mut body_ts = std::collections::BTreeMap::new();
     for (doc, rev) in &revisions {
         if let Some((entry, _)) = doc.strip_prefix("body:").and_then(|s| s.split_once('/'))
@@ -365,11 +370,6 @@ fn holds_elements(
         }
     }
     let updated_at = revisions
-    let element_levels: std::collections::BTreeSet<_> = entries
-        .values()
-        .filter(|e| e.has_below(templates) && holds_elements(&e.id, entries, templates))
-        .map(|e| &e.id)
-        .collect();
         .values()
         .filter_map(|r| r.ts)
         .max()
@@ -459,6 +459,11 @@ fn holds_elements(
             // no book prose, whatever their switch, under a level for
             // elements: an idea or a note is none.
             .filter(|e| e.is_linkable(templates) && !with_prose.contains(&e.id))
+            .filter(|e| {
+                dr_model::v3::effective_ancestors(entries, &e.id)
+                    .iter()
+                    .any(|level| element_levels.contains(level))
+            })
             .count() as u32,
         words,
         updated_at,
@@ -469,11 +474,6 @@ fn holds_elements(
     crate::holder::lock(&ws.inner.shelf).insert(id.clone(), (revisions, row.clone()));
     Ok(row)
 }
-            .filter(|e| {
-                dr_model::v3::effective_ancestors(entries, &e.id)
-                    .iter()
-                    .any(|level| element_levels.contains(level))
-            })
 
 op! {
     BookShelf = "book.shelf", Read, Shared,
