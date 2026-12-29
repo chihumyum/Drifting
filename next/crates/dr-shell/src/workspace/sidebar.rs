@@ -946,7 +946,10 @@ fn column(
         .top_0()
         .bottom_0()
         .when(side == Side::Left, |el| el.left_0())
-        .when(side == Side::Right, |el| el.right_0())
+        .when(side == Side::Right, |el| {
+            el.right_0()
+                .capture_any_mouse_down(cx.listener(|ws, _, _, cx| ws.comments_beside(cx)))
+        })
         .w(px(visible))
         .child(shown)
         .children(handle)

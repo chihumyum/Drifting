@@ -1281,6 +1281,48 @@ mod a11y {
         range.start().to_global_utf16_index()..range.end().to_global_utf16_index()
     }
 
+    /// A draft whose lines came in as one paragraph: with a screen reader or
+    /// an input helper listening, every key cut the paragraph again, each row
+    /// going through all its words (X-exp-8: 13 s a key).
+    #[test]
+    fn a_very_long_paragraph_is_cut_in_time_with_its_length() {
+        use crate::input::a11y::{A11yParagraph, A11yText, ParagraphRuns, RunKey};
+        let text = "雨停在钟楼的檐角，守塔人数着台阶往上走。".repeat(50_000);
+        let started = std::time::Instant::now();
+        let runs = std::rc::Rc::new(ParagraphRuns::new(&text));
+        let characters = runs.starts.len();
+        let text = A11yText {
+            paragraphs: vec![A11yParagraph {
+                chapter: 0,
+                line: 0,
+                rev: 0,
+                bid: None,
+                text: text.into(),
+                runs,
+                newline: false,
+            }],
+            ..A11yText::default()
+        };
+        let (nodes, _) = text.assemble(
+            |key| match key {
+                RunKey::Line(_, _, run) => NodeId(*run as u64),
+                RunKey::Block(..) => unreachable!(),
+            },
+            |_| None,
+        );
+        assert!(nodes.len() >= characters / RUN_CHARS);
+        assert!(
+            nodes
+                .iter()
+                .all(|(_, node, _)| !node.word_starts().is_empty())
+        );
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(10),
+            "{:?}",
+            started.elapsed()
+        );
+    }
+
     #[gpui::test]
     fn screen_readers_read_the_chapter_and_its_selection(cx: &mut TestAppContext) {
         let family = "👨\u{200D}👩\u{200D}👧";

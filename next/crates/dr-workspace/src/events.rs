@@ -182,6 +182,10 @@ pub struct RemovedEntity {
 pub enum WsEvent {
     /// The editor has live changes awaiting a successful append.
     SaveFailed(BookId),
+    /// The editor has live changes that wait for another program, which has
+    /// the library: they are stored once it lets go
+    /// ([`Workspace::waits_to_save`](crate::Workspace::waits_to_save)).
+    SaveWaits(BookId),
     Book(BookChanged),
     /// A book's writing days changed (`stats:<book>`).
     Stats(StatsChanged),

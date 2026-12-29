@@ -571,6 +571,63 @@ async fn stdio_uses_real_protocol_drains_stderr_and_reaps_the_process_on_close()
     f.shutdown().await;
 }
 
+/// MCP-028: a command is found by its name as in the author's terminal, and
+/// the settings are told which one was not.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_server_starts_by_its_commands_name_and_one_that_is_not_there_is_named() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let f = Fixture::new();
+    let file = |name: &str| f._directory.path().join(name);
+    let text = |name: &str| file(name).to_string_lossy().into_owned();
+    std::fs::write(file("peer.py"), include_str!("fixtures/outbound.py")).unwrap();
+    std::fs::create_dir(file("bin")).unwrap();
+    std::fs::write(
+        file("bin/synthetic-npx"),
+        "#!/bin/sh\nexec python3 \"$@\"\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(
+        file("bin/synthetic-npx"),
+        std::fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
+    let start = async |command: String, path: Option<String>| {
+        let env = path.map(|path| ("PATH".into(), SecretInput::Public(path)));
+        let draft = ServerDraft {
+            id: None,
+            expected_revision: None,
+            name: "Synthetic stdio".into(),
+            enabled: true,
+            transport: TransportDraft::Stdio {
+                command,
+                args: vec![text("peer.py"), text("named")],
+                cwd: None,
+                env: env.into_iter().collect(),
+            },
+        };
+        let saved = f.manager.save(f.book.to_string(), draft).await;
+        saved.unwrap().status
+    };
+    let missing = |name: &str| Status::Failed {
+        message: format!("{NOT_FOUND}{name}"),
+    };
+    // With the login shell's PATH, and with one the author gives it.
+    assert_eq!(start("python3".into(), None).await, Status::Ready);
+    let own = format!("{}:/usr/bin:/bin", text("bin"));
+    assert_eq!(
+        start("synthetic-npx".into(), Some(own)).await,
+        Status::Ready
+    );
+    assert_eq!(
+        start("synthetic-npx".into(), None).await,
+        missing("synthetic-npx")
+    );
+    let gone = text("bin/synthetic-gone");
+    assert_eq!(start(gone.clone(), None).await, missing(&gone));
+    f.shutdown().await;
+}
+
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn cancelled_stdio_initialization_is_reaped_even_when_the_save_waiter_is_dropped() {

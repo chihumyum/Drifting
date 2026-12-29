@@ -276,7 +276,7 @@ F4 做好了 `dr-editor`（编辑器经工作区的编辑会话改正文、落�
 2. **`todo.project`：把正文里打的 TODO 标记投成待办。** 编辑器找到段首的 `TODO` / `待办` 标记，变了就把整份清单交过来：`{ doc, markers: [{ block, task }], editing }`。规则照旧版 `useTodoAutoParse`：
    - 新标记 → 建一条待办，id 是 `CommentId::for_projection(Marker, 文档, 块)`，所以两台设备投同一个标记得到的是同一个实体；正文是标记后面的任务，空的用旧版的「（此处待办）」；作者是本人、来源 manual。
    - 作者还在这一段里打字（`editing`）→ 先不建，等作者离开这一段；这一段已有的待办照留。
-   - 标记的文字改了 → 不动待办（作者可能在侧栏里改过它）。
+   - 标记的文字改了 → 不动待办（作者可能在侧栏里改过它）。（2026-12-29 改了：待办跟着改，在侧栏里改过字的才不动，见 `kernel-v5.md` 第 19 节。）
    - 标记没了、或者整段删了 → 删掉**未解决的**待办；已解决的冻结，标记没了也留着，标记再出现也不再建。
    - 清单里有、正文里已经没有的段（清单过时了）→ 不建。
    - **一处旧版没有、新版必须补的：别的设备先收到书目、后收到正文。** 同步时书目文档和正文文档是分开到的。A 设备上作者把一段改成 TODO 并投出了待办；B 设备先收到了书目（有这条待办）、正文还是旧的（没有这个标记），B 的编辑器一核对就会把它当成「标记没了」删掉。所以投出待办时把当时正文的版本（每台设备各写到了第几个操作）记在待办的 metadata 里；B 只有在自己的正文也包含这个版本以后才删，之前只把它列进结果的 `waiting`。有测试。
@@ -470,6 +470,7 @@ quit::before_quit(cx, move |_| {
 | 正文写完、书目还没写（`after_prose`） | 一篇没人认领的正文文档 | 不显示（`PROSE-OWNER`），重开后也一样 | `a_failure_after_the_prose_leaves_only_an_orphan` |
 | 书目事务做到一半（`in_book`，比如彻底删章节时关系删完了、章节还没删） | 前一半已经提交 | 两半各自都是能读的状态；重开后读出来和之前一样；再执行一次就做完 | `a_failure_inside_the_book_commit_keeps_what_was_applied` |
 | F2 追加失败（磁盘满） | 改动留在持有者内存里，F2 在下一次写之前补存；事件和缓存等到补存时才更新 | 补存后两次改动都在，重开也在 | `a_failed_store_append_is_retried_by_the_next_write` |
+| 别的程序占着库（2026-12-29） | 打字、撤销不等它：字留在持有者内存里，每 250 ms 试存一次；发 `WsEvent::SaveWaits`，约一秒后还没存上，窗口底部写「另一个程序正在使用资料库」，一直到存上 | 放开以后全部按写的先后存进去 | `dr-store` 的 `what_an_editor_shows_does_not_wait_for_another_program`、`dr-view-page` 的 `typing_goes_on_while_another_program_has_the_library` |
 | 日志写失败（`journal`） | 文档改动已经落盘，没有撤销项 | 命令照样成功，结果里 `undo` 为空 | `a_failed_journal_write_keeps_the_change_without_undo` |
 
 另外，命令返回时改动已经落盘：不冲刷直接关库再开，读出来完全一样（`every_commit_is_durable_when_the_command_returns`）。

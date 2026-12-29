@@ -1583,6 +1583,75 @@ fn an_entry_sheet_widens_until_it_touches_the_columns(cx: &mut TestAppContext) {
     assert_eq!(s.left(), px(20.0));
 }
 
+/// The buttons at the paper's bottom right lie on most of the paper's ground
+/// where the paper reaches under them, light and dark, so the text there is
+/// not read through them; beside it they stay clear glass on the desk
+/// (X-jny-15).
+#[gpui::test]
+fn the_corners_buttons_cover_the_text_under_them(cx: &mut TestAppContext) {
+    let (_dir, lib, view, cx) = setup(cx);
+    cx.simulate_resize(size(px(1600.0), px(900.0)));
+    let (target, body) = long_chapter(&lib, &view, cx);
+    view.update(cx, |ws, cx| ws.open(target.clone(), Open::KEEP, cx));
+    settle(&view, cx, &target, body);
+    // The parts of the corner on the paper's ground, as drawn.
+    let covered = |cx: &mut VisualTestContext| -> Vec<Bounds<Pixels>> {
+        cx.update(|window, cx| {
+            let theme = dr_ui::Theme::of(window, cx);
+            let ground = theme.palette.page.alpha(dr_ui::components::PILL_COVER);
+            let scale = window.scale_factor();
+            let quads = window.painted_quads().into_iter();
+            quads
+                .filter(|q| q.background == gpui::solid_background(ground))
+                .map(|q| {
+                    let shown = q.bounds.intersect(&q.content_mask.bounds);
+                    shown.map(|v| px(v.0 / scale))
+                })
+                .collect()
+        })
+    };
+    let set_width = |cx: &mut VisualTestContext, w: f64| {
+        cx.update(|_, cx| {
+            Settings::update(cx, |f| f.set(registry::PAGE_WIDTH, json!(w), None)).unwrap()
+        });
+        draw(cx);
+        draw(cx);
+    };
+    for theme in ["light", "dark"] {
+        cx.update(|_, cx| {
+            Settings::update(cx, |f| f.set(registry::THEME, json!(theme), None)).unwrap()
+        });
+        // Room beside the paper: the corner stands on the desk.
+        set_width(cx, 720.0);
+        let sheet = bounds(cx, "v3-sheet-mod-prose");
+        let corner = bounds(cx, "paper-corner");
+        assert!(corner.left() > sheet.right(), "{corner:?} {sheet:?}");
+        let on_corner = |cx: &mut VisualTestContext| -> Vec<Bounds<Pixels>> {
+            let all = covered(cx).into_iter();
+            all.filter(|b| corner.contains(&b.center())).collect()
+        };
+        assert_eq!(on_corner(cx), [], "{theme}: bare glass on the desk");
+        // The paper reaches under it, to its last button.
+        set_width(cx, 1600.0);
+        assert!(bounds(cx, "v3-sheet-mod-prose").right() > corner.right());
+        let at = on_corner(cx);
+        let bare = |mut points: Vec<gpui::Point<Pixels>>| {
+            points.retain(|point| !at.iter().any(|part| part.contains(point)));
+            points.len()
+        };
+        let middle = corner.center();
+        let across = 0..f32::from(corner.size.width) as usize;
+        let across = across.map(|x| point(corner.left() + px(x as f32 + 0.5), middle.y));
+        assert!(
+            bare(across.collect()) <= 8,
+            "{theme}: every button, not the gap between them: {corner:?} {at:?}"
+        );
+        let down = 0..f32::from(corner.size.height) as usize;
+        let down = down.map(|y| point(middle.x, corner.top() + px(y as f32 + 0.5)));
+        assert_eq!(bare(down.collect()), 0, "{theme}: {corner:?} {at:?}");
+    }
+}
+
 /// X-win2-2: 6 px of handle, of which the half past the column was cut off.
 #[gpui::test]
 fn a_column_is_dragged_by_either_half_of_its_handle(cx: &mut TestAppContext) {

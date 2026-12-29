@@ -34,6 +34,8 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
+# Which way Arabic and Hebrew run in the PDF's lines (UAX #9).
+unicode-bidi.workspace = true
 unicode-segmentation.workspace = true
 zip.workspace = true
 

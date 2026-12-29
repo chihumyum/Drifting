@@ -210,7 +210,7 @@ impl ProseEditor {
         self.reset_blink(cx);
         window.notify_text_input_changed(&self.focus);
         for &chapter in touched {
-            cx.emit(EditorEvent::Edited { chapter });
+            self.written(chapter, cx);
         }
         self.emit_selection_changed(cx);
         cx.notify();

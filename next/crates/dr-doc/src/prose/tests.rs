@@ -253,6 +253,28 @@ fn a_long_text_goes_in_in_time_with_its_length() {
     );
 }
 
+/// One paragraph as long as a novel (its lines came in as line breaks): the
+/// document's thread looks for its ends at every key, and each was found in
+/// time with the length squared (X-exp-8).
+#[test]
+fn the_ends_of_a_very_long_paragraph_are_found_in_time_with_its_length() {
+    let mut p = doc("long", 7);
+    let long = "雨下了一夜，灯塔还亮着。".repeat(400_000);
+    let len = long.chars().count();
+    user(&mut p, |t| t.insert_text(0, &long));
+    let view = p.view();
+    let started = std::time::Instant::now();
+    for at in [0, len / 2, len] {
+        assert_eq!(view.paragraph_start(at), 0);
+        assert_eq!(view.next_newline(at), Some(len));
+    }
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(10),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
 #[test]
 fn undo_of_a_merge_restores_both_ids() {
     let mut p = doc("u", 7);

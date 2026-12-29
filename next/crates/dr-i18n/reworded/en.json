@@ -10,6 +10,9 @@
     "agent": {
       "mcpAccess": {
         "local": "Local access only. Keep Drifting open; access pauses while you are on All projects. Revoking a connection immediately blocks new requests; committed changes remain."
+      },
+      "extensions": {
+        "command": "Command, or absolute executable path"
       }
     },
     "editor": {

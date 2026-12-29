@@ -222,6 +222,7 @@ impl Projects {
             let counts = match event {
                 WsEvent::Book(_) | WsEvent::Stats(_) => true,
                 WsEvent::SaveFailed(_)
+                | WsEvent::SaveWaits(_)
                 | WsEvent::Checkpoints(_)
                 | WsEvent::Layout(_)
                 | WsEvent::Rescued(_) => false,

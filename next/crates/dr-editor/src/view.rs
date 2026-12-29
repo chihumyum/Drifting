@@ -484,7 +484,10 @@ impl ChapterEditor {
                 // content: a writing day or a saved checkpoint changes none.
                 WsEvent::Book(_) => Some(Notice::Book),
                 WsEvent::Removed(_) => Some(Notice::Book),
-                WsEvent::Local(c) if c.table == dr_store::asset::FILE_TABLE => {
+                // A file went, came back, or is new here.
+                WsEvent::Local(c)
+                    if c.table == dr_store::asset::FILE_TABLE || c.table == "asset" =>
+                {
                     Some(Notice::File(c.key.clone()))
                 }
                 _ => None,
@@ -1005,7 +1008,7 @@ impl crate::prose_files::FileView for ChapterEditor {
 enum Notice {
     Prose,
     Book,
-    /// A file of this asset went or came back.
+    /// A file of this asset went, came back, or is new here.
     File(String),
 }
 

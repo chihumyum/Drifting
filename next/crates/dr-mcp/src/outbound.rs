@@ -2,6 +2,7 @@
 mod catalog;
 mod destination;
 mod http;
+mod path;
 mod policy;
 mod stdio;
 mod storage;
@@ -10,6 +11,7 @@ mod tests;
 mod tracked;
 mod types;
 
+pub use path::NOT_FOUND;
 pub use policy::{GrantScope, RevokeReason, Revoked, ToolGrant, ToolLevel, ToolRules};
 pub use types::*;
 
@@ -833,7 +835,11 @@ impl Manager {
             let fence=Fence {stale:slot.stale.clone(),manager:Arc::downgrade(&self.0)};
             let mut connection=match &slot.record.info.transport {
                 TransportConfig::Stdio{command,args,cwd,..}=> {
-                    let (transport,_process)=stdio::spawn(command,args,cwd.as_deref(),&values,self.0.runtime.clone()).await?;
+                    // Dropped halfway it ends the shell it asks.
+                    let (transport,_process)=tokio::select! {
+                        _=self.0.cancel.cancelled()=>return Err("MCP connection cancelled".to_owned()),
+                        started=stdio::spawn(command,args,cwd.as_deref(),&values,self.0.runtime.clone())=>started?,
+                    };
                     let (transport,cleanup)=tracked::Tracked::new(transport,self.0.runtime.clone(),CancellationToken::new());
                     let result=tokio::select! {
                         _=self.0.cancel.cancelled()=>Err("MCP connection cancelled".to_owned()),

@@ -119,7 +119,8 @@ impl ParagraphRuns {
             if end < n {
                 // Cut where a word starts, if one does in the second half.
                 let floor = at + RUN_CHARS / 2;
-                if let Some(&w) = words.iter().rev().find(|&&w| w > floor && w <= end) {
+                let last = words[..words.partition_point(|&w| w <= end)].last();
+                if let Some(&w) = last.filter(|&&w| w > floor) {
                     end = w;
                 }
             }
@@ -155,10 +156,12 @@ impl ParagraphRuns {
             value.push('\n');
             lengths.push(1);
         }
-        let words: Vec<u8> = self
-            .words
+        // Looked up, not filtered: a very long paragraph has as many rows as
+        // it has words to go through.
+        let from = self.words.partition_point(|&w| w < range.start);
+        let words: Vec<u8> = self.words[from..]
             .iter()
-            .filter(|&&w| w >= range.start && w < range.end)
+            .take_while(|&&w| w < range.end)
             .map(|&w| (w - range.start) as u8)
             .collect();
         let mut node = Node::new(Role::TextRun);

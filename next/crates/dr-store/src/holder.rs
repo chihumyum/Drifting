@@ -18,6 +18,11 @@
 //! and a deriver is configured, it brings the document's derived index up to
 //! date from the Loro diffs it collected.
 //!
+//! What the author writes in an open editor ([`DocHandle::write_shown`]) is
+//! on the screen at once, so it does not wait out another program that has
+//! the library: the operations stay in the document, the editor is answered,
+//! and the holder stores them as soon as it can, before anything else.
+//!
 //! Every append is a single SQLite transaction holding the update row, the
 //! document's new head and the library's write counter, plus whatever must
 //! not be separated from it: due history labels, an Agent write's settlement
@@ -33,7 +38,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, Weak};
 use std::thread::JoinHandle;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use loro::event::{Diff, DiffEvent, MapDelta};
 use loro::{
@@ -83,6 +88,11 @@ struct Extras {
     /// For a sync import: what the server is now known to have.
     remote: Option<VersionVector>,
 }
+
+/// How long what the author sees waits for another program that has the
+/// library, and how soon it is tried again after that.
+const SHOWN_PATIENCE: Duration = Duration::from_millis(250);
+const TRY_AGAIN: Duration = Duration::from_millis(250);
 
 /// Loro diffs collected since the last derivation is capped; past it the
 /// deriver starts from scratch.
@@ -292,6 +302,8 @@ enum Msg {
     Write {
         origin: Origin,
         agent: Option<AgentWrite>,
+        /// An editor shows what it does ([`DocHandle::write_shown`]).
+        shown: bool,
         job: Box<dyn WriteJob>,
     },
     Flush(Sender<Result<()>>),
@@ -507,7 +519,7 @@ impl DocHandle {
         F: FnOnce(&LoroDoc) -> R + Send + 'static,
         R: Send + 'static,
     {
-        self.submit_inner(origin, None, f)
+        self.submit_inner(origin, None, false, f)
     }
 
     /// Queue an Agent write: origin and commit message
@@ -518,7 +530,7 @@ impl DocHandle {
         F: FnOnce(&LoroDoc) -> R + Send + 'static,
         R: Send + 'static,
     {
-        self.submit_inner(agent.origin(), Some(agent), f)
+        self.submit_inner(agent.origin(), Some(agent), false, f)
     }
 
     /// [`Self::submit_agent`] and wait.
@@ -558,6 +570,7 @@ impl DocHandle {
         &self,
         origin: Origin,
         agent: Option<AgentWrite>,
+        shown: bool,
         f: F,
     ) -> Result<PendingWrite<R>>
     where
@@ -568,6 +581,7 @@ impl DocHandle {
         self.send(Msg::Write {
             origin,
             agent,
+            shown,
             job: Box::new(Job {
                 f: Some(f),
                 out: None,
@@ -596,6 +610,22 @@ impl DocHandle {
         R: Send + 'static,
     {
         self.submit(origin, f)?.wait()
+    }
+
+    /// [`Self::write`] by the author, in an editor that shows the document.
+    /// While another program has the library this does not wait for it: the
+    /// answer is an error for which [`StoreError::is_in_use_elsewhere`]
+    /// holds, `f` has run and its edits are in the document
+    /// ([`Self::has_unpersisted`]), and the holder stores them, in order and
+    /// before anything else, once it can. More of the author's own writes are
+    /// taken meanwhile; anyone else's are refused, as after any append that
+    /// failed.
+    pub fn write_shown<R, F>(&self, f: F) -> Result<(R, Committed)>
+    where
+        F: FnOnce(&LoroDoc) -> R + Send + 'static,
+        R: Send + 'static,
+    {
+        self.submit_inner(Origin::User, None, true, f)?.wait()
     }
 
     /// Import updates from elsewhere (sync), persist what was applied and
@@ -749,6 +779,8 @@ pub(crate) struct Holder {
     /// Operations whose append failed. They are retried on their own, with
     /// their label, before anything else runs, so a row never mixes origins.
     unpersisted: Option<Unpersisted>,
+    /// They wait for another program that has the library.
+    held_up: bool,
     kind: String,
     book_id: Option<String>,
     /// The book document whose version history labels record.
@@ -871,6 +903,7 @@ impl Holder {
             labelled_writes: false,
             import_since_idle: false,
             unpersisted: None,
+            held_up: false,
             kind,
             book_id,
             book_doc,
@@ -922,10 +955,12 @@ impl Holder {
             let now = Instant::now();
             (now + derive_idle, now + idle)
         };
+        let mut again_at = Instant::now();
         loop {
             let next = [
                 self.derive_due().then_some(derive_at),
                 self.maintenance_due().then_some(maintain_at),
+                self.held_up.then_some(again_at),
             ]
             .into_iter()
             .flatten()
@@ -935,6 +970,10 @@ impl Holder {
                     Ok(msg) => msg,
                     Err(RecvTimeoutError::Timeout) => {
                         let now = Instant::now();
+                        if self.held_up && now >= again_at {
+                            let _ = self.retry_unpersisted();
+                            again_at = Instant::now() + TRY_AGAIN;
+                        }
                         if self.derive_due() && now >= derive_at {
                             self.derive_when_idle();
                             derive_at = now + derive_idle;
@@ -955,13 +994,15 @@ impl Holder {
             let now = Instant::now();
             derive_at = now + derive_idle;
             maintain_at = now + idle;
+            again_at = now + TRY_AGAIN;
             match msg {
                 Msg::Write {
                     origin,
                     agent,
+                    shown,
                     mut job,
                 } => {
-                    let result = self.write(&origin, agent, &mut *job);
+                    let result = self.write(&origin, agent, shown, &mut *job);
                     job.finish(result);
                 }
                 Msg::Reserve(request) => self.reserve(request),
@@ -986,11 +1027,11 @@ impl Holder {
                     let _ = done.send(self.import_batch(&origin, &updates));
                 }
                 Msg::Run(f) => {
-                    let _ = self.settle();
+                    let _ = self.settle_for_a_read();
                     if !f(&self.doc) {
                         log::error!("{}: a read panicked", self.doc_id);
                     }
-                    let _ = self.settle();
+                    let _ = self.settle_for_a_read();
                 }
                 Msg::Compact(done) => {
                     let _ = done.send(self.compact());
@@ -1017,12 +1058,14 @@ impl Holder {
         count > 0 && (count >= policy.max_updates || bytes >= policy.max_bytes)
     }
 
+    /// (While something waits for another program, only that is tried.)
     fn maintenance_due(&self) -> bool {
-        self.compaction_due() || self.import_since_idle || self.unpersisted.is_some()
+        !self.held_up
+            && (self.compaction_due() || self.import_since_idle || self.unpersisted.is_some())
     }
 
     fn derive_due(&self) -> bool {
-        self.index_dirty && self.lib.options.deriver.is_some()
+        !self.held_up && self.index_dirty && self.lib.options.deriver.is_some()
     }
 
     fn derive_when_idle(&mut self) {
@@ -1121,6 +1164,15 @@ impl Holder {
     /// commit and store what was written outside the holder. On failure the
     /// caller must not add operations of its own.
     fn settle(&mut self) -> Result<()> {
+        if let Some((origin, extras)) = self.unpersisted.clone() {
+            self.persist(&origin, extras)?;
+        }
+        self.absorb_outside()
+    }
+
+    /// [`Self::settle`] for a read, which adds nothing: it does not wait for
+    /// another program.
+    fn settle_for_a_read(&mut self) -> Result<()> {
         self.retry_unpersisted()?;
         self.absorb_outside()
     }
@@ -1147,22 +1199,49 @@ impl Holder {
     }
 
     /// Append operations whose earlier append failed, under their own origin
-    /// and with the label that was due with them.
+    /// and with the label that was due with them. Those that wait for another
+    /// program are only tried.
     fn retry_unpersisted(&mut self) -> Result<()> {
         if let Some((origin, extras)) = self.unpersisted.clone() {
-            self.persist(&origin, extras)?;
+            let patience = self.held_up.then_some(Duration::ZERO);
+            self.persist_within(&origin, extras, patience)?;
         }
         Ok(())
+    }
+
+    /// Whether what waits for another program is the author's own writing,
+    /// and nothing else is in the document: more of it can go with it.
+    fn author_waits(&self) -> bool {
+        self.held_up
+            && self.doc.get_pending_txn_len() == 0
+            && matches!(
+                &self.unpersisted,
+                Some((
+                    Origin::User,
+                    Extras {
+                        pre_label: None,
+                        settlement: None,
+                        remote: None,
+                    },
+                ))
+            )
     }
 
     fn write(
         &mut self,
         origin: &Origin,
         agent: Option<AgentWrite>,
+        shown: bool,
         job: &mut dyn WriteJob,
     ) -> Result<Committed> {
-        // Refuse new edits while earlier ones cannot be stored.
-        self.settle()?;
+        let patience = if shown && self.author_waits() {
+            // It goes into the row of what the author wrote before it.
+            Some(Duration::ZERO)
+        } else {
+            // Refuse new edits while earlier ones cannot be stored.
+            self.settle()?;
+            shown.then_some(SHOWN_PATIENCE)
+        };
         let before = self.doc.oplog_frontiers();
         let mut options = CommitOptions::new().origin(&origin.to_string());
         if let Some(message) = origin.commit_message() {
@@ -1186,7 +1265,7 @@ impl Holder {
             settlement: agent.map(|a| (a, before)),
             remote: None,
         };
-        let committed = self.persist(origin, extras)?;
+        let committed = self.persist_within(origin, extras, patience)?;
         if !ok {
             log::error!("{}: a {origin} write panicked", self.doc_id);
         }
@@ -1386,11 +1465,31 @@ impl Holder {
     /// events. On failure nothing advances: the operations stay in memory and
     /// go out with the next append, and their events wait for it.
     fn persist(&mut self, origin: &Origin, extras: Extras) -> Result<Committed> {
-        let result = self.append(origin, extras.clone());
+        self.persist_within(origin, extras, None)
+    }
+
+    /// [`Self::persist`], waiting for another program that has the library
+    /// no longer than `patience` (`None`: as long as any write does).
+    fn persist_within(
+        &mut self,
+        origin: &Origin,
+        extras: Extras,
+        patience: Option<Duration>,
+    ) -> Result<Committed> {
+        let result = self.append(origin, extras.clone(), patience);
         match &result {
-            Ok(_) => self.unpersisted = None,
+            Ok(_) => {
+                self.unpersisted = None;
+                if std::mem::take(&mut self.held_up) {
+                    log::info!("{}: stored what waited", self.doc_id);
+                }
+            }
             Err(e) => {
-                log::error!("{}: appending a {origin} update failed: {e}", self.doc_id);
+                let held_up = e.is_in_use_elsewhere();
+                if !(held_up && self.held_up) {
+                    log::error!("{}: appending a {origin} update failed: {e}", self.doc_id);
+                }
+                self.held_up = held_up;
                 if self.unpersisted.is_none() {
                     self.unpersisted = Some((origin.clone(), extras));
                 }
@@ -1402,7 +1501,12 @@ impl Holder {
         result
     }
 
-    fn append(&mut self, origin: &Origin, extras: Extras) -> Result<Committed> {
+    fn append(
+        &mut self,
+        origin: &Origin,
+        extras: Extras,
+        patience: Option<Duration>,
+    ) -> Result<Committed> {
         let vv = self.doc.oplog_vv();
         let frontiers = self.doc.oplog_frontiers();
         if vv == self.last_vv {
@@ -1443,7 +1547,10 @@ impl Holder {
             )));
         }
         {
-            let conn = self.lib.writer();
+            let conn = match patience {
+                Some(patience) => self.lib.writer_within(patience)?,
+                None => self.lib.writer(),
+            };
             let tx = conn.unchecked_transaction()?;
             if !self.registered {
                 crate::purge::check_creatable(&tx, &self.doc_id, self.book_id.as_deref())?;

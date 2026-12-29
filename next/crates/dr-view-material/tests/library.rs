@@ -1378,3 +1378,46 @@ fn on_a_phone_a_tapped_card_opens_the_file_and_no_sheet(cx: &mut TestAppContext)
     assert!(panel.read_with(cx, |p, _| p.sheet_asset().is_none()));
     assert!(cx.debug_bounds("peek-sheet").is_none());
 }
+
+/// DST-005: a picture whose file is no longer on the disk says so instead of
+/// looking as if it were still coming, until the file is there again.
+#[gpui::test]
+fn a_file_gone_from_the_disk_is_said_to_be_gone(cx: &mut TestAppContext) {
+    let e = env();
+    cx.update(|cx| {
+        let mut settings = SettingsFile::in_memory();
+        settings
+            .set(
+                dr_shell::settings::registry::UI_LOCALE,
+                "zh-CN".into(),
+                None,
+            )
+            .unwrap();
+        let services = Services {
+            library: Some(e.ws.clone()),
+            ..Services::default()
+        };
+        dr_shell::init(info(), services, settings, cx);
+    });
+    let source = file(&e, "灯塔.png", dr_testkit::media::png(60, 40));
+    let import = || {
+        dr_view_material::import::import_paths(&e.ws, &e.book, None, std::slice::from_ref(&source))
+    };
+    let id = import().imported[0].material.clone();
+    let folder = {
+        let stored = e.ws.library().asset(&id, dr_store::asset::Variant::Source);
+        stored.unwrap().unwrap().path.parent().unwrap().to_owned()
+    };
+    for kept in std::fs::read_dir(&folder).unwrap() {
+        std::fs::remove_file(kept.unwrap().path()).unwrap();
+    }
+    let (panel, mut vcx) = open(cx, &e);
+    let says = |cx: &mut VisualTestContext| {
+        let info = materials(&e)[0].clone();
+        panel.read_with(cx, |p, cx| p.subline_of(&info, cx).to_string())
+    };
+    wait_for(&mut vcx, |cx| says(cx) == "图片 · 文件不在了");
+    // Put in again, the same file is the library's once more.
+    assert_eq!(import().imported[0].material, id);
+    wait_for(&mut vcx, |cx| says(cx) == "图片");
+}

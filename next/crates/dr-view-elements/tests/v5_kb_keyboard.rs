@@ -907,6 +907,190 @@ fn undo_after_a_question_over_the_text_takes_that_back_first(cx: &mut TestAppCon
     filled(cx, 1, "nothing else of the book's");
 }
 
+/// The comments of `book`: `id status words`, in the order they are listed.
+fn comments(lib: &Workspace, book: &str) -> Vec<(String, String, String)> {
+    let read = |c: &Value, key: &str| c[key].as_str().unwrap().to_owned();
+    call(lib, "comment.list", json!({"book": book}))
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| {
+            let words = c["body"]["text"].as_str().unwrap().to_owned();
+            (read(c, "id"), read(c, "status"), words)
+        })
+        .collect()
+}
+
+/// Writes `words` as a comment on the first two characters of `id`'s text,
+/// from its composer over the page.
+fn comment_on(ws: &Entity<Shell>, cx: &mut VisualTestContext, id: &str, words: &str) {
+    cx.update(|window, cx| {
+        let page = ws.read(cx).editor_of(&entry(id)).unwrap();
+        let prose = page.read(cx).editor().clone();
+        prose.update(cx, |p, cx| p.select(0, 0..2, window, cx));
+    });
+    pump(cx);
+    cx.dispatch_action(dr_shell::NewComment);
+    wait(ws, cx, "the composer", |w, _| w.composer.is_some());
+    let composer = ws.read_with(cx, |w, _| w.composer.as_ref().unwrap().view().clone());
+    assert!(!entry_text_has_keys(ws, cx, id));
+    composer.update(cx, |c, cx| {
+        c.set_text(words, cx);
+        c.save(cx);
+    });
+    wait(ws, cx, "it is written", |w, _| w.composer.is_none());
+    pump(cx);
+    assert!(entry_text_has_keys(ws, cx, id), "the author types on");
+}
+
+/// ⌘Z right after a comment takes the comment back, not the words written
+/// before it, and ⇧⌘Z brings each back in the order they went (X-exp-9).
+#[gpui::test]
+fn undo_after_a_comment_takes_the_comment_back_first(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = seed();
+    let one = ids(&lib, &book).ch[0].clone();
+    let (ws, cx) = open(cx, &lib, &book);
+    write_on_entry_page(&ws, cx, &one, 0);
+    let empty = stored(&lib, &one);
+    let listed = comments(&lib, &book).len();
+    cx.simulate_input("先写的。");
+    pump(cx);
+    let written = format!("先写的。{empty}");
+    assert_eq!(stored(&lib, &one), written);
+    comment_on(&ws, cx, &one, "这里要改");
+    let is = |cx: &mut VisualTestContext, more: usize, text: &str, what: &str| {
+        let (lib, book, one, text) = (lib.clone(), book.clone(), one.clone(), text.to_owned());
+        wait_until(cx, what, move |_| {
+            comments(&lib, &book).len() == listed + more && stored(&lib, &one) == text
+        });
+        pump(cx);
+    };
+    is(cx, 1, &written, "a comment");
+    keys(cx, "secondary-z");
+    is(cx, 0, &written, "the comment went first");
+    keys(cx, "secondary-z");
+    is(cx, 0, &empty, "then the words");
+    keys(cx, "secondary-shift-z");
+    is(cx, 0, &written, "the words come back first");
+    keys(cx, "secondary-shift-z");
+    is(cx, 1, &written, "then the comment");
+    // Written on after it, ⌘Z is the text's.
+    cx.update(|window, cx| {
+        let page = ws.read(cx).editor_of(&entry(&one)).unwrap();
+        let prose = page.read(cx).editor().clone();
+        prose.update(cx, |p, cx| p.select(0, 0..0, window, cx));
+    });
+    cx.simulate_input("接着写，");
+    pump(cx);
+    is(cx, 1, &format!("接着写，{written}"), "written on");
+    keys(cx, "secondary-z");
+    is(cx, 1, &written, "the words were the last thing done");
+}
+
+/// The same for what is done to a comment in the review beside the page:
+/// resolved, a checklist item ticked, its words changed; the author goes
+/// back to the text and presses ⌘Z.
+#[gpui::test]
+fn undo_after_the_review_takes_what_was_done_there_back_first(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = seed();
+    let one = ids(&lib, &book).ch[0].clone();
+    let doc = format!("body:{one}/{BODY}");
+    // Only the two below in the review, both in sight.
+    for (id, ..) in comments(&lib, &book) {
+        call(&lib, "comment.delete", json!({"book": book, "id": id}));
+    }
+    call(
+        &lib,
+        "module.set_prose",
+        json!({"book": book, "owner": one, "module": BODY, "paragraphs": [
+            {"text": "雨还在下。"},
+            {"text": "检查道具", "list": "task", "checked": false},
+        ]}),
+    );
+    call(&lib, "comment.project", json!({"doc": doc, "tasks": []}));
+    let made = call(
+        &lib,
+        "comment.create",
+        json!({"book": book, "target": {"kind": "entry", "id": one}, "module": BODY,
+               "range": [0, 2], "body": "这里要改"}),
+    );
+    let comment = made["id"].as_str().unwrap().to_owned();
+    let task = comments(&lib, &book)
+        .into_iter()
+        .find(|c| c.2 == "检查道具")
+        .expect("the item's comment")
+        .0;
+    let (ws, cx) = open(cx, &lib, &book);
+    write_on_entry_page(&ws, cx, &one, 0);
+    let before = stored(&lib, &one);
+    if !ws.read_with(cx, |w, _| w.right.open) {
+        ws.update_in(cx, |w, window, cx| w.toggle_right(window, cx));
+    }
+    cx.simulate_input("先写的。");
+    pump(cx);
+    let written = format!("先写的。{before}");
+    assert_eq!(stored(&lib, &one), written);
+
+    let drawn = |cx: &mut VisualTestContext, selector: String| {
+        let selector: &'static str = Box::leak(selector.into_boxed_str());
+        wait_until(cx, selector, |cx| cx.debug_bounds(selector).is_some());
+        wait_until(cx, "it stands still", |cx| {
+            let at = cx.debug_bounds(selector);
+            pump(cx);
+            at.is_some() && at == cx.debug_bounds(selector)
+        });
+        cx.debug_bounds(selector).unwrap().center()
+    };
+    let is = |cx: &mut VisualTestContext, id: &str, status: &str, words: &str, text: &str| {
+        let (lib, book, one) = (lib.clone(), book.clone(), one.clone());
+        let want = (id.to_owned(), status.to_owned(), words.to_owned());
+        let text = text.to_owned();
+        wait_until(cx, &format!("{want:?} {text}"), move |_| {
+            comments(&lib, &book).contains(&want) && stored(&lib, &one) == text
+        });
+        pump(cx);
+    };
+    let back_to_the_text = |cx: &mut VisualTestContext| {
+        let caret = cx.update(|_, cx| {
+            let page = ws.read(cx).editor_of(&entry(&one)).unwrap();
+            page.read(cx).editor().read(cx).caret_bounds().unwrap()
+        });
+        click(cx, caret.center(), 1);
+        assert!(entry_text_has_keys(&ws, cx, &one));
+    };
+    for (id, words) in [(&comment, "这里要改"), (&task, "检查道具")] {
+        if id == &task {
+            let folded = drawn(cx, "review-primary-tasks".to_owned());
+            click(cx, folded, 1);
+        }
+        let ring = drawn(cx, format!("review-primary-card-check-{id}"));
+        click(cx, ring, 1);
+        is(cx, id, "resolved", words, &written);
+        back_to_the_text(cx);
+        keys(cx, "secondary-z");
+        is(cx, id, "open", words, &written);
+        keys(cx, "secondary-shift-z");
+        is(cx, id, "resolved", words, &written);
+        keys(cx, "secondary-z");
+        is(cx, id, "open", words, &written);
+    }
+    // The comment's words, saved as the author leaves them for the text.
+    let toggle = drawn(cx, format!("review-primary-card-toggle-{comment}"));
+    click(cx, toggle, 1);
+    let words = drawn(cx, "review-card-inline-body".to_owned());
+    click(cx, words, 1);
+    drawn(cx, "review-sheet-editor".to_owned());
+    keys(cx, "secondary-a");
+    cx.simulate_input("改短一点");
+    pump(cx);
+    back_to_the_text(cx);
+    is(cx, &comment, "open", "改短一点", &written);
+    keys(cx, "secondary-z");
+    is(cx, &comment, "open", "这里要改", &written);
+    keys(cx, "secondary-z");
+    is(cx, &comment, "open", "这里要改", &before);
+}
+
 fn undo_after_a_button_beside_the_text(order: [usize; 2], cx: &mut TestAppContext) {
     let (_dir, lib, book) = seed();
     let modules = [
