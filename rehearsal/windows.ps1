@@ -27,7 +27,16 @@ function Assert($Ok, [string]$What) {
 function Stop-Drifting([int]$Id) { [W]::Quit([uint32]$Id) }
 function Wait-Log([string]$Text, [int]$Seconds, [string]$Folder = "$Own\logs") {
   for ($n = 0; $n -lt $Seconds; $n++) {
-    if (Select-String -Path "$Folder\*" -SimpleMatch $Text -ErrorAction SilentlyContinue) { return $true }
+    # 文件夹还没建时 Select-String 会直接报错退出，SilentlyContinue 也拦不住
+    if ((Test-Path $Folder) -and (Select-String -Path "$Folder\*" -SimpleMatch $Text -ErrorAction SilentlyContinue)) { return $true }
+    Start-Sleep 1
+  }
+  $false
+}
+function Wait-NewLibrary([int]$Seconds) {
+  for ($n = 0; $n -lt $Seconds; $n++) {
+    try { $id = (Get-Content -Raw "$Own\libraries.json" | ConvertFrom-Json).activeId } catch { $id = 'local' }
+    if ($id -and $id -ne 'local') { return $true }
     Start-Sleep 1
   }
   $false
