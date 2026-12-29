@@ -20,7 +20,7 @@
 //!   and it gives up at its time limit;
 //! - Strict silence (zero network requests) in local-only mode or when signed out.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
@@ -237,6 +237,8 @@ struct SharedQueue {
     flushed: bool,
     manual_retry_requested: bool,
     holder_released: bool,
+    /// Attachments about to be shown, to be looked at.
+    shown: BTreeSet<String>,
     /// Another device committed something.
     news: bool,
     /// Whether the App is in front, and whether that changed.
@@ -256,6 +258,7 @@ impl Default for SharedQueue {
             flushed: false,
             manual_retry_requested: false,
             holder_released: false,
+            shown: BTreeSet::new(),
             news: false,
             foreground: true,
             foreground_changed: false,
@@ -379,6 +382,7 @@ impl Drop for ActiveGeneration {
         if self.quota_gate.is_some() {
             self.library.set_asset_gate(None);
         }
+        self.library.set_asset_watch(None);
     }
 }
 
@@ -853,6 +857,10 @@ enum NextStep {
     },
     /// Say how much waits: paused, no cycle does.
     Count,
+    /// Look at the files of an attachment about to be shown.
+    Look {
+        asset: String,
+    },
 }
 
 /// Waits for the next thing to do. A cycle it decides on is `running` before
@@ -882,6 +890,12 @@ fn next_step(
                 q.running = active.as_ref().map(|g| g.engine.cancel_handle());
             }
             return NextStep::Command(cmd);
+        }
+        // One at a time: a command goes between two of them.
+        if active.as_ref().is_some_and(ActiveGeneration::automatic)
+            && let Some(asset) = q.shown.pop_first()
+        {
+            return NextStep::Look { asset };
         }
         let manual = std::mem::take(&mut q.manual_retry_requested);
         let released = std::mem::take(&mut q.holder_released);
@@ -1050,7 +1064,11 @@ fn worker_loop(
                     shared.set_account(None);
                     drop(outgoing);
                 }
-                lock_queue(&queue).take_edits();
+                {
+                    let mut q = lock_queue(&queue);
+                    q.take_edits();
+                    q.shown.clear();
+                }
 
                 current_mode = mode.clone();
                 match (target, mode) {
@@ -1108,6 +1126,13 @@ fn worker_loop(
                                     gate.gate(Some(asset_refused_relay(&shared))),
                                 ));
                             }
+                            let queue_for_watch = Arc::clone(&queue);
+                            target.library.set_asset_watch(Some(Arc::new(move |asset| {
+                                let mut q = lock_queue(&queue_for_watch);
+                                if q.shown.insert(asset.to_owned()) {
+                                    queue_for_watch.1.notify_one();
+                                }
+                            })));
                             let generation = ActiveGeneration {
                                 target_id: target.id,
                                 library: target.library,
@@ -1236,6 +1261,17 @@ fn worker_loop(
             NextStep::Count => {
                 if let Some(generation) = active.as_ref() {
                     shared.publish(build_active_snapshot(generation));
+                }
+            }
+            NextStep::Look { asset } => {
+                let Some(generation) = active.as_mut() else {
+                    continue;
+                };
+                match generation.engine.check_shown(&generation.library, &asset) {
+                    // After a failure the next try brings it.
+                    Ok(true) => generation.immediate_due |= generation.next_retry_at.is_none(),
+                    Ok(false) => {}
+                    Err(e) => log::warn!("sync: {asset} was not looked at: {e}"),
                 }
             }
             NextStep::RunCycle { manual } => {

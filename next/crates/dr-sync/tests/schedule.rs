@@ -494,3 +494,112 @@ fn it_asks_again_when_the_service_says_and_not_before() {
 fn a_moment_ago() -> u64 {
     u64::try_from(dr_store::now_ms()).unwrap()
 }
+
+/// The stored source of `asset` on `device`.
+fn source_of(device: &Device, asset: &str) -> dr_store::asset::AssetRecord {
+    device
+        .lib
+        .asset(asset, dr_store::asset::Variant::Source)
+        .unwrap()
+        .expect("the attachment")
+}
+
+/// Two devices with the synthetic picture `asset-one`, quiet.
+fn a_picture_on_two_devices(server: &FakeSyncServer) -> (Running, Running) {
+    let a = Running::start(server, patient());
+    a.device.attach("asset-one", b"synthetic picture");
+    until("the upload", || {
+        source_of(&a.device, "asset-one").uploaded_ms.is_some()
+    });
+    let b = Running::start(server, patient());
+    until("the download", || b.device.has_asset("asset-one"));
+    until("both listeners", || server.waiting() == 2);
+    server.forget_requests();
+    (a, b)
+}
+
+/// SYN-021: a picture whose file on this device is not the one recorded
+/// comes down again as soon as a view is about to show it, and once.
+#[test]
+fn a_broken_picture_comes_down_again_when_it_is_shown() {
+    let server = FakeSyncServer::start(TOKEN);
+    let (_a, b) = a_picture_on_two_devices(&server);
+    let path = source_of(&b.device, "asset-one").path;
+    let aside = path.with_extension("bin.damaged");
+
+    // Nothing is wrong with it.
+    b.device.lib.asset_shown("asset-one");
+    sleep(Duration::from_millis(200));
+    assert_eq!(count(&server, "fetch"), 0);
+
+    // Cut short, then other bytes of the same size, then gone.
+    for (times, broken) in [
+        (1, Some(b"synthetic".as_slice())),
+        (2, Some(b"synthetic PICTURE".as_slice())),
+        (3, None),
+    ] {
+        match broken {
+            Some(bytes) => std::fs::write(&path, bytes).unwrap(),
+            None => std::fs::remove_file(&path).unwrap(),
+        }
+        for _ in 0..3 {
+            b.device.lib.asset_shown("asset-one");
+        }
+        let took = until("the right file", || {
+            std::fs::read(&path).is_ok_and(|now| now == b"synthetic picture") && !aside.exists()
+        });
+        assert!(took < Duration::from_secs(5), "{took:?}");
+        b.device.lib.asset_shown("asset-one");
+        sleep(Duration::from_millis(200));
+        assert_eq!(count(&server, "fetch"), times);
+    }
+
+    // Paused, it waits for the author to go on.
+    b.runtime.set_user_paused(true);
+    std::fs::write(&path, b"synthetic").unwrap();
+    b.device.lib.asset_shown("asset-one");
+    sleep(Duration::from_millis(200));
+    assert_eq!(std::fs::read(&path).unwrap(), b"synthetic");
+    b.runtime.set_user_paused(false);
+    until("the right file", || {
+        std::fs::read(&path).is_ok_and(|now| now == b"synthetic picture")
+    });
+}
+
+/// The service has lost it too: it is asked for once, then at the times of
+/// everything that could not be used, however often it is shown. What is
+/// left of it stays beside its place.
+#[test]
+fn a_broken_picture_that_does_not_come_keeps_to_its_times() {
+    let server = FakeSyncServer::start(TOKEN);
+    let (_a, b) = a_picture_on_two_devices(&server);
+    let path = source_of(&b.device, "asset-one").path;
+    server.release_bytes(common::seq_of(&server, "asset-one"));
+    std::fs::write(&path, b"synthetic").unwrap();
+    b.device.lib.asset_shown("asset-one");
+    until("the failed download", || {
+        !b.device.lib.quarantined().unwrap().is_empty()
+    });
+    let asked = count(&server, "fetch");
+    for _ in 0..5 {
+        b.device.lib.asset_shown("asset-one");
+        sleep(Duration::from_millis(60));
+    }
+    assert_eq!(count(&server, "fetch"), asked);
+    assert!(!path.exists());
+    let aside = path.with_extension("bin.damaged");
+    assert_eq!(std::fs::read(aside).unwrap(), b"synthetic");
+}
+
+/// What was never uploaded is only here: nobody has a better one.
+#[test]
+fn a_picture_only_on_this_device_is_left_as_it_is() {
+    let server = FakeSyncServer::start(TOKEN);
+    server.break_route("commit", Some(500));
+    let a = Running::start(&server, patient());
+    let path = a.device.attach("asset-one", b"synthetic picture");
+    std::fs::write(&path, b"synthetic").unwrap();
+    a.device.lib.asset_shown("asset-one");
+    sleep(Duration::from_millis(300));
+    assert_eq!(std::fs::read(&path).unwrap(), b"synthetic");
+}

@@ -825,6 +825,24 @@ fn insert_row(conn: &rusqlite::Connection, r: &AssetRecord, replace: bool) -> Re
 /// library's import, the bundled samples.
 pub type AssetGate = std::sync::Arc<dyn Fn(&Library, &str, u64) -> Result<()> + Send + Sync>;
 
+/// Told the asset whose picture is about to be shown
+/// ([`Library::asset_shown`]).
+pub type AssetWatch = std::sync::Arc<dyn Fn(&str) + Send + Sync>;
+
+/// The table [`LocalChange`] names when a stored variant's file went or came
+/// back while its row stayed: a view that shows it reads it again.
+pub const FILE_TABLE: &str = "asset_file";
+
+/// What a file that is not the one recorded is called once it is set aside
+/// ([`Library::set_asset_file_aside`]), after its own name.
+const ASIDE: &str = ".damaged";
+
+fn aside(path: &Path) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(ASIDE);
+    name.into()
+}
+
 impl Library {
     /// Sets (or, with `None`, removes) the [`AssetGate`].
     pub fn set_asset_gate(&self, gate: Option<AssetGate>) {
@@ -833,6 +851,64 @@ impl Library {
             .asset_gate
             .lock()
             .unwrap_or_else(|e| e.into_inner()) = gate;
+    }
+
+    /// Sets (or, with `None`, removes) the [`AssetWatch`]. The sync runtime
+    /// sets one while the library syncs with Hosted.
+    pub fn set_asset_watch(&self, watch: Option<AssetWatch>) {
+        *self
+            .inner
+            .asset_watch
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = watch;
+    }
+
+    /// A view is about to show `asset_id`. While the library syncs, its files
+    /// are compared with what is recorded, off this thread, and one that is
+    /// not the same is fetched again (SYN-021).
+    pub fn asset_shown(&self, asset_id: &str) {
+        let watch = self
+            .inner
+            .asset_watch
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        if let Some(watch) = watch {
+            watch(asset_id);
+        }
+    }
+
+    /// Whether the file of `record` is byte for byte the one recorded. Reads
+    /// all of it.
+    pub fn asset_file_is_whole(&self, record: &AssetRecord) -> bool {
+        record.has_file()
+            && file_sha256(&record.path).is_ok_and(|(sha256, _)| sha256 == record.sha256)
+    }
+
+    /// Takes the file of `record`, which is not the one recorded, out of the
+    /// way: the variant is missing from now on. It stays beside it until the
+    /// right one is back ([`Self::restore_asset_file`]).
+    pub fn set_asset_file_aside(&self, record: &AssetRecord) -> Result<()> {
+        reject_symlinks(
+            &self.paths().assets,
+            &sanitized_segment(&record.book_id)?,
+            &sanitized_segment(&record.asset_id)?,
+            Some(&record.path),
+        )?;
+        match fs::rename(&record.path, aside(&record.path)) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
+            _ => {}
+        }
+        self.asset_file_changed(&record.asset_id);
+        Ok(())
+    }
+
+    fn asset_file_changed(&self, asset_id: &str) {
+        self.notify_local(LocalChange::new(
+            FILE_TABLE,
+            asset_id,
+            LocalChangeKind::Update,
+        ));
     }
 
     /// Start importing an asset: create its directory and the import marker.
@@ -1140,7 +1216,9 @@ impl Library {
             Some(&record.path),
         )?;
         atomic_copy_capped(file, &record.path, record.size)?;
+        let _ = fs::remove_file(aside(&record.path));
         self.notify_local(LocalChange::new("asset", asset_id, LocalChangeKind::Update));
+        self.asset_file_changed(asset_id);
         Ok(record)
     }
 

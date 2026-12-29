@@ -600,8 +600,14 @@ impl MediaPage {
         // Comments and usages change on F3's bus.
         let (usages_tx, mut usages) = futures::channel::mpsc::unbounded();
         let (comments_tx, mut comments) = futures::channel::mpsc::unbounded::<()>();
+        let (files_tx, mut files) = futures::channel::mpsc::unbounded::<String>();
         let book = self.book_id.clone();
         self._library = Some(self.lib.subscribe(move |e| {
+            if let WsEvent::Local(c) = e
+                && c.table == dr_store::asset::FILE_TABLE
+            {
+                let _ = files_tx.unbounded_send(c.key.clone());
+            }
             if let Some(change) = UsageChange::of(e, &book) {
                 let _ = usages_tx.unbounded_send(change);
             }
@@ -618,6 +624,21 @@ impl MediaPage {
             let executor = cx.background_executor().clone();
             while library_data::next_usage_change(&mut usages, &executor).await {
                 if this.update(cx, |page, cx| page.want_usages(cx)).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+        // A file of this page's went or came back.
+        cx.spawn(async move |this, cx| {
+            use futures::StreamExt as _;
+            while let Some(asset) = files.next().await {
+                let read = this.update(cx, |page, cx| {
+                    if page.asset.as_deref() == Some(asset.as_str()) {
+                        page.load(cx);
+                    }
+                });
+                if read.is_err() {
                     break;
                 }
             }
