@@ -19,6 +19,10 @@ sha2.workspace = true
 thiserror.workspace = true
 zip.workspace = true
 
+# Whether the library's disk is a local one (migrate.rs).
+[target.'cfg(target_os = "macos")'.dependencies]
+libc.workspace = true
+
 [dev-dependencies]
 # Only to check that both Origin types spell every origin the same way.
 dr-model.workspace = true

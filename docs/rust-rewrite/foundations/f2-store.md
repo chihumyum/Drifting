@@ -201,6 +201,7 @@ match lib.try_close() { Err(CloseRefused { error, library }) => /* 还有文档�
 - **独占**：loro-schema 的对等方规则以「一个库只被一个进程打开」为前提。所以打开时对 `library.lock` 加排他锁：另一个进程、或同一进程里第二个 `Library` 都打不开。进程被杀时系统自动放锁。
 - **关库时明确放锁**：Unix 上这把锁是 `flock`，属于「打开的文件」而不是进程。别的线程正在启动子进程时，子进程在换成自己的程序之前手里有一份所有文件描述符的副本；只关掉我们自己那份，锁要等子进程那份也关了才放。所以关库时先显式解锁，所有副本一起失效（见下文「M10 报的两处」）。
 - **两条连接**：一条写（所有持有者共用，Rust 互斥锁排队），一条只读（`query_only`）。WAL 下读不挡写。
+- **库在会被拔掉的盘上**（2026-12-29，macOS）：SQLite 把 WAL 的索引（`library.sqlite-shm`）映射进内存，盘一没，下一次读它整个 App 就被系统打死。所以库文件夹不在系统盘上时（设备号既不是 `/` 也不是 `/System/Volumes/Data` 的），两条连接改用 SQLite 自带的 `unix-excl`：这个进程独占数据库，索引放在进程自己的内存里，进程里的各条连接共用（备份、导入临时开的只读连接也找得到它），不出 `-shm` 文件。盘上的数据库和 WAL 格式、落盘的时候都一样，换回系统盘照常打开。盘没了以后每次写都报错，应答过的不丢；接回来要重开 App，旧的文件句柄不会活过来。代价是 App 开着时别的进程读不了这份库。系统盘上的库一行不变；网络盘也照旧（SMB、AFP 上 SQLite 开不了 WAL，打开就报错）；Windows 没有对应的办法，照旧（`migrate::vfs_for`；测试 `tests/removable_disk.rs`：APFS、HFS+、exFAT、FAT 的小盘上边写边读边备份，APFS 和 exFAT 上写着强拔，HFS+ 上写着硬杀）。
 - **本机身份**：`identity.rs` 原样搬了 0.1 的 `installation_identity.rs`：随机 32 字节、先写临时文件再硬链接发布、损坏时报错且不改动文件、只给本人读写。写作日的设备键沿用 0.1 渲染层的算法（`device-key.ts`：`SHA-256("drifting.writing-day.v1\n" + 安装 id)` 的前 12 字节），同一台设备导入后在写作日里还是同一台。
 - **机器指纹**（`machine.rs`）：macOS 读硬件 UUID（`gethostuuid`，和 `ioreg` 里的 `IOPlatformUUID` 是同一个值，测试逐字比对过），Windows 读 `HKLM\SOFTWARE\Microsoft\Cryptography\MachineGuid`（`RegGetValueW`，强制 64 位视图）。只存 `SHA-256("drifting.machine.v1\n" + 大写的机器 id)`，不存原值。其他平台没有指纹，也就不做这项检查。
 - **换了机器就当新设备**：`device-machine-v1.json` 记着「安装 id → 机器摘要」。`Device::open` 时：
@@ -238,7 +239,7 @@ match lib.try_close() { Err(CloseRefused { error, library }) => /* 还有文档�
 
 - **只读打开**（`Library::open_read_only`，给 `dr-cli inspect`）：
   - 两条连接都以 SQLite 只读方式打开，再加 `query_only`，任何写都会失败；
-  - 不拿 `library.lock`，应用开着同一个库时也能打开；WAL 下每次读看到的是一致的某一刻；
+  - 不拿 `library.lock`，应用开着同一个库时也能打开（库在外接盘上时除外，等 5 秒后报库被占用）；WAL 下每次读看到的是一致的某一刻；
   - 不迁移、不拍安全快照、不看换代、不在后台重建索引；库的迁移条数必须正好等于本版本的，否则报 `NeedsMigration { applied, known }`；
   - 不能 `open_doc`（报 `ReadOnly`），但 `load_copy`、历史、搜索、统计都照常能读。
 - **关库被拒时交还**：还有文档句柄开着（`DocumentsOpen(n)`），或者这个 `Library` 还有别的克隆活着，关库会被拒。`lib.try_close()` 被拒时返回 `CloseRefused { error, library }`，把库还给调用方，关掉句柄后可以再试；`close()` 是丢掉库、只留错误的那个版本。因为克隆被拒时，后台补索引先停了；关库被拒、库还回来时它接着补（2026-12-07 起；以前要等文档打开或下次打开库）。后台补索引从不拿已打开文档的句柄（见「派生索引」），所以它不会让关库被拒。
@@ -466,8 +467,8 @@ assets/<书>/<资源>/<版本>.<扩展名>     原样存（图片本来就压缩
   3. 资源文件只添不删：已有的显示图、缩略图留着，已有的原文件和备份对不上才换。
   4. 最后才替换数据库文件，然后照常打开（`open_locked`）。
   5. 打开以后清掉只有旧库用到的资源文件（`clear_replaced`，2026-12-29；以前一直留在文件夹里，界面上看不到也删不掉）。要同时满足：恢复前备份的包里有同名同大小的一份；新库里没有这个资源的登记；`safety-snapshots/` 里别的单独的数据库（迁移快照、`set-aside/`、原始数据库文件）也没有登记；资源的文件夹里没有包里没有的文件。旧库读不出来、只存了原始数据库文件时不清；旁边留着的数据库有一个读不了（或者还带着没并进去的 WAL）时也不清。清不成只记日志，恢复照样算成。
-- **做到一半被杀**：留下的整份副本下次打开资料库时删掉（`backup::clear_interrupted`，2026-12-28）：`export-staging/`、导出目标旁边没写完的 `.part`（写之前先把它的位置记在 `export-staging/` 的一个 `.partial` 里，只删记下的那一个）、`safety-snapshots/pre-restore/` 里没写完的 `.part`，和 `restore-staging/` 里不是这次运行解开的。以前要等下一次备份或恢复才清，占着一份资料库的空间，明文也一直在。
   - 崩溃或失败落在任何一步，库要么是旧的、要么是新的，各自的资源文件都在。在替换之前失败，当前的数据库文件一个字节不变，多出来的只有恢复前备份和添进来的资源文件；核对没通过时整个库文件夹都不变（测试逐个文件比哈希）。
+- **做到一半被杀**：留下的整份副本下次打开资料库时删掉（`backup::clear_interrupted`，2026-12-28）：`export-staging/`、导出目标旁边没写完的 `.part`（写之前先把它的位置记在 `export-staging/` 的一个 `.partial` 里，只删记下的那一个）、`safety-snapshots/pre-restore/` 里没写完的 `.part`，和 `restore-staging/` 里不是这次运行解开的。以前要等下一次备份或恢复才清，占着一份资料库的空间，明文也一直在。
 - **撤销恢复**：`Library::pre_restore_backups(库)` 列出恢复前备份，拿它再走一遍核对和替换。
 - **认得出的错**（`StoreError::Backup { code, detail }`，界面按 `code` 选文案）：
   - `backup-invalid`：不是备份、损坏、和清单不符、包里多了东西；
