@@ -1704,6 +1704,20 @@ fn press_block_new(
         cx.debug_bounds(selector).is_some()
     });
     let count = ws.read_with(cx, |w, _| w.book.v3().unwrap().entries.len());
+    // Under a blank sheet it may be below the window: read down to it.
+    let window = cx.update(|w, _| w.viewport_size());
+    let low = window.height - px(80.);
+    for _ in 0..40 {
+        if cx.debug_bounds(selector).unwrap().bottom() < low {
+            break;
+        }
+        cx.simulate_event(gpui::ScrollEvent {
+            position: point(window.width / 2., window.height / 2.),
+            delta: gpui::ScrollDelta::Pixels(point(px(0.), px(-60.))),
+            ..Default::default()
+        });
+        pump(cx);
+    }
     let at = cx.debug_bounds(selector).unwrap().center();
     click(cx, at, 1);
     new_entry_at_title(ws, cx, count)

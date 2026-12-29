@@ -15,6 +15,8 @@ use std::rc::Rc;
 /// drawn (160 before 2026-12-30, when the author asked for two and a half
 /// times the room).
 pub const BODY_MIN: f32 = 400.0;
+/// The same on a phone (`dr_shell::v3::page::PHONE_SHEET_MIN`).
+pub const PHONE_BODY_MIN: f32 = 160.0;
 
 pub struct BodyModule {
     host: ModuleHost,
@@ -365,11 +367,16 @@ impl Render for BodyModule {
         }
         let body_id = format!("v3-body-{}-{}", self.host.entry, self.host.module.id);
         let body_dbg = body_id.clone();
+        let least = if dr_ui::Theme::of(window, cx).touch() {
+            PHONE_BODY_MIN
+        } else {
+            BODY_MIN
+        };
         div()
             .id(SharedString::from(body_id))
             .debug_selector(move || body_dbg.clone())
             .track_focus(&self.focus)
-            .when(self.host.module.config.in_book, |el| el.min_h(px(BODY_MIN)))
+            .when(self.host.module.config.in_book, |el| el.min_h(px(least)))
             .w_full()
             .min_w_0()
             // As tall as the paper it is given, if that is more.

@@ -124,6 +124,10 @@ enum Surface {
 /// 扩展一下。给个2.5倍吧。」).
 pub const SHEET_MIN_ALONE: f32 = 800.0;
 pub const SHEET_MIN: f32 = 350.0;
+/// The same on a phone, where the page itself is the paper: more would not
+/// be seen, and a blank page would be longer than the window and scroll.
+pub const PHONE_SHEET_MIN_ALONE: f32 = 320.0;
+pub const PHONE_SHEET_MIN: f32 = 140.0;
 
 /// The desk's room above the page's head and under its last row.
 pub const DESK_TOP: f32 = 64.0;
@@ -696,7 +700,12 @@ impl EntryPage {
                     .filter(|s| Block::of(&s.kind).is_none() && s.kind != "settings")
                     .count()
                     == 1;
-                let min = if alone { SHEET_MIN_ALONE } else { SHEET_MIN };
+                let min = match (phone, alone) {
+                    (false, true) => SHEET_MIN_ALONE,
+                    (false, false) => SHEET_MIN,
+                    (true, true) => PHONE_SHEET_MIN_ALONE,
+                    (true, false) => PHONE_SHEET_MIN,
+                };
                 (
                     "sheet",
                     paper::sheet(
