@@ -1318,7 +1318,9 @@
       "trashed": "“{{title}}” was moved to Recently Deleted.",
       "purged": "“{{title}}” was deleted for good.",
       "trashedElsewhere": "“{{title}}” was moved to Recently Deleted on another device.",
-      "purgedElsewhere": "“{{title}}” was deleted for good on another device."
+      "purgedElsewhere": "“{{title}}” was deleted for good on another device.",
+      "trashedByAgent": "The Agent moved “{{title}}” to Recently Deleted.",
+      "purgedByAgent": "The Agent deleted “{{title}}” for good."
     }
   }
 }

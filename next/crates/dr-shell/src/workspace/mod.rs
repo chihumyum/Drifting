@@ -1372,15 +1372,16 @@ impl Workspace {
                     reload_tab |= l.tab;
                 }
                 WsEvent::Removed(r) if r.book.as_str() == self.book_id => {
+                    let by = gone::TakenBy::of(&r.origin);
                     let pages = self.taken_elsewhere(&r);
                     if !pages.is_empty() {
-                        self.tell_taken(&pages, r.entities.iter().all(|e| e.purged), cx);
+                        self.tell_taken(&pages, r.entities.iter().all(|e| e.purged), by, cx);
                         taken.extend(pages.iter().cloned());
                         gone.extend(pages);
                     }
                     for entity in r.entities {
                         if entity.target == dr_workspace::NavTarget::Book {
-                            book_gone = Some((entity.purged, r.origin == dr_store::Origin::Sync));
+                            book_gone = Some((entity.purged, by));
                         }
                         if let dr_workspace::NavTarget::Entry { id, module: None } = &entity.target
                         {
@@ -1418,8 +1419,8 @@ impl Workspace {
                 cx.notify();
             }
         }
-        if let Some((purged, elsewhere)) = book_gone {
-            self.leave_gone_book(purged, elsewhere, cx);
+        if let Some((purged, by)) = book_gone {
+            self.leave_gone_book(purged, by, cx);
             return;
         }
         if !gone.is_empty() {

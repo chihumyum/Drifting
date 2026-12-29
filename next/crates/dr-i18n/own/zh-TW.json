@@ -1291,7 +1291,9 @@
       "trashed": "「{{title}}」已移到最近刪除。",
       "purged": "「{{title}}」已永久刪除。",
       "trashedElsewhere": "「{{title}}」在另一台裝置上移到了最近刪除。",
-      "purgedElsewhere": "「{{title}}」在另一台裝置上永久刪除了。"
+      "purgedElsewhere": "「{{title}}」在另一台裝置上永久刪除了。",
+      "trashedByAgent": "Agent 把「{{title}}」移到了最近刪除。",
+      "purgedByAgent": "Agent 永久刪除了「{{title}}」。"
     }
   }
 }

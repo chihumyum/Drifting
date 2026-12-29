@@ -1119,8 +1119,10 @@
     "empty": "暂无通知",
     "gone": {
       "purged": "「{{title}}」已永久删除。",
+      "purgedByAgent": "Agent 永久删除了「{{title}}」。",
       "purgedElsewhere": "「{{title}}」在另一台设备上永久删除了。",
       "trashed": "「{{title}}」已移到最近删除。",
+      "trashedByAgent": "Agent 把「{{title}}」移到了最近删除。",
       "trashedElsewhere": "「{{title}}」在另一台设备上移到了最近删除。"
     },
     "markdownFolder": {

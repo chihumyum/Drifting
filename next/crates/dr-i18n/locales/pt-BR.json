@@ -1154,8 +1154,10 @@
     "empty": "Nenhuma notificação",
     "gone": {
       "purged": "“{{title}}” foi excluído definitivamente.",
+      "purgedByAgent": "O Agent excluiu “{{title}}” definitivamente.",
       "purgedElsewhere": "“{{title}}” foi excluído definitivamente em outro dispositivo.",
       "trashed": "“{{title}}” foi para Excluídos recentemente.",
+      "trashedByAgent": "O Agent moveu “{{title}}” para Excluídos recentemente.",
       "trashedElsewhere": "“{{title}}” foi para Excluídos recentemente em outro dispositivo."
     },
     "markdownFolder": {

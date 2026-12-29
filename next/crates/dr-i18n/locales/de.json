@@ -1140,8 +1140,10 @@
     "empty": "Keine Benachrichtigungen",
     "gone": {
       "purged": "„{{title}}“ wurde endgültig gelöscht.",
+      "purgedByAgent": "Agent hat „{{title}}“ endgültig gelöscht.",
       "purgedElsewhere": "„{{title}}“ wurde auf einem anderen Gerät endgültig gelöscht.",
       "trashed": "„{{title}}“ wurde nach „Zuletzt gelöscht“ verschoben.",
+      "trashedByAgent": "Agent hat „{{title}}“ nach „Zuletzt gelöscht“ verschoben.",
       "trashedElsewhere": "„{{title}}“ wurde auf einem anderen Gerät nach „Zuletzt gelöscht“ verschoben."
     },
     "markdownFolder": {

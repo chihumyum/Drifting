@@ -1318,7 +1318,9 @@
       "trashed": "„{{title}}“ wurde nach „Zuletzt gelöscht“ verschoben.",
       "purged": "„{{title}}“ wurde endgültig gelöscht.",
       "trashedElsewhere": "„{{title}}“ wurde auf einem anderen Gerät nach „Zuletzt gelöscht“ verschoben.",
-      "purgedElsewhere": "„{{title}}“ wurde auf einem anderen Gerät endgültig gelöscht."
+      "purgedElsewhere": "„{{title}}“ wurde auf einem anderen Gerät endgültig gelöscht.",
+      "trashedByAgent": "Agent hat „{{title}}“ nach „Zuletzt gelöscht“ verschoben.",
+      "purgedByAgent": "Agent hat „{{title}}“ endgültig gelöscht."
     }
   }
 }

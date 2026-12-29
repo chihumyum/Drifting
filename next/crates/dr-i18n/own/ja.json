@@ -1292,7 +1292,9 @@
       "trashed": "「{{title}}」は「最近削除した項目」に移動しました。",
       "purged": "「{{title}}」は完全に削除されました。",
       "trashedElsewhere": "「{{title}}」は別のデバイスで「最近削除した項目」に移動されました。",
-      "purgedElsewhere": "「{{title}}」は別のデバイスで完全に削除されました。"
+      "purgedElsewhere": "「{{title}}」は別のデバイスで完全に削除されました。",
+      "trashedByAgent": "Agent が「{{title}}」を「最近削除した項目」に移動しました。",
+      "purgedByAgent": "Agent が「{{title}}」を完全に削除しました。"
     }
   }
 }

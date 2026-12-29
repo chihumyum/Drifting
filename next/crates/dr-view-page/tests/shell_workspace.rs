@@ -3478,7 +3478,8 @@ fn the_books_structure_undoes_from_the_notice_and_outside_the_prose(cx: &mut Tes
         );
     });
 
-    // The caret is back in the prose: ⌘Z undoes the typing only.
+    // The caret is back in the prose: ⌘Z takes back what the dialog did,
+    // the latest, and then the typing before it.
     draw(cx);
     cx.update(|window, cx| {
         let prose = editor.read(cx).editor().focus_handle(cx);
@@ -3488,14 +3489,27 @@ fn the_books_structure_undoes_from_the_notice_and_outside_the_prose(cx: &mut Tes
             "the editor has the keyboard"
         );
     });
+    let typed = stored(&lib, &doc);
+    assert_ne!(typed, original);
+    let offers = |ws: &Workspace, redo: bool| {
+        let offer = ws.toast.as_ref().and_then(|t| t.offer.as_ref());
+        offer.is_some_and(|o| o.redo == redo)
+    };
+    keys(cx, "cmd-z");
+    wait_for(&view, cx, |ws| {
+        children(ws) == Some(below.clone()) && offers(ws, true)
+    });
+    assert_eq!(stored(&lib, &doc), typed, "the words stay");
     keys(cx, "cmd-z");
     cx.run_until_parked();
     assert_eq!(stored(&lib, &doc), original, "the editor undid its typing");
     assert_eq!(
         out(&lib, "entry.get", json!({"book": book, "id": chapter}))["level"],
-        false,
-        "the switch stays off"
+        true,
+        "the switch stays on"
     );
+    view.update(cx, |ws, cx| ws.press_toast_offer(cx));
+    wait_for(&view, cx, |ws| children(ws).is_none() && offers(ws, false));
 
     // The notice's 「撤销」: the switch and both entries back in one step.
     let off = top(&lib);

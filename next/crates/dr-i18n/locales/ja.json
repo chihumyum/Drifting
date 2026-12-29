@@ -1125,8 +1125,10 @@
     "empty": "通知なし",
     "gone": {
       "purged": "「{{title}}」は完全に削除されました。",
+      "purgedByAgent": "Agent が「{{title}}」を完全に削除しました。",
       "purgedElsewhere": "「{{title}}」は別のデバイスで完全に削除されました。",
       "trashed": "「{{title}}」は「最近削除した項目」に移動しました。",
+      "trashedByAgent": "Agent が「{{title}}」を「最近削除した項目」に移動しました。",
       "trashedElsewhere": "「{{title}}」は別のデバイスで「最近削除した項目」に移動されました。"
     },
     "markdownFolder": {

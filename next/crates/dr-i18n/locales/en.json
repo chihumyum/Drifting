@@ -1140,8 +1140,10 @@
     "empty": "No notifications",
     "gone": {
       "purged": "“{{title}}” was deleted for good.",
+      "purgedByAgent": "The Agent deleted “{{title}}” for good.",
       "purgedElsewhere": "“{{title}}” was deleted for good on another device.",
       "trashed": "“{{title}}” was moved to Recently Deleted.",
+      "trashedByAgent": "The Agent moved “{{title}}” to Recently Deleted.",
       "trashedElsewhere": "“{{title}}” was moved to Recently Deleted on another device."
     },
     "markdownFolder": {

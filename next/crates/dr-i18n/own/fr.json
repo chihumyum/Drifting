@@ -1332,7 +1332,9 @@
       "trashed": "« {{title}} » a été placé dans les suppressions récentes.",
       "purged": "« {{title}} » a été supprimé définitivement.",
       "trashedElsewhere": "« {{title}} » a été placé dans les suppressions récentes sur un autre appareil.",
-      "purgedElsewhere": "« {{title}} » a été supprimé définitivement sur un autre appareil."
+      "purgedElsewhere": "« {{title}} » a été supprimé définitivement sur un autre appareil.",
+      "trashedByAgent": "Agent a placé « {{title}} » dans les suppressions récentes.",
+      "purgedByAgent": "Agent a supprimé définitivement « {{title}} »."
     }
   }
 }

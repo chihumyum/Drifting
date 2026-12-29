@@ -1332,7 +1332,9 @@
       "trashed": "«{{title}}» se movió a Eliminados recientemente.",
       "purged": "«{{title}}» se eliminó definitivamente.",
       "trashedElsewhere": "«{{title}}» se movió a Eliminados recientemente en otro dispositivo.",
-      "purgedElsewhere": "«{{title}}» se eliminó definitivamente en otro dispositivo."
+      "purgedElsewhere": "«{{title}}» se eliminó definitivamente en otro dispositivo.",
+      "trashedByAgent": "Agent movió «{{title}}» a Eliminados recientemente.",
+      "purgedByAgent": "Agent eliminó «{{title}}» definitivamente."
     }
   }
 }

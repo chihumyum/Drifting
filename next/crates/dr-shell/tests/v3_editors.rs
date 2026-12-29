@@ -607,6 +607,56 @@ fn bring(from: &Library, to: &Library, book: &str) {
     dr_workspace::sync::apply_remote_updates(Some(to), to.library(), &info, vec![bytes]).unwrap();
 }
 
+/// Y-r2b-5: the same when an Agent on this computer moves the chapter being
+/// written, or the volume it is in, to Recently Deleted.
+#[gpui::test]
+fn a_page_taken_by_an_agent_hands_its_keyboard_to_nobody(cx: &mut TestAppContext) {
+    let (_dir, lib, book, entry) = fixture();
+    let listed = call(&lib, "entry.list", json!({"book":book,"all":true}));
+    let text = |e: &Value, key: &str| e[key].as_str().unwrap_or_default().to_owned();
+    let all: Vec<Value> = listed.as_array().unwrap().clone();
+    let written = all.iter().find(|e| e["id"] == entry.as_str()).unwrap();
+    let (title, volume) = (text(written, "title"), text(written, "parent"));
+    let other = all
+        .iter()
+        .find(|e| e["template"] == "tpl-chapter" && text(e, "parent") != volume)
+        .map(|e| text(e, "id"))
+        .expect("a chapter somewhere else");
+    let (view, _, cx) = setup(cx, &lib, &book, None);
+    let beside = open(&view, cx, &target(&other, None));
+    drop(open(&view, cx, &target(&entry, None)));
+    wait(&view, cx, |_, _| true);
+    lib.call(
+        &Actor::agent("outside", 1, "call-1"),
+        "entry.trash",
+        json!({"book": book, "id": volume}),
+    )
+    .unwrap();
+    let gone = target(&entry, None);
+    wait(&view, cx, |w, _| {
+        w.editor_of(&gone).is_none() && w.editor_of(&target(&other, None)).is_some()
+    });
+    wait(&view, cx, |w, _| {
+        w.book.v3().is_some_and(|b| b.entry(&entry).is_none())
+    });
+    let has_keys = cx.update(|window, cx| {
+        let prose = beside.read(cx).editor().clone();
+        prose.focus_handle(cx).is_focused(window)
+    });
+    assert!(!has_keys);
+    cx.simulate_input("句话还在接着往下打");
+    draw(cx);
+    let body = call(
+        &lib,
+        "module.read_prose",
+        json!({"book":book,"owner":other,"module":"mod-prose"}),
+    );
+    assert!(!body.to_string().contains("句话还在接着往下打"));
+    let toast = view.read_with(cx, |w, _| w.toast.as_ref().map(|t| t.text.to_string()));
+    let toast = toast.expect("the author is told");
+    assert!(toast.contains(&title) && toast.contains("Agent"), "{toast}");
+}
+
 /// X-jny-6, SYN-006: the chapter being written goes to Recently Deleted on
 /// another device. The author is told, and the entry whose page comes to the
 /// front does not get the rest of the sentence.

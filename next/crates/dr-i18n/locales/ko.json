@@ -1124,8 +1124,10 @@
     "empty": "알림 없음",
     "gone": {
       "purged": "“{{title}}”이(가) 영구 삭제되었습니다.",
+      "purgedByAgent": "Agent가 “{{title}}”을(를) 영구 삭제했습니다.",
       "purgedElsewhere": "다른 기기에서 “{{title}}”을(를) 영구 삭제했습니다.",
       "trashed": "“{{title}}”을(를) 최근 삭제 항목으로 옮겼습니다.",
+      "trashedByAgent": "Agent가 “{{title}}”을(를) 최근 삭제 항목으로 옮겼습니다.",
       "trashedElsewhere": "다른 기기에서 “{{title}}”을(를) 최근 삭제 항목으로 옮겼습니다."
     },
     "markdownFolder": {

@@ -4,6 +4,7 @@
 //! would be written into another entry.
 
 use dr_i18n::keys::notifications::gone as k;
+use dr_store::Origin;
 use dr_workspace::{NavTarget, Removed};
 use gpui::Context;
 
@@ -12,13 +13,32 @@ use crate::nav::Target;
 use crate::notifications::{Notifications, Source};
 use crate::{pages, strings};
 
+/// Whose doing it is that something went.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum TakenBy {
+    /// The author's, in this window: they see what they do.
+    Author,
+    Agent,
+    AnotherDevice,
+}
+
+impl TakenBy {
+    pub(super) fn of(origin: &Origin) -> TakenBy {
+        match origin {
+            Origin::Sync => TakenBy::AnotherDevice,
+            Origin::Agent(_) => TakenBy::Agent,
+            _ => TakenBy::Author,
+        }
+    }
+}
+
 impl Workspace {
-    /// The open pages `removed` takes away when another device did it: of the
+    /// The open pages `removed` takes away when the author did not do it: of the
     /// entries themselves, and of what lives under one that went to Recently
     /// Deleted. A deletion for good names all it took: what it had not seen
     /// under them is moved to where it can be, and its page stays.
     pub(super) fn taken_elsewhere(&self, removed: &Removed) -> Vec<Target> {
-        if removed.origin != dr_store::Origin::Sync {
+        if TakenBy::of(&removed.origin) == TakenBy::Author {
             return Vec::new();
         }
         let went = |id: &str, itself: bool| {
@@ -54,7 +74,13 @@ impl Workspace {
     }
 
     /// Says that `pages` went, `purged` for good.
-    pub(super) fn tell_taken(&mut self, pages: &[Target], purged: bool, cx: &mut Context<Self>) {
+    pub(super) fn tell_taken(
+        &mut self,
+        pages: &[Target],
+        purged: bool,
+        by: TakenBy,
+        cx: &mut Context<Self>,
+    ) {
         let titles: Vec<String> = pages
             .iter()
             .map(|page| match self.book.title(page).map(str::trim) {
@@ -62,18 +88,20 @@ impl Workspace {
                 _ => crate::t(cx, dr_i18n::keys::common::UNTITLED).to_string(),
             })
             .collect();
-        self.tell_gone(&titles.join("、"), purged, true, cx);
+        self.tell_gone(&titles.join("、"), purged, by, cx);
     }
 
-    fn tell_gone(&mut self, title: &str, purged: bool, elsewhere: bool, cx: &mut Context<Self>) {
-        let key = match (purged, elsewhere) {
-            (false, false) => k::TRASHED,
-            (true, false) => k::PURGED,
-            (false, true) => k::TRASHED_ELSEWHERE,
-            (true, true) => k::PURGED_ELSEWHERE,
+    fn tell_gone(&mut self, title: &str, purged: bool, by: TakenBy, cx: &mut Context<Self>) {
+        let key = match (by, purged) {
+            (TakenBy::Author, false) => k::TRASHED,
+            (TakenBy::Author, true) => k::PURGED,
+            (TakenBy::Agent, false) => k::TRASHED_BY_AGENT,
+            (TakenBy::Agent, true) => k::PURGED_BY_AGENT,
+            (TakenBy::AnotherDevice, false) => k::TRASHED_ELSEWHERE,
+            (TakenBy::AnotherDevice, true) => k::PURGED_ELSEWHERE,
         };
         let text = strings::tf(cx, key, &[("title", &title)]);
-        if elsewhere {
+        if by == TakenBy::AnotherDevice {
             Notifications::post(Source::Sync, text.clone(), cx);
         }
         self.toast_error(text, cx);
@@ -81,22 +109,17 @@ impl Workspace {
 
     /// The open book went to Recently Deleted, or for good: there is nothing
     /// here to go on writing, or to come back to from All Projects.
-    pub(super) fn leave_gone_book(
-        &mut self,
-        purged: bool,
-        elsewhere: bool,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn leave_gone_book(&mut self, purged: bool, by: TakenBy, cx: &mut Context<Self>) {
         if !purged {
             self.store_layout(cx);
         }
         // From All Projects, it is the author's own doing on what they see.
-        if !self.shelf_open || elsewhere {
+        if !self.shelf_open || by != TakenBy::Author {
             let title = match self.book.name.trim() {
                 "" => crate::t(cx, dr_i18n::keys::common::UNTITLED).to_string(),
                 name => name.to_owned(),
             };
-            self.tell_gone(&title, purged, elsewhere, cx);
+            self.tell_gone(&title, purged, by, cx);
         }
         self.let_go_of_pages(cx);
         self.page_panels.clear();

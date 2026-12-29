@@ -1154,8 +1154,10 @@
     "empty": "Sin notificaciones",
     "gone": {
       "purged": "«{{title}}» se eliminó definitivamente.",
+      "purgedByAgent": "Agent eliminó «{{title}}» definitivamente.",
       "purgedElsewhere": "«{{title}}» se eliminó definitivamente en otro dispositivo.",
       "trashed": "«{{title}}» se movió a Eliminados recientemente.",
+      "trashedByAgent": "Agent movió «{{title}}» a Eliminados recientemente.",
       "trashedElsewhere": "«{{title}}» se movió a Eliminados recientemente en otro dispositivo."
     },
     "markdownFolder": {

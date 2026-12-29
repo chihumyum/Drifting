@@ -1332,7 +1332,9 @@
       "trashed": "“{{title}}” foi para Excluídos recentemente.",
       "purged": "“{{title}}” foi excluído definitivamente.",
       "trashedElsewhere": "“{{title}}” foi para Excluídos recentemente em outro dispositivo.",
-      "purgedElsewhere": "“{{title}}” foi excluído definitivamente em outro dispositivo."
+      "purgedElsewhere": "“{{title}}” foi excluído definitivamente em outro dispositivo.",
+      "trashedByAgent": "O Agent moveu “{{title}}” para Excluídos recentemente.",
+      "purgedByAgent": "O Agent excluiu “{{title}}” definitivamente."
     }
   }
 }
