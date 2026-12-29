@@ -121,7 +121,8 @@
       "tooLarge": "這個專案太大，無法匯入。",
       "noRoom": "雲端空間不夠（已用 {{used}}／{{quota}}），這個專案沒有匯入。刪掉不需要的附件或專案，騰出空間後再匯入。",
       "wholeLibrary": "這是整個資料庫的備份，不是單一專案。要用它，請到「設定 → 本機資料」點「選擇備份…」。",
-      "unreadable": "有 {{count}} 篇內容讀不出來，沒有帶上：{{names}}。"
+      "unreadable": "有 {{count}} 篇內容讀不出來，沒有帶上：{{names}}。",
+      "withConversations": "包含這個專案的 Agent 對話。"
     },
     "trashEmpty": "最近沒有刪除的專案。",
     "trashSub": "專案會在這裡保留 30 天，到期後自動永久刪除。"

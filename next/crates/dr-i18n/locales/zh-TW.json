@@ -263,7 +263,8 @@
       "notProject": "這不是 Drifting 匯出的專案。",
       "tooLarge": "這個專案太大，無法匯入。",
       "unreadable": "有 {{count}} 篇內容讀不出來，沒有帶上：{{names}}。",
-      "wholeLibrary": "這是整個資料庫的備份，不是單一專案。要用它，請到「設定 → 本機資料」點「選擇備份…」。"
+      "wholeLibrary": "這是整個資料庫的備份，不是單一專案。要用它，請到「設定 → 本機資料」點「選擇備份…」。",
+      "withConversations": "包含這個專案的 Agent 對話。"
     },
     "trashEmpty": "最近沒有刪除的專案。",
     "trashSub": "專案會在這裡保留 30 天，到期後自動永久刪除。"

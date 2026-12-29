@@ -269,7 +269,8 @@
       "notProject": "Este não é um projeto exportado do Drifting.",
       "tooLarge": "Este projeto é grande demais para importar.",
       "unreadable": "{{count}} itens não puderam ser lidos e ficaram de fora: {{names}}.",
-      "wholeLibrary": "Este é o backup de uma biblioteca inteira, não de um único projeto. Para usá-lo, vá em Ajustes → Dados locais e clique em “Escolher backup…”."
+      "wholeLibrary": "Este é o backup de uma biblioteca inteira, não de um único projeto. Para usá-lo, vá em Ajustes → Dados locais e clique em “Escolher backup…”.",
+      "withConversations": "Inclui as conversas com o Agent deste projeto."
     },
     "trashEmpty": "Nenhum projeto excluído recentemente.",
     "trashSub": "Os projetos ficam aqui por 30 dias e depois são excluídos permanentemente."
