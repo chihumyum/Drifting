@@ -263,7 +263,7 @@ mod tests {
         // SAFETY: signal 0 only asks whether the process is there.
         assert_ne!(unsafe { libc::kill(pid, 0) }, 0, "the shell is gone");
 
-        let home = Some(PathBuf::from("/Users/example"));
+        let home = Some(PathBuf::from("/Users/example/"));
         let own = Some(OsString::from("/usr/bin:/bin"));
         assert_eq!(
             login::joined(
