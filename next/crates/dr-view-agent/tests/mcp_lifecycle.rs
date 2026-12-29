@@ -246,6 +246,65 @@ fn library_replacement_settles_old_manager_and_rebuilds_under_the_same_endpoint(
     close(cx, shell);
 }
 
+/// The Dock's Quit, logging out and shutting down end what a server started
+/// too, not only the menu's Quit (MCP-028).
+#[cfg(unix)]
+#[gpui::test]
+fn a_quit_of_the_systems_ends_what_a_server_started(cx: &mut TestAppContext) {
+    use dr_mcp::outbound::{ServerDraft, Status, TransportDraft};
+    let (dir, books) = setup(cx);
+    let (_shell, cx) = cx.add_window_view(ShellWorkspace::new);
+    wait(cx, |cx| ready(cx, &books[0]));
+    let file = |name: &str| dir.path().join(name);
+    std::fs::write(
+        file("peer.py"),
+        include_str!("../../dr-mcp/tests/fixtures/outbound.py"),
+    )
+    .unwrap();
+    let manager = cx.read(|cx| {
+        let service = cx.global::<McpGlobal>().service.read(cx);
+        service.manager().unwrap()
+    });
+    let text = |name: &str| file(name).to_string_lossy().into_owned();
+    let info = futures::executor::block_on(manager.save(
+        books[0].clone(),
+        ServerDraft {
+            id: None,
+            expected_revision: None,
+            name: "Synthetic stdio".into(),
+            enabled: true,
+            transport: TransportDraft::Stdio {
+                command: "/usr/bin/python3".into(),
+                args: vec![text("peer.py"), text("calls"), "stderr".into()],
+                cwd: None,
+                env: Default::default(),
+            },
+        },
+    ))
+    .unwrap();
+    assert_eq!(info.status, Status::Ready);
+    let pids =
+        ["calls.pid", "calls.child.pid"].map(|name| std::fs::read_to_string(file(name)).unwrap());
+    let kill = |signal: &str, pid: &str| {
+        let kill = std::process::Command::new("/bin/kill")
+            .args([signal, pid])
+            .stderr(std::process::Stdio::null())
+            .status();
+        kill.unwrap().success()
+    };
+    assert!(pids.iter().all(|pid| kill("-0", pid)));
+
+    // What GPUI does when the system says that it ends the app.
+    let app: &mut TestAppContext = cx;
+    app.update(|cx| cx.shutdown());
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while pids.iter().any(|pid| kill("-0", pid)) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let left: Vec<_> = pids.iter().filter(|pid| kill("-9", pid)).collect();
+    assert!(left.is_empty(), "still there: {left:?}");
+}
+
 /// The book a 0.1 library's own MCP folder sees now.
 fn v1_book(cx: &mut VisualTestContext) -> Option<String> {
     cx.read(|cx| {

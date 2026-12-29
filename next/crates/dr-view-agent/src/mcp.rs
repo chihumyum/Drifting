@@ -534,6 +534,20 @@ pub fn init_with(
             service.update(cx, |service, cx| service.resume(cx));
         }
     });
+    // The Dock's Quit, logging out and shutting down release nothing: what
+    // the servers started would stay behind.
+    let weak = service.downgrade();
+    dr_shell::release::before_exit(cx, move |cx| {
+        let closing = weak
+            .upgrade()
+            .and_then(|service| service.read(cx).manager.as_ref().map(Manager::begin_close));
+        async move {
+            if let Some(Err(error)) = futures::future::OptionFuture::from(closing).await {
+                log::warn!("before the app goes: {error}");
+            }
+        }
+        .boxed()
+    });
     let weak = service.downgrade();
     cx.on_app_quit(move |cx| {
         weak.upgrade()
