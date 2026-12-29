@@ -190,10 +190,12 @@ impl RenderOnce for ColorSwatch {
         })
         .child(seal)
         .when(!self.disabled, |el| {
-            el.cursor_pointer().on_click(move |_, window, cx| {
-                let on_pick = on_pick.clone().unwrap_or_else(|| Rc::new(|_, _, _| {}));
-                pick(color, on_pick, window, cx);
-            })
+            el.when(theme.touch(), |el| el.child(crate::touch::reach()))
+                .cursor_pointer()
+                .on_click(move |_, window, cx| {
+                    let on_pick = on_pick.clone().unwrap_or_else(|| Rc::new(|_, _, _| {}));
+                    pick(color, on_pick, window, cx);
+                })
         });
         div()
             .flex()

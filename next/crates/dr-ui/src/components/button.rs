@@ -335,6 +335,9 @@ impl RenderOnce for Button {
                 None => el.tooltip(super::tooltip::tooltip(text)),
             })
             .when(interactive, |el| el.cursor_pointer())
+            .when(interactive && theme.touch(), |el| {
+                el.child(crate::touch::reach())
+            })
             .when_some(self.on_click.filter(|_| interactive), |el, f| {
                 el.on_click(move |e, w, cx| f(e, w, cx))
             })
@@ -520,6 +523,9 @@ impl RenderOnce for IconButton {
                 None => el.tooltip(super::tooltip::tooltip(text)),
             })
             .when(interactive, |el| el.cursor_pointer())
+            .when(interactive && theme.touch(), |el| {
+                el.child(crate::touch::reach())
+            })
             .when_some(self.on_click.filter(|_| interactive), |el, f| {
                 el.on_click(move |e, w, cx| f(e, w, cx))
             })
@@ -663,6 +669,9 @@ impl RenderOnce for PanelIconButton {
             .when_some(tip, |el, text| match tip_shortcut {
                 Some(shortcut) => el.tooltip(super::tooltip::tooltip_with_shortcut(text, shortcut)),
                 None => el.tooltip(super::tooltip::tooltip(text)),
+            })
+            .when(!self.disabled && theme.touch(), |el| {
+                el.child(crate::touch::reach())
             })
             .when_some(self.on_click.filter(|_| !self.disabled), |el, f| {
                 el.on_click(move |e, w, cx| f(e, w, cx))

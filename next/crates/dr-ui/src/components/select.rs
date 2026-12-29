@@ -432,6 +432,9 @@ impl RenderOnce for Select {
             .child(div().flex_1().min_w_0().truncate().child(c.label))
         })
         .child(sand::icon(Icon::ChevronDown, 14.0, p.ink(3).solid()))
+        .when(!disabled && theme.touch(), |el| {
+            el.child(crate::touch::reach())
+        })
         .on_click(move |_, w, cx| {
             if disabled {
                 return;

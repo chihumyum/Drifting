@@ -271,7 +271,8 @@ impl RenderOnce for Switch {
                     })
             })
             .when_some(on_change, |el, f| {
-                el.on_click(move |_, w, cx| f(!on, w, cx))
+                el.when(theme.touch(), |el| el.child(crate::touch::reach()))
+                    .on_click(move |_, w, cx| f(!on, w, cx))
             })
     }
 }
@@ -378,7 +379,8 @@ impl RenderOnce for ScopeToggle {
         .when(interactive, |el| el.cursor_pointer())
         .when_some(self.on_change.filter(|_| interactive), |el, f| {
             let on = self.on;
-            el.on_click(move |_, w, cx| f(!on, w, cx))
+            el.when(theme.touch(), |el| el.child(crate::touch::reach()))
+                .on_click(move |_, w, cx| f(!on, w, cx))
         })
     }
 }

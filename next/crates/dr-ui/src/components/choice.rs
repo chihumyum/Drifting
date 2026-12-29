@@ -837,6 +837,9 @@ impl RenderOnce for Segmented {
                 )
             })
             .child(measure(state.clone(), i))
+            .when(!disabled && theme.touch(), |el| {
+                el.child(crate::touch::reach())
+            })
             .child(band)
             .when_some(self.reveal_in.clone().filter(|_| on), |el, scroll| {
                 el.child(reveal_here(state.clone(), scroll))
