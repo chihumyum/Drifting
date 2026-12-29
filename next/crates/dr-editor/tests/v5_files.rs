@@ -1810,7 +1810,7 @@ fn a_picture_in_the_text_is_shown_again_when_its_file_is_back(cx: &mut TestAppCo
     store.set_asset_watch(Some(std::sync::Arc::new(move |asset| {
         seen.lock().unwrap().push(asset.to_owned());
     })));
-    let mut o = open(cx, &e, &doc);
+    let o = open(cx, &e, &doc);
     assert!(
         o.view
             .update_in(o.cx, |v, window, cx| v.insert_material(&img_id, window, cx))

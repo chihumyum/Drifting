@@ -1261,7 +1261,7 @@ fn a_file_that_comes_back_is_shown_again(cx: &mut TestAppContext) {
     };
     cx.update(|cx| dr_shell::init(info(), services, SettingsFile::in_memory(), cx));
     let (page, mut vcx) = open(cx, &e, &id);
-    assert_eq!(*shown.lock().unwrap(), [asset.clone()]);
+    assert_eq!(*shown.lock().unwrap(), std::slice::from_ref(&asset));
     let thumbnail = |cx: &mut VisualTestContext| {
         cx.update(|_, cx| dr_view_material::previews::thumbnail(&asset, MediaKind::Image, cx))
     };
