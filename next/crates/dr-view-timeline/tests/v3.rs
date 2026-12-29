@@ -2359,7 +2359,7 @@ fn the_lanes_are_pulled_taller_and_shorter_and_nothing_else_is(cx: &mut TestAppC
 
     // ⌘ and the wheel over the names: the same, and no more than the most.
     let wheel = |cx: &mut VisualTestContext, at, by: f32| {
-        cx.simulate_event(gpui::ScrollWheelEvent {
+        cx.simulate_event(gpui::ScrollEvent {
             position: at,
             delta: gpui::ScrollDelta::Pixels(point(px(0.), px(by))),
             modifiers: Modifiers::command(),
