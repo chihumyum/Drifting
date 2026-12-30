@@ -987,7 +987,9 @@
     "goneElsewhere": "Este comentário foi excluído em outro lugar.",
     "saveAsNew": "Salvar como novo",
     "dropWords": "Descartar",
-    "unsavedComment": "Há um comentário não salvo na revisão. Resolva-o primeiro."
+    "unsavedComment": "Há um comentário não salvo na revisão. Resolva-o primeiro.",
+    "onItsOwn": "Ver só este",
+    "reopen": "Reabrir"
   },
   "v3Settings": {
     "codeCopied": "Copiado",
@@ -1247,7 +1249,8 @@
     "pairs_other": "{{count}} pares",
     "removeEntry": "Remover “{{name}}”",
     "swapSides": "Trocar os dois lados",
-    "tab": "Relações"
+    "tab": "Relações",
+    "graph": "Grafo"
   },
   "v5RelationsProse": {
     "change": "Trocar",
@@ -1309,7 +1312,9 @@
     "weekdayThu": "qui",
     "weekdayTue": "ter",
     "weekdayWed": "qua",
-    "wordTargetLine": "Meta de palavras"
+    "wordTargetLine": "Meta de palavras",
+    "overview": "Resumo",
+    "charts": "Gráficos"
   },
   "v5Tour": {
     "agent": {

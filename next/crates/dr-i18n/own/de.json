@@ -975,7 +975,9 @@
     "goneElsewhere": "Dieser Kommentar wurde anderswo gelöscht.",
     "saveAsNew": "Als neuen speichern",
     "dropWords": "Verwerfen",
-    "unsavedComment": "Ein Kommentar in der Prüfung ist nicht gespeichert. Bitte zuerst darum kümmern."
+    "unsavedComment": "Ein Kommentar in der Prüfung ist nicht gespeichert. Bitte zuerst darum kümmern.",
+    "onItsOwn": "Einzeln zeigen",
+    "reopen": "Erneut öffnen"
   },
   "v3Settings": {
     "codeCopied": "Kopiert",
@@ -1235,7 +1237,8 @@
     "pairs_other": "{{count}} Paare",
     "removeEntry": "„{{name}}“ entfernen",
     "swapSides": "Beide Seiten tauschen",
-    "tab": "Beziehungen"
+    "tab": "Beziehungen",
+    "graph": "Graph"
   },
   "v5RelationsProse": {
     "change": "Ändern",
@@ -1297,7 +1300,9 @@
     "weekdayThu": "Do",
     "weekdayTue": "Di",
     "weekdayWed": "Mi",
-    "wordTargetLine": "Wortziel"
+    "wordTargetLine": "Wortziel",
+    "overview": "Überblick",
+    "charts": "Diagramme"
   },
   "v5Tour": {
     "agent": {

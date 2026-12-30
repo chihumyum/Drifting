@@ -703,8 +703,7 @@ impl ReviewView {
 
     pub(crate) fn set_fill_width(&mut self, width: Option<f32>, cx: &mut Context<Self>) {
         if dr_ui::touch::is_phone(cx) {
-            // A phone's filled panel is one comment a page, not columns.
-            self.set_phone_fill(width.is_some(), cx);
+            // A phone's panel is as it was, a little wider.
             return;
         }
         let Some(w) = width else {
@@ -896,14 +895,19 @@ impl ReviewView {
         self.expanded_ids.len()
     }
 
-    fn visible_inline_item_ids(&self) -> Vec<String> {
+    /// The listed comments under each entry, as the filters leave them.
+    fn shown_groups(&self) -> Vec<Group> {
         let listing = self.listing();
-        let fold_tasks = self.origin_filter != OriginFilter::Task;
-        let groups: Vec<Group> = match self.status_filter {
+        match self.status_filter {
             StatusFilter::Open => listing.open,
             StatusFilter::Resolved => listing.resolved,
             StatusFilter::All => merge_all_groups(&listing.open, &listing.resolved),
-        };
+        }
+    }
+
+    fn visible_inline_item_ids(&self) -> Vec<String> {
+        let fold_tasks = self.origin_filter != OriginFilter::Task;
+        let groups = self.shown_groups();
         let mut ids = Vec::new();
         let shown = groups.len();
         for group in groups {
@@ -1819,6 +1823,7 @@ impl ReviewView {
             let _ = reply.send(false);
             return received;
         }
+        self.show_list();
         self.reveal_serial += 1;
         self.reveal = Some(Reveal {
             id: id.to_owned(),
@@ -2532,6 +2537,7 @@ impl ReviewView {
     }
 
     pub fn open_floating_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_list();
         self.composer_due = true;
         cx.notify();
         if let Some(open) = &self.floating_composer {
@@ -5791,6 +5797,8 @@ impl ReviewView {
             );
         }
 
+        self.unfold_left_at(&visible_groups);
+
         let mut row_specs: Vec<(ReviewRowKey, ReviewRow)> = Vec::new();
         let mut visible_ids: Vec<String> = Vec::new();
         let mut reveal_index = None;
@@ -5981,6 +5989,7 @@ impl ReviewView {
         }
 
         let next_keys: Vec<ReviewRowKey> = row_specs.iter().map(|(k, _)| k.clone()).collect();
+        let left_at = self.row_left_at(&next_keys);
         if self.list_keys != next_keys || self.list.item_count() != row_specs.len() {
             let mut top = self.list.logical_scroll_top();
             if let Some(prev_key) = self.list_keys.get(top.item_ix)
@@ -6005,7 +6014,7 @@ impl ReviewView {
         let composer_due = std::mem::take(&mut self.composer_due);
         if composer_due && self.floating_composer.is_some() {
             self.list.scroll_to(ListOffset::default());
-        } else if let Some(index) = reveal_index.or(reveal_tile) {
+        } else if let Some(index) = reveal_index.or(reveal_tile).or(left_at) {
             self.list.scroll_to(ListOffset {
                 item_ix: index,
                 offset_in_item: px(0.0),
@@ -6088,13 +6097,14 @@ impl Render for ReviewView {
             let (list_el, nav_ids) = self.build_list_content(&theme, cx);
             let sheet = self.render_side_sheet(window, cx);
             (with_side_sheet(list_el, sheet), nav_ids)
-        } else if self.phone.fill {
+        } else if self.phone.paged {
             self.settle_motion(&theme, window);
             self.phone_pages(window, cx)
         } else {
             self.settle_motion(&theme, window);
             self.build_list_content(&theme, cx)
         };
+        let content = self.phone_turned(content, window);
         self.frame(content, nav_ids, window, cx)
             .children(self.phone_filters(window, cx))
     }

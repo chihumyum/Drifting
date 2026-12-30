@@ -961,7 +961,9 @@
     "goneElsewhere": "這條批註已經在別處刪掉了。",
     "saveAsNew": "另存成新的一條",
     "dropWords": "不要了",
-    "unsavedComment": "審閱裡有一條批註沒存好，先處理好它。"
+    "unsavedComment": "審閱裡有一條批註沒存好，先處理好它。",
+    "onItsOwn": "單獨看這一則",
+    "reopen": "重新開啟"
   },
   "v3Settings": {
     "codeCopied": "已複製",
@@ -1208,7 +1210,8 @@
     "pairs_other": "{{count}} 對",
     "removeEntry": "移出「{{name}}」",
     "swapSides": "左右對調",
-    "tab": "關係"
+    "tab": "關係",
+    "graph": "關係圖"
   },
   "v5RelationsProse": {
     "change": "換一個",
@@ -1270,7 +1273,9 @@
     "weekdayThu": "四",
     "weekdayTue": "二",
     "weekdayWed": "三",
-    "wordTargetLine": "總目標"
+    "wordTargetLine": "總目標",
+    "overview": "概況",
+    "charts": "圖表"
   },
   "v5Tour": {
     "agent": {

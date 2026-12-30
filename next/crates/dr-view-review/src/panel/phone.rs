@@ -1,15 +1,18 @@
 //! The Review tab on a phone (the prototype the author approved on
 //! 2026-12-25; `docs/rust-rewrite/phone.md`).
 //!
-//! Beside the paper it is a list as on the desktop, at a finger's sizes: one
-//! row over it (this entry or all of them, what is shown), a card tapped goes
-//! to its passage, its words tapped are written in as they stand, a card held
-//! opens its actions across the foot. What a pointer needs alone (a card's
-//! fold, its resize handle) is not drawn.
+//! It is a list as on the desktop, at a finger's sizes: one row over it (this
+//! entry or all of them, what is shown), a card tapped goes to its passage,
+//! its words tapped are written in as they stand, a card held opens its
+//! actions across the foot. What a pointer needs alone (a card's fold, its
+//! resize handle) is not drawn.
 //!
-//! Filled, it is one open comment a page: the passage it sits on, the
-//! comment, and what can be done about it. A finger moves the pages up and
-//! down, past half of one or with a flick to the next.
+//! The button beside a card's ring shows its comment on a page of its own:
+//! the passage it sits on, the comment, and what can be done about it. The
+//! pages are what the list has, in its order; a finger moves them up and
+//! down, past half of one or with a flick to the next. The way back is at the
+//! head, and the list is where the page's comment is. How wide the panel
+//! stands has no say in which of the two is shown (the author, 2026-12-30).
 
 use dr_ui::components::{MenuItem, menu};
 use dr_ui::touch;
@@ -22,6 +25,11 @@ use crate::v3::Passage;
 
 /// What a finger hits: a button, a ring, a group's name.
 pub(super) const HIT: f32 = 44.0;
+/// A card's ring, as [`ReviewView::check`] draws it for a finger.
+const RING: f32 = 22.0;
+/// Beside the words of a button under a page, and between them and its icon.
+const ACT_PAD: f32 = 10.0;
+const ACT_GAP: f32 = 8.0;
 /// A page's sides.
 const PAGE_PAD: f32 = 22.0;
 /// The most of a page the comment takes; past it, it scrolls in its place.
@@ -40,8 +48,12 @@ const REBOUND: f32 = 0.3;
 /// What the phone's drawing keeps of its own.
 #[derive(Default)]
 pub(super) struct PhoneReview {
-    /// The panel is filled: one comment a page.
-    pub(super) fill: bool,
+    /// One comment a page, not the list.
+    pub(super) paged: bool,
+    /// The one of the two shown coming in over the ground.
+    turned: Option<Tween>,
+    /// The comment the pages were left at, for the list to have in sight.
+    pub(super) left_at: Option<String>,
     /// The card of filters is open.
     filters: bool,
     pages: Pages,
@@ -66,6 +78,9 @@ impl PhoneReview {
     /// Another book is shown.
     pub(super) fn forget(&mut self) {
         self.filters = false;
+        self.paged = false;
+        self.turned = None;
+        self.left_at = None;
         self.pages = Pages::default();
         self.passages.clear();
         self.asking.clear();
@@ -92,10 +107,12 @@ struct PagePan {
 
 /// Which comment is in sight and how far its page is from its place.
 struct Pages {
-    /// The pages, in order: the open comments, and one just resolved until
-    /// its page has gone.
+    /// The pages, in order: the list's comments, one just resolved in its old
+    /// place until its page has gone.
     order: Vec<String>,
     at: Option<String>,
+    /// The comment the pages were opened at.
+    opened: Option<String>,
     /// How far below its place the page in sight is, in px.
     slide: Tween,
     pan: Option<PagePan>,
@@ -110,6 +127,7 @@ impl Default for Pages {
         Pages {
             order: Vec::new(),
             at: None,
+            opened: None,
             slide: Tween::still(0.0),
             pan: None,
             coasting: false,
@@ -124,17 +142,17 @@ impl Pages {
         self.order.iter().position(|id| id == at)
     }
 
-    /// The open comments are now `open`, in page order: the page in sight
-    /// stays, or, gone, gives way to the one in its place.
-    fn keep(&mut self, mut open: Vec<String>) {
+    /// The list now has `listed`, in its order: the page in sight stays, or,
+    /// gone, gives way to the one in its place.
+    fn keep(&mut self, mut listed: Vec<String>) {
         let was = self.index();
         if let Some((id, _)) = &self.leaving
-            && !open.contains(id)
             && let Some(ix) = self.order.iter().position(|o| o == id)
         {
-            open.insert(ix.min(open.len()), id.clone());
+            listed.retain(|o| o != id);
+            listed.insert(ix.min(listed.len()), id.clone());
         }
-        self.order = open;
+        self.order = listed;
         if self.index().is_none() {
             let ix = was.unwrap_or(0).min(self.order.len().saturating_sub(1));
             self.at = self.order.get(ix).cloned();
@@ -198,7 +216,8 @@ type Run = Rc<dyn Fn(&mut ReviewView, &mut Window, &mut Context<ReviewView>)>;
 struct Act {
     part: &'static str,
     label: SharedString,
-    icon: AnyElement,
+    /// `None`: the row has room for the words alone.
+    icon: Option<AnyElement>,
     /// Its words beside its icon, sharing the row; or the icon alone.
     wide: bool,
     on: bool,
@@ -206,26 +225,88 @@ struct Act {
     run: Run,
 }
 
+/// How wide a button's words are.
+fn act_word(label: &SharedString, theme: &Theme, window: &Window) -> f32 {
+    let run = gpui::TextRun {
+        len: label.len(),
+        font: Role::Ui.font(gpui::FontWeight::NORMAL),
+        color: gpui::black(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    let size = px(theme.scale.secondary);
+    let line = (window.text_system()).shape_line(label.clone(), size, &[run], None);
+    f32::from(line.width()).ceil()
+}
+
 impl ReviewView {
-    /// The panel filled or no longer filled, on a phone.
-    pub(super) fn set_phone_fill(&mut self, fill: bool, cx: &mut Context<Self>) {
-        if self.phone.fill == fill {
+    /// Shows comment `id` on a page of its own.
+    pub fn open_page(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.exit_inline_edit(cx);
+        self.phone.pages = Pages {
+            at: Some(id.to_owned()),
+            opened: Some(id.to_owned()),
+            ..Pages::default()
+        };
+        self.phone.body.set_offset(point(px(0.0), px(0.0)));
+        self.phone.paged = true;
+        self.turn_over(cx);
+    }
+
+    /// From the pages back to the list, which has the last one's comment in
+    /// sight.
+    pub fn close_page(&mut self, cx: &mut Context<Self>) {
+        if !self.phone.paged {
             return;
         }
         self.exit_inline_edit(cx);
-        self.phone.fill = fill;
+        // Not turned, it is as it was left.
+        let at = self.phone.pages.at.take();
+        self.phone.left_at = at.filter(|at| self.phone.pages.opened.as_ref() != Some(at));
+        self.auto_scroll_id = None;
+        self.show_list();
+        self.turn_over(cx);
+    }
+
+    /// The list, at once: something else has to be seen in it.
+    pub(super) fn show_list(&mut self) {
+        self.phone.paged = false;
+        self.phone.pages = Pages::default();
+    }
+
+    fn turn_over(&mut self, cx: &mut Context<Self>) {
         self.phone.filters = false;
-        self.phone.pages.slide = Tween::still(0.0);
-        self.phone.pages.pan = None;
-        self.phone.pages.leaving = None;
+        self.phone.turned = (!reduce_motion(cx)).then(|| {
+            let mut turned = Tween::still(0.0);
+            turned.retarget_motion(1.0, anim::now(), motion::PAGE_BLEND, false);
+            turned
+        });
         cx.notify();
     }
 
-    /// The comment whose page is in sight, while the panel is filled on a
-    /// phone.
+    /// The list or the pages, coming in when they took the other's place.
+    pub(super) fn phone_turned(&mut self, content: AnyElement, window: &mut Window) -> AnyElement {
+        let now = anim::now();
+        let shows = self.phone.turned.as_ref().map(|t| t.value(now));
+        if self.phone.turned.as_ref().is_some_and(|t| t.settled(now)) {
+            self.phone.turned = None;
+        }
+        anim::keep_going(self.phone.turned.is_some(), window);
+        match shows {
+            Some(shows) if shows < 1.0 => div()
+                .size_full()
+                .opacity(shows)
+                .child(content)
+                .into_any_element(),
+            _ => content,
+        }
+    }
+
+    /// The comment whose page is in sight, while they are shown.
     pub fn page_in_sight(&self) -> Option<&str> {
         self.phone
-            .fill
+            .paged
             .then_some(self.phone.pages.at.as_deref())
             .flatten()
     }
@@ -577,12 +658,20 @@ impl ReviewView {
             .when(in_list || !headless, |el| {
                 let meta =
                     self.card_head_meta(item, where_label, missing && quote.is_none(), &theme);
-                let ring = in_list.then(|| {
+                let marks = in_list.then(|| {
                     let selector = format!("{}-card-check-{}", self.id, item.id);
-                    div()
+                    let ring = div()
                         .flex_none()
                         .debug_selector(move || selector.clone())
-                        .child(self.check(item, done, true, window, cx))
+                        .child(self.check(item, done, true, window, cx));
+                    div()
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        // A finger's width from middle to middle.
+                        .gap(px(HIT - RING))
+                        .child(self.to_page(item, &theme, cx))
+                        .child(ring)
                 });
                 el.child(
                     div()
@@ -591,7 +680,7 @@ impl ReviewView {
                         .items_center()
                         .gap(px(8.0))
                         .child(meta)
-                        .children(ring),
+                        .children(marks),
                 )
             })
             .when(self.write_errors.contains_key(&item.id), |el| {
@@ -658,6 +747,38 @@ impl ReviewView {
             })
     }
 
+    /// Beside the ring: the comment on a page of its own. The room around it
+    /// is its own, as the ring's is.
+    fn to_page(&self, item: &CommentInfo, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        const ICON: f32 = 18.0;
+        let around = (HIT - RING) / 2.0;
+        let (view, comment) = (cx.entity(), item.id.clone());
+        let selector = format!("{}-card-page-{}", self.id, item.id);
+        div()
+            .id(ElementId::Name(
+                format!("{}-page-open-{}", self.id, item.id).into(),
+            ))
+            .debug_selector(move || selector.clone())
+            .flex_none()
+            .m(px(-around))
+            .size(px(HIT))
+            .flex()
+            .items_center()
+            .justify_center()
+            .role(gpui::Role::Button)
+            .aria_label(self.i18n.t(keys::v3_review::ON_ITS_OWN).to_owned())
+            .child(sand::icon(
+                Icon::Fullscreen,
+                ICON,
+                theme.palette.ink(4).solid(),
+            ))
+            .on_click(move |_, _, cx| {
+                cx.stop_propagation();
+                view.update(cx, |this, cx| this.open_page(&comment, cx));
+            })
+            .into_any_element()
+    }
+
     /// A comment's card in the list: a tap on its words writes in it, one
     /// beside them goes to its passage, a held finger opens what can be done
     /// about it. While one is written in, a tap on a card is only done with
@@ -721,29 +842,47 @@ impl ReviewView {
         self.with_source_card(id("source"), &item.id, card, held, false, writing, cx)
     }
 
-    /// The open comments in page order: the current entry's first, then the
-    /// others, each as the list has them.
-    fn phone_open(&self) -> Vec<CommentInfo> {
-        let Some(state) = &self.v3 else {
-            return Vec::new();
+    /// What the list has, in its order: of each entry its comments, then its
+    /// checklists' items, folded away or not.
+    fn phone_listed(&self) -> Vec<CommentInfo> {
+        let fold_tasks = self.origin_filter != OriginFilter::Task;
+        (self.shown_groups().into_iter())
+            .flat_map(|group| {
+                let (tasks, own): (Vec<_>, Vec<_>) =
+                    (group.items.into_iter()).partition(|c| fold_tasks && c.origin == "task");
+                own.into_iter().chain(tasks)
+            })
+            .collect()
+    }
+
+    /// The row the list goes to from the pages: that of the comment they
+    /// were left at, or its entry's name when that is right over it. `None`
+    /// when all of the card is in sight as it is.
+    pub(super) fn row_left_at(&mut self, keys: &[ReviewRowKey]) -> Option<usize> {
+        let id = self.phone.left_at.take()?;
+        let ix = (keys.iter()).position(|k| matches!(k, ReviewRowKey::Item(row) if *row == id))?;
+        let room = self.list.viewport_bounds();
+        let seen = self.list_keys.get(ix) == keys.get(ix)
+            && self
+                .list
+                .bounds_for_item(ix)
+                .is_some_and(|card| card.top() >= room.top() && card.bottom() <= room.bottom());
+        let named = ix > 0 && matches!(keys[ix - 1], ReviewRowKey::GroupHeader(_));
+        (!seen).then_some(if named { ix - 1 } else { ix })
+    }
+
+    /// A checklist's item is folded away in the list: its fold opens for the
+    /// one the pages were left at.
+    pub(super) fn unfold_left_at(&mut self, groups: &[Group]) {
+        let Some(id) = &self.phone.left_at else {
+            return;
         };
-        let listing =
-            state
-                .snapshot
-                .cards_sorted(self.origin_filter, self.filter, None, self.sort_order);
-        let (here, others): (Vec<_>, Vec<_>) = listing
-            .open
-            .into_iter()
-            .flat_map(|g| g.items)
-            .partition(|c| {
-                state.scope.as_ref().is_some_and(|scope| {
-                    state
-                        .snapshot
-                        .item(&c.id)
-                        .is_some_and(|i| i.matches_scope(scope))
-                })
-            });
-        here.into_iter().chain(others).collect()
+        let group = groups
+            .iter()
+            .find(|g| g.items.iter().any(|c| c.id == *id && c.origin == "task"));
+        if let Some(group) = group {
+            self.expanded_tasks.insert(group.key());
+        }
     }
 
     /// Reads the passage of comment `id`, unless it was read just now.
@@ -916,7 +1055,7 @@ impl ReviewView {
         mine
     }
 
-    /// One open comment a page.
+    /// One comment a page, under the row with the way back.
     pub(super) fn phone_pages(
         &mut self,
         window: &mut Window,
@@ -925,10 +1064,16 @@ impl ReviewView {
         let reduce = Theme::of(window, cx).reduce_motion;
         let page = self.phone.size.get().height;
         self.settle_pages(page, reduce);
-        let open = self.phone_open();
+        let listed = self.phone_listed();
         self.phone
             .pages
-            .keep(open.iter().map(|c| c.id.clone()).collect());
+            .keep(listed.iter().map(|c| c.id.clone()).collect());
+        if self.loaded && self.phone.pages.order.is_empty() {
+            // Nothing is left to read one by one; the list says so.
+            self.show_list();
+            let theme = Theme::of(window, cx);
+            return self.build_list_content(&theme, cx);
+        }
         let now = anim::now();
         anim::keep_going(
             !self.phone.pages.slide.settled(now) || self.phone.pages.leaving.is_some(),
@@ -937,7 +1082,9 @@ impl ReviewView {
         let slide = self.phone.pages.slide.value(now);
         let total = self.phone.pages.order.len();
         let mut pages: Vec<AnyElement> = Vec::new();
+        let mut number = None;
         if let Some(at) = self.phone.pages.index() {
+            number = Some(SharedString::from(format!("{} / {total}", at + 1)));
             for ix in at.saturating_sub(1)..=(at + 1).min(total - 1) {
                 let id = self.phone.pages.order[ix].clone();
                 // The ones beside are read ahead, and drawn once they show.
@@ -948,25 +1095,16 @@ impl ReviewView {
                 if ix != at && (page <= 0.0 || y.abs() >= page - 0.5) {
                     continue;
                 }
-                // One just resolved is no longer among the open ones; its
-                // page goes on showing it until it is gone.
-                let item = open.iter().find(|c| c.id == id).cloned().or_else(|| {
+                // One just resolved may no longer be in the list; its page
+                // goes on showing it until it is gone.
+                let item = listed.iter().find(|c| c.id == id).cloned().or_else(|| {
                     let state = self.v3.as_ref()?;
                     state.snapshot.item(&id).map(|i| i.card())
                 });
                 if let Some(item) = item {
-                    let number = format!("{} / {total}", ix + 1);
-                    pages.push(self.phone_page(&item, ix == at, number, y, window, cx));
+                    pages.push(self.phone_page(&item, ix == at, y, window, cx));
                 }
             }
-        } else if self.loaded {
-            pages.push(
-                EmptyState::new(
-                    ElementId::Name(format!("{}-empty", self.id).into()),
-                    self.i18n.t(keys::review_panel::EMPTY).to_owned(),
-                )
-                .into_any_element(),
-            );
         }
         let (measured, panned) = (cx.weak_entity(), cx.weak_entity());
         let content = div()
@@ -1006,7 +1144,70 @@ impl ReviewView {
             )
             .children(pages)
             .into_any_element();
+        let content = div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(self.phone_pages_head(number, window, cx))
+            .child(div().flex_1().min_h_0().child(content))
+            .into_any_element();
         (content, self.phone.pages.order.clone())
+    }
+
+    /// The row over the pages: the way back to the list, and which of them
+    /// this is.
+    fn phone_pages_head(
+        &self,
+        number: Option<SharedString>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = Theme::of(window, cx);
+        let (p, s, rail) = (theme.palette, theme.scale, theme.density.rail());
+        let (pressed, back) = (cx.entity(), cx.weak_entity());
+        div()
+            .relative()
+            .flex_none()
+            .h(px(rail.head_height))
+            .px(px(rail.pad_x))
+            .flex()
+            .items_center()
+            .justify_between()
+            // While the comment is written in, it is off it.
+            .id(ElementId::Name(format!("{}-pages-head", self.id).into()))
+            .when(self.editing_id().is_some(), |el| {
+                el.on_click(|_, window, cx| written(window, cx))
+            })
+            .child(
+                // Its mark stands on the panel's edge.
+                div()
+                    .debug_selector(|| "review-pages-back".into())
+                    .ml(px(-10.0))
+                    .child(
+                        PanelIconButton::new(
+                            ElementId::Name(format!("{}-pages-back", self.id).into()),
+                            Icon::ChevronLeft,
+                        )
+                        .label(self.i18n.t(keys::shell_ui::BACK_PLAIN))
+                        .on_click(move |_, _, cx| {
+                            pressed.update(cx, |this, cx| this.close_page(cx));
+                        }),
+                    ),
+            )
+            .children(number.map(|number| {
+                div()
+                    .debug_selector(|| "review-pages-number".into())
+                    .font_role(Role::Ui)
+                    .tabular_nums()
+                    .type_px(s.caption, s.line_caption)
+                    .text_color(p.ink(4).solid())
+                    .child(number)
+            }))
+            .child(touch::fixed())
+            .child(touch::closes_on_back(move |_, cx| {
+                let _ = back.update(cx, |this, cx| this.close_page(cx));
+            }))
+            .into_any_element()
     }
 
     /// Comment `item`'s page, `y` below its place.
@@ -1014,7 +1215,6 @@ impl ReviewView {
         &self,
         item: &CommentInfo,
         in_sight: bool,
-        number: String,
         y: f32,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -1052,15 +1252,6 @@ impl ReviewView {
                     .type_px(s.body, s.line_body)
                     .text_color(p.ink(1).solid())
                     .child(source.title.clone()),
-            )
-            .child(
-                div()
-                    .flex_none()
-                    .font_role(Role::Ui)
-                    .tabular_nums()
-                    .type_px(s.caption, s.line_caption)
-                    .text_color(p.ink(4).solid())
-                    .child(number),
             );
         let writing = self.editing_id() == Some(item.id.as_str());
         let main = self.phone_page_words(item, &source, in_sight, window, cx);
@@ -1084,7 +1275,6 @@ impl ReviewView {
                 false => el.h_full(),
             })
             .px(px(PAGE_PAD))
-            .pt(px(4.0))
             .pb(px(8.0))
             .flex()
             .flex_col()
@@ -1170,6 +1360,7 @@ impl ReviewView {
             .flex()
             .flex_col()
             .when(passage.is_none(), |el| el.justify_center())
+            .when(passage.is_some(), |el| el.gap(px(12.0)))
             .children(passage)
             .child(div().flex_none().w_full().child(card))
             .into_any_element()
@@ -1261,7 +1452,8 @@ impl ReviewView {
         Some(follow.absolute().size_0().into_any_element())
     }
 
-    /// Under a comment: resolve it, hand it to the Agent, go to its place.
+    /// Under a comment: resolve it or open it again, hand it to the Agent, go
+    /// to its place.
     fn phone_acts(
         &self,
         item: &CommentInfo,
@@ -1269,9 +1461,12 @@ impl ReviewView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         const ICON: f32 = 18.0;
-        let p = Theme::of(window, cx).palette;
+        let theme = Theme::of(window, cx);
+        let p = theme.palette;
         let ink = p.ink(2).solid();
         let leaving = matches!(&self.phone.pages.leaving, Some((id, _)) if *id == item.id);
+        // Resolved, and not as its page goes for it.
+        let done = item.status == "resolved" && !leaving;
         let drawn = match self.checks.get(&item.id) {
             Some(t) if leaving => t.value(anim::now()),
             _ => 1.0,
@@ -1294,16 +1489,30 @@ impl ReviewView {
         let words = |key: dr_i18n::Key| SharedString::from(self.i18n.t(key).to_owned());
         let linked = item.agent_conversation.is_some();
         let nowhere = !self.can_jump(&item.id);
-        let (done, handed, gone_to) = (item.id.clone(), item.id.clone(), item.id.clone());
+        let (settled, handed, gone_to) = (item.id.clone(), item.id.clone(), item.id.clone());
         let acts = [
             Act {
                 part: "resolve",
-                label: words(keys::comment_rail::actions::RESOLVE),
-                icon: stroke,
+                label: words(if done {
+                    keys::v3_review::REOPEN
+                } else {
+                    keys::comment_rail::actions::RESOLVE
+                }),
+                icon: Some(if done {
+                    sand::icon(Icon::ArrowBack, ICON, ink).into_any_element()
+                } else {
+                    stroke
+                }),
                 wide: true,
                 on: leaving,
                 disabled: false,
-                run: Rc::new(move |this, _, cx| this.resolve_page(&done, cx)),
+                run: Rc::new(move |this, _, cx| {
+                    if done {
+                        this.set_done(&settled, false, cx);
+                    } else {
+                        this.resolve_page(&settled, cx);
+                    }
+                }),
             },
             Act {
                 part: "agent",
@@ -1312,7 +1521,7 @@ impl ReviewView {
                 } else {
                     keys::v3_review::HAND_TO_AGENT
                 }),
-                icon: sand::icon(Icon::Shikigami, ICON, ink).into_any_element(),
+                icon: Some(sand::icon(Icon::Shikigami, ICON, ink).into_any_element()),
                 wide: true,
                 on: false,
                 disabled: false,
@@ -1327,12 +1536,14 @@ impl ReviewView {
             Act {
                 part: "original",
                 label: words(keys::v3_review::VIEW_ORIGINAL),
-                icon: sand::icon(
-                    Icon::Locate,
-                    ICON,
-                    if nowhere { p.ink(5).solid() } else { ink },
-                )
-                .into_any_element(),
+                icon: Some(
+                    sand::icon(
+                        Icon::Locate,
+                        ICON,
+                        if nowhere { p.ink(5).solid() } else { ink },
+                    )
+                    .into_any_element(),
+                ),
                 wide: false,
                 on: false,
                 disabled: nowhere,
@@ -1345,7 +1556,15 @@ impl ReviewView {
             .flex()
             .items_center()
             .gap(px(8.0));
-        for act in acts {
+        // Two long words have the row without their icons.
+        let words: f32 = (acts.iter().filter(|act| act.wide))
+            .map(|act| ACT_PAD * 2.0 + ACT_GAP + ICON + act_word(&act.label, &theme, window))
+            .sum();
+        let room = self.phone.size.get().width - 2.0 * PAGE_PAD - HIT - 2.0 * 8.0;
+        for mut act in acts {
+            if act.wide && words > room {
+                act.icon = None;
+            }
             row = row.child(self.phone_act(item, act, window, cx));
         }
         row.into_any_element()
@@ -1390,18 +1609,19 @@ impl ReviewView {
         .flex()
         .items_center()
         .justify_center()
-        .gap(px(8.0))
+        .gap(px(ACT_GAP))
         .font_role(Role::Ui)
         .type_px(s.secondary, s.line_body)
         .text_color(p.ink(if disabled { 5 } else { 1 }).solid())
         .map(|el| match wide {
+            // The longer word has more of the row.
             true => el
-                .flex_1()
+                .flex_auto()
                 .min_w_0()
-                .px(px(10.0))
-                .child(icon)
+                .px(px(ACT_PAD))
+                .children(icon)
                 .child(div().min_w_0().truncate().child(label)),
-            false => el.flex_none().w(px(HIT)).child(icon),
+            false => el.flex_none().w(px(HIT)).children(icon),
         })
         .when(!disabled, |el| {
             el.on_click(move |_, window, cx| {

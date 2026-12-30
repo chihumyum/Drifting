@@ -12,8 +12,8 @@ use dr_view_stats::{
 };
 use dr_workspace::{Actor, Workspace};
 use gpui::{
-    Context, Modifiers, ParentElement as _, Pixels, Point, Render, Styled as _, TouchPhase,
-    VisualTestContext, Window, point, px, size,
+    AppContext as _, Context, Modifiers, ParentElement as _, Pixels, Point, Render, Styled as _,
+    TouchPhase, VisualTestContext, Window, point, px, size,
 };
 use serde_json::{Value, json};
 
@@ -575,6 +575,7 @@ fn filled_on_a_phone<'a>(
     cx.simulate_resize(size(px(PHONE), px(5000.0)));
     cx.update(|window, cx| window.draw(cx).clear(cx));
     let view = cx.update(|_, cx| v3_panel::view(tab, cx)).unwrap();
+    view.update(cx, |v, cx| v.set_charts_tab(true, cx));
     wait(cx, "the filled statistics are read", |cx| {
         view.read_with(cx, |v, _| v.loaded().is_some())
     });
@@ -601,8 +602,8 @@ fn stand_in_a_column(cx: &mut VisualTestContext, cards: &[&'static str]) {
     }
 }
 
-/// Filling a phone, the statistics are the desktop's filled ones in one
-/// column, and a finger reads every chart: a tap, held, and going along.
+/// A phone's charts are the desktop's filled statistics in one column, and a
+/// finger reads every one: a tap, held, and going along.
 #[gpui::test]
 fn on_a_phone_the_filled_dashboard_is_one_column_a_finger_reads(cx: &mut gpui::TestAppContext) {
     let (_dir, ws, book) = fixture();
@@ -722,6 +723,31 @@ fn on_a_phone_the_filled_dashboard_of_an_entry_is_one_column(cx: &mut gpui::Test
             "dash-length-rhythm",
         ],
     );
+    cx.update(|_, cx| dr_view_stats::release(cx));
+    ws.close();
+}
+
+/// The Tab a phone was left at is there the next time; a material, with
+/// nothing to chart, has none.
+#[gpui::test]
+fn on_a_phone_the_statistics_tab_is_kept(cx: &mut gpui::TestAppContext) {
+    let (_dir, ws, book) = fixture();
+    let (view, cx) = filled_on_a_phone(cx, "stats-phone-kept", &ws, &book, Scope::Book);
+    assert!(cx.debug_bounds("stats-filled-root").is_some());
+    let again = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            cx.new(|_| v3_panel::View::new("stats-phone-again".into(), Some(ws.clone())))
+                .read(cx)
+                .charts_tab()
+        })
+    };
+    assert!(again(cx));
+    let overview = cx.debug_bounds("stats-phone-kept-tabs-Overview").unwrap();
+    tap(cx, overview.center());
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(!view.read_with(cx, |v, _| v.charts_tab()));
+    assert!(cx.debug_bounds("stats-filled-root").is_none());
+    assert!(!again(cx));
     cx.update(|_, cx| dr_view_stats::release(cx));
     ws.close();
 }

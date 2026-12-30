@@ -64,7 +64,7 @@ enum RelListItem {
 }
 
 pub struct RailHead {
-    rail: Entity<RelationsRail>,
+    pub(crate) rail: Entity<RelationsRail>,
     /// How many cards the rail shows, counted once until it changes.
     shown: Option<usize>,
     _sub: Subscription,
@@ -101,12 +101,17 @@ impl Render for RailHead {
             &[("count", &shown)],
         );
         let (on_scope, on_new) = (self.rail.clone(), self.rail.clone());
+        let phone = dr_ui::touch::is_phone(cx);
+        if phone && self.rail.read(cx).finding {
+            return self.phone_finding(window, cx);
+        }
         let trailing = div()
             .flex_none()
             .flex()
             .flex_row()
             .items_center()
             .gap(px(rail.item_gap))
+            .when(phone, |el| el.child(self.phone_find(cx)))
             .child(
                 ScopeToggle::new(
                     "relations-current",
@@ -124,6 +129,16 @@ impl Render for RailHead {
                         on_new.update(cx, |rail, cx| rail.new_card(window, cx));
                     }),
             );
+        if phone {
+            return div()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(self.phone_tabs(cx))
+                .child(trailing)
+                .into_any_element();
+        }
         div()
             .size_full()
             .flex()
@@ -150,6 +165,7 @@ impl Render for RailHead {
                     .child(div().w_full().max_w(px(260.0)).child(filter_field)),
             )
             .child(trailing)
+            .into_any_element()
     }
 }
 
@@ -219,6 +235,12 @@ impl Render for RelationsRail {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::of(window, cx);
         let p = theme.palette;
+        if self.graph_alone(cx)
+            && dr_shell::relations::pending_reveal(&self.book().id, cx).is_some()
+        {
+            // A row to be seen is in the list.
+            self.set_graph_tab(false, cx);
+        }
         if self.graph_alone(cx) {
             return self.render_graph_alone(window, cx);
         }
@@ -418,8 +440,8 @@ impl Render for RelationsRail {
 }
 
 impl RelationsRail {
-    /// The graph over a phone's window. What it shows is read again only
-    /// when something here changed: it draws a frame for every step of a
+    /// The graph in the list's place on a phone. What it shows is read again
+    /// only when something here changed: it draws a frame for every step of a
     /// finger.
     fn render_graph_alone(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let accent = Theme::of(window, cx).palette.accent;

@@ -956,7 +956,9 @@
     "goneElsewhere": "这条批注已经在别处删掉了。",
     "saveAsNew": "另存成新的一条",
     "dropWords": "不要了",
-    "unsavedComment": "审阅里有一条批注没存好，先处理好它。"
+    "unsavedComment": "审阅里有一条批注没存好，先处理好它。",
+    "onItsOwn": "单独看这一条",
+    "reopen": "重新打开"
   },
   "v3Settings": {
     "codeCopied": "已复制",
@@ -1203,7 +1205,8 @@
     "pairs_other": "{{count}} 对",
     "removeEntry": "移出「{{name}}」",
     "swapSides": "左右对调",
-    "tab": "关系"
+    "tab": "关系",
+    "graph": "关系图"
   },
   "v5RelationsProse": {
     "change": "换一个",
@@ -1265,7 +1268,9 @@
     "weekdayThu": "四",
     "weekdayTue": "二",
     "weekdayWed": "三",
-    "wordTargetLine": "总目标"
+    "wordTargetLine": "总目标",
+    "overview": "概况",
+    "charts": "图表"
   },
   "v5Tour": {
     "agent": {

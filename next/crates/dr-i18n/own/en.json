@@ -975,7 +975,9 @@
     "goneElsewhere": "This comment was deleted somewhere else.",
     "saveAsNew": "Save as a new one",
     "dropWords": "Discard",
-    "unsavedComment": "A comment in Review is not saved. See to it first."
+    "unsavedComment": "A comment in Review is not saved. See to it first.",
+    "onItsOwn": "Show on its own",
+    "reopen": "Reopen"
   },
   "v3Settings": {
     "codeCopied": "Copied",
@@ -1235,7 +1237,8 @@
     "pairs_other": "{{count}} pairs",
     "removeEntry": "Remove “{{name}}”",
     "swapSides": "Swap the two sides",
-    "tab": "Relations"
+    "tab": "Relations",
+    "graph": "Graph"
   },
   "v5RelationsProse": {
     "change": "Change",
@@ -1297,7 +1300,9 @@
     "weekdayThu": "Thu",
     "weekdayTue": "Tue",
     "weekdayWed": "Wed",
-    "wordTargetLine": "Word target"
+    "wordTargetLine": "Word target",
+    "overview": "Overview",
+    "charts": "Charts"
   },
   "v5Tour": {
     "agent": {

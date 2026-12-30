@@ -16,7 +16,10 @@ use dr_shell::nav::Target;
 use dr_shell::{Services, SettingsFile, ShellInfo, Workspace as Shell};
 use dr_view_relations::rail::{RelationsRail, RowKey, open_rails};
 use dr_workspace::{Actor, Workspace};
-use gpui::{Entity, TestAppContext, VisualTestContext, WeakEntity, px, size};
+use gpui::{
+    AppContext as _, Entity, ParentElement as _, Styled as _, TestAppContext, VisualTestContext,
+    WeakEntity, div, px, size,
+};
 use serde_json::{Value, json};
 
 fn call(ws: &Workspace, name: &str, input: Value) -> Value {
@@ -2951,6 +2954,7 @@ fn on_a_phone_a_name_brings_its_card_up_at_the_foot(cx: &mut TestAppContext) {
     // On its side.
     let (rail, mut cx, _) = open_filled_at(cx, &e, 852.0);
     let cx = &mut cx;
+    rail.update(cx, |r, cx| r.set_graph_tab(true, cx));
     cx.simulate_resize(size(px(852.0), px(393.0)));
     let peek = rail.read_with(cx, |r, _| r.peek().cloned()).unwrap();
     rail.update(cx, |r, cx| r.toggle_peek(&a, cx));
@@ -2973,7 +2977,7 @@ fn on_a_phone_a_name_brings_its_card_up_at_the_foot(cx: &mut TestAppContext) {
     );
 }
 
-/// A phone's window, the relations filling it.
+/// A phone's window, the graph of the relations filling it.
 fn phone_graph(cx: &mut TestAppContext, e: &Env) -> (Entity<RelationsRail>, VisualTestContext) {
     cx.update(|cx| {
         dr_ui::touch::set_phone(true, cx);
@@ -2981,6 +2985,7 @@ fn phone_graph(cx: &mut TestAppContext, e: &Env) -> (Entity<RelationsRail>, Visu
     });
     let (rail, mut vcx, _) = open_filled_at(cx, e, 393.0);
     vcx.simulate_resize(size(px(393.0), px(700.0)));
+    rail.update(&mut vcx, |r, cx| r.set_graph_tab(true, cx));
     draw(&mut vcx);
     until_still(&rail, &mut vcx);
     draw(&mut vcx);
@@ -3089,11 +3094,157 @@ fn on_a_phone_the_graph_has_the_whole_window_and_can_be_read(cx: &mut TestAppCon
         assert!(at.bottom() <= view.bottom(), "{what}: {at:?}");
     }
 
-    // Half the window again: the list, as it was.
+    // Half the window: the graph still, in the width there is.
+    cx.simulate_resize(size(px(341.0), px(700.0)));
     rail.update(cx, |r, cx| r.set_fill_width(None, cx));
+    draw(cx);
+    let half = cx.debug_bounds("relations-graph-viewport").unwrap();
+    assert_eq!((half.left(), half.size.width), (px(0.0), px(341.0)));
+    for what in ["relations-graph-legend", "relations-graph-zoom"] {
+        let at = cx.debug_bounds(what).unwrap_or_else(|| panic!("{what}"));
+        assert!(at.left() >= px(0.0) && at.right() <= px(341.0), "{what}");
+    }
+    // The list is the other Tab, half the window or all of it.
+    rail.update(cx, |r, cx| r.set_graph_tab(false, cx));
     draw(cx);
     assert!(cx.debug_bounds("relations-graph-viewport").is_none());
     assert!(shown_at(cx, &first).is_some());
+    cx.simulate_resize(size(px(393.0), px(700.0)));
+    rail.update(cx, |r, cx| r.set_fill_width(Some(393.0), cx));
+    draw(cx);
+    assert!(cx.debug_bounds("relations-graph-viewport").is_none());
+    assert!(shown_at(cx, &first).is_some());
+}
+
+/// The panel as the shell has it: its head over it.
+struct Headed(Entity<dr_view_relations::RailHead>, Entity<RelationsRail>);
+
+impl gpui::Render for Headed {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        _: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        let head = div().flex_none().h(px(52.0)).child(self.0.clone());
+        let rail = div().flex_1().min_h_0().child(self.1.clone());
+        div().size_full().flex().flex_col().child(head).child(rail)
+    }
+}
+
+/// The head: the list or the graph, and the field that looks for relations
+/// over the whole row while it is written in.
+#[gpui::test]
+fn on_a_phone_the_head_turns_the_list_into_the_graph_and_looks_for_relations(
+    cx: &mut TestAppContext,
+) {
+    let e = env();
+    pair(&e, &e.entries[0].0, &e.entries[1].0, "手机", "directed");
+    cx.update(|cx| {
+        dr_ui::touch::set_phone(true, cx);
+        dr_ui::theme::set_reduce_motion(Some(true), cx);
+    });
+    init(cx, Services::default());
+    let (lib, book) = (e.ws.clone(), Rc::new(Book::load(&e.ws, &e.book).unwrap()));
+    let window = cx.add_window(move |window, cx| {
+        let rail =
+            cx.new(|cx| RelationsRail::new(WeakEntity::new_invalid(), Some(lib), book, window, cx));
+        let head = cx.new(|cx| dr_view_relations::RailHead::new(rail.clone(), cx));
+        Headed(head, rail)
+    });
+    let rail = window.root(cx).unwrap().read_with(cx, |it, _| it.1.clone());
+    let mut vcx = VisualTestContext::from_window(window.into(), cx);
+    let cx = &mut vcx;
+    cx.update(|window, _| window.activate_window());
+    cx.simulate_resize(size(px(341.0), px(700.0)));
+    settle(&rail, cx);
+    draw(cx);
+    let at = |cx: &mut VisualTestContext, what: &'static str| {
+        cx.debug_bounds(what).unwrap_or_else(|| panic!("{what}"))
+    };
+    let tap = |cx: &mut VisualTestContext, what: &'static str| {
+        let at = at(cx, what).center();
+        finger(cx, gpui::TouchPhase::Started, at);
+        finger(cx, gpui::TouchPhase::Ended, at);
+        draw(cx);
+        draw(cx);
+    };
+    let whole = [
+        "relations-tabs-列表",
+        "relations-tabs-关系图",
+        "relations-find",
+    ];
+    let mut right = px(0.0);
+    for what in whole {
+        let at = at(cx, what);
+        assert!(
+            at.left() >= right && at.right() <= px(341.0),
+            "{what}: {at:?}"
+        );
+        right = at.right();
+    }
+    tap(cx, "relations-tabs-关系图");
+    let graph = at(cx, "relations-graph-viewport");
+    assert_eq!((graph.left(), graph.size.width), (px(0.0), px(341.0)));
+
+    // The field has the row, and what it looks for is looked for in both.
+    tap(cx, "relations-find");
+    assert!(cx.debug_bounds("relations-tabs-列表").is_none());
+    assert!(at(cx, "relations-find-field").size.width > px(230.0));
+    cx.simulate_input("nothing is called this");
+    draw(cx);
+    let looks = |cx: &mut VisualTestContext| rail.read_with(cx, |r, _| r.filter_query().to_owned());
+    assert_eq!(looks(cx), "nothing is called this");
+    // Done, all of them are there again, and so are the Tabs.
+    tap(cx, "relations-find-done");
+    assert_eq!(looks(cx), "");
+    assert!(cx.debug_bounds("relations-tabs-列表").is_some());
+
+    // The system's way back is the same.
+    tap(cx, "relations-find");
+    cx.simulate_input("手机");
+    draw(cx);
+    assert!(cx.update(dr_ui::touch::back));
+    draw(cx);
+    assert_eq!(looks(cx), "");
+    assert!(cx.debug_bounds("relations-tabs-列表").is_some());
+
+    // Off the field, what it looks for stays and the Tabs are back.
+    tap(cx, "relations-find");
+    cx.simulate_input("手机");
+    draw(cx);
+    cx.update(|window, cx| window.blur(cx));
+    draw(cx);
+    draw(cx);
+    assert_eq!(looks(cx), "手机");
+    assert!(cx.debug_bounds("relations-tabs-列表").is_some());
+    tap(cx, "relations-tabs-列表");
+    assert!(cx.debug_bounds("relations-graph-viewport").is_none());
+    assert!(!rail.read_with(cx, |r, _| r.graph_tab()));
+}
+
+/// The Tab a phone was left at is there the next time; ＋ and a row to be
+/// seen bring the list.
+#[gpui::test]
+fn on_a_phone_the_relations_tab_is_kept(cx: &mut TestAppContext) {
+    let e = env();
+    pair(&e, &e.entries[0].0, &e.entries[1].0, "手机", "directed");
+    let (rail, mut cx) = phone_graph(cx, &e);
+    let cx = &mut cx;
+    let again = |cx: &mut VisualTestContext| {
+        let (lib, book) = (e.ws.clone(), Rc::new(Book::load(&e.ws, &e.book).unwrap()));
+        cx.update(|window, cx| {
+            cx.new(|cx| RelationsRail::new(WeakEntity::new_invalid(), Some(lib), book, window, cx))
+                .read(cx)
+                .graph_tab()
+        })
+    };
+    assert!(again(cx));
+    cx.update(|window, cx| rail.update(cx, |r, cx| r.new_card(window, cx)));
+    draw(cx);
+    assert!(!rail.read_with(cx, |r, _| r.graph_tab()));
+    assert!(cx.debug_bounds("relations-graph-viewport").is_none());
+    assert_eq!(rail.read_with(cx, |r, _| r.fill_width()), Some(393.0));
+    assert!(!again(cx));
 }
 
 #[gpui::test]

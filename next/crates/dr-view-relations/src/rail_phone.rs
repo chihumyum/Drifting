@@ -1,6 +1,8 @@
-//! The 「关系」 rail on a phone (`docs/rust-rewrite/phone.md`). What a
-//! pointer brings up on a row or a card's head is in the card of a held one;
-//! the ＋ list is a card over the keyboard.
+//! The 「关系」 rail on a phone (`docs/rust-rewrite/phone.md`). Its head has two
+//! Tabs, the list and the graph, and a button that turns the row into the
+//! field that looks for relations. What a pointer brings up on a row or a
+//! card's head is in the card of a held one; the ＋ list is a card over the
+//! keyboard.
 use std::rc::Rc;
 
 use dr_i18n::keys;
@@ -8,7 +10,7 @@ use dr_model::v3::{RelationDirection, RelationSide};
 use dr_shell::strings::{t, tf};
 use dr_ui::{
     Theme,
-    components::{MenuItem, menu, paper, scroll_y},
+    components::{IconButton, MenuItem, PanelIconButton, Segmented, menu, paper, scroll_y},
     fonts::Role,
     sand::Icon,
     style::DrStyled as _,
@@ -16,11 +18,12 @@ use dr_ui::{
     touch,
 };
 use gpui::{
-    AnyElement, Bounds, Context, IntoElement, ParentElement as _, SharedString, Styled as _,
-    Window, div, px,
+    AnyElement, Bounds, Context, Focusable as _, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, Styled as _, Window, div, px,
 };
 
 use crate::rail::{RelationsRail, RowKey};
+use crate::rail_view::RailHead;
 
 /// What a finger is held on.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -252,5 +255,104 @@ impl RelationsRail {
                 .child(list)
                 .into_any_element(),
         )
+    }
+}
+
+impl RailHead {
+    /// The list or the graph, the first thing in the head.
+    pub(crate) fn phone_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let rail = self.rail.clone();
+        Segmented::new(
+            "relations-tabs",
+            [
+                t(cx, keys::v5_files::VIEW_LIST),
+                t(cx, keys::v5_relations::GRAPH),
+            ],
+            usize::from(rail.read(cx).graph_tab()),
+        )
+        .on_change(move |ix, _, cx| {
+            rail.update(cx, |rail, cx| rail.set_graph_tab(ix == 1, cx));
+        })
+    }
+
+    /// The button the field comes from, lit while it keeps some away.
+    pub(crate) fn phone_find(&self, cx: &mut Context<Self>) -> AnyElement {
+        let rail = self.rail.clone();
+        let label = t(cx, keys::v5_relations::FIND);
+        let find = move |_: &gpui::ClickEvent, window: &mut Window, cx: &mut gpui::App| {
+            rail.update(cx, |rail, cx| rail.start_finding(window, cx));
+        };
+        let button = if self.rail.read(cx).filter_query.trim().is_empty() {
+            PanelIconButton::new("relations-find", Icon::Search)
+                .label(label)
+                .on_click(find)
+                .into_any_element()
+        } else {
+            IconButton::new("relations-find", Icon::Search)
+                .selected(true)
+                .label(label)
+                .on_click(find)
+                .into_any_element()
+        };
+        div()
+            .debug_selector(|| "relations-find".into())
+            .flex_none()
+            .child(button)
+            .into_any_element()
+    }
+
+    /// The field over the whole row, and the way out of it.
+    pub(crate) fn phone_finding(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let gap = Theme::of(window, cx).density.rail().item_gap;
+        let (done, back) = (self.rail.clone(), self.rail.downgrade());
+        div()
+            .size_full()
+            .flex()
+            .items_center()
+            .gap(px(gap))
+            .child(
+                div()
+                    .debug_selector(|| "relations-find-field".into())
+                    .flex_1()
+                    .min_w_0()
+                    .child(self.rail.read(cx).filter_field.clone()),
+            )
+            .child(
+                div()
+                    .debug_selector(|| "relations-find-done".into())
+                    .flex_none()
+                    // The field keeps the keyboard until the finger lifts: the
+                    // row does not turn back under it.
+                    .capture_any_mouse_down(|_, window, _| window.prevent_default())
+                    .child(
+                        PanelIconButton::new("relations-find-done", Icon::Close)
+                            .label(t(cx, keys::common::CLOSE))
+                            .on_click(move |_, window, cx| {
+                                done.update(cx, |rail, cx| rail.stop_finding(window, cx));
+                            }),
+                    ),
+            )
+            .child(touch::closes_on_back(move |window, cx| {
+                let _ = back.update(cx, |rail, cx| rail.stop_finding(window, cx));
+            }))
+            .into_any_element()
+    }
+}
+
+impl RelationsRail {
+    fn start_finding(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.finding = true;
+        let field = self.filter_field.focus_handle(cx);
+        window.focus(&field, cx);
+        cx.notify();
+    }
+
+    /// All of them again, and the Tabs back in the head.
+    fn stop_finding(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.finding = false;
+        self.set_filter_query("", cx);
+        window.blur(cx);
+        window.dismiss_virtual_keyboard();
+        cx.notify();
     }
 }

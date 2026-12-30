@@ -962,7 +962,9 @@
     "goneElsewhere": "このコメントは別の場所で削除されました。",
     "saveAsNew": "新しいコメントとして保存",
     "dropWords": "破棄",
-    "unsavedComment": "レビューに保存できていないコメントがあります。先に対応してください。"
+    "unsavedComment": "レビューに保存できていないコメントがあります。先に対応してください。",
+    "onItsOwn": "これだけを表示",
+    "reopen": "開き直す"
   },
   "v3Settings": {
     "codeCopied": "コピーしました",
@@ -1209,7 +1211,8 @@
     "pairs_other": "{{count}} 組",
     "removeEntry": "「{{name}}」を外す",
     "swapSides": "左右を入れ替え",
-    "tab": "関係"
+    "tab": "関係",
+    "graph": "関係図"
   },
   "v5RelationsProse": {
     "change": "変更",
@@ -1271,7 +1274,9 @@
     "weekdayThu": "木",
     "weekdayTue": "火",
     "weekdayWed": "水",
-    "wordTargetLine": "目標文字数"
+    "wordTargetLine": "目標文字数",
+    "overview": "概要",
+    "charts": "グラフ"
   },
   "v5Tour": {
     "agent": {

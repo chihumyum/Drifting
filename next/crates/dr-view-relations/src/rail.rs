@@ -60,6 +60,12 @@ use serde_json::json;
 mod guarded;
 mod peek;
 
+/// Where a phone's Tab is kept, on this device alone.
+const PREFS_SCOPE: &str = "relations_prefs";
+const PREFS_TAB: &str = "tab";
+const TAB_LIST: &str = "list";
+const TAB_GRAPH: &str = "graph";
+
 /// Logical identity of one virtualized item in the Relations rail list.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum RelItemKey {
@@ -200,6 +206,10 @@ pub struct RelationsRail {
     pub(crate) filter_query: String,
     /// Current Fill width when the right sidebar fills the workspace (`None` when narrow).
     pub(crate) fill_width: Option<f32>,
+    /// On a phone the graph is shown, not the list: the head's two Tabs.
+    graph_tab: bool,
+    /// On a phone the head is the field that looks for relations.
+    pub(crate) finding: bool,
     /// The force-directed graph shown beside the cards in Fill mode.
     pub(crate) graph: Entity<crate::graph_fill::RelationGraph>,
     /// The accent the graph was last handed these cards in, until anything
@@ -258,6 +268,15 @@ impl RelationsRail {
                 shell_rel::set_rail_hover(None, cx);
             }
         })];
+        let graph_tab = lib
+            .as_ref()
+            .and_then(|lib| {
+                lib.library()
+                    .local_get(PREFS_SCOPE, PREFS_TAB)
+                    .ok()
+                    .flatten()
+            })
+            .is_some_and(|tab| tab == TAB_GRAPH);
         let filter_field = cx.new(|cx| {
             TextField::new("relations-filter", window, cx)
                 .small()
@@ -275,13 +294,20 @@ impl RelationsRail {
                     }
                 }
                 FieldEvent::Cancelled => {
+                    rail.finding = false;
                     if !rail.filter_query.is_empty() {
                         rail.filter_query.clear();
                         field.update(cx, |f, cx| f.set_text("", cx));
+                    }
+                    cx.notify();
+                }
+                // What it was looking for stays; the head has its Tabs again.
+                FieldEvent::Blurred => {
+                    if std::mem::take(&mut rail.finding) {
                         cx.notify();
                     }
                 }
-                FieldEvent::Submitted(_) | FieldEvent::Blurred => {}
+                FieldEvent::Submitted(_) => {}
             },
         ));
         if let Some(ws) = shell.upgrade() {
@@ -385,6 +411,8 @@ impl RelationsRail {
             filter_field,
             filter_query: String::new(),
             fill_width: None,
+            graph_tab,
+            finding: false,
             graph: cx.new(|_| crate::graph_fill::RelationGraph::new()),
             graph_has: None,
             peek: None,
@@ -461,15 +489,41 @@ impl RelationsRail {
         cx.notify();
     }
 
-    /// Whether the rail fills wide enough to show the graph beside the
-    /// cards; on a phone the graph has the window to itself.
+    /// Whether the graph is shown: beside the cards when the rail fills wide
+    /// enough, on a phone in their place.
     pub(crate) fn shows_graph(&self, cx: &App) -> bool {
-        self.fill_width.is_some_and(|w| w >= 620.0) || self.graph_alone(cx)
+        if dr_ui::touch::is_phone(cx) {
+            return self.graph_tab;
+        }
+        self.fill_width.is_some_and(|w| w >= 620.0)
     }
 
-    /// The graph over a phone's window: the cards are at the half panel.
+    /// On a phone the panel is the list or the graph, whichever Tab is on,
+    /// however wide it stands (the author, 2026-12-30).
     pub(crate) fn graph_alone(&self, cx: &App) -> bool {
-        self.fill_width.is_some() && dr_ui::touch::is_phone(cx)
+        self.graph_tab && dr_ui::touch::is_phone(cx)
+    }
+
+    /// The list (`false`) or the graph, on a phone; kept for the next time.
+    pub fn set_graph_tab(&mut self, graph: bool, cx: &mut Context<Self>) {
+        if self.graph_tab == graph {
+            return;
+        }
+        self.graph_tab = graph;
+        self.held = None;
+        self.close_picker(cx);
+        if !graph {
+            self.close_peek(cx);
+        }
+        if let Some(lib) = &self.lib {
+            let tab = if graph { TAB_GRAPH } else { TAB_LIST };
+            let _ = lib.library().local_set(PREFS_SCOPE, PREFS_TAB, tab, None);
+        }
+        cx.notify();
+    }
+
+    pub fn graph_tab(&self) -> bool {
+        self.graph_tab
     }
 
     pub fn fill_width(&self) -> Option<f32> {
@@ -479,6 +533,11 @@ impl RelationsRail {
     /// The graph beside the cards while the rail fills the workspace.
     pub fn graph(&self) -> &Entity<crate::graph_fill::RelationGraph> {
         &self.graph
+    }
+
+    /// What is looked for; empty: nothing is.
+    pub fn filter_query(&self) -> &str {
+        &self.filter_query
     }
 
     pub fn set_filter_query(&mut self, query: impl Into<String>, cx: &mut Context<Self>) {
@@ -512,6 +571,7 @@ impl RelationsRail {
             self.hover_card = None;
             self.flash = None;
             self.page = None;
+            self.finding = false;
             self.filter_query.clear();
             self.filter_field.update(cx, |f, cx| f.set_text("", cx));
             self.graph.update(cx, |g, cx| g.reset(cx));
@@ -1040,20 +1100,15 @@ impl RelationsRail {
         .detach();
     }
 
-    /// ＋ in the head: a new card, the caret in its name. Over a phone's
-    /// window there are no cards to write it among: back to the half panel.
+    /// ＋ in the head: a new card, the caret in its name. From a phone's graph
+    /// the list comes, where it is written.
     pub fn new_card(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.rename.as_ref().is_some_and(|r| r.pending)
             || self.describe.as_ref().is_some_and(|d| d.pending)
         {
             return;
         }
-        if self.graph_alone(cx) {
-            let shell = self.shell.clone();
-            window.defer(cx, move |window, cx| {
-                shell.update(cx, |ws, cx| ws.exit_fill(window, cx)).ok();
-            });
-        }
+        self.set_graph_tab(false, cx);
         self.drafts.retain(|d| d.relation.is_some());
         self.describe = None;
         self.next_draft += 1;

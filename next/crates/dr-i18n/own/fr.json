@@ -987,7 +987,9 @@
     "goneElsewhere": "Ce commentaire a été supprimé ailleurs.",
     "saveAsNew": "Enregistrer comme nouveau",
     "dropWords": "Abandonner",
-    "unsavedComment": "Un commentaire dans la révision n’est pas enregistré. Occupez-vous-en d’abord."
+    "unsavedComment": "Un commentaire dans la révision n’est pas enregistré. Occupez-vous-en d’abord.",
+    "onItsOwn": "Afficher seul",
+    "reopen": "Rouvrir"
   },
   "v3Settings": {
     "codeCopied": "Copié",
@@ -1247,7 +1249,8 @@
     "pairs_other": "{{count}} paires",
     "removeEntry": "Retirer « {{name}} »",
     "swapSides": "Inverser les deux côtés",
-    "tab": "Relations"
+    "tab": "Relations",
+    "graph": "Graphe"
   },
   "v5RelationsProse": {
     "change": "Changer",
@@ -1309,7 +1312,9 @@
     "weekdayThu": "jeu",
     "weekdayTue": "mar",
     "weekdayWed": "mer",
-    "wordTargetLine": "Objectif de mots"
+    "wordTargetLine": "Objectif de mots",
+    "overview": "Aperçu",
+    "charts": "Graphiques"
   },
   "v5Tour": {
     "agent": {

@@ -1437,6 +1437,8 @@ fn right_header(
                     .into_any_element(),
             ),
         },
+        // A phone's have their own two Tabs there.
+        RightTab::Stats if dr_ui::touch::is_phone(cx) => None,
         RightTab::Stats => {
             use keys::right_sidebar::kickers::stats as k;
             // Read from the navigation model: what the stats follow.

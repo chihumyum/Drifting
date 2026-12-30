@@ -1,7 +1,8 @@
 //! The Review tab on a phone (docs/rust-rewrite/phone.md), under a finger:
-//! beside the paper a card's words tapped are written in as they stand,
-//! beside them it goes to its passage, and a held one opens its actions;
-//! filled, one open comment a page, turned by a finger.
+//! a card's words tapped are written in as they stand, beside them it goes to
+//! its passage, and a held one opens its actions; the button by its ring has
+//! it on a page of its own, turned by a finger. How wide the panel stands
+//! has no say in it.
 //!
 //! On GPUI's test platform, with raw touches its own recognizer reads.
 use std::{
@@ -239,6 +240,56 @@ fn page(view: &Entity<ReviewView>, cx: &mut VisualTestContext) -> Option<String>
     view.read_with(cx, |v, _| v.page_in_sight().map(str::to_owned))
 }
 
+/// Every comment the list has, in its order.
+fn listed(view: &Entity<ReviewView>, cx: &mut VisualTestContext) -> Vec<String> {
+    view.read_with(cx, |v, _| {
+        let listing = v.listing();
+        let items = listing.open.iter().flat_map(|g| &g.items);
+        items.map(|c| c.id.clone()).collect()
+    })
+}
+
+/// The button beside a card's ring.
+fn to_page(cx: &mut VisualTestContext, id: &str) {
+    let at = bounds(cx, format!("{ID}-card-page-{id}")).expect("its card is in sight");
+    assert!(at.size.width >= px(44.0) && at.size.height >= px(44.0));
+    tap(cx, at.center());
+    pump(cx);
+    pump(cx);
+    assert_eq!(
+        view_of(cx).read_with(cx, |v, _| v.page_in_sight().map(str::to_owned)),
+        Some(id.to_owned())
+    );
+}
+
+fn view_of(cx: &mut VisualTestContext) -> Entity<ReviewView> {
+    cx.update(|_, cx| dr_view_review::view(ID, cx).unwrap())
+}
+
+/// The way back over the pages.
+fn to_list(cx: &mut VisualTestContext) {
+    let back = cx.debug_bounds("review-pages-back").expect("the way back");
+    tap(cx, back.center());
+    pump(cx);
+    pump(cx);
+}
+
+/// Filled, the comment on a page of its own that the list has first.
+fn first_page(view: &Entity<ReviewView>, cx: &mut VisualTestContext) -> String {
+    fill(cx, true);
+    let id = listed(view, cx)[0].clone();
+    to_page(cx, &id);
+    id
+}
+
+/// Under the row with the way back.
+fn whole_page(cx: &mut VisualTestContext) {
+    let shown = cx.debug_bounds("review-page").unwrap();
+    let back = cx.debug_bounds("review-pages-back").unwrap();
+    assert!(shown.top() >= back.bottom() && back.top() >= px(0.0));
+    assert_eq!((shown.size.width, shown.bottom()), (px(FULL.0), px(FULL.1)));
+}
+
 #[gpui::test]
 fn a_card_tapped_goes_to_its_place_and_a_held_one_opens_its_actions(cx: &mut TestAppContext) {
     let f = fixture();
@@ -321,42 +372,140 @@ fn the_row_over_the_list_holds_the_filters_in_a_card(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn filled_it_is_one_open_comment_a_page_turned_by_a_finger(cx: &mut TestAppContext) {
+fn a_comment_on_a_page_of_its_own_is_turned_by_a_finger(cx: &mut TestAppContext) {
     let f = fixture();
     let (view, opened, cx) = open(cx, &f);
-    assert_eq!(page(&view, cx), None);
-    fill(cx, true);
-    // The entry on the paper first, then the others.
-    let first = page(&view, cx).expect("a page");
-    assert!(f.own.contains(&first));
-    assert!(body(cx, &first).is_some());
-    let shown = cx.debug_bounds("review-page").unwrap();
-    assert_eq!(shown.size, size(px(FULL.0), px(FULL.1)));
+    let all = listed(&view, cx);
+    assert_eq!(all.len(), 4);
+    assert_eq!(first_page(&view, cx), all[0]);
+    assert!(body(cx, &all[0]).is_some());
+    whole_page(cx);
 
     // A small push springs back; past half it goes to the next.
     swipe(cx, (200.0, 400.0), (0.0, -120.0));
-    assert_eq!(page(&view, cx), Some(first.clone()));
+    assert_eq!(page(&view, cx), Some(all[0].clone()));
     swipe(cx, (200.0, 600.0), (0.0, -400.0));
-    let second = page(&view, cx).unwrap();
-    assert!(f.own.contains(&second) && second != first);
+    assert_eq!(page(&view, cx), Some(all[1].clone()));
     // A tap right after a turn counts.
+    let placed = |id: &String| *id != f.floating;
+    if !placed(&all[1]) {
+        swipe(cx, (200.0, 200.0), (0.0, 400.0));
+    }
     let locate = cx.debug_bounds("review-page-original").unwrap();
     assert!(locate.size.height >= px(44.0) && locate.right() <= px(FULL.0));
     tap(cx, locate.center());
     assert_eq!(opened.borrow().len(), 1);
 
-    swipe(cx, (200.0, 200.0), (0.0, 400.0));
-    assert_eq!(page(&view, cx), Some(first));
-    // Nothing before the first.
-    swipe(cx, (200.0, 200.0), (0.0, 400.0));
-    assert!(page(&view, cx).is_some_and(|id| f.own.contains(&id)));
+    // Nothing before the first, nothing after the last.
     for _ in 0..3 {
+        swipe(cx, (200.0, 200.0), (0.0, 400.0));
+    }
+    assert_eq!(page(&view, cx), Some(all[0].clone()));
+    for _ in 0..5 {
         swipe(cx, (200.0, 600.0), (0.0, -400.0));
     }
-    let last = page(&view, cx).unwrap();
-    assert!(last == f.other || last == f.floating);
-    fill(cx, false);
+    assert_eq!(page(&view, cx), Some(all[3].clone()));
+    to_list(cx);
     assert_eq!(page(&view, cx), None);
+    f.ws.close();
+}
+
+/// Wide or half, the panel shows what it showed (the author, 2026-12-30).
+#[gpui::test]
+fn how_wide_the_panel_stands_does_not_turn_the_list_into_pages(cx: &mut TestAppContext) {
+    let f = fixture();
+    let (view, _, cx) = open(cx, &f);
+    let id = listed(&view, cx)[1].clone();
+    fill(cx, true);
+    assert_eq!(page(&view, cx), None);
+    assert!(body(cx, &id).is_some(), "it is the list still");
+    fill(cx, false);
+
+    to_page(cx, &id);
+    let words = body(cx, &id).unwrap();
+    assert!(words.right() <= px(HALF.0));
+    fill(cx, true);
+    assert_eq!(page(&view, cx), Some(id.clone()));
+    // What is being written goes on too.
+    let words = body(cx, &id).unwrap();
+    tap(cx, words.center());
+    pump(cx);
+    fill(cx, false);
+    assert_eq!(page(&view, cx), Some(id.clone()));
+    assert_eq!(
+        view.read_with(cx, |v, _| v.editing_id().map(str::to_owned)),
+        Some(id)
+    );
+    f.ws.close();
+}
+
+/// The pages are the list's, and leaving them the list is at the last one.
+#[gpui::test]
+fn back_from_the_pages_the_list_is_where_the_comment_is(cx: &mut TestAppContext) {
+    let f = fixture();
+    for i in 0..10 {
+        let input = json!({"book":f.book,"body":format!("more {i}"),
+            "target":{"kind":"entry","id":f.entry},"module":"mod-prose","range":[2,8]});
+        call(&f.ws, "comment.create", input);
+    }
+    let (view, _, cx) = open(cx, &f);
+    until(cx, |cx| listed(&view, cx).len() == 14);
+    let all = listed(&view, cx);
+    let whole = |cx: &mut VisualTestContext, id: &str| {
+        body(cx, id).is_some_and(|at| at.top() >= px(60.0) && at.bottom() <= px(HALF.1))
+    };
+    let first = body(cx, &all[0]).unwrap();
+    to_page(cx, &all[0]);
+    let number = |cx: &mut VisualTestContext| cx.debug_bounds("review-pages-number").is_some();
+    assert!(number(cx));
+    // Not turned, the list is as it was.
+    to_list(cx);
+    assert_eq!(body(cx, &all[0]), Some(first));
+
+    to_page(cx, &all[0]);
+    for _ in 0..12 {
+        swipe(cx, (170.0, 600.0), (0.0, -400.0));
+    }
+    assert_eq!(page(&view, cx), Some(all[12].clone()));
+    to_list(cx);
+    assert_eq!(page(&view, cx), None);
+    assert!(whole(cx, &all[12]), "{:?}", body(cx, &all[12]));
+
+    // The system's way back is the same.
+    to_page(cx, &all[12]);
+    assert!(cx.update(dr_ui::touch::back));
+    pump(cx);
+    pump(cx);
+    assert_eq!(page(&view, cx), None);
+    assert!(!cx.update(dr_ui::touch::back), "nothing else is open");
+    f.ws.close();
+}
+
+/// The pages are of what the list has: here the resolved ones.
+#[gpui::test]
+fn a_resolved_comment_has_its_page_and_is_opened_again_there(cx: &mut TestAppContext) {
+    let f = fixture();
+    let (view, _, cx) = open(cx, &f);
+    view.update(cx, |v, cx| v.set_done(&f.own[0], true, cx));
+    until(cx, |cx| {
+        view.read_with(cx, |v, _| v.listing().resolved_count == 1)
+    });
+    view.update(cx, |v, cx| {
+        v.set_status_filter(dr_view_review::StatusFilter::Resolved, cx);
+    });
+    until(cx, |cx| body(cx, &f.own[0]).is_some());
+    to_page(cx, &f.own[0]);
+    let again = cx.debug_bounds("review-page-resolve").unwrap();
+    tap(cx, again.center());
+    // It was the only one: the list says there are none.
+    until(cx, |cx| {
+        pump(cx);
+        page(&view, cx).is_none()
+    });
+    until(cx, |cx| {
+        view.read_with(cx, |v, _| v.listing().resolved_count == 0)
+    });
+    assert!(cx.debug_bounds("review-pages-back").is_none());
     f.ws.close();
 }
 
@@ -364,7 +513,7 @@ fn filled_it_is_one_open_comment_a_page_turned_by_a_finger(cx: &mut TestAppConte
 fn a_comment_resolved_from_its_page_gives_way_to_the_next(cx: &mut TestAppContext) {
     let f = fixture();
     let (view, _, cx) = open(cx, &f);
-    fill(cx, true);
+    first_page(&view, cx);
     for left in (0..4).rev() {
         let at = page(&view, cx).unwrap();
         let resolve = cx.debug_bounds("review-page-resolve").unwrap();
@@ -395,7 +544,8 @@ fn a_tap_on_a_pages_comment_writes_in_it_and_the_page_stays(cx: &mut TestAppCont
     let f = fixture();
     let (view, opened, cx) = open(cx, &f);
     fill(cx, true);
-    let id = page(&view, cx).unwrap();
+    let id = f.own[0].clone();
+    to_page(cx, &id);
     let was = cx.debug_bounds("review-page-passage").expect("its passage");
     let words = body(cx, &id).unwrap();
     tap(cx, words.center());
@@ -453,8 +603,7 @@ fn a_tap_on_a_pages_comment_writes_in_it_and_the_page_stays(cx: &mut TestAppCont
     assert!(view.read_with(cx, |v, _| v.editing_id().is_none()));
     assert!(!has_row(cx));
     assert_eq!(page(&view, cx), Some(id.clone()));
-    let shown = cx.debug_bounds("review-page").unwrap();
-    assert_eq!(shown.size, size(px(FULL.0), px(FULL.1)));
+    whole_page(cx);
     assert!(cx.debug_bounds("review-page-resolve").is_some());
     assert!(cx.debug_bounds("review-page-passage").is_some());
     assert!(!view.read_with(cx, |v, _| v.is_card_expanded(&id)));
@@ -471,15 +620,16 @@ fn a_tap_on_a_pages_comment_writes_in_it_and_the_page_stays(cx: &mut TestAppCont
 fn a_comment_edited_from_its_actions_stays_a_page_too(cx: &mut TestAppContext) {
     let f = fixture();
     let (view, _, cx) = open(cx, &f);
-    fill(cx, true);
-    let id = page(&view, cx).unwrap();
+    let id = f.own[0].clone();
+    to_page(cx, &id);
     cx.update(|window, cx| view.update(cx, |v, cx| v.edit(&id, window, cx)));
     pump(cx);
     assert!(cx.debug_bounds("review-sheet-editor").is_some());
     assert!(cx.debug_bounds("review-page-passage").is_some());
     assert!(!view.read_with(cx, |v, _| v.is_card_expanded(&id)));
-    // Back beside the paper, nothing is left open.
-    fill(cx, false);
+    // Back in the list, nothing is left open.
+    to_list(cx);
+    assert_eq!(page(&view, cx), None);
     assert!(view.read_with(cx, |v, _| v.editing_id().is_none()));
     assert!(cx.debug_bounds("review-sheet-editor").is_none());
     f.ws.close();
@@ -521,7 +671,7 @@ fn a_comment_in_the_list_is_written_in_where_it_stands(cx: &mut TestAppContext) 
     pump(cx);
     assert_eq!(editing(cx), Some(id.clone()));
     assert!(opened.borrow().is_empty(), "it goes nowhere");
-    assert_eq!(page(&view, cx), None, "the panel is no wider");
+    assert_eq!(page(&view, cx), None, "it is the list still");
     assert!(!view.read_with(cx, |v, _| v.is_card_expanded(&id)));
     let field = cx.debug_bounds("review-sheet-editor").expect("the field");
     assert!(was.contains(&field.center()), "where its words were");
@@ -618,6 +768,7 @@ fn a_page_shows_the_paragraphs_around_the_comments_own(cx: &mut TestAppContext) 
     let f = fixture();
     let (view, _, cx) = open(cx, &f);
     fill(cx, true);
+    to_page(cx, &f.own[0]);
     until(cx, |cx| cx.debug_bounds("review-passage-1").is_some());
     let room = cx.debug_bounds("review-page-passage").unwrap();
     let own = cx.debug_bounds("review-passage-0").expect("its own");
@@ -641,7 +792,11 @@ fn the_line_written_in_stays_in_sight_in_a_long_comment(cx: &mut TestAppContext)
     }
     let (view, _, cx) = open(cx, &f);
     fill(cx, true);
-    let id = page(&view, cx).unwrap();
+    // By hand: so long a card has its ring over the window.
+    let id = f.own[0].clone();
+    view.update(cx, |v, cx| v.open_page(&id, cx));
+    pump(cx);
+    pump(cx);
     let box_ = bounds(cx, format!("{ID}-comment-{id}")).unwrap();
     assert!(box_.size.height <= px(FULL.1 * 0.4 + 1.0), "it scrolls");
     // Edited from its actions the caret is at its end.

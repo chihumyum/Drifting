@@ -56,9 +56,16 @@ impl DashboardScope {
     }
 }
 
-/// From this width on the filled statistics are the wide dashboard; a phone's
-/// are the same in one column.
+/// From this width on the filled statistics are the wide dashboard. A
+/// phone's Tab of charts is the same in one column, however wide the panel
+/// stands.
 const WIDE: f32 = 620.0;
+
+/// Where a phone's Tab is kept, on this device alone.
+const PREFS_SCOPE: &str = "stats_prefs";
+const PREFS_TAB: &str = "tab";
+const TAB_OVERVIEW: &str = "overview";
+const TAB_CHARTS: &str = "charts";
 
 /// How long the author stays on a page before its numbers are read behind a
 /// tab that does not show: going through chapters reads none of them.
@@ -73,6 +80,9 @@ pub struct View {
     open: Option<Open>,
     open_history: Option<OpenHistory>,
     fill_width: Option<f32>,
+    /// On a phone the charts are shown, not the overview: the two Tabs over
+    /// them.
+    charts_tab: bool,
     loaded: Option<Rc<Loaded>>,
     cache: std::collections::HashMap<(String, Scope), Rc<Loaded>>,
     /// What the filled charts show of `loaded` ([`Worked`]).
@@ -101,6 +111,13 @@ pub struct View {
 
 impl View {
     pub fn new(id: SharedString, lib: Option<Workspace>) -> Self {
+        let charts_tab = lib
+            .as_ref()
+            .and_then(|lib| {
+                let kept = lib.library().local_get(PREFS_SCOPE, PREFS_TAB);
+                kept.ok().flatten()
+            })
+            .is_some_and(|tab| tab == TAB_CHARTS);
         Self {
             id,
             lib,
@@ -110,6 +127,7 @@ impl View {
             open: None,
             open_history: None,
             fill_width: None,
+            charts_tab,
             loaded: None,
             cache: std::collections::HashMap::new(),
             worked: RefCell::new(None),
@@ -324,6 +342,54 @@ impl View {
             self.clear_hovers();
             cx.notify();
         }
+    }
+
+    /// The overview (`false`) or the charts, on a phone; kept for the next
+    /// time.
+    pub fn set_charts_tab(&mut self, charts: bool, cx: &mut Context<Self>) {
+        if self.charts_tab == charts {
+            return;
+        }
+        self.charts_tab = charts;
+        self.clear_hovers();
+        if let Some(lib) = &self.lib {
+            let tab = if charts { TAB_CHARTS } else { TAB_OVERVIEW };
+            let _ = lib.library().local_set(PREFS_SCOPE, PREFS_TAB, tab, None);
+        }
+        cx.notify();
+    }
+
+    pub fn charts_tab(&self) -> bool {
+        self.charts_tab
+    }
+
+    /// The row over a phone's statistics: this page's in short, or the
+    /// charts.
+    fn phone_tabs(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        use keys::v5_stats;
+        let rail = theme.density.rail();
+        let view = cx.entity();
+        let word = |key| SharedString::from(self.i18n.t(key).to_owned());
+        div()
+            .relative()
+            .flex_none()
+            .h(px(rail.header_height(theme.scale)))
+            .px(px(rail.pad_x))
+            .flex()
+            .items_center()
+            .child(
+                Segmented::new(
+                    ElementId::Name(format!("{}-tabs", self.id).into()),
+                    [word(v5_stats::OVERVIEW), word(v5_stats::CHARTS)],
+                    usize::from(self.charts_tab),
+                )
+                .on_change(move |ix, _, cx| {
+                    view.update(cx, |v, cx| v.set_charts_tab(ix == 1, cx));
+                }),
+            )
+            // A tap in it counts while the page still coasts.
+            .child(dr_ui::touch::fixed())
+            .into_any_element()
     }
 
     pub fn show(
@@ -1801,6 +1867,34 @@ impl View {
 
 impl Render for View {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // A material has nothing to chart.
+        if !dr_ui::touch::is_phone(cx) || matches!(self.scope, Scope::Material(_)) {
+            return self.numbers(false, window, cx);
+        }
+        let theme = Theme::of(window, cx);
+        let (charts, tabs) = (self.charts_tab, self.phone_tabs(&theme, cx));
+        let which = if charts { TAB_CHARTS } else { TAB_OVERVIEW };
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(tabs)
+            .child(
+                // Each scrolls for itself.
+                div()
+                    .id(ElementId::Name(format!("{}-{which}", self.id).into()))
+                    .flex_1()
+                    .min_h_0()
+                    .child(self.numbers(charts, window, cx)),
+            )
+            .into_any_element()
+    }
+}
+
+impl View {
+    /// The panel under its Tabs: the charts when a phone's Tab is theirs or
+    /// a computer's panel is wide enough, else the rail's rows.
+    fn numbers(&mut self, charts: bool, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         use keys::{right_sidebar::stats, v5_stats};
         let theme = Theme::of(window, cx);
         let r = theme.density.rail();
@@ -1814,10 +1908,16 @@ impl Render for View {
         let data = self.loaded.clone();
 
         // The filled dashboard.
-        if let Some(fill_w) = self.fill_width.filter(|&w| w >= WIDE || theme.touch())
-            && let Some(data) = data.as_ref()
-        {
-            return self.render_filled_dashboard(&ui, data, &live, fill_w, cx);
+        let wide = !dr_ui::touch::is_phone(cx) && self.fill_width.is_some_and(|w| w >= WIDE);
+        if charts || wide {
+            if let Some(data) = data.as_ref() {
+                let width = self.fill_width.unwrap_or_default();
+                return self.render_filled_dashboard(&ui, data, &live, width, cx);
+            }
+            if charts {
+                // Not the overview meanwhile: its Tab is not on.
+                return div().size_full().into_any_element();
+            }
         }
 
         // Material scope (rail): real file & usage statistics.

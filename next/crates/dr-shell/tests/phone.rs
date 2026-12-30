@@ -325,7 +325,7 @@ fn an_open_panel_pushed_on_fills_the_window(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_statistics_fill_with_the_whole_dashboard(cx: &mut TestAppContext) {
+fn the_statistics_are_an_overview_or_the_charts_however_wide(cx: &mut TestAppContext) {
     let (_dir, lib, id) = seed();
     let (view, cx) = open(cx, &lib, &id);
     cx.update(|window, cx| {
@@ -342,24 +342,43 @@ fn the_statistics_fill_with_the_whole_dashboard(cx: &mut TestAppContext) {
         std::thread::sleep(Duration::from_millis(5));
         pump(cx);
     }
+    let fill = |cx: &mut VisualTestContext| {
+        let full = bounds(cx, "phone-fill-right").center();
+        tap(cx, full);
+    };
+    // Filled it is the overview still, only wider.
     assert!(seen(cx, "stats-filled-root").is_none());
-    let full = bounds(cx, "phone-fill-right").center();
-    tap(cx, full);
+    fill(cx);
     assert_eq!(stand(&view, cx), Stand::SideFull(Side::Right));
-    let page = bounds(cx, "stats-filled-root");
-    assert_eq!(page.size.width, px(W));
-    for card in [
-        "dash-heatmap-card",
-        "dash-daily-trend-card",
-        "dash-length-rhythm",
-    ] {
-        let card_at = bounds(cx, card);
-        assert!(
-            card_at.left() >= page.left() && card_at.right() <= page.right(),
-            "{card}: {card_at:?}"
-        );
-    }
-    // Another Tab and back, and they are still filled.
+    assert!(seen(cx, "stats-filled-root").is_none());
+    assert!(seen(cx, "rhythm-plot").is_some());
+    fill(cx);
+    // The other Tab has the charts, half the window or all of it.
+    let charts = bounds(cx, "stats-primary-tabs-图表");
+    tap(cx, charts.center());
+    pump(cx);
+    let held = |cx: &mut VisualTestContext, wide: Pixels| {
+        let page = bounds(cx, "stats-filled-root");
+        assert_eq!(page.size.width, wide);
+        assert!(page.top() >= charts.bottom(), "under its Tabs");
+        for card in [
+            "dash-heatmap-card",
+            "dash-daily-trend-card",
+            "dash-length-rhythm",
+        ] {
+            let card_at = bounds(cx, card);
+            assert!(
+                card_at.left() >= page.left() && card_at.right() <= page.right(),
+                "{card}: {card_at:?}"
+            );
+        }
+    };
+    let half = bounds(cx, "phone-right").size.width;
+    assert!(half < px(W));
+    held(cx, half);
+    fill(cx);
+    held(cx, px(W));
+    // Another Tab and back, and they are still there.
     for tab in [RightTab::Relations, RightTab::Stats] {
         cx.update(|_, cx| {
             view.update(cx, |ws, cx| {
@@ -373,9 +392,12 @@ fn the_statistics_fill_with_the_whole_dashboard(cx: &mut TestAppContext) {
     }
     assert!(seen(cx, "stats-filled-root").is_some());
     // Its moon again, and it is half the window.
-    let full = bounds(cx, "phone-fill-right").center();
-    tap(cx, full);
+    fill(cx);
     assert_eq!(stand(&view, cx), Stand::Side(Side::Right));
+    assert!(seen(cx, "stats-filled-root").is_some());
+    let overview = bounds(cx, "stats-primary-tabs-概况").center();
+    tap(cx, overview);
+    pump(cx);
     assert!(seen(cx, "stats-filled-root").is_none());
 }
 
