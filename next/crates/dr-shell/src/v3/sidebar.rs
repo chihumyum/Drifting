@@ -39,8 +39,8 @@ use dr_i18n::keys;
 use dr_ui::{
     Theme, anim,
     components::{
-        Button, DraggedPill, IconButton, PanelIconButton, Pill, SandCell, Segmented, overlay,
-        reorder, scroll_x, scroll_y,
+        Button, DraggedPill, IconButton, PanelIconButton, Pill, SandCell, Segmented, Sliding,
+        overlay, reorder, scroll_x, scroll_y,
     },
     fonts::Role,
     sand::{self, Icon},
@@ -180,6 +180,8 @@ pub struct Sidebar {
     /// How far the Tab row is scrolled sideways: the selected Tab is
     /// brought into view when it changes (2026-12-06).
     tab_scroll: ScrollHandle,
+    /// A phone's ways of showing the Tab ([`Self::unfilled_layout_selector`]).
+    ways_scroll: ScrollHandle,
     /// The keyboard is to land in the selected Tab's tree once it is drawn
     /// (or on the Tab row, when the Tab shows no tree it walks).
     want_tree_keys: bool,
@@ -197,9 +199,14 @@ pub struct Sidebar {
     /// How each Tab shows its entries while the column is not filled, as
     /// chosen on this device (`tab_fill`).
     unfilled_layouts: BTreeMap<String, UnfilledLayout>,
-    /// A filled Tab's view, with the book it last showed: it catches up
-    /// when it is drawn and the book has changed since, never while fill
-    /// is closed and never on a redraw of the same book.
+    /// Whether the window is a phone's.
+    phone: bool,
+    /// The Tabs a phone shows as their board or islands, the others as
+    /// their list or compact index ([`Self::shows_fill`]).
+    canvases: BTreeSet<String>,
+    /// A Tab's board or islands, with the book they last showed: they catch
+    /// up when they are drawn and the book has changed since, never while
+    /// they are not and never on a redraw of the same book.
     filled_displays: BTreeMap<String, (TabMount, FillLayout, Rendered, Rc<crate::book::Book>)>,
 
     /// What a Tab shows while the column is not filled (its key: the mount
@@ -243,6 +250,7 @@ impl Sidebar {
             focus: cx.focus_handle(),
             tab_focus: cx.focus_handle(),
             tab_scroll: ScrollHandle::new(),
+            ways_scroll: ScrollHandle::new(),
             want_tree_keys: false,
             want_tree_keys_quiet: false,
             managing_return: None,
@@ -252,6 +260,8 @@ impl Sidebar {
             template_structure: None,
             fill_layouts: BTreeMap::new(),
             unfilled_layouts: BTreeMap::new(),
+            phone: false,
+            canvases: BTreeSet::new(),
             filled_displays: BTreeMap::new(),
 
             displays: BTreeMap::new(),
@@ -318,7 +328,7 @@ impl Sidebar {
                 .as_ref()
                 .is_some_and(|structure| structure.update(cx, |view, cx| view.close_panel(cx)));
         }
-        if self.filled
+        if self.shows_fill()
             && let Some(id) = self.selected.as_deref()
             && let Some((_, _, part, _)) = self.filled_displays.get(id)
             && let Some(close) = &part.close_panel
@@ -343,16 +353,36 @@ impl Sidebar {
         filled: bool,
         layouts: &BTreeMap<String, FillLayout>,
         unfilled: &BTreeMap<String, UnfilledLayout>,
+        canvases: &BTreeSet<String>,
         cx: &mut Context<Self>,
     ) {
+        let phone = dr_ui::touch::is_phone(cx);
         if self.filled != filled
+            || self.phone != phone
             || &self.fill_layouts != layouts
             || &self.unfilled_layouts != unfilled
+            || &self.canvases != canvases
         {
             self.filled = filled;
+            self.phone = phone;
             self.fill_layouts = layouts.clone();
             self.unfilled_layouts = unfilled.clone();
+            self.canvases = canvases.clone();
             cx.notify();
+        }
+    }
+
+    /// Whether the selected Tab shows its board or islands, not its list or
+    /// compact index: while the column is filled, and on a phone whenever
+    /// the author switched it to them, however wide the column stands (the
+    /// author, 2026-12-31: 「左栏的看板和岛屿也可以和列表紧凑放在一起。也
+    /// 不区分铺满态。」).
+    fn shows_fill(&self) -> bool {
+        if self.phone {
+            let on = |id: &String| self.canvases.contains(id);
+            self.selected.as_ref().is_some_and(on)
+        } else {
+            self.filled
         }
     }
 
@@ -376,10 +406,20 @@ impl Sidebar {
         })
     }
 
+    /// The trees a Tab on `mount` offers. A phone's book Tab has the compact
+    /// index too: it is what the Tab shows before it is ever switched.
+    fn trees(&self, mount: &TabMount) -> &'static [UnfilledLayout] {
+        if self.phone {
+            &UnfilledLayout::ALL
+        } else {
+            UnfilledLayout::offered(mount)
+        }
+    }
+
     /// How the Tab shows its entries while the column is not filled: as
     /// chosen on this device, else as its entry's `display` gives.
     pub fn unfilled_layout(&self, tab: &ProjectTab) -> UnfilledLayout {
-        let offered = UnfilledLayout::offered(&tab.mount);
+        let offered = self.trees(&tab.mount);
         self.unfilled_layouts
             .get(&tab.id)
             .copied()
@@ -391,7 +431,7 @@ impl Sidebar {
     }
 
     pub fn shows_canvas(&self, tab: &str, layout: FillLayout) -> bool {
-        self.filled
+        self.shows_fill()
             && !self.in_structure
             && !self.is_managing()
             && self.selected.as_deref() == Some(tab)
@@ -407,7 +447,14 @@ impl Sidebar {
             return;
         };
         self.fill_layouts.insert(tab.clone(), layout);
+        let phone = self.phone;
+        if phone {
+            self.canvases.insert(tab.clone());
+        }
         let _ = self.host.workspace.update(cx, |ws, cx| {
+            if phone {
+                ws.set_tab_canvas(&tab, true, cx);
+            }
             ws.set_tab_fill_layout(tab, layout, cx);
         });
         cx.notify();
@@ -423,7 +470,7 @@ impl Sidebar {
         else {
             return;
         };
-        if !UnfilledLayout::offered(&tab.mount).contains(&layout) {
+        if !self.trees(&tab.mount).contains(&layout) {
             return;
         }
         if let Some(folds) = self
@@ -436,7 +483,9 @@ impl Sidebar {
                 .insert(tab.id.clone(), (tab.mount.clone(), folded));
         }
         self.unfilled_layouts.insert(tab.id.clone(), layout);
+        self.canvases.remove(&tab.id);
         let _ = self.host.workspace.update(cx, |ws, cx| {
+            ws.set_tab_canvas(&tab.id, false, cx);
             ws.set_tab_unfilled_layout(tab.id.clone(), layout, cx);
         });
         cx.notify();
@@ -661,9 +710,9 @@ impl Sidebar {
             "templateStructure": self.in_structure,
             "structureView": self.template_structure.as_ref().filter(|_| self.in_structure)
                 .map(|view| view.read(cx).state()),
-            "fillLayout": selected.as_ref().filter(|_| self.filled && !self.in_structure)
+            "fillLayout": selected.as_ref().filter(|_| self.shows_fill() && !self.in_structure)
                 .map(|tab| self.fill_layout(tab)),
-            "unfilledLayout": selected.as_ref().filter(|_| !self.filled && !self.in_structure)
+            "unfilledLayout": selected.as_ref().filter(|_| !self.shows_fill() && !self.in_structure)
                 .map(|tab| self.unfilled_layout(tab)),
 
             "slot": self.row_drag.as_ref().and_then(|d| d.slot),
@@ -710,9 +759,11 @@ impl Sidebar {
 
     /// Whether the keyboard is in what the column draws only while it
     /// fills: the Tab's filled layout or the template structure. Not the
-    /// Tab row, nor the column itself (managing), which stay drawn.
+    /// Tab row, nor the column itself (managing), which stay drawn; nor
+    /// anything on a phone, whose column shows the same at either width.
     pub fn fill_has_keyboard(&self, window: &Window, cx: &App) -> bool {
         self.filled
+            && !self.phone
             && self.managing.is_none()
             && self.has_keyboard(window, cx)
             && !self.focus.is_focused(window)
@@ -783,6 +834,7 @@ impl Sidebar {
         let part = self
             .selected
             .as_ref()
+            .filter(|_| !self.shows_fill())
             .and_then(|id| self.displays.get(id))
             .map(|(_, part, _)| part);
         let land = if quiet {
@@ -1113,9 +1165,7 @@ impl Sidebar {
         let below = if touch { controls.take() } else { None };
         // The paper is not pushed by a finger that slides the Tabs, as long
         // as there are more of them than the row shows.
-        let slides = touch && self.tab_scroll.max_offset().x > px(0.0);
-        let more_tabs =
-            slides && -self.tab_scroll.offset().x < self.tab_scroll.max_offset().x - px(1.0);
+        let sliding = touch.then(|| Sliding::of(&self.tab_scroll));
         let row =
             div()
                 .id(self.id_of("v3-tab-row"))
@@ -1171,7 +1221,7 @@ impl Sidebar {
                         .flex_row()
                         .items_center()
                         .gap(px(4.0))
-                        .when(slides, |el| el.child(dr_ui::touch::pans_sideways()))
+                        .children(sliding.as_ref().and_then(Sliding::pan))
                         .child(
                             // A row, not a block: a block stretches the Tabs to the
                             // strip's width, so nothing would be left over to scroll.
@@ -1221,28 +1271,7 @@ impl Sidebar {
                         )
                         // More Tabs than the row shows go out before the
                         // button, not cut by it.
-                        .when(more_tabs, |el| {
-                            el.child(
-                                div()
-                                    .relative()
-                                    .w_0()
-                                    .h(px(theme.scale.control_height))
-                                    .ml(px(-4.0))
-                                    .child(
-                                        div()
-                                            .absolute()
-                                            .top_0()
-                                            .bottom_0()
-                                            .right_0()
-                                            .w(px(28.0))
-                                            .bg(gpui::linear_gradient(
-                                                90.0,
-                                                gpui::linear_color_stop(p.desk.alpha(0.0), 0.0),
-                                                gpui::linear_color_stop(p.desk.solid(), 1.0),
-                                            )),
-                                    ),
-                            )
-                        })
+                        .children(sliding.map(|row| row.end(&theme, -4.0)))
                         .child(self.manage_button(cx)),
                 )
                 // Smoke #6/#10: clearly separate fill layout switcher from project tabs.
@@ -1626,41 +1655,60 @@ impl Sidebar {
     /// under the Tab row, where 0.1 switched its element panel between the
     /// compact index and the name list, so the Tab row keeps its room for
     /// the Tabs. The book Tab has one, and no switch.
+    ///
+    /// On a phone the filled column's two stand beside them, for the half
+    /// panel and the filled one alike ([`Self::shows_fill`]).
     fn unfilled_layout_selector(
         &self,
         tab: &ProjectTab,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let offered = UnfilledLayout::offered(&tab.mount);
-        if offered.len() < 2 {
+        let offered = self.trees(&tab.mount);
+        let fills: &[FillLayout] = if self.phone { &FillLayout::ALL } else { &[] };
+        if offered.len() + fills.len() < 2 {
             return None;
         }
-        let current = self.unfilled_layout(tab);
-        let selected = offered
-            .iter()
-            .position(|layout| *layout == current)
-            .unwrap_or(0);
+        let selected = if self.shows_fill() {
+            let current = self.fill_layout(tab);
+            let at = fills.iter().position(|layout| *layout == current);
+            offered.len() + at.unwrap_or(0)
+        } else {
+            let current = self.unfilled_layout(tab);
+            let at = offered.iter().position(|layout| *layout == current);
+            at.unwrap_or(0)
+        };
+        let labels = offered.iter().map(|layout| layout.label());
+        let labels = labels.chain(fills.iter().map(|layout| layout.label()));
         let weak = cx.weak_entity();
         let scroll = self.id_of("v5-tab-unfilled-layout-scroll");
         let selector = scroll.clone();
-        scroll_x(scroll, cx)
+        let ways = scroll_x(scroll, cx)
             .debug_selector(move || selector.to_string())
             .min_w_0()
+            .when(self.phone, |el| el.flex().flex_row())
             .child(
                 Segmented::new(
                     self.id_of("v5-tab-unfilled-layout"),
-                    offered.iter().map(|layout| t(cx, layout.label())),
+                    labels.map(|label| t(cx, label)),
                     selected,
                 )
                 .pad_x(6.0)
+                .when(self.phone, |el| el.reveal_in(self.ways_scroll.clone()))
                 .on_change(move |index, _, cx| {
-                    let _ = weak.update(cx, |this, cx| {
-                        this.choose_unfilled_layout(offered[index], cx)
+                    let _ = weak.update(cx, |this, cx| match offered.get(index) {
+                        Some(layout) => this.choose_unfilled_layout(*layout, cx),
+                        None => this.choose_fill_layout(fills[index - offered.len()], cx),
                     });
                 }),
-            )
-            .into_any_element()
-            .into()
+            );
+        if !self.phone {
+            return Some(ways.into_any_element());
+        }
+        // Four are more than some languages have the room for on a phone:
+        // they slide as the Tabs do, the one that is on in sight.
+        let ways = Sliding::row(ways, &self.ways_scroll, &Theme::of(window, cx));
+        Some(ways.into_any_element())
     }
 
     fn fill_layout_selector(&self, tab: ProjectTab, cx: &mut Context<Self>) -> AnyElement {
@@ -1776,7 +1824,7 @@ impl Sidebar {
                 )
                 .into_any_element();
         }
-        if self.filled {
+        if self.shows_fill() {
             return self.filled_body(tab, window, cx);
         }
         match &tab.mount {
@@ -2106,7 +2154,8 @@ impl Render for Sidebar {
         } else {
             selected
                 .as_ref()
-                .filter(|tab| self.filled && !tabs::is_gone(v, &tab.mount))
+                // A phone has all its ways in the line below.
+                .filter(|tab| self.filled && !self.phone && !tabs::is_gone(v, &tab.mount))
                 .map(|tab| self.fill_layout_selector(tab.clone(), cx))
         };
         // The workspace tour's first step rings the row (M24).
@@ -2130,15 +2179,17 @@ impl Render for Sidebar {
             )
         };
         // Per-tab count summary, unread Activity dot, and Collapse-All / Expand-All
-        // utility strip when browsing entries in the regular sidebar.
-        let utility_strip = (!self.filled && !self.in_structure && !self.browsing_templates)
+        // utility strip when browsing entries in the regular sidebar, and in a
+        // phone's however wide it stands.
+        let strip = self.phone || !self.filled;
+        let utility_strip = (strip && !self.in_structure && !self.browsing_templates)
             .then(|| {
                 let tab = selected.as_ref()?;
                 let v = self.host.book.v3()?;
                 if tabs::is_gone(v, &tab.mount) {
                     return None;
                 }
-                let count = match &tab.mount {
+                let entries = match &tab.mount {
                     TabMount::Root => v.entries.len(),
                     TabMount::Entry { entry } => {
                         let mut seen = std::collections::HashSet::new();
@@ -2162,6 +2213,7 @@ impl Render for Sidebar {
                 };
                 let badges = super::unread_badges(&self.host.library, cx);
                 let has_unread = super::tab_has_unread(v, &tab.mount, &badges);
+                let fills = self.shows_fill();
                 let toggle_all = self.displays.get(&tab.id).and_then(|(_, part, _)| {
                     let toggle = part.toggle_collapse_all.clone()?;
                     let state = part
@@ -2174,10 +2226,46 @@ impl Render for Sidebar {
                         });
                     Some((toggle, state))
                 });
+                // The board and the islands fold nothing: the button keeps
+                // its place, or the ways beside it would move.
+                let toggle_all = if fills {
+                    let nothing = super::CollapseAllState {
+                        has_foldable: false,
+                        any_expanded: false,
+                    };
+                    Some((
+                        Rc::new(|_: &mut App| {}) as super::ToggleCollapseAll,
+                        nothing,
+                    ))
+                } else {
+                    toggle_all
+                };
                 let p = Theme::of(window, cx).palette;
                 let s = Theme::of(window, cx).scale;
                 let room = Theme::of(window, cx).density.column();
-                let switch = self.unfilled_layout_selector(tab, cx);
+                let count = div()
+                    .min_w_0()
+                    .font_role(Role::Index)
+                    .tabular_nums()
+                    .type_px(s.caption, s.line_caption)
+                    .text_color(p.ink(4).solid());
+                let words = tf(cx, keys::v3_shell::ENTRY_COUNT, &[("count", &entries)]);
+                let count = if self.phone {
+                    // Whole, or not at all where the ways need its room: cut
+                    // short it says nothing. It wraps under its one line.
+                    let mut count = count
+                        .h(px(s.line_caption))
+                        .overflow_hidden()
+                        .flex()
+                        .flex_wrap()
+                        .child(div().w(px(0.5)).h_full())
+                        .child(div().flex_none().whitespace_nowrap().child(words));
+                    count.style().flex_shrink = Some(1000.0);
+                    count
+                } else {
+                    count.truncate().child(words)
+                };
+                let switch = self.unfilled_layout_selector(tab, window, cx);
                 Some(
                     div()
                         .flex_shrink_0()
@@ -2187,16 +2275,7 @@ impl Render for Sidebar {
                         .flex_row()
                         .items_center()
                         .gap(px(6.0))
-                        .child(
-                            div()
-                                .min_w_0()
-                                .truncate()
-                                .font_role(Role::Index)
-                                .tabular_nums()
-                                .type_px(s.caption, s.line_caption)
-                                .text_color(p.ink(4).solid())
-                                .child(tf(cx, keys::v3_shell::ENTRY_COUNT, &[("count", &count)])),
-                        )
+                        .child(count)
                         .when(has_unread, |el| {
                             el.child(
                                 div()
@@ -2249,9 +2328,9 @@ impl Render for Sidebar {
         if want_keys && !self.filled && !self.in_structure {
             self.land_keyboard(quiet_keys, window, cx);
         }
-        let keyed = !self.filled && !self.in_structure;
+        let keyed = !self.filled && !self.shows_fill() && !self.in_structure;
         // 界面紧凑度 (r1206): the tree's padding, while it is a tree.
-        let room = if self.filled {
+        let room = if self.shows_fill() {
             dr_ui::tokens::ColumnSpace::STANDARD
         } else {
             Theme::of(window, cx).density.column()

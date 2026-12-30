@@ -1,7 +1,7 @@
 //! 0.1's frame box (`frame-box.png`, [`SandMask::FrameBox`]) nine-sliced
-//! the way its CSS draws it (`mask-border: url(frame-box.png) 24 / 12px
-//! round`): each 24px corner of the 240px mask a 12px corner, the edges
-//! between repeated so the stroke keeps one weight and grain at any size.
+//! as its CSS had it (`mask-border: url(frame-box.png) 24 / 12px`): each
+//! 24px corner of the 240px mask a 12px corner, the edges between repeated
+//! so the stroke keeps one weight and grain at any size.
 //!
 //! A box can be painted a slice at a time ([`FrameSlice`]): a virtualized
 //! list draws each of its rows on its own, and a frame round some of them
@@ -10,7 +10,12 @@
 //! ([`FrameSlice::phase`]), so the slices of one box meet without a seam.
 //!
 //! GPUI's `svg()` cannot draw part of an image; each piece is the whole mask
-//! scaled so the part lands where it goes, clipped to the piece.
+//! laid so the part lands where it goes, clipped to the piece. Nor does it
+//! stretch one: a mask asked for wider than tall keeps its proportions round
+//! the same middle. So the CSS's `round`, whole repeats stretched to fit, put
+//! the top and bottom strokes outside their 12px bands at some widths, and
+//! the last repeat is cut instead. The stroke lies level along the mask's
+//! edge (within 0.3px), so the cut meets the corner.
 
 use gpui::{App, Bounds, ContentMask, Hsla, Pixels, TransformationMatrix, Window, point, px, size};
 
@@ -72,17 +77,13 @@ impl FrameSlice {
                 image: [r - full, image_y, full, full],
                 clip: [r - BORDER, y, BORDER, BORDER],
             });
-            // `round`: as many whole repeats as fit best, stretched to fill.
-            let length = r - l - 2.0 * BORDER;
-            let count = (length / SIDE_REPEAT).round().max(1.0);
-            let each = length / count;
-            let stretch = each / (SOURCE - 2.0 * SLICE);
-            for i in 0..count as usize {
-                let x = l + BORDER + i as f32 * each;
+            let (mut x, end) = (l + BORDER, r - BORDER);
+            while x < end {
                 out.push(Piece {
-                    image: [x - SLICE * stretch, image_y, SOURCE * stretch, full],
-                    clip: [x, y, each, BORDER],
+                    image: [x - BORDER, image_y, full, full],
+                    clip: [x, y, SIDE_REPEAT.min(end - x), BORDER],
                 });
+                x += SIDE_REPEAT;
             }
         };
         if let Some(top) = self.top {
@@ -173,7 +174,7 @@ mod tests {
         ] {
             assert!(c.contains(&corner), "{corner:?} in {c:?}");
         }
-        // The top edge fills from corner to corner in whole repeats.
+        // The top edge fills from corner to corner.
         let top: Vec<_> = c.iter().filter(|r| r[1] == 10.0 && r[2] != 12.0).collect();
         let width: f32 = top.iter().map(|r| r[2]).sum();
         assert!((width - 176.0).abs() < 0.01, "{top:?}");
@@ -189,6 +190,37 @@ mod tests {
             at = r[1] + r[3];
         }
         assert!((at - 118.0).abs() < 0.01);
+    }
+
+    /// GPUI keeps the mask's proportions: a piece stretched to its width had
+    /// its stroke pushed out of the band it is seen through (2026-12-31).
+    #[test]
+    fn at_no_width_is_the_mask_stretched_or_an_edge_left_open() {
+        for width in 25..700 {
+            let slice = FrameSlice {
+                left: 3.0,
+                right: 3.0 + width as f32,
+                top: Some(0.0),
+                bottom: Some(60.0),
+                phase: 0.0,
+            };
+            let pieces = slice.pieces(60.0);
+            assert!(pieces.iter().all(|p| p.image[2..] == [120.0, 120.0]));
+            for (y, image_y) in [(0.0, 0.0), (48.0, -60.0)] {
+                let mut row: Vec<_> = pieces.iter().filter(|p| p.clip[1] == y).collect();
+                assert!(row.iter().all(|p| p.image[1] == image_y), "{width}");
+                row.sort_by(|a, b| a.clip[0].total_cmp(&b.clip[0]));
+                let mut at = slice.left;
+                for p in row {
+                    assert!((p.clip[0] - at).abs() < 0.01, "{width}: gap at {at}");
+                    // Seen through it: the mask's own part, not past its end.
+                    assert!(p.clip[0] >= p.image[0] - 0.01);
+                    assert!(p.clip[0] + p.clip[2] <= p.image[0] + 120.01);
+                    at += p.clip[2];
+                }
+                assert!((at - slice.right).abs() < 0.01, "{width}");
+            }
+        }
     }
 
     #[test]

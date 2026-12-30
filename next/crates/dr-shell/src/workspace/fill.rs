@@ -249,6 +249,18 @@ impl Workspace {
         }
     }
 
+    /// On a phone: whether Tab `tab` shows its board or islands.
+    pub(crate) fn set_tab_canvas(&mut self, tab: &str, on: bool, cx: &mut Context<Self>) {
+        let changed = if on {
+            self.tab_canvases.insert(tab.to_owned())
+        } else {
+            self.tab_canvases.remove(tab)
+        };
+        if changed {
+            self.changed(cx);
+        }
+    }
+
     pub fn filled(&self) -> Option<FillPlace> {
         self.fill.active()
     }

@@ -8,8 +8,10 @@
 use std::time::{Duration, Instant};
 
 use dr_shell::{
-    Services, Settings, SettingsFile, ShellInfo, Workspace, settings::registry,
-    workspace::FillPlace,
+    Services, Settings, SettingsFile, ShellInfo, Workspace,
+    settings::registry,
+    v3::tab_fill::FillLayout,
+    workspace::{Side, phone::stand::Stand},
 };
 use dr_view_element_overview::ElementOverview;
 use dr_workspace::{Workspace as Library, WorkspaceOptions, commands::v3::types::TabMount};
@@ -40,11 +42,26 @@ fn wait(cx: &mut VisualTestContext, what: &str, done: impl Fn(&mut VisualTestCon
     }
 }
 
-/// The element Tab, filled as its islands, in a phone's window.
+/// The element Tab as its islands, over a phone's whole window.
 fn isles(
     cx: &mut TestAppContext,
 ) -> (
     tempfile::TempDir,
+    Entity<ElementOverview>,
+    &mut VisualTestContext,
+) {
+    let (dir, _, ov, cx) = isles_at(cx, Stand::SideFull(Side::Left));
+    (dir, ov, cx)
+}
+
+/// The element Tab as its islands, in a phone's window, the left panel
+/// standing at `stand`.
+fn isles_at(
+    cx: &mut TestAppContext,
+    stand: Stand,
+) -> (
+    tempfile::TempDir,
+    Entity<Workspace>,
     Entity<ElementOverview>,
     &mut VisualTestContext,
 ) {
@@ -89,7 +106,7 @@ fn isles(
     wait(cx, "the book", |cx| {
         shell.read_with(cx, |ws, _| ws.book.v3().is_some() && ws.book_memory_ready())
     });
-    cx.update(|window, cx| shell.update(cx, |ws, cx| ws.enter_fill(FillPlace::Left, window, cx)));
+    shell.update_in(cx, |ws, window, cx| ws.stand_at(stand, window, cx));
     wait(cx, "the left panel", |cx| {
         shell.read_with(cx, |ws, _| ws.v3_sidebar.is_some())
     });
@@ -107,11 +124,14 @@ fn isles(
                     .is_some_and(|level| level.settings.display == "island"),
                 _ => false,
             })
-            .expect("a Tab that fills as its islands")
+            .expect("a Tab of islands")
             .id
             .clone();
         let sidebar = ws.v3_sidebar.clone().unwrap();
-        sidebar.update(cx, |sidebar, cx| sidebar.choose(&tab, cx));
+        sidebar.update(cx, |sidebar, cx| {
+            sidebar.choose(&tab, cx);
+            sidebar.choose_fill_layout(FillLayout::Island, cx);
+        });
     });
     wait(cx, "the islands", |cx| {
         cx.debug_bounds("se-viewport").is_some()
@@ -121,7 +141,7 @@ fn isles(
     });
     let ov = cx.update(|_, cx| dr_view_element_overview::current(cx).unwrap());
     pump(cx);
-    (dir, ov, cx)
+    (dir, shell, ov, cx)
 }
 
 fn touch(cx: &mut VisualTestContext, phase: TouchPhase, at: Point<Pixels>) {
@@ -258,6 +278,78 @@ fn the_islands_open_across_the_window_and_one_finger_moves_them_every_way(cx: &m
     let moved = ov.read_with(cx, |v, _| v.pan());
     assert!((moved.x - pan.x + 60.0).abs() < 1.0, "{pan:?} {moved:?}");
     assert!((moved.y - pan.y + 90.0).abs() < 1.0, "{pan:?} {moved:?}");
+}
+
+/// On the half panel a finger on the canvas moves the islands, not the
+/// panel; the panel is pushed from the lines over them, or from the paper
+/// beside.
+#[gpui::test]
+fn on_the_half_panel_a_finger_moves_the_islands_and_not_the_panel(cx: &mut TestAppContext) {
+    let (_dir, shell, ov, cx) = isles_at(cx, Stand::Side(Side::Left));
+    let stand = |cx: &mut VisualTestContext| shell.read_with(cx, |ws, cx| ws.stand(cx));
+    let view = cx.debug_bounds("se-viewport").unwrap();
+    assert_eq!((view.left(), view.right()), (px(0.0), px(W - 52.0)));
+    let (first, _, _) = two(&ov, cx);
+    let at = card(cx, &first);
+    assert!(at.left() >= view.left() && at.right() <= view.right());
+
+    let (pan, from) = (ov.read_with(cx, |v, _| v.pan()), water(cx));
+    swipe(cx, from, (-120.0, -40.0));
+    let moved = ov.read_with(cx, |v, _| v.pan());
+    assert!((moved.x - pan.x + 120.0).abs() < 1.0, "{pan:?} {moved:?}");
+    assert!((moved.y - pan.y + 40.0).abs() < 1.0, "{pan:?} {moved:?}");
+    assert_eq!(stand(cx), Stand::Side(Side::Left));
+
+    // From the line of ways: filled, the islands still, and back.
+    let line = cx.debug_bounds("v5-tab-unfilled-layout-scroll").unwrap();
+    let count = point(px(24.0), line.center().y);
+    swipe(cx, count, (60.0, 0.0));
+    assert_eq!(stand(cx), Stand::SideFull(Side::Left));
+    let wide = cx.debug_bounds("se-viewport").unwrap();
+    assert_eq!((wide.left(), wide.right()), (px(0.0), px(W)));
+    let near = |a: gpui::Point<f32>, b: gpui::Point<f32>| {
+        (a.x - b.x).abs() < 0.5 && (a.y - b.y).abs() < 0.5
+    };
+    assert!(near(ov.read_with(cx, |v, _| v.pan()), moved));
+    swipe(
+        cx,
+        point(px(300.0), line.center().y - px(44.0)),
+        (-60.0, 0.0),
+    );
+    assert_eq!(stand(cx), Stand::Side(Side::Left));
+    swipe(cx, point(px(W - 20.0), px(H / 2.0)), (-120.0, 0.0));
+    assert_eq!(stand(cx), Stand::Paper);
+
+    // An entry changed while the panel is away is there when it is out.
+    assert!(
+        cx.debug_bounds("se-viewport")
+            .is_none_or(|v| v.right() <= px(0.0))
+    );
+}
+
+/// Long words leave the find field its room: the line over the islands is
+/// longer than the half panel then, and slides under a finger.
+#[gpui::test]
+fn the_line_over_the_islands_slides_where_its_words_are_long(cx: &mut TestAppContext) {
+    let (_dir, shell, _, cx) = isles_at(cx, Stand::Side(Side::Left));
+    cx.update(|_, cx| dr_shell::strings::Strings::install(dr_i18n::Locale::PtBr, cx));
+    pump(cx);
+    let at = |cx: &mut VisualTestContext, name: &'static str| cx.debug_bounds(name).unwrap();
+    let line = at(cx, "se-head-end");
+    let focus = at(cx, "se-focus-control");
+    assert!(at(cx, "se-find").size.width >= px(96.0));
+    assert!(line.right() <= px(W - 52.0), "{line:?}");
+    assert!(focus.right() > line.right(), "it all fits: {focus:?}");
+    // From the words, not from a field.
+    let from = point(
+        at(cx, "se-threshold-control").left() + px(20.0),
+        line.center().y,
+    );
+    swipe(cx, from, (-200.0, 0.0));
+    pump(cx);
+    let stand = shell.read_with(cx, |ws, cx| ws.stand(cx));
+    assert_eq!(stand, Stand::Side(Side::Left));
+    assert!(at(cx, "se-focus-control").right() <= line.right());
 }
 
 #[gpui::test]

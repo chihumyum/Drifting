@@ -29,7 +29,9 @@ use dr_shell::v3::{
 };
 use dr_shell::workspace::FillPlace;
 use dr_ui::Theme;
-use dr_ui::components::{Button, CardBody, HoverCard, IconButton, Switch, paper};
+use dr_ui::components::{
+    Button, CardBody, HoverCard, IconButton, Sliding, Switch, paper, scroll_x,
+};
 use dr_ui::fonts::Role;
 use dr_ui::glass;
 use dr_ui::input::field::{FieldEvent, TextField};
@@ -47,8 +49,8 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AppContext as _, Bounds, Canvas, Context, DragMoveEvent, ElementId, Entity, Hsla,
     InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ParentElement, PinchEvent,
-    Pixels, Point, Render, ScrollDelta, ScrollEvent, SharedString, StatefulInteractiveElement,
-    Styled, Subscription, WeakEntity, Window, canvas, div, point, px,
+    Pixels, Point, Render, ScrollDelta, ScrollEvent, ScrollHandle, SharedString,
+    StatefulInteractiveElement, Styled, Subscription, WeakEntity, Window, canvas, div, point, px,
 };
 
 use crate::isles::{
@@ -161,11 +163,16 @@ impl Render for IslandCarryDrag {
     }
 }
 
+/// The least the find field is wide on a phone.
+const FIND_WIDTH: f32 = 96.0;
+
 pub struct OverviewHeadEnd {
     overview: WeakEntity<ElementOverview>,
     search_field: Entity<TextField>,
     threshold_field: Entity<TextField>,
     shown_threshold: u32,
+    /// How far a phone's line is slid.
+    slide: ScrollHandle,
     _subs: Vec<Subscription>,
 }
 
@@ -270,6 +277,7 @@ impl OverviewHeadEnd {
             search_field,
             threshold_field,
             shown_threshold: initial_threshold,
+            slide: ScrollHandle::new(),
             _subs: vec![search_sub, thresh_sub],
         }
     }
@@ -348,9 +356,10 @@ impl Render for OverviewHeadEnd {
 
         if theme.touch() {
             // One line across a phone; the canvas has its own buttons for
-            // how near it is looked at.
-            return div()
-                .id("se-head-end")
+            // how near it is looked at. In a half panel some languages' words
+            // leave the find field no room: then the line slides.
+            let line = scroll_x("se-head-end", cx)
+                .debug_selector(|| "se-head-end".into())
                 .w_full()
                 .h(px(s.row_height))
                 .px(px(12.0))
@@ -361,12 +370,14 @@ impl Render for OverviewHeadEnd {
                 .child(
                     div()
                         .flex_1()
-                        .min_w_0()
+                        .min_w(px(FIND_WIDTH))
                         .debug_selector(|| "se-find".into())
                         .child(self.search_field.clone()),
                 )
                 .child(thresh_control.flex_none())
-                .child(focus_control.flex_none())
+                .child(focus_control.flex_none());
+            return Sliding::row(line, &self.slide, &theme)
+                .w_full()
                 .into_any_element();
         }
 
@@ -646,10 +657,10 @@ impl ElementOverview {
         view
     }
 
-    /// The left column is filled and shows this canvas.
+    /// The left column is filled, or a phone's is out, and shows this canvas.
     pub(crate) fn on_screen(&self, ws: &Entity<Workspace>, cx: &gpui::App) -> bool {
         let shell = ws.read(cx);
-        shell.is_filled(FillPlace::Left)
+        (shell.is_filled(FillPlace::Left) || dr_ui::touch::is_phone(cx) && shell.left.open)
             && shell.v3_sidebar.as_ref().is_none_or(|sidebar| {
                 sidebar
                     .read(cx)

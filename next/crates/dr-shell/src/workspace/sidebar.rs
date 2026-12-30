@@ -357,7 +357,13 @@ fn left_body(
             // half by the paper widens over it.
             primary.update(cx, |panel, cx| {
                 panel.sync(host.clone(), cx);
-                panel.sync_fill(false, &ws.tab_fill_layouts, &ws.tab_unfilled_layouts, cx);
+                panel.sync_fill(
+                    false,
+                    &ws.tab_fill_layouts,
+                    &ws.tab_unfilled_layouts,
+                    &ws.tab_canvases,
+                    cx,
+                );
                 // The split toggle is by the moons now (`chrome.rs`).
                 panel.set_pane_controls(false, false, cx);
                 if want_keyboard {
@@ -370,6 +376,7 @@ fn left_body(
                     left_filled,
                     &ws.tab_fill_layouts,
                     &ws.tab_unfilled_layouts,
+                    &ws.tab_canvases,
                     cx,
                 );
                 panel.set_pane_controls(false, false, cx);
@@ -416,6 +423,7 @@ fn left_body(
                     left_filled,
                     &ws.tab_fill_layouts,
                     &ws.tab_unfilled_layouts,
+                    &ws.tab_canvases,
                     cx,
                 );
                 panel.set_pane_controls(false, false, cx);

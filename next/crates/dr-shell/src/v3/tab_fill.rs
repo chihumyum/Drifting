@@ -17,6 +17,11 @@
 //! two again, the list and the compact index (「紧凑」); the grid stays gone
 //! (2026-12-05) and a Tab kept on it shows the compact index. The book Tab
 //! has its own list of the book's order and no switch.
+//!
+//! On a phone a filled column is only a little wider, so there the four stand
+//! in one switch, at the half panel and filled alike (the author, 2026-12-31).
+//! Which two of them a Tab is on is `BookLayout::tab_canvases`; which one of
+//! the two, the same maps as here.
 use std::collections::BTreeMap;
 
 use dr_i18n::Key;

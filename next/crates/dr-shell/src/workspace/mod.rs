@@ -44,7 +44,7 @@ pub mod toast;
 mod undo;
 mod working_copy;
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -552,6 +552,14 @@ pub struct BookLayout {
         deserialize_with = "crate::v3::tab_fill::lenient_choices"
     )]
     pub tab_unfilled_layouts: BTreeMap<String, crate::v3::tab_fill::UnfilledLayout>,
+    /// The left Tabs a phone shows as their board or islands, however wide
+    /// the column stands; the others show their list or compact index.
+    #[serde(
+        default,
+        skip_serializing_if = "BTreeSet::is_empty",
+        deserialize_with = "panes::lenient"
+    )]
+    pub tab_canvases: BTreeSet<String>,
     /// How many tabs stand before Project Home in the row of what is open;
     /// null while it is closed. The first of them unless the author moved on.
     #[serde(
@@ -669,7 +677,7 @@ pub struct Workspace {
     outline_rails: HashMap<String, outline::RailScroll>,
     /// Node documents edited since their patches' sources were last
     /// checked (`patch.check_sources`).
-    unchecked: std::collections::BTreeSet<String>,
+    unchecked: BTreeSet<String>,
     /// The paragraph the caret was last in: its editor, chapter and line.
     caret_paragraph: Option<(gpui::EntityId, usize, usize)>,
     /// The prose editor last given the keyboard, and its handle.
@@ -745,6 +753,7 @@ pub struct Workspace {
     module_fill: Option<fill::ModuleFill>,
     tab_fill_layouts: BTreeMap<String, crate::v3::tab_fill::FillLayout>,
     tab_unfilled_layouts: BTreeMap<String, crate::v3::tab_fill::UnfilledLayout>,
+    tab_canvases: BTreeSet<String>,
     want_template_structure: bool,
     /// 「新建模板」 while the left column fills and its sidebar is not made
     /// yet: the structure opens a new template in its floating panel.
@@ -1003,6 +1012,7 @@ impl Workspace {
             module_fill: None,
             tab_fill_layouts: BTreeMap::new(),
             tab_unfilled_layouts: BTreeMap::new(),
+            tab_canvases: BTreeSet::new(),
             want_template_structure: false,
             want_new_template: false,
             created_templates: BTreeMap::new(),
@@ -1107,6 +1117,10 @@ impl Workspace {
         self.tab_unfilled_layouts = saved
             .as_ref()
             .map(|layout| layout.tab_unfilled_layouts.clone())
+            .unwrap_or_default();
+        self.tab_canvases = saved
+            .as_ref()
+            .map(|layout| layout.tab_canvases.clone())
             .unwrap_or_default();
         let home = saved.as_ref().map_or_else(home_first, |l| l.home);
         self.bottom.layout = saved.map(|l| l.bottom).unwrap_or_default();
@@ -1405,7 +1419,7 @@ impl Workspace {
         let mut taken = Vec::new();
         let mut gone = Vec::new();
         let mut journal = Vec::new();
-        let mut written = std::collections::BTreeSet::new();
+        let mut written = BTreeSet::new();
         for event in events {
             match event {
                 WsEvent::SaveFailed(book) if book.as_str() == self.book_id => {
@@ -1929,6 +1943,7 @@ impl Workspace {
         self.hovered_moon = None;
         self.tab_fill_layouts.clear();
         self.tab_unfilled_layouts.clear();
+        self.tab_canvases.clear();
         self.want_template_structure = false;
         self.bottom.forget();
         self.modules.clear();
@@ -2073,6 +2088,7 @@ impl Workspace {
             bottom: self.bottom.layout.clone(),
             tab_fill_layouts: self.tab_fill_layouts.clone(),
             tab_unfilled_layouts: self.tab_unfilled_layouts.clone(),
+            tab_canvases: self.tab_canvases.clone(),
             home: self.papers.home,
         }
     }

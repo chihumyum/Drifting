@@ -1,7 +1,8 @@
 //! A phone's left panel (docs/rust-rewrite/phone.md), under a finger: a tap
 //! on a row opens its page on the paper, a held row shows its card at the
 //! foot, a held row that is carried off changes place, the lines over the tree
-//! take a tap while it coasts, and the filled board stands two cards wide.
+//! take a tap while it coasts, a Tab shows any of its four ways at either
+//! width of the panel, and its board stands two cards wide.
 //!
 //! On GPUI's test platform, with raw touches its own recognizer reads.
 use std::time::{Duration, Instant};
@@ -10,7 +11,7 @@ use dr_shell::{
     Services, Settings, SettingsFile, ShellInfo, Workspace as Shell,
     nav::Target,
     settings::registry,
-    v3::tab_fill::UnfilledLayout,
+    v3::tab_fill::{FillLayout, UnfilledLayout},
     workspace::{Side, phone::stand::Stand},
 };
 use dr_workspace::{Actor, Workspace, WorkspaceOptions, library_options};
@@ -176,13 +177,34 @@ fn row_of(cx: &mut VisualTestContext, s: &Sample, n: usize) -> Option<Bounds<Pix
     bounds(cx, format!("kb-row-{}/{}", s.level, s.entries[n]))
 }
 
-/// The tree as 「列表」: the first of the two ways its second line switches.
-fn as_list(cx: &mut VisualTestContext, s: &Sample) {
+/// The four ways a Tab shows its entries, as the line under the Tabs has them.
+const LIST: usize = 0;
+const COMPACT: usize = 1;
+const BOARD: usize = 2;
+const ISLANDS: usize = 3;
+
+fn way(cx: &mut VisualTestContext, n: usize) -> Point<Pixels> {
     let ways = cx.debug_bounds("v5-tab-unfilled-layout-scroll").unwrap();
-    tap(
-        cx,
-        point(ways.left() + ways.size.width / 4.0, ways.center().y),
-    );
+    let each = ways.size.width / 4.0;
+    point(ways.left() + each * (n as f32 + 0.5), ways.center().y)
+}
+
+fn choose(cx: &mut VisualTestContext, n: usize) {
+    let at = way(cx, n);
+    tap(cx, at);
+}
+
+/// What the selected Tab shows, as the debug bridge says it.
+fn shows(ws: &Entity<Shell>, cx: &mut VisualTestContext) -> Value {
+    ws.read_with(cx, |w, cx| {
+        let state = w.v3_sidebar.as_ref().unwrap().read(cx).state(cx);
+        json!([state["unfilledLayout"], state["fillLayout"]])
+    })
+}
+
+/// The tree as 「列表」.
+fn as_list(cx: &mut VisualTestContext, s: &Sample) {
+    choose(cx, LIST);
     wait(cx, "the list", |cx| {
         row_of(cx, s, 0).is_some_and(|row| row.size.width > px(W / 2.0))
     });
@@ -313,9 +335,8 @@ fn the_lines_over_the_tree_take_a_tap_while_it_still_coasts(cx: &mut TestAppCont
     assert_eq!(front(&ws, cx), before);
 
     // On the line over it the finger still picks 「列表」.
-    let ways = bounds(cx, "v5-tab-unfilled-layout-scroll".into()).unwrap();
+    let list = way(cx, LIST);
     flick(cx);
-    let list = point(ways.left() + ways.size.width / 4.0, ways.center().y);
     tap(cx, list);
     ws.read_with(cx, |w, cx| {
         let tab = &w.book.v3().unwrap().project.tabs[0];
@@ -325,40 +346,166 @@ fn the_lines_over_the_tree_take_a_tap_while_it_still_coasts(cx: &mut TestAppCont
     });
 }
 
-#[gpui::test]
-fn the_filled_board_stands_two_cards_wide_and_a_tap_opens_one(cx: &mut TestAppContext) {
-    let s = sample(4);
-    let (ws, cx) = open(cx, &s);
-    stand_at(&ws, cx, Stand::SideFull(Side::Left));
-    let first = s.entries[0].clone();
-    wait(cx, "the board", |cx| {
-        bounds(cx, format!("v3-board-card-{first}")).is_some()
-    });
+/// Two columns of cards within a panel `w` wide, no wide margin.
+fn two_columns(cx: &mut VisualTestContext, s: &Sample, w: f32) -> (Bounds<Pixels>, Bounds<Pixels>) {
     let card = |cx: &mut VisualTestContext, n: usize| {
-        bounds(cx, format!("v3-board-card-{}", s.entries[n])).unwrap()
+        bounds(cx, format!("v3-board-card-{}", s.entries[n]))
     };
-    wait(cx, "the cards measured", |cx| {
-        card(cx, 0).size.height < px(120.0)
+    wait(cx, "the cards measured, across the panel", |cx| {
+        card(cx, 0).is_some_and(|a| a.size.height < px(120.0))
+            && card(cx, 1).is_some_and(|b| b.right() >= px(w - 32.0) && b.right() <= px(w - 12.0))
     });
-    let (a, b) = (card(cx, 0), card(cx, 1));
+    let (a, b) = (card(cx, 0).unwrap(), card(cx, 1).unwrap());
     assert!(
         (a.top() - b.top()).abs() < px(1.0),
         "side by side: {a:?} {b:?}"
     );
     assert!(b.left() > a.right());
-    assert!(a.left() >= px(12.0) && b.right() <= px(W - 12.0));
-    assert!(
-        a.left() <= px(32.0) && b.right() >= px(W - 32.0),
-        "no wide margin"
-    );
-    // The switch between its ways stands under the Tabs, not beside them.
-    let tabs = cx.debug_bounds("v3-tab-strip").unwrap();
-    let ways = cx.debug_bounds("v5-left-fill-controls").unwrap();
-    assert!(ways.top() >= tabs.bottom() - px(1.0), "{tabs:?} {ways:?}");
+    assert!(a.left() >= px(12.0) && a.left() <= px(32.0), "{a:?}");
+    (a, b)
+}
 
-    tap(cx, b.center());
-    assert_eq!(front(&ws, cx), Some(format!("entry:{}", s.entries[1])));
-    assert_eq!(ws.read_with(cx, |w, cx| w.stand(cx)), Stand::Paper);
+/// The author, 2026-12-31: the board and the islands beside the list and the
+/// compact index, the same at the panel's half and filled.
+#[gpui::test]
+fn a_tab_shows_any_of_its_four_ways_at_either_width(cx: &mut TestAppContext) {
+    let s = sample(4);
+    let (ws, cx) = open(cx, &s);
+    const HALF: Stand = Stand::Side(Side::Left);
+    const FULL: Stand = Stand::SideFull(Side::Left);
+    let standing = |cx: &mut VisualTestContext| ws.read_with(cx, |w, cx| w.stand(cx));
+    // As it was before it was ever switched.
+    assert_eq!(shows(&ws, cx), json!(["compact", null]));
+
+    // The board on the half panel, two cards wide, under its line of ways,
+    // which stays where it was though a board folds nothing.
+    let was = way(cx, BOARD);
+    choose(cx, BOARD);
+    assert_eq!(way(cx, BOARD), was);
+    assert_eq!(shows(&ws, cx), json!([null, "board"]));
+    let (card, _) = two_columns(cx, &s, W - 52.0);
+    let tabs = cx.debug_bounds("v3-tab-strip").unwrap();
+    let line = way(cx, BOARD).y;
+    assert!(line > tabs.bottom() && line < card.top());
+    assert_eq!(standing(cx), HALF);
+
+    // Filled it is the board still, wider; the ways are where they were.
+    stand_at(&ws, cx, FULL);
+    assert_eq!(shows(&ws, cx), json!([null, "board"]));
+    two_columns(cx, &s, W);
+    assert_eq!(way(cx, BOARD).y, line);
+
+    // The list filled, and as the list back at the half.
+    as_list(cx, &s);
+    assert_eq!(standing(cx), FULL);
+    let row = row_of(cx, &s, 0).unwrap();
+    assert!(row.size.width > px(W - 60.0), "{row:?}");
+    stand_at(&ws, cx, HALF);
+    assert_eq!(shows(&ws, cx), json!(["list", null]));
+
+    // The islands, and what of it is kept for the next time.
+    choose(cx, ISLANDS);
+    assert_eq!(shows(&ws, cx), json!([null, "island"]));
+    let kept = ws.read_with(cx, |w, _| w.layout());
+    assert!(kept.tab_canvases.contains("tab-all"));
+    assert_eq!(kept.tab_fill_layouts["tab-all"], FillLayout::Island);
+    assert_eq!(kept.tab_unfilled_layouts["tab-all"], UnfilledLayout::List);
+    let again = serde_json::to_value(&kept).unwrap();
+    assert_eq!(again["tab_canvases"], json!(["tab-all"]));
+
+    // Each Tab its own; the compact index leaves the canvases.
+    choose(cx, COMPACT);
+    assert_eq!(shows(&ws, cx), json!(["compact", null]));
+    assert!(ws.read_with(cx, |w, _| w.layout().tab_canvases.is_empty()));
+}
+
+/// Where the four are longer than the half panel has the room for, the count
+/// goes and they slide, under a finger that does not push the paper.
+#[gpui::test]
+fn ways_too_long_for_the_panel_slide_in_their_line(cx: &mut TestAppContext) {
+    let s = sample(4);
+    let (ws, cx) = open(cx, &s);
+    cx.update(|_, cx| dr_shell::strings::Strings::install(dr_i18n::Locale::De, cx));
+    pump(cx);
+    choose(cx, LIST);
+    pump(cx);
+    let last = |cx: &mut VisualTestContext| {
+        cx.debug_bounds("v5-tab-unfilled-layout-Inseln")
+            .expect("the islands' way")
+    };
+    let ways = cx.debug_bounds("v5-tab-unfilled-layout-scroll").unwrap();
+    let fold = cx.debug_bounds("v3-collapse-all").unwrap();
+    assert!(ways.left() >= px(0.0) && ways.right() <= fold.left());
+    assert!(fold.right() <= px(W - 52.0), "{fold:?}");
+    assert!(last(cx).right() > ways.right() + px(1.0), "they all fit");
+
+    let from = ways.center();
+    touch(cx, TouchPhase::Started, from);
+    drag(cx, from, from - point(px(120.0), px(0.0)));
+    touch(cx, TouchPhase::Ended, from - point(px(120.0), px(0.0)));
+    pump(cx);
+    let half = Stand::Side(Side::Left);
+    assert_eq!(ws.read_with(cx, |w, cx| w.stand(cx)), half);
+    assert!(last(cx).right() <= ways.right() + px(1.0));
+    let at = last(cx).center();
+    tap(cx, at);
+    assert_eq!(shows(&ws, cx), json!([null, "island"]));
+}
+
+/// The book's own Tab has the four as well, kept apart from the other Tabs'.
+#[gpui::test]
+fn the_books_own_tab_has_its_four_ways(cx: &mut TestAppContext) {
+    let s = sample(4);
+    call(
+        &s.lib,
+        "tab.put",
+        json!({"book": s.book, "mount": {"kind": "book"}}),
+    );
+    let (ws, cx) = open(cx, &s);
+    let tab = ws.read_with(cx, |w, _| {
+        let tabs = &w.book.v3().unwrap().project.tabs;
+        let on_book = |t: &&dr_workspace::commands::v3::types::ProjectTab| {
+            t.mount == dr_workspace::commands::v3::types::TabMount::Book
+        };
+        tabs.iter().find(on_book).unwrap().id.clone()
+    });
+    let sidebar = ws.read_with(cx, |w, _| w.v3_sidebar.clone().unwrap());
+    sidebar.update(cx, |s, cx| s.select(&tab, cx));
+    pump(cx);
+    assert_eq!(shows(&ws, cx), json!(["compact", null]));
+    for (n, now) in [
+        (LIST, json!(["list", null])),
+        (ISLANDS, json!([null, "island"])),
+        (COMPACT, json!(["compact", null])),
+        (BOARD, json!([null, "board"])),
+    ] {
+        choose(cx, n);
+        assert_eq!(shows(&ws, cx), now);
+    }
+    // Tab 「全部」 is as it was.
+    sidebar.update(cx, |s, cx| s.select("tab-all", cx));
+    pump(cx);
+    assert_eq!(shows(&ws, cx), json!(["compact", null]));
+}
+
+#[gpui::test]
+fn a_tap_on_a_card_of_the_board_opens_it_on_the_paper(cx: &mut TestAppContext) {
+    let s = sample(4);
+    let (ws, cx) = open(cx, &s);
+    choose(cx, BOARD);
+    for stand in [Stand::Side(Side::Left), Stand::SideFull(Side::Left)] {
+        stand_at(&ws, cx, stand);
+        let w = if stand == Stand::SideFull(Side::Left) {
+            W
+        } else {
+            W - 52.0
+        };
+        let n = usize::from(w == W);
+        let cards = two_columns(cx, &s, w);
+        tap(cx, [cards.0, cards.1][n].center());
+        assert_eq!(front(&ws, cx), Some(format!("entry:{}", s.entries[n])));
+        assert_eq!(ws.read_with(cx, |w, cx| w.stand(cx)), Stand::Paper);
+    }
 }
 
 /// A line of name tiles just full gives each name the room it was counted

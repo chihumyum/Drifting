@@ -29,6 +29,7 @@ pub mod reorder;
 mod scroll;
 pub mod select;
 pub mod sheet;
+mod sliding;
 pub mod toggles;
 pub mod tooltip;
 pub mod traces;
@@ -60,6 +61,7 @@ pub use sheet::{
     column_width_from_drag, resize_ratio_from_drag, side_sheet_frame, side_sheet_header,
     side_sheet_page, side_sheet_width, with_side_sheet,
 };
+pub use sliding::Sliding;
 pub use toggles::{ScopeToggle, Switch};
 pub use tooltip::{Tooltip, tooltip, tooltip_with_shortcut};
 pub use traces::{AddMark, Choices, Leaf, LeafDay, Mount, Seal, Ticks, Traced};
