@@ -208,6 +208,8 @@ pub struct RelationsRail {
     pub(crate) fill_width: Option<f32>,
     /// On a phone the graph is shown, not the list: the head's two Tabs.
     graph_tab: bool,
+    /// The row to be seen the list last came for, by its serial.
+    listed_for: Option<u64>,
     /// On a phone the head is the field that looks for relations.
     pub(crate) finding: bool,
     /// The force-directed graph shown beside the cards in Fill mode.
@@ -412,6 +414,7 @@ impl RelationsRail {
             filter_query: String::new(),
             fill_width: None,
             graph_tab,
+            listed_for: None,
             finding: false,
             graph: cx.new(|_| crate::graph_fill::RelationGraph::new()),
             graph_has: None,
@@ -520,6 +523,16 @@ impl RelationsRail {
             let _ = lib.library().local_set(PREFS_SCOPE, PREFS_TAB, tab, None);
         }
         cx.notify();
+    }
+
+    /// A row to be seen is in the list: a phone's graph gives way to it, once
+    /// for each, so one that is gone does not keep the graph away.
+    pub(crate) fn list_for_reveal(&mut self, cx: &mut Context<Self>) {
+        let waits = shell_rel::pending_reveal(&self.book.id, cx).map(|r| r.serial);
+        if waits.is_some() && self.listed_for != waits {
+            self.listed_for = waits;
+            self.set_graph_tab(false, cx);
+        }
     }
 
     pub fn graph_tab(&self) -> bool {

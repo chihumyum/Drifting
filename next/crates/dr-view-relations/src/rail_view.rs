@@ -235,11 +235,8 @@ impl Render for RelationsRail {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::of(window, cx);
         let p = theme.palette;
-        if self.graph_alone(cx)
-            && dr_shell::relations::pending_reveal(&self.book().id, cx).is_some()
-        {
-            // A row to be seen is in the list.
-            self.set_graph_tab(false, cx);
+        if self.graph_alone(cx) {
+            self.list_for_reveal(cx);
         }
         if self.graph_alone(cx) {
             return self.render_graph_alone(window, cx);

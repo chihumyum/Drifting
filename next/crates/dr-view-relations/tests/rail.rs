@@ -3222,6 +3222,41 @@ fn on_a_phone_the_head_turns_the_list_into_the_graph_and_looks_for_relations(
     assert!(!rail.read_with(cx, |r, _| r.graph_tab()));
 }
 
+/// A row to be seen brings the list, once: one that is gone meanwhile does
+/// not keep the graph away.
+#[gpui::test]
+fn on_a_phone_a_row_to_be_seen_brings_the_list(cx: &mut TestAppContext) {
+    let e = env();
+    pair(&e, &e.entries[0].0, &e.entries[1].0, "手机", "directed");
+    let (rail, mut cx) = phone_graph(cx, &e);
+    let cx = &mut cx;
+    let graph = |cx: &mut VisualTestContext| rail.read_with(cx, |r, _| r.graph_tab());
+    let ask = |cx: &mut VisualTestContext, row: &str| {
+        cx.update(|_, cx| dr_shell::relations::request_reveal(&e.book, row, cx));
+        draw(cx);
+        draw(cx);
+    };
+    let made = rail.read_with(cx, |r, _| {
+        rail_relation(r, "手机").unwrap().rows[0].id.clone()
+    });
+    ask(cx, &made);
+    assert!(!graph(cx));
+    assert_eq!(
+        rail.read_with(cx, |r, _| r.flashing().map(str::to_owned)),
+        Some(made)
+    );
+    rail.update(cx, |r, cx| r.set_graph_tab(true, cx));
+    draw(cx);
+    assert!(graph(cx));
+    ask(cx, "no such row");
+    assert!(!graph(cx));
+    rail.update(cx, |r, cx| r.set_graph_tab(true, cx));
+    draw(cx);
+    draw(cx);
+    assert!(graph(cx), "it is there again");
+    assert!(cx.debug_bounds("relations-graph-viewport").is_some());
+}
+
 /// The Tab a phone was left at is there the next time; ＋ and a row to be
 /// seen bring the list.
 #[gpui::test]

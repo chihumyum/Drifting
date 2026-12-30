@@ -1618,7 +1618,7 @@ impl ReviewView {
             true => el
                 .flex_auto()
                 .min_w_0()
-                .px(px(ACT_PAD))
+                .px(px(if icon.is_some() { ACT_PAD } else { 8.0 }))
                 .children(icon)
                 .child(div().min_w_0().truncate().child(label)),
             false => el.flex_none().w(px(HIT)).children(icon),
