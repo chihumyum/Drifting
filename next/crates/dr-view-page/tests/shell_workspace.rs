@@ -144,7 +144,7 @@ fn wait_for(
     cx: &mut VisualTestContext,
     done: impl Fn(&Workspace) -> bool,
 ) {
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         cx.run_until_parked();
         if view.read_with(cx, |ws, _| done(ws)) {
@@ -3005,6 +3005,9 @@ fn sea_opening_wait_prepares_v3_entry_modules_without_stalling(cx: &mut TestAppC
     cx.run_until_parked();
     draw(cx);
     let target = Target::from_key(&format!("entry:{chapter}/mod-prose")).unwrap();
+    // The wait's own time stands still: however slow the machine, what lets
+    // go of it is the page.
+    dr_ui::anim::freeze(Some(dr_ui::anim::now()));
     let started = Instant::now();
     view.update_in(cx, |ws, window, cx| {
         ws.open_book(&book, window, cx);
@@ -3015,12 +3018,13 @@ fn sea_opening_wait_prepares_v3_entry_modules_without_stalling(cx: &mut TestAppC
         draw(cx);
         cx.run_until_parked();
         assert!(
-            started.elapsed() < Duration::from_millis(1500),
-            "sea_settle stalled until OPENING_LIMIT: {:?}",
+            started.elapsed() < Duration::from_secs(30),
+            "the page never let go of the wait: {:?}",
             held.borrow()
         );
         std::thread::sleep(Duration::from_millis(2));
     }
+    dr_ui::anim::freeze(None);
     draw(cx);
     let owner = view.entity_id();
     let (status, sections) = view.read_with(cx, |ws, cx| {

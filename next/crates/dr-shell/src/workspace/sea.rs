@@ -107,7 +107,7 @@ impl Workspace {
             return;
         }
         self.sea.waiting = Self::hold(SeaHold::Loading, window, cx);
-        self.sea.opening_since = Some(Instant::now());
+        self.sea.opening_since = Some(dr_ui::anim::now());
     }
 
     /// The library is being swapped: a full-window wait until it is taken
@@ -134,7 +134,7 @@ impl Workspace {
             }
             return self.sea.waiting.is_some();
         };
-        let waited = since.elapsed();
+        let waited = dr_ui::anim::now().saturating_duration_since(since);
         let owner = cx.entity_id();
         let ready = !self.book.is_empty()
             && self.nav.current().is_none_or(|target| {
