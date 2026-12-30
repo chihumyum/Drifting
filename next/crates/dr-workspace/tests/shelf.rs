@@ -251,9 +251,9 @@ fn purging_a_book_deletes_it_for_good() {
     assert_eq!(e.out("book.get", json!({"book": keep}))["name"], "Keep");
 }
 
-/// Something that only reads the book (the shelf, an index) may open it again
-/// between its documents being closed and being deleted: the purge waits for
-/// it as it waits for a reader that was there before.
+/// What only reads the book (the shelf, an index) does not open it again
+/// between its documents being closed and being deleted, however often it
+/// comes; one that was opening it already is waited for.
 #[test]
 fn a_reader_does_not_keep_a_book_from_being_purged() {
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -280,6 +280,30 @@ fn a_reader_does_not_keep_a_book_from_being_purged() {
         purged.unwrap();
         assert!(e.ws().library().docs(Some(&b), None).unwrap().is_empty());
     }
+}
+
+/// A book somebody writes in stays, and is read and written as before.
+#[test]
+fn a_book_open_in_an_editor_is_not_purged() {
+    let e = env();
+    let b = e.book();
+    let a = chapter(&e, &b, "One", "text");
+    e.call("book.trash", json!({"book": b}));
+    let session = e
+        .ws()
+        .prose_session(&format!("body:{a}/mod-prose"))
+        .unwrap();
+    assert!(matches!(
+        e.try_call("book.purge", json!({"book": b})),
+        Err(WsError::Conflict(_))
+    ));
+    assert_eq!(e.out("book.get", json!({"book": b}))["id"], json!(b));
+    drop(session);
+    e.call("book.restore", json!({"book": b}));
+    chapter(&e, &b, "Two", "more");
+    e.call("book.trash", json!({"book": b}));
+    e.call("book.purge", json!({"book": b}));
+    assert!(e.ws().library().docs(Some(&b), None).unwrap().is_empty());
 }
 
 #[test]

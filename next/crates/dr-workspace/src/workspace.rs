@@ -318,6 +318,9 @@ pub(crate) struct Inner {
     pub lib: Library,
     pub options: WorkspaceOptions,
     books: Mutex<HashMap<BookId, Arc<BookSlot>>>,
+    /// Books being deleted for good now: nothing opens them again meanwhile
+    /// ([`Workspace::purge_book`]).
+    purging: Mutex<BTreeSet<BookId>>,
     pub shelf: Mutex<crate::commands::book::ShelfCache>,
     gates: Mutex<HashMap<BookId, Arc<Gate>>>,
     prose: Mutex<ProseSlots>,
@@ -410,6 +413,7 @@ impl Workspace {
             lib,
             options,
             books: Mutex::default(),
+            purging: Mutex::default(),
             shelf: Mutex::default(),
             gates: Mutex::default(),
             prose: Mutex::default(),
@@ -1676,8 +1680,16 @@ impl Workspace {
     /// its documents is in use (an editor holds it). The caller holds the
     /// book's lease.
     pub(crate) fn purge_book(&self, book: &BookId) -> Result<(usize, usize)> {
+        struct Purging<'a>(&'a Inner, &'a BookId);
+        impl Drop for Purging<'_> {
+            fn drop(&mut self) {
+                lock(&self.0.purging).remove(self.1);
+            }
+        }
+        lock(&self.inner.purging).insert(book.clone());
+        let _purging = Purging(&self.inner, book);
         // Readers finishing a query may hold a slot for a moment, and one
-        // that comes between the closing and the deleting opens it again.
+        // that was opening the book already puts it back once: closed again.
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
         let purged = loop {
             self.close_book(book, deadline)?;
@@ -1694,6 +1706,16 @@ impl Workspace {
         self.inner.journal.forget_book(book.as_str())?;
         lock(&self.inner.gates).remove(book);
         Ok((purged.documents, purged.assets))
+    }
+
+    /// Refuses to open a document of `book` while it is deleted for good.
+    fn not_purging(&self, book: &BookId) -> Result<()> {
+        if lock(&self.inner.purging).contains(book) {
+            return Err(WsError::Conflict(format!(
+                "book {book} is being deleted for good"
+            )));
+        }
+        Ok(())
     }
 
     /// Close this workspace's slots of `book` and its documents, waiting for
@@ -1851,6 +1873,7 @@ impl Workspace {
         if let Some(s) = lock(&self.inner.side).get(doc).cloned() {
             return Ok(Some(s));
         }
+        self.not_purging(book)?;
         let id = doc.to_string();
         let lib = &self.inner.lib;
         let handle = if create {
@@ -1904,6 +1927,7 @@ impl Workspace {
         if let Some(s) = lock(&self.inner.books).get(book).cloned() {
             return Ok(s);
         }
+        self.not_purging(book)?;
         let doc_id = DocId::Book(book.clone()).to_string();
         let lib = &self.inner.lib;
         let handle = if create {
