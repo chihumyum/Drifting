@@ -251,6 +251,37 @@ fn purging_a_book_deletes_it_for_good() {
     assert_eq!(e.out("book.get", json!({"book": keep}))["name"], "Keep");
 }
 
+/// Something that only reads the book (the shelf, an index) may open it again
+/// between its documents being closed and being deleted: the purge waits for
+/// it as it waits for a reader that was there before.
+#[test]
+fn a_reader_does_not_keep_a_book_from_being_purged() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let e = env();
+    for _ in 0..20 {
+        let b = e.book();
+        chapter(&e, &b, "One", "text");
+        e.call("book.trash", json!({"book": b}));
+        let done = AtomicBool::new(false);
+        let purged = std::thread::scope(|s| {
+            for _ in 0..3 {
+                s.spawn(|| {
+                    while !done.load(Ordering::Relaxed) {
+                        let _ = e.try_call("book.get", json!({"book": b}));
+                        std::thread::sleep(std::time::Duration::from_micros(300));
+                    }
+                });
+            }
+            let purged = e.try_call("book.purge", json!({"book": b}));
+            done.store(true, Ordering::Relaxed);
+            purged
+        });
+        purged.unwrap();
+        assert!(e.ws().library().docs(Some(&b), None).unwrap().is_empty());
+    }
+}
+
 #[test]
 fn only_expired_books_are_purged() {
     let e = env();

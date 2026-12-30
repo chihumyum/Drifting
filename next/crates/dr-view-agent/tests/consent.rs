@@ -416,6 +416,20 @@ impl Opened {
         self.connections.update(cx, |c, cx| c.agree(deepseek(), cx));
     }
 
+    /// A look at what was written, asked for here. Home looks by itself too,
+    /// and there is one at a time: this one waits for its own turn.
+    fn look(&self, f: &Fixture, config: &RunConfig, now: i64, cx: &mut VisualTestContext) {
+        let controller = self.controller(cx);
+        wait(cx, "a look of its own", |_| {
+            let look = controller.trigger_suggestions(f.book.clone(), Some(config.clone()), now);
+            match block_on(look) {
+                Ok(()) => true,
+                Err(e) if e.contains("already running") => false,
+                Err(e) => panic!("{e}"),
+            }
+        });
+    }
+
     fn withdraw(&self, cx: &mut VisualTestContext) {
         self.connections
             .update(cx, |c, cx| c.withdraw(&deepseek(), cx));
@@ -704,10 +718,9 @@ fn home_does_not_look_and_does_not_ask(cx: &mut TestAppContext) {
     assert_eq!(service.count(), 0);
     assert_eq!(f.stored().last_attempt_ms, None);
 
-    let controller = w.controller(cx);
     let config = w.config(cx);
     let now = chrono::Utc::now().timestamp_millis();
-    block_on(controller.trigger_suggestions(f.book.clone(), Some(config.clone()), now)).unwrap();
+    w.look(&f, &config, now, cx);
     assert_eq!(service.count(), 0);
     let stored = f.stored();
     assert!(stored.active.is_none() && stored.error.is_none());
@@ -715,7 +728,7 @@ fn home_does_not_look_and_does_not_ask(cx: &mut TestAppContext) {
 
     // The same look, agreed to, does arrive.
     w.agree(cx);
-    block_on(controller.trigger_suggestions(f.book.clone(), Some(config), now)).unwrap();
+    w.look(&f, &config, now, cx);
     assert_eq!(service.count(), 1);
     assert_eq!(f.stored().cards.len(), 1);
     close(&w, cx, &f);
@@ -811,9 +824,8 @@ fn what_another_account_left_sends_nothing_and_can_be_removed(cx: &mut TestAppCo
             .is_none(),
         "nothing runs by itself"
     );
-    let controller = w.controller(cx);
     let now = chrono::Utc::now().timestamp_millis();
-    block_on(controller.trigger_suggestions(f.book.clone(), Some(config.clone()), now)).unwrap();
+    w.look(&f, &config, now, cx);
     w.connections
         .update(cx, |c, cx| c.retest(Provider::Deepseek, cx));
     wait(cx, "the check of the key", |cx| {
@@ -841,8 +853,7 @@ fn what_another_account_left_sends_nothing_and_can_be_removed(cx: &mut TestAppCo
     cx.update(|_, cx| left_over::hold(false, cx));
     store.set("byok.deepseek", "synthetic-consent-key").unwrap();
     let ask = |cx: &mut VisualTestContext| {
-        block_on(controller.trigger_suggestions(f.book.clone(), Some(config.clone()), now))
-            .unwrap();
+        w.look(&f, &config, now, cx);
         cx.run_until_parked();
     };
     ask(cx);

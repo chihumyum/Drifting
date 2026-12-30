@@ -1676,6 +1676,29 @@ impl Workspace {
     /// its documents is in use (an editor holds it). The caller holds the
     /// book's lease.
     pub(crate) fn purge_book(&self, book: &BookId) -> Result<(usize, usize)> {
+        // Readers finishing a query may hold a slot for a moment, and one
+        // that comes between the closing and the deleting opens it again.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        let purged = loop {
+            self.close_book(book, deadline)?;
+            match self.inner.lib.purge_book(book.as_str()) {
+                Err(StoreError::AlreadyOpen(_)) if std::time::Instant::now() < deadline => {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                Err(StoreError::AlreadyOpen(d)) => {
+                    return Err(WsError::Conflict(format!("{d} is in use; close it first")));
+                }
+                other => break other?,
+            }
+        };
+        self.inner.journal.forget_book(book.as_str())?;
+        lock(&self.inner.gates).remove(book);
+        Ok((purged.documents, purged.assets))
+    }
+
+    /// Close this workspace's slots of `book` and its documents, waiting for
+    /// their readers until `deadline`.
+    fn close_book(&self, book: &BookId, deadline: std::time::Instant) -> Result<()> {
         if lock(&self.inner.books)
             .get(book)
             .is_some_and(|s| s.handle.has_unpersisted())
@@ -1702,8 +1725,6 @@ impl Workspace {
                 .collect();
             ids.into_iter().filter_map(|d| map.remove(&d)).collect()
         };
-        // Readers finishing a query may hold a slot for a moment.
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
         let mut handles = Vec::new();
         for s in side_slots {
             handles.push(unwrap_slot(s, deadline, |s| s.handle)?);
@@ -1714,15 +1735,7 @@ impl Workspace {
         for h in handles {
             h.close();
         }
-        let purged = match self.inner.lib.purge_book(book.as_str()) {
-            Err(StoreError::AlreadyOpen(d)) => {
-                return Err(WsError::Conflict(format!("{d} is in use; close it first")));
-            }
-            other => other?,
-        };
-        self.inner.journal.forget_book(book.as_str())?;
-        lock(&self.inner.gates).remove(book);
-        Ok((purged.documents, purged.assets))
+        Ok(())
     }
 
     /// Close this workspace's slots of the prose documents `docs`, about to
