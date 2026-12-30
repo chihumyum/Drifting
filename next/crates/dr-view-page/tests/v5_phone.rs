@@ -1879,8 +1879,8 @@ fn the_close_button_comes_as_the_page_is_brought_back(cx: &mut TestAppContext) {
     assert!(seen(cx, "phone-close-page").is_none(), "Project Home stays");
 }
 
-/// 「审阅」 filled: the comment of the page is written in on it, with the row
-/// over the keyboard and the comment over the row.
+/// A comment on a page of its own is written in on it, with the row over the
+/// keyboard and the comment over the row.
 #[gpui::test]
 fn a_comment_written_on_its_page_has_the_row_too(cx: &mut TestAppContext) {
     let e = env();
@@ -1895,6 +1895,9 @@ fn a_comment_written_on_its_page_has_the_row_too(cx: &mut TestAppContext) {
         ws.right.panes.reveal(RightTab::Review);
         ws.stand_at(Stand::SideFull(Side::Right), window, cx);
     });
+    let open: &'static str = format!("review-primary-card-page-{comment}").leak();
+    until(cx, "the comment's card", |cx| seen(cx, open).is_some());
+    press(cx, open);
     until(cx, "the comment's page", |cx| {
         seen(cx, "review-page").is_some()
     });
