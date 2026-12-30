@@ -990,16 +990,17 @@ fn closing_an_entrys_tab_and_opening_it_by_module_in_one_frame_turns_no_page(
         module: Some("mod-prose".parse().unwrap()),
     };
     let turning = |cx: &mut VisualTestContext| cx.debug_bounds("page-main-under").is_some();
-    // The home page turns to the entry's; let the turn finish.
+    // The home page turns to the entry's; let the turn finish. A turn takes
+    // as long as the test lets it.
+    let start = dr_ui::anim::now();
+    dr_ui::anim::freeze(Some(start));
     view.update(cx, |ws, cx| ws.open(page.clone(), Open::KEEP, cx));
     pump(cx);
     assert!(turning(cx), "the home page turns to the entry's");
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while turning(cx) {
-        assert!(Instant::now() < deadline, "the turn ends");
-        std::thread::sleep(Duration::from_millis(5));
-        pump(cx);
-    }
+    dr_ui::anim::freeze(Some(start + Duration::from_secs(1)));
+    pump(cx);
+    pump(cx);
+    assert!(!turning(cx), "the turn ends");
     assert_eq!(
         view.read_with(cx, |ws, _| ws.nav.current().cloned()),
         Some(page.clone())
@@ -1023,6 +1024,7 @@ fn closing_an_entrys_tab_and_opening_it_by_module_in_one_frame_turns_no_page(
     view.update(cx, |ws, cx| ws.open(other, Open::KEEP, cx));
     cx.update(|window, cx| window.draw(cx).clear(cx));
     assert!(turning(cx), "another page turns in");
+    dr_ui::anim::freeze(None);
 }
 
 #[gpui::test]
