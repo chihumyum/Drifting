@@ -63,15 +63,6 @@ pub(super) struct RailResizing {
     pub from_x: f32,
     pub from_w: f32,
 }
-/// A lane's lower edge in the hand (2026-12-30, the author: 「底栏似乎不能
-/// 调节垂直缩放。应该支持下。可以两个维度缩放。」): where the pointer went
-/// down, how many lanes end at that edge or above it, and how tall each was.
-#[derive(Clone, Copy)]
-pub(super) struct LaneResizing {
-    pub from_y: f32,
-    pub lanes: f32,
-    pub from_h: f32,
-}
 pub(super) struct ClipSpringDrag {
     pub entry: String,
     pub source_lane: String,
@@ -877,35 +868,6 @@ impl Timeline {
         }
         cx.notify();
     }
-    pub(super) fn start_lane_resize(&mut self, y: Pixels, lane: usize, cx: &mut Context<Self>) {
-        self.lane_resize = Some(LaneResizing {
-            from_y: f32::from(y),
-            lanes: (lane + 1) as f32,
-            from_h: self.scale().band.round(),
-        });
-        cx.notify();
-    }
-    /// Every lane is as tall as the next, so the edge follows the hand by
-    /// each lane above it taking its share. The panel and the ruler keep
-    /// their heights.
-    pub(super) fn lane_resize_moved(&mut self, y: Pixels, cx: &mut Context<Self>) {
-        let Some(resize) = self.lane_resize else {
-            return;
-        };
-        let scale = self.active_mut();
-        *scale = model::Scale {
-            band: resize.from_h + (f32::from(y) - resize.from_y) / resize.lanes,
-            ..*scale
-        }
-        .clamped();
-        cx.notify();
-    }
-    pub(super) fn lane_resize_ended(&mut self, cx: &mut Context<Self>) {
-        if self.lane_resize.take().is_some() {
-            self.remember(cx);
-        }
-        cx.notify();
-    }
     /// The pointer moved over the empty part of ruler `layer`: a plus stands
     /// under it, where a click puts a pin. Not over a pin, nor while
     /// something is named, dragged or chosen from a menu.
@@ -1038,11 +1000,7 @@ impl Timeline {
                 return;
             }
             let x = f32::from(e.position.x - bounds.origin.x) - self.rail_width();
-            if e.modifiers.alt || e.modifiers.shift || x < 0.0 {
-                self.zoom_lanes(1. + delta * 0.002, e.position.y);
-            } else {
-                self.zoom_scale(1. + delta * 0.002, x);
-            }
+            self.zoom_scale(1. + delta * 0.002, x.max(0.0));
             cx.stop_propagation();
             self.remember(cx);
             cx.notify();
@@ -1086,15 +1044,29 @@ impl Timeline {
         }
         moved
     }
+    /// Two fingers over the names or the lanes, wherever (2026-12-30, the
+    /// author: 「lanes 无论是头还是主体，竖着触控板Zoom就垂直放大，横着Zoom就
+    /// 横向放大。」): one over the other they make the lanes taller, side by
+    /// side they widen the scale. How they lay at first holds to the end.
     pub(super) fn pinch(&mut self, e: &PinchEvent, _: &mut Window, cx: &mut Context<Self>) {
         let Some(bounds) = self.bounds.get() else {
             return;
         };
-        let x = f32::from(e.position.x - bounds.origin.x) - self.rail_width();
-        if e.modifiers.alt || e.modifiers.shift || x < 0.0 {
-            self.zoom_lanes(1. + e.delta, e.position.y);
-        } else {
-            self.zoom_scale(1. + e.delta, x);
+        if e.phase == TouchPhase::Started {
+            self.pinching = None;
+        }
+        let axis = *self
+            .pinching
+            .get_or_insert_with(|| dr_ui::trackpad::pinch_axis(cx).unwrap_or(Axis::Horizontal));
+        match axis {
+            Axis::Vertical => self.zoom_lanes(1. + e.delta, e.position.y),
+            Axis::Horizontal => {
+                let x = f32::from(e.position.x - bounds.origin.x) - self.rail_width();
+                self.zoom_scale(1. + e.delta, x.max(0.0));
+            }
+        }
+        if e.phase == TouchPhase::Ended {
+            self.pinching = None;
         }
         cx.stop_propagation();
         self.remember(cx);

@@ -138,7 +138,7 @@ fn pinch(cx: &mut VisualTestContext, at: gpui::Point<gpui::Pixels>, delta: f32) 
         position: at,
         delta,
         modifiers: Modifiers::none(),
-        phase: TouchPhase::Moved,
+        phase: TouchPhase::Started,
     });
     frame(cx);
 }
@@ -191,13 +191,15 @@ fn the_bar_and_the_fill_each_keep_their_scale_and_name_column(cx: &mut TestAppCo
     let at = on_track(cx, track);
     pinch(cx, at, -0.5);
     assert_eq!(t.read_with(cx, |t, _| t.scale().step), 50.0);
-    // ⌥ pinches the lanes.
+    // Two fingers one over the other pinch the lanes.
+    cx.update(|_, cx| dr_ui::trackpad::set_pinch_axis(cx, || Some(gpui::Axis::Vertical)));
     cx.simulate_event(PinchEvent {
         position: at,
         delta: 0.5,
-        modifiers: Modifiers::alt(),
-        phase: TouchPhase::Moved,
+        modifiers: Modifiers::none(),
+        phase: TouchPhase::Started,
     });
+    cx.update(|_, cx| dr_ui::trackpad::set_pinch_axis(cx, || None));
     frame(cx);
     assert_eq!(t.read_with(cx, |t, _| t.scale().band), 114.0);
     assert_eq!(drawn(cx), (140.0, 114.0));

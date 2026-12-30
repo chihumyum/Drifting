@@ -41,6 +41,7 @@ pub mod text_menu;
 pub mod theme;
 pub mod tokens;
 pub mod touch;
+pub mod trackpad;
 pub mod transitions;
 pub mod walk;
 pub mod wheel;

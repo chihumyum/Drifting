@@ -36,6 +36,11 @@ unicode-segmentation.workspace = true
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2.workspace = true
 raw-window-handle.workspace = true
+# `trackpad`: where the fingers of a pinch are, which GPUI's event leaves out
+# (the bindings GPUI's macOS backend builds; the features add declarations).
+block2.workspace = true
+objc2-app-kit = { workspace = true, features = ["NSEvent", "NSTouch", "block2"] }
+objc2-foundation = { workspace = true, features = ["NSEnumerator", "NSGeometry", "NSSet"] }
 
 [target.'cfg(windows)'.dependencies]
 raw-window-handle.workspace = true

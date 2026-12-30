@@ -1109,7 +1109,7 @@ fn cross_lane_drag_moves_hang_option_multi_hangs_sidebar_drop_detaches_and_narro
         assert_eq!(full, "第三章钟楼下");
     });
 
-    // 6. Pinch zooms horizontal scale, and ⌥+pinch zooms vertical lane height.
+    // 6. A pinch side by side zooms the scale, one over the other the lanes.
     // A point on the lane inside the window: the lane's paper reaches past
     // the panel's right edge (2026-12-03), its centre is off to the right.
     let track_center = {
@@ -1120,15 +1120,16 @@ fn cross_lane_drag_moves_hang_option_multi_hangs_sidebar_drop_detaches_and_narro
         position: track_center,
         delta: 0.25,
         modifiers: Modifiers::none(),
-        phase: gpui::TouchPhase::Moved,
+        phase: gpui::TouchPhase::Started,
     });
     frame(cx);
     assert!(t.read_with(cx, |t, _| t.zoom() > 1.1));
+    cx.update(|_, cx| dr_ui::trackpad::set_pinch_axis(cx, || Some(gpui::Axis::Vertical)));
     cx.simulate_event(gpui::PinchEvent {
         position: track_center,
         delta: 0.30,
-        modifiers: alt,
-        phase: gpui::TouchPhase::Moved,
+        modifiers: Modifiers::none(),
+        phase: gpui::TouchPhase::Started,
     });
     frame(cx);
     assert!(t.read_with(cx, |t, _| t.zoom_y() > 1.1));

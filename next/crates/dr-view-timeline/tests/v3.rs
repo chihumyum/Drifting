@@ -2295,12 +2295,12 @@ fn the_lane_name_column_is_pulled_wider_and_narrower_and_remembered(cx: &mut Tes
     assert_eq!(kept(cx), Some(f64::from(widest)));
 }
 
-/// 2026-12-30, the author: 「底栏似乎不能调节垂直缩放。应该支持下。……垂直缩放
-/// 只管lanes的高度。不管底栏高度和幕轨道。」 A lane's lower edge, in the column
-/// of names, makes them taller and shorter; so does ⌘ and the wheel there.
+/// 2026-12-30, the author: 「lanes 无论是头还是主体，竖着触控板Zoom就垂直放大，
+/// 横着Zoom就横向放大。cmd + 滚轮永远是常规的横向，单独按滚动是竖向滚。」 The
+/// height is the lanes' alone: 「不管底栏高度和幕轨道。」
 #[gpui::test]
-fn the_lanes_are_pulled_taller_and_shorter_and_nothing_else_is(cx: &mut TestAppContext) {
-    use gpui::{Modifiers, MouseButton, point, px};
+fn a_pinch_zooms_the_way_the_fingers_lie_over_names_and_lanes_alike(cx: &mut TestAppContext) {
+    use gpui::{Axis, Modifiers, TouchPhase, point, px, size};
     let (_dir, lib, id) = seed();
     let (host, cx) = visual(cx, &lib, &id);
     let ws = host.read_with(cx, |h, _| h._workspace.clone());
@@ -2313,79 +2313,133 @@ fn the_lanes_are_pulled_taller_and_shorter_and_nothing_else_is(cx: &mut TestAppC
     let named = |what: &str, i: usize| -> &'static str {
         Box::leak(format!("v3-{what}-{}", lanes[i]).into_boxed_str())
     };
-    let (edge, first, second) = (named("lane-edge", 1), named("track", 0), named("track", 1));
-    wait(cx, |cx| cx.debug_bounds(edge).is_some());
+    let (name, first) = (named("lane-row", 0), named("track", 0));
+    wait(cx, |cx| cx.debug_bounds(first).is_some());
     let t = host.read_with(cx, |h, _| h.timeline.clone());
-    let band = |cx: &mut VisualTestContext| f32::from(cx.debug_bounds(first).unwrap().size.height);
+    let scale = |cx: &mut VisualTestContext| {
+        let scale = t.read_with(cx, |t, _| t.lane_scale());
+        (scale.step, scale.band)
+    };
     let rest = |cx: &mut VisualTestContext| {
         let ruler = cx.debug_bounds("v3-time-ruler").unwrap();
-        (ruler, t.read_with(cx, |t, _| t.min_height()))
+        (
+            ruler.size.height,
+            t.read_with(cx, |t, _| (t.min_height(), t.rail_width())),
+        )
     };
-    let (was, others) = (band(cx), rest(cx));
+    let fingers = Rc::new(std::cell::Cell::new(None));
+    let lie = fingers.clone();
+    cx.update(|_, cx| dr_ui::trackpad::set_pinch_axis(cx, move || lie.get()));
+    let others = rest(cx);
 
-    // The second lane's edge goes where the hand takes it: both lanes above
-    // it grow by half.
-    let from = cx.debug_bounds(edge).unwrap().center();
-    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
-    cx.simulate_mouse_move(
-        from + point(px(0.), px(40.)),
-        MouseButton::Left,
-        Modifiers::none(),
-    );
-    frame(cx);
-    cx.simulate_mouse_up(
-        from + point(px(0.), px(40.)),
-        MouseButton::Left,
-        Modifiers::none(),
-    );
-    frame(cx);
-    assert_eq!(band(cx), was + 20.0);
-    let moved = cx.debug_bounds(edge).unwrap().center();
-    assert!(
-        (moved.y - from.y - px(40.)).abs() < px(1.),
-        "{moved:?} {from:?}"
-    );
-    assert_eq!(rest(cx), others, "the ruler and the panel stay as they are");
-    assert_eq!(
-        cx.debug_bounds(named("lane-row", 1)).unwrap().top(),
-        cx.debug_bounds(second).unwrap().top(),
-        "a name stays beside its lane"
-    );
+    for over in [name, first] {
+        let at = cx.debug_bounds(over).unwrap().origin + point(px(40.), px(10.));
+        let pinch = |cx: &mut VisualTestContext, axis, by: f32, modifiers| {
+            fingers.set(axis);
+            for (phase, delta) in [
+                (TouchPhase::Started, by),
+                (TouchPhase::Moved, by),
+                (TouchPhase::Ended, 0.0),
+            ] {
+                cx.simulate_event(gpui::PinchEvent {
+                    position: at,
+                    delta,
+                    modifiers,
+                    phase,
+                });
+                // They turn a little under way: it stays what it began as.
+                fingers.set(Some(Axis::Horizontal));
+            }
+            frame(cx);
+        };
+        let (step, band) = scale(cx);
+        pinch(cx, Some(Axis::Vertical), 0.2, Modifiers::none());
+        let (now, tall) = scale(cx);
+        assert_eq!(now, step, "{over}: no wider");
+        assert!((tall - band * 1.44).abs() < 0.01, "{over}: {band} {tall}");
+        assert_eq!(
+            f32::from(cx.debug_bounds(first).unwrap().size.height),
+            tall.round()
+        );
+        assert_eq!(
+            cx.debug_bounds(named("lane-row", 1)).unwrap().top(),
+            cx.debug_bounds(named("track", 1)).unwrap().top(),
+            "a name stays beside its lane"
+        );
+        pinch(cx, Some(Axis::Vertical), -0.2, Modifiers::none());
+        assert!(scale(cx).1 < tall);
+
+        // Side by side, or where the system does not say; a key held changes
+        // nothing.
+        for axis in [Some(Axis::Horizontal), None] {
+            for modifiers in [Modifiers::none(), Modifiers::alt(), Modifiers::shift()] {
+                let (step, band) = scale(cx);
+                pinch(cx, axis, 0.05, modifiers);
+                let (wide, now) = scale(cx);
+                assert!(wide > step, "{over}: {axis:?}");
+                assert_eq!(now, band, "{over}: no taller");
+                pinch(cx, axis, -0.05, modifiers); // clear of the most
+            }
+        }
+        assert_eq!(rest(cx), others, "the ruler and the panel stay as they are");
+
+        // ⌘ and the wheel: sideways, always, whatever else is held.
+        for more in [Modifiers::none(), Modifiers::alt(), Modifiers::shift()] {
+            let (step, band) = scale(cx);
+            cx.simulate_event(gpui::ScrollEvent {
+                position: at,
+                delta: gpui::ScrollDelta::Pixels(point(px(0.), px(-40.))),
+                modifiers: Modifiers {
+                    platform: true,
+                    ..more
+                },
+                ..Default::default()
+            });
+            frame(cx);
+            let (narrow, now) = scale(cx);
+            assert!(narrow < step, "{over}: {more:?}");
+            assert_eq!(now, band, "{over}: {more:?}");
+        }
+    }
     let kept = ws.read_with(cx, |ws, _| {
         ws.book_memory("timeline-v3")
             .and_then(|v| v["zoomY"].as_f64())
     });
-    assert!(kept.is_some_and(|y| y > 1.0), "{kept:?}");
-
-    // ⌘ and the wheel over the names: the same, and no more than the most.
-    let wheel = |cx: &mut VisualTestContext, at, by: f32| {
-        cx.simulate_event(gpui::ScrollEvent {
-            position: at,
-            delta: gpui::ScrollDelta::Pixels(point(px(0.), px(by))),
-            modifiers: Modifiers::command(),
-            ..Default::default()
-        });
-        frame(cx);
-    };
-    let step = t.read_with(cx, |t, _| t.lane_scale().step);
-    let over = cx.debug_bounds(named("lane-row", 0)).unwrap().center();
-    wheel(cx, over, -100.0);
-    assert!(band(cx) < was + 20.0, "shorter");
-    assert_eq!(rest(cx), others);
-    assert_eq!(
-        t.read_with(cx, |t, _| t.lane_scale().step),
-        step,
-        "no wider"
+    let now = f64::from(t.read_with(cx, |t, _| t.zoom_y()));
+    assert!(
+        kept.is_some_and(|y| (y - now).abs() < 1e-3),
+        "{kept:?} {now}"
     );
-    for _ in 0..40 {
-        wheel(cx, over, 100.0);
+
+    // The wheel alone goes up and down, over either, the lanes taller than
+    // their room.
+    cx.simulate_resize(size(px(1280.), px(180.)));
+    frame(cx);
+    fingers.set(Some(Axis::Vertical));
+    let at = cx.debug_bounds(first).unwrap().origin + point(px(40.), px(1.));
+    cx.simulate_event(gpui::PinchEvent {
+        position: at,
+        delta: 3.0,
+        phase: TouchPhase::Started,
+        ..Default::default()
+    });
+    frame(cx);
+    assert_eq!(scale(cx).1, model::BAND_RANGE.1);
+    for over in [name, first] {
+        let at = cx.debug_bounds(over).unwrap().origin + point(px(40.), px(10.));
+        let (was, before) = (scale(cx), cx.debug_bounds(over).unwrap().origin);
+        for (by, gone) in [(-10.0, -10.0), (10.0, 0.0)] {
+            cx.simulate_event(gpui::ScrollEvent {
+                position: at,
+                delta: gpui::ScrollDelta::Pixels(point(px(0.), px(by))),
+                ..Default::default()
+            });
+            frame(cx);
+            let moved = cx.debug_bounds(over).unwrap().origin - before;
+            assert_eq!((moved.x, moved.y), (px(0.), px(gone)), "{over}");
+        }
+        assert_eq!(scale(cx), was);
     }
-    assert_eq!(band(cx), model::BAND_RANGE.1);
-    // Over the lanes it widens the scale, as before.
-    let over = cx.debug_bounds(first).unwrap().origin + point(px(200.), px(10.));
-    wheel(cx, over, 100.0);
-    assert_eq!(band(cx), model::BAND_RANGE.1);
-    assert!(t.read_with(cx, |t, _| t.lane_scale().step) > step);
 }
 
 /// 2026-12-30, the author: 「底栏的幕轨道好像也没加pin的地方。」 A pin could be

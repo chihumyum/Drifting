@@ -2153,6 +2153,7 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
+ "block2 0.6.2",
  "dr-platform",
  "futures",
  "gpui",
@@ -2163,6 +2164,8 @@ dependencies = [
  "log",
  "memmap2",
  "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
  "prose-linebreak",
  "raw-window-handle",
  "rustybuzz",

@@ -166,8 +166,8 @@ pub struct Timeline {
     fill_rail: f32,
     /// The lane-name column's edge in the hand.
     rail_resize: Option<interaction::RailResizing>,
-    /// A lane's lower edge in the hand.
-    lane_resize: Option<interaction::LaneResizing>,
+    /// Which way the pinch under way zooms ([`Self::pinch`]).
+    pinching: Option<gpui::Axis>,
     /// The empty place on the ruler the pointer is over, where a click puts
     /// a pin: its layer and the pointer's x in the window.
     pin_spot: Option<(usize, Pixels)>,
@@ -257,7 +257,7 @@ impl Timeline {
             bar_rail: model::RAIL,
             fill_rail: model::FILLED_RAIL,
             rail_resize: None,
-            lane_resize: None,
+            pinching: None,
             pin_spot: None,
             pin_bounds: Rc::default(),
             ruler_layers: std::collections::BTreeMap::new(),
@@ -284,7 +284,7 @@ impl Timeline {
             self.dropping = None;
             self.pin_drag_x = None;
             self.rail_resize = None;
-            self.lane_resize = None;
+            self.pinching = None;
             self.pin_spot = None;
             self.ruler_layers.clear();
             self.show_minimap = !self.phone;

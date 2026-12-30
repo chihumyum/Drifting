@@ -1065,25 +1065,6 @@ impl Timeline {
                 ),
                 _ => lane_cell.into_any_element(),
             };
-            // Its lower edge is pulled to make the lanes taller or shorter,
-            // as the column's right edge widens it.
-            let edge_selector = format!("v3-lane-edge-{id}");
-            let lane_edge = div()
-                .id(SharedString::from(edge_selector.clone()))
-                .debug_selector(move || edge_selector)
-                .absolute()
-                .left_0()
-                .right_0()
-                .bottom_0()
-                .h(px(5.0))
-                .cursor_row_resize()
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, e: &MouseDownEvent, _, cx| {
-                        cx.stop_propagation();
-                        this.start_lane_resize(e.position.y, i, cx);
-                    }),
-                );
             let row_selector = format!("v3-lane-row-{id}");
             let row = div()
                 .id(SharedString::from(row_selector.clone()))
@@ -1107,8 +1088,7 @@ impl Timeline {
                             .aria_label(count)
                             .child(lane.members.to_string()),
                     )
-                })
-                .child(lane_edge);
+                });
             rail_rows = rail_rows.child(row);
         }
         // The plus heads the room under the last lane, as tall as what the
@@ -2057,6 +2037,7 @@ impl Render for Timeline {
         if self.phone {
             return self.phone_view(&theme, window, cx);
         }
+        dr_ui::trackpad::listen(window);
         // Let go somewhere that told nobody here: nothing lands any more.
         if !cx.has_active_drag() {
             self.dropping = None;
@@ -2212,16 +2193,6 @@ impl Render for Timeline {
                                                         } else {
                                                             this.rail_resize_ended(cx);
                                                         }
-                                                    } else if this.lane_resize.is_some() {
-                                                        if held {
-                                                            this.lane_resize_moved(
-                                                                event.position.y,
-                                                                cx,
-                                                            );
-                                                            cx.stop_propagation();
-                                                        } else {
-                                                            this.lane_resize_ended(cx);
-                                                        }
                                                     } else if this.resize.is_some() {
                                                         if held {
                                                             this.resize_moved(event.position, cx);
@@ -2248,9 +2219,6 @@ impl Render for Timeline {
                                                     cx.stop_propagation();
                                                 } else if this.rail_resize.is_some() {
                                                     this.rail_resize_ended(cx);
-                                                    cx.stop_propagation();
-                                                } else if this.lane_resize.is_some() {
-                                                    this.lane_resize_ended(cx);
                                                     cx.stop_propagation();
                                                 } else if this.resize.is_some() {
                                                     this.resize_ended(event.position, cx);
