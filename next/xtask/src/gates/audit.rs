@@ -22,12 +22,7 @@ struct LetThrough {
     why: &'static str,
 }
 
-const LET_THROUGH: &[LetThrough] = &[LetThrough {
-    advisory: "RUSTSEC-2026-0724",
-    package: "zbus",
-    why: "D-Bus, for GPUI on Linux alone (the author, 2026-12-27); \
-          remove once notify-rust and ashpd take zbus 6.9",
-}];
+const LET_THROUGH: &[LetThrough] = &[];
 
 /// What the app is shipped for.
 const SHIPPED: &[&str] = &[

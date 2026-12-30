@@ -17,13 +17,7 @@ if (lockfiles.length === 0) {
   process.exit(1);
 }
 
-const letThrough = [
-  {
-    advisory: 'RUSTSEC-2026-0724',
-    package: 'zbus',
-    why: 'D-Bus, on Linux alone; the app is shipped for macOS, Windows, iOS and Android (2026-12-27)',
-  },
-];
+const letThrough = [];
 
 let vulnerable = 0;
 for (const lockfile of lockfiles) {

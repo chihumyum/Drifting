@@ -276,7 +276,7 @@ cargo xtask check --skip audit         # 离线时跳过漏洞审计（它要联
 | hot-reload | GPUI 的热重载只能主动打开：没有哪个成员在普通依赖里直接要 `gpui/hot-reload`，没有哪个成员的 `default` 特性展开后会打开它，`next/script/` 下不出现 `hot-reload`、`dx serve`；工作区依赖图（普通、构建、开发依赖都算）里没有环，dx 打补丁要按这个图排先后。`cargo xtask check-binary` 也查这个（程序里有「GPUI hot reload」就失败），见「热重载」 | 9 |
 | release-identity | 正式版身份只给发布工作流：`dr-platform` 有 `release-identity` 特性；没有哪个成员的 `default` 特性展开后会打开它；没有哪个成员在任何依赖里（dev-dependencies 也算，`cargo test --workspace` 会把它们的特性合进每个测试）向 `dr-platform` 要它；只有 App（`drifting`）有转发它的特性，而且这个特性不带调试桥、热重载，它们也不带它；名字不以 `release` 开头的工作流（`next.yml`、`ci.yml`…）和 `xtask/src/dev.rs` 里不出现它。另外编译期拦着：`dr-debug-bridge` 和 App 断言 `!RELEASE_BUILD`，正式身份加调试桥或热重载编不过。`cargo xtask check-binary` 查打好的程序：没加 `--release-identity` 时程序里出现正式身份的标记就失败；加了就要求有它、不许有开发身份的标记；`--precompiled-shaders` 要求是预编译的 Metal 着色器（macOS 程序），见 [f7-platform.md](f7-platform.md)「第五轮」 | 9 |
 | evidence | 见上面「证据」 | 第五节 |
-| audit | 对 `next/Cargo.lock` 跑 `cargo audit`：有漏洞就失败；作者点过头的例外写在 `LET_THROUGH`，一条编号配一个包，并且每次核对发布的平台都不编译它（2026-12-27 起有一条：RUSTSEC-2026-0724，zbus，只有 GPUI 的 Linux 平台用），仓库根目录的 `scripts/check-rust-advisories.mjs` 有同一条；「不再维护」「不健全」只列出来，现在有 12 条：4 个来自 Loro（`im`、`sized-chunks`、`bitmaps`、`atomic-polyfill`，其中 `im` 和 `sized-chunks` 标了「不健全」），其余来自 GPUI。取不到漏洞数据库也算失败 | 5 |
+| audit | 对 `next/Cargo.lock` 跑 `cargo audit`：有漏洞就失败；作者点过头的例外写在 `LET_THROUGH`，一条编号配一个包，并且每次核对发布的平台都不编译它，仓库根目录的 `scripts/check-rust-advisories.mjs` 有同样的名单。现在两份都是空的（2026-12-27 放行过 zbus 的 RUSTSEC-2026-0724，12-30 升到修好的版本后去掉）；「不再维护」「不健全」只列出来，现在有 12 条：4 个来自 Loro（`im`、`sized-chunks`、`bitmaps`、`atomic-polyfill`，其中 `im` 和 `sized-chunks` 标了「不健全」），其余来自 GPUI。取不到漏洞数据库也算失败 | 5 |
 
 在这台机器上全部跑完约 7 秒。
 
