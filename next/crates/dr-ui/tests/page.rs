@@ -1,7 +1,12 @@
 //! A phone's page over the window ([`dr_ui::touch::Page`]) under a finger:
 //! raw touches, read by GPUI's own recognizer.
 
-use std::{cell::RefCell, collections::HashMap, rc::Rc, time::Duration};
+use std::{
+    cell::RefCell,
+    collections::HashMap,
+    rc::Rc,
+    time::{Duration, Instant},
+};
 
 use dr_ui::{
     anim,
@@ -191,24 +196,18 @@ fn pump(cx: &mut VisualTestContext) {
     cx.run_until_parked();
 }
 
-fn touch_at(cx: &mut VisualTestContext, phase: TouchPhase, x: f32, y: f32) {
-    send_touch(cx, phase, x, y);
-    pump(cx);
+fn touch_event(phase: TouchPhase, x: f32, y: f32) -> PlatformInput {
+    PlatformInput::Touch(TouchEvent {
+        id: TouchId(1),
+        phase,
+        position: point(px(x), px(y)),
+        ..Default::default()
+    })
 }
 
-/// Without the frame a touch is followed by.
-fn send_touch(cx: &mut VisualTestContext, phase: TouchPhase, x: f32, y: f32) {
-    cx.update(|window, cx| {
-        window.dispatch_event(
-            PlatformInput::Touch(TouchEvent {
-                id: TouchId(1),
-                phase,
-                position: point(px(x), px(y)),
-                ..Default::default()
-            }),
-            cx,
-        );
-    });
+fn touch_at(cx: &mut VisualTestContext, phase: TouchPhase, x: f32, y: f32) {
+    cx.update(|window, cx| window.dispatch_event(touch_event(phase, x, y), cx));
+    pump(cx);
 }
 
 /// A finger down at `from` and moved by `by`, not lifted.
@@ -275,15 +274,23 @@ fn a_page_let_go_short_of_it_returns(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_flick_takes_a_page_that_is_not_far_yet(cx: &mut TestAppContext) {
     let (_view, log, cx) = host(cx, &[("one", Kind::Plain)], true);
-    // GPUI takes a pan's speed from when its moves arrive: with a frame drawn
-    // after each, a slow machine sees no flick in it, and the page goes back.
+    // GPUI takes a pan's speed from when its moves arrive and draws the window
+    // after every update: they come in one, or a slow machine sees no flick in
+    // them, and the page goes back.
     for _ in 0..20 {
         touch_at(cx, TouchPhase::Started, 100.0, 500.0);
-        for i in 1..=4 {
-            std::thread::sleep(Duration::from_millis(8));
-            send_touch(cx, TouchPhase::Moved, 100.0 + 15.0 * i as f32, 500.0);
-        }
-        touch_at(cx, TouchPhase::Ended, 160.0, 500.0);
+        cx.update(|window, cx| {
+            for i in 1..=4 {
+                let since = Instant::now();
+                while since.elapsed() < Duration::from_millis(8) {
+                    std::hint::spin_loop();
+                }
+                let x = 100.0 + 15.0 * i as f32;
+                window.dispatch_event(touch_event(TouchPhase::Moved, x, 500.0), cx);
+            }
+            window.dispatch_event(touch_event(TouchPhase::Ended, 160.0, 500.0), cx);
+        });
+        pump(cx);
         if at(cx, "one").is_none() {
             break;
         }

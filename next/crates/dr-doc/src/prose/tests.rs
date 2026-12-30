@@ -268,8 +268,9 @@ fn the_ends_of_a_very_long_paragraph_are_found_in_time_with_its_length() {
         assert_eq!(view.paragraph_start(at), 0);
         assert_eq!(view.next_newline(at), Some(len));
     }
+    // A second; a minute and a half in time with the length squared.
     assert!(
-        started.elapsed() < std::time::Duration::from_secs(10),
+        started.elapsed() < std::time::Duration::from_secs(60),
         "{:?}",
         started.elapsed()
     );

@@ -42,6 +42,9 @@ fn seed() -> (tempfile::TempDir, Workspace, String) {
     .unwrap();
     let id = made.books[0].book_id().to_string();
     made.write_to(&store).unwrap();
+    // Else the library indexes it when it opens, and the window reads the
+    // book once more whenever that is done.
+    store.rebuild_stale_indexes().unwrap();
     store.close().unwrap();
     let ws = Workspace::open_dir(dir.path(), "0.2.0-dev").unwrap();
     (dir, ws, id)

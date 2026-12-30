@@ -40,8 +40,13 @@ fn assert_unique_bids(doc: &ProseDoc) {
     assert_eq!(unique.len(), ids.len(), "duplicate block ids: {ids:?}");
 }
 
+/// No time passes for its undo history: how fast the machine is decides no
+/// undo step.
 fn seeded(paragraphs: &[(BlockKind, &str)]) -> ProseDoc {
-    ProseDoc::from_paragraphs(paragraphs.iter().copied())
+    let mut doc = ProseDoc::from_paragraphs(paragraphs.iter().copied());
+    let now = std::time::Instant::now();
+    doc.set_clock(std::sync::Arc::new(move || now));
+    doc
 }
 
 #[test]

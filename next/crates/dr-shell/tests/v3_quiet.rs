@@ -18,6 +18,16 @@ fn call(ws: &Workspace, name: &str, input: Value) -> Value {
 }
 
 fn seed() -> (tempfile::TempDir, Workspace, String) {
+    seeded(false)
+}
+
+/// With its index: else the catch-up that starts with the library writes it,
+/// and the window reads the book once more for that, whenever it is done.
+fn seed_indexed() -> (tempfile::TempDir, Workspace, String) {
+    seeded(true)
+}
+
+fn seeded(indexed: bool) -> (tempfile::TempDir, Workspace, String) {
     let dir = tempfile::tempdir().unwrap();
     let store =
         dr_store::Library::open(dir.path(), dr_workspace::library_options("0.2.0-dev")).unwrap();
@@ -28,6 +38,10 @@ fn seed() -> (tempfile::TempDir, Workspace, String) {
     .unwrap();
     let id = made.books[0].book_id().to_string();
     made.write_to(&store).unwrap();
+    if indexed {
+        store.rebuild_stale_indexes().unwrap();
+        assert!(store.stale_index_docs().unwrap().is_empty());
+    }
     store.close().unwrap();
     let ws = Workspace::open_dir(dir.path(), "0.2.0-dev").unwrap();
     (dir, ws, id)
@@ -44,7 +58,7 @@ fn settle(cx: &mut VisualTestContext) {
 
 #[gpui::test]
 fn a_writing_day_or_a_saved_checkpoint_does_not_read_the_book_again(cx: &mut gpui::TestAppContext) {
-    let (_dir, lib, id) = seed();
+    let (_dir, lib, id) = seed_indexed();
     let doc = format!("book:{id}");
     cx.executor().allow_parking();
     cx.update(|cx| {
@@ -179,7 +193,7 @@ fn a_writing_day_or_a_saved_checkpoint_does_not_read_the_book_again(cx: &mut gpu
 fn a_day_of_writing_reads_the_book_once_for_each_change_to_its_content(
     cx: &mut gpui::TestAppContext,
 ) {
-    let (_dir, lib, id) = seed();
+    let (_dir, lib, id) = seed_indexed();
     let doc = format!("book:{id}");
     cx.executor().allow_parking();
     cx.update(|cx| {
@@ -450,7 +464,7 @@ fn words_indexed_in_the_background_reach_the_window(cx: &mut gpui::TestAppContex
 
 #[gpui::test]
 fn comment_body_only_edits_do_not_read_the_book_again(cx: &mut gpui::TestAppContext) {
-    let (_dir, lib, id) = seed();
+    let (_dir, lib, id) = seed_indexed();
     let doc = format!("book:{id}");
     cx.executor().allow_parking();
     cx.update(|cx| {

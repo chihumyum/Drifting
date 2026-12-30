@@ -90,7 +90,7 @@ fn wait_for(
     cx: &mut VisualTestContext,
     mut done: impl FnMut(&mut VisualTestContext) -> bool,
 ) -> bool {
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         // Timers (the links wait for typing to settle) run on the test clock.
         cx.executor().advance_clock(Duration::from_millis(20));

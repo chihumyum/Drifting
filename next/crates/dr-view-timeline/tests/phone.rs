@@ -15,8 +15,9 @@ use dr_shell::{
 use dr_view_timeline::v3::{Run, Timeline, model};
 use dr_workspace::{Actor, Workspace as Library};
 use gpui::{
-    Bounds, Context, Entity, PinchEvent, Pixels, PlatformInput, Point, Render, TestAppContext,
-    TouchEvent, TouchId, TouchPhase, VisualTestContext, Window, div, point, prelude::*, px, size,
+    Bounds, Context, Entity, GestureTuning, PinchEvent, Pixels, PlatformInput, Point, Render,
+    TestAppContext, TouchEvent, TouchId, TouchPhase, VisualTestContext, Window, div, point,
+    prelude::*, px, size,
 };
 use serde_json::{Value, json};
 
@@ -31,6 +32,15 @@ fn call(lib: &Library, name: &str, input: Value) -> Value {
 }
 
 /// The drawer at the window's foot.
+fn touch_event(phase: TouchPhase, position: Point<Pixels>) -> PlatformInput {
+    PlatformInput::Touch(TouchEvent {
+        id: TouchId(1),
+        phase,
+        position,
+        ..Default::default()
+    })
+}
+
 struct Host {
     timeline: Entity<Timeline>,
     height: f32,
@@ -276,23 +286,59 @@ impl<'a> Phone<'a> {
     }
 
     fn touch(&mut self, phase: TouchPhase, at: Point<Pixels>) {
-        self.cx.update(|window, cx| {
-            window.dispatch_event(
-                PlatformInput::Touch(TouchEvent {
-                    id: TouchId(1),
-                    phase,
-                    position: at,
-                    ..Default::default()
-                }),
-                cx,
-            );
-        });
+        self.cx
+            .update(|window, cx| window.dispatch_event(touch_event(phase, at), cx));
         self.frame();
     }
 
     fn tap(&mut self, at: Point<Pixels>) {
         self.touch(TouchPhase::Started, at);
         self.touch(TouchPhase::Ended, at);
+    }
+
+    /// Two taps, a frame drawn between them. A machine that took longer than
+    /// GPUI waits for the second one made them two single taps: what they
+    /// opened is put away, and they are made again.
+    fn two_taps(&mut self, at: Point<Pixels>) {
+        let within = GestureTuning::default().multi_tap_interval;
+        for _ in 0..20 {
+            self.touch(TouchPhase::Started, at);
+            let since = Instant::now();
+            self.touch(TouchPhase::Ended, at);
+            self.cx.update(|window, cx| {
+                window.dispatch_event(touch_event(TouchPhase::Started, at), cx);
+                window.dispatch_event(touch_event(TouchPhase::Ended, at), cx);
+            });
+            let quick = since.elapsed() < within;
+            self.frame();
+            if quick {
+                return;
+            }
+            std::thread::sleep(within);
+            if self.sheet_open() {
+                self.tap(point(px(10.0), px(5.0)));
+            }
+        }
+        panic!("this machine never made two taps within {within:?}");
+    }
+
+    /// A finger from `from`, by `by`, lifted while it moves. GPUI takes a
+    /// pan's speed from when its moves arrive and draws the window after every
+    /// update: they come in one, or a slow machine sees a finger that stopped.
+    fn flick(&mut self, from: Point<Pixels>, by: (f32, f32)) {
+        self.touch(TouchPhase::Started, from);
+        let at = |i: i32| from + point(px(by.0), px(by.1)) * (i as f32 / 6.0);
+        self.cx.update(|window, cx| {
+            for i in 1..=6 {
+                let since = Instant::now();
+                while since.elapsed() < Duration::from_millis(8) {
+                    std::hint::spin_loop();
+                }
+                window.dispatch_event(touch_event(TouchPhase::Moved, at(i)), cx);
+            }
+            window.dispatch_event(touch_event(TouchPhase::Ended, at(6)), cx);
+        });
+        self.frame();
     }
 
     /// A finger from `from`, by `by`, lifted, and what it coasts for ended.
@@ -451,17 +497,8 @@ fn a_pan_on_a_card_scrolls_and_leaves_it_where_it_is(cx: &mut TestAppContext) {
 fn a_tap_after_a_flick_against_the_end_counts(cx: &mut TestAppContext) {
     let mut phone = Phone::open(cx);
     // Across the lanes: all of them show, so there is an end either way.
-    // GPUI takes a pan's speed from when its moves arrive, and on a machine
-    // that is busy it may come out against the finger.
     let from = phone.lane_middle(0);
-    phone.touch(TouchPhase::Started, from);
-    for i in 1..=8 {
-        phone.touch(
-            TouchPhase::Moved,
-            from + point(px(0.0), px(10.0 * i as f32)),
-        );
-    }
-    phone.touch(TouchPhase::Ended, from + point(px(0.0), px(80.0)));
+    phone.flick(from, (0.0, 80.0));
     let still = phone.at_card(0, 0);
     // Its first steps may go nowhere, until it is where the finger was
     // foreseen to be.
@@ -489,18 +526,10 @@ fn a_tap_on_the_head_counts_while_the_lanes_coast(cx: &mut TestAppContext) {
         phone.frame();
         phone.bounds(track.clone()).left()
     };
-    // GPUI takes a pan's speed from when its moves arrive: on a machine that
-    // is busy it may see no flick in it, or one the other way.
+    // A machine that stood still between two moves saw no flick in them.
     let mut coasts = false;
     for _ in 0..20 {
-        phone.touch(TouchPhase::Started, from);
-        for i in 1..=4 {
-            phone.touch(
-                TouchPhase::Moved,
-                from - point(px(12.0 * i as f32), px(0.0)),
-            );
-        }
-        phone.touch(TouchPhase::Ended, from - point(px(48.0), px(0.0)));
+        phone.flick(from, (-48.0, 0.0));
         let (first, then) = (step(&mut phone), step(&mut phone));
         coasts = then < first;
         if coasts {
@@ -725,9 +754,7 @@ fn two_taps_make_an_entry_where_the_lane_is_empty(cx: &mut TestAppContext) {
     };
     let before = placed(&phone).len();
     let at = phone.at_card(0, 0);
-    phone.tap(at);
-    phone.tap(at);
-    phone.frame();
+    phone.two_taps(at);
     assert_eq!(placed(&phone).len(), before);
     assert_eq!(phone.stored(0), (Some(1.0), vec![0]));
     assert!(phone.sheet_open(), "its card is still up");
@@ -736,8 +763,7 @@ fn two_taps_make_an_entry_where_the_lane_is_empty(cx: &mut TestAppContext) {
     let card = phone.card(0, 0).unwrap();
     let lane = phone.lane_middle(1);
     let at = point(card.left() + px(5.0 * phone.unit()), lane.y);
-    phone.tap(at);
-    phone.tap(at);
+    phone.two_taps(at);
     phone.wait("the entry", |phone| placed(phone).len() == before + 1);
     let made = placed(&phone).into_iter().any(|at| (at - 6.0).abs() < 0.05);
     assert!(made, "where the taps were: {:?}", placed(&phone));
@@ -881,20 +907,24 @@ fn a_hard_fling_ends_with_a_card_in_sight(cx: &mut TestAppContext) {
         let (rail, name) = (phone.bounds("v3-lane-rail".into()), phone.bounds(first));
         let top = if filled { name.bottom() } else { name.top() };
         let drawer = Bounds::from_corners(point(rail.right(), top), point(px(W), px(H)));
+        let track = format!("v3-track-{}", phone.lanes[0]);
         let far = |phone: &mut Phone, by: f32| {
-            for _ in 0..12 {
+            // Until it goes no further, and three times more against the end.
+            let (mut flung, mut against) = (0, 0);
+            while against < 3 {
+                flung += 1;
+                assert!(flung < 60, "it has an end");
+                let stood = phone.bounds(track.clone()).origin;
                 let from = drawer.center();
                 let by = if filled { (0.0, by) } else { (by, 0.0) };
-                phone.touch(TouchPhase::Started, from);
-                for i in 1..=6 {
-                    let t = i as f32 / 6.0;
-                    phone.touch(TouchPhase::Moved, from + point(px(by.0 * t), px(by.1 * t)));
-                }
-                phone.touch(TouchPhase::Ended, from + point(px(by.0), px(by.1)));
+                phone.flick(from, by);
                 for _ in 0..4 {
                     std::thread::sleep(Duration::from_millis(8));
                     phone.cx.update(|window, cx| window.simulate_next_frame(cx));
                     phone.frame();
+                }
+                if phone.bounds(track.clone()).origin == stood {
+                    against += 1;
                 }
             }
             phone.cx.update(dr_ui::touch::stop_coasting);

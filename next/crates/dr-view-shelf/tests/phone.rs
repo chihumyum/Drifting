@@ -135,17 +135,36 @@ fn bounds(cx: &mut VisualTestContext, selector: &str) -> Bounds<Pixels> {
     seen(cx, selector).unwrap_or_else(|| panic!("{selector} is not drawn"))
 }
 
+fn touch_event(phase: TouchPhase, position: Point<Pixels>) -> PlatformInput {
+    PlatformInput::Touch(TouchEvent {
+        id: TouchId(1),
+        phase,
+        position,
+        ..Default::default()
+    })
+}
+
 fn touch(cx: &mut VisualTestContext, phase: TouchPhase, at: Point<Pixels>) {
+    cx.update(|window, cx| window.dispatch_event(touch_event(phase, at), cx));
+    pump(cx);
+}
+
+/// A finger from `from`, by `by` in eight moves of `ms` each, lifted while it
+/// moves. GPUI takes a pan's speed from when its moves arrive and draws the
+/// window after every update: they come in one, or a slow machine sees a
+/// finger that stopped.
+fn flick(cx: &mut VisualTestContext, from: Point<Pixels>, by: (f32, f32), ms: u64) {
+    touch(cx, TouchPhase::Started, from);
+    let at = |step: i32| from + point(px(by.0), px(by.1)) * (step as f32 / 8.0);
     cx.update(|window, cx| {
-        window.dispatch_event(
-            PlatformInput::Touch(TouchEvent {
-                id: TouchId(1),
-                phase,
-                position: at,
-                ..Default::default()
-            }),
-            cx,
-        );
+        for step in 1..=8 {
+            let since = Instant::now();
+            while since.elapsed() < Duration::from_millis(ms) {
+                std::hint::spin_loop();
+            }
+            window.dispatch_event(touch_event(TouchPhase::Moved, at(step)), cx);
+        }
+        window.dispatch_event(touch_event(TouchPhase::Ended, at(8)), cx);
     });
     pump(cx);
 }
@@ -267,13 +286,7 @@ fn a_tap_after_a_flick_to_the_end_is_a_tap(cx: &mut TestAppContext) {
         s.data.as_deref().unwrap().books.last().unwrap().id.clone()
     });
     let push = |cx: &mut VisualTestContext| {
-        touch(cx, TouchPhase::Started, point(px(196.0), px(700.0)));
-        for step in 1..=8 {
-            std::thread::sleep(Duration::from_millis(4));
-            let y = 700.0 - 30.0 * step as f32;
-            touch(cx, TouchPhase::Moved, point(px(196.0), px(y)));
-        }
-        touch(cx, TouchPhase::Ended, point(px(196.0), px(460.0)));
+        flick(cx, point(px(196.0), px(700.0)), (0.0, -240.0), 4);
     };
     // Far less than the seconds the coasting has left.
     let frames = |cx: &mut VisualTestContext| {
@@ -297,9 +310,9 @@ fn a_tap_after_a_flick_to_the_end_is_a_tap(cx: &mut TestAppContext) {
         pump(cx);
     };
     let start = bounds(cx, &cover(&last)).top();
-    // GPUI tells the finger's speed by the clock: on a machine that stopped
-    // between two of its moves it had none (240 px and no more, on GitHub's
-    // Mac, 2026-12-27). Pushed again then.
+    // A machine that stopped between two of the finger's moves saw no speed in
+    // them (240 px and no more, on GitHub's Mac, 2026-12-27). Pushed again
+    // then.
     let mut coasted = px(0.0);
     for _ in 0..6 {
         push(cx);
@@ -696,19 +709,6 @@ fn a_push_up_or_a_tap_below_the_row_of_projects_puts_it_away(cx: &mut TestAppCon
     assert!(!row_open(&view, cx));
 }
 
-/// A finger drags the row by `by` in eight moves of `ms` each and lets go
-/// at speed; `after` frames go by.
-fn flick(cx: &mut VisualTestContext, from: Point<Pixels>, by: f32, ms: u64, after: usize) {
-    touch(cx, TouchPhase::Started, from);
-    let at = |step: usize| from + point(px(by * step as f32 / 8.0), px(0.0));
-    for step in 1..=8 {
-        std::thread::sleep(Duration::from_millis(ms));
-        touch(cx, TouchPhase::Moved, at(step));
-    }
-    touch(cx, TouchPhase::Ended, at(8));
-    frames(cx, after);
-}
-
 /// One frame, and when what coasts moved in it.
 fn frame(cx: &mut VisualTestContext) -> Instant {
     std::thread::sleep(Duration::from_millis(8));
@@ -759,9 +759,11 @@ fn one_tap_opens_a_project_after_the_row_was_slid(cx: &mut TestAppContext) {
     let right = point(px(W - 20.0), from.y);
     // To the row's end, with most of the speed left.
     for _ in 0..8 {
-        flick(cx, right, -340.0, 4, 6);
+        flick(cx, right, (-340.0, 0.0), 4);
+        frames(cx, 6);
     }
-    flick(cx, right, -340.0, 4, 30);
+    flick(cx, right, (-340.0, 0.0), 4);
+    frames(cx, 30);
     let (book, at) = other_card(&view, &all, cx);
     tap_at(cx, at);
     wait(cx, "the project at the end", |cx| {
@@ -779,7 +781,8 @@ fn one_tap_opens_a_project_after_the_row_was_slid(cx: &mut TestAppContext) {
         let open = view.read_with(cx, |ws, _| ws.book_id.clone());
         let card = format!("projects-card-{open}");
         wait(cx, "the row again", |cx| seen(cx, &card).is_some());
-        flick(cx, point(px(W / 2.0), from.y), by, 4, 0);
+        // Slow enough not to reach the row's end every time.
+        flick(cx, point(px(W / 2.0), from.y), (by, 0.0), 16);
         let mut at = frame(cx);
         let speed = loop {
             let (since, x) = (at, bounds(cx, &card).left());
@@ -797,11 +800,14 @@ fn one_tap_opens_a_project_after_the_row_was_slid(cx: &mut TestAppContext) {
                 break speed;
             }
         };
-        slid |= speed > 60.0;
-        if speed == 0.0 {
+        let x = bounds(cx, &card).left();
+        frame(cx);
+        if bounds(cx, &card).left() == x {
             // At its end: as above, it is told from a slide by a few steps
             // that move nothing.
             frames(cx, 30);
+        } else {
+            slid |= speed > 60.0;
         }
         let (book, at) = other_card(&view, &all, cx);
         tap_at(cx, at);

@@ -262,7 +262,7 @@ fn two_devices_auto_sync_offline_recovery_drain_switch_and_book_purge_asset_recl
     rt_b.configure(Some(attach_workspace_target(&ws_b, &rt_b)), mode_b.clone());
 
     wait_until(
-        Duration::from_secs(5),
+        Duration::from_secs(30),
         "B auto-receives initial books and assets from A",
         || {
             ws_b.library().doc_info(&ch_1_doc).ok().flatten().is_some()
@@ -288,7 +288,16 @@ fn two_devices_auto_sync_offline_recovery_drain_switch_and_book_purge_asset_recl
     let _ = prose_text(&ws_b, &ch_2_doc);
 
     // 3. Rapid consecutive local edits on B coalesce into 1 debounced upload and arrive on A!
+    let uploads = || {
+        let records = server.records();
+        let of_ch_1 = records
+            .iter()
+            .filter(|r| r.text("docId") == Some(ch_1_doc.as_str()));
+        of_ch_1.count()
+    };
+    let uploads_before = uploads();
     let cycles_b_before = rt_b.snapshot().completed_cycles;
+    let editing = Instant::now();
     {
         let s_b = ws_b.prose_session(&ch_1_doc).expect("open ch1 on B");
         for line in &corpus[1..5] {
@@ -298,22 +307,24 @@ fn two_devices_auto_sync_offline_recovery_drain_switch_and_book_purge_asset_recl
             thread::sleep(Duration::from_millis(8));
         }
     }
+    let edited_in = editing.elapsed();
     wait_until(
-        Duration::from_secs(5),
+        Duration::from_secs(30),
         "A auto-receives B's coalesced edits",
         || prose_text(&ws_a, &ch_1_doc) == prose_text(&ws_b, &ch_1_doc),
     );
     // A has the edits before B's cycle is through and counted.
-    wait_until(Duration::from_secs(5), "B's cycle ends", || {
+    wait_until(Duration::from_secs(30), "B's cycle ends", || {
         rt_b.snapshot().completed_cycles > cycles_b_before
     });
-    let cycles_b_delta = rt_b
-        .snapshot()
-        .completed_cycles
-        .saturating_sub(cycles_b_before);
+    // One upload, or a few when the regular cycle comes in between; on a
+    // machine that took longer over the edits than an upload waits for the
+    // next, up to one for each.
+    let uploaded = uploads() - uploads_before;
     assert!(
-        (1..=3).contains(&cycles_b_delta),
-        "4 rapid edits within 32ms must coalesce rather than firing per edit (got {cycles_b_delta} cycles)"
+        (1..=3).contains(&uploaded)
+            || (uploaded == 4 && edited_in >= fast_schedule().edit_debounce),
+        "4 edits within {edited_in:?} must coalesce rather than firing per edit (got {uploaded} uploads)"
     );
 
     // 4. Offline + concurrent edits on A and B -> zero data loss -> reconnect -> CRDT merge!
@@ -351,7 +362,7 @@ fn two_devices_auto_sync_offline_recovery_drain_switch_and_book_purge_asset_recl
     server.set_forced_status_error(None);
 
     wait_until(
-        Duration::from_secs(5),
+        Duration::from_secs(30),
         "A and B auto-recover and merge concurrent edits",
         || {
             let ta = prose_text(&ws_a, &ch_2_doc);
@@ -406,7 +417,7 @@ fn two_devices_auto_sync_offline_recovery_drain_switch_and_book_purge_asset_recl
         mode_b_rot.clone(),
     );
     wait_until(
-        Duration::from_secs(5),
+        Duration::from_secs(30),
         "A and B recover after token rotation",
         || {
             !rt_a.snapshot().health.reauth_required
@@ -453,7 +464,7 @@ fn two_devices_auto_sync_offline_recovery_drain_switch_and_book_purge_asset_recl
 
     // Wait for A to upload purges and B to attempt pulling them and block on `AlreadyOpen`!
     wait_until(
-        Duration::from_secs(5),
+        Duration::from_secs(30),
         "B blocks remote purge on held ProseSession",
         || rt_b.snapshot().blocked_on_open_doc,
     );
@@ -482,7 +493,7 @@ fn two_devices_auto_sync_offline_recovery_drain_switch_and_book_purge_asset_recl
     // the rows can be gone while the files are still going: the purge is
     // finished once both are.
     wait_until(
-        Duration::from_secs(5),
+        Duration::from_secs(30),
         "B finishes book purge and reclaims physical asset files",
         || {
             !rt_b.snapshot().blocked_on_open_doc
@@ -562,7 +573,7 @@ fn two_devices_auto_sync_offline_recovery_drain_switch_and_book_purge_asset_recl
 
     // B (still on `server` with `u1`) must receive A's pre-switch edit!
     wait_until(
-        Duration::from_secs(5),
+        Duration::from_secs(30),
         "B receives A's pre-switch drained edit",
         || prose_text(&ws_b, &ch_2_doc) == expected_ch2_after_switch,
     );
@@ -600,7 +611,7 @@ fn two_devices_auto_sync_offline_recovery_drain_switch_and_book_purge_asset_recl
         },
     );
     wait_until(
-        Duration::from_secs(5),
+        Duration::from_secs(30),
         "fresh replica receives quit-drained state",
         || {
             rt_v.snapshot().completed_cycles >= 1

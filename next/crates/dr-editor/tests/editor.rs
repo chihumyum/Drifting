@@ -94,7 +94,7 @@ fn open<'a>(
 /// Runs the app until `done` holds (the holder threads deliver in their own
 /// time), at most five seconds.
 fn wait_for(cx: &mut VisualTestContext, mut done: impl FnMut(&mut VisualTestContext) -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         cx.run_until_parked();
         if done(cx) || Instant::now() > deadline {

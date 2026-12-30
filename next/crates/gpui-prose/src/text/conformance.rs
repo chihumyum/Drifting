@@ -11,7 +11,14 @@
 //! Every check returns `Err(description)` instead of panicking, so a host can
 //! report which rule its source breaks.
 
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::{Duration, Instant},
+};
 
 use loro::LoroValue;
 
@@ -19,6 +26,7 @@ use super::{
     blocks::{BlockAttrs, BlockKind},
     doc::{ORIGIN_USER, ProseDoc},
     source::{Edit, ProseSource},
+    undo::UndoClock,
 };
 use crate::schema::{block, inline};
 
@@ -31,8 +39,35 @@ fn ensure(cond: bool, what: impl FnOnce() -> String) -> Check {
     if cond { Ok(()) } else { Err(what()) }
 }
 
+/// The time the undo history joins edits by, moved on by hand: how fast the
+/// machine is decides no undo step.
+#[derive(Default)]
+struct Clock(Arc<AtomicU64>);
+
+impl Clock {
+    fn read(&self) -> UndoClock {
+        let (start, passed) = (Instant::now(), self.0.clone());
+        Arc::new(move || start + Duration::from_millis(passed.load(Ordering::Relaxed)))
+    }
+
+    fn pass(&self, ms: u64) {
+        self.0.fetch_add(ms, Ordering::Relaxed);
+    }
+}
+
+/// Between two steps of a random script: some join into one undo step, and
+/// some do not.
+const BETWEEN_STEPS: u64 = 130;
+
+/// A document for which no time passes.
 fn open(make: Factory, paragraphs: &[(BlockKind, &str)]) -> ProseDoc {
-    ProseDoc::open(make(paragraphs))
+    open_at(make, paragraphs, &Clock::default())
+}
+
+fn open_at(make: Factory, paragraphs: &[(BlockKind, &str)], clock: &Clock) -> ProseDoc {
+    let mut doc = ProseDoc::open(make(paragraphs));
+    doc.set_clock(clock.read());
+    doc
 }
 
 fn texts(doc: &ProseDoc) -> Vec<String> {
@@ -421,13 +456,16 @@ fn random_step(doc: &mut ProseDoc, rng: &mut Rng) {
 pub fn random_edits(make: Factory, seeds: u64, steps: usize) -> Check {
     for seed in 1..=seeds {
         let mut rng = Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
-        let mut doc = open(
+        let clock = Clock::default();
+        let mut doc = open_at(
             make,
             &[(BlockKind::H1, "开头"), (BlockKind::Body, "正文第一段")],
+            &clock,
         );
         doc.add_anchor("a", 1..3);
         for step in 0..steps {
             random_step(&mut doc, &mut rng);
+            clock.pass(BETWEEN_STEPS);
             consistent(&doc).map_err(|e| format!("seed {seed}, step {step}: {e}"))?;
             let _ = doc.anchor("a");
         }
@@ -465,7 +503,11 @@ fn without_bid(block: &BlockAttrs) -> Vec<(String, LoroValue)> {
 pub fn same_behaviour(a: Factory, b: Factory, seeds: u64, steps: usize) -> Check {
     for seed in 1..=seeds {
         let paragraphs = [(BlockKind::H1, "开头"), (BlockKind::Body, "正文第一段")];
-        let (mut da, mut db) = (open(a, &paragraphs), open(b, &paragraphs));
+        let clock = Clock::default();
+        let (mut da, mut db) = (
+            open_at(a, &paragraphs, &clock),
+            open_at(b, &paragraphs, &clock),
+        );
         let (mut ra, mut rb) = (
             Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1),
             Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1),
@@ -474,6 +516,7 @@ pub fn same_behaviour(a: Factory, b: Factory, seeds: u64, steps: usize) -> Check
         for step in 0..steps {
             random_step(&mut da, &mut ra);
             random_step(&mut db, &mut rb);
+            clock.pass(BETWEEN_STEPS);
             let at = || format!("seed {seed}, step {step}");
             ensure(da.plain_text() == db.plain_text(), || {
                 format!(

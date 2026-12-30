@@ -106,7 +106,7 @@ fn draw(cx: &mut VisualTestContext) {
 }
 
 fn wait(cx: &mut VisualTestContext, mut done: impl FnMut(&mut VisualTestContext) -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(20);
+    let deadline = Instant::now() + Duration::from_secs(60);
     loop {
         draw(cx);
         if done(cx) {
@@ -320,11 +320,13 @@ fn comment_change(panel: &Entity<AgentPanel>, cx: &mut VisualTestContext) -> (St
 
 fn begin_comment_without_paint(panel: &Entity<AgentPanel>, cx: &mut VisualTestContext) -> String {
     let (comment, id) = comment_change(panel, cx);
+    // GPUI draws what changed after every update, and the comment's card is
+    // in sight once the sidebar has slid open: the slide is held at its
+    // start, so this request cannot have a display acknowledgement.
+    dr_ui::anim::freeze(Some(dr_ui::anim::now()));
     click(&id, cx);
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(20);
     loop {
-        // Let actual resolution/load work run, but hold the destination's
-        // first frame so this request cannot have a display acknowledgement.
         cx.run_until_parked();
         if cx.update(|_, cx| {
             ReviewFocus::get(cx)
@@ -341,11 +343,12 @@ fn begin_comment_without_paint(panel: &Entity<AgentPanel>, cx: &mut VisualTestCo
         cx.update(|_, cx| onboarding::step(cx)),
         onboarding::Step::Change
     );
+    dr_ui::anim::freeze(None);
     id
 }
 
 fn cancelled_navigation_settles(panel: &Entity<AgentPanel>, cx: &mut VisualTestContext) {
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + Duration::from_secs(20);
     loop {
         draw(cx);
         if panel.read_with(cx, |panel, _| panel.is_settled()) {

@@ -401,8 +401,9 @@ mod tests {
         assert_eq!(paragraph_start(&text, 2), 0);
         assert_eq!(next_newline(&text, 2), 3);
         assert_eq!(next_newline(&text, 4 + long_len + 2), 4 + long_len + 4);
+        // A second; a minute and a half in time with the length squared.
         assert!(
-            started.elapsed() < std::time::Duration::from_secs(10),
+            started.elapsed() < std::time::Duration::from_secs(60),
             "{:?}",
             started.elapsed()
         );

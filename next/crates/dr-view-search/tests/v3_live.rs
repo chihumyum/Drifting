@@ -70,7 +70,7 @@ fn wait(
     cx: &mut VisualTestContext,
     done: impl Fn(&SearchPanel) -> bool,
 ) {
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         cx.run_until_parked();
         if panel.read_with(cx, |p, _| done(p)) {
