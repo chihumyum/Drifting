@@ -169,7 +169,7 @@ M39 的反馈对话框改了一行：摘要里的更新状态改用 `dr_view_upd
 1. **macOS 上 App 所在的文件夹写不进去时**（标准用户、`/Applications` 属于管理员）：旧版会弹 AppleScript 要管理员密码；这里不弹，记下来，下次打开时在通知中心说没装上。要不要跟旧版一样弹（在退出时、App 已藏起来以后弹框比较突兀），作者定。F7 待协调 2 里同一个问题。
 2. **Windows**：本机没有 Windows，退出时启动安装器（不带 `/R`）、「重启以更新」带 `/R` 只有单元测试，没有在真机上跑过；安装器本身的升级路径在 CI 的 `check-windows-installer.ps1` 里测过（第一轮）。
 3. **M39（反馈）**：摘要里的更新状态已经接上（`dr_view_update::snapshot`）；同步那一半还等同步模块。设置 › 本地数据「复制摘要」用的是外壳自己的简短摘要，没有更新状态，和 M39 待协调 5 一起改。
-4. **发布（作者）**：正式构建要编进 `DRIFTING_UPDATER_PUBLIC_KEY`（发布工作流的 `vars`），不然正式版也不查更新；工作流 `next/script/release-next.draft.yml` 第五轮写全了，缺这个变量时直接失败，还没挪进 `.github/workflows`（[release-handover.md](../release-handover.md)）。
+4. **发布（作者）**：正式构建要编进 `DRIFTING_UPDATER_PUBLIC_KEY`（发布工作流的 `vars`），不然正式版也不查更新；工作流 `.github/workflows/release-next.yml` 缺这个变量时直接失败（[release-handover.md](../release-handover.md)）。
 5. **界面截图**：设置「关于」里这一行和通知中心的「重启以更新」还没在真窗口里截图给作者看。
 6. **换包能不能更快**：现在退出时才解压（负载高时 3 秒）。可以挪到下载验签之后，先在包旁边解好（隐藏文件夹），退出时只剩两次改名（毫秒级）；代价是包旁边多一个临时文件夹、崩溃后要清理、App 被挪走时要作废。要不要做，看真机上 ⌘Q 后进程多留一两秒是否碍事。
 

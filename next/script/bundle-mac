@@ -35,8 +35,8 @@
 # never the release client's, so it runs beside an installed Drifting
 # without sharing its Launch Services entry, `drifting:` links, keychain
 # items, updater or data. Developer ID signing and notarization are the
-# release workflow's (script/release-next.draft.yml); this script does
-# neither, and `cargo xtask check-binary [--release-identity]` checks which
+# release workflow's (.github/workflows/release-next.yml); this script
+# does neither, and `cargo xtask check-binary [--release-identity]` checks which
 # identity a built executable carries.
 #
 # "Unsigned" means no Developer ID: the bundle is sealed with an ad-hoc

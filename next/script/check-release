@@ -15,9 +15,8 @@
 #   (its body becomes the update notes in update.json);
 # - the import's "download the last 0.1 release" opens that release's own page
 #   (once this client is published, `releases/latest` is this client);
-# - the release workflow (default: .github/workflows/release-next.yml, else
-#   the draft next/script/release-next.draft.yml) pins every action to a full
-#   commit SHA, builds the release identity with precompiled shaders on both
+# - the release workflow (default: .github/workflows/release-next.yml) pins
+#   every action to a full commit SHA, builds the release identity with precompiled shaders on both
 #   platforms, checks the built executables for both, and publishes
 #   update.json only with exactly the three platforms both ship.
 set -euo pipefail
@@ -32,11 +31,7 @@ repo_dir=$(cd "$next_dir/.." && pwd)
 
 tag=${1:-}
 [[ -n $tag ]] || die "which tag? script/check-release v<version>"
-workflow=${2:-}
-if [[ -z $workflow ]]; then
-  workflow="$repo_dir/.github/workflows/release-next.yml"
-  [[ -f $workflow ]] || workflow="$next_dir/script/release-next.draft.yml"
-fi
+workflow=${2:-"$repo_dir/.github/workflows/release-next.yml"}
 [[ -f $workflow ]] || die "no workflow at $workflow"
 
 failures=()

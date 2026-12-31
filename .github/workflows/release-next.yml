@@ -12,16 +12,12 @@
 # before comparing versions, so a manifest missing a platform would fail
 # every update check on it. A draft without update.json upgrades nobody.
 #
-# DRAFT: it lives in next/script, so GitHub never runs it, and release.yml
-# keeps releasing the 0.1 Tauri client. It is complete: moving it to
-# .github/workflows/release-next.yml turns it on. Do that in the same commit
-# that limits release.yml to the 0.1 line (its trigger becomes
-# `tags: ['v0.1.*']`; both trigger on every `v*` tag today), and only when
-# docs/rust-rewrite/release-handover.md says so: the order, what the author
-# does first, and the point of no return are there. `script/check-release`
-# (run below) reads the moved file, and `cargo xtask check` (gate
-# release-identity) lets workflows named release* build the release
-# identity, no other.
+# release.yml releases the 0.1 Tauri client and takes only `v0.1.*` tags;
+# this one takes every other `v*` tag. The order of a release, and the point
+# of no return, are in docs/rust-rewrite/release-handover.md.
+# `next/script/check-release` (run below) reads this file, and `cargo xtask
+# check` (gate release-identity) lets workflows named release* build the
+# release identity, no other.
 #
 # What it reads (Settings › Secrets and variables › Actions; the jobs that
 # sign run in the `release` environment):

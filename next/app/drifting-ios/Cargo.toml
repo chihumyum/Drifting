@@ -4,7 +4,7 @@
 # Design: docs/rust-rewrite/phone-ios.md.
 [package]
 name = "drifting-ios"
-version = "0.2.0-dev"
+version = "0.2.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

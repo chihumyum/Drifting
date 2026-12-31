@@ -59,8 +59,16 @@ for (const command of [
 }
 requireMatch(
   release,
-  /^\s{4}tags: \['v\*'\]\s*$/mu,
-  'the release workflow must own v* tags',
+  /^\s{4}tags: \['v0\.1\.\*'\]\s*$/mu,
+  'the 0.1 release workflow must own v0.1.* tags only',
+);
+const releaseNext = existsSync('.github/workflows/release-next.yml')
+  ? readFileSync('.github/workflows/release-next.yml', 'utf8')
+  : '';
+requireMatch(
+  releaseNext,
+  /^\s{4}tags: \['v\*', '!v0\.1\.\*'\]\s*$/mu,
+  'release-next.yml must own every v* tag except v0.1.*',
 );
 if (!release.includes('pnpm ci:contract:check')) {
   errors.push('release validation must enforce the CI contract');

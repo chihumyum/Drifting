@@ -52,7 +52,7 @@ script/bundle-mac
 - bundle id 是开发用的 `cc.drifting.next.dev`，链接协议是 `drifting-next-dev:`，和装着的正式版互不干扰。
 - `--release-identity` 打正式版身份（`Drifting.app`、`cc.drifting.client`、`drifting:`，旧版的钥匙串和数据文件夹），只给发布工作流用：要和 `--dist` 一起，版本号不能带 `-dev`，也不许 `--open`。**别在自己的 Mac 上打开这种包**，它会去读写正式版的数据。
 - `--precompiled-shaders` 不带 App 的默认特性编（`--no-default-features`），着色器在编译时预编好；要先装 Xcode 的 Metal Toolchain（`xcodebuild -downloadComponent MetalToolchain`），编完用 `cargo xtask check-binary --precompiled-shaders <包里的 drifting>` 查。
-- 签名、公证在发布工作流里（`script/release-next.draft.yml`）；签完以后用 `script/package-mac --dmg --archive <包>` 从签好的包重新出 `.dmg` 和更新包。整个发布顺序见 [release-handover.md](../docs/rust-rewrite/release-handover.md)。
+- 签名、公证在发布工作流里（`.github/workflows/release-next.yml`）；签完以后用 `script/package-mac --dmg --archive <包>` 从签好的包重新出 `.dmg` 和更新包。整个发布顺序见 [release-handover.md](../docs/rust-rewrite/release-handover.md)。
 - 不用开发者证书签名，只做 ad-hoc 签名（Apple 芯片要求改过的可执行文件至少有这个）。本机打的包双击就能开；从别处下载的副本会被 Gatekeeper 拦下。
 
 Windows 安装包（NSIS，只能在 Windows 上打，要装 NSIS 3）：
@@ -169,7 +169,7 @@ cargo drifting workspace scenario crates/dr-cli/scenarios/writing-loop.json --ap
 
 1. 选 crates.io 上新的稳定版，读它的迁移说明（zed-industries/gpui 主干上的 `docs/src/reference/migrations.md`，标签里不一定有）和两个标签之间 `crates/` 的改动。不钉 `main`。
 2. 没有挂着的补丁时，把 `gpui`、`gpui_platform`、`sum_tree` 的版本一起改掉。有挂着的补丁时，在 fork 里从新标签开一个分支 `drifting/<新标签>`，把 `patches/gpui/` 里挂着的补丁打上去（打不上就先改补丁文件；上游已经做了的就撤掉），打一个标签 `<新标签>-drifting.1` 推上去，三项改指它。再看一眼新版 README 的「Optional Dependency Patches」有没有我们用得到的。
-3. 工具链对齐新标签的 `rust-toolchain.toml`（GPUI 不保证最低 Rust 版本，旧的多半编不过），同时改 `Cargo.toml` 的 `rust-version`、`next.yml` 和 `script/release-next.draft.yml` 里的 `toolchain`。
+3. 工具链对齐新标签的 `rust-toolchain.toml`（GPUI 不保证最低 Rust 版本，旧的多半编不过），同时改 `Cargo.toml` 的 `rust-version`、`next.yml` 和 `release-next.yml` 里的 `toolchain`。
 4. 让 Cargo 重新解析（`cargo metadata`；锁文件里 `gpui*` 那 19 个包应当同一个版本，`gpui` 只有一份），然后跑全部检查、`script/bundle-mac --open` 看一眼窗口、标题栏、菜单和深浅色。
 5. 重跑探针档基准（[benchmarks.md](../docs/rust-rewrite/benchmarks.md)），和升级前对比；输入法矩阵抽测。
 6. 结论和踩到的坑记进提交说明。
@@ -196,8 +196,6 @@ next/
   script/check-release  发布前查标签、版本号、发布说明和工作流
   script/bundle-windows.ps1, script/windows/drifting.nsi
                         Windows 安装包
-  script/release-next.draft.yml
-                        新版发布工作流（写全了；挪进 .github/workflows 才会被触发）
   script/measure-startup-mac
                         测冷启动到首帧
 ```

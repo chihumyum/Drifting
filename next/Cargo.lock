@@ -1567,7 +1567,7 @@ dependencies = [
 
 [[package]]
 name = "dr-account"
-version = "0.2.0-dev"
+version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -1969,7 +1969,7 @@ dependencies = [
 
 [[package]]
 name = "dr-platform"
-version = "0.2.0-dev"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -2087,7 +2087,7 @@ dependencies = [
 
 [[package]]
 name = "dr-sync"
-version = "0.2.0-dev"
+version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -2817,7 +2817,7 @@ dependencies = [
 
 [[package]]
 name = "drifting"
-version = "0.2.0-dev"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "dr-account",
@@ -2867,7 +2867,7 @@ dependencies = [
 
 [[package]]
 name = "drifting-android"
-version = "0.2.0-dev"
+version = "0.2.0"
 dependencies = [
  "android-activity",
  "dr-app",
@@ -2886,7 +2886,7 @@ dependencies = [
 
 [[package]]
 name = "drifting-ios"
-version = "0.2.0-dev"
+version = "0.2.0"
 dependencies = [
  "block2 0.6.2",
  "dr-app",

@@ -679,7 +679,7 @@ done
 ### dr-platform（F7）
 
 - **路径函数**：可以给 `AppDirs` 加一个按指定 profile 算路径的函数。现在 xtask 和 `cargo drifting app` 都用 `dr_debug_protocol::place` 按同样的算法算一遍，靠测试保证和 `AppDirs` 一致。
-- **发布流程**：`script/release-next.draft.yml` 打包之后对 macOS 包里的程序跑 `cargo xtask check-binary --release-identity --precompiled-shaders`，对 Windows 两个架构的 `drifting.exe` 跑 `--release-identity`（2026-11-20 补全，`script/check-release` 查工作流里有这几步）。门禁已经保证这些脚本里不出现 `debug-bridge`。
+- **发布流程**：`.github/workflows/release-next.yml` 打包之后对 macOS 包里的程序跑 `cargo xtask check-binary --release-identity --precompiled-shaders`，对 Windows 两个架构的 `drifting.exe` 跑 `--release-identity`（2026-11-20 补全，`script/check-release` 查工作流里有这几步）。门禁已经保证这些脚本里不出现 `debug-bridge`。
 - **Windows**：调试桥在 Windows 上走本机回环 TCP，由 CI 编译，还没在 Windows 上跑过。
 
 ### 监管会话
