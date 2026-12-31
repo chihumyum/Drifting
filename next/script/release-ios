@@ -245,7 +245,10 @@ reason SystemBootTime '_mach_absolute_time|_mach_continuous_time|_clock_gettime_
 reason DiskSpace '_f?stat(v)?fs|_NSURLVolume(Available|Total)Capacity.*|_NSFileSystem(Free)?Size'
 reason UserDefaults '_OBJC_CLASS_\$_NSUserDefaults|_OBJC_CLASS_\$_UITextInputMode'
 if [[ -z "$simulator" ]]; then
-    assetutil --info "$app/Assets.car" 2>/dev/null | grep -q -E '"PixelWidth" : 1024' ||
+    # Read to the end first: a `grep -q` that stops at the first match ends
+    # assetutil with a broken pipe, which pipefail takes for "not found".
+    assets="$(assetutil --info "$app/Assets.car" 2>/dev/null || true)"
+    grep -q -E '"PixelWidth" : 1024' <<<"$assets" ||
         fail "the asset catalog has no 1024-pixel icon for the store"
 fi
 

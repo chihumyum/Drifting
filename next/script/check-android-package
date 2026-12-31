@@ -55,8 +55,8 @@ if [[ -n "$release_identity" ]]; then
     says "versionName='$version'"
     says "application-label:'Drifting'"
     ! grep -q '^application-debuggable' <<<"$about" || fail "it is debuggable"
-    "$tools/apksigner" verify --print-certs "$apk" |
-        grep -qF "certificate SHA-256 digest: $RELEASE_CERTIFICATE_SHA256" ||
+    grep -qF "certificate SHA-256 digest: $RELEASE_CERTIFICATE_SHA256" \
+        <<<"$("$tools/apksigner" verify --print-certs "$apk")" ||
         fail "it is not signed with the release key"
 else
     says "package: name='cc.drifting.next.dev'"
