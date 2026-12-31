@@ -14,6 +14,8 @@ import android.content.IntentFilter;
 import android.content.pm.LabeledIntent;
 import android.graphics.Rect;
 import android.hardware.display.DisplayManager;
+import android.net.ConnectivityManager;
+import android.net.Network;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -207,6 +209,25 @@ public final class MainActivity extends GpuiActivity {
             }
         } catch (UnsatisfiedLinkError notYet) {
             // They wait for sendLinks.
+        }
+    }
+
+    // The network.
+
+    /**
+     * Tells the app of each network the system comes to use, the one there is now first. For as long
+     * as the process lasts, which is as long as this activity.
+     */
+    public void followNetworks() {
+        try {
+            getSystemService(ConnectivityManager.class).registerDefaultNetworkCallback(
+                    new ConnectivityManager.NetworkCallback() {
+                        @Override public void onAvailable(Network network) {
+                            nativeNetwork();
+                        }
+                    });
+        } catch (RuntimeException e) {
+            Log.w(TAG, "the system will not say when there is a network", e);
         }
     }
 
@@ -477,6 +498,8 @@ public final class MainActivity extends GpuiActivity {
     private static native void nativeBack();
 
     private static native void nativeLink(String link);
+
+    private static native void nativeNetwork();
 
     private static native void nativePicked(int number, String[] copies, String[] leftOut);
 

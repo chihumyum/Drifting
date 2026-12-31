@@ -15,11 +15,20 @@ description = "The Drifting phone app (the Rust + GPUI rewrite), for Android tar
 [lib]
 crate-type = ["cdylib"]
 
+[features]
+default = []
+# F8's debug bridge (`script/bundle-android --features`). Development builds
+# only; `cargo xtask check` (gate `debug-bridge`) keeps it out of the default
+# features, and `script/check-android-package` refuses a package with it.
+# Without the desktop's in-app screenshots: `adb exec-out screencap`.
+debug-bridge = ["dep:dr-debug-bridge"]
+
 # On any other target the library is empty, so the workspace still builds and
 # lints as a whole on macOS and Windows.
 [target.'cfg(target_os = "android")'.dependencies]
 android-activity.workspace = true
 dr-app.workspace = true
+dr-debug-bridge = { workspace = true, optional = true }
 dr-i18n.workspace = true
 dr-platform.workspace = true
 dr-shell.workspace = true

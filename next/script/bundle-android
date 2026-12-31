@@ -2,13 +2,15 @@
 # Builds the Android app (app/drifting-android) into an APK signed with a
 # key of this computer's own. No Gradle, no Android Studio project.
 #
-#   script/bundle-android [--debug] [--output <file.apk>]
+#   script/bundle-android [--debug] [--features <list>] [--output <file.apk>]
 #   script/bundle-android --lint
 #
 #   --lint     only Clippy over the Android code, which the workspace's own
 #              run does not reach (it is compiled for this computer)
 #   --debug    the dev profile. For a phone only: the emulator's Vulkan driver
 #              ends on the object names wgpu gives in debug builds
+#   --features features of app/drifting-android, for a package of one's own to
+#              test with
 #   --output   where the APK goes
 #              (default: next/target/android/<profile>/Drifting Next.apk)
 #
@@ -62,10 +64,16 @@ fail() {
 profile=release
 output=
 lint=
+features=
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --debug) profile=debug ;;
         --lint) lint=1 ;;
+        --features)
+            [[ $# -gt 1 ]] || fail "--features needs a list"
+            features="$2"
+            shift
+            ;;
         --output)
             [[ $# -gt 1 ]] || fail "--output needs a file"
             output="$2"
@@ -121,7 +129,8 @@ cargo_for_android() {
 if [[ -n "$lint" ]]; then
     # The lint let through is wrong on this target alone: the line it names is
     # `const` already.
-    cargo_for_android clippy --locked -p "$PACKAGE" --target "$TARGET" -- \
+    cargo_for_android clippy --locked -p "$PACKAGE" --target "$TARGET" \
+        ${features:+--features "$features"} -- \
         -D warnings -A clippy::missing_const_for_thread_local
     exit
 fi
@@ -152,6 +161,7 @@ fetch "$EMOJI" "$EMOJI_URL" "$EMOJI_SHA256"
 
 flags=()
 [[ "$profile" == release ]] && flags+=(--release)
+[[ -n "$features" ]] && flags+=(--features "$features")
 cargo_for_android build --locked -p "$PACKAGE" --target "$TARGET" ${flags[@]+"${flags[@]}"}
 
 work="$(mktemp -d "$out/work.XXXXXX")"
