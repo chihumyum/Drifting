@@ -79,9 +79,18 @@ impl Listener {
     }
 
     /// Listen on `line` from now on, or not at all. A held request goes on
-    /// when only the cursor moved: it still hears whatever is newer.
+    /// when only the cursor moved: it still hears whatever is newer. The
+    /// same line once more is no change: the news it told of are still
+    /// unread, and asking for them again brings nothing.
     pub fn set_line(&self, line: Option<Line>) {
         let mut state = self.shared.state();
+        if let (Some(old), Some(new)) = (&state.line, &line)
+            && old.token == new.token
+            && old.from == new.from
+            && old.client.base_url() == new.client.base_url()
+        {
+            return;
+        }
         let same_account = match (&state.line, &line) {
             (Some(old), Some(new)) => {
                 old.token == new.token
