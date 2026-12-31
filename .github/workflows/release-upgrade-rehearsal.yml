@@ -117,7 +117,7 @@ jobs:
           - { v1: v0.1.0-alpha.17, library: yj-wide, how: updater, first_run: real, expect: imported }
           - { v1: v0.1.0-alpha.17, library: yj-stale, how: dmg, first_run: preset, expect: imported }
           - { v1: v0.1.0-alpha.17, library: stress, how: running, first_run: preset, expect: imported }
-          - { v1: v0.1.0-alpha.12, library: yj-stale, how: updater, first_run: preset, expect: imported }
+          - { v1: v0.1.0-alpha.12, library: yj-stale, how: updater, first_run: preset, expect: imported, lang: en }
           # 文档说 alpha.16 以前有两种情况盖不上章：只记结果，不判失败
           - { v1: v0.1.0-alpha.16, library: yj-damaged, how: updater, first_run: preset, expect: record }
     env:
@@ -128,6 +128,7 @@ jobs:
       HOW: ${{ matrix.how }}
       FIRST_RUN: ${{ matrix.first_run }}
       EXPECT: ${{ matrix.expect }}
+      UI_LANG: ${{ matrix.lang || 'zh-CN' }}   # 有一台用英文界面：App 自己起的名字要跟着走
       PUBLIC_KEY: ${{ vars.DRIFTING_UPDATER_PUBLIC_KEY }}
     steps:
       # 只为拿 rehearsal/ 里的脚本
@@ -158,6 +159,7 @@ jobs:
           OLD="$HOME/Library/Application Support/cc.drifting.client"
           OWN="$OLD.v2"; LOGS="$HOME/Library/Logs/cc.drifting.client"; APP=/Applications/Drifting.app
           OLDDB="$OLD/databases/drifting-library.db"
+          case "$UI_LANG" in en) START='Import into new library'; ASSOCIATION=Association ;; *) START=导入到新库; ASSOCIATION=关联 ;; esac
           ok() { printf '%s\n' "$1" >> "$EV/asserts.txt"; }
           die() { printf '不成立：%s\n' "$1" >> "$EV/asserts.txt"; echo "::error::$1"; exit 1; }
           shot() { screencapture -x "$EV/$1.png" 2>/dev/null || true; }
@@ -266,7 +268,7 @@ jobs:
           source "$RUNNER_TEMP/h.sh"
           mkdir -p "$OWN"
           if [ "$FIRST_RUN" = preset ]; then
-            printf '%s\n' '{"version":1,"device":{"modules":{"first_run.done":true,"guides.seen":["workspace-tour"]}},"account":{"language.ui_locale":"zh-CN"}}' > "$OWN/settings.json"
+            printf '{"version":1,"device":{"modules":{"first_run.done":true,"guides.seen":["workspace-tour"]}},"account":{"language.ui_locale":"%s"}}\n' "$UI_LANG" > "$OWN/settings.json"
           else
             rmdir "$OWN"; defaults write -g AppleLanguages '("zh-Hans")'
           fi
@@ -296,7 +298,7 @@ jobs:
           if [ "$UI" = yes ]; then press cc.drifting.client 3 || clickat 530 378 || UI=no; fi
           sleep 4; shot 04b-after-row
           ax tree > "$EV/tree-row.txt" 2>&1 || true
-          if [ "$UI" = yes ]; then press 导入到新库 5 || UI=no; fi
+          if [ "$UI" = yes ]; then press "$START" 5 || UI=no; fi
           if [ "$UI" = yes ]; then
             for _ in $(seq 1 300); do grep -rqs 'imported the 0.1 library' "$LOGS" && break; sleep 1; done
             grep -rh 'imported the 0.1 library' "$LOGS" | tee "$EV/imported.txt" || { [ "$EXPECT" = record ] || die '界面上导入没有完成'; }
@@ -325,7 +327,9 @@ jobs:
           check headless "$RUNNER_TEMP/headless"
           if [ "$UI" = yes ]; then
             REL=$(jq -r '.activeId as $a | .entries[] | select(.id==$a) | .path' "$OWN/libraries.json")
-            check ui "$OWN/$REL"
+            ASSOCIATION="$ASSOCIATION" check ui "$OWN/$REL"
+            python3 -I rehearsal/named.py "$UI_LANG" "$T/dr-cli" "$OWN/$REL" > "$EV/named.txt" || die '新库里 App 自己起的名字不是界面语言'
+            ok "新库里 App 自己起的名字是界面语言（$UI_LANG）"
           fi
 
       # 第二次打开：不再弹；链接、外部 Agent
@@ -333,6 +337,10 @@ jobs:
         run: |
           source "$RUNNER_TEMP/h.sh"
           start_new probe-2; sleep 20; shot 06-second-launch
+          if [ "$UI_LANG" = en ] && [ "$UI" = yes ]; then
+            press 'Pride and Prejudice (Sample)' 5 || echo '没点开书' >> "$EV/notes.txt"
+            sleep 8; shot 06b-english-book; ax tree > "$EV/tree-book.txt" 2>&1 || true
+          fi
           test "$(grep -rh 'the import offers itself, once' "$LOGS" | wc -l | tr -d ' ')" -le 1 || die '导入又弹了一次'
           open 'drifting://e2e'; sleep 5
           pgrep -fl Drifting.app > "$EV/ps.txt" || true

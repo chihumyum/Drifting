@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # 用法：reconcile.py <旧库的 .db 副本> <旧库根（有 assets/）或 -> <新库目录> <dr-cli> [结果.json]
 # 只读。不用导入器的任何代码：旧库直接查 SQL，新库只经公开的查询命令。有一处不同就退出 1。
-import collections, hashlib, json, pathlib, sqlite3, subprocess, sys, tempfile
+import collections, hashlib, json, os, pathlib, sqlite3, subprocess, sys, tempfile
+ASSOC = os.environ.get('ASSOCIATION', '关联')   # 自带的那种关系，在新库界面语言里的名字
 old_db, old_root, new_lib, cli = sys.argv[1:5]
 db = sqlite3.connect(f'file:{pathlib.Path(old_db).resolve()}?mode=ro', uri=True); db.row_factory = sqlite3.Row
 has = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
@@ -133,12 +134,12 @@ for bk in books_old:
         a, z = ent(r['from_kind'], r['from_id']), ent(r['to_kind'], r['to_id'])
         if a in alive and z in alive and a != z:
             t = types.get(r['relation_type_id']); sysk = t and t.get('system_key')
-            sym = t and t.get('orientation') == 'symmetric'; name = '关联' if sysk else t['name']
+            sym = t and t.get('orientation') == 'symmetric'; name = ASSOC if sysk else t['name']
             ro[(name, *(sorted((a, z)) if sym or sysk else (a, z)))] = 1
     for t in N['rel']:
         for r in t['rows']:
             for a in r['left']:
-                for z in r['right']: rn[(t['name'], *(sorted((a, z)) if t['direction'] == 'symmetric' or t['name'] == '关联' else (a, z)))] = 1
+                for z in r['right']: rn[(t['name'], *(sorted((a, z)) if t['direction'] == 'symmetric' or t['name'] == ASSOC else (a, z)))] = 1
     cmp('关系（逐对）', ro, rn)
     cmp('关系类型：名字、说明、有没有方向', {t['id']: [t['name'], t['description'] or '', t['orientation'] == 'symmetric'] for t in types.values() if not t.get('system_key')}, {t['id']: [t['name'], T(t['description']), t['direction'] == 'symmetric'] for t in N['rel'] if t['id'] in types})
 
