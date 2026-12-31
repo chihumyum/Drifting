@@ -179,8 +179,11 @@ cp "$next/crates/dr-ui/assets/fonts/OFL-1.1.txt" "$work/apk/assets/fonts/"
 
 # --- the Java side --------------------------------------------------------
 
-unzip -q -o "$deps/$VERIFIER" classes.jar -d "$work"
-mv "$work/classes.jar" "$work/verifier.jar"
+# Gradle would take the verifier's resources along by itself. They are the
+# hosts it may fetch lists of revoked certificates from; without them it takes
+# a certificate that names no OCSP responder for a revoked one.
+unzip -q -o "$deps/$VERIFIER" classes.jar 'res/*' -d "$work/verifier"
+mv "$work/verifier/classes.jar" "$work/verifier.jar"
 javac --release 11 -Xlint:all -Xlint:-options -Werror -classpath "$android_jar" -d "$work/classes" \
     "$next/crates/gpui-android/java/dev/zed/gpui/GpuiActivity.java" \
     "$app"/java/cc/drifting/next/*.java
@@ -194,9 +197,10 @@ javac --release 11 -Xlint:all -Xlint:-options -Werror -classpath "$android_jar" 
 version="$(sed -n 's/^version = "\(.*\)"$/\1/p' "$app/Cargo.toml" | head -n 1)"
 number="$(git rev-list --count HEAD 2>/dev/null || echo 1)"
 "$tools/aapt2" compile --dir "$app/res" -o "$work/res.zip"
+"$tools/aapt2" compile --dir "$work/verifier/res" -o "$work/verifier-res.zip"
 "$tools/aapt2" link -o "$work/base.apk" --manifest "$app/AndroidManifest.xml" \
     -I "$android_jar" --version-code "$number" --version-name "$version+$commit" \
-    "$work/res.zip"
+    "$work/res.zip" "$work/verifier-res.zip"
 # Stored, not packed: Android maps the library and the faces out of the APK as
 # they lie.
 (cd "$work/apk" && zip -q -X -0 -r "$work/base.apk" .)
