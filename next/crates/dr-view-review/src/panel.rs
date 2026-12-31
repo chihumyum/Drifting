@@ -4753,15 +4753,14 @@ impl ReviewView {
                 .id(id("body"))
                 .debug_selector(move || body_sel.clone())
                 .when(writes, |d| {
-                    d.cursor_text()
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .on_click(move |e: &ClickEvent, window, cx| {
-                            cx.stop_propagation();
-                            let at = e.position();
-                            write_view.update(cx, |this, cx| {
-                                this.open_sheet_at(&write_id, Some(at), window, cx);
-                            });
-                        })
+                    // The click goes on to the card and what it stands in:
+                    // a picture chooses the place the comment is on.
+                    d.cursor_text().on_click(move |e: &ClickEvent, window, cx| {
+                        let at = e.position();
+                        write_view.update(cx, |this, cx| {
+                            this.open_sheet_at(&write_id, Some(at), window, cx);
+                        });
+                    })
                 })
                 .relative()
                 .w_full()
