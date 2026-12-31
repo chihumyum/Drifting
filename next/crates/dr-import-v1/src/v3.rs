@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use dr_doc::import_v1::BookDoc;
 use dr_doc::peer::import_peer;
 use dr_doc::v3::BookViewV3;
+use dr_i18n::{I18n, Locale, Platform};
 use dr_model::id::*;
 use dr_model::kind::ProjectionKind;
 use dr_model::v3::FieldValue;
@@ -22,11 +23,21 @@ use crate::prose::Notes;
 use crate::run::Options;
 use crate::{ImportError, Result};
 
-pub use dr_samples::v3::{MappingChoices, Pending, category_template};
+pub use dr_samples::v3::{AdaptedNames, MappingChoices, Pending, category_template};
 
 /// [`Pending::code`]: a body's cache is not JSON, and its text is nowhere the
 /// import can read. 0.1 writes the cache again as it opens the library.
 pub const UNREADABLE: &str = "unreadable-source-prose";
+
+/// The words of the language the book's built-in names are written in
+/// ([`MappingChoices::names`]).
+pub(crate) fn words(choices: &MappingChoices) -> I18n {
+    let locale = choices.names.as_deref();
+    I18n::new(
+        locale.map_or(Locale::ZhCn, Locale::from_code),
+        Platform::current(),
+    )
+}
 
 pub(crate) fn mapping_key(options: &Options) -> Result<String> {
     // A cached catalog predating relation associations, rich comment bodies
@@ -235,6 +246,7 @@ pub fn findings(
             unlinked_tasks: &[],
             anchors: &HashMap::new(),
             span: &|_| None,
+            words: &words(choices),
             import_ts: crate::time::parse_iso_ms(&project.updated_at).unwrap_or(0) / 1000,
         };
         let (r, _) = catalog.edit(Origin::Import, |t| {

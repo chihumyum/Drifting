@@ -1,0 +1,22 @@
+{
+  "agentPanel": {
+    "onboarding": {
+      "saveFailed": "Impossible d’enregistrer la clé dans le magasin de clés Android."
+    }
+  },
+  "settings": {
+    "agent": {
+      "extensions": {
+        "secretHint": "Les secrets restent dans le magasin de clés Android. Laissez une valeur existante vide pour la conserver."
+      }
+    },
+    "codexSubscription": {
+      "failure": {
+        "storage_failed": "Impossible d’enregistrer la connexion dans le magasin de clés Android."
+      }
+    },
+    "update": {
+      "channel_desc": "Android 11 ou ultérieur"
+    }
+  }
+}

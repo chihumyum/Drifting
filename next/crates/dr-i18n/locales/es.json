@@ -277,6 +277,9 @@
     "trashEmpty": "No hay proyectos eliminados recientemente.",
     "trashSub": "Los proyectos se guardan aquí 30 días y después se eliminan definitivamente."
   },
+  "appUpdatePage": {
+    "open": "Descargar"
+  },
   "auth": {
     "back": "Volver",
     "backToSignIn": "Volver a iniciar sesión",
@@ -645,7 +648,7 @@
           "duplicate_act_boundary": "Los actos con el mismo punto de inicio se importaron tal cual, como en la versión 0.1",
           "duplicate_history_value_for_template_field": "En las capturas del historial, de varios valores con el mismo nombre de campo, el primero fue al campo y el resto quedó como claves y valores",
           "duplicate_value_for_template_field": "De varios valores con el mismo nombre de campo, el primero fue al campo y el resto quedó como claves y valores propios de la entrada",
-          "element_missing_category": "Los elementos sin categoría (o cuya categoría se eliminó) pasaron a «未分类» dentro de «要素», como en la versión 0.1",
+          "element_missing_category": "Los elementos sin categoría (o cuya categoría se eliminó) pasaron a «Sin categoría» dentro de «Elementos», como en la versión 0.1",
           "entity_link_dropped": "Se quitaron los enlaces que no apuntan a ninguna entrada; las palabras se quedan",
           "fallback": "Se importó tal cual; queda en el registro de importación",
           "history_preview_missing": "Las capturas del historial sin vista previa no se pudieron recuperar y se omitieron",
@@ -725,6 +728,18 @@
         "no_space": "No hay espacio en el disco y la importación no terminó. Libere espacio y vuelva a importar.",
         "not_a_library": "No hay ninguna biblioteca de Drifting 0.1 en esta carpeta.",
         "other": "La importación no terminó. La biblioteca 0.1 no se ha tocado; puede volver a importarla."
+      },
+      "image_record": {
+        "extra": "Indicaciones adicionales: {{value}}",
+        "made_at": "Generado el: {{value}}",
+        "model": "Modelo: {{value}}",
+        "portrait_of": "Retrato anterior de «{{name}}»",
+        "portrait_of_id": "Retrato anterior del elemento {{id}}",
+        "prompt": "Prompt: {{value}}",
+        "replaced_at": "Sustituido el: {{value}}",
+        "style": "Estilo: {{value}}",
+        "subject": "Tema: {{value}}",
+        "target": "Generado para: {{value}}"
       },
       "notice": {
         "carry_on": "Reanudar la importación",

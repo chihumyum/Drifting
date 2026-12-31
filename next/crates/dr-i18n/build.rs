@@ -17,6 +17,14 @@ const LOCALES: [&str; 9] = [
     "zh-CN", "zh-TW", "en", "ja", "ko", "es", "de", "fr", "pt-BR",
 ];
 const EN: usize = 2;
+/// The folders of `locales/` with another platform's wording, and their
+/// tables' names. `windows` is the 0.1 client's (`script/sync-locales.py`),
+/// the phones' are written by hand.
+const OVERLAYS: [(&str, &str); 3] = [
+    ("windows", "WINDOWS"),
+    ("ios", "IOS"),
+    ("android", "ANDROID"),
+];
 /// i18next's plural suffixes, in `PluralForm` order.
 const FORMS: [&str; 6] = ["zero", "one", "two", "few", "many", "other"];
 
@@ -29,13 +37,14 @@ fn main() {
         .iter()
         .map(|l| read(&dir.join("locales").join(format!("{l}.json")), true))
         .collect();
-    let windows: Vec<BTreeMap<String, String>> = LOCALES
+    let overlays: Vec<Vec<BTreeMap<String, String>>> = OVERLAYS
         .iter()
-        .map(|l| {
-            read(
-                &dir.join("locales/windows").join(format!("{l}.json")),
-                false,
-            )
+        .map(|(folder, _)| {
+            let folder = dir.join("locales").join(folder);
+            LOCALES
+                .iter()
+                .map(|l| read(&folder.join(format!("{l}.json")), false))
+                .collect()
         })
         .collect();
 
@@ -82,14 +91,16 @@ fn main() {
                 None => errors.push(format!("{locale}.json lacks {key}")),
                 Some(text) => compare(locale, key, text, &base[EN][key], &mut errors),
             }
-            if let Some(text) = windows[i].get(key) {
-                compare(
-                    &format!("windows/{locale}"),
-                    key,
-                    text,
-                    &base[EN][key],
-                    &mut errors,
-                );
+            for ((folder, _), overlay) in OVERLAYS.iter().zip(&overlays) {
+                if let Some(text) = overlay[i].get(key) {
+                    compare(
+                        &format!("{folder}/{locale}"),
+                        key,
+                        text,
+                        &base[EN][key],
+                        &mut errors,
+                    );
+                }
             }
         }
         for stem in &plural {
@@ -119,11 +130,13 @@ fn main() {
                 errors.push(format!("{locale}.json has {key}, which en.json lacks"));
             }
         }
-        for key in windows[i].keys() {
-            if !plain.contains(key) {
-                errors.push(format!(
-                    "windows/{locale}.json overrides {key}, which is not a plain key"
-                ));
+        for ((folder, _), overlay) in OVERLAYS.iter().zip(&overlays) {
+            for key in overlay[i].keys() {
+                if !plain.contains(key) {
+                    errors.push(format!(
+                        "{folder}/{locale}.json overrides {key}, which is not a plain key"
+                    ));
+                }
             }
         }
     }
@@ -188,18 +201,24 @@ fn main() {
     }
     out.push_str("];\n\n");
 
-    out.push_str("pub(crate) static WINDOWS: [[Option<&str>; PLAIN_COUNT]; 9] = [\n");
-    for table in &windows {
-        out.push_str("    [\n");
-        for key in &plain {
-            match table.get(key) {
-                Some(text) => writeln!(out, "        Some({text:?}),").unwrap(),
-                None => out.push_str("        None,\n"),
+    for ((_, name), overlay) in OVERLAYS.iter().zip(&overlays) {
+        writeln!(
+            out,
+            "pub(crate) static {name}: [[Option<&str>; PLAIN_COUNT]; 9] = ["
+        )
+        .unwrap();
+        for table in overlay {
+            out.push_str("    [\n");
+            for key in &plain {
+                match table.get(key) {
+                    Some(text) => writeln!(out, "        Some({text:?}),").unwrap(),
+                    None => out.push_str("        None,\n"),
+                }
             }
+            out.push_str("    ],\n");
         }
-        out.push_str("    ],\n");
+        out.push_str("];\n\n");
     }
-    out.push_str("];\n\n");
 
     out.push_str("pub(crate) static PLURAL: [[[Option<&str>; 6]; PLURAL_COUNT]; 9] = [\n");
     for table in &base {

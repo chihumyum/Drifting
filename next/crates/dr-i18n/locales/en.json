@@ -272,6 +272,9 @@
     "trashEmpty": "No recently deleted projects.",
     "trashSub": "Projects stay here for 30 days and are then permanently deleted."
   },
+  "appUpdatePage": {
+    "open": "Download"
+  },
   "auth": {
     "back": "Back",
     "backToSignIn": "Back to sign in",
@@ -638,7 +641,7 @@
           "duplicate_act_boundary": "Acts with the same starting point were imported as they were, as in 0.1",
           "duplicate_history_value_for_template_field": "In history snapshots, of several values under one field name, the first went into the field and the rest were kept as key-values",
           "duplicate_value_for_template_field": "Of several values under one field name, the first went into the field and the rest were kept as the entry's own key-values",
-          "element_missing_category": "Elements without a category (or whose category was deleted) went into “未分类” under “要素”, as in 0.1",
+          "element_missing_category": "Elements without a category (or whose category was deleted) went into “Uncategorized” under “Elements”, as in 0.1",
           "entity_link_dropped": "Links that point to no entry were removed; the words stay",
           "fallback": "Imported as it was; recorded in the import record",
           "history_preview_missing": "History snapshots without a preview could not be checked out and were skipped",
@@ -718,6 +721,18 @@
         "no_space": "The disk is full, so the import did not finish. Free some space, then import again.",
         "not_a_library": "There is no Drifting 0.1 library in this folder.",
         "other": "The import did not finish. The 0.1 library was left as it is; you can import it again."
+      },
+      "image_record": {
+        "extra": "Extra instructions: {{value}}",
+        "made_at": "Made at: {{value}}",
+        "model": "Model: {{value}}",
+        "portrait_of": "Former portrait of “{{name}}”",
+        "portrait_of_id": "Former portrait of element {{id}}",
+        "prompt": "Prompt: {{value}}",
+        "replaced_at": "Replaced at: {{value}}",
+        "style": "Style: {{value}}",
+        "subject": "Subject: {{value}}",
+        "target": "Made for: {{value}}"
       },
       "notice": {
         "carry_on": "Resume import",

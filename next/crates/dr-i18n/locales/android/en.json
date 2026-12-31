@@ -1,0 +1,22 @@
+{
+  "agentPanel": {
+    "onboarding": {
+      "saveFailed": "Could not save the key to the Android Keystore."
+    }
+  },
+  "settings": {
+    "agent": {
+      "extensions": {
+        "secretHint": "Secret values are written only to the Android Keystore. Leave an existing value blank to keep it."
+      }
+    },
+    "codexSubscription": {
+      "failure": {
+        "storage_failed": "The sign-in could not be saved to the Android Keystore."
+      }
+    },
+    "update": {
+      "channel_desc": "Android 11+"
+    }
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "agentPanel": {
+    "onboarding": {
+      "saveFailed": "Não foi possível salvar a chave no armazenamento de chaves do Android."
+    }
+  },
+  "settings": {
+    "agent": {
+      "extensions": {
+        "secretHint": "Valores secretos ficam apenas no armazenamento de chaves do Android. Deixe um valor existente vazio para mantê-lo."
+      }
+    },
+    "codexSubscription": {
+      "failure": {
+        "storage_failed": "Não foi possível salvar a entrada no armazenamento de chaves do Android."
+      }
+    },
+    "update": {
+      "channel_desc": "Android 11 ou posterior"
+    }
+  }
+}

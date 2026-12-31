@@ -74,6 +74,8 @@ pub(super) struct AndroidWindowState {
     /// Whether the next frame repaints everything. It is set after a new
     /// surface, a size change and a renderer request.
     force_next_frame: Cell<bool>,
+    /// Whether the last frame callback drew.
+    drew: Cell<bool>,
     /// Whether a frame of this window has been presented. The first one is logged.
     first_frame_presented: Cell<bool>,
     input_handler: CallbackSlot<PlatformInputHandler>,
@@ -145,6 +147,7 @@ impl AndroidWindow {
             active: Cell::new(false),
             visibility: Cell::new(WindowVisibility::Visible),
             force_next_frame: Cell::new(true),
+            drew: Cell::new(false),
             first_frame_presented: Cell::new(false),
             input_handler: CallbackSlot::default(),
             request_frame_callback: CallbackSlot::default(),
@@ -240,8 +243,10 @@ impl AndroidWindowState {
         self.force_next_frame.set(true);
     }
 
-    /// Runs GPUI's frame callback for a vsync.
-    pub(super) fn request_frame(&self) {
+    /// Runs GPUI's frame callback for a vsync. Returns whether it drew, or has
+    /// to be asked again.
+    pub(super) fn request_frame(&self) -> bool {
+        self.drew.set(false);
         self.request_frame_callback.with(|callback| {
             let force_render = self.force_next_frame.replace(false);
             callback(RequestFrameOptions {
@@ -249,6 +254,7 @@ impl AndroidWindowState {
                 ..Default::default()
             });
         });
+        self.drew.get() || self.force_next_frame.get()
     }
 
     /// Tells GPUI the new size. The platform calls this after the event poll.
@@ -719,6 +725,7 @@ impl PlatformWindow for AndroidWindow {
     }
 
     fn draw(&self, scene: &Scene) {
+        self.state.drew.set(true);
         let mut renderer = self.state.renderer.borrow_mut();
         if renderer.device_lost() {
             if let Some(surface) = self.state.surface() {

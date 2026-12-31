@@ -1157,7 +1157,8 @@ pub fn read(path: &Path, book: &str) -> Result<Manifest> {
                 }
             }
             if let Some(prov_text) = m.provenance_json.as_deref().and_then(|p| {
-                dr_import_v1::book::format_material_provenance(p, &|eid| {
+                let words = dr_i18n::I18n::new(dr_i18n::Locale::ZhCn, dr_i18n::Platform::Mac);
+                dr_import_v1::book::format_material_provenance(&words, p, &|eid| {
                     element_names.get(eid).copied()
                 })
             }) {

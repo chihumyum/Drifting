@@ -267,6 +267,9 @@
     "trashEmpty": "最近没有删除的项目。",
     "trashSub": "项目在这里保留 30 天，到期后自动永久删除。"
   },
+  "appUpdatePage": {
+    "open": "前往下载"
+  },
   "auth": {
     "back": "返回",
     "backToSignIn": "返回登录",
@@ -708,6 +711,18 @@
         "no_space": "磁盘空间不够，没有导完。腾出空间，再导入一次。",
         "not_a_library": "这个文件夹里没有 Drifting 0.1 的资料库。",
         "other": "没有导完。旧版的资料库没有动过，可以再导入一次。"
+      },
+      "image_record": {
+        "extra": "附加提示词：{{value}}",
+        "made_at": "生成时间：{{value}}",
+        "model": "模型：{{value}}",
+        "portrait_of": "原为「{{name}}」的立绘",
+        "portrait_of_id": "原为要素 {{id}} 的立绘",
+        "prompt": "提示词：{{value}}",
+        "replaced_at": "换下时间：{{value}}",
+        "style": "风格：{{value}}",
+        "subject": "主体：{{value}}",
+        "target": "生成对象：{{value}}"
       },
       "notice": {
         "carry_on": "接着导入",

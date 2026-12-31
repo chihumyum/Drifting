@@ -2871,10 +2871,12 @@ version = "0.2.0"
 dependencies = [
  "android-activity",
  "dr-app",
+ "dr-debug-bridge",
  "dr-i18n",
  "dr-platform",
  "dr-shell",
  "dr-ui",
+ "dr-view-update",
  "futures",
  "gpui",
  "gpui-android",

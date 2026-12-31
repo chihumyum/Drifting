@@ -9,7 +9,8 @@ use std::path::Path;
 
 use dr_samples::{
     ATTEMPTS_EXHAUSTED, MARKER_KEY, MARKER_SCOPE, MAX_ATTEMPTS, NOT_A_NEW_LIBRARY, OWNER_SCOPE,
-    Outcome, RECIPE, UNKNOWN_MARKER, book_ids, clear_interrupted, ensure_built_in, untouched,
+    Outcome, RECIPE, UNKNOWN_MARKER, book_ids, clear_interrupted, ensure_built_in,
+    ensure_built_in_with, untouched,
 };
 use dr_store::OpenDoc;
 use dr_workspace::{Actor, Workspace};
@@ -770,6 +771,64 @@ fn a_launch_killed_midway_leaves_no_broken_sample() {
         }
     );
     assert_both_on_the_shelf(&ws, &books);
+    assert_eq!(marker(&ws)["attempts"], 2);
+}
+
+/// The samples of a library in another language: nobody wrote in them, which
+/// is told by laying them out in that language again, and so is what a quit
+/// left of them when the interface has changed its language since.
+#[test]
+fn samples_in_another_language_are_known_again() {
+    let named_in = |locale| dr_samples::v3::MappingChoices::default().named_in(locale);
+    let books = book_ids();
+    let dir = tempfile::tempdir().unwrap();
+    let ws = open(dir.path());
+    let created = ensure_built_in_with(&ws, &named_in("en"));
+    assert_eq!(
+        created,
+        Outcome::Created {
+            books: books.clone()
+        }
+    );
+    assert_both_on_the_shelf(&ws, &books);
+    assert_eq!(marker(&ws)["names"], "en");
+    let entries = out(&ws, "entry.list", json!({"book": books[1]}));
+    let titled = |title| {
+        let entries = entries.as_array().unwrap();
+        entries.iter().any(|e| e["title"] == title)
+    };
+    assert!(titled("Manuscript") && !titled("书稿"), "{entries}");
+    assert_eq!(untouched(ws.library()).unwrap(), books);
+    out(
+        &ws,
+        "book.update",
+        json!({"book": books[1], "name": "Mine"}),
+    );
+    assert_eq!(untouched(ws.library()).unwrap(), books[..1]);
+
+    let dir = tempfile::tempdir().unwrap();
+    let ws = open(dir.path());
+    let token = "attempt-token-killed";
+    set_marker(
+        &ws,
+        json!({ "status": "creating", "recipe": RECIPE, "books": books, "attempts": 1,
+                "token": token, "names": "de" }),
+    );
+    for book in &books {
+        ws.library()
+            .local_set(OWNER_SCOPE, book, token, Some(book))
+            .unwrap();
+    }
+    let a_q = dr_samples::v3::a_q(&named_in("de")).unwrap();
+    dr_samples::v3::write_book(ws.library(), &a_q).unwrap();
+    assert_eq!(
+        ensure_built_in_with(&ws, &named_in("en")),
+        Outcome::Created {
+            books: books.clone()
+        }
+    );
+    assert_both_on_the_shelf(&ws, &books);
+    assert_eq!(marker(&ws)["names"], "en");
     assert_eq!(marker(&ws)["attempts"], 2);
 }
 

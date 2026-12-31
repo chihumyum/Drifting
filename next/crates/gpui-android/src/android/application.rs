@@ -11,6 +11,7 @@ use super::{
     text_input,
     window::{AndroidWindowState, KeyOutcome},
 };
+use crate::pace::Pace;
 use android_activity::{
     AndroidApp, InputStatus, MainEvent, PollEvent,
     input::{InputEvent, KeyEvent, MotionAction, MotionEvent},
@@ -25,6 +26,7 @@ use std::{
         Mutex, PoisonError,
         atomic::{AtomicBool, Ordering},
     },
+    time::Duration,
 };
 
 /// The app's `AndroidApp`, stored by [`init`].
@@ -92,8 +94,8 @@ pub(super) struct AndroidApplicationState {
     input_pending: Cell<bool>,
     /// Set from `Resume` until `Pause`. The window draws only while resumed.
     resumed: Cell<bool>,
-    /// Whether a frame callback is posted and has not fired yet.
-    frame_callback_posted: Cell<bool>,
+    /// When the next frame callback is due.
+    pace: Pace,
     exit_requested: Cell<bool>,
 }
 
@@ -391,7 +393,7 @@ fn defer(
 }
 
 /// Runs the window's frame when a vsync has arrived, then posts the callback
-/// for the next vsync while frames are wanted.
+/// for the next one while frames are wanted, as soon as [`Pace`] says.
 ///
 /// Frames are wanted while the activity is resumed and the window has a
 /// surface. Stopping the posts when either ends leaves no work for the
@@ -399,15 +401,19 @@ fn defer(
 fn pump_frames(platform: &AndroidPlatformState) {
     let application = &platform.application;
     if VSYNC_PENDING.swap(false, Ordering::Acquire) {
-        application.frame_callback_posted.set(false);
+        application.pace.fired();
         if frames_wanted(platform) {
             if let Some(window) = platform.window() {
-                window.request_frame();
+                application.pace.asked(window.request_frame());
             }
         }
+    } else {
+        application.pace.woken();
     }
-    if !application.frame_callback_posted.get() && frames_wanted(platform) {
-        post_frame_callback(application);
+    if frames_wanted(platform) {
+        if let Some(wait) = application.pace.post() {
+            post_frame_callback(wait);
+        }
     }
 }
 
@@ -416,12 +422,13 @@ fn frames_wanted(platform: &AndroidPlatformState) -> bool {
         && platform.window().is_some_and(|window| window.has_surface())
 }
 
-/// Posts [`on_vsync`] for the next vsync of this thread's choreographer.
+/// Posts [`on_vsync`] for the first vsync of this thread's choreographer after
+/// `wait`.
 ///
 /// The choreographer is created for the looper of the thread that calls it.
 /// That looper is the one [`AndroidApp::poll_events`] waits on, so the callback
 /// wakes the loop.
-fn post_frame_callback(application: &AndroidApplicationState) {
+fn post_frame_callback(wait: Duration) {
     // SAFETY: the main loop calls this on the thread that owns the activity's
     // looper, so the call returns that thread's choreographer. It stays valid
     // for the thread's lifetime.
@@ -433,9 +440,13 @@ fn post_frame_callback(application: &AndroidApplicationState) {
     // SAFETY: `choreographer` is the non-null choreographer of this thread.
     // `on_vsync` takes no data, so the null data pointer is never read.
     unsafe {
-        ndk_sys::AChoreographer_postFrameCallback(choreographer, Some(on_vsync), ptr::null_mut())
+        ndk_sys::AChoreographer_postFrameCallbackDelayed(
+            choreographer,
+            Some(on_vsync),
+            ptr::null_mut(),
+            wait.as_millis() as c_long,
+        )
     };
-    application.frame_callback_posted.set(true);
 }
 
 /// The frame callback. It runs on the main thread, inside the looper's poll,

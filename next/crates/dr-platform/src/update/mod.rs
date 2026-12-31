@@ -29,10 +29,13 @@
 //! - [`LEGACY_ENDPOINT`], `latest.json`: what every earlier Tauri release
 //!   polls. Once the last Tauri release is out it always offers that release,
 //!   so no library skips the hand-over.
+//! - `android.json`: the Android package's ([`page`]), which is told of a
+//!   newer version and does not install it.
 
 pub mod fetch;
 pub mod install;
 pub mod manifest;
+pub mod page;
 pub mod signature;
 pub mod store;
 
@@ -47,6 +50,7 @@ use crate::identity::Identity;
 pub use fetch::{Fetch, FetchError, LocalFetch, Progress, UpdateFetch};
 pub use install::{InstallError, InstallerLaunch};
 pub use manifest::{Artifact, Manifest, ManifestError, Target, UrlPolicy};
+pub use page::{Page, Pages};
 pub use signature::{SignatureError, UpdaterKey, Verified};
 pub use store::{Downloads, InstallFailure};
 

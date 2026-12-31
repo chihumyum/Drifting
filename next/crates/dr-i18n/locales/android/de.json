@@ -1,0 +1,22 @@
+{
+  "agentPanel": {
+    "onboarding": {
+      "saveFailed": "Schlüssel konnte nicht im Android-Schlüsselspeicher gespeichert werden."
+    }
+  },
+  "settings": {
+    "agent": {
+      "extensions": {
+        "secretHint": "Geheime Werte werden nur im Android-Schlüsselspeicher gespeichert. Vorhandene Werte leer lassen, um sie zu behalten."
+      }
+    },
+    "codexSubscription": {
+      "failure": {
+        "storage_failed": "Die Anmeldung konnte nicht im Android-Schlüsselspeicher gespeichert werden."
+      }
+    },
+    "update": {
+      "channel_desc": "Android 11 oder neuer"
+    }
+  }
+}

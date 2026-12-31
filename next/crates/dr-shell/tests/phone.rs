@@ -4,7 +4,11 @@
 //!
 //! On GPUI's test platform, with raw touches its own recognizer reads, over
 //! dr-testkit's tiny writing project.
-use std::time::{Duration, Instant};
+use std::{
+    cell::Cell,
+    rc::Rc,
+    time::{Duration, Instant},
+};
 
 use dr_shell::{
     Services, Settings, SettingsFile, ShellInfo, Workspace as Shell,
@@ -2308,4 +2312,51 @@ fn what_stands_on_the_keyboard_comes_with_it(cx: &mut TestAppContext) {
         assert_eq!(edge(cx), end);
     }
     dr_ui::anim::freeze(None);
+}
+
+/// The sync cloud at the paper's foot says what it means where nothing
+/// hovers: a tap brings its card up instead of putting the caret into the
+/// text under it, its rows run, and a tap off the card puts it away.
+#[gpui::test]
+fn a_tap_on_the_sync_cloud_says_what_it_means(cx: &mut TestAppContext) {
+    use dr_shell::sync::{MarkAction, MarkSpec, MarkVisual, set_mark_hook};
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    let chapter = chapters(&view, cx).remove(0);
+    view.update(cx, |ws, cx| ws.open(chapter, Open::KEEP, cx));
+    let tries = Rc::new(Cell::new(0));
+    let tried = tries.clone();
+    cx.update(|_, cx| {
+        set_mark_hook(cx, move |_, _, _, _, _| {
+            let tried = tried.clone();
+            Some(MarkSpec {
+                visual: MarkVisual::LooseSandCloud,
+                faded_for_typing: false,
+                title: "Synthetic offline".into(),
+                detail: "Synthetic".into(),
+                meta: None,
+                progress: None,
+                actions: vec![MarkAction {
+                    id: "retry",
+                    icon: dr_ui::sand::Icon::Rotate,
+                    label: "Retry".into(),
+                    run: Rc::new(move |_, _| tried.set(tried.get() + 1)),
+                }],
+            })
+        });
+    });
+    let mark = bounds(cx, "paper-sync-mark").center();
+    assert!(seen(cx, "paper-sync-card-card").is_none());
+    tap(cx, mark);
+    let card = bounds(cx, "paper-sync-card-card");
+    let row = bounds(cx, "paper-sync-action-main-retry");
+    assert!(card.contains(&row.center()));
+
+    tap(cx, point(px(W / 2.0), px(120.0)));
+    assert!(seen(cx, "paper-sync-card-card").is_none());
+
+    tap(cx, mark);
+    tap(cx, row.center());
+    assert_eq!(tries.get(), 1);
+    assert!(seen(cx, "paper-sync-card-card").is_none());
 }

@@ -18,7 +18,7 @@ use dr_model::id::*;
 use dr_model::kind::*;
 use dr_model::v3::*;
 use dr_model::{DocId, ProseProfile};
-use dr_samples::v3 as adapter;
+use dr_samples::v3::{self as adapter, AdaptedNames};
 use dr_store::{Library, LibraryOptions};
 
 fn tid(s: &str) -> EntryTemplateId {
@@ -1226,6 +1226,197 @@ fn an_imported_book_names_the_built_in_template_as_its_source() {
         serde_json::json!({"template": "写书"})
     );
     ws.close();
+}
+
+/// A book imported while the interface is in another language has the App's
+/// own names in it, in every version of its history too, and the author's as
+/// they were. They were simplified Chinese in every language.
+#[test]
+fn an_imported_book_has_the_apps_own_names_in_the_interface_language() {
+    const STRAY: &str = "01900000-0000-7000-8000-0000000000e7";
+    let same_name = fixture::build_associations(true);
+    for (locale, old) in [("en", same_name), ("de", fixture::build())] {
+        // The author has a relation under the very name the built-in one gets,
+        // and an element is in no category.
+        let c = rusqlite::Connection::open(&old.db).unwrap();
+        let words = AdaptedNames::of(Some(locale));
+        c.execute(
+            "UPDATE entity_relation_type SET name = ?1, normalized_name = ?2
+             WHERE id = ?3",
+            [
+                &words.association,
+                &dr_model::shared::normalize_relation_type_name(&words.association),
+                fixture::ASSOCIATION_AUTHOR_TYPE,
+            ],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO element (id, project_id, category_id, name, summary, content_json, kv_json, aliases_json, created_at, updated_at)
+             SELECT ?1, project_id, NULL, '无类的要素', '', '{}', '[]', '[]', created_at, updated_at FROM element WHERE id = ?2",
+            [STRAY, ELEMENT],
+        )
+        .unwrap();
+        drop(c);
+        let temp = tempfile::tempdir().unwrap();
+        let import = |name: &str, choices: MappingChoices| {
+            let root = temp.path().join(name);
+            let mut options = options(&old);
+            options.v3 = choices;
+            let (outcome, _) = run::import(&old.db, &root, &options).unwrap();
+            let Outcome::Imported(receipt) = outcome else {
+                panic!("not imported")
+            };
+            assert_eq!(receipt.books[0].status, "imported");
+            assert!(
+                !receipt.books[0]
+                    .notes
+                    .0
+                    .contains_key("history-meta-differs")
+            );
+            open(&root)
+        };
+        let zh = import("zh", choices());
+        let lib = import("other", choices().named_in(locale));
+        let load = |lib: &Library| {
+            let doc = lib.load_copy(&format!("book:{BOOK}")).unwrap();
+            let bytes = doc.export(loro::ExportMode::Snapshot).unwrap();
+            BookDocV3::load(BookId::parse(BOOK).unwrap(), random_device_peer(), &[bytes]).unwrap()
+        };
+        let (zh_book, book) = (load(&zh), load(&lib));
+        let view = book.view();
+        adapter::validate(&view).unwrap();
+
+        let novel = novel_project_template_in(&NovelRootEntries::new(), locale);
+        // The App's own levels, and the titles of everything else.
+        let titles = |view: &BookViewV3<'_>, novel: &ProjectTemplate, words: &AdaptedNames| {
+            let roots = novel.entries.iter().filter(|e| e.parent.is_none());
+            let own: BTreeSet<String> = roots
+                .map(|e| e.title.clone())
+                .chain([
+                    words.text_materials.clone(),
+                    words.unaffiliated.clone(),
+                    words.uncategorized.clone(),
+                ])
+                .collect();
+            let mut all: Vec<_> = view.entries_raw().into_iter().map(|e| e.title).collect();
+            all.sort();
+            for title in &own {
+                let at = all.iter().position(|t| t == title);
+                all.remove(at.unwrap_or_else(|| panic!("{locale}: no {title}")));
+            }
+            all
+        };
+        let zh_novel = novel_project_template();
+        assert_eq!(
+            titles(&view, &novel, &words),
+            titles(&zh_book.view(), &zh_novel, &AdaptedNames::of(None)),
+            "{locale}"
+        );
+
+        // The author's notes keep their tab, and the relation is one.
+        let tabs = view.project().tabs;
+        let tab = tabs
+            .iter()
+            .find(|t| t.id.as_str() == adapter::TEXT_MATERIALS_TAB);
+        let TabMount::Entry { entry } = &tab.unwrap().mount else {
+            panic!("the tab mounts an entry")
+        };
+        assert_eq!(view.entry(entry).unwrap().title, words.text_materials);
+        let relations = view.relation_types_raw();
+        let named = |name: &str| relations.iter().filter(|r| r.name == name).count();
+        assert_eq!(named(&words.association), 1, "{locale}: {relations:?}");
+        assert_eq!(named("关联"), 0);
+
+        // The templates of the author's categories and storylines are copies
+        // of the built-in ones.
+        let says = |view: &BookViewV3<'_>, at: &str| {
+            let project = view.project();
+            assert_eq!(project.agent, novel.project.agent, "{at}");
+            assert_eq!(project.source, novel.project.source, "{at}");
+            assert_eq!(
+                view.timeline_views_raw()[0].name,
+                novel.views[0].name,
+                "{at}"
+            );
+            let templates = view.templates();
+            let built_in = |id: &str| {
+                novel
+                    .templates
+                    .iter()
+                    .find(|t| t.id.as_str() == id)
+                    .unwrap()
+            };
+            for t in &templates {
+                let from = match t.id.as_str() {
+                    id if id.starts_with("import-category") => built_in(TPL_ELEMENT),
+                    id if id.starts_with("import-storyline") => built_in(TPL_CHAPTER),
+                    id if !novel.templates.iter().any(|n| n.id.as_str() == id) => {
+                        built_in(TPL_NOTE)
+                    }
+                    id => built_in(id),
+                };
+                assert_eq!(t.agent, from.agent, "{at} {}", t.id);
+                assert_eq!(t.verbs, from.verbs, "{at} {}", t.id);
+                assert_eq!(t.modules.len(), from.modules.len(), "{at} {}", t.id);
+                for (m, from) in t.modules.iter().zip(&from.modules) {
+                    assert_eq!(
+                        (&m.name, &m.agent),
+                        (&from.name, &from.agent),
+                        "{at} {}",
+                        t.id
+                    );
+                    // Fields of the author's stand among them.
+                    for def in &from.config.defs {
+                        assert!(m.config.defs.contains(def), "{at} {} {def:?}", t.id);
+                    }
+                }
+            }
+            for id in [TPL_CHAPTER, TPL_IDEA, TPL_NOTE, TPL_STORYLINE, TPL_CATEGORY] {
+                let t = templates.iter().find(|t| t.id.as_str() == id).unwrap();
+                assert_eq!(t.name, built_in(id).name, "{at}");
+            }
+        };
+        says(&view, locale);
+        // What the history dialog reads a version's module names from.
+        let mut versions = 0;
+        for info in lib.docs(Some(BOOK), None).unwrap() {
+            for label in lib.history(&info.doc_id).unwrap() {
+                let Some(at) = &label.book_frontiers else {
+                    continue;
+                };
+                let doc = lib.load_copy_at(&format!("book:{BOOK}"), at).unwrap();
+                let id = BookId::parse(BOOK).unwrap();
+                let old = dr_doc::v3::BorrowedBookV3::new(&doc, &id).unwrap();
+                says(
+                    &old.view(),
+                    &format!("{locale} {} {}", info.doc_id, label.id),
+                );
+                versions += 1;
+            }
+        }
+        assert!(versions > 2, "{versions}");
+
+        // What the App writes about a picture the Agent made.
+        let record = dr_import_v1::book::material_comment_id(
+            &BookId::parse(BOOK).unwrap(),
+            IMAGE,
+            "provenance",
+        );
+        let body = view
+            .comments()
+            .into_iter()
+            .find(|c| c.id == record)
+            .unwrap()
+            .body;
+        let model = if locale == "en" {
+            "Model: "
+        } else {
+            "Modell: "
+        };
+        assert!(body.text.starts_with(model), "{body:?}");
+        zh.close().unwrap();
+        lib.close().unwrap();
+    }
 }
 
 /// The imported book's view binds the storylines level (2026-12-04 作者定：
