@@ -81,7 +81,7 @@ pnpm drifting frontend status
 pnpm drifting frontend snapshot
 pnpm drifting frontend query --input '{"locator":{"kind":"debug-id","value":"mobile-workspace"}}'
 pnpm drifting frontend wait --input '{"locator":{"kind":"role","role":"button","name":"纸张"},"state":"visible"}'
-pnpm drifting frontend style --input '{"locator":{"kind":"css","value":".m-workspace"},"properties":["pointer-events","transform"]}'
+pnpm drifting frontend style --input '{"locator":{"kind":"css","value":".m-root"},"properties":["pointer-events","transform"]}'
 pnpm drifting frontend hit-test --x 195 --y 780
 pnpm drifting frontend tap --input '{"locator":{"kind":"debug-id","value":"mobile-open-overview"}}'
 pnpm drifting frontend type --input '{"locator":{"kind":"role","role":"textbox"},"text":"test","replace":true}'

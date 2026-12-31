@@ -192,23 +192,6 @@
 .refs-rel-card__title:hover {
   color: hsl(var(--accent));
 }
-.refs-rel-card__tag--empty {
-  border-style: dashed;
-  border-color: hsl(var(--rule-strong));
-  background: transparent;
-  color: hsl(var(--ink-4));
-}
-.refs-rel-card__tag-input {
-  align-self: stretch;
-  padding: 2px 8px;
-  border: 1px solid hsl(var(--ink-3));
-  border-radius: 1px;
-  background: hsl(var(--page));
-  font-family: var(--font-sans);
-  font-size: 11px;
-  color: hsl(var(--ink-1));
-  outline: 0;
-}
 
 /* Desktop: a relation is a card with no fill and the resting glass line that
    flows under the pointer (.glass--rest .glass--surface). Its kind is the
@@ -351,11 +334,6 @@
   background: hsl(var(--surface));
   border: 1px solid hsl(var(--rule-strong));
   border-radius: 4px;
-}
-.refs-picker__filter--active {
-  color: hsl(var(--ink-1));
-  background: hsl(var(--page));
-  border-color: hsl(var(--ink-3));
 }
 
 .refs-picker__relation-type {
@@ -998,14 +976,12 @@ button.patch-card__invalid {
    pickers, sidebars, dialogs, and node/list cards keep the unified UI face.
    ============================================================ */
 .page--entity .elem-hero__name,
-.page--entity .elem-hero__alias,
 .page--entity .elem-hero__summary,
 .page--entity .elem-hero__fact-v,
 .page--entity .elem-body,
 .page--entity .kv-editor__value,
 .page--entity .field-review__body,
 .page--entity .refs-rel-card__title,
-.page--entity .refs-rel-card__tag-input,
 .page--entity .refs-card__title,
 .page--entity .patch-card__title,
 .page--entity .patch-card__snapshot-body,
@@ -1171,11 +1147,6 @@ button.patch-card__invalid {
 }
 .mgr-row:hover::before {
   opacity: 1;
-}
-.mgr-row__status--draft {
-  background: hsl(var(--page));
-  border: 1.5px solid var(--s-color, hsl(var(--accent)));
-  box-shadow: 0 0 0 1px hsl(var(--rule));
 }
 
 .mgr-row__num {
@@ -1594,11 +1565,6 @@ button.patch-card__invalid {
   align-items: center;
   justify-content: center;
   animation: notif-blink 1.2s ease-in-out infinite;
-}
-.notif-blink-icon--text {
-  font-size: 14px;
-  line-height: 1;
-  font-style: normal;
 }
 
 /* Pop-in animation for the result icon shown briefly after a task finishes. */

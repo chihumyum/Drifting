@@ -926,11 +926,3 @@ html[data-shell-mode] .se-band__name.sand-cell {
   justify-content: flex-end;
   gap: 8px;
 }
-
-/* 正文同段 in the relation menu (全部): the automatic lines' switch, what
-   they draw in a line below. Their threshold sits in the header. */
-.se-lines-section__hint {
-  padding: 2px 14px 8px;
-  color: var(--ui-text-muted, hsl(var(--ink-4)));
-  font-size: var(--ui-font-secondary, 12px);
-}

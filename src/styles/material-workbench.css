@@ -164,37 +164,6 @@
   font-size: 14px;
   color: hsl(var(--ink-3));
 }
-.material-stage__tools {
-  position: absolute;
-  top: 10px;
-  right: 12px;
-  z-index: 1;
-  display: flex;
-  gap: 2px;
-  padding: 2px;
-  border: 1px solid hsl(var(--rule));
-  border-radius: 4px;
-  background: hsl(var(--paper) / 0.92);
-}
-.material-stage__tools button {
-  min-width: 26px;
-  height: 24px;
-  padding: 0 6px;
-  border: 0;
-  border-radius: 3px;
-  background: transparent;
-  color: hsl(var(--ink-2));
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-.material-stage__tools button:hover {
-  background: hsl(var(--paper-deep));
-  color: hsl(var(--ink-1));
-}
 
 /* Fullscreen lightbox (element portrait「查看大图」, tab ⤢). */
 .material-lightbox {
@@ -216,12 +185,6 @@
 
 .material-editor__note-page {
   padding-top: 40px;
-}
-.material-editor__link {
-  display: inline-block;
-  margin-top: 24px;
-  color: hsl(var(--accent));
-  overflow-wrap: anywhere;
 }
 
 /* ---- Note editor (`note` profile) ---- */
@@ -385,12 +348,6 @@
 
 /* Checklist and table actions float over the note (NoteFloatingBar); this
    paper bar is the paused mobile shell's, the desktop's is glass (below). */
-@keyframes note-floating-bar-in {
-  from {
-    opacity: 0;
-    transform: translateY(2px);
-  }
-}
 
 /* Embedded materials in notes. */
 .note-embed {
@@ -602,23 +559,6 @@
 .material-stage[data-drawing='true'] {
   cursor: crosshair;
 }
-.material-stage__tools button.is-active {
-  background: hsl(var(--accent) / 0.16);
-  color: hsl(var(--ink-1));
-}
-.material-stage__hint {
-  position: absolute;
-  top: 12px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 1;
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: hsl(var(--ink-1) / 0.72);
-  color: hsl(var(--paper));
-  font-size: 12px;
-  pointer-events: none;
-}
 
 .material-regions {
   position: absolute;
@@ -709,16 +649,6 @@
   font-family: var(--font-mono);
   font-size: 10px;
   color: hsl(var(--ink-4));
-}
-.material-comments__index {
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  border-radius: 8px;
-  background: hsl(var(--accent));
-  color: hsl(var(--paper));
-  text-align: center;
-  line-height: 16px;
 }
 
 .comment-composer {
@@ -839,7 +769,6 @@
   outline-offset: -1px;
 }
 
-.material-tree__row--current,
 .material-tree__row--active {
   background: hsl(var(--surface));
   color: hsl(var(--ink-1));
@@ -896,8 +825,7 @@
   white-space: nowrap;
 }
 
-.material-tree__count,
-.material-tree__kind {
+.material-tree__count {
   flex-shrink: 0;
   color: var(--ui-text-muted, hsl(var(--ink-4)));
   font: var(--ui-font-caption, 9.5px) / 1.2 var(--font-mono);
@@ -1919,7 +1847,6 @@
    (or the list, for the root) makes it flow. ── */
 
 .material-tree--desktop .material-tree__row:hover,
-.material-tree--desktop .material-tree__row--current,
 .material-tree--desktop .material-tree__row--active,
 .material-tree--desktop .material-tree__row--selected,
 .material-tree--desktop .material-tree__row--drop,

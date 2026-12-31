@@ -172,24 +172,6 @@
       var(--workspace-ui-bg)
     );
 
-    /* Mobile V2 semantic color roles. Components consume roles rather than
-       fixed light colors so phone and compact-tablet surfaces can switch
-       continuously between explicit light/dark and the system preference. */
-    --mobile-v2-desk: hsl(var(--paper-deep));
-    --mobile-v2-page: hsl(var(--page));
-    --mobile-v2-panel: hsl(var(--surface));
-    --mobile-v2-panel-deep: hsl(var(--paper));
-    --mobile-v2-bar: hsl(var(--paper-deep) / 0.94);
-    --mobile-v2-rail-active: hsl(var(--accent) / 0.14);
-    --mobile-v2-layer-wash: hsl(var(--accent) / 0.08);
-    --mobile-v2-search-match: hsl(var(--story-4) / 0.28);
-    --mobile-v2-search-current: hsl(var(--story-4) / 0.52);
-    --mobile-v2-agent-message: hsl(var(--secondary));
-    --mobile-v2-drag-ghost: hsl(var(--surface) / 0.92);
-    --mobile-v2-canvas-grid: hsl(var(--ink-1) / 0.07);
-    --mobile-v2-sheet: hsl(var(--surface));
-    --mobile-v2-backdrop: hsl(30 6% 12% / 0.28);
-
     /* Native window chrome geometry. Every renderer-owned titlebar surface
        consumes the same height so its content center stays aligned with the
        14px macOS traffic lights. */
@@ -387,8 +369,6 @@
     --story-5: 282 44% 74%;
     --story-6: 182 38% 60%;
 
-    --mobile-v2-backdrop: hsl(220 10% 3% / 0.58);
-
     --chrome-bg: hsl(var(--paper) / 0.65);
   }
 }
@@ -413,15 +393,6 @@
   }
   .font-mono {
     font-family: var(--font-mono);
-  }
-
-  /* Mono micro-label, used everywhere for section heads / kickers */
-  .label-mono {
-    font-family: var(--font-mono);
-    font-size: 9.5px;
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
-    color: hsl(var(--ink-3));
   }
 }
 
@@ -1111,9 +1082,6 @@ html[data-shell-mode='mobile'] .app-mid {
 .page__folio-line--accent {
   color: hsl(var(--accent));
   font-weight: 500;
-}
-.page__folio-line--muted {
-  color: hsl(var(--ink-3));
 }
 /* The storyline in the folio: its sand dash, then its name in ink. */
 .page__folio-storyline {

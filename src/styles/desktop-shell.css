@@ -695,7 +695,6 @@ body:has(.desktop-app-shell[data-immersive][data-immersive-peek='top']) .windows
   .workspace-tab-dock .app-tab-dot.glass--loading::before { animation: none; }
 }
 
-
 .app-tab-dot-pair {
   display: inline-flex;
   flex-shrink: 0;
@@ -716,9 +715,7 @@ body:has(.desktop-app-shell[data-immersive][data-immersive-peek='top']) .windows
    (materials.css sizes). The rim shows at rest (glass--rest), flows under the
    pointer and is pressed on the current tab. */
 .workspace-tab-dock .app-tab,
-.workspace-tab-dock .app-tab.is-active,
-.workspace-tab-dock .app-tab--create,
-.workspace-tab-dock .app-tab--create.is-active {
+.workspace-tab-dock .app-tab.is-active {
   height: var(--glass-pill-height) !important;
   border: 0;
   background: transparent;

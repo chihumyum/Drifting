@@ -757,7 +757,6 @@
 
 .m-super-view-host .super-view-head__meta { display: none; }
 
-
 /* The relation legend would cover most of a phone's canvas. */
 .m-super-view-host .super-view-legend { display: none; }
 
@@ -857,12 +856,6 @@
 }
 
 /* Fingertip room for the small controls and the drag handles. */
-.btl--mobile .btl__head-btn,
-.btl--mobile .btl__unaffiliated-toggle,
-.btl--mobile .btl__unplaced-btn {
-  min-width: 40px;
-  min-height: 40px;
-}
 
 .btl--mobile .btl-clip {
   min-width: 44px;

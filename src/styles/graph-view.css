@@ -233,40 +233,6 @@
   color: hsl(var(--ink-4));
 }
 
-/* ---------------- Time axis sub-parts (kept for axis tick rendering) ---------------- */
-.graph-axis__col {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  /* The vertical tick line extends INTO the tracks area beneath; the
-     `.graph-axis__tick::after` pseudo handles the spill so we don't need
-     a separate full-height element. */
-}
-.graph-axis__tick {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 1px;
-  background: hsl(var(--rule));
-  pointer-events: none;
-}
-.graph-axis__label {
-  position: absolute;
-  top: 8px;
-  left: 0;
-  padding-left: 6px;
-  font-family: var(--font-mono);
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: hsl(var(--ink-4));
-  white-space: nowrap;
-}
-.graph-axis__label.is-major {
-  color: hsl(var(--ink-3));
-  font-weight: 600;
-}
-
 /* ---------------- Axis "+ add pin" button (narrative mode) ----------------
    Lives inside `.graph-axis-rail-cell` (the sticky corner). The cell
    itself owns the flex / typography styling now. */

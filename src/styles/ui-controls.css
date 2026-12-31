@@ -706,11 +706,6 @@ html[data-shell-mode] .menu-surface__item.is-current:not(:hover)::before {
   animation-play-state: paused;
 }
 
-.menu-surface__item--status {
-  justify-content: space-between;
-  gap: 8px;
-}
-
 .menu-surface__item--danger {
   color: var(--menu-item-danger);
 }
@@ -742,8 +737,7 @@ html[data-shell-mode] .menu-surface__item.is-current:not(:hover)::before {
 }
 
 /* Groups are parted by a hairline rule, in from the edge as far as the icons. */
-.menu-surface__divider,
-.menu-surface__separator {
+.menu-surface__divider {
   height: 0.5px;
   margin: 5px 16px;
   border: 0;
@@ -2244,35 +2238,6 @@ html[data-shell-mode] .page--entity .ui-section-empty:not(.refs-picker__empty) {
   background: var(--workspace-cell-hover-bg);
 }
 
-.workspace-list-row--active,
-.workspace-list-row--active:hover {
-  background: hsl(var(--surface));
-}
-
-.label-mono {
-  color: var(--ui-text-muted, hsl(var(--ink-3)));
-  font-family: var(--font-mono);
-  font-weight: 500;
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
-}
-
-.label-mono--xs {
-  font-size: var(--ui-font-caption, 9.5px);
-}
-
-.label-mono--sm {
-  font-size: var(--ui-font-caption, 10.5px);
-}
-
-.label-mono--ink-2 {
-  color: hsl(var(--ink-2));
-}
-
-.label-mono--ink-4 {
-  color: var(--ui-text-muted, hsl(var(--ink-4)));
-}
-
 /* Shared interaction-only styles. Keep these static so components do not
    recreate \3c style> nodes on every mount. */
 .smm-scroll::-webkit-scrollbar {
@@ -2314,61 +2279,6 @@ html[data-shell-mode] .page--entity .ui-section-empty:not(.refs-picker__empty) {
 .top-timeline-create-button:focus-visible {
   outline: 1px solid hsl(var(--ink-3));
   outline-offset: -2px;
-}
-
-.app-tab--create {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 100%;
-  padding: 0 6px 0 10px;
-  overflow: hidden;
-  border-bottom: 1px solid hsl(var(--rule));
-  background: transparent;
-  color: var(--ui-text-muted, hsl(var(--ink-3)));
-  cursor: pointer;
-  font-family: var(--font-sans);
-  font-size: var(--ui-font-body, 12.5px);
-  font-style: italic;
-  user-select: none;
-}
-
-.app-tab--create.is-active {
-  border-bottom-color: hsl(var(--surface));
-  background: hsl(var(--surface));
-  color: hsl(var(--ink-1));
-}
-
-.app-tab--create__label {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.app-tab--create .app-tab__close {
-  display: grid;
-  place-items: center;
-  width: 16px;
-  height: 16px;
-  margin-left: 2px;
-  padding: 0;
-  border: 0;
-  border-radius: 1px;
-  background: transparent;
-  color: var(--ui-text-muted, hsl(var(--ink-3)));
-  cursor: pointer;
-}
-
-.app-tab--create .app-tab__close:hover {
-  color: hsl(var(--ink-1));
-}
-
-.app-tab--create .app-tab__close:disabled {
-  opacity: 0.35;
-  cursor: default;
 }
 
 .left-panel-scroll::-webkit-scrollbar,
@@ -2709,21 +2619,6 @@ html[data-shell-mode] .page--entity .ui-section-empty:not(.refs-picker__empty) {
 
 svg.super-viewport-edges[data-panning='1'] {
   visibility: hidden;
-}
-
-@keyframes insp-tab-count-pulse {
-  0% {
-    color: var(--ui-text-muted, hsl(var(--ink-4)));
-    transform: scale(1);
-  }
-  30% {
-    color: hsl(var(--accent));
-    transform: scale(1.4);
-  }
-  100% {
-    color: var(--ui-text-muted, hsl(var(--ink-4)));
-    transform: scale(1);
-  }
 }
 
 /* -------------------------------------------------------------------------
@@ -3753,12 +3648,6 @@ html[data-shell-mode='mobile'] .hover-card__row {
   flex-shrink: 0;
   min-height: 26px;
   padding: 0 0 0 2px;
-}
-
-.entity-card__num {
-  flex-shrink: 0;
-  color: var(--ui-text-muted, hsl(var(--ink-4)));
-  font: var(--ui-font-caption, 10px)/1 var(--font-mono);
 }
 
 .entity-card__title,

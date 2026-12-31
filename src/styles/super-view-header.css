@@ -547,21 +547,6 @@ html[data-shell-mode] .super-view-head__meta {
   max-width: 100%;
 }
 
-.relation-kind-menu__row {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 30px;
-  padding: 3px 4px;
-  border-radius: var(--radius-xs);
-  transition: background 100ms;
-}
-
-.relation-kind-menu__row:hover {
-  background: var(--menu-item-hover-bg);
-}
-
 .relation-kind-menu__name {
   flex: 1;
   min-width: 0;
@@ -585,20 +570,6 @@ button.relation-kind-menu__name:hover {
 
 .relation-kind-menu__name.is-static {
   cursor: default;
-}
-
-.relation-kind-menu__name-input {
-  flex: 1;
-  min-width: 0;
-  height: 24px;
-  padding: 0 6px;
-  border: 1px solid hsl(var(--accent));
-  border-radius: var(--radius-xs);
-  outline: none;
-  background: hsl(var(--paper));
-  color: hsl(var(--ink-1));
-  font-family: var(--font-ui);
-  font-size: var(--ui-font-body, 12.5px);
 }
 
 .relation-kind-menu__count {

@@ -284,13 +284,6 @@
   color: var(--ui-text-muted, hsl(var(--ink-3)));
   background: hsl(var(--ink-1) / 0.07);
 }
-.agt-mem__kind--veto {
-  color: hsl(var(--accent));
-  background: hsl(var(--accent) / 0.1);
-}
-.agt-mem__kind--directive {
-  background: hsl(var(--ink-1) / 0.1);
-}
 .agt-mem__body {
   min-width: 0;
   font-size: var(--ui-font-secondary, 12px);
@@ -397,26 +390,6 @@
 }
 
 /* ---- inline controls inside the menu ------------------------------------- */
-
-/* effort: a 5-dot strength meter (low→max) */
-.agt-dots {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-.agt-dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  border: 1px solid hsl(var(--rule-strong));
-  background: transparent;
-  cursor: pointer;
-  padding: 0;
-}
-.agt-dot--on {
-  background: hsl(var(--accent));
-  border-color: hsl(var(--accent));
-}
 
 /* ---- provider context usage --------------------------------------------- */
 

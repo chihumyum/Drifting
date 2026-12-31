@@ -170,13 +170,10 @@ html[data-shell-mode='mobile'] .m-settings__index.set-rail,
   justify-content: flex-end;
 }
 
-.m-settings__content .set-btn,
-.m-settings__content .set-select,
-.m-settings__content button.set-field__edit {
+.m-settings__content .set-btn {
   min-height: 44px;
 }
 
-.m-settings__content .set-input,
 .m-settings__content input,
 .m-settings__content textarea,
 .m-settings__content select {
@@ -185,29 +182,6 @@ html[data-shell-mode='mobile'] .m-settings__index.set-rail,
   font-size: 16px;
 }
 
-.m-settings__content .set-input--wide {
-  width: 100%;
-}
-
-.m-settings__content .set-sync-readiness {
-  min-height: 32px;
-  max-width: 100%;
-  white-space: normal;
-  text-align: center;
-}
-
-.m-settings__content .set-sync-issue,
-.m-settings__content .set-sync-message {
-  box-sizing: border-box;
-  width: 100%;
-}
-
-.m-settings__content .set-sync-issue code {
-  max-width: 100%;
-  overflow-wrap: anywhere;
-}
-
-.m-settings__content .set-theme-grid,
 .m-settings__content .set-font-options {
   grid-template-columns: 1fr;
 }
@@ -246,22 +220,6 @@ html[data-shell-mode='mobile'] .m-settings__index.set-rail,
   min-height: 44px;
   margin: 0;
   touch-action: pan-y;
-}
-
-.m-settings__content #editor .set-slider__number {
-  min-height: 44px;
-  padding-right: 6px;
-}
-
-.m-settings__content #editor .set-slider__steppers {
-  position: static;
-  display: flex;
-  width: auto;
-}
-
-.m-settings__content #editor .set-slider__step {
-  width: 44px;
-  min-height: 44px;
 }
 
 .m-settings__content #editor .segmented-control {

@@ -725,17 +725,6 @@ html[data-shell-mode] .menu-surface__item.btl__unplaced-row:active::before {
   white-space: nowrap;
   pointer-events: none;
 }
-.btl-loading {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 100%;
-  color: var(--ui-text-muted, hsl(var(--ink-3)));
-  font-family: var(--font-mono);
-  font-size: var(--ui-font-caption, 10px);
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
-}
 
 /* ---------------- Cross-storyline links overlay ---------------- */
 .btl-crosslinks {
@@ -783,21 +772,6 @@ html[data-shell-mode] .menu-surface__item.btl__unplaced-row:active::before {
   display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
-}
-.btl-cmenu__tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 8px;
-}
-.btl-cmenu__tag {
-  font-family: var(--font-mono);
-  font-size: var(--ui-font-caption, 9px);
-  letter-spacing: 0.04em;
-  padding: 2px 6px;
-  border-radius: 3px;
-  color: hsl(var(--paper));
-  /* background set inline per storyline color */
 }
 .btl-cmenu__group {
   padding: 5px 4px;

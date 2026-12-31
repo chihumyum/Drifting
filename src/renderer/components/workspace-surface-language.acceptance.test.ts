@@ -352,7 +352,7 @@ describe('workspace surface language acceptance', () => {
     expect(block(agent, '.agt-composer__tray {', '}')).toContain('padding: var(--glass-tray-padding);');
     // A dock pill is as tall as the lock and the plus either side of it; the
     // strip reserves their width from the same size.
-    expect(block(shell, '.workspace-tab-dock .app-tab--create.is-active {', '}')).toContain(
+    expect(block(shell, '.workspace-tab-dock .app-tab.is-active {', '}')).toContain(
       'height: var(--glass-pill-height) !important;',
     );
     expect(block(shell, '.workspace-tab-dock .top-timeline-container.is-expanded {', '}')).toContain(
@@ -721,7 +721,7 @@ describe('workspace surface language acceptance', () => {
       'background: hsl(var(--surface));',
     );
     expect(css).toContain('--workspace-cell-hover-bg: color-mix(');
-    expect(block(controls, '.workspace-list-row:hover,', '.label-mono {')).toContain(
+    expect(block(controls, '.workspace-list-row:hover,', '}')).toContain(
       'background: var(--workspace-cell-hover-bg);',
     );
     // Every cell is a SandCell: its kind mark, a hairline glass ring under
@@ -1300,8 +1300,6 @@ describe('workspace surface language acceptance', () => {
     const allowed: [string, RegExp][] = [
       // Only rendered in the touch action menu (`mobileActions={touchActions}`).
       ['features/library/LibraryItemCard.tsx', /^\s*\w+: '[＋→↗×]',$/u],
-      // Shortcut text: the plus between two keys.
-      ['features/settings/panels/ControlSettingsPanels.tsx', /kbd--plus/],
     ];
     const withoutComments = (text: string) =>
       text

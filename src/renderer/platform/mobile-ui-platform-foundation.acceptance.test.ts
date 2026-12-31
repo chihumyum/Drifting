@@ -47,10 +47,9 @@ describe('Mobile V2 M1 platform and appearance foundation', () => {
     expect(androidManifest).toContain('android:screenOrientation="portrait"');
   });
 
-  it('restores appearance before React mounts and defines semantic V2 roles for both schemes', () => {
+  it('restores appearance before React mounts', () => {
     const main = source('src/renderer/main.tsx');
     const theme = source('src/renderer/lib/initial-theme.ts');
-    const css = source('src/styles/index.css');
 
     const themeApplied = main.indexOf('applyInitialThemeBeforeRender();');
     const platformHydrated = main.indexOf('await hydratePlatformRuntime();');
@@ -61,19 +60,5 @@ describe('Mobile V2 M1 platform and appearance foundation', () => {
     expect(theme).toContain("window.localStorage.getItem('settings-storage')");
     expect(theme).toContain("window.matchMedia('(prefers-color-scheme: dark)')");
     expect(theme).toContain("root.style.colorScheme = scheme");
-    expect(css).toContain('--mobile-v2-desk:');
-    expect(css).toContain('--mobile-v2-search-current:');
-    expect(css).toContain('--mobile-v2-drag-ghost:');
-    expect(css.match(/--mobile-v2-backdrop:/g)).toHaveLength(2);
-  });
-
-  it('consumes V2 color roles as complete colors without re-wrapping them', () => {
-    const workspace = source('src/styles/mobile-workspace.css');
-
-    // The --mobile-v2-* roles are full hsl() colors. hsl(var(--mobile-v2-*))
-    // is invalid at computed-value time and silently renders transparent,
-    // which erased the project-search result mark highlight.
-    expect(workspace).not.toContain('hsl(var(--mobile-v2-');
-    expect(workspace).toMatch(/\.m-project-search mark \{[\s\S]*?background: var\(--mobile-v2-search-current\);/u);
   });
 });
