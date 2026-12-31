@@ -128,13 +128,16 @@
 				<string>3B52.1</string>
 			</array>
 		</dict>
-		<!-- How long something took, and timers. -->
+		<!-- SQLite calls statfs on each file it opens, for the kind of disk
+		     it is on (how to lock it); how much room is left it does not
+		     look at, nor do we. No reason of Apple's names that: this is
+		     the nearest, and nothing of it leaves the phone. -->
 		<dict>
 			<key>NSPrivacyAccessedAPIType</key>
-			<string>NSPrivacyAccessedAPICategorySystemBootTime</string>
+			<string>NSPrivacyAccessedAPICategoryDiskSpace</string>
 			<key>NSPrivacyAccessedAPITypeReasons</key>
 			<array>
-				<string>35F9.1</string>
+				<string>E174.1</string>
 			</array>
 		</dict>
 	</array>
