@@ -1,19 +1,25 @@
 name: next
 
 # The Rust + GPUI rewrite workspace (next/, docs/rust-rewrite). It has its own
-# toolchain (next/rust-toolchain.toml) and lockfile, and runs only when what it
-# checks changes: next/, the plan and its evidence (the gates scan them), the
+# toolchain (next/rust-toolchain.toml) and lockfile. A run takes over an hour,
+# so a push to main does not start one (author decision, 2026-12-31): main is
+# checked once a night, when what this workflow checks changed since its last
+# run there: next/, the plan and its evidence (the gates scan them), the
 # 0.1 client's resources next/ still builds from (until stage 7 moves them),
-# the public-boundary script and this workflow. ci.yml keeps covering the 0.1
-# client.
-# Besides main: a branch pushed as trial/<name> runs the same checks and
-# uploads the same installers, to try a risky change (a GPUI upgrade, say) on
-# the Windows runners and in the author's Windows machine before it is
-# merged. workflow_dispatch reruns any ref by hand.
+# the public-boundary script and this workflow. Before a release it is run by
+# hand on main and has to pass: gh workflow run next.yml --ref main.
+# ci.yml keeps covering the 0.1 client on every push.
+# A branch pushed as trial/<name> runs the same checks and uploads the same
+# installers, to try a risky change (a GPUI upgrade, say) on the Windows
+# runners and in the author's Windows machine before it is merged.
+# workflow_dispatch runs any ref by hand.
 on:
   workflow_dispatch:
+  schedule:
+    # 03:17 in Beijing.
+    - cron: '17 19 * * *'
   push:
-    branches: [main, 'trial/**']
+    branches: ['trial/**']
     paths:
       - 'next/**'
       - 'docs/rust-rewrite/**'
@@ -40,8 +46,49 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # A night without changes is skipped. Everything but the nightly run was
+  # asked for, and goes ahead. A run that was cancelled or timed out does not
+  # count as a check; when in doubt, the checks run.
+  changed:
+    name: next / anything new
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run: ${{ steps.look.outputs.run }}
+    steps:
+      - if: ${{ github.event_name == 'schedule' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - id: look
+        env:
+          EVENT: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=true
+          if [[ $EVENT == schedule ]]; then
+            last=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow next.yml \
+              --branch main --status completed --limit 50 --json headSha,conclusion \
+              --jq '[.[] | select(.conclusion == "success" or .conclusion == "failure")][0].headSha // ""') || last=''
+            echo "last checked: ${last:-nothing}"
+            # The same paths as `on.push.paths` above.
+            if [[ -n $last ]] && git diff --quiet "$last" HEAD -- \
+              next docs/rust-rewrite src/assets/design ':(glob)src/assets/icon.*' \
+              src/renderer/locales scripts/check-public-boundaries.mjs \
+              .github/workflows/next.yml; then
+              run=false
+            fi
+          fi
+          echo "run=$run" | tee -a "$GITHUB_OUTPUT"
+
   rust:
     name: next / ${{ matrix.platform }}
+    needs: changed
+    if: ${{ needs.changed.outputs.run == 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -209,6 +256,8 @@ jobs:
   # cc.drifting.next.dev), so it installs beside an installed Drifting.
   windows-installer:
     name: next / ${{ matrix.platform }} installer
+    needs: changed
+    if: ${{ needs.changed.outputs.run == 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -285,6 +334,8 @@ jobs:
   # away, and a phone that has the app takes no other key's.
   android:
     name: next / android
+    needs: changed
+    if: ${{ needs.changed.outputs.run == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     defaults:

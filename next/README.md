@@ -92,7 +92,7 @@ cargo xtask check
 
 CI 是 [`.github/workflows/next.yml`](../.github/workflows/next.yml)：
 
-- **什么时候跑**：`next/`、`docs/rust-rewrite/`、`next/` 还在引用的旧目录资源，或这个工作流本身变化时；
+- **什么时候跑**：一轮要一个多小时，所以推送 `main` 不触发（作者 2026-12-31 定）。每天夜里（北京时间 3:17）在 `main` 上跑一次，`next/`、`docs/rust-rewrite/`、`next/` 还在引用的旧目录资源和这个工作流本身从上次检查以来都没变就跳过；发版前手动跑一轮，全过才发：`gh workflow run next.yml --ref main`。推送前在本机跑上面几项。`trial/<名字>` 分支推送就跑；
 - **两个平台**：macOS 和 Windows 各一条，跑上面前三项和 `cargo build`。CI 里 Clippy 带 `--keep-going`、测试带 `--no-fail-fast`，一次报出所有失败的 crate 和测试，不停在第一个；
 - **macOS 上再加**：`cargo xtask check`、仓库的公开边界检查，再打一次 dev 包；
 - **安卓另一条**：在 Linux 上对安卓那部分跑 Clippy，打一次 release 包，再看包对不对（[phone-android.md](../docs/rust-rewrite/phone-android.md#检查)）。

@@ -295,6 +295,7 @@ cargo xtask check --skip audit         # 离线时跳过漏洞审计（它要联
 `.github/workflows/next.yml` 的变化：
 
 - 在 macOS 那一条上，装 cargo-audit、跑 `cargo xtask check`，再跑仓库根目录的 `node scripts/check-public-boundaries.mjs`。门禁读的是工作区的元数据和文字，两个平台结果一样，只跑一遍；rust-cache 会缓存 `~/.cargo/bin`，命中时安装那一步什么都不做。
+- 2026-12-31 起推送 `main` 不再触发，改成每天夜里跑一次、发版前手动跑（见 [next/README.md](../../../next/README.md)）；夜里那次先看下面这些路径从上次检查以来变没变，没变就跳过。
 - 触发路径加上：
   - `docs/rust-rewrite/**`：门禁要扫它；
   - `next/` 还在引用的旧目录资源：`src/assets/design/**`、`src/assets/icon.*`、`src/renderer/locales/**`。阶段 7 搬完以后去掉；
