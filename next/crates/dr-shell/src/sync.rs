@@ -21,6 +21,7 @@ use dr_ui::{
     sand::{self, Icon},
     style::DrStyled,
     tokens::{Easing, Palette, glass as g, menu as m, motion, radius, space},
+    touch,
 };
 use futures::future::LocalBoxFuture;
 use gpui::{
@@ -548,20 +549,25 @@ pub fn paper_corner(
     let card_open = hover_entity.read(cx).open && want_visible;
     let hover_for_mark = hover_entity.clone();
 
+    let phone = ws.is_phone();
     let popover = match (card_open, &spec, *mark_bounds.read(cx)) {
-        (true, Some(spec), Some(bounds)) => Some(render_hover_card(
-            pane_key,
-            spec,
-            bounds,
-            hover_entity,
-            &theme,
-            window,
-            cx,
-        )),
+        (true, Some(spec), Some(bounds)) => {
+            let content = card_content(pane_key, spec, &hover_entity, &theme, window, cx);
+            Some(if phone {
+                let close: touch::Close = Rc::new(move |window, cx| {
+                    hover_entity.update(cx, |h, _| h.open = false);
+                    window.refresh();
+                });
+                let content = content.pt(px(4.0));
+                touch::sheet("paper-sync-card", content, close, window, cx)
+            } else {
+                render_hover_card(content, bounds, hover_entity, &theme)
+            })
+        }
         _ => None,
     };
 
-    div()
+    let mark = div()
         .id("paper-sync-mark")
         .debug_selector(|| "paper-sync-mark".into())
         .absolute()
@@ -573,39 +579,50 @@ pub fn paper_corner(
         .justify_center()
         .cursor_default()
         .opacity((fade_alpha * wave_alpha).clamp(0.0, 1.0))
-        .on_hover(move |hovered, window, cx| {
-            let hover_inner = hover_for_mark.clone();
-            hover_for_mark.update(cx, |h, cx| {
-                h.mark_hovered = *hovered;
-                if *hovered {
-                    h.close_task = None;
-                    if !h.open && h.dwell_task.is_none() {
-                        let target = hover_inner.clone();
-                        h.dwell_task = Some(window.spawn(cx, async move |cx| {
-                            cx.background_executor().timer(HOVER_CARD_DWELL).await;
-                            cx.update(|window, cx| {
-                                target.update(cx, |st, cx| {
-                                    st.dwell_task = None;
-                                    if st.mark_hovered {
-                                        st.open = true;
-                                        cx.notify();
-                                        window.refresh();
-                                    }
-                                });
-                            })
-                            .ok();
-                        }));
-                    }
-                } else {
-                    h.dwell_task = None;
-                    schedule_card_close(h, hover_inner, window, cx);
-                }
-            });
-        })
         .child(overlay::probe(mark_bounds))
         .child(icon_el)
-        .children(popover)
-        .into_any_element()
+        .children(popover);
+    // Nothing hovers over glass: a tap on the mark says what it means, and
+    // does not go on to the text under it.
+    if phone {
+        return mark
+            .occlude()
+            .on_click(move |_, window, cx| {
+                hover_for_mark.update(cx, |h, _| h.open = true);
+                window.refresh();
+            })
+            .into_any_element();
+    }
+    mark.on_hover(move |hovered, window, cx| {
+        let hover_inner = hover_for_mark.clone();
+        hover_for_mark.update(cx, |h, cx| {
+            h.mark_hovered = *hovered;
+            if *hovered {
+                h.close_task = None;
+                if !h.open && h.dwell_task.is_none() {
+                    let target = hover_inner.clone();
+                    h.dwell_task = Some(window.spawn(cx, async move |cx| {
+                        cx.background_executor().timer(HOVER_CARD_DWELL).await;
+                        cx.update(|window, cx| {
+                            target.update(cx, |st, cx| {
+                                st.dwell_task = None;
+                                if st.mark_hovered {
+                                    st.open = true;
+                                    cx.notify();
+                                    window.refresh();
+                                }
+                            });
+                        })
+                        .ok();
+                    }));
+                }
+            } else {
+                h.dwell_task = None;
+                schedule_card_close(h, hover_inner, window, cx);
+            }
+        });
+    })
+    .into_any_element()
 }
 
 fn schedule_card_close(
@@ -633,18 +650,18 @@ fn schedule_card_close(
     }));
 }
 
-fn render_hover_card(
+/// What the card says, with its rows: the same in the hover card and in a
+/// phone's card at the foot.
+fn card_content(
     pane_key: &'static str,
     spec: &MarkSpec,
-    bounds: gpui::Bounds<gpui::Pixels>,
-    hover_entity: gpui::Entity<HoverState>,
+    hover_entity: &gpui::Entity<HoverState>,
     theme: &Theme,
     window: &mut Window,
     cx: &mut App,
-) -> AnyElement {
+) -> gpui::Div {
     let p = theme.palette;
     let s = theme.scale;
-    let hover_for_card = hover_entity.clone();
 
     let mut body = div()
         .px(px(m::HOVER_CARD_PAD))
@@ -699,6 +716,7 @@ fn render_hover_card(
         let run = act.run.clone();
         let close_hover = hover_entity.clone();
         let row_id = SharedString::from(format!("paper-sync-action-{}-{}", pane_key, act.id));
+        let selector = row_id.to_string();
         let row = glass::glass_box(
             row_id,
             GlassKind::Hidden,
@@ -708,6 +726,7 @@ fn render_hover_card(
             window,
             cx,
         )
+        .debug_selector(move || selector)
         .mx(px(m::ROW_INSET))
         .px(px(m::ROW_PAD_X))
         .min_h(px(s.menu_row))
@@ -732,7 +751,30 @@ fn render_hover_card(
         actions_col = actions_col.child(row);
     }
 
-    let mut card = div()
+    let content = div().child(body);
+    if spec.actions.is_empty() {
+        return content;
+    }
+    content
+        .child(
+            div()
+                .mx(px(space::S3))
+                .my(px(2.0))
+                .h(px(0.5))
+                .bg(p.subtle_hairline()),
+        )
+        .child(actions_col)
+}
+
+fn render_hover_card(
+    content: gpui::Div,
+    bounds: gpui::Bounds<gpui::Pixels>,
+    hover_entity: gpui::Entity<HoverState>,
+    theme: &Theme,
+) -> AnyElement {
+    let p = theme.palette;
+    let hover_for_card = hover_entity.clone();
+    let card = div()
         .id("paper-sync-hover-card")
         .occlude()
         .relative()
@@ -752,19 +794,7 @@ fn render_hover_card(
             });
         })
         .child(slab_edge(p, radius::SHEET))
-        .child(body);
-
-    if !spec.actions.is_empty() {
-        card = card
-            .child(
-                div()
-                    .mx(px(space::S3))
-                    .my(px(2.0))
-                    .h(px(0.5))
-                    .bg(p.subtle_hairline()),
-            )
-            .child(actions_col);
-    }
+        .child(content);
 
     overlay::float(
         Place::Rect {
