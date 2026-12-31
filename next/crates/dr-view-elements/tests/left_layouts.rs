@@ -1669,6 +1669,87 @@ fn the_list_is_vs_codes_tree_and_the_tab_keeps_the_choice(cx: &mut TestAppContex
     );
 }
 
+/// 2026-12-31, the author (「改。桌面端补上。」): the book's own Tab has the
+/// switch as every other Tab does, its list the book's order. It opens on the
+/// compact index, as it did before it had one.
+#[gpui::test]
+fn the_books_own_tab_is_switched_as_the_others_are(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = seed();
+    let ids = ids(&lib, &book);
+    call(
+        &lib,
+        "tab.put",
+        json!({"book": book, "mount": {"kind": "book"}}),
+    );
+    let (ws, cx) = open(cx, &lib, &book);
+    let sb = sidebar(&ws, cx);
+    let on_book = dr_workspace::commands::v3::types::TabMount::Book;
+    let tab = ws.read_with(cx, |w, _| {
+        let tabs = &w.book.v3().unwrap().project.tabs;
+        tabs.iter().find(|t| t.mount == on_book).unwrap().id.clone()
+    });
+    sb.update(cx, |s, cx| s.select(&tab, cx));
+    shown_as(&ws, cx, Display::Compact);
+    let way = |cx: &mut VisualTestContext, name: &str| {
+        bounds(cx, format!("v5-tab-unfilled-layout-{name}")).center()
+    };
+    let shown = |cx: &mut VisualTestContext| {
+        sb.read_with(cx, |s, cx| s.state(cx)["unfilledLayout"].clone())
+    };
+    assert_eq!(shown(cx), json!("compact"));
+    let folds_at = bounds(cx, "v3-collapse-all".into());
+
+    // Laid out as the other Tabs' index is: a name too long for a tile's
+    // widest has the line to itself, where it was cut into equal cells and
+    // wrapped with half the column free; and what was deleted is at the end.
+    let [long, gone] = ["第30章　灯塔下面的潮声与记录", "第31章　删掉的一章"].map(|title| {
+        let input =
+            json!({"book": book, "template": "tpl-chapter", "title": title, "parent": ids.act1});
+        call(&lib, "entry.create", input)["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    });
+    call(&lib, "entry.trash", json!({"book": book, "id": gone}));
+    wait_until(cx, "the long chapter", |cx| drawn(cx, &long).is_some());
+    settle(cx);
+    let tile = drawn(cx, &long).unwrap();
+    assert!(tile.size.width > px(200.0), "{tile:?}");
+    assert!(tile.size.height < px(40.0), "on one line: {tile:?}");
+    tree_of(&ws, cx).unwrap().read_with(cx, |t, _| {
+        let deleted = |r: &Row| matches!(r, Row::Trashed(row) if row.id == gone);
+        assert!(t.rows.iter().any(deleted), "{:?}", t.rows);
+    });
+
+    assert!(
+        !tree_of(&ws, cx)
+            .unwrap()
+            .read_with(cx, |t, _| t.collapse_all_state().has_foldable)
+    );
+
+    // The list: the chapters in the book's order, one under another; nothing
+    // to fold, and the button for it stays in its place.
+    let at = way(cx, "列表");
+    press(cx, at);
+    pump(cx);
+    assert_eq!(shown(cx), json!("list"));
+    assert!(sb.read_with(cx, |s, _| s.shown_display().is_none()));
+    let row = |id: &String| format!("v3-book-row-{id}");
+    let (first, second) = (bounds(cx, row(&ids.ch[0])), bounds(cx, row(&ids.ch[1])));
+    assert!(first.bottom() <= second.top(), "{first:?} {second:?}");
+    assert_eq!(bounds(cx, "v3-collapse-all".into()), folds_at);
+
+    // Its own choice: 「全部」 is as it was, and it is kept for the book Tab.
+    sb.update(cx, |s, cx| s.select("tab-all", cx));
+    shown_as(&ws, cx, Display::Compact);
+    sb.update(cx, |s, cx| s.select(&tab, cx));
+    pump(cx);
+    assert_eq!(shown(cx), json!("list"));
+    let at = way(cx, "紧凑");
+    press(cx, at);
+    shown_as(&ws, cx, Display::Compact);
+}
+
 fn drawn_row(cx: &mut VisualTestContext, key: &str) -> Bounds<Pixels> {
     let selector: &'static str = Box::leak(format!("kb-row-{key}").into_boxed_str());
     cx.debug_bounds(selector)

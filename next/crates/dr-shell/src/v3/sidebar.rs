@@ -406,24 +406,12 @@ impl Sidebar {
         })
     }
 
-    /// The trees a Tab on `mount` offers. A phone's book Tab has the compact
-    /// index too: it is what the Tab shows before it is ever switched.
-    fn trees(&self, mount: &TabMount) -> &'static [UnfilledLayout] {
-        if self.phone {
-            &UnfilledLayout::ALL
-        } else {
-            UnfilledLayout::offered(mount)
-        }
-    }
-
     /// How the Tab shows its entries while the column is not filled: as
     /// chosen on this device, else as its entry's `display` gives.
     pub fn unfilled_layout(&self, tab: &ProjectTab) -> UnfilledLayout {
-        let offered = self.trees(&tab.mount);
         self.unfilled_layouts
             .get(&tab.id)
             .copied()
-            .filter(|layout| offered.contains(layout))
             .unwrap_or_else(|| {
                 self.mount_display(tab)
                     .map_or_else(UnfilledLayout::default, UnfilledLayout::default_for)
@@ -470,9 +458,6 @@ impl Sidebar {
         else {
             return;
         };
-        if !self.trees(&tab.mount).contains(&layout) {
-            return;
-        }
         if let Some(folds) = self
             .displays
             .get(&tab.id)
@@ -1654,7 +1639,8 @@ impl Sidebar {
     /// entries, 「列表 | 紧凑」 (2026-12-06 作者定), in the Tab's summary line
     /// under the Tab row, where 0.1 switched its element panel between the
     /// compact index and the name list, so the Tab row keeps its room for
-    /// the Tabs. The book Tab has one, and no switch.
+    /// the Tabs. The book Tab has the two as well (the author, 2026-12-31),
+    /// its list the book's own order.
     ///
     /// On a phone the filled column's two stand beside them, for the half
     /// panel and the filled one alike ([`Self::shows_fill`]).
@@ -1663,12 +1649,9 @@ impl Sidebar {
         tab: &ProjectTab,
         window: &Window,
         cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let offered = self.trees(&tab.mount);
+    ) -> AnyElement {
+        let offered = UnfilledLayout::ALL;
         let fills: &[FillLayout] = if self.phone { &FillLayout::ALL } else { &[] };
-        if offered.len() + fills.len() < 2 {
-            return None;
-        }
         let selected = if self.shows_fill() {
             let current = self.fill_layout(tab);
             let at = fills.iter().position(|layout| *layout == current);
@@ -1703,12 +1686,11 @@ impl Sidebar {
                 }),
             );
         if !self.phone {
-            return Some(ways.into_any_element());
+            return ways.into_any_element();
         }
         // Four are more than some languages have the room for on a phone:
         // they slide as the Tabs do, the one that is on in sight.
-        let ways = Sliding::row(ways, &self.ways_scroll, &Theme::of(window, cx));
-        Some(ways.into_any_element())
+        Sliding::row(ways, &self.ways_scroll, &Theme::of(window, cx)).into_any_element()
     }
 
     fn fill_layout_selector(&self, tab: ProjectTab, cx: &mut Context<Self>) -> AnyElement {
@@ -1832,6 +1814,9 @@ impl Sidebar {
             // mount a view (DV, 2026-11-16).
             TabMount::View { .. } => div().into_any_element(),
             TabMount::Book if self.unfilled_layout(tab) == UnfilledLayout::List => {
+                // The compact index it showed is not what the keyboard walks
+                // or a button folds any more.
+                self.displays.remove(&tab.id);
                 tabs::book_list(&self.host, window, cx)
             }
             TabMount::Root | TabMount::Entry { .. } | TabMount::Book => {
@@ -2213,7 +2198,9 @@ impl Render for Sidebar {
                 };
                 let badges = super::unread_badges(&self.host.library, cx);
                 let has_unread = super::tab_has_unread(v, &tab.mount, &badges);
-                let fills = self.shows_fill();
+                let folds_nothing = self.shows_fill()
+                    || tab.mount == TabMount::Book
+                        && self.unfilled_layout(tab) == UnfilledLayout::List;
                 let toggle_all = self.displays.get(&tab.id).and_then(|(_, part, _)| {
                     let toggle = part.toggle_collapse_all.clone()?;
                     let state = part
@@ -2226,9 +2213,9 @@ impl Render for Sidebar {
                         });
                     Some((toggle, state))
                 });
-                // The board and the islands fold nothing: the button keeps
-                // its place, or the ways beside it would move.
-                let toggle_all = if fills {
+                // The board, the islands and the book's order fold nothing:
+                // the button keeps its place, or the ways beside it would move.
+                let toggle_all = if folds_nothing {
                     let nothing = super::CollapseAllState {
                         has_foldable: false,
                         any_expanded: false,
@@ -2286,7 +2273,7 @@ impl Render for Sidebar {
                             )
                         })
                         .child(div().flex_1())
-                        .children(switch)
+                        .child(switch)
                         .when_some(toggle_all, |el, (toggle, state)| {
                             let mut btn =
                                 PanelIconButton::new(self.id_of("v3-collapse-all"), Icon::ViewList)

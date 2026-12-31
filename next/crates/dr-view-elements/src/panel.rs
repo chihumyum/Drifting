@@ -1226,17 +1226,17 @@ pub mod v3 {
         /// Tab's tree (its 「最近删除」 lists what was deleted from it).
         fn trash_mount(&self) -> Option<dr_workspace::commands::v3::types::TabMount> {
             use dr_workspace::commands::v3::types::TabMount;
-            (self.host.surface == DisplaySurface::Sidebar && self.display != Display::Board).then(
-                || {
-                    if self.host.level == ROOT_LEVEL {
-                        TabMount::Root
-                    } else {
-                        TabMount::Entry {
-                            entry: self.host.level.clone(),
-                        }
-                    }
-                },
-            )
+            if self.display == Display::Board {
+                return None;
+            }
+            match self.host.surface {
+                DisplaySurface::BookTab => Some(TabMount::Book),
+                DisplaySurface::Sidebar if self.host.level == ROOT_LEVEL => Some(TabMount::Root),
+                DisplaySurface::Sidebar => Some(TabMount::Entry {
+                    entry: self.host.level.clone(),
+                }),
+                _ => None,
+            }
         }
         /// The section's name in element ids: the Tab's entry, or `all`.
         fn trash_scope(&self) -> &str {
@@ -1696,7 +1696,9 @@ pub mod v3 {
         }
 
         fn foldable_level_ids(&self) -> Vec<String> {
-            let Some(v) = self.host.page.book.v3() else {
+            // The book Tab's entries stand under no level.
+            let level_rows = self.host.surface != DisplaySurface::BookTab;
+            let Some(v) = self.host.page.book.v3().filter(|_| level_rows) else {
                 return Vec::new();
             };
             let mut foldable = Vec::new();
@@ -1767,10 +1769,16 @@ pub mod v3 {
         /// index, its tiles by where they were drawn (not a board, islands,
         /// the book, an entry page's lists).
         /// Whether the rows stand where a look says (`index`): a left-column
-        /// Tab's compact index, and its list (2026-12-06, VS Code's guides).
+        /// Tab's compact index, the book Tab's too, and its list (2026-12-06,
+        /// VS Code's guides).
         fn dressed_tree(&self) -> bool {
-            self.host.surface == DisplaySurface::Sidebar
-                && matches!(self.display, Display::List | Display::Compact)
+            match self.host.surface {
+                DisplaySurface::Sidebar => {
+                    matches!(self.display, Display::List | Display::Compact)
+                }
+                DisplaySurface::BookTab => self.display == Display::Compact,
+                _ => false,
+            }
         }
         /// In left-column List mode, a non-「全部」 Tab includes its own root
         /// entry as row 0 inside the tree list so it matches 「全部」 (no

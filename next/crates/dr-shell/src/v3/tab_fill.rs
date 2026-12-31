@@ -15,8 +15,9 @@
 //! 2026-12-06 作者定：「恢复左栏的列表和紧凑索引两个布局。列表就类似vs code
 //! 那种。紧凑索引布局改为「紧凑」两个字。」 The column as it usually is has
 //! two again, the list and the compact index (「紧凑」); the grid stays gone
-//! (2026-12-05) and a Tab kept on it shows the compact index. The book Tab
-//! has its own list of the book's order and no switch.
+//! (2026-12-05) and a Tab kept on it shows the compact index. The book Tab's
+//! list is the book's own order; it had no switch until 2026-12-31 (the
+//! author: 「改。桌面端补上。」).
 //!
 //! On a phone a filled column is only a little wider, so there the four stand
 //! in one switch, at the half panel and filled alike (the author, 2026-12-31).
@@ -74,15 +75,6 @@ impl UnfilledLayout {
         match self {
             Self::List => k::LIST,
             Self::Compact => k::COMPACT,
-        }
-    }
-
-    /// The choices a Tab offers: a Tab on the book sequence has its own
-    /// list and nothing to switch to.
-    pub fn offered(mount: &TabMount) -> &'static [Self] {
-        match mount {
-            TabMount::Book => &[Self::List],
-            _ => &Self::ALL,
         }
     }
 }
@@ -241,14 +233,6 @@ mod tests {
             UnfilledLayout::Compact
         );
         assert_eq!(UnfilledLayout::default(), UnfilledLayout::Compact);
-        assert_eq!(
-            UnfilledLayout::offered(&TabMount::Book),
-            &[UnfilledLayout::List]
-        );
-        assert_eq!(
-            UnfilledLayout::offered(&TabMount::Root),
-            &[UnfilledLayout::List, UnfilledLayout::Compact]
-        );
         #[derive(Deserialize)]
         struct Kept {
             #[serde(default, deserialize_with = "lenient_choices")]

@@ -558,7 +558,18 @@ pub fn book_list(host: &PageViewHost, window: &mut Window, cx: &mut App) -> AnyE
                         cx,
                     ),
                 };
-                div().pb(px(2.0)).child(el).into_any_element()
+                let selector = match &rows[i] {
+                    BookRow::Entry(id) => format!("v3-book-row-{id}"),
+                    BookRow::TrashHead { .. } => "v3-book-trash".into(),
+                    BookRow::Trashed(row) => format!("v3-book-trash-{}", row.id),
+                };
+                div()
+                    .debug_selector(move || selector)
+                    // Room for the selected row's frame, as the trees keep.
+                    .pr(px(6.0))
+                    .pb(px(2.0))
+                    .child(el)
+                    .into_any_element()
             })
             .size_full(),
         )
