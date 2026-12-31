@@ -182,17 +182,24 @@ impl Locale {
     }
 }
 
-/// Which platform's wording to use (the Windows overlay).
+/// Which platform's wording to use: the Mac's, or what `locales/<platform>/`
+/// says in its place.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Platform {
     Mac,
     Windows,
+    Ios,
+    Android,
 }
 
 impl Platform {
     pub const fn current() -> Platform {
         if cfg!(target_os = "windows") {
             Platform::Windows
+        } else if cfg!(target_os = "ios") {
+            Platform::Ios
+        } else if cfg!(target_os = "android") {
+            Platform::Android
         } else {
             Platform::Mac
         }
@@ -239,12 +246,13 @@ impl I18n {
     /// The string for `key`.
     pub fn t(&self, key: Key) -> &'static str {
         let i = self.locale.index();
-        if self.platform == Platform::Windows
-            && let Some(text) = WINDOWS[i][key.0]
-        {
-            return text;
-        }
-        PLAIN[i][key.0]
+        let own = match self.platform {
+            Platform::Mac => None,
+            Platform::Windows => WINDOWS[i][key.0],
+            Platform::Ios => IOS[i][key.0],
+            Platform::Android => ANDROID[i][key.0],
+        };
+        own.unwrap_or(PLAIN[i][key.0])
     }
 
     /// The string for `key` with `{{name}}` filled in from `args`.
@@ -349,6 +357,29 @@ mod tests {
         // Keys without an override read the same on both.
         let tab = keys::common::CLOSE;
         assert_eq!(mac.t(tab), windows.t(tab));
+    }
+
+    /// The strings that name something of the Mac's: a phone says its own
+    /// in every language. (An iPhone has a keychain too, and no Finder row.)
+    #[test]
+    fn the_phones_do_not_speak_of_the_mac() {
+        let system = keys::settings::update::CHANNEL_DESC;
+        let kept = [
+            keys::agent_panel::onboarding::SAVE_FAILED,
+            keys::settings::agent::extensions::SECRET_HINT,
+            keys::settings::codex_subscription::failure::STORAGE_FAILED,
+        ];
+        for locale in Locale::ALL {
+            let mac = I18n::new(locale, Platform::Mac);
+            let ios = I18n::new(locale, Platform::Ios);
+            let android = I18n::new(locale, Platform::Android);
+            assert!(ios.t(system).starts_with("iOS 16"), "{locale:?}");
+            assert!(android.t(system).starts_with("Android 11"), "{locale:?}");
+            for key in kept {
+                assert_eq!(ios.t(key), mac.t(key), "{locale:?}");
+                assert_ne!(android.t(key), mac.t(key), "{locale:?}");
+            }
+        }
     }
 
     #[test]

@@ -1,0 +1,22 @@
+{
+  "agentPanel": {
+    "onboarding": {
+      "saveFailed": "无法保存到系统的密钥库。"
+    }
+  },
+  "settings": {
+    "agent": {
+      "extensions": {
+        "secretHint": "私密值只写入系统的密钥库。编辑时保留空值代表沿用现有密钥。"
+      }
+    },
+    "codexSubscription": {
+      "failure": {
+        "storage_failed": "登录信息无法保存到系统的密钥库。"
+      }
+    },
+    "update": {
+      "channel_desc": "Android 11+"
+    }
+  }
+}

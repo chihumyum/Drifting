@@ -33,6 +33,7 @@ use dr_platform::update::{
     Downloads, Page, Pages, Problem, Target, UpdateFetch, Updater, UpdaterConfig, UrlPolicy,
 };
 use dr_shell::notifications::{Notice, Notifications, Source};
+use dr_shell::settings::{open_section, registry::Section};
 use dr_shell::strings::{t, tf};
 use dr_shell::{Services, SettingsFile, ShellInfo, Workspace};
 use dr_view_update::{Channel, Install, Schedule, Service, Status, Updates};
@@ -778,6 +779,17 @@ fn a_phone_is_told_of_a_newer_version_and_opens_its_page(cx: &mut TestAppContext
         action.label,
         say(cx, |cx| t(cx, keys::app_update_page::OPEN))
     );
+
+    // 关于 on a phone has the row, with the check's answer under it.
+    cx.update(|window, cx| {
+        dr_ui::touch::set_phone(true, cx);
+        open_section(Section::About, window, cx);
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(cx.debug_bounds("settings-row-about.update-name").is_some());
+    cx.update(|_, cx| dr_ui::touch::set_phone(false, cx));
+
     cx.update(|window, cx| (action.run)(told[0].id, window, cx));
     assert_eq!(cx.opened_url(), Some(page.url));
 
