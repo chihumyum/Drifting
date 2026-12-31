@@ -7,16 +7,8 @@ license.workspace = true
 publish.workspace = true
 description = "Drifting's Project Home (M02): the book's name and progress, where to continue, its storylines and categories"
 
-[features]
-# Offscreen screenshots and timings of the bookshelf and Project Home
-# (`examples/shelf-home-capture.rs`), through GPUI's headless test platform.
-capture = ["dep:gpui_platform", "gpui_platform/runtime_shaders", "gpui_platform/test-support", "dep:color_quant", "dep:png"]
-
 [dependencies]
-anyhow.workspace = true
 chrono.workspace = true
-color_quant = { workspace = true, optional = true }
-dr-doc.workspace = true
 dr-i18n.workspace = true
 dr-model.workspace = true
 dr-shell.workspace = true
@@ -28,9 +20,7 @@ dr-view-stats.workspace = true
 dr-workspace.workspace = true
 futures.workspace = true
 gpui.workspace = true
-gpui_platform = { workspace = true, optional = true }
 log.workspace = true
-png = { workspace = true, optional = true }
 serde_json.workspace = true
 
 [dev-dependencies]

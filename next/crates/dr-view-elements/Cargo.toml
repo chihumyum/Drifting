@@ -8,15 +8,11 @@ publish.workspace = true
 description = "Drifting's element and category pages (M11): name, aliases, category, summary and fields above an element's text; a category's name, colour and elements"
 
 [features]
-# Offscreen screenshots of the element and category pages
-# (`examples/elements-capture.rs`), through GPUI's headless test platform.
-capture = ["dep:gpui_platform", "gpui_platform/runtime_shaders", "gpui_platform/test-support", "dep:color_quant", "dep:png"]
 # Explicit milestone-only draw probe; never enabled by the app's defaults.
 measure-v3 = ["gpui/profiler"]
 
 [dependencies]
 chrono.workspace = true
-color_quant = { workspace = true, optional = true }
 dr-editor.workspace = true
 dr-i18n.workspace = true
 dr-model.workspace = true
@@ -28,18 +24,15 @@ dr-view-peek.workspace = true
 dr-workspace.workspace = true
 futures.workspace = true
 gpui.workspace = true
-gpui_platform = { workspace = true, optional = true }
 icu_collator.workspace = true
 icu_locale_core.workspace = true
 log.workspace = true
-png = { workspace = true, optional = true }
 serde_json.workspace = true
 
 [dev-dependencies]
 dr-doc.workspace = true
 dr-view-page = { workspace = true, features = ["test-support"] }
 dr-view-plot.workspace = true
-anyhow.workspace = true
 dr-store.workspace = true
 dr-testkit.workspace = true
 gpui = { workspace = true, features = ["test-support"] }

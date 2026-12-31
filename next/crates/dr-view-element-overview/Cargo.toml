@@ -22,7 +22,6 @@ serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
-dr-doc.workspace = true
 dr-model.workspace = true
 dr-store.workspace = true
 dr-testkit.workspace = true

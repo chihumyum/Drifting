@@ -7,13 +7,7 @@ license.workspace = true
 publish.workspace = true
 description = "Drifting's bottom timeline (M14): storyline lanes in reading or narrative order, chapters dragged between them"
 
-[features]
-# Offscreen screenshots of the timeline (`examples/timeline-capture.rs`),
-# through GPUI's headless test platform.
-capture = ["dep:gpui_platform", "gpui_platform/runtime_shaders", "gpui_platform/test-support", "dep:color_quant", "dep:png"]
-
 [dependencies]
-color_quant = { workspace = true, optional = true }
 dr-i18n.workspace = true
 dr-model.workspace = true
 dr-shell.workspace = true
@@ -21,14 +15,11 @@ dr-ui.workspace = true
 dr-workspace.workspace = true
 futures.workspace = true
 gpui.workspace = true
-gpui_platform = { workspace = true, optional = true }
 log.workspace = true
-png = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
-anyhow.workspace = true
 dr-doc.workspace = true
 dr-store.workspace = true
 dr-testkit.workspace = true

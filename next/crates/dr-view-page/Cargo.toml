@@ -9,11 +9,8 @@ description = "The chapter page around its text (M03): the folio line, the title
 
 [features]
 test-support = []
-# Offscreen screenshots of the page in the shell (`examples/page-capture`).
-capture = ["gpui_platform/test-support"]
 
 [dependencies]
-dr-doc.workspace = true
 dr-editor.workspace = true
 dr-i18n.workspace = true
 dr-model.workspace = true
@@ -37,7 +34,6 @@ dr-view-export.workspace = true
 # T9: a new template from the left column's foot opens K5's full editor.
 dr-view-templates.workspace = true
 dr-platform.workspace = true
-anyhow.workspace = true
 dr-testkit.workspace = true
 # CM2's tests: a newer build's copy from another device, a link's card.
 dr-text.workspace = true
