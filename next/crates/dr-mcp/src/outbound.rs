@@ -315,10 +315,15 @@ impl Manager {
             }
             for mut record in records {
                 let key = (book.to_owned(), record.info.id.clone());
-                if state.servers.get(&key).is_some_and(|slot| {
-                    slot.record.info.revision == record.info.revision
-                        && slot.record.catalog_revision == record.catalog_revision
-                }) {
+                // The catalog is not compared: `connect` stores the one it
+                // found and then publishes it, so between the two what is
+                // read here is another one, and the server that has just
+                // connected would be replaced by a disconnected one.
+                if state
+                    .servers
+                    .get(&key)
+                    .is_some_and(|slot| slot.record.info.revision == record.info.revision)
+                {
                     continue;
                 }
                 record.info.status = if record.info.enabled {

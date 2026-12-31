@@ -706,17 +706,64 @@ async fn runtime_abort_settles_the_entered_plugin_as_unknown_without_retry() {
 
 /// The server of `info` once it is connected anew.
 async fn connected_again(f: &Fixture, info: &ServerInfo) -> ServerInfo {
+    let mut last = None;
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
             let now = f.manager.list(f.book.to_string()).await.unwrap().remove(0);
             if now.status == Status::Ready && now.tools[0].revision != info.tools[0].revision {
                 return now;
             }
+            last = Some(now.status);
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     })
     .await
-    .expect("the server is connected again")
+    .unwrap_or_else(|_| panic!("the server is not connected again: {last:?}"))
+}
+
+/// The list is read all the time while a server connects anew: what connected
+/// is not taken for another configuration and closed.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn reading_the_list_while_a_server_connects_does_not_disconnect_it() {
+    let f = Fixture::new();
+    let server = Server::new().await;
+    let info = f
+        .manager
+        .save(f.book.to_string(), draft(&server.url, "listed"))
+        .await
+        .unwrap();
+    let over = tokio_util::sync::CancellationToken::new();
+    let readers = (0..4).map(|_| {
+        let (manager, book, over) = (f.manager.clone(), f.book.to_string(), over.clone());
+        tokio::spawn(async move {
+            while !over.is_cancelled() {
+                manager.list(book.clone()).await.unwrap();
+            }
+        })
+    });
+    let readers = readers.collect::<Vec<_>>();
+    for round in 0..40 {
+        f.manager
+            .reconnect(f.book.to_string(), info.id.clone(), info.revision.clone())
+            .await
+            .unwrap();
+        for _ in 0..3 {
+            let now = f.manager.list(f.book.to_string()).await.unwrap().remove(0);
+            assert_eq!(now.status, Status::Ready, "round {round}");
+        }
+    }
+    over.cancel();
+    for reader in readers {
+        reader.await.unwrap();
+    }
+    let now = f.manager.list(f.book.to_string()).await.unwrap().remove(0);
+    let (runtime, run) = f.start(f.book.clone(), call(&now, &f.text));
+    let request = permission(&f, &run).await;
+    run.control.permit(request, true).await.unwrap();
+    assert_eq!(finish(runtime, run).await, State::Completed);
+    assert_eq!(server.calls(), 1);
+    f.shutdown().await;
+    server.close().await;
 }
 
 /// 「停止」 ends a call that is not answered, and another conversation's
