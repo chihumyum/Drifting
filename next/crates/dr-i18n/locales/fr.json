@@ -86,7 +86,6 @@
     },
     "config": {
       "aria": "Réglages du modèle et du raisonnement",
-      "effort": "Effort · {{effort}}",
       "effortLabel": "Effort",
       "model": "Modèle",
       "modelUnavailable": "Le modèle sélectionné ne figure pas au catalogue actuel. Choisissez-en un autre.",
@@ -864,9 +863,6 @@
   },
   "leftSidebar": {
     "groups": {
-      "driftCount_many": "{{count}} idées",
-      "driftCount_one": "{{count}} idée",
-      "driftCount_other": "{{count}} idées",
       "unaffiliated": "Sans appartenance"
     },
     "sort": {
@@ -919,8 +915,7 @@
     "scope": "Portée",
     "selectAll": "Tout sélectionner",
     "selectNone": "Tout désélectionner",
-    "title": "Exporter le manuscrit",
-    "untitledAct": "Acte sans titre"
+    "title": "Exporter le manuscrit"
   },
   "markdownFolderGuide": {
     "choose": "Choisir un dossier…",
@@ -1342,7 +1337,6 @@
     "desc": "Vos réflexions, intentions, habitudes et consignes permanentes pour cette œuvre. Vous et Agent pouvez les modifier, et chaque conversation les lit. Les faits du récit vont dans les éléments, intrigues et autres objets.",
     "edit": "Modifier",
     "empty": "Aucune mémoire de projet pour le moment.",
-    "enable": "Activer",
     "placeholder": "Écrivez quelque chose à retenir… ({{shortcut}} pour enregistrer)",
     "save": "Enregistrer",
     "title": "Mémoire du projet"
@@ -1423,9 +1417,6 @@
     },
     "projectCount": "{{filtered}} / {{total}} livres",
     "rail": {
-      "books_many": "{{count}} livres",
-      "books_one": "{{count}} livre",
-      "books_other": "{{count}} livres",
       "library_many": "{{count}} livres · {{words}} mots",
       "library_one": "{{count}} livre · {{words}} mots",
       "library_other": "{{count}} livres · {{words}} mots"
@@ -1477,11 +1468,7 @@
       "all": "Tout"
     },
     "kind": {
-      "category": "Catégorie",
-      "element": "Élément",
-      "node": "Chapitre",
-      "patch": "Évolution",
-      "storyline": "Intrigue"
+      "patch": "Évolution"
     }
   },
   "relationGraph": {
@@ -1496,9 +1483,6 @@
   "reviewPanel": {
     "commentPlaceholder": "Rédiger un commentaire…",
     "empty": "Aucun élément à réviser dans cette portée.",
-    "filters": {
-      "all": "Les deux"
-    },
     "groupBy": {
       "flat": "Aucun"
     },
@@ -1516,10 +1500,8 @@
     "kickers": {
       "library": "Projet · Documentation",
       "stats": {
-        "element": "Cet élément · statistiques détaillées",
         "material": "Cette ressource · Détails",
-        "none": "Projet · statistiques détaillées",
-        "storyline": "Cette intrigue · statistiques détaillées"
+        "none": "Projet · statistiques détaillées"
       }
     },
     "stats": {
@@ -1539,14 +1521,10 @@
       "paragraphSentenceValue": "{{paragraphs}} paragraphes · {{sentences}} phrases",
       "recent": "Récent",
       "references": "Références",
-      "storyline": "Intrigue",
       "updated": "Mis à jour",
       "wordsValue": "{{count}} mots",
       "writingProgress": "Progression d’écriture",
       "writtenTarget": "Écrit / objectif"
-    },
-    "status": {
-      "draft": "Brouillon"
     },
     "tabs": {
       "library": "Documentation",
@@ -1657,7 +1635,6 @@
       "mcpAccess": {
         "automatic": "Ajoute automatiquement l’accès MCP au client local, sans copier de configuration ni exécuter de commande.",
         "config": "Configuration de connexion",
-        "connect": "Connecter {{client}}",
         "connectAction": "Connecter",
         "copied": "Copié. Ajoutez cette configuration aux réglages MCP de votre agent externe.",
         "copy": "Copier la configuration MCP",
@@ -1673,8 +1650,7 @@
         "revokedWarning": "Accès révoqué. La configuration client a changé ou n’a pas pu être mise à jour ; supprimez cette connexion dans le client.",
         "title": "Accès des agents externes"
       },
-      "replayOnboarding": "Afficher à nouveau le guide initial",
-      "title": "L’Agent de la barre droite, capable d’agir."
+      "replayOnboarding": "Afficher à nouveau le guide initial"
     },
     "agentLimits": {
       "desc": "Limite les appels au modèle à chaque tour de conversation. À la limite, le tour s’arrête ; les modifications enregistrées sont conservées. Le réglage s’applique au prochain tour.",
@@ -2623,8 +2599,6 @@
     "below": "Dessous",
     "cellOff": "Non",
     "cellOn": "Oui",
-    "entryCount_one": "{{count}} entrée",
-    "entryCount_other": "{{count}} entrées",
     "exitFill": "Quitter l’extension",
     "fill": "Étendre",
     "fillLeft": "Étendre le panneau gauche",

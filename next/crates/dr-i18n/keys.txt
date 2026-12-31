@@ -11,7 +11,6 @@ agentPanel.composer.steerTitle
 agentPanel.composer.stop
 agentPanel.composer.stopAfterToolTitle
 agentPanel.config.aria
-agentPanel.config.effort
 agentPanel.config.effortLabel
 agentPanel.config.model
 agentPanel.config.modelUnavailable
@@ -272,7 +271,6 @@ kvEditor.addField
 kvEditor.keyPlaceholder
 kvEditor.removeRow
 kvEditor.valuePlaceholder
-leftSidebar.groups.driftCount
 leftSidebar.groups.unaffiliated
 leftSidebar.sort.updatedAt
 leftSidebar.top.close
@@ -299,7 +297,6 @@ manuscriptExport.scope
 manuscriptExport.selectAll
 manuscriptExport.selectNone
 manuscriptExport.title
-manuscriptExport.untitledAct
 markdownFolderGuide.choose
 markdownFolderGuide.chosen
 markdownFolderGuide.continue
@@ -436,7 +433,6 @@ projectMemory.deleteConfirm
 projectMemory.desc
 projectMemory.edit
 projectMemory.empty
-projectMemory.enable
 projectMemory.placeholder
 projectMemory.save
 projectMemory.title
@@ -489,7 +485,6 @@ projectPicker.heat.today
 projectPicker.heat.wed
 projectPicker.heat.year
 projectPicker.projectCount
-projectPicker.rail.books
 projectPicker.rail.library
 projectPicker.status.draft
 projectPicker.status.paused
@@ -506,15 +501,10 @@ projectPicker.trash.restore
 projectPicker.trash.restoreFailed
 projectPicker.trash.restoring
 referencesPanel.filters.all
-referencesPanel.kind.category
-referencesPanel.kind.element
-referencesPanel.kind.node
 referencesPanel.kind.patch
-referencesPanel.kind.storyline
 relationTypes.description
 reviewPanel.commentPlaceholder
 reviewPanel.empty
-reviewPanel.filters.all
 reviewPanel.groupBy.flat
 reviewPanel.groups.deleted
 reviewPanel.groups.floating
@@ -522,10 +512,8 @@ reviewPanel.newComment
 reviewPanel.scopes.current
 reviewPanel.sourceFloating
 rightSidebar.kickers.library
-rightSidebar.kickers.stats.element
 rightSidebar.kickers.stats.material
 rightSidebar.kickers.stats.none
-rightSidebar.kickers.stats.storyline
 rightSidebar.stats.completion
 rightSidebar.stats.created
 rightSidebar.stats.dialogueRatio
@@ -542,12 +530,10 @@ rightSidebar.stats.paragraphSentence
 rightSidebar.stats.paragraphSentenceValue
 rightSidebar.stats.recent
 rightSidebar.stats.references
-rightSidebar.stats.storyline
 rightSidebar.stats.updated
 rightSidebar.stats.wordsValue
 rightSidebar.stats.writingProgress
 rightSidebar.stats.writtenTarget
-rightSidebar.status.draft
 rightSidebar.tabs.library
 rightSidebar.tabs.review
 rightSidebar.tabs.stats
@@ -625,7 +611,6 @@ settings.agent.extensions.transport
 settings.agent.extensions.url
 settings.agent.mcpAccess.automatic
 settings.agent.mcpAccess.config
-settings.agent.mcpAccess.connect
 settings.agent.mcpAccess.connectAction
 settings.agent.mcpAccess.copied
 settings.agent.mcpAccess.copy
@@ -641,7 +626,6 @@ settings.agent.mcpAccess.revoked
 settings.agent.mcpAccess.revokedWarning
 settings.agent.mcpAccess.title
 settings.agent.replayOnboarding
-settings.agent.title
 settings.agentLimits.desc
 settings.agentLimits.iterationLabel
 settings.agentLimits.iterationOption

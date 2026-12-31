@@ -1210,8 +1210,6 @@
     "below": "Abaixo",
     "cellOff": "Não",
     "cellOn": "Sim",
-    "entryCount_one": "{{count}} entrada",
-    "entryCount_other": "{{count}} entradas",
     "exitFill": "Sair do preenchimento",
     "fill": "Preencher",
     "fillLeft": "Preencher barra esquerda",

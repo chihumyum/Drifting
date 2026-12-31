@@ -84,7 +84,6 @@
     },
     "config": {
       "aria": "モデル・推論の設定",
-      "effort": "強度・{{effort}}",
       "effortLabel": "強度",
       "model": "モデル",
       "modelUnavailable": "選択したモデルは現在の一覧にありません。別のモデルを選んでください。",
@@ -837,8 +836,6 @@
   },
   "leftSidebar": {
     "groups": {
-      "driftCount_one": "{{count}}件のアイデア",
-      "driftCount_other": "{{count}}件のアイデア",
       "unaffiliated": "所属なし"
     },
     "sort": {
@@ -891,8 +888,7 @@
     "scope": "対象範囲",
     "selectAll": "すべて選択",
     "selectNone": "選択をすべて解除",
-    "title": "原稿をエクスポート",
-    "untitledAct": "無題の幕"
+    "title": "原稿をエクスポート"
   },
   "markdownFolderGuide": {
     "choose": "フォルダを選択…",
@@ -1311,7 +1307,6 @@
     "desc": "この作品についての考え、意図、習慣、継続的な指示を記録します。あなたと Agent の双方が編集でき、すべての会話で読み込まれます。物語の事実は要素やストーリーラインなどの対象に記録してください。",
     "edit": "編集",
     "empty": "作品のメモリーはまだありません。",
-    "enable": "有効化",
     "placeholder": "覚えておくことを入力…（{{shortcut}} で保存）",
     "save": "保存",
     "title": "作品の記憶"
@@ -1390,8 +1385,6 @@
     },
     "projectCount": "{{filtered}} / {{total}}作品",
     "rail": {
-      "books_one": "{{count}}冊",
-      "books_other": "{{count}}冊",
       "library_one": "{{count}}冊 · {{words}}語",
       "library_other": "{{count}}冊 · {{words}}語"
     },
@@ -1441,11 +1434,7 @@
       "all": "すべて"
     },
     "kind": {
-      "category": "カテゴリ",
-      "element": "要素",
-      "node": "章",
-      "patch": "変化記録",
-      "storyline": "ストーリーライン"
+      "patch": "変化記録"
     }
   },
   "relationGraph": {
@@ -1460,9 +1449,6 @@
   "reviewPanel": {
     "commentPlaceholder": "コメントを入力…",
     "empty": "この範囲にレビュー項目はありません。",
-    "filters": {
-      "all": "両方"
-    },
     "groupBy": {
       "flat": "なし"
     },
@@ -1480,10 +1466,8 @@
     "kickers": {
       "library": "作品・資料庫",
       "stats": {
-        "element": "この要素・詳細統計",
         "material": "この資料・詳細",
-        "none": "作品・詳細統計",
-        "storyline": "このストーリーライン・詳細統計"
+        "none": "作品・詳細統計"
       }
     },
     "stats": {
@@ -1503,14 +1487,10 @@
       "paragraphSentenceValue": "{{paragraphs}}段落・{{sentences}}文",
       "recent": "最近",
       "references": "参照",
-      "storyline": "ストーリーライン",
       "updated": "更新済み",
       "wordsValue": "{{count}}文字",
       "writingProgress": "執筆の進捗",
       "writtenTarget": "執筆済み／目標"
-    },
-    "status": {
-      "draft": "下書き"
     },
     "tabs": {
       "library": "資料庫",
@@ -1621,7 +1601,6 @@
       "mcpAccess": {
         "automatic": "ローカルクライアントへMCPアクセスを自動追加します。設定のコピーや端末コマンドは不要です。",
         "config": "接続設定",
-        "connect": "{{client}}を接続",
         "connectAction": "接続",
         "copied": "コピーしました。外部AgentのMCP設定に追加してください。",
         "copy": "MCP設定をコピー",
@@ -1637,8 +1616,7 @@
         "revokedWarning": "アクセスを取り消しました。クライアント設定が変更済みか更新できません。クライアント側でこの接続を削除してください。",
         "title": "外部Agentのアクセス"
       },
-      "replayOnboarding": "初回ガイドをもう一度表示",
-      "title": "右サイドバーで操作を行うAgent。"
+      "replayOnboarding": "初回ガイドをもう一度表示"
     },
     "agentLimits": {
       "desc": "会話の各ターンでのモデル呼び出し回数を制限します。上限に達するとターンが停止し、確定済みの変更は保持されます。設定の変更は次のターンから適用されます。",
@@ -2580,7 +2558,6 @@
     "below": "配下",
     "cellOff": "オフ",
     "cellOn": "オン",
-    "entryCount_other": "{{count}} 件の項目",
     "exitFill": "広げる表示を終了",
     "fill": "広げる",
     "fillLeft": "左サイドバーを広げる",

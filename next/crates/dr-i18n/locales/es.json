@@ -86,7 +86,6 @@
     },
     "config": {
       "aria": "Ajustes de modelo y razonamiento",
-      "effort": "Esfuerzo · {{effort}}",
       "effortLabel": "Esfuerzo",
       "model": "Modelo",
       "modelUnavailable": "El modelo elegido no figura en el catálogo actual. Elige otro.",
@@ -864,9 +863,6 @@
   },
   "leftSidebar": {
     "groups": {
-      "driftCount_many": "{{count}} ideas",
-      "driftCount_one": "{{count}} idea",
-      "driftCount_other": "{{count}} ideas",
       "unaffiliated": "Sin vincular"
     },
     "sort": {
@@ -919,8 +915,7 @@
     "scope": "Alcance",
     "selectAll": "Seleccionar todo",
     "selectNone": "Deseleccionar todo",
-    "title": "Exportar manuscrito",
-    "untitledAct": "Acto sin título"
+    "title": "Exportar manuscrito"
   },
   "markdownFolderGuide": {
     "choose": "Elegir carpeta…",
@@ -1342,7 +1337,6 @@
     "desc": "Tus ideas, intenciones, hábitos e instrucciones permanentes para esta obra. Tú y Agent podéis editarlo y se lee en cada conversación. Los hechos de la historia van en los elementos, tramas y otros objetos.",
     "edit": "Editar",
     "empty": "Aún no hay memoria del proyecto.",
-    "enable": "Habilitar",
     "placeholder": "Escribe algo para recordar… ({{shortcut}} para guardar)",
     "save": "Guardar",
     "title": "Memoria del proyecto"
@@ -1423,9 +1417,6 @@
     },
     "projectCount": "{{filtered}} / {{total}} libros",
     "rail": {
-      "books_many": "{{count}} libros",
-      "books_one": "{{count}} libro",
-      "books_other": "{{count}} libros",
       "library_many": "{{count}} libros · {{words}} palabras",
       "library_one": "{{count}} libro · {{words}} palabras",
       "library_other": "{{count}} libros · {{words}} palabras"
@@ -1477,11 +1468,7 @@
       "all": "Todo"
     },
     "kind": {
-      "category": "Categoría",
-      "element": "Elemento",
-      "node": "Capítulo",
-      "patch": "Evolución",
-      "storyline": "Trama"
+      "patch": "Evolución"
     }
   },
   "relationGraph": {
@@ -1496,9 +1483,6 @@
   "reviewPanel": {
     "commentPlaceholder": "Escribe un comentario…",
     "empty": "No hay elementos de revisión en este ámbito.",
-    "filters": {
-      "all": "Ambos"
-    },
     "groupBy": {
       "flat": "Ninguna"
     },
@@ -1516,10 +1500,8 @@
     "kickers": {
       "library": "Proyecto · Documentación",
       "stats": {
-        "element": "Este elemento · estadísticas",
         "material": "Este material · Detalles",
-        "none": "Proyecto · estadísticas",
-        "storyline": "Esta trama · estadísticas"
+        "none": "Proyecto · estadísticas"
       }
     },
     "stats": {
@@ -1539,14 +1521,10 @@
       "paragraphSentenceValue": "{{paragraphs}} párrafos · {{sentences}} frases",
       "recent": "Reciente",
       "references": "Referencias",
-      "storyline": "Trama",
       "updated": "Actualizado",
       "wordsValue": "{{count}} palabras",
       "writingProgress": "Progreso de escritura",
       "writtenTarget": "Escrito / meta"
-    },
-    "status": {
-      "draft": "Borrador"
     },
     "tabs": {
       "library": "Documentación",
@@ -1657,7 +1635,6 @@
       "mcpAccess": {
         "automatic": "Añade acceso MCP al cliente local automáticamente, sin copiar configuración ni ejecutar comandos.",
         "config": "Configuración de conexión",
-        "connect": "Conectar {{client}}",
         "connectAction": "Conectar",
         "copied": "Copiado. Añade esta configuración a los ajustes MCP de tu agente externo.",
         "copy": "Copiar configuración MCP",
@@ -1673,8 +1650,7 @@
         "revokedWarning": "Acceso revocado. La configuración del cliente cambió o no pudo actualizarse; elimina la conexión en el cliente.",
         "title": "Acceso de agentes externos"
       },
-      "replayOnboarding": "Mostrar de nuevo la guía inicial",
-      "title": "El Agent de la barra derecha, capaz de actuar."
+      "replayOnboarding": "Mostrar de nuevo la guía inicial"
     },
     "agentLimits": {
       "desc": "Limita las llamadas al modelo en cada turno de conversación. Al alcanzar el límite, el turno se detiene y los cambios guardados se conservan. La configuración se aplica al siguiente turno.",
@@ -2623,8 +2599,6 @@
     "below": "Debajo",
     "cellOff": "No",
     "cellOn": "Sí",
-    "entryCount_one": "{{count}} entrada",
-    "entryCount_other": "{{count}} entradas",
     "exitFill": "Salir de expandir",
     "fill": "Expandir",
     "fillLeft": "Expandir barra izquierda",

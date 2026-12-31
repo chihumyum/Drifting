@@ -84,7 +84,6 @@
     },
     "config": {
       "aria": "모델 및 추론 설정",
-      "effort": "강도 · {{effort}}",
       "effortLabel": "강도",
       "model": "모델",
       "modelUnavailable": "선택한 모델이 현재 목록에 없습니다. 다른 모델을 선택하세요.",
@@ -836,8 +835,6 @@
   },
   "leftSidebar": {
     "groups": {
-      "driftCount_one": "아이디어 {{count}}개",
-      "driftCount_other": "아이디어 {{count}}개",
       "unaffiliated": "소속 없음"
     },
     "sort": {
@@ -890,8 +887,7 @@
     "scope": "범위",
     "selectAll": "모두 선택",
     "selectNone": "모두 선택 해제",
-    "title": "원고 내보내기",
-    "untitledAct": "제목 없는 막"
+    "title": "원고 내보내기"
   },
   "markdownFolderGuide": {
     "choose": "폴더 선택…",
@@ -1310,7 +1306,6 @@
     "desc": "이 작품에 대한 생각, 의도, 습관, 지속적인 지침을 기록합니다. 사용자와 Agent 모두 편집할 수 있으며 모든 대화에서 읽습니다. 이야기 속 사실은 요소, 스토리라인 등 다른 객체에 기록하세요.",
     "edit": "편집",
     "empty": "아직 작품 기억이 없습니다.",
-    "enable": "사용",
     "placeholder": "기억할 내용 작성… ({{shortcut}}로 저장)",
     "save": "저장",
     "title": "작품 메모리"
@@ -1389,8 +1384,6 @@
     },
     "projectCount": "{{filtered}} / {{total}}개 작품",
     "rail": {
-      "books_one": "{{count}}권",
-      "books_other": "{{count}}권",
       "library_one": "{{count}}권 · {{words}}단어",
       "library_other": "{{count}}권 · {{words}}단어"
     },
@@ -1440,11 +1433,7 @@
       "all": "전체"
     },
     "kind": {
-      "category": "분류",
-      "element": "요소",
-      "node": "장",
-      "patch": "변화 기록",
-      "storyline": "스토리라인"
+      "patch": "변화 기록"
     }
   },
   "relationGraph": {
@@ -1459,9 +1448,6 @@
   "reviewPanel": {
     "commentPlaceholder": "댓글 작성…",
     "empty": "이 범위에는 검토 항목이 없습니다.",
-    "filters": {
-      "all": "둘 다"
-    },
     "groupBy": {
       "flat": "없음"
     },
@@ -1479,10 +1465,8 @@
     "kickers": {
       "library": "작품 · 자료실",
       "stats": {
-        "element": "이 요소 · 상세 통계",
         "material": "이 자료 · 상세",
-        "none": "작품 · 상세 통계",
-        "storyline": "이 스토리라인 · 상세 통계"
+        "none": "작품 · 상세 통계"
       }
     },
     "stats": {
@@ -1502,14 +1486,10 @@
       "paragraphSentenceValue": "{{paragraphs}}문단 · {{sentences}}문장",
       "recent": "최근",
       "references": "참조",
-      "storyline": "스토리라인",
       "updated": "업데이트됨",
       "wordsValue": "{{count}}자",
       "writingProgress": "집필 진행률",
       "writtenTarget": "작성 / 목표"
-    },
-    "status": {
-      "draft": "초안"
     },
     "tabs": {
       "library": "자료실",
@@ -1620,7 +1600,6 @@
       "mcpAccess": {
         "automatic": "로컬 클라이언트에 MCP 접근을 자동으로 추가합니다. 설정을 복사하거나 터미널 명령을 실행할 필요가 없습니다.",
         "config": "연결 구성",
-        "connect": "{{client}} 연결",
         "connectAction": "연결",
         "copied": "복사했습니다. 외부 Agent의 MCP 설정에 추가하세요.",
         "copy": "MCP 구성 복사",
@@ -1636,8 +1615,7 @@
         "revokedWarning": "접근 권한을 취소했습니다. 클라이언트 구성이 바뀌었거나 업데이트할 수 없으므로 클라이언트에서 이 연결을 제거하세요.",
         "title": "외부 Agent 접근"
       },
-      "replayOnboarding": "첫 실행 가이드 다시 표시",
-      "title": "오른쪽 사이드바에서 작업을 수행하는 Agent."
+      "replayOnboarding": "첫 실행 가이드 다시 표시"
     },
     "agentLimits": {
       "desc": "대화의 각 턴에서 모델 호출 횟수를 제한합니다. 상한에 도달하면 해당 턴이 멈추며, 저장된 변경 사항은 유지됩니다. 설정 변경은 다음 턴부터 적용됩니다.",
@@ -2579,7 +2557,6 @@
     "below": "하위",
     "cellOff": "끔",
     "cellOn": "켬",
-    "entryCount_other": "항목 {{count}}개",
     "exitFill": "채우기 종료",
     "fill": "채우기",
     "fillLeft": "왼쪽 사이드바 채우기",

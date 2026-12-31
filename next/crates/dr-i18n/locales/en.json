@@ -84,7 +84,6 @@
     },
     "config": {
       "aria": "Model and reasoning settings",
-      "effort": "Effort · {{effort}}",
       "effortLabel": "Effort",
       "model": "Model",
       "modelUnavailable": "The selected model is absent from the current catalog. Choose another model.",
@@ -852,8 +851,6 @@
   },
   "leftSidebar": {
     "groups": {
-      "driftCount_one": "{{count}} idea",
-      "driftCount_other": "{{count}} ideas",
       "unaffiliated": "Unaffiliated"
     },
     "sort": {
@@ -906,8 +903,7 @@
     "scope": "Scope",
     "selectAll": "Select all",
     "selectNone": "Select none",
-    "title": "Export manuscript",
-    "untitledAct": "Untitled act"
+    "title": "Export manuscript"
   },
   "markdownFolderGuide": {
     "choose": "Choose folder…",
@@ -1326,7 +1322,6 @@
     "desc": "Your thoughts, intentions, habits and standing instructions for this work. You and the Agent can both edit it, and every conversation reads it. Story facts belong in elements, storylines and other objects.",
     "edit": "Edit",
     "empty": "No project memory yet.",
-    "enable": "Enable",
     "placeholder": "Write something to remember… ({{shortcut}} to save)",
     "save": "Save",
     "title": "Project memory"
@@ -1405,8 +1400,6 @@
     },
     "projectCount": "{{filtered}} / {{total}} books",
     "rail": {
-      "books_one": "{{count}} book",
-      "books_other": "{{count}} books",
       "library_one": "{{count}} book · {{words}} words",
       "library_other": "{{count}} books · {{words}} words"
     },
@@ -1456,11 +1449,7 @@
       "all": "All"
     },
     "kind": {
-      "category": "Category",
-      "element": "Element",
-      "node": "Chapter",
-      "patch": "Patch",
-      "storyline": "Storyline"
+      "patch": "Patch"
     }
   },
   "relationGraph": {
@@ -1475,9 +1464,6 @@
   "reviewPanel": {
     "commentPlaceholder": "Write a comment…",
     "empty": "No review items in this scope.",
-    "filters": {
-      "all": "Both"
-    },
     "groupBy": {
       "flat": "None"
     },
@@ -1495,10 +1481,8 @@
     "kickers": {
       "library": "Project · Library",
       "stats": {
-        "element": "This element · detailed stats",
         "material": "This material · Details",
-        "none": "Project · detailed stats",
-        "storyline": "This storyline · detailed stats"
+        "none": "Project · detailed stats"
       }
     },
     "stats": {
@@ -1518,14 +1502,10 @@
       "paragraphSentenceValue": "{{paragraphs}} paragraphs · {{sentences}} sentences",
       "recent": "Recent",
       "references": "References",
-      "storyline": "Storyline",
       "updated": "Updated",
       "wordsValue": "{{count}} words",
       "writingProgress": "Writing progress",
       "writtenTarget": "Written / target"
-    },
-    "status": {
-      "draft": "Draft"
     },
     "tabs": {
       "library": "Library",
@@ -1636,7 +1616,6 @@
       "mcpAccess": {
         "automatic": "Adds MCP access to your local client automatically. No configuration to copy or terminal command to run.",
         "config": "Connection configuration",
-        "connect": "Connect {{client}}",
         "connectAction": "Connect",
         "copied": "Copied. Add this configuration to your external agent’s MCP settings.",
         "copy": "Copy MCP configuration",
@@ -1652,8 +1631,7 @@
         "revokedWarning": "Access revoked. The client configuration changed or could not be updated; remove this connection in your client.",
         "title": "External agent access"
       },
-      "replayOnboarding": "Show the first-run guide again",
-      "title": "The agent in the right rail that can act."
+      "replayOnboarding": "Show the first-run guide again"
     },
     "agentLimits": {
       "desc": "Limits model calls in each conversation turn. At the limit, the turn stops; committed changes are kept. Changes apply to the next turn.",
@@ -2602,8 +2580,6 @@
     "below": "Below",
     "cellOff": "Off",
     "cellOn": "On",
-    "entryCount_one": "{{count}} entry",
-    "entryCount_other": "{{count}} entries",
     "exitFill": "Exit fill",
     "fill": "Fill",
     "fillLeft": "Fill left sidebar",

@@ -84,7 +84,6 @@
     },
     "config": {
       "aria": "Modell- und Denkeinstellungen",
-      "effort": "Aufwand · {{effort}}",
       "effortLabel": "Aufwand",
       "model": "Modell",
       "modelUnavailable": "Das gewählte Modell fehlt im aktuellen Katalog. Wähle ein anderes.",
@@ -852,8 +851,6 @@
   },
   "leftSidebar": {
     "groups": {
-      "driftCount_one": "{{count}} Idee",
-      "driftCount_other": "{{count}} Ideen",
       "unaffiliated": "Ohne Zuordnung"
     },
     "sort": {
@@ -906,8 +903,7 @@
     "scope": "Umfang",
     "selectAll": "Alles auswählen",
     "selectNone": "Auswahl aufheben",
-    "title": "Manuskript exportieren",
-    "untitledAct": "Unbenannter Akt"
+    "title": "Manuskript exportieren"
   },
   "markdownFolderGuide": {
     "choose": "Ordner auswählen…",
@@ -1326,7 +1322,6 @@
     "desc": "Deine Gedanken, Absichten, Gewohnheiten und dauerhaften Anweisungen zu diesem Werk. Du und Agent können sie bearbeiten; jedes Gespräch liest sie. Fakten der Geschichte gehören in Elemente, Handlungsstränge und andere Objekte.",
     "edit": "Bearbeiten",
     "empty": "Noch keine Projekterinnerungen.",
-    "enable": "Aktivieren",
     "placeholder": "Etwas zum Merken schreiben… ({{shortcut}} zum Speichern)",
     "save": "Speichern",
     "title": "Projektgedächtnis"
@@ -1405,8 +1400,6 @@
     },
     "projectCount": "{{filtered}} / {{total}} Bücher",
     "rail": {
-      "books_one": "{{count}} Buch",
-      "books_other": "{{count}} Bücher",
       "library_one": "{{count}} Buch · {{words}} Wörter",
       "library_other": "{{count}} Bücher · {{words}} Wörter"
     },
@@ -1456,11 +1449,7 @@
       "all": "Alle"
     },
     "kind": {
-      "category": "Kategorie",
-      "element": "Element",
-      "node": "Kapitel",
-      "patch": "Entwicklung",
-      "storyline": "Handlungsstrang"
+      "patch": "Entwicklung"
     }
   },
   "relationGraph": {
@@ -1475,9 +1464,6 @@
   "reviewPanel": {
     "commentPlaceholder": "Kommentar schreiben…",
     "empty": "Keine Prüfeinträge in diesem Bereich.",
-    "filters": {
-      "all": "Beides"
-    },
     "groupBy": {
       "flat": "Keine"
     },
@@ -1495,10 +1481,8 @@
     "kickers": {
       "library": "Projekt · Materialsammlung",
       "stats": {
-        "element": "Dieses Element · Detailstatistik",
         "material": "Dieses Material · Details",
-        "none": "Projekt · Detailstatistik",
-        "storyline": "Dieser Handlungsstrang · Detailstatistik"
+        "none": "Projekt · Detailstatistik"
       }
     },
     "stats": {
@@ -1518,14 +1502,10 @@
       "paragraphSentenceValue": "{{paragraphs}} Absätze · {{sentences}} Sätze",
       "recent": "Zuletzt",
       "references": "Referenzen",
-      "storyline": "Handlungsstrang",
       "updated": "Aktualisiert",
       "wordsValue": "{{count}} Wörter",
       "writingProgress": "Schreibfortschritt",
       "writtenTarget": "Geschrieben / Ziel"
-    },
-    "status": {
-      "draft": "Entwurf"
     },
     "tabs": {
       "library": "Materialsammlung",
@@ -1636,7 +1616,6 @@
       "mcpAccess": {
         "automatic": "Fügt dem lokalen Client automatisch MCP-Zugriff hinzu, ohne Konfiguration zu kopieren oder Terminalbefehle auszuführen.",
         "config": "Verbindungskonfiguration",
-        "connect": "{{client}} verbinden",
         "connectAction": "Verbinden",
         "copied": "Kopiert. Füge die Konfiguration den MCP-Einstellungen deines externen Agent hinzu.",
         "copy": "MCP-Konfiguration kopieren",
@@ -1652,8 +1631,7 @@
         "revokedWarning": "Zugriff widerrufen. Die Clientkonfiguration wurde geändert oder konnte nicht aktualisiert werden; entferne die Verbindung im Client.",
         "title": "Zugriff externer Agents"
       },
-      "replayOnboarding": "Einführung erneut anzeigen",
-      "title": "Der Agent in der rechten Leiste, der Aktionen ausführen kann."
+      "replayOnboarding": "Einführung erneut anzeigen"
     },
     "agentLimits": {
       "desc": "Begrenzt die Modellaufrufe pro Gesprächsrunde. Beim Erreichen des Limits stoppt die Runde; gespeicherte Änderungen bleiben erhalten. Die Einstellung gilt ab der nächsten Runde.",
@@ -2602,8 +2580,6 @@
     "below": "Darunter",
     "cellOff": "Aus",
     "cellOn": "An",
-    "entryCount_one": "{{count}} Eintrag",
-    "entryCount_other": "{{count}} Einträge",
     "exitFill": "Füllen beenden",
     "fill": "Füllen",
     "fillLeft": "Linke Seitenleiste füllen",

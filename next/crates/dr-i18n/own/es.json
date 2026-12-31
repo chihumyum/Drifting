@@ -1210,8 +1210,6 @@
     "below": "Debajo",
     "cellOff": "No",
     "cellOn": "Sí",
-    "entryCount_one": "{{count}} entrada",
-    "entryCount_other": "{{count}} entradas",
     "exitFill": "Salir de expandir",
     "fill": "Expandir",
     "fillLeft": "Expandir barra izquierda",

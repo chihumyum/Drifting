@@ -1198,8 +1198,6 @@
     "below": "Darunter",
     "cellOff": "Aus",
     "cellOn": "An",
-    "entryCount_one": "{{count}} Eintrag",
-    "entryCount_other": "{{count}} Einträge",
     "exitFill": "Füllen beenden",
     "fill": "Füllen",
     "fillLeft": "Linke Seitenleiste füllen",

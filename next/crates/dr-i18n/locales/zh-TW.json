@@ -84,7 +84,6 @@
     },
     "config": {
       "aria": "模型與推理設定",
-      "effort": "強度 · {{effort}}",
       "effortLabel": "強度",
       "model": "模型",
       "modelUnavailable": "目前目錄中沒有選取的模型，請選擇其他模型。",
@@ -836,8 +835,6 @@
   },
   "leftSidebar": {
     "groups": {
-      "driftCount_one": "{{count}} 個構想",
-      "driftCount_other": "{{count}} 個構想",
       "unaffiliated": "無歸屬"
     },
     "sort": {
@@ -890,8 +887,7 @@
     "scope": "範圍",
     "selectAll": "全選",
     "selectNone": "全部取消選取",
-    "title": "匯出書稿",
-    "untitledAct": "未命名幕"
+    "title": "匯出書稿"
   },
   "markdownFolderGuide": {
     "choose": "選擇資料夾…",
@@ -1310,7 +1306,6 @@
     "desc": "記錄你對這部作品的想法、意圖、習慣與長期指示。你與 Agent 都能編輯，每次對話都會讀取。故事事實請放在要素、故事線及其他物件中。",
     "edit": "編輯",
     "empty": "尚無作品記憶。",
-    "enable": "啟用",
     "placeholder": "寫下需要記住的事…（{{shortcut}} 儲存）",
     "save": "儲存",
     "title": "作品記憶"
@@ -1389,8 +1384,6 @@
     },
     "projectCount": "{{filtered}}／{{total}} 部作品",
     "rail": {
-      "books_one": "{{count}} 部作品",
-      "books_other": "{{count}} 部作品",
       "library_one": "{{count}} 部作品 · {{words}} 字",
       "library_other": "{{count}} 部作品 · {{words}} 字"
     },
@@ -1440,11 +1433,7 @@
       "all": "全部"
     },
     "kind": {
-      "category": "類目",
-      "element": "要素",
-      "node": "章節",
-      "patch": "演化記錄",
-      "storyline": "故事線"
+      "patch": "演化記錄"
     }
   },
   "relationGraph": {
@@ -1459,9 +1448,6 @@
   "reviewPanel": {
     "commentPlaceholder": "撰寫註解…",
     "empty": "此範圍內沒有審閱項目。",
-    "filters": {
-      "all": "兩者皆用"
-    },
     "groupBy": {
       "flat": "無"
     },
@@ -1479,10 +1465,8 @@
     "kickers": {
       "library": "作品 · 素材庫",
       "stats": {
-        "element": "此要素 · 詳細統計",
         "material": "此素材 · 詳情",
-        "none": "作品 · 詳細統計",
-        "storyline": "此故事線 · 詳細統計"
+        "none": "作品 · 詳細統計"
       }
     },
     "stats": {
@@ -1502,14 +1486,10 @@
       "paragraphSentenceValue": "{{paragraphs}} 段 · {{sentences}} 句",
       "recent": "近期",
       "references": "引用",
-      "storyline": "故事線",
       "updated": "已更新",
       "wordsValue": "{{count}} 字",
       "writingProgress": "寫作進度",
       "writtenTarget": "已寫／目標"
-    },
-    "status": {
-      "draft": "草稿"
     },
     "tabs": {
       "library": "素材庫",
@@ -1620,7 +1600,6 @@
       "mcpAccess": {
         "automatic": "自動為本機用戶端加入 MCP 存取，不必複製設定或執行終端機指令。",
         "config": "連線設定",
-        "connect": "連接 {{client}}",
         "connectAction": "連線",
         "copied": "已複製。請將設定加入外部 Agent 的 MCP 設定。",
         "copy": "複製 MCP 設定",
@@ -1636,8 +1615,7 @@
         "revokedWarning": "已撤銷存取。用戶端設定已變更或無法更新，請在用戶端移除此連線。",
         "title": "外部 Agent 存取"
       },
-      "replayOnboarding": "再次顯示初次使用導覽",
-      "title": "右側可執行操作的 Agent。"
+      "replayOnboarding": "再次顯示初次使用導覽"
     },
     "agentLimits": {
       "desc": "限制每輪對話中的模型呼叫次數。達到上限時本輪停止，已提交的變更保留。設定變更於下一輪對話生效。",
@@ -2579,7 +2557,6 @@
     "below": "下面",
     "cellOff": "關",
     "cellOn": "開",
-    "entryCount_other": "{{count}} 個條目",
     "exitFill": "退出鋪滿",
     "fill": "鋪滿",
     "fillLeft": "鋪滿左欄",

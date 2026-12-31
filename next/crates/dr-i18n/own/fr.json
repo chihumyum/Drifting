@@ -1210,8 +1210,6 @@
     "below": "Dessous",
     "cellOff": "Non",
     "cellOn": "Oui",
-    "entryCount_one": "{{count}} entrée",
-    "entryCount_other": "{{count}} entrées",
     "exitFill": "Quitter l’extension",
     "fill": "Étendre",
     "fillLeft": "Étendre le panneau gauche",

@@ -82,7 +82,6 @@
     },
     "config": {
       "aria": "模型与推理设置",
-      "effort": "强度 · {{effort}}",
       "effortLabel": "推理强度",
       "model": "模型",
       "modelUnavailable": "当前目录中没有已选模型，请选择其他模型。",
@@ -832,8 +831,6 @@
   },
   "leftSidebar": {
     "groups": {
-      "driftCount_one": "{{count}} 条构想",
-      "driftCount_other": "{{count}} 条构想",
       "unaffiliated": "未归属"
     },
     "sort": {
@@ -886,8 +883,7 @@
     "scope": "范围",
     "selectAll": "全选",
     "selectNone": "全不选",
-    "title": "导出成稿",
-    "untitledAct": "未命名卷"
+    "title": "导出成稿"
   },
   "markdownFolderGuide": {
     "choose": "选择文件夹…",
@@ -1305,7 +1301,6 @@
     "desc": "你对这部作品的想法、意图、习惯和长期指令。你和 Agent 都可以修改，每次对话都会读到；书中事实请写进要素、故事线等对象。",
     "edit": "编辑",
     "empty": "还没有项目记忆。",
-    "enable": "启用",
     "placeholder": "记下一条……（{{shortcut}} 保存）",
     "save": "保存",
     "title": "项目记忆"
@@ -1382,7 +1377,6 @@
     },
     "projectCount": "{{filtered}} / {{total}} 本",
     "rail": {
-      "books": "{{count}} 本",
       "library": "{{count}} 本 · {{words}}字"
     },
     "status": {
@@ -1431,11 +1425,7 @@
       "all": "全部"
     },
     "kind": {
-      "category": "分类",
-      "element": "要素",
-      "node": "章节",
-      "patch": "补丁",
-      "storyline": "故事线"
+      "patch": "补丁"
     }
   },
   "relationGraph": {
@@ -1450,9 +1440,6 @@
   "reviewPanel": {
     "commentPlaceholder": "写批注…",
     "empty": "此范围内没有审阅项目。",
-    "filters": {
-      "all": "全部"
-    },
     "groupBy": {
       "flat": "不分组"
     },
@@ -1470,10 +1457,8 @@
     "kickers": {
       "library": "全项目 · 素材库",
       "stats": {
-        "element": "本要素 · 详细统计",
         "material": "这份素材 · 详细统计",
-        "none": "本项目 · 详细统计",
-        "storyline": "本故事线 · 详细统计"
+        "none": "本项目 · 详细统计"
       }
     },
     "stats": {
@@ -1493,14 +1478,10 @@
       "paragraphSentenceValue": "{{paragraphs}} 段 · {{sentences}} 句",
       "recent": "最近",
       "references": "引用",
-      "storyline": "故事线",
       "updated": "更新",
       "wordsValue": "{{count}} 字",
       "writingProgress": "写作进度",
       "writtenTarget": "已写 / 目标"
-    },
-    "status": {
-      "draft": "草稿"
     },
     "tabs": {
       "library": "素材库",
@@ -1611,7 +1592,6 @@
       "mcpAccess": {
         "automatic": "自动添加到本机客户端的 MCP 配置。无需复制配置或运行终端命令。",
         "config": "连接配置",
-        "connect": "一键连接 {{client}}",
         "connectAction": "连接",
         "copied": "已复制。将配置添加到外部 Agent 的 MCP 设置中。",
         "copy": "复制 MCP 配置",
@@ -1627,8 +1607,7 @@
         "revokedWarning": "访问已撤销。客户端配置已被改动或无法写入，请在客户端移除这条连接。",
         "title": "外部 Agent 访问"
       },
-      "replayOnboarding": "重新显示首次引导",
-      "title": "右栏那位能动手的 Agent。"
+      "replayOnboarding": "重新显示首次引导"
     },
     "agentLimits": {
       "desc": "限制每轮对话中的模型调用次数。达到上限时本轮停止，已提交的改动保留。设置改动对下一轮对话生效。",
@@ -2570,7 +2549,6 @@
     "below": "下面",
     "cellOff": "关",
     "cellOn": "开",
-    "entryCount_other": "{{count}} 个条目",
     "exitFill": "退出铺满",
     "fill": "铺满",
     "fillLeft": "铺满左栏",
