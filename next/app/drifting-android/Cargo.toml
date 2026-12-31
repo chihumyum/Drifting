@@ -15,6 +15,12 @@ description = "The Drifting phone app (the Rust + GPUI rewrite), for Android tar
 [lib]
 crate-type = ["cdylib"]
 
+[features]
+default = []
+# The release client's identity (dr-platform's `RELEASE`), as on the desktop:
+# off in every build but `script/bundle-android --release-identity`.
+release-identity = ["dr-platform/release-identity"]
+
 # On any other target the library is empty, so the workspace still builds and
 # lints as a whole on macOS and Windows.
 [target.'cfg(target_os = "android")'.dependencies]
@@ -24,6 +30,7 @@ dr-i18n.workspace = true
 dr-platform.workspace = true
 dr-shell.workspace = true
 dr-ui.workspace = true
+dr-view-update.workspace = true
 futures.workspace = true
 gpui.workspace = true
 gpui-android.workspace = true
@@ -33,6 +40,3 @@ log.workspace = true
 # The TLS stack asks the system whether a server's certificate is good, and on
 # Android it must be told how to reach the system first.
 rustls-platform-verifier.workspace = true
-
-[dev-dependencies]
-dr-platform.workspace = true

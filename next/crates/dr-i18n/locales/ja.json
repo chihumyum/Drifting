@@ -272,6 +272,9 @@
     "trashEmpty": "最近削除したプロジェクトはありません。",
     "trashSub": "プロジェクトはここに 30 日間保管され、その後完全に削除されます。"
   },
+  "appUpdatePage": {
+    "open": "ダウンロード"
+  },
   "auth": {
     "back": "戻る",
     "backToSignIn": "ログインへ戻る",

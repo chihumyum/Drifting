@@ -2875,6 +2875,7 @@ dependencies = [
  "dr-platform",
  "dr-shell",
  "dr-ui",
+ "dr-view-update",
  "futures",
  "gpui",
  "gpui-android",

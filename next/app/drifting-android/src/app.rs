@@ -10,17 +10,13 @@ use std::path::{Path, PathBuf};
 
 use android_activity::AndroidApp;
 use dr_app::{OpeningLibrary, library, open_workspace, probe};
-use dr_platform::DeepLinks;
 use dr_platform::crash::CrashConfig;
+use dr_platform::{DeepLinks, Identity};
 use dr_shell::{Services, SettingsFile, ShellInfo};
 use gpui::{App, AppLifecyclePhase};
 
 use crate::system::Android;
 use crate::{activity, files, fonts, text_menu};
-
-// The phone app has no release build: the release identity owns the 0.1
-// client's keychain items and URL scheme.
-const _: () = assert!(!dr_platform::identity::RELEASE_BUILD);
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -62,7 +58,7 @@ fn keep_to_the_apps_folder(files: &Path) {
 }
 
 fn run(android: AndroidApp) {
-    let platform = dr_platform::Identity::current();
+    let platform = Identity::current();
     // Inside the app's folder: `files/<instance>`.
     let dirs = dr_platform::AppDirs::for_identity(platform).ok();
     let settings = match &dirs {
@@ -128,6 +124,7 @@ fn run(android: AndroidApp) {
             );
         }
         dr_app::views(platform, dirs.as_ref(), VERSION, cx);
+        tell_of_newer_versions(platform, cx);
         files::init(android.clone(), cx);
         text_menu::init(android.clone(), cx);
         activity::answer_back(android.clone(), cx);
@@ -137,6 +134,16 @@ fn run(android: AndroidApp) {
         open_workspace(cx);
         cx.activate(true);
     });
+}
+
+/// No store updates the app: it looks for a newer version itself and opens the
+/// page to get it from (`dr_platform::update::page`). A development build has
+/// nowhere to look, and says nothing of it.
+fn tell_of_newer_versions(platform: &'static Identity, cx: &mut App) {
+    let service = dr_view_update::Service::that_opens_a_page(platform, VERSION);
+    if service.updater.is_ok() {
+        dr_view_update::init(service, cx);
+    }
 }
 
 /// Android may end an app it has put away at any moment and tells it nothing:

@@ -15,7 +15,9 @@
 //!   refused, nothing is kept, and each is said: in Settings always, in the
 //!   notification center when the file itself was wrong;
 //! - a bundle of another version is not installed at quit, and the next
-//!   launch says so.
+//!   launch says so;
+//! - an Android phone is told of a newer version, once, and its button opens
+//!   the page it is given out on.
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -28,12 +30,12 @@ use dr_platform::update::fetch::fake_server::{FakeServer, Serve, refused_base};
 use dr_platform::update::install::test_bundles::{archive_of, write_app};
 use dr_platform::update::signature::test_keys::TestKey;
 use dr_platform::update::{
-    Downloads, Problem, Target, UpdateFetch, Updater, UpdaterConfig, UrlPolicy,
+    Downloads, Page, Pages, Problem, Target, UpdateFetch, Updater, UpdaterConfig, UrlPolicy,
 };
 use dr_shell::notifications::{Notice, Notifications, Source};
 use dr_shell::strings::{t, tf};
 use dr_shell::{Services, SettingsFile, ShellInfo, Workspace};
-use dr_view_update::{Install, Schedule, Service, Status, Updates};
+use dr_view_update::{Channel, Install, Schedule, Service, Status, Updates};
 use gpui::{App, TestAppContext, VisualTestContext};
 use semver::Version;
 
@@ -148,7 +150,9 @@ impl Env {
         .unwrap();
         let reopened = self.reopened.clone();
         Service {
-            updater: Ok(Arc::new(Updater::new(config, fetch).unwrap())),
+            updater: Ok(Channel::Installs(Arc::new(
+                Updater::new(config, fetch).unwrap(),
+            ))),
             downloads: Some(Downloads::in_data(self.data.path())),
             current: v(current),
             install: Install::Bundle {
@@ -715,4 +719,78 @@ fn the_library_failure_pages_button_finishes_the_update(cx: &mut TestAppContext)
     press(cx);
     assert_eq!(env.installed_marker(), "v0.2.1");
     assert_eq!(*env.reopened.borrow(), std::slice::from_ref(&env.bundle));
+}
+
+#[gpui::test]
+fn a_phone_is_told_of_a_newer_version_and_opens_its_page(cx: &mut TestAppContext) {
+    const NEWS: &str = "/releases/latest/download/android.json";
+    let server = FakeServer::start();
+    let fetch = UpdateFetch::new(
+        UrlPolicy::AllowLocal,
+        "Drifting test",
+        Duration::from_millis(500),
+    )
+    .unwrap();
+    let pages = Pages::new(server.url(NEWS), v("0.2.0"), UrlPolicy::AllowLocal, fetch);
+    let service = Service {
+        updater: Ok(Channel::Opens(Arc::new(pages))),
+        downloads: None,
+        current: v("0.2.0"),
+        install: Install::Nowhere,
+        schedule: MANUAL,
+    };
+    let cx = start(cx, service);
+
+    // The newest release has no Android package.
+    server.serve(NEWS, Serve::Status(404));
+    check(cx);
+    assert_eq!(status(cx), Status::UpToDate);
+    assert!(notices(cx).is_empty());
+
+    let publish = |version: &str| {
+        let url = format!("https://drifting.cc/#{version}");
+        let news = serde_json::json!({ "version": version, "url": url });
+        server.serve(NEWS, Serve::Bytes(news.to_string().into_bytes()));
+        Page {
+            version: v(version),
+            url,
+        }
+    };
+    let page = publish("0.2.1");
+    check(cx);
+    check(cx);
+    assert_eq!(status(cx), Status::Offered(page.clone()));
+    let available = |version: &'static str| {
+        move |cx: &App| {
+            tf(
+                cx,
+                keys::notifications::app_update::AVAILABLE,
+                &[("version", &version)],
+            )
+        }
+    };
+    assert_eq!(words(cx), say(cx, available("0.2.1")));
+    let told = notices(cx);
+    assert_eq!(told.len(), 1, "once, however often it is asked");
+    assert_eq!(told[0].text, words(cx));
+    let action = told[0].action.clone().expect("a button");
+    assert_eq!(
+        action.label,
+        say(cx, |cx| t(cx, keys::app_update_page::OPEN))
+    );
+    cx.update(|window, cx| (action.run)(told[0].id, window, cx));
+    assert_eq!(cx.opened_url(), Some(page.url));
+
+    // A newer one still takes its place.
+    publish("0.2.2");
+    check(cx);
+    let told = notices(cx);
+    assert_eq!(told.len(), 1);
+    assert_eq!(told[0].text, say(cx, available("0.2.2")));
+
+    // Asked without a connection, it says so and forgets nothing.
+    server.serve(NEWS, Serve::Status(503));
+    check(cx);
+    assert_eq!(status(cx), Status::Failed(Problem::Server));
+    assert_eq!(notices(cx).len(), 1);
 }

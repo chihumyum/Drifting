@@ -277,6 +277,9 @@
     "trashEmpty": "Nenhum projeto excluído recentemente.",
     "trashSub": "Os projetos ficam aqui por 30 dias e depois são excluídos permanentemente."
   },
+  "appUpdatePage": {
+    "open": "Baixar"
+  },
   "auth": {
     "back": "Voltar",
     "backToSignIn": "Voltar para entrar",

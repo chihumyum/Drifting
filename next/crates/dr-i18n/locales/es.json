@@ -277,6 +277,9 @@
     "trashEmpty": "No hay proyectos eliminados recientemente.",
     "trashSub": "Los proyectos se guardan aquí 30 días y después se eliminan definitivamente."
   },
+  "appUpdatePage": {
+    "open": "Descargar"
+  },
   "auth": {
     "back": "Volver",
     "backToSignIn": "Volver a iniciar sesión",

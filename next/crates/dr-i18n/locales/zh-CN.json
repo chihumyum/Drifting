@@ -267,6 +267,9 @@
     "trashEmpty": "最近没有删除的项目。",
     "trashSub": "项目在这里保留 30 天，到期后自动永久删除。"
   },
+  "appUpdatePage": {
+    "open": "前往下载"
+  },
   "auth": {
     "back": "返回",
     "backToSignIn": "返回登录",

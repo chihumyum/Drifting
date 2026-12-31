@@ -7,8 +7,10 @@
 //! records the identity the 0.1 Tauri client already owns, which the
 //! hand-over adopts unchanged (docs/rust-rewrite/foundations/f7-platform.md):
 //! only a build with this crate's `release-identity` feature runs under it,
-//! and only the release workflow turns that on (through the app's feature of
-//! the same name). `cargo xtask check` keeps it out of every default
+//! and only the release builds turn that on, through the apps' features of
+//! the same name: the desktop's release workflow, and the phone apps' two
+//! commands (`script/bundle-android --release-identity`,
+//! `script/release-ios`). `cargo xtask check` keeps it out of every default
 //! feature and of CI; `cargo xtask check-binary` tells the two builds apart
 //! by [`BUILD_MARKER`]; the debug bridge and hot reload refuse to compile
 //! into a build that has it ([`RELEASE_BUILD`]).
@@ -165,14 +167,20 @@ mod tests {
     const BUNDLE_SCRIPT: &str = include_str!("../../../script/bundle-mac");
     const INSTALLER_SCRIPT: &str = include_str!("../../../script/windows/drifting.nsi");
     const WINDOWS_BUNDLE_SCRIPT: &str = include_str!("../../../script/bundle-windows.ps1");
+    const ANDROID_BUNDLE_SCRIPT: &str = include_str!("../../../script/bundle-android");
+    const IOS_RELEASE_SCRIPT: &str = include_str!("../../../script/release-ios");
 
-    fn shell_value(name: &str) -> &'static str {
+    fn value_in(script: &'static str, name: &str) -> &'static str {
         let prefix = format!("{name}=");
-        BUNDLE_SCRIPT
+        script
             .lines()
             .find_map(|line| line.trim().strip_prefix(prefix.as_str()))
-            .unwrap_or_else(|| panic!("script/bundle-mac sets {name}"))
+            .unwrap_or_else(|| panic!("the bundle script sets {name}"))
             .trim_matches('"')
+    }
+
+    fn shell_value(name: &str) -> &'static str {
+        value_in(BUNDLE_SCRIPT, name)
     }
 
     fn nsis_default(name: &str) -> &'static str {
@@ -278,6 +286,37 @@ mod tests {
         assert_eq!(nsis_default("PUBLISHER"), DEVELOPMENT.publisher);
         // The installer never names the release bundle id itself.
         assert!(!INSTALLER_SCRIPT.contains(&format!("\"{}\"", RELEASE.bundle_id)));
+    }
+
+    /// The same two rules for the Android package's script.
+    #[test]
+    fn the_android_script_carries_the_release_identity_behind_its_switch() {
+        let value = |name| value_in(ANDROID_BUNDLE_SCRIPT, name);
+        assert_eq!(value("BUNDLE_ID"), DEVELOPMENT.bundle_id);
+        assert_eq!(value("APP_NAME"), DEVELOPMENT.product_name);
+        assert_eq!(value("URL_SCHEME"), DEVELOPMENT.url_scheme);
+        assert_eq!(value("RELEASE_BUNDLE_ID"), RELEASE.bundle_id);
+        assert_eq!(value("RELEASE_APP_NAME"), RELEASE.product_name);
+        assert_eq!(value("RELEASE_URL_SCHEME"), RELEASE.url_scheme);
+        let (before, behind) = ANDROID_BUNDLE_SCRIPT
+            .split_once("\nif [[ -n \"$release_identity\" ]]; then\n")
+            .expect("the switch");
+        for used in ["BUNDLE_ID=$RELEASE_BUNDLE_ID", "features=release-identity"] {
+            assert!(!before.contains(used) && behind.contains(used), "{used}");
+        }
+        let code = |l: &&str| !l.trim_start().starts_with('#') && l.contains(RELEASE.bundle_id);
+        assert_eq!(ANDROID_BUNDLE_SCRIPT.lines().filter(code).count(), 1);
+    }
+
+    /// The iPhone's makes nothing else; its development builds are `cargo
+    /// xtask ios`'s.
+    #[test]
+    fn the_ios_release_script_carries_the_release_identity() {
+        let value = |name| value_in(IOS_RELEASE_SCRIPT, name);
+        assert_eq!(value("readonly BUNDLE_ID"), RELEASE.bundle_id);
+        assert_eq!(value("readonly APP_NAME"), RELEASE.product_name);
+        assert_eq!(value("readonly URL_SCHEME"), RELEASE.url_scheme);
+        assert!(IOS_RELEASE_SCRIPT.contains("--features release-identity"));
     }
 
     /// The release identity is in the two bundle scripts' code once each,

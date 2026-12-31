@@ -4,7 +4,7 @@
 
 `next/app/drifting-ios` 是第二个可执行程序，和桌面的 `next/app/drifting` 用同一套库、同步、编辑器和界面。两边一样的装配（开库、同步、挂界面）在 `next/crates/dr-app`；只有一边有的留在各自的程序里。
 
-现在只有开发身份（`cc.drifting.next.dev`，链接 `drifting-next-dev:`），没有发布版：`release-identity` 一开就编不过。
+平时打的是开发版（`cc.drifting.next.dev`，链接 `drifting-next-dev:`，「Drifting Next」）；正式版（`cc.drifting.client`，「Drifting」）用一条单独的命令打，走 TestFlight 和 App Store（作者 2027-01-01），见「正式包」。要 iOS 16 及以上的 iPhone。
 
 ## 在模拟器里跑
 
@@ -42,6 +42,52 @@ cargo xtask ios --phone --release --build-only  # 只出签好名的包（手机
 - 和 `simctl` 一样，`devicectl` 直接调系统目录里的，不走 `xcrun`。
 - `--seed`、`--debug-bridge` 只在模拟器上有：它们用的是 Mac 上的文件夹，手机够不着。
 - 数据在手机上应用自己的容器里，再装一次是覆盖升级，书还在；删掉应用就没了。
+
+## 正式包
+
+```bash
+cd next
+export DRIFTING_SENTRY_DSN="$(gh variable get DRIFTING_SENTRY_DSN)"
+script/release-ios                    # 出 target/ios-release/Drifting_<版本>.ipa，签好名，等着上传
+script/release-ios --unsigned         # 没有证书也能跑：除了签名和打 .ipa，别的都做、都查
+script/release-ios --simulator        # 同一个应用的模拟器版，用来看一眼
+script/release-ios --build-number 5900.1   # 同一个版本再传一次，编号要比上次大
+```
+
+命令只在本机出文件，不上传。上传用 Xcode 自带的 Transporter，或者 `xcrun altool --upload-app`。
+
+- **只从提交打。** 有没提交的改动、版本号带 `-dev`、历史没拉全、缺证书或描述文件，都在编译以前就停，并说缺什么。
+- **编号**（`CFBundleVersion`）默认是提交的总数。App Store Connect 里同一个版本的同一个编号只收一次。
+- **和开发包不一样的：** 着色器是编好的，图标是桌面那套分层图标（带商店要的大图、深色和染色的样子），官方服务的地址编在里面（和安卓的正式包读同一份 `script/official-service.env`），发布配置和桌面发布的包一样。
+- 带符号的 `Drifting.app.dSYM` 放在旁边，自己留着，崩溃报告靠它翻回函数名。
+
+### 签名要的两样
+
+| 什么 | 在哪 | 怎么来 |
+| --- | --- | --- |
+| Apple Distribution 证书和私钥 | 单独的钥匙串 `~/Library/Keychains/drifting-release.keychain-db`；它的密码在登录钥匙串里，名字叫「Drifting iOS release keychain」。单独放，是为了打包时不弹密码框 | 私钥 2027-01-01 在本机生成，申请文件（CSR）传到苹果后台换证书，再 `security import <下载的>.cer -k ~/Library/Keychains/drifting-release.keychain-db` |
+| App Store Connect 描述文件，写着 `cc.drifting.client` 和上面那张证书 | `~/Library/Developer/Xcode/UserData/Provisioning Profiles/` | 苹果后台 Profiles → Distribution → App Store Connect，下载后放进去 |
+
+都是一年到期。和安卓的钥匙不同，**丢了不要紧**：重新申请一张就行，已经装上的人不受影响。
+
+应用要的权限写在 `app/drifting-ios/Release.entitlements`，现在只有自己是谁、自己的钥匙串、TestFlight。以后要加（比如推送），先在苹果后台给 App ID 打开、重做描述文件，再写进这个文件；描述文件没给的，命令会停下来说是哪一项。
+
+### 商店会退包的，打包时先查
+
+`script/release-ios` 每次都查，有一条不对就停：
+
+- 身份是正式的，没有调试桥和热重载，着色器是编好的，认得官方服务；
+- 只有 arm64；程序里写的最低系统版本和 `Info.plist` 一致；
+- 只链接系统公开的框架；
+- 苹果要求说明理由的那几类系统调用（文件时间、启动时间、磁盘空间、偏好设置、键盘列表），用到的在隐私清单里都有；
+- 图标里有商店要的 1024 像素大图。
+
+另外几样是写死在包里的：
+
+- **隐私清单** `app/drifting-ios/resources/PrivacyInfo.xcprivacy`。写的是正式版真的会收的八样（姓名、邮箱、用户 ID、图片、作者写的内容、反馈、崩溃、诊断摘要），都不用来追踪。**改了收集的东西，要同时改这里、`PRIVACY.md` 和 App Store Connect 里的隐私问答。**
+- **两句权限说明**，九种语言（`resources/<语言>.lproj`）：连局域网（作者自己填的模型服务）、往「照片」里存图（分享面板里的「存储图像」）。后一句没有的话，点「存储图像」系统会直接结束应用。相机、麦克风、位置都不用，所以没有。
+- **加密**：`ITSAppUsesNonExemptEncryption` 写的是「否」。应用连 HTTPS 用的是自己带的加密库、标准算法，苹果只有在**法国**上架时才要另外的申报（[苹果的说明](https://developer.apple.com/help/app-store-connect/reference/app-information/export-compliance-documentation-for-encryption)）。所以上架地区先不勾法国；要勾，先向法国的 ANSSI 申报，把回执传上去，再改这一项。
+- **最低 iOS 16**（2027-01-01 从 15 改的）：选字菜单用的 `UIEditMenuInteraction` 是 16 才有的，在 15 上一选字就会崩。
 
 ### 用桥操作
 
@@ -168,6 +214,6 @@ iOS 在识别器要开始的那一刻，会去问手指按着的那个视图同�
 - 选中文字的把手是自己做的（见 [phone.md](phone.md)），没有系统的放大镜。
 - 接上实体键盘时快捷键不起作用（GPUI 在 iOS 上不发按键）。
 - 日志只到标准错误，手机上看不到；要文件就在模拟器里带 `DRIFTING_LOG_FILE=1`。
-- 启动画面是系统底色。图标有了（`app/drifting-ios/icons`），没有深色和染色的样子：那要 Xcode 编的图标资源。
+- 启动画面是系统底色。开发包的图标（`app/drifting-ios/icons`）没有深色和染色的样子，正式包有。
 - 只有竖屏。横过来排得开（试过），但左右两边的刘海没有让开，也没人设计过，所以先在 `Info.plist` 里关了。只装 iPhone 形态，iPad 上是放大的手机窗口。
 - 同步、登录、Agent 的网络请求没有在手机上用真账号试过。

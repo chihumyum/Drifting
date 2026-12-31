@@ -606,6 +606,9 @@
     "usedIn_other": "My module · used in {{count}} projects",
     "wide": "Wide"
   },
+  "appUpdatePage": {
+    "open": "Download"
+  },
   "phone": {
     "closeAllTabs": "Close All",
     "format": "Format",

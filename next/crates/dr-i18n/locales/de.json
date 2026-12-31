@@ -272,6 +272,9 @@
     "trashEmpty": "Keine kürzlich gelöschten Projekte.",
     "trashSub": "Projekte bleiben hier 30 Tage und werden dann endgültig gelöscht."
   },
+  "appUpdatePage": {
+    "open": "Herunterladen"
+  },
   "auth": {
     "back": "Zurück",
     "backToSignIn": "Zurück zur Anmeldung",

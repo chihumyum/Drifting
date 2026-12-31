@@ -593,6 +593,9 @@
     "usedIn_other": "マイモジュール · {{count}}件のプロジェクトで使用",
     "wide": "広い"
   },
+  "appUpdatePage": {
+    "open": "ダウンロード"
+  },
   "phone": {
     "closeAllTabs": "すべて閉じる",
     "format": "書式",

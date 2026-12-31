@@ -2,9 +2,9 @@
 
 2026-12-26 起在 `main` 上（作者：「安卓的也合到main，以后都在main上干。」），原来在分支 `spike/android`。手机版长什么样、手势怎么算在 [phone.md](phone.md)；这一页讲它怎么在安卓上跑起来。
 
-`next/app/drifting-android` 是第三个可执行程序，和桌面、iPhone 用同一套库、同步、编辑器和界面。只有开发身份（`cc.drifting.next.dev`），没有发布版。
+`next/app/drifting-android` 是第三个可执行程序，和桌面、iPhone 用同一套库、同步、编辑器和界面。平时打的是开发版（`cc.drifting.next.dev`，「Drifting Next」）；正式版（`cc.drifting.client`，「Drifting」）用一条单独的命令打，两个能装在同一台手机上。
 
-写字、翻章、开左右栏、按返回都能用，在一台安卓 16 的真机上逐项试过。还不能交给别人用，差的在下面「离正式版还差什么」。
+**不上应用商店，自己发 APK**（作者 2027-01-01：「安卓自己发apk」），放在 GitHub Release 里，和桌面的包一起。怎么打、钥匙在哪、有新版怎么告诉用户，见「正式包」。支持安卓 11 及以上的手机。
 
 ## 用的是哪份代码
 
@@ -50,7 +50,7 @@ GPUI 官方还没有安卓后端。我们把上游一个还没人评审的 PR �
 作者自己写明没做的：无障碍、文件选择和保存、密码保存、从链接打开应用、多窗口、重启、保持亮屏、安卓 8–10 上的键盘高度。读代码另外看出来的：
 
 - 打开网址失败时，网址原文会写进系统日志（`platform.rs` 的 `open_url`）。登录链接这类东西不该进日志，我们那份已经改成只写错误。
-- 应用在前台时，每次屏幕刷新都叫醒一次主循环，不管有没有东西要画。画不画由 GPUI 决定，但叫醒本身费电。
+- 应用在前台时，每次屏幕刷新都叫醒一次主循环，不管有没有东西要画。画不画由 GPUI 决定，但叫醒本身费电。2027-01-01 改了：连着八次没有东西可画，就改成每秒问十次；手指、按键、定时器、任务一来，下一次刷新就照常（`gpui-android` 的 `pace.rs`）。
 - 安卓 13 起系统表情字体是 COLR v1 格式，它画不出来，会跳过。
 - 光标在屏幕上的位置不告诉输入法，悬浮式的候选窗可能摆不准。
 - 返回键走的是老办法（`KEYCODE_BACK`）。目标版本一升到 36，系统改用新的返回手势，这条路就收不到了，所以现在只能停在 35。
@@ -59,6 +59,8 @@ GPUI 官方还没有安卓后端。我们把上游一个还没人评审的 PR �
 - 作者只在一台三星 A50（安卓 11）和模拟器上试过；高通显卡、平板、折叠屏、实体键盘都没试。
 
 ## 怎么构建
+
+### 开发包
 
 不用 Gradle，也不用打开 Android Studio。要有：安卓 SDK（build-tools 31 以上、`platforms/android-35`）、NDK、JDK 11 以上、`rustup target add aarch64-linux-android`、`next/.cache/fonts` 里的字体。
 
@@ -69,7 +71,7 @@ adb install -r "target/android/release/Drifting Next.apk"
 adb shell am start -n cc.drifting.next.dev/cc.drifting.next.MainActivity
 ```
 
-- 只出 arm64。身份是 `cc.drifting.next.dev`，没有发布身份的开法。
+- 只出 arm64。身份是 `cc.drifting.next.dev`。
 - 签名是本机第一次打包时生成的调试钥匙，在仓库外（`~/.android/drifting-next-dev.keystore`，或 `DRIFTING_ANDROID_KEYSTORE`）。换一台电脑打的包装不上去，要先卸载。
 - 三样东西第一次打包时下载，按写死的 SHA-256 核对：`rustls` 问安卓「这张证书能不能信」用的那个类（10 KB，官方仓库），它依赖的 Kotlin 标准库，和点阵的 Noto Color Emoji 2.057（10.7 MB，OFL 1.1，Google 官方仓库）。
 - 往里放一个合成的书库（包是 `debuggable` 的）：
@@ -81,6 +83,52 @@ adb shell run-as cc.drifting.next.dev cp -r /data/local/tmp/library files/cc.dri
 ```
 
 - 模拟器上只能用 release：wgpu 在 debug 构建里给显存对象起名字，模拟器的显卡驱动会因此崩掉。
+
+### 正式包
+
+```bash
+cd next
+DRIFTING_SENTRY_DSN="$(gh variable get DRIFTING_SENTRY_DSN)" script/bundle-android --release-identity
+```
+
+出三个文件，在 `target/android/dist/`：
+
+| 文件 | 给谁 |
+| --- | --- |
+| `Drifting_<版本>_android_arm64.apk` | 传到 GitHub Release，用户下载安装 |
+| `android.json` | 传到同一个 Release，已经装着的应用靠它知道有新版 |
+| `Drifting_<版本>_android_arm64.so` | 自己留着：带符号的库，崩溃报告里的地址靠它翻回函数名 |
+
+- **只从提交打。** 有没提交的改动、版本号带 `-dev`、历史没拉全、找不到钥匙，都在开始编译以前就停，并说缺什么。
+- **版本。** 给人看的是 `Cargo.toml` 里的版本；系统比大小用的 `versionCode` 是提交的总数，只会越来越大。装着新的，系统不让换回旧的。
+- **编进去的。** 官方服务的地址（`script/official-service.env`，iPhone 的正式包读同一份），所以能登录、能同步；`DRIFTING_SENTRY_DSN` 没设就不发崩溃报告。开发包里两样都没有。
+- **打完自己查一遍**（`script/check-android-package --release-identity`）：身份、版本、不可调试、签名是不是那一把钥匙、认不认得官方服务、有没有混进调试桥和热重载。
+
+#### 签名的钥匙
+
+安卓认的是钥匙：**手机上装着的应用，只收同一把钥匙签的新版。钥匙丢了，已经装上的人就再也升不了级，只能卸载重装；没登录同步的，书也跟着没了。** 被别人拿到，别人就能做出能盖掉它的包。
+
+- 钥匙是 `~/.android/drifting-release.keystore`，2027-01-01 在作者的 Mac 上生成，只有本人能读，不在仓库里，也没有传到任何地方。
+- 密码是随机的，存在 Mac 的钥匙串里，名字叫「Drifting Android release key」，账户 `drifting`。打包时自己去取，不显示、不进日志。
+- 是哪一把，由证书的 SHA-256 认：`d3a90e73…c1146`，全文在 `script/check-android-package`。换了钥匙，这道检查会停。
+- 命令从不自己生成正式钥匙，找不到就停。
+
+**备份要作者自己做，两样缺一不可：**
+
+1. 把 `~/.android/drifting-release.keystore` 拷到另外两个地方，比如一个 U 盘和密码管理器的附件。
+2. 打开「钥匙串访问」，搜「Drifting Android release key」，双击，勾「显示密码」，把密码记进密码管理器。
+
+换一台电脑打包：把钥匙文件放回原处，密码存进那台的钥匙串，或者放进环境变量 `DRIFTING_ANDROID_RELEASE_PASSWORD`。
+
+#### 有新版怎么知道
+
+没有商店替它升级，应用自己问，问法和桌面一样：打开以后问一次，每天问一次，设置 → 关于里能手动查。有新版就来一条通知「有新版本」，点「前往下载」在浏览器里下载，用户自己装上，书和设置都在。同一个版本只提醒一次。
+
+- 它读的是 `https://github.com/chihumyum/Drifting/releases/latest/download/android.json`，里面只有版本号和下载地址；地址不是我们自己的（这个仓库的 Release，或 `drifting.cc`）就不认。
+- **不能写进桌面的 `update.json`**：那里必须正好是三个桌面平台，多一个少一个，老客户端都会报错（[release-handover.md](release-handover.md)）。
+- **以后每个 Release 都要带着 `android.json`，哪怕那一版没有新的安卓包**（把上一版的那份原样再传一次）。GitHub 的 `latest` 只指最新的那个 Release，里面没有这个文件，应用就当没有新版。
+- 换下载地址（比如改成官网的一页），改那一版的 `android.json` 就行，不用动应用。
+- 不替用户下载和安装：那要申请「安装未知应用」的权限，应用市场以外的包本来就让人警惕，不值得。
 
 ## 外壳
 
@@ -185,14 +233,26 @@ adb shell run-as cc.drifting.next.dev cp -r /data/local/tmp/library files/cc.dri
 | 从文件夹导入 Skill | 只能选 `.zip`。安卓的选文件和选文件夹是两个界面，不能同时给 | 我们，要的话可以先问一句 |
 | 表情的样子 | 是我们自带的一份点阵表情，和手机自己的不一样，放得很大会糊 | 上游的上游：画字的 `swash` 不认 COLR v1 |
 | 读屏（无障碍） | 没有 | 上游 |
-| 安卓 8–10 的键盘高度 | 上游写明不对 | 上游 |
+| 安卓 8–10 | 装不上。键盘的高度在这几版上报不出来，也没有人跑过，所以从 11 起（2027-01-01）。以后验过了可以放低，反过来就会丢下已经装上的人 | 上游，再加一台老手机 |
 
 没有验的：登录官方服务和同步（不许登录）、和真的模型对话、后台被限制时的同步、平板和折叠屏、联发科和三星的芯片、耗电。
 
 ## 离正式版还差什么
 
-1. **上架要的：** 正式签名、发布身份、商店账号和资料。目标版本要跟着商店的要求走；升到 36 以前，得先换掉返回键的接法。
-2. **没有验的那几样**，尤其是真的登录和同步。
+2027-01-01 起能打正式包了。原来写在这里的逐条看过：
+
+| 什么 | 现在 |
+| --- | --- |
+| 正式签名、发布身份 | 有了，见「正式包」 |
+| 商店账号和资料、跟着商店要求走的目标版本 | 不上商店，不用了。目标版本停在 35；哪天要升 36，先换掉返回键的接法 |
+| 真的登录和同步 | 用本机的服务试过没有，见「没有验的」；官方服务要作者自己登录一次 |
+| 前台空着也费电 | 改了，见上面「读出来的毛病」 |
+| 安卓 8–10 的键盘高度 | 不支持这几版 |
+| 光标的位置不告诉输入法 | 没改。影响的是浮在光标旁边的候选窗，接实体键盘或用浮动键盘时才有；候选在键盘自己条上的不受影响 |
+| 读屏 | 没有，等上游 |
+| 日文、韩文键盘 | 见「真的跑过什么」 |
+
+还差的，都不是写代码：作者备份钥匙；上传到 Release；用真账号登录、同步一次。
 
 ## 上游的情况
 
@@ -219,8 +279,9 @@ adb shell run-as cc.drifting.next.dev cp -r /data/local/tmp/library files/cc.dri
 ```bash
 script/bundle-android --lint
 script/check-android-package "target/android/release/Drifting Next.apk"
+script/check-android-package --release-identity target/android/dist/Drifting_<版本>_android_arm64.apk
 ```
 
-第一条是对安卓那部分的 Clippy，编译器从 NDK 里取。它放过 `missing_const_for_thread_local`：这一条只在安卓目标上误报，那行本来就写成了 const。第二条看打好的包：身份只是开发版，签过名，只有一个 arm64 的库，库和字体都按 16 KB 的页对齐（页是 16 KB 的手机不认别的），库里没有调试桥和热重载。
+第一条是对安卓那部分的 Clippy，编译器从 NDK 里取。它放过 `missing_const_for_thread_local`：这一条只在安卓目标上误报，那行本来就写成了 const。第二条看打好的包：身份对不对，签过名，只有一个 arm64 的库，库和字体都按 16 KB 的页对齐（页是 16 KB 的手机不认别的），库里没有调试桥和热重载。
 
 CI 是 `next.yml` 里的 `next / android`，在 Linux 上从头跑这两条，中间打一次 release 包。包不留下来：签名是当场生成、用完就扔的，已经装着这个应用的手机不收别的签名。它不启动应用，手感和系统界面还是要在手机上看。

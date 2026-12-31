@@ -592,6 +592,9 @@
     "usedIn_other": "我的模組 · 用在 {{count}} 個專案",
     "wide": "寬"
   },
+  "appUpdatePage": {
+    "open": "前往下載"
+  },
   "phone": {
     "closeAllTabs": "全部關閉",
     "format": "格式",

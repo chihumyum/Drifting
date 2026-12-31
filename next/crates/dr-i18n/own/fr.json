@@ -617,6 +617,9 @@
     "usedIn_other": "Mon module · dans {{count}} projets",
     "wide": "Large"
   },
+  "appUpdatePage": {
+    "open": "Télécharger"
+  },
   "phone": {
     "closeAllTabs": "Tout fermer",
     "format": "Format",

@@ -272,6 +272,9 @@
     "trashEmpty": "No recently deleted projects.",
     "trashSub": "Projects stay here for 30 days and are then permanently deleted."
   },
+  "appUpdatePage": {
+    "open": "Download"
+  },
   "auth": {
     "back": "Back",
     "backToSignIn": "Back to sign in",
