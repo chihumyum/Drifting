@@ -3,32 +3,32 @@
     "file": ".driftingbook: CBOR envelope around a payload v2 snapshot package, its commit marker and asset variants",
     "import": "validated as a restore; every row id replaced; reducer state replayed as local authored change-sets; one transaction",
     "sourceSha256": {
-      "docs/book-transfer.md": "aafff42fe838e41ce25ee23e75f261c872ac30b89200b6e8b190eb0564f34121",
+      "docs/book-transfer.md": "77bc33f0a567f5a268267614bce6ace45352c80c266cbab651f8a9b708d79a63",
       "scripts/generate-book-transfer-evidence.mjs": "282ea7789f13deacedc66aaa3c4e0d4321a2ea5ed5dec943aa94b74059e94a04",
       "src-tauri/src/book_transfer.rs": "1b4d83ed69ed663e4a36a793f157792207fd6e42a4be18e62c3c418d0624391d",
-      "src/renderer/components/topBars/UserMenu.tsx": "a9a33a92024e5c1090384efd11c5a2fa56cf0fd993a361ef23bed3505d136faa",
-      "src/renderer/platform/tauri.test.ts": "5c0d54308129a63d5c7e77fe27a711921fc9b147e3ebfe6aec20e2e42a562544",
+      "src/renderer/components/topBars/UserMenu.tsx": "f420969e7cb7bbba7f5e0eb242b4f8e35c575f05a36b292b7d2fe8778a6aceac",
+      "src/renderer/platform/tauri.test.ts": "b1a726a8c333f377eed241054105e6a20970052b47118aaf3750b951c1d32db9",
       "src/renderer/services/book-transfer/book-file.test.ts": "28c6ce9d03e450619345f3080f0fffea2f0539fd227ca443030a5804c6ee3c25",
       "src/renderer/services/book-transfer/book-file.ts": "1b21d7b55a979f25bf770d301594c817af7d3260d8f52c517d19c9579d80c164",
-      "src/renderer/services/book-transfer/book-transfer.integration.test.ts": "c814b1bbad4f0130341f2bf1bffac817c349c1521d8ec45a7d52b7b6a007f768",
+      "src/renderer/services/book-transfer/book-transfer.integration.test.ts": "b879d3bb1b6c14a994e6a7fc9409c73738ac37e31cbcc8b651886c8eeb77896b",
       "src/renderer/services/book-transfer/book-transfer.service.ts": "764a90dd79608aceefad51ad3b4fffb6d72a30a4bd0b633e996fc5ceb0dc7750",
       "src/renderer/services/book-transfer/export-book.ts": "2e0c921cea2eec25de73d6e77b24444bab0025a84e389bad0b8f896abfbfce5f",
       "src/renderer/services/book-transfer/id-rewriter.test.ts": "643577161bb863d157de716528250430d845e356da7b2cdc9a7d70c3a5b483b2",
       "src/renderer/services/book-transfer/id-rewriter.ts": "9fdeff8bc5ef420ee9e90d1351e0f41a14565feaedef7b8545427f25ee3eb80f",
       "src/renderer/services/book-transfer/import-book.ts": "6b656e56b6d9f817069dab24d39fb80fd575ad6faa25de35677dece896cee663",
-      "src/renderer/services/book-transfer/reducer-replay.ts": "085f632c320fed1d2fdccd48bcf7d15b0791ecfc21dd1e9f19b424583be05abe",
+      "src/renderer/services/book-transfer/reducer-replay.ts": "9dbf20c2223970e73824564511fbbf13404d0b2915945c3cee275b3ff654162a",
       "src/renderer/sync/assets/local-authored-blob.ts": "cb47ac2c6cea179b2e1b99f1cf9a8f6c1a91c329f46192f455b887bfd487dcb3",
       "src/renderer/sync/checkpoint/capture.ts": "16153a9d891d95c5615a9e58081ee065b2613e2b514a10a823efe1a6ae080d4f",
-      "src/renderer/sync/checkpoint/domain-catalog.ts": "df287df6e7b7243efa2fa3236eebd6495325e57c5953cad3a2b133a9eab03466",
-      "src/renderer/sync/checkpoint/validate.ts": "8c48c6f8403a6970e3deb430cfca9ece7fe300ce47bb0ca2fd16474bc410b6cb",
+      "src/renderer/sync/checkpoint/domain-catalog.ts": "f23c55faeb99402d1519661ee8fd19a48bf73db39373ba2aabb55e82f166a597",
+      "src/renderer/sync/checkpoint/validate.ts": "e16a99ecbb61c26f7740f9e4b6547960a65dbc42bb86fc322143eb208feced9d",
       "src/renderer/sync/journal/yjs-update.ts": "02a7a7cd35e5d3102b55b14d127b86cb88d09c0ca09ad8fb8247424d98c168f7",
-      "src/renderer/views/ProjectPickerView.tsx": "fc62c65f77dc46b94ab25965945702d5aae2b9d3162527bf376656a44ea89126"
+      "src/renderer/views/ProjectPickerView.tsx": "e5a80bbe6276c1dc4926c15dc3731d88a4d68d7f6d5f6b691b3e698db588994e"
     }
   },
   "automated": {
     "status": "passed",
     "renderer": {
-      "passed": 39,
+      "passed": 40,
       "failed": 0,
       "skipped": 0,
       "cases": [
@@ -169,6 +169,10 @@
           "status": "passed"
         },
         {
+          "name": "tauri OAuth callback delivery delivers a cancel from the browser and ignores callbacks after the flow is abandoned",
+          "status": "passed"
+        },
+        {
           "name": "tauri OAuth callback delivery drains a queued code and exchanges it over HTTPS before releasing a token",
           "status": "passed"
         },
@@ -177,11 +181,11 @@
           "status": "passed"
         },
         {
-          "name": "tauri OAuth callback delivery rejects an expired pending state",
+          "name": "tauri OAuth callback delivery rejects missing and mismatched state without consuming the valid pending state",
           "status": "passed"
         },
         {
-          "name": "tauri OAuth callback delivery rejects missing and mismatched state without consuming the valid pending state",
+          "name": "tauri OAuth callback delivery reports an expired pending state without exchanging its code",
           "status": "passed"
         },
         {

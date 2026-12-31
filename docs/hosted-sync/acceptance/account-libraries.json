@@ -10,14 +10,14 @@
       "src-tauri/src/library_registry.rs": "b2d5b61069fb4e589d282bc5a6f201fa3f707fc0039715fbb93b459f547b3aff",
       "src-tauri/src/macos_relaunch.rs": "9408249a5ea11b5f154ae6b74cc43a53fb2a56c6fb4ed5d6c74314dc73a7133e",
       "src/renderer/features/auth/SignOutDialog.tsx": "0c2e2d4835ad23643209d91884d9a6fc2e5c4f99f0210248ff0f5563df9992d3",
-      "src/renderer/features/auth/auth-entry.acceptance.test.ts": "0ea6b091beca505c70f9d39a6e95590b290e3bb29cf440f571e24f7fc4a60318",
-      "src/renderer/features/settings/hosted-settings-boundary.acceptance.test.ts": "69f0b03639b0d7d6e6cb6d0cb50d8bb44316fc0d9ca56df4c5e0c286c9f63d27",
-      "src/renderer/platform/contracts.ts": "0807b99087e5875862035e181126f3efdb14fde9bddd8358d264013e6afc8b4e",
-      "src/renderer/platform/tauri.ts": "6bfce3a101dfcd74a92fab08ca350c959199926b73dcfcdef7ef63344cf3e365",
-      "src/renderer/platform/types.ts": "52a6afc494e27889e1655d4b556c220c826e9b7a5f5e1e838803cecd09476975",
+      "src/renderer/features/auth/auth-entry.acceptance.test.ts": "05417b0b65ccd9d032f64f5d92ccbcb32c4dc244b418e1019867caf4ef790403",
+      "src/renderer/features/settings/hosted-settings-boundary.acceptance.test.ts": "b6edf1a999253ff02891aaab4251639e33989ae7b84ea83fa4fb6ec7b62b176c",
+      "src/renderer/platform/contracts.ts": "7dd673eb297cad5133a7aac582b4417e43d62963192ea3a9f6b8fadcfc5cbe92",
+      "src/renderer/platform/tauri.ts": "bda9f308f169c61eb3d31589758ffa9b6f5dd5452c346fa27df77dede9ed96a1",
+      "src/renderer/platform/types.ts": "d7867dfbeea1b14de9f5a613226b0f67538a9cc60ff0efa1434437fa742730a4",
       "src/renderer/services/account-library.test.ts": "ff80ede7ba2cdaa35f20f961d04cd7f8c4f68d006e6de9c3c79074e9d2a726c3",
-      "src/renderer/services/account-library.ts": "24fb98d68a764003d70e79161494a5801d3f6a26e185842b2840f8cc203d6486",
-      "src/renderer/services/built-in-sample/first-run.ts": "c75b39e946821a54241450b7a4298a69b3ab78997a99a2a52ad4ca5ec859368a",
+      "src/renderer/services/account-library.ts": "ace5dda7475303843ee4181c073e277008abda9581a859c8238ad024a0190e1c",
+      "src/renderer/services/built-in-sample/first-run.ts": "19c608b9660bcaead44230238764f319feb1f28ea82ee2db3d0fa01ca8de2fff",
       "src/renderer/store/auth.account-libraries.test.ts": "f8c36f69cdf0db758351e960f94b90a4a4e79b13f2b4a0d0b16952830ba1eb5a",
       "src/renderer/store/auth.test.ts": "eca28d70c43d9a735b7f79487d7c99b1c7bbf24e2c561df87a6258c2d692ae47",
       "src/renderer/store/auth.ts": "8851ae117cfc101a1180e7297bce0cc7c80fd76e830b5e83911d9f1d112a7864"
@@ -31,7 +31,7 @@
       "skipped": 0,
       "cases": [
         {
-          "name": "account sign-in entry asks for local or account use before the desktop shelf mounts",
+          "name": "account sign-in entry asks for local or account use before the shelf mounts, on the phone too",
           "status": "passed"
         },
         {
