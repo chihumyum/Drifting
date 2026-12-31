@@ -1,0 +1,653 @@
+# 用草稿里的正式包走一遍升级：在一次性机器上「装 0.1 → 放合成的旧书库 → 换成草稿里的包 → 打开 → 断言 → 退回」。
+# 包直接从草稿下载，不自己打，也不当产物上传。不用签名密钥，不发布，不连官方服务。文件名必须以 release 开头：
+# 只有这种名字的工作流可以打正式身份（next/xtask/src/gates/release_identity.rs）。
+name: Release draft upgrade
+
+on:
+  workflow_dispatch:
+    inputs:
+      new_version:
+        description: 演练用的新版本号（只改这次检出里的文件）
+        default: 0.2.0
+  push:
+    branches: ['rehearsal/draft-*']
+
+# 草稿只给有写权限的令牌看；这里只下载
+permissions:
+  contents: write
+
+concurrency:
+  group: draft-upgrade-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NEW_VERSION: ${{ inputs.new_version || '0.2.0' }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  # ---------------------------------------------------------------- 旧书库
+  fixtures:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 22.23.1
+      - run: |
+          corepack enable
+          corepack prepare pnpm@10.17.1 --activate
+          pnpm install --frozen-lockfile
+      - name: Write the synthetic 0.1 libraries
+        run: |
+          Y="$RUNNER_TEMP/yjs"
+          for p in lite stress; do
+            ./node_modules/.bin/tsx --conditions=import src/dev-cli/seed-main.ts \
+              --db "$Y/$p/drifting-library.db" --preset "$p" --app-local-data "$Y/$p/app-local-data"
+          done
+          DRIFTING_M10_FIXTURE_DIR="$Y" ./node_modules/.bin/vitest run src/renderer/services/v2-handoff/m10-fixtures.test.ts
+      # 摆成 0.1 的数据文件夹；名字和 02-import-upgrade.md「造旧库」B 一样。
+      - name: Lay them out as 0.1 data folders
+        run: |
+          Y="$RUNNER_TEMP/yjs"; O="$RUNNER_TEMP/v1"
+          for pair in yj-wide:sample-wide yj-stale:sample-stale yj-damaged:sample-damaged stress:stress; do
+            root="$O/${pair%%:*}/root"; from="$Y/${pair##*:}"
+            mkdir -p "$root/databases"
+            cp "$from/drifting-library.db" "$root/databases/"
+            if [ -d "$from/app-local-data" ]; then cp -R "$from/app-local-data/." "$root/"; fi
+            printf '%s\n' '{"version":1,"active":"legacy","libraries":{"legacy":{"owner":{"kind":"local"}}}}' > "$root/libraries.json"
+            cp "$Y/truth/${pair##*:}.jsonl" "$O/${pair%%:*}/truth.jsonl"
+          done
+          cp "$Y/manifest.json" "$O/"
+          test "$(grep -c -e '〔退出前打的字〕' -e '\[typed before quitting\]' "$O/yj-stale/truth.jsonl")" = 7
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: v1-roots
+          path: ${{ runner.temp }}/v1
+          if-no-files-found: error
+          retention-days: 7
+
+  # ---------------------------------------------------------------- macOS：打包
+  bundle-macos:
+    runs-on: macos-26
+    timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: next
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de # master, toolchain input
+        with:
+          toolchain: 1.100.0
+          targets: aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          workspaces: next
+          key: rehearsal-macos
+      - name: The import tool, the command line
+        run: |
+          OUT="$RUNNER_TEMP/out"; mkdir -p "$OUT/tools"
+          cargo build --locked -p dr-cli
+          cargo build --locked --release -p dr-import-v1 --bin m10-import
+          cp target/debug/dr-cli target/release/m10-import "$OUT/tools/"
+          cargo build --locked -p dr-platform --example update-tool
+          cp target/debug/examples/update-tool "$OUT/tools/"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: draft-tools-macos
+          path: ${{ runner.temp }}/out
+          if-no-files-found: error
+          retention-days: 7
+
+  # ---------------------------------------------------------------- macOS：升级（REL-042）
+  upgrade-macos:
+    name: upgrade (macos, ${{ matrix.v1 }}, ${{ matrix.library }}, ${{ matrix.how }})
+    needs: [fixtures, bundle-macos]
+    runs-on: macos-26
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # how: updater = 照 0.1 更新器换包；dmg = 从 DMG 拖进去；running = 0.1 还开着就换
+          - { v1: v0.1.0-alpha.17, library: yj-wide, how: updater, first_run: real, expect: imported }
+          - { v1: v0.1.0-alpha.17, library: yj-stale, how: dmg, first_run: preset, expect: imported }
+          - { v1: v0.1.0-alpha.17, library: stress, how: running, first_run: preset, expect: imported }
+          - { v1: v0.1.0-alpha.12, library: yj-stale, how: updater, first_run: preset, expect: imported }
+          # 文档说 alpha.16 以前有两种情况盖不上章：只记结果，不判失败
+          - { v1: v0.1.0-alpha.16, library: yj-damaged, how: updater, first_run: preset, expect: record }
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      V1: ${{ matrix.v1 }}
+      LIB: ${{ matrix.library }}
+      HOW: ${{ matrix.how }}
+      FIRST_RUN: ${{ matrix.first_run }}
+      EXPECT: ${{ matrix.expect }}
+      PUBLIC_KEY: ${{ vars.DRIFTING_UPDATER_PUBLIC_KEY }}
+    steps:
+      # 只为拿 rehearsal/ 里的脚本
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: rehearsal
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: v1-roots
+          path: ${{ runner.temp }}/v1
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: draft-tools-macos
+          path: ${{ runner.temp }}/new
+      - name: Helpers, and no way to the official service
+        run: |
+          mkdir -p "$RUNNER_TEMP/evidence"
+          chmod +x "$RUNNER_TEMP"/new/tools/*
+          test "$(gh release view "v$NEW_VERSION" --json isDraft --jq .isDraft)" = true
+          gh release download "v$NEW_VERSION" -D "$RUNNER_TEMP/new" -p "Drifting_${NEW_VERSION}_macos_arm64.dmg" -p "Drifting_${NEW_VERSION}_aarch64.app.tar.gz*" -p SHA256SUMS.txt -p '*.json'
+          (cd "$RUNNER_TEMP/new" && grep -E 'macos_arm64.dmg$|aarch64.app.tar.gz(.sig)?$|\.json$' SHA256SUMS.txt | shasum -a 256 -c -)
+          jq -e '(.platforms|keys)==["darwin-aarch64","windows-aarch64","windows-x86_64"]' "$RUNNER_TEMP/new/update.json"
+          test "$(jq -r '.platforms["darwin-aarch64"].signature' "$RUNNER_TEMP/new/update.json")" = "$(cat "$RUNNER_TEMP/new/Drifting_${NEW_VERSION}_aarch64.app.tar.gz.sig")"
+          "$RUNNER_TEMP/new/tools/update-tool" verify "$RUNNER_TEMP/new/Drifting_${NEW_VERSION}_aarch64.app.tar.gz" "$PUBLIC_KEY"
+          cat > "$RUNNER_TEMP/h.sh" <<'SH'
+          set -euo pipefail
+          EV="$RUNNER_TEMP/evidence"; T="$RUNNER_TEMP/new/tools"; ROOT="$RUNNER_TEMP/v1/$LIB"
+          OLD="$HOME/Library/Application Support/cc.drifting.client"
+          OWN="$OLD.v2"; LOGS="$HOME/Library/Logs/cc.drifting.client"; APP=/Applications/Drifting.app
+          OLDDB="$OLD/databases/drifting-library.db"
+          ok() { printf '%s\n' "$1" >> "$EV/asserts.txt"; }
+          die() { printf '不成立：%s\n' "$1" >> "$EV/asserts.txt"; echo "::error::$1"; exit 1; }
+          shot() { screencapture -x "$EV/$1.png" 2>/dev/null || true; }
+          running() { pgrep -f '/Applications/Drifting.app/Contents/MacOS/' || true; }
+          quit() {
+            osascript -e 'tell application id "cc.drifting.client" to quit' 2>/dev/null || pkill -TERM -f '/Applications/Drifting.app/Contents/MacOS/' || true
+            for _ in $(seq 1 30); do [ -z "$(running)" ] && return 0; sleep 1; done
+            pkill -KILL -f '/Applications/Drifting.app/Contents/MacOS/' || true; sleep 1; echo '退不掉，强杀了' >> "$EV/notes.txt"
+          }
+          # 旧库只查副本：在原地打开会留下 -shm，「一个字节没动」就测不准了
+          copydb() { local d; d=$(mktemp -d); cp -p "$OLD"/databases/drifting-library.db* "$d/"; echo "$d/drifting-library.db"; }
+          hashes() { (cd "$OLD" && find . -type f ! -name '*.db-shm' ! -path './mcp/*' ! -path './libraries/*/mcp/*' -print0 | sort -z | xargs -0 shasum -a 256); }
+          start_new() { open -n "$APP" --env DRIFTING_DEV_PROBE="$EV/$1.jsonl" --env DRIFTING_LOG=info; }
+          ax() { [ -x "$RUNNER_TEMP/ax" ] || swiftc -O -o "$RUNNER_TEMP/ax" rehearsal/ax.swift; "$RUNNER_TEMP/ax" cc.drifting.client "$@"; }
+          clickat() { ax click "$1" "$2" >> "$EV/ui.txt" 2>&1; }
+          press() { ax press "$1" "${2:-10}" >> "$EV/ui.txt" 2>&1; }
+          SH
+          echo '127.0.0.1 api.drifting.cc drifting.cc' | sudo tee -a /etc/hosts
+
+      # M1
+      - name: Install the 0.1 release
+        run: |
+          source "$RUNNER_TEMP/h.sh"
+          gh release download "$V1" -D "$RUNNER_TEMP/rel" -p '*_macos_arm64.dmg' -p SHA256SUMS.txt
+          (cd "$RUNNER_TEMP/rel" && grep 'macos_arm64.dmg' SHA256SUMS.txt | shasum -a 256 -c -)
+          hdiutil attach "$RUNNER_TEMP"/rel/*.dmg -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg1"
+          ditto "$RUNNER_TEMP/dmg1/Drifting.app" "$APP"; hdiutil detach "$RUNNER_TEMP/dmg1"
+          test "$(plutil -extract CFBundleIdentifier raw "$APP/Contents/Info.plist")" = cc.drifting.client
+          codesign --verify --deep --strict "$APP"
+          codesign -dvv "$APP" 2> "$EV/v1-signature.txt"
+          codesign -d -r- "$APP" 2>/dev/null | grep designated > "$EV/v1-requirement.txt"
+          ok "装好 ${V1}，签名有效"
+
+      # M2：合成书库、假 Key、外部 Agent 的连接文件
+      - name: Put the synthetic library, a fake key and an MCP connection in place
+        run: |
+          source "$RUNNER_TEMP/h.sh"
+          mkdir -p "$OLD"; cp -Rp "$ROOT/root/." "$OLD/"
+          # -A 是谁都能读：新包的签名是临时的，这里只验「读的是同一个条目名」。
+          # 「同一个团队签名所以不弹框」要正式签名的包（IMP-060、UPD-041）。
+          security add-generic-password -s Drifting -a byok.deepseek -w synthetic-ci-deepseek-aaaa -A
+          if [ -f rehearsal/v1_mcp.py ]; then
+            python3 rehearsal/v1_mcp.py "$OLD" legacy "$HOME" "$APP/Contents/MacOS/$(plutil -extract CFBundleExecutable raw "$APP/Contents/Info.plist")" | tee "$EV/mcp-connection.txt"
+          fi
+
+      # M3：真的打开一次，等它在后台盖上交接章
+      - name: Open 0.1 once and quit
+        run: |
+          source "$RUNNER_TEMP/h.sh"
+          open -n "$APP"; STAMP=''
+          for i in $(seq 1 36); do
+            sleep 5; D=$(copydb)
+            STAMP=$(sqlite3 -readonly "$D" "select length(value_json) from library_state where key='v2-handoff'" 2>/dev/null || true)
+            if [ -n "$STAMP" ] && [ "$i" -ge 12 ]; then break; fi
+          done
+          shot 01-v1; quit
+          D=$(copydb)
+          sqlite3 -readonly "$D" "select value_json from library_state where key='v2-handoff'" > "$EV/handoff.json" || true
+          test "$(sqlite3 "$D" 'pragma integrity_check')" = ok
+          if [ "$EXPECT" = imported ]; then test -s "$EV/handoff.json" || die "$V1 打开一次以后没有交接章"; fi
+          ok "$V1 开过、退干净了，交接章 ${STAMP:-没有} 字节"
+
+      # M4
+      - name: Fingerprint the 0.1 folder
+        run: |
+          source "$RUNNER_TEMP/h.sh"
+          hashes > "$EV/old-before.sha256"
+          sqlite3 -readonly "$(copydb)" "select 'book_node', count(*) from book_node union all select 'node_content', count(*) from node_content" > "$EV/v1-counts.txt"
+
+      # M5
+      - name: Replace 0.1 with the new version
+        run: |
+          source "$RUNNER_TEMP/h.sh"
+          if [ "$HOW" = running ]; then open -n "$APP"; sleep 15; fi
+          W=$(mktemp -d)
+          if [ "$HOW" = dmg ]; then
+            hdiutil attach "$RUNNER_TEMP/new/Drifting_${NEW_VERSION}_macos_arm64.dmg" -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg2"
+            test -L "$RUNNER_TEMP/dmg2/Applications"
+            rm -rf "$APP"; ditto "$RUNNER_TEMP/dmg2/Drifting.app" "$APP"; hdiutil detach "$RUNNER_TEMP/dmg2"
+          else
+            # tauri-plugin-updater 2.10.1 的做法：解到临时文件夹，旧的挪走，新的挪进，touch
+            tar -xzf "$RUNNER_TEMP/new/Drifting_${NEW_VERSION}_aarch64.app.tar.gz" -C "$W"
+            test "$(find "$W" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')" = 1
+            mv "$APP" "$W/old.app"; mv "$W/Drifting.app" "$APP"; touch "$APP"
+          fi
+          if [ "$HOW" = running ]; then
+            test -n "$(running)" || echo '0.1 在换包时自己没了' >> "$EV/notes.txt"
+            quit; hashes > "$EV/old-before.sha256"   # 0.1 又开过一次，指纹重拍
+          fi
+          codesign --verify --strict --deep "$APP"
+          test "$(plutil -extract CFBundleShortVersionString raw "$APP/Contents/Info.plist")" = "${NEW_VERSION%%-*}"
+          ok "用 $HOW 的方式换成了 $NEW_VERSION"
+          # 正式签名和公证：像从网上下载的那样问一次门禁；钥匙串认的是这条签名要求，和 0.1 一样就不会弹框
+          xattr -w com.apple.quarantine "0081;00000000;Safari;" "$APP"
+          spctl -a -vv -t exec "$APP" 2>&1 | tee "$EV/spctl.txt"
+          grep -q 'source=Notarized Developer ID' "$EV/spctl.txt" || die '系统不认公证'
+          xcrun stapler validate "$APP" || die '公证票没钉上'
+          xattr -d com.apple.quarantine "$APP"
+          codesign -d -r- "$APP" 2>/dev/null | grep designated > "$EV/v2-requirement.txt"
+          diff "$EV/v1-requirement.txt" "$EV/v2-requirement.txt" || die '签名要求和 0.1 不一样，钥匙串会问'
+          ok '正式签名、公证都有效，签名要求和 0.1 一样'
+
+      # M6：第一次打开。first_run=real 的那台什么都不预置，真的走首次引导
+      - name: First launch
+        run: |
+          source "$RUNNER_TEMP/h.sh"
+          mkdir -p "$OWN"
+          if [ "$FIRST_RUN" = preset ]; then
+            printf '%s\n' '{"version":1,"device":{"modules":{"first_run.done":true,"guides.seen":["workspace-tour"]}},"account":{"language.ui_locale":"zh-CN"}}' > "$OWN/settings.json"
+          else
+            rmdir "$OWN"; defaults write -g AppleLanguages '("zh-Hans")'
+          fi
+          start_new probe-1
+          sleep 40; shot 02-first-launch
+          grep -q library_opened "$EV/probe-1.jsonl" || die '资料库没打开'
+          grep -q window_opened "$EV/probe-1.jsonl" || die '窗口没打开'
+          [ "$(running | wc -l | tr -d ' ')" -ge 1 ] || die '40 秒内退出了'
+          if pgrep -x SecurityAgent; then die '弹了钥匙串密码框'; fi
+          UI=yes
+          if [ "$FIRST_RUN" = real ]; then
+            # 正式包先问要不要登录，再问 Markdown 文件夹放哪
+            ax tree > "$EV/tree-first-run.txt" 2>&1 || true
+            press 本地继续 10 || UI=no
+            sleep 4; shot 02b-after-local
+            press '关闭 Markdown 文件夹' 3 || clickat 558 415 || UI=no
+            sleep 3; shot 03-first-run-asks
+            press '关闭 Markdown 文件夹' 3 || UI=no
+            sleep 3; shot 03b-after-first-run
+          fi
+          for _ in $(seq 1 40); do grep -rqs 'the import offers itself, once' "$LOGS" && break; sleep 1; done
+          if grep -rqs 'the import offers itself, once' "$LOGS"; then ok '第一次露出书架时，导入自己弹了'
+          elif [ "$UI" = yes ]; then die '导入没有自己弹'
+          else echo '这台机器点不了界面，首次引导没走完' >> "$EV/notes.txt"; fi
+          shot 04-offer
+          ax tree > "$EV/tree-offer.txt" 2>&1 || true
+          if [ "$UI" = yes ]; then press cc.drifting.client 3 || clickat 530 378 || UI=no; fi
+          sleep 4; shot 04b-after-row
+          ax tree > "$EV/tree-row.txt" 2>&1 || true
+          if [ "$UI" = yes ]; then press 导入到新库 5 || UI=no; fi
+          if [ "$UI" = yes ]; then
+            for _ in $(seq 1 300); do grep -rqs 'imported the 0.1 library' "$LOGS" && break; sleep 1; done
+            grep -rh 'imported the 0.1 library' "$LOGS" | tee "$EV/imported.txt" || { [ "$EXPECT" = record ] || die '界面上导入没有完成'; }
+            for _ in $(seq 1 120); do [ "$(jq -r .activeId "$OWN/libraries.json")" != local ] && break; sleep 1; done
+            [ "$(jq -r .activeId "$OWN/libraries.json")" != local ] || die '导入以后没有换到新库'
+            sleep 5; ok '在界面上导入，换到了新库'
+          fi
+          echo "UI=$UI" >> "$GITHUB_ENV"; echo "UI=$UI" >> "$EV/notes.txt"
+          shot 05-imported; quit
+
+      # M7：不靠界面，用同一份导入代码再导一遍，和真值、和旧库逐类对
+      - name: Reconcile
+        run: |
+          source "$RUNNER_TEMP/h.sh"
+          "$T/m10-import" import "$OLDDB" --to "$RUNNER_TEMP/headless" --old-root "$OLD" > "$EV/import.json"
+          OUTCOME=$(jq -r .outcome "$EV/import.json"); ok "程序层导入：$OUTCOME"
+          if [ "$OUTCOME" != imported ]; then [ "$EXPECT" = record ] && exit 0; die "导入结果是 $OUTCOME"; fi
+          check() {   # check <名字> <新库文件夹>
+            "$T/m10-import" check "$2" --truth "$ROOT/truth.jsonl" > "$EV/check-$1.json" || die "$1：正文和真值不一致"
+            sqlite3 -readonly "$2/library.sqlite" "select 'bad docs', count(*) from import_doc where stored_exactly=0; select 'unfinished books', count(*) from import_book where status<>'imported'" > "$EV/receipt-$1.txt"
+            if grep -v '|0$' "$EV/receipt-$1.txt"; then die "$1：回执里有没导好的"; fi
+            python3 -I rehearsal/imp-reconcile.py "$(copydb)" "$OLD" "$2" "$T/dr-cli" "$EV/reconcile-$1.json" > "$EV/reconcile-$1.txt" || true
+            python3 -I rehearsal/known.py "$EV/reconcile-$1.json" "$LIB" >> "$EV/notes.txt" || die "$1：逐类对账有没见过的差别"
+            ok "$1：正文、回执、逐类对账都一致"
+          }
+          check headless "$RUNNER_TEMP/headless"
+          if [ "$UI" = yes ]; then
+            REL=$(jq -r '.activeId as $a | .entries[] | select(.id==$a) | .path' "$OWN/libraries.json")
+            check ui "$OWN/$REL"
+          fi
+
+      # 第二次打开：不再弹；链接、外部 Agent
+      - name: Second launch, the link, the outside agent
+        run: |
+          source "$RUNNER_TEMP/h.sh"
+          start_new probe-2; sleep 20; shot 06-second-launch
+          test "$(grep -rh 'the import offers itself, once' "$LOGS" | wc -l | tr -d ' ')" -le 1 || die '导入又弹了一次'
+          open 'drifting://e2e'; sleep 5
+          pgrep -fl Drifting.app > "$EV/ps.txt" || true
+          test "$(pgrep -P 1 -f '/Applications/Drifting.app/Contents/MacOS/' | wc -l | tr -d ' ')" = 1 || die '点链接多开了一个'
+          ok '第二次不再弹导入；drifting: 链接进了同一个进程'
+          if [ -s "$EV/mcp-connection.txt" ] && [ -f rehearsal/mcp_client.mjs ]; then
+            (cd "$RUNNER_TEMP" && npm i --no-fund --no-audit @modelcontextprotocol/sdk@1.32.2 >/dev/null)
+            export MCP_SDK="$RUNNER_TEMP/node_modules/@modelcontextprotocol/sdk" MCP_COMMAND="$APP/Contents/MacOS/drifting"
+            if node rehearsal/mcp_client.mjs "$(tail -n 1 "$EV/mcp-connection.txt")" <<< '{"op":"info"}' > "$EV/mcp.txt" 2>&1; then
+              ok '0.1 的外部 Agent 连接还能用'
+            else die '0.1 的外部 Agent 连接连不上'; fi
+          fi
+          quit
+
+      - name: Assert what the machine looks like
+        run: |
+          source "$RUNNER_TEMP/h.sh"
+          hashes > "$EV/old-after.sha256"
+          diff "$EV/old-before.sha256" "$EV/old-after.sha256" > "$EV/old-diff.txt" || die '0.1 的数据文件夹被动过（mcp/ 以外）'
+          ok '0.1 的数据文件夹一个字节没动（数据库的临时索引 -shm 除外）'
+          test -f "$OWN/settings.json" && find "$OWN" -maxdepth 2 > "$EV/own-tree.txt"
+          test -z "$(find "$OWN/crashes" -type f 2>/dev/null)" || die '有崩溃报告'
+          test -z "$(find "$HOME/Library/Logs/DiagnosticReports" -iname '*drifting*' 2>/dev/null)" || die '系统记了崩溃'
+          if grep -rn 'panicked' "$LOGS"; then die '日志里有 panic'; fi
+          test "$(find /Applications "$HOME/Applications" -maxdepth 1 -iname 'drifting*.app' 2>/dev/null | wc -l | tr -d ' ')" = 1 || die '不止一个 Drifting'
+          WHO=$(swift -e 'import AppKit; print(NSWorkspace.shared.urlForApplication(toOpen: URL(string: "drifting://open")!)?.path ?? "none")')
+          test "$WHO" = "$APP" || die "drifting: 归了 $WHO"
+          test "$(security find-generic-password -s Drifting -a byok.deepseek -w)" = synthetic-ci-deepseek-aaaa || die '假 Key 没了'
+          test -z "$(find "$HOME/Library/LaunchAgents" -iname '*drifting*' 2>/dev/null)" || die '多了登录项'
+          ok '只有一个 Drifting，协议归它，Key 还在，没有登录项，没有崩溃'
+
+      # 别的章要在这台机器上接着做的：放一份 rehearsal/extra-macos.sh
+      - name: What the other chapters add
+        run: |
+          if [ -f rehearsal/extra-macos.sh ]; then bash rehearsal/extra-macos.sh; fi
+
+      # M8：装回 0.1，它的书和离开时一样
+      - name: Go back to 0.1
+        run: |
+          source "$RUNNER_TEMP/h.sh"
+          rm -rf "$APP"
+          hdiutil attach "$RUNNER_TEMP"/rel/*.dmg -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg1"
+          ditto "$RUNNER_TEMP/dmg1/Drifting.app" "$APP"; hdiutil detach "$RUNNER_TEMP/dmg1"
+          open -n "$APP"; sleep 30; test -n "$(running)" || die '装回去的 0.1 起不来'
+          shot 07-back-to-v1; quit
+          sqlite3 -readonly "$(copydb)" "select 'book_node', count(*) from book_node union all select 'node_content', count(*) from node_content" | diff - "$EV/v1-counts.txt" || die '0.1 的书变了'
+          test -d "$OWN" || die '新版的书没了'
+          ok '装回 0.1，书和离开时一样；新版的书还在旁边'
+
+      - if: always()
+        run: |
+          EV="$RUNNER_TEMP/evidence"
+          cp -R "$HOME/Library/Logs/cc.drifting.client" "$EV/logs" 2>/dev/null || true
+          cp -R "$HOME/Library/Application Support/cc.drifting.client.v2" "$EV/own" 2>/dev/null || true
+          jq -Rn --arg job "macos $V1 $LIB $HOW" --arg status "${{ job.status }}" '{job:$job,status:$status,asserts:[inputs]}' "$EV/asserts.txt" > "$EV/verdict.json" || true
+          { echo "### macos $V1 $LIB ${HOW}：${{ job.status }}"; cat "$EV/asserts.txt" "$EV/notes.txt" 2>/dev/null; } >> "$GITHUB_STEP_SUMMARY" || true
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: evidence-macos-${{ matrix.v1 }}-${{ matrix.library }}-${{ matrix.how }}
+          path: ${{ runner.temp }}/evidence
+          retention-days: 14
+
+  # 最低系统：声明 13.0，GitHub 上能拿到的最老的机器开一次（REL-016）
+  older-macos:
+    needs: bundle-macos
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: draft-tools-macos
+          path: ${{ runner.temp }}/new
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sw_vers; mkdir -p "$RUNNER_TEMP/evidence"
+          gh release download "v$NEW_VERSION" -D "$RUNNER_TEMP/new" -p "Drifting_${NEW_VERSION}_aarch64.app.tar.gz"
+          tar -xzf "$RUNNER_TEMP"/new/Drifting_*_aarch64.app.tar.gz -C /Applications
+          open -n /Applications/Drifting.app --env DRIFTING_DEV_PROBE="$RUNNER_TEMP/evidence/probe.jsonl"
+          sleep 40; screencapture -x "$RUNNER_TEMP/evidence/first.png" || true
+          cat "$RUNNER_TEMP/evidence/probe.jsonl"
+          grep -q window_opened "$RUNNER_TEMP/evidence/probe.jsonl"
+          pgrep -f /Applications/Drifting.app/Contents/MacOS/
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: evidence-older-macos
+          path: ${{ runner.temp }}/evidence
+          retention-days: 14
+
+  # ---------------------------------------------------------------- Windows：打包
+  bundle-windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, runner: windows-latest, target: x86_64-pc-windows-msvc, platform: windows-x86_64 }
+          - { arch: arm64, runner: windows-11-arm, target: aarch64-pc-windows-msvc, platform: windows-aarch64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 240
+    defaults:
+      run:
+        working-directory: next
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de # master, toolchain input
+        with:
+          toolchain: 1.100.0
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          workspaces: next
+          key: rehearsal-${{ matrix.target }}
+      - name: The import tool, the command line (Windows)
+        run: |
+          $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true
+          $out = "$env:RUNNER_TEMP\out"; New-Item -ItemType Directory -Force "$out\tools" | Out-Null
+          cargo build --locked -p dr-cli
+          cargo build --locked --release -p dr-import-v1 --bin m10-import
+          Copy-Item target\debug\dr-cli.exe, target\release\m10-import.exe "$out\tools"
+          cargo build --locked -p dr-platform --example update-tool
+          Copy-Item target\debug\examples\update-tool.exe "$out\tools"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: draft-tools-windows-${{ matrix.arch }}
+          path: ${{ runner.temp }}/out
+          if-no-files-found: error
+          retention-days: 14
+
+  # ---------------------------------------------------------------- Windows：升级（REL-043）
+  upgrade-windows:
+    name: upgrade (windows ${{ matrix.arch }}, ${{ matrix.v1 }}, ${{ matrix.library }}, ${{ matrix.how }})
+    needs: [fixtures, bundle-windows]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # how: updater = /P /R /UPDATE /ARGS；running = 同样参数，但 0.1 还开着；silent = /S 盖上去
+          - { arch: x64, runner: windows-latest, v1: v0.1.0-alpha.17, library: yj-wide, how: updater, expect: imported }
+          - { arch: x64, runner: windows-latest, v1: v0.1.0-alpha.17, library: yj-stale, how: running, expect: imported }
+          - { arch: x64, runner: windows-latest, v1: v0.1.0-alpha.12, library: yj-stale, how: silent, expect: imported }
+          - { arch: x64, runner: windows-latest, v1: v0.1.0-alpha.16, library: yj-damaged, how: updater, expect: record }
+          - { arch: arm64, runner: windows-11-arm, v1: v0.1.0-alpha.17, library: yj-wide, how: updater, expect: imported }
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      HOW: ${{ matrix.how }}
+      EXPECT: ${{ matrix.expect }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: rehearsal
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: v1-roots
+          path: ${{ runner.temp }}/v1
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: draft-tools-windows-${{ matrix.arch }}
+          path: ${{ runner.temp }}/new
+      - name: The draft's installer, and no way to the official service
+        run: |
+          $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\evidence" | Out-Null
+          $new = "$env:RUNNER_TEMP\new"; $name = "Drifting_${env:NEW_VERSION}_windows_${{ matrix.arch }}-setup.exe"
+          gh release download "v$env:NEW_VERSION" -D $new -p "$name*" -p SHA256SUMS.txt -p update.json
+          foreach ($f in $name, "$name.sig", 'update.json') {
+            $line = Select-String -Path "$new\SHA256SUMS.txt" -Pattern ([regex]::Escape("./$f") + '$')
+            if (@($line).Count -ne 1 -or $line.Line.Split(' ')[0] -ne (Get-FileHash "$new\$f").Hash.ToLower()) { throw "${f}：和校验和文件对不上" }
+          }
+          $platform = if ('${{ matrix.arch }}' -eq 'x64') { 'windows-x86_64' } else { 'windows-aarch64' }
+          $entry = (Get-Content -Raw "$new\update.json" | ConvertFrom-Json).platforms.$platform
+          if ($entry.signature.Trim() -ne (Get-Content -Raw "$new\$name.sig").Trim() -or -not $entry.url.EndsWith("/v$env:NEW_VERSION/$name")) { throw 'update.json 里不是这个安装包' }
+          & "$new\tools\update-tool.exe" verify "$new\$name" '${{ vars.DRIFTING_UPDATER_PUBLIC_KEY }}'
+          "EV=$env:RUNNER_TEMP\evidence" >> $env:GITHUB_ENV
+          "ROOT=$env:RUNNER_TEMP\v1\${{ matrix.library }}" >> $env:GITHUB_ENV
+          Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" "`r`n127.0.0.1 api.drifting.cc drifting.cc"
+
+      # W1–W4
+      - name: Install 0.1 over its synthetic library, open it once, fingerprint
+        run: |
+          . .\rehearsal\windows.ps1
+          gh release download ${{ matrix.v1 }} -D "$env:RUNNER_TEMP\rel" -p "*_windows_${{ matrix.arch }}-setup.exe"
+          New-Item -ItemType Directory -Force $Old | Out-Null
+          Copy-Item -Recurse -Force "$env:ROOT\root\*" $Old
+          Start-Process (Get-Item "$env:RUNNER_TEMP\rel\*-setup.exe").FullName -ArgumentList '/S' -Wait
+          Assert ((Get-ItemProperty $Uninstall).DisplayVersion -eq '${{ matrix.v1 }}'.Substring(1)) '${{ matrix.v1 }} 装在 %LOCALAPPDATA%\Drifting'
+          Get-ChildItem -Recurse $Program | Select-Object FullName, Length | Export-Csv "$env:EV\program-v1.csv"
+          cmdkey /generic:byok.deepseek.Drifting /user:byok.deepseek /pass:synthetic-ci-deepseek-aaaa | Out-Null
+          if (Test-Path rehearsal\v1_mcp.py) { python -X utf8 rehearsal\v1_mcp.py $Old legacy $env:USERPROFILE "$Program\drifting.exe" | Set-Content "$env:EV\mcp-connection.txt" }
+          $p = Start-Process "$Program\drifting.exe" -PassThru
+          Start-Sleep 90; Save-Screen "$env:EV\01-v1.png"
+          # 0.1 的通知区菜单编号没查过：先请它关，不行就结束进程（它的每次写入都已提交）
+          [void]$p.CloseMainWindow(); Start-Sleep 5
+          if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force; Note '0.1 是结束进程退出的' }
+          Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 3
+          $stamp = Read-Old "select length(value_json) from library_state where key='v2-handoff'"
+          if ($env:EXPECT -eq 'imported') { Assert $stamp "有交接章（$stamp 字节）" } else { Note "交接章：$stamp" }
+          Read-Old "select count(*) from book_node" | Set-Content "$env:EV\v1-counts.txt"
+          Get-Hashes $Old | Set-Content "$env:EV\old-before.txt"
+          (Get-Item $Shortcut).LastWriteTimeUtc.Ticks | Set-Content "$env:EV\lnk-before.txt"
+
+      # W5
+      - name: Upgrade
+        run: |
+          . .\rehearsal\windows.ps1
+          $env:DRIFTING_DEV_PROBE = "$env:EV\probe-1.jsonl"; $env:DRIFTING_LOG = 'info'
+          New-Item -ItemType Directory -Force $Own | Out-Null
+          '{"version":1,"device":{"modules":{"first_run.done":true,"guides.seen":["workspace-tour"]}},"account":{"language.ui_locale":"zh-CN"}}' | Set-Content -Encoding utf8NoBOM "$Own\settings.json"
+          $before = $null
+          if ($env:HOW -eq 'running') { $before = Start-Process "$Program\drifting.exe" -PassThru; Start-Sleep 15 }
+          $arguments = if ($env:HOW -eq 'silent') { @('/S') } else { @('/P', '/R', '/UPDATE', '/ARGS') }
+          $t = Get-Date
+          $i = Start-Process (Get-Item "$env:RUNNER_TEMP\new\Drifting_*-setup.exe").FullName -ArgumentList $arguments -PassThru
+          Assert ($i.WaitForExit(180000)) '安装器 3 分钟内结束'
+          Assert ($i.ExitCode -eq 0) '安装器退出码是 0'
+          Note "安装用了 $([int]((Get-Date) - $t).TotalSeconds) 秒"
+          if ($before) { Assert $before.HasExited '0.1 的进程没了'; Get-Hashes $Old | Set-Content "$env:EV\old-before.txt" }
+          if ($env:HOW -eq 'silent') { Start-Process "$Program\drifting.exe" | Out-Null }
+          Start-Sleep 40; Save-Screen "$env:EV\02-first-launch.png"
+          $new = @(Get-Process drifting -ErrorAction SilentlyContinue)
+          Assert ($new.Count -eq 1) '新版开着，只有一份'
+          $probe = Get-Content -Raw "$env:EV\probe-1.jsonl"
+          Assert ($probe -match 'library_opened' -and $probe -match 'window_opened') '资料库和窗口都打开了'
+          Assert (Wait-Log 'the import offers itself, once' 40) '导入自己弹了'
+          Save-Screen "$env:EV\03-offer.png"
+          # 界面层：GPUI 的窗口给不给 UI 自动化没核实，点不动就记下来，不算过
+          $ui = (Press-Ui $new[0].Id 'cc.drifting.client') -and (Press-Ui $new[0].Id '导入到新库') -and (Wait-Log 'imported the 0.1 library' 300)
+          Note "界面层导入：$ui"; "UI=$ui" >> $env:GITHUB_ENV
+          # 说「导完了」时新库还没打开：等它成了正在用的那一个，再看、再退出
+          if ($ui) { Assert (Wait-NewLibrary 60) '导完以后换到了新库'; Start-Sleep 8 }
+          Save-Screen "$env:EV\04-imported.png"
+          Stop-Drifting $new[0].Id
+          Assert ($new[0].WaitForExit(20000)) '通知区「退出」真的退了'
+
+      # W6
+      - name: Reconcile
+        run: |
+          . .\rehearsal\windows.ps1
+          $t = "$env:RUNNER_TEMP\new\tools"
+          & "$t\m10-import.exe" import $OldDb --to "$env:RUNNER_TEMP\headless" --old-root $Old | Set-Content "$env:EV\import.json"
+          $outcome = (Get-Content -Raw "$env:EV\import.json" | ConvertFrom-Json).outcome
+          Note "程序层导入：$outcome"
+          if ($outcome -ne 'imported') { Assert ($env:EXPECT -eq 'record') '导入成功'; exit 0 }
+          $libraries = @{ headless = "$env:RUNNER_TEMP\headless" }
+          if ($env:UI -eq 'True') {
+            $registry = Get-Content -Raw "$Own\libraries.json" | ConvertFrom-Json
+            $libraries.ui = Join-Path $Own ($registry.entries | Where-Object id -eq $registry.activeId).path
+          }
+          foreach ($name in $libraries.Keys) {
+            & "$t\m10-import.exe" check $libraries[$name] --truth "$env:ROOT\truth.jsonl" | Set-Content "$env:EV\check-$name.json"
+            Assert ($LASTEXITCODE -eq 0) "${name}：正文和真值一致"
+            python -X utf8 -I rehearsal\imp-reconcile.py (Copy-OldDb) $Old $libraries[$name] "$t\dr-cli.exe" "$env:EV\reconcile-$name.json" | Set-Content "$env:EV\reconcile-$name.txt"
+            python -X utf8 -I rehearsal\known.py "$env:EV\reconcile-$name.json" '${{ matrix.library }}' | Add-Content "$env:EV\known.txt"
+            Assert ($LASTEXITCODE -eq 0) "${name}：逐类对账一致，或只有已知差别"
+          }
+
+      - name: Assert what the machine looks like
+        run: |
+          . .\rehearsal\windows.ps1
+          Get-Hashes $Old | Set-Content "$env:EV\old-after.txt"
+          $d = Compare-Object (Get-Content "$env:EV\old-before.txt") (Get-Content "$env:EV\old-after.txt"); $d | Out-File "$env:EV\old-diff.txt"
+          Assert (-not $d) '0.1 的数据文件夹一个字节没动（mcp、EBWebView 除外）'
+          Assert (-not (Get-ChildItem "$Own\crashes" -File -Recurse -ErrorAction SilentlyContinue)) '没有崩溃报告'
+          Assert (-not (Select-String -Path "$Own\logs\*" -Pattern 'panicked' -ErrorAction SilentlyContinue)) '日志里没有 panic'
+          $all = @(Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue | Where-Object DisplayName -like 'Drifting*')
+          $all | Select-Object DisplayName, DisplayVersion, InstallLocation | Export-Csv "$env:EV\uninstall-entries.csv"
+          Assert ($all.Count -eq 1 -and $all[0].DisplayVersion -eq $env:NEW_VERSION) '「已安装的应用」里一个 Drifting，版本是新的'
+          Assert ((Get-ItemProperty 'HKCU:\Software\Classes\drifting\shell\open\command').'(default)' -eq "`"$Program\drifting.exe`" `"%1`"") 'drifting: 归新版'
+          if ($env:HOW -ne 'silent') { Assert ((Get-Item $Shortcut).LastWriteTimeUtc.Ticks -eq [long](Get-Content "$env:EV\lnk-before.txt")) '开始菜单快捷方式没被重写' }
+          Assert (@(Get-ChildItem "$Program\fonts").Count -eq 9) '9 个字体文件'
+          Get-ChildItem -Recurse $Program | Select-Object FullName, Length | Export-Csv "$env:EV\program-v2.csv"
+          Assert ((cmdkey /list | Out-String) -match 'byok\.deepseek\.Drifting') '假 Key 还在'
+          $p = Start-Process "$Program\drifting.exe" -PassThru; Start-Sleep 15
+          Start-Process 'drifting://e2e'; Start-Sleep 8
+          Assert (@(Get-Process drifting).Count -eq 1) '点 drifting: 链接没有多开一个'
+          Assert (@(Select-String -Path "$Own\logs\*" -Pattern 'the import offers itself, once').Count -le 1) '第二次打开不再弹导入'
+          Stop-Drifting $p.Id; [void]$p.WaitForExit(20000)
+
+      - name: What the other chapters add
+        run: if (Test-Path rehearsal\extra-windows.ps1) { . .\rehearsal\windows.ps1; . .\rehearsal\extra-windows.ps1 }
+
+      # W7
+      - name: Uninstall, then go back to 0.1
+        run: |
+          . .\rehearsal\windows.ps1
+          Start-Process "$Program\uninstall.exe" -ArgumentList '/S', "_?=$Program" -Wait
+          Assert ((Test-Path "$Own\settings.json") -and (Test-Path $OldDb)) '卸载以后两边的书都还在'
+          Get-ChildItem -Force -Recurse $Program -ErrorAction SilentlyContinue | Select-Object FullName | Export-Csv "$env:EV\left-after-uninstall.csv"
+          Start-Process (Get-Item "$env:RUNNER_TEMP\rel\*-setup.exe").FullName -ArgumentList '/S' -Wait
+          $p = Start-Process "$Program\drifting.exe" -PassThru; Start-Sleep 30; Save-Screen "$env:EV\05-back-to-v1.png"
+          Assert (-not $p.HasExited) '装回去的 0.1 开得起来'
+          Stop-Process -Id $p.Id -Force; Start-Sleep 3
+          Assert ((Read-Old 'select count(*) from book_node') -eq (Get-Content "$env:EV\v1-counts.txt")) '0.1 的书和离开时一样多'
+
+      - if: always()
+        run: |
+          Copy-Item -Recurse -ErrorAction SilentlyContinue "$env:LOCALAPPDATA\cc.drifting.client.v2" "$env:EV\own"
+          $asserts = @(Get-Content "$env:EV\asserts.txt" -ErrorAction SilentlyContinue)
+          @{ job = 'windows ${{ matrix.arch }} ${{ matrix.v1 }} ${{ matrix.library }} ${{ matrix.how }}'; status = '${{ job.status }}'; asserts = $asserts } | ConvertTo-Json | Set-Content "$env:EV\verdict.json"
+          "### windows ${{ matrix.arch }} ${{ matrix.v1 }} ${{ matrix.library }} ${{ matrix.how }}：${{ job.status }}" >> $env:GITHUB_STEP_SUMMARY
+          $asserts >> $env:GITHUB_STEP_SUMMARY
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: evidence-windows-${{ matrix.arch }}-${{ matrix.v1 }}-${{ matrix.library }}-${{ matrix.how }}
+          path: ${{ runner.temp }}/evidence
+          retention-days: 14
