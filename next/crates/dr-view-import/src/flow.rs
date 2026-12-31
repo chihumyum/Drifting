@@ -717,7 +717,8 @@ impl LegacyImport {
                 let choices = MappingChoices {
                     auto_entity_links,
                     ..job.choices.clone()
-                };
+                }
+                .named_in(dr_shell::strings::Strings::get(cx).locale().code());
                 let _ = job.set_choices(choices);
                 self.state = State::Ready(Ready {
                     folder,

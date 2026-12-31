@@ -539,3 +539,52 @@ fn syncing_the_same_catalogue_again_writes_nothing() {
         );
     }
 }
+
+/// The samples in a library whose interface is in another language: the App's
+/// own names are the ones a new book in that language gets, and nothing else
+/// about the book is another.
+#[test]
+fn the_apps_own_names_in_a_sample_are_in_the_interface_language() {
+    let default = MappingChoices::default;
+    assert_eq!(default().named_in("zh-CN"), default());
+    assert_eq!(
+        serde_json::to_string(&default()).unwrap(),
+        "{}",
+        "the default keeps its mapping key"
+    );
+    let source = dr_samples::a_q().unwrap();
+    let zh = convert(&source, &default()).unwrap();
+    let authors = |book: &SampleBookV3| {
+        let entries = book.book.view().entries();
+        let mut titles: Vec<_> = entries
+            .into_iter()
+            .filter(|e| e.parent.is_some())
+            .map(|e| (e.id, e.title))
+            .collect();
+        titles.sort();
+        titles
+    };
+    for locale in ["zh-TW", "en", "ja", "ko", "es", "de", "fr", "pt-BR"] {
+        let sample = convert(&source, &default().named_in(locale)).unwrap();
+        let view = sample.book.view();
+        validate(&view).unwrap();
+        let novel = novel_project_template_in(&NovelRootEntries::new(), locale);
+        assert_eq!(view.project().agent, novel.project.agent, "{locale}");
+        assert_eq!(view.project().source, novel.project.source, "{locale}");
+        for root in novel.entries.iter().filter(|e| e.parent.is_none()) {
+            let template = root.template.as_ref().unwrap();
+            let made = view.root_entry_by_template(template).unwrap();
+            assert_eq!(made.title, root.title, "{locale}");
+        }
+        for template in &novel.templates {
+            let made = view.template(&template.id).unwrap();
+            assert_eq!(made.name, template.name, "{locale}");
+            assert_eq!(made.agent, template.agent, "{locale}");
+            assert_eq!(made.verbs, template.verbs, "{locale}");
+        }
+        assert_eq!(view.meta(), zh.book.view().meta(), "{locale}");
+        assert_eq!(authors(&sample), authors(&zh), "{locale}");
+        let own = AdaptedNames::of(Some(locale));
+        assert_ne!(own, AdaptedNames::of(None), "{locale}");
+    }
+}

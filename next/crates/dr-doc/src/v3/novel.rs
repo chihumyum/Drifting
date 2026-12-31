@@ -42,10 +42,16 @@ pub fn novel_project_template_source() -> ProjectTemplateRef {
 /// Canonical [`dr_model::project_template::ProjectTemplateValue`] of the
 /// built-in writing project template (`project-templates.md` §8 & §15).
 pub fn novel_project_template_value() -> dr_model::project_template::ProjectTemplateValue {
+    value_of(&novel_project_template())
+}
+
+/// The value of `pt`, which is called and described as its project is.
+fn value_of(pt: &ProjectTemplate) -> dr_model::project_template::ProjectTemplateValue {
+    let agent = pt.project.agent.as_ref().expect("the template says it");
     crate::project_template::from_seed_template(
-        &novel_project_template(),
-        NOVEL_PROJECT_TEMPLATE_NAME,
-        "以成书为目标的小说或长篇写作项目。",
+        pt,
+        &agent.name,
+        &agent.description,
         NOVEL_PROJECT_TEMPLATE_VERSION,
     )
     .expect("built-in novel project template must pass the canonical project template validator")
@@ -85,18 +91,33 @@ fn with_names(text: &str, names: &BTreeMap<String, String>) -> String {
 }
 
 /// [`novel_project_template_value`] as an author whose interface is in
-/// `locale` (its BCP 47 code) gets it: the names of entries, templates,
-/// modules, fields, commands and the view, and what the Agent is told, in
-/// that language. They are written into the new book and are the author's
-/// from then on. The ids and the stored values of options stay as they are,
-/// as everything does for simplified Chinese and a language there is no list
-/// for.
+/// `locale` (its BCP 47 code) gets it ([`novel_project_template_in`]).
 pub fn novel_project_template_value_in(
     locale: &str,
 ) -> dr_model::project_template::ProjectTemplateValue {
-    let mut value = novel_project_template_value();
+    let mut value = value_of(&novel_project_template_in(&NovelRootEntries::new(), locale));
+    if has_novel_words(locale) {
+        value.locale = locale.to_owned();
+    }
+    value
+}
+
+/// Whether the template has words of its own in `locale`; without them it
+/// stays in simplified Chinese.
+fn has_novel_words(locale: &str) -> bool {
+    NOVEL_NAMES.contains_key(locale) && NOVEL_AGENT.contains_key(locale)
+}
+
+/// [`novel_project_template_with`] as an author whose interface is in
+/// `locale` gets it: the names of entries, templates, modules, fields,
+/// commands and the view, and what the Agent is told, in that language. They
+/// are written into the new book and are the author's from then on. The ids
+/// and the stored values of options stay as they are, as everything does for
+/// simplified Chinese and a language there is no list for.
+pub fn novel_project_template_in(ids: &NovelRootEntries, locale: &str) -> ProjectTemplate {
+    let mut pt = novel_project_template_with(ids);
     let (Some(names), Some(told)) = (NOVEL_NAMES.get(locale), NOVEL_AGENT.get(locale)) else {
-        return value;
+        return pt;
     };
     let rename = |name: &mut String, key: String| match names.get(&key) {
         Some(said) => name.clone_from(said),
@@ -106,23 +127,23 @@ pub fn novel_project_template_value_in(
         Some(said) => *text = with_names(said, names),
         None => debug_assert!(false, "no {locale} words to the Agent for {key}"),
     };
-    value.locale = locale.to_owned();
-    rename(&mut value.name, "project".into());
-    rename(&mut value.description, "project.about".into());
-    if let Some(agent) = &mut value.project.agent {
-        agent.name.clone_from(&value.name);
-        agent.description.clone_from(&value.description);
+    if let Some(agent) = &mut pt.project.agent {
+        rename(&mut agent.name, "project".into());
+        rename(&mut agent.description, "project.about".into());
         tell(&mut agent.instructions, "project".into());
+        if let Some(source) = &mut pt.project.source {
+            source.name = Some(agent.name.clone());
+        }
     }
-    for entry in &mut value.entries {
+    for entry in &mut pt.entries {
         let key = format!("entry.{}", entry.title);
         rename(&mut entry.title, key);
     }
-    for view in &mut value.views {
+    for view in &mut pt.views {
         let key = format!("view.{}", view.name);
         rename(&mut view.name, key);
     }
-    for template in &mut value.templates {
+    for template in &mut pt.templates {
         rename(&mut template.name, format!("template.{}", template.id));
         if let Some(agent) = &mut template.agent {
             agent.name.clone_from(&template.name);
@@ -151,7 +172,7 @@ pub fn novel_project_template_value_in(
             rename(&mut verb.description, about);
         }
     }
-    value
+    pt
 }
 
 // ---- Stable built-in template IDs ----------------------------------------

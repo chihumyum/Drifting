@@ -508,6 +508,9 @@ fn interrupted_target_resumes_only_with_the_same_explicit_choices_and_no_source_
     let mut resumed = Destination::prepare(&original, &picked).unwrap();
     assert_eq!(resumed.target(), target);
     assert!(resumed.set_choices(Default::default()).is_err());
+    // The interface has another language since: the names stay the first's.
+    let other = common::v3_choices().named_in("en");
+    assert!(resumed.set_choices(other).is_err());
     let ResultOfImport::Imported { job, receipt, .. } = dr_view_import::reimport::import(
         resumed,
         VERSION,

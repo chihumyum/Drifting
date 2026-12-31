@@ -350,6 +350,18 @@
       "settings": {
         "font": "正文字体没有带过来：旧版里那个字体是导入的，新版用的是默认字体。",
         "clamped": "「{{name}}」原来是 {{old}}，超出新版的范围，改成了 {{new}}。"
+      },
+      "image_record": {
+        "model": "模型：{{value}}",
+        "subject": "主体：{{value}}",
+        "prompt": "提示词：{{value}}",
+        "style": "风格：{{value}}",
+        "extra": "附加提示词：{{value}}",
+        "target": "生成对象：{{value}}",
+        "made_at": "生成时间：{{value}}",
+        "portrait_of": "原为「{{name}}」的立绘",
+        "portrait_of_id": "原为要素 {{id}} 的立绘",
+        "replaced_at": "换下时间：{{value}}"
       }
     },
     "v3": {

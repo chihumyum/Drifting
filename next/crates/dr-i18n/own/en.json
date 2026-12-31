@@ -251,7 +251,7 @@
           "duplicate_act_boundary": "Acts with the same starting point were imported as they were, as in 0.1",
           "duplicate_history_value_for_template_field": "In history snapshots, of several values under one field name, the first went into the field and the rest were kept as key-values",
           "duplicate_value_for_template_field": "Of several values under one field name, the first went into the field and the rest were kept as the entry's own key-values",
-          "element_missing_category": "Elements without a category (or whose category was deleted) went into “未分类” under “要素”, as in 0.1",
+          "element_missing_category": "Elements without a category (or whose category was deleted) went into “Uncategorized” under “Elements”, as in 0.1",
           "entity_link_dropped": "Links that point to no entry were removed; the words stay",
           "fallback": "Imported as it was; recorded in the import record",
           "history_preview_missing": "History snapshots without a preview could not be checked out and were skipped",
@@ -361,6 +361,18 @@
       "settings": {
         "font": "The body font did not come over: it was a font you had imported into the old version. The default font is used instead.",
         "clamped": "“{{name}}” was {{old}}, outside this version’s range; it is now {{new}}."
+      },
+      "image_record": {
+        "model": "Model: {{value}}",
+        "subject": "Subject: {{value}}",
+        "prompt": "Prompt: {{value}}",
+        "style": "Style: {{value}}",
+        "extra": "Extra instructions: {{value}}",
+        "target": "Made for: {{value}}",
+        "made_at": "Made at: {{value}}",
+        "portrait_of": "Former portrait of “{{name}}”",
+        "portrait_of_id": "Former portrait of element {{id}}",
+        "replaced_at": "Replaced at: {{value}}"
       }
     },
     "v3": {

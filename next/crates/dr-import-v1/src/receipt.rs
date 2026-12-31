@@ -1405,7 +1405,6 @@ mod tests {
             "a sentence no code reaches, or the other way"
         );
         let zh = I18n::new(Locale::ZhCn, Platform::Mac);
-        let level_names = ["要素", "未分类", "幕"];
         for key in Key::all().filter(|k| declared.contains(k.name())) {
             for locale in Locale::ALL {
                 let text = I18n::new(locale, Platform::Mac).t(key);
@@ -1419,14 +1418,37 @@ mod tests {
                     );
                 }
             }
-            let mut en = I18n::new(Locale::En, Platform::Mac).t(key).to_owned();
-            for name in level_names {
-                en = en.replace(name, "");
-            }
+            let en = I18n::new(Locale::En, Platform::Mac).t(key);
             assert!(
                 !en.chars().any(|c| ('\u{3400}'..='\u{9fff}').contains(&c)),
                 "en {}: {en}",
                 key.name()
+            );
+        }
+    }
+
+    /// A sentence that names what the import wrote says the name the book has.
+    #[test]
+    fn the_sentences_name_what_the_book_calls_them() {
+        use dr_doc::v3::novel::{NovelRootEntries, TPL_ELEMENTS, novel_project_template_in};
+        for locale in Locale::ALL {
+            let strings = I18n::new(locale, Platform::Mac);
+            let own = dr_samples::v3::AdaptedNames::of(Some(locale.code()));
+            let novel = novel_project_template_in(&NovelRootEntries::new(), locale.code());
+            let is_elements = |e: &&dr_model::v3::ProjectSeedEntry| {
+                e.template
+                    .as_ref()
+                    .is_some_and(|t| t.as_str() == TPL_ELEMENTS)
+            };
+            let elements = &novel.entries.iter().find(is_elements).unwrap().title;
+            let sentence = strings.t(default_sentence("element-missing-category").unwrap());
+            for name in [&own.uncategorized, elements] {
+                assert!(sentence.contains(name.as_str()), "{name}: {sentence}");
+            }
+            let sentence = strings.t(lossy_sentence("built-in-relation-kept").unwrap());
+            assert!(
+                sentence.contains(&own.association),
+                "{locale:?}: {sentence}"
             );
         }
     }

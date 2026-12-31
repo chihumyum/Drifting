@@ -645,7 +645,7 @@
           "duplicate_act_boundary": "Atos com o mesmo ponto de início foram importados como estavam, como na versão 0.1",
           "duplicate_history_value_for_template_field": "Nos snapshots do histórico, de vários valores com o mesmo nome de campo, o primeiro foi para o campo e o resto ficou como chaves e valores",
           "duplicate_value_for_template_field": "De vários valores com o mesmo nome de campo, o primeiro foi para o campo e o resto ficou como chaves e valores da própria entrada",
-          "element_missing_category": "Elementos sem categoria (ou cuja categoria foi excluída) foram para “未分类” em “要素”, como na versão 0.1",
+          "element_missing_category": "Elementos sem categoria (ou cuja categoria foi excluída) foram para “Sem categoria” em “Elementos”, como na versão 0.1",
           "entity_link_dropped": "Links que não apontam para nenhuma entrada foram removidos; as palavras ficam",
           "fallback": "Importado como estava; consta no registro da importação",
           "history_preview_missing": "Os snapshots do histórico sem pré-visualização não puderam ser recuperados e foram ignorados",
@@ -725,6 +725,18 @@
         "no_space": "O disco está cheio e a importação não terminou. Libere espaço e importe de novo.",
         "not_a_library": "Não há nenhuma biblioteca do Drifting 0.1 nesta pasta.",
         "other": "A importação não terminou. A biblioteca 0.1 não foi alterada; você pode importar de novo."
+      },
+      "image_record": {
+        "extra": "Instruções adicionais: {{value}}",
+        "made_at": "Gerado em: {{value}}",
+        "model": "Modelo: {{value}}",
+        "portrait_of": "Retrato anterior de “{{name}}”",
+        "portrait_of_id": "Retrato anterior do elemento {{id}}",
+        "prompt": "Prompt: {{value}}",
+        "replaced_at": "Substituído em: {{value}}",
+        "style": "Estilo: {{value}}",
+        "subject": "Tema: {{value}}",
+        "target": "Gerado para: {{value}}"
       },
       "notice": {
         "carry_on": "Retomar importação",

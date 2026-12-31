@@ -248,7 +248,7 @@
           "duplicate_act_boundary": "始点が同じ幕は、旧版のとおりそのままインポートしました",
           "duplicate_history_value_for_template_field": "履歴スナップショットで同じ名前の項目に値が複数あるときは、最初の値をその項目に入れ、残りはキーと値として残しました",
           "duplicate_value_for_template_field": "同じ名前の項目に値が複数あるときは、最初の値をその項目に入れ、残りはキーと値として残しました",
-          "element_missing_category": "カテゴリのない（またはカテゴリが削除された）要素は、旧版と同じく「要素」の下の「未分类」に入れました",
+          "element_missing_category": "カテゴリのない（またはカテゴリが削除された）要素は、旧版と同じく「要素」の下の「未分類」に入れました",
           "entity_link_dropped": "どの項目も指さないリンクは外し、文字は残しました",
           "fallback": "そのままインポートし、インポート記録に残しました",
           "history_preview_missing": "プレビューのない履歴スナップショットは取り出せないため、スキップしました",
@@ -355,6 +355,18 @@
       "settings": {
         "font": "本文フォントは引き継がれませんでした。旧版で読み込んだフォントだったため、既定のフォントを使っています。",
         "clamped": "「{{name}}」は {{old}} でしたが、新しい版の範囲外なので {{new}} にしました。"
+      },
+      "image_record": {
+        "model": "モデル：{{value}}",
+        "subject": "主題：{{value}}",
+        "prompt": "プロンプト：{{value}}",
+        "style": "スタイル：{{value}}",
+        "extra": "追加の指示：{{value}}",
+        "target": "生成対象：{{value}}",
+        "made_at": "生成日時：{{value}}",
+        "portrait_of": "もとは「{{name}}」の立ち絵",
+        "portrait_of_id": "もとは要素 {{id}} の立ち絵",
+        "replaced_at": "差し替え日時：{{value}}"
       }
     },
     "v3": {

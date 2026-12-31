@@ -247,7 +247,7 @@
           "duplicate_act_boundary": "시작점이 같은 막들은 이전 버전 그대로 가져왔습니다",
           "duplicate_history_value_for_template_field": "기록 스냅샷에서 이름이 같은 필드에 값이 여러 개면, 첫 값은 필드에 넣고 나머지는 키-값으로 남겼습니다",
           "duplicate_value_for_template_field": "이름이 같은 필드에 값이 여러 개면, 첫 값은 필드에 넣고 나머지는 항목 자체의 키-값으로 남겼습니다",
-          "element_missing_category": "분류가 없는(또는 분류가 삭제된) 요소는 이전 버전처럼 「要素」 아래 「未分类」에 넣었습니다",
+          "element_missing_category": "분류가 없는(또는 분류가 삭제된) 요소는 이전 버전처럼 「요소」 아래 「미분류」에 넣었습니다",
           "entity_link_dropped": "어떤 항목도 가리키지 않는 링크는 빼고 글자는 남겼습니다",
           "fallback": "그대로 가져왔고, 가져오기 기록에 남겼습니다",
           "history_preview_missing": "미리보기가 없는 기록 스냅샷은 꺼낼 수 없어 건너뛰었습니다",
@@ -354,6 +354,18 @@
       "settings": {
         "font": "본문 글꼴은 가져오지 못했습니다. 이전 버전에 직접 가져온 글꼴이어서 기본 글꼴을 사용합니다.",
         "clamped": "「{{name}}」은(는) {{old}}이었지만 새 버전의 범위를 벗어나 {{new}}(으)로 바꿨습니다."
+      },
+      "image_record": {
+        "model": "모델: {{value}}",
+        "subject": "주제: {{value}}",
+        "prompt": "프롬프트: {{value}}",
+        "style": "스타일: {{value}}",
+        "extra": "추가 지시: {{value}}",
+        "target": "생성 대상: {{value}}",
+        "made_at": "생성 시각: {{value}}",
+        "portrait_of": "「{{name}}」의 이전 초상",
+        "portrait_of_id": "요소 {{id}}의 이전 초상",
+        "replaced_at": "교체 시각: {{value}}"
       }
     },
     "v3": {

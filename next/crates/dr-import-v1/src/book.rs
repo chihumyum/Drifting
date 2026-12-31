@@ -21,6 +21,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use dr_doc::Anchor;
 use dr_doc::import_v1::{BookTxn, generic_relation_type_id};
 use dr_doc::v3::BookTxnV3;
+use dr_i18n::{I18n, Key};
 use dr_model::Day;
 use dr_model::id::*;
 use dr_model::import_v1::legacy;
@@ -72,6 +73,9 @@ pub struct Inputs<'a> {
     pub anchors: &'a HashMap<String, Anchor>,
     /// Where an old block id went (any document of the book).
     pub span: &'a dyn Fn(&str) -> Option<BlockSpan>,
+    /// The language the App's own words in the book are written in
+    /// ([`crate::v3::MappingChoices::names`]).
+    pub words: &'a I18n,
     /// Fallback timestamp (epoch seconds) when a source row has no valid timestamp.
     pub import_ts: i64,
 }
@@ -125,13 +129,16 @@ pub fn material_has_imported_asset(
 }
 
 /// Render a 0.1 `library_item.provenance_json` record (`material-provenance.ts`)
-/// as readable Chinese text for its imported resolved comment (`kernel-v5.md`
-/// §15 #19). Malformed or unknown versions return `None`, as 0.1 did.
+/// as readable text in the language of `words` for its imported resolved
+/// comment (`kernel-v5.md` §15 #19). Malformed or unknown versions return `None`, as 0.1 did.
 pub fn format_material_provenance<'a>(
+    words: &I18n,
     raw: &str,
     element_name: &dyn Fn(&str) -> Option<&'a str>,
 ) -> Option<String> {
+    use dr_i18n::keys::import::v1::image_record as k;
     const MAX_PROVENANCE_JSON_CHARS: usize = 32_000;
+    let line = |key: Key, value: &str| words.fmt(key, &[("value", &value)]);
     if raw.is_empty() || raw.chars().count() > MAX_PROVENANCE_JSON_CHARS {
         return None;
     }
@@ -155,17 +162,17 @@ pub fn format_material_provenance<'a>(
                     .map(str::trim)
                     .filter(|s| !s.is_empty())
             };
-            let mut lines = vec![format!("模型：{model}")];
+            let mut lines = vec![line(k::MODEL, model)];
             if let Some(subject) = non_empty("subjectPrompt") {
-                lines.push(format!("主体：{subject}"));
+                lines.push(line(k::SUBJECT, subject));
             } else if !prompt.trim().is_empty() {
-                lines.push(format!("提示词：{}", prompt.trim()));
+                lines.push(line(k::PROMPT, prompt.trim()));
             }
             if let Some(style) = non_empty("styleText") {
-                lines.push(format!("风格：{style}"));
+                lines.push(line(k::STYLE, style));
             }
             if let Some(extra) = non_empty("extraPrompt") {
-                lines.push(format!("附加提示词：{extra}"));
+                lines.push(line(k::EXTRA, extra));
             }
             if let Some(target) = g.get("target").and_then(Value::as_object)
                 && target.get("kind").and_then(Value::as_str) == Some("element")
@@ -174,12 +181,10 @@ pub fn format_material_provenance<'a>(
                     .and_then(Value::as_str)
                     .filter(|s| !s.is_empty())
             {
-                match element_name(eid).map(str::trim).filter(|n| !n.is_empty()) {
-                    Some(name) => lines.push(format!("生成对象：{name}")),
-                    None => lines.push(format!("生成对象：{eid}")),
-                }
+                let name = element_name(eid).map(str::trim).filter(|n| !n.is_empty());
+                lines.push(line(k::TARGET, name.unwrap_or(eid)));
             }
-            lines.push(format!("生成时间：{generated_at}"));
+            lines.push(line(k::MADE_AT, generated_at));
             Some(lines.join("\n"))
         }
         "element-portrait" => {
@@ -189,10 +194,10 @@ pub fn format_material_provenance<'a>(
                 .map(str::trim)
                 .filter(|n| !n.is_empty())
             {
-                Some(name) => format!("原为「{name}」的立绘"),
-                None => format!("原为要素 {element_id} 的立绘"),
+                Some(name) => words.fmt(k::PORTRAIT_OF, &[("name", &name)]),
+                None => words.fmt(k::PORTRAIT_OF_ID, &[("id", &element_id)]),
             };
-            Some(format!("{who}\n换下时间：{replaced_at}"))
+            Some(format!("{who}\n{}", line(k::REPLACED_AT, replaced_at)))
         }
         _ => None,
     }
@@ -1542,11 +1547,9 @@ pub(crate) fn write_catalog(
             if let Some(desc) = &description_text {
                 write_material_comment("description", desc)?;
             }
-            if let Some(prov_body) = m
-                .provenance_json
-                .as_deref()
-                .and_then(|p| format_material_provenance(p, &|eid| element_names.get(eid).copied()))
-            {
+            if let Some(prov_body) = m.provenance_json.as_deref().and_then(|p| {
+                format_material_provenance(inp.words, p, &|eid| element_names.get(eid).copied())
+            }) {
                 write_material_comment("provenance", &prov_body)?;
             }
         }

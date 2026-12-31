@@ -4,11 +4,13 @@
 //! Undecided migration policy is explicit input, not a new novel default.
 
 mod catalog;
+mod names;
 mod samples;
 pub use catalog::{
     FileFolders, ProjectedLines, TEXT_MATERIALS_TAB, file_folders, note_material_folder_ids,
     side_documents, sync_catalog, sync_catalog_with_relation_times, validate,
 };
+pub use names::AdaptedNames;
 pub use samples::{
     SampleBookV3, a_q, convert, is_unmodified_subset, is_unwritten, pride_and_prejudice, write_book,
 };
@@ -34,6 +36,14 @@ pub struct MappingChoices {
     /// keeps its mapping key; a resumed import keeps the value it began with.
     #[serde(skip_serializing_if = "is_on")]
     pub auto_entity_links: bool,
+    /// The interface language (its BCP 47 code) the book's built-in names are
+    /// written in: the levels, templates, modules, fields, commands and view
+    /// the App makes, and what it tells the Agent. What the author named
+    /// stays as it is. `None` is simplified Chinese ([`Self::named_in`]), so
+    /// the default keeps its mapping key; a resumed import keeps the value it
+    /// began with.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub names: Option<String>,
 }
 
 impl Default for MappingChoices {
@@ -41,6 +51,7 @@ impl Default for MappingChoices {
         Self {
             profile: None,
             auto_entity_links: true,
+            names: None,
         }
     }
 }
@@ -182,6 +193,14 @@ pub fn prose_id(book: &BookId, old: &DocId) -> DocId {
 }
 
 impl MappingChoices {
+    /// With the names in the interface language `locale`.
+    pub fn named_in(self, locale: &str) -> Self {
+        Self {
+            names: (locale != "zh-CN").then(|| locale.to_owned()),
+            ..self
+        }
+    }
+
     /// Policy questions only. Source integrity is checked separately by the
     /// importer, before any target or installation identity is written.
     pub fn pending(&self, _source: &BookView<'_>) -> Vec<Pending> {

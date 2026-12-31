@@ -645,7 +645,7 @@
           "duplicate_act_boundary": "Les actes ayant le même point de départ ont été importés tels quels, comme dans la version 0.1",
           "duplicate_history_value_for_template_field": "Dans les instantanés historiques, parmi plusieurs valeurs sous un même nom de champ, la première est allée dans le champ et les autres sont restées en paires clé-valeur",
           "duplicate_value_for_template_field": "Parmi plusieurs valeurs sous un même nom de champ, la première est allée dans le champ et les autres sont restées comme paires clé-valeur de l’entrée",
-          "element_missing_category": "Les éléments sans catégorie (ou dont la catégorie a été supprimée) sont allés dans « 未分类 » sous « 要素 », comme dans la version 0.1",
+          "element_missing_category": "Les éléments sans catégorie (ou dont la catégorie a été supprimée) sont allés dans « Sans catégorie » sous « Éléments », comme dans la version 0.1",
           "entity_link_dropped": "Les liens qui ne mènent à aucune entrée ont été retirés ; les mots restent",
           "fallback": "Importé tel quel ; noté dans le journal d’importation",
           "history_preview_missing": "Les instantanés historiques sans aperçu ne pouvaient pas être récupérés et ont été ignorés",
@@ -725,6 +725,18 @@
         "no_space": "Le disque est plein : l’importation n’a pas pu se terminer. Libérez de l’espace, puis importez de nouveau.",
         "not_a_library": "Il n’y a pas de bibliothèque Drifting 0.1 dans ce dossier.",
         "other": "L’importation ne s’est pas terminée. La bibliothèque 0.1 n’a pas été touchée ; vous pouvez réessayer."
+      },
+      "image_record": {
+        "extra": "Consignes supplémentaires : {{value}}",
+        "made_at": "Généré le : {{value}}",
+        "model": "Modèle : {{value}}",
+        "portrait_of": "Ancien portrait de « {{name}} »",
+        "portrait_of_id": "Ancien portrait de l’élément {{id}}",
+        "prompt": "Prompt : {{value}}",
+        "replaced_at": "Remplacé le : {{value}}",
+        "style": "Style : {{value}}",
+        "subject": "Sujet : {{value}}",
+        "target": "Généré pour : {{value}}"
       },
       "notice": {
         "carry_on": "Reprendre l’importation",
