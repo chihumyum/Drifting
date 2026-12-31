@@ -50,10 +50,6 @@ const SCOPES: ReadonlyMap<string, AnyScope> = new Map(
   [...COMMANDS.values()].map((command) => [command.scope.kind, command.scope]),
 );
 
-export function workbenchCommand(name: string): AnyCommand | undefined {
-  return COMMANDS.get(name);
-}
-
 export function isWorkbenchScopeKind(kind: string): boolean {
   return SCOPES.has(kind);
 }

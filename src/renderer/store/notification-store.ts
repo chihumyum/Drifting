@@ -228,7 +228,3 @@ export const useNotificationStore = create<NotificationStore>((set) => ({
   remove: (id) => set((s) => ({ items: s.items.filter((n) => n.id !== id || n.syncProblem) })),
   clear: () => set((s) => ({ items: s.items.filter((n) => n.syncProblem) })),
 }));
-
-export function selectUnreadCount(items: AppNotification[]): number {
-  return items.reduce((acc, n) => (n.read ? acc : acc + 1), 0);
-}

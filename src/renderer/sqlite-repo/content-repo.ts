@@ -166,10 +166,3 @@ export function createBookContentRepository(
     deleteByNodeId,
   };
 }
-
-// Sync related functions (placeholders)
-export async function markContentSyncStatus() {}
-export async function applyRemoteContent() {
-  return 'skipped';
-}
-export async function cleanupSyncedDeletedContents() {}

@@ -375,7 +375,7 @@ export function PendingRow({ status }: { status: AgentControlStatus | null }) {
   );
 }
 
-// Memoized so that re-rendering CompanionPanel (e.g. on every keystroke in the
+// Memoized so that re-rendering the Agent panel (e.g. on every keystroke in the
 // composer) does not re-render/-parse every message — only messages whose `msg`
 // object identity changed (the streaming tail) re-render.
 export const MessageView = memo(function MessageView({ msg }: { msg: ChatMsg }) {

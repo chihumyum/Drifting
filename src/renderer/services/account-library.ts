@@ -136,8 +136,3 @@ export async function needsFirstAccountConnect(subject: string): Promise<boolean
   const attempts = await db.select({ id: SyncConnectAttemptTable.attemptId }).from(SyncConnectAttemptTable).limit(1);
   return attempts.length === 0;
 }
-
-/** Test seam: the owner a settled startup recorded. */
-export function setRunningLibraryOwnerForTests(owner: LibraryOwner | null): void {
-  runningOwner = owner;
-}

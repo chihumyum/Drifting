@@ -129,22 +129,3 @@ export function readMobileKeyboardInset(): number {
     : 0;
   return Math.max(visualInset, readMobileNativeKeyboardInset());
 }
-
-export function readMobileSoftwareKeyboardVisible(threshold = 72): boolean {
-  if (readMobileNativeKeyboardInset() >= Math.max(0, threshold)) return true;
-  const geometry = readMobileVisualViewportGeometry();
-  if (!geometry) return false;
-  return mobileSoftwareKeyboardVisible(geometry.layoutHeight, geometry.viewport, threshold);
-}
-
-export function readMobileKeyboardViewportOffsetTop(threshold = 72): number {
-  const geometry = readMobileVisualViewportGeometry();
-  if (!geometry) return 0;
-  const keyboardVisible =
-    readMobileNativeKeyboardInset() >= Math.max(0, threshold) ||
-    mobileSoftwareKeyboardVisible(geometry.layoutHeight, geometry.viewport, threshold);
-  if (!keyboardVisible) return 0;
-  return Number.isFinite(geometry.viewport.offsetTop)
-    ? Math.max(0, geometry.viewport.offsetTop)
-    : 0;
-}

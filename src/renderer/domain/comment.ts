@@ -371,17 +371,6 @@ export function getTextAnchorFromAnchor(
   return null;
 }
 
-/** First verbatim {from,to} of `needle` in `haystack`, or null. */
-export function locateTextInBlock(
-  haystack: string,
-  needle: string,
-): { from: number; to: number } | null {
-  const n = needle.trim();
-  if (!n) return null;
-  const i = haystack.indexOf(n);
-  return i < 0 ? null : { from: i, to: i + n.length };
-}
-
 /** Visual family used across card / rail-icon / scroll-tick / in-prose highlight.
  *  A TODO is yellow regardless of where it came from; otherwise by source. */
 export type CommentColorKey = 'todo' | 'manual' | 'copilot';

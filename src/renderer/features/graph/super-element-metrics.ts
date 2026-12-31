@@ -23,13 +23,10 @@ export const BAND_RAIL_PX = 104;
 // (a single group's label is redundant with the category legend on top).
 export const GROUP_HEADER_PX = 16;
 
-// Inner Y padding around the card grid inside a category box. Top padding
-// leaves room for the legend-straddles-border treatment to clear the first
-// card; bottom padding mirrors it for symmetry. Horizontal symmetry is
-// handled directly by the card's own +3/-6 inset against its colStep, so
-// no CATEGORY_INNER_PAD_X is needed (the previous 3px left-only bias was
-// the reason last-column cards covered the right border).
-export const CATEGORY_INNER_PAD_Y_TOP = 8;
+// Inner Y padding under the card grid inside a category box. Horizontal
+// symmetry is handled directly by the card's own +3/-6 inset against its
+// colStep, so no CATEGORY_INNER_PAD_X is needed (the previous 3px left-only
+// bias was the reason last-column cards covered the right border).
 export const CATEGORY_INNER_PAD_Y_BOTTOM = 4;
 // Desktop: an island's name sits inside its own shore, above the first row
 // of marks, so the wash under it never has to reach past the box.

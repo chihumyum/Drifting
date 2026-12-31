@@ -1390,7 +1390,7 @@ async function createElement(ctx: AgentToolContext, args: Record<string, unknown
  * Replace an element's body/profile prose wholesale. Elements expose their body
  * as a single plain-text blob (read_element has no block numbering), so the
  * agent rewrites the whole thing rather than block-addressing it. Goes through
- * the live Yjs doc (see writeElementProse) so an open element editor reflects it
+ * the live Yjs doc (see writeEntityProse) so an open element editor reflects it
  * immediately instead of clobbering it. Blank lines split paragraphs.
  */
 async function setEntityBody(ctx: AgentToolContext, args: Record<string, unknown>) {

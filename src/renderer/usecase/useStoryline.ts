@@ -7,7 +7,7 @@ import { createNodeStorylineLinkRepository } from '../sqlite-repo/node-storyline
 import { useDataStore } from '../store/data-store';
 import { useUiStore } from '../store/ui-store';
 import { useProjectStore } from '../store/project-store';
-import { randomColor } from '../utils';
+import { randomColor } from '../utils/color';
 import { v7 as uuidv7 } from 'uuid';
 import { initDatabase } from '../lib/db';
 import { withOptimisticUpdate } from './optimistic';

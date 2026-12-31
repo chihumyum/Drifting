@@ -66,15 +66,6 @@ const DEFAULT_MAX_STORED_CHARS = 8 * 1024 * 1024;
 const DEFAULT_MAX_STORED_BYTES = 8 * 1024 * 1024;
 const MAX_RESULT_PAGE_CHARS = 16_000;
 
-/** Canonical P1 catalog lookup used by durable tool lifecycle projection. */
-export function resolveDriftingReadToolAccess(name: string): 'read' | undefined {
-  return name === RESULT_PAGE_TOOL ||
-    name === ASK_USER_TOOL ||
-    AGENT_READ_TOOLS.some((tool) => tool.name === name)
-    ? 'read'
-    : undefined;
-}
-
 interface StoredReadResult {
   ref: string;
   projectId: string;
@@ -1110,12 +1101,6 @@ function assertReadReceiptProvenance(
   ) {
     throw new Error('The durable Agent read receipt has conflicting provenance');
   }
-}
-
-export function createDriftingReadToolRuntime(
-  options?: DriftingReadToolRuntimeOptions,
-): AgentToolRuntime {
-  return new DriftingReadToolRuntime(options);
 }
 
 function resultPageDefinition(): AgentToolDefinition {

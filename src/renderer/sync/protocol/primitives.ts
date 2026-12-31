@@ -162,10 +162,6 @@ export function findCanonicalCborValueIssue(value: unknown): CanonicalCborValueI
   return visit(value, '$', 0);
 }
 
-export function isCanonicalCborValue(value: unknown): value is CanonicalCborValue {
-  return findCanonicalCborValueIssue(value) === null;
-}
-
 export function assertCanonicalCborValue(
   value: unknown,
 ): asserts value is CanonicalCborValue {

@@ -102,22 +102,3 @@ export function isAuthRequired(): boolean {
   // account client or start a Better Auth session probe.
   return !APP_CONFIG.LOCAL_ONLY_MODE && APP_CONFIG.REQUIRE_AUTH;
 }
-
-/**
- * Whether this is a BYOK-only build (hosted AI tier disabled). When true, every
- * AI subsystem (General Agent) hides its hosted option and
- * routes only through the user's own credentials. General Agent currently uses
- * the shared DeepSeek BYOK credential; Drifting-hosted inference is off.
- */
-export function isByokOnly(): boolean {
-  return APP_CONFIG.BYOK_ONLY;
-}
-
-/**
- * Log debug message if debug mode is enabled
- */
-export function debugLog(message: string, ...args: unknown[]): void {
-  if (APP_CONFIG.ENABLE_DEBUG_LOGS) {
-    log.debug(`[DEBUG] ${message}`, ...args);
-  }
-}

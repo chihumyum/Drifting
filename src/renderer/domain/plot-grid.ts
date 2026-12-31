@@ -342,11 +342,3 @@ export function diffPlotGrid(
   }
   return mutations;
 }
-
-/** True when the grid carries no author content (so we can skip persisting it). */
-export function isPlotGridEmpty(grid: PlotGrid): boolean {
-  if (Object.keys(grid.cells).length > 0) return false;
-  if (grid.rows.some((r) => r.label.trim().length > 0)) return false;
-  if (grid.cols.some((c) => c.label.trim().length > 0)) return false;
-  return true;
-}

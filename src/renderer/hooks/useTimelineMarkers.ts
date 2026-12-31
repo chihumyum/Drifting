@@ -21,12 +21,6 @@ import loglevel from 'loglevel';
 const log = loglevel.getLogger('useTimelineMarkers');
 log.setLevel(loglevel.levels.WARN);
 
-/** Load the project's current SQLite markers into the data store. */
-export async function loadTimelineMarkers(projectId: string): Promise<void> {
-  const markers = await createTimelineMarkerRepository(projectId).findAll();
-  useDataStore.getState().setTimelineMarkers(markers);
-}
-
 function markerPayload(marker: TimelineMarker): Record<string, unknown> {
   return {
     id: marker.id,

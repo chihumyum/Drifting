@@ -56,9 +56,7 @@ import {
   writeMobileAllChaptersPosition,
   type MobileAllChaptersReadPosition,
 } from '../shells/mobile/workspace/mobile-all-chapters';
-import { createMobileAllChaptersSearchOwner } from '../shells/mobile/workspace/mobile-all-chapters-search';
-import { registerMobilePaperSearchOwner } from '../shells/mobile/workspace/mobile-paper-search';
-import { publishMobileAllChaptersContext } from '../shells/mobile/workspace/mobile-all-chapters-context';
+import { clearBookFindHighlights } from '../lib/all-chapters-find';
 import {
   buildEntityLinkColorSignature,
   resolveEntityLinkTargetColor,
@@ -495,19 +493,11 @@ export function AllChaptersEditorView() {
     [orderedNodes],
   );
 
+  // Leaving the tab takes the find marks with it.
   useEffect(() => {
     if (!isCommandActive) return;
-    const mobileSearchOwner = createMobileAllChaptersSearchOwner({
-      chapters: findChapters,
-      fetchContent,
-      getScrollRoot: () => scrollRef.current,
-    });
-    const unregister = registerMobilePaperSearchOwner(mobileSearchOwner);
-    return () => {
-      unregister();
-      mobileSearchOwner.destroy?.();
-    };
-  }, [fetchContent, findChapters, isCommandActive]);
+    return () => clearBookFindHighlights();
+  }, [isCommandActive]);
 
   // Snapshot the saved read-position ONCE at mount, before any effect (the
   // scroll-spy fires on mount and would overwrite the shared map with the
@@ -794,23 +784,6 @@ export function AllChaptersEditorView() {
     () => orderedNodes.find((n) => n.id === activeChapterId) ?? orderedNodes[0] ?? null,
     [orderedNodes, activeChapterId],
   );
-  const mobileActName = useMemo(() => {
-    if (!menuTargetNode) return null;
-    return (
-      deriveActSegments(bookActs, orderedNodes).find((segment) =>
-        segment.chapters.some((chapter) => chapter.id === menuTargetNode.id),
-      )?.act.name ?? null
-    );
-  }, [bookActs, menuTargetNode, orderedNodes]);
-  useEffect(() => {
-    if (!isCommandActive) return;
-    publishMobileAllChaptersContext({
-      actName: mobileActName,
-      chapterId: menuTargetNode?.id ?? null,
-      chapterTitle: menuTargetNode?.title || null,
-    });
-    return () => publishMobileAllChaptersContext(null);
-  }, [isCommandActive, menuTargetNode?.id, menuTargetNode?.title, mobileActName]);
   const handleChapterMenuAction = useCallback(
     async (action: string) => {
       const target = menuTargetNode;

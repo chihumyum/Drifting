@@ -12,10 +12,6 @@ let discoverySupervisor: SyncGenerationProvisionSupervisor | null = null;
 export async function holdHostedDiscovery(): Promise<() => void> {
   return discoverySupervisor ? discoverySupervisor.hold() : () => {};
 }
-export function requestHostedDiscovery(): void {
-  requestDiscovery?.();
-}
-
 export function installHostedDiscoveryRuntime(): () => void {
   const supervisor = new SyncGenerationProvisionSupervisor({
     canUseProvider: () =>

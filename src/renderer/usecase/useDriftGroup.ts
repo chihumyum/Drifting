@@ -41,13 +41,6 @@ log.setLevel(loglevel.levels.WARN);
 
 export const DEFAULT_DRIFT_GROUP_NAME = '新分组';
 
-/** App bootstrap: load the project's drift groups into the data store. */
-export async function loadDriftGroups(projectId: string): Promise<void> {
-  const repo = createDriftGroupRepository(projectId);
-  const groups = await repo.findAll();
-  useDataStore.getState().setDriftGroups(groups);
-}
-
 export interface UseDriftGroupContext {
   projectId: string;
 }

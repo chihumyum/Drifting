@@ -408,7 +408,3 @@ export function canTransitionAgentRuntimeTaskStep(
 export function isOpenAgentRuntimeTaskStatus(status: AgentRuntimeTaskStatus): boolean {
   return status === 'active' || status === 'paused' || status === 'blocked';
 }
-
-export function isTerminalAgentRuntimeTaskStepStatus(status: AgentRuntimeTaskStepStatus): boolean {
-  return status === 'completed' || status === 'failed' || status === 'retired';
-}

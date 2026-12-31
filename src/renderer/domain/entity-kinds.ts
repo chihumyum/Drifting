@@ -34,7 +34,6 @@ export const ALL_ENTITY_KINDS = [
 ] as const;
 
 export type StructuralEntityKind = (typeof STRUCTURAL_ENTITY_KINDS)[number];
-export type AnnotativeEntityKind = (typeof ANNOTATIVE_ENTITY_KINDS)[number];
 export type EntityKind = (typeof ALL_ENTITY_KINDS)[number];
 
 // Role-specific aliases. Keep these as type aliases so call sites read with
@@ -50,8 +49,6 @@ export type InlineMentionKind = StructuralEntityKind;
 
 const ALL_SET: ReadonlySet<string> = new Set(ALL_ENTITY_KINDS);
 const STRUCTURAL_SET: ReadonlySet<string> = new Set(STRUCTURAL_ENTITY_KINDS);
-const ANNOTATIVE_SET: ReadonlySet<string> = new Set(ANNOTATIVE_ENTITY_KINDS);
-
 export function isEntityKind(value: unknown): value is EntityKind {
   return typeof value === 'string' && ALL_SET.has(value);
 }
@@ -62,8 +59,4 @@ export function isStructuralEntityKind(value: unknown): value is StructuralEntit
 
 export function isCommentTargetKind(value: unknown): value is CommentTargetKind {
   return value === 'library_item' || isStructuralEntityKind(value);
-}
-
-export function isAnnotativeEntityKind(value: unknown): value is AnnotativeEntityKind {
-  return typeof value === 'string' && ANNOTATIVE_SET.has(value);
 }

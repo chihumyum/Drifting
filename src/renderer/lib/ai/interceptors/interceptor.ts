@@ -1,8 +1,7 @@
 /**
  * RequestInterceptor — cross-cutting hook contract for the substrate.
  *
- * Same pattern as Axios interceptors (see ../../axios-config.ts) and as
- * web-framework middleware in general. Each request flows through the
+ * Same pattern as web-framework middleware in general. Each request flows through the
  * registered interceptor chain in order: `before` may mutate or block,
  * `after`/`onError` are observer hooks that must not throw.
  *

@@ -8,7 +8,7 @@ import {
 } from './adb';
 import { buildDomExpression, requireLocator } from './dom-expression';
 import { BoundedTelemetryBuffer } from './redaction';
-import type { FrontendDebugCommand, TelemetryEvent } from './types';
+import type { FrontendDebugCommand } from './types';
 
 interface CdpDomain {
   enable?: () => Promise<unknown>;
@@ -328,11 +328,4 @@ export class AndroidCdpSession {
     }
     throw new CliError('WAIT_TIMEOUT', `Timed out waiting for locator to become ${state}`);
   }
-}
-
-export function telemetryList(
-  buffer: BoundedTelemetryBuffer,
-  afterId: number,
-): { events: TelemetryEvent[]; truncated: boolean } {
-  return buffer.list(afterId);
 }

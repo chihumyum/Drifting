@@ -21,8 +21,6 @@ export type MobileKeyboardBar = 'tools' | 'format';
 
 export const MOBILE_LEFT_PANELS: readonly MobileLeftPanel[] = ['nodes', 'elements', 'drift'];
 export const MOBILE_RIGHT_PANELS: readonly MobileRightPanel[] = ['review', 'library', 'stats', 'companion'];
-export const MOBILE_SUPER_VIEWS: readonly MobileSuperViewId[] = ['element', 'graph', 'memo-material'];
-
 export interface MobileBottomState {
   pane: MobileBottomPane;
   detent: MobileBottomDetent;

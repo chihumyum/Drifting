@@ -17,7 +17,3 @@ export const useProseMetricsStatusStore = create<ProseMetricsStatusState>((set) 
       errors: { ...state.errors, [projectId]: error },
     })),
 }));
-
-export function proseMetricsStatus(projectId: string): ProseMetricsProjectStatus {
-  return useProseMetricsStatusStore.getState().byProject[projectId] ?? 'idle';
-}

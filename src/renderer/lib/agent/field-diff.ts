@@ -10,7 +10,7 @@
  * PURE: no store/DOM access. The handler reads before/after values, calls these,
  * and records the result; the field-review affordance renders + reverts it.
  */
-import { parseKv, stringifyKv } from '../../domain/kv';
+import { parseKv } from '../../domain/kv';
 import type { AgentBlockChange, AgentFieldKind, AgentFieldRef } from './block-diff';
 
 export const FIELD_BLOCK_PREFIX = 'field:';
@@ -48,19 +48,6 @@ export function summaryFieldChange(
   return fieldChange(
     { kind: 'summary', label: '摘要' },
     fieldBlockId('summary'),
-    oldText ?? '',
-    newText ?? '',
-  );
-}
-
-/** Group-name edit (element only). */
-export function groupFieldChange(
-  oldText: string | null | undefined,
-  newText: string | null | undefined,
-): AgentBlockChange | null {
-  return fieldChange(
-    { kind: 'group', label: '分组' },
-    fieldBlockId('group'),
     oldText ?? '',
     newText ?? '',
   );
@@ -119,25 +106,4 @@ export function patchFieldChange(patchId: string, title: string | null): AgentBl
     afterPrevId: null,
     field: { kind: 'patch', key: patchId, label },
   };
-}
-
-/**
- * Reconstruct the JSON that REVERTS one KV row change, applied to the CURRENT
- * (post-edit) blob — restore the row's old value (re-adding it for a deletion),
- * or drop it for an agent-added row. Touches only the one key, so concurrent
- * user edits to other rows survive.
- */
-export function applyKvRevert(currentJson: string, change: AgentBlockChange): string {
-  const key = change.field?.key ?? '';
-  const rows = parseKv(currentJson);
-  if (change.op === 'new') {
-    return stringifyKv(rows.filter((r) => r.key !== key));
-  }
-  const idx = rows.findIndex((r) => r.key === key);
-  if (idx >= 0) {
-    const next = rows.slice();
-    next[idx] = { key, value: change.oldText };
-    return stringifyKv(next);
-  }
-  return stringifyKv([...rows, { key, value: change.oldText }]);
 }

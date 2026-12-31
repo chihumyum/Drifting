@@ -30,13 +30,6 @@ import loglevel from 'loglevel';
 const log = loglevel.getLogger('useBookAct');
 log.setLevel(loglevel.levels.WARN);
 
-/** App bootstrap: load the project's acts into the data store. */
-export async function loadBookActs(projectId: string): Promise<void> {
-  const repo = createBookActRepository(projectId);
-  const acts = await repo.findAll();
-  useDataStore.getState().setBookActs(acts);
-}
-
 export interface UseBookActContext {
   projectId: string;
 }

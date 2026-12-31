@@ -145,12 +145,3 @@ export function mobileWorkspaceSessionReducer(
       return normalizeMobileWorkspaceSession(action.state);
   }
 }
-
-export function adjacentPaper(
-  state: MobileWorkspaceSessionState,
-  direction: -1 | 1,
-): MobilePaper | null {
-  const index = state.papers.findIndex((paper) => paper.key === state.activeKey);
-  if (index < 0) return null;
-  return state.papers[index + direction] ?? null;
-}

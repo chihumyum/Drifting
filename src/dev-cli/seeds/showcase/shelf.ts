@@ -4,8 +4,6 @@
 // chapters are plain generated paragraphs; the book a screenshot opens is
 // Pride and Prejudice or 《慢钟》.
 
-import { countWords } from '@drifting/prose-metrics';
-
 import type { BookChapter } from '../../../renderer/services/built-in-sample/book';
 import type { SampleBook } from '../../../renderer/services/built-in-sample/sample-book';
 import { seedRandom } from '../../../renderer/services/sample-project/presets';
@@ -220,10 +218,4 @@ export function shelfBookDefinition(book: ShelfBook, locale: ShowcaseLocale, see
     linkForms: [],
     linkBoundaries: locale === 'en' ? 'word' : 'none',
   };
-}
-
-/** The words a definition's chapters really hold, as the prose metric counts them. */
-export function definitionWords(book: SampleBook): number {
-  return book.chapters.reduce((sum, chapter) =>
-    sum + chapter.blocks.reduce<number>((words, block) => words + countWords(typeof block === 'string' ? block : block.join('')), 0), 0);
 }

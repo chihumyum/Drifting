@@ -7,12 +7,3 @@ export const isAppClosedForPublic =
   runtimeViteEnv.VITE_CLOSED_BETA != null
     ? runtimeViteEnv.VITE_CLOSED_BETA === 'true'
     : runtimeViteEnv.MODE === 'production';
-
-export const APP_CLOSED_MESSAGE = 'Drifting 仍在开发中，敬请期待内测。';
-
-export function withClosedBetaGuard<T>(action: () => Promise<T> | T): Promise<T> | T {
-  if (isAppClosedForPublic) {
-    throw new Error(APP_CLOSED_MESSAGE);
-  }
-  return action();
-}

@@ -81,24 +81,8 @@ export function updateLogEntry(id: string, patch: Partial<AIRequestLogEntry>): v
   }
 }
 
-export function getRecentLogEntries(limit = 20): AIRequestLogEntry[] {
-  if (limit <= 0) return [];
-  return buffer.slice(-limit).reverse();
-}
-
 export function getLogEntryById(id: string): AIRequestLogEntry | undefined {
   return buffer.find((e) => e.id === id);
-}
-
-export function clearLogBuffer(): void {
-  buffer.length = 0;
-}
-
-export function subscribeToLog(fn: (entry: AIRequestLogEntry) => void): () => void {
-  listeners.add(fn);
-  return () => {
-    listeners.delete(fn);
-  };
 }
 
 /** Snapshot a request into the entry shape. */

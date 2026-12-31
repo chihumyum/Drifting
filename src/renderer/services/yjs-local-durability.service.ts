@@ -140,10 +140,6 @@ export async function flushAllYjsDocumentsLocally(): Promise<void> {
   await flushAllOpenYjsDocuments();
 }
 
-export function activeYjsProjects(): readonly string[] {
-  return [...new Set(activeEntries().map(([, entry]) => entry.projectId))].sort();
-}
-
 /**
  * A full snapshot is a durable superset of updates at or below the caller's
  * coverage watermark. Provider publication no longer controls local

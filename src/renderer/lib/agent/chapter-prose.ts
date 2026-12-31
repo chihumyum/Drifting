@@ -689,17 +689,3 @@ export async function linkElementsInClosedProse(
     doc.destroy();
   }
 }
-
-/**
- * Apply a body edit to an element — thin shim over {@link writeEntityProse}.
- * Routing through the generic path means element edits RECORD into the
- * unread store (reveal / ticks) like every other prose entity.
- */
-export async function writeElementProse(
-  ctx: AgentToolContext,
-  elementId: string,
-  yMutate: (frag: Y.XmlFragment) => string[],
-  jsonMutate: (currentJson: string) => string,
-): Promise<{ contentJson: string; blockIds: string[]; changes: AgentBlockChange[] }> {
-  return writeEntityProse(ctx, 'element', elementId, yMutate, jsonMutate);
-}

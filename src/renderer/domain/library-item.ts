@@ -47,10 +47,6 @@ export type LibraryItemPatch = Partial<
   bodyJson?: string | null;
 };
 
-export function isAssetBackedLibraryItem(item: LibraryItem): item is LibraryAssetItem {
-  return (item.kind === 'image' || item.kind === 'pdf') && Boolean(item.assetId);
-}
-
 /**
  * The note body a retired url material becomes. Must stay byte-identical to
  * the `json_object` expression in drizzle/0011_retire_url_materials.sql so a

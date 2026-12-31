@@ -298,12 +298,8 @@ describe('renderer ownership boundaries', () => {
     expect(source('views/StoryGraphView.tsx').split('\n').length).toBeLessThan(20);
     expect(source('views/SuperViews/SuperElementView.tsx').split('\n').length).toBeLessThan(20);
     expect(source('views/SuperViews/SuperMemoMaterialView.tsx').split('\n').length).toBeLessThan(20);
-    expect(source('views/SuperViews/ElementCardPopover.tsx').split('\n').length).toBeLessThan(20);
-    expect(source('components/ui/EntityHoverCard.tsx').split('\n').length).toBeLessThan(20);
     expect(source('components/ui/entity-hover-card-model.ts').split('\n').length).toBeLessThan(20);
-    expect(source('components/modals/SettingsModal.tsx').split('\n').length).toBeLessThan(20);
     expect(source('shells/desktop/DesktopRightSidebar.tsx').split('\n').length).toBeLessThan(400);
-    expect(source('components/agent/CompanionPanel.tsx').split('\n').length).toBeLessThan(20);
     expect(source('features/settings/desktop/DesktopSettingsModal.tsx').split('\n').length).toBeLessThan(
       500,
     );

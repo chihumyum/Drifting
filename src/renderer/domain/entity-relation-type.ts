@@ -58,13 +58,6 @@ export type EntityRelationSemanticResult =
       suggestedSwap: boolean;
     };
 
-export function isEntityRelationOrientation(value: unknown): value is EntityRelationOrientation {
-  return (
-    typeof value === 'string' &&
-    ENTITY_RELATION_ORIENTATIONS.includes(value as EntityRelationOrientation)
-  );
-}
-
 export function normalizeRelationTypeName(value: string): string {
   // SQLite's built-in lower() is ASCII-only. Keep normalization portable and
   // identical across local and provider implementations.

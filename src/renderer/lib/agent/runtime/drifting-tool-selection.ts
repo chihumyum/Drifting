@@ -3,7 +3,6 @@ import {
   type AgentProviderToolPolicy,
   type RegisteredTool,
 } from '../tool-registry';
-import { DRIFTING_DOMAIN_PROVIDER_TOOLS } from './drifting-workspace-tool-contract';
 import { DRIFTING_TOOL_SEARCH_METADATA } from './tool-search-metadata';
 import { createToolSelector, type ToolSearchMetadataByName } from './tool-selector';
 import type { AgentToolSelectionStrategy } from './types';
@@ -122,20 +121,6 @@ export const DRIFTING_RUNTIME_TOOL_SEARCH_POLICY: AgentProviderToolPolicy =
     scopes: ['general'],
     accesses: ['read', 'write'],
     certifications: ['read-certified', 'write-certified'],
-  });
-
-/**
- * Retrieval policy for the shipped author-domain workspace surface. The exact
- * provider tool list is the eligibility whitelist, so hidden workspace
- * commands and other runtime-virtual internals can never enter the index even
- * though they share the same catalog scope and certification.
- */
-export const DRIFTING_DOMAIN_RUNTIME_TOOL_SEARCH_POLICY: AgentProviderToolPolicy =
-  Object.freeze<AgentProviderToolPolicy>({
-    scopes: ['general', 'runtime-virtual'],
-    accesses: ['read', 'write'],
-    certifications: ['read-certified', 'write-certified', 'internal-certified'],
-    allowNames: [...DRIFTING_DOMAIN_PROVIDER_TOOLS],
   });
 
 export interface CreateDriftingToolSelectionOptions {

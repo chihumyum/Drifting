@@ -14,8 +14,6 @@ export interface KvEntry {
 
 export type KvList = KvEntry[];
 
-export const EMPTY_KV_JSON = '[]';
-
 export function parseKv(raw: string | null | undefined): KvList {
   if (!raw) return [];
   try {

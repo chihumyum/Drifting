@@ -10,7 +10,6 @@
  * calls out an opaque handle such as blockId, relationId, patchId or commentId.
  */
 import { Type, type TSchema } from '@sinclair/typebox';
-import type { AITool } from '../ai/types';
 import { ELEMENT_IMAGE_TOOL_NAME } from './element-image-requests';
 import type {
   AgentProviderToolPolicy,
@@ -1995,43 +1994,4 @@ export function getRegisteredTool(name: string): RegisteredTool | undefined {
 
 export function registeredDispatchNames(tool: RegisteredTool): readonly string[] {
   return [tool.name, ...tool.handlerAliases];
-}
-
-export interface ListProviderToolsOptions {
-  allowWrite?: boolean;
-  scopes?: readonly AgentToolScope[];
-  allowNames?: readonly string[];
-  denyNames?: readonly string[];
-}
-
-/**
- * Convenient General Agent provider view. `allowWrite` only admits tools that
- * have independently reached `write-certified`; the current P3.1 result is
- * therefore still read-only even when a caller requests writes.
- */
-export function listProviderTools(options: ListProviderToolsOptions = {}): RegisteredTool[] {
-  const allowWrite = options.allowWrite === true;
-  return selectProviderTools({
-    scopes: options.scopes ?? ['general'],
-    accesses: allowWrite ? ['read', 'write'] : ['read'],
-    certifications: allowWrite ? ['read-certified', 'write-certified'] : ['read-certified'],
-    allowNames: options.allowNames,
-    denyNames: options.denyNames,
-  });
-}
-
-/**
- * Convert to provider schemas after applying policy again at the final boundary.
- * Passing the full catalog is therefore safe: unavailable writes and internal
- * tools cannot leak through an accidentally broad caller-side array.
- */
-export function toAITools(
-  tools: readonly RegisteredTool[],
-  policy: AgentProviderToolPolicy = GENERAL_READ_ONLY_PROVIDER_POLICY,
-): AITool[] {
-  return selectProviderTools(policy, tools).map((tool) => ({
-    name: tool.name,
-    description: tool.description,
-    parametersSchema: tool.parametersSchema,
-  }));
 }

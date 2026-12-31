@@ -29,7 +29,7 @@ describe('shared menu surface style', () => {
     const controls = source('src/styles/ui-controls.css');
     const surface = block(controls, '.menu-surface {', '.menu-surface--rich {');
     const item = block(controls, '.menu-surface__item {', '.menu-surface__item:hover');
-    const separator = block(controls, '.menu-surface__divider,', '.user-menu__group {');
+    const separator = block(controls, '.menu-surface__divider {', '.user-menu__group {');
 
     // Menus are a lifted piece of the desk: the sidebar's opaque colour and the
     // floating shadow. On the desktop a dropdown menu is a 16px rounded
@@ -539,7 +539,6 @@ describe('floating layers, dialogs and the controls inside them', () => {
     const importDialog = source('src/renderer/components/modals/ImportDialog.tsx');
     const storyline = source('src/renderer/components/modals/EditChapterStorylineModal.tsx');
     const patch = source('src/renderer/components/editor/PatchCreateModal.tsx');
-    const debug = source('src/renderer/components/modals/DebugModal.tsx');
     const drift = source('src/renderer/components/modals/DriftBindModal.tsx');
     const snapshots = source('src/renderer/components/modals/EntitySnapshotHistoryModal.tsx');
 
@@ -554,9 +553,6 @@ describe('floating layers, dialogs and the controls inside them', () => {
     expect(patch).toContain('<ModalRoot');
     expect(patch).not.toContain('createPortal');
     expect(patch).not.toContain('bg-primary');
-    expect(debug).toContain('<ModalRoot');
-    expect(debug).not.toContain('bg-white');
-    expect(debug).not.toContain('<BrushIcon');
     expect(drift).toContain('<EmptyState');
     expect(drift).not.toContain('onMouseEnter');
     expect(snapshots).toContain('<LoadingStatus');

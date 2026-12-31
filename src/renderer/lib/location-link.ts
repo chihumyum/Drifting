@@ -86,10 +86,6 @@ const GROUP_LABEL: Record<LocationGroup, string> = {
 const BODY_FILE = /^(?:prose|body|index)\.md$/iu;
 const LINE_FRAGMENT = /^L(\d+)(?:-L?(\d+))?$/iu;
 
-export function locationGroupKind(group: LocationGroup): LocationTargetKind {
-  return GROUP_KIND[group];
-}
-
 /** Block N (0-based index) begins on line 2N+1; blank separator lines snap up. */
 export function lineToBlockIndex(line: number): number {
   return Math.ceil(line / 2) - 1;

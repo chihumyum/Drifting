@@ -2,7 +2,7 @@ import { useMemo, useCallback } from 'react';
 import { createElementCategoryRepository } from '../sqlite-repo/element-category-repo';
 import type { BookElementCategory } from '../domain/book-element';
 import { v7 as uuidv7 } from 'uuid';
-import { randomColor } from '../utils';
+import { randomColor } from '../utils/color';
 import { useDataStore } from '../store/data-store';
 import { useUiStore } from '../store/ui-store';
 import { initDatabase } from '../lib/db';
