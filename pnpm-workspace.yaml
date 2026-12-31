@@ -14,9 +14,11 @@ overrides:
   # around the copied fragment as content (two hard breaks above and below
   # every paste of text copied in the app).
   prosemirror-model: 1.25.13
-  # Security patch floors for transitive XML/YAML parsers.
+  # Security patch floors for transitive XML/YAML parsers, brace expansion
+  # and the WebSocket client of the development tooling.
   '@xmldom/xmldom@<0.8.15': 0.8.15
-  'js-yaml@>=4.0.0 <4.3.2': 4.3.2
+  'js-yaml@>=4.0.0 <4.3.3': 4.3.3
+  'ws@>=7.0.0 <7.5.16': 7.5.16
   'brace-expansion@<1.1.21': 1.1.21
   'brace-expansion@>=5.0.0 <5.0.12': 5.0.12
   # React's optional menu peers must match the selected Tiptap patch line.
