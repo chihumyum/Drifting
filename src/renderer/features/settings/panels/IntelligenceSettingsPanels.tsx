@@ -20,7 +20,7 @@ import {
 import { BrushIcon } from '../../../components/ui/BrushIcon';
 
 /**
- * One way to reach a model or a transcriber: a flat row (components.md,
+ * One way to reach a model: a flat row (components.md,
  * provider connection row): a seal, solid while connected and hollow while
  * not, the name, where the credential comes from in index type, the
  * description, and the actions on a line below.

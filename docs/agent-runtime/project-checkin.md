@@ -26,8 +26,8 @@ no longer says 签到. Code and docs keep the name check-in.
   cards sit above the conversation box. Sending opens a new General Agent
   conversation in the right sidebar with the author's text as an ordinary
   author turn.
-- Mobile: the first section of the Home flow. It opens the full-screen voice
-  Agent surface, which is the mobile Agent conversation surface.
+- Mobile: the first section of the Home flow. It opens the mobile
+  Agent conversation surface.
 - The entry uses the ordinary read-write General Agent and its tools. There is
   no Project-Home-only Agent; project facts and Project Memory tools are
   available in every conversation.

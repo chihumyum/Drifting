@@ -88,7 +88,6 @@ crate::assets::masks! {
     Locate => "locate",
     LockOpen => "lock-open",
     LockShut => "lock-shut",
-    Mic => "mic",
     Minus => "minus",
     MoonBlackLeft => "moon-black-left",
     MoonBlackRight => "moon-black-right",

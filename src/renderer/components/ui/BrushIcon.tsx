@@ -83,7 +83,6 @@ export type BrushIconName =
   | 'locate'
   | 'lock-open'
   | 'lock-shut'
-  | 'mic'
   | 'minus'
   | 'moon-left'
   | 'moon-left-hollow'

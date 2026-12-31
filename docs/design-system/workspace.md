@@ -4,7 +4,7 @@
 
 ## Product terminology
 
-- Element 的中文产品名称统一为“要素”，覆盖桌面与移动界面、编辑器提及菜单、设置、Agent 说明与回复、语音上下文及导出关系标签；英文继续使用 Element / Elements。
+- Element 的中文产品名称统一为“要素”，覆盖桌面与移动界面、编辑器提及菜单、设置、Agent 说明与回复及导出关系标签；英文继续使用 Element / Elements。
 - 内部 `element` 标识、数据库字段、工具名称和 `/elements` 路径保持稳定，不迁移已有标题或作者正文。Agent 继续接受旧中文名称作为输入别名。DOM/JSX 技术术语与历史验收证据保留原文。
 - 现有 `element-panel-compact-index.acceptance.test.ts`、`element-panel-no-category-footer.acceptance.test.ts` 和 Agent 工具选择验收覆盖新文案及新旧输入兼容。
 

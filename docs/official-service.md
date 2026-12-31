@@ -21,7 +21,7 @@ official-service placeholders; a Hosted build shows only the crash-diagnostics
 switch, and each build's Privacy note names exactly when work leaves the device
 (Hosted: hosted sync, account preferences, share links, feedback and
 diagnostics; both: direct
-requests to the chosen AI or transcription provider and remote MCP extensions).
+requests to the chosen AI provider and remote MCP extensions).
 The first-run guide describes the local data
 boundary and offers only Continue locally; it has no quick-guide
 entry. It makes no trial account or hosted storage claim. Trash and the separate

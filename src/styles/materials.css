@@ -729,7 +729,6 @@ html[data-shell-mode='mobile'] {
 .brush-icon--checklist { -webkit-mask-image: url('../assets/design/icons/checklist.png'); mask-image: url('../assets/design/icons/checklist.png'); }
 .brush-icon--checklist-plus { -webkit-mask-image: url('../assets/design/icons/checklist-plus.png'); mask-image: url('../assets/design/icons/checklist-plus.png'); }
 .brush-icon--sticky-note { -webkit-mask-image: url('../assets/design/icons/sticky-note.png'); mask-image: url('../assets/design/icons/sticky-note.png'); }
-.brush-icon--mic { -webkit-mask-image: url('../assets/design/icons/mic.png'); mask-image: url('../assets/design/icons/mic.png'); }
 .brush-icon--image { -webkit-mask-image: url('../assets/design/icons/image.png'); mask-image: url('../assets/design/icons/image.png'); }
 .brush-icon--image-plus { -webkit-mask-image: url('../assets/design/icons/image-plus.png'); mask-image: url('../assets/design/icons/image-plus.png'); }
 .brush-icon--eraser { -webkit-mask-image: url('../assets/design/icons/eraser.png'); mask-image: url('../assets/design/icons/eraser.png'); }

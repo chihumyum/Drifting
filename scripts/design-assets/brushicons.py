@@ -47,7 +47,6 @@ status-done/-warning/-stopped  an inked round seal, a tick, 「！」 or a slash
 cloud.png                   祥云: a curl coiled at the left, two lobes, the tail run out beneath
 checklist / checklist-plus  three rows, each after a small box; the first ticked
 sticky-note.png             a slip tucked in at a slant, its top corner folded
-mic.png                     a length of bamboo in a microphone holder
 image / image-plus          a round moon window with hills in it
 eraser.png                  a whisk (拂尘)
 share.png                   a kite let out on the wind
@@ -777,17 +776,6 @@ def sticky_note(rng):
     brush(a, _rot(poly((50, 10), (32, 10), (32, 88), (64, 88), (64, 24), (50, 10), n=20), 14), T * 0.85, rng, load0=1.0, dry=0.15, taper=(0.02, 0.02))
     brush(a, _rot(poly((50, 11), (50, 24), (63, 24), n=10), 14), T * 0.6, rng, load0=0.9, dry=0.2, taper=(0.05, 0.05))
     brush(a, _rot(line((40, 40), (56, 40), 10), 14), T * 0.6, rng, load0=0.9, dry=0.3, taper=(0.05, 0.2))
-    return a
-
-def mic(rng):
-    """竹筒: a length of bamboo, two nodes across it, in its holder."""
-    a = new()
-    brush(a, poly((36, 50), (36, 10), (60, 10), (60, 50), n=18) + arc(48, 50, 12, 12, 0, 180, 20)[::-1], T * 0.85, rng, load0=1.0, dry=0.15, taper=(0.02, 0.02))
-    for y in (24, 38):
-        brush(a, line((34, y), (62, y), 10), T * 0.6, rng, load0=0.9, dry=0.1, taper=(0.05, 0.05))
-    brush(a, arc(48, 48, 22, 22, 0, 180, 40), T * 0.8, rng, load0=1.0, dry=0.25, taper=(0.04, 0.04))
-    brush(a, line((48, 70), (48, 84), 8), T * 0.8, rng, load0=1.0, dry=0.1, taper=(0, 0))
-    brush(a, line((34, 86), (62, 86), 12), T * 0.85, rng, load0=1.0, dry=0.2, taper=(0.05, 0.08))
     return a
 
 def image(rng, plus=False):
@@ -1756,7 +1744,7 @@ OBJECTS = {
     "file-text": (file_text, 2003), "comment-plus": (comment_plus, 2004), "rotate": (rotate, 2006), "sort": (sort_rods, 2009),
     "status-done": (status_done, 2013), "status-warning": (status_warning, 2014), "status-stopped": (status_stopped, 2015),
     "cloud": (cloud, 2016), "checklist": (checklist, 2018), "checklist-plus": (checklist_plus, 2019),
-    "sticky-note": (sticky_note, 2022), "mic": (mic, 2025), "image": (image, 2027), "image-plus": (image_plus, 2028),
+    "sticky-note": (sticky_note, 2022), "image": (image, 2027), "image-plus": (image_plus, 2028),
     "eraser": (eraser, 2033), "share": (share, 2035), "layers": (layers, 2039), "branch": (branch, 2041),
     "view-grid": (view_grid, 2045), "view-list": (view_list, 2046), "open-book": (open_book, 2049), "knots": (knots, 2050), "tea": (tea, 2104), "incense": (incense, 9101),
     "spread": (spread, 3001), "locate": (locate, 3004), "new-storyline": (new_storyline, 3007),
