@@ -10,7 +10,7 @@ use dr_model::{
 use dr_store::{Library, agent::AgentEventAppend};
 use dr_testkit::seed::{self, Preset};
 use dr_workspace::{Actor, Workspace, WorkspaceOptions, library_options};
-use futures::{FutureExt, future::BoxFuture};
+use futures::{FutureExt, StreamExt, future::BoxFuture, stream::BoxStream};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
@@ -95,6 +95,7 @@ fn ordinary_round_projects_one_transcript_and_replays_signed_thinking() {
             Step::Event(DriverEvent::Replay {
                 replay: ProviderReplay {
                     native_search: None,
+                    drop_thinking: false,
                     provider: Provider::Openai,
                     items: vec![
                         json!({"type":"reasoning","encrypted_content":"synthetic-encrypted"}),
@@ -520,4 +521,110 @@ fn premature_driver_eof_preserves_partial_message_and_fails() {
     ));
     drop(runtime);
     ws.shutdown().unwrap();
+}
+
+/// Says the first request of its last run is more than it reads.
+struct Overflowing {
+    inner: ScriptedDriver,
+    from: usize,
+    refusals: std::sync::atomic::AtomicUsize,
+    refused: std::sync::Mutex<Vec<DriverRequest>>,
+}
+
+impl Driver for Overflowing {
+    fn stream(
+        &self,
+        request: DriverRequest,
+        cancel: Cancellation,
+    ) -> BoxStream<'static, Result<DriverEvent>> {
+        use std::sync::atomic::Ordering;
+        if self.inner.requests().len() >= self.from
+            && self
+                .refusals
+                .try_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
+                    left.checked_sub(1)
+                })
+                .is_ok()
+        {
+            self.refused.lock().unwrap().push(request);
+            let failure = ModelFailure {
+                category: ModelErrorCategory::TooLong,
+                message: "synthetic".into(),
+            };
+            return futures::stream::iter([Err(Error::Provider(failure))]).boxed();
+        }
+        self.inner.stream(request, cancel)
+    }
+}
+
+/// The count of tokens is an estimate: a provider that says a request is too
+/// long is asked once more, with less of the earlier conversation in it.
+#[test]
+fn a_request_too_long_for_the_model_is_asked_again_with_less() {
+    for refusals in [1, 2] {
+        let (_dir, ws, book, _doc, prose) = setup();
+        let text = prose["paragraphs"][1]["text"].as_str().unwrap();
+        let long = text.repeat(6_000 / text.chars().count() + 1);
+        let rounds = 6;
+        let driver = Arc::new(Overflowing {
+            inner: ScriptedDriver::new((0..=rounds).map(|_| vec![delta(&long), done()]).collect()),
+            from: rounds,
+            refusals: refusals.into(),
+            refused: Default::default(),
+        });
+        let runtime = Runtime::new(
+            ws.clone(),
+            driver.clone(),
+            Arc::new(Commands),
+            Options::default(),
+        )
+        .unwrap();
+        let conversation_id = ConversationId::new_v7();
+        let mut config = RunConfig::new(Provider::Openai, "synthetic-model");
+        config.capabilities = Some(ModelCapabilities {
+            context_window: Some(128_000),
+            ..Default::default()
+        });
+        let mut last = None;
+        for _ in 0..=rounds {
+            let run = runtime
+                .start(Start {
+                    skills: Vec::new(),
+                    config: config.clone(),
+                    book: book.clone(),
+                    conversation: conversation_id.clone(),
+                    input: long.clone(),
+                })
+                .unwrap();
+            last = Some(run.join());
+        }
+        let refused = driver.refused.lock().unwrap();
+        assert_eq!(refused.len(), refusals);
+        if refusals == 1 {
+            assert_eq!(last.unwrap().unwrap(), State::Completed);
+            let requests = driver.inner.requests();
+            assert_eq!(requests.len(), rounds + 1);
+            let size = |request: &DriverRequest| {
+                serde_json::to_string(
+                    &request
+                        .conversation
+                        .iter()
+                        .map(|entry| &entry.payload)
+                        .collect::<Vec<_>>(),
+                )
+                .unwrap()
+                .len()
+            };
+            let (before, after) = (size(&refused[0]), size(requests.last().unwrap()));
+            assert!(after < before, "{after} < {before}");
+        } else {
+            assert!(matches!(
+                last.unwrap(),
+                Err(Error::Provider(failure)) if failure.category == ModelErrorCategory::TooLong
+            ));
+        }
+        drop(refused);
+        drop(runtime);
+        ws.shutdown().unwrap();
+    }
 }

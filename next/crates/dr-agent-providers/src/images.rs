@@ -6,6 +6,7 @@
 use base64::Engine as _;
 use dr_agent::{DriverRequest, ImageRef, images::payload_images};
 use dr_model::conversation::ConversationEntry;
+use serde_json::json;
 
 use crate::Result;
 
@@ -31,16 +32,15 @@ pub(crate) struct UserContent {
     pub images: Vec<WireImage>,
 }
 
-/// `entry`'s text and images. `can_send` is false for a protocol that has
-/// no image parts (DeepSeek's): every image is then a line of text.
+/// `entry`'s text and images. For a model that takes no images each is a line
+/// of text.
 pub(crate) fn user_content(
     entry: &ConversationEntry,
     request: &DriverRequest,
-    can_send: bool,
 ) -> Result<UserContent> {
     let mut text = crate::deepseek::string(&entry.payload, "text")?.to_owned();
     let named = payload_images(&entry.payload);
-    let sees = can_send && request.config.sees_images();
+    let sees = request.config.sees_images();
     let mut images = Vec::new();
     for (index, image) in named.iter().enumerate() {
         let bytes = image
@@ -61,6 +61,26 @@ pub(crate) fn user_content(
         }
     }
     Ok(UserContent { text, images })
+}
+
+impl UserContent {
+    /// As Chat Completions takes it: the words alone, or the words and then
+    /// each image as an `image_url` part.
+    pub fn chat_content(&self) -> serde_json::Value {
+        if self.images.is_empty() {
+            return self.text.as_str().into();
+        }
+        let mut parts = Vec::new();
+        if !self.text.is_empty() {
+            parts.push(json!({"type": "text", "text": self.text}));
+        }
+        parts.extend(
+            self.images
+                .iter()
+                .map(|image| json!({"type": "image_url", "image_url": {"url": image.data_url()}})),
+        );
+        parts.into()
+    }
 }
 
 /// The line the model reads for an image the request does not carry.

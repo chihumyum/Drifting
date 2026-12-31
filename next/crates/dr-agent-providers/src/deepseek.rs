@@ -40,18 +40,22 @@ pub fn request(request: &DriverRequest, _search: bool) -> Result<Value> {
     }
     let mut messages = vec![json!({"role": "system", "content": config.system_prompt})];
     let conversation = crate::conversation::project(&request.conversation)?;
-    let last_user = conversation
-        .iter()
-        .rposition(|e| e.kind == ConversationEntryKind::User);
-    for (position, entry) in conversation.iter().enumerate() {
-        let active = entry.session == request.session
-            && entry.turn == request.turn
-            && last_user.is_none_or(|i| position > i);
+    // With tools, what the model thought goes back whole for every turn, those
+    // before the author's last message too. An answer without any still has
+    // the field, empty: another provider's model wrote it, or this one did
+    // not think. Without the field the service refuses a call of the turn
+    // under way (tried on 2026-12-31).
+    let thought = |mut item: Value| {
+        if thinking && item.get("reasoning_content").is_none() {
+            item["reasoning_content"] = "".into();
+        }
+        item
+    };
+    for entry in conversation.iter() {
         match entry.kind {
-            // DeepSeek's chat takes no images: each is a line of text.
             ConversationEntryKind::User => messages.push(json!({
                 "role": "user",
-                "content": crate::images::user_content(entry, request, false)?.text,
+                "content": crate::images::user_content(entry, request)?.chat_content(),
             })),
             ConversationEntryKind::Assistant => {
                 let message: AssistantMessage = serde_json::from_value(entry.payload.clone())
@@ -60,28 +64,13 @@ pub fn request(request: &DriverRequest, _search: bool) -> Result<Value> {
                     })?;
                 if let Some(replay) = &message.replay
                     && replay.provider == Provider::Deepseek
-                    && active
                 {
                     if replay.items.is_empty()
                         || replay.items.iter().any(|m| m["role"] != "assistant")
                     {
                         return Err(ProviderError::protocol("invalid DeepSeek assistant replay"));
                     }
-                    if thinking
-                        && replay.items.iter().any(|m| {
-                            m.get("tool_calls")
-                                .and_then(Value::as_array)
-                                .is_some_and(|c| !c.is_empty())
-                                && m.get("reasoning_content")
-                                    .and_then(Value::as_str)
-                                    .is_none_or(str::is_empty)
-                        })
-                    {
-                        return Err(ProviderError::protocol(
-                            "DeepSeek thinking tool replay is missing reasoning_content",
-                        ));
-                    }
-                    messages.extend(replay.items.clone());
+                    messages.extend(replay.items.iter().cloned().map(thought));
                     continue;
                 }
                 let mut content = String::new();
@@ -93,11 +82,6 @@ pub fn request(request: &DriverRequest, _search: bool) -> Result<Value> {
                         ContentBlock::Thinking { .. } => {}
                     }
                 }
-                if thinking && !calls.is_empty() && active {
-                    return Err(ProviderError::protocol(
-                        "DeepSeek thinking tool replay is missing",
-                    ));
-                }
                 let mut item = json!({"role": "assistant", "content": content});
                 if !calls.is_empty() {
                     if content.is_empty() {
@@ -105,7 +89,7 @@ pub fn request(request: &DriverRequest, _search: bool) -> Result<Value> {
                     }
                     item["tool_calls"] = calls.into();
                 }
-                messages.push(item);
+                messages.push(thought(item));
             }
             ConversationEntryKind::ToolResult => messages.push(json!({
                 "role": "tool", "tool_call_id": nonblank(&entry.payload, "call")?,
@@ -114,14 +98,9 @@ pub fn request(request: &DriverRequest, _search: bool) -> Result<Value> {
             ConversationEntryKind::ToolCall => {
                 let call: ToolCall = serde_json::from_value(entry.payload.clone())
                     .map_err(|_| ProviderError::protocol("invalid tool conversation record"))?;
-                if thinking && active {
-                    return Err(ProviderError::protocol(
-                        "DeepSeek thinking tool replay is missing",
-                    ));
-                }
-                messages.push(
+                messages.push(thought(
                     json!({"role":"assistant", "content":null, "tool_calls":[wire_call(&call)]}),
-                );
+                ));
             }
             _ => {}
         }
@@ -237,16 +216,10 @@ pub struct Decoder {
     usage: Option<Usage>,
     reason: Option<String>,
     terminal: bool,
-    require_reasoning: bool,
 }
 
 impl Decoder {
-    #[cfg(test)]
     pub fn new(index_offset: u32) -> Self {
-        Self::with_thinking(index_offset, false)
-    }
-
-    pub fn with_thinking(index_offset: u32, require_reasoning: bool) -> Self {
         Self {
             index_offset,
             text: String::new(),
@@ -255,7 +228,6 @@ impl Decoder {
             usage: None,
             reason: None,
             terminal: false,
-            require_reasoning,
         }
     }
 
@@ -276,12 +248,9 @@ impl Decoder {
             ));
         }
         if chunk.get("error").is_some() {
-            return Err(stream_error(&chunk));
+            return Err(ProviderError::in_stream(&chunk["error"]));
         }
         if let Some(usage) = chunk.get("usage").filter(|v| !v.is_null()) {
-            if self.usage.is_some() {
-                return Err(ProviderError::protocol("DeepSeek repeated terminal usage"));
-            }
             self.usage = Some(parse_usage(usage)?);
         }
         let choices = chunk
@@ -381,18 +350,17 @@ impl Decoder {
         let reason = self.reason.as_deref().ok_or_else(|| {
             ProviderError::protocol("DeepSeek stream ended without finish reason")
         })?;
-        if reason == "length" {
-            return Err(ProviderError::cut());
+        match reason {
+            "length" => return Err(ProviderError::cut()),
+            "content_filter" => return Err(ProviderError::refused()),
+            // It ran out of machines, or gave the answer up.
+            "insufficient_system_resource" | "aborted" => return Err(ProviderError::service()),
+            _ => {}
         }
         let usage = self
             .usage
             .ok_or_else(|| ProviderError::protocol("DeepSeek stream ended without usage"))?;
         let has_tools = !self.calls.is_empty();
-        if self.require_reasoning && has_tools && self.reasoning.is_empty() {
-            return Err(ProviderError::protocol(
-                "DeepSeek thinking tool response has no reasoning_content",
-            ));
-        }
         if !matches!((reason, has_tools), ("stop", false) | ("tool_calls", true)) {
             return Err(ProviderError::protocol(
                 "DeepSeek response was truncated or has inconsistent tool completion",
@@ -442,6 +410,7 @@ impl Decoder {
             replay: ProviderReplay {
                 provider: Provider::Deepseek,
                 native_search: None,
+                drop_thinking: false,
                 items: vec![wire],
             },
         });
@@ -469,7 +438,15 @@ fn parse_usage(value: &Value) -> Result<Usage> {
     Ok(Usage {
         input_tokens: number(value, "prompt_tokens")?,
         output_tokens: number(value, "completion_tokens")?,
-        cached_input_tokens: optional_number(value, "prompt_cache_hit_tokens")?,
+        cached_input_tokens: match value.get("prompt_cache_hit_tokens") {
+            Some(_) => number(value, "prompt_cache_hit_tokens")?,
+            None => value
+                .get("prompt_tokens_details")
+                .filter(|details| !details.is_null())
+                .map(|details| optional_number(details, "cached_tokens"))
+                .transpose()?
+                .unwrap_or(0),
+        },
         cache_write_tokens: 0,
         reasoning_tokens: value
             .get("completion_tokens_details")
@@ -512,21 +489,6 @@ pub(crate) fn optional_string<'a>(value: &'a Value, key: &str) -> Result<Option<
         Some(_) => string(value, key).map(Some),
     }
 }
-pub(crate) fn stream_error(value: &Value) -> ProviderError {
-    let error = &value["error"];
-    let code = error["code"].as_str().unwrap_or_default();
-    let status = error["status"]
-        .as_u64()
-        .and_then(|s| s.try_into().ok())
-        .unwrap_or(match code {
-            "invalid_api_key" | "authentication_error" => 401,
-            "rate_limit_exceeded" | "insufficient_quota" => 429,
-            "model_not_found" => 404,
-            _ => 502,
-        });
-    ProviderError::from_status(status, &value.to_string())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -619,6 +581,66 @@ mod tests {
     }
 
     #[test]
+    fn how_an_answer_ended_says_whether_to_ask_again() {
+        use dr_agent::ModelErrorCategory::*;
+        for (reason, category, retryable) in [
+            ("length", Length, false),
+            ("content_filter", Refused, false),
+            ("insufficient_system_resource", Service, true),
+            ("aborted", Service, true),
+            ("something_new", InvalidResponse, true),
+        ] {
+            let mut decoder = Decoder::new(0);
+            decoder
+                .push(&chunk(json!({"content":"half"}), json!(reason)))
+                .unwrap();
+            decoder.push(&usage()).unwrap();
+            let error = decoder.push(&done()).unwrap_err();
+            assert_eq!(
+                (error.category, error.retryable),
+                (category, retryable),
+                "{reason}"
+            );
+        }
+    }
+
+    #[test]
+    fn cached_tokens_are_read_from_either_field_and_a_later_count_stands() {
+        for (usage, cached) in [
+            (
+                json!({"prompt_tokens":5,"completion_tokens":3,"prompt_cache_hit_tokens":2}),
+                2,
+            ),
+            (
+                json!({"prompt_tokens":5,"completion_tokens":3,"prompt_tokens_details":{"cached_tokens":4}}),
+                4,
+            ),
+            (
+                json!({"prompt_tokens":5,"completion_tokens":3,"prompt_tokens_details":null}),
+                0,
+            ),
+        ] {
+            let mut decoder = Decoder::new(0);
+            decoder
+                .push(&event(
+                    json!({"choices":[],"usage":{"prompt_tokens":1,"completion_tokens":0}}),
+                ))
+                .unwrap();
+            decoder
+                .push(&chunk(json!({"content":"x"}), json!("stop")))
+                .unwrap();
+            decoder
+                .push(&event(json!({"choices":[],"usage":usage})))
+                .unwrap();
+            assert!(decoder.push(&done()).unwrap().iter().any(|e| matches!(
+                e,
+                DriverEvent::Usage(usage)
+                    if usage.input_tokens == 5 && usage.cached_input_tokens == cached
+            )));
+        }
+    }
+
+    #[test]
     fn malformed_arguments_truncation_error_and_disconnect_fail_before_tools() {
         for (arguments, reason) in [("{", "tool_calls"), ("[]", "tool_calls"), ("{}", "length")] {
             let mut decoder = Decoder::new(0);
@@ -686,7 +708,7 @@ mod request_tests {
         wire["function"]["arguments"] = "{ }".into();
         let message=AssistantMessage {
             blocks:vec![ContentBlock::ToolCall{call}],complete:true,
-            replay:replay.then(||ProviderReplay{provider:Provider::Deepseek,native_search:None,items:vec![json!({"role":"assistant","content":null,"reasoning_content":"synthetic reasoning","tool_calls":[wire]})]}),
+            replay:replay.then(||ProviderReplay{provider:Provider::Deepseek,native_search:None, drop_thinking: false,items:vec![json!({"role":"assistant","content":null,"reasoning_content":"synthetic reasoning","tool_calls":[wire]})]}),
             ..AssistantMessage::default()
         };
         request.conversation.push(ConversationEntry {
@@ -706,7 +728,7 @@ mod request_tests {
     }
 
     #[test]
-    fn request_replays_reasoning_only_in_active_segment_and_never_offers_search() {
+    fn what_it_thought_goes_back_for_every_turn_and_search_is_never_offered() {
         let mut input = base();
         add_round(&mut input, true);
         let body = request(&input, true).unwrap();
@@ -723,29 +745,40 @@ mod request_tests {
             body["messages"][2]["tool_calls"][0]["function"]["arguments"],
             "{ }"
         );
-        input.conversation[1].turn = 0;
-        let old = request(&input, true).unwrap();
-        assert!(old["messages"][2].get("reasoning_content").is_none());
-        input.conversation[1].turn = 1;
+        // An earlier message of the author's: another turn, another session.
+        for entry in &mut input.conversation[1..3] {
+            entry.session = "session-0".into();
+        }
         input.conversation.push(ConversationEntry {
             id: "session-1:4".into(),
             session: "session-1".into(),
             turn: 1,
             kind: ConversationEntryKind::User,
-            payload: json!({"text":"steering"}),
+            payload: json!({"text":"the next message"}),
         });
-        assert!(
-            request(&input, true).unwrap()["messages"][2]
-                .get("reasoning_content")
-                .is_none()
+        let later = request(&input, true).unwrap();
+        assert_eq!(
+            later["messages"][2]["reasoning_content"],
+            "synthetic reasoning"
         );
     }
 
     #[test]
-    fn missing_active_reasoning_and_advertised_limit_fail_closed() {
+    fn an_answer_with_no_thinking_of_its_own_has_the_field_empty() {
         let mut input = base();
+        // Another provider's model called the tool.
         add_round(&mut input, false);
-        assert!(request(&input, false).is_err());
+        let body = request(&input, false).unwrap();
+        assert_eq!(body["messages"][2]["reasoning_content"], "");
+        assert_eq!(body["messages"][2]["tool_calls"][0]["id"], "call-1");
+        Arc::make_mut(&mut input.config).route.thinking = ThinkingLevel::Off;
+        let body = request(&input, false).unwrap();
+        assert_eq!(body["thinking"]["type"], "disabled");
+        assert!(body["messages"][2].get("reasoning_content").is_none());
+    }
+
+    #[test]
+    fn an_advertised_limit_fails_closed() {
         let mut input = base();
         let config = Arc::make_mut(&mut input.config);
         config.max_output_tokens = Some(17);
@@ -762,16 +795,15 @@ mod request_tests {
     }
 
     #[test]
-    fn thinking_tool_response_requires_reasoning_before_tool_event() {
-        let mut decoder = Decoder::with_thinking(0, true);
+    fn a_call_made_without_thinking_first_is_a_call() {
+        let mut decoder = Decoder::new(0);
         decoder.push(&SseEvent{event:None,data:json!({"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call","function":{"name":"read","arguments":"{}"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":1,"completion_tokens":1}}).to_string()}).unwrap();
-        assert!(
-            decoder
-                .push(&SseEvent {
-                    event: None,
-                    data: "[DONE]".into()
-                })
-                .is_err()
-        );
+        let events = decoder
+            .push(&SseEvent {
+                event: None,
+                data: "[DONE]".into(),
+            })
+            .unwrap();
+        assert!(matches!(&events[0], DriverEvent::ToolCall(call) if call.name == "read"));
     }
 }

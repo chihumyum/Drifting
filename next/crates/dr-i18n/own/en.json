@@ -49,7 +49,10 @@
     "network": "The model provider could not be reached. Check the network and try again in a while.",
     "outcomeUnknown": "No answer came back from the external tool “{{tool}}”: it is not known whether it was done.",
     "quota": "Too many requests, or this period’s limit is reached. Try again in a while.",
+    "refused": "This model provider’s safety rules stopped the request, so there is no answer. Put it another way, or use another model.",
+    "region": "This model provider does not serve the place your network is in. Use another model.",
     "service": "The model provider had an error of its own, or is too busy. Try again in a while.",
+    "tooLong": "This request is longer than the model can read at once. Use a model that reads more, or start a new conversation.",
     "unsupported": "This model cannot take the request: it may be too long, or there is no such model."
   },
   "agentHistory": {

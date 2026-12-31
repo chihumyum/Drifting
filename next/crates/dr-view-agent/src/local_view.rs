@@ -55,6 +55,8 @@ pub fn failure_text(failure: LocalFailure, cx: &App) -> SharedString {
             LocalFailure::InvalidKey => keys::settings::byok_provider::INVALID_KEY,
             LocalFailure::NoToolModels => k::NO_TOOL_MODELS,
             LocalFailure::RequestFailed => keys::settings::byok_provider::REQUEST_FAILED,
+            LocalFailure::Answered(category) => crate::connection_view::answered_key(category)
+                .unwrap_or(keys::settings::byok_provider::REQUEST_FAILED),
             LocalFailure::Storage => keys::agent_panel::onboarding::SAVE_FAILED,
         },
     )

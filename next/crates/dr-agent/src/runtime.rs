@@ -1711,20 +1711,9 @@ fn add_delta(
     Ok(())
 }
 
+/// Whether the provider said the request is more than the model reads.
 fn is_context_overflow_error(error: &Error) -> bool {
-    let lower = error.to_string().to_lowercase();
-    [
-        "context_length_exceeded",
-        "context length",
-        "maximum context length",
-        "prompt is too long",
-        "too many tokens",
-        "exceeds the context window",
-        "context window exceeded",
-        "token limit",
-    ]
-    .iter()
-    .any(|needle| lower.contains(needle))
+    matches!(error, Error::Provider(failure) if failure.category == ModelErrorCategory::TooLong)
 }
 
 async fn next_command(commands: &mut mpsc::UnboundedReceiver<Command>) -> Option<Command> {

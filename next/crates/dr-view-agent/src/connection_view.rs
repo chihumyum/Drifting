@@ -32,6 +32,7 @@ pub fn failure_key(failure: Failure, provider: Provider) -> Key {
             Failure::Storage => k::STORAGE_FAILED,
             Failure::Provider(ModelErrorCategory::Network) => k::NETWORK_FAILED,
             Failure::Provider(ModelErrorCategory::Service) => keys::agent_errors::SERVICE,
+            Failure::Provider(ModelErrorCategory::Region) => keys::agent_errors::REGION,
             Failure::Provider(ModelErrorCategory::InvalidResponse) => k::INVALID_RESPONSE,
             _ => k::PROVIDER_REJECTED,
         };
@@ -42,8 +43,24 @@ pub fn failure_key(failure: Failure, provider: Provider) -> Key {
         Failure::Provider(ModelErrorCategory::Authentication) => {
             keys::settings::byok_provider::INVALID_KEY
         }
-        Failure::Provider(ModelErrorCategory::Service) => keys::agent_errors::SERVICE,
-        _ => keys::settings::byok_provider::REQUEST_FAILED,
+        Failure::Provider(category) => {
+            answered_key(category).unwrap_or(keys::settings::byok_provider::REQUEST_FAILED)
+        }
+        Failure::Unavailable | Failure::Expired => keys::settings::byok_provider::REQUEST_FAILED,
+    }
+}
+
+/// What a provider that answered said is wrong, where there is more to say
+/// than that the request failed.
+pub fn answered_key(category: ModelErrorCategory) -> Option<Key> {
+    use keys::agent_errors as said;
+    match category {
+        ModelErrorCategory::Balance => Some(said::BALANCE),
+        ModelErrorCategory::Quota => Some(said::QUOTA),
+        ModelErrorCategory::Service => Some(said::SERVICE),
+        ModelErrorCategory::Region => Some(said::REGION),
+        ModelErrorCategory::Unsupported => Some(said::UNSUPPORTED),
+        _ => None,
     }
 }
 

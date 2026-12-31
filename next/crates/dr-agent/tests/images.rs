@@ -231,10 +231,10 @@ fn a_model_that_cannot_see_is_not_asked_and_the_agent_says_so() {
         Event::UserMessage { images, .. } if images.len() == 1
     )));
 
-    // DeepSeek's route never sees images, whatever its capabilities say.
-    let mut deepseek = RunConfig::new(Provider::Deepseek, "deepseek-flash");
+    // Nor does a DeepSeek model its list says reads words alone.
+    let mut deepseek = RunConfig::new(Provider::Deepseek, "deepseek-v4-pro");
     deepseek.capabilities = Some(ModelCapabilities {
-        image_input: Some(true),
+        image_input: Some(false),
         ..Default::default()
     });
     assert!(!deepseek.sees_images());

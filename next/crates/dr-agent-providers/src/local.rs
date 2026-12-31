@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 use crate::{HttpClient, ProviderError, Result};
 
 const MAX_LIST_BYTES: usize = 4 * 1024 * 1024;
-const MAX_MODELS: usize = 500;
+const MAX_MODELS: usize = 2_000;
 /// `/api/show` is asked about this many models at most.
 const MAX_SHOWN: usize = 64;
 const LIST_TIMEOUT: Duration = Duration::from_secs(10);
@@ -62,7 +62,10 @@ pub enum AddressError {
 /// A parsed, accepted server address.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LocalAddress {
-    /// `scheme://host[:port][/path]` without a trailing `/` or `/v1`.
+    /// `scheme://host[:port]` alone, whose API is at `/v1`; or, with a path,
+    /// the API's own address as the service gives it
+    /// (`https://api.example.com/v1beta/openai`): not every one ends in
+    /// `/v1`. Never a trailing `/`.
     pub base_url: String,
     /// What the settings show: `host[:port]` (a standard port left out),
     /// this computer as `localhost`.
@@ -98,11 +101,14 @@ impl LocalAddress {
         if reach == Reach::Internet && url.scheme() != "https" {
             return Err(AddressError::NeedsHttps);
         }
-        let mut path = url.path().trim_end_matches('/').to_owned();
-        if let Some(stripped) = path.strip_suffix("/v1") {
-            path = stripped.trim_end_matches('/').to_owned();
-        }
-        url.set_path(&path);
+        // The whole address of the chat endpoint, as some guides show it.
+        let path = url.path().trim_end_matches('/');
+        let path = path
+            .strip_suffix(CHAT)
+            .unwrap_or(path)
+            .trim_end_matches('/')
+            .to_owned();
+        url.set_path(if path == "/v1" { "" } else { &path });
         let base_url = url.as_str().trim_end_matches('/').to_owned();
         let host = match reach {
             Reach::ThisComputer => {
@@ -126,9 +132,29 @@ impl LocalAddress {
         })
     }
 
-    fn at(&self, path: &str) -> String {
-        format!("{}{path}", self.base_url)
+    /// An endpoint of the API itself.
+    fn api(&self, path: &str) -> String {
+        api(&self.base_url, path)
     }
+
+    /// One of the server software's own, which stand beside `/v1`.
+    fn beside(&self, path: &str) -> String {
+        let root = self.base_url.strip_suffix("/v1").unwrap_or(&self.base_url);
+        format!("{root}{path}")
+    }
+}
+
+const CHAT: &str = "/chat/completions";
+
+fn api(base_url: &str, path: &str) -> String {
+    let base = base_url.trim_end_matches('/');
+    let bare = Url::parse(base).is_ok_and(|url| matches!(url.path(), "" | "/"));
+    format!("{base}{}{path}", if bare { "/v1" } else { "" })
+}
+
+/// Where a route's chat requests go ([`LocalAddress::base_url`]).
+pub(crate) fn chat_endpoint(base_url: &str) -> String {
+    api(base_url, CHAT)
 }
 
 /// Whether what was typed names a place on the internet, `http` or `https`:
@@ -266,7 +292,7 @@ pub async fn check(
     address: &LocalAddress,
     key: Option<&str>,
 ) -> std::result::Result<(), DiscoverError> {
-    let response = get(http, address.at("/v1/models"), key)
+    let response = get(http, address.api("/models"), key)
         .timeout(LIST_TIMEOUT)
         .send()
         .await
@@ -277,14 +303,14 @@ pub async fn check(
     }
 }
 
-/// Asks the server for its models (`/v1/models`), recognizes the software,
+/// Asks the server for its models (`…/models`), recognizes the software,
 /// and reads what it says about each model's context and tools.
 pub async fn discover(
     http: &HttpClient,
     address: &LocalAddress,
     key: Option<&str>,
 ) -> std::result::Result<Discovery, DiscoverError> {
-    let response = get(http, address.at("/v1/models"), key)
+    let response = get(http, address.api("/models"), key)
         .timeout(LIST_TIMEOUT)
         .send()
         .await
@@ -314,8 +340,8 @@ pub async fn discover(
         found.push(Found {
             id: id.to_owned(),
             context: row_context(row),
-            embedding: None,
-            tools: None,
+            embedding: row_says(row, "completion_chat").map(|chats| !chats),
+            tools: row_tools(row),
             image_input: row_image_input(row),
         });
     }
@@ -398,14 +424,34 @@ struct Found {
     image_input: Option<bool>,
 }
 
-/// The `architecture.input_modalities` llama.cpp (and servers following
-/// OpenRouter's model shape) give a `/v1/models` row: `image` among them is
-/// a model that reads images.
+/// Whether a model reads images, by its row: `image` among the
+/// `input_modalities` (under `architecture` with llama.cpp and OpenRouter, on
+/// the row itself with DeepSeek), Kimi's `supports_image_in`, Mistral's
+/// `capabilities.vision`.
 fn row_image_input(row: &Value) -> Option<bool> {
-    row.get("architecture")?
-        .get("input_modalities")?
-        .as_array()
-        .map(|kinds| kinds.iter().any(|kind| kind.as_str() == Some("image")))
+    let kinds = |row: &Value| {
+        let kinds = row.get("input_modalities")?.as_array()?;
+        Some(kinds.iter().any(|kind| kind.as_str() == Some("image")))
+    };
+    row.get("architecture")
+        .and_then(kinds)
+        .or_else(|| kinds(row))
+        .or_else(|| row.get("supports_image_in")?.as_bool())
+        .or_else(|| row_says(row, "vision"))
+}
+
+/// Whether a model calls tools, by its row: `tools` among OpenRouter's
+/// `supported_parameters`, Mistral's `capabilities.function_calling`.
+fn row_tools(row: &Value) -> Option<bool> {
+    let parameters = row.get("supported_parameters").and_then(Value::as_array);
+    parameters
+        .map(|names| names.iter().any(|name| name.as_str() == Some("tools")))
+        .or_else(|| row_says(row, "function_calling"))
+}
+
+/// One of the `capabilities` Mistral gives a row.
+fn row_says(row: &Value, capability: &str) -> Option<bool> {
+    row.get("capabilities")?.get(capability)?.as_bool()
 }
 
 fn number(value: Option<&Value>) -> Option<u64> {
@@ -420,12 +466,13 @@ fn row_context(row: &Value) -> Option<u64> {
     number(row.get("max_model_len"))
         .or_else(|| number(row.get("context_length")))
         .or_else(|| number(row.get("max_context_length")))
+        .or_else(|| number(row.get("context_window")))
         .or_else(|| number(row.get("meta").and_then(|meta| meta.get("n_ctx_train"))))
 }
 
 /// Ollama answers `GET /api/version` with `{"version": "…"}`.
 async fn ollama(http: &HttpClient, address: &LocalAddress, key: Option<&str>) -> bool {
-    let Ok(response) = get(http, address.at("/api/version"), key)
+    let Ok(response) = get(http, address.beside("/api/version"), key)
         .timeout(PROBE_TIMEOUT)
         .send()
         .await
@@ -444,7 +491,7 @@ async fn lm_studio(
     address: &LocalAddress,
     key: Option<&str>,
 ) -> Option<HashMap<String, Value>> {
-    let response = get(http, address.at("/api/v0/models"), key)
+    let response = get(http, address.beside("/api/v0/models"), key)
         .timeout(PROBE_TIMEOUT)
         .send()
         .await
@@ -469,7 +516,7 @@ async fn lm_studio(
 async fn show(http: &HttpClient, address: &LocalAddress, key: Option<&str>, model: &mut Found) {
     let mut request = http
         .raw()
-        .post(http.destination(address.at("/api/show")))
+        .post(http.destination(address.beside("/api/show")))
         .header("accept", "application/json")
         .json(&json!({"model": model.id}))
         .timeout(PROBE_TIMEOUT);
@@ -509,7 +556,7 @@ async fn llama_props(
     address: &LocalAddress,
     key: Option<&str>,
 ) -> Option<Value> {
-    let response = get(http, address.at("/props"), key)
+    let response = get(http, address.beside("/props"), key)
         .timeout(PROBE_TIMEOUT)
         .send()
         .await
@@ -572,7 +619,7 @@ mod tests {
             ),
             (
                 "10.0.0.5:8000/proxy/v1",
-                "http://10.0.0.5:8000/proxy",
+                "http://10.0.0.5:8000/proxy/v1",
                 "10.0.0.5:8000",
                 Reach::LocalNetwork,
             ),
@@ -602,7 +649,7 @@ mod tests {
             ),
             (
                 "https://api.example.com:8443/proxy/v1/",
-                "https://api.example.com:8443/proxy",
+                "https://api.example.com:8443/proxy/v1",
                 "api.example.com:8443",
                 Reach::Internet,
             ),
@@ -635,7 +682,7 @@ mod tests {
             ),
             (
                 " API.Example.com:8443/proxy/v1/ ",
-                "https://api.example.com:8443/proxy",
+                "https://api.example.com:8443/proxy/v1",
                 "api.example.com:8443",
                 Reach::Internet,
             ),
@@ -694,7 +741,9 @@ mod tests {
             assert_eq!(address.reach, reach, "{raw}");
             assert_eq!(address.reach.is_local(), reach != Reach::Internet);
             assert_eq!(on_the_internet(raw), reach == Reach::Internet, "{raw}");
-            validate_endpoint(&format!("{}/v1/chat/completions", address.base_url)).unwrap();
+            validate_endpoint(&chat_endpoint(&address.base_url)).unwrap();
+            // What is stored is read as it was written.
+            assert_eq!(LocalAddress::parse(base).unwrap(), address, "{raw}");
         }
         // On the internet over a written plain http: refused, here and in
         // the transport.
@@ -750,6 +799,107 @@ mod tests {
         assert!(validate_endpoint("http://user@localhost:11434/v1").is_err());
         assert!(validate_endpoint("https://user@api.example.com/v1").is_err());
         assert!(validate_endpoint("ftp://api.example.com/v1").is_err());
+    }
+
+    /// A host alone gets `/v1`; an address with a path is the one the
+    /// service's guide gives, and nothing is put into it.
+    #[test]
+    fn an_address_with_a_path_is_used_as_it_is() {
+        for (raw, chat) in [
+            (
+                "localhost:11434",
+                "http://localhost:11434/v1/chat/completions",
+            ),
+            (
+                "http://localhost:11434/v1/",
+                "http://localhost:11434/v1/chat/completions",
+            ),
+            (
+                "https://api.example.com",
+                "https://api.example.com/v1/chat/completions",
+            ),
+            (
+                "https://api.example.com/v1/chat/completions",
+                "https://api.example.com/v1/chat/completions",
+            ),
+            (
+                "https://api.example.com/v1beta/openai/",
+                "https://api.example.com/v1beta/openai/chat/completions",
+            ),
+            (
+                "https://api.example.com/api/paas/v4",
+                "https://api.example.com/api/paas/v4/chat/completions",
+            ),
+            (
+                "https://api.example.com/api/v3/chat/completions/",
+                "https://api.example.com/api/v3/chat/completions",
+            ),
+            (
+                "api.example.com/openai/v1",
+                "https://api.example.com/openai/v1/chat/completions",
+            ),
+        ] {
+            let address = LocalAddress::parse(raw).unwrap();
+            assert_eq!(chat_endpoint(&address.base_url), chat, "{raw}");
+            assert_eq!(
+                address.api("/models"),
+                chat.replace("/chat/completions", "/models"),
+                "{raw}"
+            );
+        }
+        for (raw, version) in [
+            ("localhost:11434", "http://localhost:11434/api/version"),
+            (
+                "10.0.0.5:8000/proxy/v1",
+                "http://10.0.0.5:8000/proxy/api/version",
+            ),
+        ] {
+            let address = LocalAddress::parse(raw).unwrap();
+            assert_eq!(address.beside("/api/version"), version);
+        }
+    }
+
+    #[test]
+    fn a_row_tells_images_tools_and_context_in_each_services_words() {
+        for (row, images, tools, context) in [
+            (
+                json!({"architecture":{"input_modalities":["text","image"]},
+                    "supported_parameters":["max_tokens","tools"],"context_length":262_144}),
+                Some(true),
+                Some(true),
+                Some(262_144),
+            ),
+            (
+                json!({"architecture":{"input_modalities":["text"]},"supported_parameters":["max_tokens"]}),
+                Some(false),
+                Some(false),
+                None,
+            ),
+            (
+                json!({"capabilities":{"completion_chat":true,"function_calling":false,"vision":true},
+                    "max_context_length":32_768}),
+                Some(true),
+                Some(false),
+                Some(32_768),
+            ),
+            (
+                json!({"supports_image_in":true,"context_length":1_048_576}),
+                Some(true),
+                None,
+                Some(1_048_576),
+            ),
+            (
+                json!({"input_modalities":["text"],"context_window":1_048_576}),
+                Some(false),
+                None,
+                Some(1_048_576),
+            ),
+            (json!({"owned_by":"someone"}), None, None, None),
+        ] {
+            assert_eq!(row_image_input(&row), images, "{row}");
+            assert_eq!(row_tools(&row), tools, "{row}");
+            assert_eq!(row_context(&row), context, "{row}");
+        }
     }
 
     #[test]

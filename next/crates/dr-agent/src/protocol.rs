@@ -22,6 +22,13 @@ pub enum ModelErrorCategory {
     /// The answer reached the most the model writes at once: the same
     /// question ends at the same place again.
     Length,
+    /// What is sent is more than the model reads at once.
+    TooLong,
+    /// The provider's own safety rules stopped the question or its answer:
+    /// asked again as it is, they stop it again.
+    Refused,
+    /// The provider does not serve the place this network is in.
+    Region,
     Cancelled,
     /// The author has not agreed to send their writing to this provider, or
     /// took it back: nothing (more) was sent.
@@ -44,6 +51,11 @@ pub struct ProviderReplay {
     /// retains the same tool list that signed thinking was produced against.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub native_search: Option<bool>,
+    /// The provider said what came before this turn's signed thinking has
+    /// changed since: the next tool round asks it to leave that thinking out
+    /// from the start.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub drop_thinking: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

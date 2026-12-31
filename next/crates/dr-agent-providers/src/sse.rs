@@ -69,6 +69,16 @@ impl SseParser {
         Ok(None)
     }
 
+    /// What was left when the connection closed, taken for a whole frame:
+    /// for servers that end without the blank line. One cut in the middle is
+    /// not valid JSON, which its reader sees.
+    pub fn rest(&mut self) -> Result<Option<SseEvent>> {
+        if !self.line.is_empty() {
+            self.line()?;
+        }
+        self.line()
+    }
+
     /// EOF is not an SSE frame delimiter. Never accept a truncated last frame.
     pub fn finish(&self) -> Result<()> {
         if self.line.is_empty() && self.data.is_empty() && self.event.is_none() {
@@ -105,5 +115,12 @@ mod tests {
         let mut parser = SseParser::default();
         assert!(parser.push(b"data: unfinished\n").unwrap().is_empty());
         assert!(parser.finish().is_err());
+        for bytes in [&b"data: [DONE]"[..], b"data: [DONE]\n", b"data: [DONE]\r"] {
+            let mut parser = SseParser::default();
+            assert!(parser.push(bytes).unwrap().is_empty());
+            assert_eq!(parser.rest().unwrap().unwrap().data, "[DONE]");
+            assert_eq!(parser.rest().unwrap(), None);
+            parser.finish().unwrap();
+        }
     }
 }

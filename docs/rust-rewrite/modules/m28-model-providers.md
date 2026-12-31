@@ -10,6 +10,8 @@
 
 > 2026-12-25（先问同意）：作者没同意把内容发给某一家以前，发给它的请求一个都出不去，谁来调都一样。见本页末「先问作者同意（2026-12-25）」。
 
+> 2026-12-31（对着各家官方文档重新核对）：四条路线和自定义服务的请求、回放、结束原因、错误分类、随包清单都改过一遍，见本页末「重新核对（2026-12-31）」；上面各节写的是改完以后的样子。
+
 ## 做了什么（大白话）
 
 - DeepSeek、Anthropic、OpenAI API Key 和 ChatGPT 订阅四条路线共用一个 HTTP 客户端、一个 SSE 解析器；OpenAI 和 ChatGPT 共用 Responses 协议适配器。
@@ -24,7 +26,7 @@
 
 **重试只发生在工具调用交出去之前。** 带工具的响应遇到网络、限流和无效样本最多重试六次，间隔从 250 毫秒递增到 4 秒并抖动，`Retry-After` 最多采纳 60 秒。断掉的那一次要是已经显示过字，等新的一次真的来了字（或整段回答），先发 `DriverEvent::Restart`，运行时把这一轮的字收回，再从头显示；重试的都没连上时，已经显示的字留着，后面接失败。没有工具的响应不重试，失败后不重播已经显示的内容。丢弃流或中止运行会取消 HTTP 请求和退避等待。
 
-**思考回放是提供商的原始数据。** 保留签名、加密内容、引用和原始顺序，不自行拼造思考内容。只在同一 session、同一作者回合、最后一条作者消息之后原样发送；历史回合或切换提供商时投影成可移植文字和完整工具调用／结果。活动工具循环缺少必须的思考回放时失败，不补空签名。
+**思考回放是提供商的原始数据。** 保留签名、加密内容、引用和原始顺序，不自行拼造思考内容。只在同一 session、同一作者回合、最后一条作者消息之后原样发送；历史回合或切换提供商时投影成可移植文字和完整工具调用／结果。DeepSeek 和自定义服务例外：历史回合的也带（DeepSeek 要求请求里有工具时，以前每一轮的 `reasoning_content` 都带回去）。活动工具循环缺少必须的思考回放时失败，不补空签名。
 
 **联网搜索只用原生工具。** Responses 使用 `web_search` 和 `external_web_access: true`；Anthropic 使用 `web_search_20250305`、`max_uses: 5`；DeepSeek 不发送搜索工具。原生搜索不进入本地工具执行器。Anthropic 返回与搜索有关的 400 时移除搜索后重试，并把降级状态保留到当前工具循环结束，避免改变签名绑定的工具列表。已有活动签名回放时若服务端后来拒绝搜索，直接返回不支持，不更改已绑定的工具列表。`pause_turn` 最多续四次，保留每一段消息边界、内容顺序和累计用量；达到限制后不再通过一般重试重新启动这组续接。
 
@@ -34,10 +36,10 @@
 
 | 路线 | 请求映射 | 响应与回放 |
 | --- | --- | --- |
-| DeepSeek | Chat Completions；原生 `thinking`、`reasoning_effort`；工具结果用 `tool_call_id` | `content` → `TextDelta`，`reasoning_content` → `ThinkingDelta`；按工具索引拼接完整 JSON；保留整条 assistant 消息，等 finish、usage、`[DONE]` 齐全再完成 |
+| DeepSeek | Chat Completions；原生 `thinking`、`reasoning_effort`；工具结果用 `tool_call_id` | `content` → `TextDelta`，`reasoning_content` → `ThinkingDelta`；按工具索引拼接完整 JSON；保留整条 assistant 消息，等 finish、usage、`[DONE]` 齐全再完成。开着思考时，没有思考内容的助手消息补一个空的 `reasoning_content`（真模型试过：当前轮缺这个字段会 400，空的可以） |
 | Anthropic | Messages；adaptive thinking 和 effort；合并相邻工具结果；缓存断点沿用旧版 | block 增量 → 文字／思考事件；签名 → `ThinkingSignature`；每段完整 assistant 内容进入 `Replay`，包含 redacted thinking、搜索加密结果、引用和工具调用 |
-| OpenAI | Responses；`store: false`；函数工具显式 `strict: false`，保留可选参数 | summary → 思考，output text → 文字；函数参数完成后生成 `ToolCall`；完整有序 output 进入 `Replay`，保留 encrypted reasoning |
-| ChatGPT | 同 Responses，设备码 OAuth 与旧 Codex 请求头；不加输出上限 | 同上；终止输出为空时仅从唯一、连续的 `output_item.done` 索引重建；有缺口或重复则失败 |
+| OpenAI | Responses；`store: false`；函数工具显式 `strict: false`，保留可选参数；系统指令是 `input` 的第一条 `developer` 消息，不用顶层 `instructions`（6.2 起它接在 `input` 后面，进不了缓存）；GPT-5.4 及以后，历史回合的助手消息带 `phase` | summary → 思考，output text → 文字；函数参数完成后生成 `ToolCall`；完整有序 output 进入 `Replay`，保留 encrypted reasoning |
+| ChatGPT | 同 Responses，系统指令仍在 `instructions`；设备码 OAuth 与旧 Codex 请求头；不加输出上限 | 同上；终止输出为空时仅从唯一、连续的 `output_item.done` 索引重建；有缺口或重复则失败 |
 
 原生搜索的 `ProviderTool` 记录 id、搜索／打开网页、开始／完成／失败及可用的查询或 URL。传输层从活动回放补回查询，跨暂停和模型轮次仍保留搜索词；面板按 id 合并活动。它与本地 `ToolProposed`／`ToolFinished` 分开，不占本地工具写入或审批路径。
 
@@ -53,7 +55,7 @@
 
 `Replay` 先进入本机日志，随 `AssistantMessage` 投影进会话文档；重放修复也保留它。搜索降级标志是回放元数据，不污染原始 wire items。`Usage` 保留输入、输出、缓存读取、缓存写入和推理 token；Anthropic 的 input 是未缓存输入，缓存读写单列，和旧版一致。
 
-错误投影为 `Authentication`、`Quota`（问得太勤或这段时间的额度用完，过一会儿再来）、`Balance`（没有余额了，等也没用）、`Network`（连不上）、`Service`（连上了，服务商自己出错或太忙：5xx、`overloaded_error`，可以重试）、`Unsupported`、`Length`（回答写到了模型一次能写的上限），另有无效响应和取消。`Length` 和 `Balance` 不重试：同样的问题还会停在同一个地方。流正常给完、只缺结尾的 `[DONE]` 一行，算完整的回答。`Event::ModelFailed` 提供稳定类别给面板；HTTP 正文、Key 和令牌不进入错误文本、日志或会话。已知认证状态不会因为错误正文断流而变成可重试网络错误。
+错误投影为 `Authentication`、`Quota`（问得太勤或这段时间的额度用完，过一会儿再来）、`Balance`（没有余额了，等也没用）、`Network`（连不上）、`Service`（连上了，服务商自己出错或太忙：5xx、`overloaded_error`，可以重试）、`Unsupported`、`Length`（回答写到了模型一次能写的上限）、`TooLong`（问的内容超过模型一次能读的长度）、`Refused`（服务商的安全规则拒答）、`Region`（服务商不对这个地区提供服务），另有无效响应和取消。除了 `Network`、`Service`、`Quota` 和无效响应都不重试：同样的问题还会停在同一个地方。`TooLong` 由运行时接手：还没出字也没调工具时，把对话压到一半的篇幅再问一次，还不行才报错。流正常给完、只缺结尾的 `[DONE]` 一行，算完整的回答。`Event::ModelFailed` 提供稳定类别给面板；HTTP 正文、Key 和令牌不进入错误文本、日志或会话。已知认证状态不会因为错误正文断流而变成可重试网络错误。
 
 ## 接口与外壳里的挂接点
 
@@ -103,7 +105,7 @@
 | Anthropic Messages | 先图片后字：`{"type":"image","source":{"type":"base64","media_type":…,"data":…}}` 每张一块，再一块 `{"type":"text"}`（字是空的就不写这块，Anthropic 不收空的文字块）。缓存断点照旧打在最后一块上 |
 | OpenAI Responses、ChatGPT 订阅 | 先字后图片：`{"type":"input_text"}`，每张一个 `{"type":"input_image","image_url":"data:<mime>;base64,…"}`，`detail` 不写（默认 `auto`） |
 | 本地模型（Chat Completions） | 先字后图片：`{"type":"text"}`，每张一个 `{"type":"image_url","image_url":{"url":"data:<mime>;base64,…"}}`（Ollama 两种写法都收；llama.cpp、LM Studio 收这种） |
-| DeepSeek | 没有图片的写法：每张都是一行字 |
+| DeepSeek | 和本地模型一样（清单说能看图的型号；真模型试过） |
 
 没随请求走的图片（模型看不了图，或这台设备没有字节、超了一次请求的上限）在作者的字后面各成一行英文给模型：`[The author attached an image (PNG, 640×400 px) here. The current model cannot view images, so it was not sent.]` 或 `… It is not included in this request.]`，让模型知道那里有过一张图。
 
@@ -114,15 +116,15 @@
 | Anthropic | 清单每行 `capabilities.image_input.supported` | 清单说能的能；清单没取到（只有内置清单）时不能，所以带图发送前界面先取一次清单（M31） |
 | OpenAI API Key | `/v1/models` 每行只有 `id`、`created`、`object`、`owned_by`、`shutdown_date`，没有能力字段 | **一律能**（作者 2026-11-24「都按照你的推荐来。」，S2；和 0.1 一样）：`RunConfig::sees_images` 对 OpenAI 路线恒为是，不看清单、内置清单还是冻结的值。模型真收不了图时服务会报错，照现有的报错路径显示 |
 | ChatGPT 订阅 | 订阅清单每行 `input_modalities` 里有 `image` | 写了的照写的：有 `image` 的能、没有的不能；**行上没有这个字段的能**（作者 2026-11-24「都按照你的推荐来。」，S2；和 OpenAI 开源的 Codex 客户端一样，它的缺省是文字和图片）；字段写成别的（不是列表、`null`）当没说、不能。清单没取到（只有内置清单）时照旧不能 |
-| DeepSeek | 清单没有能力字段；对话接口也不收图片 | 一律看不了（`RunConfig::sees_images` 对 DeepSeek 路线恒为否） |
+| DeepSeek | 清单每行 `input_modalities` 里有 `image`（2026-12-31 起；以前清单没有这个字段，一律看不了） | 照它说的；没说的不能 |
 | 本地：Ollama | `POST /api/show` 的 `capabilities` 里有 `vision` | 有的能，问过但没有的不能；只问前 64 个模型（照旧），其余不能 |
 | 本地：LM Studio | `/api/v0/models` 每行 `type` 是 `vlm` | `vlm` 能、`llm` 不能 |
 | 本地：llama.cpp | `/v1/models` 每行 `architecture.input_modalities` 里有 `image`；较旧的服务没有这个字段时看 `/props` 的 `modalities.vision` | 照它说的 |
-| 本地：认不出的服务 | 行上有 `architecture.input_modalities` 就照它 | 没有就不能 |
+| 本地：认不出的服务 | 行上的 `architecture.input_modalities`（OpenRouter）、`input_modalities`、`supports_image_in`（Kimi）、`capabilities.vision`（Mistral） | 照它说的；都没有就不能 |
 
 内置清单（0.1 的那份，取清单失败时的兜底）一律不说能看图（OpenAI 路线照上表还是能）。设置里存的本地服务清单（`LocalServerModel.image_input`）只有这次改动以后问过的才有这个值，以前存的要等下一次重问清单（打开模型菜单时）。
 
-**测试**（对着本机假服务，不连真服务）：`tests/transport.rs` 的 `each_protocol_writes_images_its_own_way`（Anthropic 看得了图有字、只有图、看不了图三种，OpenAI、ChatGPT 订阅、DeepSeek 各一种；对上面那张表逐字核对，base64 和发出去的字节一致，看不了图时请求里没有字节）；`tests/local.rs` 的 `what_each_server_says_about_images_is_what_counts`（Ollama 的 `vision`、LM Studio 的 `vlm`/`llm`、llama.cpp 的 `input_modalities` 和 `/props` 四种组合、认不出的服务）和 `a_local_model_that_sees_gets_image_url_parts`；`tests/auth_catalog.rs` 的 `only_a_list_that_says_so_makes_a_model_take_images`（Anthropic 说能、说不能、`capabilities: null`；OpenAI、DeepSeek 的清单和内置清单都不说，冻结以后 OpenAI 的都看得了、DeepSeek 的都看不了，Anthropic 的内置清单看不了；订阅清单 `input_modalities` 写了有图、写了没图、没写、写成字符串、写成 `null` 五种，没写的能看图），各自冻结进运行配置后 `sees_images` 对得上；`dr-agent` 的 `config::tests::which_runs_see_images`（五条路线、清单说能／说不能／没说）。**没调过任何真实模型**：三家和订阅、本地软件的真实服务都没验过。
+**测试**（对着本机假服务，不连真服务）：`tests/transport.rs` 的 `each_protocol_writes_images_its_own_way`（Anthropic 看得了图有字、只有图、看不了图三种，OpenAI、ChatGPT 订阅各一种，DeepSeek 看得了和看不了两种；对上面那张表逐字核对，base64 和发出去的字节一致，看不了图时请求里没有字节）；`tests/local.rs` 的 `what_each_server_says_about_images_is_what_counts`（Ollama 的 `vision`、LM Studio 的 `vlm`/`llm`、llama.cpp 的 `input_modalities` 和 `/props` 四种组合、认不出的服务）和 `a_local_model_that_sees_gets_image_url_parts`；`tests/auth_catalog.rs` 的 `only_a_list_that_says_so_makes_a_model_take_images`（Anthropic 说能、说不能、`capabilities: null`；OpenAI 的清单和内置清单都不说，冻结以后 OpenAI 的都看得了，Anthropic 的内置清单看不了；DeepSeek 清单说能、说不能、没说三种；订阅清单 `input_modalities` 写了有图、写了没图、没写、写成字符串、写成 `null` 五种，没写的能看图），各自冻结进运行配置后 `sees_images` 对得上；`dr-agent` 的 `config::tests::which_runs_see_images`（五条路线、清单说能／说不能／没说）。**没调过任何真实模型**：三家和订阅、本地软件的真实服务都没验过。
 
 ## 看图请求（view_asset，2026-12-17）
 
@@ -139,7 +141,7 @@
 
 | | 甲：工具结果里带图 | 乙：另发一次看图请求（选这个） |
 | --- | --- | --- |
-| 各条路线 | 本地模型的 Chat Completions 工具消息只收字；DeepSeek 没有图片写法；OpenAI Responses／ChatGPT 订阅的 `function_call_output` 带图各家支持不一，要一家一家另写、另测 | 四条看得了图的路线都走 CM4a 已经测过的作者消息带图写法，一样的代码 |
+| 各条路线 | 本地模型的 Chat Completions 工具消息只收字；OpenAI Responses／ChatGPT 订阅的 `function_call_output` 带图各家支持不一，要一家一家另写、另测 | 四条看得了图的路线都走 CM4a 已经测过的作者消息带图写法，一样的代码 |
 | 对话里存什么 | 图片要跟着工具结果进 journal、跟着同步，或者另做一套「只在这次请求里」的结果 | journal 只存回来的字 |
 | 和 0.1 | 不一样 | 一样（0.1 的 `runVisionRequest`） |
 
@@ -157,22 +159,39 @@
 
 **大白话。** 作者在连接格里粘贴一个地址：本机或局域网的（比如 `http://localhost:11434`），App 去问这台服务有哪些模型，认出是哪种软件，把能用的模型放进模型菜单；网上的（比如 `https://api.example.com/v1`），App 照样问一次清单，确认服务在、Key 对，但不把清单列出来，让作者自己填模型名。发消息时走同一个 HTTP 客户端和 SSE 解析器，只是请求发到那台服务、用通用的 Chat Completions。
 
-**能填什么地址。** 本机（`localhost`、`*.localhost`、`127.0.0.0/8`、`::1`）和局域网（`10/8`、`172.16/12`、`192.168/16`、`*.local`）`http` 或 `https` 都行；别处都算网上的（`Reach::Internet`），只收 `https`，`http` 是 `AddressError::NeedsHttps`。2026-12-02 起（作者决定统一）`local.rs` 直接复用 `dr_platform::proxy::reach`，自定义服务地址判定与 NP 的代理直连规则完全合一（`*.localhost` 同属本机且显示时保留子域名）。带用户名密码、查询串或 `#` 的不收（`Invalid`）。没写协议的：本机和局域网的当 `http://`，网上的当 `https://`（作者 2026-11-24「都按照你的推荐来。」，S2；以前一律当 `http://`，只填 `api.example.com` 就被说「网上的地址要用 https」）；写了 `http://` 的网上地址照旧是 `NeedsHttps`；末尾的 `/` 和 `/v1` 去掉；标准端口（`http` 80、`https` 443）不写进 `display`。规则只有一份（`local::LocalAddress::parse`），传输层发请求前用同一条规则再查一次冻结进运行的地址（`local::validate_endpoint`：网上的不是 `https` 就拒），手改设置文件也放不宽。`local::on_the_internet` 是给表单用的：打出来的地址是不是网上的（`http` 也算），决定密钥框要不要自己出来。四家原来的端点检查（HTTPS 或本机）不变。
+**能填什么地址。** 本机（`localhost`、`*.localhost`、`127.0.0.0/8`、`::1`）和局域网（`10/8`、`172.16/12`、`192.168/16`、`*.local`）`http` 或 `https` 都行；别处都算网上的（`Reach::Internet`），只收 `https`，`http` 是 `AddressError::NeedsHttps`。2026-12-02 起（作者决定统一）`local.rs` 直接复用 `dr_platform::proxy::reach`，自定义服务地址判定与 NP 的代理直连规则完全合一（`*.localhost` 同属本机且显示时保留子域名）。带用户名密码、查询串或 `#` 的不收（`Invalid`）。没写协议的：本机和局域网的当 `http://`，网上的当 `https://`（作者 2026-11-24「都按照你的推荐来。」，S2；以前一律当 `http://`，只填 `api.example.com` 就被说「网上的地址要用 https」）；写了 `http://` 的网上地址照旧是 `NeedsHttps`；标准端口（`http` 80、`https` 443）不写进 `display`。规则只有一份（`local::LocalAddress::parse`），传输层发请求前用同一条规则再查一次冻结进运行的地址（`local::validate_endpoint`：网上的不是 `https` 就拒），手改设置文件也放不宽。`local::on_the_internet` 是给表单用的：打出来的地址是不是网上的（`http` 也算），决定密钥框要不要自己出来。四家原来的端点检查（HTTPS 或本机）不变。
 
-**问模型清单（`local::discover`）。** 先 `GET {base}/v1/models`：连不上 → `Unreachable`；401／403 → `Unauthorized`；别的回答但不是清单（404、500、不是 JSON、没有 `data` 数组）→ `NoList`，界面改问模型名；给了清单、但滤完一个不剩（只有嵌入模型和确知不会用工具的，或清单是空的）→ `NoToolModels`，界面写「这台服务上没有能用工具的模型」、不连上（作者 11-16 定，乙）。认软件看各自独有的接口：`/v1/models` 的行里 `owned_by` 是 `llamacpp` 是 llama.cpp；`GET /api/version` 回 `{"version":…}` 是 Ollama；`GET /api/v0/models` 的行带 `type`（`llm`／`vlm`／`embeddings`）是 LM Studio。认不出就没有名字。
-- 上下文：Ollama 读 `POST /api/show` 的 `model_info["<架构>.context_length"]`，LM Studio 读 `max_context_length`，llama.cpp 读 `/props` 的 `default_generation_settings.n_ctx`（它实际开的大小），别的服务读行上的 `max_model_len`／`context_length`。前两种是模型上限、不是运行时实际开的大小，所以设置里能手改（M31）。
+**地址后面接什么（2026-12-31 改）。** 只填域名（或只多一个 `/v1`）的，接口在 `/v1` 下面，由 App 补上；带别的路径的一律照原样用，只在后面接 `/chat/completions`、`/models`。各家给的地址不都以 `/v1` 结尾：Gemini 是 `…/v1beta/openai`，智谱是 `…/api/paas/v4`，豆包是 `…/api/v3`；以前硬加 `/v1`，这几家连不上。把整条 `…/chat/completions` 贴进来也行，尾巴会去掉。Ollama、LM Studio、llama.cpp 自己的接口（`/api/…`、`/props`）在去掉末尾 `/v1` 的地址上问。
+
+**问模型清单（`local::discover`）。** 先 `GET` 模型清单：连不上 → `Unreachable`；401／403 → `Unauthorized`；别的回答但不是清单（404、500、不是 JSON、没有 `data` 数组）→ `NoList`，界面改问模型名；给了清单、但滤完一个不剩（只有嵌入模型和确知不会用工具的，或清单是空的）→ `NoToolModels`，界面写「这台服务上没有能用工具的模型」、不连上（作者 11-16 定，乙）。认软件看各自独有的接口：`/v1/models` 的行里 `owned_by` 是 `llamacpp` 是 llama.cpp；`GET /api/version` 回 `{"version":…}` 是 Ollama；`GET /api/v0/models` 的行带 `type`（`llm`／`vlm`／`embeddings`）是 LM Studio。认不出就没有名字。
+- 上下文：Ollama 读 `POST /api/show` 的 `model_info["<架构>.context_length"]`，LM Studio 读 `max_context_length`，llama.cpp 读 `/props` 的 `default_generation_settings.n_ctx`（它实际开的大小），别的服务读行上的 `max_model_len`／`context_length`／`max_context_length`／`context_window`（Groq）。前两种是模型上限、不是运行时实际开的大小，所以设置里能手改（M31）。
 - 嵌入模型不进清单：Ollama 看 `capabilities` 里只有 `embedding`，LM Studio 看 `type == "embeddings"`，别的服务看名字里有没有 `embed`。
-- 服务确知不支持工具的不进清单：只有 Ollama 的 `capabilities` 是数组且没有 `tools` 时算确知。LM Studio、llama.cpp 不报，就都留着。
-- `/api/show` 最多问 64 个模型；清单最多 500 行；每个探测 5 秒、清单 10 秒超时。
+- 服务确知不支持工具的不进清单：Ollama 的 `capabilities` 是数组且没有 `tools`，OpenRouter 的 `supported_parameters` 里没有 `tools`，Mistral 的 `capabilities.function_calling` 是否。LM Studio、llama.cpp 不报，就都留着。
+- `/api/show` 最多问 64 个模型；清单最多 2000 行（OpenRouter 现在就有近 500 个）；每个探测 5 秒、清单 10 秒超时。
 - `local::check`：问一次 `/v1/models`，除 401／403 以外的任何回答都算服务在。它是「测试连接」的第一步：连不上就是「连不上这个地址」，被拒是「密钥无效」。第二步由 M31 发一句「Return exactly OK.」给这台服务现在选的模型，模型回了话、正常结束才算「可用」（作者 11-16 定，乙）。
 - 网上的服务照样走 `discover`（认软件、读上下文的规则都一样，认出 Ollama 这类就照旧用软件名）；不把清单列出来是 M31 的事（`Probe::AskName`，清单留着给手填的模型名查上下文）。`discover`、`check` 现在收 `&HttpClient`（原来是 `&reqwest::Client`），请求地址都经 `HttpClient::destination`。
 - **等候上限 `local::MODEL_WAIT` = 5 分钟。** 本地软件第一次用某个模型要先把它读进内存，大模型常要几十秒到几分钟，第一个字节之前什么都不发。所以「测试连接」等这一句最多 5 分钟（不用四家的 90 秒），过了就是请求失败那句；本地对话也走一个读超时 5 分钟的客户端（`HttpClient` 里给本地单独建的那个，连接超时、不重定向、不自动重发和共用的一样），四家照旧 90 秒。「连接」本身只问清单，照旧快。
 
-**请求和响应（`chat.rs`）。** 形状同 DeepSeek 的 Chat Completions，但不带 DeepSeek 专有的 `thinking`、`reasoning_effort`，不发联网搜索，`tool_choice` 不写（默认 auto）；输出上限只在 `RunConfig.max_output_tokens` 明确给出时才发 `max_tokens`。以前的思考内容不发回去。响应宽松一些，但截断仍然失败：
-- 思考：`reasoning_content` 或 `reasoning` 字段，或者正文开头（还没出现可见文字之前）的 `<think>…</think>`，都变成 `ThinkingDelta`，跨任意分块边界拆对；可见文字之后的 `<think>` 只是字。
-- 工具调用：缺 `index` 时有 `id` 按 `id` 认，没有就接上一个；缺 `id` 时补成稳定的 `call_<序号>`；`arguments` 是对象也收、空串当 `{}`。较旧的服务用 `stop` 结束工具调用，也收。
-- 用量可以没有（记 0）；`[DONE]` 前没有 `finish_reason`、`length` 截断、参数不是 JSON 对象、断流，都照旧失败、不发布事件。
-- 不产生 `Replay`：本地模型没有要原样回放的签名或加密内容，历史一律按通用投影发送。
+**请求和响应（`chat.rs`）。** 形状同 DeepSeek 的 Chat Completions，但不带 DeepSeek 专有的 `thinking`、`reasoning_effort`，不发联网搜索，`tool_choice` 不写（默认 auto）；输出上限只在 `RunConfig.max_output_tokens` 明确给出时才发 `max_tokens`；服务回 400 说要用 `max_completion_tokens` 的（转接 OpenAI 新型号的服务），换成那个名字再问一次。响应宽松一些，但截断仍然失败：
+- 思考：`reasoning_content` 或 `reasoning` 字段，正文写成分块时的 `thinking` 块（Mistral），或者正文开头（还没出现可见文字之前）的 `<think>…</think>`，都变成 `ThinkingDelta`，跨任意分块边界拆对；可见文字之后的 `<think>` 只是字。
+- 工具调用：缺 `index` 时有 `id` 按 `id` 认，没有就接上一个；缺 `id` 时补成 `call_<回合>_<轮次>_<序号>`，和这段对话里已有的重了就在后面加上回合和轮次（同一次运行里两个调用不能同名；以前每轮都补成 `call_0`，第二次调工具就中断）；`arguments` 是对象也收、空串当 `{}`。较旧的服务用 `stop` 结束工具调用，也收。同一个 `index` 换了 `id` 的算另一个调用（Gemini 会这样）。
+- 用量可以没有（记 0）；`[DONE]` 前没有 `finish_reason`、`length` 截断、参数不是 JSON 对象、断流，都照旧失败、不发布事件。最后一行没有空行收尾的，当完整的一行。
+- 结束原因按各家写法分：`content_filter`、`sensitive` 是拒答，`model_context_window_exceeded`、`model_length` 是太长，`network_error`、`insufficient_system_resource`、`aborted`、`error` 是服务商出错（可以重试）。
+
+**服务随回答一起给的东西带回去（2026-12-31）。** 很多家要求，调完工具再问的时候，把它上一步的思考和签名原样带回来，不带就拒绝或者答得差。以前一律不带。现在收到什么带什么，存在 `Replay` 里，只发给同一个服务的同一个模型：
+
+| 谁 | 带回去的 |
+| --- | --- |
+| DeepSeek、Kimi、智谱、MiniMax、通义、llama.cpp | `reasoning_content`（来时是空的也带空的） |
+| Ollama、Groq | `reasoning` |
+| OpenRouter | `reasoning_details`（同一段的碎片拼好，加密的一条不动） |
+| 豆包 | `reasoning_content` 和 `encrypted_content` |
+| Gemini | 工具调用上的 `extra_content`（思考签名） |
+| Mistral | `content` 分块里的 `thinking` |
+
+- 思考的字不重复存，`Replay` 里只记它是从哪个字段来的，所以小上下文的本地模型估长度时不会算两遍。
+- 写在正文 `<think>` 里的思考不带回去。
+- 有的服务不收自己发出来的这些字段：回 400 或 422、而且说的就是这些字段时，去掉它们再问一次，记在 `Replay.drop_thinking` 上，这段对话以后都不再带。
 
 **Key。** 钥匙串里一个服务一条，`byok.local.<服务 id>`；服务 id 是 App 自己生成的不透明 id，不是地址。没存 Key 就不带 `Authorization`（不像三家那样按 401 失败）。`Credentials::local_candidate` 只在内存里试。Key 只发给存它的那一台：运行按路线里的服务 id 取 Key、发到同一条路线的地址；两个客户端都不跟重定向（`redirect::Policy::none()`），3xx 照失败处理，Key 不会跟到别的主机（`src/internet_tests.rs` 守住）。设置里「改地址」不打开密钥框时 Key 跟着这台服务去新地址，是 M31 11-16 定的（作者的选择，原型第五版照旧）。
 
@@ -231,3 +250,19 @@ App Store 审核指南 5.1.2(i) 要求：个人数据交给第三方（点名包
 - 选中的模型不在随包清单里时，这台设备把清单里对它的描述记下来（设备值 `agent.known_model`），重开以后不等清单也能用；清单取不到时它也留着。
 
 测试：`dr-agent-providers/tests/auth_catalog.rs` 的 `a_connection_begins_with_the_newest_model`，`dr-view-agent/tests/connection.rs` 的 `a_provider_begins_with_the_newest_of_its_own_list`。
+
+## 重新核对（2026-12-31）
+
+作者：「你重新看看各大模型API的接入指南，接口。」对着各家当天的官方文档把四条路线和自定义服务逐项对了一遍。上面各节已经改成现在的样子，这里只记改了什么、为什么。
+
+- **Claude 5.6 和 Fable 5.2 会拒绝「前文变过」的请求。** 它们的思考签名和前面的对话绑在一起；运行时放在对话前面的计划、记忆在同一轮里会变，变了就回 400。现在照官方的办法：被拒以后带上 `thinking-binding-controls-2026-08-01` 和 `block_binding: {"prefix_mismatch_behavior":"drop_block"}` 再问一次，作废的思考由服务端略掉；记在 `Replay.drop_thinking` 上，这一轮后面直接这样问。平时不发这个测试头，免得它退役时连累所有请求。
+- **Claude**：拒答（`stop_reason: refusal`）和超长（`model_context_window_exceeded`）分得出来；`claude-sonnet-5` 选「不思考」时真的关掉。
+- **OpenAI**：系统指令改放进 `input`，`phase`，内容过滤算拒答；没有思考的回答不再当成坏响应。
+- **DeepSeek**：历史思考带回去、能看图的型号能看图、三种新的结束原因、缓存用量的两种写法。
+- **错误**：多了 `TooLong`、`Refused`、`Region` 三类和界面上的说法。xAI、Gemini 用 400 报密钥错，也认成密钥无效。
+- **随包清单**：Claude Sonnet 5.6、Opus 5.6、Fable 5.2，GPT-6.3 Astra、6.2 Sol、6.1 Terra、6 Luna；旧型号还认得。
+- **自定义服务**：地址规则、把思考和签名带回去、清单字段，见上面「自定义服务」。
+
+真模型只试了 DeepSeek（直连一遍，当自定义服务接一遍：调工具、拿结果、下一轮追问，都正常）。Claude、OpenAI、ChatGPT 订阅和别的自定义服务只对着本机假服务和官方文档，没用真账号试。
+
+新测试：`tests/transport.rs` 的 `thinking_a_changed_history_made_invalid_is_left_out`；`tests/local.rs` 的 `thinking_goes_back_and_a_server_that_refuses_it_is_asked_without`、`a_service_at_its_own_path_is_asked_there`；`chat.rs`、`deepseek.rs`、`responses.rs`、`anthropic.rs`、`local.rs`、`error.rs` 各自的单元测试；`dr-agent/tests/runtime.rs` 的 `a_request_too_long_for_the_model_is_asked_again_with_less`。

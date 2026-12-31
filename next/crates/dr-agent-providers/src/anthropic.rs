@@ -20,8 +20,10 @@ use crate::{ProviderError, Result, SseEvent};
 /// an additional runtime cap. The catalog may fill the frozen config first.
 fn output_maximum(model: &str) -> u32 {
     match model {
-        "claude-sonnet-5-5" | "claude-opus-5-5" | "claude-fable-5-1" | "claude-haiku-5-5"
-        | "claude-sonnet-5" => 128_000,
+        "claude-sonnet-5-6" | "claude-opus-5-6" | "claude-fable-5-2" | "claude-sonnet-5-5"
+        | "claude-opus-5-5" | "claude-fable-5-1" | "claude-haiku-5-5" | "claude-sonnet-5" => {
+            128_000
+        }
         "claude-haiku-4-5-20251001" => 64_000,
         _ => 32_000,
     }
@@ -30,8 +32,34 @@ fn output_maximum(model: &str) -> u32 {
 fn always_thinks(model: &str) -> bool {
     matches!(
         model,
-        "claude-sonnet-5-5" | "claude-opus-5-5" | "claude-fable-5-1" | "claude-haiku-5-5"
+        "claude-sonnet-5-6"
+            | "claude-opus-5-6"
+            | "claude-fable-5-2"
+            | "claude-sonnet-5-5"
+            | "claude-opus-5-5"
+            | "claude-fable-5-1"
+            | "claude-haiku-5-5"
     )
+}
+
+/// The beta [`drop_changed_thinking`]'s field needs. It is sent with that
+/// field only: a request that never needed it does not depend on it.
+pub const THINKING_BINDING: &str = "thinking-binding-controls-2026-08-01";
+
+/// Whether this 400 says that what came before a signed thinking block is no
+/// longer what it was when the model wrote it. From Claude 5.6 on every
+/// account gets it, and this runtime's pinned records (the plan, the
+/// memories) do change between the rounds of one turn.
+pub fn history_changed(body: &str) -> bool {
+    body.contains("bound to a different conversation")
+}
+
+/// Has the service leave out the thinking its change made invalid, instead
+/// of refusing the request (Anthropic's recovery for that 400).
+pub fn drop_changed_thinking(body: &mut Value) {
+    if body["thinking"]["type"] == "adaptive" {
+        body["thinking"]["block_binding"] = json!({"prefix_mismatch_behavior":"drop_block"});
+    }
 }
 
 /// Construct a Messages request using this run's frozen settings. Native
@@ -111,7 +139,7 @@ pub fn request(input: &DriverRequest, search: bool) -> Result<Value> {
             && last_user.is_none_or(|last| position > last);
         match entry.kind {
             ConversationEntryKind::User => {
-                let user = crate::images::user_content(entry, input, true)?;
+                let user = crate::images::user_content(entry, input)?;
                 if user.images.is_empty() {
                     let mut block = json!({"type":"text","text":user.text});
                     // The next author message still starts with these bytes.
@@ -241,6 +269,9 @@ pub fn request(input: &DriverRequest, search: bool) -> Result<Value> {
         } else {
             json!({"type":"adaptive"})
         };
+    } else if config.route.model == "claude-sonnet-5" {
+        // Left out, this one thinks all the same.
+        body["thinking"] = json!({"type":"disabled"});
     }
     if enabled || config.route.model == "claude-sonnet-5" {
         let effort = match thinking {
@@ -417,15 +448,7 @@ impl Decoder {
             return Ok(Vec::new());
         }
         if kind == "error" {
-            let status = match value["error"]["type"].as_str() {
-                Some("authentication_error") => 401,
-                Some("permission_error") => 403,
-                Some("rate_limit_error") => 429,
-                Some("billing_error") => 402,
-                Some("invalid_request_error" | "not_found_error") => 400,
-                _ => 500,
-            };
-            return Err(ProviderError::from_status(status, &event.data));
+            return Err(ProviderError::in_stream(&value["error"]));
         }
         if self.stopped {
             return Err(ProviderError::protocol("event after message_stop"));
@@ -651,11 +674,14 @@ impl Decoder {
                 self.read_usage(object(&value, "usage")?)?;
             }
             "message_stop" => {
-                if matches!(
-                    self.reason.as_deref(),
-                    Some("max_tokens" | "model_context_window_exceeded")
-                ) {
-                    return Err(ProviderError::cut());
+                // These may come in the middle of a block, or before any.
+                match self.reason.as_deref() {
+                    Some("max_tokens") => return Err(ProviderError::cut()),
+                    Some("model_context_window_exceeded") => {
+                        return Err(ProviderError::too_long());
+                    }
+                    Some("refusal") => return Err(ProviderError::refused()),
+                    _ => {}
                 }
                 if self.broken {
                     return Err(ProviderError::protocol("tool input is not a JSON object"));
@@ -704,6 +730,7 @@ impl Decoder {
                             provider: Provider::Anthropic,
                             items: vec![json!({"role":"assistant","content":self.content()})],
                             native_search: None,
+                            drop_thinking: false,
                         },
                     });
                     out.push(DriverEvent::Finish(if reason == "tool_use" {
@@ -966,6 +993,17 @@ mod tests {
         Arc::make_mut(&mut request_input.config).max_output_tokens = Some(77);
         assert_eq!(request(&request_input, true).unwrap()["max_tokens"], 77);
         Arc::make_mut(&mut request_input.config).max_output_tokens = None;
+        Arc::make_mut(&mut request_input.config).route.thinking = ThinkingLevel::Off;
+        assert_eq!(
+            request(&request_input, true).unwrap()["thinking"],
+            json!({"type":"disabled"})
+        );
+        for model in ["claude-sonnet-5-6", "claude-opus-5-6", "claude-fable-5-2"] {
+            Arc::make_mut(&mut request_input.config).route.model = model.into();
+            let body = request(&request_input, true).unwrap();
+            assert_eq!(body["max_tokens"], 128_000, "{model}");
+            assert_eq!(body["thinking"]["type"], "adaptive", "{model}");
+        }
         Arc::make_mut(&mut request_input.config).route.model = "unknown-listed-model".into();
         Arc::make_mut(&mut request_input.config).route.thinking = ThinkingLevel::Off;
         assert_eq!(request(&request_input, true).unwrap()["max_tokens"], 32_000);
@@ -1168,6 +1206,7 @@ mod tests {
                 provider: Provider::Anthropic,
                 items: segments.clone(),
                 native_search: None,
+                drop_thinking: false,
             }),
             complete: true,
             ..Default::default()
@@ -1301,6 +1340,8 @@ mod tests {
         for (reason, category) in [
             ("tool_use", ModelErrorCategory::InvalidResponse),
             ("max_tokens", ModelErrorCategory::Length),
+            ("model_context_window_exceeded", ModelErrorCategory::TooLong),
+            ("refusal", ModelErrorCategory::Refused),
         ] {
             let mut decoder = Decoder::new(0);
             push(&mut decoder, start()).unwrap();
@@ -1322,8 +1363,18 @@ mod tests {
             push(&mut decoder, end[0].clone()).unwrap();
             let error = push(&mut decoder, end[1].clone()).unwrap_err();
             assert_eq!(error.category, category, "{reason}");
-            assert_eq!(error.retryable, category != ModelErrorCategory::Length);
+            assert_eq!(
+                error.retryable,
+                category == ModelErrorCategory::InvalidResponse
+            );
         }
+        // A question refused at once has no content at all.
+        let mut decoder = Decoder::new(0);
+        push(&mut decoder, start()).unwrap();
+        let end = terminal("refusal");
+        push(&mut decoder, end[0].clone()).unwrap();
+        let error = push(&mut decoder, end[1].clone()).unwrap_err();
+        assert_eq!(error.category, ModelErrorCategory::Refused);
         let mut decoder = Decoder::new(0);
         assert!(push(&mut decoder, json!({"type":"message_stop"})).is_err());
     }

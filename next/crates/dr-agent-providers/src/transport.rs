@@ -208,6 +208,18 @@ enum Carries {
     Nothing,
 }
 
+/// What a provider would not take of a request, and is asked without from
+/// then on.
+struct Without {
+    /// Its own search tool (Anthropic's, on a model that has none).
+    search: bool,
+    /// The thinking of earlier rounds: at Anthropic what a change in the
+    /// history before it made invalid ([`anthropic::history_changed`]), at a
+    /// custom service all it had sent beside its answers
+    /// ([`chat::refuses_what_it_sent`]).
+    thinking: bool,
+}
+
 /// What one attempt at a response has done with its events.
 #[derive(Default)]
 struct Sent {
@@ -345,10 +357,7 @@ impl ProviderDriver {
             let local = route.local.as_ref().ok_or_else(|| {
                 ProviderError::new(dr_agent::ModelErrorCategory::Unsupported, false)
             })?;
-            let endpoint = format!(
-                "{}/v1/chat/completions",
-                local.base_url.trim_end_matches('/')
-            );
+            let endpoint = local::chat_endpoint(&local.base_url);
             local::validate_endpoint(&endpoint)?;
             return Ok(self.http.destination(endpoint));
         }
@@ -371,7 +380,11 @@ impl ProviderDriver {
         // as they come (2026-12-23 作者: 「没有流式传输」), and taken back by
         // a `Restart` once the response asked for again begins to come.
         let checked = !request.tools.is_empty();
-        let mut search = !single && request.config.web_search && !search_was_rejected(&request);
+        let mut without = Without {
+            search: single || !request.config.web_search || search_was_rejected(&request),
+            thinking: active_anthropic_replays(&request).any(|r| r.drop_thinking)
+                || chat::refused_before(&request),
+        };
         let attempts = if checked && !single {
             self.retry.max_attempts.max(1)
         } else {
@@ -391,7 +404,7 @@ impl ProviderDriver {
                     checked,
                     sender,
                     &mut sent,
-                    &mut search,
+                    &mut without,
                 )
                 .await
             {
@@ -420,10 +433,10 @@ impl ProviderDriver {
         checked: bool,
         sender: &mut mpsc::Sender<dr_agent::Result<DriverEvent>>,
         sent: &mut Sent,
-        search: &mut bool,
+        without: &mut Without,
     ) -> Result<()> {
         let provider = request.config.route.provider;
-        let mut body = wire_request(request, *search)?;
+        let mut body = wire_request(request, without)?;
         let mut pause_count = 0;
         let mut prior_replay = Vec::new();
         let mut prior_usage = Usage::default();
@@ -468,15 +481,22 @@ impl ProviderDriver {
                     .await?
                     .ok_or_else(|| ProviderError::from_status(401, ""))?;
                 http = if provider == Provider::Anthropic {
-                    http.header("x-api-key", key)
-                        .header("anthropic-version", "2023-06-01")
+                    let http = http
+                        .header("x-api-key", key)
+                        .header("anthropic-version", "2023-06-01");
+                    if body["thinking"].get("block_binding").is_some() {
+                        http.header("anthropic-beta", anthropic::THINKING_BINDING)
+                    } else {
+                        http
+                    }
                 } else {
                     http.bearer_auth(key)
                 };
             }
             // Every way through this loop posts here: the first time, again
-            // after a refreshed sign-in, without a refused search tool, and
-            // to go on after a pause.
+            // after a refreshed sign-in, without a refused search tool,
+            // without thinking that no longer holds, with the limit's other
+            // name, and to go on after a pause.
             self.allowed(request, carries)?;
             let response = http.send().await?;
             let status = response.status().as_u16();
@@ -498,14 +518,46 @@ impl ProviderDriver {
                 }
                 if status == 400
                     && provider == Provider::Anthropic
-                    && *search
+                    && !without.search
                     && pause_count == 0
                     && active_anthropic_replays(request).next().is_none()
                     && mentions_web_search(&text)
                     && !request.purpose.is_single()
                 {
-                    *search = false;
-                    body = wire_request(request, *search)?;
+                    without.search = true;
+                    body = wire_request(request, without)?;
+                    continue;
+                }
+                if status == 400
+                    && provider == Provider::Anthropic
+                    && !without.thinking
+                    && body["thinking"]["type"] == "adaptive"
+                    && anthropic::history_changed(&text)
+                    && !request.purpose.is_single()
+                {
+                    without.thinking = true;
+                    anthropic::drop_changed_thinking(&mut body);
+                    continue;
+                }
+                if matches!(status, 400 | 422)
+                    && provider == Provider::Local
+                    && !without.thinking
+                    && chat::refuses_what_it_sent(&body, &text)
+                    && !request.purpose.is_single()
+                {
+                    without.thinking = true;
+                    body = wire_request(request, without)?;
+                    continue;
+                }
+                // OpenAI's newer models, and what passes requests on to them,
+                // take the limit under its newer name alone; other servers
+                // know only the older one.
+                if matches!(status, 400 | 422)
+                    && provider == Provider::Local
+                    && text.contains("max_completion_tokens")
+                    && let Some(max) = body.as_object_mut().and_then(|b| b.remove("max_tokens"))
+                {
+                    body["max_completion_tokens"] = max;
                     continue;
                 }
                 let mut error = ProviderError::from_status(status, &text);
@@ -513,20 +565,16 @@ impl ProviderDriver {
                 return Err(error);
             }
             let mut parser = SseParser::default();
-            let thinking = match provider {
-                Provider::Deepseek => body["thinking"]["type"] == "enabled",
-                Provider::Openai | Provider::Chatgpt => body["reasoning"]["effort"] != "none",
-                Provider::Anthropic => body["thinking"]["type"] == "adaptive",
-                Provider::Local => false,
-            };
-            let mut decoder = Decoder::new(provider, index_offset, thinking);
-            let mut stream = response.bytes_stream();
+            let mut decoder = Decoder::new(request, index_offset);
+            let mut stream = response.bytes_stream().fuse();
             let mut terminal = Vec::new();
             let mut current_usage = Usage::default();
             let mut open = true;
+            let mut rest = provider == Provider::Local;
             while open {
                 let wires = match stream.next().await {
                     Some(chunk) => parser.push(&chunk?)?,
+                    None if std::mem::take(&mut rest) => parser.rest()?.into_iter().collect(),
                     None => {
                         open = false;
                         parser.finish()?;
@@ -555,7 +603,8 @@ impl ProviderDriver {
                                 *usage = add_usage(prior_usage, *usage);
                             }
                             DriverEvent::Replay { replay } => {
-                                replay.native_search = Some(*search);
+                                replay.native_search = Some(!without.search);
+                                replay.drop_thinking = without.thinking;
                                 let mut items = prior_replay.clone();
                                 items.append(&mut replay.items);
                                 replay.items = items;
@@ -716,12 +765,19 @@ async fn publish(
         .map_err(|_| ProviderError::cancelled())
 }
 
-fn wire_request(request: &DriverRequest, search: bool) -> Result<Value> {
+fn wire_request(request: &DriverRequest, without: &Without) -> Result<Value> {
+    let search = !without.search;
     match request.config.route.provider {
-        Provider::Anthropic => anthropic::request(request, search),
+        Provider::Anthropic => {
+            let mut body = anthropic::request(request, search)?;
+            if without.thinking {
+                anthropic::drop_changed_thinking(&mut body);
+            }
+            Ok(body)
+        }
         Provider::Deepseek => deepseek::request(request, search),
         Provider::Openai | Provider::Chatgpt => responses::request(request, search),
-        Provider::Local => chat::request(request, search),
+        Provider::Local => chat::request(request, without.thinking),
     }
 }
 
@@ -783,16 +839,15 @@ enum Decoder {
 }
 
 impl Decoder {
-    fn new(provider: Provider, offset: u32, thinking: bool) -> Self {
-        match provider {
+    fn new(request: &DriverRequest, offset: u32) -> Self {
+        let route = &request.config.route;
+        match route.provider {
             Provider::Anthropic => Self::Anthropic(anthropic::Decoder::new(offset)),
-            Provider::Deepseek => {
-                Self::Deepseek(deepseek::Decoder::with_thinking(offset, thinking))
-            }
+            Provider::Deepseek => Self::Deepseek(deepseek::Decoder::new(offset)),
             Provider::Openai | Provider::Chatgpt => {
-                Self::Responses(responses::Decoder::with_config(offset, provider, thinking))
+                Self::Responses(responses::Decoder::with_provider(offset, route.provider))
             }
-            Provider::Local => Self::Local(chat::Decoder::new(offset)),
+            Provider::Local => Self::Local(chat::Decoder::new(offset, request)),
         }
     }
     fn push(&mut self, event: &crate::SseEvent) -> Result<Vec<DriverEvent>> {
@@ -918,6 +973,13 @@ mod single_tests {
         }
     }
 
+    fn with(search: bool) -> Without {
+        Without {
+            search: !search,
+            thinking: false,
+        }
+    }
+
     #[test]
     fn single_request_offers_no_tools_or_search_and_rejects_tools() {
         for provider in [
@@ -927,7 +989,7 @@ mod single_tests {
             Provider::Chatgpt,
         ] {
             let mut input = request(provider, ThinkingLevel::High);
-            let body = wire_request(&input, true).unwrap();
+            let body = wire_request(&input, &with(true)).unwrap();
             assert!(body.get("tools").is_none());
             assert!(body.get("tool_choice").is_none());
             input.tools.push(ToolDescriptor {
@@ -938,7 +1000,7 @@ mod single_tests {
                 access: ToolAccess::Read,
                 policy: ToolPolicy::Local,
             });
-            assert!(wire_request(&input, true).is_err());
+            assert!(wire_request(&input, &with(true)).is_err());
         }
     }
 
@@ -982,7 +1044,7 @@ mod single_tests {
                 hidden("future_extension", json!({"text":"not a user message"})),
             ];
             let original = input.conversation.clone();
-            let body = wire_request(&input, false).unwrap();
+            let body = wire_request(&input, &with(false)).unwrap();
             let user = match provider {
                 Provider::Anthropic => &body["messages"][0]["content"][0]["text"],
                 Provider::Deepseek => &body["messages"][1]["content"],
@@ -996,10 +1058,10 @@ mod single_tests {
                 "projection does not alter durable entries"
             );
             input.conversation[0].payload["version"] = 2.into();
-            assert!(wire_request(&input, false).is_err());
+            assert!(wire_request(&input, &with(false)).is_err());
             input.conversation.remove(0);
             input.conversation[0].payload["text"] = Value::Null;
-            assert!(wire_request(&input, false).is_err());
+            assert!(wire_request(&input, &with(false)).is_err());
         }
     }
 
@@ -1036,7 +1098,7 @@ mod single_tests {
                     ..hidden("author", json!({"text":words}))
                 },
             ];
-            wire_request(&input, false).unwrap()
+            wire_request(&input, &with(false)).unwrap()
         };
         let ask = |provider, session: &str, conversation: &str, words: &str| {
             ask_model(provider, "synthetic-model", session, conversation, words)
@@ -1059,9 +1121,12 @@ mod single_tests {
             let first = ask(provider, "s1", "c1", "one");
             let second = ask(provider, "s2", "c1", "two");
             let other = ask(provider, "s3", "c2", "one");
+            // With a key the instructions are the first message.
+            let at = usize::from(provider == Provider::Openai);
             assert_eq!(first["input"][0], second["input"][0]);
+            assert_eq!(first["input"][at], second["input"][at]);
             assert_eq!(
-                first["input"][0],
+                first["input"][at],
                 json!({"role":"user","content":"synthetic structure"})
             );
             assert_eq!(first["prompt_cache_key"], second["prompt_cache_key"]);
@@ -1077,7 +1142,11 @@ mod single_tests {
             } else {
                 json!(text)
             };
-            assert_eq!(body["input"][0]["content"], expected, "{provider:?}");
+            assert_eq!(
+                body["input"][usize::from(marked)]["content"],
+                expected,
+                "{provider:?}"
+            );
             let marks = body.to_string().matches("prompt_cache_breakpoint").count();
             assert_eq!(marks, usize::from(marked), "{provider:?}");
         }
@@ -1102,6 +1171,7 @@ mod single_tests {
                     provider: Provider::Anthropic,
                     items: vec![json!({"role":"assistant","content":[]})],
                     native_search: Some(false),
+                    drop_thinking: false,
                 }),
                 ..Default::default()
             })

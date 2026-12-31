@@ -1,61 +1,141 @@
-//! OpenAI-compatible Chat Completions for local servers (Ollama, LM Studio,
-//! llama.cpp …). Like the DeepSeek adapter in shape, without its own fields:
-//! no `thinking`, no reasoning effort, no web search, and an output limit
-//! only when one was set explicitly. What a model thinks arrives either as
-//! `reasoning_content` / `reasoning` or inline as `<think>…</think>`; both
-//! become thinking, never answer text.
+//! OpenAI-compatible Chat Completions for a custom service: a local server
+//! (Ollama, LM Studio, llama.cpp …) or a provider on the internet. Like the
+//! DeepSeek adapter in shape, without its own fields: no `thinking`, no
+//! reasoning effort, no web search, and an output limit only when one was set
+//! explicitly. What a model thinks arrives as `reasoning_content` or
+//! `reasoning`, in parts of `content` (Mistral), or inline as
+//! `<think>…</think>`; each becomes thinking, never answer text.
+//!
+//! Many of these services refuse the next tool round, or answer it worse,
+//! when what they sent beside the answer does not come back: the thinking
+//! (DeepSeek, Kimi, GLM, MiniMax, Qwen), OpenRouter's `reasoning_details`,
+//! Doubao's `encrypted_content`, the signature Gemini puts on a call
+//! (`extra_content`). So it goes back as it came, and only to the service and
+//! model it came from. A server that will not have it is asked again without.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use dr_agent::{
-    AssistantMessage, ContentBlock, DriverEvent, DriverRequest, FinishReason, ToolCall, Usage,
+    AssistantMessage, ContentBlock, DriverEvent, DriverRequest, FinishReason, ModelRoute, Provider,
+    ProviderReplay, ToolCall, Usage,
 };
 use dr_model::conversation::ConversationEntryKind;
 use serde_json::{Value, json};
 
-use crate::deepseek::{
-    check_tool_closure, nonblank, optional_string, stream_error, tool_result, wire_call,
-};
+use crate::deepseek::{check_tool_closure, nonblank, optional_string, tool_result, wire_call};
 use crate::{ProviderError, Result, SseEvent};
 
-/// The search flag is ignored: a local server has no hosted search tool.
-pub fn request(request: &DriverRequest, _search: bool) -> Result<Value> {
+/// The two fields a service gives thinking in, and takes it back in.
+const THOUGHTS: [&str; 2] = ["reasoning_content", "reasoning"];
+
+/// Whose [`ProviderReplay`] it is: nothing one service said for itself goes
+/// to another, or to another model.
+fn whose(route: &ModelRoute) -> Value {
+    json!({
+        "service": route.local.as_ref().map(|local| local.base_url.as_str()),
+        "model": route.model,
+    })
+}
+
+/// What `route`'s service sent beside the answer of this message, if it did.
+fn kept<'a>(replay: Option<&'a ProviderReplay>, route: &ModelRoute) -> Option<&'a Value> {
+    let item = replay
+        .filter(|replay| replay.provider == Provider::Local)?
+        .items
+        .first()?;
+    let owner = whose(route);
+    (item["service"] == owner["service"] && item["model"] == owner["model"]).then_some(item)
+}
+
+/// Puts what the service sent beside its answer back on the message.
+/// `thought` is what the model thought there, which the replay does not
+/// repeat.
+fn give_back(message: &mut Value, kept: &Value, thought: String) {
+    match kept["thinking"].as_str() {
+        Some("content") if !thought.is_empty() => {
+            let mut parts = vec![json!({
+                "type": "thinking", "thinking": [{"type": "text", "text": thought}],
+            })];
+            if let Some(text) = message["content"].as_str().filter(|text| !text.is_empty()) {
+                parts.push(json!({"type": "text", "text": text}));
+            }
+            message["content"] = parts.into();
+        }
+        Some(field) if THOUGHTS.contains(&field) => message[field] = thought.into(),
+        _ => {}
+    }
+    for field in ["reasoning_details", "encrypted_content"] {
+        if let Some(value) = kept.get(field) {
+            message[field] = value.clone();
+        }
+    }
+    let calls = message.get_mut("tool_calls").and_then(Value::as_array_mut);
+    for call in calls.into_iter().flatten() {
+        let extra = call["id"]
+            .as_str()
+            .and_then(|id| kept.get("extra_content")?.get(id));
+        if let Some(extra) = extra {
+            call["extra_content"] = extra.clone();
+        }
+    }
+}
+
+/// Whether this service has already refused what it had sent
+/// ([`refuses_what_it_sent`]) in this conversation.
+pub fn refused_before(request: &DriverRequest) -> bool {
+    request.conversation.iter().any(|entry| {
+        entry.kind == ConversationEntryKind::Assistant
+            && entry.payload["replay"]["drop_thinking"] == true
+            && serde_json::from_value::<ProviderReplay>(entry.payload["replay"].clone())
+                .is_ok_and(|replay| kept(Some(&replay), &request.config.route).is_some())
+    })
+}
+
+/// Whether a refused request had anything [`give_back`] puts in, and the
+/// refusal is about that.
+pub fn refuses_what_it_sent(body: &Value, refusal: &str) -> bool {
+    let said = refusal.to_ascii_lowercase();
+    let messages = body["messages"].as_array();
+    messages.into_iter().flatten().any(|message| {
+        THOUGHTS
+            .into_iter()
+            .chain(["reasoning_details", "encrypted_content"])
+            .any(|field| message.get(field).is_some() && said.contains(field))
+            || (message["role"] == "assistant"
+                && message["content"].is_array()
+                && (said.contains("thinking") || said.contains("content")))
+            || (said.contains("extra_content")
+                && message["tool_calls"]
+                    .as_array()
+                    .is_some_and(|calls| calls.iter().any(|c| c.get("extra_content").is_some())))
+    })
+}
+
+/// `plain`: without anything the service had sent beside its answers.
+pub fn request(request: &DriverRequest, plain: bool) -> Result<Value> {
     crate::transport::single_request(request)?;
     let config = &request.config;
     let mut messages = vec![json!({"role": "system", "content": config.system_prompt})];
     let conversation = crate::conversation::project(&request.conversation)?;
     for entry in conversation.iter() {
         match entry.kind {
-            ConversationEntryKind::User => {
-                let user = crate::images::user_content(entry, request, true)?;
-                if user.images.is_empty() {
-                    messages.push(json!({"role": "user", "content": user.text}));
-                } else {
-                    // Words, then images, as OpenAI-compatible servers take
-                    // them (Ollama's, llama.cpp's and LM Studio's examples).
-                    let mut content = Vec::new();
-                    if !user.text.is_empty() {
-                        content.push(json!({"type": "text", "text": user.text}));
-                    }
-                    content.extend(user.images.iter().map(|image| {
-                        json!({"type": "image_url", "image_url": {"url": image.data_url()}})
-                    }));
-                    messages.push(json!({"role": "user", "content": content}));
-                }
-            }
+            ConversationEntryKind::User => messages.push(json!({
+                "role": "user",
+                "content": crate::images::user_content(entry, request)?.chat_content(),
+            })),
             ConversationEntryKind::Assistant => {
                 let message: AssistantMessage = serde_json::from_value(entry.payload.clone())
                     .map_err(|_| {
                         ProviderError::protocol("invalid assistant conversation record")
                     })?;
                 let mut content = String::new();
+                let mut thought = String::new();
                 let mut calls = Vec::new();
                 for block in message.blocks {
                     match block {
                         ContentBlock::Text { text, .. } => content.push_str(&text),
                         ContentBlock::ToolCall { call } => calls.push(wire_call(&call)),
-                        // Earlier thinking is not sent back to a local model.
-                        ContentBlock::Thinking { .. } => {}
+                        ContentBlock::Thinking { text, .. } => thought.push_str(&text),
                     }
                 }
                 let mut item = json!({"role": "assistant", "content": content});
@@ -64,6 +144,9 @@ pub fn request(request: &DriverRequest, _search: bool) -> Result<Value> {
                         item["content"] = Value::Null;
                     }
                     item["tool_calls"] = calls.into();
+                }
+                if !plain && let Some(kept) = kept(message.replay.as_ref(), &config.route) {
+                    give_back(&mut item, kept, thought);
                 }
                 messages.push(item);
             }
@@ -211,23 +294,52 @@ struct Call {
     id: String,
     name: String,
     arguments: String,
+    /// What the service wants back with the call (Gemini's signature).
+    extra: Option<Value>,
 }
 
 pub struct Decoder {
     index_offset: u32,
+    whose: Value,
+    /// This request among those of its run, for a call without its own id.
+    round: String,
+    /// The calls the conversation already has.
+    taken: BTreeSet<String>,
     splitter: Splitter,
-    calls: BTreeMap<u32, Call>,
+    calls: Vec<Call>,
+    /// Which of [`Self::calls`] a fragment with this `index` belongs to.
+    at: BTreeMap<u64, usize>,
+    /// The field the model's thinking came in.
+    field: Option<&'static str>,
+    details: Vec<Value>,
+    encrypted: String,
     usage: Option<Usage>,
     reason: Option<String>,
     terminal: bool,
 }
 
 impl Decoder {
-    pub fn new(index_offset: u32) -> Self {
+    pub fn new(index_offset: u32, request: &DriverRequest) -> Self {
+        let blocks = request
+            .conversation
+            .iter()
+            .filter(|entry| entry.kind == ConversationEntryKind::Assistant)
+            .filter_map(|entry| entry.payload["blocks"].as_array())
+            .flatten();
         Self {
             index_offset,
+            whose: whose(&request.config.route),
+            round: format!("{}_{}", request.turn, request.round),
+            taken: blocks
+                .filter_map(|block| block["call"]["id"].as_str())
+                .map(str::to_owned)
+                .collect(),
             splitter: Splitter::new(),
-            calls: BTreeMap::new(),
+            calls: Vec::new(),
+            at: BTreeMap::new(),
+            field: None,
+            details: Vec::new(),
+            encrypted: String::new(),
             usage: None,
             reason: None,
             terminal: false,
@@ -267,7 +379,7 @@ impl Decoder {
             return Err(ProviderError::protocol("stream event is not an object"));
         }
         if chunk.get("error").is_some_and(|error| !error.is_null()) {
-            return Err(stream_error(&chunk));
+            return Err(ProviderError::in_stream(&chunk["error"]));
         }
         if let Some(usage) = chunk.get("usage").filter(|v| !v.is_null()) {
             self.usage = Some(parse_usage(usage));
@@ -292,10 +404,30 @@ impl Decoder {
             .get("delta")
             .filter(|v| v.is_object())
             .unwrap_or(&empty);
-        let content = optional_string(delta, "content")?.filter(|text| !text.is_empty());
-        let reasoning = optional_string(delta, "reasoning_content")?
-            .or(optional_string(delta, "reasoning")?)
-            .filter(|text| !text.is_empty());
+        let (mut thought, content) = parts(delta.get("content"))?;
+        if !thought.is_empty() {
+            self.field = Some("content");
+        }
+        // The first of the two that says anything; one that is there but
+        // empty is still where thinking goes back.
+        for field in THOUGHTS {
+            let Some(text) = delta.get(field).and_then(Value::as_str) else {
+                continue;
+            };
+            if text.is_empty() {
+                self.field = self.field.or(Some(field));
+            } else {
+                self.field = Some(field);
+                thought.push_str(text);
+                break;
+            }
+        }
+        for detail in delta["reasoning_details"].as_array().into_iter().flatten() {
+            self.detail(detail);
+        }
+        if let Some(text) = delta.get("encrypted_content").and_then(Value::as_str) {
+            self.encrypted.push_str(text);
+        }
         let calls = delta
             .get("tool_calls")
             .filter(|v| !v.is_null())
@@ -306,18 +438,18 @@ impl Decoder {
             })
             .transpose()?
             .filter(|calls| !calls.is_empty());
-        if self.reason.is_some() && (content.is_some() || reasoning.is_some() || calls.is_some()) {
+        if self.reason.is_some() && (!content.is_empty() || calls.is_some()) {
             return Err(ProviderError::protocol("content after finish reason"));
         }
         let mut events = Vec::new();
-        if let Some(text) = reasoning {
+        if !thought.is_empty() {
             events.push(DriverEvent::ThinkingDelta {
                 index: self.index_offset,
-                text: text.into(),
+                text: thought,
             });
         }
-        if let Some(text) = content {
-            let pieces = self.splitter.push(text);
+        if !content.is_empty() {
+            let pieces = self.splitter.push(&content);
             events.extend(self.events(pieces)?);
         }
         for part in calls.into_iter().flatten() {
@@ -331,35 +463,67 @@ impl Decoder {
         Ok(events)
     }
 
+    /// Adds a piece of OpenRouter's `reasoning_details`: they go back as one
+    /// list, every piece in the order it came. The pieces of one text are
+    /// put together; encrypted ones are whole already.
+    fn detail(&mut self, piece: &Value) {
+        let text = match piece["type"].as_str() {
+            Some("reasoning.text") => "text",
+            Some("reasoning.summary") => "summary",
+            _ => "",
+        };
+        let same = |last: &&mut Value| {
+            !text.is_empty()
+                && last["type"] == piece["type"]
+                && last["index"] == piece["index"]
+                && (last["id"] == piece["id"] || last["id"].is_null() || piece["id"].is_null())
+        };
+        let Some(last) = self.details.last_mut().filter(same) else {
+            if piece.is_object() {
+                self.details.push(piece.clone());
+            }
+            return;
+        };
+        for (key, value) in piece.as_object().into_iter().flatten() {
+            if value.is_null() {
+                continue;
+            }
+            last[key] = match (last[key].as_str(), value.as_str()) {
+                (Some(before), Some(more)) if key == text => format!("{before}{more}").into(),
+                _ => value.clone(),
+            };
+        }
+    }
+
     fn tool_delta(&mut self, part: &Value) -> Result<()> {
         let id = optional_string(part, "id")?.filter(|id| !id.is_empty());
-        let index = match part.get("index").and_then(Value::as_u64) {
-            Some(index) => {
-                u32::try_from(index).map_err(|_| ProviderError::protocol("tool index overflow"))?
+        let index = part.get("index").and_then(Value::as_u64);
+        let known = match (index.and_then(|index| self.at.get(&index)), id) {
+            // Gemini has given several calls the same index: another id is
+            // another call.
+            (Some(&at), Some(id)) if self.calls[at].id.is_empty() || self.calls[at].id == id => {
+                Some(at)
             }
+            (Some(&at), None) => Some(at),
             // Some servers omit the index: an id names the call, otherwise
             // the fragment continues the last one.
-            None => match id {
-                Some(id) => self
-                    .calls
-                    .iter()
-                    .find(|(_, call)| call.id == id)
-                    .map(|(index, _)| *index)
-                    .unwrap_or_else(|| self.next_call()),
-                None => self
-                    .calls
-                    .keys()
-                    .next_back()
-                    .copied()
-                    .unwrap_or_else(|| self.next_call()),
-            },
+            (_, Some(id)) => self.calls.iter().position(|call| call.id == id),
+            (None, None) if index.is_none() => self.calls.len().checked_sub(1),
+            (None, None) => None,
         };
-        let call = self.calls.entry(index).or_default();
+        let at = known.unwrap_or_else(|| {
+            self.calls.push(Call::default());
+            self.calls.len() - 1
+        });
+        if let Some(index) = index {
+            self.at.insert(index, at);
+        }
+        let call = &mut self.calls[at];
         if let Some(id) = id {
-            if !call.id.is_empty() && call.id != id {
-                return Err(ProviderError::protocol("tool identity changed"));
-            }
             call.id = id.into();
+        }
+        if let Some(extra) = part.get("extra_content").filter(|extra| extra.is_object()) {
+            call.extra = Some(extra.clone());
         }
         if let Some(kind) = optional_string(part, "type")?
             && kind != "function"
@@ -386,8 +550,35 @@ impl Decoder {
         Ok(())
     }
 
-    fn next_call(&self) -> u32 {
-        self.calls.keys().next_back().map_or(0, |index| index + 1)
+    /// What has to go back with this answer, for [`give_back`].
+    fn replay(&self, calls: &[ToolCall]) -> Option<ProviderReplay> {
+        let mut item = self.whose.clone();
+        if self.details.is_empty() {
+            if let Some(field) = self.field {
+                item["thinking"] = field.into();
+            }
+        } else {
+            // OpenRouter's two fields say the same: the whole one goes back.
+            item["reasoning_details"] = self.details.clone().into();
+            if let Some(field) = self.field.filter(|field| *field != "reasoning") {
+                item["thinking"] = field.into();
+            }
+        }
+        if !self.encrypted.is_empty() {
+            item["encrypted_content"] = self.encrypted.as_str().into();
+        }
+        for (call, sent) in self.calls.iter().zip(calls) {
+            if let Some(extra) = &call.extra {
+                item["extra_content"][&sent.id] = extra.clone();
+            }
+        }
+        let owner = self.whose.as_object().map_or(0, |owner| owner.len());
+        (item.as_object()?.len() > owner).then(|| ProviderReplay {
+            provider: Provider::Local,
+            items: vec![item],
+            native_search: None,
+            drop_thinking: false,
+        })
     }
 
     fn complete(&mut self) -> Result<Vec<DriverEvent>> {
@@ -397,8 +588,17 @@ impl Decoder {
             .reason
             .as_deref()
             .ok_or_else(|| ProviderError::protocol("stream ended without finish reason"))?;
-        if reason == "length" {
-            return Err(ProviderError::cut());
+        match reason {
+            "length" => return Err(ProviderError::cut()),
+            // GLM's name for it, and Mistral's.
+            "model_context_window_exceeded" | "model_length" => {
+                return Err(ProviderError::too_long());
+            }
+            "content_filter" | "sensitive" => return Err(ProviderError::refused()),
+            "network_error" | "insufficient_system_resource" | "aborted" | "error" => {
+                return Err(ProviderError::service());
+            }
+            _ => {}
         }
         let has_tools = !self.calls.is_empty();
         // Older servers end a tool call with "stop".
@@ -414,14 +614,18 @@ impl Decoder {
         }
         let mut ids = BTreeSet::new();
         let mut calls = Vec::new();
-        for (index, call) in &self.calls {
+        for (index, call) in self.calls.iter().enumerate() {
             let name = call.name.trim();
             if name.is_empty() {
                 return Err(ProviderError::protocol("tool call without a name"));
             }
             let mut id = call.id.trim().to_owned();
+            // The runtime tells the calls of a whole run apart by their ids,
+            // and some servers give none, or begin again with every answer.
             if id.is_empty() {
-                id = format!("call_{index}");
+                id = format!("call_{}_{index}", self.round);
+            } else if self.taken.contains(&id) {
+                id = format!("{id}_{}", self.round);
             }
             if !ids.insert(id.clone()) {
                 return Err(ProviderError::protocol("duplicate tool identity"));
@@ -441,8 +645,10 @@ impl Decoder {
                 arguments,
             });
         }
+        let replay = self.replay(&calls);
         events.extend(calls.into_iter().map(DriverEvent::ToolCall));
         events.push(DriverEvent::Usage(self.usage.unwrap_or_default()));
+        events.extend(replay.map(|replay| DriverEvent::Replay { replay }));
         events.push(DriverEvent::Finish(if has_tools {
             FinishReason::Tools
         } else {
@@ -467,19 +673,48 @@ impl Decoder {
     }
 }
 
-/// Local servers report usage loosely or not at all; a missing count is 0.
+/// The thinking and the words in a delta's `content`: a string, or Mistral's
+/// parts (`{"type":"thinking","thinking":[{"type":"text",…}]}` and
+/// `{"type":"text","text":…}`; what else it lists, such as a source, is
+/// neither).
+fn parts(content: Option<&Value>) -> Result<(String, String)> {
+    let (mut thought, mut text) = (String::new(), String::new());
+    match content {
+        None | Some(Value::Null) => {}
+        Some(Value::String(words)) => text.push_str(words),
+        Some(Value::Array(parts)) => {
+            for part in parts {
+                match part["type"].as_str() {
+                    Some("text") => text.push_str(part["text"].as_str().unwrap_or_default()),
+                    Some("thinking") => match &part["thinking"] {
+                        Value::String(words) => thought.push_str(words),
+                        inner => inner
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(|inner| inner["text"].as_str())
+                            .for_each(|words| thought.push_str(words)),
+                    },
+                    _ => {}
+                }
+            }
+        }
+        Some(_) => return Err(ProviderError::protocol("invalid content")),
+    }
+    Ok((thought, text))
+}
+
+/// Servers report usage loosely or not at all; a missing count is 0.
 fn parse_usage(value: &Value) -> Usage {
-    let count = |key: &str| value.get(key).and_then(Value::as_u64).unwrap_or(0);
+    let count = |path: &str| value.pointer(path).and_then(Value::as_u64);
     Usage {
-        input_tokens: count("prompt_tokens"),
-        output_tokens: count("completion_tokens"),
-        cached_input_tokens: 0,
-        cache_write_tokens: 0,
-        reasoning_tokens: value
-            .get("completion_tokens_details")
-            .and_then(|details| details.get("reasoning_tokens"))
-            .and_then(Value::as_u64)
+        input_tokens: count("/prompt_tokens").unwrap_or(0),
+        output_tokens: count("/completion_tokens").unwrap_or(0),
+        cached_input_tokens: count("/prompt_tokens_details/cached_tokens")
+            .or_else(|| count("/prompt_cache_hit_tokens"))
             .unwrap_or(0),
+        cache_write_tokens: count("/prompt_tokens_details/cache_write_tokens").unwrap_or(0),
+        reasoning_tokens: count("/completion_tokens_details/reasoning_tokens").unwrap_or(0),
     }
 }
 
@@ -487,12 +722,15 @@ fn parse_usage(value: &Value) -> Usage {
 mod tests {
     use super::*;
     use dr_agent::{
-        ModelCapabilities, Provider, RequestPurpose, RunConfig, ThinkingLevel, ToolAccess,
-        ToolDescriptor, ToolPolicy,
+        ModelCapabilities, RequestPurpose, RunConfig, ThinkingLevel, ToolAccess, ToolDescriptor,
+        ToolPolicy,
     };
     use dr_model::conversation::ConversationEntry;
     use std::sync::Arc;
 
+    fn fresh() -> Decoder {
+        Decoder::new(0, &base())
+    }
     fn sse(value: Value) -> SseEvent {
         SseEvent {
             event: None,
@@ -527,7 +765,7 @@ mod tests {
     }
 
     fn run(chunks: &[&str]) -> (String, String) {
-        let mut decoder = Decoder::new(0);
+        let mut decoder = fresh();
         let mut events = Vec::new();
         for chunk in chunks {
             events.extend(
@@ -575,7 +813,7 @@ mod tests {
     #[test]
     fn reasoning_fields_and_usage_are_optional() {
         for field in ["reasoning_content", "reasoning"] {
-            let mut decoder = Decoder::new(0);
+            let mut decoder = fresh();
             let mut events = decoder
                 .push(&delta(json!({field: "plan"}), Value::Null))
                 .unwrap();
@@ -590,13 +828,23 @@ mod tests {
                 e,
                 DriverEvent::Usage(usage) if *usage == Usage::default()
             )));
-            assert!(
-                !events
-                    .iter()
-                    .any(|e| matches!(e, DriverEvent::Replay { .. }))
-            );
         }
-        let mut decoder = Decoder::new(0);
+        // Thinking inside the answer has no field to go back in.
+        let mut decoder = fresh();
+        decoder
+            .push(&delta(
+                json!({"content": "<think>plan</think>Done."}),
+                json!("stop"),
+            ))
+            .unwrap();
+        assert!(
+            !decoder
+                .push(&done())
+                .unwrap()
+                .iter()
+                .any(|e| matches!(e, DriverEvent::Replay { .. }))
+        );
+        let mut decoder = fresh();
         decoder
             .push(&delta(json!({"content": "x"}), json!("stop")))
             .unwrap();
@@ -610,11 +858,310 @@ mod tests {
             e,
             DriverEvent::Usage(usage) if usage.input_tokens == 7 && usage.output_tokens == 2
         )));
+        for (usage, cached) in [
+            (json!({"prompt_tokens_details":{"cached_tokens":5}}), 5),
+            (json!({"prompt_cache_hit_tokens":4}), 4),
+            (json!({"prompt_tokens_details":null}), 0),
+        ] {
+            assert_eq!(parse_usage(&usage).cached_input_tokens, cached, "{usage}");
+        }
+    }
+
+    /// The answer in `chunks`, put into the conversation as the runtime does,
+    /// then asked on: the assistant message of the next request, and what was
+    /// shown.
+    fn told_again(chunks: &[Value], reason: &str) -> (Value, String, String) {
+        let mut decoder = fresh();
+        let mut events = Vec::new();
+        for chunk in chunks {
+            events.extend(decoder.push(&delta(chunk.clone(), Value::Null)).unwrap());
+        }
+        events.extend(decoder.push(&delta(json!({}), json!(reason))).unwrap());
+        events.extend(decoder.push(&done()).unwrap());
+        let (text, thinking) = collect(&events);
+        let mut message = AssistantMessage {
+            complete: true,
+            ..AssistantMessage::default()
+        };
+        if !thinking.is_empty() {
+            message.blocks.push(ContentBlock::Thinking {
+                index: 0,
+                text: thinking.clone(),
+                signature: None,
+                replay: None,
+            });
+        }
+        if !text.is_empty() {
+            message.blocks.push(ContentBlock::Text {
+                index: 1,
+                text: text.clone(),
+            });
+        }
+        let mut input = base();
+        input.conversation.truncate(1);
+        let mut results = Vec::new();
+        for event in events {
+            match event {
+                DriverEvent::ToolCall(call) => {
+                    results.push(ConversationEntry {
+                        kind: ConversationEntryKind::ToolResult,
+                        payload: json!({"call":call.id,"status":"success","output":"read"}),
+                        ..input.conversation[0].clone()
+                    });
+                    message.blocks.push(ContentBlock::ToolCall { call });
+                }
+                DriverEvent::Replay { replay } => message.replay = Some(replay),
+                _ => {}
+            }
+        }
+        input.conversation.push(ConversationEntry {
+            kind: ConversationEntryKind::Assistant,
+            payload: serde_json::to_value(message).unwrap(),
+            ..input.conversation[0].clone()
+        });
+        input.conversation.extend(results);
+        let sent = request(&input, false).unwrap()["messages"][2].clone();
+        // Refused, or for another model or another service, none of it goes.
+        let plain = request(&input, true).unwrap()["messages"][2].clone();
+        for other in ["model", "service"] {
+            let mut input = input.clone();
+            let route = &mut Arc::make_mut(&mut input.config).route;
+            match other {
+                "model" => route.model = "another".into(),
+                _ => route.local.as_mut().unwrap().base_url = "https://api.example.com".into(),
+            }
+            assert_eq!(request(&input, false).unwrap()["messages"][2], plain);
+        }
+        for field in [
+            "reasoning_content",
+            "reasoning",
+            "reasoning_details",
+            "encrypted_content",
+        ] {
+            assert!(plain.get(field).is_none(), "{field}");
+        }
+        assert!(!plain.to_string().contains("extra_content"));
+        assert!(!plain["content"].is_array());
+        (sent, text, thinking)
+    }
+
+    const CALL: &str =
+        r#"{"index":0,"id":"a","type":"function","function":{"name":"read","arguments":"{}"}}"#;
+    fn call() -> Value {
+        serde_json::from_str(CALL).unwrap()
+    }
+
+    #[test]
+    fn thinking_goes_back_in_the_field_it_came_in() {
+        for field in THOUGHTS {
+            let (sent, _, thinking) = told_again(
+                &[
+                    json!({field: "I should "}),
+                    json!({field: "read it."}),
+                    json!({"tool_calls":[call()]}),
+                ],
+                "tool_calls",
+            );
+            assert_eq!(thinking, "I should read it.");
+            assert_eq!(sent[field], "I should read it.");
+            assert_eq!(sent["tool_calls"][0]["id"], "a");
+            assert!(sent["content"].is_null());
+        }
+        // It called without thinking, though it has the field: DeepSeek
+        // refuses the call without it.
+        let (sent, _, _) = told_again(
+            &[
+                json!({"content":null,"reasoning_content":""}),
+                json!({"tool_calls":[call()]}),
+            ],
+            "tool_calls",
+        );
+        assert_eq!(sent["reasoning_content"], "");
+        // One that says the same in both.
+        let (sent, _, thinking) = told_again(
+            &[json!({"reasoning":"once","reasoning_content":"once","content":"Yes."})],
+            "stop",
+        );
+        assert_eq!(thinking, "once");
+        assert_eq!(sent["reasoning_content"], "once");
+        assert!(sent.get("reasoning").is_none());
+    }
+
+    #[test]
+    fn mistrals_parts_are_thinking_and_words_and_go_back_as_parts() {
+        let (sent, text, thinking) = told_again(
+            &[
+                json!({"content":[{"type":"thinking","thinking":[{"type":"text","text":"I should "}]}]}),
+                json!({"content":[{"type":"thinking","thinking":[{"type":"text","text":"read it."}]}]}),
+                json!({"content":[{"type":"text","text":"Let me "},{"type":"reference","reference_ids":[1]}]}),
+                json!({"content":"look."}),
+                json!({"tool_calls":[call()]}),
+            ],
+            "tool_calls",
+        );
+        assert_eq!(
+            (text.as_str(), thinking.as_str()),
+            ("Let me look.", "I should read it.")
+        );
+        assert_eq!(
+            sent["content"],
+            json!([
+                {"type":"thinking","thinking":[{"type":"text","text":"I should read it."}]},
+                {"type":"text","text":"Let me look."},
+            ])
+        );
+    }
+
+    #[test]
+    fn what_a_service_signs_or_encrypts_goes_back_untouched() {
+        let (sent, _, _) = told_again(
+            &[
+                json!({"reasoning":"I ","reasoning_details":[{"type":"reasoning.text","text":"I ","id":null,"index":0,"signature":null}]}),
+                json!({"reasoning":"think.","reasoning_details":[{"type":"reasoning.text","text":"think.","index":0}]}),
+                json!({"reasoning_details":[{"type":"reasoning.text","signature":"signed","index":0}]}),
+                json!({"reasoning_details":[{"type":"reasoning.encrypted","data":"opaque-1","index":1}]}),
+                json!({"reasoning_details":[{"type":"reasoning.encrypted","data":"opaque-2","index":1}]}),
+                json!({"tool_calls":[call()]}),
+            ],
+            "tool_calls",
+        );
+        assert_eq!(
+            sent["reasoning_details"],
+            json!([
+                {"type":"reasoning.text","text":"I think.","id":null,"index":0,"signature":"signed"},
+                {"type":"reasoning.encrypted","data":"opaque-1","index":1},
+                {"type":"reasoning.encrypted","data":"opaque-2","index":1},
+            ])
+        );
+        assert!(sent.get("reasoning").is_none());
+
+        let (sent, _, _) = told_again(
+            &[
+                json!({"reasoning_content":"a summary","encrypted_content":"opa"}),
+                json!({"encrypted_content":"que","tool_calls":[call()]}),
+            ],
+            "tool_calls",
+        );
+        assert_eq!(sent["encrypted_content"], "opaque");
+        assert_eq!(sent["reasoning_content"], "a summary");
+
+        // Gemini: the first of several calls has the signature, and all of
+        // them may have the same index.
+        let signature = json!({"google":{"thought_signature":"signed"}});
+        let mut first = call();
+        first["extra_content"] = signature.clone();
+        let mut second = call();
+        second["id"] = "b".into();
+        let (sent, _, _) = told_again(
+            &[
+                json!({"tool_calls":[first]}),
+                json!({"tool_calls":[second]}),
+            ],
+            "stop",
+        );
+        assert_eq!(sent["tool_calls"][0]["extra_content"], signature);
+        assert_eq!(sent["tool_calls"][1]["id"], "b");
+        assert!(sent["tool_calls"][1].get("extra_content").is_none());
+    }
+
+    /// The runtime ends a run in which two calls have one id.
+    #[test]
+    fn a_call_never_has_the_id_of_an_earlier_one() {
+        let mut input = base();
+        input.round = 2;
+        let message = AssistantMessage {
+            blocks: vec![ContentBlock::ToolCall {
+                call: ToolCall {
+                    id: "a".into(),
+                    name: "read".into(),
+                    arguments: json!({}),
+                },
+            }],
+            complete: true,
+            ..AssistantMessage::default()
+        };
+        input.conversation.push(ConversationEntry {
+            kind: ConversationEntryKind::Assistant,
+            payload: serde_json::to_value(message).unwrap(),
+            ..input.conversation[0].clone()
+        });
+        for (sent, id) in [
+            (json!("a"), "a_1_2"),
+            (json!("b"), "b"),
+            (Value::Null, "call_1_2_0"),
+        ] {
+            let mut decoder = Decoder::new(0, &input);
+            let mut call = call();
+            call["id"] = sent;
+            decoder
+                .push(&delta(json!({"tool_calls":[call]}), json!("tool_calls")))
+                .unwrap();
+            let events = decoder.push(&done()).unwrap();
+            assert!(
+                events
+                    .iter()
+                    .any(|e| matches!(e, DriverEvent::ToolCall(call) if call.id == id)),
+                "{id}: {events:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_refusal_of_what_goes_back_is_told_from_any_other() {
+        let body = |message: Value| json!({"messages":[{"role":"user","content":"x"}, message]});
+        let refusal =
+            r#"{"error":{"message":"'messages.1' : property 'reasoning' is unsupported"}}"#;
+        let with = body(json!({"role":"assistant","content":"y","reasoning":"z"}));
+        assert!(refuses_what_it_sent(&with, refusal));
+        assert!(!refuses_what_it_sent(
+            &with,
+            r#"{"error":{"message":"model not found"}}"#
+        ));
+        assert!(!refuses_what_it_sent(
+            &body(json!({"role":"assistant","content":"y"})),
+            refusal
+        ));
+        assert!(refuses_what_it_sent(
+            &body(
+                json!({"role":"assistant","content":null,"tool_calls":[{"id":"a","extra_content":{}}]})
+            ),
+            "Unknown field extra_content"
+        ));
+        assert!(refuses_what_it_sent(
+            &body(json!({"role":"assistant","content":[{"type":"thinking","thinking":[]}]})),
+            "content must be a string"
+        ));
+    }
+
+    #[test]
+    fn how_an_answer_ended_says_whether_to_ask_again() {
+        use dr_agent::ModelErrorCategory::*;
+        for (reason, category, retryable) in [
+            ("length", Length, false),
+            ("model_context_window_exceeded", TooLong, false),
+            ("model_length", TooLong, false),
+            ("content_filter", Refused, false),
+            ("sensitive", Refused, false),
+            ("network_error", Service, true),
+            ("error", Service, true),
+            ("something_new", InvalidResponse, true),
+        ] {
+            let mut decoder = fresh();
+            decoder
+                .push(&delta(json!({"content":"half"}), json!(reason)))
+                .unwrap();
+            let error = decoder.push(&done()).unwrap_err();
+            assert_eq!(
+                (error.category, error.retryable),
+                (category, retryable),
+                "{reason}"
+            );
+        }
     }
 
     #[test]
     fn tool_calls_tolerate_missing_index_id_and_object_arguments() {
-        let mut decoder = Decoder::new(0);
+        let mut decoder = fresh();
         decoder
             .push(&delta(
                 json!({"tool_calls":[
@@ -662,7 +1209,7 @@ mod tests {
             events.last(),
             Some(DriverEvent::Finish(FinishReason::Tools))
         ));
-        let mut decoder = Decoder::new(0);
+        let mut decoder = fresh();
         decoder
             .push(&delta(
                 json!({"tool_calls":[
@@ -680,7 +1227,7 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(calls[0].id, "call_0", "a missing id is made up, stably");
+        assert_eq!(calls[0].id, "call_1_2_0", "a missing id is made up, stably");
         assert_eq!(calls[0].arguments, json!({}));
         assert_eq!(calls[1].arguments, json!({"all":true}));
         assert!(matches!(
@@ -706,7 +1253,7 @@ mod tests {
                 json!("tool_calls"),
             ),
         ] {
-            let mut decoder = Decoder::new(0);
+            let mut decoder = fresh();
             decoder.push(&delta(deltas, reason)).unwrap();
             assert!(decoder.push(&done()).is_err());
         }
@@ -714,25 +1261,25 @@ mod tests {
             json!({"content":"cut"}),
             json!({"tool_calls":[{"index":0,"id":"a","function":{"name":"read","arguments":"{"}}]}),
         ] {
-            let mut decoder = Decoder::new(0);
+            let mut decoder = fresh();
             decoder.push(&delta(cut, json!("length"))).unwrap();
             let error = decoder.push(&done()).unwrap_err();
             assert_eq!(error.category, dr_agent::ModelErrorCategory::Length);
             assert!(!error.retryable);
         }
-        let mut decoder = Decoder::new(0);
+        let mut decoder = fresh();
         decoder
             .push(&delta(json!({"content":"no reason"}), Value::Null))
             .unwrap();
         assert!(!decoder.is_done());
         assert!(decoder.push(&done()).is_err());
-        assert!(Decoder::new(0).finish().is_err());
+        assert!(fresh().finish().is_err());
         assert!(
-            Decoder::new(0)
+            fresh()
                 .push(&sse(json!({"error":{"message":"model not found"}})))
                 .is_err()
         );
-        let mut decoder = Decoder::new(0);
+        let mut decoder = fresh();
         decoder
             .push(&delta(json!({"content":"a"}), json!("stop")))
             .unwrap();
@@ -818,7 +1365,7 @@ mod tests {
     fn request_has_no_deepseek_fields_and_no_unasked_output_limit() {
         let mut input = base();
         Arc::make_mut(&mut input.config).route.thinking = ThinkingLevel::High;
-        let body = request(&input, true).unwrap();
+        let body = request(&input, false).unwrap();
         for absent in ["thinking", "reasoning_effort", "max_tokens", "tool_choice"] {
             assert!(body.get(absent).is_none(), "{absent}");
         }

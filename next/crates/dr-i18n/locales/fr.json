@@ -51,7 +51,10 @@
     "network": "Impossible de joindre le fournisseur du modèle. Vérifiez le réseau et réessayez dans un moment.",
     "outcomeUnknown": "L’outil externe « {{tool}} » n’a pas répondu : on ne sait pas si l’action a été faite.",
     "quota": "Trop de demandes, ou la limite de cette période est atteinte. Réessayez dans un moment.",
+    "refused": "Les règles de sécurité de ce fournisseur ont bloqué la demande : il n’y a pas de réponse. Formulez-la autrement ou utilisez un autre modèle.",
+    "region": "Ce fournisseur n’est pas disponible là où se trouve votre réseau. Utilisez un autre modèle.",
     "service": "Le fournisseur du modèle a rencontré une erreur ou est surchargé. Réessayez dans un moment.",
+    "tooLong": "La demande dépasse ce que ce modèle peut lire en une fois. Utilisez un modèle qui lit davantage ou commencez une nouvelle conversation.",
     "unsupported": "Ce modèle ne peut pas traiter la demande : elle est peut-être trop longue, ou ce modèle n’existe pas."
   },
   "agentHistory": {

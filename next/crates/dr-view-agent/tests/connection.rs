@@ -472,7 +472,7 @@ fn a_provider_begins_with_the_newest_of_its_own_list(cx: &mut TestAppContext) {
         assert!(c.select_provider(Provider::Openai, cx));
         assert_eq!(
             c.preferences().route.model,
-            "gpt-6.1-sol",
+            "gpt-6.3-astra",
             "the newest known"
         );
         c.load_catalog(Provider::Openai, cx);

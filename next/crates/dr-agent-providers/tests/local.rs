@@ -847,3 +847,147 @@ async fn a_look_reaches_a_local_model_that_sees() {
         ])
     );
 }
+
+/// The round after a tool call, with what the service sent beside the first.
+fn next_round(base: &str, got: &[dr_agent::Result<DriverEvent>]) -> DriverRequest {
+    let mut message = dr_agent::AssistantMessage {
+        complete: true,
+        ..Default::default()
+    };
+    let mut thought = String::new();
+    let mut call = None;
+    for event in got {
+        match event.as_ref().unwrap() {
+            DriverEvent::ThinkingDelta { text, .. } => thought.push_str(text),
+            DriverEvent::ToolCall(sent) => call = Some(sent.clone()),
+            DriverEvent::Replay { replay } => message.replay = Some(replay.clone()),
+            _ => {}
+        }
+    }
+    let call = call.unwrap();
+    message.blocks = vec![
+        dr_agent::ContentBlock::Thinking {
+            index: 0,
+            text: thought,
+            signature: None,
+            replay: None,
+        },
+        dr_agent::ContentBlock::ToolCall { call: call.clone() },
+    ];
+    let mut next = request(base, true);
+    next.round = 2;
+    let entry = |kind, payload| ConversationEntry {
+        id: "session:2".into(),
+        session: "session".into(),
+        turn: 1,
+        kind,
+        payload,
+    };
+    next.conversation.push(entry(
+        ConversationEntryKind::Assistant,
+        serde_json::to_value(message).unwrap(),
+    ));
+    next.conversation.push(entry(
+        ConversationEntryKind::ToolResult,
+        json!({"call":call.id,"status":"success","output":"read"}),
+    ));
+    next
+}
+
+/// Thinking goes back with the call it led to. A service that will not have
+/// it is asked again without, once, and not sent it again after that.
+#[tokio::test]
+async fn thinking_goes_back_and_a_server_that_refuses_it_is_asked_without() {
+    let called = tool_call().replacen(
+        r#""delta":{"#,
+        r#""delta":{"reasoning_content":"I should read it.","#,
+        1,
+    );
+    for refuses in [false, true] {
+        let called = called.clone();
+        let fake = Fake::new(Box::new(move |seen| {
+            let sent = seen.body["messages"].to_string();
+            if refuses && sent.contains("reasoning_content") {
+                (
+                    400,
+                    r#"{"error":{"message":"property 'reasoning_content' is unsupported"}}"#.into(),
+                )
+            } else {
+                (200, called.clone())
+            }
+        }));
+        let driver = driver(Credentials::new(Arc::new(SecretStore::in_memory())));
+        let first = events(&driver, request(&fake.url, true)).await;
+        let second = events(&driver, next_round(&fake.url, &first)).await;
+        assert!(second.iter().all(Result::is_ok), "{second:?}");
+        let third = events(&driver, next_round(&fake.url, &second)).await;
+        assert!(third.iter().all(Result::is_ok), "{third:?}");
+        let sent: Vec<_> = fake
+            .requests("/v1/chat/completions")
+            .iter()
+            .map(|seen| seen.body["messages"][2]["reasoning_content"].clone())
+            .collect();
+        let thought = json!("I should read it.");
+        if refuses {
+            assert_eq!(sent, [Value::Null, thought, Value::Null, Value::Null]);
+        } else {
+            assert_eq!(sent, [Value::Null, thought.clone(), thought]);
+        }
+    }
+}
+
+/// An address with a path is the one the service gives: nothing is added to
+/// it. And a last line the server did not end counts as a line.
+#[tokio::test]
+async fn a_service_at_its_own_path_is_asked_there() {
+    let unended = chat("The tide came in.");
+    let unended = unended.trim_end().to_owned();
+    let fake = Fake::new(Box::new(move |seen| match seen.path.as_str() {
+        "/v1beta/openai/models" => (
+            200,
+            listed(json!([
+                {"id":"synthetic-model","supported_parameters":["tools"]},
+                {"id":"words-only","supported_parameters":["max_tokens"]},
+            ])),
+        ),
+        "/v1beta/openai/chat/completions" => (200, unended.clone()),
+        _ => (404, "{}".into()),
+    }));
+    let raw = format!("{}/v1beta/openai/", fake.url);
+    let address = LocalAddress::parse(&raw).unwrap();
+    let http = HttpClient::new().unwrap();
+    let found = local::discover(&http, &address, None).await.unwrap();
+    assert_eq!(found.models.len(), 1);
+    let driver = driver(Credentials::new(Arc::new(SecretStore::in_memory())));
+    let got = events(&driver, request(&address.base_url, true)).await;
+    assert!(got.iter().all(Result::is_ok), "{got:?}");
+    assert!(matches!(
+        got.last(),
+        Some(Ok(DriverEvent::Finish(FinishReason::Complete)))
+    ));
+}
+
+/// An explicit limit goes out under the name every server knows, and once
+/// more under the newer one to a service that asks for that.
+#[tokio::test]
+async fn an_output_limit_goes_under_the_name_the_service_takes() {
+    let fake = Fake::new(Box::new(|seen| {
+        if seen.body.get("max_tokens").is_some() {
+            let message = "Unsupported parameter: 'max_tokens' is not supported with this model. \
+                Use 'max_completion_tokens' instead.";
+            (400, json!({"error":{"message":message}}).to_string())
+        } else {
+            (200, chat("OK."))
+        }
+    }));
+    let driver = driver(Credentials::new(Arc::new(SecretStore::in_memory())));
+    let mut input = request(&fake.url, false);
+    Arc::make_mut(&mut input.config).max_output_tokens = Some(64);
+    let got = events(&driver, input).await;
+    assert!(got.iter().all(Result::is_ok), "{got:?}");
+    let sent = fake.requests("/v1/chat/completions");
+    assert_eq!(sent.len(), 2);
+    assert_eq!(sent[0].body["max_tokens"], 64);
+    assert_eq!(sent[1].body["max_completion_tokens"], 64);
+    assert!(sent[1].body.get("max_tokens").is_none());
+}

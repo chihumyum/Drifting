@@ -595,8 +595,24 @@ async fn failed_or_unrecognized_catalog_uses_exact_bundled_fallback() {
             .iter()
             .map(|m| m.id.as_str())
             .collect::<Vec<_>>(),
-        ["gpt-6-astra", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-luna"]
+        [
+            "gpt-6.3-astra",
+            "gpt-6.2-sol",
+            "gpt-6.1-terra",
+            "gpt-6-luna"
+        ]
     );
+    // What a live list may still name is known by its own name.
+    for (provider, id, short) in [
+        (Provider::Anthropic, "claude-opus-5-5", "Opus 5.5"),
+        (Provider::Anthropic, "claude-fable-5-1", "Fable 5.1"),
+        (Provider::Openai, "gpt-6.1-sol", "6.1 Sol"),
+        (Provider::Chatgpt, "gpt-6-astra", "6 Astra"),
+    ] {
+        let known = profile(provider, id).unwrap();
+        assert_eq!((known.id.as_str(), known.short.as_str()), (id, short));
+    }
+    assert_eq!(profile(Provider::Openai, "gpt-5.5-sol"), None);
     assert!(!format!("{a:?}").contains("synthetic-secret"));
 }
 
@@ -703,9 +719,9 @@ async fn codex_catalog_revalidates_etag_and_preserves_account_visibility() {
 }
 
 /// CM4a: a model takes images only when its provider's live list says so
-/// (Anthropic's `capabilities.image_input.supported`, the subscription
-/// catalog's `input_modalities`); OpenAI's and DeepSeek's lists and the
-/// bundled fallback say nothing, which counts as no.
+/// (Anthropic's `capabilities.image_input.supported`, DeepSeek's and the
+/// subscription catalog's `input_modalities`); OpenAI's list and the bundled
+/// fallback say nothing, which counts as no.
 #[tokio::test]
 async fn only_a_list_that_says_so_makes_a_model_take_images() {
     let server = Server::new(vec![
@@ -718,7 +734,14 @@ async fn only_a_list_that_says_so_makes_a_model_take_images() {
             ],"has_more":false}),
         ),
         Reply::json(200, json!({"data":[{"id":"gpt-6.1-sol"}]})),
-        Reply::json(200, json!({"data":[{"id":"deepseek-flash"}]})),
+        Reply::json(
+            200,
+            json!({"data":[
+                {"id":"deepseek-flash","input_modalities":["text","image"]},
+                {"id":"deepseek-v4-pro","input_modalities":["text"]},
+                {"id":"deepseek-silent"},
+            ]}),
+        ),
         Reply::json(
             200,
             json!({"models":[
@@ -763,22 +786,28 @@ async fn only_a_list_that_says_so_makes_a_model_take_images() {
             ("claude-silent".to_owned(), None, false),
         ]
     );
-    // OpenAI's and DeepSeek's lists say nothing. With an OpenAI API key
-    // every model sees images all the same (S2, 作者 2026-11-24); DeepSeek's
-    // never does.
-    for provider in [Provider::Openai, Provider::Deepseek] {
-        let listed = cache
-            .list_with_key_at(http.raw(), provider, "synthetic", &endpoint, 0)
-            .await;
-        assert_eq!(listed.source, CatalogSource::Live);
-        let seeing = provider == Provider::Openai;
-        assert!(
-            sees(&listed.models)
-                .iter()
-                .all(|(_, said, seen)| said.is_none() && *seen == seeing),
-            "{provider:?}"
-        );
-    }
+    // OpenAI's list says nothing; with an API key every model sees images
+    // all the same (S2, 作者 2026-11-24).
+    let listed = cache
+        .list_with_key_at(http.raw(), Provider::Openai, "synthetic", &endpoint, 0)
+        .await;
+    assert_eq!(listed.source, CatalogSource::Live);
+    assert!(
+        sees(&listed.models)
+            .iter()
+            .all(|(_, said, seen)| said.is_none() && *seen)
+    );
+    let listed = cache
+        .list_with_key_at(http.raw(), Provider::Deepseek, "synthetic", &endpoint, 0)
+        .await;
+    assert_eq!(
+        sees(&listed.models),
+        [
+            ("deepseek-flash".to_owned(), Some(true), true),
+            ("deepseek-v4-pro".to_owned(), Some(false), false),
+            ("deepseek-silent".to_owned(), None, false),
+        ]
+    );
     for provider in [Provider::Anthropic, Provider::Openai, Provider::Chatgpt] {
         assert!(
             bundled_models(provider)

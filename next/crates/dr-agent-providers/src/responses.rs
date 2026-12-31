@@ -89,13 +89,21 @@ pub fn request(request: &DriverRequest, search: bool) -> Result<Value> {
         .iter()
         .rposition(|e| e.kind == ConversationEntryKind::User);
     let mut input = Vec::new();
+    // From GPT-6.2 on the API puts the top-level `instructions` after all of
+    // `input`, outside every cached prefix, and bills them whole each time:
+    // what stays the same goes first in `input` instead (its prompt-caching
+    // guide, read 2026-12-31). The subscription's service takes them on top.
+    if !subscription && !config.system_prompt.trim().is_empty() {
+        input.push(json!({"role":"developer","content":config.system_prompt}));
+    }
+    let phases = version(&config.route.model).is_some_and(|version| version >= (5, 4));
     for (position, entry) in conversation.iter().enumerate() {
         let active = entry.session == request.session
             && entry.turn == request.turn
             && last_user.is_none_or(|i| position > i);
         match entry.kind {
             ConversationEntryKind::User => {
-                let user = crate::images::user_content(entry, request, true)?;
+                let user = crate::images::user_content(entry, request)?;
                 if position == 0
                     && crate::conversation::leading(entry)
                     && !subscription
@@ -166,7 +174,18 @@ pub fn request(request: &DriverRequest, search: bool) -> Result<Value> {
                     ));
                 }
                 if !text.is_empty() {
-                    input.push(json!({"role":"assistant","content":text}));
+                    let mut said = json!({"role":"assistant","content":text});
+                    // Words before a call are not the answer; unmarked, the
+                    // model may take them for one and stop early.
+                    if phases {
+                        said["phase"] = if calls.is_empty() {
+                            "final_answer"
+                        } else {
+                            "commentary"
+                        }
+                        .into();
+                    }
+                    input.push(said);
                 }
                 input.extend(calls);
             }
@@ -191,7 +210,7 @@ pub fn request(request: &DriverRequest, search: bool) -> Result<Value> {
         tools.push(json!({"type":"web_search","external_web_access":true}));
     }
     let mut body = json!({
-        "model":config.route.model,"instructions":config.system_prompt,"input":input,"stream":true,"store":false,
+        "model":config.route.model,"input":input,"stream":true,"store":false,
         "prompt_cache_key":cache_key(crate::conversation::cache_scope(request)),
         "reasoning":{"effort":effort},
     });
@@ -203,6 +222,7 @@ pub fn request(request: &DriverRequest, search: bool) -> Result<Value> {
         body["include"] = json!(["reasoning.encrypted_content"]);
     }
     if subscription {
+        body["instructions"] = config.system_prompt.clone().into();
         if verbosity {
             body["text"] = json!({"verbosity":"medium"});
         }
@@ -251,15 +271,14 @@ fn check_tool_closure(input: &[Value]) -> Result<()> {
 /// cache at intervals by themselves and do not support it. The guide says
 /// nothing of the ChatGPT subscription's service, which is never sent it.
 fn explicit_breakpoints(model: &str) -> bool {
-    let Some(rest) = model.strip_prefix("gpt-") else {
-        return false;
-    };
-    let version = rest.split('-').next().unwrap_or_default();
+    version(model).is_some_and(|version| version >= (5, 6))
+}
+
+/// `gpt-6.2-sol` is 6.2; any other name says nothing.
+fn version(model: &str) -> Option<(u32, u32)> {
+    let version = model.strip_prefix("gpt-")?.split('-').next()?;
     let (major, minor) = version.split_once('.').unwrap_or((version, "0"));
-    matches!(
-        (major.parse::<u32>(), minor.parse::<u32>()),
-        (Ok(major), Ok(minor)) if (major, minor) >= (5, 6)
-    )
+    Some((major.parse().ok()?, minor.parse().ok()?))
 }
 
 fn cache_key(scope: &str) -> String {
@@ -300,7 +319,6 @@ pub struct Decoder {
     started_searches: BTreeSet<String>,
     completed_searches: BTreeSet<String>,
     terminal: bool,
-    require_reasoning: bool,
 }
 
 impl Decoder {
@@ -309,12 +327,7 @@ impl Decoder {
         Self::with_provider(index_offset, Provider::Openai)
     }
 
-    #[cfg(test)]
     pub fn with_provider(index_offset: u32, provider: Provider) -> Self {
-        Self::with_config(index_offset, provider, false)
-    }
-
-    pub fn with_config(index_offset: u32, provider: Provider, require_reasoning: bool) -> Self {
         Self {
             provider,
             next_index: index_offset,
@@ -325,7 +338,6 @@ impl Decoder {
             started_searches: BTreeSet::new(),
             completed_searches: BTreeSet::new(),
             terminal: false,
-            require_reasoning,
         }
     }
 
@@ -357,10 +369,10 @@ impl Decoder {
             "error" | "response.failed" => return Err(stream_error(&value)),
             "response.incomplete" => {
                 let why = &value["response"]["incomplete_details"]["reason"];
-                return Err(if why == "max_output_tokens" {
-                    ProviderError::cut()
-                } else {
-                    ProviderError::protocol("Responses response was incomplete")
+                return Err(match why.as_str() {
+                    Some("max_output_tokens") => ProviderError::cut(),
+                    Some("content_filter") => ProviderError::refused(),
+                    _ => ProviderError::protocol("Responses response was incomplete"),
                 });
             }
             "response.output_text.delta"
@@ -535,19 +547,6 @@ impl Decoder {
                         "Responses terminal lost a function call",
                     ));
                 }
-                if self.require_reasoning
-                    && !calls.is_empty()
-                    && !items.iter().any(|item| {
-                        item["type"] == "reasoning"
-                            && item["encrypted_content"]
-                                .as_str()
-                                .is_some_and(|s| !s.is_empty())
-                    })
-                {
-                    return Err(ProviderError::protocol(
-                        "Responses thinking tool response has no encrypted reasoning",
-                    ));
-                }
                 let usage = parse_usage(object(response, "usage")?)?;
                 let reason = if calls.is_empty() {
                     FinishReason::Complete
@@ -560,6 +559,7 @@ impl Decoder {
                     replay: ProviderReplay {
                         provider: self.provider,
                         native_search: None,
+                        drop_thinking: false,
                         items,
                     },
                 });
@@ -848,19 +848,10 @@ fn parse_usage(value: &Value) -> Result<Usage> {
 fn stream_error(value: &Value) -> ProviderError {
     let error = value
         .get("response")
-        .and_then(|r| r.get("error"))
+        .and_then(|response| response.get("error"))
         .or_else(|| value.get("error"))
         .unwrap_or(value);
-    let status = error["status"]
-        .as_u64()
-        .and_then(|n| n.try_into().ok())
-        .unwrap_or(match error["code"].as_str().unwrap_or("") {
-            "invalid_api_key" | "authentication_error" => 401,
-            "rate_limit_exceeded" | "insufficient_quota" => 429,
-            "model_not_found" => 404,
-            _ => 502,
-        });
-    ProviderError::from_status(status, &error.to_string())
+    ProviderError::in_stream(error)
 }
 
 #[cfg(test)]
@@ -1003,19 +994,15 @@ mod tests {
         decoder.push(&event(json!({"type":"response.function_call_arguments.delta","item_id":"item-1","delta":"{\"n\":2}"}))).unwrap();
         assert!(decoder.push(&completed(vec![function()])).is_err());
         assert!(Decoder::new(0).push(&event(json!({"type":"response.failed","response":{"error":{"code":"insufficient_quota"}}}))).is_err());
+        use dr_agent::ModelErrorCategory::{InvalidResponse, Length, Refused};
         for (reason, category) in [
-            ("max_output_tokens", dr_agent::ModelErrorCategory::Length),
-            (
-                "content_filter",
-                dr_agent::ModelErrorCategory::InvalidResponse,
-            ),
+            ("max_output_tokens", Length),
+            ("content_filter", Refused),
+            ("something_new", InvalidResponse),
         ] {
             let error = Decoder::new(0).push(&event(json!({"type":"response.incomplete","response":{"incomplete_details":{"reason":reason}}}))).unwrap_err();
             assert_eq!(error.category, category);
-            assert_eq!(
-                error.retryable,
-                category != dr_agent::ModelErrorCategory::Length
-            );
+            assert_eq!(error.retryable, category == InvalidResponse, "{reason}");
         }
         assert!(Decoder::new(0).finish().is_err());
     }
@@ -1081,6 +1068,7 @@ mod request_tests {
             replay: Some(ProviderReplay {
                 provider: Provider::Openai,
                 native_search: None,
+                drop_thinking: false,
                 items: raw.clone(),
             }),
             complete: true,
@@ -1101,7 +1089,12 @@ mod request_tests {
             payload: json!({"call":"call-1","status":"success","output":[]}),
         });
         let body = request(&input, true).unwrap();
-        assert_eq!(&body["input"].as_array().unwrap()[1..4], raw);
+        assert_eq!(
+            body["input"][0],
+            json!({"role":"developer","content":"synthetic system"})
+        );
+        assert!(body.get("instructions").is_none());
+        assert_eq!(&body["input"].as_array().unwrap()[2..5], raw);
         assert_eq!(body["tools"][0]["strict"], false);
         assert_eq!(
             body["tools"][1],
@@ -1110,10 +1103,25 @@ mod request_tests {
         input.conversation[1].turn = 0;
         let old = request(&input, true).unwrap();
         assert_eq!(
-            old["input"][1],
+            old["input"][2],
             json!({"role":"assistant","content":"portable text"})
         );
         assert!(!old.to_string().contains("opaque-synthetic"));
+        // A model that knows the parts of an answer is told which this was.
+        Arc::make_mut(&mut input.config).route.model = "gpt-6.2-sol".into();
+        let said = |input: &DriverRequest| request(input, true).unwrap()["input"][2].clone();
+        assert_eq!(
+            said(&input),
+            json!({"role":"assistant","content":"portable text","phase":"commentary"})
+        );
+        let mut answered = input.clone();
+        answered.conversation.truncate(2);
+        answered.conversation[1].payload["blocks"]
+            .as_array_mut()
+            .unwrap()
+            .truncate(1);
+        assert_eq!(said(&answered)["phase"], "final_answer");
+        Arc::make_mut(&mut input.config).route.model = "synthetic-model".into();
         input.conversation[1].turn = 1;
         Arc::make_mut(&mut input.config).route.provider = Provider::Chatgpt;
         assert!(
@@ -1137,6 +1145,8 @@ mod request_tests {
             ..ModelCapabilities::default()
         });
         let body = request(&input, false).unwrap();
+        assert_eq!(body["instructions"], "synthetic system");
+        assert_eq!(body["input"][0]["role"], "user");
         assert_eq!(body["reasoning"]["effort"], "high");
         assert!(body.get("text").is_none());
         assert!(body.get("max_output_tokens").is_none());
@@ -1158,10 +1168,11 @@ mod request_tests {
     }
 
     #[test]
-    fn thinking_tools_require_encrypted_replay_and_cache_key_stays_bounded() {
-        let mut decoder = Decoder::with_config(0, Provider::Openai, true);
+    fn a_call_without_a_reasoning_item_is_a_call_and_cache_key_stays_bounded() {
+        let mut decoder = Decoder::new(0);
         decoder.push(&SseEvent{event:None,data:json!({"type":"response.output_item.added","item":{"type":"function_call","id":"item","call_id":"call","name":"read","arguments":"{}"}}).to_string()}).unwrap();
-        assert!(decoder.push(&SseEvent{event:None,data:json!({"type":"response.completed","response":{"status":"completed","output":[{"type":"function_call","id":"item","call_id":"call","name":"read","arguments":"{}"}],"usage":{"input_tokens":1,"output_tokens":1}}}).to_string()}).is_err());
+        let events = decoder.push(&SseEvent{event:None,data:json!({"type":"response.completed","response":{"status":"completed","output":[{"type":"function_call","id":"item","call_id":"call","name":"read","arguments":"{}"}],"usage":{"input_tokens":1,"output_tokens":1}}}).to_string()}).unwrap();
+        assert!(matches!(&events[0], DriverEvent::ToolCall(call) if call.name == "read"));
         assert!(cache_key(&"x".repeat(500)).len() <= 64);
     }
 

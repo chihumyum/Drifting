@@ -18,6 +18,9 @@ pub(super) fn run_failure(run: &RunSnapshot, error: &str, cx: &App) -> SharedStr
         Some(Category::Unsupported) => said::UNSUPPORTED,
         Some(Category::InvalidResponse) => said::INVALID,
         Some(Category::Length) => said::LENGTH,
+        Some(Category::TooLong) => said::TOO_LONG,
+        Some(Category::Refused) => said::REFUSED,
+        Some(Category::Region) => said::REGION,
         Some(Category::Cancelled) | None => return failure(error, cx),
     };
     t(cx, key)
@@ -86,6 +89,9 @@ mod tests {
                 Category::Unsupported,
                 Category::InvalidResponse,
                 Category::Length,
+                Category::TooLong,
+                Category::Refused,
+                Category::Region,
             ] {
                 state.model_failure = Some(dr_agent::ModelFailure {
                     category,

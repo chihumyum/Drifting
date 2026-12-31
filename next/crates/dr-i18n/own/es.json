@@ -51,7 +51,10 @@
     "network": "No se pudo conectar con el proveedor del modelo. Comprueba la red y vuelve a intentarlo dentro de un rato.",
     "outcomeUnknown": "La herramienta externa «{{tool}}» no respondió: no se sabe si lo hizo.",
     "quota": "Demasiadas solicitudes o se alcanzó el límite de este periodo. Vuelve a intentarlo dentro de un rato.",
+    "refused": "Las reglas de seguridad de este proveedor detuvieron la solicitud y no hay respuesta. Dilo de otra forma o usa otro modelo.",
+    "region": "Este proveedor no ofrece servicio en el lugar donde está tu red. Usa otro modelo.",
     "service": "El proveedor del modelo tuvo un error o está saturado. Vuelve a intentarlo dentro de un rato.",
+    "tooLong": "La solicitud supera lo que este modelo puede leer de una vez. Usa un modelo que lea más o empieza una conversación nueva.",
     "unsupported": "Este modelo no puede atender la solicitud: quizá es demasiado larga o el modelo no existe."
   },
   "agentHistory": {

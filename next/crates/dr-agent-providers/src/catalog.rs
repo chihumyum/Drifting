@@ -42,11 +42,11 @@ pub struct ModelInfo {
     pub published_context_window: Option<u64>,
     pub published_max_output_tokens: Option<u64>,
     /// Whether the model takes images, only as the provider's live list says
-    /// (Anthropic's `capabilities.image_input.supported`, the subscription
-    /// catalog's `input_modalities`, whose absence from a row means text
-    /// and images).
-    /// `None`: the list says nothing (OpenAI's and DeepSeek's lists, a
-    /// bundled fallback), which counts as no, except on the OpenAI API route,
+    /// (Anthropic's `capabilities.image_input.supported`, DeepSeek's
+    /// `input_modalities`, and the subscription catalog's, whose absence
+    /// from a row there means text and images).
+    /// `None`: the list says nothing (OpenAI's list, a bundled fallback),
+    /// which counts as no, except on the OpenAI API route,
     /// whose models all count as seeing (`RunConfig::sees_images`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image_input: Option<bool>,
@@ -163,7 +163,9 @@ fn bundled(
     }
 }
 
-/// Ported from `AGENT_PROVIDER_OPTIONS`, including order, labels and profiles.
+/// The current models of each provider (their model pages, read 2026-12-31),
+/// in the order of the 0.1 client's `AGENT_PROVIDER_OPTIONS`. Earlier ones a
+/// live list may still name are in [`profile`].
 pub fn bundled_models(provider: Provider) -> Vec<ModelInfo> {
     let rows: &[(&str, &str, &str, bool)] = match provider {
         Provider::Deepseek => &[
@@ -182,21 +184,21 @@ pub fn bundled_models(provider: Provider) -> Vec<ModelInfo> {
         ],
         Provider::Anthropic => &[
             (
-                "claude-sonnet-5-5",
-                "Claude Sonnet 5.5 · balanced",
-                "Sonnet 5.5",
+                "claude-sonnet-5-6",
+                "Claude Sonnet 5.6 · balanced",
+                "Sonnet 5.6",
                 false,
             ),
             (
-                "claude-opus-5-5",
-                "Claude Opus 5.5 · steady",
-                "Opus 5.5",
+                "claude-opus-5-6",
+                "Claude Opus 5.6 · steady",
+                "Opus 5.6",
                 false,
             ),
             (
-                "claude-fable-5-1",
-                "Claude Fable 5.1 · frontier",
-                "Fable 5.1",
+                "claude-fable-5-2",
+                "Claude Fable 5.2 · frontier",
+                "Fable 5.2",
                 false,
             ),
             (
@@ -207,8 +209,13 @@ pub fn bundled_models(provider: Provider) -> Vec<ModelInfo> {
             ),
         ],
         Provider::Openai | Provider::Chatgpt => &[
-            ("gpt-6-astra", "GPT-6 Astra · frontier", "6 Astra", false),
-            ("gpt-6.1-sol", "GPT-6.1 Sol · strong", "6.1 Sol", false),
+            (
+                "gpt-6.3-astra",
+                "GPT-6.3 Astra · frontier",
+                "6.3 Astra",
+                false,
+            ),
+            ("gpt-6.2-sol", "GPT-6.2 Sol · strong", "6.2 Sol", false),
             (
                 "gpt-6.1-terra",
                 "GPT-6.1 Terra · balanced",
@@ -281,19 +288,42 @@ pub fn profile(provider: Provider, id: &str) -> Option<ModelInfo> {
             model.forced_tool_choice = true;
             Some(model)
         }
-        (Provider::Openai, "gpt-5.6-sol" | "gpt-5.6-terra" | "gpt-5.6-luna") => {
-            let tier = id.rsplit('-').next()?;
-            let title = format!("{}{}", tier[..1].to_uppercase(), &tier[1..]);
+        (Provider::Anthropic, "claude-sonnet-5-5" | "claude-opus-5-5" | "claude-fable-5-1") => {
+            let family = id.strip_prefix("claude-")?.split('-').next()?;
+            let number = id.rsplit('-').next()?;
+            let short = format!("{} 5.{number}", capital(family));
             Some(bundled(
                 provider,
                 id,
-                &format!("GPT-5.6 {title}"),
-                &format!("5.6 {title}"),
-                true,
+                &format!("Claude {short}"),
+                &short,
+                false,
             ))
+        }
+        (Provider::Openai | Provider::Chatgpt, _) => {
+            // `gpt-6.2-sol`: a number, then one of the four families, which
+            // share their limits from one version to the next.
+            let (number, family) = id.strip_prefix("gpt-")?.split_once('-')?;
+            if !matches!(family, "astra" | "sol" | "terra" | "luna") || version(id) < (5, 6) {
+                return None;
+            }
+            // Of those not listed above, only these take `effort: none`. One
+            // nobody has read about yet is taken not to: that costs a choice,
+            // the other way a refused request.
+            let off = matches!(id, "gpt-6-sol") || number == "5.6";
+            let short = format!("{number} {}", capital(family));
+            Some(bundled(provider, id, &format!("GPT-{short}"), &short, off))
         }
         _ => None,
     }
+}
+
+fn capital(word: &str) -> String {
+    let mut letters = word.chars();
+    letters
+        .next()
+        .map(|first| first.to_uppercase().chain(letters).collect())
+        .unwrap_or_default()
 }
 
 pub fn models_url(provider: Provider) -> &'static str {
@@ -794,6 +824,7 @@ fn project_api(
             model.max_output_tokens = Some(max.min(window));
         }
         if provider == Provider::Deepseek {
+            model.image_input = takes_images(row);
             if let Some(effort) = row.get("effort")
                 && let Some(levels) = effort.get("supported_levels").and_then(Value::as_array)
             {
@@ -869,6 +900,12 @@ fn project_api(
         models.push(model);
     }
     Ok(())
+}
+
+/// Whether a row's `input_modalities` (`["text", "image"]`) names images.
+fn takes_images(row: &Value) -> Option<bool> {
+    let kinds = row.get("input_modalities")?.as_array()?;
+    Some(kinds.iter().any(|kind| kind.as_str() == Some("image")))
 }
 
 fn project_codex(value: &Value) -> Result<Vec<ModelInfo>> {
@@ -955,9 +992,7 @@ fn project_codex(value: &Value) -> Result<Vec<ModelInfo>> {
         // S2); one that says something other than a list says nothing.
         model.image_input = match row.get("input_modalities") {
             None => Some(true),
-            Some(kinds) => kinds
-                .as_array()
-                .map(|kinds| kinds.iter().any(|kind| kind.as_str() == Some("image"))),
+            Some(_) => takes_images(row),
         };
         result.push(model);
     }

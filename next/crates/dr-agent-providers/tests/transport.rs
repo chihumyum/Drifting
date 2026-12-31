@@ -732,6 +732,89 @@ fn anthropic_search_fallback_continuations_replay_order_and_usage() {
     assert_eq!(requests[3].1["tools"].as_array().unwrap().len(), 1);
 }
 
+/// A record the runtime keeps in front of the conversation changed between
+/// two rounds: Anthropic refuses the thinking after it. It is asked once more
+/// to leave that thinking out, and from then on is asked so at once.
+#[test]
+fn thinking_a_changed_history_made_invalid_is_left_out() {
+    let text = source_text();
+    let refusal = json!({"type":"error","error":{"type":"invalid_request_error","message":
+        "messages.1.content.0: `thinking` block is bound to a different conversation"}});
+    let answered = || Reply {
+        status: 200,
+        body: anthropic_response(&text, "end_turn"),
+    };
+    let refused = || Reply {
+        status: 400,
+        body: refusal.to_string(),
+    };
+    let ask = |replay: Option<dr_agent::ProviderReplay>| {
+        let mut input = request(Provider::Anthropic, true);
+        let config = Arc::make_mut(&mut input.config);
+        config.route.model = "claude-opus-5-6".into();
+        config.route.thinking = dr_agent::ThinkingLevel::High;
+        if let Some(replay) = replay {
+            input.round = 2;
+            input.conversation.push(ConversationEntry {
+                id: "assistant-1".into(),
+                session: input.session.clone(),
+                turn: 1,
+                kind: ConversationEntryKind::Assistant,
+                payload: serde_json::to_value(dr_agent::AssistantMessage {
+                    replay: Some(replay),
+                    complete: true,
+                    ..Default::default()
+                })
+                .unwrap(),
+            });
+        }
+        input
+    };
+    let replayed = |events: &[dr_agent::Result<DriverEvent>]| {
+        events
+            .iter()
+            .find_map(|event| match event {
+                Ok(DriverEvent::Replay { replay }) => Some(replay.clone()),
+                _ => None,
+            })
+            .unwrap()
+    };
+    let mut service = Service::new(vec![answered(), refused(), answered(), answered()]);
+    let driver = driver(&service);
+    let first = replayed(&collect(&driver, ask(None)));
+    assert!(!first.drop_thinking);
+    let events = collect(&driver, ask(Some(first)));
+    assert!(events.iter().all(Result::is_ok), "{events:?}");
+    let second = replayed(&events);
+    assert!(second.drop_thinking);
+    let events = collect(&driver, ask(Some(second)));
+    assert!(events.iter().all(Result::is_ok), "{events:?}");
+    service.join();
+    let requests = service.requests.lock().unwrap();
+    let asked: Vec<_> = requests
+        .iter()
+        .map(|(headers, body)| {
+            (
+                headers.contains("thinking-binding-controls-2026-08-01"),
+                body["thinking"]["block_binding"]["prefix_mismatch_behavior"] == "drop_block",
+            )
+        })
+        .collect();
+    assert_eq!(
+        asked,
+        [(false, false), (false, false), (true, true), (true, true)]
+    );
+    drop(requests);
+
+    // Refused again all the same, it is not asked a third time.
+    let service = Service::repeat(refused());
+    let events = collect(&driver_for(&service, agreed()), ask(None));
+    assert!(events.last().unwrap().is_err());
+    assert_eq!(service.requests.lock().unwrap().len(), 2);
+    let mut service = service;
+    service.join();
+}
+
 #[test]
 fn anthropic_allows_at_most_four_pause_continuations_and_no_partial_tools_escape() {
     let mut service = Service::new(
@@ -776,6 +859,7 @@ fn search_tool_list_bound_to_active_replay_cannot_change_on_a_later_400() {
                     json!({"role":"assistant","content":[{"type":"text","text":source_text()}]}),
                 ],
                 native_search: Some(true),
+                drop_thinking: false,
             }),
             complete: true,
             ..Default::default()
@@ -936,7 +1020,13 @@ fn each_protocol_writes_images_its_own_way() {
             response(&text, false),
         ),
         (Provider::Chatgpt, true, "", response(&text, false)),
-        (Provider::Deepseek, true, text.as_str(), deepseek_body),
+        (
+            Provider::Deepseek,
+            true,
+            text.as_str(),
+            deepseek_body.clone(),
+        ),
+        (Provider::Deepseek, false, text.as_str(), deepseek_body),
     ];
     for (provider, sees, words, reply) in cases {
         let mut service = Service::new(vec![Reply {
@@ -995,7 +1085,17 @@ fn each_protocol_writes_images_its_own_way() {
                 assert_eq!(body["input"][0]["role"], "user", "{case}");
                 assert_eq!(body["input"][0]["content"], json!(expected), "{case}");
             }
-            (Provider::Deepseek, _) => {
+            (Provider::Deepseek, true) => {
+                assert_eq!(
+                    body["messages"][1]["content"],
+                    json!([
+                        {"type":"text","text":format!("{words}\n\n{not_included}")},
+                        {"type":"image_url","image_url":{"url":format!("data:image/png;base64,{encoded}")}},
+                    ]),
+                    "{case}"
+                );
+            }
+            (Provider::Deepseek, false) => {
                 let content = body["messages"][1]["content"].as_str().unwrap();
                 assert!(
                     content.starts_with(&format!("{words}\n\n[The author attached")),
@@ -1077,8 +1177,10 @@ fn a_look_carries_its_pictures_on_every_route_that_sees() {
                 assert_eq!(content.as_array().unwrap().len(), 3);
             }
             _ => {
+                // With a key the instructions are the first message.
+                let at = usize::from(provider == Provider::Openai);
                 assert_eq!(
-                    body["input"][0]["content"],
+                    body["input"][at]["content"],
                     json!([
                         {"type":"input_text","text":words},
                         {"type":"input_image","image_url":format!("data:image/png;base64,{}", data(&map))},

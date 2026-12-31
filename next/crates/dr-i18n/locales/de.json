@@ -49,7 +49,10 @@
     "network": "Der Modellanbieter ist nicht erreichbar. Prüfe das Netzwerk und versuche es später erneut.",
     "outcomeUnknown": "Vom externen Werkzeug „{{tool}}“ kam keine Antwort: Ob es ausgeführt wurde, ist nicht bekannt.",
     "quota": "Zu viele Anfragen, oder das Limit für diesen Zeitraum ist erreicht. Versuche es später erneut.",
+    "refused": "Die Sicherheitsregeln dieses Anbieters haben die Anfrage gestoppt, es gibt keine Antwort. Formuliere sie anders oder nimm ein anderes Modell.",
+    "region": "Dieser Anbieter ist am Standort deines Netzwerks nicht verfügbar. Nimm ein anderes Modell.",
     "service": "Beim Modellanbieter ist ein Fehler aufgetreten oder er ist überlastet. Versuche es später erneut.",
+    "tooLong": "Die Anfrage ist länger, als dieses Modell auf einmal lesen kann. Nimm ein Modell, das mehr liest, oder beginne eine neue Unterhaltung.",
     "unsupported": "Dieses Modell kann die Anfrage nicht annehmen: Sie ist vielleicht zu lang, oder es gibt das Modell nicht."
   },
   "agentHistory": {

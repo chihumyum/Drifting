@@ -198,6 +198,8 @@ pub enum LocalFailure {
     /// 「请求失败（provider 不可用或网络问题）」: the server is up, but the
     /// model gave no answer in time or refused the request.
     RequestFailed,
+    /// The service said what is wrong with asking this model.
+    Answered(dr_agent::ModelErrorCategory),
     /// The credential store refused the key.
     Storage,
 }
@@ -358,6 +360,11 @@ impl ConnectionService {
             Ok(Err(crate::connection::Failure::Provider(
                 dr_agent::ModelErrorCategory::Authentication,
             ))) => Err(LocalFailure::InvalidKey),
+            Ok(Err(crate::connection::Failure::Provider(category)))
+                if crate::connection_view::answered_key(category).is_some() =>
+            {
+                Err(LocalFailure::Answered(category))
+            }
             Ok(Err(_)) | Err(_) => Err(LocalFailure::RequestFailed),
         }
     }
