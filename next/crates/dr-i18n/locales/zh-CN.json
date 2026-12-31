@@ -357,6 +357,7 @@
     "social": {
       "continueWith": "用 {{provider}} 继续",
       "or": "或",
+      "signInWithApple": "通过 Apple 登录",
       "waiting": "等待浏览器授权…"
     },
     "sync": {

@@ -159,6 +159,9 @@
     "newPassword": {
       "length": "De 10 a 128 caracteres.",
       "wrongLength": "A nova senha deve ter de 10 a 128 caracteres."
+    },
+    "social": {
+      "signInWithApple": "Iniciar sessão com a Apple"
     }
   },
   "consentCard": {

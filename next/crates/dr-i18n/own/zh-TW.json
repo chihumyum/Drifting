@@ -153,6 +153,9 @@
     "newPassword": {
       "length": "10–128 個字元。",
       "wrongLength": "新密碼必須有 10–128 個字元。"
+    },
+    "social": {
+      "signInWithApple": "使用 Apple 登入"
     }
   },
   "consentCard": {

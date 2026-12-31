@@ -361,6 +361,7 @@
     "social": {
       "continueWith": "{{provider}}(으)로 계속",
       "or": "또는",
+      "signInWithApple": "Apple로 로그인",
       "waiting": "브라우저 승인 대기 중…"
     },
     "sync": {

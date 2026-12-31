@@ -1,6 +1,6 @@
 # Drifting client privacy boundary
 
-Last updated: 2026-12-25
+Last updated: 2027-01-01
 
 This document describes what the open-source Drifting client stores and what
 it sends over the network. It is a technical description of the client, not a
@@ -43,7 +43,9 @@ Only the official build (or another build configured for a compatible service)
 can sign in. When you sign in:
 
 - The service stores your email address, sign-in credentials, display name
-  and avatar.
+  and avatar. Signing in with Google or Apple gives it the address and name
+  that company passes on; with Apple you can hide your address, and the service
+  then has only the relay address Apple made for it.
 - The current local library is uploaded and your cloud projects are
   downloaded. From then on, project changes sync through the service: prose,
   structure, elements, comments and TODOs, materials with their image and PDF
@@ -71,9 +73,10 @@ in backups, and the stored files that those backups refer to, are gone within
 40 days. The service keeps only what does not name you: a hash of the deleted
 account's id with the time, so that a restored backup does not bring the
 account back and your other devices can tell; the storage keys of the deleted
-files until those files are removed; and, for at most a day, a keyed hash of
-your address for the mail limits. The projects on your devices stay there as
-local projects.
+files until those files are removed; if you signed in with Apple, the token that
+takes back your permission there, until Apple has done so and for at most 30
+days; and, for at most a day, a keyed hash of your address for the mail limits.
+The projects on your devices stay there as local projects.
 
 ## Share links
 

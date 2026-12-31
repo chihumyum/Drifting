@@ -154,6 +154,9 @@
     "newPassword": {
       "length": "10〜128文字。",
       "wrongLength": "新しいパスワードは10〜128文字にしてください。"
+    },
+    "social": {
+      "signInWithApple": "Appleでサインイン"
     }
   },
   "consentCard": {

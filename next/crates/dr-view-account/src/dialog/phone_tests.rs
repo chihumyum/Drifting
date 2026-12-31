@@ -19,7 +19,7 @@ const H: f32 = 852.0;
 const KEYBOARD: f32 = 336.0;
 
 /// What a page may show, by its selector.
-const SHOWN: [&str; 18] = [
+const SHOWN: [&str; 19] = [
     "auth-email",
     "auth-password",
     "auth-confirm-password",
@@ -32,11 +32,12 @@ const SHOWN: [&str; 18] = [
     "auth-to-signup",
     "auth-to-signin",
     "auth-google",
+    "auth-apple",
     "auth-error",
     "auth-signup-terms",
     "auth-signup-privacy",
     "auth-waiting",
-    "auth-google-cancel",
+    "auth-browser-cancel",
     "auth-pages",
 ];
 
@@ -208,13 +209,13 @@ fn every_step_is_a_page_and_the_way_back_is_one_step(cx: &mut TestAppContext) {
     // Waiting for the browser.
     window
         .update(cx, |d, _, cx| {
-            d.waiting_oauth = true;
+            d.waiting_oauth = Some(OAuthProvider::Apple);
             cx.notify();
         })
         .expect("dialog");
     draw(cx);
     assert!(cx.debug_bounds("auth-waiting").is_some());
-    press(cx, "auth-google-cancel");
+    press(cx, "auth-browser-cancel");
     assert_eq!(pages(window, cx), [PhonePage::SignIn]);
 
     assert!(!closed.get());

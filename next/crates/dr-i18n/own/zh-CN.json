@@ -149,6 +149,9 @@
     "newPassword": {
       "length": "10–128 个字符。",
       "wrongLength": "新密码需要 10–128 个字符。"
+    },
+    "social": {
+      "signInWithApple": "通过 Apple 登录"
     }
   },
   "consentCard": {

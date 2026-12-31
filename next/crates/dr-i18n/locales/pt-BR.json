@@ -367,6 +367,7 @@
     "social": {
       "continueWith": "Continuar com {{provider}}",
       "or": "ou",
+      "signInWithApple": "Iniciar sessão com a Apple",
       "waiting": "Aguardando autorização no navegador…"
     },
     "sync": {
