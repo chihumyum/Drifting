@@ -40,7 +40,8 @@ pub fn scroll_inside(id: impl Into<ElementId>, window: &mut Window, cx: &mut App
 
 /// Keeps the caret of an editor inside the scroller `scroll` tracks in sight:
 /// it goes right after that scroller, as its sibling. A row typed past the
-/// scroller's foot, or a caret put half out of it, scrolls it there.
+/// scroller's foot, or a caret put half out of it, scrolls it there. Where
+/// the scroller itself is half out of sight, what is around it is asked too.
 pub fn keeps_caret(scroll: &ScrollHandle) -> impl IntoElement + use<> {
     let scroll = scroll.clone();
     canvas(
@@ -60,6 +61,11 @@ pub fn keeps_caret(scroll: &ScrollHandle) -> impl IntoElement + use<> {
                 scroll.set_offset(point(at.x, y));
                 window.request_animation_frame();
             }
+            let caret = caret + point(px(0.0), y - at.y);
+            let seen = window.content_mask().bounds;
+            if caret_push(seen, caret).abs() > px(0.5) {
+                window.request_autoscroll(caret);
+            }
         },
         |_, _, _, _| {},
     )
@@ -69,7 +75,7 @@ pub fn keeps_caret(scroll: &ScrollHandle) -> impl IntoElement + use<> {
 
 /// How far what is in `view` moves for `caret` to be whole in it: its foot
 /// first, then its head, which counts when both do not fit.
-fn caret_push(view: Bounds<Pixels>, caret: Bounds<Pixels>) -> Pixels {
+pub fn caret_push(view: Bounds<Pixels>, caret: Bounds<Pixels>) -> Pixels {
     let up = (view.bottom() - caret.bottom()).min(px(0.0));
     up + (view.top() - (caret.top() + up)).max(px(0.0))
 }

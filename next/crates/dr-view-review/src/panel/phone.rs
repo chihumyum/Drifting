@@ -763,7 +763,7 @@ impl ReviewView {
             .role(gpui::Role::Button)
             .aria_label(self.i18n.t(keys::v3_review::ON_ITS_OWN).to_owned())
             .child(sand::icon(
-                Icon::Fullscreen,
+                Icon::ChevronDown,
                 ICON,
                 theme.palette.ink(4).solid(),
             ))

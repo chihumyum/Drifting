@@ -21,12 +21,13 @@ use dr_ui::input::TextField;
 use dr_ui::sand::{self, Icon, KindMark};
 use dr_ui::style::DrStyled;
 use dr_ui::tokens::{Palette, Rgb, radius, surface};
+use dr_ui::wheel::SharesWheel as _;
 use dr_workspace::RecordPrecondition;
 use dr_workspace::dto::CommentInfo;
 use gpui::{
-    AnyElement, ClickEvent, Context, DragMoveEvent, ElementId, Entity, InteractiveElement,
-    IntoElement, MouseButton, ParentElement, SharedString, StatefulInteractiveElement, Styled,
-    Subscription, Task, Window, canvas, div, prelude::FluentBuilder, px,
+    AnyElement, ClickEvent, Context, Div, DragMoveEvent, ElementId, Entity, InteractiveElement,
+    IntoElement, MouseButton, ParentElement, SharedString, Stateful, StatefulInteractiveElement,
+    Styled, Subscription, Task, Window, canvas, div, prelude::FluentBuilder, px,
 };
 
 use crate::panel::{InlineCardMetrics, PAPER_PAD_X, PAPER_PAD_Y, ReviewView, Source, passage};
@@ -545,8 +546,11 @@ impl ReviewView {
                                 .when(ctx.interactive, |d| {
                                     d.debug_selector(|| "review-card-inline-body".into())
                                 })
+                                .id(ElementId::Name(
+                                    format!("{}-inline-read-room-{cid}", self.id).into(),
+                                ))
                                 .w_full()
-                                .min_h(px(self.body_room(cid).max(20.0)))
+                                .map(|d| self.in_body_room(d, cid))
                                 .text_color(if ctx.done { p.ink(3) } else { p.ink(1) }.solid())
                                 .child(self.rich_body(
                                     ctx.item,
@@ -1253,6 +1257,22 @@ impl ReviewView {
             .into_any_element()
     }
 
+    /// The words of comment `cid`, read, as high as they are written in and
+    /// scrolled to the same place ([`Self::body_room`]).
+    fn in_body_room(&self, words: Stateful<Div>, cid: &str) -> Stateful<Div> {
+        let (least, most) = self.body_room(cid);
+        let words = words.min_h(px(least));
+        let Some(most) = most else {
+            return words;
+        };
+        let scroll = self.body_scroll(cid);
+        words
+            .overflow_y_scroll()
+            .max_h(px(most))
+            .track_scroll(&scroll)
+            .shares_wheel(&scroll)
+    }
+
     fn sheet_body_section(
         &self,
         ctx: &SheetContext<'_>,
@@ -1338,8 +1358,11 @@ impl ReviewView {
                 .py(px(PAPER_PAD_Y))
                 .child(
                     div()
+                        .id(ElementId::Name(
+                            format!("{}-closing-room-{cid}", self.id).into(),
+                        ))
                         .w_full()
-                        .min_h(px(self.body_room(cid).max(20.0)))
+                        .map(|d| self.in_body_room(d, cid))
                         .text_color(p.ink(1).solid())
                         .child(crate::rich_text::comment_rich_text(
                             ElementId::Name(format!("{}-closing-body-{cid}", self.id).into()),

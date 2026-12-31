@@ -739,6 +739,13 @@ impl ProseEditor {
         cx.notify();
     }
 
+    /// Brings the caret into view where it is, for a host that changed how
+    /// much of the text is seen.
+    pub fn reveal_caret(&mut self, cx: &mut Context<Self>) {
+        self.reveal_cursor();
+        cx.notify();
+    }
+
     /// Scrolls by `delta` pixels using the editor's own height index (so a
     /// jump can cross paragraphs the list has never measured).
     pub fn scroll_by_estimate(&mut self, delta: f64, cx: &mut Context<Self>) -> bool {

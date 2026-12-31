@@ -11,11 +11,12 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use dr_model::v3::RichText;
-use dr_ui::components::{keeps_caret, scroll_y};
+use dr_ui::components::keeps_caret;
 use dr_ui::fonts::Role;
 use dr_ui::style::{DrStyled as _, child_id};
 use dr_ui::theme::Theme;
 use dr_ui::tokens::{radius, surface};
+use dr_ui::wheel::SharesWheel as _;
 use dr_workspace::{Workspace, WsEvent};
 use futures::StreamExt as _;
 use futures::channel::mpsc;
@@ -63,8 +64,9 @@ pub struct CommentEditorOptions {
     pub owner_entry: Option<String>,
     pub placeholder: SharedString,
     pub min_height: Pixels,
-    /// When set, constrains height inside an isolated vertical scroll container
-    /// (`dr_ui::components::scroll_y`). When `None`, grows freely with content.
+    /// When set, no higher than this: more words are scrolled inside, and the
+    /// wheel is left to what is around it while there are none. When `None`,
+    /// grows freely with content.
     pub max_height: Option<Pixels>,
     /// When true, renders without an outer input box, background fill, or
     /// inner padding so the prose blends directly into its parent surface.
@@ -394,11 +396,28 @@ impl CommentEditor {
             return;
         }
         self.max_height = max_height;
+        // The caret may be under its new foot. One still to be placed where
+        // the words were clicked is in sight there.
+        if max_height.is_some() && self.pending_caret_point.is_none() {
+            self.editor.update(cx, |e, cx| e.reveal_caret(cx));
+        }
         cx.notify();
     }
 
     pub fn max_height(&self) -> Option<Pixels> {
         self.max_height
+    }
+
+    /// Where its words are scrolled to under a `max_height`: whoever shows
+    /// them read, before and after, shows the same ones.
+    pub fn scroll(&self) -> &ScrollHandle {
+        &self.scroll
+    }
+
+    /// Goes by `scroll` from here on ([`Self::scroll`]).
+    pub fn scrolled_by(mut self, scroll: ScrollHandle) -> Self {
+        self.scroll = scroll;
+        self
     }
 
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
@@ -672,11 +691,14 @@ impl Render for CommentEditor {
                 .w_full()
                 .relative()
                 .child(
-                    scroll_y(child_id(&self.id, "scroll"))
+                    div()
+                        .id(child_id(&self.id, "scroll"))
+                        .overflow_y_scroll()
                         .w_full()
                         .min_h(inner_min_h)
                         .max_h(inner_max_h)
                         .track_scroll(&self.scroll)
+                        .shares_wheel(&self.scroll)
                         .child(editor_box),
                 )
                 .child(keeps_caret(&self.scroll))

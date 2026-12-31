@@ -51,7 +51,7 @@ pub use pill_row::{PillRow, reveal_pill_at};
 pub use range::{NumberField, Range};
 pub use reflow::{Placed, Reflow, ReflowAnchor, on_second_click};
 pub use scroll::{
-    before_items, keeps_caret, scroll_both, scroll_inside, scroll_within, scroll_x,
+    before_items, caret_push, keeps_caret, scroll_both, scroll_inside, scroll_within, scroll_x,
     scroll_x_inside, scroll_y,
 };
 pub use select::{Choice, Select};

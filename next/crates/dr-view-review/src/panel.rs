@@ -46,7 +46,7 @@ use dr_ui::anim::{self, Tween};
 use dr_ui::components::{
     Button, CardAction, CardBody, CardKeys, DEFAULT_WIDTH_RATIO, Dialog, EmptyState, HoverCard,
     PanelIconButton, REVIEW_SHEET_MIN_WIDTH, ScopeToggle, SectionHeader, Segmented,
-    SheetResizeDrag, hover_card,
+    SheetResizeDrag, caret_push, hover_card,
     menu::{float_shadow, slab_edge},
     on_second_click,
     overlay::{self, Layer, Place as OverlayPlace},
@@ -64,7 +64,7 @@ use dr_workspace::{Actor, RecordKey, RecordPrecondition, Workspace, WritePrecond
 use gpui::{
     AnyElement, AppContext, Bounds, ClickEvent, Context, DragMoveEvent, ElementId, Entity,
     FocusHandle, Focusable as _, InteractiveElement, IntoElement, KeyDownEvent, ListAlignment,
-    ListOffset, ListState, MouseButton, ParentElement, Pixels, Render, SharedString,
+    ListOffset, ListState, MouseButton, ParentElement, Pixels, Render, ScrollHandle, SharedString,
     StatefulInteractiveElement, Styled, Subscription, Task, Window, canvas, div, list, point,
     prelude::FluentBuilder, px,
 };
@@ -351,6 +351,11 @@ pub struct ReviewView {
     /// Of `expanded_ids` (and of the ones closing), the ones opened to write
     /// in ([`Self::open_out`]): their field has the rest of the column.
     roomy: HashSet<String>,
+    /// Where the words of each of those are scrolled to in it, written in or
+    /// read.
+    body_scrolls: RefCell<HashMap<String, ScrollHandle>>,
+    /// The card opened out last: the next one opened puts it back.
+    opened_out: Option<String>,
     /// One of them just opened: the list goes along as it grows.
     opening: Option<(String, u8)>,
     /// How high the prose in each open card and in the sheet was last drawn.
@@ -553,6 +558,8 @@ impl ReviewView {
             sheet_draft: None,
             expanded_ids: HashSet::new(),
             roomy: HashSet::new(),
+            body_scrolls: RefCell::default(),
+            opened_out: None,
             opening: None,
             passage_heights: RefCell::default(),
             column: HOSTED_COLUMN,
@@ -674,6 +681,8 @@ impl ReviewView {
             self.asking_passages.clear();
             self.passage_heights.borrow_mut().clear();
             self.roomy.clear();
+            self.body_scrolls.borrow_mut().clear();
+            self.opened_out = None;
             self.recent_body_commits.clear();
             self.close_sheet_state();
             self.expanded_ids.clear();
@@ -768,7 +777,8 @@ impl ReviewView {
                 Some(given.unwrap_or_else(|| collapsed_rows(&theme, window, cx))),
             )
         } else {
-            (px(self.body_room(&id).max(20.0)), None)
+            let (least, most) = self.body_room(&id);
+            (px(least), most.map(px))
         };
         area.update(cx, |a, cx| {
             a.set_borderless(borderless, cx);
@@ -777,12 +787,14 @@ impl ReviewView {
         });
     }
 
-    /// The least height of the words of comment `id` in its open card: what
-    /// the prose over them leaves of the column where it was opened to write
-    /// in, else none.
-    pub(crate) fn body_room(&self, id: &str) -> f32 {
+    /// How high the words of comment `id` are in its open card, at the least
+    /// and at the most. Where it was opened to write in they have what the
+    /// prose over them leaves of the column, and more of them are scrolled
+    /// inside: the prose stays in sight over a long comment too. Else they
+    /// are as high as they are.
+    pub(crate) fn body_room(&self, id: &str) -> (f32, Option<f32>) {
         if !self.roomy.contains(id) {
-            return 0.0;
+            return (20.0, None);
         }
         let column = self.column;
         let prose = self
@@ -791,7 +803,17 @@ impl ReviewView {
             .get(&(id.to_owned(), false))
             .and_then(|h| h.get())
             .unwrap_or(0.0);
-        (column - prose - OPENED_CHROME).clamp(120.0, 560.0)
+        let left = (column - prose - OPENED_CHROME).max(120.0);
+        (left.min(560.0), Some(left))
+    }
+
+    /// Where the words of comment `id` are scrolled to in its open card.
+    pub(crate) fn body_scroll(&self, id: &str) -> ScrollHandle {
+        self.body_scrolls
+            .borrow_mut()
+            .entry(id.to_owned())
+            .or_default()
+            .clone()
     }
 
     /// Keeps the card just opened out in sight as it grows, its head before
@@ -848,8 +870,12 @@ impl ReviewView {
                 self.collapsing.clear();
                 self.expanding.clear();
                 if let Some(sid) = self.sheet_id.clone() {
+                    self.put_back_opened(&sid, cx);
                     self.expanded_ids.insert(sid.clone());
                     self.roomy.insert(sid.clone());
+                    if let Some(area) = self.sheet_draft.as_ref().and_then(|d| d.area.clone()) {
+                        self.keep_scroll(&sid, area.read(cx).scroll());
+                    }
                     self.auto_scroll_id = Some(sid);
                 }
             }
@@ -954,12 +980,31 @@ impl ReviewView {
             return;
         };
         let written = item.origin != "task";
+        self.put_back_opened(id, cx);
         self.expand_card(id, window, cx);
         self.opening = Some((id.to_owned(), SETTLES));
         if written {
             self.roomy.insert(id.to_owned());
             self.open_sheet(id, window, cx);
         }
+    }
+
+    /// `id` is opened out now: the one before it goes back, as each has the
+    /// whole column. The ones 「全部展开」 opened stay.
+    fn put_back_opened(&mut self, id: &str, cx: &mut Context<Self>) {
+        if let Some(before) = self.opened_out.replace(id.to_owned())
+            && before != id
+        {
+            self.collapse_card(&before, cx);
+        }
+    }
+
+    /// Shows the words of comment `id` by `scroll` wherever its open card
+    /// does, read or written in.
+    fn keep_scroll(&self, id: &str, scroll: &ScrollHandle) {
+        self.body_scrolls
+            .borrow_mut()
+            .insert(id.to_owned(), scroll.clone());
     }
 
     /// Expands card `id` in place in unfilled Review (without collapsing other
@@ -988,6 +1033,13 @@ impl ReviewView {
             .map(|c| c.anim.value(now).clamp(0.0, 1.0));
         self.expanded_ids.insert(id.to_owned());
         self.roomy.remove(id);
+        // From the top, or as it was being written in where it stood.
+        self.body_scrolls.borrow_mut().remove(id);
+        if self.sheet_id.as_deref() == Some(id)
+            && let Some(area) = self.sheet_draft.as_ref().and_then(|d| d.area.clone())
+        {
+            self.keep_scroll(id, area.read(cx).scroll());
+        }
         if item.origin != "marker" {
             self.want_original(id, cx);
         }
@@ -1007,6 +1059,9 @@ impl ReviewView {
     pub fn collapse_card(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
         if !self.expanded_ids.contains(id) {
             return false;
+        }
+        if self.opened_out.as_deref() == Some(id) {
+            self.opened_out = None;
         }
         let closing = if self.sheet_id.as_deref() == Some(id) {
             let body = self.detach_and_flush_sheet_draft(cx);
@@ -1333,6 +1388,11 @@ impl ReviewView {
             let field_id = ElementId::Name(format!("{}-sheet-edit-{id}", self.id).into());
             let book = self.book.clone();
             let inline_editor = !self.is_filled;
+            let scroll = if inline_editor && self.roomy.contains(id) {
+                self.body_scroll(id)
+            } else {
+                ScrollHandle::new()
+            };
             let field = cx.new(|cx| {
                 CommentEditor::new(
                     CommentEditorOptions {
@@ -1351,6 +1411,7 @@ impl ReviewView {
                     cx,
                 )
                 .with_debug_selector("review-sheet-editor")
+                .scrolled_by(scroll)
             });
             let editor_rich = field.read(cx).rich_value(cx);
             let cid_ev = id.to_owned();
@@ -2097,6 +2158,9 @@ impl ReviewView {
                         this.collapsing
                             .retain(|id, _| live_ids.contains(id.as_str()));
                         this.inline_metrics
+                            .borrow_mut()
+                            .retain(|id, _| live_ids.contains(id.as_str()));
+                        this.body_scrolls
                             .borrow_mut()
                             .retain(|id, _| live_ids.contains(id.as_str()));
                         this.custom_card_heights
@@ -4282,6 +4346,44 @@ impl ReviewView {
             .into_any_element()
     }
 
+    /// Opens a card out, at its head beside the ring: there while the
+    /// pointer is on the card.
+    fn expand_button(
+        &self,
+        item_id: &str,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if !self.opens_in_list(cx) {
+            return None;
+        }
+        // Its room is there all along: the head does not move as the pointer
+        // comes and goes.
+        let room = div().flex_none().size(px(theme.density.controls().panel));
+        if self.hovered_card.as_deref() != Some(item_id) {
+            return Some(room.into_any_element());
+        }
+        let (entity, cid) = (cx.entity(), item_id.to_owned());
+        let sel = format!("{}-card-open-{item_id}", self.id);
+        let btn = PanelIconButton::new(
+            ElementId::Name(format!("{}-card-open-{item_id}", self.id).into()),
+            Icon::ChevronDown,
+        )
+        .label(self.i18n.t(keys::v3_review::EXPAND).to_owned())
+        // The card's menu, which comes in beside it, has the word.
+        .no_tooltip()
+        .on_click(move |_, window, cx| {
+            cx.stop_propagation();
+            entity.update(cx, |this, cx| this.open_out(&cid, window, cx));
+        });
+        Some(
+            room.debug_selector(move || sel.clone())
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(btn)
+                .into_any_element(),
+        )
+    }
+
     /// Puts an open card back, at its head: there only while it is open.
     fn collapse_button(
         &self,
@@ -4551,6 +4653,7 @@ impl ReviewView {
             .items_center()
             .gap(px(4.0))
             .child(head_meta)
+            .children(self.expand_button(&item.id, &theme, cx))
             .child(
                 div()
                     .debug_selector(move || check_sel.clone())
@@ -4993,7 +5096,8 @@ impl ReviewView {
                     .text_color(if done { p.ink(3) } else { p.ink(1) }.solid())
                     .when(done, |d| d.line_through())
                     .child(self.rich_body(item, id("rich-body"), text, &theme, cx)),
-            );
+            )
+            .children(self.expand_button(&item.id, &theme, cx));
         if can_jump {
             let (entity, comment) = (entity.clone(), comment.clone());
             let jump_label: SharedString = self.i18n.t(keys::v3_review::JUMP_TO_PLACE).into();
@@ -5557,28 +5661,38 @@ impl ReviewView {
                 } else {
                     self.card(item, *is_resolved, window, cx)
                 };
-                // The list goes to a card being opened out by itself
-                // (`follow_opening`). Its caret asking too would have the
-                // list lay its rows out twice in one frame, and GPUI 0.3.0
-                // keeps the first round's accessibility nodes: each control
-                // would be there twice, which stops a debug build.
+                // The list goes to a caret by itself, a frame later: asked
+                // while it lays its rows out it does so twice in that frame,
+                // and GPUI 0.3.0 keeps the first round's accessibility
+                // nodes. Each control would be there twice, which stops a
+                // debug build. A card being opened out it goes along with
+                // anyway (`follow_opening`).
                 let opening = self.opening.as_ref().is_some_and(|(id, _)| *id == item.id);
+                let (list, view) = (self.list.clone(), cx.weak_entity());
+                let follows = (!theme.touch()).then(|| {
+                    canvas(
+                        move |_, window, cx| {
+                            let Some(caret) = window.take_autoscroll().filter(|_| !opening) else {
+                                return;
+                            };
+                            window.defer(cx, move |_, cx| {
+                                let by = caret_push(list.viewport_bounds(), caret);
+                                if by.abs() > px(0.5) {
+                                    list.scroll_by(-by);
+                                    view.update(cx, |_, cx| cx.notify()).ok();
+                                }
+                            });
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .size_0()
+                });
                 div()
                     .flex_none()
                     .when(*indented, |d| d.pl(px(6.0)))
                     .child(el)
-                    .when(opening, |d| {
-                        d.child(
-                            canvas(
-                                |_, window, _| {
-                                    window.take_autoscroll();
-                                },
-                                |_, _, _, _| {},
-                            )
-                            .absolute()
-                            .size_0(),
-                        )
-                    })
+                    .children(follows)
                     .into_any_element()
             }
             ReviewRow::TaskFold {
@@ -7266,7 +7380,7 @@ fn source_card(
         let icon = if open {
             Icon::ChevronUp
         } else {
-            Icon::Fullscreen
+            Icon::ChevronDown
         };
         let row = keyed(
             CardAction::new(rid("expand"), icon, labels.expand.clone()),

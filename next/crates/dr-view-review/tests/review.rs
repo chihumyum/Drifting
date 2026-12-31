@@ -1945,14 +1945,15 @@ fn review_card_omits_header_arrow_and_view_original_jumps_to_passage(cx: &mut Te
             && cx.debug_bounds(view_orig_sel).is_some()
     }));
 
-    // The header keeps only the meta row and the resolve circle (4px gaps):
-    // no jump arrow between them, and what opens the card is in its menu.
+    // The header keeps only the meta row and the resolve circle: no jump
+    // arrow between them, only the room of the button that opens the card,
+    // which is there under the pointer.
     let meta_box = cx.debug_bounds(meta_sel).unwrap();
     assert!(cx.debug_bounds(toggle_sel).is_none());
     let check_box = cx.debug_bounds(check_sel).unwrap();
     let meta_to_check = check_box.left() - meta_box.right();
     assert!(
-        meta_to_check >= gpui::px(0.0) && meta_to_check <= gpui::px(8.0),
+        meta_to_check >= gpui::px(0.0) && meta_to_check <= gpui::px(36.0),
         "nothing stands between the meta row and the resolve circle: meta={meta_box:?}, check={check_box:?}"
     );
 
@@ -3143,18 +3144,18 @@ fn unfilled_card_expands_vertically_in_place_keeps_siblings_jumps_and_snaps_unde
         Some(c2.clone())
     );
     assert!(
-        view.read_with(cx, |v, _| v.is_card_expanded(&c1)
+        view.read_with(cx, |v, _| !v.is_card_expanded(&c1)
             && v.is_card_expanded(&c2)),
-        "double-clicking card 2 keeps card 1 expanded for multi-expand"
+        "opening card 2 puts card 1 back"
     );
     dr_ui::anim::freeze(Some(t_acc_open + Duration::from_millis(100)));
     redraw(cx);
-    assert!(cx.debug_bounds("review-card-expanded-closing").is_none());
-    let c1_stay = cx.debug_bounds(card1_sel).expect("card 1 stays expanded");
+    assert!(cx.debug_bounds("review-card-expanded-closing").is_some());
+    let c1_closing = cx.debug_bounds(card1_sel).expect("card 1 going back");
     let c2_opening = cx.debug_bounds(card2_sel).expect("card 2 expanding");
     assert!(
-        c2_opening.top() >= c1_stay.bottom() - px(1.0),
-        "card 2 expands below still-expanded card 1: c1={c1_stay:?}, c2={c2_opening:?}"
+        c2_opening.top() >= c1_closing.bottom() - px(1.0),
+        "card 2 expands below card 1: c1={c1_closing:?}, c2={c2_opening:?}"
     );
 
     let t_acc_settled = t_acc_open + Duration::from_millis(300);
@@ -3170,11 +3171,9 @@ fn unfilled_card_expands_vertically_in_place_keeps_siblings_jumps_and_snaps_unde
         None
     );
     assert!(
-        view.read_with(cx, |v, _| v.is_card_expanded(&c1)
-            && v.is_card_expanded(&c2)),
-        "Escape exits editing without collapsing expanded cards"
+        view.read_with(cx, |v, _| v.is_card_expanded(&c2)),
+        "Escape exits editing without collapsing the open card"
     );
-    assert!(view.update(cx, |v, cx| v.collapse_card(&c1, cx)));
     assert!(view.update(cx, |v, cx| v.collapse_card(&c2, cx)));
     let t_after_acc = t_acc_settled + Duration::from_millis(300);
     dr_ui::anim::freeze(Some(t_after_acc));
@@ -5686,10 +5685,10 @@ fn multiple_cards_expand_simultaneously_and_toggle_all_button_sits_right_of_curr
         "toggle-all button must sit right of current scope button: scope={scope_b:?}, toggle_all={toggle_all_b:?}"
     );
 
-    // Expanding c1 and c2 keeps both expanded concurrently.
+    // Expanding c1 and c2 to be read keeps both expanded concurrently.
     for id in [&c1, &c2] {
         cx.update(|window, cx| {
-            view.update(cx, |v, cx| v.toggle_card_expand(id, window, cx));
+            view.update(cx, |v, cx| v.expand_card(id, window, cx));
         });
         redraw(cx);
     }
@@ -6148,8 +6147,178 @@ fn two_opened_cards_name_their_controls_apart(cx: &mut TestAppContext) {
             cx.executor().advance_clock(Duration::from_millis(40));
             redraw(cx);
         }
-        assert!(view.read_with(cx, |v, _| v.is_card_expanded(id)));
+        // Each has the whole column: the one before it goes back.
+        for other in &all {
+            assert_eq!(
+                view.read_with(cx, |v, _| v.is_card_expanded(other)),
+                other == id
+            );
+        }
     }
+
+    // 「全部展开」 has them all open: the first time puts back the one that is.
+    for open in [0, 2] {
+        view.update_in(cx, |v, window, cx| v.toggle_all_cards(window, cx));
+        redraw(cx);
+        assert_eq!(view.read_with(cx, |v, _| v.expanded_count()), open);
+    }
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(None, cx));
+}
+
+/// 2026-12-31 (author): a card has 「展开」 beside its ring while the pointer
+/// is on it, and nothing in the head moves for it.
+#[gpui::test]
+fn a_card_under_the_pointer_has_its_button_beside_the_ring(cx: &mut TestAppContext) {
+    use gpui::{px, size};
+
+    let e = env();
+    let cid = amid_paragraphs(&e, "这里要不要先交代时间");
+    let (view, _opened, cx) = open_tab(cx, &e, None);
+    cx.simulate_resize(size(px(320.0), px(800.0)));
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(Some(true), cx));
+    let name = |of: &str| -> &'static str {
+        Box::leak(format!("review-test-{of}-{cid}").into_boxed_str())
+    };
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        cx.debug_bounds(name("card-head")).is_some()
+    }));
+    let ring = cx.debug_bounds(name("card-check")).unwrap();
+    assert!(cx.debug_bounds(name("card-open")).is_none());
+
+    let on_words = cx.debug_bounds(name("card-body")).unwrap().center();
+    cx.simulate_mouse_move(on_words, None::<gpui::MouseButton>, Modifiers::none());
+    redraw(cx);
+    let button = cx.debug_bounds(name("card-open")).unwrap();
+    assert_eq!(cx.debug_bounds(name("card-check")).unwrap(), ring);
+    assert!(button.right() <= ring.left() && ring.left() - button.right() < px(8.0));
+
+    let nowhere = cx.debug_bounds("review-test-list").unwrap().bottom_right();
+    cx.simulate_mouse_move(
+        nowhere - gpui::point(px(4.0), px(4.0)),
+        None::<gpui::MouseButton>,
+        Modifiers::none(),
+    );
+    redraw(cx);
+    assert!(cx.debug_bounds(name("card-open")).is_none());
+
+    cx.simulate_mouse_move(on_words, None::<gpui::MouseButton>, Modifiers::none());
+    redraw(cx);
+    click(cx, name("card-open"));
+    assert!(view.read_with(cx, |v, _| v.is_card_expanded(&cid)));
+    assert_eq!(
+        view.read_with(cx, |v, _| v.sheet_id().map(str::to_owned)),
+        Some(cid.clone())
+    );
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(None, cx));
+}
+
+/// 2026-12-31 (author): a long comment opened out is gone through inside its
+/// field. The prose it is on stays over it, the end of it, where the caret
+/// is, is in sight, and read or written in it is as high and at the same
+/// place.
+#[gpui::test]
+fn a_long_comment_opened_out_keeps_its_prose_in_sight(cx: &mut TestAppContext) {
+    use gpui::{point, px, size};
+
+    bind_comment_editor_keys(cx);
+    let e = env();
+    let said = (1..=80)
+        .map(|n| format!("第{n}行"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let cid = amid_paragraphs(&e, &said);
+    let (view, _opened, cx) = open_tab(cx, &e, None);
+    cx.update(|window, _| window.activate_window());
+    cx.simulate_resize(size(px(320.0), px(900.0)));
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(Some(true), cx));
+    cx.simulate_accessibility_activation();
+    let name = |of: &str| -> &'static str {
+        Box::leak(format!("review-test-{of}-{cid}").into_boxed_str())
+    };
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        cx.debug_bounds(name("card-head")).is_some()
+    }));
+    let at = cx.debug_bounds(name("card-head")).unwrap().center();
+    rest_on(cx, at);
+    click(cx, "review-hover-expand");
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        cx.debug_bounds("review-passage-0").is_some()
+    }));
+    let settle = |cx: &mut VisualTestContext| {
+        for _ in 0..8 {
+            redraw(cx);
+        }
+    };
+    settle(cx);
+    let list = cx.debug_bounds("review-test-list").unwrap();
+    let within = |what: gpui::Bounds<gpui::Pixels>| {
+        what.top() >= list.top() - px(1.0) && what.bottom() <= list.bottom() + px(1.0)
+    };
+    let open = cx.debug_bounds(name("comment")).unwrap();
+    assert!(within(open), "{open:?} {list:?}");
+    assert!(within(cx.debug_bounds("review-passage-0").unwrap()));
+
+    // It opens at the caret, after the last of the words: a click at its
+    // foot is there too.
+    let line_of = |star: &str| -> usize {
+        read_comment_rich_raw(&e, &cid)
+            .plain_text()
+            .lines()
+            .position(|line| line.contains(star))
+            .map_or(0, |n| n + 1)
+    };
+    let field = cx.debug_bounds("review-sheet-editor").unwrap();
+    let last = point(field.right() - px(4.0), field.bottom() - px(8.0));
+    cx.simulate_mouse_move(last, None::<gpui::MouseButton>, Modifiers::none());
+    cx.simulate_click(last, Modifiers::none());
+    settle(cx);
+    cx.simulate_input("☆");
+    settle(cx);
+    assert_eq!(cx.debug_bounds(name("comment")).unwrap(), open);
+    assert!(within(cx.debug_bounds("review-passage-0").unwrap()));
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    assert!(wait_for(cx, |_| line_of("☆") == 80));
+    assert!(view.read_with(cx, |v, _| v.sheet_id().is_none()));
+    settle(cx);
+    let read = cx.debug_bounds(name("comment")).unwrap();
+    assert!((read.size.height - open.size.height).abs() < px(2.0));
+
+    // Still at its foot: a click there goes on there, not at the top.
+    let words = cx.debug_bounds(name("card-body")).unwrap();
+    let foot = point(words.left() + px(30.0), words.bottom() - px(24.0));
+    cx.simulate_mouse_move(foot, None::<gpui::MouseButton>, Modifiers::none());
+    cx.simulate_click(foot, Modifiers::none());
+    settle(cx);
+    cx.simulate_input("★");
+    settle(cx);
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    assert!(wait_for(cx, |_| line_of("★") != 0));
+    assert!(line_of("★") >= 78, "{}", line_of("★"));
+
+    // The wheel goes through it, and the card stays.
+    cx.simulate_mouse_move(words.center(), None::<gpui::MouseButton>, Modifiers::none());
+    cx.simulate_event(gpui::ScrollEvent {
+        position: words.center(),
+        delta: gpui::ScrollDelta::Pixels(point(px(0.0), px(5000.0))),
+        ..Default::default()
+    });
+    settle(cx);
+    assert!((cx.debug_bounds(name("comment")).unwrap().top() - read.top()).abs() < px(2.0));
+    let top = point(words.left() + px(30.0), words.top() + px(16.0));
+    cx.simulate_mouse_move(top, None::<gpui::MouseButton>, Modifiers::none());
+    cx.simulate_click(top, Modifiers::none());
+    settle(cx);
+    cx.simulate_input("◎");
+    settle(cx);
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    assert!(wait_for(cx, |_| line_of("◎") != 0));
+    assert_eq!(line_of("◎"), 1);
     cx.update(|_, cx| dr_ui::theme::set_reduce_motion(None, cx));
 }
 
