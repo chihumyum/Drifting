@@ -28,11 +28,15 @@
 
     <!-- No system backup: a copy of the library taken while it is open is
          not a library. The configuration changes are the app's to answer, all
-         of them: the system would end the activity and start another. -->
+         of them: the system would end the activity and start another.
+         `networkSecurityConfig` is the certificate check's own file
+         (`script/bundle-android`): plain HTTP for the lists of revoked
+         certificates, and for nothing else. -->
     <application
         android:label="%APP_NAME%"
         android:icon="@mipmap/ic_launcher"
         android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:allowBackup="false"
         android:extractNativeLibs="false"
         android:hasCode="true">

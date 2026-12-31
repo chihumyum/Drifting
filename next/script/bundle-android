@@ -263,8 +263,11 @@ kotlin-stdlib 2.3.0 (Apache-2.0) https://github.com/JetBrains/kotlin" \
 
 # --- the Java side --------------------------------------------------------
 
-unzip -q -o "$deps/$VERIFIER" classes.jar -d "$work"
-mv "$work/classes.jar" "$work/verifier.jar"
+# Gradle would take the verifier's resources along by itself. They are the
+# hosts it may fetch lists of revoked certificates from; without them it takes
+# a certificate that names no OCSP responder for a revoked one.
+unzip -q -o "$deps/$VERIFIER" classes.jar 'res/*' -d "$work/verifier"
+mv "$work/verifier/classes.jar" "$work/verifier.jar"
 javac --release 11 -Xlint:all -Xlint:-options -Werror -classpath "$android_jar" -d "$work/classes" \
     "$next/crates/gpui-android/java/dev/zed/gpui/GpuiActivity.java" \
     "$app"/java/cc/drifting/next/*.java
@@ -278,11 +281,12 @@ javac --release 11 -Xlint:all -Xlint:-options -Werror -classpath "$android_jar" 
 sed -e "s/%BUNDLE_ID%/$BUNDLE_ID/g" -e "s/%APP_NAME%/$APP_NAME/g" \
     -e "s/%URL_SCHEME%/$URL_SCHEME/g" "$app/AndroidManifest.xml" >"$work/AndroidManifest.xml"
 "$tools/aapt2" compile --dir "$app/res" -o "$work/res.zip"
+"$tools/aapt2" compile --dir "$work/verifier/res" -o "$work/verifier-res.zip"
 debuggable=()
 [[ -n "$release_identity" ]] || debuggable+=(--debug-mode)
 "$tools/aapt2" link -o "$work/base.apk" --manifest "$work/AndroidManifest.xml" \
     -I "$android_jar" --version-code "$number" --version-name "$version_name" \
-    ${debuggable[@]+"${debuggable[@]}"} "$work/res.zip"
+    ${debuggable[@]+"${debuggable[@]}"} "$work/res.zip" "$work/verifier-res.zip"
 # Stored, not packed: Android maps the library and the faces out of the APK as
 # they lie.
 (cd "$work/apk" && zip -q -X -0 -r "$work/base.apk" .)

@@ -75,6 +75,17 @@ mod tests {
         assert!(MANIFEST.contains("android:authorities=\"%BUNDLE_ID%.handed-out\""));
     }
 
+    /// The certificate check fetches lists of revoked certificates, over plain
+    /// HTTP from their issuers. `script/bundle-android` takes the file that
+    /// lets those hosts through from the library that does the check.
+    #[test]
+    fn the_certificate_check_may_fetch_its_lists() {
+        assert_eq!(
+            attribute("android:networkSecurityConfig"),
+            "@xml/network_security_config"
+        );
+    }
+
     /// From 36 on Android keeps Back from `onBackPressed`.
     #[test]
     fn back_still_reaches_the_activity() {

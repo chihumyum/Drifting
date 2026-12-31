@@ -54,6 +54,31 @@ fn keep_to_the_apps_folder(files: &Path) {
         std::env::set_var("HOME", files);
         std::env::set_var("XDG_DATA_HOME", files);
         std::env::set_var("TMPDIR", &cache);
+        #[cfg(feature = "debug-bridge")]
+        take_development_switches(files);
+    }
+}
+
+/// Nobody hands an Android app its environment, so a build with the debug
+/// bridge takes the `DRIFTING_` switches a desktop build is started with from
+/// a file in its folder, `files/dev-env`, one `NAME=value` a line.
+///
+/// # Safety
+///
+/// As for `std::env::set_var`.
+#[cfg(feature = "debug-bridge")]
+unsafe fn take_development_switches(files: &Path) {
+    let bridge = files.join("bridge");
+    if let Err(e) = std::fs::create_dir_all(&bridge) {
+        eprintln!("{}: {e}", bridge.display());
+    }
+    // SAFETY: the caller's, for both.
+    unsafe { std::env::set_var("DRIFTING_DEBUG_BRIDGE_DIR", &bridge) };
+    let switches = std::fs::read_to_string(files.join("dev-env")).unwrap_or_default();
+    for (name, value) in switches.lines().filter_map(|line| line.split_once('=')) {
+        if name.starts_with("DRIFTING_") {
+            unsafe { std::env::set_var(name, value) };
+        }
     }
 }
 
@@ -128,8 +153,12 @@ fn run(android: AndroidApp) {
         files::init(android.clone(), cx);
         text_menu::init(android.clone(), cx);
         activity::answer_back(android.clone(), cx);
+        activity::follow_networks(&android, cx);
         activity::write_bars_in_the_themes_ink(android, cx);
         save_when_put_away(cx);
+        // F8's debug bridge, in `--features debug-bridge` builds only.
+        #[cfg(feature = "debug-bridge")]
+        dr_debug_bridge::start(cx);
         probe::shell_ready();
         open_workspace(cx);
         cx.activate(true);

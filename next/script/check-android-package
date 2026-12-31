@@ -14,6 +14,9 @@
 # - it carries no debug bridge or hot reload, and its library says the same
 #   identity (`cargo xtask check-binary`)
 # - the faces and the licences are there
+# - the certificate check may fetch lists of revoked certificates, which are
+#   served over plain HTTP: without them it takes every certificate that names
+#   no OCSP responder for a revoked one, the account service's included
 #
 # Docs: docs/rust-rewrite/phone-android.md.
 set -euo pipefail
@@ -71,6 +74,15 @@ for face in DriftingSans-Regular DriftingSans-Medium DriftingSans-SemiBold \
     grep -qxF "assets/fonts/$face.ttf" <<<"$names" || fail "no $face"
 done
 grep -qxF "assets/THIRD_PARTY_LICENSES.txt" <<<"$names" || fail "no licences"
+
+readonly LISTS=res/xml/network_security_config.xml
+grep -qxF "$LISTS" <<<"$names" || fail "no $LISTS: no certificate without OCSP would be trusted"
+grep -qF "networkSecurityConfig" <<<"$("$tools/aapt2" dump xmltree --file AndroidManifest.xml "$apk")" ||
+    fail "the manifest does not name $LISTS"
+lists="$("$tools/aapt2" dump xmltree --file "$LISTS" "$apk")"
+for host in c.pki.goog ye1.c.lencr.org; do
+    grep -qF "'$host'" <<<"$lists" || fail "$LISTS does not let $host through"
+done
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
