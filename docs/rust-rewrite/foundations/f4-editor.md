@@ -371,7 +371,7 @@ Drifting 的正文能在新版里编辑并落盘了：新的 AGPL crate `next/cr
 | `todo::parse(text)` / `todo::markers(paragraphs)` | TODO 标记 |
 | `anchors::{comment_anchors, encode, decode}` | 读一篇正文上的批注锚点；`gpui-prose` 与书目文档之间的锚点编码 |
 | `convert::{apply, OwnedEdit, entity_link, entity_value}` | `gpui-prose` 的编辑（原始键值）到 `dr-doc` 类型化事务 |
-| `BookEditor::open(ws, book, settings, window, cx)` | 全书视图（M05）：每章一个会话、一个滚动区；`jump_to`、`reveal_line`、`reading_position` / `restore`、按章撤销。见 [m05-book.md](../modules/m05-book.md#给-f6-的用法) |
+| `BookEditor::open(ws, book, settings, window, cx)` | 全书视图（M05）：每章一个会话、一个滚动区；`jump_to`、`reading_position` / `restore`、按章撤销。见 [m05-book.md](../modules/m05-book.md#给-f6-的用法) |
 | `assist::relate` | 关系在正文里（RL）：悬停卡开着时屏上有关系的名字之间连砂笔线、线上写关系的名字；悬停卡最后一行「建关系」和稿纸底下那一条；`RelationFocus` 是右栏指着的行。见 [m17-relations.md](../modules/m17-relations.md#rl-正文一边悬停连线和就地建关系2026-11-17分路实现) |
 
 ### 格式（`gpui_prose::schema`）

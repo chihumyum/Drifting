@@ -239,23 +239,6 @@ impl BookViewV3<'_> {
             _ => StoredScope::default(),
         }
     }
-
-    /// Everything `entry` keeps for custom modules, by template module id
-    /// (modules its template no longer has included).
-    pub fn all_custom_values(&self, entry: &EntryId) -> BTreeMap<ModuleId, StoredScope> {
-        let Some(meta) = self.entry_meta(entry) else {
-            return BTreeMap::new();
-        };
-        let LoroValue::Map(m) = meta.get_deep_value() else {
-            return BTreeMap::new();
-        };
-        m.iter()
-            .filter_map(|(k, v)| {
-                let id = ModuleId::parse(k.strip_prefix(cv::ENTRY_PREFIX)?).ok()?;
-                Some((id, decode_scope(v)))
-            })
-            .collect()
-    }
 }
 
 impl BookTxnV3<'_> {

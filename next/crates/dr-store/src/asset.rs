@@ -1132,18 +1132,6 @@ impl Library {
         self.asset_rows("book_id = ?1", &[&book_id])
     }
 
-    /// The source of a book's asset with these bytes, if one exists (to reuse
-    /// it instead of importing a duplicate).
-    pub fn find_asset_by_sha256(&self, book_id: &str, sha256: &str) -> Result<Option<AssetRecord>> {
-        Ok(self
-            .asset_rows(
-                "book_id = ?1 AND sha256 = ?2 AND variant = 'source'",
-                &[&book_id, &sha256],
-            )?
-            .into_iter()
-            .next())
-    }
-
     /// Variants the sync service has not confirmed yet and can be sent; the
     /// others are [`Library::assets_held_back`].
     pub fn assets_pending_upload(&self) -> Result<Vec<AssetRecord>> {

@@ -25,8 +25,8 @@ use serde::{Deserialize, Serialize};
 use crate::backoff::Backoff;
 use crate::client::{CancelToken, SyncHttpClient};
 use crate::health::{
-    PaperSyncMarkPresentation, SyncCornerState, SyncHealthSnapshot, SyncHealthTracker, SyncProblem,
-    sync_corner_for, sync_library_corner_for, sync_problems_of,
+    SyncCornerState, SyncHealthSnapshot, SyncHealthTracker, sync_corner_for,
+    sync_library_corner_for,
 };
 use crate::memory::Memory;
 use crate::protocol::{Channel, HostedUsage, SyncError, WantedDoc};
@@ -272,20 +272,6 @@ impl SyncEngine {
 
     pub fn library_corner_state(&self, now_ms: u64) -> Option<SyncCornerState> {
         sync_library_corner_for(self.health.snapshot(), now_ms)
-    }
-
-    pub fn active_problems(&self, now_ms: u64) -> Vec<SyncProblem> {
-        sync_problems_of(self.health.snapshot(), now_ms)
-    }
-
-    pub fn paper_presentation(
-        &self,
-        book_id: Option<&str>,
-        is_trailing_pane: bool,
-        now_ms: u64,
-    ) -> PaperSyncMarkPresentation {
-        self.health
-            .presentation_for(book_id, is_trailing_pane, now_ms)
     }
 
     /// The last sequence number read, for display.

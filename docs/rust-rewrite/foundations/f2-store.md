@@ -117,7 +117,6 @@ lib.agent_sessions(Some(book))?; lib.agent_events(session, after_seq)?; lib.agen
 // 历史、活动、结算
 lib.history(doc_id)?;                               // 标签（带书目文档的版本），新的在前
 lib.load_copy_at(doc_id, &frontiers)?;              // 另载副本检出，只读，用完丢
-lib.activity_since(ts_ms)?;                         // 某时间起谁改了哪些文档（对等方、时间、提交信息）
 lib.settlements(Some(session), None)?;              // Agent 结算记录
 
 // 同步
@@ -328,7 +327,7 @@ DDL 以 `migrations/0000_baseline.sql` 为准：所有表 `STRICT`，时间一�
 
 - 来源不只记在 `loro_update.origin`（压缩会删）：`Agent`、`Mirror`、`Import`、`Repair`（以及 `Outside`）的提交都把来源写进 **Loro 提交信息**，作者自己的提交不带。远端的提交带着它们自己的提交信息过来。
 - `genesis` 和 `repair` 的行和别的行一样追加、一样上传：上传按 `remote_vv` 从文档导出，不看来源（`repair_and_genesis_rows_are_appended_and_uploaded_like_any_other`）。各设备的创世变更字节相同，服务器和 Loro 都会去重；修复是确定的，两台设备修出来的值相同。`repair` 不触发周期标签。
-- 「某时间起谁改了哪些文档」（主页签到）：`loro_head.ts` 找出改过的文档，再从每篇文档自己的 Loro 变更里读出对等方、时间和提交信息（`history::changes_since`、`Library::activity_since`）。对等方是不是本机，用 `peer_for` 比对。
+- 「某时间起谁改了哪些文档」（主页签到）：`loro_head.ts` 找出改过的文档，再从每篇文档自己的 Loro 变更里读出对等方、时间和提交信息（`history::changes_since`）。对等方是不是本机，用 `peer_for` 比对。
 - **作者的命令**（`Origin::Command`，字符串 `user:command`，常量 `dr_store::COMMAND_ORIGIN`）：工作区（F3）的命令改正文时用它，比如命令面板、帮手代作者执行、对象级撤销。除了来源，它和作者打字完全一样：不写提交信息（署名是作者），照常打周期标签和关闭标签。持有者提交时 Loro 的来源就是 `user:command`，编辑器的撤销管理器排除这个前缀，就不会撤到命令；`DocEvent.origin` 和存下的那一行也是 `Command`，听事件的模块分得出是打字还是命令。写闭包中途隐式提交（解析锚点）时，用的是持有者在闭包开始前设好的提交选项，和别的来源一样。
 - Agent 结算记录（`agent_settlement`）和那次写入在同一个事务里写；作者撤销 Agent 的改动走历史（`revert_to` 到 `before`），由 F3 实现。
 - **这些都依赖「不做浅快照」**：来源、活动、历史标签、结算记录里的 frontiers，都要求完整历史还在。以后谁要加浅快照，得先给这些找别的存法。
@@ -497,7 +496,7 @@ assets/<书>/<资源>/<版本>.<扩展名>     原样存（图片本来就压缩
 ### 搬来的文件
 
 - `file_io.rs`、`archive.rs` 从 `crates/drifting-core` 原样搬入，只为 edition 2024 把 `extern` 块标成 `unsafe`，其余逐字节相同（包括 11-05 修好的 Windows 写穿 `windows_move_write_through`）。`tests/file_io.rs` 补了 8 项单测（原子写入与复制、改名后目录同步失败、临时文件清理、大小上限、符号链接），Windows 上另有 1 项写穿测试在 CI 跑。
-- `archive.rs` 依赖 `zip`，和旧版一样钉在 `=9.4.1`；`flate2` 显式选纯 Rust 后端（`rust_backend`，即旧版实际用的 miniz_oxide），否则单独编 dr-store 时 flate2 没有后端。
+- `archive.rs` 没有调用方，2026-12-31 去掉了；书库备份（`backup.rs`）直接用 `zip`，和旧版一样钉在 `=9.4.1`；`flate2` 显式选纯 Rust 后端（`rust_backend`，即旧版实际用的 miniz_oxide），否则单独编 dr-store 时 flate2 没有后端。
 
 ## 测量
 

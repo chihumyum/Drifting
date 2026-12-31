@@ -135,11 +135,6 @@ pub trait PageChrome: 'static {
     }
 }
 
-/// The rows of the empty-chapter hint the editor knows (the host adds its
-/// own, such as search and the timeline with their keys): the heading
-/// levels and the Markdown that makes them.
-pub const EMPTY_HINTS: &[(&str, &str)] = &[("H1", "#"), ("H2", "##"), ("H3", "###")];
-
 /// Prose-less section headings in a flattened book view, grouped around the
 /// view's prose chapters.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -599,60 +594,4 @@ pub fn rename(
 /// clears it). Returns whether it changed.
 pub fn set_synopsis(ws: &Workspace, book: &str, doc: &str, text: &str) -> Result<bool, WsError> {
     crate::v3::set_role_field(ws, book, doc, "summary", text.trim())
-}
-
-/// Stores the writing status of a chapter's page: finished (`true`) or
-/// draft (`false`). No view calls it since the chapter-end mark went
-/// (`kernel-v5.md` §15, item 34); the status is a field of the entry.
-pub fn set_finished(ws: &Workspace, book: &str, doc: &str, finished: bool) -> Result<(), WsError> {
-    crate::v3::set_role_field(
-        ws,
-        book,
-        doc,
-        "status",
-        if finished { "finished" } else { "draft" },
-    )
-    .map(|_| ())
-}
-
-/// A draft chapter right after `doc` titled `title` (a taken title gets a
-/// suffix). No view calls it since the chapter-end mark went (`kernel-v5.md`
-/// §15, item 34).
-/// Returns its prose document (`node:<id>`), for the host to open with the
-/// title field focused.
-pub fn new_chapter_after(
-    ws: &Workspace,
-    book: &str,
-    doc: &str,
-    title: &str,
-) -> Result<String, WsError> {
-    if let Some((id, module)) = crate::v3::body(doc) {
-        let current = call(ws, "entry.get", json!({"book": book, "id": id}))?;
-        let siblings = call(
-            ws,
-            "entry.list",
-            json!({"book": book, "parent": current["parent"]}),
-        )?;
-        let index = siblings
-            .as_array()
-            .and_then(|xs| xs.iter().position(|e| e["id"].as_str() == Some(&id)))
-            .map(|i| i + 1);
-        let created = call(
-            ws,
-            "entry.create",
-            json!({"book": book, "parent": current["parent"], "template": current["template"], "title": title}),
-        )?;
-        let new_id = created["id"]
-            .as_str()
-            .ok_or_else(|| WsError::Invalid("entry.create returned no id".into()))?;
-        call(
-            ws,
-            "entry.move",
-            json!({"book": book, "id": new_id, "parent": current["parent"], "index": index}),
-        )?;
-        return Ok(format!("body:{new_id}/{module}"));
-    }
-    Err(WsError::Invalid(
-        "new sibling requires a canonical entry body".into(),
-    ))
 }

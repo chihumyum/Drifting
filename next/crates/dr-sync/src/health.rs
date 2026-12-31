@@ -459,17 +459,6 @@ impl SyncHealthTracker {
         &self.snapshot
     }
 
-    pub fn set_hosted_enabled(&mut self, enabled: bool) {
-        self.snapshot.hosted_enabled = enabled;
-        if !enabled {
-            self.snapshot.library_busy = false;
-            self.snapshot.library_busy_since_ms = None;
-            self.snapshot.library_busy_until_ms = None;
-            self.snapshot.library_carrying_since_ms = None;
-            self.snapshot.books.clear();
-        }
-    }
-
     pub fn set_paused(&mut self, paused: bool) {
         self.snapshot.paused = paused;
     }

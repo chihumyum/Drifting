@@ -131,11 +131,6 @@ impl AgentPanel {
         }
     }
 
-    /// Which memory floats over the window (`true`: the working one).
-    pub fn memory_shown(&self) -> Option<bool> {
-        self.continuity.shown
-    }
-
     /// The open memory, in a window of its own over the workspace, filled
     /// or not: the conversation stays where it is under it.
     pub(super) fn memory_float(

@@ -157,22 +157,6 @@ impl Library {
         })
     }
 
-    /// The sync service does not have a variant's bytes after all. False
-    /// when it was not believed to.
-    pub fn forget_asset_upload(&self, asset_id: &str, variant: Variant) -> Result<bool> {
-        self.local_write(|tx| {
-            let n = tx.execute(
-                "UPDATE asset SET uploaded_ms = NULL
-                 WHERE asset_id = ?1 AND variant = ?2 AND uploaded_ms IS NOT NULL",
-                params![asset_id, variant.as_str()],
-            )?;
-            if n > 0 {
-                tx.changed(LocalChange::new("asset", asset_id, LocalChangeKind::Update));
-            }
-            Ok(n > 0)
-        })
-    }
-
     /// Believe exactly what the sync service lists, of every document,
     /// attachment and tombstone, in one transaction; only what differs is
     /// written, so running it as an audit costs little. An empty inventory

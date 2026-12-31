@@ -192,27 +192,6 @@ impl AgentMarks {
         self.docs.get(doc).map(Vec::as_slice).unwrap_or_default()
     }
 
-    /// Highest-priority unread mark kind for an entry across all its prose
-    /// body documents (`External` takes precedence over `Changed`/`New`,
-    /// returning `None` when the entry has no unread marks).
-    pub fn entry_unread_kind(&self, entry_id: &str) -> Option<MarkKind> {
-        let prefix = format!("body:{entry_id}/");
-        let mut found: Option<MarkKind> = None;
-        for (doc, marks) in &self.docs {
-            if !doc.starts_with(&prefix) || marks.is_empty() {
-                continue;
-            }
-            for m in marks {
-                match (found, m.kind) {
-                    (_, MarkKind::External) => return Some(MarkKind::External),
-                    (None, k) | (Some(MarkKind::New), k @ MarkKind::Changed) => found = Some(k),
-                    _ => {}
-                }
-            }
-        }
-        found
-    }
-
     /// Map of every entry ID with unread marks to its dominant [`MarkKind`].
     pub fn all_unread_entries(&self) -> BTreeMap<String, MarkKind> {
         let mut out: BTreeMap<String, MarkKind> = BTreeMap::new();

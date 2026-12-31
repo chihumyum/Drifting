@@ -34,9 +34,6 @@ pub const MESSAGE_MAX: usize = 5000;
 pub const PATH: &str = "/api/diagnostics/v1/feedback";
 /// Where feedback goes without the Hosted service (0.1's `SUPPORT_EMAIL`).
 pub const SUPPORT_EMAIL: &str = "support@drifting.cc";
-/// Build time: the Hosted service's API base (`https://…`). Unset, feedback
-/// goes by mail; public source builds leave it unset.
-pub const API_BASE_ENV: &str = "DRIFTING_API_BASE_URL";
 /// Run time, development builds only: an API base for acceptance against a
 /// local service (`http://127.0.0.1:<port>`), together with
 /// `DRIFTING_CRASH_REPORTS_IN_DEV=1`.

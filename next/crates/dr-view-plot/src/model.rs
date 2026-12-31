@@ -24,8 +24,6 @@ use dr_workspace::commands::v3::plot::{Axis, DEFAULT_CELL, DEFAULT_LINES, PlotGr
 
 /// The column header's height.
 pub const COL_HEADER_H: f32 = 30.0;
-/// The row header's width: default, least and most.
-pub const ROW_HEADER_W: f32 = 72.0;
 pub const MIN_ROW_HEADER_W: f32 = 52.0;
 pub const MAX_ROW_HEADER_W: f32 = 220.0;
 /// Around a row label: 14 px in from the edge, 8 px short of the columns,

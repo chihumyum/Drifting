@@ -13,13 +13,6 @@
 //! Modal flows that belong to no page (the 0.1 library import, M10) are
 //! dialogs: [`crate::dialogs::show`].
 //!
-//! And what a page draws around its text ([`add_page_chrome`]): the
-//! chapter page's head and end (M03, `dr-view-page`), the element and
-//! category pages' fields (M11, `dr-view-elements`). The shell asks the
-//! makers for each editor it opens (one document or the whole book); a
-//! maker answers for the pages it knows and `None` for the rest, and the
-//! first answer wins.
-//!
 //! And a left sidebar tab drawn by a module ([`add_left_panel`]): M11's
 //! elements panel. The shell asks the makers once per pane the first time
 //! that pane shows the tab and keeps what it got; the first answer wins.
@@ -63,7 +56,6 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use dr_editor::page::PageChrome;
 use dr_editor::{BookEditor, ChapterEditor};
 use gpui::{
     AnyView, App, Bounds, Entity, EntityId, FocusHandle, Global, Pixels, ScrollHandle,
@@ -84,8 +76,6 @@ pub struct ShelfPage {
 
 type MakeShelf = Rc<dyn Fn(WeakEntity<Workspace>, &mut Window, &mut App) -> ShelfPage>;
 type MakeHome = Rc<dyn Fn(WeakEntity<Workspace>, &mut Window, &mut App) -> AnyView>;
-type MakeChrome =
-    Rc<dyn Fn(&Target, PageHost, &mut Window, &mut App) -> Option<Rc<dyn PageChrome>>>;
 type MakeMenu = Rc<dyn Fn(&Target, &PageMenuHost, &App) -> Vec<PageMenuSection>>;
 type MakeView = Rc<dyn Fn(&Target, PageViewHost, &mut Window, &mut App) -> Option<ModulePage>>;
 
@@ -461,7 +451,6 @@ struct Pages {
     projects: Option<MakeHome>,
     v3_home: Option<MakeHome>,
     v3_create: Option<MakeHome>,
-    chrome: Vec<MakeChrome>,
     views: Vec<MakeView>,
     menus: Vec<MakeMenu>,
     v3_bottom: Vec<MakeBottom>,
@@ -660,29 +649,6 @@ pub fn scroll_with_desk<T: 'static>(view: &Entity<T>, scroll: ScrollHandle, cx: 
 /// The handle [`scroll_with_desk`] gave for the view `view`, if any.
 pub(crate) fn desk_scroll(view: EntityId, cx: &App) -> Option<ScrollHandle> {
     cx.try_global::<DeskScrolls>()?.0.get(&view).cloned()
-}
-
-/// Registers what a page draws around its text: asked once for each page
-/// editor the workspace opens (its target and a [`PageHost`]), it gives
-/// that page's [`PageChrome`] or `None`.
-pub fn add_page_chrome(
-    cx: &mut App,
-    make: impl Fn(&Target, PageHost, &mut Window, &mut App) -> Option<Rc<dyn PageChrome>> + 'static,
-) {
-    cx.default_global::<Pages>().chrome.push(Rc::new(make));
-}
-
-/// The chrome registered for `target`'s page, if any.
-pub(crate) fn chrome_for(
-    target: &Target,
-    host: PageHost,
-    window: &mut Window,
-    cx: &mut App,
-) -> Option<Rc<dyn PageChrome>> {
-    let makers = cx.try_global::<Pages>()?.chrome.clone();
-    makers
-        .iter()
-        .find_map(|make| make(target, host.clone(), window, cx))
 }
 
 /// Registers pages a module draws whole: asked before the shell opens a

@@ -21,7 +21,7 @@ pub mod outline;
 pub mod plain;
 pub mod shape;
 
-pub use autolink::{LinkMatch, LinkMatcher, LinkName, LinkTarget, SuggestedLink};
+pub use autolink::{LinkMatch, LinkMatcher, LinkName, LinkTarget};
 pub use live::{LiveCount, paragraph_metrics, with_live};
 pub use metrics::{TextMetrics, text_metrics};
 pub use outline::{OutlineItem, outline};

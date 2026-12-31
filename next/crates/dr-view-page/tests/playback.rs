@@ -212,28 +212,6 @@ fn entry_page_enables_agent_playback_across_entry_switches_and_respects_reduce_m
         "Reduced Motion must suppress commit playback while keeping durable text"
     );
 
-    // 4. Turning Reduced Motion back off and calling `ChapterEditor::switch_to`
-    //    preserves `CommitPlaybackOptions` across `ProseEditor` reconstruction.
-    cx.update(|_, cx| {
-        Settings::update(cx, |f| {
-            f.set(registry::REDUCE_MOTION, false.into(), None).ok()
-        });
-    });
-    draw_once(cx);
-    second_editor.update_in(cx, |e, window, cx| {
-        e.switch_to(&doc_0, window, cx).unwrap();
-    });
-    let added_switch = agent_append_to_doc(&lib, &doc_0, 4);
-    wait(cx, "second_editor switch_to doc_0", |cx| {
-        second_editor.read_with(cx, |e, cx| e.plain_text(cx).contains(&added_switch))
-    });
-    assert!(
-        second_editor
-            .read_with(cx, |e, cx| e.editor().read(cx).commit_playback(cx))
-            .is_some(),
-        "ChapterEditor::switch_to must preserve CommitPlaybackOptions"
-    );
-
     lib.close();
 }
 

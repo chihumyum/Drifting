@@ -291,10 +291,6 @@ impl Timeline {
             )
         });
     }
-    /// Creates a single-point 标尺钉 at `at` on layer 0 and begins inline editing of its label.
-    pub fn new_pin(&mut self, at: f64, window: &mut Window, cx: &mut Context<Self>) {
-        self.new_pin_on_layer(at, 0, window, cx);
-    }
     /// Creates a single-point 标尺钉 at `at` on explicit ruler `layer` and begins inline editing of its label.
     pub fn new_pin_on_layer(
         &mut self,

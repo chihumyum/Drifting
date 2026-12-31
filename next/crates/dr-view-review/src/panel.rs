@@ -2403,12 +2403,6 @@ impl ReviewView {
         self.loaded
     }
 
-    /// Monotonic counter incremented whenever loaded snapshot, items, detail
-    /// draft state or locale/marks bindings change.
-    pub fn data_revision(&self) -> u64 {
-        self.data_rev
-    }
-
     /// Current v3 snapshot (comments and targets).
     pub fn v3_snapshot(&self) -> Option<&crate::v3::Snapshot> {
         self.v3.as_ref().map(|s| &s.snapshot)
@@ -2432,56 +2426,6 @@ impl ReviewView {
             || self
                 .active_body_writes
                 .contains_key(&(self.book.clone(), id.to_owned()))
-    }
-
-    /// Waits for all in-flight comment writes launched by this view to settle.
-    pub fn drain_writes(&self) -> futures::future::LocalBoxFuture<'static, ()> {
-        use futures::FutureExt as _;
-        let fut = self.drain_writes_checked();
-        async move {
-            let _ = fut.await;
-        }
-        .boxed_local()
-    }
-
-    /// Cards for `filter` and explicit `scope`, preserving any unsaved draft
-    /// card whose persisted comment was externally removed while being edited.
-    pub fn cards_for(&self, filter: Filter, scope: Option<&crate::v3::Target>) -> Listing {
-        let mut listing = self
-            .v3
-            .as_ref()
-            .map(|state| state.snapshot.cards(filter, scope))
-            .unwrap_or_default();
-        if self.v3.is_some()
-            && let Some(draft) = self
-                .sheet_draft
-                .as_ref()
-                .filter(|d| d.has_unsaved_work() || self.write_errors.contains_key(&d.id))
-            && !listing
-                .open
-                .iter()
-                .chain(&listing.resolved)
-                .flat_map(|g| &g.items)
-                .any(|item| item.id == draft.id)
-            && let Some(card) = self.items.iter().find(|item| item.id == draft.id)
-        {
-            let is_projected = matches!(card.origin.as_str(), "marker" | "task");
-            let matches_kind = match filter {
-                Filter::All => true,
-                Filter::Comments => !is_projected,
-                Filter::Todos => is_projected,
-            };
-            if matches_kind {
-                listing.open.insert(
-                    0,
-                    Group {
-                        place: Place::Floating,
-                        items: vec![card.clone()],
-                    },
-                );
-            }
-        }
-        listing
     }
 
     /// Group header metadata `(mark, title, jump_target)` for multi-column hosts.

@@ -390,21 +390,6 @@ impl AgentPanel {
         self.history_query(text.to_owned(), Duration::ZERO, cx);
     }
 
-    /// Opens the listed 0.1 conversation `id`; `false` when it is not listed.
-    pub fn open_old_conversation(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
-        let Some(conversation) = self
-            .old
-            .list
-            .as_ref()
-            .and_then(|list| list.iter().find(|c| c.id == id).cloned())
-        else {
-            return false;
-        };
-        self.return_to_review = None;
-        self.open_old(conversation, None, cx);
-        true
-    }
-
     /// Open a conversation referenced by a comment's 「打开对话」: handles both
     /// live v2 conversations and archived 0.1 conversations (whether their id
     /// is a UUID or a legacy string), preserving `self.return_to_review`.

@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 
 use crate::{
     Error, Result,
-    catalog::{ActionRef, ActionTarget, Catalog, CatalogStamp, Search, catalog_inputs, is_v3_book},
+    catalog::{ActionRef, Catalog, CatalogStamp, Search, catalog_inputs, is_v3_book},
     prose::{self, Projection},
     resolve::{self, ResolvedCall},
     structure::{FocusRequest, StructureContext},
@@ -48,19 +48,6 @@ impl CallRequest {
     pub fn for_action(reference: &ActionRef, arguments: Value, revision: Option<String>) -> Self {
         Self {
             name: reference.canonical_id(),
-            arguments,
-            revision,
-            edited_text: None,
-        }
-    }
-
-    pub fn for_action_target(
-        target: &ActionTarget,
-        arguments: Value,
-        revision: Option<String>,
-    ) -> Self {
-        Self {
-            name: target.canonical_id(),
             arguments,
             revision,
             edited_text: None,

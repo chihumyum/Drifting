@@ -2046,7 +2046,6 @@ pub struct MaterializedEntry {
 #[derive(Clone, Debug)]
 pub struct MaterializedProjectTemplate {
     pub entry_map: BTreeMap<String, EntryId>,
-    pub view_map: BTreeMap<String, TimelineViewId>,
     pub project: ProjectDefinition,
     pub templates: Vec<EntryTemplate>,
     pub relation_types: Vec<MaterializedRelationType>,
@@ -2337,7 +2336,6 @@ pub fn materialize_project_template(
 
     Ok(MaterializedProjectTemplate {
         entry_map,
-        view_map,
         project,
         templates,
         relation_types,

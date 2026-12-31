@@ -222,6 +222,29 @@ fn wait(
         std::thread::sleep(Duration::from_millis(2));
     }
 }
+/// Scrolls the whole book to paragraph `n` (0 first) of `doc`, with the caret
+/// at its start.
+fn scroll_to_paragraph(
+    editor: &Entity<dr_editor::BookEditor>,
+    cx: &mut VisualTestContext,
+    doc: &str,
+    n: usize,
+) {
+    editor.update_in(cx, |e, window, cx| {
+        let chapter = e.chapter_of(doc).unwrap();
+        e.editor().clone().update(cx, |e, cx| {
+            let at = e.book().chapters[chapter].doc.line_start(n);
+            let item_ix = e.book().line_item(chapter, n);
+            e.select(chapter, at..at, window, cx);
+            e.list_state().scroll_to(gpui::ListOffset {
+                item_ix,
+                offset_in_item: gpui::px(0.),
+            });
+            cx.notify();
+        });
+    });
+}
+
 fn target(entry: &str, module: Option<&str>) -> Target {
     Target::Entry {
         id: entry.parse().unwrap(),
@@ -430,9 +453,7 @@ fn the_registered_manuscript_uses_the_shared_find_and_reading_position(cx: &mut 
     wait(&view, cx, |w, _| w.book_editor().is_some());
     let editor = view.read_with(cx, |w, _| w.book_editor().unwrap().clone());
     let doc = format!("body:{entry}/mod-prose");
-    editor.update_in(cx, |e, window, cx| {
-        assert!(e.reveal_line(&doc, 3, window, cx))
-    });
+    scroll_to_paragraph(&editor, cx, &doc, 1);
     draw(cx);
     let expected = editor.read_with(cx, |e, cx| e.reading_position(cx).unwrap());
     assert!(expected.paragraph > 0 || expected.offset > 0.0);

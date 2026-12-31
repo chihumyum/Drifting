@@ -223,22 +223,6 @@ impl Decor {
         }
     }
 
-    /// The same layers on another document (the chapter view switched).
-    pub(crate) fn rebind(
-        &mut self,
-        ws: &Workspace,
-        book: &str,
-        doc: &str,
-        editor: &Entity<ProseEditor>,
-        window: &mut Window,
-        cx: &mut Context<ChapterEditor>,
-    ) {
-        self.layers.update(cx, |l, cx| l.flush_editing(cx));
-        let (looks, extension) = self.carried(cx);
-        *self = Decor::new(ws, book, doc, editor, extension, window, cx);
-        self.keep_looks(looks, cx);
-    }
-
     /// The same layers on a rebuilt book view.
     pub(crate) fn rebind_book(
         &mut self,
@@ -526,14 +510,6 @@ impl Layers {
     /// The chapter of `doc`.
     pub fn chapter_of(&self, doc: &str) -> Option<usize> {
         self.index.get(doc).copied()
-    }
-
-    /// Whether any chapter in this editor currently holds an anchor range for
-    /// `comment_id` (open or resolved).
-    pub fn has_comment(&self, comment_id: &str) -> bool {
-        self.parts
-            .iter()
-            .any(|part| part.comments.iter().any(|c| c.id == comment_id))
     }
 
     /// Whether chapter `doc` in this editor currently holds an anchor range for

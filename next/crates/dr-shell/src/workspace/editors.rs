@@ -169,9 +169,6 @@ pub struct PageEditor {
     pub loading: Option<Instant>,
     /// It could not be opened (logged). Tried again when the tab reopens.
     pub failed: bool,
-    /// A module draws the page's head (M03, M11): the editor's own title
-    /// row is not shown, so the shell does not set it.
-    pub chrome: bool,
     /// A module draws the whole page instead of an editor (M19's image
     /// and PDF materials; [`crate::pages::add_page_view`]).
     pub module: Option<crate::pages::ModulePage>,
@@ -192,7 +189,6 @@ impl PageEditor {
             view: None,
             loading: Some(Instant::now()),
             failed: false,
-            chrome: false,
             module: None,
             v3: None,
             mounted: HashMap::new(),
@@ -210,7 +206,6 @@ impl PageEditor {
             view: None,
             loading: None,
             failed: false,
-            chrome: true,
             module: Some(page),
             v3: None,
             mounted: HashMap::new(),
@@ -481,7 +476,6 @@ impl Workspace {
         let Some(lib) = self.library.clone() else {
             return;
         };
-        let lib_for_chrome = lib.clone();
         let book = self.book_id.clone();
         let settings = self.editor_settings.clone();
         let base = self.editor_base.clone();
@@ -603,31 +597,9 @@ impl Workspace {
             }
             _ => return,
         };
-        // What the modules draw around the page's text (M03's chapter
-        // page, M11's element and category pages), when one is registered.
-        let host = crate::pages::PageHost {
-            workspace: cx.entity().downgrade(),
-            library: lib_for_chrome,
-            book: book.clone(),
-            editor: match &view {
-                PageView::Doc(e) => crate::pages::PageEditorRef::Doc(e.downgrade()),
-                PageView::Book(e) => crate::pages::PageEditorRef::Book(e.downgrade()),
-            },
-        };
-        let chrome = Target::from_key(key)
-            .and_then(|target| crate::pages::chrome_for(&target, host, window, cx));
-        page.chrome = chrome.is_some();
-        match (&view, chrome) {
-            (PageView::Doc(e), Some(chrome)) => {
-                e.update(cx, |e, cx| e.set_chrome(Some(chrome), cx))
-            }
-            (PageView::Book(e), Some(chrome)) => {
-                e.update(cx, |e, cx| e.set_chrome(Some(chrome), cx))
-            }
-            // Without a module's head, the editor's own title row shows the
-            // page's name.
-            (PageView::Doc(e), None) => e.update(cx, |e, cx| set_title(e, title, cx)),
-            (PageView::Book(_), None) => {}
+        // The editor's own title row shows the page's name.
+        if let PageView::Doc(e) = &view {
+            e.update(cx, |e, cx| set_title(e, title, cx))
         }
         let prose = view.prose(cx);
         let selection = cx.subscribe(&prose, |ws, prose, event: &EditorEvent, cx| {
@@ -866,7 +838,7 @@ impl Workspace {
             .editors
             .iter()
             .filter_map(|(key, p)| match &p.view {
-                Some(PageView::Doc(e)) if !p.chrome => Some((key.clone(), e.clone())),
+                Some(PageView::Doc(e)) => Some((key.clone(), e.clone())),
                 _ => None,
             })
             .collect();

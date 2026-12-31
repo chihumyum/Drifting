@@ -753,7 +753,7 @@ F8 的 `bench workspace`，heavy 种子（100 章，正文共约 360 万字，30
 
 ### F4（编辑器）
 
-- **第八轮：匹配器不用自己建了**：`Workspace::link_matcher(&doc) -> Result<Option<Arc<LinkMatcher<LinkTarget>>>>` 给出这篇正文要用的匹配器（书里所有名字，去掉它自己），按书缓存，有名字变了才重建；heavy 种子上自己建一次是 40–50 ms（大头是读名字）。`entity_links.rs` 里调 `dr_workspace::autolink::matcher(&view, &id)` 的地方、`decor/mod.rs` 里自己调 `book_link_names` 的地方可以换成它（装饰要的是不去掉自己的全表时，告诉我，加一个）。
+- **第八轮：匹配器不用自己建了**：（这个方法一直没有调用方，2026-12-31 去掉。）`Workspace::link_matcher(&doc) -> Result<Option<Arc<LinkMatcher<LinkTarget>>>>` 给出这篇正文要用的匹配器（书里所有名字，去掉它自己），按书缓存，有名字变了才重建；heavy 种子上自己建一次是 40–50 ms（大头是读名字）。`entity_links.rs` 里调 `dr_workspace::autolink::matcher(&view, &id)` 的地方、`decor/mod.rs` 里自己调 `book_link_names` 的地方可以换成它（装饰要的是不去掉自己的全表时，告诉我，加一个）。
 - **第八轮：补链的撤销改成一条**：`prose.unlink` / `prose.link` 的输入是 `{ links: [{ doc, target, anchors }] }`。编辑器不调它们，只是知会。
 - **第七轮：自动链人物（`f4e-editor.md` 第四批待协调）**
   - 规则一处写明：`dr_workspace::autolink::plan(段落文字, 链接, 匹配器, 范围)` → `Vec<LinkEdit>`。`LinkRun { range, target }` 和编辑器的 `LinkRun` 一样（段内字符位置，目标 id），`LinkEdit::Unlink` 带的是目标 id（编辑器自己换成 `entity_key`）。范围给 `0..段长` 就是整段。`keep_added(文字, 规划, 新名字集合)` 和编辑器的 `only_added` 一样（2026-11-24 删了，见文末「AB」）。编辑器的 `autolink()` 可以换成它，规则就只有一份（包括这一轮补的「恰好盖住名字的别人的链接不让」）。

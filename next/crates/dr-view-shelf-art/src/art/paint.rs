@@ -366,11 +366,6 @@ impl Path2D {
         self.ellipse(x, y, r, r, 0.0, a0, a1);
     }
 
-    /// `arc(x, y, r, a0, a1, true)`.
-    pub fn arc_ccw(&mut self, x: f32, y: f32, r: f32, a0: f32, a1: f32) {
-        self.ellipse_dir(x, y, r, r, 0.0, a0, a1, true);
-    }
-
     #[allow(clippy::too_many_arguments)]
     pub fn ellipse(&mut self, x: f32, y: f32, rx: f32, ry: f32, rot: f32, a0: f32, a1: f32) {
         self.ellipse_dir(x, y, rx, ry, rot, a0, a1, false);
@@ -628,12 +623,6 @@ impl Ctx {
         self.state.join = join;
     }
 
-    pub fn set_global_alpha(&mut self, a: f32) {
-        if (0.0..=1.0).contains(&a) {
-            self.state.global_alpha = a;
-        }
-    }
-
     pub fn set_composite(&mut self, op: Composite) {
         self.state.composite = op;
     }
@@ -670,10 +659,6 @@ impl Ctx {
             .state
             .transform
             .pre_concat(Transform::from_rotate(angle.to_degrees()));
-    }
-
-    pub fn set_transform_identity(&mut self) {
-        self.state.transform = Transform::identity();
     }
 
     // -- the current path (its points take the transform as they come) --
@@ -731,12 +716,6 @@ impl Ctx {
 
     pub fn arc(&mut self, x: f32, y: f32, r: f32, a0: f32, a1: f32) {
         self.ellipse(x, y, r, r, 0.0, a0, a1);
-    }
-
-    pub fn arc_ccw(&mut self, x: f32, y: f32, r: f32, a0: f32, a1: f32) {
-        let (cx, cy) = self.map(x, y);
-        let rot = self.rotated();
-        self.path.ellipse_dir(cx, cy, r, r, rot, a0, a1, true);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1001,17 +980,6 @@ impl Ctx {
         self.draw_with_rule(&path, &paint, FillRule::Winding);
     }
 
-    pub fn clear_rect(&mut self, x: f32, y: f32, w: f32, h: f32) {
-        if let Some(rect) = Rect::from_xywh(x, y, w, h) {
-            let paint = Paint {
-                blend_mode: BlendMode::Clear,
-                ..Paint::default()
-            };
-            self.pixmap
-                .fill_rect(rect, &paint, self.state.transform, None);
-        }
-    }
-
     /// `putImageData(img, 0, 0)`: the pixels replaced, whatever the
     /// transform, clip or composite.
     pub fn put_image_data(&mut self, img: &Image) {
@@ -1025,19 +993,6 @@ impl Ctx {
             out[i * 4 + 2] = pre(s[2]);
             out[i * 4 + 3] = s[3];
         }
-    }
-
-    /// `getImageData(0, 0, W, H)`: straight RGBA.
-    pub fn get_image_data(&self) -> Image {
-        let mut img = Image::new();
-        for (i, px) in self.pixmap.pixels().iter().enumerate() {
-            let c = px.demultiply();
-            img.data[i * 4] = c.red();
-            img.data[i * 4 + 1] = c.green();
-            img.data[i * 4 + 2] = c.blue();
-            img.data[i * 4 + 3] = c.alpha();
-        }
-        img
     }
 
     /// `fillText` centred on (`x`, `y`) both ways (`textAlign = 'center'`,

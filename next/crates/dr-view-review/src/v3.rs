@@ -1032,19 +1032,6 @@ impl Snapshot {
             .and_then(|&idx| self.items.get(idx))
     }
 
-    pub(crate) fn cards(&self, filter: Filter, scope: Option<&Target>) -> crate::Listing {
-        self.cards_filtered(OriginFilter::All, filter, scope)
-    }
-
-    pub(crate) fn cards_filtered(
-        &self,
-        origin_filter: OriginFilter,
-        legacy_filter: Filter,
-        scope: Option<&Target>,
-    ) -> crate::Listing {
-        self.cards_sorted(origin_filter, legacy_filter, scope, SortOrder::Newest)
-    }
-
     pub(crate) fn cards_sorted(
         &self,
         origin_filter: OriginFilter,

@@ -374,7 +374,6 @@ impl ManuscriptState {
             },
             Labels {
                 untitled_chapter: self.i18n.t(keys::k4_book::UNTITLED_ENTRY).to_owned(),
-                untitled_act: self.i18n.t(mx::UNTITLED_ACT).to_owned(),
                 options: option_labels(&self.i18n),
             },
         )

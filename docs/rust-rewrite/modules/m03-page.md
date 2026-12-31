@@ -51,12 +51,6 @@
 
 ## 截图
 
-在 `next/` 下跑（要先建好字体，见 F5）：
-
-```bash
-cargo run -p dr-view-page --features capture --example page-capture -- ../docs/rust-rewrite/modules
-```
-
 真的外壳、离屏画，书是 dr-testkit 的展示库里的《慢钟》（它自带分幕），截图程序用 F3 的命令在第一章后面加了一章空章、加了一条构想。2 倍像素，压成 256 色。
 
 | 内容 | 浅色 | 深色 |

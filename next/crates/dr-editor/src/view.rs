@@ -73,7 +73,6 @@ pub struct ChapterEditor {
     ws: Workspace,
     book: String,
     doc_id: String,
-    title: String,
     base_style: ProseStyle,
     settings: EditorSettings,
     extension: Rc<DriftingExtension>,
@@ -223,7 +222,6 @@ impl ChapterEditor {
             ws,
             book: book.to_owned(),
             doc_id: doc_id.to_owned(),
-            title: String::new(),
             base_style,
             settings,
             extension,
@@ -323,23 +321,6 @@ impl ChapterEditor {
             book: book.to_owned(),
         }) as Box<dyn LinkTargets>);
         DriftingExtension::new(targets)
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn make_editor(
-        ws: &Workspace,
-        book: &str,
-        doc_id: &str,
-        title: &str,
-        style: &ProseStyle,
-        extension: &Rc<DriftingExtension>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Result<EditorParts, WsError> {
-        let source = SessionSource::open(ws, doc_id)?;
-        Ok(Self::editor_on(
-            ws, book, doc_id, source, title, style, extension, window, cx,
-        ))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -595,64 +576,6 @@ impl ChapterEditor {
             self.tasks = tasks;
             cx.emit(ChapterEditorEvent::TodoMarkers(todos));
         }
-    }
-
-    /// Edits another prose document (another chapter, an idea …) in this view.
-    pub fn switch_to(
-        &mut self,
-        doc_id: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Result<(), WsError> {
-        if doc_id == self.doc_id {
-            return Ok(());
-        }
-        let style = self.settings.style_for(&self.base_style, self.immersive);
-        let (editor, events, embeds) = Self::make_editor(
-            &self.ws,
-            &self.book,
-            doc_id,
-            &self.title,
-            &style,
-            &self.extension,
-            window,
-            cx,
-        )?;
-        self._ws_events = Self::watch(&self.ws, doc_id, window, cx);
-        self.editor = editor;
-        self._editor_events = events;
-        self.embeds = embeds;
-        self.doc_id = doc_id.to_owned();
-        let page = self.page_scroll.clone();
-        let playback = self.commit_playback.clone();
-        self.editor.update(cx, |e, cx| {
-            e.set_page_scroll(page);
-            if let Some(options) = playback {
-                e.set_commit_playback(Some(options), cx);
-            }
-        });
-        if self.pages.has_chrome() {
-            self.pages.attach(&self.editor, cx);
-            self.refresh_page(cx);
-        }
-        let (editor, docs) = (self.editor.clone(), vec![self.doc_id.clone()]);
-        let note = is_note(&self.ws, &self.book, doc_id);
-        self.assist.update(cx, |a, cx| {
-            a.attach(editor, docs, window, cx);
-            a.set_note(note);
-        });
-        self.decor
-            .rebind(&self.ws, &self.book, doc_id, &self.editor, window, cx);
-        if !self.settings.comment_marks_visible {
-            self.decor_layers()
-                .clone()
-                .update(cx, |l, cx| l.set_comment_marks_visible(false, cx));
-        }
-        self.todos = self.find_todos(cx);
-        self.tasks = self.find_tasks(cx);
-        cx.emit(ChapterEditorEvent::TodoMarkers(self.todos.clone()));
-        cx.notify();
-        Ok(())
     }
 
     /// Applies new settings (sizes, spacing, paper width, link appearance, etc.).

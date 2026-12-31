@@ -201,11 +201,6 @@ impl AgentPanel {
             .collect()
     }
 
-    /// The rows of 「引用」 as last read.
-    pub fn reference_rows(&self) -> Option<&[Row]> {
-        self.aside.rows.as_ref().map(|rows| rows.as_slice())
-    }
-
     /// The side chat in the tab shown, or the last one opened.
     pub fn side_chat(&self) -> Option<&Entity<AgentPanel>> {
         let side = |o: &&Opened| matches!(o.what, What::Side(_));

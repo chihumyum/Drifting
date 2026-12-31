@@ -83,11 +83,6 @@ impl MarkPicker {
         self
     }
 
-    /// The field that takes one character (for tests and the bridge).
-    pub fn glyph_field(&self) -> &Entity<TextField> {
-        &self.glyph
-    }
-
     pub fn pick(&mut self, mark: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         self.current = mark.clone();
         (self.on_pick)(mark, window, cx);

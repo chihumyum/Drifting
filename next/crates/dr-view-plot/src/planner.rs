@@ -261,11 +261,6 @@ impl PlotPlanner {
         cx.notify();
     }
 
-    pub fn select_cell(&mut self, row: &str, col: &str, cx: &mut Context<Self>) {
-        self.selected_cell = Some((row.to_owned(), col.to_owned()));
-        cx.notify();
-    }
-
     fn resolved_selected_cell(&self, window: &Window, cx: &App) -> Option<(String, String)> {
         let focused = self.fields.iter().find_map(|(f, a)| match f {
             Field::Cell(r, c) if a.focus_handle(cx).is_focused(window) => {

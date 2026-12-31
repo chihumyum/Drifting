@@ -321,13 +321,6 @@ impl ProjectWriterV3 {
         Ok(self)
     }
 
-    pub fn move_tab(&self, id: &TabId, pos: Option<&PosKey>) -> Result<&Self> {
-        let tabs = self.map.nested("tabs")?;
-        let t = tabs.nested(id.as_str())?;
-        set(&t, "pos", pos)?;
-        Ok(self)
-    }
-
     pub fn remove_tab(&self, id: &TabId) -> Result<&Self> {
         let tabs = self.map.nested("tabs")?;
         if tabs.get(id.as_str()).is_some() {
@@ -530,14 +523,6 @@ impl TemplateWriterV3 {
         set(&v, "description", verb.description.as_str())?;
         set(&v, "target_template", verb.target_template.as_ref())?;
         set(&v, "pos", verb.pos.as_ref())?;
-        Ok(self)
-    }
-
-    pub fn remove_verb(&self, verb_id: &str) -> Result<&Self> {
-        let verbs = self.map.nested("verbs")?;
-        if verbs.get(verb_id).is_some() {
-            verbs.delete(verb_id)?;
-        }
         Ok(self)
     }
 
@@ -1042,15 +1027,6 @@ impl EntriesTreeWriterV3<'_> {
         Ok(trashed)
     }
 
-    /// Reorder direct `LoroTree` children of `parent` (`None` = root) so the
-    /// listed `order` appear at indices `0..order.len()` in that order.
-    pub fn reorder_children(&self, parent: Option<&EntryId>, order: &[EntryId]) -> Result<()> {
-        for (idx, cid) in order.iter().enumerate() {
-            self.move_to_at(cid, parent, idx)?;
-        }
-        Ok(())
-    }
-
     /// Open a writer on an existing entry's metadata.
     pub fn entry(&self, id: &EntryId) -> Result<EntryWriterV3> {
         let t = self.node(id)?;
@@ -1089,13 +1065,6 @@ impl EntriesTreeWriterV3<'_> {
     pub fn move_before(&self, id: &EntryId, before: &EntryId) -> Result<()> {
         self.tree.enable_fractional_index(0);
         self.tree.mov_before(self.node(id)?, self.node(before)?)?;
-        Ok(())
-    }
-
-    /// Move `id` immediately after sibling `after`.
-    pub fn move_after(&self, id: &EntryId, after: &EntryId) -> Result<()> {
-        self.tree.enable_fractional_index(0);
-        self.tree.mov_after(self.node(id)?, self.node(after)?)?;
         Ok(())
     }
 
@@ -2118,15 +2087,6 @@ impl<'a> BookTxnV3<'a> {
             Err(_) => self.entries().create(id, None, "", None, false)?,
         };
         w.restore(old)
-    }
-
-    /// Restore raw entry metadata and owned records from a historical view of
-    /// this document. Applies scoped CRDT diffs, preserving container types,
-    /// unknown nested data and rich-text attributes. Never restores shared
-    /// templates, other entries or timeline views. The caller validates tree
-    /// placement and record ownership first; parent/order remain its plan.
-    pub fn restore_entry_owned_at(&mut self, id: &EntryId, old: &BookViewV3<'_>) -> Result<()> {
-        self.restore_entry_owned_at_except(id, old, &Default::default(), false)
     }
 
     /// [`Self::restore_entry_owned_at`], leaving some of it as it is now:

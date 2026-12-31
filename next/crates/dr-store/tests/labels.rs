@@ -123,9 +123,6 @@ fn old_points_are_pruned_unless_kept() {
         .collect();
     assert!(stored.contains(&(2 * DAY_MS, false)));
     assert!(stored.contains(&(40 * DAY_MS - 1, true)));
-    // A kept point survives later pruning too.
-    lib.prune_history(dr_store::now_ms()).unwrap();
-    assert!(lib.history("node:a").unwrap().iter().any(|l| l.keep));
 }
 
 /// The import's way to store a document (genesis, one `import` commit, a

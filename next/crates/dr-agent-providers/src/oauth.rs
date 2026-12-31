@@ -11,7 +11,6 @@ use base64::Engine;
 use futures::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use tokio::sync::{Mutex, watch};
 
 use crate::credentials::{Credentials, MAX_TOKEN_BYTES, StoredTokens};
@@ -138,13 +137,6 @@ impl std::fmt::Debug for Authorization {
 }
 
 impl Authorization {
-    pub fn catalog_identity(&self) -> String {
-        let mut hash = Sha256::new();
-        hash.update(self.access_token.as_bytes());
-        hash.update([0]);
-        hash.update(self.account_id.as_deref().unwrap_or_default().as_bytes());
-        format!("{:x}", hash.finalize())
-    }
     pub fn apply(&self, request: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
         let request = request
             .bearer_auth(&self.access_token)
@@ -156,16 +148,6 @@ impl Authorization {
             None => request,
         }
     }
-}
-
-/// The old native transport did not send a session header. Keep that wire
-/// contract; session identity remains in M27 rather than an invented header.
-pub fn apply_request_headers(
-    request: reqwest::RequestBuilder,
-    authorization: &Authorization,
-    _session: &str,
-) -> reqwest::RequestBuilder {
-    authorization.apply(request)
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]

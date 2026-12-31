@@ -26,11 +26,6 @@ impl PageEnd {
     pub fn page(&self) -> &PageInfo {
         &self.page
     }
-
-    /// Whether it draws the empty page's hint (removed; always `false`).
-    pub fn shows_hint(&self) -> bool {
-        false
-    }
 }
 
 impl Render for PageEnd {

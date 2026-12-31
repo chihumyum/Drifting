@@ -1651,13 +1651,6 @@ fn saved_template_docs_do_not_interfere_with_books_words_search_events_or_guards
             .is_empty(),
         "project-template docs must never enter text search index"
     );
-    assert!(
-        e.ws()
-            .library()
-            .search_entry_modules(None, None, None, phrase, 10)
-            .unwrap()
-            .is_empty()
-    );
 
     // Book write guards on `live_book` observed BEFORE `project_template.update` remain valid!
     let obs = e.ws().observe(&format!("book:{live_book}")).unwrap();

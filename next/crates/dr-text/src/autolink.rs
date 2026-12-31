@@ -41,8 +41,6 @@ use std::ops::Range;
 
 use aho_corasick::{AhoCorasick, MatchKind};
 
-use dr_doc::prose::{Paragraph, ProseView};
-use dr_model::id::BlockId;
 use dr_model::kind::EntityKind;
 use prose_metrics::is_js_whitespace;
 
@@ -85,16 +83,6 @@ pub struct LinkMatch {
     pub range: Range<usize>,
     /// Index into [`LinkMatcher::names`].
     pub name: usize,
-}
-
-/// A link a document could gain: where, and to what.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SuggestedLink<T> {
-    /// The paragraph's block id (as readers see it).
-    pub block: Option<BlockId>,
-    /// Unicode-scalar range in the whole document.
-    pub range: Range<usize>,
-    pub target: T,
 }
 
 /// Whether `c` is a letter or a digit of the Latin script, which a Latin
@@ -245,61 +233,6 @@ impl<T> LinkMatcher<T> {
     }
 }
 
-impl<T: PartialEq + Clone> LinkMatcher<T> {
-    /// Occurrences in one paragraph that are not already linked to their
-    /// target over their whole length. `link_target` reads the target of an
-    /// existing link the way this matcher's targets are spelled. Ranges are
-    /// in the whole document.
-    pub fn suggest_in(
-        &self,
-        p: &Paragraph,
-        link_target: impl Fn(&dr_model::prose::EntityLink) -> T,
-    ) -> Vec<SuggestedLink<T>> {
-        let text: String = p.runs.iter().map(|r| r.text.as_str()).collect();
-        let found = self.find(&text);
-        if found.is_empty() {
-            return Vec::new();
-        }
-        // Each run's range in the paragraph and its links' targets.
-        let mut runs: Vec<(Range<usize>, Vec<T>)> = Vec::with_capacity(p.runs.len());
-        let mut at = 0usize;
-        for r in &p.runs {
-            let n = r.text.chars().count();
-            runs.push((
-                at..at + n,
-                r.marks.entities.iter().map(&link_target).collect(),
-            ));
-            at += n;
-        }
-        found
-            .into_iter()
-            .filter(|m| {
-                let target = self.target(m);
-                // Linked already when every run under the match links there.
-                !runs
-                    .iter()
-                    .filter(|(r, _)| r.start < m.range.end && m.range.start < r.end)
-                    .all(|(_, links)| links.contains(target))
-            })
-            .map(|m| SuggestedLink {
-                block: p.id.clone(),
-                range: p.range.start + m.range.start..p.range.start + m.range.end,
-                target: self.target(&m).clone(),
-            })
-            .collect()
-    }
-}
+impl<T: PartialEq + Clone> LinkMatcher<T> {}
 
-impl LinkMatcher<LinkTarget> {
-    /// Occurrences in a whole document that are not linked yet.
-    pub fn suggest(&self, view: &ProseView<'_>) -> Vec<SuggestedLink<LinkTarget>> {
-        if self.is_empty() {
-            return Vec::new();
-        }
-        view.paragraphs()
-            .flat_map(|p| {
-                self.suggest_in(&p, |l| LinkTarget::new(l.kind.clone(), l.target.clone()))
-            })
-            .collect()
-    }
-}
+impl LinkMatcher<LinkTarget> {}

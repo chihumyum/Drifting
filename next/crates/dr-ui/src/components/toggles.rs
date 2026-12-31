@@ -17,7 +17,7 @@ use gpui::{
 use crate::{
     anim::{self, Tween},
     fonts::Role,
-    glass::{self, DENSE, GlassState, Kind, Look, Mode, Spec, Tone},
+    glass::{self, DENSE, Kind, Look, Mode, Spec, Tone},
     style::DrStyled,
     theme::Theme,
     tokens::{Easing, Rgb, glass as g},
@@ -389,10 +389,4 @@ impl RenderOnce for ScopeToggle {
                 .on_click(move |_, w, cx| f(!on, w, cx))
         })
     }
-}
-
-/// The rim state of a control, for components that paint more than one
-/// layer over the same glass.
-pub fn rim_state(state: &Entity<GlassState>, cx: &App) -> GlassState {
-    *state.read(cx)
 }

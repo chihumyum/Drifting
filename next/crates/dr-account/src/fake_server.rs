@@ -403,11 +403,6 @@ impl FakeAuthServer {
         self.state.lock().expect("fake state").notices_body = body;
     }
 
-    /// The `refreshAfterSeconds` the notices route answers (`None`: 60).
-    pub fn set_notices_refresh(&self, seconds: Option<Value>) {
-        self.state.lock().expect("fake state").notices_refresh = seconds;
-    }
-
     /// Simulate the browser leg of `/api/auth/oauth-redirect/google?...` and return the
     /// deep-link callback URL `drifting://auth/callback?code=...&nativeState=...`.
     ///

@@ -142,23 +142,6 @@ impl DecorLooks {
         )
     }
 
-    /// An entity link's dry underline: 0.7, under the pointer 0.95.
-    pub fn entity_underline(&self, alive: bool) -> Underline {
-        if alive {
-            Underline::sand(
-                self.textures.underline.clone(),
-                self.entity,
-                Strength::new(0.7, 0.95),
-            )
-        } else {
-            Underline::sand(
-                self.textures.underline.clone(),
-                self.entity_dead,
-                Strength::new(0.5, 0.6),
-            )
-        }
-    }
-
     /// Entity link underline/band under explicit [`crate::settings::LinkAppearance`]
     /// and resolved colour.
     pub fn entity_underline_for(

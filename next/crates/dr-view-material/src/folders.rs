@@ -386,10 +386,6 @@ impl<'a> Tree<'a> {
         reaches(&self.folders, folder, ancestor)
     }
 
-    pub fn has_folder(&self, id: &str) -> bool {
-        self.folders.contains_key(id)
-    }
-
     /// `folder`'s path from the root: 「旧城 / 街区」.
     pub fn path(&self, folder: &str) -> String {
         let mut names = Vec::new();
@@ -611,26 +607,6 @@ pub fn move_asset_at(
             book: book.to_owned(),
             id: asset_id,
             folder: folder.map(str::to_owned),
-            index,
-        },
-    )
-    .map(|_| ())
-}
-
-/// Moves a single folder into `parent` at `index` (manual drag reorder).
-pub fn move_folder_at(
-    lib: &Library,
-    book: &str,
-    id: &str,
-    parent: Option<&str>,
-    index: Option<usize>,
-) -> Result<(), String> {
-    run::<AssetFolderMove>(
-        lib,
-        AssetFolderMoveIn {
-            book: book.to_owned(),
-            id: id.to_owned(),
-            parent: parent.map(str::to_owned),
             index,
         },
     )

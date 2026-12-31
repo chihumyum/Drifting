@@ -103,24 +103,3 @@ fn a_write_keeps_the_coordinates_of_an_entry_the_book_does_not_have() {
     assert_eq!(all[&format!("{ideas}/board")][&group], (5.0, 6.0));
     assert_eq!(all[&format!("{group}/board")][&inside], (5.0, 6.0));
 }
-
-/// DX 13: dr-store knows the layout document's kind like the other two
-/// documents beside a book.
-#[test]
-fn the_store_knows_the_kind_of_every_document_beside_a_book() {
-    let e = env();
-    let b = e.book();
-    let docs = e.ws().library().docs(Some(&b), None).unwrap();
-    for prefix in ["book:", "stats:", "checkpoints:", "layout:"] {
-        let d = docs
-            .iter()
-            .find(|d| d.doc_id.starts_with(prefix))
-            .unwrap_or_else(|| panic!("no {prefix} document"));
-        assert!(
-            dr_store::index::is_known_doc_kind(&d.kind),
-            "{} is stored as {:?}",
-            d.doc_id,
-            d.kind
-        );
-    }
-}

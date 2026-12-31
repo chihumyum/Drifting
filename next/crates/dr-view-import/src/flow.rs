@@ -149,8 +149,6 @@ pub struct Done {
     /// Not every book is in: what was written waits in a library of its own,
     /// which is taken up, and its books show, once the rest are too.
     pub unfinished: bool,
-    /// The device took over the 0.1 library's installation id.
-    pub identity_adopted: bool,
     /// The 0.1 settings that are not as they were ([`crate::carry`]).
     pub settings: Vec<SharedString>,
     pub total_ms: f64,
@@ -1237,7 +1235,6 @@ impl LegacyImport {
                     left: picked.left.clone(),
                     cancelled: false,
                     unfinished: false,
-                    identity_adopted: false,
                     settings: Vec::new(),
                     total_ms: 0.0,
                 });
@@ -1705,7 +1702,6 @@ fn summary(
         left: picked.left.clone(),
         cancelled: receipt.cancelled,
         unfinished: false,
-        identity_adopted: receipt.installation_id_adopted,
         settings: Vec::new(),
         total_ms,
     }

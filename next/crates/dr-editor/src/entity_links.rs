@@ -346,16 +346,6 @@ impl NameIndex {
         rows.truncate(limit);
         rows.into_iter().map(|(_, n, t, g)| (n, t, g)).collect()
     }
-
-    /// Whether an element is called `name` exactly (case-insensitive), for
-    /// the picker's 「创建要素」 row.
-    pub fn has_element_named(&self, name: &str) -> bool {
-        let name = name.to_lowercase();
-        self.matcher
-            .names()
-            .iter()
-            .any(|n| n.target.kind == EntityKind::Element && n.name.to_lowercase() == name)
-    }
 }
 
 /// The entity-link runs of a paragraph (adjacent spans of one target
@@ -726,7 +716,6 @@ mod tests {
             Some("码头"),
             "elements first"
         );
-        assert!(ix.has_element_named("约格") && !ix.has_element_named("约"));
     }
 
     #[test]

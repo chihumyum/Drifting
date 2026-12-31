@@ -77,14 +77,6 @@ impl Outline {
     pub fn has_acts(&self) -> bool {
         !self.acts.is_empty()
     }
-
-    /// The act's name, untitled acts included as stored.
-    pub fn act_name(&self, id: &str) -> Option<&str> {
-        self.acts
-            .iter()
-            .find(|a| a.id == id)
-            .map(|a| a.name.as_str())
-    }
 }
 
 /// The chapters a whole-book export includes: all but the discarded ones.
@@ -125,7 +117,6 @@ pub struct Options {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Labels {
     pub untitled_chapter: String,
-    pub untitled_act: String,
     /// The built-in option values of a choice field (`finished`,
     /// `drifting`, …) as the field shows them in the interface
     /// (`dr_view_elements::fields::v3::option_label`); an author's own

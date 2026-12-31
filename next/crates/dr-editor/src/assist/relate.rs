@@ -471,11 +471,6 @@ impl Assist {
         self.relate.index.clone()
     }
 
-    /// The book's relations and live entries as the layer read them.
-    pub fn relation_book(&mut self) -> Option<Rc<Index>> {
-        self.relation_index()
-    }
-
     /// What the layer drew last frame.
     pub fn relation_drawn(&self) -> Option<&Drawn> {
         self.relate.drawn.as_ref()

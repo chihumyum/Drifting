@@ -20,19 +20,6 @@ pub const BUNDLED_SANS: &str = "Drifting Sans";
 pub const BUNDLED_SERIF: &str = "Drifting Serif";
 pub const BUNDLED_MONO: &str = "Sarasa Mono SC";
 
-/// Every bundled font file that `bundle-windows.ps1` / `drifting.nsi` and
-/// `bundle-mac` place in the application's `fonts/` directory.
-pub const BUNDLED_FACES: [&str; 8] = [
-    "DriftingSans-Regular.ttf",
-    "DriftingSans-Medium.ttf",
-    "DriftingSans-SemiBold.ttf",
-    "DriftingSerif-Regular.ttf",
-    "DriftingSerif-Bold.ttf",
-    "DriftingSerif-Italic.ttf",
-    "DriftingSerif-BoldItalic.ttf",
-    "SarasaMonoSC-Regular.ttf",
-];
-
 /// Logical typography roles matching `dr_ui::fonts::Role`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FontRole {

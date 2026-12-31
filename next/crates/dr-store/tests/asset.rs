@@ -114,13 +114,6 @@ fn import_variants_remove_and_collect() {
         .is_err()
     );
     assert_eq!(lib.assets_of_book("book-1").unwrap().len(), 3);
-    assert_eq!(
-        lib.find_asset_by_sha256("book-1", &r.sha256)
-            .unwrap()
-            .unwrap()
-            .asset_id,
-        "asset-1"
-    );
 
     // An import another (dead) process left behind is collected; a
     // directory without a marker is never collected (0.1 semantics).

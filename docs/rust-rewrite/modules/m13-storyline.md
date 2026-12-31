@@ -42,10 +42,6 @@
 | 往下滚到章节模版和章节序列（截图程序先给「钟楼」写了一份章节模版：两个 H2 和一句正文） | [storyline-sequence-light](m13/storyline-sequence-light.png) | [storyline-sequence-dark](m13/storyline-sequence-dark.png) |
 | ⋯ 删除故事线 | [storyline-delete-light](m13/storyline-delete-light.png) | [storyline-delete-dark](m13/storyline-delete-dark.png) |
 
-```bash
-cargo run -p dr-view-elements --features capture --example elements-capture -- ../docs/rust-rewrite/modules
-```
-
 ## 对照旧版
 
 | 旧版 | 新版 |

@@ -158,24 +158,6 @@ pub mod book {
     pub const FACTS: &str = "facts";
     pub const MEMORY: &str = "memory";
     pub const WRITING_DAYS: &str = "writing_days";
-
-    /// Root maps of the form "id → entity map".
-    pub const ENTITY_MAPS: &[&str] = &[
-        NODES,
-        ACTS,
-        STORYLINES,
-        CATEGORIES,
-        ELEMENTS,
-        PATCHES,
-        RELATION_TYPES,
-        RELATIONS,
-        TIME_PINS,
-        PLOT_GRIDS,
-        COMMENTS,
-        MATERIALS,
-        ASSETS,
-        MEMORY,
-    ];
 }
 
 /// Root containers of the universal kernel v3 book document (`kernel-v3.md`).
@@ -202,21 +184,6 @@ pub mod book_v3 {
     /// `project.skills_off`: Skill id → `true` for each imported Skill this
     /// book turned off (`skills.md` §3); a Skill not named is on.
     pub const SKILLS_OFF: &str = "skills_off";
-
-    /// Root maps of the form "id → entity map" in v3.
-    pub const ENTITY_MAPS: &[&str] = &[
-        TEMPLATES,
-        MEMBERSHIPS,
-        TIMELINE_VIEWS,
-        PATCHES,
-        PLOT_GRIDS,
-        RELATION_TYPES,
-        RELATIONS,
-        COMMENTS,
-        ASSETS,
-        ASSET_FOLDERS,
-        MEMORY,
-    ];
 }
 
 /// Root containers of the documents beside a book: `stats:<book>` has

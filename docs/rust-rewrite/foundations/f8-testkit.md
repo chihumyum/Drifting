@@ -495,7 +495,7 @@ cargo drifting app quit
   对同一隔离进程验证伪造令牌被拒绝、合法握手和 v3 状态，输出不含令牌的凭据。
   该脚本只放在 `script/`；`scenarios/` 的每个文件都必须通过原有 JSON 场景解析契约。
   首轮误放在场景目录的解析失败保留于 `bridge-final-test.log`，移位后重新跑全套。
-- **读编辑器**：章节、构想、要素等正文页和通览全书都是 `dr-editor` 的编辑器，放在 `Workspace::editors` 里（`PageView::Doc` 或 `Book`），用 `page_view(&Target)` 拿到。换页时外壳自己把键盘交给当前页的编辑器（`focus_page`），所以 `nav.open` 之后直接 `input.type` 就进编辑器。正文外面那一圈（章首章末、要素页头）是 `pages::add_page_chrome` 挂进来的视图，调试桥从 `dr-view-page`、`dr-view-elements` 留的入口去读。
+- **读编辑器**：章节、构想、要素等正文页和通览全书都是 `dr-editor` 的编辑器，放在 `Workspace::editors` 里（`PageView::Doc` 或 `Book`），用 `page_view(&Target)` 拿到。换页时外壳自己把键盘交给当前页的编辑器（`focus_page`），所以 `nav.open` 之后直接 `input.type` 就进编辑器。正文外面那一圈（章首章末、要素页头）是各页自己的视图，调试桥从 `dr-view-page`、`dr-view-elements` 留的入口去读。
 - **两个 crate**：
   - `dr-debug-protocol`（平台层，不依赖 GPUI）：线上格式、连接文件在哪、令牌握手、阻塞的客户端、不带 GPUI 的监听线程，以及 profile 的规则。`dr-cli` 和 xtask 用它；
   - `dr-debug-bridge`（界面层）：把请求交到 GPUI 的主线程，实现上面的方法。读外壳只走 dr-shell 的公开接口。

@@ -229,12 +229,6 @@ impl DriftingExtension {
         }
     }
 
-    /// Turns the Markdown input rules on or off.
-    pub fn with_markdown(mut self, on: bool) -> DriftingExtension {
-        self.markdown = on;
-        self
-    }
-
     /// Forgets cached link targets (the book changed, or the author's
     /// setting did).
     pub fn invalidate(&self) {
@@ -344,14 +338,6 @@ impl DriftingExtension {
         self.dry_underline.set(on);
     }
 
-    /// The book's TODOs and whether each is done; whether anything changed.
-    pub fn set_todos(&self, todos: std::collections::HashMap<String, bool>) -> bool {
-        let mut held = self.todos.borrow_mut();
-        let changed = *held != todos;
-        *held = todos;
-        changed
-    }
-
     /// Whether a link's target still exists (cached until [`Self::invalidate`]).
     pub fn alive(&self, kind: &EntityKind, id: &str) -> bool {
         self.is_alive(kind, id)
@@ -458,19 +444,6 @@ impl ProseExtension for DriftingExtension {
             ExtensionMode::Comment => crate::rules::comment_rule(typed),
         }
     }
-}
-
-/// Optional v3 module endpoint. Reading it does not change the legacy encoder.
-pub fn link_module(value: &LoroValue) -> Option<String> {
-    let LoroValue::Map(map) = value else {
-        return None;
-    };
-    let LoroValue::String(module) = map.get("module")? else {
-        return None;
-    };
-    dr_model::v3::ModuleId::parse(module.as_str())
-        .ok()
-        .map(|m| m.to_string())
 }
 
 /// The G1 host supplies navigation without coupling the editor to the shell.

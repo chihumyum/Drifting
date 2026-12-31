@@ -2028,10 +2028,6 @@ pub const COLUMN_MAX: f32 = 760.0;
 pub const COLUMN_INSET: f32 = 40.0;
 /// Above each section's name.
 pub const SECTION_GAP: f32 = 26.0;
-/// A section's slip: 4 px above what is on it, 6 under, the slip's 18 at
-/// the sides.
-pub const SLIP_PAD_TOP: f32 = 4.0;
-pub const SLIP_PAD_BOTTOM: f32 = 6.0;
 /// A row's name column, and from it to the control: the same at any
 /// window width (a longer name wraps inside the column).
 pub const NAME_W: f32 = 200.0;

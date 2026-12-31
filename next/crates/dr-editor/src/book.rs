@@ -1299,12 +1299,6 @@ impl BookEditor {
             .find_map(|s| s.doc.as_deref().filter(|d| self.chapter_of(d).is_some()))
     }
 
-    /// Whether this Read-through view's paint layers hold a resolved prose
-    /// anchor for `comment_id` (open or resolved).
-    pub fn has_comment_anchor(&self, comment_id: &str, cx: &App) -> bool {
-        self.decor.layers().read(cx).has_comment(comment_id)
-    }
-
     /// Whether chapter `doc` inside this Read-through view holds a resolved
     /// prose anchor for `comment_id` (open or resolved).
     pub fn has_comment_anchor_in(&self, doc: &str, comment_id: &str, cx: &App) -> bool {
@@ -1319,35 +1313,6 @@ impl BookEditor {
         };
         self.editor
             .update(cx, |e, cx| e.jump_to_chapter(chapter, window, cx));
-        true
-    }
-
-    /// Shows line `line` (1-based) of chapter `doc`'s Markdown projection, as
-    /// a position link names it: paragraph N starts at line 2N + 1. The
-    /// paragraph goes to the top of the view, with the caret at its start.
-    pub fn reveal_line(
-        &mut self,
-        doc: &str,
-        line: usize,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let Some(chapter) = self.chapter_of(doc) else {
-            return false;
-        };
-        let paragraph = line.saturating_sub(1) / 2;
-        self.editor.update(cx, |e, cx| {
-            let doc = &e.book().chapters[chapter].doc;
-            let paragraph = paragraph.min(doc.visible_lines().saturating_sub(1));
-            let at = doc.line_start(paragraph);
-            let item = e.book().line_item(chapter, paragraph);
-            e.select(chapter, at..at, window, cx);
-            e.list_state().scroll_to(ListOffset {
-                item_ix: item,
-                offset_in_item: px(0.),
-            });
-            cx.notify();
-        });
         true
     }
 

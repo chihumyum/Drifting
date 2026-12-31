@@ -6,30 +6,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{Result, WsError};
 
-/// A name unique among `taken` (trimmed, case-insensitive): `base`, else
-/// `base 2`, `base 3`, … (the old `makeUniqueNodeTitle`). An empty base
-/// becomes `fallback`. Interface and Agent alike (`TITLE-SUFFIX`,
-/// `DIV-DUP-TITLE`, `DIV-DUP-CATEGORY`).
-pub fn unique_name<'a>(
-    base: &str,
-    fallback: &str,
-    taken: impl IntoIterator<Item = &'a str>,
-) -> String {
-    let base = match base.trim() {
-        "" => fallback.trim(),
-        b => b,
-    };
-    let taken: std::collections::HashSet<String> =
-        taken.into_iter().map(|t| t.trim().to_lowercase()).collect();
-    if !taken.contains(&base.to_lowercase()) {
-        return base.to_string();
-    }
-    (2u64..)
-        .map(|i| format!("{base} {i}"))
-        .find(|c| !taken.contains(&c.to_lowercase()))
-        .expect("an unused suffix exists")
-}
-
 /// Where to put something in an ordered list.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -106,14 +82,6 @@ pub fn frontiers_from_hex(s: &str) -> Result<loro::Frontiers> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn names_get_suffixes() {
-        assert_eq!(unique_name("Ch", "Untitled", ["a"]), "Ch");
-        assert_eq!(unique_name(" ch ", "Untitled", ["CH"]), "ch 2");
-        assert_eq!(unique_name("ch", "Untitled", ["ch", "Ch 2"]), "ch 3");
-        assert_eq!(unique_name("  ", "Untitled", ["untitled"]), "Untitled 2");
-    }
 
     #[test]
     fn positions_land_between_neighbours() {

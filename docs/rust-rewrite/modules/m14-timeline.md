@@ -195,10 +195,6 @@
 | 幕签的悬停卡 | [timeline-card-act-light](m14/timeline-card-act-light.png) | [timeline-card-act-dark](m14/timeline-card-act-dark.png) |
 | 时间钉的悬停卡（叙事时） | [timeline-card-pin-light](m14/timeline-card-pin-light.png) | [timeline-card-pin-dark](m14/timeline-card-pin-dark.png) |
 
-```bash
-cargo run -p dr-view-timeline --features capture --example timeline-capture -- ../docs/rust-rewrite/modules
-```
-
 ## 对照旧版
 
 | 旧版 | 新版 |

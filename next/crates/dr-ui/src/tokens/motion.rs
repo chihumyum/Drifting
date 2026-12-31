@@ -108,8 +108,6 @@ pub const KEYBOARD: Motion = Motion::new(ms(280), Easing::new(0.26, 0.18, 0.12, 
 /// Heavy-ice push: a whole block of content is pushed away for another,
 /// slow to start, then fast (a sidebar's panels, the Panel Tab square).
 pub const PUSH: Motion = Motion::new(ms(265), Easing::new(0.8, 0.0, 0.66, 1.0));
-/// The arriving block's outline fades this long after it lands.
-pub const PUSH_OUTLINE_FADE: Duration = ms(340);
 
 /// The page turn: the next page dissolves in, in place, over the one in
 /// front, which stays whole underneath until it is covered.
@@ -161,13 +159,8 @@ pub mod glass {
     pub const BLEED: Duration = ms(240);
     pub const SETTLE: Duration = ms(280);
     pub const PRESS: Duration = ms(40);
-    pub const DRIFT_LAP: Duration = ms(15_000);
     /// Glass waiting on the app drifts faster (`--motion-glass-loading`).
     pub const LOADING_LAP: Duration = ms(2400);
-    pub const FLOW_FADE: Duration = ms(320);
-    /// A press this long before a selection lands counts as the press that
-    /// made it, so the press goes straight into the selected state.
-    pub const PRESS_WINDOW: Duration = ms(1500);
 }
 
 /// Water wave: a selection flows from the old item to the new one, taking a
@@ -225,11 +218,8 @@ pub mod sand {
     use super::*;
 
     pub const DRAW: Duration = ms(380);
-    pub const DRAW_PER_LINE: Duration = ms(120);
     pub const FADE: Duration = ms(300);
     pub const SHIFT: Duration = ms(240);
-    /// A sand seal arriving (`sand-arrive`): fades in from 0.8×.
-    pub const ARRIVE: Duration = ms(340);
     /// A readout's stroke fades in and slides to a new length.
     pub const READOUT_IN: Duration = ms(240);
     pub const READOUT_SLIDE: Duration = ms(250);
@@ -255,10 +245,6 @@ pub mod dwell {
     /// The loading mark's fade-in and its lap.
     pub const LOADING_FADE: Duration = ms(160);
     pub const LOADING_LAP: Duration = ms(900);
-    /// How long leaving a collapsed choice and its list waits before folding.
-    pub const OPTIONS_CLOSE: Duration = ms(160);
-    /// A notification pill stays this long before it fades.
-    pub const TOAST: Duration = ms(4000);
     /// How long the tab dock stays open after the pointer leaves it before
     /// its pills fold back into marks (`DOCK_COLLAPSE_DELAY_MS`).
     pub const DOCK_COLLAPSE: Duration = ms(260);

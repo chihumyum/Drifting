@@ -1345,7 +1345,6 @@ fn bookless_project_hides_words_and_heatmap_and_shows_recent_entries_on_shelf_an
         })
     });
     cx.update(|window, cx| {
-        projects.update(cx, |p, cx| p.widen_immediately(&slow, cx));
         window.refresh();
         window.draw(cx).clear(cx);
     });

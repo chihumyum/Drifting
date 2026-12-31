@@ -49,17 +49,6 @@ pub fn grouped_signed(n: i64, locale: Locale) -> String {
     if n < 0 { format!("-{digits}") } else { digits }
 }
 
-/// The 0.1 client's cell count (`formatWordCount`): 521, 1.2k, 2.0k, 12k.
-/// Preserves its locale-independent lower-case suffix; use [`compact`]
-/// for localized compact totals.
-pub fn compact_words(n: u64) -> String {
-    match n {
-        0..=999 => n.to_string(),
-        1000..=9999 => format!("{:.1}k", n as f64 / 1000.0),
-        _ => format!("{}k", (n as f64 / 1000.0).round() as u64),
-    }
-}
-
 /// One decimal at most, trailing zero dropped, the language's decimal mark.
 fn one_decimal(value: f64, locale: Locale) -> String {
     let rounded = (value * 10.0).round() / 10.0;
@@ -147,25 +136,6 @@ mod tests {
             grouped_signed(i64::MAX, Locale::En),
             "9,223,372,036,854,775,807"
         );
-    }
-
-    #[test]
-    fn cell_counts_preserve_the_legacy_thresholds_and_suffix() {
-        for (value, expected) in [
-            (0, "0"),
-            (521, "521"),
-            (999, "999"),
-            (1000, "1.0k"),
-            (1234, "1.2k"),
-            (2000, "2.0k"),
-            (9999, "10.0k"),
-            (10_000, "10k"),
-            (12_345, "12k"),
-            (12_500, "13k"),
-            (1_000_000, "1000k"),
-        ] {
-            assert_eq!(compact_words(value), expected);
-        }
     }
 
     #[test]

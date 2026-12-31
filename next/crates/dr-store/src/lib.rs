@@ -43,7 +43,6 @@
 //! genesis closure of [`OpenDoc::CreateIfMissing`] and the deriver.
 
 pub mod agent;
-pub mod archive;
 pub mod asset;
 pub mod backup;
 mod catch_up;
@@ -74,8 +73,8 @@ pub use holder::{
 };
 pub use identity::Device;
 pub use library::{
-    CloseRefused, CompactStats, CompactionPolicy, DocActivity, DocHead, DocInfo, EpochChange,
-    Library, LibraryOptions, LibraryPaths, LoadStats, LocalTx, MOVED_ASIDE, OpenDoc, SET_ASIDE_DIR,
+    CloseRefused, CompactStats, CompactionPolicy, DocHead, DocInfo, EpochChange, Library,
+    LibraryOptions, LibraryPaths, LoadStats, LocalTx, MOVED_ASIDE, OpenDoc, SET_ASIDE_DIR,
     Settlement, StoredUpdate, ValidateImport,
 };
 pub use local_book::LocalBook;

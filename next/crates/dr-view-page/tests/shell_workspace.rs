@@ -1213,9 +1213,13 @@ fn the_corner_sets_the_status_and_immersive_writing_keeps_only_the_paper(cx: &mu
         ws.open(first.clone(), Open::KEEP, cx);
     });
     open_editor(&view, cx, &first);
-    let doc = dr_shell::book::doc_of(&first).unwrap();
     let lib = view.read_with(cx, |ws, _| ws.library.as_ref().unwrap().clone());
-    dr_editor::page::set_finished(&lib, &book, &doc, true).unwrap();
+    lib.call(
+        &dr_workspace::Actor::User,
+        "module.set_field",
+        json!({"book": book, "entry": id.as_str(), "module": "mod-fields", "field": "status", "value": "finished"}),
+    )
+    .unwrap();
     wait_for(&view, cx, |ws| {
         ws.book
             .v3()

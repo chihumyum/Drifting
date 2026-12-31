@@ -1101,26 +1101,6 @@ impl Entry {
             .collect()
     }
 
-    /// The `kv` module rows visible under the entry's active template (or all
-    /// stored `kv` modules if the template is missing).
-    pub fn visible_kv<'a>(
-        &'a self,
-        templates: &'a BTreeMap<EntryTemplateId, EntryTemplate>,
-    ) -> BTreeMap<&'a ModuleId, &'a [KvEntry]> {
-        let Some(tpl) = self.effective_template(templates) else {
-            return self.kv.iter().map(|(k, v)| (k, v.as_slice())).collect();
-        };
-        let mut out = BTreeMap::new();
-        for m in &tpl.modules {
-            if m.kind == ModuleKind::KeyValue
-                && let Some(rows) = self.kv.get(&m.id)
-            {
-                out.insert(&m.id, rows.as_slice());
-            }
-        }
-        out
-    }
-
     /// The `media` module items visible under the entry's active template (or all
     /// stored `media` modules if the template is missing).
     pub fn visible_media<'a>(

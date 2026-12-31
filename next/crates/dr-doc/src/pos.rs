@@ -149,11 +149,6 @@ impl TextPos {
     }
 }
 
-/// Convert `value` from one unit to another within `s`.
-pub fn convert_in_str(s: &str, from: Unit, value: usize, to: Unit) -> Result<usize, PosError> {
-    TextPos::in_str(s, from, value).map(|p| p.get(to))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -217,7 +212,6 @@ mod tests {
                 len: 5
             })
         );
-        assert_eq!(convert_in_str(S, Unit::Utf16, 4, Unit::Utf8), Ok(8));
     }
 
     #[test]

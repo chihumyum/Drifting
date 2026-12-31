@@ -112,7 +112,7 @@
 | `legacy` | 退役取值到 v2 的映射（导入用）：`copilot` → `api` / `ai`、`converted` → `resolved`、`library_item` → `material`、批注动作只留 `start_agent_task` | 稳定 |
 | `book` | 每类实体一个记录：`BookMeta`、`Node`、`Act`、`Storyline`、`Category`、`Element`、`Patch`、`RelationType`、`Relation`、`TimePin`、`PlotGrid`、`Comment`、`Material`、`Asset`、`DriftGroup`、`MaterialFolder`、`Memory`、`WritingDay`、`KvEntry`；`EntityRef`、`EncodedAnchor`、`BlockSnapshot`、`MaterialRegion`、`TodoProjection`；`canonical_symmetric`、`normalize_relation_type_name`、`element_name_key`；`BookMeta::word_target` / `daily_word_target`（默认 120000 / 1500，0 是关掉）；`PLOT_DEFAULT_CELL`（184 × 96）、`PLOT_DEFAULT_LINES`（3） | 字段稳定；记录里会加便利方法 |
 | `prose` | `BlockAttrs`（H1/H2/H3、引用、缩进 0–8、对齐、分隔线，笔记的列表 / 任务 / 代码块 / 提示框）、`InlineMarks`、`InlineStyle`、`EntityLink`、`Heading` | 稳定 |
-| `order` | `cmp_order`（坐标、缺的排最后、平局按 id）、`chapter_order_after`（照搬旧版插章规则）、`act_segments` / `act_index_for_order`（幕按分界）、`needs_spread`、`CHAPTER_ORDER_STRIDE` | 稳定 |
+| `order` | `cmp_order`（坐标、缺的排最后、平局按 id）、`CHAPTER_ORDER_STRIDE` | 稳定 |
 | `origin` | `Origin`：`user` / `agent:<会话>/<轮>` / `mirror` / `sync` / `import` / `genesis` / `repair`；`commit_message()`：Agent、Markdown 文件夹、导入的提交带提交信息，作者自己的不带；`UNDO_EXCLUDED_ORIGIN_PREFIXES`（第五轮加了 `user:command`）；`COMMAND_ORIGIN = "user:command"`（和 `dr_store::COMMAND_ORIGIN` 同一个字符串；不是 `Origin`，模型层的命令就是作者的写入） | 稳定 |
 | `time` | `Timestamp`（秒）、`Day`（`YYYY-MM-DD`，校验闰年） | 稳定 |
 | `check` | 命令层用的判断：`non_empty_name`、`relation_type_definition`、`relation_ends`、`comment_target`、`patch_source`、`material_payload`、`asset_shape`、`plot_cell_size`；违反时返回不变量 id | 可能变（F3 会加） |

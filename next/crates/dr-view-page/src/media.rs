@@ -294,13 +294,6 @@ impl MediaModule {
         self.meta.get(asset_id)
     }
 
-    pub fn picker_assets(&self) -> Vec<String> {
-        self.filtered_picker_assets()
-            .into_iter()
-            .map(|a| a.id)
-            .collect()
-    }
-
     pub fn reload(&mut self, cx: &mut Context<Self>) {
         if self.reading {
             self.stale = true;

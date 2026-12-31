@@ -129,17 +129,6 @@ pub fn card_element(facts: &CardFacts) -> AnyElement {
     card_body(facts, Vec::new(), Vec::new())
 }
 
-/// [`card_element_in`] with `actions` as the card's last rows (an entry
-/// link's 「建关系」, `kernel-v5.md` §19). A file link's card has none.
-pub fn card_element_with(
-    facts: &CardFacts,
-    actions: Vec<AnyElement>,
-    window: &Window,
-    cx: &App,
-) -> AnyElement {
-    card_element_with_sections(facts, actions, Vec::new(), window, cx)
-}
-
 pub(crate) fn card_element_with_sections(
     facts: &CardFacts,
     actions: Vec<AnyElement>,

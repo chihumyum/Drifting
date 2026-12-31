@@ -276,12 +276,3 @@ pub fn export_path(lib: Workspace, book: String, to: impl Into<Destination>, cx:
     })
     .detach();
 }
-
-/// Whether `path` names a project file: `.driftingproject`, or the
-/// `.driftingbook` it was called before.
-pub fn is_book_file(path: &Path) -> bool {
-    path.extension().is_some_and(|e| {
-        e.eq_ignore_ascii_case(book_file::EXTENSION)
-            || e.eq_ignore_ascii_case(book_file::LEGACY_EXTENSION)
-    })
-}

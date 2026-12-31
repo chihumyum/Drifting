@@ -65,10 +65,9 @@ fn origins_survive_compaction_in_loro_commit_messages() {
         lib.updates_since("node:a", 0).unwrap().is_empty(),
         "rows are gone"
     );
-    let activity = lib.activity_since(start).unwrap();
-    assert_eq!(activity.len(), 1);
-    let messages: Vec<Option<&str>> = activity[0]
-        .changes
+    let changes =
+        dr_store::history::changes_since(&lib.load_copy("node:a").unwrap(), start.div_euclid(1000));
+    let messages: Vec<Option<&str>> = changes
         .iter()
         .filter(|c| c.timestamp > 0)
         .map(|c| c.message.as_deref())
@@ -77,18 +76,7 @@ fn origins_survive_compaction_in_loro_commit_messages() {
         assert!(messages.contains(&m), "{m:?} in {messages:?}");
     }
     let me = lib.peer_for("node:a").unwrap();
-    assert!(
-        activity[0]
-            .changes
-            .iter()
-            .any(|c| c.peer == me && c.message.is_none())
-    );
-    assert_eq!(lib.docs_changed_since(start).unwrap(), ["node:a"]);
-    assert!(
-        lib.docs_changed_since(dr_store::now_ms() + 60_000)
-            .unwrap()
-            .is_empty()
-    );
+    assert!(changes.iter().any(|c| c.peer == me && c.message.is_none()));
 }
 
 #[test]

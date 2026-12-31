@@ -130,7 +130,7 @@
 **代码。**
 
 - `next/crates/dr-account/src/notices.rs`：解析和约束（`parse_account_notices`、`notice_link`、长度和条数上限）、`AccountService::read_notices` / `mark_notices_read`（没配服务、没会话时不发请求）。`client.rs` 的 `HostedClient::get_notices` / `mark_notices_read`：限着大小读回包，失败只带状态码。
-- `next/crates/dr-account/src/fake_server.rs`：假服务的两条公告路由，照上面的契约（只给本账号的、已读线只升不降），测试用 `publish_notice`、`withdraw_notice`、`notice_read_through`、`set_notices_supported`（404）、`set_notices_failure`（如 500）、`set_notices_body`（原样回一段坏的或超大的字节）、`set_notices_refresh` 和 `requests_to`（某条路收到几次请求）。
+- `next/crates/dr-account/src/fake_server.rs`：假服务的两条公告路由，照上面的契约（只给本账号的、已读线只升不降），测试用 `publish_notice`、`withdraw_notice`、`notice_read_through`、`set_notices_supported`（404）、`set_notices_failure`（如 500）、`set_notices_body`（原样回一段坏的或超大的字节）和 `requests_to`（某条路收到几次请求）。
 - `next/crates/dr-view-account/src/notices.rs`：什么时候读、放进通知中心、已读线、删掉的记在本机；`init` 在配了服务时装上，`apply_account_state` 末尾告诉它账号变了。
 - `next/crates/dr-shell/src/notifications.rs`：`Source::PersonalNotice`；`workspace/mod.rs`：通知中心关上时也读。
 

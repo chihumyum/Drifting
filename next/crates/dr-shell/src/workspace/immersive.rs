@@ -55,8 +55,6 @@ use crate::{Services, Settings};
 
 /// The top band that brings the traffic lights and the tab dots back.
 pub const REVEAL_TOP: f32 = 56.0;
-/// The exit's reach: it comes out with the pointer this near.
-pub const EXIT_REACH: f32 = 48.0;
 /// The exit's corner box (the button, its reach, the words beside it).
 const EXIT_BOX: (f32, f32) = (176.0, 104.0);
 

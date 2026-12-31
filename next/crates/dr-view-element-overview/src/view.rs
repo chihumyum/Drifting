@@ -86,7 +86,6 @@ pub struct ElementCarryDrag {
     pub element_id: String,
     pub element_name: String,
     pub color: Option<Rgb>,
-    pub from_island_id: String,
 }
 
 impl Render for ElementCarryDrag {
@@ -804,10 +803,6 @@ impl ElementOverview {
         self.isle_focus.as_deref()
     }
 
-    pub fn focused_island(&self) -> Option<&str> {
-        self.isle_island.as_deref()
-    }
-
     /// Whether the card or the sheet is showing (the shared card's mode).
     pub fn island_mode(&self, cx: &gpui::App) -> PeekMode {
         self.peek.read(cx).mode()
@@ -836,10 +831,6 @@ impl ElementOverview {
 
     pub fn cooccurrences(&self) -> &EntryCooccurrenceGraph {
         &self.cooccurrences
-    }
-
-    pub fn reload_all(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
-        self.reload_all_headless(cx);
     }
 
     pub(crate) fn reload_all_headless(&mut self, cx: &mut Context<Self>) {
@@ -2192,7 +2183,6 @@ impl ElementOverview {
                         element_id: el_id.clone(),
                         element_name: el_name.clone(),
                         color: Some(card_color),
-                        from_island_id: isl_id.clone(),
                     };
 
                     let is_origin = self.relation_source.as_deref() == Some(element.id.as_str());

@@ -190,7 +190,11 @@ fn chrome_reads_and_writes_v3_roles(cx: &mut TestAppContext) {
     assert_eq!(page.kind, dr_editor::page::PageKind::Chapter);
     assert!(page.storyline.is_some());
     assert!(dr_editor::page::set_synopsis(&e.ws, &e.book, &doc, "G1").unwrap());
-    dr_editor::page::set_finished(&e.ws, &e.book, &doc, true).unwrap();
+    call(
+        &e.ws,
+        "module.set_field",
+        json!({"book": e.book, "entry": e.entry, "module": "mod-fields", "field": "status", "value": "finished"}),
+    );
     assert_eq!(
         dr_editor::page::rename(&e.ws, &e.book, &doc, "  Title  ").unwrap(),
         Some("Title".into())
@@ -671,20 +675,6 @@ fn custom_template_folio_chrome_color_and_secondary_prose(cx: &mut TestAppContex
     assert_eq!(info.template_name, "幕间");
     assert!(!info.has_synopsis);
     assert!(!info.has_status);
-
-    let next_doc =
-        dr_editor::page::new_chapter_after(&e.ws, &e.book, &primary_doc, "下一节").unwrap();
-    let next_id = next_doc
-        .strip_prefix("body:")
-        .unwrap()
-        .split('/')
-        .next()
-        .unwrap();
-    assert_eq!(
-        call(&e.ws, "entry.get", json!({"book": e.book, "id": next_id}))["template"],
-        "custom-interlude",
-        "creating next manuscript sibling preserves the entry's custom template"
-    );
 
     // Secondary in-book prose and non-book `mod-description` do not mount duplicate folio chrome.
     let (secondary_view, vcx2) = open(&mut vcx1.cx.clone(), &e, "mod-notes");

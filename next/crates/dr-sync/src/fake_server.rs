@@ -41,7 +41,6 @@ pub struct SeenRequest {
     /// `usage`.
     pub route: String,
     pub query: String,
-    pub body_bytes: u64,
 }
 
 /// The code that deletes the synthetic account (no mail goes out here).
@@ -181,18 +180,6 @@ impl FakeSyncServer {
 
     pub fn is_token_revoked(&self, token: &str) -> bool {
         self.shared.state().revoked_tokens.contains(token)
-    }
-
-    pub fn set_synthetic_user(
-        &self,
-        id: impl Into<String>,
-        email: impl Into<String>,
-        name: impl Into<String>,
-    ) {
-        let mut state = self.shared.state();
-        state.synthetic_user_id = id.into();
-        state.synthetic_email = email.into();
-        state.synthetic_name = name.into();
     }
 
     /// Deletes the account, as another device or the operator would.
@@ -700,7 +687,6 @@ fn answer(
     state.requests.push(SeenRequest {
         route: route.split(':').next().unwrap_or(route).to_owned(),
         query: request.query.clone(),
-        body_bytes: request.body.len() as u64,
     });
     let broken = state
         .forced_status_error

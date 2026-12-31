@@ -216,13 +216,6 @@ impl Assets {
         Assets::default()
     }
 
-    /// Serves everything outside `dr-ui/` from `source`.
-    pub fn with_fallback(source: impl AssetSource) -> Assets {
-        Assets {
-            fallback: Some(Arc::new(source)),
-        }
-    }
-
     /// The SVG for a dr-ui path, if it is one.
     pub fn svg(path: &str) -> Option<Vec<u8>> {
         let rest = path.strip_prefix("dr-ui/")?;

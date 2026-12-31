@@ -1,8 +1,7 @@
 use dr_doc::prose::{EmbedKind, ProseDoc, ProseTxn};
 use dr_model::id::{AssetId, EmbedId};
-use dr_model::kind::EntityKind;
 use dr_model::pos::PosKey;
-use dr_model::prose::{EntityLink, Heading, InlineStyle};
+use dr_model::prose::{Heading, InlineStyle};
 use dr_model::{DocId, Origin};
 
 use crate::autolink::is_word_char;
@@ -18,16 +17,6 @@ fn prose(f: impl FnOnce(&mut ProseTxn<'_>) -> dr_doc::Result<()>) -> ProseDoc {
 /// Paragraphs written one after another (each `\n` an Enter).
 fn paragraphs(text: &str) -> ProseDoc {
     prose(|t| t.insert_paragraphs(0, text).map(|_| ()))
-}
-
-fn link(target: &str) -> EntityLink {
-    EntityLink {
-        target: target.into(),
-        kind: EntityKind::Element,
-        block: None,
-        end_block: None,
-        manual: false,
-    }
 }
 
 #[test]
@@ -256,39 +245,6 @@ fn word_chars_are_latin_letters_and_digits() {
     ] {
         assert!(!is_word_char(c), "{c:?}");
     }
-}
-
-#[test]
-fn suggestions_skip_what_is_linked_already() {
-    let d = prose(|t| {
-        t.insert_paragraphs(0, "林凯在北塔等信\n北塔的灯，林凯")?;
-        t.link_entity(0..2, &link("hero"))?; // 林凯 linked
-        t.link_entity(3..4, &link("tower"))?; // only 北 of 北塔
-        t.set_style(9..10, &InlineStyle::Bold) // 塔 of the second 北塔, bold
-    });
-    let m = LinkMatcher::new([
-        LinkName::new("林凯", LinkTarget::new(EntityKind::Element, "hero")),
-        LinkName::new("北塔", LinkTarget::new(EntityKind::Element, "tower")),
-    ]);
-    let got: Vec<(std::ops::Range<usize>, String)> = m
-        .suggest(&d.view())
-        .into_iter()
-        .map(|s| (s.range, s.target.id))
-        .collect();
-    assert_eq!(
-        got,
-        vec![
-            (3..5, "tower".into()),
-            (8..10, "tower".into()),
-            (13..15, "hero".into())
-        ]
-    );
-    // A link to another target on the same text does not stop a suggestion.
-    let other = LinkMatcher::new([LinkName::new(
-        "林凯",
-        LinkTarget::new(EntityKind::Node, "chapter-2"),
-    )]);
-    assert_eq!(other.suggest(&d.view()).len(), 2);
 }
 
 mod properties {

@@ -133,7 +133,6 @@ gpui_platform::application()
     });
 ```
 
-- 应用自己的资源用 `Assets::with_fallback(自己的 AssetSource)` 接在后面。
 - `init` 找不到字体时返回 `fonts::FontsMissing`，它的文字就是给人看的说明（跑哪条命令、找过哪里），应用应当显示它并停下，而不是带着系统字体继续。
 - 视图里取主题：`let t = dr_ui::Theme::of(window, cx);`，然后 `t.palette.ink(2)`、`t.scale.body`。
 - 谁画了一块平色，谁就声明它：`glass::surface(Ground::flat(p.page), div().bg(p.page.solid())…)`。里面所有玻璃和砂笔自动知道自己的底色。

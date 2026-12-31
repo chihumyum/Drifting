@@ -91,10 +91,8 @@ pub struct IslandGroupLayout {
     pub group_name: Option<String>,
     /// Canonical v3 level entry ID when this group comes from a nested level.
     pub group_level_id: Option<String>,
-    pub is_members: bool,
     pub items: Vec<IslandItem>,
     pub card_rows_top_px: f32,
-    pub card_rows: usize,
     pub header_top_px: Option<f32>,
 }
 
@@ -110,7 +108,6 @@ pub struct IslandModel {
     pub groups: Vec<IslandGroupLayout>,
     pub width_cells: usize,
     pub height_cells: usize,
-    pub content_height_px: f32,
     pub total_elements: usize,
 }
 
@@ -209,7 +206,6 @@ pub fn build_island_model(
             groups: Vec::new(),
             width_cells: 2,
             height_cells: 1,
-            content_height_px: CELL_H,
             total_elements: 0,
         };
     }
@@ -222,8 +218,7 @@ pub fn build_island_model(
     let mut cursor = padding_top;
     let mut groups = Vec::with_capacity(non_empty_groups.len());
 
-    for (index, (group_name, group_level_id, is_members, items)) in
-        non_empty_groups.into_iter().enumerate()
+    for (index, (group_name, group_level_id, _, items)) in non_empty_groups.into_iter().enumerate()
     {
         let mut header_top_px = None;
         if show_group_headers && group_name.is_some() {
@@ -238,10 +233,8 @@ pub fn build_island_model(
         groups.push(IslandGroupLayout {
             group_name,
             group_level_id,
-            is_members,
             items,
             card_rows_top_px,
-            card_rows,
             header_top_px,
         });
     }
@@ -259,7 +252,6 @@ pub fn build_island_model(
         groups,
         width_cells,
         height_cells,
-        content_height_px,
         total_elements,
     }
 }

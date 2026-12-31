@@ -123,10 +123,6 @@ impl MetaWriter {
         put_kv(&self.map, "storyline_template", e)?;
         Ok(self)
     }
-    pub fn remove_storyline_template_field(&self, id: &KvEntryId) -> Result<&Self> {
-        remove_kv(&self.map, "storyline_template", id)?;
-        Ok(self)
-    }
 }
 
 /// Writes one chapter or idea.

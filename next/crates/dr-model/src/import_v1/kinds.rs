@@ -71,12 +71,7 @@ open_enum!(
     }
 );
 
-impl MaterialKind {
-    /// Image and PDF materials have asset bytes; text materials do not.
-    pub fn needs_asset(&self) -> bool {
-        matches!(self, MaterialKind::Image | MaterialKind::Pdf)
-    }
-}
+impl MaterialKind {}
 
 #[cfg(test)]
 mod tests {

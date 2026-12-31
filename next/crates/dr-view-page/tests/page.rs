@@ -245,15 +245,11 @@ fn the_end_draws_only_the_room_under_the_text(cx: &mut TestAppContext) {
     let written = chapter(&e, "雨夜", "他把吸铁石拍在桌上。");
     let empty = chapter(&e, "天明", "");
     let (_, mut cx) = open(cx, &e, &written);
-    let (_, end) = cx.update(|_, cx| page_views(&written, cx)).unwrap();
-    assert!(!end.read_with(&cx, |end, _| end.shows_hint()));
     let room = px(dr_ui::tokens::page::BOTTOM);
     assert_eq!(end_bounds(&mut cx, &written).size.height, room);
 
     let mut app = cx.cx.clone();
     let (_, mut cx2) = open(&mut app, &e, &empty);
-    let (_, end) = cx2.update(|_, cx| page_views(&empty, cx)).unwrap();
-    assert!(!end.read_with(&cx2, |end, _| end.shows_hint()));
     assert_eq!(end_bounds(&mut cx2, &empty).size.height, room);
 }
 

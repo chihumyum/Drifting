@@ -54,9 +54,6 @@ mod exits;
 pub use exits::{Exit, last_exit, record_exits};
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod memory;
-
-/// Compile-time: the public DSN of the client's Sentry project.
-pub const DSN_ENV: &str = "DRIFTING_SENTRY_DSN";
 /// Run-time, development builds only: send reports anyway.
 pub const DEV_OPT_IN_ENV: &str = "DRIFTING_CRASH_REPORTS_IN_DEV";
 /// Marks the crash-reporter process.

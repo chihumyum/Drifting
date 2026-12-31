@@ -878,14 +878,3 @@ impl gpui::RenderOnce for ArcStroke {
 
 /// How far outside a node the picked node's ring is drawn, px.
 const PICK_RING: f32 = 2.0;
-
-/// Element ids made from a look's id and a list's or value's place, so
-/// controls keep their state across refreshes.
-pub fn value_id(look: &ElementId, v: &PValue) -> ElementId {
-    let path: Vec<String> = v
-        .path
-        .iter()
-        .map(|s| format!("{}:{}", s.list, s.item))
-        .collect();
-    child_id(look, format!("{}/{}", path.join("/"), v.block))
-}

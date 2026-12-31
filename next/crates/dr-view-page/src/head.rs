@@ -178,11 +178,6 @@ impl PageHead {
         folio_label_of(&self.page, cx)
     }
 
-    /// The placeholder shown when the title field is empty.
-    pub fn title_placeholder(&self, cx: &gpui::App) -> SharedString {
-        title_placeholder_of(&self.page, self.has_book(cx), cx)
-    }
-
     fn refresh_has_book(&mut self, cx: &gpui::App) -> bool {
         let has_book = self.has_book(cx);
         if self.has_book_cached == has_book {
@@ -415,69 +410,6 @@ fn group_path_from_book(
     }
 }
 
-/// An act's ordinal as the 0.1 client writes it in 「第{n}幕」: Chinese
-/// numerals for Chinese (1–99, then digits), Roman numerals otherwise.
-pub fn act_numeral(n: usize, chinese: bool) -> String {
-    if chinese {
-        chinese_numeral(n)
-    } else {
-        roman(n)
-    }
-}
-
-fn chinese_numeral(n: usize) -> String {
-    const DIGITS: [&str; 10] = ["零", "一", "二", "三", "四", "五", "六", "七", "八", "九"];
-    match n {
-        1..=9 => DIGITS[n].to_owned(),
-        10..=99 => {
-            let (tens, ones) = (n / 10, n % 10);
-            format!(
-                "{}十{}",
-                if tens == 1 { "" } else { DIGITS[tens] },
-                if ones == 0 { "" } else { DIGITS[ones] }
-            )
-        }
-        _ => n.to_string(),
-    }
-}
-
-fn roman(n: usize) -> String {
-    if n == 0 {
-        return n.to_string();
-    }
-    const MAP: [(usize, &str); 13] = [
-        (1000, "M"),
-        (900, "CM"),
-        (500, "D"),
-        (400, "CD"),
-        (100, "C"),
-        (90, "XC"),
-        (50, "L"),
-        (40, "XL"),
-        (10, "X"),
-        (9, "IX"),
-        (5, "V"),
-        (4, "IV"),
-        (1, "I"),
-    ];
-    let mut out = String::new();
-    let mut rest = n;
-    for (v, s) in MAP {
-        while rest >= v {
-            out.push_str(s);
-            rest -= v;
-        }
-    }
-    out
-}
-
-/// Words in thousands with one decimal, rounded half up as the 0.1
-/// client's `toFixed(1)`: 「12.3」 for 12 345, 「0.0」 for none.
-pub fn thousands(words: u64) -> String {
-    let tenths = (words + 50) / 100;
-    format!("{}.{}", tenths / 10, tenths % 10)
-}
-
 impl Render for PageHead {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::of(window, cx);
@@ -681,32 +613,4 @@ impl Render for PageHead {
 }
 
 #[cfg(test)]
-mod tests {
-    #[test]
-    fn acts_are_numbered_as_the_old_client_did() {
-        use super::act_numeral;
-        let zh: Vec<String> = [1, 9, 10, 11, 20, 21, 99, 100]
-            .iter()
-            .map(|&n| act_numeral(n, true))
-            .collect();
-        assert_eq!(
-            zh,
-            ["一", "九", "十", "十一", "二十", "二十一", "九十九", "100"]
-        );
-        let en: Vec<String> = [1, 4, 9, 14, 40, 1999]
-            .iter()
-            .map(|&n| act_numeral(n, false))
-            .collect();
-        assert_eq!(en, ["I", "IV", "IX", "XIV", "XL", "MCMXCIX"]);
-    }
-
-    #[test]
-    fn act_words_are_in_thousands_with_one_decimal() {
-        use super::thousands;
-        assert_eq!(thousands(0), "0.0");
-        assert_eq!(thousands(49), "0.0");
-        assert_eq!(thousands(50), "0.1");
-        assert_eq!(thousands(1250), "1.3");
-        assert_eq!(thousands(12_345), "12.3");
-    }
-}
+mod tests {}

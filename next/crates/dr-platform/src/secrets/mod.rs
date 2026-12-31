@@ -115,10 +115,6 @@ pub mod keys {
     /// The ChatGPT subscription's OAuth tokens (`codex_oauth.rs`), long enough
     /// to be split on Windows.
     pub const CHATGPT_SUBSCRIPTION: &str = "oauth.openai-codex";
-    /// Extension (MCP server) secrets start with this, followed by the
-    /// URI-encoded project id, server id, transport and name
-    /// (`AgentExtensionsSettings.tsx`).
-    pub const EXTENSION_PREFIX: &str = "drifting.mcp.";
 }
 
 pub struct SecretStore {

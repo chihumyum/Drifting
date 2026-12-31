@@ -109,11 +109,6 @@ pub struct Notice {
     /// Active problems the author must act on stay pinned at the top and
     /// survive Clear. A notice can offer an action to resolve it.
     pub pinned: bool,
-    /// Ongoing background job (e.g. import/export/restore): shows progress bar
-    /// and survives Clear while running.
-    pub running: bool,
-    /// Optional 0.0..=1.0 completion progress for running tasks.
-    pub progress: Option<f32>,
 }
 
 #[derive(Default)]
@@ -149,12 +144,7 @@ impl Notifications {
 
     pub fn has_clearable(cx: &App) -> bool {
         cx.try_global::<Notifications>()
-            .is_some_and(|n| n.items.iter().any(|item| !item.pinned && !item.running))
-    }
-
-    pub fn has_running(cx: &App) -> bool {
-        cx.try_global::<Notifications>()
-            .is_some_and(|n| n.items.iter().any(|item| item.running))
+            .is_some_and(|n| n.items.iter().any(|item| !item.pinned))
     }
 
     /// Returns the most recently arrived notice while within [`FLASH_DURATION`].
@@ -173,43 +163,6 @@ impl Notifications {
             item.pinned = pinned;
         }
         n.items.sort_by_key(|item| !item.pinned);
-        cx.refresh_windows();
-    }
-
-    /// Posts an ongoing task notice with optional `progress` (0.0..=1.0).
-    pub fn post_running(
-        source: Source,
-        text: impl Into<SharedString>,
-        progress: Option<f32>,
-        cx: &mut App,
-    ) -> u64 {
-        let id =
-            Notifications::insert(source, text.into(), SystemTime::now(), None, None, None, cx);
-        let n = cx.global_mut::<Notifications>();
-        if let Some(item) = n.items.iter_mut().find(|item| item.id == id) {
-            item.running = true;
-            item.progress = progress.map(|p| p.clamp(0.0, 1.0));
-        }
-        cx.refresh_windows();
-        id
-    }
-
-    /// Updates a running notice's label/progress or finishes it (`running = false`).
-    pub fn update_running(
-        id: u64,
-        text: Option<SharedString>,
-        progress: Option<f32>,
-        running: bool,
-        cx: &mut App,
-    ) {
-        let n = cx.global_mut::<Notifications>();
-        if let Some(item) = n.items.iter_mut().find(|item| item.id == id) {
-            if let Some(text) = text {
-                item.text = text;
-            }
-            item.progress = progress.map(|p| p.clamp(0.0, 1.0));
-            item.running = running;
-        }
         cx.refresh_windows();
     }
 
@@ -293,8 +246,6 @@ impl Notifications {
                 action,
                 opens,
                 pinned: false,
-                running: false,
-                progress: None,
             },
         );
         n.items.truncate(LIMIT);
@@ -320,7 +271,7 @@ impl Notifications {
 
     pub fn clear(cx: &mut App) {
         let n = cx.global_mut::<Notifications>();
-        n.items.retain(|item| item.pinned || item.running);
+        n.items.retain(|item| item.pinned);
         n.unread = false;
         n.latest_arrival = None;
         cx.refresh_windows();

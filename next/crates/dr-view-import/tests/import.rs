@@ -1412,7 +1412,6 @@ fn the_line_is_absent_when_nothing_differs_and_the_count_lines_stay(cx: &mut Tes
         left: vec!["account-1".into()],
         cancelled: false,
         unfinished: false,
-        identity_adopted: false,
         settings: Vec::new(),
         total_ms: 1.0,
     };
@@ -1469,7 +1468,6 @@ fn the_line_comes_after_the_count_lines_and_is_a_named_button(cx: &mut TestAppCo
         left: vec!["account-1".into()],
         cancelled: false,
         unfinished: false,
-        identity_adopted: false,
         settings: Vec::new(),
         total_ms: 1.0,
     };

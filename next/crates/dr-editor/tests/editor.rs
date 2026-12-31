@@ -402,11 +402,10 @@ fn two_editors_on_one_chapter_undo_their_own(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn chapters_switch_and_todo_markers_are_found(cx: &mut TestAppContext) {
+fn todo_markers_are_found_and_follow_the_text(cx: &mut TestAppContext) {
     let e = env();
-    let one = chapter(&e, "一", "正文。");
-    let two = chapter(&e, "二", "TODO 查钟楼的年代\n别的");
-    let (view, cx) = open(cx, &e, &one);
+    let doc = chapter(&e, "二", "TODO 查钟楼的年代\n别的");
+    let (view, cx) = open(cx, &e, &doc);
     let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     {
         let seen = seen.clone();
@@ -417,23 +416,19 @@ fn chapters_switch_and_todo_markers_are_found(cx: &mut TestAppContext) {
             .detach();
         });
     }
-    assert!(view.read_with(cx, |v, _| v.todo_markers().is_empty()));
-    view.update_in(cx, |v, window, cx| v.switch_to(&two, window, cx).unwrap());
-    cx.run_until_parked();
     let todos = view.read_with(cx, |v, _| v.todo_markers().to_vec());
     assert_eq!(todos.len(), 1);
     assert_eq!(todos[0].task, "查钟楼的年代");
     assert!(todos[0].block.is_some());
+    // A second one typed: the view says so.
+    let end = view.read_with(cx, |v, cx| v.plain_text(cx).trim_end().chars().count());
+    caret_at(&view, cx, end);
+    type_text(&view, cx, "\nTODO 问船工");
     assert!(
         seen.borrow()
             .iter()
-            .any(|e| matches!(e, ChapterEditorEvent::TodoMarkers(t) if t.len() == 1))
+            .any(|e| matches!(e, ChapterEditorEvent::TodoMarkers(t) if t.len() == 2))
     );
-    // Typing in the new chapter goes to the new document.
-    caret_at(&view, cx, 0);
-    type_text(&view, cx, "待办：");
-    assert_eq!(stored(&e, &two)[0], "待办：TODO 查钟楼的年代");
-    assert_eq!(stored(&e, &one), ["正文。"]);
 }
 
 #[gpui::test]

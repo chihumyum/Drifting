@@ -19,7 +19,6 @@
 //!   dropped on another chapter: it moves to that place in reading order
 //!   (F3's `chapter.move`), into that act if the place is in another.
 
-use std::collections::HashSet;
 use std::rc::Rc;
 use std::time::SystemTime;
 
@@ -364,8 +363,6 @@ fn left_body(
                     &ws.tab_canvases,
                     cx,
                 );
-                // The split toggle is by the moons now (`chrome.rs`).
-                panel.set_pane_controls(false, false, cx);
                 if want_keyboard {
                     panel.take_keyboard(window, cx);
                 }
@@ -379,7 +376,6 @@ fn left_body(
                     &ws.tab_canvases,
                     cx,
                 );
-                panel.set_pane_controls(false, false, cx);
                 if want_struct {
                     panel.enter_structure(window, cx);
                 }
@@ -426,7 +422,6 @@ fn left_body(
                     &ws.tab_canvases,
                     cx,
                 );
-                panel.set_pane_controls(false, false, cx);
                 if want_struct {
                     panel.enter_structure(window, cx);
                 }
@@ -1519,14 +1514,6 @@ struct Fold {
 }
 
 impl Workspace {
-    /// The chapter panel's folded groups in `pane`, for the book shown.
-    pub fn folded_in(&self, pane: PaneId) -> HashSet<String> {
-        self.folded
-            .get(&(self.book_id.clone(), pane))
-            .cloned()
-            .unwrap_or_default()
-    }
-
     /// Where sidebar list `list` (`left-primary-chapters`,
     /// `right-secondary-library` …) of the book shown is scrolled, once it
     /// has shown in this run.
@@ -2544,9 +2531,6 @@ pub fn notification_center(
                                 .tabular_nums()
                                 .type_px(s.caption, s.line_caption)
                                 .text_color(p.muted().solid())
-                                .when(notice.running, |el| {
-                                    el.child(sand::icon(Icon::Rotate, 11.0, p.accent.solid()))
-                                })
                                 .child(t(cx, notice.source.label()))
                                 .child(notifications::ago(notice.at, now, cx)),
                         )
@@ -2557,17 +2541,6 @@ pub fn notification_center(
                                 .text_color(p.ink(1).solid())
                                 .child(notice.text.clone()),
                         )
-                        .when_some(notice.progress, |el, value| {
-                            el.child(
-                                div().pt(px(4.0)).child(
-                                    sand::Readout::new(
-                                        SharedString::from(format!("notice-progress-{id}")),
-                                        value,
-                                    )
-                                    .color(p.accent),
-                                ),
-                            )
-                        })
                         .when_some(notice.action.clone(), |el, action| {
                             let run = action.run.clone();
                             el.child(
@@ -2590,7 +2563,7 @@ pub fn notification_center(
                             )
                         }),
                 )
-                .when(!notice.pinned && !notice.running, |el| {
+                .when(!notice.pinned, |el| {
                     el.child(
                         PanelIconButton::new(
                             SharedString::from(format!("notice-{id}")),

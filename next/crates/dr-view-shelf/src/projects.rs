@@ -169,16 +169,6 @@ impl Projects {
         None
     }
 
-    /// Scrolls `book`'s card into view immediately without animation (all
-    /// cards are expanded by default, 2026-12-09).
-    pub fn widen_immediately(&mut self, book: &str, cx: &mut Context<Self>) {
-        self.drop = Tween::still(1.0);
-        if let Some(index) = self.books(cx).iter().position(|b| b.id == book) {
-            self.scroll.scroll_to_item(before_items(cx) + index);
-        }
-        cx.notify();
-    }
-
     fn library(&self, cx: &App) -> Option<dr_workspace::Workspace> {
         if dr_shell::release::is_releasing(cx) {
             return None;

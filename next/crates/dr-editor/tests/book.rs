@@ -391,8 +391,18 @@ fn lines_and_reading_positions(cx: &mut TestAppContext) {
     let one = chapter(&e, "一", &filler("甲\n乙\n丙"));
     let two = chapter(&e, "二", &filler("子\n丑\n寅\n卯"));
     let (view, cx) = open(cx, &e);
-    // Line 5 of the projection is the third paragraph.
-    assert!(view.update_in(cx, |v, window, cx| v.reveal_line(&two, 5, window, cx)));
+    // The third paragraph of the second chapter, at the top.
+    let editor = view.read_with(cx, |v, _| v.editor().clone());
+    editor.update_in(cx, |e, window, cx| {
+        let at = e.book().chapters[1].doc.line_start(2);
+        let item_ix = e.book().line_item(1, 2);
+        e.select(1, at..at, window, cx);
+        e.list_state().scroll_to(gpui::ListOffset {
+            item_ix,
+            offset_in_item: px(0.),
+        });
+        cx.notify();
+    });
     cx.run_until_parked();
     let (sel, top) = view.read_with(cx, |v, cx| {
         let editor = v.editor().read(cx);

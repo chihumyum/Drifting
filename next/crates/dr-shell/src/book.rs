@@ -3,10 +3,7 @@ use crate::nav::Target;
 use dr_ui::{sand, tokens::Rgb};
 use dr_workspace::{
     Actor, NavTarget, Workspace as Library, WsError,
-    commands::{
-        book::{BookList, ListBooksIn},
-        prose::{ProseRead, ProseReadIn},
-    },
+    commands::book::{BookList, ListBooksIn},
     dto::GroupInfo,
 };
 use serde::{Deserialize, Serialize};
@@ -213,29 +210,6 @@ pub struct PageText {
     pub sections: Vec<(Option<String>, Vec<Paragraph>)>,
 }
 impl PageText {
-    pub fn read_doc(lib: &Library, doc: &str) -> Result<Vec<Paragraph>, WsError> {
-        let out = lib.run::<ProseRead>(
-            &Actor::User,
-            ProseReadIn {
-                doc: doc.to_owned(),
-                from: 0,
-                limit: Some(usize::MAX),
-            },
-        );
-        match out {
-            Ok(o) => Ok(o
-                .output
-                .paragraphs
-                .into_iter()
-                .map(|p| Paragraph {
-                    heading: p.heading.min(3),
-                    text: p.text,
-                })
-                .collect()),
-            Err(e) if e.code() == "not_found" => Ok(Vec::new()),
-            Err(e) => Err(e),
-        }
-    }
     pub fn paragraphs(&self) -> usize {
         self.sections.iter().map(|(_, p)| p.len()).sum()
     }

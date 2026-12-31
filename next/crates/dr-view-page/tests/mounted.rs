@@ -10,6 +10,29 @@ use std::time::{Duration, Instant};
 fn call(lib: &Library, name: &str, input: Value) -> Value {
     lib.call(&Actor::User, name, input).unwrap()["output"].clone()
 }
+/// Scrolls the whole book to paragraph `n` (0 first) of `doc`, with the caret
+/// at its start.
+fn scroll_to_paragraph(
+    editor: &Entity<dr_editor::BookEditor>,
+    cx: &mut VisualTestContext,
+    doc: &str,
+    n: usize,
+) {
+    editor.update_in(cx, |e, window, cx| {
+        let chapter = e.chapter_of(doc).unwrap();
+        e.editor().clone().update(cx, |e, cx| {
+            let at = e.book().chapters[chapter].doc.line_start(n);
+            let item_ix = e.book().line_item(chapter, n);
+            e.select(chapter, at..at, window, cx);
+            e.list_state().scroll_to(gpui::ListOffset {
+                item_ix,
+                offset_in_item: gpui::px(0.),
+            });
+            cx.notify();
+        });
+    });
+}
+
 fn fixture() -> (tempfile::TempDir, Library, String, String) {
     let dir = tempfile::tempdir().unwrap();
     let store = dr_store::Library::open(dir.path(), dr_workspace::library_options("test")).unwrap();
@@ -495,16 +518,14 @@ fn whole_book_opens_from_any_level_entry_and_keeps_per_entry_reading_positions(
         );
     });
 
-    // Scroll `vol_book` to `ch_b` line 15 and `sl_book` to `ch_a` line 9; verify independent persistence!
+    // Scroll `vol_book` to `ch_b`'s eighth paragraph and `sl_book` to `ch_a`'s fifth; verify independent persistence!
     let doc_a = format!("body:{ch_a}/mod-prose");
     let doc_b = format!("body:{ch_b}/mod-prose");
     view.update(cx, |w, cx| w.open(vol_book.clone(), Open::KEEP, cx));
     wait(cx, |cx| {
         view.read_with(cx, |w, _| w.nav.current() == Some(&vol_book))
     });
-    vol_editor.update_in(cx, |e, window, cx| {
-        assert!(e.reveal_line(&doc_b, 15, window, cx));
-    });
+    scroll_to_paragraph(&vol_editor, cx, &doc_b, 7);
     wait(cx, |_| true);
     let expected_vol = vol_editor.read_with(cx, |e, cx| e.reading_position(cx).unwrap());
     assert_eq!(expected_vol.doc, doc_b);
@@ -513,9 +534,7 @@ fn whole_book_opens_from_any_level_entry_and_keeps_per_entry_reading_positions(
     wait(cx, |cx| {
         view.read_with(cx, |w, _| w.nav.current() == Some(&sl_book))
     });
-    sl_editor.update_in(cx, |e, window, cx| {
-        assert!(e.reveal_line(&doc_a, 9, window, cx));
-    });
+    scroll_to_paragraph(&sl_editor, cx, &doc_a, 4);
     wait(cx, |_| true);
     let expected_sl = sl_editor.read_with(cx, |e, cx| e.reading_position(cx).unwrap());
     assert_eq!(expected_sl.doc, doc_a);

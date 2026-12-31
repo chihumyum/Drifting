@@ -51,7 +51,6 @@ fn id(v: &Value) -> String {
 fn labels() -> Labels {
     Labels {
         untitled_chapter: "未命名章节".into(),
-        untitled_act: "未命名幕".into(),
         options: Default::default(),
     }
 }

@@ -428,16 +428,6 @@ impl<'a> BookViewV3<'a> {
         }
     }
 
-    /// Raw stored direct children of `parent` (`None` = root) in `LoroTree`
-    /// fractional-index sibling order, trashed entries included.
-    pub fn direct_child_ids(&self, parent: Option<&EntryId>) -> Vec<EntryId> {
-        self.entries_raw()
-            .into_iter()
-            .filter(|e| e.parent.as_ref() == parent)
-            .map(|e| e.id)
-            .collect()
-    }
-
     /// Only the selected primary field is inspected, never other entry data.
     /// The inverse preserves absence/null/string; future representations must
     /// be handled explicitly before a cancellation may overwrite them.

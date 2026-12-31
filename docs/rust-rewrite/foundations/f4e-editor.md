@@ -582,7 +582,7 @@ editor.update(cx, |editor, cx| {
 | `PageChrome { head, end, head_estimate, end_estimate }` | 外壳实现：`head(&PageInfo, window, cx) -> Option<AnyElement>` 画在章首（代替标题行），`end` 画在章末；估计高度只在第一次画之前用 |
 | `ChapterEditor::set_chrome(Some(Rc<dyn PageChrome>), cx)` / `BookEditor::set_chrome` | 装上；`None` 回到编辑器自己的标题行。全书模式在打开后马上装（列表会从头来） |
 | `page_info()` / `BookEditor::page_info(doc)` | 这一页的 `PageInfo { doc, kind, number, title, synopsis, status, storyline, words, empty, act_opening }`，`finished()` |
-| `page::{rename, set_synopsis, set_finished, new_chapter_after}` | 标题、梗概、⁂ 的动作，规则见上 |
+| `page::{rename, set_synopsis}` | 标题、梗概，规则见上 |
 | `page::EMPTY_HINTS` | 空章提示里编辑器知道的几行（H1 `#`、H2 `##`、H3 `###`）；搜索、时间线的键由外壳的键位表给 |
 | `ChapterEditor::focus_body(window, cx)` / `BookEditor::focus_body(doc, …)` | 标题框的回车、末尾的 ↓ |
 | `ChapterEditor::with_session(ws, book, doc, SessionSource, settings, window, cx)` | 不会失败的构造 |

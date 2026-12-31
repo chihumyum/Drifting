@@ -158,9 +158,6 @@ pub struct Sidebar {
     managing: Option<Instant>,
     /// Browsing templates inline inside the left sidebar (Smoke #11/#12).
     browsing_templates: bool,
-    /// Whether the workspace offers a split button / close-pane button here.
-    can_split: bool,
-    is_split: bool,
     /// What is dragged over the row while managing, and where it would
     /// land.
     row_drag: Option<RowDrag>,
@@ -240,8 +237,6 @@ impl Sidebar {
             restored: false,
             managing: None,
             browsing_templates: false,
-            can_split: false,
-            is_split: false,
             row_drag: None,
             pending: None,
             arrangement: Vec::new(),
@@ -279,14 +274,6 @@ impl Sidebar {
 
     pub fn is_browsing_templates(&self) -> bool {
         self.browsing_templates
-    }
-
-    pub fn set_pane_controls(&mut self, can_split: bool, is_split: bool, cx: &mut Context<Self>) {
-        if self.can_split != can_split || self.is_split != is_split {
-            self.can_split = can_split;
-            self.is_split = is_split;
-            cx.notify();
-        }
     }
 
     pub fn is_in_structure(&self) -> bool {
@@ -1118,32 +1105,6 @@ impl Sidebar {
             .collect();
         let ids: Vec<String> = tabs.iter().map(|t| t.id.clone()).collect();
         let weak = cx.entity().downgrade();
-        let split_btn = (self.can_split && !self.filled && !self.secondary).then(|| {
-            let ws = self.host.workspace.clone();
-            Button::new(
-                self.id_of("v3-left-split"),
-                t(cx, keys::sidebar_layout::SPLIT),
-            )
-            .text()
-            .small()
-            .on_click(move |_, _, cx| {
-                let _ = ws.update(cx, |ws, cx| {
-                    ws.left.panes.split(&crate::workspace::LeftTab::ORDER);
-                    cx.notify();
-                });
-            })
-        });
-        let close_pane_btn = (self.is_split && !self.filled && self.secondary).then(|| {
-            let ws = self.host.workspace.clone();
-            IconButton::new(self.id_of("v3-left-close-pane"), Icon::Close)
-                .label(t(cx, keys::common::CLOSE))
-                .on_click(move |_, _, cx| {
-                    let _ = ws.update(cx, |ws, cx| {
-                        ws.left.panes.close_pane(crate::panes::PaneId::Secondary);
-                        cx.notify();
-                    });
-                })
-        });
         let touch = theme.touch();
         // Under a finger the row is the Tabs' own, a finger high, and what a
         // filled column is laid out by has the line below it.
@@ -1283,8 +1244,6 @@ impl Sidebar {
                                 .child(controls),
                         )
                 }))
-                .children(split_btn)
-                .children(close_pane_btn)
                 // What is below may still coast from a flick.
                 .when(touch, |el| el.relative().child(dr_ui::touch::fixed()));
         let Some(below) = below else {

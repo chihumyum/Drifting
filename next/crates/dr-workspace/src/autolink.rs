@@ -522,19 +522,6 @@ pub fn apply(txn: &mut ProseTxn<'_>, start: usize, edits: &[LinkEdit]) -> dr_doc
     Ok(linked)
 }
 
-/// Link every name lying wholly inside `written` (character positions in
-/// `txn`'s document, the text the caller has just written in this
-/// transaction). Returns how many links were written. Nothing outside
-/// `written` changes, except a shorter link of someone else lying wholly
-/// inside a name that is linked now.
-pub fn link_written(
-    txn: &mut ProseTxn<'_>,
-    names: &LinkMatcher<LinkTarget>,
-    written: Range<usize>,
-) -> dr_doc::Result<usize> {
-    link_written_with_v3(txn, names, written, false)
-}
-
 /// v3 written text: preserve explicit module/range/material/opaque links.
 /// Bare entry-name links retain the normal healing/longest-name rule.
 /// Call this inside the same guarded prose write as the inserted text.

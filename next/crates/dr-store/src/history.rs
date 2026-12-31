@@ -235,15 +235,6 @@ impl Library {
             .collect()
     }
 
-    /// Drop labels past retention for every document (they also go each
-    /// time a document gets a new label).
-    pub fn prune_history(&self, now: i64) -> Result<usize> {
-        Ok(self.writer().execute(
-            "DELETE FROM history_label WHERE ts < ?1 AND keep = 0",
-            [now - RETENTION_MS],
-        )?)
-    }
-
     /// Write a history point at `frontiers`, dated `ts_ms` (for example a
     /// version an import replays from 0.1). The book document's current
     /// stored version is recorded with it. With [`LabelRetention::Thinned`]

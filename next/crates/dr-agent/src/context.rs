@@ -839,28 +839,3 @@ pub fn validate_checkpoint(
         && hash(serde_json::to_vec(&eligible)?) == checkpoint.source_hash
         && hash(serde_json::to_vec(&pins(snapshot, contributions)?)?) == checkpoint.pins_hash)
 }
-
-pub fn read_history(
-    lib: &Library,
-    snapshot: &ChainSnapshot,
-    source: &str,
-    offset: usize,
-    limit: usize,
-) -> Result<Value> {
-    let history = crate::rewind::conversation(lib, &snapshot.conversation)?;
-    let entry = history
-        .iter()
-        .find(|entry| entry.id == source)
-        .ok_or_else(|| Error::Tool("context source is not in this conversation".into()))?;
-    let raw = serde_json::to_string(entry)?;
-    let total = raw.chars().count();
-    let text: String = raw
-        .chars()
-        .skip(offset)
-        .take(limit.clamp(1, 8192))
-        .collect();
-    let next = offset.saturating_add(text.chars().count());
-    Ok(
-        json!({"source":source,"source_hash":hash(&raw),"offset":offset,"total":total,"text":text,"next":(next<total).then_some(next)}),
-    )
-}

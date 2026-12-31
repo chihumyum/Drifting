@@ -53,11 +53,19 @@ fn chapter(e: &Env, title: &str, text: &str) -> String {
     format!("body:{id}/mod-prose")
 }
 
-fn titles(e: &Env) -> Vec<String> {
-    dr_testkit::seed::acceptance::entries_by_template(&e.ws, &e.book, "tpl-chapter")
-        .iter()
-        .map(|e| e["title"].as_str().unwrap().to_owned())
-        .collect()
+/// Marks the entry `doc` belongs to finished.
+fn finish(e: &Env, doc: &str) {
+    let id = doc
+        .strip_prefix("body:")
+        .unwrap()
+        .split('/')
+        .next()
+        .unwrap();
+    out(
+        &e.ws,
+        "module.set_field",
+        json!({"book": e.book, "entry": id, "module": "mod-fields", "field": "status", "value": "finished"}),
+    );
 }
 
 /// Records the pages it is asked to draw.
@@ -191,7 +199,7 @@ fn the_page_shows_its_facts_and_follows_them(cx: &mut TestAppContext) {
         Some("雨夜之后".to_owned())
     );
     assert!(page::set_synopsis(&e.ws, &e.book, &doc, "钟停了。").unwrap());
-    page::set_finished(&e.ws, &e.book, &doc, true).unwrap();
+    finish(&e, &doc);
     wait_for(cx, |cx| {
         view.read_with(cx, |v, _| v.page_info())
             .is_some_and(|p| p.finished())
@@ -283,24 +291,6 @@ fn an_ideas_page_keeps_its_title_and_synopsis(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_new_chapter_lands_right_after(cx: &mut TestAppContext) {
-    let _ = cx;
-    let e = env();
-    let one = chapter(&e, "一", "雨夜。");
-    chapter(&e, "二", "天亮。");
-    let new = page::new_chapter_after(&e.ws, &e.book, &one, "新章节").unwrap();
-    assert!(new.starts_with("body:"));
-    assert_eq!(titles(&e), ["一", "新章节", "二"]);
-    let again = page::new_chapter_after(&e.ws, &e.book, &one, "新章节").unwrap();
-    assert_ne!(again, new);
-    assert_eq!(titles(&e).len(), 4);
-    assert_eq!(
-        dr_testkit::seed::acceptance::entries_by_template(&e.ws, &e.book, "tpl-chapter")[1]["template"],
-        "tpl-chapter"
-    );
-}
-
-#[gpui::test]
 fn an_empty_chapter_says_so_and_enter_in_the_title_hands_over(cx: &mut TestAppContext) {
     let e = env();
     let doc = chapter(&e, "空", "");
@@ -311,7 +301,6 @@ fn an_empty_chapter_says_so_and_enter_in_the_title_hands_over(cx: &mut TestAppCo
     draw(cx);
     let page = view.read_with(cx, |v, _| v.page_info()).unwrap();
     assert!(page.empty && page.words == 0);
-    assert_eq!(page::EMPTY_HINTS[0], ("H1", "#"));
     view.update_in(cx, |v, window, cx| v.focus_body(window, cx));
     let editor = view.read_with(cx, |v, _| v.editor().clone());
     let focused = cx.update(|window, cx| editor.focus_handle(cx).is_focused(window));
@@ -325,7 +314,7 @@ fn an_empty_chapter_says_so_and_enter_in_the_title_hands_over(cx: &mut TestAppCo
 #[gpui::test]
 fn every_chapter_of_the_book_has_its_page(cx: &mut TestAppContext) {
     let e = env();
-    let one = chapter(&e, "一", "雨夜。");
+    chapter(&e, "一", "雨夜。");
     let two = chapter(&e, "二", "钟停了。");
 
     let from =
@@ -357,8 +346,8 @@ fn every_chapter_of_the_book_has_its_page(cx: &mut TestAppContext) {
         view.read_with(cx, |v, _| v.page_info(&two)).unwrap().title,
         "二"
     );
-    // A new chapter after the first: the view rebuilds with its page.
-    let new = page::new_chapter_after(&e.ws, &e.book, &one, "新章节").unwrap();
+    // A new chapter: the view rebuilds with its page.
+    let new = chapter(&e, "新章节", "");
     wait_for(cx, |cx| {
         view.read_with(cx, |v, _| v.page_info(&new)).is_some()
     });
@@ -368,5 +357,5 @@ fn every_chapter_of_the_book_has_its_page(cx: &mut TestAppContext) {
     );
     assert!(view.update_in(cx, |v, window, cx| v.focus_body(&new, window, cx)));
     let sel = view.read_with(cx, |v, cx| v.editor().read(cx).selection());
-    assert_eq!((sel.chapter, sel.head), (1, 0));
+    assert_eq!((sel.chapter, sel.head), (2, 0));
 }

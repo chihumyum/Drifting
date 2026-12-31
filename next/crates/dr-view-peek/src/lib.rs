@@ -340,10 +340,6 @@ impl EntryPeek {
         self.direct_sheet
     }
 
-    pub fn set_direct_sheet(&mut self, direct: bool) {
-        self.direct_sheet = direct;
-    }
-
     /// Draws the sheet inside a tab of its owner's (the Agent's right
     /// column): the tab closes it and says how wide it is.
     pub fn in_tab(mut self) -> Self {
@@ -363,11 +359,6 @@ impl EntryPeek {
     /// The sheet's width as a share of the canvas's.
     pub fn width_ratio(&self) -> f32 {
         self.width_ratio
-    }
-
-    /// The width to open at: what the canvas kept from another sheet.
-    pub fn set_width_ratio(&mut self, ratio: f32) {
-        self.width_ratio = ratio.clamp(WIDTH_MIN, WIDTH_MAX);
     }
 
     /// The sheet's width beside a canvas, `total` wide together.

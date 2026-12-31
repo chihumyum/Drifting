@@ -370,11 +370,14 @@ fn v3_seed_writes_into_a_store_and_indexes_by_entry_and_module() {
         .iter()
         .map(|c| (c.id.as_str(), dr_doc::v3::novel::MOD_PROSE))
         .collect();
-    let ms_stats = lib.manuscript_stats(Some(id), &pairs).unwrap();
-    assert_eq!(
-        ms_stats.words as usize,
-        s.shape().bodies["chapters"].total_words
-    );
+    let words: u64 = lib
+        .book_entry_module_stats(id)
+        .unwrap()
+        .iter()
+        .filter(|m| pairs.contains(&(m.entry_id.as_str(), m.module_id.as_str())))
+        .map(|m| m.words)
+        .sum();
+    assert_eq!(words as usize, s.shape().bodies["chapters"].total_words);
     assert!(!lib.entry_module_references_in_book(id).unwrap().is_empty());
 
     let d1 = seed::digest_v3(&lib, id).unwrap();
@@ -410,10 +413,8 @@ fn v3_seed_writes_into_a_store_and_indexes_by_entry_and_module() {
     drop(h_tpl);
     lib.rebuild_stale_indexes().unwrap();
     assert!(
-        lib.search_entry_modules(Some(id), None, None, "模板默认字", 10)
-            .unwrap()
-            .is_empty(),
-        "template:<book>/<tid>/<mid> must not enter search or manuscript stats"
+        lib.search(Some(id), "模板默认字", 10).unwrap().is_empty(),
+        "template:<book>/<tid>/<mid> must not enter search"
     );
 
     lib.close().unwrap();

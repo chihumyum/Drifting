@@ -20,7 +20,6 @@ use crate::events::{
     self, LibrarySubscription, LocalChange, LocalChangeKind, SharedBus, StoreEvent,
 };
 use crate::file_io::{durable_replace_file, sync_file, temporary_sibling};
-use crate::history::{self, ChangeSummary};
 use crate::holder::{self, Closing, DocHandle, Holder, ImportedBatch, Shared};
 use crate::identity::Device;
 use crate::index::{DeriveInput, DerivedUpdate, Deriver, DocIndex};
@@ -283,13 +282,6 @@ pub struct DocHead {
     pub vv: VersionVector,
     pub frontiers: Frontiers,
     pub ts: i64,
-}
-
-/// Recent changes to one document, read from its Loro changes.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DocActivity {
-    pub doc_id: String,
-    pub changes: Vec<ChangeSummary>,
 }
 
 /// One Agent write's settlement record.
@@ -2128,35 +2120,6 @@ impl Library {
                 .any(|(peer, end)| remote.get(peer).copied().unwrap_or(0) < *end)
             {
                 out.push(doc_id);
-            }
-        }
-        Ok(out)
-    }
-
-    /// Documents with a stored change at or after `since_ms`, newest first.
-    pub fn docs_changed_since(&self, since_ms: i64) -> Result<Vec<String>> {
-        Ok(self
-            .inner
-            .reader()
-            .prepare_cached("SELECT doc_id FROM loro_head WHERE ts >= ?1 ORDER BY ts DESC, doc_id")?
-            .query_map([since_ms], |r| r.get(0))?
-            .collect::<rusqlite::Result<Vec<String>>>()?)
-    }
-
-    /// Who changed which documents since `since_ms`: each changed document's
-    /// Loro changes from then on (peer, time, commit message). For the
-    /// Project Home check-in. Reads the documents' own history, so it covers
-    /// compacted updates and remote changes alike.
-    pub fn activity_since(&self, since_ms: i64) -> Result<Vec<DocActivity>> {
-        let since_s = since_ms.div_euclid(1000);
-        let mut out = Vec::new();
-        for doc_id in self.docs_changed_since(since_ms)? {
-            let changes = match self.open_handle(&doc_id) {
-                Some(h) => h.read(move |doc| history::changes_since(doc, since_s))?,
-                None => history::changes_since(&self.load_copy(&doc_id)?, since_s),
-            };
-            if !changes.is_empty() {
-                out.push(DocActivity { doc_id, changes });
             }
         }
         Ok(out)

@@ -364,13 +364,3 @@ fn a_new_name_starts_beside_its_neighbour_and_the_rest_keep_their_places() {
     sim.set_graph(&more[1..], &more_links);
     assert!(sim.node("a").is_none());
 }
-
-#[test]
-fn the_name_drawn_last_is_the_one_under_the_pointer() {
-    let mut sim = Simulation::new(1);
-    sim.set_graph(&[spec("a", 80.0)], &[]);
-    let (x, y) = sim.position("a").unwrap();
-    assert_eq!(sim.node_at(x + 39.0, y).map(|n| n.id.as_str()), Some("a"));
-    assert!(sim.node_at(x + 41.0, y).is_none());
-    assert!(sim.node_at(x, y + 14.0).is_none());
-}

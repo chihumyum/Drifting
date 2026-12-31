@@ -37,7 +37,6 @@ fn read(ws: &Workspace, book: &str, entries: Option<Vec<String>>) -> dr_export::
         },
         &Labels {
             untitled_chapter: "Untitled".into(),
-            untitled_act: "Unused".into(),
             options: Default::default(),
         },
         "en",
@@ -207,7 +206,6 @@ fn trashed_entries_stay_out_ticked_non_book_entries_export_and_old_books_are_ref
     assert!(!hidden.tree_ids().iter().any(|id| id == root || id == entry));
     let labels = Labels {
         untitled_chapter: "Untitled".into(),
-        untitled_act: "Unused".into(),
         options: Default::default(),
     };
     assert!(matches!(
@@ -501,7 +499,6 @@ fn export_reads_the_book_from_the_root_and_is_empty_when_the_book_is_off() {
 
     let labels = Labels {
         untitled_chapter: "Untitled".into(),
-        untitled_act: "Unused".into(),
         options: Default::default(),
     };
     let only_side = v3::read_manuscript(
@@ -1087,7 +1084,6 @@ fn tree_selection_exports_all_content_modules_with_tree_hierarchy_across_formats
         },
         &Labels {
             untitled_chapter: "Untitled".into(),
-            untitled_act: "Unused".into(),
             options: Default::default(),
         },
         "zh-CN",
@@ -1200,7 +1196,6 @@ fn choices_read_as_shown_only_defined_fields_print_and_hung_rows_print_again() {
     assert_eq!(outline.hung_rows(), vec![(line.clone(), chapter.clone())]);
     let labels = Labels {
         untitled_chapter: "Untitled".into(),
-        untitled_act: "Unused".into(),
         options: [
             ("finished".to_owned(), "完成".to_owned()),
             ("drifting".to_owned(), "漂流".to_owned()),

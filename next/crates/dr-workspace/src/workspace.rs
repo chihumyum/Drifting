@@ -2165,28 +2165,6 @@ impl Workspace {
             .is_some_and(|e| !e.is_trashed()))
     }
 
-    /// The automatic-link matcher for text written in `doc`: every name of
-    /// its book without `doc`'s own entity, as [`crate::autolink::matcher`]
-    /// builds it, but kept per book until an element or a node changes (a
-    /// build is about 50 ms on the heavy seed). `None` for a document
-    /// outside any book.
-    pub fn link_matcher(
-        &self,
-        doc: &DocId,
-    ) -> Result<Option<Arc<dr_text::autolink::LinkMatcher<dr_text::autolink::LinkTarget>>>> {
-        let Some(book) = self
-            .inner
-            .lib
-            .doc_info(&doc.to_string())?
-            .and_then(|i| i.book_id)
-            .and_then(|b| BookId::parse(&b).ok())
-        else {
-            return Ok(None);
-        };
-        let slot = self.book_slot(&book)?;
-        Ok(Some(crate::autolink::book_matcher(&slot, doc)))
-    }
-
     pub(crate) fn prose_slot(&self, doc: &DocId) -> Result<Arc<ProseSlot>> {
         let canonical = match doc {
             DocId::Body(_) => true,

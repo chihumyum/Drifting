@@ -82,7 +82,7 @@ F5 增加可选的 `TextArea::wrap_punctuation()`，只有情节格子启用。�
 
 ## 截图
 
-`cargo run -p dr-view-plot --features capture --example plot-capture -- ../docs/rust-rewrite/modules`：GPUI 离屏画（真的 macOS 排字和 Metal），1100 × 380（底部面板的大小），书是 dr-testkit 的《阿Q正传》，第四章有一张 4 × 4 的表，第一章没有。外壳还没有底部面板，所以截的是面板本身。
+GPUI 离屏画（真的 macOS 排字和 Metal），1100 × 380（底部面板的大小），书是 dr-testkit 的《阿Q正传》，第四章有一张 4 × 4 的表，第一章没有。外壳还没有底部面板，所以截的是面板本身。
 
 | | 浅色 | 深色 |
 | --- | --- | --- |
@@ -101,7 +101,7 @@ F5 增加可选的 `TextArea::wrap_punctuation()`，只有情节格子启用。�
 
 ```bash
 cargo test -p dr-view-plot --locked
-cargo clippy -p dr-view-plot --all-targets --features capture --locked -- -D warnings
+cargo clippy -p dr-view-plot --all-targets --locked -- -D warnings
 ```
 
 | 测试 | 内容 |
@@ -158,4 +158,3 @@ cargo clippy -p dr-view-plot --all-targets --features capture --locked -- -D war
 | `src/model.rs` | 界面上的表（`Grid`）、改动、临时 id 的对应，尺寸规则（限幅、行表头宽度、适应、拖把手） |
 | `src/planner.rs` | `PlotPlanner` 视图：读和重新读、输入框、写入队列、作者的动作、本机记的宽高比（`RATIO_SCOPE`、`ratio_key`）、画面板头、表头、格子、把手、表头菜单；`ClearDialog` |
 | `tests/plot.rs` | GPUI 测试 |
-| `examples/plot-capture.rs` | 截图 |

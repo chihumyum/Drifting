@@ -68,17 +68,6 @@ impl SystemFormat {
         }
     }
 
-    /// The format a MIME type names (`image/heic`, `image/heif`,
-    /// `image/avif`, and their `-sequence` forms).
-    pub fn from_mime(mime: &str) -> Option<Self> {
-        match mime.trim().to_ascii_lowercase().as_str() {
-            "image/heic" | "image/heic-sequence" => Some(Self::Heic),
-            "image/heif" | "image/heif-sequence" => Some(Self::Heif),
-            "image/avif" | "image/avif-sequence" => Some(Self::Avif),
-            _ => None,
-        }
-    }
-
     pub fn mime(self) -> &'static str {
         match self {
             Self::Heic => "image/heic",
@@ -293,11 +282,6 @@ mod tests {
             Some(SystemFormat::Avif)
         );
         assert_eq!(SystemFormat::from_extension("png"), None);
-        assert_eq!(
-            SystemFormat::from_mime("image/heif"),
-            Some(SystemFormat::Heif)
-        );
-        assert_eq!(SystemFormat::from_mime("image/png"), None);
         assert_eq!(
             decode(b"\x89PNG\r\n\x1a\n", 64),
             Err(CodecError::NotSystemFormat)

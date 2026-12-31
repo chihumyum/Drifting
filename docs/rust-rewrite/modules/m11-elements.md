@@ -70,10 +70,6 @@
 
 要素页、类目页的截图里，左栏就是挂进外壳的这个面板（紧凑索引）。两张「要素面板」的截图另开一个和侧栏一样宽的窗口，好把两种视图都拍下来。
 
-```bash
-cargo run -p dr-view-elements --features capture --example elements-capture -- ../docs/rust-rewrite/modules
-```
-
 ## 对照旧版
 
 | 旧版 | 新版 |
@@ -111,7 +107,7 @@ cargo run -p dr-view-elements --features capture --example elements-capture -- .
 
 ## 外壳里改了什么
 
-第三轮没有改外壳：⋯ 几行和左栏面板用的是 F6 的 `add_page_menu`（第六轮）和 `add_left_panel`（第七轮）。第一个里程碑一共三处，都只是挂接点：
+第三轮没有改外壳：⋯ 几行和左栏面板用的是 F6 的 `add_page_menu`（第六轮）和 `add_left_panel`（第七轮）。第一个里程碑一共三处，都只是挂接点（前两处后来没有模块再登记，2026-12-31 去掉）：
 
 1. `dr-shell/src/pages.rs`：加 `pages::add_page_chrome(cx, |target, ws, window, cx| Option<Rc<dyn PageChrome>>)`（模块登记「这种页的正文上下放什么」，第一个回答的算）和内部的 `chrome_for`；文件开头的说明加了一段。
 2. `dr-shell/src/workspace/editors.rs`：建单篇编辑器以后、`set_title` 那一处，拿这一页的目标问一下 `chrome_for`，有就 `set_chrome`（共 8 行）。
@@ -126,7 +122,6 @@ cargo run -p dr-view-elements --features capture --example elements-capture -- .
 | 应用 | `dr_view_elements::init(cx)`，在 `dr_shell::init` 之后调一次（页的上下、⋯ 几行、左栏面板、对话框都在里面登记） |
 | ⋯ 菜单 | `menu::register(cx)`（`init` 调）；`menu::rows(&target, cx)` 是这几行本身 |
 | 左栏 | `make_panel(ws, cx)`；`sidebar_panels(cx)` 是外壳左栏正在用的面板（测试、调试桥） |
-| 别的页面想在正文上下放东西（M03 章节页、故事线、素材） | `dr_shell::pages::add_page_chrome`：对自己的页返回 `Some(Rc<dyn PageChrome>)`，别的页返回 `None` |
 | 测试、调试桥 | `dr_view_elements::{element_page(id, cx), category_page(id, cx)}` 拿到打开着的页的视图；`ElementHead::{fields, remove_alias, alert}`、`Fields::{rows, add_row, remove}`、`CategoryHead::name_field`、`CategoryEnd::{elements, set_filter, filter, words_read}` |
 | 第二个里程碑（关联、补丁、面板） | 关联节放在 `Fields` 后面（`lib.rs` 的 `Chrome.end` 换成一个竖排的视图）；数据读法见 `data.rs` |
 

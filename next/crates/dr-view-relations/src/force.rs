@@ -545,14 +545,6 @@ impl Simulation {
             }
         }
     }
-
-    /// The topmost node whose box holds (`x`, `y`): the one drawn last.
-    pub fn node_at(&self, x: f32, y: f32) -> Option<&Node> {
-        self.nodes
-            .iter()
-            .rev()
-            .find(|n| (x - n.x).abs() <= n.half.0 && (y - n.y).abs() <= n.half.1)
-    }
 }
 
 fn splitmix64(mut x: u64) -> u64 {

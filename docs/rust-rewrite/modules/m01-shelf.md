@@ -112,16 +112,6 @@ cargo drifting workspace scenario seed:showcase --library "$(cargo xtask dev --p
 cargo xtask dev
 ```
 
-截图和测量在离屏模式下跑（不开窗口，不要录屏权限），库是临时目录里新生成的 showcase：
-
-```bash
-cargo run -p dr-view-home --features capture --example shelf-home-capture -- --capture ../docs/rust-rewrite/modules
-```
-
-```bash
-cargo run --release -p dr-view-home --features capture --example shelf-home-capture -- --bench ../docs/rust-rewrite/acceptance
-```
-
 ## 截图
 
 2 倍像素、1280×800、256 色，内容是 dr-testkit 的 showcase（《慢钟》《阿Q正传（示例）》和六本合成的书）。离屏截图里没有红绿灯，也没有指针，所以卡上的悬停图标看不到。种子库里每本书的文档都是同一刻写进去的，所以「最近编辑」都是「刚刚」、状态都是「在写」。字海那两张：外壳还没有把字海铺在窗口底下，工作区的根也还铺着桌面色，所以截图程序自己在窗口底下画字海、把书架视图直接放在上面，并按住字海（外壳以后做的事）。写作日是种子写进去的，截到 dr-testkit 的 T0 那天为止（截图程序把书架的「今天」定在那天）；那天本身没写，所以「连续」「今天」是 0。换画风的按钮在书的最下面，一屏放不下，截图里看不到。
@@ -189,7 +179,7 @@ cargo run --release -p dr-view-home --features capture --example shelf-home-capt
 
 ## 测量
 
-M3 Pro，release，离屏（GPUI 的测试平台，真的 macOS 排字和 Metal 画进纹理），1280×800、2 倍屏。库是临时目录里新生成的 showcase（8 本）加重型种子的那本书，一共 9 本，经 F3 读。原始数据是测量证据 [acceptance/m01-m02-shelf-home-bench.json](../acceptance/m01-m02-shelf-home-bench.json)，用上面的 `--bench` 重跑。
+M3 Pro，release，离屏（GPUI 的测试平台，真的 macOS 排字和 Metal 画进纹理），1280×800、2 倍屏。库是临时目录里新生成的 showcase（8 本）加重型种子的那本书，一共 9 本，经 F3 读。原始数据是测量证据 [acceptance/m01-m02-shelf-home-bench.json](../acceptance/m01-m02-shelf-home-bench.json)，量它的例子随旧格式一起删了。
 
 **机器很忙**：别的会话在并行编译，开测时一分钟负载约 17（同一晚早些时候到过 300）。同样的程序在负载约 24 时跑过一次，数字在下表括号里；两次差到一倍，所以下面只能当量级看，等机器空闲再测一次。
 

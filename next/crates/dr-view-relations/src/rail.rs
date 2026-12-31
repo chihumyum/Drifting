@@ -39,7 +39,7 @@ use dr_model::v3::{EntryTextLink, LinkedText, RelationDirection, RelationSide};
 use dr_shell::book::Book;
 use dr_shell::nav::{Open, Target};
 use dr_shell::relations::{self as shell_rel, RailRow};
-use dr_shell::strings::{hint, t};
+use dr_shell::strings::hint;
 use dr_shell::{Workspace, pages::LeftPanel};
 use dr_ui::anim::Tween;
 use dr_ui::input::{FieldEvent, TextField};
@@ -2159,9 +2159,4 @@ pub fn link_targets(draft: &Draft) -> BTreeSet<String> {
         .iter()
         .map(|l: &Link| l.target.to_string())
         .collect()
-}
-
-/// The 「关系」 tab's words (the shell's label), for tests.
-pub fn tab_label(cx: &App) -> SharedString {
-    t(cx, keys::v5_relations::TAB)
 }

@@ -388,7 +388,6 @@ fn a_heic_imported_with_its_0_1_copies_shows_in_prose_cards_and_export_at_once(
         },
         &dr_export::Labels {
             untitled_chapter: "未命名".into(),
-            untitled_act: "未命名".into(),
             options: Default::default(),
         },
         "zh-CN",

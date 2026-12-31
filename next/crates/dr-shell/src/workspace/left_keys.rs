@@ -16,7 +16,7 @@
 //! only moves the keyboard in and out.
 //!
 //! [`FocusLeftSidebar`]: crate::actions::FocusLeftSidebar
-use gpui::{Context, FocusHandle, Focusable as _, Window};
+use gpui::{Context, Focusable as _, Window};
 
 use super::{FillPlace, Workspace};
 
@@ -130,10 +130,5 @@ impl Workspace {
         }
         self.keyboard_to_page(window, cx);
         window.prevent_default();
-    }
-
-    /// The handle the keyboard was last given in a page, for tests.
-    pub fn page_keyboard(&self) -> Option<FocusHandle> {
-        self.gave_focus.clone()
     }
 }
