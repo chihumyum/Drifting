@@ -145,6 +145,9 @@ enum InlineExpand<'a> {
     },
 }
 
+/// How high something was last drawn, told by what draws it.
+type Height = Rc<Cell<Option<f32>>>;
+
 /// How high the words of a card are at the most in the list: as many rows as
 /// there is room for, each of them whole.
 fn collapsed_rows(theme: &Theme, window: &Window, cx: &gpui::App) -> Pixels {
@@ -351,7 +354,7 @@ pub struct ReviewView {
     /// One of them just opened: the list goes along as it grows.
     opening: Option<(String, u8)>,
     /// How high the prose in each open card and in the sheet was last drawn.
-    passage_heights: RefCell<HashMap<(String, bool), Rc<Cell<Option<f32>>>>>,
+    passage_heights: RefCell<HashMap<(String, bool), Height>>,
     /// How high the list was last drawn: its rows cannot ask it as they are.
     column: f32,
     pub(crate) inline_metrics: RefCell<HashMap<String, InlineCardMetrics>>,
@@ -822,7 +825,7 @@ impl ReviewView {
         (self.column * 0.36).clamp(110.0, 340.0)
     }
 
-    pub(crate) fn passage_height(&self, id: &str, sheet: bool) -> Rc<Cell<Option<f32>>> {
+    pub(crate) fn passage_height(&self, id: &str, sheet: bool) -> Height {
         self.passage_heights
             .borrow_mut()
             .entry((id.to_owned(), sheet))
