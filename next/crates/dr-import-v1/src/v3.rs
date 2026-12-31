@@ -23,7 +23,7 @@ use crate::prose::Notes;
 use crate::run::Options;
 use crate::{ImportError, Result};
 
-pub use dr_samples::v3::{MappingChoices, Pending, category_template};
+pub use dr_samples::v3::{AdaptedNames, MappingChoices, Pending, category_template};
 
 /// [`Pending::code`]: a body's cache is not JSON, and its text is nowhere the
 /// import can read. 0.1 writes the cache again as it opens the library.
