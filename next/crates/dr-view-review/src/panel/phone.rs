@@ -57,9 +57,6 @@ pub(super) struct PhoneReview {
     /// The card of filters is open.
     filters: bool,
     pages: Pages,
-    /// The passages the pages show, and when each was read.
-    passages: HashMap<String, (Instant, Option<Passage>)>,
-    asking: HashSet<String>,
     /// The pages' size as last drawn.
     size: Cell<gpui::Size<f32>>,
     /// The comment in sight, scrolled when it is longer than its room.
@@ -82,8 +79,6 @@ impl PhoneReview {
         self.turned = None;
         self.left_at = None;
         self.pages = Pages::default();
-        self.passages.clear();
-        self.asking.clear();
         self.held = None;
     }
 
@@ -311,7 +306,7 @@ impl ReviewView {
             .flatten()
     }
 
-    fn can_jump(&self, id: &str) -> bool {
+    pub(super) fn can_jump(&self, id: &str) -> bool {
         self.v3
             .as_ref()
             .and_then(|st| st.snapshot.item(id))
@@ -885,46 +880,6 @@ impl ReviewView {
         }
     }
 
-    /// Reads the passage of comment `id`, unless it was read just now.
-    fn want_passage(&mut self, id: &str, cx: &mut Context<Self>) {
-        let fresh = self
-            .phone
-            .passages
-            .get(id)
-            .is_some_and(|(at, _)| at.elapsed() < ORIGINAL_FRESH);
-        let Some(lib) = self.lib.clone() else {
-            return;
-        };
-        if fresh || !self.phone.asking.insert(id.to_owned()) {
-            return;
-        }
-        let (book, id) = (self.book.clone(), id.to_owned());
-        let (asked, comment) = (book.clone(), id.clone());
-        let task = cx.background_executor().spawn(async move {
-            crate::v3::passage(&lib, &book, &comment).map_err(|e| e.to_string())
-        });
-        cx.spawn(async move |this, cx| {
-            let found = task.await;
-            this.update(cx, |this, cx| {
-                this.phone.asking.remove(&id);
-                if this.book != asked {
-                    return;
-                }
-                let found = found.unwrap_or_else(|e| {
-                    log::warn!("review: the passage of {id}: {e}");
-                    None
-                });
-                let changed = this.phone.passages.get(&id).map(|(_, p)| p) != Some(&found);
-                this.phone.passages.insert(id, (Instant::now(), found));
-                if changed {
-                    cx.notify();
-                }
-            })
-            .ok();
-        })
-        .detach();
-    }
-
     /// Resolves the comment in sight: its check is drawn, then its page goes
     /// and the next comes.
     fn resolve_page(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -1302,7 +1257,6 @@ impl ReviewView {
         let id = |part: &str| ElementId::Name(format!("{}-{part}-{}", self.id, item.id).into());
         let page = self.phone.size.get();
         let passage = self
-            .phone
             .passages
             .get(&item.id)
             .and_then(|(_, found)| found.clone())

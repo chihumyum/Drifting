@@ -989,6 +989,8 @@
     "dropWords": "Abandonner",
     "unsavedComment": "Un commentaire dans la révision n’est pas enregistré. Occupez-vous-en d’abord.",
     "onItsOwn": "Afficher seul",
+    "expand": "Déplier",
+    "collapse": "Replier",
     "reopen": "Rouvrir"
   },
   "v3Settings": {

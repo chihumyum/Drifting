@@ -29,7 +29,10 @@ use gpui::{
     Subscription, Task, Window, canvas, div, prelude::FluentBuilder, px,
 };
 
-use crate::panel::{InlineCardMetrics, PAPER_PAD_X, PAPER_PAD_Y, ReviewView, Source};
+use crate::panel::{InlineCardMetrics, PAPER_PAD_X, PAPER_PAD_Y, ReviewView, Source, passage};
+
+/// How much of the desk is over the paper behind the words a sheet is about.
+const QUOTE_WASH: f32 = 0.28;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum SheetSaveError {
@@ -119,6 +122,8 @@ struct SheetContext<'a> {
     can_jump: bool,
     orig_changed: bool,
     quote_text: Option<String>,
+    /// What it is on with the prose around it, where there is any.
+    passage: Option<crate::v3::Passage>,
     draft: Option<&'a SheetDraft>,
 }
 
@@ -181,6 +186,9 @@ impl ReviewView {
                     .map(str::to_owned)
             })
             .flatten();
+        let passage = (can_jump && !target_missing && !dr_ui::touch::is_phone(cx))
+            .then(|| self.passage_around(cid, cx))
+            .flatten();
         SheetContext {
             item,
             source,
@@ -193,6 +201,7 @@ impl ReviewView {
             can_jump,
             orig_changed,
             quote_text,
+            passage,
             draft: interactive
                 .then(|| self.sheet_draft.as_ref().filter(|d| d.id == *cid))
                 .flatten(),
@@ -480,26 +489,13 @@ impl ReviewView {
         let (p, s, rail) = (theme.palette, theme.scale, theme.density.rail());
         let cid = &ctx.item.id;
         let core = if is_editing && closing_rich.is_none() && !ctx.is_task {
-            let e_hover = entity.clone();
-            let cid_hover = cid.clone();
+            let hovered = self.over_the_field(ctx.item, cx);
             div()
                 .id(ElementId::Name(
                     format!("{}-inline-edit-body-{cid}", self.id).into(),
                 ))
                 .w_full()
-                .on_hover(move |on, _, cx| {
-                    e_hover.update(cx, |this, cx| {
-                        if *on {
-                            if this.over_editing_body.as_deref() != Some(cid_hover.as_str()) {
-                                this.over_editing_body = Some(cid_hover.clone());
-                                cx.notify();
-                            }
-                        } else if this.over_editing_body.as_deref() == Some(cid_hover.as_str()) {
-                            this.over_editing_body = None;
-                            cx.notify();
-                        }
-                    });
-                })
+                .on_hover(hovered)
                 .child(self.sheet_body_section(ctx, None, true, entity, theme, cx))
                 .into_any_element()
         } else if closing_rich.is_some() || ctx.is_task {
@@ -550,7 +546,7 @@ impl ReviewView {
                                     d.debug_selector(|| "review-card-inline-body".into())
                                 })
                                 .w_full()
-                                .min_h(px(20.0))
+                                .min_h(px(self.body_room(cid).max(20.0)))
                                 .text_color(if ctx.done { p.ink(3) } else { p.ink(1) }.solid())
                                 .child(self.rich_body(
                                     ctx.item,
@@ -611,10 +607,11 @@ impl ReviewView {
             .relative()
             .children(probe)
             .child(core);
+        // Not drawn yet at its whole height: as high as it was till it is.
+        let full = metrics.full_body_h.or(metrics.collapsed_body_h);
         if !settled
-            && let (Some(collapsed_h), Some(full_h)) =
-                (metrics.collapsed_body_h, metrics.full_body_h)
-            && full_h > collapsed_h + 1.0
+            && let (Some(collapsed_h), Some(full_h)) = (metrics.collapsed_body_h, full)
+            && (full_h > collapsed_h + 1.0 || metrics.full_body_h.is_none())
         {
             let anim_h = collapsed_h + (full_h - collapsed_h) * progress;
             return div()
@@ -644,66 +641,92 @@ impl ReviewView {
         let link_gap = 2.0 + (rail.row_gap - 2.0).max(0.0) * progress;
         let has_quote = ctx.quote_text.is_some();
 
-        let quote_el = ctx.quote_text.as_ref().map(|quote_text| {
-            let is_long = quote_text.chars().count() > 60;
-            let probe = (ctx.interactive && is_long).then(|| {
-                let probe_view = cx.weak_entity();
-                let probe_cid = ctx.item.id.clone();
-                canvas(
-                    move |bounds, _, cx| {
-                        let h = f32::from(bounds.size.height);
-                        if h > 0.0
-                            && let Some(v) = probe_view.upgrade()
-                        {
-                            let prev = v
-                                .read(cx)
-                                .inline_metrics
-                                .borrow_mut()
-                                .entry(probe_cid.clone())
-                                .or_default()
-                                .full_quote_h
-                                .replace(h);
-                            if prev.is_none() && !settled {
-                                cx.defer(move |cx| {
-                                    v.update(cx, |_, cx| cx.notify());
-                                });
-                            }
-                        }
-                    },
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .inset_0()
-                .size_full()
-            });
-            let quote_inner = div()
-                .w_full()
-                .flex_none()
-                .relative()
-                .font_role(Role::Prose)
-                .type_px(s.secondary, s.line_body)
-                .text_color(p.ink(3).solid())
-                .when(ctx.target_missing, |d| d.line_through())
-                .children(probe)
-                .child(dr_ui::text::wrapped(quote_text.clone()));
-            if is_long && !settled {
-                let collapsed_h = metrics.collapsed_quote_h.unwrap_or(0.0);
-                let anim_h = match metrics.full_quote_h {
-                    Some(full_h) => {
-                        let min_h = collapsed_h.min(full_h);
-                        min_h + (full_h - min_h) * progress
-                    }
-                    None => collapsed_h,
-                };
-                div()
-                    .w_full()
-                    .overflow_hidden()
-                    .h(px(anim_h.max(0.0)))
-                    .child(quote_inner)
-                    .into_any_element()
+        let around = ctx.passage.as_ref().map(|passage| {
+            let id = &ctx.item.id;
+            let from = if has_quote {
+                metrics.collapsed_quote_h.unwrap_or(0.0)
             } else {
-                quote_inner.into_any_element()
-            }
+                0.0
+            };
+            div()
+                .when(ctx.interactive, |d| {
+                    d.debug_selector(|| "review-card-passage".into())
+                })
+                .w_full()
+                .child(passage::opened(
+                    ElementId::Name(format!("{}-card-passage-{id}", self.id).into()),
+                    passage,
+                    passage::Look::beside(theme, p.desk),
+                    self.passage_room(),
+                    (from, progress),
+                    self.passage_height(id, false),
+                    theme,
+                ))
+                .into_any_element()
+        });
+        let shows_prose = has_quote || around.is_some();
+        let quote_el = around.or_else(|| {
+            ctx.quote_text.as_ref().map(|quote_text| {
+                let is_long = quote_text.chars().count() > 60;
+                let probe = (ctx.interactive && is_long).then(|| {
+                    let probe_view = cx.weak_entity();
+                    let probe_cid = ctx.item.id.clone();
+                    canvas(
+                        move |bounds, _, cx| {
+                            let h = f32::from(bounds.size.height);
+                            if h > 0.0
+                                && let Some(v) = probe_view.upgrade()
+                            {
+                                let prev = v
+                                    .read(cx)
+                                    .inline_metrics
+                                    .borrow_mut()
+                                    .entry(probe_cid.clone())
+                                    .or_default()
+                                    .full_quote_h
+                                    .replace(h);
+                                if prev.is_none() && !settled {
+                                    cx.defer(move |cx| {
+                                        v.update(cx, |_, cx| cx.notify());
+                                    });
+                                }
+                            }
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .inset_0()
+                    .size_full()
+                });
+                let quote_inner = div()
+                    .w_full()
+                    .flex_none()
+                    .relative()
+                    .font_role(Role::Prose)
+                    .type_px(s.secondary, s.line_body)
+                    .text_color(p.ink(3).solid())
+                    .when(ctx.target_missing, |d| d.line_through())
+                    .children(probe)
+                    .child(dr_ui::text::wrapped(quote_text.clone()));
+                if is_long && !settled {
+                    let collapsed_h = metrics.collapsed_quote_h.unwrap_or(0.0);
+                    let anim_h = match metrics.full_quote_h {
+                        Some(full_h) => {
+                            let min_h = collapsed_h.min(full_h);
+                            min_h + (full_h - min_h) * progress
+                        }
+                        None => collapsed_h,
+                    };
+                    div()
+                        .w_full()
+                        .overflow_hidden()
+                        .h(px(anim_h.max(0.0)))
+                        .child(quote_inner)
+                        .into_any_element()
+                } else {
+                    quote_inner.into_any_element()
+                }
+            })
         });
 
         let (inline_retarget, separate_retarget_slot) = if ctx.can_jump {
@@ -761,7 +784,7 @@ impl ReviewView {
             .when(ctx.can_jump, |el| {
                 el.child(
                     div()
-                        .when(has_quote || ctx.target_missing, |d| d.pt(px(link_gap)))
+                        .when(shows_prose || ctx.target_missing, |d| d.pt(px(link_gap)))
                         .flex()
                         .flex_row()
                         .flex_wrap()
@@ -1171,28 +1194,44 @@ impl ReviewView {
         entity: &Entity<Self>,
         theme: &Theme,
     ) -> Option<impl IntoElement> {
-        let quote_text = ctx.quote_text.as_ref()?;
         let (p, s, rail) = (theme.palette, theme.scale, theme.density.rail());
+        let id = &ctx.item.id;
+        let words = if let Some(passage) = &ctx.passage {
+            div()
+                .debug_selector(|| "review-sheet-passage".into())
+                .w_full()
+                .child(passage::opened(
+                    ElementId::Name(format!("{}-sheet-passage-{id}", self.id).into()),
+                    passage,
+                    passage::Look::beside(theme, p.paper.mix(p.desk, QUOTE_WASH)),
+                    self.passage_room(),
+                    (0.0, 1.0),
+                    self.passage_height(id, true),
+                    theme,
+                ))
+                .into_any_element()
+        } else {
+            div()
+                .font_role(Role::Prose)
+                .type_px(s.secondary, s.line_body)
+                .text_color(p.ink(2).solid())
+                .when(ctx.target_missing, |d| d.line_through())
+                .child(dr_ui::text::wrapped(ctx.quote_text.clone()?))
+                .into_any_element()
+        };
 
         Some(
             div()
                 .px(px(rail.card_pad_x))
                 .py(px(rail.card_pad_y))
                 .rounded(px(radius::SM))
-                .bg(p.desk.alpha(0.28))
+                .bg(p.desk.alpha(QUOTE_WASH))
                 .border(px(surface::HAIRLINE))
                 .border_color(p.hairline())
                 .flex()
                 .flex_col()
                 .gap(px(rail.item_gap))
-                .child(
-                    div()
-                        .font_role(Role::Prose)
-                        .type_px(s.secondary, s.line_body)
-                        .text_color(p.ink(2).solid())
-                        .when(ctx.target_missing, |d| d.line_through())
-                        .child(dr_ui::text::wrapped(quote_text.clone())),
-                )
+                .child(words)
                 .when(ctx.can_jump, |el| {
                     el.child(
                         self.sheet_view_original_link(ctx, false, entity, theme)
@@ -1300,7 +1339,7 @@ impl ReviewView {
                 .child(
                     div()
                         .w_full()
-                        .min_h(px(20.0))
+                        .min_h(px(self.body_room(cid).max(20.0)))
                         .text_color(p.ink(1).solid())
                         .child(crate::rich_text::comment_rich_text(
                             ElementId::Name(format!("{}-closing-body-{cid}", self.id).into()),

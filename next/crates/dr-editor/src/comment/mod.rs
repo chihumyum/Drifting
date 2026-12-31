@@ -388,6 +388,19 @@ impl CommentEditor {
         self.min_height
     }
 
+    /// How high it grows before it scrolls inside ([`CommentEditorOptions`]).
+    pub fn set_max_height(&mut self, max_height: Option<Pixels>, cx: &mut Context<Self>) {
+        if self.max_height == max_height {
+            return;
+        }
+        self.max_height = max_height;
+        cx.notify();
+    }
+
+    pub fn max_height(&self) -> Option<Pixels> {
+        self.max_height
+    }
+
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
         let handle = self.editor.read(cx).focus_handle(cx);
         window.focus(&handle, cx);

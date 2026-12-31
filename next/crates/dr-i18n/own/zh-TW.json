@@ -963,6 +963,8 @@
     "dropWords": "不要了",
     "unsavedComment": "審閱裡有一條批註沒存好，先處理好它。",
     "onItsOwn": "單獨看這一則",
+    "expand": "展開",
+    "collapse": "收起",
     "reopen": "重新開啟"
   },
   "v3Settings": {

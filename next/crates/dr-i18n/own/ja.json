@@ -964,6 +964,8 @@
     "dropWords": "破棄",
     "unsavedComment": "レビューに保存できていないコメントがあります。先に対応してください。",
     "onItsOwn": "これだけを表示",
+    "expand": "展開",
+    "collapse": "折りたたむ",
     "reopen": "開き直す"
   },
   "v3Settings": {

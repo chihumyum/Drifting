@@ -2331,11 +2331,13 @@
   "v3Review": {
     "backToReview": "검토로 돌아가기",
     "checklistFold": "체크리스트 {{count}}",
+    "collapse": "접기",
     "commentButton": "메모",
     "commentFromHeader": "메모 · {{where}}",
     "commentFromSimple": "메모",
     "drawRegionComment": "영역을 지정해 메모",
     "dropWords": "버리기",
+    "expand": "펼치기",
     "goneElsewhere": "이 댓글은 다른 곳에서 삭제되었습니다.",
     "groupEntry": "항목별",
     "handToAgent": "Agent에게 넘기기",

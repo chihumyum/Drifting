@@ -2322,11 +2322,13 @@
   "v3Review": {
     "backToReview": "回审阅",
     "checklistFold": "清单 {{count}}",
+    "collapse": "收起",
     "commentButton": "批注",
     "commentFromHeader": "批注 · {{where}}",
     "commentFromSimple": "批注",
     "drawRegionComment": "框一块写批注",
     "dropWords": "不要了",
+    "expand": "展开",
     "goneElsewhere": "这条批注已经在别处删掉了。",
     "groupEntry": "按条目",
     "handToAgent": "交给 Agent",

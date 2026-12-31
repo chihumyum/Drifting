@@ -16,9 +16,14 @@
 //! - Every card uses the round `.ring` completion circle (hover previews a
 //!   faint check; clicking draws the check stroke over `0.38s`).
 //! - Resting on a card floats its source hover card beside it: entry mark +
-//!   title, `模块 · 那一处`, passage slip, and actions (`编辑`, `解决`/`未解决`,
+//!   title, `模块 · 那一处`, passage slip, and actions (`编辑`, `展开`/`收起`
+//!   where the list is a column, `解决`/`未解决`,
 //!   `交给 Agent ›` with a side note flyout `写给 Agent…`, `打开对话` once
 //!   linked, and `删除`).
+//! - A click on a card's words writes in them where they stand. Opened out
+//!   (`展开`, or a double click off its words) the card has the paragraphs
+//!   around what it is on (`passage`) and a tall field with the caret in it;
+//!   the sheet beside the filled list has those paragraphs too.
 //! - After handing a comment to Agent, a bottom-right hollow pinwheel spins
 //!   counter-clockwise (`1.6s`/turn), decelerates uniformly over `3.0s` when
 //!   finished, cross-fades over `0.6s` to a solid pinwheel until viewed, and
@@ -71,7 +76,7 @@ use crate::model::{
 use crate::sheet::{SheetDraft, SheetSaveError};
 use crate::v3::PartWhere;
 
-mod passage;
+pub(crate) mod passage;
 mod phone;
 
 /// Trailing debounce delay before an open comment body edit auto-saves.
@@ -79,6 +84,16 @@ pub const AUTOSAVE_AFTER: Duration = Duration::from_millis(600);
 
 const EXPAND_MOTION: Motion = Motion::new(motion::PUSH.duration, motion::STRUCTURAL.easing);
 const COLLAPSED_BODY_MAX_H: f32 = 128.0;
+/// The room of a card opened out besides the prose and its own words: its
+/// head, the lines between, the link to the prose, its date, and its group's
+/// name over it.
+const OPENED_CHROME: f32 = 176.0;
+/// How high the column is taken to be where another page draws the cards
+/// itself (a picture's comments).
+const HOSTED_COLUMN: f32 = 440.0;
+/// Frames a card just opened out is still followed for once it has grown:
+/// the list knows how high its rows are a frame after they are drawn.
+const SETTLES: u8 = 4;
 const MIN_COLLAPSED_CARD_H: f32 = 56.0;
 pub(crate) const PAPER_PAD_X: f32 = 10.0;
 pub(crate) const PAPER_PAD_Y: f32 = 7.0;
@@ -128,6 +143,16 @@ enum InlineExpand<'a> {
         body_rich: &'a RichText,
         progress: f32,
     },
+}
+
+/// How high the words of a card are at the most in the list: as many rows as
+/// there is room for, each of them whole.
+fn collapsed_rows(theme: &Theme, window: &Window, cx: &gpui::App) -> Pixels {
+    let (style, ..) = dr_editor::resolved_prose_style(theme, cx);
+    // A line of text is a whole number of points high, on any screen.
+    let row = window.pixel_snap((style.body_size * style.body_line_height).round());
+    let room = COLLAPSED_BODY_MAX_H - 2.0 * (surface::HAIRLINE + PAPER_PAD_Y);
+    row * (px(room) / row).floor().max(1.0)
 }
 
 fn reduce_motion(cx: &gpui::App) -> bool {
@@ -320,6 +345,15 @@ pub struct ReviewView {
     pub(crate) sheet_draft: Option<SheetDraft>,
     pub(crate) expanded_ids: HashSet<String>,
     pub(crate) expanding: HashMap<String, Tween>,
+    /// Of `expanded_ids` (and of the ones closing), the ones opened to write
+    /// in ([`Self::open_out`]): their field has the rest of the column.
+    roomy: HashSet<String>,
+    /// One of them just opened: the list goes along as it grows.
+    opening: Option<(String, u8)>,
+    /// How high the prose in each open card and in the sheet was last drawn.
+    passage_heights: RefCell<HashMap<(String, bool), Rc<Cell<Option<f32>>>>>,
+    /// How high the list was last drawn: its rows cannot ask it as they are.
+    column: f32,
     pub(crate) inline_metrics: RefCell<HashMap<String, InlineCardMetrics>>,
     pub(crate) collapsing: HashMap<String, CollapsingCard>,
     custom_card_heights: HashMap<String, f32>,
@@ -377,6 +411,10 @@ pub struct ReviewView {
     /// The passages source cards show (`原文`), read for the cards on
     /// screen, and when (`None`: something changed since, read again).
     originals: HashMap<String, (Option<Instant>, Option<Original>)>,
+    /// The prose around what comments are on, read for the ones opened
+    /// (and a phone's pages), and when.
+    passages: HashMap<String, (Option<Instant>, Option<crate::v3::Passage>)>,
+    asking_passages: HashSet<String>,
     /// The prose changed: the passages are read again once it rests.
     prose_changed: Option<Task<()>>,
     asking: HashSet<String>,
@@ -511,6 +549,10 @@ impl ReviewView {
             sheet_width_ratio: DEFAULT_WIDTH_RATIO,
             sheet_draft: None,
             expanded_ids: HashSet::new(),
+            roomy: HashSet::new(),
+            opening: None,
+            passage_heights: RefCell::default(),
+            column: HOSTED_COLUMN,
             expanding: HashMap::new(),
             inline_metrics: RefCell::new(HashMap::new()),
             collapsing: HashMap::new(),
@@ -556,6 +598,8 @@ impl ReviewView {
             pending: None,
             loaded: false,
             originals: HashMap::new(),
+            passages: HashMap::new(),
+            asking_passages: HashSet::new(),
             prose_changed: None,
             asking: HashSet::new(),
             card_focus: RefCell::new(HashMap::new()),
@@ -623,6 +667,10 @@ impl ReviewView {
             self.items.clear();
             self.originals.clear();
             self.asking.clear();
+            self.passages.clear();
+            self.asking_passages.clear();
+            self.passage_heights.borrow_mut().clear();
+            self.roomy.clear();
             self.recent_body_commits.clear();
             self.close_sheet_state();
             self.expanded_ids.clear();
@@ -690,15 +738,96 @@ impl ReviewView {
         }
     }
 
-    fn sync_sheet_editor_chrome(&self, cx: &mut Context<Self>) {
-        if let Some(area) = self.sheet_draft.as_ref().and_then(|d| d.area.clone()) {
-            let borderless = !self.is_filled;
-            let min_height = if self.is_filled { px(68.0) } else { px(20.0) };
-            area.update(cx, |a, cx| {
-                a.set_borderless(borderless, cx);
-                a.set_min_height(min_height, cx);
-            });
+    /// The field as where it stands has it: with an edge of its own in the
+    /// sheet; as high as the card gives it where one is opened out; and in a
+    /// card as it is, no higher than the words were, scrolled inside.
+    fn sync_sheet_editor_chrome(&self, window: &Window, cx: &mut Context<Self>) {
+        let Some((id, area)) = self
+            .sheet_draft
+            .as_ref()
+            .and_then(|d| Some((d.id.clone(), d.area.clone()?)))
+        else {
+            return;
+        };
+        let borderless = !self.is_filled;
+        let (min, max) = if self.is_filled {
+            (px(68.0), None)
+        } else if self.opens_in_list(cx) && !self.expanded_ids.contains(&id) {
+            let given = self
+                .custom_card_heights
+                .contains_key(&id)
+                .then(|| self.inline_metrics.borrow().get(&id)?.collapsed_body_h)
+                .flatten()
+                .map(|h| px(h - 2.0 * (surface::HAIRLINE + PAPER_PAD_Y)));
+            let theme = Theme::of(window, cx);
+            (
+                px(20.0),
+                Some(given.unwrap_or_else(|| collapsed_rows(&theme, window, cx))),
+            )
+        } else {
+            (px(self.body_room(&id).max(20.0)), None)
+        };
+        area.update(cx, |a, cx| {
+            a.set_borderless(borderless, cx);
+            a.set_min_height(min, cx);
+            a.set_max_height(max, cx);
+        });
+    }
+
+    /// The least height of the words of comment `id` in its open card: what
+    /// the prose over them leaves of the column where it was opened to write
+    /// in, else none.
+    pub(crate) fn body_room(&self, id: &str) -> f32 {
+        if !self.roomy.contains(id) {
+            return 0.0;
         }
+        let column = self.column;
+        let prose = self
+            .passage_heights
+            .borrow()
+            .get(&(id.to_owned(), false))
+            .and_then(|h| h.get())
+            .unwrap_or(0.0);
+        (column - prose - OPENED_CHROME).clamp(120.0, 560.0)
+    }
+
+    /// Keeps the card just opened out in sight as it grows, its head before
+    /// its foot.
+    fn follow_opening(&self, rows: &[(ReviewRowKey, ReviewRow)]) {
+        let Some((id, _)) = &self.opening else {
+            return;
+        };
+        let Some(row) = rows
+            .iter()
+            .position(|(_, row)| matches!(row, ReviewRow::Item { item, .. } if item.id == *id))
+        else {
+            return;
+        };
+        let room = self.list.viewport_bounds();
+        let Some(at) = self.list.bounds_for_item(row) else {
+            return;
+        };
+        let over = at.top() - room.top();
+        let under = at.bottom() - room.bottom();
+        if over < px(0.0) {
+            self.list.scroll_by(over);
+        } else if under > px(0.0) {
+            self.list.scroll_by(under.min(over));
+        }
+    }
+
+    /// How high the prose around a comment's words is, in its open card or in
+    /// the sheet.
+    pub(crate) fn passage_room(&self) -> f32 {
+        (self.column * 0.36).clamp(110.0, 340.0)
+    }
+
+    pub(crate) fn passage_height(&self, id: &str, sheet: bool) -> Rc<Cell<Option<f32>>> {
+        self.passage_heights
+            .borrow_mut()
+            .entry((id.to_owned(), sheet))
+            .or_default()
+            .clone()
     }
 
     pub(crate) fn set_fill_width(&mut self, width: Option<f32>, cx: &mut Context<Self>) {
@@ -715,9 +844,9 @@ impl ReviewView {
             if was_filled {
                 self.collapsing.clear();
                 self.expanding.clear();
-                self.sync_sheet_editor_chrome(cx);
                 if let Some(sid) = self.sheet_id.clone() {
                     self.expanded_ids.insert(sid.clone());
+                    self.roomy.insert(sid.clone());
                     self.auto_scroll_id = Some(sid);
                 }
             }
@@ -735,7 +864,6 @@ impl ReviewView {
             self.expanding.clear();
             self.resize_anchor = None;
             self.over_editing_body = None;
-            self.sync_sheet_editor_chrome(cx);
         }
         if changed {
             self.columns = fill_columns(Some(self.effective_list_width(w)));
@@ -810,6 +938,27 @@ impl ReviewView {
         }
     }
 
+    /// Opens comment `id` out in the list to be written in (「展开」 in its
+    /// hover card): the prose around what it is on comes in over and under
+    /// that, its field has the rest of the column, and the caret is in it.
+    /// The filled list has its sheet for it.
+    pub fn open_out(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_filled {
+            self.open_sheet(id, window, cx);
+            return;
+        }
+        let Some(item) = self.items.iter().find(|i| i.id == id) else {
+            return;
+        };
+        let written = item.origin != "task";
+        self.expand_card(id, window, cx);
+        self.opening = Some((id.to_owned(), SETTLES));
+        if written {
+            self.roomy.insert(id.to_owned());
+            self.open_sheet(id, window, cx);
+        }
+    }
+
     /// Expands card `id` in place in unfilled Review (without collapsing other
     /// expanded cards or stealing keyboard focus into editing).
     pub fn expand_card(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -835,8 +984,12 @@ impl ReviewView {
             .remove(id)
             .map(|c| c.anim.value(now).clamp(0.0, 1.0));
         self.expanded_ids.insert(id.to_owned());
+        self.roomy.remove(id);
         if item.origin != "marker" {
             self.want_original(id, cx);
+        }
+        if self.can_jump(id) {
+            self.want_passage(id, cx);
         }
         if !reduce {
             let mut tw = Tween::still(resume_from.unwrap_or(0.0));
@@ -883,7 +1036,7 @@ impl ReviewView {
         } else if self.expanded_ids.contains(id) {
             self.collapse_card(id, cx);
         } else {
-            self.expand_card(id, window, cx);
+            self.open_out(id, window, cx);
         }
     }
 
@@ -1028,9 +1181,8 @@ impl ReviewView {
         self.open_sheet_at(id, None, window, cx);
     }
 
-    /// Whether a comment that is edited opens its card out in the list: not
-    /// in columns, which have the sheet beside them, nor on a phone, where
-    /// its words are written in as they stand.
+    /// Whether a card can be opened out in the list: not in columns, which
+    /// have the sheet beside them, nor on a phone, whose comments have pages.
     fn opens_in_list(&self, cx: &gpui::App) -> bool {
         !self.is_filled && !dr_ui::touch::is_phone(cx)
     }
@@ -1070,27 +1222,11 @@ impl ReviewView {
             } else if !self.is_filled {
                 window.focus(&self.focus, cx);
             }
-            if self.opens_in_list(cx) {
-                let reduce = Theme::of(window, cx).reduce_motion;
-                self.expanded_ids.insert(id.to_owned());
-                if let Some(tw) = self.expanding.get_mut(id) {
-                    tw.retarget_motion(1.0, anim::now(), EXPAND_MOTION, reduce);
-                }
-            }
             cx.notify();
             return;
         }
-        let now = anim::now();
-        let reduce = Theme::of(window, cx).reduce_motion;
-        let already_expanded = self.opens_in_list(cx) && self.expanded_ids.contains(id);
-        let resume_from = self
-            .opens_in_list(cx)
-            .then(|| {
-                self.collapsing
-                    .remove(id)
-                    .map(|c| c.anim.value(now).clamp(0.0, 1.0))
-            })
-            .flatten();
+        // Its card is written in as it stands, open or not.
+        self.collapsing.remove(id);
         if self.sheet_id.is_some() || self.sheet_draft.is_some() {
             let _ = self.detach_and_flush_sheet_draft(cx);
             self.over_editing_body = None;
@@ -1103,6 +1239,14 @@ impl ReviewView {
         self.sheet_id = Some(id.to_owned());
         if item.origin != "marker" {
             self.want_original(id, cx);
+        }
+        if !dr_ui::touch::is_phone(cx) && self.can_jump(id) {
+            self.want_passage(id, cx);
+        }
+        // The pointer that chose the place is over the field: its card's
+        // menu makes way.
+        if click_pos.is_some() && self.opens_in_list(cx) {
+            self.over_editing_body = Some(id.to_owned());
         }
 
         let mut subs = Vec::new();
@@ -1296,14 +1440,7 @@ impl ReviewView {
         });
         self.data_rev += 1;
         self.sync_sheet_error(id, cx);
-        if self.opens_in_list(cx) {
-            self.expanded_ids.insert(id.to_owned());
-            if !already_expanded && !reduce {
-                let mut tw = Tween::still(resume_from.unwrap_or(0.0));
-                tw.retarget_motion(1.0, now, EXPAND_MOTION, false);
-                self.expanding.insert(id.to_owned(), tw);
-            }
-        } else {
+        if !self.opens_in_list(cx) {
             self.recompute_fill_columns();
         }
         cx.notify();
@@ -1811,6 +1948,8 @@ impl ReviewView {
                 }
                 self.originals.clear();
                 self.asking.clear();
+                self.passages.clear();
+                self.asking_passages.clear();
             }
             self.loaded = false;
         } else if !self.is_filled && self.sheet_id.is_some() {
@@ -3268,9 +3407,74 @@ impl ReviewView {
     fn passages_changed(&mut self) {
         let live: HashSet<&str> = self.items.iter().map(|i| i.id.as_str()).collect();
         self.originals.retain(|id, _| live.contains(id.as_str()));
+        self.passages.retain(|id, _| live.contains(id.as_str()));
         for (at, _) in self.originals.values_mut() {
             *at = None;
         }
+        for (at, _) in self.passages.values_mut() {
+            *at = None;
+        }
+    }
+
+    /// The prose comment `id` is on with what is written before and after it,
+    /// for its open card and the sheet; `None` where nothing is around it (a
+    /// field, a cell, a whole entry, words that are gone). One not known, or
+    /// that may not be what it was, is read.
+    pub(crate) fn passage_around(
+        &self,
+        id: &str,
+        cx: &mut Context<Self>,
+    ) -> Option<crate::v3::Passage> {
+        let known = self.passages.get(id);
+        if known.is_none_or(|(at, _)| at.is_none()) && !self.asking_passages.contains(id) {
+            let (view, id) = (cx.weak_entity(), id.to_owned());
+            cx.defer(move |cx| {
+                view.update(cx, |v, cx| v.want_passage(&id, cx)).ok();
+            });
+        }
+        let found = known?.1.as_ref()?;
+        let words = |text: &str| text.chars().any(|c| !c.is_whitespace() && c != '\u{FFFC}');
+        (words(&found.before) || words(&found.after)).then(|| found.clone())
+    }
+
+    /// Reads the passage of comment `id`, unless it was read just now.
+    fn want_passage(&mut self, id: &str, cx: &mut Context<Self>) {
+        let fresh = self
+            .passages
+            .get(id)
+            .and_then(|(at, _)| *at)
+            .is_some_and(|at| at.elapsed() < ORIGINAL_FRESH);
+        let Some(lib) = self.lib.clone() else {
+            return;
+        };
+        if fresh || !self.asking_passages.insert(id.to_owned()) {
+            return;
+        }
+        let (book, id) = (self.book.clone(), id.to_owned());
+        let (asked, comment) = (book.clone(), id.clone());
+        let task = cx.background_executor().spawn(async move {
+            crate::v3::passage(&lib, &book, &comment).map_err(|e| e.to_string())
+        });
+        cx.spawn(async move |this, cx| {
+            let found = task.await;
+            this.update(cx, |this, cx| {
+                this.asking_passages.remove(&id);
+                if this.book != asked {
+                    return;
+                }
+                let found = found.unwrap_or_else(|e| {
+                    log::warn!("review: the passage of {id}: {e}");
+                    None
+                });
+                let changed = this.passages.get(&id).map(|(_, p)| p) != Some(&found);
+                this.passages.insert(id, (Some(Instant::now()), found));
+                if changed {
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// The book's prose changed: its cards say whether their words did, once
@@ -3282,6 +3486,7 @@ impl ReviewView {
                 this.prose_changed = None;
                 // What is being read may have been read before the change.
                 this.asking.clear();
+                this.asking_passages.clear();
                 this.passages_changed();
                 cx.notify();
             })
@@ -3817,6 +4022,7 @@ impl ReviewView {
         self.card_close(window, cx);
         match row.as_ref() {
             ROW_EDIT => self.edit(&id, window, cx),
+            ROW_EXPAND => self.toggle_card_expand(&id, window, cx),
             ROW_VIEW_ORIGINAL => self.open_snapshot_modal(&id, window, cx),
             ROW_RETARGET => {
                 self.retarget_for = Some(id);
@@ -4073,63 +4279,47 @@ impl ReviewView {
             .into_any_element()
     }
 
-    fn card_toggle_button(
+    /// Puts an open card back, at its head: there only while it is open.
+    fn collapse_button(
         &self,
         item_id: &str,
-        expanded: bool,
         interactive: bool,
+        shown: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let noun = self.i18n.t(keys::v3_review::COMMENT_FROM_SIMPLE);
-        let label = self.i18n.fmt(
-            if expanded {
-                keys::v3_levels::COLLAPSE
-            } else {
-                keys::v3_levels::EXPAND
-            },
-            &[("name", &noun)],
-        );
-        let btn_id = if interactive {
-            ElementId::Name(format!("{}-card-toggle-{item_id}", self.id).into())
+        let label = self.i18n.fmt(keys::v3_levels::COLLAPSE, &[("name", &noun)]);
+        let part = if interactive {
+            "card-toggle"
         } else {
-            ElementId::Name(format!("{}-card-toggle-closing-{item_id}", self.id).into())
+            "card-toggle-closing"
         };
         let mut btn = PanelIconButton::new(
-            btn_id,
-            if expanded {
-                Icon::ChevronUp
-            } else {
-                Icon::ChevronDown
-            },
+            ElementId::Name(format!("{}-{part}-{item_id}", self.id).into()),
+            Icon::ChevronUp,
         )
         .label(label)
         .disabled(!interactive);
         if interactive {
-            let entity = cx.entity();
-            let cid = item_id.to_owned();
-            btn = btn.on_click(move |_, window, cx| {
+            let (entity, cid) = (cx.entity(), item_id.to_owned());
+            btn = btn.on_click(move |_, _, cx| {
                 cx.stop_propagation();
                 entity.update(cx, |this, cx| {
-                    if expanded {
-                        this.collapse_card(&cid, cx);
-                    } else {
-                        this.expand_card(&cid, window, cx);
-                    }
+                    this.collapse_card(&cid, cx);
                 });
             });
         }
         let toggle_sel = format!("{}-card-toggle-{item_id}", self.id);
         div()
+            .flex_none()
+            .opacity(shown)
             .when(interactive, |d| {
                 d.debug_selector(move || toggle_sel.clone())
-            })
-            .flex_none()
-            .when(interactive, |d| {
-                d.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             })
             .child(
                 div()
-                    .when(interactive && expanded, |d| {
+                    .when(interactive, |d| {
                         d.debug_selector(|| "review-card-collapse".into())
                     })
                     .child(btn),
@@ -4167,7 +4357,14 @@ impl ReviewView {
         let strike_where = target_missing && quote_text.is_none();
         let done = item.status == "resolved";
         let head_meta = self.card_head_meta(item, where_label, strike_where, &theme);
-        let toggle_wrap = self.card_toggle_button(&item.id, interactive, interactive, cx);
+        let (progress, settled, closing_rich) = match expand {
+            InlineExpand::Open { progress, settled } => (progress, settled, None),
+            InlineExpand::Collapsing {
+                body_rich,
+                progress,
+            } => (progress, false, Some(body_rich)),
+        };
+        let toggle_wrap = self.collapse_button(&item.id, interactive, progress, cx);
 
         let head_sel = format!("{}-card-head-{}", self.id, item.id);
         let check_sel = format!("{}-card-check-{}", self.id, item.id);
@@ -4200,13 +4397,6 @@ impl ReviewView {
                     .child(self.check(item, done, interactive, window, cx)),
             );
 
-        let (progress, settled, closing_rich) = match expand {
-            InlineExpand::Open { progress, settled } => (progress, settled, None),
-            InlineExpand::Collapsing {
-                body_rich,
-                progress,
-            } => (progress, false, Some(body_rich)),
-        };
         let is_editing = interactive && self.sheet_id.as_deref() == Some(item.id.as_str());
         // A finger rests on nothing: they are in the held card.
         let show_retarget =
@@ -4265,7 +4455,7 @@ impl ReviewView {
                     if e.click_count() == 2 {
                         cx.stop_propagation();
                         click_entity.update(cx, |this, cx| {
-                            this.open_sheet(&click_cid, window, cx);
+                            this.open_out(&click_cid, window, cx);
                         });
                     }
                 })
@@ -4340,6 +4530,12 @@ impl ReviewView {
         };
         let strike_where = target_missing && quote_text.is_none();
         let head_meta = self.card_head_meta(item, where_label, strike_where, &theme);
+        // Written in as it stands: no more of the card than its words is.
+        let is_editing = !self.is_filled
+            && self
+                .sheet_draft
+                .as_ref()
+                .is_some_and(|d| d.id == item.id && d.area.is_some());
 
         let head_sel = format!("{}-card-head-{}", self.id, item.id);
         let done = item.status == "resolved";
@@ -4352,9 +4548,6 @@ impl ReviewView {
             .items_center()
             .gap(px(4.0))
             .child(head_meta)
-            .when(!self.is_filled, |d| {
-                d.child(self.card_toggle_button(&item.id, false, true, cx))
-            })
             .child(
                 div()
                     .debug_selector(move || check_sel.clone())
@@ -4393,8 +4586,7 @@ impl ReviewView {
             let mut q_col = div().flex_none().flex().flex_col().gap(px(2.0));
             if let Some(q) = quote_text {
                 let short: String = q.chars().take(60).collect();
-                let is_truncated = q.chars().count() > 60;
-                let quote_probe = (!self.is_filled && is_truncated).then(|| {
+                let quote_probe = (!self.is_filled).then(|| {
                     let probe_view = cx.weak_entity();
                     let probe_cid = item.id.clone();
                     canvas(
@@ -4537,20 +4729,40 @@ impl ReviewView {
         let rich = self.rich_body(item, id("rich-body"), text.clone(), &theme, cx);
         let words = if !self.is_filled && custom_h.is_none() {
             // As many rows as there is room for, each of them whole.
-            let (style, ..) = dr_editor::resolved_prose_style(&theme, cx);
-            let row = window.pixel_snap(style.body_size * style.body_line_height);
-            let room = COLLAPSED_BODY_MAX_H - 2.0 * (surface::HAIRLINE + PAPER_PAD_Y);
-            let rows = (px(room) / row).floor().max(1.0);
             let cut = dr_ui::rich_text::RowCut::default();
             words = words.child(rich.cut_at(&cut));
-            dr_ui::rich_text::WholeRows::new(row * rows, cut, words).into_any_element()
+            dr_ui::rich_text::WholeRows::new(collapsed_rows(&theme, window, cx), cut, words)
+                .into_any_element()
         } else {
             words.child(rich).into_any_element()
         };
-        body = body.child(
+        let field = is_editing.then(|| {
+            let hovered = self.over_the_field(item, cx);
+            div()
+                .id(id("body-field"))
+                .debug_selector(|| "review-card-field".into())
+                .w_full()
+                .flex_none()
+                .on_hover(hovered)
+                .child(self.page_field(item, &theme, cx))
+        });
+        let writes = !self.is_filled && !is_task && !self.writing.contains(&item.id);
+        let (write_view, write_id) = (entity.clone(), item.id.clone());
+        let read = field.is_none().then(|| {
             div()
                 .id(id("body"))
                 .debug_selector(move || body_sel.clone())
+                .when(writes, |d| {
+                    d.cursor_text()
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_click(move |e: &ClickEvent, window, cx| {
+                            cx.stop_propagation();
+                            let at = e.position();
+                            write_view.update(cx, |this, cx| {
+                                this.open_sheet_at(&write_id, Some(at), window, cx);
+                            });
+                        })
+                })
                 .relative()
                 .w_full()
                 .rounded(px(radius::SM))
@@ -4575,12 +4787,14 @@ impl ReviewView {
                         .when(has_pinwheel, |d| d.pr(px(PAPER_PAD_X + 20.0)))
                         .text_color(if resolved { p.ink(3) } else { p.ink(1) }.solid())
                         .child(words),
-                ),
-        );
+                )
+        });
+        body = body.children(field).children(read);
 
         let source_card = self.build_source_card_closure(item, done, is_task, entity.clone());
         let hold_open = self.is_holding_hover_card(&item.id, window, cx);
         let force_closed = self.resize_anchor.is_some()
+            || (is_editing && self.over_editing_body.as_deref() == Some(item.id.as_str()))
             || self
                 .agent_flyout
                 .as_ref()
@@ -4590,8 +4804,8 @@ impl ReviewView {
         let click_comment = comment;
         let is_marker = item.origin == "marker";
         let can_resize = height_bounds.is_none_or(|(min_h, max_h)| max_h > min_h + 2.0);
-        let resize_handle =
-            (!self.is_filled && can_resize).then(|| self.card_resize_handle(&item.id, &theme, cx));
+        let resize_handle = (!self.is_filled && can_resize && !is_editing)
+            .then(|| self.card_resize_handle(&item.id, &theme, cx));
         let card_box = glass::glass_box(
             id("card"),
             Kind::Surface,
@@ -4603,7 +4817,14 @@ impl ReviewView {
         )
         .relative()
         .w_full()
-        .when_some(custom_h, |d, h| d.h(px(h)))
+        .when_some(custom_h, |d, h| {
+            // What could not be saved is said under the field.
+            if is_editing {
+                d.min_h(px(h))
+            } else {
+                d.h(px(h))
+            }
+        })
         .px(px(rail.card_pad_x))
         .py(px(rail.card_pad_y))
         .cursor_pointer()
@@ -4616,7 +4837,7 @@ impl ReviewView {
             div()
                 .w_full()
                 .when(custom_h.is_some(), |d| d.h_full().min_h_0())
-                .when(resolved, |d| d.opacity(0.58))
+                .when(resolved && !is_editing, |d| d.opacity(0.58))
                 .child(body),
         )
         .children(pinwheel)
@@ -4632,6 +4853,25 @@ impl ReviewView {
             force_closed,
             cx,
         )
+    }
+
+    /// Hears whether the pointer is over the field comment `item` is written
+    /// in: its card's menu keeps out of the way there.
+    pub(crate) fn over_the_field(
+        &self,
+        item: &CommentInfo,
+        cx: &Context<Self>,
+    ) -> impl Fn(&bool, &mut Window, &mut gpui::App) + 'static {
+        let (view, id) = (cx.entity(), item.id.clone());
+        move |on, _, cx| {
+            view.update(cx, |this, cx| {
+                let over = this.over_editing_body.as_deref() == Some(id.as_str());
+                if *on != over {
+                    this.over_editing_body = on.then(|| id.clone());
+                    cx.notify();
+                }
+            });
+        }
     }
 
     pub(crate) fn rich_body(
@@ -4675,6 +4915,8 @@ impl ReviewView {
         if e.click_count() >= 2 {
             if is_marker && e.modifiers().alt {
                 self.jump(id, window, cx);
+            } else if !self.is_filled {
+                self.open_out(id, window, cx);
             } else {
                 self.open_sheet(id, window, cx);
             }
@@ -4749,10 +4991,7 @@ impl ReviewView {
                     .text_color(if done { p.ink(3) } else { p.ink(1) }.solid())
                     .when(done, |d| d.line_through())
                     .child(self.rich_body(item, id("rich-body"), text, &theme, cx)),
-            )
-            .when(!self.is_filled, |d| {
-                d.child(self.card_toggle_button(&item.id, false, true, cx))
-            });
+            );
         if can_jump {
             let (entity, comment) = (entity.clone(), comment.clone());
             let jump_label: SharedString = self.i18n.t(keys::v3_review::JUMP_TO_PLACE).into();
@@ -4903,13 +5142,31 @@ impl ReviewView {
                     if !is_marker {
                         v.want_original(&id, cx);
                     }
+                    // At hand for when it is opened out.
+                    if v.opens_in_list(cx) && v.can_jump(&id) {
+                        v.want_passage(&id, cx);
+                    }
                 });
             });
-            let (source, labels, original, review_bounds, sub_state) = {
+            let (source, labels, original, opens, review_bounds, sub_state) = {
                 let rv = entity.read(cx);
+                // Opened out already, or to be; nothing where there is no
+                // opening out in the list.
+                let opens = rv
+                    .opens_in_list(cx)
+                    .then(|| rv.expanded_ids.contains(&card_comment));
                 let source = rv.source_of_id(&card_comment, card_quote.as_deref());
                 let labels = Labels {
                     edit: rv.i18n.t(keys::common::EDIT).to_owned().into(),
+                    expand: rv
+                        .i18n
+                        .t(if opens == Some(true) {
+                            keys::v3_review::COLLAPSE
+                        } else {
+                            keys::v3_review::EXPAND
+                        })
+                        .to_owned()
+                        .into(),
                     status: rv
                         .i18n
                         .t(if done {
@@ -4953,7 +5210,7 @@ impl ReviewView {
                             true,
                         )
                     });
-                (source, labels, original, review_bounds, sub_state)
+                (source, labels, original, opens, review_bounds, sub_state)
             };
             source_card(
                 &card_id,
@@ -4969,6 +5226,7 @@ impl ReviewView {
                 done,
                 has_conversation,
                 readonly,
+                opens,
                 review_bounds,
                 sub_state,
                 keys.clone(),
@@ -5297,10 +5555,28 @@ impl ReviewView {
                 } else {
                     self.card(item, *is_resolved, window, cx)
                 };
+                // The list goes to a card being opened out by itself
+                // (`follow_opening`). Its caret asking too would have the
+                // list lay its rows out twice in one frame, and GPUI 0.3.0
+                // keeps the first round's accessibility nodes: each control
+                // would be there twice, which stops a debug build.
+                let opening = self.opening.as_ref().is_some_and(|(id, _)| *id == item.id);
                 div()
                     .flex_none()
                     .when(*indented, |d| d.pl(px(6.0)))
                     .child(el)
+                    .when(opening, |d| {
+                        d.child(
+                            canvas(
+                                |_, window, _| {
+                                    window.take_autoscroll();
+                                },
+                                |_, _, _, _| {},
+                            )
+                            .absolute()
+                            .size_0(),
+                        )
+                    })
                     .into_any_element()
             }
             ReviewRow::TaskFold {
@@ -6022,6 +6298,7 @@ impl ReviewView {
         } else if let Some(index) = auto_scroll_index.or(auto_scroll_tile) {
             self.list.scroll_to_reveal_item(index);
         }
+        self.follow_opening(&row_specs);
 
         let list_el = div()
             .relative()
@@ -6091,7 +6368,7 @@ impl Render for ReviewView {
         {
             self.reveal = None;
         }
-        self.begin_frame(cx);
+        self.begin_frame(window, cx);
         let theme = Theme::of(window, cx);
         let (content, nav_ids): (AnyElement, Vec<String>) = if self.is_filled {
             let (list_el, nav_ids) = self.build_list_content(&theme, cx);
@@ -6122,16 +6399,21 @@ impl ReviewView {
         cx: &mut Context<Self>,
         build: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) -> (AnyElement, Vec<String>),
     ) -> AnyElement {
-        self.begin_frame(cx);
+        self.begin_frame(window, cx);
         let theme = Theme::of(window, cx);
         self.settle_motion(&theme, window);
         let (content, nav_ids) = build(self, window, cx);
         self.frame(content, nav_ids, window, cx).into_any_element()
     }
 
-    fn begin_frame(&mut self, cx: &mut Context<Self>) {
+    fn begin_frame(&mut self, window: &Window, cx: &mut Context<Self>) {
         let now = anim::now();
         self.checks.retain(|_, t| !t.settled(now));
+        let column = f32::from(self.list.viewport_bounds().size.height);
+        if column > 0.0 {
+            self.column = column;
+        }
+        self.sync_sheet_editor_chrome(window, cx);
         if !cx.has_active_drag() && self.resize_anchor.as_ref().is_some_and(|a| a.dragging) {
             self.resize_anchor = None;
         }
@@ -6148,7 +6430,16 @@ impl ReviewView {
             self.expanding.retain(|_, tw| !tw.settled(now));
             self.collapsing.retain(|_, c| !c.anim.settled(now));
         }
-        let moving = !self.expanding.is_empty() || !self.collapsing.is_empty();
+        if let Some((id, left)) = &mut self.opening
+            && !self.expanding.contains_key(id)
+        {
+            *left -= 1;
+            if *left == 0 {
+                self.opening = None;
+            }
+        }
+        let moving =
+            !self.expanding.is_empty() || !self.collapsing.is_empty() || self.opening.is_some();
         anim::keep_going(moving, window);
     }
 
@@ -6682,6 +6973,7 @@ const ROW_EDIT: &str = "edit";
 const ROW_VIEW_ORIGINAL: &str = "view-original";
 const ROW_RETARGET: &str = "retarget";
 const ROW_UNBIND: &str = "unbind";
+const ROW_EXPAND: &str = "expand";
 const ROW_STATUS: &str = "status";
 const ROW_HAND_TO_AGENT: &str = "hand-to-agent";
 const ROW_OPEN_CONVERSATION: &str = "open-conversation";
@@ -6690,6 +6982,7 @@ const ROW_DELETE: &str = "delete";
 #[derive(Clone)]
 struct Labels {
     edit: SharedString,
+    expand: SharedString,
     status: SharedString,
     hand_to_agent: SharedString,
     open_conversation: SharedString,
@@ -6724,6 +7017,7 @@ fn source_card(
     done: bool,
     has_conversation: bool,
     readonly: bool,
+    opens: Option<bool>,
     review_bounds: Option<Bounds<Pixels>>,
     sub_state: Option<SubFlyoutState>,
     keys: Option<Entity<CardKeys>>,
@@ -6744,6 +7038,7 @@ fn source_card(
             (ROW_VIEW_ORIGINAL, has_original),
             (ROW_RETARGET, !is_task),
             (ROW_UNBIND, !is_task && has_target),
+            (ROW_EXPAND, opens.is_some()),
             (ROW_STATUS, true),
             (ROW_HAND_TO_AGENT, true),
             (ROW_OPEN_CONVERSATION, has_conversation),
@@ -6963,7 +7258,29 @@ fn source_card(
         hand_row
     };
 
-    let mut middle_rows = vec![
+    let mut middle_rows: Vec<AnyElement> = Vec::new();
+    if let Some(open) = opens {
+        let (view, comment) = (view.clone(), comment.clone());
+        let icon = if open {
+            Icon::ChevronUp
+        } else {
+            Icon::Fullscreen
+        };
+        let row = keyed(
+            CardAction::new(rid("expand"), icon, labels.expand.clone()),
+            ROW_EXPAND,
+        )
+        .on_click(move |_, window, cx| {
+            view.update(cx, |v, cx| v.toggle_card_expand(&comment, window, cx))
+        });
+        middle_rows.push(
+            div()
+                .debug_selector(|| "review-hover-expand".into())
+                .child(row)
+                .into_any_element(),
+        );
+    }
+    middle_rows.extend([
         keyed(
             CardAction::new(
                 rid("status"),
@@ -6975,7 +7292,7 @@ fn source_card(
         .on_click(move |_, _, cx| v2.update(cx, |v, cx| v.set_done(&c2, !done, cx)))
         .into_any_element(),
         hand_row,
-    ];
+    ]);
     if has_conversation {
         let (v_open, c_open) = (view.clone(), comment.clone());
         middle_rows.push(

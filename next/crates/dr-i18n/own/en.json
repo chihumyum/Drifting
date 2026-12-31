@@ -977,6 +977,8 @@
     "dropWords": "Discard",
     "unsavedComment": "A comment in Review is not saved. See to it first.",
     "onItsOwn": "Show on its own",
+    "expand": "Expand",
+    "collapse": "Collapse",
     "reopen": "Reopen"
   },
   "v3Settings": {

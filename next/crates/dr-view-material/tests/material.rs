@@ -1110,7 +1110,7 @@ fn a_card_in_the_column_resolves_deletes_and_edits_like_a_review_card(cx: &mut T
     wait_for(cx, |_| comment(&coast).is_none());
     wait_for(cx, |cx| page.read_with(cx, |p, _| p.comments().len() == 1));
 
-    // A double click edits it in place.
+    // A click on its words edits it in place (the second picks a word).
     let body = sel(format!("{review}-card-body-{reef}"));
     wait_for(cx, |cx| cx.debug_bounds(body).is_some());
     let at = cx.debug_bounds(body).unwrap().center();

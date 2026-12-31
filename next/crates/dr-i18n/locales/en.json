@@ -2347,11 +2347,13 @@
   "v3Review": {
     "backToReview": "Back to Review",
     "checklistFold": "Checklist {{count}}",
+    "collapse": "Collapse",
     "commentButton": "Comment",
     "commentFromHeader": "Comment · {{where}}",
     "commentFromSimple": "Comment",
     "drawRegionComment": "Select region to comment",
     "dropWords": "Discard",
+    "expand": "Expand",
     "goneElsewhere": "This comment was deleted somewhere else.",
     "groupEntry": "By entry",
     "handToAgent": "Hand to Agent",

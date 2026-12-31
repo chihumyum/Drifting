@@ -977,6 +977,8 @@
     "dropWords": "Verwerfen",
     "unsavedComment": "Ein Kommentar in der Prüfung ist nicht gespeichert. Bitte zuerst darum kümmern.",
     "onItsOwn": "Einzeln zeigen",
+    "expand": "Aufklappen",
+    "collapse": "Zuklappen",
     "reopen": "Erneut öffnen"
   },
   "v3Settings": {

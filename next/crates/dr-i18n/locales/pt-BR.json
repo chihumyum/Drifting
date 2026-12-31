@@ -2368,11 +2368,13 @@
   "v3Review": {
     "backToReview": "Voltar à revisão",
     "checklistFold": "Lista {{count}}",
+    "collapse": "Recolher",
     "commentButton": "Comentar",
     "commentFromHeader": "Comentário · {{where}}",
     "commentFromSimple": "Comentário",
     "drawRegionComment": "Selecionar área e comentar",
     "dropWords": "Descartar",
+    "expand": "Expandir",
     "goneElsewhere": "Este comentário foi excluído em outro lugar.",
     "groupEntry": "Por entrada",
     "handToAgent": "Passar ao Agent",

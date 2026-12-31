@@ -2332,11 +2332,13 @@
   "v3Review": {
     "backToReview": "レビューに戻る",
     "checklistFold": "チェックリスト {{count}}",
+    "collapse": "折りたたむ",
     "commentButton": "コメント",
     "commentFromHeader": "コメント · {{where}}",
     "commentFromSimple": "コメント",
     "drawRegionComment": "範囲を囲んでコメント",
     "dropWords": "破棄",
+    "expand": "展開",
     "goneElsewhere": "このコメントは別の場所で削除されました。",
     "groupEntry": "項目別",
     "handToAgent": "Agent に渡す",

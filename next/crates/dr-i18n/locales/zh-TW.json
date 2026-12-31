@@ -2331,11 +2331,13 @@
   "v3Review": {
     "backToReview": "回審閱",
     "checklistFold": "清單 {{count}}",
+    "collapse": "收起",
     "commentButton": "批註",
     "commentFromHeader": "批註 · {{where}}",
     "commentFromSimple": "批註",
     "drawRegionComment": "框一塊寫批註",
     "dropWords": "不要了",
+    "expand": "展開",
     "goneElsewhere": "這條批註已經在別處刪掉了。",
     "groupEntry": "依條目",
     "handToAgent": "交給 Agent",

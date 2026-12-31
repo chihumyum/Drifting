@@ -1075,9 +1075,7 @@ fn undo_after_the_review_takes_what_was_done_there_back_first(cx: &mut TestAppCo
         is(cx, id, "open", words, &written);
     }
     // The comment's words, saved as the author leaves them for the text.
-    let toggle = drawn(cx, format!("review-primary-card-toggle-{comment}"));
-    click(cx, toggle, 1);
-    let words = drawn(cx, "review-card-inline-body".to_owned());
+    let words = drawn(cx, format!("review-primary-card-body-{comment}"));
     click(cx, words, 1);
     drawn(cx, "review-sheet-editor".to_owned());
     keys(cx, "secondary-a");

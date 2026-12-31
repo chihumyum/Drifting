@@ -989,6 +989,8 @@
     "dropWords": "Descartar",
     "unsavedComment": "Há um comentário não salvo na revisão. Resolva-o primeiro.",
     "onItsOwn": "Ver só este",
+    "expand": "Expandir",
+    "collapse": "Recolher",
     "reopen": "Reabrir"
   },
   "v3Settings": {
