@@ -15,6 +15,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowInsetsAnimation;
+import android.view.WindowManager;
 import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.CorrectionInfo;
 import android.view.inputmethod.EditorInfo;
@@ -127,6 +128,10 @@ public class GpuiActivity extends NativeActivity {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
+        // Outside touch mode the system gives the proxy, the one view that takes the focus, the
+        // focus as the window opens, and would show the keyboard for it: nothing has asked yet.
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN
+                | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         inputProxy = new InputProxy();
         inputProxy.setAlpha(PROXY_ALPHA);
         addContentView(inputProxy, new ViewGroup.LayoutParams(1, 1));

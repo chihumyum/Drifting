@@ -106,7 +106,7 @@ pub fn all() -> Vec<Gate> {
         },
         Gate {
             name: "release-identity",
-            about: "the release identity is the release workflow's: no default feature, dependency, CI workflow or dev launch turns it on, and it never comes with the debug bridge or hot reload",
+            about: "the release identity is the release builds' alone, on the desktop and on phones: no default feature, dependency, CI workflow or development launcher turns it on, and it never comes with the debug bridge or hot reload",
             run: release_identity::run,
         },
         Gate {

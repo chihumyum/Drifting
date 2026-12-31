@@ -629,6 +629,9 @@
     "usedIn_other": "Meu módulo · em {{count}} projetos",
     "wide": "Largo"
   },
+  "appUpdatePage": {
+    "open": "Baixar"
+  },
   "phone": {
     "closeAllTabs": "Fechar todas",
     "format": "Formatar",

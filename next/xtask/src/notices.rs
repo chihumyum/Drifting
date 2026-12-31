@@ -1,7 +1,8 @@
-//! `cargo xtask notices <file>`: the licences of everything third-party the
-//! desktop app is built from, with the texts their authors ship. The bundle
-//! scripts put it in the app beside the fonts' licence: MIT, BSD and
-//! Apache-2.0 all ask that their text goes where the program goes.
+//! `cargo xtask notices <file> [<app>]`: the licences of everything
+//! third-party an app is built from (the desktop's, unless another is named),
+//! with the texts their authors ship. The bundle scripts put it in the app
+//! beside the fonts' licence: MIT, BSD and Apache-2.0 all ask that their text
+//! goes where the program goes.
 //!
 //! It is made from `Cargo.lock` at each build, never committed.
 
@@ -14,8 +15,8 @@ use serde_json::Value;
 use crate::gates::metadata::Metadata;
 use crate::repo::Repo;
 
-/// The app whose dependencies count.
-const APP: &str = "drifting";
+/// The app whose dependencies count when none is named.
+pub const APP: &str = "drifting";
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Crate {
@@ -66,12 +67,12 @@ fn texts(dir: &Path) -> Vec<String> {
         .collect()
 }
 
-/// What the app links on any system, following normal dependencies.
-fn crates(meta: &Metadata, raw: &Value) -> Result<Vec<Crate>, String> {
+/// What `app` links on any system, following normal dependencies.
+fn crates(meta: &Metadata, raw: &Value, app: &str) -> Result<Vec<Crate>, String> {
     let app = meta
         .members()
-        .find(|p| p.name == APP)
-        .ok_or(format!("no package {APP}"))?;
+        .find(|p| p.name == app)
+        .ok_or(format!("no package {app}"))?;
     let mut seen = BTreeSet::from([app.id.clone()]);
     let mut open = vec![app.id.clone()];
     while let Some(id) = open.pop() {
@@ -154,10 +155,10 @@ fn document(crates: &[Crate], standard: &[(&str, String)]) -> String {
     out
 }
 
-pub fn run(repo: &Repo, out: &Path) -> Result<String, String> {
+pub fn run(repo: &Repo, out: &Path, app: &str) -> Result<String, String> {
     let raw = Metadata::raw(repo, &[])?;
     let meta = Metadata::parse(&raw, &repo.next.to_string_lossy());
-    let crates = crates(&meta, &raw)?;
+    let crates = crates(&meta, &raw, app)?;
     let read = |p: &str| {
         std::fs::read_to_string(repo.root.join(p))
             .map(|t| t.trim().to_owned())
@@ -214,8 +215,12 @@ mod tests {
         let repo = Repo::locate();
         let dir = tempfile::tempdir().unwrap();
         let out = dir.path().join("licenses.txt");
-        run(&repo, &out).unwrap();
+        run(&repo, &out, "drifting-android").unwrap();
+        let phone = std::fs::read_to_string(&out).unwrap();
+        assert!(phone.contains("\nandroid-activity "));
+        run(&repo, &out, APP).unwrap();
         let text = std::fs::read_to_string(&out).unwrap();
+        assert!(!text.contains("\nandroid-activity "));
         for line in ["\ngpui 0.3.0 (Apache-2.0) ", "\nloro 1.18.0 (MIT) "] {
             assert!(text.contains(line), "{line:?}");
         }

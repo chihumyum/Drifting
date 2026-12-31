@@ -604,6 +604,9 @@
     "usedIn_other": "내 모듈 · 프로젝트 {{count}}개에서 사용",
     "wide": "넓게"
   },
+  "appUpdatePage": {
+    "open": "다운로드"
+  },
   "phone": {
     "closeAllTabs": "모두 닫기",
     "format": "서식",

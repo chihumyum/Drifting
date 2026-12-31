@@ -9,7 +9,7 @@
 //! cargo xtask ios [--phone] [--device D] [--seed P] [--debug-bridge] [--print-config] [--release] [-- app args]
 //!                                                         the phone app in the iOS Simulator
 //! cargo xtask version [<new>]                             the app's version, everywhere it is written
-//! cargo xtask notices <file>                              the third-party licences, for the bundles
+//! cargo xtask notices <file> [<app>]                      the third-party licences, for the bundles
 //! ```
 //!
 //! See `docs/rust-rewrite/foundations/f8-testkit.md`.
@@ -30,7 +30,7 @@ const USAGE: &str = "usage: cargo xtask check [--only a,b] [--skip a,b] [--list]
        cargo xtask dev [--instance NAME] [--debug-bridge] [--hot] [--print-config] [--release] [-- app args]
        cargo xtask ios [--phone] [--device NAME|UDID] [--instance NAME] [--seed PRESET] [--debug-bridge] [--build-only] [--print-config] [--release] [-- app args]
        cargo xtask version [<new version>]
-       cargo xtask notices <file>";
+       cargo xtask notices <file> [<app>]";
 
 fn list_arg(args: &[String], name: &str) -> Vec<String> {
     args.iter()
@@ -159,8 +159,9 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
-        Some("notices") if args.len() == 2 => {
-            match notices::run(&repo::Repo::locate(), std::path::Path::new(&args[1])) {
+        Some("notices") if matches!(args.len(), 2 | 3) => {
+            let app = args.get(2).map_or(notices::APP, String::as_str);
+            match notices::run(&repo::Repo::locate(), std::path::Path::new(&args[1]), app) {
                 Ok(said) => {
                     println!("notices: {said}");
                     ExitCode::SUCCESS

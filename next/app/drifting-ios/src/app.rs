@@ -15,10 +15,6 @@ use dr_ui::{Theme, ThemeSettings};
 use gpui::{App, AppLifecyclePhase, Window};
 use gpui_platform_ios::StatusBarContentStyle;
 
-// The phone app has no release build yet: the release identity owns the 0.1
-// client's keychain items and URL scheme.
-const _: () = assert!(!dr_platform::identity::RELEASE_BUILD);
-
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Runs the app; UIKit never gives the thread back.

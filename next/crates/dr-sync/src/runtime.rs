@@ -244,6 +244,8 @@ struct SharedQueue {
     /// Whether the App is in front, and whether that changed.
     foreground: bool,
     foreground_changed: bool,
+    /// The system says there is a network now.
+    network: bool,
     /// The cycle under way, which gives way to commands.
     running: Option<CancelToken>,
     shutdown: bool,
@@ -262,6 +264,7 @@ impl Default for SharedQueue {
             news: false,
             foreground: true,
             foreground_changed: false,
+            network: false,
             running: None,
             shutdown: false,
         }
@@ -589,6 +592,12 @@ impl SyncRuntime {
         });
     }
 
+    /// The device has a network again, or another one than before: what
+    /// failed for want of one is tried now.
+    pub fn network_is_back(&self) {
+        self.wake(|q| q.network = true);
+    }
+
     /// Upload local changes now instead of when the typing pauses (a book
     /// closes, say).
     pub fn flush_edits(&self) {
@@ -902,6 +911,16 @@ fn next_step(
         let released = std::mem::take(&mut q.holder_released);
         let news = std::mem::take(&mut q.news);
         let foreground = q.foreground;
+        // In front again there may well be a network too: what is left of
+        // the wait for one is not sat out.
+        if (std::mem::take(&mut q.network) || (q.foreground_changed && foreground))
+            && let Some(generation) = active
+            && generation.engine.health_snapshot().offline
+        {
+            generation.backoff.reset();
+            generation.next_retry_at = None;
+            generation.immediate_due = true;
+        }
         if std::mem::take(&mut q.foreground_changed)
             && let Some(generation) = active
         {

@@ -72,6 +72,11 @@
 2. `next/script/check-release v0.2.1`，再跑 `next/README.md`「检查」里的四条和 `pnpm public:check`。
 3. 作者同意后推标签；检查草稿（第 7 步）；作者点 Publish（第 9 步）；重建官网（第 10 步）。
 
+**两个手机版**（2027-01-01）不在工作流里打：正式签名的钥匙只在作者的 Mac 上，不放进 GitHub。在推了标签的那个提交上，本机打。
+
+- **安卓：** `script/bundle-android --release-identity`，等工作流把草稿做完，把 `Drifting_<版本>_android_arm64.apk` 和 `android.json` 传进同一份草稿（`gh release upload v<版本> <两个文件>`）。**每个 Release 都要带着 `android.json`**，没有新的安卓包就把上一版的那份原样再传，否则装着的手机从那一版起谁也收不到新版（[phone-android.md](phone-android.md)「正式包」）。
+- **iPhone：** `script/release-ios`，把 `.ipa` 传到 App Store Connect，先 TestFlight（[phone-ios.md](phone-ios.md)「正式包」）。和 GitHub Release 没有关系，不必同一天。
+
 ### 验证预编译着色器（第 2 步）
 
 装 Metal Toolchain（Xcode 的一个单独下载，约 840 MB；换一台机器打包时要再装一次）：

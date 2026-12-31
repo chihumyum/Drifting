@@ -271,6 +271,9 @@
     "trashEmpty": "最近沒有刪除的專案。",
     "trashSub": "專案會在這裡保留 30 天，到期後自動永久刪除。"
   },
+  "appUpdatePage": {
+    "open": "前往下載"
+  },
   "auth": {
     "back": "返回",
     "backToSignIn": "返回登入",
