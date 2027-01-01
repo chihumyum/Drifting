@@ -49,6 +49,8 @@ fn of(keyboard: Keyboard, text: i32) -> i32 {
 
 #[cfg(test)]
 mod tests {
+    use gpui::TextInputAction;
+
     use super::*;
 
     #[test]
@@ -59,5 +61,14 @@ mod tests {
         assert_eq!(of(Keyboard::Number, text), TYPE_CLASS_NUMBER);
         // Nobody asked for more: plain text, as upstream has it.
         assert_eq!(input_type(&TextInputConfiguration::default(), text), text);
+        // The app says which input takes figures.
+        choose_keyboards(|said| match said.input_action {
+            TextInputAction::Done => Keyboard::Number,
+            _ => Keyboard::Text,
+        });
+        let mut said = TextInputConfiguration::default();
+        assert_eq!(input_type(&said, text), text);
+        said.input_action = TextInputAction::Done;
+        assert_eq!(input_type(&said, text), TYPE_CLASS_NUMBER);
     }
 }
