@@ -343,3 +343,22 @@ fn a_document_indexed_meanwhile_is_not_derived_again() {
     assert_eq!(deriver.copies_of("node:synced"), 1);
     lib.close().unwrap();
 }
+
+/// A phone app put away brings the index of what is open up to date at once;
+/// it asks every open document, so one that nothing was written in since is
+/// not read again.
+#[test]
+fn an_open_document_catches_up_when_asked_and_only_when_it_is_behind() {
+    let dir = tempfile::tempdir().unwrap();
+    let deriver = Arc::new(Recording::default());
+    let lib = open_with(dir.path(), deriver.clone(), 60_000);
+    let h = create(&lib, "node:a");
+    insert(&h, Origin::Import, 0, "写完还开着的正文");
+    assert!(!current(&lib, "node:a"));
+    assert!(h.catch_up_index().unwrap());
+    assert!(current(&lib, "node:a"));
+    assert!(!h.catch_up_index().unwrap());
+    assert_eq!(deriver.started.load(Ordering::SeqCst), 1);
+    h.close();
+    lib.close().unwrap();
+}

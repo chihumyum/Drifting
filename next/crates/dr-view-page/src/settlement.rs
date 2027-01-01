@@ -195,9 +195,9 @@ fn rest_all(cx: &mut App) {
     }
 }
 
-/// The app is going and nothing can be asked of it any more: what the fields
-/// hold is sent, and the future waits for the writes alone.
-fn before_exit(cx: &mut App) -> futures::future::BoxFuture<'static, ()> {
+/// The app may be gone in a moment and nothing can be asked of it then: what
+/// the fields hold is sent, and the future waits for the writes alone.
+fn store_when_going(cx: &mut App) -> futures::future::BoxFuture<'static, ()> {
     rest_all(cx);
     let jobs: Vec<_> = cx
         .default_global::<Saves>()
@@ -225,7 +225,7 @@ pub fn init(cx: &mut App) {
     }
     cx.global_mut::<Saves>().installed = true;
     dr_shell::release::set_store_drafts(cx, rest_all);
-    dr_shell::release::before_exit(cx, before_exit);
+    dr_shell::release::store_when_going(cx, store_when_going);
     dr_shell::release::before_release(cx, |cx| {
         cx.global_mut::<Saves>().paused = true;
         cx.global_mut::<Saves>().draining = false;

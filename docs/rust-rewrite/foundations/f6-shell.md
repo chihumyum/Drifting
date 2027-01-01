@@ -473,7 +473,7 @@ cargo run --release -p dr-shell --features capture --example shell-capture -- --
 
 - `⌘Q` 和菜单的「退出」走 `quit::request`：等当前这次派发结束（派发时窗口被借出去了），依次跑 `before_quit` 登记的钩子（现在登记了 F3 的 `Workspace::before_quit`：补齐打开文档的搜索索引、让每篇文档收尾；以后还有同步的最后一推），把每个打开的工作区的布局写进设置，写设置文件，最后 `cx.quit()`。
 - GPUI 的退出回调（总共只等 200 ms）里**只**调 `CrashReporting::flush(100 ms)`。
-- 系统发起的退出（注销、在程序坞里退出）不经过第一步，只能当场答：退出回调先让键盘离开正在改的地方，把还在输入框里的字交出去，等它们写完（最多 2 秒，`release::exit_now`、`release::before_exit`），再写布局和设置。正文本来就是提交即落盘。
+- 系统发起的退出（注销、在程序坞里退出）不经过第一步，只能当场答：退出回调先让键盘离开正在改的地方，把还在输入框里的字交出去，等它们写完（最多 2 秒，`release::exit_now`；存字的登记在 `release::store_when_going`，要关掉的东西登记在 `release::before_exit`），再写布局和设置。正文本来就是提交即落盘。手机没有「退出」，离开应用时走 `quit::put_away`：同样存字，再记今天的字数、布局和设置，但键盘不离开、什么也不关。
 - **输入框里的字不只在离开时存（2026-12-28）**：标题、梗概、字段这些框，手离开键盘 1.2 秒就存一次（`dr_view_page::settlement::REST`），光标和组字不受影响；关窗、换到别的页、条目在别处被删，都先把框里的字交出去再收页（`release::store_drafts_of`）。所以被强行结束时最多丢最后一两秒打的字。
 
 ### 9. 只用 dr-ui

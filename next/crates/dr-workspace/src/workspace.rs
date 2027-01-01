@@ -603,6 +603,17 @@ impl Workspace {
         Ok(())
     }
 
+    /// Brings the derived index up to date of each open document edited since
+    /// its last quiet moment, and what is counted from it with it. The
+    /// documents stay open.
+    pub fn index_open_documents(&self) {
+        for handle in self.open_handles() {
+            if let Err(e) = handle.catch_up_index() {
+                log::warn!("{}: indexing failed: {e}", handle.doc_id());
+            }
+        }
+    }
+
     /// After the fallible release checkpoint, bring the derived index of each open
     /// document up to date and let each holder finish its queue, write its
     /// closing history label and compact, so the next start has nothing to
