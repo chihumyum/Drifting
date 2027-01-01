@@ -94,9 +94,11 @@ App Store 要求：有 Google 登录，就要有一个同等的、能隐藏邮�
 
 **测试**：`dr-account` 的 `a_provider_is_offered_when_the_service_names_it`、`browser_sign_in_live_and_cold_start_and_replay_protection`；`dr-view-account` 的 `the_welcome_shows_apple_once_the_service_names_it`（桌面和手机，服务端给不同的名单）、`signed_out_nothing_is_sent_until_the_sign_in_opens`、`dialog::tests::a_browser_sign_in_turned_down_says_so`、`a_browser_sign_in_goes_through_the_apps_own_window`、`dialog::phone_tests`。`dr-account/tests/real_server.rs` 的 `apple_signs_in_through_the_browser`、`a_hidden_address_is_one_account_on_every_device` 对着一个真的服务走，服务自带模拟的 Apple。
 
-**真窗口看过的**（2027-01-01，本机服务加它自带的模拟 Apple）：桌面版浅色、深色、英文的欢迎卡和登录对话框；等待、取消、用隐藏的邮箱注册、关掉再开还登着、「设置 → 账号」里的样子。iPhone 模拟器浅色、深色的欢迎卡；小窗里取消；用电脑上刚注册的那个人登录，进的是同一个账号，名字没有被改。
+**真窗口看过的**（2027-01-01，本机服务加它自带的模拟 Apple）：桌面版浅色、深色、英文的欢迎卡和登录对话框；等待、取消、用隐藏的邮箱注册、关掉再开还登着、「设置 → 账号」里的样子。iPhone 模拟器浅色、深色的欢迎卡；小窗里取消；用电脑上刚注册的那个人登录，进的是同一个账号，名字没有被改。安卓模拟器（安卓 15，Chrome）：欢迎卡和登录页都有这个按钮；应用里取消、网页上取消；用隐藏的邮箱注册，自己跳回应用并登好，书架上有两本样书；退出再登，停在浏览器里时应用被结束也照样登好，还是同一个账号。
 
-**没验的**：真的 Apple 账号，安卓上点这个按钮。真账号要先在 Apple 的开发者后台配好、把密钥放上服务器，由作者自己登录一次。
+**正式服务上的**（2027-01-01）：作者在 iPhone 模拟器里用真的 Apple 账号、选了隐藏邮件地址登录过一次，能进。安卓的 Chrome 里只打开过 Apple 自己的登录页，没有登录。
+
+**没验的**：真的 Apple 账号在安卓、Windows 和桌面正式版上登录；iPhone 真机；用真账号注销，看 Apple 那边的授权有没有跟着没；经 Apple 转发的邮件到没到。开发版在 Mac 上走不完最后一步：登录完的网页要交给 `drifting:` 的默认应用，装着正式版的电脑上就是它，回到应用那一步由测试覆盖。
 
 ## 跟着系统代理走（NP，2026-11-24）
 
