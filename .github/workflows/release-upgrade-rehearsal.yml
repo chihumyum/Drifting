@@ -334,7 +334,7 @@ jobs:
             REL=$(jq -r '.activeId as $a | .entries[] | select(.id==$a) | .path' "$OWN/libraries.json")
             ASSOCIATION="$ASSOCIATION" check ui "$OWN/$REL"
             python3 -I rehearsal/named.py "$UI_LANG" "$T/dr-cli" "$OWN/$REL" > "$EV/named.txt" || die '新库里 App 自己起的名字不是界面语言'
-            ok "新库里 App 自己起的名字是界面语言（$UI_LANG）"
+            ok "新库里 App 自己起的名字是界面语言（${UI_LANG}）"
           fi
 
       # 第二次打开：不再弹；链接、外部 Agent
