@@ -8,8 +8,12 @@
 //! kept on this device uploads nothing and is not asked. Usage that cannot
 //! be read (offline, the service down) lets the asset in; the service still
 //! has the last word.
+//!
+//! A reading answers for a minute, and what came in since is counted on top:
+//! uploaded already, it waits no more, and the reading does not know it yet.
+//! Before an asset is turned away the service is asked anew.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use dr_store::asset::{AssetGate, MAX_SYNC_BYTES};
@@ -30,7 +34,16 @@ pub type AssetRefusedCallback = Arc<dyn Fn(u64, u64) + Send + Sync>;
 pub struct QuotaGate {
     client: SyncHttpClient,
     access_token: Mutex<String>,
-    reading: Mutex<Option<(Instant, HostedUsage)>>,
+    reading: Mutex<Option<Reading>>,
+}
+
+/// What Hosted said it stores, and the bytes on top of it: those that waited
+/// to upload then, and those let in since.
+#[derive(Clone, Copy)]
+struct Reading {
+    at: Instant,
+    usage: HostedUsage,
+    on_top: u64,
 }
 
 impl QuotaGate {
@@ -47,15 +60,13 @@ impl QuotaGate {
         access_token.clone_into(&mut self.access_token.lock().unwrap_or_else(|e| e.into_inner()));
     }
 
-    /// Hosted's usage: a reading younger than [`USAGE_MAX_AGE`], else asked
-    /// anew; a failed request falls back to the last reading, or `None`.
-    fn usage(&self) -> Option<HostedUsage> {
-        let cached = *self.reading.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((at, usage)) = cached
-            && at.elapsed() <= USAGE_MAX_AGE
-        {
-            return Some(usage);
-        }
+    fn reading(&self) -> MutexGuard<'_, Option<Reading>> {
+        self.reading.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Hosted's usage, asked anew with `pending` bytes waiting to upload; a
+    /// failed request falls back to the last reading, or `None`.
+    fn ask(&self, pending: u64) -> Option<Reading> {
         let token = self
             .access_token
             .lock()
@@ -63,13 +74,21 @@ impl QuotaGate {
             .clone();
         match self.client.fetch_usage(&token) {
             Ok(usage) => {
-                *self.reading.lock().unwrap_or_else(|e| e.into_inner()) =
-                    Some((Instant::now(), usage));
-                Some(usage)
+                let reading = Reading {
+                    at: Instant::now(),
+                    usage,
+                    on_top: pending,
+                };
+                *self.reading() = Some(reading);
+                Some(reading)
             }
             Err(e) => {
                 log::warn!("sync: Hosted usage could not be read: {e}");
-                cached.map(|(_, usage)| usage)
+                let last = *self.reading();
+                last.map(|r| Reading {
+                    on_top: pending,
+                    ..r
+                })
             }
         }
     }
@@ -79,9 +98,6 @@ impl QuotaGate {
         if library.local_book(book_id)?.is_some() {
             return Ok(());
         }
-        let Some(usage) = self.usage() else {
-            return Ok(());
-        };
         let mut pending: u64 = library
             .assets_pending_upload()?
             .iter()
@@ -97,12 +113,20 @@ impl QuotaGate {
                 .map(|a| a.size)
                 .sum::<u64>();
         }
-        let used = usage.used_bytes.saturating_add(pending);
-        if used.saturating_add(bytes) > usage.quota_bytes {
+        let used = |r: &Reading| r.usage.used_bytes.saturating_add(r.on_top.max(pending));
+        let fits = |r: &Reading| used(r).saturating_add(bytes) <= r.usage.quota_bytes;
+        let kept = (*self.reading()).filter(|r| r.at.elapsed() <= USAGE_MAX_AGE && fits(r));
+        let Some(reading) = kept.or_else(|| self.ask(pending)) else {
+            return Ok(());
+        };
+        if !fits(&reading) {
             return Err(StoreError::QuotaExceeded {
-                used,
-                quota: usage.quota_bytes,
+                used: used(&reading),
+                quota: reading.usage.quota_bytes,
             });
+        }
+        if let Some(r) = self.reading().as_mut() {
+            r.on_top = r.on_top.max(pending).saturating_add(bytes);
         }
         Ok(())
     }
