@@ -733,6 +733,8 @@ impl Assist {
 
     /// The composer's state.
     pub fn compose_state(&mut self) -> Option<ComposeState> {
+        // Asked in every frame: the book is read only for a composer.
+        self.relate.compose.as_ref()?;
         let index = self.relation_index().unwrap_or_default();
         let c = self.relate.compose.as_ref()?;
         let kind = index.kind_named(&c.name);

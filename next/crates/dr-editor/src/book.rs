@@ -360,6 +360,9 @@ pub struct BookEditor {
     tasks: HashMap<usize, Vec<todo::TaskItem>>,
     /// Each chapter page's facts, section headings and the host's chrome (M03).
     pages: crate::page::Pages,
+    /// The changed book being read, and whether it changed again meanwhile.
+    following: Option<gpui::Task<()>>,
+    behind: bool,
     /// The pickers, automatic links and the selection bar.
     assist: Entity<crate::assist::Assist>,
     _assist_events: Subscription,
@@ -593,6 +596,8 @@ impl BookEditor {
             todos: HashMap::new(),
             tasks: HashMap::new(),
             pages,
+            following: None,
+            behind: false,
             assist,
             _assist_events: assist_events,
             decor,
@@ -833,23 +838,60 @@ impl BookEditor {
             }
             self.extension.invalidate();
             self.assist.update(cx, |a, cx| a.invalidate_names(cx));
-            self.follow_book(window, cx);
-            let docs: Vec<String> = self.chapters.iter().map(|c| c.doc.clone()).collect();
-            let notes = crate::v3::book_note_shortcuts(&self.ws, &self.book, &docs);
-            self.set_note_shortcuts(notes, cx);
-            self.sync_chapter_shortcuts(cx);
-            if self.pages.has_chrome() {
-                self.refresh_pages(cx);
-            }
+            self.read_book(window, cx);
             cx.notify();
         }
+    }
+
+    /// The changed book, read off the main thread: a read here would wait its
+    /// turn behind those of every column with the window standing still
+    /// (`ChapterEditor::follow_book`).
+    fn read_book(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.following.is_some() {
+            self.behind = true;
+            return;
+        }
+        let (ws, book, root) = (self.ws.clone(), self.book.clone(), self.root.clone());
+        let docs: Vec<String> = self.chapters.iter().map(|c| c.doc.clone()).collect();
+        let chrome = self.pages.has_chrome();
+        let read = cx.background_spawn(async move {
+            let sections = list(&ws, &book, &root);
+            let notes = crate::v3::book_note_shortcuts(&ws, &book, &docs);
+            let infos = chrome.then(|| crate::page::read(&ws, &book, &docs));
+            (sections, docs, notes, infos)
+        });
+        self.following = Some(cx.spawn_in(window, async move |this, cx| {
+            let (sections, docs, notes, infos) = read.await;
+            this.update_in(cx, |this, window, cx| {
+                this.following = None;
+                this.follow_book(sections, window, cx);
+                // Built anew, it has read them itself.
+                if docs.iter().eq(this.chapters.iter().map(|c| &c.doc)) {
+                    this.set_note_shortcuts(notes, cx);
+                    this.sync_chapter_shortcuts(cx);
+                    if let Some(infos) = infos {
+                        this.pages.take(infos, &this.editor, cx);
+                    }
+                }
+                cx.notify();
+                if std::mem::take(&mut this.behind) {
+                    this.read_book(window, cx);
+                }
+            })
+            .ok();
+        }));
     }
 
     /// The book's entries changed: titles and prose-less headings are updated
     /// in place when the prose document sequence is unchanged; added, removed
     /// or reordered prose documents rebuild the view where the reader was.
-    fn follow_book(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let sections = match list(&self.ws, &self.book, &self.root) {
+    fn follow_book(
+        &mut self,
+        sections: Result<Vec<BookSection>, WsError>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let sections = match sections {
             Ok(sections) => sections,
             Err(_) => {
                 // `root` was trashed or invalidated; clear any stale content
