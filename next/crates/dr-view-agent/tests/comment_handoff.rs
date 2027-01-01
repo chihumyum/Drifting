@@ -147,36 +147,18 @@ fn wait(
     }
 }
 
-#[gpui::test]
-fn comment_handoff_tracks_pinwheel_reuses_conversation_and_returns_to_review(
-    cx: &mut TestAppContext,
+/// The workspace, and the Agent's panel in a window of its own, settled on
+/// the fixture's book with a model connected.
+fn open<'a>(
+    cx: &'a mut TestAppContext,
+    fixture: &Fixture,
+    driver: Arc<ScriptedDriver>,
+) -> (
+    Entity<AgentHub>,
+    Entity<AgentPanel>,
+    Entity<PanelHead>,
+    &'a mut VisualTestContext,
 ) {
-    let fixture = Fixture::new();
-    let (finish_1, wait_1) = oneshot::channel();
-    let (finish_2, wait_2) = oneshot::channel();
-    let driver = Arc::new(ScriptedDriver::new(vec![
-        vec![
-            Step::Event(DriverEvent::ThinkingDelta {
-                index: 0,
-                text: "核对年龄设定".into(),
-            }),
-            Step::Wait(wait_1),
-            Step::Event(DriverEvent::TextDelta {
-                index: 1,
-                text: "已核对，第一章写的是二十五。".into(),
-            }),
-            Step::Event(DriverEvent::Finish(FinishReason::Complete)),
-        ],
-        vec![
-            Step::Wait(wait_2),
-            Step::Event(DriverEvent::TextDelta {
-                index: 0,
-                text: "第三章没有提生日。".into(),
-            }),
-            Step::Event(DriverEvent::Finish(FinishReason::Complete)),
-        ],
-    ]));
-
     cx.executor().allow_parking();
     let (hub, connections): (Entity<AgentHub>, Entity<Connections>) = cx.update(|cx| {
         let mut settings = SettingsFile::in_memory();
@@ -214,7 +196,7 @@ fn comment_handoff_tracks_pinwheel_reuses_conversation_and_returns_to_review(
         AgentPanel::new(weak, view_hub, view_connections, window, cx)
     });
     let panel_for_head = panel.clone();
-    let _head = cx.update(|_, cx| cx.new(|cx| PanelHead::new_observed(panel_for_head, cx)));
+    let head = cx.update(|_, cx| cx.new(|cx| PanelHead::new_observed(panel_for_head, cx)));
 
     wait(cx, "initial settle", |cx| {
         shell.read_with(cx, |ws, _| {
@@ -223,6 +205,40 @@ fn comment_handoff_tracks_pinwheel_reuses_conversation_and_returns_to_review(
             && hub.read_with(cx, |h, _| h.controller.is_some())
             && panel.read_with(cx, |p, _| p.is_settled())
     });
+    (hub, panel, head, cx)
+}
+
+#[gpui::test]
+fn comment_handoff_tracks_pinwheel_reuses_conversation_and_returns_to_review(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new();
+    let (finish_1, wait_1) = oneshot::channel();
+    let (finish_2, wait_2) = oneshot::channel();
+    let driver = Arc::new(ScriptedDriver::new(vec![
+        vec![
+            Step::Event(DriverEvent::ThinkingDelta {
+                index: 0,
+                text: "核对年龄设定".into(),
+            }),
+            Step::Wait(wait_1),
+            Step::Event(DriverEvent::TextDelta {
+                index: 1,
+                text: "已核对，第一章写的是二十五。".into(),
+            }),
+            Step::Event(DriverEvent::Finish(FinishReason::Complete)),
+        ],
+        vec![
+            Step::Wait(wait_2),
+            Step::Event(DriverEvent::TextDelta {
+                index: 0,
+                text: "第三章没有提生日。".into(),
+            }),
+            Step::Event(DriverEvent::Finish(FinishReason::Complete)),
+        ],
+    ]));
+
+    let (hub, panel, _head, cx) = open(cx, &fixture, driver);
 
     // 1. Hand the comment to Agent with an extra note.
     let conv_1 = cx.update(|_, cx| {
@@ -333,4 +349,134 @@ fn comment_handoff_tracks_pinwheel_reuses_conversation_and_returns_to_review(
     block_on(close).unwrap();
     cx.run_until_parked();
     fixture.ws.close();
+}
+
+/// RMS-023: the words a comment stands on were changed after it was written,
+/// so the Agent is told what they are now beside what they were. Handed over
+/// again while the Agent answers, it waits as an addition, which reads as the
+/// comment does, without its tag.
+#[gpui::test]
+fn a_comment_handed_over_brings_its_words_as_they_are_now(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let out = |name: &str, input: serde_json::Value| {
+        fixture.ws.call(&Actor::User, name, input).unwrap()["output"].clone()
+    };
+    let chapter = fixture.ws.library().docs(Some(fixture.book.as_str()), None);
+    let doc = chapter
+        .unwrap()
+        .into_iter()
+        .map(|d| d.doc_id)
+        .find(|d| d.starts_with("body:") && d.ends_with("/mod-prose"))
+        .unwrap();
+    let entry = doc
+        .trim_start_matches("body:")
+        .trim_end_matches("/mod-prose")
+        .to_owned();
+    let first = out("prose.read", json!({"doc": doc}))["paragraphs"][0].clone();
+    let text = first["text"].as_str().unwrap().to_owned();
+    out(
+        "prose.replace",
+        json!({"doc": doc, "block_id": first["block_id"], "find": text,
+               "replace": "守塔人点亮了灯。"}),
+    );
+    let comment = out(
+        "comment.create",
+        json!({"book": fixture.book.as_str(), "target": {"kind": "entry", "id": entry},
+               "module": "mod-prose", "range": [0, 3], "body": "换个称呼？"}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    // In the middle, so the comment keeps its place.
+    out(
+        "prose.replace",
+        json!({"doc": doc, "block_id": first["block_id"], "find": "塔",
+               "replace": "灯塔的"}),
+    );
+
+    let (finish, held) = oneshot::channel();
+    let driver = Arc::new(ScriptedDriver::new(vec![
+        vec![
+            Step::Event(DriverEvent::TextDelta {
+                index: 0,
+                text: "我看一下。".into(),
+            }),
+            Step::Wait(held),
+            Step::Event(DriverEvent::Finish(FinishReason::Complete)),
+        ],
+        vec![
+            Step::Event(DriverEvent::TextDelta {
+                index: 0,
+                text: "好。".into(),
+            }),
+            Step::Event(DriverEvent::Finish(FinishReason::Complete)),
+        ],
+    ]));
+    let (hub, panel, _head, cx) = open(cx, &fixture, driver);
+    let hand = |existing: Option<String>, cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            review_agent::dispatch(
+                CommentAgentRequest {
+                    book_id: fixture.book.to_string(),
+                    book_name: "测试书".into(),
+                    comment_id: comment.clone(),
+                    existing_conversation: existing,
+                    header: "批注 · 正文".into(),
+                    quote: Some("守塔人".into()),
+                    body: "换个称呼？".into(),
+                    extra_note: String::new(),
+                },
+                cx,
+            )
+            .unwrap()
+        })
+    };
+    let conversation = hand(None, cx);
+    cx.update(|_, cx| {
+        review_agent::request_open_conversation(
+            CompanionFocusRequest {
+                book_id: fixture.book.to_string(),
+                conversation_id: conversation.clone(),
+                comment_id: comment.clone(),
+                return_title: "正文".into(),
+            },
+            cx,
+        );
+    });
+    let sent = |cx: &mut VisualTestContext| {
+        panel.read_with(cx, |p, _| {
+            p.snapshot()
+                .filter(|s| s.conversation.as_str() == conversation)
+                .map(|s| serde_json::to_string(&s.messages).unwrap())
+                .unwrap_or_default()
+        })
+    };
+    wait(cx, "the comment in its conversation", |cx| {
+        sent(cx).contains("换个称呼")
+    });
+    let said = sent(cx);
+    assert!(said.contains(r#"quote:\"守塔人\""#), "{said}");
+    assert!(said.contains(r#"now:\"守灯塔的人\""#), "{said}");
+
+    hand(Some(conversation.clone()), cx);
+    wait(cx, "the addition waits", |cx| {
+        panel.read_with(cx, |p, _| {
+            p.snapshot()
+                .is_some_and(|s| s.runs.iter().any(|r| !r.unapplied_steering.is_empty()))
+        })
+    });
+    draw(cx);
+    assert!(
+        cx.debug_bounds("agent-steering-comment").is_some(),
+        "the addition is drawn as the comment it is"
+    );
+    finish.send(()).unwrap();
+    wait(cx, "the run ends", |cx| {
+        panel.read_with(cx, |p, _| {
+            p.snapshot()
+                .is_some_and(|s| s.runs.iter().all(|r| r.state == State::Completed))
+        })
+    });
+    let closing = hub.update(cx, |hub, cx| hub.prepare_close(cx));
+    block_on(closing).unwrap();
 }

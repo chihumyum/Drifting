@@ -275,7 +275,10 @@
       "withConversations": "Contient les conversations avec Agent de ce projet."
     },
     "trashEmpty": "Aucun projet supprimé récemment.",
-    "trashSub": "Les projets restent ici 30 jours, puis sont supprimés définitivement."
+    "trashSub": "Les projets restent ici 30 jours, puis sont supprimés définitivement.",
+    "unreadable_many": "{{count}} projets sont illisibles et n’apparaissent pas dans la liste. Leur contenu est toujours sur cet appareil ; rien n’a été supprimé.",
+    "unreadable_one": "{{count}} projet est illisible et n’apparaît pas dans la liste. Son contenu est toujours sur cet appareil ; rien n’a été supprimé.",
+    "unreadable_other": "{{count}} projets sont illisibles et n’apparaissent pas dans la liste. Leur contenu est toujours sur cet appareil ; rien n’a été supprimé."
   },
   "appUpdatePage": {
     "open": "Télécharger"
@@ -527,6 +530,8 @@
   },
   "entrySnapshot": {
     "empty": "Aucun instantané pour le moment",
+    "nameTaken": "Non restauré : « {{name}} » est déjà le nom ou un alias de « {{other}} ». Renommez d’abord l’un des deux.",
+    "notRestored": "Impossible de restaurer l’instantané. Réessayez.",
     "open": "Instantanés historiques…",
     "redoChanged": "Ce texte a changé depuis l’annulation de la restauration : cette étape ne peut pas être rétablie.",
     "save": "Enregistrer un instantané",
@@ -2191,7 +2196,6 @@
     },
     "loading": "Chargement…",
     "restore": "Restaurer…",
-    "restoreFailed": "Échec de restauration : {{error}}",
     "restoreSuccess": "Version sélectionnée restaurée. L’état précédent a d’abord été conservé dans un nouvel instantané.",
     "restoring": "Restauration…",
     "title": "Instantanés historiques · 30 jours"
@@ -2722,6 +2726,7 @@
     "shareOfTotal": "{{pct}} % du total",
     "structureDensity": "Structure et lecture",
     "targetHitRate": "Objectifs atteints",
+    "template": "Modèle",
     "templatesTotal": "Modèles",
     "unreferencedNote": "Pas encore mentionné dans le texte",
     "vsAvg": "{{delta}} par rapport à la moyenne",

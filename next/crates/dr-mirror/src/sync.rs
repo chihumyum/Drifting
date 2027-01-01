@@ -9,6 +9,7 @@
 //! the layout.
 
 mod copies;
+mod leave;
 mod project;
 #[cfg(test)]
 mod tests;
@@ -114,6 +115,8 @@ pub struct Report {
     /// Projects with a file its program may still be writing: looked at
     /// again with the folder's metadata, not at once.
     pub(crate) writing: BTreeSet<BookId>,
+    /// Projects deleted for good: there is no folder to watch any more.
+    pub(crate) gone: BTreeSet<BookId>,
     /// Each project folder as the pass left it.
     pub(crate) seen: BTreeMap<BookId, Seen>,
 }
@@ -139,6 +142,7 @@ impl Report {
         self.retry.extend(other.retry);
         self.composing.extend(other.composing);
         self.writing.extend(other.writing);
+        self.gone.extend(other.gone);
         self.seen.extend(other.seen);
     }
 
@@ -232,6 +236,10 @@ impl<'a> Pass<'a> {
         self.enough = enough;
     }
 
+    fn stopped(&self) -> bool {
+        self.enough.load(Ordering::Relaxed)
+    }
+
     /// Has the first pass over each project read its files even where size
     /// and time are as recorded: a copy that keeps times, a restored backup or
     /// a cloud drive can change a file without either.
@@ -281,12 +289,19 @@ impl<'a> Pass<'a> {
         writeback: impl Fn(&BookId) -> bool,
         patient: bool,
     ) -> Result<Report> {
+        let gone = self.leave_deleted(books)?;
         let own = &self.options.book_roots;
         let shared = Self::reachable(&self.options.root);
         if shared.is_none() && own.is_empty() {
-            return Ok(Report::unreachable(&self.options.root));
+            return Ok(Report {
+                gone,
+                ..Report::unreachable(&self.options.root)
+            });
         }
-        let mut report = Report::default();
+        let mut report = Report {
+            gone,
+            ..Report::default()
+        };
         if shared.is_none() {
             // The projects in the folder for all of them wait for it; those
             // with a folder of their own go on.
@@ -296,7 +311,10 @@ impl<'a> Pass<'a> {
         let targets: Vec<(BookId, Option<String>)> = if let Some(books) = books {
             // A notification for one project must not decode every other
             // book just to discover that its ID is outside this pass.
-            books.iter().map(|book| (book.clone(), None)).collect()
+            books
+                .difference(&report.gone)
+                .map(|book| (book.clone(), None))
+                .collect()
         } else {
             self.ws
                 .run::<BookList>(&Actor::Mirror, ListBooksIn { trashed: false })?

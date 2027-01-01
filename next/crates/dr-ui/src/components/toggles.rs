@@ -245,9 +245,7 @@ impl RenderOnce for Switch {
                         gpui::Toggled::False
                     })
             })
-            .when_some(self.tooltip, |el, text| {
-                el.tooltip(super::tooltip::tooltip(text))
-            })
+            .when_some(self.tooltip, |el, text| super::tooltip::tip(el, text, None))
             .when(interactive, |el| el.cursor_pointer())
             .when(interactive && !picture, |el| {
                 el.track_focus(&crate::walk::held(&focus))
@@ -377,10 +375,7 @@ impl RenderOnce for ScopeToggle {
         } else {
             gpui::Toggled::False
         })
-        .when_some(tip, |el, text| match tip_shortcut {
-            Some(shortcut) => el.tooltip(super::tooltip::tooltip_with_shortcut(text, shortcut)),
-            None => el.tooltip(super::tooltip::tooltip(text)),
-        })
+        .when_some(tip, |el, text| super::tooltip::tip(el, text, tip_shortcut))
         .child(self.label)
         .when(interactive, |el| el.cursor_pointer())
         .when_some(self.on_change.filter(|_| interactive), |el, f| {

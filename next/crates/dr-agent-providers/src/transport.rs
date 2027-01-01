@@ -463,16 +463,15 @@ impl ProviderDriver {
                 refreshed |= auth_retry;
                 http = auth.apply(http);
             } else if provider == Provider::Local {
-                // Most local servers take no key: none stored, no header.
-                let server = request
-                    .config
-                    .route
-                    .local
-                    .as_ref()
-                    .map(|local| local.server.as_str())
-                    .unwrap_or_default();
-                if let Some(key) = self.credentials.local_key(server).await? {
-                    http = http.bearer_auth(key);
+                let local = request.config.route.local.as_ref();
+                let server = local.map(|local| local.server.as_str()).unwrap_or_default();
+                match self.credentials.local_key(server).await? {
+                    Some(key) => http = http.bearer_auth(key),
+                    None if local.is_some_and(|local| local.has_key) => {
+                        return Err(ProviderError::from_status(401, ""));
+                    }
+                    // Most local servers take no key.
+                    None => {}
                 }
             } else {
                 let key = self

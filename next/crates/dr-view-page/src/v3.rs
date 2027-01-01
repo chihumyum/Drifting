@@ -192,6 +192,9 @@ impl BodyModule {
                             &dr_ui::Theme::of(window, cx),
                             &base,
                         );
+                        let playback = dr_shell::workspace::editors::commit_playback(
+                            &dr_shell::workspace::editors::editor_settings(cx),
+                        );
                         editor.update(cx, |e, cx| {
                             use dr_i18n::keys::k4_pages as k;
                             let entry_label = dr_shell::t(cx, k::ENTRIES);
@@ -205,10 +208,7 @@ impl BodyModule {
                             });
                             e.set_base_style(base, cx);
                             e.set_decor_looks(looks, cx);
-                            e.set_commit_playback(
-                                Some(dr_editor::CommitPlaybackOptions::new("agent:")),
-                                cx,
-                            );
+                            e.set_commit_playback(playback, cx);
                             e.set_chrome(
                                 Some(Rc::new(
                                     crate::Chrome::with_book(page, host.page.book.clone())
@@ -503,6 +503,17 @@ pub(crate) fn bind_links<T: 'static>(
                 }
             }
             dr_shell::v3::page::set_auto_link(&host, entry, *on, false, cx);
+        }
+        if let dr_editor::assist::AssistEvent::RelationNotPlaced = event {
+            let text = dr_shell::t(cx, dr_i18n::keys::common::SAVE_FAILED);
+            switch_host
+                .workspace
+                .update(cx, |ws, cx| {
+                    if ws.book_id == switch_host.book_id {
+                        ws.toast_error(text, cx);
+                    }
+                })
+                .ok();
         }
     });
     let relations = Subscription::join(relations, switches);

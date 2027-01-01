@@ -169,6 +169,7 @@ mod tests {
             local: Some(LocalRoute {
                 server: "s".into(),
                 base_url: base_url.into(),
+                has_key: false,
             }),
         }
     }

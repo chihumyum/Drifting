@@ -337,7 +337,8 @@ fn sand_controls_write_what_they_show(cx: &mut TestAppContext) {
         {"id":"status_select","name":"状态单选","field_type":"select","options":["draft","finished"]},
         {"id":"flag","name":"禁术","field_type":"toggle"},
         {"id":"tags","name":"流派","field_type":"multi_select","options":["风","林","火"]},
-        {"id":"since","name":"立规","field_type":"date"}
+        {"id":"since","name":"立规","field_type":"date"},
+        {"id":"note","name":"说明","field_type":"long_text"}
     ]}});
     call(
         &ws,
@@ -443,6 +444,16 @@ fn sand_controls_write_what_they_show(cx: &mut TestAppContext) {
     assert_eq!(stored("tags"), json!(["火", "风"]));
     assert!(shown(&mut vcx, "v3-ticks-mod-up-tags-option-0-ticked").is_some());
     assert!(shown(&mut vcx, "v3-ticks-mod-up-tags-option-1-ticked").is_none());
+    // An empty paragraph has room for two lines, with its rule at the foot:
+    // pressed just above the rule, it is written in (X-r4c-4).
+    let note = view.read_with(&vcx, |v, _| v.input("note").unwrap());
+    let room = shown(&mut vcx, "v3-written-mod-up-note-blank").unwrap();
+    assert!(room.size.height >= px(56.));
+    let low = gpui::point(room.left() + px(40.), room.bottom() - px(6.));
+    vcx.simulate_click(low, gpui::Modifiers::none());
+    assert!(vcx.update(|w, cx| note.focus_handle(cx).is_focused(w)));
+    vcx.update(|w, cx| w.blur(cx));
+    draw(&mut vcx);
     // A date: a faint rule, then a leaf once there is one.
     assert!(shown(&mut vcx, "v3-written-mod-up-since-blank").is_some());
     // The rule pressed, the date is typed into its field and left.

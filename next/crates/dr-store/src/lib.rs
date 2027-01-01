@@ -45,6 +45,7 @@
 pub mod agent;
 pub mod asset;
 pub mod backup;
+mod carry;
 mod catch_up;
 pub mod digest;
 pub mod error;

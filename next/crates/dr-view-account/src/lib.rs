@@ -1550,8 +1550,8 @@ fn current_iso_timestamp() -> String {
 
 /// Writes the built-in samples into the open library, when it is the local
 /// one. At start it may not be: the library opens before the session is looked
-/// for, so an account's that lost its session is open until the switch to the
-/// local one, whose samples are written then.
+/// for, so an account's is open until the switch to the local one when neither
+/// its session nor its profile is there; the samples are written then.
 fn seed_local_samples(cx: &mut App) {
     let Some(lib) = cx.try_global::<Services>().and_then(|s| s.library.clone()) else {
         return;
@@ -3228,9 +3228,10 @@ mod tests {
     }
 
     /// The app opens the library the registry names before it looks for the
-    /// session. When an account's session is gone by then, its library is open
-    /// for a moment: the built-in samples go into the local one that takes its
-    /// place, never into the account's, whose next sync would upload them.
+    /// session. When that is gone, and whose it was with it, an account's
+    /// library is open for a moment: the built-in samples go into the local one
+    /// that takes its place, never into the account's, whose next sync would
+    /// upload them.
     #[gpui::test]
     fn an_account_library_open_without_its_session_gets_no_samples(cx: &mut TestAppContext) {
         cx.executor().allow_parking();
@@ -3263,6 +3264,7 @@ mod tests {
             books
         };
         let open = dr_workspace::Workspace::open_dir(&account_dir, "0.2.0-dev").unwrap();
+        std::fs::remove_file(tmp.path().join("hosted-profile.json")).expect("the profile");
         let svc = start();
         let local_dir = svc.state().active_library_dir;
         assert_ne!(local_dir, account_dir);

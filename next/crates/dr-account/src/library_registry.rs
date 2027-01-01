@@ -481,8 +481,13 @@ impl LibraryRegistry {
 
     /// Resolve which library directory to open at application startup.
     ///
-    /// - If `has_session_token` is false, or it is a session of an account that was deleted
-    ///   ([`Self::is_closed`]), the user is signed out: switch back to the local library.
+    /// - If it is a session of an account that was deleted ([`Self::is_closed`]), switch back to
+    ///   the local library.
+    /// - If `has_session_token` is false and the active entry is `known_subject`'s, the session
+    ///   was lost, not signed out of (signing out forgets the profile `known_subject` comes from
+    ///   and makes the local library active): the account's library stays active.
+    /// - If `has_session_token` is false otherwise, the user is signed out: switch back to the
+    ///   local library.
     /// - If `has_session_token` is true and `known_subject` is `Some(sub)`, ensure that account's
     ///   library is active.
     /// - If `has_session_token` is true and `known_subject` is `None`, preserve whatever entry is
@@ -495,7 +500,9 @@ impl LibraryRegistry {
         let _held = registry_lock();
         let mut reg = Self::load_or_init(data_dir)?;
         let closed = known_subject.is_some_and(|subject| reg.is_closed(subject));
-        let dir = if !has_session_token || closed {
+        let lost = !has_session_token
+            && known_subject.is_some_and(|subject| reg.is_active_account(subject));
+        let dir = if closed || !(has_session_token || lost) {
             reg.activate_local(data_dir)?
         } else if let Some(subject) = known_subject.filter(|s| !s.trim().is_empty()) {
             reg.activate_account(data_dir, subject)?

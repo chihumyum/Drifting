@@ -14,7 +14,7 @@
 //!   host (and the platform: a tab character).
 //! - **⌘↩ / Ctrl+Enter** ticks or unticks the task items the selection
 //!   touches, by the same path as a click on the box: the editor sends
-//!   [`crate::render::DecorationEvent::TaskClicked`] and the host ticks the item
+//!   [`crate::render::DecorationEvent::TasksClicked`] and the host ticks the item
 //!   (its `checked`, or the TODO it is linked to). Where it touches no task
 //!   the key is left to the host.
 //!
@@ -37,7 +37,7 @@ use loro::LoroValue;
 use super::Selection;
 use super::actions::{IndentListItem, OutdentListItem, ToggleTask};
 use crate::{
-    ProseEditor,
+    HostStep, ProseEditor,
     render::blocks::{ListItem, ListMark, callout_kind, code_language, list_item, truthy},
     schema::block,
     text::{BlockKind, Edit, ORIGIN_USER, ProseDoc},
@@ -242,10 +242,46 @@ impl ProseEditor {
                 )
             })
             .collect();
-        for &line in &tasks {
-            self.task_clicked(chapter, line, cx);
+        let any = !tasks.is_empty();
+        if any {
+            self.tasks_clicked(chapter, tasks, cx);
         }
-        !tasks.is_empty()
+        any
+    }
+
+    /// Ticks the task items on paragraphs `lines` of `chapter` that are not
+    /// ticked and unticks the others, in one undo step: what a host does
+    /// with [`crate::render::DecorationEvent::TasksClicked`].
+    pub fn flip_tasks(
+        &mut self,
+        chapter: usize,
+        lines: &[usize],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.edit_chapter(chapter, HostStep::Own, window, cx, |doc| {
+            let boxes: Vec<(usize, Option<LoroValue>)> = lines
+                .iter()
+                .filter(|&&line| line < doc.visible_lines())
+                .map(|&line| {
+                    let ticked = truthy(doc.line(line).block.get(block::CHECKED));
+                    (
+                        newline_of(doc, line),
+                        (!ticked).then_some(LoroValue::Bool(true)),
+                    )
+                })
+                .collect();
+            let edits: Vec<Edit> = boxes
+                .into_iter()
+                .map(|(newline, value)| Edit::SetBlockAttr {
+                    newline,
+                    key: block::CHECKED,
+                    value,
+                })
+                .collect();
+            doc.edit_batch(&edits, ORIGIN_USER);
+            None
+        });
     }
 
     /// Moves the non-list indentable paragraphs (body, headings, blockquotes)

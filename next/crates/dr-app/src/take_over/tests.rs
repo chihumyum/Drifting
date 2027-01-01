@@ -33,6 +33,32 @@ fn write_book(library: &Library, seed: u64) -> String {
     made.books[0].book_id().to_string()
 }
 
+/// Where the image is beside the library it is written to.
+fn write_conversation_with_an_image(library: &Library, book: &str) -> PathBuf {
+    let id = dr_model::id::ConversationId::new_v7();
+    let genesis = dr_doc::conversation::genesis(&id);
+    let doc = library
+        .open_doc(
+            &format!("conversation:{id}"),
+            dr_store::OpenDoc::CreateIfMissing {
+                kind: "conversation",
+                book_id: Some(book),
+                genesis: &move |doc| {
+                    doc.import(&genesis).unwrap();
+                },
+            },
+        )
+        .unwrap();
+    doc.close();
+    let image = Path::new(dr_agent::images::DIR)
+        .join(id.as_str())
+        .join("image.png");
+    let path = library.paths().root.join(&image);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, b"png").unwrap();
+    image
+}
+
 fn call(library: &Library, name: &str, input: Value) -> Value {
     let ws = Workspace::open(library.clone(), WorkspaceOptions::default()).unwrap();
     let out = ws.call(&Actor::User, name, input).unwrap()["output"].clone();
@@ -219,6 +245,7 @@ fn the_books_come_into_an_imports_library_under_their_own_ids() {
     let mine = write_book(&earlier, DEFAULT_SEED);
     let both = write_book(&earlier, DEFAULT_SEED + 1);
     let had = books(&earlier);
+    let image = write_conversation_with_an_image(&earlier, &mine);
     earlier.close().unwrap();
 
     let imported = open(data.path(), "reimport-v5-test");
@@ -247,6 +274,10 @@ fn the_books_come_into_an_imports_library_under_their_own_ids() {
     assert_eq!(now.len(), 3);
     assert_eq!(now[&mine], had[&mine]);
     assert_eq!(now[&both], had[&both], "the new library's own");
+    assert_eq!(
+        std::fs::read(library.paths().root.join(image)).unwrap(),
+        b"png"
+    );
     let earlier = open(data.path(), "library");
     assert_eq!(books(&earlier), had);
 }

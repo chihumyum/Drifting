@@ -375,6 +375,28 @@ pub fn forget_conversation(lib: &Library, conversation: &ConversationId) -> dr_s
     Ok(())
 }
 
+/// Takes along from `from`, another library on this device, the images of the
+/// conversations of `book` that have the same ids in `to`; returns how many
+/// could not be (the conversation shows a placeholder for those).
+pub fn carry(from: &Library, to: &Library, book: &str) -> dr_store::Result<usize> {
+    let mut left = 0;
+    for conversation in to.docs(Some(book), Some("conversation"))? {
+        let Some((_, id)) = conversation.doc_id.split_once(':') else {
+            continue;
+        };
+        let (from, to) = (folder(from).join(id), folder(to).join(id));
+        for file in std::fs::read_dir(from).into_iter().flatten().flatten() {
+            let path = to.join(file.file_name());
+            let there = path.exists()
+                || std::fs::read(file.path())
+                    .and_then(|bytes| write_atomically(&path, &bytes))
+                    .is_ok();
+            left += usize::from(!there);
+        }
+    }
+    Ok(left)
+}
+
 /// Removes the folders of conversations purged on this device (with their
 /// book or alone). Best effort: what cannot be removed now is tried again
 /// the next time. Folders of conversations that still exist, or that this

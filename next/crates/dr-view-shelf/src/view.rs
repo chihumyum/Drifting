@@ -1263,6 +1263,77 @@ impl Render for Shelf {
     }
 }
 
+impl Shelf {
+    /// Books that are in the library and cannot be read (FRS-051): they were
+    /// missing from the shelf without a word.
+    pub(crate) fn unreadable(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let count = self.data.as_ref()?.unreadable;
+        if count == 0 {
+            return None;
+        }
+        let theme = Theme::of(window, cx);
+        let (p, s) = (theme.palette, theme.scale);
+        // A phone shows no folder.
+        let folder = self
+            .lib
+            .as_ref()
+            .filter(|_| !dr_ui::touch::is_phone(cx))
+            .map(|lib| lib.library().paths().root.clone());
+        let taken = self.press_taken.clone();
+        Some(
+            div()
+                .id("shelf-unreadable")
+                .debug_selector(|| "shelf-unreadable".into())
+                .mb(px(14.0))
+                .flex()
+                .flex_col()
+                .items_start()
+                .gap(px(6.0))
+                .on_mouse_down(gpui::MouseButton::Left, move |_, _, _| taken.set(true))
+                .on_click(|_, _, cx| cx.stop_propagation())
+                .font_role(Role::Ui)
+                .type_px(s.secondary, s.line_body)
+                .text_color(p.ink(1).solid())
+                .child(tp(
+                    cx,
+                    keys::all_projects::UNREADABLE,
+                    count as u64,
+                    &[("count", &count)],
+                ))
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .flex_wrap()
+                        .gap(px(8.0))
+                        .child(
+                            Button::new("shelf-unreadable-feedback", t(cx, keys::feedback::TITLE))
+                                .small()
+                                .on_click(|_, window, cx| {
+                                    window.dispatch_action(
+                                        Box::new(dr_shell::actions::SendFeedback),
+                                        cx,
+                                    );
+                                }),
+                        )
+                        .children(folder.map(|folder| {
+                            Button::new(
+                                "shelf-unreadable-folder",
+                                t(cx, keys::settings::sync::projection::REVEAL),
+                            )
+                            .small()
+                            .on_click(move |_, _, cx| cx.open_with_system(&folder))
+                        })),
+                )
+                .into_any_element(),
+        )
+    }
+}
+
 // The rail.
 
 /// How many projects the library holds, and their words together when any of
@@ -1799,6 +1870,7 @@ fn books(
         .flex()
         .flex_col()
         .children(restore)
+        .children(shelf.unreadable(window, cx))
         .children(heat)
         .when(ready, |el| {
             let empty_preparing = preparing_samples && cards.is_empty();

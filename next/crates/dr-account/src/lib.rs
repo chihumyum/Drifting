@@ -657,6 +657,55 @@ mod tests {
         assert!(expired_state.is_account_library);
     }
 
+    /// AGT-065: with the session gone from the keychain (a restored computer,
+    /// another signature) the account's books left the shelf without a word.
+    #[test]
+    fn a_session_lost_from_the_keychain_asks_for_it_again_in_the_accounts_library() {
+        let server = FakeAuthServer::start();
+        server.set_require_signup_verification(false);
+        let tmp = TempDir::new().expect("tempdir");
+        let start = |secrets: &Arc<SecretStore>| {
+            AccountService::new(
+                server.config(),
+                tmp.path(),
+                "cc.drifting.next.dev",
+                secrets.clone(),
+            )
+            .expect("new service")
+        };
+        let secrets = Arc::new(SecretStore::in_memory());
+        let svc = start(&secrets);
+        svc.sign_up_email("Clara", "clara@example.test", "clara-password-123")
+            .expect("sign up clara");
+        let account_dir = svc.state().active_library_dir;
+        drop(svc);
+
+        // Twice: nothing is settled the other way by the first start.
+        let emptied = Arc::new(SecretStore::in_memory());
+        for _ in 0..2 {
+            let svc = start(&emptied);
+            for state in [svc.state(), svc.bootstrap()] {
+                assert_eq!(state.status, SessionStatus::NeedsReauth);
+                assert!(state.is_account_library);
+                assert_eq!(state.active_library_dir, account_dir);
+                assert_eq!(state.user.as_ref().map(|u| u.name.as_str()), Some("Clara"));
+            }
+        }
+
+        // Signed in again it is the same library; signed out it is the local one.
+        let svc = start(&emptied);
+        let again = svc
+            .sign_in_email("clara@example.test", "clara-password-123")
+            .expect("sign in again");
+        assert_eq!(again.status, SessionStatus::Connected);
+        assert_eq!(again.active_library_dir, account_dir);
+        svc.sign_out().expect("sign out");
+        let state = start(&emptied).bootstrap();
+        assert_eq!(state.status, SessionStatus::SignedOut);
+        assert!(!state.is_account_library);
+        assert!(state.user.is_none());
+    }
+
     #[test]
     fn profile_update_avatar_crop_and_password_change_rotate_token() {
         let server = FakeAuthServer::start();

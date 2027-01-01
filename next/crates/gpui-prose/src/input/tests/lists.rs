@@ -276,9 +276,9 @@ fn command_enter_ticks_tasks_through_the_host(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("cmd-enter");
     assert_eq!(
         *seen.borrow(),
-        [DecorationEvent::TaskClicked {
+        [DecorationEvent::TasksClicked {
             chapter: 0,
-            line: 0
+            lines: vec![0]
         }]
     );
     seen.borrow_mut().clear();
@@ -286,21 +286,15 @@ fn command_enter_ticks_tasks_through_the_host(cx: &mut TestAppContext) {
     select(&editor, cx, 0, 5);
     cx.simulate_keystrokes("cmd-enter");
     assert!(seen.borrow().is_empty());
-    // Over all three: each task once.
+    // Over all three: each task once, all at once.
     editor.update_in(cx, |e, window, cx| e.select(0, 0..10, window, cx));
     cx.simulate_keystrokes("cmd-enter");
     assert_eq!(
         *seen.borrow(),
-        [
-            DecorationEvent::TaskClicked {
-                chapter: 0,
-                line: 0
-            },
-            DecorationEvent::TaskClicked {
-                chapter: 0,
-                line: 2
-            }
-        ]
+        [DecorationEvent::TasksClicked {
+            chapter: 0,
+            lines: vec![0, 2]
+        }]
     );
     // The text never changed.
     assert_eq!(lines(&editor, cx), ["买灯芯", "问钟楼", "修门"]);

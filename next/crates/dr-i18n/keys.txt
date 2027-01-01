@@ -941,7 +941,6 @@ snapshotHistory.kind.node
 snapshotHistory.kind.storyline
 snapshotHistory.loading
 snapshotHistory.restore
-snapshotHistory.restoreFailed
 snapshotHistory.restoreSuccess
 snapshotHistory.restoring
 snapshotHistory.title

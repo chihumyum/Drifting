@@ -972,7 +972,15 @@ impl TypedFields {
                 .border_b(px(surface::HAIRLINE))
                 .border_color(p.ink(6).solid());
             if kind == "long_text" {
+                // All of its room is pressed to write in, not the first line
+                // alone.
+                let area = input.area.clone();
                 el.min_h(px(BLANK_PARAGRAPH))
+                    .cursor(CursorStyle::IBeam)
+                    .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                        window.focus(&area.focus_handle(cx), cx);
+                        window.prevent_default();
+                    })
             } else {
                 el.self_start().w(px(BLANK_WIDTH + 8.0))
             }

@@ -1226,11 +1226,11 @@ impl AccountService {
 
         let (mut has_token, mut cached_user) = match config.origin() {
             Some(origin) => {
-                let tok = token_store
-                    .read(origin)
-                    .map_err(|e| AccountError::new(AccountErrorCode::Unknown, e.to_string()))?;
-                let cached = profile_cache.read(origin);
-                (tok.is_some(), cached)
+                let has_token = token_store.read(origin).unwrap_or_else(|error| {
+                    log::warn!("the session could not be read: {error}");
+                    None
+                });
+                (has_token.is_some(), profile_cache.read(origin))
             }
             None => (false, None),
         };
@@ -1252,17 +1252,24 @@ impl AccountService {
             cached_user = None;
         }
 
-        let initial_status = if !config.is_configured() || !has_token {
-            SessionStatus::SignedOut
-        } else {
+        let initial_status = if has_token {
             SessionStatus::Checking
+        } else if cached_user
+            .as_ref()
+            .is_some_and(|u| reg.is_active_account(&u.id))
+        {
+            // The session is gone from the keychain and the author never
+            // signed out: as one that ran out.
+            SessionStatus::NeedsReauth
+        } else {
+            SessionStatus::SignedOut
         };
 
         let initial_state = AccountState {
             hosted_configured: config.is_configured(),
             origin: config.origin().cloned(),
             status: initial_status,
-            user: if has_token { cached_user } else { None },
+            user: cached_user.filter(|_| initial_status != SessionStatus::SignedOut),
             providers: AuthProviders::default(),
             is_account_library: !reg.is_active_local(),
             active_library_dir,
@@ -1344,7 +1351,8 @@ impl AccountService {
     }
 
     /// Bootstrap session state against the Hosted origin (or settle immediately in local-only mode).
-    /// Without a session nothing is sent.
+    /// Without a session nothing is sent, but for one that was lost: whether its account
+    /// still exists.
     pub fn bootstrap(&self) -> AccountState {
         let Some(origin) = self.config.origin() else {
             return self.state();
@@ -1354,6 +1362,9 @@ impl AccountService {
         let token = self.token_store.read(origin).ok().flatten();
 
         let Some(token) = token else {
+            if self.state().status == SessionStatus::NeedsReauth {
+                return self.refused(rev_before, self.profile_cache.read(origin));
+            }
             let held = registry_lock();
             let mut reg = LibraryRegistry::load_or_init(&self.data_dir)
                 .unwrap_or_else(|_| LibraryRegistry::default_local());

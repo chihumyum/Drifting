@@ -1133,3 +1133,45 @@ async fn typing_asks_for_the_usages_once_it_rests(cx: &mut TestAppContext) {
     drop(tx);
     task.await;
 }
+
+/// RMS-039: a folder's files show in the order they were carried into, and do
+/// after the book is opened again.
+#[test]
+fn files_show_in_the_order_they_were_put_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let ws = Library::open_dir(dir.path(), "library-manual-order").unwrap();
+    let seed = dr_testkit::seed::generate_v3(
+        dr_testkit::seed::Preset::Tiny,
+        dr_testkit::seed::DEFAULT_SEED,
+    )
+    .unwrap();
+    let book = seed.books[0].book_id().to_string();
+    seed.write_to(ws.library()).unwrap();
+    let folder = folders::create_folder(&ws, &book, "地图", None).unwrap();
+    let files: Vec<String> = (0..3)
+        .map(|i| {
+            let bytes = dr_testkit::media::png(24, 24 + i);
+            import::import_bytes(&ws, &book, Some(&folder), bytes, &format!("小图{i}"))
+                .unwrap()
+                .material
+        })
+        .collect();
+    let shown = || {
+        let snapshot = library_data::load_snapshot(&ws, &book, "").unwrap();
+        let tree = Tree::new_ordered(&snapshot.live_folders, &snapshot.live_materials, None);
+        let shown = tree.materials_of(Some(&folder)).iter();
+        shown.map(|m| m.title.clone()).collect::<Vec<_>>()
+    };
+    let before = shown();
+    let last = files
+        .iter()
+        .find(|id| {
+            let snapshot = library_data::load_snapshot(&ws, &book, "").unwrap();
+            snapshot.by_id[*id].name == *before.last().unwrap()
+        })
+        .unwrap();
+    folders::move_asset_at(&ws, &book, last, Some(&folder), Some(0)).unwrap();
+    let wanted = [&before[2], &before[0], &before[1]].map(Clone::clone);
+    assert_eq!(shown(), wanted);
+    ws.close();
+}

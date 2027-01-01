@@ -275,7 +275,10 @@
       "withConversations": "Inclui as conversas com o Agent deste projeto."
     },
     "trashEmpty": "Nenhum projeto excluído recentemente.",
-    "trashSub": "Os projetos ficam aqui por 30 dias e depois são excluídos permanentemente."
+    "trashSub": "Os projetos ficam aqui por 30 dias e depois são excluídos permanentemente.",
+    "unreadable_many": "Não foi possível ler {{count}} projetos, que não aparecem na lista. O conteúdo continua neste dispositivo; nada foi excluído.",
+    "unreadable_one": "Não foi possível ler {{count}} projeto, que não aparece na lista. O conteúdo continua neste dispositivo; nada foi excluído.",
+    "unreadable_other": "Não foi possível ler {{count}} projetos, que não aparecem na lista. O conteúdo continua neste dispositivo; nada foi excluído."
   },
   "appUpdatePage": {
     "open": "Baixar"
@@ -527,6 +530,8 @@
   },
   "entrySnapshot": {
     "empty": "Ainda não há snapshots",
+    "nameTaken": "Não foi restaurado: “{{name}}” já é o nome ou um apelido de “{{other}}”. Renomeie um dos dois primeiro.",
+    "notRestored": "Não foi possível restaurar o snapshot. Tente de novo.",
     "open": "Snapshots do histórico…",
     "redoChanged": "Isto mudou depois que a restauração foi desfeita, então essa etapa não pode ser refeita.",
     "save": "Salvar snapshot",
@@ -2191,7 +2196,6 @@
     },
     "loading": "Carregando…",
     "restore": "Restaurar…",
-    "restoreFailed": "Falha na restauração: {{error}}",
     "restoreSuccess": "Versão selecionada restaurada. O estado anterior foi salvo primeiro como um novo snapshot.",
     "restoring": "Restaurando…",
     "title": "Snapshots do histórico · 30 dias"
@@ -2722,6 +2726,7 @@
     "shareOfTotal": "{{pct}}% do total",
     "structureDensity": "Estrutura e leitura",
     "targetHitRate": "Metas cumpridas",
+    "template": "Modelo",
     "templatesTotal": "Modelos",
     "unreferencedNote": "Ainda não mencionado no texto",
     "vsAvg": "{{delta}} em relação à média",

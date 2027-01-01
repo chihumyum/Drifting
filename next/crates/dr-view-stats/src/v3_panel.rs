@@ -973,16 +973,13 @@ impl View {
         if let Some(coords) = &data.coordinates {
             let mut sec = ui.section(Some(ui.t(v5_stats::ENTRY_COORDINATES)));
             if let Some(tpl) = &coords.template_name {
-                sec = sec.child(ui.row(ui.t(stats::NAME), tpl.clone()));
+                sec = sec.child(ui.row(ui.t(v5_stats::TEMPLATE), tpl.clone()));
             }
             if let Some(parent) = &coords.parent_title {
                 sec = sec.child(ui.row(ui.t(v5_fill::LIVES_IN), parent.clone()));
             }
             if let Some(st) = &coords.status {
                 sec = sec.child(ui.row(ui.t(stats::COMPLETION), self.status_label(st)));
-            }
-            if let Some(pos) = coords.book_position {
-                sec = sec.child(ui.row(ui.t(v5_stats::PROJECT_OVERVIEW), format!("#{pos}")));
             }
             if let Some(ts) = coords.updated_at {
                 sec = sec.child(ui.row(ui.t(stats::UPDATED), Self::format_unix_date(ts)));
@@ -1708,8 +1705,10 @@ impl View {
                 let mut coord_children: Vec<AnyElement> = Vec::new();
                 if let Some(coords) = &data.coordinates {
                     if let Some(tpl) = &coords.template_name {
-                        coord_children
-                            .push(ui.row(ui.t(stats::NAME), tpl.clone()).into_any_element());
+                        coord_children.push(
+                            ui.row(ui.t(v5_stats::TEMPLATE), tpl.clone())
+                                .into_any_element(),
+                        );
                     }
                     if let Some(parent) = &coords.parent_title {
                         coord_children.push(
@@ -1720,12 +1719,6 @@ impl View {
                     if let Some(st) = &coords.status {
                         coord_children.push(
                             ui.row(ui.t(stats::COMPLETION), self.status_label(st))
-                                .into_any_element(),
-                        );
-                    }
-                    if let Some(pos) = coords.book_position {
-                        coord_children.push(
-                            ui.row(ui.t(v5_stats::PROJECT_OVERVIEW), format!("#{pos}"))
                                 .into_any_element(),
                         );
                     }

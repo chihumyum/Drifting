@@ -128,7 +128,9 @@
       "withConversations": "包含這個專案的 Agent 對話。"
     },
     "trashEmpty": "最近沒有刪除的專案。",
-    "trashSub": "專案會在這裡保留 30 天，到期後自動永久刪除。"
+    "trashSub": "專案會在這裡保留 30 天，到期後自動永久刪除。",
+    "unreadable_one": "有 {{count}} 個專案讀不出來，沒有列出來。內容還在這台裝置上，沒有刪除。",
+    "unreadable_other": "有 {{count}} 個專案讀不出來，沒有列出來。內容還在這台裝置上，沒有刪除。"
   },
   "auth": {
     "deletion": {
@@ -210,7 +212,9 @@
     "title": "歷史快照",
     "unreadable": "快照讀不出來。目前的內容沒有動過。",
     "undoChanged": "還原快照以後這裡又改過，無法復原這一步。再復原一次，會復原更早的一步。",
-    "redoChanged": "復原還原以後這裡又改過，無法重做這一步。"
+    "redoChanged": "復原還原以後這裡又改過，無法重做這一步。",
+    "nameTaken": "沒有還原：「{{name}}」已經是「{{other}}」的名字或別名。請先替其中一個改名。",
+    "notRestored": "沒能還原到這份快照，請重試。"
   },
   "fileSheet": {
     "save": "儲存到檔案"
@@ -1310,7 +1314,8 @@
     "weekdayWed": "三",
     "wordTargetLine": "總目標",
     "overview": "概況",
-    "charts": "圖表"
+    "charts": "圖表",
+    "template": "範本"
   },
   "v5Tour": {
     "agent": {

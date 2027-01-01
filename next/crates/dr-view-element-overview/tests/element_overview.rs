@@ -9,7 +9,9 @@ use dr_workspace::{
     Actor, Workspace as Library, WorkspaceOptions,
     commands::v3::entry::{CreateIn as EntryCreateIn, EntryCreate},
 };
-use gpui::{Entity, TestAppContext, VisualTestContext};
+use gpui::{
+    Entity, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext, point, px,
+};
 use serde_json::json;
 
 fn wait(cx: &mut VisualTestContext, done: impl Fn(&mut VisualTestContext) -> bool) {
@@ -434,6 +436,9 @@ fn drag_drop_onto_island_reuses_g2_prepare_drop_and_supports_undo(cx: &mut TestA
         );
     });
 
+    // Nothing was wrong so far: nothing was said.
+    assert!(shell.read_with(vcx, |ws, _| ws.toast.is_none()));
+
     // Undo reverts membership cleanly.
     assert!(lib.undo(&Actor::User).expect("undo membership").is_some());
     vcx.update(|_, cx| {
@@ -470,6 +475,27 @@ fn drag_drop_onto_island_reuses_g2_prepare_drop_and_supports_undo(cx: &mut TestA
             .expect("element");
         assert_eq!(el.home_island_id, orig_home);
     });
+
+    // 3. A move that could not be stored is said (TRL-049): the entry goes
+    //    back to its island, and nothing told the author why.
+    //    Here the island was deleted elsewhere since the view read it.
+    lib.call(
+        &Actor::User,
+        "entry.trash",
+        serde_json::json!({"book": book_id, "id": move_level}),
+    )
+    .expect("trash the island");
+    let moved = vcx.update(|_, cx| {
+        ov.update(cx, |v, cx| {
+            v.drop_element_onto_island(&el_id, &move_level, false, cx)
+        })
+    });
+    assert!(!moved);
+    let said = vcx.update(|_, cx| dr_shell::strings::t(cx, dr_i18n::keys::common::SAVE_FAILED));
+    assert_eq!(
+        shell.read_with(vcx, |ws, _| ws.toast.as_ref().map(|t| t.text.clone())),
+        Some(said)
+    );
 }
 
 #[gpui::test]
@@ -1860,4 +1886,114 @@ fn focus_draws_only_the_lines_between_cards_in_sight(cx: &mut TestAppContext) {
     vcx.update(|_, cx| ov.update(cx, |v, cx| v.set_focus_lines(false, cx)));
     assert_eq!(ov.read_with(vcx, |v, _| v.in_sight()), None);
     assert!(joined(&ov.read_with(vcx, |v, _| v.drawn_lines(ink))));
+}
+
+/// Carries what is under `from` to `to` as a hand does: every step of the way
+/// is drawn. `held` looks on before it is let go of.
+fn carry(
+    cx: &mut VisualTestContext,
+    from: Point<Pixels>,
+    to: Point<Pixels>,
+    held: impl FnOnce(&mut VisualTestContext),
+) {
+    let plain = Modifiers::default();
+    cx.simulate_mouse_move(from, None::<MouseButton>, plain);
+    cx.simulate_mouse_down(from, MouseButton::Left, plain);
+    let way = to - from;
+    for step in [0.01, 0.1, 0.4, 0.7, 1.0] {
+        cx.simulate_mouse_move(
+            point(from.x + way.x * step, from.y + way.y * step),
+            MouseButton::Left,
+            plain,
+        );
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+    }
+    held(cx);
+    cx.simulate_mouse_up(to, MouseButton::Left, plain);
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+}
+
+/// TRL-042: an island carried by its name goes where it is let go of, and the
+/// canvas stays: it used to go along with the hand, so nothing was carried
+/// anywhere.
+#[gpui::test]
+fn an_island_is_carried_by_its_name_and_the_canvas_stays(cx: &mut TestAppContext) {
+    use dr_view_element_overview::isles::{CELL_H, CELL_W};
+
+    let (_dir, ov, vcx) = islands_with(&["归处", "远处"], cx);
+    let zoom = 0.9;
+    let drawn = drawn_at(&ov, zoom, vcx);
+    let at = |drawn: &[Drawn], name: &str| {
+        let d = drawn.iter().find(|d| d.name == name).expect(name);
+        (d.boxed, d.legend)
+    };
+    let (home, legend) = at(&drawn, "归处");
+    let (other, _) = at(&drawn, "远处");
+    let pan = ov.read_with(vcx, |v, _| v.pan());
+
+    // Let go of where it was: it was not moved.
+    carry(
+        vcx,
+        legend.center(),
+        legend.center() + point(px(5.), px(4.)),
+        |_| {},
+    );
+    let drawn = drawn_at(&ov, zoom, vcx);
+    assert_eq!(at(&drawn, "归处").0, home);
+
+    let way = point(px(CELL_W * zoom * 2.), px(CELL_H * zoom * -3.));
+    carry(vcx, legend.center(), legend.center() + way, |cx| {
+        assert_eq!(ov.read_with(cx, |v, _| v.pan()), pan, "the canvas stays");
+        let id = ov.read_with(cx, |v, _| {
+            let found = v.island_models().iter().find(|m| m.title == "远处");
+            found.unwrap().island_id.clone()
+        });
+        assert_eq!(bounds(cx, format!("se-category-box-{id}")), Some(other));
+    });
+    assert_eq!(ov.read_with(vcx, |v, _| v.pan()), pan);
+    let drawn = drawn_at(&ov, zoom, vcx);
+    let moved = at(&drawn, "归处").0.origin - home.origin;
+    assert!(
+        (moved.x - way.x).abs() < px(1.) && (moved.y - way.y).abs() < px(1.),
+        "{moved:?}, carried {way:?}"
+    );
+
+    // The water between them still takes the canvas along.
+    let water = point(home.right() + px(3.), home.top() - px(3.));
+    let by = point(px(40.), px(-30.));
+    carry(vcx, water, water + by, |_| {});
+    let went = ov.read_with(vcx, |v, _| v.pan()) - pan;
+    assert!(
+        (went.x - 40.).abs() < 1. && (went.y + 30.).abs() < 1.,
+        "{went:?}"
+    );
+}
+
+/// TRL-042: one card, to another island.
+#[gpui::test]
+fn a_card_is_carried_to_another_island_and_the_canvas_stays(cx: &mut TestAppContext) {
+    let (_dir, ov, vcx) = islands_with(&["归处"], cx);
+    let drawn = drawn_at(&ov, 0.9, vcx);
+    let home = drawn.iter().find(|d| d.name == "归处").expect("归处");
+    let (island, onto) = (home.id.clone(), home.boxed.center());
+    let (card, from) = ov
+        .read_with(vcx, |v, _| {
+            let ids = v.elements().iter().map(|e| e.id.clone());
+            ids.collect::<Vec<_>>()
+        })
+        .into_iter()
+        .find_map(|id| Some((id.clone(), bounds(vcx, format!("se-isles-card-{id}"))?)))
+        .expect("a card in sight");
+    let pan = ov.read_with(vcx, |v, _| v.pan());
+    carry(vcx, from.center(), onto, |cx| {
+        assert_eq!(ov.read_with(cx, |v, _| v.pan()), pan, "the canvas stays");
+    });
+    wait(vcx, |cx| {
+        ov.read_with(cx, |v, _| {
+            let moved = v.elements().iter().find(|e| e.id == card);
+            moved.is_some_and(|e| e.home_island_id == island)
+        })
+    });
+    assert_eq!(ov.read_with(vcx, |v, _| v.pan()), pan);
 }

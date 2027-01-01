@@ -270,7 +270,9 @@
       "withConversations": "Includes this project’s Agent conversations."
     },
     "trashEmpty": "No recently deleted projects.",
-    "trashSub": "Projects stay here for 30 days and are then permanently deleted."
+    "trashSub": "Projects stay here for 30 days and are then permanently deleted.",
+    "unreadable_one": "{{count}} project can’t be read and isn’t listed. Its content is still on this device; nothing was deleted.",
+    "unreadable_other": "{{count}} projects can’t be read and aren’t listed. Their content is still on this device; nothing was deleted."
   },
   "appUpdatePage": {
     "open": "Download"
@@ -522,6 +524,8 @@
   },
   "entrySnapshot": {
     "empty": "No snapshots yet",
+    "nameTaken": "Not restored: “{{name}}” is already the name or an alias of “{{other}}”. Rename one of them first.",
+    "notRestored": "This snapshot could not be restored. Try again.",
     "open": "History snapshots…",
     "redoChanged": "This changed after the restore was undone, so that step can’t be redone.",
     "save": "Save snapshot",
@@ -2172,7 +2176,6 @@
     },
     "loading": "Loading…",
     "restore": "Restore…",
-    "restoreFailed": "Restore failed: {{error}}",
     "restoreSuccess": "Restored to the selected version. The previous state was saved as a new snapshot first.",
     "restoring": "Restoring…",
     "title": "History snapshots · 30 days"
@@ -2703,6 +2706,7 @@
     "shareOfTotal": "{{pct}}% of total",
     "structureDensity": "Structure & reading",
     "targetHitRate": "Target hit rate",
+    "template": "Template",
     "templatesTotal": "Templates",
     "unreferencedNote": "Not yet referenced in prose",
     "vsAvg": "{{delta}} vs avg",

@@ -12,6 +12,10 @@
 //!    skills it had. A built-in sample nobody wrote in stays behind. An import's
 //!    library begins with this one alone.
 //!
+//! A book comes in under its own ids, and with it what this device alone keeps beside it:
+//! its Markdown folder, the conversations' names and images, the history points. Where one
+//! of its ids is taken, all of them are new and the rest stays behind.
+//!
 //! Each book is noted before its first byte is written and again once it is in, so the
 //! App may stop anywhere: the next start finds the book whole, or removes what there is
 //! of it and copies it again. Nothing is ever taken out of the earlier library, and its
@@ -231,19 +235,21 @@ fn move_in(
     let mut done: BTreeSet<String> = coming.done.iter().cloned().collect();
     if let Some(doing) = &coming.doing {
         let into = BookId::parse(&doing.into).map_err(|e| e.to_string())?;
-        let is_in = book_file::settle_copy(to, &into).map_err(|e| e.to_string())?;
-        note(&|m| {
-            m.doing = None;
-            if is_in {
-                m.done.push(doing.book.clone());
-            }
-        })?;
-        if is_in {
+        if book_file::settle_copy(to, &into).map_err(|e| e.to_string())? {
             done.insert(doing.book.clone());
+        } else {
+            note(&|m| m.doing = None)?;
         }
     }
     let options = crate::library::options(data, &to.options().app_version);
     let earlier = Library::open(from, options).map_err(|e| e.to_string())?;
+    if let Some(doing) = coming.doing.as_ref().filter(|d| done.contains(&d.book)) {
+        carry_images(&earlier, to, &doing.into);
+        note(&|m| {
+            m.doing = None;
+            m.done.push(doing.book.clone());
+        })?;
+    }
     let mut all = match bring_shared(&earlier, to) {
         Ok(()) => true,
         Err(error) => {
@@ -291,10 +297,13 @@ fn move_in(
             });
         })?;
         match book_file::copy_book(&earlier, &book, to, &into, &|_| {}) {
-            Ok(_) => note(&|m| {
-                m.doing = None;
-                m.done.push(book.clone());
-            })?,
+            Ok(_) => {
+                carry_images(&earlier, to, into.as_str());
+                note(&|m| {
+                    m.doing = None;
+                    m.done.push(book.clone());
+                })?;
+            }
             Err(error) => {
                 log::error!("a book of the earlier local library did not come in: {error}");
                 all = false;
@@ -308,6 +317,14 @@ fn move_in(
         }
     }
     Ok(if all { Moved::All } else { Moved::Some })
+}
+
+fn carry_images(from: &Library, to: &Library, book: &str) {
+    match dr_agent::images::carry(from, to, book) {
+        Ok(0) => {}
+        Ok(left) => log::warn!("{left} images of a book's conversations did not come in"),
+        Err(error) => log::warn!("the images of a book's conversations did not come in: {error}"),
+    }
 }
 
 /// The books on the shelf of `library` and in its Recently Deleted: not a project

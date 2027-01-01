@@ -189,6 +189,18 @@ impl<'a> Ledger<'a> {
         self.put(&format!("file/{id}"), row)
     }
 
+    /// Everything noted for this project, in this folder and any it had
+    /// before.
+    pub fn forget(&self) -> dr_store::Result<()> {
+        let rows = self.lib.local_entries(SCOPE, Some(self.book.as_str()))?;
+        self.lib.local_write(|tx| {
+            for row in &rows {
+                tx.remove_state(SCOPE, &row.key)?;
+            }
+            Ok(())
+        })
+    }
+
     fn put(&self, name: &str, value: &impl Serialize) -> dr_store::Result<()> {
         let payload = serde_json::to_string(value).map_err(invalid)?;
         self.lib.local_set(

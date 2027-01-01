@@ -658,7 +658,8 @@ fn paste_section<V: FileView>(this: &mut V, rich: Rich, window: &mut Window, cx:
 /// [`crate::clipboard::html_table_marks`]); an image, or the computer's image
 /// and PDF files, go into the library (a new pasted image at the top; the
 /// same bytes give back the file already there) and are embedded at the
-/// caret. Returns whether it handled the key.
+/// caret. Other files are refused, and said to be ([`Refused::File`]).
+/// Returns whether it handled the key.
 pub(crate) fn paste<V: FileView>(this: &mut V, window: &mut Window, cx: &mut Context<V>) -> bool {
     let prose = this.file_prose().clone();
     if !body_focused(&prose, window, cx) {
@@ -735,8 +736,14 @@ pub(crate) fn paste<V: FileView>(this: &mut V, window: &mut Window, cx: &mut Con
             }
             ClipboardEntry::ExternalPaths(paths) => {
                 let paths = paths.paths().to_vec();
-                if !paths.iter().any(|p| is_embeddable(p)) {
+                if paths.is_empty() {
                     continue;
+                }
+                // Not pasted as text either: that is where the file is on
+                // this computer, which is no part of the manuscript.
+                if !paths.iter().any(|p| is_embeddable(p)) {
+                    crate::links::clipboard_refused(cx, Refused::File, "no image or PDF copied");
+                    return true;
                 }
                 let offset = clear(cx, window);
                 import_files(this, chapter, paths, Place::Caret(offset), cx);
@@ -748,12 +755,9 @@ pub(crate) fn paste<V: FileView>(this: &mut V, window: &mut Window, cx: &mut Con
     false
 }
 
-/// An image or a PDF, by its extension.
+/// An image or a PDF the asset library takes, by its extension.
 fn is_embeddable(path: &std::path::Path) -> bool {
-    path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
-        matches!(
-            e.to_ascii_lowercase().as_str(),
-            "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "tif" | "tiff" | "pdf"
-        )
-    })
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| dr_ui::files::PICTURES_AND_PDFS.contains(&e.to_ascii_lowercase().as_str()))
 }

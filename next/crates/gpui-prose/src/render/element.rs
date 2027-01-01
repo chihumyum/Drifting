@@ -947,7 +947,7 @@ impl ParagraphElement {
                 let editor = editor.clone();
                 cx.defer(move |cx| {
                     if let Some(editor) = editor.upgrade() {
-                        editor.update(cx, |e, cx| e.task_clicked(chapter, line, cx));
+                        editor.update(cx, |e, cx| e.tasks_clicked(chapter, vec![line], cx));
                     }
                 });
             }

@@ -269,7 +269,9 @@
       "withConversations": "包含這個專案的 Agent 對話。"
     },
     "trashEmpty": "最近沒有刪除的專案。",
-    "trashSub": "專案會在這裡保留 30 天，到期後自動永久刪除。"
+    "trashSub": "專案會在這裡保留 30 天，到期後自動永久刪除。",
+    "unreadable_one": "有 {{count}} 個專案讀不出來，沒有列出來。內容還在這台裝置上，沒有刪除。",
+    "unreadable_other": "有 {{count}} 個專案讀不出來，沒有列出來。內容還在這台裝置上，沒有刪除。"
   },
   "appUpdatePage": {
     "open": "前往下載"
@@ -521,6 +523,8 @@
   },
   "entrySnapshot": {
     "empty": "尚無快照",
+    "nameTaken": "沒有還原：「{{name}}」已經是「{{other}}」的名字或別名。請先替其中一個改名。",
+    "notRestored": "沒能還原到這份快照，請重試。",
     "open": "歷史快照…",
     "redoChanged": "復原還原以後這裡又改過，無法重做這一步。",
     "save": "儲存快照",
@@ -2156,7 +2160,6 @@
     },
     "loading": "載入中…",
     "restore": "還原…",
-    "restoreFailed": "還原失敗：{{error}}",
     "restoreSuccess": "已還原至選取版本，先前狀態已先存為新快照。",
     "restoring": "正在還原…",
     "title": "歷史快照 · 30 天"
@@ -2675,6 +2678,7 @@
     "shareOfTotal": "占比 {{pct}}%",
     "structureDensity": "文件結構與閱讀",
     "targetHitRate": "達標率",
+    "template": "範本",
     "templatesTotal": "範本數",
     "unreferencedNote": "正文尚未引用",
     "vsAvg": "較均值 {{delta}}",

@@ -501,6 +501,9 @@ pub(crate) struct Inner {
     /// what other imports left is collected: a directory without a marker is
     /// then never one that is just being made.
     pub asset_begin: Mutex<()>,
+    /// Scopes of device-local state whose rows outlive a book deleted for
+    /// good ([`Library::keep_after_purge`]).
+    pub kept_scopes: Mutex<std::collections::BTreeSet<String>>,
     /// Opened by [`Library::open_read_only`]: no lock, no writes.
     pub read_only: bool,
     /// Last, so the connections are closed before the lock goes.
@@ -859,6 +862,7 @@ impl Library {
                 asset_gate: Mutex::new(None),
                 asset_watch: Mutex::new(None),
                 asset_begin: Mutex::default(),
+                kept_scopes: Mutex::default(),
                 read_only: true,
                 _lock: None,
             }),
@@ -970,6 +974,7 @@ impl Library {
                 asset_gate: Mutex::new(None),
                 asset_watch: Mutex::new(None),
                 asset_begin: Mutex::default(),
+                kept_scopes: Mutex::default(),
                 read_only: false,
                 _lock: Some(lock),
             }),
@@ -2270,7 +2275,7 @@ impl Library {
             if let Some(book) = record.book_id.as_deref()
                 && purge::book_purged(&tx, book)?
             {
-                changes.extend(purge::forget_book_rows(&tx, book)?);
+                changes.extend(purge::forget_book_rows(&tx, book, &[])?);
             }
             tx.commit()?;
             changes

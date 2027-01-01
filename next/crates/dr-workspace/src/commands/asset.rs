@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use dr_doc::v3::CollectionV3;
 use dr_model::id::{AssetFolderId, AssetId};
 use dr_model::kind::AssetKind;
-use dr_model::pos::PosKey;
+use dr_model::pos::{PosKey, cmp_pos};
 use dr_model::shared::Asset;
 use dr_model::v3::ModuleKind;
 use schemars::JsonSchema;
@@ -1118,14 +1118,15 @@ op! {
 
 op! {
     AssetList = "asset.list", Read, Shared,
-    "List assets in the project's built-in asset library (sorted by asset id), each with its folder, its place in it and its live usages (media modules, prose embeds and links, image fields). Set `trashed: true` to include Recently Deleted.",
+    "List assets in the project's built-in asset library (in the manual order of each folder), each with its folder, its place in it and its live usages (media modules, prose embeds and links, image fields). Set `trashed: true` to include Recently Deleted.",
     fn(cx, input: ListIn) -> Vec<AssetInfo> {
         let slot = cx.book(&input.book)?;
-        let list = if input.trashed {
+        let mut list = if input.trashed {
             slot.reader_v3.view().assets_raw()
         } else {
             slot.reader_v3.view().assets()
         };
+        list.sort_by(|a, b| cmp_pos((a.pos.as_ref(), &a.id), (b.pos.as_ref(), &b.id)));
         let mut usages = compute_usages(cx, &slot)?;
         Ok(list
             .iter()

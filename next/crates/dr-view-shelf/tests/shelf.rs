@@ -237,6 +237,44 @@ fn the_shelf_shows_the_books_coming_down(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("shelf-restore").is_none());
 }
 
+/// FRS-051: a book whose own document is damaged was gone from the shelf,
+/// and nothing said it was still there.
+#[gpui::test]
+fn the_shelf_says_a_book_cannot_be_read(cx: &mut TestAppContext) {
+    let (dir, library) = library();
+    let root = dir.path().join("library");
+    library.shutdown().unwrap();
+    let lib = dr_store::Library::open(&root, dr_workspace::library_options(VERSION)).unwrap();
+    let books = lib.docs(None, Some("book")).unwrap();
+    let broken = books[0].doc_id.clone();
+    lib.local_transaction(|tx| {
+        for table in ["loro_update", "loro_snapshot"] {
+            tx.execute(
+                &format!("UPDATE {table} SET bytes = x'00112233' WHERE doc_id = ?1"),
+                [&broken],
+            )?;
+        }
+        Ok(())
+    })
+    .unwrap();
+    lib.close().unwrap();
+    let (view, cx) = setup(cx, Library::open_dir(&root, VERSION).unwrap());
+    let shelf = shelf_of(&view, cx);
+    shelf_until(&shelf, cx, |data| {
+        (data.books.len(), data.unreadable) == (1, 1)
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("shelf-unreadable").is_some());
+    assert!(cx.debug_bounds("shelf-unreadable-folder").is_some());
+    let at = cx
+        .debug_bounds("shelf-unreadable-feedback")
+        .expect("the button")
+        .center();
+    cx.simulate_click(at, Modifiers::default());
+    cx.run_until_parked();
+    shelf.read_with(cx, |shelf, _| assert!(shelf.dialog().is_none()));
+}
+
 /// The window opens on the book that was open when it last closed.
 #[gpui::test]
 fn the_window_opens_on_the_last_book(cx: &mut TestAppContext) {

@@ -1113,6 +1113,17 @@ impl RelationsRail {
         .detach();
     }
 
+    /// A write that stored nothing and has no line of its own to say so on:
+    /// the window says it, as it does for the timeline.
+    fn say_unsaved<R>(&mut self, out: dr_workspace::Result<R>, cx: &mut Context<Self>) {
+        if out.is_err() && self.owns_shell(cx) {
+            let text = dr_shell::t(cx, keys::common::SAVE_FAILED);
+            self.shell
+                .update(cx, |ws, cx| ws.toast_error(text, cx))
+                .ok();
+        }
+    }
+
     /// ＋ in the head: a new card, the caret in its name. From a phone's graph
     /// the list comes, where it is written.
     pub fn new_card(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1299,7 +1310,7 @@ impl RelationsRail {
                     guard,
                 )
             },
-            |_, _, _| {},
+            Self::say_unsaved,
         );
     }
 
@@ -1567,7 +1578,7 @@ impl RelationsRail {
                             guarded::adding(lib, &book, shown, relation_id, direction, side)?,
                         )
                     },
-                    |_, _, _| {},
+                    Self::say_unsaved,
                 );
             }
             RowKey::Draft(key) => {
@@ -1693,7 +1704,7 @@ impl RelationsRail {
                             guard,
                         )
                     },
-                    |_, _, _| {},
+                    Self::say_unsaved,
                 );
             }
             RowKey::Draft(key) => {
@@ -1744,7 +1755,7 @@ impl RelationsRail {
                             guard,
                         )
                     },
-                    |_, _, _| {},
+                    Self::say_unsaved,
                 );
             }
             RowKey::Draft(key) => {
@@ -1819,7 +1830,7 @@ impl RelationsRail {
                     guard,
                 )
             },
-            |_, _, _| {},
+            Self::say_unsaved,
         );
     }
 
@@ -1915,7 +1926,7 @@ impl RelationsRail {
                             guard,
                         )
                     },
-                    |_, _, _| {},
+                    Self::say_unsaved,
                 );
             }
         }

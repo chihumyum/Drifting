@@ -192,7 +192,7 @@ impl RenderOnce for ColorSwatch {
             .role(gpui::Role::Button)
             .aria_label(self.label.clone())
             .when(!self.label.is_empty(), |el| {
-                el.tooltip(super::tooltip::tooltip(self.label.clone()))
+                super::tooltip::tip(el, self.label.clone(), None)
             })
             .child(seal)
             .when(!self.disabled, |el| {

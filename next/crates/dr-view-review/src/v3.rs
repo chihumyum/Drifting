@@ -1232,6 +1232,20 @@ pub fn passage(ws: &Workspace, book: &str, comment: &str) -> Result<Option<Passa
     }))
 }
 
+/// What the words comment `comment` was written on read in the prose now,
+/// where that is something else: empty once they are gone. `None` while they
+/// are as they were, and for a comment that is not on prose.
+pub fn words_now(ws: &Workspace, book: &str, comment: &str) -> Result<Option<String>> {
+    let Some(was) = original(ws, book, comment)?.filter(|o| o.changed == Some(true)) else {
+        return Ok(None);
+    };
+    // Gone, [`passage`] gives back the words it kept.
+    let now = passage(ws, book, comment)?
+        .map(|p| p.quote)
+        .filter(|now| *now != was.text);
+    Ok(Some(now.unwrap_or_default()))
+}
+
 /// More characters than a page has room for, before a comment's words and
 /// after them.
 const AROUND: usize = 1500;

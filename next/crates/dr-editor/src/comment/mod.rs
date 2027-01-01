@@ -31,9 +31,7 @@ use gpui_prose::ProseStyle;
 use gpui_prose::input::actions::{Cut, Paste, SetH1, SetH2, SetH3};
 use gpui_prose::render::{BlockStyle, Decoration, DecorationEvent, Look, Touch};
 use gpui_prose::schema::{block, inline};
-use gpui_prose::text::ORIGIN_USER;
-use gpui_prose::{Book, Chapter, EditorEvent, EditorOptions, HostStep, ProseDoc, ProseEditor};
-use loro::LoroValue;
+use gpui_prose::{Book, Chapter, EditorEvent, EditorOptions, ProseDoc, ProseEditor};
 
 use crate::assist::Assist;
 use crate::decor::DecorLooks;
@@ -234,10 +232,11 @@ impl CommentEditor {
             &editor,
             window,
             |this, _, event: &DecorationEvent, window, cx| {
-                if let DecorationEvent::TaskClicked { chapter, line } = event
+                if let DecorationEvent::TasksClicked { chapter, lines } = event
                     && !this.disabled
                 {
-                    this.toggle_task_at(*chapter, *line, window, cx);
+                    this.editor
+                        .update(cx, |e, cx| e.flip_tasks(*chapter, lines, window, cx));
                 }
             },
         );
@@ -462,35 +461,6 @@ impl CommentEditor {
 
     pub fn assist(&self) -> &Entity<Assist> {
         &self.assist
-    }
-
-    fn toggle_task_at(
-        &mut self,
-        chapter: usize,
-        line: usize,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let checked = {
-            let e = self.editor.read(cx);
-            let Some(ch) = e.book().chapters.get(chapter) else {
-                return;
-            };
-            if line >= ch.doc.visible_lines() {
-                return;
-            }
-            matches!(
-                ch.doc.line(line).block.get(block::CHECKED),
-                Some(LoroValue::Bool(true))
-            )
-        };
-        self.editor.update(cx, |e, cx| {
-            e.edit_chapter(chapter, HostStep::Own, window, cx, |doc| {
-                let value = (!checked).then_some(LoroValue::Bool(true));
-                doc.set_block_attr(line, block::CHECKED, value, ORIGIN_USER);
-                None
-            });
-        });
     }
 
     fn sync_decorations(&self, cx: &mut Context<Self>) {

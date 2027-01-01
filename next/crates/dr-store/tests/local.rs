@@ -121,6 +121,41 @@ fn local_values_are_kept_per_scope_and_announced_once_committed() {
     lib.close().unwrap();
 }
 
+/// X-r4a-2: whoever holds something of a book outside the library still
+/// needs its own rows to clear that away, after the book is gone.
+#[test]
+fn a_deleted_books_local_state_goes_but_for_the_scopes_asked_for() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = open(dir.path());
+    for book in ["b1", "b2"] {
+        create_in(&lib, &format!("node:{book}"), book).unwrap();
+        for scope in ["ws", "folder"] {
+            lib.local_set(scope, &format!("{book}/x"), "1", Some(book))
+                .unwrap();
+        }
+    }
+    let left = |lib: &dr_store::Library| {
+        ["ws", "folder"].map(|scope| {
+            lib.local_entries(scope, None)
+                .unwrap()
+                .into_iter()
+                .map(|e| e.key)
+                .collect::<Vec<_>>()
+        })
+    };
+    lib.keep_after_purge("folder", true);
+    lib.purge_book("b1").unwrap();
+    assert_eq!(
+        left(&lib),
+        [vec!["b2/x".to_owned()], vec!["b1/x".into(), "b2/x".into()]]
+    );
+    // Nobody is there to clear up any more: they go as the rest does.
+    lib.keep_after_purge("folder", false);
+    lib.purge_book("b2").unwrap();
+    assert_eq!(left(&lib), [vec![], vec!["b1/x".to_owned()]]);
+    lib.close().unwrap();
+}
+
 /// dr-workspace kept「最近打开」under `library_meta` ('ws.recent') before
 /// the table existed; migration 0004 moves the value as it is.
 #[test]

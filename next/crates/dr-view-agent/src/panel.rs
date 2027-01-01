@@ -2870,6 +2870,9 @@ impl AgentPanel {
             .iter()
             .filter(|steering| steering.turn == turn)
         {
+            // A comment handed over again: as its message reads.
+            let comment = dr_shell::review_agent::parse_comment_user_message(&steering.text);
+            let words = comment.map_or(steering.text.as_str(), |(_, body)| body);
             let inner = div()
                 .flex()
                 .flex_col()
@@ -2882,7 +2885,19 @@ impl AgentPanel {
                         .text_color(p.ink(3).solid())
                         .child(t(cx, k::composer::STEER)),
                 )
-                .child(text::wrapped(steering.text.clone()));
+                .when_some(comment, |el, (header, _)| {
+                    el.child(
+                        div()
+                            .debug_selector(|| "agent-steering-comment".into())
+                            .font_role(Role::Index)
+                            .type_px(s.caption, s.line_caption)
+                            .text_color(p.ink(4).solid())
+                            .child(text::wrapped(header.to_owned())),
+                    )
+                })
+                .when(!words.is_empty(), |el| {
+                    el.child(text::wrapped(words.to_owned()))
+                });
             column = column.child(self.panel_card(
                 SharedString::from(format!("agent-steering-{}", steering.id)),
                 false,

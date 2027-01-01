@@ -68,6 +68,10 @@ pub const LINGER: Duration = Duration::from_millis(2600);
 /// The composer's width, and its gap above the bottom of the view.
 const BAR_WIDTH: f32 = 600.0;
 const BAR_GAP: f32 = 14.0;
+/// The room of the page's tools at the column's bottom-right corner
+/// (dr-shell's `corner`): the bar stands above them where it would reach
+/// into it.
+const CORNER: (f32, f32) = (232.0, 44.0);
 /// Rows of the @ field's list.
 const MAX_CANDIDATES: usize = 6;
 
@@ -890,6 +894,7 @@ impl Assist {
             Ok(p) => p,
             Err(e) => {
                 log::warn!("relation_row.create_pair: {e}");
+                cx.emit(AssistEvent::RelationNotPlaced);
                 return false;
             }
         };
@@ -1248,6 +1253,12 @@ impl Assist {
                     }),
             );
         let width = BAR_WIDTH.min(f32::from(view.size.width) - 24.0).max(240.0);
+        let beside = (f32::from(view.size.width) - width) / 2.0;
+        let gap = if beside < CORNER.0 && !dr_ui::touch::is_phone(cx) {
+            BAR_GAP + CORNER.1
+        } else {
+            BAR_GAP
+        };
         let bar = glass::surface(
             Ground::flat(p.desk),
             div()
@@ -1276,7 +1287,7 @@ impl Assist {
             Place::Above {
                 rect: bottom,
                 align: Align::Center,
-                gap: BAR_GAP,
+                gap,
             },
             Layer::Popover,
             bar,

@@ -1295,6 +1295,7 @@ mod tests {
         config.route.local = Some(dr_agent::LocalRoute {
             server: "server".into(),
             base_url: "http://localhost:11434".into(),
+            has_key: false,
         });
         config.system_prompt = "synthetic system".into();
         config.capabilities = Some(ModelCapabilities {

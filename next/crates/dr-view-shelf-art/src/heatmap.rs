@@ -395,7 +395,9 @@ impl RenderOnce for WritingHeatmap {
                 .flex_row()
                 .items_center()
                 .gap(px(6.0))
-                .max_w(px(8.0 * s.secondary))
+                // Its figure stays in the others' column.
+                .min_w(px(dt_width))
+                .max_w(px((8.0 * s.secondary).max(dt_width)))
                 .overflow_x_hidden()
                 .font_role(Role::Prose)
                 .type_px(s.secondary, s.secondary)

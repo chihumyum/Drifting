@@ -2531,6 +2531,57 @@ fn a_plus_stands_under_the_pointer_on_the_ruler_and_a_click_puts_a_pin(cx: &mut 
     assert!(cx.debug_bounds("v3-new-pin").is_none());
 }
 
+/// X-r4c-3: a double click was how a pin was put before. Its second press
+/// fell beside the name box the first had opened and took the keyboard.
+#[gpui::test]
+fn a_double_click_on_the_ruler_puts_one_pin_and_names_it(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, point, px};
+    let (_dir, lib, id) = seed();
+    let (host, cx) = visual(cx, &lib, &id);
+    let ws = host.read_with(cx, |h, _| h._workspace.clone());
+    wait(cx, |cx| ws.read_with(cx, |ws, _| ws.book.v3().is_some()));
+    refresh(&host, &lib, &id, cx);
+    wait(cx, |cx| cx.debug_bounds("v3-ruler-layer-0").is_some());
+    let pins = || {
+        call(&lib, "timeline_view.list", json!({"book":id}))[0]["pins"]
+            .as_array()
+            .unwrap()
+            .clone()
+    };
+    let before = pins().len();
+    let band = cx.debug_bounds("v3-ruler-layer-0").unwrap();
+    let mut spot = point(band.left() + px(20.), band.center().y);
+    loop {
+        cx.simulate_mouse_move(spot, None, Modifiers::none());
+        frame(cx);
+        if cx.debug_bounds("v3-new-pin").is_some() {
+            break;
+        }
+        spot.x += px(20.);
+        assert!(spot.x < band.right(), "an empty place on the ruler");
+    }
+    for click_count in [1, 2] {
+        cx.simulate_event(MouseDownEvent {
+            position: spot,
+            modifiers: Modifiers::none(),
+            button: MouseButton::Left,
+            click_count,
+            first_mouse: false,
+        });
+        cx.simulate_event(MouseUpEvent {
+            position: spot,
+            modifiers: Modifiers::none(),
+            button: MouseButton::Left,
+            click_count,
+        });
+        frame(cx);
+    }
+    cx.simulate_input("第二幕");
+    cx.simulate_keystrokes("enter");
+    wait(cx, |_| pins().iter().any(|p| p["label"] == "第二幕"));
+    assert_eq!(pins().len(), before + 1);
+}
+
 /// TRL-027: a pin whose entry is in Recently Deleted is renamed like any
 /// other, and is bound again once the entry is back.
 #[gpui::test]
