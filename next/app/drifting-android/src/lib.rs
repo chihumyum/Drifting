@@ -86,6 +86,23 @@ mod tests {
         );
     }
 
+    /// The system ends an activity at any change of the configuration it does
+    /// not list, and starts another: GPUI runs once in a process, so for us
+    /// that is the end of the app. New wallpaper colours and bold text are
+    /// such changes, and not every one has a name in the SDK.
+    #[test]
+    fn no_change_of_the_configuration_ends_an_activity() {
+        const VALUES: &str = include_str!("../res/values/integers.xml");
+        assert_eq!(MANIFEST.matches("<activity").count(), 2);
+        assert_eq!(
+            MANIFEST
+                .matches(" android:configChanges=\"@integer/every_configuration_change\"")
+                .count(),
+            2
+        );
+        assert!(VALUES.contains("name=\"every_configuration_change\">0xffffffff<"));
+    }
+
     /// From 36 on Android keeps Back from `onBackPressed`.
     #[test]
     fn back_still_reaches_the_activity() {
