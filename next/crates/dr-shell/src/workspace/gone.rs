@@ -88,7 +88,7 @@ impl Workspace {
                 _ => crate::t(cx, dr_i18n::keys::common::UNTITLED).to_string(),
             })
             .collect();
-        self.tell_gone(&titles.join("、"), purged, by, cx);
+        self.tell_gone(&crate::Strings::get(cx).list(&titles), purged, by, cx);
     }
 
     fn tell_gone(&mut self, title: &str, purged: bool, by: TakenBy, cx: &mut Context<Self>) {

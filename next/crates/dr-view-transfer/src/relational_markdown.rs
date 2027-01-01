@@ -65,7 +65,10 @@ pub fn export_all(cx: &mut App) {
                         text.push('\n');
                         text.push_str(&d.i18n.fmt(
                             keys::all_projects::transfer::UNREADABLE,
-                            &[("count", &left_out.len()), ("names", &few(&left_out))],
+                            &[
+                                ("count", &left_out.len()),
+                                ("names", &few(&left_out, &d.i18n)),
+                            ],
                         ));
                     }
                     d.set(

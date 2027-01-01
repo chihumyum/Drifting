@@ -332,6 +332,7 @@ pub fn build_entries(ws: &Workspace, now: SystemTime) -> Result<BuiltArchive> {
                         let prose = ws.library().open_doc(&prose_doc_str, OpenDoc::Existing);
                         if matches!(prose, Err(StoreError::Loro(_))) {
                             unreadable.push(prose_doc_str);
+                            sections.push("*This text could not be read and was left out.*".into());
                         }
                         if let Ok(prose_handle) = prose
                             && let Ok(Some(md)) = prose_handle.read(move |raw| {
@@ -400,7 +401,7 @@ pub fn build_entries(ws: &Workspace, now: SystemTime) -> Result<BuiltArchive> {
                 })
                 .filter_map(|c| {
                     let body = c.body.text.trim();
-                    (!body.is_empty()).then(|| format!("- [{:?}] {body}", c.status))
+                    (!body.is_empty()).then(|| format!("- [{}] {body}", c.status.as_str()))
                 })
                 .collect();
             if !entry_comments.is_empty() {

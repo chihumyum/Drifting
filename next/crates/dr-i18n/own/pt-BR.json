@@ -130,6 +130,7 @@
       "tooLarge": "Este projeto é grande demais para importar.",
       "noRoom": "Não há espaço suficiente na nuvem ({{used}} de {{quota}} usados), então o projeto não foi importado. Exclua anexos ou projetos desnecessários e importe de novo.",
       "wholeLibrary": "Este é o backup de uma biblioteca inteira, não de um único projeto. Para usá-lo, vá em Ajustes → Dados locais e clique em “Escolher backup…”.",
+      "nameless": "um projeto cujo nome também não pode ser lido",
       "unreadable": "{{count}} itens não puderam ser lidos e ficaram de fora: {{names}}.",
       "withConversations": "Inclui as conversas com o Agent deste projeto."
     },

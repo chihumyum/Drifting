@@ -266,6 +266,7 @@
       "missingFiles_many": "Les fichiers de {{count}} ressources ne sont pas sur cet appareil et n’ont pas été inclus :",
       "missingFiles_one": "Le fichier de {{count}} ressource n’est pas sur cet appareil et n’a pas été inclus :",
       "missingFiles_other": "Les fichiers de {{count}} ressources ne sont pas sur cet appareil et n’ont pas été inclus :",
+      "nameless": "un projet dont le nom est lui aussi illisible",
       "newer": "Ce projet a été exporté par une version plus récente de Drifting. Mettez d’abord Drifting à jour.",
       "noRoom": "Espace insuffisant dans le cloud ({{used}} sur {{quota}} utilisés) : le projet n’a pas été importé. Supprimez les pièces jointes ou projets inutiles, puis réessayez.",
       "notProject": "Ce n’est pas un projet exporté depuis Drifting.",

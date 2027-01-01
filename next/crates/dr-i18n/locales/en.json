@@ -261,6 +261,7 @@
       "importFailed": "The project could not be imported. Please try again.",
       "missingFiles_one": "The file of {{count}} material is not on this device and was left out:",
       "missingFiles_other": "The files of {{count}} materials are not on this device and were left out:",
+      "nameless": "a project whose name can’t be read either",
       "newer": "This project was exported by a newer Drifting. Update Drifting first.",
       "noRoom": "Not enough cloud storage ({{used}} of {{quota}} used), so the project was not imported. Delete attachments or projects you no longer need, then import it again.",
       "notProject": "This is not a project exported from Drifting.",

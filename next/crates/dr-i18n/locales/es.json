@@ -266,6 +266,7 @@
       "missingFiles_many": "Los archivos de {{count}} materiales no están en este dispositivo y no se incluyeron:",
       "missingFiles_one": "El archivo de {{count}} material no está en este dispositivo y no se incluyó:",
       "missingFiles_other": "Los archivos de {{count}} materiales no están en este dispositivo y no se incluyeron:",
+      "nameless": "un proyecto cuyo nombre tampoco se puede leer",
       "newer": "Este proyecto se exportó con un Drifting más reciente. Actualiza Drifting primero.",
       "noRoom": "No hay espacio suficiente en la nube ({{used}} de {{quota}} usados), así que el proyecto no se importó. Elimina adjuntos o proyectos que ya no necesites y vuelve a importarlo.",
       "notProject": "Esto no es un proyecto exportado desde Drifting.",

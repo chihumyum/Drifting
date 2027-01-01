@@ -260,6 +260,7 @@
       "exported": "已匯出",
       "importFailed": "這個專案沒能匯入，請稍後再試。",
       "missingFiles_other": "有 {{count}} 個素材的檔案不在這台裝置上，沒有帶上：",
+      "nameless": "一個連名稱也讀不出來的專案",
       "newer": "這個專案由較新版本的 Drifting 匯出，請先更新 Drifting。",
       "noRoom": "雲端空間不夠（已用 {{used}}／{{quota}}），這個專案沒有匯入。刪掉不需要的附件或專案，騰出空間後再匯入。",
       "notProject": "這不是 Drifting 匯出的專案。",

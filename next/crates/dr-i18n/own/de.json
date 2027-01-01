@@ -125,6 +125,7 @@
       "tooLarge": "Dieses Projekt ist zu groß zum Importieren.",
       "noRoom": "Zu wenig Cloud-Speicher ({{used}} von {{quota}} belegt): Das Projekt wurde nicht importiert. Lösche nicht mehr benötigte Anhänge oder Projekte und importiere es dann erneut.",
       "wholeLibrary": "Das ist die Sicherung einer ganzen Bibliothek, kein einzelnes Projekt. Um sie zu verwenden, öffne Einstellungen → Lokale Daten und klicke auf „Sicherung auswählen …“.",
+      "nameless": "ein Projekt, dessen Name ebenfalls nicht lesbar ist",
       "unreadable": "{{count}} Inhalte konnten nicht gelesen werden und fehlen im Export: {{names}}.",
       "withConversations": "Enthält die Agent-Gespräche dieses Projekts."
     },

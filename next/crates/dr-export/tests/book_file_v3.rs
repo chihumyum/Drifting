@@ -1,7 +1,7 @@
 use std::time::SystemTime;
 
 use dr_export::book_file::{export_book, import_book};
-use dr_export::relational_markdown::export_all_to_zip;
+use dr_export::relational_markdown::{build_entries, export_all_to_zip};
 use dr_testkit::seed::{DEFAULT_SEED, Preset, digest_v3, generate_v3};
 use dr_workspace::Workspace;
 
@@ -108,6 +108,17 @@ fn a_book_with_a_damaged_chapter_is_exported_without_it() {
     let zip = dir.path().join("all.zip");
     let every = |ws: &Workspace| export_all_to_zip(ws, &zip, SystemTime::now()).unwrap();
     assert_eq!(every(&ws).unreadable, [bad]);
+    // Its file says so, and every comment how it stands in plain words.
+    let files = build_entries(&ws, SystemTime::now()).unwrap().entries;
+    let with = |words: &str| {
+        files
+            .iter()
+            .filter(|(_, text)| text.contains(words))
+            .count()
+    };
+    assert_eq!(with("This text could not be read and was left out."), 1);
+    assert!(with("\n- [open] ") > 0);
+    assert_eq!(with("CommentStatus"), 0);
     let read = import_book(&ws, &file, &|_| {}).unwrap();
     assert_eq!(read.documents, exported.documents);
     let copied = ws.library().docs(Some(&read.book), None).unwrap();

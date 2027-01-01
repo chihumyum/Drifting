@@ -125,6 +125,7 @@
       "tooLarge": "This project is too large to import.",
       "noRoom": "Not enough cloud storage ({{used}} of {{quota}} used), so the project was not imported. Delete attachments or projects you no longer need, then import it again.",
       "wholeLibrary": "This is a backup of a whole library, not a single project. To use it, go to Settings → Local data and press “Choose backup…”.",
+      "nameless": "a project whose name can’t be read either",
       "unreadable": "{{count}} items could not be read and were left out: {{names}}.",
       "withConversations": "Includes this project’s Agent conversations."
     },
