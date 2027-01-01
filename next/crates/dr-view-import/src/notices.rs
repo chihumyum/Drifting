@@ -116,12 +116,11 @@ fn own_books(cx: &App) -> usize {
     let Some(ws) = cx.try_global::<Services>().and_then(|s| s.library.as_ref()) else {
         return 0;
     };
-    let samples = dr_import_v1::sample_book_ids();
     dr_view_shelf::data::ShelfData::load(ws).map_or(0, |shelf| {
         shelf
             .books
             .iter()
-            .filter(|b| !samples.contains(&b.id))
+            .filter(|b| !dr_samples::is_sample(&b.id))
             .count()
     })
 }

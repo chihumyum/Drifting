@@ -2,7 +2,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicBool, Ordering},
+    mpsc,
+};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -110,6 +114,8 @@ pub struct Mirror {
     options: Options,
     tx: mpsc::Sender<Msg>,
     shared: Arc<Mutex<State>>,
+    /// See [`Self::finish`].
+    enough: Arc<AtomicBool>,
     _subscription: Subscription,
     worker: Option<JoinHandle<()>>,
 }
@@ -173,25 +179,45 @@ impl Mirror {
         let shared = Arc::new(Mutex::new(State::default()));
         let state = shared.clone();
         let kept = options.clone();
+        let enough = Arc::<AtomicBool>::default();
+        let told = enough.clone();
         let worker = std::thread::Builder::new()
             .name("dr-mirror".into())
-            .spawn(move || run(ws, options, rx, state, watch))?;
+            .spawn(move || run(ws, options, rx, state, told, watch))?;
         Ok(Self {
             options: kept,
             tx,
             shared,
+            enough,
             worker: Some(worker),
             _subscription: subscription,
         })
     }
 
     pub fn sync_now(&self) -> Result<Report, String> {
+        self.ask()?.recv().map_err(|_| gone())?
+    }
+
+    /// The last passes before [`Self::stop`], with someone waiting for them.
+    /// What changed outside is read, however long that takes. Writing a big
+    /// project for the first time can take minutes: `within` from now it
+    /// stops between two files ([`Report::cut_short`]), and the next start
+    /// writes the rest.
+    pub fn finish(&self, within: Duration) -> Result<Report, String> {
+        let answer = self.ask()?;
+        match answer.recv_timeout(within) {
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                self.enough.store(true, Ordering::Relaxed);
+                answer.recv().map_err(|_| gone())?
+            }
+            answered => answered.map_err(|_| gone())?,
+        }
+    }
+
+    fn ask(&self) -> Result<mpsc::Receiver<Result<Report, String>>, String> {
         let (tx, rx) = mpsc::channel();
-        self.tx
-            .send(Msg::Sync(tx))
-            .map_err(|_| "Markdown folder worker stopped".to_owned())?;
-        rx.recv()
-            .map_err(|_| "Markdown folder worker stopped".to_owned())?
+        self.tx.send(Msg::Sync(tx)).map_err(|_| gone())?;
+        Ok(rx)
     }
 
     pub fn issues(&self) -> Vec<Issue> {
@@ -248,6 +274,10 @@ impl Drop for Mirror {
     fn drop(&mut self) {
         self.halt();
     }
+}
+
+fn gone() -> String {
+    "Markdown folder worker stopped".to_owned()
 }
 
 /// `root` as the system names it, when it is there.
@@ -485,9 +515,11 @@ fn run(
     options: Options,
     rx: mpsc::Receiver<Msg>,
     state: Arc<Mutex<State>>,
+    enough: Arc<AtomicBool>,
     mut watch: Watch,
 ) {
     let mut pass = Pass::new(&ws, &options);
+    pass.write_no_more_once(enough.clone());
     pass.read_everything_once();
     watch.follow();
     let mut stuck = Stuck::default();
@@ -543,9 +575,12 @@ fn run(
                 }
             }
             Ok(Msg::Stop) => {
-                match pass.run() {
-                    Ok(report) => publish(&state, &report, None),
-                    Err(err) => log::warn!("Markdown folder final pass: {err}"),
+                // Nothing may be written any more: the pass before read all.
+                if !enough.load(Ordering::Relaxed) {
+                    match pass.run() {
+                        Ok(report) => publish(&state, &report, None),
+                        Err(err) => log::warn!("Markdown folder final pass: {err}"),
+                    }
                 }
                 running = false;
                 continue;
@@ -964,7 +999,7 @@ mod tests {
                     roots: BTreeSet::new(),
                     watched: BTreeSet::new(),
                 };
-                run(ws, options, rx, Arc::default(), unwatched)
+                run(ws, options, rx, Arc::default(), Arc::default(), unwatched)
             }
         });
         let (reply, ack) = mpsc::channel();
@@ -1088,6 +1123,77 @@ mod tests {
             assert!(start.elapsed() < Duration::from_secs(20), "never: {what}");
             std::thread::sleep(Duration::from_millis(50));
         }
+    }
+
+    /// Every file a program would show under `root`, and what it says.
+    fn shown(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+        let mut files = BTreeMap::new();
+        let mut folders = vec![root.to_path_buf()];
+        while let Some(folder) = folders.pop() {
+            for entry in fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                let shown = path.strip_prefix(root).unwrap().to_path_buf();
+                if ignored(&shown) {
+                    continue;
+                }
+                if path.is_dir() {
+                    folders.push(path);
+                } else {
+                    files.insert(shown, fs::read(&path).unwrap());
+                }
+            }
+        }
+        files
+    }
+
+    /// The author quits while a big project is written for the first time:
+    /// the App does not stay until all of it is there. The starts after it
+    /// write the rest, and the folder is what one undisturbed pass writes.
+    #[test]
+    fn a_writing_cut_short_by_quitting_goes_on_at_the_next_start() {
+        let live = Live::new();
+        for n in 0..60 {
+            let (title, text) = (format!("第{n}夜"), format!("第{n}夜，灯还亮着。"));
+            novel_entry(
+                &live.ws,
+                live.book.as_str(),
+                "tpl-chapter",
+                &title,
+                Some(&text),
+            );
+        }
+        let whole = live.out.path().join("一次写完");
+        fs::create_dir(&whole).unwrap();
+        let undisturbed = Options::new(&whole, "test-installation", "test-app");
+        Pass::new(&live.ws, &undisturbed).run().unwrap();
+        let whole = shown(&whole);
+
+        for within in [0, 10, 30] {
+            let mirror = live.start();
+            let report = mirror.finish(Duration::from_millis(within)).unwrap();
+            mirror.stop();
+            assert!(report.issues.is_empty(), "{report:?}");
+            // How far the later ones get is the machine's to say.
+            if within == 0 {
+                assert!(report.cut_short);
+                assert!(shown(&live.root()).len() < whole.len());
+            }
+        }
+        let mirror = live.start();
+        let report = mirror.sync_now().unwrap();
+        mirror.stop();
+        assert!(!report.cut_short && report.issues.is_empty(), "{report:?}");
+        assert_eq!(shown(&live.root()), whole);
+
+        // What changed outside is read all the same.
+        let file = live.file();
+        let changed = fs::read_to_string(&file).unwrap().replace("亮着", "没灭");
+        fs::write(&file, changed).unwrap();
+        std::thread::sleep(live.options.settle * 2);
+        let mirror = live.start();
+        mirror.finish(Duration::ZERO).unwrap();
+        mirror.stop();
+        assert_eq!(live.text(), "灯还没灭。");
     }
 
     /// The folder was renamed, moved or on a disk not plugged in when the App

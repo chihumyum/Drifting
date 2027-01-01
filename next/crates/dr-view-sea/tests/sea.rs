@@ -338,7 +338,8 @@ async fn a_new_library_writes_both_v3_samples_once_and_marks_them_landing(cx: &m
     let dir = tempfile::tempdir().unwrap();
     let lib = dr_store::Library::open(dir.path(), dr_workspace::library_options("test")).unwrap();
     let ws = dr_workspace::Workspace::open(lib, dr_workspace::WorkspaceOptions::default()).unwrap();
-    let task = cx.update(|cx| first_run::write_samples(ws.clone(), cx));
+    let task =
+        cx.update(|cx| first_run::write_samples(ws.clone(), first_run::SamplesFor::Local, cx));
     let outcome = task.await;
     let expected = dr_samples::book_ids();
     assert_eq!(

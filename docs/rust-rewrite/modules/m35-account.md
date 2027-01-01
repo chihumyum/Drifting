@@ -5,22 +5,23 @@
 ## 做了什么（大白话）
 
 1. **没有配官方服务地址的构建默认纯本地运行**：启动、读书架、打开设置都不发任何网络请求，欢迎页账号步骤、用户菜单的登录项和「设置 → 账号」的云端登录区都不显示，侧栏和书架左下角永远显示「本地」。
-2. **首次启动欢迎选择**：配了 Hosted 服务地址且设备尚未选择过时，在首次运行流程（`dr_view_sea::first_run`）的选 Markdown 文件夹之前先出欢迎卡片，提供「邮箱登录」和「先在本机使用」。选「先在本机使用」直接进入本地书库；选「邮箱登录」或「用 Google 继续」在卡上面打开登录弹窗，登录成了才算答过，关掉弹窗还回到这张卡。
+2. **首次启动欢迎选择**：配了 Hosted 服务地址且设备尚未选择过时，在首次运行流程（`dr_view_sea::first_run`）的选 Markdown 文件夹之前先出欢迎卡片，提供「邮箱登录」和「先在本机使用」。选「先在本机使用」直接进入本地书库；选「邮箱登录」「用 Google 继续」或「通过 Apple 登录」（服务端有才显示，见下面「通过 Apple 登录」）在卡上面打开登录弹窗，登录成了才算答过，关掉弹窗还回到这张卡。
    - **同意条款只占一行**（2026-11-13，与 0.1 的 `ConsentLine` 一致）：欢迎卡最下面一行淡字「继续即视为同意相关条款」，不再整段写故障报告说明。这一行放在欢迎卡上，是因为选本地继续的人也会经过这一页，而官方版没登录也会发故障报告。「相关条款」带下划线、比周围的字深一档；指着它，或者按它（鼠标、Enter / 空格、读屏的「按下」都行），浮出 dr-ui 的悬停卡：卡里一句话是故障报告说明（`consentCard.crashReports`，按设置页自己的名字指路：「设置 → 本地数据 → 数据使用」），卡底两行「服务条款」「隐私政策」带外链记号，按了在系统浏览器里打开；构建没给服务条款链接时没有那一行。卡朝下展开，不盖住上面的继续方式。
    - 这一行只在欢迎卡上：登录弹窗不管从哪里打开（欢迎卡的「邮箱登录」、账户菜单、设置）都没有它。0.1 当天试过把它也放进登录流程，随即退回（`2e4ae6fbd`），新版照最后的定法。
    - 句子按 `{{terms}}` 占位拆成前后两段，中间放可悬停的词，九种语言占位位置各不相同（`auth.legal.consent`、`auth.legal.consentTerms`、`auth.legal.terms`、`auth.legal.privacy`）。
    - 链接在构建时给：`DRIFTING_TERMS_URL`（不给就没有服务条款那一行）、`DRIFTING_PRIVACY_URL`（不给就指仓库的 `PRIVACY.md`），对应 0.1 的 `VITE_TERMS_URL` / `VITE_PRIVACY_URL`。正式版的发布工作流（M42）要和 `DRIFTING_API_BASE_URL` 一起设成 `https://drifting.cc/terms`、`https://drifting.cc/privacy`。
-3. **四种登录、注册与找回方式**：
+3. **五种登录、注册与找回方式**：
    - **邮箱 + 密码登录**：未验证邮箱返回 `EMAIL_NOT_VERIFIED` 时直接跳到 6 位验证码核验页；
    - **邮箱注册 + 6 位验证码验证**：支持重发验证码及 30 秒倒计时；邮件配额用尽或投递失败时明确提示作者仍可先在本机写作（2026-12-17 才真的接上，之前一律说「请检查邮箱和密码」，见下面「出错时说什么」）；
    - **邮箱 6 位验证码直接登录**（免密）；
    - **忘记密码**：发 6 位验证码并用新密码重置；重置以后这个账号在所有设备上的登录都失效，要用新密码重新登录（服务端 2026-12-29 起）；
    - **Google OAuth 登录**：打开登录对话框时才问服务端 `GET /api/auth/providers`（2026-12-29；以前 App 一启动就问，没登录也联网），声明支持 `google` 时显示按钮；没问到以前照样能用邮箱登录。欢迎卡上的「用 Google 继续」一直在，点了才问：服务端没有 Google、或者问不到，就停在登录对话框里。登录时生成 256 位随机 `state` 与 PKCE S256 `challenge` 落盘到 `<数据目录>/native-oauth-state.json`（有效期 10 分钟），用系统浏览器打开 `/api/auth/oauth-redirect/google`，通过 `drifting://auth/callback`（或开发 scheme `drifting-next-dev://auth/callback`）收一次性 `code`，在后台向 `/api/auth/native-exchange` 换取会话令牌。即使弹窗关掉或应用冷启动收到深链也能完成登录。
+   - **通过 Apple 登录**（2027-01-01）：和 Google 走同一条路，网址是 `/api/auth/oauth-redirect/apple`，见下面「通过 Apple 登录」。
 4. **每个账号独立书库，本地书库永远保留**：
    - `<数据目录>/libraries.json` 维护本地书库（`id: "local"`，路径 `library/`）和各账号书库（`id: "account-<SHA-256(user.id)前16字节hex>"`，路径 `libraries/account-<hex>/`；登录时导入过 0.1 的账号改指导入的目录，见下文「登录状态下导入 0.1 的库」）；
    - 每次写完登记表，旁边留一份 `libraries.json.bak`（2026-12-28）：哪份书库是谁的只记在这里。登记表读不出或不见了，就用这一份放回去（读不出的那份改名 `libraries.json.unreadable-<毫秒>` 留着）；以前会从头写一份只有本机书库的，登录过的作者看到的是空书架；
    - 登录账号 A 切到 A 的书库，退出登录切回本地书库，换登账号 B 切到 B 的书库，各书库文件互不覆盖；
-   - 内置示例书（《慢钟》等）只在本地书库首次打开时写入，账号书库保持空白留给 M36 恢复云端项目；
+   - 内置示例书（《慢钟》等）在本地书库首次打开时写入；账号书库先空着等 M36 把云端项目拿下来，确认账号里从来没有过东西才写（[m24-sea.md](m24-sea.md)「账号书库里的样书」）；
    - 离线启动或会话令牌过期（401 `NeedsReauth`）时**不踢回本地书库**，继续打开上次的账号书库离线写作。
    - 这台设备有会话、却从没问到过它是谁的（从 0.1 升级后第一次打开正好没网）：先开着本机书库，5 秒后再问，隔的时间翻倍、最长 60 秒，问到了就换成账号的书库（2026-12-28；以前要重开 App）。有书开着时先不问，免得写到一半换掉，回到「全部项目」再问。这段时间「设置 → 账号」不显示同步那一块；
    - 换了账号时，模型密钥、外部 Agent 连接、Markdown 文件夹还是上一个账号留下的，要先问（2026-12-29），见下面「换账号时留下的东西」；
@@ -73,7 +74,31 @@
 - 对话框里点「取消」以后，浏览器迟到的回调不再把人登进去（0.1 就是这样）；重新点一次 Google，也不会先冒出上一次留下的报错。
 - `dr-account/src/fake_server.rs` 现在和真服务一样严：网址、`nativeState`、`codeChallenge`、`redirectUri` 不合规就直接失败，换令牌只回 `token`。
 
-**测试**：`google_is_offered_when_the_service_names_it`、`google_oauth_pkce_live_and_cold_start_and_replay_protection`（加了取消以后迟到的回调）。`dr-account/tests/real_server.rs` 对着一个真的服务走（平时忽略，跑法在文件开头）：Google 登录（服务自带的模拟 Google）、拿别处的码来换被拒、注册到注销并由另一台设备发现。
+**测试**：`a_provider_is_offered_when_the_service_names_it`、`browser_sign_in_live_and_cold_start_and_replay_protection`（加了取消以后迟到的回调；Google、Apple 各走一遍）。`dr-account/tests/real_server.rs` 对着一个真的服务走（平时忽略，跑法在文件开头）：Google 登录（服务自带的模拟 Google）、拿别处的码来换被拒、注册到注销并由另一台设备发现。
+
+## 通过 Apple 登录（2027-01-01）
+
+App Store 要求：有 Google 登录，就要有一个同等的、能隐藏邮箱的登录。按钮、网页、回到应用这一整条路和 Google 是同一条，桌面、iPhone、安卓是同一份代码。0.1 不加：它不认识的登录方式本来就不显示。
+
+**按钮什么时候在。** 只看服务端：`GET /api/auth/providers` 里有 `apple` 才显示，没有就和从前一模一样；客户端不认识的名字一律当没看见。登录对话框打开时照旧问一次。欢迎卡多问一次：Google 在卡上一直在（点了才问），Apple 不能这样，服务端还没开通时点开是死路，所以**第一次启动、欢迎卡做出来的时候问一次服务端有哪些登录方式**，问到有 Apple 才把它加上。应用名在字海上停的那一秒多里通常就问到了。这一次请求不带任何身份，只在配了服务地址、又没答过欢迎卡的设备上发；答过以后，没登录的启动还是一个请求都不发。
+
+**按钮长什么样。** 两个浏览器登录用同一种按钮（`Button::way_in`）：等高、等宽、同一种圆角和字，谁也不比谁显眼，也都不是主按钮。Apple 对自己的按钮有规定（logo 只能用官方的、和字同为纯黑或纯白、logo 高度等于按钮高度，浅色底上白按钮要带描边，不能比别家的小），这个样子两边都合适：浅色主题白底黑字加一条细线，深色主题白底黑字。文案是 Apple 自己各语言的说法（`auth.social.signInWithApple`），中文用作者定的「通过 Apple 登录」。logo 的来历见仓库根目录的 `ASSET_PROVENANCE.md`。等浏览器时，点的那个按钮写「等待浏览器授权…」、旁边是「取消」，另一个先按不动。
+
+**同一个账号。** 认人用的是 Apple 给的编号，同一个开发者团队下的应用和网页看到的是同一个，所以手机上用 Apple 注册的人，在电脑上、安卓上用 Apple 登录进的是同一个账号，选了「隐藏邮件地址」也一样。同一个邮箱已经用密码或 Google 注册过时，规则和 Google 一样，由服务端决定（服务仓库的 `docs/native-oauth-v1.md`）。隐藏的邮箱就是账号的邮箱，验证码、注销码都寄到那里，Apple 转给本人。只有第一次登录 Apple 才给名字，没给的话显示邮箱前半截，可以在「设置 → 账号」里改。
+
+**注销。** 客户端没有变化；服务端删账号时去 Apple 那边撤销授权，撤不掉不拦注销，之后再试。
+
+**没用系统自带的那块登录面板。** iPhone 上先用和 Google 一样的小窗（`ASWebAuthenticationSession`）。原生面板少一次输密码，但要正式的 bundle id、描述文件里的权限和真机真账号才能做和验；以后要加，编号是同一个，进的还是同一个账号。
+
+**代码**：`dr-account` 的 `OAuthProvider`、`AuthProviders`、`AccountService::start_oauth`；`dr-view-account` 的 `ways_in`、`way_in`、`welcome_ways_in`、`dialog.rs`、`dialog/phone.rs`；`dr-ui` 的 `Button::way_in`、`assets::Brand`。`dr-platform` 的 `web_sign_in.rs` 和两个手机应用没有改。
+
+**测试**：`dr-account` 的 `a_provider_is_offered_when_the_service_names_it`、`browser_sign_in_live_and_cold_start_and_replay_protection`；`dr-view-account` 的 `the_welcome_shows_apple_once_the_service_names_it`（桌面和手机，服务端给不同的名单）、`signed_out_nothing_is_sent_until_the_sign_in_opens`、`dialog::tests::a_browser_sign_in_turned_down_says_so`、`a_browser_sign_in_goes_through_the_apps_own_window`、`dialog::phone_tests`。`dr-account/tests/real_server.rs` 的 `apple_signs_in_through_the_browser`、`a_hidden_address_is_one_account_on_every_device` 对着一个真的服务走，服务自带模拟的 Apple。
+
+**真窗口看过的**（2027-01-01，本机服务加它自带的模拟 Apple）：桌面版浅色、深色、英文的欢迎卡和登录对话框；等待、取消、用隐藏的邮箱注册、关掉再开还登着、「设置 → 账号」里的样子。iPhone 模拟器浅色、深色的欢迎卡；小窗里取消；用电脑上刚注册的那个人登录，进的是同一个账号，名字没有被改。安卓模拟器（安卓 15，Chrome）：欢迎卡和登录页都有这个按钮；应用里取消、网页上取消；用隐藏的邮箱注册，自己跳回应用并登好，书架上有两本样书；退出再登，停在浏览器里时应用被结束也照样登好，还是同一个账号。
+
+**正式服务上的**（2027-01-01）：作者在 iPhone 模拟器里用真的 Apple 账号、选了隐藏邮件地址登录过一次，能进。安卓的 Chrome 里只打开过 Apple 自己的登录页，没有登录。
+
+**没验的**：真的 Apple 账号在安卓、Windows 和桌面正式版上登录；iPhone 真机；用真账号注销，看 Apple 那边的授权有没有跟着没；经 Apple 转发的邮件到没到。开发版在 Mac 上走不完最后一步：登录完的网页要交给 `drifting:` 的默认应用，装着正式版的电脑上就是它，回到应用那一步由测试覆盖。
 
 ## 跟着系统代理走（NP，2026-11-24）
 
@@ -225,7 +250,7 @@
 
 - **注册后自己要验证码。** 真服务端注册时不寄码，要客户端再要一次；假服务照着改了。寄的时候对话框写「正在向 … 发送验证码…」（`auth.verify.sending`，九种语言）。
 - **新密码至少 10 位**（`MIN_NEW_PASSWORD_LENGTH`），注册、重设、设置里改密码一个数（作者 2026-12-26 定；0.1 的设置里和服务端本身是 8 位起）。写「10–128 个字符」的两句是新写的（`auth.newPassword`，九种语言）。
-- **示例书只写进打开着的本机书库**（`seed_local_samples`）。开发版重启会丢登录：先照登记打开账号的书库，随后发现凭证没了才换回本机。以前在这中间写示例书，会写进账号的书库、跟着传上去。
+- **启动时示例书只写进打开着的本机书库**（`seed_local_samples`；账号的书库要等第一次同步，由 `seed_account_samples` 写）。开发版重启会丢登录：先照登记打开账号的书库，随后发现凭证没了才换回本机。以前在这中间写示例书，会写进账号的书库、跟着传上去。
 - **表单**：打开时光标在第一格；Tab、⇧Tab 在各格之间走（`dr_ui` 的 `tab_through`，反馈、导出、Agent 的几张表单、查找替换、项目模板一起接上；手机版没有接）。
 
 `dr-account/tests/real_server.rs` 平时跳过，要跑时起一套服务端的本机容器：

@@ -32,6 +32,15 @@ smaller action, object and state icons come from `brushicons.py` with fixed
 seeds. They are original project assets under the
 client's AGPL-3.0-or-later terms.
 
+## Apple logo
+
+`next/crates/dr-ui/assets/brand/apple.svg` is the logo artwork Apple publishes
+for custom “Sign in with Apple” buttons (Human Interface Guidelines, Sign in
+with Apple), unmodified, including the empty room round it. It is shown only
+on that button and only when the service offers that sign-in. The Apple logo
+and “Sign in with Apple” are trademarks of Apple Inc.; the file is not
+relicensed as AGPL and carries no permission to use the mark for anything else.
+
 ## Desktop semantic fonts
 
 Newsreader 5.3.0, Source Sans 3 5.3.1, Noto Serif SC 5.3.1 and Noto Sans SC

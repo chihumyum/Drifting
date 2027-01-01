@@ -1,6 +1,6 @@
 //! Signing in, preferences, notices and deleting an account against a real
-//! service. Ignored: they need one running locally with Google's stand-in
-//! (`DRIFTING_OAUTH_MOCK=1`), Mailpit for its mail, and its database (a notice
+//! service. Ignored: they need one running locally with Google's and Apple's
+//! stand-ins (`DRIFTING_OAUTH_MOCK=1`), Mailpit for its mail, and its database (a notice
 //! is written there, as the operator console would).
 //!
 //! ```sh
@@ -21,11 +21,11 @@ use dr_account::notices::{AccountNotices, NoticesEndpoint};
 use dr_account::preferences::{PreferenceLedger, PreferenceLedgerEntry, now_iso8601};
 use dr_account::{
     AccountError, AccountErrorCode, AccountService, HostedClient, HostedConfig, HostedOrigin,
-    OtpPurpose, SessionStatus,
+    OAuthProvider, OtpPurpose, SessionStatus,
 };
 use dr_platform::SecretStore;
 use reqwest::blocking::{Client, Response};
-use reqwest::header::{COOKIE, LOCATION, SET_COOKIE};
+use reqwest::header::{CONTENT_TYPE, COOKIE, LOCATION, SET_COOKIE};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -64,18 +64,24 @@ fn http() -> Client {
 }
 
 /// The system browser's part: it follows the redirects with its cookies, and
-/// answers the consent page with `decision`. The page it ends on opens the app.
-fn browser(start: &str, email: &str, decision: &str) -> String {
+/// answers the consent page with `answers`. The page it ends on opens the app.
+/// Apple's page sends its answer back as a form from another site, which goes
+/// without the cookies.
+fn browser(start: &str, answers: &[(&str, &str)]) -> String {
     let http = http();
     let mut cookies: Vec<(String, String)> = Vec::new();
     let mut url = url::Url::parse(start).unwrap();
-    for _ in 0..6 {
+    let mut form: Option<String> = None;
+    for _ in 0..7 {
         let jar: Vec<String> = cookies.iter().map(|(k, v)| format!("{k}={v}")).collect();
-        let answer = http
-            .get(url.clone())
-            .header(COOKIE, jar.join("; "))
-            .send()
-            .expect("the service");
+        let request = match form.take() {
+            Some(form) => http
+                .post(url.clone())
+                .header(CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(form),
+            None => http.get(url.clone()).header(COOKIE, jar.join("; ")),
+        };
+        let answer = request.send().expect("the service");
         for set in answer.headers().get_all(SET_COOKIE) {
             let pair = set.to_str().unwrap().split(';').next().unwrap();
             let (key, value) = pair.split_once('=').unwrap();
@@ -86,15 +92,26 @@ fn browser(start: &str, email: &str, decision: &str) -> String {
         }
         if let Some(next) = answer.headers().get(LOCATION) {
             url = url.join(next.to_str().unwrap()).unwrap();
-            if url.path().ends_with("/mock-oauth/authorize") {
-                url.query_pairs_mut()
-                    .append_pair("decision", decision)
-                    .append_pair("email", email);
+            let page = url.path();
+            if page.ends_with("/mock-oauth/authorize") || page.ends_with("/mock-apple/authorize") {
+                url.query_pairs_mut().extend_pairs(answers);
             }
             continue;
         }
         assert_eq!(answer.status(), 200);
         let page = answer.text().unwrap();
+        if let Some((_, rest)) = page.split_once("<form method=\"post\" action=\"") {
+            let (action, fields) = rest.split_once('"').unwrap();
+            url = url::Url::parse(action).unwrap();
+            let mut body = url::form_urlencoded::Serializer::new(String::new());
+            for field in fields.split(" name=\"").skip(1) {
+                let (name, rest) = field.split_once("\" value=\"").unwrap();
+                let value = rest.split('"').next().unwrap();
+                body.append_pair(name, &value.replace("&quot;", "\"").replace("&#34;", "\""));
+            }
+            form = Some(body.finish());
+            continue;
+        }
         let link = page.split("href=\"").nth(1).expect("a link to the app");
         return link.split('"').next().unwrap().replace("&#38;", "&");
     }
@@ -181,19 +198,36 @@ fn sql(query: &str) -> String {
 #[test]
 #[ignore = "needs a real service"]
 fn google_signs_in_through_the_browser() {
+    signs_in_through_the_browser(OAuthProvider::Google, "deny");
+}
+
+#[test]
+#[ignore = "needs a real service"]
+fn apple_signs_in_through_the_browser() {
+    signs_in_through_the_browser(OAuthProvider::Apple, "cancel");
+}
+
+fn signs_in_through_the_browser(provider: OAuthProvider, turned_down: &str) {
     let client = HostedClient::new();
-    assert!(client.providers(&origin()).expect("providers").google);
+    let offered = client.providers(&origin()).expect("providers");
+    assert!(offered.offers(provider));
 
-    let (data, email) = (TempDir::new().unwrap(), address("google"));
+    let (data, email) = (TempDir::new().unwrap(), address(provider.id()));
     let svc = device(data.path());
+    let answer = |svc: &AccountService, decision: &str| {
+        browser(
+            &svc.start_oauth(provider).unwrap(),
+            &[("decision", decision), ("email", &email)],
+        )
+    };
 
-    // Turned down at Google's page.
-    let back = browser(&svc.start_google_oauth().unwrap(), &email, "deny");
+    // Turned down on its page.
+    let back = answer(&svc, turned_down);
     let err = svc.complete_oauth_callback_url(&back).unwrap_err();
     assert_eq!(err.code, AccountErrorCode::OAuthCancelled);
 
     // Allowed, after which the callback is worth nothing.
-    let back = browser(&svc.start_google_oauth().unwrap(), &email, "allow");
+    let back = answer(&svc, "allow");
     let state = svc.complete_oauth_callback_url(&back).expect("signed in");
     assert_eq!(state.status, SessionStatus::Connected);
     assert!(state.is_account_library);
@@ -201,16 +235,50 @@ fn google_signs_in_through_the_browser() {
     assert_eq!((user.email.as_str(), user.email_verified), (&*email, true));
     assert!(svc.complete_oauth_callback_url(&back).is_err());
 
-    // The session is good for the account, and the same Google account on
-    // another device is the same account.
+    // The session is good for the account, and the same person on another
+    // device is the same account.
     let token = svc.current_token().expect("a token");
     let asked = client.get_session(&origin(), &token).unwrap().unwrap().0;
     assert_eq!(asked.id, user.id);
     let other = TempDir::new().unwrap();
     let there = device(other.path());
-    let back = browser(&there.start_google_oauth().unwrap(), &email, "allow");
+    let back = answer(&there, "allow");
     let state = there.complete_oauth_callback_url(&back).unwrap();
     assert_eq!(state.user.unwrap().id, user.id);
+}
+
+/// 「隐藏邮件地址」: the account has Apple's address, which takes the codes the
+/// service mails; the phone and the computer reach the same account.
+#[test]
+#[ignore = "needs a real service"]
+fn a_hidden_address_is_one_account_on_every_device() {
+    let email = address("hidden");
+    let sign_in = |data: &TempDir| {
+        let svc = device(data.path());
+        let back = browser(
+            &svc.start_oauth(OAuthProvider::Apple).unwrap(),
+            &[("decision", "allow"), ("email", &email), ("hidden", "1")],
+        );
+        let user = svc.complete_oauth_callback_url(&back).unwrap().user;
+        (svc, user.expect("the account"))
+    };
+    let (phone, computer, third) = (
+        TempDir::new().unwrap(),
+        TempDir::new().unwrap(),
+        TempDir::new().unwrap(),
+    );
+    let (_, on_phone) = sign_in(&phone);
+    assert!(on_phone.email.ends_with("@privaterelay.appleid.com"));
+    assert!(on_phone.email_verified);
+    let (_, on_computer) = sign_in(&computer);
+    assert_eq!(on_computer.id, on_phone.id);
+
+    // A code mailed to Apple's address signs in to it as well.
+    let svc = device(third.path());
+    patiently(|| svc.send_verification_otp(&on_phone.email, OtpPurpose::SignIn));
+    let code = mailed_code(&on_phone.email, &[]);
+    let state = patiently(|| svc.sign_in_email_otp(&on_phone.email, &code));
+    assert_eq!(state.user.unwrap().id, on_phone.id);
 }
 
 #[test]
@@ -219,8 +287,11 @@ fn a_code_from_another_sign_in_is_refused() {
     let email = address("mixed");
     let (a, b) = (TempDir::new().unwrap(), TempDir::new().unwrap());
     let (first, second) = (device(a.path()), device(b.path()));
-    let back = browser(&first.start_google_oauth().unwrap(), &email, "allow");
-    let start = second.start_google_oauth().unwrap();
+    let back = browser(
+        &first.start_oauth(OAuthProvider::Google).unwrap(),
+        &[("decision", "allow"), ("email", &email)],
+    );
+    let start = second.start_oauth(OAuthProvider::Google).unwrap();
     let state = |url: &str| {
         url::Url::parse(url)
             .unwrap()

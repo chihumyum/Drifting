@@ -92,6 +92,8 @@ pub fn warning(i18n: &I18n, w: &ImportWarning) -> String {
 }
 
 pub struct Item {
+    /// Its own number: rows come and go while files are read.
+    id: usize,
     pub path: PathBuf,
     pub filename: String,
     pub status: Status,
@@ -262,9 +264,10 @@ impl DocumentsDialog {
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default();
             self.next += 1;
+            let id = self.next;
             let title = cx.new(|cx| {
                 TextField::new(
-                    gpui::ElementId::Name(format!("import-title-{}", self.next).into()),
+                    gpui::ElementId::Name(format!("import-title-{id}").into()),
                     window,
                     cx,
                 )
@@ -273,8 +276,8 @@ impl DocumentsDialog {
             });
             cx.subscribe(&title, |_, _, _: &FieldEvent, cx| cx.notify())
                 .detach();
-            let index = self.items.len();
             self.items.push(Item {
+                id,
                 path: path.clone(),
                 filename,
                 status: Status::Parsing,
@@ -290,7 +293,7 @@ impl DocumentsDialog {
             });
             self.tasks.push(cx.spawn(async move |this, cx| {
                 let parsed = job.await;
-                this.update(cx, |d, cx| d.parsed(index, parsed, cx)).ok();
+                this.update(cx, |d, cx| d.parsed(id, parsed, cx)).ok();
             }));
         }
         cx.notify();
@@ -298,7 +301,7 @@ impl DocumentsDialog {
 
     fn parsed(
         &mut self,
-        index: usize,
+        id: usize,
         parsed: Result<ParsedDoc, ImportError>,
         cx: &mut Context<Self>,
     ) {
@@ -311,7 +314,8 @@ impl DocumentsDialog {
                     .collect()
             },
         );
-        let Some(item) = self.items.get_mut(index) else {
+        // Its row may be gone by now.
+        let Some(item) = self.items.iter_mut().find(|i| i.id == id) else {
             return;
         };
         match parsed {

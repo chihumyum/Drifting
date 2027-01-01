@@ -12,7 +12,7 @@ use serde::{
     ser::SerializeMap,
 };
 use serde_json::value::RawValue;
-use std::fmt;
+use std::{fmt, path::Path};
 use toml_edit::{Array, DocumentMut, Item, Table};
 
 #[derive(Clone, Copy)]
@@ -92,6 +92,34 @@ impl Object {
     }
 }
 
+/// Whether `arg` is a connection file in this app's own folder. An entry that
+/// names one is ours however it was edited since: when the author asks for the
+/// connection again it is written anew. The repair at start-up leaves such an
+/// entry as the author made it.
+fn connects_here(arg: &str, config: &LaunchConfig) -> bool {
+    let (Some(ours), named) = (config.args.last().map(Path::new), Path::new(arg)) else {
+        return false;
+    };
+    named
+        .parent()
+        .is_some_and(|folder| !folder.as_os_str().is_empty())
+        && named.parent() == ours.parent()
+        && named
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.starts_with("connection-") && name.ends_with(".json"))
+}
+
+/// Why the entry under our name is left as it is.
+fn not_ours(args: Option<&[String]>, config: &LaunchConfig) -> String {
+    if args.is_some_and(|args| args.iter().any(|arg| connects_here(arg, config))) {
+        "This Drifting connection was edited in its client; it was left unchanged"
+    } else {
+        "A different MCP server already uses this name; its configuration was left unchanged"
+    }
+    .into()
+}
+
 pub(crate) fn edit(
     source: &str,
     installation: &Installation,
@@ -108,8 +136,15 @@ pub(crate) fn edit(
         Change::Repair { previous_args, .. } => previous_args,
         _ => None,
     };
-    let owns =
-        |args: &[String]| args == config.args || previous.is_some_and(|previous| previous == args);
+    let owns = |args: &[String]| {
+        args == config.args
+            || previous.is_some_and(|previous| previous == args)
+            || match change {
+                Change::Install => args.iter().any(|arg| connects_here(arg, config)),
+                Change::Remove => args.iter().any(|arg| Some(arg) == config.args.last()),
+                Change::Repair { .. } => false,
+            }
+    };
     let command = config
         .command
         .to_str()
@@ -135,7 +170,7 @@ pub(crate) fn edit(
                         .collect::<Option<Vec<_>>>()
                 });
                 if !args.as_deref().is_some_and(owns) {
-                    return Err("A different MCP server already uses this name; its configuration was left unchanged".into());
+                    return Err(not_ours(args.as_deref(), config));
                 }
             } else if keep_missing {
                 return Ok(source.into());
@@ -178,7 +213,7 @@ pub(crate) fn edit(
                     .get("args")
                     .and_then(|raw| serde_json::from_str::<Vec<String>>(raw.get()).ok());
                 if !args.as_deref().is_some_and(owns) {
-                    return Err("A different MCP server already uses this name; its configuration was left unchanged".into());
+                    return Err(not_ours(args.as_deref(), config));
                 }
             } else if keep_missing {
                 return Ok(source.into());
@@ -331,6 +366,43 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    /// What the author asks for again is put right, a start-up is not asking,
+    /// and what names nothing of ours stays (MCP-017).
+    #[test]
+    fn an_entry_of_ours_edited_by_hand_is_written_anew_only_when_asked() {
+        let mut config = launch();
+        config.args[2] = "/synthetic/mcp/connection-new.json".into();
+        for client in [Client::Codex, Client::ClaudeCode, Client::Antigravity] {
+            let installation = install(client);
+            let whole = edit("", &installation, &config, Change::Install).unwrap();
+            let repair = Change::Repair {
+                previous_args: None,
+                keep_missing: true,
+            };
+            for edited in [
+                whole.replace("--mcp", "--mcpx"),
+                // Revoked since, and connected again under a new identity.
+                whole.replace("connection-new", "connection-old"),
+            ] {
+                assert_ne!(edited, whole);
+                assert_eq!(
+                    edit(&edited, &installation, &config, Change::Install).unwrap(),
+                    whole
+                );
+                let left = edit(&edited, &installation, &config, repair).unwrap_err();
+                assert!(left.contains("edited in its client"), "{left}");
+            }
+            let edited = whole.replace("--mcp", "--mcpx");
+            let removed = edit(&edited, &installation, &config, Change::Remove).unwrap();
+            assert!(!removed.contains("drifting_synthetic"), "{removed}");
+            let foreign = whole.replace("/synthetic/mcp/connection-new", "/elsewhere/connection-a");
+            for change in [Change::Install, Change::Remove, repair] {
+                let left = edit(&foreign, &installation, &config, change).unwrap_err();
+                assert!(left.contains("already uses this name"), "{left}");
+            }
+        }
     }
 
     #[test]

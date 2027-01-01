@@ -20,5 +20,8 @@
       "font_import_help": "Aceita fontes regulares ou variáveis TTF e OTF de até 64 MB.",
       "font_scope_desc": "Aplica-se ao texto e à prévia tipográfica. Títulos, resumos, campos, barras laterais e diálogos mantêm a fonte deles. Fica salvo só neste dispositivo e não sincroniza com a conta."
     }
+  },
+  "userMenu": {
+    "localStatus": "Neste dispositivo"
   }
 }

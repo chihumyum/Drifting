@@ -56,6 +56,10 @@ const TABLE_MARGIN: f32 = 12.0;
 const BAR_NAME_W: f32 = 120.0;
 /// About what the mark before that name takes.
 const MARK_W: f32 = 16.0;
+/// A header's ⋯ under a finger: always there, so a row's name ends before it.
+const TOUCH_MENU: f32 = 28.0;
+/// From a row's name to the columns.
+const ROW_LABEL_END: f32 = 8.0;
 /// Label type: lanes in the structure face, columns in the index face.
 const ROW_LABEL_PX: f32 = 12.5;
 const ROW_LABEL_LINE: f32 = 17.0;
@@ -1408,7 +1412,15 @@ impl PlotPlanner {
                 widest = widest.max(f32::from(shaped.width));
             }
         }
-        row_header_width(widest)
+        row_header_width(widest + self.row_label_end(window, cx) - ROW_LABEL_END)
+    }
+
+    fn row_label_end(&self, window: &Window, cx: &App) -> f32 {
+        if Theme::of(window, cx).touch() {
+            TOUCH_MENU
+        } else {
+            ROW_LABEL_END
+        }
     }
 }
 
@@ -1863,7 +1875,7 @@ impl PlotPlanner {
             .h(px(h))
             .flex_none()
             .pl(px(14.0))
-            .pr(px(8.0))
+            .pr(px(self.row_label_end(window, cx)))
             .flex()
             .items_center()
             .font_role(Role::Structure)
@@ -1873,6 +1885,7 @@ impl PlotPlanner {
             .hover(|s| s.text_color(p.ink(1).solid()))
             .child(
                 div()
+                    .debug_selector(|| format!("plot-row-label-{}", line.id))
                     .w_full()
                     .max_h(px(3.0 * ROW_LABEL_LINE + 2.0))
                     .overflow_hidden()
@@ -1913,8 +1926,9 @@ impl PlotPlanner {
             .child(
                 div()
                     .id(SharedString::from(format!("plot-menu-{id}")))
+                    .debug_selector(|| format!("plot-menu-{id}"))
                     .relative()
-                    .size(px(if theme.touch() { 28.0 } else { 18.0 }))
+                    .size(px(if theme.touch() { TOUCH_MENU } else { 18.0 }))
                     .flex()
                     .items_center()
                     .justify_center()

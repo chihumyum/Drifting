@@ -364,6 +364,7 @@
     "social": {
       "continueWith": "以 {{provider}} 繼續",
       "or": "或",
+      "signInWithApple": "使用 Apple 登入",
       "waiting": "等待瀏覽器授權…"
     },
     "sync": {
@@ -1628,7 +1629,18 @@
         "revoke": "撤銷",
         "revoked": "已撤銷存取，並移除自動安裝的用戶端設定。",
         "revokedWarning": "已撤銷存取。用戶端設定已變更或無法更新，請在用戶端移除此連線。",
-        "title": "外部 Agent 存取"
+        "title": "外部 Agent 存取",
+        "trouble": {
+          "blocked": "寫不進 {{client}} 的設定。請檢查它的設定資料夾能不能寫，再試一次。",
+          "broken": "{{client}} 的設定檔寫壞了，沒有動它。改好以後再試一次。",
+          "changed": "設定剛剛被別的程式改過，沒有動它。請再試一次。",
+          "custom": "Claude Code 另設了設定資料夾（CLAUDE_CONFIG_DIR），沒辦法自動加入。請用「其他用戶端 · 手動設定」。",
+          "edited": "這條連線在 {{client}} 的設定裡被改過，沒有動它。要恢復成能用的，請按「重新設定」。",
+          "many": "連線太多了。請先撤銷一條不用的。",
+          "stale": "這條連線的紀錄對不上了。請撤銷它，再連線一次。",
+          "taken": "{{client}} 的設定裡已經有一條同名的連線，不是 Drifting 現在寫的那條，沒有動它。請在 {{client}} 裡刪掉它，再連線一次。",
+          "unsafeFile": "{{client}} 的設定檔是連結，或者別的使用者也能改，沒有動它。請用「其他用戶端 · 手動設定」，把連線設定自己加進去。"
+        }
       },
       "replayOnboarding": "再次顯示初次使用導覽"
     },

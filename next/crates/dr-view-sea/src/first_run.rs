@@ -444,14 +444,28 @@ pub fn sample_on_shelf(book: &str, cx: &App) -> SampleOnShelf {
     }
 }
 
-/// Writes the built-in samples into a new local library, off the main
+/// Whose library the samples go into.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SamplesFor {
+    /// The local one: call [`write_samples`] once it is open and before the
+    /// shelf opens a book.
+    Local,
+    /// An account's, which starts from its cloud copy: call it once that is
+    /// known to hold nothing. They stay on this device until somebody does
+    /// something to them (`dr_samples::settle_account_samples`).
+    Account,
+}
+
+/// Writes the built-in samples into a new library, off the main
 /// thread (`dr_samples::ensure_built_in_with`: once per library, both or
 /// neither, never into a library that has had books), with the App's own
 /// names in the language of the interface, and remembers the
-/// books it wrote so the shelf can land them. Call it once the library is
-/// open and before the shelf opens a book; not for an account library,
-/// which starts from its cloud copy.
-pub fn write_samples(library: dr_workspace::Workspace, cx: &mut App) -> Task<dr_samples::Outcome> {
+/// books it wrote so the shelf can land them.
+pub fn write_samples(
+    library: dr_workspace::Workspace,
+    whose: SamplesFor,
+    cx: &mut App,
+) -> Task<dr_samples::Outcome> {
     cx.default_global::<SampleShelf>().preparing = true;
     cx.refresh_windows();
     let choices = dr_samples::v3::MappingChoices::default()
@@ -459,7 +473,14 @@ pub fn write_samples(library: dr_workspace::Workspace, cx: &mut App) -> Task<dr_
     cx.spawn(async move |cx| {
         let outcome = cx
             .background_executor()
-            .spawn(async move { dr_samples::ensure_built_in_with(&library, &choices) })
+            .spawn(async move {
+                match whose {
+                    SamplesFor::Local => dr_samples::ensure_built_in_with(&library, &choices),
+                    SamplesFor::Account => {
+                        dr_samples::ensure_built_in_for_account(&library, &choices)
+                    }
+                }
+            })
             .await;
         cx.update(|cx| {
             cx.default_global::<SampleShelf>().preparing = false;

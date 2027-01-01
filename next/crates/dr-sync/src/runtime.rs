@@ -127,7 +127,12 @@ pub struct SyncTarget {
     pub library: Library,
     workspace: Option<dr_workspace::WeakWorkspace>,
     paused: bool,
+    housekeeping: Option<Housekeeping>,
 }
+
+/// What the App settles in the library on the sync's own thread
+/// ([`SyncTarget::housekeeping`]).
+pub type Housekeeping = Box<dyn Fn(&Library) + Send>;
 
 impl SyncTarget {
     #[must_use]
@@ -137,7 +142,16 @@ impl SyncTarget {
             library,
             workspace: None,
             paused: false,
+            housekeeping: None,
         }
+    }
+
+    /// `settle` runs before sync looks for what to upload, in every cycle and
+    /// before the last upload, and after what a cycle brought is in.
+    #[must_use]
+    pub fn housekeeping(mut self, settle: impl Fn(&Library) + Send + 'static) -> Self {
+        self.housekeeping = Some(Box::new(settle));
+        self
     }
 
     /// As the author left it: paused, nothing goes up or comes down until
@@ -401,6 +415,7 @@ struct ActiveGeneration {
     /// ([`crate::quota_gate`]); taken off when it goes.
     quota_gate: Option<Arc<QuotaGate>>,
     _subscription: LibrarySubscription,
+    housekeeping: Option<Housekeeping>,
     paused_for_action: bool,
     paused_for_release: bool,
     user_paused: bool,
@@ -419,6 +434,12 @@ impl ActiveGeneration {
     /// Whether cycles may run by themselves.
     fn automatic(&self) -> bool {
         !self.paused_for_action && !self.paused_for_release && !self.user_paused
+    }
+
+    fn keep_house(&self) {
+        if let Some(settle) = &self.housekeeping {
+            settle(&self.library);
+        }
     }
 
     /// Where news would be heard, once the docs channel has been read.
@@ -829,6 +850,7 @@ fn drain_outgoing_generation(
     if active.drained_for_signout || (active.user_paused && wanted.is_none()) {
         return Ok(nothing);
     }
+    active.keep_house();
     let has_pending = active
         .engine
         .has_pending_uploads(&active.library)
@@ -1163,6 +1185,7 @@ fn worker_loop(
                                 engine,
                                 quota_gate,
                                 _subscription: sub,
+                                housekeeping: target.housekeeping,
                                 paused_for_action: false,
                                 paused_for_release: false,
                                 user_paused: target.paused,
@@ -1353,6 +1376,7 @@ fn run_generation_cycle(
         health.set_stopped(false);
     }
 
+    generation.keep_house();
     let start_ms = current_time_ms();
     generation.engine.health_mut().begin_cycle(None, start_ms);
     if generation
@@ -1381,6 +1405,9 @@ fn run_generation_cycle(
             config.background_interval
         };
     let report = generation.engine.last_report().clone();
+    if report.downloaded_docs > 0 || report.applied_purges > 0 {
+        generation.keep_house();
+    }
     generation.blocked_on_open_doc = report.blocked_on_open_doc;
 
     match &result {

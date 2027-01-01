@@ -23,5 +23,8 @@
   },
   "snapshotHistory": {
     "title": "Frühere Versionen · 30 Tage"
+  },
+  "userMenu": {
+    "localStatus": "Auf diesem Gerät"
   }
 }

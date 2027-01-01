@@ -426,6 +426,12 @@ fn map_child(map: &loro::LoroMap, key: &str) -> Option<loro::LoroMap> {
     }
 }
 
+/// Whether the values of the field a template defines in `def` name files or
+/// entries of the book. `None`: its type is not there yet.
+fn holds_references(def: &loro::LoroMap) -> Option<bool> {
+    str_value(def, "field_type").map(|kind| matches!(kind.as_str(), "image" | "entity_ref"))
+}
+
 fn classify_field_in_doc(
     doc: &LoroDoc,
     entry_cid: &ContainerID,
@@ -442,8 +448,12 @@ fn classify_field_in_doc(
     if str_value(&cfg, "portrait_field").as_deref() == Some(key) {
         return Some(true);
     }
-    let ValueOrContainer::Value(LoroValue::List(defs)) = cfg.get("defs")? else {
-        return None;
+    let defs = match cfg.get("defs")? {
+        ValueOrContainer::Value(LoroValue::List(defs)) => defs,
+        ValueOrContainer::Container(loro::Container::Map(defs)) => {
+            return holds_references(&map_child(&defs, key)?);
+        }
+        _ => return None,
     };
     defs.iter().find_map(|def| match def {
         LoroValue::Map(def)
@@ -471,14 +481,32 @@ impl Rewriter<'_> {
         at: loro::ID,
         change_end: loro::ID,
     ) -> Result<bool> {
+        if !self.book {
+            return Ok(false);
+        }
+        let holds_id = || self.field_value_refs(value) != *value;
+        // What a template's field starts with is read by that field's type.
+        if key == "default_value"
+            && matches!(
+                path,
+                [root, _, modules, _, config, defs, _]
+                    if root == "templates"
+                        && modules == "modules"
+                        && config == "config"
+                        && defs == "defs"
+            )
+        {
+            if !holds_id() {
+                return Ok(false);
+            }
+            return self.reference_then(at, change_end, |doc| {
+                holds_references(&doc.try_get_map(op_container.clone())?)
+            });
+        }
         let [root, entry, fields, module] = path else {
             return Ok(false);
         };
-        if !self.book
-            || root != "entries"
-            || fields != "fields"
-            || self.field_value_refs(value) == *value
-        {
+        if root != "entries" || fields != "fields" || !holds_id() {
             return Ok(false);
         }
         let cid = op_container
@@ -495,23 +523,33 @@ impl Rewriter<'_> {
         let Some(cid) = cid else {
             return Ok(false);
         };
-        let then = self
-            .source
-            .fork_at(&loro::Frontiers::from(at))
-            .map_err(damaged)?;
-        if let Some(is_ref) = classify_field_in_doc(&then, &cid, module, key) {
-            return Ok(is_ref);
-        }
-        if change_end != at {
-            let end = self
+        self.reference_then(at, change_end, |doc| {
+            classify_field_in_doc(doc, &cid, module, key)
+        })
+    }
+
+    /// What `classify` says of the book as it was at the operation `at`, or
+    /// at the end of its change when that operation came before the rest of
+    /// what it needs, or as it is now.
+    fn reference_then(
+        &self,
+        at: loro::ID,
+        change_end: loro::ID,
+        classify: impl Fn(&LoroDoc) -> Option<bool>,
+    ) -> Result<bool> {
+        for point in [at, change_end] {
+            let then = self
                 .source
-                .fork_at(&loro::Frontiers::from(change_end))
+                .fork_at(&loro::Frontiers::from(point))
                 .map_err(damaged)?;
-            if let Some(is_ref) = classify_field_in_doc(&end, &cid, module, key) {
+            if let Some(is_ref) = classify(&then) {
                 return Ok(is_ref);
             }
+            if change_end == at {
+                break;
+            }
         }
-        Ok(classify_field_in_doc(self.source, &cid, module, key).unwrap_or(false))
+        Ok(classify(self.source).unwrap_or(false))
     }
 
     fn key(&self, path: &[String], key: &str) -> String {

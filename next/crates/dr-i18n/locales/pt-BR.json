@@ -370,6 +370,7 @@
     "social": {
       "continueWith": "Continuar com {{provider}}",
       "or": "ou",
+      "signInWithApple": "Iniciar sessão com a Apple",
       "waiting": "Aguardando autorização no navegador…"
     },
     "sync": {
@@ -1663,7 +1664,18 @@
         "revoke": "Revogar",
         "revoked": "Acesso revogado e configuração instalada automaticamente removida.",
         "revokedWarning": "Acesso revogado. A configuração do cliente mudou ou não pôde ser atualizada; remova esta conexão no cliente.",
-        "title": "Acesso de agentes externos"
+        "title": "Acesso de agentes externos",
+        "trouble": {
+          "blocked": "Não foi possível gravar na configuração do {{client}}. Verifique se a pasta de configuração permite gravação e tente de novo.",
+          "broken": "O arquivo de configuração do {{client}} tem um erro e não foi alterado. Corrija-o e tente de novo.",
+          "changed": "Outro programa acabou de mudar a configuração, então ela não foi alterada. Tente de novo.",
+          "custom": "O Claude Code usa uma pasta de configuração própria (CLAUDE_CONFIG_DIR), então não dá para adicionar automaticamente. Use “Outros clientes · Configuração manual”.",
+          "edited": "Esta conexão foi editada na configuração do {{client}}, então ela não foi alterada. Para restaurá-la, escolha “Reconfigurar”.",
+          "many": "Há conexões demais. Revogue antes uma que você não usa mais.",
+          "stale": "O registro desta conexão não confere mais. Revogue-a e conecte de novo.",
+          "taken": "A configuração do {{client}} já tem uma conexão com este nome que não é a que o Drifting grava agora, então ela não foi alterada. Remova-a no {{client}} e conecte de novo.",
+          "unsafeFile": "O arquivo de configuração do {{client}} é um link, ou outros usuários podem alterá-lo, então ele não foi alterado. Use “Outros clientes · Configuração manual” para adicionar a conexão você mesmo."
+        }
       },
       "replayOnboarding": "Mostrar a apresentação inicial novamente"
     },
@@ -2321,7 +2333,7 @@
     "import": "Importar",
     "language": "Idioma",
     "localMenu": "Menu da biblioteca local",
-    "localStatus": "LOCAL · NESTE DISPOSITIVO",
+    "localStatus": "Neste dispositivo",
     "signOut": "Sair",
     "signingOut": "Saindo…",
     "theme": "Tema",

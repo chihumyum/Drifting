@@ -10,7 +10,8 @@ use std::path::Path;
 use dr_samples::{
     ATTEMPTS_EXHAUSTED, MARKER_KEY, MARKER_SCOPE, MAX_ATTEMPTS, NOT_A_NEW_LIBRARY, OWNER_SCOPE,
     Outcome, RECIPE, UNKNOWN_MARKER, book_ids, clear_interrupted, ensure_built_in,
-    ensure_built_in_with, untouched,
+    ensure_built_in_for_account, ensure_built_in_with, is_sample, settle_account_samples,
+    untouched,
 };
 use dr_store::OpenDoc;
 use dr_workspace::{Actor, Workspace};
@@ -567,6 +568,122 @@ fn links_the_app_adds_leave_a_sample_untouched() {
     handle.close();
     assert_eq!(untouched(ws.library()).unwrap(), [pride]);
     ws.close();
+}
+
+fn samples_of_an_account(ws: &Workspace) -> [String; 2] {
+    match ensure_built_in_for_account(ws, &dr_samples::v3::MappingChoices::default()) {
+        Outcome::Created { books } => books.try_into().unwrap(),
+        outcome => panic!("{outcome:?}"),
+    }
+}
+
+/// An account's samples stay out of everything sync reads, through a restart
+/// and through what the App does by itself, until the author does something
+/// to one: then that one goes, whole, and the other stays.
+#[test]
+fn an_accounts_samples_are_syncs_once_somebody_did_something_to_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let ws = open(dir.path());
+    let choices = dr_samples::v3::MappingChoices::default();
+    let books = samples_of_an_account(&ws);
+    assert_both_on_the_shelf(&ws, &books);
+    let waiting = |ws: &Workspace| -> usize {
+        let lib = ws.library();
+        lib.docs_with_local_changes().unwrap().len()
+            + lib.docs_to_register().unwrap().len()
+            + lib.assets_pending_upload().unwrap().len()
+            + lib.purges_to_upload().unwrap().len()
+    };
+    assert_eq!(waiting(&ws), 0);
+    ws.shutdown().unwrap();
+
+    let ws = open(dir.path());
+    clear_interrupted(ws.library());
+    assert_eq!(
+        ensure_built_in_for_account(&ws, &choices),
+        Outcome::AlreadyDone
+    );
+    let released = |ws: &Workspace| {
+        let settled = settle_account_samples(ws.library(), Some(ws)).unwrap();
+        assert!(settled.replaced.is_empty());
+        settled.released
+    };
+    assert!(released(&ws).is_empty());
+    for book in &books {
+        out(&ws, "book.get", json!({ "book": book }));
+    }
+    assert!(ws.wait_for_link_backfill(std::time::Duration::from_secs(60)));
+    assert!(released(&ws).is_empty());
+    assert_eq!(untouched(ws.library()).unwrap().len(), 2);
+    assert_eq!(waiting(&ws), 0);
+
+    let [pride, a_q] = books;
+    out(&ws, "book.update", json!({"book": a_q, "name": "改了名"}));
+    assert_eq!(released(&ws), std::slice::from_ref(&a_q));
+    let going = ws.library().docs_with_local_changes().unwrap();
+    assert_eq!(going.len(), stored(&ws, &a_q), "all of it goes");
+    assert!(going.contains(&format!("book:{a_q}")));
+    assert!(released(&ws).is_empty());
+    assert_eq!(
+        untouched(ws.library()).unwrap(),
+        std::slice::from_ref(&pride)
+    );
+
+    // Moved to Recently Deleted is something done to it as well.
+    out(&ws, "book.trash", json!({ "book": pride }));
+    assert_eq!(released(&ws), std::slice::from_ref(&pride));
+    assert!(ws.library().held_books().unwrap().is_empty());
+    ws.close();
+
+    // So is deleting it for good at once: the other devices hear of it.
+    let dir = tempfile::tempdir().unwrap();
+    let ws = open(dir.path());
+    let [pride, _] = samples_of_an_account(&ws);
+    assert!(released(&ws).is_empty());
+    out(&ws, "book.trash", json!({ "book": pride }));
+    out(&ws, "book.purge", json!({ "book": pride }));
+    assert!(ws.library().purges_to_upload().unwrap().is_empty());
+    assert_eq!(released(&ws), [pride]);
+    assert!(!ws.library().purges_to_upload().unwrap().is_empty());
+    assert_eq!(
+        ensure_built_in_for_account(&ws, &choices),
+        Outcome::AlreadyDone
+    );
+    ws.close();
+}
+
+/// The samples of two devices of an account may be in two languages or from
+/// two versions. Nothing of them has an id of the other's, and each is
+/// still known as the sample it is.
+#[test]
+fn two_accounts_libraries_share_no_document() {
+    let dirs = [tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap()];
+    let [one, two] = dirs.each_ref().map(|dir| open(dir.path()));
+    let (ours, theirs) = (samples_of_an_account(&one), samples_of_an_account(&two));
+    let ids = |ws: &Workspace| -> std::collections::BTreeSet<String> {
+        let lib = ws.library();
+        let mut ids: std::collections::BTreeSet<String> = lib
+            .docs(None, None)
+            .unwrap()
+            .into_iter()
+            .map(|d| d.doc_id)
+            .collect();
+        for book in lib.held_books().unwrap() {
+            let assets = lib.assets_of_book(&book.book_id).unwrap();
+            ids.extend(assets.into_iter().map(|a| a.asset_id));
+        }
+        ids
+    };
+    assert!(ids(&one).len() > 100);
+    let shared: Vec<String> = ids(&one).intersection(&ids(&two)).cloned().collect();
+    assert!(shared.is_empty(), "{shared:?}");
+    for book in ours.iter().chain(&theirs) {
+        assert!(is_sample(book));
+        assert!(!book_ids().contains(book));
+    }
+    assert!(book_ids().iter().all(|book| is_sample(book)));
+    assert!(!is_sample(dr_model::id::BookId::new_v7().as_ref()));
+    assert!(!is_sample(""));
 }
 
 #[test]

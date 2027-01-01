@@ -251,11 +251,10 @@ fn move_in(
             false
         }
     };
-    let samples = dr_samples::book_ids();
     let mut untouched = None;
     // The author's own books first: telling whether a sample was written in takes a while.
     let mut books = books_of(&earlier).map_err(|e| e.to_string())?;
-    books.sort_by_key(|book| samples.contains(book));
+    books.sort_by_key(|book| dr_samples::is_sample(book));
     for book in books {
         if done.contains(&book) {
             continue;
@@ -263,7 +262,7 @@ fn move_in(
         if stop.load(Ordering::Relaxed) {
             return Ok(Moved::Stopped);
         }
-        if samples.contains(&book)
+        if dr_samples::is_sample(&book)
             && untouched
                 .get_or_insert_with(|| {
                     dr_samples::untouched(&earlier).unwrap_or_else(|error| {

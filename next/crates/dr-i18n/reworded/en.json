@@ -20,5 +20,8 @@
       "font_import_help": "Supports TTF and OTF, regular or variable fonts, up to 64 MB.",
       "font_scope_desc": "Applies to prose and the typesetting preview. Titles, summaries, fields, sidebars and dialogs keep their own fonts. Saved on this device only; it does not sync with your account."
     }
+  },
+  "userMenu": {
+    "localStatus": "On this device"
   }
 }

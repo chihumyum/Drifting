@@ -197,6 +197,35 @@ pub(crate) fn decode_field_value(v: &LoroValue) -> Option<FieldValue> {
     }
 }
 
+/// One field of a template's fields module, as it is stored.
+fn read_field_def(id: String, v: &LoroValue) -> Option<FieldDef> {
+    if id.is_empty() {
+        return None;
+    }
+    let f = F(v);
+    Some(FieldDef {
+        id,
+        name: f.string("name"),
+        field_type: f.kind("field_type").unwrap_or(FieldType::Text),
+        options: match f.get("options") {
+            Some(LoroValue::List(options)) => options
+                .iter()
+                .filter_map(|o| match o {
+                    LoroValue::String(s) => Some(s.to_string()),
+                    _ => None,
+                })
+                .collect(),
+            _ => Vec::new(),
+        },
+        target_template: f.id("target_template"),
+        default_value: f
+            .get("default_value")
+            .and_then(decode_field_value)
+            .filter(|v| !matches!(v, FieldValue::Null)),
+        pos: f.pos("pos"),
+    })
+}
+
 /// One structural read of a book ([`BookViewV3::graph`]): entry headers,
 /// templates and stored memberships. Clone it, apply a planned write, and
 /// compare with [`dr_model::v3::check_new_violations`].
@@ -735,70 +764,14 @@ impl<'a> BookViewV3<'a> {
                     let cfg_f = mf.sub("config");
                     let raw_defs = cfg_f.and_then(|c| c.get("defs").or_else(|| c.get("fields")));
                     let mut defs: Vec<FieldDef> = match raw_defs {
+                        // Before each field was a record of its own.
                         Some(LoroValue::List(list)) => list
                             .iter()
-                            .filter_map(|fv| {
-                                let ff = F(fv);
-                                let fid = ff.string("id");
-                                if fid.is_empty() {
-                                    return None;
-                                }
-                                let options = match ff.get("options") {
-                                    Some(LoroValue::List(ol)) => ol
-                                        .iter()
-                                        .filter_map(|ov| match ov {
-                                            LoroValue::String(s) => Some(s.to_string()),
-                                            _ => None,
-                                        })
-                                        .collect(),
-                                    _ => Vec::new(),
-                                };
-                                let default_value = ff
-                                    .get("default_value")
-                                    .and_then(decode_field_value)
-                                    .filter(|v| !matches!(v, FieldValue::Null));
-                                Some(FieldDef {
-                                    id: fid,
-                                    name: ff.string("name"),
-                                    field_type: ff.kind("field_type").unwrap_or(FieldType::Text),
-                                    options,
-                                    target_template: ff.id("target_template"),
-                                    default_value,
-                                    pos: ff.pos("pos"),
-                                })
-                            })
+                            .filter_map(|v| read_field_def(F(v).string("id"), v))
                             .collect(),
-                        Some(LoroValue::Map(fmap)) => fmap
+                        Some(LoroValue::Map(fields)) => fields
                             .iter()
-                            .filter_map(|(fid, fv)| {
-                                if fid.is_empty() {
-                                    return None;
-                                }
-                                let ff = F(fv);
-                                let options = match ff.get("options") {
-                                    Some(LoroValue::List(ol)) => ol
-                                        .iter()
-                                        .filter_map(|ov| match ov {
-                                            LoroValue::String(s) => Some(s.to_string()),
-                                            _ => None,
-                                        })
-                                        .collect(),
-                                    _ => Vec::new(),
-                                };
-                                let default_value = ff
-                                    .get("default_value")
-                                    .and_then(decode_field_value)
-                                    .filter(|v| !matches!(v, FieldValue::Null));
-                                Some(FieldDef {
-                                    id: fid.clone(),
-                                    name: ff.string("name"),
-                                    field_type: ff.kind("field_type").unwrap_or(FieldType::Text),
-                                    options,
-                                    target_template: ff.id("target_template"),
-                                    default_value,
-                                    pos: ff.pos("pos"),
-                                })
-                            })
+                            .filter_map(|(id, v)| read_field_def(id.clone(), v))
                             .collect(),
                         _ => Vec::new(),
                     };

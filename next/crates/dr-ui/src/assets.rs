@@ -131,6 +131,42 @@ pub const GLASS_RING_DARK_PNG: &[u8] = include_bytes!(concat!(
 ));
 pub const GLASS_TILE_PATH: &str = "dr-ui/glass/thick.svg";
 
+/// Another company's mark, which only its own way in may carry
+/// ([`crate::components::Button::way_in`]). Not ours and not a brush icon:
+/// ASSET_PROVENANCE.md, "Apple logo".
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Brand {
+    Apple,
+}
+
+impl Brand {
+    pub const ALL: &'static [Brand] = &[Brand::Apple];
+
+    /// The path `svg()` loads it by.
+    pub const fn path(self) -> &'static str {
+        match self {
+            Brand::Apple => "dr-ui/brand/apple.svg",
+        }
+    }
+
+    const fn svg(self) -> &'static [u8] {
+        match self {
+            Brand::Apple => include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/assets/brand/apple.svg"
+            )),
+        }
+    }
+
+    /// Its artwork at `height`: how wide it is, and how much of that is the
+    /// empty room before the mark. The room round it is part of the artwork.
+    pub(crate) fn measure(self, height: f32) -> (f32, f32) {
+        match self {
+            Brand::Apple => (height * 31.0 / 44.0, height * 7.75 / 44.0),
+        }
+    }
+}
+
 /// Carves a circular hole (`hole = 18 * 0.345`, `0.6px` soft ramp in an `18px`
 /// glyph box) out of `png`'s alpha around a front glyph centered `8px` to the
 /// left (`cut_on_right == false`) or right (`cut_on_right == true`) (`W25Final`).
@@ -242,6 +278,10 @@ impl Assets {
                 let (w, h) = png_size(png);
                 Some(embed_svg(png, w as f32, h as f32))
             }
+            "brand" => Brand::ALL
+                .iter()
+                .find(|brand| brand.path() == path)
+                .map(|brand| brand.svg().to_vec()),
             "glass" if name == "thick" => Some(embed_svg(
                 GLASS_TILE_PNG,
                 crate::glass::TILE,
@@ -272,6 +312,11 @@ impl AssetSource for Assets {
                     .map(|i| i.shared_path())
                     .chain(crate::sand::SandMask::ALL.iter().map(|m| m.shared_path()))
                     .chain(std::iter::once(SharedString::new_static(GLASS_TILE_PATH)))
+                    .chain(
+                        Brand::ALL
+                            .iter()
+                            .map(|b| SharedString::new_static(b.path())),
+                    )
                     .filter(|p| p.starts_with(path)),
             );
         }
@@ -319,6 +364,10 @@ mod tests {
             assert!(svg.starts_with(b"<svg"));
         }
         assert!(Assets::svg(GLASS_TILE_PATH).is_some());
+        for brand in Brand::ALL {
+            assert!(Assets::svg(brand.path()).is_some_and(|svg| svg.starts_with(b"<svg")));
+        }
+        assert!(Assets::svg("dr-ui/brand/another.svg").is_none());
         assert!(Assets::svg("dr-ui/icon/not-an-icon.svg").is_none());
     }
 

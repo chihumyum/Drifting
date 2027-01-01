@@ -3,8 +3,8 @@
 //!
 //! - [`Button`]: primary (the accent's selected glass at rest, accent ink,
 //!   never a fill), secondary (a resting line), text (no glass; the pointer
-//!   deepens the words) and danger (a resting line, words and icon in the
-//!   danger colour).
+//!   deepens the words), danger (a resting line, words and icon in the
+//!   danger colour) and another service's way in (white, in both themes).
 //! - [`IconButton`]: round glass, one size (28px, a 16px brush icon). A
 //!   resting line on its own, nothing at rest inside a tray, an opaque
 //!   paper fill when it floats.
@@ -22,12 +22,13 @@ use gpui::{
 
 use crate::{
     anim,
+    assets::Brand,
     fonts::{Role, weight},
     glass::{self, Kind, Mode, Spec, Tone},
     sand::{self, Icon},
     style::DrStyled,
     theme::Theme,
-    tokens::{motion, radius},
+    tokens::{motion, radius, surface},
 };
 
 pub type OnClick = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
@@ -39,6 +40,8 @@ pub enum Variant {
     Secondary,
     Text,
     Danger,
+    /// [`Button::way_in`].
+    WayIn,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -54,6 +57,7 @@ pub struct Button {
     id: ElementId,
     label: SharedString,
     icon: Option<Icon>,
+    brand: Option<Brand>,
     variant: Variant,
     size: Size,
     disabled: bool,
@@ -80,6 +84,7 @@ impl Button {
             id: id.into(),
             label: label.into(),
             icon: None,
+            brand: None,
             variant: Variant::Secondary,
             size: Size::Regular,
             disabled: false,
@@ -123,6 +128,17 @@ impl Button {
 
     pub fn danger(mut self) -> Self {
         self.variant = Variant::Danger;
+        self
+    }
+
+    /// Another service's way in: signing in with Google, with Apple. They
+    /// all look alike, so none stands before another, and as Apple asks of
+    /// its own (docs/design-system/components.md): white with black words
+    /// in both themes, a line round it in the light one, and the mark, if
+    /// it has one, as high as the button.
+    pub fn way_in(mut self, brand: Option<Brand>) -> Self {
+        self.variant = Variant::WayIn;
+        self.brand = brand;
         self
     }
 
@@ -231,6 +247,7 @@ impl RenderOnce for Button {
             (_, Size::Regular) => s.control_height,
         };
         let ink = match (self.variant, self.disabled) {
+            (Variant::WayIn, _) => gpui::black(),
             (_, true) => p.muted().alpha(0.7),
             (Variant::Primary, _) => p.accent.solid(),
             (Variant::Danger, _) => p.danger.solid(),
@@ -278,6 +295,20 @@ impl RenderOnce for Button {
                 .text_color(ink)
                 .when(self.full_width, |el| el.w_full())
                 .when(self.busy, |el| el.child(spinner(icon_size, ink, window)))
+                .when_some(self.brand.filter(|_| !self.busy), |el, brand| {
+                    let (width, before) = brand.measure(height);
+                    // The room after the mark parts it from the words; the
+                    // room before it is given again after them, so what is
+                    // seen stands in the middle.
+                    el.gap_0().pr(px(12.0 + before)).child(
+                        gpui::svg()
+                            .path(brand.path())
+                            .w(px(width))
+                            .h(px(height))
+                            .flex_none()
+                            .text_color(ink),
+                    )
+                })
                 .when_some(self.icon.filter(|_| !self.busy), |el, icon| {
                     let ic = sand::icon(icon, icon_size, ink);
                     match &text_group {
@@ -300,6 +331,18 @@ impl RenderOnce for Button {
                 el.group(group)
                     .hover(move |st| st.bg(wash).text_color(deeper))
             })
+        } else if self.variant == Variant::WayIn {
+            content(div().id(self.id.clone()), window)
+                .bg(gpui::white())
+                .when(!p.dark, |el| {
+                    el.border(px(surface::HAIRLINE))
+                        .border_color(p.ink(1).alpha(0.45))
+                })
+                .when(self.disabled && !self.busy, |el| el.opacity(0.5))
+                .when(interactive && !theme.touch(), |el| {
+                    el.hover(|st| st.opacity(0.86))
+                })
+                .when(interactive, |el| el.active(|st| st.opacity(0.7)))
         } else {
             let tone = match (self.variant, self.disabled) {
                 (_, true) => Tone::Clear,

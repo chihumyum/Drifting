@@ -14,6 +14,7 @@ pub use names::AdaptedNames;
 pub use samples::{
     SampleBookV3, a_q, convert, is_unmodified_subset, is_unwritten, pride_and_prejudice, write_book,
 };
+pub(crate) use samples::{heads_of, is_unwritten_since};
 
 use dr_doc::import_v1::BookView;
 use dr_doc::v3::novel::*;

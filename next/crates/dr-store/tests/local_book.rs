@@ -172,3 +172,65 @@ fn a_book_that_was_never_finished_goes_when_the_library_opens() {
     );
     lib.close().unwrap();
 }
+
+/// A book the App put there by itself stays here, unlisted, until the author
+/// does something to it; then sync takes all of it, and its deletion too.
+#[test]
+fn a_held_book_is_syncs_from_the_moment_it_is_released() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = open(dir.path());
+    create_in(&lib, "node:mine", "book-mine");
+    assert!(lib.hold_book("book-mine").is_err());
+    for book in ["book-one", "book-two"] {
+        lib.begin_book(book).unwrap();
+        create_in(&lib, &format!("node:{book}"), book);
+        create_in(&lib, &format!("book:{book}"), book);
+        lib.hold_book(book).unwrap();
+    }
+    lib.close().unwrap();
+
+    // Whole as it is, it is still held the next time, and no working copy.
+    let lib = open(dir.path());
+    let held = |lib: &dr_store::Library| -> Vec<String> {
+        let held = lib.held_books().unwrap();
+        held.into_iter().map(|h| h.book_id).collect()
+    };
+    assert_eq!(held(&lib), ["book-one", "book-two"]);
+    assert_eq!(lib.docs_with_local_changes().unwrap(), ["node:mine"]);
+    assert!(lib.local_books().unwrap().is_empty());
+    assert!(lib.local_book("book-one").unwrap().is_none());
+
+    // Whatever is written in it shows in its stamp, nothing else does.
+    let stamps = || {
+        let held = lib.held_books().unwrap();
+        held.into_iter().map(|h| h.stamp).collect::<Vec<_>>()
+    };
+    let before = stamps();
+    assert_eq!(before[0].0, 2);
+    create_in(&lib, "node:mine-too", "book-mine");
+    assert_eq!(stamps(), before);
+    create_in(&lib, "node:more", "book-one");
+    assert!(stamps()[0] != before[0] && stamps()[1] == before[1]);
+
+    lib.release_held_book("book-one").unwrap();
+    assert_eq!(
+        lib.docs_with_local_changes().unwrap(),
+        [
+            "book:book-one",
+            "node:book-one",
+            "node:mine",
+            "node:mine-too",
+            "node:more"
+        ]
+    );
+
+    // Deleted for good before it was released: other devices hear of it all
+    // the same.
+    lib.purge_book("book-two").unwrap();
+    assert!(lib.purges_to_upload().unwrap().is_empty());
+    assert_eq!(held(&lib), ["book-two"]);
+    lib.release_held_book("book-two").unwrap();
+    assert!(!lib.purges_to_upload().unwrap().is_empty());
+    assert!(lib.held_books().unwrap().is_empty());
+    lib.close().unwrap();
+}

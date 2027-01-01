@@ -18,8 +18,8 @@ pub mod session;
 pub mod shares;
 
 pub use client::{
-    AccountError, AccountService, AccountState, AuthProviders, HostedClient, OtpPurpose,
-    SignUpOutcome,
+    AccountError, AccountService, AccountState, AuthProviders, HostedClient, OAuthProvider,
+    OtpPurpose, SignUpOutcome,
 };
 pub use endpoint::{HostedConfig, HostedOrigin};
 pub use library_registry::{
@@ -222,7 +222,13 @@ mod tests {
     }
 
     #[test]
-    fn google_oauth_pkce_live_and_cold_start_and_replay_protection() {
+    fn browser_sign_in_live_and_cold_start_and_replay_protection() {
+        for provider in OAuthProvider::ALL {
+            browser_sign_in(provider);
+        }
+    }
+
+    fn browser_sign_in(provider: OAuthProvider) {
         let server = FakeAuthServer::start();
         let tmp = TempDir::new().expect("tempdir");
         let secrets = Arc::new(SecretStore::in_memory());
@@ -235,13 +241,14 @@ mod tests {
         )
         .expect("new service");
 
-        let start_url = svc.start_google_oauth().expect("start google oauth");
-        assert!(start_url.contains("/api/auth/oauth-redirect/google?"));
+        let start_url = svc.start_oauth(provider).expect("start oauth");
+        let page = format!("/api/auth/oauth-redirect/{}?", provider.id());
+        assert!(start_url.contains(&page));
         assert!(tmp.path().join(NATIVE_OAUTH_STATE_FILE).is_file());
 
         // Simulate browser callback arriving after cold restart (new AccountService instance).
         let callback_url =
-            server.simulate_google_oauth_redirect(&start_url, "google@example.test", "Google User");
+            server.simulate_oauth_redirect(&start_url, "author@example.test", "Synthetic Author");
 
         // Wrong state must be rejected without consuming the valid state.
         let tampered_url = format!("{callback_url}00");
@@ -260,7 +267,7 @@ mod tests {
         assert_eq!(state.status, SessionStatus::Connected);
         assert_eq!(
             state.user.as_ref().map(|u| u.email.as_str()),
-            Some("google@example.test")
+            Some("author@example.test")
         );
         assert!(!tmp.path().join(NATIVE_OAUTH_STATE_FILE).exists());
 
@@ -271,9 +278,9 @@ mod tests {
         assert_eq!(replay_err.code, AccountErrorCode::OAuthStateMismatch);
 
         // Cancelled while the browser is open: what still arrives is ignored.
-        let start_url = cold_svc.start_google_oauth().expect("start again");
+        let start_url = cold_svc.start_oauth(provider).expect("start again");
         let late =
-            server.simulate_google_oauth_redirect(&start_url, "google@example.test", "Google User");
+            server.simulate_oauth_redirect(&start_url, "author@example.test", "Synthetic Author");
         cold_svc.cancel_oauth();
         let late_err = cold_svc
             .complete_oauth_callback_url(&late)
@@ -282,16 +289,31 @@ mod tests {
     }
 
     /// `GET /api/auth/providers` names what the service offers; the dialog
-    /// shows Google by it.
+    /// shows Google and Apple by it, and nothing it does not know.
     #[test]
-    fn google_is_offered_when_the_service_names_it() {
+    fn a_provider_is_offered_when_the_service_names_it() {
         let server = FakeAuthServer::start();
         let config = server.config();
         let origin = config.origin().expect("origin");
         let client = HostedClient::new();
-        assert!(client.providers(origin).expect("providers").google);
-        server.set_google_enabled(false);
-        assert!(!client.providers(origin).expect("providers").google);
+        for named in [
+            &["google"][..],
+            &["apple"],
+            &["google", "apple"],
+            &["later", "apple"],
+            &["later"],
+            &[],
+        ] {
+            server.set_providers(named);
+            let offered = client.providers(origin).expect("providers");
+            for provider in OAuthProvider::ALL {
+                assert_eq!(
+                    offered.offers(provider),
+                    named.contains(&provider.id()),
+                    "{provider:?} of {named:?}"
+                );
+            }
+        }
     }
 
     /// What the service says when a request fails reaches the dialog as a
@@ -352,7 +374,7 @@ mod tests {
         server.set_offline(false);
 
         // The browser hands back an error in place of a code.
-        svc.start_google_oauth().expect("start google oauth");
+        svc.start_oauth(OAuthProvider::Google).expect("start oauth");
         for (error, code) in [
             ("access_denied", AccountErrorCode::OAuthCancelled),
             (
