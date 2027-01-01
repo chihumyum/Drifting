@@ -4,8 +4,9 @@
 //! UI body face for the label, and index face for an optional shortcut hint.
 
 use gpui::{
-    AnyView, App, AppContext as _, Context, InteractiveElement as _, IntoElement, ParentElement,
-    Render, SharedString, Styled, Window, div, prelude::FluentBuilder as _, px,
+    AnyView, App, AppContext as _, Context, Div, EmptyView, Global, InteractiveElement as _,
+    IntoElement, MouseButton, ParentElement, Pixels, Point, Render, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled, Window, div, prelude::FluentBuilder as _, px,
 };
 
 use crate::{fonts::Role, style::DrStyled, theme::Theme, tokens::radius};
@@ -55,6 +56,39 @@ impl Tooltip {
                 .into()
         }
     }
+}
+
+/// Where a control with a tooltip was last pressed.
+struct Pressed(Point<Pixels>);
+
+impl Global for Pressed {}
+
+/// How far the pointer moves before it is no longer where it pressed.
+const STILL: f32 = 4.0;
+
+/// A control's tooltip. One that was pressed has said what it does: with the
+/// pointer still on it nothing comes up, over the dialog it opened say
+/// (FRS-054), until the pointer has been away.
+pub(super) fn tip(
+    el: Stateful<Div>,
+    label: SharedString,
+    shortcut: Option<SharedString>,
+) -> Stateful<Div> {
+    el.on_mouse_down(MouseButton::Left, |e, _, cx| {
+        cx.set_global(Pressed(e.position));
+    })
+    .tooltip(move |window, cx| {
+        if let Some(Pressed(at)) = cx.try_global::<Pressed>()
+            && (window.mouse_position() - *at).magnitude() <= f64::from(STILL)
+        {
+            return cx.new(|_| EmptyView).into();
+        }
+        let mut slip = Tooltip::new(label.clone());
+        if let Some(shortcut) = &shortcut {
+            slip = slip.shortcut(shortcut.clone());
+        }
+        cx.new(|_| slip).into()
+    })
 }
 
 /// Convenience builder for GPUI's `.tooltip(...)`.

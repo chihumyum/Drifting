@@ -1679,14 +1679,23 @@ impl Timeline {
                 } else {
                     theme.scale.secondary
                 };
-                let avail_title_w = (w - pad_x * 2.0).max(0.0);
-                let shown_title = model::slice_whole_chars(
-                    &title,
-                    avail_title_w,
-                    px(title_font_px),
-                    dr_ui::fonts::Role::Ui.font(dr_ui::fonts::weight::REGULAR),
-                    window,
-                );
+                let fits = |room: f32, window: &Window| {
+                    model::slice_whole_chars(
+                        &title,
+                        room.max(0.0),
+                        px(title_font_px),
+                        dr_ui::fonts::Role::Ui.font(dr_ui::fonts::weight::REGULAR),
+                        window,
+                    )
+                };
+                let room = w - pad_x * 2.0;
+                // A finished entry's check takes its room first, unless that
+                // leaves none for the title.
+                let beside = (finished_clip && w >= 36.0)
+                    .then(|| fits(room - CHECK - CHECK_GAP, window))
+                    .filter(|shown| !shown.is_empty() || title.is_empty());
+                let checked = beside.is_some();
+                let shown_title = beside.unwrap_or_else(|| fits(room, window));
                 let spring_entity = cx.entity();
                 let spring_lane = lane.id.clone();
                 let spring_entry = id.clone();
@@ -1718,6 +1727,7 @@ impl Timeline {
                 .px(px(pad_x))
                 .child({
                     let title_id = format!("v3-clip-title-{}-{id}", lane.id);
+                    let words_id = format!("v3-clip-words-{}-{id}", lane.id);
                     div()
                         .id(SharedString::from(title_id.clone()))
                         .debug_selector(move || title_id)
@@ -1727,12 +1737,17 @@ impl Timeline {
                         .whitespace_nowrap()
                         .flex()
                         .items_center()
-                        .gap(px(3.0))
+                        .gap(px(CHECK_GAP))
                         .type_px(title_font_px, theme.scale.line_caption)
-                        .when(finished_clip && w >= 36., |el| {
-                            el.child(sand::icon(Icon::Check, 10., color.solid()))
+                        .when(checked, |el| {
+                            el.child(sand::icon(Icon::Check, CHECK, color.solid()))
                         })
-                        .child(shown_title)
+                        .child(
+                            div()
+                                .flex_none()
+                                .debug_selector(move || words_id)
+                                .child(shown_title),
+                        )
                 })
                 .when_some(summary, |body, sum| {
                     body.child(
@@ -2035,6 +2050,9 @@ const PIN_EDITOR_TOP: f32 = 2.0;
 const PIN_LABEL_MIN: f32 = 36.0;
 /// Under this a card is narrow: little padding, a smaller title.
 const NARROW_CARD: f32 = 44.0;
+/// A finished entry's check, and the room between it and the title.
+const CHECK: f32 = 10.0;
+const CHECK_GAP: f32 = 3.0;
 /// A narrow card's padding on each side.
 const NARROW_PAD: f32 = 2.0;
 

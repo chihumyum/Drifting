@@ -379,10 +379,7 @@ impl RenderOnce for Button {
             // Where it was drawn, by its id, for tests (as the select's).
             .debug_selector(move || selector.to_string())
             .aria_label(self.label.clone())
-            .when_some(tip, |el, text| match tip_shortcut {
-                Some(shortcut) => el.tooltip(super::tooltip::tooltip_with_shortcut(text, shortcut)),
-                None => el.tooltip(super::tooltip::tooltip(text)),
-            })
+            .when_some(tip, |el, text| super::tooltip::tip(el, text, tip_shortcut))
             .when(interactive, |el| el.cursor_pointer())
             .when(interactive && theme.touch(), |el| {
                 el.child(crate::touch::reach())
@@ -574,10 +571,7 @@ impl RenderOnce for IconButton {
             .when_some(self.label, |el, label| {
                 el.role(gpui::Role::Button).aria_label(label)
             })
-            .when_some(tip, |el, text| match tip_shortcut {
-                Some(shortcut) => el.tooltip(super::tooltip::tooltip_with_shortcut(text, shortcut)),
-                None => el.tooltip(super::tooltip::tooltip(text)),
-            })
+            .when_some(tip, |el, text| super::tooltip::tip(el, text, tip_shortcut))
             .when(interactive, |el| el.cursor_pointer())
             .when(interactive && theme.touch(), |el| {
                 el.child(crate::touch::reach())
@@ -726,10 +720,7 @@ impl RenderOnce for PanelIconButton {
             .when_some(self.label, |el, label| {
                 el.role(gpui::Role::Button).aria_label(label)
             })
-            .when_some(tip, |el, text| match tip_shortcut {
-                Some(shortcut) => el.tooltip(super::tooltip::tooltip_with_shortcut(text, shortcut)),
-                None => el.tooltip(super::tooltip::tooltip(text)),
-            })
+            .when_some(tip, |el, text| super::tooltip::tip(el, text, tip_shortcut))
             .when(!self.disabled && theme.touch(), |el| {
                 el.child(crate::touch::reach())
             })

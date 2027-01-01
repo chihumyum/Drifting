@@ -887,3 +887,31 @@ fn the_sixth_at_candidate_scrolls_into_view_and_can_be_clicked(cx: &mut TestAppC
     assert_eq!(state.dst, Some(last));
     assert!(state.candidates.is_empty());
 }
+
+/// X-r4c-5: with both side columns open the bar reached over the page's
+/// tools at the column's bottom-right corner (about 200 px wide, 50 high).
+#[gpui::test]
+fn the_composer_stands_above_the_pages_tools_in_a_narrow_column(cx: &mut TestAppContext) {
+    let e = env();
+    let aq = element(&e, "阿Q");
+    let wh = element(&e, "王胡");
+    relate(&e, &aq, &wh, "冤家", true);
+    // Long enough that the bar stands over the text, short of the window.
+    let mut lines = vec!["阿Q看见王胡。"];
+    lines.resize(8, "他们又走了一段路。");
+    let doc = chapter(&e, "一", &lines);
+    let mut o = open(cx, &e, &doc, 600.);
+    o.point(0, "l0");
+    o.start();
+    let mut bar = |width: f32| {
+        o.cx.simulate_resize(size(px(width), px(600.)));
+        o.settle();
+        o.cx.debug_bounds("dr-editor-relation-bar")
+            .expect("the bar")
+    };
+    let (narrow, wide) = (bar(800.), bar(1300.));
+    // Beside them in a wide column, over them in a narrow one.
+    assert!(1300. - f32::from(wide.right()) >= 232., "{wide:?}");
+    assert!(800. - f32::from(narrow.right()) < 232., "{narrow:?}");
+    assert_eq!(f32::from(wide.bottom() - narrow.bottom()), 44.);
+}
