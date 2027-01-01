@@ -422,6 +422,15 @@ fn the_page_goes_when_it_is_put_away_and_not_before_a_save_is_done(cx: &mut Test
     pump(cx);
     assert_eq!(said.borrow().as_slice(), [HistoryEvent::Close]);
 
+    // A keyboard's Esc does as the system's Back (X-r4c-8).
+    let (page, said, cx) = open(cx, &ws, &target);
+    until(&page, cx, "the empty list", |d| !d.busy);
+    page.update_in(cx, |d, window, cx| window.focus(&d.focus, cx));
+    pump(cx);
+    cx.simulate_keystrokes("escape");
+    pump(cx);
+    assert_eq!(said.borrow().as_slice(), [HistoryEvent::Close]);
+
     // Put away while a snapshot is being saved: it goes once that is done.
     let (page, said, cx) = open(cx, &ws, &target);
     until(&page, cx, "the empty list", |d| !d.busy);

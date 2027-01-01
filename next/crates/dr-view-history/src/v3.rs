@@ -382,6 +382,15 @@ impl Render for EntryHistoryDialog {
                 .absolute()
                 .inset_0()
                 .track_focus(&self.focus)
+                // The card over the page first, as Back does (X-r4c-8).
+                .on_key_down(cx.listener(|_, event: &KeyDownEvent, window, cx| {
+                    if event.keystroke.key == "escape" {
+                        window.defer(cx, |window, cx| {
+                            dr_ui::touch::back(window, cx);
+                        });
+                        cx.stop_propagation();
+                    }
+                }))
                 .child(page);
         }
         let theme = Theme::of(window, cx);
