@@ -297,6 +297,8 @@
     "dialogLabel": "Account",
     "errors": {
       "browserFailed": "Could not open the browser. Please try again.",
+      "emailTaken": "This email already has an account. Sign in instead.",
+      "invalidEmail": "That email address isn’t valid. Check it and try again.",
       "mailDeliveryFailed": "Verification emails can't be sent right now. Drifting works fully without an account, so keep writing on this device and sign in later to turn on sync.",
       "mailQuotaExhausted": "Today's verification emails have all been sent. Drifting works fully without an account, so keep writing on this device and come back tomorrow to sign in and turn on sync.",
       "oauthAccountNotLinked": "This email is registered but not verified yet. Sign in with your email first to verify it.",
@@ -523,6 +525,7 @@
     }
   },
   "entrySnapshot": {
+    "changed": "Something just changed, so nothing was restored yet. Confirm once more.",
     "empty": "No snapshots yet",
     "nameTaken": "Not restored: “{{name}}” is already the name or an alias of “{{other}}”. Rename one of them first.",
     "notRestored": "This snapshot could not be restored. Try again.",
@@ -1885,7 +1888,7 @@
       "pending": "Syncing or waiting for sync to finish.",
       "profile_saved": "Profile saved.",
       "profile_title": "Profile",
-      "quota_blocked": "Hosted storage is full and an attachment could not be uploaded, so this project cannot sync further for now. Deleting attachments or projects you no longer need resumes it; local content is unaffected.",
+      "quota_blocked": "Hosted storage is full, so an attachment was not uploaded; it is still on this device. Your writing keeps syncing. Delete attachments or projects you no longer need and it uploads by itself.",
       "remove_avatar": "Remove",
       "restore": {
         "downloading": "Downloaded {{done}} of {{total}}",

@@ -296,6 +296,8 @@
     "dialogLabel": "帳號",
     "errors": {
       "browserFailed": "無法開啟瀏覽器，請重試。",
+      "emailTaken": "這個電子郵件已經註冊過，請直接登入。",
+      "invalidEmail": "電子郵件地址不正確，請檢查一下。",
       "mailDeliveryFailed": "目前無法寄出驗證郵件。Drifting 不需帳號也能完整使用，請先在此裝置寫作，稍後再登入啟用同步。",
       "mailQuotaExhausted": "今天的驗證郵件額度已用完。Drifting 不需帳號也能完整使用，請先在此裝置繼續寫作，明天再登入啟用同步。",
       "oauthAccountNotLinked": "此電子郵件已註冊但尚未驗證，請先用電子郵件登入並完成驗證。",
@@ -522,6 +524,7 @@
     }
   },
   "entrySnapshot": {
+    "changed": "內容剛剛有變動，尚未還原。請再確認一次。",
     "empty": "尚無快照",
     "nameTaken": "沒有還原：「{{name}}」已經是「{{other}}」的名字或別名。請先替其中一個改名。",
     "notRestored": "沒能還原到這份快照，請重試。",
@@ -1869,7 +1872,7 @@
       "pending": "正在同步或等待同步完成。",
       "profile_saved": "已儲存個人資料。",
       "profile_title": "個人資料",
-      "quota_blocked": "Hosted 儲存空間已滿，附件無法上傳，此作品暫時無法繼續同步。刪除不需要的附件或作品後即可恢復，本機內容不受影響。",
+      "quota_blocked": "Hosted 儲存空間已滿，有附件尚未上傳，仍在這台裝置上。書稿照常同步。刪除不需要的附件或作品後會自動補傳。",
       "remove_avatar": "移除",
       "restore": {
         "downloading": "已下載 {{done}}／{{total}}",

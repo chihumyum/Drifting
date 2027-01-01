@@ -19,6 +19,9 @@
       "font_error_format": "僅支援 TTF、OTF 字型檔案。",
       "font_import_help": "支援 TTF、OTF 的標準或可變字型，上限 64 MB。",
       "font_scope_desc": "用於正文和排版預覽。標題、摘要、欄位、側欄和對話框的字型不變。只儲存在這部裝置上，不隨帳號同步。"
+    },
+    "hosted": {
+      "quota_blocked": "Hosted 儲存空間已滿，有附件尚未上傳，仍在這台裝置上。書稿照常同步。刪除不需要的附件或作品後會自動補傳。"
     }
   }
 }

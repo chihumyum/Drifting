@@ -303,6 +303,8 @@
     "dialogLabel": "Cuenta",
     "errors": {
       "browserFailed": "No se pudo abrir el navegador. Reintenta.",
+      "emailTaken": "Este correo ya tiene una cuenta. Inicia sesión.",
+      "invalidEmail": "Esa dirección de correo no es válida. Revísala.",
       "mailDeliveryFailed": "No se pueden enviar correos de verificación ahora. Drifting funciona sin cuenta: escribe aquí y entra más tarde para activar la sincronización.",
       "mailQuotaExhausted": "Se han agotado los correos de verificación de hoy. Drifting funciona sin cuenta: sigue escribiendo aquí y vuelve mañana para entrar y activar la sincronización.",
       "oauthAccountNotLinked": "Este correo está registrado pero sin verificar. Entra primero por correo para verificarlo.",
@@ -529,6 +531,7 @@
     }
   },
   "entrySnapshot": {
+    "changed": "Algo acaba de cambiar y aún no se ha restaurado nada. Confírmalo otra vez.",
     "empty": "Aún no hay capturas",
     "nameTaken": "No se restauró: «{{name}}» ya es el nombre o un alias de «{{other}}». Cambia antes el nombre de uno de los dos.",
     "notRestored": "No se pudo restaurar la captura. Inténtalo de nuevo.",
@@ -1905,7 +1908,7 @@
       "pending": "Sincronizando o esperando a que termine.",
       "profile_saved": "Perfil guardado.",
       "profile_title": "Perfil",
-      "quota_blocked": "Hosted está lleno y no pudo subir un adjunto, por lo que el proyecto no puede seguir sincronizándose. Elimina adjuntos o proyectos que no necesites para reanudar. El contenido local no se ve afectado.",
+      "quota_blocked": "Hosted está lleno: un adjunto no se ha subido y sigue en este dispositivo. El texto se sigue sincronizando. Elimina adjuntos o proyectos que no necesites y se subirá solo.",
       "remove_avatar": "Quitar",
       "restore": {
         "downloading": "Descargados {{done}} de {{total}}",

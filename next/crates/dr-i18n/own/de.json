@@ -147,6 +147,8 @@
       "wrongCode": "Der Code ist falsch oder abgelaufen."
     },
     "errors": {
+      "emailTaken": "Für diese E-Mail-Adresse gibt es schon ein Konto. Melde dich stattdessen an.",
+      "invalidEmail": "Diese E-Mail-Adresse ist ungültig. Bitte prüfen.",
       "rateLimited": "Zu viele Versuche. Versuche es später erneut."
     },
     "signOut": {
@@ -215,7 +217,8 @@
     "undoChanged": "Nach dem Wiederherstellen des Schnappschusses wurde hier etwas geändert, daher lässt sich dieser Schritt nicht rückgängig machen. Noch einmal rückgängig machen gilt dem Schritt davor.",
     "redoChanged": "Hier wurde nach dem Widerrufen der Wiederherstellung etwas geändert. Dieser Schritt lässt sich nicht wiederholen.",
     "nameTaken": "Nicht wiederhergestellt: „{{name}}“ ist schon der Name oder ein Alias von „{{other}}“. Bitte zuerst eines von beiden umbenennen.",
-    "notRestored": "Der Schnappschuss ließ sich nicht wiederherstellen. Bitte erneut versuchen."
+    "notRestored": "Der Schnappschuss ließ sich nicht wiederherstellen. Bitte erneut versuchen.",
+    "changed": "Gerade hat sich etwas geändert, es wurde noch nichts wiederhergestellt. Bitte noch einmal bestätigen."
   },
   "fileSheet": {
     "save": "In Datei speichern"

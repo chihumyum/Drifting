@@ -303,6 +303,8 @@
     "dialogLabel": "Conta",
     "errors": {
       "browserFailed": "Não foi possível abrir o navegador. Tente novamente.",
+      "emailTaken": "Este e-mail já tem uma conta. Entre com ela.",
+      "invalidEmail": "Esse endereço de e-mail não é válido. Confira-o.",
       "mailDeliveryFailed": "Não é possível enviar e-mails de verificação agora. O Drifting funciona sem conta: escreva aqui e entre mais tarde para ativar a sincronização.",
       "mailQuotaExhausted": "Os e-mails de verificação de hoje acabaram. O Drifting funciona sem conta: continue escrevendo aqui e volte amanhã para entrar e ativar a sincronização.",
       "oauthAccountNotLinked": "Este e-mail está cadastrado, mas não verificado. Entre primeiro por e-mail para verificá-lo.",
@@ -529,6 +531,7 @@
     }
   },
   "entrySnapshot": {
+    "changed": "Algo acabou de mudar e nada foi restaurado ainda. Confirme mais uma vez.",
     "empty": "Ainda não há snapshots",
     "nameTaken": "Não foi restaurado: “{{name}}” já é o nome ou um apelido de “{{other}}”. Renomeie um dos dois primeiro.",
     "notRestored": "Não foi possível restaurar o snapshot. Tente de novo.",
@@ -1905,7 +1908,7 @@
       "pending": "Sincronizando ou aguardando a conclusão.",
       "profile_saved": "Perfil salvo.",
       "profile_title": "Perfil",
-      "quota_blocked": "Hosted está cheio e um anexo não pôde ser enviado, impedindo a continuação da sincronização. Exclua anexos ou projetos desnecessários para retomar. O conteúdo local não é afetado.",
+      "quota_blocked": "Hosted está cheio: um anexo não foi enviado e continua neste dispositivo. O texto continua sincronizando. Exclua anexos ou projetos desnecessários e ele será enviado sozinho.",
       "remove_avatar": "Remover",
       "restore": {
         "downloading": "{{done}} de {{total}} baixados",

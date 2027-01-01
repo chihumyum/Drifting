@@ -153,6 +153,8 @@
       "wrongCode": "Le code est incorrect ou a expiré."
     },
     "errors": {
+      "emailTaken": "Cette adresse a déjà un compte. Connectez-vous plutôt.",
+      "invalidEmail": "Cette adresse e-mail n’est pas valide. Vérifiez-la.",
       "rateLimited": "Trop de tentatives. Réessayez plus tard."
     },
     "signOut": {
@@ -221,7 +223,8 @@
     "undoChanged": "Ce texte a changé depuis la restauration de l’instantané : cette étape ne peut pas être annulée. Annulez encore pour l’étape précédente.",
     "redoChanged": "Ce texte a changé depuis l’annulation de la restauration : cette étape ne peut pas être rétablie.",
     "nameTaken": "Non restauré : « {{name}} » est déjà le nom ou un alias de « {{other}} ». Renommez d’abord l’un des deux.",
-    "notRestored": "Impossible de restaurer l’instantané. Réessayez."
+    "notRestored": "Impossible de restaurer l’instantané. Réessayez.",
+    "changed": "Le contenu vient de changer, rien n’a encore été restauré. Confirmez encore une fois."
   },
   "fileSheet": {
     "save": "Enregistrer dans un fichier"

@@ -141,6 +141,8 @@
       "wrongCode": "验证码不对，或者已经过期。"
     },
     "errors": {
+      "emailTaken": "这个邮箱已经注册过，请直接登录。",
+      "invalidEmail": "邮箱地址不对，请检查一下。",
       "rateLimited": "尝试次数太多，请稍后再试。"
     },
     "signOut": {
@@ -209,7 +211,8 @@
     "undoChanged": "恢复快照以后这里又改过，撤不了这一步。再撤一次，会撤更早的一步。",
     "redoChanged": "撤销恢复以后这里又改过，重做不了这一步。",
     "nameTaken": "没有恢复：「{{name}}」已经是「{{other}}」的名字或别名。先给其中一个改名。",
-    "notRestored": "没能恢复到这份快照，请重试。"
+    "notRestored": "没能恢复到这份快照，请重试。",
+    "changed": "内容刚刚有改动，还没有恢复。请再确认一次。"
   },
   "fileSheet": {
     "save": "保存到文件"

@@ -297,6 +297,8 @@
     "dialogLabel": "Konto",
     "errors": {
       "browserFailed": "Browser konnte nicht geöffnet werden. Bitte erneut versuchen.",
+      "emailTaken": "Für diese E-Mail-Adresse gibt es schon ein Konto. Melde dich stattdessen an.",
+      "invalidEmail": "Diese E-Mail-Adresse ist ungültig. Bitte prüfen.",
       "mailDeliveryFailed": "Bestätigungs-E-Mails können gerade nicht gesendet werden. Drifting funktioniert ohne Konto. Schreibe hier weiter und melde dich später zur Synchronisierung an.",
       "mailQuotaExhausted": "Das heutige Kontingent für Bestätigungs-E-Mails ist aufgebraucht. Drifting funktioniert ohne Konto. Schreibe hier weiter und melde dich morgen zur Synchronisierung an.",
       "oauthAccountNotLinked": "Diese E-Mail ist registriert, aber unbestätigt. Melde dich zuerst per E-Mail an und bestätige sie.",
@@ -523,6 +525,7 @@
     }
   },
   "entrySnapshot": {
+    "changed": "Gerade hat sich etwas geändert, es wurde noch nichts wiederhergestellt. Bitte noch einmal bestätigen.",
     "empty": "Noch keine Schnappschüsse",
     "nameTaken": "Nicht wiederhergestellt: „{{name}}“ ist schon der Name oder ein Alias von „{{other}}“. Bitte zuerst eines von beiden umbenennen.",
     "notRestored": "Der Schnappschuss ließ sich nicht wiederherstellen. Bitte erneut versuchen.",
@@ -1885,7 +1888,7 @@
       "pending": "Synchronisierung läuft oder wartet auf Abschluss.",
       "profile_saved": "Profil gespeichert.",
       "profile_title": "Profil",
-      "quota_blocked": "Hosted ist voll; ein Anhang konnte nicht hochgeladen werden und das Projekt kann vorerst nicht weiter synchronisieren. Lösche unnötige Anhänge oder Projekte zur Fortsetzung. Lokale Inhalte bleiben unberührt.",
+      "quota_blocked": "Hosted ist voll; ein Anhang wurde nicht hochgeladen und liegt weiterhin auf diesem Gerät. Der Text wird weiter synchronisiert. Lösche unnötige Anhänge oder Projekte, dann wird er automatisch hochgeladen.",
       "remove_avatar": "Entfernen",
       "restore": {
         "downloading": "{{done}} von {{total}} heruntergeladen",

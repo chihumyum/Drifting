@@ -153,6 +153,8 @@
       "wrongCode": "El código no es correcto o ha caducado."
     },
     "errors": {
+      "emailTaken": "Este correo ya tiene una cuenta. Inicia sesión.",
+      "invalidEmail": "Esa dirección de correo no es válida. Revísala.",
       "rateLimited": "Demasiados intentos. Inténtalo más tarde."
     },
     "signOut": {
@@ -221,7 +223,8 @@
     "undoChanged": "Esto cambió después de restaurar la captura, así que ese paso no se puede deshacer. Deshaz otra vez para el paso anterior.",
     "redoChanged": "Esto cambió después de deshacer la restauración, así que ese paso no se puede rehacer.",
     "nameTaken": "No se restauró: «{{name}}» ya es el nombre o un alias de «{{other}}». Cambia antes el nombre de uno de los dos.",
-    "notRestored": "No se pudo restaurar la captura. Inténtalo de nuevo."
+    "notRestored": "No se pudo restaurar la captura. Inténtalo de nuevo.",
+    "changed": "Algo acaba de cambiar y aún no se ha restaurado nada. Confírmalo otra vez."
   },
   "fileSheet": {
     "save": "Guardar en un archivo"

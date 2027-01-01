@@ -147,6 +147,8 @@
       "wrongCode": "That code is wrong or has expired."
     },
     "errors": {
+      "emailTaken": "This email already has an account. Sign in instead.",
+      "invalidEmail": "That email address isn’t valid. Check it and try again.",
       "rateLimited": "Too many attempts. Try again later."
     },
     "signOut": {
@@ -215,7 +217,8 @@
     "undoChanged": "This was changed after the snapshot was restored, so that step can’t be undone. Undo again for the step before it.",
     "redoChanged": "This changed after the restore was undone, so that step can’t be redone.",
     "nameTaken": "Not restored: “{{name}}” is already the name or an alias of “{{other}}”. Rename one of them first.",
-    "notRestored": "This snapshot could not be restored. Try again."
+    "notRestored": "This snapshot could not be restored. Try again.",
+    "changed": "Something just changed, so nothing was restored yet. Confirm once more."
   },
   "fileSheet": {
     "save": "Save to file"

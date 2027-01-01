@@ -19,6 +19,9 @@
       "font_error_format": "Only TTF and OTF font files are supported.",
       "font_import_help": "Supports TTF and OTF, regular or variable fonts, up to 64 MB.",
       "font_scope_desc": "Applies to prose and the typesetting preview. Titles, summaries, fields, sidebars and dialogs keep their own fonts. Saved on this device only; it does not sync with your account."
+    },
+    "hosted": {
+      "quota_blocked": "Hosted storage is full, so an attachment was not uploaded; it is still on this device. Your writing keeps syncing. Delete attachments or projects you no longer need and it uploads by itself."
     }
   },
   "userMenu": {

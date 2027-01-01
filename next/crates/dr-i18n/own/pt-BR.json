@@ -153,6 +153,8 @@
       "wrongCode": "O código está errado ou expirou."
     },
     "errors": {
+      "emailTaken": "Este e-mail já tem uma conta. Entre com ela.",
+      "invalidEmail": "Esse endereço de e-mail não é válido. Confira-o.",
       "rateLimited": "Muitas tentativas. Tente mais tarde."
     },
     "signOut": {
@@ -221,7 +223,8 @@
     "undoChanged": "Isto mudou depois que o snapshot foi restaurado, então essa etapa não pode ser desfeita. Desfaça de novo para a etapa anterior.",
     "redoChanged": "Isto mudou depois que a restauração foi desfeita, então essa etapa não pode ser refeita.",
     "nameTaken": "Não foi restaurado: “{{name}}” já é o nome ou um apelido de “{{other}}”. Renomeie um dos dois primeiro.",
-    "notRestored": "Não foi possível restaurar o snapshot. Tente de novo."
+    "notRestored": "Não foi possível restaurar o snapshot. Tente de novo.",
+    "changed": "Algo acabou de mudar e nada foi restaurado ainda. Confirme mais uma vez."
   },
   "fileSheet": {
     "save": "Salvar em arquivo"

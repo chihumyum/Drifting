@@ -19,6 +19,9 @@
       "font_error_format": "Nur TTF- und OTF-Schriftdateien werden unterstützt.",
       "font_import_help": "Unterstützt reguläre und variable TTF- und OTF-Schriften bis 64 MB.",
       "font_scope_desc": "Gilt für den Text und die Satzvorschau. Titel, Zusammenfassungen, Felder, Seitenleisten und Dialoge behalten ihre Schrift. Wird nur auf diesem Gerät gespeichert und nicht mit dem Konto synchronisiert."
+    },
+    "hosted": {
+      "quota_blocked": "Hosted ist voll; ein Anhang wurde nicht hochgeladen und liegt weiterhin auf diesem Gerät. Der Text wird weiter synchronisiert. Lösche unnötige Anhänge oder Projekte, dann wird er automatisch hochgeladen."
     }
   },
   "snapshotHistory": {

@@ -291,6 +291,8 @@
     "dialogLabel": "账号",
     "errors": {
       "browserFailed": "无法打开浏览器，请重试。",
+      "emailTaken": "这个邮箱已经注册过，请直接登录。",
+      "invalidEmail": "邮箱地址不对，请检查一下。",
       "mailDeliveryFailed": "验证邮件暂时发不出去。Drifting 不登录也能完整写作，你可以先在本机写，稍后再来登录并开启同步。",
       "mailQuotaExhausted": "今天的验证邮件已经发完了。Drifting 不登录也能完整写作，你可以先在本机写，明天再来登录并开启同步。",
       "oauthAccountNotLinked": "这个邮箱已注册但还没验证，请先用邮箱登录并完成验证。",
@@ -517,6 +519,7 @@
     }
   },
   "entrySnapshot": {
+    "changed": "内容刚刚有改动，还没有恢复。请再确认一次。",
     "empty": "暂无快照",
     "nameTaken": "没有恢复：「{{name}}」已经是「{{other}}」的名字或别名。先给其中一个改名。",
     "notRestored": "没能恢复到这份快照，请重试。",
@@ -1860,7 +1863,7 @@
       "pending": "正在同步或等待同步完成。",
       "profile_saved": "资料已保存。",
       "profile_title": "个人资料",
-      "quota_blocked": "云端存储已满，有附件无法上传，这个项目暂时无法继续同步。删除不需要的附件或项目后会自动恢复；本地内容不受影响。",
+      "quota_blocked": "云端存储已满，有附件没有上传，还在这台设备上。正文照常同步。删除不需要的附件或项目后会自动补传。",
       "remove_avatar": "移除",
       "restore": {
         "downloading": "已下载 {{done}} / {{total}}",
