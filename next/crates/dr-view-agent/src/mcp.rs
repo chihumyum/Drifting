@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use dr_agent_tools::AgentTools;
 use dr_mcp::{
-    GrantPaths, GrantStore, PluginSlot, Result,
+    GrantPaths, GrantStore, PluginSlot, RepairWarning, Result,
     host::{Backend, CatalogSource, Host, ScopeOpener},
     inbound::{self, Network},
     outbound::Manager,
@@ -76,6 +76,7 @@ pub struct McpService {
     releasing: bool,
     generation: u64,
     error: Option<String>,
+    repairs: Vec<RepairWarning>,
     plugin_error: Option<String>,
     activation_serial: u64,
     activation_task: Option<Task<()>>,
@@ -95,6 +96,10 @@ impl McpService {
     }
     pub fn error(&self) -> Option<&str> {
         self.error.as_deref()
+    }
+    /// The connections the start-up could not put right, each with why.
+    pub fn repairs(&self) -> &[RepairWarning] {
+        &self.repairs
     }
     /// Loading the selected book's extensions is independent of the inbound
     /// endpoint and its client-configuration repair warnings.
@@ -152,6 +157,7 @@ impl McpService {
             releasing: false,
             generation: 0,
             error: None,
+            repairs: Vec::new(),
             plugin_error: None,
             activation_serial: 0,
             activation_task: None,
@@ -213,9 +219,7 @@ impl McpService {
                         service.opening_task = None;
                         match result {
                             Ok(network) => {
-                                if !network.warnings.is_empty() {
-                                    service.error = Some(network.warnings.join("\n"));
-                                }
+                                service.repairs = network.warnings.clone();
                                 service.network = Some(network);
                             }
                             Err(error) => service.error = Some(error),

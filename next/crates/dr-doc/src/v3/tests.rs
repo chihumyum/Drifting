@@ -869,6 +869,133 @@ fn field_def_default_value_round_trips_through_loro_and_omits_null() {
     assert_eq!(defs[4].default_value, None);
 }
 
+/// A template's fields were one list before each became a record of its own.
+/// Such a book reads as it did, the next change to the template stores them
+/// apart, and a state from before that change can be brought back and
+/// changed again.
+#[test]
+fn a_field_list_stored_as_one_value_reads_and_is_stored_apart_by_the_next_change() {
+    use crate::nested::Nested as _;
+    use loro::LoroValue;
+    let mut doc = BookDocV3::create(bid(), 48).unwrap();
+    let id = tid("tpl-char");
+    let field = |id: &str, name: &str, pos: &str| FieldDef {
+        id: id.into(),
+        name: name.into(),
+        field_type: FieldType::Select,
+        options: vec!["甲".into(), "乙".into()],
+        target_template: None,
+        pos: PosKey::parse(pos).ok(),
+        default_value: Some(FieldValue::Text("乙".into())),
+    };
+    let (first, second) = (field("kin", "亲属", "a0"), field("home", "籍贯", "a1"));
+    let fields = |doc: &BookDocV3| -> Vec<FieldDef> {
+        doc.view().template(&id).unwrap().modules[0]
+            .config
+            .defs
+            .clone()
+    };
+    let stored = |doc: &BookDocV3| {
+        doc.view()
+            .record_state(
+                &record::RecordKeyV3::record(CollectionV3::Templates, "tpl-char").at([
+                    "modules",
+                    "mod-fields",
+                    "config",
+                    "defs",
+                ]),
+            )
+            .value
+    };
+    let with = |defs: Vec<FieldDef>| ModuleSpec {
+        id: mid("mod-fields"),
+        kind: ModuleKind::Fields,
+        name: "字段".into(),
+        pos: PosKey::parse("a0").ok(),
+        config: ModuleConfig {
+            defs,
+            ..ModuleConfig::default()
+        },
+        agent: None,
+    };
+    let put = |doc: &mut BookDocV3, defs: Vec<FieldDef>| {
+        doc.edit(Origin::User, |t| {
+            t.template(&id)?.name("人物")?.put_module(&with(defs))?;
+            Ok(())
+        })
+        .0
+        .unwrap();
+    };
+    put(&mut doc, vec![]);
+    doc.edit(Origin::User, |t| {
+        let old: LoroValue = [&second, &first]
+            .map(|f| {
+                LoroValue::from(std::collections::HashMap::from([
+                    ("id".to_owned(), LoroValue::from(f.id.as_str())),
+                    ("name".to_owned(), f.name.as_str().into()),
+                    ("field_type".to_owned(), f.field_type.as_str().into()),
+                    ("options".to_owned(), f.options.clone().into()),
+                    ("default_value".to_owned(), "乙".into()),
+                    ("pos".to_owned(), f.pos.as_ref().unwrap().as_str().into()),
+                ]))
+            })
+            .to_vec()
+            .into();
+        let config = ["tpl-char", "modules", "mod-fields", "config"]
+            .into_iter()
+            .try_fold(
+                t.view.doc.get_map(crate::schema::book_v3::TEMPLATES),
+                |map, key| map.nested(key),
+            )?;
+        config.insert("defs", old)?;
+        Ok(())
+    })
+    .0
+    .unwrap();
+    assert!(stored(&doc).is_array());
+    assert_eq!(fields(&doc), [first.clone(), second.clone()]);
+    let before = doc
+        .view()
+        .map_snapshot(CollectionV3::Templates, "tpl-char")
+        .unwrap();
+
+    let renamed = FieldDef {
+        name: "故乡".into(),
+        default_value: None,
+        ..second.clone()
+    };
+    put(&mut doc, vec![first.clone(), renamed.clone()]);
+    assert!(stored(&doc)["home"]["name"] == "故乡", "{}", stored(&doc));
+    assert_eq!(fields(&doc), [first.clone(), renamed.clone()]);
+
+    doc.edit(Origin::User, |t| {
+        t.restore_map_snapshot(CollectionV3::Templates, "tpl-char", Some(&before))
+    })
+    .0
+    .unwrap();
+    assert_eq!(fields(&doc), [first.clone(), second]);
+    let after = doc
+        .view()
+        .map_snapshot(CollectionV3::Templates, "tpl-char")
+        .unwrap();
+    put(&mut doc, vec![first.clone()]);
+    assert_eq!(fields(&doc), std::slice::from_ref(&first));
+    put(&mut doc, vec![first.clone(), renamed.clone()]);
+    let apart = doc
+        .view()
+        .map_snapshot(CollectionV3::Templates, "tpl-char")
+        .unwrap();
+    for (saved, want) in [(after, 2), (apart, 2)] {
+        doc.edit(Origin::User, |t| {
+            t.restore_map_snapshot(CollectionV3::Templates, "tpl-char", Some(&saved))
+        })
+        .0
+        .unwrap();
+        assert_eq!(fields(&doc).len(), want);
+    }
+    assert_eq!(fields(&doc), [first, renamed]);
+}
+
 /// A novel book in which entries own every kind of record: patches, a plot
 /// grid, memberships (one with a host that does not exist, one that names its
 /// member only in a field) and relations independent of entry checkpoints.

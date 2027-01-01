@@ -331,7 +331,10 @@ impl Connections {
                     match &result {
                         Ok(network) => {
                             for warning in &network.warnings {
-                                log::warn!("0.1 library {library}'s MCP connections: {warning}");
+                                log::warn!(
+                                    "0.1 library {library}'s MCP connections: {}",
+                                    warning.message
+                                );
                             }
                         }
                         Err(error) => {

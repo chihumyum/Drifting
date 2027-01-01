@@ -45,7 +45,7 @@ use tokio::{
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    Credential, GrantLease, GrantPaths, GrantStore, Result,
+    Credential, GrantLease, GrantPaths, GrantStore, RepairWarning, Result,
     host::{Host, Selection},
     transport::{self, Listener},
 };
@@ -60,7 +60,7 @@ const REQUEST_IDS: usize = 4096;
 pub struct Network {
     pub grants: GrantStore,
     pub server: Arc<Server>,
-    pub warnings: Vec<String>,
+    pub warnings: Vec<RepairWarning>,
 }
 
 /// Subset of grants in a served folder routed to a dedicated [`Host`] (used
@@ -106,11 +106,7 @@ pub async fn serve_scoped(
     Ok(Network {
         grants,
         server: Arc::new(server),
-        warnings: report
-            .warnings
-            .into_iter()
-            .map(|warning| warning.message)
-            .collect(),
+        warnings: report.warnings,
     })
 }
 

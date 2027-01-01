@@ -122,7 +122,7 @@ DRIFTING_SENTRY_DSN="$(gh variable get DRIFTING_SENTRY_DSN)" script/bundle-andro
 
 #### 有新版怎么知道
 
-没有商店替它升级，应用自己问，问法和桌面一样：打开以后问一次，每天问一次，设置 → 关于里能手动查。有新版就来一条通知「有新版本」，点「前往下载」在浏览器里下载，用户自己装上，书和设置都在。同一个版本只提醒一次。
+没有商店替它升级，应用自己问，问法和桌面一样：打开以后问一次，之后每三小时问一次，设置 → 关于里能手动查。有新版就来一条通知「有新版本」，点「前往下载」在浏览器里下载，用户自己装上，书和设置都在。同一个版本只提醒一次。
 
 - 它读的是 `https://github.com/chihumyum/Drifting/releases/latest/download/android.json`，里面只有版本号和下载地址；地址不是我们自己的（这个仓库的 Release，或 `drifting.cc`）就不认。
 - **不能写进桌面的 `update.json`**：那里必须正好是三个桌面平台，多一个少一个，老客户端都会报错（[release-handover.md](release-handover.md)）。

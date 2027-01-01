@@ -1645,7 +1645,18 @@
         "revoke": "Widerrufen",
         "revoked": "Zugriff widerrufen und automatisch installierte Clientkonfiguration entfernt.",
         "revokedWarning": "Zugriff widerrufen. Die Clientkonfiguration wurde geändert oder konnte nicht aktualisiert werden; entferne die Verbindung im Client.",
-        "title": "Zugriff externer Agents"
+        "title": "Zugriff externer Agents",
+        "trouble": {
+          "blocked": "Die Konfiguration von {{client}} konnte nicht geschrieben werden. Prüfe, ob der Konfigurationsordner beschreibbar ist, und versuche es noch einmal.",
+          "broken": "Die Konfigurationsdatei von {{client}} enthält einen Fehler und wurde nicht verändert. Korrigiere sie und versuche es noch einmal.",
+          "changed": "Ein anderes Programm hat die Konfiguration gerade geändert, daher wurde sie nicht angetastet. Versuche es noch einmal.",
+          "custom": "Claude Code verwendet einen eigenen Konfigurationsordner (CLAUDE_CONFIG_DIR), daher geht es nicht automatisch. Nutze „Andere Clients · Manuelle Einrichtung“.",
+          "edited": "Diese Verbindung wurde in der Konfiguration von {{client}} bearbeitet und nicht verändert. Um sie wiederherzustellen, wähle „Neu einrichten“.",
+          "many": "Es gibt zu viele Verbindungen. Widerrufe zuerst eine, die du nicht mehr brauchst.",
+          "stale": "Die Angaben zu dieser Verbindung passen nicht mehr zusammen. Widerrufe sie und verbinde erneut.",
+          "taken": "Die Konfiguration von {{client}} enthält bereits eine Verbindung mit diesem Namen, die nicht die aktuelle von Drifting ist. Sie wurde nicht verändert. Entferne sie in {{client}} und verbinde erneut.",
+          "unsafeFile": "Die Konfigurationsdatei von {{client}} ist ein Link oder auch für andere Benutzer änderbar und wurde nicht verändert. Füge die Verbindung über „Andere Clients · Manuelle Einrichtung“ selbst hinzu."
+        }
       },
       "replayOnboarding": "Einführung erneut anzeigen"
     },
