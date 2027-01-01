@@ -1260,6 +1260,22 @@ impl Timeline {
                         this.left_ruler(layer, cx);
                     }
                 }))
+                // A pin was put by a double click before the plus was
+                // there, and hands still do it: the second press would take
+                // the keyboard from the name the first one opened.
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                        let naming = this
+                            .editing
+                            .as_ref()
+                            .is_some_and(|edit| matches!(edit.kind, EditKind::PinLabel));
+                        if e.click_count > 1 && naming {
+                            window.prevent_default();
+                            cx.stop_propagation();
+                        }
+                    }),
+                )
                 // Where the plus stands (`point_at_ruler`): a click that
                 // only closes a menu or ends a name puts no pin.
                 .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
