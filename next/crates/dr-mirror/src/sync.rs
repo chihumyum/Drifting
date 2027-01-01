@@ -18,6 +18,10 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 use std::time::{Duration, SystemTime};
 
 use dr_model::{
@@ -99,6 +103,9 @@ pub struct Report {
     pub preserved: Vec<PathBuf>,
     pub issues: Vec<Issue>,
     pub waiting: bool,
+    /// Told to write no more before everything was written
+    /// ([`Pass::write_no_more_once`]). The next pass goes on from there.
+    pub cut_short: bool,
     /// Projects to look at again soon (a file still settling, a raced
     /// write).
     pub(crate) retry: BTreeSet<BookId>,
@@ -128,6 +135,7 @@ impl Report {
         self.preserved.extend(other.preserved);
         self.issues.extend(other.issues);
         self.waiting |= other.waiting;
+        self.cut_short |= other.cut_short;
         self.retry.extend(other.retry);
         self.composing.extend(other.composing);
         self.writing.extend(other.writing);
@@ -204,6 +212,7 @@ pub struct Pass<'a> {
     options: &'a Options,
     cache: RefCell<Cache>,
     read_through: bool,
+    enough: Arc<AtomicBool>,
 }
 
 impl<'a> Pass<'a> {
@@ -213,7 +222,14 @@ impl<'a> Pass<'a> {
             options,
             cache: RefCell::default(),
             read_through: false,
+            enough: Arc::default(),
         }
+    }
+
+    /// Once `enough` is set, files are still read but none is written: a pass
+    /// under way stops before the next one, as if the App had ended there.
+    pub(crate) fn write_no_more_once(&mut self, enough: Arc<AtomicBool>) {
+        self.enough = enough;
     }
 
     /// Has the first pass over each project read its files even where size
@@ -419,6 +435,7 @@ impl<'a> Pass<'a> {
             read: false,
             standing: Vec::new(),
             everything: self.read_through && !self.cache.borrow().read_through.contains(book),
+            enough: &self.enough,
         };
         match disk::claim_for(
             &state.dir,
@@ -518,6 +535,7 @@ struct BookPass<'a> {
     standing: Vec<Standing>,
     /// Read every file, also one with the size and time recorded.
     everything: bool,
+    enough: &'a AtomicBool,
 }
 
 impl BookPass<'_> {
@@ -535,7 +553,7 @@ impl BookPass<'_> {
         };
         let mut files = self.ledger.files()?;
         let mut held = self.ingest(&project, &layout, row, &mut files)?;
-        if !writeback {
+        if !writeback || self.write_no_more() {
             return Ok((project, files));
         }
         if self.read {
@@ -558,6 +576,9 @@ impl BookPass<'_> {
             .map(|file| (file.id.clone(), file))
             .collect();
         for (id, file) in &mut files {
+            if self.write_no_more() {
+                break;
+            }
             if held.contains(id) {
                 continue;
             }
@@ -583,6 +604,9 @@ impl BookPass<'_> {
         );
         let mut projected = BTreeMap::new();
         for file in &layout.prose {
+            if self.write_no_more() {
+                break;
+            }
             if !held.contains(&file.id) {
                 let prior = files.remove(&file.id);
                 if let Some(row) = self.project_file(
@@ -795,6 +819,15 @@ impl BookPass<'_> {
     fn wait(&mut self) {
         self.report.waiting = true;
         self.retry = true;
+    }
+
+    fn write_no_more(&mut self) -> bool {
+        let enough = self.enough.load(Ordering::Relaxed);
+        if enough {
+            self.report.cut_short = true;
+            self.wait();
+        }
+        enough
     }
 
     /// The file is for a later pass: its program may not be done with it.

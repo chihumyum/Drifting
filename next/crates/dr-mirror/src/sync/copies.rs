@@ -55,11 +55,17 @@ impl BookPass<'_> {
             .map(|(key, row)| (key.clone(), row.clone()))
             .collect();
         for (key, row) in obsolete {
+            if self.write_no_more() {
+                return Ok(());
+            }
             if self.remove_copy(project, &row, key == "contents")? {
                 book.copies.remove(&key);
             }
         }
         for (key, copy) in desired {
+            if self.write_no_more() {
+                return Ok(());
+            }
             if book
                 .copies
                 .get(&key)
