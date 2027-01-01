@@ -1732,8 +1732,11 @@ impl Render for EntryPage {
                             None => self.render_module(&section, children.len(), window, cx),
                         };
                         // The sheet, and a module filling the column, are
-                        // the column's width; the rest the slip's share.
-                        let whole = section.kind == "prose" || filled.is_some();
+                        // the column's width; the rest the slip's share. A
+                        // phone's column is the screen: only the sheet,
+                        // which brings its own room, goes to its edges.
+                        let whole = section.kind == "prose"
+                            || filled.is_some() && !dr_ui::touch::is_phone(cx);
                         children.push(if whole {
                             element
                         } else {

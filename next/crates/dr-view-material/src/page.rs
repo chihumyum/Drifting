@@ -1721,6 +1721,8 @@ impl MediaPage {
             .px(px(if self.in_sheet { 16.0 } else { 28.0 }))
             .pt(px(if self.in_sheet {
                 12.0
+            } else if touch::is_phone(cx) {
+                touch::head(cx) + dr_shell::v3::page::PHONE_TOP
             } else {
                 dr_shell::workspace::TITLEBAR_HEIGHT + 12.0
             }))
@@ -1730,6 +1732,7 @@ impl MediaPage {
             .gap(px(2.0))
             .child(
                 div()
+                    .debug_selector(|| "material-title".into())
                     .font_role(Role::Prose)
                     .type_px(s.title, s.line_title)
                     .weight(weight::MEDIUM)
@@ -1843,6 +1846,7 @@ impl MediaPage {
                 }),
         );
         div()
+            .debug_selector(|| "material-tools".into())
             .absolute()
             .top(px(12.0))
             .right(px(14.0))

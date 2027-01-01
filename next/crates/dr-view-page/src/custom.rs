@@ -35,7 +35,7 @@ use dr_shell::{
 };
 use dr_ui::{
     Theme,
-    components::{Button, Menu, MenuItem, MenuWidth, PanelIconButton, overlay, scroll_y},
+    components::{Button, Menu, MenuItem, MenuWidth, PanelIconButton, overlay, paper, scroll_y},
     fonts::Role,
     glass::{self, Kind as GlassKind, Mode, Spec, Tone},
     input::{FieldEvent, TextArea},
@@ -222,6 +222,14 @@ const ITEM_TOOL: f32 = 18.0;
 /// How far an item of a list laid out downwards reaches into the margins
 /// on either side, where its grip and 删除 are.
 const ITEM_GUTTER: f32 = ITEM_TOOL + 4.0;
+/// On a phone: the slip's own room at the side, which has 删除 in its
+/// middle; and how far the place a finger finds it reaches past the slip.
+const PHONE_ITEM_GUTTER: f32 = paper::PHONE_SLIP_PAD_X;
+const PHONE_REMOVE: Size<f32> = Size {
+    width: 28.0,
+    height: 26.0,
+};
+const PHONE_REMOVE_PAST: f32 = 8.0;
 
 /// An item being dragged into another place in its list.
 #[derive(Clone)]
@@ -1458,6 +1466,13 @@ impl Edit for Editor {
         let (drop_view, drop_path, drop_list) =
             (self.view.clone(), each.path.clone(), each.list.clone());
         let wash = p.wash_hover();
+        let phone = dr_ui::touch::is_phone(cx);
+        let down = each.dir == dr_model::custom_module::EachDir::Col;
+        let gutter = if phone {
+            PHONE_ITEM_GUTTER
+        } else {
+            ITEM_GUTTER
+        };
         let grip = div()
             .id(SharedString::from(format!("{group}-grip")))
             .debug_selector({
@@ -1483,10 +1498,19 @@ impl Edit for Editor {
                 let s = format!("custom-item-remove-{item_id}");
                 move || s.clone()
             })
-            .size(px(ITEM_TOOL))
             .flex()
             .items_center()
-            .justify_center()
+            .map(|el| {
+                if phone && down {
+                    let to_mark = PHONE_REMOVE_PAST + (PHONE_ITEM_GUTTER - 12.0) / 2.0;
+                    el.w(px(PHONE_REMOVE.width))
+                        .h(px(PHONE_REMOVE.height))
+                        .justify_end()
+                        .pr(px(to_mark))
+                } else {
+                    el.size(px(ITEM_TOOL)).justify_center()
+                }
+            })
             .cursor_pointer()
             .role(gpui::Role::Button)
             .aria_label(t(cx, keys::common::DELETE))
@@ -1499,7 +1523,14 @@ impl Edit for Editor {
                 };
                 remove_view.update(cx, |v, cx| v.push(op, cx)).ok();
             })
-            .child(sand::icon(Icon::Close, 12.0, p.ink(3).solid()));
+            .child(
+                div()
+                    .debug_selector({
+                        let s = format!("custom-item-remove-mark-{item_id}");
+                        move || s.clone()
+                    })
+                    .child(sand::icon(Icon::Close, 12.0, p.ink(3).solid())),
+            );
         // Shown while the pointer is on the item. Items one under another:
         // the grip in the margin on the left, 删除 on the right, clear of
         // the item's words (the item reaches into both margins, so the
@@ -1507,18 +1538,21 @@ impl Edit for Editor {
         // at the item's corner.
         // On a phone 删除 is always there, and there is no grip: nothing is
         // dragged with a pointer.
-        let phone = dr_ui::touch::is_phone(cx);
         let shown = |el: gpui::Div| {
             el.absolute().when(!phone, |el| {
                 el.invisible().group_hover(group.clone(), |st| st.visible())
             })
         };
-        let down = each.dir == dr_model::custom_module::EachDir::Col;
         let tools: Vec<AnyElement> = if phone {
             vec![
                 shown(div())
-                    .top(px(2.0))
-                    .right_0()
+                    .map(|el| {
+                        if down {
+                            el.top(px(-2.0)).right(px(-PHONE_REMOVE_PAST))
+                        } else {
+                            el.top(px(2.0)).right_0()
+                        }
+                    })
                     .child(remove)
                     .into_any_element(),
             ]
@@ -1563,7 +1597,7 @@ impl Edit for Editor {
             .flex()
             .flex_col()
             .min_w_0()
-            .when(down, |el| el.mx(px(-ITEM_GUTTER)).px(px(ITEM_GUTTER)))
+            .when(down, |el| el.mx(px(-gutter)).px(px(gutter)))
             .child(body)
             .children(tools)
             .drag_over::<ItemDrag>(move |st, _, _, _| st.bg(wash))
