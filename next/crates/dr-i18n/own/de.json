@@ -254,7 +254,7 @@
           "duplicate_act_boundary": "Akte mit demselben Anfangspunkt wurden wie in Version 0.1 unverändert importiert",
           "duplicate_history_value_for_template_field": "In früheren Versionen kam von mehreren Werten unter einem Feldnamen der erste ins Feld, die übrigen blieben als Schlüssel-Wert-Paare",
           "duplicate_value_for_template_field": "Von mehreren Werten unter einem Feldnamen kam der erste ins Feld, die übrigen blieben als eigene Schlüssel-Wert-Paare des Eintrags",
-          "element_missing_category": "Elemente ohne Kategorie (oder mit gelöschter Kategorie) kamen unter „要素“ in „未分类“, wie in Version 0.1",
+          "element_missing_category": "Elemente ohne Kategorie (oder mit gelöschter Kategorie) kamen unter „Elemente“ in „Ohne Kategorie“, wie in Version 0.1",
           "entity_link_dropped": "Links, die auf keinen Eintrag zeigen, wurden entfernt; die Wörter bleiben",
           "fallback": "Unverändert importiert; im Importprotokoll festgehalten",
           "history_preview_missing": "Frühere Versionen ohne Vorschau ließen sich nicht abrufen und wurden übersprungen",
@@ -284,7 +284,7 @@
         "lossy": {
           "act_became_pin": "Akte wurden zu Skalenmarkierungen auf der Zeitleiste",
           "align_unsupported": "Blocksatz wurde als linksbündig importiert",
-          "built_in_relation_kept": "Die eingebaute „Verknüpfung“ wurde zu einer normalen Beziehung gleichen Namens; ihre Beziehungen wurden übernommen",
+          "built_in_relation_kept": "Die eingebaute „Zuordnung“ wurde zu einer normalen Beziehung gleichen Namens; ihre Beziehungen wurden übernommen",
           "comment_action_dropped": "Aktionen des eingestellten {{product}} an Kommentaren (annehmen / ablehnen) werden nicht mehr importiert",
           "comment_priority_dropped": "Die Priorität von Kommentaren wurde nicht importiert (Kommentare haben keine Priorität mehr)",
           "entity_link_same_target_overlap": "Wo zwei Links auf dasselbe Ziel verschiedene Stellen desselben Textes abdeckten, blieb der spätere",
@@ -364,6 +364,18 @@
       "settings": {
         "font": "Die Schrift des Textes kam nicht mit: Sie war in die alte Version importiert. Stattdessen gilt die Standardschrift.",
         "clamped": "„{{name}}“ war {{old}} und lag außerhalb des Bereichs dieser Version; jetzt ist es {{new}}."
+      },
+      "image_record": {
+        "model": "Modell: {{value}}",
+        "subject": "Motiv: {{value}}",
+        "prompt": "Prompt: {{value}}",
+        "style": "Stil: {{value}}",
+        "extra": "Zusätzliche Vorgaben: {{value}}",
+        "target": "Erstellt für: {{value}}",
+        "made_at": "Erstellt am: {{value}}",
+        "portrait_of": "Früheres Porträt von „{{name}}“",
+        "portrait_of_id": "Früheres Porträt des Elements {{id}}",
+        "replaced_at": "Ersetzt am: {{value}}"
       }
     },
     "v3": {
@@ -608,6 +620,9 @@
     "usedIn_one": "Mein Modul · in {{count}} Projekt",
     "usedIn_other": "Mein Modul · in {{count}} Projekten",
     "wide": "Breit"
+  },
+  "appUpdatePage": {
+    "open": "Herunterladen"
   },
   "phone": {
     "closeAllTabs": "Alle schließen",

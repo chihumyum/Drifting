@@ -9,7 +9,8 @@ use std::path::Path;
 
 use dr_samples::{
     ATTEMPTS_EXHAUSTED, MARKER_KEY, MARKER_SCOPE, MAX_ATTEMPTS, NOT_A_NEW_LIBRARY, OWNER_SCOPE,
-    Outcome, RECIPE, UNKNOWN_MARKER, book_ids, clear_interrupted, ensure_built_in, untouched,
+    Outcome, RECIPE, UNKNOWN_MARKER, book_ids, clear_interrupted, ensure_built_in,
+    ensure_built_in_with, untouched,
 };
 use dr_store::OpenDoc;
 use dr_workspace::{Actor, Workspace};
@@ -516,6 +517,58 @@ fn a_sample_is_untouched_until_something_is_written_in_it() {
     ws.close();
 }
 
+/// The links the App writes in the background are nobody's writing either: a
+/// sample that got them is still not the author's, so an import does not bring
+/// it along next to the author's books. One word of the author's, in a
+/// document that got links too, still makes it theirs.
+#[test]
+fn links_the_app_adds_leave_a_sample_untouched() {
+    let dir = tempfile::tempdir().unwrap();
+    let ws = open(dir.path());
+    ws.set_auto_links(false);
+    ensure_built_in(&ws);
+    for book in book_ids() {
+        out(&ws, "book.get", json!({ "book": book }));
+    }
+    ws.set_auto_links(true);
+    assert!(ws.wait_for_link_backfill(std::time::Duration::from_secs(60)));
+    let linked = |book: &str| -> Vec<String> {
+        let docs = ws.library().docs(Some(book), Some("body")).unwrap();
+        docs.into_iter()
+            .map(|d| d.doc_id)
+            .filter(|id| {
+                let doc = ws.library().load_copy(id).unwrap();
+                dr_store::history::changes_since(&doc, i64::MIN)
+                    .iter()
+                    .any(|c| c.message.as_deref() == Some("repair"))
+            })
+            .collect()
+    };
+    let [pride, a_q] = book_ids().try_into().unwrap();
+    assert!(!linked(&pride).is_empty(), "the App added links");
+    let in_a_q = linked(&a_q);
+    assert!(!in_a_q.is_empty(), "the App added links");
+    assert_eq!(
+        untouched(ws.library()).unwrap(),
+        [pride.clone(), a_q.clone()]
+    );
+
+    let handle = ws
+        .library()
+        .open_doc(&in_a_q[0], OpenDoc::Existing)
+        .unwrap();
+    handle
+        .write(dr_store::Origin::User, |doc| {
+            doc.get_text(dr_doc::schema::prose::BODY)
+                .insert(0, "我")
+                .unwrap();
+        })
+        .unwrap();
+    handle.close();
+    assert_eq!(untouched(ws.library()).unwrap(), [pride]);
+    ws.close();
+}
+
 #[test]
 fn a_deleted_sample_never_comes_back() {
     let dir = tempfile::tempdir().unwrap();
@@ -770,6 +823,64 @@ fn a_launch_killed_midway_leaves_no_broken_sample() {
         }
     );
     assert_both_on_the_shelf(&ws, &books);
+    assert_eq!(marker(&ws)["attempts"], 2);
+}
+
+/// The samples of a library in another language: nobody wrote in them, which
+/// is told by laying them out in that language again, and so is what a quit
+/// left of them when the interface has changed its language since.
+#[test]
+fn samples_in_another_language_are_known_again() {
+    let named_in = |locale| dr_samples::v3::MappingChoices::default().named_in(locale);
+    let books = book_ids();
+    let dir = tempfile::tempdir().unwrap();
+    let ws = open(dir.path());
+    let created = ensure_built_in_with(&ws, &named_in("en"));
+    assert_eq!(
+        created,
+        Outcome::Created {
+            books: books.clone()
+        }
+    );
+    assert_both_on_the_shelf(&ws, &books);
+    assert_eq!(marker(&ws)["names"], "en");
+    let entries = out(&ws, "entry.list", json!({"book": books[1]}));
+    let titled = |title| {
+        let entries = entries.as_array().unwrap();
+        entries.iter().any(|e| e["title"] == title)
+    };
+    assert!(titled("Manuscript") && !titled("书稿"), "{entries}");
+    assert_eq!(untouched(ws.library()).unwrap(), books);
+    out(
+        &ws,
+        "book.update",
+        json!({"book": books[1], "name": "Mine"}),
+    );
+    assert_eq!(untouched(ws.library()).unwrap(), books[..1]);
+
+    let dir = tempfile::tempdir().unwrap();
+    let ws = open(dir.path());
+    let token = "attempt-token-killed";
+    set_marker(
+        &ws,
+        json!({ "status": "creating", "recipe": RECIPE, "books": books, "attempts": 1,
+                "token": token, "names": "de" }),
+    );
+    for book in &books {
+        ws.library()
+            .local_set(OWNER_SCOPE, book, token, Some(book))
+            .unwrap();
+    }
+    let a_q = dr_samples::v3::a_q(&named_in("de")).unwrap();
+    dr_samples::v3::write_book(ws.library(), &a_q).unwrap();
+    assert_eq!(
+        ensure_built_in_with(&ws, &named_in("en")),
+        Outcome::Created {
+            books: books.clone()
+        }
+    );
+    assert_both_on_the_shelf(&ws, &books);
+    assert_eq!(marker(&ws)["names"], "en");
     assert_eq!(marker(&ws)["attempts"], 2);
 }
 

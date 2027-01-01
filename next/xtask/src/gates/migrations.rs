@@ -13,31 +13,49 @@ const DIRS: &[&str] = &["next/crates/dr-store/migrations"];
 /// published, still free to change).
 const PINNED: &[(&str, Option<&str>)] = &[
     // F2's baseline; frozen when the first 0.2 build ships.
-    ("next/crates/dr-store/migrations/0000_baseline.sql", None),
+    (
+        "next/crates/dr-store/migrations/0000_baseline.sql",
+        Some("95ca0b5d31142594fe265e04bcbc88bc732c88d3422f2991cf206b41544fb617"),
+    ),
     (
         "next/crates/dr-store/migrations/0001_import_receipts.sql",
-        None,
+        Some("5f47250f78fc16536c786818278469cd8819ff005fc875ddce8ba0303c64ff40"),
     ),
     (
         "next/crates/dr-store/migrations/0002_history_label_keep.sql",
-        None,
+        Some("71420b3d1d81597a934279906cd355a37e837621aacc82d683b733453a66bd09"),
     ),
-    ("next/crates/dr-store/migrations/0003_ws_journal.sql", None),
-    ("next/crates/dr-store/migrations/0004_local_state.sql", None),
-    ("next/crates/dr-store/migrations/0005_purged_doc.sql", None),
+    (
+        "next/crates/dr-store/migrations/0003_ws_journal.sql",
+        Some("b28136a4823af3c2ecb7dd20d950a5e1dbd1a632d572b9f705bb56a188e76b5d"),
+    ),
+    (
+        "next/crates/dr-store/migrations/0004_local_state.sql",
+        Some("44bf8618b1f11018f8c05824cc6b4bbc0cf709b2c589dda2bffadad430bb80e2"),
+    ),
+    (
+        "next/crates/dr-store/migrations/0005_purged_doc.sql",
+        Some("3fa8de7bb64f3938b425e3da496d792b42eb25716ca9ab24eebfcde78ea973f8"),
+    ),
     (
         "next/crates/dr-store/migrations/0006_reference_by_book.sql",
-        None,
+        Some("c4bb2bd3eb5b2ea1dfef7900b4c71366499eb4e3ea7bb74d167bb2391bec5503"),
     ),
     (
         "next/crates/dr-store/migrations/0007_agent_runtime.sql",
-        None,
+        Some("d4145af7c3967c3c102a519e9714f2fd60cd4c0cfc54db8ebc701b6be0c61d58"),
     ),
-    ("next/crates/dr-store/migrations/0008_local_book.sql", None),
-    ("next/crates/dr-store/migrations/0009_purge_scope.sql", None),
+    (
+        "next/crates/dr-store/migrations/0008_local_book.sql",
+        Some("9680029ed818e1f37f342e323b28972cc10d18e5ca89a218cdbdba3431e94dfe"),
+    ),
+    (
+        "next/crates/dr-store/migrations/0009_purge_scope.sql",
+        Some("833f6de2b48fc9b6a2aef66a43eb71fdfe59f9edbac60463cc15ff37b82d6ae7"),
+    ),
     (
         "next/crates/dr-store/migrations/0010_sync_records.sql",
-        None,
+        Some("c539bc0307dcb6842b05c5931354035664fdc5f90334def961f294ea7990804f"),
     ),
 ];
 

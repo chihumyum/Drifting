@@ -10,17 +10,13 @@ use std::path::{Path, PathBuf};
 
 use android_activity::AndroidApp;
 use dr_app::{OpeningLibrary, library, open_workspace, probe};
-use dr_platform::DeepLinks;
 use dr_platform::crash::CrashConfig;
+use dr_platform::{DeepLinks, Identity};
 use dr_shell::{Services, SettingsFile, ShellInfo};
 use gpui::{App, AppLifecyclePhase};
 
 use crate::system::Android;
 use crate::{activity, files, fonts, text_menu};
-
-// The phone app has no release build: the release identity owns the 0.1
-// client's keychain items and URL scheme.
-const _: () = assert!(!dr_platform::identity::RELEASE_BUILD);
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -58,11 +54,36 @@ fn keep_to_the_apps_folder(files: &Path) {
         std::env::set_var("HOME", files);
         std::env::set_var("XDG_DATA_HOME", files);
         std::env::set_var("TMPDIR", &cache);
+        #[cfg(feature = "debug-bridge")]
+        take_development_switches(files);
+    }
+}
+
+/// Nobody hands an Android app its environment, so a build with the debug
+/// bridge takes the `DRIFTING_` switches a desktop build is started with from
+/// a file in its folder, `files/dev-env`, one `NAME=value` a line.
+///
+/// # Safety
+///
+/// As for `std::env::set_var`.
+#[cfg(feature = "debug-bridge")]
+unsafe fn take_development_switches(files: &Path) {
+    let bridge = files.join("bridge");
+    if let Err(e) = std::fs::create_dir_all(&bridge) {
+        eprintln!("{}: {e}", bridge.display());
+    }
+    // SAFETY: the caller's, for both.
+    unsafe { std::env::set_var("DRIFTING_DEBUG_BRIDGE_DIR", &bridge) };
+    let switches = std::fs::read_to_string(files.join("dev-env")).unwrap_or_default();
+    for (name, value) in switches.lines().filter_map(|line| line.split_once('=')) {
+        if name.starts_with("DRIFTING_") {
+            unsafe { std::env::set_var(name, value) };
+        }
     }
 }
 
 fn run(android: AndroidApp) {
-    let platform = dr_platform::Identity::current();
+    let platform = Identity::current();
     // Inside the app's folder: `files/<instance>`.
     let dirs = dr_platform::AppDirs::for_identity(platform).ok();
     let settings = match &dirs {
@@ -128,15 +149,30 @@ fn run(android: AndroidApp) {
             );
         }
         dr_app::views(platform, dirs.as_ref(), VERSION, cx);
+        tell_of_newer_versions(platform, cx);
         files::init(android.clone(), cx);
         text_menu::init(android.clone(), cx);
         activity::answer_back(android.clone(), cx);
+        activity::follow_networks(&android, cx);
         activity::write_bars_in_the_themes_ink(android, cx);
         save_when_put_away(cx);
+        // F8's debug bridge, in `--features debug-bridge` builds only.
+        #[cfg(feature = "debug-bridge")]
+        dr_debug_bridge::start(cx);
         probe::shell_ready();
         open_workspace(cx);
         cx.activate(true);
     });
+}
+
+/// No store updates the app: it looks for a newer version itself and opens the
+/// page to get it from (`dr_platform::update::page`). A development build has
+/// nowhere to look, and says nothing of it.
+fn tell_of_newer_versions(platform: &'static Identity, cx: &mut App) {
+    let service = dr_view_update::Service::that_opens_a_page(platform, VERSION);
+    if service.updater.is_ok() {
+        dr_view_update::init(service, cx);
+    }
 }
 
 /// Android may end an app it has put away at any moment and tells it nothing:

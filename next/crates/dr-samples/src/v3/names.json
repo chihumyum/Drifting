@@ -1,0 +1,50 @@
+{
+  "zh-TW": {
+    "text_materials": "文字素材",
+    "unaffiliated": "無歸屬",
+    "uncategorized": "未分類",
+    "association": "關聯"
+  },
+  "en": {
+    "text_materials": "Text materials",
+    "unaffiliated": "Unaffiliated",
+    "uncategorized": "Uncategorized",
+    "association": "Association"
+  },
+  "ja": {
+    "text_materials": "テキスト資料",
+    "unaffiliated": "所属なし",
+    "uncategorized": "未分類",
+    "association": "関連"
+  },
+  "ko": {
+    "text_materials": "텍스트 자료",
+    "unaffiliated": "소속 없음",
+    "uncategorized": "미분류",
+    "association": "연관"
+  },
+  "es": {
+    "text_materials": "Materiales de texto",
+    "unaffiliated": "Sin vincular",
+    "uncategorized": "Sin categoría",
+    "association": "Asociación"
+  },
+  "de": {
+    "text_materials": "Textmaterial",
+    "unaffiliated": "Ohne Zuordnung",
+    "uncategorized": "Ohne Kategorie",
+    "association": "Zuordnung"
+  },
+  "fr": {
+    "text_materials": "Ressources texte",
+    "unaffiliated": "Sans appartenance",
+    "uncategorized": "Sans catégorie",
+    "association": "Association"
+  },
+  "pt-BR": {
+    "text_materials": "Materiais de texto",
+    "unaffiliated": "Sem vínculo",
+    "uncategorized": "Sem categoria",
+    "association": "Associação"
+  }
+}

@@ -60,6 +60,10 @@
 - 不进：查到没有新版本、断网、服务器出错、半截下载——这些下次自动会好，全写在设置那一行。
 - 同一个版本的同一种拒绝，一次启动只说一次（服务器上挂着坏包时，不会每 3 小时冒一条）。
 
+### 手机
+
+iPhone 归 App Store。安卓自己发包，没有商店替它升级，所以同一个服务换一种结尾（2027-01-01，`Service::that_opens_a_page`）：查新版的时机、「关于」里那一行、通知都一样，但不下载、不安装，按钮是「前往下载」，在浏览器里打开。读的是另一份清单 `android.json`（`dr-platform` 的 `update/page.rs`），`update.json` 不动。每个 Release 都要带着它，写法见 [phone-android.md](../phone-android.md)「有新版怎么知道」。
+
 ### 更新文件夹
 
 `<新版自己的文件夹>/updates/`（`AppDirs::own`，正式版是 0.1 文件夹旁边的 `cc.drifting.client.v2`）：下好的包（只留最新的一个）、`installed.json`（退出时装了哪个版本和说明，新版读一次就删）、`install-failed.json`（哪个版本没装上、为什么，读一次就删；那个版本已经不比当前新就不说）。新版读到的 `installed.json` 比自己还新，就是安装器没装成，也当没装上说。启动时清掉 `.partial` 和不比当前新的包。正式版不往 0.1 的 `cc.drifting.client` 文件夹里写（F7 第五轮）。
@@ -169,7 +173,7 @@ M39 的反馈对话框改了一行：摘要里的更新状态改用 `dr_view_upd
 1. **macOS 上 App 所在的文件夹写不进去时**（标准用户、`/Applications` 属于管理员）：旧版会弹 AppleScript 要管理员密码；这里不弹，记下来，下次打开时在通知中心说没装上。要不要跟旧版一样弹（在退出时、App 已藏起来以后弹框比较突兀），作者定。F7 待协调 2 里同一个问题。
 2. **Windows**：本机没有 Windows，退出时启动安装器（不带 `/R`）、「重启以更新」带 `/R` 只有单元测试，没有在真机上跑过；安装器本身的升级路径在 CI 的 `check-windows-installer.ps1` 里测过（第一轮）。
 3. **M39（反馈）**：摘要里的更新状态已经接上（`dr_view_update::snapshot`）；同步那一半还等同步模块。设置 › 本地数据「复制摘要」用的是外壳自己的简短摘要，没有更新状态，和 M39 待协调 5 一起改。
-4. **发布（作者）**：正式构建要编进 `DRIFTING_UPDATER_PUBLIC_KEY`（发布工作流的 `vars`），不然正式版也不查更新；工作流 `next/script/release-next.draft.yml` 第五轮写全了，缺这个变量时直接失败，还没挪进 `.github/workflows`（[release-handover.md](../release-handover.md)）。
+4. **发布（作者）**：正式构建要编进 `DRIFTING_UPDATER_PUBLIC_KEY`（发布工作流的 `vars`），不然正式版也不查更新；工作流 `.github/workflows/release-next.yml` 缺这个变量时直接失败（[release-handover.md](../release-handover.md)）。
 5. **界面截图**：设置「关于」里这一行和通知中心的「重启以更新」还没在真窗口里截图给作者看。
 6. **换包能不能更快**：现在退出时才解压（负载高时 3 秒）。可以挪到下载验签之后，先在包旁边解好（隐藏文件夹），退出时只剩两次改名（毫秒级）；代价是包旁边多一个临时文件夹、崩溃后要清理、App 被挪走时要作废。要不要做，看真机上 ⌘Q 后进程多留一两秒是否碍事。
 

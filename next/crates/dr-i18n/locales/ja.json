@@ -272,6 +272,9 @@
     "trashEmpty": "最近削除したプロジェクトはありません。",
     "trashSub": "プロジェクトはここに 30 日間保管され、その後完全に削除されます。"
   },
+  "appUpdatePage": {
+    "open": "ダウンロード"
+  },
   "auth": {
     "back": "戻る",
     "backToSignIn": "ログインへ戻る",
@@ -634,7 +637,7 @@
           "duplicate_act_boundary": "始点が同じ幕は、旧版のとおりそのままインポートしました",
           "duplicate_history_value_for_template_field": "履歴スナップショットで同じ名前の項目に値が複数あるときは、最初の値をその項目に入れ、残りはキーと値として残しました",
           "duplicate_value_for_template_field": "同じ名前の項目に値が複数あるときは、最初の値をその項目に入れ、残りはキーと値として残しました",
-          "element_missing_category": "カテゴリのない（またはカテゴリが削除された）要素は、旧版と同じく「要素」の下の「未分类」に入れました",
+          "element_missing_category": "カテゴリのない（またはカテゴリが削除された）要素は、旧版と同じく「要素」の下の「未分類」に入れました",
           "entity_link_dropped": "どの項目も指さないリンクは外し、文字は残しました",
           "fallback": "そのままインポートし、インポート記録に残しました",
           "history_preview_missing": "プレビューのない履歴スナップショットは取り出せないため、スキップしました",
@@ -714,6 +717,18 @@
         "no_space": "ディスクの空き容量が足りず、インポートを終えられませんでした。空きを作ってから、もう一度インポートしてください。",
         "not_a_library": "このフォルダに Drifting 0.1 のライブラリはありません。",
         "other": "インポートを終えられませんでした。旧版のライブラリはそのままです。もう一度インポートできます。"
+      },
+      "image_record": {
+        "extra": "追加の指示：{{value}}",
+        "made_at": "生成日時：{{value}}",
+        "model": "モデル：{{value}}",
+        "portrait_of": "もとは「{{name}}」の立ち絵",
+        "portrait_of_id": "もとは要素 {{id}} の立ち絵",
+        "prompt": "プロンプト：{{value}}",
+        "replaced_at": "差し替え日時：{{value}}",
+        "style": "スタイル：{{value}}",
+        "subject": "主題：{{value}}",
+        "target": "生成対象：{{value}}"
       },
       "notice": {
         "carry_on": "インポートを再開",

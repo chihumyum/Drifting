@@ -5,7 +5,7 @@ name: Release
 # updater offers (docs/releasing.md).
 on:
   push:
-    tags: ['v*']
+    tags: ['v0.1.*']
 
 permissions:
   contents: read

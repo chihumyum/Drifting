@@ -1,0 +1,22 @@
+{
+  "agentPanel": {
+    "onboarding": {
+      "saveFailed": "키를 Android 키 저장소에 저장할 수 없습니다."
+    }
+  },
+  "settings": {
+    "agent": {
+      "extensions": {
+        "secretHint": "비밀 값은 Android 키 저장소에만 저장됩니다. 기존 값을 유지하려면 비워 두세요."
+      }
+    },
+    "codexSubscription": {
+      "failure": {
+        "storage_failed": "로그인 정보를 Android 키 저장소에 저장할 수 없습니다."
+      }
+    },
+    "update": {
+      "channel_desc": "Android 11 이상"
+    }
+  }
+}

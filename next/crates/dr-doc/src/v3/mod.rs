@@ -36,8 +36,9 @@ pub use novel::{
     NOVEL_PROJECT_TEMPLATE_ID, NOVEL_PROJECT_TEMPLATE_NAME, NOVEL_PROJECT_TEMPLATE_VERSION,
     NovelRootEntries, TPL_ACT_TRACK, act_track_template, apply_novel_project_template,
     apply_novel_project_template_with, apply_project_template, find_novel_roots,
-    novel_project_template, novel_project_template_source, novel_project_template_value,
-    novel_project_template_value_in, novel_project_template_with, novel_project_templates,
+    novel_project_template, novel_project_template_in, novel_project_template_source,
+    novel_project_template_value, novel_project_template_value_in, novel_project_template_with,
+    novel_project_templates,
 };
 pub use raw::raw_document_state;
 pub use read::{

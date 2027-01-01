@@ -360,6 +360,14 @@ fn follow_foreground(runtime: &Arc<SyncRuntime>, cx: &mut App) {
         .detach();
 }
 
+/// The phone's system says there is a network, or another one than before:
+/// what waits for one is tried now. Nothing says so on the desktop.
+pub fn network_is_back(cx: &App) {
+    if let Some(sup) = cx.try_global::<Supervisor>() {
+        sup.runtime.network_is_back();
+    }
+}
+
 fn retry_action_callback() -> MarkActionCallback {
     Rc::new(|_window, cx| {
         trigger_manual_retry(cx);

@@ -3,10 +3,10 @@
 <plist version="1.0">
 <dict>
 	<key>application-identifier</key>
-	<string>cc.drifting.next.dev</string>
+	<string>%BUNDLE_ID%</string>
 	<key>keychain-access-groups</key>
 	<array>
-		<string>cc.drifting.next.dev</string>
+		<string>%BUNDLE_ID%</string>
 	</array>
 </dict>
 </plist>

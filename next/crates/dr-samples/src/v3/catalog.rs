@@ -15,6 +15,7 @@ use dr_model::kind::*;
 use dr_model::pos::PosKey;
 use dr_model::v3::*;
 
+use super::names::Names;
 use super::*;
 
 /// The left-bar tab an import gives the 「文本素材」 level (one per book, so a
@@ -27,8 +28,12 @@ pub(crate) fn invalid(message: impl Into<String>) -> DocError {
 
 /// The mapping's required templates. Unused built-in entry templates are
 /// harmless, but default category entries must never be added on import.
-fn templates(source: &BookView<'_>, manuscript: &EntryId) -> Result<Vec<EntryTemplate>> {
-    let mut all = novel_project_templates();
+fn templates(
+    source: &BookView<'_>,
+    manuscript: &EntryId,
+    names: &Names,
+) -> Result<Vec<EntryTemplate>> {
+    let mut all = names.templates();
     let base_element = all
         .iter()
         .find(|t| t.id.as_str() == TPL_ELEMENT)
@@ -460,9 +465,9 @@ struct Roots {
     narrative_view: TimelineViewId,
 }
 
-fn roots(txn: &mut BookTxnV3<'_>) -> Result<Roots> {
+fn roots(txn: &mut BookTxnV3<'_>, names: &Names, ids: NovelRootEntries) -> Result<Roots> {
     if txn.view().entries_raw().is_empty() {
-        let ids = apply_novel_project_template(txn)?;
+        apply_project_template(txn, &names.novel)?;
         return Ok(Roots {
             manuscript: ids.manuscript,
             ideas: ids.ideas,
@@ -651,7 +656,10 @@ pub fn sync_catalog_with_relation_times(
     if !pending.is_empty() {
         return Err(invalid(format!("unresolved mapping: {pending:?}")));
     }
-    let roots = roots(txn)?;
+    // The template's own ids go into a new book only.
+    let ids = NovelRootEntries::new();
+    let names = Names::of(&ids, choices.names.as_deref());
+    let roots = roots(txn, &names, ids)?;
     let meta = source.meta();
     txn.meta()
         .name(&meta.name)?
@@ -659,12 +667,12 @@ pub fn sync_catalog_with_relation_times(
         .created_at(meta.created_at)?
         .deleted_at(meta.deleted_at)?;
     txn.project()
-        .source(Some(&novel_project_template_source()))?
+        .source(names.novel.project.source.as_ref())?
         .book(Some(&ProjectBook {
             word_target_set: meta.word_target_set,
             daily_word_target_set: meta.daily_word_target_set,
         }))?;
-    for template in templates(source, &roots.manuscript)? {
+    for template in templates(source, &roots.manuscript, &names)? {
         // The 幕 template comes with the novel templates; one the book
         // already has is kept as it is, as before it came with them.
         if template.id.as_str() == TPL_ACT_TRACK && txn.view().template(&template.id).is_some() {
@@ -690,7 +698,7 @@ pub fn sync_catalog_with_relation_times(
             .find(|e| {
                 e.parent.as_ref() == Some(&roots.storylines)
                     && e.template.as_ref() == Some(&tid(TPL_STORYLINE))
-                    && e.title == "未归属"
+                    && e.title == names.adapted.unaffiliated
                     && !storylines.iter().any(|s| s.id.as_str() == e.id.as_str())
                     && !categories.iter().any(|c| c.id.as_str() == e.id.as_str())
                     && ![
@@ -715,7 +723,7 @@ pub fn sync_catalog_with_relation_times(
             .find(|e| {
                 e.parent.is_none()
                     && e.template.as_ref() == Some(&tid(TPL_GROUP))
-                    && e.title == "文本素材"
+                    && e.title == names.adapted.text_materials
                     && ![
                         &roots.manuscript,
                         &roots.ideas,
@@ -731,10 +739,14 @@ pub fn sync_catalog_with_relation_times(
     });
     let node_ids = nodes.iter().map(|n| eid(n.id.as_str())).collect();
     let mut entries = Entries::new(txn, &existing, node_ids);
-    entries.put(&roots.manuscript, None, "书稿", &tid(TPL_MANUSCRIPT))?;
-    entries.put(&roots.ideas, None, "构想", &tid(TPL_IDEAS))?;
-    entries.put(&roots.elements, None, "要素", &tid(TPL_ELEMENTS))?;
-    entries.put(&roots.storylines, None, "故事线", &tid(TPL_STORYLINES))?;
+    let title = names.root(TPL_MANUSCRIPT);
+    entries.put(&roots.manuscript, None, title, &tid(TPL_MANUSCRIPT))?;
+    let title = names.root(TPL_IDEAS);
+    entries.put(&roots.ideas, None, title, &tid(TPL_IDEAS))?;
+    let title = names.root(TPL_ELEMENTS);
+    entries.put(&roots.elements, None, title, &tid(TPL_ELEMENTS))?;
+    let title = names.root(TPL_STORYLINES);
+    entries.put(&roots.storylines, None, title, &tid(TPL_STORYLINES))?;
     // Merge act boundaries and root chapters in reading order. Chapters
     // before the first act remain before that act on the manuscript tree.
     let mut manuscript: Vec<(Option<f64>, bool, String)> = acts
@@ -867,14 +879,14 @@ pub fn sync_catalog_with_relation_times(
             .find(|e| {
                 e.parent.as_ref() == Some(&roots.elements)
                     && e.template.as_ref() == Some(&tid(TPL_CATEGORY))
-                    && e.title == UNCATEGORIZED
+                    && e.title == names.adapted.uncategorized
                     && !categories.iter().any(|c| c.id.as_str() == e.id.as_str())
             })
             .map_or_else(EntryId::new_v7, |e| e.id.clone());
         let w = entries.put(
             &id,
             Some(&roots.elements),
-            UNCATEGORIZED,
+            &names.adapted.uncategorized,
             &tid(TPL_CATEGORY),
         )?;
         w.overrides(&LevelSettingsOverride {
@@ -916,12 +928,17 @@ pub fn sync_catalog_with_relation_times(
         entries.put(
             unaffiliated,
             Some(&roots.storylines),
-            "未归属",
+            &names.adapted.unaffiliated,
             &tid(TPL_STORYLINE),
         )?;
     }
     if let Some(text_root) = &text_materials_root {
-        let w = entries.put(text_root, None, "文本素材", &tid(TPL_GROUP))?;
+        let w = entries.put(
+            text_root,
+            None,
+            &names.adapted.text_materials,
+            &tid(TPL_GROUP),
+        )?;
         w.overrides(&LevelSettingsOverride {
             default_template: Some(Some(tid(TPL_NOTE))),
             format_shortcuts: Some(FormatShortcuts::Notes),
@@ -1002,7 +1019,8 @@ pub fn sync_catalog_with_relation_times(
         .into_iter()
         .find(|v| v.id == roots.narrative_view);
     let view = txn.timeline_view(&roots.narrative_view)?;
-    view.name("叙事时间线")?.pos(Some(&PosKey::first()))?;
+    view.name(&names.novel.views[0].name)?
+        .pos(Some(&PosKey::first()))?;
     // This version's memberships, places and pins; the ones the last version
     // had and this one does not are removed below.
     let mut members: BTreeSet<(EntryId, EntryId)> = BTreeSet::new();
@@ -1208,13 +1226,9 @@ pub fn sync_catalog_with_relation_times(
     for pin in pins.values() {
         view.put_pin(pin)?;
     }
-    copy_rest(txn, source, choices, lines, relation_times)?;
+    copy_rest(txn, source, choices, &names, lines, relation_times)?;
     Ok(())
 }
-
-/// The level 0.1 shows elements without a category under: its own wording
-/// (`leftSidebar.uncategorized`), as 「未归属」 and 「文本素材」 are.
-pub const UNCATEGORIZED: &str = "未分类";
 
 /// The element groups (0.1's `group_name`) under one category level.
 fn element_groups(
@@ -1304,6 +1318,7 @@ fn copy_rest(
     txn: &mut BookTxnV3<'_>,
     source: &BookView<'_>,
     choices: &MappingChoices,
+    built_in: &Names,
     lines: &ProjectedLines,
     relation_times: &BTreeMap<&str, i64>,
 ) -> Result<()> {
@@ -1425,7 +1440,8 @@ fn copy_rest(
         }
         Some(new)
     };
-    const ASSOCIATION_NAME: &str = "关联";
+    let association = &built_in.adapted.association;
+    let normalized = dr_model::shared::normalize_relation_type_name(association);
     let mut directions = BTreeMap::new();
     let mut built_in_types = BTreeSet::new();
     let mut association_type = None;
@@ -1439,7 +1455,7 @@ fn copy_rest(
             _ => RelationDirection::Directed,
         };
         directions.insert(rt.id.clone(), direction);
-        if rt.normalized_name == ASSOCIATION_NAME {
+        if rt.normalized_name == normalized {
             association_type = Some(rt.id.clone());
         }
         txn.relation_type(&rt.id)?
@@ -1492,11 +1508,11 @@ fn copy_rest(
                     .view()
                     .relation_types_raw()
                     .into_iter()
-                    .find(|t| t.normalized_name == ASSOCIATION_NAME)
+                    .find(|t| t.normalized_name == normalized)
                     .map_or_else(RelationTypeId::new_v7, |t| t.id);
                 let direction = RelationDirection::Directed;
                 txn.relation_type(&id)?
-                    .name(ASSOCIATION_NAME)?
+                    .name(association)?
                     .description(&LinkedText::default())?
                     .direction(direction)?;
                 directions.insert(id.clone(), direction);

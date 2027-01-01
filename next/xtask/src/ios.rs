@@ -37,8 +37,12 @@ pub const TARGET: &str = "aarch64-apple-ios-sim";
 pub const PHONE_TARGET: &str = "aarch64-apple-ios";
 /// The home screen's, 60 points at both densities a phone has.
 const ICONS: [&str; 2] = ["AppIcon60x60@2x.png", "AppIcon60x60@3x.png"];
-/// The oldest iOS GPUI's backend supports, `MinimumOSVersion` in Info.plist.
-pub const MINIMUM_IOS: &str = "15.0";
+/// The oldest iOS that has all we call (the menu over text is iOS 16's),
+/// `MinimumOSVersion` in Info.plist.
+pub const MINIMUM_IOS: &str = "16.0";
+/// The rest of the development identity (dr-platform's `DEVELOPMENT`).
+const APP_NAME: &str = "Drifting Next";
+const URL_SCHEME: &str = "drifting-next-dev";
 /// The simulator used when `--device` names none.
 pub const DEFAULT_DEVICE: &str = "iPhone 17 Pro";
 /// The simctl that comes installed with Xcode's simulators, called by its
@@ -147,7 +151,7 @@ impl Options {
             "target/ios"
         })
         .join(self.profile_dir())
-        .join("Drifting Next.app")
+        .join(format!("{APP_NAME}.app"))
     }
 
     /// Where the bridge and its client meet: short enough for a socket's
@@ -215,11 +219,15 @@ pub fn choose(devices: &[Device], wanted: Option<&str>) -> Result<Device, String
     })
 }
 
-/// `app/drifting-ios/Info.plist` with the build's own values.
+/// `app/drifting-ios/Info.plist` with the development identity and the
+/// build's own values.
 pub fn info_plist(template: &str, version: &str, build: &str, commit: &str, phone: bool) -> String {
     // CFBundleShortVersionString takes digits and dots only.
     let short = version.split('-').next().unwrap_or(version);
     template
+        .replace("%BUNDLE_ID%", DEV_BUNDLE_ID)
+        .replace("%APP_NAME%", APP_NAME)
+        .replace("%URL_SCHEME%", URL_SCHEME)
         .replace("%SHORT_VERSION%", short)
         .replace("%BUILD_NUMBER%", build)
         .replace("%COMMIT%", commit)
@@ -322,6 +330,14 @@ fn build(root: &Path, next: &Path, o: &Options) -> Result<PathBuf, String> {
         let from = crate_dir.join("icons").join(icon);
         std::fs::copy(&from, app.join(icon)).map_err(io(&from))?;
     }
+    // What iOS asks the author with, in every language, and the privacy
+    // manifest.
+    run_step(
+        "copying the resources",
+        Command::new("ditto")
+            .arg(crate_dir.join("resources"))
+            .arg(&app),
+    )?;
     // dr-ui looks in `fonts` next to the executable. They are built, not
     // committed; the script says how when they are missing.
     run_step(
@@ -647,10 +663,23 @@ mod tests {
         let template = std::fs::read_to_string(dir.join("Info.plist")).unwrap();
         let version = version_of(&dir.join("Cargo.toml")).unwrap();
         let plist = info_plist(&template, &version, "42", "0123abcd", false);
-        assert!(!plist.contains('%') || !plist.contains("%<"), "{plist}");
+        assert!(
+            !plist.contains("%<") && !plist.contains("<string>%"),
+            "{plist}"
+        );
         assert!(plist.contains(&format!("<string>{MINIMUM_IOS}</string>")));
         assert!(plist.contains("<string>iPhoneSimulator</string>"));
-        assert!(plist.contains(&format!("<string>{DEV_BUNDLE_ID}</string>")));
+        let dev = dr_platform::identity::DEVELOPMENT;
+        assert_eq!(
+            (DEV_BUNDLE_ID, APP_NAME, URL_SCHEME),
+            (dev.bundle_id, dev.product_name, dev.url_scheme)
+        );
+        for name in [DEV_BUNDLE_ID, APP_NAME, URL_SCHEME] {
+            assert!(
+                plist.contains(&format!("<string>{name}</string>")),
+                "{name}"
+            );
+        }
         let phone = info_plist(&template, &version, "42", "0123abcd", true);
         assert!(phone.contains("<string>iPhoneOS</string>"));
         assert!(plist.contains("<string>AppIcon60x60</string>"));

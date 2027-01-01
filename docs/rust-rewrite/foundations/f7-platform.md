@@ -19,7 +19,7 @@
 | 外部 Agent 的命令行 | 新程序认旧版写进 Codex、Claude Code 配置里的 `drifting --mcp --connection <文件>`，在入口最先分流，不开窗口、不拿单实例锁 | M32 实现桥接（发 GPUI 版的前提） |
 | 设备身份（第二轮） | 应用打开库时带上这台设备的身份（和旧版同一个身份文件，换了机器算新设备），写作日真正存下来；开发 profile 各有一份 | — |
 | 反馈与崩溃跟进（第二轮，M39） | 反馈对话框，可附脱敏诊断摘要，走旧版的接口；崩溃后通知中心里点「上次出了故障」问一句；没有服务时交给邮件程序。脱敏规则补全成旧版的整套。第三轮：多行写话框，✕ 总能关、写了字点雾不关，和旧版一样。第四轮：摘要里的更新状态接上了 M42。2026-11-21：摘要里的同步状态接上了 M36 的同步运行时，登录了、在同步的书库不再报「本机库」；每个字段从哪来、哪些留旧版默认值，见 [m39-feedback.md 的「摘要里的同步」](../modules/m39-feedback.md#摘要里的同步2026-11-21) | 登录会话（见 [m39-feedback.md](../modules/m39-feedback.md) 待协调） |
-| 发布流水线 | 第五轮写全了：`next/script/release-next.draft.yml`，挪进 `.github/workflows` 就会跑 | 作者配密钥、定几件事、按 [release-handover.md](../release-handover.md) 的顺序发 |
+| 发布流水线 | `.github/workflows/release-next.yml`，推 `v*` 标签就跑（`v0.1.*` 除外，那是 0.1 的） | 按 [release-handover.md](../release-handover.md) 的顺序发 |
 
 **最要紧的三个发现**：
 
@@ -370,7 +370,7 @@ CI（`next.yml` 的 Windows 任务，`script/check-windows-installer.ps1`）：�
 
 ## 发布流水线
 
-`release.yml` 是为 Tauri 写的，不动。新版的工作流是 `next/script/release-next.draft.yml`，第五轮写全了，放在 `.github/workflows` 外面，GitHub 不会跑它；挪进去（`release-next.yml`）就会跑，挪的同时 `release.yml` 改成只认 `v0.1.*` 标签（[release-handover.md](../release-handover.md) 第 5 步）。推 `v<版本>` 标签以后：verify（`script/check-release` 查标签、版本号不小于 0.2.0、发布说明、动作都钉到提交；查 0.1 最后一版的 Release 已发布、不是预发布、不带 `update.json`；全套检查）→ macOS（装 Metal Toolchain、导入证书、`bundle-mac --dist --precompiled-shaders --release-identity`、`check-binary --release-identity --precompiled-shaders`、hardened runtime 签名、公证并 staple、`package-mac` 从 staple 过的包出 DMG 和更新包、DMG 签名公证、核验、minisign 签更新包、上传 `.dSYM`、算好 `update.json` 的 Mac 那一段（先存为工作流产物，不进草稿）、带上 `DRIFTING_LAST_V1_TAG` 那个 Release 的 `latest.json` 并核对它的版本和地址、建草稿）→ Windows 两个架构（`bundle-windows.ps1 -ReleaseIdentity`、`check-binary --release-identity`、minisign 签名、上传 PDB、在构建机上装一遍开 20 秒）→ 三个平台都好了，合成 `update.json`、核对正好 `darwin-aarch64`、`windows-x86_64`、`windows-aarch64` 三个键，先传安装包、再传 `update.json`。它沿用 `release.yml` 的全部变量和密钥，新加 `vars.DRIFTING_LAST_V1_TAG`，Sentry 的四项可以不填（不填就不发崩溃、不传符号，工作流只警告）；整张表在文件开头。actionlint（带 shellcheck）通过。
+`release.yml` 是为 Tauri 写的，只认 `v0.1.*` 标签。新版的工作流是 `.github/workflows/release-next.yml`，认其余的 `v*` 标签（2027-01-01 挪进来的，之前放在 `next/script` 里不跑）。推 `v<版本>` 标签以后：verify（`script/check-release` 查标签、版本号不小于 0.2.0、发布说明、动作都钉到提交；查 0.1 最后一版的 Release 已发布、不是预发布、不带 `update.json`；全套检查）→ macOS（装 Metal Toolchain、导入证书、`bundle-mac --dist --precompiled-shaders --release-identity`、`check-binary --release-identity --precompiled-shaders`、hardened runtime 签名、公证并 staple、`package-mac` 从 staple 过的包出 DMG 和更新包、DMG 签名公证、核验、minisign 签更新包、上传 `.dSYM`、算好 `update.json` 的 Mac 那一段（先存为工作流产物，不进草稿）、带上 `DRIFTING_LAST_V1_TAG` 那个 Release 的 `latest.json` 并核对它的版本和地址、建草稿）→ Windows 两个架构（`bundle-windows.ps1 -ReleaseIdentity`、`check-binary --release-identity`、minisign 签名、上传 PDB、在构建机上装一遍开 20 秒）→ 三个平台都好了，合成 `update.json`、核对正好 `darwin-aarch64`、`windows-x86_64`、`windows-aarch64` 三个键，先传安装包、再传 `update.json`。它沿用 `release.yml` 的全部变量和密钥，新加 `vars.DRIFTING_LAST_V1_TAG`，Sentry 的四项可以不填（不填就不发崩溃、不传符号，工作流只警告）；整张表在文件开头。actionlint（带 shellcheck）通过。
 
 ## 发版前必须由作者做的事
 

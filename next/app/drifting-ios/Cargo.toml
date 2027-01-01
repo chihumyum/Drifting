@@ -4,7 +4,7 @@
 # Design: docs/rust-rewrite/phone-ios.md.
 [package]
 name = "drifting-ios"
-version = "0.2.0-dev"
+version = "0.2.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -16,6 +16,9 @@ default = ["runtime-shaders"]
 # As on the desktop: GPUI compiles its Metal shaders when the first window
 # opens, so a build needs no Metal Toolchain.
 runtime-shaders = ["gpui_platform/runtime_shaders"]
+# The release client's identity (dr-platform's `RELEASE`), as on the desktop:
+# off in every build but `script/release-ios`'s.
+release-identity = ["dr-platform/release-identity"]
 # F8's debug bridge (`cargo xtask ios --debug-bridge`). Development builds
 # only; `cargo xtask check` (gate `debug-bridge`) keeps it out of the
 # default features. Without the desktop's in-app screenshots, which need

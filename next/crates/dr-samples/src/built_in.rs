@@ -85,11 +85,30 @@ struct Marker {
     token: Option<String>,
     #[serde(default)]
     attempts: u32,
+    /// The interface language they were laid out in ([`MappingChoices::names`]):
+    /// what they are compared with to tell whether anybody wrote in them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    names: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     reason: Option<String>,
     /// How long the created samples took, for diagnostics.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     duration_ms: Option<u64>,
+}
+
+impl Marker {
+    fn new(status: Status, attempts: u32) -> Self {
+        Self {
+            status,
+            recipe: RECIPE.into(),
+            books: Vec::new(),
+            token: None,
+            attempts,
+            names: None,
+            reason: None,
+            duration_ms: None,
+        }
+    }
 }
 
 /// One run at a time in this process (a second caller waits, then finds
@@ -119,35 +138,38 @@ pub fn clear_interrupted(lib: &Library) {
     if marker.status != Status::Creating {
         return;
     }
-    let choices = MappingChoices::default();
-    let samples = std::panic::catch_unwind(|| {
-        Ok::<_, dr_doc::DocError>([
-            crate::v3::pride_and_prejudice(&choices)?,
-            crate::v3::a_q(&choices)?,
-        ])
-    });
-    let cleared = match samples {
-        Ok(Ok(samples)) => clear_claim(lib, &marker, &samples),
-        Ok(Err(e)) => Err(e.to_string()),
-        Err(_) => Err("sample recipe panicked".into()),
-    };
-    if let Err(e) = cleared {
+    if let Err(e) = clear_claim(lib, &marker) {
         log::warn!("the interrupted built-in samples could not be removed: {e}");
+    }
+}
+
+/// How the samples `marker` tells of were laid out.
+fn choices_of(marker: Option<&Marker>) -> MappingChoices {
+    MappingChoices {
+        names: marker.and_then(|m| m.names.clone()),
+        ..MappingChoices::default()
     }
 }
 
 /// The attempt `marker` claimed never finished: what it wrote goes, and the
 /// next attempt may begin.
-fn clear_claim(lib: &Library, marker: &Marker, samples: &[SampleBookV3]) -> Result<(), String> {
-    cleanup_creating_marker(lib, marker, samples)?;
+fn clear_claim(lib: &Library, marker: &Marker) -> Result<(), String> {
+    let choices = choices_of(Some(marker));
+    let samples = std::panic::catch_unwind(|| {
+        Ok::<_, dr_doc::DocError>([
+            crate::v3::pride_and_prejudice(&choices)?,
+            crate::v3::a_q(&choices)?,
+        ])
+    })
+    .map_err(|_| "sample recipe panicked".to_owned())?
+    .map_err(|e| e.to_string())?;
+    cleanup_creating_marker(lib, marker, &samples)?;
     write_marker(
         lib,
-        Status::Failed,
-        &[],
-        None,
-        marker.attempts,
-        Some("interrupted attempt cleaned up".into()),
-        None,
+        &Marker {
+            reason: Some("interrupted attempt cleaned up".into()),
+            ..Marker::new(Status::Failed, marker.attempts)
+        },
     )
 }
 
@@ -224,7 +246,7 @@ pub fn ensure_built_in_with(ws: &Workspace, choices: &MappingChoices) -> Outcome
     }
     if let Some(m) = &marker
         && m.status == Status::Creating
-        && let Err(error) = clear_claim(lib, m, &samples)
+        && let Err(error) = clear_claim(lib, m)
     {
         return Outcome::Failed { error, attempts };
     }
@@ -242,24 +264,26 @@ pub fn ensure_built_in_with(ws: &Workspace, choices: &MappingChoices) -> Outcome
     // The claim names every book and a unique attempt token before any
     // document is written, so a later launch only removes partial documents
     // stamped by this attempt.
-    if let Err(error) = write_marker(
-        lib,
-        Status::Creating,
-        &books,
-        Some(&token),
-        attempts,
-        None,
-        None,
-    ) {
+    let claim = Marker {
+        books: books.clone(),
+        token: Some(token.clone()),
+        names: choices.names.clone(),
+        ..Marker::new(Status::Creating, attempts)
+    };
+    if let Err(error) = write_marker(lib, &claim) {
         return Outcome::Failed {
             error,
             attempts: attempts - 1,
         };
     }
     let result = write_all(lib, &books, &samples, &token).and_then(|()| {
-        let ms = started.elapsed().as_millis() as u64;
-        write_marker(lib, Status::Created, &books, None, attempts, None, Some(ms))
-            .map_err(Failure::Error)
+        let created = Marker {
+            status: Status::Created,
+            token: None,
+            duration_ms: Some(started.elapsed().as_millis() as u64),
+            ..claim.clone()
+        };
+        write_marker(lib, &created).map_err(Failure::Error)
     });
     match result {
         Ok(()) => {
@@ -290,12 +314,10 @@ pub fn ensure_built_in_with(ws: &Workspace, choices: &MappingChoices) -> Outcome
                     if cleaned.is_ok()
                         && let Err(e) = write_marker(
                             lib,
-                            Status::Failed,
-                            &[],
-                            None,
-                            attempts,
-                            Some(error.clone()),
-                            None,
+                            &Marker {
+                                reason: Some(error.clone()),
+                                ..Marker::new(Status::Failed, attempts)
+                            },
                         )
                     {
                         log::warn!("could not record the failed built-in samples: {e}");
@@ -365,12 +387,13 @@ fn has_content(lib: &Library) -> Result<bool, String> {
     Ok(purged.iter().any(|d| d.kind == "book"))
 }
 
-/// The built-in samples in `lib` that are exactly as this build lays them out: nobody
-/// wrote a word in them, though the App may have had them open. A sample an earlier build laid out otherwise is not one of them.
+/// The built-in samples in `lib` that are exactly as this build lays them out
+/// in the language they were written in: nobody wrote a word in them, though the App may have had them open. A sample an earlier build laid out otherwise is not one of them.
 pub fn untouched(lib: &Library) -> Result<Vec<String>, String> {
-    let choices = MappingChoices::default();
+    let books = crate::book_ids();
+    let choices = choices_of(read_marker(lib, &books).ok().flatten().as_ref());
     let mut untouched = Vec::new();
-    for (book, source) in crate::book_ids().into_iter().zip([
+    for (book, source) in books.into_iter().zip([
         crate::pride_and_prejudice as fn() -> dr_doc::Result<crate::SeededBook>,
         crate::a_q,
     ]) {
@@ -457,15 +480,11 @@ fn discard_book(lib: &Library, book: &str) -> Result<(), String> {
 }
 
 fn skip(lib: &Library, reason: &str, attempts: u32) -> Outcome {
-    if let Err(e) = write_marker(
-        lib,
-        Status::Skipped,
-        &[],
-        None,
-        attempts,
-        Some(reason.into()),
-        None,
-    ) {
+    let marker = Marker {
+        reason: Some(reason.into()),
+        ..Marker::new(Status::Skipped, attempts)
+    };
+    if let Err(e) = write_marker(lib, &marker) {
         log::warn!("could not record the skipped built-in samples: {e}");
     }
     Outcome::Skipped {
@@ -503,25 +522,8 @@ fn read_marker(lib: &Library, known_books: &[String]) -> Result<Option<Marker>, 
     Ok(Some(marker))
 }
 
-fn write_marker(
-    lib: &Library,
-    status: Status,
-    books: &[String],
-    token: Option<&str>,
-    attempts: u32,
-    reason: Option<String>,
-    duration_ms: Option<u64>,
-) -> Result<(), String> {
-    let marker = Marker {
-        status,
-        recipe: RECIPE.into(),
-        books: books.to_vec(),
-        token: token.map(str::to_owned),
-        attempts,
-        reason,
-        duration_ms,
-    };
-    let value = serde_json::to_string(&marker).map_err(|e| e.to_string())?;
+fn write_marker(lib: &Library, marker: &Marker) -> Result<(), String> {
+    let value = serde_json::to_string(marker).map_err(|e| e.to_string())?;
     lib.local_set(MARKER_SCOPE, MARKER_KEY, &value, None)
         .map_err(|e| e.to_string())
 }

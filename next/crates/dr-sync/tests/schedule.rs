@@ -491,6 +491,81 @@ fn it_asks_again_when_the_service_says_and_not_before() {
     until("the upload", || server.stored_object_count() == 2);
 }
 
+/// One try, and then none for an hour.
+fn one_try() -> SyncScheduleConfig {
+    SyncScheduleConfig {
+        initial_backoff: Duration::from_secs(3600),
+        max_backoff: Duration::from_secs(3600),
+        ..patient()
+    }
+}
+
+fn failed(running: &Running) -> bool {
+    running.runtime.snapshot().consecutive_backoff_failures > 0
+}
+
+/// Off the network a phone waits longer and longer between tries. Taken up
+/// again, or told that there is a network, it does not sit out what is left
+/// of the wait.
+#[test]
+fn in_front_again_it_does_not_sit_out_the_wait_for_the_network() {
+    let server = FakeSyncServer::start(TOKEN);
+    let a = Running::start(&server, one_try());
+    server.set_offline(true);
+    a.device.write("doc:one", "一。");
+    until("the failure", || failed(&a));
+    a.runtime.set_foreground(false);
+    server.set_offline(false);
+    a.runtime.set_foreground(true);
+    until("the upload", || server.stored_object_count() == 1);
+    until("the end of the cycle", || !failed(&a));
+
+    server.set_offline(true);
+    a.device.write("doc:two", "二。");
+    until("the failure", || failed(&a));
+    server.set_offline(false);
+    a.runtime.network_is_back();
+    until("the upload", || server.stored_object_count() == 2);
+}
+
+/// The wait a failing service asked for is another matter.
+#[test]
+fn in_front_again_it_still_waits_for_a_service_that_fails() {
+    let server = FakeSyncServer::start(TOKEN);
+    let a = Running::start(&server, one_try());
+    listening(&server);
+    server.set_forced_status_error(Some(503));
+    a.device.write("doc:one", "一。");
+    until("the refusal", || failed(&a));
+    a.runtime.set_foreground(false);
+    server.set_forced_status_error(None);
+    a.runtime.set_foreground(true);
+    a.runtime.network_is_back();
+    sleep(Duration::from_millis(300));
+    assert_eq!(server.stored_object_count(), 0);
+}
+
+/// News that come while a failed cycle waits for its next try stay unread
+/// until then. They are not asked for over and over meanwhile.
+#[test]
+fn news_during_the_wait_after_a_failure_are_asked_for_once() {
+    let server = FakeSyncServer::start(TOKEN);
+    let a = Running::start(&server, one_try());
+    listening(&server);
+    server.set_forced_status_error(Some(503));
+    a.device.write("doc:one", "甲写的。");
+    until("the refusal", || failed(&a));
+    server.set_forced_status_error(None);
+
+    let b = Running::start(&server, patient());
+    b.device.write("doc:two", "乙写的。");
+    until("the upload", || server.stored_object_count() == 1);
+    server.forget_requests();
+    sleep(Duration::from_millis(500));
+    let asked = server.sync_request_count();
+    assert!(asked < 10, "{asked} requests in half a second");
+}
+
 fn a_moment_ago() -> u64 {
     u64::try_from(dr_store::now_ms()).unwrap()
 }

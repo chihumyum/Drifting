@@ -250,7 +250,7 @@
           "duplicate_act_boundary": "起點相同的幾幕照舊版原樣匯入",
           "duplicate_history_value_for_template_field": "歷史快照裡同名欄位的幾個值，第一個進欄位，其餘作為鍵值留下",
           "duplicate_value_for_template_field": "同名欄位的幾個值，第一個進欄位，其餘作為條目自己的鍵值留下",
-          "element_missing_category": "沒有類目（或類目已刪除）的要素放進「要素」下的「未分类」，和舊版一樣",
+          "element_missing_category": "沒有類目（或類目已刪除）的要素放進「要素」下的「未分類」，和舊版一樣",
           "entity_link_dropped": "指不到條目的人物連結移除連結，字留著",
           "fallback": "照原樣匯入，記在回執裡",
           "history_preview_missing": "沒有預覽的歷史快照無法取出，跳過",
@@ -357,6 +357,18 @@
       "settings": {
         "font": "內文字體沒有帶過來：舊版裡那個字體是匯入的，新版用的是預設字體。",
         "clamped": "「{{name}}」原來是 {{old}}，超出新版的範圍，改成了 {{new}}。"
+      },
+      "image_record": {
+        "model": "模型：{{value}}",
+        "subject": "主體：{{value}}",
+        "prompt": "提示詞：{{value}}",
+        "style": "風格：{{value}}",
+        "extra": "附加提示詞：{{value}}",
+        "target": "生成對象：{{value}}",
+        "made_at": "生成時間：{{value}}",
+        "portrait_of": "原為「{{name}}」的立繪",
+        "portrait_of_id": "原為要素 {{id}} 的立繪",
+        "replaced_at": "換下時間：{{value}}"
       }
     },
     "v3": {
@@ -594,6 +606,9 @@
     "usedIn_one": "我的模組 · 用在 {{count}} 個專案",
     "usedIn_other": "我的模組 · 用在 {{count}} 個專案",
     "wide": "寬"
+  },
+  "appUpdatePage": {
+    "open": "前往下載"
   },
   "phone": {
     "closeAllTabs": "全部關閉",

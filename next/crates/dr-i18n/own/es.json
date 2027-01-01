@@ -259,7 +259,7 @@
           "duplicate_act_boundary": "Los actos con el mismo punto de inicio se importaron tal cual, como en la versión 0.1",
           "duplicate_history_value_for_template_field": "En las capturas del historial, de varios valores con el mismo nombre de campo, el primero fue al campo y el resto quedó como claves y valores",
           "duplicate_value_for_template_field": "De varios valores con el mismo nombre de campo, el primero fue al campo y el resto quedó como claves y valores propios de la entrada",
-          "element_missing_category": "Los elementos sin categoría (o cuya categoría se eliminó) pasaron a «未分类» dentro de «要素», como en la versión 0.1",
+          "element_missing_category": "Los elementos sin categoría (o cuya categoría se eliminó) pasaron a «Sin categoría» dentro de «Elementos», como en la versión 0.1",
           "entity_link_dropped": "Se quitaron los enlaces que no apuntan a ninguna entrada; las palabras se quedan",
           "fallback": "Se importó tal cual; queda en el registro de importación",
           "history_preview_missing": "Las capturas del historial sin vista previa no se pudieron recuperar y se omitieron",
@@ -369,6 +369,18 @@
       "settings": {
         "font": "El tipo de letra del texto no se trajo: era uno importado en la versión anterior. Se usa el predeterminado.",
         "clamped": "«{{name}}» era {{old}}, fuera del margen de esta versión; ahora es {{new}}."
+      },
+      "image_record": {
+        "model": "Modelo: {{value}}",
+        "subject": "Tema: {{value}}",
+        "prompt": "Prompt: {{value}}",
+        "style": "Estilo: {{value}}",
+        "extra": "Indicaciones adicionales: {{value}}",
+        "target": "Generado para: {{value}}",
+        "made_at": "Generado el: {{value}}",
+        "portrait_of": "Retrato anterior de «{{name}}»",
+        "portrait_of_id": "Retrato anterior del elemento {{id}}",
+        "replaced_at": "Sustituido el: {{value}}"
       }
     },
     "v3": {
@@ -619,6 +631,9 @@
     "usedIn_one": "Mi módulo · en {{count}} proyecto",
     "usedIn_other": "Mi módulo · en {{count}} proyectos",
     "wide": "Ancho"
+  },
+  "appUpdatePage": {
+    "open": "Descargar"
   },
   "phone": {
     "closeAllTabs": "Cerrar todas",

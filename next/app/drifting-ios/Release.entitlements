@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- What the App Store build's signature says it may do: who it is, its own
+     keychain, TestFlight. script/release-ios fills in the names, and stops
+     when the provisioning profile does not allow one of these keys: a
+     capability is turned on for the App ID first, then named here. -->
+<plist version="1.0">
+<dict>
+	<key>application-identifier</key>
+	<string>%TEAM%.%BUNDLE_ID%</string>
+	<key>beta-reports-active</key>
+	<true/>
+	<key>com.apple.developer.team-identifier</key>
+	<string>%TEAM%</string>
+	<key>get-task-allow</key>
+	<false/>
+	<key>keychain-access-groups</key>
+	<array>
+		<string>%TEAM%.%BUNDLE_ID%</string>
+	</array>
+</dict>
+</plist>

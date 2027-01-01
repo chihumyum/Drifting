@@ -30,6 +30,11 @@
 //!   opened from its disk image) or, on Windows, in the installer after it
 //!   is said at the next launch.
 //!
+//! On an Android phone, where no store updates the app, a check only finds out
+//! ([`Channel::Opens`]): the notification center and the Settings row say that
+//! there is a newer version, and their button opens the page it is given out
+//! on. The author installs it.
+//!
 //! The app calls [`init`] after `dr_shell::init` and the other views, so
 //! the quit hook runs last. docs/rust-rewrite/modules/m42-update.md has the
 //! decisions.
@@ -47,8 +52,8 @@ use dr_i18n::{Key, keys};
 use dr_platform::Identity;
 use dr_platform::diagnostics::UpdateSnapshot;
 use dr_platform::update::{
-    self, Available, Downloaded, Downloads, InstallerLaunch, Offer, Problem, UpdateError,
-    UpdateFetch, Updater, UpdaterConfig,
+    self, Available, Downloaded, Downloads, InstallerLaunch, Offer, Page, Pages, Problem,
+    UpdateError, UpdateFetch, Updater, UpdaterConfig,
 };
 use dr_shell::notifications::{NoticeAction, Notifications, Source};
 use dr_shell::settings::UpdatesRow;
@@ -128,10 +133,19 @@ impl Default for Schedule {
     }
 }
 
+/// What this build does about a newer version.
+#[derive(Clone)]
+pub enum Channel {
+    /// Downloads, verifies and installs it.
+    Installs(Arc<Updater<UpdateFetch>>),
+    /// Says that it is there and opens the page to get it from.
+    Opens(Arc<Pages<UpdateFetch>>),
+}
+
 /// What the updater works with.
 pub struct Service {
     /// The updater, or why this build has none (no key, no test manifest).
-    pub updater: Result<Arc<Updater<UpdateFetch>>, String>,
+    pub updater: Result<Channel, String>,
     /// `<data>/updates`; without it nothing is downloaded.
     pub downloads: Option<Downloads>,
     pub current: Version,
@@ -155,19 +169,34 @@ impl Service {
                 )?;
                 Updater::new(config, fetch)
             })
-            .map(Arc::new)
-            .map_err(|error| error.to_string());
-        if let Err(reason) = &updater {
-            log::info!("updates: off in this build ({reason})");
-        }
+            .map(|updater| Channel::Installs(Arc::new(updater)));
         Service {
-            updater,
+            updater: or_why_not(updater),
             downloads: data.map(Downloads::in_data),
             current,
             install: Install::for_this_process(),
             schedule: Schedule::default(),
         }
     }
+
+    /// A build that is told of a newer version and does not install it.
+    pub fn that_opens_a_page(identity: &Identity, version: &str) -> Service {
+        let pages = Pages::for_build(identity, version);
+        Service {
+            updater: or_why_not(pages.map(|pages| Channel::Opens(Arc::new(pages)))),
+            downloads: None,
+            current: Version::parse(version).unwrap_or_else(|_| Version::new(0, 0, 0)),
+            install: Install::Nowhere,
+            schedule: Schedule::default(),
+        }
+    }
+}
+
+fn or_why_not(channel: Result<Channel, UpdateError>) -> Result<Channel, String> {
+    channel.map_err(|error| {
+        log::info!("updates: off in this build ({error})");
+        error.to_string()
+    })
 }
 
 /// What the Settings row shows.
@@ -188,6 +217,8 @@ pub enum Status {
     },
     /// Downloaded and verified; installs as the app quits.
     Ready(Version),
+    /// There, and to be got from its page.
+    Offered(Page),
     Failed(Problem),
 }
 
@@ -209,6 +240,8 @@ pub struct Updates {
     relaunch: bool,
     /// Refusals already in the notification center this launch.
     told: HashSet<(Version, Problem)>,
+    /// The offer in the notification center, and its notice.
+    offered: Option<(Page, u64)>,
 }
 
 impl Global for Updates {}
@@ -310,6 +343,7 @@ pub fn init(service: Service, cx: &mut App) {
         busy: false,
         relaunch: false,
         told: HashSet::new(),
+        offered: None,
     });
     dr_shell::settings::set_updates_row(cx, row);
     dr_shell::library_failure::set_update_button(cx, page_button);
@@ -379,6 +413,7 @@ enum Outcome {
     Current,
     Older(Version),
     Downloaded(Downloaded),
+    Offered(Page),
     /// `version`: the update that was refused, when it got that far.
     Failed {
         problem: Problem,
@@ -387,12 +422,26 @@ enum Outcome {
 }
 
 async fn checking(
-    updater: Arc<Updater<UpdateFetch>>,
+    channel: Channel,
     waiting: Option<Version>,
     directory: Option<PathBuf>,
     cx: &mut AsyncApp,
 ) -> Outcome {
     let started = Instant::now();
+    let updater = match channel {
+        Channel::Installs(updater) => updater,
+        Channel::Opens(pages) => {
+            let read = cx.background_executor().spawn(async move { pages.check() });
+            return match read.await {
+                Ok(Some(page)) => Outcome::Offered(page),
+                Ok(None) => Outcome::Current,
+                Err(error) => {
+                    log::info!("updates: the check failed: {error}");
+                    failed(&error, None)
+                }
+            };
+        }
+    };
     let reading = updater.clone();
     let offer = cx
         .background_executor()
@@ -522,6 +571,10 @@ fn settle(outcome: Outcome, manual: bool, cx: &mut App) {
             make_waiting(update, cx);
             Status::Ready(version)
         }
+        Outcome::Offered(page) => {
+            offer(page.clone(), cx);
+            Status::Offered(page)
+        }
         Outcome::Failed { problem, version } => {
             if is_refusal(problem)
                 && let Some(version) = version
@@ -544,6 +597,36 @@ fn settle(outcome: Outcome, manual: bool, cx: &mut App) {
         _ => status,
     };
     set_status(status, cx);
+}
+
+/// The notification center says that there is a newer version, once for each,
+/// and opens its page.
+fn offer(page: Page, cx: &mut App) {
+    match cx.global_mut::<Updates>().offered.take() {
+        Some(before) if before.0 == page => {
+            cx.global_mut::<Updates>().offered = Some(before);
+            return;
+        }
+        Some((_, notice)) => Notifications::remove(notice, cx),
+        None => {}
+    }
+    let text = tf(
+        cx,
+        keys::notifications::app_update::AVAILABLE,
+        &[("version", &page.version)],
+    );
+    let label = t(cx, keys::app_update_page::OPEN);
+    let url = page.url.clone();
+    let notice = Notifications::post_with(
+        Source::Update,
+        text,
+        NoticeAction {
+            label,
+            run: Rc::new(move |_, _, cx| cx.open_url(&url)),
+        },
+        cx,
+    );
+    cx.global_mut::<Updates>().offered = Some((page, notice));
 }
 
 /// The download is the update the next quit installs: older waiting files
@@ -673,6 +756,8 @@ pub fn snapshot(cx: &App) -> UpdateSnapshot {
             snapshot.phase = "ready".into();
             snapshot.candidate_version = Some(version.to_string());
         }
+        // Not under way, and never will be: only the version.
+        Status::Offered(page) => snapshot.candidate_version = Some(page.version.to_string()),
         Status::Failed(_) => {
             snapshot.phase = "error".into();
             snapshot.has_error = true;
@@ -715,6 +800,11 @@ pub fn status_words(status: &Status, cx: &App) -> Option<SharedString> {
             _ => t(cx, u::DOWNLOADING),
         },
         Status::Ready(version) => tf(cx, u::READY_ON_QUIT, &[("version", version)]),
+        Status::Offered(page) => tf(
+            cx,
+            keys::notifications::app_update::AVAILABLE,
+            &[("version", &page.version)],
+        ),
         Status::Failed(problem) => t(cx, refusal_words(*problem)),
     })
 }
@@ -738,6 +828,11 @@ pub fn page_button(cx: &App) -> Option<dr_shell::library_failure::UpdateButton> 
             busy: false,
             run: Some(Rc::new(Updates::restart)),
         },
+        Status::Offered(page) => UpdateButton {
+            label: t(cx, keys::app_update_page::OPEN),
+            busy: false,
+            run: Some(Rc::new(move |cx: &mut App| cx.open_url(&page.url))),
+        },
         Status::Idle | Status::UpToDate | Status::OlderOffered(_) | Status::Failed(_) => {
             UpdateButton {
                 label: t(cx, keys::settings::update::CHECK_ACTION),
@@ -751,12 +846,18 @@ pub fn page_button(cx: &App) -> Option<dr_shell::library_failure::UpdateButton> 
 /// The Settings row: its words, and 检查更新 or 重启以更新.
 fn row(_: &mut Window, cx: &mut App) -> UpdatesRow {
     let status = Updates::status(cx);
-    let control = match status {
+    let control = match status.clone() {
         Status::Unavailable | Status::Checking | Status::Downloading { .. } => None,
         Status::Ready(_) => Some(
             Button::new("update-restart", t(cx, keys::settings::update::RESTART))
                 .small()
                 .on_click(|_, _, cx| Updates::restart(cx))
+                .into_any_element(),
+        ),
+        Status::Offered(page) => Some(
+            Button::new("update-page", t(cx, keys::app_update_page::OPEN))
+                .small()
+                .on_click(move |_, _, cx| cx.open_url(&page.url))
                 .into_any_element(),
         ),
         _ => Some(

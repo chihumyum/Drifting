@@ -4,7 +4,7 @@
 # APK by script/bundle-android.
 [package]
 name = "drifting-android"
-version = "0.2.0-dev"
+version = "0.2.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -15,15 +15,28 @@ description = "The Drifting phone app (the Rust + GPUI rewrite), for Android tar
 [lib]
 crate-type = ["cdylib"]
 
+[features]
+default = []
+# The release client's identity (dr-platform's `RELEASE`), as on the desktop:
+# off in every build but `script/bundle-android --release-identity`.
+release-identity = ["dr-platform/release-identity"]
+# F8's debug bridge (`script/bundle-android --features`). Development builds
+# only; `cargo xtask check` (gate `debug-bridge`) keeps it out of the default
+# features, and `script/check-android-package` refuses a package with it.
+# Without the desktop's in-app screenshots: `adb exec-out screencap`.
+debug-bridge = ["dep:dr-debug-bridge"]
+
 # On any other target the library is empty, so the workspace still builds and
 # lints as a whole on macOS and Windows.
 [target.'cfg(target_os = "android")'.dependencies]
 android-activity.workspace = true
 dr-app.workspace = true
+dr-debug-bridge = { workspace = true, optional = true }
 dr-i18n.workspace = true
 dr-platform.workspace = true
 dr-shell.workspace = true
 dr-ui.workspace = true
+dr-view-update.workspace = true
 futures.workspace = true
 gpui.workspace = true
 gpui-android.workspace = true
@@ -33,6 +46,3 @@ log.workspace = true
 # The TLS stack asks the system whether a server's certificate is good, and on
 # Android it must be told how to reach the system first.
 rustls-platform-verifier.workspace = true
-
-[dev-dependencies]
-dr-platform.workspace = true

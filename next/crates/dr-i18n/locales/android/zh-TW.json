@@ -1,0 +1,22 @@
+{
+  "agentPanel": {
+    "onboarding": {
+      "saveFailed": "無法將金鑰儲存至系統的金鑰庫。"
+    }
+  },
+  "settings": {
+    "agent": {
+      "extensions": {
+        "secretHint": "機密值僅寫入系統的金鑰庫。現有欄位留白即可保留原值。"
+      }
+    },
+    "codexSubscription": {
+      "failure": {
+        "storage_failed": "無法將登入資訊儲存至系統的金鑰庫。"
+      }
+    },
+    "update": {
+      "channel_desc": "Android 11 以上"
+    }
+  }
+}

@@ -259,7 +259,7 @@
           "duplicate_act_boundary": "Les actes ayant le même point de départ ont été importés tels quels, comme dans la version 0.1",
           "duplicate_history_value_for_template_field": "Dans les instantanés historiques, parmi plusieurs valeurs sous un même nom de champ, la première est allée dans le champ et les autres sont restées en paires clé-valeur",
           "duplicate_value_for_template_field": "Parmi plusieurs valeurs sous un même nom de champ, la première est allée dans le champ et les autres sont restées comme paires clé-valeur de l’entrée",
-          "element_missing_category": "Les éléments sans catégorie (ou dont la catégorie a été supprimée) sont allés dans « 未分类 » sous « 要素 », comme dans la version 0.1",
+          "element_missing_category": "Les éléments sans catégorie (ou dont la catégorie a été supprimée) sont allés dans « Sans catégorie » sous « Éléments », comme dans la version 0.1",
           "entity_link_dropped": "Les liens qui ne mènent à aucune entrée ont été retirés ; les mots restent",
           "fallback": "Importé tel quel ; noté dans le journal d’importation",
           "history_preview_missing": "Les instantanés historiques sans aperçu ne pouvaient pas être récupérés et ont été ignorés",
@@ -369,6 +369,18 @@
       "settings": {
         "font": "La police du texte n’a pas suivi : elle avait été importée dans l’ancienne version. La police par défaut la remplace.",
         "clamped": "« {{name}} » valait {{old}}, hors des limites de cette version ; c’est maintenant {{new}}."
+      },
+      "image_record": {
+        "model": "Modèle : {{value}}",
+        "subject": "Sujet : {{value}}",
+        "prompt": "Prompt : {{value}}",
+        "style": "Style : {{value}}",
+        "extra": "Consignes supplémentaires : {{value}}",
+        "target": "Généré pour : {{value}}",
+        "made_at": "Généré le : {{value}}",
+        "portrait_of": "Ancien portrait de « {{name}} »",
+        "portrait_of_id": "Ancien portrait de l’élément {{id}}",
+        "replaced_at": "Remplacé le : {{value}}"
       }
     },
     "v3": {
@@ -619,6 +631,9 @@
     "usedIn_one": "Mon module · dans {{count}} projet",
     "usedIn_other": "Mon module · dans {{count}} projets",
     "wide": "Large"
+  },
+  "appUpdatePage": {
+    "open": "Télécharger"
   },
   "phone": {
     "closeAllTabs": "Tout fermer",

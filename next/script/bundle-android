@@ -1,19 +1,32 @@
 #!/usr/bin/env bash
-# Builds the Android app (app/drifting-android) into an APK signed with a
-# key of this computer's own. No Gradle, no Android Studio project.
+# Builds the Android app (app/drifting-android) into an APK. No Gradle, no
+# Android Studio project.
 #
-#   script/bundle-android [--debug] [--output <file.apk>]
+#   script/bundle-android [--debug] [--features <list>] [--output <file.apk>]
+#   script/bundle-android --release-identity [--output <file.apk>]
 #   script/bundle-android --lint
 #
 #   --lint     only Clippy over the Android code, which the workspace's own
 #              run does not reach (it is compiled for this computer)
 #   --debug    the dev profile. For a phone only: the emulator's Vulkan driver
 #              ends on the object names wgpu gives in debug builds
-#   --output   where the APK goes
-#              (default: next/target/android/<profile>/Drifting Next.apk)
+#   --features features of app/drifting-android, for a package of one's own to
+#              test with
+#   --release-identity
+#              the package that is given out: "Drifting", cc.drifting.client,
+#              `drifting:` links (the app's `release-identity` feature), the
+#              `dist` profile, the official service built in
+#              (script/official-service.env), not debuggable, signed with the
+#              release key. Needs a commit with nothing changed after it and a
+#              version without `-dev`; with DRIFTING_SENTRY_DSN set it can send
+#              crash reports. android.json is written beside the APK: both go to
+#              the GitHub Release, or no phone hears of this version
+#   --output   where the APK goes (default: next/target/android/<profile>/,
+#              "Drifting Next.apk" or Drifting_<version>_android_arm64.apk)
 #
-# It carries the development identity (cc.drifting.next.dev) and never the
-# release client's. arm64 only: every phone, and an emulator on Apple silicon.
+# Without --release-identity it carries the development identity
+# (cc.drifting.next.dev), which a phone keeps beside the release client. arm64
+# only: every phone, and an emulator on Apple silicon.
 #
 # It needs, and takes from where they are installed:
 #   - the Android SDK (ANDROID_HOME, default ~/Library/Android/sdk): build-tools
@@ -30,9 +43,16 @@
 #     Noto Color Emoji 2.057 as bitmaps (SIL OFL 1.1), because GPUI draws no
 #     emoji in the format Android 13 and later have them in
 #
-# The key is made on the first run, outside the repository
-# (~/.android/drifting-next-dev.keystore, or DRIFTING_ANDROID_KEYSTORE). It is no
-# release key: it says only that two builds came from the same computer.
+# The keys, both outside the repository:
+#   - development: made on the first run (~/.android/drifting-next-dev.keystore,
+#     or DRIFTING_ANDROID_KEYSTORE). It says only that two builds came from the
+#     same computer.
+#   - release: ~/.android/drifting-release.keystore, or
+#     DRIFTING_ANDROID_RELEASE_KEYSTORE, with its password in this Mac's
+#     keychain, or in DRIFTING_ANDROID_RELEASE_PASSWORD. Never made here: a
+#     phone that has the app takes an update from this one key and no other,
+#     for good. RELEASE_CERTIFICATE_SHA256 in script/check-android-package says
+#     which it is.
 #
 # Docs: docs/rust-rewrite/phone-android.md.
 set -euo pipefail
@@ -41,8 +61,23 @@ readonly PACKAGE=drifting-android
 readonly LIBRARY=libdrifting_android.so
 readonly TARGET=aarch64-linux-android
 readonly ABI=arm64-v8a
-# The oldest Android the backend supports, `minSdkVersion` in the manifest.
-readonly MIN_API=26
+# The oldest Android, `minSdkVersion` in the manifest: 11. The backend builds
+# for 8, but tells the app no keyboard height before 11, and nobody has run it
+# there.
+readonly MIN_API=30
+
+# The development identity (dr-platform's `DEVELOPMENT`; identity.rs checks
+# these lines).
+APP_NAME="Drifting Next"
+BUNDLE_ID="cc.drifting.next.dev"
+URL_SCHEME="drifting-next-dev"
+# The release identity (its `RELEASE`), for --release-identity only.
+RELEASE_APP_NAME="Drifting"
+RELEASE_BUNDLE_ID="cc.drifting.client"
+RELEASE_URL_SCHEME="drifting"
+readonly RELEASE_KEY_ALIAS=drifting
+# The keychain item that has the release key's password.
+readonly RELEASE_KEY_ITEM="Drifting Android release key"
 
 readonly VERIFIER=rustls-platform-verifier-0.2.0.aar
 readonly VERIFIER_URL=https://github.com/rustls/rustls-platform-verifier/raw/maven-archive/android-release-support/maven/org/rustls/rustls-platform-verifier/0.2.0/$VERIFIER
@@ -62,10 +97,18 @@ fail() {
 profile=release
 output=
 lint=
+features=
+release_identity=
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --debug) profile=debug ;;
         --lint) lint=1 ;;
+        --release-identity) release_identity=1 ;;
+        --features)
+            [[ $# -gt 1 ]] || fail "--features needs a list"
+            features="$2"
+            shift
+            ;;
         --output)
             [[ $# -gt 1 ]] || fail "--output needs a file"
             output="$2"
@@ -79,8 +122,52 @@ done
 next="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 app="$next/app/$PACKAGE"
 target="${CARGO_TARGET_DIR:-$next/target}"
+version="$(sed -n 's/^version = "\(.*\)"$/\1/p' "$app/Cargo.toml" | head -n 1)"
+commit="$(git -C "$next" rev-parse --short=8 HEAD 2>/dev/null || echo unknown)"
+number="$(git -C "$next" rev-list --count HEAD 2>/dev/null || echo 1)"
+version_name="$version+$commit"
+package_name="$APP_NAME.apk"
+
+# --- what a release has to have, asked before the minutes of building -------
+
+if [[ -n "$release_identity" ]]; then
+    [[ "$profile" == release && -z "$features" && -z "$lint" ]] ||
+        fail "--release-identity builds the one package that is given out: no --debug, --features or --lint"
+    [[ "$version" != *-dev* ]] || fail "$version is a development version"
+    [[ -z "$(git -C "$next" status --porcelain)" ]] ||
+        fail "a release is built from a commit: something here is changed and not committed"
+    # The version code is how many commits there are, and must only ever grow.
+    [[ "$(git -C "$next" rev-parse --is-shallow-repository)" == false ]] ||
+        fail "this checkout has only a part of the history, which the version code is counted from"
+    release_keystore="${DRIFTING_ANDROID_RELEASE_KEYSTORE:-$HOME/.android/drifting-release.keystore}"
+    [[ -f "$release_keystore" ]] ||
+        fail "no release key at $release_keystore: bring back its backup (docs/rust-rewrite/phone-android.md). A new one could never update an app that is out"
+    # Out of the environment: the build runs other people's build scripts.
+    release_password="${DRIFTING_ANDROID_RELEASE_PASSWORD:-}"
+    unset DRIFTING_ANDROID_RELEASE_PASSWORD
+    [[ -n "$release_password" ]] ||
+        release_password="$(security find-generic-password \
+            -a "$RELEASE_KEY_ALIAS" -s "$RELEASE_KEY_ITEM" -w 2>/dev/null)" ||
+        fail "the keychain has no \"$RELEASE_KEY_ITEM\", the release key's password"
+    [[ -n "${DRIFTING_SENTRY_DSN:-}" ]] ||
+        echo "bundle-android: DRIFTING_SENTRY_DSN is not set: this release sends no crash reports" >&2
+    set -a
+    # shellcheck source=official-service.env
+    source "$next/script/official-service.env"
+    set +a
+    profile=dist
+    features=release-identity
+    APP_NAME=$RELEASE_APP_NAME
+    BUNDLE_ID=$RELEASE_BUNDLE_ID
+    URL_SCHEME=$RELEASE_URL_SCHEME
+    version_name="$version"
+    package_name="${APP_NAME}_${version}_android_arm64.apk"
+elif [[ ",$features," == *release-identity* ]]; then
+    fail "the release identity comes with --release-identity alone"
+fi
+
 out="$target/android/$profile"
-output="${output:-$out/Drifting Next.apk}"
+output="${output:-$out/$package_name}"
 
 # --- the tools ------------------------------------------------------------
 
@@ -105,7 +192,6 @@ llvm="$ndk/toolchains/llvm/prebuilt/$host/bin"
 [[ -x "$llvm/$TARGET$MIN_API-clang" ]] || fail "no NDK (ANDROID_NDK_HOME: '$ndk')"
 
 cd "$next"
-commit="$(git rev-parse --short=8 HEAD 2>/dev/null || echo unknown)"
 cargo_for_android() {
     env \
         CC_aarch64_linux_android="$llvm/$TARGET$MIN_API-clang" \
@@ -121,7 +207,8 @@ cargo_for_android() {
 if [[ -n "$lint" ]]; then
     # The lint let through is wrong on this target alone: the line it names is
     # `const` already.
-    cargo_for_android clippy --locked -p "$PACKAGE" --target "$TARGET" -- \
+    cargo_for_android clippy --locked -p "$PACKAGE" --target "$TARGET" \
+        ${features:+--features "$features"} -- \
         -D warnings -A clippy::missing_const_for_thread_local
     exit
 fi
@@ -151,7 +238,8 @@ fetch "$EMOJI" "$EMOJI_URL" "$EMOJI_SHA256"
 # --- the library ----------------------------------------------------------
 
 flags=()
-[[ "$profile" == release ]] && flags+=(--release)
+[[ "$profile" == debug ]] || flags+=(--profile "$profile")
+[[ -n "$features" ]] && flags+=(--features "$features")
 cargo_for_android build --locked -p "$PACKAGE" --target "$TARGET" ${flags[@]+"${flags[@]}"}
 
 work="$(mktemp -d "$out/work.XXXXXX")"
@@ -166,11 +254,20 @@ for face in "${faces[@]}"; do
 done
 cp "$deps/$EMOJI" "$work/apk/assets/fonts/NotoColorEmoji.ttf"
 cp "$next/crates/dr-ui/assets/fonts/OFL-1.1.txt" "$work/apk/assets/fonts/"
+cargo xtask notices "$work/apk/assets/THIRD_PARTY_LICENSES.txt" "$PACKAGE" >/dev/null ||
+    fail "the third-party licences could not be written"
+# Not a package of cargo's; the text of its licence is in the list already.
+echo "
+kotlin-stdlib 2.3.0 (Apache-2.0) https://github.com/JetBrains/kotlin" \
+    >>"$work/apk/assets/THIRD_PARTY_LICENSES.txt"
 
 # --- the Java side --------------------------------------------------------
 
-unzip -q -o "$deps/$VERIFIER" classes.jar -d "$work"
-mv "$work/classes.jar" "$work/verifier.jar"
+# Gradle would take the verifier's resources along by itself. They are the
+# hosts it may fetch lists of revoked certificates from; without them it takes
+# a certificate that names no OCSP responder for a revoked one.
+unzip -q -o "$deps/$VERIFIER" classes.jar 'res/*' -d "$work/verifier"
+mv "$work/verifier/classes.jar" "$work/verifier.jar"
 javac --release 11 -Xlint:all -Xlint:-options -Werror -classpath "$android_jar" -d "$work/classes" \
     "$next/crates/gpui-android/java/dev/zed/gpui/GpuiActivity.java" \
     "$app"/java/cc/drifting/next/*.java
@@ -181,17 +278,37 @@ javac --release 11 -Xlint:all -Xlint:-options -Werror -classpath "$android_jar" 
 
 # --- the APK --------------------------------------------------------------
 
-version="$(sed -n 's/^version = "\(.*\)"$/\1/p' "$app/Cargo.toml" | head -n 1)"
-number="$(git rev-list --count HEAD 2>/dev/null || echo 1)"
+sed -e "s/%BUNDLE_ID%/$BUNDLE_ID/g" -e "s/%APP_NAME%/$APP_NAME/g" \
+    -e "s/%URL_SCHEME%/$URL_SCHEME/g" "$app/AndroidManifest.xml" >"$work/AndroidManifest.xml"
 "$tools/aapt2" compile --dir "$app/res" -o "$work/res.zip"
-"$tools/aapt2" link -o "$work/base.apk" --manifest "$app/AndroidManifest.xml" \
-    -I "$android_jar" --version-code "$number" --version-name "$version+$commit" \
-    "$work/res.zip"
+"$tools/aapt2" compile --dir "$work/verifier/res" -o "$work/verifier-res.zip"
+debuggable=()
+[[ -n "$release_identity" ]] || debuggable+=(--debug-mode)
+"$tools/aapt2" link -o "$work/base.apk" --manifest "$work/AndroidManifest.xml" \
+    -I "$android_jar" --version-code "$number" --version-name "$version_name" \
+    ${debuggable[@]+"${debuggable[@]}"} "$work/res.zip" "$work/verifier-res.zip"
 # Stored, not packed: Android maps the library and the faces out of the APK as
 # they lie.
 (cd "$work/apk" && zip -q -X -0 -r "$work/base.apk" .)
 "$tools/zipalign" -f -P 16 4 "$work/base.apk" "$work/aligned.apk"
 
+mkdir -p "$(dirname "$output")"
+if [[ -n "$release_identity" ]]; then
+    DRIFTING_ANDROID_RELEASE_PASSWORD="$release_password" \
+        "$tools/apksigner" sign --ks "$release_keystore" --ks-key-alias "$RELEASE_KEY_ALIAS" \
+        --ks-pass env:DRIFTING_ANDROID_RELEASE_PASSWORD --v4-signing-enabled false \
+        --out "$output" "$work/aligned.apk"
+    # For the stacks its crash reports have: matched by the build id.
+    cp "$target/$TARGET/$profile/$LIBRARY" "${output%.apk}.so"
+    script/check-android-package --release-identity "$output"
+    # What a phone that has the app reads to hear of this version: it goes to
+    # the same GitHub Release as the package, under this name
+    # (dr-platform's update/page.rs).
+    printf '{ "version": "%s", "url": "%s/v%s/%s" }\n' "$version" \
+        "https://github.com/chihumyum/Drifting/releases/download" "$version" \
+        "$package_name" >"$(dirname "$output")/android.json"
+    exit
+fi
 keystore="${DRIFTING_ANDROID_KEYSTORE:-$HOME/.android/drifting-next-dev.keystore}"
 if [[ ! -f "$keystore" ]]; then
     mkdir -p "$(dirname "$keystore")"
@@ -199,7 +316,6 @@ if [[ ! -f "$keystore" ]]; then
         -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
         -dname "CN=Android Debug,O=Android,C=US" >/dev/null 2>&1
 fi
-mkdir -p "$(dirname "$output")"
 "$tools/apksigner" sign --ks "$keystore" --ks-pass pass:android --key-pass pass:android \
     --ks-key-alias androiddebugkey --v4-signing-enabled false \
     --out "$output" "$work/aligned.apk"

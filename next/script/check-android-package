@@ -2,15 +2,21 @@
 # Looks into an APK of script/bundle-android for what an install would find
 # wrong only on a phone.
 #
-#   script/check-android-package <file.apk>
+#   script/check-android-package [--release-identity] <file.apk>
 #
-# - its identity is the development one, and only that
+# - its identity is the development one, and only that; or, with
+#   --release-identity, the release client's: not debuggable, the app's own
+#   version, the official service built in, and signed with the one key every
+#   release is signed with (RELEASE_CERTIFICATE_SHA256)
 # - it is for the Android versions the manifest promises, and signed
 # - it has one library, arm64, that lies on a 16 KB page in the package and has
 #   its own segments on such pages: a phone with 16 KB pages opens no other
-# - it carries no debug bridge, hot reload or release identity
-#   (`cargo xtask check-binary`)
-# - the faces are there
+# - it carries no debug bridge or hot reload, and its library says the same
+#   identity (`cargo xtask check-binary`)
+# - the faces and the licences are there
+# - the certificate check may fetch lists of revoked certificates, which are
+#   served over plain HTTP: without them it takes every certificate that names
+#   no OCSP responder for a revoked one, the account service's included
 #
 # Docs: docs/rust-rewrite/phone-android.md.
 set -euo pipefail
@@ -20,6 +26,15 @@ fail() {
     exit 1
 }
 
+# The release key's certificate. A phone that has the app takes an update from
+# this key and no other: never change it.
+readonly RELEASE_CERTIFICATE_SHA256=d3a90e7313051e985311b604f067b9ef86fe8781e07ce901c5b00e46bf9c1146
+
+release_identity=
+if [[ "${1:-}" == --release-identity ]]; then
+    release_identity=1
+    shift
+fi
 [[ $# -eq 1 && -f "$1" ]] || fail "give it one .apk"
 apk="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
 next="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -34,8 +49,19 @@ readelf="$(find "$ndk/toolchains/llvm/prebuilt" -name llvm-readelf | head -n 1)"
 
 about="$("$tools/aapt2" dump badging "$apk")"
 says() { grep -qF -- "$1" <<<"$about" || fail "the manifest does not say $1"; }
-says "package: name='cc.drifting.next.dev'"
-says "minSdkVersion:'26'"
+if [[ -n "$release_identity" ]]; then
+    version="$(sed -n 's/^version = "\(.*\)"$/\1/p' "$next/app/drifting-android/Cargo.toml" | head -n 1)"
+    says "package: name='cc.drifting.client'"
+    says "versionName='$version'"
+    says "application-label:'Drifting'"
+    ! grep -q '^application-debuggable' <<<"$about" || fail "it is debuggable"
+    grep -qF "certificate SHA-256 digest: $RELEASE_CERTIFICATE_SHA256" \
+        <<<"$("$tools/apksigner" verify --print-certs "$apk")" ||
+        fail "it is not signed with the release key"
+else
+    says "package: name='cc.drifting.next.dev'"
+fi
+says "minSdkVersion:'30'"
 says "native-code: 'arm64-v8a'"
 "$tools/apksigner" verify "$apk" || fail "it is not signed"
 "$tools/zipalign" -c -P 16 4 "$apk" >/dev/null || fail "what is in it does not lie on 16 KB pages"
@@ -47,6 +73,16 @@ for face in DriftingSans-Regular DriftingSans-Medium DriftingSans-SemiBold \
     SarasaMonoSC-Regular NotoColorEmoji; do
     grep -qxF "assets/fonts/$face.ttf" <<<"$names" || fail "no $face"
 done
+grep -qxF "assets/THIRD_PARTY_LICENSES.txt" <<<"$names" || fail "no licences"
+
+readonly LISTS=res/xml/network_security_config.xml
+grep -qxF "$LISTS" <<<"$names" || fail "no $LISTS: no certificate without OCSP would be trusted"
+grep -qF "networkSecurityConfig" <<<"$("$tools/aapt2" dump xmltree --file AndroidManifest.xml "$apk")" ||
+    fail "the manifest does not name $LISTS"
+lists="$("$tools/aapt2" dump xmltree --file "$LISTS" "$apk")"
+for host in c.pki.goog ye1.c.lencr.org; do
+    grep -qF "'$host'" <<<"$lists" || fail "$LISTS does not let $host through"
+done
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -56,5 +92,10 @@ while read -r align; do
     ((align >= 0x4000)) || fail "a segment of the library is on $align, less than 16 KB"
 done < <("$readelf" -lW "$library" | awk '$1 == "LOAD" { print $NF }')
 
-(cd "$next" && cargo xtask check-binary "$library")
+if [[ -n "$release_identity" ]]; then
+    # shellcheck source=official-service.env
+    source "$next/script/official-service.env"
+    grep -qaF "$DRIFTING_API_BASE_URL" "$library" || fail "it does not know the official service"
+fi
+(cd "$next" && cargo xtask check-binary ${release_identity:+--release-identity} "$library")
 echo "$(basename "$apk"): $(sed -n "s/^package:.*versionCode='\([0-9]*\)' versionName='\([^']*\)'.*/\2 (\1)/p" <<<"$about")"

@@ -1,0 +1,22 @@
+{
+  "agentPanel": {
+    "onboarding": {
+      "saveFailed": "キーをAndroid キーストアに保存できませんでした。"
+    }
+  },
+  "settings": {
+    "agent": {
+      "extensions": {
+        "secretHint": "機密値はAndroid キーストアだけに保存します。既存の値を空欄にすると元の値を保ちます。"
+      }
+    },
+    "codexSubscription": {
+      "failure": {
+        "storage_failed": "ログイン情報をAndroid キーストアに保存できませんでした。"
+      }
+    },
+    "update": {
+      "channel_desc": "Android 11以降"
+    }
+  }
+}

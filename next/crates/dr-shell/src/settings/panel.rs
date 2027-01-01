@@ -390,7 +390,10 @@ impl Render for SettingsPanel {
             // A section found by a row that is not on the page is not found.
             .filter_map(|(section, only)| match only {
                 Some(mut keys) => {
-                    keys.retain(|key| !left_out(key, phone, reports));
+                    keys.retain(|key| {
+                        !left_out(key, phone, reports)
+                            && (*key != UPDATES || super::has_updates_row(cx))
+                    });
                     (!keys.is_empty()).then_some((section, Some(keys)))
                 }
                 None => Some((section, None)),
@@ -503,6 +506,10 @@ fn left_out(id: &str, phone: bool, reports: bool) -> bool {
     (phone && off_the_phone(id)) || (id == registry::CRASH_REPORTS && !reports)
 }
 
+/// The row a build that looks for newer versions puts in 关于
+/// ([`super::set_updates_row`]): the desktop's and Android's.
+const UPDATES: &str = "about.update";
+
 /// What a phone has no use for: the window's own sizes, what only a Tab key
 /// does, and what runs beside the app on a computer.
 fn off_the_phone(id: &str) -> bool {
@@ -515,7 +522,6 @@ fn off_the_phone(id: &str) -> bool {
             | "agent.mcpAccess"
             | "local.markdown_folder"
             | "appearance.replay_guides"
-            | "about.update"
     )
 }
 

@@ -1,0 +1,285 @@
+#!/usr/bin/env bash
+# Builds the iPhone app (app/drifting-ios) that is given out through
+# TestFlight and the App Store: Drifting_<version>.ipa, ready to be uploaded.
+# No Xcode project. It uploads nothing.
+#
+#   script/release-ios [--build-number <n>] [--unsigned] [--output <dir>]
+#   script/release-ios --simulator [--output <dir>]
+#
+#   --build-number  CFBundleVersion: App Store Connect takes each number once
+#                   for one version (default: how many commits there are)
+#   --unsigned      everything but the signature and the .ipa: what the store
+#                   would turn away is looked for without a certificate
+#   --simulator     the same app for the iOS Simulator, signed ad hoc, to look
+#                   at. `simctl install <UDID> <the .app it prints>`
+#   --output        where the files go (default: next/target/ios-release)
+#
+# It is "Drifting", cc.drifting.client, `drifting:` links (the app's
+# `release-identity` feature), the `dist` profile with precompiled shaders,
+# the official service built in (script/official-service.env). Development
+# builds are `cargo xtask ios`'s, which never carries this identity. With
+# DRIFTING_SENTRY_DSN set it can send crash reports. It needs a commit with
+# nothing changed after it and a version without `-dev`.
+#
+# It needs, on this Mac:
+#   - Xcode with its Metal Toolchain (`xcodebuild -downloadComponent
+#     MetalToolchain`), and rustup target add aarch64-apple-ios
+#     (aarch64-apple-ios-sim)
+#   - the interface's faces in next/.cache/fonts
+#     (crates/dr-ui/script/build-fonts.py)
+#   - to sign: an "Apple Distribution" certificate with its private key in a
+#     keychain of its own (KEYCHAIN; its password is in the login keychain, so
+#     that nobody has to answer a dialog), and an "App Store Connect"
+#     distribution profile for cc.drifting.client made with that certificate,
+#     in one of PROFILE_DIRS. Which of them is missing is said before the build.
+#
+# Docs: docs/rust-rewrite/phone-ios.md.
+set -euo pipefail
+
+readonly PACKAGE=drifting-ios
+# The release identity (dr-platform's `RELEASE`; identity.rs checks these).
+readonly APP_NAME="Drifting"
+readonly BUNDLE_ID="cc.drifting.client"
+readonly URL_SCHEME="drifting"
+readonly KEYCHAIN="${DRIFTING_IOS_KEYCHAIN:-$HOME/Library/Keychains/drifting-release.keychain-db}"
+readonly KEYCHAIN_ITEM="Drifting iOS release keychain"
+readonly PROFILE_DIRS=(
+    "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+    "$HOME/Library/MobileDevice/Provisioning Profiles"
+)
+
+fail() {
+    echo "release-ios: $*" >&2
+    exit 1
+}
+say() { echo "release-ios: $*" >&2; }
+
+build_number=
+signed=1
+simulator=
+output=
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --build-number)
+            [[ "${2:-}" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]] || fail "--build-number needs up to three numbers with dots between"
+            build_number="$2"
+            shift
+            ;;
+        --unsigned) signed= ;;
+        --simulator) simulator=1 ;;
+        --output)
+            [[ $# -gt 1 ]] || fail "--output needs a folder"
+            output="$2"
+            shift
+            ;;
+        *) fail "unknown option $1" ;;
+    esac
+    shift
+done
+[[ -n "$signed" || -z "$simulator" ]] || fail "--simulator is never signed for the store: no --unsigned"
+[[ "$(uname -s)" == Darwin ]] || fail "macOS with Xcode only"
+
+next="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+app_dir="$next/app/$PACKAGE"
+target_dir="${CARGO_TARGET_DIR:-$next/target}"
+output="${output:-$target_dir/ios-release}"
+minimum="$(plutil -extract MinimumOSVersion raw "$app_dir/Info.plist")"
+if [[ -n "$simulator" ]]; then
+    target=aarch64-apple-ios-sim sdk=iphonesimulator platform=iPhoneSimulator
+    output="$output/simulator"
+else
+    target=aarch64-apple-ios sdk=iphoneos platform=iPhoneOS
+fi
+
+# --- what a release has to have, asked before the minutes of building -------
+
+version="$(sed -n 's/^version = "\(.*\)"$/\1/p' "$app_dir/Cargo.toml" | head -n 1)"
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "$version is not the version of a release (digits only)"
+[[ -z "$(git -C "$next" status --porcelain)" ]] ||
+    fail "a release is built from a commit: something here is changed and not committed"
+[[ "$(git -C "$next" rev-parse --is-shallow-repository)" == false ]] ||
+    fail "this checkout has only a part of the history, which the build number is counted from"
+commit="$(git -C "$next" rev-parse --short=8 HEAD)"
+build_number="${build_number:-$(git -C "$next" rev-list --count HEAD)}"
+for tool in actool metal; do
+    xcrun -sdk "$sdk" --find "$tool" >/dev/null 2>&1 || fail "Xcode has no $tool here"
+done
+[[ -n "${DRIFTING_SENTRY_DSN:-}" ]] ||
+    say "DRIFTING_SENTRY_DSN is not set: this release sends no crash reports"
+
+work="$(mktemp -d)"
+trap 'rm -rf "${work:?}"' EXIT
+
+# The store's profile for this app whose certificate is in the keychain, into
+# `$profile`, `$certificate` and `$team`; what is missing is said.
+find_signing() {
+    local identities file plist="$work/profile.plist" id now count i sum
+    local for_app= for_store= lasting=
+    [[ -f "$KEYCHAIN" ]] || fail "no $KEYCHAIN, which has the certificate's key. See docs/rust-rewrite/phone-ios.md; --unsigned builds without"
+    security unlock-keychain -p "$(security find-generic-password -a drifting -s "$KEYCHAIN_ITEM" -w)" "$KEYCHAIN" ||
+        fail "$KEYCHAIN does not open with the login keychain's \"$KEYCHAIN_ITEM\""
+    identities="$(security find-identity -v -p codesigning "$KEYCHAIN")"
+    now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    while IFS= read -r file; do
+        security cms -D -i "$file" -o "$plist" 2>/dev/null || continue
+        id="$(plutil -extract Entitlements.application-identifier raw "$plist" 2>/dev/null)" || continue
+        [[ "${id#*.}" == "$BUNDLE_ID" ]] || continue
+        for_app=1
+        # One for development or for named phones lists them; the store's does
+        # not.
+        ! plutil -extract ProvisionedDevices json -o /dev/null "$plist" 2>/dev/null || continue
+        ! plutil -extract ProvisionsAllDevices raw "$plist" >/dev/null 2>&1 || continue
+        for_store=1
+        [[ "$(plutil -extract ExpirationDate raw "$plist")" > "$now" ]] || continue
+        lasting=1
+        count="$(plutil -extract DeveloperCertificates raw "$plist")"
+        for ((i = 0; i < count; i++)); do
+            sum="$(plutil -extract "DeveloperCertificates.$i" raw "$plist" | base64 -d | shasum -a 1 |
+                cut -d ' ' -f 1 | tr '[:lower:]' '[:upper:]')"
+            if [[ "$identities" == *"$sum"* ]]; then
+                profile="$file" certificate="$sum" team="${id%%.*}"
+                plutil -extract Entitlements xml1 -o "$work/allowed.plist" "$plist"
+                return
+            fi
+        done
+    done < <(find "${PROFILE_DIRS[@]}" -name '*.mobileprovision' 2>/dev/null)
+    local has="its keychain has no \"Apple Distribution\" certificate yet"
+    [[ "$identities" != *'"Apple Distribution: '* ]] || has="its keychain has an \"Apple Distribution\" certificate"
+    [[ -n "$for_app" ]] || fail "no provisioning profile is for $BUNDLE_ID, and $has. See docs/rust-rewrite/phone-ios.md; --unsigned builds without"
+    [[ -n "$for_store" ]] || fail "the profile for $BUNDLE_ID is not an App Store Connect one, and $has"
+    [[ -n "$lasting" ]] || fail "the App Store Connect profile for $BUNDLE_ID is over"
+    fail "the App Store Connect profile for $BUNDLE_ID was made with another certificate ($has)"
+}
+[[ -z "$signed" || -n "$simulator" ]] || find_signing
+
+# --- the program ----------------------------------------------------------
+
+set -a
+# shellcheck source=official-service.env
+source "$next/script/official-service.env"
+set +a
+cd "$next"
+IPHONEOS_DEPLOYMENT_TARGET="$minimum" DRIFTING_BUILD_COMMIT="$commit" \
+    cargo build --locked -p "$PACKAGE" --target "$target" --profile dist \
+    --no-default-features --features release-identity
+binary="$target_dir/$target/dist/$PACKAGE"
+
+app="$output/$APP_NAME.app"
+rm -rf "${output:?}/${APP_NAME:?}.app" "${output:?}/${APP_NAME:?}.app.dSYM"
+mkdir -p "$app"
+cp "$binary" "$app/$PACKAGE"
+# The symbols stay here, for the stacks its crash reports have.
+ditto "$binary.dSYM" "$output/$APP_NAME.app.dSYM"
+strip -S -x "$app/$PACKAGE" 2>/dev/null
+uuid() { dwarfdump --uuid "$1" | cut -d ' ' -f 2; }
+[[ "$(uuid "$app/$PACKAGE")" == "$(uuid "$output/$APP_NAME.app.dSYM")" ]] ||
+    fail "the stripped executable and $APP_NAME.app.dSYM name different builds"
+
+# --- the bundle -----------------------------------------------------------
+
+ditto "$app_dir/resources" "$app"
+crates/dr-ui/script/install-fonts "$app" >/dev/null
+cargo xtask notices "$app/THIRD_PARTY_LICENSES.txt" "$PACKAGE" >/dev/null ||
+    fail "the third-party licences could not be written"
+
+# The desktop's layered icon, which has the store's large one and the dark and
+# tinted looks. (IBToolNeverDeque: see script/bundle-mac.)
+mkdir "$work/icon"
+IBToolNeverDeque=YES xcrun actool "$next/../src/assets/icon.icon" --compile "$work/icon" \
+    --output-format human-readable-text --output-partial-info-plist "$work/icon.plist" \
+    --app-icon icon --target-device iphone --minimum-deployment-target "$minimum" \
+    --platform "$sdk" >"$work/actool.log" ||
+    { cat "$work/actool.log" >&2; fail "actool could not compile the icon"; }
+[[ -f "$work/icon/Assets.car" ]] || fail "actool made no Assets.car"
+cp "$work/icon"/* "$app/"
+
+plist="$app/Info.plist"
+sed -e "s/%BUNDLE_ID%/$BUNDLE_ID/g" -e "s/%APP_NAME%/$APP_NAME/g" \
+    -e "s/%URL_SCHEME%/$URL_SCHEME/g" -e "s/%SHORT_VERSION%/$version/g" \
+    -e "s/%BUILD_NUMBER%/$build_number/g" -e "s/%COMMIT%/$commit/g" \
+    -e "s/%PLATFORM%/$platform/g" "$app_dir/Info.plist" >"$plist"
+plutil -remove CFBundleIcons "$plist"
+/usr/libexec/PlistBuddy -c "Merge $work/icon.plist" "$plist" >/dev/null
+# What Xcode writes into an app about itself; the store reads which SDK an app
+# was built with there.
+xcode="$(xcodebuild -version)"
+IFS=. read -r major minor patch <<<"$(sed -n 's/^Xcode //p' <<<"$xcode")"
+sdk_version="$(xcrun --sdk "$sdk" --show-sdk-version)"
+sdk_build="$(xcrun --sdk "$sdk" --show-sdk-build-version)"
+note() { plutil -replace "$1" -string "$2" "$plist"; }
+note BuildMachineOSBuild "$(sw_vers -buildVersion)"
+note DTCompiler com.apple.compilers.llvm.clang.1_0
+note DTPlatformBuild "$sdk_build"
+note DTPlatformName "$sdk"
+note DTPlatformVersion "$sdk_version"
+note DTSDKBuild "$sdk_build"
+note DTSDKName "$sdk$sdk_version"
+note DTXcode "$(printf '%02d%d%d' "$major" "${minor:-0}" "${patch:-0}")"
+note DTXcodeBuild "$(sed -n 's/^Build version //p' <<<"$xcode")"
+plutil -convert binary1 "$plist"
+plutil -lint -s "$plist" "$app/PrivacyInfo.xcprivacy"
+
+# --- what the store turns away --------------------------------------------
+
+program="$app/$PACKAGE"
+cargo xtask check-binary --release-identity --precompiled-shaders "$program"
+grep -q -a -F "$DRIFTING_API_BASE_URL" "$program" || fail "the official service is not built in"
+[[ "$(lipo -archs "$program")" == arm64 ]] || fail "the executable is not arm64 alone"
+build="$(vtool -show-build "$program")"
+grep -q -E "minos $minimum(\.0)?$" <<<"$build" || fail "the executable's oldest iOS is not $minimum: $build"
+# A library that is not the system's, or one of Apple's own that is private.
+foreign="$(otool -L "$program" | tail -n +2 | awk '{print $1}' |
+    grep -v -E '^(/System/Library/Frameworks/|/usr/lib/(lib(System|objc|c\+\+|iconv|z|sqlite3)|swift/))' || true)"
+[[ -z "$foreign" ]] || fail "it links what the store does not take: $foreign"
+# The calls Apple asks a reason for, against the reasons given.
+imports="$(nm -u -j "$program" | sort -u)"
+reasons="$(plutil -convert xml1 -o - "$app/PrivacyInfo.xcprivacy")"
+reason() { # category, the calls as one expression
+    local calls
+    calls="$(grep -x -E "$2" <<<"$imports" | tr '\n' ' ' || true)"
+    [[ -z "$calls" || "$reasons" == *"NSPrivacyAccessedAPICategory$1<"* ]] ||
+        fail "PrivacyInfo.xcprivacy has no reason for $1: $calls"
+}
+reason FileTimestamp '_(f|l)?stat(at)?|_(f|l)?(get|set)attrlist(at|bulk)?|_NSFile(Creation|Modification)Date|_NSURLContentModificationDateKey|_NSURLCreationDateKey'
+reason SystemBootTime '_mach_absolute_time|_mach_continuous_time|_clock_gettime_nsec_np'
+reason DiskSpace '_f?stat(v)?fs|_NSURLVolume(Available|Total)Capacity.*|_NSFileSystem(Free)?Size'
+reason UserDefaults '_OBJC_CLASS_\$_NSUserDefaults|_OBJC_CLASS_\$_UITextInputMode'
+if [[ -z "$simulator" ]]; then
+    # Read to the end first: a `grep -q` that stops at the first match ends
+    # assetutil with a broken pipe, which pipefail takes for "not found".
+    assets="$(assetutil --info "$app/Assets.car" 2>/dev/null || true)"
+    grep -q -E '"PixelWidth" : 1024' <<<"$assets" ||
+        fail "the asset catalog has no 1024-pixel icon for the store"
+fi
+
+# --- the signature --------------------------------------------------------
+
+if [[ -n "$simulator" ]]; then
+    codesign --force --sign - --timestamp=none "$app" 2>/dev/null
+    say "$APP_NAME $version ($build_number), $commit, for the simulator"
+    echo "$app"
+    exit
+fi
+if [[ -z "$signed" ]]; then
+    say "$APP_NAME $version ($build_number), $commit, NOT signed: the store takes no such app"
+    echo "$app"
+    exit
+fi
+cp "$profile" "$app/embedded.mobileprovision"
+sed -e "s/%TEAM%/$team/g" -e "s/%BUNDLE_ID%/$BUNDLE_ID/g" \
+    "$app_dir/Release.entitlements" >"$work/entitlements.plist"
+while IFS= read -r key; do
+    grep -q -F "<key>$key</key>" "$work/allowed.plist" ||
+        fail "the profile does not allow $key: turn the capability on for the App ID and make the profile again"
+done < <(sed -n 's/.*<key>\(.*\)<\/key>.*/\1/p' "$work/entitlements.plist")
+codesign --force --sign "$certificate" --keychain "$KEYCHAIN" --timestamp=none --generate-entitlement-der \
+    --entitlements "$work/entitlements.plist" "$app"
+codesign --verify --strict --deep "$app"
+
+ipa="$output/${APP_NAME}_$version.ipa"
+rm -f "${ipa:?}"
+mkdir "$work/Payload"
+ditto "$app" "$work/Payload/$APP_NAME.app"
+(cd "$work" && zip -q -X -y -r "$ipa" Payload)
+say "$APP_NAME $version ($build_number), $commit, signed for the store"
+echo "$ipa ($(du -h "$ipa" | cut -f1 | tr -d ' '))"

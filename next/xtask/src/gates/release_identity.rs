@@ -9,12 +9,14 @@
 //! - **Manifests** (`cargo metadata`): no member's `default` feature turns it
 //!   on; no member asks dr-platform for it in any dependency, dev-dependencies
 //!   included (`cargo test --workspace` unifies their features into every
-//!   test); only the app (`drifting`) has a feature that forwards it, and that
+//!   test); only the apps ([`APPS`]) have a feature that forwards it, and that
 //!   feature turns on neither the debug bridge nor hot reload, nor they it.
 //!   (A build that has both does not compile either: dr-debug-bridge and the
-//!   app assert `!RELEASE_BUILD`.)
-//! - **CI and `cargo xtask dev`**: no workflow but a release one
-//!   (`.github/workflows/release*.yml`) and not the dev launcher mention it.
+//!   desktop app assert `!RELEASE_BUILD`.)
+//! - **CI, `cargo xtask dev` and `cargo xtask ios`**: no workflow but a release
+//!   one (`.github/workflows/release*.yml`) and neither launcher mention it.
+//!   The phone apps are given it by `script/bundle-android --release-identity`
+//!   and `script/release-ios` alone.
 //! - **Binaries**: `cargo xtask check-binary <file>…` fails on an executable
 //!   with the release identity's marker; with `--release-identity` it
 //!   requires that marker and refuses the development one. With
@@ -33,8 +35,17 @@ use crate::repo::Repo;
 
 pub const PLATFORM: &str = "dr-platform";
 pub const FEATURE: &str = "release-identity";
-/// The one member that may forward the feature: the app.
-pub const APP: &str = "drifting";
+/// The members that may forward the feature: the apps.
+pub const APPS: [&str; 3] = ["drifting", "drifting-android", "drifting-ios"];
+/// The launchers of development builds, in `xtask/src`.
+const LAUNCHERS: [(&str, &str); 3] = [
+    ("dev.rs", "cargo xtask dev runs the development identity"),
+    ("ios.rs", "cargo xtask ios runs the development identity"),
+    (
+        "ios_phone.rs",
+        "cargo xtask ios runs the development identity",
+    ),
+];
 /// What a development build's executable carries
 /// (`dr_platform::identity::DEVELOPMENT_MARKER`).
 pub const DEVELOPMENT_MARKER: &str = "drifting-build-identity:development";
@@ -57,11 +68,9 @@ pub fn run(repo: &Repo) -> Result<Outcome, String> {
     let mut o = Outcome::default();
     check_manifests(&meta, &mut o);
     let workflows = check_workflows(&repo.root.join(".github/workflows"), &mut o)?;
-    check_text(
-        &repo.next.join("xtask/src/dev.rs"),
-        "cargo xtask dev runs the development identity",
-        &mut o,
-    )?;
+    for (file, why) in LAUNCHERS {
+        check_text(&repo.next.join("xtask/src").join(file), why, &mut o)?;
+    }
     o.summary = format!(
         "{} members never turn the release identity on by default or in a dependency; {workflows} CI workflows never ask for it",
         meta.members().count()
@@ -108,7 +117,7 @@ pub fn check_manifests(meta: &Metadata, o: &mut Outcome) {
         for d in &m.dependencies {
             if d.name == PLATFORM && d.features.iter().any(|f| f == FEATURE) {
                 o.fail(format!(
-                    "{} asks {PLATFORM} for {FEATURE} in a {} dependency; only the app's own `{FEATURE}` feature may",
+                    "{} asks {PLATFORM} for {FEATURE} in a {} dependency; only an app's own `{FEATURE}` feature may",
                     m.name,
                     d.kind.as_deref().unwrap_or("normal")
                 ));
@@ -120,22 +129,23 @@ pub fn check_manifests(meta: &Metadata, o: &mut Outcome) {
             .filter(|(_, entries)| entries.iter().any(|e| enables_platform(e)))
             .map(|(name, _)| name)
             .collect();
-        if m.name != APP && !forwarding.is_empty() {
+        let app = APPS.contains(&m.name.as_str());
+        if !app && !forwarding.is_empty() {
             o.fail(format!(
-                "{}'s feature {} turns on {PLATFORM}/{FEATURE}; only the app forwards it",
+                "{}'s feature {} turns on {PLATFORM}/{FEATURE}; only the apps forward it",
                 m.name, forwarding[0]
             ));
         }
         if let Some(on) = default_closure(m)
             .iter()
-            .find(|f| enables_platform(f) || (m.name == APP && *f == FEATURE))
+            .find(|f| enables_platform(f) || (app && *f == FEATURE))
         {
             o.fail(format!(
                 "{}'s default features turn on the release identity ({on}); it must stay opt-in",
                 m.name
             ));
         }
-        if m.name == APP {
+        if app {
             for (a, b) in [
                 (FEATURE, "debug-bridge"),
                 (FEATURE, "hot-reload"),
@@ -144,7 +154,8 @@ pub fn check_manifests(meta: &Metadata, o: &mut Outcome) {
             ] {
                 if m.features.contains_key(a) && closure(m, a).iter().any(|f| f == b) {
                     o.fail(format!(
-                        "{APP}'s `{a}` feature turns on `{b}`: the release identity never comes with the debug bridge or hot reload"
+                        "{}'s `{a}` feature turns on `{b}`: the release identity never comes with the debug bridge or hot reload",
+                        m.name
                     ));
                 }
             }
@@ -339,6 +350,8 @@ mod tests {
         assert_eq!(dr_platform::identity::BUILD_MARKER, DEVELOPMENT_MARKER);
     }
 
+    const APP: &str = APPS[0];
+
     #[test]
     fn only_the_apps_own_feature_turns_the_release_identity_on() {
         let app = package(
@@ -354,6 +367,16 @@ mod tests {
         );
         let shell = package("dr-shell", json!({}), uses_platform(&[], Some("dev")));
         assert!(failures(json!([platform(), app.clone(), shell])).is_empty());
+        let phone = |default: &[&str]| {
+            package(
+                "drifting-ios",
+                json!({ "default": default, FEATURE: ["dr-platform/release-identity"] }),
+                uses_platform(&[], None),
+            )
+        };
+        assert!(failures(json!([platform(), app.clone(), phone(&[])])).is_empty());
+        let on = json!([platform(), app.clone(), phone(&[FEATURE])]);
+        assert_eq!(failures(on).len(), 1);
 
         // On by default, in the app or in dr-platform.
         let on = package(

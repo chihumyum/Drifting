@@ -499,7 +499,11 @@ pub(crate) fn material_report(
             .provenance_json
             .as_deref()
             .and_then(|p| {
-                crate::book::format_material_provenance(p, &|eid| element_names.get(eid).copied())
+                // Whether it is one is the same in every language.
+                let words = crate::v3::words(&Default::default());
+                crate::book::format_material_provenance(&words, p, &|eid| {
+                    element_names.get(eid).copied()
+                })
             })
             .is_some();
         let came_over = match m.kind.as_str() {
@@ -1672,6 +1676,7 @@ fn write_library(
             unlinked_tasks: &unlinked_tasks,
             anchors: &anchors_made,
             span: &span,
+            words: &crate::v3::words(&options.v3),
             import_ts: secs(started_ms),
         };
         // Each entity with history starts as its earliest row has it.

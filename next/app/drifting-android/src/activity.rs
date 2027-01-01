@@ -19,6 +19,8 @@ use jni::{Env, EnvUnowned, JavaVM, NativeMethod, jni_sig, jni_str};
 
 /// Where `nativeBack`, on Android's main thread, leaves word for the app's.
 static BACK: OnceLock<UnboundedSender<()>> = OnceLock::new();
+/// The same for `nativeNetwork`.
+static NETWORKS: OnceLock<UnboundedSender<()>> = OnceLock::new();
 /// Where `nativeLink` puts what it is given.
 static LINKS: OnceLock<Arc<DeepLinks>> = OnceLock::new();
 
@@ -120,6 +122,42 @@ pub fn answer_back(app: AndroidApp, cx: &mut App) {
             if stayed != Some(true) {
                 call(&app, jni_str!("leave"));
             }
+        }
+    })
+    .detach();
+}
+
+extern "system" fn native_network<'local>(_env: EnvUnowned<'local>, _class: JClass<'local>) {
+    if let Some(networks) = NETWORKS.get() {
+        networks.unbounded_send(()).ok();
+    }
+}
+
+/// Sync hears of each network the phone comes to, so it does not sit out the
+/// wait it began while there was none.
+pub fn follow_networks(app: &AndroidApp, cx: &App) {
+    let (tx, mut networks) = unbounded();
+    if NETWORKS.set(tx).is_err() {
+        return;
+    }
+    // SAFETY: `MainActivity` declares `static native void nativeNetwork()`.
+    let registered = unsafe {
+        register(
+            app,
+            &[NativeMethod::from_raw_parts(
+                jni_str!("nativeNetwork"),
+                jni_str!("()V"),
+                native_network as *const () as *mut c_void,
+            )],
+        )
+    };
+    match registered {
+        Ok(()) => call(app, jni_str!("followNetworks")),
+        Err(e) => log::warn!("a network that comes back is found by asking: {e}"),
+    }
+    cx.spawn(async move |cx| {
+        while networks.next().await.is_some() {
+            cx.update(|cx| dr_app::sync::network_is_back(cx));
         }
     })
     .detach();
