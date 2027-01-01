@@ -137,6 +137,9 @@ impl WholeBook {
                         let theme = dr_ui::Theme::of(window, cx);
                         let base = dr_shell::workspace::editors::base_style(&theme);
                         let looks = dr_shell::workspace::editors::decor_looks(&theme, &base);
+                        let playback = dr_shell::workspace::editors::commit_playback(
+                            &dr_shell::workspace::editors::editor_settings(cx),
+                        );
                         editor.update(cx, |e, cx| {
                             use dr_i18n::keys::k4_pages as k;
                             let entries = dr_shell::t(cx, k::ENTRIES);
@@ -147,10 +150,7 @@ impl WholeBook {
                             });
                             e.set_base_style(base, cx);
                             e.set_decor_looks(looks, cx);
-                            e.set_commit_playback(
-                                Some(dr_editor::CommitPlaybackOptions::new("agent:")),
-                                cx,
-                            );
+                            e.set_commit_playback(playback, cx);
                             e.set_chrome(
                                 Some(Rc::new(crate::Chrome::with_book(host, v.host.book.clone()))),
                                 cx,

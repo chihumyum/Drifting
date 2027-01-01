@@ -215,6 +215,75 @@ fn entry_page_enables_agent_playback_across_entry_switches_and_respects_reduce_m
     lib.close();
 }
 
+/// EDT-064: only the page open at that moment obeyed the switch. A page and
+/// the whole book opened after it still played.
+#[gpui::test]
+fn a_page_opened_with_the_reveal_off_shows_agent_text_at_once(cx: &mut TestAppContext) {
+    let (_dir, lib, book, chapters) = fixture();
+    let (view, cx) = setup(cx, &lib, &book);
+    let reveal = |cx: &mut VisualTestContext, on: bool| {
+        cx.update(|_, cx| {
+            Settings::update(cx, |f| {
+                f.set(registry::AGENT_EDIT_REVEAL_ANIMATION, on.into(), None)
+                    .ok()
+            });
+        });
+        cx.run_until_parked();
+    };
+    reveal(cx, false);
+
+    let entry = Target::Entry {
+        id: chapters[0].parse().unwrap(),
+        module: None,
+    };
+    view.update(cx, |w, cx| w.open(entry.clone(), Open::KEEP, cx));
+    wait(cx, "entry open", |cx| {
+        view.read_with(cx, |w, _| w.editor_of(&entry).is_some())
+    });
+    let editor = view.read_with(cx, |w, _| w.editor_of(&entry).unwrap().clone());
+    let doc = format!("body:{}/mod-prose", chapters[0]);
+    let plays = |cx: &mut VisualTestContext, turn: u32| {
+        let added = agent_append_to_doc(&lib, &doc, turn);
+        wait(cx, "the Agent's text", |cx| {
+            editor.read_with(cx, |e, cx| e.plain_text(cx).contains(&added))
+        });
+        editor.read_with(cx, |e, cx| {
+            e.editor().read(cx).commit_playback(cx).is_some()
+        })
+    };
+    assert!(!plays(cx, 1), "a page opened with it off");
+    // The switch works on that page both ways.
+    reveal(cx, true);
+    assert!(plays(cx, 2), "turned on");
+    reveal(cx, false);
+    assert!(!plays(cx, 3), "turned off again");
+
+    let root = view.read_with(cx, |w, _| w.book.v3().unwrap().roots[0].clone());
+    let whole = Target::Book(root.parse().unwrap());
+    view.update(cx, |w, cx| w.open(whole, Open::KEEP, cx));
+    wait(cx, "whole book open", |cx| {
+        view.read_with(cx, |w, _| w.book_editor().is_some())
+    });
+    let whole = view.read_with(cx, |w, _| w.book_editor().unwrap().clone());
+    let first = whole.read_with(cx, |w, _| w.chapter_docs().next().unwrap().to_owned());
+    let added = agent_append_to_doc(&lib, &first, 4);
+    wait(cx, "the Agent's text in the whole book", |cx| {
+        whole.read_with(cx, |w, cx| {
+            w.editor().read(cx).book().chapters[0]
+                .doc
+                .plain_text()
+                .contains(&added)
+        })
+    });
+    assert!(
+        whole
+            .read_with(cx, |w, cx| w.editor().read(cx).commit_playback(cx))
+            .is_none(),
+        "the whole book opened with it off"
+    );
+    lib.close();
+}
+
 #[gpui::test]
 fn whole_book_view_enables_agent_playback_and_preserves_it_across_reload(cx: &mut TestAppContext) {
     let (_dir, lib, book, _chapters) = fixture();
