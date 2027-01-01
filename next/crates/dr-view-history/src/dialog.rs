@@ -505,7 +505,9 @@ impl Render for HistoryDialog {
                 entry.read(cx).focus_handle(cx).focus(window, cx);
                 self.entry_focused = true;
             }
-            return div().child(entry.clone()).into_any_element();
+            // Laid out as the host's own: on a phone it is a whole page, and
+            // a box round it that has no size of its own cuts it to a strip.
+            return entry.clone().into_any_element();
         }
         let theme = Theme::of(window, cx);
         let (p, s, rail) = (theme.palette, theme.scale, theme.density.rail());

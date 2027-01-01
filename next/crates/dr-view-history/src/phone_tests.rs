@@ -342,6 +342,47 @@ fn a_refused_restore_says_so_and_asks_anew(cx: &mut TestAppContext) {
     ws.close();
 }
 
+/// X-r4c-8: from 统计 it opens as its document's history, and was cut to a
+/// strip under the status bar that nothing put away.
+#[gpui::test]
+fn opened_by_its_document_it_is_a_whole_page_too(cx: &mut TestAppContext) {
+    struct Host(Entity<crate::HistoryDialog>);
+    impl Render for Host {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().child(self.0.clone())
+        }
+    }
+    let (_dir, ws, target) = setup();
+    ws.run::<api::Create>(&Actor::User, target.clone()).unwrap();
+    cx.executor().allow_parking();
+    cx.update(|cx| {
+        cx.set_global(dr_ui::theme::ThemeSettings {
+            phone: true,
+            reduce_motion: Some(true),
+            ..Default::default()
+        });
+    });
+    let (lib, doc) = (ws.clone(), format!("body:{}/mod-prose", target.entry));
+    let (_, cx) = cx.add_window_view(move |_, cx| {
+        Host(cx.new(|cx| {
+            crate::HistoryDialog::new(Some(lib), doc, "Entry", Locale::ZhCn, Platform::Mac, cx)
+        }))
+    });
+    cx.simulate_resize(size(px(W), px(H)));
+    let start = Instant::now();
+    while cx.debug_bounds("entry-history-paper").is_none() {
+        assert!(start.elapsed() < Duration::from_secs(20), "no page");
+        pump(cx);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    pump(cx);
+    let paper = cx.debug_bounds("entry-history-paper").unwrap();
+    let foot = cx.debug_bounds("entry-history-foot").unwrap();
+    assert!(f32::from(paper.size.height) > H / 2.0, "{paper:?}");
+    assert!(f32::from(foot.bottom()) > H - 60.0, "{foot:?}");
+    ws.close();
+}
+
 #[gpui::test]
 fn an_entry_without_snapshots_says_so_and_one_can_be_saved(cx: &mut TestAppContext) {
     let (_dir, ws, target) = setup();
@@ -558,5 +599,8 @@ fn an_old_version_has_the_table_and_the_picture_it_had(cx: &mut TestAppContext) 
     let share = f32::from(picture.size.width) / f32::from(table.size.width);
     assert!((share - 0.64).abs() < 0.01, "{share}");
     assert!((f32::from(picture.center().x) - W / 2.0).abs() < 1.0);
+    // And its shape, with nothing blank above and below it.
+    let shape = f32::from(picture.size.width) / f32::from(picture.size.height);
+    assert!((shape - 1.5).abs() < 0.02, "{shape}");
     ws.close();
 }

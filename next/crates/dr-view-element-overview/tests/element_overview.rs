@@ -1888,6 +1888,47 @@ fn focus_draws_only_the_lines_between_cards_in_sight(cx: &mut TestAppContext) {
     assert!(joined(&ov.read_with(vcx, |v, _| v.drawn_lines(ink))));
 }
 
+/// X-r4c-7: opened for the first time the islands lay off to the upper left,
+/// some out of the canvas; 重置 was what put them in the middle. Left
+/// somewhere, they open there.
+#[gpui::test]
+fn the_islands_open_whole_and_in_the_middle(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let (_dir, lib, books) = setup_seed_fixture(dr_testkit::seed::Preset::Lite);
+    init_test_shell(lib, books[0].clone(), cx);
+    let (shell, vcx) = cx.add_window_view(Workspace::new);
+    wait(vcx, |cx| {
+        shell.read_with(cx, |ws, _| ws.book_memory_ready() && ws.book.v3().is_some())
+    });
+    let ov = mount_overview(&shell, vcx);
+    wait(vcx, |cx| cx.debug_bounds("se-viewport").is_some());
+    let view = |cx: &mut VisualTestContext| ov.read_with(cx, |v, _| (v.pan(), v.zoom()));
+    // Its column slides open: the same as 重置 all the way.
+    for width in [1400.0, 1000.0, 1700.0] {
+        vcx.simulate_resize(gpui::size(px(width), px(900.0)));
+        let mut canvas = None;
+        loop {
+            vcx.run_until_parked();
+            vcx.update(|window, cx| window.draw(cx).clear(cx));
+            let now = vcx.debug_bounds("se-viewport");
+            if now == canvas {
+                break;
+            }
+            canvas = now;
+            std::thread::sleep(Duration::from_millis(40));
+        }
+        let opened = view(vcx);
+        vcx.update(|_, cx| ov.update(cx, |v, cx| v.reset_view(cx)));
+        assert_eq!(opened, view(vcx), "{width}");
+    }
+    // Moved, it stays where it was put.
+    vcx.update(|_, cx| ov.update(cx, |v, cx| v.set_zoom(0.7, cx)));
+    let moved = view(vcx);
+    vcx.simulate_resize(gpui::size(px(1300.0), px(900.0)));
+    vcx.run_until_parked();
+    assert_eq!(moved, view(vcx));
+}
+
 /// Carries what is under `from` to `to` as a hand does: every step of the way
 /// is drawn. `held` looks on before it is let go of.
 fn carry(

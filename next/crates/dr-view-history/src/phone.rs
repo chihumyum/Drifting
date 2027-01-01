@@ -124,6 +124,8 @@ enum Embed {
     },
     Picture {
         path: Option<PathBuf>,
+        /// Its width to its height, where that is known.
+        shape: Option<f32>,
         look: FileEmbedLook,
     },
     /// A file that is not a picture, by its name.
@@ -275,7 +277,12 @@ fn embed(lib: &Workspace, book: &str, view: EmbedView) -> Option<Embed> {
                 .into_iter()
                 .find_map(|v| lib.library().asset(asset.as_str(), v).ok().flatten())
                 .map(|record| record.path);
-            Some(Embed::Picture { path, look })
+            let shape = info
+                .width
+                .zip(info.height)
+                .filter(|(w, h)| *w > 0 && *h > 0)
+                .map(|(w, h)| w as f32 / h as f32);
+            Some(Embed::Picture { path, shape, look })
         }
         EmbedView::Other { .. } => None,
     }
@@ -1578,19 +1585,29 @@ impl EmbedViews for Embeds {
                     .into_any_element()
             }
             // As wide and on the side the paper has it.
-            Embed::Picture { path, look } => {
+            Embed::Picture { path, shape, look } => {
                 let wide = |d: Div| match look.size {
                     Some(EmbedSize::Small) => d.w(relative(0.36)),
                     Some(EmbedSize::Full) => d.w_full(),
                     _ => d.w(relative(0.64)),
                 };
                 let picture = match path.clone() {
-                    Some(path) => img(path)
-                        .w_full()
-                        .max_h(px(PICTURE))
-                        .rounded(px(radius::SM))
-                        .object_fit(ObjectFit::Contain)
-                        .into_any_element(),
+                    // `img` is as tall as the file unless its width is in
+                    // pixels: the box has the shape, and the picture fills it.
+                    Some(path) => {
+                        let picture = img(path)
+                            .rounded(px(radius::SM))
+                            .object_fit(ObjectFit::Contain);
+                        match *shape {
+                            Some(shape) => div()
+                                .w_full()
+                                .aspect_ratio(shape)
+                                .max_h(px(PICTURE))
+                                .child(picture.size_full())
+                                .into_any_element(),
+                            None => picture.w_full().max_h(px(PICTURE)).into_any_element(),
+                        }
+                    }
                     None => div()
                         .h(px(120.0))
                         .flex()
