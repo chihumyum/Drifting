@@ -1693,9 +1693,16 @@ impl AccountService {
         if self.token_store.revision() != revision {
             return self.state();
         }
-        if let Some(origin) = self.config.origin()
-            && let Some(subject) = self.subject(origin)
-        {
+        let Some(origin) = self.config.origin() else {
+            return self.state();
+        };
+        let subject = self.subject(origin);
+        // The last answer to a session that is over, its account left or deleted
+        // here: nobody is signed in to be asked again (X-w1-7).
+        if subject.is_none() && !matches!(self.token_store.read(origin), Ok(Some(_))) {
+            return self.state();
+        }
+        if let Some(subject) = subject {
             match self.client.is_account_deleted(origin, &subject) {
                 Ok(true) if self.token_store.revision() == revision => {
                     match self.close_account(origin, &subject, true) {

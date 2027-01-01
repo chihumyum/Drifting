@@ -206,6 +206,10 @@ mod tests {
             !device.registry().tell_closed,
             "the author did it here and saw it"
         );
+        // A sync under way hears only now that its session is no more: there
+        // is no account to sign in to again (X-w1-7).
+        assert_eq!(service.session_refused(), state);
+        assert_eq!(service.state(), state);
 
         // Nothing is left to sign in to, and the next start opens the same library.
         assert_eq!(
@@ -331,6 +335,17 @@ mod tests {
             }
         }
         assert!(device.registry().settling.is_done());
+    }
+
+    #[test]
+    fn a_session_refused_after_signing_out_asks_nobody_to_sign_in() {
+        let server = server();
+        let device = Device::new();
+        let (service, _) = signed_up(&device, &server, LIN, "mine");
+        let state = service.sign_out().unwrap();
+        assert_eq!(state.status, SessionStatus::SignedOut);
+        assert_eq!(service.session_refused(), state);
+        assert_eq!(service.state(), state);
     }
 
     #[test]
