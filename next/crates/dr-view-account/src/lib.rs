@@ -2868,6 +2868,10 @@ mod tests {
             // Nothing new resolved: told once.
             reconcile_sync_problem_notifications(&recovered, 7_000, None, cx);
             assert_eq!(rows(cx).len(), 1);
+            // Gone and back again: still one line (X-r4a-4).
+            reconcile_sync_problem_notifications(&failing, 7_200, None, cx);
+            reconcile_sync_problem_notifications(&recovered, 7_400, None, cx);
+            assert_eq!(rows(cx), vec![(restored.clone(), false)]);
 
             // Hosted off by the time it resolved: nothing to tell.
             reconcile_sync_problem_notifications(&failing, 8_000, None, cx);
