@@ -12,6 +12,7 @@ use dr_model::{
     DocId,
     id::{BodyDocId, BookId, CommentId},
     kind::EntityKind,
+    shared::BlockSnapshot,
     v3::{self as m, CommentV3, FieldType, FieldValue},
 };
 use dr_store::OpenDoc;
@@ -1259,9 +1260,9 @@ fn in_prose<T: Send + 'static>(
 
 /// What the words comment `comment` was written on read in the prose now,
 /// where that is something else. Once none of them is left (an author selects
-/// them and writes others over them), the sentence there now; empty when
-/// that is gone too. `None` while they are as they were, and for a comment
-/// that is not on prose.
+/// them and writes others over them), the sentence written there instead, or
+/// the one they were part of; empty when there is neither. `None` while they
+/// are as they were, and for a comment that is not on prose.
 pub fn words_now(ws: &Workspace, book: &str, comment: &str) -> Result<Option<String>> {
     let Some(was) = original(ws, book, comment)?.filter(|o| o.changed == Some(true)) else {
         return Ok(None);
@@ -1272,21 +1273,88 @@ pub fn words_now(ws: &Workspace, book: &str, comment: &str) -> Result<Option<Str
         .filter(|now| *now != was.text);
     let now = match now {
         Some(now) => Some(now),
-        None => in_prose(ws, book, comment, |text, at| sentence(text, at.range.start))?,
+        None => {
+            let c = stored(ws, book, comment)?;
+            let then = c.map(|c| (c.quote.unwrap_or_default(), c.snapshots));
+            in_prose(ws, book, comment, move |text, at| {
+                let (quote, blocks) = then?;
+                in_their_place(text, at.range.start, &quote, &blocks)
+            })?
+        }
     };
     Ok(Some(now.unwrap_or_default()))
 }
 
-/// The sentence at `at`, in its own paragraph.
-fn sentence(text: &[char], at: usize) -> Option<String> {
+/// What is in the place of `quote` once all of it is gone: `at`, where it was
+/// in `text`, is right after anything written over it. `blocks`, its
+/// paragraphs as they were, tell what before `at` is new.
+fn in_their_place(
+    text: &[char],
+    at: usize,
+    quote: &str,
+    blocks: &[BlockSnapshot],
+) -> Option<String> {
+    use gpui_prose::text::segment::sentence_range;
     let (before, after) = text.split_at_checked(at)?;
     let breaks = |c: &char| *c == '\n';
     let from = before.iter().rposition(breaks).map_or(0, |i| i + 1);
     let to = at + after.iter().position(breaks).unwrap_or(after.len());
     let paragraph: String = text[from..to].iter().collect();
-    let byte = text[from..at].iter().map(|c| c.len_utf8()).sum();
-    let range = gpui_prose::text::segment::sentence_range(&paragraph, byte);
-    Some(paragraph[range].to_owned())
+    let (left, right) =
+        paragraph.split_at(text[from..at].iter().map(|c| c.len_utf8()).sum::<usize>());
+
+    // Its first paragraph as it was, with where it began there. Words that
+    // stand there more than once: the place that reads as before up to `at`.
+    let quote = quote.trim_end();
+    let head = quote.split('\n').next()?;
+    let first = blocks.first().map_or("", |b| b.text.as_str());
+    let end = blocks.last().map_or("", |b| b.text.as_str());
+    let places: Vec<usize> = match blocks.len() {
+        1 => first.match_indices(head).map(|(i, _)| i).collect(),
+        _ => first.strip_suffix(head).map(str::len).into_iter().collect(),
+    };
+    let as_before = places.iter().filter(|i| left.starts_with(&first[..**i]));
+    let Some(&then) = as_before.max().or(places.first()) else {
+        let around = sentence_range(&paragraph, left.len());
+        let inside = around.start < left.len() && left.len() < around.end;
+        return inside.then(|| paragraph[around].to_owned());
+    };
+
+    // The sentence it began, from its start: where that is now.
+    let (was, began) = (&first[..then], sentence_range(first, then).start.min(then));
+    let last = |s: &str| sentence_range(s, s.len());
+    let start = if left.starts_with(was) {
+        began
+    } else if began == then && alike(&left[last(left)], &was[last(was)]) {
+        // Only the sentence before it was changed.
+        left.len()
+    } else {
+        last(left).start
+    };
+    // The sentence it ended goes on where the rest of it is still there.
+    let tail = match blocks.len() {
+        1 => then + quote.len(),
+        _ => quote.rsplit('\n').next()?.len(),
+    };
+    let ended = end.get(..tail)?.char_indices().next_back()?.0;
+    let rest = end.get(tail..sentence_range(end, ended).end);
+    let goes_on = rest
+        .and_then(|rest| rest.chars().next())
+        .is_some_and(|c| right.starts_with(c));
+    let stop = if goes_on {
+        sentence_range(&paragraph, left.len()).end.max(left.len())
+    } else {
+        left.len()
+    };
+    Some(paragraph[start..stop].trim().to_owned())
+}
+
+/// Whether most of `old` is still the start and the end of `new`.
+fn alike(new: &str, old: &str) -> bool {
+    let same = |a: &mut dyn Iterator<Item = (char, char)>| a.take_while(|(a, b)| a == b).count();
+    let from_start = same(&mut new.chars().zip(old.chars()));
+    let from_end = same(&mut new.chars().rev().zip(old.chars().rev()));
+    (from_start + from_end) * 2 > old.chars().count()
 }
 
 /// More characters than a page has room for, before a comment's words and
@@ -1358,4 +1426,104 @@ pub fn original(ws: &Workspace, book: &str, comment: &str) -> Result<Option<Orig
         _ => None,
     };
     Ok(Some(Original { text, changed }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The paragraphs then, with the words in brackets; the prose now, with a
+    /// bar where they were; what is there instead.
+    #[test]
+    fn what_was_written_over_a_comments_words_is_found() {
+        let cases = [
+            // A whole sentence, among others: written anew, in two, or gone.
+            (
+                "甲句在前。[乙句在中间。]丙句在后。",
+                "甲句在前。全新的一句话。|丙句在后。",
+                "全新的一句话。",
+            ),
+            (
+                "甲句在前。[乙句在中间。]丙句在后。",
+                "甲句在前。一句。又一句。|丙句在后。",
+                "一句。又一句。",
+            ),
+            (
+                "甲句在前。[乙句在中间。]丙句在后。",
+                "甲句在前。|丙句在后。",
+                "",
+            ),
+            ("甲句在前。[乙句在后。]", "甲句在前。|", ""),
+            ("[只有这一句。]", "换成了这一句。|", "换成了这一句。"),
+            (
+                "First one. [The second.] A third.",
+                "First one. Another line.| A third.",
+                "Another line.",
+            ),
+            // The end of a sentence, its full stop with it.
+            (
+                "庙里有个[老和尚。]他在讲故事。",
+                "庙里有个小道士。|他在讲故事。",
+                "庙里有个小道士。",
+            ),
+            // Part of a sentence that goes on.
+            (
+                "天黑了。[守塔人]点亮了灯。海上没有船。",
+                "天黑了。灯塔看守|点亮了灯。海上没有船。",
+                "灯塔看守点亮了灯。",
+            ),
+            (
+                "天黑了。[守塔人]点亮了灯。海上没有船。",
+                "天黑了。|点亮了灯。海上没有船。",
+                "点亮了灯。",
+            ),
+            (
+                "天黑了。[守塔人]点亮了灯。海上没有船。",
+                "天黑了。|海上没有船。",
+                "",
+            ),
+            ("他走了[进来]", "他走了|", "他走了"),
+            // The sentence before was changed as well.
+            (
+                "甲句在前。[乙句在中间。]丙句在后。",
+                "甲句在前面。|丙句在后。",
+                "",
+            ),
+            (
+                "甲句在前。[乙句在中间。]丙句在后。",
+                "甲句在前面。全新的一句话。|丙句在后。",
+                "全新的一句话。",
+            ),
+            // Words that stand there twice.
+            (
+                "一是一。二是二。[一是一。]三是三。",
+                "一是一。二是二。两个一。|三是三。",
+                "两个一。",
+            ),
+            // Paragraphs: gone with the line, and two made one.
+            ("甲段。\n[乙段。]\n丙段。", "甲段。\n|丙段。", ""),
+            (
+                "甲段。[乙句。\n丙句。]丁句。",
+                "甲段。新的一句。|丁句。",
+                "新的一句。",
+            ),
+        ];
+        for (then, now, expected) in cases {
+            let (before, rest) = then.split_once('[').unwrap();
+            let (quote, after) = rest.split_once(']').unwrap();
+            let from = before.rfind('\n').map_or(0, |i| i + 1);
+            let to = after.find('\n').unwrap_or(after.len());
+            let blocks: Vec<_> = format!("{}{quote}{}", &before[from..], &after[..to])
+                .split('\n')
+                .map(|text| BlockSnapshot {
+                    block: None,
+                    text: text.into(),
+                })
+                .collect();
+            let (left, right) = now.split_once('|').unwrap();
+            let text: Vec<char> = left.chars().chain(right.chars()).collect();
+            let found = in_their_place(&text, left.chars().count(), quote, &blocks);
+            assert_eq!(found.as_deref(), Some(expected), "{then} -> {now}");
+        }
+    }
 }

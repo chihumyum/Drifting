@@ -512,19 +512,34 @@ fn a_comment_whose_words_were_written_over_brings_the_sentence_there() {
         first["text"].as_str().unwrap(),
         "天黑了。守塔人点亮了灯。海上没有船。",
     );
-    let comment = out(
-        "comment.create",
-        json!({"book": fixture.book.as_str(), "target": {"kind": "entry", "id": entry},
-               "module": "mod-prose", "range": [4, 7], "body": "换个称呼？"}),
-    )["id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let now = || review_agent::words_now(&fixture.ws, fixture.book.as_str(), &comment).unwrap();
-    assert_eq!(now(), None);
+    let on = |range: serde_json::Value| {
+        out(
+            "comment.create",
+            json!({"book": fixture.book.as_str(), "target": {"kind": "entry", "id": entry},
+                   "module": "mod-prose", "range": range, "body": "换个称呼？"}),
+        )["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let comment = on(json!([4, 7]));
+    let now = |comment: &str| {
+        review_agent::words_now(&fixture.ws, fixture.book.as_str(), comment).unwrap()
+    };
+    assert_eq!(now(&comment), None);
     replace("守塔人", "灯塔看守");
-    assert_eq!(now().as_deref(), Some("灯塔看守点亮了灯。"));
-    replace("天黑了。灯塔看守点亮了灯。海上没有船。", "");
-    assert_eq!(now().as_deref(), Some(""));
+    assert_eq!(now(&comment).as_deref(), Some("灯塔看守点亮了灯。"));
+
+    // A whole sentence: what was written there, never the one after it.
+    let whole = on(json!([4, 13]));
+    replace("灯塔看守点亮了灯。", "");
+    assert_eq!(now(&whole).as_deref(), Some(""));
+    replace("天黑了。", "天黑了。风停了！");
+    assert_eq!(now(&whole).as_deref(), Some("风停了！"));
+
+    replace("天黑了。风停了！海上没有船。", "");
+    for comment in [&comment, &whole] {
+        assert_eq!(now(comment).as_deref(), Some(""));
+    }
     fixture.ws.close();
 }
