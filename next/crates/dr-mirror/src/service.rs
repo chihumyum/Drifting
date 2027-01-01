@@ -19,7 +19,7 @@ use notify::Watcher;
 use crate::{
     disk,
     layout::Names,
-    ledger::Ledger,
+    ledger::{Ledger, SCOPE},
     sync::{self, Issue, Pass, Report, Seen},
 };
 
@@ -118,6 +118,7 @@ pub struct Mirror {
     enough: Arc<AtomicBool>,
     _subscription: Subscription,
     worker: Option<JoinHandle<()>>,
+    library: dr_store::Library,
 }
 
 impl Mirror {
@@ -141,6 +142,13 @@ impl Mirror {
             };
             if let Some(book) = book {
                 let _ = events.send(Msg::Change(book.clone()));
+            }
+            // Deleted for good, here or on another device: its files go.
+            if let WsEvent::Local(change) = event
+                && change.table == dr_store::purge::BOOK_TABLE
+                && let Ok(book) = BookId::parse(&change.key)
+            {
+                let _ = events.send(Msg::Change(book));
             }
         });
         let file_events = tx.clone();
@@ -176,6 +184,9 @@ impl Mirror {
             roots,
             watched: BTreeSet::new(),
         };
+        // What was written for a project tells which files go with it.
+        let library = ws.library().clone();
+        library.keep_after_purge(SCOPE, true);
         let shared = Arc::new(Mutex::new(State::default()));
         let state = shared.clone();
         let kept = options.clone();
@@ -190,6 +201,7 @@ impl Mirror {
             shared,
             enough,
             worker: Some(worker),
+            library,
             _subscription: subscription,
         })
     }
@@ -266,6 +278,7 @@ impl Mirror {
         if let Some(worker) = self.worker.take() {
             let _ = self.tx.send(Msg::Stop);
             let _ = worker.join();
+            self.library.keep_after_purge(SCOPE, false);
         }
     }
 }
@@ -433,6 +446,7 @@ struct Index {
 
 impl Index {
     fn absorb(&mut self, report: &Report) {
+        self.books.retain(|book, _| !report.gone.contains(book));
         for (book, seen) in &report.seen {
             // The completed projection is already a polling baseline. A
             // missed deletion before the first poll must not become invisible.

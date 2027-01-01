@@ -75,13 +75,26 @@ pub(crate) fn of_book(conn: &Connection, book_id: &str) -> Result<Vec<LocalEntry
 }
 
 /// Delete a book's rows inside the caller's transaction; returns their
-/// changes, to announce after the commit.
-pub(crate) fn forget_book(conn: &Connection, book_id: &str) -> Result<Vec<LocalChange>> {
-    let keys: Vec<(String, String)> = conn
+/// changes, to announce after the commit. Those of the scopes `kept` stay.
+pub(crate) fn forget_book(
+    conn: &Connection,
+    book_id: &str,
+    kept: &[String],
+) -> Result<Vec<LocalChange>> {
+    let mut keys: Vec<(String, String)> = conn
         .prepare_cached("SELECT scope, key FROM local_state WHERE book_id = ?1")?
         .query_map([book_id], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
-    conn.execute("DELETE FROM local_state WHERE book_id = ?1", [book_id])?;
+    keys.retain(|(scope, _)| !kept.contains(scope));
+    let mut delete =
+        conn.prepare_cached("DELETE FROM local_state WHERE book_id = ?1 AND scope = ?2")?;
+    for scope in keys
+        .iter()
+        .map(|(scope, _)| scope)
+        .collect::<std::collections::BTreeSet<_>>()
+    {
+        delete.execute([book_id, scope])?;
+    }
     Ok(keys
         .into_iter()
         .map(|(s, k)| LocalChange::new(TABLE, change_key(&s, &k), LocalChangeKind::Delete))

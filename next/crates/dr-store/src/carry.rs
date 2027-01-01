@@ -87,7 +87,7 @@ impl Library {
         };
         let (was, is) = (from.epoch(), self.epoch());
         self.local_write(|tx| {
-            let mut gone = local_state::forget_book(tx, book_id)?;
+            let mut gone = local_state::forget_book(tx, book_id, &[])?;
             gone.extend(agent::forget(tx, None, Some(book_id))?);
             gone.into_iter().for_each(|change| tx.changed(change));
             for note in notes {
