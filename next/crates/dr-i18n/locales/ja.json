@@ -365,6 +365,7 @@
     "social": {
       "continueWith": "{{provider}}で続ける",
       "or": "または",
+      "signInWithApple": "Appleでサインイン",
       "waiting": "ブラウザでの認証待ち…"
     },
     "sync": {

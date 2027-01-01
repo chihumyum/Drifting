@@ -81,7 +81,7 @@ struct ServerState {
     require_signup_verification: bool,
     /// Verifying an address answers without a session, as the service does.
     verify_without_session: bool,
-    google_enabled: bool,
+    providers: Vec<String>,
     preferences_supported: bool,
     server_clock_override: Option<String>,
     notices: Vec<FakeNotice>,
@@ -131,7 +131,7 @@ impl FakeAuthServer {
 
         let state = Arc::new(Mutex::new(ServerState {
             require_signup_verification: true,
-            google_enabled: true,
+            providers: vec!["google".to_owned()],
             preferences_supported: true,
             notices_supported: true,
             deletion_supported: true,
@@ -392,9 +392,11 @@ impl FakeAuthServer {
         self.state.lock().expect("fake state").notices_failure = status;
     }
 
-    /// Whether the service offers Google (`GET /api/auth/providers`).
-    pub fn set_google_enabled(&self, enabled: bool) {
-        self.state.lock().expect("fake state").google_enabled = enabled;
+    /// What the service names in `GET /api/auth/providers`; Google alone
+    /// until this is called.
+    pub fn set_providers(&self, ids: &[&str]) {
+        self.state.lock().expect("fake state").providers =
+            ids.iter().map(|id| (*id).to_owned()).collect();
     }
 
     /// While `Some`, `GET /api/account/v1/notices` answers a signed-in
@@ -403,21 +405,20 @@ impl FakeAuthServer {
         self.state.lock().expect("fake state").notices_body = body;
     }
 
-    /// Simulate the browser leg of `/api/auth/oauth-redirect/google?...` and return the
+    /// Simulate the browser leg of `/api/auth/oauth-redirect/:provider?...` and return the
     /// deep-link callback URL `drifting://auth/callback?code=...&nativeState=...`.
     ///
     /// # Panics
     ///
     /// When the service would refuse `start_url` (`parseNativeStart` in native OAuth v1).
     #[must_use]
-    pub fn simulate_google_oauth_redirect(
-        &self,
-        start_url: &str,
-        email: &str,
-        name: &str,
-    ) -> String {
+    pub fn simulate_oauth_redirect(&self, start_url: &str, email: &str, name: &str) -> String {
         let url = url::Url::parse(start_url).expect("the browser opens a URL");
-        assert_eq!(url.path(), "/api/auth/oauth-redirect/google");
+        let provider = url
+            .path()
+            .strip_prefix("/api/auth/oauth-redirect/")
+            .expect("the sign-in page");
+        assert!(crate::OAuthProvider::ALL.iter().any(|p| p.id() == provider));
         let asked: HashMap<String, String> = url.query_pairs().into_owned().collect();
         let one = |key: &str| asked.get(key).cloned().unwrap_or_default();
         let (native_state, code_challenge) = (one("nativeState"), one("codeChallenge"));
@@ -816,7 +817,7 @@ fn route_request(
         ("GET", "/api/auth/providers") => (
             200,
             None,
-            json!({ "providers": if guard.google_enabled { vec![json!({ "id": "google" })] } else { vec![] } }),
+            json!({ "providers": guard.providers.iter().map(|id| json!({ "id": id })).collect::<Vec<_>>() }),
         ),
 
         ("GET", "/api/auth/get-session") => {

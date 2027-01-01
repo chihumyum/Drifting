@@ -364,6 +364,7 @@
     "social": {
       "continueWith": "以 {{provider}} 繼續",
       "or": "或",
+      "signInWithApple": "使用 Apple 登入",
       "waiting": "等待瀏覽器授權…"
     },
     "sync": {

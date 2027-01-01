@@ -153,6 +153,9 @@
     "newPassword": {
       "length": "10~128자.",
       "wrongLength": "새 비밀번호는 10~128자여야 합니다."
+    },
+    "social": {
+      "signInWithApple": "Apple로 로그인"
     }
   },
   "consentCard": {

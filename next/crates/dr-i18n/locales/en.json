@@ -365,6 +365,7 @@
     "social": {
       "continueWith": "Continue with {{provider}}",
       "or": "or",
+      "signInWithApple": "Sign in with Apple",
       "waiting": "Waiting for browser authorization…"
     },
     "sync": {

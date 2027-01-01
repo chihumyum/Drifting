@@ -25,14 +25,46 @@ use crate::shares::{self, Share};
 
 const HTTP_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// A browser sign-in this client knows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum OAuthProvider {
+    Google,
+    Apple,
+}
+
+impl OAuthProvider {
+    /// In the order they are shown in.
+    pub const ALL: [Self; 2] = [Self::Google, Self::Apple];
+
+    /// The service's name for it.
+    #[must_use]
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::Google => "google",
+            Self::Apple => "apple",
+        }
+    }
+}
+
 /// The browser sign-ins the service offers, of the ones this client knows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct AuthProviders {
     pub google: bool,
+    pub apple: bool,
+}
+
+impl AuthProviders {
+    #[must_use]
+    pub const fn offers(self, provider: OAuthProvider) -> bool {
+        match provider {
+            OAuthProvider::Google => self.google,
+            OAuthProvider::Apple => self.apple,
+        }
+    }
 }
 
 /// `GET /api/auth/providers` (native OAuth v1):
-/// `{ "providers": [{ "id": "google" }] }`.
+/// `{ "providers": [{ "id": "google" }, { "id": "apple" }] }`.
 #[derive(Debug, Deserialize)]
 struct RawAuthProviders {
     providers: Vec<RawAuthProvider>,
@@ -247,8 +279,13 @@ impl HostedClient {
             let offered: RawAuthProviders = resp
                 .json()
                 .map_err(|e| AccountError::new(AccountErrorCode::Unknown, e.to_string()))?;
+            let named = |provider: OAuthProvider| {
+                let id = provider.id();
+                offered.providers.iter().any(|p| p.id == id)
+            };
             Ok(AuthProviders {
-                google: offered.providers.iter().any(|p| p.id == "google"),
+                google: named(OAuthProvider::Google),
+                apple: named(OAuthProvider::Apple),
             })
         }
     }
@@ -1297,8 +1334,9 @@ impl AccountService {
     }
 
     /// What the service offers to sign in with besides an email, asked when
-    /// the sign-in dialog opens (ACC-002: not at every start, which told the
-    /// service of everybody who never signs in). `None` when it did not say.
+    /// the sign-in dialog opens and, once on a device, for the welcome
+    /// (ACC-002: not at every start, which told the service of everybody who
+    /// never signs in). `None` when it did not say.
     pub fn ask_providers(&self) -> Option<AuthProviders> {
         let offered = self.client.providers(self.config.origin()?).ok()?;
         self.state.lock().expect("account state lock").providers = offered;
@@ -1449,10 +1487,10 @@ impl AccountService {
     }
 
     /// Generate PKCE state, persist it to `<data>/native-oauth-state.json`, and return the
-    /// browser redirect URL (`/api/auth/oauth-redirect/google?...`).
-    pub fn start_google_oauth(&self) -> Result<String, AccountError> {
+    /// browser redirect URL (`/api/auth/oauth-redirect/:provider?...`).
+    pub fn start_oauth(&self, provider: OAuthProvider) -> Result<String, AccountError> {
         let origin = self.require_origin()?;
-        let pending = PendingNativeOAuth::generate("google");
+        let pending = PendingNativeOAuth::generate(provider.id());
         save_pending_oauth(&self.data_dir, &pending)
             .map_err(|e| AccountError::new(AccountErrorCode::Unknown, e.to_string()))?;
         Ok(build_oauth_redirect_url(origin, &pending))
