@@ -89,6 +89,18 @@ script/release-ios --build-number 5900.1   # 同一个版本再传一次，编�
 - **加密**：`ITSAppUsesNonExemptEncryption` 写的是「否」。应用连 HTTPS 用的是自己带的加密库、标准算法，苹果只有在**法国**上架时才要另外的申报（[苹果的说明](https://developer.apple.com/help/app-store-connect/reference/app-information/export-compliance-documentation-for-encryption)）。所以上架地区先不勾法国；要勾，先向法国的 ANSSI 申报，把回执传上去，再改这一项。
 - **最低 iOS 16**（2027-01-01 从 15 改的）：选字菜单用的 `UIEditMenuInteraction` 是 16 才有的，在 15 上一选字就会崩。
 
+### 走过一遍（2027-01-01，模拟器）
+
+正式身份在 iPhone 18 Pro Max 的模拟器（iOS 27）里走的，官方服务只看到登录页，没有注册、没有登录：
+
+- 第一次打开（英文、简体中文两种系统语言）、本地继续、示例书；屏幕键盘写字，写完当场结束再打开，字都在，还回到那一章；新包盖在旧包上装，内容也在。
+- 导出 EPUB 到分享面板；素材里的图「存储图像」，系统弹出的用途说明是我们写的那句，存进去了，应用没有被结束。
+- 「关于」写的是 iOS 16+，没有「检查更新」（更新归商店）。手机自己的说法在 `dr-i18n` 的 `locales/ios/`，用法和 Windows 那份一样，`sync-locales.py` 不碰它，要手写。
+
+**iPad 也要能走通。** 应用只有 iPhone 形态，但 iPad 装得上，审核员常拿它试。iPadOS 26 起它开在一个窗口里，系统的关闭、最小化、缩放三颗按钮压在左上角，正好盖住设置和导出的返回箭头，点不到，也没有别的路出来。`app/drifting-ios/src/window_controls.rs` 在 iPad 上问系统这三颗按钮占到多高，加进安全区，整页往下让；iPhone 不走这条路。
+
+没走的：真机、真账号登录和同步、TestFlight 装下来的包、苹果服务器那边的校验。
+
 ### 用桥操作
 
 连接方式和桌面一样，多一个环境变量 `DRIFTING_DEBUG_BRIDGE_DIR`（xtask 会打印）。手机上多用两样，写法见 [f8-testkit.md](foundations/f8-testkit.md)：
@@ -216,5 +228,5 @@ iOS 在识别器要开始的那一刻，会去问手指按着的那个视图同�
 - 接上实体键盘时快捷键不起作用（GPUI 在 iOS 上不发按键）。
 - 日志只到标准错误，手机上看不到；要文件就在模拟器里带 `DRIFTING_LOG_FILE=1`。
 - 启动画面是系统底色。开发包的图标（`app/drifting-ios/icons`）没有深色和染色的样子，正式包有。
-- 只有竖屏。横过来排得开（试过），但左右两边的刘海没有让开，也没人设计过，所以先在 `Info.plist` 里关了。只装 iPhone 形态，iPad 上是放大的手机窗口。
+- 只有竖屏。横过来排得开（试过），但左右两边的刘海没有让开，也没人设计过，所以先在 `Info.plist` 里关了。只装 iPhone 形态，iPad 上是一个手机大小的窗口。
 - 同步、登录、Agent 的网络请求没有在手机上用真账号试过。

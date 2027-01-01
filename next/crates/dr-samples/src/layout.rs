@@ -232,13 +232,33 @@ fn parse<T: for<'de> Deserialize<'de>>(name: &str, json: &str) -> T {
 /// message) with ids fixed by `key` (`sample/<name>`). Panics when `json`
 /// is not a sample definition: definitions are compiled in and tested.
 pub fn from_json(name: &str, json: &str, key: &str) -> Result<SeededBook> {
-    lay_out(&parse(name, json), key)
+    from_json_with_ids(name, json, key, 0)
+}
+
+/// [`from_json`] with a set of ids of its own, chosen by `ids`: nothing of
+/// it has an id of another set's. 0 is the fixed set.
+pub fn from_json_with_ids(name: &str, json: &str, key: &str, ids: u64) -> Result<SeededBook> {
+    lay_out(&parse(name, json), key, ids)
 }
 
 /// Id number `index` of `kind` in the sample keyed `key`: fixed, so the
 /// same sample is the same book in every library it is written into.
 pub fn sample_id(key: &str, kind: &str, index: usize) -> String {
     build::id(0, key, kind, index)
+}
+
+/// How much of a sample's book id every set of ids has: what says which
+/// sample a book is ([`crate::is_sample`]).
+pub(crate) const BOOK_ID_KEPT: usize = "00000000-0000-0000".len();
+
+/// The book's own id in the set `ids` ([`from_json_with_ids`]).
+pub(crate) fn book_id(key: &str, ids: u64) -> String {
+    let fixed = sample_id(key, "book", 0);
+    if ids == 0 {
+        return fixed;
+    }
+    let own = build::id(ids, key, "book", 0);
+    format!("{}{}", &fixed[..BOOK_ID_KEPT], &own[BOOK_ID_KEPT..])
 }
 
 /// Split `*…*` (italic) and `**…**` (bold) markers out of `s`.
@@ -397,10 +417,10 @@ fn kinds(names: &[String]) -> Vec<EntityKind> {
 }
 
 /// Lay a sample book out as the 0.1 sample writer did.
-fn lay_out(s: &SampleBook, key: &str) -> Result<SeededBook> {
-    let book_id = BookId::parse(&sample_id(key, "book", 0)).expect("valid id");
+fn lay_out(s: &SampleBook, key: &str, ids: u64) -> Result<SeededBook> {
+    let book_id = BookId::parse(&book_id(key, ids)).expect("valid id");
     let mut b = Builder::new(book_id)?;
-    let sid = |kind: &str, i: usize| sample_id(key, kind, i);
+    let sid = |kind: &str, i: usize| build::id(ids, key, kind, i);
     let storylines: BTreeMap<&str, StorylineId> = s
         .storylines
         .iter()

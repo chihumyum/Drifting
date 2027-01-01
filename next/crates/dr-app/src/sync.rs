@@ -76,6 +76,9 @@ struct Supervisor {
     pending_library_switch: Option<(PathBuf, u8)>,
     switch_retry_task: Option<Task<()>>,
     threshold_task: Option<Task<()>>,
+    /// The account's library it was found out for whether the samples go
+    /// into it ([`dr_view_account::seed_account_samples`]).
+    samples_settled: Option<PathBuf>,
     _account_sub: Option<Subscription>,
 }
 
@@ -165,6 +168,7 @@ pub fn init(platform: &Identity, cx: &mut App) {
         pending_library_switch: None,
         switch_retry_task: None,
         threshold_task: None,
+        samples_settled: None,
         _account_sub: account_sub,
     });
 
@@ -727,9 +731,12 @@ fn reconcile(cx: &mut App) {
         SyncSessionMode::Connected { user_id, .. } => is_paused(user_id, cx),
         _ => false,
     };
-    let target = ws
-        .as_ref()
-        .map(|w| attach_workspace_target(w, &runtime).paused(paused));
+    let target = ws.as_ref().map(|w| {
+        let open = w.downgrade();
+        attach_workspace_target(w, &runtime)
+            .paused(paused)
+            .housekeeping(move |library| look_after_samples(library, open.upgrade().as_ref()))
+    });
     let local = matches!(
         desired_mode,
         SyncSessionMode::SignedOut | SyncSessionMode::LocalOnly
@@ -882,7 +889,41 @@ fn on_runtime_snapshot(snap: SyncRuntimeSnapshot, cx: &mut App) {
         .detach();
     }
 
+    if snap.attached && snap.last_sync_ok_ms.is_some() {
+        settle_samples(cx);
+    }
+
     refresh_sync_ui(cx);
+}
+
+/// The samples of an account's library, around every sync of it
+/// ([`dr_samples::settle_account_samples`]).
+fn look_after_samples(library: &dr_store::Library, open: Option<&dr_workspace::Workspace>) {
+    match dr_samples::settle_account_samples(library, open) {
+        Ok(settled) if settled == Default::default() => {}
+        Ok(settled) => log::info!(
+            "of the account's samples {} are synced from now on, {} came from elsewhere",
+            settled.released.len(),
+            settled.replaced.len()
+        ),
+        Err(error) => log::warn!("the samples kept here could not be looked at: {error}"),
+    }
+}
+
+/// A cycle of the open library came through: a new account gets the built-in
+/// samples, once.
+fn settle_samples(cx: &mut App) {
+    let open = cx
+        .try_global::<dr_shell::Services>()
+        .and_then(|s| s.library.as_ref())
+        .map(|ws| ws.library().paths().root.clone());
+    if open.is_some()
+        && cx.has_global::<AccountUiService>()
+        && cx.global::<Supervisor>().samples_settled != open
+        && dr_view_account::seed_account_samples(cx)
+    {
+        cx.global_mut::<Supervisor>().samples_settled = open;
+    }
 }
 
 fn refresh_sync_ui(cx: &mut App) {
@@ -936,6 +977,8 @@ fn schedule_threshold_wakeup(health: &dr_sync::SyncHealthSnapshot, now_ms: u64, 
     cx.global_mut::<Supervisor>().threshold_task = next_task;
 }
 
+#[cfg(test)]
+mod samples_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -24,6 +24,12 @@
 //! [`Library::finish_book`]): sync takes no half of it, and when the App
 //! stops in the middle, the next open of the library removes what there is
 //! of it. [`Library::local_books`] does not list these.
+//!
+//! Nor does it list a book the App put into an account's library by itself
+//! (a built-in sample): that is kept here as long as the author has done
+//! nothing to it ([`Library::hold_book`]), and is an ordinary book from then
+//! on ([`Library::release_held_book`]). An account with nothing else in it
+//! stays one that holds nothing.
 
 use rusqlite::{OptionalExtension, params};
 
@@ -38,12 +44,24 @@ pub const TABLE: &str = "local_book";
 /// The note of a book that is not whole yet ([`Library::begin_book`]).
 const UNFINISHED: &str = "unfinished";
 
+/// The note of a book the author has done nothing to ([`Library::hold_book`]).
+const HELD: &str = "held";
+
 /// A book kept on this device that still has a stored document.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LocalBook {
     pub book_id: String,
     pub note: String,
     pub created_ms: i64,
+}
+
+/// A book the author has done nothing to yet ([`Library::hold_book`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HeldBook {
+    pub book_id: String,
+    /// Its documents and the last stored change of any of them: another
+    /// stamp means that something was written since.
+    pub stamp: (i64, i64),
 }
 
 impl Library {
@@ -84,7 +102,7 @@ impl Library {
             .reader()
             .prepare_cached(
                 "SELECT book_id, note, created_ms FROM local_book l WHERE book_id = ?1
-                   AND note != 'unfinished' AND EXISTS (SELECT 1 FROM loro_doc d WHERE d.book_id = l.book_id)",
+                   AND note NOT IN ('unfinished', 'held') AND EXISTS (SELECT 1 FROM loro_doc d WHERE d.book_id = l.book_id)",
             )?
             .query_row([book_id], |r| {
                 Ok(LocalBook {
@@ -103,7 +121,7 @@ impl Library {
             .reader()
             .prepare_cached(
                 "SELECT book_id, note, created_ms FROM local_book l
-                 WHERE note != 'unfinished'
+                 WHERE note NOT IN ('unfinished', 'held')
                    AND EXISTS (SELECT 1 FROM loro_doc d WHERE d.book_id = l.book_id)
                  ORDER BY created_ms, book_id",
             )?
@@ -136,10 +154,60 @@ impl Library {
 
     /// The book of [`Library::begin_book`] is whole, or gone again.
     pub fn finish_book(&self, book_id: &str) -> Result<()> {
+        self.unmark(book_id, UNFINISHED)
+    }
+
+    /// The book of [`Library::begin_book`] is whole, and the App's own doing:
+    /// it stays on this device until [`Library::release_held_book`].
+    pub fn hold_book(&self, book_id: &str) -> Result<()> {
+        self.local_write(|tx| {
+            let n = tx.execute(
+                "UPDATE local_book SET note = ?3 WHERE book_id = ?1 AND note = ?2",
+                [book_id, UNFINISHED, HELD],
+            )?;
+            if n == 0 {
+                return Err(StoreError::invalid(
+                    "local book",
+                    format!("{book_id} is not being written"),
+                ));
+            }
+            tx.changed(LocalChange::new(TABLE, book_id, LocalChangeKind::Update));
+            Ok(())
+        })
+    }
+
+    /// The books [`Library::hold_book`] holds, one that was deleted since
+    /// too.
+    pub fn held_books(&self) -> Result<Vec<HeldBook>> {
+        Ok(self
+            .reader()
+            .prepare_cached(
+                "SELECT l.book_id, COUNT(d.doc_id), COALESCE(MAX(h.seq), 0)
+                 FROM local_book l
+                 LEFT JOIN loro_doc d ON d.book_id = l.book_id
+                 LEFT JOIN loro_head h ON h.doc_id = d.doc_id
+                 WHERE l.note = ?1 GROUP BY l.book_id ORDER BY l.book_id",
+            )?
+            .query_map([HELD], |r| {
+                Ok(HeldBook {
+                    book_id: r.get(0)?,
+                    stamp: (r.get(1)?, r.get(2)?),
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The author did something to `book_id`: sync takes all of it from now
+    /// on, its purge records too.
+    pub fn release_held_book(&self, book_id: &str) -> Result<()> {
+        self.unmark(book_id, HELD)
+    }
+
+    fn unmark(&self, book_id: &str, note: &str) -> Result<()> {
         self.local_write(|tx| {
             let n = tx.execute(
                 "DELETE FROM local_book WHERE book_id = ?1 AND note = ?2",
-                [book_id, UNFINISHED],
+                [book_id, note],
             )?;
             if n > 0 {
                 tx.changed(LocalChange::new(TABLE, book_id, LocalChangeKind::Delete));

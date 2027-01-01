@@ -48,7 +48,7 @@ objc2.workspace = true
 objc2-core-foundation = { workspace = true, features = ["CFCGTypes"] }
 objc2-foundation = { workspace = true, features = ["NSGeometry", "NSProcessInfo"] }
 objc2-quartz-core.workspace = true
-objc2-ui-kit = { workspace = true, features = ["UIAction", "UICommand", "UIEditMenuInteraction", "UIEvent", "UIGestureRecognizer", "UIImage", "UIInteraction", "UIMenu", "UIMenuElement", "UIPasteboard", "UIPinchGestureRecognizer", "UIResponder", "UIScreen", "UIView", "block2", "objc2-core-foundation"] }
+objc2-ui-kit = { workspace = true, features = ["UIAction", "UICommand", "UIDevice", "UIEditMenuInteraction", "UIEvent", "UIGeometry", "UIGestureRecognizer", "UIImage", "UIInteraction", "UIMenu", "UIMenuElement", "UIPasteboard", "UIPinchGestureRecognizer", "UIResponder", "UIScreen", "UIView", "UIViewController", "UIViewLayoutRegion", "UIWindow", "block2", "objc2-core-foundation"] }
 raw-window-handle.workspace = true
 
 [dev-dependencies]

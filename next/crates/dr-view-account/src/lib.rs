@@ -1560,7 +1560,36 @@ fn seed_local_samples(cx: &mut App) {
     if state.is_account_library || lib.library().paths().root != state.active_library_dir {
         return;
     }
-    let writer = first_run::write_samples(lib, cx);
+    write_samples(lib, first_run::SamplesFor::Local, cx);
+}
+
+/// Writes them into the open library when it is an account's that has never
+/// held anything, so that a new account begins like a new device does
+/// (2027-01-01, the author). Call it after a sync cycle that came through:
+/// before one, nobody knows what the account holds. True once there is
+/// nothing more to find out about this library.
+pub fn seed_account_samples(cx: &mut App) -> bool {
+    if dr_shell::release::is_releasing(cx) {
+        return false;
+    }
+    let Some(lib) = cx.try_global::<Services>().and_then(|s| s.library.clone()) else {
+        return false;
+    };
+    let state = &cx.global::<Service>().state;
+    if !state.is_account_library || lib.library().paths().root != state.active_library_dir {
+        return false;
+    }
+    match dr_sync::account_ever_held_anything(lib.library()) {
+        Ok(None) => return false,
+        Ok(Some(false)) => write_samples(lib, first_run::SamplesFor::Account, cx),
+        Ok(Some(true)) => {}
+        Err(error) => log::warn!("no samples for the account's library: {error}"),
+    }
+    true
+}
+
+fn write_samples(lib: dr_workspace::Workspace, whose: first_run::SamplesFor, cx: &mut App) {
+    let writer = first_run::write_samples(lib, whose, cx);
     let task = cx.spawn(async move |_| {
         writer.await;
     });
