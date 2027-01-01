@@ -1006,9 +1006,9 @@ fn list_items_are_numbered_set_in_and_tasks_tick(cx: &mut TestAppContext) {
     cx.simulate_click(task + point(px(-body * 0.9), px(lh)), Modifiers::default());
     draw(cx);
     assert!(
-        seen.borrow().contains(&DecorationEvent::TaskClicked {
+        seen.borrow().contains(&DecorationEvent::TasksClicked {
             chapter: 0,
-            line: 7
+            lines: vec![7]
         }),
         "{:?}",
         seen.borrow()

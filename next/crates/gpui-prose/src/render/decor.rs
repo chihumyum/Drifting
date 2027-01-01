@@ -263,9 +263,11 @@ pub enum DecorationEvent {
     Settled { chapter: usize, key: DecorationKey },
     /// The author clicked a decoration's tick; the editor scrolled to it.
     TickClicked { chapter: usize, key: DecorationKey },
-    /// The author clicked the box of the task item on paragraph `line`
-    /// (the host ticks it: its `checked`, or the TODO it is linked to).
-    TaskClicked { chapter: usize, line: usize },
+    /// The author clicked the box of a task item, or asked for the boxes of
+    /// the selected ones: the items on paragraphs `lines`. The host ticks
+    /// them, all in one undo step
+    /// ([`ProseEditor::flip_tasks`](crate::ProseEditor::flip_tasks)).
+    TasksClicked { chapter: usize, lines: Vec<usize> },
 }
 
 /// A decoration's group and id.

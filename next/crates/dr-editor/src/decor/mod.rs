@@ -62,7 +62,7 @@ use futures::channel::mpsc;
 use gpui::{App, AppContext, Context, Entity, Focusable, Subscription, Task, WeakEntity, Window};
 use gpui_prose::render::{Decoration, DecorationEvent, Emphasis, Look, Tick, TickLane, Touch};
 use gpui_prose::schema::inline;
-use gpui_prose::{EditorEvent, HostStep, ProseEditor};
+use gpui_prose::{EditorEvent, ProseEditor};
 
 use crate::anchors;
 use crate::book::{BookEditor, BookEditorEvent};
@@ -131,6 +131,10 @@ struct TransientJump {
     range_len: usize,
 }
 
+/// How long the words of a marker or a checklist item are left alone before
+/// an editor without the keyboard writes them to their comment.
+const WORDS_SETTLE: Duration = Duration::from_millis(600);
+
 /// One chapter of the editor.
 struct Part {
     doc: String,
@@ -139,6 +143,8 @@ struct Part {
     marker_rows: Vec<Option<String>>,
     /// `(block id, checked)` of the chapter's checklist items last seen.
     task_rows: Vec<(Option<String>, bool)>,
+    /// The projection waiting for the words to settle ([`WORDS_SETTLE`]).
+    words_task: Option<Task<()>>,
     /// Comments or Agent marks were handed to the editor (so an empty list
     /// has to be handed too, to take them away).
     had_comments: bool,
@@ -154,6 +160,7 @@ impl Part {
             comments: Vec::new(),
             marker_rows: Vec::new(),
             task_rows: Vec::new(),
+            words_task: None,
             had_comments: false,
             had_agent: false,
             links_dirty: true,
@@ -894,8 +901,12 @@ impl Layers {
         cx: &mut Context<Layers>,
     ) {
         match e {
-            DecorationEvent::TaskClicked { chapter, line } => {
-                self.tick_task(*chapter, *line, window, cx)
+            DecorationEvent::TasksClicked { chapter, lines } => {
+                self.editing = None;
+                self.dirty_editing = false;
+                if let Some(editor) = self.editor.upgrade() {
+                    editor.update(cx, |e, cx| e.flip_tasks(*chapter, lines, window, cx));
+                }
             }
             DecorationEvent::Pointed { ids } => {
                 let comments = ids
@@ -935,49 +946,6 @@ impl Layers {
             }
             _ => {}
         }
-    }
-
-    /// A task item's box was clicked: a task linked to a TODO completes or
-    /// reopens that TODO (`comment.update`); any other task flips its
-    /// `checked` (one undo step of its own).
-    fn tick_task(
-        &mut self,
-        chapter: usize,
-        line: usize,
-        window: &mut Window,
-        cx: &mut Context<Layers>,
-    ) {
-        self.editing = None;
-        self.dirty_editing = false;
-        let Some(editor) = self.editor.upgrade() else {
-            return;
-        };
-        let checked = {
-            let e = editor.read(cx);
-            let Some(c) = e.book().chapters.get(chapter) else {
-                return;
-            };
-            if line >= c.doc.visible_lines() {
-                return;
-            }
-            let attrs = &c.doc.line(line).block;
-            matches!(
-                attrs.get(gpui_prose::schema::block::CHECKED),
-                Some(loro::LoroValue::Bool(true))
-            )
-        };
-        editor.update(cx, |e, cx| {
-            e.edit_chapter(chapter, HostStep::Own, window, cx, |doc| {
-                let value = (!checked).then_some(loro::LoroValue::Bool(true));
-                doc.set_block_attr(
-                    line,
-                    gpui_prose::schema::block::CHECKED,
-                    value,
-                    gpui_prose::text::ORIGIN_USER,
-                );
-                None
-            });
-        });
     }
 
     // ----- Agent marks ----------------------------------------------------------------
@@ -1421,9 +1389,11 @@ impl Layers {
         {
             self.dirty_editing = true;
         }
-        if !self.focused || marker_rows_changed || task_rows_changed {
+        if marker_rows_changed || task_rows_changed {
             let still = editing.filter(|(c, _)| *c == chapter).map(|(_, b)| b);
             self.send_projection(chapter, markers, still, cx);
+        } else if !self.focused {
+            self.project_when_settled(chapter, cx);
         }
         if marker_rows_changed {
             // The keyword's colour at once.
@@ -1432,16 +1402,42 @@ impl Layers {
         }
     }
 
+    /// Only words changed, in an editor no caret will leave: the window is
+    /// behind another, or the author types in the same chapter open a second
+    /// time. Written once they have been left alone for a moment, for each
+    /// write makes every reader of the book read it again.
+    fn project_when_settled(&mut self, chapter: usize, cx: &mut Context<Layers>) {
+        self.parts[chapter].words_task = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(WORDS_SETTLE).await;
+            this.update(cx, |this, cx| {
+                if chapter >= this.parts.len() {
+                    return;
+                }
+                let markers = this.markers(chapter, cx);
+                let editing = this
+                    .caret_block(cx)
+                    .filter(|(c, _)| *c == chapter)
+                    .map(|(_, b)| b);
+                this.send_projection(chapter, &markers, editing, cx);
+            })
+            .ok();
+        }));
+    }
+
+    /// Writes the chapter's markers and checklist items to their comments
+    /// now.
     fn send_projection(
-        &self,
+        &mut self,
         chapter: usize,
         markers: &[TodoMarker],
         editing: Option<String>,
         cx: &mut Context<Layers>,
     ) {
-        let Some(part) = self.parts.get(chapter) else {
+        let Some(part) = self.parts.get_mut(chapter) else {
             return;
         };
+        part.words_task = None;
+        let doc = part.doc.clone();
         // Every checklist item of every prose module becomes a comment
         // (`kernel-v5.md` §7); the workspace reads their text and tick from
         // the document itself.
@@ -1466,7 +1462,7 @@ impl Layers {
             })
             .collect();
         let input = CommentProjectIn {
-            doc: part.doc.clone(),
+            doc,
             markers: markers
                 .iter()
                 .filter_map(|m| {
