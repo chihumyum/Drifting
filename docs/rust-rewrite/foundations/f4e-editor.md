@@ -42,7 +42,7 @@
    - 测试：`dr-doc` 的 `a_tables_header_row_is_an_optional_switch`，`dr-editor/tests/note.rs` 的 `the_header_row_switch`，`dr-export` 的 `a_header_rows_words_are_bold` 和 `tests/export.rs` 的 EPUB／DOCX 片段，`dr-import-v1` 的 `a_first_row_of_header_cells_is_the_header_row`。
 4. **快捷键**。高亮 ⌘⇧H、行内代码 ⌘⇧E 早就有（`highlight::key_bindings()`）；新加代码块 ⌘⌥C（Windows Ctrl+Alt+C），和 0.1 Tiptap 的默认键一样。
    - 选中的那几段变成代码块；每段都已经是代码块时变回正文（只动 `code_block` 一个属性，和斜杠菜单「代码块」一样）。一步撤销。只在正文里，表格格子里不放代码块。
-   - 新版所有按键里没有别的 ⌘⌥C／Ctrl+Alt+C。要知道的：有些 Windows 键盘布局里 Ctrl+Alt 等于 AltGr，AltGr+C 在那些布局下是打一个字（比如波兰语的 ć），那时这个键会先被当成快捷键。
+   - 新版所有按键里没有别的 ⌘⌥C／Ctrl+Alt+C。要知道的：有些 Windows 键盘布局里 Ctrl+Alt 等于 AltGr，AltGr+C 在那些布局下是打一个字（比如波兰语的 ć），光标在文字里时先当打字，快捷键不起作用。
    - 代码：`gpui-prose` 的 `ProseEditor::toggle_block_attr`（通用：选区碰到的段落，全都有就去掉，否则加上，跨章也是一组），`highlight.rs` 的 `toggle_code_block`；测试 `command_option_c_makes_a_code_block`。
 5. **拖动**。
    - 选中的字按住拖到别处：规则在 [f4c-input.md「拖动选中的字」](f4c-input.md#拖动选中的字2026-12-17)。

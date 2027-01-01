@@ -47,11 +47,13 @@ actions!(
     ]
 );
 
-/// The composer's shortcut: ⌘⌥M (Ctrl+Alt+M on Windows).
+/// The composer's shortcut: ⌘⌥M, and Ctrl+Shift+M on Windows. Ctrl+Alt is
+/// AltGr there: on a German, Nordic, Dutch or US-International keyboard it
+/// types 「µ」 with M, over the selected words (X-w1-3).
 pub const NEW_COMMENT_KEYS: &str = if cfg!(target_vendor = "apple") {
     "cmd-alt-m"
 } else {
-    "ctrl-alt-m"
+    "ctrl-shift-m"
 };
 
 /// The shortcuts of this module: ⌘⌥M wherever the keyboard is. What can be

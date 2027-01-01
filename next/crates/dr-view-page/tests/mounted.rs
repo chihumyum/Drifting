@@ -162,7 +162,11 @@ fn actual_body_makers_isolate_tabs_and_drive_find_selection_comment_save(cx: &mu
         actual.read_with(cx, |e, _| e.editor().entity_id())
     );
     view.update_in(cx, |w, window, cx| w.close_find(window, cx));
-    cx.simulate_keystrokes("secondary-alt-m");
+    cx.simulate_keystrokes(if cfg!(target_vendor = "apple") {
+        "cmd-alt-m"
+    } else {
+        "ctrl-shift-m"
+    });
     wait(cx, |cx| view.read_with(cx, |w, _| w.composer.is_some()));
     let composer = view.read_with(cx, |w, _| w.composer.as_ref().unwrap().view().clone());
     composer.update(cx, |c, cx| {

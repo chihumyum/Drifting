@@ -349,7 +349,7 @@ fn focused_module_drives_find_composer_preferences_and_immersive(cx: &mut TestAp
     second.update_in(cx, |e, window, cx| {
         e.editor().update(cx, |p, cx| p.select(0, 0..2, window, cx))
     });
-    cx.simulate_keystrokes("secondary-alt-m");
+    cx.simulate_keystrokes(dr_view_review::NEW_COMMENT_KEYS);
     assert!(view.read_with(cx, |w, _| w.composer.is_some()));
     cx.simulate_keystrokes("escape");
     cx.update(|_, cx| {

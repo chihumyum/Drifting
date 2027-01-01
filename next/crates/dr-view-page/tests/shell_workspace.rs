@@ -278,7 +278,10 @@ fn keys(cx: &mut VisualTestContext, strokes: &str) {
     let strokes = if cfg!(target_os = "macos") {
         strokes.to_owned()
     } else {
-        strokes.replace("cmd-", "ctrl-")
+        // 批注 has a key of its own there (`dr_view_review::NEW_COMMENT_KEYS`).
+        strokes
+            .replace("cmd-alt-m", "ctrl-shift-m")
+            .replace("cmd-", "ctrl-")
     };
     cx.simulate_keystrokes(&strokes);
 }
