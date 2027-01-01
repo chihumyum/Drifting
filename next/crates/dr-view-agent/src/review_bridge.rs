@@ -128,7 +128,6 @@ pub(crate) fn install(
             let need_link = reused.is_none();
             let conversation = reused.unwrap_or_else(ConversationId::new_v7);
             let conv_str = conversation.to_string();
-            let input = review_agent::format_user_message(&req);
 
             let tracker = review_agent::ensure_tracker(cx);
             tracker.update(cx, |t, cx| t.mark_dispatched(&req.book_id, &conv_str, cx));
@@ -165,6 +164,18 @@ pub(crate) fn install(
                         return;
                     }
                 }
+                let (book_now, comment_now) = (req.book_id.clone(), req.comment_id.clone());
+                let now = controller
+                    .workspace_job(move |ws| {
+                        review_agent::words_now(ws, &book_now, &comment_now)
+                            .map_err(|e| e.to_string())
+                    })
+                    .await
+                    .unwrap_or_else(|err| {
+                        log::warn!("the words of a comment handed over: {err}");
+                        None
+                    });
+                let input = review_agent::format_user_message(&req, now.as_deref());
                 let run_res = if let Some(control) =
                     controller.active_control_for_conversation(&conversation)
                 {
@@ -205,9 +216,20 @@ pub(crate) fn install(
         }),
         cx,
     );
-    let connections = connections.clone();
+    let (hub_ready, connections) = (hub.clone(), connections.clone());
     review_agent::set_ready(
-        Box::new(move |then, cx| crate::consent::agreed_or_ask(&connections, cx, then)),
+        Box::new(move |then, cx| {
+            // Nothing to hand it to: the Agent's tab says what is missing,
+            // and a model is connected there (RMS-023).
+            if hub_ready.read(cx).controller.is_none() || connections.read(cx).run_config().is_err()
+            {
+                dr_shell::workspace::with_workspace(cx, |ws, window, cx| {
+                    ws.reveal_companion(window, cx)
+                });
+                return false;
+            }
+            crate::consent::agreed_or_ask(&connections, cx, then)
+        }),
         cx,
     );
     let hub_w = hub.clone();

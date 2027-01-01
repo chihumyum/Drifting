@@ -8,6 +8,8 @@ use std::collections::HashMap;
 
 use gpui::{App, AppContext as _, Context, Entity, Global};
 
+pub use crate::v3::words_now;
+
 /// Request to hand a comment over to the Agent (`交给 Agent`).
 #[derive(Clone, Debug)]
 pub struct CommentAgentRequest {
@@ -346,7 +348,9 @@ pub fn request_open_conversation(req: CompanionFocusRequest, cx: &mut App) {
 }
 
 /// Formats the durable user message sent to the Agent for a comment handoff.
-pub fn format_user_message(req: &CommentAgentRequest) -> String {
+/// `now`: what its words read at present, where they were changed since
+/// ([`words_now`]); the Agent finds them by that, not by `quote`.
+pub fn format_user_message(req: &CommentAgentRequest, now: Option<&str>) -> String {
     let meta = match req
         .quote
         .as_deref()
@@ -354,8 +358,16 @@ pub fn format_user_message(req: &CommentAgentRequest) -> String {
         .filter(|q| !q.is_empty())
     {
         Some(quote) => {
-            let escaped = serde_json::to_string(quote).unwrap_or_else(|_| format!("\"{quote}\""));
-            format!("[comment:{}; quote:{escaped}]", req.comment_id)
+            let escaped =
+                |text: &str| serde_json::to_string(text).unwrap_or_else(|_| format!("\"{text}\""));
+            let now = now
+                .map(|now| format!("; now:{}", escaped(now)))
+                .unwrap_or_default();
+            format!(
+                "[comment:{}; quote:{}{now}]",
+                req.comment_id,
+                escaped(quote)
+            )
         }
         None => format!("[comment:{}]", req.comment_id),
     };
@@ -411,7 +423,7 @@ mod tests {
             body: "第一章说她二十五，统一一下。".into(),
             extra_note: "顺便看看第三章有没有写她的生日。".into(),
         };
-        let encoded = format_user_message(&req);
+        let encoded = format_user_message(&req, None);
         assert!(encoded.contains("[comment:cmt_123; quote:\"二十七\"]"));
         let (header, body) = parse_comment_user_message(&encoded).expect("parsed");
         assert_eq!(header, "批注 · 林晚 · 设定 · 年龄");
@@ -424,5 +436,12 @@ mod tests {
             clean_conversation_title(first_line),
             "批注 · 林晚 · 设定 · 年龄"
         );
+
+        // Its words changed since, or gone: both are told, and neither shows.
+        let changed = format_user_message(&req, Some("二十五"));
+        assert!(changed.contains("[comment:cmt_123; quote:\"二十七\"; now:\"二十五\"]"));
+        assert_eq!(parse_comment_user_message(&changed), Some((header, body)));
+        let gone = format_user_message(&req, Some(""));
+        assert!(gone.contains("; now:\"\"]"));
     }
 }

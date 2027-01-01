@@ -3206,8 +3206,7 @@ impl ReviewView {
             flyout.over_box = false;
         }
         if !self.has_in_flight_body_writes_for(&self.book, id) {
-            let _ = agent_bridge::dispatch(req, cx);
-            cx.notify();
+            self.dispatch(req, cx);
             return;
         }
         let book = self.book.clone();
@@ -3257,12 +3256,22 @@ impl ReviewView {
                 {
                     req.body = body;
                 }
-                let _ = agent_bridge::dispatch(req, cx);
-                cx.notify();
+                v.dispatch(req, cx);
             })
             .ok();
         })
         .detach();
+        cx.notify();
+    }
+
+    /// Hands `req` over. One that could not go keeps its note for the next
+    /// time.
+    fn dispatch(&mut self, req: CommentAgentRequest, cx: &mut Context<Self>) {
+        let (id, note) = (req.comment_id.clone(), req.extra_note.clone());
+        if let Err(error) = agent_bridge::dispatch(req, cx) {
+            log::warn!("comment {id} was not handed over: {error}");
+            self.unsent_note = Some((id, note));
+        }
         cx.notify();
     }
 
