@@ -823,10 +823,20 @@ fn closed_anchor(
 /// Windows: close, minimize, maximize as a glass pill in the top-left
 /// corner where the traffic lights are, in their order.
 pub fn windows_caption(window: &mut Window, cx: &mut App) -> impl IntoElement {
-    let mut row = div().absolute().top_0().left_0();
-    if !cfg!(target_os = "windows") {
-        return row;
-    }
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .when(cfg!(target_os = "windows"), |row| {
+            row.child(caption_tray(window, cx))
+        })
+}
+
+/// The pill of [`windows_caption`]. The system carries out what its buttons
+/// do: it asks what is under the pointer and takes the first answer of the
+/// controls painted there. So the pill covers the strip that moves the
+/// window, which runs under it and was painted before it (X-w1-1).
+fn caption_tray(window: &mut Window, cx: &mut App) -> gpui::Div {
     let max_icon = if window.is_maximized() {
         Icon::WindowRestore
     } else {
@@ -855,35 +865,39 @@ pub fn windows_caption(window: &mut Window, cx: &mut App) -> impl IntoElement {
         window,
         cx,
     );
-    row = row.child(
-        div().absolute().top(px(top)).left(px(8.0)).child(
-            tray.p(px(g::TRAY_PADDING))
-                .flex()
-                .flex_row()
-                .gap(px(2.0))
-                .rounded_full()
-                .child(button(
-                    "caption-close",
-                    Icon::Close,
-                    WindowControlArea::Close,
-                    &labels[0],
-                ))
-                .child(button(
-                    "caption-min",
-                    Icon::Minus,
-                    WindowControlArea::Min,
-                    &labels[1],
-                ))
-                .child(button(
-                    "caption-max",
-                    max_icon,
-                    WindowControlArea::Max,
-                    &labels[2],
-                )),
-        ),
-    );
-    row
+    div().absolute().top(px(top)).left(px(CAPTION_LEFT)).child(
+        tray.occlude()
+            .p(px(g::TRAY_PADDING))
+            .flex()
+            .flex_row()
+            .gap(px(CAPTION_GAP))
+            .rounded_full()
+            .child(button(
+                "caption-close",
+                Icon::Close,
+                WindowControlArea::Close,
+                &labels[0],
+            ))
+            .child(button(
+                "caption-min",
+                Icon::Minus,
+                WindowControlArea::Min,
+                &labels[1],
+            ))
+            .child(button(
+                "caption-max",
+                max_icon,
+                WindowControlArea::Max,
+                &labels[2],
+            )),
+    )
 }
+
+/// [`caption_tray`]'s distance from the window's left edge.
+const CAPTION_LEFT: f32 = 8.0;
+
+/// The gap between [`caption_tray`]'s buttons.
+const CAPTION_GAP: f32 = 2.0;
 
 #[cfg(test)]
 mod tests {
@@ -899,6 +913,74 @@ mod tests {
             assert_eq!(grade.for_scale(1.0), grade);
             assert_eq!(grade.for_scale(1.5), MoonOutline::Original);
             assert_eq!(grade.for_scale(2.0), MoonOutline::Original);
+        }
+    }
+
+    /// The three window buttons of Windows lie over the strip that moves the
+    /// window. What is under the pointer there is the button, never the strip
+    /// too: the system would take the button for the title bar (X-w1-1).
+    #[gpui::test]
+    fn the_strip_that_moves_the_window_stays_out_from_under_its_buttons(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        use crate::{Services, SettingsFile, ShellInfo};
+        use gpui::{Render, size};
+        use std::cell::Cell;
+        use std::rc::Rc;
+
+        struct Caption {
+            on_strip: Rc<Cell<bool>>,
+        }
+        impl Render for Caption {
+            fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                let on_strip = self.on_strip.clone();
+                div()
+                    .relative()
+                    .size_full()
+                    .child(
+                        div()
+                            .id("caption")
+                            .w_full()
+                            .h(px(TITLEBAR_HEIGHT))
+                            .on_hover(move |over, _, _| on_strip.set(*over)),
+                    )
+                    .child(caption_tray(window, cx))
+            }
+        }
+
+        cx.update(|cx| {
+            crate::init(
+                ShellInfo {
+                    app_name: "Drifting Next",
+                    bundle_id: "cc.drifting.next.dev",
+                    version: "test",
+                    url_scheme: "drifting-next-dev",
+                    forced_appearance: None,
+                },
+                Services::default(),
+                SettingsFile::in_memory(),
+                cx,
+            );
+        });
+        let on_strip = Rc::new(Cell::new(false));
+        let (_, cx) = cx.add_window_view(|_, _| Caption {
+            on_strip: on_strip.clone(),
+        });
+        cx.simulate_resize(size(px(1280.), px(900.)));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        for (n, name) in ["close", "minimize", "maximize"].into_iter().enumerate() {
+            cx.simulate_mouse_move(point(px(600.), px(20.)), None, gpui::Modifiers::none());
+            assert!(on_strip.get(), "the bare strip");
+            let x = CAPTION_LEFT
+                + g::TRAY_PADDING
+                + g::ROUND / 2.0
+                + n as f32 * (g::ROUND + CAPTION_GAP);
+            cx.simulate_mouse_move(
+                point(px(x), px(TITLEBAR_HEIGHT / 2.0)),
+                None,
+                gpui::Modifiers::none(),
+            );
+            assert!(!on_strip.get(), "{name}");
         }
     }
 
