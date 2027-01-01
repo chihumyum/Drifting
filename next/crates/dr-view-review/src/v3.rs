@@ -1,7 +1,9 @@
 //! Read-only review of format-5 books. Grouping is by entry (or standalone
 //! asset); neither grouping nor navigation passes through the legacy NavTarget.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use dr_doc::prose::{BorrowedProse, EmbedView};
 use dr_doc::v3::BorrowedBookV3;
@@ -146,10 +148,19 @@ pub struct Listing {
     pub resolved_count: usize,
 }
 
+/// What the cards were last listed by, and as what.
+type Listed = (
+    (OriginFilter, Filter, Option<Target>, SortOrder),
+    Arc<crate::Listing>,
+);
+
 #[derive(Clone, Debug, Default)]
 pub struct Snapshot {
     pub book_name: String,
     pub items: Vec<Item>,
+    /// [`Self::cards_sorted`] is asked for in every frame, and with 1800
+    /// comments listing them took most of it (X-r5b-3).
+    listed: RefCell<Option<Listed>>,
     /// Live entries `(id, title)` in this book, for retargeting comments.
     pub live_entries: Vec<(String, String)>,
     preconditions: HashMap<String, dr_workspace::RecordPrecondition>,
@@ -931,6 +942,7 @@ pub fn load(ws: &Workspace, book: &str) -> Result<Snapshot> {
         }
     }
     Ok(Snapshot {
+        listed: RefCell::default(),
         book_name,
         items,
         live_entries,
@@ -1038,7 +1050,13 @@ impl Snapshot {
         legacy_filter: Filter,
         scope: Option<&Target>,
         sort: SortOrder,
-    ) -> crate::Listing {
+    ) -> Arc<crate::Listing> {
+        let by = (origin_filter, legacy_filter, scope.cloned(), sort);
+        if let Some((was, cards)) = &*self.listed.borrow()
+            && *was == by
+        {
+            return cards.clone();
+        }
         let listing = self.listing_sorted(origin_filter, legacy_filter, scope, sort);
         let groups = |groups: Vec<Group>| {
             groups
@@ -1049,15 +1067,17 @@ impl Snapshot {
                         Place::Gone => crate::Place::Gone,
                         Place::Floating => crate::Place::Floating,
                     },
-                    items: g.items.iter().map(Item::card).collect(),
+                    items: g.items.iter().map(|i| Arc::new(i.card())).collect(),
                 })
                 .collect()
         };
-        crate::Listing {
+        let cards = Arc::new(crate::Listing {
             open: groups(listing.open),
             resolved: groups(listing.resolved),
             resolved_count: listing.resolved_count,
-        }
+        });
+        *self.listed.borrow_mut() = Some((by, cards.clone()));
+        cards
     }
 
     /// Filter comments by their direct target and module.

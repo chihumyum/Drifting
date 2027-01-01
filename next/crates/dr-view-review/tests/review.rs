@@ -233,6 +233,11 @@ fn the_tab_filters_scopes_and_groups_by_place(cx: &mut TestAppContext) {
     view.update(cx, |v, cx| v.set_current_only(false, cx));
     comment(&e, Some(&one), "note", "后来的");
     assert!(wait_for(cx, |cx| ids(&view, cx).concat().len() == 4));
+    // X-r5b-3: listed once for all the frames until something changes.
+    let listing = |cx: &mut VisualTestContext| view.read_with(cx, |v, _| v.listing());
+    let before = listing(cx);
+    redraw(cx);
+    assert!(std::sync::Arc::ptr_eq(&before, &listing(cx)));
 }
 
 #[gpui::test]
