@@ -1,5 +1,6 @@
 //! Read-tolerant views of a book document (`kernel-v4.md`).
 
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use dr_model::id::*;
@@ -251,6 +252,51 @@ impl BookGraphV3 {
         before: &BookGraphV3,
     ) -> std::result::Result<(), dr_model::check::Violation> {
         check_new_violations(before.as_graph(), self.as_graph())
+    }
+}
+
+/// What the links of texts read as ([`BookViewV3::resolve_linked_text`]), the
+/// book's entries read once for all of them, and only if a text has a link.
+/// With 「自动链接」 on for the names a book is full of, a list of comments
+/// has thousands; one by one each of them went through the whole tree
+/// (SAF-060: the app took a minute to quit).
+struct Links<'a> {
+    view: BookViewV3<'a>,
+    names: OnceCell<Names>,
+}
+
+type Names = (
+    BTreeMap<EntryTemplateId, EntryTemplate>,
+    BTreeMap<EntryId, Entry>,
+);
+
+impl<'a> Links<'a> {
+    fn of(view: &BookViewV3<'a>) -> Self {
+        Self {
+            view: *view,
+            names: OnceCell::new(),
+        }
+    }
+
+    fn resolve(&self, text: &LinkedText) -> LinkedText {
+        if text.links.is_empty() {
+            return text.clone();
+        }
+        let (templates, entries) = self.names.get_or_init(|| {
+            let templates = self.view.templates_map();
+            let entries = self.view.entry_headers_with(&templates);
+            (templates, entries)
+        });
+        // Hide the automatic links whose entry's switch is off first, then
+        // project the rest under what they read as.
+        let mut shown = text.clone();
+        shown
+            .links
+            .retain(|link| link.manual || entries.get(&link.entry).is_none_or(|e| e.auto_link));
+        shown.with_titles(|id, words| {
+            let entry = entries.get(id).filter(|e| !e.is_trashed())?;
+            Some(entry.link_words(words, templates))
+        })
     }
 }
 
@@ -1637,8 +1683,9 @@ impl<'a> BookViewV3<'a> {
         let mut types = self.relation_types_raw();
         let winners = dr_model::v3::relation_type_winners(&types);
         types.retain(|relation| winners.get(&relation.id) == Some(&relation.id));
+        let links = Links::of(self);
         for relation in &mut types {
-            relation.description = self.resolve_linked_text(&relation.description);
+            relation.description = links.resolve(&relation.description);
         }
         types
     }
@@ -1696,32 +1743,7 @@ impl<'a> BookViewV3<'a> {
     /// setting shows automatic links at all is the surface's
     /// ([`LinkedText`]'s `manual`).
     pub fn resolve_linked_text(&self, text: &LinkedText) -> LinkedText {
-        if text.links.is_empty() {
-            return text.clone();
-        }
-        let tree = self.tree(book_v3::ENTRIES);
-        let state = |id: &EntryId| {
-            let node = forest_node(&tree, id.as_str())?;
-            let f = F(&node.meta);
-            Some((
-                f.ts("deleted_at").is_none(),
-                f.bool("auto_link").unwrap_or(false),
-                f.string("title"),
-            ))
-        };
-        // Hide the automatic links whose entry's switch is off first, then
-        // project the rest under what they read as.
-        let mut shown = text.clone();
-        shown.links.retain(|link| {
-            link.manual || state(&link.entry).is_none_or(|(_, auto_link, _)| auto_link)
-        });
-        shown.with_titles(|id, words| {
-            let (live, _, title) = state(id)?;
-            if !live || words == title {
-                return live.then_some(title);
-            }
-            self.entry_raw(id).map(|e| self.link_words(&e, words))
-        })
+        Links::of(self).resolve(text)
     }
 
     /// All stored rows, in creation order. Includes memberships of trashed
@@ -1969,6 +1991,7 @@ impl<'a> BookViewV3<'a> {
         v: &LoroValue,
         entries: Option<&(HashSet<String>, HashSet<String>)>,
         lookup: Option<&CommentPartLookup>,
+        links: &Links,
     ) -> Option<CommentV3> {
         let f = F(v);
         let target = f.entity_ref("target_kind", "target");
@@ -2032,7 +2055,7 @@ impl<'a> BookViewV3<'a> {
             author_kind,
             author: f.opt_string("author"),
             author_name: f.opt_string("author_name"),
-            body: self.resolve_linked_text(
+            body: links.resolve(
                 &self
                     .comment_body_raw(&CommentId::parse(id).ok()?)
                     .unwrap_or_default(),
@@ -2079,16 +2102,22 @@ impl<'a> BookViewV3<'a> {
         allow_auto_links: bool,
     ) -> Option<RichText> {
         let raw = self.comment_body_rich_raw(id)?;
+        let templates = OnceCell::new();
         Some(raw.resolve_links(|id, manual, words| {
             let entry = EntryId::parse(id).ok().and_then(|eid| entries.get(&eid))?;
             let show = link_show(manual, Some(LinkEntry::from(entry)), allow_auto_links);
-            (show == LinkShow::Live).then(|| self.link_words(entry, words))
+            (show == LinkShow::Live).then(|| {
+                if words == entry.title {
+                    return entry.title.clone();
+                }
+                entry.link_words(words, templates.get_or_init(|| self.templates_map()))
+            })
         }))
     }
 
     pub fn comment(&self, id: &CommentId) -> Option<CommentV3> {
         let v = entity(self.doc, book_v3::COMMENTS, id.as_str())?;
-        self.read_comment_with(id.as_str(), &v, None, None)
+        self.read_comment_with(id.as_str(), &v, None, None, &Links::of(self))
     }
 
     pub fn comments(&self) -> Vec<CommentV3> {
@@ -2103,8 +2132,11 @@ impl<'a> BookViewV3<'a> {
         let needs_parts = raw.iter().any(|(_, v)| needs_place_lookup(v));
         let entries = needs_entries.then(|| self.entry_existence_sets());
         let lookup = needs_parts.then(|| self.comment_part_lookup());
+        let links = Links::of(self);
         raw.iter()
-            .filter_map(|(id, v)| self.read_comment_with(id, v, entries.as_ref(), lookup.as_ref()))
+            .filter_map(|(id, v)| {
+                self.read_comment_with(id, v, entries.as_ref(), lookup.as_ref(), &links)
+            })
             .collect()
     }
 
@@ -2118,8 +2150,11 @@ impl<'a> BookViewV3<'a> {
         }
         let needs_parts = raw.iter().any(|(_, v)| needs_place_lookup(v));
         let lookup = needs_parts.then(|| self.comment_part_lookup());
+        let links = Links::of(self);
         raw.iter()
-            .filter_map(|(id, v)| self.read_comment_with(id, v, Some(entries), lookup.as_ref()))
+            .filter_map(|(id, v)| {
+                self.read_comment_with(id, v, Some(entries), lookup.as_ref(), &links)
+            })
             .collect()
     }
 

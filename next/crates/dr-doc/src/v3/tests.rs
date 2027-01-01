@@ -2929,6 +2929,52 @@ fn linked_text_keeps_links_picked_with_at_and_readers_follow_the_entrys_switch()
     assert_eq!(a.view().comment_body_raw(&comment), Some(text(false)));
 }
 
+/// SAF-060: 「自动链接」 on for names a whole book uses gives its comments
+/// thousands of links. Each of them used to walk the entry tree by itself:
+/// the list of comments took 6 s, and quitting waited for it again and again.
+#[test]
+fn a_list_of_comments_reads_the_entries_once_for_all_their_links() {
+    let mut book = BookDocV3::create(bid(), 101).unwrap();
+    let body = LinkedText {
+        text: "旧".repeat(100),
+        links: (0..100)
+            .map(|at| EntryTextLink {
+                start: at,
+                end: at + 1,
+                entry: eid(&format!("e{at}")),
+                manual: false,
+            })
+            .collect(),
+    };
+    book.edit(Origin::User, |txn| {
+        for n in 0..300 {
+            let id = eid(&format!("e{n}"));
+            txn.entries()
+                .create(&id, None, &format!("名{n}"), None, false)?;
+            txn.entries().entry(&id)?.auto_link(n != 1)?;
+        }
+        for n in 0..200 {
+            let id = CommentId::parse(&format!("c{n}")).unwrap();
+            txn.comment(&id)?.linked_body(&body)?;
+        }
+        Ok::<_, crate::DocError>(())
+    })
+    .0
+    .unwrap();
+    let view = book.view();
+    let started = std::time::Instant::now();
+    let comments = view.comments();
+    let took = started.elapsed();
+    assert_eq!(comments.len(), 200);
+    for c in &comments {
+        // The entries' titles of today, and the one switched off as written.
+        assert!(c.body.text.starts_with("名0旧名2名3"), "{}", c.body.text);
+        assert_eq!(c.body.links.len(), 99);
+    }
+    // 20 000 links: about a minute one by one in a debug build.
+    assert!(took < std::time::Duration::from_secs(5), "{took:?}");
+}
+
 #[test]
 fn concurrent_projection_seeds_choose_one_linked_version_of_the_line() {
     let (mut a, _, _) = relation_fixture();
