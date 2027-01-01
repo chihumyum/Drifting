@@ -308,6 +308,34 @@ fn an_address_and_a_code_ask_for_their_own_keyboards(cx: &mut TestAppContext) {
     }
 }
 
+/// The keyboard up, another page comes to the front: what is typed goes into
+/// that page, never into a field of the one underneath.
+#[gpui::test]
+fn the_caret_comes_along_to_the_page_in_front(cx: &mut TestAppContext) {
+    let server = FakeAuthServer::start();
+    let tmp = TempDir::new().expect("tempdir");
+    start(service(&server, &tmp), cx);
+    let (window, mut vcx, _) = open(cx);
+    let cx = &mut vcx;
+    takes(window, cx, |d| &d.password);
+    draw(cx);
+    press(cx, "auth-use-otp");
+    assert_eq!(pages(window, cx), [PhonePage::SignIn, PhonePage::OtpMail]);
+    cx.simulate_input("zhao@example.test");
+    draw(cx);
+    assert_eq!(read(window, cx, |d| &d.password), "");
+    assert_eq!(read(window, cx, |d| &d.email), "zhao@example.test");
+
+    // Nobody was writing: no keyboard comes up by itself.
+    press(cx, "auth-page-otp-back");
+    cx.update(|window, cx| window.blur(cx));
+    draw(cx);
+    press(cx, "auth-to-signup");
+    cx.simulate_input("x");
+    draw(cx);
+    assert_eq!(read(window, cx, |d| &d.pen_name), "");
+}
+
 /// The code's boxes take figures only, six of them, and the return key sends
 /// them; the account is signed in with what came by mail.
 #[gpui::test]

@@ -10,6 +10,7 @@
 
 use std::sync::OnceLock;
 
+use dr_shell::Workspace;
 use dr_ui::input::Takes;
 use gpui::App;
 use objc2::runtime::{AnyClass, Imp, Sel};
@@ -23,8 +24,18 @@ type ContentType = unsafe extern "C-unwind" fn(&UIView, Sel) -> *const NSString;
 /// GPUI's own `keyboardType`.
 static GPUIS: OnceLock<KeyboardType> = OnceLock::new();
 
+/// The class of GPUI's text view is there from the first window on.
+pub fn init(cx: &mut App) {
+    cx.observe_new(|_: &mut Workspace, _, _| {
+        if GPUIS.get().is_none() {
+            answer();
+        }
+    })
+    .detach();
+}
+
 /// Before anything is written in.
-pub fn init(_: &mut App) {
+fn answer() {
     let class = AnyClass::get(c"GPUITextInputView");
     let Some((class, method)) =
         class.and_then(|class| Some((class, class.instance_method(sel!(keyboardType))?)))
