@@ -29,6 +29,7 @@ struct Hooks {
     after: Vec<Resume>,
     settle: Option<Settle>,
     store_drafts: Option<StoreDrafts>,
+    going: Vec<BeforeExit>,
     before_exit: Vec<BeforeExit>,
     given_up: bool,
 }
@@ -128,7 +129,18 @@ pub(crate) fn store_drafts(cx: &mut App) {
     }
 }
 
-/// Registers what is still to be stored when the system ends the app (the
+/// Registers how what the author has typed and nothing has stored yet is
+/// stored when the app may be gone in a moment: the system ends it
+/// ([`exit_now`]) or puts it away ([`crate::quit::put_away`]). The app may
+/// also stay, so the hook closes nothing. Its future waits for the writes
+/// and must need nothing of the app.
+pub fn store_when_going(cx: &mut App, hook: impl Fn(&mut App) -> BoxFuture<'static, ()> + 'static) {
+    cx.default_global::<Hooks>()
+        .going
+        .push(std::rc::Rc::new(hook));
+}
+
+/// Registers what is still to be done when the system ends the app (the
 /// Dock's Quit, logging out, shutting down), where no release can run
 /// ([`exit_now`]). The hook runs after every field has been left; its future
 /// waits for the writes and must need nothing of the app.
@@ -151,15 +163,32 @@ pub(crate) fn exit_now(cx: &mut App) {
     if let Err(error) = input::pause(cx) {
         log::warn!("before the app goes: {error}");
     }
-    let hooks = cx.default_global::<Hooks>().before_exit.clone();
-    let waits: Vec<_> = hooks.iter().map(|hook| hook(cx)).collect();
-    let stored = cx
-        .foreground_executor()
-        .block_with_timeout(EXIT_WAIT, futures::future::join_all(waits))
-        .is_ok();
-    if !stored {
+    let hooks = cx.default_global::<Hooks>();
+    let hooks = [hooks.going.clone(), hooks.before_exit.clone()].concat();
+    if !finish_within_exit_wait(&hooks, cx) {
         log::error!("the app went before its last writes finished");
     }
+}
+
+/// The app may be ended from here on: what is typed in the fields is stored,
+/// on this call, with the keyboard still where it is.
+pub(crate) fn store_now(cx: &mut App) {
+    if is_releasing(cx) {
+        return;
+    }
+    let hooks = cx.default_global::<Hooks>().going.clone();
+    if !finish_within_exit_wait(&hooks, cx) {
+        log::error!("the app was put away before its last writes finished");
+    }
+}
+
+/// Runs `hooks` and waits for them, no longer than [`EXIT_WAIT`]; whether
+/// they finished.
+fn finish_within_exit_wait(hooks: &[BeforeExit], cx: &mut App) -> bool {
+    let waits: Vec<_> = hooks.iter().map(|hook| hook(cx)).collect();
+    cx.foreground_executor()
+        .block_with_timeout(EXIT_WAIT, futures::future::join_all(waits))
+        .is_ok()
 }
 
 /// The author goes without what cannot be stored: nothing that fails in the

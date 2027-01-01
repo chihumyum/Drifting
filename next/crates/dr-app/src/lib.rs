@@ -23,6 +23,7 @@ use std::time::{Duration, Instant};
 use dr_platform::crash::CrashReporting;
 use dr_platform::{AppDirs, Identity};
 use dr_shell::library_failure::LibraryFailure;
+pub use dr_store::machine::set_app_device_id;
 use gpui::{App, AppContext as _};
 
 /// The development switch: `DRIFTING_APPEARANCE=light|dark` forces one

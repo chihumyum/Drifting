@@ -2360,3 +2360,74 @@ fn a_tap_on_the_sync_cloud_says_what_it_means(cx: &mut TestAppContext) {
     assert_eq!(tries.get(), 1);
     assert!(seen(cx, "paper-sync-card-card").is_none());
 }
+
+/// A phone ends an app it has put away and tells it nothing: the words
+/// counted since the last time they were stored (once a minute) are stored
+/// as the app goes, like what is half typed in a field, and the app is as it
+/// was when the author comes back.
+#[gpui::test]
+fn what_was_written_is_stored_as_the_app_is_put_away(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let mut options = dr_workspace::library_options("0.2.0-dev");
+    options.device = Some(dr_store::Device::open(dir.path().join("device")).unwrap());
+    let store = dr_store::Library::open(dir.path().join("library"), options).unwrap();
+    let made = dr_testkit::seed::generate_v3(
+        dr_testkit::seed::Preset::Tiny,
+        dr_testkit::seed::DEFAULT_SEED,
+    )
+    .unwrap();
+    let id = made.books[0].book_id().to_string();
+    made.write_to(&store).unwrap();
+    let lib = Workspace::open(store, Default::default()).unwrap();
+    let (view, cx) = open(cx, &lib, &id);
+    let asked = Rc::new(Cell::new(0));
+    cx.update(|_, cx| {
+        dr_shell::release::store_when_going(cx, {
+            let asked = asked.clone();
+            move |_| {
+                asked.set(asked.get() + 1);
+                Box::pin(async {})
+            }
+        });
+        dr_shell::release::before_exit(cx, |_| panic!("the app has not ended"));
+        dr_view_stats::track_book(&id, cx);
+    });
+    let owner = entry_of(&chapters(&view, cx)[0]);
+    // The day begins once every chapter is counted.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while cx
+        .update(|_, cx| dr_view_stats::today_live(&id, cx))
+        .is_none()
+    {
+        assert!(Instant::now() < deadline, "the chapters were never counted");
+        pump(cx);
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let had = lib.library().doc_stats(&format!("body:{owner}/mod-prose"));
+    let had = had.unwrap().unwrap().words as usize;
+    let write = |words: usize| {
+        command(
+            &lib,
+            "module.set_prose",
+            json!({"book": id, "owner": owner, "module": "mod-prose",
+                   "paragraphs": [{"text": "潮".repeat(had + words)}]}),
+        )
+    };
+    write(300);
+    let stored = |lib: &Workspace| {
+        let input = json!({"book": id, "today": dr_view_stats::clock::today().to_string(),
+                           "device": lib.writing_device()});
+        let days = lib.call(&dr_workspace::Actor::User, "book.writing_days", input);
+        days.unwrap()["output"]["mine_today"].as_i64().unwrap()
+    };
+    assert_eq!(stored(&lib), 0);
+
+    cx.update(|_, cx| dr_shell::quit::put_away(cx));
+    assert_eq!(stored(&lib), 300);
+    assert_eq!(asked.get(), 1);
+
+    // Nothing was closed: what is written next is counted too.
+    write(500);
+    cx.update(|_, cx| dr_shell::quit::put_away(cx));
+    assert_eq!(stored(&lib), 500);
+}

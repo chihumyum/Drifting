@@ -136,7 +136,7 @@ DRIFTING_SENTRY_DSN="$(gh variable get DRIFTING_SENTRY_DSN)" script/bundle-andro
 
 | 文件 | 做什么 |
 | --- | --- |
-| `src/app.rs` | 入口 `android_main`。先把 `HOME`、`XDG_DATA_HOME`、`TMPDIR` 指到应用自己的文件夹，再照 iPhone 的顺序启动；进后台时存标签和设置 |
+| `src/app.rs` | 入口 `android_main`。先把 `HOME`、`XDG_DATA_HOME`、`TMPDIR` 指到应用自己的文件夹，再照 iPhone 的顺序启动；离开前台和进后台时把攒着的都写完（`save_when_put_away`，同 iPhone） |
 | `src/fonts.rs` | 字体直接从 APK 里映射，不解出来；多带一份点阵表情 |
 | `src/activity.rs` | 和 Java 那边互相叫：返回键、状态栏的墨色、证书校验、打开应用的链接、上次怎么结束的 |
 | `src/files.rs` | 选文件、选文件夹、分享、存到文件（`dr_ui::files` 的那一套，和 iPhone 同一个入口） |
@@ -157,6 +157,8 @@ DRIFTING_SENTRY_DSN="$(gh variable get DRIFTING_SENTRY_DSN)" script/bundle-andro
 **崩溃报告。** 安卓上应用起不了第二个进程来看着自己，但系统记得应用上次怎么结束的。下次启动时问它，写成和 panic 一样的记录，走同一条路、听同一个开关。系统的报告里还有寄存器、内存和系统日志，只取信号、中止的原因和出事那条线程的调用栈，别的不读（`dr-platform` 的 `crash/exits.rs`）。
 
 返回键一次退一步：先关最上面的卡片或整页，再关搜索、通知这些，再把铺满的面板收成半开、半开的收回；只剩稿纸时把应用放到后台（和回桌面一样），不结束它。规则在 `dr_shell::workspace::phone::back`，桌面上有测试。
+
+**换新手机。** 厂商的换机助手会把应用连资料一起搬过去，旧手机还能接着用。应用启动时问安卓这是哪台（`ANDROID_ID`，`activity::device_id`），交给书库；不一样就换安装 id 和写入身份，两台同时写的字、各自的今日字数都不互相盖（[机器指纹](foundations/f2-store.md)）。
 
 界面被系统收走时整个进程跟着结束：日志、书库锁、崩溃上报这些每个进程只能建一次，不能在同一个进程里再来一遍。
 
