@@ -235,6 +235,10 @@ fn signed_in_the_import_becomes_the_accounts_library_and_a_second_device_syncs_i
         first,
         data.join("libraries").join(account_library_id(SUBJECT))
     );
+    // What the App put there itself, and nobody touched, is nothing: the
+    // import is let in and does not bring it along.
+    dr_samples::ensure_built_in_for_account(&device.ws, &Default::default());
+    assert_eq!(device.ws.library().held_books().unwrap().len(), 2);
     let old = common::build_v3(true);
     let source_before = files(&old.root);
     let Device {
@@ -255,6 +259,8 @@ fn signed_in_the_import_becomes_the_accounts_library_and_a_second_device_syncs_i
         panic!("{:?}", state(cx))
     };
     assert_eq!(done.books[0].status, "imported");
+    let books = active(cx).library().docs(None, Some("book")).unwrap();
+    assert_eq!(books.len(), 1, "0.1's alone");
 
     // The account's own library is now the imported one: the entry keeps its
     // id and owner, the empty library it had stays on disk.

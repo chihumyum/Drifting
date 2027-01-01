@@ -325,13 +325,15 @@ impl Destination {
 /// What the account's library at `old` (closed) holds that the server does not
 /// have yet, into `target`, the account's library from now on: what the author
 /// wrote while the import ran. The rest of `old` came from the server, which
-/// gives it to `target` too.
+/// gives it to `target` too, or is a built-in sample nobody touched.
 fn bring_unsynced(
     old: &Path,
     options: dr_store::LibraryOptions,
     target: &Library,
 ) -> Result<(), String> {
     let old = Library::open(old, options).map_err(|e| e.to_string())?;
+    // One the author wrote in just now is theirs, and comes.
+    let samples = dr_samples::settle_account_samples(&old, None);
     let brought = (|| -> dr_store::Result<()> {
         let mut books = BTreeSet::new();
         for doc_id in old.docs_with_local_changes()? {
@@ -350,6 +352,7 @@ fn bring_unsynced(
         Ok(())
     })();
     old.close().map_err(|e| e.to_string())?;
+    samples?;
     brought.map_err(|e| e.to_string())
 }
 
@@ -575,13 +578,18 @@ fn unasked(e: dr_sync::SyncError) -> Refusal {
 
 /// Whether `library` holds nothing at all: an account's library is imported
 /// into only then (books in Recently Deleted and books kept only on this
-/// device count as something).
+/// device count as something). The samples the App put there, as long as the
+/// author did nothing to them (`dr_samples::settle_account_samples`), are nothing: the
+/// account has none of them, and the import leaves them behind.
 pub fn library_is_empty(library: &dr_workspace::Workspace) -> Result<bool, String> {
-    Ok(library
-        .library()
-        .docs(None, None)
-        .map_err(|e| e.to_string())?
-        .is_empty())
+    let library = library.library();
+    let held = library.held_books().map_err(|e| e.to_string())?;
+    let docs = library.docs(None, None).map_err(|e| e.to_string())?;
+    Ok(docs.iter().all(|doc| {
+        doc.book_id
+            .as_ref()
+            .is_some_and(|book| held.iter().any(|h| h.book_id == *book))
+    }))
 }
 
 /// [`import_for`] a local library: an account's import needs its check.
@@ -730,5 +738,60 @@ pub fn import_for(
                 timing,
             })
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use dr_workspace::{Actor, Workspace};
+    use serde_json::json;
+
+    use super::*;
+
+    /// The author wrote in a built-in sample while an import ran, and 0.1's
+    /// own copy of it came with the import: both are there afterwards, each
+    /// as it was. A sample nobody touched stays behind.
+    #[test]
+    fn a_sample_written_in_during_the_import_comes_along_beside_01s() {
+        let choices = MappingChoices::default();
+        let options = || dr_workspace::library_options("test");
+        let call = |ws: &Workspace, name: &str, input: serde_json::Value| {
+            ws.call(&Actor::User, name, input).unwrap()["output"].clone()
+        };
+
+        let dir = tempfile::tempdir().unwrap();
+        let (old, target) = (dir.path().join("old"), dir.path().join("target"));
+        let ws = Workspace::open_dir(&old, "test").unwrap();
+        let outcome = dr_samples::ensure_built_in_for_account(&ws, &choices);
+        let dr_samples::Outcome::Created { books } = outcome else {
+            panic!("{outcome:?}")
+        };
+        call(
+            &ws,
+            "book.update",
+            json!({"book": books[1], "name": "改了名"}),
+        );
+        ws.shutdown().unwrap();
+
+        let ws = Workspace::open_dir(&target, "test").unwrap();
+        let target = ws.library();
+        let of_01 = dr_samples::v3::a_q(&choices).unwrap();
+        dr_samples::v3::write_book(target, &of_01).unwrap();
+        let of_01 = of_01.book_id().to_string();
+        let copy = || target.load_copy(&format!("book:{of_01}")).unwrap();
+        let before = copy().get_deep_value();
+        bring_unsynced(&old, options(), target).unwrap();
+
+        let here: BTreeSet<String> = target
+            .docs(None, Some("book"))
+            .unwrap()
+            .into_iter()
+            .map(|d| d.doc_id["book:".len()..].to_owned())
+            .collect();
+        assert_eq!(here, BTreeSet::from([of_01.clone(), books[1].clone()]));
+        let mine = call(&ws, "book.get", json!({ "book": books[1] }));
+        assert!(mine.to_string().contains("改了名"), "{mine}");
+        assert!(copy().get_deep_value() == before, "0.1's is as it was");
+        ws.close();
     }
 }
