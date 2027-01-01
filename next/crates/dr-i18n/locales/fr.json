@@ -2321,7 +2321,7 @@
     "import": "Importer",
     "language": "Langue",
     "localMenu": "Menu de la bibliothèque locale",
-    "localStatus": "LOCAL · SUR CET APPAREIL",
+    "localStatus": "Sur cet appareil",
     "signOut": "Se déconnecter",
     "signingOut": "Déconnexion…",
     "theme": "Thème",

@@ -2302,7 +2302,7 @@
     "import": "Import",
     "language": "Language",
     "localMenu": "Local library menu",
-    "localStatus": "LOCAL · ON DEVICE",
+    "localStatus": "On this device",
     "signOut": "Sign out",
     "signingOut": "Signing out…",
     "theme": "Theme",
