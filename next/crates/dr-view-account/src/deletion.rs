@@ -20,6 +20,7 @@ use dr_shell::strings::{hint, tf};
 use dr_shell::sync::SyncUiStatus;
 use dr_shell::t;
 use dr_ui::components::{Button, Dialog};
+use dr_ui::input::Takes;
 use dr_ui::input::field::{FieldEvent, TextField};
 use dr_ui::{Theme, fonts::Role, form, style::DrStyled, touch};
 use gpui::prelude::FluentBuilder as _;
@@ -95,8 +96,9 @@ impl DeletionDialog {
     pub fn new(email: String, close: Close, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let placeholder = hint(keys::auth::fields::CODE_PLACEHOLDER);
         let code = cx.new(|cx| {
-            let field =
-                TextField::new("account-deletion-code", window, cx).placeholder(placeholder);
+            let field = TextField::new("account-deletion-code", window, cx)
+                .placeholder(placeholder)
+                .takes(Takes::Code);
             if touch::is_phone(cx) {
                 field.tall()
             } else {

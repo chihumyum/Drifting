@@ -5,8 +5,12 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use dr_account::fake_server::FakeAuthServer;
+use dr_ui::input::Takes;
 use dr_ui::touch;
-use gpui::{Bounds, Modifiers, Pixels, TestAppContext, VisualTestContext, WindowHandle, size};
+use gpui::{
+    Bounds, EntityInputHandler as _, Modifiers, Pixels, TestAppContext, VisualTestContext,
+    WindowHandle, size,
+};
 use tempfile::TempDir;
 
 use super::phone::PhonePage;
@@ -263,6 +267,44 @@ fn the_button_stands_over_the_keyboard(cx: &mut TestAppContext) {
         let error = at(cx, "auth-error");
         assert!(error.bottom() <= button.top(), "{step}: {error:?}");
         assert!(error.right() <= px(W), "{step}: {error:?}");
+    }
+}
+
+/// What a field tells the system it takes while it has the keyboard.
+fn takes(
+    window: WindowHandle<AuthDialog>,
+    cx: &mut VisualTestContext,
+    field: fn(&AuthDialog) -> &Entity<TextField>,
+) -> Takes {
+    window
+        .update(cx, |d, window, cx| {
+            let field = field(d).clone();
+            let focus = field.read(cx).focus_handle(cx);
+            window.focus(&focus, cx);
+            field.update(cx, |f, cx| {
+                Takes::of(&f.text_input_configuration(window, cx))
+            })
+        })
+        .expect("dialog")
+}
+
+/// An address brings the keyboard with `@`, a code the one with figures, and
+/// every other field the plain one.
+#[gpui::test]
+fn an_address_and_a_code_ask_for_their_own_keyboards(cx: &mut TestAppContext) {
+    let server = FakeAuthServer::start();
+    let tmp = TempDir::new().expect("tempdir");
+    start(service(&server, &tmp), cx);
+    let (window, mut vcx, _) = open(cx);
+    let cx = &mut vcx;
+    assert_eq!(takes(window, cx, |d| &d.email), Takes::Email);
+    assert_eq!(takes(window, cx, |d| &d.otp), Takes::Code);
+    for words in [
+        (|d| &d.pen_name) as fn(&AuthDialog) -> &Entity<TextField>,
+        |d| &d.password,
+        |d| &d.confirm_password,
+    ] {
+        assert_eq!(takes(window, cx, words), Takes::Words);
     }
 }
 

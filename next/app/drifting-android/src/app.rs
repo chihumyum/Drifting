@@ -13,6 +13,7 @@ use dr_app::{OpeningLibrary, library, open_workspace, probe};
 use dr_platform::crash::CrashConfig;
 use dr_platform::{DeepLinks, Identity};
 use dr_shell::{Services, SettingsFile, ShellInfo};
+use dr_ui::input::Takes;
 use gpui::{App, AppLifecyclePhase};
 
 use crate::system::Android;
@@ -120,6 +121,11 @@ fn run(android: AndroidApp) {
     let deep_links = DeepLinks::new(platform.url_scheme);
     activity::follow_links(&android, deep_links.clone());
 
+    gpui_android::choose_keyboards(|said| match Takes::of(said) {
+        Takes::Words => gpui_android::Keyboard::Text,
+        Takes::Email => gpui_android::Keyboard::Email,
+        Takes::Code => gpui_android::Keyboard::Number,
+    });
     let app = gpui::Application::with_platform(gpui_android::current_platform(false))
         .with_assets(dr_ui::Assets::new());
     probe::platform_created();

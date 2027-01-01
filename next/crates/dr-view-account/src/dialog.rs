@@ -17,6 +17,7 @@ use dr_ui::{
     components::{Button, Dialog},
     fonts::Role,
     input::{
+        Takes,
         field::{FieldEvent, TextField},
         tab_through,
     },
@@ -127,6 +128,7 @@ impl AuthDialog {
         let email = cx.new(|cx| {
             TextField::new("auth-email", window, cx)
                 .placeholder(email_ph)
+                .takes(Takes::Email)
                 .tall()
         });
         let password = cx.new(|cx| {
@@ -141,7 +143,11 @@ impl AuthDialog {
                 .secure(true)
                 .tall()
         });
-        let otp = cx.new(|cx| TextField::new("auth-otp", window, cx).placeholder(code_ph));
+        let otp = cx.new(|cx| {
+            TextField::new("auth-otp", window, cx)
+                .placeholder(code_ph)
+                .takes(Takes::Code)
+        });
 
         let mut subs = Vec::new();
         for field in [&pen_name, &email, &password, &confirm_password, &otp] {
