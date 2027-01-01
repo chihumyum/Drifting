@@ -46,7 +46,7 @@ pub struct AppInfo {
     pub platform: String,
     /// `aarch64`, `x86_64`.
     pub architecture: String,
-    /// `desktop` (0.1 also had the mobile shell).
+    /// `desktop`, or `mobile` on a phone (0.1's words).
     pub target: String,
 }
 
@@ -57,7 +57,12 @@ impl AppInfo {
             version: version.to_owned(),
             platform: std::env::consts::OS.to_owned(),
             architecture: std::env::consts::ARCH.to_owned(),
-            target: "desktop".to_owned(),
+            target: if cfg!(any(target_os = "android", target_os = "ios")) {
+                "mobile"
+            } else {
+                "desktop"
+            }
+            .to_owned(),
         }
     }
 }

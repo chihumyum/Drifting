@@ -472,6 +472,37 @@ fn native_focus_loss_rejects_each_ime_entry_before_gpui_blur(cx: &mut TestAppCon
     );
 }
 
+/// The words chosen in a field keep a lighter mark when the keyboard goes to
+/// another one; on a phone, where nobody comes back to them, they have none
+/// (X-r5and-1: a new entry's title looked marked).
+#[gpui::test]
+fn a_phones_field_shows_no_selection_while_nobody_writes_in_it(cx: &mut TestAppContext) {
+    let (field, cx) = cx.add_window_view(|window, cx| {
+        TextField::new("title", window, cx)
+            .bare()
+            .with_text("新条目")
+    });
+    let mut marks = |phone: bool, selected: bool| {
+        cx.update(|window, cx| {
+            cx.set_global(ThemeSettings {
+                phone,
+                ..Default::default()
+            });
+            field.update(cx, |f, cx| {
+                f.set_text("新条目", cx);
+                if selected {
+                    f.select_all_text(cx);
+                }
+            });
+            window.refresh();
+        });
+        cx.run_until_parked();
+        cx.update(|window, _| window.painted_quads().len())
+    };
+    assert_eq!(marks(false, true), marks(false, false) + 1);
+    assert_eq!(marks(true, true), marks(true, false));
+}
+
 /// A line longer than its field shows the part the caret is in. On a phone,
 /// where most are, that is only while it is written in: otherwise it is read
 /// from its beginning.

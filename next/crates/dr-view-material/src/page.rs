@@ -1858,8 +1858,13 @@ impl MediaPage {
             .child(glass::surface(Ground::flat(p.page), pill))
             .when(drawing, |d| {
                 d.child(
+                    // A little of the page under the words: the picture may
+                    // reach under them (X-r5and-1).
                     div()
-                        .pr(px(6.0))
+                        .debug_selector(|| "material-draw-hint".into())
+                        .px(px(6.0))
+                        .rounded(px(4.0))
+                        .bg(p.page.alpha(0.85))
                         .font_role(Role::Ui)
                         .type_px(s.caption, s.line_caption)
                         .text_color(p.muted().solid())

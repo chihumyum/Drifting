@@ -1385,8 +1385,10 @@ impl gpui::Element for LineElement {
             scroll = cursor_x;
         }
         // A phone's lines are short: one nobody writes in is read from its
-        // beginning, wherever its caret was left.
-        if !self.focused && crate::touch::is_phone(cx) {
+        // beginning, wherever its caret was left, and shows no selection (on
+        // a phone that looks like a mark on the words, X-r5and-1).
+        let only_read = !self.focused && crate::touch::is_phone(cx);
+        if only_read {
             scroll = 0.0;
         }
         scroll = scroll.max(0.0);
@@ -1404,6 +1406,8 @@ impl gpui::Element for LineElement {
                 )
             });
             (None, caret)
+        } else if only_read {
+            (None, None)
         } else {
             (
                 Some(fill(
