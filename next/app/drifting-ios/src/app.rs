@@ -90,6 +90,7 @@ pub fn run() {
         dr_app::views(platform, dirs.as_ref(), VERSION, cx);
         crate::files::init(cx);
         crate::browser::init(cx);
+        crate::first_frame::init(cx);
         crate::pinch::init(cx);
         crate::text_menu::init(cx);
         crate::frame_rate::init(cx);
