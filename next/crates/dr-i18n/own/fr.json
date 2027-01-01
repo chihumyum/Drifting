@@ -766,7 +766,12 @@
     "hosted": {
       "device_disconnect_description": "Téléverse les modifications présentes uniquement sur cet appareil, puis déconnecte. Les projets locaux et copies cloud sont conservés.",
       "device_disconnect_unuploaded": "{{count}} modifications non téléversées. Après déconnexion, elles resteront uniquement sur cet appareil.",
-      "library_switch_failed": "Impossible de changer de bibliothèque"
+      "library_switch_failed": "Impossible de changer de bibliothèque",
+      "restore": {
+        "unfinished": "La synchronisation des projets de ce compte n’est pas terminée.",
+        "unfinishedOffline": "La synchronisation des projets de ce compte n’est pas terminée. Elle reprendra une fois en ligne.",
+        "unfinishedRetrying": "La synchronisation des projets de ce compte n’est pas terminée ; nouvelle tentative automatique."
+      }
     },
     "keys": {
       "actions": {

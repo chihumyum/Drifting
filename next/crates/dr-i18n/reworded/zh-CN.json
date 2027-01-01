@@ -59,5 +59,17 @@
       "quota_blocked": "云端存储已满，有附件没有上传，还在这台设备上。正文照常同步。删除不需要的附件或项目后会自动补传。",
       "storage": "云端存储"
     }
+  },
+  "userMenu": {
+    "signOut": "退出账号",
+    "signingOut": "退出中…"
+  },
+  "auth": {
+    "signOut": {
+      "now": "直接退出",
+      "stopWaiting": "不等了，直接退出",
+      "title": "退出账号",
+      "uploadFirst": "传完再退出"
+    }
   }
 }

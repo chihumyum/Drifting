@@ -257,7 +257,7 @@ fn a_copy_taken_back_during_its_upload_does_not_stay_in_the_account() {
     assert!(!b.has_asset("asset-copy"));
 }
 
-/// ACC-015: 「传完再登出」 waits for all of it, however long the line takes;
+/// ACC-015: 「传完再退出」 waits for all of it, however long the line takes;
 /// it says what is left when it cannot go on, and stops when nobody waits.
 #[test]
 fn signing_out_after_the_upload_waits_for_all_of_it() {
@@ -340,7 +340,7 @@ fn paused_stays_paused_through_leaving_and_the_next_start() {
     );
 }
 
-/// Paused, 「传完再登出」 still uploads: the author asked for it.
+/// Paused, 「传完再退出」 still uploads: the author asked for it.
 #[test]
 fn an_upload_asked_for_before_signing_out_goes_while_paused() {
     let server = FakeSyncServer::start(TOKEN);
@@ -526,6 +526,45 @@ fn in_front_again_it_does_not_sit_out_the_wait_for_the_network() {
     server.set_offline(false);
     a.runtime.network_is_back();
     until("the upload", || server.stored_object_count() == 2);
+}
+
+/// A first sync that was cut short is told apart from one that came through,
+/// with and without the network, and after the app was closed in between
+/// (X-r5and-2: the shelf was empty and said nothing).
+#[test]
+fn an_account_never_read_to_its_end_is_told_apart() {
+    let server = FakeSyncServer::start(TOKEN);
+    let there = Running::start(&server, patient());
+    assert!(!there.runtime.snapshot().first_read_open);
+    there.device.write("doc:one", "一。");
+    until("the upload", || server.stored_object_count() == 1);
+
+    let device = Device::new(&server);
+    let runtime = SyncRuntime::start(one_try());
+    let target = || Some(SyncTarget::new(device.lib.clone()));
+    let away = || SyncSessionMode::OfflineAccount {
+        library_root: "/Users/example/library".into(),
+    };
+    server.set_offline(true);
+    runtime.configure(target(), connected(&server));
+    until("the failure", || {
+        runtime.snapshot().consecutive_backoff_failures > 0
+    });
+    assert!(runtime.snapshot().first_read_open);
+    runtime.configure(target(), away());
+    assert!(runtime.snapshot().first_read_open, "opened off the network");
+    runtime.configure(None, SyncSessionMode::SignedOut);
+    assert!(!runtime.snapshot().first_read_open, "nobody's library");
+
+    server.set_offline(false);
+    runtime.configure(target(), connected(&server));
+    until("the first cycle", || {
+        runtime.snapshot().completed_cycles > 0
+    });
+    assert!(!runtime.snapshot().first_read_open);
+    assert_eq!(device.text("doc:one").as_deref(), Some("一。"));
+    runtime.configure(target(), away());
+    assert!(!runtime.snapshot().first_read_open);
 }
 
 /// The wait a failing service asked for is another matter.

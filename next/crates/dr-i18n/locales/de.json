@@ -1893,7 +1893,10 @@
       "remove_avatar": "Entfernen",
       "restore": {
         "downloading": "{{done}} von {{total}} heruntergeladen",
-        "title": "Wiederherstellung aus der Cloud"
+        "title": "Wiederherstellung aus der Cloud",
+        "unfinished": "Die Projekte dieses Kontos sind noch nicht fertig synchronisiert.",
+        "unfinishedOffline": "Die Projekte dieses Kontos sind noch nicht fertig synchronisiert. Es geht weiter, sobald du online bist.",
+        "unfinishedRetrying": "Die Projekte dieses Kontos sind noch nicht fertig synchronisiert; automatischer Neuversuch."
       },
       "resume": "Fortsetzen",
       "retrying": "Synchronisierung nicht abgeschlossen. Deine Texte sind lokal gespeichert; automatischer Neuversuch.",

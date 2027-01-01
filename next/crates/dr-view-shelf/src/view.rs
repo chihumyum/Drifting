@@ -1264,6 +1264,29 @@ impl Render for Shelf {
 }
 
 impl Shelf {
+    /// The account's first sync on this device is not done: books may be
+    /// missing from the shelf, and it says so (X-r5and-2).
+    pub(crate) fn first_read(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let line = dr_shell::sync::status(cx).first_read_line(cx)?;
+        let theme = Theme::of(window, cx);
+        let (p, s) = (theme.palette, theme.scale);
+        Some(
+            div()
+                .id("shelf-first-read")
+                .debug_selector(|| "shelf-first-read".into())
+                .mb(px(14.0))
+                .font_role(Role::Ui)
+                .type_px(s.secondary, s.line_body)
+                .text_color(p.ink(1).solid())
+                .child(dr_ui::text::wrapped(line))
+                .into_any_element(),
+        )
+    }
+
     /// Books that are in the library and cannot be read (FRS-051): they were
     /// missing from the shelf without a word.
     pub(crate) fn unreadable(
@@ -1870,6 +1893,7 @@ fn books(
         .flex()
         .flex_col()
         .children(restore)
+        .children(shelf.first_read(window, cx))
         .children(shelf.unreadable(window, cx))
         .children(heat)
         .when(ready, |el| {

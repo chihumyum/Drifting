@@ -147,7 +147,7 @@
       "rateLimited": "尝试次数太多，请稍后再试。"
     },
     "signOut": {
-      "devicePending": "这台设备上还有 {{count}} 条改动没传上去。直接登出的话，它们留在这台设备上，下次登录同一个账号时接着传。",
+      "devicePending": "这台设备上还有 {{count}} 条改动没传上去。直接退出的话，它们留在这台设备上，下次登录同一个账号时接着传。",
       "deviceUploading": "正在把这台设备上的改动传上去，还剩 {{count}} 条。"
     },
     "newPassword": {
@@ -335,7 +335,7 @@
         "unfinished_library": "旧版的资料库还没导完。"
       },
       "refused": {
-        "account_has_books": "这个账号在新版里已经有过书，不能再导入一次；云端的书会自己同步过来。这台电脑的旧版里还没同步出去的内容不会跟着来：要单独拿出来，先登出账号，再用「选择文件夹」导入它。",
+        "account_has_books": "这个账号在新版里已经有过书，不能再导入一次；云端的书会自己同步过来。这台电脑的旧版里还没同步出去的内容不会跟着来：要单独拿出来，先退出账号，再用「选择文件夹」导入它。",
         "other_account": "这是另一个账号的资料库。请登录那个账号，再导入它。"
       },
       "summary": {
@@ -733,7 +733,12 @@
     "hosted": {
       "device_disconnect_description": "先把这台设备上还没上传的改动传完，再断开。本地项目和云端副本都会保留。",
       "device_disconnect_unuploaded": "还有 {{count}} 条改动没传上去，断开后它们只留在这台设备上。",
-      "library_switch_failed": "没能切换书库"
+      "library_switch_failed": "没能切换书库",
+      "restore": {
+        "unfinished": "这个账号的项目还没同步完。",
+        "unfinishedOffline": "这个账号的项目还没同步完，连上网后会接着同步。",
+        "unfinishedRetrying": "这个账号的项目还没同步完，会自动重试。"
+      }
     },
     "keys": {
       "actions": {

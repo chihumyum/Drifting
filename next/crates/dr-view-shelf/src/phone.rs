@@ -122,6 +122,9 @@ pub(crate) fn desk(shelf: &mut Shelf, window: &mut Window, cx: &mut Context<Shel
             )
             .child(Readout::new("shelf-restore-progress", progress.ratio()).color(p.ink(2)))
     });
+    let first_read = shelf
+        .first_read(window, cx)
+        .map(|notice| div().mx(px(GRID_INSET)).child(notice));
     let unreadable = shelf
         .unreadable(window, cx)
         .map(|notice| div().mx(px(GRID_INSET)).child(notice));
@@ -158,6 +161,7 @@ pub(crate) fn desk(shelf: &mut Shelf, window: &mut Window, cx: &mut Context<Shel
                 .pb(px(foot_room(cx)))
                 .child(touch::settles("shelf-phone"))
                 .children(restore)
+                .children(first_read)
                 .children(unreadable)
                 .when(preparing && empty, |el| {
                     el.child(

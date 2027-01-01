@@ -739,7 +739,12 @@
     "hosted": {
       "device_disconnect_description": "이 기기에만 있는 변경을 업로드한 뒤 연결을 해제합니다. 로컬 작품과 클라우드 사본은 유지됩니다.",
       "device_disconnect_unuploaded": "변경 {{count}}개가 업로드되지 않았습니다. 해제하면 이 기기에만 남습니다.",
-      "library_switch_failed": "라이브러리를 전환하지 못했습니다"
+      "library_switch_failed": "라이브러리를 전환하지 못했습니다",
+      "restore": {
+        "unfinished": "이 계정의 작품 동기화가 아직 끝나지 않았습니다.",
+        "unfinishedOffline": "이 계정의 작품 동기화가 아직 끝나지 않았습니다. 온라인이 되면 이어서 동기화합니다.",
+        "unfinishedRetrying": "이 계정의 작품 동기화가 아직 끝나지 않았습니다. 자동으로 다시 시도합니다."
+      }
     },
     "keys": {
       "actions": {

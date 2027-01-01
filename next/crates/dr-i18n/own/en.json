@@ -753,7 +753,12 @@
     "hosted": {
       "device_disconnect_description": "Uploads the changes only this device has, then disconnects. Local projects and cloud copies are retained.",
       "device_disconnect_unuploaded": "{{count}} changes have not been uploaded. After disconnecting they stay on this device only.",
-      "library_switch_failed": "Couldn't switch libraries"
+      "library_switch_failed": "Couldn't switch libraries",
+      "restore": {
+        "unfinished": "This account’s projects haven’t finished syncing.",
+        "unfinishedOffline": "This account’s projects haven’t finished syncing. Syncing continues once you’re online.",
+        "unfinishedRetrying": "This account’s projects haven’t finished syncing; retrying automatically."
+      }
     },
     "keys": {
       "actions": {

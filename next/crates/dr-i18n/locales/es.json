@@ -1913,7 +1913,10 @@
       "remove_avatar": "Quitar",
       "restore": {
         "downloading": "Descargados {{done}} de {{total}}",
-        "title": "Restaurando desde la nube"
+        "title": "Restaurando desde la nube",
+        "unfinished": "Los proyectos de esta cuenta aún no se han sincronizado del todo.",
+        "unfinishedOffline": "Los proyectos de esta cuenta aún no se han sincronizado del todo. Seguirá cuando vuelvas a tener conexión.",
+        "unfinishedRetrying": "Los proyectos de esta cuenta aún no se han sincronizado del todo; reintentando automáticamente."
       },
       "resume": "Reanudar",
       "retrying": "No se completó la sincronización. Tu texto está guardado en local; reintentando automáticamente.",

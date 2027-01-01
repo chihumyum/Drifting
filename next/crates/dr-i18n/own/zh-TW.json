@@ -739,7 +739,12 @@
     "hosted": {
       "device_disconnect_description": "先上傳僅存於此裝置的變更，再中斷連線。本機作品與雲端副本都會保留。",
       "device_disconnect_unuploaded": "尚有 {{count}} 項變更未上傳；中斷後僅留在此裝置。",
-      "library_switch_failed": "沒能切換書庫"
+      "library_switch_failed": "沒能切換書庫",
+      "restore": {
+        "unfinished": "此帳號的作品還沒同步完。",
+        "unfinishedOffline": "此帳號的作品還沒同步完，連上網路後會繼續同步。",
+        "unfinishedRetrying": "此帳號的作品還沒同步完，會自動重試。"
+      }
     },
     "keys": {
       "actions": {

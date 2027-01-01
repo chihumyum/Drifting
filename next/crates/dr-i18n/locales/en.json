@@ -1893,7 +1893,10 @@
       "remove_avatar": "Remove",
       "restore": {
         "downloading": "Downloaded {{done}} of {{total}}",
-        "title": "Restoring from the cloud"
+        "title": "Restoring from the cloud",
+        "unfinished": "This account’s projects haven’t finished syncing.",
+        "unfinishedOffline": "This account’s projects haven’t finished syncing. Syncing continues once you’re online.",
+        "unfinishedRetrying": "This account’s projects haven’t finished syncing; retrying automatically."
       },
       "resume": "Resume",
       "retrying": "Sync could not finish. Writing remains saved locally; retrying automatically.",

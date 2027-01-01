@@ -287,6 +287,12 @@ impl SyncEngine {
         })
     }
 
+    /// Whether what the account holds was never read to its end here: the
+    /// first sync on this device has not run, or was cut short.
+    pub fn first_read_open(&self) -> bool {
+        self.memory.first_read_open()
+    }
+
     /// What the last cycle did, also when it ended with an error.
     pub fn last_report(&self) -> &SyncCycleReport {
         &self.last_report

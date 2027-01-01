@@ -1877,7 +1877,10 @@
       "remove_avatar": "移除",
       "restore": {
         "downloading": "已下載 {{done}}／{{total}}",
-        "title": "正在從雲端還原"
+        "title": "正在從雲端還原",
+        "unfinished": "此帳號的作品還沒同步完。",
+        "unfinishedOffline": "此帳號的作品還沒同步完，連上網路後會繼續同步。",
+        "unfinishedRetrying": "此帳號的作品還沒同步完，會自動重試。"
       },
       "resume": "繼續",
       "retrying": "同步未完成。書稿仍已存於本機，正在自動重試。",

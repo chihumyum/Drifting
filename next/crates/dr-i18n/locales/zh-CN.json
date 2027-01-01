@@ -352,12 +352,12 @@
     "sendCode": "发送验证码",
     "signIn": "登录",
     "signOut": {
-      "devicePending": "这台设备上还有 {{count}} 条改动没传上去。直接登出的话，它们留在这台设备上，下次登录同一个账号时接着传。",
+      "devicePending": "这台设备上还有 {{count}} 条改动没传上去。直接退出的话，它们留在这台设备上，下次登录同一个账号时接着传。",
       "deviceUploading": "正在把这台设备上的改动传上去，还剩 {{count}} 条。",
-      "now": "直接登出",
-      "stopWaiting": "不等了，直接登出",
-      "title": "登出",
-      "uploadFirst": "传完再登出"
+      "now": "直接退出",
+      "stopWaiting": "不等了，直接退出",
+      "title": "退出账号",
+      "uploadFirst": "传完再退出"
     },
     "signUp": "注册",
     "signingIn": "登录中…",
@@ -742,7 +742,7 @@
         "unfinished_library": "旧版的资料库还没导完。"
       },
       "refused": {
-        "account_has_books": "这个账号在新版里已经有过书，不能再导入一次；云端的书会自己同步过来。这台电脑的旧版里还没同步出去的内容不会跟着来：要单独拿出来，先登出账号，再用「选择文件夹」导入它。",
+        "account_has_books": "这个账号在新版里已经有过书，不能再导入一次；云端的书会自己同步过来。这台电脑的旧版里还没同步出去的内容不会跟着来：要单独拿出来，先退出账号，再用「选择文件夹」导入它。",
         "other_account": "这是另一个账号的资料库。请登录那个账号，再导入它。"
       },
       "settings": {
@@ -1868,7 +1868,10 @@
       "remove_avatar": "移除",
       "restore": {
         "downloading": "已下载 {{done}} / {{total}}",
-        "title": "正在从云端恢复"
+        "title": "正在从云端恢复",
+        "unfinished": "这个账号的项目还没同步完。",
+        "unfinishedOffline": "这个账号的项目还没同步完，连上网后会接着同步。",
+        "unfinishedRetrying": "这个账号的项目还没同步完，会自动重试。"
       },
       "resume": "继续同步",
       "retrying": "暂时未能完成同步；正文已保存在本机，会自动重试。",
@@ -2297,8 +2300,8 @@
     "language": "语言",
     "localMenu": "本地书库菜单",
     "localStatus": "本地 · 本机存储",
-    "signOut": "登出账号",
-    "signingOut": "登出中…",
+    "signOut": "退出账号",
+    "signingOut": "退出中…",
     "theme": "主题",
     "themeDark": "深色",
     "themeLight": "浅色",

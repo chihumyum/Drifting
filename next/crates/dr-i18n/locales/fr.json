@@ -1913,7 +1913,10 @@
       "remove_avatar": "Retirer",
       "restore": {
         "downloading": "{{done}} sur {{total}} téléchargés",
-        "title": "Restauration depuis le cloud"
+        "title": "Restauration depuis le cloud",
+        "unfinished": "La synchronisation des projets de ce compte n’est pas terminée.",
+        "unfinishedOffline": "La synchronisation des projets de ce compte n’est pas terminée. Elle reprendra une fois en ligne.",
+        "unfinishedRetrying": "La synchronisation des projets de ce compte n’est pas terminée ; nouvelle tentative automatique."
       },
       "resume": "Reprendre",
       "retrying": "Synchronisation inachevée. Vos textes sont enregistrés en local ; nouvelle tentative automatique.",

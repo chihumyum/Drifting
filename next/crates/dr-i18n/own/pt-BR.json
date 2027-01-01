@@ -766,7 +766,12 @@
     "hosted": {
       "device_disconnect_description": "Envia as alterações que só existem neste dispositivo e então desconecta. Projetos locais e cópias na nuvem são mantidos.",
       "device_disconnect_unuploaded": "{{count}} alterações não foram enviadas. Após desconectar, ficarão apenas neste dispositivo.",
-      "library_switch_failed": "Não foi possível trocar de biblioteca"
+      "library_switch_failed": "Não foi possível trocar de biblioteca",
+      "restore": {
+        "unfinished": "Os projetos desta conta ainda não terminaram de sincronizar.",
+        "unfinishedOffline": "Os projetos desta conta ainda não terminaram de sincronizar. A sincronização continua quando você estiver online.",
+        "unfinishedRetrying": "Os projetos desta conta ainda não terminaram de sincronizar; tentando novamente automaticamente."
+      }
     },
     "keys": {
       "actions": {

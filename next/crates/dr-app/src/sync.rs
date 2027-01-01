@@ -837,6 +837,7 @@ fn build_ui_status(cx: &App) -> SyncUiStatus {
             done_bytes: p.done_bytes,
             total_bytes: p.total_bytes,
         }),
+        first_read_open: snap.first_read_open,
         set_aside: snap.set_aside,
     }
 }

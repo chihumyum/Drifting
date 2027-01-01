@@ -812,7 +812,15 @@ impl AuthDialog {
             .flex_col()
             .gap(px(space::S3));
         if step.failed {
-            body = body.child(line(t(cx, keys::settings::hosted::RETRYING)));
+            let st = dr_shell::sync::status(cx);
+            // Before the first sync came through, what is missing is the
+            // account's books here, not words of this device up there.
+            let why = match st.first_read_open {
+                true if st.offline => keys::settings::hosted::restore::UNFINISHED_OFFLINE,
+                true => keys::settings::hosted::restore::UNFINISHED_RETRYING,
+                false => keys::settings::hosted::RETRYING,
+            };
+            body = body.child(line(t(cx, why)));
         } else {
             body = body.child(line(t(cx, sy::DETAIL)));
             if let Some(progress) = dr_shell::sync::status(cx).restore {

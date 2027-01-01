@@ -740,7 +740,12 @@
     "hosted": {
       "device_disconnect_description": "この端末だけにある変更を送信してから切断します。ローカル作品とクラウドのコピーは残ります。",
       "device_disconnect_unuploaded": "{{count}}件が未送信です。切断するとこの端末だけに残ります。",
-      "library_switch_failed": "ライブラリを切り替えられませんでした"
+      "library_switch_failed": "ライブラリを切り替えられませんでした",
+      "restore": {
+        "unfinished": "このアカウントの作品の同期はまだ完了していません。",
+        "unfinishedOffline": "このアカウントの作品の同期はまだ完了していません。オンラインになると続きから再開します。",
+        "unfinishedRetrying": "このアカウントの作品の同期はまだ完了していません。自動再試行します。"
+      }
     },
     "keys": {
       "actions": {

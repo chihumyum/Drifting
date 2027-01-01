@@ -743,7 +743,7 @@ impl SignOutDialog {
         }
     }
 
-    /// 传完再登出: the dialog stays, saying how much is left, until the
+    /// 传完再退出: the dialog stays, saying how much is left, until the
     /// upload is done; then it signs out. When something could not be
     /// uploaded, it asks again with what is left.
     pub fn upload_first(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -771,7 +771,7 @@ impl SignOutDialog {
         }));
     }
 
-    /// 直接登出, or 不等了，直接登出 while uploading.
+    /// 直接退出, or 不等了，直接退出 while uploading.
     pub fn sign_out_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.phase == SignOutPhase::SigningOut {
             return;
@@ -3687,7 +3687,7 @@ mod tests {
         (status, sync_now)
     }
 
-    /// ACC-015: 「传完再登出」 with an upload that ends before everything is
+    /// ACC-015: 「传完再退出」 with an upload that ends before everything is
     /// up asks again, with what is left; the sign-out waits for the answer.
     /// A sign-out nobody was asked about does not take the account away from
     /// an upload that is not done.
@@ -4018,9 +4018,9 @@ mod tests {
         assert!(state(cx).is_account_library);
     }
 
-    /// 2026-12-17 作者定 (0.1's `SignOutDialog`): 传完再登出 keeps the
+    /// 2026-12-17 作者定 (0.1's `SignOutDialog`): 传完再退出 keeps the
     /// dialog open, saying how much is left as it goes down, and 不等了，
-    /// 直接登出 signs out without waiting for the upload; 取消 while
+    /// 直接退出 signs out without waiting for the upload; 取消 while
     /// uploading stays signed in and lets sync pick up again.
     #[gpui::test]
     fn sign_out_waits_in_the_dialog_counting_down_and_can_stop_waiting(cx: &mut TestAppContext) {
@@ -4107,7 +4107,7 @@ mod tests {
         assert_eq!(sync_now.get(), 1, "sync picks up again");
         assert_eq!(svc.current_token().as_deref(), Some(token.as_str()));
 
-        // 传完再登出, then 不等了，直接登出.
+        // 传完再退出, then 不等了，直接退出.
         let (window, mut vcx, closed) = open(cx);
         click(&mut vcx, "sign-out-upload-first");
         assert_eq!(drains.get(), 2);

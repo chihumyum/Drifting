@@ -753,7 +753,12 @@
     "hosted": {
       "device_disconnect_description": "Lädt nur auf diesem Gerät vorhandene Änderungen hoch und trennt dann. Lokale Projekte und Cloudkopien bleiben erhalten.",
       "device_disconnect_unuploaded": "{{count}} Änderungen wurden nicht hochgeladen. Nach dem Trennen liegen sie nur auf diesem Gerät.",
-      "library_switch_failed": "Bibliothek konnte nicht gewechselt werden"
+      "library_switch_failed": "Bibliothek konnte nicht gewechselt werden",
+      "restore": {
+        "unfinished": "Die Projekte dieses Kontos sind noch nicht fertig synchronisiert.",
+        "unfinishedOffline": "Die Projekte dieses Kontos sind noch nicht fertig synchronisiert. Es geht weiter, sobald du online bist.",
+        "unfinishedRetrying": "Die Projekte dieses Kontos sind noch nicht fertig synchronisiert; automatischer Neuversuch."
+      }
     },
     "keys": {
       "actions": {

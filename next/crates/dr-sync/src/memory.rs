@@ -62,6 +62,12 @@ pub fn account_ever_held_anything(library: &Library) -> Result<Option<bool>, Syn
     Ok(Some(memory.seq() > 0 || !library.quarantined()?.is_empty()))
 }
 
+/// Whether the account `library` syncs with was never read to its end here:
+/// its books may not all be on this device.
+pub fn first_read_open(library: &Library) -> Result<bool, SyncError> {
+    Ok(Memory::load(library)?.first_read_open())
+}
+
 /// The engine's memory as loaded from, and written through to, the library.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Memory {
@@ -78,6 +84,10 @@ pub(crate) struct Memory {
 }
 
 impl Memory {
+    pub fn first_read_open(&self) -> bool {
+        self.cursor(Channel::Docs).is_none()
+    }
+
     pub fn load(library: &Library) -> Result<Self, SyncError> {
         let mut memory = Self::default();
         for entry in library.local_entries(SYNC_STATE_SCOPE, None)? {

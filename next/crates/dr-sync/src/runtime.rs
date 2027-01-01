@@ -204,6 +204,10 @@ pub struct SyncRuntimeSnapshot {
     /// and in a cycle that has nothing such to bring.
     #[serde(default)]
     pub pull: Option<PullProgress>,
+    /// The account was never read to its end on this device (its first sync
+    /// here was cut short, or has not run): its books may not all be here.
+    #[serde(default)]
+    pub first_read_open: bool,
 }
 
 /// How often a pull from the feed's start tells the snapshot's watchers
@@ -807,6 +811,7 @@ fn build_active_snapshot(active: &ActiveGeneration) -> SyncRuntimeSnapshot {
         not_taken,
         user_paused: active.user_paused,
         pull: None,
+        first_read_open: active.engine.first_read_open(),
     }
 }
 
@@ -845,7 +850,7 @@ fn drain_outgoing_generation(
         cursor: active.engine.cursor(),
         ..SyncCycleReport::default()
     };
-    // Paused, only an upload the author asks for (传完再登出) goes: what is
+    // Paused, only an upload the author asks for (传完再退出) goes: what is
     // not up yet stays here.
     if active.drained_for_signout || (active.user_paused && wanted.is_none()) {
         return Ok(nothing);
@@ -1209,8 +1214,16 @@ fn worker_loop(
                         }
                     },
                     (unused_target, non_connected) => {
+                        let mut snapshot = build_inactive_snapshot(&non_connected, None);
+                        // An account's library is open and cannot sync now.
+                        if let Some(target) = &unused_target
+                            && non_connected.hosted_enabled()
+                        {
+                            snapshot.first_read_open =
+                                crate::first_read_open(&target.library).unwrap_or(false);
+                        }
                         drop(unused_target);
-                        shared.publish(build_inactive_snapshot(&non_connected, None));
+                        shared.publish(snapshot);
                     }
                 }
 
