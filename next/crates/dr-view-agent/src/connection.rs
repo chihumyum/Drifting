@@ -296,6 +296,7 @@ fn local_config(server: &LocalServer, model: &LocalServerModel) -> RunConfig {
     config.route.local = Some(LocalRoute {
         server: server.id.clone(),
         base_url: server.base_url.clone(),
+        has_key: server.has_key,
     });
     config.web_search = false;
     config.capabilities = Some(ModelCapabilities {

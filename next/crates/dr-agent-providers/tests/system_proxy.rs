@@ -30,6 +30,7 @@ fn chat(base_url: &str) -> DriverRequest {
     config.route.local = Some(LocalRoute {
         server: "synthetic-server".into(),
         base_url: base_url.into(),
+        has_key: false,
     });
     DriverRequest {
         purpose: RequestPurpose::Chat,

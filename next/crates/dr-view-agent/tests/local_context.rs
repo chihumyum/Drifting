@@ -217,6 +217,7 @@ fn first_message(context_window: u64) -> Sent {
     config.route.local = Some(LocalRoute {
         server: "synthetic-server".into(),
         base_url: fake.url.clone(),
+        has_key: false,
     });
     config.capabilities = Some(ModelCapabilities {
         context_window: Some(context_window),

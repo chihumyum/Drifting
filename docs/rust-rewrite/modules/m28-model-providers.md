@@ -193,9 +193,9 @@
 - 写在正文 `<think>` 里的思考不带回去。
 - 有的服务不收自己发出来的这些字段：回 400 或 422、而且说的就是这些字段时，去掉它们再问一次，记在 `Replay.drop_thinking` 上，这段对话以后都不再带。
 
-**Key。** 钥匙串里一个服务一条，`byok.local.<服务 id>`；服务 id 是 App 自己生成的不透明 id，不是地址。没存 Key 就不带 `Authorization`（不像三家那样按 401 失败）。`Credentials::local_candidate` 只在内存里试。Key 只发给存它的那一台：运行按路线里的服务 id 取 Key、发到同一条路线的地址；两个客户端都不跟重定向（`redirect::Policy::none()`），3xx 照失败处理，Key 不会跟到别的主机（`src/internet_tests.rs` 守住）。设置里「改地址」不打开密钥框时 Key 跟着这台服务去新地址，是 M31 11-16 定的（作者的选择，原型第五版照旧）。
+**Key。** 钥匙串里一个服务一条，`byok.local.<服务 id>`；服务 id 是 App 自己生成的不透明 id，不是地址。没存 Key 就不带 `Authorization`（不像三家那样按 401 失败）。作者给过 Key（路线里的 `has_key`）、钥匙串里却读不到，就什么都不发，按 401 说要重新连接（2027-01-01；以前不带 Key 照样把整个请求发出去）。`Credentials::local_candidate` 只在内存里试。Key 只发给存它的那一台：运行按路线里的服务 id 取 Key、发到同一条路线的地址；两个客户端都不跟重定向（`redirect::Policy::none()`），3xx 照失败处理，Key 不会跟到别的主机（`src/internet_tests.rs` 守住）。设置里「改地址」不打开密钥框时 Key 跟着这台服务去新地址，是 M31 11-16 定的（作者的选择，原型第五版照旧）。
 
-**路线和配置。** `ModelRoute.local: Option<LocalRoute { server, base_url }>`，只有 `Provider::Local` 带它（`RunConfig::validate` 检查两边对得上）；旧的路线读出来照旧，序列化时不多写字段。地址和模型一起冻结进这次运行，运行中改设置只影响下一次。`catalog` 对 `Local` 没有内置清单（`bundled_models` 为空），本地的清单由 M31 存在本机。
+**路线和配置。** `ModelRoute.local: Option<LocalRoute { server, base_url, has_key }>`，只有 `Provider::Local` 带它（`RunConfig::validate` 检查两边对得上）；旧的路线读出来照旧，序列化时不多写字段。地址和模型一起冻结进这次运行，运行中改设置只影响下一次。`catalog` 对 `Local` 没有内置清单（`bundled_models` 为空），本地的清单由 M31 存在本机。
 
 **网上的服务怎么测（`test-support`）。** 假服务只能起在回环地址上，又只说明文 HTTP，网上的 `https` 地址走不到它。所以 `HttpClient` 在 `test-support` 特性下（和本 crate 自己的单元测试里）多一个 `with_stand_in(origin, stand_in)`：发往 `https://api.example.com` 的请求改发到回环上的假服务，像注入了一条域名解析；地址规则、`display`、名字、`validate_endpoint` 看到的仍是 `https://api.example.com`。只改「本地」这条路线的请求（`local::*` 和 `Provider::Local` 的对话），在 `validate_endpoint` 之后才换。特性只由别的 crate 的测试和验收例程打开（`dr-view-agent` 和 `app/drifting` 的 dev-dependency），不进任何正式构建；没打开时 `destination` 原样返回。本 crate 用到替身的测试放在 `src/internet_tests.rs`（单元测试，`cfg(test)` 就有替身）：本 crate 对自己的 dev-dependency 是依赖环，hot-reload 门禁不收。
 

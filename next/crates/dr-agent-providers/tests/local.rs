@@ -452,6 +452,7 @@ fn request(base_url: &str, tools: bool) -> DriverRequest {
     config.route.local = Some(LocalRoute {
         server: "synthetic-server".into(),
         base_url: base_url.into(),
+        has_key: false,
     });
     config.system_prompt = "synthetic system".into();
     config.web_search = true;
@@ -577,6 +578,26 @@ async fn a_local_chat_goes_to_its_own_server_without_a_key_or_deepseek_fields() 
             .iter()
             .all(|p| p == "POST /v1/chat/completions")
     );
+}
+
+/// AGT-065: a key the keychain no longer gives was left out of the request,
+/// and the project's words went to the service all the same.
+#[tokio::test]
+async fn a_server_whose_key_cannot_be_read_is_sent_nothing() {
+    let fake = Fake::new(Box::new(|_| (200, chat("The tide came in."))));
+    let driver = driver(Credentials::new(Arc::new(SecretStore::in_memory())));
+    let mut asked = request(&fake.url, false);
+    let config = Arc::make_mut(&mut asked.config);
+    config.route.local.as_mut().unwrap().has_key = true;
+    let got = events(&driver, asked).await;
+    let Some(Err(dr_agent::Error::Provider(failure))) = got.last() else {
+        panic!("{got:?}");
+    };
+    assert_eq!(
+        failure.category,
+        dr_agent::ModelErrorCategory::Authentication
+    );
+    assert!(fake.paths().is_empty(), "{:?}", fake.paths());
 }
 
 /// Cut at the most the model writes at once, the answer is kept and not asked
