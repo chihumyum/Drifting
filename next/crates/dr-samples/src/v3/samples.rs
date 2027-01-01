@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use dr_doc::loro_types::VersionVector;
 use dr_doc::peer::import_peer;
 use dr_doc::prose::ProseDoc;
 use dr_doc::v3::{BookDocV3, book_genesis};
@@ -451,20 +452,75 @@ fn holds_no_more(
             None => return Ok(false),
         }
         let actual = lib.load_copy(&info.doc_id).map_err(|e| e.to_string())?;
-        if !adds_only_repairs(&expected, &actual) {
+        if !adds_only_repairs(&expected.oplog_vv(), &actual) {
             return Ok(false);
         }
     }
     Ok(true)
 }
 
-/// Whether all `actual` holds beyond `expected` is what the App wrote on its
+/// Where each stored document of `book` stands.
+pub(crate) fn heads_of(
+    lib: &dr_store::Library,
+    book: &str,
+) -> std::result::Result<BTreeMap<String, VersionVector>, String> {
+    let mut heads = BTreeMap::new();
+    for info in lib.docs(Some(book), None).map_err(|e| e.to_string())? {
+        if let Some(head) = lib.head(&info.doc_id).map_err(|e| e.to_string())? {
+            heads.insert(info.doc_id, head.vv);
+        }
+    }
+    Ok(heads)
+}
+
+/// [`is_unwritten`] told by where the sample's documents stood when it was
+/// written, without laying it out again.
+pub(crate) fn is_unwritten_since(
+    lib: &dr_store::Library,
+    book: &str,
+    then: &BTreeMap<String, VersionVector>,
+) -> std::result::Result<bool, String> {
+    let stored = lib.docs(Some(book), None).map_err(|e| e.to_string())?;
+    if !stored.iter().any(|info| info.kind == "book") {
+        return Ok(false);
+    }
+    for info in stored {
+        if info.kind == "checkpoints" {
+            continue;
+        }
+        let known = match then.get(&info.doc_id) {
+            Some(known) => known.clone(),
+            None if info.kind == "body" => {
+                let id = info
+                    .doc_id
+                    .parse::<dr_model::DocId>()
+                    .map_err(|e| e.to_string())?;
+                let empty = loro::LoroDoc::new();
+                empty
+                    .import(&dr_doc::prose::genesis(&id))
+                    .map_err(|e| e.to_string())?;
+                empty.oplog_vv()
+            }
+            None => return Ok(false),
+        };
+        let head = lib.head(&info.doc_id).map_err(|e| e.to_string())?;
+        if head.is_some_and(|head| known.includes_vv(&head.vv)) {
+            continue;
+        }
+        let actual = lib.load_copy(&info.doc_id).map_err(|e| e.to_string())?;
+        if !adds_only_repairs(&known, &actual) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Whether all `actual` holds beyond `known` is what the App wrote on its
 /// own (`Origin::Repair`: the links it adds in the background, a repair).
 /// Changes of different origins are never merged into one, so a word of the
 /// author's always shows as a change of its own; one whose origin is not
 /// known counts as the author's.
-fn adds_only_repairs(expected: &loro::LoroDoc, actual: &loro::LoroDoc) -> bool {
-    let known = expected.oplog_vv();
+fn adds_only_repairs(known: &VersionVector, actual: &loro::LoroDoc) -> bool {
     if known.includes_vv(&actual.oplog_vv()) {
         return true;
     }
