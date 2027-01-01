@@ -1469,6 +1469,7 @@ impl AgentPanel {
             }
             if let Some(control) = controller.control(&run.session) {
                 let question = run.question.clone();
+                self.leave_history(cx);
                 let submitted = text.clone();
                 self.control(
                     async move {
@@ -1521,6 +1522,7 @@ impl AgentPanel {
         }) {
             return;
         }
+        self.leave_history(cx);
         config.system_prompt = crate::prompt::system_prompt(book.as_str(), &self.name);
         // A side chat begins with its first message, from the conversation
         // as it stands then.

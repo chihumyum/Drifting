@@ -2777,6 +2777,32 @@ fn deleting_a_conversation_asks_first(cx: &mut TestAppContext) {
     close(&views, &fixture, cx);
 }
 
+/// X-w1-5: words sent from under 「历史」 went to the conversation it was
+/// opened over, and the list stayed in front, as if nothing had happened.
+#[gpui::test]
+fn words_sent_from_the_history_are_shown_in_their_conversation(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let driver = Arc::new(ScriptedDriver::new(vec![reply("答一"), reply("答二")]));
+    let (views, cx) = open(cx, &fixture, driver);
+    say(&views.panel, "问一", 1, cx);
+    let id = snapshot(&views.panel, cx).unwrap().conversation;
+    let shown =
+        |cx: &VisualTestContext| views.panel.read_with(cx, |panel, _| panel.history_shown());
+    views
+        .panel
+        .update(cx, |panel, cx| panel.show_history(true, cx));
+    // Nothing to send leaves it where it is.
+    send(&views.panel, " ", cx);
+    assert!(shown(cx));
+    say(&views.panel, "在历史页里再说一句", 2, cx);
+    assert!(!shown(cx));
+    let snapshot = snapshot(&views.panel, cx).unwrap();
+    assert_eq!(snapshot.conversation, id);
+    // The list turns away.
+    wait(cx, |cx| cx.debug_bounds("agent-history-search").is_none());
+    close(&views, &fixture, cx);
+}
+
 /// Y-r2c-11: the panel went on writing to a conversation the settings had
 /// cleared, or deleted since the App was last here, and could not.
 #[gpui::test]

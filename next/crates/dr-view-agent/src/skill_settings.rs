@@ -393,7 +393,8 @@ impl SkillsView {
 
     // ---- import ---------------------------------------------------------------
 
-    /// 「导入…」: a folder or a `.zip`, then [`Self::import_path`].
+    /// 「导入…」: a folder or a `.zip`, then [`Self::import_path`]. Where the
+    /// panel takes only files (Windows), the folder's `SKILL.md` stands for it.
     fn import(&mut self, cx: &mut Context<Self>) {
         let paths = dr_ui::files::choose(
             PathPromptOptions {

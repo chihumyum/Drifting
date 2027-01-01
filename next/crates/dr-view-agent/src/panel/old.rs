@@ -384,6 +384,15 @@ impl AgentPanel {
         cx.notify();
     }
 
+    /// Words sent from under 「历史」 go to the conversation it was opened
+    /// over: that one comes back, to show them and what is answered
+    /// (X-w1-5).
+    pub(super) fn leave_history(&mut self, cx: &mut Context<Self>) {
+        if self.show_list {
+            self.show_history(false, cx);
+        }
+    }
+
     /// Types `text` into the search box and searches at once.
     pub fn set_history_query(&mut self, text: &str, cx: &mut Context<Self>) {
         self.old.field.update(cx, |f, cx| f.set_text(text, cx));

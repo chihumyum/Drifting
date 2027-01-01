@@ -37,7 +37,7 @@
 
 ## 2. 一份 Skill 里有什么
 
-导入时选一个文件夹，或者一个 `.zip`。根上要有一份 `SKILL.md`：开头一段 YAML，写 `name` 和 `description`，下面是 Markdown 正文。这就是通用的 Skill 写法，网上现成的拿来就能导。
+导入时选一个文件夹，或者一个 `.zip`。根上要有一份 `SKILL.md`：开头一段 YAML，写 `name` 和 `description`，下面是 Markdown 正文。这就是通用的 Skill 写法，网上现成的拿来就能导。Windows 的选择框一次只认文件或者只认文件夹，所以那边选的是文件：`.zip`，或者文件夹里的那份 `SKILL.md`（选它就是选整个文件夹，2027-01-02）。
 
 导进来以后，一份 Skill 是：
 
