@@ -267,7 +267,7 @@ pub fn on_resize(
 pub fn left(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>) -> AnyElement {
     let window_w = f32::from(window.viewport_size().width);
     let (inner_w, visible) = ws.sidebar_drawn_widths(Side::Left, window_w);
-    let can_resize = !ws.is_filled(FillPlace::Left) || ws.can_drag_fill_edge(Side::Left);
+    let can_resize = ws.has_edge_grip(Side::Left, window_w);
     let body = left_body(ws, TITLEBAR_HEIGHT, window, cx);
     // The column's Tabs lie under the title bar's band (v5), which the
     // buttons by the traffic lights and the moons share with nothing else:
@@ -700,7 +700,7 @@ pub fn right(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace
     if visible > 0.0 {
         ws.right_drawn = ws.right_tabs();
     }
-    let can_resize = !ws.is_filled(FillPlace::Right) || ws.can_drag_fill_edge(Side::Right);
+    let can_resize = ws.has_edge_grip(Side::Right, window_w);
     // The page in front brings its own right tabs, then the Agent (CM3).
     if let Some(panels) = ws.page_panels().cloned() {
         let body = page_panes(ws, &panels, window, cx);

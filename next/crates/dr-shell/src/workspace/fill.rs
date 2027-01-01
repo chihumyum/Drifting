@@ -366,6 +366,25 @@ impl Workspace {
         }
     }
 
+    /// Whether the inner edge of `side` has a grip. Where a fill reaches the
+    /// other column, the line between them is one, and it is the fill's: that
+    /// column has its own grip back once the fill is narrowed (§17 「宽窄」).
+    pub(super) fn has_edge_grip(&self, side: Side, window_w: f32) -> bool {
+        let (place, other) = match side {
+            Side::Left => (FillPlace::Left, Side::Right),
+            Side::Right => (FillPlace::Right, Side::Left),
+        };
+        if self.is_filled(place) {
+            return self.can_drag_fill_edge(side);
+        }
+        let other_place = match other {
+            Side::Left => FillPlace::Left,
+            Side::Right => FillPlace::Right,
+        };
+        !self.is_filled(other_place)
+            || self.target_fill_width(other, window_w) < self.max_fill_width(other, window_w)
+    }
+
     /// The room `side` takes in the row beside the paper on this frame (in
     /// px): its open width as much as it shows, never a fill's. A fill lies
     /// over the paper as a layer of its own (the author, 2026-12-03: 「就
