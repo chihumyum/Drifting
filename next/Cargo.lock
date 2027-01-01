@@ -1656,6 +1656,7 @@ name = "dr-app"
 version = "0.0.0"
 dependencies = [
  "dr-account",
+ "dr-agent",
  "dr-doc",
  "dr-editor",
  "dr-export",

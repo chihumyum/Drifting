@@ -18,7 +18,9 @@
 //!   state (recently opened, layout), history labels and the derived index
 //!   stay behind; the index is rebuilt.
 //! - **An import always adds a new book** and never touches another one,
-//!   even the book it came from: every id is new. Inside each document's
+//!   even the book it came from: every id is new. (Not so a book that moves
+//!   between two libraries of this device under its own id, [`copy_book`].)
+//!   Inside each document's
 //!   changes (Loro's JSON form), the book's ids, those that name a document,
 //!   and the ids derived from them (`rt-generic:<book>`, a generated TODO's
 //!   `todo:…:<document>#<block>`, location links) are rewritten, and the
@@ -45,6 +47,7 @@ use dr_model::id::{BookId, DocId, DocKind, new_uuid_v7};
 use dr_store::asset::{AssetRecord, MAX_COPY_BYTES, Variant};
 use dr_store::{DocHead, Library};
 use dr_workspace::Workspace;
+use dr_workspace::sync::SYNC_STATE_SCOPE;
 use loro::json::{JsonChange, JsonOpContent, ListOp, MapOp, MovableListOp, TextOp, TreeOp};
 use loro::{ContainerID, ExportMode, LoroDoc, LoroValue, VersionVector};
 use serde::{Deserialize, Serialize};
@@ -602,6 +605,8 @@ fn read_file(path: &Path) -> Result<Contents> {
 /// Old ids to new ones, and old genesis peers to new ones.
 #[derive(Default)]
 struct Rewrite {
+    /// Every id stays what it is.
+    keep: bool,
     ids: HashMap<String, String>,
     peers: HashMap<u64, u64>,
     checkpoints: HashMap<String, String>,
@@ -621,9 +626,22 @@ fn uuid_at(s: &[u8]) -> bool {
 }
 
 impl Rewrite {
+    /// The book as it is, under its own ids.
+    fn keep(read: &Contents) -> Self {
+        let ids = read.assets.iter().map(|a| &a.asset).chain([&read.book]);
+        Self {
+            keep: true,
+            ids: ids.map(|id| (id.clone(), id.clone())).collect(),
+            ..Self::default()
+        }
+    }
+
     /// A document's new id: its owner's id swapped (`node:<id>`,
     /// `template:category:<id>`…), whatever form the owner's id takes.
     fn doc_id(&self, id: &str) -> Option<String> {
+        if self.keep {
+            return Some(id.to_owned());
+        }
         match DocId::parse(id).ok()? {
             DocId::Body(body) => {
                 return Some(format!(
@@ -711,6 +729,12 @@ impl Rewrite {
     /// Document `id`'s changes with the ids and the genesis peer moved, as a
     /// new document. How its contents are rewritten follows its kind.
     fn doc(&self, id: &str, bytes: &[u8]) -> Result<LoroDoc> {
+        if self.keep {
+            let doc = LoroDoc::new();
+            doc.import(bytes)
+                .map_err(|e| BookFileError::Damaged(format!("{id}: {e}")))?;
+            return Ok(doc);
+        }
         v3::rewrite_doc(self, id, bytes)
     }
 }
@@ -774,7 +798,8 @@ pub fn import_book(
     progress: &dyn Fn(Progress),
 ) -> Result<BookFileSummary> {
     let read = read_file(path)?;
-    let mut summary = bring_in(ws.library(), &read, None, progress)?;
+    let rw = rewrite_for(&read, None)?;
+    let mut summary = bring_in(ws.library(), &read, &rw, None, progress)?;
     summary.bytes = std::fs::metadata(path).map_or(0, |m| m.len());
     Ok(summary)
 }
@@ -784,8 +809,13 @@ pub fn import_book(
 /// image or PDF whose file is gone from `from` stays behind; the book still names it, as
 /// it did there.
 ///
-/// Take a new `new` for every attempt, and ask [`settle_copy`] about it when the App
-/// stopped before this returned.
+/// Under its own id the book moves rather than multiplies: unless something else in `to`
+/// has one of them, or had, every other id stays too, and what this device alone
+/// remembers of it comes along ([`Library::carry_book`]): its Markdown folder, the names
+/// its conversations were given, its history points.
+///
+/// Take a new `new` for every attempt, or `book`, and ask [`settle_copy`] about it when
+/// the App stopped before this returned.
 pub fn copy_book(
     from: &Library,
     book: &str,
@@ -821,7 +851,33 @@ pub fn copy_book(
         docs,
         assets,
     };
-    bring_in(to, &read, Some(new), progress)
+    if new.as_str() == book && ids_are_free(to, &read)? {
+        bring_in(to, &read, &Rewrite::keep(&read), Some(from), progress)
+    } else {
+        bring_in(
+            to,
+            &read,
+            &rewrite_for(&read, Some(new))?,
+            Some(from),
+            progress,
+        )
+    }
+}
+
+/// Whether nothing in `lib` has, or had, the id of a document or a file of `read`.
+fn ids_are_free(lib: &Library, read: &Contents) -> Result<bool> {
+    for (id, _) in &read.docs {
+        if lib.doc_info(id)?.is_some() || lib.purged(id)?.is_some() {
+            return Ok(false);
+        }
+    }
+    let gone = lib.purged_assets()?;
+    for a in &read.assets {
+        if lib.asset(&a.asset, a.variant)?.is_some() || gone.iter().any(|g| g.asset_id == a.asset) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// What became of a [`copy_book`] into `new` that never returned: true when the whole
@@ -856,17 +912,18 @@ pub fn settle_copy(lib: &Library, new: &BookId) -> Result<bool> {
     Ok(false)
 }
 
-/// Stores `read` in `lib` as a new book; nothing of it stays when that fails.
+/// Stores `read` in `lib` as a new book; nothing of it stays when that fails. `from` is
+/// the other library of this device it is copied from.
 fn bring_in(
     lib: &Library,
     read: &Contents,
-    new: Option<&BookId>,
+    rw: &Rewrite,
+    from: Option<&Library>,
     progress: &dyn Fn(Progress),
 ) -> Result<BookFileSummary> {
-    let rw = rewrite_for(read, new)?;
     let new_book = rw.ids[&read.book].clone();
     // A book that is on this device already is kept whatever the account's quota is.
-    let copying = new.is_some();
+    let copying = from.is_some();
     // Whatever stops the App from here on, no half of it stays: the library
     // settles it when it next opens.
     lib.begin_book(&new_book)?;
@@ -916,6 +973,11 @@ fn bring_in(
             let new_id = rw.doc_id(id).expect("mapped");
             let doc_id =
                 DocId::parse(&new_id).map_err(|e| BookFileError::Damaged(e.to_string()))?;
+            // Before the book is there for anyone to act on without it: its Markdown
+            // folder would be begun again beside the old one.
+            if let Some(from) = from.filter(|_| rw.keep && doc_id.kind() == DocKind::Book) {
+                lib.carry_book(from, &new_book, &[SYNC_STATE_SCOPE])?;
+            }
             let doc = rw.doc(id, bytes)?;
             let update = doc
                 .export(ExportMode::all_updates())

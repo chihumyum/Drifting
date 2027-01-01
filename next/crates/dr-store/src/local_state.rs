@@ -65,6 +65,15 @@ pub(crate) fn get(conn: &Connection, scope: &str, key: &str) -> Result<Option<St
         .optional()?)
 }
 
+pub(crate) fn of_book(conn: &Connection, book_id: &str) -> Result<Vec<LocalEntry>> {
+    Ok(conn
+        .prepare_cached(
+            "SELECT scope, key, value, book_id, changed_ms FROM local_state WHERE book_id = ?1",
+        )?
+        .query_map([book_id], entry)?
+        .collect::<rusqlite::Result<_>>()?)
+}
+
 /// Delete a book's rows inside the caller's transaction; returns their
 /// changes, to announce after the commit.
 pub(crate) fn forget_book(conn: &Connection, book_id: &str) -> Result<Vec<LocalChange>> {

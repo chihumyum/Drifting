@@ -416,6 +416,37 @@ fn a_restored_library_does_not_read_its_replaced_librarys_markdown_as_edits() {
     );
 }
 
+/// AGT-064: a book that moves to another library of this device under its own id goes on
+/// with the folder it had, and what was changed there on the way comes in. It was begun
+/// again beside the old one, which nothing read any more.
+#[test]
+fn a_book_moved_to_another_library_goes_on_with_its_folder() {
+    let mut f = Fixture::new(Preset::Tiny);
+    let (_, doc) = f.chapter("搬家的一篇", "她站在雨里。");
+    f.pass().run().unwrap();
+    let there = |f: &Fixture| {
+        let mut all = files(f.out.path());
+        all.sort();
+        all
+    };
+    let before = there(&f);
+    let file = find(f.out.path(), "搬家的一篇.md");
+    let edited = fs::read_to_string(&file).unwrap().replace("雨里", "桥上");
+    fs::write(&file, edited).unwrap();
+
+    let db = tempfile::tempdir().unwrap();
+    let ws = Workspace::open_dir(db.path(), "mirror-acceptance").unwrap();
+    let (from, to) = (f.ws.library(), ws.library());
+    dr_export::book_file::copy_book(from, f.book.as_str(), to, &f.book, &|_| {}).unwrap();
+    f.ws.close();
+    (f.db, f.ws) = (db, ws);
+
+    let report = f.pass().run().unwrap();
+    assert!(report.issues.is_empty(), "{:?}", report.issues);
+    assert_eq!(f.texts(&doc), ["她站在桥上。"]);
+    assert_eq!(there(&f), before);
+}
+
 #[test]
 fn bad_or_recent_files_are_held_and_failed_preservation_cannot_overwrite() {
     let mut f = Fixture::new(Preset::Tiny);
