@@ -45,6 +45,8 @@
 | 打不开浏览器 | 「无法打开浏览器，请重试。」 |
 | 邮箱或密码不对 | 照旧「请检查邮箱和密码」 |
 | 验证码不对或过期 | 「验证失败」；找回密码那一步是「重置失败」 |
+| 邮箱地址不对（服务端说的，或者要寄验证码时一看就不是邮箱） | 「邮箱地址不对，请检查一下。」 |
+| 注册时填对了验证码，刚设的密码却不是这个账号的 | 这个邮箱早就注册过（注册时服务端故意不说）：回到登录，留着邮箱，「这个邮箱已经注册过，请直接登录。」 |
 | 其余 | 服务端回包里的原话（`message`）；没有原话时按哪一步失败说「登录失败」「注册失败」「发送失败」「发送验证码失败」「验证失败」「重置失败」「登录没有完成」 |
 
 - `dr-account` 认得两个邮件码（`AccountErrorCode::MailQuotaExhausted`、`MailDeliveryFailed`）；`AccountError` 多了 `server_message`，是回包里去掉首尾空白、不空的 `message`（或 `error`）。浏览器回来的 `drifting://auth/callback?error=…` 按上表分成 `OAuthCancelled`、`OAuthAccountNotLinked`、`OAuthStateExpired`，别的仍是 `InvalidOAuthCallback`。浏览器登录失败的回调由 `handle_oauth_deep_link` 记进 `Service`，开着的对话框不再等、说原因。

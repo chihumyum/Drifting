@@ -410,6 +410,12 @@ impl AuthDialog {
             cx.notify();
             return;
         }
+        // The service does not say that it mailed nothing.
+        if !is_address(&email_val) {
+            self.error = Some(t(cx, keys::auth::errors::INVALID_EMAIL));
+            cx.notify();
+            return;
+        }
         let Some(svc) = cx.try_global::<Service>().map(|s| s.inner.clone()) else {
             return;
         };
@@ -617,6 +623,19 @@ impl AuthDialog {
             {
                 self.verify_from(AuthMode::SignIn, cx);
             }
+            // The code was right, the password just chosen is not the
+            // account's: the address had one before. The service does not say
+            // so when registering; the code showed whose address it is.
+            Err(err)
+                if step == AuthStep::Verify
+                    && self.verify_from == AuthMode::SignUp
+                    && err.code == AccountErrorCode::InvalidCredentials =>
+            {
+                self.set_mode(AuthMode::SignIn, cx);
+                self.password.update(cx, |field, cx| field.set_text("", cx));
+                self.error = Some(t(cx, keys::auth::errors::EMAIL_TAKEN));
+                cx.notify();
+            }
             Err(err) => {
                 self.error = Some(map_auth_error(&err, step, cx));
                 cx.notify();
@@ -683,6 +702,19 @@ impl AuthDialog {
         dr_shell::sync::sync_now(cx);
         cx.notify();
     }
+}
+
+/// Whether `text` could be an email address at all: something, an `@`, and a
+/// domain with a dot in it. The service decides.
+fn is_address(text: &str) -> bool {
+    let Some((name, domain)) = text.split_once('@') else {
+        return false;
+    };
+    !name.is_empty()
+        && !domain.contains('@')
+        && !text.contains(char::is_whitespace)
+        && domain.split('.').count() > 1
+        && domain.split('.').all(|part| !part.is_empty())
 }
 
 /// Which request of the dialog failed: it picks the sentence for a failure
@@ -1559,6 +1591,74 @@ mod tests {
         assert_eq!(line(&mut vcx).1, Some(sent));
         assert_eq!(error(window, &mut vcx), None);
         assert!(server.last_otp_for(address).is_some());
+    }
+
+    /// X-r4p-14: what is wrong with the address is said in the author's
+    /// language wherever one is typed, and an address that has an account
+    /// already leads back to signing in, once its code showed whose it is:
+    /// the service does not say so when registering.
+    #[gpui::test]
+    fn registering_an_address_again_leads_to_signing_in(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        let server = FakeAuthServer::start();
+        let tmp = TempDir::new().expect("tempdir");
+        start(service(&server, &tmp), cx);
+        server.verify_without_session();
+        let (window, mut vcx, _) = open(cx);
+        let taken = "again@example.test";
+        let fill = |vcx: &mut VisualTestContext, mode: AuthMode, email: &str, password: &str| {
+            window
+                .update(vcx, |d, window, cx| {
+                    d.set_mode(mode, cx);
+                    for (field, words) in [
+                        (&d.pen_name, "林昭"),
+                        (&d.email, email),
+                        (&d.password, password),
+                    ] {
+                        field.update(cx, |f, cx| f.set_text(words, cx));
+                    }
+                    d.submit(window, cx);
+                })
+                .expect("dialog");
+            settle(window, vcx);
+        };
+        let says = |vcx: &mut VisualTestContext, key: Key| vcx.update(|_, cx| Some(t(cx, key)));
+
+        let wrong = says(&mut vcx, keys::auth::errors::INVALID_EMAIL);
+        fill(&mut vcx, AuthMode::SignUp, "abc@@wrong", "correct-horse-1");
+        assert_eq!(error(window, &mut vcx), wrong);
+        for address in ["not-an-email", "a b@example.test", "me@example", "@x.test"] {
+            let asked = server.request_count();
+            fill(&mut vcx, AuthMode::ForgotPassword, address, "");
+            assert_eq!(error(window, &mut vcx), wrong, "{address}");
+            assert_eq!(server.request_count(), asked, "{address}");
+        }
+
+        // One account, and then the same address with another password.
+        for password in ["correct-horse-1", "another-horse-2"] {
+            fill(&mut vcx, AuthMode::SignUp, taken, password);
+            assert_eq!(error(window, &mut vcx), None);
+        }
+        let code = server.last_otp_for(taken).expect("a code");
+        window
+            .update(&mut vcx, |d, window, cx| {
+                assert_eq!(d.mode, AuthMode::VerifyEmail);
+                d.otp.update(cx, |f, cx| f.set_text(code, cx));
+                d.submit(window, cx);
+            })
+            .expect("dialog");
+        settle(window, &mut vcx);
+        assert_eq!(
+            error(window, &mut vcx),
+            says(&mut vcx, keys::auth::errors::EMAIL_TAKEN)
+        );
+        window
+            .update(&mut vcx, |d, _, cx| {
+                assert_eq!(d.mode, AuthMode::SignIn);
+                assert_eq!(d.email.read(cx).text(), taken);
+                assert_eq!(d.password.read(cx).text(), "");
+            })
+            .expect("dialog");
     }
 
     /// Runs until the dialog's request is answered.

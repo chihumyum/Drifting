@@ -867,11 +867,14 @@ fn route_request(
                 .trim()
                 .to_string();
 
-            if email.is_empty() || !email.contains('@') {
+            if email.split('@').count() != 2 {
                 return (
                     400,
                     None,
-                    json!({ "code": "INVALID_EMAIL", "message": "Invalid email" }),
+                    json!({
+                        "code": "VALIDATION_ERROR",
+                        "message": "[body.email] Invalid email address",
+                    }),
                 );
             }
             if password.len() < 8 {
@@ -881,7 +884,13 @@ fn route_request(
                     json!({ "code": "PASSWORD_TOO_SHORT", "message": "Password too short" }),
                 );
             }
-            if guard.accounts_by_email.contains_key(&email) {
+            if let Some(taken) = guard.accounts_by_email.get(&email) {
+                // With the email to verify, the service does not tell who has
+                // an account: it answers as for a new one.
+                if guard.require_signup_verification {
+                    let user = user_to_json(&taken.user);
+                    return (200, None, json!({ "token": Value::Null, "user": user }));
+                }
                 return (
                     400,
                     None,
