@@ -942,6 +942,67 @@ fn the_module_fills_the_middle_column_and_esc_leaves(cx: &mut TestAppContext) {
     let _ = point(px(0.0), px(0.0));
 }
 
+/// On a phone a module that fills the page keeps the page's own room at the
+/// sides, and an item's 删除 stands on the module's slip, filled or not.
+#[gpui::test]
+fn on_a_phone_a_filling_module_stays_off_the_screens_edges(cx: &mut TestAppContext) {
+    use dr_ui::components::paper::PHONE_INSET;
+    const W: f32 = 440.0;
+    let e = env(FORESHADOWING);
+    let item = call(
+        &e.ws,
+        "module.add_custom_item",
+        json!({"book": e.book, "entry": e.entry, "module": "mod-c", "list": "items"}),
+    )["item"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let (view, cx) = workspace(cx, &e);
+    cx.update(|_, cx| dr_ui::touch::set_phone(true, cx));
+    cx.simulate_resize(size(px(W), px(956.0)));
+    let wait = |cx: &mut VisualTestContext, what: &str| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            draw(cx);
+            if view.read_with(cx, |ws, _| ws.book.v3().is_some())
+                && (what.is_empty() || bounds(cx, what).is_some())
+            {
+                return;
+            }
+            assert!(Instant::now() < deadline, "{what} did not show");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    wait(cx, "");
+    let target = Target::Entry {
+        id: e.entry.parse().unwrap(),
+        module: None,
+    };
+    view.update(cx, |ws, cx| ws.open(target, Open::KEEP, cx));
+    let remove = format!("custom-item-remove-mark-{item}");
+    wait(cx, &remove);
+    let stands = |cx: &mut VisualTestContext, when: &str| {
+        let slip = bounds(cx, "v3-slip-mod-c").expect("the module's slip");
+        assert_eq!(
+            (slip.left(), slip.right()),
+            (px(PHONE_INSET), px(W - PHONE_INSET)),
+            "{when}"
+        );
+        let mark = bounds(cx, &remove).expect("the item's 删除");
+        assert!(
+            mark.right() < slip.right() - px(1.0),
+            "{when}: 删除 {mark:?} on {slip:?}"
+        );
+        let target = bounds(cx, &format!("custom-item-remove-{item}")).unwrap();
+        assert!(target.right() <= px(W) && target.size.width >= px(28.0));
+    };
+    stands(cx, "on the page");
+    click(cx, "custom-module-fill");
+    draw(cx);
+    assert!(view.read_with(cx, |ws, _| ws.filled_module().is_some()));
+    stands(cx, "filling it");
+}
+
 /// The module's fill opens and closes as a panel's does (CR, the shell's
 /// `motion::STRUCTURAL`, 420 ms): the paper widens over it and narrows back
 /// over it as the module leaves, the bottom panel put away while it fills.
