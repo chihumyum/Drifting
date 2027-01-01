@@ -631,7 +631,7 @@ impl AuthDialog {
                     )),
             );
         if step.failed {
-            column = column.child(line(t(cx, keys::settings::hosted::RETRYING)));
+            column = column.child(line(dr_shell::sync::status(cx).not_done_line(cx)));
         } else {
             column = column.child(line(t(cx, sy::DETAIL)));
             if let Some(progress) = dr_shell::sync::status(cx).restore {

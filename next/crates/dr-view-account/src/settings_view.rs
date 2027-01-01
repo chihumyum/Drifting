@@ -1003,7 +1003,7 @@ fn sync_headline(st: &dr_shell::sync::SyncUiStatus, cx: &App) -> SharedString {
     } else if st.paused {
         h::PAUSED
     } else if st.retrying {
-        h::RETRYING
+        return st.not_done_line(cx);
     } else if st.syncing || st.pending_count > 0 {
         h::PENDING
     } else {
@@ -1543,6 +1543,38 @@ mod tests {
                 ..connected
             };
             assert_eq!(sync_headline(&ended, cx), t(cx, keys::paper_sync::REAUTH));
+        });
+    }
+
+    /// 「正文已保存在本机」 stood where nothing had come down yet (X-r5and-2):
+    /// here and on the last step of signing in, on a phone and off.
+    #[gpui::test]
+    fn a_first_sync_cut_short_is_not_said_to_be_saved_here(cx: &mut gpui::TestAppContext) {
+        use keys::settings::hosted::{self as h, restore};
+        cx.update(|cx| {
+            dr_shell::init(
+                crate::tests::shell_info(),
+                dr_shell::Services::default(),
+                dr_shell::SettingsFile::in_memory(),
+                cx,
+            );
+            for (first_read_open, offline, says) in [
+                (true, true, restore::UNFINISHED_OFFLINE),
+                (true, false, restore::UNFINISHED_RETRYING),
+                (false, true, h::RETRYING),
+                (false, false, h::RETRYING),
+            ] {
+                let st = SyncUiStatus {
+                    hosted_enabled: true,
+                    connected: true,
+                    retrying: true,
+                    first_read_open,
+                    offline,
+                    ..Default::default()
+                };
+                assert_eq!(st.not_done_line(cx), t(cx, says));
+                assert_eq!(sync_headline(&st, cx), t(cx, says));
+            }
         });
     }
 }

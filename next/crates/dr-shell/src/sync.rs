@@ -134,6 +134,20 @@ impl SyncUiStatus {
         };
         Some(crate::strings::t(cx, key))
     }
+
+    /// Why a sync is not done, for the sign-in's last step and the settings.
+    /// Before the first one came through, what is missing is the account's
+    /// books here, not words of this device up there.
+    #[must_use]
+    pub fn not_done_line(&self, cx: &App) -> SharedString {
+        use dr_i18n::keys::settings::hosted;
+        let key = match self.first_read_open {
+            true if self.offline => hosted::restore::UNFINISHED_OFFLINE,
+            true => hosted::restore::UNFINISHED_RETRYING,
+            false => hosted::RETRYING,
+        };
+        crate::strings::t(cx, key)
+    }
 }
 
 /// How much of what the account holds has come down to this device

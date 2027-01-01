@@ -1723,9 +1723,13 @@ impl gpui::Element for AreaElement {
         let composer = &area.composer;
         let selection = composer.selection();
         let wash = p.accent.alpha(if self.focused { 0.22 } else { 0.12 });
-        let selection = layout
-            .selection(selection.clone(), font_size / 3.0)
+        // As a [`TextField`](super::TextField): on a phone, one nobody writes
+        // in shows no selection (a new entry's title looked marked, X-r5and-1).
+        let only_read = !self.focused && crate::touch::is_phone(cx);
+        let selection = (!only_read)
+            .then(|| layout.selection(selection, font_size / 3.0))
             .into_iter()
+            .flatten()
             .map(|b| fill(b + bounds.origin, wash))
             .collect();
         let written = self.focused.then(|| {

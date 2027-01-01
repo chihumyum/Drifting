@@ -391,6 +391,40 @@ fn a_framed_area_is_a_slip_a_few_rows_high_that_grows(cx: &mut TestAppContext) {
     assert!(cx.update(|window, cx| area.focus_handle(cx).is_focused(window)));
 }
 
+/// As the one-line field: on a phone, the words chosen in an area nobody
+/// writes in any more have no mark (X-r5and-1: a new entry's title, whose
+/// words are chosen for it, went on looking marked from the prose).
+#[gpui::test]
+fn a_phones_area_shows_no_selection_while_nobody_writes_in_it(cx: &mut TestAppContext) {
+    let (area, _, cx) = host(cx, |a| a.with_text("新条目"));
+    let mut marks = |phone: bool, written: bool, selected: bool| {
+        cx.update(|window, cx| {
+            cx.set_global(dr_ui::ThemeSettings {
+                phone,
+                ..Default::default()
+            });
+            if written {
+                window.focus(&area.focus_handle(cx), cx);
+            } else {
+                window.blur(cx);
+            }
+            area.update(cx, |a, cx| {
+                a.set_text("新条目", cx);
+                if selected {
+                    a.select_all_text(cx);
+                }
+            });
+            window.refresh();
+        });
+        cx.run_until_parked();
+        cx.update(|window, _| window.painted_quads().len())
+    };
+    assert_eq!(marks(false, false, true), marks(false, false, false) + 1);
+    assert_eq!(marks(true, false, true), marks(true, false, false));
+    // Written in, it has its selection; without one, its caret.
+    assert_eq!(marks(true, true, true), marks(true, false, false) + 1);
+}
+
 #[gpui::test]
 fn empty_unranged_input_cancels_only_marked_text(cx: &mut TestAppContext) {
     let (input, events, cx) = host(cx, |a| a.with_text("林"));
