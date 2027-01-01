@@ -328,11 +328,14 @@ impl SharedState {
         });
     }
 
-    /// The progress of the pull under way, into the published snapshot.
+    /// The progress of the pull under way, into the published snapshot. What
+    /// comes down comes from a service that can be reached, whatever the last
+    /// cycle found.
     fn publish_pull(&self, pull: PullProgress) {
         let (next, cb) = {
             let mut snap = self.snapshot.lock().unwrap_or_else(|e| e.into_inner());
             snap.pull = Some(pull);
+            snap.health.offline = false;
             (
                 snap.clone(),
                 self.on_change
@@ -1555,5 +1558,21 @@ mod tests {
             "sync: failing: sync.http-503"
         );
         assert_eq!(said(unavailable, None).unwrap(), "sync: working again");
+    }
+
+    /// Back on the net, a long first download is not said to be offline
+    /// until its cycle ends.
+    #[test]
+    fn what_comes_down_says_the_service_can_be_reached() {
+        let runtime = SyncRuntime::start(SyncScheduleConfig::default());
+        runtime.shared.snapshot.lock().unwrap().health.offline = true;
+        pull_progress_hook(&runtime.shared)(PullProgress {
+            total_records: 3,
+            total_bytes: 300,
+            ..PullProgress::default()
+        });
+        let now = runtime.snapshot();
+        assert!(!now.health.offline);
+        assert_eq!(now.pull.map(|p| p.total_bytes), Some(300));
     }
 }

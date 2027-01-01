@@ -667,7 +667,8 @@ impl AuthDialog {
     }
 
     /// At the last step: closes once a sync has finished since the sign-in,
-    /// turns to 「同步没有完成」 when one failed.
+    /// turns to 「同步没有完成」 when one failed, and back when the books come
+    /// down again.
     fn check_sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(step) = self.syncing else {
             return;
@@ -684,12 +685,9 @@ impl AuthDialog {
             && (st.init_failed
                 || (st.connected
                     && (st.retrying || st.offline || st.quota_blocked || st.reauth_required)));
-        if failed && !step.failed {
-            self.syncing = Some(SyncingStep {
-                failed: true,
-                ..step
-            });
-        }
+        // Books coming down again after a failure: back to how far they are.
+        let failed = failed || (step.failed && st.restore.is_none());
+        self.syncing = Some(SyncingStep { failed, ..step });
         cx.notify();
     }
 
@@ -1987,6 +1985,29 @@ mod tests {
         vcx.run_until_parked();
         assert_eq!(sync_now.get(), 1);
         assert!(vcx.debug_bounds("auth-sync-retry").is_none());
+        assert!(!closed.get());
+
+        // That one fails too; another begins by itself, and nothing has come
+        // of it yet.
+        let mut tell = |change: fn(&mut dr_shell::sync::SyncUiStatus)| {
+            change(&mut status.borrow_mut());
+            vcx.update(|_, cx| dr_shell::sync::notify_status_changed(cx));
+            vcx.run_until_parked();
+            vcx.debug_bounds("auth-sync-retry").is_some()
+        };
+        assert!(tell(|st| {
+            st.offline = true;
+            st.restore = None;
+        }));
+        assert!(tell(|st| st.syncing = true));
+        // The books come down again: back to how far they are.
+        assert!(!tell(|st| {
+            st.offline = false;
+            st.restore = Some(dr_shell::sync::RestoreProgress {
+                done_bytes: 2 << 20,
+                total_bytes: 4 << 20,
+            });
+        }));
         assert!(!closed.get());
 
         // The retry finished.
