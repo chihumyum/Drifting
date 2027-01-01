@@ -480,3 +480,51 @@ fn a_comment_handed_over_brings_its_words_as_they_are_now(cx: &mut TestAppContex
     let closing = hub.update(cx, |hub, cx| hub.prepare_close(cx));
     block_on(closing).unwrap();
 }
+
+/// X-r5b-1: the words were selected and others written over them, which
+/// leaves nothing of what the comment stood on: the Agent was told they were
+/// gone. It gets the sentence there now.
+#[test]
+fn a_comment_whose_words_were_written_over_brings_the_sentence_there() {
+    let fixture = Fixture::new();
+    let out = |name: &str, input: serde_json::Value| {
+        fixture.ws.call(&Actor::User, name, input).unwrap()["output"].clone()
+    };
+    let docs = fixture.ws.library().docs(Some(fixture.book.as_str()), None);
+    let doc = docs
+        .unwrap()
+        .into_iter()
+        .map(|d| d.doc_id)
+        .find(|d| d.starts_with("body:") && d.ends_with("/mod-prose"))
+        .unwrap();
+    let entry = doc
+        .trim_start_matches("body:")
+        .trim_end_matches("/mod-prose")
+        .to_owned();
+    let first = out("prose.read", json!({"doc": doc}))["paragraphs"][0].clone();
+    let replace = |find: &str, with: &str| {
+        out(
+            "prose.replace",
+            json!({"doc": doc, "block_id": first["block_id"], "find": find, "replace": with}),
+        );
+    };
+    replace(
+        first["text"].as_str().unwrap(),
+        "天黑了。守塔人点亮了灯。海上没有船。",
+    );
+    let comment = out(
+        "comment.create",
+        json!({"book": fixture.book.as_str(), "target": {"kind": "entry", "id": entry},
+               "module": "mod-prose", "range": [4, 7], "body": "换个称呼？"}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let now = || review_agent::words_now(&fixture.ws, fixture.book.as_str(), &comment).unwrap();
+    assert_eq!(now(), None);
+    replace("守塔人", "灯塔看守");
+    assert_eq!(now().as_deref(), Some("灯塔看守点亮了灯。"));
+    replace("天黑了。灯塔看守点亮了灯。海上没有船。", "");
+    assert_eq!(now().as_deref(), Some(""));
+    fixture.ws.close();
+}
