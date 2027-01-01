@@ -238,7 +238,8 @@ pub fn account_library(subject: &str) -> String {
 }
 
 /// A port nothing listens on: where 0.1's last launch listened, on Windows.
+/// Not one that was free a moment ago: the system hands that out again, to
+/// the listener of a test running beside this one.
 pub fn closed_port() -> String {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    listener.local_addr().unwrap().to_string()
+    "127.0.0.1:9".into()
 }

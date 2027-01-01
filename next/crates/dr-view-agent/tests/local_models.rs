@@ -497,11 +497,8 @@ fn the_form_reports_plain_http_to_the_internet_unreachable_and_a_refused_key(
         form(&view, vcx).unwrap().error,
         Some(LocalFailure::NeedsHttps)
     );
-    let closed = {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        format!("http://{}", listener.local_addr().unwrap())
-    };
-    connect(&view, vcx, &closed, None);
+    let closed = "http://127.0.0.1:9";
+    connect(&view, vcx, closed, None);
     wait(vcx, |vcx| {
         form(&view, vcx).is_some_and(|f| !f.busy && f.error == Some(LocalFailure::Unreachable))
     });

@@ -405,11 +405,7 @@ async fn no_list_wrong_key_and_nothing_listening_are_told_apart() {
         .await
         .unwrap();
 
-    let closed = {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        format!("http://{}", listener.local_addr().unwrap())
-    };
-    let closed = LocalAddress::parse(&closed).unwrap();
+    let closed = LocalAddress::parse("http://127.0.0.1:9").unwrap();
     assert_eq!(
         local::discover(&http, &closed, None).await,
         Err(DiscoverError::Unreachable)
@@ -672,11 +668,7 @@ async fn plain_http_to_the_internet_or_a_route_without_a_server_is_refused_befor
             if failure.category == ModelErrorCategory::Unsupported
     ));
     // Nothing listening: the send fails like any unreachable provider.
-    let closed = {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        format!("http://{}", listener.local_addr().unwrap())
-    };
-    let got = events(&driver, request(&closed, false)).await;
+    let got = events(&driver, request("http://127.0.0.1:9", false)).await;
     assert!(matches!(
         got.last(),
         Some(Err(dr_agent::Error::Provider(failure)))
