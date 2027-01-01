@@ -436,6 +436,9 @@ fn drag_drop_onto_island_reuses_g2_prepare_drop_and_supports_undo(cx: &mut TestA
         );
     });
 
+    // Nothing was wrong so far: nothing was said.
+    assert!(shell.read_with(vcx, |ws, _| ws.toast.is_none()));
+
     // Undo reverts membership cleanly.
     assert!(lib.undo(&Actor::User).expect("undo membership").is_some());
     vcx.update(|_, cx| {
@@ -472,6 +475,27 @@ fn drag_drop_onto_island_reuses_g2_prepare_drop_and_supports_undo(cx: &mut TestA
             .expect("element");
         assert_eq!(el.home_island_id, orig_home);
     });
+
+    // 3. A move that could not be stored is said (TRL-049): the entry goes
+    //    back to its island, and nothing told the author why.
+    //    Here the island was deleted elsewhere since the view read it.
+    lib.call(
+        &Actor::User,
+        "entry.trash",
+        serde_json::json!({"book": book_id, "id": move_level}),
+    )
+    .expect("trash the island");
+    let moved = vcx.update(|_, cx| {
+        ov.update(cx, |v, cx| {
+            v.drop_element_onto_island(&el_id, &move_level, false, cx)
+        })
+    });
+    assert!(!moved);
+    let said = vcx.update(|_, cx| dr_shell::strings::t(cx, dr_i18n::keys::common::SAVE_FAILED));
+    assert_eq!(
+        shell.read_with(vcx, |ws, _| ws.toast.as_ref().map(|t| t.text.clone())),
+        Some(said)
+    );
 }
 
 #[gpui::test]

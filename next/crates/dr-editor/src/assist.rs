@@ -372,6 +372,9 @@ pub enum AssistEvent {
     /// (`relation_row.create_pair`, which also answers an existing pair's
     /// row): the host shows that row in the right column.
     RelationPlaced { row: String },
+    /// 建立 stored nothing (the disk is full, say); the composer stays as it
+    /// is. The host says so.
+    RelationNotPlaced,
     /// 插入素材…: material `material` embedded at the caret. `chapter` is
     /// the chapter the menu was opened in; the caret may have left it while
     /// the system's file window was open (`BookEditor::insert_material` says

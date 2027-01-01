@@ -890,6 +890,7 @@ impl Assist {
             Ok(p) => p,
             Err(e) => {
                 log::warn!("relation_row.create_pair: {e}");
+                cx.emit(AssistEvent::RelationNotPlaced);
                 return false;
             }
         };

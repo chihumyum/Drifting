@@ -3724,6 +3724,17 @@ fn the_name_cards_automatic_link_turns_off_and_on_again(cx: &mut TestAppContext)
             ws.book.v3().unwrap().entry(&entry).unwrap().auto_link == on
         });
     }
+    // TRL-049: a relation placed in the prose that could not be stored is
+    // said at the bottom of the window.
+    assert!(view.read_with(cx, |ws, _| ws.toast.is_none()));
+    assist.update(cx, |_, cx| {
+        cx.emit(dr_editor::assist::AssistEvent::RelationNotPlaced)
+    });
+    wait_for(&view, cx, |ws| {
+        ws.toast
+            .as_ref()
+            .is_some_and(|t| t.text.as_ref() == "保存未完成，请重试。")
+    });
 }
 
 /// EDT-035: more results than fit keep their height and scroll. X-edt-3:

@@ -1484,15 +1484,29 @@ impl ElementOverview {
         let Some(lib) = self.lib.clone() else {
             return false;
         };
-        match g2_data::prepare_drop_with(&self.book, element_id, onto_level_id, false, attach)
-            .and_then(|m| m.commit(&lib))
-        {
+        let change = match g2_data::prepare_drop_with(
+            &self.book,
+            element_id,
+            onto_level_id,
+            false,
+            attach,
+        ) {
+            Ok(change) => change,
+            Err(err) => {
+                log::warn!("{element_id} does not go onto {onto_level_id}: {err}");
+                return false;
+            }
+        };
+        match change.commit(&lib) {
             Ok(_) => {
                 self.sync_workspace_book(cx);
                 true
             }
             Err(err) => {
                 log::warn!("failed to drop element {element_id} onto {onto_level_id}: {err}");
+                // It goes back to its island: the window says why.
+                let text = t(cx, dr_i18n::keys::common::SAVE_FAILED);
+                self.ws.update(cx, |ws, cx| ws.toast_error(text, cx)).ok();
                 false
             }
         }

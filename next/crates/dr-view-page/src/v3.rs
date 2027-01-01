@@ -504,6 +504,17 @@ pub(crate) fn bind_links<T: 'static>(
             }
             dr_shell::v3::page::set_auto_link(&host, entry, *on, false, cx);
         }
+        if let dr_editor::assist::AssistEvent::RelationNotPlaced = event {
+            let text = dr_shell::t(cx, dr_i18n::keys::common::SAVE_FAILED);
+            switch_host
+                .workspace
+                .update(cx, |ws, cx| {
+                    if ws.book_id == switch_host.book_id {
+                        ws.toast_error(text, cx);
+                    }
+                })
+                .ok();
+        }
     });
     let relations = Subscription::join(relations, switches);
     let links = cx.subscribe_in(assist, window, move |_, _, event, window, cx| {

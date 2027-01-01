@@ -612,6 +612,40 @@ fn a_used_name_fixes_the_direction_and_an_existing_pair_is_not_written_again(
     assert_eq!(*placed.borrow(), vec![enemies]);
 }
 
+/// 建立 that stores nothing says so to the host and keeps the composer
+/// (TRL-049).
+#[gpui::test]
+fn a_pair_that_could_not_be_stored_keeps_the_composer_and_is_told(cx: &mut TestAppContext) {
+    let e = env();
+    let aq = element(&e, "阿Q");
+    let wh = element(&e, "王胡");
+    relate(&e, &aq, &wh, "冤家", true);
+    let doc = chapter(&e, "一", &["阿Q看见王胡。"]);
+    let mut o = open(cx, &e, &doc, 800.);
+    o.point(0, "l0");
+    o.start();
+    o.assist.update(o.cx, |a, cx| {
+        a.relation_pick(&wh, None, cx);
+        a.set_relation_name("欺辱", cx);
+    });
+    let told = Rc::new(std::cell::Cell::new(0));
+    let sink = told.clone();
+    let assist = o.assist.clone();
+    o.cx.update(|_, cx| {
+        cx.subscribe(&assist, move |_, e: &AssistEvent, _| {
+            if matches!(e, AssistEvent::RelationNotPlaced) {
+                sink.set(sink.get() + 1);
+            }
+        })
+        .detach();
+    });
+    // Gone since it was picked: nothing is stored.
+    out(&e.ws, "entry.trash", json!({"book": e.book, "id": wh}));
+    assert!(!o.commit());
+    assert_eq!(told.get(), 1);
+    assert!(o.assist.update(o.cx, |a, _| a.compose_state()).is_some());
+}
+
 #[gpui::test]
 fn esc_and_cancel_leave_the_composer(cx: &mut TestAppContext) {
     let e = env();

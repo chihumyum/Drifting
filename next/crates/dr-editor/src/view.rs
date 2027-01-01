@@ -306,9 +306,10 @@ impl ChapterEditor {
                 crate::assist::AssistEvent::InsertMaterial { material, .. } => {
                     this.insert_material(material, window, cx);
                 }
-                // The host shows the row (dr-view-page).
-                // The page host writes the switch (`dr-view-page`).
+                // The host shows the row, or says that it was not stored, and
+                // writes the switch (`dr-view-page`).
                 crate::assist::AssistEvent::RelationPlaced { .. }
+                | crate::assist::AssistEvent::RelationNotPlaced
                 | crate::assist::AssistEvent::AutoLink { .. } => {}
             },
         );
