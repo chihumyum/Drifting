@@ -2011,6 +2011,32 @@ fn an_island_is_carried_by_its_name_and_the_canvas_stays(cx: &mut TestAppContext
     );
 }
 
+/// X-r5b-2: the islands nobody touched keep their places, now and when the
+/// book opens again.
+#[gpui::test]
+fn the_other_islands_stay_where_they_are_when_one_is_carried_away(cx: &mut TestAppContext) {
+    use dr_view_element_overview::isles::{CELL_H, CELL_W};
+
+    let names = ["归处", "远处", "近处", "别处", "他处", "此处", "彼处"];
+    let (_dir, ov, vcx) = islands_with(&names, cx);
+    let zoom = 0.5;
+    let before = drawn_at(&ov, zoom, vcx);
+    let home = before.iter().find(|d| d.name == "归处").expect("归处");
+    // Below all of them.
+    let lowest = before.iter().map(|d| d.boxed.bottom()).max().unwrap();
+    let rows = f32::from(lowest - home.boxed.top()) / (CELL_H * zoom);
+    let way = point(px(CELL_W * zoom), px(CELL_H * zoom * (rows.ceil() + 1.)));
+    let from = home.legend.center();
+    carry(vcx, from, from + way, |_| {});
+    let after = drawn_at(&ov, zoom, vcx);
+    for d in before.iter().filter(|d| d.id != home.id) {
+        let now = after.iter().find(|a| a.id == d.id).expect("still there");
+        assert_eq!(now.boxed, d.boxed, "{}", d.name);
+    }
+    let now = after.iter().find(|a| a.id == home.id).expect("归处");
+    assert_ne!(now.boxed, home.boxed, "it was carried");
+}
+
 /// TRL-042: one card, to another island.
 #[gpui::test]
 fn a_card_is_carried_to_another_island_and_the_canvas_stays(cx: &mut TestAppContext) {

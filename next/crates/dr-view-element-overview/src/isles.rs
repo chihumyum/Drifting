@@ -503,6 +503,18 @@ pub struct LayoutInput {
     pub width_cells: usize,
     pub height_cells: usize,
     pub pinned: Option<PinnedGrid>,
+    /// Where it stood when the islands were last laid out. It stays there,
+    /// unless another one is put over it or grows into it.
+    pub stood: Option<Stood>,
+}
+
+/// An island's place whatever its size: its left edge, and the rows between
+/// its near edge and the gap in the middle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Stood {
+    pub grid_x: i32,
+    pub lift: i32,
+    pub side: LayoutSide,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -511,6 +523,19 @@ pub struct LayoutPlacement {
     pub grid_x: i32,
     pub grid_y: i32,
     pub side: LayoutSide,
+}
+
+impl LayoutPlacement {
+    pub fn stood(&self, height_cells: usize, gap_cells: i32) -> Stood {
+        Stood {
+            grid_x: self.grid_x,
+            lift: match self.side {
+                LayoutSide::Top => -(self.grid_y + height_cells.max(1) as i32),
+                LayoutSide::Bottom => self.grid_y - gap_cells,
+            },
+            side: self.side,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -581,7 +606,10 @@ fn find_best_slot(skyline: &Skyline, width: i32, anchor_x: i32, search_extent: i
     best
 }
 
-/// Solves island placements around a reserved horizontal gap (`gap_cells = 1` on desktop).
+/// The rows kept free between the islands above the middle and those below.
+pub const ISLE_GAP_CELLS: i32 = 1;
+
+/// Solves island placements around a reserved horizontal gap ([`ISLE_GAP_CELLS`]).
 pub fn solve_super_element_layout(inputs: &[LayoutInput], gap_cells: i32) -> LayoutResult {
     let anchor_x = 0i32;
     let search_extent = 96i32;
@@ -601,6 +629,7 @@ pub fn solve_super_element_layout(inputs: &[LayoutInput], gap_cells: i32) -> Lay
     }
 
     let mut by_id: HashMap<String, LayoutPlacement> = HashMap::with_capacity(inputs.len());
+    let mut taken: Vec<[i32; 4]> = Vec::with_capacity(inputs.len());
     let mut top_area = 0i64;
     let mut bottom_area = 0i64;
 
@@ -624,6 +653,7 @@ pub fn solve_super_element_layout(inputs: &[LayoutInput], gap_cells: i32) -> Lay
             LayoutSide::Bottom
         };
 
+        taken.push([px, py, w, h]);
         by_id.insert(
             cat.id.clone(),
             LayoutPlacement {
@@ -650,6 +680,48 @@ pub fn solve_super_element_layout(inputs: &[LayoutInput], gap_cells: i32) -> Lay
         let area_a = a.width_cells * a.height_cells;
         let area_b = b.width_cells * b.height_cells;
         area_b.cmp(&area_a).then_with(|| a.id.cmp(&b.id))
+    });
+
+    // What stands stays: moving one island, or someone from one to another,
+    // turned the rows over and put every other island somewhere new.
+    auto.retain(|cat| {
+        let Some(stood) = cat.stood.filter(|s| s.lift >= 0) else {
+            return true;
+        };
+        let w = cat.width_cells.max(1) as i32;
+        let h = cat.height_cells.max(1) as i32;
+        let (x, top) = (stood.grid_x, stood.lift + h);
+        let y = match stood.side {
+            LayoutSide::Top => -top,
+            LayoutSide::Bottom => gap_cells + stood.lift,
+        };
+        let over =
+            |[ox, oy, ow, oh]: &[i32; 4]| x < ox + ow && *ox < x + w && y < oy + oh && *oy < y + h;
+        if taken.iter().any(over) {
+            return true;
+        }
+        taken.push([x, y, w, h]);
+        let area = i64::from(w) * i64::from(h);
+        match stood.side {
+            LayoutSide::Top => {
+                top_sky.occupy(x, w, top);
+                top_area += area;
+            }
+            LayoutSide::Bottom => {
+                bottom_sky.occupy(x, w, top);
+                bottom_area += area;
+            }
+        }
+        by_id.insert(
+            cat.id.clone(),
+            LayoutPlacement {
+                id: cat.id.clone(),
+                grid_x: x,
+                grid_y: y,
+                side: stood.side,
+            },
+        );
+        false
     });
 
     for cat in auto {
@@ -875,6 +947,78 @@ pub fn major_element_ids(
 mod tests {
     use super::*;
 
+    fn overlap(inputs: &[LayoutInput], placed: &[LayoutPlacement]) -> bool {
+        let boxes: Vec<_> = inputs
+            .iter()
+            .zip(placed)
+            .map(|(i, p)| {
+                let (w, h) = (i.width_cells as i32, i.height_cells as i32);
+                [p.grid_x, p.grid_y, p.grid_x + w, p.grid_y + h]
+            })
+            .collect();
+        boxes.iter().enumerate().any(|(n, a)| {
+            boxes[n + 1..]
+                .iter()
+                .any(|b| a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3])
+        })
+    }
+
+    /// X-r5b-2: carrying one island put the untouched ones somewhere else.
+    #[test]
+    fn what_stands_stays_when_another_island_moves_or_grows() {
+        let sizes = [
+            (6, 4),
+            (5, 4),
+            (4, 4),
+            (4, 3),
+            (3, 3),
+            (3, 2),
+            (2, 2),
+            (2, 1),
+        ];
+        let mut inputs: Vec<LayoutInput> = sizes
+            .iter()
+            .enumerate()
+            .map(|(n, &(w, h))| LayoutInput {
+                id: format!("isl-{n}"),
+                width_cells: w,
+                height_cells: h,
+                pinned: None,
+                stood: None,
+            })
+            .collect();
+        let gap = ISLE_GAP_CELLS;
+        let first = solve_super_element_layout(&inputs, gap).placements;
+        for (input, p) in inputs.iter_mut().zip(&first) {
+            input.stood = Some(p.stood(input.height_cells, gap));
+        }
+        assert_eq!(solve_super_element_layout(&inputs, gap).placements, first);
+
+        // One carried well clear of the rest.
+        inputs[0].pinned = Some(PinnedGrid {
+            grid_x: 40,
+            grid_y: 3,
+        });
+        let moved = solve_super_element_layout(&inputs, gap).placements;
+        assert_eq!(moved[1..], first[1..]);
+
+        // One grown outwards: it keeps its near edge, and only what it grew
+        // into gives way.
+        inputs[1].height_cells += 3;
+        let grown = solve_super_element_layout(&inputs, gap).placements;
+        let near = |p: &LayoutPlacement, h: usize| p.stood(h, gap);
+        assert_eq!(near(&grown[1], 7), near(&first[1], 4));
+        assert!(!overlap(&inputs, &grown), "{grown:?}");
+
+        // One put right over another.
+        inputs[0].pinned = Some(PinnedGrid {
+            grid_x: first[2].grid_x,
+            grid_y: first[2].grid_y,
+        });
+        let over = solve_super_element_layout(&inputs, gap).placements;
+        assert!(!overlap(&inputs, &over), "{over:?}");
+    }
+
     #[test]
     fn solver_balances_top_and_bottom_and_respects_pins() {
         let inputs = vec![
@@ -883,12 +1027,14 @@ mod tests {
                 width_cells: 4,
                 height_cells: 3,
                 pinned: None,
+                stood: None,
             },
             LayoutInput {
                 id: "isl-b".into(),
                 width_cells: 3,
                 height_cells: 3,
                 pinned: None,
+                stood: None,
             },
             LayoutInput {
                 id: "isl-pinned".into(),
@@ -898,6 +1044,7 @@ mod tests {
                     grid_x: 5,
                     grid_y: -3,
                 }),
+                stood: None,
             },
         ];
         let r1 = solve_super_element_layout(&inputs, 1);

@@ -54,10 +54,10 @@ use gpui::{
 };
 
 use crate::isles::{
-    CELL_H, CELL_W, ElementCenter, ISLAND_GAP_X, IslandItem, IslandModel, IslePair, IslesLod,
-    LayoutBounds, LayoutInput, LayoutPlacement, PinnedGrid, ZOOM_MAX, ZOOM_MIN, card_col_step,
-    compute_element_centers, extract_v3_islands, isle_mark_weight, isle_neighbours, isle_pairs,
-    isles_lod, solve_super_element_layout,
+    CELL_H, CELL_W, ElementCenter, ISLAND_GAP_X, ISLE_GAP_CELLS, IslandItem, IslandModel, IslePair,
+    IslesLod, LayoutBounds, LayoutInput, LayoutPlacement, LayoutSide, PinnedGrid, Stood, ZOOM_MAX,
+    ZOOM_MIN, card_col_step, compute_element_centers, extract_v3_islands, isle_mark_weight,
+    isle_neighbours, isle_pairs, isles_lod, solve_super_element_layout,
 };
 use crate::memory::{MEMORY_KEY, OverviewMemory, parse_overview_memory, serialize_overview_memory};
 
@@ -493,6 +493,8 @@ pub struct ElementOverview {
     relation_curves: RefCell<Option<RelationCurves>>,
     pub(crate) drop_island_id: Option<String>,
     pub(crate) pinned_islands: BTreeMap<String, PinnedGrid>,
+    /// Where each island stood when they were last laid out.
+    stood_islands: BTreeMap<String, Stood>,
     pub(crate) hovered_element: Option<String>,
 
     // True v3 mentions & shared-paragraph co-occurrence sand lines
@@ -608,6 +610,7 @@ impl ElementOverview {
             relation_curves: RefCell::default(),
             drop_island_id: None,
             pinned_islands: BTreeMap::new(),
+            stood_islands: BTreeMap::new(),
             hovered_element: None,
             loaded_lib_ptr: 0,
             cooccurrences: EntryCooccurrenceGraph::default(),
@@ -747,6 +750,7 @@ impl ElementOverview {
             self.book = book;
             self.memory_loaded_for = None;
             self.pinned_islands.clear();
+            self.stood_islands.clear();
             self.hovered_element = None;
             self.close_island(cx);
             self.sync_peek_host(cx);
@@ -790,6 +794,18 @@ impl ElementOverview {
                                 grid_y: gy,
                             },
                         )
+                    })
+                    .collect();
+                self.stood_islands = parsed
+                    .stood_islands
+                    .into_iter()
+                    .map(|(id, [grid_x, lift, side])| {
+                        let side = if side < 0 {
+                            LayoutSide::Top
+                        } else {
+                            LayoutSide::Bottom
+                        };
+                        (id, Stood { grid_x, lift, side })
                     })
                     .collect();
                 self.recompute_isles_layout();
@@ -884,10 +900,17 @@ impl ElementOverview {
                 width_cells: m.width_cells,
                 height_cells: m.height_cells,
                 pinned: self.pinned_islands.get(&m.island_id).cloned(),
+                stood: self.stood_islands.get(&m.island_id).copied(),
             })
             .collect();
-        let solved = solve_super_element_layout(&inputs, 1);
+        let solved = solve_super_element_layout(&inputs, ISLE_GAP_CELLS);
         self.placements = solved.placements;
+        for (island, placed) in self.island_models.iter().zip(&self.placements) {
+            self.stood_islands.insert(
+                island.island_id.clone(),
+                placed.stood(island.height_cells, ISLE_GAP_CELLS),
+            );
+        }
         self.layout_bounds = solved.bounds;
         self.element_centers = compute_element_centers(&self.island_models, &self.placements);
         self.centers_generation += 1;
@@ -906,6 +929,7 @@ impl ElementOverview {
 
     pub fn unpin_island(&mut self, island_id: &str, cx: &mut Context<Self>) {
         if self.pinned_islands.remove(island_id).is_some() {
+            self.stood_islands.remove(island_id);
             self.recompute_isles_layout();
             self.rebuild_derived_caches();
             self.persist_overview_memory(cx);
@@ -1013,6 +1037,19 @@ impl ElementOverview {
             .pinned_islands
             .iter()
             .map(|(id, p)| (id.clone(), [p.grid_x, p.grid_y]))
+            .collect::<BTreeMap<_, _>>();
+        // Nobody moved one: they are laid out the same when they open again.
+        let stood_islands = self
+            .island_models
+            .iter()
+            .filter(|m| {
+                !self.pinned_islands.is_empty() && !self.pinned_islands.contains_key(&m.island_id)
+            })
+            .filter_map(|m| {
+                let s = self.stood_islands.get(&m.island_id)?;
+                let side = if s.side == LayoutSide::Top { -1 } else { 1 };
+                Some((m.island_id.clone(), [s.grid_x, s.lift, side]))
+            })
             .collect();
         // Where it was not moved to, it need not open again.
         let moved = !self.is_whole();
@@ -1029,6 +1066,7 @@ impl ElementOverview {
             line_threshold: Some(self.line_threshold),
             hidden_relation_types,
             pinned_islands,
+            stood_islands,
         };
         let value = serialize_overview_memory(&record);
         ws.update(cx, |w, cx| {
