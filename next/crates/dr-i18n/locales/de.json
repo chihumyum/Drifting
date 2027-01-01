@@ -270,7 +270,9 @@
       "withConversations": "Enthält die Agent-Gespräche dieses Projekts."
     },
     "trashEmpty": "Keine kürzlich gelöschten Projekte.",
-    "trashSub": "Projekte bleiben hier 30 Tage und werden dann endgültig gelöscht."
+    "trashSub": "Projekte bleiben hier 30 Tage und werden dann endgültig gelöscht.",
+    "unreadable_one": "{{count}} Projekt lässt sich nicht lesen und fehlt in der Liste. Sein Inhalt liegt noch auf diesem Gerät; nichts wurde gelöscht.",
+    "unreadable_other": "{{count}} Projekte lassen sich nicht lesen und fehlen in der Liste. Ihr Inhalt liegt noch auf diesem Gerät; nichts wurde gelöscht."
   },
   "appUpdatePage": {
     "open": "Herunterladen"
@@ -522,6 +524,8 @@
   },
   "entrySnapshot": {
     "empty": "Noch keine Schnappschüsse",
+    "nameTaken": "Nicht wiederhergestellt: „{{name}}“ ist schon der Name oder ein Alias von „{{other}}“. Bitte zuerst eines von beiden umbenennen.",
+    "notRestored": "Der Schnappschuss ließ sich nicht wiederherstellen. Bitte erneut versuchen.",
     "open": "Frühere Versionen…",
     "redoChanged": "Hier wurde nach dem Widerrufen der Wiederherstellung etwas geändert. Dieser Schritt lässt sich nicht wiederholen.",
     "save": "Schnappschuss speichern",
@@ -2172,7 +2176,6 @@
     },
     "loading": "Wird geladen…",
     "restore": "Wiederherstellen…",
-    "restoreFailed": "Wiederherstellung fehlgeschlagen: {{error}}",
     "restoreSuccess": "Ausgewählte Version wiederhergestellt. Der vorherige Zustand wurde zuerst als neuer Schnappschuss gespeichert.",
     "restoring": "Wird wiederhergestellt…",
     "title": "Frühere Versionen · 30 Tage"
@@ -2703,6 +2706,7 @@
     "shareOfTotal": "{{pct}} % des Ganzen",
     "structureDensity": "Struktur und Lesen",
     "targetHitRate": "Zielquote",
+    "template": "Vorlage",
     "templatesTotal": "Vorlagen",
     "unreferencedNote": "Im Text noch nicht verlinkt",
     "vsAvg": "{{delta}} zum Mittel",

@@ -272,7 +272,9 @@ impl HistoryDialog {
                         d.note = Some(Note::Restored);
                         cx.emit(HistoryEvent::Restored { doc: doc.clone() });
                     }
-                    Err(error) => d.note = Some(Note::Failed(error.to_string())),
+                    Err(error) => {
+                        d.note = Some(Note::Failed(crate::v3::not_restored(&d.i18n, &error)))
+                    }
                 }
                 // The restore made a point of its own and changed the text.
                 d.selected = None;
@@ -547,12 +549,7 @@ impl Render for HistoryDialog {
                         .to_string(),
                     p.ink(2),
                 ),
-                Note::Failed(e) => (
-                    self.i18n
-                        .fmt(keys::snapshot_history::RESTORE_FAILED, &[("error", e)])
-                        .to_string(),
-                    p.danger,
-                ),
+                Note::Failed(why) => (why.clone(), p.danger),
             };
             div()
                 .font_role(Role::Ui)

@@ -134,7 +134,10 @@
       "withConversations": "Incluye las conversaciones con Agent de este proyecto."
     },
     "trashEmpty": "No hay proyectos eliminados recientemente.",
-    "trashSub": "Los proyectos se guardan aquí 30 días y después se eliminan definitivamente."
+    "trashSub": "Los proyectos se guardan aquí 30 días y después se eliminan definitivamente.",
+    "unreadable_many": "No se pueden leer {{count}} proyectos y no aparecen en la lista. Su contenido sigue en este dispositivo; no se ha eliminado nada.",
+    "unreadable_one": "No se puede leer {{count}} proyecto y no aparece en la lista. Su contenido sigue en este dispositivo; no se ha eliminado nada.",
+    "unreadable_other": "No se pueden leer {{count}} proyectos y no aparecen en la lista. Su contenido sigue en este dispositivo; no se ha eliminado nada."
   },
   "auth": {
     "deletion": {
@@ -216,7 +219,9 @@
     "title": "Capturas del historial",
     "unreadable": "No se pueden leer las capturas. Lo que hay ahora no ha cambiado.",
     "undoChanged": "Esto cambió después de restaurar la captura, así que ese paso no se puede deshacer. Deshaz otra vez para el paso anterior.",
-    "redoChanged": "Esto cambió después de deshacer la restauración, así que ese paso no se puede rehacer."
+    "redoChanged": "Esto cambió después de deshacer la restauración, así que ese paso no se puede rehacer.",
+    "nameTaken": "No se restauró: «{{name}}» ya es el nombre o un alias de «{{other}}». Cambia antes el nombre de uno de los dos.",
+    "notRestored": "No se pudo restaurar la captura. Inténtalo de nuevo."
   },
   "fileSheet": {
     "save": "Guardar en un archivo"
@@ -1348,7 +1353,8 @@
     "weekdayWed": "mié",
     "wordTargetLine": "Meta de palabras",
     "overview": "Resumen",
-    "charts": "Gráficos"
+    "charts": "Gráficos",
+    "template": "Plantilla"
   },
   "v5Tour": {
     "agent": {

@@ -309,7 +309,7 @@ impl EntryHistoryDialog {
                         }
                     }
                     Err(e) => {
-                        d.error = Some(d.not_restored(&e.to_string()));
+                        d.error = Some(not_restored(&d.strings, &e));
                         d.refused(cx);
                         // Keep the old preview. Selecting again explicitly reads
                         // fresh guards; a refused restore never retries silently.
@@ -330,10 +330,6 @@ impl EntryHistoryDialog {
         log::warn!("the saved versions could not be read: {error}");
         self.error = Some(self.strings.t(keys::entry_snapshot::UNREADABLE).to_owned());
     }
-    fn not_restored(&self, error: &str) -> String {
-        self.strings
-            .fmt(keys::snapshot_history::RESTORE_FAILED, &[("error", &error)])
-    }
     pub fn close(&mut self, cx: &mut Context<Self>) {
         if !self.busy {
             cx.emit(HistoryEvent::Close);
@@ -343,6 +339,23 @@ impl EntryHistoryDialog {
         }
     }
 }
+
+/// What a restore that stored nothing says: which name is another entry's
+/// by now, or that it is worth another try. The error's own words are the
+/// log's.
+pub(crate) fn not_restored(strings: &I18n, error: &dr_workspace::WsError) -> String {
+    log::warn!("the version could not be restored: {error}");
+    if let dr_workspace::WsError::Violation(v) = error
+        && let Some(clash) = &v.clash
+    {
+        return strings.fmt(
+            keys::entry_snapshot::NAME_TAKEN,
+            &[("name", &clash.name), ("other", &clash.other_title)],
+        );
+    }
+    strings.t(keys::entry_snapshot::NOT_RESTORED).to_owned()
+}
+
 impl Focusable for EntryHistoryDialog {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus.clone()

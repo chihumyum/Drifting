@@ -129,7 +129,9 @@
       "withConversations": "Includes this project’s Agent conversations."
     },
     "trashEmpty": "No recently deleted projects.",
-    "trashSub": "Projects stay here for 30 days and are then permanently deleted."
+    "trashSub": "Projects stay here for 30 days and are then permanently deleted.",
+    "unreadable_one": "{{count}} project can’t be read and isn’t listed. Its content is still on this device; nothing was deleted.",
+    "unreadable_other": "{{count}} projects can’t be read and aren’t listed. Their content is still on this device; nothing was deleted."
   },
   "auth": {
     "deletion": {
@@ -211,7 +213,9 @@
     "title": "History snapshots",
     "unreadable": "The snapshots can’t be read. What is here now has not changed.",
     "undoChanged": "This was changed after the snapshot was restored, so that step can’t be undone. Undo again for the step before it.",
-    "redoChanged": "This changed after the restore was undone, so that step can’t be redone."
+    "redoChanged": "This changed after the restore was undone, so that step can’t be redone.",
+    "nameTaken": "Not restored: “{{name}}” is already the name or an alias of “{{other}}”. Rename one of them first.",
+    "notRestored": "This snapshot could not be restored. Try again."
   },
   "fileSheet": {
     "save": "Save to file"
@@ -1336,7 +1340,8 @@
     "weekdayWed": "Wed",
     "wordTargetLine": "Word target",
     "overview": "Overview",
-    "charts": "Charts"
+    "charts": "Charts",
+    "template": "Template"
   },
   "v5Tour": {
     "agent": {

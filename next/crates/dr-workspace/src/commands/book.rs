@@ -492,6 +492,7 @@ op! {
         let now = now().0;
         let mut live = Vec::new();
         let mut trashed = Vec::new();
+        let mut unreadable = std::collections::BTreeSet::new();
         let copies = cx.workspace().working_copy_books()?;
         for d in cx.workspace().library().docs(None, Some("book"))? {
             let Some(id) = d.doc_id.strip_prefix("book:") else { continue };
@@ -501,10 +502,21 @@ op! {
             match shelf_book(cx.workspace(), &id, now) {
                 Ok(b) if b.info.trashed => { if input.trashed { trashed.push(b) } }
                 Ok(b) => live.push(b),
-                // One unreadable book leaves the rest of the shelf.
-                Err(e) => log::warn!("book {id} not on the shelf: {e}"),
+                // One unreadable book leaves the rest of the shelf, which
+                // says there is one (`Workspace::unreadable_books`).
+                Err(e) => {
+                    log::warn!("book {id} not on the shelf: {e}");
+                    if matches!(
+                        e,
+                        crate::WsError::Store(dr_store::StoreError::Loro(_))
+                            | crate::WsError::Doc(dr_doc::DocError::Loro(_))
+                    ) {
+                        unreadable.insert(id);
+                    }
+                }
             }
         }
+        *crate::holder::lock(&cx.workspace().inner.unreadable) = unreadable;
         live.sort_by(|a, b| b.updated_at.cmp(&a.updated_at)
             .then_with(|| a.info.name.cmp(&b.info.name))
             .then_with(|| a.info.id.cmp(&b.info.id)));

@@ -129,7 +129,9 @@
       "withConversations": "Enthält die Agent-Gespräche dieses Projekts."
     },
     "trashEmpty": "Keine kürzlich gelöschten Projekte.",
-    "trashSub": "Projekte bleiben hier 30 Tage und werden dann endgültig gelöscht."
+    "trashSub": "Projekte bleiben hier 30 Tage und werden dann endgültig gelöscht.",
+    "unreadable_one": "{{count}} Projekt lässt sich nicht lesen und fehlt in der Liste. Sein Inhalt liegt noch auf diesem Gerät; nichts wurde gelöscht.",
+    "unreadable_other": "{{count}} Projekte lassen sich nicht lesen und fehlen in der Liste. Ihr Inhalt liegt noch auf diesem Gerät; nichts wurde gelöscht."
   },
   "auth": {
     "deletion": {
@@ -211,7 +213,9 @@
     "title": "Frühere Versionen",
     "unreadable": "Die Schnappschüsse lassen sich nicht lesen. Der jetzige Inhalt ist unverändert.",
     "undoChanged": "Nach dem Wiederherstellen des Schnappschusses wurde hier etwas geändert, daher lässt sich dieser Schritt nicht rückgängig machen. Noch einmal rückgängig machen gilt dem Schritt davor.",
-    "redoChanged": "Hier wurde nach dem Widerrufen der Wiederherstellung etwas geändert. Dieser Schritt lässt sich nicht wiederholen."
+    "redoChanged": "Hier wurde nach dem Widerrufen der Wiederherstellung etwas geändert. Dieser Schritt lässt sich nicht wiederholen.",
+    "nameTaken": "Nicht wiederhergestellt: „{{name}}“ ist schon der Name oder ein Alias von „{{other}}“. Bitte zuerst eines von beiden umbenennen.",
+    "notRestored": "Der Schnappschuss ließ sich nicht wiederherstellen. Bitte erneut versuchen."
   },
   "fileSheet": {
     "save": "In Datei speichern"
@@ -1336,7 +1340,8 @@
     "weekdayWed": "Mi",
     "wordTargetLine": "Wortziel",
     "overview": "Überblick",
-    "charts": "Diagramme"
+    "charts": "Diagramme",
+    "template": "Vorlage"
   },
   "v5Tour": {
     "agent": {

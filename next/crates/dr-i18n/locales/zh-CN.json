@@ -265,7 +265,8 @@
       "withConversations": "包含这个项目的 Agent 对话。"
     },
     "trashEmpty": "最近没有删除的项目。",
-    "trashSub": "项目在这里保留 30 天，到期后自动永久删除。"
+    "trashSub": "项目在这里保留 30 天，到期后自动永久删除。",
+    "unreadable_other": "有 {{count}} 个项目读不出来，没有列出来。内容还在这台设备上，没有删除。"
   },
   "appUpdatePage": {
     "open": "前往下载"
@@ -517,6 +518,8 @@
   },
   "entrySnapshot": {
     "empty": "暂无快照",
+    "nameTaken": "没有恢复：「{{name}}」已经是「{{other}}」的名字或别名。先给其中一个改名。",
+    "notRestored": "没能恢复到这份快照，请重试。",
     "open": "历史快照…",
     "redoChanged": "撤销恢复以后这里又改过，重做不了这一步。",
     "save": "保存快照",
@@ -2148,7 +2151,6 @@
     },
     "loading": "读取中…",
     "restore": "恢复…",
-    "restoreFailed": "恢复失败：{{error}}",
     "restoreSuccess": "已恢复到所选版本。恢复前的状态已自动存为新快照。",
     "restoring": "恢复中…",
     "title": "历史快照 · 30 天"
@@ -2667,6 +2669,7 @@
     "shareOfTotal": "占比 {{pct}}%",
     "structureDensity": "文档结构与阅读",
     "targetHitRate": "达标率",
+    "template": "模板",
     "templatesTotal": "模板数",
     "unreferencedNote": "正文尚未引用",
     "vsAvg": "较均值 {{delta}}",

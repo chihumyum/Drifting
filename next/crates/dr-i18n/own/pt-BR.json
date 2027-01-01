@@ -134,7 +134,10 @@
       "withConversations": "Inclui as conversas com o Agent deste projeto."
     },
     "trashEmpty": "Nenhum projeto excluído recentemente.",
-    "trashSub": "Os projetos ficam aqui por 30 dias e depois são excluídos permanentemente."
+    "trashSub": "Os projetos ficam aqui por 30 dias e depois são excluídos permanentemente.",
+    "unreadable_many": "Não foi possível ler {{count}} projetos, que não aparecem na lista. O conteúdo continua neste dispositivo; nada foi excluído.",
+    "unreadable_one": "Não foi possível ler {{count}} projeto, que não aparece na lista. O conteúdo continua neste dispositivo; nada foi excluído.",
+    "unreadable_other": "Não foi possível ler {{count}} projetos, que não aparecem na lista. O conteúdo continua neste dispositivo; nada foi excluído."
   },
   "auth": {
     "deletion": {
@@ -216,7 +219,9 @@
     "title": "Snapshots do histórico",
     "unreadable": "Não foi possível ler os snapshots. O conteúdo atual não mudou.",
     "undoChanged": "Isto mudou depois que o snapshot foi restaurado, então essa etapa não pode ser desfeita. Desfaça de novo para a etapa anterior.",
-    "redoChanged": "Isto mudou depois que a restauração foi desfeita, então essa etapa não pode ser refeita."
+    "redoChanged": "Isto mudou depois que a restauração foi desfeita, então essa etapa não pode ser refeita.",
+    "nameTaken": "Não foi restaurado: “{{name}}” já é o nome ou um apelido de “{{other}}”. Renomeie um dos dois primeiro.",
+    "notRestored": "Não foi possível restaurar o snapshot. Tente de novo."
   },
   "fileSheet": {
     "save": "Salvar em arquivo"
@@ -1348,7 +1353,8 @@
     "weekdayWed": "qua",
     "wordTargetLine": "Meta de palavras",
     "overview": "Resumo",
-    "charts": "Gráficos"
+    "charts": "Gráficos",
+    "template": "Modelo"
   },
   "v5Tour": {
     "agent": {

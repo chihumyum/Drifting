@@ -124,7 +124,8 @@
       "withConversations": "包含这个项目的 Agent 对话。"
     },
     "trashEmpty": "最近没有删除的项目。",
-    "trashSub": "项目在这里保留 30 天，到期后自动永久删除。"
+    "trashSub": "项目在这里保留 30 天，到期后自动永久删除。",
+    "unreadable_other": "有 {{count}} 个项目读不出来，没有列出来。内容还在这台设备上，没有删除。"
   },
   "auth": {
     "deletion": {
@@ -206,7 +207,9 @@
     "title": "历史快照",
     "unreadable": "快照读不出来。现在的内容没有动过。",
     "undoChanged": "恢复快照以后这里又改过，撤不了这一步。再撤一次，会撤更早的一步。",
-    "redoChanged": "撤销恢复以后这里又改过，重做不了这一步。"
+    "redoChanged": "撤销恢复以后这里又改过，重做不了这一步。",
+    "nameTaken": "没有恢复：「{{name}}」已经是「{{other}}」的名字或别名。先给其中一个改名。",
+    "notRestored": "没能恢复到这份快照，请重试。"
   },
   "fileSheet": {
     "save": "保存到文件"
@@ -1305,7 +1308,8 @@
     "weekdayWed": "三",
     "wordTargetLine": "总目标",
     "overview": "概况",
-    "charts": "图表"
+    "charts": "图表",
+    "template": "模板"
   },
   "v5Tour": {
     "agent": {

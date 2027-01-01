@@ -112,7 +112,6 @@ pub struct EntryCoords {
     pub template_name: Option<String>,
     pub parent_title: Option<String>,
     pub status: Option<String>,
-    pub book_position: Option<usize>,
     pub updated_at: Option<i64>,
 }
 
@@ -393,10 +392,8 @@ pub fn load_at(ws: &Workspace, book: &str, scope: Scope, today: &Day) -> Result<
     let mut chapters = Vec::new();
     let mut group_order: Vec<String> = Vec::new();
     let mut group_acc: BTreeMap<String, (String, usize, u64)> = BTreeMap::new();
-    let mut book_pos: BTreeMap<String, usize> = BTreeMap::new();
-    for (idx, (id, prose)) in sequence.iter().enumerate() {
+    for (id, prose) in &sequence {
         let entry = &map[id];
-        book_pos.insert(id.to_string(), idx + 1);
         let mut entry_words = 0u64;
         let mut docs = Vec::with_capacity(prose.len());
         for (module, name) in prose {
@@ -551,7 +548,6 @@ pub fn load_at(ws: &Workspace, book: &str, scope: Scope, today: &Day) -> Result<
                     .and_then(|p| map.get(p))
                     .map(|p| p.title.clone()),
                 status: entry_status(entry, &templates),
-                book_position: book_pos.get(id).copied(),
                 updated_at: entry.updated_at.or(entry.created_at).map(|t| t.0),
             });
             if let Some(out) = outbound_map.get(id) {

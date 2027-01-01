@@ -122,6 +122,9 @@ pub(crate) fn desk(shelf: &mut Shelf, window: &mut Window, cx: &mut Context<Shel
             )
             .child(Readout::new("shelf-restore-progress", progress.ratio()).color(p.ink(2)))
     });
+    let unreadable = shelf
+        .unreadable(window, cx)
+        .map(|notice| div().mx(px(GRID_INSET)).child(notice));
     let books = shelf
         .data
         .as_ref()
@@ -155,6 +158,7 @@ pub(crate) fn desk(shelf: &mut Shelf, window: &mut Window, cx: &mut Context<Shel
                 .pb(px(foot_room(cx)))
                 .child(touch::settles("shelf-phone"))
                 .children(restore)
+                .children(unreadable)
                 .when(preparing && empty, |el| {
                     el.child(
                         div()

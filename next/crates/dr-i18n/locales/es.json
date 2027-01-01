@@ -275,7 +275,10 @@
       "withConversations": "Incluye las conversaciones con Agent de este proyecto."
     },
     "trashEmpty": "No hay proyectos eliminados recientemente.",
-    "trashSub": "Los proyectos se guardan aquí 30 días y después se eliminan definitivamente."
+    "trashSub": "Los proyectos se guardan aquí 30 días y después se eliminan definitivamente.",
+    "unreadable_many": "No se pueden leer {{count}} proyectos y no aparecen en la lista. Su contenido sigue en este dispositivo; no se ha eliminado nada.",
+    "unreadable_one": "No se puede leer {{count}} proyecto y no aparece en la lista. Su contenido sigue en este dispositivo; no se ha eliminado nada.",
+    "unreadable_other": "No se pueden leer {{count}} proyectos y no aparecen en la lista. Su contenido sigue en este dispositivo; no se ha eliminado nada."
   },
   "appUpdatePage": {
     "open": "Descargar"
@@ -527,6 +530,8 @@
   },
   "entrySnapshot": {
     "empty": "Aún no hay capturas",
+    "nameTaken": "No se restauró: «{{name}}» ya es el nombre o un alias de «{{other}}». Cambia antes el nombre de uno de los dos.",
+    "notRestored": "No se pudo restaurar la captura. Inténtalo de nuevo.",
     "open": "Capturas del historial…",
     "redoChanged": "Esto cambió después de deshacer la restauración, así que ese paso no se puede rehacer.",
     "save": "Guardar captura",
@@ -2191,7 +2196,6 @@
     },
     "loading": "Cargando…",
     "restore": "Restaurar…",
-    "restoreFailed": "Error al restaurar: {{error}}",
     "restoreSuccess": "Se restauró la versión elegida. El estado anterior se guardó primero como una nueva captura.",
     "restoring": "Restaurando…",
     "title": "Capturas del historial · 30 días"
@@ -2722,6 +2726,7 @@
     "shareOfTotal": "{{pct}} % del total",
     "structureDensity": "Estructura y lectura",
     "targetHitRate": "Metas cumplidas",
+    "template": "Plantilla",
     "templatesTotal": "Plantillas",
     "unreferencedNote": "Aún no mencionado en el texto",
     "vsAvg": "{{delta}} frente a la media",
