@@ -1,4 +1,7 @@
+use std::time::SystemTime;
+
 use dr_export::book_file::{export_book, import_book};
+use dr_export::relational_markdown::export_all_to_zip;
 use dr_testkit::seed::{DEFAULT_SEED, Preset, digest_v3, generate_v3};
 use dr_workspace::Workspace;
 
@@ -100,7 +103,11 @@ fn a_book_with_a_damaged_chapter_is_exported_without_it() {
     assert!(ws.library().load_copy(&bad).is_err());
     let file = dir.path().join("rest.driftingproject");
     let exported = export_book(&ws, &book, &file, &|_| {}).unwrap();
-    assert_eq!(exported.unreadable, [bad]);
+    assert_eq!(exported.unreadable, std::slice::from_ref(&bad));
+    // So does the Markdown of every project.
+    let zip = dir.path().join("all.zip");
+    let every = |ws: &Workspace| export_all_to_zip(ws, &zip, SystemTime::now()).unwrap();
+    assert_eq!(every(&ws).unreadable, [bad]);
     let read = import_book(&ws, &file, &|_| {}).unwrap();
     assert_eq!(read.documents, exported.documents);
     let copied = ws.library().docs(Some(&read.book), None).unwrap();
@@ -117,6 +124,11 @@ fn a_book_with_a_damaged_chapter_is_exported_without_it() {
         .unwrap();
     }
     assert!(export_book(&ws, &book, &file, &|_| {}).is_err());
+    ws.shutdown().unwrap();
+    let ws = Workspace::open_dir(&root, "test").unwrap();
+    let rest = every(&ws);
+    assert_eq!(rest.unreadable, [format!("book:{book}")]);
+    assert_eq!(rest.books, 1, "the one that came in");
     ws.close();
 }
 

@@ -414,7 +414,7 @@ op! {
             if local.contains(book.as_str()) {
                 continue;
             }
-            let doc = lib.load_copy(&d.doc_id)?;
+            let Ok(doc) = lib.load_copy(&d.doc_id) else { continue };
             let Ok(b) = dr_doc::v3::BorrowedBookV3::new(&doc, &book) else { continue };
             let view = b.view();
             let meta = view.meta();
