@@ -723,6 +723,9 @@ pub(crate) fn map_auth_error(err: &AccountError, step: AuthStep, cx: &App) -> Sh
             e::OAUTH_FAILED
         }
         AccountErrorCode::InvalidCredentials => e::SIGN_IN_CHECK,
+        AccountErrorCode::InvalidEmail => e::INVALID_EMAIL,
+        AccountErrorCode::EmailAlreadyExists => e::EMAIL_TAKEN,
+        AccountErrorCode::PasswordTooShort => keys::auth::new_password::WRONG_LENGTH,
         AccountErrorCode::InvalidOtp | AccountErrorCode::OtpExpired => match step {
             AuthStep::Reset => keys::auth::forgot::RESET_FAILED,
             _ => e::VERIFY_FAILED,
@@ -1288,6 +1291,24 @@ mod tests {
                 cx,
             );
             crate::init(crate::Service::with_service(svc), cx);
+        });
+    }
+
+    /// The service says these in English only.
+    #[gpui::test]
+    fn what_is_wrong_with_an_email_is_said_in_the_authors_language(cx: &mut TestAppContext) {
+        let (server, dir) = (FakeAuthServer::start(), TempDir::new().expect("tempdir"));
+        start(service(&server, &dir), cx);
+        cx.update(|cx| {
+            use keys::auth::errors as e;
+            for (code, key) in [
+                (AccountErrorCode::InvalidEmail, e::INVALID_EMAIL),
+                (AccountErrorCode::EmailAlreadyExists, e::EMAIL_TAKEN),
+            ] {
+                let mut error = AccountError::new(code, "refused");
+                error.server_message = Some("In the service's words".into());
+                assert_eq!(map_auth_error(&error, AuthStep::SignUp, cx), t(cx, key));
+            }
         });
     }
 
