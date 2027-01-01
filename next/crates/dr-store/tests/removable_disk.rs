@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -20,20 +21,35 @@ use dr_store::{DocHandle, Library, Origin, backup};
 struct Disk {
     image: PathBuf,
     at: PathBuf,
+    /// The disk macOS made of the image, as `/dev/disk4`, while it is there:
+    /// the name goes to the next disk once this one is gone.
+    device: Mutex<Option<String>>,
     _dir: tempfile::TempDir,
 }
 
-fn hdiutil(args: &[&str]) {
+/// What it printed.
+fn hdiutil(args: &[&str]) -> String {
     // Other tests attach theirs at the same time, and macOS may look into a
     // new disk for a moment.
     for left in (0..5).rev() {
         let done = Command::new("hdiutil").args(args).output().unwrap();
         if done.status.success() {
-            return;
+            return String::from_utf8_lossy(&done.stdout).into_owned();
         }
         let said = String::from_utf8_lossy(&done.stderr).into_owned();
         assert!(left > 0, "hdiutil {args:?}: {said}");
         std::thread::sleep(Duration::from_secs(1));
+    }
+    unreachable!()
+}
+
+/// Sets `flag` when it goes, by a panic too: the threads beside it wait for
+/// the flag, and a panic they never hear of would leave them running.
+struct AtTheEnd<'a>(&'a AtomicBool, bool);
+
+impl Drop for AtTheEnd<'_> {
+    fn drop(&mut self) {
+        self.0.store(self.1, Ordering::SeqCst);
     }
 }
 
@@ -45,6 +61,7 @@ impl Disk {
         let disk = Self {
             image: dir.path().join("disk.dmg"),
             at: dir.path().join("mounted"),
+            device: Mutex::default(),
             _dir: dir,
         };
         std::fs::create_dir(&disk.at).unwrap();
@@ -58,12 +75,41 @@ impl Disk {
 
     fn plug(&self) {
         let (image, at) = (self.image.to_str().unwrap(), self.at.to_str().unwrap());
-        hdiutil(&["attach", "-quiet", "-nobrowse", "-mountpoint", at, image]);
+        let said = hdiutil(&["attach", "-nobrowse", "-mountpoint", at, image]);
+        // The whole disk comes first, its volumes after it.
+        let device = said.split_whitespace().find(|w| w.starts_with("/dev/"));
+        *self.device.lock().unwrap() = Some(device.expect(&said).to_owned());
     }
 
     /// Gone at once, whatever is open on it.
     fn pull(&self) {
-        hdiutil(&["detach", "-quiet", "-force", self.at.to_str().unwrap()]);
+        self.detach().unwrap();
+    }
+
+    /// On a busy machine `hdiutil` can take the volume away and then fail to
+    /// let the disk go: trying again by the folder would find nothing there.
+    fn detach(&self) -> Result<(), String> {
+        let mut said = String::new();
+        for _ in 0..5 {
+            let Some(device) = self.device.lock().unwrap().clone() else {
+                return Ok(());
+            };
+            let done = Command::new("hdiutil")
+                .args(["detach", "-force", &device])
+                .output()
+                .unwrap();
+            if done.status.success() || !self.attached() {
+                *self.device.lock().unwrap() = None;
+                return Ok(());
+            }
+            said = String::from_utf8_lossy(&done.stderr).into_owned();
+            std::thread::sleep(Duration::from_secs(1));
+        }
+        Err(said)
+    }
+
+    fn attached(&self) -> bool {
+        hdiutil(&["info"]).contains(self.image.to_str().unwrap())
     }
 
     fn library(&self) -> PathBuf {
@@ -73,9 +119,7 @@ impl Disk {
 
 impl Drop for Disk {
     fn drop(&mut self) {
-        let _ = Command::new("hdiutil")
-            .args(["detach", "-quiet", "-force", self.at.to_str().unwrap()])
-            .output();
+        let _ = self.detach();
     }
 }
 
@@ -157,12 +201,14 @@ fn pulled_while_writing(format: &str) {
             });
             s.spawn(|| {
                 std::thread::sleep(Duration::from_millis(300 + round * 70));
+                let _pulled = AtTheEnd(&pulled, true);
                 disk.pull();
-                pulled.store(true, Ordering::SeqCst);
             });
             let mut failed = 0;
             while failed < 20 {
+                let gone = pulled.load(Ordering::SeqCst);
                 if type_one(&h).is_ok() {
+                    assert!(!gone, "nothing is saved where no disk is");
                     assert_eq!(failed, 0, "nothing is saved after an error");
                     saved += 1;
                 } else {
@@ -214,10 +260,10 @@ fn share_the_index(format: &str) {
     let writing = AtomicBool::new(true);
     std::thread::scope(|s| {
         s.spawn(|| {
+            let _written = AtTheEnd(&writing, false);
             for _ in 0..WRITES {
                 type_one(&h).unwrap();
             }
-            writing.store(false, Ordering::SeqCst);
         });
         s.spawn(|| {
             let mut last = 0;
