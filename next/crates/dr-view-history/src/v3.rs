@@ -201,6 +201,9 @@ impl EntryHistoryDialog {
         self.preview = None;
         self.confirming = false;
         self.error = None;
+        self.read_version(point, cx);
+    }
+    fn read_version(&mut self, point: String, cx: &mut Context<Self>) {
         self.busy = true;
         let (lib, target) = (self.lib.clone(), self.target.clone());
         self.task = Some(cx.spawn(async move |this, cx| {
@@ -311,9 +314,15 @@ impl EntryHistoryDialog {
                     Err(e) => {
                         d.error = Some(not_restored(&d.strings, &e));
                         d.refused(cx);
-                        // Keep the old preview. Selecting again explicitly reads
-                        // fresh guards; a refused restore never retries silently.
-                        if d.pending_seq > d.known_seq {
+                        // A refused restore never retries silently. Where the
+                        // book changed meanwhile, the version is read against
+                        // what it says now, and the author asked once more:
+                        // with the old preview every further try was refused.
+                        if matches!(e, dr_workspace::WsError::Conflict(_))
+                            && let Some(preview) = &d.preview
+                        {
+                            d.read_version(preview.point.id.clone(), cx);
+                        } else if d.pending_seq > d.known_seq {
                             d.reload(cx);
                         }
                     }
@@ -341,8 +350,8 @@ impl EntryHistoryDialog {
 }
 
 /// What a restore that stored nothing says: which name is another entry's
-/// by now, or that it is worth another try. The error's own words are the
-/// log's.
+/// by now, that the book changed meanwhile, or that it is worth another try.
+/// The error's own words are the log's.
 pub(crate) fn not_restored(strings: &I18n, error: &dr_workspace::WsError) -> String {
     log::warn!("the version could not be restored: {error}");
     if let dr_workspace::WsError::Violation(v) = error
@@ -353,7 +362,11 @@ pub(crate) fn not_restored(strings: &I18n, error: &dr_workspace::WsError) -> Str
             &[("name", &clash.name), ("other", &clash.other_title)],
         );
     }
-    strings.t(keys::entry_snapshot::NOT_RESTORED).to_owned()
+    let key = match error {
+        dr_workspace::WsError::Conflict(_) => keys::entry_snapshot::CHANGED,
+        _ => keys::entry_snapshot::NOT_RESTORED,
+    };
+    strings.t(key).to_owned()
 }
 
 impl Focusable for EntryHistoryDialog {

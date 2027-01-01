@@ -99,8 +99,12 @@ fn preview_confirmation_and_failed_restore_preserve_author_input_and_require_fre
         )["paragraphs"][0]["text"],
         "Author input after preview"
     );
-    d.update(cx, |d, cx| d.select(point.clone(), cx));
-    settle(&d, cx);
+    // X-r5a-1: it was read again against what is there now, and confirming
+    // once more restores it.
+    d.read_with(cx, |d, _| {
+        let told = d.strings.t(dr_i18n::keys::entry_snapshot::CHANGED);
+        assert_eq!(d.error.as_deref(), Some(told));
+    });
     d.update(cx, |d, cx| d.restore(cx));
     assert!(!d.read_with(cx, |d, _| d.busy));
     d.update(cx, |d, cx| d.restore(cx));
