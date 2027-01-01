@@ -25,6 +25,27 @@ fn elements(e: &Env, book: &str) -> u64 {
     row.unwrap()["elements"].as_u64().unwrap()
 }
 
+/// The shelf goes by what was written last. The app's own snapshots are no
+/// change: half a minute after the start every book had changed 「刚刚」.
+#[test]
+fn a_snapshot_is_no_change_to_the_book() {
+    let e = env();
+    let b = e.book();
+    let id = chapter(&e, &b, "One", "one two");
+    let changed = || {
+        let shelf = e.out("book.shelf", json!({}));
+        let row = shelf.as_array().unwrap().iter().find(|x| x["id"] == b);
+        row.unwrap()["updated_at"].as_i64().unwrap()
+    };
+    let before = changed();
+    // The times are whole seconds.
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    e.call("entry_snapshot.create", json!({"book": b, "entry": id}));
+    assert_eq!(changed(), before);
+    e.call("entry.update", json!({"book": b, "id": id, "title": "Two"}));
+    assert!(changed() > before);
+}
+
 /// FRS-020: the shelf called ideas and text notes elements. What counts is
 /// what lives under a level for elements, whatever template it was made
 /// from there and whatever the levels are called.

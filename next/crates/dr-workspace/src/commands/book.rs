@@ -398,9 +398,13 @@ fn shelf_book(ws: &crate::Workspace, id: &BookId, now: i64) -> Result<ShelfBook>
             *time = (*time).max(ts);
         }
     }
+    // The app takes an entry's first snapshot on its own, half a minute after
+    // it starts: no change to the book (X-r5b-4).
+    let snapshots = dr_model::DocId::Checkpoints(id.clone()).to_string();
     let updated_at = revisions
-        .values()
-        .filter_map(|r| r.ts)
+        .iter()
+        .filter(|(doc, _)| **doc != snapshots)
+        .filter_map(|(_, r)| r.ts)
         .max()
         .map(|t| t.div_euclid(1000));
     for e in structure.entries().filter(live) {
