@@ -389,8 +389,21 @@ fn shelf_book(ws: &crate::Workspace, id: &BookId, now: i64) -> Result<ShelfBook>
         .filter(|e| e.has_below(templates) && holds_elements(&e.id, entries, templates))
         .map(|e| &e.id)
         .collect();
+    // The app takes an entry's first snapshot on its own, half a minute after
+    // it starts: no change to the book, and neither is the empty prose it
+    // starts for an entry nobody has written in (X-r5b-4).
+    let snapshots = dr_model::DocId::Checkpoints(id.clone()).to_string();
+    let written: Vec<_> = revisions
+        .iter()
+        .filter(|(doc, rev)| {
+            let untouched = doc.starts_with("body:")
+                && rev.seq.is_some_and(|seq| seq <= 1)
+                && rev.words.unwrap_or(0) == 0;
+            **doc != snapshots && !untouched
+        })
+        .collect();
     let mut body_ts = std::collections::BTreeMap::new();
-    for (doc, rev) in &revisions {
+    for (doc, rev) in &written {
         if let Some((entry, _)) = doc.strip_prefix("body:").and_then(|s| s.split_once('/'))
             && let Some(ts) = rev.ts
         {
@@ -398,12 +411,8 @@ fn shelf_book(ws: &crate::Workspace, id: &BookId, now: i64) -> Result<ShelfBook>
             *time = (*time).max(ts);
         }
     }
-    // The app takes an entry's first snapshot on its own, half a minute after
-    // it starts: no change to the book (X-r5b-4).
-    let snapshots = dr_model::DocId::Checkpoints(id.clone()).to_string();
-    let updated_at = revisions
+    let updated_at = written
         .iter()
-        .filter(|(doc, _)| **doc != snapshots)
         .filter_map(|(_, r)| r.ts)
         .max()
         .map(|t| t.div_euclid(1000));

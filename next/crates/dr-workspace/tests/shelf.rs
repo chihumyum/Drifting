@@ -32,6 +32,13 @@ fn a_snapshot_is_no_change_to_the_book() {
     let e = env();
     let b = e.book();
     let id = chapter(&e, &b, "One", "one two");
+    // Its template got another text since, which nobody has written in: the
+    // snapshot starts that.
+    e.call(
+        "entry_template.put_module",
+        json!({"book": b, "template": "tpl-chapter",
+               "module": {"id": "later", "kind": "prose", "name": "Later"}}),
+    );
     let changed = || {
         let shelf = e.out("book.shelf", json!({}));
         let row = shelf.as_array().unwrap().iter().find(|x| x["id"] == b);
@@ -40,7 +47,16 @@ fn a_snapshot_is_no_change_to_the_book() {
     let before = changed();
     // The times are whole seconds.
     std::thread::sleep(std::time::Duration::from_millis(1100));
+    // The prose that is there, not only promised.
+    let bodies = || {
+        let lib = e.ws().library();
+        let docs = lib.docs(Some(&b), None).unwrap();
+        let there = |id: &str| id.starts_with("body:") && lib.head(id).unwrap().is_some();
+        docs.iter().filter(|d| there(&d.doc_id)).count()
+    };
+    let had = bodies();
     e.call("entry_snapshot.create", json!({"book": b, "entry": id}));
+    assert!(bodies() > had, "the blank text is there now");
     assert_eq!(changed(), before);
     e.call("entry.update", json!({"book": b, "id": id, "title": "Two"}));
     assert!(changed() > before);
