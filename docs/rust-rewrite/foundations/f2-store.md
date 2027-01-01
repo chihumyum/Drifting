@@ -202,7 +202,7 @@ match lib.try_close() { Err(CloseRefused { error, library }) => /* 还有文档�
 - **两条连接**：一条写（所有持有者共用，Rust 互斥锁排队），一条只读（`query_only`）。WAL 下读不挡写。
 - **库在会被拔掉的盘上**（2026-12-29，macOS）：SQLite 把 WAL 的索引（`library.sqlite-shm`）映射进内存，盘一没，下一次读它整个 App 就被系统打死。所以库文件夹不在系统盘上时（设备号既不是 `/` 也不是 `/System/Volumes/Data` 的），两条连接改用 SQLite 自带的 `unix-excl`：这个进程独占数据库，索引放在进程自己的内存里，进程里的各条连接共用（备份、导入临时开的只读连接也找得到它），不出 `-shm` 文件。盘上的数据库和 WAL 格式、落盘的时候都一样，换回系统盘照常打开。盘没了以后每次写都报错，应答过的不丢；接回来要重开 App，旧的文件句柄不会活过来。代价是 App 开着时别的进程读不了这份库。系统盘上的库一行不变；网络盘也照旧（SMB、AFP 上 SQLite 开不了 WAL，打开就报错）；Windows 没有对应的办法，照旧（`migrate::vfs_for`；测试 `tests/removable_disk.rs`：APFS、HFS+、exFAT、FAT 的小盘上边写边读边备份，APFS 和 exFAT 上写着强拔，HFS+ 上写着硬杀）。
 - **本机身份**：`identity.rs` 原样搬了 0.1 的 `installation_identity.rs`：随机 32 字节、先写临时文件再硬链接发布、损坏时报错且不改动文件、只给本人读写。写作日的设备键沿用 0.1 渲染层的算法（`device-key.ts`：`SHA-256("drifting.writing-day.v1\n" + 安装 id)` 的前 12 字节），同一台设备导入后在写作日里还是同一台。
-- **机器指纹**（`machine.rs`）：macOS 读硬件 UUID（`gethostuuid`，和 `ioreg` 里的 `IOPlatformUUID` 是同一个值，测试逐字比对过），Windows 读 `HKLM\SOFTWARE\Microsoft\Cryptography\MachineGuid`（`RegGetValueW`，强制 64 位视图）。只存 `SHA-256("drifting.machine.v1\n" + 大写的机器 id)`，不存原值。其他平台没有指纹，也就不做这项检查。
+- **机器指纹**（`machine.rs`）：macOS 读硬件 UUID（`gethostuuid`，和 `ioreg` 里的 `IOPlatformUUID` 是同一个值，测试逐字比对过），Windows 读 `HKLM\SOFTWARE\Microsoft\Cryptography\MachineGuid`（`RegGetValueW`，强制 64 位视图）。只存 `SHA-256("drifting.machine.v1\n" + 大写的机器 id)`，不存原值。手机的系统只在应用问它时才说自己是哪台，所以由应用在开库之前交进来（`set_app_device_id`，2027-01-01）：iPhone 用 `identifierForVendor`，安卓用 `ANDROID_ID`，两个都不出本机，照样只存摘要。换新手机时系统会把应用连资料一起搬过去，靠它认出是两台。其他平台没有指纹，也就不做这项检查。
 - **换了机器就当新设备**：`device-machine-v1.json` 记着「安装 id → 机器摘要」。`Device::open` 时：
   - 没有这个文件（第一次运行，或从 0.1 升级上来）：绑定到这台机器；
   - 安装 id 对得上、机器摘要也对得上：什么都不做；

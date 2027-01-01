@@ -1,7 +1,10 @@
 //! The operating system's id for this machine: on macOS the hardware UUID
 //! (`IOPlatformUUID`, read with `gethostuuid`), on Windows the `MachineGuid`
 //! the system writes at installation (`HKLM\SOFTWARE\Microsoft\Cryptography`).
-//! Other platforms have none here.
+//! A phone's system tells an app which device it is on only when the app
+//! asks it, so the app passes the answer on ([`set_app_device_id`]): iOS's
+//! `identifierForVendor`, Android's `ANDROID_ID`. Both are another one on
+//! another phone, a restored backup or not.
 //!
 //! Only the standard library is used, so this file can be type-checked on its
 //! own for another target:
@@ -14,9 +17,25 @@
 //! The raw id is not stored anywhere: [`crate::identity`] keeps a salted
 //! digest of it.
 
-/// The raw machine id, if the platform has one and it can be read.
+use std::sync::OnceLock;
+
+static APP_DEVICE_ID: OnceLock<String> = OnceLock::new();
+
+/// What the system told the app about the device it is on. Call it before the
+/// first library opens; only the first call counts.
+pub fn set_app_device_id(id: String) {
+    let _ = APP_DEVICE_ID.set(id);
+}
+
+/// The raw machine id, if the platform has one and it can be read, or the one
+/// the app was told.
 pub fn platform_machine_id() -> Option<String> {
-    imp::read()
+    either(imp::read(), APP_DEVICE_ID.get().map(String::as_str))
+}
+
+fn either(own: Option<String>, told: Option<&str>) -> Option<String> {
+    let told = || told.map(str::trim).filter(|id| !id.is_empty());
+    own.or_else(|| told().map(str::to_owned))
 }
 
 #[cfg(target_os = "macos")]
@@ -123,6 +142,15 @@ mod imp {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_phone_is_known_by_what_its_system_told_the_app() {
+        let either = |own: Option<&str>, told| super::either(own.map(str::to_owned), told);
+        assert_eq!(either(None, Some("PHONE-1\n")).as_deref(), Some("PHONE-1"));
+        assert_eq!(either(Some("MAC"), Some("PHONE-1")).as_deref(), Some("MAC"));
+        assert_eq!(either(None, Some("")), None);
+        assert_eq!(either(None, None), None);
+    }
+
     #[cfg(any(target_os = "macos", windows))]
     #[test]
     fn this_machine_has_a_stable_id() {

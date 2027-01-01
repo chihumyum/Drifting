@@ -68,6 +68,35 @@ fn call(app: &AndroidApp, method: &'static JNIStr) {
     }
 }
 
+/// Android's id for this app on this phone.
+pub fn device_id(app: &AndroidApp) -> Option<String> {
+    let id = with_activity(app, |env, activity| {
+        let resolver = env
+            .call_method(
+                activity,
+                jni_str!("getContentResolver"),
+                jni_sig!("()Landroid/content/ContentResolver;"),
+                &[],
+            )?
+            .l()?;
+        let name = env.new_string("android_id")?;
+        let settings = env.find_class(jni_str!("android/provider/Settings$Secure"))?;
+        let id = env
+            .call_static_method(
+                &settings,
+                jni_str!("getString"),
+                jni_sig!("(Landroid/content/ContentResolver;Ljava/lang/String;)Ljava/lang/String;"),
+                &[JValue::Object(&resolver), JValue::Object(&name)],
+            )?
+            .l()?;
+        crate::system::text(env, id)
+    });
+    id.unwrap_or_else(|e| {
+        log::warn!("Android did not say which phone this is: {e}");
+        None
+    })
+}
+
 /// Tells the TLS stack how to ask the system about a certificate. Before the
 /// first connection, which would end the app without it.
 pub fn init_tls(app: &AndroidApp) {

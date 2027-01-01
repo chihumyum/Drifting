@@ -40,6 +40,9 @@ pub fn run() {
     ));
     crash_reports.log_status();
 
+    if let Some(device) = this_device() {
+        dr_app::set_app_device_id(device);
+    }
     let opening = OpeningLibrary::start(dirs.as_ref(), VERSION);
     let deep_links = DeepLinks::new(platform.url_scheme);
 
@@ -102,16 +105,31 @@ pub fn run() {
     });
 }
 
+/// Which device this is, in iOS's words to this app. Everything the app keeps
+/// comes along when a new iPhone is set up from a backup of the old one; this
+/// does not, and the library must know that there are two of them now. It
+/// stays on the device (a salted digest of it is all that is kept).
+fn this_device() -> Option<String> {
+    let main = objc2::MainThreadMarker::new()?;
+    let id = objc2_ui_kit::UIDevice::currentDevice(main).identifierForVendor();
+    Some(id?.UUIDString().to_string())
+}
+
 /// iOS may end a background app at any moment and tells it nothing: the quit
 /// hooks never run. Every edit is on disk already (each commit is its own
-/// transaction); what waits for a pause is the open tabs and the settings
-/// file, so they are written when the app leaves the screen.
+/// transaction); what waits for a pause (the day's words, a half-written
+/// comment, the open tabs, the settings file) is written as the app leaves
+/// the screen. It is told twice: at once when the author reaches for another
+/// app, and some seconds later when it is out of sight. An app flicked away
+/// from the switcher may hear the first alone.
 fn save_when_put_away(cx: &mut App) {
     cx.on_app_lifecycle(|phase, cx| {
         log::info!("app lifecycle: {phase:?}");
-        if phase == AppLifecyclePhase::Background {
-            dr_shell::workspace::save_all_layouts(cx);
-            dr_shell::Settings::flush(cx);
+        if matches!(
+            phase,
+            AppLifecyclePhase::Inactive | AppLifecyclePhase::Background
+        ) {
+            dr_shell::quit::put_away(cx);
         }
     })
     .detach();
