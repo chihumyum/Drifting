@@ -3,7 +3,7 @@ source: crates/dr-agent-tools/tests/catalog.rs
 expression: table
 ---
 asset.get [read] Read an asset's metadata and live usages in the book (`usages: false` reads the record alone).
-asset.list [read] List assets in the project's built-in asset library (sorted by asset id), each with its folder, its place in it and its live usages (media modules, prose embeds and links, image fields). Set `trashed: true` to include Recently Deleted.
+asset.list [read] List assets in the project's built-in asset library (in the manual order of each folder), each with its folder, its place in it and its live usages (media modules, prose embeds and links, image fields). Set `trashed: true` to include Recently Deleted.
 asset.move [write] Put a file of the asset library into another folder (or the top) and/or at another place among that folder's files (manual order).
 asset.read_content [read] Read the content of an asset-library file (extracted text for PDFs with pagination, or metadata and optional bounded data URI for images).
 asset.rename [write] Rename a live asset in the built-in asset library.
@@ -109,7 +109,7 @@ timeline_view.remove_pin [write] Remove a scale pin (标尺钉) from a timeline 
 
 Schema and facade revisions:
 asset.get shared 753183dca7980c49458030e59c539b50ab548a5b1f22cc881230f41883330233
-asset.list shared c51dd10757874aadb26f790f635c3867ab3efaf913ec37c8bc6457fd217deaa3
+asset.list shared f074873fd48829cba6de6b9adec15de756b500c10a510b78a61ecb84c432c6b4
 asset.move book 917ce4fd0e2aa2b57e0a99a423c3a98747ad3519c17d8a0c9e83924e48651c2f
 asset.read_content shared c76a18ad0629a1180ea28e9b951c3fdf3d426f97a318d36b9e6e6bd6776375cd
 asset.rename book ea3ee0da64dbeb8bfb529ec2aeda15731ba5b4f4956f14a0cabb19814f6131a6
