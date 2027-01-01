@@ -130,17 +130,36 @@ op! {
         for d in cx.workspace().library().docs(None, Some("book"))? {
             let Some(id) = d.doc_id.strip_prefix("book:") else { continue };
             if copies.contains(id) { continue; }
-            let raw = cx.workspace().library().load_copy(&d.doc_id)?;
-            if !dr_doc::v3::is_book_doc(&raw) { continue; }
-            let reader = dr_doc::v3::BookReaderV3::from_loro(super::pid("book", id)?, &raw)?;
-            let v = reader.view();
-            let m = v.meta();
-            if m.deleted_at.is_none() || input.trashed {
-                out.push(BookInfo::from_book(&m, &v.project()));
+            match listed(cx.workspace(), &super::pid("book", id)?, input.trashed) {
+                Ok(found) => out.extend(found),
+                // The shelf says it is there; the others go on without it.
+                Err(e) if cannot_be_read(&e) => log::warn!("book {id} not listed: {e}"),
+                Err(e) => return Err(e),
             }
         }
         Ok(out)
     }
+}
+
+fn listed(ws: &crate::Workspace, book: &BookId, trashed: bool) -> Result<Option<BookInfo>> {
+    let raw = ws.library().load_copy(&format!("book:{book}"))?;
+    if !dr_doc::v3::is_book_doc(&raw) {
+        return Ok(None);
+    }
+    let reader = dr_doc::v3::BookReaderV3::from_loro(book.clone(), &raw)?;
+    let v = reader.view();
+    let m = v.meta();
+    Ok((m.deleted_at.is_none() || trashed).then(|| BookInfo::from_book(&m, &v.project())))
+}
+
+/// The stored bytes of a book's own document are damaged, or a later
+/// version's.
+fn cannot_be_read(e: &crate::WsError) -> bool {
+    matches!(
+        e,
+        crate::WsError::Store(dr_store::StoreError::Loro(_))
+            | crate::WsError::Doc(dr_doc::DocError::Loro(_))
+    )
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
@@ -506,11 +525,7 @@ op! {
                 // says there is one (`Workspace::unreadable_books`).
                 Err(e) => {
                     log::warn!("book {id} not on the shelf: {e}");
-                    if matches!(
-                        e,
-                        crate::WsError::Store(dr_store::StoreError::Loro(_))
-                            | crate::WsError::Doc(dr_doc::DocError::Loro(_))
-                    ) {
+                    if cannot_be_read(&e) {
                         unreadable.insert(id);
                     }
                 }
