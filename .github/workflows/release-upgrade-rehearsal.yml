@@ -69,6 +69,7 @@ jobs:
 
   # ---------------------------------------------------------------- macOS：打包
   bundle-macos:
+    if: ${{ !endsWith(github.ref, '-win') }}
     runs-on: macos-26
     timeout-minutes: 120
     defaults:
@@ -105,6 +106,7 @@ jobs:
 
   # ---------------------------------------------------------------- macOS：升级（REL-042）
   upgrade-macos:
+    if: ${{ !endsWith(github.ref, '-win') }}
     name: upgrade (macos, ${{ matrix.v1 }}, ${{ matrix.library }}, ${{ matrix.how }})
     needs: [fixtures, bundle-macos]
     runs-on: macos-26
@@ -409,6 +411,7 @@ jobs:
 
   # 最低系统：声明 13.0，GitHub 上能拿到的最老的机器开一次（REL-016）
   older-macos:
+    if: ${{ !endsWith(github.ref, '-win') }}
     needs: bundle-macos
     runs-on: macos-15
     timeout-minutes: 20
@@ -576,8 +579,8 @@ jobs:
           if ($before) { Assert $before.HasExited '0.1 的进程没了'; Get-Hashes $Old | Set-Content "$env:EV\old-before.txt" }
           if ($env:HOW -eq 'silent') { Start-Process "$Program\drifting.exe" | Out-Null }
           Start-Sleep 40; Save-Screen "$env:EV\02-first-launch.png"
-          $new = @(Get-Process drifting -ErrorAction SilentlyContinue)
-          Assert ($new.Count -eq 1) '新版开着，只有一份'
+          Assert-OneCopy '新版开着，只有一份，带着崩溃报告的辅助进程'
+          $new = @(Get-Process -Id (Get-Copies).Main[0])
           $probe = Get-Content -Raw "$env:EV\probe-1.jsonl"
           Assert ($probe -match 'library_opened' -and $probe -match 'window_opened') '资料库和窗口都打开了'
           Assert (Wait-Log 'the import offers itself, once' 40) '导入自己弹了'
@@ -590,6 +593,7 @@ jobs:
           Save-Screen "$env:EV\04-imported.png"
           Stop-Drifting $new[0].Id
           Assert ($new[0].WaitForExit(20000)) '通知区「退出」真的退了'
+          Assert (Wait-Gone 15) '辅助进程也跟着退了'
 
       # W6
       - name: Reconcile
@@ -631,12 +635,32 @@ jobs:
           Assert ((cmdkey /list | Out-String) -match 'byok\.deepseek\.Drifting') '假 Key 还在'
           $p = Start-Process "$Program\drifting.exe" -PassThru; Start-Sleep 15
           Start-Process 'drifting://e2e'; Start-Sleep 8
-          Assert (@(Get-Process drifting).Count -eq 1) '点 drifting: 链接没有多开一个'
+          Assert-OneCopy '点 drifting: 链接没有多开一个'
           Assert (@(Select-String -Path "$Own\logs\*" -Pattern 'the import offers itself, once').Count -le 1) '第二次打开不再弹导入'
           Stop-Drifting $p.Id; [void]$p.WaitForExit(20000)
 
       - name: What the other chapters add
         run: if (Test-Path rehearsal\extra-windows.ps1) { . .\rehearsal\windows.ps1; . .\rehearsal\extra-windows.ps1 }
+
+      # 以后的自动更新：正在退出时安装器就开始装，参数和 App 自己给的一样（update/install.rs）
+      - name: The next update, while it quits
+        run: |
+          . .\rehearsal\windows.ps1
+          Assert (Wait-Gone 20) '开始前没有开着的'
+          $p = Start-Process "$Program\drifting.exe" -PassThru; Start-Sleep 20
+          Assert-OneCopy '更新前开着一份，带着辅助进程'
+          $whole = (Get-FileHash "$Program\drifting.exe").Hash
+          $t = Get-Date; Stop-Drifting $p.Id
+          $i = Start-Process (Get-Item "$env:RUNNER_TEMP\new\Drifting_*-setup.exe").FullName -ArgumentList '/P', '/UPDATE', '/ARGS', '--from-update' -PassThru
+          Assert ($i.WaitForExit(120000)) '边退边装：安装器 2 分钟内结束'
+          Assert ($i.ExitCode -eq 0) '边退边装：退出码是 0'
+          Note "边退边装用了 $([int]((Get-Date) - $t).TotalSeconds) 秒"
+          Assert ((Get-FileHash "$Program\drifting.exe").Hash -eq $whole) '程序文件是完整的'
+          Start-Sleep 5; Assert (-not (Get-Process drifting -ErrorAction SilentlyContinue)) '装完没有自己重开，也没有剩下的进程'
+          Get-ChildItem -Recurse $Program | Select-Object FullName, Length, LastWriteTimeUtc | Export-Csv "$env:EV\program-after-update.csv"
+          $p = Start-Process "$Program\drifting.exe" -PassThru; Start-Sleep 20; Save-Screen "$env:EV\04b-after-next-update.png"
+          Assert-OneCopy '更新后开得起来'
+          Stop-Drifting $p.Id; Assert ($p.WaitForExit(20000) -and (Wait-Gone 15)) '更新后退得干净'
 
       # W7
       - name: Uninstall, then go back to 0.1

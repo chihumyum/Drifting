@@ -25,6 +25,24 @@ function Assert($Ok, [string]$What) {
   Add-Content "$env:EV\asserts.txt" $What; Write-Output "成立：$What"
 }
 function Stop-Drifting([int]$Id) { [W]::Quit([uint32]$Id) }
+# 正式包开着崩溃报告时还有一个同名的辅助进程（同一个 exe，由主进程开出来）：分开数
+function Get-Copies {
+  $all = @(Get-CimInstance Win32_Process -Filter "Name='drifting.exe'")
+  $ids = @($all | ForEach-Object ProcessId)
+  @{ Main = @($all | Where-Object { $ids -notcontains $_.ParentProcessId } | ForEach-Object ProcessId)
+     Helper = @($all | Where-Object { $ids -contains $_.ParentProcessId } | ForEach-Object ProcessId) }
+}
+function Assert-OneCopy([string]$What) {
+  $c = Get-Copies; Note "进程：主 $($c.Main.Count)，辅助 $($c.Helper.Count)"
+  Assert ($c.Main.Count -eq 1 -and $c.Helper.Count -eq 1) $What
+}
+function Wait-Gone([int]$Seconds) {
+  for ($n = 0; $n -lt $Seconds * 2; $n++) {
+    if (-not (Get-Process drifting -ErrorAction SilentlyContinue)) { Note "退出后 $($n / 2) 秒内一个进程都不剩"; return $true }
+    Start-Sleep -Milliseconds 500
+  }
+  $false
+}
 function Wait-Log([string]$Text, [int]$Seconds, [string]$Folder = "$Own\logs") {
   for ($n = 0; $n -lt $Seconds; $n++) {
     # 文件夹还没建时 Select-String 会直接报错退出，SilentlyContinue 也拦不住
