@@ -361,6 +361,9 @@ fn the_writing_map_comes_with_the_first_words(cx: &mut TestAppContext) {
     );
     shelf.update(cx, |s, cx| s.reload(cx));
     wait(cx, "the writing map", |cx| seen(cx, "shelf-heat").is_some());
+    let map = bounds(cx, "shelf-heat");
+    let width = cx.update(|window, _| window.viewport_size().width);
+    assert_eq!(map.left(), width - map.right(), "as far from either edge");
 }
 
 /// The card shows how far a project is only when it has a goal.

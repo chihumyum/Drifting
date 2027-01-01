@@ -508,25 +508,27 @@ fn heat(shelf: &Shelf, window: &mut Window, cx: &mut Context<Shelf>) -> Option<A
     let p = Theme::of(window, cx).palette;
     let width = f32::from(window.viewport_size().width) - 2.0 * (SIDE + GRID_INSET + 14.0);
     Some(
-        glass::surface(
-            Ground::flat(p.paper),
-            paper::slip_box("shelf-heat", p)
-                .debug_selector(|| "shelf-heat".into())
-                .mt(px(24.0))
-                .mx(px(GRID_INSET))
-                .px(px(14.0 - surface::HAIRLINE))
-                .pt(px(14.0))
-                .pb(px(12.0))
-                .role(gpui::Role::Group)
-                .aria_label(t(cx, keys::project_picker::heat::LABEL))
-                .child(WritingWeeks::new(
-                    "shelf-heat-weeks",
-                    art.year.clone(),
-                    WEEKS,
-                    width,
-                )),
-        )
-        .into_any_element(),
+        // A slip is as wide as what it stands in: the sides are outside it.
+        div()
+            .mt(px(24.0))
+            .mx(px(GRID_INSET))
+            .child(glass::surface(
+                Ground::flat(p.paper),
+                paper::slip_box("shelf-heat", p)
+                    .debug_selector(|| "shelf-heat".into())
+                    .px(px(14.0 - surface::HAIRLINE))
+                    .pt(px(14.0))
+                    .pb(px(12.0))
+                    .role(gpui::Role::Group)
+                    .aria_label(t(cx, keys::project_picker::heat::LABEL))
+                    .child(WritingWeeks::new(
+                        "shelf-heat-weeks",
+                        art.year.clone(),
+                        WEEKS,
+                        width,
+                    )),
+            ))
+            .into_any_element(),
     )
 }
 
