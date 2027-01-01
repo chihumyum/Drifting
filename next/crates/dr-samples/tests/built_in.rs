@@ -517,6 +517,58 @@ fn a_sample_is_untouched_until_something_is_written_in_it() {
     ws.close();
 }
 
+/// The links the App writes in the background are nobody's writing either: a
+/// sample that got them is still not the author's, so an import does not bring
+/// it along next to the author's books. One word of the author's, in a
+/// document that got links too, still makes it theirs.
+#[test]
+fn links_the_app_adds_leave_a_sample_untouched() {
+    let dir = tempfile::tempdir().unwrap();
+    let ws = open(dir.path());
+    ws.set_auto_links(false);
+    ensure_built_in(&ws);
+    for book in book_ids() {
+        out(&ws, "book.get", json!({ "book": book }));
+    }
+    ws.set_auto_links(true);
+    assert!(ws.wait_for_link_backfill(std::time::Duration::from_secs(60)));
+    let linked = |book: &str| -> Vec<String> {
+        let docs = ws.library().docs(Some(book), Some("body")).unwrap();
+        docs.into_iter()
+            .map(|d| d.doc_id)
+            .filter(|id| {
+                let doc = ws.library().load_copy(id).unwrap();
+                dr_store::history::changes_since(&doc, i64::MIN)
+                    .iter()
+                    .any(|c| c.message.as_deref() == Some("repair"))
+            })
+            .collect()
+    };
+    let [pride, a_q] = book_ids().try_into().unwrap();
+    assert!(!linked(&pride).is_empty(), "the App added links");
+    let in_a_q = linked(&a_q);
+    assert!(!in_a_q.is_empty(), "the App added links");
+    assert_eq!(
+        untouched(ws.library()).unwrap(),
+        [pride.clone(), a_q.clone()]
+    );
+
+    let handle = ws
+        .library()
+        .open_doc(&in_a_q[0], OpenDoc::Existing)
+        .unwrap();
+    handle
+        .write(dr_store::Origin::User, |doc| {
+            doc.get_text(dr_doc::schema::prose::BODY)
+                .insert(0, "我")
+                .unwrap();
+        })
+        .unwrap();
+    handle.close();
+    assert_eq!(untouched(ws.library()).unwrap(), [pride]);
+    ws.close();
+}
+
 #[test]
 fn a_deleted_sample_never_comes_back() {
     let dir = tempfile::tempdir().unwrap();

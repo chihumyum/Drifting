@@ -354,7 +354,8 @@ pub fn write_book(
 /// Returns `true` when every stored document for `sample.book_id()` in `lib`
 /// belongs to `sample` and holds nothing its unmodified deterministic CRDT
 /// state does not: all of it, or, where a quit cut the writing short, less.
-/// Any extra document, trashed document, or post-import edit returns `false`.
+/// Any extra document, trashed document, or post-import edit returns `false`;
+/// what the App wrote on its own in the background is no edit.
 pub fn is_unmodified_subset(
     lib: &dr_store::Library,
     sample: &SampleBookV3,
@@ -450,9 +451,29 @@ fn holds_no_more(
             None => return Ok(false),
         }
         let actual = lib.load_copy(&info.doc_id).map_err(|e| e.to_string())?;
-        if !expected.oplog_vv().includes_vv(&actual.oplog_vv()) {
+        if !adds_only_repairs(&expected, &actual) {
             return Ok(false);
         }
     }
     Ok(true)
+}
+
+/// Whether all `actual` holds beyond `expected` is what the App wrote on its
+/// own (`Origin::Repair`: the links it adds in the background, a repair).
+/// Changes of different origins are never merged into one, so a word of the
+/// author's always shows as a change of its own; one whose origin is not
+/// known counts as the author's.
+fn adds_only_repairs(expected: &loro::LoroDoc, actual: &loro::LoroDoc) -> bool {
+    let known = expected.oplog_vv();
+    if known.includes_vv(&actual.oplog_vv()) {
+        return true;
+    }
+    let repair = dr_store::Origin::Repair.to_string();
+    dr_store::history::changes_since(actual, i64::MIN)
+        .into_iter()
+        .all(|change| {
+            let end = i64::from(change.counter) + change.len as i64;
+            end <= i64::from(known.get(&change.peer).copied().unwrap_or(0))
+                || change.message.as_deref() == Some(repair.as_str())
+        })
 }
