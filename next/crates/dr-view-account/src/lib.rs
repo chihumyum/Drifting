@@ -1248,10 +1248,20 @@ pub fn read_synced_preference(
         return None;
     }
     if key == dr_shell::settings::store::KEY_BINDINGS {
-        return Some(serde_json::Value::Object(file.key_bindings()));
+        return Some(serde_json::Value::Object(account_key_bindings(file)));
     }
     let def = registry::find(key)?;
     Some(file.value(def, None))
+}
+
+/// The account's rebindings: this device's, and those it has no free keys
+/// for, which go on meaning something on the author's other devices.
+fn account_key_bindings(
+    file: &dr_shell::SettingsFile,
+) -> serde_json::Map<String, serde_json::Value> {
+    let mut bindings = file.key_bindings_elsewhere();
+    bindings.extend(file.key_bindings());
+    bindings
 }
 
 fn read_explicit_synced_preference(
@@ -1262,7 +1272,7 @@ fn read_explicit_synced_preference(
         return None;
     }
     if key == dr_shell::settings::store::KEY_BINDINGS {
-        let bindings = file.key_bindings();
+        let bindings = account_key_bindings(file);
         return (!bindings.is_empty()).then_some(serde_json::Value::Object(bindings));
     }
     let def = registry::find(key)?;
@@ -1283,18 +1293,21 @@ pub fn apply_synced_preference(
         for id in existing {
             file.set_key_binding(&id, None);
         }
+        let mut elsewhere = serde_json::Map::new();
         if let serde_json::Value::Object(map) = value {
+            let os = dr_shell::settings::v1::this_os();
             for (id, v) in map {
+                let Some(s) = v.as_str() else { continue };
                 // A key another command has here (one the settings page would
                 // not take either) would leave that command without its key.
-                if let Some(s) = v.as_str()
-                    && dr_shell::keymap::conflict(id, s, dr_shell::settings::v1::this_os(), map)
-                        .is_none()
-                {
+                if dr_shell::keymap::conflict(id, s, os, map).is_none() {
                     file.set_key_binding(id, Some(s));
+                } else {
+                    elsewhere.insert(id.clone(), v.clone());
                 }
             }
         }
+        file.set_key_bindings_elsewhere(elsewhere);
         return true;
     }
     // `null` is the default of a key that has no stored value (the interface
@@ -2564,6 +2577,30 @@ mod tests {
         let keys = on_computer.key_bindings();
         assert_eq!(keys.get("goBack"), None);
         assert_eq!(keys["goForward"], "alt-secondary-k");
+
+        // X-w1-6: it is the account's all the same. Another shortcut set here
+        // is sent with it, and only one of its own takes its place.
+        let sent = |file: &SettingsFile| read_synced_preference(file, KEY_BINDINGS).unwrap();
+        on_computer.set_key_binding("goForward", Some("alt-secondary-j"));
+        assert_eq!(
+            sent(&on_computer),
+            json!({"goBack": "secondary-w", "goForward": "alt-secondary-j"})
+        );
+        on_computer.set_key_binding("goBack", Some("alt-secondary-h"));
+        on_computer.set_key_binding("goBack", None);
+        assert_eq!(
+            sent(&on_computer),
+            json!({"goForward": "alt-secondary-j"}),
+            "put back here, it is put back"
+        );
+        apply_synced_preference(
+            &mut on_computer,
+            KEY_BINDINGS,
+            &json!({"goBack": "secondary-w"}),
+        );
+        assert_eq!(sent(&on_computer), json!({"goBack": "secondary-w"}));
+        on_computer.reset_key_bindings();
+        assert_eq!(sent(&on_computer), json!({}));
     }
 
     /// M37 over a bag a 0.1 client filled (its key names, `preference-fields.ts`):
