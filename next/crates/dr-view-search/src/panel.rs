@@ -692,11 +692,16 @@ impl Render for SearchPanel {
                         }
                         Line::Hit(g, r) => {
                             let hit = &groups[g].rows[r];
-                            let text: SharedString = hit.snippet.clone().into();
-                            let lit = if hit.highlight.is_empty() {
+                            let (text, found) = if phone {
+                                model::near(&hit.snippet, &hit.highlight)
+                            } else {
+                                (hit.snippet.clone(), hit.highlight.clone())
+                            };
+                            let text: SharedString = text.into();
+                            let lit = if found.is_empty() {
                                 Vec::new()
                             } else {
-                                vec![(hit.highlight.clone(), hit_style)]
+                                vec![(found, hit_style)]
                             };
                             row.text_color(p.ink(2).solid())
                                 .child(div().flex_none().w(px(m::ICON)).h(px(1.0)))

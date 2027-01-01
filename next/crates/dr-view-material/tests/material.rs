@@ -1234,6 +1234,40 @@ fn on_a_phone_the_comments_stand_under_the_picture(cx: &mut TestAppContext) {
     assert!(list.top() >= px(origin.1 + frame.y + frame.h));
 }
 
+/// On a phone the title stands under the system's line like any page's, and
+/// the picture's tools under the round × at the paper's corner (the author's
+/// clock and the × lay over them, X-r4p-8).
+#[gpui::test]
+fn on_a_phone_the_title_stands_under_the_clock(cx: &mut TestAppContext) {
+    let e = env();
+    let id = material(
+        &e,
+        "image",
+        "海岸图",
+        dr_testkit::media::png(640, 400),
+        (640, 400),
+    );
+    let (_page, mut cx) = open(cx, &e, &id);
+    let cx = &mut cx;
+    const CLOCK: f32 = 62.0;
+    cx.update(|_, cx| {
+        dr_ui::touch::set_phone(true, cx);
+        dr_ui::touch::set_room(CLOCK, 90.0, 34.0, cx);
+    });
+    cx.simulate_resize(size(px(440.0), px(956.0)));
+    draw(cx);
+    draw(cx);
+    let title = cx.debug_bounds("material-title").expect("the title");
+    assert_eq!(
+        title.top(),
+        px(CLOCK + dr_shell::v3::page::PHONE_TOP),
+        "where every page's begins"
+    );
+    let tools = cx.debug_bounds("material-tools").expect("the tools");
+    let close = CLOCK + dr_shell::workspace::phone::CLOSE_FOOT;
+    assert!(tools.top() >= px(close), "{} under {close}", tools.top());
+}
+
 /// SYN-021: what is about to be shown is looked at, and a picture whose file
 /// was not the one recorded is shown again once the right one is back: in
 /// the viewer and as the library's thumbnail.
