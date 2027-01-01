@@ -124,6 +124,23 @@ pub fn drag_region(el: Stateful<gpui::Div>, cx: &mut Context<Workspace>) -> Stat
     }))
 }
 
+/// The strip over Settings that moves the window: the top of its content,
+/// where nothing stands. Settings covers the strips under it, and the top of
+/// its rail has the way back (X-w1-10).
+pub fn settings_drag_strip(cx: &mut Context<Workspace>) -> Stateful<gpui::Div> {
+    drag_region(
+        div()
+            .id("settings-drag-strip")
+            .debug_selector(|| "settings-drag-strip".into())
+            .absolute()
+            .top_0()
+            .left(px(dr_ui::tokens::menu::WIDTH_STANDARD))
+            .right_0()
+            .h(px(TITLEBAR_HEIGHT)),
+        cx,
+    )
+}
+
 /// A control (or a row of them) on a strip that moves the window keeps its
 /// presses (the author, 2026-12-06: 「双击顶部药丸会穿透到MacOS窗口的双击动作」):
 /// a double click on it does only what it does, never what a double click
@@ -853,7 +870,14 @@ fn caption_tray(window: &mut Window, cx: &mut App) -> gpui::Div {
         div()
             .id(id)
             .window_control_area(area)
-            .child(IconButton::new(id, icon).label(label.clone()).in_tray())
+            // The system says what its own buttons do when the pointer
+            // rests on them; ours would be a second one (X-w1-9).
+            .child(
+                IconButton::new(id, icon)
+                    .label(label.clone())
+                    .no_tooltip()
+                    .in_tray(),
+            )
     };
     let top = (TITLEBAR_HEIGHT - g::ROUND) / 2.0 - g::TRAY_PADDING;
     let tray = glass::glass_box(
