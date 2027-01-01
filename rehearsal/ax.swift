@@ -24,6 +24,12 @@ func walk(_ e: AXUIElement, _ depth: Int, _ see: (AXUIElement, Int) -> Bool) -> 
     guard depth < 40, let kids = value(e, "AXChildren") as? [AXUIElement] else { return false }
     return kids.contains { walk($0, depth + 1, see) }
 }
+func frame(_ e: AXUIElement) -> CGRect {
+    var at = CGPoint.zero, size = CGSize.zero
+    if let p = value(e, "AXPosition") { AXValueGetValue(p as! AXValue, .cgPoint, &at) }
+    if let s = value(e, "AXSize") { AXValueGetValue(s as! AXValue, .cgSize, &size) }
+    return CGRect(origin: at, size: size)
+}
 // 屏幕锁着时系统把 App 自己当窗口交出来
 func windows() -> [AXUIElement] { (value(app, "AXWindows") as? [AXUIElement] ?? []).filter { text($0, "AXRole") == "AXWindow" } }
 switch args[1] {
@@ -33,10 +39,8 @@ case "tree":
     Thread.sleep(forTimeInterval: 1.5)
     for w in windows() {
         _ = walk(w, 0) { e, depth in
-            var at = CGPoint.zero, size = CGSize.zero
-            if let p = value(e, "AXPosition") { AXValueGetValue(p as! AXValue, .cgPoint, &at) }
-            if let s = value(e, "AXSize") { AXValueGetValue(s as! AXValue, .cgSize, &size) }
-            print(String(repeating: " ", count: depth) + text(e, "AXRole") + " «" + names(e).prefix(80) + "» \(Int(at.x)),\(Int(at.y)) \(Int(size.width))x\(Int(size.height))")
+            let f = frame(e)
+            print(String(repeating: " ", count: depth) + text(e, "AXRole") + " «" + names(e).prefix(80) + "» \(Int(f.minX)),\(Int(f.minY)) \(Int(f.width))x\(Int(f.height))")
             return false
         }
     }
@@ -44,10 +48,13 @@ case "press":
     guard args.count > 2 else { fail("press what") }
     let until = Date().addingTimeInterval(args.count > 3 ? Double(args[3])! : 10)
     repeat {
-        // 对话框画在最后：同名的按最后一个
+        // 对话框画在最后：同名的按最后一个。窗口外面的按不着（App 把「按下」当成在它中央点一下）
         var found: AXUIElement?
         for w in windows() {
+            let shown = frame(w)
             _ = walk(w, 0) { e, _ in
+                let own = frame(e)
+                guard shown.contains(CGPoint(x: own.midX, y: own.midY)) else { return false }
                 var actions: CFArray?
                 if names(e).contains(args[2]), AXUIElementCopyActionNames(e, &actions) == .success, (actions as? [String])?.contains("AXPress") == true { found = e }
                 return false

@@ -343,8 +343,10 @@ jobs:
           source "$RUNNER_TEMP/h.sh"
           start_new probe-2; sleep 20; shot 06-second-launch
           if [ "$UI_LANG" = en ] && [ "$UI" = yes ]; then
-            press 'Pride and Prejudice (Sample)' 5 || echo '没点开书' >> "$EV/notes.txt"
+            press 'Pride and Prejudice (Sample)' 5 || die '书架上按不到导入的书'
             sleep 8; shot 06b-english-book; ax tree > "$EV/tree-book.txt" 2>&1 || true
+            if grep -q 'Writing heatmap' "$EV/tree-book.txt"; then die '按了书，还停在书架'; fi
+            ok '英文界面里打开了导入的书'
           fi
           test "$(grep -rh 'the import offers itself, once' "$LOGS" | wc -l | tr -d ' ')" -le 1 || die '导入又弹了一次'
           open 'drifting://e2e'; sleep 5
@@ -359,6 +361,10 @@ jobs:
             else die '0.1 的外部 Agent 连接连不上'; fi
           fi
           quit
+          if [ "$UI" = yes ]; then
+            python3 -I rehearsal/own_samples.py "$OWN" > "$EV/own-samples.txt" || die '新书库里混进了自带的示例书'
+            ok '新书库里只有导入的书，没有自带的示例书'
+          fi
 
       - name: Assert what the machine looks like
         run: |
@@ -638,6 +644,10 @@ jobs:
           Assert-OneCopy '点 drifting: 链接没有多开一个'
           Assert (@(Select-String -Path "$Own\logs\*" -Pattern 'the import offers itself, once').Count -le 1) '第二次打开不再弹导入'
           Stop-Drifting $p.Id; [void]$p.WaitForExit(20000)
+          if ($env:UI -eq 'True') {
+            python -X utf8 -I rehearsal\own_samples.py $Own | Set-Content "$env:EV\own-samples.txt"
+            Assert ($LASTEXITCODE -eq 0) '新书库里只有导入的书，没有自带的示例书'
+          }
 
       - name: What the other chapters add
         run: if (Test-Path rehearsal\extra-windows.ps1) { . .\rehearsal\windows.ps1; . .\rehearsal\extra-windows.ps1 }
