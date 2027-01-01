@@ -397,6 +397,12 @@ public class GpuiActivity extends NativeActivity {
          * when the text changed outside its own edits. A window that moved over the same text is
          * not a change: the mirror takes it, and a new base or selection is reported with
          * {@code updateSelection}. A selection that moved outside the mirror is reported the same way.
+         *
+         * <p>Both end a composition: the framework finishes it at a restart, and keyboards do when
+         * their text turns up at another offset. The letters typed so far would stay in the field.
+         * So when another device or the Agent writes in the field while the keyboard composes, the
+         * mirror stays as the keyboard saw it and only its place in the document moves. The first
+         * state without that composition brings the rest.
          */
         void applyState(long nextSession, long seq, String text, int[] state) {
             boolean fieldChanged = nextSession != session;
@@ -406,8 +412,13 @@ public class GpuiActivity extends NativeActivity {
             int oldComposeStart = composeStart;
             int oldComposeEnd = composeEnd;
             int oldBase = base;
-            boolean textChanged = textDiffers(state[0], text);
+            boolean textChanged = textDiffers(state, text);
             boolean editorChanged = state[5] != inputType || state[6] != imeOptions;
+            if (!fieldChanged && composesAsBefore(text, state)
+                    && (state[3] != composeStart || editorChanged || textChanged)) {
+                base = state[0] + state[3] - composeStart;
+                return;
+            }
             session = nextSession;
             base = state[0];
             inputType = state[5];
@@ -434,19 +445,43 @@ public class GpuiActivity extends NativeActivity {
             }
         }
 
+        /** Whether the pushed state has the mirror's composing text, and the caret where it is in it. */
+        private boolean composesAsBefore(String text, int[] state) {
+            return composeStart >= 0 && state[3] >= 0 && state[4] <= text.length()
+                    && state[1] - state[3] == selectionStart() - composeStart
+                    && state[2] - state[3] == selectionEnd() - composeStart
+                    && mirror.subSequence(composeStart, composeEnd).toString()
+                            .equals(text.substring(state[3], state[4]));
+        }
+
         /**
          * Whether the pushed text differs from the mirror over the text that both cover. The
          * mirror holds the text around the selection, so the window moves as the caret does, and
          * a push after one of the keyboard's own edits covers a shifted range of the same text.
          * Only the shared range is compared: it is the text the keyboard saw, and a change there
-         * is one its edits do not explain. Two windows that share no text differ unless both are empty.
+         * is one its edits do not explain.
+         *
+         * <p>The two are laid over each other by their document offsets, which fits a caret that
+         * moved, and by what is typed at, which fits text that came or went further up (another
+         * device, the Agent): the offsets moved then, and what the keyboard sees did not. Either
+         * fit is the same text.
          */
-        private boolean textDiffers(int nextBase, String text) {
-            int start = Math.max(base, nextBase);
-            int end = Math.min(base + mirror.length(), nextBase + text.length());
-            if (start >= end) return mirror.length() != 0 || !text.isEmpty();
-            return !mirror.subSequence(start - base, end - base).toString()
-                    .equals(text.substring(start - nextBase, end - nextBase));
+        private boolean textDiffers(int[] state, String text) {
+            if (sameText(state[0] - base, text)) return false;
+            int typedAt = composeStart >= 0 ? composeStart : selectionStart();
+            return !sameText(typedAt - (state[3] >= 0 ? state[3] : state[1]), text);
+        }
+
+        /**
+         * Whether {@code text}, laid over the mirror from its offset {@code at}, is the same
+         * where both have text. Two that share no text differ unless both are empty.
+         */
+        private boolean sameText(int at, String text) {
+            int start = Math.max(0, at);
+            int end = Math.min(mirror.length(), at + text.length());
+            if (start >= end) return mirror.length() == 0 && text.isEmpty();
+            return mirror.subSequence(start, end).toString()
+                    .equals(text.substring(start - at, end - at));
         }
 
         /**
