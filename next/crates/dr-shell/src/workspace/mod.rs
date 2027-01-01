@@ -2651,6 +2651,18 @@ impl Workspace {
             cx.listener(|ws, _: &SendFeedback, window, cx| ws.open_feedback(None, window, cx)),
         )
         .on_action(cx.listener(|ws, _: &Dismiss, window, cx| {
+            // On a phone a card or a page over the screen knows the system's
+            // Back. It is asked once this is done: closing may need the
+            // workspace.
+            if ws.is_phone() {
+                let ws = cx.entity();
+                window.defer(cx, move |window, cx| {
+                    if !dr_ui::touch::back(window, cx) {
+                        ws.update(cx, |ws, cx| ws.dismiss(window, cx));
+                    }
+                });
+                return;
+            }
             if !ws.dismiss(window, cx) {
                 cx.propagate();
             }

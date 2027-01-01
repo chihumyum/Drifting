@@ -783,6 +783,23 @@ fn back(view: &Entity<Shell>, cx: &mut VisualTestContext) -> bool {
     stays
 }
 
+/// Esc on a keyboard connected to the phone closes what Back closes: a card,
+/// a page over the screen (X-r4c-8).
+#[gpui::test]
+fn esc_closes_the_card_over_the_paper(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    let chapters = chapters(&view, cx);
+    show(&view, cx, &chapters[0]);
+    let more = bounds(cx, "phone-more").center();
+    tap(cx, more);
+    assert!(seen(cx, "phone-page-card-card").is_some());
+    cx.simulate_keystrokes("escape");
+    pump(cx);
+    assert!(seen(cx, "phone-page-card-card").is_none());
+    assert_eq!(front(&view, cx), Some(chapters[0].key()));
+}
+
 /// A card first, then what is over the paper, a filled panel by way of its
 /// half; with the paper alone there is nothing left to close.
 #[gpui::test]
