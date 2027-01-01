@@ -154,6 +154,12 @@ fn prepare(device: &Device, old: &common::Old) -> Destination {
 /// The app takes the device's library (no other handle stays open: a swap
 /// closes it) and its account service.
 fn install(cx: &mut TestAppContext, ws: Library, account: Arc<AccountService>) {
+    install_with(cx, ws, |cx| {
+        cx.set_global(dr_view_account::Service::with_service(account))
+    });
+}
+
+fn install_with(cx: &mut TestAppContext, ws: Library, account: impl FnOnce(&mut gpui::App)) {
     cx.executor().allow_parking();
     cx.update(|cx| {
         dr_shell::init(
@@ -172,7 +178,7 @@ fn install(cx: &mut TestAppContext, ws: Library, account: Arc<AccountService>) {
             cx,
         );
         dr_shell::Strings::install(dr_i18n::Locale::ZhCn, cx);
-        cx.set_global(dr_view_account::Service::with_service(account));
+        account(cx);
         dr_view_shelf::init(cx);
         dr_view_import::init(cx);
     });
@@ -540,6 +546,109 @@ fn signed_in_the_import_offers_itself_once_the_server_says_the_account_has_nothi
     assert_eq!(registry_bytes(&data), registry_before);
     assert_eq!(server.stored_object_count(), 0);
     assert!(active(cx).library().docs(None, None).unwrap().is_empty());
+}
+
+/// 0.1 is upgraded while signed in: the first sync that comes through has
+/// the App write the two samples, just when the import asks whether the
+/// account has anything. Half a sample is nothing either.
+#[gpui::test]
+fn samples_half_written_do_not_stop_the_import(cx: &mut TestAppContext) {
+    let server = FakeSyncServer::start(TOKEN);
+    let device = Device::signed_in(&server);
+    let base = v1_folder_of_the_account();
+    let old = common::build_v3(true);
+    // As the App writes one: all of it is stored, and not yet held.
+    let sample = dr_samples::v3::a_q(&Default::default()).unwrap();
+    let (lib, book) = (device.ws.library(), sample.book_id().as_str());
+    let claim = serde_json::json!({ "status": "creating", "recipe": dr_samples::RECIPE,
+        "books": dr_samples::book_ids(), "attempts": 1, "token": "this-attempt" });
+    let (scope, key) = (dr_samples::MARKER_SCOPE, dr_samples::MARKER_KEY);
+    lib.local_set(scope, key, &claim.to_string(), None).unwrap();
+    lib.local_set(dr_samples::OWNER_SCOPE, book, "this-attempt", Some(book))
+        .unwrap();
+    lib.begin_book(book).unwrap();
+    dr_samples::v3::write_book(lib, &sample).unwrap();
+    assert!(lib.is_unfinished_book(book).unwrap());
+    let Device {
+        data: _data,
+        account,
+        ws,
+    } = device;
+    install(cx, ws, account);
+    look_in(cx, base.path());
+
+    let (_view, cx) = cx.add_window_view(Workspace::new);
+    cx.run_until_parked();
+    assert!(matches!(state(cx), State::Found(_)), "{:?}", state(cx));
+    assert!(offered(cx));
+
+    configure(cx, &old.root);
+    assert!(matches!(state(cx), State::Ready(_)), "{:?}", state(cx));
+    start(cx);
+    let done = settled(cx);
+    assert!(matches!(done, State::Done(_)), "{done:?}");
+    let books = active(cx).library().docs(None, Some("book")).unwrap();
+    assert_eq!(books.len(), 1, "0.1's alone");
+    assert_eq!(books[0].doc_id, format!("book:{}", common::BOOK));
+}
+
+/// The imported library takes over while the samples are still to be written
+/// into the one it replaces: it waits for them, and leaves them there.
+#[gpui::test]
+fn the_imported_library_waits_for_the_samples_being_written(cx: &mut TestAppContext) {
+    let server = FakeSyncServer::start(TOKEN);
+    let device = Device::signed_in(&server);
+    let first = device.root();
+    let old = common::build_v3(true);
+    sync(&device.ws, &server);
+    let imported = dr_view_import::reimport::import_for(
+        prepare(&device, &old),
+        VERSION,
+        Accept::NOTHING,
+        Cancel::default(),
+        Some(&device.check(&server)),
+        &mut |_| {},
+    )
+    .unwrap();
+    let ResultOfImport::Imported { job, .. } = imported else {
+        panic!("not imported")
+    };
+    let job = *job;
+    let Device { data, account, ws } = device;
+    cx.executor().allow_parking();
+    install_with(cx, ws, |cx| {
+        dr_view_account::init(dr_view_account::Service::with_service(account), cx);
+    });
+    let (said, taken_over) = std::sync::mpsc::channel();
+    cx.update(|cx| {
+        assert!(dr_view_account::seed_account_samples(cx));
+        let (open, commit) = (job.clone(), job.clone());
+        dr_shell::library::replace_with_commit(
+            cx,
+            move |old, options| open.open_target(old, options),
+            move |ws| commit.commit_selection(ws),
+            move |result, _| said.send(result).unwrap(),
+        );
+    });
+    let end = Instant::now() + Duration::from_secs(300);
+    let result = loop {
+        cx.run_until_parked();
+        if let Ok(result) = taken_over.try_recv() {
+            break result;
+        }
+        assert!(Instant::now() < end, "the library never took over");
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    result.unwrap();
+    let now = cx.update(|cx| cx.global::<Services>().library.clone().unwrap());
+    assert_eq!(now.library().paths().root, job.target());
+    let books = now.library().docs(None, Some("book")).unwrap();
+    assert_eq!(books.len(), 1, "0.1's alone");
+
+    // Both were written, whole, before it was closed.
+    let left = open(data.path(), &first);
+    assert_eq!(left.library().held_books().unwrap().len(), 2);
+    left.close();
 }
 
 #[gpui::test]

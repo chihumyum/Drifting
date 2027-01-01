@@ -332,6 +332,9 @@ fn bring_unsynced(
     target: &Library,
 ) -> Result<(), String> {
     let old = Library::open(old, options).map_err(|e| e.to_string())?;
+    // As wherever the App opens a library: a sample that was still being
+    // written goes, however much of it is stored.
+    dr_samples::clear_interrupted(&old);
     // One the author wrote in just now is theirs, and comes.
     let samples = dr_samples::settle_account_samples(&old, None);
     let brought = (|| -> dr_store::Result<()> {
@@ -578,18 +581,34 @@ fn unasked(e: dr_sync::SyncError) -> Refusal {
 
 /// Whether `library` holds nothing at all: an account's library is imported
 /// into only then (books in Recently Deleted and books kept only on this
-/// device count as something). The samples the App put there, as long as the
-/// author did nothing to them (`dr_samples::settle_account_samples`), are nothing: the
-/// account has none of them, and the import leaves them behind.
+/// device count as something). The samples the App puts there are nothing as
+/// long as the author did nothing to them, also while they are still being
+/// written (`dr_samples::settle_account_samples`): the account has none of
+/// them, and the import leaves them behind.
 pub fn library_is_empty(library: &dr_workspace::Workspace) -> Result<bool, String> {
     let library = library.library();
-    let held = library.held_books().map_err(|e| e.to_string())?;
-    let docs = library.docs(None, None).map_err(|e| e.to_string())?;
-    Ok(docs.iter().all(|doc| {
-        doc.book_id
-            .as_ref()
-            .is_some_and(|book| held.iter().any(|h| h.book_id == *book))
-    }))
+    let mut books = BTreeSet::new();
+    for doc in library.docs(None, None).map_err(|e| e.to_string())? {
+        match doc.book_id {
+            Some(book) => books.insert(book),
+            None => return Ok(false),
+        };
+    }
+    // A sample is written first and held then: asked in this order, one that
+    // becomes whole in between is known either way.
+    for book in books.clone() {
+        if dr_samples::is_sample(&book)
+            && library
+                .is_unfinished_book(&book)
+                .map_err(|e| e.to_string())?
+        {
+            books.remove(&book);
+        }
+    }
+    for held in library.held_books().map_err(|e| e.to_string())? {
+        books.remove(&held.book_id);
+    }
+    Ok(books.is_empty())
 }
 
 /// [`import_for`] a local library: an account's import needs its check.
@@ -747,6 +766,42 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    /// Only a sample being written is nothing: another book that is not whole
+    /// yet is the author's.
+    #[test]
+    fn half_a_sample_is_nothing_and_half_a_book_is_something() {
+        let dir = tempfile::tempdir().unwrap();
+        let (old, target) = (dir.path().join("old"), dir.path().join("target"));
+        let ws = Workspace::open_dir(&old, "test").unwrap();
+        assert!(library_is_empty(&ws).unwrap());
+        // As the App writes one: all of it is stored, and not yet held.
+        let sample = dr_samples::v3::a_q(&MappingChoices::default()).unwrap();
+        let (lib, book) = (ws.library(), sample.book_id().as_str());
+        let claim = serde_json::json!({ "status": "creating", "recipe": dr_samples::RECIPE,
+            "books": dr_samples::book_ids(), "attempts": 1, "token": "this-attempt" });
+        let (scope, key) = (dr_samples::MARKER_SCOPE, dr_samples::MARKER_KEY);
+        lib.local_set(scope, key, &claim.to_string(), None).unwrap();
+        lib.local_set(dr_samples::OWNER_SCOPE, book, "this-attempt", Some(book))
+            .unwrap();
+        lib.begin_book(book).unwrap();
+        dr_samples::v3::write_book(lib, &sample).unwrap();
+        assert!(library_is_empty(&ws).unwrap());
+
+        let coming = dr_model::id::BookId::new_v7().to_string();
+        ws.library().begin_book(&coming).unwrap();
+        let doc = format!("book:{coming}");
+        ws.library().register(&doc, "book", Some(&coming)).unwrap();
+        assert!(!library_is_empty(&ws).unwrap());
+        ws.shutdown().unwrap();
+
+        // The App stopped there: neither half comes along.
+        let ws = Workspace::open_dir(&target, "test").unwrap();
+        let options = dr_workspace::library_options("test");
+        bring_unsynced(&old, options, ws.library()).unwrap();
+        assert!(ws.library().docs(None, None).unwrap().is_empty());
+        ws.close();
+    }
 
     /// The author wrote in a built-in sample while an import ran, and 0.1's
     /// own copy of it came with the import: both are there afterwards, each

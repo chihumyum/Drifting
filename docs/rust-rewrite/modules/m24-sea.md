@@ -36,12 +36,12 @@
 2027-01-01，作者试「通过 Apple 登录」时说「登录之后好像没有初始的那些样书」，问过以后答「可以，就这么做吧」。
 
 - **什么时候写。** 账号的书库第一次同步完整走完，而且服务端两条记录都读到了头、里面从来没有过东西（删除记录也算有过，这个版本看不懂、先放在一边的也算）：`dr_sync::account_ever_held_anything`。答不上来（没连上、暂停着）就先不写，下一次同步成功再问。由 `dr-app` 的 `settle_samples` 在同步成功后调 `dr_view_account::seed_account_samples`，同一个书库一次启动只问一次；库里的标记照旧保证只写一次。
-- **没动过就只留在这台设备上。** 两本写进账号书库时带着「没人动过」的记号（`Library::hold_book`，`local_book` 表里的 `held`）：同步的几张单子都不列它，不占账号的空间，服务端仍然是一个空账号。这样 0.1 的书照样能导进这个账号（导入只放进什么都没有的账号；`library_is_empty` 不把带记号的算作东西，导入后也不带它们走）。导入进行时动过的那本会跟着过去；0.1 那边也有同一本时，两本都在。
+- **没动过就只留在这台设备上。** 两本写进账号书库时带着「没人动过」的记号（`Library::hold_book`，`local_book` 表里的 `held`）：同步的几张单子都不列它，不占账号的空间，服务端仍然是一个空账号。这样 0.1 的书照样能导进这个账号（导入只放进什么都没有的账号；`library_is_empty` 不把带记号的算作东西，导入后也不带它们走）。正写到一半的样书也不算：0.1 升级上来、登录着的人第一次打开，第一次同步一走完就开始写样书，导入框也正好在这时候问。切到导入好的书库之前先等样书写完（`before_release`），写到一半退出的那本，下次打开书库时清掉，把旧书库里的改动带过去之前也清一次，都不会带过去。导入进行时动过的那本会跟着过去；0.1 那边也有同一本时，两本都在。
 - **一动就是普通的书。** 每次同步的前后，`dr_samples::settle_account_samples` 看带记号的样书有没有变：改过字、移进最近删除、彻底删除，就去掉记号，整本（连同删除记录）开始同步。App 自己在后台写的（自动链接、退出时存的快照、空的说明正文）不算动过，判断和 `dr_samples::untouched` 一样。写进去那一刻每篇文档的版本记在库里，只读之后多出来的改动，不重新排版（重排两本在正式构建里要好几秒）。
 - **编号是这个书库自己的。** 本机书库里样书的 id 是固定的；账号书库里的每次另取一套，书和里面每篇文档都不和别的设备相同。两台设备可能是两种界面语言、两个版本，而 Loro 收到「同一个编号、内容不同」的改动会整篇拒收（`UsedOpID`），所以有差别的两份绝不能共用编号。书 id 的前 18 个字符不变，靠它认出是哪一本样书（`dr_samples::is_sample`）。
 - **几台设备。** 两台都在账号还空着时登录，各有一份没动过的。一台动过的那本到了另一台，另一台没动过的同一本就不留痕迹地撤掉，所以还是一本；在一台上彻底删掉，另一台没动过的那本也一起没了。正开着的先不撤，下一次同步再看。两台在互相知道之前都动过同一本，两本都留着，各是各写的。账号里一旦有了别的书，之后登录的设备就不再写样书。
 
-测试：`dr-app/src/sync/samples_tests.rs`（对着假服务端，真的同步）、`dr-samples/tests/built_in.rs` 的 `an_accounts_samples_are_syncs_once_somebody_did_something_to_them` 和 `two_accounts_libraries_share_no_document`、`dr-store/tests/local_book.rs` 的 `a_held_book_is_syncs_from_the_moment_it_is_released`；导入的两条在 `dr-view-import`：`tests/account.rs` 第一条、`reimport.rs` 的 `a_sample_written_in_during_the_import_comes_along_beside_01s`。
+测试：`dr-app/src/sync/samples_tests.rs`（对着假服务端，真的同步）、`dr-samples/tests/built_in.rs` 的 `an_accounts_samples_are_syncs_once_somebody_did_something_to_them` 和 `two_accounts_libraries_share_no_document`、`dr-store/tests/local_book.rs` 的 `a_held_book_is_syncs_from_the_moment_it_is_released`；导入的在 `dr-view-import`：`tests/account.rs` 第一条、`reimport.rs` 的 `a_sample_written_in_during_the_import_comes_along_beside_01s`；样书正写着时导入的三条：`tests/account.rs` 的 `samples_half_written_do_not_stop_the_import`、`the_imported_library_waits_for_the_samples_being_written`，`reimport.rs` 的 `half_a_sample_is_nothing_and_half_a_book_is_something`。
 
 ### 内置样书
 
