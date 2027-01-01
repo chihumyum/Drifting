@@ -17,6 +17,8 @@ mod first_frame;
 #[cfg(target_os = "ios")]
 mod frame_rate;
 #[cfg(target_os = "ios")]
+mod keyboard;
+#[cfg(target_os = "ios")]
 mod pinch;
 #[cfg(target_os = "ios")]
 mod text_menu;

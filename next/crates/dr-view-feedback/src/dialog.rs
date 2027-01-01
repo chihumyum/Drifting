@@ -34,6 +34,7 @@ use dr_ui::{
     fonts::Role,
     form,
     input::{
+        Takes,
         area::TextArea,
         field::{FieldEvent, TextField},
         tab_through,
@@ -127,6 +128,7 @@ impl FeedbackDialog {
             let mut field = TextField::new("feedback-contact", window, cx)
                 .small()
                 .tall()
+                .takes(Takes::Email)
                 .placeholder(contact_placeholder);
             if let Some(email) = account_email {
                 field.set_text(email, cx);

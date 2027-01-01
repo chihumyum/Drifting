@@ -663,7 +663,7 @@ impl Default for EditorInfo {
 impl EditorInfo {
     /// Maps GPUI's text input configuration onto the keyboard's input type and
     /// action. GPUI's configuration has no keyboard kinds (email, number,
-    /// password), so every field is plain text.
+    /// password), so every field is plain text but where the app says more.
     pub(super) fn for_configuration(configuration: &TextInputConfiguration) -> Self {
         let mut input_type = TYPE_CLASS_TEXT;
         input_type |= match configuration.autocapitalize {
@@ -692,7 +692,7 @@ impl EditorInfo {
             TextInputAction::Send => (IME_ACTION_SEND, 0),
         };
         Self {
-            input_type,
+            input_type: crate::keyboard::input_type(configuration, input_type),
             ime_options: action | flags | IME_FLAG_NO_EXTRACT_UI,
         }
     }

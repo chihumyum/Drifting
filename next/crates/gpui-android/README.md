@@ -30,6 +30,9 @@ And what it does more:
 - `src/pinch.rs`, and where `window.rs` and `events.rs` ask it: two fingers
   are GPUI's `PinchEvent`. Android's `NativeActivity` gives touches to native
   code alone, so nothing outside the backend can read them.
+- `src/keyboard.rs`, and where `text_input.rs` asks it: the app says which
+  input is an address or a number, and the system brings up the keyboard for
+  it.
 - `src/pace.rs`, and where `application.rs` and `window.rs` ask it: a window
   with nothing to draw is asked for a frame ten times a second instead of at
   every vsync.

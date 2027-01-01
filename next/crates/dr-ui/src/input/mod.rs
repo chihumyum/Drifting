@@ -9,6 +9,7 @@ pub mod field;
 mod hint;
 pub mod ime;
 mod menu;
+mod takes;
 
 use gpui::{FocusHandle, InteractiveElement};
 
@@ -19,6 +20,7 @@ pub use hint::Hint;
 pub use ime::{
     Graphemes, set_discard_marked_text, set_pointer_press_in_flight, set_window_has_keyboard,
 };
+pub use takes::Takes;
 
 /// Tab goes from one of `stops` to the next and ⇧Tab to the one before, round
 /// and round, while one of them has the keyboard: the fields of a form, in

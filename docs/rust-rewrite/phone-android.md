@@ -136,7 +136,7 @@ DRIFTING_SENTRY_DSN="$(gh variable get DRIFTING_SENTRY_DSN)" script/bundle-andro
 
 | 文件 | 做什么 |
 | --- | --- |
-| `src/app.rs` | 入口 `android_main`。先把 `HOME`、`XDG_DATA_HOME`、`TMPDIR` 指到应用自己的文件夹，再照 iPhone 的顺序启动；离开前台和进后台时把攒着的都写完（`save_when_put_away`，同 iPhone） |
+| `src/app.rs` | 入口 `android_main`。先把 `HOME`、`XDG_DATA_HOME`、`TMPDIR` 指到应用自己的文件夹，再照 iPhone 的顺序启动；离开前台和进后台时把攒着的都写完（`save_when_put_away`，同 iPhone）；告诉后端哪一格要带 @ 的键盘、哪一格要数字键盘（`gpui_android::choose_keyboards`，同 iPhone） |
 | `src/fonts.rs` | 字体直接从 APK 里映射，不解出来；多带一份点阵表情 |
 | `src/activity.rs` | 和 Java 那边互相叫：返回键、状态栏的墨色、证书校验、打开应用的链接、上次怎么结束的 |
 | `src/files.rs` | 选文件、选文件夹、分享、存到文件（`dr_ui::files` 的那一套，和 iPhone 同一个入口） |

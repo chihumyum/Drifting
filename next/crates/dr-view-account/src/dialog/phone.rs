@@ -191,14 +191,28 @@ impl AuthDialog {
         let pages = self.phone_pages();
         let front = self.front();
         let fields = self.fields_of(front);
-        // A code's page takes the keys as it comes.
+        // A code's page takes the keys as it comes; any other goes on with
+        // them when a field of the page before it had them.
         if self.page_in_front != Some(front) {
             self.page_in_front = Some(front);
-            if front.has_code()
-                && let Some(field) = fields.first()
-            {
-                let field = field.read(cx).focus_handle(cx);
-                window.focus(&field, cx);
+            let has_keys = |f: &Entity<TextField>| f.read(cx).focus_handle(cx).is_focused(window);
+            let left_behind = !fields.iter().any(has_keys)
+                && [
+                    &self.pen_name,
+                    &self.email,
+                    &self.password,
+                    &self.confirm_password,
+                    &self.otp,
+                ]
+                .into_iter()
+                .any(has_keys);
+            match fields.first() {
+                Some(field) if front.has_code() || left_behind => {
+                    let field = field.read(cx).focus_handle(cx);
+                    window.focus(&field, cx);
+                }
+                None if left_behind => window.blur(cx),
+                _ => {}
             }
         }
         let focused = fields
