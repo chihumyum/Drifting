@@ -68,6 +68,23 @@ fn remove_kv(map: &LoroMap, list: &str, id: &KvEntryId) -> Result<()> {
     Ok(())
 }
 
+/// One field of a template's fields module, each setting on its own.
+fn put_field_def(map: &LoroMap, f: &FieldDef) -> Result<()> {
+    set(map, "name", f.name.as_str())?;
+    set(map, "field_type", &f.field_type)?;
+    let options: Vec<LoroValue> = f.options.iter().map(|o| o.as_str().into()).collect();
+    map.insert("options", LoroValue::List(options.into()))?;
+    set(map, "target_template", f.target_template.as_ref())?;
+    match &f.default_value {
+        Some(v) if !matches!(v, FieldValue::Null) => {
+            map.insert("default_value", encode_field_value(v))?;
+        }
+        _ if map.get("default_value").is_some() => map.delete("default_value")?,
+        _ => {}
+    }
+    set(map, "pos", f.pos.as_ref())
+}
+
 fn put_anchor(map: &LoroMap, key: &str, a: Option<&Anchor>) -> Result<()> {
     match a {
         Some(a) => {
@@ -450,41 +467,20 @@ impl TemplateWriterV3 {
         set(&cfg, "default_cols", spec.config.default_cols as i64)?;
         set(&cfg, "arrangement", spec.config.arrangement.as_ref())?;
         set(&cfg, "module", spec.config.module.as_ref())?;
-        let defs_list: Vec<LoroValue> = spec
-            .config
-            .defs
-            .iter()
-            .map(|f| {
-                let opts = LoroValue::List(
-                    f.options
-                        .iter()
-                        .map(|o| LoroValue::from(o.as_str()))
-                        .collect::<Vec<_>>()
-                        .into(),
-                );
-                let mut pairs: Vec<(String, LoroValue)> = vec![
-                    ("id".into(), f.id.as_str().into()),
-                    ("name".into(), f.name.as_str().into()),
-                    ("field_type".into(), f.field_type.as_str().into()),
-                    ("options".into(), opts),
-                ];
-                if let Some(tt) = &f.target_template {
-                    pairs.push(("target_template".into(), tt.as_str().into()));
+        // One record per field, as `initial_kv` below: two devices changing
+        // different fields of one template both keep what they changed.
+        let fields = &spec.config.defs;
+        if !fields.is_empty() || cfg.get("defs").is_some() {
+            let defs = nested_over(&cfg, "defs")?;
+            for k in defs.keys() {
+                if !fields.iter().any(|f| f.id.as_str() == &*k) {
+                    defs.delete(&k)?;
                 }
-                if let Some(dv) = f
-                    .default_value
-                    .as_ref()
-                    .filter(|v| !matches!(v, FieldValue::Null))
-                {
-                    pairs.push(("default_value".into(), encode_field_value(dv)));
-                }
-                if let Some(pos) = &f.pos {
-                    pairs.push(("pos".into(), pos.as_str().into()));
-                }
-                LoroValue::Map(pairs.into())
-            })
-            .collect();
-        cfg.insert("defs", LoroValue::List(defs_list.into()))?;
+            }
+            for f in fields {
+                put_field_def(&nested_over(&defs, &f.id)?, f)?;
+            }
+        }
         let init_kv = cfg.nested("initial_kv")?;
         for k in init_kv.keys() {
             if !spec
@@ -2431,6 +2427,15 @@ fn nested_of(parent: &LoroMap, key: &str) -> Option<LoroMap> {
     }
 }
 
+/// The map under `key`, in place of a plain value there: a template's field
+/// list was one list before each field became a record of its own.
+fn nested_over(parent: &LoroMap, key: &str) -> Result<LoroMap> {
+    if let Some(loro::ValueOrContainer::Value(_)) = parent.get(key) {
+        parent.delete(key)?;
+    }
+    parent.nested(key)
+}
+
 /// The version restored has no map under `key`: the one there is emptied and
 /// stays ([`empty`]). Anything else under it is taken away.
 fn empty_nested(parent: &LoroMap, key: &str) -> Result<()> {
@@ -2458,12 +2463,7 @@ fn restore_raw_field(parent: &LoroMap, key: &str, value: Option<&LoroValue>) -> 
         Some(LoroValue::Map(want)) => {
             let map = match parent.get(key) {
                 Some(ValueOrContainer::Container(Container::Map(map))) => map,
-                old => {
-                    if old.is_some() {
-                        parent.delete(key)?;
-                    }
-                    parent.nested(key)?
-                }
+                _ => nested_over(parent, key)?,
             };
             let keys: Vec<_> = map.keys().map(|k| k.to_string()).collect();
             for key in keys {
@@ -2519,7 +2519,7 @@ fn sync_record_with_values(
                 if entry.contains_key("t") && entry.contains_key("v") {
                     sub.insert(k, v.clone())?;
                 } else {
-                    let e = sub.nested(k)?;
+                    let e = nested_over(sub, k)?;
                     sync_nested_map(&e, entry)?;
                 }
             }
