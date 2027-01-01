@@ -521,6 +521,10 @@ pub struct ElementOverview {
     /// On a phone the canvas opens fitted to its width, wherever it was
     /// left: it has been, once its window was measured.
     fitted: bool,
+    /// Elsewhere the pan and zoom that last had all the islands in the
+    /// middle: until the author moves from there, they stay in the middle
+    /// while the canvas grows (its column slides open).
+    whole: Option<(Point<f32>, f32)>,
 
     // Canonical v3 relations, shared legend & linking
     pub(crate) relations: Vec<GraphRelation>,
@@ -621,6 +625,7 @@ impl ElementOverview {
             peek,
             foot_card: None,
             fitted: false,
+            whole: None,
             relations: Vec::new(),
             relation_types: Vec::new(),
             hidden_relation_type_ids: HashSet::new(),
@@ -1009,12 +1014,16 @@ impl ElementOverview {
             .iter()
             .map(|(id, p)| (id.clone(), [p.grid_x, p.grid_y]))
             .collect();
+        // Where it was not moved to, it need not open again.
+        let moved = !self.is_whole();
         let record = OverviewMemory {
-            pan: Some([
-                (self.pan.x * 10.0).round() / 10.0,
-                (self.pan.y * 10.0).round() / 10.0,
-            ]),
-            zoom: Some((self.zoom * 1000.0).round() / 1000.0),
+            pan: moved.then(|| {
+                [
+                    (self.pan.x * 10.0).round() / 10.0,
+                    (self.pan.y * 10.0).round() / 10.0,
+                ]
+            }),
+            zoom: moved.then(|| (self.zoom * 1000.0).round() / 1000.0),
             lines_on: Some(self.lines_on),
             focus: Some(self.focus_lines),
             line_threshold: Some(self.line_threshold),
@@ -1034,6 +1043,13 @@ impl ElementOverview {
             self.reset_phone_view(cx);
             return;
         }
+        self.fit();
+        self.persist_overview_memory(cx);
+        cx.notify();
+    }
+
+    /// All the islands in the middle of the canvas, as large as they fit.
+    fn fit(&mut self) {
         let (vw, vh) = self
             .viewport_bounds
             .map(|b| (f32::from(b.size.width), f32::from(b.size.height)))
@@ -1055,8 +1071,11 @@ impl ElementOverview {
             CANVAS_FIT_LEFT + room * 0.5 - cx_world * zoom,
             vh * 0.5 - cy_world * zoom,
         );
-        self.persist_overview_memory(cx);
-        cx.notify();
+        self.whole = Some((self.pan, self.zoom));
+    }
+
+    fn is_whole(&self) -> bool {
+        self.whole == Some((self.pan, self.zoom))
     }
 
     /// On a phone the whole of it would be too small to read or to hit: it
@@ -2713,13 +2732,15 @@ impl Render for ElementOverview {
         let bounds_probe = canvas(
             move |bounds, _, cx| {
                 let moved = entity.update(cx, |this, cx| {
-                    this.viewport_bounds = Some(bounds);
-                    if !this.fitted
-                        && this.memory_loaded_for.is_some()
-                        && dr_ui::touch::is_phone(cx)
-                    {
-                        this.fitted = true;
-                        this.reset_phone_view(cx);
+                    let before = this.viewport_bounds.replace(bounds);
+                    if dr_ui::touch::is_phone(cx) {
+                        if !this.fitted && this.memory_loaded_for.is_some() {
+                            this.fitted = true;
+                            this.reset_phone_view(cx);
+                            return true;
+                        }
+                    } else if before.is_none_or(|b| b.size != bounds.size) && this.is_whole() {
+                        this.fit();
                         return true;
                     }
                     let reveal = std::mem::take(&mut this.reveal_subject);

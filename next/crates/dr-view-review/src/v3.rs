@@ -1195,36 +1195,11 @@ pub struct Passage {
 /// prose, or it sits on no prose, the words it kept, alone; `None` when it
 /// kept none.
 pub fn passage(ws: &Workspace, book: &str, comment: &str) -> Result<Option<Passage>> {
-    let Some(c) = stored(ws, book, comment)? else {
-        return Ok(None);
-    };
-    if let (Some(anchor), Some(doc)) = (c.anchor.clone(), prose_doc(&c)) {
-        let doc = doc.to_string();
-        if ws
-            .library()
-            .docs(Some(book), None)?
-            .iter()
-            .any(|d| d.doc_id == doc)
-        {
-            let live = ws
-                .library()
-                .open_doc(&doc, OpenDoc::Existing)?
-                .read(move |doc| {
-                    let range = dr_editor::anchors::decode(&anchor)
-                        .and_then(|a| a.resolve(doc))
-                        .filter(|r| !r.collapsed)?
-                        .range;
-                    let text = doc
-                        .get_text(dr_doc::schema::prose::BODY)
-                        .to_string()
-                        .chars()
-                        .collect::<Vec<_>>();
-                    around(&text, range)
-                })?;
-            if live.is_some() {
-                return Ok(live);
-            }
-        }
+    let live = in_prose(ws, book, comment, |text, at| {
+        around(text, Some(at).filter(|r| !r.collapsed)?.range)
+    })?;
+    if live.is_some() {
+        return Ok(live);
     }
     Ok(original(ws, book, comment)?.map(|o| Passage {
         quote: o.text,
@@ -1232,9 +1207,41 @@ pub fn passage(ws: &Workspace, book: &str, comment: &str) -> Result<Option<Passa
     }))
 }
 
+/// What `read` finds in the prose comment `comment` is on, given its text and
+/// where the comment stands in it now; `None` where there is no such prose or
+/// place.
+fn in_prose<T: Send + 'static>(
+    ws: &Workspace,
+    book: &str,
+    comment: &str,
+    read: impl FnOnce(&[char], gpui_prose::text::Resolved) -> Option<T> + Send + 'static,
+) -> Result<Option<T>> {
+    let Some(c) = stored(ws, book, comment)? else {
+        return Ok(None);
+    };
+    let (Some(anchor), Some(doc)) = (c.anchor.clone(), prose_doc(&c)) else {
+        return Ok(None);
+    };
+    let doc = doc.to_string();
+    let docs = ws.library().docs(Some(book), None)?;
+    if !docs.iter().any(|d| d.doc_id == doc) {
+        return Ok(None);
+    }
+    ws.library()
+        .open_doc(&doc, OpenDoc::Existing)?
+        .read(move |doc| {
+            let at = dr_editor::anchors::decode(&anchor)?.resolve(doc)?;
+            let text = doc.get_text(dr_doc::schema::prose::BODY).to_string();
+            read(&text.chars().collect::<Vec<_>>(), at)
+        })
+        .map_err(Into::into)
+}
+
 /// What the words comment `comment` was written on read in the prose now,
-/// where that is something else: empty once they are gone. `None` while they
-/// are as they were, and for a comment that is not on prose.
+/// where that is something else. Once none of them is left (an author selects
+/// them and writes others over them), the sentence there now; empty when
+/// that is gone too. `None` while they are as they were, and for a comment
+/// that is not on prose.
 pub fn words_now(ws: &Workspace, book: &str, comment: &str) -> Result<Option<String>> {
     let Some(was) = original(ws, book, comment)?.filter(|o| o.changed == Some(true)) else {
         return Ok(None);
@@ -1243,7 +1250,23 @@ pub fn words_now(ws: &Workspace, book: &str, comment: &str) -> Result<Option<Str
     let now = passage(ws, book, comment)?
         .map(|p| p.quote)
         .filter(|now| *now != was.text);
+    let now = match now {
+        Some(now) => Some(now),
+        None => in_prose(ws, book, comment, |text, at| sentence(text, at.range.start))?,
+    };
     Ok(Some(now.unwrap_or_default()))
+}
+
+/// The sentence at `at`, in its own paragraph.
+fn sentence(text: &[char], at: usize) -> Option<String> {
+    let (before, after) = text.split_at_checked(at)?;
+    let breaks = |c: &char| *c == '\n';
+    let from = before.iter().rposition(breaks).map_or(0, |i| i + 1);
+    let to = at + after.iter().position(breaks).unwrap_or(after.len());
+    let paragraph: String = text[from..to].iter().collect();
+    let byte = text[from..at].iter().map(|c| c.len_utf8()).sum();
+    let range = gpui_prose::text::segment::sentence_range(&paragraph, byte);
+    Some(paragraph[range].to_owned())
 }
 
 /// More characters than a page has room for, before a comment's words and

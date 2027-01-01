@@ -80,6 +80,45 @@ fn index(e: &Env, docs: &[String]) {
     }
 }
 
+/// FRS-051: with one book's own document damaged, the list of books was an
+/// error: the Markdown folder stopped for every project, and with the last
+/// book gone the App opened none.
+#[test]
+fn one_book_that_cannot_be_read_leaves_the_others_listed() {
+    let e = env();
+    let broken = e.book();
+    let other = e.out("project.create", json!({"name": "Other"}))["id"].clone();
+    let lib = e.ws().library();
+    lib.local_transaction(|tx| {
+        for table in ["loro_update", "loro_snapshot"] {
+            tx.execute(
+                &format!("UPDATE {table} SET bytes = x'00112233' WHERE doc_id = ?1"),
+                [format!("book:{broken}")],
+            )?;
+        }
+        Ok(())
+    })
+    .unwrap();
+    for name in ["book.list", "book.shelf"] {
+        let listed = e.out(name, json!({"trashed": true}));
+        let ids: Vec<_> = listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|b| &b["id"])
+            .collect();
+        assert_eq!(ids, [&other], "{name}");
+    }
+    assert_eq!(
+        e.ws()
+            .unreadable_books()
+            .iter()
+            .map(|b| b.as_str())
+            .collect::<Vec<_>>(),
+        [broken.as_str()]
+    );
+}
+
 #[test]
 fn the_shelf_in_one_read() {
     let e = env();

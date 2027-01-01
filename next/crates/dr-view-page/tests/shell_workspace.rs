@@ -3730,10 +3730,9 @@ fn the_name_cards_automatic_link_turns_off_and_on_again(cx: &mut TestAppContext)
     assist.update(cx, |_, cx| {
         cx.emit(dr_editor::assist::AssistEvent::RelationNotPlaced)
     });
+    let said = cx.update(|_, cx| dr_shell::t(cx, dr_i18n::keys::common::SAVE_FAILED));
     wait_for(&view, cx, |ws| {
-        ws.toast
-            .as_ref()
-            .is_some_and(|t| t.text.as_ref() == "保存未完成，请重试。")
+        ws.toast.as_ref().is_some_and(|t| t.text == said)
     });
 }
 

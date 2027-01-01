@@ -1248,3 +1248,31 @@ fn the_files_of_a_project_deleted_while_its_folder_was_away_go_later() {
     assert!(mirror.sync_now().unwrap().issues.is_empty());
     assert!(!dir.exists(), "{:?}", entries(&dir));
 }
+
+/// FRS-051: one project whose own document is damaged stopped the folder
+/// for every other one. Its files stay as they are.
+#[test]
+fn a_project_that_cannot_be_read_leaves_the_others_in_step() {
+    let f = Fixture::new(Preset::Tiny);
+    f.pass().run().unwrap();
+    let dir = f.pass().folder(&f.book).unwrap().unwrap();
+    let before = files(&dir);
+    assert!(!before.is_empty());
+    let other = f.call("project.create", json!({"name": "另一本"}));
+    f.ws.library()
+        .local_transaction(|tx| {
+            for table in ["loro_update", "loro_snapshot"] {
+                tx.execute(
+                    &format!("UPDATE {table} SET bytes = x'00112233' WHERE doc_id = ?1"),
+                    [format!("book:{}", f.book)],
+                )?;
+            }
+            Ok(())
+        })
+        .unwrap();
+    f.pass().run().unwrap();
+    let other = BookId::parse(other["id"].as_str().unwrap()).unwrap();
+    let there = f.pass().folder(&other).unwrap().expect("written");
+    assert!(there.join("目录.md").exists(), "{:?}", entries(&there));
+    assert_eq!(files(&dir), before);
+}
