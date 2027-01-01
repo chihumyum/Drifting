@@ -143,7 +143,7 @@ pub struct AgentPanel {
     name: String,
     selected: Option<ConversationId>,
     fresh: bool,
-    snapshot: Option<ChatSnapshot>,
+    snapshot: Option<Arc<ChatSnapshot>>,
     conversations: Vec<ConversationSummary>,
     starters: Option<StarterSource>,
     /// They are read again for the new conversation begun.
@@ -699,7 +699,7 @@ impl AgentPanel {
                         // pages, 「历史」 among them, and stays where it is.
                         let follow = panel.snapshot.is_none() || panel.transcript_is_near_bottom();
                         panel.conversations = list;
-                        panel.snapshot = snapshot;
+                        panel.snapshot = snapshot.map(Arc::new);
                         if *panel.aside.drafts != drafts {
                             panel.aside.drafts = Rc::new(drafts);
                         }
@@ -1137,7 +1137,7 @@ impl AgentPanel {
         self.fill_width
     }
 
-    pub fn snapshot(&self) -> Option<&ChatSnapshot> {
+    pub fn snapshot(&self) -> Option<&Arc<ChatSnapshot>> {
         self.snapshot.as_ref()
     }
     pub fn composer(&self) -> Entity<TextArea> {

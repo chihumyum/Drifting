@@ -230,7 +230,10 @@ fn text(panel: &Entity<AgentPanel>, cx: &VisualTestContext) -> String {
     field.read_with(cx, |field, _| field.text())
 }
 
-fn snapshot(panel: &Entity<AgentPanel>, cx: &VisualTestContext) -> Option<ChatSnapshot> {
+fn snapshot(
+    panel: &Entity<AgentPanel>,
+    cx: &VisualTestContext,
+) -> Option<std::sync::Arc<ChatSnapshot>> {
     panel.read_with(cx, |panel, _| panel.snapshot().cloned())
 }
 
@@ -345,7 +348,7 @@ fn a_run_ended_by_a_full_disk_does_not_go_on_thinking(cx: &mut TestAppContext) {
             && snapshot(&views.panel, cx)
                 .is_some_and(|s| s.runs.len() == 2 && s.runs[1].state.is_terminal())
     });
-    let runs = snapshot(&views.panel, cx).unwrap().runs;
+    let runs = snapshot(&views.panel, cx).unwrap().runs.clone();
     assert_eq!(
         runs.iter().map(|run| run.state).collect::<Vec<_>>(),
         [State::Failed, State::Completed]
@@ -1291,7 +1294,7 @@ fn btw_asks_in_a_side_chat_and_leaves_the_conversation_alone(cx: &mut TestAppCon
             })
     });
     let other = snapshot(&views.panel, cx).unwrap();
-    assert!(other.origin.is_some_and(|o| o.side));
+    assert!(other.origin.as_ref().is_some_and(|o| o.side));
     click_on(cx, "agent-back-to-main");
     wait(cx, |cx| {
         snapshot(&views.panel, cx).is_some_and(|s| s.conversation == main.conversation)
@@ -1636,7 +1639,7 @@ fn conversations_are_pills_over_the_filled_one(cx: &mut TestAppContext) {
     let (views, cx) = open(cx, &fixture, driver);
     fill(&views.panel, 1280., cx);
     say(&views.panel, "第一段对话", 1, cx);
-    let first = snapshot(&views.panel, cx).unwrap().conversation;
+    let first = snapshot(&views.panel, cx).unwrap().conversation.clone();
     // The `+` right after the last pill, as the workspace's.
     let (last, plus) = (
         cx.debug_bounds(leak(format!("agent-session-{first}")))
@@ -1647,7 +1650,7 @@ fn conversations_are_pills_over_the_filled_one(cx: &mut TestAppContext) {
     click_on(cx, "agent-new-chat");
     wait(cx, |cx| cx.debug_bounds("agent-session-new").is_some());
     say(&views.panel, "第二段对话", 1, cx);
-    let second = snapshot(&views.panel, cx).unwrap().conversation;
+    let second = snapshot(&views.panel, cx).unwrap().conversation.clone();
     let pill = |id: &dr_model::id::ConversationId| leak(format!("agent-session-{id}"));
     wait(cx, |cx| cx.debug_bounds(pill(&second)).is_some());
     // The row begins at the left edge of the head and ends before its
@@ -1753,7 +1756,7 @@ fn the_shown_conversations_pill_is_in_view(cx: &mut TestAppContext) {
             .update(cx, |panel, cx| panel.new_conversation(cx));
         draw(cx);
         say(&views.panel, &format!("第{n}段对话说一件事"), 1, cx);
-        ids.push(snapshot(&views.panel, cx).unwrap().conversation);
+        ids.push(snapshot(&views.panel, cx).unwrap().conversation.clone());
     }
     let in_view = |id: &dr_model::id::ConversationId, cx: &mut VisualTestContext| {
         let pill = cx.debug_bounds(leak(format!("agent-session-{id}")));
@@ -1778,7 +1781,7 @@ fn the_shown_conversations_pill_is_in_view(cx: &mut TestAppContext) {
     wait(cx, |cx| cx.debug_bounds("agent-session-new").is_some());
     assert!(cx.debug_bounds("agent-context-ring").is_none());
     say(&views.panel, "第八段对话说另外一件事", 1, cx);
-    let begun = snapshot(&views.panel, cx).unwrap().conversation;
+    let begun = snapshot(&views.panel, cx).unwrap().conversation.clone();
     wait(cx, |cx| cx.debug_bounds("agent-context-ring").is_some());
     wait(cx, |cx| in_view(&begun, cx));
     views.panel.update(cx, |panel, cx| {
@@ -1854,7 +1857,7 @@ fn a_side_chat_goes_to_the_middle_as_a_conversation(cx: &mut TestAppContext) {
     let (views, cx) = open(cx, &fixture, driver.clone());
     fill(&views.panel, 1280., cx);
     say(&views.panel, "问一", 1, cx);
-    let main = snapshot(&views.panel, cx).unwrap().conversation;
+    let main = snapshot(&views.panel, cx).unwrap().conversation.clone();
     click_on(cx, "agent-aside-plus");
     click_on(cx, "agent-new-tab-side");
     let side = views
@@ -1867,7 +1870,7 @@ fn a_side_chat_goes_to_the_middle_as_a_conversation(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds(button).is_none(), "nothing was asked yet");
     assert!(cx.debug_bounds("agent-promote").is_none());
     say(&side, "旁问", 1, cx);
-    let id = snapshot(&side, cx).unwrap().conversation;
+    let id = snapshot(&side, cx).unwrap().conversation.clone();
     let row = leak(format!("agent-rewind-side-{id}"));
     wait(cx, |cx| cx.debug_bounds(row).is_some());
     composer(&views.panel, "主对话里没发的", cx);
@@ -1914,7 +1917,7 @@ fn a_side_chat_in_the_narrow_panel_is_made_a_conversation(cx: &mut TestAppContex
     let driver = Arc::new(ScriptedDriver::new(vec![reply("主答"), reply("旁答")]));
     let (views, cx) = open(cx, &fixture, driver);
     say(&views.panel, "问一", 1, cx);
-    let main = snapshot(&views.panel, cx).unwrap().conversation;
+    let main = snapshot(&views.panel, cx).unwrap().conversation.clone();
     views.panel.update_in(cx, |panel, window, cx| {
         panel.start_side(Some("旁问".into()), window, cx)
     });
@@ -1924,7 +1927,7 @@ fn a_side_chat_in_the_narrow_panel_is_made_a_conversation(cx: &mut TestAppContex
     wait(cx, |cx| {
         views.panel.read_with(cx, |panel, _| panel.is_settled())
     });
-    let id = snapshot(&views.panel, cx).unwrap().conversation;
+    let id = snapshot(&views.panel, cx).unwrap().conversation.clone();
     assert!(cx.debug_bounds("agent-back-to-main").is_some());
     click_on(cx, "agent-promote");
     wait(cx, |cx| {
@@ -2010,7 +2013,7 @@ fn the_plus_opens_into_the_new_conversations_pill(cx: &mut TestAppContext) {
     let (views, cx) = open(cx, &fixture, driver);
     fill(&views.panel, 1280., cx);
     say(&views.panel, "第一段对话", 1, cx);
-    let first = snapshot(&views.panel, cx).unwrap().conversation;
+    let first = snapshot(&views.panel, cx).unwrap().conversation.clone();
     let old = leak(format!("agent-session-{first}"));
     let (new, plus) = ("agent-session-new", "agent-new-chat");
     wait(cx, |cx| cx.debug_bounds(plus).is_some());
@@ -2046,7 +2049,7 @@ fn the_plus_opens_into_the_new_conversations_pill(cx: &mut TestAppContext) {
     click_on(cx, new);
     wait(cx, |cx| text(&views.panel, cx) == "写到一半");
     say(&views.panel, "写到一半", 1, cx);
-    let second = snapshot(&views.panel, cx).unwrap().conversation;
+    let second = snapshot(&views.panel, cx).unwrap().conversation.clone();
     assert_ne!(second, first);
     let made = leak(format!("agent-session-{second}"));
     wait(cx, |cx| {
@@ -2069,7 +2072,7 @@ fn words_not_sent_stay_in_their_own_conversation(cx: &mut TestAppContext) {
     for words in ["甲对话", "乙对话"] {
         panel.update(cx, |panel, cx| panel.new_conversation(cx));
         say(&panel, words, 1, cx);
-        ids.push(snapshot(&panel, cx).unwrap().conversation);
+        ids.push(snapshot(&panel, cx).unwrap().conversation.clone());
     }
     let write = |words: &str, cx: &mut VisualTestContext| {
         let field = panel.read_with(cx, |panel, _| panel.composer_links());
@@ -2198,7 +2201,10 @@ fn a_conversation_goes_back_to_a_reply(cx: &mut TestAppContext) {
                 && cx.debug_bounds("agent-withdrawn").is_some()
         });
         let shown = snapshot(&views.panel, cx).unwrap();
-        assert_eq!((shown.runs.len(), shown.withdrawn.unwrap().turns), (1, 2));
+        assert_eq!(
+            (shown.runs.len(), shown.withdrawn.as_ref().unwrap().turns),
+            (1, 2)
+        );
         assert_eq!(text(&views.panel, cx), "问二");
         wait(cx, |cx| cx.debug_bounds(node(1)).is_none());
         assert!(cx.debug_bounds(node(0)).is_some());
@@ -2332,7 +2338,7 @@ fn a_side_chat_begins_at_the_reply_it_was_asked_at(cx: &mut TestAppContext) {
     say(&side, "旁问", 1, cx);
     let asked = serde_json::to_string(&driver.requests()[2].conversation).unwrap();
     assert!(asked.contains("答一") && !asked.contains("问二") && !asked.contains("答二"));
-    let kept = snapshot(&side, cx).unwrap().conversation;
+    let kept = snapshot(&side, cx).unwrap().conversation.clone();
     let row = leak(format!("agent-rewind-side-{kept}"));
     wait(cx, |cx| cx.debug_bounds(row).is_some());
     let (row, first) = (
@@ -2461,7 +2467,7 @@ fn on_a_phone_the_rings_card_has_what_stands_beside_the_conversation(cx: &mut Te
     let driver = Arc::new(ScriptedDriver::new(vec![reply(&answer), reply("旁答")]));
     let (views, cx) = open_on_a_phone(cx, &fixture, driver);
     say(&views.panel, &fixture.text[0], 1, cx);
-    let main = snapshot(&views.panel, cx).unwrap().conversation;
+    let main = snapshot(&views.panel, cx).unwrap().conversation.clone();
     let window = |cx: &mut VisualTestContext| {
         cx.update(|window, _| gpui::Bounds::new(Default::default(), window.viewport_size()))
     };
@@ -2526,7 +2532,7 @@ fn on_a_phone_the_rings_card_has_what_stands_beside_the_conversation(cx: &mut Te
             && snapshot(&views.panel, cx)
                 .is_some_and(|s| s.conversation != main && s.messages.len() == 2)
     });
-    let side = snapshot(&views.panel, cx).unwrap().conversation;
+    let side = snapshot(&views.panel, cx).unwrap().conversation.clone();
     tap(cx, "agent-back-to-main");
     wait(cx, |cx| {
         views.panel.read_with(cx, |panel, _| panel.is_settled())
@@ -2612,7 +2618,7 @@ fn on_a_phone_a_rename_leaves_the_composer_where_it_is(cx: &mut TestAppContext) 
     let driver = Arc::new(ScriptedDriver::new(vec![reply("答一")]));
     let (views, cx) = open_on_a_phone(cx, &fixture, driver);
     say(&views.panel, "问一", 1, cx);
-    let id = snapshot(&views.panel, cx).unwrap().conversation;
+    let id = snapshot(&views.panel, cx).unwrap().conversation.clone();
     let at_head = |cx: &mut VisualTestContext| cx.update(|_, cx| dr_ui::touch::writes_at_head(cx));
     // Only a window in front says where the focus went.
     cx.update(|window, _| window.activate_window());
@@ -2730,7 +2736,7 @@ fn deleting_a_conversation_asks_first(cx: &mut TestAppContext) {
     let driver = Arc::new(ScriptedDriver::new(vec![reply("答一")]));
     let (views, cx) = open(cx, &fixture, driver);
     say(&views.panel, "问一", 1, cx);
-    let id = snapshot(&views.panel, cx).unwrap().conversation;
+    let id = snapshot(&views.panel, cx).unwrap().conversation.clone();
     views
         .panel
         .update(cx, |panel, cx| panel.show_history(true, cx));
@@ -2785,7 +2791,7 @@ fn words_sent_from_the_history_are_shown_in_their_conversation(cx: &mut TestAppC
     let driver = Arc::new(ScriptedDriver::new(vec![reply("答一"), reply("答二")]));
     let (views, cx) = open(cx, &fixture, driver);
     say(&views.panel, "问一", 1, cx);
-    let id = snapshot(&views.panel, cx).unwrap().conversation;
+    let id = snapshot(&views.panel, cx).unwrap().conversation.clone();
     let shown =
         |cx: &VisualTestContext| views.panel.read_with(cx, |panel, _| panel.history_shown());
     views
@@ -2825,12 +2831,12 @@ fn a_conversation_deleted_elsewhere_is_put_down(cx: &mut TestAppContext) {
         });
     };
     say(&views.panel, "问一", 1, cx);
-    let first = snapshot(&views.panel, cx).unwrap().conversation;
+    let first = snapshot(&views.panel, cx).unwrap().conversation.clone();
 
     controller.clear_history(&fixture.books[0]).unwrap();
     empty(cx);
     say(&views.panel, "问二", 1, cx);
-    let second = snapshot(&views.panel, cx).unwrap().conversation;
+    let second = snapshot(&views.panel, cx).unwrap().conversation.clone();
     assert_ne!(first, second);
 
     let turn_to = |book: usize, cx: &mut VisualTestContext| {

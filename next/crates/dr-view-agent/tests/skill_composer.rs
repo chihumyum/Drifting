@@ -166,7 +166,10 @@ fn wait(cx: &mut VisualTestContext, mut done: impl FnMut(&mut VisualTestContext)
     }
 }
 
-fn snapshot(panel: &Entity<AgentPanel>, cx: &VisualTestContext) -> Option<ChatSnapshot> {
+fn snapshot(
+    panel: &Entity<AgentPanel>,
+    cx: &VisualTestContext,
+) -> Option<std::sync::Arc<ChatSnapshot>> {
     panel.read_with(cx, |panel, _| panel.snapshot().cloned())
 }
 
