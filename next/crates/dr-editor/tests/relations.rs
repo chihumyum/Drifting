@@ -890,8 +890,9 @@ fn the_sixth_at_candidate_scrolls_into_view_and_can_be_clicked(cx: &mut TestAppC
 
 /// X-r4c-5: with both side columns open the bar reached over the page's
 /// tools at the column's bottom-right corner (about 200 px wide, 50 high).
+/// It stands above them in a wide column too, and stays put when one opens.
 #[gpui::test]
-fn the_composer_stands_above_the_pages_tools_in_a_narrow_column(cx: &mut TestAppContext) {
+fn the_composer_stands_above_the_pages_tools(cx: &mut TestAppContext) {
     let e = env();
     let aq = element(&e, "阿Q");
     let wh = element(&e, "王胡");
@@ -910,8 +911,6 @@ fn the_composer_stands_above_the_pages_tools_in_a_narrow_column(cx: &mut TestApp
             .expect("the bar")
     };
     let (narrow, wide) = (bar(800.), bar(1300.));
-    // Beside them in a wide column, over them in a narrow one.
-    assert!(1300. - f32::from(wide.right()) >= 232., "{wide:?}");
-    assert!(800. - f32::from(narrow.right()) < 232., "{narrow:?}");
-    assert_eq!(f32::from(wide.bottom() - narrow.bottom()), 44.);
+    assert!(600. - f32::from(narrow.bottom()) >= 44., "{narrow:?}");
+    assert_eq!(wide.bottom(), narrow.bottom());
 }
