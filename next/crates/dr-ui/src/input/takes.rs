@@ -52,6 +52,12 @@ mod tests {
         for takes in [Takes::Words, Takes::Email, Takes::Code] {
             assert_eq!(Takes::of(&takes.configuration()), takes);
         }
+        // The body, which starts its sentences with a capital, is words too.
+        let body = TextInputConfiguration {
+            autocapitalize: gpui::Autocapitalize::Sentences,
+            ..Default::default()
+        };
+        assert_eq!(Takes::of(&body), Takes::Words);
         // Plain text says what it always did.
         assert_eq!(
             Takes::Words.configuration(),

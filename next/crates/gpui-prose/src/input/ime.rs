@@ -6,8 +6,8 @@
 use std::ops::Range;
 
 use gpui::{
-    Bounds, Context, EntityInputHandler, KeyDownEvent, Keystroke, Pixels, PlatformInput, Point,
-    UTF16Selection, Window, px, size,
+    Autocapitalize, Bounds, Context, EntityInputHandler, KeyDownEvent, Keystroke, Pixels,
+    PlatformInput, Point, TextInputConfiguration, UTF16Selection, Window, px, size,
 };
 use gpui_ime::TextKey;
 
@@ -445,6 +445,19 @@ impl ProseEditor {
 }
 
 impl EntityInputHandler for ProseEditor {
+    /// Prose starts its sentences with a capital on a phone's keyboard. Words
+    /// stay as they are typed: a correction would change a made-up name.
+    fn text_input_configuration(
+        &mut self,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> TextInputConfiguration {
+        TextInputConfiguration {
+            autocapitalize: Autocapitalize::Sentences,
+            ..Default::default()
+        }
+    }
+
     fn text_for_range(
         &mut self,
         range16: Range<usize>,
