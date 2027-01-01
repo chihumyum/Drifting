@@ -1228,6 +1228,16 @@ fn a_project_deleted_for_good_leaves_what_the_author_wrote_in_its_folder() {
     assert_eq!(entries(&dir.join(".drifting")), ["preserved"]);
 }
 
+/// Moves a folder a running mirror may be reading: Windows refuses while a
+/// file in it is open, for a moment.
+fn move_folder(from: &Path, to: &Path) {
+    let start = std::time::Instant::now();
+    while let Err(err) = fs::rename(from, to) {
+        assert!(start.elapsed() < Duration::from_secs(10), "{err}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 /// Deleted while the folder's disk was out, and the App closed since: the
 /// files go once it is back.
 #[test]
@@ -1237,11 +1247,11 @@ fn the_files_of_a_project_deleted_while_its_folder_was_away_go_later() {
     mirror.sync_now().unwrap();
     let dir = f.pass().folder(&f.book).unwrap().unwrap();
     let away = f.db.path().join("unplugged");
-    fs::rename(f.out.path(), &away).unwrap();
+    move_folder(f.out.path(), &away);
     f.call("book.trash", json!({"book":f.book}));
     f.call("book.purge", json!({"book":f.book}));
     mirror.stop();
-    fs::rename(&away, f.out.path()).unwrap();
+    move_folder(&away, f.out.path());
     assert!(dir.exists());
 
     let mirror = Mirror::start(f.ws.clone(), f.options.clone()).unwrap();
