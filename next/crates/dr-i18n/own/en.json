@@ -715,6 +715,19 @@
           "tools": "It is connected, but its list of tools could not be read.",
           "unreachable": "It could not be reached. Check the address or the command, and the secret values if it needs a key."
         }
+      },
+      "mcpAccess": {
+        "trouble": {
+          "blocked": "{{client}}’s configuration could not be written. Check that its configuration folder can be written to, then try again.",
+          "broken": "{{client}}’s configuration file has an error in it, so it was left as it is. Fix it, then try again.",
+          "changed": "Another program just changed the configuration, so it was left as it is. Try again.",
+          "custom": "Claude Code uses a configuration folder of its own (CLAUDE_CONFIG_DIR), so it cannot be added to automatically. Use “Other clients · Manual setup”.",
+          "edited": "This connection was edited in {{client}}’s configuration, so it was left as it is. To put it right, choose “Reconfigure”.",
+          "many": "There are too many connections. Revoke one you no longer use first.",
+          "stale": "The record of this connection no longer matches. Revoke it, then connect again.",
+          "taken": "{{client}}’s configuration already has a connection with this name that is not the one Drifting writes now, so it was left as it is. Remove it in {{client}}, then connect again.",
+          "unsafeFile": "{{client}}’s configuration file is a link, or other users can change it, so it was left as it is. Use “Other clients · Manual setup” to add the connection yourself."
+        }
       }
     },
     "appearance": {

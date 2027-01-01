@@ -1663,7 +1663,18 @@
         "revoke": "Revocar",
         "revoked": "Acceso revocado y configuración instalada automáticamente eliminada.",
         "revokedWarning": "Acceso revocado. La configuración del cliente cambió o no pudo actualizarse; elimina la conexión en el cliente.",
-        "title": "Acceso de agentes externos"
+        "title": "Acceso de agentes externos",
+        "trouble": {
+          "blocked": "No se pudo escribir en la configuración de {{client}}. Comprueba que se pueda escribir en su carpeta de configuración y vuelve a intentarlo.",
+          "broken": "El archivo de configuración de {{client}} tiene un error, así que no se ha tocado. Corrígelo y vuelve a intentarlo.",
+          "changed": "Otro programa acaba de cambiar la configuración, así que no se ha tocado. Vuelve a intentarlo.",
+          "custom": "Claude Code usa su propia carpeta de configuración (CLAUDE_CONFIG_DIR), así que no se puede añadir automáticamente. Usa «Otros clientes · Configuración manual».",
+          "edited": "Esta conexión se ha editado en la configuración de {{client}}, así que no se ha tocado. Para restablecerla, elige «Reconfigurar».",
+          "many": "Hay demasiadas conexiones. Revoca antes una que ya no uses.",
+          "stale": "El registro de esta conexión ya no coincide. Revócala y vuelve a conectar.",
+          "taken": "La configuración de {{client}} ya tiene una conexión con este nombre que no es la que Drifting escribe ahora, así que no se ha tocado. Elimínala en {{client}} y vuelve a conectar.",
+          "unsafeFile": "El archivo de configuración de {{client}} es un enlace, u otros usuarios pueden cambiarlo, así que no se ha tocado. Usa «Otros clientes · Configuración manual» para añadir la conexión tú mismo."
+        }
       },
       "replayOnboarding": "Mostrar de nuevo la guía inicial"
     },
