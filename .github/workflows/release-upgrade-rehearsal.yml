@@ -134,7 +134,10 @@ jobs:
       # 只为拿 rehearsal/ 里的脚本
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          sparse-checkout: rehearsal
+          sparse-checkout: |
+            rehearsal
+            next/crates/dr-doc/src/v3
+            next/crates/dr-samples/src/v3
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: v1-roots
@@ -434,6 +437,7 @@ jobs:
 
   # ---------------------------------------------------------------- Windows：打包
   bundle-windows:
+    if: ${{ !endsWith(github.ref, '-mac') }}
     strategy:
       fail-fast: false
       matrix:
@@ -474,6 +478,7 @@ jobs:
 
   # ---------------------------------------------------------------- Windows：升级（REL-043）
   upgrade-windows:
+    if: ${{ !endsWith(github.ref, '-mac') }}
     name: upgrade (windows ${{ matrix.arch }}, ${{ matrix.v1 }}, ${{ matrix.library }}, ${{ matrix.how }})
     needs: [fixtures, bundle-windows]
     runs-on: ${{ matrix.runner }}
