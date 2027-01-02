@@ -77,7 +77,7 @@ objc2-app-kit = { workspace = true, features = ["NSAttributedString", "NSPastebo
 block2.workspace = true
 # `web_sign_in`: the system's window for signing in on a web page.
 objc2-authentication-services.workspace = true
-objc2-foundation = { workspace = true, features = ["NSEnumerator", "NSError", "NSFileCoordinator", "NSOperation", "NSSet", "NSURL", "block2"] }
+objc2-foundation = { workspace = true, features = ["NSEnumerator", "NSError", "NSFileCoordinator", "NSLocale", "NSOperation", "NSSet", "NSURL", "block2"] }
 objc2-ui-kit = { workspace = true, features = ["UIActivity", "UIActivityViewController", "UIApplication", "UIDocumentPickerViewController", "UIPasteboard", "UIResponder", "UIScene", "UIView", "UIViewController", "UIWindow", "UIWindowScene", "block2", "objc2-uniform-type-identifiers"] }
 objc2-uniform-type-identifiers.workspace = true
 

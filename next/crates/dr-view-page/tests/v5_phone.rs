@@ -1340,6 +1340,32 @@ fn held_words_are_commented_and_handed_over(cx: &mut TestAppContext) {
     assert_eq!(selected(&view, cx), "");
 }
 
+/// Where the app has no Agent, held words are not offered to it: neither in
+/// the row nor in the system's menu.
+#[gpui::test]
+fn held_words_go_to_no_agent_where_there_is_none(cx: &mut TestAppContext) {
+    let e = env();
+    let (view, cx) = open(cx, &e);
+    cx.update(|_, cx| dr_ui::agent::set_shown(false, cx));
+    let at = on_char(&view, cx, at_word("看见"));
+    hold(cx, at);
+    assert!(seen(cx, "phone-keys-comment").is_some());
+    assert!(seen(cx, "phone-keys-agent").is_none());
+    press(cx, "phone-keys-clear");
+
+    let shown = Shown::default();
+    cx.update(|_, cx| text_menu::set_system(std::rc::Rc::new(shown.clone()), cx));
+    wait(cx);
+    hold(cx, at);
+    let menu = shown.take().expect("the menu");
+    let labels = [
+        Item::Edit(Edit::Copy),
+        Item::Edit(Edit::Paste),
+        Item::Own("批注".into()),
+    ];
+    assert_eq!(menu.items, labels);
+}
+
 #[gpui::test]
 fn nothing_on_the_page_is_wider_than_the_window(cx: &mut TestAppContext) {
     let e = env();

@@ -12,7 +12,7 @@ use std::{
 };
 
 use dr_model::kind::CommentStatus;
-use dr_view_review::{ReviewView, v3::Target, v3_panel};
+use dr_view_review::{OriginFilter, ReviewView, v3::Target, v3_panel};
 use dr_workspace::{Actor, Workspace};
 use gpui::{
     Bounds, Context, Entity, InteractiveElement, IntoElement, ParentElement, Pixels, PlatformInput,
@@ -407,6 +407,40 @@ fn a_comment_on_a_page_of_its_own_is_turned_by_a_finger(cx: &mut TestAppContext)
     assert_eq!(page(&view, cx), Some(all[3].clone()));
     to_list(cx);
     assert_eq!(page(&view, cx), None);
+    f.ws.close();
+}
+
+/// Where the app has no Agent: none among the filters, and no button to hand
+/// a comment over, in its held card or on its page.
+#[gpui::test]
+fn without_the_agent_a_comment_is_handed_to_nobody(cx: &mut TestAppContext) {
+    let f = fixture();
+    let (view, _, cx) = open(cx, &f);
+    let agent = format!("{ID}-filter-origin-{}", OriginFilter::Agent.index());
+    let reader = format!("{ID}-filter-origin-{}", OriginFilter::Reader.index());
+    for has in [true, false] {
+        cx.update(|_, cx| dr_ui::agent::set_shown(has, cx));
+        pump(cx);
+        let filters = cx.debug_bounds("review-phone-filters").expect("the row");
+        tap(cx, filters.center());
+        assert_eq!(bounds(cx, agent.clone()).is_some(), has);
+        let all = bounds(cx, reader.clone()).expect("the last of them");
+        tap(cx, all.center());
+        view.update(cx, |v, cx| v.set_origin_filter(OriginFilter::All, cx));
+        pump(cx);
+
+        let id = first_page(&view, cx);
+        assert!(body(cx, &id).is_some());
+        assert!(cx.debug_bounds("review-page-resolve").is_some());
+        assert_eq!(cx.debug_bounds("review-page-agent").is_some(), has);
+        to_list(cx);
+
+        let at = body(cx, &id).expect("its card").center();
+        hold(cx, at);
+        assert_eq!(cx.debug_bounds("review-hover-hand-agent").is_some(), has);
+        tap(cx, point(px(4.0), px(4.0)));
+        pump(cx);
+    }
     f.ws.close();
 }
 

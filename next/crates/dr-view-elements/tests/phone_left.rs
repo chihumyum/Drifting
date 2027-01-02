@@ -262,6 +262,19 @@ fn a_held_row_shows_its_card_and_opens_nothing(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn without_the_agent_an_entrys_card_has_two_buttons(cx: &mut TestAppContext) {
+    let s = sample(4);
+    let (_ws, cx) = open(cx, &s);
+    cx.update(|_, cx| dr_ui::agent::set_shown(false, cx));
+    let at = row_of(cx, &s, 1).unwrap().center();
+    hold(cx, at);
+    touch(cx, TouchPhase::Ended, at);
+    assert!(cx.debug_bounds("entry-card-open").is_some());
+    assert!(cx.debug_bounds("entry-card-comment").is_some());
+    assert!(cx.debug_bounds("entry-card-agent").is_none());
+}
+
+#[gpui::test]
 fn a_held_row_carried_off_changes_place(cx: &mut TestAppContext) {
     let s = sample(4);
     let (ws, cx) = open(cx, &s);

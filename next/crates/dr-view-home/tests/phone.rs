@@ -458,6 +458,20 @@ fn the_template_line_opens_a_page_whose_switches_and_goals_write(cx: &mut TestAp
 }
 
 #[gpui::test]
+fn without_the_agent_the_template_page_has_nothing_of_it(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = seed();
+    let (ws, _home, cx) = open(cx, &lib, &book);
+    cx.update(|_, cx| dr_ui::agent::set_shown(false, cx));
+    template_page(&ws, cx);
+    seen(cx, "v3-home-has-book");
+    seen(cx, "v3-home-structure");
+    for gone in ["v3-home-proactive", "v3-home-for-agent"] {
+        assert!(cx.debug_bounds(gone).is_none(), "{gone}");
+    }
+    lib.close();
+}
+
+#[gpui::test]
 fn what_the_agent_is_told_is_a_page_of_its_own(cx: &mut TestAppContext) {
     let (_dir, lib, book) = seed();
     call(

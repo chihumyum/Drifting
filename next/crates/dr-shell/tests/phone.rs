@@ -1808,6 +1808,55 @@ fn the_editor_settings_show_the_phones_own_defaults(cx: &mut TestAppContext) {
     }
 }
 
+/// Where the app has no Agent (`dr_ui::agent`): no tab of it, no section of
+/// the settings that is its own, and a panel that stood on it is on 审阅.
+#[gpui::test]
+fn without_the_agent_neither_its_tab_nor_its_settings_are_there(cx: &mut TestAppContext) {
+    use dr_shell::settings::registry::Section;
+    let (_dir, lib, id) = seed();
+    fill_settings(cx);
+    let (view, cx) = open(cx, &lib, &id);
+    cx.update(|window, cx| {
+        view.update(cx, |ws, cx| {
+            let pane = ws.right.panes.focused;
+            ws.right.panes.click(pane, RightTab::Companion);
+            ws.stand_at(Stand::SideFull(Side::Right), window, cx);
+        })
+    });
+    pump(cx);
+    cx.update(|_, cx| dr_ui::agent::set_shown(false, cx));
+    pump(cx);
+    let tabs = view.read_with(cx, |ws, _| {
+        let panes = ws.right.panes.panes.iter();
+        panes.map(|pane| pane.tab).collect::<Vec<_>>()
+    });
+    assert_eq!(tabs, [RightTab::Review]);
+    cx.update(|_, cx| assert!(!RightTab::shown(cx).contains(&RightTab::Companion)));
+
+    let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
+    let sections = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| view.update(cx, |ws, cx| ws.open_settings(window, cx)));
+        pump(cx);
+        let drawn = Section::ALL.map(|s| seen(cx, leak(format!("rail-{}", s.slug()))).is_some());
+        cx.update(|_, cx| {
+            view.update(cx, |ws, cx| {
+                ws.settings = None;
+                cx.notify();
+            })
+        });
+        pump(cx);
+        drawn
+    };
+    let without = sections(cx);
+    cx.update(|_, cx| dr_ui::agent::set_shown(true, cx));
+    let with = sections(cx);
+    for (ix, section) in Section::ALL.into_iter().enumerate() {
+        let its = matches!(section, Section::Models | Section::Agent | Section::Skill);
+        assert_eq!(without[ix], with[ix] && !its, "{}", section.slug());
+    }
+    cx.update(|_, cx| assert!(RightTab::shown(cx).contains(&RightTab::Companion)));
+}
+
 /// The sections other modules fill, each with an empty row of theirs.
 fn fill_settings(cx: &mut TestAppContext) {
     use dr_shell::settings::set_module_row;

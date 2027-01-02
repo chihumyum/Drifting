@@ -528,6 +528,29 @@ fn the_bottom_panels_step_is_called_the_bottom_panel() {
     );
 }
 
+/// Where the app has no Agent, its step is not among them: the last one is
+/// the one before it, and so says the card.
+#[gpui::test]
+fn without_the_agent_its_step_is_not_walked_to(cx: &mut TestAppContext) {
+    let (_, cx) = open(cx, Mock::default());
+    cx.update(|_, cx| dr_ui::agent::set_shown(false, cx));
+    let mut ids = vec![start(cx).id];
+    loop {
+        cx.dispatch_action(tour::Next);
+        frames(cx, 3);
+        match current(cx) {
+            Some(state) if ids.last() != Some(&state.id) => ids.push(state.id),
+            _ => break,
+        }
+    }
+    let all = tour::WORKSPACE_TOUR.iter();
+    let others: Vec<_> = (all.filter(|s| !s.targets.contains(&ids::AGENT_TAB)))
+        .map(|s| s.id)
+        .collect();
+    assert_eq!(ids, others);
+    assert_eq!(ids.len() + 1, tour::WORKSPACE_TOUR.len());
+}
+
 // The 0.1 client's tour-geometry.test.ts, in a 1440 × 900 window.
 
 const WINDOW: Size<Pixels> = Size {
