@@ -1490,6 +1490,54 @@ fn the_row_keeps_its_buttons_where_they_are_for_selected_words(cx: &mut TestAppC
     assert!(bold(&view, cx));
 }
 
+/// 撤销 and 重做 are grey while there is no step that way, and a tap on a
+/// grey one leaves the text and its keyboard alone.
+#[gpui::test]
+fn the_arrows_are_grey_with_no_step_to_take(cx: &mut TestAppContext) {
+    let e = env();
+    let (view, cx) = open(cx, &e);
+    let at = on_char(&view, cx, 2);
+    tap(cx, at);
+    keyboard(cx, KEYBOARD);
+    // Which of the two can be pressed.
+    let live = |cx: &mut VisualTestContext| {
+        let grey = ["phone-keys-undo-off", "phone-keys-redo-off"];
+        grey.map(|arrow| seen(cx, arrow).is_none())
+    };
+    let first = |view: &Entity<Shell>, cx: &mut VisualTestContext| {
+        body(view, cx).read_with(cx, |p, _| p.book().chapters[0].doc.line(0).text.clone())
+    };
+    assert_eq!(live(cx), [false, false], "nothing is written yet");
+    press(cx, "phone-keys-undo");
+    press(cx, "phone-keys-redo");
+    assert_eq!(first(&view, cx), FIRST);
+    assert!(writing(&view, cx), "the text keeps the keyboard");
+
+    cx.simulate_input("又");
+    let written = first(&view, cx);
+    assert_ne!(written, FIRST);
+    assert_eq!(live(cx), [true, false]);
+    press(cx, "phone-keys-undo");
+    assert_eq!(first(&view, cx), FIRST);
+    assert_eq!(live(cx), [false, true]);
+    press(cx, "phone-keys-redo");
+    assert_eq!(first(&view, cx), written);
+    assert_eq!(live(cx), [true, false]);
+
+    // Written on, what was taken back is not to be had again.
+    press(cx, "phone-keys-undo");
+    cx.simulate_input("再");
+    assert_eq!(live(cx), [true, false]);
+
+    // What changes no letter and leaves the caret is a step too.
+    press(cx, "phone-keys-undo");
+    press(cx, "phone-keys-formats");
+    slide_to(cx, "phone-keys-format-h1");
+    press(cx, "phone-keys-format-h1");
+    press(cx, "phone-keys-back");
+    assert_eq!(live(cx), [true, false]);
+}
+
 /// Immersive writing begins and ends without a word about the keyboard:
 /// whoever writes goes on, a page that is read stays one. Only what is
 /// written in fades around the caret.

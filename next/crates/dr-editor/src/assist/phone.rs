@@ -631,6 +631,20 @@ impl Assist {
     }
 }
 
+/// Whether [`step`] has one to take back, or to make `again`: the caret's
+/// chapter's, where a text has several.
+pub fn has_step(assist: &Entity<Assist>, again: bool, cx: &App) -> bool {
+    let e = assist.read(cx).editor.read(cx);
+    let chapter = e.book().chapters.get(e.selection().chapter);
+    chapter.is_some_and(|chapter| {
+        if again {
+            chapter.doc.can_redo()
+        } else {
+            chapter.doc.can_undo()
+        }
+    })
+}
+
 /// Takes the last step of `assist`'s text back, or makes it `again`: as ⌘Z
 /// over it does, whether it has the keyboard or only words held selected.
 pub fn step(assist: &Entity<Assist>, again: bool, window: &mut Window, cx: &mut App) {
@@ -640,6 +654,8 @@ pub fn step(assist: &Entity<Assist>, again: bool, window: &mut Window, cx: &mut 
     } else {
         focus.dispatch_action(&actions::Undo, window, cx);
     }
+    // One whose words others took away since changes nothing, and is gone.
+    window.refresh();
 }
 
 /// What an item of the system's menu does. The edits are the text's own
