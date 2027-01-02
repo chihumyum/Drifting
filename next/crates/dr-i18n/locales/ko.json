@@ -1239,6 +1239,8 @@
     "autoImmersiveDesc": "본문을 쓰기 시작하면 도구를 접고 페이지만 남깁니다.",
     "entityLinkHighlightDesc": "색 띠, 글자색 또는 둘 다로 개체 링크를 강조합니다.",
     "entityLinkStyleDesc": "소속 대상 색, 유형별 사용자 색, 또는 본문색과 색 띠를 사용합니다.",
+    "noteAccountNoAgent": "작품은 먼저 이 기기에 저장됩니다. Hosted 동기화를 연결한 경우에만 작품과 원본 자료를 Drifting 서버로 보냅니다. 동기화 중에는 모양·조판·단축키 등의 환경설정도 계정을 따라갑니다. 직접 보낸 피드백과 위 설정을 켠 경우의 오류 진단도 유지관리자에게 전송됩니다.",
+    "noteLocalNoAgent": "이 빌드는 Drifting 서버에 접속하지 않으며 작품은 이 기기에 남습니다.",
     "restoreConfirm": "“{{file}}”로 현재 라이브러리를 교체합니다.\n\n생성일: {{date}}\n내용: {{summary}}\n작품: {{projects}}\n\n먼저 현재 라이브러리를 복원 전 사본으로 저장합니다. 복원이 끝나면 Drifting을 다시 불러옵니다."
   },
   "plotGrid": {

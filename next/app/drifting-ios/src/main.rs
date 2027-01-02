@@ -21,6 +21,8 @@ mod keyboard;
 #[cfg(target_os = "ios")]
 mod pinch;
 #[cfg(target_os = "ios")]
+mod storefront;
+#[cfg(target_os = "ios")]
 mod text_menu;
 #[cfg(target_os = "ios")]
 mod window_controls;

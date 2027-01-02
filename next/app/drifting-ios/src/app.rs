@@ -88,6 +88,7 @@ pub fn run() {
             );
         }
         dr_app::views(platform, dirs.as_ref(), VERSION, cx);
+        crate::storefront::init(cx);
         crate::files::init(cx);
         crate::browser::init(cx);
         crate::first_frame::init(cx);

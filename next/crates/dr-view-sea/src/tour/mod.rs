@@ -205,7 +205,7 @@ pub fn maybe_start(window: &mut Window, cx: &mut App) -> bool {
         return false;
     }
     let id = window.window_handle().window_id();
-    let view = cx.new(|cx| TourView::new(id, WORKSPACE_TOUR_ID, &WORKSPACE_TOUR, cx));
+    let view = cx.new(|cx| TourView::new(id, WORKSPACE_TOUR_ID, steps::workspace(cx), cx));
     cx.default_global::<Tours>().0.insert(id, view);
     window.refresh();
     true

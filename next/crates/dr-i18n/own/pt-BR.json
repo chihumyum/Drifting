@@ -660,6 +660,8 @@
     "autoImmersiveDesc": "Ao escrever no texto, as ferramentas se recolhem e fica só a página.",
     "entityLinkHighlightDesc": "Destaque links com faixa, texto colorido ou ambos.",
     "entityLinkStyleDesc": "Use cores por vínculo, uma cor por tipo de entidade ou texto na cor normal com uma faixa.",
+    "noteAccountNoAgent": "Seu trabalho é salvo primeiro neste dispositivo. Só chega ao servidor Drifting ao conectar Hosted (projetos e recursos originais). Com a sincronização, preferências de aparência, tipografia e atalhos acompanham sua conta. Feedback enviado e diagnósticos de falha, se ativados acima, chegam ao mantenedor.",
+    "noteLocalNoAgent": "Esta compilação nunca contata um servidor Drifting; seu trabalho fica neste dispositivo.",
     "restoreConfirm": "Substituir a biblioteca atual por “{{file}}”.\n\nCriado em: {{date}}\nConteúdo: {{summary}}\nProjetos: {{projects}}\n\nUma cópia prévia da biblioteca atual será salva. O Drifting será recarregado ao terminar."
   },
   "positionLink": {

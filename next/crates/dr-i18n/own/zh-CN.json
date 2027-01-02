@@ -627,6 +627,8 @@
     "autoImmersiveDesc": "开始写正文就收起工具，只留稿纸。",
     "entityLinkHighlightDesc": "选择用色带、文字变色，或两者同时标记实体链接。",
     "entityLinkStyleDesc": "选择正文实体链接使用归属色、按实体类型统一配色，或保持正文文字颜色并显示色带。",
+    "noteAccountNoAgent": "作品先保存在这台设备上，连接托管同步后，项目与原始素材才会传到 Drifting 服务端，外观、排版、快捷键等偏好设置也会跟着账号同步。你主动发送的反馈、上方开启的故障诊断也会发给维护者。",
+    "noteLocalNoAgent": "这个构建不连接 Drifting 服务端，作品只保存在这台设备上。",
     "restoreConfirm": "将用「{{file}}」替换当前资料库。\n\n备份时间：{{date}}\n内容：{{summary}}\n项目：{{projects}}\n\n当前资料库会先自动存成恢复前副本。恢复完成后应用会重新载入。"
   },
   "positionLink": {

@@ -103,6 +103,9 @@ impl Home {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        if !dr_ui::agent::shown(cx) {
+            return None;
+        }
         if self.agent_cards.cards.is_none() {
             let make = cx.try_global::<AgentCardsSlot>()?.0.clone()?;
             let ws = self.ws.upgrade()?;
@@ -179,7 +182,7 @@ impl Home {
     }
 
     fn cards_shown(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.inline.template_copy {
+        if self.inline.template_copy || !dr_ui::agent::shown(cx) {
             return;
         }
         if let Some(shown) = self.agent_cards.cards.as_ref().map(|c| c.shown.clone()) {

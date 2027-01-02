@@ -44,6 +44,15 @@ impl OriginFilter {
         Self::Agent,
         Self::Reader,
     ];
+    /// The ones to choose from in this app: 「Agent」 only where it has one
+    /// ([`dr_ui::agent`]).
+    pub fn shown(cx: &gpui::App) -> Vec<Self> {
+        let agent = dr_ui::agent::shown(cx);
+        Self::ALL
+            .into_iter()
+            .filter(|origin| agent || *origin != Self::Agent)
+            .collect()
+    }
     pub fn index(self) -> usize {
         Self::ALL.iter().position(|f| *f == self).unwrap_or(0)
     }

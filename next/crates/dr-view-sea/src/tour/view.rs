@@ -127,7 +127,7 @@ fn rect(v: [f32; 4]) -> Bounds<Pixels> {
 pub(crate) struct TourView {
     window: WindowId,
     guide: &'static str,
-    steps: &'static [Step],
+    steps: Vec<Step>,
     phase: Phase,
     timer: Option<Task<()>>,
     covered: bool,
@@ -166,7 +166,7 @@ impl TourView {
     pub(crate) fn new(
         window: WindowId,
         guide: &'static str,
-        steps: &'static [Step],
+        steps: Vec<Step>,
         cx: &mut Context<Self>,
     ) -> TourView {
         TourView {

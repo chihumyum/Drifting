@@ -275,19 +275,22 @@ impl HomePages {
                 first.extend(failed(home, field, window, cx));
             }
         }
-        first.push(switch(
-            "v3-home-proactive",
-            t(cx, keys::project_home::settings::PROACTIVE),
-            Settings::read(cx).bool(registry::AGENT_PROACTIVE),
-            theme,
-            |on, _, cx| {
-                if let Err(err) =
-                    Settings::update(cx, |s| s.set(registry::AGENT_PROACTIVE, on.into(), None))
-                {
-                    log::warn!("agent.proactive_suggestions was not stored: {err:?}");
-                }
-            },
-        ));
+        let agent = dr_ui::agent::shown(cx);
+        first.extend(agent.then(|| {
+            switch(
+                "v3-home-proactive",
+                t(cx, keys::project_home::settings::PROACTIVE),
+                Settings::read(cx).bool(registry::AGENT_PROACTIVE),
+                theme,
+                |on, _, cx| {
+                    if let Err(err) =
+                        Settings::update(cx, |s| s.set(registry::AGENT_PROACTIVE, on.into(), None))
+                    {
+                        log::warn!("agent.proactive_suggestions was not stored: {err:?}");
+                    }
+                },
+            )
+        }));
 
         let mut second: Vec<AnyElement> = Vec::new();
         if custom && let Some(v3) = book.as_ref().and_then(|book| book.v3()) {
@@ -306,7 +309,7 @@ impl HomePages {
                     .into_any_element(),
             );
         }
-        {
+        if agent {
             let entity = entity.clone();
             second.push(
                 line(

@@ -504,7 +504,7 @@ impl ReviewView {
                     "manual" => OriginFilter::Manual,
                     "marker" => OriginFilter::Marker,
                     "task" => OriginFilter::Task,
-                    "agent" => OriginFilter::Agent,
+                    "agent" if dr_ui::agent::shown(cx) => OriginFilter::Agent,
                     "reader" => OriginFilter::Reader,
                     _ => OriginFilter::All,
                 };
@@ -3799,7 +3799,7 @@ impl ReviewView {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let conv_id = item.agent_conversation.as_deref()?;
-        if self.book.is_empty() {
+        if self.book.is_empty() || !dr_ui::agent::shown(cx) {
             return None;
         }
         agent_bridge::ensure_watched(&self.book, conv_id, cx);
@@ -5852,28 +5852,25 @@ impl ReviewView {
                 entity.update(cx, |this, cx| this.set_current_only(on, cx));
             })
         };
-        let origin_options = [
-            self.i18n.t(keys::references_panel::filters::ALL).to_owned(),
-            self.i18n.t(keys::v3_review::ORIGIN_MANUAL).to_owned(),
-            self.i18n.t(keys::v3_review::ORIGIN_MARKER).to_owned(),
-            self.i18n.t(keys::v3_review::ORIGIN_TASK).to_owned(),
-            self.i18n.t(keys::v3_review::ORIGIN_AGENT).to_owned(),
-            self.i18n.t(keys::v3_review::ORIGIN_READER).to_owned(),
-        ];
+        let origins = OriginFilter::shown(cx);
+        let origin_options: Vec<String> = (origins.iter())
+            .map(|origin| self.origin_label(*origin).to_owned())
+            .collect();
+        let origin_at = (origins.iter())
+            .position(|origin| *origin == self.origin_filter)
+            .unwrap_or(0);
         let origin_seg = {
             let entity = entity.clone();
             Segmented::new(
                 ElementId::Name(format!("{}-origin-filter", self.id).into()),
                 origin_options,
-                self.origin_filter.index(),
+                origin_at,
             )
             .pad_x(5.5)
             .text_size(s.caption)
             .shorter(2.0)
             .on_change(move |ix, _, cx| {
-                entity.update(cx, |this, cx| {
-                    this.set_origin_filter(OriginFilter::ALL[ix], cx)
-                });
+                entity.update(cx, |this, cx| this.set_origin_filter(origins[ix], cx));
             })
         };
         let sort_label: SharedString = match self.sort_order {
@@ -7099,6 +7096,8 @@ fn source_card(
     // A phone's card has the words in it already, and it goes to them by a
     // tap: no row of its own.
     let phone = dr_ui::touch::is_phone(cx);
+    let agent = dr_ui::agent::shown(cx);
+    let has_conversation = has_conversation && agent;
     let has_original = !phone && !is_marker && (has_snapshots || original.is_some());
     let rows: Vec<&'static str> = if readonly {
         Vec::new()
@@ -7110,7 +7109,7 @@ fn source_card(
             (ROW_UNBIND, !is_task && has_target),
             (ROW_EXPAND, opens.is_some()),
             (ROW_STATUS, true),
-            (ROW_HAND_TO_AGENT, true),
+            (ROW_HAND_TO_AGENT, agent),
             (ROW_OPEN_CONVERSATION, has_conversation),
             (ROW_DELETE, !is_task),
         ]
@@ -7350,19 +7349,17 @@ fn source_card(
                 .into_any_element(),
         );
     }
-    middle_rows.extend([
-        keyed(
-            CardAction::new(
-                rid("status"),
-                if done { Icon::Rotate } else { Icon::Check },
-                labels.status.clone(),
-            ),
-            ROW_STATUS,
-        )
-        .on_click(move |_, _, cx| v2.update(cx, |v, cx| v.set_done(&c2, !done, cx)))
-        .into_any_element(),
-        hand_row,
-    ]);
+    middle_rows.extend([keyed(
+        CardAction::new(
+            rid("status"),
+            if done { Icon::Rotate } else { Icon::Check },
+            labels.status.clone(),
+        ),
+        ROW_STATUS,
+    )
+    .on_click(move |_, _, cx| v2.update(cx, |v, cx| v.set_done(&c2, !done, cx)))
+    .into_any_element()]);
+    middle_rows.extend(agent.then_some(hand_row));
     if has_conversation {
         let (v_open, c_open) = (view.clone(), comment.clone());
         middle_rows.push(

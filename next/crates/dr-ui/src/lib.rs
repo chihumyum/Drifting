@@ -20,6 +20,7 @@
 //!
 //! See docs/rust-rewrite/foundations/f5-ui.md for the component list.
 
+pub mod agent;
 pub mod anim;
 pub mod assets;
 pub mod charts;

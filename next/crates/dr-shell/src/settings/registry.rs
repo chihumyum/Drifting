@@ -89,6 +89,12 @@ impl Section {
         }
     }
 
+    /// Whether it is there for the Agent alone: its models, itself, its
+    /// Skills.
+    pub fn is_the_agents(self) -> bool {
+        self.group() == keys::settings::groups::INTELLIGENCE
+    }
+
     pub fn slug(self) -> &'static str {
         match self {
             Section::Account => "account",

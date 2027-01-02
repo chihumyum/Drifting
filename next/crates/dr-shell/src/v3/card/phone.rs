@@ -383,14 +383,16 @@ pub(super) fn body(
                 window,
                 cx,
             ))
-            .child(button(
-                "entry-card-agent".into(),
-                Icon::Shikigami,
-                t(cx, keys::v3_review::HAND_TO_AGENT),
-                known.map(|_| to_agent(target, host)),
-                window,
-                cx,
-            )),
+            .children(dr_ui::agent::shown(cx).then(|| {
+                button(
+                    "entry-card-agent".into(),
+                    Icon::Shikigami,
+                    t(cx, keys::v3_review::HAND_TO_AGENT),
+                    known.map(|_| to_agent(target, host)),
+                    window,
+                    cx,
+                )
+            })),
     );
     let more: Vec<&Row> = all
         .iter()

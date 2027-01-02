@@ -647,6 +647,8 @@
     "autoImmersiveDesc": "Writing in the paper tucks away the tools and leaves only the paper.",
     "entityLinkHighlightDesc": "Highlight entity links with a color band, colored text, or both.",
     "entityLinkStyleDesc": "Use owner colors, one custom color per entity type, or keep prose-colored text with a band.",
+    "noteAccountNoAgent": "Your work is saved on this device first and reaches the Drifting server only when you connect hosted sync (projects and original assets). With hosted sync connected, preferences such as appearance, typography and shortcuts also follow your account. Feedback you send and, when turned on above, crash diagnostics also go to the maintainer.",
+    "noteLocalNoAgent": "This build never contacts a Drifting server; your work stays on this device.",
     "restoreConfirm": "Replace the current library with “{{file}}”.\n\nCreated: {{date}}\nContents: {{summary}}\nProjects: {{projects}}\n\nThe current library is saved as a pre-restore copy first. Drifting reloads when the restore finishes."
   },
   "positionLink": {

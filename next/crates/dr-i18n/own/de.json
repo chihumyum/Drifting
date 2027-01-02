@@ -647,6 +647,8 @@
     "autoImmersiveDesc": "Sobald du im Text schreibst, treten die Werkzeuge zurück und nur die Seite bleibt.",
     "entityLinkHighlightDesc": "Entitätslinks mit Farbstreifen, Textfarbe oder beidem hervorheben.",
     "entityLinkStyleDesc": "Verwende Zuordnungsfarben, eine eigene Farbe pro Entitätstyp oder Text in der normalen Schriftfarbe mit einem Farbstreifen.",
+    "noteAccountNoAgent": "Dein Werk wird zuerst auf diesem Gerät gespeichert. Nur bei verbundener Hosted-Synchronisierung werden Projekte und Originalmedien an Drifting gesendet. Bei aktiver Synchronisierung folgen auch Darstellung, Schriftbild und Tastenkürzel deinem Konto. Gesendetes Feedback und gegebenenfalls oben aktivierte Fehlerdiagnosen gehen an den Betreuer.",
+    "noteLocalNoAgent": "Dieser Build kontaktiert keinen Drifting-Server; dein Werk bleibt auf dem Gerät.",
     "restoreConfirm": "Aktuelle Bibliothek durch „{{file}}“ ersetzen.\n\nErstellt: {{date}}\nInhalt: {{summary}}\nProjekte: {{projects}}\n\nZuvor wird eine Kopie der aktuellen Bibliothek gespeichert. Danach wird Drifting neu geladen."
   },
   "positionLink": {

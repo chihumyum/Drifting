@@ -378,6 +378,7 @@ impl Render for SettingsPanel {
         let p = theme.palette;
         let page = theme.density.page();
         let reports = super::can_send_crash_reports(cx);
+        let agent = dr_ui::agent::shown(cx);
         let found: Vec<_> = search(&self.query, Strings::get(cx))
             .into_iter()
             .filter(|(section, _)| {
@@ -386,12 +387,13 @@ impl Render for SettingsPanel {
                     Section::Account | Section::Models | Section::Agent | Section::Skill
                 ) || super::has_module_section(*section, cx)
             })
+            .filter(|(section, _)| agent || !section.is_the_agents())
             .filter(|(section, _)| !phone || *section != Section::Keys)
             // A section found by a row that is not on the page is not found.
             .filter_map(|(section, only)| match only {
                 Some(mut keys) => {
                     keys.retain(|key| {
-                        !left_out(key, phone, reports)
+                        !left_out(key, phone, reports, agent)
                             && (*key != UPDATES || super::has_updates_row(cx))
                     });
                     (!keys.is_empty()).then_some((section, Some(keys)))
@@ -500,10 +502,13 @@ fn make_way(panel: &Entity<SettingsPanel>, cx: &mut App) {
     }
 }
 
-/// The rows this app has nothing for: a phone's, and the switch of the crash
-/// reports of a build that sends none.
-fn left_out(id: &str, phone: bool, reports: bool) -> bool {
-    (phone && off_the_phone(id)) || (id == registry::CRASH_REPORTS && !reports)
+/// The rows this app has nothing for: a phone's, the switch of the crash
+/// reports of a build that sends none, and how the Agent's edits come up in
+/// an app without it.
+fn left_out(id: &str, phone: bool, reports: bool, agent: bool) -> bool {
+    (phone && off_the_phone(id))
+        || (id == registry::CRASH_REPORTS && !reports)
+        || (id == registry::AGENT_EDIT_REVEAL_ANIMATION && !agent)
 }
 
 /// The row a build that looks for newer versions puts in 关于
@@ -1068,8 +1073,9 @@ impl SettingsPanel {
         let mut slip = Slip::default();
         let phone = touch::is_phone(cx);
         let reports = super::can_send_crash_reports(cx);
+        let agent = dr_ui::agent::shown(cx);
         let wanted = |key: &str| {
-            only.is_none_or(|keys| keys.contains(&key)) && !left_out(key, phone, reports)
+            only.is_none_or(|keys| keys.contains(&key)) && !left_out(key, phone, reports, agent)
         };
         let mut tagline = None;
         match section {
@@ -1200,7 +1206,7 @@ impl SettingsPanel {
                             .font_role(Role::Ui)
                             .type_px(s.caption, s.line_caption)
                             .text_color(p.muted().solid())
-                            .child(t(cx, kept_words(&crate::sync::status(cx))[2]))
+                            .child(t(cx, kept_words(&crate::sync::status(cx), agent)[2]))
                             .into_any_element(),
                     );
                 }
@@ -1948,18 +1954,22 @@ fn editor_preview(theme: &Theme, cx: &App) -> AnyElement {
 }
 
 /// Where the work is kept: 本地数据's two opening lines and the note at its
-/// end.
-fn kept_words(sync: &crate::sync::SyncUiStatus) -> [Key; 3] {
-    use keys::settings::{privacy, sync as k};
+/// end, which tells of the AI services only in an app with the Agent.
+fn kept_words(sync: &crate::sync::SyncUiStatus, agent: bool) -> [Key; 3] {
+    use keys::{
+        phone_settings as on_phone,
+        settings::{privacy, sync as k},
+    };
     let (title, sub) = if sync.hosted_enabled {
         (k::SYNCED_TITLE, k::SYNCED_SUB)
     } else {
         (k::LOCAL_TITLE, k::LOCAL_SUB)
     };
-    let note = if sync.hosted_build {
-        privacy::NOTE_ACCOUNT
-    } else {
-        privacy::NOTE_LOCAL
+    let note = match (sync.hosted_build, agent) {
+        (true, true) => privacy::NOTE_ACCOUNT,
+        (true, false) => on_phone::NOTE_ACCOUNT_NO_AGENT,
+        (false, true) => privacy::NOTE_LOCAL,
+        (false, false) => on_phone::NOTE_LOCAL_NO_AGENT,
     };
     [title, sub, note]
 }
@@ -1968,7 +1978,7 @@ fn kept_words(sync: &crate::sync::SyncUiStatus) -> [Key; 3] {
 /// account as well.
 fn local_intro(theme: &Theme, cx: &App) -> AnyElement {
     let (p, s) = (theme.palette, theme.scale);
-    let [title, sub, _] = kept_words(&crate::sync::status(cx));
+    let [title, sub, _] = kept_words(&crate::sync::status(cx), true);
     // On the slip, as far from its edge as a row's words.
     div()
         .pt(px(ROW_PAD_Y))
@@ -2577,7 +2587,7 @@ mod tests {
         use keys::settings::{privacy, sync};
         let local = SyncUiStatus::default();
         assert_eq!(
-            kept_words(&local),
+            kept_words(&local, true),
             [sync::LOCAL_TITLE, sync::LOCAL_SUB, privacy::NOTE_LOCAL]
         );
         let signed_out = SyncUiStatus {
@@ -2585,7 +2595,7 @@ mod tests {
             ..local.clone()
         };
         assert_eq!(
-            kept_words(&signed_out),
+            kept_words(&signed_out, true),
             [sync::LOCAL_TITLE, sync::LOCAL_SUB, privacy::NOTE_ACCOUNT]
         );
         let signed_in = SyncUiStatus {
@@ -2593,7 +2603,7 @@ mod tests {
             ..signed_out
         };
         assert_eq!(
-            kept_words(&signed_in),
+            kept_words(&signed_in, true),
             [sync::SYNCED_TITLE, sync::SYNCED_SUB, privacy::NOTE_ACCOUNT]
         );
     }

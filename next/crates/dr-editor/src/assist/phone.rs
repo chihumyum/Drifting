@@ -282,12 +282,15 @@ impl Assist {
                 (Item::Edit(Edit::Paste), Taken::Paste),
             ]
         } else {
-            vec![
+            let mut all = vec![
                 (Item::Edit(Edit::Copy), Taken::Copy),
                 (Item::Edit(Edit::Paste), Taken::Paste),
                 (Item::Own(strings.slash_comment), Taken::Comment),
-                (Item::Own(strings.hand_to_agent), Taken::Agent),
-            ]
+            ];
+            if dr_ui::agent::shown(cx) {
+                all.push((Item::Own(strings.hand_to_agent), Taken::Agent));
+            }
+            all
         }
         .into_iter()
         .unzip();
@@ -593,16 +596,18 @@ impl Assist {
                         comment(&entry, window, cx);
                     },
                 ))
-                .child(card_button(
-                    "dr-editor-phone-card-agent",
-                    Icon::Shikigami,
-                    strings.hand_to_agent,
-                    &theme,
-                    move |window, cx| {
-                        second.update(cx, |a, cx| a.put_card_away(cx));
-                        agent(title.clone(), window, cx);
-                    },
-                ));
+                .children(dr_ui::agent::shown(cx).then(|| {
+                    card_button(
+                        "dr-editor-phone-card-agent",
+                        Icon::Shikigami,
+                        strings.hand_to_agent,
+                        &theme,
+                        move |window, cx| {
+                            second.update(cx, |a, cx| a.put_card_away(cx));
+                            agent(title.clone(), window, cx);
+                        },
+                    )
+                }));
         }
         let content = div()
             .flex()

@@ -631,6 +631,7 @@ impl NewProjectModal {
             .project
             .agent
             .as_ref()
+            .filter(|_| dr_ui::agent::shown(cx))
             .filter(|a| !a.name.trim().is_empty() || !a.instructions.trim().is_empty())
             .map(|a| {
                 let mut content = div()

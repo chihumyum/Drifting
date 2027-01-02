@@ -868,16 +868,18 @@ impl CommentComposer {
                     })
                 },
             ))
-            .child(card_button(
-                "comment-composer-agent",
-                Icon::Shikigami,
-                self.i18n
-                    .t(keys::v3_review::HAND_TO_AGENT)
-                    .to_owned()
-                    .into(),
-                theme,
-                move |_, cx| agent.update(cx, |c, cx| c.hand_over(cx)),
-            ))
+            .children(dr_ui::agent::shown(cx).then(|| {
+                card_button(
+                    "comment-composer-agent",
+                    Icon::Shikigami,
+                    self.i18n
+                        .t(keys::v3_review::HAND_TO_AGENT)
+                        .to_owned()
+                        .into(),
+                    theme,
+                    move |_, cx| agent.update(cx, |c, cx| c.hand_over(cx)),
+                )
+            }))
     }
 }
 

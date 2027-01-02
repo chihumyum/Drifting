@@ -887,6 +887,10 @@ impl Workspace {
                 cx.notify()
             }),
             cx.observe_global::<Notifications>(|_, cx| cx.notify()),
+            dr_ui::agent::observe_in(window, cx, |ws, window, cx| {
+                ws.leave_the_agent(window, cx);
+                cx.notify();
+            }),
             cx.observe_window_activation(window, |_, window, cx| {
                 if window.is_window_active() {
                     crate::settings::follow_system_language(cx);
@@ -1128,7 +1132,8 @@ impl Workspace {
         self.read_book_memory(cx);
         self.nav = nav;
         self.left = Sidebar::new(left, LeftTab::Structure, |_| true);
-        self.right = Sidebar::new(right, RightTab::Review, |_| true);
+        let tabs = RightTab::shown(cx);
+        self.right = Sidebar::new(right, RightTab::Review, |tab| tabs.contains(tab));
         self.outline_hidden = outline_hidden;
         self.book_positions = positions;
         self.let_go_of_pages(cx);
@@ -2381,7 +2386,7 @@ impl Workspace {
                         self.right.panes.close_pane(other);
                     }
                 } else {
-                    self.right.panes.split(&RightTab::ORDER);
+                    self.right.panes.split(RightTab::shown(cx));
                 }
             }
         }
@@ -3204,7 +3209,7 @@ impl Workspace {
             .resize(self.left.drawn >= left_split, &LeftTab::ORDER);
         self.right
             .panes
-            .resize(self.right.drawn >= right_split, &RightTab::ORDER);
+            .resize(self.right.drawn >= right_split, RightTab::shown(cx));
         if self.right.panes.panes != previous_right_panes {
             // Cached module bodies observe visibility through Workspace.
             // Resizing can hide a pane without a tab or toggle action.

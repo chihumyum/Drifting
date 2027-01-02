@@ -406,7 +406,7 @@ impl ReviewView {
             .into_any_element()
     }
 
-    fn origin_label(&self, origin: OriginFilter) -> &str {
+    pub(super) fn origin_label(&self, origin: OriginFilter) -> &str {
         self.i18n.t(match origin {
             OriginFilter::All => keys::references_panel::filters::ALL,
             OriginFilter::Manual => keys::v3_review::ORIGIN_MANUAL,
@@ -469,7 +469,7 @@ impl ReviewView {
                 cx,
             ))
             .child(menu::separator(p));
-        for origin in OriginFilter::ALL {
+        for origin in OriginFilter::shown(cx) {
             list = list.child(self.filter_row(
                 format!("origin-{}", origin.index()),
                 self.origin_label(origin).to_owned(),
@@ -1444,7 +1444,7 @@ impl ReviewView {
         let linked = item.agent_conversation.is_some();
         let nowhere = !self.can_jump(&item.id);
         let (settled, handed, gone_to) = (item.id.clone(), item.id.clone(), item.id.clone());
-        let acts = [
+        let mut acts = vec![
             Act {
                 part: "resolve",
                 label: words(if done {
@@ -1504,6 +1504,9 @@ impl ReviewView {
                 run: Rc::new(move |this, window, cx| this.jump(&gone_to, window, cx)),
             },
         ];
+        if !dr_ui::agent::shown(cx) {
+            acts.retain(|act| act.part != "agent");
+        }
         let mut row = div()
             .flex_none()
             .mt(px(12.0))

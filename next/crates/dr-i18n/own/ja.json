@@ -634,6 +634,8 @@
     "autoImmersiveDesc": "本文を書き始めるとツールを収め、ページだけを残します。",
     "entityLinkHighlightDesc": "色帯、文字色、または両方でリンクを強調します。",
     "entityLinkStyleDesc": "所属先の色、種類別の色、または本文色と色帯を使います。",
+    "noteAccountNoAgent": "作品はまずこの端末に保存されます。Hosted同期を接続したときだけ、作品と元の素材がDriftingのサーバーへ送られます。同期中は外観、組版、ショートカットなどの設定もアカウントに同期します。送信したフィードバックと、上で有効にした場合の障害診断も開発者へ届きます。",
+    "noteLocalNoAgent": "このビルドはDriftingのサーバーへ接続せず、作品は端末に残ります。",
     "restoreConfirm": "「{{file}}」で現在のライブラリを置き換えます。\n\n作成日時：{{date}}\n内容：{{summary}}\n作品：{{projects}}\n\n現在のライブラリは復元前コピーとして保存します。完了後、Driftingを再読み込みします。"
   },
   "positionLink": {

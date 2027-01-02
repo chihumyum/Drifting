@@ -839,7 +839,7 @@ impl ReviewView {
             .child(self.sheet_context_section(ctx, &entity, theme))
             .children(self.sheet_quote_section(ctx, &entity, theme))
             .child(self.sheet_body_section(ctx, None, false, &entity, theme, cx))
-            .child(self.sheet_actions_section(ctx, &entity, theme, true))
+            .child(self.sheet_actions_section(ctx, &entity, theme, true, dr_ui::agent::shown(cx)))
             .children(self.sheet_footer_section(ctx, true, None, theme))
             .into_any_element()
     }
@@ -1498,6 +1498,7 @@ impl ReviewView {
         entity: &Entity<Self>,
         theme: &Theme,
         include_resolve: bool,
+        has_agent: bool,
     ) -> impl IntoElement {
         let (p, s, rail) = (theme.palette, theme.scale, theme.density.rail());
         let cid = &ctx.item.id;
@@ -1505,8 +1506,8 @@ impl ReviewView {
         let btn_id = |live: &'static str, closing: &'static str| {
             if ctx.interactive { live } else { closing }
         };
-        let has_action_row =
-            include_resolve || ctx.item.agent_conversation.is_some() || !ctx.is_task;
+        let linked = has_agent && ctx.item.agent_conversation.is_some();
+        let has_action_row = include_resolve || linked || !ctx.is_task;
         let action_row = has_action_row.then(|| {
             let mut row = div()
                 .flex()
@@ -1533,7 +1534,7 @@ impl ReviewView {
                     });
                 row = row.child(resolve_btn);
             }
-            if ctx.item.agent_conversation.is_some() {
+            if linked {
                 let (e_conv, cid_conv) = (entity.clone(), cid.clone());
                 let mut conv_btn = Button::new(
                     btn_id("review-sheet-open-conv", "review-sheet-open-conv-closing"),
@@ -1583,7 +1584,9 @@ impl ReviewView {
             row
         });
 
-        let agent_row = if let Some(d) = ctx.draft {
+        let agent_row = if !has_agent {
+            None
+        } else if let Some(d) = ctx.draft {
             let note_field = d.agent_note.clone();
             let note_send = note_field.clone();
             let (e_hand, cid_hand) = (entity.clone(), cid.clone());

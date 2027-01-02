@@ -51,6 +51,7 @@ pub mod relaunch;
 pub mod sanitize;
 pub mod secrets;
 pub mod single_instance;
+pub mod storefront;
 pub mod tray;
 pub mod update;
 pub mod web_sign_in;

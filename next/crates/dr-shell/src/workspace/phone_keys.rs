@@ -375,20 +375,20 @@ fn words(writer: &Writer, window: &mut Window, cx: &mut Context<Workspace>) -> B
         move |window, cx| copy.update(cx, |a, cx| a.copy_selection(window, cx)),
     )];
     if !writer.comment {
-        row.extend([
-            word_button(
-                "phone-keys-comment",
-                t(cx, keys::v3_review::COMMENT_BUTTON),
-                &theme,
-                comment(assist),
-            ),
-            word_button(
+        row.push(word_button(
+            "phone-keys-comment",
+            t(cx, keys::v3_review::COMMENT_BUTTON),
+            &theme,
+            comment(assist),
+        ));
+        if dr_ui::agent::shown(cx) {
+            row.push(word_button(
                 "phone-keys-agent",
                 t(cx, keys::v3_review::HAND_TO_AGENT),
                 &theme,
                 hand_over(assist, cx),
-            ),
-        ]);
+            ));
+        }
     }
     row.extend([
         div().flex_1().into_any_element(),

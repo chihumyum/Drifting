@@ -190,6 +190,16 @@ pub static WORKSPACE_TOUR: [Step; 6] = [
     },
 ];
 
+/// Its steps in this app: none points at an Agent that is not in it
+/// ([`dr_ui::agent`]).
+pub(super) fn workspace(cx: &App) -> Vec<Step> {
+    let agent = dr_ui::agent::shown(cx);
+    WORKSPACE_TOUR
+        .into_iter()
+        .filter(|step| agent || step.targets != [ids::AGENT_TAB])
+        .collect()
+}
+
 /// How `shortcut` reads on this system now: `⌘N` on macOS, `Ctrl+N`
 /// elsewhere (the registry's [`keymap::display`]).
 pub fn shortcut_text(shortcut: Shortcut, cx: &App) -> Option<SharedString> {
