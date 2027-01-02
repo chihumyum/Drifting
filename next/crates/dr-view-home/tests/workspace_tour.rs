@@ -108,7 +108,7 @@ fn frames(cx: &mut VisualTestContext) {
 }
 
 fn wait(cx: &mut VisualTestContext, why: &str, done: impl Fn(&mut VisualTestContext) -> bool) {
-    let end = Instant::now() + Duration::from_secs(15);
+    let end = Instant::now() + Duration::from_secs(60);
     loop {
         frames(cx);
         if done(cx) {

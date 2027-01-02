@@ -102,8 +102,10 @@ impl Timed {
 
 fn options(deriver: Option<Arc<Timed>>) -> LibraryOptions {
     let mut o = seed::library_options("0.2.0-bench");
-    // The suite starts every rebuild itself.
+    // The suite starts every rebuild and every derivation itself: on a busy
+    // machine the idle one could come between a keystroke and its timing.
     o.rebuild_indexes_on_open = false;
+    o.derive_idle = std::time::Duration::from_secs(60);
     o.deriver = deriver.map(|d| d as Arc<dyn Deriver>);
     o
 }

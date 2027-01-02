@@ -407,6 +407,13 @@ fn open<'a>(
                 .set(registry::AGENT_PROACTIVE, false.into(), None)
                 .unwrap();
         }
+        // A finger here does not wait for what is still moving: the paper on
+        // its way aside would take the tap.
+        if dr_ui::touch::is_phone(cx) {
+            settings
+                .set(registry::REDUCE_MOTION, true.into(), None)
+                .unwrap();
+        }
         dr_shell::init(
             ShellInfo {
                 app_name: "Drifting Next",
@@ -1370,9 +1377,6 @@ fn open_on_a_phone<'a>(
 ) -> (Opened, &'a mut VisualTestContext) {
     cx.update(|cx| dr_ui::touch::set_phone(true, cx));
     let (w, cx) = open(cx, f, driver, true, true);
-    // Opening reads the settings anew. A finger here does not wait for what
-    // is still moving: the paper on its way aside would take the tap.
-    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(Some(true), cx));
     cx.simulate_resize(size(px(PHONE.0), px(PHONE.1)));
     (w, cx)
 }
@@ -1563,6 +1567,14 @@ fn on_a_phone_project_memory_is_a_page_of_its_own(cx: &mut TestAppContext) {
     tap(cx, "project-memory-add");
     wait(cx, "written", |_| {
         bodies(&f).last().map(String::as_str) == Some("灯塔停了十年。")
+    });
+    // The page answers again once it has read what it wrote.
+    wait(cx, "the new entry on the page", |cx| {
+        let list = out(&f.lib, "memory.list", json!({ "book": f.book.as_str() }));
+        let list = list.as_array().or_else(|| list["entries"].as_array());
+        let new = list.unwrap().last().unwrap()["id"].as_str().unwrap();
+        cx.debug_bounds(leak(format!("project-memory-{new}")))
+            .is_some()
     });
     assert_eq!(bodies(&f).len(), before.len() + 2);
 

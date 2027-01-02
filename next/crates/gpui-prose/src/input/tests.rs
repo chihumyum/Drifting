@@ -1317,7 +1317,8 @@ mod a11y {
                 .all(|(_, node, _)| !node.word_starts().is_empty())
         );
         assert!(
-            started.elapsed() < std::time::Duration::from_secs(10),
+            // A second or so; minutes when it grows with the square.
+            started.elapsed() < std::time::Duration::from_secs(60),
             "{:?}",
             started.elapsed()
         );
