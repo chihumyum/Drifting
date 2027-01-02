@@ -429,17 +429,19 @@ fn without_the_agent_a_comment_is_handed_to_nobody(cx: &mut TestAppContext) {
         view.update(cx, |v, cx| v.set_origin_filter(OriginFilter::All, cx));
         pump(cx);
 
-        let id = first_page(&view, cx);
+        let id = listed(&view, cx)[0].clone();
+        let at = body(cx, &id).expect("its card").center();
+        hold(cx, at);
+        assert!(cx.debug_bounds("review-hover-card").is_some());
+        assert_eq!(cx.debug_bounds("review-hover-hand-agent").is_some(), has);
+        tap(cx, point(px(20.0), px(4.0)));
+        pump(cx);
+
+        to_page(cx, &id);
         assert!(body(cx, &id).is_some());
         assert!(cx.debug_bounds("review-page-resolve").is_some());
         assert_eq!(cx.debug_bounds("review-page-agent").is_some(), has);
         to_list(cx);
-
-        let at = body(cx, &id).expect("its card").center();
-        hold(cx, at);
-        assert_eq!(cx.debug_bounds("review-hover-hand-agent").is_some(), has);
-        tap(cx, point(px(4.0), px(4.0)));
-        pump(cx);
     }
     f.ws.close();
 }

@@ -90,6 +90,7 @@ mod ios {
     }
 
     /// The region in the phone's settings, in two letters.
+    #[allow(deprecated)] // `regionCode`, its new name, is iOS 17's.
     pub fn region() -> Option<String> {
         let code = NSLocale::currentLocale().countryCode()?;
         Some(code.to_string()).filter(|code| !code.is_empty())

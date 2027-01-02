@@ -42,7 +42,9 @@ pub fn init(cx: &mut App) {
 /// Asks the store off the main thread and goes by its answer; without one
 /// what was known stands.
 fn ask(cx: &mut App) {
-    let answer = cx.background_spawn(async { storefront::store() });
+    let answer = cx
+        .background_executor()
+        .spawn(async { storefront::store() });
     cx.spawn(async move |cx| {
         let Some(country) = answer.await else {
             log::info!("storefront: no answer");

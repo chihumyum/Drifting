@@ -7314,15 +7314,18 @@ fn source_card(
     // at once, without the note beside it.
     let hand_row = if phone {
         let (view, comment) = (view.clone(), comment.clone());
-        CardAction::new(
+        let row = CardAction::new(
             rid("hand-agent"),
             Icon::Shikigami,
             labels.hand_to_agent.clone(),
         )
         .on_click(move |_, _, cx| {
             view.update(cx, |rv, cx| rv.hand_to_agent(&comment, String::new(), cx));
-        })
-        .into_any_element()
+        });
+        div()
+            .debug_selector(|| "review-hover-hand-agent".into())
+            .child(row)
+            .into_any_element()
     } else {
         hand_row
     };
