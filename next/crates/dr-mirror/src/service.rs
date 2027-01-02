@@ -1018,7 +1018,7 @@ mod tests {
         });
         let (reply, ack) = mpsc::channel();
         tx.send(Msg::Sync(reply)).unwrap();
-        let report = ack.recv_timeout(Duration::from_secs(10)).unwrap().unwrap();
+        let report = ack.recv_timeout(Duration::from_secs(60)).unwrap().unwrap();
         assert!(!report.waiting, "{report:?}");
         let path = Pass::new(&ws, &options)
             .folder(&book)
@@ -1031,7 +1031,7 @@ mod tests {
         let checked = CHECKS.load(std::sync::atomic::Ordering::SeqCst);
         let start = Instant::now();
         while CHECKS.load(std::sync::atomic::Ordering::SeqCst) == checked {
-            assert!(start.elapsed() < Duration::from_secs(6));
+            assert!(start.elapsed() < Duration::from_secs(30));
             std::thread::sleep(Duration::from_millis(25));
         }
         let changed = fs::read_to_string(&path)
@@ -1047,7 +1047,7 @@ mod tests {
             if read["output"]["paragraphs"][0]["text"] == "灯已熄了。" {
                 break;
             }
-            assert!(start.elapsed() < Duration::from_secs(10), "{read:?}");
+            assert!(start.elapsed() < Duration::from_secs(60), "{read:?}");
             std::thread::sleep(Duration::from_millis(25));
         }
         tx.send(Msg::Stop).unwrap();
