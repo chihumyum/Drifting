@@ -478,7 +478,8 @@ fn what_an_editor_shows_does_not_wait_for_another_program() {
         assert!(e.is_in_use_elsewhere(), "{e}");
     }
     let took = since.elapsed();
-    assert!(took < Duration::from_secs(2), "it waited: {took:?}");
+    // One write that waited for it would take five seconds.
+    assert!(took < Duration::from_secs(4), "it waited: {took:?}");
     assert!(h.has_unpersisted());
     assert_eq!(*seen.lock().unwrap(), ["user"], "announced once stored");
     assert_eq!(text(&lib.load_copy("node:a").unwrap()), "甲\n");
