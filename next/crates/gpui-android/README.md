@@ -38,6 +38,8 @@ And what it does more:
   every vsync.
 - `GpuiActivity.java`: the height the keyboard will have, which the system
   applies once before it moves, is not reported; the way there is.
+- `GpuiActivity.java`: a keyboard that asks for the extracted text, and to be
+  told of its changes, gets it. Doubao's voice input finds the caret so.
 - `platform.rs`: an address that no app opens is not written to the log.
 - The crate's name, and `gpui_platform_android`'s examples are left out.
 

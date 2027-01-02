@@ -429,6 +429,27 @@ mod tests {
         assert_eq!(c.text(), "旧望雾");
     }
 
+    /// An input method that goes on at another place while composing (a
+    /// range apart from the marked text, [`crate::overlay::Marked16`]): what
+    /// was marked stays as it stands, and so does the text between.
+    #[test]
+    fn going_on_at_another_place_leaves_the_text_between_alone() {
+        let mut c = LineComposer::new("第一段第二段");
+        c.move_to(c.text().len());
+        c.replace_and_mark(None, "一", None);
+        c.replace_and_mark(Some(0..1), "第", None);
+        assert_eq!(c.marked_utf16(), Some(0..1));
+        c.replace_and_mark(None, "一二", None);
+        c.unmark();
+        assert_eq!(c.committed(), "一二一段第二段一");
+
+        let mut c = LineComposer::new("第一段第二段");
+        c.move_to(c.text().len());
+        c.replace_and_mark(None, "ni", None);
+        assert_eq!(c.replace(Some(0..1), "改"), Change::Committed);
+        assert_eq!(c.committed(), "改一段第二段ni");
+    }
+
     /// The unified rule: blur discards the marked text, it is not committed.
     #[test]
     fn blur_discards_the_composition() {

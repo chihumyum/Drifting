@@ -19,6 +19,8 @@ import android.view.WindowManager;
 import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.CorrectionInfo;
 import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.ExtractedText;
+import android.view.inputmethod.ExtractedTextRequest;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
 
@@ -340,6 +342,8 @@ public class GpuiActivity extends NativeActivity {
         /** The keyboard's input type and {@code EditorInfo} options, from the native side. */
         private int inputType = InputType.TYPE_CLASS_TEXT;
         private int imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI;
+        /** The keyboard's request to be told of each change to the text, or null when it made none. */
+        private ExtractedTextRequest watched;
 
         InputProxy() {
             super(GpuiActivity.this);
@@ -356,6 +360,7 @@ public class GpuiActivity extends NativeActivity {
             outAttrs.imeOptions = imeOptions;
             outAttrs.initialSelStart = selectionStart();
             outAttrs.initialSelEnd = selectionEnd();
+            watched = null;
             return new GpuiInputConnection(session);
         }
 
@@ -365,6 +370,20 @@ public class GpuiActivity extends NativeActivity {
 
         int selectionEnd() {
             return Math.max(selectionStart(), Math.max(Selection.getSelectionStart(mirror), Selection.getSelectionEnd(mirror)));
+        }
+
+        /** The mirror as the keyboard's extracted text. The keyboard takes it for the whole field. */
+        ExtractedText extracted() {
+            ExtractedText extracted = new ExtractedText();
+            extracted.text = mirror.toString();
+            extracted.startOffset = 0;
+            extracted.partialStartOffset = -1;
+            extracted.partialEndOffset = -1;
+            extracted.selectionStart = selectionStart();
+            extracted.selectionEnd = selectionEnd();
+            if (extracted.selectionStart != extracted.selectionEnd) extracted.flags |= ExtractedText.FLAG_SELECTING;
+            if ((inputType & InputType.TYPE_TEXT_FLAG_MULTI_LINE) == 0) extracted.flags |= ExtractedText.FLAG_SINGLE_LINE;
+            return extracted;
         }
 
         /** Moves the caret to {@code offset} in the mirror, collapsing the selection. */
@@ -443,6 +462,7 @@ public class GpuiActivity extends NativeActivity {
                     || composeStart != oldComposeStart || composeEnd != oldComposeEnd) {
                 imm.updateSelection(this, selectionStart(), selectionEnd(), composeStart, composeEnd);
             }
+            if (watched != null) imm.updateExtractedText(this, watched.token, extracted());
         }
 
         /** Whether the pushed state has the mirror's composing text, and the caret where it is in it. */
@@ -519,6 +539,17 @@ public class GpuiActivity extends NativeActivity {
 
             @Override public boolean endBatchEdit() {
                 return live();
+            }
+
+            /**
+             * Where the caret is, for the keyboards that ask with this. BaseInputConnection answers
+             * null, and Doubao's voice input then takes the field's start for the caret: it put each
+             * recognized phrase there.
+             */
+            @Override public ExtractedText getExtractedText(ExtractedTextRequest request, int flags) {
+                if (!live()) return null;
+                if ((flags & InputConnection.GET_EXTRACTED_TEXT_MONITOR) != 0) watched = request;
+                return extracted();
             }
 
             @Override public boolean requestCursorUpdates(int cursorUpdateMode) {

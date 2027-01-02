@@ -226,6 +226,18 @@ impl ProseEditor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.write_confirmed(range, text, window, cx);
+        self.run_input_rule(text, window, cx);
+    }
+
+    /// Writes the composition's confirmed text in one undo step, and no more.
+    fn write_confirmed(
+        &mut self,
+        range: Range<usize>,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.cancel_composition();
         let overrides = std::mem::take(&mut self.pending_marks);
         self.edit(window, cx, |doc, sel| {
@@ -236,7 +248,27 @@ impl ProseEditor {
             *sel = Selection::caret(sel.chapter, inserted.end);
         });
         self.keep_chosen_marks(overrides);
-        self.run_input_rule(text, window, cx);
+    }
+
+    /// The input method goes on at `range16`, away from the marked text
+    /// ([`Marked16::is_apart`]): the marked text is accepted where it stands.
+    /// One composition over both would write over everything between them.
+    /// No input rule runs, so `range16` still names the same text after it.
+    fn accept_marked_apart_from(
+        &mut self,
+        range16: Option<&Range<usize>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (Some(range16), Some(marked)) = (range16, self.marked16()) else {
+            return;
+        };
+        if marked.is_apart(range16)
+            && let Some(comp) = self.composition.clone()
+        {
+            self.log_ime(format_args!("another place: the marked text is accepted"));
+            self.write_confirmed(comp.target(), &comp.text, window, cx);
+        }
     }
 
     /// The styles chosen for the text just written that do not go on by
@@ -591,6 +623,7 @@ impl EntityInputHandler for ProseEditor {
             }
             return;
         }
+        self.accept_marked_apart_from(range16.as_ref(), window, cx);
         if self.edit_is_a_key(range16.as_ref(), text, window, cx) {
             return;
         }
@@ -653,6 +686,7 @@ impl EntityInputHandler for ProseEditor {
             return;
         }
         self.keyboard_types();
+        self.accept_marked_apart_from(range16.as_ref(), window, cx);
         let mut range16 = range16;
         if self.composition.is_none() {
             // Composing with an embed selected or on a horizontal rule composes after it.

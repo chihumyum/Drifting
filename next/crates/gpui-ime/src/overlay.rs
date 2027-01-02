@@ -65,7 +65,8 @@ impl Overlay {
     }
 
     /// The input method re-targets the marked range (rare): the overlay grows
-    /// to cover `range` too.
+    /// to cover `range` too, and whatever lies between. Only for a range that
+    /// meets the marked text ([`Marked16::is_apart`]).
     pub fn retarget(&mut self, range: Range<usize>) {
         let end = (self.at + self.replaced).max(range.end);
         self.at = self.at.min(range.start);
@@ -128,6 +129,20 @@ pub enum Virtual16 {
 }
 
 impl Marked16 {
+    /// Whether a virtual range has nothing to do with the marked text: it
+    /// holds none of it, and is no caret at one of its ends. An input method
+    /// that names such a range while composing has gone to another place.
+    /// The marked text is then accepted as it stands, which moves nothing in
+    /// the virtual text, and the range is written on its own.
+    pub fn is_apart(&self, range: &Range<usize>) -> bool {
+        let end = self.at + self.len;
+        if range.is_empty() {
+            range.start < self.at || range.start > end
+        } else {
+            range.end <= self.at || range.start >= end
+        }
+    }
+
     /// Length of the virtual text, given the committed text's length.
     pub fn virtual_len(&self, committed_len: usize) -> usize {
         committed_len - self.replaced + self.len
@@ -172,6 +187,21 @@ impl Marked16 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_range_is_apart_when_it_holds_none_of_the_marked_text() {
+        let m = Marked16 {
+            at: 5,
+            len: 3,
+            replaced: 0,
+        };
+        for range in [0..1, 3..5, 8..9, 4..4, 9..9] {
+            assert!(m.is_apart(&range), "{range:?}");
+        }
+        for range in [5..8, 4..6, 7..9, 4..9, 6..7, 5..5, 6..6, 8..8] {
+            assert!(!m.is_apart(&range), "{range:?}");
+        }
+    }
 
     #[test]
     fn virtual_mapping() {
