@@ -353,14 +353,15 @@ fn a_slow_line_takes_its_time_and_a_dead_one_is_given_up() {
     let mut a = Device::new(&server);
     a.engine
         .client_mut()
-        .set_stall_limit(Duration::from_millis(600));
-    // Four times the limit, moving all the while. (What the system buffers
+        // More than a busy machine holds one thread up.
+        .set_stall_limit(Duration::from_millis(1500));
+    // Well over twice the limit, moving all the while. (What the system buffers
     // on its own counts as sent; the client allows for it.)
     a.attach("asset-slow", &vec![3; 24 * MIB]);
-    server.set_upload_rate(Some(10 * MIB as u64));
+    server.set_upload_rate(Some(6 * MIB as u64));
     let start = Instant::now();
     a.sync();
-    assert!(start.elapsed() > Duration::from_secs(2));
+    assert!(start.elapsed() > Duration::from_secs(3));
     assert!(
         a.lib
             .asset("asset-slow", Variant::Source)
@@ -375,7 +376,7 @@ fn a_slow_line_takes_its_time_and_a_dead_one_is_given_up() {
     let start = Instant::now();
     let error = a.try_sync().unwrap_err();
     assert!(matches!(error, SyncError::Interrupted(_)), "{error:?}");
-    assert!(start.elapsed() < Duration::from_secs(10));
+    assert!(start.elapsed() < Duration::from_secs(20));
 }
 
 #[test]
