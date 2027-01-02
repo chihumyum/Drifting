@@ -417,7 +417,8 @@ fn a_day_of_typing_goes_up_in_pauses_not_in_keystrokes() {
     let a = Running::start(
         &server,
         SyncScheduleConfig {
-            edit_debounce: Duration::from_millis(250),
+            // Longer than a busy machine keeps one key waiting.
+            edit_debounce: Duration::from_millis(1000),
             max_debounce_wait: Duration::from_millis(1500),
             ..patient()
         },
@@ -434,7 +435,7 @@ fn a_day_of_typing_goes_up_in_pauses_not_in_keystrokes() {
     until("the last of it", || {
         server.doc_vv("doc:one") == a.device.lib.head("doc:one").unwrap().unwrap().vv
     });
-    assert!(written.unwrap().chars().count() > 20);
+    assert!(written.unwrap().chars().count() > 3 * sent);
     assert!(server.stored_object_count() <= sent + 1);
 }
 

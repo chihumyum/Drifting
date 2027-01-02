@@ -3301,7 +3301,7 @@ mod tests {
         let books = |dir: &Path| {
             let ws = dr_workspace::Workspace::open_dir(dir, "0.2.0-dev").expect("library");
             let books = ws.library().docs(None, Some("book")).expect("books").len();
-            ws.close();
+            ws.shutdown().unwrap();
             books
         };
         let open = dr_workspace::Workspace::open_dir(&account_dir, "0.2.0-dev").unwrap();

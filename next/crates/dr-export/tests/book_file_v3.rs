@@ -49,8 +49,7 @@ fn v3_archive_carries_the_seed_twice_without_mutating_source() {
         .collect();
     dr_model::v3::check_doc_ids_unique_across_books(&lists).unwrap();
     let source_docs = ws.library().docs(Some(&book), None).unwrap();
-    ws.close();
-    drop(ws);
+    ws.shutdown().unwrap();
     let store = dr_store::Library::open(
         dir.path().join("library"),
         dr_workspace::library_options("test"),
@@ -584,8 +583,7 @@ fn v3_failed_import_waits_for_its_holder_before_rollback() {
     let after = ws.library().docs(None, None).unwrap();
     let after_digest = digest_v3(ws.library(), &book).unwrap();
     drop(subscription);
-    ws.close();
-    drop(ws);
+    ws.shutdown().unwrap();
     let store = dr_store::Library::open(&root, dr_workspace::library_options("test")).unwrap();
     let reopened = store.docs(None, None).unwrap();
     store.close().unwrap();
