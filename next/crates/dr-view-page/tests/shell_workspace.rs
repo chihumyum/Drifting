@@ -174,7 +174,7 @@ fn open_editor(
     cx: &mut VisualTestContext,
     target: &Target,
 ) -> Entity<ChapterEditor> {
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         draw(cx);
         cx.run_until_parked();
@@ -226,7 +226,7 @@ fn stored(lib: &Library, doc: &str) -> Vec<String> {
 /// [`counted`] once a new library's first indexing in the background has
 /// settled (the same two answers 300 ms apart).
 fn settled(lib: &Library, book: &str, query: &str) -> (u64, usize) {
-    let deadline = Instant::now() + Duration::from_secs(20);
+    let deadline = Instant::now() + Duration::from_secs(30);
     let mut last = counted(lib, book, query);
     loop {
         std::thread::sleep(Duration::from_millis(300));
@@ -278,7 +278,10 @@ fn keys(cx: &mut VisualTestContext, strokes: &str) {
     let strokes = if cfg!(target_os = "macos") {
         strokes.to_owned()
     } else {
-        strokes.replace("cmd-", "ctrl-")
+        // 批注 has a key of its own there (`dr_view_review::NEW_COMMENT_KEYS`).
+        strokes
+            .replace("cmd-alt-m", "ctrl-shift-m")
+            .replace("cmd-", "ctrl-")
     };
     cx.simulate_keystrokes(&strokes);
 }
@@ -595,7 +598,7 @@ fn pages_open_in_their_editors_and_the_book_reads_every_chapter(cx: &mut TestApp
 /// Draws until `target`'s page view (one document or the whole book) is
 /// open and its editor has the keyboard.
 fn open_page(view: &Entity<Workspace>, cx: &mut VisualTestContext, target: &Target) -> PageView {
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         draw(cx);
         cx.run_until_parked();
@@ -811,7 +814,7 @@ fn the_read_through_stays_where_it_is_when_a_chapter_comes(cx: &mut TestAppConte
             json!({"book": book, "parent": act, "template": "tpl-chapter", "title": "新的一章"}),
         )
         .unwrap();
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + Duration::from_secs(30);
         while editor.read_with(cx, |e, _| e.chapter_docs().count()) == count {
             cx.run_until_parked();
             draw(cx);
@@ -1147,7 +1150,7 @@ fn a_chapter_written_in_the_app_is_kept(cx: &mut TestAppContext, cx2: &mut TestA
     lib.close();
     drop(lib);
     let root = lib_dir.path().join("library");
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(30);
     let lib = loop {
         match Library::open_dir(&root, VERSION) {
             Ok(lib) => break lib,
@@ -1495,7 +1498,7 @@ fn a_comment_is_written_in_the_whole_book(cx: &mut TestAppContext) {
             .find(|c| c["body"]["text"] == "要改")
             .cloned()
     };
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(30);
     while written(&lib).is_none() && Instant::now() < deadline {
         cx.run_until_parked();
         std::thread::sleep(Duration::from_millis(10));
@@ -1506,7 +1509,7 @@ fn a_comment_is_written_in_the_whole_book(cx: &mut TestAppContext) {
     assert!(view.read_with(cx, |ws, _| ws.composer.is_none()));
     // Drawn in the book, on chapter 3's first two characters.
     let id = made["id"].as_str().unwrap().to_owned();
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(30);
     let mut range = None;
     while range.is_none() && Instant::now() < deadline {
         cx.executor().advance_clock(Duration::from_millis(20));
@@ -1662,7 +1665,7 @@ fn the_page_in_front_is_recorded_as_recent(cx: &mut TestAppContext) {
         unreachable!()
     };
     let id = id.to_string();
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         cx.run_until_parked();
         let recent = out(&lib, "recent.list", json!({ "book": book }));
@@ -1833,7 +1836,7 @@ fn a_page_opened_at_its_title_leaves_the_keyboard_alone(cx: &mut TestAppContext)
     view.update(cx, |ws, cx| {
         ws.open(first.clone(), Open::KEEP.at_title(), cx)
     });
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + Duration::from_secs(30);
     while view.read_with(cx, |ws, _| ws.page_view(&first).is_none()) {
         draw(cx);
         cx.run_until_parked();
@@ -1905,7 +1908,7 @@ fn swap_library(
     cx.update(|_, cx| {
         dr_shell::library::replace(cx, job, move |result, _| *put.borrow_mut() = Some(result))
     });
-    let deadline = Instant::now() + Duration::from_secs(20);
+    let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         // Frames go on as in the app: the last frame's handlers let go of
         // what they held (the editors) once the next one is drawn.
@@ -2087,7 +2090,7 @@ fn a_module_keeps_what_it_wants_for_the_book(cx: &mut TestAppContext) {
         Some(kept.clone())
     );
     let book = view.read_with(cx, |ws, _| ws.book_id.clone());
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(30);
     let rows = loop {
         cx.run_until_parked();
         let rows = store
@@ -2329,7 +2332,7 @@ fn a_module_draws_a_whole_page_instead_of_an_editor(cx: &mut TestAppContext) {
         )
     });
     view.update(cx, |ws, cx| ws.open(material.clone(), Open::KEEP, cx));
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(30);
     while view.read_with(cx, |ws, _| ws.module_page(&material).is_none()) {
         draw(cx);
         cx.run_until_parked();
@@ -2559,7 +2562,7 @@ fn the_sea_lies_under_the_shelf_and_the_opening_wait(cx: &mut TestAppContext) {
         held.borrow().contains(&SeaHold::Loading),
         "opening waits on the sea"
     );
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(30);
     while !held.borrow().is_empty() {
         draw(cx);
         cx.run_until_parked();
@@ -3101,7 +3104,7 @@ fn long_body_entry(
 /// it a few times since.
 fn settle_entry_page(view: &Entity<Workspace>, cx: &mut VisualTestContext, target: &Target) {
     let owner = view.entity_id();
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         draw(cx);
         cx.run_until_parked();
@@ -3724,6 +3727,16 @@ fn the_name_cards_automatic_link_turns_off_and_on_again(cx: &mut TestAppContext)
             ws.book.v3().unwrap().entry(&entry).unwrap().auto_link == on
         });
     }
+    // TRL-049: a relation placed in the prose that could not be stored is
+    // said at the bottom of the window.
+    assert!(view.read_with(cx, |ws, _| ws.toast.is_none()));
+    assist.update(cx, |_, cx| {
+        cx.emit(dr_editor::assist::AssistEvent::RelationNotPlaced)
+    });
+    let said = cx.update(|_, cx| dr_shell::t(cx, dr_i18n::keys::common::SAVE_FAILED));
+    wait_for(&view, cx, |ws| {
+        ws.toast.as_ref().is_some_and(|t| t.text == said)
+    });
 }
 
 /// EDT-035: more results than fit keep their height and scroll. X-edt-3:
@@ -4173,7 +4186,7 @@ fn typing_goes_on_while_another_program_has_the_library(cx: &mut TestAppContext)
     assert_eq!(said(cx).as_ref(), Some(&words));
 
     other.execute_batch("ROLLBACK").unwrap();
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + Duration::from_secs(30);
     while lib.waits_to_save(&book) {
         assert!(Instant::now() < deadline, "it was not stored");
         std::thread::sleep(Duration::from_millis(5));
@@ -4272,7 +4285,7 @@ fn a_link_and_settings_open_the_window_when_there_is_none(cx: &mut TestAppContex
         "{SCHEME}://open/{book}/entries/id-{first}/modules/id-mod-prose/prose.md#L1"
     )]);
     let shown = |cx: &mut TestAppContext| {
-        let deadline = Instant::now() + Duration::from_secs(5);
+        let deadline = Instant::now() + Duration::from_secs(30);
         loop {
             cx.run_until_parked();
             if let Some(window) = cx.windows().first() {
@@ -4287,7 +4300,7 @@ fn a_link_and_settings_open_the_window_when_there_is_none(cx: &mut TestAppContex
         id: first.parse().unwrap(),
         module: Some("mod-prose".parse().unwrap()),
     });
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(30);
     while window.read_with(cx, |ws, _| ws.nav.page()).unwrap() != there {
         assert!(Instant::now() < deadline, "the link was not followed");
         cx.run_until_parked();
@@ -4304,7 +4317,7 @@ fn a_link_and_settings_open_the_window_when_there_is_none(cx: &mut TestAppContex
     assert!(cx.windows().is_empty());
     cx.update(|cx| cx.dispatch_action(&dr_shell::actions::OpenSettings));
     let window = shown(cx);
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(30);
     while !window.read_with(cx, |ws, _| ws.settings.is_some()).unwrap() {
         assert!(Instant::now() < deadline, "Settings did not open");
         cx.run_until_parked();

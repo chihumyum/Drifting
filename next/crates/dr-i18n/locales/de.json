@@ -261,6 +261,7 @@
       "importFailed": "Das Projekt konnte nicht importiert werden. Bitte versuche es erneut.",
       "missingFiles_one": "Die Datei von {{count}} Material ist nicht auf diesem Gerät und fehlt im Export:",
       "missingFiles_other": "Die Dateien von {{count}} Materialien sind nicht auf diesem Gerät und fehlen im Export:",
+      "nameless": "ein Projekt, dessen Name ebenfalls nicht lesbar ist",
       "newer": "Dieses Projekt wurde mit einem neueren Drifting exportiert. Aktualisiere zuerst Drifting.",
       "noRoom": "Zu wenig Cloud-Speicher ({{used}} von {{quota}} belegt): Das Projekt wurde nicht importiert. Lösche nicht mehr benötigte Anhänge oder Projekte und importiere es dann erneut.",
       "notProject": "Das ist kein aus Drifting exportiertes Projekt.",
@@ -270,7 +271,9 @@
       "withConversations": "Enthält die Agent-Gespräche dieses Projekts."
     },
     "trashEmpty": "Keine kürzlich gelöschten Projekte.",
-    "trashSub": "Projekte bleiben hier 30 Tage und werden dann endgültig gelöscht."
+    "trashSub": "Projekte bleiben hier 30 Tage und werden dann endgültig gelöscht.",
+    "unreadable_one": "{{count}} Projekt lässt sich nicht lesen und fehlt in der Liste. Sein Inhalt liegt noch auf diesem Gerät; nichts wurde gelöscht.",
+    "unreadable_other": "{{count}} Projekte lassen sich nicht lesen und fehlen in der Liste. Ihr Inhalt liegt noch auf diesem Gerät; nichts wurde gelöscht."
   },
   "appUpdatePage": {
     "open": "Herunterladen"
@@ -295,6 +298,8 @@
     "dialogLabel": "Konto",
     "errors": {
       "browserFailed": "Browser konnte nicht geöffnet werden. Bitte erneut versuchen.",
+      "emailTaken": "Für diese E-Mail-Adresse gibt es schon ein Konto. Melde dich stattdessen an.",
+      "invalidEmail": "Diese E-Mail-Adresse ist ungültig. Bitte prüfen.",
       "mailDeliveryFailed": "Bestätigungs-E-Mails können gerade nicht gesendet werden. Drifting funktioniert ohne Konto. Schreibe hier weiter und melde dich später zur Synchronisierung an.",
       "mailQuotaExhausted": "Das heutige Kontingent für Bestätigungs-E-Mails ist aufgebraucht. Drifting funktioniert ohne Konto. Schreibe hier weiter und melde dich morgen zur Synchronisierung an.",
       "oauthAccountNotLinked": "Diese E-Mail ist registriert, aber unbestätigt. Melde dich zuerst per E-Mail an und bestätige sie.",
@@ -365,6 +370,7 @@
     "social": {
       "continueWith": "Mit {{provider}} fortfahren",
       "or": "oder",
+      "signInWithApple": "Mit Apple anmelden",
       "waiting": "Wartet auf Browserautorisierung…"
     },
     "sync": {
@@ -520,7 +526,10 @@
     }
   },
   "entrySnapshot": {
+    "changed": "Gerade hat sich etwas geändert, es wurde noch nichts wiederhergestellt. Bitte noch einmal bestätigen.",
     "empty": "Noch keine Schnappschüsse",
+    "nameTaken": "Nicht wiederhergestellt: „{{name}}“ ist schon der Name oder ein Alias von „{{other}}“. Bitte zuerst eines von beiden umbenennen.",
+    "notRestored": "Der Schnappschuss ließ sich nicht wiederherstellen. Bitte erneut versuchen.",
     "open": "Frühere Versionen…",
     "redoChanged": "Hier wurde nach dem Widerrufen der Wiederherstellung etwas geändert. Dieser Schritt lässt sich nicht wiederholen.",
     "save": "Schnappschuss speichern",
@@ -1644,7 +1653,18 @@
         "revoke": "Widerrufen",
         "revoked": "Zugriff widerrufen und automatisch installierte Clientkonfiguration entfernt.",
         "revokedWarning": "Zugriff widerrufen. Die Clientkonfiguration wurde geändert oder konnte nicht aktualisiert werden; entferne die Verbindung im Client.",
-        "title": "Zugriff externer Agents"
+        "title": "Zugriff externer Agents",
+        "trouble": {
+          "blocked": "Die Konfiguration von {{client}} konnte nicht geschrieben werden. Prüfe, ob der Konfigurationsordner beschreibbar ist, und versuche es noch einmal.",
+          "broken": "Die Konfigurationsdatei von {{client}} enthält einen Fehler und wurde nicht verändert. Korrigiere sie und versuche es noch einmal.",
+          "changed": "Ein anderes Programm hat die Konfiguration gerade geändert, daher wurde sie nicht angetastet. Versuche es noch einmal.",
+          "custom": "Claude Code verwendet einen eigenen Konfigurationsordner (CLAUDE_CONFIG_DIR), daher geht es nicht automatisch. Nutze „Andere Clients · Manuelle Einrichtung“.",
+          "edited": "Diese Verbindung wurde in der Konfiguration von {{client}} bearbeitet und nicht verändert. Um sie wiederherzustellen, wähle „Neu einrichten“.",
+          "many": "Es gibt zu viele Verbindungen. Widerrufe zuerst eine, die du nicht mehr brauchst.",
+          "stale": "Die Angaben zu dieser Verbindung passen nicht mehr zusammen. Widerrufe sie und verbinde erneut.",
+          "taken": "Die Konfiguration von {{client}} enthält bereits eine Verbindung mit diesem Namen, die nicht die aktuelle von Drifting ist. Sie wurde nicht verändert. Entferne sie in {{client}} und verbinde erneut.",
+          "unsafeFile": "Die Konfigurationsdatei von {{client}} ist ein Link oder auch für andere Benutzer änderbar und wurde nicht verändert. Füge die Verbindung über „Andere Clients · Manuelle Einrichtung“ selbst hinzu."
+        }
       },
       "replayOnboarding": "Einführung erneut anzeigen"
     },
@@ -1869,11 +1889,14 @@
       "pending": "Synchronisierung läuft oder wartet auf Abschluss.",
       "profile_saved": "Profil gespeichert.",
       "profile_title": "Profil",
-      "quota_blocked": "Hosted ist voll; ein Anhang konnte nicht hochgeladen werden und das Projekt kann vorerst nicht weiter synchronisieren. Lösche unnötige Anhänge oder Projekte zur Fortsetzung. Lokale Inhalte bleiben unberührt.",
+      "quota_blocked": "Hosted ist voll; ein Anhang wurde nicht hochgeladen und liegt weiterhin auf diesem Gerät. Der Text wird weiter synchronisiert. Lösche unnötige Anhänge oder Projekte, dann wird er automatisch hochgeladen.",
       "remove_avatar": "Entfernen",
       "restore": {
         "downloading": "{{done}} von {{total}} heruntergeladen",
-        "title": "Wiederherstellung aus der Cloud"
+        "title": "Wiederherstellung aus der Cloud",
+        "unfinished": "Die Projekte dieses Kontos sind noch nicht fertig synchronisiert.",
+        "unfinishedOffline": "Die Projekte dieses Kontos sind noch nicht fertig synchronisiert. Es geht weiter, sobald du online bist.",
+        "unfinishedRetrying": "Die Projekte dieses Kontos sind noch nicht fertig synchronisiert; automatischer Neuversuch."
       },
       "resume": "Fortsetzen",
       "retrying": "Synchronisierung nicht abgeschlossen. Deine Texte sind lokal gespeichert; automatischer Neuversuch.",
@@ -2160,7 +2183,6 @@
     },
     "loading": "Wird geladen…",
     "restore": "Wiederherstellen…",
-    "restoreFailed": "Wiederherstellung fehlgeschlagen: {{error}}",
     "restoreSuccess": "Ausgewählte Version wiederhergestellt. Der vorherige Zustand wurde zuerst als neuer Schnappschuss gespeichert.",
     "restoring": "Wird wiederhergestellt…",
     "title": "Frühere Versionen · 30 Tage"
@@ -2302,7 +2324,7 @@
     "import": "Importieren",
     "language": "Sprache",
     "localMenu": "Menü der lokalen Bibliothek",
-    "localStatus": "LOKAL · AUF DIESEM GERÄT",
+    "localStatus": "Auf diesem Gerät",
     "signOut": "Abmelden",
     "signingOut": "Abmeldung läuft…",
     "theme": "Design",
@@ -2691,6 +2713,7 @@
     "shareOfTotal": "{{pct}} % des Ganzen",
     "structureDensity": "Struktur und Lesen",
     "targetHitRate": "Zielquote",
+    "template": "Vorlage",
     "templatesTotal": "Vorlagen",
     "unreferencedNote": "Im Text noch nicht verlinkt",
     "vsAvg": "{{delta}} zum Mittel",

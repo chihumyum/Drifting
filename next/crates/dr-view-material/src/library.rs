@@ -2003,7 +2003,7 @@ pub fn skipped_words(skipped: &[(PathBuf, String)], cx: &gpui::App) -> Option<Sh
     }
     if skipped.len() > NAMED {
         let names: Vec<&str> = skipped[..NAMED].iter().map(|(n, _)| n.as_str()).collect();
-        let names = format!("{}…", names.join("、"));
+        let names = format!("{}…", dr_shell::Strings::get(cx).list(&names));
         let count = skipped.len();
         return Some(tf(
             cx,

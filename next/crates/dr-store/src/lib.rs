@@ -45,6 +45,7 @@
 pub mod agent;
 pub mod asset;
 pub mod backup;
+mod carry;
 mod catch_up;
 pub mod digest;
 pub mod error;
@@ -77,7 +78,7 @@ pub use library::{
     LibraryOptions, LibraryPaths, LoadStats, LocalTx, MOVED_ASIDE, OpenDoc, SET_ASIDE_DIR,
     Settlement, StoredUpdate, ValidateImport,
 };
-pub use local_book::LocalBook;
+pub use local_book::{HeldBook, LocalBook};
 pub use migrate::{Durability, MIGRATIONS, Migration, MigrationStage, OpenReport};
 pub use origin::{AGENT_PREFIX, COMMAND_ORIGIN, Origin};
 pub use quarantine::{QuarantineEntry, QuarantineReason, Quarantined, SyncChannel};

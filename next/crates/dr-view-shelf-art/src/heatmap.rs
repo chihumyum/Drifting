@@ -391,11 +391,15 @@ impl RenderOnce for WritingHeatmap {
         };
         let first_term = match &focus {
             Some(book) => div()
+                .debug_selector(|| "heat-focus".into())
                 .flex()
                 .flex_row()
+                .flex_none()
                 .items_center()
                 .gap(px(6.0))
-                .max_w(px(8.0 * s.secondary))
+                // Its figure stays in the others' column, however long the
+                // book's name: the card pointed at has it in full.
+                .w(px(dt_width))
                 .overflow_x_hidden()
                 .font_role(Role::Prose)
                 .type_px(s.secondary, s.secondary)

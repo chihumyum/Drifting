@@ -260,6 +260,15 @@ impl I18n {
         interpolate(self.t(key), args).into_owned()
     }
 
+    /// `names` as they are listed in a sentence.
+    pub fn list<S: AsRef<str>>(&self, names: &[S]) -> String {
+        let names: Vec<&str> = names.iter().map(AsRef::as_ref).collect();
+        names.join(match self.locale {
+            Locale::ZhCn | Locale::ZhTw | Locale::Ja => "、",
+            _ => ", ",
+        })
+    }
+
     /// The plural form for `count`, with `{{count}}` and `args` filled in.
     pub fn plural(&self, key: PluralKey, count: u64, args: &[Arg<'_>]) -> String {
         let forms = &PLURAL[self.locale.index()][key.0];

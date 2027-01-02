@@ -1,4 +1,7 @@
+use std::time::SystemTime;
+
 use dr_export::book_file::{export_book, import_book};
+use dr_export::relational_markdown::{build_entries, export_all_to_zip};
 use dr_testkit::seed::{DEFAULT_SEED, Preset, digest_v3, generate_v3};
 use dr_workspace::Workspace;
 
@@ -46,8 +49,7 @@ fn v3_archive_carries_the_seed_twice_without_mutating_source() {
         .collect();
     dr_model::v3::check_doc_ids_unique_across_books(&lists).unwrap();
     let source_docs = ws.library().docs(Some(&book), None).unwrap();
-    ws.close();
-    drop(ws);
+    ws.shutdown().unwrap();
     let store = dr_store::Library::open(
         dir.path().join("library"),
         dr_workspace::library_options("test"),
@@ -100,7 +102,22 @@ fn a_book_with_a_damaged_chapter_is_exported_without_it() {
     assert!(ws.library().load_copy(&bad).is_err());
     let file = dir.path().join("rest.driftingproject");
     let exported = export_book(&ws, &book, &file, &|_| {}).unwrap();
-    assert_eq!(exported.unreadable, [bad]);
+    assert_eq!(exported.unreadable, std::slice::from_ref(&bad));
+    // So does the Markdown of every project.
+    let zip = dir.path().join("all.zip");
+    let every = |ws: &Workspace| export_all_to_zip(ws, &zip, SystemTime::now()).unwrap();
+    assert_eq!(every(&ws).unreadable, [bad]);
+    // Its file says so, and every comment how it stands in plain words.
+    let files = build_entries(&ws, SystemTime::now()).unwrap().entries;
+    let with = |words: &str| {
+        files
+            .iter()
+            .filter(|(_, text)| text.contains(words))
+            .count()
+    };
+    assert_eq!(with("This text could not be read and was left out."), 1);
+    assert!(with("\n- [open] ") > 0);
+    assert_eq!(with("CommentStatus"), 0);
     let read = import_book(&ws, &file, &|_| {}).unwrap();
     assert_eq!(read.documents, exported.documents);
     let copied = ws.library().docs(Some(&read.book), None).unwrap();
@@ -117,6 +134,11 @@ fn a_book_with_a_damaged_chapter_is_exported_without_it() {
         .unwrap();
     }
     assert!(export_book(&ws, &book, &file, &|_| {}).is_err());
+    ws.shutdown().unwrap();
+    let ws = Workspace::open_dir(&root, "test").unwrap();
+    let rest = every(&ws);
+    assert_eq!(rest.unreadable, [format!("book:{book}")]);
+    assert_eq!(rest.books, 1, "the one that came in");
     ws.close();
 }
 
@@ -561,8 +583,7 @@ fn v3_failed_import_waits_for_its_holder_before_rollback() {
     let after = ws.library().docs(None, None).unwrap();
     let after_digest = digest_v3(ws.library(), &book).unwrap();
     drop(subscription);
-    ws.close();
-    drop(ws);
+    ws.shutdown().unwrap();
     let store = dr_store::Library::open(&root, dr_workspace::library_options("test")).unwrap();
     let reopened = store.docs(None, None).unwrap();
     store.close().unwrap();

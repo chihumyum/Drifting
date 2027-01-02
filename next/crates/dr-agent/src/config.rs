@@ -76,6 +76,9 @@ pub struct LocalRoute {
     /// `scheme://host[:port]`, whose API is at `/v1`; or, with a path, the
     /// API's own address as the service gives it.
     pub base_url: String,
+    /// The author gave the server a key: without it nothing is sent.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_key: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -200,6 +203,7 @@ mod tests {
         config.route.local = Some(LocalRoute {
             server: "synthetic-server".into(),
             base_url: "http://localhost:11434".into(),
+            has_key: false,
         });
         config.validate().unwrap();
         let value = serde_json::to_value(&config.route).unwrap();

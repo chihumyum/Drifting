@@ -145,6 +145,8 @@ pub fn sync_status_reading(
 #[derive(Default)]
 pub struct PinnedSyncNotices {
     by_problem: BTreeMap<SyncProblem, u64>,
+    /// The last 「同步已恢复」.
+    restored: Option<u64>,
 }
 
 impl Global for PinnedSyncNotices {}
@@ -185,7 +187,13 @@ pub fn reconcile_sync_problem_notifications(
         }
     }
     if restored && snapshot.hosted_enabled && !snapshot.paused {
-        Notifications::post(Source::Sync, t(cx, keys::paper_sync::RESTORED), cx);
+        // The latest takes the place of the one before: on a network that
+        // comes and goes they would fill the bell (X-r4a-4).
+        if let Some(before) = cx.global_mut::<PinnedSyncNotices>().restored.take() {
+            Notifications::remove(before, cx);
+        }
+        let id = Notifications::post(Source::Sync, t(cx, keys::paper_sync::RESTORED), cx);
+        cx.global_mut::<PinnedSyncNotices>().restored = Some(id);
     }
 
     let active_book_name = dr_shell::workspace::active_workspace(cx)

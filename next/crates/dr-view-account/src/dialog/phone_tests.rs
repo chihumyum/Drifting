@@ -5,8 +5,12 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use dr_account::fake_server::FakeAuthServer;
+use dr_ui::input::Takes;
 use dr_ui::touch;
-use gpui::{Bounds, Modifiers, Pixels, TestAppContext, VisualTestContext, WindowHandle, size};
+use gpui::{
+    Bounds, EntityInputHandler as _, Modifiers, Pixels, TestAppContext, VisualTestContext,
+    WindowHandle, size,
+};
 use tempfile::TempDir;
 
 use super::phone::PhonePage;
@@ -19,7 +23,7 @@ const H: f32 = 852.0;
 const KEYBOARD: f32 = 336.0;
 
 /// What a page may show, by its selector.
-const SHOWN: [&str; 18] = [
+const SHOWN: [&str; 19] = [
     "auth-email",
     "auth-password",
     "auth-confirm-password",
@@ -32,11 +36,12 @@ const SHOWN: [&str; 18] = [
     "auth-to-signup",
     "auth-to-signin",
     "auth-google",
+    "auth-apple",
     "auth-error",
     "auth-signup-terms",
     "auth-signup-privacy",
     "auth-waiting",
-    "auth-google-cancel",
+    "auth-browser-cancel",
     "auth-pages",
 ];
 
@@ -208,13 +213,13 @@ fn every_step_is_a_page_and_the_way_back_is_one_step(cx: &mut TestAppContext) {
     // Waiting for the browser.
     window
         .update(cx, |d, _, cx| {
-            d.waiting_oauth = true;
+            d.waiting_oauth = Some(OAuthProvider::Apple);
             cx.notify();
         })
         .expect("dialog");
     draw(cx);
     assert!(cx.debug_bounds("auth-waiting").is_some());
-    press(cx, "auth-google-cancel");
+    press(cx, "auth-browser-cancel");
     assert_eq!(pages(window, cx), [PhonePage::SignIn]);
 
     assert!(!closed.get());
@@ -263,6 +268,72 @@ fn the_button_stands_over_the_keyboard(cx: &mut TestAppContext) {
         assert!(error.bottom() <= button.top(), "{step}: {error:?}");
         assert!(error.right() <= px(W), "{step}: {error:?}");
     }
+}
+
+/// What a field tells the system it takes while it has the keyboard.
+fn takes(
+    window: WindowHandle<AuthDialog>,
+    cx: &mut VisualTestContext,
+    field: fn(&AuthDialog) -> &Entity<TextField>,
+) -> Takes {
+    window
+        .update(cx, |d, window, cx| {
+            let field = field(d).clone();
+            let focus = field.read(cx).focus_handle(cx);
+            window.focus(&focus, cx);
+            field.update(cx, |f, cx| {
+                Takes::of(&f.text_input_configuration(window, cx))
+            })
+        })
+        .expect("dialog")
+}
+
+/// An address brings the keyboard with `@`, a code the one with figures, and
+/// every other field the plain one.
+#[gpui::test]
+fn an_address_and_a_code_ask_for_their_own_keyboards(cx: &mut TestAppContext) {
+    let server = FakeAuthServer::start();
+    let tmp = TempDir::new().expect("tempdir");
+    start(service(&server, &tmp), cx);
+    let (window, mut vcx, _) = open(cx);
+    let cx = &mut vcx;
+    assert_eq!(takes(window, cx, |d| &d.email), Takes::Email);
+    assert_eq!(takes(window, cx, |d| &d.otp), Takes::Code);
+    for words in [
+        (|d| &d.pen_name) as fn(&AuthDialog) -> &Entity<TextField>,
+        |d| &d.password,
+        |d| &d.confirm_password,
+    ] {
+        assert_eq!(takes(window, cx, words), Takes::Words);
+    }
+}
+
+/// The keyboard up, another page comes to the front: what is typed goes into
+/// that page, never into a field of the one underneath.
+#[gpui::test]
+fn the_caret_comes_along_to_the_page_in_front(cx: &mut TestAppContext) {
+    let server = FakeAuthServer::start();
+    let tmp = TempDir::new().expect("tempdir");
+    start(service(&server, &tmp), cx);
+    let (window, mut vcx, _) = open(cx);
+    let cx = &mut vcx;
+    takes(window, cx, |d| &d.password);
+    draw(cx);
+    press(cx, "auth-use-otp");
+    assert_eq!(pages(window, cx), [PhonePage::SignIn, PhonePage::OtpMail]);
+    cx.simulate_input("zhao@example.test");
+    draw(cx);
+    assert_eq!(read(window, cx, |d| &d.password), "");
+    assert_eq!(read(window, cx, |d| &d.email), "zhao@example.test");
+
+    // Nobody was writing: no keyboard comes up by itself.
+    press(cx, "auth-page-otp-back");
+    cx.update(|window, cx| window.blur(cx));
+    draw(cx);
+    press(cx, "auth-to-signup");
+    cx.simulate_input("x");
+    draw(cx);
+    assert_eq!(read(window, cx, |d| &d.pen_name), "");
 }
 
 /// The code's boxes take figures only, six of them, and the return key sends

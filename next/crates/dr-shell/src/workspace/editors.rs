@@ -335,6 +335,14 @@ pub fn editor_settings(cx: &App) -> EditorSettings {
     settings
 }
 
+/// How what the Agent wrote comes onto an open page: letter by letter, or
+/// all at once where the author turned that off.
+pub fn commit_playback(settings: &EditorSettings) -> Option<dr_editor::CommitPlaybackOptions> {
+    settings
+        .agent_edit_reveal_animation
+        .then(|| dr_editor::CommitPlaybackOptions::new("agent:"))
+}
+
 /// The theme's colours and the prose face, under the settings' sizes. The
 /// editor draws no ground of its own: the paper under it is the page, with
 /// its rounded corners.
@@ -504,7 +512,7 @@ impl Workspace {
         // editors on them cannot fail (`with_session`, `with_prepared`).
         let view = match (page.doc.clone(), sessions) {
             (Some(doc), Prepared::Doc(source)) => {
-                let reveal_on = settings.agent_edit_reveal_animation;
+                let playback = commit_playback(&settings);
                 let looks = decor_looks_for(&Theme::of(window, cx), &base, &settings);
                 let editor = cx.new(|cx| {
                     ChapterEditor::with_session(lib, &book, &doc, source, settings, window, cx)
@@ -512,10 +520,7 @@ impl Workspace {
                 editor.update(cx, |e, cx| {
                     e.set_base_style(base, cx);
                     e.set_decor_looks(looks, cx);
-                    e.set_commit_playback(
-                        reveal_on.then(|| dr_editor::CommitPlaybackOptions::new("agent:")),
-                        cx,
-                    );
+                    e.set_commit_playback(playback, cx);
                 });
                 let events = cx.subscribe(&editor, |ws, editor, event: &ChapterEditorEvent, cx| {
                     ws.on_editor_event(&editor, event, cx)
@@ -552,17 +557,14 @@ impl Workspace {
                 PageView::Doc(editor)
             }
             (None, Prepared::Book(prepared)) => {
-                let reveal_on = settings.agent_edit_reveal_animation;
+                let playback = commit_playback(&settings);
                 let looks = decor_looks_for(&Theme::of(window, cx), &base, &settings);
                 let editor =
                     cx.new(|cx| BookEditor::with_prepared(lib, prepared, settings, window, cx));
                 editor.update(cx, |e, cx| {
                     e.set_base_style(base, cx);
                     e.set_decor_looks(looks, cx);
-                    e.set_commit_playback(
-                        reveal_on.then(|| dr_editor::CommitPlaybackOptions::new("agent:")),
-                        cx,
-                    );
+                    e.set_commit_playback(playback, cx);
                     if let Some(at) = &position {
                         e.restore(&at.into(), cx);
                     }
@@ -1466,9 +1468,7 @@ impl Workspace {
         }
         let reveal_changed = settings.agent_edit_reveal_animation
             != self.editor_settings.agent_edit_reveal_animation;
-        let playback = settings
-            .agent_edit_reveal_animation
-            .then(|| dr_editor::CommitPlaybackOptions::new("agent:"));
+        let playback = commit_playback(&settings);
         let indent_changed = settings.tab_indent_width != self.editor_settings.tab_indent_width;
         self.editor_settings = settings.clone();
         self.editor_base = base.clone();

@@ -260,6 +260,7 @@
       "exported": "已匯出",
       "importFailed": "這個專案沒能匯入，請稍後再試。",
       "missingFiles_other": "有 {{count}} 個素材的檔案不在這台裝置上，沒有帶上：",
+      "nameless": "一個連名稱也讀不出來的專案",
       "newer": "這個專案由較新版本的 Drifting 匯出，請先更新 Drifting。",
       "noRoom": "雲端空間不夠（已用 {{used}}／{{quota}}），這個專案沒有匯入。刪掉不需要的附件或專案，騰出空間後再匯入。",
       "notProject": "這不是 Drifting 匯出的專案。",
@@ -269,7 +270,9 @@
       "withConversations": "包含這個專案的 Agent 對話。"
     },
     "trashEmpty": "最近沒有刪除的專案。",
-    "trashSub": "專案會在這裡保留 30 天，到期後自動永久刪除。"
+    "trashSub": "專案會在這裡保留 30 天，到期後自動永久刪除。",
+    "unreadable_one": "有 {{count}} 個專案讀不出來，沒有列出來。內容還在這台裝置上，沒有刪除。",
+    "unreadable_other": "有 {{count}} 個專案讀不出來，沒有列出來。內容還在這台裝置上，沒有刪除。"
   },
   "appUpdatePage": {
     "open": "前往下載"
@@ -294,6 +297,8 @@
     "dialogLabel": "帳號",
     "errors": {
       "browserFailed": "無法開啟瀏覽器，請重試。",
+      "emailTaken": "這個電子郵件已經註冊過，請直接登入。",
+      "invalidEmail": "電子郵件地址不正確，請檢查一下。",
       "mailDeliveryFailed": "目前無法寄出驗證郵件。Drifting 不需帳號也能完整使用，請先在此裝置寫作，稍後再登入啟用同步。",
       "mailQuotaExhausted": "今天的驗證郵件額度已用完。Drifting 不需帳號也能完整使用，請先在此裝置繼續寫作，明天再登入啟用同步。",
       "oauthAccountNotLinked": "此電子郵件已註冊但尚未驗證，請先用電子郵件登入並完成驗證。",
@@ -364,6 +369,7 @@
     "social": {
       "continueWith": "以 {{provider}} 繼續",
       "or": "或",
+      "signInWithApple": "使用 Apple 登入",
       "waiting": "等待瀏覽器授權…"
     },
     "sync": {
@@ -519,7 +525,10 @@
     }
   },
   "entrySnapshot": {
+    "changed": "內容剛剛有變動，尚未還原。請再確認一次。",
     "empty": "尚無快照",
+    "nameTaken": "沒有還原：「{{name}}」已經是「{{other}}」的名字或別名。請先替其中一個改名。",
+    "notRestored": "沒能還原到這份快照，請重試。",
     "open": "歷史快照…",
     "redoChanged": "復原還原以後這裡又改過，無法重做這一步。",
     "save": "儲存快照",
@@ -1628,7 +1637,18 @@
         "revoke": "撤銷",
         "revoked": "已撤銷存取，並移除自動安裝的用戶端設定。",
         "revokedWarning": "已撤銷存取。用戶端設定已變更或無法更新，請在用戶端移除此連線。",
-        "title": "外部 Agent 存取"
+        "title": "外部 Agent 存取",
+        "trouble": {
+          "blocked": "寫不進 {{client}} 的設定。請檢查它的設定資料夾能不能寫，再試一次。",
+          "broken": "{{client}} 的設定檔寫壞了，沒有動它。改好以後再試一次。",
+          "changed": "設定剛剛被別的程式改過，沒有動它。請再試一次。",
+          "custom": "Claude Code 另設了設定資料夾（CLAUDE_CONFIG_DIR），沒辦法自動加入。請用「其他用戶端 · 手動設定」。",
+          "edited": "這條連線在 {{client}} 的設定裡被改過，沒有動它。要恢復成能用的，請按「重新設定」。",
+          "many": "連線太多了。請先撤銷一條不用的。",
+          "stale": "這條連線的紀錄對不上了。請撤銷它，再連線一次。",
+          "taken": "{{client}} 的設定裡已經有一條同名的連線，不是 Drifting 現在寫的那條，沒有動它。請在 {{client}} 裡刪掉它，再連線一次。",
+          "unsafeFile": "{{client}} 的設定檔是連結，或者別的使用者也能改，沒有動它。請用「其他用戶端 · 手動設定」，把連線設定自己加進去。"
+        }
       },
       "replayOnboarding": "再次顯示初次使用導覽"
     },
@@ -1853,11 +1873,14 @@
       "pending": "正在同步或等待同步完成。",
       "profile_saved": "已儲存個人資料。",
       "profile_title": "個人資料",
-      "quota_blocked": "Hosted 儲存空間已滿，附件無法上傳，此作品暫時無法繼續同步。刪除不需要的附件或作品後即可恢復，本機內容不受影響。",
+      "quota_blocked": "Hosted 儲存空間已滿，有附件尚未上傳，仍在這台裝置上。書稿照常同步。刪除不需要的附件或作品後會自動補傳。",
       "remove_avatar": "移除",
       "restore": {
         "downloading": "已下載 {{done}}／{{total}}",
-        "title": "正在從雲端還原"
+        "title": "正在從雲端還原",
+        "unfinished": "此帳號的作品還沒同步完。",
+        "unfinishedOffline": "此帳號的作品還沒同步完，連上網路後會繼續同步。",
+        "unfinishedRetrying": "此帳號的作品還沒同步完，會自動重試。"
       },
       "resume": "繼續",
       "retrying": "同步未完成。書稿仍已存於本機，正在自動重試。",
@@ -2144,7 +2167,6 @@
     },
     "loading": "載入中…",
     "restore": "還原…",
-    "restoreFailed": "還原失敗：{{error}}",
     "restoreSuccess": "已還原至選取版本，先前狀態已先存為新快照。",
     "restoring": "正在還原…",
     "title": "歷史快照 · 30 天"
@@ -2663,6 +2685,7 @@
     "shareOfTotal": "占比 {{pct}}%",
     "structureDensity": "文件結構與閱讀",
     "targetHitRate": "達標率",
+    "template": "範本",
     "templatesTotal": "範本數",
     "unreferencedNote": "正文尚未引用",
     "vsAvg": "較均值 {{delta}}",

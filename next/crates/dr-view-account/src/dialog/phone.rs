@@ -70,7 +70,7 @@ impl AuthDialog {
     /// The pages open, the sign-in first and the one in front last.
     pub(crate) fn phone_pages(&self) -> Vec<PhonePage> {
         let mut pages = vec![PhonePage::SignIn];
-        if self.waiting_oauth {
+        if self.waiting_oauth.is_some() {
             pages.push(PhonePage::Browser);
             return pages;
         }
@@ -115,7 +115,7 @@ impl AuthDialog {
         }
         match front {
             PhonePage::SignIn => (self.close.clone())(window, cx),
-            PhonePage::Browser => self.cancel_google(cx),
+            PhonePage::Browser => self.cancel_oauth(cx),
             PhonePage::OtpCode => self.otp_sent = false,
             PhonePage::ForgotCode if !self.reset_done => self.otp_sent = false,
             PhonePage::Verify => {
@@ -191,14 +191,28 @@ impl AuthDialog {
         let pages = self.phone_pages();
         let front = self.front();
         let fields = self.fields_of(front);
-        // A code's page takes the keys as it comes.
+        // A code's page takes the keys as it comes; any other goes on with
+        // them when a field of the page before it had them.
         if self.page_in_front != Some(front) {
             self.page_in_front = Some(front);
-            if front.has_code()
-                && let Some(field) = fields.first()
-            {
-                let field = field.read(cx).focus_handle(cx);
-                window.focus(&field, cx);
+            let has_keys = |f: &Entity<TextField>| f.read(cx).focus_handle(cx).is_focused(window);
+            let left_behind = !fields.iter().any(has_keys)
+                && [
+                    &self.pen_name,
+                    &self.email,
+                    &self.password,
+                    &self.confirm_password,
+                    &self.otp,
+                ]
+                .into_iter()
+                .any(has_keys);
+            match fields.first() {
+                Some(field) if front.has_code() || left_behind => {
+                    let field = field.read(cx).focus_handle(cx);
+                    window.focus(&field, cx);
+                }
+                None if left_behind => window.blur(cx),
+                _ => {}
             }
         }
         let focused = fields
@@ -291,7 +305,7 @@ impl AuthDialog {
                     cx,
                 ));
                 links.push(to("auth-to-signup", auth::SIGN_UP, AuthMode::SignUp, cx));
-                under = self.phone_google(theme, cx);
+                under = self.phone_ways_in(theme, cx);
                 if busy {
                     auth::SIGNING_IN
                 } else {
@@ -435,36 +449,37 @@ impl AuthDialog {
         )
     }
 
-    /// 「或」, then the browser's way in, under the form.
-    fn phone_google(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
-        use keys::auth::social as soc;
-        cx.try_global::<Service>()
-            .is_some_and(|svc| svc.state.providers.google)
-            .then(|| {
-                let entity = cx.entity();
-                div()
-                    .flex()
-                    .flex_col()
-                    .child(
-                        div()
-                            .pb(px(8.0))
-                            .text_center()
-                            .font_role(Role::Ui)
-                            .type_px(theme.scale.caption + 1.0, theme.scale.line_caption + 2.0)
-                            .text_color(theme.palette.muted().solid())
-                            .child(t(cx, soc::OR)),
-                    )
-                    .child(
-                        Button::new(
-                            "auth-google",
-                            tf(cx, soc::CONTINUE_WITH, &[("provider", &"Google")]),
-                        )
+    /// 「或」, then the browser's ways in, under the form.
+    fn phone_ways_in(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let ways_in = crate::ways_in(cx);
+        if ways_in.is_empty() {
+            return None;
+        }
+        let entity = cx.entity();
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(8.0))
+                .child(
+                    div()
+                        .text_center()
+                        .font_role(Role::Ui)
+                        .type_px(theme.scale.caption + 1.0, theme.scale.line_caption + 2.0)
+                        .text_color(theme.palette.muted().solid())
+                        .child(t(cx, keys::auth::social::OR)),
+                )
+                .children(ways_in.into_iter().map(|provider| {
+                    let start = entity.clone();
+                    crate::way_in(WAYS_IN[provider as usize], provider, false, cx)
                         .wide()
                         .disabled(self.busy)
-                        .on_click(move |_, _, cx| entity.update(cx, |d, cx| d.start_google(cx))),
-                    )
-                    .into_any_element()
-            })
+                        .on_click(move |_, _, cx| {
+                            start.update(cx, |d, cx| d.start_oauth(provider, cx))
+                        })
+                }))
+                .into_any_element(),
+        )
     }
 
     /// Waiting for the browser: it says so, and 取消 is the way back.
@@ -498,7 +513,7 @@ impl AuthDialog {
             )
             .child(
                 div().w_full().child(
-                    Button::new("auth-google-cancel", t(cx, keys::common::CANCEL))
+                    Button::new("auth-browser-cancel", t(cx, keys::common::CANCEL))
                         .wide()
                         .on_click(move |_, window, cx| {
                             entity.update(cx, |d, cx| d.step_back(window, cx))
@@ -616,7 +631,7 @@ impl AuthDialog {
                     )),
             );
         if step.failed {
-            column = column.child(line(t(cx, keys::settings::hosted::RETRYING)));
+            column = column.child(line(dr_shell::sync::status(cx).not_done_line(cx)));
         } else {
             column = column.child(line(t(cx, sy::DETAIL)));
             if let Some(progress) = dr_shell::sync::status(cx).restore {

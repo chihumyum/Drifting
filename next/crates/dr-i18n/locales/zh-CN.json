@@ -256,6 +256,7 @@
       "exported": "已导出",
       "importFailed": "这个项目没能导入，请稍后再试。",
       "missingFiles_other": "有 {{count}} 个素材的文件不在这台设备上，没有带上：",
+      "nameless": "一个连名字也读不出来的项目",
       "newer": "这个项目由更新版本的 Drifting 导出，请先更新 Drifting。",
       "noRoom": "云端空间不够（已用 {{used}} / {{quota}}），这个项目没有导入。删掉不需要的附件或项目，腾出空间后再导入。",
       "notProject": "这不是 Drifting 导出的项目。",
@@ -265,7 +266,8 @@
       "withConversations": "包含这个项目的 Agent 对话。"
     },
     "trashEmpty": "最近没有删除的项目。",
-    "trashSub": "项目在这里保留 30 天，到期后自动永久删除。"
+    "trashSub": "项目在这里保留 30 天，到期后自动永久删除。",
+    "unreadable_other": "有 {{count}} 个项目读不出来，没有列出来。内容还在这台设备上，没有删除。"
   },
   "appUpdatePage": {
     "open": "前往下载"
@@ -290,6 +292,8 @@
     "dialogLabel": "账号",
     "errors": {
       "browserFailed": "无法打开浏览器，请重试。",
+      "emailTaken": "这个邮箱已经注册过，请直接登录。",
+      "invalidEmail": "邮箱地址不对，请检查一下。",
       "mailDeliveryFailed": "验证邮件暂时发不出去。Drifting 不登录也能完整写作，你可以先在本机写，稍后再来登录并开启同步。",
       "mailQuotaExhausted": "今天的验证邮件已经发完了。Drifting 不登录也能完整写作，你可以先在本机写，明天再来登录并开启同步。",
       "oauthAccountNotLinked": "这个邮箱已注册但还没验证，请先用邮箱登录并完成验证。",
@@ -348,18 +352,19 @@
     "sendCode": "发送验证码",
     "signIn": "登录",
     "signOut": {
-      "devicePending": "这台设备上还有 {{count}} 条改动没传上去。直接登出的话，它们留在这台设备上，下次登录同一个账号时接着传。",
+      "devicePending": "这台设备上还有 {{count}} 条改动没传上去。直接退出的话，它们留在这台设备上，下次登录同一个账号时接着传。",
       "deviceUploading": "正在把这台设备上的改动传上去，还剩 {{count}} 条。",
-      "now": "直接登出",
-      "stopWaiting": "不等了，直接登出",
-      "title": "登出",
-      "uploadFirst": "传完再登出"
+      "now": "直接退出",
+      "stopWaiting": "不等了，直接退出",
+      "title": "退出账号",
+      "uploadFirst": "传完再退出"
     },
     "signUp": "注册",
     "signingIn": "登录中…",
     "social": {
       "continueWith": "用 {{provider}} 继续",
       "or": "或",
+      "signInWithApple": "通过 Apple 登录",
       "waiting": "等待浏览器授权…"
     },
     "sync": {
@@ -515,7 +520,10 @@
     }
   },
   "entrySnapshot": {
+    "changed": "内容刚刚有改动，还没有恢复。请再确认一次。",
     "empty": "暂无快照",
+    "nameTaken": "没有恢复：「{{name}}」已经是「{{other}}」的名字或别名。先给其中一个改名。",
+    "notRestored": "没能恢复到这份快照，请重试。",
     "open": "历史快照…",
     "redoChanged": "撤销恢复以后这里又改过，重做不了这一步。",
     "save": "保存快照",
@@ -734,7 +742,7 @@
         "unfinished_library": "旧版的资料库还没导完。"
       },
       "refused": {
-        "account_has_books": "这个账号在新版里已经有过书，不能再导入一次；云端的书会自己同步过来。这台电脑的旧版里还没同步出去的内容不会跟着来：要单独拿出来，先登出账号，再用「选择文件夹」导入它。",
+        "account_has_books": "这个账号在新版里已经有过书，不能再导入一次；云端的书会自己同步过来。这台电脑的旧版里还没同步出去的内容不会跟着来：要单独拿出来，先退出账号，再用「选择文件夹」导入它。",
         "other_account": "这是另一个账号的资料库。请登录那个账号，再导入它。"
       },
       "settings": {
@@ -1620,7 +1628,18 @@
         "revoke": "撤销",
         "revoked": "已撤销访问，并移除自动添加的客户端配置。",
         "revokedWarning": "访问已撤销。客户端配置已被改动或无法写入，请在客户端移除这条连接。",
-        "title": "外部 Agent 访问"
+        "title": "外部 Agent 访问",
+        "trouble": {
+          "blocked": "写不进 {{client}} 的配置。请检查它的配置文件夹能不能写，再试一次。",
+          "broken": "{{client}} 的配置文件写坏了，没有动它。改好以后再试一次。",
+          "changed": "配置刚刚被别的程序改过，没有动它。请再试一次。",
+          "custom": "Claude Code 另设了配置文件夹（CLAUDE_CONFIG_DIR），没法自动添加。请用「其他客户端 · 手动配置」。",
+          "edited": "这条连接在 {{client}} 的配置里被改过，没有动它。要恢复成能用的，请按「重新配置」。",
+          "many": "连接太多了。请先撤销一条不用的。",
+          "stale": "这条连接的记录对不上了。请撤销它，再连接一次。",
+          "taken": "{{client}} 的配置里已经有一条同名的连接，不是 Drifting 现在写的那条，没有动它。请在 {{client}} 里删掉它，再连接一次。",
+          "unsafeFile": "{{client}} 的配置文件是链接，或者别的用户也能改，没有动它。请用「其他客户端 · 手动配置」，把连接配置自己加进去。"
+        }
       },
       "replayOnboarding": "重新显示首次引导"
     },
@@ -1845,11 +1864,14 @@
       "pending": "正在同步或等待同步完成。",
       "profile_saved": "资料已保存。",
       "profile_title": "个人资料",
-      "quota_blocked": "云端存储已满，有附件无法上传，这个项目暂时无法继续同步。删除不需要的附件或项目后会自动恢复；本地内容不受影响。",
+      "quota_blocked": "云端存储已满，有附件没有上传，还在这台设备上。正文照常同步。删除不需要的附件或项目后会自动补传。",
       "remove_avatar": "移除",
       "restore": {
         "downloading": "已下载 {{done}} / {{total}}",
-        "title": "正在从云端恢复"
+        "title": "正在从云端恢复",
+        "unfinished": "这个账号的项目还没同步完。",
+        "unfinishedOffline": "这个账号的项目还没同步完，连上网后会接着同步。",
+        "unfinishedRetrying": "这个账号的项目还没同步完，会自动重试。"
       },
       "resume": "继续同步",
       "retrying": "暂时未能完成同步；正文已保存在本机，会自动重试。",
@@ -2136,7 +2158,6 @@
     },
     "loading": "读取中…",
     "restore": "恢复…",
-    "restoreFailed": "恢复失败：{{error}}",
     "restoreSuccess": "已恢复到所选版本。恢复前的状态已自动存为新快照。",
     "restoring": "恢复中…",
     "title": "历史快照 · 30 天"
@@ -2279,8 +2300,8 @@
     "language": "语言",
     "localMenu": "本地书库菜单",
     "localStatus": "本地 · 本机存储",
-    "signOut": "登出账号",
-    "signingOut": "登出中…",
+    "signOut": "退出账号",
+    "signingOut": "退出中…",
     "theme": "主题",
     "themeDark": "深色",
     "themeLight": "浅色",
@@ -2655,6 +2676,7 @@
     "shareOfTotal": "占比 {{pct}}%",
     "structureDensity": "文档结构与阅读",
     "targetHitRate": "达标率",
+    "template": "模板",
     "templatesTotal": "模板数",
     "unreferencedNote": "正文尚未引用",
     "vsAvg": "较均值 {{delta}}",

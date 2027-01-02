@@ -395,13 +395,10 @@ pub mod fake_server {
         }
     }
 
-    /// A port nothing listens on: a request there is refused, as when the
-    /// machine is offline.
+    /// A port nothing listens on, and no listener is given: a request there
+    /// is refused, as when the machine is offline.
     pub fn refused_base() -> String {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("a local port");
-        let base = format!("http://{}", listener.local_addr().unwrap());
-        drop(listener);
-        base
+        "http://127.0.0.1:9".into()
     }
 
     fn answer(stream: TcpStream, routes: &Mutex<HashMap<String, Serve>>) {

@@ -36,6 +36,7 @@
 //! H1, H2 and H3 are three levels whose meaning the author decides; the
 //! rail treats them alike apart from their size.
 
+use std::collections::HashSet;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
@@ -1117,15 +1118,18 @@ pub fn rail(
     window: &mut Window,
     cx: &mut App,
 ) -> Option<AnyElement> {
-    let open: Vec<String> = w
-        .outline_rails
-        .keys()
-        .filter(|k| Target::from_key(k).is_some_and(|t| w.page_of(&t).is_some()))
-        .cloned()
-        .collect();
-    let keep = target.map(rail_key);
-    w.outline_rails
-        .retain(|k, _| keep.as_deref() == Some(k.as_str()) || open.contains(k));
+    // The rails of pages closed since go. Only when there are more rails
+    // than pages is there one to look for: this runs at every frame.
+    if w.outline_rails.len() > w.editors.len() {
+        let mut keep: HashSet<String> = w
+            .editors
+            .keys()
+            .filter_map(|k| Target::from_key(k))
+            .map(|t| rail_key(&t))
+            .collect();
+        keep.extend(target.map(rail_key));
+        w.outline_rails.retain(|k, _| keep.contains(k));
+    }
     // Immersive writing takes it with the floating controls, fading out and
     // back on their glass bleed (2026-12-06, the author: 「沉浸写作模式的动
     // 画没了。应该让左右下有正常的退场进场动画。」); it was gone at once.

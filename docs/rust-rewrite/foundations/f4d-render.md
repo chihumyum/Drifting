@@ -234,7 +234,7 @@
   - 有序列表画「1.」「2.」，序号沿着同一级相邻的项往上数，中间夹着更深的项不断号，别的段落一隔就从 1 重新数；
   - 任务是一个小方框，勾上了是强调色底、稿纸色的勾，字变淡、划一道线；
   - 链了 TODO 的任务项不看自己的 `checked`，看那条 TODO 完成了没有（`ProseExtension::task_done`；dr-editor 的 `DriftingExtension` 由画层喂进全书 TODO 的状态）；
-  - 点方框：编辑器发 `DecorationEvent::TaskClicked`，光标不动；dr-editor 接到以后，链了 TODO 的就 `comment.update` 完成或重开那条 TODO，没链的就翻转 `checked`（自己一步撤销）；
+  - 点方框：编辑器发 `DecorationEvent::TasksClicked`，光标不动；dr-editor 接到以后，链了 TODO 的就 `comment.update` 完成或重开那条 TODO，没链的就翻转 `checked`（自己一步撤销）；
   - 颜色来自 dr-ui：记号用第二档墨，方框用分隔线色，勾上用强调色，勾上后的字用淡墨；
   - 列表的输入（回车续项、空项回车退出、Tab 改层级、`- ` `1. ` `[ ] ` 快捷写法）归 F4c，分工写在共享笔记 `f4d-lists-for-f4c.md`。
 
@@ -245,7 +245,7 @@
 | `gpui_prose::render::{ListItem, ListMark}`、`BlockLook::list` | 列表项和它的记号（`Bullet`、`Ordered(n)`、`Task { done }`）、层级 |
 | `BlockStyle::{list_step, list_ink, task_box, task_done, task_tick, task_done_ink}` | 列表的步长和颜色 |
 | `ProseExtension::task_done(todo) -> Option<bool>` | 链了 TODO 的任务项显示什么 |
-| `DecorationEvent::TaskClicked { chapter, line }` | 点了任务框 |
+| `DecorationEvent::TasksClicked { chapter, lines }` | 点了任务框，或者用 ⌘↩ 勾选区里的每一项（2027-01-01 起一次发全，宿主用 `ProseEditor::flip_tasks` 勾，一次勾多少项都是一步撤销） |
 | `render::paint::TextPaint`：去掉 `shifts` | 对齐归排版 |
 | `dr_editor::decor::Layers`、`ChapterEditor::decor_layers()`、`BookEditor::{set_decor_looks, decor_layers}` | 画层实体 |
 | `DriftingExtension::set_todos` | 全书 TODO 的完成状态 |

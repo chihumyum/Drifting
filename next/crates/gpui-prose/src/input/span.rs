@@ -207,6 +207,7 @@ impl ProseEditor {
         self.selection.goal_x = None;
         self.clamp_selection();
         self.reveal_cursor();
+        self.scroll_to_caret_before_drawing(window);
         self.reset_blink(cx);
         window.notify_text_input_changed(&self.focus);
         for &chapter in touched {

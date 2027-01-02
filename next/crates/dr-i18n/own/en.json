@@ -125,11 +125,14 @@
       "tooLarge": "This project is too large to import.",
       "noRoom": "Not enough cloud storage ({{used}} of {{quota}} used), so the project was not imported. Delete attachments or projects you no longer need, then import it again.",
       "wholeLibrary": "This is a backup of a whole library, not a single project. To use it, go to Settings → Local data and press “Choose backup…”.",
+      "nameless": "a project whose name can’t be read either",
       "unreadable": "{{count}} items could not be read and were left out: {{names}}.",
       "withConversations": "Includes this project’s Agent conversations."
     },
     "trashEmpty": "No recently deleted projects.",
-    "trashSub": "Projects stay here for 30 days and are then permanently deleted."
+    "trashSub": "Projects stay here for 30 days and are then permanently deleted.",
+    "unreadable_one": "{{count}} project can’t be read and isn’t listed. Its content is still on this device; nothing was deleted.",
+    "unreadable_other": "{{count}} projects can’t be read and aren’t listed. Their content is still on this device; nothing was deleted."
   },
   "auth": {
     "deletion": {
@@ -145,6 +148,8 @@
       "wrongCode": "That code is wrong or has expired."
     },
     "errors": {
+      "emailTaken": "This email already has an account. Sign in instead.",
+      "invalidEmail": "That email address isn’t valid. Check it and try again.",
       "rateLimited": "Too many attempts. Try again later."
     },
     "signOut": {
@@ -154,6 +159,9 @@
     "newPassword": {
       "length": "10–128 characters.",
       "wrongLength": "The new password must contain 10–128 characters."
+    },
+    "social": {
+      "signInWithApple": "Sign in with Apple"
     }
   },
   "consentCard": {
@@ -208,7 +216,10 @@
     "title": "History snapshots",
     "unreadable": "The snapshots can’t be read. What is here now has not changed.",
     "undoChanged": "This was changed after the snapshot was restored, so that step can’t be undone. Undo again for the step before it.",
-    "redoChanged": "This changed after the restore was undone, so that step can’t be redone."
+    "redoChanged": "This changed after the restore was undone, so that step can’t be redone.",
+    "nameTaken": "Not restored: “{{name}}” is already the name or an alias of “{{other}}”. Rename one of them first.",
+    "notRestored": "This snapshot could not be restored. Try again.",
+    "changed": "Something just changed, so nothing was restored yet. Confirm once more."
   },
   "fileSheet": {
     "save": "Save to file"
@@ -715,6 +726,19 @@
           "tools": "It is connected, but its list of tools could not be read.",
           "unreachable": "It could not be reached. Check the address or the command, and the secret values if it needs a key."
         }
+      },
+      "mcpAccess": {
+        "trouble": {
+          "blocked": "{{client}}’s configuration could not be written. Check that its configuration folder can be written to, then try again.",
+          "broken": "{{client}}’s configuration file has an error in it, so it was left as it is. Fix it, then try again.",
+          "changed": "Another program just changed the configuration, so it was left as it is. Try again.",
+          "custom": "Claude Code uses a configuration folder of its own (CLAUDE_CONFIG_DIR), so it cannot be added to automatically. Use “Other clients · Manual setup”.",
+          "edited": "This connection was edited in {{client}}’s configuration, so it was left as it is. To put it right, choose “Reconfigure”.",
+          "many": "There are too many connections. Revoke one you no longer use first.",
+          "stale": "The record of this connection no longer matches. Revoke it, then connect again.",
+          "taken": "{{client}}’s configuration already has a connection with this name that is not the one Drifting writes now, so it was left as it is. Remove it in {{client}}, then connect again.",
+          "unsafeFile": "{{client}}’s configuration file is a link, or other users can change it, so it was left as it is. Use “Other clients · Manual setup” to add the connection yourself."
+        }
       }
     },
     "appearance": {
@@ -729,7 +753,12 @@
     "hosted": {
       "device_disconnect_description": "Uploads the changes only this device has, then disconnects. Local projects and cloud copies are retained.",
       "device_disconnect_unuploaded": "{{count}} changes have not been uploaded. After disconnecting they stay on this device only.",
-      "library_switch_failed": "Couldn't switch libraries"
+      "library_switch_failed": "Couldn't switch libraries",
+      "restore": {
+        "unfinished": "This account’s projects haven’t finished syncing.",
+        "unfinishedOffline": "This account’s projects haven’t finished syncing. Syncing continues once you’re online.",
+        "unfinishedRetrying": "This account’s projects haven’t finished syncing; retrying automatically."
+      }
     },
     "keys": {
       "actions": {
@@ -1320,7 +1349,8 @@
     "weekdayWed": "Wed",
     "wordTargetLine": "Word target",
     "overview": "Overview",
-    "charts": "Charts"
+    "charts": "Charts",
+    "template": "Template"
   },
   "v5Tour": {
     "agent": {

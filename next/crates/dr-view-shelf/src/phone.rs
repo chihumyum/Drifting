@@ -122,6 +122,12 @@ pub(crate) fn desk(shelf: &mut Shelf, window: &mut Window, cx: &mut Context<Shel
             )
             .child(Readout::new("shelf-restore-progress", progress.ratio()).color(p.ink(2)))
     });
+    let first_read = shelf
+        .first_read(window, cx)
+        .map(|notice| div().mx(px(GRID_INSET)).child(notice));
+    let unreadable = shelf
+        .unreadable(window, cx)
+        .map(|notice| div().mx(px(GRID_INSET)).child(notice));
     let books = shelf
         .data
         .as_ref()
@@ -155,6 +161,8 @@ pub(crate) fn desk(shelf: &mut Shelf, window: &mut Window, cx: &mut Context<Shel
                 .pb(px(foot_room(cx)))
                 .child(touch::settles("shelf-phone"))
                 .children(restore)
+                .children(first_read)
+                .children(unreadable)
                 .when(preparing && empty, |el| {
                     el.child(
                         div()
@@ -508,25 +516,27 @@ fn heat(shelf: &Shelf, window: &mut Window, cx: &mut Context<Shelf>) -> Option<A
     let p = Theme::of(window, cx).palette;
     let width = f32::from(window.viewport_size().width) - 2.0 * (SIDE + GRID_INSET + 14.0);
     Some(
-        glass::surface(
-            Ground::flat(p.paper),
-            paper::slip_box("shelf-heat", p)
-                .debug_selector(|| "shelf-heat".into())
-                .mt(px(24.0))
-                .mx(px(GRID_INSET))
-                .px(px(14.0 - surface::HAIRLINE))
-                .pt(px(14.0))
-                .pb(px(12.0))
-                .role(gpui::Role::Group)
-                .aria_label(t(cx, keys::project_picker::heat::LABEL))
-                .child(WritingWeeks::new(
-                    "shelf-heat-weeks",
-                    art.year.clone(),
-                    WEEKS,
-                    width,
-                )),
-        )
-        .into_any_element(),
+        // A slip is as wide as what it stands in: the sides are outside it.
+        div()
+            .mt(px(24.0))
+            .mx(px(GRID_INSET))
+            .child(glass::surface(
+                Ground::flat(p.paper),
+                paper::slip_box("shelf-heat", p)
+                    .debug_selector(|| "shelf-heat".into())
+                    .px(px(14.0 - surface::HAIRLINE))
+                    .pt(px(14.0))
+                    .pb(px(12.0))
+                    .role(gpui::Role::Group)
+                    .aria_label(t(cx, keys::project_picker::heat::LABEL))
+                    .child(WritingWeeks::new(
+                        "shelf-heat-weeks",
+                        art.year.clone(),
+                        WEEKS,
+                        width,
+                    )),
+            ))
+            .into_any_element(),
     )
 }
 

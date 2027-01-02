@@ -106,8 +106,48 @@ pub struct SyncUiStatus {
     /// sync here, a restore): the shelf, Settings › Account and the sign-in
     /// dialog's last step show it (2026-12-17 作者定, as 0.1).
     pub restore: Option<RestoreProgress>,
+    /// The account was never read to its end on this device: its books may
+    /// not all be here ([`SyncUiStatus::first_read_line`]).
+    pub first_read_open: bool,
     /// Records of the cloud this device cannot read yet; it has only their names.
     pub set_aside: usize,
+}
+
+impl SyncUiStatus {
+    /// What to say where the account's books are looked for while its first
+    /// sync here is open, and no [`RestoreProgress`] says more (X-r5and-2:
+    /// an empty shelf that says nothing looks like lost books).
+    #[must_use]
+    pub fn first_read_line(&self, cx: &App) -> Option<SharedString> {
+        use dr_i18n::keys::settings::hosted::restore;
+        if !self.first_read_open || self.restore.is_some() {
+            return None;
+        }
+        let key = if self.offline {
+            restore::UNFINISHED_OFFLINE
+        } else if self.retrying {
+            restore::UNFINISHED_RETRYING
+        } else if self.syncing {
+            dr_i18n::keys::auth::sync::TITLE
+        } else {
+            restore::UNFINISHED
+        };
+        Some(crate::strings::t(cx, key))
+    }
+
+    /// Why a sync is not done, for the sign-in's last step and the settings.
+    /// Before the first one came through, what is missing is the account's
+    /// books here, not words of this device up there.
+    #[must_use]
+    pub fn not_done_line(&self, cx: &App) -> SharedString {
+        use dr_i18n::keys::settings::hosted;
+        let key = match self.first_read_open {
+            true if self.offline => hosted::restore::UNFINISHED_OFFLINE,
+            true => hosted::restore::UNFINISHED_RETRYING,
+            false => hosted::RETRYING,
+        };
+        crate::strings::t(cx, key)
+    }
 }
 
 /// How much of what the account holds has come down to this device

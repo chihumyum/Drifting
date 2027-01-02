@@ -416,6 +416,37 @@ fn a_restored_library_does_not_read_its_replaced_librarys_markdown_as_edits() {
     );
 }
 
+/// AGT-064: a book that moves to another library of this device under its own id goes on
+/// with the folder it had, and what was changed there on the way comes in. It was begun
+/// again beside the old one, which nothing read any more.
+#[test]
+fn a_book_moved_to_another_library_goes_on_with_its_folder() {
+    let mut f = Fixture::new(Preset::Tiny);
+    let (_, doc) = f.chapter("搬家的一篇", "她站在雨里。");
+    f.pass().run().unwrap();
+    let there = |f: &Fixture| {
+        let mut all = files(f.out.path());
+        all.sort();
+        all
+    };
+    let before = there(&f);
+    let file = find(f.out.path(), "搬家的一篇.md");
+    let edited = fs::read_to_string(&file).unwrap().replace("雨里", "桥上");
+    fs::write(&file, edited).unwrap();
+
+    let db = tempfile::tempdir().unwrap();
+    let ws = Workspace::open_dir(db.path(), "mirror-acceptance").unwrap();
+    let (from, to) = (f.ws.library(), ws.library());
+    dr_export::book_file::copy_book(from, f.book.as_str(), to, &f.book, &|_| {}).unwrap();
+    f.ws.close();
+    (f.db, f.ws) = (db, ws);
+
+    let report = f.pass().run().unwrap();
+    assert!(report.issues.is_empty(), "{:?}", report.issues);
+    assert_eq!(f.texts(&doc), ["她站在桥上。"]);
+    assert_eq!(there(&f), before);
+}
+
 #[test]
 fn bad_or_recent_files_are_held_and_failed_preservation_cannot_overwrite() {
     let mut f = Fixture::new(Preset::Tiny);
@@ -1116,4 +1147,142 @@ fn a_project_with_its_own_folder_is_written_and_read_there() {
     assert_eq!(issue.book, f.book.to_string());
     assert_eq!(issue.path, gone);
     assert!(!gone.exists());
+}
+
+fn entries(path: &Path) -> Vec<String> {
+    fs::read_dir(path)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect()
+}
+
+/// 0.1's rule (FRS-024): the files the App wrote go with a project deleted
+/// for good, and nothing is said about a folder that is no longer there.
+#[test]
+fn a_project_deleted_for_good_takes_the_files_the_app_wrote_with_it() {
+    let mut f = Fixture::new(Preset::Tiny);
+    f.options.quiet = Duration::from_millis(20);
+    f.chapter("雨夜", "她把钟拨慢了。");
+    let mirror = Mirror::start(f.ws.clone(), f.options.clone()).unwrap();
+    mirror.sync_now().unwrap();
+    let dir = f.pass().folder(&f.book).unwrap().unwrap();
+    assert!(!files(&dir).is_empty());
+    // What the system leaves in a folder somebody opened holds nothing back.
+    fs::write(dir.join(".DS_Store"), "x").unwrap();
+
+    f.call("book.trash", json!({"book":f.book}));
+    mirror.sync_now().unwrap();
+    assert!(
+        !files(&dir).is_empty(),
+        "in Recently Deleted the folder stays"
+    );
+
+    f.call("book.purge", json!({"book":f.book}));
+    let start = std::time::Instant::now();
+    while dir.exists() {
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "still there: {:?}",
+            entries(&dir)
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(mirror.issues().is_empty(), "{:?}", mirror.issues());
+    assert!(mirror.sync_now().unwrap().issues.is_empty());
+    assert!(
+        f.ws.library()
+            .local_entries("markdown-folder-v5", Some(f.book.as_str()))
+            .unwrap()
+            .is_empty()
+    );
+}
+
+/// What is not the App's stays: a file the author put there, one changed
+/// outside since the App last read it, and the copies kept of the author's
+/// own versions.
+#[test]
+fn a_project_deleted_for_good_leaves_what_the_author_wrote_in_its_folder() {
+    let f = Fixture::new(Preset::Tiny);
+    f.chapter("雨夜", "她把钟拨慢了。");
+    f.chapter("晴天", "街上没有人。");
+    let mirror = Mirror::start(f.ws.clone(), f.options.clone()).unwrap();
+    mirror.sync_now().unwrap();
+    let dir = f.pass().folder(&f.book).unwrap().unwrap();
+    f.call("book.trash", json!({"book":f.book}));
+    // Nothing reads the folder of a project in Recently Deleted.
+    let edited = find(&dir, "雨夜.md");
+    let text = fs::read_to_string(&edited).unwrap().replace("拨慢", "拨快");
+    fs::write(&edited, &text).unwrap();
+    let own = dir.join("我的笔记.txt");
+    fs::write(&own, "自己放的").unwrap();
+    let kept = dir.join(".drifting/preserved/2027-01-01/晴天.md");
+    fs::create_dir_all(kept.parent().unwrap()).unwrap();
+    fs::write(&kept, "另存的").unwrap();
+
+    f.call("book.purge", json!({"book":f.book}));
+    assert!(mirror.sync_now().unwrap().issues.is_empty());
+    assert_eq!(files(&dir), std::slice::from_ref(&edited));
+    assert_eq!(fs::read_to_string(&edited).unwrap(), text);
+    assert_eq!(fs::read_to_string(&own).unwrap(), "自己放的");
+    assert_eq!(fs::read_to_string(&kept).unwrap(), "另存的");
+    assert_eq!(entries(&dir.join(".drifting")), ["preserved"]);
+}
+
+/// Moves a folder a running mirror may be reading: Windows refuses while a
+/// file in it is open, for a moment.
+fn move_folder(from: &Path, to: &Path) {
+    let start = std::time::Instant::now();
+    while let Err(err) = fs::rename(from, to) {
+        assert!(start.elapsed() < Duration::from_secs(10), "{err}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Deleted while the folder's disk was out, and the App closed since: the
+/// files go once it is back.
+#[test]
+fn the_files_of_a_project_deleted_while_its_folder_was_away_go_later() {
+    let f = Fixture::new(Preset::Tiny);
+    let mirror = Mirror::start(f.ws.clone(), f.options.clone()).unwrap();
+    mirror.sync_now().unwrap();
+    let dir = f.pass().folder(&f.book).unwrap().unwrap();
+    let away = f.db.path().join("unplugged");
+    move_folder(f.out.path(), &away);
+    f.call("book.trash", json!({"book":f.book}));
+    f.call("book.purge", json!({"book":f.book}));
+    mirror.stop();
+    move_folder(&away, f.out.path());
+    assert!(dir.exists());
+
+    let mirror = Mirror::start(f.ws.clone(), f.options.clone()).unwrap();
+    assert!(mirror.sync_now().unwrap().issues.is_empty());
+    assert!(!dir.exists(), "{:?}", entries(&dir));
+}
+
+/// FRS-051: one project whose own document is damaged stopped the folder
+/// for every other one. Its files stay as they are.
+#[test]
+fn a_project_that_cannot_be_read_leaves_the_others_in_step() {
+    let f = Fixture::new(Preset::Tiny);
+    f.pass().run().unwrap();
+    let dir = f.pass().folder(&f.book).unwrap().unwrap();
+    let before = files(&dir);
+    assert!(!before.is_empty());
+    let other = f.call("project.create", json!({"name": "另一本"}));
+    f.ws.library()
+        .local_transaction(|tx| {
+            for table in ["loro_update", "loro_snapshot"] {
+                tx.execute(
+                    &format!("UPDATE {table} SET bytes = x'00112233' WHERE doc_id = ?1"),
+                    [format!("book:{}", f.book)],
+                )?;
+            }
+            Ok(())
+        })
+        .unwrap();
+    f.pass().run().unwrap();
+    let other = BookId::parse(other["id"].as_str().unwrap()).unwrap();
+    let there = f.pass().folder(&other).unwrap().expect("written");
+    assert!(there.join("目录.md").exists(), "{:?}", entries(&there));
+    assert_eq!(files(&dir), before);
 }

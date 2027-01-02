@@ -46,6 +46,9 @@ const CLOSE_DOWN: f32 = 4.0;
 /// What a page's title keeps free for × at its right, inside the page's own
 /// margin.
 pub const TITLE_CLEAR: f32 = 30.0;
+/// Where × ends, under the clock: what else stands at the paper's right edge
+/// begins below it.
+pub const CLOSE_FOOT: f32 = CLOSE_DOWN + ROUND;
 
 /// A name followed: from where, to which page.
 pub(super) struct Step {

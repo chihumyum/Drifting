@@ -314,8 +314,23 @@ impl RenderOnce for ShelfCover {
         let image = s.image.as_ref().map(|(_, i)| i.clone());
         let label_ink = match (s.art, s.dark) {
             (true, true) => gpui::hsla(40.0 / 360.0, 0.12, 0.92, 0.66),
-            (true, false) => gpui::hsla(30.0 / 360.0, 0.03, 0.44, 1.0),
+            // Darker in the dark, where the paper under it lies in the shade.
+            (true, false) => gpui::hsla(30.0 / 360.0, 0.03, if p.dark { 0.32 } else { 0.4 }, 1.0),
             _ => p.ink(3).solid(),
+        };
+        // A little of the paper under the words: a picture's lines are as
+        // thin as they are (FRS-054).
+        let label_ground = match (s.art, s.dark) {
+            (true, true) => gpui::black().opacity(0.3),
+            (true, false) => {
+                let light = if p.dark {
+                    0.95 * (1.0 - DARK_SHADE)
+                } else {
+                    0.95
+                };
+                gpui::hsla(40.0 / 360.0, 0.3, light, 0.8)
+            }
+            _ => gpui::transparent_black(),
         };
         let (w, h) = self.size.unwrap_or((COVER_W, COVER_H));
         div()
@@ -352,16 +367,25 @@ impl RenderOnce for ShelfCover {
                 el.child(
                     div()
                         .absolute()
-                        .left(px(14.0))
-                        .right(px(10.0))
-                        .bottom(px(11.0))
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .text_ellipsis()
-                        .font_role(Role::Index)
-                        .type_px(theme.scale.micro, theme.scale.line_micro)
-                        .text_color(label_ink)
-                        .child(label),
+                        .left(px(10.0))
+                        .right(px(6.0))
+                        .bottom(px(10.0))
+                        .flex()
+                        .child(
+                            div()
+                                .min_w_0()
+                                .px(px(4.0))
+                                .py(px(1.0))
+                                .rounded(px(2.0))
+                                .bg(label_ground)
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .text_ellipsis()
+                                .font_role(Role::Index)
+                                .type_px(theme.scale.micro, theme.scale.line_micro)
+                                .text_color(label_ink)
+                                .child(label),
+                        ),
                 )
             })
     }

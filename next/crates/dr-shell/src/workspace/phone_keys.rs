@@ -1,11 +1,11 @@
 //! The row over a phone's keyboard, in the foot row's place while the author
 //! writes or a finger holds words selected (docs/rust-rewrite/phone.md).
 //!
-//! 格式, 撤销, 重做; 沉浸写作 and 收起键盘 at the right. Words selected, the
-//! same in the same places and × beside them, which lets the words go; what
-//! can be done with the words is in the system's own menu over them
-//! ([`dr_ui::text_menu`]), and where it has none, here: 拷贝, 批注, 交给
-//! Agent. 格式 turns the row into the formats, and back: all the desktop's
+//! 格式, 撤销, 重做; 沉浸写作 and 收起键盘 at the right. 撤销 and 重做 are
+//! grey while there is no step to take. Words selected, the same in the same
+//! places and × beside them, which lets the words go; what can be done with
+//! the words is in the system's own menu over them ([`dr_ui::text_menu`]),
+//! and where it has none, here: 拷贝, 批注, 交给 Agent. 格式 turns the row into the formats, and back: all the desktop's
 //! floating bar has, scrolled sideways past the arrow back. What they do is
 //! the editor's own ([`dr_editor::assist::phone`]).
 //!
@@ -298,20 +298,22 @@ fn tools(
     cx: &mut Context<Workspace>,
 ) -> Buttons {
     let assist = &writer.assist;
-    let step = |again: bool| {
+    let step = |again: bool, cx: &App| {
         let assist = assist.clone();
-        move |window: &mut Window, cx: &mut App| {
+        let has = dr_editor::assist::phone::has_step(&assist, again, cx);
+        has.then_some(move |window: &mut Window, cx: &mut App| {
             dr_editor::assist::phone::step(&assist, again, window, cx)
-        }
+        })
     };
+    let (undo, redo) = (step(false, cx), step(true, cx));
     let mut row = vec![
         format_button(assist, window, cx),
-        icon_button(
+        glyph_button(
             "phone-keys-undo",
-            Icon::Rotate,
+            |ink| sand::icon(Icon::Rotate, GLYPH, ink),
             t(cx, keys::shell_ui::MENU_UNDO),
             false,
-            step(false),
+            undo,
             window,
             cx,
         ),
@@ -320,7 +322,7 @@ fn tools(
             mirrored(Icon::Rotate),
             t(cx, keys::shell_ui::MENU_REDO),
             false,
-            step(true),
+            redo,
             window,
             cx,
         ),
@@ -546,25 +548,36 @@ fn icon_button(
     cx: &mut Context<Workspace>,
 ) -> AnyElement {
     let glyph = move |ink| sand::icon(icon, GLYPH, ink);
-    glyph_button(id, glyph, label, on, press, window, cx)
+    glyph_button(id, glyph, label, on, Some(press), window, cx)
 }
 
+/// With nothing for it to do now (no `press`) it is grey, and a tap on it
+/// does nothing.
 fn glyph_button(
     id: impl Into<gpui::ElementId>,
     glyph: impl Fn(Hsla) -> Svg,
     label: SharedString,
     on: bool,
-    press: impl Fn(&mut Window, &mut App) + 'static,
+    press: Option<impl Fn(&mut Window, &mut App) + 'static>,
     window: &mut Window,
     cx: &mut Context<Workspace>,
 ) -> AnyElement {
     let p = Theme::of(window, cx).palette;
     let id: gpui::ElementId = id.into();
     let selector = id.to_string();
+    let glyph = if press.is_some() {
+        glyph(p.ink(1).solid())
+    } else {
+        let off = format!("{selector}-off");
+        glyph(p.ink(4).solid()).debug_selector(move || off)
+    };
     glass::glass_box(
         id,
         Kind::Hidden,
-        Mode::default(),
+        Mode {
+            disabled: press.is_none(),
+            ..Mode::default()
+        },
         on,
         // The row's round end is behind the last one: no corners to fill.
         Spec::new(Tone::Clear, BUTTON / 2.0).ground(Ground::Uneven),
@@ -581,8 +594,10 @@ fn glyph_button(
     .role(gpui::Role::Button)
     .aria_label(label)
     .when(on, |el| el.aria_selected(true))
-    .on_click(move |_, window, cx| press(window, cx))
-    .child(glyph(p.ink(1).solid()))
+    .when_some(press, |el, press| {
+        el.on_click(move |_, window, cx| press(window, cx))
+    })
+    .child(glyph)
     .into_any_element()
 }
 

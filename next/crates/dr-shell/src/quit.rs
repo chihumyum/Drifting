@@ -28,7 +28,8 @@
 //! can only answer it on the spot. Every commit is on disk already
 //! (simplifications.md, section 1, item 6); the callback takes the words
 //! still in a field, waits for their writes
-//! ([`crate::release::before_exit`]) and writes the layout and the settings.
+//! ([`crate::release::store_when_going`]) and writes the layout and the
+//! settings. A phone has no quit at all: see [`put_away`].
 
 use std::time::Duration;
 
@@ -170,6 +171,20 @@ fn run(cx: &mut App) {
     Settings::flush(cx);
     log::info!("quitting");
     cx.quit();
+}
+
+/// The system put the app away, as a phone does when the author goes to
+/// another one. It may end it there and says nothing, so what a quit stores
+/// last is stored now. Nothing is closed: the author may be back at once.
+pub fn put_away(cx: &mut App) {
+    crate::release::store_now(cx);
+    // The day's words are counted from the index of what is written.
+    if let Some(library) = cx.try_global::<Services>().and_then(|s| s.library.clone()) {
+        library.index_open_documents();
+    }
+    dr_view_stats::flush(cx);
+    crate::workspace::save_all_layouts(cx);
+    Settings::flush(cx);
 }
 
 pub(crate) fn install(cx: &mut App) {

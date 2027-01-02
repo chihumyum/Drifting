@@ -352,7 +352,16 @@ fn long_texts_travel_compressed_and_short_ones_as_they_are() {
     let mut a = Device::new(&server);
     let long = "雨下了一夜，街上的灯都还亮着。".repeat(400);
     a.write("doc:long", &long);
-    a.write("doc:short", "一。");
+    // By a writer of a fixed name: about one random name in 250 repeats enough
+    // of itself for even this little to come out a byte smaller.
+    let short = loro::LoroDoc::new();
+    short.set_peer_id(0x0123_4567_89ab_cdef).unwrap();
+    short.get_text("body").insert(0, "一。").unwrap();
+    short.commit();
+    a.store(
+        &doc_info("doc:short", "opaque-kind", Some(BOOK)),
+        short.export(loro::ExportMode::all_updates()).unwrap(),
+    );
     a.sync();
     let records = updates(&server);
     let of = |id: &str| {
@@ -370,6 +379,7 @@ fn long_texts_travel_compressed_and_short_ones_as_they_are() {
     let mut b = Device::new(&server);
     b.sync();
     assert_eq!(b.text("doc:long").as_deref(), Some(long.as_str()));
+    assert_eq!(b.text("doc:short").as_deref(), Some("一。"));
 
     // One that unpacks to more than it says is stopped there.
     let bomb = zstd::bulk::compress(&vec![0; 1 << 20], 3).unwrap();

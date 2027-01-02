@@ -9,6 +9,8 @@ description = "What the desktop app (app/drifting) and the phone app (app/drifti
 
 [dependencies]
 dr-account.workspace = true
+# The images of a book's conversations come along with it (`take_over`).
+dr-agent.workspace = true
 # M35: the books of the earlier local library move into the one a deleted
 # account leaves (`take_over`).
 dr-doc.workspace = true

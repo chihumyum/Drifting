@@ -308,6 +308,8 @@ enum Msg {
     },
     Flush(Sender<Result<()>>),
     Reindex(Sender<Result<bool>>),
+    /// The same, when the index is behind the document.
+    CatchUp(Sender<Result<bool>>),
     Import {
         origin: Origin,
         bytes: Vec<u8>,
@@ -562,6 +564,16 @@ impl DocHandle {
     pub fn reindex_now(&self) -> Result<bool> {
         let (done, rx) = mpsc::channel();
         self.send(Msg::Reindex(done))?;
+        rx.recv()
+            .unwrap_or_else(|_| Err(StoreError::Closed(self.shared.doc_id.to_string())))
+    }
+
+    /// Bring the derived index up to date now if edits are ahead of it,
+    /// instead of in the next quiet moment: nothing is read when none are.
+    /// Returns whether rows were written.
+    pub fn catch_up_index(&self) -> Result<bool> {
+        let (done, rx) = mpsc::channel();
+        self.send(Msg::CatchUp(done))?;
         rx.recv()
             .unwrap_or_else(|_| Err(StoreError::Closed(self.shared.doc_id.to_string())))
     }
@@ -1011,6 +1023,13 @@ impl Holder {
                 }
                 Msg::Reindex(done) => {
                     let _ = done.send(self.reindex());
+                }
+                Msg::CatchUp(done) => {
+                    let _ = done.send(if self.derive_due() {
+                        self.reindex()
+                    } else {
+                        Ok(false)
+                    });
                 }
                 Msg::Import {
                     origin,

@@ -124,6 +124,8 @@ cargo xtask dev --instance two --print-config     # 同一 checkout 的第二个
 cargo xtask dev --hot                             # 热重载：经 dx serve --hot-patch 起，界面代码存盘即换（要 dx 0.7.10）
 cargo xtask ios --seed showcase                   # iPhone 应用：构建、装进模拟器、启动（docs/rust-rewrite/phone-ios.md）
 script/bundle-android                             # 安卓应用：打一个调试签名的 APK（docs/rust-rewrite/phone-android.md）；--lint 只查代码
+script/bundle-android --release-identity          # 安卓正式包，正式签名
+script/release-ios                                # iPhone 正式包，签好名的 .ipa（docs/rust-rewrite/phone-ios.md）
 cargo drifting workspace describe                  # F3 的命令和查询（--json 带 Schema）
 cargo drifting workspace call chapter.list --library <目录> --input '{"book": "…"}'
 cargo drifting workspace scenario 验收.json --library <目录> --yes   # 脚本化的一串调用

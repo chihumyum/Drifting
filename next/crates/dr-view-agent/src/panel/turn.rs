@@ -20,7 +20,7 @@ const KEPT: usize = 2;
 /// What of the panel belongs to the conversation it is on and is drawn.
 struct Parts {
     selected: Option<ConversationId>,
-    snapshot: Option<ChatSnapshot>,
+    snapshot: Option<Arc<ChatSnapshot>>,
     task: Option<crate::controller::TaskView>,
     side_of: Option<ConversationId>,
     show_list: bool,
@@ -186,9 +186,9 @@ impl AgentPanel {
     /// The snapshot of the conversation in front.
     pub(super) fn front_snapshot(&self) -> Option<&ChatSnapshot> {
         if self.turning.waiting {
-            return self.turning.left.last()?.snapshot.as_ref();
+            return self.turning.left.last()?.snapshot.as_deref();
         }
-        self.snapshot.as_ref()
+        self.snapshot.as_deref()
     }
 
     /// Lets the pages left go once nothing of them shows. Every render.

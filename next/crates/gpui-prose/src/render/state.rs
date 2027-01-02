@@ -803,10 +803,15 @@ impl ProseEditor {
     }
 
     /// The author clicked a task item's box.
-    pub(crate) fn task_clicked(&mut self, chapter: usize, line: usize, cx: &mut Context<Self>) {
+    pub(crate) fn tasks_clicked(
+        &mut self,
+        chapter: usize,
+        lines: Vec<usize>,
+        cx: &mut Context<Self>,
+    ) {
         self.paint
             .pending
-            .push(DecorationEvent::TaskClicked { chapter, line });
+            .push(DecorationEvent::TasksClicked { chapter, lines });
         self.flush_decoration_events(cx);
     }
 

@@ -702,6 +702,28 @@ fn nothing_leaves_from_any_entry_until_the_author_agrees(cx: &mut TestAppContext
     close(&w, cx, &f);
 }
 
+/// RMS-023: with no model connected, 「交给 Agent」 on a comment did nothing at
+/// all. It opens the Agent, where one is connected.
+#[gpui::test]
+fn a_comment_handed_over_with_nothing_connected_opens_the_agent(cx: &mut TestAppContext) {
+    let (f, service) = (Fixture::new(), Service::new());
+    let credentials = Credentials::new(Arc::new(SecretStore::in_memory()));
+    let (w, cx) = open(cx, &f, &service, credentials, settings(false));
+    assert!(cx.update(|_, cx| dr_view_agent::panels(cx).is_empty()));
+    let went = Arc::new(AtomicBool::new(false));
+    let went_on = went.clone();
+    let ready =
+        cx.update(|_, cx| agent_bridge::ready(move |_| went_on.store(true, Ordering::SeqCst), cx));
+    assert!(!ready, "what was written stays with the comment");
+    wait(cx, "the Agent", |cx| {
+        cx.update(|_, cx| !dr_view_agent::panels(cx).is_empty())
+    });
+    assert!(!w.asked(cx), "there is no one to agree to yet");
+    assert!(!went.load(Ordering::SeqCst));
+    assert_eq!(service.count(), 0);
+    close(&w, cx, &f);
+}
+
 /// Project Home coming to the front looks at what was written by itself. It
 /// neither does so nor asks while the author has not agreed, and a look
 /// that is asked for anyway is given back: no failure on the page, and it

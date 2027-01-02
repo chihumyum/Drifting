@@ -259,12 +259,16 @@ fn drain(cx: &mut App) -> Drain {
     cx.background_executor()
         .spawn(async move {
             let Some(mirror) = old else { return Ok(()) };
-            let result = wait_for_settled(|| mirror.sync_now(), &failed);
+            let result = wait_for_settled(|| mirror.finish(LAST_PASS), &failed);
             mirror.stop();
             result
         })
         .shared()
 }
+
+/// How long the author, who quits or changes the folder, waits for files to
+/// be written. What is left is written the next time.
+const LAST_PASS: Duration = Duration::from_secs(5);
 
 fn wait_for_settled(
     mut pass: impl FnMut() -> Result<dr_mirror::Report, String>,
@@ -280,10 +284,14 @@ fn wait_for_settled(
         {
             return Err(failed.into());
         }
+        if result.cut_short {
+            log::info!("Markdown folder: the files left are written the next time");
+            return Ok(());
+        }
         if !result.waiting {
             return Ok(());
         }
-        if since.elapsed() >= Duration::from_secs(5) {
+        if since.elapsed() >= LAST_PASS {
             return Err(failed.into());
         }
         std::thread::sleep(Duration::from_millis(100));

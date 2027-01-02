@@ -331,6 +331,54 @@ fn the_narrowest_drawn_card_still_shows_a_whole_first_character(cx: &mut TestApp
     assert!(!fits.contains('…'));
 }
 
+/// X-r4c-6: a finished chapter's check was not counted, and the last
+/// character its title had room for was cut in half.
+#[gpui::test]
+fn a_finished_cards_title_ends_on_a_whole_character(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (host, ws, cx) = visual(cx, &lib, &id);
+    let t = host.read_with(cx, |h, _| h.timeline.clone());
+    let cards: Vec<(String, String)> = t.read_with(cx, |t, _| {
+        t.lanes()
+            .into_iter()
+            .flat_map(|l| {
+                let lane = l.id.clone();
+                l.clips
+                    .into_iter()
+                    .map(move |c| (lane.clone(), c.entry.clone()))
+            })
+            .collect()
+    });
+    for (_, entry) in &cards {
+        call(
+            &lib,
+            "module.set_field",
+            json!({"book": id, "entry": entry, "module": "mod-fields", "field": "status", "value": "finished"}),
+        );
+    }
+    reload(&host, &ws, &lib, &id, cx);
+    let at = on_track(cx, leak(format!("v3-track-{}", cards[0].0)));
+    let mut seen = 0;
+    for _ in 0..8 {
+        for (lane, entry) in &cards {
+            let (Some(row), Some(words)) = (
+                cx.debug_bounds(leak(format!("v3-clip-title-{lane}-{entry}"))),
+                cx.debug_bounds(leak(format!("v3-clip-words-{lane}-{entry}"))),
+            ) else {
+                continue;
+            };
+            seen += 1;
+            assert!(words.size.width > px(0.0), "{words:?}");
+            assert!(
+                words.right() <= row.right() + px(0.6),
+                "{words:?} in {row:?}"
+            );
+        }
+        pinch(cx, at, -0.2);
+    }
+    assert!(seen > 8, "{seen}");
+}
+
 /// `Density::Dense` tightens the timeline header bar and lane row heights
 /// (both bar and filled) via `Density::dock()`, while `Density::Standard`
 /// keeps exact baseline dimensions.

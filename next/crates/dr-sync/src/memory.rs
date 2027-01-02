@@ -50,6 +50,24 @@ pub fn forget_account(library: &Library) -> Result<(), SyncError> {
     Ok(())
 }
 
+/// Whether the account `library` syncs with holds anything or ever did: a
+/// deletion, or a record this build cannot read, says so too. `None` before
+/// both channels were read to their end once.
+pub fn account_ever_held_anything(library: &Library) -> Result<Option<bool>, SyncError> {
+    let memory = Memory::load(library)?;
+    let read = |channel| memory.cursor(channel).is_some();
+    if !read(Channel::Docs) || !read(Channel::Assets) {
+        return Ok(None);
+    }
+    Ok(Some(memory.seq() > 0 || !library.quarantined()?.is_empty()))
+}
+
+/// Whether the account `library` syncs with was never read to its end here:
+/// its books may not all be on this device.
+pub fn first_read_open(library: &Library) -> Result<bool, SyncError> {
+    Ok(Memory::load(library)?.first_read_open())
+}
+
 /// The engine's memory as loaded from, and written through to, the library.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Memory {
@@ -66,6 +84,10 @@ pub(crate) struct Memory {
 }
 
 impl Memory {
+    pub fn first_read_open(&self) -> bool {
+        self.cursor(Channel::Docs).is_none()
+    }
+
     pub fn load(library: &Library) -> Result<Self, SyncError> {
         let mut memory = Self::default();
         for entry in library.local_entries(SYNC_STATE_SCOPE, None)? {

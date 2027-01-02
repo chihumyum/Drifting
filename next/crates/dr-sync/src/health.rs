@@ -159,6 +159,17 @@ pub struct SyncHealthSnapshot {
     pub books: BTreeMap<String, SyncBookHealthSnapshot>,
 }
 
+impl SyncHealthSnapshot {
+    /// The service answers again: what failed for want of a network says
+    /// nothing against it, and is not counted on.
+    pub(crate) fn reached(&mut self) {
+        if std::mem::take(&mut self.offline) {
+            self.library_failing_since_ms = None;
+            self.library_failed_cycles = 0;
+        }
+    }
+}
+
 pub(crate) fn failing_escalated(
     consecutive_failed_cycles: u32,
     failing_since_ms: Option<u64>,
@@ -540,6 +551,11 @@ impl SyncHealthTracker {
                 .library_carrying_since_ms
                 .get_or_insert(now_ms);
         }
+    }
+
+    /// The cycle under way got an answer ([`SyncHealthSnapshot::reached`]).
+    pub(crate) fn reached(&mut self) {
+        self.snapshot.reached();
     }
 
     /// Mark a sync cycle as succeeded at `now_ms`.

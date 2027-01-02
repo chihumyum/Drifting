@@ -181,7 +181,10 @@ fn composer(panel: &Entity<AgentPanel>, text: &str, cx: &mut VisualTestContext) 
     field.update(cx, |field, cx| field.set_text(text, cx));
 }
 
-fn snapshot(panel: &Entity<AgentPanel>, cx: &VisualTestContext) -> Option<ChatSnapshot> {
+fn snapshot(
+    panel: &Entity<AgentPanel>,
+    cx: &VisualTestContext,
+) -> Option<std::sync::Arc<ChatSnapshot>> {
     panel.read_with(cx, |panel, _| panel.snapshot().cloned())
 }
 
@@ -370,7 +373,7 @@ fn two_turn_cards_keep_order_during_stream_finish_and_reopen_and_disclosures_use
     assert!(bounds(cx, final_id.clone()).origin.y < bounds(cx, second_card.clone()).origin.y);
     assert_eq!(bounds(cx, final_id.clone()).origin.y, live_y);
     expanded(cx, &live_thinking, true);
-    let conversation = final_snapshot.conversation;
+    let conversation = final_snapshot.conversation.clone();
     views
         .panel
         .update(cx, |panel, cx| panel.new_conversation(cx));

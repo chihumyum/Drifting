@@ -54,10 +54,10 @@ use gpui::{
 };
 
 use crate::isles::{
-    CELL_H, CELL_W, ElementCenter, ISLAND_GAP_X, IslandItem, IslandModel, IslePair, IslesLod,
-    LayoutBounds, LayoutInput, LayoutPlacement, PinnedGrid, WorldPoint, ZOOM_MAX, ZOOM_MIN,
-    card_col_step, compute_element_centers, extract_v3_islands, isle_mark_weight, isle_neighbours,
-    isle_pairs, isles_lod, solve_super_element_layout,
+    CELL_H, CELL_W, ElementCenter, ISLAND_GAP_X, ISLE_GAP_CELLS, IslandItem, IslandModel, IslePair,
+    IslesLod, LayoutBounds, LayoutInput, LayoutPlacement, LayoutSide, PinnedGrid, Stood, ZOOM_MAX,
+    ZOOM_MIN, card_col_step, compute_element_centers, extract_v3_islands, isle_mark_weight,
+    isle_neighbours, isle_pairs, isles_lod, solve_super_element_layout,
 };
 use crate::memory::{MEMORY_KEY, OverviewMemory, parse_overview_memory, serialize_overview_memory};
 
@@ -127,7 +127,6 @@ pub struct IslandCarryDrag {
     pub title: String,
     pub color: Option<Rgb>,
     pub start_grid: PinnedGrid,
-    pub start_world: WorldPoint,
 }
 
 impl Render for IslandCarryDrag {
@@ -473,6 +472,9 @@ pub struct ElementOverview {
     /// an island's 「+」 asks once a snapshot, not once a frame.
     creatable: RefCell<Option<Creatable>>,
     pub(crate) pan_drag: Option<(Point<Pixels>, Point<f32>)>,
+    /// Where on the canvas the button went down: an island is carried as far
+    /// as the pointer went from there.
+    pressed: Point<f32>,
 
     // Canonical v3 islands (`群岛`) & unique canvas elements
     pub(crate) island_models: Vec<IslandModel>,
@@ -491,6 +493,8 @@ pub struct ElementOverview {
     relation_curves: RefCell<Option<RelationCurves>>,
     pub(crate) drop_island_id: Option<String>,
     pub(crate) pinned_islands: BTreeMap<String, PinnedGrid>,
+    /// Where each island stood when they were last laid out.
+    stood_islands: BTreeMap<String, Stood>,
     pub(crate) hovered_element: Option<String>,
 
     // True v3 mentions & shared-paragraph co-occurrence sand lines
@@ -519,6 +523,10 @@ pub struct ElementOverview {
     /// On a phone the canvas opens fitted to its width, wherever it was
     /// left: it has been, once its window was measured.
     fitted: bool,
+    /// Elsewhere the pan and zoom that last had all the islands in the
+    /// middle: until the author moves from there, they stay in the middle
+    /// while the canvas grows (its column slides open).
+    whole: Option<(Point<f32>, f32)>,
 
     // Canonical v3 relations, shared legend & linking
     pub(crate) relations: Vec<GraphRelation>,
@@ -585,6 +593,7 @@ impl ElementOverview {
             revealed: None,
             creatable: RefCell::default(),
             pan_drag: None,
+            pressed: point(0., 0.),
             island_models: Vec::new(),
             elements: Vec::new(),
             placements: Vec::new(),
@@ -601,6 +610,7 @@ impl ElementOverview {
             relation_curves: RefCell::default(),
             drop_island_id: None,
             pinned_islands: BTreeMap::new(),
+            stood_islands: BTreeMap::new(),
             hovered_element: None,
             loaded_lib_ptr: 0,
             cooccurrences: EntryCooccurrenceGraph::default(),
@@ -618,6 +628,7 @@ impl ElementOverview {
             peek,
             foot_card: None,
             fitted: false,
+            whole: None,
             relations: Vec::new(),
             relation_types: Vec::new(),
             hidden_relation_type_ids: HashSet::new(),
@@ -739,6 +750,7 @@ impl ElementOverview {
             self.book = book;
             self.memory_loaded_for = None;
             self.pinned_islands.clear();
+            self.stood_islands.clear();
             self.hovered_element = None;
             self.close_island(cx);
             self.sync_peek_host(cx);
@@ -782,6 +794,18 @@ impl ElementOverview {
                                 grid_y: gy,
                             },
                         )
+                    })
+                    .collect();
+                self.stood_islands = parsed
+                    .stood_islands
+                    .into_iter()
+                    .map(|(id, [grid_x, lift, side])| {
+                        let side = if side < 0 {
+                            LayoutSide::Top
+                        } else {
+                            LayoutSide::Bottom
+                        };
+                        (id, Stood { grid_x, lift, side })
                     })
                     .collect();
                 self.recompute_isles_layout();
@@ -876,10 +900,17 @@ impl ElementOverview {
                 width_cells: m.width_cells,
                 height_cells: m.height_cells,
                 pinned: self.pinned_islands.get(&m.island_id).cloned(),
+                stood: self.stood_islands.get(&m.island_id).copied(),
             })
             .collect();
-        let solved = solve_super_element_layout(&inputs, 1);
+        let solved = solve_super_element_layout(&inputs, ISLE_GAP_CELLS);
         self.placements = solved.placements;
+        for (island, placed) in self.island_models.iter().zip(&self.placements) {
+            self.stood_islands.insert(
+                island.island_id.clone(),
+                placed.stood(island.height_cells, ISLE_GAP_CELLS),
+            );
+        }
         self.layout_bounds = solved.bounds;
         self.element_centers = compute_element_centers(&self.island_models, &self.placements);
         self.centers_generation += 1;
@@ -898,6 +929,7 @@ impl ElementOverview {
 
     pub fn unpin_island(&mut self, island_id: &str, cx: &mut Context<Self>) {
         if self.pinned_islands.remove(island_id).is_some() {
+            self.stood_islands.remove(island_id);
             self.recompute_isles_layout();
             self.rebuild_derived_caches();
             self.persist_overview_memory(cx);
@@ -1005,18 +1037,36 @@ impl ElementOverview {
             .pinned_islands
             .iter()
             .map(|(id, p)| (id.clone(), [p.grid_x, p.grid_y]))
+            .collect::<BTreeMap<_, _>>();
+        // Nobody moved one: they are laid out the same when they open again.
+        let stood_islands = self
+            .island_models
+            .iter()
+            .filter(|m| {
+                !self.pinned_islands.is_empty() && !self.pinned_islands.contains_key(&m.island_id)
+            })
+            .filter_map(|m| {
+                let s = self.stood_islands.get(&m.island_id)?;
+                let side = if s.side == LayoutSide::Top { -1 } else { 1 };
+                Some((m.island_id.clone(), [s.grid_x, s.lift, side]))
+            })
             .collect();
+        // Where it was not moved to, it need not open again.
+        let moved = !self.is_whole();
         let record = OverviewMemory {
-            pan: Some([
-                (self.pan.x * 10.0).round() / 10.0,
-                (self.pan.y * 10.0).round() / 10.0,
-            ]),
-            zoom: Some((self.zoom * 1000.0).round() / 1000.0),
+            pan: moved.then(|| {
+                [
+                    (self.pan.x * 10.0).round() / 10.0,
+                    (self.pan.y * 10.0).round() / 10.0,
+                ]
+            }),
+            zoom: moved.then(|| (self.zoom * 1000.0).round() / 1000.0),
             lines_on: Some(self.lines_on),
             focus: Some(self.focus_lines),
             line_threshold: Some(self.line_threshold),
             hidden_relation_types,
             pinned_islands,
+            stood_islands,
         };
         let value = serialize_overview_memory(&record);
         ws.update(cx, |w, cx| {
@@ -1031,6 +1081,13 @@ impl ElementOverview {
             self.reset_phone_view(cx);
             return;
         }
+        self.fit();
+        self.persist_overview_memory(cx);
+        cx.notify();
+    }
+
+    /// All the islands in the middle of the canvas, as large as they fit.
+    fn fit(&mut self) {
         let (vw, vh) = self
             .viewport_bounds
             .map(|b| (f32::from(b.size.width), f32::from(b.size.height)))
@@ -1052,8 +1109,11 @@ impl ElementOverview {
             CANVAS_FIT_LEFT + room * 0.5 - cx_world * zoom,
             vh * 0.5 - cy_world * zoom,
         );
-        self.persist_overview_memory(cx);
-        cx.notify();
+        self.whole = Some((self.pan, self.zoom));
+    }
+
+    fn is_whole(&self) -> bool {
+        self.whole == Some((self.pan, self.zoom))
     }
 
     /// On a phone the whole of it would be too small to read or to hit: it
@@ -1481,15 +1541,29 @@ impl ElementOverview {
         let Some(lib) = self.lib.clone() else {
             return false;
         };
-        match g2_data::prepare_drop_with(&self.book, element_id, onto_level_id, false, attach)
-            .and_then(|m| m.commit(&lib))
-        {
+        let change = match g2_data::prepare_drop_with(
+            &self.book,
+            element_id,
+            onto_level_id,
+            false,
+            attach,
+        ) {
+            Ok(change) => change,
+            Err(err) => {
+                log::warn!("{element_id} does not go onto {onto_level_id}: {err}");
+                return false;
+            }
+        };
+        match change.commit(&lib) {
             Ok(_) => {
                 self.sync_workspace_book(cx);
                 true
             }
             Err(err) => {
                 log::warn!("failed to drop element {element_id} onto {onto_level_id}: {err}");
+                // It goes back to its island: the window says why.
+                let text = t(cx, dr_i18n::keys::common::SAVE_FAILED);
+                self.ws.update(cx, |ws, cx| ws.toast_error(text, cx)).ok();
                 false
             }
         }
@@ -1755,17 +1829,17 @@ impl ElementOverview {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(bounds) = self.viewport_bounds else {
+        let Some(at) = self.on_canvas(event.event.position) else {
             return;
         };
         // Held and carried off: the card the hold brought goes.
         if self.foot_card.is_some() {
             self.close_foot_card(cx);
         }
-        let local_x = f32::from(event.event.position.x - bounds.origin.x);
-        let local_y = f32::from(event.event.position.y - bounds.origin.y);
-        let world_x = (local_x - self.pan.x) / self.zoom.max(0.1);
-        let world_y = (local_y - self.pan.y) / self.zoom.max(0.1);
+        let Point {
+            x: world_x,
+            y: world_y,
+        } = at;
         let drag = event.drag(cx).clone();
 
         let mut hit_island = None;
@@ -1794,22 +1868,27 @@ impl ElementOverview {
         }
     }
 
+    /// Where on the canvas `position` of the window is.
+    fn on_canvas(&self, position: Point<Pixels>) -> Option<Point<f32>> {
+        let local = position - self.viewport_bounds?.origin;
+        let zoom = self.zoom.max(0.1);
+        Some(point(
+            (f32::from(local.x) - self.pan.x) / zoom,
+            (f32::from(local.y) - self.pan.y) / zoom,
+        ))
+    }
+
     fn on_island_drop(
         &mut self,
         drag: &IslandCarryDrag,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(bounds) = self.viewport_bounds else {
+        let Some(at) = self.on_canvas(window.mouse_position()) else {
             return;
         };
-        let pos = window.mouse_position();
-        let local_x = f32::from(pos.x - bounds.origin.x);
-        let local_y = f32::from(pos.y - bounds.origin.y);
-        let world_x = (local_x - self.pan.x) / self.zoom.max(0.1);
-        let world_y = (local_y - self.pan.y) / self.zoom.max(0.1);
-        let dx_cells = ((world_x - drag.start_world.x_f32()) / CELL_W).round() as i32;
-        let dy_cells = ((world_y - drag.start_world.y_f32()) / CELL_H).round() as i32;
+        let dx_cells = ((at.x - self.pressed.x) / CELL_W).round() as i32;
+        let dy_cells = ((at.y - self.pressed.y) / CELL_H).round() as i32;
         if dx_cells == 0 && dy_cells == 0 {
             return;
         }
@@ -1931,10 +2010,6 @@ impl ElementOverview {
                     grid_x: placement.grid_x,
                     grid_y: placement.grid_y,
                 },
-                start_world: WorldPoint::new(
-                    f64::from(placement.grid_x as f32 * CELL_W),
-                    f64::from(placement.grid_y as f32 * CELL_H),
-                ),
             };
             let count_text = SharedString::from(model.total_elements.to_string());
             let fit = {
@@ -2695,13 +2770,15 @@ impl Render for ElementOverview {
         let bounds_probe = canvas(
             move |bounds, _, cx| {
                 let moved = entity.update(cx, |this, cx| {
-                    this.viewport_bounds = Some(bounds);
-                    if !this.fitted
-                        && this.memory_loaded_for.is_some()
-                        && dr_ui::touch::is_phone(cx)
-                    {
-                        this.fitted = true;
-                        this.reset_phone_view(cx);
+                    let before = this.viewport_bounds.replace(bounds);
+                    if dr_ui::touch::is_phone(cx) {
+                        if !this.fitted && this.memory_loaded_for.is_some() {
+                            this.fitted = true;
+                            this.reset_phone_view(cx);
+                            return true;
+                        }
+                    } else if before.is_none_or(|b| b.size != bounds.size) && this.is_whole() {
+                        this.fit();
                         return true;
                     }
                     let reveal = std::mem::take(&mut this.reveal_subject);
@@ -2788,6 +2865,9 @@ impl Render for ElementOverview {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, event: &MouseDownEvent, _window, cx| {
+                    if let Some(at) = this.on_canvas(event.position) {
+                        this.pressed = at;
+                    }
                     // A finger's press is a tap, or carries a card off: it
                     // moves the canvas by `moves_freely` alone.
                     if dr_ui::touch::is_phone(cx) {
@@ -2800,7 +2880,14 @@ impl Render for ElementOverview {
             .on_mouse_move(
                 cx.listener(move |this, event: &gpui::MouseMoveEvent, _window, cx| {
                     if let Some((start_pos, start_pan)) = this.pan_drag {
-                        if event.pressed_button == Some(MouseButton::Left) {
+                        if cx.has_active_drag() {
+                            // The press carried an island or a card off: the
+                            // canvas stays, back from the point or two it
+                            // went before that showed.
+                            this.pan_drag = None;
+                            this.pan = start_pan;
+                            cx.notify();
+                        } else if event.pressed_button == Some(MouseButton::Left) {
                             let dx = f32::from(event.position.x - start_pos.x);
                             let dy = f32::from(event.position.y - start_pos.y);
                             this.pan = point(start_pan.x + dx, start_pan.y + dy);

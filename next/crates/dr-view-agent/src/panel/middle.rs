@@ -305,7 +305,7 @@ impl AgentPanel {
         if let Some(rows_rc) = virtual_rows {
             let panel_weak = cx.weak_entity();
             let sized = cx.weak_entity();
-            let snapshot_rc = self.snapshot.clone().map(Rc::new);
+            let snapshot = self.snapshot.clone();
             let key = key.clone();
             div()
                 .id("agent-transcript")
@@ -333,7 +333,7 @@ impl AgentPanel {
                             let row = panel.in_page(&key, |panel| {
                                 panel.render_transcript_row(
                                     &rows_rc[ix],
-                                    snapshot_rc.as_deref(),
+                                    snapshot.as_deref(),
                                     window,
                                     cx,
                                 )

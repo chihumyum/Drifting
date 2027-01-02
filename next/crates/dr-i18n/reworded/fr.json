@@ -19,6 +19,12 @@
       "font_error_format": "Seuls les fichiers TTF et OTF sont acceptés.",
       "font_import_help": "Prend en charge les polices normales ou variables TTF et OTF, jusqu’à 64 Mo.",
       "font_scope_desc": "S’applique au texte et à l’aperçu typographique. Les titres, résumés, champs, barres latérales et dialogues gardent leur police. Ce choix reste sur cet appareil et n’est pas synchronisé avec votre compte."
+    },
+    "hosted": {
+      "quota_blocked": "Hosted est plein : une pièce jointe n’a pas été envoyée et reste sur cet appareil. Le texte continue de se synchroniser. Supprimez des pièces jointes ou projets inutiles et elle partira automatiquement."
     }
+  },
+  "userMenu": {
+    "localStatus": "Sur cet appareil"
   }
 }

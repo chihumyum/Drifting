@@ -407,3 +407,12 @@ fn the_keyboard_hears_of_what_it_did_not_type(cx: &mut TestAppContext) {
     assert_eq!(news(cx), start + 3, "undone");
     assert_eq!(news(cx), start + 3, "told once");
 }
+
+/// A sentence starts with a capital, and a made-up name is not corrected.
+#[gpui::test]
+fn prose_asks_for_capitals_and_no_corrections(cx: &mut TestAppContext) {
+    let (editor, cx) = sample(cx, &[plain("Call me Ishmael.")]);
+    let said = editor.update_in(cx, |e, window, cx| e.text_input_configuration(window, cx));
+    assert_eq!(said.autocapitalize, gpui::Autocapitalize::Sentences);
+    assert!(!said.autocorrect);
+}

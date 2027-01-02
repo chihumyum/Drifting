@@ -458,7 +458,7 @@ expression: json
       "title": "Array_of_AssetInfo",
       "type": "array"
     },
-    "summary": "List assets in the project's built-in asset library (sorted by asset id), each with its folder, its place in it and its live usages (media modules, prose embeds and links, image fields). Set `trashed: true` to include Recently Deleted."
+    "summary": "List assets in the project's built-in asset library (in the manual order of each folder), each with its folder, its place in it and its live usages (media modules, prose embeds and links, image fields). Set `trashed: true` to include Recently Deleted."
   },
   {
     "access": "write",

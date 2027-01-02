@@ -52,7 +52,7 @@ use crate::nav::{Page, Target};
 pub(super) use stand::Stand;
 
 pub(super) use projects::{ProjectsPush, pushes_projects};
-pub use ways::TITLE_CLEAR;
+pub use ways::{CLOSE_FOOT, TITLE_CLEAR};
 
 /// The switch that draws the app for a phone on a computer (development).
 pub const PHONE_ENV: &str = "DRIFTING_PHONE";
@@ -1020,15 +1020,24 @@ fn side_panel(
         .into_any_element()
 }
 
-/// What the paper in front is drawn on: an entry, a whole book and Project
-/// Home are white pages, anything else lies on the desk.
+/// What the paper in front is drawn on: an entry, a whole book, a material
+/// and Project Home are white pages, anything else lies on the desk.
 pub(super) fn paper_ground(ws: &Workspace, p: &Palette) -> Rgb {
-    let white = match ws.nav.page() {
+    if white(&ws.nav.page()) {
+        p.page
+    } else {
+        p.desk
+    }
+}
+
+fn white(page: &Page) -> bool {
+    match page {
         Page::Home => true,
         Page::New => false,
-        Page::Target(target) => target.is_book() || matches!(target, Target::Entry { .. }),
-    };
-    if white { p.page } else { p.desk }
+        Page::Target(target) => {
+            target.is_book() || matches!(target, Target::Entry { .. } | Target::Material(_))
+        }
+    }
 }
 
 /// What a round button or a pill over the paper lies on: as much of its
@@ -1151,4 +1160,18 @@ fn paper(
         on_desk(sheet.into_any_element()),
         on_desk(rounds.into_any_element()),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The strip under the clock is the page's own colour: a picture's page
+    /// is white as an entry's is (X-r4p-8).
+    #[test]
+    fn a_materials_page_is_white_to_the_top() {
+        let material = Target::Material(dr_model::id::MediaItemId::new_v7());
+        assert!(white(&Page::Target(material)));
+        assert!(!white(&Page::New));
+    }
 }

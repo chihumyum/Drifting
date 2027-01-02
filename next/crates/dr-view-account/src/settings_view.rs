@@ -992,7 +992,9 @@ impl Render for AccountSettingsView {
 /// How 托管同步 stands, in a line.
 fn sync_headline(st: &dr_shell::sync::SyncUiStatus, cx: &App) -> SharedString {
     use keys::settings::hosted as h;
-    let key = if st.restore.is_some() {
+    let key = if st.reauth_required {
+        keys::paper_sync::REAUTH
+    } else if st.restore.is_some() {
         h::restore::TITLE
     } else if st.quota_blocked {
         h::QUOTA_BLOCKED
@@ -1001,7 +1003,7 @@ fn sync_headline(st: &dr_shell::sync::SyncUiStatus, cx: &App) -> SharedString {
     } else if st.paused {
         h::PAUSED
     } else if st.retrying {
-        h::RETRYING
+        return st.not_done_line(cx);
     } else if st.syncing || st.pending_count > 0 {
         h::PENDING
     } else {
@@ -1507,5 +1509,72 @@ impl Render for AvatarCropDialog {
                 .action(cancel.text())
                 .action(confirm),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dr_shell::sync::SyncUiStatus;
+
+    /// The line said 「已连接托管同步」 above the button that asks the author
+    /// to sign in again (AGT-065).
+    #[gpui::test]
+    fn an_ended_sign_in_is_the_first_thing_said_of_sync(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            dr_shell::init(
+                crate::tests::shell_info(),
+                dr_shell::Services::default(),
+                dr_shell::SettingsFile::in_memory(),
+                cx,
+            );
+            let connected = SyncUiStatus {
+                hosted_enabled: true,
+                connected: true,
+                ..Default::default()
+            };
+            assert_eq!(
+                sync_headline(&connected, cx),
+                t(cx, keys::settings::hosted::ENABLED)
+            );
+            let ended = SyncUiStatus {
+                reauth_required: true,
+                pending_count: 3,
+                ..connected
+            };
+            assert_eq!(sync_headline(&ended, cx), t(cx, keys::paper_sync::REAUTH));
+        });
+    }
+
+    /// 「正文已保存在本机」 stood where nothing had come down yet (X-r5and-2):
+    /// here and on the last step of signing in, on a phone and off.
+    #[gpui::test]
+    fn a_first_sync_cut_short_is_not_said_to_be_saved_here(cx: &mut gpui::TestAppContext) {
+        use keys::settings::hosted::{self as h, restore};
+        cx.update(|cx| {
+            dr_shell::init(
+                crate::tests::shell_info(),
+                dr_shell::Services::default(),
+                dr_shell::SettingsFile::in_memory(),
+                cx,
+            );
+            for (first_read_open, offline, says) in [
+                (true, true, restore::UNFINISHED_OFFLINE),
+                (true, false, restore::UNFINISHED_RETRYING),
+                (false, true, h::RETRYING),
+                (false, false, h::RETRYING),
+            ] {
+                let st = SyncUiStatus {
+                    hosted_enabled: true,
+                    connected: true,
+                    retrying: true,
+                    first_read_open,
+                    offline,
+                    ..Default::default()
+                };
+                assert_eq!(st.not_done_line(cx), t(cx, says));
+                assert_eq!(sync_headline(&st, cx), t(cx, says));
+            }
+        });
     }
 }

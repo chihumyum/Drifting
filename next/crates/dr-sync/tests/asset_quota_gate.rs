@@ -177,6 +177,43 @@ fn hosted_quota_turns_away_an_added_asset_but_not_what_sync_brings_down() {
     assert_eq!(refused_a.lock().unwrap().len(), 1);
 }
 
+/// RMS-033: pictures put in one after another within a minute. The first is
+/// uploaded when the second comes, so it waits no more, and Hosted's usage
+/// was read before it: the second went past the quota and could not upload.
+#[test]
+fn what_was_just_uploaded_counts_for_the_next_asset() {
+    let server = FakeSyncServer::start(TOKEN);
+    server.set_quota_bytes(10_000, 1_000_000);
+    server.set_used_bytes_override(Some(7_000));
+    let root = tempfile::tempdir().expect("temp root");
+    let dev = Device::open_with_machine_id(root.path().join("dev"), Some("synthetic-host".into()))
+        .expect("dev");
+    let picture = root.path().join("picture.png");
+    fs::write(&picture, vec![7u8; 2_000]).expect("write");
+    let dir = root.path().join("library");
+    let ws = open_ws(&dir, &dev);
+    let runtime = Arc::new(SyncRuntime::start(fast_schedule()));
+    runtime.configure(
+        Some(attach_workspace_target(&ws, &runtime)),
+        connected(&server, &dir),
+    );
+    let lib = ws.library();
+    let uploaded = || lib.assets_pending_upload().is_ok_and(|a| a.is_empty());
+
+    add(lib, "picture-1", &picture).expect("the first fits");
+    wait_until(Duration::from_secs(8), "the first goes up", uploaded);
+    server.set_used_bytes_override(Some(9_000));
+    let err = add(lib, "picture-2", &picture).expect_err("no room for both");
+    assert!(
+        matches!(err, StoreError::QuotaExceeded { used: 9_000, .. }),
+        "{err:?}"
+    );
+
+    // Room made on another device counts at once.
+    server.set_used_bytes_override(Some(1_000));
+    add(lib, "picture-2", &picture).expect("there is room again");
+}
+
 /// Pictures of a project on its way in fit one by one but not together: the
 /// second is turned away, and the notice for a single attachment
 /// (「正文和结构不受影响」) stays away; the import itself says it.

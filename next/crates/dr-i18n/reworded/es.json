@@ -19,6 +19,12 @@
       "font_error_format": "Solo se admiten archivos TTF y OTF.",
       "font_import_help": "Admite fuentes normales o variables TTF y OTF de hasta 64 MB.",
       "font_scope_desc": "Se aplica al texto y a la vista tipográfica. Los títulos, resúmenes, campos, barras laterales y diálogos conservan su fuente. Se guarda solo en este dispositivo y no se sincroniza con tu cuenta."
+    },
+    "hosted": {
+      "quota_blocked": "Hosted está lleno: un adjunto no se ha subido y sigue en este dispositivo. El texto se sigue sincronizando. Elimina adjuntos o proyectos que no necesites y se subirá solo."
     }
+  },
+  "userMenu": {
+    "localStatus": "En este dispositivo"
   }
 }

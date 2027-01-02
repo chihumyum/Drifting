@@ -787,12 +787,8 @@ mod tests {
     #[cfg(feature = "network")]
     #[test]
     fn no_service_is_a_network_error_for_the_mail_fallback() {
-        // A port that was free a moment ago: nothing listens there.
-        let base = {
-            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-            format!("http://{}", listener.local_addr().unwrap())
-        };
-        let endpoint = Endpoint::from_base(&base).unwrap();
+        // Nothing listens there, and no listener is given this port.
+        let endpoint = Endpoint::from_base("http://127.0.0.1:9").unwrap();
         assert!(matches!(
             send(&endpoint, None, &payload(&draft(), &sender(), at(0))),
             Err(SendError::Network(_))

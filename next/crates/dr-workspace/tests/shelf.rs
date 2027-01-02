@@ -25,6 +25,43 @@ fn elements(e: &Env, book: &str) -> u64 {
     row.unwrap()["elements"].as_u64().unwrap()
 }
 
+/// The shelf goes by what was written last. The app's own snapshots are no
+/// change: half a minute after the start every book had changed 「刚刚」.
+#[test]
+fn a_snapshot_is_no_change_to_the_book() {
+    let e = env();
+    let b = e.book();
+    let id = chapter(&e, &b, "One", "one two");
+    // Its template got another text since, which nobody has written in: the
+    // snapshot starts that.
+    e.call(
+        "entry_template.put_module",
+        json!({"book": b, "template": "tpl-chapter",
+               "module": {"id": "later", "kind": "prose", "name": "Later"}}),
+    );
+    let changed = || {
+        let shelf = e.out("book.shelf", json!({}));
+        let row = shelf.as_array().unwrap().iter().find(|x| x["id"] == b);
+        row.unwrap()["updated_at"].as_i64().unwrap()
+    };
+    let before = changed();
+    // The times are whole seconds.
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    // The prose that is there, not only promised.
+    let bodies = || {
+        let lib = e.ws().library();
+        let docs = lib.docs(Some(&b), None).unwrap();
+        let there = |id: &str| id.starts_with("body:") && lib.head(id).unwrap().is_some();
+        docs.iter().filter(|d| there(&d.doc_id)).count()
+    };
+    let had = bodies();
+    e.call("entry_snapshot.create", json!({"book": b, "entry": id}));
+    assert!(bodies() > had, "the blank text is there now");
+    assert_eq!(changed(), before);
+    e.call("entry.update", json!({"book": b, "id": id, "title": "Two"}));
+    assert!(changed() > before);
+}
+
 /// FRS-020: the shelf called ideas and text notes elements. What counts is
 /// what lives under a level for elements, whatever template it was made
 /// from there and whatever the levels are called.
@@ -78,6 +115,45 @@ fn index(e: &Env, docs: &[String]) {
     for d in docs {
         e.ws().library().reindex_doc(d).unwrap();
     }
+}
+
+/// FRS-051: with one book's own document damaged, the list of books was an
+/// error: the Markdown folder stopped for every project, and with the last
+/// book gone the App opened none.
+#[test]
+fn one_book_that_cannot_be_read_leaves_the_others_listed() {
+    let e = env();
+    let broken = e.book();
+    let other = e.out("project.create", json!({"name": "Other"}))["id"].clone();
+    let lib = e.ws().library();
+    lib.local_transaction(|tx| {
+        for table in ["loro_update", "loro_snapshot"] {
+            tx.execute(
+                &format!("UPDATE {table} SET bytes = x'00112233' WHERE doc_id = ?1"),
+                [format!("book:{broken}")],
+            )?;
+        }
+        Ok(())
+    })
+    .unwrap();
+    for name in ["book.list", "book.shelf"] {
+        let listed = e.out(name, json!({"trashed": true}));
+        let ids: Vec<_> = listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|b| &b["id"])
+            .collect();
+        assert_eq!(ids, [&other], "{name}");
+    }
+    assert_eq!(
+        e.ws()
+            .unreadable_books()
+            .iter()
+            .map(|b| b.as_str())
+            .collect::<Vec<_>>(),
+        [broken.as_str()]
+    );
 }
 
 #[test]

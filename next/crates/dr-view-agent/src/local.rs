@@ -332,11 +332,11 @@ impl ConnectionService {
         let address =
             LocalAddress::parse(&server.base_url).map_err(|_| LocalFailure::Unreachable)?;
         let key = if server.has_key {
-            self.driver()
-                .credentials()
-                .local_key(&server.id)
-                .await
-                .map_err(|_| LocalFailure::Storage)?
+            let key = self.driver().credentials().local_key(&server.id).await;
+            Some(
+                key.map_err(|_| LocalFailure::Storage)?
+                    .ok_or(LocalFailure::InvalidKey)?,
+            )
         } else {
             None
         };
@@ -374,11 +374,8 @@ impl ConnectionService {
     pub async fn relist_local(&self, server: &LocalServer) -> Option<Discovery> {
         let address = LocalAddress::parse(&server.base_url).ok()?;
         let key = if server.has_key {
-            self.driver()
-                .credentials()
-                .local_key(&server.id)
-                .await
-                .ok()?
+            let key = self.driver().credentials().local_key(&server.id).await;
+            Some(key.ok()??)
         } else {
             None
         };

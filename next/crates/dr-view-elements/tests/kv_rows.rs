@@ -283,7 +283,7 @@ fn the_shortcut_comments_on_the_row_with_the_keyboard(cx: &mut TestAppContext) {
     cx.simulate_keystrokes(if cfg!(target_vendor = "apple") {
         "cmd-alt-m"
     } else {
-        "ctrl-alt-m"
+        "ctrl-shift-m"
     });
     wait(cx, "the comment box", |cx| {
         ws.read_with(cx, |w, _| w.composer.is_some())

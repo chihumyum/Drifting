@@ -76,6 +76,9 @@ struct Supervisor {
     pending_library_switch: Option<(PathBuf, u8)>,
     switch_retry_task: Option<Task<()>>,
     threshold_task: Option<Task<()>>,
+    /// The account's library it was found out for whether the samples go
+    /// into it ([`dr_view_account::seed_account_samples`]).
+    samples_settled: Option<PathBuf>,
     _account_sub: Option<Subscription>,
 }
 
@@ -165,6 +168,7 @@ pub fn init(platform: &Identity, cx: &mut App) {
         pending_library_switch: None,
         switch_retry_task: None,
         threshold_task: None,
+        samples_settled: None,
         _account_sub: account_sub,
     });
 
@@ -727,9 +731,12 @@ fn reconcile(cx: &mut App) {
         SyncSessionMode::Connected { user_id, .. } => is_paused(user_id, cx),
         _ => false,
     };
-    let target = ws
-        .as_ref()
-        .map(|w| attach_workspace_target(w, &runtime).paused(paused));
+    let target = ws.as_ref().map(|w| {
+        let open = w.downgrade();
+        attach_workspace_target(w, &runtime)
+            .paused(paused)
+            .housekeeping(move |library| look_after_samples(library, open.upgrade().as_ref()))
+    });
     let local = matches!(
         desired_mode,
         SyncSessionMode::SignedOut | SyncSessionMode::LocalOnly
@@ -830,6 +837,7 @@ fn build_ui_status(cx: &App) -> SyncUiStatus {
             done_bytes: p.done_bytes,
             total_bytes: p.total_bytes,
         }),
+        first_read_open: snap.first_read_open,
         set_aside: snap.set_aside,
     }
 }
@@ -839,11 +847,12 @@ fn on_runtime_snapshot(snap: SyncRuntimeSnapshot, cx: &mut App) {
         return;
     }
 
-    let (prev_ok_ms, prev_busy) = {
+    let (prev_ok_ms, prev_busy, books_came) = {
         let sup = cx.global::<Supervisor>();
         (
             sup.snapshot.last_sync_ok_ms,
             sup.snapshot.health.library_busy,
+            sup.snapshot.pull.is_some(),
         )
     };
     let cur_pending = snap.pending_docs + snap.pending_assets + snap.pending_purges;
@@ -866,8 +875,9 @@ fn on_runtime_snapshot(snap: SyncRuntimeSnapshot, cx: &mut App) {
             .is_some_and(|svc| svc.state.status == SessionStatus::Connected)
     {
         session_refused(cx);
-    } else if snap.last_sync_ok_ms != prev_ok_ms
-        && snap.last_sync_ok_ms.is_some()
+    } else if ((snap.last_sync_ok_ms != prev_ok_ms && snap.last_sync_ok_ms.is_some())
+        // A first download can take long: its start says it as well.
+        || (snap.pull.is_some() && !books_came))
         && let Some(svc) = cx.try_global::<AccountUiService>()
         && svc.state.status == SessionStatus::Offline
     {
@@ -882,7 +892,41 @@ fn on_runtime_snapshot(snap: SyncRuntimeSnapshot, cx: &mut App) {
         .detach();
     }
 
+    if snap.attached && snap.last_sync_ok_ms.is_some() {
+        settle_samples(cx);
+    }
+
     refresh_sync_ui(cx);
+}
+
+/// The samples of an account's library, around every sync of it
+/// ([`dr_samples::settle_account_samples`]).
+fn look_after_samples(library: &dr_store::Library, open: Option<&dr_workspace::Workspace>) {
+    match dr_samples::settle_account_samples(library, open) {
+        Ok(settled) if settled == Default::default() => {}
+        Ok(settled) => log::info!(
+            "of the account's samples {} are synced from now on, {} came from elsewhere",
+            settled.released.len(),
+            settled.replaced.len()
+        ),
+        Err(error) => log::warn!("the samples kept here could not be looked at: {error}"),
+    }
+}
+
+/// A cycle of the open library came through: a new account gets the built-in
+/// samples, once.
+fn settle_samples(cx: &mut App) {
+    let open = cx
+        .try_global::<dr_shell::Services>()
+        .and_then(|s| s.library.as_ref())
+        .map(|ws| ws.library().paths().root.clone());
+    if open.is_some()
+        && cx.has_global::<AccountUiService>()
+        && cx.global::<Supervisor>().samples_settled != open
+        && dr_view_account::seed_account_samples(cx)
+    {
+        cx.global_mut::<Supervisor>().samples_settled = open;
+    }
 }
 
 fn refresh_sync_ui(cx: &mut App) {
@@ -936,6 +980,8 @@ fn schedule_threshold_wakeup(health: &dr_sync::SyncHealthSnapshot, now_ms: u64, 
     cx.global_mut::<Supervisor>().threshold_task = next_task;
 }
 
+#[cfg(test)]
+mod samples_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1127,6 +1173,70 @@ mod tests {
             );
             std::thread::sleep(Duration::from_millis(25));
         }
+    }
+
+    /// Opened without a net: the account is asked about again as soon as the
+    /// books come down, not when the last of them is here.
+    #[gpui::test]
+    fn books_coming_down_ask_about_the_account_again(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        let token = "synthetic-opened-offline-token";
+        let server = FakeSyncServer::start(token);
+        let origin = HostedOrigin::parse(server.base_url()).unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let secrets = Arc::new(SecretStore::in_memory());
+        SessionTokenStore::new(Arc::clone(&secrets))
+            .write(&origin, token)
+            .unwrap();
+        let platform = Identity::current();
+        let acct = Arc::new(
+            AccountService::new(
+                HostedConfig::with_origin(origin),
+                tmp.path(),
+                platform.url_scheme,
+                secrets,
+            )
+            .unwrap(),
+        );
+        server.set_offline(true);
+        assert_eq!(acct.bootstrap().status, SessionStatus::Offline);
+        server.set_offline(false);
+
+        // No library is open: nothing but what is told here reaches it.
+        cx.update(|cx| {
+            dr_shell::init(
+                ShellInfo {
+                    app_name: "Drifting Next",
+                    bundle_id: "cc.drifting.next.dev",
+                    version: "0.2.0-test",
+                    url_scheme: "drifting-next-dev",
+                    forced_appearance: None,
+                },
+                Services::default(),
+                SettingsFile::in_memory(),
+                cx,
+            );
+            init(platform, cx);
+            cx.set_global(AccountUiService::with_service(acct));
+        });
+        let told = |pull: Option<dr_sync::PullProgress>, cx: &mut TestAppContext| {
+            cx.update(|cx| {
+                let snap = SyncRuntimeSnapshot {
+                    pull,
+                    ..cx.global::<Supervisor>().snapshot.clone()
+                };
+                on_runtime_snapshot(snap, cx);
+            });
+            cx.run_until_parked();
+            cx.update(|cx| cx.global::<AccountUiService>().state.status)
+        };
+        assert_eq!(told(None, cx), SessionStatus::Offline);
+        let coming = dr_sync::PullProgress {
+            total_records: 2,
+            total_bytes: 2048,
+            ..Default::default()
+        };
+        assert_eq!(told(Some(coming), cx), SessionStatus::Connected);
     }
 
     #[gpui::test]

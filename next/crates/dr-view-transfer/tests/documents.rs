@@ -287,6 +287,75 @@ fn what_cannot_go_in_says_why_and_a_stopped_import_keeps_the_rest(cx: &mut TestA
     assert_eq!(failures(&d, cx), unread);
 }
 
+/// A file read after its row is gone goes nowhere: the rows left, or chosen
+/// since, keep their own titles and words (EXP-035).
+#[gpui::test(iterations = 8)]
+fn a_file_taken_off_the_list_while_it_is_read_never_lands_in_another_row(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = Lib::open(
+        Library::open(dir.path().join("library"), library_options(VERSION)).unwrap(),
+        WorkspaceOptions::default(),
+    )
+    .unwrap();
+    out(&lib, "project.create", json!({"name": "慢钟"}));
+    let file = |name: &str, text: &str| {
+        let path = dir.path().join(name);
+        std::fs::write(&path, text).unwrap();
+        path
+    };
+    let first = [
+        file("1 旧.md", "# 旧一\n\n旧一。"),
+        file("2 旧.md", "# 旧二\n\n旧二。"),
+    ];
+    let second = [
+        file("1 新.md", "# 新一\n\n新一。"),
+        file("2 新.md", "# 新二\n\n新二。"),
+    ];
+
+    let (view, cx) = setup(cx, lib.clone());
+    cx.update(|window, cx| {
+        window.dispatch_action(Box::new(dr_shell::actions::ImportDocuments), cx)
+    });
+    wait(cx, |cx| dialog(&view, cx).is_some());
+    let d = dialog(&view, cx).unwrap();
+    let rows = |cx: &mut VisualTestContext| {
+        wait(cx, |cx| {
+            d.read_with(cx, |d, _| {
+                d.items.iter().all(|i| i.status != Status::Parsing)
+            })
+        });
+        d.read_with(cx, |d, cx| {
+            d.items
+                .iter()
+                .map(|i| {
+                    let parsed = i.parsed.as_ref().unwrap();
+                    (i.filename.clone(), i.title(cx), parsed.title.clone())
+                })
+                .collect::<Vec<_>>()
+        })
+    };
+    let row = |file: &str, title: &str| (file.to_owned(), title.to_owned(), title.to_owned());
+
+    // Nothing is read before the app rests: both changes come first.
+    cx.update(|window, cx| {
+        d.update(cx, |d, cx| {
+            d.add(first.to_vec(), window, cx);
+            d.clear(cx);
+            d.add(second.to_vec(), window, cx);
+        })
+    });
+    assert_eq!(rows(cx), [row("1 新.md", "新一"), row("2 新.md", "新二")]);
+
+    cx.update(|window, cx| {
+        d.update(cx, |d, cx| {
+            d.clear(cx);
+            d.add(first.to_vec(), window, cx);
+            d.remove(0, cx);
+        })
+    });
+    assert_eq!(rows(cx), [row("2 旧.md", "旧二")]);
+}
+
 #[test]
 fn warnings_are_in_the_interface_language() {
     use dr_export::import::ImportWarning::{

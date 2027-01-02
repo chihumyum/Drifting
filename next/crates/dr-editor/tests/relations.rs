@@ -612,6 +612,40 @@ fn a_used_name_fixes_the_direction_and_an_existing_pair_is_not_written_again(
     assert_eq!(*placed.borrow(), vec![enemies]);
 }
 
+/// 建立 that stores nothing says so to the host and keeps the composer
+/// (TRL-049).
+#[gpui::test]
+fn a_pair_that_could_not_be_stored_keeps_the_composer_and_is_told(cx: &mut TestAppContext) {
+    let e = env();
+    let aq = element(&e, "阿Q");
+    let wh = element(&e, "王胡");
+    relate(&e, &aq, &wh, "冤家", true);
+    let doc = chapter(&e, "一", &["阿Q看见王胡。"]);
+    let mut o = open(cx, &e, &doc, 800.);
+    o.point(0, "l0");
+    o.start();
+    o.assist.update(o.cx, |a, cx| {
+        a.relation_pick(&wh, None, cx);
+        a.set_relation_name("欺辱", cx);
+    });
+    let told = Rc::new(std::cell::Cell::new(0));
+    let sink = told.clone();
+    let assist = o.assist.clone();
+    o.cx.update(|_, cx| {
+        cx.subscribe(&assist, move |_, e: &AssistEvent, _| {
+            if matches!(e, AssistEvent::RelationNotPlaced) {
+                sink.set(sink.get() + 1);
+            }
+        })
+        .detach();
+    });
+    // Gone since it was picked: nothing is stored.
+    out(&e.ws, "entry.trash", json!({"book": e.book, "id": wh}));
+    assert!(!o.commit());
+    assert_eq!(told.get(), 1);
+    assert!(o.assist.update(o.cx, |a, _| a.compose_state()).is_some());
+}
+
 #[gpui::test]
 fn esc_and_cancel_leave_the_composer(cx: &mut TestAppContext) {
     let e = env();
@@ -852,4 +886,31 @@ fn the_sixth_at_candidate_scrolls_into_view_and_can_be_clicked(cx: &mut TestAppC
     let state = o.assist.update(o.cx, |a, _| a.compose_state().unwrap());
     assert_eq!(state.dst, Some(last));
     assert!(state.candidates.is_empty());
+}
+
+/// X-r4c-5: with both side columns open the bar reached over the page's
+/// tools at the column's bottom-right corner (about 200 px wide, 50 high).
+/// It stands above them in a wide column too, and stays put when one opens.
+#[gpui::test]
+fn the_composer_stands_above_the_pages_tools(cx: &mut TestAppContext) {
+    let e = env();
+    let aq = element(&e, "阿Q");
+    let wh = element(&e, "王胡");
+    relate(&e, &aq, &wh, "冤家", true);
+    // Long enough that the bar stands over the text, short of the window.
+    let mut lines = vec!["阿Q看见王胡。"];
+    lines.resize(8, "他们又走了一段路。");
+    let doc = chapter(&e, "一", &lines);
+    let mut o = open(cx, &e, &doc, 600.);
+    o.point(0, "l0");
+    o.start();
+    let mut bar = |width: f32| {
+        o.cx.simulate_resize(size(px(width), px(600.)));
+        o.settle();
+        o.cx.debug_bounds("dr-editor-relation-bar")
+            .expect("the bar")
+    };
+    let (narrow, wide) = (bar(800.), bar(1300.));
+    assert!(600. - f32::from(narrow.bottom()) >= 44., "{narrow:?}");
+    assert_eq!(wide.bottom(), narrow.bottom());
 }

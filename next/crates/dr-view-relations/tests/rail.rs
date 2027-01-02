@@ -908,6 +908,22 @@ fn reveal_relation_row_opens_the_rail_on_the_row(cx: &mut TestAppContext) {
         cx.update(|_, cx| dr_shell::relations::rail_hover(cx))
             .is_none()
     );
+    // A change that could not be stored is said (TRL-049): here the row was
+    // changed elsewhere since the rail read it.
+    let row = relation(&e, "RL 冤家").unwrap()["rows"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(shell.read_with(cx, |ws, _| ws.toast.is_none()));
+    remote_row_change(&e, &row, "right", &e.entries[2].0);
+    rail.update(cx, |r, cx| r.delete_row(&RowKey::Stored(row), cx));
+    wait_for(cx, "the notice", |cx| {
+        shell.read_with(cx, |ws, _| {
+            ws.toast
+                .as_ref()
+                .is_some_and(|t| t.text.as_ref() == "保存未完成，请重试。")
+        })
+    });
     // An old frame's callback cannot open the same synthetic id in a
     // different library, nor can an old rail write back to the released one.
     let stale_open = rail.update(cx, |r, cx| r.entry_opener(cx));

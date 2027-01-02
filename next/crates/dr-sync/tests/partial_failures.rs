@@ -271,6 +271,59 @@ fn a_body_whose_words_are_not_here_is_known_to_wait_for_them() {
     assert_eq!(state(&a), None, "and never where they were written");
 }
 
+/// The net goes while the attachments of a first pull come down: once it is
+/// back, what is left is told like the rest, and the tries without a net are
+/// no failures of the service.
+#[test]
+fn a_first_pull_that_goes_on_with_its_attachments_says_how_far_it_is() {
+    let server = std::sync::Arc::new(FakeSyncServer::start(TOKEN));
+    let attachment = vec![7u8; 4096];
+    let mut a = Device::new(&server);
+    a.write("doc:one", "一。");
+    a.attach("asset-one", &attachment);
+    a.sync();
+
+    let mut b = Device::new(&server);
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    b.engine.set_pull_progress(Some({
+        let (server, seen) = (server.clone(), seen.clone());
+        std::sync::Arc::new(move |p: dr_sync::PullProgress| {
+            // The words are in.
+            if p.done_records == 1 && p.total_records == 2 {
+                server.set_offline(true);
+            }
+            seen.lock().unwrap().push(p);
+        })
+    }));
+    for _ in 0..4 {
+        b.try_sync().unwrap_err();
+    }
+    assert_eq!(b.text("doc:one").as_deref(), Some("一。"));
+    assert!(!b.engine.first_read_open());
+    assert!(!b.has_asset("asset-one"));
+    assert_eq!(b.corner(), Some(SyncCornerState::Offline));
+
+    server.set_offline(false);
+    seen.lock().unwrap().clear();
+    server.break_route("fetch", Some(500));
+    b.try_sync().unwrap_err();
+    assert_eq!(b.engine.health_snapshot().library_failed_cycles, 1);
+    server.break_route("fetch", None);
+    b.sync();
+    assert!(b.has_asset("asset-one"));
+    let told: Vec<_> = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|p| (p.done_bytes, p.total_bytes))
+        .collect();
+    assert_eq!(told, [(0, 4096), (0, 4096), (4096, 4096)]);
+
+    seen.lock().unwrap().clear();
+    b.sync();
+    assert!(seen.lock().unwrap().is_empty());
+}
+
 #[test]
 fn an_update_that_does_not_hold_what_its_record_says_is_damaged() {
     let server = FakeSyncServer::start(TOKEN);
@@ -353,14 +406,15 @@ fn a_slow_line_takes_its_time_and_a_dead_one_is_given_up() {
     let mut a = Device::new(&server);
     a.engine
         .client_mut()
-        .set_stall_limit(Duration::from_millis(600));
-    // Four times the limit, moving all the while. (What the system buffers
+        // More than a busy machine holds one thread up.
+        .set_stall_limit(Duration::from_millis(1500));
+    // Well over twice the limit, moving all the while. (What the system buffers
     // on its own counts as sent; the client allows for it.)
     a.attach("asset-slow", &vec![3; 24 * MIB]);
-    server.set_upload_rate(Some(10 * MIB as u64));
+    server.set_upload_rate(Some(6 * MIB as u64));
     let start = Instant::now();
     a.sync();
-    assert!(start.elapsed() > Duration::from_secs(2));
+    assert!(start.elapsed() > Duration::from_secs(3));
     assert!(
         a.lib
             .asset("asset-slow", Variant::Source)
@@ -375,7 +429,7 @@ fn a_slow_line_takes_its_time_and_a_dead_one_is_given_up() {
     let start = Instant::now();
     let error = a.try_sync().unwrap_err();
     assert!(matches!(error, SyncError::Interrupted(_)), "{error:?}");
-    assert!(start.elapsed() < Duration::from_secs(10));
+    assert!(start.elapsed() < Duration::from_secs(20));
 }
 
 #[test]

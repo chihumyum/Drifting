@@ -18,8 +18,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use dr_account::{
-    AccountError, AccountService, AccountState, HostedConfig, PreferenceLedger, SessionStatus,
-    decode_avatar_rgba,
+    AccountError, AccountService, AccountState, HostedConfig, OAuthProvider, PreferenceLedger,
+    SessionStatus, decode_avatar_rgba,
 };
 use dr_i18n::keys;
 use dr_platform::{Identity, SecretStore, web_sign_in};
@@ -32,6 +32,7 @@ use dr_shell::{
 };
 use dr_ui::{
     Theme,
+    assets::Brand,
     components::{Button, Dialog},
     fonts::{Role, weight},
     style::DrStyled,
@@ -392,6 +393,7 @@ pub fn init(mut service: Service, cx: &mut App) {
         if seen || !svc.state.hosted_configured || svc.state.status.has_account() {
             return None;
         }
+        ask_ways_in(cx);
         Some(Rc::new(WelcomeStep) as Rc<dyn Step>)
     });
 
@@ -542,16 +544,66 @@ fn a_book_is_open(cx: &App) -> bool {
 
 /// Opens the [`AuthDialog`] modal over the workspace in `window`.
 pub fn open_auth_dialog(window: &mut Window, cx: &mut App) {
-    open_auth(false, None, window, cx);
+    open_auth(None, None, window, cx);
 }
 
-/// Opens the [`AuthDialog`] modal and immediately initiates Google PKCE OAuth.
-pub fn open_auth_dialog_google(window: &mut Window, cx: &mut App) {
-    open_auth(true, None, window, cx);
+/// The browser sign-ins the service said it offers.
+fn ways_in(cx: &App) -> Vec<OAuthProvider> {
+    let offered = cx
+        .try_global::<Service>()
+        .map(|svc| svc.state.providers)
+        .unwrap_or_default();
+    OAuthProvider::ALL
+        .into_iter()
+        .filter(|provider| offered.offers(*provider))
+        .collect()
 }
 
-/// `signed_in` runs when the dialog closes on an account.
-fn open_auth(google: bool, signed_in: Option<Done>, window: &mut Window, cx: &mut App) {
+/// Asks the service what it offers to sign in with, for the welcome.
+fn ask_ways_in(cx: &mut App) {
+    let Some(svc) = cx.try_global::<Service>().map(|s| s.inner.clone()) else {
+        return;
+    };
+    let asked = cx.background_spawn(async move { svc.ask_providers() });
+    cx.spawn(async move |cx| {
+        if let Some(offered) = asked.await {
+            cx.update(|cx| {
+                cx.update_global::<Service, _>(|svc, _| svc.state.providers = offered);
+                cx.refresh_windows();
+            });
+        }
+    })
+    .detach();
+}
+
+/// The button that signs in through `provider`; `waiting` while its page is
+/// open in the browser.
+fn way_in(id: &'static str, provider: OAuthProvider, waiting: bool, cx: &App) -> Button {
+    use keys::auth::social;
+    let (label, brand) = match provider {
+        // Apple's own words for it, in every language.
+        OAuthProvider::Apple => (t(cx, social::SIGN_IN_WITH_APPLE), Some(Brand::Apple)),
+        OAuthProvider::Google => (
+            tf(cx, social::CONTINUE_WITH, &[("provider", &"Google")]),
+            None,
+        ),
+    };
+    let label = if waiting {
+        t(cx, social::WAITING)
+    } else {
+        label
+    };
+    Button::new(id, label).way_in(brand).busy(waiting)
+}
+
+/// With `chosen` that way in's page opens at once. `signed_in` runs when the
+/// dialog closes on an account.
+fn open_auth(
+    chosen: Option<OAuthProvider>,
+    signed_in: Option<Done>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     let handle = window.window_handle();
     let slot: Rc<std::cell::Cell<Option<gpui::EntityId>>> = Rc::new(std::cell::Cell::new(None));
     let slot_close = slot.clone();
@@ -568,7 +620,7 @@ fn open_auth(google: bool, signed_in: Option<Done>, window: &mut Window, cx: &mu
     });
     let view = cx.new(|cx| {
         let mut dialog = AuthDialog::new(close, window, cx);
-        dialog.ask_providers(google, cx);
+        dialog.ask_providers(chosen, cx);
         dialog
     });
     slot.set(Some(view.entity_id()));
@@ -691,7 +743,7 @@ impl SignOutDialog {
         }
     }
 
-    /// 传完再登出: the dialog stays, saying how much is left, until the
+    /// 传完再退出: the dialog stays, saying how much is left, until the
     /// upload is done; then it signs out. When something could not be
     /// uploaded, it asks again with what is left.
     pub fn upload_first(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -719,7 +771,7 @@ impl SignOutDialog {
         }));
     }
 
-    /// 直接登出, or 不等了，直接登出 while uploading.
+    /// 直接退出, or 不等了，直接退出 while uploading.
     pub fn sign_out_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.phase == SignOutPhase::SigningOut {
             return;
@@ -1196,10 +1248,20 @@ pub fn read_synced_preference(
         return None;
     }
     if key == dr_shell::settings::store::KEY_BINDINGS {
-        return Some(serde_json::Value::Object(file.key_bindings()));
+        return Some(serde_json::Value::Object(account_key_bindings(file)));
     }
     let def = registry::find(key)?;
     Some(file.value(def, None))
+}
+
+/// The account's rebindings: this device's, and those it has no free keys
+/// for, which go on meaning something on the author's other devices.
+fn account_key_bindings(
+    file: &dr_shell::SettingsFile,
+) -> serde_json::Map<String, serde_json::Value> {
+    let mut bindings = file.key_bindings_elsewhere();
+    bindings.extend(file.key_bindings());
+    bindings
 }
 
 fn read_explicit_synced_preference(
@@ -1210,7 +1272,7 @@ fn read_explicit_synced_preference(
         return None;
     }
     if key == dr_shell::settings::store::KEY_BINDINGS {
-        let bindings = file.key_bindings();
+        let bindings = account_key_bindings(file);
         return (!bindings.is_empty()).then_some(serde_json::Value::Object(bindings));
     }
     let def = registry::find(key)?;
@@ -1231,18 +1293,21 @@ pub fn apply_synced_preference(
         for id in existing {
             file.set_key_binding(&id, None);
         }
+        let mut elsewhere = serde_json::Map::new();
         if let serde_json::Value::Object(map) = value {
+            let os = dr_shell::settings::v1::this_os();
             for (id, v) in map {
+                let Some(s) = v.as_str() else { continue };
                 // A key another command has here (one the settings page would
                 // not take either) would leave that command without its key.
-                if let Some(s) = v.as_str()
-                    && dr_shell::keymap::conflict(id, s, dr_shell::settings::v1::this_os(), map)
-                        .is_none()
-                {
+                if dr_shell::keymap::conflict(id, s, os, map).is_none() {
                     file.set_key_binding(id, Some(s));
+                } else {
+                    elsewhere.insert(id.clone(), v.clone());
                 }
             }
         }
+        file.set_key_bindings_elsewhere(elsewhere);
         return true;
     }
     // `null` is the default of a key that has no stored value (the interface
@@ -1498,8 +1563,8 @@ fn current_iso_timestamp() -> String {
 
 /// Writes the built-in samples into the open library, when it is the local
 /// one. At start it may not be: the library opens before the session is looked
-/// for, so an account's that lost its session is open until the switch to the
-/// local one, whose samples are written then.
+/// for, so an account's is open until the switch to the local one when neither
+/// its session nor its profile is there; the samples are written then.
 fn seed_local_samples(cx: &mut App) {
     let Some(lib) = cx.try_global::<Services>().and_then(|s| s.library.clone()) else {
         return;
@@ -1508,7 +1573,36 @@ fn seed_local_samples(cx: &mut App) {
     if state.is_account_library || lib.library().paths().root != state.active_library_dir {
         return;
     }
-    let writer = first_run::write_samples(lib, cx);
+    write_samples(lib, first_run::SamplesFor::Local, cx);
+}
+
+/// Writes them into the open library when it is an account's that has never
+/// held anything, so that a new account begins like a new device does
+/// (2027-01-01, the author). Call it after a sync cycle that came through:
+/// before one, nobody knows what the account holds. True once there is
+/// nothing more to find out about this library.
+pub fn seed_account_samples(cx: &mut App) -> bool {
+    if dr_shell::release::is_releasing(cx) {
+        return false;
+    }
+    let Some(lib) = cx.try_global::<Services>().and_then(|s| s.library.clone()) else {
+        return false;
+    };
+    let state = &cx.global::<Service>().state;
+    if !state.is_account_library || lib.library().paths().root != state.active_library_dir {
+        return false;
+    }
+    match dr_sync::account_ever_held_anything(lib.library()) {
+        Ok(None) => return false,
+        Ok(Some(false)) => write_samples(lib, first_run::SamplesFor::Account, cx),
+        Ok(Some(true)) => {}
+        Err(error) => log::warn!("no samples for the account's library: {error}"),
+    }
+    true
+}
+
+fn write_samples(lib: dr_workspace::Workspace, whose: first_run::SamplesFor, cx: &mut App) {
+    let writer = first_run::write_samples(lib, whose, cx);
     let task = cx.spawn(async move |_| {
         writer.await;
     });
@@ -1601,7 +1695,7 @@ impl Step for WelcomeStep {
         if theme.touch() {
             return phone_welcome(answered, &theme, window, cx);
         }
-        let (by_google, by_email, locally) = (answered.clone(), answered.clone(), answered);
+        let (by_email, locally) = (answered.clone(), answered.clone());
 
         div()
             .p(px(space::S8))
@@ -1616,19 +1710,12 @@ impl Step for WelcomeStep {
                     .text_color(p.ink(1).solid())
                     .child(t(cx, keys::pre_alpha_guide::TITLE)),
             )
-            // Whether the service offers it is asked in the dialog.
             .child(
-                Button::new(
-                    "first-run-google",
-                    tf(
-                        cx,
-                        keys::auth::social::CONTINUE_WITH,
-                        &[("provider", &"Google")],
-                    ),
-                )
-                .on_click(move |_, window, cx| {
-                    open_auth(true, Some(by_google.clone()), window, cx);
-                }),
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(space::S2))
+                    .children(welcome_ways_in(&answered, cx)),
             )
             .child(
                 div()
@@ -1646,7 +1733,7 @@ impl Step for WelcomeStep {
                         Button::new("first-run-email", t(cx, keys::first_run::EMAIL))
                             .primary()
                             .on_click(move |_, window, cx| {
-                                open_auth(false, Some(by_email.clone()), window, cx);
+                                open_auth(None, Some(by_email.clone()), window, cx);
                             }),
                     ),
             )
@@ -1655,18 +1742,33 @@ impl Step for WelcomeStep {
     }
 }
 
+/// The browser's ways in on the welcome. Google is always there: the dialog
+/// it opens asks whether the service offers it. Apple comes once the service
+/// has named it, so a service without it never shows it.
+fn welcome_ways_in(answered: &Done, cx: &App) -> Vec<Button> {
+    let offered = ways_in(cx);
+    OAuthProvider::ALL
+        .into_iter()
+        .filter(|p| *p == OAuthProvider::Google || offered.contains(p))
+        .map(|provider| {
+            let id = match provider {
+                OAuthProvider::Google => "first-run-google",
+                OAuthProvider::Apple => "first-run-apple",
+            };
+            let answered = answered.clone();
+            way_in(id, provider, false, cx).on_click(move |_, window, cx| {
+                open_auth(Some(provider), Some(answered.clone()), window, cx);
+            })
+        })
+        .collect()
+}
+
 /// The welcome under a finger (the phone prototype's `fr`): the ways on one
 /// under the other, each across the card, the consent line under them. The
 /// sign-in's pages lie over it, and the way back from them is here.
 fn phone_welcome(answered: Done, theme: &Theme, window: &mut Window, cx: &mut App) -> AnyElement {
     let p = theme.palette;
-    let account = |id: &'static str, label: SharedString, google: bool| {
-        let answered = answered.clone();
-        Button::new(id, label)
-            .wide()
-            .on_click(move |_, window, cx| open_auth(google, Some(answered.clone()), window, cx))
-    };
-    let locally = answered.clone();
+    let (by_email, locally) = (answered.clone(), answered.clone());
     div()
         .px(px(20.0))
         .pt(px(22.0))
@@ -1683,20 +1785,14 @@ fn phone_welcome(answered: Done, theme: &Theme, window: &mut Window, cx: &mut Ap
                 .text_color(p.ink(1).solid())
                 .child(t(cx, keys::pre_alpha_guide::TITLE)),
         )
-        .child(account(
-            "first-run-google",
-            tf(
-                cx,
-                keys::auth::social::CONTINUE_WITH,
-                &[("provider", &"Google")],
-            ),
-            true,
-        ))
-        .child(account(
-            "first-run-email",
-            t(cx, keys::first_run::EMAIL),
-            false,
-        ))
+        .children(welcome_ways_in(&answered, cx).into_iter().map(Button::wide))
+        .child(
+            Button::new("first-run-email", t(cx, keys::first_run::EMAIL))
+                .wide()
+                .on_click(move |_, window, cx| {
+                    open_auth(None, Some(by_email.clone()), window, cx);
+                }),
+        )
         .child(
             Button::new("first-run-local", t(cx, keys::first_run::LOCAL))
                 .wide()
@@ -2064,19 +2160,96 @@ mod tests {
         assert_eq!(server.request_count(), 1);
         assert!(cx.debug_bounds("auth-google").is_some());
 
-        // The welcome's Google button, of a service that does not offer it:
+        assert!(cx.debug_bounds("auth-apple").is_none());
+
+        // One of the welcome's ways in, of a service that does not offer it:
         // the form.
-        server.set_google_enabled(false);
-        cx.update(open_auth_dialog_google);
-        cx.run_until_parked();
-        draw(cx);
-        assert!(cx.debug_bounds("auth-to-signup").is_some());
-        assert!(cx.debug_bounds("auth-google").is_none());
-        assert_eq!(cx.opened_url(), None);
-        server.set_google_enabled(true);
-        cx.update(open_auth_dialog_google);
-        cx.run_until_parked();
-        assert!(cx.opened_url().is_some());
+        for provider in OAuthProvider::ALL {
+            let choose = |cx: &mut gpui::VisualTestContext| {
+                cx.update(|window, cx| open_auth(Some(provider), None, window, cx));
+                cx.run_until_parked();
+                draw(cx);
+            };
+            server.set_providers(&[]);
+            choose(cx);
+            assert!(cx.debug_bounds("auth-to-signup").is_some());
+            assert!(cx.debug_bounds("auth-google").is_none());
+            assert!(cx.debug_bounds("auth-apple").is_none());
+            server.set_providers(&[provider.id()]);
+            choose(cx);
+            let page = cx.opened_url().expect("the browser opens");
+            let asked = format!("/api/auth/oauth-redirect/{}?", provider.id());
+            assert!(page.contains(&asked), "{page}");
+        }
+    }
+
+    /// The first launch asks once what the service offers, and only it does:
+    /// Apple is on the welcome when the service names it, Google always.
+    #[gpui::test]
+    fn the_welcome_shows_apple_once_the_service_names_it(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        for (named, apple) in [
+            (&["google", "apple"][..], true),
+            (&["apple"], true),
+            (&["google"], false),
+            (&["google", "later"], false),
+            (&[], false),
+        ] {
+            let server = FakeAuthServer::start();
+            server.set_providers(named);
+            let tmp = TempDir::new().expect("tempdir");
+            let svc = Arc::new(
+                AccountService::new(
+                    server.config(),
+                    tmp.path(),
+                    "cc.drifting.next.dev",
+                    Arc::new(SecretStore::in_memory()),
+                )
+                .expect("hosted service"),
+            );
+            cx.update(|cx| {
+                let _ = dr_ui::fonts::register(cx);
+                dr_shell::init(
+                    shell_info(),
+                    Services::default(),
+                    SettingsFile::in_memory(),
+                    cx,
+                );
+                cx.set_global(Service::with_service(svc));
+                ask_ways_in(cx);
+            });
+            for phone in [false, true] {
+                cx.update(|cx| dr_ui::touch::set_phone(phone, cx));
+                let window = cx.add_window(|_, _| Welcome);
+                let vcx = &mut gpui::VisualTestContext::from_window(*window, cx);
+                vcx.run_until_parked();
+                vcx.update(|window, cx| {
+                    window.refresh();
+                    window.draw(cx).clear(cx);
+                });
+                let google = vcx.debug_bounds("first-run-google").expect("Google");
+                let shown = vcx.debug_bounds("first-run-apple");
+                assert_eq!(shown.is_some(), apple, "{named:?}, phone: {phone}");
+                if let Some(apple) = shown {
+                    // Neither stands before the other.
+                    assert_eq!(apple.size, google.size);
+                    assert_eq!(apple.left(), google.left());
+                }
+            }
+            cx.update(|cx| dr_ui::touch::set_phone(false, cx));
+            assert_eq!(server.requests_to("GET", "/api/auth/providers"), 1);
+            assert_eq!(server.request_count(), 1);
+        }
+    }
+
+    struct Welcome;
+
+    impl Render for Welcome {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .w(px(380.0))
+                .child(WelcomeStep.render(Rc::new(|_, _| {}), window, cx))
+        }
     }
 
     #[gpui::test]
@@ -2404,6 +2577,30 @@ mod tests {
         let keys = on_computer.key_bindings();
         assert_eq!(keys.get("goBack"), None);
         assert_eq!(keys["goForward"], "alt-secondary-k");
+
+        // X-w1-6: it is the account's all the same. Another shortcut set here
+        // is sent with it, and only one of its own takes its place.
+        let sent = |file: &SettingsFile| read_synced_preference(file, KEY_BINDINGS).unwrap();
+        on_computer.set_key_binding("goForward", Some("alt-secondary-j"));
+        assert_eq!(
+            sent(&on_computer),
+            json!({"goBack": "secondary-w", "goForward": "alt-secondary-j"})
+        );
+        on_computer.set_key_binding("goBack", Some("alt-secondary-h"));
+        on_computer.set_key_binding("goBack", None);
+        assert_eq!(
+            sent(&on_computer),
+            json!({"goForward": "alt-secondary-j"}),
+            "put back here, it is put back"
+        );
+        apply_synced_preference(
+            &mut on_computer,
+            KEY_BINDINGS,
+            &json!({"goBack": "secondary-w"}),
+        );
+        assert_eq!(sent(&on_computer), json!({"goBack": "secondary-w"}));
+        on_computer.reset_key_bindings();
+        assert_eq!(sent(&on_computer), json!({}));
     }
 
     /// M37 over a bag a 0.1 client filled (its key names, `preference-fields.ts`):
@@ -2708,6 +2905,10 @@ mod tests {
             // Nothing new resolved: told once.
             reconcile_sync_problem_notifications(&recovered, 7_000, None, cx);
             assert_eq!(rows(cx).len(), 1);
+            // Gone and back again: still one line (X-r4a-4).
+            reconcile_sync_problem_notifications(&failing, 7_200, None, cx);
+            reconcile_sync_problem_notifications(&recovered, 7_400, None, cx);
+            assert_eq!(rows(cx), vec![(restored.clone(), false)]);
 
             // Hosted off by the time it resolved: nothing to tell.
             reconcile_sync_problem_notifications(&failing, 8_000, None, cx);
@@ -3068,9 +3269,10 @@ mod tests {
     }
 
     /// The app opens the library the registry names before it looks for the
-    /// session. When an account's session is gone by then, its library is open
-    /// for a moment: the built-in samples go into the local one that takes its
-    /// place, never into the account's, whose next sync would upload them.
+    /// session. When that is gone, and whose it was with it, an account's
+    /// library is open for a moment: the built-in samples go into the local one
+    /// that takes its place, never into the account's, whose next sync would
+    /// upload them.
     #[gpui::test]
     fn an_account_library_open_without_its_session_gets_no_samples(cx: &mut TestAppContext) {
         cx.executor().allow_parking();
@@ -3099,10 +3301,11 @@ mod tests {
         let books = |dir: &Path| {
             let ws = dr_workspace::Workspace::open_dir(dir, "0.2.0-dev").expect("library");
             let books = ws.library().docs(None, Some("book")).expect("books").len();
-            ws.close();
+            ws.shutdown().unwrap();
             books
         };
         let open = dr_workspace::Workspace::open_dir(&account_dir, "0.2.0-dev").unwrap();
+        std::fs::remove_file(tmp.path().join("hosted-profile.json")).expect("the profile");
         let svc = start();
         let local_dir = svc.state().active_library_dir;
         assert_ne!(local_dir, account_dir);
@@ -3521,7 +3724,7 @@ mod tests {
         (status, sync_now)
     }
 
-    /// ACC-015: 「传完再登出」 with an upload that ends before everything is
+    /// ACC-015: 「传完再退出」 with an upload that ends before everything is
     /// up asks again, with what is left; the sign-out waits for the answer.
     /// A sign-out nobody was asked about does not take the account away from
     /// an upload that is not done.
@@ -3852,9 +4055,9 @@ mod tests {
         assert!(state(cx).is_account_library);
     }
 
-    /// 2026-12-17 作者定 (0.1's `SignOutDialog`): 传完再登出 keeps the
+    /// 2026-12-17 作者定 (0.1's `SignOutDialog`): 传完再退出 keeps the
     /// dialog open, saying how much is left as it goes down, and 不等了，
-    /// 直接登出 signs out without waiting for the upload; 取消 while
+    /// 直接退出 signs out without waiting for the upload; 取消 while
     /// uploading stays signed in and lets sync pick up again.
     #[gpui::test]
     fn sign_out_waits_in_the_dialog_counting_down_and_can_stop_waiting(cx: &mut TestAppContext) {
@@ -3941,7 +4144,7 @@ mod tests {
         assert_eq!(sync_now.get(), 1, "sync picks up again");
         assert_eq!(svc.current_token().as_deref(), Some(token.as_str()));
 
-        // 传完再登出, then 不等了，直接登出.
+        // 传完再退出, then 不等了，直接退出.
         let (window, mut vcx, closed) = open(cx);
         click(&mut vcx, "sign-out-upload-first");
         assert_eq!(drains.get(), 2);

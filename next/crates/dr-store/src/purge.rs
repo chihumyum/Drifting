@@ -193,8 +193,14 @@ pub(crate) fn purge_doc_rows(
 }
 
 /// Drop what this device keeps beside the documents of a book that is gone.
-pub(crate) fn forget_book_rows(conn: &Connection, book_id: &str) -> Result<Vec<LocalChange>> {
-    let mut changes = crate::local_state::forget_book(conn, book_id)?;
+/// `kept`: the scopes of device-local state that stay
+/// ([`Library::keep_after_purge`]).
+pub(crate) fn forget_book_rows(
+    conn: &Connection,
+    book_id: &str,
+    kept: &[String],
+) -> Result<Vec<LocalChange>> {
+    let mut changes = crate::local_state::forget_book(conn, book_id, kept)?;
     changes.extend(crate::agent::forget(conn, None, Some(book_id))?);
     changes.extend(forget_settlements(conn, book_id)?);
     changes.extend(quarantine::forget(conn, "book_id = ?1", &[&book_id])?);
@@ -483,6 +489,26 @@ impl Library {
         self.purge_book_as(record, Some(now_ms()))
     }
 
+    /// Whether the device-local state of `scope` stays when its book is
+    /// deleted for good. Whoever has something of the book outside the
+    /// library (the Markdown folder's files) asks for it while it runs,
+    /// clears that away afterwards and removes the rows itself.
+    pub fn keep_after_purge(&self, scope: &str, keep: bool) {
+        let mut kept = self.kept_scopes();
+        if keep {
+            kept.insert(scope.to_owned());
+        } else {
+            kept.remove(scope);
+        }
+    }
+
+    fn kept_scopes(&self) -> std::sync::MutexGuard<'_, std::collections::BTreeSet<String>> {
+        self.inner
+            .kept_scopes
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+    }
+
     fn purge_book_as(&self, record: &PurgedBook, uploaded_ms: Option<i64>) -> Result<BookPurge> {
         let book_id = &record.book_id;
         if book_id.is_empty() {
@@ -497,9 +523,10 @@ impl Library {
                     .query_map([book_id], |r| r.get(0))?
                     .collect::<rusqlite::Result<_>>()?)
             })?;
+            let kept: Vec<String> = self.kept_scopes().iter().cloned().collect();
             let conn = self.writer();
             let tx = conn.unchecked_transaction()?;
-            let purged = purge_book_rows(&tx, record, uploaded_ms)?;
+            let purged = purge_book_rows(&tx, record, uploaded_ms, &kept)?;
             tx.commit()?;
             purged
         };
@@ -544,6 +571,7 @@ fn purge_book_rows(
     conn: &Connection,
     record: &PurgedBook,
     uploaded_ms: Option<i64>,
+    kept: &[String],
 ) -> Result<(Vec<String>, Vec<String>, Vec<LocalChange>)> {
     let book_id = &record.book_id;
     let docs: Vec<PurgedDoc> = conn
@@ -569,7 +597,7 @@ fn purge_book_rows(
             LocalChangeKind::Insert,
         ));
     }
-    changes.extend(forget_book_rows(conn, book_id)?);
+    changes.extend(forget_book_rows(conn, book_id, kept)?);
     let mut assets: Vec<String> = conn
         .prepare_cached("DELETE FROM asset WHERE book_id = ?1 RETURNING asset_id")?
         .query_map([book_id], |r| r.get(0))?

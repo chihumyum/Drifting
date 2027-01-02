@@ -68,6 +68,10 @@ pub const LINGER: Duration = Duration::from_millis(2600);
 /// The composer's width, and its gap above the bottom of the view.
 const BAR_WIDTH: f32 = 600.0;
 const BAR_GAP: f32 = 14.0;
+/// How high the page's tools stand in the column's bottom-right corner
+/// (dr-shell's `corner`). The bar stands above them, as wide as the column
+/// may be: it stays where it is when a column beside opens.
+const CORNER: f32 = 44.0;
 /// Rows of the @ field's list.
 const MAX_CANDIDATES: usize = 6;
 
@@ -729,6 +733,8 @@ impl Assist {
 
     /// The composer's state.
     pub fn compose_state(&mut self) -> Option<ComposeState> {
+        // Asked in every frame: the book is read only for a composer.
+        self.relate.compose.as_ref()?;
         let index = self.relation_index().unwrap_or_default();
         let c = self.relate.compose.as_ref()?;
         let kind = index.kind_named(&c.name);
@@ -890,6 +896,7 @@ impl Assist {
             Ok(p) => p,
             Err(e) => {
                 log::warn!("relation_row.create_pair: {e}");
+                cx.emit(AssistEvent::RelationNotPlaced);
                 return false;
             }
         };
@@ -1248,6 +1255,11 @@ impl Assist {
                     }),
             );
         let width = BAR_WIDTH.min(f32::from(view.size.width) - 24.0).max(240.0);
+        let gap = if dr_ui::touch::is_phone(cx) {
+            BAR_GAP
+        } else {
+            BAR_GAP + CORNER
+        };
         let bar = glass::surface(
             Ground::flat(p.desk),
             div()
@@ -1276,7 +1288,7 @@ impl Assist {
             Place::Above {
                 rect: bottom,
                 align: Align::Center,
-                gap: BAR_GAP,
+                gap,
             },
             Layer::Popover,
             bar,

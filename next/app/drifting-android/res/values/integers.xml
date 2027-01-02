@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Every bit `android:configChanges` has: the app draws everything
+         itself and takes nothing from Android's resources, so no change of
+         the configuration is a reason to end its activity. Not by name, for
+         new wallpaper colours (`assetsPaths`) have none in the SDK this is
+         built with. -->
+    <integer name="every_configuration_change">0xffffffff</integer>
+</resources>

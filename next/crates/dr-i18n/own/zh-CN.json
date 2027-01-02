@@ -120,11 +120,13 @@
       "tooLarge": "这个项目太大，无法导入。",
       "noRoom": "云端空间不够（已用 {{used}} / {{quota}}），这个项目没有导入。删掉不需要的附件或项目，腾出空间后再导入。",
       "wholeLibrary": "这是整个资料库的备份，不是单个项目。要用它，请到「设置 → 本地数据」点「选择备份…」。",
+      "nameless": "一个连名字也读不出来的项目",
       "unreadable": "有 {{count}} 篇内容读不出来，没有带上：{{names}}。",
       "withConversations": "包含这个项目的 Agent 对话。"
     },
     "trashEmpty": "最近没有删除的项目。",
-    "trashSub": "项目在这里保留 30 天，到期后自动永久删除。"
+    "trashSub": "项目在这里保留 30 天，到期后自动永久删除。",
+    "unreadable_other": "有 {{count}} 个项目读不出来，没有列出来。内容还在这台设备上，没有删除。"
   },
   "auth": {
     "deletion": {
@@ -140,15 +142,20 @@
       "wrongCode": "验证码不对，或者已经过期。"
     },
     "errors": {
+      "emailTaken": "这个邮箱已经注册过，请直接登录。",
+      "invalidEmail": "邮箱地址不对，请检查一下。",
       "rateLimited": "尝试次数太多，请稍后再试。"
     },
     "signOut": {
-      "devicePending": "这台设备上还有 {{count}} 条改动没传上去。直接登出的话，它们留在这台设备上，下次登录同一个账号时接着传。",
+      "devicePending": "这台设备上还有 {{count}} 条改动没传上去。直接退出的话，它们留在这台设备上，下次登录同一个账号时接着传。",
       "deviceUploading": "正在把这台设备上的改动传上去，还剩 {{count}} 条。"
     },
     "newPassword": {
       "length": "10–128 个字符。",
       "wrongLength": "新密码需要 10–128 个字符。"
+    },
+    "social": {
+      "signInWithApple": "通过 Apple 登录"
     }
   },
   "consentCard": {
@@ -203,7 +210,10 @@
     "title": "历史快照",
     "unreadable": "快照读不出来。现在的内容没有动过。",
     "undoChanged": "恢复快照以后这里又改过，撤不了这一步。再撤一次，会撤更早的一步。",
-    "redoChanged": "撤销恢复以后这里又改过，重做不了这一步。"
+    "redoChanged": "撤销恢复以后这里又改过，重做不了这一步。",
+    "nameTaken": "没有恢复：「{{name}}」已经是「{{other}}」的名字或别名。先给其中一个改名。",
+    "notRestored": "没能恢复到这份快照，请重试。",
+    "changed": "内容刚刚有改动，还没有恢复。请再确认一次。"
   },
   "fileSheet": {
     "save": "保存到文件"
@@ -325,7 +335,7 @@
         "unfinished_library": "旧版的资料库还没导完。"
       },
       "refused": {
-        "account_has_books": "这个账号在新版里已经有过书，不能再导入一次；云端的书会自己同步过来。这台电脑的旧版里还没同步出去的内容不会跟着来：要单独拿出来，先登出账号，再用「选择文件夹」导入它。",
+        "account_has_books": "这个账号在新版里已经有过书，不能再导入一次；云端的书会自己同步过来。这台电脑的旧版里还没同步出去的内容不会跟着来：要单独拿出来，先退出账号，再用「选择文件夹」导入它。",
         "other_account": "这是另一个账号的资料库。请登录那个账号，再导入它。"
       },
       "summary": {
@@ -696,6 +706,19 @@
           "tools": "连上了，但读不出它的工具列表。",
           "unreachable": "没能连上。请检查地址或命令；要密钥的服务，也检查私密的那几行。"
         }
+      },
+      "mcpAccess": {
+        "trouble": {
+          "blocked": "写不进 {{client}} 的配置。请检查它的配置文件夹能不能写，再试一次。",
+          "broken": "{{client}} 的配置文件写坏了，没有动它。改好以后再试一次。",
+          "changed": "配置刚刚被别的程序改过，没有动它。请再试一次。",
+          "custom": "Claude Code 另设了配置文件夹（CLAUDE_CONFIG_DIR），没法自动添加。请用「其他客户端 · 手动配置」。",
+          "edited": "这条连接在 {{client}} 的配置里被改过，没有动它。要恢复成能用的，请按「重新配置」。",
+          "many": "连接太多了。请先撤销一条不用的。",
+          "stale": "这条连接的记录对不上了。请撤销它，再连接一次。",
+          "taken": "{{client}} 的配置里已经有一条同名的连接，不是 Drifting 现在写的那条，没有动它。请在 {{client}} 里删掉它，再连接一次。",
+          "unsafeFile": "{{client}} 的配置文件是链接，或者别的用户也能改，没有动它。请用「其他客户端 · 手动配置」，把连接配置自己加进去。"
+        }
       }
     },
     "appearance": {
@@ -710,7 +733,12 @@
     "hosted": {
       "device_disconnect_description": "先把这台设备上还没上传的改动传完，再断开。本地项目和云端副本都会保留。",
       "device_disconnect_unuploaded": "还有 {{count}} 条改动没传上去，断开后它们只留在这台设备上。",
-      "library_switch_failed": "没能切换书库"
+      "library_switch_failed": "没能切换书库",
+      "restore": {
+        "unfinished": "这个账号的项目还没同步完。",
+        "unfinishedOffline": "这个账号的项目还没同步完，连上网后会接着同步。",
+        "unfinishedRetrying": "这个账号的项目还没同步完，会自动重试。"
+      }
     },
     "keys": {
       "actions": {
@@ -1289,7 +1317,8 @@
     "weekdayWed": "三",
     "wordTargetLine": "总目标",
     "overview": "概况",
-    "charts": "图表"
+    "charts": "图表",
+    "template": "模板"
   },
   "v5Tour": {
     "agent": {

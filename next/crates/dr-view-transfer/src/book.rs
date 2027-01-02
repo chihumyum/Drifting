@@ -239,7 +239,10 @@ pub fn export_path(lib: Workspace, book: String, to: impl Into<Destination>, cx:
                                 d.i18n
                                     .fmt(
                                         project::UNREADABLE,
-                                        &[("count", &left_out.len()), ("names", &few(&left_out))],
+                                        &[
+                                            ("count", &left_out.len()),
+                                            ("names", &few(&left_out, &d.i18n)),
+                                        ],
                                     )
                                     .into(),
                             );

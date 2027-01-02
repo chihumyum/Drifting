@@ -83,6 +83,8 @@ pub struct ShelfData {
     pub books: Vec<ShelfBook>,
     /// Most recently deleted first.
     pub trashed: Vec<TrashedBook>,
+    /// How many books are in the library but could not be read.
+    pub unreadable: usize,
     /// Saved project templates (`project-template:<id>`), most recently updated first.
     pub templates: Vec<ProjectTemplateSummary>,
     /// My modules (`module:<id>`, CM3), most recently changed first, each
@@ -160,6 +162,7 @@ impl ShelfData {
                 edited_ms: book.updated_at.map(|s| s * 1000),
             });
         }
+        data.unreadable = lib.unreadable_books().len();
         data.templates = lib
             .run::<ProjectTemplateList>(&Actor::User, ProjectTemplateListIn {})?
             .output;

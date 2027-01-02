@@ -405,11 +405,7 @@ async fn no_list_wrong_key_and_nothing_listening_are_told_apart() {
         .await
         .unwrap();
 
-    let closed = {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        format!("http://{}", listener.local_addr().unwrap())
-    };
-    let closed = LocalAddress::parse(&closed).unwrap();
+    let closed = LocalAddress::parse("http://127.0.0.1:9").unwrap();
     assert_eq!(
         local::discover(&http, &closed, None).await,
         Err(DiscoverError::Unreachable)
@@ -452,6 +448,7 @@ fn request(base_url: &str, tools: bool) -> DriverRequest {
     config.route.local = Some(LocalRoute {
         server: "synthetic-server".into(),
         base_url: base_url.into(),
+        has_key: false,
     });
     config.system_prompt = "synthetic system".into();
     config.web_search = true;
@@ -579,6 +576,26 @@ async fn a_local_chat_goes_to_its_own_server_without_a_key_or_deepseek_fields() 
     );
 }
 
+/// AGT-065: a key the keychain no longer gives was left out of the request,
+/// and the project's words went to the service all the same.
+#[tokio::test]
+async fn a_server_whose_key_cannot_be_read_is_sent_nothing() {
+    let fake = Fake::new(Box::new(|_| (200, chat("The tide came in."))));
+    let driver = driver(Credentials::new(Arc::new(SecretStore::in_memory())));
+    let mut asked = request(&fake.url, false);
+    let config = Arc::make_mut(&mut asked.config);
+    config.route.local.as_mut().unwrap().has_key = true;
+    let got = events(&driver, asked).await;
+    let Some(Err(dr_agent::Error::Provider(failure))) = got.last() else {
+        panic!("{got:?}");
+    };
+    assert_eq!(
+        failure.category,
+        dr_agent::ModelErrorCategory::Authentication
+    );
+    assert!(fake.paths().is_empty(), "{:?}", fake.paths());
+}
+
 /// Cut at the most the model writes at once, the answer is kept and not asked
 /// for again: every try ends at the same place, and costs the same.
 #[tokio::test]
@@ -651,11 +668,7 @@ async fn plain_http_to_the_internet_or_a_route_without_a_server_is_refused_befor
             if failure.category == ModelErrorCategory::Unsupported
     ));
     // Nothing listening: the send fails like any unreachable provider.
-    let closed = {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        format!("http://{}", listener.local_addr().unwrap())
-    };
-    let got = events(&driver, request(&closed, false)).await;
+    let got = events(&driver, request("http://127.0.0.1:9", false)).await;
     assert!(matches!(
         got.last(),
         Some(Err(dr_agent::Error::Provider(failure)))

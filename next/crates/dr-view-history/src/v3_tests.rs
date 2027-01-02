@@ -99,8 +99,12 @@ fn preview_confirmation_and_failed_restore_preserve_author_input_and_require_fre
         )["paragraphs"][0]["text"],
         "Author input after preview"
     );
-    d.update(cx, |d, cx| d.select(point.clone(), cx));
-    settle(&d, cx);
+    // X-r5a-1: it was read again against what is there now, and confirming
+    // once more restores it.
+    d.read_with(cx, |d, _| {
+        let told = d.strings.t(dr_i18n::keys::entry_snapshot::CHANGED);
+        assert_eq!(d.error.as_deref(), Some(told));
+    });
     d.update(cx, |d, cx| d.restore(cx));
     assert!(!d.read_with(cx, |d, _| d.busy));
     d.update(cx, |d, cx| d.restore(cx));
@@ -520,6 +524,76 @@ fn a_failed_save_and_an_unreadable_snapshot_are_not_a_failed_restore(cx: &mut Te
     let unreadable = zh.t(keys::entry_snapshot::UNREADABLE);
     assert_eq!(error(cx).as_deref(), Some(unreadable));
     assert!(cx.debug_bounds("entry-history-error").is_some());
+    drop(d);
+    ws.close();
+}
+
+/// X-r4a-1: a snapshot whose name is another entry's by now is refused in
+/// words the author can use, not in the check's own (an English sentence
+/// with both ids).
+#[gpui::test]
+fn a_restore_over_a_taken_name_says_which_name(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let (_dir, ws, target) = setup();
+    let book = target.book.clone();
+    let people = call(&ws, "entry.list", json!({"book": book, "all": true}))
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["template"] == "tpl-character")
+        .unwrap()["parent"]
+        .clone();
+    let person = |title: &str| {
+        let made = call(
+            &ws,
+            "entry.create",
+            json!({"book": book, "parent": people, "template": "tpl-character", "title": title}),
+        );
+        let id = made["id"].as_str().unwrap().to_owned();
+        call(
+            &ws,
+            "entry.set_auto_link",
+            json!({"book": book, "id": id, "auto_link": true}),
+        );
+        id
+    };
+    let first = person("沈舟河");
+    let point = call(
+        &ws,
+        "entry_snapshot.create",
+        json!({"book": book, "entry": first}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    call(
+        &ws,
+        "entry.update",
+        json!({"book": book, "id": first, "title": "甲某"}),
+    );
+    person("沈舟河");
+    let target = api::EntryIn { book, entry: first };
+    let library = ws.clone();
+    let (d, cx) = cx.add_window_view(move |_, cx| {
+        EntryHistoryDialog::new(
+            library,
+            target,
+            "甲某".into(),
+            Locale::ZhCn,
+            Platform::Mac,
+            cx,
+        )
+    });
+    settle(&d, cx);
+    d.update(cx, |d, cx| d.select(point, cx));
+    settle(&d, cx);
+    d.update(cx, |d, cx| d.restore(cx));
+    d.update(cx, |d, cx| d.restore(cx));
+    settle(&d, cx);
+    assert_eq!(
+        d.read_with(cx, |d, _| d.error.clone()).as_deref(),
+        Some("没有恢复：「沈舟河」已经是「沈舟河」的名字或别名。先给其中一个改名。")
+    );
     drop(d);
     ws.close();
 }

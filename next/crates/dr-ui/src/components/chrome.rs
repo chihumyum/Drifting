@@ -353,13 +353,14 @@ impl InlineEdit {
     /// Blurs `focus` during GPUI's capture phase on any left mouse-down inside
     /// `el`. Clicks inside the active `TextField` re-focus it in bubble phase,
     /// while clicks on sibling widgets that call `stop_propagation` commit the
-    /// rename cleanly.
+    /// rename cleanly. The further presses of a double click are no new press
+    /// outside: what the first one opened keeps the keyboard.
     pub fn wrap_outside_blur<E: InteractiveElement>(el: E, focus: Option<FocusHandle>) -> E {
         let Some(focus) = focus else {
             return el;
         };
         el.capture_any_mouse_down(move |ev: &MouseDownEvent, window, cx| {
-            if ev.button == MouseButton::Left && focus.is_focused(window) {
+            if ev.button == MouseButton::Left && ev.click_count < 2 && focus.is_focused(window) {
                 window.blur(cx);
                 cx.refresh_windows();
             }

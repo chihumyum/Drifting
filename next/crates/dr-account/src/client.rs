@@ -25,14 +25,46 @@ use crate::shares::{self, Share};
 
 const HTTP_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// A browser sign-in this client knows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum OAuthProvider {
+    Google,
+    Apple,
+}
+
+impl OAuthProvider {
+    /// In the order they are shown in.
+    pub const ALL: [Self; 2] = [Self::Google, Self::Apple];
+
+    /// The service's name for it.
+    #[must_use]
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::Google => "google",
+            Self::Apple => "apple",
+        }
+    }
+}
+
 /// The browser sign-ins the service offers, of the ones this client knows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct AuthProviders {
     pub google: bool,
+    pub apple: bool,
+}
+
+impl AuthProviders {
+    #[must_use]
+    pub const fn offers(self, provider: OAuthProvider) -> bool {
+        match provider {
+            OAuthProvider::Google => self.google,
+            OAuthProvider::Apple => self.apple,
+        }
+    }
 }
 
 /// `GET /api/auth/providers` (native OAuth v1):
-/// `{ "providers": [{ "id": "google" }] }`.
+/// `{ "providers": [{ "id": "google" }, { "id": "apple" }] }`.
 #[derive(Debug, Deserialize)]
 struct RawAuthProviders {
     providers: Vec<RawAuthProvider>,
@@ -247,8 +279,13 @@ impl HostedClient {
             let offered: RawAuthProviders = resp
                 .json()
                 .map_err(|e| AccountError::new(AccountErrorCode::Unknown, e.to_string()))?;
+            let named = |provider: OAuthProvider| {
+                let id = provider.id();
+                offered.providers.iter().any(|p| p.id == id)
+            };
             Ok(AuthProviders {
-                google: offered.providers.iter().any(|p| p.id == "google"),
+                google: named(OAuthProvider::Google),
+                apple: named(OAuthProvider::Apple),
             })
         }
     }
@@ -1189,11 +1226,11 @@ impl AccountService {
 
         let (mut has_token, mut cached_user) = match config.origin() {
             Some(origin) => {
-                let tok = token_store
-                    .read(origin)
-                    .map_err(|e| AccountError::new(AccountErrorCode::Unknown, e.to_string()))?;
-                let cached = profile_cache.read(origin);
-                (tok.is_some(), cached)
+                let has_token = token_store.read(origin).unwrap_or_else(|error| {
+                    log::warn!("the session could not be read: {error}");
+                    None
+                });
+                (has_token.is_some(), profile_cache.read(origin))
             }
             None => (false, None),
         };
@@ -1215,17 +1252,24 @@ impl AccountService {
             cached_user = None;
         }
 
-        let initial_status = if !config.is_configured() || !has_token {
-            SessionStatus::SignedOut
-        } else {
+        let initial_status = if has_token {
             SessionStatus::Checking
+        } else if cached_user
+            .as_ref()
+            .is_some_and(|u| reg.is_active_account(&u.id))
+        {
+            // The session is gone from the keychain and the author never
+            // signed out: as one that ran out.
+            SessionStatus::NeedsReauth
+        } else {
+            SessionStatus::SignedOut
         };
 
         let initial_state = AccountState {
             hosted_configured: config.is_configured(),
             origin: config.origin().cloned(),
             status: initial_status,
-            user: if has_token { cached_user } else { None },
+            user: cached_user.filter(|_| initial_status != SessionStatus::SignedOut),
             providers: AuthProviders::default(),
             is_account_library: !reg.is_active_local(),
             active_library_dir,
@@ -1297,8 +1341,9 @@ impl AccountService {
     }
 
     /// What the service offers to sign in with besides an email, asked when
-    /// the sign-in dialog opens (ACC-002: not at every start, which told the
-    /// service of everybody who never signs in). `None` when it did not say.
+    /// the sign-in dialog opens and, once on a device, for the welcome
+    /// (ACC-002: not at every start, which told the service of everybody who
+    /// never signs in). `None` when it did not say.
     pub fn ask_providers(&self) -> Option<AuthProviders> {
         let offered = self.client.providers(self.config.origin()?).ok()?;
         self.state.lock().expect("account state lock").providers = offered;
@@ -1306,7 +1351,8 @@ impl AccountService {
     }
 
     /// Bootstrap session state against the Hosted origin (or settle immediately in local-only mode).
-    /// Without a session nothing is sent.
+    /// Without a session nothing is sent, but for one that was lost: whether its account
+    /// still exists.
     pub fn bootstrap(&self) -> AccountState {
         let Some(origin) = self.config.origin() else {
             return self.state();
@@ -1316,6 +1362,9 @@ impl AccountService {
         let token = self.token_store.read(origin).ok().flatten();
 
         let Some(token) = token else {
+            if self.state().status == SessionStatus::NeedsReauth {
+                return self.refused(rev_before, self.profile_cache.read(origin));
+            }
             let held = registry_lock();
             let mut reg = LibraryRegistry::load_or_init(&self.data_dir)
                 .unwrap_or_else(|_| LibraryRegistry::default_local());
@@ -1449,10 +1498,10 @@ impl AccountService {
     }
 
     /// Generate PKCE state, persist it to `<data>/native-oauth-state.json`, and return the
-    /// browser redirect URL (`/api/auth/oauth-redirect/google?...`).
-    pub fn start_google_oauth(&self) -> Result<String, AccountError> {
+    /// browser redirect URL (`/api/auth/oauth-redirect/:provider?...`).
+    pub fn start_oauth(&self, provider: OAuthProvider) -> Result<String, AccountError> {
         let origin = self.require_origin()?;
-        let pending = PendingNativeOAuth::generate("google");
+        let pending = PendingNativeOAuth::generate(provider.id());
         save_pending_oauth(&self.data_dir, &pending)
             .map_err(|e| AccountError::new(AccountErrorCode::Unknown, e.to_string()))?;
         Ok(build_oauth_redirect_url(origin, &pending))
@@ -1644,9 +1693,16 @@ impl AccountService {
         if self.token_store.revision() != revision {
             return self.state();
         }
-        if let Some(origin) = self.config.origin()
-            && let Some(subject) = self.subject(origin)
-        {
+        let Some(origin) = self.config.origin() else {
+            return self.state();
+        };
+        let subject = self.subject(origin);
+        // The last answer to a session that is over, its account left or deleted
+        // here: nobody is signed in to be asked again (X-w1-7).
+        if subject.is_none() && !matches!(self.token_store.read(origin), Ok(Some(_))) {
+            return self.state();
+        }
+        if let Some(subject) = subject {
             match self.client.is_account_deleted(origin, &subject) {
                 Ok(true) if self.token_store.revision() == revision => {
                     match self.close_account(origin, &subject, true) {

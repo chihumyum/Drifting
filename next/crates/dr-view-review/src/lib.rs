@@ -47,11 +47,13 @@ actions!(
     ]
 );
 
-/// The composer's shortcut: ⌘⌥M (Ctrl+Alt+M on Windows).
+/// The composer's shortcut: ⌘⌥M, and Ctrl+Shift+M on Windows. Ctrl+Alt is
+/// AltGr there: on a German, Nordic, Dutch or US-International keyboard it
+/// types 「µ」 with M, over the selected words (X-w1-3).
 pub const NEW_COMMENT_KEYS: &str = if cfg!(target_vendor = "apple") {
     "cmd-alt-m"
 } else {
-    "ctrl-alt-m"
+    "ctrl-shift-m"
 };
 
 /// The shortcuts of this module: ⌘⌥M wherever the keyboard is. What can be
@@ -156,9 +158,9 @@ pub fn auto_links_changed(cx: &mut App) {
     }
 }
 
-/// The system ends the app (`dr_shell::release::before_exit`): the drafts are
-/// kept, the open sheets' bodies are sent, and the future waits for those
-/// writes alone.
+/// The app may be gone in a moment (`dr_shell::release::store_when_going`),
+/// or be back in one: the drafts are kept, the open sheets' bodies are sent,
+/// and the future waits for those writes alone.
 pub fn settle_before_exit(cx: &mut App) -> futures::future::BoxFuture<'static, ()> {
     use futures::FutureExt as _;
 

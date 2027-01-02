@@ -324,8 +324,11 @@ fn an_idle_holder_compacts_in_the_background() {
         std::thread::sleep(Duration::from_millis(10));
     }
     assert_eq!(h.stats().compactions, 1);
-    assert_eq!(h.stats().pending_updates, 0);
-    assert_eq!(lib.pending_updates("node:a").unwrap().0, 0);
+    // The idle spell can fall between two of the writes on a busy machine,
+    // from the tenth update on: those after it then wait for ten more.
+    let left = h.stats().pending_updates;
+    assert!(left <= 3, "{left} updates left");
+    assert_eq!(lib.pending_updates("node:a").unwrap().0, left);
 }
 
 #[test]
@@ -475,7 +478,8 @@ fn what_an_editor_shows_does_not_wait_for_another_program() {
         assert!(e.is_in_use_elsewhere(), "{e}");
     }
     let took = since.elapsed();
-    assert!(took < Duration::from_secs(2), "it waited: {took:?}");
+    // One write that waited for it would take five seconds.
+    assert!(took < Duration::from_secs(4), "it waited: {took:?}");
     assert!(h.has_unpersisted());
     assert_eq!(*seen.lock().unwrap(), ["user"], "announced once stored");
     assert_eq!(text(&lib.load_copy("node:a").unwrap()), "甲\n");

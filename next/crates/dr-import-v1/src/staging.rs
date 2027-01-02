@@ -343,10 +343,16 @@ mod tests {
                 .spawn()
                 .unwrap()
         };
-        let mut brief = hold("0.5");
+        let mut brief = hold("30");
         assert!(open_elsewhere(&[&path]).is_some(), "it is seen");
+        // Let go once the staging has begun, however long the look above took.
+        let let_go = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            brief.kill().unwrap();
+            brief.wait().unwrap();
+        });
         stage(&path, staging.path(), "local").unwrap();
-        brief.wait().unwrap();
+        let_go.join().unwrap();
 
         let mut kept = hold("30");
         assert!(matches!(

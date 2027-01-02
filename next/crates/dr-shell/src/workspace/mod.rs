@@ -2526,6 +2526,13 @@ impl Workspace {
         true
     }
 
+    /// What moves the window while Settings is open. A phone has no window to
+    /// move, and its Settings has its own bar there.
+    fn settings_strip(&self, cx: &mut Context<Self>) -> Option<gpui::Stateful<gpui::Div>> {
+        (self.settings.is_some() && !dr_ui::touch::is_phone(cx))
+            .then(|| chrome::settings_drag_strip(cx))
+    }
+
     pub fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // Nothing of the workspace over the page that says the library
         // could not be opened.
@@ -2651,6 +2658,18 @@ impl Workspace {
             cx.listener(|ws, _: &SendFeedback, window, cx| ws.open_feedback(None, window, cx)),
         )
         .on_action(cx.listener(|ws, _: &Dismiss, window, cx| {
+            // On a phone a card or a page over the screen knows the system's
+            // Back. It is asked once this is done: closing may need the
+            // workspace.
+            if ws.is_phone() {
+                let ws = cx.entity();
+                window.defer(cx, move |window, cx| {
+                    if !dr_ui::touch::back(window, cx) {
+                        ws.update(cx, |ws, cx| ws.dismiss(window, cx));
+                    }
+                });
+                return;
+            }
             if !ws.dismiss(window, cx) {
                 cx.propagate();
             }
@@ -2775,6 +2794,7 @@ impl Render for Workspace {
             self.desktop(ebbing, window, cx)
         };
         let overs = self.over_views();
+        let settings_strip = self.settings_strip(cx);
         let root = div()
             .id("workspace")
             .key_context(keymap::WORKSPACE)
@@ -2814,6 +2834,7 @@ impl Render for Workspace {
             .children(self.projects_layer(window, cx))
             .children(self.toggles_while_immersing(window, cx))
             .when_some(self.settings.clone(), |el, panel| el.child(panel))
+            .children(settings_strip)
             // A phone has it in the left panel.
             .children(self.search.clone().filter(|_| !self.phone.on))
             .children(overs)
@@ -3091,6 +3112,7 @@ impl Workspace {
             .is_none()
             .then(|| sidebar::arrival_flash(self, window, cx))
             .flatten();
+        let settings_strip = self.settings_strip(cx);
         let root = div()
             .id("workspace")
             .key_context(keymap::WORKSPACE)
@@ -3106,6 +3128,7 @@ impl Workspace {
             .children(first_run.map(|(view, _)| view))
             .child(strip)
             .when_some(self.settings.clone(), |el, panel| el.child(panel))
+            .children(settings_strip)
             .children(self.dialog_layer())
             .children(self.toast_overlay(cx))
             .child(chrome::windows_caption(window, cx))

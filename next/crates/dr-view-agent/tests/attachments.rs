@@ -254,7 +254,7 @@ fn error(views: &Views, cx: &VisualTestContext) -> Option<String> {
         .read_with(cx, |panel, _| panel.error().map(str::to_owned))
 }
 
-fn snapshot(views: &Views, cx: &VisualTestContext) -> Option<ChatSnapshot> {
+fn snapshot(views: &Views, cx: &VisualTestContext) -> Option<std::sync::Arc<ChatSnapshot>> {
     views
         .panel
         .read_with(cx, |panel, _| panel.snapshot().cloned())

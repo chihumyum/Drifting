@@ -1,4 +1,6 @@
 //! Common review card display DTOs; canonical scopes live in v3.
+use std::sync::Arc;
+
 use dr_workspace::dto::CommentInfo;
 /// Which kinds are listed (retained for multi-column hosts until T9).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -131,7 +133,8 @@ pub enum Place {
 #[derive(Clone, Debug)]
 pub struct Group {
     pub place: Place,
-    pub items: Vec<CommentInfo>,
+    /// Shared: the panel goes through them in every frame.
+    pub items: Vec<Arc<CommentInfo>>,
 }
 impl Group {
     /// A key for the group's element ids.

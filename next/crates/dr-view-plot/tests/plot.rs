@@ -670,6 +670,31 @@ fn the_bars_tools_give_up_their_words_before_the_pages_name(cx: &mut TestAppCont
     assert_eq!(width(cx, "plot-fit"), wide);
 }
 
+/// Under a finger a row's ⋯ is always there, over the end of the header: the
+/// row's name keeps clear of it, whatever its length.
+#[gpui::test]
+fn on_a_phone_a_rows_name_ends_before_its_menu(cx: &mut TestAppContext) {
+    let s = seeded();
+    let (view, cx) = open(cx, &s, 3);
+    cx.update(|_, cx| dr_ui::touch::set_phone(true, cx));
+    cx.simulate_resize(gpui::size(px(390.0), px(700.0)));
+    draw(cx);
+    let rows = view.read_with(cx, |p, _| {
+        let rows = p.grid().rows.iter();
+        rows.map(|row| row.id.clone()).collect::<Vec<_>>()
+    });
+    assert!(!rows.is_empty());
+    for row in rows {
+        let mut at = |what: &str| {
+            let id: &'static str = format!("plot-{what}-{row}").leak();
+            cx.debug_bounds(id).expect("drawn")
+        };
+        let (name, menu) = (at("row-label"), at("menu"));
+        assert!(name.right() <= menu.left(), "{name:?} under {menu:?}");
+        assert!(name.size.width > px(20.0), "{name:?}");
+    }
+}
+
 #[gpui::test]
 fn the_grip_sizes_the_cells_and_clear_empties_them(cx: &mut TestAppContext) {
     let s = seeded();

@@ -345,3 +345,35 @@ fn a_tooltips_long_line_stays_within_it(cx: &mut TestAppContext) {
     assert!(label.right() <= slip.right(), "{label:?} in {slip:?}");
     assert!(label.size.height > px(40.0), "{label:?} is on three lines");
 }
+
+struct Pressing;
+impl Render for Pressing {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().size_full().flex().items_start().child(
+            dr_ui::components::IconButton::new("pressed", dr_ui::sand::Icon::Close).label("Close"),
+        )
+    }
+}
+
+/// FRS-054: with the pointer still on the button it had pressed, the
+/// button's tooltip came up over the dialog that opened.
+#[gpui::test]
+fn a_pressed_buttons_tooltip_waits_until_the_pointer_has_been_away(cx: &mut TestAppContext) {
+    let (_, cx) = cx.add_window_view(|_, _| Pressing);
+    frame(cx);
+    let at = cx.debug_bounds("pressed").expect("the button").center();
+    let rest = |cx: &mut gpui::VisualTestContext, to| {
+        cx.simulate_mouse_move(to, None, gpui::Modifiers::default());
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(1));
+        cx.run_until_parked();
+        frame(cx);
+        cx.debug_bounds("tooltip").is_some()
+    };
+    assert!(rest(cx, at), "a button rested on says what it does");
+    cx.simulate_click(at, gpui::Modifiers::default());
+    // A hand is never quite still.
+    assert!(!rest(cx, at + gpui::point(px(1.0), px(0.0))));
+    assert!(!rest(cx, at + gpui::point(px(0.0), px(300.0))));
+    assert!(rest(cx, at + gpui::point(px(6.0), px(0.0))));
+}

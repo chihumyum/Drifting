@@ -124,11 +124,14 @@
       "tooLarge": "這個專案太大，無法匯入。",
       "noRoom": "雲端空間不夠（已用 {{used}}／{{quota}}），這個專案沒有匯入。刪掉不需要的附件或專案，騰出空間後再匯入。",
       "wholeLibrary": "這是整個資料庫的備份，不是單一專案。要用它，請到「設定 → 本機資料」點「選擇備份…」。",
+      "nameless": "一個連名稱也讀不出來的專案",
       "unreadable": "有 {{count}} 篇內容讀不出來，沒有帶上：{{names}}。",
       "withConversations": "包含這個專案的 Agent 對話。"
     },
     "trashEmpty": "最近沒有刪除的專案。",
-    "trashSub": "專案會在這裡保留 30 天，到期後自動永久刪除。"
+    "trashSub": "專案會在這裡保留 30 天，到期後自動永久刪除。",
+    "unreadable_one": "有 {{count}} 個專案讀不出來，沒有列出來。內容還在這台裝置上，沒有刪除。",
+    "unreadable_other": "有 {{count}} 個專案讀不出來，沒有列出來。內容還在這台裝置上，沒有刪除。"
   },
   "auth": {
     "deletion": {
@@ -144,6 +147,8 @@
       "wrongCode": "驗證碼不正確，或已過期。"
     },
     "errors": {
+      "emailTaken": "這個電子郵件已經註冊過，請直接登入。",
+      "invalidEmail": "電子郵件地址不正確，請檢查一下。",
       "rateLimited": "嘗試次數太多，請稍後再試。"
     },
     "signOut": {
@@ -153,6 +158,9 @@
     "newPassword": {
       "length": "10–128 個字元。",
       "wrongLength": "新密碼必須有 10–128 個字元。"
+    },
+    "social": {
+      "signInWithApple": "使用 Apple 登入"
     }
   },
   "consentCard": {
@@ -207,7 +215,10 @@
     "title": "歷史快照",
     "unreadable": "快照讀不出來。目前的內容沒有動過。",
     "undoChanged": "還原快照以後這裡又改過，無法復原這一步。再復原一次，會復原更早的一步。",
-    "redoChanged": "復原還原以後這裡又改過，無法重做這一步。"
+    "redoChanged": "復原還原以後這裡又改過，無法重做這一步。",
+    "nameTaken": "沒有還原：「{{name}}」已經是「{{other}}」的名字或別名。請先替其中一個改名。",
+    "notRestored": "沒能還原到這份快照，請重試。",
+    "changed": "內容剛剛有變動，尚未還原。請再確認一次。"
   },
   "fileSheet": {
     "save": "儲存到檔案"
@@ -701,6 +712,19 @@
           "tools": "連上了，但讀不出它的工具清單。",
           "unreachable": "沒能連上。請檢查位址或指令；要金鑰的服務，也檢查機密的那幾行。"
         }
+      },
+      "mcpAccess": {
+        "trouble": {
+          "blocked": "寫不進 {{client}} 的設定。請檢查它的設定資料夾能不能寫，再試一次。",
+          "broken": "{{client}} 的設定檔寫壞了，沒有動它。改好以後再試一次。",
+          "changed": "設定剛剛被別的程式改過，沒有動它。請再試一次。",
+          "custom": "Claude Code 另設了設定資料夾（CLAUDE_CONFIG_DIR），沒辦法自動加入。請用「其他用戶端 · 手動設定」。",
+          "edited": "這條連線在 {{client}} 的設定裡被改過，沒有動它。要恢復成能用的，請按「重新設定」。",
+          "many": "連線太多了。請先撤銷一條不用的。",
+          "stale": "這條連線的紀錄對不上了。請撤銷它，再連線一次。",
+          "taken": "{{client}} 的設定裡已經有一條同名的連線，不是 Drifting 現在寫的那條，沒有動它。請在 {{client}} 裡刪掉它，再連線一次。",
+          "unsafeFile": "{{client}} 的設定檔是連結，或者別的使用者也能改，沒有動它。請用「其他用戶端 · 手動設定」，把連線設定自己加進去。"
+        }
       }
     },
     "appearance": {
@@ -715,7 +739,12 @@
     "hosted": {
       "device_disconnect_description": "先上傳僅存於此裝置的變更，再中斷連線。本機作品與雲端副本都會保留。",
       "device_disconnect_unuploaded": "尚有 {{count}} 項變更未上傳；中斷後僅留在此裝置。",
-      "library_switch_failed": "沒能切換書庫"
+      "library_switch_failed": "沒能切換書庫",
+      "restore": {
+        "unfinished": "此帳號的作品還沒同步完。",
+        "unfinishedOffline": "此帳號的作品還沒同步完，連上網路後會繼續同步。",
+        "unfinishedRetrying": "此帳號的作品還沒同步完，會自動重試。"
+      }
     },
     "keys": {
       "actions": {
@@ -1294,7 +1323,8 @@
     "weekdayWed": "三",
     "wordTargetLine": "總目標",
     "overview": "概況",
-    "charts": "圖表"
+    "charts": "圖表",
+    "template": "範本"
   },
   "v5Tour": {
     "agent": {

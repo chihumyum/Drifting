@@ -33,6 +33,7 @@ pub enum AccountErrorCode {
     InvalidCredentials,
     EmailNotVerified,
     EmailAlreadyExists,
+    InvalidEmail,
     InvalidOtp,
     OtpExpired,
     InvalidName,
@@ -73,7 +74,13 @@ impl AccountErrorCode {
         match upper.as_str() {
             "EMAIL_NOT_VERIFIED" => Self::EmailNotVerified,
             "INVALID_EMAIL_OR_PASSWORD" | "INVALID_CREDENTIALS" => Self::InvalidCredentials,
-            "USER_ALREADY_EXISTS" | "EMAIL_ALREADY_EXISTS" => Self::EmailAlreadyExists,
+            "USER_ALREADY_EXISTS"
+            | "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL"
+            | "EMAIL_ALREADY_EXISTS" => Self::EmailAlreadyExists,
+            "INVALID_EMAIL" => Self::InvalidEmail,
+            // A form the service could not read names the field.
+            "VALIDATION_ERROR" if message.contains("[body.email]") => Self::InvalidEmail,
+            "VALIDATION_ERROR" if message.contains("[body.password]") => Self::PasswordTooShort,
             "INVALID_OTP" | "OTP_MISMATCH" | "INVALID_CODE" => Self::InvalidOtp,
             "OTP_EXPIRED" | "EXPIRED_OTP" | "CODE_EXPIRED" => Self::OtpExpired,
             "INVALID_NAME" | "INVALID_PROFILE_NAME" => Self::InvalidName,
@@ -324,4 +331,33 @@ pub fn validate_password_change(
         return Err(AccountErrorCode::PasswordTooShort);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_wrong_with_an_email_is_told_from_any_other_refusal() {
+        let of = |code| AccountErrorCode::from_api(Some(422), code, "");
+        assert_eq!(of("INVALID_EMAIL"), AccountErrorCode::InvalidEmail);
+        // The form as a whole was refused: the message names the field.
+        let form = |message| AccountErrorCode::from_api(Some(400), "VALIDATION_ERROR", message);
+        assert_eq!(
+            form("[body.email] Invalid email address"),
+            AccountErrorCode::InvalidEmail
+        );
+        assert_eq!(
+            form("[body.password] Too small"),
+            AccountErrorCode::PasswordTooShort
+        );
+        assert_eq!(form("[body.name] Required"), AccountErrorCode::Unknown);
+        for taken in [
+            "USER_ALREADY_EXISTS",
+            "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL",
+        ] {
+            assert_eq!(of(taken), AccountErrorCode::EmailAlreadyExists);
+        }
+        assert_eq!(of("SOMETHING_ELSE"), AccountErrorCode::Unknown);
+    }
 }

@@ -182,6 +182,19 @@ pub fn typewriter_line(
     line.clamp(first + room, last - room)
 }
 
+/// What to keep in sight of the caret: a row of context above and below it,
+/// clear of what covers the viewport's top and bottom.
+pub fn caret_with_context(
+    caret: Bounds<Pixels>,
+    (top, bottom): (Pixels, Pixels),
+) -> Bounds<Pixels> {
+    let row = caret.size.height;
+    Bounds::from_corners(
+        point(caret.left(), caret.top() - row - top),
+        point(caret.right(), caret.bottom() + row + bottom),
+    )
+}
+
 /// What to ask the list to reveal so the caret's row sits at `position`
 /// (0.25–0.75) of the viewport's height: a box as tall as the viewport,
 /// placed so that showing it whole puts the caret there. Something may cover

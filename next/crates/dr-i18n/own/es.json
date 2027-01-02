@@ -130,11 +130,15 @@
       "tooLarge": "Este proyecto es demasiado grande para importarlo.",
       "noRoom": "No hay espacio suficiente en la nube ({{used}} de {{quota}} usados), así que el proyecto no se importó. Elimina adjuntos o proyectos que ya no necesites y vuelve a importarlo.",
       "wholeLibrary": "Es una copia de seguridad de toda la biblioteca, no un solo proyecto. Para usarla, ve a Ajustes → Datos locales y pulsa «Elegir copia…».",
+      "nameless": "un proyecto cuyo nombre tampoco se puede leer",
       "unreadable": "No se han podido leer {{count}} elementos y no se incluyeron: {{names}}.",
       "withConversations": "Incluye las conversaciones con Agent de este proyecto."
     },
     "trashEmpty": "No hay proyectos eliminados recientemente.",
-    "trashSub": "Los proyectos se guardan aquí 30 días y después se eliminan definitivamente."
+    "trashSub": "Los proyectos se guardan aquí 30 días y después se eliminan definitivamente.",
+    "unreadable_many": "No se pueden leer {{count}} proyectos y no aparecen en la lista. Su contenido sigue en este dispositivo; no se ha eliminado nada.",
+    "unreadable_one": "No se puede leer {{count}} proyecto y no aparece en la lista. Su contenido sigue en este dispositivo; no se ha eliminado nada.",
+    "unreadable_other": "No se pueden leer {{count}} proyectos y no aparecen en la lista. Su contenido sigue en este dispositivo; no se ha eliminado nada."
   },
   "auth": {
     "deletion": {
@@ -150,6 +154,8 @@
       "wrongCode": "El código no es correcto o ha caducado."
     },
     "errors": {
+      "emailTaken": "Este correo ya tiene una cuenta. Inicia sesión.",
+      "invalidEmail": "Esa dirección de correo no es válida. Revísala.",
       "rateLimited": "Demasiados intentos. Inténtalo más tarde."
     },
     "signOut": {
@@ -159,6 +165,9 @@
     "newPassword": {
       "length": "Entre 10 y 128 caracteres.",
       "wrongLength": "La nueva contraseña debe tener entre 10 y 128 caracteres."
+    },
+    "social": {
+      "signInWithApple": "Iniciar sesión con Apple"
     }
   },
   "consentCard": {
@@ -213,7 +222,10 @@
     "title": "Capturas del historial",
     "unreadable": "No se pueden leer las capturas. Lo que hay ahora no ha cambiado.",
     "undoChanged": "Esto cambió después de restaurar la captura, así que ese paso no se puede deshacer. Deshaz otra vez para el paso anterior.",
-    "redoChanged": "Esto cambió después de deshacer la restauración, así que ese paso no se puede rehacer."
+    "redoChanged": "Esto cambió después de deshacer la restauración, así que ese paso no se puede rehacer.",
+    "nameTaken": "No se restauró: «{{name}}» ya es el nombre o un alias de «{{other}}». Cambia antes el nombre de uno de los dos.",
+    "notRestored": "No se pudo restaurar la captura. Inténtalo de nuevo.",
+    "changed": "Algo acaba de cambiar y aún no se ha restaurado nada. Confírmalo otra vez."
   },
   "fileSheet": {
     "save": "Guardar en un archivo"
@@ -727,6 +739,19 @@
           "tools": "Está conectado, pero no se pudo leer su lista de herramientas.",
           "unreachable": "No se pudo conectar. Revisa la dirección o el comando y, si necesita una clave, los valores secretos."
         }
+      },
+      "mcpAccess": {
+        "trouble": {
+          "blocked": "No se pudo escribir en la configuración de {{client}}. Comprueba que se pueda escribir en su carpeta de configuración y vuelve a intentarlo.",
+          "broken": "El archivo de configuración de {{client}} tiene un error, así que no se ha tocado. Corrígelo y vuelve a intentarlo.",
+          "changed": "Otro programa acaba de cambiar la configuración, así que no se ha tocado. Vuelve a intentarlo.",
+          "custom": "Claude Code usa su propia carpeta de configuración (CLAUDE_CONFIG_DIR), así que no se puede añadir automáticamente. Usa «Otros clientes · Configuración manual».",
+          "edited": "Esta conexión se ha editado en la configuración de {{client}}, así que no se ha tocado. Para restablecerla, elige «Reconfigurar».",
+          "many": "Hay demasiadas conexiones. Revoca antes una que ya no uses.",
+          "stale": "El registro de esta conexión ya no coincide. Revócala y vuelve a conectar.",
+          "taken": "La configuración de {{client}} ya tiene una conexión con este nombre que no es la que Drifting escribe ahora, así que no se ha tocado. Elimínala en {{client}} y vuelve a conectar.",
+          "unsafeFile": "El archivo de configuración de {{client}} es un enlace, u otros usuarios pueden cambiarlo, así que no se ha tocado. Usa «Otros clientes · Configuración manual» para añadir la conexión tú mismo."
+        }
       }
     },
     "appearance": {
@@ -741,7 +766,12 @@
     "hosted": {
       "device_disconnect_description": "Sube los cambios exclusivos de este dispositivo y después desconecta. Conserva proyectos locales y copias en la nube.",
       "device_disconnect_unuploaded": "Hay {{count}} cambios sin subir. Al desconectar quedarán solo en este dispositivo.",
-      "library_switch_failed": "No se pudo cambiar de biblioteca"
+      "library_switch_failed": "No se pudo cambiar de biblioteca",
+      "restore": {
+        "unfinished": "Los proyectos de esta cuenta aún no se han sincronizado del todo.",
+        "unfinishedOffline": "Los proyectos de esta cuenta aún no se han sincronizado del todo. Seguirá cuando vuelvas a tener conexión.",
+        "unfinishedRetrying": "Los proyectos de esta cuenta aún no se han sincronizado del todo; reintentando automáticamente."
+      }
     },
     "keys": {
       "actions": {
@@ -1332,7 +1362,8 @@
     "weekdayWed": "mié",
     "wordTargetLine": "Meta de palabras",
     "overview": "Resumen",
-    "charts": "Gráficos"
+    "charts": "Gráficos",
+    "template": "Plantilla"
   },
   "v5Tour": {
     "agent": {

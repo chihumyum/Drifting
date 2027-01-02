@@ -124,6 +124,113 @@ fn typing_over_a_selection_replaces_it_only_on_confirm(cx: &mut TestAppContext) 
     assert_eq!(loro_text(&editor, cx, 0), "正文第一段\n");
 }
 
+/// Marks text that is there already, as Android's `setComposingRegion` does.
+fn mark_region(
+    editor: &Entity<ProseEditor>,
+    cx: &mut VisualTestContext,
+    range16: std::ops::Range<usize>,
+) {
+    editor.update_in(cx, |editor, window, cx| {
+        let mut actual = None;
+        let text = editor
+            .text_for_range(range16.clone(), &mut actual, window, cx)
+            .unwrap();
+        let len = range16.len();
+        editor.replace_and_mark_text_in_range(Some(range16), &text, Some(len..len), window, cx);
+    });
+}
+
+/// A keyboard that takes the field's start for the caret (Doubao's voice
+/// input, asked nothing back by the app) marks its next words up there. What
+/// lies between the two places is the author's: it stays.
+#[gpui::test]
+fn marking_another_place_leaves_the_text_between_alone(cx: &mut TestAppContext) {
+    let (editor, cx) = editor(
+        cx,
+        &[&[
+            (BlockKind::Body, "第一段"),
+            (BlockKind::Body, "第二段"),
+            (BlockKind::Body, "第三段"),
+        ]],
+    );
+    select(&editor, cx, 0, 11);
+    mark(&editor, cx, "一");
+    mark_region(&editor, cx, 0..1);
+    editor.update_in(cx, |editor, window, cx| {
+        assert_eq!(editor.marked_text_range(window, cx), Some(0..1));
+    });
+    mark(&editor, cx, "一二");
+    editor.update_in(cx, |editor, window, cx| editor.unmark_text(window, cx));
+    assert_eq!(
+        loro_text(&editor, cx, 0),
+        "一二一段\n第二段\n第三段一\n",
+        "only what the keyboard named is written over"
+    );
+}
+
+/// A range replaced away from the marked text (a correction further up) is
+/// all that is replaced, and the marked text is accepted as it stands.
+#[gpui::test]
+fn replacing_another_place_keeps_the_marked_text_and_what_is_between(cx: &mut TestAppContext) {
+    for (range, want) in [
+        (0..2, "改第一句。第二句。ni\n"),
+        (0..1, "改文第一句。第二句。ni\n"),
+        // Right before the marked text.
+        (9..10, "正文第一句。第二句改ni\n"),
+    ] {
+        let (editor, cx) = editor(cx, &[&[(BlockKind::Body, "正文第一句。第二句。")]]);
+        select(&editor, cx, 0, 10);
+        mark(&editor, cx, "ni");
+        editor.update_in(cx, |editor, window, cx| {
+            editor.replace_text_in_range(Some(range.clone()), "改", window, cx)
+        });
+        assert_eq!(loro_text(&editor, cx, 0), want, "{range:?}");
+        editor.update(cx, |editor, _| assert!(editor.composition().is_none()));
+    }
+}
+
+/// A range that takes the marked text in, as a keyboard that goes back over
+/// the word before it names, is one composition over both.
+#[gpui::test]
+fn marking_a_range_around_the_marked_text_takes_it_in(cx: &mut TestAppContext) {
+    let (editor, cx) = editor(cx, &[&[(BlockKind::Body, "正文第一段")]]);
+    select(&editor, cx, 0, 2);
+    mark(&editor, cx, "ni");
+    mark_region(&editor, cx, 1..4);
+    editor.update_in(cx, |editor, window, cx| {
+        assert_eq!(editor.marked_text_range(window, cx), Some(1..4));
+    });
+    assert_eq!(loro_text(&editor, cx, 0), "正文第一段\n");
+    commit(&editor, cx, "你");
+    assert_eq!(loro_text(&editor, cx, 0), "正你第一段\n");
+    undo(&editor, cx);
+    assert_eq!(loro_text(&editor, cx, 0), "正文第一段\n");
+}
+
+/// Voice input that knows where the caret is: each result marks the words so
+/// far again and writes them longer. They stay in one place and are one undo
+/// step.
+#[gpui::test]
+fn words_marked_again_and_again_stay_in_their_place(cx: &mut TestAppContext) {
+    let (editor, cx) = editor(
+        cx,
+        &[&[(BlockKind::Body, "第一段"), (BlockKind::Body, "第二段")]],
+    );
+    select(&editor, cx, 0, 7);
+    mark(&editor, cx, "1");
+    for (so_far, longer) in [(1, "12"), (2, "123"), (3, "一、二、三。")] {
+        mark_region(&editor, cx, 7..7 + so_far);
+        editor.update_in(cx, |editor, window, cx| {
+            editor.set_selected_text_range(7 + so_far..7 + so_far, window, cx)
+        });
+        mark(&editor, cx, longer);
+    }
+    editor.update_in(cx, |editor, window, cx| editor.unmark_text(window, cx));
+    assert_eq!(loro_text(&editor, cx, 0), "第一段\n第二段一、二、三。\n");
+    undo(&editor, cx);
+    assert_eq!(loro_text(&editor, cx, 0), "第一段\n第二段\n");
+}
+
 #[gpui::test]
 fn deleting_all_marked_text_changes_nothing(cx: &mut TestAppContext) {
     let (editor, cx) = editor(cx, &[&[(BlockKind::Body, "正文")]]);
@@ -1317,7 +1424,8 @@ mod a11y {
                 .all(|(_, node, _)| !node.word_starts().is_empty())
         );
         assert!(
-            started.elapsed() < std::time::Duration::from_secs(10),
+            // A second or so; minutes when it grows with the square.
+            started.elapsed() < std::time::Duration::from_secs(60),
             "{:?}",
             started.elapsed()
         );

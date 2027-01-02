@@ -3,6 +3,7 @@
 //! TODO markers projected into TODOs, anchors stored again after an undo.
 
 use std::ops::Range;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use dr_editor::decor::{AgentMarks, DecorLooks, ReviewFocus};
@@ -1633,4 +1634,90 @@ fn synced_checklist_edits_on_second_device_do_not_write_back_book_comments(
         0,
         "passive open editor on Device B must not write book comments on synced prose edits"
     );
+}
+
+/// Ticking several items at once is one undo step: ⌘Z takes every tick back
+/// (RMS-025).
+#[gpui::test]
+fn items_ticked_together_are_unticked_by_one_undo(cx: &mut TestAppContext) {
+    use gpui_prose::schema::block;
+    let e = env();
+    let doc = chapter(&e, "买灯芯\n问钟楼\n修门");
+    let (view, cx) = open(cx, &e, &doc);
+    let editor = prose(&view, cx);
+    focus(&editor, cx);
+    editor.update_in(cx, |ed, window, cx| {
+        ed.edit_chapter(0, gpui_prose::HostStep::Own, window, cx, |d| {
+            for line in 0..3 {
+                d.set_block_attr(line, block::LIST, Some("task".into()), "user");
+            }
+            None
+        });
+    });
+    cx.run_until_parked();
+    let ticked = |cx: &mut VisualTestContext| {
+        editor.read_with(cx, |ed, _| {
+            (0..3)
+                .filter(|&line| {
+                    matches!(
+                        ed.book().chapters[0]
+                            .doc
+                            .line(line)
+                            .block
+                            .get(block::CHECKED),
+                        Some(loro::LoroValue::Bool(true))
+                    )
+                })
+                .count()
+        })
+    };
+    editor.update_in(cx, |ed, window, cx| {
+        ed.select(0, 0..10, window, cx);
+        assert!(ed.toggle_tasks(cx));
+    });
+    cx.run_until_parked();
+    assert_eq!(ticked(cx), 3);
+    editor.update_in(cx, |ed, window, cx| ed.undo(window, cx));
+    cx.run_until_parked();
+    assert_eq!(ticked(cx), 0, "one undo for the three");
+    editor.update_in(cx, |ed, window, cx| ed.redo(window, cx));
+    cx.run_until_parked();
+    assert_eq!(ticked(cx), 3);
+}
+
+/// An editor without the keyboard (the window behind another, the chapter
+/// open a second time) does not write an item's comment at every key: it
+/// waits until the words have been left alone for a moment (RMS-025).
+#[gpui::test]
+fn words_typed_where_no_one_has_the_caret_are_written_once(cx: &mut TestAppContext) {
+    let e = env();
+    let doc = chapter(&e, "正文。\n");
+    let (view, cx) = open(cx, &e, &doc);
+    let editor = prose(&view, cx);
+    type_task(&editor, cx, 0, 1, 4, "买");
+    assert!(wait_for(cx, |_| task_bodies(&e, &doc) == ["买"]));
+    let writes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let seen = writes.clone();
+    let _sub = e.ws.subscribe(move |event| {
+        if let dr_workspace::WsEvent::Book(b) = event
+            && b.changes
+                .iter()
+                .any(|c| c.collection == dr_doc::v3::CollectionV3::Comments)
+        {
+            seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+    });
+    for c in "灯芯和火柴".chars() {
+        let s = c.to_string();
+        editor.update_in(cx, |e, window, cx| {
+            e.replace_text_in_range(None, &s, window, cx)
+        });
+        cx.executor().advance_clock(Duration::from_millis(200));
+        cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(20));
+        cx.run_until_parked();
+    }
+    assert_eq!(writes.load(std::sync::atomic::Ordering::SeqCst), 0);
+    assert!(wait_for(cx, |_| task_bodies(&e, &doc) == ["买灯芯和火柴"]));
+    assert_eq!(writes.load(std::sync::atomic::Ordering::SeqCst), 1);
 }

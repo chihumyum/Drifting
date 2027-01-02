@@ -17,7 +17,8 @@
 //! alone: a correction above moves what is shown.
 //!
 //! Requests to keep the caret in view (the paragraph's autoscroll) move the
-//! page too.
+//! page too, from the next frame on; what the author writes moves it before
+//! the frame that shows it ([`ProseEditor::scroll_to_caret_before_drawing`]).
 
 use std::{
     cell::{Cell, RefCell},
@@ -31,7 +32,10 @@ use gpui::{
     InspectorElementId, LayoutId, Pixels, ScrollHandle, Style, Window, point, px, relative, size,
 };
 
-use crate::layout::HeightIndex;
+use crate::{
+    ProseEditor,
+    layout::{HeightIndex, Item, caret_with_context, typewriter_bounds},
+};
 
 /// Pixels laid out above and below the part of the editor the page shows.
 pub const FLOW_OVERDRAW: f32 = 260.;
@@ -208,6 +212,28 @@ impl FlowState {
         moved
     }
 
+    /// Moves the page for the author as little as shows `wanted` inside
+    /// `view` (window pixels). Returns what it moved.
+    pub fn scroll_to_show(&self, wanted: Bounds<Pixels>, view: Bounds<Pixels>) -> f32 {
+        let dy = if wanted.top() < view.top() {
+            view.top() - wanted.top()
+        } else if wanted.bottom() > view.bottom() {
+            view.bottom() - wanted.bottom()
+        } else {
+            return 0.;
+        };
+        self.scroll_page_for_author(f32::from(dy))
+    }
+
+    /// With a page that has been drawn: what it shows of the window, where
+    /// the editor's top stands now (the page may have scrolled since), and
+    /// the item at the top of what is shown.
+    pub fn stands(&self) -> Option<(Bounds<Pixels>, Pixels, usize)> {
+        let handle = &self.page.as_ref()?.handle;
+        let top = handle.bounds().top() + handle.offset().y + px(self.page_top?);
+        Some((self.view?, top, self.anchor?.0))
+    }
+
     /// [`FlowState::scroll_page_for_author`], no further than the page goes.
     fn scroll_page_within(&self, dy: f32) -> f32 {
         let Some(page) = &self.page else {
@@ -232,6 +258,96 @@ impl FlowState {
         let now = bounds.top() + px(y);
         self.scroll_page_for_author(f32::from(wanted - now));
         true
+    }
+}
+
+impl ProseEditor {
+    /// Scrolls the page of a flow editor to the caret before the text just
+    /// written is drawn, by the last frame's geometry and the real height of
+    /// what was written. The caret's paragraph asks for the same while it is
+    /// laid out, but the page then stands where it did for a frame: a row
+    /// added at the bottom edge showed the text below it pushed down, and the
+    /// next frame pulled it back up.
+    pub(crate) fn scroll_to_caret_before_drawing(&mut self, window: &mut Window) {
+        if !self.is_flow() || self.glides_to_line() || self.selection.spans_chapters() {
+            return;
+        }
+        let (chapter, at) = match &self.composition {
+            Some(comp) => (comp.chapter, comp.at),
+            None => (self.selection.chapter, self.selection.head),
+        };
+        let line = self.book.chapters[chapter].doc.locate(at).0;
+        let item = self.book.line_item(chapter, line);
+        let (view, top, first) = {
+            let flow = self.flow.borrow();
+            // One far off: the page is on its way there (`reveal_cursor`).
+            if flow.reveal.is_some() {
+                return;
+            }
+            let Some((view, top, first)) = flow.stands() else {
+                return;
+            };
+            (view, top, first)
+        };
+        // What was written has an estimate until it is laid out. More than a
+        // window of it is a paste: the frame finds its way.
+        if first > item || item - first > 64 {
+            return;
+        }
+        let mut caret = None;
+        for ix in first..=item {
+            if ix != item && self.heights.borrow().is_measured(ix) {
+                continue;
+            }
+            let Item::Line(chapter, line) = self.book.item(ix) else {
+                continue;
+            };
+            if self.book.chapters[chapter].doc.line(line).embed().is_some() {
+                return;
+            }
+            let rev = self.book.chapters[chapter].doc.line(line).rev;
+            let display = self.display(chapter, line);
+            let set = self.para_set(chapter, line);
+            let wrap = (self.estimate_width.unwrap_or(self.style.max_width) - set.narrowing())
+                .max(px(40.));
+            let layout = self.layouts.borrow_mut().get_or_shape(
+                chapter,
+                line,
+                rev,
+                &display.text,
+                px(set.metrics.font_size),
+                &display.runs,
+                wrap,
+                set.setting,
+                window,
+            );
+            let row = px(set.metrics.line_height);
+            let height = px(set.metrics.pad_top)
+                + row * layout.row_count() as f32
+                + px(set.metrics.pad_bottom);
+            self.heights
+                .borrow_mut()
+                .set_measured(ix, f32::from(height));
+            if ix == item {
+                caret = display.cursor.map(|(byte, affinity)| {
+                    let y = px(set.metrics.pad_top) + layout.point_for_byte(byte, affinity, row).y;
+                    (y, row)
+                });
+            }
+        }
+        let Some((y, row)) = caret else {
+            return;
+        };
+        let covered = self.input.touch.covered;
+        let y = top + px(self.flow_doc_top(item)) + y;
+        let caret = Bounds::new(point(px(0.), y), size(px(2.), row));
+        let wanted = match self.style.typewriter.filter(|_| self.composition.is_none()) {
+            Some(position) => typewriter_bounds(caret, view, covered, position),
+            None => Some(caret_with_context(caret, covered)),
+        };
+        if let Some(wanted) = wanted {
+            self.flow.borrow().scroll_to_show(wanted, view);
+        }
     }
 }
 
@@ -476,16 +592,7 @@ impl Element for FlowItems {
             && has_page
             && !revealing
         {
-            let dy = if wanted.top() < view.top() {
-                f32::from(view.top() - wanted.top())
-            } else if wanted.bottom() > view.bottom() {
-                f32::from(view.bottom() - wanted.bottom())
-            } else {
-                0.
-            };
-            if dy != 0. {
-                moved += state.scroll_page_for_author(dy);
-            }
+            moved += state.scroll_to_show(wanted, view);
         }
         state.keep_hold();
         drop(state);

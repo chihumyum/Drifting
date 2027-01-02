@@ -266,6 +266,7 @@
       "missingFiles_many": "Os arquivos de {{count}} materiais não estão neste dispositivo e ficaram de fora:",
       "missingFiles_one": "O arquivo de {{count}} material não está neste dispositivo e ficou de fora:",
       "missingFiles_other": "Os arquivos de {{count}} materiais não estão neste dispositivo e ficaram de fora:",
+      "nameless": "um projeto cujo nome também não pode ser lido",
       "newer": "Este projeto foi exportado por um Drifting mais recente. Atualize o Drifting primeiro.",
       "noRoom": "Não há espaço suficiente na nuvem ({{used}} de {{quota}} usados), então o projeto não foi importado. Exclua anexos ou projetos desnecessários e importe de novo.",
       "notProject": "Este não é um projeto exportado do Drifting.",
@@ -275,7 +276,10 @@
       "withConversations": "Inclui as conversas com o Agent deste projeto."
     },
     "trashEmpty": "Nenhum projeto excluído recentemente.",
-    "trashSub": "Os projetos ficam aqui por 30 dias e depois são excluídos permanentemente."
+    "trashSub": "Os projetos ficam aqui por 30 dias e depois são excluídos permanentemente.",
+    "unreadable_many": "Não foi possível ler {{count}} projetos, que não aparecem na lista. O conteúdo continua neste dispositivo; nada foi excluído.",
+    "unreadable_one": "Não foi possível ler {{count}} projeto, que não aparece na lista. O conteúdo continua neste dispositivo; nada foi excluído.",
+    "unreadable_other": "Não foi possível ler {{count}} projetos, que não aparecem na lista. O conteúdo continua neste dispositivo; nada foi excluído."
   },
   "appUpdatePage": {
     "open": "Baixar"
@@ -300,6 +304,8 @@
     "dialogLabel": "Conta",
     "errors": {
       "browserFailed": "Não foi possível abrir o navegador. Tente novamente.",
+      "emailTaken": "Este e-mail já tem uma conta. Entre com ela.",
+      "invalidEmail": "Esse endereço de e-mail não é válido. Confira-o.",
       "mailDeliveryFailed": "Não é possível enviar e-mails de verificação agora. O Drifting funciona sem conta: escreva aqui e entre mais tarde para ativar a sincronização.",
       "mailQuotaExhausted": "Os e-mails de verificação de hoje acabaram. O Drifting funciona sem conta: continue escrevendo aqui e volte amanhã para entrar e ativar a sincronização.",
       "oauthAccountNotLinked": "Este e-mail está cadastrado, mas não verificado. Entre primeiro por e-mail para verificá-lo.",
@@ -370,6 +376,7 @@
     "social": {
       "continueWith": "Continuar com {{provider}}",
       "or": "ou",
+      "signInWithApple": "Iniciar sessão com a Apple",
       "waiting": "Aguardando autorização no navegador…"
     },
     "sync": {
@@ -525,7 +532,10 @@
     }
   },
   "entrySnapshot": {
+    "changed": "Algo acabou de mudar e nada foi restaurado ainda. Confirme mais uma vez.",
     "empty": "Ainda não há snapshots",
+    "nameTaken": "Não foi restaurado: “{{name}}” já é o nome ou um apelido de “{{other}}”. Renomeie um dos dois primeiro.",
+    "notRestored": "Não foi possível restaurar o snapshot. Tente de novo.",
     "open": "Snapshots do histórico…",
     "redoChanged": "Isto mudou depois que a restauração foi desfeita, então essa etapa não pode ser refeita.",
     "save": "Salvar snapshot",
@@ -1663,7 +1673,18 @@
         "revoke": "Revogar",
         "revoked": "Acesso revogado e configuração instalada automaticamente removida.",
         "revokedWarning": "Acesso revogado. A configuração do cliente mudou ou não pôde ser atualizada; remova esta conexão no cliente.",
-        "title": "Acesso de agentes externos"
+        "title": "Acesso de agentes externos",
+        "trouble": {
+          "blocked": "Não foi possível gravar na configuração do {{client}}. Verifique se a pasta de configuração permite gravação e tente de novo.",
+          "broken": "O arquivo de configuração do {{client}} tem um erro e não foi alterado. Corrija-o e tente de novo.",
+          "changed": "Outro programa acabou de mudar a configuração, então ela não foi alterada. Tente de novo.",
+          "custom": "O Claude Code usa uma pasta de configuração própria (CLAUDE_CONFIG_DIR), então não dá para adicionar automaticamente. Use “Outros clientes · Configuração manual”.",
+          "edited": "Esta conexão foi editada na configuração do {{client}}, então ela não foi alterada. Para restaurá-la, escolha “Reconfigurar”.",
+          "many": "Há conexões demais. Revogue antes uma que você não usa mais.",
+          "stale": "O registro desta conexão não confere mais. Revogue-a e conecte de novo.",
+          "taken": "A configuração do {{client}} já tem uma conexão com este nome que não é a que o Drifting grava agora, então ela não foi alterada. Remova-a no {{client}} e conecte de novo.",
+          "unsafeFile": "O arquivo de configuração do {{client}} é um link, ou outros usuários podem alterá-lo, então ele não foi alterado. Use “Outros clientes · Configuração manual” para adicionar a conexão você mesmo."
+        }
       },
       "replayOnboarding": "Mostrar a apresentação inicial novamente"
     },
@@ -1888,11 +1909,14 @@
       "pending": "Sincronizando ou aguardando a conclusão.",
       "profile_saved": "Perfil salvo.",
       "profile_title": "Perfil",
-      "quota_blocked": "Hosted está cheio e um anexo não pôde ser enviado, impedindo a continuação da sincronização. Exclua anexos ou projetos desnecessários para retomar. O conteúdo local não é afetado.",
+      "quota_blocked": "Hosted está cheio: um anexo não foi enviado e continua neste dispositivo. O texto continua sincronizando. Exclua anexos ou projetos desnecessários e ele será enviado sozinho.",
       "remove_avatar": "Remover",
       "restore": {
         "downloading": "{{done}} de {{total}} baixados",
-        "title": "Restaurando da nuvem"
+        "title": "Restaurando da nuvem",
+        "unfinished": "Os projetos desta conta ainda não terminaram de sincronizar.",
+        "unfinishedOffline": "Os projetos desta conta ainda não terminaram de sincronizar. A sincronização continua quando você estiver online.",
+        "unfinishedRetrying": "Os projetos desta conta ainda não terminaram de sincronizar; tentando novamente automaticamente."
       },
       "resume": "Retomar",
       "retrying": "A sincronização não foi concluída. Seu texto está salvo localmente; tentando novamente automaticamente.",
@@ -2179,7 +2203,6 @@
     },
     "loading": "Carregando…",
     "restore": "Restaurar…",
-    "restoreFailed": "Falha na restauração: {{error}}",
     "restoreSuccess": "Versão selecionada restaurada. O estado anterior foi salvo primeiro como um novo snapshot.",
     "restoring": "Restaurando…",
     "title": "Snapshots do histórico · 30 dias"
@@ -2321,7 +2344,7 @@
     "import": "Importar",
     "language": "Idioma",
     "localMenu": "Menu da biblioteca local",
-    "localStatus": "LOCAL · NESTE DISPOSITIVO",
+    "localStatus": "Neste dispositivo",
     "signOut": "Sair",
     "signingOut": "Saindo…",
     "theme": "Tema",
@@ -2710,6 +2733,7 @@
     "shareOfTotal": "{{pct}}% do total",
     "structureDensity": "Estrutura e leitura",
     "targetHitRate": "Metas cumpridas",
+    "template": "Modelo",
     "templatesTotal": "Modelos",
     "unreferencedNote": "Ainda não mencionado no texto",
     "vsAvg": "{{delta}} em relação à média",

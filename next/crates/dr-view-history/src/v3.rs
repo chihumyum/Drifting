@@ -201,6 +201,9 @@ impl EntryHistoryDialog {
         self.preview = None;
         self.confirming = false;
         self.error = None;
+        self.read_version(point, cx);
+    }
+    fn read_version(&mut self, point: String, cx: &mut Context<Self>) {
         self.busy = true;
         let (lib, target) = (self.lib.clone(), self.target.clone());
         self.task = Some(cx.spawn(async move |this, cx| {
@@ -309,11 +312,17 @@ impl EntryHistoryDialog {
                         }
                     }
                     Err(e) => {
-                        d.error = Some(d.not_restored(&e.to_string()));
+                        d.error = Some(not_restored(&d.strings, &e));
                         d.refused(cx);
-                        // Keep the old preview. Selecting again explicitly reads
-                        // fresh guards; a refused restore never retries silently.
-                        if d.pending_seq > d.known_seq {
+                        // A refused restore never retries silently. Where the
+                        // book changed meanwhile, the version is read against
+                        // what it says now, and the author asked once more:
+                        // with the old preview every further try was refused.
+                        if matches!(e, dr_workspace::WsError::Conflict(_))
+                            && let Some(preview) = &d.preview
+                        {
+                            d.read_version(preview.point.id.clone(), cx);
+                        } else if d.pending_seq > d.known_seq {
                             d.reload(cx);
                         }
                     }
@@ -330,10 +339,6 @@ impl EntryHistoryDialog {
         log::warn!("the saved versions could not be read: {error}");
         self.error = Some(self.strings.t(keys::entry_snapshot::UNREADABLE).to_owned());
     }
-    fn not_restored(&self, error: &str) -> String {
-        self.strings
-            .fmt(keys::snapshot_history::RESTORE_FAILED, &[("error", &error)])
-    }
     pub fn close(&mut self, cx: &mut Context<Self>) {
         if !self.busy {
             cx.emit(HistoryEvent::Close);
@@ -343,6 +348,27 @@ impl EntryHistoryDialog {
         }
     }
 }
+
+/// What a restore that stored nothing says: which name is another entry's
+/// by now, that the book changed meanwhile, or that it is worth another try.
+/// The error's own words are the log's.
+pub(crate) fn not_restored(strings: &I18n, error: &dr_workspace::WsError) -> String {
+    log::warn!("the version could not be restored: {error}");
+    if let dr_workspace::WsError::Violation(v) = error
+        && let Some(clash) = &v.clash
+    {
+        return strings.fmt(
+            keys::entry_snapshot::NAME_TAKEN,
+            &[("name", &clash.name), ("other", &clash.other_title)],
+        );
+    }
+    let key = match error {
+        dr_workspace::WsError::Conflict(_) => keys::entry_snapshot::CHANGED,
+        _ => keys::entry_snapshot::NOT_RESTORED,
+    };
+    strings.t(key).to_owned()
+}
+
 impl Focusable for EntryHistoryDialog {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus.clone()
@@ -356,6 +382,15 @@ impl Render for EntryHistoryDialog {
                 .absolute()
                 .inset_0()
                 .track_focus(&self.focus)
+                // The card over the page first, as Back does (X-r4c-8).
+                .on_key_down(cx.listener(|_, event: &KeyDownEvent, window, cx| {
+                    if event.keystroke.key == "escape" {
+                        window.defer(cx, |window, cx| {
+                            dr_ui::touch::back(window, cx);
+                        });
+                        cx.stop_propagation();
+                    }
+                }))
                 .child(page);
         }
         let theme = Theme::of(window, cx);

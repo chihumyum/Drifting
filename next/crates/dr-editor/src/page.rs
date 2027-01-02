@@ -470,7 +470,16 @@ impl Pages {
         editor: &Entity<ProseEditor>,
         cx: &mut App,
     ) {
-        let (mut infos, _) = read(ws, book, docs);
+        self.take(read(ws, book, docs), editor, cx);
+    }
+
+    /// The facts of every page, as [`read`] found them.
+    pub(crate) fn take(
+        &self,
+        mut infos: Vec<PageInfo>,
+        editor: &Entity<ProseEditor>,
+        cx: &mut App,
+    ) {
         let e = editor.read(cx);
         let book = e.book();
         for (info, chapter) in infos.iter_mut().zip(&book.chapters) {
@@ -547,20 +556,12 @@ fn call(ws: &Workspace, name: &str, input: Value) -> Result<Value, WsError> {
     Ok(ws.call(&Actor::User, name, input)?["output"].clone())
 }
 
-/// The workspace's facts of each document (counts left at zero), and each
-/// act's ordinal by the index of its first chapter in `docs`.
-fn read(
-    ws: &Workspace,
-    book: &str,
-    docs: &[String],
-) -> (Vec<PageInfo>, std::collections::HashMap<usize, usize>) {
-    (
-        crate::v3::page_infos(ws, book, docs).unwrap_or_else(|error| {
-            log::warn!("v3 page facts: {error}");
-            docs.iter().map(|d| PageInfo::blank(d)).collect()
-        }),
-        Default::default(),
-    )
+/// The workspace's facts of each document (counts left at zero).
+pub(crate) fn read(ws: &Workspace, book: &str, docs: &[String]) -> Vec<PageInfo> {
+    crate::v3::page_infos(ws, book, docs).unwrap_or_else(|error| {
+        log::warn!("v3 page facts: {error}");
+        docs.iter().map(|d| PageInfo::blank(d)).collect()
+    })
 }
 
 /// Stores a new title the author typed on a chapter's or an idea's page.

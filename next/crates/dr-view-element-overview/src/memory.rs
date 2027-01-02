@@ -25,6 +25,9 @@ pub struct OverviewMemory {
     pub line_threshold: Option<u32>,
     pub hidden_relation_types: Vec<String>,
     pub pinned_islands: BTreeMap<String, [i32; 2]>,
+    /// Where the other islands stand beside those: left edge, rows from the
+    /// middle, above (-1) or below (1) it.
+    pub stood_islands: BTreeMap<String, [i32; 3]>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -45,6 +48,8 @@ struct StoredOverviewMemory {
     hidden_relation_types: Vec<String>,
     #[serde(default)]
     pinned_islands: BTreeMap<String, [i32; 2]>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    stood_islands: BTreeMap<String, [i32; 3]>,
 }
 
 pub fn parse_overview_memory(raw: Option<&Value>) -> OverviewMemory {
@@ -69,6 +74,7 @@ pub fn parse_overview_memory(raw: Option<&Value>) -> OverviewMemory {
         line_threshold: parsed.line_threshold.filter(|t| *t >= 1),
         hidden_relation_types: parsed.hidden_relation_types,
         pinned_islands: parsed.pinned_islands,
+        stood_islands: parsed.stood_islands,
     }
 }
 
@@ -82,6 +88,7 @@ pub fn serialize_overview_memory(record: &OverviewMemory) -> Value {
         line_threshold: record.line_threshold,
         hidden_relation_types: record.hidden_relation_types.clone(),
         pinned_islands: record.pinned_islands.clone(),
+        stood_islands: record.stood_islands.clone(),
     };
     serde_json::to_value(stored).unwrap_or(Value::Null)
 }
@@ -101,6 +108,7 @@ mod tests {
             line_threshold: Some(3),
             hidden_relation_types: vec!["rt".into()],
             pinned_islands: BTreeMap::from([("isl".into(), [2, -1])]),
+            stood_islands: BTreeMap::from([("other".into(), [-4, 0, 1])]),
         };
         let value = serialize_overview_memory(&record);
         assert_eq!(parse_overview_memory(Some(&value)), record);

@@ -125,11 +125,14 @@
       "tooLarge": "Dieses Projekt ist zu groß zum Importieren.",
       "noRoom": "Zu wenig Cloud-Speicher ({{used}} von {{quota}} belegt): Das Projekt wurde nicht importiert. Lösche nicht mehr benötigte Anhänge oder Projekte und importiere es dann erneut.",
       "wholeLibrary": "Das ist die Sicherung einer ganzen Bibliothek, kein einzelnes Projekt. Um sie zu verwenden, öffne Einstellungen → Lokale Daten und klicke auf „Sicherung auswählen …“.",
+      "nameless": "ein Projekt, dessen Name ebenfalls nicht lesbar ist",
       "unreadable": "{{count}} Inhalte konnten nicht gelesen werden und fehlen im Export: {{names}}.",
       "withConversations": "Enthält die Agent-Gespräche dieses Projekts."
     },
     "trashEmpty": "Keine kürzlich gelöschten Projekte.",
-    "trashSub": "Projekte bleiben hier 30 Tage und werden dann endgültig gelöscht."
+    "trashSub": "Projekte bleiben hier 30 Tage und werden dann endgültig gelöscht.",
+    "unreadable_one": "{{count}} Projekt lässt sich nicht lesen und fehlt in der Liste. Sein Inhalt liegt noch auf diesem Gerät; nichts wurde gelöscht.",
+    "unreadable_other": "{{count}} Projekte lassen sich nicht lesen und fehlen in der Liste. Ihr Inhalt liegt noch auf diesem Gerät; nichts wurde gelöscht."
   },
   "auth": {
     "deletion": {
@@ -145,6 +148,8 @@
       "wrongCode": "Der Code ist falsch oder abgelaufen."
     },
     "errors": {
+      "emailTaken": "Für diese E-Mail-Adresse gibt es schon ein Konto. Melde dich stattdessen an.",
+      "invalidEmail": "Diese E-Mail-Adresse ist ungültig. Bitte prüfen.",
       "rateLimited": "Zu viele Versuche. Versuche es später erneut."
     },
     "signOut": {
@@ -154,6 +159,9 @@
     "newPassword": {
       "length": "10–128 Zeichen.",
       "wrongLength": "Das neue Passwort muss 10–128 Zeichen enthalten."
+    },
+    "social": {
+      "signInWithApple": "Mit Apple anmelden"
     }
   },
   "consentCard": {
@@ -208,7 +216,10 @@
     "title": "Frühere Versionen",
     "unreadable": "Die Schnappschüsse lassen sich nicht lesen. Der jetzige Inhalt ist unverändert.",
     "undoChanged": "Nach dem Wiederherstellen des Schnappschusses wurde hier etwas geändert, daher lässt sich dieser Schritt nicht rückgängig machen. Noch einmal rückgängig machen gilt dem Schritt davor.",
-    "redoChanged": "Hier wurde nach dem Widerrufen der Wiederherstellung etwas geändert. Dieser Schritt lässt sich nicht wiederholen."
+    "redoChanged": "Hier wurde nach dem Widerrufen der Wiederherstellung etwas geändert. Dieser Schritt lässt sich nicht wiederholen.",
+    "nameTaken": "Nicht wiederhergestellt: „{{name}}“ ist schon der Name oder ein Alias von „{{other}}“. Bitte zuerst eines von beiden umbenennen.",
+    "notRestored": "Der Schnappschuss ließ sich nicht wiederherstellen. Bitte erneut versuchen.",
+    "changed": "Gerade hat sich etwas geändert, es wurde noch nichts wiederhergestellt. Bitte noch einmal bestätigen."
   },
   "fileSheet": {
     "save": "In Datei speichern"
@@ -715,6 +726,19 @@
           "tools": "Verbunden, aber die Liste der Werkzeuge ließ sich nicht lesen.",
           "unreachable": "Keine Verbindung. Prüfe die Adresse oder den Befehl und, falls ein Schlüssel nötig ist, die geheimen Werte."
         }
+      },
+      "mcpAccess": {
+        "trouble": {
+          "blocked": "Die Konfiguration von {{client}} konnte nicht geschrieben werden. Prüfe, ob der Konfigurationsordner beschreibbar ist, und versuche es noch einmal.",
+          "broken": "Die Konfigurationsdatei von {{client}} enthält einen Fehler und wurde nicht verändert. Korrigiere sie und versuche es noch einmal.",
+          "changed": "Ein anderes Programm hat die Konfiguration gerade geändert, daher wurde sie nicht angetastet. Versuche es noch einmal.",
+          "custom": "Claude Code verwendet einen eigenen Konfigurationsordner (CLAUDE_CONFIG_DIR), daher geht es nicht automatisch. Nutze „Andere Clients · Manuelle Einrichtung“.",
+          "edited": "Diese Verbindung wurde in der Konfiguration von {{client}} bearbeitet und nicht verändert. Um sie wiederherzustellen, wähle „Neu einrichten“.",
+          "many": "Es gibt zu viele Verbindungen. Widerrufe zuerst eine, die du nicht mehr brauchst.",
+          "stale": "Die Angaben zu dieser Verbindung passen nicht mehr zusammen. Widerrufe sie und verbinde erneut.",
+          "taken": "Die Konfiguration von {{client}} enthält bereits eine Verbindung mit diesem Namen, die nicht die aktuelle von Drifting ist. Sie wurde nicht verändert. Entferne sie in {{client}} und verbinde erneut.",
+          "unsafeFile": "Die Konfigurationsdatei von {{client}} ist ein Link oder auch für andere Benutzer änderbar und wurde nicht verändert. Füge die Verbindung über „Andere Clients · Manuelle Einrichtung“ selbst hinzu."
+        }
       }
     },
     "appearance": {
@@ -729,7 +753,12 @@
     "hosted": {
       "device_disconnect_description": "Lädt nur auf diesem Gerät vorhandene Änderungen hoch und trennt dann. Lokale Projekte und Cloudkopien bleiben erhalten.",
       "device_disconnect_unuploaded": "{{count}} Änderungen wurden nicht hochgeladen. Nach dem Trennen liegen sie nur auf diesem Gerät.",
-      "library_switch_failed": "Bibliothek konnte nicht gewechselt werden"
+      "library_switch_failed": "Bibliothek konnte nicht gewechselt werden",
+      "restore": {
+        "unfinished": "Die Projekte dieses Kontos sind noch nicht fertig synchronisiert.",
+        "unfinishedOffline": "Die Projekte dieses Kontos sind noch nicht fertig synchronisiert. Es geht weiter, sobald du online bist.",
+        "unfinishedRetrying": "Die Projekte dieses Kontos sind noch nicht fertig synchronisiert; automatischer Neuversuch."
+      }
     },
     "keys": {
       "actions": {
@@ -1320,7 +1349,8 @@
     "weekdayWed": "Mi",
     "wordTargetLine": "Wortziel",
     "overview": "Überblick",
-    "charts": "Diagramme"
+    "charts": "Diagramme",
+    "template": "Vorlage"
   },
   "v5Tour": {
     "agent": {

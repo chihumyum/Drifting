@@ -104,7 +104,7 @@ impl SyncEngine {
         let from_start = self.memory.cursor(Channel::Docs).is_none();
         let listing = self.list(cycle, Channel::Docs)?;
         if from_start && self.pull_progress.is_some() {
-            self.expect(cycle, &listing)?;
+            self.expect(cycle, &listing.records)?;
         }
         self.wanted = listing.wanted;
         self.await_bodies(cycle.library, &listing.records)?;
@@ -171,9 +171,22 @@ impl SyncEngine {
             .set_cursor(cycle.library, Channel::Assets, &listing.cursor, last)
     }
 
+    /// The attachments of a first pull that broke off after the documents:
+    /// what is left of it is told like the rest.
+    pub(crate) fn expect_assets(&mut self, cycle: &mut Cycle<'_>) -> Result<(), SyncError> {
+        if cycle.full
+            && cycle.progress.is_none()
+            && self.pull_progress.is_some()
+            && self.memory.cursor(Channel::Assets).is_none()
+        {
+            self.expect(cycle, &[])?;
+        }
+        Ok(())
+    }
+
     /// Tells the hook what a pull from the feed's start is going to bring:
     /// both channels, before either is applied.
-    fn expect(&mut self, cycle: &mut Cycle<'_>, docs: &Listing) -> Result<(), SyncError> {
+    fn expect(&mut self, cycle: &mut Cycle<'_>, docs: &[FeedRecord]) -> Result<(), SyncError> {
         if cycle.assets.is_none() && self.memory.cursor(Channel::Assets).is_none() {
             // Attachments fail on their own later.
             cycle.assets = match self.list(cycle, Channel::Assets) {
@@ -184,7 +197,7 @@ impl SyncEngine {
         }
         let mut progress = PullProgress::default();
         let assets = cycle.assets.as_ref().map(|l| l.records.as_slice());
-        for record in docs.records.iter().chain(assets.unwrap_or_default()) {
+        for record in docs.iter().chain(assets.unwrap_or_default()) {
             if let Judged::Update(Incoming { object, .. })
             | Judged::Asset(IncomingAsset { object, .. }) = self.judge(cycle.library, record)?
             {
@@ -194,6 +207,7 @@ impl SyncEngine {
         }
         if progress.total_records > 0 {
             cycle.progress = Some(progress);
+            self.health_mut().reached();
             self.tell_progress(cycle, 0, 0);
         }
         Ok(())

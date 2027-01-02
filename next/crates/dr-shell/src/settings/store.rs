@@ -46,6 +46,8 @@ const LAST_BOOK: &str = "last_book";
 pub const EXPORT_AUTHOR: &str = "export.author";
 /// A book's entry: its export choices (format, title switches, title).
 const BOOK_EXPORT: &str = "export";
+/// What [`SettingsFile::key_bindings_elsewhere`] is kept under.
+const KEY_BINDINGS_ELSEWHERE: &str = "keys.bindings.elsewhere";
 /// The device entry's object of module values.
 const DEVICE_MODULES: &str = "modules";
 
@@ -228,7 +230,28 @@ impl SettingsFile {
             .unwrap_or_default()
     }
 
+    /// The account's rebindings this device does not use, because their keys
+    /// are another command's here: kept beside [`Self::key_bindings`], so
+    /// that what this device sends back still has them (X-w1-6).
+    pub fn key_bindings_elsewhere(&self) -> Map<String, Value> {
+        self.device_memory(KEY_BINDINGS_ELSEWHERE)
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    pub fn set_key_bindings_elsewhere(&mut self, bindings: Map<String, Value>) -> bool {
+        let bindings = (!bindings.is_empty()).then_some(Value::Object(bindings));
+        self.set_device_memory(KEY_BINDINGS_ELSEWHERE, bindings)
+    }
+
+    /// Rebinds `id` (`None`: back to its default), in the place of whatever
+    /// another device gave it.
     pub fn set_key_binding(&mut self, id: &str, keystrokes: Option<&str>) -> bool {
+        let mut elsewhere = self.key_bindings_elsewhere();
+        if elsewhere.remove(id).is_some() {
+            self.set_key_bindings_elsewhere(elsewhere);
+        }
         let account = object_at(&mut self.data, "account");
         let bindings = object_at(account, KEY_BINDINGS);
         let changed = match keystrokes {
@@ -240,6 +263,7 @@ impl SettingsFile {
     }
 
     pub fn reset_key_bindings(&mut self) -> bool {
+        self.set_key_bindings_elsewhere(Map::new());
         let account = object_at(&mut self.data, "account");
         let changed = account.remove(KEY_BINDINGS).is_some();
         self.dirty |= changed;

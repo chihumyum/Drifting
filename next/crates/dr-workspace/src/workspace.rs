@@ -322,6 +322,8 @@ pub(crate) struct Inner {
     /// ([`Workspace::purge_book`]).
     purging: Mutex<BTreeSet<BookId>>,
     pub shelf: Mutex<crate::commands::book::ShelfCache>,
+    /// Books whose own document the last `book.shelf` could not read.
+    pub unreadable: Mutex<BTreeSet<BookId>>,
     gates: Mutex<HashMap<BookId, Arc<Gate>>>,
     prose: Mutex<ProseSlots>,
     /// The open documents beside each book (`stats:`, `checkpoints:`).
@@ -415,6 +417,7 @@ impl Workspace {
             books: Mutex::default(),
             purging: Mutex::default(),
             shelf: Mutex::default(),
+            unreadable: Mutex::default(),
             gates: Mutex::default(),
             prose: Mutex::default(),
             side: Mutex::default(),
@@ -601,6 +604,17 @@ impl Workspace {
             }
         }
         Ok(())
+    }
+
+    /// Brings the derived index up to date of each open document edited since
+    /// its last quiet moment, and what is counted from it with it. The
+    /// documents stay open.
+    pub fn index_open_documents(&self) {
+        for handle in self.open_handles() {
+            if let Err(e) = handle.catch_up_index() {
+                log::warn!("{}: indexing failed: {e}", handle.doc_id());
+            }
+        }
     }
 
     /// After the fallible release checkpoint, bring the derived index of each open
@@ -974,6 +988,16 @@ impl Workspace {
     /// Whether `book` is a template's working copy (still stored).
     pub fn is_working_copy(&self, book: &str) -> Result<bool> {
         Ok(self.inner.lib.local_book(book)?.is_some())
+    }
+
+    /// The books the last `book.shelf` left out because their stored bytes
+    /// are damaged: still in the library, on no list. Not one of an older
+    /// format, and not one that was busy or going.
+    pub fn unreadable_books(&self) -> Vec<BookId> {
+        holder::lock(&self.inner.unreadable)
+            .iter()
+            .cloned()
+            .collect()
     }
 
     /// Every book that is a template's working copy (still stored).

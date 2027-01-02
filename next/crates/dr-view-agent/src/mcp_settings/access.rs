@@ -11,6 +11,41 @@ fn client_name(client: Client) -> &'static str {
     }
 }
 
+/// What kept a connection from being made or put right, in the author's
+/// language and with what to do. The store's own words are for the log.
+fn trouble(message: &str, client: Option<Client>, cx: &App) -> SharedString {
+    let any = |words: &[&str]| words.iter().any(|word| message.contains(word));
+    let key = if any(&["CLAUDE_CONFIG_DIR"]) {
+        k::trouble::CUSTOM
+    } else if any(&["edited in its client"]) {
+        k::trouble::EDITED
+    } else if any(&["already uses this name"]) {
+        k::trouble::TAKEN
+    } else if any(&["does not match its grant", "connection file", "credential"]) {
+        k::trouble::STALE
+    } else if any(&["configuration changed", "concurrently"]) {
+        k::trouble::CHANGED
+    } else if any(&["Revoke an unused"]) {
+        k::trouble::MANY
+    } else if any(&["connection name"]) {
+        keys::settings::agent::extensions::trouble::NAME
+    } else if any(&["safe", "too large"]) {
+        k::trouble::UNSAFE_FILE
+    } else if any(&["Could not"]) {
+        k::trouble::BLOCKED
+    } else if any(&["invalid", "Invalid", "UTF-8", "must be"]) {
+        k::trouble::BROKEN
+    } else {
+        return tf(
+            cx,
+            keys::settings::agent::extensions::trouble::OTHER,
+            &[("detail", &message)],
+        );
+    };
+    let name = client.map_or("Agent", client_name);
+    tf(cx, key, &[("client", &name)])
+}
+
 /// Executable and connection-file reference only; never the token.
 pub fn manual_configuration(connection: &ConnectionDescription) -> Result<String, String> {
     serde_json::to_string_pretty(&serde_json::json!({"mcpServers":{"drifting":connection.config}}))
@@ -55,6 +90,7 @@ impl AccessView {
     fn finish<T: Send + 'static>(
         &mut self,
         future: BoxFuture<'static, Result<T, String>>,
+        client: Option<Client>,
         success: impl FnOnce(&mut Self, T, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) {
@@ -74,7 +110,10 @@ impl AccessView {
                     .update(cx, |field, cx| field.set_disabled(false, cx));
                 match result {
                     Ok(value) => success(view, value, cx),
-                    Err(error) => view.message = Some(error),
+                    Err(error) => {
+                        log::warn!("an external Agent's connection: {error}");
+                        view.message = Some(trouble(&error, client, cx).to_string());
+                    }
                 }
                 cx.notify();
             });
@@ -91,6 +130,7 @@ impl AccessView {
         };
         self.finish(
             store.connect(client, client_name(client)),
+            Some(client),
             move |view, result, cx| {
                 view.message = Some(
                     tf(
@@ -121,6 +161,7 @@ impl AccessView {
         }
         self.finish(
             store.create_manual(name.trim()),
+            None,
             |view, connection, cx| {
                 view.name.update(cx, |field, cx| field.set_text("", cx));
                 view.selected = Some(connection.grant.id);
@@ -137,6 +178,7 @@ impl AccessView {
         };
         self.finish(
             store.revoke(&id),
+            None,
             move |view, result, cx| {
                 if view.selected.as_deref() == Some(&id) {
                     view.selected = None;
@@ -334,12 +376,22 @@ impl Render for AccessView {
             }
         }
         col = col.child(note(t(cx, k::LOCAL), window, cx));
-        if let Some(message) = self
-            .message
-            .as_deref()
-            .or_else(|| self.service.read(cx).error())
-        {
-            col = col.child(note(message.to_owned(), window, cx));
+        let service = self.service.read(cx);
+        let mut notes: Vec<SharedString> = Vec::new();
+        if let Some(message) = &self.message {
+            notes.push(message.clone().into());
+        } else if let Some(error) = service.error() {
+            notes.push(trouble(error, None, cx));
+        } else {
+            for repair in service.repairs() {
+                let note = trouble(&repair.message, repair.client, cx);
+                if !notes.contains(&note) {
+                    notes.push(note);
+                }
+            }
+        }
+        for message in notes {
+            col = col.child(note(message, window, cx));
         }
         col
     }
@@ -378,6 +430,61 @@ mod tests {
             std::thread::sleep(Duration::from_millis(2));
         }
     }
+    /// X-r4c-1: the settings said why a connection was not made in the
+    /// store's English, without what to do.
+    #[gpui::test]
+    fn why_a_connection_was_not_made_is_said_in_the_authors_language(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            dr_shell::strings::Strings::install(dr_i18n::Locale::ZhCn, cx);
+            for (message, says) in [
+                (
+                    "Codex configuration is invalid; it was left unchanged",
+                    "Codex 的配置文件写坏了",
+                ),
+                (
+                    "Client configuration is invalid; it was left unchanged",
+                    "Codex 的配置文件写坏了",
+                ),
+                ("Codex mcp_servers must be a table", "Codex 的配置文件写坏了"),
+                (
+                    "A different MCP server already uses this name; its configuration was left unchanged",
+                    "请在 Codex 里删掉它，再连接一次",
+                ),
+                (
+                    "This Drifting connection was edited in its client; it was left unchanged",
+                    "请按「重新配置」",
+                ),
+                (
+                    "MCP configuration must be a safe regular file owned by this user",
+                    "Codex 的配置文件是链接",
+                ),
+                (
+                    "MCP directory must be owned by this user, safe and not a symlink",
+                    "Codex 的配置文件是链接",
+                ),
+                ("Could not prepare MCP configuration", "写不进 Codex 的配置"),
+                (
+                    "Use manual configuration for a custom CLAUDE_CONFIG_DIR",
+                    "请用「其他客户端 · 手动配置」",
+                ),
+                ("MCP configuration changed; try again", "请再试一次"),
+                ("Revoke an unused MCP connection first", "连接太多了"),
+                (
+                    "MCP connection file does not match its grant; revoke it and reconnect",
+                    "请撤销它，再连接一次",
+                ),
+                ("Invalid MCP connection name", "请写一个名称"),
+                (
+                    "MCP storage operation panicked; reopen the service",
+                    "没有成功（MCP storage operation panicked; reopen the service）",
+                ),
+            ] {
+                let said = trouble(message, Some(Client::Codex), cx);
+                assert!(said.contains(says), "{message}: {said}");
+            }
+        });
+    }
+
     #[gpui::test]
     fn native_connection_controls_and_dropped_views_keep_their_queued_disk_work(
         cx: &mut TestAppContext,

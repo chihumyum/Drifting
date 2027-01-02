@@ -468,9 +468,10 @@ fn novel_guidance_is_copied_once_and_clearing_it_survives_reopen() {
     // Accessing current application defaults is not a template update action.
     assert!(!dr_doc::v3::novel::novel_project_templates().is_empty());
     f.ws.close();
-    let directory = Arc::clone(&f._dir);
+    let (directory, library) = (Arc::clone(&f._dir), f.ws.library().clone());
     let book = f.book.clone();
     drop(f);
+    library.close().unwrap();
     let reopened = Workspace::open_dir(directory.path(), "k6-structure-reopen").unwrap();
     let reopened_project = reopened
         .call(&Actor::User, "project.get", json!({"book": book}))
@@ -1029,9 +1030,10 @@ fn the_agent_turning_the_book_on_again_brings_its_targets_back() {
     assert!(f.context().project_book.is_none());
     assert!(f.out("project.get", json!({"book": f.book}))["book"].is_null());
     f.ws.close();
-    let directory = Arc::clone(&f._dir);
+    let (directory, library) = (Arc::clone(&f._dir), f.ws.library().clone());
     let book = f.book.clone();
     drop(f);
+    library.close().unwrap();
     let ws = Workspace::open_dir(directory.path(), "k6-structure-reopen").unwrap();
     let reopened = Fixture {
         ws,

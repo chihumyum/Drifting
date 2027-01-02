@@ -934,6 +934,53 @@ fn the_wheel_over_a_split_halfs_desk_scrolls_that_half(cx: &mut TestAppContext) 
     assert_eq!(bounds(cx, second_body), right_after, "the right half stays");
 }
 
+/// X-r4c-2: where a fill reaches the other column there is one line between
+/// them, and both had a grip on it: dragged by its middle, the other column
+/// widened and the fill stayed. The line is the fill's (§17 「宽窄」); once
+/// narrowed, each has its own.
+#[gpui::test]
+fn the_line_between_a_fill_and_the_other_column_is_the_fills(cx: &mut TestAppContext) {
+    let (_dir, lib, view, cx) = setup(cx);
+    cx.simulate_resize(size(px(1600.0), px(900.0)));
+    view.update_in(cx, |ws, window, cx| {
+        ws.toggle_left(window, cx);
+        ws.toggle_right(window, cx);
+        ws.left.width = 300.0;
+        ws.right.width = 300.0;
+    });
+    open_long_chapter(&lib, &view, cx);
+    for (place, grip, other, column, inward) in [
+        (
+            FillPlace::Left,
+            "fill-resize-left",
+            "resize-right",
+            "column-right",
+            -400.0,
+        ),
+        (
+            FillPlace::Right,
+            "fill-resize-right",
+            "resize-left",
+            "column-left",
+            400.0,
+        ),
+    ] {
+        assert!(cx.debug_bounds(other).is_some(), "{other} before the fill");
+        view.update_in(cx, |ws, window, cx| {
+            assert!(ws.enter_fill(place, window, cx), "{place:?} fills");
+        });
+        draw(cx);
+        assert!(cx.debug_bounds(grip).is_some(), "{grip}");
+        assert!(cx.debug_bounds(other).is_none(), "{other} under the fill");
+        let beside = bounds(cx, column);
+        drag(cx, grip, 0.0, inward);
+        assert_eq!(bounds(cx, column), beside, "{column} stays");
+        assert!(cx.debug_bounds(other).is_some(), "{other} by the paper");
+        view.update_in(cx, |ws, window, cx| assert!(ws.exit_fill(window, cx)));
+        draw(cx);
+    }
+}
+
 /// A side fill lies over the paper (2026-12-03): the wheel over the fill is
 /// the fill's, and the wheel over the desk its dragged-back edge shows
 /// beside the paper scrolls the page as it lies there.

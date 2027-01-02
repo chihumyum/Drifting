@@ -237,6 +237,116 @@ fn the_shelf_shows_the_books_coming_down(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("shelf-restore").is_none());
 }
 
+/// X-r5and-2: signed in and closed before the books were down, then opened
+/// without a network, the shelf was empty and said nothing. It says that the
+/// first sync is not done, on a phone too, until it is or the bar above says
+/// more.
+#[gpui::test]
+fn the_shelf_says_the_first_sync_is_not_done(cx: &mut TestAppContext) {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use dr_i18n::keys::auth::sync::TITLE;
+    use dr_i18n::keys::settings::hosted::restore;
+    use dr_shell::sync::{RestoreProgress, SyncControl, SyncUiStatus};
+
+    let (_dir, library) = library();
+    let (_view, cx) = setup(cx, library);
+    let status = Rc::new(RefCell::new(SyncUiStatus {
+        hosted_enabled: true,
+        first_read_open: true,
+        offline: true,
+        ..Default::default()
+    }));
+    cx.update(|_, cx| {
+        let status = Rc::clone(&status);
+        dr_shell::sync::set_control_hook(
+            cx,
+            SyncControl {
+                status: Rc::new(move |_| status.borrow().clone()),
+                sync_now: Rc::new(|_| {}),
+                set_paused: Rc::new(|_, _| {}),
+                fetch_usage: Rc::new(|_| None),
+            },
+        );
+    });
+    let says = |cx: &mut gpui::VisualTestContext, key: Option<dr_i18n::Key>| {
+        cx.update(|window, cx| {
+            assert_eq!(
+                status.borrow().first_read_line(cx),
+                key.map(|key| dr_shell::t(cx, key))
+            );
+            window.refresh();
+        });
+        cx.run_until_parked();
+        cx.debug_bounds("shelf-first-read").is_some()
+    };
+    for phone in [false, true] {
+        cx.update(|_, cx| dr_ui::touch::set_phone(phone, cx));
+        *status.borrow_mut() = SyncUiStatus {
+            hosted_enabled: true,
+            first_read_open: true,
+            offline: true,
+            ..Default::default()
+        };
+        assert!(says(cx, Some(restore::UNFINISHED_OFFLINE)));
+        status.borrow_mut().offline = false;
+        status.borrow_mut().syncing = true;
+        assert!(says(cx, Some(TITLE)));
+        status.borrow_mut().syncing = false;
+        status.borrow_mut().retrying = true;
+        assert!(says(cx, Some(restore::UNFINISHED_RETRYING)));
+        status.borrow_mut().retrying = false;
+        assert!(says(cx, Some(restore::UNFINISHED)));
+        status.borrow_mut().restore = Some(RestoreProgress {
+            done_bytes: 1,
+            total_bytes: 2,
+        });
+        assert!(!says(cx, None));
+        status.borrow_mut().restore = None;
+        status.borrow_mut().first_read_open = false;
+        assert!(!says(cx, None));
+    }
+}
+
+/// FRS-051: a book whose own document is damaged was gone from the shelf,
+/// and nothing said it was still there.
+#[gpui::test]
+fn the_shelf_says_a_book_cannot_be_read(cx: &mut TestAppContext) {
+    let (dir, library) = library();
+    let root = dir.path().join("library");
+    library.shutdown().unwrap();
+    let lib = dr_store::Library::open(&root, dr_workspace::library_options(VERSION)).unwrap();
+    let books = lib.docs(None, Some("book")).unwrap();
+    let broken = books[0].doc_id.clone();
+    lib.local_transaction(|tx| {
+        for table in ["loro_update", "loro_snapshot"] {
+            tx.execute(
+                &format!("UPDATE {table} SET bytes = x'00112233' WHERE doc_id = ?1"),
+                [&broken],
+            )?;
+        }
+        Ok(())
+    })
+    .unwrap();
+    lib.close().unwrap();
+    let (view, cx) = setup(cx, Library::open_dir(&root, VERSION).unwrap());
+    let shelf = shelf_of(&view, cx);
+    shelf_until(&shelf, cx, |data| {
+        (data.books.len(), data.unreadable) == (1, 1)
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("shelf-unreadable").is_some());
+    assert!(cx.debug_bounds("shelf-unreadable-folder").is_some());
+    let at = cx
+        .debug_bounds("shelf-unreadable-feedback")
+        .expect("the button")
+        .center();
+    cx.simulate_click(at, Modifiers::default());
+    cx.run_until_parked();
+    shelf.read_with(cx, |shelf, _| assert!(shelf.dialog().is_none()));
+}
+
 /// The window opens on the book that was open when it last closed.
 #[gpui::test]
 fn the_window_opens_on_the_last_book(cx: &mut TestAppContext) {

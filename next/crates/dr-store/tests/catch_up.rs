@@ -209,7 +209,9 @@ fn only_text_announces_its_book() {
 fn the_catch_up_never_writes_while_the_author_does() {
     let dir = tempfile::tempdir().unwrap();
     let deriver = Arc::new(Recording::default());
-    let lib = open_with(dir.path(), deriver.clone(), 300);
+    // Long enough that a busy machine puts no such spell between two keys.
+    let quiet = Duration::from_millis(1000);
+    let lib = open_with(dir.path(), deriver.clone(), quiet.as_millis() as u64);
     let index_writes: Arc<Mutex<Vec<(String, Instant)>>> = Arc::default();
     let _sub = {
         let index_writes = index_writes.clone();
@@ -229,11 +231,12 @@ fn the_catch_up_never_writes_while_the_author_does() {
     insert(&closed, Origin::Import, 0, "合上的那一章");
     closed.close();
     let mut last_keystroke = Instant::now();
-    let until = Instant::now() + Duration::from_millis(1500);
+    let until = Instant::now() + quiet * 2;
     let mut n = 0;
     while Instant::now() < until {
-        insert(&typing, Origin::User, n, "字");
+        // Taken before the write: the quiet spell is counted from within it.
         last_keystroke = Instant::now();
+        insert(&typing, Origin::User, n, "字");
         n += 1;
         std::thread::sleep(Duration::from_millis(20));
     }
@@ -250,7 +253,7 @@ fn the_catch_up_never_writes_while_the_author_does() {
         .find(|(doc, _)| doc == "node:closed")
         .expect("the catch-up's write announced");
     assert!(
-        *at >= last_keystroke + Duration::from_millis(300),
+        *at >= last_keystroke + quiet,
         "written {:?} after the last keystroke",
         at.duration_since(last_keystroke)
     );
@@ -341,5 +344,24 @@ fn a_document_indexed_meanwhile_is_not_derived_again() {
     // Long enough for the catch-up to have come and gone.
     std::thread::sleep(Duration::from_millis(600));
     assert_eq!(deriver.copies_of("node:synced"), 1);
+    lib.close().unwrap();
+}
+
+/// A phone app put away brings the index of what is open up to date at once;
+/// it asks every open document, so one that nothing was written in since is
+/// not read again.
+#[test]
+fn an_open_document_catches_up_when_asked_and_only_when_it_is_behind() {
+    let dir = tempfile::tempdir().unwrap();
+    let deriver = Arc::new(Recording::default());
+    let lib = open_with(dir.path(), deriver.clone(), 60_000);
+    let h = create(&lib, "node:a");
+    insert(&h, Origin::Import, 0, "写完还开着的正文");
+    assert!(!current(&lib, "node:a"));
+    assert!(h.catch_up_index().unwrap());
+    assert!(current(&lib, "node:a"));
+    assert!(!h.catch_up_index().unwrap());
+    assert_eq!(deriver.started.load(Ordering::SeqCst), 1);
+    h.close();
     lib.close().unwrap();
 }

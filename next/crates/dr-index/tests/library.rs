@@ -17,6 +17,9 @@ use dr_store::{DocHandle, Library, LibraryOptions, OpenDoc};
 fn open(root: &std::path::Path, deriver: bool) -> (Library, Option<Arc<TextDeriver>>) {
     let mut o = LibraryOptions::new("0.2.0-test");
     o.configure_doc = Some(Arc::new(dr_doc::schema::configure));
+    // Every test here derives when it says so; the idle holder would come
+    // first on a busy machine.
+    o.derive_idle = std::time::Duration::from_secs(60);
     let d = deriver.then(|| attach(&mut o));
     (Library::open(root, o).unwrap(), d)
 }

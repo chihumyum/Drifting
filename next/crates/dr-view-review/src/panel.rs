@@ -233,7 +233,7 @@ enum ReviewRow {
         collapsed: bool,
     },
     Item {
-        item: Box<CommentInfo>,
+        item: Arc<CommentInfo>,
         is_resolved: bool,
         indented: bool,
     },
@@ -1110,8 +1110,8 @@ impl ReviewView {
     fn shown_groups(&self) -> Vec<Group> {
         let listing = self.listing();
         match self.status_filter {
-            StatusFilter::Open => listing.open,
-            StatusFilter::Resolved => listing.resolved,
+            StatusFilter::Open => listing.open.clone(),
+            StatusFilter::Resolved => listing.resolved.clone(),
             StatusFilter::All => merge_all_groups(&listing.open, &listing.resolved),
         }
     }
@@ -1134,7 +1134,7 @@ impl ReviewView {
                 {
                     continue;
                 }
-                ids.push(item.id);
+                ids.push(item.id.clone());
             }
         }
         ids
@@ -2454,7 +2454,7 @@ impl ReviewView {
     }
 
     /// What is listed now (filtered by `origin_filter`, legacy `filter`, `current_only`, and sorted by `sort_order`).
-    pub fn listing(&self) -> Listing {
+    pub fn listing(&self) -> Arc<Listing> {
         let scope = self
             .v3
             .as_ref()
@@ -2474,7 +2474,7 @@ impl ReviewView {
 
     fn inject_preserved_draft(
         &self,
-        listing: &mut Listing,
+        listing: &mut Arc<Listing>,
         origin_filter: OriginFilter,
         filter: Filter,
         scope: Option<&crate::v3::Target>,
@@ -2513,6 +2513,7 @@ impl ReviewView {
             return;
         }
         let place = preserved_draft_place(state, card);
+        let listing = Arc::make_mut(listing);
         let bucket = if card.status == "resolved" {
             listing.resolved_count += 1;
             &mut listing.resolved
@@ -3206,8 +3207,7 @@ impl ReviewView {
             flyout.over_box = false;
         }
         if !self.has_in_flight_body_writes_for(&self.book, id) {
-            let _ = agent_bridge::dispatch(req, cx);
-            cx.notify();
+            self.dispatch(req, cx);
             return;
         }
         let book = self.book.clone();
@@ -3257,12 +3257,22 @@ impl ReviewView {
                 {
                     req.body = body;
                 }
-                let _ = agent_bridge::dispatch(req, cx);
-                cx.notify();
+                v.dispatch(req, cx);
             })
             .ok();
         })
         .detach();
+        cx.notify();
+    }
+
+    /// Hands `req` over. One that could not go keeps its note for the next
+    /// time.
+    fn dispatch(&mut self, req: CommentAgentRequest, cx: &mut Context<Self>) {
+        let (id, note) = (req.comment_id.clone(), req.extra_note.clone());
+        if let Err(error) = agent_bridge::dispatch(req, cx) {
+            log::warn!("comment {id} was not handed over: {error}");
+            self.unsent_note = Some((id, note));
+        }
         cx.notify();
     }
 
@@ -6153,7 +6163,7 @@ impl ReviewView {
         let mut reveal_tile = None;
         let mut auto_scroll_tile = None;
         if self.group_mode == GroupMode::Flat && !theme.touch() {
-            let mut flat_items: Vec<&CommentInfo> =
+            let mut flat_items: Vec<&Arc<CommentInfo>> =
                 visible_groups.iter().flat_map(|g| g.items.iter()).collect();
             flat_items.sort_by(|a, b| match self.sort_order {
                 SortOrder::Position => b.created_at.cmp(&a.created_at).then(b.id.cmp(&a.id)),
@@ -6177,7 +6187,7 @@ impl ReviewView {
                 row_specs.push((
                     ReviewRowKey::Item(item.id.clone()),
                     ReviewRow::Item {
-                        item: Box::new(item.clone()),
+                        item: item.clone(),
                         is_resolved,
                         indented: false,
                     },
@@ -6248,7 +6258,7 @@ impl ReviewView {
                     row_specs.push((
                         ReviewRowKey::Item(item.id.clone()),
                         ReviewRow::Item {
-                            item: Box::new(item.clone()),
+                            item: item.clone(),
                             is_resolved,
                             indented: false,
                         },
@@ -6282,7 +6292,7 @@ impl ReviewView {
                             row_specs.push((
                                 ReviewRowKey::Item(item.id.clone()),
                                 ReviewRow::Item {
-                                    item: Box::new(item.clone()),
+                                    item: item.clone(),
                                     is_resolved,
                                     indented: true,
                                 },
@@ -6875,7 +6885,7 @@ fn place_rank(place: &Place) -> u8 {
 }
 
 fn sort_group_items(
-    items: &mut [CommentInfo],
+    items: &mut [Arc<CommentInfo>],
     sort: SortOrder,
     snapshot: Option<&crate::v3::Snapshot>,
 ) {
@@ -6952,13 +6962,13 @@ fn insert_card_into_groups(
 ) {
     if let Some(existing) = groups.iter_mut().find(|g| g.place == place) {
         if !existing.items.iter().any(|x| x.id == card.id) {
-            existing.items.push(card);
+            existing.items.push(Arc::new(card));
             sort_group_items(&mut existing.items, sort, snapshot);
         }
     } else {
         groups.push(Group {
             place,
-            items: vec![card],
+            items: vec![Arc::new(card)],
         });
         groups.sort_by_key(|g| place_rank(&g.place));
     }
@@ -6986,7 +6996,7 @@ fn merge_groups_with_pinned(
 ) -> Vec<Group> {
     let mut out: Vec<Group> = primary.to_vec();
     for g in other {
-        let moving: Vec<CommentInfo> = g
+        let moving: Vec<Arc<CommentInfo>> = g
             .items
             .iter()
             .filter(|i| pinned.contains(&i.id.as_str()))
@@ -7543,8 +7553,8 @@ mod reveal_tests {
     fn visible(view: &ReviewView, id: &str) -> bool {
         let listing = view.listing();
         let groups: Vec<Group> = match view.status_filter {
-            StatusFilter::Open => listing.open,
-            StatusFilter::Resolved => listing.resolved,
+            StatusFilter::Open => listing.open.clone(),
+            StatusFilter::Resolved => listing.resolved.clone(),
             StatusFilter::All => merge_all_groups(&listing.open, &listing.resolved),
         };
         for g in &groups {

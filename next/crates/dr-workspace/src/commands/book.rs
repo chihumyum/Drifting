@@ -130,17 +130,36 @@ op! {
         for d in cx.workspace().library().docs(None, Some("book"))? {
             let Some(id) = d.doc_id.strip_prefix("book:") else { continue };
             if copies.contains(id) { continue; }
-            let raw = cx.workspace().library().load_copy(&d.doc_id)?;
-            if !dr_doc::v3::is_book_doc(&raw) { continue; }
-            let reader = dr_doc::v3::BookReaderV3::from_loro(super::pid("book", id)?, &raw)?;
-            let v = reader.view();
-            let m = v.meta();
-            if m.deleted_at.is_none() || input.trashed {
-                out.push(BookInfo::from_book(&m, &v.project()));
+            match listed(cx.workspace(), &super::pid("book", id)?, input.trashed) {
+                Ok(found) => out.extend(found),
+                // The shelf says it is there; the others go on without it.
+                Err(e) if cannot_be_read(&e) => log::warn!("book {id} not listed: {e}"),
+                Err(e) => return Err(e),
             }
         }
         Ok(out)
     }
+}
+
+fn listed(ws: &crate::Workspace, book: &BookId, trashed: bool) -> Result<Option<BookInfo>> {
+    let raw = ws.library().load_copy(&format!("book:{book}"))?;
+    if !dr_doc::v3::is_book_doc(&raw) {
+        return Ok(None);
+    }
+    let reader = dr_doc::v3::BookReaderV3::from_loro(book.clone(), &raw)?;
+    let v = reader.view();
+    let m = v.meta();
+    Ok((m.deleted_at.is_none() || trashed).then(|| BookInfo::from_book(&m, &v.project())))
+}
+
+/// The stored bytes of a book's own document are damaged, or a later
+/// version's.
+fn cannot_be_read(e: &crate::WsError) -> bool {
+    matches!(
+        e,
+        crate::WsError::Store(dr_store::StoreError::Loro(_))
+            | crate::WsError::Doc(dr_doc::DocError::Loro(_))
+    )
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
@@ -370,8 +389,21 @@ fn shelf_book(ws: &crate::Workspace, id: &BookId, now: i64) -> Result<ShelfBook>
         .filter(|e| e.has_below(templates) && holds_elements(&e.id, entries, templates))
         .map(|e| &e.id)
         .collect();
+    // The app takes an entry's first snapshot on its own, half a minute after
+    // it starts: no change to the book, and neither is the empty prose it
+    // starts for an entry nobody has written in (X-r5b-4).
+    let snapshots = dr_model::DocId::Checkpoints(id.clone()).to_string();
+    let written: Vec<_> = revisions
+        .iter()
+        .filter(|(doc, rev)| {
+            let untouched = doc.starts_with("body:")
+                && rev.seq.is_some_and(|seq| seq <= 1)
+                && rev.words.unwrap_or(0) == 0;
+            **doc != snapshots && !untouched
+        })
+        .collect();
     let mut body_ts = std::collections::BTreeMap::new();
-    for (doc, rev) in &revisions {
+    for (doc, rev) in &written {
         if let Some((entry, _)) = doc.strip_prefix("body:").and_then(|s| s.split_once('/'))
             && let Some(ts) = rev.ts
         {
@@ -379,9 +411,9 @@ fn shelf_book(ws: &crate::Workspace, id: &BookId, now: i64) -> Result<ShelfBook>
             *time = (*time).max(ts);
         }
     }
-    let updated_at = revisions
-        .values()
-        .filter_map(|r| r.ts)
+    let updated_at = written
+        .iter()
+        .filter_map(|(_, r)| r.ts)
         .max()
         .map(|t| t.div_euclid(1000));
     for e in structure.entries().filter(live) {
@@ -492,6 +524,7 @@ op! {
         let now = now().0;
         let mut live = Vec::new();
         let mut trashed = Vec::new();
+        let mut unreadable = std::collections::BTreeSet::new();
         let copies = cx.workspace().working_copy_books()?;
         for d in cx.workspace().library().docs(None, Some("book"))? {
             let Some(id) = d.doc_id.strip_prefix("book:") else { continue };
@@ -501,10 +534,17 @@ op! {
             match shelf_book(cx.workspace(), &id, now) {
                 Ok(b) if b.info.trashed => { if input.trashed { trashed.push(b) } }
                 Ok(b) => live.push(b),
-                // One unreadable book leaves the rest of the shelf.
-                Err(e) => log::warn!("book {id} not on the shelf: {e}"),
+                // One unreadable book leaves the rest of the shelf, which
+                // says there is one (`Workspace::unreadable_books`).
+                Err(e) => {
+                    log::warn!("book {id} not on the shelf: {e}");
+                    if cannot_be_read(&e) {
+                        unreadable.insert(id);
+                    }
+                }
             }
         }
+        *crate::holder::lock(&cx.workspace().inner.unreadable) = unreadable;
         live.sort_by(|a, b| b.updated_at.cmp(&a.updated_at)
             .then_with(|| a.info.name.cmp(&b.info.name))
             .then_with(|| a.info.id.cmp(&b.info.id)));

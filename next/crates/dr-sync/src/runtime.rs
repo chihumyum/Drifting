@@ -127,7 +127,12 @@ pub struct SyncTarget {
     pub library: Library,
     workspace: Option<dr_workspace::WeakWorkspace>,
     paused: bool,
+    housekeeping: Option<Housekeeping>,
 }
+
+/// What the App settles in the library on the sync's own thread
+/// ([`SyncTarget::housekeeping`]).
+pub type Housekeeping = Box<dyn Fn(&Library) + Send>;
 
 impl SyncTarget {
     #[must_use]
@@ -137,7 +142,16 @@ impl SyncTarget {
             library,
             workspace: None,
             paused: false,
+            housekeeping: None,
         }
+    }
+
+    /// `settle` runs before sync looks for what to upload, in every cycle and
+    /// before the last upload, and after what a cycle brought is in.
+    #[must_use]
+    pub fn housekeeping(mut self, settle: impl Fn(&Library) + Send + 'static) -> Self {
+        self.housekeeping = Some(Box::new(settle));
+        self
     }
 
     /// As the author left it: paused, nothing goes up or comes down until
@@ -190,6 +204,10 @@ pub struct SyncRuntimeSnapshot {
     /// and in a cycle that has nothing such to bring.
     #[serde(default)]
     pub pull: Option<PullProgress>,
+    /// The account was never read to its end on this device (its first sync
+    /// here was cut short, or has not run): its books may not all be here.
+    #[serde(default)]
+    pub first_read_open: bool,
 }
 
 /// How often a pull from the feed's start tells the snapshot's watchers
@@ -310,11 +328,14 @@ impl SharedState {
         });
     }
 
-    /// The progress of the pull under way, into the published snapshot.
+    /// The progress of the pull under way, into the published snapshot. What
+    /// comes down comes from a service that can be reached, whatever the last
+    /// cycle found.
     fn publish_pull(&self, pull: PullProgress) {
         let (next, cb) = {
             let mut snap = self.snapshot.lock().unwrap_or_else(|e| e.into_inner());
             snap.pull = Some(pull);
+            snap.health.reached();
             (
                 snap.clone(),
                 self.on_change
@@ -401,6 +422,7 @@ struct ActiveGeneration {
     /// ([`crate::quota_gate`]); taken off when it goes.
     quota_gate: Option<Arc<QuotaGate>>,
     _subscription: LibrarySubscription,
+    housekeeping: Option<Housekeeping>,
     paused_for_action: bool,
     paused_for_release: bool,
     user_paused: bool,
@@ -419,6 +441,12 @@ impl ActiveGeneration {
     /// Whether cycles may run by themselves.
     fn automatic(&self) -> bool {
         !self.paused_for_action && !self.paused_for_release && !self.user_paused
+    }
+
+    fn keep_house(&self) {
+        if let Some(settle) = &self.housekeeping {
+            settle(&self.library);
+        }
     }
 
     /// Where news would be heard, once the docs channel has been read.
@@ -786,6 +814,7 @@ fn build_active_snapshot(active: &ActiveGeneration) -> SyncRuntimeSnapshot {
         not_taken,
         user_paused: active.user_paused,
         pull: None,
+        first_read_open: active.engine.first_read_open(),
     }
 }
 
@@ -824,11 +853,12 @@ fn drain_outgoing_generation(
         cursor: active.engine.cursor(),
         ..SyncCycleReport::default()
     };
-    // Paused, only an upload the author asks for (传完再登出) goes: what is
+    // Paused, only an upload the author asks for (传完再退出) goes: what is
     // not up yet stays here.
     if active.drained_for_signout || (active.user_paused && wanted.is_none()) {
         return Ok(nothing);
     }
+    active.keep_house();
     let has_pending = active
         .engine
         .has_pending_uploads(&active.library)
@@ -1163,6 +1193,7 @@ fn worker_loop(
                                 engine,
                                 quota_gate,
                                 _subscription: sub,
+                                housekeeping: target.housekeeping,
                                 paused_for_action: false,
                                 paused_for_release: false,
                                 user_paused: target.paused,
@@ -1186,8 +1217,16 @@ fn worker_loop(
                         }
                     },
                     (unused_target, non_connected) => {
+                        let mut snapshot = build_inactive_snapshot(&non_connected, None);
+                        // An account's library is open and cannot sync now.
+                        if let Some(target) = &unused_target
+                            && non_connected.hosted_enabled()
+                        {
+                            snapshot.first_read_open =
+                                crate::first_read_open(&target.library).unwrap_or(false);
+                        }
                         drop(unused_target);
-                        shared.publish(build_inactive_snapshot(&non_connected, None));
+                        shared.publish(snapshot);
                     }
                 }
 
@@ -1353,6 +1392,7 @@ fn run_generation_cycle(
         health.set_stopped(false);
     }
 
+    generation.keep_house();
     let start_ms = current_time_ms();
     generation.engine.health_mut().begin_cycle(None, start_ms);
     if generation
@@ -1381,6 +1421,9 @@ fn run_generation_cycle(
             config.background_interval
         };
     let report = generation.engine.last_report().clone();
+    if report.downloaded_docs > 0 || report.applied_purges > 0 {
+        generation.keep_house();
+    }
     generation.blocked_on_open_doc = report.blocked_on_open_doc;
 
     match &result {
@@ -1515,5 +1558,36 @@ mod tests {
             "sync: failing: sync.http-503"
         );
         assert_eq!(said(unavailable, None).unwrap(), "sync: working again");
+    }
+
+    /// Back on the net, a long first download is not said to be offline
+    /// until its cycle ends, nor to fail for what failed without a net.
+    #[test]
+    fn what_comes_down_says_the_service_can_be_reached() {
+        let runtime = SyncRuntime::start(SyncScheduleConfig::default());
+        let comes_down = |offline| {
+            {
+                let health = &mut runtime.shared.snapshot.lock().unwrap().health;
+                health.hosted_enabled = true;
+                health.offline = offline;
+                health.library_failed_cycles = 5;
+                health.library_failing_since_ms = Some(1);
+            }
+            pull_progress_hook(&runtime.shared)(PullProgress {
+                total_records: 3,
+                total_bytes: 300,
+                ..PullProgress::default()
+            });
+            let now = runtime.snapshot();
+            assert!(!now.health.offline);
+            assert_eq!(now.pull.map(|p| p.total_bytes), Some(300));
+            crate::health::sync_library_corner_for(&now.health, 2)
+        };
+        assert_eq!(comes_down(true), None);
+        // What the service itself failed at is not forgotten.
+        assert_eq!(
+            comes_down(false),
+            Some(crate::SyncCornerState::Problem(crate::SyncProblem::Failing))
+        );
     }
 }

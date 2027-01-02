@@ -37,7 +37,11 @@ pub struct ConversationSummary {
     pub origin: Option<BranchOrigin>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+/// A conversation as it was read, whole: its tool results can hold a book.
+/// Not `Clone`: whoever draws or reads it shares the one there is. (A copy for
+/// every frame made each letter typed in the prose dearer as the conversation
+/// beside it grew.)
+#[derive(Debug, Serialize)]
 pub struct ChatSnapshot {
     pub conversation: ConversationId,
     pub entries: Vec<ConversationEntry>,

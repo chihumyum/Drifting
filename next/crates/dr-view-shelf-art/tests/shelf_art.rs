@@ -338,6 +338,47 @@ fn a_cover_lands_and_a_day_opens_its_card(cx: &mut TestAppContext) {
     }
 }
 
+/// FRS-054: the figure beside a pointed-at book went right with its name, and
+/// back with the next book's.
+#[gpui::test]
+fn a_long_name_leaves_its_figure_in_the_column(cx: &mut TestAppContext) {
+    struct Pointed {
+        name: gpui::SharedString,
+        year: Rc<WritingYear>,
+    }
+    impl Render for Pointed {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let books = Rc::new(vec![HeatmapBook {
+                id: "book".into(),
+                name: self.name.clone(),
+                color: Rgb::hex(0xb5654a),
+            }]);
+            let (year, focus) = (self.year.clone(), Some("book".into()));
+            div()
+                .w(px(1100.0))
+                .child(WritingHeatmap::new("heat", year, books, focus))
+        }
+    }
+    let (_dir, ws, book) = book();
+    shell(cx);
+    let year = Rc::new(WritingYear::load(&ws, &[book], "2026-11-08"));
+    let (view, cx) = cx.add_window_view(|_, _| Pointed {
+        name: "".into(),
+        year,
+    });
+    for name in ["慢钟", "一本名字长得一行写不完的书到底有多长"] {
+        view.update(cx, |b, cx| {
+            b.name = name.into();
+            cx.notify();
+        });
+        draw(cx);
+        let below = cx.update(|_, cx| dr_shell::strings::t(cx, DAYS_WRITTEN));
+        let below = cx.debug_bounds(Box::leak(format!("heat-name-{below}").into_boxed_str()));
+        let at = cx.debug_bounds("heat-focus").expect("the book's name");
+        assert_eq!(at.right(), below.expect("the row below").right(), "{name}");
+    }
+}
+
 /// FRS-001: on a day without words the map said 「连续 0 天」. It says that
 /// nothing is written yet, in the figures' own column and on its own row.
 #[gpui::test]

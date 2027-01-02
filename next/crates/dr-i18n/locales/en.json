@@ -261,6 +261,7 @@
       "importFailed": "The project could not be imported. Please try again.",
       "missingFiles_one": "The file of {{count}} material is not on this device and was left out:",
       "missingFiles_other": "The files of {{count}} materials are not on this device and were left out:",
+      "nameless": "a project whose name can’t be read either",
       "newer": "This project was exported by a newer Drifting. Update Drifting first.",
       "noRoom": "Not enough cloud storage ({{used}} of {{quota}} used), so the project was not imported. Delete attachments or projects you no longer need, then import it again.",
       "notProject": "This is not a project exported from Drifting.",
@@ -270,7 +271,9 @@
       "withConversations": "Includes this project’s Agent conversations."
     },
     "trashEmpty": "No recently deleted projects.",
-    "trashSub": "Projects stay here for 30 days and are then permanently deleted."
+    "trashSub": "Projects stay here for 30 days and are then permanently deleted.",
+    "unreadable_one": "{{count}} project can’t be read and isn’t listed. Its content is still on this device; nothing was deleted.",
+    "unreadable_other": "{{count}} projects can’t be read and aren’t listed. Their content is still on this device; nothing was deleted."
   },
   "appUpdatePage": {
     "open": "Download"
@@ -295,6 +298,8 @@
     "dialogLabel": "Account",
     "errors": {
       "browserFailed": "Could not open the browser. Please try again.",
+      "emailTaken": "This email already has an account. Sign in instead.",
+      "invalidEmail": "That email address isn’t valid. Check it and try again.",
       "mailDeliveryFailed": "Verification emails can't be sent right now. Drifting works fully without an account, so keep writing on this device and sign in later to turn on sync.",
       "mailQuotaExhausted": "Today's verification emails have all been sent. Drifting works fully without an account, so keep writing on this device and come back tomorrow to sign in and turn on sync.",
       "oauthAccountNotLinked": "This email is registered but not verified yet. Sign in with your email first to verify it.",
@@ -365,6 +370,7 @@
     "social": {
       "continueWith": "Continue with {{provider}}",
       "or": "or",
+      "signInWithApple": "Sign in with Apple",
       "waiting": "Waiting for browser authorization…"
     },
     "sync": {
@@ -520,7 +526,10 @@
     }
   },
   "entrySnapshot": {
+    "changed": "Something just changed, so nothing was restored yet. Confirm once more.",
     "empty": "No snapshots yet",
+    "nameTaken": "Not restored: “{{name}}” is already the name or an alias of “{{other}}”. Rename one of them first.",
+    "notRestored": "This snapshot could not be restored. Try again.",
     "open": "History snapshots…",
     "redoChanged": "This changed after the restore was undone, so that step can’t be redone.",
     "save": "Save snapshot",
@@ -1644,7 +1653,18 @@
         "revoke": "Revoke",
         "revoked": "Access revoked and automatically installed client configuration removed.",
         "revokedWarning": "Access revoked. The client configuration changed or could not be updated; remove this connection in your client.",
-        "title": "External agent access"
+        "title": "External agent access",
+        "trouble": {
+          "blocked": "{{client}}’s configuration could not be written. Check that its configuration folder can be written to, then try again.",
+          "broken": "{{client}}’s configuration file has an error in it, so it was left as it is. Fix it, then try again.",
+          "changed": "Another program just changed the configuration, so it was left as it is. Try again.",
+          "custom": "Claude Code uses a configuration folder of its own (CLAUDE_CONFIG_DIR), so it cannot be added to automatically. Use “Other clients · Manual setup”.",
+          "edited": "This connection was edited in {{client}}’s configuration, so it was left as it is. To put it right, choose “Reconfigure”.",
+          "many": "There are too many connections. Revoke one you no longer use first.",
+          "stale": "The record of this connection no longer matches. Revoke it, then connect again.",
+          "taken": "{{client}}’s configuration already has a connection with this name that is not the one Drifting writes now, so it was left as it is. Remove it in {{client}}, then connect again.",
+          "unsafeFile": "{{client}}’s configuration file is a link, or other users can change it, so it was left as it is. Use “Other clients · Manual setup” to add the connection yourself."
+        }
       },
       "replayOnboarding": "Show the first-run guide again"
     },
@@ -1869,11 +1889,14 @@
       "pending": "Syncing or waiting for sync to finish.",
       "profile_saved": "Profile saved.",
       "profile_title": "Profile",
-      "quota_blocked": "Hosted storage is full and an attachment could not be uploaded, so this project cannot sync further for now. Deleting attachments or projects you no longer need resumes it; local content is unaffected.",
+      "quota_blocked": "Hosted storage is full, so an attachment was not uploaded; it is still on this device. Your writing keeps syncing. Delete attachments or projects you no longer need and it uploads by itself.",
       "remove_avatar": "Remove",
       "restore": {
         "downloading": "Downloaded {{done}} of {{total}}",
-        "title": "Restoring from the cloud"
+        "title": "Restoring from the cloud",
+        "unfinished": "This account’s projects haven’t finished syncing.",
+        "unfinishedOffline": "This account’s projects haven’t finished syncing. Syncing continues once you’re online.",
+        "unfinishedRetrying": "This account’s projects haven’t finished syncing; retrying automatically."
       },
       "resume": "Resume",
       "retrying": "Sync could not finish. Writing remains saved locally; retrying automatically.",
@@ -2160,7 +2183,6 @@
     },
     "loading": "Loading…",
     "restore": "Restore…",
-    "restoreFailed": "Restore failed: {{error}}",
     "restoreSuccess": "Restored to the selected version. The previous state was saved as a new snapshot first.",
     "restoring": "Restoring…",
     "title": "History snapshots · 30 days"
@@ -2302,7 +2324,7 @@
     "import": "Import",
     "language": "Language",
     "localMenu": "Local library menu",
-    "localStatus": "LOCAL · ON DEVICE",
+    "localStatus": "On this device",
     "signOut": "Sign out",
     "signingOut": "Signing out…",
     "theme": "Theme",
@@ -2691,6 +2713,7 @@
     "shareOfTotal": "{{pct}}% of total",
     "structureDensity": "Structure & reading",
     "targetHitRate": "Target hit rate",
+    "template": "Template",
     "templatesTotal": "Templates",
     "unreferencedNote": "Not yet referenced in prose",
     "vsAvg": "{{delta}} vs avg",

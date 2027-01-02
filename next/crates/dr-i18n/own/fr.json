@@ -130,11 +130,15 @@
       "tooLarge": "Ce projet est trop volumineux pour être importé.",
       "noRoom": "Espace insuffisant dans le cloud ({{used}} sur {{quota}} utilisés) : le projet n’a pas été importé. Supprimez les pièces jointes ou projets inutiles, puis réessayez.",
       "wholeLibrary": "C’est la sauvegarde d’une bibliothèque entière, pas d’un seul projet. Pour l’utiliser, allez dans Réglages → Données locales et cliquez sur « Choisir une sauvegarde… ».",
+      "nameless": "un projet dont le nom est lui aussi illisible",
       "unreadable": "{{count}} éléments illisibles n’ont pas été inclus : {{names}}.",
       "withConversations": "Contient les conversations avec Agent de ce projet."
     },
     "trashEmpty": "Aucun projet supprimé récemment.",
-    "trashSub": "Les projets restent ici 30 jours, puis sont supprimés définitivement."
+    "trashSub": "Les projets restent ici 30 jours, puis sont supprimés définitivement.",
+    "unreadable_many": "{{count}} projets sont illisibles et n’apparaissent pas dans la liste. Leur contenu est toujours sur cet appareil ; rien n’a été supprimé.",
+    "unreadable_one": "{{count}} projet est illisible et n’apparaît pas dans la liste. Son contenu est toujours sur cet appareil ; rien n’a été supprimé.",
+    "unreadable_other": "{{count}} projets sont illisibles et n’apparaissent pas dans la liste. Leur contenu est toujours sur cet appareil ; rien n’a été supprimé."
   },
   "auth": {
     "deletion": {
@@ -150,6 +154,8 @@
       "wrongCode": "Le code est incorrect ou a expiré."
     },
     "errors": {
+      "emailTaken": "Cette adresse a déjà un compte. Connectez-vous plutôt.",
+      "invalidEmail": "Cette adresse e-mail n’est pas valide. Vérifiez-la.",
       "rateLimited": "Trop de tentatives. Réessayez plus tard."
     },
     "signOut": {
@@ -159,6 +165,9 @@
     "newPassword": {
       "length": "10 à 128 caractères.",
       "wrongLength": "Le nouveau mot de passe doit contenir de 10 à 128 caractères."
+    },
+    "social": {
+      "signInWithApple": "Se connecter avec Apple"
     }
   },
   "consentCard": {
@@ -213,7 +222,10 @@
     "title": "Instantanés historiques",
     "unreadable": "Impossible de lire les instantanés. Le contenu actuel n’a pas changé.",
     "undoChanged": "Ce texte a changé depuis la restauration de l’instantané : cette étape ne peut pas être annulée. Annulez encore pour l’étape précédente.",
-    "redoChanged": "Ce texte a changé depuis l’annulation de la restauration : cette étape ne peut pas être rétablie."
+    "redoChanged": "Ce texte a changé depuis l’annulation de la restauration : cette étape ne peut pas être rétablie.",
+    "nameTaken": "Non restauré : « {{name}} » est déjà le nom ou un alias de « {{other}} ». Renommez d’abord l’un des deux.",
+    "notRestored": "Impossible de restaurer l’instantané. Réessayez.",
+    "changed": "Le contenu vient de changer, rien n’a encore été restauré. Confirmez encore une fois."
   },
   "fileSheet": {
     "save": "Enregistrer dans un fichier"
@@ -727,6 +739,19 @@
           "tools": "Il est connecté, mais la liste de ses outils n’a pas pu être lue.",
           "unreachable": "Connexion impossible. Vérifiez l’adresse ou la commande et, s’il faut une clé, les valeurs secrètes."
         }
+      },
+      "mcpAccess": {
+        "trouble": {
+          "blocked": "Impossible d’écrire dans la configuration de {{client}}. Vérifiez que son dossier de configuration est accessible en écriture, puis réessayez.",
+          "broken": "Le fichier de configuration de {{client}} contient une erreur ; il n’a pas été modifié. Corrigez-le, puis réessayez.",
+          "changed": "Un autre programme vient de modifier la configuration ; elle n’a pas été touchée. Réessayez.",
+          "custom": "Claude Code utilise son propre dossier de configuration (CLAUDE_CONFIG_DIR) ; l’ajout automatique est impossible. Utilisez « Autres clients · Configuration manuelle ».",
+          "edited": "Cette connexion a été modifiée dans la configuration de {{client}} ; elle n’a pas été touchée. Pour la rétablir, choisissez « Reconfigurer ».",
+          "many": "Il y a trop de connexions. Révoquez d’abord celle que vous n’utilisez plus.",
+          "stale": "L’enregistrement de cette connexion ne correspond plus. Révoquez-la, puis reconnectez.",
+          "taken": "La configuration de {{client}} contient déjà une connexion de ce nom, qui n’est pas celle que Drifting écrit maintenant ; elle n’a pas été modifiée. Supprimez-la dans {{client}}, puis reconnectez.",
+          "unsafeFile": "Le fichier de configuration de {{client}} est un lien, ou d’autres utilisateurs peuvent le modifier ; il n’a pas été touché. Utilisez « Autres clients · Configuration manuelle » pour ajouter vous-même la connexion."
+        }
       }
     },
     "appearance": {
@@ -741,7 +766,12 @@
     "hosted": {
       "device_disconnect_description": "Téléverse les modifications présentes uniquement sur cet appareil, puis déconnecte. Les projets locaux et copies cloud sont conservés.",
       "device_disconnect_unuploaded": "{{count}} modifications non téléversées. Après déconnexion, elles resteront uniquement sur cet appareil.",
-      "library_switch_failed": "Impossible de changer de bibliothèque"
+      "library_switch_failed": "Impossible de changer de bibliothèque",
+      "restore": {
+        "unfinished": "La synchronisation des projets de ce compte n’est pas terminée.",
+        "unfinishedOffline": "La synchronisation des projets de ce compte n’est pas terminée. Elle reprendra une fois en ligne.",
+        "unfinishedRetrying": "La synchronisation des projets de ce compte n’est pas terminée ; nouvelle tentative automatique."
+      }
     },
     "keys": {
       "actions": {
@@ -1332,7 +1362,8 @@
     "weekdayWed": "mer",
     "wordTargetLine": "Objectif de mots",
     "overview": "Aperçu",
-    "charts": "Graphiques"
+    "charts": "Graphiques",
+    "template": "Modèle"
   },
   "v5Tour": {
     "agent": {

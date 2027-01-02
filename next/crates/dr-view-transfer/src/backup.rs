@@ -272,7 +272,7 @@ pub fn backup_path(
                     );
                 }
                 if !left_out.is_empty() {
-                    let names = few(&left_out);
+                    let names = few(&left_out, &d.i18n);
                     text.push('\n');
                     text.push_str(&d.i18n.fmt(
                         k::UNREADABLE,
@@ -300,9 +300,14 @@ pub(crate) fn book_names(lib: &Workspace) -> HashMap<String, String> {
         .unwrap_or_default()
 }
 
-/// The first five of `names`, and whether there are more.
-pub(crate) fn few(names: &[String]) -> String {
-    let shown = names[..names.len().min(5)].join("、");
+/// The first five of `names` ([`names_of`]), and whether there are more.
+pub(crate) fn few(names: &[String], i18n: &dr_i18n::I18n) -> String {
+    let named = |name: &String| match name.as_str() {
+        "" => i18n.t(keys::all_projects::transfer::NAMELESS).to_owned(),
+        _ => name.clone(),
+    };
+    let shown: Vec<String> = names.iter().take(5).map(named).collect();
+    let shown = i18n.list(&shown);
     if names.len() > 5 {
         shown + "……"
     } else {
@@ -311,7 +316,8 @@ pub(crate) fn few(names: &[String]) -> String {
 }
 
 /// What the author calls these documents: the entry whose prose one is, or
-/// its book.
+/// its book; empty for a book whose own document, and so its name, is among
+/// them.
 pub(crate) fn names_of(
     lib: &Workspace,
     docs: &[String],
@@ -338,8 +344,8 @@ pub(crate) fn names_of(
             .filter(|title| !title.is_empty());
         let name = entry
             .or_else(|| book.and_then(|b| books.get(&b).cloned()))
-            .unwrap_or_else(|| doc.clone());
-        if !out.contains(&name) {
+            .unwrap_or_default();
+        if name.is_empty() || !out.contains(&name) {
             out.push(name);
         }
     }
@@ -474,7 +480,7 @@ pub fn restore_path(
                 let names = if names.is_empty() {
                     d.i18n.t(k::NO_PROJECTS).to_owned()
                 } else {
-                    few(&names)
+                    few(&names, &d.i18n)
                 };
                 let date = chrono::DateTime::from_timestamp_millis(s.created_at_ms)
                     .map(|t| {
@@ -561,4 +567,21 @@ fn run_replace(
         });
     })
     .detach();
+}
+
+#[cfg(test)]
+mod tests {
+    use dr_i18n::{I18n, Locale, Platform};
+
+    use super::few;
+
+    #[test]
+    fn what_was_left_out_is_named_in_the_authors_language() {
+        let names: Vec<String> = ["One", "Two", ""].map(str::to_owned).into();
+        let en = I18n::new(Locale::En, Platform::Mac);
+        let nameless = "a project whose name can’t be read either";
+        assert_eq!(few(&names, &en), format!("One, Two, {nameless}"));
+        let zh = I18n::new(Locale::ZhCn, Platform::Mac);
+        assert_eq!(few(&names, &zh), "One、Two、一个连名字也读不出来的项目");
+    }
 }

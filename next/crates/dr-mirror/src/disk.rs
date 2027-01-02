@@ -478,7 +478,7 @@ fn install(
 /// Restore an unsafe entry taken by the portable fallback. The exclusive
 /// operation can move a directory or symlink without following it. If the
 /// name has been occupied meanwhile, the held entry stays intact.
-fn restore_moved(held: &Path, path: &Path) -> io::Result<()> {
+pub(crate) fn restore_moved(held: &Path, path: &Path) -> io::Result<()> {
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     let restored = rename_with(held, path, libc::RENAME_EXCL);
     #[cfg(target_os = "linux")]
@@ -838,6 +838,23 @@ pub fn claim_for(
     let bytes = serde_json::to_vec_pretty(&owner).expect("owner JSON");
     write_checked(book_dir, &rel, None, &bytes, false)?;
     Ok(Ok(()))
+}
+
+/// Whether `book_dir` was claimed for `book` by this installation
+/// ([`claim_for`]).
+pub fn claimed_by(book_dir: &Path, installation: &str, app: &str, book: &str) -> io::Result<bool> {
+    let file = checked(book_dir, &format!("{META_DIR}/{OWNER_FILE}"), false)?;
+    Ok(read(&file)?
+        .and_then(|(bytes, _, _)| serde_json::from_slice::<Owner>(&bytes).ok())
+        .is_some_and(|owner| {
+            owner.installation_id == installation && owner.app == app && owner.book == book
+        }))
+}
+
+/// Nobody's folder from now on.
+pub fn give_up_claim(book_dir: &Path) -> io::Result<()> {
+    let file = checked(book_dir, &format!("{META_DIR}/{OWNER_FILE}"), false)?;
+    fs::remove_file(file)
 }
 
 /// Remove a checked version by taking the directory entry first. If an

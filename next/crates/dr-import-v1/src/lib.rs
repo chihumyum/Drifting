@@ -54,5 +54,4 @@ pub mod v3;
 #[doc(hidden)]
 pub mod verify;
 
-pub use dr_samples::book_ids as sample_book_ids;
 pub use error::{ImportError, Result};

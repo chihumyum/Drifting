@@ -272,7 +272,9 @@ impl HistoryDialog {
                         d.note = Some(Note::Restored);
                         cx.emit(HistoryEvent::Restored { doc: doc.clone() });
                     }
-                    Err(error) => d.note = Some(Note::Failed(error.to_string())),
+                    Err(error) => {
+                        d.note = Some(Note::Failed(crate::v3::not_restored(&d.i18n, &error)))
+                    }
                 }
                 // The restore made a point of its own and changed the text.
                 d.selected = None;
@@ -503,7 +505,9 @@ impl Render for HistoryDialog {
                 entry.read(cx).focus_handle(cx).focus(window, cx);
                 self.entry_focused = true;
             }
-            return div().child(entry.clone()).into_any_element();
+            // Laid out as the host's own: on a phone it is a whole page, and
+            // a box round it that has no size of its own cuts it to a strip.
+            return entry.clone().into_any_element();
         }
         let theme = Theme::of(window, cx);
         let (p, s, rail) = (theme.palette, theme.scale, theme.density.rail());
@@ -547,12 +551,7 @@ impl Render for HistoryDialog {
                         .to_string(),
                     p.ink(2),
                 ),
-                Note::Failed(e) => (
-                    self.i18n
-                        .fmt(keys::snapshot_history::RESTORE_FAILED, &[("error", e)])
-                        .to_string(),
-                    p.danger,
-                ),
+                Note::Failed(why) => (why.clone(), p.danger),
             };
             div()
                 .font_role(Role::Ui)

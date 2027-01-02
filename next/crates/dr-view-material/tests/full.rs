@@ -464,8 +464,11 @@ fn a_comment_on_the_picture_has_the_row_over_the_keyboard(cx: &mut TestAppContex
     };
     assert_eq!(words(cx), "潮位");
     alone(cx);
+    let grey = |cx: &mut VisualTestContext, arrow| cx.debug_bounds(arrow).is_some();
+    assert!(!grey(cx, "phone-keys-undo-off") && grey(cx, "phone-keys-redo-off"));
     tap_on(cx, "phone-keys-undo");
     assert_eq!(words(cx), "");
+    assert!(grey(cx, "phone-keys-undo-off") && !grey(cx, "phone-keys-redo-off"));
     alone(cx);
     tap_on(cx, "phone-keys-redo");
     assert_eq!(words(cx), "潮位");

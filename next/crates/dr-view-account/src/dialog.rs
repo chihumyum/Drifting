@@ -1,10 +1,10 @@
 //! Authentication dialog (`AuthDialog`): email/password sign-in, sign-up with
 //! email verification OTP, passwordless email OTP sign-in, forgot/reset password,
-//! and Google PKCE OAuth.
+//! and the browser sign-ins with Google and Apple (PKCE OAuth).
 
 use dr_account::{
-    AccountError, AccountErrorCode, MAX_PASSWORD_LENGTH, MIN_NEW_PASSWORD_LENGTH, OtpPurpose,
-    SignUpOutcome,
+    AccountError, AccountErrorCode, MAX_PASSWORD_LENGTH, MIN_NEW_PASSWORD_LENGTH, OAuthProvider,
+    OtpPurpose, SignUpOutcome,
 };
 use dr_i18n::{Key, keys};
 use dr_platform::web_sign_in::Answer;
@@ -17,6 +17,7 @@ use dr_ui::{
     components::{Button, Dialog},
     fonts::Role,
     input::{
+        Takes,
         field::{FieldEvent, TextField},
         tab_through,
     },
@@ -36,6 +37,9 @@ use crate::{Service, apply_account_state};
 mod phone;
 
 pub const WIDTH: f32 = 420.0;
+
+/// The ids of the browser's ways in, in [`OAuthProvider`]'s order.
+const WAYS_IN: [&str; OAuthProvider::ALL.len()] = ["auth-google", "auth-apple"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AuthMode {
@@ -65,7 +69,8 @@ pub struct AuthDialog {
     otp: Entity<TextField>,
     otp_sent: bool,
     reset_done: bool,
-    waiting_oauth: bool,
+    /// Whose page is open in the browser.
+    waiting_oauth: Option<OAuthProvider>,
     busy: bool,
     error: Option<SharedString>,
     /// Signed in, the dialog's last step: waiting for the account's library
@@ -123,6 +128,7 @@ impl AuthDialog {
         let email = cx.new(|cx| {
             TextField::new("auth-email", window, cx)
                 .placeholder(email_ph)
+                .takes(Takes::Email)
                 .tall()
         });
         let password = cx.new(|cx| {
@@ -137,7 +143,11 @@ impl AuthDialog {
                 .secure(true)
                 .tall()
         });
-        let otp = cx.new(|cx| TextField::new("auth-otp", window, cx).placeholder(code_ph));
+        let otp = cx.new(|cx| {
+            TextField::new("auth-otp", window, cx)
+                .placeholder(code_ph)
+                .takes(Takes::Code)
+        });
 
         let mut subs = Vec::new();
         for field in [&pen_name, &email, &password, &confirm_password, &otp] {
@@ -159,7 +169,7 @@ impl AuthDialog {
             otp,
             otp_sent: false,
             reset_done: false,
-            waiting_oauth: false,
+            waiting_oauth: None,
             busy: false,
             error: None,
             syncing: None,
@@ -186,7 +196,7 @@ impl AuthDialog {
     /// The browser sign-in came back (the callback deep link): signed in,
     /// on to the last step; turned down, say why.
     fn on_account(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.waiting_oauth {
+        if self.waiting_oauth.is_none() {
             return;
         }
         let Some((connected, err)) = cx.try_global::<Service>().map(|svc| {
@@ -198,13 +208,13 @@ impl AuthDialog {
             return;
         };
         if connected {
-            self.waiting_oauth = false;
+            self.waiting_oauth = None;
             self.after_sign_in(window, cx);
         } else if let Some(err) = err {
             cx.update_global::<Service, _>(|svc, _| {
                 svc.take_oauth_error();
             });
-            self.waiting_oauth = false;
+            self.waiting_oauth = None;
             self.error = Some(map_auth_error(&err, AuthStep::Browser, cx));
             cx.notify();
         }
@@ -214,7 +224,7 @@ impl AuthDialog {
         self.mode = mode;
         self.error = None;
         self.reset_done = false;
-        self.waiting_oauth = false;
+        self.waiting_oauth = None;
         if mode != AuthMode::EmailOtp && mode != AuthMode::ForgotPassword {
             self.otp_sent = false;
         }
@@ -287,15 +297,15 @@ impl AuthDialog {
     }
 
     /// Asks the service what it offers besides an email; until it said so
-    /// the form is the way in. With `google` (chosen on the welcome screen)
-    /// the browser opens once it has answered, or could not.
-    pub fn ask_providers(&mut self, google: bool, cx: &mut Context<Self>) {
+    /// the form is the way in. With `chosen` (on the welcome screen) the
+    /// browser opens once it has answered, or could not.
+    pub fn ask_providers(&mut self, chosen: Option<OAuthProvider>, cx: &mut Context<Self>) {
         let Some(svc) = cx.try_global::<Service>().map(|s| s.inner.clone()) else {
             return;
         };
-        if google {
+        if chosen.is_some() {
             cx.update_global::<Service, _>(|svc, _| svc.take_oauth_error());
-            self.waiting_oauth = true;
+            self.waiting_oauth = chosen;
         }
         let asked = cx.background_spawn(async move { svc.ask_providers() });
         cx.spawn(async move |this, cx| {
@@ -304,10 +314,10 @@ impl AuthDialog {
                 cx.update_global::<Service, _>(|svc, _| svc.state.providers = offered);
             }
             this.update(cx, |d, cx| {
-                if google && d.waiting_oauth {
-                    d.waiting_oauth = false;
-                    if offered.is_none_or(|offered| offered.google) {
-                        d.start_google(cx);
+                if let Some(chosen) = chosen.filter(|_| d.waiting_oauth == chosen) {
+                    d.waiting_oauth = None;
+                    if offered.is_none_or(|offered| offered.offers(chosen)) {
+                        d.start_oauth(chosen, cx);
                     }
                 }
                 cx.notify();
@@ -317,15 +327,15 @@ impl AuthDialog {
         .detach();
     }
 
-    pub fn start_google(&mut self, cx: &mut Context<Self>) {
+    pub fn start_oauth(&mut self, provider: OAuthProvider, cx: &mut Context<Self>) {
         let Some(svc) = cx.try_global::<Service>().map(|s| s.inner.clone()) else {
             return;
         };
         // What an earlier try came back with, after nobody waited for it.
         cx.update_global::<Service, _>(|svc, _| svc.take_oauth_error());
-        match svc.start_google_oauth() {
+        match svc.start_oauth(provider) {
             Ok(url) => {
-                self.waiting_oauth = true;
+                self.waiting_oauth = Some(provider);
                 self.error = None;
                 self.browse(url, cx);
                 cx.notify();
@@ -354,8 +364,8 @@ impl AuthDialog {
                 return;
             }
             this.update(cx, |d, cx| {
-                if d.waiting_oauth {
-                    d.cancel_google(cx);
+                if d.waiting_oauth.is_some() {
+                    d.cancel_oauth(cx);
                     if answer == Answer::Failed {
                         d.error = Some(t(cx, keys::auth::errors::BROWSER_FAILED));
                     }
@@ -366,11 +376,11 @@ impl AuthDialog {
         .detach();
     }
 
-    pub fn cancel_google(&mut self, cx: &mut Context<Self>) {
+    pub fn cancel_oauth(&mut self, cx: &mut Context<Self>) {
         if let Some(svc) = cx.try_global::<Service>() {
             svc.inner.cancel_oauth();
         }
-        self.waiting_oauth = false;
+        self.waiting_oauth = None;
         self.error = None;
         cx.notify();
     }
@@ -397,6 +407,12 @@ impl AuthDialog {
         let email_val = self.email.read(cx).text().trim().to_string();
         if email_val.is_empty() {
             self.error = Some(t(cx, keys::auth::errors::SEND_CODE_FAILED));
+            cx.notify();
+            return;
+        }
+        // The service does not say that it mailed nothing.
+        if !is_address(&email_val) {
+            self.error = Some(t(cx, keys::auth::errors::INVALID_EMAIL));
             cx.notify();
             return;
         }
@@ -607,6 +623,19 @@ impl AuthDialog {
             {
                 self.verify_from(AuthMode::SignIn, cx);
             }
+            // The code was right, the password just chosen is not the
+            // account's: the address had one before. The service does not say
+            // so when registering; the code showed whose address it is.
+            Err(err)
+                if step == AuthStep::Verify
+                    && self.verify_from == AuthMode::SignUp
+                    && err.code == AccountErrorCode::InvalidCredentials =>
+            {
+                self.set_mode(AuthMode::SignIn, cx);
+                self.password.update(cx, |field, cx| field.set_text("", cx));
+                self.error = Some(t(cx, keys::auth::errors::EMAIL_TAKEN));
+                cx.notify();
+            }
             Err(err) => {
                 self.error = Some(map_auth_error(&err, step, cx));
                 cx.notify();
@@ -638,7 +667,8 @@ impl AuthDialog {
     }
 
     /// At the last step: closes once a sync has finished since the sign-in,
-    /// turns to 「同步没有完成」 when one failed.
+    /// turns to 「同步没有完成」 when one failed, and back when the books come
+    /// down again.
     fn check_sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(step) = self.syncing else {
             return;
@@ -655,12 +685,9 @@ impl AuthDialog {
             && (st.init_failed
                 || (st.connected
                     && (st.retrying || st.offline || st.quota_blocked || st.reauth_required)));
-        if failed && !step.failed {
-            self.syncing = Some(SyncingStep {
-                failed: true,
-                ..step
-            });
-        }
+        // Books coming down again after a failure: back to how far they are.
+        let failed = failed || (step.failed && st.restore.is_none());
+        self.syncing = Some(SyncingStep { failed, ..step });
         cx.notify();
     }
 
@@ -673,6 +700,19 @@ impl AuthDialog {
         dr_shell::sync::sync_now(cx);
         cx.notify();
     }
+}
+
+/// Whether `text` could be an email address at all: something, an `@`, and a
+/// domain with a dot in it. The service decides.
+fn is_address(text: &str) -> bool {
+    let Some((name, domain)) = text.split_once('@') else {
+        return false;
+    };
+    !name.is_empty()
+        && !domain.contains('@')
+        && !text.contains(char::is_whitespace)
+        && domain.split('.').count() > 1
+        && domain.split('.').all(|part| !part.is_empty())
 }
 
 /// Which request of the dialog failed: it picks the sentence for a failure
@@ -713,6 +753,9 @@ pub(crate) fn map_auth_error(err: &AccountError, step: AuthStep, cx: &App) -> Sh
             e::OAUTH_FAILED
         }
         AccountErrorCode::InvalidCredentials => e::SIGN_IN_CHECK,
+        AccountErrorCode::InvalidEmail => e::INVALID_EMAIL,
+        AccountErrorCode::EmailAlreadyExists => e::EMAIL_TAKEN,
+        AccountErrorCode::PasswordTooShort => keys::auth::new_password::WRONG_LENGTH,
         AccountErrorCode::InvalidOtp | AccountErrorCode::OtpExpired => match step {
             AuthStep::Reset => keys::auth::forgot::RESET_FAILED,
             _ => e::VERIFY_FAILED,
@@ -767,7 +810,7 @@ impl AuthDialog {
             .flex_col()
             .gap(px(space::S3));
         if step.failed {
-            body = body.child(line(t(cx, keys::settings::hosted::RETRYING)));
+            body = body.child(line(dr_shell::sync::status(cx).not_done_line(cx)));
         } else {
             body = body.child(line(t(cx, sy::DETAIL)));
             if let Some(progress) = dr_shell::sync::status(cx).restore {
@@ -846,10 +889,10 @@ impl Render for AuthDialog {
         };
         let title = t(cx, title_key);
         let email_text = self.email.read(cx).text();
-        let google_enabled = self.waiting_oauth
-            || cx
-                .try_global::<Service>()
-                .is_some_and(|svc| svc.state.providers.google);
+        let mut ways_in = crate::ways_in(cx);
+        if let Some(waiting) = self.waiting_oauth.filter(|p| !ways_in.contains(p)) {
+            ways_in.push(waiting);
+        }
 
         let field_block = |label_text: SharedString, field: Entity<TextField>| {
             div()
@@ -868,16 +911,13 @@ impl Render for AuthDialog {
 
         let mut body = div().flex().flex_col().gap(px(space::S4));
 
-        if matches!(self.mode, AuthMode::SignIn | AuthMode::SignUp) && google_enabled {
-            let google_label = if self.waiting_oauth {
-                t(cx, soc::WAITING)
-            } else {
-                tf(cx, soc::CONTINUE_WITH, &[("provider", &"Google")])
-            };
-            let e_google = entity.clone();
-            let e_cancel_oauth = entity.clone();
-            body = body
-                .child(
+        if matches!(self.mode, AuthMode::SignIn | AuthMode::SignUp) && !ways_in.is_empty() {
+            let mut rows = div().flex().flex_col().gap(px(space::S2));
+            for provider in ways_in {
+                let waiting = self.waiting_oauth == Some(provider);
+                let start = entity.clone();
+                let cancel = entity.clone();
+                rows = rows.child(
                     div()
                         .flex()
                         .flex_row()
@@ -885,32 +925,32 @@ impl Render for AuthDialog {
                         .gap(px(space::S2))
                         .child(
                             div().flex_1().child(
-                                Button::new("auth-google", google_label)
-                                    .disabled(self.busy || self.waiting_oauth)
-                                    .busy(self.waiting_oauth)
+                                crate::way_in(WAYS_IN[provider as usize], provider, waiting, cx)
+                                    .disabled(self.busy || self.waiting_oauth.is_some())
                                     .on_click(move |_, _, cx| {
-                                        e_google.update(cx, |d, cx| d.start_google(cx))
+                                        start.update(cx, |d, cx| d.start_oauth(provider, cx))
                                     }),
                             ),
                         )
-                        .when(self.waiting_oauth, |el| {
+                        .when(waiting, |el| {
                             el.child(
-                                Button::new("auth-google-cancel", t(cx, keys::common::CANCEL))
+                                Button::new("auth-browser-cancel", t(cx, keys::common::CANCEL))
                                     .text()
                                     .small()
                                     .on_click(move |_, _, cx| {
-                                        e_cancel_oauth.update(cx, |d, cx| d.cancel_google(cx))
+                                        cancel.update(cx, |d, cx| d.cancel_oauth(cx))
                                     }),
                             )
                         }),
-                )
-                .child(
-                    div()
-                        .font_role(Role::Index)
-                        .type_px(s.caption, s.line_caption)
-                        .text_color(p.muted().solid())
-                        .child(t(cx, soc::OR)),
                 );
+            }
+            body = body.child(rows).child(
+                div()
+                    .font_role(Role::Index)
+                    .type_px(s.caption, s.line_caption)
+                    .text_color(p.muted().solid())
+                    .child(t(cx, soc::OR)),
+            );
         }
 
         match self.mode {
@@ -1223,7 +1263,7 @@ impl Render for AuthDialog {
         let reset_done = self.reset_done;
         let submit_btn = Button::new("auth-submit", primary_label)
             .primary()
-            .disabled(self.busy || self.waiting_oauth)
+            .disabled(self.busy || self.waiting_oauth.is_some())
             .busy(self.busy)
             .on_click(move |_, window, cx| {
                 e_submit.update(cx, |d, cx| {
@@ -1281,6 +1321,24 @@ mod tests {
                 cx,
             );
             crate::init(crate::Service::with_service(svc), cx);
+        });
+    }
+
+    /// The service says these in English only.
+    #[gpui::test]
+    fn what_is_wrong_with_an_email_is_said_in_the_authors_language(cx: &mut TestAppContext) {
+        let (server, dir) = (FakeAuthServer::start(), TempDir::new().expect("tempdir"));
+        start(service(&server, &dir), cx);
+        cx.update(|cx| {
+            use keys::auth::errors as e;
+            for (code, key) in [
+                (AccountErrorCode::InvalidEmail, e::INVALID_EMAIL),
+                (AccountErrorCode::EmailAlreadyExists, e::EMAIL_TAKEN),
+            ] {
+                let mut error = AccountError::new(code, "refused");
+                error.server_message = Some("In the service's words".into());
+                assert_eq!(map_auth_error(&error, AuthStep::SignUp, cx), t(cx, key));
+            }
         });
     }
 
@@ -1533,6 +1591,74 @@ mod tests {
         assert!(server.last_otp_for(address).is_some());
     }
 
+    /// X-r4p-14: what is wrong with the address is said in the author's
+    /// language wherever one is typed, and an address that has an account
+    /// already leads back to signing in, once its code showed whose it is:
+    /// the service does not say so when registering.
+    #[gpui::test]
+    fn registering_an_address_again_leads_to_signing_in(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        let server = FakeAuthServer::start();
+        let tmp = TempDir::new().expect("tempdir");
+        start(service(&server, &tmp), cx);
+        server.verify_without_session();
+        let (window, mut vcx, _) = open(cx);
+        let taken = "again@example.test";
+        let fill = |vcx: &mut VisualTestContext, mode: AuthMode, email: &str, password: &str| {
+            window
+                .update(vcx, |d, window, cx| {
+                    d.set_mode(mode, cx);
+                    for (field, words) in [
+                        (&d.pen_name, "林昭"),
+                        (&d.email, email),
+                        (&d.password, password),
+                    ] {
+                        field.update(cx, |f, cx| f.set_text(words, cx));
+                    }
+                    d.submit(window, cx);
+                })
+                .expect("dialog");
+            settle(window, vcx);
+        };
+        let says = |vcx: &mut VisualTestContext, key: Key| vcx.update(|_, cx| Some(t(cx, key)));
+
+        let wrong = says(&mut vcx, keys::auth::errors::INVALID_EMAIL);
+        fill(&mut vcx, AuthMode::SignUp, "abc@@wrong", "correct-horse-1");
+        assert_eq!(error(window, &mut vcx), wrong);
+        for address in ["not-an-email", "a b@example.test", "me@example", "@x.test"] {
+            let asked = server.request_count();
+            fill(&mut vcx, AuthMode::ForgotPassword, address, "");
+            assert_eq!(error(window, &mut vcx), wrong, "{address}");
+            assert_eq!(server.request_count(), asked, "{address}");
+        }
+
+        // One account, and then the same address with another password.
+        for password in ["correct-horse-1", "another-horse-2"] {
+            fill(&mut vcx, AuthMode::SignUp, taken, password);
+            assert_eq!(error(window, &mut vcx), None);
+        }
+        let code = server.last_otp_for(taken).expect("a code");
+        window
+            .update(&mut vcx, |d, window, cx| {
+                assert_eq!(d.mode, AuthMode::VerifyEmail);
+                d.otp.update(cx, |f, cx| f.set_text(code, cx));
+                d.submit(window, cx);
+            })
+            .expect("dialog");
+        settle(window, &mut vcx);
+        assert_eq!(
+            error(window, &mut vcx),
+            says(&mut vcx, keys::auth::errors::EMAIL_TAKEN)
+        );
+        window
+            .update(&mut vcx, |d, _, cx| {
+                assert_eq!(d.mode, AuthMode::SignIn);
+                assert_eq!(d.email.read(cx).text(), taken);
+                assert_eq!(d.password.read(cx).text(), "");
+            })
+            .expect("dialog");
+    }
+
     /// Runs until the dialog's request is answered.
     pub(super) fn settle(window: WindowHandle<AuthDialog>, vcx: &mut VisualTestContext) {
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
@@ -1691,20 +1817,23 @@ mod tests {
         let tmp = TempDir::new().expect("tempdir");
         start(service(&server, &tmp), cx);
         let (window, mut vcx, closed) = open(cx);
-        for (error_param, key) in [
-            ("access_denied", keys::auth::errors::OAUTH_CANCELLED),
+        use OAuthProvider::{Apple, Google};
+        for (provider, error_param, key) in [
+            (Google, "access_denied", keys::auth::errors::OAUTH_CANCELLED),
+            (Apple, "access_denied", keys::auth::errors::OAUTH_CANCELLED),
             (
+                Google,
                 "account_not_linked",
                 keys::auth::errors::OAUTH_ACCOUNT_NOT_LINKED,
             ),
-            ("expired", keys::auth::errors::OAUTH_EXPIRED),
+            (Apple, "expired", keys::auth::errors::OAUTH_EXPIRED),
         ] {
             window
-                .update(&mut vcx, |d, _, cx| d.start_google(cx))
+                .update(&mut vcx, |d, _, cx| d.start_oauth(provider, cx))
                 .expect("dialog");
             assert!(
                 window
-                    .update(&mut vcx, |d, _, _| d.waiting_oauth)
+                    .update(&mut vcx, |d, _, _| d.waiting_oauth.is_some())
                     .expect("dialog")
             );
             vcx.update(|_, cx| {
@@ -1715,7 +1844,7 @@ mod tests {
             });
             let deadline = std::time::Instant::now() + Duration::from_secs(5);
             while window
-                .update(&mut vcx, |d, _, _| d.waiting_oauth)
+                .update(&mut vcx, |d, _, _| d.waiting_oauth.is_some())
                 .expect("dialog")
             {
                 assert!(std::time::Instant::now() < deadline, "timed out");
@@ -1755,18 +1884,19 @@ mod tests {
             );
         });
         let (window, mut vcx, closed) = open(cx);
-        let mut ends = |answer: Answer, error_key: Option<Key>| {
+        let mut ends = |provider: OAuthProvider, answer: Answer, error_key: Option<Key>| {
             window
-                .update(&mut vcx, |d, _, cx| d.start_google(cx))
+                .update(&mut vcx, |d, _, cx| d.start_oauth(provider, cx))
                 .expect("dialog");
             let waiting = |vcx: &mut _| {
                 window
-                    .update(vcx, |d, _, _| d.waiting_oauth)
+                    .update(vcx, |d, _, _| d.waiting_oauth.is_some())
                     .expect("dialog")
             };
             assert!(waiting(&mut vcx));
             let (page, answers) = up.borrow_mut().pop().expect("the page is up");
-            assert!(page.contains("/api/auth/oauth-redirect/google?"), "{page}");
+            let asked = format!("/api/auth/oauth-redirect/{}?", provider.id());
+            assert!(page.contains(&asked), "{page}");
             answers.send(answer).expect("the dialog waits for it");
             let deadline = std::time::Instant::now() + Duration::from_secs(5);
             vcx.run_until_parked();
@@ -1778,12 +1908,19 @@ mod tests {
             let expected = error_key.map(|key| vcx.update(|_, cx| t(cx, key)));
             assert_eq!(error(window, &mut vcx), expected);
         };
-        ends(Answer::Closed, None);
-        ends(Answer::Failed, Some(keys::auth::errors::BROWSER_FAILED));
-        ends(
-            Answer::Came("drifting://auth/callback?error=access_denied&state=synthetic".into()),
-            Some(keys::auth::errors::OAUTH_CANCELLED),
-        );
+        for provider in OAuthProvider::ALL {
+            ends(provider, Answer::Closed, None);
+            ends(
+                provider,
+                Answer::Failed,
+                Some(keys::auth::errors::BROWSER_FAILED),
+            );
+            ends(
+                provider,
+                Answer::Came("drifting://auth/callback?error=access_denied&state=synthetic".into()),
+                Some(keys::auth::errors::OAUTH_CANCELLED),
+            );
+        }
         assert!(!closed.get());
         assert!(cx.opened_url().is_none());
     }
@@ -1848,6 +1985,29 @@ mod tests {
         vcx.run_until_parked();
         assert_eq!(sync_now.get(), 1);
         assert!(vcx.debug_bounds("auth-sync-retry").is_none());
+        assert!(!closed.get());
+
+        // That one fails too; another begins by itself, and nothing has come
+        // of it yet.
+        let mut tell = |change: fn(&mut dr_shell::sync::SyncUiStatus)| {
+            change(&mut status.borrow_mut());
+            vcx.update(|_, cx| dr_shell::sync::notify_status_changed(cx));
+            vcx.run_until_parked();
+            vcx.debug_bounds("auth-sync-retry").is_some()
+        };
+        assert!(tell(|st| {
+            st.offline = true;
+            st.restore = None;
+        }));
+        assert!(tell(|st| st.syncing = true));
+        // The books come down again: back to how far they are.
+        assert!(!tell(|st| {
+            st.offline = false;
+            st.restore = Some(dr_shell::sync::RestoreProgress {
+                done_bytes: 2 << 20,
+                total_bytes: 4 << 20,
+            });
+        }));
         assert!(!closed.get());
 
         // The retry finished.

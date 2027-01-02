@@ -839,7 +839,7 @@ impl ReviewView {
 
     /// What the list has, in its order: of each entry its comments, then its
     /// checklists' items, folded away or not.
-    fn phone_listed(&self) -> Vec<CommentInfo> {
+    fn phone_listed(&self) -> Vec<Arc<CommentInfo>> {
         let fold_tasks = self.origin_filter != OriginFilter::Task;
         (self.shown_groups().into_iter())
             .flat_map(|group| {
@@ -1054,7 +1054,7 @@ impl ReviewView {
                 // goes on showing it until it is gone.
                 let item = listed.iter().find(|c| c.id == id).cloned().or_else(|| {
                     let state = self.v3.as_ref()?;
-                    state.snapshot.item(&id).map(|i| i.card())
+                    state.snapshot.item(&id).map(|i| Arc::new(i.card()))
                 });
                 if let Some(item) = item {
                     pages.push(self.phone_page(&item, ix == at, y, window, cx));

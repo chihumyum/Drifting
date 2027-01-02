@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 use dr_i18n::keys;
 use dr_shell::notifications::{Notifications, Source};
-use dr_shell::{strings::tf, t};
+use dr_shell::{Strings, strings::tf, t};
 use dr_workspace::{Lost, Rescued, Subscription, Workspace, WsEvent};
 use futures::StreamExt as _;
 use gpui::{App, Global, SharedString, Task};
@@ -67,7 +67,7 @@ fn tell(rescued: Vec<Rescued>, lost: Vec<Lost>, cx: &mut App) {
             .push(named(r.title, cx).to_string());
     }
     for ((from, home), titles) in told {
-        let (from, titles) = (named(from, cx), titles.join("、"));
+        let (from, titles) = (named(from, cx), Strings::get(cx).list(&titles));
         let text = match home {
             Some(home) => tf(
                 cx,
@@ -94,7 +94,7 @@ fn tell(rescued: Vec<Rescued>, lost: Vec<Lost>, cx: &mut App) {
         let text = tf(
             cx,
             keys::notifications::rescued::LOST,
-            &[("titles", &titles.join("、"))],
+            &[("titles", &Strings::get(cx).list(&titles))],
         );
         Notifications::post(Source::Sync, text, cx);
     }

@@ -13,6 +13,7 @@ use dr_app::{OpeningLibrary, library, open_workspace, probe};
 use dr_platform::crash::CrashConfig;
 use dr_platform::{DeepLinks, Identity};
 use dr_shell::{Services, SettingsFile, ShellInfo};
+use dr_ui::input::Takes;
 use gpui::{App, AppLifecyclePhase};
 
 use crate::system::Android;
@@ -110,10 +111,21 @@ fn run(android: AndroidApp) {
     activity::init_tls(&android);
     dr_platform::android::set_system(Android(android.clone()));
 
+    // The library must know when a phone's maker has copied the app and all it
+    // keeps to a new phone. This stays on the device (a salted digest of it is
+    // all that is kept).
+    if let Some(device) = activity::device_id(&android) {
+        dr_app::set_app_device_id(device);
+    }
     let opening = OpeningLibrary::start(dirs.as_ref(), VERSION);
     let deep_links = DeepLinks::new(platform.url_scheme);
     activity::follow_links(&android, deep_links.clone());
 
+    gpui_android::choose_keyboards(|said| match Takes::of(said) {
+        Takes::Words => gpui_android::Keyboard::Text,
+        Takes::Email => gpui_android::Keyboard::Email,
+        Takes::Code => gpui_android::Keyboard::Number,
+    });
     let app = gpui::Application::with_platform(gpui_android::current_platform(false))
         .with_assets(dr_ui::Assets::new());
     probe::platform_created();
@@ -177,14 +189,17 @@ fn tell_of_newer_versions(platform: &'static Identity, cx: &mut App) {
 
 /// Android may end an app it has put away at any moment and tells it nothing:
 /// the quit hooks never run. Every edit is on disk already (each commit is its
-/// own transaction); what waits for a pause is the open tabs and the settings
-/// file, so they are written when the app leaves the screen.
+/// own transaction); what waits for a pause (the day's words, a half-written
+/// comment, the open tabs, the settings file) is written as the app leaves
+/// the screen: when it is no longer in front, and when it is out of sight.
 fn save_when_put_away(cx: &mut App) {
     cx.on_app_lifecycle(|phase, cx| {
         log::info!("app lifecycle: {phase:?}");
-        if phase == AppLifecyclePhase::Background {
-            dr_shell::workspace::save_all_layouts(cx);
-            dr_shell::Settings::flush(cx);
+        if matches!(
+            phase,
+            AppLifecyclePhase::Inactive | AppLifecyclePhase::Background
+        ) {
+            dr_shell::quit::put_away(cx);
         }
     })
     .detach();

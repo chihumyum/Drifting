@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use dr_shell::{
     Services, Settings, SettingsFile, ShellInfo, Workspace as Shell,
     nav::{Open, Tab, Target},
-    pages::LeftPanel,
+    pages::{self, LeftPanel, ShelfPage},
     settings::registry,
     v3::{self, Rendered, sidebar::Sidebar},
     workspace::{CaptionLog, DOCK_NEW, DOCK_ROW, RightTab},
@@ -449,6 +449,47 @@ fn the_band_over_the_left_column_is_the_windows_but_its_buttons_are_their_own(
         },
         "the bare band over the left column"
     );
+}
+
+/// Settings covers the bands under it and has its own at the top of its
+/// content (X-w1-10), over a book and over the bookshelf; the way back at the
+/// top of its rail stays a button.
+#[gpui::test]
+fn the_window_moves_by_the_top_of_settings_too(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    cx.update(|_, cx| {
+        pages::set_shelf(cx, |_, _, cx| ShelfPage {
+            view: cx.new(|_| DummyPart).into(),
+            bell: None,
+        });
+    });
+    for shelf in [false, true] {
+        view.update_in(cx, |ws, window, cx| {
+            if shelf {
+                assert!(ws.show_shelf(window, cx));
+            }
+            ws.open_settings(window, cx);
+        });
+        pump(cx);
+        let before = caption(&view, cx);
+        let strip = bounds(cx, "settings-drag-strip");
+        assert_eq!(double_click(cx, strip.center()), [false, false]);
+        #[cfg(not(target_os = "windows"))]
+        {
+            let after = caption(&view, cx);
+            assert_eq!(after.presses, before.presses + 2, "shelf: {shelf}");
+            assert_eq!(after.double_clicks, before.double_clicks + 1);
+        }
+        #[cfg(target_os = "windows")]
+        let _ = before;
+        let back = bounds(cx, "settings-close");
+        assert!(back.right() <= strip.left(), "the way back is beside it");
+        cx.simulate_click(back.center(), Modifiers::none());
+        pump(cx);
+        assert!(view.read_with(cx, |ws, _| ws.settings.is_none()));
+        assert!(cx.debug_bounds("settings-drag-strip").is_none());
+    }
 }
 
 /// Whether `inner` lies wholly inside `outer` across.

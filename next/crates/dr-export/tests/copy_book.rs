@@ -75,6 +75,114 @@ fn a_book_arrives_whole_with_its_files_and_leaves_the_other_library_as_it_was() 
     assert_eq!(digest_v3(&to, new.as_str()).unwrap(), before);
 }
 
+/// AGT-064: what only this device remembers of a book (its Markdown folder, a renamed
+/// conversation, its history points) names its entries and documents. Every one of them had
+/// a new id in the other library, so all of that was lost.
+#[test]
+fn under_its_own_id_the_book_keeps_every_id_and_what_this_device_remembers_of_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (from, book) = with_book(&dir.path().join("from"));
+    let docs = |lib: &Library| -> Vec<String> {
+        let docs = lib.docs(Some(&book), None).unwrap();
+        docs.into_iter().map(|d| d.doc_id).collect()
+    };
+    let ids = docs(&from);
+    let prose = ids.iter().find(|id| id.starts_with("body:")).unwrap();
+    let head = from.load_copy(prose).unwrap().oplog_frontiers();
+    let kept = dr_store::history::LabelRetention::Kept;
+    for doc in [prose.as_str(), &format!("book:{book}")] {
+        from.label_at(doc, &head, "named", 1_000, kept).unwrap();
+    }
+    let note = |lib: &Library| format!("{{\"doc\":\"{prose}\",\"epoch\":\"{}\"}}", lib.epoch());
+    from.local_set("folder", &book, &note(&from), Some(&book))
+        .unwrap();
+    from.local_set("folder", "of no book", "left", None)
+        .unwrap();
+    from.local_set(
+        dr_workspace::sync::SYNC_STATE_SCOPE,
+        "seen",
+        "left",
+        Some(&book),
+    )
+    .unwrap();
+    from.agent_create_session("run", "conversation:synthetic", &book)
+        .unwrap();
+    from.agent_append_event(&dr_store::agent::AgentEventAppend {
+        session: "run".into(),
+        expected_seq: 0,
+        event_json: "{}".into(),
+    })
+    .unwrap();
+
+    let to = open(&dir.path().join("to"));
+    assert_ne!(from.epoch(), to.epoch());
+    let own = BookId::parse(&book).unwrap();
+    // Stopped right before the book document: nothing of it stays, and it comes whole.
+    let total = Cell::new(0);
+    copy_book(&from, &book, &open(&dir.path().join("whole")), &own, &|p| {
+        total.set(p.total);
+    })
+    .unwrap();
+    catch_unwind(AssertUnwindSafe(|| {
+        copy_book(&from, &book, &to, &own, &|p| {
+            assert!(p.done < p.total - 1, "the App stops here");
+        })
+    }))
+    .unwrap_err();
+    to.close().unwrap();
+    let to = open(&dir.path().join("to"));
+    assert!(!settle_copy(&to, &own).unwrap());
+    assert!(to.local_entries("folder", None).unwrap().is_empty());
+
+    copy_book(&from, &book, &to, &own, &|_| {}).unwrap();
+    assert_eq!(docs(&to), ids);
+    assert_eq!(
+        digest_v3(&to, &book).unwrap(),
+        digest_v3(&from, &book).unwrap()
+    );
+    for doc in [prose.as_str(), &format!("book:{book}")] {
+        let points = |lib: &Library| -> Vec<_> {
+            let points = lib.history(doc).unwrap();
+            points
+                .into_iter()
+                .filter(|p| p.keep)
+                .map(|p| (p.frontiers, p.label, p.ts))
+                .collect()
+        };
+        assert_eq!(points(&to), points(&from));
+        assert_eq!(points(&to).len(), 1);
+    }
+    let notes = to.local_entries("folder", None).unwrap();
+    assert_eq!(notes.len(), 1, "the book's own only");
+    assert_eq!(notes[0].value, note(&to));
+    assert!(
+        to.local_entries(dr_workspace::sync::SYNC_STATE_SCOPE, None)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(to.agent_sessions(Some(&book)).unwrap().len(), 1);
+    assert_eq!(to.agent_events("run", 0).unwrap().len(), 1);
+}
+
+/// One document of it is another book's there: all of its ids are new, as ever.
+#[test]
+fn where_an_id_of_it_is_taken_the_book_comes_with_new_ones() {
+    let dir = tempfile::tempdir().unwrap();
+    let (from, book) = with_book(&dir.path().join("from"));
+    let before = digest_v3(&from, &book).unwrap();
+    let ids = from.docs(Some(&book), None).unwrap();
+    let prose = ids.iter().find(|d| d.doc_id.starts_with("body:")).unwrap();
+    let to = open(&dir.path().join("to"));
+    let other = BookId::new_v7();
+    to.register(&prose.doc_id, &prose.kind, Some(other.as_str()))
+        .unwrap();
+    let own = BookId::parse(&book).unwrap();
+    copy_book(&from, &book, &to, &own, &|_| {}).unwrap();
+    assert_eq!(digest_v3(&to, &book).unwrap(), before);
+    let info = to.doc_info(&prose.doc_id).unwrap().unwrap();
+    assert_eq!(info.book_id.as_deref(), Some(other.as_str()));
+}
+
 #[test]
 fn a_file_that_was_gone_already_does_not_keep_the_book_behind() {
     let dir = tempfile::tempdir().unwrap();

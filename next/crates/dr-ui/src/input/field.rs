@@ -27,9 +27,9 @@ use gpui::{
     EntityInputHandler, EventEmitter, FocusHandle, Focusable, GlobalElementId, InspectorElementId,
     InteractiveElement, IntoElement, KeyBinding, LayoutId, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, PaintQuad, ParentElement, Pixels, Point, Render, ShapedLine,
-    SharedString, Style, Styled, Task, TextRun, TextStyle, TruncateFrom, UTF16Selection,
-    UnderlineStyle, Window, actions, div, fill, point, prelude::FluentBuilder as _, px, relative,
-    size,
+    SharedString, Style, Styled, Task, TextInputConfiguration, TextRun, TextStyle, TruncateFrom,
+    UTF16Selection, UnderlineStyle, Window, actions, div, fill, point, prelude::FluentBuilder as _,
+    px, relative, size,
 };
 
 use crate::{
@@ -45,6 +45,7 @@ use gpui_ime::{Change, LineComposer, Told};
 
 use super::hint::Hint;
 use super::ime::{self, EditHistory, EditKind, EditSnapshot, Graphemes};
+use super::takes::Takes;
 
 actions!(
     dr_text_field,
@@ -192,6 +193,7 @@ pub struct TextField {
     mono: bool,
     bare: bool,
     secure: bool,
+    takes: Takes,
     kept: Option<String>,
     trailing: Option<crate::components::Build>,
     last_layout: Option<ShapedLine>,
@@ -249,6 +251,7 @@ impl TextField {
             mono: false,
             bare: false,
             secure: false,
+            takes: Takes::default(),
             kept: None,
             trailing: None,
             last_layout: None,
@@ -285,6 +288,12 @@ impl TextField {
     /// Nothing else about it changes, and nothing at all off a phone.
     pub fn tall(mut self) -> Self {
         self.tall = true;
+        self
+    }
+
+    /// Which keyboard a phone brings up for it.
+    pub fn takes(mut self, takes: Takes) -> Self {
+        self.takes = takes;
         self
     }
 
@@ -915,6 +924,14 @@ impl super::menu::Field for TextField {
 }
 
 impl EntityInputHandler for TextField {
+    fn text_input_configuration(
+        &mut self,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> TextInputConfiguration {
+        self.takes.configuration()
+    }
+
     fn text_for_range(
         &mut self,
         range16: Range<usize>,
@@ -1368,8 +1385,10 @@ impl gpui::Element for LineElement {
             scroll = cursor_x;
         }
         // A phone's lines are short: one nobody writes in is read from its
-        // beginning, wherever its caret was left.
-        if !self.focused && crate::touch::is_phone(cx) {
+        // beginning, wherever its caret was left, and shows no selection (on
+        // a phone that looks like a mark on the words, X-r5and-1).
+        let only_read = !self.focused && crate::touch::is_phone(cx);
+        if only_read {
             scroll = 0.0;
         }
         scroll = scroll.max(0.0);
@@ -1387,6 +1406,8 @@ impl gpui::Element for LineElement {
                 )
             });
             (None, caret)
+        } else if only_read {
+            (None, None)
         } else {
             (
                 Some(fill(

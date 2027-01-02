@@ -83,6 +83,9 @@ pub struct ChapterEditor {
     tasks: Vec<crate::todo::TaskItem>,
     /// The page around the text: its facts and the host's chrome (M03).
     pages: crate::page::Pages,
+    /// The changed book being read, and whether it changed again meanwhile.
+    following: Option<gpui::Task<()>>,
+    behind: bool,
     /// The pickers, automatic links and the selection bar.
     assist: Entity<crate::assist::Assist>,
     _assist_events: Subscription,
@@ -229,6 +232,8 @@ impl ChapterEditor {
             todos: Vec::new(),
             tasks: Vec::new(),
             pages: Default::default(),
+            following: None,
+            behind: false,
             assist,
             _assist_events: assist_events,
             decor,
@@ -306,9 +311,10 @@ impl ChapterEditor {
                 crate::assist::AssistEvent::InsertMaterial { material, .. } => {
                     this.insert_material(material, window, cx);
                 }
-                // The host shows the row (dr-view-page).
-                // The page host writes the switch (`dr-view-page`).
+                // The host shows the row, or says that it was not stored, and
+                // writes the switch (`dr-view-page`).
                 crate::assist::AssistEvent::RelationPlaced { .. }
+                | crate::assist::AssistEvent::RelationNotPlaced
                 | crate::assist::AssistEvent::AutoLink { .. } => {}
             },
         );
@@ -498,15 +504,9 @@ impl ChapterEditor {
             if let Some(embeds) = &self.embeds {
                 embeds.book_changed(cx);
             }
-            let shortcuts = crate::v3::uses_note_shortcuts(&self.ws, &self.book, &self.doc_id);
-            self.extension.set_note(shortcuts);
-            self.editor
-                .update(cx, |e, _| e.set_list_shortcuts(shortcuts));
             self.extension.invalidate();
             self.assist.update(cx, |a, cx| a.invalidate_names(cx));
-            if self.pages.has_chrome() {
-                self.refresh_page(cx);
-            }
+            self.follow_book(cx);
             cx.notify();
         }
         for notice in notices {
@@ -525,6 +525,41 @@ impl ChapterEditor {
             }
             self.update_todos(cx);
         }
+    }
+
+    /// What the changed book says of this page. Read off the main thread:
+    /// every column reads the book again when it changes, and a read here
+    /// waited its turn behind theirs with the window standing still (RMS-025:
+    /// a second at each list item left, in a book with 1700 comments).
+    fn follow_book(&mut self, cx: &mut Context<Self>) {
+        if self.following.is_some() {
+            self.behind = true;
+            return;
+        }
+        let (ws, book, doc) = (self.ws.clone(), self.book.clone(), self.doc_id.clone());
+        let chrome = self.pages.has_chrome();
+        let read = cx.background_spawn(async move {
+            let shortcuts = crate::v3::uses_note_shortcuts(&ws, &book, &doc);
+            let infos = chrome.then(|| crate::page::read(&ws, &book, std::slice::from_ref(&doc)));
+            (shortcuts, infos)
+        });
+        self.following = Some(cx.spawn(async move |this, cx| {
+            let (shortcuts, infos) = read.await;
+            this.update(cx, |this, cx| {
+                this.following = None;
+                this.extension.set_note(shortcuts);
+                this.editor
+                    .update(cx, |e, _| e.set_list_shortcuts(shortcuts));
+                if let Some(infos) = infos {
+                    this.pages.take(infos, &this.editor, cx);
+                }
+                cx.notify();
+                if std::mem::take(&mut this.behind) {
+                    this.follow_book(cx);
+                }
+            })
+            .ok();
+        }));
     }
 
     fn on_editor(&mut self, event: &EditorEvent, cx: &mut Context<Self>) {

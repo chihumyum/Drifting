@@ -13,11 +13,17 @@ mod browser;
 #[cfg(target_os = "ios")]
 mod files;
 #[cfg(target_os = "ios")]
+mod first_frame;
+#[cfg(target_os = "ios")]
 mod frame_rate;
+#[cfg(target_os = "ios")]
+mod keyboard;
 #[cfg(target_os = "ios")]
 mod pinch;
 #[cfg(target_os = "ios")]
 mod text_menu;
+#[cfg(target_os = "ios")]
+mod window_controls;
 
 #[cfg(target_os = "ios")]
 fn main() {

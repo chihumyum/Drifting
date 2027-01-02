@@ -257,7 +257,7 @@ pub fn choose(
     cx: &mut App,
 ) -> Answer<Chosen> {
     let Some(installed) = installed(cx) else {
-        let asked = cx.prompt_for_paths(options);
+        let asked = cx.prompt_for_paths(one_kind(options, cx.can_select_mixed_files_and_dirs()));
         return asked
             .map(|answer| answer.map(|answer| Ok(answer?.map(Chosen::from))))
             .boxed_local();
@@ -283,6 +283,14 @@ pub fn choose(
         })))
     }
     .boxed_local()
+}
+
+/// Windows' panel takes files or folders, never both, and asked for both it
+/// takes folders (X-w1-4: no `.zip` could be chosen). It is asked for files
+/// then, so a view that reads a folder too reads it from a file chosen in it.
+fn one_kind(mut options: PathPromptOptions, mixed: bool) -> PathPromptOptions {
+    options.directories &= mixed || !options.files;
+    options
 }
 
 /// [`App::prompt_for_new_path`]; a phone asks nothing yet, and hands the
@@ -395,6 +403,29 @@ mod tests {
         multiple: false,
         prompt: None,
     };
+
+    /// X-w1-4: where the panel takes one kind, asked for both it is asked for
+    /// files; a folder alone stays a folder.
+    #[test]
+    fn a_panel_of_one_kind_is_asked_for_files() {
+        let asked = |files, directories, mixed| {
+            let options = one_kind(
+                PathPromptOptions {
+                    files,
+                    directories,
+                    ..ONE_FILE
+                },
+                mixed,
+            );
+            (options.files, options.directories)
+        };
+        assert_eq!(asked(true, true, true), (true, true));
+        assert_eq!(asked(true, true, false), (true, false));
+        for mixed in [false, true] {
+            assert_eq!(asked(false, true, mixed), (false, true));
+            assert_eq!(asked(true, false, mixed), (true, false));
+        }
+    }
 
     /// Stands in for a phone's sheets: chooses `picks` (name, contents),
     /// and keeps what it was asked and handed.

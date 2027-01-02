@@ -364,3 +364,74 @@ fn a_picture_without_room_is_not_called_a_broken_one(cx: &mut TestAppContext) {
         "with room again it comes in"
     );
 }
+
+/// RMS-030: a file copied in the Finder and pasted comes in as the file, a
+/// phone's HEIC as any other picture; one the library does not take is said
+/// to be so. Neither leaves its path on this computer in the manuscript, and
+/// what is refused takes no selection with it. (A HEIC is decoded by the
+/// system, so this runs on macOS.)
+#[cfg(target_os = "macos")]
+#[gpui::test]
+fn a_copied_file_is_pasted_as_itself_and_never_as_its_path(cx: &mut TestAppContext) {
+    use dr_editor::links::Refused;
+    use gpui_prose::input::actions::Paste;
+    let e = env();
+    let doc = chapter(&e, "雾起", "正文");
+    let (view, mut cx) = open(cx, &e, &doc);
+    let cx = &mut cx;
+    let said = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let seen = said.clone();
+    cx.update(|_, cx| {
+        dr_view_page::init(cx);
+        dr_editor::links::set_clipboard_refusal(cx, move |what, _| seen.borrow_mut().push(what));
+    });
+    let (photo, letter) = (
+        e._dir.path().join("手机.heic"),
+        e._dir.path().join("信.docx"),
+    );
+    std::fs::write(&photo, dr_testkit::media::HEIC).unwrap();
+    std::fs::write(&letter, b"a document").unwrap();
+    let editor = view.read_with(cx, |v, _| v.editor().clone());
+    let text = |cx: &mut VisualTestContext| {
+        editor.read_with(cx, |ed, _| {
+            let doc = &ed.book().chapters[0].doc;
+            (0..doc.visible_lines())
+                .map(|l| doc.line(l).text.to_string())
+                .collect::<Vec<_>>()
+        })
+    };
+    let paste = |cx: &mut VisualTestContext, path: &std::path::Path| {
+        cx.write_to_clipboard(gpui::ClipboardItem {
+            entries: vec![gpui::ClipboardEntry::ExternalPaths(gpui::ExternalPaths(
+                vec![path.to_owned()].into(),
+            ))],
+        });
+        cx.dispatch_action(Paste);
+        draw(cx);
+        draw(cx);
+    };
+    view.update_in(cx, |v, window, cx| v.focus_body(window, cx));
+    editor.update_in(cx, |ed, window, cx| ed.select(0, 0..2, window, cx));
+    draw(cx);
+
+    paste(cx, &letter);
+    assert_eq!(text(cx), ["正文"]);
+    assert_eq!(*said.borrow(), [Refused::File]);
+
+    editor.update_in(cx, |ed, window, cx| ed.select(0, 2..2, window, cx));
+    draw(cx);
+    paste(cx, &photo);
+    wait_for(cx, |cx| text(cx).iter().any(|l| l.contains('\u{FFFC}')));
+    assert!(
+        text(cx).iter().all(|l| !l.contains("heic")),
+        "{:?}",
+        text(cx)
+    );
+    assert_eq!(said.borrow().len(), 1);
+    let files = out(
+        &e.ws,
+        "asset.list",
+        json!({"book": e.book, "trashed": false}),
+    );
+    assert_eq!(files.as_array().unwrap().len(), 1);
+}

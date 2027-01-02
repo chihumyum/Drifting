@@ -6,6 +6,7 @@ use std::time::SystemTime;
 use dr_i18n::keys;
 use gpui::App;
 
+use crate::backup::{book_names, few, names_of};
 use crate::book::start_dir;
 use crate::dialog::{State, TransferDialog};
 
@@ -40,7 +41,16 @@ pub fn export_all(cx: &mut App) {
         let result = cx
             .background_executor()
             .spawn(async move {
-                dr_export::relational_markdown::export_all_to_zip(&lib, &path, SystemTime::now())
+                let out = dr_export::relational_markdown::export_all_to_zip(
+                    &lib,
+                    &path,
+                    SystemTime::now(),
+                )?;
+                let left_out = match out.unreadable.as_slice() {
+                    [] => Vec::new(),
+                    docs => names_of(&lib, docs, &book_names(&lib)),
+                };
+                Ok::<_, dr_export::ExportError>((out, left_out))
             })
             .await;
         if result.is_ok() && !cx.update(|cx| to.finish(cx)).await {
@@ -49,8 +59,18 @@ pub fn export_all(cx: &mut App) {
         }
         cx.update(|cx| {
             dialog.update(cx, |d, cx| match result {
-                Ok(summary) => {
-                    let text = d.i18n.fmt(k::EXPORT_DONE, &[("count", &summary.documents)]);
+                Ok((summary, left_out)) => {
+                    let mut text = d.i18n.fmt(k::EXPORT_DONE, &[("count", &summary.documents)]);
+                    if !left_out.is_empty() {
+                        text.push('\n');
+                        text.push_str(&d.i18n.fmt(
+                            keys::all_projects::transfer::UNREADABLE,
+                            &[
+                                ("count", &left_out.len()),
+                                ("names", &few(&left_out, &d.i18n)),
+                            ],
+                        ));
+                    }
                     d.set(
                         State::Done {
                             title: k::EXPORT_ALL,

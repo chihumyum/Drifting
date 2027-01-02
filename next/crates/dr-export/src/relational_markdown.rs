@@ -15,7 +15,7 @@ use dr_model::id::{BodyDocId, BookId};
 use dr_model::kind::{EntityKind, ListKind};
 use dr_model::prose::{LINE_BREAK, OBJECT_CHAR};
 use dr_model::v3::{Entry, EntryTemplate, FieldType, FieldValue, ModuleKind};
-use dr_store::OpenDoc;
+use dr_store::{OpenDoc, StoreError};
 use dr_workspace::Workspace;
 use serde_json::json;
 use zip::write::SimpleFileOptions;
@@ -30,6 +30,8 @@ pub struct RelationalMarkdownSummary {
     pub books: usize,
     pub documents: usize,
     pub bytes: u64,
+    /// The documents left out because what is stored of them is damaged.
+    pub unreadable: Vec<String>,
 }
 
 /// Suggested archive filename: `drifting-markdown-YYYY-MM-DD.zip`.
@@ -109,6 +111,8 @@ pub struct BuiltArchive {
     pub entries: Vec<(String, String)>,
     pub books: usize,
     pub documents: usize,
+    /// The documents left out because what is stored of them is damaged.
+    pub unreadable: Vec<String>,
 }
 
 /// Builds all UTF-8 archive entries `(relative_path, content)` for every live
@@ -120,6 +124,7 @@ pub fn build_entries(ws: &Workspace, now: SystemTime) -> Result<BuiltArchive> {
         .map_err(|e| ExportError::Invalid(e.to_string()))?;
 
     let mut books: Vec<(String, String)> = Vec::new();
+    let mut unreadable: Vec<String> = Vec::new();
     for info in docs {
         let Some(book_id) = info
             .book_id
@@ -131,8 +136,14 @@ pub fn build_entries(ws: &Workspace, now: SystemTime) -> Result<BuiltArchive> {
         let Ok(parsed_book_id) = BookId::parse(&book_id) else {
             continue;
         };
-        let Ok(handle) = ws.library().open_doc(&info.doc_id, OpenDoc::Existing) else {
-            continue;
+        let handle = match ws.library().open_doc(&info.doc_id, OpenDoc::Existing) {
+            Ok(handle) => handle,
+            Err(e) => {
+                if matches!(e, StoreError::Loro(_)) {
+                    unreadable.push(info.doc_id);
+                }
+                continue;
+            }
         };
         let meta = handle
             .read(move |raw| {
@@ -318,8 +329,12 @@ pub fn build_entries(ws: &Workspace, now: SystemTime) -> Result<BuiltArchive> {
                             DocId::Body(BodyDocId::new(entry.id.clone(), module.id.clone()));
                         let prose_doc_str = doc_id.to_string();
                         let paths = Arc::clone(&path_by_entry);
-                        if let Ok(prose_handle) =
-                            ws.library().open_doc(&prose_doc_str, OpenDoc::Existing)
+                        let prose = ws.library().open_doc(&prose_doc_str, OpenDoc::Existing);
+                        if matches!(prose, Err(StoreError::Loro(_))) {
+                            unreadable.push(prose_doc_str);
+                            sections.push("*This text could not be read and was left out.*".into());
+                        }
+                        if let Ok(prose_handle) = prose
                             && let Ok(Some(md)) = prose_handle.read(move |raw| {
                                 let borrowed = BorrowedProse::new(raw, &doc_id).ok()?;
                                 let view = borrowed.view();
@@ -386,7 +401,7 @@ pub fn build_entries(ws: &Workspace, now: SystemTime) -> Result<BuiltArchive> {
                 })
                 .filter_map(|c| {
                     let body = c.body.text.trim();
-                    (!body.is_empty()).then(|| format!("- [{:?}] {body}", c.status))
+                    (!body.is_empty()).then(|| format!("- [{}] {body}", c.status.as_str()))
                 })
                 .collect();
             if !entry_comments.is_empty() {
@@ -441,6 +456,7 @@ pub fn build_entries(ws: &Workspace, now: SystemTime) -> Result<BuiltArchive> {
         entries: all_entries,
         books: books.len(),
         documents: total_docs,
+        unreadable,
     })
 }
 
@@ -454,6 +470,7 @@ pub fn export_all_to_zip(
         entries,
         books,
         documents,
+        unreadable,
     } = build_entries(ws, now)?;
     let mut cursor = std::io::Cursor::new(Vec::<u8>::new());
     {
@@ -475,6 +492,7 @@ pub fn export_all_to_zip(
         books,
         documents,
         bytes: len,
+        unreadable,
     })
 }
 

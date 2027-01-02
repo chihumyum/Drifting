@@ -186,6 +186,7 @@ fn request(server: &str, base_url: &str) -> DriverRequest {
     config.route.local = Some(LocalRoute {
         server: server.into(),
         base_url: base_url.into(),
+        has_key: false,
     });
     config.system_prompt = "synthetic system".into();
     config.web_search = true;
