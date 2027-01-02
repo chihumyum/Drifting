@@ -5,7 +5,8 @@
 //! Store Connect is that the feature is not offered there. That answer is
 //! about the store, so the account's store decides, not where the phone is
 //! or what region its settings name; those only stand in until the store has
-//! ever answered (docs/rust-rewrite/phone-ios.md).
+//! ever answered. An account once seen elsewhere settles it: the Agent stays
+//! when the account goes back (docs/rust-rewrite/phone-ios.md).
 //!
 //! Every other platform has the Agent: nothing but the App Store asks.
 
@@ -22,6 +23,13 @@ pub fn has_agent(store: Option<&str>, region: Option<&str>) -> bool {
         Some(store) => !store.eq_ignore_ascii_case(MAINLAND),
         None => !region.is_some_and(|region| region.eq_ignore_ascii_case(MAINLAND_REGION)),
     }
+}
+
+/// Whether `kept`, the country the store named last, settles it: the app was
+/// in another country's store on this phone, and keeps the Agent from then
+/// on, whatever store the account is in later.
+pub fn settled(kept: Option<&str>) -> bool {
+    kept.is_some_and(|kept| has_agent(Some(kept), None))
 }
 
 /// What decides in this build.
@@ -113,6 +121,13 @@ mod tests {
     fn the_store_outweighs_the_phones_region() {
         assert!(has_agent(Some("USA"), Some("CN")));
         assert!(!has_agent(Some("CHN"), Some("US")));
+    }
+
+    #[test]
+    fn another_countrys_store_settles_it_and_mainland_chinas_does_not() {
+        assert!(settled(Some("USA")) && settled(Some("HKG")));
+        assert!(!settled(Some("CHN")));
+        assert!(!settled(None), "nothing heard yet");
     }
 
     #[test]
