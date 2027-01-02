@@ -255,9 +255,6 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !dr_ui::agent::shown(cx) {
-            return;
-        }
         self.exit_fill(window, cx);
         let reduce = self.reduce_motion(window, cx);
         self.right.set_open(true, reduce);
@@ -271,31 +268,10 @@ impl Workspace {
     /// Project Home; the Agent panel shows that card's conversation and
     /// Home stays as it is).
     pub fn reveal_companion(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !dr_ui::agent::shown(cx) {
-            return;
-        }
         self.exit_fill(window, cx);
         let reduce = self.reduce_motion(window, cx);
         self.right.set_open(true, reduce);
         self.right.panes.reveal(super::RightTab::Companion);
-        self.changed(cx);
-    }
-
-    /// The Agent went out of the app ([`dr_ui::agent`]): a half of the right
-    /// sidebar that showed it is back on 审阅.
-    pub(super) fn leave_the_agent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let gone = super::RightTab::Companion;
-        if dr_ui::agent::shown(cx) || !self.right.panes.panes.iter().any(|p| p.tab == gone) {
-            return;
-        }
-        if self.right_fill_tab() == gone {
-            self.exit_fill(window, cx);
-        }
-        for pane in &mut self.right.panes.panes {
-            if pane.tab == gone {
-                pane.tab = super::RightTab::Review;
-            }
-        }
         self.changed(cx);
     }
 

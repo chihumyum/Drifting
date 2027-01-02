@@ -1808,10 +1808,11 @@ fn the_editor_settings_show_the_phones_own_defaults(cx: &mut TestAppContext) {
     }
 }
 
-/// Where the app has no Agent (`dr_ui::agent`): no tab of it, no section of
-/// the settings that is its own, and a panel that stood on it is on 审阅.
+/// Where the app has no Agent (`dr_ui::agent`): its tab says why instead of
+/// holding it, at once when it goes while the tab is open, and the settings
+/// have no section that is its own.
 #[gpui::test]
-fn without_the_agent_neither_its_tab_nor_its_settings_are_there(cx: &mut TestAppContext) {
+fn without_the_agent_its_tab_says_why_and_its_settings_are_gone(cx: &mut TestAppContext) {
     use dr_shell::settings::registry::Section;
     let (_dir, lib, id) = seed();
     fill_settings(cx);
@@ -1824,14 +1825,12 @@ fn without_the_agent_neither_its_tab_nor_its_settings_are_there(cx: &mut TestApp
         })
     });
     pump(cx);
+    assert!(seen(cx, "agent-not-offered").is_none());
     cx.update(|_, cx| dr_ui::agent::set_shown(false, cx));
     pump(cx);
-    let tabs = view.read_with(cx, |ws, _| {
-        let panes = ws.right.panes.panes.iter();
-        panes.map(|pane| pane.tab).collect::<Vec<_>>()
-    });
-    assert_eq!(tabs, [RightTab::Review]);
-    cx.update(|_, cx| assert!(!RightTab::shown(cx).contains(&RightTab::Companion)));
+    assert!(seen(cx, "agent-not-offered").is_some());
+    let tab = view.read_with(cx, |ws, _| ws.right.panes.focused_tab());
+    assert_eq!(tab, RightTab::Companion);
 
     let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
     let sections = |cx: &mut VisualTestContext| {
@@ -1854,7 +1853,6 @@ fn without_the_agent_neither_its_tab_nor_its_settings_are_there(cx: &mut TestApp
         let its = matches!(section, Section::Models | Section::Agent | Section::Skill);
         assert_eq!(without[ix], with[ix] && !its, "{}", section.slug());
     }
-    cx.update(|_, cx| assert!(RightTab::shown(cx).contains(&RightTab::Companion)));
 }
 
 /// The sections other modules fill, each with an empty row of theirs.

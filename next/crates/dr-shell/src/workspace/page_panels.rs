@@ -116,7 +116,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(take) = pages::agent_images(cx).filter(|_| dr_ui::agent::shown(cx)) else {
+        let Some(take) = pages::agent_images(cx) else {
             return;
         };
         match self.nav.current().cloned() {

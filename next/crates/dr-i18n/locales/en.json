@@ -1241,6 +1241,7 @@
     "signIn": "Sign in again"
   },
   "phone": {
+    "agentNotOffered": "Due to local regulations, the Agent isn’t available in the China mainland App Store. It’s available when your App Store account is in another country or region.",
     "closeAllTabs": "Close All",
     "format": "Format",
     "hideKeyboard": "Hide keyboard",

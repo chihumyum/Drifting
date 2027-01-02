@@ -2,11 +2,11 @@
 //!
 //! It is, everywhere but in the iPhone app of someone whose App Store is
 //! mainland China's (`dr_platform::storefront`; docs/rust-rewrite/phone-ios.md,
-//! 「中国大陆区没有 Agent」). There nothing leads to it and nothing tells of
-//! it: whatever draws a way to it, or a setting of it, asks [`shown`]. What
-//! only a computer draws need not.
+//! 「中国大陆区没有 Agent」). There its tab in the right panel says why, and
+//! nothing else leads to it or tells of it: whatever draws a way to it, or a
+//! setting of it, asks [`shown`]. What only a computer draws need not.
 
-use gpui::{App, Context, Global, Subscription, Window};
+use gpui::{App, Global};
 
 struct Shown(bool);
 
@@ -26,15 +26,6 @@ pub fn set_shown(shown: bool, cx: &mut App) -> bool {
     cx.set_global(Shown(shown));
     cx.refresh_windows();
     true
-}
-
-/// Calls `changed` whenever the Agent comes or goes.
-pub fn observe_in<V: 'static>(
-    window: &Window,
-    cx: &mut Context<V>,
-    changed: impl FnMut(&mut V, &mut Window, &mut Context<V>) + 'static,
-) -> Subscription {
-    cx.observe_global_in::<Shown>(window, changed)
 }
 
 #[cfg(test)]

@@ -619,6 +619,7 @@
     "open": "前往下載"
   },
   "phone": {
+    "agentNotOffered": "因監管要求，中國大陸區 App Store 的版本不提供 Agent。App Store 帳號在其他國家或地區時可以使用。",
     "closeAllTabs": "全部關閉",
     "format": "格式",
     "hideKeyboard": "收起鍵盤",

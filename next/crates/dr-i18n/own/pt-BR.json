@@ -645,6 +645,7 @@
     "open": "Baixar"
   },
   "phone": {
+    "agentNotOffered": "Devido à regulamentação local, o Agent não está disponível na App Store da China continental. Ele fica disponível quando sua conta da App Store é de outro país ou região.",
     "closeAllTabs": "Fechar todas",
     "format": "Formatar",
     "hideKeyboard": "Ocultar teclado",

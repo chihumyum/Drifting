@@ -1225,6 +1225,7 @@
     "signIn": "다시 로그인"
   },
   "phone": {
+    "agentNotOffered": "현지 규정에 따라 중국 본토 App Store에서는 Agent를 사용할 수 없습니다. App Store 계정이 다른 국가나 지역이면 사용할 수 있습니다.",
     "closeAllTabs": "모두 닫기",
     "format": "서식",
     "hideKeyboard": "키보드 숨기기",

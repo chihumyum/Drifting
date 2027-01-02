@@ -613,6 +613,7 @@
     "open": "前往下载"
   },
   "phone": {
+    "agentNotOffered": "因监管要求，中国大陆区 App Store 的版本不提供 Agent。App Store 账号在其他国家或地区时可以使用。",
     "closeAllTabs": "全部关闭",
     "format": "格式",
     "hideKeyboard": "收起键盘",

@@ -26,7 +26,7 @@ use dr_i18n::{Key, keys};
 use dr_ui::{
     Theme, anim,
     components::{
-        Button, Layer as FloatLayer, PanelIconButton, Place, SandCell, Segmented,
+        Button, EmptyState, Layer as FloatLayer, PanelIconButton, Place, SandCell, Segmented,
         menu::{float_shadow, slab_edge},
         overlay, paper, scroll_x, scroll_y,
     },
@@ -91,16 +91,6 @@ impl RightTab {
         RightTab::Stats,
         RightTab::Companion,
     ];
-
-    /// The tabs there are in this app: 「Agent」, the last, only where the app
-    /// has one ([`dr_ui::agent`]).
-    pub fn shown(cx: &App) -> &'static [RightTab] {
-        const ALL: &[RightTab] = &RightTab::ORDER;
-        match dr_ui::agent::shown(cx) {
-            true => ALL,
-            false => ALL.split_last().expect("there are tabs").1,
-        }
-    }
 
     pub fn label(self) -> Key {
         match self {
@@ -175,9 +165,9 @@ pub(super) fn right_edge_tabs_width(ws: &Workspace, window: &Window, cx: &App) -
             .right
             .iter()
             .map(|tab| tab.label)
-            .chain(dr_ui::agent::shown(cx).then(|| RightTab::Companion.label()))
+            .chain([RightTab::Companion.label()])
             .collect(),
-        None => RightTab::shown(cx).iter().map(|t| t.label()).collect(),
+        None => RightTab::ORDER.iter().map(|t| t.label()).collect(),
     };
     tabs_width(&labels, window, cx)
 }
@@ -222,7 +212,7 @@ pub fn min_width(side: Side, split: bool, window: &Window, cx: &App) -> f32 {
         Side::Left if split => (chrome::CLUSTER_END + chrome::SPLIT_SLOT) * 2.0 + 1.0,
         Side::Left => chrome::CLUSTER_END + 2.0 * TOGGLE_GAP,
         Side::Right => {
-            let labels: Vec<Key> = RightTab::shown(cx).iter().map(|t| t.label()).collect();
+            let labels: Vec<Key> = RightTab::ORDER.iter().map(|t| t.label()).collect();
             let outer = tabs_width(&labels, window, cx) + 12.0 + RIGHT_TOGGLE_END + TOGGLE_GAP;
             match split {
                 false => outer,
@@ -631,9 +621,8 @@ pub(super) fn phone_right(
     }
     let tab = ws.right.panes.focused_tab();
     let pane = ws.right.panes.focused;
-    let order = RightTab::shown(cx);
-    let labels: Vec<SharedString> = order.iter().map(|tab| t(cx, tab.key())).collect();
-    let selected = order.iter().position(|t| *t == tab).unwrap_or(0);
+    let labels: Vec<SharedString> = RightTab::ORDER.iter().map(|tab| t(cx, tab.key())).collect();
+    let selected = RightTab::ORDER.iter().position(|t| *t == tab).unwrap_or(0);
     let scroll = window.use_keyed_state("phone-right-tabs", cx, |_, _| gpui::ScrollHandle::new());
     let scroll = scroll.read(cx).clone();
     let entity = cx.entity();
@@ -642,7 +631,7 @@ pub(super) fn phone_right(
         .text_size(theme.scale.body)
         .reveal_in(scroll.clone())
         .on_change(move |i, window, cx| {
-            let tab = order[i];
+            let tab = RightTab::ORDER[i];
             entity.update(cx, |ws, cx| {
                 if ws.right.panes.focused_tab() == tab {
                     return;
@@ -765,16 +754,13 @@ fn page_panes(
         return div();
     };
     let mut labels: Vec<SharedString> = panels.right.iter().map(|tab| t(cx, tab.label)).collect();
-    let has_agent = dr_ui::agent::shown(cx);
-    if has_agent {
-        labels.push(t(cx, RightTab::Companion.label()));
-    }
+    labels.push(t(cx, RightTab::Companion.label()));
     let slugs: Rc<Vec<SharedString>> = Rc::new(
         panels
             .right
             .iter()
             .map(|tab| tab.slug.clone())
-            .chain(has_agent.then(|| SharedString::new_static(AGENT_TAB)))
+            .chain([SharedString::new_static(AGENT_TAB)])
             .collect(),
     );
     let current = ws
@@ -843,7 +829,7 @@ fn page_panes(
     // The panel changes in place; only the Tab's glass block glides.
     let shown = slugs.get(selected).cloned().unwrap_or_default();
     let body = if shown.as_ref() == AGENT_TAB {
-        companion.map_or_else(|| div().into_any_element(), |c| c.body.into_any_element())
+        companion.map_or_else(|| no_agent(window, cx), |c| c.body.into_any_element())
     } else {
         panels
             .right
@@ -1064,8 +1050,7 @@ fn pane_divider(side: Side, draggable: bool, hairline: gpui::Hsla) -> AnyElement
 
 /// What a sidebar tab knows about itself.
 pub trait PanelTab: Sized + 'static {
-    /// The tabs of its row, in order.
-    fn order(cx: &App) -> &'static [Self];
+    const ORDER: &'static [Self];
     fn key(self) -> Key;
     fn slug(self) -> &'static str;
     fn click(
@@ -1092,9 +1077,7 @@ pub trait PanelTab: Sized + 'static {
 }
 
 impl PanelTab for RightTab {
-    fn order(cx: &App) -> &'static [Self] {
-        RightTab::shown(cx)
-    }
+    const ORDER: &'static [Self] = &RightTab::ORDER;
     fn key(self) -> Key {
         self.label()
     }
@@ -1237,9 +1220,9 @@ where
     let p = theme.palette;
     let side_slug = if side == Side::Left { "left" } else { "right" };
     let id = |name: &str| SharedString::from(format!("{side_slug}-{}-{name}", pane_slug(pane)));
-    let order = T::order(cx);
-    let labels: Vec<SharedString> = order.iter().map(|tab| t(cx, tab.key())).collect();
-    let selected = order.iter().position(|t| *t == tab).unwrap_or(0);
+    let labels: Vec<SharedString> = T::ORDER.iter().map(|tab| t(cx, tab.key())).collect();
+    let selected = T::ORDER.iter().position(|t| *t == tab).unwrap_or(0);
+    let order = T::ORDER;
     let entity = cx.entity();
     // Panel Tabs: the glass block glides to the chosen word on the push's
     // curve, as the left column's does (`Segmented::panel_tabs`); the panel
@@ -1277,7 +1260,7 @@ where
     let tabs = if side == Side::Left {
         crate::pages::anchor(crate::pages::anchors::LEFT_PANEL_TAB, tabs, cx)
     } else {
-        match order.iter().position(|tab| tab.slug() == "companion") {
+        match T::ORDER.iter().position(|tab| tab.slug() == "companion") {
             Some(agent) => tabs
                 .wrap_option(
                     agent,
@@ -1368,7 +1351,8 @@ fn meta(text: SharedString, theme: &Theme) -> gpui::Div {
 
 /// The 帮手 tab a module draws for `pane` ([`crate::pages::set_companion`]),
 /// made the first time the pane shows it (or images are handed to it,
-/// [`Workspace::give_agent_images`]), then kept.
+/// [`Workspace::give_agent_images`]), then kept. None where the app has no
+/// Agent ([`dr_ui::agent`]): the tab then says so ([`no_agent`]).
 pub(super) fn companion_panel(
     ws: &Workspace,
     pane: PaneId,
@@ -1385,6 +1369,24 @@ pub(super) fn companion_panel(
     let made = crate::pages::companion_for(cx.weak_entity(), window, cx);
     ws.companion.borrow_mut().insert(key, made.clone());
     made
+}
+
+/// What 「Agent」 holds without a panel of it: why there is none, where the
+/// app has none; else nothing.
+fn no_agent(window: &Window, cx: &App) -> AnyElement {
+    if dr_ui::agent::shown(cx) {
+        return div().size_full().into_any_element();
+    }
+    let pad = Theme::of(window, cx).density.rail().pad_x * 2.0;
+    div()
+        .debug_selector(|| "agent-not-offered".into())
+        .size_full()
+        .px(px(pad))
+        .child(EmptyState::new(
+            "agent-not-offered",
+            t(cx, keys::phone::AGENT_NOT_OFFERED),
+        ))
+        .into_any_element()
 }
 
 /// The 素材库 tab a module draws for `pane` ([`crate::pages::set_library`]),
@@ -2299,7 +2301,7 @@ fn right_body(
                 crate::pages::notify_companion_fill_width(&panel.body, fill_width, cx);
                 div().size_full().child(panel.body).into_any_element()
             }
-            None => div().size_full().into_any_element(),
+            None => no_agent(window, cx),
         },
         // RL: the module's panel, when the app has one.
         RightTab::Relations => match relations_panel(ws, pane, window, cx) {

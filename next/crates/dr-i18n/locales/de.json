@@ -1241,6 +1241,7 @@
     "signIn": "Erneut anmelden"
   },
   "phone": {
+    "agentNotOffered": "Aufgrund örtlicher Vorschriften ist der Agent im App Store für das chinesische Festland nicht verfügbar. Er ist verfügbar, wenn dein App-Store-Account in einem anderen Land oder einer anderen Region ist.",
     "closeAllTabs": "Alle schließen",
     "format": "Format",
     "hideKeyboard": "Tastatur ausblenden",

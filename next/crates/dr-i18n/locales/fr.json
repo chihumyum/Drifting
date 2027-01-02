@@ -1256,6 +1256,7 @@
     "signIn": "Se reconnecter"
   },
   "phone": {
+    "agentNotOffered": "En raison de la réglementation locale, l’Agent n’est pas disponible dans l’App Store de Chine continentale. Il l’est si votre compte App Store est dans un autre pays ou une autre région.",
     "closeAllTabs": "Tout fermer",
     "format": "Format",
     "hideKeyboard": "Masquer le clavier",

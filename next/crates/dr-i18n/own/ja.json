@@ -620,6 +620,7 @@
     "open": "ダウンロード"
   },
   "phone": {
+    "agentNotOffered": "現地の規制により、中国本土のApp StoreではAgentを利用できません。App Storeのアカウントがほかの国や地域の場合は利用できます。",
     "closeAllTabs": "すべて閉じる",
     "format": "書式",
     "hideKeyboard": "キーボードを閉じる",
