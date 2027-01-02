@@ -1172,6 +1172,7 @@ impl ProseEditor {
             self.redo_chapters.clear();
         }
         self.reveal_cursor();
+        self.scroll_to_caret_before_drawing(window);
         self.reset_blink(cx);
         window.notify_text_input_changed(&self.focus);
         self.written(chapter, cx);
@@ -1206,6 +1207,7 @@ impl ProseEditor {
     ) {
         self.pending_marks.clear();
         self.reveal_cursor();
+        self.scroll_to_caret_before_drawing(window);
         self.reset_blink(cx);
         window.notify_text_input_changed(&self.focus);
         cx.emit(EditorEvent::Edited { chapter });

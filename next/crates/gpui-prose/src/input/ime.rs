@@ -735,6 +735,7 @@ impl EntityInputHandler for ProseEditor {
         }
         self.keyboard_typed();
         self.autoscroll = true;
+        self.scroll_to_caret_before_drawing(window);
         self.reset_blink(cx);
         cx.notify();
         self.present_now(window);

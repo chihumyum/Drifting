@@ -392,6 +392,94 @@ fn a_held_paragraph_stays_in_view_while_the_page_settles(cx: &mut TestAppContext
 
 /// Typewriter scrolling in a page: the row clicked goes to the middle of the
 /// page, clear of the keyboard, a little each frame, and the page takes it.
+/// Enter with the caret right above the keyboard: the page goes up by the new
+/// row in the same frame. A frame that only has the row in it shows the text
+/// below pushed down, and the next one pulls it back up.
+#[gpui::test]
+fn a_new_row_at_the_keyboard_does_not_push_the_text_below_down_first(cx: &mut TestAppContext) {
+    let (editor, scroll, cx) = page(cx, true);
+    editor.update_in(cx, |e, window, cx| {
+        e.set_covered(px(40.), px(260.), window, cx)
+    });
+    scroll_to(&scroll, 2000., cx);
+    let line = painted(&editor, cx)
+        .iter()
+        .rev()
+        .find(|(_, top)| *top < HEIGHT - 260. - 60.)
+        .expect("a paragraph in view")
+        .0;
+    editor.update_in(cx, |e, window, cx| {
+        let doc = &e.book().chapters[0].doc;
+        let at = doc.line_start(line) + doc.line(line).chars;
+        e.select(0, at..at, window, cx);
+    });
+    draw(cx);
+    draw(cx);
+    let top = |editor: &Entity<ProseEditor>, line: usize, cx: &mut VisualTestContext| {
+        painted(editor, cx)
+            .iter()
+            .find(|(l, _)| *l == line)
+            .map(|(_, top)| *top)
+            .expect("painted")
+    };
+    enum Written {
+        Enter,
+        Text(&'static str),
+        Marked(&'static str),
+        Undo,
+    }
+    use Written::*;
+    for (i, written) in [
+        Enter,
+        Text("又一段。"),
+        Enter,
+        // More rows than one, and the marked text of an input method.
+        Text(PARAGRAPH),
+        Marked(PARAGRAPH),
+        Text(PARAGRAPH),
+        Enter,
+        Undo,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let rows = editor.read_with(cx, |e, _| e.book().chapters[0].doc.visible_lines());
+        let below = editor.read_with(cx, |e, _| {
+            let doc = &e.book().chapters[0].doc;
+            doc.locate(e.selection().head).0 + 1
+        });
+        let before = top(&editor, below, cx);
+        // Its effects draw one frame.
+        editor.update_in(cx, |e, window, cx| match &written {
+            Enter => e.press_enter(window, cx),
+            Text(text) => e.replace_text_in_range(None, text, window, cx),
+            Marked(text) => e.replace_and_mark_text_in_range(None, text, None, window, cx),
+            Undo => e.undo(window, cx),
+        });
+        let now = editor.read_with(cx, |e, _| e.book().chapters[0].doc.visible_lines());
+        let first = painted(&editor, cx);
+        let at_once = top(&editor, below + now - rows, cx);
+        draw(cx);
+        draw(cx);
+        draw(cx);
+        let settled = painted(&editor, cx);
+        for (line, top) in &first {
+            let Some((_, there)) = settled.iter().find(|(l, _)| l == line) else {
+                continue;
+            };
+            assert!(
+                (top - there).abs() < 1.,
+                "{i}: paragraph {line} was at {top} for a frame, then at {there}"
+            );
+        }
+        // (A row that goes lets the text below come up.)
+        assert!(
+            (at_once - before).abs() < 40. || matches!(written, Undo),
+            "{i}: the text below went from {before} to {at_once}"
+        );
+    }
+}
+
 #[gpui::test]
 fn a_row_goes_to_its_line_over_the_keyboard(cx: &mut TestAppContext) {
     let (editor, scroll, cx) = page(cx, true);

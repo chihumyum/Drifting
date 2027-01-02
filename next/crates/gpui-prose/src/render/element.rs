@@ -30,8 +30,8 @@ use super::{
 use crate::{
     ProseEditor,
     layout::{
-        Affinity, HeightIndex, ProseLayout, RowSetting, column, shape_set, typewriter_bounds,
-        typewriter_tail,
+        Affinity, HeightIndex, ProseLayout, RowSetting, caret_with_context, column, shape_set,
+        typewriter_bounds, typewriter_tail,
     },
 };
 
@@ -276,12 +276,7 @@ impl Element for ParagraphElement {
                 }
                 // Keep a row of context above and below the cursor.
                 None => {
-                    let margin = self.line_height;
-                    let wanted = Bounds::from_corners(
-                        point(cursor.left(), cursor.top() - margin - self.covered.0),
-                        point(cursor.right(), cursor.bottom() + margin + self.covered.1),
-                    );
-                    ask(wanted, window);
+                    ask(caret_with_context(cursor, self.covered), window);
                 }
             }
         }
