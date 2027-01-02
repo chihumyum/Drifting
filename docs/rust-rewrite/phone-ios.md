@@ -164,6 +164,17 @@ iOS 的软键盘不发按键事件，它改的是一段文字。四处为它做�
 
 从旧 iPhone 的备份恢复出来的新 iPhone 是另一台设备：应用把 `identifierForVendor` 交给书库（`this_device`，[机器指纹](foundations/f2-store.md)），不一样就换安装 id 和写入身份，两台同时写的字、各自的今日字数都不互相盖。
 
+## 中国大陆区没有 Agent
+
+App Store 账号在中国大陆区的人，在 iPhone 上看不到 Agent（作者 2027-01-02）。苹果要求在大陆区提供生成式 AI 的应用交备案材料，我们没有，所以那里不提供。桌面和安卓没有这条。
+
+- **看的是 App Store 账号的区**，不是手机设置的地区，也不是界面语言（`dr_platform::storefront`）。问的是 StoreKit 的 `SKPaymentQueue.defaultQueue.storefront`，启动时问一次，每次回到前台再问一次；账号换了区，应用跟着变，不用重装。
+- 第一扇窗口等不了商店回话：先照上次记下的答案画（本机设置里的 `storefront`，不同步），从没问到过就看手机设置的地区。
+- **开发版不问商店，一律有 Agent。** 要看没有它的样子：`DRIFTING_STOREFRONT=CHN cargo xtask ios`；要走真的 StoreKit 那条路：`DRIFTING_STOREFRONT=store`。正式版不认这个变量。
+- 开关是 `dr_ui::agent`：`shown(cx)` 是假的时候，凡是通到 Agent 的地方都不画——右栏那一页、选字后的「交给 Agent」（键盘上那排和系统菜单）、条目卡、批注卡和整页批注、写批注的卡、批注来源里的「Agent」、主页的卡片和「主动建议」、项目模板和模板预览里的「写给 Agent」、设置里的「模型与 API」「Agent」「Skill」，隐私说明也不提 AI。Agent 的代码照常装着、不动已有的对话和记忆：换回别的区，原来的都在。
+- 以后手机上新加一处通到 Agent 的入口，也要先问 `dr_ui::agent::shown`。
+- 从别的设备同步来的东西如实显示：「Agent 未读改动」、最近删除里「Agent 删的」还是这么写。
+
 ## GPUI 在 iOS 上的问题
 
 - **系统界面字体以外的系统字体读不出来，而且会崩。** iOS 26.5 的 CoreText 把等于 0 的字体特征（字重、宽度、倾斜）给成布尔值，`gpui_platform_apple` 0.3.0 只认数字，于是按名字要的系统字体都算坏的（苹方、Helvetica、Arial、Georgia、Menlo 都试过）；GPUI 给找不到的字体找替补，一个也找不到就 panic。绕法：Drifting Sans 在 iOS 上多登记一个名字，占住替补名单里的一格（`dr-ui/src/fonts.rs` 的 `last_resort`）。升级 GPUI 时先看上游修了没有。
