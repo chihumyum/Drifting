@@ -335,7 +335,7 @@ impl SharedState {
         let (next, cb) = {
             let mut snap = self.snapshot.lock().unwrap_or_else(|e| e.into_inner());
             snap.pull = Some(pull);
-            snap.health.offline = false;
+            snap.health.reached();
             (
                 snap.clone(),
                 self.on_change
@@ -1561,18 +1561,33 @@ mod tests {
     }
 
     /// Back on the net, a long first download is not said to be offline
-    /// until its cycle ends.
+    /// until its cycle ends, nor to fail for what failed without a net.
     #[test]
     fn what_comes_down_says_the_service_can_be_reached() {
         let runtime = SyncRuntime::start(SyncScheduleConfig::default());
-        runtime.shared.snapshot.lock().unwrap().health.offline = true;
-        pull_progress_hook(&runtime.shared)(PullProgress {
-            total_records: 3,
-            total_bytes: 300,
-            ..PullProgress::default()
-        });
-        let now = runtime.snapshot();
-        assert!(!now.health.offline);
-        assert_eq!(now.pull.map(|p| p.total_bytes), Some(300));
+        let comes_down = |offline| {
+            {
+                let health = &mut runtime.shared.snapshot.lock().unwrap().health;
+                health.hosted_enabled = true;
+                health.offline = offline;
+                health.library_failed_cycles = 5;
+                health.library_failing_since_ms = Some(1);
+            }
+            pull_progress_hook(&runtime.shared)(PullProgress {
+                total_records: 3,
+                total_bytes: 300,
+                ..PullProgress::default()
+            });
+            let now = runtime.snapshot();
+            assert!(!now.health.offline);
+            assert_eq!(now.pull.map(|p| p.total_bytes), Some(300));
+            crate::health::sync_library_corner_for(&now.health, 2)
+        };
+        assert_eq!(comes_down(true), None);
+        // What the service itself failed at is not forgotten.
+        assert_eq!(
+            comes_down(false),
+            Some(crate::SyncCornerState::Problem(crate::SyncProblem::Failing))
+        );
     }
 }

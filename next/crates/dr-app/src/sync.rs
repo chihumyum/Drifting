@@ -847,11 +847,12 @@ fn on_runtime_snapshot(snap: SyncRuntimeSnapshot, cx: &mut App) {
         return;
     }
 
-    let (prev_ok_ms, prev_busy) = {
+    let (prev_ok_ms, prev_busy, books_came) = {
         let sup = cx.global::<Supervisor>();
         (
             sup.snapshot.last_sync_ok_ms,
             sup.snapshot.health.library_busy,
+            sup.snapshot.pull.is_some(),
         )
     };
     let cur_pending = snap.pending_docs + snap.pending_assets + snap.pending_purges;
@@ -874,8 +875,9 @@ fn on_runtime_snapshot(snap: SyncRuntimeSnapshot, cx: &mut App) {
             .is_some_and(|svc| svc.state.status == SessionStatus::Connected)
     {
         session_refused(cx);
-    } else if snap.last_sync_ok_ms != prev_ok_ms
-        && snap.last_sync_ok_ms.is_some()
+    } else if ((snap.last_sync_ok_ms != prev_ok_ms && snap.last_sync_ok_ms.is_some())
+        // A first download can take long: its start says it as well.
+        || (snap.pull.is_some() && !books_came))
         && let Some(svc) = cx.try_global::<AccountUiService>()
         && svc.state.status == SessionStatus::Offline
     {
@@ -1171,6 +1173,70 @@ mod tests {
             );
             std::thread::sleep(Duration::from_millis(25));
         }
+    }
+
+    /// Opened without a net: the account is asked about again as soon as the
+    /// books come down, not when the last of them is here.
+    #[gpui::test]
+    fn books_coming_down_ask_about_the_account_again(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        let token = "synthetic-opened-offline-token";
+        let server = FakeSyncServer::start(token);
+        let origin = HostedOrigin::parse(server.base_url()).unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let secrets = Arc::new(SecretStore::in_memory());
+        SessionTokenStore::new(Arc::clone(&secrets))
+            .write(&origin, token)
+            .unwrap();
+        let platform = Identity::current();
+        let acct = Arc::new(
+            AccountService::new(
+                HostedConfig::with_origin(origin),
+                tmp.path(),
+                platform.url_scheme,
+                secrets,
+            )
+            .unwrap(),
+        );
+        server.set_offline(true);
+        assert_eq!(acct.bootstrap().status, SessionStatus::Offline);
+        server.set_offline(false);
+
+        // No library is open: nothing but what is told here reaches it.
+        cx.update(|cx| {
+            dr_shell::init(
+                ShellInfo {
+                    app_name: "Drifting Next",
+                    bundle_id: "cc.drifting.next.dev",
+                    version: "0.2.0-test",
+                    url_scheme: "drifting-next-dev",
+                    forced_appearance: None,
+                },
+                Services::default(),
+                SettingsFile::in_memory(),
+                cx,
+            );
+            init(platform, cx);
+            cx.set_global(AccountUiService::with_service(acct));
+        });
+        let told = |pull: Option<dr_sync::PullProgress>, cx: &mut TestAppContext| {
+            cx.update(|cx| {
+                let snap = SyncRuntimeSnapshot {
+                    pull,
+                    ..cx.global::<Supervisor>().snapshot.clone()
+                };
+                on_runtime_snapshot(snap, cx);
+            });
+            cx.run_until_parked();
+            cx.update(|cx| cx.global::<AccountUiService>().state.status)
+        };
+        assert_eq!(told(None, cx), SessionStatus::Offline);
+        let coming = dr_sync::PullProgress {
+            total_records: 2,
+            total_bytes: 2048,
+            ..Default::default()
+        };
+        assert_eq!(told(Some(coming), cx), SessionStatus::Connected);
     }
 
     #[gpui::test]

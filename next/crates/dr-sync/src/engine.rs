@@ -477,6 +477,8 @@ impl SyncEngine {
                 cycle.pulled = Instant::now();
             }
             if !cycle.without_assets {
+                let result = self.expect_assets(cycle);
+                cycle.step(result)?;
                 let result = self.sync_assets(cycle);
                 cycle.step(result)?;
             }
